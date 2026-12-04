@@ -899,3 +899,29 @@ def test_updater_check_pull_and_restart_command(tmp_path):
     cmd = updater.restart_command(me, ["--server", "tw", "--no-browser"], True, 4242)
     joined = " ".join(cmd)
     assert "4242" in joined and "sync --extra buyer" in joined and "poe2-buyer" in joined
+
+
+def test_gear_open_rebuilds_old_entries():
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from poe2brain.buyer.server import App, build_app
+
+    async def run():
+        app = App()
+        app.gear.set("ring1", {"name": "old", "pob_text": ZH_RING})
+        app.gear.set("belt", {"name": "empty", "pob_text": ""})
+        client = TestClient(TestServer(build_app(app), host="127.0.0.1", port=app.settings.port))
+        await client.start_server()
+        try:
+            r = await client.get("/api/gear/open?slot=ring1")
+            j = await r.json()
+            assert r.status == 200 and j["rows"] and j["base_query"] and j["name"] == "old"
+            assert app.gear.slots["ring1"]["rows"]
+            r = await client.get("/api/gear/open?slot=belt")
+            assert r.status == 422
+            r = await client.get("/api/gear/open?slot=boots")
+            assert r.status == 404
+        finally:
+            await client.close()
+
+    asyncio.run(run())

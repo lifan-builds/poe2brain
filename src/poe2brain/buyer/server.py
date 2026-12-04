@@ -511,6 +511,42 @@ async def post_gear(request: web.Request) -> web.Response:
     return web.json_response({"gear": app.gear.slots, "build": app.build.info, "warning": warn})
 
 
+@routes.get("/api/gear/open")
+async def get_gear_open(request: web.Request) -> web.Response:
+    """A gear slot as a full item for the item panel, rebuilt from its text if needed."""
+    from poe2brain.buyer.build import pob_raw_to_clipboard
+
+    app: App = request.app["app"]
+    slot = request.query.get("slot", "")
+    entry = app.gear.slots.get(slot)
+    if not entry:
+        return web.json_response({"error": "這格沒有裝備"}, status=404)
+    if entry.get("rows") and entry.get("base_query"):
+        return web.json_response(entry)
+    text = str(entry.get("pob_text") or "")
+    errors = []
+    for candidate in (text, pob_raw_to_clipboard(text)):
+        if not candidate:
+            continue
+        try:
+            summary = with_pob_text(parse_item(candidate), app.settings.roll_tolerance)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(str(exc))
+            continue
+        if not summary.get("rows"):
+            errors.append("沒有詞綴")
+            continue
+        summary["pob_text"] = text or summary.get("pob_text")
+        entry = app.gear.set(
+            slot, {**entry, **summary, "name": entry.get("name") or summary.get("name")}
+        )
+        return web.json_response(entry)
+    _LOG.warning("gear open failed for %s: %s / %r", slot, errors, text[:300])
+    return web.json_response(
+        {"error": "這格的資料讀不出詞綴" + (f"（{errors[-1]}）" if errors else "")}, status=422
+    )
+
+
 @routes.post("/api/gear/positions/clear")
 async def clear_positions(request: web.Request) -> web.Response:
     app: App = request.app["app"]
