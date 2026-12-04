@@ -169,9 +169,10 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 <dialog id="dlgBuild">
   <h2>匯入流派</h2>
   <p class="help">貼上 PoB2 分享碼，或 pobb.in、poe.ninja 角色頁連結。會用 PoB2 算出你的抗性，並把每一格裝備設為「目前的裝備」。</p>
+  <p class="help">台服角色：到 <a href="https://poe2db.tw/tw/account" target="_blank" rel="noopener">poe2db「角色匯入PoB」↗</a> 用台服帳號登入、點角色，複製 PoB2 碼貼到下面（裝備、天賦、寶石一次帶入）。</p>
   <textarea id="buildSrc" placeholder="eNrt... 或 https://pobb.in/... 或 https://poe.ninja/poe2/builds/..."></textarea>
   <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="buildKeep" style="width:auto"> 保留我從遊戲讀的裝備，只用這個碼的天賦樹和技能寶石</label>
-  <p class="help" id="buildKeepHelp">適合台服：裝備用熱鍵逐格讀，天賦和寶石在 PoB2／PoeCharm 配好後匯出碼貼這裡，兩邊合成完整人物，抗性也會照 PoB2 算出的結果更新。</p>
+  <p class="help" id="buildKeepHelp">只在碼裡沒有裝備時才需要勾：裝備用熱鍵讀，天賦和寶石用這個碼，兩邊合成完整人物，抗性也會照 PoB2 算出的結果更新。</p>
   <p class="help" id="buildErr" style="color:var(--bad)"></p>
   <div class="row" style="justify-content:flex-end;margin-top:8px"><button onclick="dlgBuild.close()">取消</button><button class="primary" id="btnBuildGo">匯入</button></div>
 </dialog>
@@ -852,7 +853,7 @@ $('#btnNcGo').onclick = async () => {
 $('#btnBuild').onclick = () => {
   $('#buildErr').textContent = ''; $('#buildSrc').value = (S.build || {}).source || '';
   const n = BUILD_SLOTS.filter(sl => S.gear[sl]).length;
-  $('#buildKeep').checked = n > 0 && (S.build || {}).mode !== 'import' || !!(S.build || {}).keep_gear;
+  $('#buildKeep').checked = false;
   $('#buildKeep').parentElement.lastChild.textContent = ` 保留我從遊戲讀的裝備（目前 ${n} 格），只用這個碼的天賦樹和技能寶石`;
   dlgBuild.showModal();
 };
