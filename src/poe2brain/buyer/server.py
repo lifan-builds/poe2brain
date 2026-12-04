@@ -67,6 +67,7 @@ class App:
         # Is the stored POESESSID a live login? "unknown" until the first check.
         self.login: dict[str, Any] = {"state": "unknown", "checked_at": 0.0}
         self.login_proc: Any = None
+        self.poe2db_proc: Any = None
         self.positions = SlotPositions()
         self.last_pos: tuple[int, int] | None = None
 
@@ -191,6 +192,72 @@ class App:
             except Exception:  # noqa: BLE001
                 _LOG.debug("login check failed", exc_info=True)
             await asyncio.sleep(every_s)
+
+    def apply_import(self, res: dict[str, Any]) -> None:
+        char = dict(res.get("character") or {})
+        for k, v in (self.settings.character or {}).items():
+            if k.startswith("cap_") and k not in char:
+                char[k] = v  # keep caps the player set by hand when PoB doesn't say
+        st.update_settings(self.settings, {"character": char})
+        if res.get("gear") is not None:
+            for slot in [s for s in self.gear.slots if s != "jewel"]:
+                self.gear.remove(slot)  # the build replaces what's equipped
+            for slot, item in res["gear"].items():
+                self.gear.set(slot, item)
+
+    async def import_tw_character(self, name: str) -> dict[str, Any]:
+        """Fetch the character's PoB2 code from poe2db and load it.
+
+        When poe2db has no code for it yet, open the poe2db window in the background
+        (the player logs in with the Taiwan account there once) and report "pending";
+        the result then arrives as a "build" event.
+        """
+        from poe2brain.buyer import poe2db
+
+        got = await poe2db.fetch_code(name)
+        if got.get("code"):
+            res = await self.build.import_build(got["code"])
+            self.apply_import(res)
+            return {"updated": got.get("updated"), "source_url": got["url"]}
+        if self.poe2db_proc is None:
+            asyncio.create_task(self._poe2db_window(name))
+        return {"pending": True}
+
+    async def _poe2db_window(self, name: str) -> None:
+        import sys
+
+        self.poe2db_proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "poe2brain.buyer.poe2db_window",
+            name,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            out, _ = await self.poe2db_proc.communicate()
+        finally:
+            self.poe2db_proc = None
+        res: dict[str, Any] = {}
+        for line in (out or b"").decode("utf-8", "replace").splitlines()[::-1]:
+            try:
+                res = json.loads(line)
+                break
+            except ValueError:
+                continue
+        if not res.get("code"):
+            await self.emit(
+                "notice", {"level": "warn", "message": res.get("error") or "沒有讀到角色"}
+            )
+            return
+        try:
+            built = await self.build.import_build(res["code"])
+        except Exception as exc:  # noqa: BLE001
+            _LOG.exception("poe2db import failed")
+            await self.emit("notice", {"level": "warn", "message": f"讀取角色失敗：{exc}"})
+            return
+        self.apply_import(built)
+        await self.emit("build", {"message": f"已讀取台服角色 {name}：裝備、天賦、寶石已帶入"})
 
     async def open_login_window(self) -> None:
         """Run the login window as its own process and take the POESESSID it reports."""
@@ -455,6 +522,9 @@ async def get_build_export(request: web.Request) -> web.Response:
         return web.json_response({"error": f"匯出失敗：{exc}"}, status=500)
 
 
+from poe2brain.buyer import poe2db  # noqa: E402
+
+
 @routes.post("/api/build/import")
 async def post_build_import(request: web.Request) -> web.Response:
     """Load a PoB2 build: fills the character sheet and every gear slot."""
@@ -462,23 +532,46 @@ async def post_build_import(request: web.Request) -> web.Response:
     body = await request.json()
     try:
         keep = app.gear.slots if body.get("keep_gear") else None
-        res = await app.build.import_build(str(body.get("source") or ""), keep)
+        source = str(body.get("source") or "")
+        if poe2db.is_poe2db(source):
+            got = await poe2db.fetch_code(source)
+            if not got.get("code"):
+                raise ValueError(got.get("error") or "poe2db 頁面沒有 PoB2 碼")
+            source = got["code"]
+        res = await app.build.import_build(source, keep)
     except (BuildUnavailable, ValueError) as exc:
         return web.json_response({"error": str(exc)}, status=400)
     except Exception as exc:  # noqa: BLE001
         _LOG.exception("build import failed")
         return web.json_response({"error": f"讀取流派失敗：{exc}"}, status=500)
-    char = dict(res.get("character") or {})
-    for k, v in (app.settings.character or {}).items():
-        if k.startswith("cap_") and k not in char:
-            char[k] = v  # keep caps the player set by hand when PoB doesn't say
-    st.update_settings(app.settings, {"character": char})
-    if res.get("gear") is not None:
-        for slot in [s for s in app.gear.slots if s != "jewel"]:
-            app.gear.remove(slot)  # the build replaces what's equipped
-        for slot, item in res["gear"].items():
-            app.gear.set(slot, item)
+    app.apply_import(res)
     return web.json_response({"ok": True, **app.state()})
+
+
+@routes.post("/api/build/tw_char")
+async def post_build_tw_char(request: web.Request) -> web.Response:
+    """Whole Taiwan character (gear, tree, gems) via poe2db's OAuth-backed build page."""
+    from poe2brain.buyer.client_log import detect
+
+    app: App = request.app["app"]
+    body = await request.json() if request.can_read_body else {}
+    name = str(body.get("name") or "").strip()
+    if not name:
+        found = await asyncio.get_running_loop().run_in_executor(
+            None, detect, app.settings.client_log
+        )
+        name = str(found.get("character") or "")
+    if not name:
+        return web.json_response(
+            {"error": "找不到角色名：在遊戲裡升一次級，或在設定填 Client.txt 位置"}, status=400
+        )
+    try:
+        res = await app.import_tw_character(name)
+    except (BuildUnavailable, ValueError) as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    if res.get("pending"):
+        return web.json_response({"pending": True, "name": name})
+    return web.json_response({"ok": True, "name": name, **res, **app.state()})
 
 
 @routes.get("/api/bookmarks")

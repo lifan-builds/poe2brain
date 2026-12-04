@@ -785,3 +785,76 @@ def test_sweep_results_fill_slots_and_positions_are_learned():
             await client.close()
 
     asyncio.run(run())
+
+
+def test_poe2db_extract_code_and_time():
+    from poe2brain.buyer import poe2db
+
+    code = "eN" + "x" * 300
+    page = (
+        '<div>2026-12-04 19:06:32</div><button data-clipboard-text="'
+        + code
+        + '">PoB Code Copy</button>'
+    )
+    got = poe2db.extract(page)
+    assert got == {"updated": "2026-12-04 19:06:32", "code": code}
+    xml = "<PathOfBuilding2><Build/></PathOfBuilding2>"
+    got = poe2db.extract("&lt;PathOfBuilding2&gt;&lt;Build/&gt;&lt;/PathOfBuilding2&gt;")
+    import base64
+    import zlib
+
+    assert zlib.decompress(base64.urlsafe_b64decode(got["code"])).decode() == xml
+    assert poe2db.extract('<a href="/tw/x.build">Download .build</a>') == {
+        "download": "/tw/x.build"
+    }
+    assert poe2db.build_url("德意魯").endswith("name=%E5%BE%B7%E6%84%8F%E9%AD%AF")
+    assert poe2db.is_poe2db("https://poe2db.tw/tw/poe_build?name=apou")
+
+
+def test_tw_char_route_imports_or_opens_window(monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from poe2brain.buyer import client_log, poe2db
+    from poe2brain.buyer.build import BuildLink
+    from poe2brain.buyer.server import App, build_app
+
+    code = "eN" + "y" * 300
+    pages = {"JJCCAA": {"url": "u", "code": code, "updated": "2026-12-04"}}
+
+    async def fake_fetch(name, client=None):
+        return pages.get(name) or {"url": "u", "error": "none"}
+
+    seen = {}
+
+    def fake_import(self, source, keep_gear=None):
+        seen["source"] = source
+        self.info = {"source": source, "class_name": "Monk", "level": 92}
+        return {**self.info, "character": {"fire": 75.0}, "gear": {}}
+
+    monkeypatch.setattr(poe2db, "fetch_code", fake_fetch)
+    monkeypatch.setattr(BuildLink, "_import", fake_import)
+    monkeypatch.setattr(client_log, "detect", lambda cfg: {"character": "JJCCAA"})
+
+    async def run():
+        app = App()
+        opened = []
+
+        async def fake_window(name):
+            opened.append(name)
+
+        app._poe2db_window = fake_window
+        client = TestClient(TestServer(build_app(app), host="127.0.0.1", port=app.settings.port))
+        await client.start_server()
+        try:
+            r = await client.post("/api/build/tw_char", json={})
+            j = await r.json()
+            assert r.status == 200 and j["name"] == "JJCCAA" and seen["source"] == code
+            assert j["build"]["class_name"] == "Monk"
+            r = await client.post("/api/build/tw_char", json={"name": "nobody"})
+            assert (await r.json())["pending"] is True
+            await asyncio.sleep(0)
+            assert opened == ["nobody"]
+        finally:
+            await client.close()
+
+    asyncio.run(run())

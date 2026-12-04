@@ -119,6 +119,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <button class="sm primary" data-login>重新登入</button>
 </div>
 <div id="charbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:6px 14px;border-bottom:1px solid var(--line);font-size:13px;background:var(--panel2)">
+  <button id="btnTwChar" class="primary" title="用 poe2db（台服官方登入）讀你的整個角色：裝備、天賦、寶石">讀取台服角色</button>
   <button id="btnBuild" title="貼上 PoB2 分享碼、pobb.in 或 poe.ninja 連結，自動帶入抗性與全身裝備">匯入流派</button>
   <button id="btnNewChar" title="選職業和等級，裝備用熱鍵從遊戲一格一格讀進來">從遊戲建立</button>
   <span id="buildInfo" class="muted"></span>
@@ -868,6 +869,19 @@ $('#btnBuildGo').onclick = async () => {
   } catch (e) { $('#buildErr').textContent = e.message; }
   finally { b.disabled = false; b.textContent = '匯入'; }
 };
+function afterImport(r, msg) {
+  S = r; renderHeader(); fillChar(); renderBuild(); CMP_USER = false; fillCmp(); renderList(); renderGear();
+  toast(msg, 'ok', 6000);
+}
+$('#btnTwChar').onclick = async () => {
+  const b = $('#btnTwChar'); b.disabled = true; b.textContent = '讀取中…';
+  try {
+    const r = await api('/api/build/tw_char', {method: 'POST', body: {}});
+    if (r.pending) toast(`poe2db 還沒有 ${r.name} 的資料：在跳出的視窗用「登入 台服 帳號」登入一次並點角色，讀到後會自動關閉`, 'warn', 12000);
+    else afterImport(r, `已讀取 ${r.name}：裝備、天賦、寶石已帶入${r.updated ? `（poe2db 資料時間 ${r.updated}）` : ''}`);
+  } catch (e) { toast(e.message, 'warn', 8000); }
+  finally { b.disabled = false; b.textContent = '讀取台服角色'; }
+};
 let charTimer;
 document.querySelectorAll('[data-ch]').forEach(i => i.oninput = () => {
   clearTimeout(charTimer);
@@ -977,6 +991,7 @@ es.addEventListener('gear', e => {
   if (d.missing.length) toast(`這些格子沒讀到（可能沒裝東西或裝備欄沒開）：${n(d.missing)}`, 'warn', 7000);
   if (d.mismatch.length) toast(`這些格子讀到的不是對應的裝備，位置可能變了，請逐格重讀一次：${n(d.mismatch)}`, 'warn', 9000);
 });
+es.addEventListener('build', async e => { const d = JSON.parse(e.data); await loadState(); renderGear(); toast(d.message, 'ok', 6000); });
 es.addEventListener('login', async e => { const d = JSON.parse(e.data); if (d.message) toast(d.message, 'ok'); await loadState(); });
 es.addEventListener('wish_hit', e => onHit(JSON.parse(e.data)));
 es.addEventListener('watch_status', e => { const d = JSON.parse(e.data); (S.watch_status ||= {})[d.id] = d; renderWishlist(); });
