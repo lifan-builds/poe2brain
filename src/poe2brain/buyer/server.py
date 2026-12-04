@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -18,8 +19,16 @@ from typing import Any
 from aiohttp import web
 
 from poe2brain.buyer import settings as st
-from poe2brain.buyer.item_view import NotAnItem, build_query, parse_item, summarize_item
+from poe2brain.buyer.item_view import (
+    SLOT_LABELS,
+    NotAnItem,
+    build_query,
+    parse_item,
+    summarize_item,
+)
+from poe2brain.buyer.keystats import DEFAULT_WEIGHTS, LABELS
 from poe2brain.buyer.live import WatchManager, Wishlist
+from poe2brain.buyer.stores import Bookmarks, GearStore
 from poe2brain.buyer.trade_session import TradeError, TradeSession
 
 _LOG = logging.getLogger("poe2buyer")
@@ -38,6 +47,9 @@ class App:
             self.session, self.wishlist, self.emit, lambda: self.settings, st.get_poesessid
         )
         self.last_item: dict[str, Any] | None = None
+        self.gear = GearStore()
+        self.bookmarks = Bookmarks()
+        self.rates: dict[str, float] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
         self.copier: Any = None
 
@@ -93,7 +105,36 @@ class App:
             "watch_status": self.watch.status,
             "last_item": self.last_item,
             "rate": self.session.rate_status(),
+            "gear": self.gear.slots,
+            "slot_labels": SLOT_LABELS,
+            "stat_labels": LABELS,
+            "weights": {**DEFAULT_WEIGHTS, **(self.settings.weights or {})},
+            "rates": self.price_rates(),
+            "bookmark_ids": [b["id"] for b in self.bookmarks.items],
         }
+
+    def price_rates(self) -> dict[str, float]:
+        rates = {"exalted": 1.0, **self.rates}
+        if self.settings.divine_in_exalted > 0:
+            rates["divine"] = self.settings.divine_in_exalted
+        return rates
+
+    async def load_rates(self) -> None:
+        """Best effort: exalted value of common currencies from poe2brain's economy feed."""
+
+        def _get() -> dict[str, float]:
+            from poe2brain.trade.economy import EconomyService
+
+            r = EconomyService().get_reference_rates()
+            out = {k: float(v) for k, v in (r.rates_in_exalted or {}).items() if v}
+            out.setdefault("divine", float(r.divine_exalted))
+            out.setdefault("chaos", float(r.chaos_exalted))
+            return out
+
+        try:
+            self.rates = await asyncio.get_running_loop().run_in_executor(None, _get)
+        except Exception as exc:  # noqa: BLE001
+            _LOG.info("price rates unavailable (%s); set 神聖石=崇高 rate in settings", exc)
 
 
 # --- guards -----------------------------------------------------------------
@@ -191,6 +232,68 @@ async def get_stats(request: web.Request) -> web.Response:
 async def get_currencies(request: web.Request) -> web.Response:
     try:
         return web.json_response({"currencies": await request.app["app"].session.currencies()})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+@routes.post("/api/fetch")
+async def post_fetch(request: web.Request) -> web.Response:
+    """More details for ids from an earlier search (\"載入更多\")."""
+    app: App = request.app["app"]
+    body = await request.json()
+    ids = [str(x) for x in body.get("ids") or []][:20]
+    try:
+        return web.json_response({"listings": await app.session.fetch(ids, body.get("query_id"))})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+@routes.post("/api/gear")
+async def post_gear(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    body = await request.json()
+    slot = str(body.get("slot") or "")
+    if slot not in SLOT_LABELS:
+        return web.json_response({"error": "unknown slot"}, status=400)
+    if body.get("remove"):
+        app.gear.remove(slot)
+    else:
+        app.gear.set(slot, body.get("item") or {})
+    return web.json_response({"gear": app.gear.slots})
+
+
+@routes.get("/api/bookmarks")
+async def get_bookmarks(request: web.Request) -> web.Response:
+    return web.json_response({"bookmarks": request.app["app"].bookmarks.items})
+
+
+@routes.post("/api/bookmarks")
+async def post_bookmark(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    body = await request.json()
+    if body.get("remove"):
+        app.bookmarks.remove(str(body["remove"]))
+    elif body.get("listing"):
+        app.bookmarks.add(body["listing"], note=str(body.get("note") or ""))
+    return web.json_response({"bookmark_ids": [b["id"] for b in app.bookmarks.items]})
+
+
+@routes.post("/api/bookmarks/check")
+async def check_bookmarks(request: web.Request) -> web.Response:
+    """Re-fetch bookmarked listings: refresh price/token, flag ones no longer listed."""
+    app: App = request.app["app"]
+    items = [b for b in app.bookmarks.items if not b.get("gone")][:20]
+    ids = [b["id"] for b in items]
+    try:
+        by_q: dict[str | None, list[str]] = {}
+        for b in items:
+            by_q.setdefault(b["listing"].get("query_id"), []).append(b["id"])
+        fresh: dict[str, dict[str, Any]] = {}
+        for qid, group in by_q.items():
+            for listing in await app.session.fetch(group, qid):
+                fresh[listing["id"]] = listing
+        app.bookmarks.mark(fresh, ids)
+        return web.json_response({"bookmarks": app.bookmarks.items, "checked": len(ids)})
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
@@ -298,6 +401,8 @@ def build_app(app: App | None = None) -> web.Application:
     async def on_start(_: web.Application) -> None:
         app.loop = asyncio.get_running_loop()
         app.watch.sync()
+        if not os.environ.get("POE2BUYER_NO_RATES"):
+            asyncio.create_task(app.load_rates())
 
     async def on_stop(_: web.Application) -> None:
         await app.watch.stop_all()

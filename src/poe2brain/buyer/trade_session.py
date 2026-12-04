@@ -21,6 +21,7 @@ from urllib.parse import quote
 
 import httpx
 
+from poe2brain.buyer.keystats import listing_keystats
 from poe2brain.http import GGGRateLimiter, compute_rate_limit_delay
 
 SITE = "https://www.pathofexile.com"
@@ -396,6 +397,7 @@ def _mod_lines(item: Mapping[str, Any]) -> list[dict[str, Any]]:
                     "tier": tier,
                     "affix": _strip_markup(str(name)) if name else None,
                     "range": ranges or None,
+                    "stat": stat_hash,
                 }
             )
     return out
@@ -462,7 +464,7 @@ def simplify_listing(
     props = _props(item.get("properties"))
     reqs = _props(item.get("requirements"))
     sockets = item.get("sockets") if isinstance(item.get("sockets"), list) else []
-    return {
+    out = {
         "id": str(row.get("id") or ""),
         "name": _strip_markup(str(item.get("name") or "")),
         "type": _strip_markup(str(item.get("typeLine") or item.get("baseType") or "")),
@@ -492,7 +494,10 @@ def simplify_listing(
         "online": acct.get("online") is not None and acct.get("online") is not False,
         "indexed": listing.get("indexed"),
         "page_url": trade_page_url(league, query_id, realm, site) if query_id else None,
+        "query_id": query_id,
     }
+    out["keystats"] = listing_keystats(out)
+    return out
 
 
 def _mod_text(line: Any) -> str:

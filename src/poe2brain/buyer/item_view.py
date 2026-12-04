@@ -172,8 +172,49 @@ def base_filters(item: ParsedItem) -> dict[str, Any]:
     return q
 
 
+SLOTS_BY_CATEGORY: dict[str, list[str]] = {
+    "accessory.ring": ["ring1", "ring2"],
+    "accessory.amulet": ["amulet"],
+    "accessory.belt": ["belt"],
+    "armour.chest": ["body"],
+    "armour.helmet": ["helmet"],
+    "armour.gloves": ["gloves"],
+    "armour.boots": ["boots"],
+    "armour.shield": ["offhand"],
+    "armour.buckler": ["offhand"],
+    "armour.focus": ["offhand"],
+    "armour.quiver": ["offhand"],
+    "jewel": ["jewel"],
+}
+SLOT_LABELS = {
+    "weapon": "武器",
+    "offhand": "副手",
+    "helmet": "頭盔",
+    "body": "胸甲",
+    "gloves": "手套",
+    "boots": "鞋子",
+    "belt": "腰帶",
+    "amulet": "項鍊",
+    "ring1": "戒指 1",
+    "ring2": "戒指 2",
+    "jewel": "珠寶",
+}
+
+
+def slots_for(category: str | None) -> list[str]:
+    if not category:
+        return []
+    if category.startswith("weapon."):
+        return ["weapon", "offhand"]
+    return SLOTS_BY_CATEGORY.get(category, [])
+
+
 def summarize_item(item: ParsedItem, *, tolerance: float = 0.9) -> dict[str, Any]:
+    from poe2brain.buyer.keystats import item_keystats
+
     base = base_filters(item)
+    rows = item_rows(item, tolerance=tolerance)
+    category = resolve_trade_category(item)
     return {
         "name": item.name,
         "base_type": item.base_type,
@@ -183,8 +224,10 @@ def summarize_item(item: ParsedItem, *, tolerance: float = 0.9) -> dict[str, Any
         "quality": item.quality,
         "corrupted": item.corrupted,
         "rune_sockets": item.rune_sockets,
-        "trade_category": resolve_trade_category(item),
-        "rows": item_rows(item, tolerance=tolerance),
+        "trade_category": category,
+        "slots": slots_for(category),
+        "keystats": item_keystats(rows, item),
+        "rows": rows,
         "base_query": base,
         "options": {
             "use_base_type": "type" in base["query"],

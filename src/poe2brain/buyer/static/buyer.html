@@ -80,6 +80,17 @@ dialog label{display:block;margin:8px 0 2px;color:var(--muted)} dialog input:not
 .help{font-size:12px;color:var(--muted)}
 textarea{width:100%;min-height:80px}
 .wide{grid-column:1/-1}
+.cmp{display:flex;flex-wrap:wrap;gap:4px;padding:4px 6px;border-bottom:1px solid #2c2620;background:#0c0b09;justify-content:center;font-size:12px}
+.chip{padding:0 6px;border-radius:9px;border:1px solid var(--line)}
+.chip.up{color:var(--good);border-color:#355e37} .chip.down{color:var(--bad);border-color:#6a312b}
+.score{font-weight:700;padding:0 8px;border-radius:9px}
+.score.up{background:#1f3a20;color:var(--good)} .score.down{background:#3d1d19;color:var(--bad)} .score.eq{background:#2b261f;color:var(--muted)}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:13px}
+.tabs button.on{border-color:var(--accent);color:var(--accent)}
+.star{background:none;border:none;font-size:20px;color:var(--muted);padding:0 4px} .star.on{color:#f2c94c}
+.gone{opacity:.5}
+.gear{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;font-size:12px;align-items:center}
+.wgrid{display:grid;grid-template-columns:1fr 80px;gap:4px 8px;align-items:center}
 kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0a08;font-size:12px}
 </style>
 </head>
@@ -102,7 +113,15 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   </section>
 
   <section>
-    <h2>市場結果 <a id="openSite" class="muted" target="_blank" rel="noopener" style="font-size:12px"></a></h2>
+    <h2><span class="row tabs"><button id="tabRes" class="on">市場結果</button><button id="tabBm">書籤 <span id="bmCount">0</span></button></span>
+      <a id="openSite" class="muted" target="_blank" rel="noopener" style="font-size:12px"></a></h2>
+    <div class="toolbar" id="toolbar">
+      排序 <select id="sortBy"><option value="site">交易站順序</option><option value="price">價格（低到高）</option><option value="score">比目前好最多</option><option value="value">性價比（分數÷價格）</option></select>
+      比較對象 <select id="cmpWith"></select>
+      <label><input type="checkbox" id="onlyBm"> 只看書籤</label>
+      <label><input type="checkbox" id="onlyUp"> 只看變好的</label>
+      <span id="hiddenInfo" class="muted"></span>
+    </div>
     <div id="results"><div class="empty">勾選規格後按「搜尋」。</div></div>
   </section>
 
@@ -157,6 +176,9 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <label>POESESSID（只存在這台電腦）</label>
   <div class="row"><input id="sSid" type="password" placeholder="留空＝不變更" style="flex:1"><button id="btnSidClear">清除</button></div>
   <p class="help">只有「即時 live search」和「直接傳送」需要。取得方式：瀏覽器登入你玩的伺服器官網 → F12 → Application → Cookies → POESESSID。等同登入狀態，不要給別人。</p>
+  <label>「比目前好多少」的權重（每 1 點值幾分；0＝不算分）</label>
+  <div class="wgrid" id="wGrid"></div>
+  <label>神聖石換算崇高（排序價格用；0＝自動抓國際服匯率）</label><input id="sDiv" type="number" step="any" min="0">
   <label>User-Agent（送給交易站）</label><input id="sUA">
   <label><input type="checkbox" id="sSound"> 通知提示音</label>
   <div class="row" style="justify-content:flex-end;margin-top:10px"><button onclick="dlgSettings.close()">取消</button><button class="primary" id="btnSettingsSave">儲存</button></div>
@@ -207,6 +229,7 @@ function tierBadge(t) {
   return `<span class="tier ${side === 'P' || side === 'S' ? side : ''}">${esc(t)}</span>`;
 }
 function renderItem(it) {
+  if (it !== ITEM) CMP_USER = false;
   ITEM = it; GROUPS = [];
   if (!it) return;
   const o = it.options;
@@ -222,6 +245,7 @@ function renderItem(it) {
   $('#item').innerHTML = `
     <div class="itemhead rar-${it.rarity}"><div class="n">${esc(it.name || it.base_type)}</div>
       <div class="b">${esc(it.base_type)} · ${esc(it.item_class || '')} · ilvl ${it.item_level ?? '-'}${it.corrupted ? ' · <span class="corr">已腐化</span>' : ''}</div></div>
+    <div class="gear">${(it.slots || []).length ? '設為我目前的裝備：' + it.slots.map(sl => `<button class="sm" data-setgear="${sl}">${esc(S.slot_labels[sl] || sl)}${S.gear[sl] ? ' ✓' : ''}</button>`).join('') : ''}</div>
     <table>${rows || '<tr><td class="muted">沒有可搜尋的詞綴</td></tr>'}</table>
     <h3>進階條件 <span class="muted" style="font-weight:400;font-size:12px">（跟官方交易站的「屬性篩選」一樣）</span></h3>
     <div id="groups"></div>
@@ -239,7 +263,7 @@ function renderItem(it) {
       <label>腐化 <select id="oCorr"><option value="any">不限</option><option value="false">否</option><option value="true">是</option></select></label>
       <label><input type="checkbox" id="oInstant" ${o.instant_buyout_only ? 'checked' : ''}> 只看可直接購買</label>
     </div>
-    <div class="row"><button class="primary" id="btnSearch">搜尋</button><button id="btnWish">加入想買清單</button>
+    <div class="row"><button class="primary" id="btnSearch">搜尋</button><button id="btnLoosen" title="所有最低值降 10%">放寬 10%</button><button id="btnWish">加入想買清單</button>
       <button id="btnAll">全選</button><button id="btnNone">全不選</button></div>`;
   $('#oCur').value = o.max_price_currency || 'exalted';
   $('#oCorr').value = o.corrupted || 'any';
@@ -258,6 +282,15 @@ function renderItem(it) {
   });
   $('#item').querySelectorAll('[data-add]').forEach(b => b.onclick = () => { GROUPS.push(newGroup(b.dataset.add)); renderGroups(); loadStats(); });
   $('#btnSearch').onclick = doSearch;
+  $('#btnLoosen').onclick = () => {
+    it.rows.forEach(r => { if (r.checked && typeof r.min === 'number') r.min = Math.floor(r.min * 0.9 * 100) / 100; });
+    keepGroups(() => renderItem(it)); doSearch();
+  };
+  $('#item').querySelectorAll('[data-setgear]').forEach(b => b.onclick = async () => {
+    const r = await api('/api/gear', {method: 'POST', body: {slot: b.dataset.setgear, item: it}});
+    S.gear = r.gear; toast(`已設為目前的${S.slot_labels[b.dataset.setgear]}`, 'ok', 2000); keepGroups(() => renderItem(it));
+  });
+  fillCmp();
   $('#btnWish').onclick = () => { $('#wishName').value = it.name || it.base_type; dlgWish.showModal(); };
   $('#btnAll').onclick = () => { it.rows.forEach(r => r.searchable && (r.checked = true)); keepGroups(() => renderItem(it)); };
   $('#btnNone').onclick = () => { it.rows.forEach(r => r.checked = false); keepGroups(() => renderItem(it)); };
@@ -361,7 +394,7 @@ function propHtml(p) {
   if (!p.values.length) return `<div class="prop">${esc(p.name)}</div>`;
   return `<div class="prop">${esc(p.name)}: <b class="${p.type === 9 || p.type === 13 ? '' : ''}">${p.values.map(esc).join(', ')}</b></div>`;
 }
-function listingHtml(l, isNew) {
+function listingHtml(l, isNew, cmp, starred) {
   const p = l.price || {}, cur = CUR[p.currency] || {};
   const sections = [];
   let lastDomain = null, buf = [];
@@ -376,9 +409,10 @@ function listingHtml(l, isNew) {
   const reqs = (l.reqs || []).length ? `<div class="prop">需求：${l.reqs.map(r => esc(r.name) + ' <b>' + r.values.map(esc).join(' ') + '</b>').join('，')}</div>` : '';
   const canTravel = !!l.hideout_token || !!l.page_url;
   const dps = l.dps ? `<div class="dps"><span>DPS <b>${l.dps.total}</b></span>${l.dps.phys ? `<span>物理 ${l.dps.phys}</span>` : ''}${l.dps.ele ? `<span>元素 ${l.dps.ele}</span>` : ''}${l.dps.chaos ? `<span>混沌 ${l.dps.chaos}</span>` : ''}</div>` : '';
-  return `<div class="listing ${isNew ? 'new' : ''}">
+  const lj = esc(JSON.stringify(l));
+  return `<div class="listing ${isNew ? 'new' : ''} ${l._gone ? 'gone' : ''}">
     <div class="ic">${l.icon ? `<img src="${esc(l.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</div>
-    <div class="ibox">
+    <div class="ibox">${cmpHtml(cmp)}
       <div class="hd c-${esc(l.rarity || 'normal')}">${l.name ? esc(l.name) + '<br>' : ''}${esc(l.type)}</div>
       <div class="bd">
         ${props}${props ? '<div class="sep"></div>' : ''}
@@ -390,27 +424,133 @@ function listingHtml(l, isNew) {
     </div>
     <div class="side">
       <div class="price">${p.amount ?? '?'} × ${cur.image ? `<img src="${esc(cur.image)}" alt="" referrerpolicy="no-referrer">` : ''}<span style="font-size:13px">${esc(cur.text || p.currency || '')}</span></div>
+      ${p.currency !== 'exalted' && priceEx(l) ? `<div class="meta">約 ${Math.round(priceEx(l))} 崇高</div>` : ''}
       ${l.fee != null ? `<div class="fee">手續費：${Number(l.fee).toLocaleString()} 金幣</div>` : ''}
       <div class="meta">${esc(l.seller || '')}${l.character ? '<br>' + esc(l.character) : ''}<br>${l.online ? '<span style="color:var(--good)">在線</span>' : '離線'} · ${ago(l.indexed)}${l.instant ? '<br>可直接購買' : ''}</div>
-      ${canTravel ? `<button class="go" data-travel='${esc(JSON.stringify({token: l.hideout_token, page_url: l.page_url}))}'>傳送到藏身處</button>` : ''}
+      <div class="row" style="justify-content:center"><button class="star ${starred ? 'on' : ''}" title="書籤" data-star='${lj}'>${starred ? '★' : '☆'}</button>
+        ${l.seller ? `<button class="sm" title="隱藏這個賣家的所有上架" data-hide="${esc(l.seller)}">隱藏賣家</button>` : ''}</div>
+      ${l._gone ? '<div class="meta" style="color:var(--bad)">已下架</div>' : ''}
+      ${canTravel && !l._gone ? `<button class="go" data-travel='${esc(JSON.stringify({token: l.hideout_token, page_url: l.page_url}))}'>傳送到藏身處</button>` : ''}
       ${l.whisper ? `<button data-copy="${esc(l.whisper)}">複製密語</button>` : ''}
     </div></div>`;
 }
 function bindListingButtons(root) {
   root.querySelectorAll('[data-travel]').forEach(b => b.onclick = () => travel(JSON.parse(b.dataset.travel), b));
+  root.querySelectorAll('[data-star]').forEach(b => b.onclick = () => toggleBookmark(JSON.parse(b.dataset.star)));
+  root.querySelectorAll('[data-hide]').forEach(b => b.onclick = () => { HIDDEN.add(b.dataset.hide); renderList(); });
   root.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { await navigator.clipboard.writeText(b.dataset.copy); toast('已複製密語', 'ok', 2000); });
 }
 async function loadCurrencies() {
   if (Object.keys(CUR).length) return;
   try { CUR = (await api('/api/currencies')).currencies || {}; } catch {}
 }
+/* ---------- compare / sort / bookmarks ---------- */
+const SKIP_RAW = new Set(['fire_res', 'cold_res', 'lightning_res', 'all_ele_res', 'str', 'dex', 'int', 'all_attr']);
+function compareKS(c, cur) {
+  const w = S.weights || {}, out = [];
+  let score = 0;
+  for (const k of Object.keys(S.stat_labels)) {
+    if (SKIP_RAW.has(k) || !(k in c || k in cur)) continue;
+    const d = Math.round(((c[k] || 0) - (cur[k] || 0)) * 100) / 100;
+    if (!d) continue;
+    const e = {key: k, label: S.stat_labels[k], delta: d};
+    if (k === 'dps' && cur.dps) e.pct = Math.round(d / cur.dps * 1000) / 10;
+    out.push(e); score += (w[k] || 0) * d;
+  }
+  out.sort((a, b) => Math.abs((w[b.key] ?? .1) * b.delta) - Math.abs((w[a.key] ?? .1) * a.delta));
+  return {score: Math.round(score * 10) / 10, deltas: out};
+}
+function cmpBase() {
+  const v = $('#cmpWith')?.value;
+  if (!v || v === 'none') return null;
+  if (v === 'copied') return ITEM ? {label: '剛複製的這件', ks: ITEM.keystats || {}} : null;
+  const g = S.gear[v.slice(5)]; return g ? {label: S.slot_labels[v.slice(5)], ks: g.keystats || {}} : null;
+}
+function fillCmp() {
+  const sel = $('#cmpWith'); if (!sel) return;
+  const prev = sel.value;
+  const slots = (ITEM && ITEM.slots) || Object.keys(S.gear || {});
+  const opts = [`<option value="none">不比較</option>`];
+  if (ITEM) opts.push(`<option value="copied">剛複製的這件</option>`);
+  for (const sl of slots) if (S.gear[sl]) opts.push(`<option value="gear:${sl}">我的${esc(S.slot_labels[sl])}：${esc(S.gear[sl].name || S.gear[sl].base_type || '')}</option>`);
+  sel.innerHTML = opts.join('');
+  const firstGear = slots.find(sl => S.gear[sl]);
+  const auto = firstGear ? 'gear:' + firstGear : (ITEM ? 'copied' : 'none');
+  sel.value = CMP_USER && [...sel.options].some(o => o.value === prev) ? prev : auto;
+}
+function priceEx(l) {
+  const p = l.price || {}, r = (S.rates || {})[p.currency];
+  return p.amount != null && r ? p.amount * r : null;
+}
+function cmpHtml(c) {
+  if (!c) return '';
+  const cls = c.score > 0 ? 'up' : c.score < 0 ? 'down' : 'eq';
+  const chips = c.deltas.slice(0, 8).map(d => `<span class="chip ${d.delta > 0 ? 'up' : 'down'}">${d.delta > 0 ? '+' : ''}${d.key === 'dps' && d.pct != null ? d.pct + '%' : d.delta} ${esc(d.label)}</span>`).join('');
+  return `<div class="cmp"><span class="score ${cls}" title="依權重加總，可在設定調整">${c.score > 0 ? '+' : ''}${c.score} 分</span>${chips || '<span class="muted">跟目前的差不多</span>'}</div>`;
+}
+let VIEW = 'results', HIDDEN = new Set(), BMS = [], CMP_USER = false;
+function currentListings() {
+  if (VIEW === 'bookmarks') return BMS.map(b => ({...b.listing, _gone: b.gone}));
+  return (LAST && LAST.listings) || [];
+}
+function renderList() {
+  const base = cmpBase();
+  let ls = currentListings().filter(l => !HIDDEN.has(l.seller));
+  const bm = new Set(S.bookmark_ids || []);
+  if ($('#onlyBm').checked && VIEW !== 'bookmarks') ls = ls.filter(l => bm.has(l.id));
+  ls = ls.map(l => ({l, c: base ? compareKS(l.keystats || {}, base.ks) : null, ex: priceEx(l)}));
+  if ($('#onlyUp').checked && base) ls = ls.filter(x => x.c && x.c.score > 0);
+  const by = $('#sortBy').value;
+  const key = {price: x => x.ex ?? Infinity, score: x => -(x.c ? x.c.score : 0),
+    value: x => -((x.c && x.c.score > 0 && x.ex) ? x.c.score / x.ex : -Infinity)}[by];
+  if (key) ls.sort((a, b) => key(a) - key(b));
+  $('#hiddenInfo').innerHTML = HIDDEN.size ? `已隱藏 ${HIDDEN.size} 個賣家 <button class="sm" id="unhide">顯示</button>` : '';
+  if ($('#unhide')) $('#unhide').onclick = () => { HIDDEN.clear(); renderList(); };
+  const more = VIEW === 'results' && LAST && LAST.result && LAST._shown < LAST.result.length
+    ? `<div class="row" style="justify-content:center"><button id="btnMore">載入更多（還有 ${LAST.result.length - LAST._shown} 筆）</button></div>` : '';
+  if (!ls.length) {
+    $('#results').innerHTML = (VIEW === 'bookmarks' ? '<div class="empty">還沒有書籤。在結果上按 ☆ 加入。</div>' : '<div class="empty">沒有符合的上架。試著放寬數值或少勾幾條。</div>') + more;
+  } else {
+    $('#results').innerHTML = (VIEW === 'bookmarks' ? '<div class="row" style="margin-bottom:6px"><button class="sm" id="btnCheckBm">確認書籤是否還在架上</button><span class="muted" style="font-size:12px">灰色＝已下架或賣掉</span></div>' : '')
+      + ls.map(x => listingHtml(x.l, false, x.c, bm.has(x.l.id))).join('') + more;
+  }
+  bindListingButtons($('#results'));
+  if ($('#btnMore')) $('#btnMore').onclick = loadMore;
+  if ($('#btnCheckBm')) $('#btnCheckBm').onclick = checkBookmarks;
+  $('#bmCount').textContent = (S.bookmark_ids || []).length;
+}
 async function renderResults(r) {
   await loadCurrencies();
+  r._shown = r.listings.length; VIEW = 'results'; setTab();
   $('#openSite').href = r.url; $('#openSite').textContent = `共 ${r.total} 筆 · 在官方交易站開啟 ↗`;
-  if (!r.listings.length) { $('#results').innerHTML = '<div class="empty">沒有符合的上架。試著放寬數值或少勾幾條。</div>'; return; }
-  $('#results').innerHTML = r.listings.map(l => listingHtml(l)).join('');
-  bindListingButtons($('#results'));
+  renderList();
 }
+async function loadMore() {
+  const b = $('#btnMore'); b.disabled = true; b.textContent = '載入中…';
+  try {
+    const ids = LAST.result.slice(LAST._shown, LAST._shown + 10);
+    const r = await api('/api/fetch', {method: 'POST', body: {ids, query_id: LAST.id}});
+    LAST.listings.push(...r.listings); LAST._shown += ids.length; renderList();
+  } catch (e) { toast(e.message, 'error'); b.disabled = false; }
+  refreshRate();
+}
+async function toggleBookmark(l) {
+  const on = (S.bookmark_ids || []).includes(l.id);
+  const r = await api('/api/bookmarks', {method: 'POST', body: on ? {remove: l.id} : {listing: l}});
+  S.bookmark_ids = r.bookmark_ids;
+  if (VIEW === 'bookmarks') BMS = (await api('/api/bookmarks')).bookmarks;
+  renderList();
+}
+async function checkBookmarks() {
+  const b = $('#btnCheckBm'); b.disabled = true; b.textContent = '確認中…';
+  try { const r = await api('/api/bookmarks/check', {method: 'POST', body: {}}); BMS = r.bookmarks; renderList(); toast(`已確認 ${r.checked} 筆`, 'ok', 2000); }
+  catch (e) { toast(e.message, 'error'); b.disabled = false; }
+}
+function setTab() { $('#tabRes').classList.toggle('on', VIEW === 'results'); $('#tabBm').classList.toggle('on', VIEW === 'bookmarks'); }
+$('#tabRes').onclick = () => { VIEW = 'results'; setTab(); renderList(); };
+$('#tabBm').onclick = async () => { VIEW = 'bookmarks'; setTab(); await loadCurrencies(); BMS = (await api('/api/bookmarks')).bookmarks; renderList(); };
+['#sortBy', '#onlyBm', '#onlyUp'].forEach(id => $(id).onchange = renderList);
+$('#cmpWith').onchange = () => { CMP_USER = true; renderList(); };
 async function travel(t, btn, cont = false) {
   if (S.settings.travel_mode !== 'direct' || !t.token) { window.open(t.page_url, '_blank', 'noopener'); return; }
   btn.disabled = true; btn.textContent = '傳送中…';
@@ -450,14 +590,18 @@ async function onHit(d) {
   beep(); await loadCurrencies();
   if (Notification.permission === 'granted') new Notification(`想買清單：${d.name}`, {body: `${d.listings.length} 筆新上架`});
   const box = document.createElement('div');
-  box.innerHTML = `<div class="muted" style="margin:6px 0 4px">${new Date().toLocaleTimeString()} · ${esc(d.name)}</div>` + d.listings.map(l => listingHtml(l, true)).join('');
+  box.innerHTML = `<div class="muted" style="margin:6px 0 4px">${new Date().toLocaleTimeString()} · ${esc(d.name)}</div>` + d.listings.map(l => { const b = cmpBase(); return listingHtml(l, true, b ? compareKS(l.keystats || {}, b.ks) : null, (S.bookmark_ids || []).includes(l.id)); }).join('');
   const hits = $('#hits'); if (hits.querySelector('.empty')) hits.innerHTML = '';
   hits.prepend(box); bindListingButtons(box);
   while (hits.children.length > 30) hits.lastChild.remove();
 }
 
 /* ---------------- state + settings ---------------- */
-async function loadState() { S = await api('/api/state'); renderHeader(); renderWishlist(); if (S.last_item && !ITEM) renderItem(S.last_item); }
+async function loadState() {
+  S = await api('/api/state'); renderHeader(); renderWishlist();
+  if (S.last_item && !ITEM) renderItem(S.last_item);
+  fillCmp(); $('#bmCount').textContent = (S.bookmark_ids || []).length;
+}
 async function refreshRate() { try { const s = await api('/api/state'); S.rate = s.rate; renderRate(s.rate); } catch {} }
 
 async function fillLeagues(selected) {
@@ -476,6 +620,8 @@ function openSettings() {
   $('#sHotkey').value = s.hotkey; $('#sMouse').value = s.alt_click ? 'alt_left' : (s.mouse_trigger || 'none');
   $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode;
   $('#sUA').value = s.user_agent; $('#sSound').checked = s.notify_sound; $('#sSid').value = '';
+  $('#sDiv').value = s.divine_in_exalted || 0;
+  $('#wGrid').innerHTML = Object.entries(S.weights).map(([k, v]) => `<span>${esc(S.stat_labels[k] || k)}</span><input type="number" step="any" data-w="${k}" value="${v}">`).join('');
   updTravelHelp(); dlgSettings.showModal(); fillLeagues(s.league);
 }
 function updTravelHelp() {
@@ -512,7 +658,9 @@ $('#btnSettingsSave').onclick = async () => {
       server: $('#sServer').value, league: $('#sLeague').value, hotkey: $('#sHotkey').value.trim() || '<f2>',
       mouse_trigger: $('#sMouse').value, alt_click: false,
       copy_keys: $('#sCopy').value, roll_tolerance: Number($('#sTol').value), travel_mode: $('#sTravel').value,
-      user_agent: $('#sUA').value.trim(), notify_sound: $('#sSound').checked}});
+      user_agent: $('#sUA').value.trim(), notify_sound: $('#sSound').checked,
+      divine_in_exalted: Number($('#sDiv').value) || 0,
+      weights: Object.fromEntries([...document.querySelectorAll('[data-w]')].map(i => [i.dataset.w, Number(i.value) || 0]))}});
     if ($('#sSid').value.trim()) await api('/api/poesessid', {method: 'POST', body: {value: $('#sSid').value.trim()}});
     if (r.warning) toast(r.warning, 'warn');
     dlgSettings.close(); await loadState(); toast('設定已儲存', 'ok', 2000);
@@ -534,7 +682,7 @@ $('#btnWishSave').onclick = async () => {
 };
 
 const es = new EventSource('/events');
-es.addEventListener('item', e => { renderItem(JSON.parse(e.data)); $('#results').innerHTML = '<div class="empty">勾選規格後按「搜尋」。</div>'; });
+es.addEventListener('item', e => { renderItem(JSON.parse(e.data)); if (VIEW === 'results') { LAST = null; $('#results').innerHTML = '<div class="empty">勾選規格後按「搜尋」。</div>'; } });
 es.addEventListener('notice', e => { const d = JSON.parse(e.data); toast(d.message, d.level); });
 es.addEventListener('wish_hit', e => onHit(JSON.parse(e.data)));
 es.addEventListener('watch_status', e => { const d = JSON.parse(e.data); (S.watch_status ||= {})[d.id] = d; renderWishlist(); });

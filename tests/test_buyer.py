@@ -39,6 +39,7 @@ ZH_RING = """物品種類: 戒指
 @pytest.fixture(autouse=True)
 def _home(tmp_path, monkeypatch):
     monkeypatch.setenv("POE2BUYER_HOME", str(tmp_path))
+    monkeypatch.setenv("POE2BUYER_NO_RATES", "1")
     monkeypatch.delenv("POE2BUYER_POESESSID", raising=False)
     monkeypatch.setattr(st, "_keyring", lambda: None)
 
@@ -433,3 +434,59 @@ def test_not_count_weight_groups():
 def test_old_ctrl_d_hotkey_migrates():
     st.save_settings(st.BuyerSettings(hotkey="<ctrl>+d"))
     assert st.load_settings().hotkey == "<f2>"
+
+
+def test_keystats_compare_item_vs_listing():
+    from poe2brain.buyer.keystats import compare, listing_keystats
+
+    s = summarize_item(parse_item(ZH_RING))
+    cur = s["keystats"]
+    assert cur["life"] == 68 and cur["total_cold_res"] == 31 and cur["total_fire_res"] == 25
+    listing = {
+        "mods": [
+            {"stat": "implicit.stat_3372524247", "text": "+25% 火焰抗性"},
+            {"stat": "explicit.stat_3299347043", "text": "+80 最大生命"},
+            {"stat": "explicit.stat_2901986750", "text": "+10% 全部元素抗性"},
+        ],
+        "props": [],
+    }
+    ks = listing_keystats(listing)
+    assert ks["total_fire_res"] == 35 and ks["total_cold_res"] == 10
+    c = compare(ks, cur)
+    d = {x["key"]: x["delta"] for x in c["deltas"]}
+    assert d["life"] == 12
+    assert d["total_ele_res"] == (35 + 10 + 10) - (25 + 31 + 28)
+    assert c["score"] == round(12 * 1.0 + d["total_ele_res"] * 1.0, 1)
+
+
+def test_gear_and_bookmarks_endpoints():
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from poe2brain.buyer.server import App, build_app
+
+    async def run():
+        import socket
+
+        app = App()
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            app.settings.port = sock.getsockname()[1]
+        client = TestClient(TestServer(build_app(app), host="127.0.0.1", port=app.settings.port))
+        await client.start_server()
+        try:
+            item = await (await client.post("/api/parse", json={"text": ZH_RING})).json()
+            assert item["slots"] == ["ring1", "ring2"]
+            r = await client.post("/api/gear", json={"slot": "ring1", "item": item})
+            assert (await r.json())["gear"]["ring1"]["keystats"]["life"] == 68
+            bad = await client.post("/api/gear", json={"slot": "nope", "item": item})
+            assert bad.status == 400
+            r = await client.post("/api/bookmarks", json={"listing": {"id": "L1", "price": {}}})
+            assert (await r.json())["bookmark_ids"] == ["L1"]
+            r = await client.post("/api/bookmarks", json={"remove": "L1"})
+            assert (await r.json())["bookmark_ids"] == []
+            st_ = await (await client.get("/api/state")).json()
+            assert st_["gear"]["ring1"]["name"] and "life" in st_["weights"]
+        finally:
+            await client.close()
+
+    asyncio.run(run())

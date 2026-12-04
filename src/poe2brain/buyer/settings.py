@@ -65,6 +65,12 @@ class BuyerSettings:
     live_max_concurrent: int = 20
     # Polite User-Agent sent to GGG. Put your own contact here if you like.
     user_agent: str = "poe2brain-buyer/0.1 (personal dashboard)"
+    # Weights for "how much better than my item" (key -> weight). Empty = defaults.
+    weights: dict = field(default_factory=dict)
+    # Resistance target per element, used for the "res gap" warning.
+    res_cap: int = 75
+    # Exalted per Divine for sorting by price; 0 = try the economy feed.
+    divine_in_exalted: float = 0.0
     host: str = "127.0.0.1"
     port: int = 8780  # 8765 is commonly taken by other local dev servers
     notify_sound: bool = True
@@ -121,7 +127,9 @@ def update_settings(s: BuyerSettings, patch: dict[str, Any]) -> BuyerSettings:
             continue
         if hasattr(s, k):
             cur = getattr(s, k)
-            if isinstance(cur, bool):
+            if isinstance(cur, dict):
+                v = {str(a): float(b) for a, b in dict(v).items()}
+            elif isinstance(cur, bool):
                 v = bool(v)
             elif isinstance(cur, int):
                 v = int(v)
