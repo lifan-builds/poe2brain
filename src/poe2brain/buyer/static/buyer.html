@@ -159,6 +159,8 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <h2>匯入流派</h2>
   <p class="help">貼上 PoB2 分享碼，或 pobb.in、poe.ninja 角色頁連結。會用 PoB2 算出你的抗性，並把每一格裝備設為「目前的裝備」。</p>
   <textarea id="buildSrc" placeholder="eNrt... 或 https://pobb.in/... 或 https://poe.ninja/poe2/builds/..."></textarea>
+  <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="buildKeep" style="width:auto"> 保留我從遊戲讀的裝備，只用這個碼的天賦樹和技能寶石</label>
+  <p class="help" id="buildKeepHelp">適合台服：裝備用熱鍵逐格讀，天賦和寶石在 PoB2／PoeCharm 配好後匯出碼貼這裡，兩邊合成完整人物，抗性也會照 PoB2 算出的結果更新。</p>
   <p class="help" id="buildErr" style="color:var(--bad)"></p>
   <div class="row" style="justify-content:flex-end;margin-top:8px"><button onclick="dlgBuild.close()">取消</button><button class="primary" id="btnBuildGo">匯入</button></div>
 </dialog>
@@ -782,14 +784,20 @@ $('#btnNcGo').onclick = async () => {
   } catch (e) { $('#ncErr').textContent = e.message; }
   finally { btn.disabled = false; btn.textContent = '開始'; }
 };
-$('#btnBuild').onclick = () => { $('#buildErr').textContent = ''; $('#buildSrc').value = (S.build || {}).source || ''; dlgBuild.showModal(); };
+$('#btnBuild').onclick = () => {
+  $('#buildErr').textContent = ''; $('#buildSrc').value = (S.build || {}).source || '';
+  const n = BUILD_SLOTS.filter(sl => S.gear[sl]).length;
+  $('#buildKeep').checked = n > 0 && (S.build || {}).mode !== 'import' || !!(S.build || {}).keep_gear;
+  $('#buildKeep').parentElement.lastChild.textContent = ` 保留我從遊戲讀的裝備（目前 ${n} 格），只用這個碼的天賦樹和技能寶石`;
+  dlgBuild.showModal();
+};
 $('#btnBuildGo').onclick = async () => {
   const b = $('#btnBuildGo'); b.disabled = true; b.textContent = 'PoB2 計算中…'; $('#buildErr').textContent = '';
   try {
-    const r = await api('/api/build/import', {method: 'POST', body: {source: $('#buildSrc').value}});
+    const r = await api('/api/build/import', {method: 'POST', body: {source: $('#buildSrc').value, keep_gear: $('#buildKeep').checked}});
     S = r; dlgBuild.close(); renderHeader(); fillChar(); renderBuild(); CMP_USER = false; fillCmp(); renderList();
     const n = Object.keys(S.gear || {}).length;
-    toast(`已匯入流派：抗性與 ${n} 格裝備已帶入`, 'ok');
+    toast($('#buildKeep').checked ? `已套用天賦樹和寶石，保留你的 ${n} 格裝備；抗性已照 PoB2 更新` : `已匯入流派：抗性與 ${n} 格裝備已帶入`, 'ok');
     if ((S.build.skipped_slots || []).length) toast('有些裝備讀不到：' + S.build.skipped_slots.join('、'), 'warn', 7000);
   } catch (e) { $('#buildErr').textContent = e.message; }
   finally { b.disabled = false; b.textContent = '匯入'; }

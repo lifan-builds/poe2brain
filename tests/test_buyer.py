@@ -555,7 +555,7 @@ def test_build_import_fills_character_and_gear(monkeypatch):
 
     gear = {"helmet": summarize_item(parse_item(ZH_RING)) | {"trade_category": "armour.helmet"}}
 
-    def fake_import(self, source):
+    def fake_import(self, source, keep_gear=None):
         if source == "bad":
             raise BuildUnavailable("還沒安裝 PoB2 執行環境")
         self.info = {"source": source, "imported_at": 1.0, "class_name": "Huntress", "level": 90}
@@ -589,6 +589,7 @@ def test_zh_item_becomes_english_pob_text():
 
     t = pob_text_for(parse_item(ZH_RING))
     assert "Ruby Ring" in t
+    assert t.splitlines()[1] == "Game Item"  # random rare name has no English form
     assert "+68 to maximum Life" in t
     assert "{implicit}+25% to Fire Resistance" in t
 
@@ -659,3 +660,35 @@ def test_client_log_level_line_en_and_zh(tmp_path):
     (game / "logs" / "Client.txt").write_text(en + zh + noise, encoding="utf-8")
     r = detect(str(game), chunk=1000)
     assert r["found"] and r["level"] == 15
+
+
+def test_import_can_keep_game_gear(monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from poe2brain.buyer.build import BuildLink
+    from poe2brain.buyer.server import App, build_app
+
+    seen = {}
+
+    def fake_import(self, source, keep_gear=None):
+        seen["keep"] = keep_gear
+        self.info = {"mode": "import", "keep_gear": keep_gear is not None, "source": source}
+        return {**self.info, "character": {"fire": 76.0}, "gear": None}
+
+    monkeypatch.setattr(BuildLink, "_import", fake_import)
+
+    async def run():
+        app = App()
+        app.gear.set("ring1", {"name": "mine", "pob_text": "Rarity: RARE"})
+        client = TestClient(TestServer(build_app(app), host="127.0.0.1", port=app.settings.port))
+        await client.start_server()
+        try:
+            r = await client.post("/api/build/import", json={"source": "eNr", "keep_gear": True})
+            st_ = await r.json()
+            assert st_["gear"]["ring1"]["name"] == "mine"
+            assert st_["settings"]["character"]["fire"] == 76.0
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+    assert "ring1" in seen["keep"]

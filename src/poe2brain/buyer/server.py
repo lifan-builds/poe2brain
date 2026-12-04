@@ -335,7 +335,8 @@ async def post_build_import(request: web.Request) -> web.Response:
     app: App = request.app["app"]
     body = await request.json()
     try:
-        res = await app.build.import_build(str(body.get("source") or ""))
+        keep = app.gear.slots if body.get("keep_gear") else None
+        res = await app.build.import_build(str(body.get("source") or ""), keep)
     except (BuildUnavailable, ValueError) as exc:
         return web.json_response({"error": str(exc)}, status=400)
     except Exception as exc:  # noqa: BLE001
@@ -346,10 +347,11 @@ async def post_build_import(request: web.Request) -> web.Response:
         if k.startswith("cap_") and k not in char:
             char[k] = v  # keep caps the player set by hand when PoB doesn't say
     st.update_settings(app.settings, {"character": char})
-    for slot in [s for s in app.gear.slots if s != "jewel"]:
-        app.gear.remove(slot)  # the build replaces what's equipped
-    for slot, item in res["gear"].items():
-        app.gear.set(slot, item)
+    if res.get("gear") is not None:
+        for slot in [s for s in app.gear.slots if s != "jewel"]:
+            app.gear.remove(slot)  # the build replaces what's equipped
+        for slot, item in res["gear"].items():
+            app.gear.set(slot, item)
     return web.json_response({"ok": True, **app.state()})
 
 

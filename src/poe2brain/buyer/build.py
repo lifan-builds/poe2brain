@@ -165,7 +165,10 @@ def pob_text_for(item: Any) -> str:
     for i, ln in enumerate(lines):
         if i in (1, 2) and zh_stats.is_cjk(ln):
             en = zh_stats.item_name_to_english(ln)
-            out.append(en or ln)
+            # Random rare names have no English form; PoB2 can't show CJK, so name it plainly.
+            if not en or zh_stats.is_cjk(en):
+                en = "Game Item" if i == 1 else ln
+            out.append(en)
             continue
         m = _LEAD_TAGS.match(ln)
         tags, body = (m.group(1), m.group(2)) if m else ("", ln)
@@ -214,11 +217,45 @@ class BuildLink:
             self._svc = BuildService()
         return self._svc
 
-    def _import(self, source: str) -> dict[str, Any]:
+    def _swap_in_gear(self, gear: dict[str, dict[str, Any]]) -> list[str]:
+        """Replace the build's equipped items with the player's own (empty slots emptied)."""
+        svc = self._service()
+        for pob_slot, key in POB_SLOTS.items():
+            if not (gear.get(key) or {}).get("pob_text"):
+                try:
+                    svc.unequip_item(pob_slot)
+                except Exception:  # noqa: BLE001 - slot already empty
+                    pass
+        return self._equip_all(gear)
+
+    def _import(self, source: str, keep_gear: dict[str, Any] | None = None) -> dict[str, Any]:
         from poe2brain.buyer.item_view import parse_item, summarize_item
 
         svc = self._service()
         stats = svc.load_build(source.strip())
+        if keep_gear is not None:
+            # Tree + gems from the code, gear from the game.
+            failed = self._swap_in_gear(keep_gear)
+            stats = svc.get_stats()
+            raw_stats = svc.inspect_build().get("raw_pob_stats") or {}
+            result = {
+                "mode": "import",
+                "keep_gear": True,
+                "source": source.strip(),
+                "imported_at": time.time(),
+                "class_name": stats.class_name,
+                "ascendancy": stats.ascendancy_name,
+                "level": stats.level,
+                "main_skill": stats.main_skill,
+                "life": stats.life,
+                "energy_shield": stats.energy_shield,
+                "character": character_from_stats(raw_stats),
+                "skipped_slots": failed,
+            }
+            self.info = result
+            self._store.write(result)
+            self._loaded = True
+            return {**result, "gear": None}
         info = svc.inspect_build(include_item_raw=True)
         raw_stats = info.get("raw_pob_stats") or {}
         gear: dict[str, dict[str, Any]] = {}
@@ -301,6 +338,10 @@ class BuildLink:
         svc = self._service()
         if self.info["mode"] == "import" and self.info.get("source"):
             svc.load_build(self.info["source"])
+            if self.info.get("keep_gear"):
+                self._swap_in_gear(gear)
+                self._loaded = True
+                return
         else:
             svc.create_character(
                 self.info.get("class_name") or "Warrior",
@@ -332,11 +373,13 @@ class BuildLink:
         return self._class_cache
 
     # --- async side --------------------------------------------------------
-    async def import_build(self, source: str) -> dict[str, Any]:
+    async def import_build(
+        self, source: str, keep_gear: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         if not source or not source.strip():
             raise ValueError("請貼上 PoB2 分享碼、pobb.in 或 poe.ninja 連結")
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(self._pool, self._import, source)
+        return await loop.run_in_executor(self._pool, self._import, source, keep_gear)
 
     async def _run(self, fn: Any, *args: Any) -> Any:
         return await asyncio.get_running_loop().run_in_executor(self._pool, fn, *args)
