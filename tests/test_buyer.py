@@ -858,3 +858,44 @@ def test_tw_char_route_imports_or_opens_window(monkeypatch):
             await client.close()
 
     asyncio.run(run())
+
+
+def test_updater_check_pull_and_restart_command(tmp_path):
+    import subprocess
+
+    from poe2brain.buyer import updater
+
+    def git(cwd, *a):
+        subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)
+
+    up = tmp_path / "up.git"
+    git(tmp_path, "init", "-q", "--bare", str(up))
+    src = tmp_path / "src"
+    git(tmp_path, "clone", "-q", str(up), str(src))
+    for d in (src,):
+        git(d, "config", "user.email", "t@t")
+        git(d, "config", "user.name", "t")
+    (src / "pyproject.toml").write_text("a")
+    git(src, "add", "-A")
+    git(src, "commit", "-qm", "one")
+    git(src, "push", "-q", "origin", "HEAD")
+    me = tmp_path / "me"
+    git(tmp_path, "clone", "-q", str(up), str(me))
+    assert updater.check(me) == {"available": True, "behind": 0, "changes": []}
+    (src / "uv.lock").write_text("deps")
+    git(src, "add", "-A")
+    git(src, "commit", "-qm", "two")
+    git(src, "push", "-q", "origin", "HEAD")
+    info = updater.check(me)
+    assert info["behind"] == 1 and info["changes"] == ["two"]
+    assert updater.pull(me) == {"ok": True, "deps_changed": True}
+    assert updater.check(me)["behind"] == 0
+
+    assert updater.relaunch_args(["--server", "tw", "--no-browser"]) == [
+        "--server",
+        "tw",
+        "--no-browser",
+    ]
+    cmd = updater.restart_command(me, ["--server", "tw", "--no-browser"], True, 4242)
+    joined = " ".join(cmd)
+    assert "4242" in joined and "sync --extra buyer" in joined and "poe2-buyer" in joined

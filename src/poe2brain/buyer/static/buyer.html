@@ -237,6 +237,8 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <p class="help" id="travelHelp"></p>
   <label>遊戲資料夾或 Client.txt 路徑（自動讀職業和等級用；留空＝自動找）</label>
   <input id="sLog" placeholder="例如 C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2">
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sAutoUpd" style="width:auto"> 有新版時自動更新並重開（約每 10 分鐘檢查）</label>
+  <div class="row"><button id="btnUpdCheck">立刻檢查更新</button><span class="help" id="updInfo"></span></div>
   <label>POESESSID（只存在這台電腦）</label>
   <div class="row"><input id="sSid" type="password" placeholder="留空＝不變更" style="flex:1"><button data-login title="開一個登入視窗，登入後自動存好">用登入視窗取得</button><button id="btnSidClear">清除</button></div>
   <p class="help">只有「即時 live search」和「直接傳送」需要。取得方式：瀏覽器登入你玩的伺服器官網 → F12 → Application → Cookies → POESESSID。等同登入狀態，不要給別人。</p>
@@ -915,7 +917,7 @@ function openSettings() {
   $('#sHotkey').value = s.hotkey; $('#sSweep').value = s.sweep_hotkey || '<f3>';
   $('#sweepHelp').innerHTML = `已記住 ${(S.slot_positions || []).length}/10 格的位置。位置是用一般熱鍵逐格讀裝備時記下的（要勾「讀到裝備自動放入」）；換解析度或視窗位置後，逐格重讀一次就會更新。 <button class="sm" id="btnClearPos">清除位置</button>`;
   $('#btnClearPos').onclick = async () => { await api('/api/gear/positions/clear', {method: 'POST'}); S.slot_positions = []; toast('已清除裝備格位置', 'ok'); dlgSettings.close(); renderGear(); }; $('#sMouse').value = s.alt_click ? 'alt_left' : (s.mouse_trigger || 'none');
-  $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode; $('#sLog').value = s.client_log || '';
+  $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode; $('#sLog').value = s.client_log || ''; $('#sAutoUpd').checked = s.auto_update !== false;
   $('#sUA').value = s.user_agent; $('#sSound').checked = s.notify_sound; $('#sSid').value = '';
   $('#sDiv').value = s.divine_in_exalted || 0;
   $('#wGrid').innerHTML = Object.entries(S.weights).map(([k, v]) => `<span>${esc(S.stat_labels[k] || k)}</span><input type="number" step="any" data-w="${k}" value="${v}">`).join('');
@@ -956,7 +958,7 @@ $('#btnSettingsSave').onclick = async () => {
     const r = await api('/api/settings', {method: 'POST', body: {
       server: $('#sServer').value, league: $('#sLeague').value, hotkey: $('#sHotkey').value.trim() || '<f2>', sweep_hotkey: $('#sSweep').value.trim() || '<f3>',
       mouse_trigger: $('#sMouse').value, alt_click: false,
-      copy_keys: $('#sCopy').value, roll_tolerance: Number($('#sTol').value), travel_mode: $('#sTravel').value, client_log: $('#sLog').value.trim(),
+      copy_keys: $('#sCopy').value, roll_tolerance: Number($('#sTol').value), travel_mode: $('#sTravel').value, client_log: $('#sLog').value.trim(), auto_update: $('#sAutoUpd').checked,
       user_agent: $('#sUA').value.trim(), notify_sound: $('#sSound').checked,
       divine_in_exalted: Number($('#sDiv').value) || 0,
       weights: Object.fromEntries([...document.querySelectorAll('[data-w]')].map(i => [i.dataset.w, Number(i.value) || 0]))}});
@@ -991,6 +993,26 @@ es.addEventListener('gear', e => {
   if (d.missing.length) toast(`這些格子沒讀到（可能沒裝東西或裝備欄沒開）：${n(d.missing)}`, 'warn', 7000);
   if (d.mismatch.length) toast(`這些格子讀到的不是對應的裝備，位置可能變了，請逐格重讀一次：${n(d.mismatch)}`, 'warn', 9000);
 });
+function waitAndReload() {
+  let down = false;
+  const t = setInterval(async () => {
+    try { await fetch('/api/state', {cache: 'no-store'}).then(r => { if (!r.ok) throw 0; }); if (down) { clearInterval(t); location.reload(); } }
+    catch { down = true; }
+  }, 1000);
+}
+es.addEventListener('update', e => { toast(JSON.parse(e.data).message, 'ok', 30000); waitAndReload(); });
+es.addEventListener('update_available', e => { const d = JSON.parse(e.data); $('#updInfo').textContent = `有 ${d.behind} 個新版本更新`; });
+$('#btnUpdCheck').onclick = async () => {
+  const b = $('#btnUpdCheck'); b.disabled = true; $('#updInfo').textContent = '檢查中…';
+  try {
+    const r = await api('/api/update/check', {method: 'POST', body: {}});
+    if (!r.available) { $('#updInfo').textContent = r.reason || '無法檢查'; return; }
+    if (!r.behind) { $('#updInfo').textContent = '已經是最新版'; return; }
+    $('#updInfo').textContent = `有 ${r.behind} 個更新，正在更新…`;
+    await api('/api/update/apply', {method: 'POST', body: {}});
+  } catch (e) { $('#updInfo').textContent = e.message; }
+  finally { b.disabled = false; }
+};
 es.addEventListener('build', async e => { const d = JSON.parse(e.data); await loadState(); renderGear(); toast(d.message, 'ok', 6000); });
 es.addEventListener('login', async e => { const d = JSON.parse(e.data); if (d.message) toast(d.message, 'ok'); await loadState(); });
 es.addEventListener('wish_hit', e => onHit(JSON.parse(e.data)));

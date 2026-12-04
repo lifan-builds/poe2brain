@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Keep the dashboard on the latest version of its git branch.
+
+Every few minutes the dashboard runs ``git fetch``. When the branch has new commits
+it pulls them and restarts itself: a small detached shell waits for this process to
+exit, runs ``uv sync --extra buyer`` only if the dependencies changed, and starts the
+dashboard again with the same arguments (without opening a new browser tab; the open
+page reconnects and reloads on its own). Local edits are never overwritten: a pull
+that isn't a fast-forward is skipped and reported.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+_LOG = logging.getLogger(__name__)
+DEP_FILES = ("pyproject.toml", "uv.lock")
+
+
+def repo_root() -> Path | None:
+    p = Path(__file__).resolve()
+    for d in p.parents:
+        if (d / ".git").exists() and (d / "pyproject.toml").exists():
+            return d
+    return None
+
+
+def _git(root: Path, *args: str, timeout: float = 60) -> subprocess.CompletedProcess[str]:
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return subprocess.run(
+        ["git", *args],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        creationflags=flags,
+    )
+
+
+def _dep_hash(root: Path) -> str:
+    h = hashlib.sha256()
+    for name in DEP_FILES:
+        f = root / name
+        if f.exists():
+            h.update(f.read_bytes())
+    return h.hexdigest()
+
+
+def check(root: Path | None = None) -> dict[str, object]:
+    """Fetch and report how many commits the branch is behind its upstream."""
+    root = root or repo_root()
+    if root is None or shutil.which("git") is None:
+        return {"available": False, "reason": "不是 git 安裝，無法自動更新"}
+    f = _git(root, "fetch", "--quiet")
+    if f.returncode != 0:
+        return {"available": False, "reason": f"git fetch 失敗：{f.stderr.strip()[:200]}"}
+    r = _git(root, "rev-list", "--count", "HEAD..@{u}")
+    if r.returncode != 0:
+        return {"available": False, "reason": "這個分支沒有設定上游"}
+    behind = int(r.stdout.strip() or 0)
+    log = ""
+    if behind:
+        log = _git(root, "log", "--format=%s", "HEAD..@{u}").stdout.strip()
+    return {"available": True, "behind": behind, "changes": log.splitlines()[:10]}
+
+
+def pull(root: Path | None = None) -> dict[str, object]:
+    """Fast-forward to upstream. Returns {"ok", "deps_changed"} or {"ok": False, "error"}."""
+    root = root or repo_root()
+    if root is None:
+        return {"ok": False, "error": "找不到程式資料夾"}
+    before = _dep_hash(root)
+    r = _git(root, "pull", "--ff-only", "--quiet")
+    if r.returncode != 0:
+        return {"ok": False, "error": f"git pull 失敗：{(r.stderr or r.stdout).strip()[:300]}"}
+    return {"ok": True, "deps_changed": _dep_hash(root) != before}
+
+
+def restart_command(root: Path, args: list[str], deps_changed: bool, pid: int) -> list[str]:
+    """Shell command that waits for `pid` to exit, syncs if needed and starts us again."""
+    uv = shutil.which("uv") or "uv"
+    if os.name == "nt":
+        q = subprocess.list2cmdline
+        steps = [
+            f"Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue",
+            "Start-Sleep -Milliseconds 500",
+        ]
+        if deps_changed:
+            steps.append(f"& {q([uv])} sync --extra buyer")
+        arg_list = ",".join("'" + a.replace("'", "''") + "'" for a in ["run", "poe2-buyer", *args])
+        steps.append(
+            f"Start-Process -WindowStyle Minimized -FilePath {q([uv])} -ArgumentList {arg_list}"
+        )
+        return ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", "; ".join(steps)]
+    steps = [f"while kill -0 {pid} 2>/dev/null; do sleep 0.3; done"]
+    if deps_changed:
+        steps.append(f"{shlex.quote(uv)} sync --extra buyer")
+    steps.append(
+        " ".join(shlex.quote(x) for x in [uv, "run", "poe2-buyer", *args]) + " >/dev/null 2>&1 &"
+    )
+    return ["sh", "-c", "; ".join(steps)]
+
+
+def relaunch_args(argv: list[str]) -> list[str]:
+    """Same arguments as this run, but never open another browser tab."""
+    out = [a for a in argv if a != "--no-browser"]
+    return [*out, "--no-browser"]
+
+
+def spawn_restart(root: Path, deps_changed: bool, argv: list[str] | None = None) -> None:
+    args = relaunch_args(sys.argv[1:] if argv is None else argv)
+    cmd = restart_command(root, args, deps_changed, os.getpid())
+    kw: dict[str, object] = {"cwd": root}
+    if os.name == "nt":
+        kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kw["start_new_session"] = True
+    _LOG.info("restarting for update: %s", cmd)
+    subprocess.Popen(
+        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw
+    )  # noqa: S603

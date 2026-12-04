@@ -68,6 +68,8 @@ class App:
         self.login: dict[str, Any] = {"state": "unknown", "checked_at": 0.0}
         self.login_proc: Any = None
         self.poe2db_proc: Any = None
+        self.update_info: dict[str, Any] = {}
+        self.updating = False
         self.positions = SlotPositions()
         self.last_pos: tuple[int, int] | None = None
 
@@ -155,6 +157,7 @@ class App:
             "poesessid": st.mask(sid),
             "logged_in": bool(sid),
             "login": {**self.login, "window_open": self.login_proc is not None},
+            "update": self.update_info,
             "wishlist": self.wishlist.entries,
             "watch_status": self.watch.status,
             "last_item": self.last_item,
@@ -192,6 +195,48 @@ class App:
             except Exception:  # noqa: BLE001
                 _LOG.debug("login check failed", exc_info=True)
             await asyncio.sleep(every_s)
+
+    async def check_update(self) -> dict[str, Any]:
+        from poe2brain.buyer import updater
+
+        self.update_info = await asyncio.get_running_loop().run_in_executor(None, updater.check)
+        return self.update_info
+
+    async def apply_update(self) -> dict[str, Any]:
+        """Pull the new version and restart into it. The page reloads by itself."""
+        from poe2brain.buyer import updater
+
+        if self.updating:
+            return {"ok": True}
+        self.updating = True
+        loop = asyncio.get_running_loop()
+        res = await loop.run_in_executor(None, updater.pull)
+        if not res.get("ok"):
+            self.updating = False
+            await self.emit("notice", {"level": "warn", "message": str(res.get("error"))})
+            return res
+        root = updater.repo_root()
+        msg = "安裝新套件後重開，約需 30 秒" if res.get("deps_changed") else "幾秒後重開"
+        await self.emit("update", {"message": f"儀表板已更新到新版，{msg}"})
+        await loop.run_in_executor(None, updater.spawn_restart, root, bool(res.get("deps_changed")))
+        loop.call_later(0.8, os._exit, 0)
+        return res
+
+    async def update_watch(self, every_s: float = 600) -> None:
+        await asyncio.sleep(20)
+        while True:
+            try:
+                info = await self.check_update()
+                if info.get("behind"):
+                    await self.emit("update_available", info)
+                    if self.settings.auto_update and not self.build_busy():
+                        await self.apply_update()
+            except Exception:  # noqa: BLE001
+                _LOG.exception("update check failed")
+            await asyncio.sleep(every_s)
+
+    def build_busy(self) -> bool:
+        return self.poe2db_proc is not None or self.login_proc is not None
 
     def apply_import(self, res: dict[str, Any]) -> None:
         char = dict(res.get("character") or {})
@@ -525,6 +570,18 @@ async def get_build_export(request: web.Request) -> web.Response:
 from poe2brain.buyer import poe2db  # noqa: E402
 
 
+@routes.post("/api/update/check")
+async def post_update_check(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    return web.json_response(await app.check_update())
+
+
+@routes.post("/api/update/apply")
+async def post_update_apply(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    return web.json_response(await app.apply_update())
+
+
 @routes.post("/api/build/import")
 async def post_build_import(request: web.Request) -> web.Response:
     """Load a PoB2 build: fills the character sheet and every gear slot."""
@@ -732,6 +789,7 @@ def build_app(app: App | None = None) -> web.Application:
         if not os.environ.get("POE2BUYER_NO_RATES"):
             asyncio.create_task(app.load_rates())
             app.login_task = asyncio.create_task(app.login_watch())
+            app.update_task = asyncio.create_task(app.update_watch())
 
     async def on_stop(_: web.Application) -> None:
         await app.watch.stop_all()

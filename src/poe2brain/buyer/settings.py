@@ -50,6 +50,7 @@ class BuyerSettings:
     hotkey: str = "<f2>"
     sweep_hotkey: str = "<f3>"  # read all equipped items at once
     auto_gear: bool = False  # hotkey-read gear goes straight into its slot
+    auto_update: bool = True  # pull new versions of the branch and restart by itself
     # Mouse trigger: "none", "x1"/"x2" (mouse side buttons), or "alt_left" (Alt + left click).
     mouse_trigger: str = "none"
     # Also trigger on Alt + left click (the click still reaches the game).
