@@ -27,7 +27,9 @@ class GearStore:
         self.slots: dict[str, dict[str, Any]] = self._store.read({}) or {}
 
     def set(self, slot: str, item: dict[str, Any]) -> dict[str, Any]:
-        entry = {k: item.get(k) for k in GEAR_FIELDS}
+        # Keep the whole parsed item (rows, base query...) so the slot can be opened
+        # again for searching; GEAR_FIELDS are the ones every entry must have.
+        entry = {**item, **{k: item.get(k) for k in GEAR_FIELDS}}
         entry["saved_at"] = time.time()
         self.slots[slot] = entry
         self._store.write(self.slots)

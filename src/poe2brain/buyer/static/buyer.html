@@ -88,6 +88,7 @@ textarea{width:100%;min-height:80px}
 #gearbar .gs{border:1px solid var(--line);border-radius:6px;padding:4px 6px;min-height:38px;position:relative;background:var(--panel)}
 #gearbar .gs.empty{border-style:dashed;color:var(--muted)} #gearbar .gs b{color:var(--muted);font-weight:400;font-size:11px;display:block;text-align:left}
 #gearbar .gs .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block} #gearbar .gs .nm.rare{color:#e8d56b} #gearbar .gs .nm.unique{color:#c6773c} #gearbar .gs .nm.magic{color:#8888ff}
+#gearbar .gs:not(.empty){cursor:pointer} #gearbar .gs.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
 #gearbar .gs button{position:absolute;top:2px;right:2px;padding:0 5px;font-size:11px;display:none} #gearbar .gs:hover button{display:block}
 .chip.up{color:var(--good);border-color:#355e37} .chip.down{color:var(--bad);border-color:#6a312b}
 .score{font-weight:700;padding:0 8px;border-radius:9px}
@@ -762,8 +763,18 @@ function renderGear() {
     if (!it) return `<div class="gs empty"><b>${esc(S.slot_labels[sl] || sl)}</b><span class="nm" title="遊戲中滑鼠指著這格裝備按熱鍵">未讀取（按 ${esc(keyLabel(S.settings.hotkey || '<f2>'))}）</span></div>`;
     const ks = it.keystats || {};
     const tip = show.filter(k => ks[k]).map(k => `${lab[k] || k} ${ks[k]}`).join('、');
-    return `<div class="gs" title="${esc(tip)}"><b>${esc(S.slot_labels[sl] || sl)}</b><span class="nm ${esc((it.rarity || '').toLowerCase())}">${esc(it.name || it.base_type || '?')}</span><button data-ungear="${sl}" title="移除">×</button></div>`;
+    return `<div class="gs ${ITEM && ITEM._slot === sl ? 'sel' : ''}" data-opengear="${sl}" title="${esc(tip)}（點一下在左邊開啟，可拿來搜尋升級）"><b>${esc(S.slot_labels[sl] || sl)}</b><span class="nm ${esc((it.rarity || '').toLowerCase())}">${esc(it.name || it.base_type || '?')}</span><button data-ungear="${sl}" title="移除">×</button></div>`;
   }).join('');
+  $('#gearbar').querySelectorAll('[data-opengear]').forEach(d => d.onclick = e => {
+    if (e.target.closest('button')) return;
+    const sl = d.dataset.opengear, it = (S.gear || {})[sl];
+    if (!it || !it.rows) { toast('這格是舊版存的，資料不完整：用熱鍵重讀這格一次就能開啟', 'warn'); return; }
+    const copy = JSON.parse(JSON.stringify(it)); copy._slot = sl;
+    renderItem(copy);
+    $('#cmpWith').value = 'gear:' + sl; CMP_USER = true;
+    if (VIEW === 'results') { LAST = null; $('#results').innerHTML = '<div class="empty">勾選規格後按「搜尋」，結果會跟你目前這格比較。</div>'; }
+    renderGear();
+  });
   $('#gearbar').querySelectorAll('[data-ungear]').forEach(b => b.onclick = async () => {
     const r = await api('/api/gear', {method: 'POST', body: {slot: b.dataset.ungear, remove: true}});
     S.gear = r.gear; renderGear(); renderBuild(); fillCmp(); renderList();
