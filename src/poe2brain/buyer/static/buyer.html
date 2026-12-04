@@ -84,6 +84,11 @@ textarea{width:100%;min-height:80px}
 .wide{grid-column:1/-1}
 .cmp{display:flex;flex-wrap:wrap;gap:4px;padding:4px 6px;border-bottom:1px solid #2c2620;background:#0c0b09;justify-content:center;font-size:12px}
 .chip{padding:0 6px;border-radius:9px;border:1px solid var(--line)}
+#gearbar{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:6px;padding:6px 14px;border-bottom:1px solid var(--line);font-size:12px}
+#gearbar .gs{border:1px solid var(--line);border-radius:6px;padding:4px 6px;min-height:38px;position:relative;background:var(--panel)}
+#gearbar .gs.empty{border-style:dashed;color:var(--muted)} #gearbar .gs b{color:var(--muted);font-weight:400;font-size:11px;display:block;text-align:left}
+#gearbar .gs .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block} #gearbar .gs .nm.rare{color:#e8d56b} #gearbar .gs .nm.unique{color:#c6773c} #gearbar .gs .nm.magic{color:#8888ff}
+#gearbar .gs button{position:absolute;top:2px;right:2px;padding:0 5px;font-size:11px;display:none} #gearbar .gs:hover button{display:block}
 .chip.up{color:var(--good);border-color:#355e37} .chip.down{color:var(--bad);border-color:#6a312b}
 .score{font-weight:700;padding:0 8px;border-radius:9px}
 .score.up{background:#1f3a20;color:var(--good)} .score.down{background:#3d1d19;color:var(--bad)} .score.eq{background:#2b261f;color:var(--muted)}
@@ -126,6 +131,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <label class="muted">上限 火<input type="number" data-ch="cap_fire" placeholder="75"> 冰<input type="number" data-ch="cap_cold" placeholder="75"> 電<input type="number" data-ch="cap_lightning" placeholder="75"> 混<input type="number" data-ch="cap_chaos" placeholder="75"></label>
   <span id="gapInfo"></span>
 </div>
+<div id="gearbar"></div>
 <main>
   <section>
     <h2>物品 <span class="muted" style="font-size:12px" id="hk"></span></h2>
@@ -736,7 +742,23 @@ async function startLogin() {
   toast('已開啟登入視窗：在視窗裡登入，完成後會自動關閉並存好 POESESSID', 'ok', 7000);
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-login]')) { e.preventDefault(); startLogin(); } });
+function renderGear() {
+  const g = S.gear || {}, lab = S.stat_labels || {};
+  const show = ['life', 'es_total', 'total_fire_res', 'total_cold_res', 'total_lightning_res', 'chaos_res', 'move_speed', 'dps'];
+  $('#gearbar').innerHTML = BUILD_SLOTS.map(sl => {
+    const it = g[sl];
+    if (!it) return `<div class="gs empty"><b>${esc(S.slot_labels[sl] || sl)}</b><span class="nm" title="遊戲中滑鼠指著這格裝備按熱鍵">未讀取（按 ${esc(keyLabel(S.settings.hotkey || '<f2>'))}）</span></div>`;
+    const ks = it.keystats || {};
+    const tip = show.filter(k => ks[k]).map(k => `${lab[k] || k} ${ks[k]}`).join('、');
+    return `<div class="gs" title="${esc(tip)}"><b>${esc(S.slot_labels[sl] || sl)}</b><span class="nm ${esc((it.rarity || '').toLowerCase())}">${esc(it.name || it.base_type || '?')}</span><button data-ungear="${sl}" title="移除">×</button></div>`;
+  }).join('');
+  $('#gearbar').querySelectorAll('[data-ungear]').forEach(b => b.onclick = async () => {
+    const r = await api('/api/gear', {method: 'POST', body: {slot: b.dataset.ungear, remove: true}});
+    S.gear = r.gear; renderGear(); renderBuild(); fillCmp(); renderList();
+  });
+}
 function renderBuild() {
+  renderGear();
   const b = S.build || {};
   if (!b.mode && !b.imported_at) { $('#buildInfo').innerHTML = ''; return; }
   const who = [ZH_CLASS[b.ascendancy || b.class_name] || b.ascendancy || b.class_name, b.level ? 'Lv' + b.level : '', b.main_skill].filter(Boolean).join(' · ');
