@@ -505,3 +505,12 @@ def test_resists_score_only_what_fills_the_cap():
     assert res["cold"]["after"] == 90 and res["cold"]["gain"] == 10 and res["cold"]["over"] == 15
     assert c["score"] == 5.0  # -5 fire + 10 cold, weight 1
     assert all(d["key"] not in ("total_ele_res", "total_fire_res") for d in c["deltas"])
+
+
+def test_travel_defaults_to_in_game_and_migrates_old_browser_setting():
+    assert st.BuyerSettings().travel_mode == "direct"
+    st._Store(st.app_dir() / "settings.json").write({"travel_mode": "browser"})
+    s = st.load_settings()
+    assert s.travel_mode == "direct" and s.travel_default_v == 2
+    st.update_settings(s, {"travel_mode": "browser"})  # user can still switch back
+    assert st.load_settings().travel_mode == "browser"

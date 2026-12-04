@@ -58,7 +58,8 @@ class BuyerSettings:
     # "|"-separated; any match counts (international and Taiwan client titles).
     game_window_title: str = "Path of Exile 2|流亡黯道 2|流亡黯道2"
     restore_clipboard: bool = True
-    travel_mode: str = "browser"
+    travel_mode: str = "direct"
+    travel_default_v: int = 2  # bumped when the default travel mode changes
     # Default min roll as a share of the current value when a mod row is ticked.
     roll_tolerance: float = 0.9
     # Live search caps (community-observed site limits: ~20 concurrent).
@@ -109,9 +110,12 @@ def load_settings() -> BuyerSettings:
         if hasattr(s, k):
             setattr(s, k, v)
     if s.travel_mode not in TRAVEL_MODES:
-        s.travel_mode = "browser"
+        s.travel_mode = "direct"
     if s.server not in SERVERS:
         s.server = "intl"
+    if int((raw or {}).get("travel_default_v") or 1) < 2:  # user asked for in-game travel
+        s.travel_mode = "direct"
+        s.travel_default_v = 2
     if s.hotkey == "<ctrl>+d":  # old default moved the character (D = walk right)
         s.hotkey = "<f2>"
     if s.alt_click and s.mouse_trigger == "none":
@@ -141,7 +145,7 @@ def update_settings(s: BuyerSettings, patch: dict[str, Any]) -> BuyerSettings:
                 v = str(v)
             setattr(s, k, v)
     if s.travel_mode not in TRAVEL_MODES:
-        s.travel_mode = "browser"
+        s.travel_mode = "direct"
     if s.server not in SERVERS:
         s.server = "intl"
     save_settings(s)

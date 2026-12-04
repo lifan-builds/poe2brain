@@ -22,6 +22,7 @@ button{background:#2b261f;color:var(--text);border:1px solid var(--line);border-
 button:hover{border-color:var(--accent)} button.primary{background:var(--accent);color:#1a1510;border-color:var(--accent);font-weight:600}
 button.go{background:#2f4a2f;border-color:var(--good)} button:disabled{opacity:.5;cursor:default}
 button.x{padding:0 7px;color:var(--muted)} button.sm{padding:2px 8px;font-size:12px}
+a.btn{display:inline-block;background:#2b261f;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 10px;text-decoration:none;font-size:13px;text-align:center} a.btn:hover{border-color:var(--accent)} a.btn.sm{padding:2px 8px;font-size:12px}
 input,select,textarea{background:#0b0a08;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:3px 6px;font:inherit}
 input[type=number]{width:66px}
 .itemhead .n{font-size:16px;font-weight:600}.itemhead .b{color:var(--muted)}
@@ -124,7 +125,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 
   <section>
     <h2><span class="row tabs"><button id="tabRes" class="on">市場結果</button><button id="tabBm">書籤 <span id="bmCount">0</span></button></span>
-      <a id="openSite" class="muted" target="_blank" rel="noopener" style="font-size:12px"></a></h2>
+      <a id="openSite" class="btn sm" target="_blank" rel="noopener" hidden></a></h2>
     <div class="toolbar" id="toolbar">
       排序 <select id="sortBy"><option value="site">交易站順序</option><option value="price">價格（低到高）</option><option value="score">比目前好最多</option><option value="value">性價比（分數÷價格）</option></select>
       比較對象 <select id="cmpWith"></select>
@@ -179,8 +180,8 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <label>預設最低數值（目前數值的比例）</label><input id="sTol" type="number" step="0.05" min="0.5" max="1">
   <label>Travel to Hideout 方式</label>
   <select id="sTravel">
-    <option value="browser">開官方交易站頁面，在那裡按 Travel（預設）</option>
-    <option value="direct">儀表板直接送出傳送請求（需 POESESSID）</option>
+    <option value="direct">直接在遊戲中傳送（需 POESESSID，預設）</option>
+    <option value="browser">開官方交易站頁面，在那裡按 Travel</option>
   </select>
   <p class="help" id="travelHelp"></p>
   <label>POESESSID（只存在這台電腦）</label>
@@ -457,6 +458,7 @@ function listingHtml(l, isNew, cmp, starred) {
         ${l.seller ? `<button class="sm" title="隱藏這個賣家的所有上架" data-hide="${esc(l.seller)}">隱藏賣家</button>` : ''}</div>
       ${l._gone ? '<div class="meta" style="color:var(--bad)">已下架</div>' : ''}
       ${canTravel && !l._gone ? `<button class="go" data-travel='${esc(JSON.stringify({token: l.hideout_token, page_url: l.page_url}))}'>傳送到藏身處</button>` : ''}
+      ${l.page_url ? `<a class="btn sm" href="${esc(l.page_url)}" target="_blank" rel="noopener" title="開啟官方交易站的這次搜尋結果">官方搜尋結果 ↗</a>` : ''}
       ${l.whisper ? `<button data-copy="${esc(l.whisper)}">複製密語</button>` : ''}
     </div></div>`;
 }
@@ -570,7 +572,7 @@ function renderList() {
 async function renderResults(r) {
   await loadCurrencies();
   r._shown = r.listings.length; VIEW = 'results'; setTab();
-  $('#openSite').href = r.url; $('#openSite').textContent = `共 ${r.total} 筆 · 在官方交易站開啟 ↗`;
+  $('#openSite').href = r.url; $('#openSite').textContent = `共 ${r.total} 筆 · 開啟官方搜尋結果 ↗`; $('#openSite').hidden = false;
   renderList();
 }
 async function loadMore() {
@@ -601,13 +603,18 @@ $('#tabBm').onclick = async () => { VIEW = 'bookmarks'; setTab(); await loadCurr
 $('#cmpWith').onchange = () => { CMP_USER = true; renderList(); };
 async function travel(t, btn, cont = false) {
   if (S.settings.travel_mode !== 'direct' || !t.token) { window.open(t.page_url, '_blank', 'noopener'); return; }
+  if (!S.logged_in) { toast('直接傳送要先在「設定」填入 POESESSID（台服要用 pathofexile.tw 的）。這次先開官方頁面。', 'warn', 6000); window.open(t.page_url, '_blank', 'noopener'); return; }
   btn.disabled = true; btn.textContent = '傳送中…';
   try {
     const r = await api('/api/travel', {method: 'POST', body: {...t, continue: cont}});
     if (r.ok) { btn.textContent = '已送出，回遊戲確認'; toast('已傳送到賣家藏身處，回遊戲確認價格與金幣手續費', 'ok'); return; }
     if (r.open_url) { window.open(r.open_url, '_blank', 'noopener'); btn.disabled = false; btn.textContent = '傳送到藏身處'; return; }
     if (r.needs_continue) { btn.disabled = false; btn.textContent = '再按一次確認'; btn.onclick = () => travel(t, btn, true); toast(r.message || '賣家熱門，再按一次確認', 'warn'); return; }
-  } catch (e) { toast(e.message, 'error'); btn.disabled = false; btn.textContent = '傳送到藏身處'; }
+  } catch (e) {
+    btn.disabled = false; btn.textContent = '傳送到藏身處';
+    if (e.status === 401 || e.status === 403) { toast(e.message + '。這次先開官方頁面。', 'error', 6000); if (t.page_url) window.open(t.page_url, '_blank', 'noopener'); return; }
+    toast(e.message, 'error');
+  }
 }
 
 /* ---------------- wishlist ---------------- */
