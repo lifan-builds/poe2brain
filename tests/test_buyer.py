@@ -692,3 +692,55 @@ def test_import_can_keep_game_gear(monkeypatch):
 
     asyncio.run(run())
     assert "ring1" in seen["keep"]
+
+
+def test_check_login_reads_site_status():
+    def handler(req):
+        return httpx.Response(200 if "good" in req.headers.get("cookie", "") else 403, json=[])
+
+    async def run(sid):
+        sess = _session(handler, sid=sid)
+        try:
+            return await sess.check_login()
+        finally:
+            await sess.aclose()
+
+    assert asyncio.run(run(None)) is False
+    assert asyncio.run(run("good123")) is True
+    assert asyncio.run(run("stale123")) is False
+
+
+def test_login_window_result_is_verified_and_stored(monkeypatch):
+    import sys
+
+    from poe2brain.buyer.server import App
+
+    async def fake_exec(*args, **kw):
+        code = 'import json; print(json.dumps({"poesessid": "fresh123"}))'
+        return await real_exec(sys.executable, "-c", code, stdout=kw["stdout"])
+
+    real_exec = asyncio.create_subprocess_exec
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    events = []
+
+    async def run(live):
+        app = App()
+
+        async def fake_check():
+            return live
+
+        app.session.check_login = fake_check
+
+        async def emit(kind, data):
+            events.append((kind, data))
+
+        app.emit = emit
+        st.set_poesessid("old456")
+        await app.open_login_window()
+        await app.session.aclose()
+        return st.get_poesessid(), app.login["state"]
+
+    assert asyncio.run(run(True)) == ("fresh123", "ok")
+    assert events[-1][0] == "login"
+    # a guest cookie (site says not logged in) must not replace a stored login
+    assert asyncio.run(run(False))[0] == "old456"

@@ -12,7 +12,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI","
 header{display:flex;gap:10px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5;flex-wrap:wrap}
 header h1{font-size:16px;margin:0;color:var(--accent)}
 .pill{padding:2px 8px;border-radius:10px;border:1px solid var(--line);font-size:12px;color:var(--muted)}
-.pill.ok{color:var(--good);border-color:var(--good)} .pill.no{color:var(--warn);border-color:var(--warn)}
+.pill.ok{color:var(--good);border-color:var(--good)} .pill.bad{color:var(--bad);border-color:var(--bad)} .pill.no{color:var(--warn);border-color:var(--warn)}
 main{display:grid;grid-template-columns:minmax(360px,1fr) minmax(420px,1.4fr);gap:12px;padding:12px}
 @media (max-width:1000px){main{grid-template-columns:1fr}}
 section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
@@ -108,6 +108,10 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <button id="btnSettings">設定</button>
 </header>
 
+<div id="loginBar" hidden style="display:flex;gap:10px;align-items:center;padding:6px 14px;background:#4a1f1f;border-bottom:1px solid var(--bad);font-size:13px">
+  <span id="loginBarText">交易站登入已失效：直接傳送和即時通知需要登入。</span>
+  <button class="sm primary" data-login>重新登入</button>
+</div>
 <div id="charbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:6px 14px;border-bottom:1px solid var(--line);font-size:13px;background:var(--panel2)">
   <button id="btnBuild" title="貼上 PoB2 分享碼、pobb.in 或 poe.ninja 連結，自動帶入抗性與全身裝備">匯入流派</button>
   <button id="btnNewChar" title="選職業和等級，裝備用熱鍵從遊戲一格一格讀進來">從遊戲建立</button>
@@ -222,7 +226,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <label>遊戲資料夾或 Client.txt 路徑（自動讀職業和等級用；留空＝自動找）</label>
   <input id="sLog" placeholder="例如 C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2">
   <label>POESESSID（只存在這台電腦）</label>
-  <div class="row"><input id="sSid" type="password" placeholder="留空＝不變更" style="flex:1"><button id="btnSidClear">清除</button></div>
+  <div class="row"><input id="sSid" type="password" placeholder="留空＝不變更" style="flex:1"><button data-login title="開一個登入視窗，登入後自動存好">用登入視窗取得</button><button id="btnSidClear">清除</button></div>
   <p class="help">只有「即時 live search」和「直接傳送」需要。取得方式：瀏覽器登入你玩的伺服器官網 → F12 → Application → Cookies → POESESSID。等同登入狀態，不要給別人。</p>
   <label>「比目前好多少」的權重（每 1 點值幾分；0＝不算分）</label>
   <div class="wgrid" id="wGrid"></div>
@@ -255,8 +259,7 @@ const keyLabel = k => k.replace(/<([^>]+)>/g, '$1').replace(/\b\w/g, c => c.toUp
 function renderHeader() {
   const s = S.settings;
   $('#league').textContent = (s.server === 'tw' ? '台服' : '國際服') + '：' + s.league;
-  $('#login').textContent = S.logged_in ? 'POESESSID 已設定' : '未設定 POESESSID（搜尋不需要）';
-  $('#login').className = 'pill ' + (S.logged_in ? 'ok' : '');
+  renderLogin();
   $('#travelmode').textContent = '傳送：' + (s.travel_mode === 'direct' ? '儀表板直送' : '官方網頁');
   const mouse = {x1: '滑鼠側鍵 X1', x2: '滑鼠側鍵 X2', alt_left: 'Alt+左鍵'}[s.alt_click ? 'alt_left' : s.mouse_trigger];
   $('#hk').innerHTML = '熱鍵 <kbd>' + esc(keyLabel(s.hotkey)) + '</kbd>' + (mouse ? ' / ' + mouse : '');
@@ -660,7 +663,7 @@ $('#tabBm').onclick = async () => { VIEW = 'bookmarks'; setTab(); await loadCurr
 $('#cmpWith').onchange = () => { CMP_USER = true; renderList(); };
 async function travel(t, btn, cont = false) {
   if (S.settings.travel_mode !== 'direct' || !t.token) { window.open(t.page_url, '_blank', 'noopener'); return; }
-  if (!S.logged_in) { toast('直接傳送要先在「設定」填入 POESESSID（台服要用 pathofexile.tw 的）。這次先開官方頁面。', 'warn', 6000); window.open(t.page_url, '_blank', 'noopener'); return; }
+  if (!S.logged_in || (S.login || {}).state === 'expired') { toast('直接傳送需要先登入交易站（按上方紅色提示或右上的登入狀態）。這次先開官方頁面。', 'warn', 6000); window.open(t.page_url, '_blank', 'noopener'); return; }
   btn.disabled = true; btn.textContent = '傳送中…';
   try {
     const r = await api('/api/travel', {method: 'POST', body: {...t, continue: cont}});
@@ -716,6 +719,23 @@ function fillChar() {
     .map(([el, [, label]]) => [label, Number(ch['cap_' + el] || 75) - Number(ch[el])]).filter(([, g]) => g > 0);
   $('#gapInfo').innerHTML = gaps.length ? gaps.map(([l, g]) => `<span class="chip down">${l}缺 ${g}</span>`).join(' ') : '';
 }
+function renderLogin() {
+  const L = S.login || {}, site = (S.settings.server === 'tw') ? '台服' : '國際服';
+  const map = {ok: [`${site}已登入`, 'ok'], expired: [`${site}登入已失效`, 'bad'], none: [`${site}未登入`, ''], unknown: [S.logged_in ? `${site}登入（未確認）` : `${site}未登入`, '']};
+  const [txt, cls] = map[L.state] || map.unknown;
+  $('#login').textContent = L.window_open ? '登入視窗開啟中…' : txt;
+  $('#login').className = 'pill ' + cls; $('#login').style.cursor = 'pointer';
+  $('#login').title = L.state === 'ok' ? '按一下重新檢查' : '按一下開登入視窗';
+  $('#login').onclick = () => L.state === 'ok' ? api('/api/login/check', {method: 'POST'}).then(r => { S.login = r; renderLogin(); }) : startLogin();
+  $('#loginBar').hidden = L.state !== 'expired';
+  $('#loginBarText').textContent = `${site}交易站登入已失效：直接傳送和即時通知需要登入。`;
+}
+async function startLogin() {
+  await api('/api/login/start', {method: 'POST'});
+  S.login = {...(S.login || {}), window_open: true}; renderLogin();
+  toast('已開啟登入視窗：在視窗裡登入，完成後會自動關閉並存好 POESESSID', 'ok', 7000);
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-login]')) { e.preventDefault(); startLogin(); } });
 function renderBuild() {
   const b = S.build || {};
   if (!b.mode && !b.imported_at) { $('#buildInfo').innerHTML = ''; return; }
@@ -898,7 +918,8 @@ $('#btnWishSave').onclick = async () => {
 
 const es = new EventSource('/events');
 es.addEventListener('item', e => { const it = JSON.parse(e.data); renderItem(it); autoPlace(it); if (VIEW === 'results') { LAST = null; $('#results').innerHTML = '<div class="empty">勾選規格後按「搜尋」。</div>'; } });
-es.addEventListener('notice', e => { const d = JSON.parse(e.data); toast(d.message, d.level); });
+es.addEventListener('notice', e => { const d = JSON.parse(e.data); toast(d.message, d.level); if (S.login && S.login.window_open) { S.login.window_open = false; renderLogin(); } });
+es.addEventListener('login', async e => { const d = JSON.parse(e.data); if (d.message) toast(d.message, 'ok'); await loadState(); });
 es.addEventListener('wish_hit', e => onHit(JSON.parse(e.data)));
 es.addEventListener('watch_status', e => { const d = JSON.parse(e.data); (S.watch_status ||= {})[d.id] = d; renderWishlist(); });
 loadState();

@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,7 @@ from poe2brain.buyer.item_view import (
 from poe2brain.buyer.keystats import DEFAULT_WEIGHTS, LABELS
 from poe2brain.buyer.live import WatchManager, Wishlist
 from poe2brain.buyer.stores import Bookmarks, GearStore
-from poe2brain.buyer.trade_session import TradeError, TradeSession
+from poe2brain.buyer.trade_session import TradeError, TradeSession, site_for
 
 _LOG = logging.getLogger("poe2buyer")
 STATIC = Path(__file__).parent / "static"
@@ -63,6 +64,9 @@ class App:
         self.rates: dict[str, float] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
         self.copier: Any = None
+        # Is the stored POESESSID a live login? "unknown" until the first check.
+        self.login: dict[str, Any] = {"state": "unknown", "checked_at": 0.0}
+        self.login_proc: Any = None
 
     # --- events -------------------------------------------------------------
     async def emit(self, kind: str, data: dict[str, Any]) -> None:
@@ -112,6 +116,7 @@ class App:
             "settings": self.settings.public(),
             "poesessid": st.mask(sid),
             "logged_in": bool(sid),
+            "login": {**self.login, "window_open": self.login_proc is not None},
             "wishlist": self.wishlist.entries,
             "watch_status": self.watch.status,
             "last_item": self.last_item,
@@ -130,6 +135,67 @@ class App:
         if self.settings.divine_in_exalted > 0:
             rates["divine"] = self.settings.divine_in_exalted
         return rates
+
+    async def check_login(self) -> dict[str, Any]:
+        ok = await self.session.check_login()
+        state = {True: "ok", False: "expired" if st.get_poesessid() else "none"}.get(ok, "unknown")
+        changed = state != self.login["state"]
+        self.login = {"state": state, "checked_at": time.time()}
+        if changed:
+            await self.emit("login", self.login)
+        return self.login
+
+    async def login_watch(self, every_s: float = 1200) -> None:
+        """Check the site login now and then, so an expired POESESSID shows up early."""
+        while True:
+            try:
+                await self.check_login()
+            except Exception:  # noqa: BLE001
+                _LOG.debug("login check failed", exc_info=True)
+            await asyncio.sleep(every_s)
+
+    async def open_login_window(self) -> None:
+        """Run the login window as its own process and take the POESESSID it reports."""
+        import sys
+
+        site = site_for(self.settings)
+        self.login_proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "poe2brain.buyer.login_window",
+            site,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            out, _ = await self.login_proc.communicate()
+        finally:
+            self.login_proc = None
+        res: dict[str, Any] = {}
+        for line in (out or b"").decode("utf-8", "replace").splitlines()[::-1]:
+            try:
+                res = json.loads(line)
+                break
+            except ValueError:
+                continue
+        if res.get("poesessid"):
+            old = st.get_poesessid()
+            st.set_poesessid(res["poesessid"])
+            login = await self.check_login()
+            if login["state"] != "ok":
+                if old:
+                    st.set_poesessid(old)
+                await self.emit(
+                    "notice", {"level": "warn", "message": "看起來還沒登入成功，請再試一次"}
+                )
+                return
+            self.watch.sync()
+            await self.emit("login", {**login, "message": "已登入，POESESSID 已自動更新"})
+        else:
+            await self.emit(
+                "notice",
+                {"level": "warn", "message": res.get("error") or "登入視窗沒有回傳登入資料"},
+            )
 
     async def load_rates(self) -> None:
         """Best effort: exalted value of common currencies from poe2brain's economy feed."""
@@ -396,9 +462,23 @@ async def post_poesessid(request: web.Request) -> web.Response:
     body = await request.json()
     where = st.set_poesessid(body.get("value"))
     request.app["app"].watch.sync()
+    asyncio.create_task(request.app["app"].check_login())
     return web.json_response(
         {"ok": True, "stored_in": where, "poesessid": st.mask(st.get_poesessid())}
     )
+
+
+@routes.post("/api/login/check")
+async def post_login_check(request: web.Request) -> web.Response:
+    return web.json_response(await request.app["app"].check_login())
+
+
+@routes.post("/api/login/start")
+async def post_login_start(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    if app.login_proc is None:
+        asyncio.create_task(app.open_login_window())
+    return web.json_response({"ok": True})
 
 
 @routes.post("/api/parse")
@@ -440,6 +520,8 @@ async def post_travel(request: web.Request) -> web.Response:
         )
         return web.json_response(res)
     except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, TradeError) and exc.status in (401, 403):
+            asyncio.create_task(app.check_login())
         return _err(exc)
 
 
@@ -496,6 +578,7 @@ def build_app(app: App | None = None) -> web.Application:
         app.watch.sync()
         if not os.environ.get("POE2BUYER_NO_RATES"):
             asyncio.create_task(app.load_rates())
+            app.login_task = asyncio.create_task(app.login_watch())
 
     async def on_stop(_: web.Application) -> None:
         await app.watch.stop_all()

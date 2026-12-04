@@ -143,6 +143,24 @@ class TradeSession:
             )
         return resp.status_code, data
 
+    async def check_login(self) -> bool | None:
+        """True = POESESSID is a live login, False = expired/guest, None = can't tell."""
+        if not self._get_poesessid():
+            return False
+        s = self._get_settings()
+        try:
+            resp = await self.client.get(
+                f"{site_for(s)}/character-window/get-characters",
+                headers=self.headers(referer=f"{site_for(s)}/", xhr=True),
+            )
+        except httpx.HTTPError:
+            return None
+        if resp.status_code == 200:
+            return True
+        if resp.status_code in (401, 403):
+            return False
+        return None
+
     def rate_status(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
         now = time.monotonic()
