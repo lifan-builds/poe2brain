@@ -213,6 +213,9 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <label>熱鍵（不要用 WASD 等移動鍵，字母鍵也會傳到遊戲）</label>
   <div class="row"><input id="sHotkey" style="flex:1" placeholder="&lt;f2&gt;"><button id="btnRecord">按下要用的按鍵</button></div>
   <p class="help">建議：<kbd>F2</kbd>、<kbd>F3</kbd>、<kbd>Ctrl+Shift+數字</kbd>，或下面的滑鼠側鍵。</p>
+  <label>一鍵讀全身的熱鍵（開著裝備欄按一下，自動讀 10 格）</label>
+  <div class="row"><input id="sSweep" style="flex:1" placeholder="&lt;f3&gt;"><button id="btnRecordSweep">按下要用的按鍵</button></div>
+  <p class="help" id="sweepHelp"></p>
   <label>滑鼠觸發</label>
   <select id="sMouse">
     <option value="none">不用滑鼠</option>
@@ -368,8 +371,9 @@ function renderItem(it) {
   $('#btnNone').onclick = () => { it.rows.forEach(r => r.checked = false); keepGroups(() => renderItem(it)); };
   renderGroups();
 }
-async function saveGear(slot, it) {
-  const r = await api('/api/gear', {method: 'POST', body: {slot, item: it}});
+async function saveGear(slot, it, auto = false) {
+  const r = await api('/api/gear', {method: 'POST', body: {slot, item: it, auto}});
+  if (auto && !(S.slot_positions || []).includes(slot)) S.slot_positions = [...(S.slot_positions || []), slot];
   S.gear = r.gear; if (r.build) S.build = r.build;
   toast(`已設為目前的${S.slot_labels[slot]}` + (S.build && S.build.mode ? '（已裝進 PoB2）' : ''), 'ok', 2500);
   if (r.warning) toast(r.warning, 'warn', 6000);
@@ -387,7 +391,7 @@ async function autoPlace(it) {
   if (!$('#autoGear').checked) return;
   const sl = autoSlot(it);
   if (!sl) { toast('這件不是裝備格的物品，沒有放入', 'warn', 3000); return; }
-  FILLED.add(sl); await saveGear(sl, it); keepGroups(() => renderItem(it));
+  FILLED.add(sl); await saveGear(sl, it, true); keepGroups(() => renderItem(it));
 }
 function keepGroups(fn) { const g = GROUPS; fn(); GROUPS = g; renderGroups(); }
 function newGroup(type) { return {type, min: type === 'count' ? 1 : null, max: null, disabled: false, filters: [{id: null, text: ''}]}; }
@@ -745,7 +749,9 @@ document.addEventListener('click', e => { if (e.target.closest('[data-login]')) 
 function renderGear() {
   const g = S.gear || {}, lab = S.stat_labels || {};
   const show = ['life', 'es_total', 'total_fire_res', 'total_cold_res', 'total_lightning_res', 'chaos_res', 'move_speed', 'dps'];
-  $('#gearbar').innerHTML = BUILD_SLOTS.map(sl => {
+  const known = (S.slot_positions || []).length, sk = keyLabel(S.settings.sweep_hotkey || '<f3>');
+  const head = `<div class="gs" style="border-color:var(--accent)"><b>一鍵讀全身</b><span class="nm" title="遊戲中打開裝備欄（I）後按這個鍵，自動逐格讀取">${known ? `開裝備欄按 ${esc(sk)}（${known}/10 格）` : '先逐格讀一次'}</span></div>`;
+  $('#gearbar').innerHTML = head + BUILD_SLOTS.map(sl => {
     const it = g[sl];
     if (!it) return `<div class="gs empty"><b>${esc(S.slot_labels[sl] || sl)}</b><span class="nm" title="遊戲中滑鼠指著這格裝備按熱鍵">未讀取（按 ${esc(keyLabel(S.settings.hotkey || '<f2>'))}）</span></div>`;
     const ks = it.keystats || {};
@@ -874,7 +880,9 @@ async function fillLeagues(selected) {
 function openSettings() {
   const s = S.settings;
   $('#sServer').value = s.server || 'intl';
-  $('#sHotkey').value = s.hotkey; $('#sMouse').value = s.alt_click ? 'alt_left' : (s.mouse_trigger || 'none');
+  $('#sHotkey').value = s.hotkey; $('#sSweep').value = s.sweep_hotkey || '<f3>';
+  $('#sweepHelp').innerHTML = `已記住 ${(S.slot_positions || []).length}/10 格的位置。位置是用一般熱鍵逐格讀裝備時記下的（要勾「讀到裝備自動放入」）；換解析度或視窗位置後，逐格重讀一次就會更新。 <button class="sm" id="btnClearPos">清除位置</button>`;
+  $('#btnClearPos').onclick = async () => { await api('/api/gear/positions/clear', {method: 'POST'}); S.slot_positions = []; toast('已清除裝備格位置', 'ok'); dlgSettings.close(); renderGear(); }; $('#sMouse').value = s.alt_click ? 'alt_left' : (s.mouse_trigger || 'none');
   $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode; $('#sLog').value = s.client_log || '';
   $('#sUA').value = s.user_agent; $('#sSound').checked = s.notify_sound; $('#sSid').value = '';
   $('#sDiv').value = s.divine_in_exalted || 0;
@@ -887,8 +895,10 @@ function updTravelHelp() {
     : '官方網頁：開啟這筆搜尋的官方交易站頁面，你在那裡按「前往藏身處」。多一次點擊，但傳送是你在官方網站上親手按的。';
 }
 // Record a key combo -> pynput GlobalHotKeys syntax
-$('#btnRecord').onclick = () => {
-  const b = $('#btnRecord'); b.textContent = '請按按鍵…';
+$('#btnRecord').onclick = () => recordKey($('#btnRecord'), $('#sHotkey'));
+$('#btnRecordSweep').onclick = () => recordKey($('#btnRecordSweep'), $('#sSweep'));
+function recordKey(b, target) {
+  b.textContent = '請按按鍵…';
   const onKey = e => {
     e.preventDefault();
     if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
@@ -899,12 +909,12 @@ $('#btnRecord').onclick = () => {
     else if (e.code.startsWith('Numpad')) k = `<num_${e.code.slice(6).toLowerCase()}>`;
     else if (k.length > 1) k = `<${({' ': 'space', escape: 'esc', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right', pageup: 'page_up', pagedown: 'page_down'})[k] || k}>`;
     if (!mods.length && 'wasd'.includes(k) && k.length === 1) toast('W/A/S/D 是移動鍵，會讓人物走動，換一個比較好', 'warn');
-    $('#sHotkey').value = [...mods, k].join('+');
+    target.value = [...mods, k].join('+');
     b.textContent = '按下要用的按鍵';
     window.removeEventListener('keydown', onKey, true);
   };
   window.addEventListener('keydown', onKey, true);
-};
+}
 $('#sTravel').onchange = updTravelHelp;
 $('#sServer').onchange = () => { STATS = null; CUR = {}; fillLeagues(''); };
 $('#btnLeagues').onclick = () => fillLeagues($('#sLeague').value);
@@ -912,7 +922,7 @@ $('#btnSettings').onclick = openSettings;
 $('#btnSettingsSave').onclick = async () => {
   try {
     const r = await api('/api/settings', {method: 'POST', body: {
-      server: $('#sServer').value, league: $('#sLeague').value, hotkey: $('#sHotkey').value.trim() || '<f2>',
+      server: $('#sServer').value, league: $('#sLeague').value, hotkey: $('#sHotkey').value.trim() || '<f2>', sweep_hotkey: $('#sSweep').value.trim() || '<f3>',
       mouse_trigger: $('#sMouse').value, alt_click: false,
       copy_keys: $('#sCopy').value, roll_tolerance: Number($('#sTol').value), travel_mode: $('#sTravel').value, client_log: $('#sLog').value.trim(),
       user_agent: $('#sUA').value.trim(), notify_sound: $('#sSound').checked,
@@ -941,6 +951,14 @@ $('#btnWishSave').onclick = async () => {
 const es = new EventSource('/events');
 es.addEventListener('item', e => { const it = JSON.parse(e.data); renderItem(it); autoPlace(it); if (VIEW === 'results') { LAST = null; $('#results').innerHTML = '<div class="empty">勾選規格後按「搜尋」。</div>'; } });
 es.addEventListener('notice', e => { const d = JSON.parse(e.data); toast(d.message, d.level); if (S.login && S.login.window_open) { S.login.window_open = false; renderLogin(); } });
+es.addEventListener('gear', e => {
+  const d = JSON.parse(e.data); S.gear = d.gear; if (d.build) S.build = d.build;
+  renderBuild(); fillCmp(); renderList();
+  const L = S.slot_labels, n = x => x.map(sl => L[sl] || sl).join('、');
+  toast(`一鍵讀全身：讀到 ${d.read.length} 格` + (d.build && d.build.mode ? '，已交給 PoB2 計算' : ''), 'ok', 5000);
+  if (d.missing.length) toast(`這些格子沒讀到（可能沒裝東西或裝備欄沒開）：${n(d.missing)}`, 'warn', 7000);
+  if (d.mismatch.length) toast(`這些格子讀到的不是對應的裝備，位置可能變了，請逐格重讀一次：${n(d.mismatch)}`, 'warn', 9000);
+});
 es.addEventListener('login', async e => { const d = JSON.parse(e.data); if (d.message) toast(d.message, 'ok'); await loadState(); });
 es.addEventListener('wish_hit', e => onHit(JSON.parse(e.data)));
 es.addEventListener('watch_status', e => { const d = JSON.parse(e.data); (S.watch_status ||= {})[d.id] = d; renderWishlist(); });

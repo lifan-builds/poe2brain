@@ -748,3 +748,37 @@ def test_login_window_result_is_verified_and_stored(monkeypatch):
     assert events[-1][0] == "login"
     # a guest cookie (site says not logged in) must not replace a stored login
     assert asyncio.run(run(False))[0] == "old456"
+
+
+def test_sweep_results_fill_slots_and_positions_are_learned():
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from poe2brain.buyer.server import App, build_app
+
+    async def run():
+        app = App()
+        events = []
+
+        async def emit(kind, data):
+            events.append((kind, data))
+
+        app.emit = emit
+        res = await app.apply_sweep([("ring1", ZH_RING), ("helmet", ZH_RING), ("boots", None)])
+        assert res == {"read": ["ring1"], "missing": ["boots"], "mismatch": ["helmet"]}
+        assert app.gear.slots["ring1"]["name"]
+        assert events[-1][0] == "gear"
+
+        client = TestClient(TestServer(build_app(app), host="127.0.0.1", port=app.settings.port))
+        await client.start_server()
+        try:
+            app.on_clipboard_item(ZH_RING, (812, 344))
+            item = app.last_item
+            await client.post("/api/gear", json={"slot": "ring2", "item": item, "auto": True})
+            await client.post("/api/gear", json={"slot": "ring1", "item": item})  # manual: no learn
+            st_ = await (await client.get("/api/state")).json()
+            assert st_["slot_positions"] == ["ring2"]
+            assert app.positions.pos["ring2"] == [812, 344]
+        finally:
+            await client.close()
+
+    asyncio.run(run())

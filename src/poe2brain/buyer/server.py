@@ -30,7 +30,7 @@ from poe2brain.buyer.item_view import (
 )
 from poe2brain.buyer.keystats import DEFAULT_WEIGHTS, LABELS
 from poe2brain.buyer.live import WatchManager, Wishlist
-from poe2brain.buyer.stores import Bookmarks, GearStore
+from poe2brain.buyer.stores import Bookmarks, GearStore, SlotPositions
 from poe2brain.buyer.trade_session import TradeError, TradeSession, site_for
 
 _LOG = logging.getLogger("poe2buyer")
@@ -67,6 +67,8 @@ class App:
         # Is the stored POESESSID a live login? "unknown" until the first check.
         self.login: dict[str, Any] = {"state": "unknown", "checked_at": 0.0}
         self.login_proc: Any = None
+        self.positions = SlotPositions()
+        self.last_pos: tuple[int, int] | None = None
 
     # --- events -------------------------------------------------------------
     async def emit(self, kind: str, data: dict[str, Any]) -> None:
@@ -79,17 +81,48 @@ class App:
             asyncio.run_coroutine_threadsafe(self.emit(kind, data), self.loop)
 
     # --- item from hotkey (called on the listener thread) ---------------------
-    def on_clipboard_item(self, text: str) -> None:
+    def on_clipboard_item(self, text: str, pos: tuple[int, int] | None = None) -> None:
         try:
             item = parse_item(text)
             summary = with_pob_text(item, self.settings.roll_tolerance)
             self.last_item = summary
+            self.last_pos = pos
             self.emit_threadsafe("item", summary)
         except NotAnItem as exc:
             self.emit_threadsafe("notice", {"level": "warn", "message": str(exc)})
         except Exception as exc:  # noqa: BLE001
             _LOG.exception("parse failed")
             self.emit_threadsafe("notice", {"level": "error", "message": f"解析失敗：{exc}"})
+
+    def on_sweep(self, results: list[tuple[str, str | None]]) -> None:
+        if self.loop:
+            asyncio.run_coroutine_threadsafe(self.apply_sweep(results), self.loop)
+
+    async def apply_sweep(self, results: list[tuple[str, str | None]]) -> dict[str, Any]:
+        """Items read by the one-key sweep -> gear slots (and PoB2 when a build is active)."""
+        read, missing, bad = [], [], []
+        for slot, text in results:
+            if not text:
+                missing.append(slot)
+                continue
+            try:
+                summary = with_pob_text(parse_item(text), self.settings.roll_tolerance)
+            except Exception:  # noqa: BLE001
+                bad.append(slot)
+                continue
+            if slot not in (summary.get("slots") or []):
+                bad.append(slot)  # e.g. the panel moved and we hovered something else
+                continue
+            entry = self.gear.set(slot, summary)
+            read.append(slot)
+            if entry.get("pob_text") and self.build.info.get("mode"):
+                try:
+                    await self.build.equip(slot, entry["pob_text"], self.gear.slots)
+                except Exception:  # noqa: BLE001
+                    _LOG.debug("pob equip failed", exc_info=True)
+        res = {"read": read, "missing": missing, "mismatch": bad}
+        await self.emit("gear", {**res, "gear": self.gear.slots, "build": self.build.info})
+        return res
 
     def on_copy_error(self, msg: str) -> None:
         self.emit_threadsafe("notice", {"level": "warn", "message": msg})
@@ -103,7 +136,11 @@ class App:
             if self.copier:
                 self.copier.stop()
             self.copier = ItemCopier(
-                lambda: self.settings, self.on_clipboard_item, self.on_copy_error
+                lambda: self.settings,
+                self.on_clipboard_item,
+                self.on_copy_error,
+                get_positions=lambda: dict(self.positions.pos),
+                on_sweep=self.on_sweep,
             )
             self.copier.start()
         except Exception as exc:  # noqa: BLE001
@@ -128,6 +165,7 @@ class App:
             "rates": self.price_rates(),
             "bookmark_ids": [b["id"] for b in self.bookmarks.items],
             "build": self.build.info,
+            "slot_positions": sorted(self.positions.pos),
         }
 
     def price_rates(self) -> dict[str, float]:
@@ -281,10 +319,15 @@ async def get_state(request: web.Request) -> web.Response:
 async def post_settings(request: web.Request) -> web.Response:
     app: App = request.app["app"]
     patch = await request.json()
-    old_keys = (app.settings.hotkey, app.settings.alt_click, app.settings.mouse_trigger)
+
+    def _keys():
+        s = app.settings
+        return (s.hotkey, s.sweep_hotkey, s.alt_click, s.mouse_trigger)
+
+    old_keys = _keys()
     st.update_settings(app.settings, patch)
     warn = None
-    if (app.settings.hotkey, app.settings.alt_click, app.settings.mouse_trigger) != old_keys:
+    if _keys() != old_keys:
         warn = app.start_hotkeys()
     app.watch.sync()
     return web.json_response({"ok": True, "warning": warn, **app.state()})
@@ -338,12 +381,21 @@ async def post_gear(request: web.Request) -> web.Response:
         app.gear.remove(slot)
     else:
         entry = app.gear.set(slot, body.get("item") or {})
+        if body.get("auto") and app.last_pos:
+            app.positions.set(slot, app.last_pos)  # learn where this slot is on screen
         if entry.get("pob_text") and app.build.info.get("mode"):
             try:
                 await app.build.equip(slot, entry["pob_text"], app.gear.slots)
             except Exception as exc:  # noqa: BLE001 - gear is saved either way
                 warn = f"PoB2 沒能裝上這件：{exc}"
     return web.json_response({"gear": app.gear.slots, "build": app.build.info, "warning": warn})
+
+
+@routes.post("/api/gear/positions/clear")
+async def clear_positions(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    app.positions.clear()
+    return web.json_response({"slot_positions": []})
 
 
 @routes.get("/api/build/classes")

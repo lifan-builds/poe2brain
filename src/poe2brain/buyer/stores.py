@@ -76,3 +76,19 @@ class Bookmarks:
                 b["gone"] = True
             b["checked_at"] = time.time()
         self._store.write(self.items)
+
+
+class SlotPositions:
+    """Screen position of each equipment slot, learned from hotkey reads."""
+
+    def __init__(self) -> None:
+        self._store = _Store(app_dir() / "slot_positions.json")
+        self.pos: dict[str, list[int]] = self._store.read({}) or {}
+
+    def set(self, slot: str, xy: list[int] | tuple[int, int]) -> None:
+        self.pos[slot] = [int(xy[0]), int(xy[1])]
+        self._store.write(self.pos)
+
+    def clear(self) -> None:
+        self.pos = {}
+        self._store.write(self.pos)
