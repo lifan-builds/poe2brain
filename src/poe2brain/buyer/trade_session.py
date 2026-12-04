@@ -144,21 +144,27 @@ class TradeSession:
         return resp.status_code, data
 
     async def check_login(self) -> bool | None:
-        """True = POESESSID is a live login, False = expired/guest, None = can't tell."""
+        """True = POESESSID is a live login, False = expired/guest, None = can't tell.
+
+        The character-window API answers 200 [] for guest sessions too, so look at the
+        account page instead: logged in it shows the profile link, otherwise the site
+        sends you to /login.
+        """
         if not self._get_poesessid():
             return False
         s = self._get_settings()
+        h = self.headers(referer=f"{site_for(s)}/")
+        h["Accept"] = "text/html"
         try:
             resp = await self.client.get(
-                f"{site_for(s)}/character-window/get-characters",
-                headers=self.headers(referer=f"{site_for(s)}/", xhr=True),
+                f"{site_for(s)}/my-account", headers=h, follow_redirects=True
             )
         except httpx.HTTPError:
             return None
-        if resp.status_code == 200:
-            return True
-        if resp.status_code in (401, 403):
+        if "/login" in str(resp.url) or resp.status_code in (401, 403):
             return False
+        if resp.status_code == 200:
+            return "view-profile/" in resp.text
         return None
 
     def rate_status(self) -> dict[str, Any]:

@@ -696,7 +696,11 @@ def test_import_can_keep_game_gear(monkeypatch):
 
 def test_check_login_reads_site_status():
     def handler(req):
-        return httpx.Response(200 if "good" in req.headers.get("cookie", "") else 403, json=[])
+        if req.url.path == "/login":
+            return httpx.Response(200, text="<form>login</form>")
+        if "good" in req.headers.get("cookie", ""):
+            return httpx.Response(200, text='<a href="/account/view-profile/me-1234">me</a>')
+        return httpx.Response(302, headers={"Location": "/login"})
 
     async def run(sid):
         sess = _session(handler, sid=sid)
