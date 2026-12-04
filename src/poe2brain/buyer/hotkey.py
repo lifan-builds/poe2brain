@@ -139,10 +139,13 @@ class ItemCopier:
         wanted = [t.strip() for t in (s.game_window_title or "").split("|") if t.strip()]
         return not (os.name == "nt" and wanted and not any(t in title for t in wanted))
 
-    def sweep(self, hover_s: float = 0.12) -> None:
+    def sweep(self, hover_s: float = 0.3, passes: int = 3) -> None:
         """Read every equipped item: hover each remembered slot position and copy it.
 
-        Only moves the cursor and sends the game's copy shortcut; no clicks.
+        Only moves the cursor and sends the game's copy shortcut; no clicks. The cursor
+        glides into each slot (the game only updates its hover target on real motion
+        events), waits for the tooltip, and slots that came back empty or with the
+        previous slot's text are tried again with a longer wait.
         """
         if not self._busy.acquire(blocking=False):
             return
@@ -162,16 +165,28 @@ class ItemCopier:
             mouse = Mouse()
             start_pos = mouse.position
             before = _safe_paste(pyperclip)
-            out: list[tuple[str, str | None]] = []
+            got: dict[str, str | None] = {slot: None for slot in pos}
             try:
-                for slot, xy in pos.items():
-                    mouse.position = (int(xy[0]), int(xy[1]))
-                    time.sleep(hover_s)
-                    out.append((slot, self.copy_item(s, restore=False)))
+                todo = list(pos)
+                for n in range(passes):
+                    wait = hover_s * (1 + n)
+                    last_text: str | None = None
+                    for slot in todo:
+                        _glide(mouse, pos[slot])
+                        time.sleep(wait)
+                        text = self.copy_item(s, timeout=0.5 + 0.3 * n, restore=False)
+                        # Same text as the slot before = tooltip had not switched yet.
+                        if text and text != last_text:
+                            got[slot] = text
+                        last_text = text
+                    todo = [sl for sl, t in got.items() if not t]
+                    if not todo:
+                        break
             finally:
                 mouse.position = start_pos
                 if s.restore_clipboard and before is not None:
                     threading.Timer(0.15, lambda: pyperclip.copy(before)).start()
+            out: list[tuple[str, str | None]] = list(got.items())
             if self._on_sweep:
                 self._on_sweep(out)
         except Exception as exc:  # noqa: BLE001
@@ -212,6 +227,21 @@ class ItemCopier:
             # Give the game a moment, then put the user's clipboard back.
             threading.Timer(0.15, lambda: pyperclip.copy(before)).start()
         return text
+
+
+def _glide(mouse: Any, xy: Any, steps: int = 6) -> None:
+    """Move the cursor to xy in a few small steps so the game sees real motion."""
+    tx, ty = int(xy[0]), int(xy[1])
+    try:
+        sx, sy = mouse.position
+    except Exception:  # noqa: BLE001
+        sx, sy = tx, ty
+    for i in range(1, steps + 1):
+        mouse.position = (int(sx + (tx - sx) * i / steps), int(sy + (ty - sy) * i / steps))
+        time.sleep(0.012)
+    mouse.position = (tx + 1, ty)
+    time.sleep(0.012)
+    mouse.position = (tx, ty)
 
 
 def _mouse_pos() -> tuple[int, int] | None:
