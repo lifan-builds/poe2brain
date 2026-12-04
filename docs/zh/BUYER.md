@@ -45,3 +45,12 @@ uv run poe2-buyer --server tw   # 台服；國際服用 --server intl。會開 h
 ## 資料來源與授權
 
 繁中詞綴/物品對照由 `scripts/build_buyer_zh_tw_stats.py` 從 Exiled-Exchange-2（MIT）產生。
+
+
+## 匯入流派（PoB2）
+
+人物抗性列左邊的「匯入流派」：貼上 PoB2 分享碼、pobb.in 或 poe.ninja 角色連結，用 poe2brain 的無頭 PoB2 讀進來。
+
+- 抗性：帶入 PoB2 算出的火／冰／電／混抗（含溢出），之後比較時照這個算缺口。
+- 裝備：武器、副手、頭、胸、手、鞋、項鍊、兩個戒指、腰帶都設為「目前的裝備」（含 PoB2 算出的護甲／閃避／護盾與武器 DPS）。珠寶不動。
+- 需要先裝 PoB2 執行環境（一次）：`uv run poe2 bootstrap pob2`。沒裝時按匯入會提示這個指令。

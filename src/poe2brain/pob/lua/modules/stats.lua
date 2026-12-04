@@ -261,6 +261,18 @@ return function(ctx)
 				}
 				if includeRaw then
 					entry.raw = item:BuildRaw()
+					local ad = item.armourData
+					if type(ad) == "table" then
+						entry.defences = {
+							armour = ad.Armour or 0,
+							evasion = ad.Evasion or 0,
+							energyShield = ad.EnergyShield or 0,
+						}
+					end
+					local wd = item.weaponData and item.weaponData[1]
+					if type(wd) == "table" and wd.TotalDPS then
+						entry.dps = wd.TotalDPS
+					end
 				end
 				equipped[#equipped + 1] = entry
 			end

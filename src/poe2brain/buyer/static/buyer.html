@@ -108,8 +108,10 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 </header>
 
 <div id="charbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:6px 14px;border-bottom:1px solid var(--line);font-size:13px;background:var(--panel2)">
+  <button id="btnBuild" title="貼上 PoB2 分享碼、pobb.in 或 poe.ninja 連結，自動帶入抗性與全身裝備">匯入流派</button>
+  <span id="buildInfo" class="muted"></span>
   <b style="color:var(--accent)">人物目前抗性</b>
-  <span class="muted">（照遊戲角色面板填，含身上全部裝備；留空＝不用）</span>
+  <span class="muted" id="charHelp">（照遊戲角色面板填，含身上全部裝備；留空＝不用）</span>
   <label>火 <input type="number" data-ch="fire"></label>
   <label>冰 <input type="number" data-ch="cold"></label>
   <label>電 <input type="number" data-ch="lightning"></label>
@@ -148,6 +150,14 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <h2>貼上物品文字</h2>
   <textarea id="pasteText" placeholder="在遊戲中 Ctrl+Alt+C 後貼到這裡"></textarea>
   <div class="row" style="justify-content:flex-end;margin-top:8px"><button onclick="dlgPaste.close()">取消</button><button class="primary" id="btnParse">解析</button></div>
+</dialog>
+
+<dialog id="dlgBuild">
+  <h2>匯入流派</h2>
+  <p class="help">貼上 PoB2 分享碼，或 pobb.in、poe.ninja 角色頁連結。會用 PoB2 算出你的抗性，並把每一格裝備設為「目前的裝備」。</p>
+  <textarea id="buildSrc" placeholder="eNrt... 或 https://pobb.in/... 或 https://poe.ninja/poe2/builds/..."></textarea>
+  <p class="help" id="buildErr" style="color:var(--bad)"></p>
+  <div class="row" style="justify-content:flex-end;margin-top:8px"><button onclick="dlgBuild.close()">取消</button><button class="primary" id="btnBuildGo">匯入</button></div>
 </dialog>
 
 <dialog id="dlgWish">
@@ -659,6 +669,26 @@ function fillChar() {
     .map(([el, [, label]]) => [label, Number(ch['cap_' + el] || 75) - Number(ch[el])]).filter(([, g]) => g > 0);
   $('#gapInfo').innerHTML = gaps.length ? gaps.map(([l, g]) => `<span class="chip down">${l}缺 ${g}</span>`).join(' ') : '';
 }
+function renderBuild() {
+  const b = S.build || {};
+  if (!b.imported_at) { $('#buildInfo').textContent = ''; return; }
+  const who = [b.ascendancy || b.class_name, b.level ? 'Lv' + b.level : '', b.main_skill].filter(Boolean).join(' · ');
+  $('#buildInfo').innerHTML = `<span class="chip">${esc(who)}</span>`;
+  $('#btnBuild').textContent = '重新匯入';
+  $('#charHelp').textContent = `（由流派帶入 ${new Date(b.imported_at * 1000).toLocaleString()}；可手動修改）`;
+}
+$('#btnBuild').onclick = () => { $('#buildErr').textContent = ''; $('#buildSrc').value = (S.build || {}).source || ''; dlgBuild.showModal(); };
+$('#btnBuildGo').onclick = async () => {
+  const b = $('#btnBuildGo'); b.disabled = true; b.textContent = 'PoB2 計算中…'; $('#buildErr').textContent = '';
+  try {
+    const r = await api('/api/build/import', {method: 'POST', body: {source: $('#buildSrc').value}});
+    S = r; dlgBuild.close(); renderHeader(); fillChar(); renderBuild(); CMP_USER = false; fillCmp(); renderList();
+    const n = Object.keys(S.gear || {}).length;
+    toast(`已匯入流派：抗性與 ${n} 格裝備已帶入`, 'ok');
+    if ((S.build.skipped_slots || []).length) toast('有些裝備讀不到：' + S.build.skipped_slots.join('、'), 'warn', 7000);
+  } catch (e) { $('#buildErr').textContent = e.message; }
+  finally { b.disabled = false; b.textContent = '匯入'; }
+};
 let charTimer;
 document.querySelectorAll('[data-ch]').forEach(i => i.oninput = () => {
   clearTimeout(charTimer);
@@ -670,7 +700,7 @@ document.querySelectorAll('[data-ch]').forEach(i => i.oninput = () => {
   }, 500);
 });
 async function loadState() {
-  S = await api('/api/state'); renderHeader(); renderWishlist(); fillChar();
+  S = await api('/api/state'); renderHeader(); renderWishlist(); fillChar(); renderBuild();
   if (S.last_item && !ITEM) renderItem(S.last_item);
   fillCmp(); $('#bmCount').textContent = (S.bookmark_ids || []).length;
 }

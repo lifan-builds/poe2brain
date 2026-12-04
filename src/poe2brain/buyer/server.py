@@ -19,6 +19,7 @@ from typing import Any
 from aiohttp import web
 
 from poe2brain.buyer import settings as st
+from poe2brain.buyer.build import BuildLink, BuildUnavailable
 from poe2brain.buyer.item_view import (
     SLOT_LABELS,
     NotAnItem,
@@ -49,6 +50,7 @@ class App:
         self.last_item: dict[str, Any] | None = None
         self.gear = GearStore()
         self.bookmarks = Bookmarks()
+        self.build = BuildLink()
         self.rates: dict[str, float] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
         self.copier: Any = None
@@ -111,6 +113,7 @@ class App:
             "weights": {**DEFAULT_WEIGHTS, **(self.settings.weights or {})},
             "rates": self.price_rates(),
             "bookmark_ids": [b["id"] for b in self.bookmarks.items],
+            "build": self.build.info,
         }
 
     def price_rates(self) -> dict[str, float]:
@@ -262,6 +265,30 @@ async def post_gear(request: web.Request) -> web.Response:
     return web.json_response({"gear": app.gear.slots})
 
 
+@routes.post("/api/build/import")
+async def post_build_import(request: web.Request) -> web.Response:
+    """Load a PoB2 build: fills the character sheet and every gear slot."""
+    app: App = request.app["app"]
+    body = await request.json()
+    try:
+        res = await app.build.import_build(str(body.get("source") or ""))
+    except (BuildUnavailable, ValueError) as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("build import failed")
+        return web.json_response({"error": f"讀取流派失敗：{exc}"}, status=500)
+    char = dict(res.get("character") or {})
+    for k, v in (app.settings.character or {}).items():
+        if k.startswith("cap_") and k not in char:
+            char[k] = v  # keep caps the player set by hand when PoB doesn't say
+    st.update_settings(app.settings, {"character": char})
+    for slot in [s for s in app.gear.slots if s != "jewel"]:
+        app.gear.remove(slot)  # the build replaces what's equipped
+    for slot, item in res["gear"].items():
+        app.gear.set(slot, item)
+    return web.json_response({"ok": True, **app.state()})
+
+
 @routes.get("/api/bookmarks")
 async def get_bookmarks(request: web.Request) -> web.Response:
     return web.json_response({"bookmarks": request.app["app"].bookmarks.items})
@@ -407,6 +434,7 @@ def build_app(app: App | None = None) -> web.Application:
     async def on_stop(_: web.Application) -> None:
         await app.watch.stop_all()
         await app.session.aclose()
+        app.build.close()
         if app.copier:
             app.copier.stop()
 

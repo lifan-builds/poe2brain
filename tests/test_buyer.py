@@ -514,3 +514,71 @@ def test_travel_defaults_to_in_game_and_migrates_old_browser_setting():
     assert s.travel_mode == "direct" and s.travel_default_v == 2
     st.update_settings(s, {"travel_mode": "browser"})  # user can still switch back
     assert st.load_settings().travel_mode == "browser"
+
+
+POB_HELMET = """Rarity: RARE
+Entropy Star
+Freebooter Cap
+Unique ID: abc
+Item Level: 81
+Quality: 20
+Sockets: S S
+Rune: Iron Rune
+LevelReq: 65
+Implicits: 1
+{enchant}{rune}+20 to maximum Life
++133 to Evasion Rating
++119 to maximum Life
++24% to Cold Resistance
+Corrupted
+"""
+
+
+def test_pob_item_becomes_gear_with_keystats():
+    from poe2brain.buyer.build import character_from_stats, pob_raw_to_clipboard
+
+    s = summarize_item(parse_item(pob_raw_to_clipboard(POB_HELMET)))
+    assert s["trade_category"] == "armour.helmet"
+    assert s["keystats"]["total_cold_res"] == 24
+    assert s["corrupted"] is True
+    ch = character_from_stats(
+        {"FireResist": 75, "FireResistOverCap": 13, "ColdResist": 60, "ChaosResist": -10}
+    )
+    assert ch == {"fire": 88.0, "cold": 60.0, "chaos": -10.0}
+
+
+def test_build_import_fills_character_and_gear(monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from poe2brain.buyer.build import BuildLink, BuildUnavailable
+    from poe2brain.buyer.server import App, build_app
+
+    gear = {"helmet": summarize_item(parse_item(ZH_RING)) | {"trade_category": "armour.helmet"}}
+
+    def fake_import(self, source):
+        if source == "bad":
+            raise BuildUnavailable("還沒安裝 PoB2 執行環境")
+        self.info = {"source": source, "imported_at": 1.0, "class_name": "Huntress", "level": 90}
+        return {**self.info, "character": {"fire": 70.0, "cold": 80.0}, "gear": gear}
+
+    monkeypatch.setattr(BuildLink, "_import", fake_import)
+
+    async def run():
+        app = App()
+        app.settings.character = {"cap_fire": 80.0}
+        app.gear.set("boots", {"name": "old"})
+        app.gear.set("jewel", {"name": "keep"})
+        client = TestClient(TestServer(build_app(app), host="127.0.0.1", port=app.settings.port))
+        await client.start_server()
+        try:
+            r = await client.post("/api/build/import", json={"source": "bad"})
+            assert r.status == 400 and "PoB2" in (await r.json())["error"]
+            r = await client.post("/api/build/import", json={"source": "eNrtCODE"})
+            st_ = await r.json()
+            assert st_["settings"]["character"] == {"fire": 70.0, "cold": 80.0, "cap_fire": 80.0}
+            assert set(st_["gear"]) == {"helmet", "jewel"}
+            assert st_["build"]["class_name"] == "Huntress"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
