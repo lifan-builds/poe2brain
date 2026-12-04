@@ -7,7 +7,7 @@
 
 | 環節 | 做法 |
 | --- | --- |
-| 讀裝備 | 熱鍵（預設 Ctrl+D，可選 Alt+左鍵）→ 送出遊戲自己的 Ctrl+Alt+C → 讀剪貼簿 → 還原剪貼簿。與 Awakened PoE Trade / Exiled Exchange 2 相同，不讀記憶體、不攔截封包。只在前景視窗是「Path of Exile 2」時反應。 |
+| 讀裝備 | 熱鍵（預設 F2，可錄製任意按鍵；也可用滑鼠側鍵或 Alt+左鍵）→ 送出遊戲自己的 Ctrl+Alt+C → 讀剪貼簿 → 還原剪貼簿。與 Awakened PoE Trade / Exiled Exchange 2 相同，不讀記憶體、不攔截封包。只在前景視窗是「Path of Exile 2」時反應。 |
 | 解析 | poe2brain 既有的剪貼簿解析器＋EE2 詞綴資料，支援英文與繁中客戶端（繁中詞綴用 EE2 的 cmn-Hant 對照轉成交易站 stat id）。 |
 | 搜尋 | `POST /api/trade2/search` + `GET /api/trade2/fetch`，全部經過 GGGRateLimiter：讀交易站回的 `X-Rate-Limit-*` / `Retry-After` 標頭自動等待；遇到 429 直接停下並顯示要等幾秒，不重試轟炸。 |
 | 傳送 | 兩種模式（設定裡切換）：<br>• **官方網頁**（預設）：開這筆搜尋的官方交易站頁面，你在那裡按 Travel to Hideout。<br>• **直送**：儀表板送出交易站自己的 Travel 請求（`POST /api/trade2/whisper {token}`），需要 POESESSID。 |

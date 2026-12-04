@@ -169,7 +169,9 @@ def test_search_fetch_and_cookie_only_when_set():
     res = asyncio.run(run())
     assert res["listings"][0]["hideout_token"] == "TOK"
     assert res["listings"][0]["instant"] is True
-    assert {"kind": "固定", "text": "+27% to Fire Resistance"} in res["listings"][0]["mods"]
+    assert ("固定", "+27% to Fire Resistance") in [
+        (m["kind"], m["text"]) for m in res["listings"][0]["mods"]
+    ]
     assert res["url"].endswith("/trade2/search/poe2/Standard/Q1")
     assert all("cookie" not in r.headers for r in seen)
 
@@ -325,3 +327,109 @@ def test_taiwan_server_uses_tw_site():
     res = asyncio.run(run())
     assert seen[0].startswith("https://pathofexile.tw/api/trade2/search/poe2/Standard")
     assert res["url"].startswith("https://pathofexile.tw/trade2/search/poe2/Standard/")
+
+
+def test_listing_mod_tiers_and_ranges_both_shapes():
+    from poe2brain.buyer.trade_session import simplify_listing
+
+    obj_form = {
+        "id": "x",
+        "listing": {"price": {"amount": 1, "currency": "divine"}, "account": {}},
+        "item": {
+            "frameType": 2,
+            "typeLine": "碎顱細杖",
+            "explicitMods": [
+                {
+                    "description": "附加32至73物理傷害",
+                    "hash": "explicit.stat_1940865751",
+                    "mods": [
+                        {
+                            "name": "殘酷的",
+                            "tier": "P2",
+                            "magnitudes": [
+                                {"hash": "explicit.stat_1940865751", "min": 28, "max": 37},
+                                {"hash": "explicit.stat_1940865751", "min": 64, "max": 75},
+                            ],
+                        }
+                    ],
+                }
+            ],
+            "properties": [
+                {"name": "物理傷害", "values": [["149-318", 1]], "type": 9},
+                {"name": "每秒攻擊次數", "values": [["1.60", 1]], "type": 13},
+            ],
+        },
+    }
+    out = simplify_listing(obj_form, query_id="Q", league="L", realm="poe2")
+    m = out["mods"][0]
+    assert (m["tier"], m["range"], m["text"]) == ("P2", "28–37, 64–75", "附加32至73物理傷害")
+    assert out["rarity"] == "rare"
+    assert out["dps"]["phys"] == round((149 + 318) / 2 * 1.6, 1)
+
+    ext_form = {
+        "id": "y",
+        "listing": {"price": {}, "account": {}},
+        "item": {
+            "explicitMods": ["+68 to maximum Life", "+31% to Cold Resistance"],
+            "extended": {
+                "mods": {
+                    "explicit": [
+                        {
+                            "name": "of the Yeti",
+                            "tier": "S2",
+                            "magnitudes": [
+                                {"hash": "explicit.stat_4220027924", "min": 31, "max": 35}
+                            ],
+                        },
+                        {
+                            "name": "Vigorous",
+                            "tier": "P4",
+                            "magnitudes": [
+                                {"hash": "explicit.stat_3299347043", "min": 60, "max": 69}
+                            ],
+                        },
+                    ]
+                },
+                "hashes": {
+                    "explicit": [
+                        ["explicit.stat_3299347043", [1]],
+                        ["explicit.stat_4220027924", [0]],
+                    ]
+                },
+            },
+        },
+    }
+    mods = simplify_listing(ext_form, query_id="Q", league="L", realm="poe2")["mods"]
+    assert [(m["tier"], m["range"]) for m in mods] == [("P4", "60–69"), ("S2", "31–35")]
+
+
+def test_not_count_weight_groups():
+    from poe2brain.buyer.item_view import clean_groups
+
+    s = summarize_item(parse_item(FIXTURE_01_CROSSBOW_ALL_MODS))
+    groups = [
+        {"type": "not", "filters": [{"id": "explicit.stat_1", "min": None}]},
+        {
+            "type": "count",
+            "filters": [{"id": "explicit.stat_2", "min": 10}, {"id": "explicit.stat_3"}],
+        },
+        {"type": "weight", "min": 100, "filters": [{"id": "pseudo.x", "weight": 2}]},
+        {"type": "and", "disabled": True, "filters": [{"id": "explicit.stat_9"}]},
+        {"type": "and", "filters": [{"id": None, "text": "unpicked"}]},
+    ]
+    q = build_query(s["base_query"], s["rows"], s["options"], groups)["query"]["stats"]
+    extra = q[-3:]
+    assert extra[0] == {"type": "not", "filters": [{"id": "explicit.stat_1"}]}
+    assert extra[1]["type"] == "count" and extra[1]["value"] == {"min": 1}
+    assert extra[1]["filters"][0] == {"id": "explicit.stat_2", "value": {"min": 10.0}}
+    assert extra[2] == {
+        "type": "weight",
+        "filters": [{"id": "pseudo.x", "value": {"weight": 2.0}}],
+        "value": {"min": 100.0},
+    }
+    assert len(clean_groups(groups)) == 3
+
+
+def test_old_ctrl_d_hotkey_migrates():
+    st.save_settings(st.BuyerSettings(hotkey="<ctrl>+d"))
+    assert st.load_settings().hotkey == "<f2>"

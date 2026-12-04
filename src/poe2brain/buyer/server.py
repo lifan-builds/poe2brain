@@ -162,10 +162,10 @@ async def get_state(request: web.Request) -> web.Response:
 async def post_settings(request: web.Request) -> web.Response:
     app: App = request.app["app"]
     patch = await request.json()
-    old_keys = (app.settings.hotkey, app.settings.alt_click)
+    old_keys = (app.settings.hotkey, app.settings.alt_click, app.settings.mouse_trigger)
     st.update_settings(app.settings, patch)
     warn = None
-    if (app.settings.hotkey, app.settings.alt_click) != old_keys:
+    if (app.settings.hotkey, app.settings.alt_click, app.settings.mouse_trigger) != old_keys:
         warn = app.start_hotkeys()
     app.watch.sync()
     return web.json_response({"ok": True, "warning": warn, **app.state()})
@@ -175,6 +175,22 @@ async def post_settings(request: web.Request) -> web.Response:
 async def get_leagues(request: web.Request) -> web.Response:
     try:
         return web.json_response({"leagues": await request.app["app"].session.leagues()})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+@routes.get("/api/stats")
+async def get_stats(request: web.Request) -> web.Response:
+    try:
+        return web.json_response({"stats": await request.app["app"].session.stats()})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+@routes.get("/api/currencies")
+async def get_currencies(request: web.Request) -> web.Response:
+    try:
+        return web.json_response({"currencies": await request.app["app"].session.currencies()})
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
@@ -242,7 +258,7 @@ async def add_wishlist(request: web.Request) -> web.Response:
     app: App = request.app["app"]
     body = await request.json()
     query = body.get("query") or build_query(
-        body["base_query"], body.get("rows", []), body.get("options")
+        body["base_query"], body.get("rows", []), body.get("options"), body.get("groups")
     )
     entry = app.wishlist.add(
         name=body.get("name", ""),

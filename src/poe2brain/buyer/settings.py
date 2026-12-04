@@ -46,7 +46,10 @@ class BuyerSettings:
     league: str = "Standard"
     realm: str = "poe2"
     # Keyboard hotkey that copies the hovered item (pynput GlobalHotKeys syntax).
-    hotkey: str = "<ctrl>+d"
+    # Default avoids WASD (any letter key also reaches the game and moves the character).
+    hotkey: str = "<f2>"
+    # Mouse trigger: "none", "x1"/"x2" (mouse side buttons), or "alt_left" (Alt + left click).
+    mouse_trigger: str = "none"
     # Also trigger on Alt + left click (the click still reaches the game).
     alt_click: bool = False
     # Keys sent to the game to copy the item. Ctrl+Alt+C = advanced text with tiers.
@@ -101,6 +104,10 @@ def load_settings() -> BuyerSettings:
         s.travel_mode = "browser"
     if s.server not in SERVERS:
         s.server = "intl"
+    if s.hotkey == "<ctrl>+d":  # old default moved the character (D = walk right)
+        s.hotkey = "<f2>"
+    if s.alt_click and s.mouse_trigger == "none":
+        s.mouse_trigger = "alt_left"
     return s
 
 

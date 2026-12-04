@@ -5,54 +5,88 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>POE2 查價購買</title>
 <style>
-:root{--bg:#14120f;--panel:#1d1a16;--line:#3a332a;--text:#e8dfd0;--muted:#9c9080;--accent:#c9a45c;--good:#6fbf73;--bad:#e06c5c;--warn:#e0b25c;--blue:#7fa7d9}
+:root{--bg:#0d0c0a;--panel:#1a1713;--panel2:#12100d;--line:#3a332a;--text:#e8dfd0;--muted:#9c9080;--accent:#c9a45c;--good:#6fbf73;--bad:#e06c5c;--warn:#e0b25c;
+  --magic:#8888ff;--rare:#ffff77;--unique:#af6025;--normal:#c8c8c8;--gem:#1ba29b;--mod:#8888ff;--prop:#7f7f7f;--corrupt:#d20000;--fract:#a29162;--desec:#b98ade;--rune:#5ec4e0;--prefix:#e0786c;--suffix:#7fa7d9}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI","Microsoft JhengHei",system-ui,sans-serif}
-header{display:flex;gap:12px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header{display:flex;gap:10px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5;flex-wrap:wrap}
 header h1{font-size:16px;margin:0;color:var(--accent)}
 .pill{padding:2px 8px;border-radius:10px;border:1px solid var(--line);font-size:12px;color:var(--muted)}
 .pill.ok{color:var(--good);border-color:var(--good)} .pill.no{color:var(--warn);border-color:var(--warn)}
-main{display:grid;grid-template-columns:minmax(320px,1fr) minmax(360px,1.3fr);gap:12px;padding:12px}
-@media (max-width:900px){main{grid-template-columns:1fr}}
+main{display:grid;grid-template-columns:minmax(360px,1fr) minmax(420px,1.4fr);gap:12px;padding:12px}
+@media (max-width:1000px){main{grid-template-columns:1fr}}
 section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
-h2{font-size:14px;margin:0 0 8px;color:var(--accent);display:flex;justify-content:space-between;align-items:center;gap:8px}
-button{background:#2b261f;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit}
+h2{font-size:14px;margin:0 0 8px;color:var(--accent);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+h3{font-size:13px;margin:12px 0 6px;color:var(--accent)}
+button{background:#2b261f;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
 button:hover{border-color:var(--accent)} button.primary{background:var(--accent);color:#1a1510;border-color:var(--accent);font-weight:600}
 button.go{background:#2f4a2f;border-color:var(--good)} button:disabled{opacity:.5;cursor:default}
-input,select,textarea{background:#11100d;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:4px 6px;font:inherit}
-input[type=number]{width:70px}
-.itemhead{margin-bottom:6px}.itemhead .n{font-size:16px;font-weight:600}.itemhead .b{color:var(--muted)}
-.rar-rare .n{color:#e6d36a}.rar-unique .n{color:#c8763a}.rar-magic .n{color:#8888ff}
+button.x{padding:0 7px;color:var(--muted)} button.sm{padding:2px 8px;font-size:12px}
+input,select,textarea{background:#0b0a08;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:3px 6px;font:inherit}
+input[type=number]{width:66px}
+.itemhead .n{font-size:16px;font-weight:600}.itemhead .b{color:var(--muted)}
+.rar-rare .n,.c-rare{color:var(--rare)}.rar-unique .n,.c-unique{color:var(--unique)}.rar-magic .n,.c-magic{color:var(--magic)}.c-normal{color:var(--normal)}.c-gem{color:var(--gem)}
 table{width:100%;border-collapse:collapse}
 td{padding:3px 4px;border-top:1px solid #2a251f;vertical-align:middle}
 td.t{width:100%} .tag{font-size:11px;color:var(--muted);white-space:nowrap}
 tr.off td.t{color:var(--muted)} tr.nosearch td.t{color:#6d6458;font-style:italic}
+.tier{display:inline-block;min-width:26px;font-size:11px;font-weight:700;text-align:center;border-radius:3px;padding:0 3px}
+.tier.P{color:var(--prefix)} .tier.S{color:var(--suffix)}
 .opts{display:flex;flex-wrap:wrap;gap:8px 14px;margin:8px 0;align-items:center}
 .opts label{display:flex;gap:4px;align-items:center}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.listing{border:1px solid var(--line);border-radius:6px;padding:7px 9px;margin-bottom:7px;display:grid;grid-template-columns:1fr auto;gap:4px 10px}
-.listing .price{font-size:16px;font-weight:700;color:var(--accent);text-align:right}
-.listing .mods{grid-column:1/-1;font-size:12px;color:#cfc4b2}
-.listing .mods span{color:var(--muted);margin-right:4px}
-.listing .meta{font-size:12px;color:var(--muted)}
+.group{border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin:6px 0;background:var(--panel2)}
+.group.not{border-color:#7a3a33} .group.count{border-color:#55618a} .group.weight{border-color:#6b5a2e}
+.group .gh{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+.group .gh b{font-size:13px}
+.frow{display:grid;grid-template-columns:auto 1fr auto auto auto auto;gap:6px;align-items:center;margin:3px 0}
+.picker{position:relative}
+.picker input{width:100%}
+.sugg{position:absolute;left:0;right:0;top:100%;z-index:20;background:#15130f;border:1px solid var(--line);max-height:260px;overflow:auto;border-radius:0 0 6px 6px}
+.sugg div{padding:3px 8px;cursor:pointer;font-size:13px} .sugg div:hover,.sugg div.act{background:#2b261f}
+.sugg small{color:var(--muted);margin-right:6px}
+
+/* listing: trade-site style */
+.listing{display:grid;grid-template-columns:64px 1fr 170px;gap:10px;border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px;background:#0f0d0b}
 .listing.new{border-color:var(--good);box-shadow:0 0 0 1px var(--good) inset}
-.notice{position:fixed;right:12px;bottom:12px;max-width:420px;display:flex;flex-direction:column;gap:6px;z-index:9}
+.listing .ic{display:flex;align-items:flex-start;justify-content:center}
+.listing .ic img{max-width:64px;max-height:140px;image-rendering:auto}
+.ibox{border:1px solid #2c2620;background:#000;min-width:0}
+.ibox .hd{text-align:center;padding:4px 6px;font-weight:600;line-height:1.25;border-bottom:1px solid #2c2620;background:linear-gradient(#1d1810,#120f0a)}
+.ibox .bd{padding:5px 10px;text-align:center;font-size:13px}
+.ibox .sep{height:1px;background:#3a2f22;margin:5px 20%}
+.prop{color:var(--prop)} .prop b{color:#fff;font-weight:400} .prop b.aug{color:var(--magic)}
+.mline{position:relative;color:var(--mod)}
+.mline .tier{position:absolute;left:-6px;top:1px}
+.mline .rg{color:#6f6f9f;font-size:12px;margin-left:4px}
+.mline.implicit{color:var(--mod)} .mline.rune{color:var(--rune)} .mline.enchant{color:#b4b4ff} .mline.fractured{color:var(--fract)} .mline.desecrated{color:var(--desec)} .mline.crafted{color:#b4b4ff}
+.corr{color:var(--corrupt)}
+.dps{font-size:12px;color:var(--muted);border-top:1px solid #2c2620;padding:3px 8px;display:flex;gap:14px;justify-content:center}
+.side{display:flex;flex-direction:column;gap:6px;align-items:stretch;font-size:12px}
+.side .price{font-size:18px;font-weight:700;color:var(--accent);display:flex;align-items:center;justify-content:center;gap:6px;background:#1e1a14;border:1px solid var(--line);border-radius:6px;padding:6px}
+.side .price img{width:30px;height:30px}
+.side .meta{color:var(--muted);text-align:center}
+.side .fee{color:#d8c27a;text-align:center}
+@media (max-width:700px){.listing{grid-template-columns:1fr}.listing .ic{display:none}}
+
+.notice{position:fixed;right:12px;bottom:12px;max-width:420px;display:flex;flex-direction:column;gap:6px;z-index:30}
 .notice div{background:#2a2219;border:1px solid var(--warn);padding:8px 10px;border-radius:6px}
 .notice div.error{border-color:var(--bad)} .notice div.ok{border-color:var(--good)}
 .wish{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #2a251f;padding:5px 0;align-items:center}
 .wish .s{font-size:12px;color:var(--muted)}
 .muted{color:var(--muted)} .empty{color:var(--muted);padding:16px 0;text-align:center}
-dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;max-width:560px;width:calc(100% - 32px)}
-dialog label{display:block;margin:8px 0 2px;color:var(--muted)} dialog input,dialog select{width:100%}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;max-width:580px;width:calc(100% - 32px)}
+dialog label{display:block;margin:8px 0 2px;color:var(--muted)} dialog input:not([type=checkbox]),dialog select{width:100%}
 .help{font-size:12px;color:var(--muted)}
 textarea{width:100%;min-height:80px}
 .wide{grid-column:1/-1}
+kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0a08;font-size:12px}
 </style>
 </head>
 <body>
 <header>
   <h1>POE2 查價購買</h1>
-  <span class="pill" id="league">聯盟：-</span>
+  <span class="pill" id="league">-</span>
   <span class="pill" id="login">未設定 POESESSID</span>
   <span class="pill" id="travelmode">傳送：-</span>
   <span class="pill" id="rate">rate：-</span>
@@ -63,12 +97,12 @@ textarea{width:100%;min-height:80px}
 
 <main>
   <section>
-    <h2>物品 <span class="muted" style="font-size:12px" id="hk">在遊戲中指著物品按熱鍵</span></h2>
+    <h2>物品 <span class="muted" style="font-size:12px" id="hk"></span></h2>
     <div id="item"><div class="empty">尚未讀取物品。<br>遊戲中滑鼠指著物品按熱鍵，或按右上「貼上物品」。</div></div>
   </section>
 
   <section>
-    <h2>市場結果 <span class="row"><a id="openSite" class="muted" target="_blank" rel="noopener" style="font-size:12px"></a></span></h2>
+    <h2>市場結果 <a id="openSite" class="muted" target="_blank" rel="noopener" style="font-size:12px"></a></h2>
     <div id="results"><div class="empty">勾選規格後按「搜尋」。</div></div>
   </section>
 
@@ -82,7 +116,7 @@ textarea{width:100%;min-height:80px}
 
 <dialog id="dlgPaste">
   <h2>貼上物品文字</h2>
-  <textarea id="pasteText" placeholder="在遊戲中 Ctrl+C（或 Ctrl+Alt+C）後貼到這裡"></textarea>
+  <textarea id="pasteText" placeholder="在遊戲中 Ctrl+Alt+C 後貼到這裡"></textarea>
   <div class="row" style="justify-content:flex-end;margin-top:8px"><button onclick="dlgPaste.close()">取消</button><button class="primary" id="btnParse">解析</button></div>
 </dialog>
 
@@ -99,11 +133,18 @@ textarea{width:100%;min-height:80px}
   <h2>設定</h2>
   <label>伺服器</label>
   <select id="sServer"><option value="intl">國際服（www.pathofexile.com）</option><option value="tw">台服（pathofexile.tw）</option></select>
-  <label>聯盟（交易站上的名稱）</label>
-  <div class="row"><input id="sLeague" list="leagueList" style="flex:1"><button id="btnLeagues">從交易站讀取</button></div>
-  <datalist id="leagueList"></datalist>
-  <label>熱鍵（例：&lt;ctrl&gt;+d、&lt;alt&gt;+d、&lt;f5&gt;）</label><input id="sHotkey">
-  <label><input type="checkbox" id="sAltClick" style="width:auto"> 也用 Alt + 左鍵觸發（點擊仍會傳到遊戲）</label>
+  <label>聯盟</label>
+  <div class="row"><select id="sLeague" style="flex:1"></select><button id="btnLeagues">重新讀取</button></div>
+  <label>熱鍵（不要用 WASD 等移動鍵，字母鍵也會傳到遊戲）</label>
+  <div class="row"><input id="sHotkey" style="flex:1" placeholder="&lt;f2&gt;"><button id="btnRecord">按下要用的按鍵</button></div>
+  <p class="help">建議：<kbd>F2</kbd>、<kbd>F3</kbd>、<kbd>Ctrl+Shift+數字</kbd>，或下面的滑鼠側鍵。</p>
+  <label>滑鼠觸發</label>
+  <select id="sMouse">
+    <option value="none">不用滑鼠</option>
+    <option value="x1">滑鼠側鍵（後退鍵 X1）</option>
+    <option value="x2">滑鼠側鍵（前進鍵 X2）</option>
+    <option value="alt_left">Alt + 左鍵（點擊仍會傳到遊戲）</option>
+  </select>
   <label>送給遊戲的複製鍵</label>
   <select id="sCopy"><option value="ctrl+alt+c">Ctrl+Alt+C（進階：含詞綴階級，建議）</option><option value="ctrl+c">Ctrl+C</option></select>
   <label>預設最低數值（目前數值的比例）</label><input id="sTol" type="number" step="0.05" min="0.5" max="1">
@@ -113,11 +154,11 @@ textarea{width:100%;min-height:80px}
     <option value="direct">儀表板直接送出傳送請求（需 POESESSID）</option>
   </select>
   <p class="help" id="travelHelp"></p>
-  <label>POESESSID（只存在這台電腦：Windows 認證管理員或本機檔案）</label>
+  <label>POESESSID（只存在這台電腦）</label>
   <div class="row"><input id="sSid" type="password" placeholder="留空＝不變更" style="flex:1"><button id="btnSidClear">清除</button></div>
-  <p class="help">取得方式：瀏覽器登入你玩的伺服器官網（國際服 pathofexile.com／台服 pathofexile.tw） → F12 → Application → Cookies → POESESSID。它等同你的登入狀態，不要給別人。</p>
+  <p class="help">只有「即時 live search」和「直接傳送」需要。取得方式：瀏覽器登入你玩的伺服器官網 → F12 → Application → Cookies → POESESSID。等同登入狀態，不要給別人。</p>
   <label>User-Agent（送給交易站）</label><input id="sUA">
-  <label><input type="checkbox" id="sSound" style="width:auto"> 通知提示音</label>
+  <label><input type="checkbox" id="sSound"> 通知提示音</label>
   <div class="row" style="justify-content:flex-end;margin-top:10px"><button onclick="dlgSettings.close()">取消</button><button class="primary" id="btnSettingsSave">儲存</button></div>
 </dialog>
 
@@ -125,7 +166,7 @@ textarea{width:100%;min-height:80px}
 
 <script>
 const $ = s => document.querySelector(s);
-let S = null, ITEM = null, LAST = null;
+let S = null, ITEM = null, LAST = null, GROUPS = [], STATS = null, CUR = {};
 
 async function api(path, opts = {}) {
   const r = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...opts,
@@ -138,15 +179,17 @@ function toast(msg, level = 'warn', ms = 5000) {
   const d = document.createElement('div'); d.className = level; d.textContent = msg;
   $('#notice').append(d); setTimeout(() => d.remove(), ms);
 }
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const keyLabel = k => k.replace(/<([^>]+)>/g, '$1').replace(/\b\w/g, c => c.toUpperCase());
 
 function renderHeader() {
   const s = S.settings;
   $('#league').textContent = (s.server === 'tw' ? '台服' : '國際服') + '：' + s.league;
-  $('#login').textContent = S.logged_in ? 'POESESSID 已設定' : '未設定 POESESSID';
-  $('#login').className = 'pill ' + (S.logged_in ? 'ok' : 'no');
+  $('#login').textContent = S.logged_in ? 'POESESSID 已設定' : '未設定 POESESSID（搜尋不需要）';
+  $('#login').className = 'pill ' + (S.logged_in ? 'ok' : '');
   $('#travelmode').textContent = '傳送：' + (s.travel_mode === 'direct' ? '儀表板直送' : '官方網頁');
-  $('#hk').textContent = '熱鍵 ' + s.hotkey.replace(/[<>]/g, '') + (s.alt_click ? ' / Alt+左鍵' : '');
+  const mouse = {x1: '滑鼠側鍵 X1', x2: '滑鼠側鍵 X2', alt_left: 'Alt+左鍵'}[s.alt_click ? 'alt_left' : s.mouse_trigger];
+  $('#hk').innerHTML = '熱鍵 <kbd>' + esc(keyLabel(s.hotkey)) + '</kbd>' + (mouse ? ' / ' + mouse : '');
   renderRate(S.rate);
 }
 function renderRate(rate) {
@@ -157,29 +200,44 @@ function renderRate(rate) {
   $('#rate').className = 'pill ' + (w.wait_s > 0 ? 'no' : '');
 }
 
+/* ---------------- item + filters ---------------- */
+function tierBadge(t) {
+  if (!t) return '';
+  const side = String(t)[0].toUpperCase();
+  return `<span class="tier ${side === 'P' || side === 'S' ? side : ''}">${esc(t)}</span>`;
+}
 function renderItem(it) {
-  ITEM = it;
+  ITEM = it; GROUPS = [];
   if (!it) return;
   const o = it.options;
   const rows = it.rows.map((r, i) => `
     <tr class="${r.searchable ? (r.checked ? '' : 'off') : 'nosearch'}">
       <td><input type="checkbox" data-i="${i}" class="ck" ${r.checked ? 'checked' : ''} ${r.searchable ? '' : 'disabled'}></td>
       <td class="t">${esc(r.text)}</td>
-      <td class="tag">${esc(r.domain_zh)}${r.tier ? ' T' + r.tier : ''}</td>
+      <td class="tag">${r.side === 'prefix' ? tierBadge('P' + (r.tier ?? '')) : r.side === 'suffix' ? tierBadge('S' + (r.tier ?? '')) : esc(r.domain_zh)}</td>
       <td><input type="number" step="any" data-i="${i}" data-k="min" value="${r.min ?? ''}" placeholder="min" ${r.searchable ? '' : 'disabled'}></td>
       <td><input type="number" step="any" data-i="${i}" data-k="max" value="${r.max ?? ''}" placeholder="max" ${r.searchable ? '' : 'disabled'}></td>
+      <td>${r.searchable && r.stat && r.stat.trade_ids.length === 1 ? `<button class="x" title="改成「不要有」" data-not="${i}">⊘</button>` : ''}</td>
     </tr>`).join('');
   $('#item').innerHTML = `
     <div class="itemhead rar-${it.rarity}"><div class="n">${esc(it.name || it.base_type)}</div>
-      <div class="b">${esc(it.base_type)} · ${esc(it.item_class || '')} · ilvl ${it.item_level ?? '-'}${it.corrupted ? ' · 已腐化' : ''}</div></div>
+      <div class="b">${esc(it.base_type)} · ${esc(it.item_class || '')} · ilvl ${it.item_level ?? '-'}${it.corrupted ? ' · <span class="corr">已腐化</span>' : ''}</div></div>
     <table>${rows || '<tr><td class="muted">沒有可搜尋的詞綴</td></tr>'}</table>
+    <h3>進階條件 <span class="muted" style="font-weight:400;font-size:12px">（跟官方交易站的「屬性篩選」一樣）</span></h3>
+    <div id="groups"></div>
+    <div class="row">
+      <button class="sm" data-add="and">＋ 且（全部都要有）</button>
+      <button class="sm" data-add="not">＋ 不要有</button>
+      <button class="sm" data-add="count">＋ 計數（其中幾條／或）</button>
+      <button class="sm" data-add="weight">＋ 加權總和</button>
+    </div>
     <div class="opts">
       <label><input type="checkbox" id="oBase" ${o.use_base_type ? 'checked' : ''}> 限定基底 ${esc(o.base_type_value || '')}</label>
       <label>ilvl ≥ <input type="number" id="oIlvl" value="${o.item_level_min ?? ''}"></label>
       <label>價格 ≤ <input type="number" id="oPrice" step="any" value="${o.max_price ?? ''}">
         <select id="oCur"><option value="exalted">崇高</option><option value="divine">神聖</option><option value="chaos">混沌</option></select></label>
       <label>腐化 <select id="oCorr"><option value="any">不限</option><option value="false">否</option><option value="true">是</option></select></label>
-      <label><input type="checkbox" id="oInstant" ${o.instant_buyout_only ? 'checked' : ''}> 只看可直接購買（Instant Buyout）</label>
+      <label><input type="checkbox" id="oInstant" ${o.instant_buyout_only ? 'checked' : ''}> 只看可直接購買</label>
     </div>
     <div class="row"><button class="primary" id="btnSearch">搜尋</button><button id="btnWish">加入想買清單</button>
       <button id="btnAll">全選</button><button id="btnNone">全不選</button></div>`;
@@ -191,10 +249,82 @@ function renderItem(it) {
   $('#item').querySelectorAll('input[data-k]').forEach(c => c.oninput = () => {
     it.rows[c.dataset.i][c.dataset.k] = c.value === '' ? null : Number(c.value);
   });
+  $('#item').querySelectorAll('[data-not]').forEach(b => b.onclick = () => {
+    const r = it.rows[b.dataset.not]; r.checked = false;
+    let g = GROUPS.find(g => g.type === 'not'); if (!g) { g = newGroup('not'); g.filters = []; GROUPS.push(g); }
+    g.filters.push({id: r.stat.trade_ids[0], text: r.text});
+    b.closest('tr').classList.add('off'); b.closest('tr').querySelector('.ck').checked = false;
+    renderGroups();
+  });
+  $('#item').querySelectorAll('[data-add]').forEach(b => b.onclick = () => { GROUPS.push(newGroup(b.dataset.add)); renderGroups(); loadStats(); });
   $('#btnSearch').onclick = doSearch;
   $('#btnWish').onclick = () => { $('#wishName').value = it.name || it.base_type; dlgWish.showModal(); };
-  $('#btnAll').onclick = () => { it.rows.forEach(r => r.searchable && (r.checked = true)); renderItem(it); };
-  $('#btnNone').onclick = () => { it.rows.forEach(r => r.checked = false); renderItem(it); };
+  $('#btnAll').onclick = () => { it.rows.forEach(r => r.searchable && (r.checked = true)); keepGroups(() => renderItem(it)); };
+  $('#btnNone').onclick = () => { it.rows.forEach(r => r.checked = false); keepGroups(() => renderItem(it)); };
+  renderGroups();
+}
+function keepGroups(fn) { const g = GROUPS; fn(); GROUPS = g; renderGroups(); }
+function newGroup(type) { return {type, min: type === 'count' ? 1 : null, max: null, disabled: false, filters: [{id: null, text: ''}]}; }
+
+const GROUP_LABEL = {and: '且：全部都要有', not: '不要有：有任何一條就排除', count: '計數：下列至少幾條（1 = 或）', weight: '加權總和：加總 ≥ 最小值'};
+function renderGroups() {
+  const box = $('#groups'); if (!box) return;
+  box.innerHTML = GROUPS.map((g, gi) => `
+    <div class="group ${g.type}">
+      <div class="gh"><input type="checkbox" data-gon="${gi}" ${g.disabled ? '' : 'checked'}><b>${GROUP_LABEL[g.type]}</b>
+        ${g.type === 'count' || g.type === 'weight' ? `min <input type="number" step="any" data-gk="min" data-g="${gi}" value="${g.min ?? ''}"> max <input type="number" step="any" data-gk="max" data-g="${gi}" value="${g.max ?? ''}">` : ''}
+        <span style="flex:1"></span><button class="x" data-gdel="${gi}" title="刪除這組">✕</button></div>
+      ${g.filters.map((f, fi) => `
+        <div class="frow">
+          <input type="checkbox" data-fon="${gi}:${fi}" ${f.disabled ? '' : 'checked'}>
+          <div class="picker"><input data-pick="${gi}:${fi}" value="${esc(f.text)}" placeholder="輸入詞綴文字搜尋，例如：生命、抗性、移動速度"><div class="sugg" hidden></div></div>
+          ${g.type === 'not' ? '<span></span><span></span>' : `<input type="number" step="any" data-fk="min" data-f="${gi}:${fi}" value="${f.min ?? ''}" placeholder="min">
+          <input type="number" step="any" data-fk="max" data-f="${gi}:${fi}" value="${f.max ?? ''}" placeholder="max">`}
+          ${g.type === 'weight' ? `<input type="number" step="any" data-fk="weight" data-f="${gi}:${fi}" value="${f.weight ?? ''}" placeholder="權重">` : '<span></span>'}
+          <button class="x" data-fdel="${gi}:${fi}">✕</button>
+        </div>`).join('')}
+      <button class="sm" data-fadd="${gi}">＋ 詞綴</button>
+    </div>`).join('');
+  const gf = s => s.split(':').map(Number);
+  box.querySelectorAll('[data-gon]').forEach(c => c.onchange = () => GROUPS[c.dataset.gon].disabled = !c.checked);
+  box.querySelectorAll('[data-gk]').forEach(c => c.oninput = () => GROUPS[c.dataset.g][c.dataset.gk] = c.value === '' ? null : Number(c.value));
+  box.querySelectorAll('[data-gdel]').forEach(b => b.onclick = () => { GROUPS.splice(b.dataset.gdel, 1); renderGroups(); });
+  box.querySelectorAll('[data-fadd]').forEach(b => b.onclick = () => { GROUPS[b.dataset.fadd].filters.push({id: null, text: ''}); renderGroups(); });
+  box.querySelectorAll('[data-fdel]').forEach(b => b.onclick = () => { const [g, f] = gf(b.dataset.fdel); GROUPS[g].filters.splice(f, 1); renderGroups(); });
+  box.querySelectorAll('[data-fon]').forEach(c => c.onchange = () => { const [g, f] = gf(c.dataset.fon); GROUPS[g].filters[f].disabled = !c.checked; });
+  box.querySelectorAll('[data-fk]').forEach(c => c.oninput = () => { const [g, f] = gf(c.dataset.f); GROUPS[g].filters[f][c.dataset.fk] = c.value === '' ? null : Number(c.value); });
+  box.querySelectorAll('[data-pick]').forEach(bindPicker);
+}
+async function loadStats() {
+  if (STATS) return STATS;
+  try { STATS = (await api('/api/stats')).stats; STATS.forEach(s => s._q = (s.text + ' ' + s.group).toLowerCase()); }
+  catch (e) { toast('讀取詞綴清單失敗：' + e.message, 'error'); STATS = null; }
+  return STATS;
+}
+function bindPicker(inp) {
+  const [gi, fi] = inp.dataset.pick.split(':').map(Number);
+  const box = inp.nextElementSibling; let act = -1, list = [];
+  const show = async () => {
+    const stats = await loadStats(); if (!stats) return;
+    const terms = inp.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    list = (terms.length ? stats.filter(s => terms.every(t => s._q.includes(t))) : stats).slice(0, 60);
+    act = -1;
+    box.innerHTML = list.map((s, i) => `<div data-i="${i}"><small>${esc(s.group)}</small>${esc(s.text)}</div>`).join('') || '<div class="muted">找不到</div>';
+    box.hidden = false;
+    box.querySelectorAll('[data-i]').forEach(d => d.onmousedown = e => { e.preventDefault(); choose(list[d.dataset.i]); });
+  };
+  const choose = s => { const f = GROUPS[gi].filters[fi]; f.id = s.id; f.text = s.text; inp.value = s.text; box.hidden = true; };
+  inp.oninput = () => { GROUPS[gi].filters[fi].id = null; show(); };
+  inp.onfocus = show;
+  inp.onblur = () => setTimeout(() => box.hidden = true, 150);
+  inp.onkeydown = e => {
+    const items = box.querySelectorAll('[data-i]');
+    if (e.key === 'ArrowDown') { act = Math.min(act + 1, items.length - 1); }
+    else if (e.key === 'ArrowUp') { act = Math.max(act - 1, 0); }
+    else if (e.key === 'Enter' && list[act]) { e.preventDefault(); choose(list[act]); return; }
+    else return;
+    e.preventDefault(); items.forEach((d, i) => d.classList.toggle('act', i === act)); items[act]?.scrollIntoView({block: 'nearest'});
+  };
 }
 function readOptions() {
   return {
@@ -204,39 +334,81 @@ function readOptions() {
     instant_buyout_only: $('#oInstant').checked,
   };
 }
+function readGroups() {
+  const bad = GROUPS.some(g => !g.disabled && g.filters.some(f => !f.disabled && !f.id && f.text));
+  if (bad) toast('有詞綴沒從清單選擇，已略過（要點選下拉清單裡的項目）', 'warn');
+  return GROUPS.map(g => ({...g, filters: g.filters.filter(f => f.id)}));
+}
 async function doSearch() {
   const b = $('#btnSearch'); b.disabled = true; b.textContent = '搜尋中…';
   try {
-    const r = await api('/api/search', {method: 'POST', body: {base_query: ITEM.base_query, rows: ITEM.rows, options: readOptions()}});
+    const r = await api('/api/search', {method: 'POST', body: {base_query: ITEM.base_query, rows: ITEM.rows, options: readOptions(), groups: readGroups()}});
     LAST = r; renderResults(r);
   } catch (e) { toast(e.message, 'error'); }
   finally { b.disabled = false; b.textContent = '搜尋'; refreshRate(); }
 }
 
+/* ---------------- listings ---------------- */
+function ago(iso) {
+  if (!iso) return '';
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' 分鐘前';
+  if (s < 86400) return Math.round(s / 3600) + ' 小時前';
+  if (s < 86400 * 45) return Math.round(s / 86400) + ' 天前';
+  return Math.round(s / 86400 / 30) + ' 個月前';
+}
+function propHtml(p) {
+  if (!p.values.length) return `<div class="prop">${esc(p.name)}</div>`;
+  return `<div class="prop">${esc(p.name)}: <b class="${p.type === 9 || p.type === 13 ? '' : ''}">${p.values.map(esc).join(', ')}</b></div>`;
+}
 function listingHtml(l, isNew) {
-  const p = l.price || {};
-  const mods = (l.mods || []).map(m => `<div><span>${esc(m.kind)}</span>${esc(m.text)}</div>`).join('');
+  const p = l.price || {}, cur = CUR[p.currency] || {};
+  const sections = [];
+  let lastDomain = null, buf = [];
+  for (const m of l.mods || []) {
+    const grp = ['implicit', 'enchant', 'rune'].includes(m.domain) ? m.domain : 'main';
+    if (grp !== lastDomain && buf.length) { sections.push(buf.join('')); buf = []; }
+    lastDomain = grp;
+    buf.push(`<div class="mline ${m.domain}" title="${esc(m.affix || '')}">${m.tier ? tierBadge(m.tier) : ''}${esc(m.text)}${m.range ? `<span class="rg">(${esc(m.range)})</span>` : ''}</div>`);
+  }
+  if (buf.length) sections.push(buf.join(''));
+  const props = (l.props || []).map(propHtml).join('');
+  const reqs = (l.reqs || []).length ? `<div class="prop">需求：${l.reqs.map(r => esc(r.name) + ' <b>' + r.values.map(esc).join(' ') + '</b>').join('，')}</div>` : '';
   const canTravel = !!l.hideout_token || !!l.page_url;
+  const dps = l.dps ? `<div class="dps"><span>DPS <b>${l.dps.total}</b></span>${l.dps.phys ? `<span>物理 ${l.dps.phys}</span>` : ''}${l.dps.ele ? `<span>元素 ${l.dps.ele}</span>` : ''}${l.dps.chaos ? `<span>混沌 ${l.dps.chaos}</span>` : ''}</div>` : '';
   return `<div class="listing ${isNew ? 'new' : ''}">
-    <div><b>${esc(l.name ? l.name + ' ' : '')}${esc(l.type)}</b> <span class="muted">ilvl ${l.ilvl ?? '-'}${l.corrupted ? ' · 腐化' : ''}</span>
-      <div class="meta">${esc(l.seller || '')}${l.character ? ' / ' + esc(l.character) : ''} · ${l.online ? '在線' : '離線'} · ${l.indexed ? new Date(l.indexed).toLocaleString() : ''}${l.instant ? ' · Instant Buyout' : ''}</div></div>
-    <div class="price">${p.amount ?? '?'} ${esc(p.currency || '')}
-      <div class="row" style="justify-content:flex-end;margin-top:4px">
-        ${canTravel ? `<button class="go" data-travel='${esc(JSON.stringify({token: l.hideout_token, page_url: l.page_url}))}'>傳送到藏身處</button>` : ''}
-        ${l.whisper ? `<button data-copy="${esc(l.whisper)}">複製密語</button>` : ''}
-      </div></div>
-    <div class="mods">${mods}</div></div>`;
+    <div class="ic">${l.icon ? `<img src="${esc(l.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</div>
+    <div class="ibox">
+      <div class="hd c-${esc(l.rarity || 'normal')}">${l.name ? esc(l.name) + '<br>' : ''}${esc(l.type)}</div>
+      <div class="bd">
+        ${props}${props ? '<div class="sep"></div>' : ''}
+        <div class="prop">物品等級: <b>${l.ilvl ?? '-'}</b></div>${reqs}
+        ${sections.map(s => '<div class="sep"></div>' + s).join('')}
+        ${l.corrupted ? '<div class="sep"></div><div class="corr">已腐化</div>' : ''}
+        ${l.identified === false ? '<div class="corr">未鑑定</div>' : ''}
+      </div>${dps}
+    </div>
+    <div class="side">
+      <div class="price">${p.amount ?? '?'} × ${cur.image ? `<img src="${esc(cur.image)}" alt="" referrerpolicy="no-referrer">` : ''}<span style="font-size:13px">${esc(cur.text || p.currency || '')}</span></div>
+      ${l.fee != null ? `<div class="fee">手續費：${Number(l.fee).toLocaleString()} 金幣</div>` : ''}
+      <div class="meta">${esc(l.seller || '')}${l.character ? '<br>' + esc(l.character) : ''}<br>${l.online ? '<span style="color:var(--good)">在線</span>' : '離線'} · ${ago(l.indexed)}${l.instant ? '<br>可直接購買' : ''}</div>
+      ${canTravel ? `<button class="go" data-travel='${esc(JSON.stringify({token: l.hideout_token, page_url: l.page_url}))}'>傳送到藏身處</button>` : ''}
+      ${l.whisper ? `<button data-copy="${esc(l.whisper)}">複製密語</button>` : ''}
+    </div></div>`;
 }
 function bindListingButtons(root) {
   root.querySelectorAll('[data-travel]').forEach(b => b.onclick = () => travel(JSON.parse(b.dataset.travel), b));
   root.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { await navigator.clipboard.writeText(b.dataset.copy); toast('已複製密語', 'ok', 2000); });
 }
-function renderResults(r) {
+async function loadCurrencies() {
+  if (Object.keys(CUR).length) return;
+  try { CUR = (await api('/api/currencies')).currencies || {}; } catch {}
+}
+async function renderResults(r) {
+  await loadCurrencies();
   $('#openSite').href = r.url; $('#openSite').textContent = `共 ${r.total} 筆 · 在官方交易站開啟 ↗`;
   if (!r.listings.length) { $('#results').innerHTML = '<div class="empty">沒有符合的上架。試著放寬數值或少勾幾條。</div>'; return; }
-  let note = '';
-  if (S.settings.travel_mode === 'direct' && !r.logged_in) note = '<p class="help">未設定 POESESSID：結果沒有傳送 token，按「傳送」會改開官方網頁。</p>';
-  $('#results').innerHTML = note + r.listings.map(l => listingHtml(l)).join('');
+  $('#results').innerHTML = r.listings.map(l => listingHtml(l)).join('');
   bindListingButtons($('#results'));
 }
 async function travel(t, btn, cont = false) {
@@ -250,6 +422,7 @@ async function travel(t, btn, cont = false) {
   } catch (e) { toast(e.message, 'error'); btn.disabled = false; btn.textContent = '傳送到藏身處'; }
 }
 
+/* ---------------- wishlist ---------------- */
 function renderWishlist() {
   const st = S.watch_status || {};
   const html = S.wishlist.map(e => {
@@ -267,15 +440,14 @@ function renderWishlist() {
     await api('/api/wishlist/' + b.dataset.del, {method: 'DELETE'}); await loadState();
   });
 }
-
 let audio;
 function beep() {
   if (!S.settings.notify_sound) return;
   try { audio = audio || new AudioContext(); const o = audio.createOscillator(), g = audio.createGain();
     o.frequency.value = 880; g.gain.value = .08; o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + .18); } catch {}
 }
-function onHit(d) {
-  beep();
+async function onHit(d) {
+  beep(); await loadCurrencies();
   if (Notification.permission === 'granted') new Notification(`想買清單：${d.name}`, {body: `${d.listings.length} 筆新上架`});
   const box = document.createElement('div');
   box.innerHTML = `<div class="muted" style="margin:6px 0 4px">${new Date().toLocaleTimeString()} · ${esc(d.name)}</div>` + d.listings.map(l => listingHtml(l, true)).join('');
@@ -284,44 +456,61 @@ function onHit(d) {
   while (hits.children.length > 30) hits.lastChild.remove();
 }
 
+/* ---------------- state + settings ---------------- */
 async function loadState() { S = await api('/api/state'); renderHeader(); renderWishlist(); if (S.last_item && !ITEM) renderItem(S.last_item); }
 async function refreshRate() { try { const s = await api('/api/state'); S.rate = s.rate; renderRate(s.rate); } catch {} }
 
+async function fillLeagues(selected) {
+  const sel = $('#sLeague');
+  sel.innerHTML = `<option value="${esc(selected)}">${esc(selected)}</option>`;
+  try {
+    await api('/api/settings', {method: 'POST', body: {server: $('#sServer').value}});
+    const r = await api('/api/leagues');
+    sel.innerHTML = r.leagues.map(l => `<option value="${esc(l.id)}">${esc(l.text)}</option>`).join('');
+    sel.value = r.leagues.some(l => l.id === selected) ? selected : (r.leagues[0] || {}).id;
+  } catch (e) { toast('讀取聯盟失敗：' + e.message, 'error'); }
+}
 function openSettings() {
   const s = S.settings;
-  if ($('#sLeague').tagName === 'SELECT') {
-    const inp = document.createElement('input'); inp.id = 'sLeague'; inp.setAttribute('list', 'leagueList'); inp.style.flex = '1';
-    $('#sLeague').replaceWith(inp);
-  }
-  $('#sServer').value = s.server || 'intl'; $('#sLeague').value = s.league; $('#sHotkey').value = s.hotkey; $('#sAltClick').checked = s.alt_click;
+  $('#sServer').value = s.server || 'intl';
+  $('#sHotkey').value = s.hotkey; $('#sMouse').value = s.alt_click ? 'alt_left' : (s.mouse_trigger || 'none');
   $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode;
   $('#sUA').value = s.user_agent; $('#sSound').checked = s.notify_sound; $('#sSid').value = '';
-  updTravelHelp(); dlgSettings.showModal();
+  updTravelHelp(); dlgSettings.showModal(); fillLeagues(s.league);
 }
 function updTravelHelp() {
   $('#travelHelp').textContent = $('#sTravel').value === 'direct'
     ? '直送：按一下就送出交易站自己的 Travel 請求（需要 POESESSID）。注意：2026/11 有第三方工具 poe-waytrade 回報用戶帳號因同類功能被鎖，該工具已移除此功能。'
-    : '官方網頁：開啟這筆搜尋的官方交易站頁面，你在那裡按 Travel to Hideout。多一次點擊，但傳送是你在官方網站上親手按的。';
+    : '官方網頁：開啟這筆搜尋的官方交易站頁面，你在那裡按「前往藏身處」。多一次點擊，但傳送是你在官方網站上親手按的。';
 }
-$('#sTravel').onchange = updTravelHelp;
-$('#btnLeagues').onclick = async () => {
-  try {
-    await api('/api/settings', {method: 'POST', body: {server: $('#sServer').value}});
-    const r = await api('/api/leagues');
-    $('#leagueList').innerHTML = r.leagues.map(l => `<option value="${esc(l.id)}">${esc(l.text)}</option>`).join('');
-    const sel = document.createElement('select'); sel.id = 'sLeague'; sel.style.flex = '1';
-    sel.innerHTML = r.leagues.map(l => `<option value="${esc(l.id)}">${esc(l.text)}</option>`).join('');
-    const cur = $('#sLeague').value;
-    sel.value = r.leagues.some(l => l.id === cur) ? cur : (r.leagues[0] || {}).id;
-    $('#sLeague').replaceWith(sel);
-    toast('已讀取 ' + r.leagues.length + ' 個聯盟，請在下拉選單選擇後儲存', 'ok', 5000);
-  } catch (e) { toast(e.message, 'error'); }
+// Record a key combo -> pynput GlobalHotKeys syntax
+$('#btnRecord').onclick = () => {
+  const b = $('#btnRecord'); b.textContent = '請按按鍵…';
+  const onKey = e => {
+    e.preventDefault();
+    if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+    const mods = [e.ctrlKey && '<ctrl>', e.altKey && '<alt>', e.shiftKey && '<shift>'].filter(Boolean);
+    let k = e.key.toLowerCase();
+    if (/^f\d{1,2}$/.test(k)) k = `<${k}>`;
+    else if (e.code.startsWith('Digit')) k = e.code.slice(5);
+    else if (e.code.startsWith('Numpad')) k = `<num_${e.code.slice(6).toLowerCase()}>`;
+    else if (k.length > 1) k = `<${({' ': 'space', escape: 'esc', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right', pageup: 'page_up', pagedown: 'page_down'})[k] || k}>`;
+    if (!mods.length && 'wasd'.includes(k) && k.length === 1) toast('W/A/S/D 是移動鍵，會讓人物走動，換一個比較好', 'warn');
+    $('#sHotkey').value = [...mods, k].join('+');
+    b.textContent = '按下要用的按鍵';
+    window.removeEventListener('keydown', onKey, true);
+  };
+  window.addEventListener('keydown', onKey, true);
 };
+$('#sTravel').onchange = updTravelHelp;
+$('#sServer').onchange = () => { STATS = null; CUR = {}; fillLeagues(''); };
+$('#btnLeagues').onclick = () => fillLeagues($('#sLeague').value);
 $('#btnSettings').onclick = openSettings;
 $('#btnSettingsSave').onclick = async () => {
   try {
     const r = await api('/api/settings', {method: 'POST', body: {
-      server: $('#sServer').value, league: $('#sLeague').value.trim(), hotkey: $('#sHotkey').value.trim(), alt_click: $('#sAltClick').checked,
+      server: $('#sServer').value, league: $('#sLeague').value, hotkey: $('#sHotkey').value.trim() || '<f2>',
+      mouse_trigger: $('#sMouse').value, alt_click: false,
       copy_keys: $('#sCopy').value, roll_tolerance: Number($('#sTol').value), travel_mode: $('#sTravel').value,
       user_agent: $('#sUA').value.trim(), notify_sound: $('#sSound').checked}});
     if ($('#sSid').value.trim()) await api('/api/poesessid', {method: 'POST', body: {value: $('#sSid').value.trim()}});
@@ -338,7 +527,7 @@ $('#btnParse').onclick = async () => {
 $('#btnWishSave').onclick = async () => {
   try {
     await api('/api/wishlist', {method: 'POST', body: {name: $('#wishName').value, mode: $('#wishMode').value,
-      poll_seconds: Number($('#wishPoll').value), base_query: ITEM.base_query, rows: ITEM.rows, options: readOptions()}});
+      poll_seconds: Number($('#wishPoll').value), base_query: ITEM.base_query, rows: ITEM.rows, options: readOptions(), groups: readGroups()}});
     dlgWish.close(); await loadState(); toast('已加入想買清單', 'ok', 2000);
     if (Notification.permission === 'default') Notification.requestPermission();
   } catch (e) { toast(e.message, 'error'); }

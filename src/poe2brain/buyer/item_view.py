@@ -202,13 +202,15 @@ def build_query(
     base_query: dict[str, Any],
     rows: list[dict[str, Any]],
     options: dict[str, Any] | None = None,
+    groups: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Merge the ticked rows (with user-edited min/max) into the item's base query."""
+    """Merge the ticked rows (with user-edited min/max) and extra stat groups
+    (and / not / count / weight, as on the trade site) into the item's base query."""
     options = options or {}
     q = copy.deepcopy(base_query)
     inner = q.setdefault("query", {})
     ands: list[dict[str, Any]] = []
-    groups: list[dict[str, Any]] = []
+    row_groups: list[dict[str, Any]] = []
     for row in rows:
         if not row.get("checked") or not row.get("stat"):
             continue
@@ -225,8 +227,8 @@ def build_query(
         if built["kind"] == "single":
             ands.append(built["filter"])
         else:
-            groups.append(built["group"])
-    inner["stats"] = [{"type": "and", "filters": ands}, *groups]
+            row_groups.append(built["group"])
+    inner["stats"] = [{"type": "and", "filters": ands}, *row_groups, *clean_groups(groups)]
 
     filters = inner.setdefault("filters", {})
     if options.get("use_base_type") and options.get("base_type_value"):
@@ -277,3 +279,50 @@ def _bounded(m: MatchedStat, lo: float | None, hi: float | None) -> dict[str, An
         "kind": "group",
         "group": {"type": "count", "value": {"min": 1}, "filters": [one(t) for t in m.trade_ids]},
     }
+
+
+GROUP_TYPES = ("and", "not", "count", "weight", "if")
+
+
+def _num(v: Any) -> float | None:
+    if v in ("", None):
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def clean_groups(groups: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Validate user-built stat groups into the trade2 `query.stats` shape."""
+    out: list[dict[str, Any]] = []
+    for g in groups or []:
+        if not isinstance(g, dict) or g.get("disabled"):
+            continue
+        gtype = g.get("type") if g.get("type") in GROUP_TYPES else "and"
+        filters = []
+        for f in g.get("filters") or []:
+            if not isinstance(f, dict) or not f.get("id") or f.get("disabled"):
+                continue
+            ent: dict[str, Any] = {"id": str(f["id"])}
+            val: dict[str, Any] = {}
+            for k in ("min", "max", "weight"):
+                n = _num(f.get(k))
+                if n is not None:
+                    val[k] = n
+            if f.get("option") not in (None, ""):
+                val["option"] = f["option"]
+            if val:
+                ent["value"] = val
+            filters.append(ent)
+        if not filters:
+            continue
+        grp: dict[str, Any] = {"type": gtype, "filters": filters}
+        gval = {k: _num(g.get(k)) for k in ("min", "max")}
+        gval = {k: v for k, v in gval.items() if v is not None}
+        if gtype == "count" and "min" not in gval:
+            gval["min"] = 1
+        if gval and gtype in ("count", "weight"):
+            grp["value"] = gval
+        out.append(grp)
+    return out

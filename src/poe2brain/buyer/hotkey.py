@@ -90,7 +90,15 @@ class ItemCopier:
     def _on_click(self, x: int, y: int, button: Any, pressed: bool) -> None:
         from pynput import mouse
 
-        if pressed and button == mouse.Button.left and self._alt_down:
+        if not pressed:
+            return
+        mode = getattr(self, "_mouse_mode", "none")
+        hit = (
+            (mode == "alt_left" and button == mouse.Button.left and self._alt_down)
+            or (mode == "x1" and button == getattr(mouse.Button, "x1", None))
+            or (mode == "x2" and button == getattr(mouse.Button, "x2", None))
+        )
+        if hit:
             threading.Thread(target=self.trigger, daemon=True).start()
 
     # -- copy --

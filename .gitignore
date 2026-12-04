@@ -26,3 +26,4 @@ build/
 
 # Local standalone launch video workspace (renders & assets stay out of Git)
 /media/videos/
+.buyer-debug/

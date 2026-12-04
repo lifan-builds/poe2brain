@@ -12,6 +12,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 import time
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -67,6 +69,7 @@ class TradeSession:
         self._client: httpx.AsyncClient | None = None
         self._last: dict[str, float] = {}
         self._lock = asyncio.Lock()
+        self._data_cache: dict[tuple[str, str], tuple[float, Any]] = {}
 
     # --- plumbing -----------------------------------------------------------
 
@@ -181,6 +184,7 @@ class TradeSession:
             status, data = await self._request("GET", url, BUCKET_FETCH, params=params)
             if status >= 400:
                 raise TradeError(_site_error(data, status), status=status)
+            _dump_debug("last_fetch.json", data)
             for row in data.get("result") or []:
                 if isinstance(row, Mapping):
                     out.append(
@@ -188,6 +192,55 @@ class TradeSession:
                             row, query_id=query_id, league=s.league, realm=s.realm, site=site_for(s)
                         )
                     )
+        return out
+
+    async def _data(self, kind: str, ttl: float = 4 * 3600) -> Any:
+        s = self._get_settings()
+        key = (site_for(s), kind)
+        hit = self._data_cache.get(key)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        status, data = await self._request(
+            "GET", f"{site_for(s)}/api/trade2/data/{kind}", "trade-data"
+        )
+        if status >= 400:
+            raise TradeError(_site_error(data, status), status=status)
+        self._data_cache[key] = (time.time(), data)
+        return data
+
+    async def currencies(self) -> dict[str, dict[str, str]]:
+        """Currency id -> {text, image} for price icons (localized per server)."""
+        s = self._get_settings()
+        data = await self._data("static")
+        out: dict[str, dict[str, str]] = {}
+        for grp in data.get("result") or []:
+            for e in grp.get("entries") or [] if isinstance(grp, Mapping) else []:
+                if isinstance(e, Mapping) and e.get("id"):
+                    img = str(e.get("image") or "")
+                    if img.startswith("/"):
+                        img = site_for(s) + img
+                    out[str(e["id"])] = {"text": str(e.get("text") or e["id"]), "image": img}
+        return out
+
+    async def stats(self) -> list[dict[str, Any]]:
+        """Flat list of searchable stats (text is localized: Chinese on the TW site)."""
+        data = await self._data("stats")
+        out: list[dict[str, Any]] = []
+        for grp in data.get("result") or []:
+            if not isinstance(grp, Mapping):
+                continue
+            label = str(grp.get("label") or grp.get("id") or "")
+            for e in grp.get("entries") or []:
+                if isinstance(e, Mapping) and e.get("id"):
+                    row = {"id": e["id"], "text": e.get("text") or e["id"], "group": label}
+                    opts = (e.get("option") or {}).get("options") if e.get("option") else None
+                    if opts:
+                        row["options"] = [
+                            {"id": o.get("id"), "text": o.get("text")}
+                            for o in opts
+                            if isinstance(o, Mapping)
+                        ]
+                    out.append(row)
         return out
 
     async def leagues(self) -> list[dict[str, Any]]:
@@ -236,6 +289,18 @@ class TradeSession:
         return {"ok": False, "needs_continue": True, "message": _site_error(data, status)}
 
 
+def _dump_debug(name: str, data: Any) -> None:
+    """Keep the last raw response next to where the dashboard runs (for format checks)."""
+    try:
+        from pathlib import Path
+
+        d = Path.cwd() / ".buyer-debug"
+        d.mkdir(exist_ok=True)
+        (d / name).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    except (OSError, TypeError, ValueError):
+        pass
+
+
 def _site_error(data: Any, status: int) -> str:
     if isinstance(data, Mapping):
         err = data.get("error")
@@ -244,6 +309,142 @@ def _site_error(data: Any, status: int) -> str:
         if data.get("message"):
             return f"交易站回應 {status}：{data['message']}"
     return f"交易站回應 {status}"
+
+
+MOD_SECTIONS = (
+    ("enchantMods", "enchant", "附魔"),
+    ("runeMods", "rune", "符文"),
+    ("implicitMods", "implicit", "固定"),
+    ("fracturedMods", "fractured", "破裂"),
+    ("explicitMods", "explicit", "詞綴"),
+    ("desecratedMods", "desecrated", "褻瀆"),
+    ("craftedMods", "crafted", "工藝"),
+)
+FRAME_RARITY = {0: "normal", 1: "magic", 2: "rare", 3: "unique", 4: "gem", 5: "currency"}
+
+
+def _fmt_num(v: Any) -> str:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return str(v)
+    return str(int(f)) if f.is_integer() else f"{f:g}"
+
+
+def _ranges_text(mags: list[Mapping[str, Any]], stat_hash: str | None) -> str:
+    use = [m for m in mags if not stat_hash or m.get("hash") == stat_hash] or mags
+    parts = []
+    for m in use:
+        lo, hi = m.get("min"), m.get("max")
+        if lo is None or hi is None:
+            continue
+        lo, hi = sorted((float(lo), float(hi)))
+        parts.append(_fmt_num(lo) if lo == hi else f"{_fmt_num(lo)}–{_fmt_num(hi)}")
+    return ", ".join(parts)
+
+
+def _mod_lines(item: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Mod lines with P/S tier and roll range, from either fetch shape:
+    - object form: {"description", "hash", "mods": [{"name", "tier", "magnitudes"}]}
+    - string form + item.extended.mods / item.extended.hashes (as on the trade site).
+    """
+    ext = item.get("extended") if isinstance(item.get("extended"), Mapping) else {}
+    ext_mods = ext.get("mods") if isinstance(ext.get("mods"), Mapping) else {}
+    ext_hashes = ext.get("hashes") if isinstance(ext.get("hashes"), Mapping) else {}
+    out: list[dict[str, Any]] = []
+    for key, domain, label in MOD_SECTIONS:
+        lines = item.get(key) or []
+        if not isinstance(lines, list):
+            continue
+        sec_mods = ext_mods.get(domain) or []
+        sec_hashes = ext_hashes.get(domain) or []
+        for i, line in enumerate(lines):
+            tier = name = None
+            ranges = ""
+            if isinstance(line, Mapping):
+                text = _mod_text(line)
+                stat_hash = line.get("hash")
+                subs = line.get("mods") if isinstance(line.get("mods"), list) else []
+                if subs and isinstance(subs[0], Mapping):
+                    tier = subs[0].get("tier")
+                    name = subs[0].get("name")
+                    ranges = _ranges_text(list(subs[0].get("magnitudes") or []), stat_hash)
+            else:
+                text = str(line)
+                stat_hash = None
+                idxs: list[int] = []
+                if i < len(sec_hashes) and isinstance(sec_hashes[i], list) and sec_hashes[i]:
+                    stat_hash = sec_hashes[i][0]
+                    if len(sec_hashes[i]) > 1 and isinstance(sec_hashes[i][1], list):
+                        idxs = [x for x in sec_hashes[i][1] if isinstance(x, int)]
+                tiers = []
+                mags: list[Mapping[str, Any]] = []
+                for j in idxs:
+                    if 0 <= j < len(sec_mods) and isinstance(sec_mods[j], Mapping):
+                        m = sec_mods[j]
+                        if m.get("tier"):
+                            tiers.append(str(m["tier"]))
+                        name = name or m.get("name")
+                        mags.extend(x for x in m.get("magnitudes") or [] if isinstance(x, Mapping))
+                tier = "+".join(tiers) or None
+                ranges = _ranges_text(mags, stat_hash) if mags else ""
+            out.append(
+                {
+                    "kind": label,
+                    "domain": domain,
+                    "text": _strip_markup(text),
+                    "tier": tier,
+                    "affix": _strip_markup(str(name)) if name else None,
+                    "range": ranges or None,
+                }
+            )
+    return out
+
+
+def _props(raw: Any) -> list[dict[str, Any]]:
+    out = []
+    for p in raw or []:
+        if not isinstance(p, Mapping):
+            continue
+        name = _strip_markup(str(p.get("name") or ""))
+        vals = [str(v[0]) for v in p.get("values") or [] if isinstance(v, list) and v]
+        if "{0}" in name:
+            for k, v in enumerate(vals):
+                name = name.replace("{" + str(k) + "}", v)
+            vals = []
+        out.append({"name": name, "values": vals, "type": p.get("type")})
+    return out
+
+
+def _dps(props: list[dict[str, Any]]) -> dict[str, float] | None:
+    # Property type ids as used by the trade site: 9 phys, 10 ele, 11 chaos, 13 APS.
+    def avg(vals: list[str]) -> float:
+        total = 0.0
+        for v in vals:
+            nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", v)]
+            if len(nums) >= 2:
+                total += (nums[0] + nums[1]) / 2
+        return total
+
+    by = {p.get("type"): p for p in props}
+    aps_p = by.get(13)
+    if not aps_p or not aps_p["values"]:
+        return None
+    try:
+        aps = float(re.findall(r"\d+(?:\.\d+)?", aps_p["values"][0])[0])
+    except (IndexError, ValueError):
+        return None
+    phys = avg(by[9]["values"]) * aps if 9 in by else 0.0
+    ele = avg(by[10]["values"]) * aps if 10 in by else 0.0
+    chaos = avg(by[11]["values"]) * aps if 11 in by else 0.0
+    if not (phys or ele or chaos):
+        return None
+    return {
+        "total": round(phys + ele + chaos, 1),
+        "phys": round(phys, 1),
+        "ele": round(ele, 1),
+        "chaos": round(chaos, 1),
+    }
 
 
 def simplify_listing(
@@ -258,26 +459,25 @@ def simplify_listing(
     item = row.get("item") or {}
     price = listing.get("price") or {}
     acct = listing.get("account") or {}
-    mods: list[dict[str, str]] = []
-    for key, label in (
-        ("enchantMods", "附魔"),
-        ("runeMods", "符文"),
-        ("implicitMods", "固定"),
-        ("fracturedMods", "破裂"),
-        ("explicitMods", "詞綴"),
-        ("desecratedMods", "褻瀆"),
-        ("craftedMods", "工藝"),
-    ):
-        for line in item.get(key) or []:
-            mods.append({"kind": label, "text": _strip_markup(_mod_text(line))})
+    props = _props(item.get("properties"))
+    reqs = _props(item.get("requirements"))
+    sockets = item.get("sockets") if isinstance(item.get("sockets"), list) else []
     return {
         "id": str(row.get("id") or ""),
-        "name": item.get("name") or "",
-        "type": item.get("typeLine") or item.get("baseType") or "",
+        "name": _strip_markup(str(item.get("name") or "")),
+        "type": _strip_markup(str(item.get("typeLine") or item.get("baseType") or "")),
+        "rarity": FRAME_RARITY.get(item.get("frameType"), str(item.get("rarity") or "").lower()),
         "ilvl": item.get("ilvl"),
         "icon": item.get("icon"),
+        "w": item.get("w"),
+        "h": item.get("h"),
         "corrupted": bool(item.get("corrupted")),
-        "mods": mods,
+        "identified": item.get("identified", True),
+        "props": props,
+        "reqs": reqs,
+        "sockets": len(sockets),
+        "dps": _dps(props),
+        "mods": _mod_lines(item),
         "price": {
             "amount": price.get("amount"),
             "currency": price.get("currency"),
@@ -307,6 +507,4 @@ def _mod_text(line: Any) -> str:
 
 def _strip_markup(text: str) -> str:
     # "[Spell|Spell] damage" -> "Spell damage"
-    import re
-
     return re.sub(r"\[([^\]|]+)\|([^\]]+)\]", r"\2", text).replace("[", "").replace("]", "")
