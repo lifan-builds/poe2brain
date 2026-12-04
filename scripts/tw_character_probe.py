@@ -52,11 +52,13 @@ def main() -> None:
     def first(step: str, paths: list[str]):
         for p in paths:
             data = get(p)
-            if data is not None:
+            if data:  # [] / {} means "nothing for this variant", keep trying
                 (OUT / f"tw_{step}.json").write_text(
                     json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8"
                 )
                 return data
+            if data is not None:
+                print("     (空的)", json.dumps(data)[:80])
         return None
 
     account = ""
@@ -67,29 +69,50 @@ def main() -> None:
             account = page.text[i + len(marker) :].split('"')[0].split("/")[0]
             break
     print("account:", account or "(not found)")
-    acct = f"&accountName={quote(account)}" if account else ""
+    # TW account names show as "name-1234" in URLs but are "name#1234" on the API.
+    acct_names = []
+    if account:
+        acct_names.append(account)
+        if "-" in account:
+            head, _, tail = account.rpartition("-")
+            if tail.isdigit():
+                acct_names.append(f"{head}#{tail}")
+    acct = f"&accountName={quote(acct_names[-1])}" if acct_names else ""
 
-    chars = first(
-        "characters",
-        [
-            "/character-window/get-characters?realm=poe2",
-            "/character-window/get-characters",
-            f"/character-window/get-characters?realm=poe2{acct}",
-        ],
-    )
-    if not chars:
-        print("讀不到角色清單")
-        return
-    lst = chars if isinstance(chars, list) else chars.get("characters", [])
+    variants = ["/character-window/get-characters?realm=poe2"]
+    for a in acct_names:
+        q = quote(a)
+        variants += [
+            f"/character-window/get-characters?accountName={q}&realm=poe2",
+            f"/character-window/get-characters?accountName={q}",
+            f"/character-window/get-characters?accountName={q}&realm=pc",
+        ]
+    variants += [
+        "/character-window/get-characters",
+        "/character-window/get-characters?realm=pc",
+        "/api/character/poe2",
+        "/api/characters/poe2",
+    ]
+    chars = first("characters", variants)
+    lst = (chars if isinstance(chars, list) else (chars or {}).get("characters", [])) or []
     for c in lst:
         print("  ", c.get("name"), c.get("class"), c.get("level"), c.get("league"))
-    top = max(lst, key=lambda c: c.get("level") or 0)
-    name = quote(top["name"])
+    if lst:
+        top = max(lst, key=lambda c: c.get("level") or 0)["name"]
+    else:
+        from poe2brain.buyer.client_log import detect
+
+        top = detect(st.load_settings().client_log).get("character") or ""
+        print("讀不到角色清單，改用遊戲紀錄裡的角色名：", top or "(沒有)")
+        if not top:
+            return
+    name = quote(top)
     items = first(
         "items",
         [
             f"/character-window/get-items?character={name}&realm=poe2{acct}",
             f"/character-window/get-items?character={name}{acct}",
+            f"/character-window/get-items?character={name}&realm=pc{acct}",
             f"/api/character/poe2/{name}",
         ],
     )
@@ -102,6 +125,7 @@ def main() -> None:
         [
             f"/character-window/get-passive-skills?character={name}&realm=poe2{acct}",
             f"/character-window/get-passive-skills?character={name}{acct}",
+            f"/character-window/get-passive-skills?character={name}&realm=pc{acct}",
         ],
     )
     if passives:
