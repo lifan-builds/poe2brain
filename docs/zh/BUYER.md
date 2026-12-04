@@ -18,10 +18,10 @@
 ```powershell
 cd E:\VS_Code\Project\AI_Learn\POE2_AI\poe2brain
 uv sync --extra buyer
-uv run poe2-buyer            # 會開 http://127.0.0.1:8780/
+uv run poe2-buyer --server tw   # 台服；國際服用 --server intl。會開 http://127.0.0.1:8780/
 ```
 
-參數：`--league "聯盟名"`、`--port 8780`、`--no-hotkey`（只用貼上）、`--no-browser`。
+參數：`--server tw|intl`（台服 pathofexile.tw／國際服 www.pathofexile.com，帳號與 POESESSID 各自獨立）、`--league "聯盟名"`、`--port 8780`、`--no-hotkey`（只用貼上）、`--no-browser`。
 
 遊戲請用「視窗化全螢幕」，熱鍵才收得到。
 

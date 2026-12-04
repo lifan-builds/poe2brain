@@ -171,6 +171,14 @@ async def post_settings(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "warning": warn, **app.state()})
 
 
+@routes.get("/api/leagues")
+async def get_leagues(request: web.Request) -> web.Response:
+    try:
+        return web.json_response({"leagues": await request.app["app"].session.leagues()})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
 @routes.post("/api/poesessid")
 async def post_poesessid(request: web.Request) -> web.Response:
     body = await request.json()
@@ -290,6 +298,7 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="poe2-buyer", description="POE2 查價購買儀表板（本機）")
     ap.add_argument("--port", type=int)
     ap.add_argument("--league")
+    ap.add_argument("--server", choices=["intl", "tw"], help="intl=國際服, tw=台服")
     ap.add_argument("--no-hotkey", action="store_true", help="不啟用熱鍵（只用貼上）")
     ap.add_argument("--no-browser", action="store_true", help="啟動時不自動開網頁")
     args = ap.parse_args(argv)
@@ -300,6 +309,10 @@ def main(argv: list[str] | None = None) -> None:
         app.settings.port = args.port
     if args.league:
         app.settings.league = args.league
+    if args.server:
+        app.settings.server = args.server
+    if args.league or args.server:
+        st.save_settings(app.settings)
     if not args.no_hotkey:
         warn = app.start_hotkeys()
         if warn:

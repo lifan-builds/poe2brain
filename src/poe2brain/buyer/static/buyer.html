@@ -97,7 +97,11 @@ textarea{width:100%;min-height:80px}
 
 <dialog id="dlgSettings">
   <h2>設定</h2>
-  <label>聯盟（交易站上的英文名稱，例如 Standard 或 1.0 新聯盟名）</label><input id="sLeague">
+  <label>伺服器</label>
+  <select id="sServer"><option value="intl">國際服（www.pathofexile.com）</option><option value="tw">台服（pathofexile.tw）</option></select>
+  <label>聯盟（交易站上的名稱）</label>
+  <div class="row"><input id="sLeague" list="leagueList" style="flex:1"><button id="btnLeagues">從交易站讀取</button></div>
+  <datalist id="leagueList"></datalist>
   <label>熱鍵（例：&lt;ctrl&gt;+d、&lt;alt&gt;+d、&lt;f5&gt;）</label><input id="sHotkey">
   <label><input type="checkbox" id="sAltClick" style="width:auto"> 也用 Alt + 左鍵觸發（點擊仍會傳到遊戲）</label>
   <label>送給遊戲的複製鍵</label>
@@ -111,7 +115,7 @@ textarea{width:100%;min-height:80px}
   <p class="help" id="travelHelp"></p>
   <label>POESESSID（只存在這台電腦：Windows 認證管理員或本機檔案）</label>
   <div class="row"><input id="sSid" type="password" placeholder="留空＝不變更" style="flex:1"><button id="btnSidClear">清除</button></div>
-  <p class="help">取得方式：瀏覽器登入 pathofexile.com → F12 → Application → Cookies → POESESSID。它等同你的登入狀態，不要給別人。</p>
+  <p class="help">取得方式：瀏覽器登入你玩的伺服器官網（國際服 pathofexile.com／台服 pathofexile.tw） → F12 → Application → Cookies → POESESSID。它等同你的登入狀態，不要給別人。</p>
   <label>User-Agent（送給交易站）</label><input id="sUA">
   <label><input type="checkbox" id="sSound" style="width:auto"> 通知提示音</label>
   <div class="row" style="justify-content:flex-end;margin-top:10px"><button onclick="dlgSettings.close()">取消</button><button class="primary" id="btnSettingsSave">儲存</button></div>
@@ -138,7 +142,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 
 function renderHeader() {
   const s = S.settings;
-  $('#league').textContent = '聯盟：' + s.league;
+  $('#league').textContent = (s.server === 'tw' ? '台服' : '國際服') + '：' + s.league;
   $('#login').textContent = S.logged_in ? 'POESESSID 已設定' : '未設定 POESESSID';
   $('#login').className = 'pill ' + (S.logged_in ? 'ok' : 'no');
   $('#travelmode').textContent = '傳送：' + (s.travel_mode === 'direct' ? '儀表板直送' : '官方網頁');
@@ -285,7 +289,7 @@ async function refreshRate() { try { const s = await api('/api/state'); S.rate =
 
 function openSettings() {
   const s = S.settings;
-  $('#sLeague').value = s.league; $('#sHotkey').value = s.hotkey; $('#sAltClick').checked = s.alt_click;
+  $('#sServer').value = s.server || 'intl'; $('#sLeague').value = s.league; $('#sHotkey').value = s.hotkey; $('#sAltClick').checked = s.alt_click;
   $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode;
   $('#sUA').value = s.user_agent; $('#sSound').checked = s.notify_sound; $('#sSid').value = '';
   updTravelHelp(); dlgSettings.showModal();
@@ -296,11 +300,19 @@ function updTravelHelp() {
     : '官方網頁：開啟這筆搜尋的官方交易站頁面，你在那裡按 Travel to Hideout。多一次點擊，但傳送是你在官方網站上親手按的。';
 }
 $('#sTravel').onchange = updTravelHelp;
+$('#btnLeagues').onclick = async () => {
+  try {
+    await api('/api/settings', {method: 'POST', body: {server: $('#sServer').value}});
+    const r = await api('/api/leagues');
+    $('#leagueList').innerHTML = r.leagues.map(l => `<option value="${esc(l.id)}">${esc(l.text)}</option>`).join('');
+    toast('聯盟：' + r.leagues.map(l => l.id).join('、'), 'ok', 8000);
+  } catch (e) { toast(e.message, 'error'); }
+};
 $('#btnSettings').onclick = openSettings;
 $('#btnSettingsSave').onclick = async () => {
   try {
     const r = await api('/api/settings', {method: 'POST', body: {
-      league: $('#sLeague').value.trim(), hotkey: $('#sHotkey').value.trim(), alt_click: $('#sAltClick').checked,
+      server: $('#sServer').value, league: $('#sLeague').value.trim(), hotkey: $('#sHotkey').value.trim(), alt_click: $('#sAltClick').checked,
       copy_keys: $('#sCopy').value, roll_tolerance: Number($('#sTol').value), travel_mode: $('#sTravel').value,
       user_agent: $('#sUA').value.trim(), notify_sound: $('#sSound').checked}});
     if ($('#sSid').value.trim()) await api('/api/poesessid', {method: 'POST', body: {value: $('#sSid').value.trim()}});

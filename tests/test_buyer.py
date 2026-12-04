@@ -301,3 +301,27 @@ def test_zh_tw_base_type_translated_for_trade_site():
     assert s["options"]["base_type_value"] == "Ruby Ring"
     ids = {r["stat"]["trade_ids"][0] for r in s["rows"] if r.get("stat")}
     assert "explicit.stat_3299347043" in ids  # maximum Life
+
+
+def test_taiwan_server_uses_tw_site():
+    seen = []
+
+    def handler(req):
+        seen.append(str(req.url))
+        return httpx.Response(200, json={"id": "Q", "total": 0, "result": []})
+
+    settings = st.BuyerSettings(server="tw", league="Standard")
+
+    async def run():
+        sess = TradeSession(
+            get_settings=lambda: settings,
+            get_poesessid=lambda: None,
+            transport=httpx.MockTransport(handler),
+        )
+        res = await sess.search({"query": {}})
+        await sess.aclose()
+        return res
+
+    res = asyncio.run(run())
+    assert seen[0].startswith("https://pathofexile.tw/api/trade2/search/poe2/Standard")
+    assert res["url"].startswith("https://pathofexile.tw/trade2/search/poe2/Standard/")

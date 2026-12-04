@@ -24,6 +24,7 @@ KEYRING_USER = "POESESSID"
 # "browser": open the official trade page for the listing, you click Travel there.
 # "direct": the dashboard sends the site's own travel request with your POESESSID.
 TRAVEL_MODES = ("browser", "direct")
+SERVERS = ("intl", "tw")
 
 
 def app_dir() -> Path:
@@ -40,6 +41,8 @@ def app_dir() -> Path:
 
 @dataclass
 class BuyerSettings:
+    # "intl" = www.pathofexile.com, "tw" = 台服 pathofexile.tw (separate accounts/POESESSID).
+    server: str = "intl"
     league: str = "Standard"
     realm: str = "poe2"
     # Keyboard hotkey that copies the hovered item (pynput GlobalHotKeys syntax).
@@ -95,6 +98,8 @@ def load_settings() -> BuyerSettings:
             setattr(s, k, v)
     if s.travel_mode not in TRAVEL_MODES:
         s.travel_mode = "browser"
+    if s.server not in SERVERS:
+        s.server = "intl"
     return s
 
 
@@ -119,6 +124,8 @@ def update_settings(s: BuyerSettings, patch: dict[str, Any]) -> BuyerSettings:
             setattr(s, k, v)
     if s.travel_mode not in TRAVEL_MODES:
         s.travel_mode = "browser"
+    if s.server not in SERVERS:
+        s.server = "intl"
     save_settings(s)
     return s
 

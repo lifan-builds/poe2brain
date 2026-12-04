@@ -24,7 +24,7 @@ from typing import Any
 from urllib.parse import quote
 
 from poe2brain.buyer.settings import _Store, app_dir
-from poe2brain.buyer.trade_session import SITE, TradeError, TradeSession
+from poe2brain.buyer.trade_session import TradeError, TradeSession, site_for
 
 _LOG = logging.getLogger(__name__)
 
@@ -198,12 +198,11 @@ class WatchManager:
         eid = entry["id"]
         s = self._get_settings()
         qid, _ = await self._ensure_query(entry)
-        url = (
-            f"wss://www.pathofexile.com/api/trade2/live/{s.realm}/{quote(s.league, safe='')}/{qid}"
-        )
+        host = site_for(s).split("://", 1)[1]
+        url = f"wss://{host}/api/trade2/live/{s.realm}/{quote(s.league, safe='')}/{qid}"
         headers = {
             "User-Agent": s.user_agent,
-            "Origin": SITE,
+            "Origin": site_for(s),
             "Cookie": f"POESESSID={self._get_poesessid()}",
         }
         async with aiohttp.ClientSession() as http:

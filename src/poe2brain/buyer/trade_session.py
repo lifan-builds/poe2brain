@@ -22,7 +22,13 @@ import httpx
 from poe2brain.http import GGGRateLimiter, compute_rate_limit_delay
 
 SITE = "https://www.pathofexile.com"
-API = f"{SITE}/api/trade2"
+# Trade sites by server. Taiwan (台服) has its own site, accounts and POESESSID.
+SITES = {"intl": "https://www.pathofexile.com", "tw": "https://pathofexile.tw"}
+
+
+def site_for(settings: Any) -> str:
+    return SITES.get(getattr(settings, "server", "intl"), SITE)
+
 
 BUCKET_SEARCH = "trade-search-request-limit"
 BUCKET_FETCH = "trade-fetch-request-limit"
@@ -41,8 +47,8 @@ class TradeError(RuntimeError):
         self.retry_after = retry_after
 
 
-def trade_page_url(league: str, query_id: str, realm: str = "poe2") -> str:
-    return f"{SITE}/trade2/search/{realm}/{quote(league, safe='')}/{query_id}"
+def trade_page_url(league: str, query_id: str, realm: str = "poe2", site: str = SITE) -> str:
+    return f"{site}/trade2/search/{realm}/{quote(league, safe='')}/{query_id}"
 
 
 class TradeSession:
@@ -69,8 +75,9 @@ class TradeSession:
         h = {
             "User-Agent": s.user_agent,
             "Accept": "application/json",
-            "Origin": SITE,
-            "Referer": referer or f"{SITE}/trade2/search/{s.realm}/{quote(s.league, safe='')}",
+            "Origin": site_for(s),
+            "Referer": referer
+            or f"{site_for(s)}/trade2/search/{s.realm}/{quote(s.league, safe='')}",
         }
         if xhr:
             h["X-Requested-With"] = "XMLHttpRequest"
@@ -150,7 +157,7 @@ class TradeSession:
 
     async def search(self, query: dict[str, Any]) -> dict[str, Any]:
         s = self._get_settings()
-        url = f"{API}/search/{s.realm}/{quote(s.league, safe='')}"
+        url = f"{site_for(s)}/api/trade2/search/{s.realm}/{quote(s.league, safe='')}"
         status, data = await self._request("POST", url, BUCKET_SEARCH, json_body=query)
         if status >= 400:
             raise TradeError(_site_error(data, status), status=status)
@@ -159,7 +166,7 @@ class TradeSession:
             "id": qid,
             "total": int(data.get("total") or 0),
             "result": [str(x) for x in data.get("result") or []],
-            "url": trade_page_url(s.league, qid, s.realm),
+            "url": trade_page_url(s.league, qid, s.realm, site_for(s)),
         }
 
     async def fetch(self, ids: list[str], query_id: str | None) -> list[dict[str, Any]]:
@@ -167,7 +174,7 @@ class TradeSession:
         out: list[dict[str, Any]] = []
         for i in range(0, len(ids), 10):
             batch = ids[i : i + 10]
-            url = f"{API}/fetch/{','.join(batch)}"
+            url = f"{site_for(s)}/api/trade2/fetch/{','.join(batch)}"
             params = {"realm": s.realm}
             if query_id:
                 params["query"] = query_id
@@ -177,9 +184,24 @@ class TradeSession:
             for row in data.get("result") or []:
                 if isinstance(row, Mapping):
                     out.append(
-                        simplify_listing(row, query_id=query_id, league=s.league, realm=s.realm)
+                        simplify_listing(
+                            row, query_id=query_id, league=s.league, realm=s.realm, site=site_for(s)
+                        )
                     )
         return out
+
+    async def leagues(self) -> list[dict[str, Any]]:
+        s = self._get_settings()
+        url = f"{site_for(s)}/api/trade2/data/leagues"
+        status, data = await self._request("GET", url, "trade-data")
+        if status >= 400:
+            raise TradeError(_site_error(data, status), status=status)
+        rows = data.get("result") or []
+        return [
+            {"id": r.get("id"), "text": r.get("text") or r.get("id")}
+            for r in rows
+            if isinstance(r, Mapping) and r.get("realm", s.realm) == s.realm
+        ]
 
     async def search_and_fetch(self, query: dict[str, Any], limit: int = 20) -> dict[str, Any]:
         res = await self.search(query)
@@ -192,11 +214,17 @@ class TradeSession:
         """Same request the trade site's own "Travel to Hideout" button sends."""
         if not self._get_poesessid():
             raise TradeError("需要先在設定填入 POESESSID 才能直接傳送", status=401)
+        s = self._get_settings()
         body: dict[str, Any] = {"token": token}
         if cont:
             body["continue"] = True
         status, data = await self._request(
-            "POST", f"{API}/whisper", BUCKET_WHISPER, json_body=body, referer=referer, xhr=True
+            "POST",
+            f"{site_for(s)}/api/trade2/whisper",
+            BUCKET_WHISPER,
+            json_body=body,
+            referer=referer,
+            xhr=True,
         )
         if status in (401, 403):
             raise TradeError("POESESSID 已失效或未登入，請重新取得", status=status)
@@ -219,7 +247,12 @@ def _site_error(data: Any, status: int) -> str:
 
 
 def simplify_listing(
-    row: Mapping[str, Any], *, query_id: str | None, league: str, realm: str
+    row: Mapping[str, Any],
+    *,
+    query_id: str | None,
+    league: str,
+    realm: str,
+    site: str = SITE,
 ) -> dict[str, Any]:
     listing = row.get("listing") or {}
     item = row.get("item") or {}
@@ -258,7 +291,7 @@ def simplify_listing(
         "character": acct.get("lastCharacterName"),
         "online": acct.get("online") is not None and acct.get("online") is not False,
         "indexed": listing.get("indexed"),
-        "page_url": trade_page_url(league, query_id, realm) if query_id else None,
+        "page_url": trade_page_url(league, query_id, realm, site) if query_id else None,
     }
 
 
