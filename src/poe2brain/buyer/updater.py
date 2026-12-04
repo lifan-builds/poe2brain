@@ -11,6 +11,7 @@ that isn't a fast-forward is skipped and reported.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import logging
 import os
@@ -83,22 +84,60 @@ def pull(root: Path | None = None) -> dict[str, object]:
     return {"ok": True, "deps_changed": _dep_hash(root) != before}
 
 
-def restart_command(root: Path, args: list[str], deps_changed: bool, pid: int) -> list[str]:
-    """Shell command that waits for `pid` to exit, syncs if needed and starts us again."""
+def _ps_encoded(script: str) -> str:
+    return base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+
+
+def restart_script_windows(
+    root: Path, args: list[str], deps_changed: bool, pid: int, log: Path
+) -> str:
+    """PowerShell that waits for `pid` to exit, syncs if needed and starts us again."""
+    uv = (shutil.which("uv") or "uv").replace("'", "''")
+    lp = str(log).replace("'", "''")
+    rp = str(root).replace("'", "''")
+    arg_list = ",".join("'" + a.replace("'", "''") + "'" for a in ["run", "poe2-buyer", *args])
+    steps = [
+        f"Start-Transcript -Path '{lp}' -Force | Out-Null",
+        f"Set-Location -LiteralPath '{rp}'",
+        f"Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue",
+        "Start-Sleep -Seconds 1",
+    ]
+    if deps_changed:
+        steps.append(f"& '{uv}' sync --extra buyer")
+    steps += [
+        f"Start-Process -WindowStyle Minimized -WorkingDirectory '{rp}' -FilePath '{uv}' "
+        f"-ArgumentList {arg_list}",
+        "Stop-Transcript | Out-Null",
+    ]
+    return "\n".join(steps)
+
+
+def restart_command(
+    root: Path, args: list[str], deps_changed: bool, pid: int, log: Path | None = None
+) -> list[str]:
+    """Command that, once run, leaves a process behind that restarts the dashboard.
+
+    On Windows the dashboard runs inside uv's job object, which kills every child when
+    the dashboard exits, so the waiter is created through WMI (Win32_Process.Create),
+    which starts it outside that job.
+    """
     uv = shutil.which("uv") or "uv"
     if os.name == "nt":
-        q = subprocess.list2cmdline
-        steps = [
-            f"Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue",
-            "Start-Sleep -Milliseconds 500",
-        ]
-        if deps_changed:
-            steps.append(f"& {q([uv])} sync --extra buyer")
-        arg_list = ",".join("'" + a.replace("'", "''") + "'" for a in ["run", "poe2-buyer", *args])
-        steps.append(
-            f"Start-Process -WindowStyle Minimized -FilePath {q([uv])} -ArgumentList {arg_list}"
+        log = log or root / "update-restart.log"
+        inner = "powershell -NoProfile -WindowStyle Hidden -EncodedCommand " + _ps_encoded(
+            restart_script_windows(root, args, deps_changed, pid, log)
         )
-        return ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", "; ".join(steps)]
+        launcher = (
+            "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+            f"-Arguments @{{CommandLine='{inner}'}}; exit $r.ReturnValue"
+        )
+        return [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-EncodedCommand",
+            _ps_encoded(launcher),
+        ]
     steps = [f"while kill -0 {pid} 2>/dev/null; do sleep 0.3; done"]
     if deps_changed:
         steps.append(f"{shlex.quote(uv)} sync --extra buyer")
@@ -115,14 +154,34 @@ def relaunch_args(argv: list[str]) -> list[str]:
 
 
 def spawn_restart(root: Path, deps_changed: bool, argv: list[str] | None = None) -> None:
+    """Leave a process behind that restarts the dashboard once this one exits.
+
+    Raises if the restarter could not be started, so the caller keeps running.
+    """
+    from poe2brain.buyer.settings import app_dir
+
     args = relaunch_args(sys.argv[1:] if argv is None else argv)
-    cmd = restart_command(root, args, deps_changed, os.getpid())
-    kw: dict[str, object] = {"cwd": root}
+    cmd = restart_command(root, args, deps_changed, os.getpid(), app_dir() / "update-restart.log")
+    _LOG.info("restarting for update")
     if os.name == "nt":
-        kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
-        kw["start_new_session"] = True
-    _LOG.info("restarting for update: %s", cmd)
-    subprocess.Popen(
-        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw
-    )  # noqa: S603
+        r = subprocess.run(
+            cmd,
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if r.returncode != 0:
+            raise RuntimeError(
+                f"無法啟動重開程序（{r.returncode}）：{(r.stderr or r.stdout)[:200]}"
+            )
+        return
+    subprocess.Popen(  # noqa: S603
+        cmd,
+        cwd=root,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )

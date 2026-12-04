@@ -934,3 +934,14 @@ def test_gear_open_rebuilds_old_entries():
             await client.close()
 
     asyncio.run(run())
+
+
+def test_windows_restart_script(tmp_path):
+    from poe2brain.buyer import updater
+
+    s = updater.restart_script_windows(tmp_path, ["--server", "tw"], False, 77, tmp_path / "l.log")
+    assert "Wait-Process -Id 77" in s and "sync" not in s
+    assert "-ArgumentList 'run','poe2-buyer','--server','tw'" in s
+    assert "sync --extra buyer" in updater.restart_script_windows(
+        tmp_path, [], True, 1, tmp_path / "l.log"
+    )

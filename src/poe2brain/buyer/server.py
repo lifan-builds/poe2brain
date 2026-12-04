@@ -217,8 +217,18 @@ class App:
             return res
         root = updater.repo_root()
         msg = "安裝新套件後重開，約需 30 秒" if res.get("deps_changed") else "幾秒後重開"
+        try:
+            await loop.run_in_executor(
+                None, updater.spawn_restart, root, bool(res.get("deps_changed"))
+            )
+        except Exception as exc:  # noqa: BLE001 - keep running on the old code
+            self.updating = False
+            _LOG.exception("restart failed")
+            await self.emit(
+                "notice", {"level": "warn", "message": f"新版已下載，但沒能自動重開：{exc}"}
+            )
+            return {"ok": False, "error": str(exc)}
         await self.emit("update", {"message": f"儀表板已更新到新版，{msg}"})
-        await loop.run_in_executor(None, updater.spawn_restart, root, bool(res.get("deps_changed")))
         loop.call_later(0.8, os._exit, 0)
         return res
 
