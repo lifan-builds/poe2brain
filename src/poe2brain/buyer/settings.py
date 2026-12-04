@@ -67,7 +67,9 @@ class BuyerSettings:
     user_agent: str = "poe2brain-buyer/0.1 (personal dashboard)"
     # Weights for "how much better than my item" (key -> weight). Empty = defaults.
     weights: dict = field(default_factory=dict)
-    # Resistance target per element, used for the "res gap" warning.
+    # Character sheet now (current totals with your gear on), e.g. {"fire": 68, "cold": 80,
+    # "lightning": 75, "chaos": -10, "cap_fire": 75, ...}. Missing = not used.
+    character: dict = field(default_factory=dict)
     res_cap: int = 75
     # Exalted per Divine for sorting by price; 0 = try the economy feed.
     divine_in_exalted: float = 0.0

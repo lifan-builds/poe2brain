@@ -490,3 +490,18 @@ def test_gear_and_bookmarks_endpoints():
             await client.close()
 
     asyncio.run(run())
+
+
+def test_resists_score_only_what_fills_the_cap():
+    from poe2brain.buyer.keystats import compare
+
+    current = {"total_fire_res": 30, "total_cold_res": 20, "life": 50}
+    cand = {"total_fire_res": 10, "total_cold_res": 45, "life": 50}
+    # Sheet: fire overcapped by 15, cold short by 10.
+    character = {"fire": 90, "cold": 65}
+    c = compare(cand, current, character=character)
+    res = {r["el"]: r for r in c["res"]}
+    assert res["fire"]["after"] == 70 and res["fire"]["gap"] == 5 and res["fire"]["gain"] == -5
+    assert res["cold"]["after"] == 90 and res["cold"]["gain"] == 10 and res["cold"]["over"] == 15
+    assert c["score"] == 5.0  # -5 fire + 10 cold, weight 1
+    assert all(d["key"] not in ("total_ele_res", "total_fire_res") for d in c["deltas"])

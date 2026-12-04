@@ -106,6 +106,16 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <button id="btnSettings">設定</button>
 </header>
 
+<div id="charbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:6px 14px;border-bottom:1px solid var(--line);font-size:13px;background:var(--panel2)">
+  <b style="color:var(--accent)">人物目前抗性</b>
+  <span class="muted">（照遊戲角色面板填，含身上全部裝備；留空＝不用）</span>
+  <label>火 <input type="number" data-ch="fire"></label>
+  <label>冰 <input type="number" data-ch="cold"></label>
+  <label>電 <input type="number" data-ch="lightning"></label>
+  <label>混 <input type="number" data-ch="chaos"></label>
+  <label class="muted">上限 火<input type="number" data-ch="cap_fire" placeholder="75"> 冰<input type="number" data-ch="cap_cold" placeholder="75"> 電<input type="number" data-ch="cap_lightning" placeholder="75"> 混<input type="number" data-ch="cap_chaos" placeholder="75"></label>
+  <span id="gapInfo"></span>
+</div>
 <main>
   <section>
     <h2>物品 <span class="muted" style="font-size:12px" id="hk"></span></h2>
@@ -263,7 +273,7 @@ function renderItem(it) {
       <label>腐化 <select id="oCorr"><option value="any">不限</option><option value="false">否</option><option value="true">是</option></select></label>
       <label><input type="checkbox" id="oInstant" ${o.instant_buyout_only ? 'checked' : ''}> 只看可直接購買</label>
     </div>
-    <div class="row"><button class="primary" id="btnSearch">搜尋</button><button id="btnLoosen" title="所有最低值降 10%">放寬 10%</button><button id="btnWish">加入想買清單</button>
+    <div class="row"><button class="primary" id="btnSearch">搜尋</button><button id="btnLoosen" title="所有最低值降 10%">放寬 10%</button><button id="btnGap" title="換上後抗性不會掉到上限以下">補足抗性缺口</button><button id="btnWish">加入想買清單</button>
       <button id="btnAll">全選</button><button id="btnNone">全不選</button></div>`;
   $('#oCur').value = o.max_price_currency || 'exalted';
   $('#oCorr').value = o.corrupted || 'any';
@@ -285,6 +295,22 @@ function renderItem(it) {
   $('#btnLoosen').onclick = () => {
     it.rows.forEach(r => { if (r.checked && typeof r.min === 'number') r.min = Math.floor(r.min * 0.9 * 100) / 100; });
     keepGroups(() => renderItem(it)); doSearch();
+  };
+  $('#btnGap').onclick = () => {
+    const ch = S.settings.character || {}, ks = it.keystats || {};
+    const ids = {fire: 'pseudo.pseudo_total_fire_resistance', cold: 'pseudo.pseudo_total_cold_resistance', lightning: 'pseudo.pseudo_total_lightning_resistance', chaos: 'pseudo.pseudo_total_chaos_resistance'};
+    const filters = [];
+    for (const [el, [key, label]] of Object.entries(RES)) {
+      if (ch[el] === undefined || ch[el] === '') continue;
+      const cap = Number(ch['cap_' + el] || 75);
+      // what the new item must give so the sheet stays at the cap without this item's current roll
+      const need = Math.ceil(cap - (Number(ch[el]) - (ks[key] || 0)));
+      if (need > 0) filters.push({id: ids[el], text: `${label}合計（偽屬性）`, min: need});
+    }
+    if (!filters.length) { toast('先在上方填人物目前抗性；或目前已經都在上限之上，不用補', 'warn'); return; }
+    GROUPS = GROUPS.filter(g => !g._gap);
+    GROUPS.push({type: 'and', min: null, max: null, disabled: false, filters, _gap: true});
+    renderGroups(); toast('已加入抗性條件：' + filters.map(f => f.text.slice(0, 2) + '≥' + f.min).join('、'), 'ok');
   };
   $('#item').querySelectorAll('[data-setgear]').forEach(b => b.onclick = async () => {
     const r = await api('/api/gear', {method: 'POST', body: {slot: b.dataset.setgear, item: it}});
@@ -446,11 +472,27 @@ async function loadCurrencies() {
 }
 /* ---------- compare / sort / bookmarks ---------- */
 const SKIP_RAW = new Set(['fire_res', 'cold_res', 'lightning_res', 'all_ele_res', 'str', 'dex', 'int', 'all_attr']);
+const RES = {fire: ['total_fire_res', '火抗'], cold: ['total_cold_res', '冰抗'], lightning: ['total_lightning_res', '電抗'], chaos: ['chaos_res', '混抗']};
+function resEffect(c, cur) {
+  const ch = S.settings.character || {}, out = [];
+  for (const [el, [key, label]] of Object.entries(RES)) {
+    if (ch[el] === undefined || ch[el] === null || ch[el] === '') continue;
+    const now = Number(ch[el]), cap = Number(ch['cap_' + el] || 75);
+    const after = Math.round((now - (cur[key] || 0) + (c[key] || 0)) * 10) / 10;
+    if (after === now) continue;
+    out.push({el, label, now, after, cap, gain: Math.min(after, cap) - Math.min(now, cap),
+      gap: Math.max(0, cap - after), over: Math.max(0, after - cap)});
+  }
+  return out;
+}
 function compareKS(c, cur) {
   const w = S.weights || {}, out = [];
   let score = 0;
+  const res = resEffect(c, cur), skip = new Set();
+  if (res.length) { skip.add('total_ele_res'); res.forEach(r => skip.add(RES[r.el][0])); }
+  res.forEach(r => score += (w[r.el === 'chaos' ? 'chaos_res' : 'total_ele_res'] ?? 1) * r.gain);
   for (const k of Object.keys(S.stat_labels)) {
-    if (SKIP_RAW.has(k) || !(k in c || k in cur)) continue;
+    if (SKIP_RAW.has(k) || skip.has(k) || !(k in c || k in cur)) continue;
     const d = Math.round(((c[k] || 0) - (cur[k] || 0)) * 100) / 100;
     if (!d) continue;
     const e = {key: k, label: S.stat_labels[k], delta: d};
@@ -458,7 +500,7 @@ function compareKS(c, cur) {
     out.push(e); score += (w[k] || 0) * d;
   }
   out.sort((a, b) => Math.abs((w[b.key] ?? .1) * b.delta) - Math.abs((w[a.key] ?? .1) * a.delta));
-  return {score: Math.round(score * 10) / 10, deltas: out};
+  return {score: Math.round(score * 10) / 10, deltas: out, res};
 }
 function cmpBase() {
   const v = $('#cmpWith')?.value;
@@ -485,7 +527,12 @@ function priceEx(l) {
 function cmpHtml(c) {
   if (!c) return '';
   const cls = c.score > 0 ? 'up' : c.score < 0 ? 'down' : 'eq';
-  const chips = c.deltas.slice(0, 8).map(d => `<span class="chip ${d.delta > 0 ? 'up' : 'down'}">${d.delta > 0 ? '+' : ''}${d.key === 'dps' && d.pct != null ? d.pct + '%' : d.delta} ${esc(d.label)}</span>`).join('');
+  const resChips = (c.res || []).map(r => {
+    const cls = r.gap > 0 && r.after < r.now ? 'down' : r.gain > 0 ? 'up' : r.gain < 0 ? 'down' : '';
+    const note = r.gap > 0 ? ` ⚠缺 ${r.gap}` : r.over > 0 ? `（溢出 ${r.over}）` : '';
+    return `<span class="chip ${cls}">${esc(r.label)} ${r.now}→${r.after}${note}</span>`;
+  }).join('');
+  const chips = resChips + c.deltas.slice(0, 8).map(d => `<span class="chip ${d.delta > 0 ? 'up' : 'down'}">${d.delta > 0 ? '+' : ''}${d.key === 'dps' && d.pct != null ? d.pct + '%' : d.delta} ${esc(d.label)}</span>`).join('');
   return `<div class="cmp"><span class="score ${cls}" title="依權重加總，可在設定調整">${c.score > 0 ? '+' : ''}${c.score} 分</span>${chips || '<span class="muted">跟目前的差不多</span>'}</div>`;
 }
 let VIEW = 'results', HIDDEN = new Set(), BMS = [], CMP_USER = false;
@@ -494,6 +541,7 @@ function currentListings() {
   return (LAST && LAST.listings) || [];
 }
 function renderList() {
+  if (VIEW === 'results' && !LAST) return;
   const base = cmpBase();
   let ls = currentListings().filter(l => !HIDDEN.has(l.seller));
   const bm = new Set(S.bookmark_ids || []);
@@ -597,8 +645,25 @@ async function onHit(d) {
 }
 
 /* ---------------- state + settings ---------------- */
+function fillChar() {
+  const ch = S.settings.character || {};
+  document.querySelectorAll('[data-ch]').forEach(i => i.value = ch[i.dataset.ch] ?? '');
+  const gaps = Object.entries(RES).filter(([el]) => ch[el] !== undefined && ch[el] !== '')
+    .map(([el, [, label]]) => [label, Number(ch['cap_' + el] || 75) - Number(ch[el])]).filter(([, g]) => g > 0);
+  $('#gapInfo').innerHTML = gaps.length ? gaps.map(([l, g]) => `<span class="chip down">${l}缺 ${g}</span>`).join(' ') : '';
+}
+let charTimer;
+document.querySelectorAll('[data-ch]').forEach(i => i.oninput = () => {
+  clearTimeout(charTimer);
+  charTimer = setTimeout(async () => {
+    const ch = {};
+    document.querySelectorAll('[data-ch]').forEach(x => { if (x.value !== '') ch[x.dataset.ch] = Number(x.value); });
+    const r = await api('/api/settings', {method: 'POST', body: {character: ch}});
+    S.settings = r.settings; fillChar(); renderList();
+  }, 500);
+});
 async function loadState() {
-  S = await api('/api/state'); renderHeader(); renderWishlist();
+  S = await api('/api/state'); renderHeader(); renderWishlist(); fillChar();
   if (S.last_item && !ITEM) renderItem(S.last_item);
   fillCmp(); $('#bmCount').textContent = (S.bookmark_ids || []).length;
 }

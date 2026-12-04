@@ -175,16 +175,72 @@ def listing_keystats(listing: Mapping[str, Any]) -> dict[str, float]:
     return with_derived(from_stat_lines(lines), extra)
 
 
+RES_KEYS = {
+    "fire": ("total_fire_res", "火抗"),
+    "cold": ("total_cold_res", "冰抗"),
+    "lightning": ("total_lightning_res", "電抗"),
+    "chaos": ("chaos_res", "混抗"),
+}
+
+
+def resist_effect(
+    candidate: Mapping[str, float],
+    current: Mapping[str, float],
+    character: Mapping[str, float],
+    default_cap: float = 75,
+) -> list[dict[str, Any]]:
+    """What swapping does to the character's resistances, counting only what fills the cap.
+
+    `character` holds the sheet totals now (with `current` equipped). Over-cap gains are
+    worth nothing; dropping below the cap is shown as a gap.
+    """
+    out = []
+    for el, (key, label) in RES_KEYS.items():
+        if el not in character or character[el] in (None, ""):
+            continue
+        now = float(character[el])
+        cap = float(character.get(f"cap_{el}") or default_cap)
+        after = now - current.get(key, 0.0) + candidate.get(key, 0.0)
+        if after == now:
+            continue
+        gain = min(after, cap) - min(now, cap)
+        out.append(
+            {
+                "el": el,
+                "label": label,
+                "now": round(now, 1),
+                "after": round(after, 1),
+                "cap": cap,
+                "gain": round(gain, 1),
+                "gap": round(max(0.0, cap - after), 1),
+                "over": round(max(0.0, after - cap), 1),
+            }
+        )
+    return out
+
+
 def compare(
     candidate: Mapping[str, float],
     current: Mapping[str, float],
     weights: Mapping[str, float] | None = None,
+    character: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Deltas over the stats either side has, plus a weighted score."""
+    """Deltas over the stats either side has, plus a weighted score.
+
+    With a character sheet, resistances score by how much of the cap they fill.
+    """
     weights = DEFAULT_WEIGHTS if weights is None else weights
-    shown = [k for k in LABELS if k in candidate or k in current]
-    deltas = []
+    res = resist_effect(candidate, current, character or {})
+    res_els = {r["el"] for r in res}
+    skip = set()
+    if res_els:
+        skip |= {"total_ele_res"} | {RES_KEYS[e][0] for e in res_els}
     score = 0.0
+    for r in res:
+        w = weights.get("chaos_res" if r["el"] == "chaos" else "total_ele_res", 1.0)
+        score += w * r["gain"]
+    shown = [k for k in LABELS if (k in candidate or k in current) and k not in skip]
+    deltas = []
     for k in shown:
         if k in (
             "fire_res",
@@ -206,4 +262,4 @@ def compare(
         deltas.append(entry)
         score += weights.get(k, 0.0) * d
     deltas.sort(key=lambda e: -abs(weights.get(e["key"], 0.1) * e["delta"]))
-    return {"score": round(score, 1), "deltas": deltas}
+    return {"score": round(score, 1), "deltas": deltas, "res": res}
