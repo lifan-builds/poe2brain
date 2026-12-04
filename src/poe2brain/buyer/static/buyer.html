@@ -165,7 +165,8 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 
 <dialog id="dlgNewChar">
   <h2>從遊戲建立人物</h2>
-  <p class="help">選職業、昇華和等級，按「開始」。之後在遊戲裡打開裝備欄（I），滑鼠逐一指著每格裝備按熱鍵，就會自動放進對應格子並交給 PoB2 計算。戒指依序放戒指 1、戒指 2；副手（盾、法器、箭袋）會放副手。</p>
+  <p class="help">會先從遊戲的 Client.txt 自動帶入職業和等級（沒找到就手動選），按「開始」。之後在遊戲裡打開裝備欄（I），滑鼠逐一指著每格裝備按熱鍵，就會自動放進對應格子並交給 PoB2 計算。戒指依序放戒指 1、戒指 2；副手（盾、法器、箭袋）會放副手。</p>
+  <p class="help" id="ncDetect"></p>
   <label>職業</label><select id="ncClass"></select>
   <label>昇華（可不選）</label><select id="ncAsc"></select>
   <label>等級</label><input id="ncLevel" type="number" min="1" max="100" value="90">
@@ -216,6 +217,8 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
     <option value="browser">開官方交易站頁面，在那裡按 Travel</option>
   </select>
   <p class="help" id="travelHelp"></p>
+  <label>遊戲資料夾或 Client.txt 路徑（自動讀職業和等級用；留空＝自動找）</label>
+  <input id="sLog" placeholder="例如 C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2">
   <label>POESESSID（只存在這台電腦）</label>
   <div class="row"><input id="sSid" type="password" placeholder="留空＝不變更" style="flex:1"><button id="btnSidClear">清除</button></div>
   <p class="help">只有「即時 live search」和「直接傳送」需要。取得方式：瀏覽器登入你玩的伺服器官網 → F12 → Application → Cookies → POESESSID。等同登入狀態，不要給別人。</p>
@@ -714,7 +717,7 @@ function fillChar() {
 function renderBuild() {
   const b = S.build || {};
   if (!b.mode && !b.imported_at) { $('#buildInfo').innerHTML = ''; return; }
-  const who = [b.ascendancy || b.class_name, b.level ? 'Lv' + b.level : '', b.main_skill].filter(Boolean).join(' · ');
+  const who = [ZH_CLASS[b.ascendancy || b.class_name] || b.ascendancy || b.class_name, b.level ? 'Lv' + b.level : '', b.main_skill].filter(Boolean).join(' · ');
   const filled = BUILD_SLOTS.filter(sl => S.gear[sl]);
   const prog = b.mode === 'game' ? `<span class="chip" title="${esc(BUILD_SLOTS.filter(sl => !S.gear[sl]).map(sl => S.slot_labels[sl]).join('、') || '全部到齊')}">裝備 ${filled.length}/${BUILD_SLOTS.length}</span>` : '';
   const pob = b.life ? `<span class="chip" title="PoB2 計算">生命 ${Math.round(b.life)}${b.energy_shield ? ' · 護盾 ' + Math.round(b.energy_shield) : ''}</span>` : '';
@@ -735,9 +738,15 @@ async function exportCode() {
   finally { b.disabled = false; b.textContent = '匯出 PoB2 碼'; }
 }
 let CLASSES = null;
+// zh-TW names as the Taiwan client shows them (source: poe2db.tw/tw/Ascendancy_class)
+const ZH_CLASS = {Ranger:'遊俠',Huntress:'女獵人',Witch:'女巫',Sorceress:'女術者',Warrior:'戰士',Mercenary:'傭兵',Monk:'僧侶',Druid:'德魯伊',Shadow:'暗影刺客',Marauder:'野蠻人',Templar:'聖騎士',Duelist:'決鬥者',
+  Deadeye:'銳眼',Pathfinder:'追獵者',Amazon:'亞馬遜','Spirit Walker':'魂靈行者',Ritualist:'儀式行者',Infernalist:'獄火師','Blood Mage':'血法師',Lich:'巫妖','Abyssal Lich':'深淵妖巫',
+  Stormweaver:'風暴編織者',Chronomancer:'時空幻術師','Disciple of Varashta':'瓦拉什塔門徒',Titan:'泰坦',Warbringer:'戰爭使者','Smith of Kitava':'奇塔弗工匠',Tactician:'智勇軍師',
+  Witchhunter:'女巫獵人','Gemling Legionnaire':'古靈軍團','Martial Artist':'武聖',Invoker:'祈靈者','Acolyte of Chayula':'夏烏拉侍僧',Oracle:'天啟先知',Shaman:'狂徒薩滿'};
+const zhc = n => ZH_CLASS[n] ? `${ZH_CLASS[n]}（${n}）` : n;
 function fillAsc() {
   const c = (CLASSES || []).find(x => x.name === $('#ncClass').value);
-  $('#ncAsc').innerHTML = '<option value="">（不選）</option>' + ((c && c.ascendancies) || []).map(a => `<option>${esc(a.name)}</option>`).join('');
+  $('#ncAsc').innerHTML = '<option value="">（不選）</option>' + ((c && c.ascendancies) || []).map(a => `<option value="${esc(a.name)}">${esc(zhc(a.name))}</option>`).join('');
 }
 $('#btnNewChar').onclick = async () => {
   $('#ncErr').textContent = ''; dlgNewChar.showModal();
@@ -746,11 +755,21 @@ $('#btnNewChar').onclick = async () => {
     try { CLASSES = (await api('/api/build/classes')).classes; }
     catch (e) { $('#ncErr').textContent = e.message; return; }
   }
-  $('#ncClass').innerHTML = CLASSES.map(c => `<option>${esc(c.name)}</option>`).join('');
+  $('#ncClass').innerHTML = CLASSES.map(c => `<option value="${esc(c.name)}">${esc(zhc(c.name))}</option>`).join('');
   const b = S.build || {};
   if (b.class_name) $('#ncClass').value = b.class_name;
   fillAsc(); if (b.ascendancy) $('#ncAsc').value = b.ascendancy;
   if (b.level) $('#ncLevel').value = b.level;
+  $('#ncDetect').textContent = '讀取遊戲紀錄中…';
+  try {
+    const d = await api('/api/build/detect');
+    if (!d.found) { $('#ncDetect').textContent = d.error + '。也可以手動選。'; return; }
+    const base = CLASSES.find(c => c.name === d.class_en);
+    const parent = base || CLASSES.find(c => (c.ascendancies || []).some(a => a.name === d.class_en));
+    if (parent) { $('#ncClass').value = parent.name; fillAsc(); if (!base) $('#ncAsc').value = d.class_en; }
+    $('#ncLevel').value = d.level;
+    $('#ncDetect').textContent = `已從遊戲紀錄讀到：${d.character}（${d.class_raw}）等級 ${d.level}` + (parent ? '' : '，但認不出職業，請手動選');
+  } catch (e) { $('#ncDetect').textContent = ''; }
 };
 $('#ncClass').onchange = fillAsc;
 $('#btnNcGo').onclick = async () => {
@@ -806,7 +825,7 @@ function openSettings() {
   const s = S.settings;
   $('#sServer').value = s.server || 'intl';
   $('#sHotkey').value = s.hotkey; $('#sMouse').value = s.alt_click ? 'alt_left' : (s.mouse_trigger || 'none');
-  $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode;
+  $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode; $('#sLog').value = s.client_log || '';
   $('#sUA').value = s.user_agent; $('#sSound').checked = s.notify_sound; $('#sSid').value = '';
   $('#sDiv').value = s.divine_in_exalted || 0;
   $('#wGrid').innerHTML = Object.entries(S.weights).map(([k, v]) => `<span>${esc(S.stat_labels[k] || k)}</span><input type="number" step="any" data-w="${k}" value="${v}">`).join('');
@@ -845,7 +864,7 @@ $('#btnSettingsSave').onclick = async () => {
     const r = await api('/api/settings', {method: 'POST', body: {
       server: $('#sServer').value, league: $('#sLeague').value, hotkey: $('#sHotkey').value.trim() || '<f2>',
       mouse_trigger: $('#sMouse').value, alt_click: false,
-      copy_keys: $('#sCopy').value, roll_tolerance: Number($('#sTol').value), travel_mode: $('#sTravel').value,
+      copy_keys: $('#sCopy').value, roll_tolerance: Number($('#sTol').value), travel_mode: $('#sTravel').value, client_log: $('#sLog').value.trim(),
       user_agent: $('#sUA').value.trim(), notify_sound: $('#sSound').checked,
       divine_in_exalted: Number($('#sDiv').value) || 0,
       weights: Object.fromEntries([...document.querySelectorAll('[data-w]')].map(i => [i.dataset.w, Number(i.value) || 0]))}});

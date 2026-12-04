@@ -288,6 +288,16 @@ async def get_build_classes(request: web.Request) -> web.Response:
         return web.json_response({"error": str(exc)}, status=400)
 
 
+@routes.get("/api/build/detect")
+async def get_build_detect(request: web.Request) -> web.Response:
+    """Class and level from the game's Client.txt (last level-up line)."""
+    from poe2brain.buyer.client_log import detect
+
+    app: App = request.app["app"]
+    res = await asyncio.get_running_loop().run_in_executor(None, detect, app.settings.client_log)
+    return web.json_response(res)
+
+
 @routes.post("/api/build/new")
 async def post_build_new(request: web.Request) -> web.Response:
     """Start a PoB2 character from scratch; gear comes from the game slot by slot."""

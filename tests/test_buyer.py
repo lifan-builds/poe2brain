@@ -634,3 +634,22 @@ def test_new_character_and_gear_goes_into_pob(monkeypatch):
 
     asyncio.run(run())
     assert calls == [("new", "Huntress", 90, []), ("equip", "ring1", True)]
+
+
+def test_client_log_level_line_en_and_zh(tmp_path):
+    from poe2brain.buyer.client_log import detect, parse_last_level
+
+    en = "2026/12/04 18:00:00 1 a [INFO Client 1] : MyChar (Amazon) is now level 92\n"
+    assert parse_last_level(en) == {
+        "character": "MyChar",
+        "class_raw": "Amazon",
+        "class_en": "Amazon",
+        "level": 92,
+    }
+    zh = "2026/12/04 18:00:00 1 a [INFO Client 1] : 小明 (女獵人) 現在等級 15\n"
+    assert parse_last_level(zh)["class_en"] == "Huntress"
+    game = tmp_path / "Path of Exile 2"
+    (game / "logs").mkdir(parents=True)
+    (game / "logs" / "Client.txt").write_text(en + zh, encoding="utf-8")
+    r = detect(str(game))
+    assert r["found"] and r["level"] == 15
