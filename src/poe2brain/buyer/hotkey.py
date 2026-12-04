@@ -100,7 +100,8 @@ class ItemCopier:
         try:
             s = self._get_settings()
             title = foreground_window_title()
-            if os.name == "nt" and s.game_window_title and s.game_window_title not in title:
+            wanted = [t.strip() for t in (s.game_window_title or "").split("|") if t.strip()]
+            if os.name == "nt" and wanted and not any(t in title for t in wanted):
                 return
             text = self.copy_item(s)
             if text:

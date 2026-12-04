@@ -52,7 +52,8 @@ class BuyerSettings:
     # Keys sent to the game to copy the item. Ctrl+Alt+C = advanced text with tiers.
     copy_keys: str = "ctrl+alt+c"
     # Only react while this window title is focused.
-    game_window_title: str = "Path of Exile 2"
+    # "|"-separated; any match counts (international and Taiwan client titles).
+    game_window_title: str = "Path of Exile 2|流亡黯道 2|流亡黯道2"
     restore_clipboard: bool = True
     travel_mode: str = "browser"
     # Default min roll as a share of the current value when a mod row is ticked.
