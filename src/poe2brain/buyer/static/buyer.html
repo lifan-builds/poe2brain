@@ -289,6 +289,10 @@ async function refreshRate() { try { const s = await api('/api/state'); S.rate =
 
 function openSettings() {
   const s = S.settings;
+  if ($('#sLeague').tagName === 'SELECT') {
+    const inp = document.createElement('input'); inp.id = 'sLeague'; inp.setAttribute('list', 'leagueList'); inp.style.flex = '1';
+    $('#sLeague').replaceWith(inp);
+  }
   $('#sServer').value = s.server || 'intl'; $('#sLeague').value = s.league; $('#sHotkey').value = s.hotkey; $('#sAltClick').checked = s.alt_click;
   $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode;
   $('#sUA').value = s.user_agent; $('#sSound').checked = s.notify_sound; $('#sSid').value = '';
@@ -305,7 +309,12 @@ $('#btnLeagues').onclick = async () => {
     await api('/api/settings', {method: 'POST', body: {server: $('#sServer').value}});
     const r = await api('/api/leagues');
     $('#leagueList').innerHTML = r.leagues.map(l => `<option value="${esc(l.id)}">${esc(l.text)}</option>`).join('');
-    toast('聯盟：' + r.leagues.map(l => l.id).join('、'), 'ok', 8000);
+    const sel = document.createElement('select'); sel.id = 'sLeague'; sel.style.flex = '1';
+    sel.innerHTML = r.leagues.map(l => `<option value="${esc(l.id)}">${esc(l.text)}</option>`).join('');
+    const cur = $('#sLeague').value;
+    sel.value = r.leagues.some(l => l.id === cur) ? cur : (r.leagues[0] || {}).id;
+    $('#sLeague').replaceWith(sel);
+    toast('已讀取 ' + r.leagues.length + ' 個聯盟，請在下拉選單選擇後儲存', 'ok', 5000);
   } catch (e) { toast(e.message, 'error'); }
 };
 $('#btnSettings').onclick = openSettings;
