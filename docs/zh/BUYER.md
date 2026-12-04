@@ -18,10 +18,10 @@
 ```powershell
 cd E:\VS_Code\Project\AI_Learn\POE2_AI\poe2brain
 uv sync --extra buyer
-uv run poe2-buyer            # 會開 http://127.0.0.1:8765/
+uv run poe2-buyer            # 會開 http://127.0.0.1:8780/
 ```
 
-參數：`--league "聯盟名"`、`--port 8765`、`--no-hotkey`（只用貼上）、`--no-browser`。
+參數：`--league "聯盟名"`、`--port 8780`、`--no-hotkey`（只用貼上）、`--no-browser`。
 
 遊戲請用「視窗化全螢幕」，熱鍵才收得到。
 

@@ -59,7 +59,7 @@ class BuyerSettings:
     # Polite User-Agent sent to GGG. Put your own contact here if you like.
     user_agent: str = "poe2brain-buyer/0.1 (personal dashboard)"
     host: str = "127.0.0.1"
-    port: int = 8765
+    port: int = 8780  # 8765 is commonly taken by other local dev servers
     notify_sound: bool = True
 
     def public(self) -> dict[str, Any]:

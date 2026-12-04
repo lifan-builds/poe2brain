@@ -236,7 +236,7 @@ def simplify_listing(
         ("craftedMods", "工藝"),
     ):
         for line in item.get(key) or []:
-            mods.append({"kind": label, "text": _strip_markup(str(line))})
+            mods.append({"kind": label, "text": _strip_markup(_mod_text(line))})
     return {
         "id": str(row.get("id") or ""),
         "name": item.get("name") or "",
@@ -260,6 +260,16 @@ def simplify_listing(
         "indexed": listing.get("indexed"),
         "page_url": trade_page_url(league, query_id, realm) if query_id else None,
     }
+
+
+def _mod_text(line: Any) -> str:
+    # PoE2 fetch sometimes returns mods as objects, e.g. {"description": "...", ...}.
+    if isinstance(line, Mapping):
+        for key in ("description", "text", "name"):
+            if line.get(key):
+                return str(line[key])
+        return ""
+    return str(line)
 
 
 def _strip_markup(text: str) -> str:

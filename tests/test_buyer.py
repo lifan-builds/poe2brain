@@ -153,6 +153,7 @@ def test_search_fetch_and_cookie_only_when_set():
                             "typeLine": "Ruby Ring",
                             "ilvl": 80,
                             "explicitMods": ["+50 to maximum Life"],
+                            "implicitMods": [{"description": "+27% to Fire Resistance"}],
                         },
                     }
                 ]
@@ -168,6 +169,7 @@ def test_search_fetch_and_cookie_only_when_set():
     res = asyncio.run(run())
     assert res["listings"][0]["hideout_token"] == "TOK"
     assert res["listings"][0]["instant"] is True
+    assert {"kind": "固定", "text": "+27% to Fire Resistance"} in res["listings"][0]["mods"]
     assert res["url"].endswith("/trade2/search/poe2/Standard/Q1")
     assert all("cookie" not in r.headers for r in seen)
 
@@ -266,7 +268,12 @@ def test_server_local_only_and_never_returns_sid():
     from poe2brain.buyer.server import App, build_app
 
     async def run():
+        import socket
+
         app = App()
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            app.settings.port = sock.getsockname()[1]
         client = TestClient(TestServer(build_app(app), host="127.0.0.1", port=app.settings.port))
         await client.start_server()
         try:
