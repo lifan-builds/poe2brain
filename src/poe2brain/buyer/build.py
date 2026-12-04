@@ -150,12 +150,54 @@ def character_from_stats(raw: dict[str, Any]) -> dict[str, float]:
     return out
 
 
+DASH_TO_POB = {v: k for k, v in POB_SLOTS.items()}
+_LEAD_TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
+
+
+def pob_text_for(item: Any) -> str:
+    """Clipboard item (any client language) -> English PoB2 item text."""
+    from poe2brain.buyer import zh_stats
+    from poe2brain.trade.item_parser import parsed_item_to_pob2_text
+
+    text = parsed_item_to_pob2_text(item)
+    lines = text.splitlines()
+    out = []
+    for i, ln in enumerate(lines):
+        if i in (1, 2) and zh_stats.is_cjk(ln):
+            en = zh_stats.item_name_to_english(ln)
+            out.append(en or ln)
+            continue
+        m = _LEAD_TAGS.match(ln)
+        tags, body = (m.group(1), m.group(2)) if m else ("", ln)
+        if body and zh_stats.is_cjk(body) and ":" not in body[:12]:
+            en = zh_stats.to_english(body)
+            if en:
+                sign = body.strip()[:1]
+                if sign in "+-" and not en.startswith(("+", "-")):
+                    en = sign + en
+                body = en
+        out.append(tags + body)
+    return "\n".join(out) + "\n"
+
+
+def _keystats_with_pob(summary: dict[str, Any], it: dict[str, Any]) -> None:
+    d = it.get("defences") or {}
+    ks = summary["keystats"]
+    for k, src in (("armour", "armour"), ("evasion", "evasion"), ("es_total", "energyShield")):
+        if d.get(src):
+            ks[k] = float(d[src])
+    if it.get("dps"):
+        ks["dps"] = round(float(it["dps"]), 1)
+
+
 class BuildLink:
     def __init__(self) -> None:
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pob2")
         self._svc: Any = None
         self._store = _Store(app_dir() / "build.json")
         self.info: dict[str, Any] = self._store.read({}) or {}
+        self._loaded = False
+        self._class_cache: list[dict[str, Any]] | None = None
 
     # --- blocking side (worker thread) ------------------------------------
     def _service(self) -> Any:
@@ -191,19 +233,11 @@ class BuildLink:
                 skipped.append(str(it.get("slot")))
                 continue
             summary["name"] = summary.get("name") or it.get("name")
-            d = it.get("defences") or {}
-            ks = summary["keystats"]
-            for k, src in (
-                ("armour", "armour"),
-                ("evasion", "evasion"),
-                ("es_total", "energyShield"),
-            ):
-                if d.get(src):
-                    ks[k] = float(d[src])
-            if it.get("dps"):
-                ks["dps"] = round(float(it["dps"]), 1)
+            summary["pob_text"] = it["raw"]
+            _keystats_with_pob(summary, it)
             gear[key] = summary
         result = {
+            "mode": "import",
             "source": source.strip(),
             "imported_at": time.time(),
             "class_name": stats.class_name,
@@ -217,7 +251,85 @@ class BuildLink:
         }
         self.info = result
         self._store.write(result)
+        self._loaded = True
         return {**result, "gear": gear}
+
+    def _summary(self) -> dict[str, Any]:
+        svc = self._service()
+        stats = svc.get_stats()
+        raw = svc.inspect_build().get("raw_pob_stats") or {}
+        return {
+            "class_name": stats.class_name,
+            "ascendancy": stats.ascendancy_name,
+            "level": stats.level,
+            "main_skill": stats.main_skill,
+            "life": stats.life,
+            "energy_shield": stats.energy_shield,
+            "pob_res": character_from_stats(raw),
+        }
+
+    def _equip_all(self, gear: dict[str, dict[str, Any]]) -> list[str]:
+        svc = self._service()
+        failed = []
+        for key, g in gear.items():
+            pob_slot = DASH_TO_POB.get(key)
+            if pob_slot and g.get("pob_text"):
+                try:
+                    svc.equip_item(g["pob_text"], target_slot=pob_slot)
+                except Exception:  # noqa: BLE001
+                    failed.append(key)
+        return failed
+
+    def _new(self, class_name: str, ascendancy: str | None, level: int, gear: dict) -> dict:
+        svc = self._service()
+        svc.create_character(class_name, ascendancy or None, level=level)
+        failed = self._equip_all(gear)
+        self.info = {
+            "mode": "game",
+            "imported_at": time.time(),
+            **self._summary(),
+            "skipped_slots": failed,
+        }
+        self._store.write(self.info)
+        self._loaded = True
+        return self.info
+
+    def _ensure_loaded(self, gear: dict) -> None:
+        """PoB2 state lives in memory; rebuild it after a dashboard restart."""
+        if self._loaded or not self.info.get("mode"):
+            return
+        svc = self._service()
+        if self.info["mode"] == "import" and self.info.get("source"):
+            svc.load_build(self.info["source"])
+        else:
+            svc.create_character(
+                self.info.get("class_name") or "Warrior",
+                self.info.get("ascendancy"),
+                level=int(self.info.get("level") or 1),
+            )
+        self._equip_all(gear)
+        self._loaded = True
+
+    def _equip(self, slot_key: str, pob_text: str, gear: dict) -> dict[str, Any]:
+        pob_slot = DASH_TO_POB.get(slot_key)
+        if not pob_slot or not self.info.get("mode"):
+            return self.info
+        self._ensure_loaded(gear)
+        self._service().equip_item(pob_text, target_slot=pob_slot)
+        self.info = {**self.info, **self._summary()}
+        self._store.write(self.info)
+        return self.info
+
+    def _export(self, gear: dict) -> str:
+        if not self.info.get("mode"):
+            raise ValueError("還沒有流派：先匯入或建立人物")
+        self._ensure_loaded(gear)
+        return str(self._service().export_build(fmt="code"))
+
+    def _classes(self) -> list[dict[str, Any]]:
+        if self._class_cache is None:
+            self._class_cache = self._service().list_classes()
+        return self._class_cache
 
     # --- async side --------------------------------------------------------
     async def import_build(self, source: str) -> dict[str, Any]:
@@ -225,6 +337,23 @@ class BuildLink:
             raise ValueError("請貼上 PoB2 分享碼、pobb.in 或 poe.ninja 連結")
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(self._pool, self._import, source)
+
+    async def _run(self, fn: Any, *args: Any) -> Any:
+        return await asyncio.get_running_loop().run_in_executor(self._pool, fn, *args)
+
+    async def new_character(self, class_name: str, ascendancy: str | None, level: int, gear: dict):
+        if not class_name:
+            raise ValueError("請選職業")
+        return await self._run(self._new, class_name, ascendancy, max(1, min(100, level)), gear)
+
+    async def equip(self, slot_key: str, pob_text: str, gear: dict) -> dict[str, Any]:
+        return await self._run(self._equip, slot_key, pob_text, gear)
+
+    async def export_code(self, gear: dict) -> str:
+        return await self._run(self._export, gear)
+
+    async def classes(self) -> list[dict[str, Any]]:
+        return await self._run(self._classes)
 
     def close(self) -> None:
         if self._svc is not None:

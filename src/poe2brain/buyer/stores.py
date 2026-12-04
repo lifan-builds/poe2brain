@@ -16,6 +16,7 @@ GEAR_FIELDS = (
     "item_level",
     "trade_category",
     "keystats",
+    "pob_text",
 )
 BOOKMARK_LIMIT = 300
 

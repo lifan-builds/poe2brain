@@ -76,6 +76,7 @@ tr.off td.t{color:var(--muted)} tr.nosearch td.t{color:#6d6458;font-style:italic
 .wish{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #2a251f;padding:5px 0;align-items:center}
 .wish .s{font-size:12px;color:var(--muted)}
 .muted{color:var(--muted)} .empty{color:var(--muted);padding:16px 0;text-align:center}
+[hidden]{display:none!important}
 dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;max-width:580px;width:calc(100% - 32px)}
 dialog label{display:block;margin:8px 0 2px;color:var(--muted)} dialog input:not([type=checkbox]),dialog select{width:100%}
 .help{font-size:12px;color:var(--muted)}
@@ -109,7 +110,9 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 
 <div id="charbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:6px 14px;border-bottom:1px solid var(--line);font-size:13px;background:var(--panel2)">
   <button id="btnBuild" title="貼上 PoB2 分享碼、pobb.in 或 poe.ninja 連結，自動帶入抗性與全身裝備">匯入流派</button>
+  <button id="btnNewChar" title="選職業和等級，裝備用熱鍵從遊戲一格一格讀進來">從遊戲建立</button>
   <span id="buildInfo" class="muted"></span>
+  <label title="開著時，熱鍵讀到的裝備會自動設為目前的裝備（戒指依序放 1、2）" style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="autoGear"> 讀到裝備自動放入</label>
   <b style="color:var(--accent)">人物目前抗性</b>
   <span class="muted" id="charHelp">（照遊戲角色面板填，含身上全部裝備；留空＝不用）</span>
   <label>火 <input type="number" data-ch="fire"></label>
@@ -158,6 +161,25 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <textarea id="buildSrc" placeholder="eNrt... 或 https://pobb.in/... 或 https://poe.ninja/poe2/builds/..."></textarea>
   <p class="help" id="buildErr" style="color:var(--bad)"></p>
   <div class="row" style="justify-content:flex-end;margin-top:8px"><button onclick="dlgBuild.close()">取消</button><button class="primary" id="btnBuildGo">匯入</button></div>
+</dialog>
+
+<dialog id="dlgNewChar">
+  <h2>從遊戲建立人物</h2>
+  <p class="help">選職業、昇華和等級，按「開始」。之後在遊戲裡打開裝備欄（I），滑鼠逐一指著每格裝備按熱鍵，就會自動放進對應格子並交給 PoB2 計算。戒指依序放戒指 1、戒指 2；副手（盾、法器、箭袋）會放副手。</p>
+  <label>職業</label><select id="ncClass"></select>
+  <label>昇華（可不選）</label><select id="ncAsc"></select>
+  <label>等級</label><input id="ncLevel" type="number" min="1" max="100" value="90">
+  <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="ncKeep" checked style="width:auto"> 保留目前已設定的裝備（放進新人物）</label>
+  <p class="help">天賦樹和技能寶石沒辦法從遊戲複製，所以 PoB2 這邊只算裝備：生命、護盾、抗性的比較會準，DPS 不準。抗性請照遊戲角色面板填在上方。</p>
+  <p class="help" id="ncErr" style="color:var(--bad)"></p>
+  <div class="row" style="justify-content:flex-end;margin-top:8px"><button onclick="dlgNewChar.close()">取消</button><button class="primary" id="btnNcGo">開始</button></div>
+</dialog>
+
+<dialog id="dlgExport">
+  <h2>PoB2 分享碼</h2>
+  <p class="help">已複製到剪貼簿。可以貼到 PoB2（Import/Export Build → Import）、PoeCharm，或分享給別人。</p>
+  <textarea id="exportCode" readonly style="min-height:140px"></textarea>
+  <div class="row" style="justify-content:flex-end;margin-top:8px"><button onclick="dlgExport.close()">關閉</button></div>
 </dialog>
 
 <dialog id="dlgWish">
@@ -324,14 +346,34 @@ function renderItem(it) {
     renderGroups(); toast('已加入抗性條件：' + filters.map(f => f.text.slice(0, 2) + '≥' + f.min).join('、'), 'ok');
   };
   $('#item').querySelectorAll('[data-setgear]').forEach(b => b.onclick = async () => {
-    const r = await api('/api/gear', {method: 'POST', body: {slot: b.dataset.setgear, item: it}});
-    S.gear = r.gear; toast(`已設為目前的${S.slot_labels[b.dataset.setgear]}`, 'ok', 2000); keepGroups(() => renderItem(it));
+    await saveGear(b.dataset.setgear, it); keepGroups(() => renderItem(it));
   });
   fillCmp();
   $('#btnWish').onclick = () => { $('#wishName').value = it.name || it.base_type; dlgWish.showModal(); };
   $('#btnAll').onclick = () => { it.rows.forEach(r => r.searchable && (r.checked = true)); keepGroups(() => renderItem(it)); };
   $('#btnNone').onclick = () => { it.rows.forEach(r => r.checked = false); keepGroups(() => renderItem(it)); };
   renderGroups();
+}
+async function saveGear(slot, it) {
+  const r = await api('/api/gear', {method: 'POST', body: {slot, item: it}});
+  S.gear = r.gear; if (r.build) S.build = r.build;
+  toast(`已設為目前的${S.slot_labels[slot]}` + (S.build && S.build.mode ? '（已裝進 PoB2）' : ''), 'ok', 2500);
+  if (r.warning) toast(r.warning, 'warn', 6000);
+  renderBuild(); fillCmp(); renderList();
+}
+const BUILD_SLOTS = ['weapon', 'offhand', 'helmet', 'body', 'gloves', 'boots', 'amulet', 'ring1', 'ring2', 'belt'];
+const FILLED = new Set();  // slots filled during this "build from game" pass
+function autoSlot(it) {
+  const opts = (it.slots || []).filter(sl => BUILD_SLOTS.includes(sl));
+  if (!opts.length) return null;
+  if ((it.trade_category || '').startsWith('weapon.')) return 'weapon';
+  return opts.find(sl => !FILLED.has(sl)) || opts[0];
+}
+async function autoPlace(it) {
+  if (!$('#autoGear').checked) return;
+  const sl = autoSlot(it);
+  if (!sl) { toast('這件不是裝備格的物品，沒有放入', 'warn', 3000); return; }
+  FILLED.add(sl); await saveGear(sl, it); keepGroups(() => renderItem(it));
 }
 function keepGroups(fn) { const g = GROUPS; fn(); GROUPS = g; renderGroups(); }
 function newGroup(type) { return {type, min: type === 'count' ? 1 : null, max: null, disabled: false, filters: [{id: null, text: ''}]}; }
@@ -671,12 +713,56 @@ function fillChar() {
 }
 function renderBuild() {
   const b = S.build || {};
-  if (!b.imported_at) { $('#buildInfo').textContent = ''; return; }
+  if (!b.mode && !b.imported_at) { $('#buildInfo').innerHTML = ''; return; }
   const who = [b.ascendancy || b.class_name, b.level ? 'Lv' + b.level : '', b.main_skill].filter(Boolean).join(' · ');
-  $('#buildInfo').innerHTML = `<span class="chip">${esc(who)}</span>`;
-  $('#btnBuild').textContent = '重新匯入';
-  $('#charHelp').textContent = `（由流派帶入 ${new Date(b.imported_at * 1000).toLocaleString()}；可手動修改）`;
+  const filled = BUILD_SLOTS.filter(sl => S.gear[sl]);
+  const prog = b.mode === 'game' ? `<span class="chip" title="${esc(BUILD_SLOTS.filter(sl => !S.gear[sl]).map(sl => S.slot_labels[sl]).join('、') || '全部到齊')}">裝備 ${filled.length}/${BUILD_SLOTS.length}</span>` : '';
+  const pob = b.life ? `<span class="chip" title="PoB2 計算">生命 ${Math.round(b.life)}${b.energy_shield ? ' · 護盾 ' + Math.round(b.energy_shield) : ''}</span>` : '';
+  $('#buildInfo').innerHTML = `<span class="chip">${esc(who)}</span>${prog}${pob} <button class="sm" id="btnExport">匯出 PoB2 碼</button>`;
+  $('#btnExport').onclick = exportCode;
+  $('#btnBuild').textContent = b.mode === 'import' ? '重新匯入' : '匯入流派';
+  $('#charHelp').textContent = b.mode === 'import'
+    ? `（由流派帶入 ${new Date(b.imported_at * 1000).toLocaleString()}；可手動修改）`
+    : '（照遊戲角色面板填，含身上全部裝備；留空＝不用）';
 }
+async function exportCode() {
+  const b = $('#btnExport'); b.disabled = true; b.textContent = '匯出中…';
+  try {
+    const r = await api('/api/build/export');
+    $('#exportCode').value = r.code; dlgExport.showModal();
+    try { await navigator.clipboard.writeText(r.code); } catch (e) { /* page not focused */ }
+  } catch (e) { toast(e.message, 'error'); }
+  finally { b.disabled = false; b.textContent = '匯出 PoB2 碼'; }
+}
+let CLASSES = null;
+function fillAsc() {
+  const c = (CLASSES || []).find(x => x.name === $('#ncClass').value);
+  $('#ncAsc').innerHTML = '<option value="">（不選）</option>' + ((c && c.ascendancies) || []).map(a => `<option>${esc(a.name)}</option>`).join('');
+}
+$('#btnNewChar').onclick = async () => {
+  $('#ncErr').textContent = ''; dlgNewChar.showModal();
+  if (!CLASSES) {
+    $('#ncClass').innerHTML = '<option>載入中…</option>';
+    try { CLASSES = (await api('/api/build/classes')).classes; }
+    catch (e) { $('#ncErr').textContent = e.message; return; }
+  }
+  $('#ncClass').innerHTML = CLASSES.map(c => `<option>${esc(c.name)}</option>`).join('');
+  const b = S.build || {};
+  if (b.class_name) $('#ncClass').value = b.class_name;
+  fillAsc(); if (b.ascendancy) $('#ncAsc').value = b.ascendancy;
+  if (b.level) $('#ncLevel').value = b.level;
+};
+$('#ncClass').onchange = fillAsc;
+$('#btnNcGo').onclick = async () => {
+  const btn = $('#btnNcGo'); btn.disabled = true; btn.textContent = 'PoB2 建立中…'; $('#ncErr').textContent = '';
+  try {
+    if (!$('#ncKeep').checked) for (const sl of BUILD_SLOTS) if (S.gear[sl]) await api('/api/gear', {method: 'POST', body: {slot: sl, remove: true}});
+    const r = await api('/api/build/new', {method: 'POST', body: {class_name: $('#ncClass').value, ascendancy: $('#ncAsc').value, level: Number($('#ncLevel').value)}});
+    S = r; FILLED.clear(); $('#autoGear').checked = true; dlgNewChar.close(); renderBuild(); fillCmp(); renderList();
+    toast('人物已建立。到遊戲打開裝備欄，滑鼠指著每格裝備按熱鍵。', 'ok', 7000);
+  } catch (e) { $('#ncErr').textContent = e.message; }
+  finally { btn.disabled = false; btn.textContent = '開始'; }
+};
 $('#btnBuild').onclick = () => { $('#buildErr').textContent = ''; $('#buildSrc').value = (S.build || {}).source || ''; dlgBuild.showModal(); };
 $('#btnBuildGo').onclick = async () => {
   const b = $('#btnBuildGo'); b.disabled = true; b.textContent = 'PoB2 計算中…'; $('#buildErr').textContent = '';
@@ -771,7 +857,7 @@ $('#btnSettingsSave').onclick = async () => {
 $('#btnSidClear').onclick = async () => { await api('/api/poesessid', {method: 'POST', body: {value: ''}}); await loadState(); toast('已清除 POESESSID', 'ok'); };
 $('#btnPaste').onclick = () => { $('#pasteText').value = ''; dlgPaste.showModal(); };
 $('#btnParse').onclick = async () => {
-  try { renderItem(await api('/api/parse', {method: 'POST', body: {text: $('#pasteText').value}})); dlgPaste.close(); }
+  try { const it = await api('/api/parse', {method: 'POST', body: {text: $('#pasteText').value}}); renderItem(it); dlgPaste.close(); autoPlace(it); }
   catch (e) { toast(e.message, 'error'); }
 };
 $('#btnWishSave').onclick = async () => {
@@ -784,7 +870,7 @@ $('#btnWishSave').onclick = async () => {
 };
 
 const es = new EventSource('/events');
-es.addEventListener('item', e => { renderItem(JSON.parse(e.data)); if (VIEW === 'results') { LAST = null; $('#results').innerHTML = '<div class="empty">勾選規格後按「搜尋」。</div>'; } });
+es.addEventListener('item', e => { const it = JSON.parse(e.data); renderItem(it); autoPlace(it); if (VIEW === 'results') { LAST = null; $('#results').innerHTML = '<div class="empty">勾選規格後按「搜尋」。</div>'; } });
 es.addEventListener('notice', e => { const d = JSON.parse(e.data); toast(d.message, d.level); });
 es.addEventListener('wish_hit', e => onHit(JSON.parse(e.data)));
 es.addEventListener('watch_status', e => { const d = JSON.parse(e.data); (S.watch_status ||= {})[d.id] = d; renderWishlist(); });

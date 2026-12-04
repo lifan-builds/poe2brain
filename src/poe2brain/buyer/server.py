@@ -19,7 +19,7 @@ from typing import Any
 from aiohttp import web
 
 from poe2brain.buyer import settings as st
-from poe2brain.buyer.build import BuildLink, BuildUnavailable
+from poe2brain.buyer.build import BuildLink, BuildUnavailable, pob_text_for
 from poe2brain.buyer.item_view import (
     SLOT_LABELS,
     NotAnItem,
@@ -34,6 +34,15 @@ from poe2brain.buyer.trade_session import TradeError, TradeSession
 
 _LOG = logging.getLogger("poe2buyer")
 STATIC = Path(__file__).parent / "static"
+
+
+def with_pob_text(item: Any, tolerance: float) -> dict[str, Any]:
+    summary = summarize_item(item, tolerance=tolerance)
+    try:
+        summary["pob_text"] = pob_text_for(item)
+    except Exception:  # noqa: BLE001 - only needed for the PoB2 build
+        _LOG.debug("pob text failed", exc_info=True)
+    return summary
 
 
 class App:
@@ -69,7 +78,7 @@ class App:
     def on_clipboard_item(self, text: str) -> None:
         try:
             item = parse_item(text)
-            summary = summarize_item(item, tolerance=self.settings.roll_tolerance)
+            summary = with_pob_text(item, self.settings.roll_tolerance)
             self.last_item = summary
             self.emit_threadsafe("item", summary)
         except NotAnItem as exc:
@@ -258,11 +267,56 @@ async def post_gear(request: web.Request) -> web.Response:
     slot = str(body.get("slot") or "")
     if slot not in SLOT_LABELS:
         return web.json_response({"error": "unknown slot"}, status=400)
+    warn = None
     if body.get("remove"):
         app.gear.remove(slot)
     else:
-        app.gear.set(slot, body.get("item") or {})
-    return web.json_response({"gear": app.gear.slots})
+        entry = app.gear.set(slot, body.get("item") or {})
+        if entry.get("pob_text") and app.build.info.get("mode"):
+            try:
+                await app.build.equip(slot, entry["pob_text"], app.gear.slots)
+            except Exception as exc:  # noqa: BLE001 - gear is saved either way
+                warn = f"PoB2 沒能裝上這件：{exc}"
+    return web.json_response({"gear": app.gear.slots, "build": app.build.info, "warning": warn})
+
+
+@routes.get("/api/build/classes")
+async def get_build_classes(request: web.Request) -> web.Response:
+    try:
+        return web.json_response({"classes": await request.app["app"].build.classes()})
+    except BuildUnavailable as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+
+
+@routes.post("/api/build/new")
+async def post_build_new(request: web.Request) -> web.Response:
+    """Start a PoB2 character from scratch; gear comes from the game slot by slot."""
+    app: App = request.app["app"]
+    body = await request.json()
+    try:
+        await app.build.new_character(
+            str(body.get("class_name") or ""),
+            body.get("ascendancy") or None,
+            int(body.get("level") or 1),
+            app.gear.slots,
+        )
+    except (BuildUnavailable, ValueError) as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("new character failed")
+        return web.json_response({"error": f"建立人物失敗：{exc}"}, status=500)
+    return web.json_response({"ok": True, **app.state()})
+
+
+@routes.get("/api/build/export")
+async def get_build_export(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    try:
+        return web.json_response({"code": await app.build.export_code(app.gear.slots)})
+    except (BuildUnavailable, ValueError) as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    except Exception as exc:  # noqa: BLE001
+        return web.json_response({"error": f"匯出失敗：{exc}"}, status=500)
 
 
 @routes.post("/api/build/import")
@@ -343,7 +397,7 @@ async def post_parse(request: web.Request) -> web.Response:
         item = parse_item(body.get("text", ""))
     except NotAnItem as exc:
         return web.json_response({"error": str(exc)}, status=400)
-    app.last_item = summarize_item(item, tolerance=app.settings.roll_tolerance)
+    app.last_item = with_pob_text(item, app.settings.roll_tolerance)
     return web.json_response(app.last_item)
 
 

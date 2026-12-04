@@ -582,3 +582,55 @@ def test_build_import_fills_character_and_gear(monkeypatch):
             await client.close()
 
     asyncio.run(run())
+
+
+def test_zh_item_becomes_english_pob_text():
+    from poe2brain.buyer.build import pob_text_for
+
+    t = pob_text_for(parse_item(ZH_RING))
+    assert "Ruby Ring" in t
+    assert "+68 to maximum Life" in t
+    assert "{implicit}+25% to Fire Resistance" in t
+
+
+def test_new_character_and_gear_goes_into_pob(monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from poe2brain.buyer.build import BuildLink
+    from poe2brain.buyer.server import App, build_app
+
+    calls = []
+
+    def fake_new(self, cls, asc, level, gear):
+        calls.append(("new", cls, level, sorted(gear)))
+        self.info = {"mode": "game", "class_name": cls, "level": level, "life": 1000.0}
+        return self.info
+
+    def fake_equip(self, slot, text, gear):
+        calls.append(("equip", slot, "Ruby Ring" in text))
+        self.info = {**self.info, "life": 1068.0}
+        return self.info
+
+    monkeypatch.setattr(BuildLink, "_new", fake_new)
+    monkeypatch.setattr(BuildLink, "_equip", fake_equip)
+    monkeypatch.setattr(BuildLink, "_export", lambda self, gear: "eNrCODE")
+
+    async def run():
+        app = App()
+        client = TestClient(TestServer(build_app(app), host="127.0.0.1", port=app.settings.port))
+        await client.start_server()
+        try:
+            r = await client.post("/api/build/new", json={"class_name": "", "level": 90})
+            assert r.status == 400
+            r = await client.post("/api/build/new", json={"class_name": "Huntress", "level": 90})
+            assert (await r.json())["build"]["mode"] == "game"
+            item = await (await client.post("/api/parse", json={"text": ZH_RING})).json()
+            assert "pob_text" in item
+            r = await (await client.post("/api/gear", json={"slot": "ring1", "item": item})).json()
+            assert r["build"]["life"] == 1068.0 and r["warning"] is None
+            assert (await (await client.get("/api/build/export")).json())["code"] == "eNrCODE"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+    assert calls == [("new", "Huntress", 90, []), ("equip", "ring1", True)]
