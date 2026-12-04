@@ -773,8 +773,11 @@ def test_sweep_results_fill_slots_and_positions_are_learned():
         try:
             app.on_clipboard_item(ZH_RING, (812, 344))
             item = app.last_item
-            await client.post("/api/gear", json={"slot": "ring2", "item": item, "auto": True})
-            await client.post("/api/gear", json={"slot": "ring1", "item": item})  # manual: no learn
+            await client.post("/api/gear", json={"slot": "ring2", "item": item})
+            other = {**item, "pob_text": "Rarity: RARE\nPasted\nRuby Ring\n"}
+            await client.post(
+                "/api/gear", json={"slot": "ring1", "item": other}
+            )  # pasted: no learn
             st_ = await (await client.get("/api/state")).json()
             assert st_["slot_positions"] == ["ring2"]
             assert app.positions.pos["ring2"] == [812, 344]

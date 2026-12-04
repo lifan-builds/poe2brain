@@ -381,8 +381,16 @@ async def post_gear(request: web.Request) -> web.Response:
         app.gear.remove(slot)
     else:
         entry = app.gear.set(slot, body.get("item") or {})
-        if body.get("auto") and app.last_pos:
-            app.positions.set(slot, app.last_pos)  # learn where this slot is on screen
+        item = body.get("item") or {}
+        last = app.last_item or {}
+        if (
+            app.last_pos
+            and slot in (item.get("slots") or [])
+            and item.get("pob_text")
+            and item.get("pob_text") == last.get("pob_text")
+        ):
+            # The item came from the hotkey just now: remember where this slot is on screen.
+            app.positions.set(slot, app.last_pos)
         if entry.get("pob_text") and app.build.info.get("mode"):
             try:
                 await app.build.equip(slot, entry["pob_text"], app.gear.slots)

@@ -49,6 +49,7 @@ class BuyerSettings:
     # Default avoids WASD (any letter key also reaches the game and moves the character).
     hotkey: str = "<f2>"
     sweep_hotkey: str = "<f3>"  # read all equipped items at once
+    auto_gear: bool = False  # hotkey-read gear goes straight into its slot
     # Mouse trigger: "none", "x1"/"x2" (mouse side buttons), or "alt_left" (Alt + left click).
     mouse_trigger: str = "none"
     # Also trigger on Alt + left click (the click still reaches the game).

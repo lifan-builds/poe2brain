@@ -385,7 +385,9 @@ function autoSlot(it) {
   const opts = (it.slots || []).filter(sl => BUILD_SLOTS.includes(sl));
   if (!opts.length) return null;
   if ((it.trade_category || '').startsWith('weapon.')) return 'weapon';
-  return opts.find(sl => !FILLED.has(sl)) || opts[0];
+  const known = S.slot_positions || [];
+  // Learning positions: fill slots whose position isn't known yet first (ring 1, then ring 2).
+  return opts.find(sl => !known.includes(sl)) || opts.find(sl => !FILLED.has(sl)) || opts[0];
 }
 async function autoPlace(it) {
   if (!$('#autoGear').checked) return;
@@ -746,11 +748,15 @@ async function startLogin() {
   toast('已開啟登入視窗：在視窗裡登入，完成後會自動關閉並存好 POESESSID', 'ok', 7000);
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-login]')) { e.preventDefault(); startLogin(); } });
+$('#autoGear').onchange = async () => {
+  const r = await api('/api/settings', {method: 'POST', body: {auto_gear: $('#autoGear').checked}}); S.settings = r.settings;
+};
 function renderGear() {
+  $('#autoGear').checked = !!S.settings.auto_gear;
   const g = S.gear || {}, lab = S.stat_labels || {};
   const show = ['life', 'es_total', 'total_fire_res', 'total_cold_res', 'total_lightning_res', 'chaos_res', 'move_speed', 'dps'];
   const known = (S.slot_positions || []).length, sk = keyLabel(S.settings.sweep_hotkey || '<f3>');
-  const head = `<div class="gs" style="border-color:var(--accent)"><b>一鍵讀全身</b><span class="nm" title="遊戲中打開裝備欄（I）後按這個鍵，自動逐格讀取">${known ? `開裝備欄按 ${esc(sk)}（${known}/10 格）` : '先逐格讀一次'}</span></div>`;
+  const head = `<div class="gs" style="border-color:var(--accent)"><b>一鍵讀全身</b><span class="nm" title="遊戲中打開裝備欄（I）後按這個鍵，自動逐格讀取">${known ? `開裝備欄按 ${esc(sk)}（${known}/10 格）` : `先勾「讀到裝備自動放入」，用 ${esc(keyLabel(S.settings.hotkey || '<f2>'))} 逐格讀一次`}</span></div>`;
   $('#gearbar').innerHTML = head + BUILD_SLOTS.map(sl => {
     const it = g[sl];
     if (!it) return `<div class="gs empty"><b>${esc(S.slot_labels[sl] || sl)}</b><span class="nm" title="遊戲中滑鼠指著這格裝備按熱鍵">未讀取（按 ${esc(keyLabel(S.settings.hotkey || '<f2>'))}）</span></div>`;
@@ -827,7 +833,7 @@ $('#btnNcGo').onclick = async () => {
   try {
     if (!$('#ncKeep').checked) for (const sl of BUILD_SLOTS) if (S.gear[sl]) await api('/api/gear', {method: 'POST', body: {slot: sl, remove: true}});
     const r = await api('/api/build/new', {method: 'POST', body: {class_name: $('#ncClass').value, ascendancy: $('#ncAsc').value, level: Number($('#ncLevel').value)}});
-    S = r; FILLED.clear(); $('#autoGear').checked = true; dlgNewChar.close(); renderBuild(); fillCmp(); renderList();
+    S = r; FILLED.clear(); if (!S.settings.auto_gear) { $('#autoGear').checked = true; $('#autoGear').onchange(); } dlgNewChar.close(); renderBuild(); fillCmp(); renderList();
     toast('人物已建立。到遊戲打開裝備欄，滑鼠指著每格裝備按熱鍵。', 'ok', 7000);
   } catch (e) { $('#ncErr').textContent = e.message; }
   finally { btn.disabled = false; btn.textContent = '開始'; }
