@@ -26,7 +26,8 @@ UA = (
 )
 
 # A PoB2 code is zlib data in url-safe base64, so it starts with "eN" and is long.
-_CODE = re.compile(r"eN[A-Za-z0-9_\-+/=]{200,}")
+_CODE = re.compile(r"(?<![A-Za-z0-9_\-+/])eN[A-Za-z0-9_\-+/=]{200,}")
+_ANY_B64 = re.compile(r"[A-Za-z0-9_\-+/]{200,}={0,2}")
 _XML = re.compile(r"<PathOfBuilding2?\b.*?</PathOfBuilding2?>", re.S)
 _WHEN = re.compile(r"20\d\d-\d\d-\d\d \d\d:\d\d(?::\d\d)?")
 _HREF = re.compile(r"""href=["']([^"']+)["']""", re.I)
@@ -43,8 +44,28 @@ def is_poe2db(source: str) -> bool:
     return "poe2db.tw" in source and "poe_build" in source
 
 
+def decode(code: str) -> str | None:
+    """PoB2 build XML inside a share code, or None if it isn't one."""
+    c = code.strip().replace("+", "-").replace("/", "_")
+    c = c.rstrip("=")
+    try:
+        raw = base64.urlsafe_b64decode(c + "=" * (-len(c) % 4))
+        xml = zlib.decompress(raw).decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        return None
+    return xml if "<PathOfBuilding" in xml[:500] else None
+
+
+def best_code(candidates: list[str]) -> str | None:
+    """The first candidate (longest first) that really decodes to a PoB2 build."""
+    for c in sorted(set(candidates), key=len, reverse=True):
+        if decode(c):
+            return c
+    return None
+
+
 def xml_to_code(xml: str) -> str:
-    return base64.urlsafe_b64encode(zlib.compress(xml.encode("utf-8"))).decode("ascii")
+    return base64.urlsafe_b64encode(zlib.compress(xml.encode("utf-8"), 9)).decode("ascii")
 
 
 def extract(html: str) -> dict[str, Any]:
@@ -55,9 +76,9 @@ def extract(html: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
     if m := _WHEN.search(text):
         out["updated"] = m.group(0)
-    codes = sorted(_CODE.findall(text), key=len, reverse=True)
-    if codes:
-        out["code"] = codes[0]
+    code = best_code(_CODE.findall(text)) or best_code(_ANY_B64.findall(text))
+    if code:
+        out["code"] = code
         return out
     if m := _XML.search(text):
         out["code"] = xml_to_code(m.group(0))
@@ -86,7 +107,7 @@ async def fetch_code(name_or_url: str, client: httpx.AsyncClient | None = None) 
                 body = d.text.strip()
                 if body.startswith("<"):
                     got["code"] = xml_to_code(body)
-                elif _CODE.fullmatch(body):
+                elif decode(body):
                     got["code"] = body
         if not got.get("code"):
             return {"url": url, "error": "poe2db 頁面上沒有找到 PoB2 碼"}
@@ -99,14 +120,12 @@ async def fetch_code(name_or_url: str, client: httpx.AsyncClient | None = None) 
 # Run in the page by the poe2db window: look everywhere a copy button might keep it.
 FIND_JS = r"""
 (() => {
-  const re = /eN[A-Za-z0-9_\-+\/=]{200,}/;
-  const pick = s => { const m = (s || '').match(re); return m ? m[0] : null; };
-  for (const el of document.querySelectorAll('textarea,input')) {
-    const c = pick(el.value); if (c) return c;
-  }
-  for (const el of document.querySelectorAll('*')) {
-    for (const a of el.attributes) { const c = pick(a.value); if (c) return c; }
-  }
-  return pick(document.documentElement.innerHTML);
+  const re = /[A-Za-z0-9_\-+\/]{200,}={0,2}/g;
+  const out = new Set();
+  const add = s => { for (const m of (s || '').match(re) || []) out.add(m); };
+  for (const el of document.querySelectorAll('textarea,input')) add(el.value);
+  for (const el of document.querySelectorAll('*')) for (const a of el.attributes) add(a.value);
+  add(document.documentElement.innerHTML);
+  return [...out].slice(0, 200);
 })()
 """

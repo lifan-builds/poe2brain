@@ -790,8 +790,17 @@ def test_sweep_results_fill_slots_and_positions_are_learned():
 def test_poe2db_extract_code_and_time():
     from poe2brain.buyer import poe2db
 
-    code = "eN" + "x" * 300
+    code = poe2db.xml_to_code(
+        "<PathOfBuilding2>"
+        + "".join(f"<I n='{i * 7919 % 10007}'/>" for i in range(300))
+        + "</PathOfBuilding2>"
+    )
+    assert code.startswith("eN") and poe2db.decode(code)
+    junk = "eN" + "x" * 300  # looks like a code but isn't one
     page = (
+        '<img src="data:image/png;base64,' + "A" * 250 + "eN" + "q" * 250 + '">'
+        '<i data-x="' + junk + '"></i>'
+    ) + (
         '<div>2026-12-04 19:06:32</div><button data-clipboard-text="'
         + code
         + '">PoB Code Copy</button>'

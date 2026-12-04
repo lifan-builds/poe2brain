@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 
-from poe2brain.buyer.poe2db import ACCOUNT_URL, FIND_JS, build_url
+from poe2brain.buyer.poe2db import ACCOUNT_URL, FIND_JS, best_code, build_url
 
 TIMEOUT_S = 600
 
@@ -45,7 +45,8 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(1.5)
             try:
                 url = window.get_current_url() or ""
-                code = window.evaluate_js(FIND_JS) if "poe_build" in url else None
+                found = window.evaluate_js(FIND_JS) if "poe_build" in url else None
+                code = best_code(list(found or []))
             except Exception:  # noqa: BLE001 - window closed by the player
                 return
             if code:
