@@ -1,0 +1,296 @@
+# SPDX-License-Identifier: GPL-3.0-only
+from __future__ import annotations
+
+import asyncio
+import json
+
+import httpx
+import pytest
+
+pytest.importorskip("aiohttp")
+
+from poe2brain.buyer import settings as st  # noqa: E402
+from poe2brain.buyer.item_view import NotAnItem, build_query, parse_item, summarize_item  # noqa: E402
+from poe2brain.buyer.live import WatchManager, Wishlist, _ids_from_live  # noqa: E402
+from poe2brain.buyer.trade_session import TradeError, TradeSession  # noqa: E402
+from test_item_parser_matcher import (  # noqa: E402
+    FIXTURE_01_CROSSBOW_ALL_MODS,
+    FIXTURE_05_SANCTIFIED_RING,
+)
+
+ZH_RING = """物品種類: 戒指
+稀有度: 稀有
+災厄 圈環
+紅玉戒指
+--------
+需求:
+等級: 44
+--------
+物品等級: 79
+--------
++25% 火焰抗性 (implicit)
+--------
++68 最大生命
++31% 冰冷抗性
++28% 閃電抗性
+"""
+
+
+@pytest.fixture(autouse=True)
+def _home(tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2BUYER_HOME", str(tmp_path))
+    monkeypatch.delenv("POE2BUYER_POESESSID", raising=False)
+    monkeypatch.setattr(st, "_keyring", lambda: None)
+
+
+def test_parse_rows_and_query():
+    item = parse_item(FIXTURE_01_CROSSBOW_ALL_MODS)
+    s = summarize_item(item)
+    rows = s["rows"]
+    assert any(r["checked"] for r in rows)
+    # runes / implicit / granted skill are searchable but unticked by default
+    assert not any(r["checked"] for r in rows if r["domain"] in ("rune", "implicit", "skill"))
+    q = build_query(s["base_query"], rows, s["options"])
+    inner = q["query"]
+    assert inner["status"] == {"option": "securable"}
+    ids = [f["id"] for f in inner["stats"][0]["filters"]]
+    assert "explicit.stat_1940865751" in ids
+    # buying should not force corrupted=true from the copied item
+    assert "corrupted" not in inner.get("filters", {}).get("misc_filters", {}).get("filters", {})
+    assert inner["filters"]["type_filters"]["filters"]["category"] == {"option": "weapon.crossbow"}
+
+
+def test_user_edits_bounds_and_untick():
+    s = summarize_item(parse_item(FIXTURE_01_CROSSBOW_ALL_MODS))
+    rows = s["rows"]
+    target = next(r for r in rows if r["text"].startswith("Adds 24 to 51 Physical"))
+    target["min"] = 40
+    target["max"] = 60
+    for r in rows:
+        if r is not target:
+            r["checked"] = False
+    opts = {
+        **s["options"],
+        "max_price": 50,
+        "max_price_currency": "divine",
+        "instant_buyout_only": False,
+        "corrupted": "false",
+    }
+    q = build_query(s["base_query"], rows, opts)["query"]
+    assert q["stats"][0]["filters"] == [
+        {"id": "explicit.stat_1940865751", "value": {"min": 40.0, "max": 60.0}}
+    ]
+    assert q["filters"]["trade_filters"]["filters"]["price"] == {"max": 50.0, "option": "divine"}
+    assert q["status"] == {"option": "available"}
+    assert q["filters"]["misc_filters"]["filters"]["corrupted"] == {"option": "false"}
+
+
+def test_zh_tw_clipboard_parses():
+    s = summarize_item(parse_item(ZH_RING))
+    assert s["trade_category"] == "accessory.ring"
+    assert sum(1 for r in s["rows"] if r["searchable"]) >= 3
+
+
+def test_not_an_item():
+    with pytest.raises(NotAnItem):
+        parse_item("hello world")
+
+
+def test_sanctified_ring_fixture():
+    s = summarize_item(parse_item(FIXTURE_05_SANCTIFIED_RING))
+    assert s["rows"]
+
+
+# --- trade session --------------------------------------------------------
+
+
+def _session(handler, sid: str | None = None):
+    settings = st.BuyerSettings(league="Standard")
+    sess = TradeSession(
+        get_settings=lambda: settings,
+        get_poesessid=lambda: sid,
+        transport=httpx.MockTransport(handler),
+    )
+    import poe2brain.buyer.trade_session as ts
+
+    ts._MIN_SPACING.update({k: 0 for k in ts._MIN_SPACING})
+    return sess
+
+
+def test_search_fetch_and_cookie_only_when_set():
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        if req.url.path.startswith("/api/trade2/search/"):
+            return httpx.Response(
+                200,
+                json={"id": "Q1", "total": 1, "result": ["a1"]},
+                headers={
+                    "X-Rate-Limit-Rules": "Ip",
+                    "X-Rate-Limit-Ip": "5:10:60",
+                    "X-Rate-Limit-Ip-State": "1:10:0",
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "result": [
+                    {
+                        "id": "a1",
+                        "listing": {
+                            "price": {"amount": 3, "currency": "exalted"},
+                            "fee": 120,
+                            "hideout_token": "TOK",
+                            "account": {
+                                "name": "seller#1",
+                                "online": {},
+                                "lastCharacterName": "Bob",
+                            },
+                            "indexed": "2026-12-11T00:00:00Z",
+                        },
+                        "item": {
+                            "typeLine": "Ruby Ring",
+                            "ilvl": 80,
+                            "explicitMods": ["+50 to maximum Life"],
+                        },
+                    }
+                ]
+            },
+        )
+
+    async def run():
+        sess = _session(handler, sid=None)
+        res = await sess.search_and_fetch({"query": {}})
+        await sess.aclose()
+        return res
+
+    res = asyncio.run(run())
+    assert res["listings"][0]["hideout_token"] == "TOK"
+    assert res["listings"][0]["instant"] is True
+    assert res["url"].endswith("/trade2/search/poe2/Standard/Q1")
+    assert all("cookie" not in r.headers for r in seen)
+
+
+def test_rate_limit_429_surfaces_wait():
+    def handler(req):
+        return httpx.Response(
+            429, json={"error": {"message": "Rate limit exceeded"}}, headers={"Retry-After": "30"}
+        )
+
+    async def run():
+        sess = _session(handler)
+        with pytest.raises(TradeError) as ei:
+            await sess.search({"query": {}})
+        await sess.aclose()
+        return ei.value
+
+    err = asyncio.run(run())
+    assert err.status == 429 and err.retry_after and err.retry_after >= 30
+
+
+def test_travel_requires_sid_and_sends_site_request():
+    captured = {}
+
+    def handler(req):
+        captured["body"] = json.loads(req.content)
+        captured["headers"] = req.headers
+        return httpx.Response(200, json={"success": True})
+
+    async def run(sid):
+        sess = _session(handler, sid=sid)
+        try:
+            return await sess.travel("TOK")
+        finally:
+            await sess.aclose()
+
+    with pytest.raises(TradeError):
+        asyncio.run(run(None))
+    assert asyncio.run(run("abc123")) == {"ok": True}
+    assert captured["body"] == {"token": "TOK"}
+    assert captured["headers"]["cookie"] == "POESESSID=abc123"
+    assert captured["headers"]["x-requested-with"] == "XMLHttpRequest"
+
+
+def test_live_message_shapes():
+    assert _ids_from_live({"new": ["a", "b"]}) == ["a", "b"]
+    assert _ids_from_live({"result": "jwt"}) == ["jwt"]
+    assert _ids_from_live({"auth": True}) == []
+
+
+def test_poll_watcher_reports_only_new_ids(monkeypatch):
+    calls = {"n": 0}
+
+    def handler(req):
+        if "/search/" in req.url.path:
+            calls["n"] += 1
+            ids = ["a"] if calls["n"] == 1 else ["b", "a"]
+            return httpx.Response(200, json={"id": "Q", "total": len(ids), "result": ids})
+        return httpx.Response(
+            200, json={"result": [{"id": "b", "listing": {"price": {}, "account": {}}, "item": {}}]}
+        )
+
+    import poe2brain.buyer.live as live
+
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(live.asyncio, "sleep", lambda s: real_sleep(0))
+    events = []
+
+    async def emit(kind, data):
+        events.append((kind, data))
+
+    async def run():
+        sess = _session(handler)
+        wl = Wishlist()
+        wl.add(name="ring", query={"query": {}}, mode="poll", poll_seconds=60)
+        wm = WatchManager(sess, wl, emit, lambda: st.BuyerSettings(), lambda: None)
+        wm.sync()
+        for _ in range(50):
+            await real_sleep(0.01)
+            if any(k == "wish_hit" for k, _ in events):
+                break
+        await wm.stop_all()
+        await sess.aclose()
+
+    asyncio.run(run())
+    hits = [d for k, d in events if k == "wish_hit"]
+    assert hits and [x["id"] for x in hits[0]["listings"]] == ["b"]
+
+
+# --- server guards ---------------------------------------------------------
+
+
+def test_server_local_only_and_never_returns_sid():
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from poe2brain.buyer.server import App, build_app
+
+    async def run():
+        app = App()
+        client = TestClient(TestServer(build_app(app), host="127.0.0.1", port=app.settings.port))
+        await client.start_server()
+        try:
+            r = await client.post("/api/poesessid", json={"value": "secretsecret123"})
+            assert r.status == 200
+            state = await (await client.get("/api/state")).json()
+            assert "secretsecret123" not in json.dumps(state)
+            assert state["logged_in"] is True
+            bad = await client.post(
+                "/api/settings", json={"league": "x"}, headers={"Origin": "https://evil.example"}
+            )
+            assert bad.status == 403
+            bad_host = await client.get("/api/state", headers={"Host": "evil.example"})
+            assert bad_host.status == 403
+            r = await client.post("/api/parse", json={"text": FIXTURE_01_CROSSBOW_ALL_MODS})
+            assert (await r.json())["trade_category"] == "weapon.crossbow"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_zh_tw_base_type_translated_for_trade_site():
+    s = summarize_item(parse_item(ZH_RING))
+    assert s["options"]["base_type_value"] == "Ruby Ring"
+    ids = {r["stat"]["trade_ids"][0] for r in s["rows"] if r.get("stat")}
+    assert "explicit.stat_3299347043" in ids  # maximum Life

@@ -1,0 +1,47 @@
+# 查價購買儀表板（poe2-buyer）
+
+在遊戲中指著裝備按熱鍵 → 副螢幕的本機網頁顯示詞綴 → 勾選規格 → 搜尋官方交易站 → 傳送到賣家藏身處購買。
+另有「想買清單」，新上架時以瀏覽器通知＋提示音提醒。
+
+## 運作方式
+
+| 環節 | 做法 |
+| --- | --- |
+| 讀裝備 | 熱鍵（預設 Ctrl+D，可選 Alt+左鍵）→ 送出遊戲自己的 Ctrl+Alt+C → 讀剪貼簿 → 還原剪貼簿。與 Awakened PoE Trade / Exiled Exchange 2 相同，不讀記憶體、不攔截封包。只在前景視窗是「Path of Exile 2」時反應。 |
+| 解析 | poe2brain 既有的剪貼簿解析器＋EE2 詞綴資料，支援英文與繁中客戶端（繁中詞綴用 EE2 的 cmn-Hant 對照轉成交易站 stat id）。 |
+| 搜尋 | `POST /api/trade2/search` + `GET /api/trade2/fetch`，全部經過 GGGRateLimiter：讀交易站回的 `X-Rate-Limit-*` / `Retry-After` 標頭自動等待；遇到 429 直接停下並顯示要等幾秒，不重試轟炸。 |
+| 傳送 | 兩種模式（設定裡切換）：<br>• **官方網頁**（預設）：開這筆搜尋的官方交易站頁面，你在那裡按 Travel to Hideout。<br>• **直送**：儀表板送出交易站自己的 Travel 請求（`POST /api/trade2/whisper {token}`），需要 POESESSID。 |
+| 想買清單 | • **定期搜尋**：每 N 秒（最少 60）重跑一次搜尋，找出新出現的物品，不需登入。<br>• **live search**：交易站的即時 websocket，需要 POESESSID，同時上限 20 條。PoE2 的訊息格式沒有公開文件，1.0 開服後要先用一條測試。 |
+
+## 安裝（Windows）
+
+```powershell
+cd E:\VS_Code\Project\AI_Learn\POE2_AI\poe2brain
+uv sync --extra buyer
+uv run poe2-buyer            # 會開 http://127.0.0.1:8765/
+```
+
+參數：`--league "聯盟名"`、`--port 8765`、`--no-hotkey`（只用貼上）、`--no-browser`。
+
+遊戲請用「視窗化全螢幕」，熱鍵才收得到。
+
+## POESESSID
+
+只有「直送傳送」和「live search」需要。存放位置：Windows 認證管理員（keyring），沒有 keyring 時存在 `%APPDATA%\poe2brain-buyer\secret.json`。
+只會以 Cookie 送到 www.pathofexile.com，API 永遠不回傳它的值（只顯示「已設定」）。
+它等同登入狀態，不要給別人；登出網站或改密碼會讓它失效。
+
+## 已知事實（2026-12-04 查證）
+
+- 交易站 API 沒有官方文件，GGG 可能隨時改格式。
+- 2026-11-26 第三方工具 poe-waytrade 回報一名使用者帳號因其「從工具內 Travel to Hideout」功能被鎖，該工具已移除此功能（[PR #71](https://github.com/Maselkov/poe-waytrade/pull/71)）。另一個工具 woke-poe-trade 仍提供類似功能（[PR #674](https://github.com/guybnd/woke-poe-trade/pull/674)）。
+- `hideout_token` 約 5 分鐘過期；過期要重新搜尋。熱門賣家會回「需要再確認」，按第二次會帶 `continue: true`。
+
+## 本機安全
+
+伺服器只綁 127.0.0.1，並拒絕 Host / Origin 不是本儀表板的請求（其他網頁無法操控它）。
+資料都在 `%APPDATA%\poe2brain-buyer\`：`settings.json`、`wishlist.json`。
+
+## 資料來源與授權
+
+繁中詞綴/物品對照由 `scripts/build_buyer_zh_tw_stats.py` 從 Exiled-Exchange-2（MIT）產生。

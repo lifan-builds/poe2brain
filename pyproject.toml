@@ -20,6 +20,15 @@ dependencies = [
     "rich>=13.9.0",
 ]
 
+[project.optional-dependencies]
+# Local price-check / buy / want-list dashboard (`poe2-buyer`).
+buyer = [
+    "aiohttp>=3.9",
+    "pynput>=1.7.6",
+    "pyperclip>=1.8.2",
+    "keyring>=24",
+]
+
 [project.urls]
 Homepage = "https://github.com/lifan-builds/poe2brain"
 Repository = "https://github.com/lifan-builds/poe2brain"
@@ -35,6 +44,7 @@ dev = [
 [project.scripts]
 poe2 = "poe2brain.cli:main"
 poe2brain-mcp = "poe2brain.mcp_server:main"
+poe2-buyer = "poe2brain.buyer.server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/poe2brain"]

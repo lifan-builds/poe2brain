@@ -1,0 +1,315 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Local dashboard server for item price-check / buy / want-list.
+
+Binds to 127.0.0.1 only and rejects requests whose Host/Origin isn't this
+dashboard, so other web pages can't drive it or read POESESSID status.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import webbrowser
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+
+from poe2brain.buyer import settings as st
+from poe2brain.buyer.item_view import NotAnItem, build_query, parse_item, summarize_item
+from poe2brain.buyer.live import WatchManager, Wishlist
+from poe2brain.buyer.trade_session import TradeError, TradeSession
+
+_LOG = logging.getLogger("poe2buyer")
+STATIC = Path(__file__).parent / "static"
+
+
+class App:
+    def __init__(self) -> None:
+        self.settings = st.load_settings()
+        self.session = TradeSession(
+            get_settings=lambda: self.settings, get_poesessid=st.get_poesessid
+        )
+        self.wishlist = Wishlist()
+        self.clients: set[asyncio.Queue[str]] = set()
+        self.watch = WatchManager(
+            self.session, self.wishlist, self.emit, lambda: self.settings, st.get_poesessid
+        )
+        self.last_item: dict[str, Any] | None = None
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self.copier: Any = None
+
+    # --- events -------------------------------------------------------------
+    async def emit(self, kind: str, data: dict[str, Any]) -> None:
+        payload = f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+        for q in list(self.clients):
+            q.put_nowait(payload)
+
+    def emit_threadsafe(self, kind: str, data: dict[str, Any]) -> None:
+        if self.loop:
+            asyncio.run_coroutine_threadsafe(self.emit(kind, data), self.loop)
+
+    # --- item from hotkey (called on the listener thread) ---------------------
+    def on_clipboard_item(self, text: str) -> None:
+        try:
+            item = parse_item(text)
+            summary = summarize_item(item, tolerance=self.settings.roll_tolerance)
+            self.last_item = summary
+            self.emit_threadsafe("item", summary)
+        except NotAnItem as exc:
+            self.emit_threadsafe("notice", {"level": "warn", "message": str(exc)})
+        except Exception as exc:  # noqa: BLE001
+            _LOG.exception("parse failed")
+            self.emit_threadsafe("notice", {"level": "error", "message": f"解析失敗：{exc}"})
+
+    def on_copy_error(self, msg: str) -> None:
+        self.emit_threadsafe("notice", {"level": "warn", "message": msg})
+
+    def start_hotkeys(self) -> str | None:
+        try:
+            from poe2brain.buyer.hotkey import ItemCopier
+        except ImportError as exc:
+            return f"熱鍵未啟用（缺少套件：{exc.name}）"
+        try:
+            if self.copier:
+                self.copier.stop()
+            self.copier = ItemCopier(
+                lambda: self.settings, self.on_clipboard_item, self.on_copy_error
+            )
+            self.copier.start()
+        except Exception as exc:  # noqa: BLE001
+            return f"熱鍵未啟用：{exc}"
+        return None
+
+    def state(self) -> dict[str, Any]:
+        sid = st.get_poesessid()
+        return {
+            "settings": self.settings.public(),
+            "poesessid": st.mask(sid),
+            "logged_in": bool(sid),
+            "wishlist": self.wishlist.entries,
+            "watch_status": self.watch.status,
+            "last_item": self.last_item,
+            "rate": self.session.rate_status(),
+        }
+
+
+# --- guards -----------------------------------------------------------------
+
+
+@web.middleware
+async def local_only(request: web.Request, handler: Any) -> web.StreamResponse:
+    app: App = request.app["app"]
+    allowed = {f"127.0.0.1:{app.settings.port}", f"localhost:{app.settings.port}"}
+    if request.host not in allowed:
+        return web.json_response({"error": "forbidden host"}, status=403)
+    origin = request.headers.get("Origin")
+    if request.method != "GET" and origin and origin.split("//", 1)[-1] not in allowed:
+        return web.json_response({"error": "forbidden origin"}, status=403)
+    return await handler(request)
+
+
+def _err(exc: Exception) -> web.Response:
+    if isinstance(exc, TradeError):
+        return web.json_response(
+            {"error": str(exc), "status": exc.status, "retry_after": exc.retry_after}, status=502
+        )
+    return web.json_response({"error": f"{type(exc).__name__}: {exc}"}, status=500)
+
+
+# --- routes -----------------------------------------------------------------
+
+routes = web.RouteTableDef()
+
+
+@routes.get("/")
+async def index(_: web.Request) -> web.FileResponse:
+    return web.FileResponse(STATIC / "buyer.html")
+
+
+@routes.get("/events")
+async def events(request: web.Request) -> web.StreamResponse:
+    app: App = request.app["app"]
+    resp = web.StreamResponse(
+        headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache"}
+    )
+    await resp.prepare(request)
+    q: asyncio.Queue[str] = asyncio.Queue()
+    app.clients.add(q)
+    try:
+        await resp.write(b": hello\n\n")
+        while True:
+            try:
+                msg = await asyncio.wait_for(q.get(), timeout=20)
+                await resp.write(msg.encode("utf-8"))
+            except TimeoutError:
+                await resp.write(b": ping\n\n")
+    except (ConnectionResetError, asyncio.CancelledError):
+        pass
+    finally:
+        app.clients.discard(q)
+    return resp
+
+
+@routes.get("/api/state")
+async def get_state(request: web.Request) -> web.Response:
+    return web.json_response(request.app["app"].state())
+
+
+@routes.post("/api/settings")
+async def post_settings(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    patch = await request.json()
+    old_keys = (app.settings.hotkey, app.settings.alt_click)
+    st.update_settings(app.settings, patch)
+    warn = None
+    if (app.settings.hotkey, app.settings.alt_click) != old_keys:
+        warn = app.start_hotkeys()
+    app.watch.sync()
+    return web.json_response({"ok": True, "warning": warn, **app.state()})
+
+
+@routes.post("/api/poesessid")
+async def post_poesessid(request: web.Request) -> web.Response:
+    body = await request.json()
+    where = st.set_poesessid(body.get("value"))
+    request.app["app"].watch.sync()
+    return web.json_response(
+        {"ok": True, "stored_in": where, "poesessid": st.mask(st.get_poesessid())}
+    )
+
+
+@routes.post("/api/parse")
+async def post_parse(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    body = await request.json()
+    try:
+        item = parse_item(body.get("text", ""))
+    except NotAnItem as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    app.last_item = summarize_item(item, tolerance=app.settings.roll_tolerance)
+    return web.json_response(app.last_item)
+
+
+@routes.post("/api/search")
+async def post_search(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    body = await request.json()
+    try:
+        query = body.get("query") or build_query(
+            body["base_query"], body.get("rows", []), body.get("options")
+        )
+        res = await app.session.search_and_fetch(query, limit=int(body.get("limit", 20)))
+        res["query"] = query
+        return web.json_response(res)
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+@routes.post("/api/travel")
+async def post_travel(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    body = await request.json()
+    if app.settings.travel_mode != "direct":
+        return web.json_response({"ok": False, "open_url": body.get("page_url"), "mode": "browser"})
+    try:
+        res = await app.session.travel(
+            body["token"], cont=bool(body.get("continue")), referer=body.get("page_url")
+        )
+        return web.json_response(res)
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+@routes.get("/api/wishlist")
+async def get_wishlist(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    return web.json_response({"entries": app.wishlist.entries, "status": app.watch.status})
+
+
+@routes.post("/api/wishlist")
+async def add_wishlist(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    body = await request.json()
+    query = body.get("query") or build_query(
+        body["base_query"], body.get("rows", []), body.get("options")
+    )
+    entry = app.wishlist.add(
+        name=body.get("name", ""),
+        query=query,
+        mode=body.get("mode", "poll"),
+        poll_seconds=int(body.get("poll_seconds", 120)),
+    )
+    app.watch.sync()
+    return web.json_response(entry)
+
+
+@routes.patch("/api/wishlist/{eid}")
+async def patch_wishlist(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    e = app.wishlist.update(request.match_info["eid"], await request.json())
+    if e is None:
+        return web.json_response({"error": "not found"}, status=404)
+    app.watch.restart(e["id"])
+    return web.json_response(e)
+
+
+@routes.delete("/api/wishlist/{eid}")
+async def delete_wishlist(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    ok = app.wishlist.remove(request.match_info["eid"])
+    app.watch.sync()
+    return web.json_response({"ok": ok})
+
+
+def build_app(app: App | None = None) -> web.Application:
+    app = app or App()
+    wa = web.Application(middlewares=[local_only])
+    wa["app"] = app
+    wa.add_routes(routes)
+    wa.router.add_static("/static", STATIC)
+
+    async def on_start(_: web.Application) -> None:
+        app.loop = asyncio.get_running_loop()
+        app.watch.sync()
+
+    async def on_stop(_: web.Application) -> None:
+        await app.watch.stop_all()
+        await app.session.aclose()
+        if app.copier:
+            app.copier.stop()
+
+    wa.on_startup.append(on_start)
+    wa.on_cleanup.append(on_stop)
+    return wa
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="poe2-buyer", description="POE2 查價購買儀表板（本機）")
+    ap.add_argument("--port", type=int)
+    ap.add_argument("--league")
+    ap.add_argument("--no-hotkey", action="store_true", help="不啟用熱鍵（只用貼上）")
+    ap.add_argument("--no-browser", action="store_true", help="啟動時不自動開網頁")
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    app = App()
+    if args.port:
+        app.settings.port = args.port
+    if args.league:
+        app.settings.league = args.league
+    if not args.no_hotkey:
+        warn = app.start_hotkeys()
+        if warn:
+            _LOG.warning(warn)
+    url = f"http://127.0.0.1:{app.settings.port}/"
+    _LOG.info("儀表板：%s", url)
+    if not args.no_browser:
+        webbrowser.open(url)
+    web.run_app(build_app(app), host="127.0.0.1", port=app.settings.port, print=None)
+
+
+if __name__ == "__main__":
+    main()
