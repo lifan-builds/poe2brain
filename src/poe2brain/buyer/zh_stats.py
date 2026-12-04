@@ -62,3 +62,40 @@ def item_name_to_english(name: str | None) -> str | None:
     if not name or not is_cjk(name):
         return name
     return _names().get(name.strip(), name)
+
+
+@lru_cache(maxsize=1)
+def _names_zh() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for zh, en in _names().items():
+        out.setdefault(en, zh)
+    return out
+
+
+@lru_cache(maxsize=1)
+def _rare_words() -> dict[str, str]:
+    """English -> Traditional Chinese rare item name words (game table Words)."""
+    p = Path(__file__).parent / "data" / "zh_tw_rare_words.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except OSError:
+        return {}
+
+
+def item_name_to_chinese(name: str | None) -> str | None:
+    """English base/unique/rare name -> the name the Taiwan client shows.
+
+    Base types and uniques come from the official name table; a rare name is one
+    prefix word plus one suffix word, each looked up in the game's word table. If any
+    part is unknown the English name is kept, never a guess.
+    """
+    if not name or is_cjk(name):
+        return name
+    n = name.strip()
+    if n in _names_zh():
+        return _names_zh()[n]
+    words = _rare_words()
+    parts = n.split(" ")
+    if words and len(parts) == 2 and all(p in words for p in parts):
+        return f"{words[parts[0]]} {words[parts[1]]}"
+    return name

@@ -945,3 +945,13 @@ def test_windows_restart_script(tmp_path):
     assert "sync --extra buyer" in updater.restart_script_windows(
         tmp_path, [], True, 1, tmp_path / "l.log"
     )
+
+
+def test_item_name_to_chinese(monkeypatch):
+    from poe2brain.buyer import zh_stats
+
+    monkeypatch.setattr(zh_stats, "_rare_words", lambda: {"Torment": "苦痛", "Roar": "巨吼"})
+    assert zh_stats.item_name_to_chinese("Faridun Mask") == "法里登之面"
+    assert zh_stats.item_name_to_chinese("Torment Roar") == "苦痛 巨吼"
+    assert zh_stats.item_name_to_chinese("Torment Star") == "Torment Star"  # never a guess
+    assert zh_stats.item_name_to_chinese("苦痛 巨吼") == "苦痛 巨吼"

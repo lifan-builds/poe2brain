@@ -37,6 +37,17 @@ _LOG = logging.getLogger("poe2buyer")
 STATIC = Path(__file__).parent / "static"
 
 
+def localize_names(item: dict[str, Any]) -> dict[str, Any]:
+    """Show an English (PoB) item with the names the Taiwan client uses."""
+    from poe2brain.buyer.zh_stats import item_name_to_chinese
+
+    out = dict(item)
+    for k in ("name", "base_type"):
+        if out.get(k):
+            out[k] = item_name_to_chinese(out[k])
+    return out
+
+
 def with_pob_text(item: Any, tolerance: float) -> dict[str, Any]:
     summary = summarize_item(item, tolerance=tolerance)
     try:
@@ -258,6 +269,8 @@ class App:
             for slot in [s for s in self.gear.slots if s != "jewel"]:
                 self.gear.remove(slot)  # the build replaces what's equipped
             for slot, item in res["gear"].items():
+                if self.settings.server == "tw":
+                    item = localize_names(item)
                 self.gear.set(slot, item)
 
     async def import_tw_character(self, name: str) -> dict[str, Any]:
@@ -547,6 +560,8 @@ async def get_gear_open(request: web.Request) -> web.Response:
             errors.append("沒有詞綴")
             continue
         summary["pob_text"] = text or summary.get("pob_text")
+        if app.settings.server == "tw":
+            summary = localize_names(summary)
         entry = app.gear.set(
             slot, {**entry, **summary, "name": entry.get("name") or summary.get("name")}
         )
