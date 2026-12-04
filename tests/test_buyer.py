@@ -646,10 +646,16 @@ def test_client_log_level_line_en_and_zh(tmp_path):
         "class_en": "Amazon",
         "level": 92,
     }
-    zh = "2026/12/04 18:00:00 1 a [INFO Client 1] : 小明 (女獵人) 現在等級 15\n"
-    assert parse_last_level(zh)["class_en"] == "Huntress"
+    zh = "2026/06/17 00:22:13 452161015 3ef23347 [INFO Client 37900] : 小明（武聖）目前等級： 15\n"
+    assert parse_last_level(zh) == {
+        "character": "小明",
+        "class_raw": "武聖",
+        "class_en": "Martial Artist",
+        "level": 15,
+    }
     game = tmp_path / "Path of Exile 2"
     (game / "logs").mkdir(parents=True)
-    (game / "logs" / "Client.txt").write_text(en + zh, encoding="utf-8")
-    r = detect(str(game))
+    noise = "2026/06/18 00:00:00 1 a [INFO Client 1] : feature level 11_0 (D3D)\n" * 5000
+    (game / "logs" / "Client.txt").write_text(en + zh + noise, encoding="utf-8")
+    r = detect(str(game), chunk=1000)
     assert r["found"] and r["level"] == 15

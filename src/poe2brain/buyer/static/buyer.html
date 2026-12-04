@@ -769,7 +769,7 @@ $('#btnNewChar').onclick = async () => {
     if (parent) { $('#ncClass').value = parent.name; fillAsc(); if (!base) $('#ncAsc').value = d.class_en; }
     $('#ncLevel').value = d.level;
     $('#ncDetect').textContent = `已從遊戲紀錄讀到：${d.character}（${d.class_raw}）等級 ${d.level}` + (parent ? '' : '，但認不出職業，請手動選');
-  } catch (e) { $('#ncDetect').textContent = ''; }
+  } catch (e) { $('#ncDetect').textContent = '沒辦法讀遊戲紀錄（' + e.message + '），請先重開儀表板；也可以手動選。'; }
 };
 $('#ncClass').onchange = fillAsc;
 $('#btnNcGo').onclick = async () => {

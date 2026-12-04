@@ -52,12 +52,16 @@ ZH_CLASS = {
     "狂徒薩滿": "Shaman",
 }
 
+# Taiwan client: "] : 名字（武聖）目前等級： 92" (full-width parens/colon).
 _LEVEL = re.compile(
-    r"\] : (?P<name>[^:()]+?) \((?P<cls>[^()]+)\) "
-    r"(?:is now level |\D{0,12}?(?:等級|級)\D{0,6}?)(?P<lvl>\d{1,3})"
+    r"\] : (?P<name>[^:()（）\r\n]+?)\s?[（(](?P<cls>[^()（）\r\n]+)[）)]\s*"
+    r"(?:is now level|目前等級|当前等级|現在等級)[：:]?\s*(?P<lvl>\d{1,3})"
 )
 
 _GAME_DIRS = (
+    r"C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2 Taiwan",
+    r"C:\Program Files\Grinding Gear Games\Path of Exile 2 Taiwan",
+    r"D:\\Program Files (x86)\\Grinding Gear Games\\Path of Exile 2 Taiwan",
     r"C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2",
     r"C:\Program Files\Grinding Gear Games\Path of Exile 2",
     r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2",
@@ -98,22 +102,24 @@ def parse_last_level(text: str) -> dict[str, Any] | None:
     }
 
 
-def detect(configured: str = "", tail_bytes: int = 4_000_000) -> dict[str, Any]:
+def detect(configured: str = "", chunk: int = 8_000_000) -> dict[str, Any]:
     p = find_client_log(configured)
     if p is None:
         return {
             "found": False,
             "error": "找不到遊戲的 Client.txt，可在「設定」填入遊戲資料夾或 Client.txt 路徑",
         }
+    # The log grows to 100+ MB and the last level-up can be months back: read
+    # backwards chunk by chunk until a level-up line shows up.
     size = p.stat().st_size
+    end = size
     with p.open("rb") as f:
-        f.seek(max(0, size - tail_bytes))
-        text = f.read().decode("utf-8", errors="replace")
-    hit = parse_last_level(text)
-    if not hit:
-        return {
-            "found": False,
-            "path": str(p),
-            "error": "Client.txt 裡還沒有升級紀錄（升一級後再試）",
-        }
-    return {"found": True, "path": str(p), **hit}
+        while end > 0:
+            start = max(0, end - chunk)
+            f.seek(start)
+            data = f.read(end - start + 400)  # overlap so a line split across chunks still matches
+            hit = parse_last_level(data.decode("utf-8", errors="replace"))
+            if hit:
+                return {"found": True, "path": str(p), **hit}
+            end = start
+    return {"found": False, "path": str(p), "error": "Client.txt 裡還沒有升級紀錄（升一級後再試）"}
