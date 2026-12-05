@@ -399,8 +399,7 @@ def test_essence_breach_req_lvl_0_and_preserved_cranium_jewel_bone(
 
 
 def test_chaos_denominated_league_base_currency_scaling() -> None:
-    # Chaos-denominated league (e.g. 0.5 Runes of Aldur):
-    # 1 Chaos = 90.91 Ex, 1 Div = 5 Chaos = 454.55 Ex
+    # Chaos-denominated league: 1 Chaos = 90.91 Ex, 1 Div = 5 Chaos = 454.55 Ex
     scout_refs = [
         {"ApiId": "chaos", "RelativePrice": 1.0},
         {"ApiId": "exalted", "RelativePrice": 0.011},
@@ -584,14 +583,14 @@ def test_055_mechanics_facts_and_endgame_updates(knowledge_service: KnowledgeSer
     expected_queries = [
         ("minion ailment magnitude", "minion_ailment_inflictor_scope_rule"),
         ("bones of ullr spectre undead scope", "minion_tag_scope_three_tier_taxonomy"),
-        ("infernal legion", "infernal_legion_0_5_rework_mechanics"),
+        ("infernal legion", "infernal_legion_mechanics"),
         ("compounding ignite bleed moving", "bleed_moving_exemption_and_compounding_ignite"),
         ("frenzy power endurance charges", "charges_zero_inherent_passive_bonus"),
         ("penetration resistance floor", "penetration_zero_floor_and_damage_taken_as"),
-        ("allies in your presence stack", "allies_in_presence_non_stacking_0_5"),
-        ("runic ward kalguuran", "runic_ward_and_kalguuran_skills_0_5"),
-        ("breach genesis tree hiveblood catalysts", "breach_genesis_tree_hiveblood_0_5"),
-        ("simulacrum 7 waves expedition ritual", "endgame_0_5_expedition_delirium_ritual_reworks"),
+        ("allies in your presence stack", "allies_in_presence_non_stacking"),
+        ("runic ward kalguuran", "runic_ward_and_kalguuran_skills"),
+        ("breach genesis tree hiveblood catalysts", "breach_genesis_tree_hiveblood"),
+        ("simulacrum 7 waves expedition ritual", "endgame_expedition_delirium_ritual_rules"),
         ("greater transmutation floor", "crafting_tiered_basic_orbs_floors"),
         ("vaal pact leech", "leech_one_second_and_40k_hit_cap"),
         ("sekhemas honour runic ward", "trial_of_sekhemas_honour_relics_0_5"),
@@ -612,7 +611,7 @@ def test_055_mechanics_facts_and_endgame_updates(knowledge_service: KnowledgeSer
     ward_fact = next(
         f
         for f in knowledge_service.explain_mechanic("runic ward kalguuran").facts
-        if f.slug == "runic_ward_and_kalguuran_skills_0_5"
+        if f.slug == "runic_ward_and_kalguuran_skills"
     )
     for skill_name in ("Triskelion Cascade", "Frostflame Nova", "Hollow Shell", "Repulsion"):
         assert skill_name in ward_fact.poe2_live_rule
@@ -667,7 +666,7 @@ def test_055_mechanics_facts_and_endgame_updates(knowledge_service: KnowledgeSer
     rep = recommend_farming_strategies(_StubEcon(), build_stats=stats)  # type: ignore[arg-type]
     assert rep["build_profile"]["honour_pool_est"] == pytest.approx(4000.0)
     exp_loop = next(s for s in rep["strategies"] if s["id"] == "expedition_olroth")
-    assert all("Cash out Tujen" not in step for step in exp_loop["execution_steps"])
+    assert all("Tujen" not in step and "Rog" not in step for step in exp_loop["execution_steps"])
     assert any("Ruins of Kingsmarch" in step for step in exp_loop["execution_steps"])
     breach_loop = next(s for s in rep["strategies"] if s["id"] == "breach_speed")
     assert any("Genesis Tree" in step for step in breach_loop["execution_steps"])

@@ -143,7 +143,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "Chain Expedition explosives onto Logbook chance, Runic Monster markers, and "
             "Verisium/Artifact chests (avoid immune-to-your-damage Remnants!).",
             "Convert Verisium Remnants at the Runeforging Anvil and run Ruins of Kingsmarch "
-            "ship expeditions (Exotic Coinage and Rog/Tujen gambling were retired in 0.5).",
+            "ship expeditions.",
             "Run Olroth's Saga Logbooks for Verisium Remnants, Lineage Gems, and boss "
             "uniques — or bulk-sell Logbooks on Day 1–2.",
         ),
@@ -242,7 +242,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "Prioritize movement speed (1.40x+) and screen-wide AoE/Herald chain clears "
             "to open every Clasped Hand and Rare pack.",
             "Spend Hiveblood + Wombgifts at the Monastery of the Keepers Genesis Tree "
-            "(the sole source of Catalysts and exclusive Breach jewellery bases in 0.5), "
+            "(the sole source of Catalysts and exclusive Breach jewellery bases), "
             "then bulk-sell top Catalysts, Breach Rings, or Breachstones.",
         ),
         recommended_commands=(

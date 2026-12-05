@@ -1272,8 +1272,8 @@ def _build_league_snapshot(
                 if ninja_div_ex is not None:
                     break
 
-    # Detect non-Exalted poe2scout base currency (e.g., Chaos-denominated leagues such as 0.5
-    # Runes of Aldur where ReferenceCurrencies has chaos=1.0 and exalted<1.0).
+    # Detect non-Exalted poe2scout base currency (e.g., Chaos-denominated leagues
+    # where ReferenceCurrencies has chaos=1.0 and exalted<1.0).
     declared_base = (scout_base_currency or "").strip().lower() or None
     exalted_in_base = raw_ref_map.get("exalted")
     base_to_exalted = 1.0
