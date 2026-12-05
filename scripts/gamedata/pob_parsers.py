@@ -118,6 +118,16 @@ GENERATED_UNIQUE_SPECS: list[tuple[str, str, str, list[str], list[str]]] = [
 ]
 
 
+LIVE_UNIQUES_OVERRIDE: frozenset[str] = frozenset(
+    {
+        "Reverie",
+        "Eshtera's Path",
+        "Safrin's Resolve",
+        "Zaida's Longevity",
+    }
+)
+
+
 def parse_pob_uniques(
     uniques_dir: Path,
     live_names: set[str],
@@ -197,7 +207,7 @@ def parse_pob_uniques(
             if uid in seen_ids:
                 continue
             seen_ids.add(uid)
-            is_live = 1 if name in live_names else 0
+            is_live = 1 if (name in live_names or name in LIVE_UNIQUES_OVERRIDE) else 0
             dds_file, art_leaf = icon_map.get(name, (None, None))
             rows.append(
                 (

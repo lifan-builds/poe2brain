@@ -61,6 +61,12 @@ from poe2brain.crafting.pool_catalog import (
 from poe2brain.crafting.pool_catalog import (
     base_matches_target_class as base_matches_target_class,
 )
+from poe2brain.crafting.pool_catalog import (
+    catalyst_weight_multiplier as catalyst_weight_multiplier,
+)
+from poe2brain.crafting.pool_catalog import (
+    normalize_catalyst_tag as normalize_catalyst_tag,
+)
 from poe2brain.models.common import AffixSide as AffixSide
 from poe2brain.models.crafting import ModTierSpec as ModTierSpec
 from poe2brain.models.items import (
@@ -96,9 +102,12 @@ __all__ = [
     "RemovedLeverError",
     "TargetSpec",
     "base_matches_target_class",
+    "catalyst_weight_multiplier",
     "exact_three_choice_unveil_prob",
+    "exact_three_choice_unveil_with_guaranteed_exclusive_prob",
     "exact_two_draw_hypergeometric_prob",
     "get_gamedata_db_path",
+    "normalize_catalyst_tag",
 ]
 
 
@@ -195,6 +204,77 @@ def exact_three_choice_unveil_prob(
             rem_miss_w = miss_w_sum - wi - wj
             if rem2 > 0 and rem_miss_w > 0:
                 inner += ((cj * wj) / rem1) * (rem_miss_w / rem2)
+        p_all_three_miss += p1 * inner
+
+    return max(0.0, min(1.0, 1.0 - p_all_three_miss))
+
+
+def exact_three_choice_unveil_with_guaranteed_exclusive_prob(
+    exclusive_eligible: list[tuple[ModEntry, int]],
+    combined_eligible: list[tuple[ModEntry, int]],
+    target_mod_ids: set[str],
+) -> float:
+    """Exact 3-choice unveil hit probability with >=1 guaranteed exclusive desecrated slot.
+
+    At ilvl >= 65 without a boss omen, Well of Souls guarantees at least 1 exclusive desecrated
+    option (slot 1 drawn from `exclusive_eligible`) and draws slots 2-3 without replacement from
+    the remaining `combined_eligible` pool.
+    """
+    excl = [(m, w) for m, w in exclusive_eligible if w > 0]
+    comb = [(m, w) for m, w in combined_eligible if w > 0]
+    if not excl:
+        return exact_three_choice_unveil_prob(comb, target_mod_ids)
+    if not comb:
+        return 0.0
+
+    excl_total_w = 0
+    excl_hit_w = 0
+    excl_miss_counts: dict[int, int] = {}
+    for m, w in excl:
+        excl_total_w += w
+        if m.mod_id in target_mod_ids:
+            excl_hit_w += w
+        else:
+            excl_miss_counts[w] = excl_miss_counts.get(w, 0) + 1
+
+    comb_total_w = 0
+    comb_hit_w = 0
+    n_miss_comb = 0
+    comb_miss_counts: dict[int, int] = {}
+    for m, w in comb:
+        comb_total_w += w
+        if m.mod_id in target_mod_ids:
+            comb_hit_w += w
+        else:
+            n_miss_comb += 1
+            comb_miss_counts[w] = comb_miss_counts.get(w, 0) + 1
+
+    if comb_total_w <= 0 or comb_hit_w <= 0:
+        return 0.0
+    if excl_hit_w >= excl_total_w:
+        return 1.0
+    if n_miss_comb < 3:
+        return 1.0
+
+    comb_miss_w = comb_total_w - comb_hit_w
+    comb_weight_items = list(comb_miss_counts.items())
+    p_all_three_miss = 0.0
+
+    for we, ce in excl_miss_counts.items():
+        p1 = (ce * we) / excl_total_w
+        rem1 = comb_total_w - we
+        rem_miss1 = comb_miss_w - we
+        if rem1 <= 0 or rem_miss1 <= 0:
+            continue
+        inner = 0.0
+        for wj, cj in comb_weight_items:
+            cj_eff = cj - 1 if wj == we else cj
+            if cj_eff <= 0:
+                continue
+            rem2 = rem1 - wj
+            rem_miss2 = rem_miss1 - wj
+            if rem2 > 0 and rem_miss2 > 0:
+                inner += ((cj_eff * wj) / rem1) * (rem_miss2 / rem2)
         p_all_three_miss += p1 * inner
 
     return max(0.0, min(1.0, 1.0 - p_all_three_miss))
@@ -692,8 +772,9 @@ class ActionTransitionKernel:
                 )
             raise ValueError(
                 f"{lever.name} cannot be applied to {state.base.name} "
-                f"({state.base.item_class}); Desecration Bones only apply to Equipment "
-                f"(Jawbone: Weapons/Quivers, Rib: Armour/Shields/Foci, Collarbone: Jewellery)."
+                f"({state.base.item_class}); Desecration Bones only apply to Equipment & Jewels "
+                f"(Jawbone: Weapons/Quivers, Rib: Armour/Shields/Foci, "
+                f"Collarbone: Jewellery, Cranium: Jewels)."
             )
 
     def _rarity_hint_for_mismatch(self, spec: OperatorSpec, state: CraftingState) -> str:
@@ -1098,7 +1179,25 @@ class ActionTransitionKernel:
                 return PoolEvalResult(
                     lever, omen_entries, 0.0, 0.0, 0, 0, (), "Not applicable to base"
                 )
-            rem = self._engine._removable_indices(state, side_constraint=flags.side_con)
+            forced_side = forced.affix_side
+            side_full = (
+                not state.has_open_prefix(ItemRarity.RARE)
+                if forced_side == AffixSide.PREFIX
+                else not state.has_open_suffix(ItemRarity.RARE)
+            )
+            if side_full and flags.side_con is not None and flags.side_con != forced_side:
+                return PoolEvalResult(
+                    lever,
+                    omen_entries,
+                    0.0,
+                    0.0,
+                    0,
+                    0,
+                    (),
+                    f"Cannot remove {flags.side_con.value} when {forced_side.value} slots are full",
+                )
+            eff_side_con = flags.side_con or (forced_side if side_full else None)
+            rem = self._engine._removable_indices(state, side_constraint=eff_side_con)
             if not rem:
                 return PoolEvalResult(lever, omen_entries, 0.0, 0.0, 0, 0, (), "No removable mods")
 
@@ -1119,7 +1218,7 @@ class ActionTransitionKernel:
                     valid_hits += 1
 
             p_hit = valid_hits / len(rem)
-            side_label = flags.side_con.value if flags.side_con else "any"
+            side_label = eff_side_con.value if eff_side_con else "any"
             return PoolEvalResult(
                 lever=lever,
                 omens=omen_entries,
@@ -1144,10 +1243,24 @@ class ActionTransitionKernel:
                     (),
                     "Requires unfractured Rare item with >= 4 modifiers",
                 )
-            k = len(state.mods)
-            hits_on_item = sum(1 for m in state.mods if m.mod_id in target_mod_ids)
+            fracturable = [m for m in state.mods if not m.is_unrevealed]
+            if not fracturable:
+                return PoolEvalResult(
+                    lever,
+                    omen_entries,
+                    0.0,
+                    0.0,
+                    0,
+                    0,
+                    (),
+                    "No revealed modifiers eligible to fracture",
+                )
+            k = len(fracturable)
+            hits_on_item = sum(1 for m in fracturable if m.mod_id in target_mod_ids)
             warns: tuple[str, ...] = ()
             note = f"1/{k} fracture lock odds"
+            if len(fracturable) < len(state.mods):
+                note = f"{note} (unrevealed desecrated mod excluded from target pool)"
             if k >= 5:
                 warn_msg = (
                     f"Suboptimal Fracturing Orb on {k}-mod Rare ({100.0 / k:.1f}% lock odds "
@@ -1167,7 +1280,7 @@ class ActionTransitionKernel:
                 warnings=warns,
             )
 
-        # 8. Abyssal Desecration Bones (Jawbone / Rib / Collarbone)
+        # 8. Abyssal Desecration Bones (Jawbone / Rib / Collarbone / Cranium)
         if spec.kind == OperatorKind.DESECRATION_BONE:
             if state.has_desecrated:
                 return PoolEvalResult(
@@ -1194,7 +1307,18 @@ class ActionTransitionKernel:
                     min_mod_level=floor,
                     boss_tag=flags.boss_con,
                 )
-                p3 = exact_three_choice_unveil_prob(elig, target_mod_ids)
+                if flags.boss_con is None:
+                    excl_elig = [
+                        (m, w) for m, w in elig if m.source_pool == "desecrated" and w > 0
+                    ]
+                    if excl_elig:
+                        p3 = exact_three_choice_unveil_with_guaranteed_exclusive_prob(
+                            excl_elig, elig, target_mod_ids
+                        )
+                    else:
+                        p3 = exact_three_choice_unveil_prob(elig, target_mod_ids)
+                else:
+                    p3 = exact_three_choice_unveil_prob(elig, target_mod_ids)
                 if flags.has_echoes:
                     p3 = 1.0 - (1.0 - p3) ** 2
                 tw = sum(w for _, w in elig)
@@ -1353,6 +1477,7 @@ class ActionTransitionKernel:
                 nxt.mods.append(CraftingMod.from_entry(pick))
             if flags.has_catalysing:
                 nxt.quality = 0
+                nxt.catalyst_tag = None
             return nxt
 
         if spec.kind == OperatorKind.ANNUL:
@@ -1387,8 +1512,19 @@ class ActionTransitionKernel:
 
         if spec.kind == OperatorKind.PERFECT_ESSENCE_OR_ALLOY:
             forced = self._catalog.lookup_forced_mod_entry(nxt.base, lever)
-            rem = self._engine._removable_indices(nxt, side_constraint=flags.side_con)
-            if forced is None or not rem:
+            if forced is None:
+                return nxt
+            forced_side = forced.affix_side
+            side_full = (
+                not nxt.has_open_prefix(ItemRarity.RARE)
+                if forced_side == AffixSide.PREFIX
+                else not nxt.has_open_suffix(ItemRarity.RARE)
+            )
+            if side_full and flags.side_con is not None and flags.side_con != forced_side:
+                return nxt
+            eff_side_con = flags.side_con or (forced_side if side_full else None)
+            rem = self._engine._removable_indices(nxt, side_constraint=eff_side_con)
+            if not rem:
                 return nxt
             # Verify at least one removable mod allows forced mod to fit (matches evaluate_action)
             can_any = False
@@ -1407,7 +1543,10 @@ class ActionTransitionKernel:
 
         if spec.kind == OperatorKind.FRACTURE:
             if len(nxt.mods) >= 4 and not nxt.has_fractured:
-                idx = rng.randrange(len(nxt.mods))
+                fracturable_idxs = [i for i, m in enumerate(nxt.mods) if not m.is_unrevealed]
+                if not fracturable_idxs:
+                    return nxt
+                idx = rng.choice(fracturable_idxs)
                 old = nxt.mods[idx]
                 nxt.mods[idx] = CraftingMod(
                     mod_id=old.mod_id,
@@ -1423,6 +1562,7 @@ class ActionTransitionKernel:
                     fractured=True,
                     is_desecrated=old.is_desecrated,
                     is_abyss_mark=old.is_abyss_mark,
+                    is_unrevealed=old.is_unrevealed,
                 )
             return nxt
 
@@ -1446,10 +1586,21 @@ class ActionTransitionKernel:
                 boss_tag=flags.boss_con,
             )
 
+            excl_elig = (
+                [(m, w) for m, w in elig if m.source_pool == "desecrated" and w > 0]
+                if flags.boss_con is None
+                else []
+            )
+
             def _draw_three(pool_items: list[tuple[ModEntry, int]]) -> list[ModEntry]:
                 local_pool = list(pool_items)
                 picks: list[ModEntry] = []
-                for _ in range(min(3, len(local_pool))):
+                if excl_elig:
+                    first = _weighted_pick(excl_elig, rng)
+                    if first is not None:
+                        picks.append(first)
+                        local_pool = [(m, w) for m, w in local_pool if m.mod_id != first.mod_id]
+                while len(picks) < 3 and local_pool:
                     chosen = _weighted_pick(local_pool, rng)
                     if chosen is None:
                         break
@@ -1556,8 +1707,33 @@ class ActionTransitionKernel:
                     _add(sp.lever.name, ("Omen of Dextral Exaltation",))
                 if open_total >= 2:
                     _add(sp.lever.name, ("Omen of Greater Exaltation",))
-                if open_total > 0 and state.quality > 0 and state.catalyst_tag:
+                if open_p >= 2:
+                    _add(
+                        sp.lever.name,
+                        ("Omen of Sinistral Exaltation", "Omen of Greater Exaltation"),
+                    )
+                if open_s >= 2:
+                    _add(
+                        sp.lever.name,
+                        ("Omen of Dextral Exaltation", "Omen of Greater Exaltation"),
+                    )
+                if (
+                    open_total > 0
+                    and state.base.item_class in ("Ring", "Amulet")
+                    and state.quality > 0
+                    and state.catalyst_tag
+                ):
                     _add(sp.lever.name, ("Omen of Catalysing Exaltation",))
+                    if open_p > 0:
+                        _add(
+                            sp.lever.name,
+                            ("Omen of Sinistral Exaltation", "Omen of Catalysing Exaltation"),
+                        )
+                    if open_s > 0:
+                        _add(
+                            sp.lever.name,
+                            ("Omen of Dextral Exaltation", "Omen of Catalysing Exaltation"),
+                        )
 
             if state.mods:
                 for sp in self._operators_by_kind[OperatorKind.CHAOS]:
@@ -1565,6 +1741,8 @@ class ActionTransitionKernel:
                     _add(sp.lever.name, ("Omen of Whittling",))
                     _add(sp.lever.name, ("Omen of Sinistral Erasure",))
                     _add(sp.lever.name, ("Omen of Dextral Erasure",))
+                    _add(sp.lever.name, ("Omen of Whittling", "Omen of Sinistral Erasure"))
+                    _add(sp.lever.name, ("Omen of Whittling", "Omen of Dextral Erasure"))
 
                 for sp in self._operators_by_kind[OperatorKind.PERFECT_ESSENCE_OR_ALLOY]:
                     if sp.lever.name == "Essence of the Abyss":
@@ -1599,6 +1777,14 @@ class ActionTransitionKernel:
                     _add(sp.lever.name, ("Omen of Dextral Necromancy",))
                     if has_desec_target:
                         _add(sp.lever.name, ("Omen of Abyssal Echoes",))
+                        _add(
+                            sp.lever.name,
+                            ("Omen of Sinistral Necromancy", "Omen of Abyssal Echoes"),
+                        )
+                        _add(
+                            sp.lever.name,
+                            ("Omen of Dextral Necromancy", "Omen of Abyssal Echoes"),
+                        )
                         if "omen_of_the_liege" in sp.compatible_omens:
                             for b_omen in (
                                 "Omen of the Liege",
@@ -1607,6 +1793,15 @@ class ActionTransitionKernel:
                             ):
                                 _add(sp.lever.name, (b_omen,))
                                 _add(sp.lever.name, (b_omen, "Omen of Abyssal Echoes"))
+                                for s_omen in (
+                                    "Omen of Sinistral Necromancy",
+                                    "Omen of Dextral Necromancy",
+                                ):
+                                    _add(sp.lever.name, (s_omen, b_omen))
+                                    _add(
+                                        sp.lever.name,
+                                        (s_omen, b_omen, "Omen of Abyssal Echoes"),
+                                    )
 
             if include_recovery:
                 has_unprotected_desecrated = any(
@@ -1794,9 +1989,15 @@ class ModPoolEngine:
                     w = 1000
                 if w <= 0:
                     continue
-                if use_catalyst and state.catalyst_tag and state.quality > 0:
-                    if state.catalyst_tag in mod.mod_tags:
-                        w = int(round(w * (1.0 + state.quality / 20.0)))
+                if (
+                    use_catalyst
+                    and state.base.item_class in ("Ring", "Amulet")
+                    and state.catalyst_tag
+                    and state.quality > 0
+                ):
+                    norm_cat = normalize_catalyst_tag(state.catalyst_tag)
+                    if norm_cat and norm_cat in mod.mod_tags:
+                        w = int(round(w * catalyst_weight_multiplier(state.quality)))
                 candidates.append((mod, w))
 
         if min_mod_level <= 1:
@@ -1838,8 +2039,17 @@ class ModPoolEngine:
             and (not only_desecrated or m.is_desecrated)
         ]
         if whittling and idxs:
-            min_lvl = min(state.mods[i].required_level for i in idxs)
-            idxs = [i for i in idxs if state.mods[i].required_level == min_lvl]
+            # Unrevealed desecrated mods behave as lowest required_level (1) under Whittling;
+            # players should still confirm the in-game orange removal highlight before clicking.
+            min_lvl = min(
+                (1 if state.mods[i].is_unrevealed else state.mods[i].required_level)
+                for i in idxs
+            )
+            idxs = [
+                i
+                for i in idxs
+                if (1 if state.mods[i].is_unrevealed else state.mods[i].required_level) == min_lvl
+            ]
         return idxs
 
     def enumerate_legal_actions(

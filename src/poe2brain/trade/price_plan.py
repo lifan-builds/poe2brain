@@ -23,6 +23,30 @@ from poe2brain.trade.stat_matcher import (
 )
 
 USES_REMAINING_TRADE_ID = "pseudo.pseudo_number_of_uses_remaining"
+PSEUDO_TOTAL_ELE_RES_TRADE_ID = "pseudo.pseudo_total_elemental_resistance"
+
+_SINGLE_ELE_RES_REF_RE = re.compile(
+    r"^\+?#%?\s+to\s+(?:fire|cold|lightning)\s+resistance$", re.I
+)
+_DUAL_ELE_RES_REF_RE = re.compile(
+    r"^\+?#%?\s+to\s+(?:fire|cold|lightning)\s+and\s+(?:fire|cold|lightning)\s+resistances$",
+    re.I,
+)
+_ALL_ELE_RES_REF_RE = re.compile(r"^\+?#%?\s+to\s+all\s+elemental\s+resistances$", re.I)
+
+
+def _ele_res_contribution(sm: ScoredItemMod) -> float:
+    val = sm.matched.value
+    if val is None or val <= 0:
+        return 0.0
+    ref = sm.matched.ref.strip()
+    if _SINGLE_ELE_RES_REF_RE.match(ref):
+        return float(val)
+    if _DUAL_ELE_RES_REF_RE.match(ref):
+        return float(val) * 2.0
+    if _ALL_ELE_RES_REF_RE.match(ref):
+        return float(val) * 3.0
+    return 0.0
 
 _TABLET_FALLBACK_TOP_RE = re.compile(
     r"(?:quantity of items found|rarity of items found|monster rarity|pack size"
@@ -350,9 +374,28 @@ def _build_payload_for_selection(
     matched_labels: list[str] = []
     dropped_labels: list[str] = []
 
+    # Collapse >=2 unfractured individual/dual/all elemental resistance mods into
+    # pseudo.pseudo_total_elemental_resistance for wider Rare comparable matching.
+    # Because GGG's pseudo sums ALL elemental resistances on the item (including fractured
+    # and implicit dual/single res), add uncollapsed elemental res lines to the floor too.
+    ele_res_mods: list[tuple[ScoredItemMod, float]] = []
+    if _cat != "map.tablet":
+        for sm in selected_mods:
+            if sm.is_uses_anchor or sm.mod.domain == ModDomain.FRACTURED:
+                continue
+            contrib = _ele_res_contribution(sm)
+            if contrib > 0:
+                ele_res_mods.append((sm, contrib))
+
+    collapsed_ele_ids: set[int] = (
+        {id(sm) for sm, _ in ele_res_mods} if len(ele_res_mods) >= 2 else set()
+    )
+
     for sm in all_mods:
         if id(sm) not in selected_ids:
             dropped_labels.append(f"{sm.display_label} ({sm.reason})")
+            continue
+        if id(sm) in collapsed_ele_ids:
             continue
         if sm.is_uses_anchor:
             if uses_min_override is None and uses_max_override is None:
@@ -378,6 +421,26 @@ def _build_payload_for_selection(
             and_filters.append(built["filter"])
         else:
             extra_stat_groups.append(built["group"])
+
+    if collapsed_ele_ids:
+        uncollapsed_ele_res = sum(
+            _ele_res_contribution(sm)
+            for sm in all_mods
+            if id(sm) not in collapsed_ele_ids and not sm.is_uses_anchor
+        )
+        total_ele_res = sum(contrib for _, contrib in ele_res_mods) + uncollapsed_ele_res
+        min_ele_res = max(1, int(total_ele_res * roll_tolerance))
+        and_filters.append(
+            {
+                "id": PSEUDO_TOTAL_ELE_RES_TRADE_ID,
+                "value": {"min": min_ele_res},
+                "disabled": False,
+            }
+        )
+        matched_labels.append(
+            f">={min_ele_res}% total Elemental Resistance "
+            f"(aggregated from {len(ele_res_mods)} mods)"
+        )
 
     cap_unauth_stat_groups(and_filters, extra_stat_groups)
     query["stats"].extend(extra_stat_groups)

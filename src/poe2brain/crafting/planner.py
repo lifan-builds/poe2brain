@@ -24,7 +24,10 @@ from poe2brain.crafting.pool import (
     PoolEvalResult,
     TargetSpec,
     _norm_key,
+    catalyst_weight_multiplier,
     exact_three_choice_unveil_prob,
+    exact_three_choice_unveil_with_guaranteed_exclusive_prob,
+    normalize_catalyst_tag,
 )
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.models.crafting import (
@@ -52,6 +55,22 @@ _INT_TO_RARITY: tuple[ItemRarity, ...] = (
     ItemRarity.MAGIC,
     ItemRarity.RARE,
 )
+
+_CATALYST_TAG_TO_LEVER_NAME: dict[str, str] = {
+    "attack": "Reaver Catalyst",
+    "attribute": "Adaptive Catalyst",
+    "caster": "Sibilant Catalyst",
+    "chaos": "Chayula's Catalyst",
+    "cold": "Tul's Catalyst",
+    "defences": "Carapace Catalyst",
+    "fire": "Xoph's Catalyst",
+    "life": "Flesh Catalyst",
+    "lightning": "Esh's Catalyst",
+    "mana": "Neural Catalyst",
+    "minion": "Necrotic Catalyst",
+    "physical": "Uul-Netol's Catalyst",
+    "speed": "Skittering Catalyst",
+}
 
 _TERM_ID = 0
 _RESTART_ACTION = -1
@@ -834,9 +853,38 @@ class CraftingMdpSolver:
                     bs += 1
         return hp, hs, bp, bs
 
+    def _catalyst_restock_cost_ex(self) -> float:
+        """Expected cost to reapply catalyst quality consumed by Omen of Catalysing Exaltation.
+
+        Rare Rings/Amulets gain +1% quality per catalyst (so 20% quality costs 20 catalysts).
+        Omen of Catalysing Exaltation only triggers on Rings and Amulets (not Jewels).
+        """
+        if (
+            not self.use_catalyst
+            or self.base.item_class not in ("Ring", "Amulet")
+            or self.quality <= 0
+        ):
+            return 0.0
+        norm_tag = normalize_catalyst_tag(self.catalyst_tag)
+        unit_price = 0.5
+        if norm_tag:
+            cat_name = _CATALYST_TAG_TO_LEVER_NAME.get(norm_tag)
+            if cat_name:
+                try:
+                    cat_lv = self.engine.resolve_lever(cat_name)
+                    priced = self.price_book.price_of(
+                        cat_lv, use_category_fallback=self.use_fallback_prices
+                    )
+                    if priced is not None and priced > 0.0:
+                        unit_price = priced
+                except KeyError:
+                    pass
+        return float(max(1, self.quality)) * unit_price
+
     def _compile_actions(self) -> list[MdpAction]:
         compiled: list[MdpAction] = []
         kernel = self.engine.kernel
+        cat_restock_ex = self._catalyst_restock_cost_ex()
 
         def _try_add(
             lever: LeverEntry,
@@ -854,6 +902,8 @@ class CraftingMdpSolver:
             if cost is None or cost <= 0.0:
                 return
             flags = kernel.parse_omen_flags(omen_entries)
+            if flags.has_catalysing and cat_restock_ex > 0.0:
+                cost = cost + cat_restock_ex
             label = (
                 f"{lever.name} + {' + '.join(o.name for o in omen_entries)}"
                 if omen_entries
@@ -909,13 +959,39 @@ class CraftingMdpSolver:
             # Exalt + Greater Exaltation beats two sequential Exalts only when c(Omen) < c(Exalt)
             if ge_omen_price is not None and ex_price is not None and ge_omen_price < ex_price:
                 _try_add(sp.lever, ("Omen of Greater Exaltation",), OperatorKind.EXALT)
-            if self.use_catalyst:
+                _try_add(
+                    sp.lever,
+                    ("Omen of Sinistral Exaltation", "Omen of Greater Exaltation"),
+                    OperatorKind.EXALT,
+                )
+                _try_add(
+                    sp.lever,
+                    ("Omen of Dextral Exaltation", "Omen of Greater Exaltation"),
+                    OperatorKind.EXALT,
+                )
+            if self.use_catalyst and self.base.item_class in ("Ring", "Amulet"):
                 _try_add(sp.lever, ("Omen of Catalysing Exaltation",), OperatorKind.EXALT)
+                _try_add(
+                    sp.lever,
+                    ("Omen of Sinistral Exaltation", "Omen of Catalysing Exaltation"),
+                    OperatorKind.EXALT,
+                )
+                _try_add(
+                    sp.lever,
+                    ("Omen of Dextral Exaltation", "Omen of Catalysing Exaltation"),
+                    OperatorKind.EXALT,
+                )
         for sp in kernel.operators_of_kind(OperatorKind.CHAOS):
             _try_add(sp.lever, (), OperatorKind.CHAOS)
             _try_add(sp.lever, ("Omen of Whittling",), OperatorKind.CHAOS)
             _try_add(sp.lever, ("Omen of Sinistral Erasure",), OperatorKind.CHAOS)
             _try_add(sp.lever, ("Omen of Dextral Erasure",), OperatorKind.CHAOS)
+            _try_add(
+                sp.lever, ("Omen of Whittling", "Omen of Sinistral Erasure"), OperatorKind.CHAOS
+            )
+            _try_add(
+                sp.lever, ("Omen of Whittling", "Omen of Dextral Erasure"), OperatorKind.CHAOS
+            )
         for sp in kernel.operators_of_kind(OperatorKind.ANNUL):
             _try_add(sp.lever, (), OperatorKind.ANNUL, is_recovery=True)
             _try_add(
@@ -1013,6 +1089,16 @@ class CraftingMdpSolver:
             _try_add(sp.lever, ("Omen of Dextral Necromancy",), OperatorKind.DESECRATION_BONE)
             if has_desec_target:
                 _try_add(sp.lever, ("Omen of Abyssal Echoes",), OperatorKind.DESECRATION_BONE)
+                _try_add(
+                    sp.lever,
+                    ("Omen of Sinistral Necromancy", "Omen of Abyssal Echoes"),
+                    OperatorKind.DESECRATION_BONE,
+                )
+                _try_add(
+                    sp.lever,
+                    ("Omen of Dextral Necromancy", "Omen of Abyssal Echoes"),
+                    OperatorKind.DESECRATION_BONE,
+                )
                 if "omen_of_the_liege" in sp.compatible_omens:
                     for b_tag, b_omen in boss_tag_to_omen.items():
                         if b_tag in target_boss_tags:
@@ -1022,6 +1108,16 @@ class CraftingMdpSolver:
                                 (b_omen, "Omen of Abyssal Echoes"),
                                 OperatorKind.DESECRATION_BONE,
                             )
+                            for s_omen in (
+                                "Omen of Sinistral Necromancy",
+                                "Omen of Dextral Necromancy",
+                            ):
+                                _try_add(sp.lever, (s_omen, b_omen), OperatorKind.DESECRATION_BONE)
+                                _try_add(
+                                    sp.lever,
+                                    (s_omen, b_omen, "Omen of Abyssal Echoes"),
+                                    OperatorKind.DESECRATION_BONE,
+                                )
 
         return compiled
 
@@ -1068,9 +1164,15 @@ class CraftingMdpSolver:
                 w = 1000 if (boss_tag is not None and pname == "desecrated") else mod.weight
                 if w <= 0:
                     continue
-                if use_catalyst and self.catalyst_tag and self.quality > 0:
-                    if self.catalyst_tag in mod.mod_tags:
-                        w = int(round(w * (1.0 + self.quality / 20.0)))
+                if (
+                    use_catalyst
+                    and self.base.item_class in ("Ring", "Amulet")
+                    and self.catalyst_tag
+                    and self.quality > 0
+                ):
+                    norm_cat = normalize_catalyst_tag(self.catalyst_tag)
+                    if norm_cat and norm_cat in mod.mod_tags:
+                        w = int(round(w * catalyst_weight_multiplier(self.quality)))
                 raw_cands.append((mod, w))
 
         if floor > 1:
@@ -1759,7 +1861,20 @@ class CraftingMdpSolver:
             p_any = 0.0
             per_target: list[tuple[int, float]] = []
         else:
-            p_any = exact_three_choice_unveil_prob(elig, missing_ids)
+            excl_elig = (
+                [(m, w) for m, w in elig if m.source_pool == "desecrated" and w > 0]
+                if boss_con is None
+                else []
+            )
+
+            def _unveil_prob(tids: set[str]) -> float:
+                if excl_elig:
+                    return exact_three_choice_unveil_with_guaranteed_exclusive_prob(
+                        excl_elig, elig, tids
+                    )
+                return exact_three_choice_unveil_prob(elig, tids)
+
+            p_any = _unveil_prob(missing_ids)
             if has_echoes:
                 p_any = 1.0 - (1.0 - p_any) ** 2
             if len(open_targets) == 1:
@@ -1767,7 +1882,7 @@ class CraftingMdpSolver:
             else:
                 raw_ps: list[tuple[int, float]] = []
                 for ti in open_targets:
-                    pi = exact_three_choice_unveil_prob(elig, set(self.spec_ids[ti]))
+                    pi = _unveil_prob(set(self.spec_ids[ti]))
                     if has_echoes:
                         pi = 1.0 - (1.0 - pi) ** 2
                     raw_ps.append((ti, pi))
@@ -1873,6 +1988,10 @@ class CraftingMdpSolver:
             if open_p + open_s <= 0:
                 return None
             if act.has_greater_exalt:
+                if act.side_con == AffixSide.PREFIX and open_p < 2:
+                    return None
+                if act.side_con == AffixSide.SUFFIX and open_s < 2:
+                    return None
                 if open_p + open_s < 2:
                     return None
                 # Exact 2-draw composition without replacement
@@ -1954,10 +2073,15 @@ class CraftingMdpSolver:
             bit = 1 << ti
             if hit_mask & bit:
                 return None
-            rem_dist, imp_prob = _get_rem(act.side_con)
+            is_p = act.forced_mod.affix_side == AffixSide.PREFIX
+            forced_side = act.forced_mod.affix_side
+            side_full = (p_cnt >= self.max_p) if is_p else (s_cnt >= self.max_s)
+            if side_full and act.side_con is not None and act.side_con != forced_side:
+                return None
+            eff_side = act.side_con or (forced_side if side_full else None)
+            rem_dist, imp_prob = _get_rem(eff_side)
             if not rem_dist and imp_prob <= 0.0:
                 return None
-            is_p = act.forced_mod.affix_side == AffixSide.PREFIX
             out_pe: dict[MdpState, float] = {}
             any_added = False
             for sub_st, pr in rem_dist:

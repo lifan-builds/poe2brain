@@ -48,8 +48,8 @@
       "more"
     ],
     "poe1_or_stale_trap": "Treating +20% Quality on a Martial Weapon or Armour as additive with local '% increased Physical Damage' or '% increased Armour/Evasion/ES' like PoE1.",
-    "poe2_live_rule": "In PoE2, Martial Weapons gain 1% MORE Physical Damage per 1% Quality (1.20x at 20% default cap; up to 1.30x with Vaal Infusers), multiplying local % increased Physical Damage! Armours similarly gain 1% MORE local Armour, Evasion, Energy Shield, and Runic Ward per 1% Quality.",
-    "formula_expr": "LocalPhys = round((BasePhys + FlatPhys) * (1 + LocalIncPhys) * (1 + Quality / 100))",
+    "poe2_live_rule": "In PoE2, Martial Weapons gain 1% MORE Physical Damage per 1% Quality (1.20x at 20% default cap; up to 1.30x with Vaal Blacksmith's/Arcanist's Infusers), multiplying local % increased Physical Damage! Armours similarly gain 1% MORE local Armour, Evasion, Energy Shield, and Runic Ward per 1% Quality. On Rings & Amulets, Catalyst Quality scales matching tagged modifiers LAST (after Corruption/Sanctification) and truncates with floor() rather than rounding up (e.g. +3 Skills at 50% quality on a Breach Ring or Breach-essenced jewellery = floor(4.5) = +4, not +5); raising max quality via Essence of the Breach (+20% max quality, req_lvl 0) and then removing that mod RETAINS the applied quality value!",
+    "formula_expr": "LocalPhys = round((BasePhys + FlatPhys) * (1 + LocalIncPhys) * (1 + Quality / 100)); JewelleryDisplayed = floor(PostCorruptBase * (1 + CatalystQuality))",
     "source_ref": "RePoE keywords.min.json[Quality]; PoB2 v0.23.1 CalcSetup.lua",
     "patch_verified": "0.5.5"
   },
@@ -473,7 +473,7 @@
       "six mod"
     ],
     "poe1_or_stale_trap": "Assuming every map grants 6 death portals regardless of how juiced the map is (PoE1), or assuming every PoE2 map is strictly 1-portal regardless of rarity (stale 0.1 rule).",
-    "poe2_live_rule": "In PoE2 0.2-0.5.5, available revives per Waystone scale inversely with modifier count: Normal (0 mods) = 5 revives; Magic (2 mods) = 4 revives; 4-mod Rare = 2 revives; 6-mod Rare = 0 revives (dying once bricks the map). Boss Atlas Difficulty above 0 also reduces boss respawn attempts (capped at Difficulty 4).",
+    "poe2_live_rule": "In PoE2, available revives per Waystone scale inversely with modifier count: Normal (0 mods) = 5 revives; Magic (2 mods) = 4 revives; 4-mod Rare = 2 revives; 6-mod Rare = 0 revives (dying once bricks the map; Atlas Master/tree nodes can add revives). In contrast, standard fragment-gated Pinnacle Boss encounters grant infinite respawn attempts by default once entered (unless restricted by hardened/Atlas-node modifiers or instance timeout).",
     "formula_expr": "Revives(0 mods)=5, Revives(2 mods)=4, Revives(4 mods)=2, Revives(6 mods)=0",
     "source_ref": "RePoE keywords.min.json[Waystone, AtlasDifficulty] & Patch 0.2-0.5 Atlas rules",
     "patch_verified": "0.5.5"
@@ -510,8 +510,8 @@
       "sekhemas",
       "trial of chaos"
     ],
-    "poe1_or_stale_trap": "Referencing Kirac, Maven, Searing Exarch, Eater of Worlds, or the Lord's Labyrinth for Ascendancy points.",
-    "poe2_live_rule": "PoE2 0.5.5 features the Infinite Atlas with Masters of the Atlas (Jado, Hilda, Doryani) and mechanic-specific Atlas Passive Trees. Ascendancy Points 1-8 come from Trial of the Sekhemas (Honour) and/or Trial of Chaos (overhauled in 0.5.5) — there is NO Labyrinth. Core Pinnacles: Arbiter of Ash (+ Uber Arbiter via Crisis/Calamity fragments in Burning Monolith), Xesht (Breach), Olroth (Expedition), King in the Mists (Ritual), Simulacrum (Delirium), and Abyss Lords (Amanamu, Kurgal, Ulaman).",
+    "poe1_or_stale_trap": "Referencing Kirac, Maven, Searing Exarch, Eater of Worlds, the Lord's Labyrinth for Ascendancy points, or retired Calamity Fragments.",
+    "poe2_live_rule": "PoE2 features the full-allocation Infinite Atlas with Masters of the Atlas (Jado, Hilda, Doryani) and dedicated league Atlas quest lines. Ascendancy Points 1-8 come from Trial of the Sekhemas (Honour) and/or Trial of Chaos — there is NO Labyrinth. Pinnacle encounters have Quest and Infinite Farm variants with infinite respawn attempts by default (unless restricted by hardened/Atlas-node modifiers): The Arbiter of Divinity (Origins of Divinity apex), Arbiter of Ash (via Ancient/Weathered/Faded Crisis Fragments), Xesht (Breach via Genesis Tree), Olroth (Expedition), The King in the Mists / The Bodach (Ritual / Rite of the Nameless), Tangmazu, the Raven Trickster / Simulacrum (Delirium), and Abyss Lords (Amanamu, Kurgal, Ulaman).",
     "formula_expr": "AscendancyPoints = 8 max (4 sets of 2 via Sekhemas / Trial of Chaos)",
     "source_ref": "PoE2 Patch 0.3-0.5.5 Atlas & Pinnacle progression",
     "patch_verified": "0.5.5"
@@ -563,8 +563,8 @@
       "minimum modifier level"
     ],
     "poe1_or_stale_trap": "Ignoring Greater and Perfect currency tiers or guessing wrong minimum ilvl cutoffs across Magic vs Rare orbs.",
-    "poe2_live_rule": "PoE2 basic crafting orbs come in 3 strengths (Basic, Greater, Perfect) enforcing a Minimum Modifier Level floor on newly rolled tiers: (1) Transmutation & Augmentation: Greater = floor 55, Perfect = floor 70; (2) Regal, Exalted & Chaos: Greater = floor 35, Perfect = floor 50. Culling low-level tiers shrinks the denominator dramatically — unless your desired mod's highest tier is below the floor (or if no tier of a family meets the floor, check per-family eligibility).",
-    "formula_expr": "Floor(Transmute/Aug) = {1, 55, 70}; Floor(Regal/Exalt/Chaos) = {1, 35, 50}",
+    "poe2_live_rule": "PoE2 basic crafting orbs come in 3 strengths (Basic, Greater, Perfect) enforcing a Minimum Modifier Level floor on newly rolled tiers: (1) Transmutation & Augmentation: Greater = floor 44, Perfect = floor 70; (2) Regal, Exalted & Chaos: Greater = floor 35, Perfect = floor 50. Culling low-level tiers shrinks the denominator dramatically — unless your desired mod's highest tier is below the floor (if no tier of a family meets the floor, PoE2 keeps the family's highest eligible tier).",
+    "formula_expr": "Floor(Transmute/Aug) = {1, 44, 70}; Floor(Regal/Exalt/Chaos) = {1, 35, 50}",
     "source_ref": "RePoE base_items.min.json[Currency*2, Currency*3] & PoE2DB item data",
     "patch_verified": "0.5.5"
   },
@@ -783,8 +783,8 @@
       "leech resistance"
     ],
     "poe1_or_stale_trap": "Applying PoE1's complex 2%/sec per instance, 10% max leech cap, 20% total leech rate cap formulas.",
-    "poe2_live_rule": "In PoE2, each Hit with Leech recovers the leeched amount linearly over 1.0 second (modified by monster Leech Resistance), and hits dealing more than 40,000 total damage are treated as 40,000 damage for Leech calculations (EffectiveMaxDamageForLeech = 40000).",
-    "formula_expr": "LeechInstance = min(HitDamage, 40000) * LeechPct * (1 - MonsterLeechRes) over 1.0s",
+    "poe2_live_rule": "In PoE2, Leech operates as a single active instance per resource at a time (only the strongest leech buff applies; rapid hits do NOT stack multiple concurrent leech instances). Each leech instance recovers linearly over 1.0 second (reduced by monster Leech Resistance) with per-hit input capped at EffectiveMaxDamageForLeech = 40,000. Vaal Pact grants 50% more Life Leeched, 67% less Life Leech speed, Cannot Recover Life other than from Leech, and Leech effects are not removed when Unreserved Life is Filled (it does NOT grant Instant Leech).",
+    "formula_expr": "ActiveLeech = max_single_instance(min(HitDamage, 40000) * LeechPct * (1 - MonsterLeechRes)) over 1.0s",
     "source_ref": "RePoE keywords.min.json[EnergyShieldLeech] & PoB2 Data/Misc.lua",
     "patch_verified": "0.5.5"
   },
@@ -861,7 +861,7 @@
       "core destabiliser"
     ],
     "poe1_or_stale_trap": "Looking for PoE1 Locus of Corruption Altar rooms instead of PoE2's itemized Vaal Temple currencies.",
-    "poe2_live_rule": "Patch 0.4's Vaal Temple introduced itemized corruption currencies: Architect's Orb (double-corrupts an already Corrupted Equipment/Jewel or destroys it), Vaal Cultivation Orb (mutates up to 2 mods on a Vaal Unique or transforms another Unique into a Corrupted Unique), Orbs of Sacrifice (Yaomac/Kopec/Kamasa/Yugul — upgrade a Corruption Enchantment on Rare Weapon/Armour/Jewellery/Jewel while removing a random mod), Ancient Infuser (corrupts a Tablet), and Core Destabiliser (mutates a Soul Core).",
+    "poe2_live_rule": "Vaal Temple (with its own Atlas tree and empty-room anti-snake rules) uses itemized corruption currencies: Architect's Orb (double-corrupts an already Corrupted Equipment/Jewel or destroys it), Vaal Cultivation Orb (mutates up to 2 mods on a Vaal Unique or transforms another Unique into a Corrupted Unique), Orbs of Sacrifice (Yaomac/Kopec/Kamasa/Yugul — upgrade a Corruption Enchantment on Rare Weapon/Armour/Jewellery/Jewel while removing a random mod), Core Destabiliser (mutates a Soul Core), Ancient Infuser (corrupts a 4-mod Precursor Tablet), and 4 slot-typed Vaal Infusers (Vaal Armourer's Infuser for Armour, Vaal Blacksmith's Infuser for Martial Weapons, Vaal Arcanist's Infuser for Wands/Staves/Sceptres, and Vaal Catalysing Infuser for Jewellery) — all Infusers require items at >=20% quality to raise quality above cap with a chance to corrupt.",
     "formula_expr": "ArchitectsOrb: Corrupted Item -> Twice Corrupted | Destroyed",
     "source_ref": "RePoE base_items.min.json[CurrencyIncursion*]",
     "patch_verified": "0.5.5"
@@ -879,7 +879,7 @@
       "alva"
     ],
     "poe1_or_stale_trap": "Telling players to buy Orbs of Regret to respec their passive tree.",
-    "poe2_live_rule": "Orbs of Regret do NOT drop in PoE2! Passive Tree and Ascendancy respecs cost Gold (scaling from 15 Gold at level 1 up to ~10,129 Gold per point at high level; Atlas passive respec = 5,000 Gold). Non-tradable Gold also pays Alva's Currency Exchange fees, Asynchronous Instant Buyout trade fees, and NPC Gambling.",
+    "poe2_live_rule": "Orbs of Regret do NOT drop in PoE2! Character Passive Tree and Ascendancy respecs cost Gold (scaling from 15 Gold at level 1 up to ~10,129 Gold per point at high level). The Atlas Passive Tree has no respec — standard allocated Atlas passives are permanent/non-refundable (you can eventually allocate the entire tree), while designated multi-choice nodes toggle freely. Non-tradable Gold also pays Alva's Currency Exchange fees, Asynchronous Instant Buyout trade fees, and NPC Gambling.",
     "formula_expr": "PassiveRespecCurrency = Gold (NO Orbs of Regret)",
     "source_ref": "PoB2 v0.23.1 Data/Misc.lua goldRespecPrices & AtlasPassiveRespecCost",
     "patch_verified": "0.5.5"
@@ -948,21 +948,22 @@
   },
   {
     "slug": "trial_of_sekhemas_honour_relics_0_5",
-    "title": "Trial of the Sekhemas: Honour Pool (Life+ES), 75% Honour Resist Cap & Double Unique Relic Breakpoint",
+    "title": "Trial of the Sekhemas: Honour Pool (Life+ES+Runic Ward+MoM), 75% Honour Resist Cap & Double Unique Relic Breakpoint",
     "category": "atlas",
     "tags": [
       "sekhemas",
       "trial of the sekhemas",
       "honour",
       "honour resistance",
+      "runic ward",
       "djinn barya",
       "relic",
       "zarokh",
       "ascendancy"
     ],
-    "poe1_or_stale_trap": "Running 4-floor Trial of the Sekhemas without capping 75% Honour Resistance or stacking Player IIR instead of Relic Quantity for Zarokh.",
-    "poe2_live_rule": "Maximum Honour in Trial of the Sekhemas scales from your combined Life + Energy Shield pool (mitigated by Armour, Evasion, Block, and capped 75% Honour Resistance on Relics). Stacking >=120% increased Quantity of Relics dropped by Monsters on Relics pushes Zarokh, the Temporal into dropping double Unique Relics (hunting Against the Darkness and The Last Flame for Temporalis) alongside Day 1–3 Ascendancy carry income.",
-    "formula_expr": "HonourResCap = 75%; DoubleUniqueRelicTarget >= 120% Monster Relic Quantity",
+    "poe1_or_stale_trap": "Running 4-floor Trial of the Sekhemas without capping 75% Honour Resistance, ignoring Runic Ward's contribution to starting Honour, or stacking Player IIR instead of Relic Quantity for Zarokh.",
+    "poe2_live_rule": "Maximum Honour in Trial of the Sekhemas scales from your combined Life + Energy Shield + Runic Ward pool (+ Mana when Mind Over Matter is allocated), mitigated by Armour, Evasion, Block, and capped 75% Honour Resistance on Relics. Stacking >=120% increased Quantity of Relics dropped by Monsters on Relics pushes Zarokh, the Temporal into dropping double Unique Relics (hunting Against the Darkness and The Last Flame for Temporalis) alongside Day 1–3 Ascendancy carry income.",
+    "formula_expr": "BaseHonour = Life + ES + RunicWard (+ Mana if MoM); HonourResCap = 75%; DoubleUniqueRelic >= 120% Monster Relic Quantity",
     "source_ref": "PoE2 Trial of the Sekhemas Mechanics & Relic Formulas",
     "patch_verified": "0.5.5"
   },
@@ -1036,6 +1037,202 @@
     "poe2_live_rule": "In PoE2 0.5.5, Blood Mage's starting ascendancy node Sanguimancy is free (0 ascendancy points), granting 9 effective allocated ascendancy nodes at 8 ascendancy points (4 full major branches or 3 branches + extra utility).",
     "formula_expr": "BloodMageAllocatedNodes = 1 (Free Sanguimancy) + 8 Ascendancy Points = 9",
     "source_ref": "PoB2 TreeData/0_5/tree.lua[Blood Mage / Sanguimancy]",
+    "patch_verified": "0.5.5"
+  },
+  {
+    "slug": "minion_ailment_inflictor_scope_rule",
+    "title": "Minion-Applied Ailments Follow an Inflictor-Bound Scope Rule (Player Ailment Mods Do NOT Scale Minions)",
+    "category": "combat",
+    "tags": [
+      "minion",
+      "minions",
+      "ailment",
+      "ignite",
+      "shock",
+      "chill",
+      "freeze",
+      "bleed",
+      "poison",
+      "magnitude",
+      "scope"
+    ],
+    "poe1_or_stale_trap": "Equipping unqualified '+% increased Ignite/Shock/Ailment Magnitude', 'Ailments you inflict', or player passive-tree ailment notables expecting them to scale Ignite/Shock/Poison/Bleed inflicted by your minions.",
+    "poe2_live_rule": "In PoE2, ailment scaling is strictly inflictor-bound across all six ailments (Ignite, Chill, Shock, Freeze, Bleed, Poison) and all three axes (Magnitude, Duration, Chance to Inflict). Unqualified player mods and 'you inflict' mods grant 0% scaling to ailments inflicted by your minions. Only three explicit carve-outs cross the boundary: (1) explicit 'Minions have / Allies in your Presence have' modifiers, (2) 'you and allies' auras/buffs, and (3) support gems linked directly to the minion skill.",
+    "formula_expr": "MinionAilmentScale = MinionScopedMods + AllyAuraMods + LinkedSupports (PlayerUnqualifiedMods = 0)",
+    "source_ref": "PoE2 Minion Ailment Scope Rules & RePoE stat_translations",
+    "patch_verified": "0.5.5"
+  },
+  {
+    "slug": "minion_tag_scope_three_tier_taxonomy",
+    "title": "Three-Tier Minion Tag Scope Taxonomy (Skill-Tag vs Monster-Type vs Runtime Minion State)",
+    "category": "gems",
+    "tags": [
+      "minion",
+      "minions",
+      "undead",
+      "spectre",
+      "bind spectre",
+      "bones of ullr",
+      "scope",
+      "tags"
+    ],
+    "poe1_or_stale_trap": "Assuming every 'Undead Minion' modifier checks the same thing — e.g. assuming Bones of Ullr ignores Beast-tagged Spectres or that monster-type modifiers inherit from Bind Spectre's skill tag.",
+    "poe2_live_rule": "PoE2 minion-tag modifiers follow three distinct scope tiers determined strictly by wording shape: (1) Skill-Tag scope ('Skills which create [Tag] Minions', e.g. Bones of Ullr) checks the skill gem's tag — Bind Spectre carries the Undead/Reviving tag so even off-tag Beast/Construct spectres qualify; (2) Minion-Entity/Monster-Type scope ('[Tag] Minions have ...') checks the summoned minion's actual monster type tag; (3) Per-Minion runtime scope checks live summon state (e.g. Reviving/Companion/Active count).",
+    "formula_expr": "Scope(Mod) = SkillTag if 'Skills which create [Tag]' else EntityTag if '[Tag] Minions' else RuntimeState",
+    "source_ref": "PoE2 Bind Spectre & Bones of Ullr Scope Rules",
+    "patch_verified": "0.5.5"
+  },
+  {
+    "slug": "infernal_legion_mechanics",
+    "title": "Infernal Legion Support Mechanics (10% Max Life, Virtual-Hit Radiating Burn, Non-Stacking)",
+    "category": "gems",
+    "tags": [
+      "infernal legion",
+      "minion",
+      "ignite",
+      "support",
+      "burn",
+      "fire"
+    ],
+    "poe1_or_stale_trap": "Using outdated Infernal Legion numbers (20-30% minion max life, Infernal Legion III) or assuming multiple Infernal Legion minions stack their ignite DPS on one boss.",
+    "poe2_live_rule": "Infernal Legion I & II deal 10% of minion maximum life per second as Fire self-damage and radiate a per-second virtual hit that ignites enemies in a 1.5m (Tier I) or 2.0m (Tier II, which also grants +20% Fire Resistance) radius for base fire damage equal to 10% of minion maximum life. Infernal Legion III does not exist. The resulting Ignite does NOT stack across multiple minions — only the single highest-magnitude Ignite on an enemy deals damage at a time.",
+    "formula_expr": "InfernalLegion = 10% MinionMaxLife (I: 1.5m, II: 2.0m +20% FireRes; single highest Ignite applies)",
+    "source_ref": "PoB2 Data/Skills/sup_str.lua[SupportInfernalLegion]",
+    "patch_verified": "0.5.5"
+  },
+  {
+    "slug": "bleed_moving_exemption_and_compounding_ignite",
+    "title": "Player Bleed Moving Exemption & Default Non-Stacking vs Compounding Ignite",
+    "category": "ailment",
+    "tags": [
+      "bleed",
+      "bleeding",
+      "moving",
+      "ignite",
+      "compounding ignite",
+      "stacking",
+      "ailment"
+    ],
+    "poe1_or_stale_trap": "Assuming bleeding players take extra damage while moving, or assuming all Ignites stack by default (or never stack even on Compounding Ignite skills).",
+    "poe2_live_rule": "Two core PoE2 ailment rules: (1) Bleeding on players deals the same damage whether stationary or moving (bleeding monsters still take extra damage while moving). (2) Ignite does NOT stack by default — only the single highest-magnitude Ignite on a target deals damage (base 20% of igniting fire hit per second), while lower ignites remain queued. The explicit exception is Compounding Ignite (e.g. Flame Breath), which replaces the active Ignite with a single stronger Ignite scaled by compounding stacks.",
+    "formula_expr": "PlayerBleedMovingMult = 1.0x; DefaultIgniteStacks = 1 (highest only; Compounding Ignite scales single instance)",
+    "source_ref": "PoB2 Data/Misc.lua[no_extra_bleeding_damage_while_moving] & PoE2 Ailment Mechanics",
+    "patch_verified": "0.5.5"
+  },
+  {
+    "slug": "charges_zero_inherent_passive_bonus",
+    "title": "Frenzy, Power & Endurance Charges Grant ZERO Inherent Passive Stats in PoE2",
+    "category": "combat",
+    "tags": [
+      "charges",
+      "frenzy charge",
+      "power charge",
+      "endurance charge",
+      "charge regulation"
+    ],
+    "poe1_or_stale_trap": "Assuming holding Frenzy Charges passively grants attack/cast speed and 4% more damage, Power Charges grant crit chance, or Endurance Charges grant physical damage reduction and elemental resists like PoE1.",
+    "poe2_live_rule": "In PoE2, Frenzy, Power, and Endurance Charges grant ZERO inherent passive bonuses simply for being held (default max 3 each, 15s base duration). Charges exist strictly as consumable resources spent by skills, supports, or explicit passives/buffs (such as Charge Regulation, Falling Thunder, Barrage, or Charged Staff) to empower effects.",
+    "formula_expr": "InherentBonus(Frenzy | Power | Endurance) = 0 (resource-only unless explicitly converted by skill/buff)",
+    "source_ref": "RePoE2 keywords.min.json[FrenzyCharge, PowerCharge, EnduranceCharge]",
+    "patch_verified": "0.5.5"
+  },
+  {
+    "slug": "penetration_zero_floor_and_damage_taken_as",
+    "title": "Resistance Penetration Floors at 0% (Only Exposure/Curses Go Negative) & Damage Taken As Ordering",
+    "category": "combat",
+    "tags": [
+      "penetration",
+      "resistance",
+      "exposure",
+      "curse",
+      "damage taken as",
+      "mitigation"
+    ],
+    "poe1_or_stale_trap": "Stacking Elemental Penetration past an enemy's current resistance expecting negative resistance amplification like PoE1.",
+    "poe2_live_rule": "In PoE2, Resistance Penetration CANNOT reduce an enemy's resistance below 0% (it stops at 0% — excess Penetration beyond the target's post-curse/exposure resistance is wasted!). Only Resistance Reduction (Curses like Conductivity/Flammability/Hypothermia and Elemental Exposure) can push enemy resistances into negative values. On defense, 'Damage Taken as [Other Type]' shifts incoming hit damage ONCE before mitigation is calculated for the final taken type (never shifts twice).",
+    "formula_expr": "PostReduce = Res - Exposure - Curse; EffRes = max(0%, PostReduce - Penetration) if PostReduce > 0 else PostReduce",
+    "source_ref": "RePoE2 keywords.min.json[Penetration] & PoB2 CalcOffence.lua",
+    "patch_verified": "0.5.5"
+  },
+  {
+    "slug": "allies_in_presence_non_stacking",
+    "title": "'Allies in your Presence' Modifiers Do NOT Stack Across Party Members",
+    "category": "combat",
+    "tags": [
+      "presence",
+      "allies in your presence",
+      "sceptre",
+      "party",
+      "aura",
+      "grip of kulemak",
+      "leer cast"
+    ],
+    "poe1_or_stale_trap": "Stacking multiple party aura-bots with identical Sceptre or Grip of Kulemak 'Allies in your Presence' modifiers expecting them to sum together.",
+    "poe2_live_rule": "'Allies in your Presence' modifiers from items such as Sceptres and Grip of Kulemak do not stack across multiple party members (only the highest value applies; Leer Cast's 50% increased Damage line is the explicit exception).",
+    "formula_expr": "PartyPresenceBonus = max(PartyMembers[Mod]) (non-stacking, except Leer Cast)",
+    "source_ref": "PoE2 Party & Presence Mechanics",
+    "patch_verified": "0.5.5"
+  },
+  {
+    "slug": "runic_ward_and_kalguuran_skills",
+    "title": "Runic Ward 1-Life Defense Buffer & Attribute-Free Kalguuran Skills",
+    "category": "defence",
+    "tags": [
+      "runic ward",
+      "ward",
+      "kalguuran",
+      "runeforging",
+      "defence",
+      "honour",
+      "skills"
+    ],
+    "poe1_or_stale_trap": "Confusing Runic Ward with PoE1 Expedition Ward (a single-hit break shield) or Energy Shield (which absorbs damage before Life), or assuming Kalguuran skills require Str/Dex/Int or specific weapons.",
+    "poe2_live_rule": "Runic Ward (acquired via Runeforging on any Armour, including Uniques) activates at 1 Life — absorbing overflow damage before the final 1 Life is lost — and adds directly to starting Honour in Trial of the Sekhemas. Runic Ward is also the casting resource for the 25 Kalguuran skills and supports (e.g. Triskelion Cascade, Frostflame Nova, Hollow Shell, Repulsion), which are colourless and have ONLY level requirements (zero attribute or weapon-class requirements).",
+    "formula_expr": "HitAbsorptionOrder = ES -> Life (down to 1) -> RunicWard -> final 1 Life (also fuels Kalguuran skills & adds to Sekhema Honour)",
+    "source_ref": "PoB2 Modules/CalcDefence.lua & Data/Skills/other.lua",
+    "patch_verified": "0.5.5"
+  },
+  {
+    "slug": "breach_genesis_tree_hiveblood",
+    "title": "Breach Mechanics: Genesis-Tree-Only Catalysts, Hiveblood & Wombgifts",
+    "category": "atlas",
+    "tags": [
+      "breach",
+      "genesis tree",
+      "hiveblood",
+      "wombgift",
+      "catalyst",
+      "catalysts",
+      "necrotic catalyst",
+      "xesht"
+    ],
+    "poe1_or_stale_trap": "Expecting Breach monsters to drop Catalysts directly on the ground or farming Breach without spending Hiveblood + Wombgifts at the Monastery of the Keepers Genesis Tree.",
+    "poe2_live_rule": "Breach centers on the Monastery of the Keepers and the Genesis Tree: Catalysts do NOT drop from monsters — all jewellery and jewel Catalysts (including Necrotic Catalyst for Minion modifiers) are obtained solely from the Genesis Tree. Killing Breach monsters drops Hiveblood, Wombgifts, and Breachstone Splinters; feeding Hiveblood + Wombgifts into the Genesis Tree crafts Catalysts, 14 exclusive Breach Ring/Amulet/Belt base types, and Breachstones for Xesht.",
+    "formula_expr": "BreachDrops = {Hiveblood, Wombgifts, Splinters} -> GenesisTree -> {Catalysts, BreachJewellery, Breachstones}",
+    "source_ref": "PoE2 Breach & Genesis Tree Mechanics (poe2db.tw)",
+    "patch_verified": "0.5.5"
+  },
+  {
+    "slug": "endgame_expedition_delirium_ritual_rules",
+    "title": "Endgame Mechanics: Expedition (Kingsmarch & Verisium), 7-Wave Simulacrum & Ritual Uniques/Omens Only",
+    "category": "atlas",
+    "tags": [
+      "expedition",
+      "kingsmarch",
+      "rog",
+      "tujen",
+      "exotic coinage",
+      "delirium",
+      "simulacrum",
+      "trial of madness",
+      "loathsome mire",
+      "ritual",
+      "omens"
+    ],
+    "poe1_or_stale_trap": "Recommending Rog crafting, Tujen haggling, Exotic Coinage farming, 15-wave Simulacrum, or non-Unique/non-Omen Ritual rewards.",
+    "poe2_live_rule": "Core PoE2 endgame mechanic rules: (1) Expedition runs through Ruins of Kingsmarch ocean logbooks and Verisium Remnant Runeforging (Exotic Coinage, legacy artifacts, and Rog/Tujen vendor gambling do not exist); (2) Delirium Simulacrum is 7 waves (dropping the Delirium Pinnacle key), 100%-delirious Grand Mirror boss duplicates unlock Trial of Madness (scales 10%->200% delirious), and Loathsome Mire drops dual-instill Amulets with -1 prefix or -1 suffix; (3) Endgame Ritual altars offer ONLY Uniques or Omens (Rite of the Nameless chains 5 persistent Ritual maps toward the Ritual Pinnacle; top crafting Omens are Area Level 65+/80+ gated).",
+    "formula_expr": "Simulacrum = 7 waves; TrialOfMadness <= 200% Delirious; RitualRewards = {Uniques, Omens} only",
+    "source_ref": "PoE2 Endgame Mechanics (Expedition, Delirium, Ritual)",
     "patch_verified": "0.5.5"
   }
 ]

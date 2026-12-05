@@ -854,8 +854,11 @@ def default_curated_recipes() -> list[CraftRecipeSpec]:
                 ),
             ],
             notes=(
-                "Anti-trap: +2 All Spell Skills on Focus is req_lvl=41, so Greater/Perfect "
-                "Transmutation (floor 55/70) has 0.0% hit probability! Basic orbs hit cleanly."
+                "Family-exemption note: +2 All Spell Skills on Focus is req_lvl=41 (the top tier "
+                "of its family). Because PoE2's currency-floor exemption preserves a family's "
+                "highest eligible tier when no tier reaches the orb floor (44/70), Greater and "
+                "Perfect Transmutation actually cull +1 and low-tier junk to boost +2 hit odds, "
+                "while basic orbs remain the cheapest budget opener."
             ),
         ),
         # 11. HIGH BUDGET: Fractured Galvanic Wand 6-Mod Mirror-Tier

@@ -86,7 +86,7 @@ ENDGAME_BOSS_SPECS: tuple[dict[str, Any], ...] = (
         "variance": "medium",
         "tip": (
             "Low ticket cost with huge fixed-roll chase drops (Olroth's Resolve, Svalinn) "
-            "plus Verisium & Exotic Coinage side-loot."
+            "plus Verisium Remnant & Runeforging side-loot."
         ),
     },
     {
