@@ -142,8 +142,8 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
         execution_steps=(
             "Chain Expedition explosives onto Logbook chance, Runic Monster markers, and "
             "Verisium/Artifact chests (avoid immune-to-your-damage Remnants!).",
-            "Cash out Tujen for immediate liquid Exalted/Chaos/Divine currency and use Rog "
-            "to craft high-margin early Rare gear.",
+            "Convert Verisium Remnants at the Runeforging Anvil and run Ruins of Kingsmarch "
+            "ship expeditions (Exotic Coinage and Rog/Tujen gambling were retired in 0.5).",
             "Run Olroth's Saga Logbooks for Verisium Remnants, Lineage Gems, and boss "
             "uniques — or bulk-sell Logbooks on Day 1–2.",
         ),
@@ -238,11 +238,12 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
         creator_archetype="High-velocity zoom-mapper staple (Fubgun / Crouching Tuna / ksc小波)",
         execution_steps=(
             "Slot Breach Tablets in the Map Device on wide/open map layouts so "
-            "Breaches expand unimpeded.",
+            "Breaches expand unimpeded and drop Hiveblood, Wombgifts, and Splinters.",
             "Prioritize movement speed (1.40x+) and screen-wide AoE/Herald chain clears "
             "to open every Clasped Hand and Rare pack.",
-            "Bulk-sell top-priced live Catalysts and ilvl 82 Breach Rings to hideout "
-            "crafters; run or sell Breachstones based on live boss EV.",
+            "Spend Hiveblood + Wombgifts at the Monastery of the Keepers Genesis Tree "
+            "(the sole source of Catalysts and exclusive Breach jewellery bases in 0.5), "
+            "then bulk-sell top Catalysts, Breach Rings, or Breachstones.",
         ),
         recommended_commands=(
             "poe2 wiki regex --slot main --tablet-preset breach_juice",
@@ -284,7 +285,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
         creator_archetype="Day 1–7 guaranteed income + carries (poeguy007 / z3r0pointflux / 大白)",
         execution_steps=(
             "Cap 75% Honour Resistance first using cheap Amphora/Seal Relics; Honour "
-            "scales directly off your Life + ES pool.",
+            "scales directly off your Life + ES + Runic Ward pool (+ Mana with MoM).",
             "On Day 1–3, monetize 3rd/4th Ascendancy carries at Zarokh alongside "
             "Time-Lost Jewels and Royal/Arcanist chests.",
             "Scale to >=120% increased Quantity of Relics dropped by Monsters so Zarokh "
@@ -516,7 +517,12 @@ def recommend_farming_strategies(
             "chaos_immune": build_stats.chaos_immune,
             "item_rarity_pct": round(iir_pct, 1),
             "iir_band": iir_band,
-            "honour_pool_est": round(build_stats.life + build_stats.energy_shield, 1),
+            "honour_pool_est": round(
+                build_stats.life
+                + build_stats.energy_shield
+                + float(getattr(build_stats, "runic_ward", 0.0) or 0.0),
+                1,
+            ),
         }
 
     # Pass 1: Dynamically query live EconomyService category telemetry for every loop
@@ -669,12 +675,16 @@ def recommend_farming_strategies(
                     )
 
             if spec.honour_sensitive:
-                honour_est = build_stats.life + build_stats.energy_shield
+                honour_est = (
+                    build_stats.life
+                    + build_stats.energy_shield
+                    + float(getattr(build_stats, "runic_ward", 0.0) or 0.0)
+                )
                 if honour_est < 3500.0:
                     bf -= 15.0
                     build_warnings.append(
-                        f"Low base Life+ES ({honour_est:,.0f}) limits Sekhema Honour pool "
-                        "— cap 75% Honour Resist on Relics first."
+                        f"Low base Life+ES+Runic Ward ({honour_est:,.0f}) limits Sekhema "
+                        "Honour pool — cap 75% Honour Resist on Relics first."
                     )
 
             if spec.requires_negative_iir:

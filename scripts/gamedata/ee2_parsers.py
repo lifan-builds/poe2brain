@@ -34,10 +34,10 @@ HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 ORB_FLOORS: dict[str, tuple[str, str, int | None]] = {
     "Orb of Transmutation": ("orb", "normal->magic", 1),
-    "Greater Orb of Transmutation": ("orb", "normal->magic", 55),
+    "Greater Orb of Transmutation": ("orb", "normal->magic", 44),
     "Perfect Orb of Transmutation": ("orb", "normal->magic", 70),
     "Orb of Augmentation": ("orb", "magic->magic", 1),
-    "Greater Orb of Augmentation": ("orb", "magic->magic", 55),
+    "Greater Orb of Augmentation": ("orb", "magic->magic", 44),
     "Perfect Orb of Augmentation": ("orb", "magic->magic", 70),
     "Regal Orb": ("orb", "magic->rare", 1),
     "Greater Regal Orb": ("orb", "magic->rare", 35),
@@ -428,6 +428,20 @@ def build_mechanics_fact_rows(
     return mf_rows, fts_rows
 
 
+REMOVED_GEMS_IN_PATCH: frozenset[str] = frozenset(
+    {
+        "Bloodlust",
+        "Commandment",
+        "Infernal Legion III",
+        "Lasting Ground",
+        "Murderous Intent",
+        "Overextend",
+        "Shock Conduction II",
+        "Undermine",
+    }
+)
+
+
 def build_gem_rows(
     pob_gems: dict[str, dict[str, Any]],
     pob_skills: dict[str, dict[str, Any]],
@@ -437,6 +451,7 @@ def build_gem_rows(
     *,
     base_items_raw: dict[str, Any] | None = None,
     ee2_gem_icons: dict[str, tuple[str | None, str | None]] | None = None,
+    removed_gems: set[str] | frozenset[str] = REMOVED_GEMS_IN_PATCH,
 ) -> tuple[list[tuple], list[tuple[str, str, str, str, str]]]:
     all_gem_ids = sorted(set(pob_gems.keys()) | set(skill_gems_raw.keys()))
     gem_rows: list[tuple] = []
@@ -453,8 +468,12 @@ def build_gem_rows(
         name = (pg.get("name") or bitem.get("display_name") or "").strip()
         if not name or name.startswith("[DNT]") or "Playtest" in name:
             continue
-        is_live = 1 if (name in live_names or gid in pob_gems) else 0
-        if not is_live:
+        is_live = (
+            0
+            if name in removed_gems
+            else (1 if (name in live_names or gid in pob_gems) else 0)
+        )
+        if not is_live and name not in removed_gems:
             continue
 
         tags = pg.get("tags") or []
@@ -778,7 +797,12 @@ def build_mod_tier_rows(
                     fam_list = r["_families"]
                     internal_rank_asc = zero_idx + 1
                     display_tier = total_tiers - zero_idx
-                    req_lvl = int(r.get("level") or rmod.get("required_level") or 1)
+                    raw_lvl = r.get("level")
+                    if raw_lvl is None:
+                        raw_lvl = rmod.get("required_level")
+                    req_lvl = int(raw_lvl) if raw_lvl is not None else 1
+                    if mid == "EssenceBreach":
+                        req_lvl = 0
                     dc = r.get("drop_chance")
 
                     override_entry = mod_overrides.get(f"{slug}:{mid}") or mod_overrides.get(
@@ -925,7 +949,7 @@ def build_crafting_lever_rows(
                 boss_con = "amanamu"
             elif "Sovereign" in name:
                 boss_con = "ulaman"
-        elif "Jawbone" in name or "Rib" in name or "Collarbone" in name:
+        elif "Jawbone" in name or "Rib" in name or "Collarbone" in name or "Cranium" in name:
             cat = "bone"
             applies_to = "rare->desecrated_rare"
             if "Jawbone" in name:
@@ -942,6 +966,8 @@ def build_crafting_lever_rows(
                 ]
             elif "Collarbone" in name:
                 target_classes = ["Amulet", "Ring", "Belt"]
+            elif "Cranium" in name:
+                target_classes = ["Jewel"]
             if name.startswith("Gnawed"):
                 max_ilvl = 64
                 min_floor = 1

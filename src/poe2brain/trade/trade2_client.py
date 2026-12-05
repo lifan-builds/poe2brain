@@ -425,6 +425,24 @@ def summarize_price_check(
     resolved_url = trade_url or (build_trade_url(league, query_id) if query_id else None)
 
     valid_listings = [item for item in listings if item.price_exalted > 0]
+    warnings: list[str] = []
+    non_mirror_listings = [
+        item for item in valid_listings if item.price_currency.strip().lower() != "mirror"
+    ]
+    mirror_count = len(valid_listings) - len(non_mirror_listings)
+    if mirror_count > 0:
+        if non_mirror_listings:
+            warnings.append(
+                f"Excluded {mirror_count} Mirror-priced showcase/placeholder listing(s) "
+                "from price statistics."
+            )
+            valid_listings = non_mirror_listings
+        else:
+            warnings.append(
+                f"All {mirror_count} listing(s) are priced in Mirror of Kalandra "
+                "(possible showcase/mirror-service items — verify manually)."
+            )
+
     count_total = len(valid_listings)
     deduped, extra_by_account = deduplicate_listings_by_account(valid_listings)
     count_deduped = len(deduped)
@@ -432,7 +450,6 @@ def summarize_price_check(
     securable = [item for item in deduped if item.is_instant_buyout]
     whispers = [item for item in deduped if not item.is_instant_buyout]
 
-    warnings: list[str] = []
     for acct, extra_cnt in sorted(extra_by_account.items(), key=lambda kv: kv[1], reverse=True):
         if extra_cnt >= 2:
             warnings.append(

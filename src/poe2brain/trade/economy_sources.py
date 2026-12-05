@@ -1251,14 +1251,14 @@ def _build_league_snapshot(
     scout_items: Sequence[Mapping[str, Any]],
     ninja_payloads: Mapping[str, Mapping[str, Any]],
     ninja_item_payloads: Mapping[str, Mapping[str, Any]] | None = None,
+    scout_base_currency: str | None = None,
 ) -> _LeagueSnapshot:
-    ref_map: dict[str, float] = {"exalted": 1.0}
+    raw_ref_map: dict[str, float] = {}
     for r in scout_refs:
         api_id = str(r.get("ApiId") or "").strip().lower()
         rel_price = _positive_float(r.get("RelativePrice"))
         if api_id and rel_price is not None:
-            ref_map[api_id] = rel_price
-    ref_map["exalted"] = 1.0
+            raw_ref_map[api_id] = rel_price
 
     ninja_div_ex: float | None = None
     ninja_chaos_per_div: float | None = None
@@ -1271,6 +1271,24 @@ def _build_league_snapshot(
                 ninja_chaos_per_div = _positive_float(crates.get("chaos"))
                 if ninja_div_ex is not None:
                     break
+
+    # Detect non-Exalted poe2scout base currency (e.g., Chaos-denominated leagues such as 0.5
+    # Runes of Aldur where ReferenceCurrencies has chaos=1.0 and exalted<1.0).
+    declared_base = (scout_base_currency or "").strip().lower() or None
+    exalted_in_base = raw_ref_map.get("exalted")
+    base_to_exalted = 1.0
+    if declared_base and declared_base != "exalted":
+        if exalted_in_base is not None and exalted_in_base > 0:
+            base_to_exalted = 1.0 / exalted_in_base
+        elif declared_base == "chaos" and ninja_div_ex and ninja_chaos_per_div:
+            base_to_exalted = ninja_div_ex / ninja_chaos_per_div
+    elif declared_base is None and exalted_in_base is not None and 0 < exalted_in_base < 0.99:
+        base_to_exalted = 1.0 / exalted_in_base
+
+    ref_map: dict[str, float] = {"exalted": 1.0}
+    for api_id, rel_price in raw_ref_map.items():
+        ref_map[api_id] = rel_price * base_to_exalted
+    ref_map["exalted"] = 1.0
 
     quoted_divine = ref_map.get("divine") or ninja_div_ex
     quoted_chaos = ref_map.get("chaos")
@@ -1319,7 +1337,10 @@ def _build_league_snapshot(
             continue
         base_type = str(row.get("Type") or "").strip() or None
         scout_item_id = int(row["ItemId"]) if isinstance(row.get("ItemId"), int) else None
-        raw_price = _positive_float(row.get("CurrentPrice"))
+        raw_price_base = _positive_float(row.get("CurrentPrice"))
+        raw_price = (
+            raw_price_base * base_to_exalted if raw_price_base is not None else None
+        )
         is_reliquary_key = is_reliquary_key_item(name_val, category=category)
 
         if is_reliquary_key:

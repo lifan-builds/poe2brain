@@ -408,7 +408,7 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
         synergy_notes=(
             "Chain explosives onto Logbook chance, Runic Monster markers, and Verisium Remnants "
             "(never blow up a Remnant granting immunity to your build's primary damage type).",
-            "Irradiated (+1 Monster Level) lifts Logbook and Rog crafting base item levels.",
+            "Irradiated (+1 Monster Level) lifts Logbook and Expedition base item levels.",
         ),
     ),
     "ritual": _GoalPlanBlueprint(
@@ -625,7 +625,7 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
         slots=(
             _SlotBlueprint(
                 slug="Expedition_Tablet",
-                role="Rog Self-Craft Gear, Tujen Currency & Logbook Sustain",
+                role="Verisium Remnants, Runeforging & Logbook Sustain",
                 prefix_ids_by_budget=_PREFIX_SSF,
                 suffix_ids_by_budget={
                     "starter": (
@@ -674,8 +674,9 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
         fallback_slugs=("Overseer_Tablet", "Breach_Tablet", "Ritual_Tablet", "Temple_Tablet"),
         synergy_notes=(
             "Jado boosts versatile tablet drops and Lineage gems for self-found progression.",
-            "Combine Irradiated (+1 Monster Level) with Expedition (Rog) and Abyss (Desecrated "
-            "Currency) to self-source ilvl 82 crafting bases and deterministic modifiers.",
+            "Combine Irradiated (+1 Monster Level) with Expedition (Verisium Remnants) and "
+            "Abyss (Desecrated Currency) to self-source ilvl 82 crafting bases and deterministic "
+            "modifiers.",
         ),
     ),
 }

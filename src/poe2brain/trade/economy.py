@@ -189,7 +189,13 @@ class EconomyService:
 
     def list_leagues(self, *, force_refresh: bool = False) -> list[LeagueEconomySummary]:
         raw = self._cached_get(self._scout_url("/poe2/Leagues"), force_refresh=force_refresh)
-        return parse_scout_leagues(raw)
+        leagues = parse_scout_leagues(raw)
+        if not hasattr(self, "_scout_base_currencies"):
+            self._scout_base_currencies: dict[str, str] = {}
+        for lg in leagues:
+            if lg.base_currency:
+                self._scout_base_currencies[normalize_league_name(lg.id)] = lg.base_currency
+        return leagues
 
     def get_exchange_overview(
         self,
@@ -950,13 +956,17 @@ class EconomyService:
             force_refresh=force_refresh,
         )
 
-        snap = _build_league_snapshot(
-            league=league,
-            fetched_at=self._now_fn(),
-            scout_refs=scout_refs,
-            scout_items=scout_items,
-            ninja_payloads=ninja_payloads,
-            ninja_item_payloads=ninja_item_payloads,
-        )
+        scout_base = getattr(self, "_scout_base_currencies", {}).get(league)
+        build_kwargs: dict[str, Any] = {
+            "league": league,
+            "fetched_at": self._now_fn(),
+            "scout_refs": scout_refs,
+            "scout_items": scout_items,
+            "ninja_payloads": ninja_payloads,
+            "ninja_item_payloads": ninja_item_payloads,
+        }
+        if scout_base is not None:
+            build_kwargs["scout_base_currency"] = scout_base
+        snap = _build_league_snapshot(**build_kwargs)
         self._snapshots[league] = snap
         return snap

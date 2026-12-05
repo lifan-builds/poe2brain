@@ -218,6 +218,34 @@ class LeverEntry:
     description: str
 
 
+_CATALYST_TAG_ALIASES: dict[str, str] = {
+    "defence": "defences",
+    "defense": "defences",
+    "attributes": "attribute",
+    "resistances": "resistance",
+    "minions": "minion",
+}
+
+
+def normalize_catalyst_tag(catalyst_type: str | None) -> str | None:
+    """Normalize a clipboard catalyst type or raw tag to SQLite `mod_tags` naming."""
+    if not catalyst_type:
+        return None
+    raw = catalyst_type.strip().split()[0].lower()
+    return _CATALYST_TAG_ALIASES.get(raw, raw) if raw else None
+
+
+def catalyst_weight_multiplier(quality: int) -> float:
+    """Empirical PoE2 Omen of Catalysing Exaltation weight multiplier (~5.0x at 20%, ~7.4x at 40%).
+
+    Based on community/CoE2 empirical sampling (GGG does not publish the exact formula).
+    """
+    q = max(0, int(quality))
+    if q <= 0:
+        return 1.0
+    return 1.0 + 0.20 * min(q, 20) + 0.12 * max(0, q - 20)
+
+
 @dataclass(frozen=True, slots=True)
 class CraftingMod:
     mod_id: str
@@ -233,6 +261,7 @@ class CraftingMod:
     fractured: bool = False
     is_desecrated: bool = False
     is_abyss_mark: bool = False
+    is_unrevealed: bool = False
 
     @classmethod
     def from_entry(
@@ -241,6 +270,7 @@ class CraftingMod:
         *,
         fractured: bool = False,
         is_desecrated: bool | None = None,
+        is_unrevealed: bool = False,
     ) -> CraftingMod:
         desec = is_desecrated if is_desecrated is not None else (entry.source_pool == "desecrated")
         return cls(
@@ -260,6 +290,7 @@ class CraftingMod:
                 "Mark of the Abyssal Lord" in entry.stat_text
                 or entry.mod_id == MARK_OF_ABYSS_MOD_ID
             ),
+            is_unrevealed=is_unrevealed,
         )
 
 
@@ -1304,7 +1335,7 @@ class PoolCatalog:
                 )
             idx_pm += 1
 
-        cat_tag = item.catalyst_type.split()[0].lower() if item.catalyst_type else None
+        cat_tag = normalize_catalyst_tag(item.catalyst_type)
         return CraftingState(
             base=base,
             ilvl=ilvl,

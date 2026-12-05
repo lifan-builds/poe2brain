@@ -402,6 +402,7 @@ class TradeAdvisor:
             open_p = 0
             open_s = 0
             strong_mods = 0
+            is_clean_3t1 = False
             has_desecrated = any(m.domain == ModDomain.DESECRATED for m in item.mods)
             bone_family: str | None = None
 
@@ -425,6 +426,30 @@ class TradeAdvisor:
                     )
                     has_desecrated = st.has_desecrated
                     bone_family = _bone_family_for_base(st.base)
+                    explicit_item_mods = [
+                        m
+                        for m in item.mods
+                        if m.domain
+                        in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED)
+                    ]
+                    from poe2brain.trade.price_plan import _GEAR_FILLER_RE
+
+                    is_clean_3t1 = (
+                        item.rarity == ItemRarity.RARE
+                        and not item.corrupted
+                        and not item.mirrored
+                        and not item.sanctified
+                        and not item.fractured
+                        and not st.has_fractured
+                        and not st.has_desecrated
+                        and len(explicit_item_mods) == 3
+                        and len(st.mods) == 3
+                        and all(
+                            m.display_tier == 1 and not _GEAR_FILLER_RE.search(m.stat_text)
+                            for m in st.mods
+                        )
+                        and (open_p + open_s) >= 1
+                    )
                 except (KeyError, LookupError, ValueError):
                     pass
 
@@ -520,6 +545,18 @@ class TradeAdvisor:
                 rationale = (
                     f"{t_info} (ilvl {item.item_level or '?'}); "
                     "high variance between ID vs bulk sale."
+                )
+            elif is_clean_3t1:
+                bucket = "sell_instant"
+                open_desc = f"{open_p}P/{open_s}S open"
+                next_step = (
+                    f"Do NOT half-craft clean 3T1 ({open_desc}) — list as-is ({price_tag}) "
+                    "for endgame whittlers; blind Desecrate or Exalt slams pollute a clean "
+                    "3T1 base and destroy crafting-base value."
+                )
+                rationale = (
+                    f"Clean uncorrupted 3x T1 Rare {item.base_type} with {open_desc} and no "
+                    "fractured/desecrated lock; endgame crafters pay a premium for clean 3T1 bases."
                 )
             elif (
                 is_craftable_gear

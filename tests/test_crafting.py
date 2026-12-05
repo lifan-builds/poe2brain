@@ -521,13 +521,15 @@ def test_action_transition_kernel_parity_and_runtime_guardrails(
     robe = engine.resolve_base("Vile Robe")
     ring = engine.resolve_base("Amethyst Ring")
     jewel = engine.resolve_base("Ruby")
+    flask = engine.resolve_base("Ultimate Life Flask")
     rng = random.Random(2026)
 
     # 1. SQLite target_classes bone family & Bone x Base-Class mismatch rejection
     assert engine.bone_family_for_base(bow) == "Jawbone"
     assert engine.bone_family_for_base(robe) == "Rib"
     assert engine.bone_family_for_base(ring) == "Collarbone"
-    assert engine.bone_family_for_base(jewel) is None
+    assert engine.bone_family_for_base(jewel) == "Cranium"
+    assert engine.bone_family_for_base(flask) is None
 
     with pytest.raises(ValueError, match="Ancient Jawbone"):
         engine.evaluate_action(
@@ -541,9 +543,13 @@ def test_action_transition_kernel_parity_and_runtime_guardrails(
         engine.evaluate_action(
             CraftingState(base=ring, ilvl=60, rarity=ItemRarity.RARE), set(), "Gnawed Rib"
         )
-    with pytest.raises(ValueError, match="Equipment"):
+    with pytest.raises(ValueError, match="Preserved Cranium"):
         engine.evaluate_action(
             CraftingState(base=jewel, ilvl=82, rarity=ItemRarity.RARE), set(), "Preserved Jawbone"
+        )
+    with pytest.raises(ValueError, match="Equipment"):
+        engine.evaluate_action(
+            CraftingState(base=flask, ilvl=82, rarity=ItemRarity.RARE), set(), "Preserved Jawbone"
         )
 
     # 2. Patch 0.5 Orb of Alchemy works on Normal & Magic in evaluate_action + sample_transition
