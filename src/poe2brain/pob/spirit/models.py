@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Typed models and objective normalization for PoE2 0.5.5 Spirit reservation optimization."""
+"""Typed models and objective normalization for PoE2 Spirit reservation optimization."""
 
 from __future__ import annotations
 

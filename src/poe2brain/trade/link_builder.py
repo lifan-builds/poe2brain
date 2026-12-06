@@ -475,6 +475,72 @@ def list_trade_presets() -> list[TradePresetSummary]:
     ]
 
 
+_SHORTHAND_QUERY_ALIASES: dict[str, tuple[str, str]] = {
+    # (default_query_when_no_explicit_domain, explicit_domain_ref)
+    "fire res": ("#% to Fire Resistance", "#% to Fire Resistance"),
+    "fire resist": ("#% to Fire Resistance", "#% to Fire Resistance"),
+    "cold res": ("#% to Cold Resistance", "#% to Cold Resistance"),
+    "cold resist": ("#% to Cold Resistance", "#% to Cold Resistance"),
+    "light res": ("#% to Lightning Resistance", "#% to Lightning Resistance"),
+    "light resist": ("#% to Lightning Resistance", "#% to Lightning Resistance"),
+    "lightning res": ("#% to Lightning Resistance", "#% to Lightning Resistance"),
+    "lightning resist": ("#% to Lightning Resistance", "#% to Lightning Resistance"),
+    "chaos res": ("pseudo:+#% total to Chaos Resistance", "#% to Chaos Resistance"),
+    "chaos resist": ("pseudo:+#% total to Chaos Resistance", "#% to Chaos Resistance"),
+    "ele res": ("pseudo:+#% total Elemental Resistance", "#% to all Elemental Resistances"),
+    "ele resist": ("pseudo:+#% total Elemental Resistance", "#% to all Elemental Resistances"),
+    "all ele res": ("#% to all Elemental Resistances", "#% to all Elemental Resistances"),
+    "total ele res": ("pseudo:+#% total Elemental Resistance", "#% to all Elemental Resistances"),
+    "total res": ("pseudo:+#% total Resistance", "#% to all Elemental Resistances"),
+    "all res": ("pseudo:+#% total Elemental Resistance", "#% to all Elemental Resistances"),
+    "life": ("# to maximum Life", "# to maximum Life"),
+    "hp": ("# to maximum Life", "# to maximum Life"),
+    "max life": ("# to maximum Life", "# to maximum Life"),
+    "es": ("# to maximum Energy Shield", "# to maximum Energy Shield"),
+    "energy shield": ("# to maximum Energy Shield", "# to maximum Energy Shield"),
+    "ms": ("#% increased Movement Speed", "#% increased Movement Speed"),
+    "move speed": ("#% increased Movement Speed", "#% increased Movement Speed"),
+    "movement speed": ("#% increased Movement Speed", "#% increased Movement Speed"),
+    "spirit": ("spirit", "# to Spirit"),
+    "as": ("#% increased Attack Speed", "#% increased Attack Speed"),
+    "ias": ("#% increased Attack Speed", "#% increased Attack Speed"),
+    "atk speed": ("#% increased Attack Speed", "#% increased Attack Speed"),
+    "att speed": ("#% increased Attack Speed", "#% increased Attack Speed"),
+    "attack speed": ("#% increased Attack Speed", "#% increased Attack Speed"),
+    "cs": ("#% increased Cast Speed", "#% increased Cast Speed"),
+    "cast speed": ("#% increased Cast Speed", "#% increased Cast Speed"),
+    "crit": ("#% increased Critical Hit Chance", "#% increased Critical Hit Chance"),
+    "crit chance": ("#% increased Critical Hit Chance", "#% increased Critical Hit Chance"),
+    "crit multi": ("#% increased Critical Damage Bonus", "#% increased Critical Damage Bonus"),
+    "crit dmg": ("#% increased Critical Damage Bonus", "#% increased Critical Damage Bonus"),
+    "crit damage": ("#% increased Critical Damage Bonus", "#% increased Critical Damage Bonus"),
+    "pdps": ("pdps", "pdps"),
+    "edps": ("edps", "edps"),
+    "dps": ("dps", "dps"),
+}
+
+
+def _normalize_shorthand_query(query: str) -> str:
+    """Expand common PoE2 trade stat shorthands while preserving explicit domain prefixes."""
+    raw = query.strip()
+    if not raw:
+        return raw
+    explicit_dom: str | None = None
+    work = raw
+    dm = _DOMAIN_PREFIX_RE.match(raw)
+    if dm:
+        explicit_dom = dm.group("dom").lower()
+        work = dm.group("rest").strip()
+    key = re.sub(r"\s+", " ", work.lower()).lstrip("+")
+    mapped = _SHORTHAND_QUERY_ALIASES.get(key)
+    if mapped is None:
+        return raw
+    default_q, explicit_ref = mapped
+    if explicit_dom is not None:
+        return f"{explicit_dom}:{explicit_ref}"
+    return default_q
+
+
 def search_trade_stats(
     query: str,
     *,
@@ -485,7 +551,7 @@ def search_trade_stats(
 ) -> list[TradeStatSearchHit]:
     """Search official PoE2 Trade2 stat IDs (including option values and equipment filters)."""
     cands = resolve_natural_stat(
-        query,
+        _normalize_shorthand_query(query),
         domain=domain,
         category=category,
         limit=max(1, min(limit, 30)),
@@ -822,8 +888,9 @@ def _resolve_spec_to_candidate(
     warnings: list[str],
 ) -> tuple[NaturalStatCandidate, float | None, float | None, str | None]:
     dom = spec.domain or "explicit"
+    normalized_query = _normalize_shorthand_query(spec.query)
     cands = resolve_natural_stat(
-        spec.query,
+        normalized_query,
         domain=dom,
         category=trade_cat,
         limit=3,
@@ -1824,6 +1891,210 @@ def build_trade_link(
     )
 
 
+def build_weighted_sum_trade_query(
+    slot: str | None,
+    stat_weights: Mapping[str, float] | Sequence[Any],
+    *,
+    min_sum: float | None = None,
+    max_sum: float | None = None,
+    max_price_exalted: float | None = None,
+    league: str = DEFAULT_LEAGUE,
+    status: str = "securable",
+    sort: str | Mapping[str, str] = "price_asc",
+    rarity: str | None = None,
+    min_rune_sockets: int | None = None,
+    min_ilvl: int | None = None,
+    extra_filters: Mapping[str, Any] | None = None,
+    max_stats: int = 35,
+    bundle: EE2Bundle | None = None,
+) -> dict[str, Any]:
+    """Build a valid PoE2 Trade2 `"type": "weight"` weighted-sum query and clickable URL.
+
+    Accepts `stat_weights` as:
+    - `Mapping[str, float]` (`stat_id` or natural/shorthand stat name -> weight),
+    - `Sequence[StatWeightEntry]` (`.stat_id`, `.weight`, optional `.roll_min`/`.roll_max`),
+    - `Sequence[Mapping[str, Any]]` (`{"stat_id"|"id"|"stat": ..., "weight": ...}`), or
+    - `Sequence[tuple[str, float]]` / `Sequence[str]` (`"fire res*1.5"`).
+
+    Defaults to `sort: {"price": "asc"}` and `status: {"option": "securable"}`.
+    Returns a dict containing `"query"`, `"sort"`, `"trade_url"`, `"prefilled_url"`,
+    `"league"`, `"category"`, `"min_sum"`, and `"filter_count"`.
+    """
+    if bundle is None:
+        bundle = get_default_bundle()
+
+    resolved_league = normalize_league_name(league)
+    status_norm = status.strip().lower()
+    if status_norm not in VALID_STATUS_OPTIONS:
+        raise ValueError(
+            f"Invalid status {status!r}; expected one of {sorted(VALID_STATUS_OPTIONS)}"
+        )
+
+    trade_cat = resolve_slot_or_category(slot)
+    filters_block: dict[str, Any] = {}
+    if extra_filters:
+        for grp_k, grp_v in extra_filters.items():
+            if isinstance(grp_v, Mapping):
+                inner = grp_v.get("filters") if "filters" in grp_v else grp_v
+                if isinstance(inner, Mapping):
+                    filters_block[str(grp_k)] = {"filters": dict(inner)}
+
+    if trade_cat:
+        _set_option(filters_block, "type_filters", "category", trade_cat)
+    if rarity is not None:
+        rar_norm = _RARITY_ALIASES.get(rarity.strip().lower(), rarity.strip().lower())
+        if rar_norm not in VALID_RARITY_OPTIONS:
+            raise ValueError(
+                f"Invalid rarity {rarity!r}; expected one of {sorted(VALID_RARITY_OPTIONS)}"
+            )
+        _set_option(filters_block, "type_filters", "rarity", rar_norm)
+    if min_ilvl is not None and min_ilvl > 0:
+        _set_range(filters_block, "type_filters", "ilvl", int(min_ilvl), None)
+    if min_rune_sockets is not None and min_rune_sockets > 0:
+        _set_range(
+            filters_block,
+            "equipment_filters",
+            "total_augment_sockets",
+            int(min_rune_sockets),
+            None,
+        )
+    if max_price_exalted is not None and max_price_exalted > 0:
+        max_p = (
+            int(max_price_exalted)
+            if float(max_price_exalted).is_integer()
+            else round(float(max_price_exalted), 2)
+        )
+        filters_block.setdefault("trade_filters", {"filters": {}})["filters"]["price"] = {
+            "max": max_p
+        }
+
+    # Normalize heterogeneous stat_weights inputs into (raw_key, weight, roll_min, roll_max)
+    raw_entries: list[tuple[str, float, float | None, float | None]] = []
+    if isinstance(stat_weights, Mapping):
+        for k, v in stat_weights.items():
+            w = float(v)
+            if math.isfinite(w) and w > 0:
+                raw_entries.append((str(k), w, None, None))
+    else:
+        for item in stat_weights:
+            if hasattr(item, "stat_id") and hasattr(item, "weight"):
+                w = float(item.weight)
+                if math.isfinite(w) and w > 0:
+                    raw_entries.append(
+                        (
+                            str(item.stat_id),
+                            w,
+                            getattr(item, "roll_min", None),
+                            getattr(item, "roll_max", None),
+                        )
+                    )
+            elif isinstance(item, Mapping):
+                key = str(item.get("stat_id") or item.get("id") or item.get("stat") or "").strip()
+                w = float(item.get("weight", 0.0))
+                if key and math.isfinite(w) and w > 0:
+                    r_min = float(item["roll_min"]) if item.get("roll_min") is not None else None
+                    r_max = float(item["roll_max"]) if item.get("roll_max") is not None else None
+                    raw_entries.append((key, w, r_min, r_max))
+            elif isinstance(item, tuple) and len(item) >= 2:
+                w = float(item[1])
+                if math.isfinite(w) and w > 0:
+                    raw_entries.append((str(item[0]), w, None, None))
+            elif isinstance(item, str) and item.strip():
+                spec = _parse_stat_spec(item, expect_weight=True)
+                w = float(spec.weight if spec.weight is not None else 1.0)
+                if math.isfinite(w) and w > 0:
+                    raw_entries.append((spec.query, w, None, None))
+
+    weight_filters: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    calibrated_contributions: list[float] = []
+    cap = max(1, min(int(max_stats), 35))
+    warnings: list[str] = []
+
+    for raw_key, w_val, r_min, r_max in raw_entries:
+        if len(weight_filters) >= cap:
+            break
+        spec = _ParsedStatSpec(raw=f"{raw_key}*{w_val}", query=raw_key, weight=w_val)
+        try:
+            best, _min_v, _max_v, _tier = _resolve_spec_to_candidate(
+                spec, trade_cat=trade_cat, bundle=bundle, warnings=warnings
+            )
+        except ValueError:
+            continue
+        if best.equipment_filter_key:
+            continue
+        added_any = False
+        for tid in best.trade_ids:
+            if tid not in seen_ids and len(weight_filters) < cap:
+                seen_ids.add(tid)
+                weight_filters.append(
+                    _format_trade2_stat_entry(
+                        tid,
+                        weight=w_val,
+                        option_val=best.option_value,
+                    )
+                )
+                added_any = True
+        if added_any and r_min is not None and r_max is not None and r_max > 0:
+            mid_roll = float(r_min) + 0.5 * max(0.0, float(r_max) - float(r_min))
+            if mid_roll > 0:
+                calibrated_contributions.append(w_val * mid_roll)
+
+    resolved_min_sum: float | None = None
+    if min_sum is not None:
+        resolved_min_sum = round(float(min_sum), 2)
+    elif calibrated_contributions:
+        calibrated_contributions.sort(reverse=True)
+        # Calibrate to ~2 mid-tier matching affixes so realistic upgrades pass the sum gate.
+        top_k = calibrated_contributions[: min(2, len(calibrated_contributions))]
+        resolved_min_sum = round(sum(top_k), 2)
+
+    w_grp: dict[str, Any] = {"type": "weight", "filters": weight_filters}
+    w_bounds: dict[str, Any] = {}
+    if resolved_min_sum is not None and resolved_min_sum > 0:
+        w_bounds["min"] = (
+            int(resolved_min_sum)
+            if float(resolved_min_sum).is_integer()
+            else resolved_min_sum
+        )
+    if max_sum is not None:
+        w_bounds["max"] = int(max_sum) if float(max_sum).is_integer() else round(float(max_sum), 2)
+    if w_bounds:
+        w_grp["value"] = w_bounds
+
+    if isinstance(sort, Mapping):
+        resolved_sort = {str(k): str(v) for k, v in sort.items()}
+    else:
+        s_key = str(sort).strip().lower()
+        if s_key in SORT_PRESETS:
+            resolved_sort = dict(SORT_PRESETS[s_key])
+        else:
+            raise ValueError(
+                f"Unknown sort {sort!r}; expected one of {sorted(SORT_PRESETS)} or a dict."
+            )
+
+    inner_query: dict[str, Any] = {
+        "status": {"option": status_norm},
+        "stats": [w_grp] if weight_filters else [],
+    }
+    if filters_block:
+        inner_query["filters"] = filters_block
+
+    trade_payload: dict[str, Any] = {"query": inner_query, "sort": resolved_sort}
+    prefilled_url = build_prefilled_trade_url(resolved_league, trade_payload)
+
+    return {
+        "query": inner_query,
+        "sort": resolved_sort,
+        "trade_url": prefilled_url,
+        "prefilled_url": prefilled_url,
+        "league": resolved_league,
+        "category": trade_cat,
+        "min_sum": resolved_min_sum,
+        "filter_count": len(weight_filters),
+    }
+
+
 __all__ = [
     "GGG_TRADE2_EXCHANGE_WEB_BASE_URL",
     "ResolvedStatFilter",
@@ -1837,6 +2108,7 @@ __all__ = [
     "build_exchange_trade_url",
     "build_prefilled_trade_url",
     "build_trade_link",
+    "build_weighted_sum_trade_query",
     "list_trade_presets",
     "search_trade_stats",
 ]

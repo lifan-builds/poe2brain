@@ -71,6 +71,9 @@ from poe2brain.pob.optimizer import (
     _rewrite_item_runes as _rewrite_item_runes,
 )
 from poe2brain.pob.optimizer import (
+    build_trade2_weighted_filter as _build_trade2_weighted_filter,
+)
+from poe2brain.pob.optimizer import (
     diff_passive_nodes as _diff_passive_nodes,
 )
 from poe2brain.pob.optimizer import (
@@ -130,13 +133,13 @@ from poe2brain.pob.tree_ops import (
     solve_steiner_tree as _solve_steiner_tree,
 )
 from poe2brain.pob.upgrades import (
-    ASCENDANCY_RESPEC_MULTIPLIER_0_5_5 as ASCENDANCY_RESPEC_MULTIPLIER_0_5_5,
+    ASCENDANCY_RESPEC_MULTIPLIER as ASCENDANCY_RESPEC_MULTIPLIER,
 )
 from poe2brain.pob.upgrades import (
-    ATLAS_PASSIVE_RESPEC_GOLD_0_5_5 as ATLAS_PASSIVE_RESPEC_GOLD_0_5_5,
+    ATLAS_PASSIVE_RESPEC_GOLD as ATLAS_PASSIVE_RESPEC_GOLD,
 )
 from poe2brain.pob.upgrades import (
-    GOLD_RESPEC_PRICES_0_5_5 as GOLD_RESPEC_PRICES_0_5_5,
+    GOLD_RESPEC_PRICES as GOLD_RESPEC_PRICES,
 )
 from poe2brain.pob.upgrades import (
     LiveSlotUpgradeReport as LiveSlotUpgradeReport,
@@ -241,6 +244,7 @@ class BuildService:
             http_client=self.http_client, economy=self._economy_service
         )
         self._scoped_dewatered_stats: dict[str, BuildStats] | None = None
+        self._in_live_slot_upgrades: bool = False
 
     def close(self) -> None:
         if self._owns_bridge:
@@ -494,8 +498,15 @@ class BuildService:
             if _POBBIN_URL_RE.match(raw_str):
                 text = self._fetch_pobbin_code(raw_str)
             elif raw_str.lower().startswith(("https://", "http://")):
-                text, char_name = self._fetch_remote_poe2_build_xml(raw_str)
-                inferred_name = inferred_name or char_name
+                from poe2brain.pob.guide_importers import import_guide_url, is_supported_guide_url
+
+                if is_supported_guide_url(raw_str):
+                    guide_res = import_guide_url(raw_str, http_client=self.http_client)
+                    text = guide_res.pob_xml
+                    inferred_name = inferred_name or guide_res.build_name
+                else:
+                    text, char_name = self._fetch_remote_poe2_build_xml(raw_str)
+                    inferred_name = inferred_name or char_name
             elif (p := build_input_file(raw_str)) is not None:
                 text = p.read_text(encoding="utf-8")
                 inferred_name = inferred_name or p.stem
@@ -743,7 +754,7 @@ class BuildService:
         dewater: bool = False,
     ) -> BuildSlotComparison:
         """Compare two loaded PoB2 slots (e.g. early league vs current) across stats, gear,
-        skills/supports, passives/keystones, and exact PoE2 0.5.5 Gold respec cost.
+        skills/supports, passives/keystones, and exact PoE2 Gold respec cost.
         """
         return _compare_slots(self, slot_a, slot_b, dewater=dewater)
 
@@ -959,7 +970,7 @@ class BuildService:
         min_rune_sockets: int = 0,
         top_n: int = 35,
     ) -> SlotStatWeights:
-        return _compute_slot_trade_weights(
+        result = _compute_slot_trade_weights(
             self,
             slot_name,
             build_slot=build_slot,
@@ -970,6 +981,15 @@ class BuildService:
             min_rune_sockets=min_rune_sockets,
             top_n=top_n,
         )
+        if not self._in_live_slot_upgrades:
+            weighted = _build_trade2_weighted_filter(
+                result,
+                league=league,
+                securable_only=securable_only,
+            )
+            if weighted:
+                result.trade2_weighted_filter = weighted
+        return result
 
     def _resolve_currency_to_exalted(
         self, currency: str, amount: float, league: str
@@ -996,22 +1016,27 @@ class BuildService:
         normalize_craft_topoff: bool = True,
         pob_lock: Any | None = None,
     ) -> LiveSlotUpgradeReport:
-        return _find_live_slot_upgrades(
-            self,
-            slot_name,
-            build_slot=build_slot,
-            metric=metric,
-            league=league,
-            max_price_exalted=max_price_exalted,
-            min_spirit=min_spirit,
-            stat_filters=stat_filters,
-            securable_only=securable_only,
-            min_rune_sockets=min_rune_sockets,
-            candidate_limit=candidate_limit,
-            sort_by_value=sort_by_value,
-            normalize_craft_topoff=normalize_craft_topoff,
-            pob_lock=pob_lock,
-        )
+        prev_flag = self._in_live_slot_upgrades
+        self._in_live_slot_upgrades = True
+        try:
+            return _find_live_slot_upgrades(
+                self,
+                slot_name,
+                build_slot=build_slot,
+                metric=metric,
+                league=league,
+                max_price_exalted=max_price_exalted,
+                min_spirit=min_spirit,
+                stat_filters=stat_filters,
+                securable_only=securable_only,
+                min_rune_sockets=min_rune_sockets,
+                candidate_limit=candidate_limit,
+                sort_by_value=sort_by_value,
+                normalize_craft_topoff=normalize_craft_topoff,
+                pob_lock=pob_lock,
+            )
+        finally:
+            self._in_live_slot_upgrades = prev_flag
 
     def explain_calc(
         self,
@@ -1046,7 +1071,7 @@ class BuildService:
         exclude_lineage_conflicts: bool = False,
         top_n: int = 15,
     ) -> SupportGemRankingReport:
-        """Rank every compatible PoE2 0.5.5 Support Gem (Tier I-III + Lineage) for `group_index`,
+        """Rank every compatible PoE2 Support Gem (Tier I-III + Lineage) for `group_index`,
         returning DPS/EHP deltas alongside Mana sustain, Spirit reservation, and Lineage conflicts.
         """
         return _rank_support_gems(

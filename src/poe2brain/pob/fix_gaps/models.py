@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Typed models for PoE2 0.5.5 resistance and attribute gap repair."""
+"""Typed models for PoE2 resistance and attribute gap repair."""
 
 from __future__ import annotations
 

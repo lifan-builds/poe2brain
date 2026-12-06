@@ -89,7 +89,7 @@ __all__ = [
 
 
 class ArbitrageScanner:
-    """Executable PoE2 Currency Exchange & Conversion Arbitrage Scanner (Patch 0.5.5).
+    """Executable PoE2 Currency Exchange & Conversion Arbitrage Scanner.
 
     Fixes the core flaws of naive `poe2scout` vs `poe.ninja` spread comparisons:
     1. Strips numeraire index lag (`scout_divine_exalted` vs `ninja_divine_exalted`) before
@@ -99,8 +99,8 @@ class ArbitrageScanner:
     3. Accounts for Alva's per-unit Currency Exchange Gold tax (`gold_per_cycle_est` and
        `profit_ex_per_10k_gold`) so high-unit Exalted/Splinter churn is penalized accurately
        relative to low-unit Divine/Chaos/Omen/Key legs.
-    4. Evaluates verified Patch 0.5.5 deterministic & weighted-EV conversions against
-       `data/poe2_0.5.5.sqlite` (`base_items`, `augments`, `runeforge_recipes`) and
+    4. Evaluates verified PoE2 deterministic & weighted-EV conversions against
+       `data/poe2.sqlite` (`base_items`, `augments`, `runeforge_recipes`) and
        `data/ee2/ee2_remnants.json` while blocking impossible or legacy traps.
     """
 

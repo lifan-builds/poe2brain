@@ -14,6 +14,7 @@ from poe2brain.config import (
     GGG_TRADE2_WEB_BASE_URL,
     GameRealm,
     get_game_realm,
+    normalize_league_name,
     require_international,
 )
 from poe2brain.models.builds import (
@@ -29,6 +30,7 @@ from poe2brain.models.builds import (
     RuneOptimizationReport,
     RuneSocketRecommendation,
     SlotRuneCandidate,
+    SlotStatWeights,
     SupportGemCandidate,
     SupportGemRankingReport,
 )
@@ -971,7 +973,7 @@ def rank_support_gems(
     exclude_lineage_conflicts: bool = False,
     top_n: int = 15,
 ) -> SupportGemRankingReport:
-    """Rank every compatible PoE2 0.5.5 Support Gem (Tier I-III + Lineage) for `group_index`,
+    """Rank every compatible PoE2 Support Gem (Tier I-III + Lineage) for `group_index`,
     returning DPS/EHP deltas alongside Mana sustain, Spirit reservation, and Lineage conflicts.
     """
     norm_group_index = (
@@ -2073,7 +2075,7 @@ def optimize_rune_sockets(
             "roll or Artificer's Orb sockets on un-socketed gear."
         )
     notes.append(
-        "In PoE2 0.5.5, standard Runes & Soul Cores can be freely overwritten in sockets; "
+        "In PoE2, standard Runes & Soul Cores can be freely overwritten in sockets; "
         "Masterwork / Bonded runes require Shaman Bonded or Verisium Anvil planning."
     )
 
@@ -2106,3 +2108,117 @@ def optimize_rune_sockets(
         pob_verified_resists_after=res_after,
         notes=notes,
     )
+
+
+def build_trade2_weighted_filter(
+    slot_weights: SlotStatWeights,
+    *,
+    league: str = DEFAULT_LEAGUE,
+    securable_only: bool = True,
+    max_weighted_stats: int = 10,
+) -> dict[str, Any]:
+    """Compile a real PoE2 Trade2 `type: "weight"` weighted-sum query and clickable `trade_url`.
+
+    Preserves slot/type/trade/equipment/req filters from PoB2 while replacing the broken
+    flat `type: "count"` / `sort: price desc` payload with normalized marginal weights,
+    a calibrated minimum weighted-sum threshold, `sort: {"price": "asc"}`,
+    `status: {"option": "securable"}`, and a prefilled `trade_url`.
+    """
+    from copy import deepcopy
+    from urllib.parse import quote as url_quote
+
+    existing = slot_weights.trade2_weighted_filter
+    raw_query = (
+        existing.get("query")
+        if isinstance(existing, Mapping) and isinstance(existing.get("query"), Mapping)
+        else None
+    )
+    if raw_query is None and not slot_weights.weights:
+        return {}
+
+    raw_filters = (
+        dict(raw_query.get("filters") or {})
+        if isinstance(raw_query, Mapping) and isinstance(raw_query.get("filters"), Mapping)
+        else {}
+    )
+    clean_filters = {
+        k: deepcopy(v)
+        for k, v in raw_filters.items()
+        if k in ("type_filters", "trade_filters", "equipment_filters", "req_filters")
+    }
+
+    positive_entries = []
+    seen_ids: set[str] = set()
+    for entry in slot_weights.weights:
+        if entry.weight <= 0 or not entry.stat_id or entry.stat_id in seen_ids:
+            continue
+        seen_ids.add(entry.stat_id)
+        positive_entries.append(entry)
+        if len(positive_entries) >= max(1, max_weighted_stats):
+            break
+
+    weight_filters: list[dict[str, Any]] = []
+    calibrated_min_sum = 0.0
+    if positive_entries:
+        mid_rolls: list[float] = []
+        raw_contribs: list[float] = []
+        for entry in positive_entries:
+            if (
+                entry.roll_min is not None
+                and entry.roll_max is not None
+                and float(entry.roll_max) > 0.0
+            ):
+                mid = (max(0.0, float(entry.roll_min)) + float(entry.roll_max)) / 2.0
+            else:
+                mid = 1.0
+            mid_rolls.append(mid)
+            raw_contribs.append(float(entry.weight) * mid)
+
+        top_contrib = max(raw_contribs)
+        scale = (100.0 / top_contrib) if top_contrib > 0.0 else 1.0
+
+        scaled_contribs: list[float] = []
+        for entry, mid in zip(positive_entries, mid_rolls, strict=True):
+            norm_w = max(0.001, round(float(entry.weight) * scale, 3))
+            weight_filters.append({"id": entry.stat_id, "value": {"weight": norm_w}})
+            scaled_contribs.append(norm_w * mid)
+
+        ordered_contribs = sorted(scaled_contribs, reverse=True)
+        if len(ordered_contribs) >= 3:
+            calibrated_min_sum = round(
+                min(sum(ordered_contribs[:3]) * 0.55, ordered_contribs[0] * 1.45), 1
+            )
+        elif len(ordered_contribs) == 2:
+            calibrated_min_sum = round(sum(ordered_contribs[:2]) * 0.55, 1)
+        else:
+            calibrated_min_sum = round(ordered_contribs[0] * 0.65, 1)
+        calibrated_min_sum = max(1.0, calibrated_min_sum)
+
+    status_option = "securable" if securable_only else "available"
+    trade2_body: dict[str, Any] = {
+        "query": {
+            "status": {"option": status_option},
+            "filters": clean_filters,
+            "stats": (
+                [
+                    {
+                        "type": "weight",
+                        "value": {"min": calibrated_min_sum},
+                        "filters": weight_filters,
+                    }
+                ]
+                if weight_filters
+                else []
+            ),
+        },
+        "sort": {"price": "asc"},
+    }
+    norm_league = normalize_league_name(league)
+    enc_league = url_quote(norm_league, safe="")
+    q_encoded = url_quote(json.dumps(trade2_body, separators=(",", ":")), safe="")
+    trade_url = f"{GGG_TRADE2_WEB_BASE_URL}/{enc_league}?q={q_encoded}"
+
+    return {
+        **trade2_body,
+        "trade_url": trade_url,
+    }

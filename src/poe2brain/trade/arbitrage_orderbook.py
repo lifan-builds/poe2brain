@@ -193,7 +193,7 @@ def _load_alva_gold_fees() -> dict[str, int]:
 
 
 def estimate_alva_gold_per_unit(slug: str, unit_exalted: float = 1.0) -> int:
-    """Return Alva's Currency Exchange Gold fee per RECEIVED unit in PoE2 0.5.5.
+    """Return Alva's Currency Exchange Gold fee per RECEIVED unit in PoE2.
 
     In PoE2, Alva charges Gold strictly on the item you RECEIVE (left-side / bought item),
     multiplied by the received quantity (`received_qty * gold_per_unit(received_slug)`).

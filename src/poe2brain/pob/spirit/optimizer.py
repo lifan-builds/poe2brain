@@ -199,7 +199,7 @@ def _build_spirit_gain_ways(
     unselected_quests: Sequence[QuestRewardStatus],
     archetype: Mapping[str, bool],
 ) -> list[str]:
-    """Return verified PoE2 0.5.5 ways to gain `+needed` Spirit."""
+    """Return verified PoE2 ways to gain `+needed` Spirit."""
     ways: list[str] = []
 
     spirit_quests = [
@@ -902,7 +902,7 @@ def optimize_spirit_reservations(
                 if user_requested or locked:
                     notes.append(
                         f"Candidate '{raw_name}' has no fixed Spirit reservation cost in Patch "
-                        "0.5.5 SQLite skill_mechanics; skipped from knapsack."
+                        "PoE2 SQLite skill_mechanics; skipped from knapsack."
                     )
                 return None
             score, role, rationale = _score_spirit_skill(

@@ -107,7 +107,7 @@ class ExampleBuildPreset:
     pob_code: str
 
 
-# Clean-room PoE2 0.5.5 example builds generated via headless PoB2 for 1-click clinic testing.
+# Clean-room PoE2 example builds generated via headless PoB2 for 1-click clinic testing.
 EXAMPLE_BUILDS: tuple[ExampleBuildPreset, ...] = (
     ExampleBuildPreset(
         example_id="amazon_ice_shot",
@@ -980,7 +980,7 @@ def _synthesize_weighted_rare_candidate(
     floors: Mapping[str, int],
     slot_budget_divine: float,
 ) -> tuple[str, list[str]]:
-    """Synthesize a realistic PoE2 0.5.5 Rare item calibrated to `slot_budget_divine`."""
+    """Synthesize a realistic PoE2 Rare item calibrated to `slot_budget_divine`."""
     if slot_budget_divine <= 1.5:
         roll_frac = 0.52
         max_weighted_affixes = 2
@@ -1131,7 +1131,7 @@ def _format_trade_filter_hints(
     base_zh = _zh_name("base_item", base_name) or _slot_zh(slot)
     if upgrade_kind == "craft_topoff":
         en = (
-            f"Bench-free 0.5.5 Top-Off on equipped {base_name}: "
+            f"Bench-free Top-Off on equipped {base_name}: "
             f"20% Quality + Artificer's Orb + Greater Runes (~{cost_divine:g}D)"
         )
         zh = (

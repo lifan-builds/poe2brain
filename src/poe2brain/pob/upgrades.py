@@ -29,8 +29,8 @@ if TYPE_CHECKING:
     from poe2brain.pob.service import BuildService
 
 
-# Exact PoE2 Patch 0.5.5 GoldRespecPrices.dat (Levels 1..100) from PoB2 v0.23.1 Data/Misc.lua.
-GOLD_RESPEC_PRICES_0_5_5: tuple[int, ...] = (
+# Exact PoE2 GoldRespecPrices.dat (Levels 1..100) from PoB2 Data/Misc.lua.
+GOLD_RESPEC_PRICES: tuple[int, ...] = (
     15,
     19,
     25,
@@ -133,8 +133,8 @@ GOLD_RESPEC_PRICES_0_5_5: tuple[int, ...] = (
     10129,
 )
 
-ASCENDANCY_RESPEC_MULTIPLIER_0_5_5: int = 5
-ATLAS_PASSIVE_RESPEC_GOLD_0_5_5: int = 5000
+ASCENDANCY_RESPEC_MULTIPLIER: int = 5
+ATLAS_PASSIVE_RESPEC_GOLD: int = 5000
 
 
 def estimate_poe2_gold_respec(
@@ -144,10 +144,10 @@ def estimate_poe2_gold_respec(
     refunded_ascendancy: int = 0,
     allocated_new: int = 0,
 ) -> GoldRespecEstimate:
-    """Compute exact PoE2 Patch 0.5.5 Gold respec cost (Orbs of Regret do not exist in PoE2)."""
+    """Compute exact PoE2 Gold respec cost (Orbs of Regret do not exist in PoE2)."""
     clamped_lvl = max(1, min(100, int(level)))
-    per_passive = GOLD_RESPEC_PRICES_0_5_5[clamped_lvl - 1]
-    per_asc = per_passive * ASCENDANCY_RESPEC_MULTIPLIER_0_5_5
+    per_passive = GOLD_RESPEC_PRICES[clamped_lvl - 1]
+    per_asc = per_passive * ASCENDANCY_RESPEC_MULTIPLIER
     ref_p = max(0, int(refunded_passives))
     ref_a = max(0, int(refunded_ascendancy))
     alloc_n = max(0, int(allocated_new))
@@ -155,7 +155,7 @@ def estimate_poe2_gold_respec(
     note = (
         f"Level {clamped_lvl}: {per_passive:,} Gold/passive refund, "
         f"{per_asc:,} Gold/Ascendancy refund (5x); allocating unspent points costs 0 Gold "
-        "(Orbs of Regret do not exist in PoE2 0.5.5)."
+        "(Orbs of Regret do not exist in PoE2)."
     )
     return GoldRespecEstimate(
         character_level=clamped_lvl,
@@ -165,7 +165,7 @@ def estimate_poe2_gold_respec(
         refunded_ascendancy_points=ref_a,
         allocated_new_points=alloc_n,
         total_gold_cost=total_gold,
-        atlas_respec_gold_per_point=ATLAS_PASSIVE_RESPEC_GOLD_0_5_5,
+        atlas_respec_gold_per_point=ATLAS_PASSIVE_RESPEC_GOLD,
         note=note,
     )
 
@@ -643,7 +643,7 @@ def compare_slots(
     dewater: bool = False,
 ) -> BuildSlotComparison:
     """Compare two loaded PoB2 slots (e.g. early league vs current) across stats, gear,
-    skills/supports, passives/keystones, and exact PoE2 0.5.5 Gold respec cost.
+    skills/supports, passives/keystones, and exact PoE2 Gold respec cost.
     """
     insp_a = service.inspect_build(slot_a, include_item_raw=True)
     insp_b = service.inspect_build(slot_b, include_item_raw=True)

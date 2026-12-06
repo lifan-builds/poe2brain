@@ -22,8 +22,6 @@ from poe2brain.config import CN_IMPORT_HELP, USER_AGENT, get_cache_dir
 from poe2brain.http import Poe2HttpClient
 from poe2brain.i18n import (
     JEWEL_BASE_ZH_TO_EN,
-    KEYWORD_BASE_FALLBACKS,
-    SLOT_BASE_FALLBACKS,
     ZH_TO_EN_ALIASES,
     LocaleCatalog,
     canonical_item_modifier,
@@ -168,20 +166,6 @@ def fetch_wegame_bundle(
             http.close()
 
 
-def _fallback_base_for_slot(raw_eq: Mapping[str, Any], raw_base_zh: str) -> str:
-    prop_txt = " ".join(
-        strip_inline_markup(str(p.get("name") or ""))
-        for p in (raw_eq.get("properties") or [])
-        if isinstance(p, dict)
-    )
-    combined = f"{raw_base_zh} {prop_txt}"
-    for keywords, base_en in KEYWORD_BASE_FALLBACKS:
-        if any(kw in combined for kw in keywords):
-            return base_en
-    inv = str(raw_eq.get("inventoryId") or "")
-    return SLOT_BASE_FALLBACKS.get(inv) or raw_base_zh or "Gold Ring"
-
-
 def _resolve_class_and_ascendancy(
     raw_class: str,
     catalog: LocaleCatalog,
@@ -215,6 +199,55 @@ def _resolve_class_and_ascendancy(
     return "Witch", ""
 
 
+_SLOT_ITEM_CLASS_FALLBACKS: dict[str, str] = {
+    "Amulet": "Amulet",
+    "Ring": "Ring",
+    "Ring2": "Ring",
+    "Belt": "Belt",
+    "Helm": "Helmet",
+    "BodyArmour": "Body Armour",
+    "Gloves": "Gloves",
+    "Boots": "Boots",
+}
+
+_KEYWORD_ITEM_CLASS_FALLBACKS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("咒符", "护符"), "UtilityFlask"),
+    (("魔力",), "ManaFlask"),
+    (("生命",), "LifeFlask"),
+    (("法器",), "Focus"),
+    (("轻盾", "圆盾"), "Buckler"),
+    (("盾", "格挡"), "Shield"),
+    (("箭袋",), "Quiver"),
+    (("战矛", "长矛"), "Spear"),
+    (("战弩", "十字弓", "弩"), "Crossbow"),
+    (("弓",), "Bow"),
+    (("细杖", "节杖"), "Warstaff"),
+    (("长杖",), "Staff"),
+    (("权杖",), "Sceptre"),
+    (("法杖",), "Wand"),
+)
+
+
+def _fallback_base_for_slot(
+    raw_eq: Mapping[str, Any], raw_base_zh: str, catalog: LocaleCatalog
+) -> str:
+    prop_txt = " ".join(
+        strip_inline_markup(str(p.get("name") or ""))
+        for p in (raw_eq.get("properties") or [])
+        if isinstance(p, dict)
+    )
+    combined = f"{raw_base_zh} {prop_txt}"
+    for keywords, item_class in _KEYWORD_ITEM_CLASS_FALLBACKS:
+        if any(kw in combined for kw in keywords):
+            if base := catalog.default_base_by_class.get(item_class):
+                return base
+    inv = str(raw_eq.get("inventoryId") or "")
+    item_class = _SLOT_ITEM_CLASS_FALLBACKS.get(inv, "")
+    if item_class and (base := catalog.default_base_by_class.get(item_class)):
+        return base
+    return catalog.default_base_by_class.get("Ring", "Gold Ring")
+
+
 def _resolve_equipment_identity(
     raw_eq: Mapping[str, Any],
     catalog: LocaleCatalog,
@@ -245,7 +278,7 @@ def _resolve_equipment_identity(
 
     base_en = resolve_entity(raw_base_zh, category="base_item", icon_url=icon_url, ilvl=ilvl)
     if not base_en:
-        base_en = _fallback_base_for_slot(raw_eq, raw_base_zh)
+        base_en = _fallback_base_for_slot(raw_eq, raw_base_zh, catalog)
 
     if is_unique:
         rarity = "UNIQUE"

@@ -12,6 +12,10 @@ from poe2brain.models.builds import (
     DefensivePassiveRespecOption,
     HcRipAuditReport,
     HcRipRisk,
+    SekhemaZarokhReadiness,
+    TrialOfChaosReadiness,
+    TrialReadinessReport,
+    TrialVerdict,
     VaalLimbAudit,
 )
 from poe2brain.pob.stats import _elemental_resistances, _spirit_reading
@@ -61,7 +65,7 @@ def _evaluate_hc_rip_risks(
     vaal_limb_audit: VaalLimbAudit | None = None,
     lang: str | None = None,
 ) -> tuple[list[HcRipRisk], bool, list[str]]:
-    """Evaluate PoE2 Patch 0.5.5 Pinnacle Boss & Hardcore one-shot / sustain hazards."""
+    """Evaluate PoE2 Pinnacle Boss & Hardcore one-shot / sustain hazards."""
     raw = raw_pob_stats or {}
     risks: list[HcRipRisk] = []
     zh = is_zh_language(lang)
@@ -314,8 +318,8 @@ def _evaluate_hc_rip_risks(
                 ),
                 summary=_loc(
                     f"Equipped Vaal Incursion limbs ({limbs_str}) are permanently destroyed "
-                    f"upon death in PoE2 0.5.5{impact_en}.",
-                    f"当前装备的瓦尔穿越义肢（{limbs_str}）在 PoE2 0.5.5 中死亡后会永久消失"
+                    f"upon death in PoE2{impact_en}.",
+                    f"当前装备的瓦尔穿越义肢（{limbs_str}）在 PoE2 中死亡后会永久消失"
                     f"{impact_zh}，请勿将关键阈值完全依赖义肢。",
                 ),
                 metric_value=float(vaal_limb_audit.limb_count),
@@ -367,11 +371,11 @@ def _evaluate_hc_rip_risks(
                     f"{sust_stats.life_unreserved:,.0f} 生命",
                 ),
                 summary=_loc(
-                    f"In PoE2 0.5.5, BOTH Bleeding AND Poison completely bypass Energy Shield "
+                    f"In PoE2, BOTH Bleeding AND Poison completely bypass Energy Shield "
                     f"({sust_stats.energy_shield:,.0f} ES) and drain your "
                     f"{sust_stats.life_unreserved:,.0f} unreserved Life pool directly without "
                     f"Chaos Inoculation{charm_note}.",
-                    "在 PoE2 0.5.5 中，流血与中毒均会完全绕过能量护盾"
+                    "在 PoE2 中，流血与中毒均会完全绕过能量护盾"
                     f"（{sust_stats.energy_shield:,.0f}），直接扣除你的 "
                     f"{sust_stats.life_unreserved:,.0f} 未保留生命{charm_note_zh}。",
                 ),
@@ -408,11 +412,11 @@ def _evaluate_hc_rip_risks(
                         f"混沌抗性 {sust_stats.chaos_resist:.0f}%）",
                     ),
                     summary=_loc(
-                        "In PoE2 0.5.5, Chaos damage removes 2x Energy Shield (200% to ES). "
+                        "In PoE2, Chaos damage removes 2x Energy Shield (200% to ES). "
                         f"At {sust_stats.chaos_resist:.0f}% Chaos Res, Chaos Max Hit is "
                         f"{sust_stats.chaos_max_hit:,.0f} (effective raw pool vs Chaos = "
                         f"{sust_stats.life_unreserved + sust_stats.energy_shield * 0.5:,.0f}).",
-                        "在 PoE2 0.5.5 中，混沌伤害对能量护盾造成 200% 双倍扣除。"
+                        "在 PoE2 中，混沌伤害对能量护盾造成 200% 双倍扣除。"
                         f"当前混沌抗性 {sust_stats.chaos_resist:.0f}%，单次混沌最大承伤为 "
                         f"{sust_stats.chaos_max_hit:,.0f}（等效混沌血池 "
                         f"{sust_stats.life_unreserved + sust_stats.energy_shield * 0.5:,.0f}）。",
@@ -616,9 +620,9 @@ def _evaluate_hc_rip_risks(
                     f"格挡几率超出 50% 基础上限（溢出 +{overcap_block:.0f}%）",
                 ),
                 summary=_loc(
-                    f"PoE2 0.5.5 base maximum Passive Block is 50% (not PoE1's 75%); "
+                    f"PoE2 base maximum Passive Block is 50% (not PoE1's 75%); "
                     f"+{overcap_block:.0f}% Block investment is currently capped out.",
-                    "PoE2 0.5.5 基础格挡上限为 50%（非一代 75%），"
+                    "PoE2 基础格挡上限为 50%（非一代 75%），"
                     f"当前多投入的 +{overcap_block:.0f}% 格挡已溢出。",
                 ),
                 metric_value=round(sust_stats.block_chance + overcap_block, 1),
@@ -636,6 +640,906 @@ def _evaluate_hc_rip_risks(
     return risks, pinnacle_ready, charms
 
 
+_MOBILITY_SKILL_TOKENS: tuple[str, ...] = (
+    "blink",
+    "leap slam",
+    "shield charge",
+    "whirling slash",
+    "disengage",
+    "escape shot",
+    "rhoa mount",
+    "lightning warp",
+    "thunderous leap",
+    "stampede",
+    "vaulting impact",
+    "pounce",
+    "flicker strike",
+    "shattering palm",
+)
+
+
+def _dedup_preserve(entries: Sequence[str]) -> list[str]:
+    return list(dict.fromkeys(e for e in entries if e))
+
+
+def _has_mobility_skill(sust_stats: BuildStats) -> bool:
+    for sk in sust_stats.active_skills:
+        low = sk.strip().lower()
+        if any(tok in low for tok in _MOBILITY_SKILL_TOKENS):
+            return True
+    return False
+
+
+def _has_crit_mitigation(
+    sust_stats: BuildStats,
+    raw_pob_stats: Mapping[str, Any],
+    items: Sequence[Mapping[str, Any]] | None,
+) -> bool:
+    if _find_brass_dome(items) is not None:
+        return True
+    crit_red = float(raw_pob_stats.get("CritExtraDamageReduction") or 0.0)
+    if crit_red >= 50.0:
+        return True
+    raw_taken = raw_pob_stats.get("SelfCritExtraDamageTaken")
+    if isinstance(raw_taken, (int, float)) and float(raw_taken) <= 50.0:
+        return True
+    for it in items or ():
+        if not isinstance(it, Mapping):
+            continue
+        raw_txt = str(it.get("raw") or "").lower()
+        if "no extra damage from critical" in raw_txt or (
+            "reduced extra damage from critical" in raw_txt
+        ):
+            return True
+    for node_nm in (*sust_stats.keystones, *sust_stats.notables, *sust_stats.ascendancy_notables):
+        low = node_nm.lower()
+        if "no extra damage from critical" in low or "crit immune" in low:
+            return True
+    return False
+
+
+def evaluate_trial_readiness(
+    sust_stats: BuildStats,
+    *,
+    raw_pob_stats: Mapping[str, Any] | None = None,
+    items: Sequence[Mapping[str, Any]] | None = None,
+    unknown_resists: Set[str] = frozenset(),
+    lang: str | None = None,
+) -> TrialReadinessReport:
+    """Evaluate build-aware readiness for Trial of the Sekhemas (Zarokh) & Trial of Chaos."""
+    raw = raw_pob_stats or {}
+    zh = is_zh_language(lang)
+
+    def _loc(en_text: str, zh_text: str) -> str:
+        return _to_zh_locale(zh_text, lang) if zh else en_text
+
+    has_ci = (
+        ("Chaos Inoculation" in sust_stats.keystones)
+        or bool(raw.get("ChaosInoculation"))
+        or (sust_stats.life == 1.0 and sust_stats.chaos_resist >= 100.0)
+    )
+    honour_pool_proxy = round(max(0.0, sust_stats.life + sust_stats.energy_shield), 1)
+    ms_mod = sust_stats.movement_speed_mod
+    movement_speed_pct = round((ms_mod - 1.0) * 100.0, 1) if ms_mod > 0.0 else 0.0
+    has_mobility = _has_mobility_skill(sust_stats)
+    ele_max_hit = round(
+        min(sust_stats.fire_max_hit, sust_stats.cold_max_hit, sust_stats.lightning_max_hit), 1
+    )
+    phys_max_hit = round(sust_stats.phys_max_hit, 1)
+    chaos_max_hit = round(sust_stats.chaos_max_hit, 1)
+    has_crit_mit = _has_crit_mitigation(sust_stats, raw, items)
+
+    # ------------------------------------------------------------------
+    # 1. Trial of the Sekhemas (Floor 4 / Zarokh, the Temporal)
+    # ------------------------------------------------------------------
+    es_dominant = has_ci or (
+        sust_stats.energy_shield >= 1000.0
+        and (
+            sust_stats.energy_shield > sust_stats.life
+            or sust_stats.energy_shield > sust_stats.life_unreserved
+        )
+    )
+    evasion_reliant = (
+        sust_stats.evasion >= 3000.0
+        or sust_stats.evade_chance >= 25.0
+        or sust_stats.deflect_chance >= 30.0
+    )
+    armour_reliant = (
+        sust_stats.armour >= 3000.0 or sust_stats.physical_damage_reduction >= 25.0
+    )
+
+    if has_ci:
+        primary_defense: Literal[
+            "es_ci", "es_hybrid", "evasion", "armour", "life_pool"
+        ] = "es_ci"
+    elif es_dominant:
+        primary_defense = "es_hybrid"
+    elif evasion_reliant and sust_stats.evasion >= sust_stats.armour:
+        primary_defense = "evasion"
+    elif armour_reliant:
+        primary_defense = "armour"
+    else:
+        primary_defense = "life_pool"
+
+    sek_risks: list[HcRipRisk] = []
+    sek_baseline_risks: list[HcRipRisk] = []
+    sek_avoid: list[str] = []
+    sek_boons: list[str] = []
+
+    if es_dominant:
+        sek_avoid.append(
+            _loc(
+                "You have no Energy Shield (INSTANT BRICK for CI/ES builds)",
+                "你没有能量护盾（CI/护盾流直接废档）",
+            )
+        )
+        sek_avoid.append(
+            _loc(
+                "Hungry Fangs (removes 5% Life/Mana/ES on hit)",
+                "饥饿尖牙（每次击中移除 5% 生命/魔力/护盾）",
+            )
+        )
+        es_sev: Literal["critical", "high"] = (
+            "critical"
+            if (has_ci or sust_stats.energy_shield >= 2.0 * max(sust_stats.life_unreserved, 1.0))
+            else "high"
+        )
+        sek_risks.append(
+            HcRipRisk(
+                risk_id="sekhema_no_es_affliction",
+                severity=es_sev,
+                title=_loc(
+                    "Instant-Brick Affliction: 'You have no Energy Shield' "
+                    f"({sust_stats.energy_shield:,.0f} ES vs "
+                    f"{sust_stats.life_unreserved:,.0f} unreserved Life)",
+                    "致命折磨：「你没有能量护盾」"
+                    f"（{sust_stats.energy_shield:,.0f} 护盾 vs "
+                    f"{sust_stats.life_unreserved:,.0f} 未保留生命）",
+                ),
+                summary=_loc(
+                    "This build relies primarily on Energy Shield "
+                    f"({sust_stats.energy_shield:,.0f} ES"
+                    f"{', Chaos Inoculation' if has_ci else ''}). Taking the Sekhema "
+                    "Affliction 'You have no Energy Shield' (or rolling into it via "
+                    "Deceptive Mirror / Unseen Path) removes your entire defense and Honour "
+                    "buffer instantly.",
+                    f"该构筑核心防御依赖能量护盾（{sust_stats.energy_shield:,.0f} 护盾"
+                    f"{'，异灵之体' if has_ci else ''}）。一旦选到「你没有能量护盾」折磨"
+                    "（或因欺诈之镜/未知路径随机踩中），护盾与荣誉池会瞬间归零导致直接失败。",
+                ),
+                metric_value=round(sust_stats.energy_shield, 1),
+                threshold_value=round(sust_stats.life_unreserved, 1),
+                mitigation=_loc(
+                    "NEVER pick 'You have no Energy Shield', 'Deceptive Mirror', or 'Unseen Path'; "
+                    "prioritize All-Seeing Eye / Ominous Gift to scout floor paths.",
+                    "绝对不要拿「你没有能量护盾」、「欺诈之镜」或「未知路径」；"
+                    "优先在商人处购买全视之眼/不祥之礼提前看清路线。",
+                ),
+            )
+        )
+
+    if evasion_reliant:
+        sek_avoid.append(
+            _loc(
+                "You have no Evasion (collapses Evasion/Deflection Honour mitigation)",
+                "你没有闪避值（摧毁闪避/偏斜荣誉减伤）",
+            )
+        )
+        sek_risks.append(
+            HcRipRisk(
+                risk_id="sekhema_no_evasion_affliction",
+                severity="high",
+                title=_loc(
+                    "Run-Ending Affliction: 'You have no Evasion' "
+                    f"(Evasion {sust_stats.evasion:,.0f}, Evade {sust_stats.evade_chance:.0f}%, "
+                    f"Deflect {sust_stats.deflect_chance:.0f}%)",
+                    "致命折磨：「你没有闪避值」"
+                    f"（闪避 {sust_stats.evasion:,.0f}，闪避率 {sust_stats.evade_chance:.0f}%，"
+                    f"偏斜 {sust_stats.deflect_chance:.0f}%）",
+                ),
+                summary=_loc(
+                    "Evasion and Deflection supply this build's primary hit avoidance in "
+                    "Sekhema. Taking 'You have no Evasion' strips your Honour mitigation and "
+                    "turns every Floor 4 projectile or trap into full Honour damage.",
+                    "该构筑在丝克玛试炼中主要依靠闪避与偏斜避免荣誉损耗。"
+                    "拿到「你没有闪避值」后每次投射物或陷阱命中都将吃满荣誉伤害。",
+                ),
+                metric_value=round(sust_stats.evasion, 1),
+                threshold_value=3000.0,
+                mitigation=_loc(
+                    "Never select 'You have no Evasion' or random-room afflictions; cap 75% "
+                    "Honour Resistance on Relics before entering Floor 4.",
+                    "严禁选择「你没有闪避值」或随机房间折磨；"
+                    "进 4 层前务必用圣物堆满 75% 荣誉抗性。",
+                ),
+            )
+        )
+
+    if armour_reliant:
+        sek_avoid.append(
+            _loc(
+                "You have no Armour (collapses Physical Honour mitigation)",
+                "你没有护甲值（摧毁物理荣誉减伤）",
+            )
+        )
+        sek_risks.append(
+            HcRipRisk(
+                risk_id="sekhema_no_armour_affliction",
+                severity="high",
+                title=_loc(
+                    "Run-Ending Affliction: 'You have no Armour' "
+                    f"(Armour {sust_stats.armour:,.0f})",
+                    f"致命折磨：「你没有护甲值」（护甲 {sust_stats.armour:,.0f}）",
+                ),
+                summary=_loc(
+                    "Armour is a core Physical mitigation layer for this build. Selecting "
+                    "'You have no Armour' sharply amplifies physical Honour loss against Floor 4 "
+                    "traps and Zarokh slams.",
+                    "护甲是该构筑的核心物理减伤层。拿到「你没有护甲值」会大幅放大 "
+                    "4 层陷阱与扎罗克物理重击的荣誉损耗。",
+                ),
+                metric_value=round(sust_stats.armour, 1),
+                threshold_value=3000.0,
+                mitigation=_loc(
+                    "Never select 'You have no Armour' or Deceptive Mirror; cap 75% Honour "
+                    "Resistance on Relics.",
+                    "严禁选择「你没有护甲值」或欺诈之镜；圣物补满 75% 荣誉抗性。",
+                ),
+            )
+        )
+
+    if movement_speed_pct < 25.0:
+        sek_avoid.insert(
+            0,
+            _loc(
+                "Reduced Movement Speed (lethal during Zarokh Hourglass phase)",
+                "降低移动速度（扎罗克沙漏阶段极度危险）",
+            ),
+        )
+        sek_boons.append(
+            _loc(
+                "Hare Foot (+40% Movement Speed — trivializes Zarokh Hourglass)",
+                "野兔之足（+40% 移动速度——轻松过扎罗克沙漏阶段）",
+            )
+        )
+        if movement_speed_pct < 15.0 and not has_mobility:
+            ms_sev: Literal["critical", "high", "medium"] = "critical"
+        elif not has_mobility:
+            ms_sev = "high"
+        else:
+            ms_sev = "medium"
+        ms_mob_en = (
+            ", no Blink/mobility skill" if not has_mobility else ", mobility skill present"
+        )
+        ms_risk = HcRipRisk(
+            risk_id="sekhema_low_movement_speed",
+            severity=ms_sev,
+            title=_loc(
+                f"Low Movement Speed for Zarokh Hourglass (+{movement_speed_pct:g}% MS"
+                f"{ms_mob_en})",
+                f"移速偏低，扎罗克沙漏阶段危险（+{movement_speed_pct:g}% 移速"
+                f"{'，缺少闪现/位移技能' if not has_mobility else '，有位移技能'}）",
+            ),
+            summary=_loc(
+                f"Effective Movement Speed is +{movement_speed_pct:g}% (< +25% Zarokh "
+                "Time-Trap / Hourglass benchmark). Failing to collect all time-frozen "
+                "Hourglass orbs triggers an unavoidable one-shot arena wipe.",
+                f"当前有效移速为 +{movement_speed_pct:g}%（低于扎罗克时间陷阱/沙漏阶段建议的 "
+                "+25% 移速线）。未能及时吃全沙漏球将触发无法规避的全屏秒杀。",
+            ),
+            metric_value=movement_speed_pct,
+            threshold_value=25.0,
+            mitigation=_loc(
+                "Equip >= +25–30% Movement Speed boots, socket Blink on Weapon Swap, slot "
+                "+Movement Speed Relics, or buy the 'Hare Foot' (+40% MS) Boon.",
+                "更换 >= +25–30% 移速鞋、在副手武器组配置闪现（Blink）、使用移速圣物，"
+                "或优先购买「野兔之足（+40% 移速）」赐福。",
+            ),
+        )
+        sek_risks.append(ms_risk)
+        sek_baseline_risks.append(ms_risk)
+    elif not has_mobility and movement_speed_pct < 35.0:
+        sek_boons.append(
+            _loc(
+                "Hare Foot (+40% Movement Speed — trivializes Zarokh Hourglass)",
+                "野兔之足（+40% 移动速度——轻松过扎罗克沙漏阶段）",
+            )
+        )
+
+    if honour_pool_proxy < 3500.0:
+        hp_sev: Literal["high", "medium"] = "high" if honour_pool_proxy < 2500.0 else "medium"
+        hp_risk = HcRipRisk(
+            risk_id="sekhema_low_honour_pool",
+            severity=hp_sev,
+            title=_loc(
+                f"Low Base Honour Pool Proxy ({honour_pool_proxy:,.0f} Life+ES < 3,500 target)",
+                f"基础荣誉血池偏低（生命+护盾合计 {honour_pool_proxy:,.0f}，低于 3,500 参考线）",
+            ),
+            summary=_loc(
+                f"Sekhema Maximum Honour scales directly from Life + Energy Shield "
+                f"({sust_stats.life:,.0f} + {sust_stats.energy_shield:,.0f} = "
+                f"{honour_pool_proxy:,.0f}). Below 3,500 leaves thin margin for Floor 4 "
+                "gauntlets and Zarokh chip damage without high +% Maximum Honour Relics.",
+                f"丝克玛最大荣誉值直接按生命 + 能量护盾缩放（{sust_stats.life:,.0f} + "
+                f"{sust_stats.energy_shield:,.0f} = {honour_pool_proxy:,.0f}）。低于 3,500 "
+                "在 4 层机关与扎罗克战中容错极低，必须搭配高额最大荣誉百分比圣物。",
+            ),
+            metric_value=honour_pool_proxy,
+            threshold_value=3500.0,
+            mitigation=_loc(
+                "Cap 75% Honour Resistance and stack +% Increased Maximum Honour Relics "
+                "(use `poe2 wiki relic plan --goal honour_cap`), and prioritize Fountain of Youth.",
+                "用圣物堆满 75% 荣誉抗性并叠加最大荣誉百分比（运行 "
+                "`poe2 wiki relic plan --goal honour_cap`），优先寻找恢复喷泉与荣誉赐福。",
+            ),
+        )
+        sek_risks.append(hp_risk)
+        sek_baseline_risks.append(hp_risk)
+        sek_boons.append(
+            _loc(
+                "Sacred Water / Fountain of Youth (Honour sustain)",
+                "圣水 / 青春之泉（荣誉续航）",
+            )
+        )
+
+    if phys_max_hit < 6000.0:
+        sp_sev: Literal["critical", "high"] = "critical" if phys_max_hit < 4000.0 else "high"
+        sp_risk = HcRipRisk(
+            risk_id="sekhema_low_phys_max_hit",
+            severity=sp_sev,
+            title=_loc(
+                f"Low Physical Burst Survival for Floor 4 / Zarokh ({phys_max_hit:,.0f} Max Hit)",
+                f"4 层与扎罗克物理爆发承伤不足（物理最大承伤 {phys_max_hit:,.0f}）",
+            ),
+            summary=_loc(
+                f"Physical Max Hit Taken is {phys_max_hit:,.0f} (< 6,000 Floor 4 burst safety "
+                "line); unmitigated physical slams or traps can chunk both Honour and Life.",
+                f"物理单次最大承伤仅 {phys_max_hit:,.0f}（低于 6,000 4 层安全线），"
+                "一旦吃中物理重击或机关会瞬间打空荣誉甚至直接暴毙。",
+            ),
+            metric_value=phys_max_hit,
+            threshold_value=6000.0,
+            mitigation=_loc(
+                "Raise Life/ES pool, add Physical Taken as Elemental or Deflection, and cap "
+                "75% Honour Resistance on Relics.",
+                "提高生命/护盾池、补充物转元素或偏斜，并用圣物堆满 75% 荣誉抗性。",
+            ),
+        )
+        sek_risks.append(sp_risk)
+        sek_baseline_risks.append(sp_risk)
+
+    if ele_max_hit < 12000.0:
+        se_sev: Literal["high", "medium"] = "high" if ele_max_hit < 8000.0 else "medium"
+        se_risk = HcRipRisk(
+            risk_id="sekhema_low_ele_max_hit",
+            severity=se_sev,
+            title=_loc(
+                f"Thin Elemental Burst Survival for Zarokh ({ele_max_hit:,.0f} Ele Max Hit)",
+                f"扎罗克元素爆发承伤偏薄（最低元素最大承伤 {ele_max_hit:,.0f}）",
+            ),
+            summary=_loc(
+                f"Lowest Elemental Max Hit is {ele_max_hit:,.0f} (< 12,000 Zarokh elemental "
+                "burst guideline).",
+                f"三元素最低单次最大承伤为 {ele_max_hit:,.0f}"
+                "（低于扎罗克元素爆发 12,000 建议线）。",
+            ),
+            metric_value=ele_max_hit,
+            threshold_value=12000.0,
+            mitigation=_loc(
+                "Ensure 75% capped elemental resistances and raise raw Life/ES pool before "
+                "Floor 4 Zarokh.",
+                "确保三元素抗性满 75% 并提升基础生命/护盾总量后再挑战 4 层扎罗克。",
+            ),
+        )
+        sek_risks.append(se_risk)
+        sek_baseline_risks.append(se_risk)
+
+    if sust_stats.life_regen < -0.5:
+        sd_risk = HcRipRisk(
+            risk_id="sekhema_negative_sustain",
+            severity="medium",
+            title=_loc(
+                f"Net Life Degeneration During Gauntlets ({sust_stats.life_regen:+.2f} Life/s)",
+                f"机关/长线房间存在持续扣血（{sust_stats.life_regen:+.2f} 生命/秒）",
+            ),
+            summary=_loc(
+                f"Net Life Regeneration is {sust_stats.life_regen:+.2f}/s, draining Life "
+                "during non-combat gauntlet traps and Zarokh transition phases.",
+                f"当前净生命回复为 {sust_stats.life_regen:+.2f}/秒，"
+                "在无怪机关房与扎罗克转阶段会持续失血。",
+            ),
+            metric_value=round(sust_stats.life_regen, 2),
+            threshold_value=0.0,
+            mitigation=_loc(
+                "Disable/offset self-degen during Sekhema runs or bring high-uptime Life Flask "
+                "recovery.",
+                "丝克玛试炼期间建议关闭或抵消自伤扣血源，并备足高回复生命药剂。",
+            ),
+        )
+        sek_risks.append(sd_risk)
+        sek_baseline_risks.append(sd_risk)
+
+    sek_avoid.extend(
+        [
+            _loc(
+                "Reduced Movement Speed (lethal during Zarokh Hourglass phase)",
+                "降低移动速度（扎罗克沙漏阶段极度危险）",
+            ),
+            _loc("You deal 50% less Damage", "你造成的伤害总降 50%"),
+            _loc("Deceptive Mirror (randomizes room selection)", "欺诈之镜（随机化所选房间）"),
+            _loc(
+                "Unseen Path / Smoke (hides room types or afflictions)",
+                "未知路径 / 迷雾（隐藏房间类型或折磨）",
+            ),
+            _loc("50% less Honour Restored", "荣誉恢复效果总降 50%"),
+        ]
+    )
+    if not has_crit_mit:
+        sek_avoid.append(
+            _loc(
+                "Monsters always deal Critical Hits",
+                "怪物必定造成暴击",
+            )
+        )
+
+    sek_boons.extend(
+        [
+            _loc(
+                "Hare Foot (+40% Movement Speed — trivializes Zarokh Hourglass)",
+                "野兔之足（+40% 移动速度——轻松过扎罗克沙漏阶段）",
+            ),
+            _loc(
+                "Silver Tongue (50% reduced Merchant prices)",
+                "巧舌如簧（商人价格降低 50%）",
+            ),
+            _loc(
+                "All-Seeing Eye / Ominous Gift (reveals full floor map)",
+                "全视之眼 / 不祥之礼（揭示整层地图）",
+            ),
+            _loc(
+                "Moment of Peace (cannot take Damage in next room)",
+                "片刻安宁（下个房间免疫伤害）",
+            ),
+            _loc("Ornate Dagger (+50% Damage)", "华丽匕首（+50% 伤害）"),
+            _loc(
+                "Sacred Water / Fountain of Youth (Honour sustain)",
+                "圣水 / 青春之泉（荣誉续航）",
+            ),
+        ]
+    )
+
+    sek_base_crit = any(r.severity == "critical" for r in sek_baseline_risks)
+    sek_base_high = sum(1 for r in sek_baseline_risks if r.severity == "high")
+    if sek_base_crit or sek_base_high >= 2:
+        sek_verdict: TrialVerdict = "high_risk"
+    elif sek_baseline_risks or any(r.severity in ("critical", "high") for r in sek_risks):
+        sek_verdict = "caution"
+    else:
+        sek_verdict = "ready"
+
+    sek_verdict_zh = {"ready": "已就绪", "caution": "谨慎可打", "high_risk": "高风险"}[sek_verdict]
+    sek_summary = _loc(
+        f"Sekhema/Zarokh verdict: {sek_verdict} "
+        f"(Honour proxy={honour_pool_proxy:,.0f}, MS=+{movement_speed_pct:g}%, "
+        f"Phys={phys_max_hit:,.0f}, Ele={ele_max_hit:,.0f}, primary={primary_defense}; "
+        f"{len(sek_risks)} risk flag(s)).",
+        f"丝克玛/扎罗克评估：{sek_verdict_zh}"
+        f"（基础荣誉池={honour_pool_proxy:,.0f}，移速=+{movement_speed_pct:g}%，"
+        f"物理承伤={phys_max_hit:,.0f}，元素承伤={ele_max_hit:,.0f}，核心防御={primary_defense}；"
+        f"共 {len(sek_risks)} 项风险）。",
+    )
+
+    sekhema_report = SekhemaZarokhReadiness(
+        verdict=sek_verdict,
+        primary_defense=primary_defense,
+        honour_pool_proxy=honour_pool_proxy,
+        movement_speed_pct=movement_speed_pct,
+        has_mobility_skill=has_mobility,
+        phys_max_hit=phys_max_hit,
+        ele_max_hit=ele_max_hit,
+        risk_flags=sek_risks,
+        avoid_afflictions=_dedup_preserve(sek_avoid),
+        recommended_boons=_dedup_preserve(sek_boons),
+        summary=sek_summary,
+    )
+
+    # ------------------------------------------------------------------
+    # 2. Trial of Chaos (10-Room Inscribed Ultimatum & The Trialmaster)
+    # ------------------------------------------------------------------
+    chaos_risks: list[HcRipRisk] = []
+    chaos_avoid: list[str] = []
+
+    uncapped_ele = [
+        (nm, val, val + miss)
+        for nm, (val, miss) in _elemental_resistances(sust_stats).items()
+        if miss > 0 and nm not in unknown_resists
+    ]
+    if uncapped_ele:
+        en_uncap = ", ".join(f"{nm} {val:g}%/{cap:g}%" for nm, val, cap in uncapped_ele)
+        zh_uncap = "、".join(
+            f"{_ZH_ELEM_NAMES.get(nm, nm)} {val:g}%/{cap:g}%" for nm, val, cap in uncapped_ele
+        )
+        chaos_avoid.append(
+            _loc(
+                "Stormcaller Runes / Lightning Runes",
+                "唤雷符文 / 闪电符文",
+            )
+        )
+        chaos_risks.append(
+            HcRipRisk(
+                risk_id="chaos_trial_uncapped_ele_res",
+                severity="critical",
+                title=_loc(
+                    f"Uncapped Elemental Resistance for Trial of Chaos ({en_uncap})",
+                    f"混沌试炼元素抗性未满上限（{zh_uncap}）",
+                ),
+                summary=_loc(
+                    f"Elemental resistances are below cap ({en_uncap}); Trial of Chaos has no "
+                    "Honour buffer and arena rune/projectile hits deal full elemental damage.",
+                    f"当前元素抗性未满（{zh_uncap}），混沌试炼没有荣誉缓冲，场地符文与投射物会直接打出满额元素伤害。",
+                ),
+                mitigation=_loc(
+                    "Cap all Elemental Resistances to 75% before entering a 10-room Ultimatum.",
+                    "挑战 10 轮混沌试炼前务必补满三元素 75% 抗性。",
+                ),
+            )
+        )
+
+    if phys_max_hit < 12000.0:
+        cp_sev: Literal["critical", "high"] = "critical" if phys_max_hit < 8000.0 else "high"
+        chaos_avoid.append(
+            _loc(
+                "Escalating Damage Taken (+% increased damage taken per room)",
+                "递增承伤（每轮叠加额外承受伤害）",
+            )
+        )
+        chaos_avoid.append(
+            _loc(
+                "Lethal Rare Monsters (extra damage & crit on rares)",
+                "致命稀有怪物（稀有怪高额增伤与暴击）",
+            )
+        )
+        chaos_risks.append(
+            HcRipRisk(
+                risk_id="chaos_trial_low_phys_max_hit",
+                severity=cp_sev,
+                title=_loc(
+                    f"Trialmaster Physical Slam One-Shot Risk ({phys_max_hit:,.0f} < 12,000)",
+                    f"试炼大师物理重击秒杀风险（物理最大承伤 {phys_max_hit:,.0f} < 12,000）",
+                ),
+                summary=_loc(
+                    f"Physical Max Hit is {phys_max_hit:,.0f} (< 12,000 Trialmaster / 10-room "
+                    "Ultimatum slam benchmark). Room 10 bosses and Trialmaster telegraphed "
+                    "physical slams can one-shot through thin physical mitigation.",
+                    f"物理最大承伤为 {phys_max_hit:,.0f}（低于 10 轮混沌试炼与试炼大师 12,000 "
+                    "重击安全线），第 10 轮首领与试炼大师物理重击极易造成一击必杀。",
+                ),
+                metric_value=phys_max_hit,
+                threshold_value=12000.0,
+                mitigation=_loc(
+                    "Increase raw Life/ES pool, Armour, Physical Taken as Elemental, or "
+                    "Deflection/Block to >= 12,000 Phys Max Hit.",
+                    "提升生命/护盾池、护甲、物转元素或偏斜/格挡，将物理最大承伤补足至 >= 12,000。",
+                ),
+            )
+        )
+
+    if not has_ci and "Chaos" not in unknown_resists:
+        if sust_stats.chaos_resist < 50.0 or chaos_max_hit < 10000.0:
+            cc_sev: Literal["critical", "high"] = (
+                "critical"
+                if (sust_stats.chaos_resist < 30.0 or chaos_max_hit < 6000.0)
+                else "high"
+            )
+            chaos_avoid.append(
+                _loc(
+                    "Impending Doom (expanding chaos/phys rings)",
+                    "末日将至（扩张混沌/物理伤害圈）",
+                )
+            )
+            chaos_avoid.append(
+                _loc(
+                    "Blood Globules (tracking exploding orbs)",
+                    "鲜血之球（追踪爆炸血球）",
+                )
+            )
+            chaos_risks.append(
+                HcRipRisk(
+                    risk_id="chaos_trial_low_chaos_defense",
+                    severity=cc_sev,
+                    title=_loc(
+                        f"Low Chaos Defense for Trial of Chaos "
+                        f"({sust_stats.chaos_resist:.0f}% Res, {chaos_max_hit:,.0f} Chaos Max Hit)",
+                        f"混沌试炼混沌防御不足（混沌抗性 {sust_stats.chaos_resist:.0f}%，"
+                        f"混沌最大承伤 {chaos_max_hit:,.0f}）",
+                    ),
+                    summary=_loc(
+                        f"Chaos Resistance is {sust_stats.chaos_resist:.0f}% with "
+                        f"{chaos_max_hit:,.0f} Chaos Max Hit (< 50–75% Res / 10,000 Chaos Max Hit "
+                        "benchmark for 10-room Ultimatum and Trialmaster).",
+                        f"当前混沌抗性仅 {sust_stats.chaos_resist:.0f}%，混沌最大承伤 "
+                        f"{chaos_max_hit:,.0f}（低于 10 轮试炼与试炼大师 50–75% 混抗 / 10,000 "
+                        "承伤安全线）。",
+                    ),
+                    metric_value=chaos_max_hit,
+                    threshold_value=10000.0,
+                    mitigation=_loc(
+                        "Raise Chaos Resistance toward 75% (Amethyst Ring, Soul Core of Tacati, "
+                        "or Chaos Inoculation) before 10-room Ultimatum.",
+                        "通过紫晶戒指、塔卡提灵魂核心补足 75% 混沌抗性（或转异灵之体）。",
+                    ),
+                )
+            )
+        elif sust_stats.chaos_resist < 75.0:
+            chaos_risks.append(
+                HcRipRisk(
+                    risk_id="chaos_trial_subcap_chaos_res",
+                    severity="medium",
+                    title=_loc(
+                        f"Sub-Cap Chaos Resistance for Trialmaster "
+                        f"({sust_stats.chaos_resist:.0f}% / 75%)",
+                        f"混沌抗性未满 75%（当前 {sust_stats.chaos_resist:.0f}%）",
+                    ),
+                    summary=_loc(
+                        f"Chaos Resistance ({sust_stats.chaos_resist:.0f}%) is viable for rooms "
+                        "1–7 but below the 75% cap recommended for 10-room Ultimatum and "
+                        "Trialmaster.",
+                        f"当前混沌抗性为 {sust_stats.chaos_resist:.0f}%，"
+                        "挑战 10 轮与试炼大师建议补满 75%。",
+                    ),
+                    metric_value=round(sust_stats.chaos_resist, 1),
+                    threshold_value=75.0,
+                    mitigation=_loc(
+                        "Top up Chaos Resistance to 75% via ring suffixes or Soul Cores.",
+                        "通过戒指后缀或灵魂核心将混沌抗性补满至 75%。",
+                    ),
+                )
+            )
+
+    if (
+        not has_ci
+        and sust_stats.energy_shield > sust_stats.life_unreserved
+        and sust_stats.life_unreserved < 1800.0
+    ):
+        dot_sev: Literal["critical", "high"] = (
+            "critical" if sust_stats.life_unreserved < 1000.0 else "high"
+        )
+        chaos_avoid.append(
+            _loc(
+                "Blood Globules (tracking exploding orbs)",
+                "鲜血之球（追踪爆炸血球）",
+            )
+        )
+        chaos_risks.append(
+            HcRipRisk(
+                risk_id="chaos_trial_es_dot_bypass",
+                severity=dot_sev,
+                title=_loc(
+                    f"Bleed/Poison Bypass Risk in Trial of Chaos "
+                    f"({sust_stats.life_unreserved:,.0f} unreserved Life under "
+                    f"{sust_stats.energy_shield:,.0f} ES, no CI)",
+                    "混沌试炼流血/中毒绕盾猝死风险"
+                    f"（未点 CI，{sust_stats.energy_shield:,.0f} 护盾下"
+                    f"仅 {sust_stats.life_unreserved:,.0f} 未保留生命）",
+                ),
+                summary=_loc(
+                    f"Without Chaos Inoculation, Bleeding and Poison bypass "
+                    f"{sust_stats.energy_shield:,.0f} ES directly into "
+                    f"{sust_stats.life_unreserved:,.0f} unreserved Life during 10-room Ultimatum "
+                    "and Trialmaster encounters.",
+                    f"未点出异灵之体时，流血与中毒会直接绕过 {sust_stats.energy_shield:,.0f} 护盾"
+                    f"直击 {sust_stats.life_unreserved:,.0f} 未保留生命，"
+                    "在 10 轮试炼与试炼大师战中极易瞬间暴毙。",
+                ),
+                metric_value=round(sust_stats.life_unreserved, 1),
+                threshold_value=1800.0,
+                mitigation=_loc(
+                    "Allocate Chaos Inoculation or equip Staunching + Antidote Charms and "
+                    "unreserve >= 2,000 Life.",
+                    "点出异灵之体，或携带止血+解毒护符并将未保留生命提升至 >= 2,000。",
+                ),
+            )
+        )
+
+    if sust_stats.life_regen < -0.5:
+        dr_sev: Literal["high", "medium"] = (
+            "high" if abs(sust_stats.life_regen) >= 30.0 else "medium"
+        )
+        chaos_avoid.append(
+            _loc(
+                "No Recovery / Less Defences",
+                "无法回复 / 防御降低",
+            )
+        )
+        chaos_avoid.append(
+            _loc(
+                "Blood Globules (tracking exploding orbs)",
+                "鲜血之球（追踪爆炸血球）",
+            )
+        )
+        chaos_avoid.append(
+            _loc(
+                "Impending Doom (expanding chaos/phys rings)",
+                "末日将至（扩张混沌/物理伤害圈）",
+            )
+        )
+        chaos_risks.append(
+            HcRipRisk(
+                risk_id="chaos_trial_negative_recovery",
+                severity=dr_sev,
+                title=_loc(
+                    f"Net Life Degeneration in Survive/Escort & Trialmaster "
+                    f"({sust_stats.life_regen:+.2f} Life/s)",
+                    f"混沌试炼持续失血风险（{sust_stats.life_regen:+.2f} 生命/秒）",
+                ),
+                summary=_loc(
+                    f"Net Life Regeneration is {sust_stats.life_regen:+.2f}/s; Survive/Escort "
+                    "rooms, Blood Globules, Impending Doom, and Trialmaster invulnerability "
+                    "windows punish builds without kill-independent recovery.",
+                    f"净生命回复为 {sust_stats.life_regen:+.2f}/秒；生存/护送房、鲜血之球、末日将至"
+                    "及试炼大师空窗期会持续消耗血量，无法依赖击杀回血硬撑。",
+                ),
+                metric_value=round(sust_stats.life_regen, 2),
+                threshold_value=0.0,
+                mitigation=_loc(
+                    "Offset net degen with passive Life Regeneration, Life Leech on hit, or "
+                    "toggle off self-degen skills before Ultimatum.",
+                    "补充自然生命回复或击中偷取，或在打混沌试炼前关闭持续自伤技能。",
+                ),
+            )
+        )
+    elif (
+        not has_ci
+        and sust_stats.life_regen < 20.0
+        and sust_stats.es_recharge < 200.0
+        and float(raw.get("LifeLeechGainRate") or 0.0) < 50.0
+    ):
+        chaos_avoid.append(
+            _loc(
+                "No Recovery / Less Defences",
+                "无法回复 / 防御降低",
+            )
+        )
+        chaos_risks.append(
+            HcRipRisk(
+                risk_id="chaos_trial_thin_recovery",
+                severity="medium",
+                title=_loc(
+                    f"Thin Kill-Independent Recovery ({sust_stats.life_regen:+.1f} Life/s, "
+                    f"{sust_stats.es_recharge:.0f} ES/s recharge)",
+                    f"脱战/单挑续航偏薄（回血 {sust_stats.life_regen:+.1f}/秒，"
+                    f"护盾充能 {sust_stats.es_recharge:.0f}/秒）",
+                ),
+                summary=_loc(
+                    "Low passive Life/ES recovery makes extended Trialmaster phases and "
+                    "arena chip damage risky if Life Flask charges run dry.",
+                    "自然回血与护盾充能偏低，在试炼大师持久战与场地持续蹭血下容易断药。",
+                ),
+                metric_value=round(sust_stats.life_regen, 1),
+                threshold_value=20.0,
+                mitigation=_loc(
+                    "Add passive Life Regeneration, ES Recharge/Regen, or Life Flask charge "
+                    "generation per second.",
+                    "补充自然回血、护盾充能/回复或每秒自动充能生命药剂。",
+                ),
+            )
+        )
+
+    if not has_crit_mit:
+        crit_sev: Literal["high", "medium", "info"] = (
+            "high"
+            if phys_max_hit < 12000.0
+            else ("medium" if phys_max_hit < 20000.0 else "info")
+        )
+        chaos_avoid.append(
+            _loc(
+                "Lethal Rare Monsters (extra damage & crit on rares)",
+                "致命稀有怪物（稀有怪高额增伤与暴击）",
+            )
+        )
+        chaos_risks.append(
+            HcRipRisk(
+                risk_id="chaos_trial_no_crit_mitigation",
+                severity=crit_sev,
+                title=_loc(
+                    "No Critical Extra-Damage Mitigation vs Trialmaster Slams",
+                    "缺少暴击额外伤害减免（试炼大师重击暴击风险）",
+                ),
+                summary=_loc(
+                    "No critical extra-damage reduction detected (e.g., The Brass Dome or "
+                    "reduced extra damage from critical hits). Trialmaster crits and "
+                    "'Lethal Rare Monsters' can spike past nominal Max Hit.",
+                    "未检测到暴击额外伤害减免（如黄铜穹顶或降低承受暴击额外伤害词缀）。"
+                    "试炼大师暴击重击与「致命稀有怪物」可能突破常规最大承伤线。",
+                ),
+                mitigation=_loc(
+                    "Avoid 'Lethal Rare Monsters' / crit Ultimatum mods, or add reduced extra "
+                    "damage from Critical Hits on gear/tree.",
+                    "避开「致命稀有怪物」等暴击词缀，或在装备/天赋补充降低承受暴击额外伤害。",
+                ),
+            )
+        )
+
+    chaos_avoid.extend(
+        [
+            _loc(
+                "Stalking Ruin (7 stacks = instant Trial failure regardless of EHP)",
+                "潜行毁灭（叠满 7 层无视坦度直接试炼失败）",
+            ),
+            _loc(
+                "Impending Doom (expanding chaos/phys rings)",
+                "末日将至（扩张混沌/物理伤害圈）",
+            ),
+            _loc(
+                "Blood Globules (tracking exploding orbs)",
+                "鲜血之球（追踪爆炸血球）",
+            ),
+            _loc(
+                "Volatile Fiends (on-death volatile explosions)",
+                "自爆魔物（死亡追踪自爆）",
+            ),
+            _loc(
+                "Petrification Statues (gaze petrifies into follow-up slams)",
+                "石化雕像（凝视石化接连招秒杀）",
+            ),
+            _loc(
+                "Stormcaller Runes / Lightning Runes",
+                "唤雷符文 / 闪电符文",
+            ),
+            _loc(
+                "Lethal Rare Monsters (extra damage & crit on rares)",
+                "致命稀有怪物（稀有怪高额增伤与暴击）",
+            ),
+            _loc(
+                "Escalating Damage Taken (+% increased damage taken per room)",
+                "递增承伤（每轮叠加额外承受伤害）",
+            ),
+            _loc("No Recovery / Less Defences", "无法回复 / 防御降低"),
+        ]
+    )
+
+    chaos_crit = any(r.severity == "critical" for r in chaos_risks)
+    chaos_high = sum(1 for r in chaos_risks if r.severity == "high")
+    chaos_med = any(r.severity == "medium" for r in chaos_risks)
+    if chaos_crit or chaos_high >= 2:
+        chaos_verdict: TrialVerdict = "high_risk"
+    elif chaos_high >= 1 or chaos_med:
+        chaos_verdict = "caution"
+    else:
+        chaos_verdict = "ready"
+
+    chaos_verdict_zh = {"ready": "已就绪", "caution": "谨慎可打", "high_risk": "高风险"}[
+        chaos_verdict
+    ]
+    chaos_summary = _loc(
+        f"Trial of Chaos / Trialmaster verdict: {chaos_verdict} "
+        f"(Phys={phys_max_hit:,.0f}, Chaos={chaos_max_hit:,.0f} @ "
+        f"{sust_stats.chaos_resist:.0f}% Res, LifeRegen={sust_stats.life_regen:+.1f}/s, "
+        f"CritMit={has_crit_mit}; {len(chaos_risks)} risk flag(s)).",
+        f"混沌试炼/试炼大师评估：{chaos_verdict_zh}"
+        f"（物理承伤={phys_max_hit:,.0f}，混沌承伤={chaos_max_hit:,.0f} / "
+        f"{sust_stats.chaos_resist:.0f}% 混抗，生命回复={sust_stats.life_regen:+.1f}/秒，"
+        f"暴击减伤={'有' if has_crit_mit else '无'}；共 {len(chaos_risks)} 项风险）。",
+    )
+
+    chaos_report = TrialOfChaosReadiness(
+        verdict=chaos_verdict,
+        phys_max_hit=phys_max_hit,
+        chaos_resist=round(sust_stats.chaos_resist, 1),
+        chaos_max_hit=chaos_max_hit,
+        life_regen=round(sust_stats.life_regen, 2),
+        has_crit_mitigation=has_crit_mit,
+        risk_flags=chaos_risks,
+        avoid_ultimatum_mods=_dedup_preserve(chaos_avoid),
+        summary=chaos_summary,
+    )
+
+    return TrialReadinessReport(
+        sekhema_zarokh=sekhema_report,
+        trial_of_chaos=chaos_report,
+    )
+
+
 def audit_hc_rip_risks(
     service: BuildService,
     slot: str = "main",
@@ -646,7 +1550,8 @@ def audit_hc_rip_risks(
     lang: str | None = None,
 ) -> HcRipAuditReport:
     """Run a Hardcore Pinnacle Boss (Arbiter/Xesht) survivability, ES-bypass, Chaos 2x ES,
-    Max-Hit, and Gold-respec defensive audit on `slot`.
+    Max-Hit, Trial Readiness (Sekhema Zarokh & Trial of Chaos), and Gold-respec defensive audit
+    on `slot`.
     """
     if overcap_target != 15 or lang is not None:
         from poe2brain.pob.audit import audit_build as _audit_build_fn
@@ -662,11 +1567,19 @@ def audit_hc_rip_risks(
         dewatered = service.audit_build(slot=slot, apply_dewater=apply_dewater)
     sust = dewatered.sustainable_pinnacle_stats
     insp = service.inspect_build(slot=slot)
+    raw_stats = insp.get("raw_pob_stats") or {}
+    insp_items = insp.get("items") or []
     _, _, charms = _evaluate_hc_rip_risks(
         sust,
-        raw_pob_stats=insp.get("raw_pob_stats") or {},
-        items=insp.get("items") or [],
+        raw_pob_stats=raw_stats,
+        items=insp_items,
         overcap_target=overcap_target,
+        lang=lang,
+    )
+    trial_readiness = evaluate_trial_readiness(
+        sust,
+        raw_pob_stats=raw_stats,
+        items=insp_items,
         lang=lang,
     )
 
@@ -735,6 +1648,7 @@ def audit_hc_rip_risks(
         has_chaos_inoculation=has_ci,
         equipped_charms=charms,
         rip_risks=dewatered.hc_rip_risks,
+        trial_readiness=trial_readiness,
         top_defensive_passives=def_options,
         respec_gold_per_point=respec_unit,
         pinnacle_ready=dewatered.pinnacle_ready,

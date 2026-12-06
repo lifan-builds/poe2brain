@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -23,6 +24,8 @@ from poe2brain.trade.stat_matcher import (
 )
 
 USES_REMAINING_TRADE_ID = "pseudo.pseudo_number_of_uses_remaining"
+PSEUDO_TOTAL_ELE_RES_TRADE_ID = "pseudo.pseudo_total_elemental_resistance"
+PSEUDO_TOTAL_CHAOS_RES_TRADE_ID = "pseudo.pseudo_total_chaos_resistance"
 
 _TABLET_FALLBACK_TOP_RE = re.compile(
     r"(?:quantity of items found|rarity of items found|monster rarity|pack size"
@@ -320,6 +323,140 @@ def score_item_mods(
     return scored
 
 
+_WEAPON_LOCAL_DMG_RE = re.compile(
+    r"(?:^\d+(?:\.\d+)?%?\s+increased\s+physical\s+damage$"
+    r"|^#%?\s+increased\s+physical\s+damage$"
+    r"|^adds\s+(?:#|\d+(?:\.\d+)?)\s+to\s+(?:#|\d+(?:\.\d+)?)\s+"
+    r"(?:physical|fire|cold|lightning|chaos)\s+damage$"
+    r"|^(?:\d+(?:\.\d+)?|#)%?\s+increased\s+attack\s+speed$)",
+    re.I,
+)
+
+_WEAPON_CLASSES_WITH_DPS: frozenset[str] = frozenset(
+    {
+        "weapon.bow",
+        "weapon.crossbow",
+        "weapon.warstaff",
+        "weapon.spear",
+        "weapon.onemace",
+        "weapon.twomace",
+        "weapon.onesword",
+        "weapon.twosword",
+        "weapon.oneaxe",
+        "weapon.twoaxe",
+        "weapon.claw",
+        "weapon.dagger",
+        "weapon.runedagger",
+        "weapon.flail",
+        "weapon.talisman",
+        "weapon.wand",
+        "weapon.sceptre",
+        "weapon.staff",
+    }
+)
+
+
+def _is_weapon_local_damage_mod(sm: ScoredItemMod) -> bool:
+    """Return True when a weapon mod's contribution is already captured by weapon DPS filters."""
+    ref_clean = re.sub(r"\s+", " ", sm.matched.ref.strip())
+    raw_clean = re.sub(r"\s+", " ", sm.mod.raw_text.strip())
+    return bool(_WEAPON_LOCAL_DMG_RE.match(ref_clean) or _WEAPON_LOCAL_DMG_RE.match(raw_clean))
+
+
+def _weapon_dps_filter_bounds(
+    item: ParsedItem,
+    *,
+    dps_factor: float,
+    include_secondary_dps: bool = True,
+) -> tuple[dict[str, dict[str, float]], list[str]]:
+    """Compute `equipment_filters.filters` DPS thresholds (`pdps`/`edps`/`dps`) for a weapon."""
+    tot = item.total_dps
+    if tot is None or tot <= 0:
+        return {}, []
+    pdps = item.physical_dps or 0.0
+    edps = item.elemental_dps or 0.0
+    out_filters: dict[str, dict[str, float]] = {}
+    labels: list[str] = []
+    pct_int = int(round(dps_factor * 100))
+
+    if pdps >= 0.75 * tot and edps < 0.15 * tot:
+        min_p = round(pdps * dps_factor, 1)
+        out_filters["pdps"] = {"min": min_p}
+        labels.append(f"Weapon pDPS >= {min_p:g} ({pct_int}% of {pdps:g})")
+    elif edps >= 0.75 * tot and pdps < 0.15 * tot:
+        min_e = round(edps * dps_factor, 1)
+        out_filters["edps"] = {"min": min_e}
+        labels.append(f"Weapon eDPS >= {min_e:g} ({pct_int}% of {edps:g})")
+    else:
+        min_d = round(tot * dps_factor, 1)
+        out_filters["dps"] = {"min": min_d}
+        labels.append(f"Weapon DPS >= {min_d:g} ({pct_int}% of {tot:g})")
+        if include_secondary_dps and pdps >= 0.50 * tot:
+            sec_factor = max(0.75, dps_factor - 0.05)
+            min_p = round(pdps * sec_factor, 1)
+            out_filters["pdps"] = {"min": min_p}
+            labels.append(f"Weapon pDPS >= {min_p:g} ({int(round(sec_factor * 100))}% of {pdps:g})")
+        elif include_secondary_dps and edps >= 0.50 * tot:
+            sec_factor = max(0.75, dps_factor - 0.05)
+            min_e = round(edps * sec_factor, 1)
+            out_filters["edps"] = {"min": min_e}
+            labels.append(f"Weapon eDPS >= {min_e:g} ({int(round(sec_factor * 100))}% of {edps:g})")
+    return out_filters, labels
+
+
+_SINGLE_ELE_RES_RE = re.compile(
+    r"^[+-]?(?:#|\d+(?:\.\d+)?)%?\s+to\s+(?:fire|cold|lightning)\s+resistance$",
+    re.I,
+)
+_DUAL_ELE_RES_RE = re.compile(
+    r"^[+-]?(?:#|\d+(?:\.\d+)?)%?\s+to\s+(?:fire|cold|lightning)\s+and\s+"
+    r"(?:fire|cold|lightning)\s+resistances?$",
+    re.I,
+)
+_ALL_ELE_RES_RE = re.compile(
+    r"^[+-]?(?:#|\d+(?:\.\d+)?)%?\s+to\s+all\s+elemental\s+resistances?$",
+    re.I,
+)
+_SINGLE_CHAOS_RES_RE = re.compile(
+    r"^[+-]?(?:#|\d+(?:\.\d+)?)%?\s+to\s+chaos\s+resistance$",
+    re.I,
+)
+_ELE_CHAOS_RES_RE = re.compile(
+    r"^[+-]?(?:#|\d+(?:\.\d+)?)%?\s+to\s+(?:fire|cold|lightning)\s+and\s+chaos\s+resistances?$",
+    re.I,
+)
+
+
+def _classify_resist_contribution(sm: ScoredItemMod) -> tuple[float, float]:
+    """Return `(ele_res_total, chaos_res_total)` contributed by a non-fractured resist mod.
+
+    Fractured resistance mods return `(0.0, 0.0)` so fractured anchors are never collapsed.
+    `+X% to all Elemental Resistances` contributes `3 * X` to total Elemental Resistance;
+    dual elemental resistances (`Fire and Cold`, etc.) contribute `2 * X`.
+    """
+    if sm.mod.domain == ModDomain.FRACTURED:
+        return 0.0, 0.0
+    val = sm.matched.value
+    if val is None and sm.mod.values:
+        val = sm.mod.values[0]
+    if val is None or val <= 0:
+        return 0.0, 0.0
+    ref_clean = re.sub(r"\s+", " ", sm.matched.ref.strip())
+    raw_clean = re.sub(r"\s+", " ", sm.mod.raw_text.strip())
+    for txt in (ref_clean, raw_clean):
+        if _ALL_ELE_RES_RE.match(txt):
+            return 3.0 * float(val), 0.0
+        if _DUAL_ELE_RES_RE.match(txt):
+            return 2.0 * float(val), 0.0
+        if _ELE_CHAOS_RES_RE.match(txt):
+            return float(val), float(val)
+        if _SINGLE_ELE_RES_RE.match(txt):
+            return float(val), 0.0
+        if _SINGLE_CHAOS_RES_RE.match(txt):
+            return 0.0, float(val)
+    return 0.0, 0.0
+
+
 def _build_payload_for_selection(
     item: ParsedItem,
     *,
@@ -334,6 +471,12 @@ def _build_payload_for_selection(
     uses_max_override: int | None,
     drop_rune_sockets: bool,
     bundle: EE2Bundle,
+    equipment_dps_filters: dict[str, dict[str, float]] | None = None,
+    equipment_dps_labels: Sequence[str] = (),
+    dps_covered_mod_ids: set[int] | None = None,
+    extra_and_filters: Sequence[dict[str, Any]] = (),
+    extra_matched_labels: Sequence[str] = (),
+    dropped_reason_overrides: dict[int, str] | None = None,
 ) -> PriceQueryStep:
     fuzzy_pct = max(0.0, (1.0 - roll_tolerance) * 100.0)
     query, and_filters, filters_block, _cat, _exp = _build_item_query_skeleton(
@@ -347,12 +490,28 @@ def _build_payload_for_selection(
     )
     extra_stat_groups: list[dict[str, Any]] = []
     selected_ids = {id(sm) for sm in selected_mods}
-    matched_labels: list[str] = []
+    covered_ids = dps_covered_mod_ids or set()
+    reason_overrides = dropped_reason_overrides or {}
+    matched_labels: list[str] = [*equipment_dps_labels, *extra_matched_labels]
     dropped_labels: list[str] = []
+
+    if equipment_dps_filters:
+        eq_f = filters_block.setdefault("equipment_filters", {"filters": {}})["filters"]
+        for k, v in equipment_dps_filters.items():
+            eq_f[k] = dict(v)
+
+    for flt in extra_and_filters:
+        and_filters.append(dict(flt))
 
     for sm in all_mods:
         if id(sm) not in selected_ids:
-            dropped_labels.append(f"{sm.display_label} ({sm.reason})")
+            if id(sm) in reason_overrides:
+                reason_lbl = reason_overrides[id(sm)]
+            elif id(sm) in covered_ids:
+                reason_lbl = "covered by weapon DPS"
+            else:
+                reason_lbl = sm.reason
+            dropped_labels.append(f"{sm.display_label} ({reason_lbl})")
             continue
         if sm.is_uses_anchor:
             if uses_min_override is None and uses_max_override is None:
@@ -528,6 +687,103 @@ def build_price_check_plan(
             return (6, None) if uses_val >= 8 else (None, None)
         return None, None
 
+    is_weapon_with_dps = bool(
+        trade_category in _WEAPON_CLASSES_WITH_DPS
+        and item.total_dps is not None
+        and item.total_dps > 0
+    )
+    if is_weapon_with_dps:
+        local_dmg_mods = [sm for sm in ranked if _is_weapon_local_damage_mod(sm)]
+        local_dmg_ids = {id(sm) for sm in local_dmg_mods}
+        non_local_mods = [sm for sm in ranked if id(sm) not in local_dmg_ids and sm.tier >= 1]
+        non_local_high = [sm for sm in non_local_mods if sm.tier >= 2]
+        w_candidates: list[PriceQueryStep] = []
+
+        def _add_weapon_step(
+            strategy: str,
+            mods_sel: Sequence[ScoredItemMod],
+            tol: float,
+            *,
+            dps_factor: float,
+            include_secondary_dps: bool = True,
+            drop_sockets: bool = False,
+        ) -> None:
+            dps_f, dps_lbls = _weapon_dps_filter_bounds(
+                item,
+                dps_factor=dps_factor,
+                include_secondary_dps=include_secondary_dps,
+            )
+            w_candidates.append(
+                _build_payload_for_selection(
+                    item,
+                    selected_mods=mods_sel,
+                    all_mods=scored,
+                    strategy=strategy,
+                    status=status,
+                    roll_tolerance=tol,
+                    collapse_to_explicit=collapse_to_explicit,
+                    max_price_exalted=max_price_exalted,
+                    uses_min_override=None,
+                    uses_max_override=None,
+                    drop_rune_sockets=drop_sockets,
+                    bundle=bundle,
+                    equipment_dps_filters=dps_f,
+                    equipment_dps_labels=dps_lbls,
+                    dps_covered_mod_ids=local_dmg_ids,
+                )
+            )
+
+        base_dps_factor = max(0.85, min(0.95, float(roll_tolerance)))
+        # Step 1: DPS anchor (>=90%) + high-value non-local stats (+Skills, Crit, Extra Arrow)
+        _add_weapon_step(
+            "weapon_dps_core",
+            non_local_high[:3] if non_local_high else non_local_mods[:2],
+            roll_tolerance,
+            dps_factor=base_dps_factor,
+            include_secondary_dps=True,
+            drop_sockets=False,
+        )
+        # Step 2: DPS anchor (>=90%) + top 2 non-local drivers (relaxed roll tolerance)
+        if len(non_local_high) >= 2:
+            _add_weapon_step(
+                "weapon_dps_relaxed",
+                non_local_high[:2],
+                min(roll_tolerance, 0.85),
+                dps_factor=base_dps_factor,
+                include_secondary_dps=False,
+                drop_sockets=False,
+            )
+        # Step 3: DPS anchor (>=90%) + top 1 non-local driver (+Skills / Crit / Arrow)
+        if non_local_mods:
+            _add_weapon_step(
+                "weapon_dps_synergy",
+                non_local_mods[:1],
+                min(roll_tolerance, 0.80),
+                dps_factor=base_dps_factor,
+                include_secondary_dps=False,
+                drop_sockets=True,
+            )
+        # Step 4: DPS floor (>=85%) — NEVER drop DPS anchor to price as 5-Ex junk base!
+        _add_weapon_step(
+            "weapon_dps_floor",
+            [],
+            min(roll_tolerance, 0.75),
+            dps_factor=max(0.80, base_dps_factor - 0.05),
+            include_secondary_dps=False,
+            drop_sockets=True,
+        )
+
+        w_deduped: list[PriceQueryStep] = []
+        w_seen: set[str] = set()
+        for step in w_candidates:
+            sig = json.dumps(step.payload, sort_keys=True, separators=(",", ":"))
+            if sig not in w_seen:
+                w_seen.add(sig)
+                w_deduped.append(step)
+        return PriceCheckPlan(
+            steps=w_deduped, extra_warnings=extra_warnings, scored_mods=scored
+        )
+
     # Single-mod or zero-mod Magic/Rare items need only one exact pass (plus base_floor if needed)
     if len(ranked) <= 1:
         s1_min, s1_max = _uses_bounds(1)
@@ -586,6 +842,9 @@ def build_price_check_plan(
         uses_min: int | None,
         uses_max: int | None = None,
         drop_sockets: bool = False,
+        extra_and_filters: Sequence[dict[str, Any]] = (),
+        extra_matched_labels: Sequence[str] = (),
+        dropped_reason_overrides: dict[int, str] | None = None,
     ) -> None:
         full_sel = list(mods_sel)
         if uses_anchor is not None and (uses_min is not None or uses_max is not None):
@@ -604,6 +863,9 @@ def build_price_check_plan(
                 uses_max_override=uses_max,
                 drop_rune_sockets=drop_sockets,
                 bundle=bundle,
+                extra_and_filters=extra_and_filters,
+                extra_matched_labels=extra_matched_labels,
+                dropped_reason_overrides=dropped_reason_overrides,
             )
         )
 
@@ -620,35 +882,168 @@ def build_price_check_plan(
     else:
         _add_step("exact", ranked, roll_tolerance, uses_min=s1_min, uses_max=s1_max)
 
-    high_drivers = [sm for sm in ranked if sm.tier >= 2]
-    s2_mods = high_drivers[:3] if len(high_drivers) >= 2 else (non_filler[:2] or ranked[:2])
-    s2_min, s2_max = _uses_bounds(2)
-    _add_step(
-        "relaxed_core", s2_mods, min(roll_tolerance, 0.80), uses_min=s2_min, uses_max=s2_max
-    )
+    # Multi-resist gear (2+ elemental resistance lines): on first relaxation, collapse individual
+    # elemental resistances into `pseudo.pseudo_total_elemental_resistance` (and Chaos Resistance
+    # into `pseudo.pseudo_total_chaos_resistance`) alongside core drivers (Life/ES/MS/Spirit/etc.),
+    # matching Exile Exchange 2 and preventing rate-limit-burning multi-step relaxation loops.
+    ele_res_entries: list[tuple[ScoredItemMod, float, float]] = []
+    chaos_res_entries: list[tuple[ScoredItemMod, float]] = []
+    if not is_tablet:
+        for sm in ranked:
+            ele_c, chaos_c = _classify_resist_contribution(sm)
+            if ele_c > 0:
+                ele_res_entries.append((sm, ele_c, chaos_c))
+            if chaos_c > 0:
+                chaos_res_entries.append((sm, chaos_c))
 
-    s3_mods = _select_top_synergy(non_filler or ranked, is_tablet=is_tablet)
-    s3_min, s3_max = _uses_bounds(3)
-    _add_step(
-        "top_synergy",
-        s3_mods,
-        min(roll_tolerance, 0.75),
-        uses_min=s3_min,
-        uses_max=s3_max,
-        drop_sockets=True,
-    )
+    total_ele_res = sum(ele_c for _, ele_c, _ in ele_res_entries)
+    total_chaos_res = sum(chaos_c for _, chaos_c in chaos_res_entries)
 
-    s4_mods = non_filler[:1] if non_filler else []
-    s4_min = 8 if (not s4_mods and uses_val is not None and uses_val >= 8) else None
-    s4_max = 3 if (not s4_mods and is_depleted_tablet) else None
-    _add_step(
-        "base_floor",
-        s4_mods,
-        min(roll_tolerance, 0.70),
-        uses_min=s4_min,
-        uses_max=s4_max,
-        drop_sockets=True,
-    )
+    if not is_tablet and len(ele_res_entries) >= 2 and total_ele_res > 0:
+        ele_ids = {id(sm) for sm, _, _ in ele_res_entries}
+        chaos_ids = {id(sm) for sm, _ in chaos_res_entries} if total_chaos_res > 0 else set()
+        collapsed_ids = ele_ids | chaos_ids
+        collapse_reasons: dict[int, str] = {}
+        for sm, _ele_c, chaos_c in ele_res_entries:
+            collapse_reasons[id(sm)] = (
+                "collapsed into pseudo Total Ele+Chaos Res"
+                if chaos_c > 0
+                else "collapsed into pseudo Total Ele Res"
+            )
+        for sm, _chaos_c in chaos_res_entries:
+            if id(sm) not in collapse_reasons:
+                collapse_reasons[id(sm)] = "collapsed into pseudo Total Chaos Res"
+
+        non_res_ranked = [sm for sm in ranked if id(sm) not in collapsed_ids]
+        non_res_core = [sm for sm in non_res_ranked if sm.tier >= 3]
+        non_res_secondary = [sm for sm in non_res_ranked if sm.tier == 2]
+
+        # Step 1 (first relaxation): pseudo Total Ele Res (>=85%) + pseudo Chaos Res (>=85%) +
+        # core drivers (Life/ES/Movement Speed/Spirit/Fractured/+Skills).
+        p1_tol = min(roll_tolerance, 0.85)
+        p1_pct = int(round(p1_tol * 100))
+        ele_min_1 = max(1, int(math.floor(total_ele_res * p1_tol)))
+        p1_filters: list[dict[str, Any]] = [
+            {"id": PSEUDO_TOTAL_ELE_RES_TRADE_ID, "value": {"min": ele_min_1}}
+        ]
+        p1_labels: list[str] = [
+            f"Total Elemental Resistance >= {ele_min_1}% ({p1_pct}% of {total_ele_res:g}%)"
+        ]
+        if total_chaos_res > 0:
+            chaos_min_1 = max(1, int(math.floor(total_chaos_res * p1_tol)))
+            p1_filters.append(
+                {"id": PSEUDO_TOTAL_CHAOS_RES_TRADE_ID, "value": {"min": chaos_min_1}}
+            )
+            p1_labels.append(
+                f"Total Chaos Resistance >= {chaos_min_1}% ({p1_pct}% of {total_chaos_res:g}%)"
+            )
+        p1_mods = non_res_core[:3] if non_res_core else non_res_secondary[:2]
+        _add_step(
+            "pseudo_resist_core",
+            p1_mods,
+            p1_tol,
+            uses_min=None,
+            extra_and_filters=p1_filters,
+            extra_matched_labels=p1_labels,
+            dropped_reason_overrides=collapse_reasons,
+        )
+
+        # Step 2 (broader fallback if Step 1 has <3 comps): pseudo Total Ele Res (>=80%) +
+        # top 1 core driver (or pseudo Chaos Res if no non-resist core driver).
+        p2_tol = min(roll_tolerance, 0.80)
+        p2_pct = int(round(p2_tol * 100))
+        ele_min_2 = max(1, int(math.floor(total_ele_res * p2_tol)))
+        p2_filters: list[dict[str, Any]] = [
+            {"id": PSEUDO_TOTAL_ELE_RES_TRADE_ID, "value": {"min": ele_min_2}}
+        ]
+        p2_labels: list[str] = [
+            f"Total Elemental Resistance >= {ele_min_2}% ({p2_pct}% of {total_ele_res:g}%)"
+        ]
+        p2_reasons = {
+            mid: lbl for mid, lbl in collapse_reasons.items() if mid in ele_ids
+        }
+        if not non_res_core and total_chaos_res > 0:
+            chaos_min_2 = max(1, int(math.floor(total_chaos_res * min(p2_tol, 0.75))))
+            p2_filters.append(
+                {"id": PSEUDO_TOTAL_CHAOS_RES_TRADE_ID, "value": {"min": chaos_min_2}}
+            )
+            p2_labels.append(
+                f"Total Chaos Resistance >= {chaos_min_2}% "
+                f"({int(round(min(p2_tol, 0.75) * 100))}% of {total_chaos_res:g}%)"
+            )
+            p2_reasons = dict(collapse_reasons)
+        p2_mods = non_res_core[:1] if non_res_core else non_res_secondary[:1]
+        _add_step(
+            "pseudo_resist_relaxed",
+            p2_mods,
+            p2_tol,
+            uses_min=None,
+            drop_sockets=True,
+            extra_and_filters=p2_filters,
+            extra_matched_labels=p2_labels,
+            dropped_reason_overrides=p2_reasons,
+        )
+
+        # Step 3 (last-resort floor): keep top core anchor (e.g. fractured MS or Life), or
+        # pseudo Total Ele Res floor if the item has no non-resist core drivers.
+        if non_res_core:
+            _add_step(
+                "base_floor",
+                non_res_core[:1],
+                min(roll_tolerance, 0.70),
+                uses_min=None,
+                drop_sockets=True,
+            )
+        else:
+            p3_tol = min(roll_tolerance, 0.75)
+            ele_min_3 = max(1, int(math.floor(total_ele_res * p3_tol)))
+            _add_step(
+                "base_floor",
+                [],
+                p3_tol,
+                uses_min=None,
+                drop_sockets=True,
+                extra_and_filters=[
+                    {"id": PSEUDO_TOTAL_ELE_RES_TRADE_ID, "value": {"min": ele_min_3}}
+                ],
+                extra_matched_labels=[
+                    f"Total Elemental Resistance >= {ele_min_3}% "
+                    f"({int(round(p3_tol * 100))}% of {total_ele_res:g}%)"
+                ],
+                dropped_reason_overrides={
+                    mid: lbl for mid, lbl in collapse_reasons.items() if mid in ele_ids
+                },
+            )
+    else:
+        high_drivers = [sm for sm in ranked if sm.tier >= 2]
+        s2_mods = high_drivers[:3] if len(high_drivers) >= 2 else (non_filler[:2] or ranked[:2])
+        s2_min, s2_max = _uses_bounds(2)
+        _add_step(
+            "relaxed_core", s2_mods, min(roll_tolerance, 0.80), uses_min=s2_min, uses_max=s2_max
+        )
+
+        s3_mods = _select_top_synergy(non_filler or ranked, is_tablet=is_tablet)
+        s3_min, s3_max = _uses_bounds(3)
+        _add_step(
+            "top_synergy",
+            s3_mods,
+            min(roll_tolerance, 0.75),
+            uses_min=s3_min,
+            uses_max=s3_max,
+            drop_sockets=True,
+        )
+
+        s4_mods = non_filler[:1] if non_filler else []
+        s4_min = 8 if (not s4_mods and uses_val is not None and uses_val >= 8) else None
+        s4_max = 3 if (not s4_mods and is_depleted_tablet) else None
+        _add_step(
+            "base_floor",
+            s4_mods,
+            min(roll_tolerance, 0.70),
+            uses_min=s4_min,
+            uses_max=s4_max,
+            drop_sockets=True,
+        )
 
     # Deduplicate identical query payloads while keeping the first (strictest) strategy label
     deduped: list[PriceQueryStep] = []

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Data-driven Patch 0.5.5 (Forbidden Rites) Atlas & league-start farming strategy engine.
+"""Data-driven PoE2 Atlas & league-start farming strategy engine.
 
 Derives live market liquidity, top liquid drops, 7-day momentum, and entry ticket costs
 dynamically from `EconomyService` category snapshots (zero hardcoded item prices or cherry-picked
@@ -155,7 +155,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
     _FarmingLoopSpec(
         id="ritual_wildwood",
         name="Forbidden Rites Ritual + Sacred Blooms & Viridian Wildwood",
-        zh_name="0.5.5 禁忌秘仪祭坛 + 圣花/翠绿荒林妖精（预兆大奖流）",
+        zh_name="禁忌秘仪祭坛 + 圣花/翠绿荒林妖精（预兆大奖流）",
         category="mapping",
         stages=("early", "mid", "endgame"),
         market_categories=("ritual",),
@@ -187,7 +187,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "100%–125% Player IIR multiplies with Wild Wisps + Area Rarity "
             "for massive currency/unique upgrades"
         ),
-        creator_archetype="0.5.5 Forbidden Rites jackpot loop (poeguy007 / Operator Otter)",
+        creator_archetype="Forbidden Rites jackpot loop (poeguy007 / Operator Otter)",
         execution_steps=(
             "Apply Sacred Blooms to Atlas clusters and pair them with Ritual Tablets in the "
             "Map Device to multiply Viridian Wildwood Wisp yield.",
@@ -487,7 +487,7 @@ def recommend_farming_strategies(
     slot_name: str | None = None,
     force_refresh: bool = False,
 ) -> dict[str, Any]:
-    """Rank Patch 0.5.5 league-start & Atlas farming loops dynamically from live economy & PoB2."""
+    """Rank PoE2 league-start & Atlas farming loops dynamically from live economy & PoB2."""
     rates = econ.get_reference_rates(league, force_refresh=force_refresh)
     div_ex = max(1.0, float(rates.divine_exalted or 450.0))
 
@@ -787,7 +787,7 @@ def recommend_farming_strategies(
                 "0 mods = 5 revives, 2 mods = 4, 4 mods = 2, 6 mods = 0 revives."
             ),
             (
-                "In Patch 0.5.5, Precursor Tablets plug directly into the Map Device "
+                "In PoE2, Precursor Tablets plug directly into the Map Device "
                 "(not Lost Towers); Ritual Tablets scale Wildwood Wisps on Sacred Blooms."
             ),
         ],

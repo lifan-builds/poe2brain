@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""SQLite Spirit cost lookups, archetype detection, and skill value scoring for PoE2 0.5.5."""
+"""SQLite Spirit cost lookups, archetype detection, and skill value scoring for PoE2."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ class MeasuredSpiritImpact:
             or abs(self.life_regen_pct) >= 2.0
         )
 
-# Verified Patch 0.5.5 Spirit skill/support scoring profiles:
+# Verified PoE2 Spirit skill/support scoring profiles:
 # name -> (role, dps_base, ehp_base, sustain_base, utility_base, archetype_hint, rationale)
 _CURATED_SPIRIT_PROFILES: dict[str, tuple[SpiritRole, float, float, float, float, str, str]] = {
     "archmage": ("core", 95.0, 0.0, 0.0, 0.0, "caster", "Core mana-scaling lightning spell engine"),

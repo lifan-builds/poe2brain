@@ -127,15 +127,23 @@ def _rejection(before: BuildStats, after: BuildStats) -> str | None:
         return "main_skill"
     if before.mana_payable and not after.mana_payable:
         return "mana_cost"
-    for attr in ("str", "dex", "int"):
-        start = getattr(before, f"{attr}_total") - getattr(before, f"req_{attr}")
-        end = getattr(after, f"{attr}_total") - getattr(after, f"req_{attr}")
-        if end < min(0, start):
-            return "attribute_requirement"
+    attr_pairs = (
+        (before.str_total - before.req_str, after.str_total - after.req_str),
+        (before.dex_total - before.req_dex, after.dex_total - after.req_dex),
+        (before.int_total - before.req_int, after.int_total - after.req_int),
+    )
+    if any(end < min(0, start) for start, end in attr_pairs):
+        return "attribute_requirement"
     if after.spirit_unreserved < min(0, before.spirit_unreserved):
         return "spirit_requirement"
-    for element in ("fire", "cold", "lightning", "chaos"):
-        if getattr(after, f"{element}_resist") < getattr(before, f"{element}_resist"):
+    resist_pairs = (
+        (after.fire_resist, before.fire_resist, "fire"),
+        (after.cold_resist, before.cold_resist, "cold"),
+        (after.lightning_resist, before.lightning_resist, "lightning"),
+        (after.chaos_resist, before.chaos_resist, "chaos"),
+    )
+    for after_val, before_val, element in resist_pairs:
+        if after_val < before_val:
             return f"{element}_resistance"
     if after.total_ehp < before.total_ehp:
         return "total_ehp"
@@ -190,8 +198,11 @@ def plan_budget_upgrades(
 
     rejected: Counter[str] = Counter()
     evaluated_count = 1
-    metric = "effective_dps" if objective == "dps" else "total_ehp"
-    secondary = "total_ehp" if objective == "dps" else "effective_dps"
+    def metric_value(stats: BuildStats) -> float:
+        return stats.effective_dps if objective == "dps" else stats.total_ehp
+
+    def secondary_value(stats: BuildStats) -> float:
+        return stats.total_ehp if objective == "dps" else stats.effective_dps
     active_slot = svc.list_slots()["activeSlot"]
     need_raw = assignments is not None and len(assignments) > 8
     try:
@@ -397,7 +408,7 @@ def plan_budget_upgrades(
                         config=baseline_config,
                         items=_items_after((offer,)),
                     )
-                    single_metric_delta[okey] = getattr(after, metric) - getattr(baseline, metric)
+                    single_metric_delta[okey] = metric_value(after) - metric_value(baseline)
                     evaluated_count += 1
                     if reason := _rejection(baseline, after):
                         rejected[reason] += 1
@@ -427,7 +438,7 @@ def plan_budget_upgrades(
                 row, reason, after = _eval_selection_raw(cost, (offer,))
                 verified_single_keys.add(okey)
                 if after is not None:
-                    single_metric_delta[okey] = getattr(after, metric) - getattr(baseline, metric)
+                    single_metric_delta[okey] = metric_value(after) - metric_value(baseline)
                 if row is not None:
                     feasible.append(row)
                 elif reason in _MONOTONIC_LUA_REJECTIONS:
@@ -446,13 +457,13 @@ def plan_budget_upgrades(
 
             # Verify winning fast-batch single offers via exact measure_budget_combination
             # before pruning multi-slot combos against them.
-            base_metric_val = getattr(baseline, metric)
+            base_metric_val = metric_value(baseline)
             to_verify_keys: set[tuple[str, str]] = set()
             for ceiling in ceilings:
                 affordable_now = [e for e in feasible if e[0] <= ceiling]
                 best_now = max(
                     affordable_now,
-                    key=lambda e: (getattr(e[2], metric), -e[0], getattr(e[2], secondary)),
+                    key=lambda e: (metric_value(e[2]), -e[0], secondary_value(e[2])),
                 )
                 if len(best_now[1]) == 1:
                     bkey = (best_now[1][0].slot, best_now[1][0].listing_id)
@@ -474,7 +485,7 @@ def plan_budget_upgrades(
                 row, _, after = _eval_selection_raw(v_cost, (v_offer,))
                 verified_single_keys.add(vkey)
                 if after is not None:
-                    single_metric_delta[vkey] = getattr(after, metric) - base_metric_val
+                    single_metric_delta[vkey] = metric_value(after) - base_metric_val
                 if row is not None:
                     feasible.append(row)
 
@@ -504,9 +515,9 @@ def plan_budget_upgrades(
                     c_fit = next((c for c in sorted_ceilings if c >= cost), maximum)
                     best_at_c = max(
                         (e for e in feasible if e[0] <= c_fit),
-                        key=lambda e: (getattr(e[2], metric), -e[0], getattr(e[2], secondary)),
+                        key=lambda e: (metric_value(e[2]), -e[0], secondary_value(e[2])),
                     )
-                    best_delta = getattr(best_at_c[2], metric) - base_metric_val
+                    best_delta = metric_value(best_at_c[2]) - base_metric_val
                     margin = max(0.15 * abs(best_delta), 0.015 * abs(base_metric_val))
                     if est < best_delta - margin:
                         continue
@@ -531,10 +542,10 @@ def plan_budget_upgrades(
                             candidates.append((row[0], next_sel, row[1], row[2]))
                             feasible.append(row)
                 candidates.sort(
-                    key=lambda e: (getattr(e[3], metric), getattr(e[3], secondary), -e[0]),
+                    key=lambda e: (metric_value(e[3]), secondary_value(e[3]), -e[0]),
                     reverse=True,
                 )
-                cheapest = sorted(candidates, key=lambda e: (e[0], -getattr(e[3], metric)))[:4]
+                cheapest = sorted(candidates, key=lambda e: (e[0], -metric_value(e[3])))[:4]
                 merged: list[
                     tuple[Fraction, tuple[BudgetOffer, ...], list[BudgetPick], BuildStats]
                 ] = []
@@ -557,7 +568,7 @@ def plan_budget_upgrades(
         affordable = [entry for entry in feasible if entry[0] <= ceiling]
         spent, picks, after = max(
             affordable,
-            key=lambda entry: (getattr(entry[2], metric), -entry[0], getattr(entry[2], secondary)),
+            key=lambda entry: (metric_value(entry[2]), -entry[0], secondary_value(entry[2])),
         )
         plans.append(
             BudgetPlan(

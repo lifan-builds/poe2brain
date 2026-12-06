@@ -152,6 +152,7 @@ class EconomyService:
             )
         self._now_fn = now_fn
         self._snapshots: dict[str, _LeagueSnapshot] = {}
+        self._boss_floor_cache: dict[tuple[str, str], tuple[float, CurrencyQuote | None]] = {}
 
     def close(self) -> None:
         if self._owns_client:
@@ -285,6 +286,7 @@ class EconomyService:
         cat_filter = _normalize_category_filter(category)
 
         matched_unpriced_unique = False
+        matched_unpriced_non_unique = False
         for cand in _candidate_alias_slugs(query_clean):
             canonical_id = snap.alias_to_id.get(cand) or (
                 cand if cand in snap.entries_by_id else None
@@ -297,7 +299,11 @@ class EconomyService:
                     if entry.category in POE2SCOUT_UNIQUE_CATEGORIES:
                         matched_unpriced_unique = True
                         break
-                    return None
+                    matched_unpriced_non_unique = True
+                    continue
+
+        if matched_unpriced_non_unique:
+            return None
 
         # Normalized token/prefix lookup (reject low-score edit-distance substitutions)
         min_score = 0.99 if matched_unpriced_unique else 0.78
@@ -329,7 +335,12 @@ class EconomyService:
 
         snap = self._ensure_snapshot(league, force_refresh=force_refresh)
         cat_filter = _normalize_category_filter(category)
+        alias_slugs = set(_candidate_alias_slugs(translate_zh_query(query)))
         query_tokens = [t for t in query_slug.split("-") if t]
+        wants_tablet = "tablet" in query_tokens
+        eff_tablet_tokens = (
+            [t for t in query_tokens if t != "precursor"] if wants_tablet else query_tokens
+        )
         wants_reliquary = query_wants_reliquary(query_slug)
         exact_non_vault_entry = snap.entries_by_id.get(query_slug)
         if exact_non_vault_entry is not None and exact_non_vault_entry.category == "vaultkeys":
@@ -353,18 +364,39 @@ class EconomyService:
                 else name_slug
             )
             id_slug = normalize_market_slug(entry.id)
+            name_tokens = set(name_slug.split("-")) | set(id_slug.split("-"))
+            full_tokens = name_tokens | (
+                set(normalize_market_slug(entry.base_type).split("-")) if entry.base_type else set()
+            )
 
             score = 0.0
-            if query_slug in (id_slug, name_slug, full_slug):
+            if query_slug in (id_slug, name_slug):
                 score = 1.0
+            elif id_slug in alias_slugs or name_slug in alias_slugs:
+                score = 0.96
+            elif query_slug == full_slug:
+                score = 0.98
             elif name_slug.startswith(query_slug) or id_slug.startswith(query_slug):
                 score = 0.93 - min(0.1, (len(name_slug) - len(query_slug)) * 0.003)
+            elif (
+                wants_tablet
+                and entry.category == "precursortablets"
+                and eff_tablet_tokens
+                and all(qt in name_tokens for qt in eff_tablet_tokens)
+            ):
+                score = 0.94 - min(0.08, max(0, len(name_tokens) - len(eff_tablet_tokens)) * 0.02)
+            elif query_tokens and all(qt in name_tokens for qt in query_tokens):
+                score = 0.88 - min(0.12, max(0, len(name_tokens) - len(query_tokens)) * 0.02)
+            elif query_slug in name_slug or query_slug in id_slug:
+                score = 0.80
             else:
-                hay_tokens = set(full_slug.split("-")) | set(id_slug.split("-"))
-                if query_tokens and all(qt in hay_tokens for qt in query_tokens):
-                    score = 0.88 - min(0.12, max(0, len(hay_tokens) - len(query_tokens)) * 0.02)
-                elif query_slug in full_slug or query_slug in id_slug:
-                    score = 0.80
+                name_overlap = sum(1 for qt in query_tokens if qt in name_tokens)
+                if (
+                    query_tokens
+                    and name_overlap > 0
+                    and all(qt in full_tokens for qt in query_tokens)
+                ):
+                    score = 0.82 - min(0.12, max(0, len(full_tokens) - len(query_tokens)) * 0.02)
                 else:
                     ratio = max(
                         difflib.SequenceMatcher(None, query_slug, name_slug).ratio(),
@@ -372,6 +404,9 @@ class EconomyService:
                     )
                     if ratio >= 0.74:
                         score = ratio * 0.78
+
+            if score > 0 and wants_tablet and entry.category == "precursortablets":
+                score = min(1.0, score + 0.03)
 
             if score > 0:
                 liquidity_tiebreak = entry.volume_divine or 0.0
@@ -718,6 +753,69 @@ class EconomyService:
         )
         return opportunities[: max(1, limit)]
 
+    def _lookup_trade2_ticket_floor(
+        self,
+        item_name: str,
+        *,
+        league: str,
+        div_ex: float,
+        chaos_ex: float,
+    ) -> CurrencyQuote | None:
+        """Fetch live Trade2 securable floor quote for non-Alva boss tickets (e.g. Djinn Barya)."""
+        if item_name not in ("Djinn Barya", "Test of Time Barya"):
+            return None
+        if (
+            not self._owns_client
+            or self.http_client._sync_transport is not None
+            or get_game_realm() == GameRealm.CN
+            or getattr(self.get_price, "__func__", None) is not EconomyService.get_price
+        ):
+            return None
+
+        cache_key = (normalize_league_name(league), item_name.lower())
+        now = self._now_fn()
+        cached = self._boss_floor_cache.get(cache_key)
+        if cached is not None and (now - cached[0]) <= self.ttl_seconds:
+            return cached[1]
+
+        from poe2brain.trade.trade2_client import Trade2Client
+
+        payload: dict[str, Any] = {
+            "query": {
+                "status": {"option": "securable"},
+                "type": "Djinn Barya",
+                "filters": {
+                    "misc_filters": {"filters": {"area_level": {"min": 80}}},
+                },
+            },
+            "sort": {"price": "asc"},
+        }
+        quote_obj: CurrencyQuote | None = None
+        try:
+            with Trade2Client(economy=self) as t2:
+                res = t2.price_check(payload, league=league, max_fetch=8, limit=8)
+            floor_ex = (
+                res.distribution.securable_median_exalted
+                or res.distribution.securable_min_exalted
+                or res.estimated_exalted
+            )
+            if floor_ex is not None and floor_ex > 0:
+                quote_obj = CurrencyQuote(
+                    id=normalize_market_slug(item_name),
+                    name=f"{item_name} (Area Lv 80+)",
+                    category="map.barya",
+                    league=normalize_league_name(league),
+                    exalted=round(float(floor_ex), 4),
+                    chaos=round(float(floor_ex) / chaos_ex, 4) if chaos_ex > 0 else None,
+                    divine=round(float(floor_ex) / div_ex, 4) if div_ex > 0 else None,
+                    source="trade2_floor",
+                )
+        except (httpx.HTTPError, OSError, ValueError):
+            quote_obj = None
+
+        self._boss_floor_cache[cache_key] = (now, quote_obj)
+        return quote_obj
+
     def compare_boss_ev(
         self,
         league: str = DEFAULT_LEAGUE,
@@ -725,13 +823,18 @@ class EconomyService:
         encounter: str | None = None,
         force_refresh: bool = False,
     ) -> dict[str, Any]:
-        """Compare live PoE2 0.5.5 Pinnacle Boss & Trial entry costs against chase unique drops."""
+        """Compare live PoE2 Pinnacle Boss & Trial entry costs against chase unique drops."""
         rates = self.get_reference_rates(league, force_refresh=force_refresh)
+        div_ex = float(rates.divine_exalted or 450.0)
+        chaos_ex = float(rates.chaos_exalted or 30.0)
         return calculate_boss_ev(
             league,
-            divine_exalted=float(rates.divine_exalted or 450.0),
+            divine_exalted=div_ex,
             get_price_fn=lambda name: self.get_price(name, league=league, force_refresh=False),
             encounter=encounter,
+            trade_floor_price_fn=lambda name: self._lookup_trade2_ticket_floor(
+                name, league=league, div_ex=div_ex, chaos_ex=chaos_ex
+            ),
         )
 
     def get_category_market_summary(

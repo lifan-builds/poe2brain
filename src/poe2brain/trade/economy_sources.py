@@ -313,6 +313,72 @@ def _candidate_alias_slugs(query: str) -> list[str]:
     if slug.startswith("orb-of-") and slug[7:] not in candidates:
         candidates.append(slug[7:])
 
+    # Patch 0.5 Precursor Tablet aliasing:
+    # Live poe.ninja PrecursorTablets use `<mech>-tablet-(magic|rare|normal)` while
+    # legacy/in-game names use `<mech> Precursor Tablet` (often unpriced in `waystones`).
+    _TABLET_MECHS = frozenset(
+        {"breach", "ritual", "delirium", "expedition", "overseer", "irradiated", "abyss", "temple"}
+    )
+    _TABLET_RARITIES = ("magic", "rare", "normal")
+    if "tablet" in parts:
+        rar_tok = next((p for p in parts if p in _TABLET_RARITIES), None)
+        mech_tok = next((p for p in parts if p in _TABLET_MECHS), None)
+        if mech_tok is not None:
+            if rar_tok is not None:
+                candidates.append(f"{mech_tok}-tablet-{rar_tok}")
+            for r in _TABLET_RARITIES:
+                candidates.append(f"{mech_tok}-tablet-{r}")
+            candidates.append(f"{mech_tok}-tablet")
+            candidates.append(f"{mech_tok}-precursor-tablet")
+        elif slug in ("precursor-tablet", "tablet"):
+            for r in _TABLET_RARITIES:
+                candidates.append(f"irradiated-tablet-{r}")
+
+    # Patch 0.5 bidirectional Distilled <-> Liquid Emotion aliasing
+    # (Distilled Paranoia <-> Liquid Paranoia, Distilled Isolation <-> Concentrated Liquid, etc.)
+    _EMOTION_TIERS: dict[str, tuple[str, ...]] = {
+        "ire": ("diluted-liquid-ire", "liquid-ire", "distilled-ire"),
+        "guilt": ("diluted-liquid-guilt", "liquid-guilt", "distilled-guilt"),
+        "greed": ("diluted-liquid-greed", "liquid-greed", "distilled-greed"),
+        "paranoia": ("liquid-paranoia", "distilled-paranoia"),
+        "envy": ("liquid-envy", "distilled-envy"),
+        "disgust": ("liquid-disgust", "distilled-disgust"),
+        "despair": ("liquid-despair", "distilled-despair"),
+        "fear": ("concentrated-liquid-fear", "liquid-fear", "distilled-fear"),
+        "suffering": ("concentrated-liquid-suffering", "liquid-suffering", "distilled-suffering"),
+        "isolation": ("concentrated-liquid-isolation", "liquid-isolation", "distilled-isolation"),
+        "melancholy": ("potent-liquid-melancholy", "liquid-melancholy", "distilled-melancholy"),
+        "ferocity": ("potent-liquid-ferocity", "liquid-ferocity", "distilled-ferocity"),
+        "contempt": ("potent-liquid-contempt", "liquid-contempt", "distilled-contempt"),
+    }
+    if parts and ("distilled" in parts or "liquid" in parts):
+        is_ancient = "ancient" in parts
+        emotion_tok = parts[-1]
+        if emotion_tok in _EMOTION_TIERS:
+            if is_ancient:
+                for base_slug in _EMOTION_TIERS[emotion_tok]:
+                    if not base_slug.startswith("distilled-"):
+                        candidates.append(f"ancient-{base_slug}")
+            else:
+                for base_slug in _EMOTION_TIERS[emotion_tok]:
+                    candidates.append(base_slug)
+        elif parts[0] == "distilled" and len(parts) >= 2:
+            rest_e = "-".join(parts[1:])
+            for pfx in ("liquid-", "diluted-liquid-", "concentrated-liquid-", "potent-liquid-"):
+                candidates.append(f"{pfx}{rest_e}")
+        elif "liquid" in parts:
+            liq_idx = parts.index("liquid")
+            if liq_idx + 1 < len(parts):
+                rest_e = "-".join(parts[liq_idx + 1 :])
+                for pfx in (
+                    "liquid-",
+                    "diluted-liquid-",
+                    "concentrated-liquid-",
+                    "potent-liquid-",
+                    "distilled-",
+                ):
+                    candidates.append(f"{pfx}{rest_e}")
+
     deduped: list[str] = []
     for c in candidates:
         if c and c not in deduped:

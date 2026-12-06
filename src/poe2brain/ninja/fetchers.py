@@ -83,6 +83,8 @@ ShareSourceKind = Literal[
     "poeninja_share_pob",
     "poe2db_pob",
     "maxroll_pob",
+    "maxroll_planner",
+    "mobalytics_guide",
     "pobbin_pob",
     "poeninja_archived_corpus",
     "wegame_share",
@@ -120,11 +122,29 @@ def _league_family_specs(
     elif slug_norm in ("forbiddenriteshcssf", "hcssfforbiddenrites"):
         raw, low = "HC SSF Forbidden Rites", "hc ssf forbidden rites"
 
-    is_hc = low.startswith("hc ") or "hardcore" in low or low.endswith("hc")
+    is_hc = (
+        low.startswith(("hc ", "hc-", "hcssf ", "hcssf-", "hc-ssf-"))
+        or "hardcore" in low
+        or low.endswith("hc")
+        or slug_norm.startswith(("hc", "hcssf"))
+    )
     is_ssf = "ssf" in low
 
     base = raw
-    for prefix in ("HC SSF ", "HCSSF ", "SSF HC ", "HC ", "Hardcore SSF ", "Hardcore ", "SSF "):
+    for prefix in (
+        "HC SSF ",
+        "HC-SSF-",
+        "HCSSF ",
+        "HCSSF-",
+        "SSF HC ",
+        "SSF-HC-",
+        "HC ",
+        "HC-",
+        "Hardcore SSF ",
+        "Hardcore ",
+        "SSF ",
+        "SSF-",
+    ):
         if base.lower().startswith(prefix.lower()):
             base = base[len(prefix) :].strip()
             break
@@ -455,6 +475,24 @@ def refresh_live_top_records(
                     "weapon_types": insp.weapon_types,
                     "keystones": insp.keystones,
                     "ascendancy_notables": insp.ascendancy_notables,
+                    "passive_notables": list(
+                        dict.fromkeys(
+                            [
+                                *insp.passive_notables,
+                                *insp.ascendancy_notables,
+                                *insp.class_notables,
+                            ]
+                        )
+                    ),
+                    "skill_groups": [
+                        {
+                            "is_main_group": g.is_main_group,
+                            "active_skill": g.active_skill,
+                            "active_gems": list(g.active_gems),
+                            "support_gems": list(g.support_gems),
+                        }
+                        for g in insp.skill_groups
+                    ],
                     "anoints": insp.anoints,
                     "total_dps": insp.total_dps,
                     "combined_dps": insp.combined_dps,
@@ -875,6 +913,19 @@ def resolve_multi_site_pob_url(
         )
         return ("pobbin_pob", resolved_url, pob_code, None, None)
 
+    from poe2brain.pob.guide_importers import import_guide_url, is_supported_guide_url
+
+    if is_supported_guide_url(raw_input):
+        guide_res = import_guide_url(raw_input, http_client=svc.http_client)
+        notes.extend(guide_res.notes)
+        return (
+            guide_res.source_kind,
+            guide_res.resolved_url,
+            guide_res.pob_code,
+            None,
+            guide_res.build_name,
+        )
+
     return None
 
 
@@ -1056,7 +1107,8 @@ def fetch_character(
             raise ValueError(
                 f"Unsupported PoE2 character or PoB URL {raw_input!r}. Supported: "
                 "poe.ninja character URLs, (account, character) pairs, poe.ninja/poe2/pob/<id>, "
-                "poe2db.tw/pob/<id>, maxroll.gg/poe2/pob/<id>, and pobb.in/<id>."
+                "poe2db.tw/pob/<id>, maxroll.gg/poe2/pob/<id>, maxroll.gg/poe2/planner/<id>, "
+                "mobalytics.gg/poe-2/builds/<slug>, and pobb.in/<id>."
             )
         source_kind, resolved_url, pob_code, resolved_acct, resolved_char = resolved_share
 
@@ -1106,6 +1158,20 @@ def fetch_character(
             "weapon_types": insp.weapon_types,
             "keystones": insp.keystones,
             "ascendancy_notables": insp.ascendancy_notables,
+            "passive_notables": list(
+                dict.fromkeys(
+                    [*insp.passive_notables, *insp.ascendancy_notables, *insp.class_notables]
+                )
+            ),
+            "skill_groups": [
+                {
+                    "is_main_group": g.is_main_group,
+                    "active_skill": g.active_skill,
+                    "active_gems": list(g.active_gems),
+                    "support_gems": list(g.support_gems),
+                }
+                for g in insp.skill_groups
+            ],
             "anoints": insp.anoints,
             "total_dps": insp.total_dps,
             "combined_dps": insp.combined_dps,

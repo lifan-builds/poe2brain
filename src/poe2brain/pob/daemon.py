@@ -369,7 +369,7 @@ def _daemon_format_error(exc: Exception) -> dict[str, Any]:
             if ("poe.ninja" in msg_low or "overview" in msg_low)
             else (
                 "Run 'poe2 wiki ascendancy' / poe2_inspect_ascendancy() with no arguments to list "
-                "all 8 playable PoE2 Patch 0.5.5 classes and 23 Ascendancies."
+                "all playable PoE2 classes and Ascendancies."
             )
         )
     else:

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Zero-buy / low-cost resistance and attribute gap repair cascade for PoE2 0.5.5 builds."""
+"""Zero-buy / low-cost resistance and attribute gap repair cascade for PoE2 builds."""
 
 from __future__ import annotations
 

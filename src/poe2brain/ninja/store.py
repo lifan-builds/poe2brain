@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS builds (
     keystones_json TEXT NOT NULL DEFAULT '[]',
     ascendancy_notables_json TEXT NOT NULL DEFAULT '[]',
     anoints_json TEXT NOT NULL DEFAULT '[]',
+    passive_notables_json TEXT NOT NULL DEFAULT '[]',
+    skill_groups_json TEXT NOT NULL DEFAULT '[]',
     mobility_tags_json TEXT NOT NULL DEFAULT '[]',
     t0_chase_uniques_json TEXT NOT NULL DEFAULT '[]',
     total_dps REAL NOT NULL DEFAULT 0.0,
@@ -100,9 +102,26 @@ _LIST_FIELDS: tuple[str, ...] = (
     "keystones",
     "ascendancy_notables",
     "anoints",
+    "passive_notables",
     "mobility_tags",
     "t0_chase_uniques",
 )
+
+
+def _dump_json_list(val: Any) -> str:
+    if not val:
+        return "[]"
+    return json.dumps(list(val), ensure_ascii=False, separators=(",", ":"))
+
+
+def _load_json_list(raw: str | None) -> list[Any]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, list) else []
+    except json.JSONDecodeError:
+        return []
 
 
 def normalize_league_slug(league: str) -> str:
@@ -185,7 +204,11 @@ def _row_to_record(row: sqlite3.Row) -> dict[str, Any]:
         "pob_code": row["pob_code"],
     }
     for field in _LIST_FIELDS:
-        rec[field] = _load_list(row[f"{field}_json"])
+        col = f"{field}_json"
+        rec[field] = _load_list(row[col]) if col in row.keys() else []
+    rec["skill_groups"] = (
+        _load_json_list(row["skill_groups_json"]) if "skill_groups_json" in row.keys() else []
+    )
     return rec
 
 
@@ -226,6 +249,8 @@ def _record_to_params(
         _dump_list(rec.get("keystones")),
         _dump_list(rec.get("ascendancy_notables")),
         _dump_list(rec.get("anoints")),
+        _dump_list(rec.get("passive_notables")),
+        _dump_json_list(rec.get("skill_groups")),
         _dump_list(rec.get("mobility_tags")),
         _dump_list(rec.get("t0_chase_uniques")),
         float(rec.get("total_dps") or 0.0),
@@ -263,7 +288,8 @@ INSERT INTO builds (
     class_name, ascendancy_name, level, main_skill,
     active_skills_json, support_gems_json, unique_items_json,
     weapon_types_json, keystones_json, ascendancy_notables_json,
-    anoints_json, mobility_tags_json, t0_chase_uniques_json,
+    anoints_json, passive_notables_json, skill_groups_json,
+    mobility_tags_json, t0_chase_uniques_json,
     total_dps, combined_dps, full_dps, effective_dps,
     total_ehp, life, energy_shield, mana, spirit,
     dewatered_dps, dps_inflation_pct, dewatered_ehp,
@@ -272,7 +298,7 @@ INSERT INTO builds (
     ninja_url, pob_hash, pob_code
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 ON CONFLICT(league_slug, mode, account_norm, character_norm) DO UPDATE SET
@@ -304,6 +330,14 @@ ON CONFLICT(league_slug, mode, account_norm, character_norm) DO UPDATE SET
     keystones_json = excluded.keystones_json,
     ascendancy_notables_json = excluded.ascendancy_notables_json,
     anoints_json = excluded.anoints_json,
+    passive_notables_json = CASE
+        WHEN excluded.passive_notables_json != '[]' THEN excluded.passive_notables_json
+        ELSE builds.passive_notables_json
+    END,
+    skill_groups_json = CASE
+        WHEN excluded.skill_groups_json != '[]' THEN excluded.skill_groups_json
+        ELSE builds.skill_groups_json
+    END,
     mobility_tags_json = excluded.mobility_tags_json,
     t0_chase_uniques_json = excluded.t0_chase_uniques_json,
     total_dps = excluded.total_dps,
@@ -353,6 +387,14 @@ class BuildStore:
         if not self._initialized:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA_SQL)
+            existing_cols = {
+                str(r["name"]) for r in conn.execute("PRAGMA table_info(builds)").fetchall()
+            }
+            for col_name in ("passive_notables_json", "skill_groups_json"):
+                if col_name not in existing_cols:
+                    conn.execute(
+                        f"ALTER TABLE builds ADD COLUMN {col_name} TEXT NOT NULL DEFAULT '[]'"
+                    )
             conn.commit()
             self._initialized = True
         return conn
@@ -619,7 +661,7 @@ class BuildStore:
         if not isinstance(slices, list):
             slices = []
 
-        # Filter to requested league_slug (and mode if available; else include sc_trade of league)
+        # Filter strictly to requested league_slug and mode (never substitute sc_trade for HC/SSF).
         selected: list[Mapping[str, Any]] = []
         for sl in slices:
             if not isinstance(sl, Mapping):
@@ -631,15 +673,6 @@ class BuildStore:
             if mode and sl_mode != mode:
                 continue
             selected.append(sl)
-
-        if not selected and league_slug and mode and mode != "sc_trade":
-            for sl in slices:
-                if (
-                    isinstance(sl, Mapping)
-                    and str(sl.get("league_slug") or "") == league_slug
-                    and str(sl.get("mode") or "sc_trade") == "sc_trade"
-                ):
-                    selected.append(sl)
 
         synced_count = 0
         for sl in selected:

@@ -1188,7 +1188,7 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
         bundle=bundle,
     )
 
-    return ParsedItem(
+    parsed = ParsedItem(
         raw_text=raw_text,
         item_class=item_class,
         rarity=rarity,
@@ -1233,6 +1233,40 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
         unrecognized_mods=unrecognized_mods,
         note=note,
     )
+
+    from poe2brain.cli._fast_trade import enrich_parsed_item_dict_with_mod_tiers
+
+    enrich_dict = parsed.model_dump(mode="json")
+    enrich_parsed_item_dict_with_mod_tiers(enrich_dict)
+    for mod_obj, mod_d in zip(parsed.mods, enrich_dict["mods"], strict=False):
+        if mod_obj.affix_side is None and mod_d.get("affix_side"):
+            mod_obj.affix_side = AffixSide(mod_d["affix_side"])
+        if mod_obj.affix_name is None and mod_d.get("affix_name"):
+            mod_obj.affix_name = mod_d["affix_name"]
+        if mod_obj.display_tier is None and mod_d.get("display_tier") is not None:
+            mod_obj.display_tier = int(mod_d["display_tier"])
+        if mod_obj.tier_code is None and mod_d.get("tier_code"):
+            mod_obj.tier_code = mod_d["tier_code"]
+        if mod_obj.required_level is None and mod_d.get("required_level") is not None:
+            mod_obj.required_level = int(mod_d["required_level"])
+        if not mod_obj.roll_ranges and mod_d.get("roll_ranges"):
+            mod_obj.roll_ranges = [
+                StatRollRange(min=float(r["min"]), max=float(r["max"]))
+                for r in mod_d["roll_ranges"]
+            ]
+        mod_obj.roll_min = mod_d.get("roll_min")
+        mod_obj.roll_max = mod_d.get("roll_max")
+        mod_obj.roll_percentile = mod_d.get("roll_percentile")
+        if not mod_obj.tags and mod_d.get("tags"):
+            mod_obj.tags = list(mod_d["tags"])
+
+    parsed.prefix_count = enrich_dict.get("prefix_count")
+    parsed.suffix_count = enrich_dict.get("suffix_count")
+    parsed.open_prefixes = enrich_dict.get("open_prefixes")
+    parsed.open_suffixes = enrich_dict.get("open_suffixes")
+    parsed.divine_reroll_upside = bool(enrich_dict.get("divine_reroll_upside", False))
+    parsed.craft_verdict = enrich_dict.get("craft_verdict")
+    return parsed
 
 
 def _extract_mod_descriptions(

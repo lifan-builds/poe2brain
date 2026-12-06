@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Exact 0/1 integer knapsack Spirit reservation auditor & optimizer for PoE2 0.5.5."""
+"""Exact 0/1 integer knapsack Spirit reservation auditor & optimizer for PoE2."""
 
 from __future__ import annotations
 

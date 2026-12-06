@@ -162,14 +162,23 @@ def discover_budget_offers(
     groups: list[list[BudgetOffer]] = []
     searches = []
     for equip_slot in slots:
-        weights = svc.compute_slot_trade_weights(
-            equip_slot,
-            build_slot=slot,
-            metric="FullDPS" if objective == "dps" else "TotalEHP",
-            league=league,
-            max_price_exalted=max_price,
-            securable_only=True,
-        )
+        # Automated unauthenticated Trade2 broad searches must use GGG-accepted count queries
+        # (matching `find_live_slot_upgrades`), while `pob weights` exposes `"type": "weight"`.
+        prev_unauth_flag = getattr(svc, "_in_live_slot_upgrades", False)
+        if hasattr(svc, "_in_live_slot_upgrades"):
+            svc._in_live_slot_upgrades = True
+        try:
+            weights = svc.compute_slot_trade_weights(
+                equip_slot,
+                build_slot=slot,
+                metric="FullDPS" if objective == "dps" else "TotalEHP",
+                league=league,
+                max_price_exalted=max_price,
+                securable_only=True,
+            )
+        finally:
+            if hasattr(svc, "_in_live_slot_upgrades"):
+                svc._in_live_slot_upgrades = prev_unauth_flag
         query = weights.trade2_weighted_filter
         if not query:
             raise ValueError(f"PoB2 could not generate a trade query for {equip_slot!r}.")

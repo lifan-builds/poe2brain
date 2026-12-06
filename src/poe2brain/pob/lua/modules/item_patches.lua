@@ -68,7 +68,7 @@ return function(ctx)
 
 	-- Item-granted non-fromItem persistent skills (e.g. Sands of Silk Blink, Coming Calamity Heralds,
 	-- Cospri's Will Withering Presence, Lament/Portent/Absent Amulets) carry zero base Spirit reservation
-	-- in PoE2 0.5.5 while still honoring linked support ExtraSpirit modifiers.
+	-- in PoE2 while still honoring linked support ExtraSpirit modifiers.
 	do
 		local buildModList = common.classes.Item.BuildModList
 		function common.classes.Item:BuildModList(...)

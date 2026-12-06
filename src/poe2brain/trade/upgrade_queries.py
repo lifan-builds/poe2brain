@@ -8,7 +8,14 @@ from typing import Any
 
 from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
 from poe2brain.models.trade import TradeListing
+from poe2brain.trade.link_builder import build_weighted_sum_trade_query
 from poe2brain.trade.trade2_client import TRADE2_MAX_FETCH_BATCH, Trade2Client, TradeSearchResponse
+
+__all__ = [
+    "build_weighted_sum_trade_query",
+    "search_upgrade_listings",
+    "targeted_upgrade_queries",
+]
 
 
 def _minimum_roll(stat: StatWeightEntry, fraction: float) -> float:

@@ -99,6 +99,8 @@ class InspectedPob2Build:
     mana: float
     spirit: int
     class_notables: list[str] = field(default_factory=list)
+    passive_notables: list[str] = field(default_factory=list)
+    main_skill_supports: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -111,6 +113,7 @@ class _InspectorCatalog:
     gem_tags_by_name: dict[str, set[str]] = field(default_factory=dict)
     keystones_by_id: dict[int, str] = field(default_factory=dict)
     notables_by_id: dict[int, tuple[str, str, dict[str, str]]] = field(default_factory=dict)
+    passive_notables_by_id: dict[int, str] = field(default_factory=dict)
 
 
 _CATALOG_CACHE: dict[tuple[str, str], _InspectorCatalog] = {}
@@ -177,6 +180,9 @@ def _load_catalog(
         cat.keystones_by_id.update(tree.keystones_by_id)
         for nid, (category, name, variants) in tree.notables_by_id.items():
             cat.notables_by_id[nid] = (category, name, dict(variants))
+        for nid, tnode in tree.nodes.items():
+            if tnode.is_notable and tnode.name and not tnode.ascendancy_name:
+                cat.passive_notables_by_id[nid] = tnode.name
 
     _CATALOG_CACHE[cache_key] = cat
     return cat
@@ -518,6 +524,7 @@ def inspect_pob2_xml_or_code(
     keystones: list[str] = []
     ascendancy_notables: list[str] = []
     class_notables: list[str] = []
+    passive_notables: list[str] = []
     if spec_el is not None:
         tree_version = spec_el.get("treeVersion")
         node_tokens: list[str] = []
@@ -550,6 +557,10 @@ def inspect_pob2_xml_or_code(
                     and effective not in target
                 ):
                     target.append(effective)
+                continue
+            p_notable = cat.passive_notables_by_id.get(nid)
+            if p_notable and p_notable not in passive_notables:
+                passive_notables.append(p_notable)
 
     skill_groups: list[NinjaSkillGroupSummary] = []
     active_skills: list[str] = []
@@ -619,6 +630,22 @@ def inspect_pob2_xml_or_code(
             )
 
     main_skill = _select_best_main_skill(main_skill, skill_groups, active_skills, cat=cat)
+    main_skill_supports: list[str] = []
+    if main_skill:
+        ms_low = main_skill.strip().lower()
+        for grp in skill_groups:
+            grp_match = (grp.active_skill and grp.active_skill.strip().lower() == ms_low) or any(
+                ag.strip().lower() == ms_low for ag in grp.active_gems
+            )
+            if grp_match:
+                for sg in grp.support_gems:
+                    if sg not in main_skill_supports:
+                        main_skill_supports.append(sg)
+    if not main_skill_supports:
+        for grp in skill_groups:
+            if grp.is_main_group:
+                main_skill_supports = list(grp.support_gems)
+                break
 
     return InspectedPob2Build(
         tree_version=tree_version,
@@ -633,6 +660,8 @@ def inspect_pob2_xml_or_code(
         keystones=keystones,
         ascendancy_notables=ascendancy_notables,
         class_notables=class_notables,
+        passive_notables=passive_notables,
+        main_skill_supports=main_skill_supports,
         anoints=anoints,
         equipped_items=equipped_items,
         skill_groups=skill_groups,
@@ -647,3 +676,39 @@ def inspect_pob2_xml_or_code(
         mana=round(mana, 2),
         spirit=spirit,
     )
+
+
+_HEATMAP_CACHE: dict[str, tuple[list[dict[str, object]], list[str], list[str], list[str]]] = {}
+
+
+def extract_pob2_heatmap_details(
+    pob_code: str,
+) -> tuple[list[dict[str, object]], list[str], list[str], list[str]]:
+    """Cached extraction of `(skill_groups, passive_notables, keystones, anoints)`."""
+    key = pob_code.strip()
+    if not key:
+        return [], [], [], []
+    cached = _HEATMAP_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        insp = inspect_pob2_xml_or_code(key)
+    except ValueError:
+        return [], [], [], []
+    groups = [
+        {
+            "is_main_group": g.is_main_group,
+            "active_skill": g.active_skill,
+            "active_gems": list(g.active_gems),
+            "support_gems": list(g.support_gems),
+        }
+        for g in insp.skill_groups
+    ]
+    all_notables = list(
+        dict.fromkeys([*insp.passive_notables, *insp.ascendancy_notables, *insp.class_notables])
+    )
+    res = (groups, all_notables, list(insp.keystones), list(insp.anoints))
+    if len(_HEATMAP_CACHE) >= 512:
+        _HEATMAP_CACHE.clear()
+    _HEATMAP_CACHE[key] = res
+    return res

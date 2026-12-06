@@ -11,6 +11,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
+from urllib.parse import quote
 
 from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH
 from poe2brain.knowledge.meta import (
@@ -24,7 +25,7 @@ from poe2brain.models.ninja import (
     NinjaSnapshotInfo,
     NinjaStatSummary,
 )
-from poe2brain.ninja.xml_inspector import is_non_primary_skill
+from poe2brain.ninja.xml_inspector import extract_pob2_heatmap_details, is_non_primary_skill
 
 NinjaSearchPreset = Literal["sleeper", "zoom_mapper", "league_start", "boss_killer", "hc_tank"]
 NinjaSortBy = Literal["dps", "ehp", "level", "es", "life", "sleeper", "mobility"]
@@ -303,17 +304,126 @@ def matches_weapon(query: str, weapon_types: Iterable[str], keystones: Iterable[
     return any(q_norm == _norm_token(w) or q_norm in _norm_token(w) for w in w_list)
 
 
+_POENINJA_BUILDS_BASE_URL: str = "https://poe.ninja/poe2/builds"
+
+
+def _infer_league_url_slug(league: str | None, mode: str | None) -> str:
+    raw = str(league or DEFAULT_LEAGUE).strip()
+    low = raw.lower()
+    for prefix in (
+        "hc ssf ",
+        "hc-ssf-",
+        "hcssf ",
+        "hcssf-",
+        "ssf hc ",
+        "ssf-hc-",
+        "hc ",
+        "hc-",
+        "hardcore ssf ",
+        "hardcore ",
+        "ssf ",
+        "ssf-",
+    ):
+        if low.startswith(prefix):
+            raw = raw[len(prefix) :].strip()
+            break
+    base_slug = _norm_token(raw) or _norm_token(DEFAULT_LEAGUE)
+    for suffix in ("hcssf", "hc", "ssf"):
+        if base_slug.endswith(suffix) and len(base_slug) > len(suffix) + 3:
+            base_slug = base_slug[: -len(suffix)]
+            break
+    eff_mode = str(mode or "sc_trade").strip().lower()
+    if eff_mode == "hc_trade":
+        return f"{base_slug}hc"
+    if eff_mode == "ssf":
+        return f"{base_slug}ssf"
+    if eff_mode == "hc_ssf":
+        return f"{base_slug}hcssf"
+    return base_slug
+
+
+def build_ninja_character_url(league_url: str, account: str, character: str) -> str:
+    """Build a canonical clickable poe.ninja PoE2 character URL."""
+    slug = (league_url or _norm_token(DEFAULT_LEAGUE)).strip()
+    norm_acct = account.strip().replace("#", "-")
+    norm_char = character.strip()
+    if not norm_acct or not norm_char:
+        return ""
+    return (
+        f"{_POENINJA_BUILDS_BASE_URL}/{quote(slug, safe='')}/character/"
+        f"{quote(norm_acct, safe='')}/{quote(norm_char, safe='')}"
+    )
+
+
+def build_ninja_search_url(primary_snap: NinjaSnapshotInfo, query: ParsedSearchQuery) -> str:
+    """Build a clickable filtered poe.ninja PoE2 builds URL across SC/HC/SSF/HCSSF."""
+    slug = (
+        primary_snap.league_url
+        or _infer_league_url_slug(primary_snap.league_name, primary_snap.mode)
+    ).strip()
+    base = f"{_POENINJA_BUILDS_BASE_URL}/{quote(slug, safe='')}"
+
+    def _dedup(terms: Sequence[str]) -> list[str]:
+        out: list[str] = []
+        seen: set[str] = set()
+        for raw_t in terms:
+            t = raw_t.strip()
+            if not t:
+                continue
+            key = t.lower()
+            if key not in seen:
+                seen.add(key)
+                out.append(t)
+        return out
+
+    class_terms = _dedup(
+        [
+            *query.asc_inc,
+            *query.cls_inc,
+            *(f"!{t}" for t in query.asc_exc),
+            *(f"!{t}" for t in query.cls_exc),
+        ]
+    )
+    skill_terms = _dedup([*query.sk_inc, *(f"!{t}" for t in query.sk_exc)])
+    item_terms = _dedup([*query.uniq_inc, *(f"!{t}" for t in query.excl_terms)])
+    keystone_terms = _dedup([*query.ks_inc, *(f"!{t}" for t in query.ks_exc)])
+
+    params: list[tuple[str, str]] = []
+    if class_terms:
+        params.append(("class", ",".join(class_terms)))
+    if skill_terms:
+        params.append(("skills", ",".join(skill_terms)))
+    if item_terms:
+        params.append(("items", ",".join(item_terms)))
+    if keystone_terms:
+        params.append(("keystones", ",".join(keystone_terms)))
+
+    if not params:
+        return base
+    encoded = "&".join(f"{k}={quote(v, safe=',!')}" for k, v in params)
+    return f"{base}?{encoded}"
+
+
 def record_to_entry(
     rec: Mapping[str, Any],
     *,
     include_pob_code: bool = False,
+    default_league_url: str | None = None,
 ) -> NinjaBuildEntry:
     mob_tags, chase_uniques = _derive_mobility_and_chase(rec)
+    account = str(rec["account"])
+    character = str(rec["character"])
+    league = str(rec.get("league") or DEFAULT_LEAGUE)
+    mode = str(rec.get("mode") or "sc_trade")
+    resolved_url = str(rec.get("ninja_url") or "").strip()
+    if not resolved_url:
+        league_slug = default_league_url or _infer_league_url_slug(league, mode)
+        resolved_url = build_ninja_character_url(league_slug, account, character)
     return NinjaBuildEntry(
-        account=str(rec["account"]),
-        character=str(rec["character"]),
-        league=str(rec.get("league") or DEFAULT_LEAGUE),
-        mode=str(rec.get("mode") or "sc_trade"),
+        account=account,
+        character=character,
+        league=league,
+        mode=mode,
         fetched_at=str(rec["fetched_at"]) if rec.get("fetched_at") else None,
         rank_within_ascendancy=rec.get("rank_within_ascendancy"),
         class_name=str(rec.get("class_name") or "Unknown"),
@@ -371,7 +481,8 @@ def record_to_entry(
         sleeper_score=(
             float(rec["sleeper_score"]) if rec.get("sleeper_score") is not None else None
         ),
-        ninja_url=str(rec.get("ninja_url") or ""),
+        ninja_url=resolved_url,
+        character_url=resolved_url,
         source=str(rec.get("source") or "build_index"),
         live_refreshed=bool(rec.get("live_refreshed", False)),
         pob_code=str(rec["pob_code"]) if (include_pob_code and rec.get("pob_code")) else None,
@@ -598,12 +709,16 @@ class ParsedSearchQuery:
 class RankedBuildsResult:
     matched: list[dict[str, Any]]
     top_records: list[dict[str, Any]]
+    xml_sample_size: int
     top_ascendancies: list[NinjaFacetCount]
     top_skills: list[NinjaFacetCount]
     top_supports: list[NinjaFacetCount]
     top_uniques: list[NinjaFacetCount]
     top_keystones: list[NinjaFacetCount]
+    top_anoints: list[NinjaFacetCount]
+    top_passive_nodes: list[NinjaFacetCount]
     top_weapons: list[NinjaFacetCount]
+    supports_scope: str
     dps_distribution: NinjaStatSummary
     ehp_distribution: NinjaStatSummary
     life_distribution: NinjaStatSummary
@@ -922,7 +1037,29 @@ def filter_and_rank_builds(
     supp_counts: dict[str, int] = defaultdict(int)
     uniq_counts: dict[str, int] = defaultdict(int)
     ks_counts: dict[str, int] = defaultdict(int)
+    anoint_counts: dict[str, int] = defaultdict(int)
+    passive_node_counts: dict[str, int] = defaultdict(int)
     weap_counts: dict[str, int] = defaultdict(int)
+
+    scoped_targets = [t for t in query.sk_inc if t.strip()]
+    supports_scope = (
+        f"queried_skill:{','.join(scoped_targets)}" if scoped_targets else "main_skill"
+    )
+    scoped_target_norms = [_norm_token(t) for t in scoped_targets if _norm_token(t)]
+    any_scoped_group_used = False
+
+    def _group_matches_norms(grp: Mapping[str, Any], target_norms: Sequence[str]) -> bool:
+        if not target_norms:
+            return False
+        act_list = [str(g) for g in (grp.get("active_gems") or ()) if g]
+        if grp.get("active_skill"):
+            act_list.insert(0, str(grp["active_skill"]))
+        act_norms = [_norm_token(a) for a in act_list if _norm_token(a)]
+        for tn in target_norms:
+            for an in act_norms:
+                if tn == an or tn in an:
+                    return True
+        return False
 
     for r in matched:
         asc_label = str(r.get("ascendancy_name") or r.get("class_name") or "Unknown")
@@ -930,14 +1067,74 @@ def filter_and_rank_builds(
         ms = r.get("main_skill") or (r["active_skills"][0] if r.get("active_skills") else None)
         if ms:
             skill_counts[str(ms)] += 1
-        for g in set(r.get("support_gems") or ()):
-            supp_counts[str(g)] += 1
+
+        raw_groups = r.get("skill_groups")
+        raw_p_notables = r.get("passive_notables")
+        raw_anoints = list(r.get("anoints") or ())
+        pob_code_str = str(r.get("pob_code") or "").strip()
+
+        need_xml = bool(pob_code_str) and (not raw_groups or not raw_p_notables)
+        if need_xml:
+            xml_groups, xml_notables, xml_keystones, xml_anoints = extract_pob2_heatmap_details(
+                pob_code_str
+            )
+            if not raw_groups:
+                raw_groups = xml_groups
+            if not raw_p_notables:
+                raw_p_notables = xml_notables
+            if not raw_anoints and xml_anoints:
+                raw_anoints = xml_anoints
+        else:
+            xml_keystones = []
+
+        # Scope top_supports strictly to the queried skill (or main_skill) socket group!
+        scoped_supps: set[str] = set()
+        if isinstance(raw_groups, list) and raw_groups:
+            target_norms = scoped_target_norms or ([_norm_token(str(ms))] if ms else [])
+            matched_grps = [
+                g
+                for g in raw_groups
+                if isinstance(g, Mapping) and _group_matches_norms(g, target_norms)
+            ]
+            if not matched_grps and not scoped_target_norms:
+                matched_grps = [
+                    g
+                    for g in raw_groups
+                    if isinstance(g, Mapping) and bool(g.get("is_main_group"))
+                ]
+            if matched_grps:
+                any_scoped_group_used = True
+                for grp in matched_grps:
+                    for sg in grp.get("support_gems") or ():
+                        if sg:
+                            scoped_supps.add(str(sg))
+        elif not pob_code_str:
+            # Offline/synthetic mock records without skill_groups or pob_code
+            scoped_supps = {str(g) for g in (r.get("support_gems") or ()) if g}
+
+        for g in scoped_supps:
+            supp_counts[g] += 1
         for u in set(r.get("unique_items") or ()):
             uniq_counts[str(u)] += 1
-        for k in set(r.get("keystones") or ()):
-            ks_counts[str(k)] += 1
+        build_keystones = {str(k) for k in (r.get("keystones") or ()) if k} | {
+            str(k) for k in xml_keystones if k
+        }
+        for k in build_keystones:
+            ks_counts[k] += 1
+        for an in {str(a).strip() for a in raw_anoints if str(a).strip()}:
+            anoint_counts[an] += 1
+        build_passive_nodes = (
+            {str(n) for n in (raw_p_notables or ()) if n}
+            | {str(n) for n in (r.get("ascendancy_notables") or ()) if n}
+            | build_keystones
+        )
+        for pn in build_passive_nodes:
+            passive_node_counts[pn] += 1
         for w in set(r.get("weapon_types") or ()):
             weap_counts[str(w)] += 1
+
+    if denom > 0 and not any_scoped_group_used and not scoped_targets:
+        supports_scope = "all_gems"
 
     q_skill_norm = _norm_token(query.sk_inc[0]) if len(query.sk_inc) == 1 else ""
     q_uniq_norm = _norm_token(query.uniq_inc[0]) if len(query.uniq_inc) == 1 else ""
@@ -963,15 +1160,30 @@ def filter_and_rank_builds(
     eff_limit = max(1, min(limit, 100))
     top_records = [dict(r) for r in matched[:eff_limit]]
 
+    xml_sample_size = sum(
+        1
+        for r in matched
+        if (
+            str(r.get("pob_code") or "").strip()
+            or r.get("skill_groups")
+            or r.get("passive_notables")
+            or r.get("anoints")
+        )
+    )
+
     return RankedBuildsResult(
         matched=matched,
         top_records=top_records,
+        xml_sample_size=xml_sample_size,
         top_ascendancies=_top_facets(asc_counts, denom),
         top_skills=_top_facets(skill_counts, denom),
         top_supports=_top_facets(supp_counts, denom),
         top_uniques=_top_facets(uniq_counts, denom),
         top_keystones=_top_facets(ks_counts, denom),
+        top_anoints=_top_facets(anoint_counts, denom, limit=15),
+        top_passive_nodes=_top_facets(passive_node_counts, denom, limit=20),
         top_weapons=_top_facets(weap_counts, denom),
+        supports_scope=supports_scope,
         dps_distribution=_stat_summary(float(r.get("effective_dps") or 0.0) for r in matched),
         ehp_distribution=_stat_summary(float(r.get("total_ehp") or 0.0) for r in matched),
         life_distribution=_stat_summary(float(r.get("life") or 0.0) for r in matched),
@@ -990,11 +1202,38 @@ def format_search_report(
     ranked: RankedBuildsResult,
     entries: list[NinjaBuildEntry],
     notes: list[str],
+    league_matched: bool = True,
+    ninja_search_url: str | None = None,
 ) -> NinjaBuildSearchReport:
+    mode_ascendancy_share = [
+        NinjaFacetCount(
+            name=st.ascendancy_name or st.class_name,
+            count=st.character_count,
+            share_pct=st.share_pct,
+        )
+        for st in sorted(
+            primary_snap.class_statistics,
+            key=lambda s: (-float(s.share_pct), s.ascendancy_name or s.class_name),
+        )
+    ]
+    top_asc = ranked.top_ascendancies
+    if not top_asc and mode_ascendancy_share:
+        top_asc = mode_ascendancy_share[:12]
+    resolved_search_url = (
+        ninja_search_url
+        if ninja_search_url is not None
+        else build_ninja_search_url(primary_snap, query)
+    )
     return NinjaBuildSearchReport(
         patch=POE2_PATCH,
         league=primary_snap.league_name,
         mode=primary_snap.mode,
+        league_matched=league_matched,
+        sample_size=len(ranked.matched),
+        xml_sample_size=ranked.xml_sample_size,
+        live_ladder_total=int(primary_snap.total_characters or 0),
+        ninja_search_url=resolved_search_url,
+        supports_scope=ranked.supports_scope,
         index_updated_at=index_updated_at,
         index_sources=index_sources,
         snapshot=primary_snap,
@@ -1004,11 +1243,14 @@ def format_search_report(
         preset=query.norm_preset,
         sort_by=query.eff_sort,
         applied_filters=query.applied_filters,
-        top_ascendancies=ranked.top_ascendancies,
+        mode_ascendancy_share=mode_ascendancy_share,
+        top_ascendancies=top_asc,
         top_skills=ranked.top_skills,
         top_supports=ranked.top_supports,
         top_uniques=ranked.top_uniques,
         top_keystones=ranked.top_keystones,
+        top_anoints=ranked.top_anoints,
+        top_passive_nodes=ranked.top_passive_nodes,
         top_weapons=ranked.top_weapons,
         dps_distribution=ranked.dps_distribution,
         ehp_distribution=ranked.ehp_distribution,

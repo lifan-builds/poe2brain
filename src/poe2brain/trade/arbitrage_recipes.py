@@ -1097,7 +1097,7 @@ def scan_fragment_and_splinter_sets(
         src_e = resolved_snap.entries_by_id.get(src_slug) if src_slug else None
         dst_e = resolved_snap.entries_by_id.get(dst_slug) if dst_slug else None
 
-        # Patch 0.5.5 trap: 300x Breach Splinter -> Revelatory Wombgift (NOT Breachstone!)
+        # PoE2 trap: 300x Breach Splinter -> Revelatory Wombgift (NOT Breachstone!)
         if src_slug == "breach-splinter":
             bs_e = resolved_snap.entries_by_id.get("breachstone")
             naive_pct: float | None = None
@@ -1112,7 +1112,7 @@ def scan_fragment_and_splinter_sets(
                     naive_apparent_spread_pct=naive_pct,
                     true_executable_spread_pct=None,
                     explanation=(
-                        "In PoE2 0.5.5, 300x Breach Splinters combine into a 'Revelatory "
+                        "In PoE2, 300x Breach Splinters combine into a 'Revelatory "
                         "Wombgift', NOT directly into a Breachstone! Maturing a Revelatory "
                         "Wombgift into a Breachstone at The Genesis Tree requires spending "
                         "non-tradeable Hiveblood (plus ~9,000+ Gold for 300 splinter units)."

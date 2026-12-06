@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""5-stage zero-buy / low-cost resistance and attribute gap repair cascade for PoE2 0.5.5."""
+"""5-stage zero-buy / low-cost resistance and attribute gap repair cascade for PoE2."""
 
 from __future__ import annotations
 
@@ -117,7 +117,7 @@ def fix_build_gaps(
     1. Unselected permanent campaign quest rewards (0 currency)
     2. Overwriteable Armour/Shield/Focus/Weapon Rune & Soul Core swaps (preserving socket-bound)
     3. Non-corrupted Ring/Amulet 20% Catalyst upgrades
-    4. Reachable passive tree nodes within `max_passive_points` + exact 0.5.5 Gold respec cost
+    4. Reachable passive tree nodes within `max_passive_points` + exact PoE2 Gold respec cost
     5. Concise gear recommendations for any remaining unresolved deficits
     """
     stats = service.get_stats(slot=slot)
@@ -484,7 +484,7 @@ def fix_build_gaps(
             action=f"Socket {rune_summary} into {entry['title']} ({entry['slot']})",
             slot_or_target=f"{entry['slot']} ({entry['title']})",
             gains=_combine_gains(agg_rg, agg_ag),
-            cost_summary=f"{k_new} overwriteable socket(s) (standard 0.5.5 Rune/Soul Core)",
+            cost_summary=f"{k_new} overwriteable socket(s) (standard PoE2 Rune/Soul Core)",
             verified_in_pob=False,
         )
         steps.append(rune_step)
@@ -900,7 +900,7 @@ def fix_build_gaps(
         if attr_rem:
             next_gear_recs.append(
                 f"Still short on Attributes ({', '.join(attr_rem)}): reroll small +5 travel "
-                "attribute nodes on the passive tree (0.5.5 Gold respec), roll Strength/Dexterity/"
+                "attribute nodes on the passive tree (Gold respec), roll Strength/Dexterity/"
                 "Intelligence or All Attributes on Amulet/Rings/Gloves, or upgrade to Perfect "
                 "Robust/Adept/Resolve Runes (+15)."
             )

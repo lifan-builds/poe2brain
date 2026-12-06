@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Clean-room PoE2 0.5.5 Passive Tree Wheel Ranking, Leaf Pruning & Weapon Set Audit."""
+"""Clean-room PoE2 Passive Tree Wheel Ranking, Leaf Pruning & Weapon Set Audit."""
 
 from __future__ import annotations
 
@@ -699,7 +699,7 @@ def prune_passive_nodes(
     tree_path: Path | str | None = None,
 ) -> PassivePruneReport:
     """Find safe removable passive nodes (never articulation points/class start/ascendancy)
-    and rank lowest DPS/EHP loss first with exact PoE2 0.5.5 Gold refund costs.
+    and rank lowest DPS/EHP loss first with exact PoE2 Gold refund costs.
     """
     eff_top_n = max(1, int(top_n))
     eff_max_evals = max(1, int(max_evals))
@@ -1022,7 +1022,7 @@ def analyze_weapon_set_tree(
     *,
     tree_path: Path | str | None = None,
 ) -> WeaponSetTreeReport:
-    """Audit PoE2 0.5.5 Weapon Set 1 vs Weapon Set 2 passive split, skill bindings, and capacity."""
+    """Audit PoE2 Weapon Set 1 vs Weapon Set 2 passive split, skill bindings, and capacity."""
     summary = service.bridge.call(
         "get_build_summary",
         {

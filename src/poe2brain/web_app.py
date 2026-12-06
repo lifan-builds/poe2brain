@@ -467,7 +467,7 @@ def _studio_ui_copy() -> dict[str, dict[str, str]]:
                 "strips padded tooltip inflation, pinpoints slot bottlenecks, and generates "
                 "a shareable PNG/HTML upgrade card."
             ),
-            "examples": "Try a built-in 0.5.5 build",
+            "examples": "Try a built-in PoE2 build",
             "zeroSetup": "Instant PoB2 run",
             "pob": "PoB2 share code or XML",
             "pobPh": "Paste your Path of Building (PoE2) eN... share code or XML...",
@@ -486,7 +486,7 @@ def _studio_ui_copy() -> dict[str, dict[str, str]]:
             "copyMd": "Copy Markdown",
             "emptyTitle": "Ready to audit your next 10 Divine upgrades",
             "emptyDesc": (
-                "Click a built-in 0.5.5 build on the left for an instant live PoB2 run, "
+                "Click a built-in PoE2 build on the left for an instant live PoB2 run, "
                 "or paste your own eN... share code to compute your Top 3 "
                 "DPS/EHP-per-Divine upgrades."
             ),

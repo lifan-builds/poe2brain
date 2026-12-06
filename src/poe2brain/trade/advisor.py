@@ -270,6 +270,14 @@ class TradeAdvisor:
         best_res.matched_filters = list(winning_step.matched_filters)
         best_res.dropped_filters = list(winning_step.dropped_filters)
         best_res.relaxation_steps = best_step_idx
+        best_res.prefix_count = item.prefix_count
+        best_res.suffix_count = item.suffix_count
+        best_res.open_prefixes = item.open_prefixes
+        best_res.open_suffixes = item.open_suffixes
+        best_res.divine_reroll_upside = (
+            item.divine_reroll_upside if item.craft_verdict is not None else None
+        )
+        best_res.craft_verdict = item.craft_verdict
         for warn in plan.extra_warnings:
             if warn not in best_res.fixer_warnings:
                 best_res.fixer_warnings.append(warn)
