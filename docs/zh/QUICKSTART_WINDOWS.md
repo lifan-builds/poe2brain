@@ -48,7 +48,7 @@ uv run poe2 bootstrap pob2
 ```
 
 这一步会自动完成两件事（缓存目录位于 `%USERPROFILE%\.cache\poe2brain\pob2`）：
-1. 拉取 MIT 开源 `PathOfBuildingCommunity/PathOfBuilding-PoE2` 计算源码（`TreeData/0_5`）。
+1. 拉取 MIT 开源 `PathOfBuildingCommunity/PathOfBuilding-PoE2` 计算源码与最新天赋树数据。
 2. 自动配置 x64 LuaJIT 运行时：
    - 如果你已经安装了桌面版 **Path of Building (PoE2)**，会优先直接复用它的原生库；
    - 否则自动下载轻量 MIT x64 `lua51.dll` 运行时（无需任何编译步骤）。

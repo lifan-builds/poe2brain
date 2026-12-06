@@ -30,7 +30,7 @@ function Add-PathIfPresent($dir) {
 }
 
 Write-Host "============================================================" -ForegroundColor Yellow
-Write-Host "  poe2brain Windows 国内零卡壳一键安装器 (Patch 0.5.5)" -ForegroundColor Yellow
+Write-Host "  poe2brain Windows 国内零卡壳一键安装器 (Path of Exile 2)" -ForegroundColor Yellow
 Write-Host "  阿里云 PyPI + 南京大学 Python 镜像 + GitHub 镜像兜底" -ForegroundColor Yellow
 Write-Host "============================================================" -ForegroundColor Yellow
 

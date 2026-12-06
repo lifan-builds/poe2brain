@@ -420,7 +420,7 @@ def build_mechanics_fact_rows(
         )
         fts_body = (
             f"{f['title']} | Tags: {', '.join(f['tags'])} | "
-            f"PoE2 0.5.5 Live Rule: {f['poe2_live_rule']} | "
+            f"PoE2 Live Rule: {f['poe2_live_rule']} | "
             f"Formula: {f.get('formula_expr') or ''} | "
             f"Trap to Avoid: {f['poe1_or_stale_trap']}"
         )
@@ -437,13 +437,40 @@ def build_gem_rows(
     *,
     base_items_raw: dict[str, Any] | None = None,
     ee2_gem_icons: dict[str, tuple[str | None, str | None]] | None = None,
+    skill_mechanics_rows: list[tuple] | None = None,
 ) -> tuple[list[tuple], list[tuple[str, str, str, str, str]]]:
+    from gamedata.pob_parsers import compute_gem_stat_requirement
+
+    # Index per-level requirements from skill_mechanics by lower(name)
+    mech_levels_by_name: dict[str, dict[int, int]] = {}
+    for sm in skill_mechanics_rows or ():
+        if len(sm) < 12:
+            continue
+        sm_name = str(sm[1]).strip().lower()
+        if not sm_name:
+            continue
+        scaling = json.loads(sm[11]) if sm[11] else []
+        lvl_map = mech_levels_by_name.setdefault(sm_name, {})
+        for snap in scaling:
+            gl = snap.get("gem_level")
+            rl = snap.get("required_level")
+            if isinstance(gl, int) and isinstance(rl, int) and gl not in lvl_map:
+                lvl_map[gl] = rl
+
     all_gem_ids = sorted(set(pob_gems.keys()) | set(skill_gems_raw.keys()))
-    gem_rows: list[tuple] = []
-    fts_rows: list[tuple[str, str, str, str, str]] = []
-    seen_gem_names: set[str] = set()
     bi_map = base_items_raw or {}
     gem_icons = ee2_gem_icons or {}
+
+    # Stage 1: parse every candidate entry, then deduplicate & merge by `(name.lower(), is_support)`
+    kind_priority = {
+        "lineage_support": 5,
+        "support": 4,
+        "meta": 3,
+        "spirit": 2,
+        "active": 1,
+    }
+    grouped: dict[tuple[str, bool], list[dict[str, Any]]] = {}
+
     for gid in all_gem_ids:
         pg = pob_gems.get(gid) or {}
         rg = skill_gems_raw.get(gid) or {}
@@ -457,28 +484,28 @@ def build_gem_rows(
         if not is_live:
             continue
 
-        tags = pg.get("tags") or []
+        tags = list(pg.get("tags") or [])
         pob_gtype = (pg.get("gem_type") or rg.get("gem_type") or "active").lower()
-        tier = pg.get("tier")
+        raw_tier = pg.get("tier")
         ge_id = pg.get("granted_effect_id") or rg.get("granted_effect_id")
         ps = pob_skills.get(str(ge_id)) if ge_id else None
         ee2_entry = ee2_by_name.get(name) or {}
 
-        is_support = "support" in pob_gtype or "SupportGem" in gid
+        is_support = "support" in pob_gtype or "SupportGem" in gid or gid.endswith("Support")
         is_lineage = bool(ps and ps.get("is_lineage"))
         if is_support and not is_lineage:
             if "'" in name or (
                 ee2_entry.get("craftable") is None
                 and "Support" not in name
-                and (tier is None or tier == 0)
+                and (raw_tier is None or raw_tier == 0)
             ):
                 is_lineage = True
         if is_support and re.search(r"\b(I|II|III|IV|V)$", name):
             roman = name.split()[-1]
-            tier = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5}.get(roman, tier)
+            raw_tier = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5}.get(roman, raw_tier)
             is_lineage = False
-        if tier == 0:
-            tier = None
+        if raw_tier == 0:
+            raw_tier = None
 
         if is_lineage:
             gem_kind = "lineage_support"
@@ -496,7 +523,7 @@ def build_gem_rows(
             gem_kind = "active"
             max_copies = None
 
-        rec_supports = rg.get("recommended_supports") or []
+        rec_supports = list(rg.get("recommended_supports") or [])
         gem_desc = (
             (ps.get("description") if ps else None)
             or clean_ggg_markup((bitem.get("properties") or {}).get("description") or "")
@@ -517,33 +544,187 @@ def build_gem_rows(
         if not dds_file and not art_leaf and ee2_entry.get("icon"):
             dds_file, art_leaf = extract_icon_dds_and_leaf(ee2_entry.get("icon"))
 
+        grouped.setdefault((name.lower(), is_support), []).append(
+            {
+                "gid": gid,
+                "name": name,
+                "gem_kind": gem_kind,
+                "is_support": is_support,
+                "in_pob": gid in pob_gems,
+                "is_unique_trigger": "Unique" in gid or gid.endswith("SandPlayer"),
+                "color": rg.get("color"),
+                "raw_tier": raw_tier,
+                "max_copies": max_copies,
+                "tags": tags,
+                "req_weights": dict(pg.get("req_weights") or {}),
+                "rec_supports": rec_supports,
+                "description": gem_desc,
+                "q_stats": q_stats,
+                "aq_stats": aq_stats,
+                "is_live": is_live,
+                "dds_file": dds_file,
+                "art_leaf": art_leaf,
+            }
+        )
+
+    support_tier_unlock_levels = {1: 1, 2: 25, 3: 52}
+    gem_rows: list[tuple] = []
+    fts_rows: list[tuple[str, str, str, str, str]] = []
+
+    for (_name_low, is_sup), cands in sorted(grouped.items()):
+        non_unique = [c for c in cands if not c["is_unique_trigger"]]
+        active_cands = non_unique if non_unique else cands
+        active_cands.sort(
+            key=lambda c: (
+                1 if c["in_pob"] else 0,
+                1 if c["tags"] else 0,
+                kind_priority.get(str(c["gem_kind"]), 0),
+                1 if "/Gems/" in str(c["gid"]) else 0,
+                -len(str(c["gid"])),
+            ),
+            reverse=True,
+        )
+        primary = active_cands[0]
+        gid = str(primary["gid"])
+        name = str(primary["name"])
+        gem_kind = str(primary["gem_kind"])
+
+        alias_ids = sorted({str(c["gid"]) for c in cands if str(c["gid"]) != gid})
+
+        tags: list[str] = []
+        req_weights: dict[str, int] = {}
+        rec_supports: list[str] = []
+        color: str | None = primary["color"]
+        raw_tier: int | None = primary["raw_tier"]
+        max_copies: int | None = primary["max_copies"]
+        description: str | None = primary["description"]
+        q_stats: list[str] = []
+        aq_stats: list[str] = []
+        dds_file: str | None = primary["dds_file"]
+        art_leaf: str | None = primary["art_leaf"]
+
+        for c in active_cands:
+            for tg in c["tags"]:
+                if tg not in tags:
+                    tags.append(tg)
+            if not req_weights and c["req_weights"]:
+                req_weights = {str(k): int(v) for k, v in c["req_weights"].items()}
+            for rs in c["rec_supports"]:
+                if rs not in rec_supports:
+                    rec_supports.append(rs)
+            if color is None and c["color"]:
+                color = str(c["color"])
+            if raw_tier is None and c["raw_tier"] is not None:
+                raw_tier = int(c["raw_tier"])
+            if max_copies is None and c["max_copies"] is not None:
+                max_copies = int(c["max_copies"])
+            if description is None and c["description"]:
+                description = str(c["description"])
+            for qs in c["q_stats"]:
+                if qs not in q_stats:
+                    q_stats.append(qs)
+            for aqs in c["aq_stats"]:
+                if aqs not in aq_stats:
+                    aq_stats.append(aqs)
+            if dds_file is None and c["dds_file"]:
+                dds_file = str(c["dds_file"])
+            if art_leaf is None and c["art_leaf"]:
+                art_leaf = str(c["art_leaf"])
+
+        # Strict separation: active/spirit/meta gems NEVER receive `support_tier`
+        support_tier: int | None = raw_tier if is_sup else None
+        uncut_gem_tier: int | None = raw_tier
+
+        # Compute unlock required_level + numeric Str/Dex/Int requirements
+        lvl_map = mech_levels_by_name.get(name.lower()) or {}
+        if is_sup:
+            if gem_kind == "lineage_support":
+                required_level: int | None = 65
+            else:
+                required_level = support_tier_unlock_levels.get(support_tier or 1, 1)
+            req_str = 0
+            req_dex = 0
+            req_int = 0
+        else:
+            unlock_gem_level = uncut_gem_tier if (uncut_gem_tier and uncut_gem_tier > 0) else 1
+            required_level = lvl_map.get(unlock_gem_level)
+            if required_level is None and lvl_map:
+                required_level = lvl_map.get(1) or min(lvl_map.values())
+            req_str = compute_gem_stat_requirement(
+                required_level, int(req_weights.get("str", 0)), is_support=False
+            )
+            req_dex = compute_gem_stat_requirement(
+                required_level, int(req_weights.get("dex", 0)), is_support=False
+            )
+            req_int = compute_gem_stat_requirement(
+                required_level, int(req_weights.get("int", 0)), is_support=False
+            )
+
         gem_rows.append(
             (
                 gid,
                 name,
                 gem_kind,
-                rg.get("color"),
-                tier,
+                color,
+                support_tier,
+                uncut_gem_tier,
+                required_level,
+                req_str,
+                req_dex,
+                req_int,
                 max_copies,
                 json.dumps(tags, ensure_ascii=False),
-                json.dumps(pg.get("req_weights") or {}, ensure_ascii=False),
+                json.dumps(req_weights, ensure_ascii=False),
                 json.dumps(rec_supports, ensure_ascii=False),
-                gem_desc,
+                description,
                 json.dumps(q_stats, ensure_ascii=False),
                 json.dumps(aq_stats, ensure_ascii=False),
-                is_live,
+                1,
                 dds_file,
                 art_leaf,
+                json.dumps(alias_ids, ensure_ascii=False),
             )
         )
-        if name not in seen_gem_names:
-            seen_gem_names.add(name)
-            extra_fts = " ".join(x for x in (gem_desc or "", " ".join(aq_stats)) if x)
-            fts_summary = (
-                f"{name} ({gem_kind}, tier={tier}, "
-                f"max_copies={max_copies or 'unlimited'}): tags={' '.join(tags)} {extra_fts}"
-            ).strip()
-            fts_rows.append(("gem", gid, name, gem_kind, fts_summary))
+        # Preserve secondary RePoE2/legacy metadata IDs as non-live alias rows (is_live_poe2=0)
+        # so live gem queries (`WHERE is_live_poe2 = 1`) are strictly deduplicated while legacy
+        # ID lookups & table row-count invariants remain intact.
+        for alt_gid in alias_ids:
+            gem_rows.append(
+                (
+                    alt_gid,
+                    name,
+                    gem_kind,
+                    color,
+                    support_tier,
+                    uncut_gem_tier,
+                    required_level,
+                    req_str,
+                    req_dex,
+                    req_int,
+                    max_copies,
+                    json.dumps(tags, ensure_ascii=False),
+                    json.dumps(req_weights, ensure_ascii=False),
+                    json.dumps(rec_supports, ensure_ascii=False),
+                    description,
+                    json.dumps(q_stats, ensure_ascii=False),
+                    json.dumps(aq_stats, ensure_ascii=False),
+                    0,
+                    dds_file,
+                    art_leaf,
+                    json.dumps([gid], ensure_ascii=False),
+                )
+            )
+        extra_fts = " ".join(x for x in (description or "", " ".join(aq_stats)) if x)
+        tier_label = (
+            f"support_tier={support_tier}"
+            if is_sup
+            else f"uncut_tier={uncut_gem_tier}"
+        )
+        fts_summary = (
+            f"{name} ({gem_kind}, {tier_label}, req_lvl={required_level}, "
+            f"max_copies={max_copies or 'unlimited'}): tags={' '.join(tags)} {extra_fts}"
+        ).strip()
+        fts_rows.append(("gem", gid, name, gem_kind, fts_summary))
     return gem_rows, fts_rows
 
 
@@ -1011,7 +1192,7 @@ def build_crafting_lever_rows(
                 desc,
             )
         )
-        status_str = "ACTIVE in 0.5.5" if is_active else "REMOVED/LEGACY in 0.5.5"
+        status_str = "ACTIVE" if is_active else "REMOVED/LEGACY"
         fts_rows.append(
             (
                 "crafting_lever",

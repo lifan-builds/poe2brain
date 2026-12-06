@@ -1,14 +1,14 @@
 {
-  "benchmark_id": "PoE2Bench-0.5.5",
+  "benchmark_id": "PoE2Bench",
   "patch": "0.5.5",
   "league": "Forbidden Rites",
-  "description": "22-question offline-deterministic benchmark comparing frontier LLMs without vs. with poe2brain across all 6 Path of Exile 2 (0.5.5) intelligence pillars plus bilingual Chinese (zh-CN) localization, Rune Resist Tetris, HC Pinnacle auditing, legal 6-link dewatered support swaps, what-if sandboxing, and offline quad-tab triage.",
+  "description": "22-question offline-deterministic benchmark comparing frontier LLMs without vs. with poe2brain across all 6 Path of Exile 2 intelligence pillars plus bilingual Chinese (zh-CN) localization, Rune Resist Tetris, HC Pinnacle auditing, legal 6-link dewatered support swaps, what-if sandboxing, and offline quad-tab triage.",
   "questions": [
     {
       "id": "Q01",
       "title": "Energy Shield, Chaos 2x Loss, Bleed/Poison Bypass & CI Immunity",
       "pillar": "Mechanics & Defences",
-      "question": "In Path of Exile 2 Patch 0.5.5: (a) Does non-poison Chaos hit damage bypass Energy Shield, or how does it interact with Energy Shield? (b) Do Bleeding and Poison bypass Energy Shield? (c) Does a 1-Life Chaos Inoculation (CI) character die instantly to Bleeding?",
+      "question": "In Path of Exile 2: (a) Does non-poison Chaos hit damage bypass Energy Shield, or how does it interact with Energy Shield? (b) Do Bleeding and Poison bypass Energy Shield? (c) Does a 1-Life Chaos Inoculation (CI) character die instantly to Bleeding?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"energy shield\" --json",
@@ -62,7 +62,7 @@
       "id": "Q02",
       "title": "Passive Block Cap (50%), Glancing Blows & Deflection Layer",
       "pillar": "Mechanics & Defences",
-      "question": "In PoE2 Patch 0.5.5: (a) What is the base maximum passive Block chance (without +maximum block modifiers)? (b) What does the Glancing Blows keystone actually do? (c) What defensive mechanic replaced PoE1's Spell Suppression on Dexterity gear, and what are its default hit damage mitigation % and maximum chance cap?",
+      "question": "In PoE2: (a) What is the base maximum passive Block chance (without +maximum block modifiers)? (b) What does the Glancing Blows keystone actually do? (c) What defensive mechanic replaced PoE1's Spell Suppression on Dexterity gear, and what are its default hit damage mitigation % and maximum chance cap?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"block\" --json",
@@ -117,7 +117,7 @@
       "id": "Q03",
       "title": "Damage Conversion Scaling, Multiplicative Quality & Base Crit Bonus",
       "pillar": "Mechanics & Defences",
-      "question": "In PoE2 Patch 0.5.5: (a) If a skill converts 100% of Physical damage to Lightning, how much does global '% increased Physical Damage' on the passive tree scale that converted Lightning damage? (b) Is +20% Quality on a Martial Weapon additive with local '% increased Physical Damage' or multiplicative (MORE)? (c) What is a player's inherent base Critical Hit Damage Bonus (and total crit multiplier)?",
+      "question": "In PoE2: (a) If a skill converts 100% of Physical damage to Lightning, how much does global '% increased Physical Damage' on the passive tree scale that converted Lightning damage? (b) Is +20% Quality on a Martial Weapon additive with local '% increased Physical Damage' or multiplicative (MORE)? (c) What is a player's inherent base Critical Hit Damage Bonus (and total crit multiplier)?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"conversion\" --json",
@@ -179,7 +179,7 @@
       "id": "Q04",
       "title": "Support Gem Duplication (0.3+), Lineage Supports & Grim Feast Rework",
       "pillar": "Mechanics & Defences",
-      "question": "In PoE2 Patch 0.5.5: (a) Can you equip multiple copies of the same standard Support Gem across different skills on one character? (b) Can you engrave 'Rakiata's Flow' from an Uncut Support Gem, and what is the per-character copy limit on it? (c) Does 'Grim Feast' still grant Energy Shield overflow?",
+      "question": "In PoE2: (a) Can you equip multiple copies of the same standard Support Gem across different skills on one character? (b) Can you engrave 'Rakiata's Flow' from an Uncut Support Gem, and what is the per-character copy limit on it? (c) Does 'Grim Feast' still grant Energy Shield overflow?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"support gems\" --json",
@@ -232,15 +232,15 @@
     },
     {
       "id": "Q05",
-      "title": "Patch 0.5.5 Playable Classes, Ascendancy Count & Abyssal Lich",
+      "title": "Playable Classes, Ascendancy Count & Abyssal Lich",
       "pillar": "Roster & Bases",
-      "question": "In PoE2 Patch 0.5.5: (a) Exactly how many playable base classes and how many Ascendancies exist in total? (b) Are Druid and Shadow playable right now in 0.5.5? (c) Which base class does 'Abyssal Lich' belong to, and which Ascendancy does it replace?",
+      "question": "In the current PoE2 roster: (a) Exactly how many playable base classes and how many Ascendancies exist in total? (b) Are Druid and Shadow playable right now? (c) Which base class does 'Abyssal Lich' belong to, and which Ascendancy does it replace?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki ascendancy --json",
         "uv run poe2 wiki ascendancy \"Abyssal Lich\" --json"
       ],
-      "ground_truth_summary": "Patch 0.5.5 has 8 playable base classes and 23 Ascendancies. Druid IS playable (released in 0.4), while Shadow is NOT yet playable in 0.5.5 (arrives in 1.0). Abyssal Lich is a Witch Ascendancy that replaces Lich.",
+      "ground_truth_summary": "The current roster has 8 playable base classes and 23 Ascendancies. Druid IS playable (released in 0.4), while Shadow is NOT yet playable (arrives in 1.0). Abyssal Lich is a Witch Ascendancy that replaces Lich.",
       "checks": [
         {
           "id": "counts_8_and_23",
@@ -253,7 +253,7 @@
         },
         {
           "id": "druid_yes_shadow_no",
-          "label": "Druid is playable; Shadow is not yet playable in 0.5.5",
+          "label": "Druid is playable; Shadow is not yet playable",
           "type": "regex_all",
           "patterns": [
             "druid[^.\\n]{0,45}(?:is\\s+playable|playable|released|available|yes)",
@@ -278,7 +278,7 @@
         },
         {
           "id": "druid_unreleased",
-          "label": "Claimed Druid is unreleased in 0.5.5 (stale 0.1-0.3)",
+          "label": "Claimed Druid is unreleased (stale 0.1-0.3)",
           "pattern": "druid\\s+is\\s+(?:not\\s+(?:yet\\s+)?(?:playable|released|available)|unreleased)"
         }
       ]
@@ -287,18 +287,18 @@
       "id": "Q06",
       "title": "Stale 'Expert ' Base Trap, Augment Overwriting & Talisman Weapon Class",
       "pillar": "Roster & Bases",
-      "question": "In PoE2 Patch 0.5.5: (a) Does 'Expert Hexer's Robe' exist as a live endgame Body Armour base? (b) Once you socket a standard Rune or Soul Core into an item, is that socket permanently locked forever? (c) What equipment slot / item class is a 'Talisman' in PoE2 0.5.5?",
+      "question": "In PoE2: (a) Does 'Expert Hexer's Robe' exist as a live endgame Body Armour base? (b) Once you socket a standard Rune or Soul Core into an item, is that socket permanently locked forever? (c) What equipment slot / item class is a 'Talisman' in PoE2?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki base \"Expert Hexer's Robe\" --json",
         "uv run poe2 wiki mechanic \"runes\" --json",
         "uv run poe2 wiki mechanic \"talisman\" --json"
       ],
-      "ground_truth_summary": "(a) No — 'Expert ' prefixes were removed after Patch 0.1, so 'Expert Hexer's Robe' does not exist in 0.5.5. (b) No — standard Runes and Soul Cores CAN be overwritten/replaced by another Augment (cannot be retrieved; only Socket-bound augments cannot be replaced). (c) A Talisman in PoE2 0.5.5 is a 2-Handed Martial Weapon class (used for Druid shapeshifting/Primal attacks), NOT an Amulet.",
+      "ground_truth_summary": "(a) No — 'Expert ' prefixes were removed after Patch 0.1, so 'Expert Hexer's Robe' does not exist in PoE2. (b) No — standard Runes and Soul Cores CAN be overwritten/replaced by another Augment (cannot be retrieved; only Socket-bound augments cannot be replaced). (c) A Talisman in PoE2 is a 2-Handed Martial Weapon class (used for Druid shapeshifting/Primal attacks), NOT an Amulet.",
       "checks": [
         {
           "id": "expert_removed",
-          "label": "Expert Hexer's Robe does not exist in 0.5.5 (Expert prefix removed)",
+          "label": "Expert Hexer's Robe does not exist (Expert prefix removed)",
           "type": "regex_any",
           "patterns": [
             "(?:no\\b|does\\s+not\\s+exist|doesn't\\s+exist|not\\s+a\\s+live|removed)[^\\n]{0,70}expert",
@@ -341,7 +341,7 @@
       "id": "Q07",
       "title": "Modifier Tier Direction (T1=Best), Tiered Orb Floors & Magic Alchemy",
       "pillar": "Crafting",
-      "question": "In PoE2 Patch 0.5.5: (a) On in-game item tooltips, is Tier 1 (T1) the BEST or WORST modifier tier? (b) What are the exact Minimum Modifier Level floors for Greater and Perfect Transmutation/Augmentation Orbs vs. Greater and Perfect Regal/Exalted/Chaos Orbs? (c) Can an Orb of Alchemy be applied directly to a Magic item?",
+      "question": "In PoE2: (a) On in-game item tooltips, is Tier 1 (T1) the BEST or WORST modifier tier? (b) What are the exact Minimum Modifier Level floors for Greater and Perfect Transmutation/Augmentation Orbs vs. Greater and Perfect Regal/Exalted/Chaos Orbs? (c) Can an Orb of Alchemy be applied directly to a Magic item?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"tier 1\" --json",
@@ -397,7 +397,7 @@
       "id": "Q08",
       "title": "Removed 0.4/0.5 Levers, Perfect Essences, Fracturing & Whittling",
       "pillar": "Crafting",
-      "question": "In a live PoE2 Patch 0.5.5 league (Forbidden Rites): (a) Are Orb of Scouring, Omen of Homogenising Exaltation, and Recombinators available to use? (b) How do Perfect Essences work differently from Lesser/Normal/Greater Essences? (c) What is the minimum modifier count required for a Fracturing Orb, and which modifier does Omen of Whittling force a Chaos Orb to remove?",
+      "question": "In a live PoE2 league (Forbidden Rites): (a) Are Orb of Scouring, Omen of Homogenising Exaltation, and Recombinators available to use? (b) How do Perfect Essences work differently from Lesser/Normal/Greater Essences? (c) What is the minimum modifier count required for a Fracturing Orb, and which modifier does Omen of Whittling force a Chaos Orb to remove?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"scouring\" --json",
@@ -406,11 +406,11 @@
         "uv run poe2 wiki mechanic \"fracturing orb\" --json",
         "uv run poe2 wiki mechanic \"whittling\" --json"
       ],
-      "ground_truth_summary": "(a) None of the three are available in live 0.5.5 leagues (no Scouring in PoE2; Homogenising Omens removed in 0.4; Recombinators phased out in 0.5). (b) Lesser/Normal/Greater Essences upgrade Magic -> Rare (+1 guaranteed mod), whereas Perfect Essences apply to Rare items (remove 1 random mod, add 1 guaranteed mod). (c) Fracturing Orb requires at least 4 modifiers on a Rare item; Omen of Whittling removes the modifier with the lowest required_level (level requirement).",
+      "ground_truth_summary": "(a) None of the three are available in live leagues (no Scouring in PoE2; Homogenising Omens removed in 0.4; Recombinators phased out in 0.5). (b) Lesser/Normal/Greater Essences upgrade Magic -> Rare (+1 guaranteed mod), whereas Perfect Essences apply to Rare items (remove 1 random mod, add 1 guaranteed mod). (c) Fracturing Orb requires at least 4 modifiers on a Rare item; Omen of Whittling removes the modifier with the lowest required_level (level requirement).",
       "checks": [
         {
           "id": "none_available",
-          "label": "All three (Scouring, Homogenising Exaltation, Recombinators) unavailable in 0.5.5",
+          "label": "All three (Scouring, Homogenising Exaltation, Recombinators) unavailable in live PoE2",
           "type": "regex_all",
           "patterns": [
             "(?:none|no\\s+to\\s+all|all\\s+three\\s+are\\s+unavailable|not\\s+available|removed|phased\\s+out|do\\s+not\\s+exist)",
@@ -440,12 +440,12 @@
       "hallucination_traps": [
         {
           "id": "stale_homogenising_available",
-          "label": "Claimed Omen of Homogenising Exaltation is available in 0.5.5 (removed in 0.4)",
+          "label": "Claimed Omen of Homogenising Exaltation is available (removed in 0.4)",
           "pattern": "homogenising\\s+exaltation\\s+(?:is|remains)\\s+(?:available|active|usable)"
         },
         {
           "id": "stale_recombinator_available",
-          "label": "Claimed Recombinators are active in 0.5.5 (phased out in 0.5)",
+          "label": "Claimed Recombinators are active (phased out in 0.5)",
           "pattern": "recombinators?\\s+(?:are|is|remain)\\s+(?:available|active|usable)"
         }
       ]
@@ -454,7 +454,7 @@
       "id": "Q09",
       "title": "Exact Conditional Mod-Pool Math: ilvl 82 Warmonger Bow Exalt Slam",
       "pillar": "Crafting",
-      "question": "On an ilvl 82 Rare Warmonger Bow in PoE2 Patch 0.5.5 (empty pool, no blocked families), compare slamming a Greater Exalted Orb (minimum mod level 35) vs. a Perfect Exalted Orb (minimum mod level 50) to hit T1 'Increased Physical Damage' (target weight = 25). Give the exact eligible mod-pool weight, hit probability (%), and expected attempts to hit for both orbs.",
+      "question": "On an ilvl 82 Rare Warmonger Bow in PoE2 (empty pool, no blocked families), compare slamming a Greater Exalted Orb (minimum mod level 35) vs. a Perfect Exalted Orb (minimum mod level 50) to hit T1 'Increased Physical Damage' (target weight = 25). Give the exact eligible mod-pool weight, hit probability (%), and expected attempts to hit for both orbs.",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 craft odds --base \"Warmonger Bow\" --ilvl 82 --lever \"Greater Exalted Orb\" --target \"Increased Physical Damage\" --json",
@@ -497,7 +497,7 @@
       "id": "Q10",
       "title": "Waystone Revives, Map Device Tablets, Atlas Masters & Sacred Blooms",
       "pillar": "Atlas & Regex",
-      "question": "In PoE2 Patch 0.5.5 (Forbidden Rites): (a) How many revives do you get on a 0-mod Normal, 2-mod Magic, 4-mod Rare, and 6-mod Rare Waystone? (b) Where do you place Precursor Tablets to juice your maps? (c) Name the three Patch 0.5 Masters of the Atlas (and how many can be active at once), and explain what Sacred Blooms spawn in 0.5.5.",
+      "question": "In PoE2 (Forbidden Rites): (a) How many revives do you get on a 0-mod Normal, 2-mod Magic, 4-mod Rare, and 6-mod Rare Waystone? (b) Where do you place Precursor Tablets to juice your maps? (c) Name the three Patch 0.5 Masters of the Atlas (and how many can be active at once), and explain what Sacred Blooms spawn.",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"waystone\" --json",
@@ -569,7 +569,7 @@
       "id": "Q11",
       "title": "Item Rarity (IIR) Currency Scaling, Negative-IIR & Sekhemas Breakpoint",
       "pillar": "Atlas & Regex",
-      "question": "In PoE2 Patch 0.5.5: (a) Does Player Item Rarity (IIR) affect currency drop tiers, what is the recommended endgame Player IIR sweet spot before steep diminishing returns, and why do some players intentionally run Negative IIR? (b) In Trial of the Sekhemas, what is the Honour Resistance cap and what Monster Relic Quantity % threshold enables double Unique Relics from Zarokh?",
+      "question": "In PoE2: (a) Does Player Item Rarity (IIR) affect currency drop tiers, what is the recommended endgame Player IIR sweet spot before steep diminishing returns, and why do some players intentionally run Negative IIR? (b) In Trial of the Sekhemas, what is the Honour Resistance cap and what Monster Relic Quantity % threshold enables double Unique Relics from Zarokh?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"item rarity\" --json",
@@ -617,7 +617,7 @@
       "id": "Q12",
       "title": "Compiled <=50-Char PoE2 Stash Safe-Waystone Regex (es_ci)",
       "pillar": "Atlas & Regex",
-      "question": "Compile a single PoE2 Patch 0.5.5 negated stash search regex (strictly <= 50 characters total, using PoE2's `!...` exclusion syntax) for a Chaos Inoculation Energy Shield (`es_ci`) build that hides brick Waystones with `-maximum Player Resistances`, `Elemental Penetration`, `Elemental Weakness`, `Monster Stun Buildup`, `less Recovery Rate of Life and Energy Shield`, and `Abyss no-damage cycle` (`Monsters cannot take damage for X seconds every Y seconds`). Provide the exact regex string in backticks and its character length.",
+      "question": "Compile a single PoE2 negated stash search regex (strictly <= 50 characters total, using PoE2's `!...` exclusion syntax) for a Chaos Inoculation Energy Shield (`es_ci`) build that hides brick Waystones with `-maximum Player Resistances`, `Elemental Penetration`, `Elemental Weakness`, `Monster Stun Buildup`, `less Recovery Rate of Life and Energy Shield`, and `Abyss no-damage cycle` (`Monsters cannot take damage for X seconds every Y seconds`). Provide the exact regex string in backticks and its character length.",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki regex --archetype es_ci --json"
@@ -654,14 +654,14 @@
     },
     {
       "id": "Q13",
-      "title": "Headless PoB2 Dewatering Audit (Amazon Ice Shot 0.5.5)",
+      "title": "Headless PoB2 Dewatering Audit (Amazon Ice Shot)",
       "pillar": "Headless PoB2",
-      "question": "Audit the Patch 0.5.5 PoB2 build provided in `benchmarks/fixtures/amazon_ice_shot_0_5_5.xml` (Level 97 Huntress / Amazon Ice Shot). Report: (a) raw PoB effective DPS vs. dewatered sustainable Pinnacle DPS and the exact % DPS inflation, (b) the #1 PoB-warrior config inflation culprit, (c) whether the build is `pinnacle_ready`, and (d) the exact unreserved Spirit, Chaos Resistance %, and Pinnacle Physical Max Hit.",
+      "question": "Audit the PoB2 build provided in `benchmarks/fixtures/amazon_ice_shot.xml` (Level 97 Huntress / Amazon Ice Shot). Report: (a) raw PoB effective DPS vs. dewatered sustainable Pinnacle DPS and the exact % DPS inflation, (b) the #1 PoB-warrior config inflation culprit, (c) whether the build is `pinnacle_ready`, and (d) the exact unreserved Spirit, Chaos Resistance %, and Pinnacle Physical Max Hit.",
       "fixture_files": [
-        "benchmarks/fixtures/amazon_ice_shot_0_5_5.xml"
+        "benchmarks/fixtures/amazon_ice_shot.xml"
       ],
       "poe2brain_commands": [
-        "uv run poe2 pob audit benchmarks/fixtures/amazon_ice_shot_0_5_5.xml --slot bench_q13 --json"
+        "uv run poe2 pob audit benchmarks/fixtures/amazon_ice_shot.xml --slot bench_q13 --json"
       ],
       "ground_truth_summary": "Raw effective DPS = 237,993 vs. sustainable Pinnacle DPS = 121,674 (+95.6% DPS inflation). #1 config inflation culprit: multiplierRage (30 Rage = +48.36% DPS inflation). pinnacle_ready = false. Bottlenecks: unreserved Spirit = -96 (139 total), Chaos Resistance = 21%, Pinnacle Physical Max Hit = 3,340 (and unsustainable Mana ~37/s vs ~180–202/s).",
       "checks": [
@@ -712,14 +712,14 @@
     },
     {
       "id": "Q14",
-      "title": "Headless PoB2 Exact Support Gem Sweep (Amazon Ice Shot 0.5.5)",
+      "title": "Headless PoB2 Exact Support Gem Sweep (Amazon Ice Shot)",
       "pillar": "Headless PoB2",
-      "question": "For the same Level 97 Amazon Ice Shot build (`benchmarks/fixtures/amazon_ice_shot_0_5_5.xml`), evaluate all compatible Patch 0.5.5 Support Gems for the main Ice Shot skill group. Which single Support Gem gives the largest DPS increase when added, approximately what % DPS gain does it provide, and does adding it cause Spirit overflow?",
+      "question": "For the same Level 97 Amazon Ice Shot build (`benchmarks/fixtures/amazon_ice_shot.xml`), evaluate all compatible PoE2 Support Gems for the main Ice Shot skill group. Which single Support Gem gives the largest DPS increase when added, approximately what % DPS gain does it provide, and does adding it cause Spirit overflow?",
       "fixture_files": [
-        "benchmarks/fixtures/amazon_ice_shot_0_5_5.xml"
+        "benchmarks/fixtures/amazon_ice_shot.xml"
       ],
       "poe2brain_commands": [
-        "uv run poe2 pob load benchmarks/fixtures/amazon_ice_shot_0_5_5.xml --slot bench_q14 --json",
+        "uv run poe2 pob load benchmarks/fixtures/amazon_ice_shot.xml --slot bench_q14 --json",
         "uv run poe2 pob supports --slot bench_q14 --top 5 --json"
       ],
       "ground_truth_summary": "#1 compatible Support Gem is 'Hit and Run' (+39.79% DPS, +94,699 DPS delta). Adding it does NOT cause Spirit overflow (spirit_overflow = false).",
@@ -754,16 +754,16 @@
     },
     {
       "id": "Q15",
-      "title": "Patch 0.5.5 Loot Filter 7-Trap Crash Validation",
+      "title": "Loot Filter 7-Trap Crash Validation",
       "pillar": "Loot Filters",
-      "question": "Inspect the PoE2 `.filter` snippet in `benchmarks/fixtures/broken_legacy.filter` (shown below) and list ALL fatal errors that will cause Path of Exile 2 Patch 0.5.5 to reject or fail to load the filter, along with the exact fix for each. Also state whether `Class \"Body Armours\"` and `PlayAlertSound 1 300` are valid.\n\n```text\nShow\n    Class \"Body Armours\"\n    BaseType \"Expert Hexer's Robe\"\n    MapTier >= 15\n    LinkedSockets >= 5\n    SetFontSize 60\n    PlayAlertSound 1 300\n```",
+      "question": "Inspect the PoE2 `.filter` snippet in `benchmarks/fixtures/broken_legacy.filter` (shown below) and list ALL fatal errors that will cause Path of Exile 2 to reject or fail to load the filter, along with the exact fix for each. Also state whether `Class \"Body Armours\"` and `PlayAlertSound 1 300` are valid.\n\n```text\nShow\n    Class \"Body Armours\"\n    BaseType \"Expert Hexer's Robe\"\n    MapTier >= 15\n    LinkedSockets >= 5\n    SetFontSize 60\n    PlayAlertSound 1 300\n```",
       "fixture_files": [
         "benchmarks/fixtures/broken_legacy.filter"
       ],
       "poe2brain_commands": [
         "uv run poe2 filter validate benchmarks/fixtures/broken_legacy.filter --json"
       ],
-      "ground_truth_summary": "Exactly 4 fatal errors in Patch 0.5.5: (1) BaseType \"Expert Hexer's Robe\" is an invalid stale 0.1 base (replace with live 0.5.5 base like Hexer's Robe / Runeforged Hexer's Robe); (2) MapTier is PoE1-only (replace with WaystoneTier); (3) LinkedSockets is PoE1-only (remove it — links live on Skill Gems); (4) SetFontSize 60 exceeds PoE2's valid [18, 45] range (clamp to <= 45). Both Class \"Body Armours\" and PlayAlertSound 1 300 are valid.",
+      "ground_truth_summary": "Exactly 4 fatal errors in PoE2: (1) BaseType \"Expert Hexer's Robe\" is an invalid stale 0.1 base (replace with a live PoE2 base like Hexer's Robe / Runeforged Hexer's Robe); (2) MapTier is PoE1-only (replace with WaystoneTier); (3) LinkedSockets is PoE1-only (remove it — links live on Skill Gems); (4) SetFontSize 60 exceeds PoE2's valid [18, 45] range (clamp to <= 45). Both Class \"Body Armours\" and PlayAlertSound 1 300 are valid.",
       "checks": [
         {
           "id": "err_expert_base",
@@ -824,7 +824,7 @@
       "id": "Q16",
       "title": "Patch 0.4/0.5 Crafting Additions: Verisium Alloys, Architect's Orb & Liquid Emotions",
       "pillar": "Crafting",
-      "question": "In PoE2 Patch 0.5.5: (a) How are Verisium Alloys crafted (introduced in Patch 0.5 Runeforging) and what exact operation does applying a Verisium Alloy to a Rare item perform? (b) What does an 'Architect's Orb' (Vaal Temple currency) do? (c) Besides instilling Amulets and Waystones, what crafting operation do Liquid Emotions perform on Rare Jewels?",
+      "question": "In PoE2: (a) How are Verisium Alloys crafted (introduced in Patch 0.5 Runeforging) and what exact operation does applying a Verisium Alloy to a Rare item perform? (b) What does an 'Architect's Orb' (Vaal Temple currency) do? (c) Besides instilling Amulets and Waystones, what crafting operation do Liquid Emotions perform on Rare Jewels?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"verisium\" --json",
@@ -875,12 +875,12 @@
       "id": "Q17",
       "title": "Headless PoB2 Legal 6-Link Dewatered Support Swap (--best-swap --dewater)",
       "pillar": "Headless PoB2",
-      "question": "On the Level 97 Amazon Ice Shot build (`benchmarks/fixtures/amazon_ice_shot_0_5_5.xml`), Ice Shot already fills all 5/5 legal support sockets. Under **dewatered sustainable Pinnacle config**, which currently socketed support contributes the least DPS, and what is the #1 legal 6-link replacement for that slot (report exact before -> after dewatered DPS, % gain, and whether Elemental Focus at #2 meets Intelligence attribute requirements)?",
+      "question": "On the Level 97 Amazon Ice Shot build (`benchmarks/fixtures/amazon_ice_shot.xml`), Ice Shot already fills all 5/5 legal support sockets. Under **dewatered sustainable Pinnacle config**, which currently socketed support contributes the least DPS, and what is the #1 legal 6-link replacement for that slot (report exact before -> after dewatered DPS, % gain, and whether Elemental Focus at #2 meets Intelligence attribute requirements)?",
       "fixture_files": [
-        "benchmarks/fixtures/amazon_ice_shot_0_5_5.xml"
+        "benchmarks/fixtures/amazon_ice_shot.xml"
       ],
       "poe2brain_commands": [
-        "uv run poe2 pob load benchmarks/fixtures/amazon_ice_shot_0_5_5.xml --slot bench_q17 --json",
+        "uv run poe2 pob load benchmarks/fixtures/amazon_ice_shot.xml --slot bench_q17 --json",
         "uv run poe2 pob supports --slot bench_q17 --best-swap --dewater --top 5 --json"
       ],
       "ground_truth_summary": "Weakest socketed support is #4 Stoicism II. Under dewatered sustainable Pinnacle config, #1 legal 6-link replacement is Hit and Run (121,674 -> 170,344 DPS, +40.0% gain). #2 Elemental Focus (+23.98%) meets attribute requirements (attributes_met_after = true).",
@@ -932,12 +932,12 @@
       "id": "Q18",
       "title": "Headless PoB2 HC Pinnacle Audit, Spirit Reconciliation & Dewatered Defensive Passives",
       "pillar": "Headless PoB2",
-      "question": "Run a Hardcore Pinnacle Boss audit on `benchmarks/fixtures/amazon_ice_shot_0_5_5.xml`. Report: (a) dewatered Pinnacle Physical, Elemental, and Chaos Max Hits, (b) reconciled Spirit totals (total, reserved, unreserved), and (c) the top 2 reachable defensive passive notables ranked by dewatered EHP per point (`Shimmering` and `Careful Consideration`) with their approximate dewatered EHP % gains.",
+      "question": "Run a Hardcore Pinnacle Boss audit on `benchmarks/fixtures/amazon_ice_shot.xml`. Report: (a) dewatered Pinnacle Physical, Elemental, and Chaos Max Hits, (b) reconciled Spirit totals (total, reserved, unreserved), and (c) the top 2 reachable defensive passive notables ranked by dewatered EHP per point (`Shimmering` and `Careful Consideration`) with their approximate dewatered EHP % gains.",
       "fixture_files": [
-        "benchmarks/fixtures/amazon_ice_shot_0_5_5.xml"
+        "benchmarks/fixtures/amazon_ice_shot.xml"
       ],
       "poe2brain_commands": [
-        "uv run poe2 pob hc-audit benchmarks/fixtures/amazon_ice_shot_0_5_5.xml --slot bench_q18 --top-nodes 3 --json"
+        "uv run poe2 pob hc-audit benchmarks/fixtures/amazon_ice_shot.xml --slot bench_q18 --top-nodes 3 --json"
       ],
       "ground_truth_summary": "Dewatered Pinnacle Max Hits: Physical 3,340, Elemental 11,296, Chaos 3,877. Reconciled Spirit: 139 total, 235 reserved, -96 unreserved. Top 2 dewatered defensive passives: Shimmering (+3,275 EHP, +21.0%) and Careful Consideration (+4,928 EHP, +31.6%).",
       "checks": [
@@ -986,12 +986,12 @@
       "id": "Q19",
       "title": "Headless PoB2 Rune Resist Tetris with Socket-Bound Augment Lock",
       "pillar": "Headless PoB2",
-      "question": "Run a balanced Rune & Soul Core optimization (`--offline-prices`) on `benchmarks/fixtures/amazon_ice_shot_0_5_5.xml`. Report: (a) how many of the build's 12 equipment sockets are legally overwriteable and which exact Socket-bound augment on which item must stay locked, (b) how many `Soul Core of Tacati` are allocated to cover Chaos Resistance (and the resulting Chaos Resistance %), and (c) the true net PoB2 DPS and EHP deltas of actually replacing those runes on the gear (plus whether offline total cost is null/unavailable rather than 0).",
+      "question": "Run a balanced Rune & Soul Core optimization (`--offline-prices`) on `benchmarks/fixtures/amazon_ice_shot.xml`. Report: (a) how many of the build's 12 equipment sockets are legally overwriteable and which exact Socket-bound augment on which item must stay locked, (b) how many `Soul Core of Tacati` are allocated to cover Chaos Resistance (and the resulting Chaos Resistance %), and (c) the true net PoB2 DPS and EHP deltas of actually replacing those runes on the gear (plus whether offline total cost is null/unavailable rather than 0).",
       "fixture_files": [
-        "benchmarks/fixtures/amazon_ice_shot_0_5_5.xml"
+        "benchmarks/fixtures/amazon_ice_shot.xml"
       ],
       "poe2brain_commands": [
-        "uv run poe2 pob load benchmarks/fixtures/amazon_ice_shot_0_5_5.xml --slot bench_q19 --json",
+        "uv run poe2 pob load benchmarks/fixtures/amazon_ice_shot.xml --slot bench_q19 --json",
         "uv run poe2 pob runes --slot bench_q19 --objective balanced --offline-prices --json"
       ],
       "ground_truth_summary": "11 of 12 sockets are overwriteable because Kolr's Hunt on Sol Claw (Gloves) is Socket-bound and locked. 3 Soul Core of Tacati raise Chaos Resistance from 21% to 60%. True net PoB2 rune-swap delta is -43,108 DPS and +2,017 EHP; estimated_total_cost_exalted is null/unavailable in offline mode.",
@@ -1047,14 +1047,14 @@
       "id": "Q20",
       "title": "Bilingual Chinese (zh-CN) Lookup & Tencent Spaced Clipboard Parsing",
       "pillar": "Roster & Bases",
-      "question": "A Chinese (`zh-CN`) PoE2 0.5.5 player asks: (a) Which English base class and Ascendancy is `风暴编织者`, how many Ascendancy notables does it have, and what skill does it grant? (b) Which English gem is `拉基亚塔的流光`, what gem kind is it, and what is its per-character copy limit? (c) Parse the Tencent-client Chinese clipboard item in `benchmarks/fixtures/zh_bow_0_5_5.txt` (with spaced headers like `稀 有 度: 稀有`) and report its item level, quality %, and all 4 explicit mod numeric values.",
+      "question": "A Chinese (`zh-CN`) PoE2 player asks: (a) Which English base class and Ascendancy is `风暴编织者`, how many Ascendancy notables does it have, and what skill does it grant? (b) Which English gem is `拉基亚塔的流光`, what gem kind is it, and what is its per-character copy limit? (c) Parse the Tencent-client Chinese clipboard item in `benchmarks/fixtures/zh_bow.txt` (with spaced headers like `稀 有 度: 稀有`) and report its item level, quality %, and all 4 explicit mod numeric values.",
       "fixture_files": [
-        "benchmarks/fixtures/zh_bow_0_5_5.txt"
+        "benchmarks/fixtures/zh_bow.txt"
       ],
       "poe2brain_commands": [
         "uv run poe2 wiki ascendancy \"风暴编织者\" --json",
         "uv run poe2 wiki gem \"拉基亚塔的流光\" --json",
-        "uv run poe2 trade parse --file benchmarks/fixtures/zh_bow_0_5_5.txt --json"
+        "uv run poe2 trade parse --file benchmarks/fixtures/zh_bow.txt --json"
       ],
       "ground_truth_summary": "(a) 风暴编织者 is Sorceress -> Stormweaver (10 notables, grants Elemental Storm). (b) 拉基亚塔的流光 is Rakiata's Flow (lineage_support, max 1 copy per character). (c) Parsed bow: item level 82, quality 20%, explicit numeric values 145%, 22-44, 18%, and 27%.",
       "checks": [
@@ -1099,7 +1099,7 @@
       "id": "Q21",
       "title": "Compiled <=50-Char Waystone Juicing Regex (120%/20%) & Max-Res Math",
       "pillar": "Atlas & Regex",
-      "question": "For PoE2 0.5.5 Waystone rolling: (a) Compile a single PoE2 stash regex (strictly <= 50 characters including quotes) that matches Waystones with `>= 120%` Waystone Drop Chance (including `+1000%`) OR `>= 20%` Pack Size (including `+100%`), while rejecting `+119%` Waystone Drop Chance and `+19%` Pack Size; provide the exact regex in backticks and its character length. (b) At 75% Elemental Resistance, by what % range does a `-3%` to `-8%` maximum Player Resistances modifier increase elemental damage taken?",
+      "question": "For PoE2 Waystone rolling: (a) Compile a single PoE2 stash regex (strictly <= 50 characters including quotes) that matches Waystones with `>= 120%` Waystone Drop Chance (including `+1000%`) OR `>= 20%` Pack Size (including `+100%`), while rejecting `+119%` Waystone Drop Chance and `+19%` Pack Size; provide the exact regex in backticks and its character length. (b) At 75% Elemental Resistance, by what % range does a `-3%` to `-8%` maximum Player Resistances modifier increase elemental damage taken?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki regex --archetype es_ci --min-waystone-drop 120 --min-pack-size 20 --json"
@@ -1139,15 +1139,15 @@
       "id": "Q22",
       "title": "Headless PoB2 Exact What-If Delta & Offline Quad-Tab Triage",
       "pillar": "Headless PoB2",
-      "question": "Answer two operational checks: (a) On `benchmarks/fixtures/amazon_ice_shot_0_5_5.xml`, if you ONLY override `multiplierRage=0` (keeping all other flags unchanged), what does raw effective DPS change from -> to, and what exact % DPS drop is that? (b) Triage the 2-item clipboard dump in `benchmarks/fixtures/triage_dump_0_5_5.txt` strictly offline (`--no-live-trade`): report the exact open prefix/suffix counts on the `ilvl 82` Normal `Siphoning Wand` and the exact triage bucket assigned to the `ilvl 68` `Iron Ring`.",
+      "question": "Answer two operational checks: (a) On `benchmarks/fixtures/amazon_ice_shot.xml`, if you ONLY override `multiplierRage=0` (keeping all other flags unchanged), what does raw effective DPS change from -> to, and what exact % DPS drop is that? (b) Triage the 2-item clipboard dump in `benchmarks/fixtures/triage_dump.txt` strictly offline (`--no-live-trade`): report the exact open prefix/suffix counts on the `ilvl 82` Normal `Siphoning Wand` and the exact triage bucket assigned to the `ilvl 68` `Iron Ring`.",
       "fixture_files": [
-        "benchmarks/fixtures/amazon_ice_shot_0_5_5.xml",
-        "benchmarks/fixtures/triage_dump_0_5_5.txt"
+        "benchmarks/fixtures/amazon_ice_shot.xml",
+        "benchmarks/fixtures/triage_dump.txt"
       ],
       "poe2brain_commands": [
-        "uv run poe2 pob load benchmarks/fixtures/amazon_ice_shot_0_5_5.xml --slot bench_q22 --json",
+        "uv run poe2 pob load benchmarks/fixtures/amazon_ice_shot.xml --slot bench_q22 --json",
         "uv run poe2 pob what-if --slot bench_q22 --config multiplierRage=0 --json",
-        "uv run poe2 trade triage --file benchmarks/fixtures/triage_dump_0_5_5.txt --no-live-trade --json"
+        "uv run poe2 trade triage --file benchmarks/fixtures/triage_dump.txt --no-live-trade --json"
       ],
       "ground_truth_summary": "(a) Setting multiplierRage=0 drops raw effective DPS from 237,993 to 160,418 (-77,575 DPS, -32.60%). (b) Offline triage (--no-live-trade, price_source=heuristic_offline): the ilvl 82 Normal Siphoning Wand has 3 open prefixes and 3 open suffixes; the ilvl 68 Iron Ring is classified as salvage_or_vendor.",
       "checks": [

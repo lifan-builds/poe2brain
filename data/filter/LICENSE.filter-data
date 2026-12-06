@@ -1,12 +1,12 @@
-This directory (`data/filter/`) contains clean-room Path of Exile 2 (Patch 0.5.5)
-item filter validation tables (`item_classes_0.5.5.json`) compiled from two
+This directory (`data/filter/`) contains clean-room Path of Exile 2
+item filter validation tables (`item_classes.json`) compiled from two
 MIT-licensed upstream sources:
 
 1. `repoe-fork/poe2` (`item_classes.min.json`, MIT License)
    https://github.com/repoe-fork/poe2
 
-2. `thmsndk/vscode.poe2-filter` (`ItemClasses.json` & `BaseItemTypes.json`
-   for Patch 0.5.5.10, MIT License)
+2. `thmsndk/vscode.poe2-filter` (`ItemClasses.json` & `BaseItemTypes.json`,
+   MIT License)
    https://github.com/thmsndk/vscode.poe2-filter
 
 -------------------------------------------------------------------------------

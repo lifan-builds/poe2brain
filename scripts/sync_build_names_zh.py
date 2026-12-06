@@ -460,7 +460,7 @@ def sync_all() -> None:
             _add_alias(cat, en_nm, "zh-TW-s", _norm_roman(converter.convert(tw_nm)))
 
     entity_aliases.sort()
-    seed_path = BUNDLED_DATA_DIR / f"zh_localization_{POE2_PATCH}.json.gz"
+    seed_path = BUNDLED_DATA_DIR / "zh_localization.json.gz"
     with gzip.open(seed_path, "wt", encoding="utf-8") as gz:
         json.dump(
             {
@@ -488,7 +488,7 @@ def main(argv: list[str] | None = None) -> int:
         "--db",
         type=Path,
         default=None,
-        help="Optional SQLite path for --check-gaps (defaults to bundled data/poe2_0.5.5.sqlite).",
+        help="Optional SQLite path for --check-gaps (defaults to bundled data/poe2.sqlite).",
     )
     args = parser.parse_args(argv)
     if args.check_gaps:

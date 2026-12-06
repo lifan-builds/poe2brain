@@ -135,7 +135,7 @@
       "lineage"
     ],
     "poe1_or_stale_trap": "Repeating PoE2 0.1.0's obsolete rule that 'you can only equip 1 copy of each Support Gem across your entire character', or thinking unmet support gem attributes disable the entire active skill.",
-    "poe2_live_rule": "Patch 0.3.0 (The Third Edict) REMOVED the 1-per-character restriction on standard Support Gems and introduced Support Tiers I, II, and III. You CAN socket multiple copies of standard Support Gems across different skills! Restrictions in 0.5.5: (1) max 1 Support Gem per SupportGemCategory inside the SAME skill; (2) max 1 copy across your character for Lineage Supports and supports granting global benefits to persistent reservation skills; (3) unmet attributes on a support disable ONLY that support gem.",
+    "poe2_live_rule": "Patch 0.3.0 (The Third Edict) REMOVED the 1-per-character restriction on standard Support Gems and introduced Support Tiers I, II, and III. You CAN socket multiple copies of standard Support Gems across different skills! Current PoE2 restrictions: (1) max 1 Support Gem per SupportGemCategory inside the SAME skill; (2) max 1 copy across your character for Lineage Supports and supports granting global benefits to persistent reservation skills; (3) unmet attributes on a support disable ONLY that support gem.",
     "formula_expr": "StandardSupportMaxPerChar = Unlimited (max 1 per Category per Skill); LineageSupportMaxPerChar = 1",
     "source_ref": "RePoE keywords.min.json[SupportGem, LineageSupports]",
     "patch_verified": "0.5.5"
@@ -151,7 +151,7 @@
       "uncut support"
     ],
     "poe1_or_stale_trap": "Confusing PoE2 Lineage Supports with PoE1 Awakened Support Gems or trying to engrave them from Uncut Support Gems.",
-    "poe2_live_rule": "Lineage Supports (70+ variants in 0.5.5) are transformative drop-only endgame Support Gems from maps and specific bosses; they CANNOT be engraved from Uncut Support Gems, trade on the Currency Exchange (poe2scout/poe.ninja category 'lineagesupportgems'), and are strictly limited to 1 copy per Lineage Support across all character skills.",
+    "poe2_live_rule": "Lineage Supports (70+ variants) are transformative drop-only endgame Support Gems from maps and specific bosses; they CANNOT be engraved from Uncut Support Gems, trade on the Currency Exchange (poe2scout/poe.ninja category 'lineagesupportgems'), and are strictly limited to 1 copy per Lineage Support across all character skills.",
     "formula_expr": "Count(LineageSupport_X across all skills) <= 1",
     "source_ref": "RePoE keywords.min.json[LineageSupports]",
     "patch_verified": "0.5.5"
@@ -259,7 +259,7 @@
       "block cap"
     ],
     "poe1_or_stale_trap": "Assuming base maximum passive Block chance is 75% (from PoE1 or PoE2 0.1.0), or assuming all boss slams can be passively blocked without investment.",
-    "poe2_live_rule": "Base maximum passive Block chance in PoE2 0.5.5 is 50% (object_inherent_base_maximum_block_%_from_ot = 50; absolute hard cap 90% with +max block passives/uniques). Blocked hits deal 0 damage, still apply Light/Heavy Stun buildup, and cannot occur while Stunned/Frozen; red-glow Boss Windup attacks are Unblockable by default. Shields grant Active 'Raise Shield' and Bucklers grant 'Parry' (100% block in 210° front arc at the cost of Heavy Stun bar buildup).",
+    "poe2_live_rule": "Base maximum passive Block chance in PoE2 is 50% (object_inherent_base_maximum_block_%_from_ot = 50; absolute hard cap 90% with +max block passives/uniques). Blocked hits deal 0 damage, still apply Light/Heavy Stun buildup, and cannot occur while Stunned/Frozen; red-glow Boss Windup attacks are Unblockable by default. Shields grant Active 'Raise Shield' and Bucklers grant 'Parry' (100% block in 210° front arc at the cost of Heavy Stun bar buildup).",
     "formula_expr": "PassiveBlockCap_Base = 50%; HardCap = 90%; ActiveBlockArc = 210 deg",
     "source_ref": "PoB2 v0.23.1 Data/Misc.lua:L138,203 & RePoE keywords.min.json[Block, ChanceToBlock]",
     "patch_verified": "0.5.5"
@@ -294,8 +294,8 @@
       "spirit"
     ],
     "poe1_or_stale_trap": "Recommending 'Grim Feast' as a mandatory Spirit gem to double Energy Shield via ES overflow remnants (its broken 0.1.0 behavior).",
-    "poe2_live_rule": "GGG disabled and completely reworked Grim Feast: it NO LONGER grants or overflows Energy Shield. In 0.5.5, Grim Feast is a Minion persistent skill that collects Remnants when your reviving minions die/expire (storing minion maximum life) and activates to mass-revive fallen minions.",
-    "formula_expr": "GrimFeast_ES_Bonus = 0 (Minion Revival Skill in 0.5.5)",
+    "poe2_live_rule": "GGG disabled and completely reworked Grim Feast: it NO LONGER grants or overflows Energy Shield. In PoE2, Grim Feast is a Minion persistent skill that collects Remnants when your reviving minions die/expire (storing minion maximum life) and activates to mass-revive fallen minions.",
+    "formula_expr": "GrimFeast_ES_Bonus = 0 (Minion Revival Skill)",
     "source_ref": "PoB2 v0.23.1 Skills/ & Patch 0.2-0.5 Skill Gems",
     "patch_verified": "0.5.5"
   },
@@ -473,7 +473,7 @@
       "six mod"
     ],
     "poe1_or_stale_trap": "Assuming every map grants 6 death portals regardless of how juiced the map is (PoE1), or assuming every PoE2 map is strictly 1-portal regardless of rarity (stale 0.1 rule).",
-    "poe2_live_rule": "In PoE2 0.2-0.5.5, available revives per Waystone scale inversely with modifier count: Normal (0 mods) = 5 revives; Magic (2 mods) = 4 revives; 4-mod Rare = 2 revives; 6-mod Rare = 0 revives (dying once bricks the map). Boss Atlas Difficulty above 0 also reduces boss respawn attempts (capped at Difficulty 4).",
+    "poe2_live_rule": "Since Patch 0.2, available revives per Waystone scale inversely with modifier count: Normal (0 mods) = 5 revives; Magic (2 mods) = 4 revives; 4-mod Rare = 2 revives; 6-mod Rare = 0 revives (dying once bricks the map). Boss Atlas Difficulty above 0 also reduces boss respawn attempts (capped at Difficulty 4).",
     "formula_expr": "Revives(0 mods)=5, Revives(2 mods)=4, Revives(4 mods)=2, Revives(6 mods)=0",
     "source_ref": "RePoE keywords.min.json[Waystone, AtlasDifficulty] & Patch 0.2-0.5 Atlas rules",
     "patch_verified": "0.5.5"
@@ -490,7 +490,7 @@
       "juicing"
     ],
     "poe1_or_stale_trap": "Telling players to slot Precursor Tablets inside completed Lost Towers on the Atlas (the obsolete 0.1-0.3 mechanic) or calling them Scarabs.",
-    "poe2_live_rule": "In PoE2 0.5.5, Tablets (Breach, Ritual, Delirium, Expedition, Abyss, Irradiated, Overseer, Temple) are placed DIRECTLY into the Map Device alongside your Waystone to add mechanics and multipliers to your maps! Precursor Towers on the Atlas are run to defeat the boss and activate the Precursor Beacon, revealing a large fog radius and dropping a Tablet.",
+    "poe2_live_rule": "In PoE2, Tablets (Breach, Ritual, Delirium, Expedition, Abyss, Irradiated, Overseer, Temple) are placed DIRECTLY into the Map Device alongside your Waystone to add mechanics and multipliers to your maps! Precursor Towers on the Atlas are run to defeat the boss and activate the Precursor Beacon, revealing a large fog radius and dropping a Tablet.",
     "formula_expr": "MapDeviceInputs = Waystone + Tablet(s)",
     "source_ref": "RePoE keywords.min.json[Tablet, PrecursorTower]",
     "patch_verified": "0.5.5"
@@ -511,9 +511,9 @@
       "trial of chaos"
     ],
     "poe1_or_stale_trap": "Referencing Kirac, Maven, Searing Exarch, Eater of Worlds, or the Lord's Labyrinth for Ascendancy points.",
-    "poe2_live_rule": "PoE2 0.5.5 features the Infinite Atlas with Masters of the Atlas (Jado, Hilda, Doryani) and mechanic-specific Atlas Passive Trees. Ascendancy Points 1-8 come from Trial of the Sekhemas (Honour) and/or Trial of Chaos (overhauled in 0.5.5) — there is NO Labyrinth. Core Pinnacles: Arbiter of Ash (+ Uber Arbiter via Crisis/Calamity fragments in Burning Monolith), Xesht (Breach), Olroth (Expedition), King in the Mists (Ritual), Simulacrum (Delirium), and Abyss Lords (Amanamu, Kurgal, Ulaman).",
+    "poe2_live_rule": "PoE2 features the Infinite Atlas with Masters of the Atlas (Jado, Hilda, Doryani) and mechanic-specific Atlas Passive Trees. Ascendancy Points 1-8 come from Trial of the Sekhemas (Honour) and/or Trial of Chaos (overhauled in 0.5.5) — there is NO Labyrinth. Core Pinnacles: Arbiter of Ash (+ Uber Arbiter via Crisis/Calamity fragments in Burning Monolith), Xesht (Breach), Olroth (Expedition), King in the Mists (Ritual), Simulacrum (Delirium), and Abyss Lords (Amanamu, Kurgal, Ulaman).",
     "formula_expr": "AscendancyPoints = 8 max (4 sets of 2 via Sekhemas / Trial of Chaos)",
-    "source_ref": "PoE2 Patch 0.3-0.5.5 Atlas & Pinnacle progression",
+    "source_ref": "PoE2 Atlas & Pinnacle progression",
     "patch_verified": "0.5.5"
   },
   {
@@ -616,9 +616,9 @@
       "legacy",
       "omen"
     ],
-    "poe1_or_stale_trap": "Building crafting plans around 'Omen of Homogenising Exaltation' (0.1-0.3 meta) or 'Recombinators' (0.2-0.4 meta) in a live 0.5.5 league.",
+    "poe1_or_stale_trap": "Building crafting plans around 'Omen of Homogenising Exaltation' (0.1-0.3 meta) or 'Recombinators' (0.2-0.4 meta) in a live PoE2 league.",
     "poe2_live_rule": "GGG removed Omen of Homogenising Exaltation and Omen of Homogenising Coronation from drop pools in Patch 0.4 because tag-matching Exalts made crafting too deterministic, and phased out Recombinators in Patch 0.5 alongside the Verisium Runeforging overhaul. Legacy copies still appear in Standard trade dictionaries, so active-league planners MUST exclude them by default.",
-    "formula_expr": "ActiveInLeague_0_5_5(HomogenisingOmens, Recombinator) = FALSE",
+    "formula_expr": "ActiveInLeague(HomogenisingOmens, Recombinator) = FALSE",
     "source_ref": "PoE2 Patch 0.4 & 0.5 Crafting Notes",
     "patch_verified": "0.5.5"
   },
@@ -731,7 +731,7 @@
       "shaman"
     ],
     "poe1_or_stale_trap": "Warning players that 'once you socket a Rune into armour/weapons in PoE2, it is permanent forever and bricks the socket' (stale 0.1.0 launch behavior), or confusing `Ancient Rune of ...` (`RuneOfTheAncients*`) with the 16 true Ancient Augments (`limitId=AncientAugment`).",
-    "poe2_live_rule": "In PoE2 0.5.5, standard Augments (Runes, Soul Cores, Azmeri Idols, Abyssal Eyes, Ancient Augments) placed into Artificer's Orb sockets CANNOT be retrieved, but CAN be overwritten/replaced by socketing a new Augment! The ONLY exception is 'Socket-bound' Augments (such as Atziri's Soul Cores), which cannot be removed or replaced. Exactly 16 items carry the global `limitId=AncientAugment` ('Limit: 1 Ancient' across all equipped gear): 4 Vaal Theses (Soul Cores: Guatelitzi's/Citaqualotl's/Jiquani's/Quipolatl's Thesis), 4 Abyssal Gazes (Abyssal Eyes: Amanamu's/Kurgal's/Tecrod's/Ulaman's Gaze), 4 Emergent Runes (Runes: Emergent Vigour/Possibility/Protection/Instinct), and 4 Carved Idols (Idols: Carved Cunning/Majesty/Mischief/Tenacity). Items named `Ancient Rune of ...` (e.g. Ancient Rune of Splinters) are regular `Limit: 1` Runes, NOT Ancient Augments. Bonded modifiers on Runes/Idols activate globally via Shaman's 'Wisdom of the Maji' or locally on Idols in the same item via Fox Idol.",
+    "poe2_live_rule": "In PoE2, standard Augments (Runes, Soul Cores, Azmeri Idols, Abyssal Eyes, Ancient Augments) placed into Artificer's Orb sockets CANNOT be retrieved, but CAN be overwritten/replaced by socketing a new Augment! The ONLY exception is 'Socket-bound' Augments (such as Atziri's Soul Cores), which cannot be removed or replaced. Exactly 16 items carry the global `limitId=AncientAugment` ('Limit: 1 Ancient' across all equipped gear): 4 Vaal Theses (Soul Cores: Guatelitzi's/Citaqualotl's/Jiquani's/Quipolatl's Thesis), 4 Abyssal Gazes (Abyssal Eyes: Amanamu's/Kurgal's/Tecrod's/Ulaman's Gaze), 4 Emergent Runes (Runes: Emergent Vigour/Possibility/Protection/Instinct), and 4 Carved Idols (Idols: Carved Cunning/Majesty/Mischief/Tenacity). Items named `Ancient Rune of ...` (e.g. Ancient Rune of Splinters) are regular `Limit: 1` Runes, NOT Ancient Augments. Bonded modifiers on Runes/Idols activate globally via Shaman's 'Wisdom of the Maji' or locally on Idols in the same item via Fox Idol.",
     "formula_expr": "StandardAugmentOverwrite = Allowed; SocketBoundOverwrite = Forbidden; MaxEquipped(limitId='AncientAugment') = 1",
     "source_ref": "PoB2 Data/ModRunes.lua[limitId=AncientAugment] & RePoE keywords.min.json[Augment, SocketBound, Ancient, ShamanOnlyMods]",
     "patch_verified": "0.5.5"
@@ -750,7 +750,7 @@
       "time-lost jewel"
     ],
     "poe1_or_stale_trap": "Assuming Delirium Distilled/Liquid Emotions are ONLY used to anoint/instill Amulets and Waystones.",
-    "poe2_live_rule": "In PoE2 0.5.5, 3-combinations of Liquid Emotions instill Notable passives onto Amulets (and Delirium layers onto Waystones), AND individual Liquid Emotions (Diluted/Normal/Concentrated/Potent) apply directly to Rare Basic Jewels (and Ancient Liquid Emotions to Rare Time-Lost Jewels) to remove 1 random modifier and augment 1 guaranteed crafted Jewel modifier!",
+    "poe2_live_rule": "In PoE2, 3-combinations of Liquid Emotions instill Notable passives onto Amulets (and Delirium layers onto Waystones), AND individual Liquid Emotions (Diluted/Normal/Concentrated/Potent) apply directly to Rare Basic Jewels (and Ancient Liquid Emotions to Rare Time-Lost Jewels) to remove 1 random modifier and augment 1 guaranteed crafted Jewel modifier!",
     "formula_expr": "LiquidEmotion on Rare Jewel: -1 random mod, +1 guaranteed Delirium Jewel mod",
     "source_ref": "RePoE base_items.min.json[DistilledEmotion*] & PoE2DB ModsView[liquid]",
     "patch_verified": "0.5.5"
@@ -826,7 +826,7 @@
   },
   {
     "slug": "classes_released_vs_1_0_upcoming",
-    "title": "Playable Classes in Patch 0.5.5 vs Shadow & Duelist Arriving in 1.0 (Dec 11, 2026)",
+    "title": "Playable Classes vs Shadow & Duelist Arriving in 1.0 (Dec 11, 2026)",
     "category": "combat",
     "tags": [
       "classes",
@@ -842,9 +842,9 @@
       "shadow",
       "duelist"
     ],
-    "poe1_or_stale_trap": "Recommending Shadow (Assassin/Trickster/Saboteur), Duelist (Slayer/Gladiator/Champion), Marauder, or Scion builds in PoE2 0.5.5, or saying Huntress/Druid aren't out yet.",
+    "poe1_or_stale_trap": "Recommending Shadow (Assassin/Trickster/Saboteur), Duelist (Slayer/Gladiator/Champion), Marauder, or Scion builds before they release, or saying Huntress/Druid aren't out yet.",
     "poe2_live_rule": "Through Patch 0.5.5, PoE2 has 8 playable classes (Warrior, Ranger, Huntress [0.2], Mercenary, Sorceress, Witch, Monk, Druid [0.4]) across 23 Ascendancies. Shadow and Duelist (plus Acts 5 & 6) launch in Version 1.0.0 on December 11, 2026; Scion does not exist in PoE2.",
-    "formula_expr": "LiveClasses_0_5_5 = {Warrior, Ranger, Huntress, Mercenary, Sorceress, Witch, Monk, Druid}",
+    "formula_expr": "EarlyAccessClasses = {Warrior, Ranger, Huntress, Mercenary, Sorceress, Witch, Monk, Druid}",
     "source_ref": "PoB2 v0.23.1 tree 0_5 & PoE2 0.2-1.0 Roadmap",
     "patch_verified": "0.5.5"
   },
@@ -905,8 +905,8 @@
     "patch_verified": "0.5.5"
   },
   {
-    "slug": "forbidden_rites_sacred_blooms_wildwood_0_5_5",
-    "title": "Patch 0.5.5 Forbidden Rites: Campaign Ritual Cascades, Sacred Blooms & Viridian Wildwood Wisps",
+    "slug": "forbidden_rites_sacred_blooms_wildwood",
+    "title": "Forbidden Rites: Campaign Ritual Cascades, Sacred Blooms & Viridian Wildwood Wisps",
     "category": "atlas",
     "tags": [
       "forbidden rites",
@@ -919,10 +919,10 @@
       "ritual",
       "ritual tablet"
     ],
-    "poe1_or_stale_trap": "Treating Ritual as a low-yield side mechanic or forgetting that Ritual Tablets directly boost Viridian Wildwood Wisp yields in 0.5.5.",
-    "poe2_live_rule": "Patch 0.5.5 Forbidden Rites adds Campaign Rituals (with cascading Boss Ritual clusters where killing the boss inside a Ritual carries it into subsequent altars) and endgame Sacred Blooms. Applying a Sacred Bloom to an Atlas cluster spawns Viridian Wildwood entrances where Azmeri Wisps empower map monsters: Primal Wisps upgrade Normal->Magic, Vivid Wisps add Rare modifiers, Wild Wisps multiply Item Rarity, and White Wisps restore light/reveal paths. Slotting Ritual Tablets in the Map Device on Sacred Bloom maps directly increases Wildwood Wisp density.",
+    "poe1_or_stale_trap": "Treating Ritual as a low-yield side mechanic or forgetting that Ritual Tablets directly boost Viridian Wildwood Wisp yields.",
+    "poe2_live_rule": "Forbidden Rites (introduced in Patch 0.5.5) adds Campaign Rituals (with cascading Boss Ritual clusters where killing the boss inside a Ritual carries it into subsequent altars) and endgame Sacred Blooms. Applying a Sacred Bloom to an Atlas cluster spawns Viridian Wildwood entrances where Azmeri Wisps empower map monsters: Primal Wisps upgrade Normal->Magic, Vivid Wisps add Rare modifiers, Wild Wisps multiply Item Rarity, and White Wisps restore light/reveal paths. Slotting Ritual Tablets in the Map Device on Sacred Bloom maps directly increases Wildwood Wisp density.",
     "formula_expr": "SacredBloom(AtlasCluster) + RitualTablet(MapDevice) -> Amplified Wildwood Wisps + Ritual Omens",
-    "source_ref": "PoE2 Patch 0.5.5 Forbidden Rites Release Notes",
+    "source_ref": "PoE2 Forbidden Rites Release Notes",
     "patch_verified": "0.5.5"
   },
   {
@@ -997,9 +997,9 @@
       "pob2"
     ],
     "poe1_or_stale_trap": "Treating Glory as a shared global charge pool or expecting Path of Building 2 to simulate full Glory generation-to-consumption uptime loops across multiple Glory skills.",
-    "poe2_live_rule": "In PoE2 0.5.5, Glory is a per-skill buildup resource consumed to activate high-impact skills (such as Banners, Hammer of the Gods, Ancestral Cry, and Glory-gated pay-off skills). Each Glory skill has its own trigger condition and maximum Glory threshold, scaled by `% increased Glory generation`, `Skills which require Glory generate # Glory every 2 seconds`, `Skills have a #% chance to not consume Glory`, and Bonded/Rune Glory modifiers. Path of Building 2 tracks static Glory modifiers and Banner aura effects, but does NOT simulate dynamic multi-skill Glory generation-vs-consumption cadence; verify actual Glory uptime in combat rather than assuming 100% activation.",
+    "poe2_live_rule": "In PoE2, Glory is a per-skill buildup resource consumed to activate high-impact skills (such as Banners, Hammer of the Gods, Ancestral Cry, and Glory-gated pay-off skills). Each Glory skill has its own trigger condition and maximum Glory threshold, scaled by `% increased Glory generation`, `Skills which require Glory generate # Glory every 2 seconds`, `Skills have a #% chance to not consume Glory`, and Bonded/Rune Glory modifiers. Path of Building 2 tracks static Glory modifiers and Banner aura effects, but does NOT simulate dynamic multi-skill Glory generation-vs-consumption cadence; verify actual Glory uptime in combat rather than assuming 100% activation.",
     "formula_expr": "EffectiveGloryGain = BaseGloryGain * (1 + IncreasedGloryGenerationPct / 100)",
-    "source_ref": "RePoE2 keywords.min.json[Glory] & PoE2 0.5.5 stat_translations",
+    "source_ref": "RePoE2 keywords.min.json[Glory] & PoE2 stat_translations",
     "patch_verified": "0.5.5"
   },
   {
@@ -1033,9 +1033,66 @@
       "血法师"
     ],
     "poe1_or_stale_trap": "Counting Blood Mage's mandatory Sanguimancy entry node against the 8-point Ascendancy budget and claiming Blood Mage only has 6 points left for downstream notables.",
-    "poe2_live_rule": "In PoE2 0.5.5, Blood Mage's starting ascendancy node Sanguimancy is free (0 ascendancy points), granting 9 effective allocated ascendancy nodes at 8 ascendancy points (4 full major branches or 3 branches + extra utility).",
+    "poe2_live_rule": "In PoE2, Blood Mage's starting ascendancy node Sanguimancy is free (0 ascendancy points), granting 9 effective allocated ascendancy nodes at 8 ascendancy points (4 full major branches or 3 branches + extra utility).",
     "formula_expr": "BloodMageAllocatedNodes = 1 (Free Sanguimancy) + 8 Ascendancy Points = 9",
     "source_ref": "PoB2 TreeData/0_5/tree.lua[Blood Mage / Sanguimancy]",
+    "patch_verified": "0.5.5"
+  },
+  {
+    "slug": "sekhema_afflictions_boons_zarokh_readiness",
+    "title": "Trial of the Sekhemas: Run-Ending Afflictions, Top Boons & Zarokh Readiness Thresholds",
+    "category": "atlas",
+    "tags": [
+      "sekhema",
+      "sekhemas",
+      "trial of the sekhemas",
+      "affliction",
+      "afflictions",
+      "boon",
+      "boons",
+      "honour",
+      "honour resistance",
+      "zarokh",
+      "hourglass",
+      "deceptive mirror",
+      "hungry fangs",
+      "hare foot",
+      "silver tongue",
+      "ominous gift",
+      "ascendancy"
+    ],
+    "poe1_or_stale_trap": "Treating Sekhema Afflictions as mild Sanctum debuffs, skipping 75% Honour Resistance, or entering Floor 4 Zarokh with <25% Movement Speed and failing the mandatory Hourglass phase.",
+    "poe2_live_rule": "Trial of the Sekhemas (4 Floors via Djinn Barya) scales Honour from Life+ES and caps Honour Resistance at 75% (raisable up to 90% only via Large Relic '+% to Maximum Honour Resistance'). Run-ending Afflictions to NEVER take: 'You have no Energy Shield' (instant brick on CI/ES), 'You have no Armour' / 'You have no Evasion', 'You deal 50% less Damage', 'Monsters always deal Critical Hits', 'Deceptive Mirror' (randomizes chosen room), 'Hungry Fangs' (remove 5% Life/Mana/ES on hit), 'Unseen Path' / 'Smoke' (hides room types or afflictions), 'Reduced Movement Speed' (lethal during Zarokh Hourglass), and '50% less Honour Restored'. Top Boons to prioritize at Merchant: 'Hare Foot' (+40% Movement Speed — trivializes Zarokh Hourglass), 'Silver Tongue' (50% reduced Merchant prices), 'Ominous Gift' / 'All-Seeing Eye' (reveals full floor map), 'Moment of Peace' (cannot take Damage in next room), 'Ornate Dagger' (+50% Damage), and 'Sacred Water' / 'Fountain of Youth' sustain. Zarokh Readiness: 75% Honour Resistance, >=3,500+ Honour pool (or high Evasion/Block/Deflection), >=25-30% Movement Speed (or Blink/Hare Foot) to collect all time-frozen Hourglass orbs before the one-shot wipe, and >=120% Relic Quantity for double Unique Relic drops.",
+    "formula_expr": "HonourResCap = 75% (90% w/ Large Relic +Max); ZarokhReadiness: HR=75%, MS>=25-30%, DoubleUnique >= 120% RelicQuant",
+    "source_ref": "PoE2 Trial of the Sekhemas Affliction/Boon Pool & Zarokh Encounter (Patch 0.5.5)",
+    "patch_verified": "0.5.5"
+  },
+  {
+    "slug": "trial_of_chaos_ultimatum_hazards_readiness",
+    "title": "Trial of Chaos (Ultimatum): Deadly Modifiers, Soul Core/Fate Rewards & Trialmaster Readiness",
+    "category": "atlas",
+    "tags": [
+      "ultimatum",
+      "trial of chaos",
+      "chaos trial",
+      "trialmaster",
+      "inscribed ultimatum",
+      "soul core",
+      "fate",
+      "impending doom",
+      "stalking ruin",
+      "ruin",
+      "blood globules",
+      "volatile fiends",
+      "lightning runes",
+      "petrification statues",
+      "lethal rare monsters",
+      "ascendancy"
+    ],
+    "poe1_or_stale_trap": "Assuming PoE2 Trial of Chaos has no Ruin instant-fail condition, ignoring 7-stack Stalking Ruin, or blindly selecting Tier-3 arena hazards on 10-trial Inscribed Ultimatums.",
+    "poe2_live_rule": "Trial of Chaos (Inscribed Ultimatum, 4/7/10 rooms; overhauled in Patch 0.5.5) adds 1 chosen Ultimatum modifier per room with NO Honour bar — instead you must survive raw monster damage and 7-stack Ruin failure. High-lethality Ultimatum hazards to AVOID: 'Stalking Ruin' (Shade inflicts Ruin; 7 stacks = instant Trial failure regardless of EHP), 'Impending Doom' (expanding chaos/phys rings that lock arenas in small rooms), 'Blood Globules' (tracking exploding orbs that shotgun in escort/survive rooms), 'Volatile Fiends' (on-death volatile explosions), 'Lightning Runes' / 'Stormcaller Runes' (delayed high-damage shock circles), 'Petrification Statues' (gaze petrifies character into guaranteed follow-up hits), 'Lethal Rare Monsters' (extra damage/crit/modifiers on rares), 'Escalating Damage Taken' (+% increased damage taken per room), and 'No Recovery / Less Defences' modifiers. Rewards: Soul Cores (Azcapa, Zalatl, Citaqualotl, Vaal Theses), Corrupted Uniques, and the 3 Fates (Cowardly, Deadly, Victorious Fate) from Room 10 bosses to unlock The Trialmaster (drops Mahuxotl's Machination, Adorned, Zerphi's Genesis, Hateforge). Trialmaster Readiness: capped 75% Elemental + >=50-75% Chaos Resistance, >=12k+ Phys Max Hit with stun/bleed mitigation, sustained boss-arena recovery without kill-procs, and clean dodge-roll spacing for slam telegraphs.",
+    "formula_expr": "RuinInstantFail = 7 stacks; TrialmasterEntry = Cowardly + Deadly + Victorious Fate (from 10-Room Inscribed Ultimatum)",
+    "source_ref": "PoE2 Trial of Chaos / Ultimatum Modifier Pool & Trialmaster Encounter (Patch 0.5.5)",
     "patch_verified": "0.5.5"
   }
 ]

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""SQLite + FTS5 schema definition for `data/poe2_0.5.5.sqlite`."""
+"""SQLite + FTS5 schema definition for `data/poe2.sqlite`."""
 
 from __future__ import annotations
 
@@ -41,6 +41,11 @@ CREATE TABLE gems (
     gem_kind TEXT NOT NULL,
     color TEXT,
     support_tier INTEGER,
+    uncut_gem_tier INTEGER,
+    required_level INTEGER,
+    req_str INTEGER NOT NULL DEFAULT 0,
+    req_dex INTEGER NOT NULL DEFAULT 0,
+    req_int INTEGER NOT NULL DEFAULT 0,
     max_copies_per_char INTEGER,
     tags_json TEXT NOT NULL,
     req_weights_json TEXT NOT NULL,
@@ -50,7 +55,8 @@ CREATE TABLE gems (
     alt_quality_stats_json TEXT NOT NULL,
     is_live_poe2 INTEGER NOT NULL,
     dds_file TEXT,
-    art_leaf TEXT
+    art_leaf TEXT,
+    alias_ids_json TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX idx_gems_dds ON gems(lower(dds_file));
 
@@ -64,7 +70,9 @@ CREATE TABLE uniques (
     explicits_json TEXT NOT NULL,
     is_live_poe2 INTEGER NOT NULL,
     dds_file TEXT,
-    art_leaf TEXT
+    art_leaf TEXT,
+    drop_source TEXT,
+    has_variants INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_uniques_dds ON uniques(lower(dds_file));
 CREATE INDEX idx_uniques_leaf ON uniques(lower(art_leaf));
@@ -195,9 +203,22 @@ CREATE TABLE skill_mechanics (
     mana_cost_l20 INTEGER,
     cooldown REAL,
     skill_types_json TEXT NOT NULL,
-    stat_sets_json TEXT NOT NULL
+    stat_sets_json TEXT NOT NULL,
+    level_scaling_json TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX idx_skill_mechanics_name ON skill_mechanics(lower(name));
+
+CREATE TABLE anoints (
+    node_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    emotion_1 TEXT NOT NULL,
+    emotion_2 TEXT NOT NULL,
+    emotion_3 TEXT NOT NULL,
+    recipe_key TEXT NOT NULL,
+    stats_json TEXT NOT NULL
+);
+CREATE INDEX idx_anoints_name ON anoints(lower(name));
+CREATE INDEX idx_anoints_recipe ON anoints(recipe_key);
 
 CREATE TABLE granted_skills (
     skill_id TEXT PRIMARY KEY,

@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="docs/assets/hero-banner.svg" alt="poe2brain — 流放之路 2 (0.5.5) AI 智能引擎" width="100%" />
+<img src="docs/assets/hero-banner.svg" alt="poe2brain — 流放之路 2 (PoE2) AI 智能引擎" width="100%" />
 
 <br/>
 
 [![CI (Windows + macOS)](https://img.shields.io/github/actions/workflow/status/lifan-builds/poe2brain/ci.yml?branch=main&style=flat-square&label=CI%20Windows%20%2B%20macOS)](https://github.com/lifan-builds/poe2brain/actions/workflows/ci.yml)
-[![准确率基准](https://img.shields.io/badge/PoE2Bench%200.5.5-27.3%25%20%E2%86%92%20100%25-22c55e?style=flat-square)](#准确率实测接入-poe2brain-前后对比)
-[![版本](https://img.shields.io/badge/流放之路2-0.5.5%20禁忌秘仪-d4a24c?style=flat-square)](https://github.com/lifan-builds/poe2brain)
+[![准确率基准](https://img.shields.io/badge/PoE2Bench-27.3%25%20%E2%86%92%20100%25-22c55e?style=flat-square)](#准确率实测接入-poe2brain-前后对比)
+[![游戏支持](https://img.shields.io/badge/游戏-流放之路2%20(PoE2)-d4a24c?style=flat-square)](https://github.com/lifan-builds/poe2brain)
 [![工具数](https://img.shields.io/badge/MCP%20%2B%20CLI-61%20个全功能工具-38bdf8?style=flat-square)](#完整工具与命令速查)
 [![平台](https://img.shields.io/badge/支持系统-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square)](#windows--macos-3-分钟上手)
 [![免费开源](https://img.shields.io/badge/协议-GPL--3.0--only%20完全免费开源-e11d48?style=flat-square)](LICENSE)
 
 <h3>
   给 Claude Code、Cursor、Antigravity、Codex、Cherry Studio 装上<br/>
-  真正的《流放之路 2》(<code>0.5.5</code>) 本地 PoB2 与市集大脑 —— 拒绝 AI 幻觉，绝不碰 <code>POESESSID</code>。
+  真正的《流放之路 2》(PoE2) 本地 PoB2 与市集大脑 —— 拒绝 AI 幻觉，绝不碰 <code>POESESSID</code>。
 </h3>
 
 <p>
@@ -27,23 +27,23 @@
 
 </div>
 
-> **灵感致谢：** 特别感谢 UP 主 **[流放降临-某雷](https://space.bilibili.com/2132384)** 与他的流放 1 开源项目 [`exilemoulei/pob4agents`](https://github.com/exilemoulei/pob4agents) 把「PoE 接 AI 助手」这条路趟了出来！`poe2brain` 是受其启发、专为 **《流放之路 2》（`Patch 0.5.5`）** 从零独立编写的姊妹引擎；玩一代的兄弟强烈推荐去支持雷哥的 [`pob4agents`](https://github.com/exilemoulei/pob4agents)！
+> **灵感致谢：** 特别感谢 UP 主 **[流放降临-某雷](https://space.bilibili.com/2132384)** 与他的流放 1 开源项目 [`exilemoulei/pob4agents`](https://github.com/exilemoulei/pob4agents) 把「PoE 接 AI 助手」这条路趟了出来！`poe2brain` 是受其启发、专为 **《流放之路 2》（PoE2）** 从零独立编写的姊妹引擎；玩一代的兄弟强烈推荐去支持雷哥的 [`pob4agents`](https://github.com/exilemoulei/pob4agents)！
 
 ---
 
 ## 为什么做 `poe2brain`？（告别 AI 拿流放 1 规则胡说八道）
 
-直接拿通用大模型问《流放之路 2》配装、做装或市集捡漏，90% 会翻车：AI 会用流放 1 的老黄历告诉你「75% 格挡上限」「改造石洗词缀」「用工艺台」「用 0.4 就删掉的同质化预兆」，甚至把 PoB 战神勾选的虚高面板当成真实伤害。
+直接拿通用大模型问《流放之路 2》配装、做装或市集捡漏，90% 会翻车：AI 会用流放 1 的老黄历告诉你「75% 格挡上限」「改造石洗词缀」「用工艺台」「用已删除的同质化预兆」，甚至把 PoB 战神勾选的虚高面板当成真实伤害。
 
-**`poe2brain`** 是一套 **完全免费开源、跨平台（Windows 零编译）** 的 PoE2 专属智能引擎：同一套核心同时提供 **命令行 (`poe2`)** 与 **MCP Server (`poe2brain-mcp`，61 个 1:1 工具)**，把本地后台真跑的 **Path of Building 2**、Patch `0.5.5` 离线真值数据库、实时市集按 PoB2 权重找提升、做装期望求解器和防崩过滤器工坊直接交给你的 AI 助手。
+**`poe2brain`** 是一套 **完全免费开源、跨平台（Windows 零编译）** 的 PoE2 专属智能引擎：同一套核心同时提供 **命令行 (`poe2`)** 与 **MCP Server (`poe2brain-mcp`，61 个 1:1 工具)**，把本地后台真跑的 **Path of Building 2**、离线同步的 PoE2 真值数据库、实时市集按 PoB2 权重找提升、做装期望求解器和防崩过滤器工坊直接交给你的 AI 助手。
 
-| 玩家 / AI 常见痛点 | 直接问普通 AI / 手工查表 | 用 `poe2brain` (`Patch 0.5.5`) |
+| 玩家 / AI 常见痛点 | 直接问普通 AI / 手工查表 | 用 `poe2brain` (PoE2) |
 | :--- | :--- | :--- |
 | **拿流放 1 规则套流放 2** | 瞎编 75% 格挡、工艺台、已删除通货 | **离线 SQLite + FTS5 真值库**：769 条官方弹窗、57 条防幻觉铁律、23 升华，**支持中文直接搜** |
 | **抄到「PoB 战神」水货 BD** | 只看勾满药剂/满感电的虚假面板 | **本地后台真跑 PoB2**：一键**真实攻坚面板体检 (`pob audit`)**（含怒火锤炼/召唤契约等条件辅助与虚高攻速预警）+ 前 5 项配装瓶颈 |
 | **想找冷门高伤高速黑马 BD** | 榜一全是天价镜子装或烂大街 Meta | **每日自动实算更新的实时 BD 索引**（GitHub Actions 滚动发布 + 本地 SQLite 缓存）：一句 `--preset sleeper` 1 秒算出真实 DPS × 移速 × 稀有度黑马榜 |
 | **市集挑装备全靠眼看拍脑袋** | 看不出哪把底子打满品质符文后提升最大 | 按你当前 **PoB2 真实边际权重** 搜市集，自动模拟补满 **20% 品质 + 符文** 再按真实 DPS/EHP 性价比排序 |
-| **做装靠感觉容易血本无归** | 不懂 0.5.5 阶梯通货等级下限与词池互斥 | **精确条件词池 MDP + 蒙特卡洛 (`p50`/`p80`/`p95`)**，直接算出「自己做 vs 市集买」谁更赚 |
+| **做装靠感觉容易血本无归** | 不懂 PoE2 阶梯通货等级下限与词池互斥 | **精确条件词池 MDP + 蒙特卡洛 (`p50`/`p80`/`p95`)**，直接算出「自己做 vs 市集买」谁更赚 |
 | **过滤器漏底材或进游戏直接报错** | `MapTier` / `Expert` 基底写错崩溃，或漏掉 82 物等/超凡工艺底材 | **7 类崩溃自校验编译器 + NeverSink 自动修复**：实时物价分层、绑定 PoB2 抓 82 物等/超凡底材、中英文语音播报 |
 | **担心封号 / Windows 装不上** | 要抠 `POESESSID` Cookie，或在 Windows 折腾 C 编译器 | **零 `POESESSID`、零读内存、零自动交易**（支持本地 PoB2 导入与官方 GGG OAuth 2.1）；**Windows 零编译开箱即用** |
 
@@ -51,7 +51,7 @@
 
 ## 准确率实测：接入 `poe2brain` 前后对比
 
-我们构建了开源可复现的 **22 题 / 75 项核验** 离线基准测试 **[`PoE2Bench-0.5.5`](benchmarks/README.md)**，覆盖全部六大模块（0.5.5 核心机制、中英文升华与国服剪贴板、做装条件词池精算、异界与 50 字符引路石正则、无头 PoB2 真实面板体检/合法 6 连换辅助/HC 审计/符文配平/假设沙盒、过滤器崩溃校验）。两组测试使用**完全相同的旗舰模型（`gpt-6.2-astra`）**、均关闭联网搜索，并向无工具基线组完整提供解码后的明文 PoB2 `.xml`、`.filter` 与剪贴板样本文件：
+我们构建了开源可复现的 **22 题 / 75 项核验** 离线基准测试 **[`PoE2Bench`](benchmarks/README.md)**，覆盖全部六大模块（PoE2 核心机制、中英文升华与国服剪贴板、做装条件词池精算、异界与 50 字符引路石正则、无头 PoB2 真实面板体检/合法 6 连换辅助/HC 审计/符文配平/假设沙盒、过滤器崩溃校验）。两组测试使用**完全相同的旗舰模型（`gpt-6.2-astra`）**、均关闭联网搜索，并向无工具基线组完整提供解码后的明文 PoB2 `.xml`、`.filter` 与剪贴板样本文件：
 
 | 评测指标（同模型 `gpt-6.2-astra`，零联网搜索） | 未接入 `poe2brain` | 接入 `poe2brain` | 提升幅度 |
 | :--- | :---: | :---: | :---: |
@@ -61,19 +61,19 @@
 
 ### 典型实测题目对比（未接入 vs 接入 `poe2brain`）
 
-| 题号 | 真实玩家问题（Patch `0.5.5`） | 未接入 `poe2brain` | 接入 `poe2brain` |
+| 题号 | 真实玩家问题（PoE2） | 未接入 `poe2brain` | 接入 `poe2brain` |
 | :--- | :--- | :--- | :--- |
 | **Q02** | 被动格挡基础上限、`Glancing Blows`（扫荡打击）效果，以及敏捷装偏斜（Deflection）减伤比例与上限？ | ❌ 幻觉出流放 1 的 `75%` 格挡上限与旧规则 | ✅ **`50%` 格挡上限**、**闪避不幸 / 偏斜幸运**、偏斜 **`40%` 减伤 / `95%` 上限** |
-| **Q09** | `82` 物等稀有 `Warmonger Bow` 裸点高阶崇高 vs 完美崇高出 T1 `% 物理伤害`（权重 25）的精确概率与期望次数？ | ❌ 无法计算 0.5.5 词池总权重，只能给符号公式 | ✅ **精确词池精算：**高阶 `40,482`（`0.0618%`，`1,619.3` 次）vs 完美 `24,782`（`0.1009%`，`991.3` 次，`1.634×`） |
-| **Q10** | `0/2/4/6` 词缀引路石复活次数、碑牌放哪、0.5 三位异界大师叫什么，以及 0.5.5 `Sacred Blooms` 生成什么？ | ❌ 把 0 词缀复活误说成 `6` 次，且答不出三位异界大师与 Sacred Blooms | ✅ **`5/4/2/0` 次复活**、碑牌直插地图仪、**`Jado / Hilda / Doryani`**（同启 1 位）、生成**翠绿荒林 / 灵体** |
+| **Q09** | `82` 物等稀有 `Warmonger Bow` 裸点高阶崇高 vs 完美崇高出 T1 `% 物理伤害`（权重 25）的精确概率与期望次数？ | ❌ 无法计算 PoE2 词池总权重，只能给符号公式 | ✅ **精确词池精算：**高阶 `40,482`（`0.0618%`，`1,619.3` 次）vs 完美 `24,782`（`0.1009%`，`991.3` 次，`1.634×`） |
+| **Q10** | `0/2/4/6` 词缀引路石复活次数、碑牌放哪、三位异界大师叫什么，以及 `Sacred Blooms` 生成什么？ | ❌ 把 0 词缀复活误说成 `6` 次，且答不出三位异界大师与 Sacred Blooms | ✅ **`5/4/2/0` 次复活**、碑牌直插地图仪、**`Jado / Hilda / Doryani`**（同启 1 位）、生成**翠绿荒林 / 灵体** |
 | **Q12** | 为 CI 能量护盾 BD 编译一条 `<=50` 字符的 PoE2 仓库排除正则（避开全部 6 条致命词缀） | ❌ 把 `!` 写进引号内（`"!m player r\|..."`），游戏内失效 | ✅ **`!"buil\|ever\|of l\|pene\|weak\|player r"`**（**36 字符**，6/6 致命词缀 `0` 漏报、`0` 误伤） |
 | **Q17** | 针对已插满 5/5 辅助的亚马逊冰箭 BD，在**可持续攻坚配置**下找出最弱辅助并给出合法 6 连最优替换 + 验证智力需求 | ❌ 无法算出最弱辅助、合法替换 DPS 或重算后的智力需求 | ✅ 自动替换最弱 #4 **`Stoicism II`** → **`Hit and Run`**（`121,674 → 170,344`，**`+40.0%`**）；#2 `Elemental Focus`（`+23.98%`，满足属性需求） |
 | **Q19** | 跑离线符文/魂核配平：保留锁孔镶嵌物（Socket-bound），计算补混沌抗所需魂核数与真实换符文后的净 DPS/EHP 变化 | ❌ 套用过时的 `+7%` 塔卡蒂数值（浪费 7 颗而非 3 颗），算不出真实换装净变化 | ✅ 自动锁住 **`Kolr's Hunt`**（`11/12` 可覆盖孔），**3 颗 `Soul Core of Tacati`**（`21% → 60%` 混抗），实测净变化 **`-43,108 DPS / +2,017 EHP`**，离线成本 `null` |
 | **Q22** | `what-if` 仅关掉 `multiplierRage=0` 的精确掉伤比例 + 严格离线四倍仓分拣（`--no-live-trade`） | ❌ 心算硬除 `1.30`（算成 `-23.1%`，因漏算狂战/怒气效果误差近 9.5 个百分点） | ✅ 精确算出 **`237,993 → 160,418 (-32.6%)`**；离线分拣：`82` 级白法杖 `3P/3S` 空词缀，低Roll 戒指归入 `salvage_or_vendor` |
 
-> 完整 22 题明细、分模块通过率、原始对话存档（[`benchmarks/results/codex_0_5_5.json`](benchmarks/results/codex_0_5_5.json)）与一键复现命令详见 **[`benchmarks/README.md`](benchmarks/README.md)**：
+> 完整 22 题明细、分模块通过率、原始对话存档（[`benchmarks/results/codex_ab.json`](benchmarks/results/codex_ab.json)）与一键复现命令详见 **[`benchmarks/README.md`](benchmarks/README.md)**：
 > ```bash
-> uv run python benchmarks/run_benchmark.py score benchmarks/results/codex_0_5_5.json
+> uv run python benchmarks/run_benchmark.py score benchmarks/results/codex_ab.json
 > ```
 >
 > **多模型智能体实战执行基准（`PoE-Bench`）：** 除单轮问答外，我们还开源了独立的 Terminal-Bench 风格多步执行评测 **[`lifan-builds/poe-bench`](https://github.com/lifan-builds/poe-bench)**（[在线排行榜](https://poe2brain.clifan.com/bench/)），包含 **22 个 100% 离线确定性任务**（横跨 **Gemini 4、Claude 5.5、GPT-6** 三大家族、累计 `506` 次实测）。未接入 `poe2brain` 时三大家族旗舰均 **`0/30（0.0%）`**，接入后全部可达成 **`100%`**（实测工具增益 **`+83–100 pp`**）。
@@ -89,7 +89,7 @@ uv run poe2 ninja search --preset sleeper --limit 5
 ```
 
 ```text
-     poe.ninja Builds — Forbidden Rites (matched 59/345 | preset=sleeper | sort=sleeper)
+     poe.ninja Builds — Active League (matched 59/345 | preset=sleeper | sort=sleeper)
 ┏━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━┳━━━━━┳━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━┓
 ┃ Character        ┃ Ascendancy         ┃  Lv ┃ Main Skill        ┃        DPS ┃    EHP ┃  Move ┃
 ┡━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━┩
@@ -123,12 +123,12 @@ flowchart TB
     CLI --> CORE["Python 3.12+ 强类型核心引擎"]
     MCP --> CORE
 
-    CORE --> P1["1. 0.5.5 真值知识库<br/>中英文检索 · 23 升华<br/>10 域通用搜索正则"]
+    CORE --> P1["1. PoE2 真值知识库<br/>中英文检索 · 23 升华<br/>10 域通用搜索正则"]
     CORE --> P2["2. 无头 PoB2 引擎<br/>真实面板体检 · 词缀溯源<br/>辅助扫榜 · 范围珠宝 · 假设沙盒"]
     CORE --> P3["3. 实时经济 & 市集捡漏<br/>崇高本位 · PoB2 算真提升<br/>金币复利套利 · 四倍仓分拣"]
     CORE --> P4["4. 精确做装求解器<br/>条件词池 · 蒙特卡洛成本<br/>防砸词保护 · 赚钱做装榜"]
     CORE --> P5["5. poe.ninja 抄作业<br/>每日滚动实算索引 · 意图预设<br/>!反向排除 · 时光机过渡点"]
-    CORE --> P6["6. 0.5.5 智能过滤器工坊<br/>实时物价 · PoB2/82物等/超凡底材<br/>中英文语音播报 · 7 类报错校验"]
+    CORE --> P6["6. PoE2 智能过滤器工坊<br/>实时物价 · PoB2/82物等/超凡底材<br/>中英文语音播报 · 7 类报错校验"]
 ```
 
 ---
@@ -272,7 +272,7 @@ uv run poe2 filter restyle my_build.filter --base-only --look "暗黑金色" --o
 | 模块 | 代表 MCP 工具 | 对应 CLI 命令 | 核心用途 |
 | :--- | :--- | :--- | :--- |
 | **选择区服与语言** | `poe2_init` | `poe2 init cn\|international`、`poe2 lang en\|zh-CN\|zh-TW` | 首次交互选择区服并持久化 `en`/`zh-CN`/`zh-TW` 输出语言，CLI 与 MCP 共用 |
-| **状态** | `poe2_status` | `poe2 version --json` | 检查补丁 (`0.5.5`)、数据库、无头 PoB2 就绪度与版本更新提醒（升级执行 `uv run poe2 update --cn`，完成后在客户端重开一次 MCP 开关） |
+| **状态** | `poe2_status` | `poe2 version --json` | 检查已同步游戏补丁、数据库、无头 PoB2 就绪度与版本更新提醒（升级执行 `uv run poe2 update --cn`，完成后在客户端重开一次 MCP 开关） |
 | **知识库 (11)** | `poe2_search_knowledge`, `poe2_explain_mechanic`, `poe2_inspect_gem/base/unique/augment/ascendancy`, `poe2_meta_ladder`, `poe2_regex`, `poe2_tablet_plan`, `poe2_relic_plan` | `poe2 wiki search/mechanic/companion/gem/base/unique/augment/ascendancy/meta/regex/tablet/relic` | 中英文真值检索、23 升华、全服 Meta、通用装备/商店/引路石/碑牌/圣物/珠宝/宝石搜索正则（≤250 字符，支持词缀阶数与数值阈值）、丝克玛圣物 2D 精确拼盘 |
 | **无头 PoB2 (23)** | `poe2_pob_load/export/stats/audit/ablate/compare/hc_audit/eval_item/stat_weights/suggest_nodes/optimize_runes/calc_breakdown/supports/radius_jewels/what_if/verify/import_local/import_character/fix_gaps/spirit/tree/undo/redo` | `poe2 pob load/export/stats/audit/ablate/compare/hc-audit/eval-item/weights/nodes/runes/calc-breakdown/supports/radius-jewels/what-if/verify/import-local/import-character/fix-gaps/spirit/tree/undo/redo/daemon` | 多槽位 LRU 热守护 PoB2 计算、30 步撤销/重做、真实攻坚面板体检、全量/逐词缀/两两协同消融、方向断言验证 (`verify`)、单部位符文筛选、抗性/属性零成本补齐、精魂 0/1 背包、天赋轮盘/剪枝/多目标斯坦纳树与动态双武器点数审计 |
 | **经济搬砖 (5)** | `poe2_currency_price`, `poe2_market_scan`, `poe2_boss_ev`, `poe2_farming_strategy`, `poe2_scan_arbitrage` | `poe2 econ price/scan/bosses/farming/arbitrage` | 崇高本位实时物价、赛季初/终局异界搬砖与大师策略、门票收益比、精确金币税感知套利与复利阶梯 |
@@ -292,9 +292,9 @@ uv run poe2 filter restyle my_build.filter --base-only --look "暗黑金色" --o
 | 功能模块 | 国际服 | 国服（腾讯服） | 说明 |
 | :--- | :---: | :---: | :--- |
 | **本地 PoB2 算伤 / 攻坚面板体检 / 切武器检查 / 符文选配** | ✅ | ✅ | 纯本地离线计算，直接读电脑里的 PoB2 存档 |
-| **0.5.5 中英文机制真值库 & 10 域通用搜索正则** | ✅ | ✅ | 内置中文检索，≤250 字符（≤50 紧凑模式）搜索正则直接粘进仓库/商店 |
+| **PoE2 中英文机制真值库 & 10 域通用搜索正则** | ✅ | ✅ | 内置中文检索，≤250 字符（≤50 紧凑模式）搜索正则直接粘进仓库/商店 |
 | **国服中文剪贴板解析（含带空格 `稀 有 度:`）** | ✅ | ✅ | 支持直接 `Ctrl+C` 复制国服装备做解析与词缀评估 |
-| **0.5.5 物品过滤器** | ✅ | 本地文件 | 以现用过滤器或 NeverSink 为底稿，另存并校验；在国服客户端的过滤器目录选择副本，检查加载结果与音效 |
+| **PoE2 物品过滤器** | ✅ | 本地文件 | 以现用过滤器或 NeverSink 为底稿，另存并校验；在国服客户端的过滤器目录选择副本，检查加载结果与音效 |
 | **精确做装词池概率 & 防砸词规划 (`craft odds/plan`)** | ✅ | ✅ | 离线计算概率与步骤。国服成本显示版本参考价，实际价格由玩家在国服市集核对 |
 | **实时市集按 PoB2 搜提升 & `poe.ninja` 榜单** | ✅ | ⏳ 评估中 | 目前接入国际服公开只读接口；国服实时物价后续视零 Cookie 合规接口可行性持续跟进 |
 

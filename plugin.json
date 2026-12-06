@@ -3,7 +3,7 @@
   "displayName": "poe2brain",
   "version": "0.3.3",
   "license": "GPL-3.0-only",
-  "description": "Agent-native Path of Exile 2 intelligence engine: Patch 0.5.5 knowledge & general search regex, poe.ninja build discovery & character import, headless Path of Building 2 math, live Forbidden Rites trade2 links & arbitrage, exact crafting solver, and custom loot filter + theme + soundpack studio.",
+  "description": "Agent-native Path of Exile 2 intelligence engine: synced PoE2 gamedata & general search regex, poe.ninja build discovery & character import, headless Path of Building 2 math, live trade2 links & arbitrage, exact crafting solver, and custom loot filter + theme + soundpack studio.",
   "keywords": [
     "path-of-exile-2",
     "poe2",
@@ -19,7 +19,7 @@
     "url": "https://github.com/lifan-builds/poe2brain"
   },
   "suggestedPrompts": [
-    "Search poe.ninja Forbidden Rites builds, import the top character into PoB2, and generate a strict obsidian-gold loot filter with custom sounds",
+    "Search poe.ninja PoE2 builds, import the top character into PoB2, and generate a strict obsidian-gold loot filter with custom sounds",
     "Audit my PoB2 build code for real Pinnacle DPS and bottlenecks, then plan the best multi-slot gear upgrades under 100 Exalted",
     "Build a verified Trade2 search link for a triple flat-damage ring under 5 Divine and compile a PoE2 stash regex for ilvl 82+ high-tier bases",
     "Calculate exact crafting odds and expected Exalted cost vs buying for a +5 Lightning Wand"

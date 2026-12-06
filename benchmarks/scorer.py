@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (c) 2026 lifan-builds
-"""Deterministic scorer and report generator for PoE2Bench-0.5.5."""
+"""Deterministic scorer and report generator for PoE2Bench."""
 
 from __future__ import annotations
 
@@ -263,7 +263,7 @@ def render_comparison_markdown(
     d_hal = round(t["hallucination_rate_pct"] - b["hallucination_rate_pct"], 1)
 
     lines = [
-        f"## PoE2Bench-0.5.5 Comparison (`{model_label}`)",
+        f"## PoE2Bench Comparison (`{model_label}`)",
         "",
         "| Metric | Without `poe2brain` | With `poe2brain` | Delta |",
         "| :--- | :---: | :---: | :---: |",
