@@ -12,7 +12,7 @@ from poe2brain.config import DEFAULT_LEAGUE, GameRealm, get_game_realm
 from poe2brain.output_guard import get_output_controls
 
 craft_app = typer.Typer(
-    help="Pillar 4: Exact PoE2 0.5.5 mod-pool odds and expected-cost crafting planner.",
+    help="Pillar 4: Exact PoE2 mod-pool odds and expected-cost crafting planner.",
     no_args_is_help=True,
 )
 
@@ -59,9 +59,9 @@ def _resolve_crafting_prices(
     offline_only: bool = False,
 ) -> tuple[dict[str, float] | None, str]:
     if get_game_realm() == GameRealm.CN:
-        return None, "offline_reference_0.5.5_not_tencent_prices"
+        return None, "offline_reference_not_tencent_prices"
     if offline_only:
-        return None, "fallback_reference_0.5.5"
+        return None, "fallback_reference"
     import httpx
 
     from poe2brain.trade.economy import EconomyService
@@ -84,7 +84,63 @@ def _resolve_crafting_prices(
                 return prices, f"live_economy:{league}"
     except (httpx.HTTPError, OSError):
         pass
-    return None, "fallback_reference_0.5.5"
+    return None, "fallback_reference"
+
+
+def _exec_craft_mods(
+    *,
+    base: str,
+    ilvl: int = 82,
+    side: str | None = None,
+    tag: str | None = None,
+    min_tier: int | None = None,
+    source_pool: str = "normal",
+) -> dict[str, Any]:
+    return _get_engine().list_mod_pool(
+        base,
+        ilvl=ilvl,
+        side=side,
+        tag=tag,
+        min_tier=min_tier,
+        source_pool=source_pool,
+    )
+
+
+def _build_block_summary(
+    *,
+    blocked_groups: list[str],
+    eval_dicts: list[dict[str, Any]],
+    unblocked_eval_dicts: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    primary = eval_dicts[0] if eval_dicts else {}
+    blocked_p = float(primary.get("hit_probability") or 0.0)
+    if not blocked_groups or not unblocked_eval_dicts:
+        return {
+            "blocked_groups": list(blocked_groups),
+            "blocked_weight": 0,
+            "unblocked_hit_probability": round(blocked_p, 6),
+            "blocked_hit_probability": round(blocked_p, 6),
+            "probability_gain_pct": 0.0,
+        }
+    primary_lid = primary.get("lever_id")
+    base_ev = next(
+        (e for e in unblocked_eval_dicts if e.get("lever_id") == primary_lid),
+        unblocked_eval_dicts[0],
+    )
+    unblocked_p = float(base_ev.get("hit_probability") or 0.0)
+    unblocked_w = int(base_ev.get("eligible_pool_weight") or 0)
+    blocked_w = int(primary.get("eligible_pool_weight") or 0)
+    removed_w = max(0, unblocked_w - blocked_w) if eval_dicts else 0
+    gain_pct = (
+        round(((blocked_p - unblocked_p) / unblocked_p) * 100.0, 2) if unblocked_p > 0.0 else 0.0
+    )
+    return {
+        "blocked_groups": list(blocked_groups),
+        "blocked_weight": removed_w,
+        "unblocked_hit_probability": round(unblocked_p, 6),
+        "blocked_hit_probability": round(blocked_p, 6),
+        "probability_gain_pct": gain_pct,
+    }
 
 
 def _exec_craft_odds(
@@ -94,19 +150,32 @@ def _exec_craft_odds(
     lever: str | None = None,
     target: list[str] | str | None = None,
     omen: list[str] | str | None = None,
+    block: list[str] | str | None = None,
+    side_split: bool = False,
+    simulate: int | None = None,
+    sim_seed: int = 42,
     item_text: str | None = None,
     protect_existing_targets: bool = True,
     league: str = DEFAULT_LEAGUE,
     offline_prices: bool = False,
 ) -> dict[str, Any]:
-    from poe2brain.crafting.pool import CraftingMod, CraftingState
+    from poe2brain.crafting.pool import (
+        CraftingMod,
+        CraftingState,
+        compute_confidence_tries,
+        simulate_odds_trials,
+    )
     from poe2brain.models.common import AffixSide
     from poe2brain.models.items import ItemRarity
+
+    if simulate is not None and simulate < 1:
+        raise ValueError(f"--simulate must be >= 1, got {simulate}")
 
     planner = _get_planner()
     engine = planner.engine
     omens = _coerce_str_list(omen)
     targets = _coerce_str_list(target)
+    blocks = _coerce_str_list(block)
 
     lv_entry = engine.resolve_lever(lever) if lever else None
     omen_entries = [engine.resolve_lever(om) for om in omens]
@@ -186,6 +255,16 @@ def _exec_craft_odds(
                         )
                     )
 
+    blocked_groups: list[str] = []
+    blocked_fams: frozenset[str] = frozenset()
+    if blocks:
+        blocked_groups, blocked_fams = engine.resolve_blocked_families(
+            base_entry.poe2db_slug, blocks, state.ilvl
+        )
+    eval_state = state.clone()
+    if blocked_fams:
+        eval_state.extra_blocked_families = eval_state.extra_blocked_families | blocked_fams
+
     if not targets:
         if lv_entry is not None and lv_entry.forced_mods:
             forced = engine._lookup_forced_mod_entry(base_entry, lv_entry)
@@ -207,17 +286,21 @@ def _exec_craft_odds(
             ][:6]
             if t1_mods:
                 evals = []
+                unblocked_evals = []
                 for m in t1_mods:
                     step_evals = planner.evaluate_step(
                         base_entry.name,
                         ilvl,
                         [m.mod_id],
-                        starting_state=state,
+                        starting_state=eval_state,
                         lever=lever,
                         omens=omens or None,
                         currency_prices_ex=prices,
                         use_fallback_prices=True,
                         protect_existing_targets=protect_existing_targets,
+                        side_split=side_split,
+                        simulate=simulate,
+                        sim_seed=sim_seed,
                     )
                     if step_evals:
                         raw_note = step_evals[0].notes or ""
@@ -226,7 +309,28 @@ def _exec_craft_odds(
                         ).strip("; ")
                         ev = step_evals[0].model_copy(update={"notes": note_str})
                         evals.append(ev)
-                primary = evals[0].model_dump(mode="json") if evals else {}
+                    if blocked_fams and not unblocked_evals:
+                        unb = planner.evaluate_step(
+                            base_entry.name,
+                            ilvl,
+                            [m.mod_id],
+                            starting_state=state,
+                            lever=lever,
+                            omens=omens or None,
+                            currency_prices_ex=prices,
+                            use_fallback_prices=True,
+                            protect_existing_targets=protect_existing_targets,
+                            side_split=side_split,
+                        )
+                        if unb:
+                            unblocked_evals.append(unb[0].model_dump(mode="json"))
+                eval_dicts = [e.model_dump(mode="json") for e in evals]
+                primary = eval_dicts[0] if eval_dicts else {}
+                block_meta = _build_block_summary(
+                    blocked_groups=blocked_groups,
+                    eval_dicts=eval_dicts,
+                    unblocked_eval_dicts=unblocked_evals or None,
+                )
                 return {
                     **primary,
                     "base_type": base_entry.name,
@@ -234,7 +338,9 @@ def _exec_craft_odds(
                     "league": quote_league,
                     "price_source": price_source,
                     "assumed_rarity": state.rarity.value,
-                    "evaluations": [e.model_dump(mode="json") for e in evals],
+                    "side_split": side_split,
+                    **block_meta,
+                    "evaluations": eval_dicts,
                 }
 
     if (
@@ -249,11 +355,17 @@ def _exec_craft_odds(
 
         sp0 = engine.resolve_target(base_entry.poe2db_slug, targets[0], ilvl)
         res_f = engine.evaluate_action(
-            state, set(sp0.matching_mod_ids), lv_entry.name, omens or None
+            eval_state, set(sp0.matching_mod_ids), lv_entry.name, omens or None
         )
         pb = PriceBook.build(prices, use_fallback_prices=True)
         cost_f = pb.action_cost(res_f.lever, res_f.omens, use_category_fallback=True)
         exp_att = (1.0 / res_f.hit_probability) if res_f.hit_probability > 0 else None
+        ci_f = compute_confidence_tries(res_f.hit_probability, cost_f)
+        sim_f = (
+            simulate_odds_trials(res_f.hit_probability, cost_f, simulate, seed=sim_seed)
+            if simulate is not None
+            else {}
+        )
         ev_obj = CraftActionEval(
             lever_id=res_f.lever.lever_id,
             action_label=res_f.lever.name,
@@ -263,11 +375,18 @@ def _exec_craft_odds(
             expected_cost_to_hit_exalted=(
                 round(cost_f * exp_att, 3) if (cost_f is not None and exp_att) else None
             ),
+            **ci_f,
+            **sim_f,
             eligible_pool_weight=res_f.eligible_pool_weight,
             target_weight=res_f.target_weight,
             notes=res_f.notes,
         )
         dumped = ev_obj.model_dump(mode="json")
+        block_meta = _build_block_summary(
+            blocked_groups=blocked_groups,
+            eval_dicts=[dumped],
+            unblocked_eval_dicts=[dumped] if blocked_fams else None,
+        )
         return {
             **dumped,
             "base_type": base_entry.name,
@@ -275,22 +394,48 @@ def _exec_craft_odds(
             "league": quote_league,
             "price_source": price_source,
             "assumed_rarity": state.rarity.value,
+            "side_split": side_split,
+            **block_meta,
             "evaluations": [dumped],
         }
+
+    unblocked_eval_dicts: list[dict[str, Any]] | None = None
+    if blocked_fams:
+        unb_evals = planner.evaluate_step(
+            base_entry.name,
+            ilvl,
+            targets,
+            starting_state=state,
+            lever=lever,
+            omens=omens or None,
+            currency_prices_ex=prices,
+            use_fallback_prices=True,
+            protect_existing_targets=protect_existing_targets,
+            side_split=side_split,
+        )
+        unblocked_eval_dicts = [e.model_dump(mode="json") for e in unb_evals]
 
     evals = planner.evaluate_step(
         base_entry.name,
         ilvl,
         targets,
-        starting_state=state,
+        starting_state=eval_state,
         lever=lever,
         omens=omens or None,
         currency_prices_ex=prices,
         use_fallback_prices=True,
         protect_existing_targets=protect_existing_targets,
+        side_split=side_split,
+        simulate=simulate,
+        sim_seed=sim_seed,
     )
     eval_dicts = [e.model_dump(mode="json") for e in evals]
     primary = eval_dicts[0] if eval_dicts else {}
+    block_meta = _build_block_summary(
+        blocked_groups=blocked_groups,
+        eval_dicts=eval_dicts,
+        unblocked_eval_dicts=unblocked_eval_dicts,
+    )
     return {
         **primary,
         "base_type": base_entry.name,
@@ -299,6 +444,8 @@ def _exec_craft_odds(
         "price_source": price_source,
         "assumed_rarity": state.rarity.value,
         "protect_existing_targets": protect_existing_targets,
+        "side_split": side_split,
+        **block_meta,
         "targets": targets,
         "evaluations": eval_dicts,
     }
@@ -311,6 +458,7 @@ def _exec_craft_plan(
     target: list[str] | str | None = None,
     flex: list[str] | str | None = None,
     jackpot: list[str] | str | None = None,
+    block: list[str] | str | None = None,
     v2: bool = False,
     buy_exalted: float | None = None,
     sims: int = 3000,
@@ -325,6 +473,7 @@ def _exec_craft_plan(
 ) -> dict[str, Any]:
     flex_list = _coerce_str_list(flex)
     jackpot_list = _coerce_str_list(jackpot)
+    block_list = _coerce_str_list(block)
     use_v2 = bool(v2 or flex_list or jackpot_list)
 
     if auto_target_slot and not use_v2:
@@ -336,6 +485,7 @@ def _exec_craft_plan(
             target=target,
             flex=flex,
             jackpot=jackpot,
+            block=block,
             v2=v2,
             buy_exalted=buy_exalted,
             sims=sims,
@@ -381,6 +531,7 @@ def _exec_craft_plan(
             want_mods=targets,
             flex_exprs=flex_list,
             jackpot_exprs=jackpot_list,
+            blocked_mods=block_list,
             currency_prices_ex=prices,
             price_source=price_source,
             starting_state=starting_state,
@@ -403,6 +554,7 @@ def _exec_craft_plan(
         ilvl=ilvl,
         target_mods=targets,
         currency_prices_ex=prices,
+        blocked_mods=block_list or None,
         starting_state=starting_state,
         base_cost_ex=base_cost_exalted,
         buy_price_ex=buy_exalted,
@@ -529,6 +681,96 @@ def _exec_scan_craft_profit(
     return format_craft_profit_slim(report)
 
 
+@craft_app.command("mods")
+def craft_mods_cmd(
+    base: Annotated[
+        str,
+        typer.Option(
+            "--base",
+            help="PoE2 base item name or class slug (e.g. 'Zealot Bow', 'Prismatic Ring').",
+        ),
+    ],
+    ilvl: Annotated[int, typer.Option("--ilvl", help="Item level.")] = 82,
+    side: Annotated[
+        str | None,
+        typer.Option("--side", help="Optional affix side filter: 'prefix' or 'suffix'."),
+    ] = None,
+    tag: Annotated[
+        str | None,
+        typer.Option("--tag", help="Optional mod tag filter (e.g. 'physical', 'attack', 'chaos')."),
+    ] = None,
+    min_tier: Annotated[
+        int | None,
+        typer.Option("--min-tier", help="Optional minimum display tier (e.g. 2 keeps T1-T2)."),
+    ] = None,
+    source_pool: Annotated[
+        str,
+        typer.Option(
+            "--source-pool",
+            help="Pool source: 'normal' (default), 'desecrated', or 'all'.",
+        ),
+    ] = "normal",
+    json_output: JsonOpt = False,
+) -> None:
+    """Display Craft-of-Exile style grouped prefix/suffix mod pool table with weights & shares."""
+
+    def _compute() -> dict[str, Any]:
+        return _exec_craft_mods(
+            base=base,
+            ilvl=ilvl,
+            side=side,
+            tag=tag,
+            min_tier=min_tier,
+            source_pool=source_pool,
+        )
+
+    def _render(data: dict[str, Any]) -> None:
+        console.print(
+            f"[bold cyan]Mod Pool — {data['base_type']} "
+            f"({data['base_group_slug']}, ilvl {data['ilvl']}, "
+            f"pool={data['source_pool']})[/bold cyan]"
+        )
+        console.print(
+            f"  Weights: Prefix={data['total_prefix_weight']:,} | "
+            f"Suffix={data['total_suffix_weight']:,} | Total={data['total_weight']:,} "
+            f"({data['prefix_family_count']}P/{data['suffix_family_count']}S families, "
+            f"{data['total_tier_count']} tiers)"
+        )
+        side_sections = (
+            ("Prefixes", data.get("prefixes", [])),
+            ("Suffixes", data.get("suffixes", [])),
+        )
+        for label, groups in side_sections:
+            if not groups:
+                continue
+            tbl = Table(title=label)
+            tbl.add_column("Family", style="bold")
+            tbl.add_column("Tier", justify="right")
+            tbl.add_column("Mod Name")
+            tbl.add_column("Stat")
+            tbl.add_column("iLvl", justify="right")
+            tbl.add_column("Weight", justify="right")
+            tbl.add_column("Side %", justify="right")
+            tbl.add_column("Pool %", justify="right")
+            tbl.add_column("Tags", style="dim")
+            for fam in groups:
+                for tier in fam.get("tiers", []):
+                    tbl.add_row(
+                        fam["family_id"],
+                        f"T{tier['display_tier']}",
+                        str(tier.get("mod_name") or ""),
+                        str(tier["stat_text"]).splitlines()[0],
+                        str(tier["min_ilvl"]),
+                        f"{tier['weight']:,}",
+                        f"{tier['side_share_pct']:.2f}%",
+                        f"{tier['pool_share_pct']:.2f}%",
+                        ",".join(tier.get("tags") or []),
+                    )
+            console.print(tbl)
+
+    _run_cli(json_output, _compute, _render)
+
+
 @craft_app.command("odds")
 def craft_odds_cmd(
     base: Annotated[
@@ -552,6 +794,27 @@ def craft_odds_cmd(
         list[str] | None,
         typer.Option("--omen", help="Active Ritual/Abyssal Omen modifier (repeatable)."),
     ] = None,
+    block: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--block",
+            help="Blocked modifier or mod group excluded from eligible pool weight (repeatable).",
+        ),
+    ] = None,
+    side_split: Annotated[
+        bool,
+        typer.Option(
+            "--side-split/--no-side-split",
+            help="Use 50/50 prefix-vs-suffix roll selection when both sides are open.",
+        ),
+    ] = False,
+    simulate: Annotated[
+        int | None,
+        typer.Option(
+            "--simulate",
+            help="Seeded deterministic Monte Carlo emulator for N trials (e.g. --simulate 2000).",
+        ),
+    ] = None,
     item_text: Annotated[
         str | None, typer.Option("--item-text", help="Optional starting item Ctrl+C text.")
     ] = None,
@@ -570,11 +833,11 @@ def craft_odds_cmd(
     ] = DEFAULT_LEAGUE,
     offline_prices: Annotated[
         bool,
-        typer.Option("--offline-prices", help="Use reference Patch 0.5.5 prices without network."),
+        typer.Option("--offline-prices", help="Use offline reference prices without network."),
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
-    """Compute exact PoE2 0.5.5 conditional mod-pool hit odds and expected step cost."""
+    """Compute exact PoE2 conditional mod-pool hit odds, 63/80/90% CI tries, blocking & sim."""
 
     def _compute() -> dict[str, Any]:
         raw_item = _read_item_input(file_path=file_path, text=item_text, allow_empty=True)
@@ -584,6 +847,9 @@ def craft_odds_cmd(
             lever=lever,
             target=target,
             omen=omen,
+            block=block,
+            side_split=side_split,
+            simulate=simulate,
             item_text=raw_item,
             protect_existing_targets=protect_existing,
             league=league,
@@ -591,38 +857,63 @@ def craft_odds_cmd(
         )
 
     def _render(data: dict[str, Any]) -> None:
+        split_tag = " [50/50 side-split]" if data.get("side_split") else ""
         console.print(
             f"[bold cyan]Crafting Odds — {data['base_type']} "
-            f"(ilvl {data['ilvl']}, {data['assumed_rarity']})[/bold cyan] "
+            f"(ilvl {data['ilvl']}, {data['assumed_rarity']}){split_tag}[/bold cyan] "
             f"[dim]({data['price_source']})[/dim]"
         )
+        if data.get("blocked_groups"):
+            console.print(
+                f"  Blocked: {', '.join(data['blocked_groups'])} "
+                f"(-{data['blocked_weight']:,} weight | "
+                f"{data['unblocked_hit_probability'] * 100:.4f}% -> "
+                f"{data['blocked_hit_probability'] * 100:.4f}% "
+                f"[{data['probability_gain_pct']:+.2f}%])"
+            )
         table = Table()
         table.add_column("Action", style="bold")
         table.add_column("Hit %", justify="right")
+        table.add_column("Tries (Mean/63/80/90%)", justify="right")
         table.add_column("Step (Ex)", justify="right")
-        table.add_column("E[Cost] (Ex)", justify="right")
+        table.add_column("Cost 63/80/90% (Ex)", justify="right")
         table.add_column("Weights (Hit/Pool)", justify="right")
         table.add_column("Notes")
         for ev in data.get("evaluations", [])[:10]:
-            ec = (
-                f"{ev['expected_cost_to_hit_exalted']:,.1f}"
-                if ev.get("expected_cost_to_hit_exalted") is not None
-                else "-"
-            )
             sc = (
                 f"{ev['step_cost_exalted']:,.2f}"
                 if ev.get("step_cost_exalted") is not None
                 else "-"
             )
+            tries_str = (
+                f"{ev['tries_mean']:,.1f} / {ev['tries_63']} / {ev['tries_80']} / {ev['tries_90']}"
+                if ev.get("tries_mean") is not None
+                else "-"
+            )
+            ci_cost = (
+                f"{ev['cost_63_ex']:,.1f} / {ev['cost_80_ex']:,.1f} / {ev['cost_90_ex']:,.1f}"
+                if ev.get("cost_63_ex") is not None
+                else "-"
+            )
             table.add_row(
                 ev["action_label"],
-                f"{ev['hit_probability'] * 100:.2f}%",
+                f"{ev['hit_probability'] * 100:.3f}%",
+                tries_str,
                 sc,
-                ec,
+                ci_cost,
                 f"{ev['target_weight']}/{ev['eligible_pool_weight']}",
                 str(ev.get("notes") or ""),
             )
         console.print(table)
+        if data.get("sim_trials") is not None and data.get("sim_mean_tries") is not None:
+            console.print(
+                f"  Monte Carlo ({data['sim_trials']} trials): "
+                f"mean={data['sim_mean_tries']:,.1f} tries "
+                f"(p50={data['sim_p50_tries']} | p80={data['sim_p80_tries']} | "
+                f"p90={data['sim_p90_tries']}) | "
+                f"mean_cost={data['sim_mean_cost_ex']:,.1f} Ex, "
+                f"p80_cost={data['sim_p80_cost_ex']:,.1f} Ex"
+            )
 
     _run_cli(json_output, _compute, _render)
 
@@ -732,6 +1023,13 @@ def craft_plan_cmd(
             ),
         ),
     ] = None,
+    block: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--block",
+            help="Blocked modifier or mod group excluded from eligible pool weight (repeatable).",
+        ),
+    ] = None,
     v2: Annotated[
         bool,
         typer.Option(
@@ -783,11 +1081,11 @@ def craft_plan_cmd(
     ] = DEFAULT_LEAGUE,
     offline_prices: Annotated[
         bool,
-        typer.Option("--offline-prices", help="Use reference Patch 0.5.5 prices without network."),
+        typer.Option("--offline-prices", help="Use offline reference prices without network."),
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
-    """Solve PoE2 0.5.5 crafting policy (v1 MDP or Hypergraph SSP v2 with --flex/--jackpot)."""
+    """Solve PoE2 crafting policy (v1 MDP or Hypergraph SSP v2 with --flex/--jackpot)."""
 
     def _compute() -> dict[str, Any]:
         raw_item = _read_item_input(file_path=file_path, text=item_text, allow_empty=True)
@@ -797,6 +1095,7 @@ def craft_plan_cmd(
             target=target,
             flex=flex,
             jackpot=jackpot,
+            block=block,
             v2=v2,
             buy_exalted=buy_exalted,
             sims=sims,
@@ -846,6 +1145,13 @@ def craft_plan_v2_cmd(
             ),
         ),
     ] = None,
+    block: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--block",
+            help="Blocked modifier or mod group excluded from eligible pool weight (repeatable).",
+        ),
+    ] = None,
     ilvl: Annotated[int, typer.Option("--ilvl", help="Item level.")] = 82,
     buy_exalted: Annotated[
         float | None,
@@ -877,7 +1183,7 @@ def craft_plan_v2_cmd(
     ] = DEFAULT_LEAGUE,
     offline_prices: Annotated[
         bool,
-        typer.Option("--offline-prices", help="Use reference Patch 0.5.5 prices without network."),
+        typer.Option("--offline-prices", help="Use offline reference prices without network."),
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
@@ -891,6 +1197,7 @@ def craft_plan_v2_cmd(
             target=target,
             flex=flex,
             jackpot=jackpot,
+            block=block,
             v2=True,
             buy_exalted=buy_exalted,
             sims=sims,
@@ -922,7 +1229,7 @@ def craft_profit_cmd(
     ] = True,
     offline_prices: Annotated[
         bool,
-        typer.Option("--offline-prices", help="Use offline Patch 0.5.5 reference quotes."),
+        typer.Option("--offline-prices", help="Use offline reference quotes."),
     ] = False,
     max_trade_queries: Annotated[
         int, typer.Option("--max-trade-queries", help="Max paced live trade2 queries per scan.")
@@ -940,7 +1247,7 @@ def craft_profit_cmd(
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     json_output: JsonOpt = False,
 ) -> None:
-    """Scan & rank profitable PoE2 0.5.5 crafts (slim default; pass --full for playbooks)."""
+    """Scan & rank profitable PoE2 crafts (slim default; pass --full for playbooks)."""
 
     def _compute() -> dict[str, Any]:
         effective_full = bool(full or get_output_controls().full)
@@ -1053,7 +1360,7 @@ def craft_next_cmd(
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     offline_prices: Annotated[
         bool,
-        typer.Option("--offline-prices", help="Use reference Patch 0.5.5 prices without network."),
+        typer.Option("--offline-prices", help="Use offline reference prices without network."),
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
@@ -1172,7 +1479,7 @@ def craft_omens_cmd(
         bool,
         typer.Option(
             "--offline-prices/--live-prices",
-            help="Use offline Patch 0.5.5 reference prices (default) or fetch live quotes.",
+            help="Use offline reference prices (default) or fetch live quotes.",
         ),
     ] = True,
     include_legacy: Annotated[
@@ -1181,7 +1488,7 @@ def craft_omens_cmd(
     ] = True,
     json_output: JsonOpt = False,
 ) -> None:
-    """List every Patch 0.5.5 crafting Omen with modeled/unmodeled status, reason, and price."""
+    """List every PoE2 crafting Omen with modeled/unmodeled status, reason, and price."""
 
     def _compute() -> dict[str, Any]:
         return _exec_craft_omens(

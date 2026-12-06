@@ -209,11 +209,15 @@ def ninja_search_cmd(
 
     def _render(data: dict[str, Any]) -> None:
         preset_tag = f" | preset={data['preset']}" if data.get("preset") else ""
+        live_tot = int(data.get("live_ladder_total") or 0)
+        live_tag = f" | live={live_tot:,}" if live_tot else ""
+        sample_cnt = data.get("sample_size", data["matched_builds"])
+        xml_cnt = data.get("xml_sample_size", sample_cnt)
         table = _rich_table(
             title=(
                 f"poe.ninja Builds — {data['league']} "
-                f"(matched {data['matched_builds']}/{data['corpus_total_builds']}"
-                f"{preset_tag} | sort={data['sort_by']})"
+                f"(xml_sample={xml_cnt}/{data['corpus_total_builds']}"
+                f"{live_tag}{preset_tag} | sort={data['sort_by']})"
             )
         )
         table.add_column("Character", style="bold cyan")
@@ -237,6 +241,31 @@ def ninja_search_cmd(
                 ms_v,
             )
         console.print(table)
+        if data.get("mode_ascendancy_share"):
+            mode_str = ", ".join(
+                f"{f['name']} ({f['share_pct']:.1f}%)" for f in data["mode_ascendancy_share"][:6]
+            )
+            console.print(f"  [blue]Mode Ladder Share ({data['league']}):[/blue] {mode_str}")
+        if data.get("top_supports"):
+            sup_str = ", ".join(
+                f"{f['name']} ({f['share_pct']:.0f}%)" for f in data["top_supports"][:6]
+            )
+            scope_lbl = data.get("supports_scope") or "main_skill"
+            console.print(f"  [cyan]Supports ({scope_lbl}):[/cyan] {sup_str}")
+        if data.get("top_anoints"):
+            an_str = ", ".join(
+                f"{f['name']} ({f['share_pct']:.0f}%)" for f in data["top_anoints"][:5]
+            )
+            console.print(f"  [magenta]Anoints:[/magenta] {an_str}")
+        if data.get("top_passive_nodes"):
+            pn_str = ", ".join(
+                f"{f['name']} ({f['share_pct']:.0f}%)" for f in data["top_passive_nodes"][:6]
+            )
+            console.print(f"  [green]Passive Heatmap:[/green] {pn_str}")
+        if data.get("ninja_search_url"):
+            console.print(f"  [bold]Browse Live:[/bold] {data['ninja_search_url']}")
+        for note in data.get("notes") or []:
+            console.print(f"  [yellow]Note:[/yellow] {note}")
 
     _run_cli(json_output, _compute, _render)
 
@@ -246,7 +275,10 @@ def ninja_character_cmd(
     account_or_url: Annotated[
         str,
         typer.Argument(
-            help="poe.ninja character URL, PoB share URL (ninja/poe2db/maxroll/pobb.in), or acct."
+            help=(
+                "poe.ninja character URL, PoB/guide URL "
+                "(ninja/poe2db/maxroll/mobalytics/pobb.in), or acct."
+            )
         ),
     ],
     name: Annotated[

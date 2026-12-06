@@ -13,6 +13,7 @@ from rich.console import Console
 
 from poe2brain.config import GameRealm, get_game_realm, get_preferred_language
 from poe2brain.i18n.resolver import BuildLanguage, _normalize_locale, is_zh_language
+from poe2brain.models.common import Poe2Model
 from poe2brain.output_guard import classify_error_code, get_output_controls, serialize_json_payload
 
 console = Console()
@@ -78,7 +79,7 @@ def _maybe_print_tty_update_notice() -> None:
     )
 
     upd = get_update_status(cached_only=True)
-    auto_updated_to = getattr(upd, "auto_updated_to", None)
+    auto_updated_to = upd.auto_updated_to
     has_auto_updated = bool(
         auto_updated_to
         and parse_version_tuple(auto_updated_to) > parse_version_tuple(__version__)
@@ -132,7 +133,7 @@ def _attach_cli_runtime_notices(payload: dict[str, Any]) -> dict[str, Any]:
             }
         )
     upd = get_update_status(cached_only=True)
-    auto_updated_to = getattr(upd, "auto_updated_to", None)
+    auto_updated_to = upd.auto_updated_to
     has_auto_updated = bool(
         auto_updated_to
         and parse_version_tuple(auto_updated_to) > parse_version_tuple(__version__)
@@ -176,20 +177,15 @@ def _close_loaded_pob_services() -> None:
     if mcp_common is not None:
         mcp_common.close_pob_services()
         return
-    for mod_name in ("poe2brain.cli.pob_executors", "poe2brain.cli.pob_cmds"):
-        pob_mod = sys.modules.get(mod_name)
-        if pob_mod is not None:
-            reset_fn = getattr(pob_mod, "_close_cli_pob_service", None)
-            if callable(reset_fn):
-                reset_fn()
+    pob_mod = sys.modules.get("poe2brain.cli.pob_executors")
+    if pob_mod is not None:
+        pob_mod._close_cli_pob_service()
     bridge_mod = sys.modules.get("poe2brain.pob.bridge")
     if bridge_mod is not None:
-        close_fn = getattr(bridge_mod, "close_default_pob2_bridge", None)
-        if callable(close_fn):
-            try:
-                close_fn()
-            except Exception:
-                pass
+        try:
+            bridge_mod.close_default_pob2_bridge()
+        except (OSError, bridge_mod.Pob2BridgeError):
+            pass
 
 
 def _run_cli(
@@ -267,7 +263,7 @@ def _run_cli(
 
         if json_output:
             out_payload = (
-                result.model_dump(mode="json") if hasattr(result, "model_dump") else result
+                result.model_dump(mode="json") if isinstance(result, Poe2Model) else result
             )
             if include_runtime_notices and isinstance(out_payload, dict):
                 out_payload = _attach_cli_runtime_notices(out_payload)
@@ -318,15 +314,12 @@ def _prompt_realm() -> GameRealm:
 
 
 def _choose_first_realm() -> None:
-    cli_pkg = sys.modules.get("poe2brain.cli")
-    cli_sys = getattr(cli_pkg, "sys", sys) if cli_pkg is not None else sys
-    prompt_fn = (
-        getattr(cli_pkg, "_prompt_realm", _prompt_realm) if cli_pkg is not None else _prompt_realm
-    )
-    if cli_sys.stdin.isatty() and cli_sys.stderr.isatty() and get_game_realm() is None:
+    import poe2brain.cli as cli_pkg
+
+    if cli_pkg.sys.stdin.isatty() and cli_pkg.sys.stderr.isatty() and get_game_realm() is None:
         from poe2brain.mcp_server import poe2_init
 
-        poe2_init(prompt_fn())
+        poe2_init(cli_pkg._prompt_realm())
 
 
 def _display_effective_dps(stats: dict[str, Any]) -> str:

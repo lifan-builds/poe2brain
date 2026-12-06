@@ -780,6 +780,796 @@ def _resolve_domain_ids_fast(ids_by_dom: dict[str, list[str]], dom_str: str) -> 
     return []
 
 
+_ITEM_CLASS_DEFAULT_SLUG: dict[str, tuple[str, int, int]] = {
+    "Bows": ("Bows", 3, 3),
+    "Crossbows": ("Crossbows", 3, 3),
+    "Wands": ("Wands", 3, 3),
+    "Sceptres": ("Sceptres", 3, 3),
+    "Staves": ("Staves", 3, 3),
+    "Quarterstaves": ("Quarterstaves", 3, 3),
+    "Warstaves": ("Quarterstaves", 3, 3),
+    "Spears": ("Spears", 3, 3),
+    "Flails": ("Flails", 3, 3),
+    "Talismans": ("Talismans", 3, 3),
+    "Claws": ("Claws", 3, 3),
+    "Daggers": ("Daggers", 3, 3),
+    "One Hand Swords": ("One_Hand_Swords", 3, 3),
+    "Two Hand Swords": ("Two_Hand_Swords", 3, 3),
+    "One Hand Axes": ("One_Hand_Axes", 3, 3),
+    "Two Hand Axes": ("Two_Hand_Axes", 3, 3),
+    "One Hand Maces": ("One_Hand_Maces", 3, 3),
+    "Two Hand Maces": ("Two_Hand_Maces", 3, 3),
+    "Rings": ("Rings", 3, 3),
+    "Amulets": ("Amulets", 3, 3),
+    "Belts": ("Belts", 3, 3),
+    "Quivers": ("Quivers", 3, 3),
+    "Bucklers": ("Bucklers", 3, 3),
+    "Foci": ("Foci", 3, 3),
+    "Life Flasks": ("Life_Flasks", 1, 1),
+    "Mana Flasks": ("Mana_Flasks", 1, 1),
+    "Charms": ("Charms", 1, 1),
+    "Jewels": ("Ruby", 2, 2),
+    "Relics": ("Urn_Relic", 1, 1),
+    "Tablets": ("Breach_Tablet", 2, 2),
+    "Precursor Tablets": ("Breach_Tablet", 2, 2),
+    "Tablet": ("Breach_Tablet", 2, 2),
+    "Waystones": ("Waystones_top_tier", 3, 3),
+}
+
+_DEFENCE_ARMOUR_PREFIX: dict[str, str] = {
+    "Body Armours": "Body_Armours",
+    "Helmets": "Helmets",
+    "Gloves": "Gloves",
+    "Boots": "Boots",
+    "Shields": "Shields",
+}
+
+_EXPLICIT_AFFIX_DOMAINS: frozenset[str] = frozenset(
+    {"explicit", "fractured", "desecrated", "crafted"}
+)
+
+_MOD_TIER_CACHE: dict[
+    tuple[str, str],
+    tuple[
+        dict[str, list[dict[str, Any]]],  # single-line template -> rows
+        list[dict[str, Any]],  # multi-line hybrid rows
+    ],
+] = {}
+_BASE_ITEM_INFO_CACHE: dict[tuple[str, str], tuple[str, int, int] | None] = {}
+_GLOBAL_FALLBACK_CACHE: dict[tuple[str, str], list[dict[str, Any]]] = {}
+_TIER_REGEXES: dict[str, Any] | None = None
+
+
+def _get_tier_regexes() -> dict[str, Any]:
+    global _TIER_REGEXES
+    if _TIER_REGEXES is not None:
+        return _TIER_REGEXES
+    import re
+
+    _TIER_REGEXES = {
+        "range_paren": re.compile(
+            r"\((?P<lo>-?\d+(?:\.\d+)?)\s*-\s*(?P<hi>-?\d+(?:\.\d+)?)\)"
+        ),
+        "plain_num": re.compile(r"(?<!\d)[+-]?\d+(?:\.\d+)?"),
+        "ws": re.compile(r"\s+"),
+    }
+    return _TIER_REGEXES
+
+
+def _normalize_mod_template_and_bounds(
+    stat_line: str,
+) -> tuple[str, list[tuple[float, float]]]:
+    rx = _get_tier_regexes()
+    bounds: list[tuple[float, float]] = []
+
+    # Preserve exact left-to-right order of ranges and literal numbers
+    tokens: list[tuple[int, int, float, float]] = []
+    for m in rx["range_paren"].finditer(stat_line):
+        lo = float(m.group("lo"))
+        hi = float(m.group("hi"))
+        if lo > hi:
+            lo, hi = hi, lo
+        tokens.append((m.start(), m.end(), lo, hi))
+
+    masked = rx["range_paren"].sub(lambda m: " " * (m.end() - m.start()), stat_line)
+    for m in rx["plain_num"].finditer(masked):
+        val = float(m.group(0))
+        tokens.append((m.start(), m.end(), val, val))
+
+    tokens.sort(key=lambda t: t[0])
+    out_parts: list[str] = []
+    cursor = 0
+    for start, end, lo, hi in tokens:
+        out_parts.append(stat_line[cursor:start])
+        out_parts.append("#")
+        bounds.append((lo, hi))
+        cursor = end
+    out_parts.append(stat_line[cursor:])
+
+    tmpl = rx["ws"].sub(" ", "".join(out_parts).strip().lower()).lstrip("+")
+    return tmpl, bounds
+
+
+def _compute_roll_stats_from_ranges(
+    values: list[float],
+    roll_ranges: list[dict[str, float]],
+) -> tuple[float | None, float | None, float | None]:
+    if not roll_ranges or not values:
+        return None, None, None
+    if len(roll_ranges) == 2 and len(values) >= 2:
+        r_min = round((float(roll_ranges[0]["min"]) + float(roll_ranges[1]["min"])) / 2.0, 2)
+        r_max = round((float(roll_ranges[0]["max"]) + float(roll_ranges[1]["max"])) / 2.0, 2)
+        val = (float(values[0]) + float(values[1])) / 2.0
+    else:
+        r_min = round(float(roll_ranges[0]["min"]), 2)
+        r_max = round(float(roll_ranges[0]["max"]), 2)
+        val = float(values[0])
+    if r_max < r_min:
+        r_min, r_max = r_max, r_min
+    if r_max == r_min:
+        pct = 100.0
+    else:
+        pct = round(max(0.0, min(100.0, ((val - r_min) / (r_max - r_min)) * 100.0)), 1)
+    return r_min, r_max, pct
+
+
+def _lookup_base_item_meta_fast(
+    db_path: str,
+    base_type: str,
+    item_class: str | None,
+    armour: int | None,
+    evasion: int | None,
+    energy_shield: int | None,
+    waystone_tier: int | None,
+) -> tuple[str | None, int, int]:
+    import sqlite3
+
+    clean_base = (base_type or "").strip().lower()
+    if clean_base and os.path.isfile(db_path):
+        ck = (db_path, clean_base)
+        if ck not in _BASE_ITEM_INFO_CACHE:
+            conn: sqlite3.Connection | None = None
+            hit: tuple[str, int, int] | None = None
+            try:
+                conn = _connect_sqlite_ro(db_path)
+                row = conn.execute(
+                    "SELECT poe2db_slug, max_prefixes, max_suffixes "
+                    "FROM base_items WHERE lower(name) = ? ORDER BY is_live_poe2 DESC LIMIT 1",
+                    (clean_base,),
+                ).fetchone()
+                if row and row[0]:
+                    hit = (str(row[0]), int(row[1] or 3), int(row[2] or 3))
+            except (sqlite3.Error, OSError):
+                hit = None
+            finally:
+                if conn is not None:
+                    conn.close()
+            _BASE_ITEM_INFO_CACHE[ck] = hit
+        cached = _BASE_ITEM_INFO_CACHE[ck]
+        if cached is not None:
+            return cached
+
+    if item_class in _DEFENCE_ARMOUR_PREFIX:
+        pfx = _DEFENCE_ARMOUR_PREFIX[item_class]
+        parts_def: list[str] = []
+        if armour:
+            parts_def.append("str")
+        if evasion:
+            parts_def.append("dex")
+        if energy_shield:
+            parts_def.append("int")
+        suffix_def = (
+            "_".join(parts_def)
+            if parts_def
+            else ("str" if pfx == "Shields" else "dex_int")
+        )
+        if pfx == "Shields" and suffix_def not in ("str", "str_dex", "str_int"):
+            suffix_def = "str"
+        return f"{pfx}_{suffix_def}", 3, 3
+
+    if item_class == "Waystones":
+        if waystone_tier is not None and waystone_tier <= 5:
+            return "Waystones_low_tier", 3, 3
+        if waystone_tier is not None and waystone_tier <= 10:
+            return "Waystones_mid_tier", 3, 3
+        return "Waystones_top_tier", 3, 3
+
+    if item_class in _ITEM_CLASS_DEFAULT_SLUG:
+        return _ITEM_CLASS_DEFAULT_SLUG[item_class]
+
+    return None, 3, 3
+
+
+def _load_mod_tier_index_for_slug(
+    db_path: str,
+    base_group_slug: str,
+) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
+    import json
+    import sqlite3
+
+    ck = (db_path, base_group_slug)
+    cached = _MOD_TIER_CACHE.get(ck)
+    if cached is not None:
+        return cached
+
+    single_map: dict[str, list[dict[str, Any]]] = {}
+    hybrid_rows: list[dict[str, Any]] = []
+    if not os.path.isfile(db_path):
+        _MOD_TIER_CACHE[ck] = (single_map, hybrid_rows)
+        return single_map, hybrid_rows
+
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = _connect_sqlite_ro(db_path)
+        rows = conn.execute(
+            "SELECT source_pool, affix_side, affix_name, display_tier, required_level, "
+            "mod_tags_json, stat_text "
+            "FROM mod_tiers "
+            "WHERE base_group_slug = ? AND affix_side IN ('prefix', 'suffix') "
+            "AND source_pool IN ('normal', 'desecrated', 'veiled', 'essence', 'perfect_essence')",
+            (base_group_slug,),
+        ).fetchall()
+    except (sqlite3.Error, OSError):
+        rows = []
+    finally:
+        if conn is not None:
+            conn.close()
+
+    for source_pool, affix_side, affix_name, display_tier, req_lvl, tags_raw, stat_text in rows:
+        if not stat_text:
+            continue
+        try:
+            tags_list = [str(t) for t in json.loads(tags_raw or "[]") if t]
+        except (ValueError, TypeError):
+            tags_list = []
+        lines = [ln.strip() for ln in str(stat_text).splitlines() if ln.strip()]
+        if not lines:
+            continue
+        if len(lines) == 1:
+            tmpl, bounds = _normalize_mod_template_and_bounds(lines[0])
+            single_map.setdefault(tmpl, []).append(
+                {
+                    "source_pool": str(source_pool),
+                    "affix_side": str(affix_side),
+                    "affix_name": str(affix_name) if affix_name else None,
+                    "display_tier": int(display_tier) if display_tier is not None else None,
+                    "required_level": int(req_lvl) if req_lvl is not None else None,
+                    "tags": tags_list,
+                    "bounds": bounds,
+                }
+            )
+        elif len(lines) == 2:
+            t1, b1 = _normalize_mod_template_and_bounds(lines[0])
+            t2, b2 = _normalize_mod_template_and_bounds(lines[1])
+            hybrid_rows.append(
+                {
+                    "source_pool": str(source_pool),
+                    "affix_side": str(affix_side),
+                    "affix_name": str(affix_name) if affix_name else None,
+                    "display_tier": int(display_tier) if display_tier is not None else None,
+                    "required_level": int(req_lvl) if req_lvl is not None else None,
+                    "tags": tags_list,
+                    "t1": t1,
+                    "b1": b1,
+                    "t2": t2,
+                    "b2": b2,
+                }
+            )
+
+    _MOD_TIER_CACHE[ck] = (single_map, hybrid_rows)
+    return single_map, hybrid_rows
+
+
+def _lookup_global_mod_tier_fallback(db_path: str, template: str) -> list[dict[str, Any]]:
+    import json
+    import sqlite3
+
+    ck = (db_path, template)
+    if ck in _GLOBAL_FALLBACK_CACHE:
+        return _GLOBAL_FALLBACK_CACHE[ck]
+
+    out: list[dict[str, Any]] = []
+    if not os.path.isfile(db_path) or not template:
+        _GLOBAL_FALLBACK_CACHE[ck] = out
+        return out
+
+    # Extract longest literal word chunk (>3 chars) for fast indexed SQLite prefilter
+    words = [w for w in template.replace("#", " ").replace("%", " ").split() if len(w) >= 4]
+    if not words:
+        _GLOBAL_FALLBACK_CACHE[ck] = out
+        return out
+    anchor_word = max(words, key=len)
+
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = _connect_sqlite_ro(db_path)
+        rows = conn.execute(
+            "SELECT DISTINCT source_pool, affix_side, affix_name, display_tier, required_level, "
+            "mod_tags_json, stat_text "
+            "FROM mod_tiers "
+            "WHERE source_pool = 'normal' AND affix_side IN ('prefix', 'suffix') "
+            "AND stat_text NOT LIKE '%' || char(10) || '%' "
+            "AND lower(stat_text) LIKE ? LIMIT 80",
+            (f"%{anchor_word}%",),
+        ).fetchall()
+    except (sqlite3.Error, OSError):
+        rows = []
+    finally:
+        if conn is not None:
+            conn.close()
+
+    for source_pool, affix_side, affix_name, display_tier, req_lvl, tags_raw, stat_text in rows:
+        tmpl, bounds = _normalize_mod_template_and_bounds(str(stat_text))
+        if tmpl != template:
+            continue
+        try:
+            tags_list = [str(t) for t in json.loads(tags_raw or "[]") if t]
+        except (ValueError, TypeError):
+            tags_list = []
+        out.append(
+            {
+                "source_pool": str(source_pool),
+                "affix_side": str(affix_side),
+                "affix_name": str(affix_name) if affix_name else None,
+                "display_tier": int(display_tier) if display_tier is not None else None,
+                "required_level": int(req_lvl) if req_lvl is not None else None,
+                "tags": tags_list,
+                "bounds": bounds,
+            }
+        )
+
+    _GLOBAL_FALLBACK_CACHE[ck] = out
+    return out
+
+
+def _bounds_fit_score(values: list[float], bounds: list[tuple[float, float]]) -> tuple[bool, float]:
+    """Return `(strictly_in_range, normalized_distance)` for matching rolled values to bounds."""
+    if not bounds:
+        return True, 0.0
+    if len(values) < len(bounds):
+        return False, 999.0
+    in_all = True
+    dist_sum = 0.0
+    for val, (lo, hi) in zip(values, bounds, strict=False):
+        if lo - 1e-6 <= val <= hi + 1e-6:
+            mid = (lo + hi) / 2.0
+            span = max(1.0, abs(hi - lo))
+            dist_sum += abs(val - mid) / (span * 100.0)
+        else:
+            in_all = False
+            gap = (lo - val) if val < lo else (val - hi)
+            scale = max(1.0, abs(hi), abs(lo))
+            dist_sum += 1.0 + (gap / scale)
+    return in_all, dist_sum
+
+
+def _pool_priority(source_pool: str, mod_domain: str) -> int:
+    if mod_domain == "desecrated":
+        if source_pool in ("desecrated", "veiled"):
+            return 0
+        if source_pool == "normal":
+            return 1
+        return 2
+    if source_pool == "normal":
+        return 0
+    if source_pool in ("essence", "perfect_essence"):
+        return 1
+    return 2
+
+
+def _pick_best_tier_candidate(
+    candidates: list[dict[str, Any]],
+    *,
+    values: list[float],
+    item_level: int | None,
+    mod_domain: str,
+    existing_side: str | None,
+    existing_tier: int | None,
+    preferred_side: str | None = None,
+) -> dict[str, Any] | None:
+    if not candidates:
+        return None
+
+    best_row: dict[str, Any] | None = None
+    best_key: tuple[Any, ...] | None = None
+    for row in candidates:
+        in_range, dist = _bounds_fit_score(values, row["bounds"])
+        req_lvl = row["required_level"]
+        ilvl_ok = (item_level is None) or (req_lvl is None) or (req_lvl <= item_level)
+        side_match = (existing_side is None) or (row["affix_side"] == existing_side)
+        tier_match = (existing_tier is None) or (row["display_tier"] == existing_tier)
+        pref_side_pen = 0 if (preferred_side is None or row["affix_side"] == preferred_side) else 1
+        pool_prio = _pool_priority(row["source_pool"], mod_domain)
+        tier_num = row["display_tier"] if row["display_tier"] is not None else 99
+
+        # Lower tuple is better
+        key = (
+            0 if side_match else 1,
+            0 if tier_match else 1,
+            0 if in_range else 1,
+            0 if ilvl_ok else 1,
+            pool_prio,
+            round(dist, 6),
+            pref_side_pen,
+            tier_num,
+        )
+        if best_key is None or key < best_key:
+            best_key = key
+            best_row = row
+    return best_row
+
+
+def _apply_tier_row_to_mod(
+    mod: dict[str, Any],
+    row: dict[str, Any],
+    bounds: list[tuple[float, float]],
+) -> None:
+    if mod.get("affix_side") is None and row.get("affix_side"):
+        mod["affix_side"] = row["affix_side"]
+    if mod.get("affix_name") is None and row.get("affix_name"):
+        mod["affix_name"] = row["affix_name"]
+    if mod.get("display_tier") is None and row.get("display_tier") is not None:
+        mod["display_tier"] = row["display_tier"]
+    if mod.get("required_level") is None and row.get("required_level") is not None:
+        mod["required_level"] = row["required_level"]
+    if not mod.get("tags") and row.get("tags"):
+        mod["tags"] = list(row["tags"])
+    if not mod.get("roll_ranges") and bounds:
+        mod["roll_ranges"] = [{"min": lo, "max": hi} for lo, hi in bounds]
+    if mod.get("tier_code") is None and mod.get("display_tier") is not None:
+        side = mod.get("affix_side")
+        if side == "prefix":
+            mod["tier_code"] = f"P{mod['display_tier']}"
+        elif side == "suffix":
+            mod["tier_code"] = f"S{mod['display_tier']}"
+    r_min, r_max, r_pct = _compute_roll_stats_from_ranges(
+        mod.get("values") or [],
+        mod.get("roll_ranges") or [],
+    )
+    mod["roll_min"] = r_min
+    mod["roll_max"] = r_max
+    mod["roll_percentile"] = r_pct
+
+
+def enrich_parsed_item_dict_with_mod_tiers(item_dict: dict[str, Any]) -> None:
+    """Enrich parsed item mods with SQLite `mod_tiers`, roll percentiles, open affixes & verdict.
+
+    Pure-stdlib implementation shared by both `_fast_trade.py` and `item_parser.py` for
+    guaranteed 100% parity and `<5 ms` latency. Never overwrites explicit `Ctrl+Alt+C` metadata.
+    """
+    from poe2brain.cli._fast_common import _fast_gamedata_db_path
+
+    mods: list[dict[str, Any]] = item_dict.get("mods") or []
+    # Compute roll_min/roll_max/roll_percentile for mods that already have inline roll_ranges
+    for m in mods:
+        if m.get("roll_ranges") and m.get("values"):
+            r_min, r_max, r_pct = _compute_roll_stats_from_ranges(m["values"], m["roll_ranges"])
+            m["roll_min"] = r_min
+            m["roll_max"] = r_max
+            m["roll_percentile"] = r_pct
+        if m.get("tier_code") is None and m.get("display_tier") is not None:
+            side = m.get("affix_side")
+            if side == "prefix":
+                m["tier_code"] = f"P{m['display_tier']}"
+            elif side == "suffix":
+                m["tier_code"] = f"S{m['display_tier']}"
+
+    rarity = str(item_dict.get("rarity") or "").lower()
+    identified = bool(item_dict.get("identified", True))
+    item_class = item_dict.get("item_class")
+    base_type = str(item_dict.get("base_type") or "")
+    item_level = item_dict.get("item_level")
+
+    if not identified or rarity not in ("normal", "magic", "rare"):
+        return
+    if item_class and (
+        item_class.endswith("Gems")
+        or item_class in ("Currency", "Stackable Currency", "StackableCurrency", "Divination Cards")
+    ):
+        return
+
+    db_path = _fast_gamedata_db_path()
+    base_slug, max_prefixes, max_suffixes = _lookup_base_item_meta_fast(
+        db_path,
+        base_type,
+        item_class,
+        item_dict.get("armour"),
+        item_dict.get("evasion"),
+        item_dict.get("energy_shield"),
+        item_dict.get("waystone_tier"),
+    )
+    if rarity == "magic":
+        max_prefixes = min(max_prefixes, 1)
+        max_suffixes = min(max_suffixes, 1)
+    elif rarity == "normal":
+        max_prefixes = 0
+        max_suffixes = 0
+
+    explicit_indices = [
+        idx
+        for idx, m in enumerate(mods)
+        if str(m.get("domain") or "") in _EXPLICIT_AFFIX_DOMAINS
+    ]
+
+    hybrid_group_of: dict[int, int] = {}
+    matched_indices: set[int] = set()
+
+    if base_slug and explicit_indices:
+        single_map, hybrid_rows = _load_mod_tier_index_for_slug(db_path, base_slug)
+        mod_templates: dict[int, str] = {}
+        for idx in explicit_indices:
+            tmpl, _ = _normalize_mod_template_and_bounds(str(mods[idx].get("raw_text") or ""))
+            mod_templates[idx] = tmpl
+
+        # Pass A: detect 2-line hybrid affixes (e.g. Hybrid Phys+Acc or Hybrid Evasion+ES)
+        if hybrid_rows and len(explicit_indices) >= 2:
+            hybrid_by_pair: dict[tuple[str, str], list[dict[str, Any]]] = {}
+            for hrow in hybrid_rows:
+                hybrid_by_pair.setdefault((hrow["t1"], hrow["t2"]), []).append(hrow)
+
+            next_hgroup = 1
+            for pos_a, idx_a in enumerate(explicit_indices):
+                if idx_a in matched_indices:
+                    continue
+                t_a = mod_templates[idx_a]
+                for idx_b in explicit_indices[pos_a + 1 :]:
+                    if idx_b in matched_indices:
+                        continue
+                    t_b = mod_templates[idx_b]
+                    h_cands = hybrid_by_pair.get((t_a, t_b))
+                    swapped = False
+                    if not h_cands:
+                        h_cands = hybrid_by_pair.get((t_b, t_a))
+                        swapped = bool(h_cands)
+                    if not h_cands:
+                        continue
+
+                    m1, m2 = (mods[idx_b], mods[idx_a]) if swapped else (mods[idx_a], mods[idx_b])
+                    v1 = m1.get("values") or []
+                    v2 = m2.get("values") or []
+
+                    # Check single-line in-range matches and their best display_tier
+                    s1_cands = single_map.get(mod_templates[idx_a], [])
+                    s2_cands = single_map.get(mod_templates[idx_b], [])
+                    vals_a = mods[idx_a].get("values") or []
+                    vals_b = mods[idx_b].get("values") or []
+                    s1_hits = [
+                        r for r in s1_cands if _bounds_fit_score(vals_a, r["bounds"])[0]
+                    ]
+                    s2_hits = [
+                        r for r in s2_cands if _bounds_fit_score(vals_b, r["bounds"])[0]
+                    ]
+                    s1_exact = bool(s1_hits)
+                    s2_exact = bool(s2_hits)
+                    best_single_tier = max(
+                        min((r["display_tier"] or 99 for r in s1_hits), default=99),
+                        min((r["display_tier"] or 99 for r in s2_hits), default=99),
+                    )
+
+                    best_h: dict[str, Any] | None = None
+                    best_h_key: tuple[Any, ...] | None = None
+                    for hr in h_cands:
+                        in1, d1 = _bounds_fit_score(v1, hr["b1"])
+                        in2, d2 = _bounds_fit_score(v2, hr["b2"])
+                        if not (in1 and in2) and (s1_exact and s2_exact):
+                            continue
+                        ilvl_ok = (
+                            item_level is None
+                            or hr["required_level"] is None
+                            or hr["required_level"] <= item_level
+                        )
+                        hk = (
+                            0 if (in1 and in2) else 1,
+                            0 if ilvl_ok else 1,
+                            _pool_priority(hr["source_pool"], str(m1.get("domain") or "explicit")),
+                            round(d1 + d2, 6),
+                            hr["display_tier"] if hr["display_tier"] is not None else 99,
+                        )
+                        if best_h_key is None or hk < best_h_key:
+                            best_h_key = hk
+                            best_h = hr
+
+                    if best_h is not None:
+                        in1, _ = _bounds_fit_score(v1, best_h["b1"])
+                        in2, _ = _bounds_fit_score(v2, best_h["b2"])
+                        h_tier = (
+                            best_h["display_tier"] if best_h["display_tier"] is not None else 99
+                        )
+                        better_than_single = (in1 and in2) and (h_tier + 2 <= best_single_tier)
+                        need_hybrid = (
+                            (not s1_exact or not s2_exact)
+                            or better_than_single
+                            or (len(explicit_indices) > max_prefixes + max_suffixes and in1 and in2)
+                        )
+                        if need_hybrid:
+                            _apply_tier_row_to_mod(m1, best_h, best_h["b1"])
+                            _apply_tier_row_to_mod(m2, best_h, best_h["b2"])
+                            hybrid_group_of[idx_a] = next_hgroup
+                            hybrid_group_of[idx_b] = next_hgroup
+                            next_hgroup += 1
+                            matched_indices.add(idx_a)
+                            matched_indices.add(idx_b)
+                            break
+
+        # Pass B: single-line mod_tiers matching for all remaining explicit-like mods
+        # Count already-assigned sides to guide ambiguous prefix/suffix ties (e.g. Rarity on Rings)
+        cur_p = 0
+        cur_s = 0
+        seen_hg: set[int] = set()
+        for idx in matched_indices:
+            hg = hybrid_group_of.get(idx)
+            if hg is not None:
+                if hg in seen_hg:
+                    continue
+                seen_hg.add(hg)
+            if mods[idx].get("affix_side") == "prefix":
+                cur_p += 1
+            elif mods[idx].get("affix_side") == "suffix":
+                cur_s += 1
+
+        # Match unambiguous mods first, then ambiguous (both prefix & suffix) mods
+        remaining = [idx for idx in explicit_indices if idx not in matched_indices]
+        ambiguous: list[int] = []
+        for idx in remaining:
+            m = mods[idx]
+            tmpl = mod_templates[idx]
+            cands = single_map.get(tmpl, [])
+            sides = {r["affix_side"] for r in cands}
+            if len(sides) > 1 and m.get("affix_side") is None:
+                ambiguous.append(idx)
+                continue
+            if not cands:
+                cands = _lookup_global_mod_tier_fallback(db_path, tmpl)
+            best = _pick_best_tier_candidate(
+                cands,
+                values=m.get("values") or [],
+                item_level=item_level,
+                mod_domain=str(m.get("domain") or "explicit"),
+                existing_side=m.get("affix_side"),
+                existing_tier=m.get("display_tier"),
+            )
+            if best is not None:
+                _apply_tier_row_to_mod(m, best, best["bounds"])
+                if m.get("affix_side") == "prefix":
+                    cur_p += 1
+                elif m.get("affix_side") == "suffix":
+                    cur_s += 1
+
+        for idx in ambiguous:
+            m = mods[idx]
+            tmpl = mod_templates[idx]
+            cands = single_map.get(tmpl, [])
+            pref_side = (
+                "prefix"
+                if cur_p < max_prefixes
+                else ("suffix" if cur_s < max_suffixes else None)
+            )
+            best = _pick_best_tier_candidate(
+                cands,
+                values=m.get("values") or [],
+                item_level=item_level,
+                mod_domain=str(m.get("domain") or "explicit"),
+                existing_side=m.get("affix_side"),
+                existing_tier=m.get("display_tier"),
+                preferred_side=pref_side,
+            )
+            if best is not None:
+                _apply_tier_row_to_mod(m, best, best["bounds"])
+                if m.get("affix_side") == "prefix":
+                    cur_p += 1
+                elif m.get("affix_side") == "suffix":
+                    cur_s += 1
+
+    # Count prefixes & suffixes (counting each 2-line hybrid group once + unrevealed desecrated)
+    raw_text = str(item_dict.get("raw_text") or "")
+    desec_p = 0
+    desec_s = 0
+    for ln in raw_text.splitlines():
+        s_ln = ln.strip()
+        if s_ln == "Desecrated Prefix":
+            desec_p += 1
+        elif s_ln == "Desecrated Suffix":
+            desec_s += 1
+
+    prefix_count = desec_p
+    suffix_count = desec_s
+    seen_hg_final: set[int] = set()
+    counted_affixes = desec_p + desec_s
+    for idx in explicit_indices:
+        hg = hybrid_group_of.get(idx)
+        if hg is not None:
+            if hg in seen_hg_final:
+                continue
+            seen_hg_final.add(hg)
+        counted_affixes += 1
+        side = mods[idx].get("affix_side")
+        if side == "prefix":
+            prefix_count += 1
+        elif side == "suffix":
+            suffix_count += 1
+
+    total_cap = max_prefixes + max_suffixes
+    if counted_affixes >= total_cap:
+        open_prefixes = 0
+        open_suffixes = 0
+    else:
+        open_prefixes = max(0, max_prefixes - prefix_count)
+        open_suffixes = max(0, max_suffixes - suffix_count)
+
+    item_dict["prefix_count"] = prefix_count
+    item_dict["suffix_count"] = suffix_count
+    item_dict["open_prefixes"] = open_prefixes
+    item_dict["open_suffixes"] = open_suffixes
+
+    # Evaluate Divine Orb reroll upside & single-item crafting verdict
+    corrupted = bool(item_dict.get("corrupted", False))
+    mirrored = bool(item_dict.get("mirrored", False))
+    sanctified = bool(item_dict.get("sanctified", False))
+    fractured = bool(item_dict.get("fractured", False))
+    can_craft = not corrupted and not mirrored and not sanctified
+
+    # Deduplicate hybrid pairs when counting high-tier affixes
+    affix_tiers: list[tuple[int, float | None, bool]] = []
+    seen_hg_verdict: set[int] = set()
+    for idx in explicit_indices:
+        hg = hybrid_group_of.get(idx)
+        if hg is not None:
+            if hg in seen_hg_verdict:
+                continue
+            seen_hg_verdict.add(hg)
+        m = mods[idx]
+        dt = m.get("display_tier")
+        if dt is not None:
+            r_min = m.get("roll_min")
+            r_max = m.get("roll_max")
+            scalable = (r_min is not None and r_max is not None and r_max > r_min)
+            affix_tiers.append((int(dt), m.get("roll_percentile"), scalable))
+
+    t1_t2 = [a for a in affix_tiers if a[0] <= 2]
+    t1_t3 = [a for a in affix_tiers if a[0] <= 3]
+    scalable_t1_t2 = [a for a in t1_t2 if a[2] and a[1] is not None]
+    low_roll_t1_t2 = [a for a in scalable_t1_t2 if a[1] is not None and a[1] < 40.0]
+    very_low_t1 = [a for a in scalable_t1_t2 if a[0] == 1 and a[1] is not None and a[1] <= 20.0]
+    avg_t1_t2_pct = (
+        sum(float(a[1]) for a in scalable_t1_t2 if a[1] is not None) / len(scalable_t1_t2)
+        if scalable_t1_t2
+        else None
+    )
+
+    divine_upside = False
+    if can_craft and rarity in ("magic", "rare") and len(t1_t2) >= 2:
+        if (len(low_roll_t1_t2) >= 2) or (
+            avg_t1_t2_pct is not None and len(scalable_t1_t2) >= 2 and avg_t1_t2_pct < 35.0
+        ) or (len(very_low_t1) >= 1 and len(t1_t2) >= 3):
+            divine_upside = True
+
+    item_dict["divine_reroll_upside"] = divine_upside
+
+    open_slots = open_prefixes + open_suffixes
+    if rarity == "normal":
+        verdict = "slam_or_craft" if (can_craft and (item_level or 0) >= 81) else "vendor"
+    elif divine_upside and len(t1_t2) >= 3:
+        verdict = "divine_candidate"
+    elif can_craft and open_slots > 0 and (
+        len(t1_t2) >= 2
+        or (len(t1_t2) >= 1 and fractured)
+        or (rarity == "magic" and len(t1_t2) >= 1)
+    ):
+        verdict = "slam_or_craft"
+    elif (
+        len(t1_t2) >= 3
+        or (len(t1_t2) >= 2 and len(t1_t3) >= 4)
+        or (fractured and len(t1_t2) >= 1)
+    ):
+        verdict = "keep_or_sell"
+    elif can_craft and open_slots >= 2 and len(t1_t2) >= 1:
+        verdict = "slam_or_craft"
+    else:
+        verdict = "vendor"
+
+    item_dict["craft_verdict"] = verdict
+
+
 def _lookup_base_item_status_fast(base_lower: str) -> tuple[bool, bool]:
     import sqlite3
 
@@ -1185,6 +1975,9 @@ def fast_parse_clipboard_item_dict(
                 "required_level": None,
                 "values": vals,
                 "roll_ranges": ranges,
+                "roll_min": None,
+                "roll_max": None,
+                "roll_percentile": None,
                 "tags": tags or [],
                 "unscalable": unscalable,
                 "bonded": is_bonded,
@@ -1491,7 +2284,7 @@ def fast_parse_clipboard_item_dict(
     if unidentified_tier is not None:
         identified = False
 
-    return {
+    item_dict: dict[str, Any] = {
         "raw_text": raw_text,
         "item_class": item_class,
         "rarity": rarity,
@@ -1532,10 +2325,18 @@ def fast_parse_clipboard_item_dict(
         "veiled_desecrated": veiled_desecrated,
         "granted_skills": granted_skills,
         "mods": mods,
+        "prefix_count": None,
+        "suffix_count": None,
+        "open_prefixes": None,
+        "open_suffixes": None,
+        "divine_reroll_upside": False,
+        "craft_verdict": None,
         "stale_base_warnings": stale_base_warnings,
         "unrecognized_mods": unrecognized_mods,
         "note": note,
     }
+    enrich_parsed_item_dict_with_mod_tiers(item_dict)
+    return item_dict
 
 
 def fast_parsed_item_dict_to_pob2_text(item: dict[str, Any]) -> str:

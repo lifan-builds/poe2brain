@@ -831,7 +831,7 @@ def pob_supports_cmd(
     json_output: JsonOpt = False,
     lang: BuildLangOpt = None,
 ) -> None:
-    """Rank compatible PoE2 0.5.5 Support Gems (Tier I-III + Lineage) with Mana/Spirit checks."""
+    """Rank compatible PoE2 Support Gems (Tier I-III + Lineage) with Mana/Spirit checks."""
 
     def _compute() -> dict[str, Any]:
         return execute_pob_supports(

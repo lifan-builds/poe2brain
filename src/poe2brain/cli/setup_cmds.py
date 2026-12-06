@@ -346,7 +346,7 @@ def sync_gamedata_cmd(
     out: Annotated[Path | None, typer.Option("--out", help="Output SQLite database path.")] = None,
     json_output: JsonOpt = False,
 ) -> None:
-    """Compile deterministic PoE2 0.5.5 SQLite + FTS5 gamedata database."""
+    """Compile deterministic PoE2 SQLite + FTS5 gamedata database."""
     def _compute() -> dict[str, Any]:
         from poe2brain.mcp.common import run_sync_gamedata
 

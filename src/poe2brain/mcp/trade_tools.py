@@ -225,7 +225,7 @@ def poe2_boss_ev(
     encounter: str | None = None,
     force_refresh: bool = False,
 ) -> dict[str, Any]:
-    """Compare live PoE2 0.5.5 Pinnacle Boss & Trial entry costs vs chase unique drops."""
+    """Compare live PoE2 Pinnacle Boss & Trial entry costs vs chase unique drops."""
 
     def _run() -> dict[str, Any]:
         econ = common.get_economy_service()
@@ -297,7 +297,7 @@ def poe2_farming_strategy(
     league: str = DEFAULT_LEAGUE,
     force_refresh: bool = False,
 ) -> dict[str, Any]:
-    """Rank Patch 0.5.5 league-start & endgame Atlas farming loops with live prices,
+    """Rank PoE2 league-start & endgame Atlas farming loops with live prices,
     Atlas Masters, Tablet/Waystone setups, and optional PoB2 build-fit scoring.
     """
     return common._safe_tool_call(
@@ -404,7 +404,7 @@ def poe2_scan_arbitrage(
     force_refresh: bool = False,
     open_browser: bool = False,
 ) -> dict[str, Any]:
-    """Scan PoE2 0.5.5 arbitrage plays or build a Gold ladder (unified budget '500'/'5d' + gold)."""
+    """Scan PoE2 arbitrage plays or build a Gold ladder (unified budget '500'/'5d' + gold)."""
     return common._safe_tool_call(
         lambda: execute_scan_arbitrage(
             budget=budget,

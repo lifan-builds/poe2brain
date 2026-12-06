@@ -221,7 +221,7 @@ def econ_bosses_cmd(
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
-    """Compare live PoE2 0.5.5 Pinnacle Boss & Trial entry costs against chase unique drops."""
+    """Compare live PoE2 Pinnacle Boss & Trial entry costs against chase unique drops."""
 
     def _compute() -> dict[str, Any]:
         econ = get_economy_service()
@@ -307,7 +307,7 @@ def econ_farming_cmd(
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
-    """Rank Patch 0.5.5 league-start & Atlas farming loops with live prices & optional PoB2 fit."""
+    """Rank PoE2 league-start & Atlas farming loops with live prices & optional PoB2 fit."""
 
     def _compute() -> dict[str, Any]:
         from poe2brain.mcp_server import execute_farming_strategy
@@ -334,7 +334,7 @@ def econ_farming_cmd(
             )
         table = Table(
             title=(
-                f"PoE2 0.5.5 Farming Strategies — {data['league']} "
+                f"PoE2 Farming Strategies — {data['league']} "
                 f"(stage={data['stage']} | focus={data['focus']} | 1 Div = {div_ex:.0f} ex)"
             )
         )
@@ -432,7 +432,7 @@ def econ_arbitrage_cmd(
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     json_output: JsonOpt = False,
 ) -> None:
-    """Scan PoE2 0.5.5 conversions/spreads or build a Gold-disciplined compounding ladder."""
+    """Scan PoE2 conversions/spreads or build a Gold-disciplined compounding ladder."""
 
     def _compute() -> dict[str, Any]:
         return execute_scan_arbitrage(
@@ -1163,6 +1163,19 @@ def trade_link_cmd(
         if count_group:
             parsed_cg = [_json.loads(raw_cg) for raw_cg in count_group]
 
+        # Allow `--want "fire res >= 30"` as an ergonomic stat-filter alias when `--have`
+        # is not passed (while preserving `--want <item> --have <currency>` for bulk exchange).
+        eff_stats: list[str] | None = list(stat) if stat else None
+        eff_exchange_want: list[str] | None = want
+        if want and not have and min_stock is None:
+            looks_like_stat = any(
+                any(op in w for op in (">=", "<=", ">", "<", "=", ":"))
+                for w in want
+            )
+            if looks_like_stat:
+                eff_stats = [*(eff_stats or []), *want]
+                eff_exchange_want = None
+
         data = execute_trade_link(
             preset=preset,
             league=league,
@@ -1177,7 +1190,7 @@ def trade_link_cmd(
             min_ilvl=min_ilvl,
             max_ilvl=max_ilvl,
             min_quality=min_quality,
-            stats=stat,
+            stats=eff_stats,
             any_stats=any_stat,
             min_any_match=min_any,
             max_any_match=max_any,
@@ -1219,7 +1232,7 @@ def trade_link_cmd(
             max_gold_fee=max_gold_fee,
             indexed=indexed,
             collapse_by_account=collapse,
-            exchange_want=want,
+            exchange_want=eff_exchange_want,
             exchange_have=have,
             min_stock=min_stock,
             list_presets=list_presets,

@@ -535,9 +535,9 @@ def resolve_live_crafting_prices(
     offline_only: bool = False,
 ) -> tuple[dict[str, float] | None, str]:
     if get_game_realm() == GameRealm.CN:
-        return None, "offline_reference_0.5.5_not_tencent_prices"
+        return None, "offline_reference_not_tencent_prices"
     if offline_only:
-        return None, "fallback_reference_0.5.5"
+        return None, "fallback_reference"
     try:
         econ = get_economy_service()
         bulk = econ.get_bulk_crafting_prices(league)
@@ -559,7 +559,7 @@ def resolve_live_crafting_prices(
 
         if not isinstance(exc, (httpx.HTTPError, OSError)):
             raise
-    return None, "fallback_reference_0.5.5"
+    return None, "fallback_reference"
 
 
 def format_domain_error(
@@ -614,7 +614,7 @@ def format_domain_error(
             "lever_name": getattr(exc, "lever_name", None),
             "patch_note": getattr(exc, "patch_note", None),
             "hint": (
-                "Use active Patch 0.5.5 crafting levers: Greater/Perfect Basic Orbs, "
+                "Use active PoE2 crafting levers: Greater/Perfect Basic Orbs, "
                 "Lesser/Normal/Greater Essences (Magic->Rare), Sinistral/Dextral Crystallisation + "
                 "Perfect Essence or Verisium Alloy (Rare->Rare), Omen of Whittling, "
                 "Fracturing Orb, or Ancient Bone Desecration + Omen of Light."
@@ -639,7 +639,7 @@ def format_domain_error(
             if ("poe.ninja" in msg_low or "overview" in msg_low)
             else (
                 "Run 'poe2 wiki ascendancy' / poe2_inspect_ascendancy() with no arguments to list "
-                "all 8 playable PoE2 Patch 0.5.5 classes and 23 Ascendancies."
+                "all playable PoE2 classes and Ascendancies."
             )
         )
         payload = {

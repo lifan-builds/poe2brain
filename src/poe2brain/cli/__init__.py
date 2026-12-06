@@ -557,7 +557,7 @@ def _build_typer_app() -> Any:
         name="poe2",
         cls=_PoE2CliGroup,
         help=(
-            "poe2brain — Path of Exile 2 (0.5.5 / Forbidden Rites) intelligence CLI.\n\n"
+            "poe2brain — Path of Exile 2 intelligence CLI.\n\n"
             "Universal --json output flags (accepted on any command): "
             "--compact | --fields <dot.paths> | --json-out <file> | --max-bytes <N> | --full "
             "(env: POE2BRAIN_MAX_JSON_BYTES)."
@@ -572,7 +572,7 @@ def _build_typer_app() -> Any:
             "poe2brain.cli.wiki_cmds",
             "wiki_app",
             (
-                "Pillar 1: Grounded PoE2 0.5.5 gamedata, mechanics, gems, bases, "
+                "Pillar 1: Grounded PoE2 gamedata, mechanics, gems, bases, "
                 "tablets, relics, & regex."
             ),
         ),
@@ -598,7 +598,7 @@ def _build_typer_app() -> Any:
             "craft",
             "poe2brain.cli.craft_cmds",
             "craft_app",
-            "Pillar 4: Patch 0.5.5 crafting odds, Bellman MDP planner, omens, & craft profit.",
+            "Pillar 4: PoE2 crafting odds, Bellman MDP planner, omens, & craft profit.",
         ),
         (
             "ninja",

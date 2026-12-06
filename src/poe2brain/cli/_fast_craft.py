@@ -19,7 +19,6 @@ from typing import Any
 
 _LARGE_PAYLOAD_THRESHOLD_BYTES = 16_384
 _DEFAULT_LEAGUE_FALLBACK = "Forbidden Rites"
-_DEFAULT_PATCH_FALLBACK = "0.5.5"
 
 _LANGUAGE_ALIASES: dict[str, str] = {
     "en": "en",
@@ -66,7 +65,7 @@ _LEVER_ALIASES: dict[str, str] = {
 }
 
 _REMOVED_LEVER_HINT = (
-    "Use active Patch 0.5.5 crafting levers: Greater/Perfect Basic Orbs, "
+    "Use active PoE2 crafting levers: Greater/Perfect Basic Orbs, "
     "Lesser/Normal/Greater Essences (Magic->Rare), Sinistral/Dextral Crystallisation + "
     "Perfect Essence or Verisium Alloy (Rare->Rare), Omen of Whittling, "
     "Fracturing Orb, or Ancient Bone Desecration + Omen of Light."
@@ -94,7 +93,24 @@ def _fast_bundled_data_dir() -> str:
 
 
 def _fast_patch() -> str:
-    return os.environ.get("POE2BRAIN_PATCH", "").strip() or _DEFAULT_PATCH_FALLBACK
+    override = os.environ.get("POE2BRAIN_PATCH", "").strip()
+    if override:
+        return override
+    db_path = _fast_gamedata_db_path()
+    if os.path.isfile(db_path):
+        import sqlite3
+
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            try:
+                row = con.execute("SELECT value FROM meta WHERE key = 'patch'").fetchone()
+                if row and row[0]:
+                    return str(row[0]).strip()
+            finally:
+                con.close()
+        except (sqlite3.Error, OSError):
+            pass
+    return "unknown"
 
 
 def _fast_default_league() -> str:
@@ -137,9 +153,14 @@ def _fast_preferred_lang() -> str:
 
 def _fast_gamedata_db_path() -> str:
     data_dir = _fast_bundled_data_dir()
-    exact = os.path.join(data_dir, f"poe2_{_fast_patch()}.sqlite")
-    if os.path.isfile(exact):
-        return exact
+    unversioned = os.path.join(data_dir, "poe2.sqlite")
+    if os.path.isfile(unversioned):
+        return unversioned
+    env_patch = os.environ.get("POE2BRAIN_PATCH", "").strip()
+    if env_patch:
+        exact = os.path.join(data_dir, f"poe2_{env_patch}.sqlite")
+        if os.path.isfile(exact):
+            return exact
     try:
         names = [
             n
@@ -149,9 +170,9 @@ def _fast_gamedata_db_path() -> str:
             and os.path.isfile(os.path.join(data_dir, n))
         ]
     except OSError:
-        return exact
+        return unversioned
     if not names:
-        return exact
+        return unversioned
 
     def _ver_key(name: str) -> tuple[int, tuple[int, ...], str]:
         mid = name[5:-7]
@@ -379,7 +400,7 @@ def _emit_domain_error(
             "error_type": err_type,
             "hint": (
                 "Run 'poe2 wiki ascendancy' / poe2_inspect_ascendancy() with no arguments to list "
-                "all 8 playable PoE2 Patch 0.5.5 classes and 23 Ascendancies."
+                "all playable PoE2 classes and Ascendancies."
             ),
         }
     elif "http" in err_type.lower() or "timeout" in err_type.lower():
@@ -827,11 +848,21 @@ def _sql_is_tag_eligible(mod: dict[str, Any], effective_tags: set[str]) -> bool:
             and "no_lightning_spell_mods" in effective_tags
         ):
             return False
+        if "chaos" in mtags and "caster" in mtags and "no_chaos_spell_mods" in effective_tags:
+            return False
+        if (
+            "physical" in mtags
+            and "caster" in mtags
+            and "no_physical_spell_mods" in effective_tags
+        ):
+            return False
         return True
     for tag, weight in sw:
         if tag in effective_tags:
+            if tag == "default":
+                return weight > 0 or mod["weight"] > 0
             return weight > 0
-    return mod["weight"] > 0
+    return True
 
 
 def _sql_eligible_pool(
@@ -842,6 +873,7 @@ def _sql_eligible_pool(
     source_pool: str,
     side_constraint: str | None,
     min_mod_level: int,
+    blocked_families: frozenset[str] = frozenset(),
 ) -> list[tuple[dict[str, Any], int]]:
     if source_pool == "desecrated_combined":
         pool_set = ("normal", "desecrated")
@@ -861,6 +893,8 @@ def _sql_eligible_pool(
         if side_constraint is not None and side != side_constraint:
             continue
         if m["required_level"] > ilvl or m["weight"] <= 0:
+            continue
+        if blocked_families and any(f in blocked_families for f in m["families"]):
             continue
         if not _sql_is_tag_eligible(m, eff_tags):
             continue
@@ -882,6 +916,192 @@ def _sql_eligible_pool(
             best_req = max(m["required_level"] for m, _ in entries)
             filtered.extend((m, w) for m, w in entries if m["required_level"] == best_req)
     return filtered
+
+
+def _sql_confidence_tries(
+    hit_probability: float,
+    step_cost_exalted: float | None = None,
+) -> dict[str, Any]:
+    import math
+
+    p = float(hit_probability)
+    if p <= 0.0:
+        return {
+            "tries_mean": None,
+            "tries_63": None,
+            "tries_80": None,
+            "tries_90": None,
+            "cost_63_ex": None,
+            "cost_80_ex": None,
+            "cost_90_ex": None,
+        }
+    if p >= 1.0:
+        t63 = t80 = t90 = 1
+        t_mean = 1.0
+    else:
+        log_q = math.log1p(-p)
+        t_mean = round(1.0 / p, 3)
+        t63 = max(1, int(math.ceil(math.log(1.0 - 0.63212) / log_q)))
+        t80 = max(1, int(math.ceil(math.log(0.20) / log_q)))
+        t90 = max(1, int(math.ceil(math.log(0.10) / log_q)))
+
+    return {
+        "tries_mean": t_mean,
+        "tries_63": t63,
+        "tries_80": t80,
+        "tries_90": t90,
+        "cost_63_ex": round(step_cost_exalted * t63, 3) if step_cost_exalted is not None else None,
+        "cost_80_ex": round(step_cost_exalted * t80, 3) if step_cost_exalted is not None else None,
+        "cost_90_ex": round(step_cost_exalted * t90, 3) if step_cost_exalted is not None else None,
+    }
+
+
+def _sql_simulate_odds_trials(
+    hit_probability: float,
+    step_cost_exalted: float | None,
+    n_trials: int,
+    *,
+    seed: int = 42,
+) -> dict[str, Any]:
+    import math
+    import random
+
+    if n_trials < 1:
+        raise ValueError(f"--simulate must be >= 1, got {n_trials}")
+    p = float(hit_probability)
+    if p <= 0.0:
+        return {
+            "sim_trials": n_trials,
+            "sim_mean_tries": None,
+            "sim_p50_tries": None,
+            "sim_p80_tries": None,
+            "sim_p90_tries": None,
+            "sim_mean_cost_ex": None,
+            "sim_p80_cost_ex": None,
+        }
+    if p >= 1.0:
+        c1 = round(step_cost_exalted, 3) if step_cost_exalted is not None else None
+        return {
+            "sim_trials": n_trials,
+            "sim_mean_tries": 1.0,
+            "sim_p50_tries": 1,
+            "sim_p80_tries": 1,
+            "sim_p90_tries": 1,
+            "sim_mean_cost_ex": c1,
+            "sim_p80_cost_ex": c1,
+        }
+
+    rng = random.Random(seed)
+    log_q = math.log1p(-p)
+    samples: list[int] = []
+    total_tries = 0
+    for _ in range(n_trials):
+        u = rng.random()
+        if u < 1e-15:
+            u = 1e-15
+        tries = 1 + int(math.floor(math.log(u) / log_q))
+        samples.append(tries)
+        total_tries += tries
+
+    samples.sort()
+
+    def _q(prob: float) -> int:
+        idx = min(n_trials - 1, max(0, int(math.ceil(prob * n_trials)) - 1))
+        return samples[idx]
+
+    mean_tries_raw = total_tries / n_trials
+    p50 = _q(0.50)
+    p80 = _q(0.80)
+    p90 = _q(0.90)
+    return {
+        "sim_trials": n_trials,
+        "sim_mean_tries": round(mean_tries_raw, 3),
+        "sim_p50_tries": p50,
+        "sim_p80_tries": p80,
+        "sim_p90_tries": p90,
+        "sim_mean_cost_ex": (
+            round(step_cost_exalted * mean_tries_raw, 3)
+            if step_cost_exalted is not None
+            else None
+        ),
+        "sim_p80_cost_ex": (
+            round(step_cost_exalted * p80, 3) if step_cost_exalted is not None else None
+        ),
+    }
+
+
+def _sql_single_draw_hit_prob(
+    eligible: list[tuple[dict[str, Any], int]],
+    target_mod_ids: set[str],
+    *,
+    side_split: bool = False,
+) -> float:
+    if not eligible:
+        return 0.0
+    if not side_split:
+        tot_w = sum(w for _, w in eligible if w > 0)
+        if tot_w <= 0:
+            return 0.0
+        hit_w = sum(w for m, w in eligible if w > 0 and m["mod_id"] in target_mod_ids)
+        return hit_w / tot_w
+
+    w_p = h_p = w_s = h_s = 0
+    for m, w in eligible:
+        if w <= 0:
+            continue
+        is_hit = m["mod_id"] in target_mod_ids
+        if m["affix_side"] == "prefix":
+            w_p += w
+            if is_hit:
+                h_p += w
+        elif m["affix_side"] == "suffix":
+            w_s += w
+            if is_hit:
+                h_s += w
+    if w_p > 0 and w_s > 0:
+        return 0.5 * (h_p / w_p) + 0.5 * (h_s / w_s)
+    if w_p > 0:
+        return h_p / w_p
+    if w_s > 0:
+        return h_s / w_s
+    return 0.0
+
+
+def _sql_build_block_summary(
+    *,
+    blocked_groups: list[str],
+    eval_dicts: list[dict[str, Any]],
+    unblocked_eval_dicts: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    primary = eval_dicts[0] if eval_dicts else {}
+    blocked_p = float(primary.get("hit_probability") or 0.0)
+    if not blocked_groups or not unblocked_eval_dicts:
+        return {
+            "blocked_groups": list(blocked_groups),
+            "blocked_weight": 0,
+            "unblocked_hit_probability": round(blocked_p, 6),
+            "blocked_hit_probability": round(blocked_p, 6),
+            "probability_gain_pct": 0.0,
+        }
+    primary_lid = primary.get("lever_id")
+    base_ev = next(
+        (e for e in unblocked_eval_dicts if e.get("lever_id") == primary_lid),
+        unblocked_eval_dicts[0],
+    )
+    unblocked_p = float(base_ev.get("hit_probability") or 0.0)
+    unblocked_w = int(base_ev.get("eligible_pool_weight") or 0)
+    blocked_w = int(primary.get("eligible_pool_weight") or 0)
+    removed_w = max(0, unblocked_w - blocked_w) if eval_dicts else 0
+    gain_pct = (
+        round(((blocked_p - unblocked_p) / unblocked_p) * 100.0, 2) if unblocked_p > 0.0 else 0.0
+    )
+    return {
+        "blocked_groups": list(blocked_groups),
+        "blocked_weight": removed_w,
+        "unblocked_hit_probability": round(unblocked_p, 6),
+        "blocked_hit_probability": round(blocked_p, 6),
+        "probability_gain_pct": gain_pct,
+    }
 
 
 def _sql_exact_three_choice_unveil_prob(
@@ -939,6 +1159,8 @@ def _sql_eval_alchemy_hit_prob(
     target_mod_ids: set[str],
     max_p: int,
     max_s: int,
+    *,
+    side_split: bool = False,
 ) -> tuple[float, int, int]:
     tw = sum(w for _, w in elig_all)
     hw = sum(w for m, w in elig_all if m["mod_id"] in target_mod_ids)
@@ -984,14 +1206,24 @@ def _sql_eval_alchemy_hit_prob(
             if denom <= 0.0:
                 nxt_dp[(pu, su)] = nxt_dp.get((pu, su), 0.0) + prob_miss_so_far
                 continue
-            if rem_mp > 0.0:
-                nxt_dp[(pu + 1, su)] = nxt_dp.get((pu + 1, su), 0.0) + prob_miss_so_far * (
-                    rem_mp / denom
-                )
-            if rem_ms > 0.0:
-                nxt_dp[(pu, su + 1)] = nxt_dp.get((pu, su + 1), 0.0) + prob_miss_so_far * (
-                    rem_ms / denom
-                )
+            if side_split and rem_wp > 0.0 and rem_ws > 0.0:
+                if rem_mp > 0.0:
+                    nxt_dp[(pu + 1, su)] = nxt_dp.get(
+                        (pu + 1, su), 0.0
+                    ) + prob_miss_so_far * 0.5 * (rem_mp / rem_wp)
+                if rem_ms > 0.0:
+                    nxt_dp[(pu, su + 1)] = nxt_dp.get(
+                        (pu, su + 1), 0.0
+                    ) + prob_miss_so_far * 0.5 * (rem_ms / rem_ws)
+            else:
+                if rem_mp > 0.0:
+                    nxt_dp[(pu + 1, su)] = nxt_dp.get((pu + 1, su), 0.0) + prob_miss_so_far * (
+                        rem_mp / denom
+                    )
+                if rem_ms > 0.0:
+                    nxt_dp[(pu, su + 1)] = nxt_dp.get((pu, su + 1), 0.0) + prob_miss_so_far * (
+                        rem_ms / denom
+                    )
         dp = nxt_dp
     return max(0.0, min(1.0, 1.0 - sum(dp.values()))), tw, hw
 
@@ -1261,6 +1493,169 @@ def _try_sql_sweetspot(
         conn.close()
 
 
+def _try_sql_mods(
+    *,
+    base: str,
+    ilvl: int,
+    side: str | None,
+    tag: str | None,
+    min_tier: int | None,
+    source_pool: str,
+) -> dict[str, Any] | None:
+    """Zero-Pydantic SQLite exact implementation of `list_mod_pool` (<30 ms)."""
+    if not base.isascii():
+        return None
+
+    side_norm: str | None = None
+    if side is not None and side.strip():
+        s_low = side.strip().lower()
+        if s_low in ("prefix", "prefixes", "p"):
+            side_norm = "prefix"
+        elif s_low in ("suffix", "suffixes", "s"):
+            side_norm = "suffix"
+        else:
+            raise ValueError(f"Unsupported affix side {side!r} (expected 'prefix' or 'suffix').")
+
+    if min_tier is not None and min_tier < 1:
+        raise ValueError(f"min_tier must be >= 1, got {min_tier}")
+
+    pool_norm = source_pool.strip().lower()
+    if pool_norm not in ("normal", "desecrated", "all"):
+        raise ValueError(
+            f"Unsupported source_pool {source_pool!r} (expected 'normal', 'desecrated', or 'all')."
+        )
+
+    tag_norm = tag.strip().lower() if (tag is not None and tag.strip()) else None
+
+    import sqlite3
+
+    db_path = _fast_gamedata_db_path()
+    if not os.path.isfile(db_path):
+        return None
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        base_entry = _sql_resolve_base(conn, base)
+        all_mods = _sql_load_mod_tiers(conn, base_entry["poe2db_slug"])
+        eff_tags = set(base_entry["tags"])
+        eff_tags.add("default")
+        pools_to_scan = ("normal", "desecrated") if pool_norm == "all" else (pool_norm,)
+
+        eligible_all: list[dict[str, Any]] = []
+        for m in all_mods:
+            if m["source_pool"] not in pools_to_scan:
+                continue
+            if m["affix_side"] not in ("prefix", "suffix"):
+                continue
+            if m["required_level"] > ilvl or m["weight"] <= 0:
+                continue
+            if not _sql_is_tag_eligible(m, eff_tags):
+                continue
+            eligible_all.append(m)
+
+        total_prefix_weight = sum(m["weight"] for m in eligible_all if m["affix_side"] == "prefix")
+        total_suffix_weight = sum(m["weight"] for m in eligible_all if m["affix_side"] == "suffix")
+        total_weight = total_prefix_weight + total_suffix_weight
+
+        def _build_side_groups(target_side: str, side_total: int) -> list[dict[str, Any]]:
+            if side_norm is not None and side_norm != target_side:
+                return []
+            grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+            for m in eligible_all:
+                if m["affix_side"] != target_side:
+                    continue
+                if tag_norm is not None and tag_norm not in {t.lower() for t in m["mod_tags"]}:
+                    continue
+                if min_tier is not None and m["display_tier"] > min_tier:
+                    continue
+                grouped.setdefault((m["family_id"], m["mod_type"]), []).append(m)
+
+            families_out: list[dict[str, Any]] = []
+            for (fam_id, mod_type), entries in grouped.items():
+                entries.sort(key=lambda e: (e["display_tier"], e["required_level"], e["mod_id"]))
+                fam_weight = sum(e["weight"] for e in entries)
+                fam_tags: list[str] = []
+                seen_tags: set[str] = set()
+                tiers_out: list[dict[str, Any]] = []
+                for e in entries:
+                    for tg in e["mod_tags"]:
+                        if tg not in seen_tags:
+                            seen_tags.add(tg)
+                            fam_tags.append(tg)
+                    tiers_out.append(
+                        {
+                            "mod_id": e["mod_id"],
+                            "display_tier": e["display_tier"],
+                            "mod_name": e["affix_name"],
+                            "stat_text": e["stat_text"],
+                            "min_ilvl": e["required_level"],
+                            "weight": e["weight"],
+                            "side_share_pct": (
+                                round((e["weight"] / side_total) * 100.0, 4)
+                                if side_total > 0
+                                else 0.0
+                            ),
+                            "pool_share_pct": (
+                                round((e["weight"] / total_weight) * 100.0, 4)
+                                if total_weight > 0
+                                else 0.0
+                            ),
+                            "tags": list(e["mod_tags"]),
+                        }
+                    )
+                families_out.append(
+                    {
+                        "family_id": fam_id,
+                        "mod_type": mod_type,
+                        "affix_side": target_side,
+                        "stat_template": (
+                            tiers_out[0]["stat_text"].splitlines()[0] if tiers_out else ""
+                        ),
+                        "tier_count": len(tiers_out),
+                        "family_weight": fam_weight,
+                        "side_share_pct": (
+                            round((fam_weight / side_total) * 100.0, 4) if side_total > 0 else 0.0
+                        ),
+                        "pool_share_pct": (
+                            round((fam_weight / total_weight) * 100.0, 4)
+                            if total_weight > 0
+                            else 0.0
+                        ),
+                        "tags": fam_tags,
+                        "tiers": tiers_out,
+                    }
+                )
+            families_out.sort(key=lambda f: (-f["family_weight"], f["family_id"], f["mod_type"]))
+            return families_out
+
+        prefixes = _build_side_groups("prefix", total_prefix_weight)
+        suffixes = _build_side_groups("suffix", total_suffix_weight)
+        prefix_tier_count = sum(f["tier_count"] for f in prefixes)
+        suffix_tier_count = sum(f["tier_count"] for f in suffixes)
+
+        return {
+            "base_type": base_entry["name"],
+            "base_group_slug": base_entry["poe2db_slug"],
+            "item_class": base_entry["item_class"],
+            "ilvl": ilvl,
+            "source_pool": pool_norm,
+            "side_filter": side_norm,
+            "tag_filter": tag_norm,
+            "min_tier_filter": min_tier,
+            "total_prefix_weight": total_prefix_weight,
+            "total_suffix_weight": total_suffix_weight,
+            "total_weight": total_weight,
+            "prefix_family_count": len(prefixes),
+            "suffix_family_count": len(suffixes),
+            "prefix_tier_count": prefix_tier_count,
+            "suffix_tier_count": suffix_tier_count,
+            "total_tier_count": prefix_tier_count + suffix_tier_count,
+            "prefixes": prefixes,
+            "suffixes": suffixes,
+        }
+    finally:
+        conn.close()
+
+
 def _try_sql_odds(
     *,
     base: str,
@@ -1268,11 +1663,17 @@ def _try_sql_odds(
     lever: str | None,
     targets: list[str],
     omens: list[str],
+    blocks: list[str],
+    side_split: bool,
+    simulate: int | None,
     protect_existing: bool,
     league: str,
     offline_prices: bool,
+    sim_seed: int = 42,
 ) -> dict[str, Any] | None:
     """Zero-Pydantic SQLite exact implementation for clean-base offline `craft odds` (<35 ms)."""
+    if simulate is not None and simulate < 1:
+        raise ValueError(f"--simulate must be >= 1, got {simulate}")
     realm = _fast_game_realm()
     if not (offline_prices or realm == "cn"):
         return None
@@ -1282,6 +1683,7 @@ def _try_sql_odds(
         base.isascii()
         and (lever is None or lever.isascii())
         and all(t.isascii() for t in targets)
+        and all(b.isascii() for b in blocks)
     ):
         return None
 
@@ -1316,6 +1718,21 @@ def _try_sql_odds(
                 return None
             specs.append(sp)
 
+        blocked_groups: list[str] = []
+        seen_bg: set[str] = set()
+        blocked_fams_set: set[str] = set()
+        for b in blocks:
+            bsp = _sql_resolve_target(all_mods, base_entry["poe2db_slug"], b, ilvl)
+            if bsp is None:
+                return None
+            if bsp["family_id"] not in seen_bg:
+                seen_bg.add(bsp["family_id"])
+                blocked_groups.append(bsp["family_id"])
+            blocked_fams_set.add(bsp["family_id"])
+            for entry in bsp["matching_entries"]:
+                blocked_fams_set.update(entry["families"])
+        blocked_fams = frozenset(blocked_fams_set)
+
         target_ids: set[str] = set()
         for sp in specs:
             target_ids.update(sp["matching_mod_ids"])
@@ -1323,9 +1740,9 @@ def _try_sql_odds(
         ref_prices = _sql_load_ref_prices(conn)
         base_tags = set(base_entry["tags"])
         price_source = (
-            "offline_reference_0.5.5_not_tencent_prices"
+            "offline_reference_not_tencent_prices"
             if realm == "cn"
-            else "fallback_reference_0.5.5"
+            else "fallback_reference"
         )
         quote_league = None if realm == "cn" else league
 
@@ -1362,80 +1779,126 @@ def _try_sql_odds(
                 assumed_rarity = "rare"
             cand_levers = [(lv_entry, ())]
 
-        eval_dicts: list[dict[str, Any]] = []
-        for lv, _ in cand_levers:
-            lv_name = lv["name"]
-            step_cost = ref_prices.get(lv["lever_id"]) or ref_prices.get(_norm_key(lv_name))
-            if step_cost is None or step_cost <= 0:
-                if lever is not None:
-                    raise ValueError(
-                        f"Missing positive market price for {lv_name!r} (+ []); "
-                        "refusing to price unknown currencies at 0."
+        def _eval_cand_list(
+            fams_to_block: frozenset[str],
+            *,
+            run_sim: int | None,
+        ) -> list[dict[str, Any]]:
+            out_evals: list[dict[str, Any]] = []
+            for lv, _ in cand_levers:
+                lv_name = lv["name"]
+                step_cost = ref_prices.get(lv["lever_id"]) or ref_prices.get(_norm_key(lv_name))
+                if step_cost is None or step_cost <= 0:
+                    if lever is not None:
+                        raise ValueError(
+                            f"Missing positive market price for {lv_name!r} (+ []); "
+                            "refusing to price unknown currencies at 0."
+                        )
+                    continue
+
+                if "Alchemy" in lv_name:
+                    elig = _sql_eligible_pool(
+                        all_mods,
+                        base_tags,
+                        ilvl=ilvl,
+                        source_pool="normal",
+                        side_constraint=None,
+                        min_mod_level=1,
+                        blocked_families=fams_to_block,
                     )
-                continue
+                    p_hit, tot_w, hit_w = _sql_eval_alchemy_hit_prob(
+                        elig,
+                        target_ids,
+                        base_entry["max_prefixes"],
+                        base_entry["max_suffixes"],
+                        side_split=side_split,
+                    )
+                    note = "4-mod Rare opener"
+                    if side_split:
+                        note += ", side_split=50/50"
+                else:
+                    floor = lv["min_mod_level_floor"] or 1
+                    elig = _sql_eligible_pool(
+                        all_mods,
+                        base_tags,
+                        ilvl=ilvl,
+                        source_pool="normal",
+                        side_constraint=None,
+                        min_mod_level=floor,
+                        blocked_families=fams_to_block,
+                    )
+                    tot_w = sum(w for _, w in elig)
+                    hit_w = sum(w for m, w in elig if m["mod_id"] in target_ids)
+                    p_hit = _sql_single_draw_hit_prob(elig, target_ids, side_split=side_split)
+                    note_parts = [f"floor={floor}"]
+                    has_both = (
+                        any(m["affix_side"] == "prefix" for m, w in elig if w > 0)
+                        and any(m["affix_side"] == "suffix" for m, w in elig if w > 0)
+                    )
+                    if side_split and has_both:
+                        note_parts.append("side_split=50/50")
+                    note = ", ".join(note_parts)
 
-            if "Alchemy" in lv_name:
-                elig = _sql_eligible_pool(
-                    all_mods,
-                    base_tags,
-                    ilvl=ilvl,
-                    source_pool="normal",
-                    side_constraint=None,
-                    min_mod_level=1,
-                )
-                p_hit, tot_w, hit_w = _sql_eval_alchemy_hit_prob(
-                    elig,
-                    target_ids,
-                    base_entry["max_prefixes"],
-                    base_entry["max_suffixes"],
-                )
-                note = "4-mod Rare opener"
-            else:
-                floor = lv["min_mod_level_floor"] or 1
-                elig = _sql_eligible_pool(
-                    all_mods,
-                    base_tags,
-                    ilvl=ilvl,
-                    source_pool="normal",
-                    side_constraint=None,
-                    min_mod_level=floor,
-                )
-                tot_w = sum(w for _, w in elig)
-                hit_w = sum(w for m, w in elig if m["mod_id"] in target_ids)
-                p_hit = (hit_w / tot_w) if tot_w > 0 else 0.0
-                note = f"floor={floor}"
+                if lever is None and p_hit <= 0.0:
+                    continue
 
-            if lever is None and p_hit <= 0.0:
-                continue
+                exp_att = (1.0 / p_hit) if p_hit > 0.0 else None
+                exp_cost = (step_cost * exp_att) if exp_att is not None else None
+                ci = _sql_confidence_tries(p_hit, step_cost)
+                sim_d = (
+                    _sql_simulate_odds_trials(p_hit, step_cost, run_sim, seed=sim_seed)
+                    if run_sim is not None
+                    else {
+                        "sim_trials": None,
+                        "sim_mean_tries": None,
+                        "sim_p50_tries": None,
+                        "sim_p80_tries": None,
+                        "sim_p90_tries": None,
+                        "sim_mean_cost_ex": None,
+                        "sim_p80_cost_ex": None,
+                    }
+                )
+                out_evals.append(
+                    {
+                        "lever_id": lv["lever_id"],
+                        "action_label": lv_name,
+                        "step_cost_exalted": round(step_cost, 4),
+                        "hit_probability": round(p_hit, 6),
+                        "expected_attempts_to_hit": (
+                            round(exp_att, 3) if exp_att is not None else None
+                        ),
+                        "expected_cost_to_hit_exalted": (
+                            round(exp_cost, 3) if exp_cost is not None else None
+                        ),
+                        **ci,
+                        **sim_d,
+                        "eligible_pool_weight": tot_w,
+                        "target_weight": hit_w,
+                        "notes": note,
+                    }
+                )
 
-            exp_att = (1.0 / p_hit) if p_hit > 0.0 else None
-            exp_cost = (step_cost * exp_att) if exp_att is not None else None
-            eval_dicts.append(
-                {
-                    "lever_id": lv["lever_id"],
-                    "action_label": lv_name,
-                    "step_cost_exalted": round(step_cost, 4),
-                    "hit_probability": round(p_hit, 6),
-                    "expected_attempts_to_hit": round(exp_att, 3) if exp_att is not None else None,
-                    "expected_cost_to_hit_exalted": (
-                        round(exp_cost, 3) if exp_cost is not None else None
-                    ),
-                    "eligible_pool_weight": tot_w,
-                    "target_weight": hit_w,
-                    "notes": note,
-                }
+            inf = float("inf")
+            out_evals.sort(
+                key=lambda e: (
+                    e["expected_cost_to_hit_exalted"]
+                    if e["expected_cost_to_hit_exalted"] is not None
+                    else inf,
+                    -e["hit_probability"],
+                )
             )
+            return out_evals
 
-        inf = float("inf")
-        eval_dicts.sort(
-            key=lambda e: (
-                e["expected_cost_to_hit_exalted"]
-                if e["expected_cost_to_hit_exalted"] is not None
-                else inf,
-                -e["hit_probability"],
-            )
+        unblocked_eval_dicts = (
+            _eval_cand_list(frozenset(), run_sim=None) if blocked_fams else None
         )
+        eval_dicts = _eval_cand_list(blocked_fams, run_sim=simulate)
         primary = eval_dicts[0] if eval_dicts else {}
+        block_meta = _sql_build_block_summary(
+            blocked_groups=blocked_groups,
+            eval_dicts=eval_dicts,
+            unblocked_eval_dicts=unblocked_eval_dicts,
+        )
         return {
             **primary,
             "base_type": base_entry["name"],
@@ -1444,6 +1907,8 @@ def _try_sql_odds(
             "price_source": price_source,
             "assumed_rarity": assumed_rarity,
             "protect_existing_targets": protect_existing,
+            "side_split": side_split,
+            **block_meta,
             "targets": list(targets),
             "evaluations": eval_dicts,
         }
@@ -1487,9 +1952,9 @@ def _resolve_live_or_offline_prices(
     league: str, *, offline_only: bool
 ) -> tuple[dict[str, float] | None, str]:
     if _fast_game_realm() == "cn":
-        return None, "offline_reference_0.5.5_not_tencent_prices"
+        return None, "offline_reference_not_tencent_prices"
     if offline_only:
-        return None, "fallback_reference_0.5.5"
+        return None, "fallback_reference"
     import httpx
 
     from poe2brain.trade.economy import EconomyService
@@ -1512,12 +1977,99 @@ def _resolve_live_or_offline_prices(
                 return prices, f"live_economy:{league}"
     except (httpx.HTTPError, OSError):
         pass
-    return None, "fallback_reference_0.5.5"
+    return None, "fallback_reference"
 
 
 # ---------------------------------------------------------------------------
 # Subcommand handlers (all return int | None; None => fall back to Typer)
 # ---------------------------------------------------------------------------
+
+
+def _handle_craft_mods(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
+    base: str | None = None
+    ilvl = 82
+    side: str | None = None
+    tag: str | None = None
+    min_tier: int | None = None
+    source_pool = "normal"
+    json_output = False
+
+    i = 0
+    n = len(rest)
+    while i < n:
+        tok = rest[i]
+        if tok == "--json":
+            json_output = True
+            i += 1
+        elif tok == "--base" or tok.startswith("--base="):
+            val, i = _take_opt_value(rest, i, tok)
+            if val is None:
+                return None
+            base = val
+        elif tok == "--ilvl" or tok.startswith("--ilvl="):
+            val, i = _take_opt_value(rest, i, tok)
+            if val is None:
+                return None
+            try:
+                ilvl = int(val)
+            except ValueError:
+                return None
+        elif tok == "--side" or tok.startswith("--side="):
+            val, i = _take_opt_value(rest, i, tok)
+            if val is None:
+                return None
+            side = val
+        elif tok == "--tag" or tok.startswith("--tag="):
+            val, i = _take_opt_value(rest, i, tok)
+            if val is None:
+                return None
+            tag = val
+        elif tok == "--min-tier" or tok.startswith("--min-tier="):
+            val, i = _take_opt_value(rest, i, tok)
+            if val is None:
+                return None
+            try:
+                min_tier = int(val)
+            except ValueError:
+                return None
+        elif tok == "--source-pool" or tok.startswith("--source-pool="):
+            val, i = _take_opt_value(rest, i, tok)
+            if val is None:
+                return None
+            source_pool = val
+        else:
+            return None
+
+    if not json_output or base is None:
+        return None
+
+    try:
+        payload = _try_sql_mods(
+            base=base,
+            ilvl=ilvl,
+            side=side,
+            tag=tag,
+            min_tier=min_tier,
+            source_pool=source_pool,
+        )
+        if payload is None:
+            from poe2brain.crafting.pool import ModPoolEngine
+
+            with ModPoolEngine() as eng:
+                payload = eng.list_mod_pool(
+                    base,
+                    ilvl=ilvl,
+                    side=side,
+                    tag=tag,
+                    min_tier=min_tier,
+                    source_pool=source_pool,
+                )
+    except (ValueError, FileNotFoundError, LookupError, OSError, RuntimeError) as exc:
+        return _emit_domain_error(exc, **ctrl_kw)
+
+    if not _emit_fast_json(payload, **ctrl_kw):
+        return None
+    return 0
 
 
 def _handle_craft_sweetspot(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
@@ -1609,17 +2161,30 @@ def _exec_odds_canonical(
     lever: str | None,
     targets: list[str],
     omens: list[str],
+    blocks: list[str],
+    side_split: bool,
+    simulate: int | None,
     item_text: str | None,
     protect_existing_targets: bool,
     league: str,
     offline_prices: bool,
+    sim_seed: int = 42,
 ) -> dict[str, Any]:
     """Canonical `craft odds` execution directly against `crafting.*` (zero Typer)."""
     from poe2brain.crafting.planner import CraftingPlanner, PriceBook
-    from poe2brain.crafting.pool import CraftingMod, CraftingState, ModPoolEngine
+    from poe2brain.crafting.pool import (
+        CraftingMod,
+        CraftingState,
+        ModPoolEngine,
+        compute_confidence_tries,
+        simulate_odds_trials,
+    )
     from poe2brain.models.common import AffixSide
     from poe2brain.models.crafting import CraftActionEval
     from poe2brain.models.items import ItemRarity
+
+    if simulate is not None and simulate < 1:
+        raise ValueError(f"--simulate must be >= 1, got {simulate}")
 
     with ModPoolEngine() as engine:
         planner = CraftingPlanner(engine)
@@ -1701,6 +2266,16 @@ def _exec_odds_canonical(
                             )
                         )
 
+        blocked_groups: list[str] = []
+        blocked_fams: frozenset[str] = frozenset()
+        if blocks:
+            blocked_groups, blocked_fams = engine.resolve_blocked_families(
+                base_entry.poe2db_slug, blocks, state.ilvl
+            )
+        eval_state = state.clone()
+        if blocked_fams:
+            eval_state.extra_blocked_families = eval_state.extra_blocked_families | blocked_fams
+
         eff_targets = list(targets)
         if not eff_targets:
             if lv_entry is not None and lv_entry.forced_mods:
@@ -1723,17 +2298,21 @@ def _exec_odds_canonical(
                 ][:6]
                 if t1_mods:
                     evals = []
+                    unblocked_evals = []
                     for m in t1_mods:
                         step_evals = planner.evaluate_step(
                             base_entry.name,
                             ilvl,
                             [m.mod_id],
-                            starting_state=state,
+                            starting_state=eval_state,
                             lever=lever,
                             omens=omens or None,
                             currency_prices_ex=prices,
                             use_fallback_prices=True,
                             protect_existing_targets=protect_existing_targets,
+                            side_split=side_split,
+                            simulate=simulate,
+                            sim_seed=sim_seed,
                         )
                         if step_evals:
                             raw_note = step_evals[0].notes or ""
@@ -1741,7 +2320,28 @@ def _exec_odds_canonical(
                                 f"{m.stat_text} (T1, ilvl {m.required_level}); {raw_note}"
                             ).strip("; ")
                             evals.append(step_evals[0].model_copy(update={"notes": note_str}))
-                    primary = evals[0].model_dump(mode="json") if evals else {}
+                        if blocked_fams and not unblocked_evals:
+                            unb = planner.evaluate_step(
+                                base_entry.name,
+                                ilvl,
+                                [m.mod_id],
+                                starting_state=state,
+                                lever=lever,
+                                omens=omens or None,
+                                currency_prices_ex=prices,
+                                use_fallback_prices=True,
+                                protect_existing_targets=protect_existing_targets,
+                                side_split=side_split,
+                            )
+                            if unb:
+                                unblocked_evals.append(unb[0].model_dump(mode="json"))
+                    eval_dicts = [e.model_dump(mode="json") for e in evals]
+                    primary = eval_dicts[0] if eval_dicts else {}
+                    block_meta = _sql_build_block_summary(
+                        blocked_groups=blocked_groups,
+                        eval_dicts=eval_dicts,
+                        unblocked_eval_dicts=unblocked_evals or None,
+                    )
                     return {
                         **primary,
                         "base_type": base_entry.name,
@@ -1749,7 +2349,9 @@ def _exec_odds_canonical(
                         "league": quote_league,
                         "price_source": price_source,
                         "assumed_rarity": state.rarity.value,
-                        "evaluations": [e.model_dump(mode="json") for e in evals],
+                        "side_split": side_split,
+                        **block_meta,
+                        "evaluations": eval_dicts,
                     }
 
         if (
@@ -1761,11 +2363,17 @@ def _exec_odds_canonical(
         ):
             sp0 = engine.resolve_target(base_entry.poe2db_slug, eff_targets[0], ilvl)
             res_f = engine.evaluate_action(
-                state, set(sp0.matching_mod_ids), lv_entry.name, omens or None
+                eval_state, set(sp0.matching_mod_ids), lv_entry.name, omens or None
             )
             pb = PriceBook.build(prices, use_fallback_prices=True)
             cost_f = pb.action_cost(res_f.lever, res_f.omens, use_category_fallback=True)
             exp_att = (1.0 / res_f.hit_probability) if res_f.hit_probability > 0 else None
+            ci_f = compute_confidence_tries(res_f.hit_probability, cost_f)
+            sim_f = (
+                simulate_odds_trials(res_f.hit_probability, cost_f, simulate, seed=sim_seed)
+                if simulate is not None
+                else {}
+            )
             ev_obj = CraftActionEval(
                 lever_id=res_f.lever.lever_id,
                 action_label=res_f.lever.name,
@@ -1775,11 +2383,18 @@ def _exec_odds_canonical(
                 expected_cost_to_hit_exalted=(
                     round(cost_f * exp_att, 3) if (cost_f is not None and exp_att) else None
                 ),
+                **ci_f,
+                **sim_f,
                 eligible_pool_weight=res_f.eligible_pool_weight,
                 target_weight=res_f.target_weight,
                 notes=res_f.notes,
             )
             dumped = ev_obj.model_dump(mode="json")
+            block_meta = _sql_build_block_summary(
+                blocked_groups=blocked_groups,
+                eval_dicts=[dumped],
+                unblocked_eval_dicts=[dumped] if blocked_fams else None,
+            )
             return {
                 **dumped,
                 "base_type": base_entry.name,
@@ -1787,22 +2402,48 @@ def _exec_odds_canonical(
                 "league": quote_league,
                 "price_source": price_source,
                 "assumed_rarity": state.rarity.value,
+                "side_split": side_split,
+                **block_meta,
                 "evaluations": [dumped],
             }
+
+        unblocked_eval_dicts: list[dict[str, Any]] | None = None
+        if blocked_fams:
+            unb_evals = planner.evaluate_step(
+                base_entry.name,
+                ilvl,
+                eff_targets,
+                starting_state=state,
+                lever=lever,
+                omens=omens or None,
+                currency_prices_ex=prices,
+                use_fallback_prices=True,
+                protect_existing_targets=protect_existing_targets,
+                side_split=side_split,
+            )
+            unblocked_eval_dicts = [e.model_dump(mode="json") for e in unb_evals]
 
         evals = planner.evaluate_step(
             base_entry.name,
             ilvl,
             eff_targets,
-            starting_state=state,
+            starting_state=eval_state,
             lever=lever,
             omens=omens or None,
             currency_prices_ex=prices,
             use_fallback_prices=True,
             protect_existing_targets=protect_existing_targets,
+            side_split=side_split,
+            simulate=simulate,
+            sim_seed=sim_seed,
         )
         eval_dicts = [e.model_dump(mode="json") for e in evals]
         primary = eval_dicts[0] if eval_dicts else {}
+        block_meta = _sql_build_block_summary(
+            blocked_groups=blocked_groups,
+            eval_dicts=eval_dicts,
+            unblocked_eval_dicts=unblocked_eval_dicts,
+        )
         return {
             **primary,
             "base_type": base_entry.name,
@@ -1811,6 +2452,8 @@ def _exec_odds_canonical(
             "price_source": price_source,
             "assumed_rarity": state.rarity.value,
             "protect_existing_targets": protect_existing_targets,
+            "side_split": side_split,
+            **block_meta,
             "targets": eff_targets,
             "evaluations": eval_dicts,
         }
@@ -1822,6 +2465,9 @@ def _handle_craft_odds(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
     lever: str | None = None
     targets: list[str] = []
     omens: list[str] = []
+    blocks: list[str] = []
+    side_split = False
+    simulate: int | None = None
     item_text: str | None = None
     file_path: str | None = None
     protect_existing = True
@@ -1844,6 +2490,12 @@ def _handle_craft_odds(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
             i += 1
         elif tok == "--no-protect-existing":
             protect_existing = False
+            i += 1
+        elif tok == "--side-split":
+            side_split = True
+            i += 1
+        elif tok == "--no-side-split":
+            side_split = False
             i += 1
         elif tok == "--base" or tok.startswith("--base="):
             val, i = _take_opt_value(rest, i, tok)
@@ -1873,6 +2525,19 @@ def _handle_craft_odds(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
             if val is None:
                 return None
             omens.append(val)
+        elif tok == "--block" or tok.startswith("--block="):
+            val, i = _take_opt_value(rest, i, tok)
+            if val is None:
+                return None
+            blocks.append(val)
+        elif tok == "--simulate" or tok.startswith("--simulate="):
+            val, i = _take_opt_value(rest, i, tok)
+            if val is None:
+                return None
+            try:
+                simulate = int(val)
+            except ValueError:
+                return None
         elif tok == "--item-text" or tok.startswith("--item-text="):
             val, i = _take_opt_value(rest, i, tok)
             if val is None:
@@ -1896,6 +2561,7 @@ def _handle_craft_odds(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
 
     clean_targets = [t.strip() for t in targets if t.strip()]
     clean_omens = [o.strip() for o in omens if o.strip()]
+    clean_blocks = [b.strip() for b in blocks if b.strip()]
 
     try:
         raw_item = _read_item_file_or_text(
@@ -1909,6 +2575,9 @@ def _handle_craft_odds(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
                 lever=lever,
                 targets=clean_targets,
                 omens=clean_omens,
+                blocks=clean_blocks,
+                side_split=side_split,
+                simulate=simulate,
                 protect_existing=protect_existing,
                 league=league,
                 offline_prices=offline_prices,
@@ -1920,6 +2589,9 @@ def _handle_craft_odds(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
                 lever=lever,
                 targets=clean_targets,
                 omens=clean_omens,
+                blocks=clean_blocks,
+                side_split=side_split,
+                simulate=simulate,
                 item_text=raw_item,
                 protect_existing_targets=protect_existing,
                 league=league,
@@ -1940,6 +2612,7 @@ def _handle_craft_plan(
     targets: list[str] = []
     flexes: list[str] = []
     jackpots: list[str] = []
+    blocks: list[str] = []
     v2 = force_v2
     ilvl = 82
     buy_exalted: float | None = None
@@ -1991,6 +2664,11 @@ def _handle_craft_plan(
             if val is None:
                 return None
             jackpots.append(val)
+        elif tok == "--block" or tok.startswith("--block="):
+            val, i = _take_opt_value(rest, i, tok)
+            if val is None:
+                return None
+            blocks.append(val)
         elif tok == "--ilvl" or tok.startswith("--ilvl="):
             val, i = _take_opt_value(rest, i, tok)
             if val is None:
@@ -2065,6 +2743,7 @@ def _handle_craft_plan(
     clean_targets = [t.strip() for t in targets if t.strip()]
     clean_flex = [f.strip() for f in flexes if f.strip()]
     clean_jackpot = [j.strip() for j in jackpots if j.strip()]
+    clean_blocks = [b.strip() for b in blocks if b.strip()]
     use_v2 = bool(v2 or clean_flex or clean_jackpot)
 
     try:
@@ -2108,6 +2787,7 @@ def _handle_craft_plan(
                     want_mods=clean_targets,
                     flex_exprs=clean_flex,
                     jackpot_exprs=clean_jackpot,
+                    blocked_mods=clean_blocks,
                     currency_prices_ex=prices,
                     price_source=price_source,
                     starting_state=starting_state,
@@ -2127,6 +2807,7 @@ def _handle_craft_plan(
                     ilvl=ilvl,
                     target_mods=clean_targets,
                     currency_prices_ex=prices,
+                    blocked_mods=clean_blocks or None,
                     starting_state=starting_state,
                     base_cost_ex=base_cost_exalted,
                     buy_price_ex=buy_exalted,
@@ -2473,6 +3154,8 @@ def try_fast_craft(argv: list[str]) -> int | None:
         "max_bytes": max_bytes,
     }
 
+    if sub == "mods":
+        return _handle_craft_mods(rest, ctrl_kw)
     if sub == "sweetspot":
         return _handle_craft_sweetspot(rest, ctrl_kw)
     if sub == "odds":

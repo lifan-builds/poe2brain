@@ -164,14 +164,14 @@ def execute_tablet_plan(*args: Any, **kwargs: Any) -> dict[str, Any]:
     )
 
 wiki_app = typer.Typer(
-    help="Pillar 1: PoE2 0.5.5 game knowledge, mechanics, gems, bases, uniques, augments.",
+    help="Pillar 1: PoE2 game knowledge, mechanics, gems, bases, uniques, augments.",
     no_args_is_help=True,
 )
 
 
 @wiki_app.command("search")
 def wiki_search_cmd(
-    query: Annotated[str, typer.Argument(help="Search query across PoE2 0.5.5 gamedata.")],
+    query: Annotated[str, typer.Argument(help="Search query across PoE2 gamedata.")],
     category: Annotated[
         str | None,
         typer.Option(
@@ -223,12 +223,12 @@ def wiki_mechanic_cmd(
         bool,
         typer.Option(
             "--verify",
-            help="Verify Patch 0.5.5 mechanics cards against live SQLite gamedata & PoB2 tables.",
+            help="Verify PoE2 mechanics cards against live SQLite gamedata & PoB2 tables.",
         ),
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
-    """Explain a PoE2 0.5.5 mechanic or --verify cards against live SQLite & PoB2 engine tables."""
+    """Explain a PoE2 mechanic or --verify cards against live SQLite & PoB2 engine tables."""
     if not verify and (topic is None or not topic.strip()):
         raise typer.BadParameter("Provide a mechanic topic or pass --verify.")
 
@@ -258,13 +258,13 @@ def wiki_mechanic_cmd(
                 console.print(f"  [red]CONFLICT[/red] {c['slug']}: {details}")
             for f in data.get("facts") or []:
                 console.print(f"\n[bold]{f['title']}[/bold] ({f['slug']})")
-                console.print(f"  [green]0.5.5 Rule    :[/green] {f['poe2_live_rule']}")
+                console.print(f"  [green]PoE2 Rule     :[/green] {f['poe2_live_rule']}")
             return
-        console.print(f"[bold cyan]PoE2 0.5.5 Mechanic:[/bold cyan] {topic}")
+        console.print(f"[bold cyan]PoE2 Mechanic:[/bold cyan] {topic}")
         for f in data.get("facts", []):
             console.print(f"\n[bold]{f['title']}[/bold] ({f['slug']})")
             console.print(f"  [red]PoE1/0.1 Trap :[/red] {f['poe1_trap']}")
-            console.print(f"  [green]0.5.5 Rule    :[/green] {f['poe2_live_rule']}")
+            console.print(f"  [green]PoE2 Rule     :[/green] {f['poe2_live_rule']}")
             if f.get("formula_expr"):
                 console.print(f"  [cyan]Formula       :[/cyan] {f['formula_expr']}")
         for kw in data.get("keywords", [])[:3]:
@@ -307,7 +307,7 @@ def wiki_companion_cmd(
     limit: Annotated[int, typer.Option("--limit", "-n", help="Max companions to return.")] = 15,
     json_output: JsonOpt = False,
 ) -> None:
-    """Search PoE2 0.5.5 Bind Spectre & Tame Beast companions with Spirit costs and spawn zones."""
+    """Search PoE2 Bind Spectre & Tame Beast companions with Spirit costs and spawn zones."""
 
     def _compute() -> dict[str, Any]:
         return execute_inspect_companion(
@@ -359,12 +359,48 @@ def wiki_gem_cmd(
     name: Annotated[
         str, typer.Argument(help="Active, Spirit, Meta, Support, or Lineage Support gem name.")
     ],
+    level: Annotated[
+        str | None,
+        typer.Option(
+            "--level",
+            "-l",
+            help=(
+                "Optional comma-separated gem levels to inspect "
+                "(default: 1,10,18,20,21 + unlock)."
+            ),
+        ),
+    ] = None,
+    quality: Annotated[
+        int,
+        typer.Option(
+            "--quality",
+            "-q",
+            help="Gem quality % for computed quality bonus (default 20).",
+        ),
+    ] = 20,
     json_output: JsonOpt = False,
 ) -> None:
-    """Inspect a PoE2 gem, tiered support variants (I/II/III), and Lineage 1-per-char limits."""
+    """Inspect a PoE2 gem, unlock reqs, per-level scaling, quality, and support variants."""
 
     def _compute() -> dict[str, Any]:
-        return get_knowledge_service().inspect_gem(name).model_dump(mode="json")
+        parsed_levels: list[int] | None = None
+        if level and level.strip():
+            parsed_levels = []
+            for tok in level.replace(" ", ",").split(","):
+                tok = tok.strip()
+                if not tok:
+                    continue
+                try:
+                    parsed_levels.append(int(tok))
+                except ValueError as exc:
+                    raise typer.BadParameter(
+                        f"Invalid --level entry {tok!r}; expected integers like '18,20,21'."
+                    ) from exc
+        return (
+            get_knowledge_service()
+            .inspect_gem(name, levels=parsed_levels, quality=quality)
+            .model_dump(mode="json")
+        )
 
     def _render(data: dict[str, Any]) -> None:
         limit_str = (
@@ -372,17 +408,62 @@ def wiki_gem_cmd(
             if data.get("max_copies_per_char")
             else "unlimited across skills"
         )
-        console.print(f"[bold cyan]{data['name']}[/bold cyan] [{data['gem_kind']}] ({limit_str})")
+        tier_str = (
+            f"Support Tier {data['support_tier']}"
+            if data.get("support_tier")
+            else (
+                f"Uncut Tier {data['uncut_gem_tier']}"
+                if data.get("uncut_gem_tier")
+                else "—"
+            )
+        )
+        console.print(
+            f"[bold cyan]{data['name']}[/bold cyan] [{data['gem_kind']}] ({tier_str}, {limit_str})"
+        )
+        req_bits: list[str] = []
+        if data.get("required_level"):
+            req_bits.append(f"Lv {data['required_level']}")
+        for attr_k, lbl in (("req_str", "Str"), ("req_dex", "Dex"), ("req_int", "Int")):
+            if data.get(attr_k):
+                req_bits.append(f"{data[attr_k]} {lbl}")
+        if req_bits:
+            console.print(f"  Requires   : {', '.join(req_bits)}")
         if data.get("spirit_cost"):
             console.print(f"  Spirit Cost: {data['spirit_cost']}")
         if data.get("tags"):
             console.print(f"  Tags       : {', '.join(data['tags'])}")
-        for ln in data.get("stat_lines", [])[:8]:
+        for q20 in data.get("quality_20_effects", []):
+            console.print(f"  [green]+{quality}% Quality[/green]: {q20}")
+        scaling = data.get("level_scaling") or []
+        if scaling:
+            tbl = Table(title=f"{data['name']} Per-Level Scaling")
+            tbl.add_column("Gem Lv", justify="right", style="cyan")
+            tbl.add_column("Req Lv", justify="right")
+            tbl.add_column("S/D/I", justify="right")
+            tbl.add_column("Mana", justify="right")
+            tbl.add_column("Scaling / Damage")
+            for snap in scaling:
+                sdi = f"{snap.get('req_str', 0)}/{snap.get('req_dex', 0)}/{snap.get('req_int', 0)}"
+                parts: list[str] = []
+                if snap.get("damage_min") is not None and snap.get("damage_max") is not None:
+                    dtype = snap.get("damage_type") or ""
+                    parts.append(f"{snap['damage_min']}-{snap['damage_max']} {dtype}".strip())
+                if snap.get("attack_damage_pct") is not None:
+                    parts.append(f"{snap['attack_damage_pct']:.1f}% Attack Dmg")
+                if snap.get("crit_chance") is not None:
+                    parts.append(f"{snap['crit_chance']}% Crit")
+                tbl.add_row(
+                    str(snap["gem_level"]),
+                    str(snap["required_level"]) if snap.get("required_level") else "—",
+                    sdi,
+                    str(snap["mana_cost"]) if snap.get("mana_cost") is not None else "—",
+                    " · ".join(parts) or "—",
+                )
+            console.print(tbl)
+        for ln in data.get("stat_lines", [])[:6]:
             console.print(f"  • {ln}")
-        for w in data.get("warnings", []):
-            console.print(f"  [yellow]Warning:[/yellow] {w}")
-        for bn in data.get("bottlenecks", []):
-            console.print(f"  [magenta]Bottleneck:[/magenta] {bn}")
+        if data.get("warning"):
+            console.print(f"  [yellow]Warning:[/yellow] {data['warning']}")
 
     _run_cli(json_output, _compute, _render)
 
@@ -399,7 +480,7 @@ def wiki_base_cmd(
         return get_knowledge_service().inspect_base_item(name, ilvl=ilvl).model_dump(mode="json")
 
     def _render(data: dict[str, Any]) -> None:
-        status = "LIVE 0.5.5" if data.get("is_live_poe2") else "TRAP / INACTIVE"
+        status = "LIVE PoE2" if data.get("is_live_poe2") else "TRAP / INACTIVE"
         slug_val = data.get("poe2db_slug")
         console.print(
             f"[bold cyan]{data['name']}[/bold cyan] "
@@ -409,7 +490,7 @@ def wiki_base_cmd(
             console.print(f"  [yellow]Trap Warning:[/yellow] {data['warning']}")
         if data.get("suggested_bases"):
             console.print(
-                f"  [green]Suggested 0.5.5 Bases:[/green] {', '.join(data['suggested_bases'][:6])}"
+                f"  [green]Suggested PoE2 Bases:[/green] {', '.join(data['suggested_bases'][:6])}"
             )
         for imp in data.get("implicits", []):
             console.print(f"  Implicit: {imp}")
@@ -434,7 +515,7 @@ def wiki_unique_cmd(
     name: Annotated[str, typer.Argument(help="PoE2 Unique item name.")],
     json_output: JsonOpt = False,
 ) -> None:
-    """Inspect a PoE2 Unique item's base type, implicits, explicits, and chanceability."""
+    """Inspect a PoE2 Unique item's base type, drop source, chanceability, and modifiers."""
 
     def _compute() -> dict[str, Any]:
         return get_knowledge_service().inspect_unique(name).model_dump(mode="json")
@@ -444,10 +525,248 @@ def wiki_unique_cmd(
             f"[bold magenta]{data['name']}[/bold magenta] — {data['base_type']} "
             f"(chanceable={data.get('is_chanceable')})"
         )
+        if data.get("drop_source"):
+            console.print(f"  [cyan]Source:[/cyan] {data['drop_source']}")
         for imp in data.get("implicits", []):
             console.print(f"  [dim]{imp}[/dim]")
         for exp in data.get("explicits", []):
             console.print(f"  • {exp}")
+
+    _run_cli(json_output, _compute, _render)
+
+
+@wiki_app.command("boss")
+def wiki_boss_cmd(
+    name: Annotated[
+        str | None,
+        typer.Argument(
+            help=(
+                "Optional pinnacle boss name/mechanic (Arbiter of Ash, Xesht, King in the Mists, "
+                "Olroth, Zarokh, Trialmaster, Kosis, Atziri). Omit to list all."
+            )
+        ),
+    ] = None,
+    json_output: JsonOpt = False,
+) -> None:
+    """Show complete PoE2 pinnacle boss unique drop tables, encounters, and entry keys."""
+
+    def _compute() -> dict[str, Any]:
+        return get_knowledge_service().inspect_boss(name).model_dump(mode="json")
+
+    def _render(data: dict[str, Any]) -> None:
+        for boss in data.get("bosses", []):
+            table = Table(
+                title=(
+                    f"{boss['name']} — {boss['encounter']} "
+                    f"({boss['mechanic']} · {boss['drop_count']} drops)"
+                )
+            )
+            table.add_column("Unique", style="bold magenta")
+            table.add_column("Base Type", style="cyan")
+            table.add_column("Slot")
+            table.add_column("Notes / Key Mod")
+            for item in boss.get("drops", []):
+                note = item.get("special_condition") or (
+                    item["key_mods"][0] if item.get("key_mods") else ""
+                )
+                table.add_row(
+                    str(item["name"]),
+                    str(item["base_type"]),
+                    str(item["slot_category"]),
+                    str(note)[:72],
+                )
+            console.print(table)
+            console.print(f"  [dim]Entry: {boss['entry_item']}[/dim]")
+
+    _run_cli(json_output, _compute, _render)
+
+
+@wiki_app.command("anoint")
+def wiki_anoint_cmd(
+    query: Annotated[
+        str | None,
+        typer.Argument(
+            help="Passive Notable name (forward) OR 3 comma-separated emotions (reverse)."
+        ),
+    ] = None,
+    emotions: Annotated[
+        str | None,
+        typer.Option(
+            "--emotions",
+            "-e",
+            help=(
+                "Order-sensitive reverse lookup: 3 Liquid/Distilled Emotions "
+                "(e.g. 'Paranoia,Paranoia,Envy')."
+            ),
+        ),
+    ] = None,
+    offline_prices: Annotated[
+        bool,
+        typer.Option("--offline-prices", help="Skip live market price fetch for Liquid Emotions."),
+    ] = False,
+    league: Annotated[str, typer.Option("--league", help="PoE2 league name for pricing.")] = (
+        DEFAULT_LEAGUE
+    ),
+    json_output: JsonOpt = False,
+) -> None:
+    """Forward (Notable -> 3 Liquid Emotions + cost) & order-sensitive Reverse Instill lookup."""
+    if not query and not emotions:
+        raise typer.BadParameter("Provide a Notable name or --emotions 'E1,E2,E3'.")
+
+    def _compute() -> dict[str, Any]:
+        return (
+            get_knowledge_service()
+            .inspect_anoint(
+                query,
+                emotions=emotions,
+                offline_prices=offline_prices,
+                league=league,
+            )
+            .model_dump(mode="json")
+        )
+
+    def _render(data: dict[str, Any]) -> None:
+        console.print(f"[bold cyan]PoE2 Instill (Anoint) — {data['mode'].title()}[/bold cyan]")
+        for m in data.get("matches", []):
+            cost_s = (
+                f" (~{m['total_cost_exalted']:.1f} Ex)"
+                if m.get("total_cost_exalted") is not None
+                else ""
+            )
+            console.print(
+                f"  [bold green]{m['notable_name']}[/bold green]{cost_s}: "
+                f"{' + '.join(m.get('emotions_liquid', []))}"
+            )
+            for st in m.get("stats", []):
+                console.print(f"    • {st}")
+        if data.get("other_permutations"):
+            console.print("  [dim]Other order-sensitive permutations of these 3 emotions:[/dim]")
+            for alt in data["other_permutations"]:
+                console.print(
+                    f"    • {' + '.join(alt.get('emotions_short', []))} -> "
+                    f"[bold]{alt['notable_name']}[/bold]"
+                )
+
+    _run_cli(json_output, _compute, _render)
+
+
+@wiki_app.command("catalysts")
+def wiki_catalysts_cmd(
+    query: Annotated[
+        str | None,
+        typer.Argument(help="Optional catalyst name, mod tag (chaos, life, attack), or slot."),
+    ] = None,
+    target: Annotated[
+        str,
+        typer.Option("--target", "-t", help="Filter target slot: all, jewellery, or jewel."),
+    ] = "all",
+    json_output: JsonOpt = False,
+) -> None:
+    """List all PoE2 Breach Catalysts with boosted mod tags, 20% quality cap, and usage rules."""
+
+    def _compute() -> dict[str, Any]:
+        return get_knowledge_service().inspect_catalysts(query, target=target).model_dump(
+            mode="json"
+        )
+
+    def _render(data: dict[str, Any]) -> None:
+        table = Table(
+            title=(
+                f"PoE2 {data['patch']} Breach Catalysts "
+                f"({data['count']}/{data['total_catalysts']}, cap={data['quality_cap_pct']}%)"
+            )
+        )
+        table.add_column("Catalyst", style="bold cyan")
+        table.add_column("Target")
+        table.add_column("Mod Tags Boosted", style="green")
+        for c in data.get("catalysts", []):
+            table.add_row(
+                str(c["name"]),
+                str(c["target_slot"]),
+                ", ".join(c.get("mod_tags") or []),
+            )
+        console.print(table)
+
+    _run_cli(json_output, _compute, _render)
+
+
+@wiki_app.command("quests")
+def wiki_quests_cmd(
+    act: Annotated[
+        int | None,
+        typer.Option("--act", "-a", help="Optional Act filter (1-4, 5=Interludes, 6=Epilogue)."),
+    ] = None,
+    kind: Annotated[
+        str,
+        typer.Option("--kind", "-k", help="Filter kind: all, spirit, resist, skill, or choice."),
+    ] = "all",
+    json_output: JsonOpt = False,
+) -> None:
+    """Show the complete 29-row PoE2 permanent campaign quest reward checklist."""
+
+    def _compute() -> dict[str, Any]:
+        return get_knowledge_service().inspect_quests(act=act, kind=kind).model_dump(mode="json")
+
+    def _render(data: dict[str, Any]) -> None:
+        table = Table(
+            title=(
+                f"PoE2 {data['patch']} Permanent Campaign Rewards "
+                f"({data['count']}/{data['total_catalog_quests']} · "
+                f"+{data['total_spirit_bonus']} Spirit · "
+                f"+{data['total_weapon_set_skill_points']} Passive Pts)"
+            )
+        )
+        table.add_column("Act", style="cyan")
+        table.add_column("Area (Lv)")
+        table.add_column("Source", style="bold")
+        table.add_column("Kind")
+        table.add_column("Reward")
+        for q in data.get("quests", []):
+            table.add_row(
+                str(q["act_label"]),
+                f"{q['area']} ({q['area_level']})",
+                str(q["source"]),
+                str(q["reward_kind"]),
+                str(q["stat_text"])[:76],
+            )
+        console.print(table)
+
+    _run_cli(json_output, _compute, _render)
+
+
+@wiki_app.command("milestones")
+def wiki_milestones_cmd(
+    stage: Annotated[
+        str,
+        typer.Option(
+            "--stage",
+            "-s",
+            help="Progression stage: all, campaign, early-maps, t15, or pinnacle.",
+        ),
+    ] = "all",
+    json_output: JsonOpt = False,
+) -> None:
+    """Show deterministic PoE2 Campaign -> Early Maps (T1-T5) -> T15 -> Pinnacle checkpoints."""
+
+    def _compute() -> dict[str, Any]:
+        return get_knowledge_service().inspect_milestones(stage=stage).model_dump(mode="json")
+
+    def _render(data: dict[str, Any]) -> None:
+        table = Table(title=f"PoE2 {data['patch']} Progression Milestones ({data['stage_filter']})")
+        table.add_column("Stage", style="bold cyan")
+        table.add_column("Ele / Chaos Res")
+        table.add_column("Life / ES")
+        table.add_column("Phys / Ele Max Hit")
+        table.add_column("Spirit / DPS")
+        for cp in data.get("checkpoints", []):
+            table.add_row(
+                str(cp["sub_stage"]),
+                f"{cp['elemental_res_target']}\nChaos: {cp['chaos_res_target']}",
+                f"{cp['life_target']}\n{cp['es_target']}",
+                f"Phys: {cp['phys_max_hit_target']}\nEle: {cp['ele_max_hit_target']}",
+                f"Sp: {cp['spirit_target']}\nDPS: {cp['single_target_dps_target']}",
+            )
+        console.print(table)
 
     _run_cli(json_output, _compute, _render)
 
@@ -517,7 +836,7 @@ def wiki_ascendancy_cmd(
     name_or_class: Annotated[
         str | None,
         typer.Argument(
-            help="Ascendancy or base class name (omit to list all 23 PoE2 0.5.5 Ascendancies)."
+            help="Ascendancy or base class name (omit to list all playable PoE2 Ascendancies)."
         ),
     ] = None,
     class_filter: Annotated[
@@ -540,7 +859,7 @@ def wiki_ascendancy_cmd(
     ] = None,
     json_output: JsonOpt = False,
 ) -> None:
-    """List 23 PoE2 0.5.5 Ascendancies or inspect notables, prereqs, choices, and diffs."""
+    """List playable PoE2 Ascendancies or inspect notables, prereqs, choices, and diffs."""
 
     def _compute() -> dict[str, Any]:
         return execute_inspect_ascendancy(
@@ -643,8 +962,8 @@ def wiki_regex_cmd(
             "--domain",
             "-d",
             help=(
-                "Target domain: auto, item, vendor, waystone, tablet, relic, jewel, flask, "
-                "charm, gem, or stash."
+                "Target domain: auto, item, vendor, waystone, tablet, relic, expedition, "
+                "jewel, flask, charm, gem, or stash."
             ),
         ),
     ] = "auto",
@@ -979,7 +1298,7 @@ def wiki_tablet_cmd(
     ] = 50,
     json_output: JsonOpt = False,
 ) -> None:
-    """Plan, inspect, or compile <=50-char stash regexes for PoE2 0.5.5 Precursor Tablets."""
+    """Plan, inspect, or compile <=50-char stash regexes for PoE2 Precursor Tablets."""
 
     def _compute() -> dict[str, Any]:
         raw_tab = _read_item_input(file_path=file_path, text=item_text, allow_empty=True)
@@ -1001,7 +1320,7 @@ def wiki_tablet_cmd(
     def _render(data: dict[str, Any]) -> None:
         if "slots" in data:
             console.print(
-                f"[bold cyan]PoE2 0.5.5 Tablet Plan[/bold cyan] "
+                f"[bold cyan]PoE2 Tablet Plan[/bold cyan] "
                 f"(goal={data['goal']}, slots={data['effective_slots']}, budget={data['budget']})"
             )
             for slot_row in data["slots"]:
@@ -1059,10 +1378,21 @@ def wiki_relic_cmd(
         ),
     ] = "honour_cap",
     altar: Annotated[
-        str, typer.Option("--altar", help="Altar preset: full (6x4), floor2 (4x4), starter (4x3).")
+        str,
+        typer.Option(
+            "--altar",
+            help="Altar preset: full (18-slot 5x4), floor2 (4x4), starter (4x3).",
+        ),
     ] = "full",
     cols: Annotated[int | None, typer.Option("--cols", help="Custom altar columns.")] = None,
     rows: Annotated[int | None, typer.Option("--rows", help="Custom altar rows.")] = None,
+    blocked_cells: Annotated[
+        str | None,
+        typer.Option(
+            "--blocked-cells",
+            help="Optional blocked altar cells as 'x,y;x,y' (e.g. '0,0;4,0').",
+        ),
+    ] = None,
     honour_res_cap: Annotated[
         float, typer.Option("--honour-res-cap", help="Honour Resistance cap % (default 75).")
     ] = 75.0,
@@ -1091,6 +1421,7 @@ def wiki_relic_cmd(
             altar=altar,
             cols=cols,
             rows=rows,
+            blocked_cells=blocked_cells,
             honour_res_cap=honour_res_cap,
             item_text=raw_txt,
             relic=relic,

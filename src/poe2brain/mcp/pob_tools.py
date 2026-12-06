@@ -541,7 +541,7 @@ def poe2_pob_supports(
     top_n: int = 15,
     lang: BuildLanguage | None = None,
 ) -> dict[str, Any]:
-    """Rank compatible PoE2 0.5.5 Support Gems (Tier I-III + Lineage) with Mana/Spirit checks."""
+    """Rank compatible PoE2 Support Gems (Tier I-III + Lineage) with Mana/Spirit checks."""
     return common._safe_tool_call(
         lambda: execute_pob_supports(
             slot=slot,

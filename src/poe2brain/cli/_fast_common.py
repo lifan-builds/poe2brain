@@ -17,7 +17,6 @@ if TYPE_CHECKING:
 
 _LARGE_PAYLOAD_THRESHOLD_BYTES = 16_384
 _DEFAULT_LEAGUE_FALLBACK = "Forbidden Rites"
-_DEFAULT_PATCH_FALLBACK = "0.5.5"
 _POB2_PINNED_COMMIT_FALLBACK = "97b8e1d340ec2a498ac15818885033a1c6370236"
 _UPDATE_CHECK_TTL_SECONDS: float = 43200.0
 _UPDATE_FAILURE_BACKOFF_SECONDS: float = 1800.0
@@ -65,7 +64,24 @@ def _fast_bundled_data_dir() -> str:
 
 
 def _fast_patch() -> str:
-    return os.environ.get("POE2BRAIN_PATCH", "").strip() or _DEFAULT_PATCH_FALLBACK
+    override = os.environ.get("POE2BRAIN_PATCH", "").strip()
+    if override:
+        return override
+    db_path = _fast_gamedata_db_path()
+    if os.path.isfile(db_path):
+        import sqlite3
+
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            try:
+                row = con.execute("SELECT value FROM meta WHERE key = 'patch'").fetchone()
+                if row and row[0]:
+                    return str(row[0]).strip()
+            finally:
+                con.close()
+        except (sqlite3.Error, OSError):
+            pass
+    return "unknown"
 
 
 def _fast_default_league() -> str:
@@ -120,9 +136,14 @@ def _fast_slots_dir() -> str:
 
 def _fast_gamedata_db_path() -> str:
     data_dir = _fast_bundled_data_dir()
-    exact = os.path.join(data_dir, f"poe2_{_fast_patch()}.sqlite")
-    if os.path.isfile(exact):
-        return exact
+    unversioned = os.path.join(data_dir, "poe2.sqlite")
+    if os.path.isfile(unversioned):
+        return unversioned
+    env_patch = os.environ.get("POE2BRAIN_PATCH", "").strip()
+    if env_patch:
+        exact = os.path.join(data_dir, f"poe2_{env_patch}.sqlite")
+        if os.path.isfile(exact):
+            return exact
     try:
         names = [
             n
@@ -132,9 +153,9 @@ def _fast_gamedata_db_path() -> str:
             and os.path.isfile(os.path.join(data_dir, n))
         ]
     except OSError:
-        return exact
+        return unversioned
     if not names:
-        return exact
+        return unversioned
 
     def _ver_key(name: str) -> tuple[int, tuple[int, ...], str]:
         mid = name[5:-7]

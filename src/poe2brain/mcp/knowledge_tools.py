@@ -42,7 +42,7 @@ def poe2_init(
 
 @common._mcp_tool
 def poe2_status() -> dict[str, Any]:
-    """Verify PoE2 0.5.5 patch, default league, SQLite DB, headless PoB2, and update freshness."""
+    """Verify synced PoE2 patch, default league, SQLite DB, headless PoB2, and update freshness."""
 
     def _run() -> dict[str, Any]:
         status = common.collect_engine_status()
@@ -62,17 +62,31 @@ def poe2_search_knowledge(
     category: str | None = None,
     limit: int = 12,
 ) -> dict[str, Any]:
-    """FTS5 + exact search across PoE2 0.5.5 mechanics, keywords, gems, uniques, bases & beasts."""
+    """FTS5 + exact search across PoE2 mechanics, keywords, gems, uniques, bases & beasts."""
 
     def _run() -> dict[str, Any]:
         cat_norm = category.strip().lower() if category else ""
+        svc = common.get_knowledge_service()
         if cat_norm in ("companion", "companions", "tameable", "beast", "beasts"):
             return execute_inspect_companion(
                 query=query,
                 tameable=(cat_norm in ("tameable", "beast", "beasts")),
                 limit=limit,
             )
-        records = common.get_knowledge_service().search(query, category=category, limit=limit)
+        if cat_norm in ("boss", "bosses"):
+            return svc.inspect_boss(query.strip() or None).model_dump(mode="json")
+        if cat_norm in ("anoint", "anoints", "instill"):
+            return svc.inspect_anoint(query.strip(), offline_prices=True).model_dump(mode="json")
+        if cat_norm in ("catalyst", "catalysts"):
+            return svc.inspect_catalysts(query.strip() or None).model_dump(mode="json")
+        if cat_norm in ("quest", "quests", "campaign_quests"):
+            q_low = query.strip().lower()
+            q_kind = q_low if q_low in ("all", "spirit", "resist", "skill", "choice") else "all"
+            return svc.inspect_quests(kind=q_kind).model_dump(mode="json")
+        if cat_norm in ("milestone", "milestones", "progression"):
+            stage = query.strip().lower() or "all"
+            return svc.inspect_milestones(stage=stage).model_dump(mode="json")
+        records = svc.search(query, category=category, limit=limit)
         return {
             "query": query,
             "category": category,
@@ -115,7 +129,7 @@ def poe2_explain_mechanic(
     compact: bool = False,
     verify: bool = False,
 ) -> dict[str, Any]:
-    """Return Patch 0.5.5 MechanicFact (poe1_trap, poe2_live_rule, formula) or --verify probes."""
+    """Return PoE2 MechanicFact (poe1_trap, poe2_live_rule, formula) or --verify probes."""
     return common._safe_tool_call(
         lambda: execute_explain_mechanic(topic, limit=limit, compact=compact, verify=verify)
     )
@@ -130,7 +144,7 @@ def execute_inspect_companion(
     max_spirit_pct: float | None = None,
     limit: int = 15,
 ) -> dict[str, Any]:
-    """Search PoE2 0.5.5 Spectres & Tame Beast companions from verified SQLite gamedata."""
+    """Search PoE2 Spectres & Tame Beast companions from verified SQLite gamedata."""
     return (
         common.get_knowledge_service()
         .inspect_companion(
@@ -257,7 +271,7 @@ def poe2_inspect_ascendancy(
     blind: bool = False,
     diff_from: str | None = None,
 ) -> dict[str, Any]:
-    """List 23 PoE2 0.5.5 Ascendancies or inspect notables, prereqs, choices, and patch diffs."""
+    """List playable PoE2 Ascendancies or inspect notables, prereqs, choices, and patch diffs."""
     return common._safe_tool_call(
         lambda: execute_inspect_ascendancy(
             name_or_class=name_or_class,
@@ -412,7 +426,9 @@ def poe2_meta_ladder(
 def poe2_regex(
     domain: Annotated[
         RegexDomain,
-        Field(description="auto|item|vendor|waystone|tablet|relic|jewel|flask|charm|gem|stash"),
+        Field(
+            description="auto|item|vendor|waystone|tablet|relic|expedition|jewel|flask|charm|gem|stash"
+        ),
     ] = "auto",
     preset: Annotated[
         str | None,
@@ -596,7 +612,7 @@ def poe2_tablet_plan(
     preset: str | None = None,
     max_chars: int = 50,
 ) -> dict[str, Any]:
-    """Plan, inspect, or compile <=50-char stash regexes for PoE2 0.5.5 Precursor Tablets."""
+    """Plan, inspect, or compile <=50-char stash regexes for PoE2 Precursor Tablets."""
     return common._safe_tool_call(
         lambda: execute_tablet_plan(
             mode=mode,
@@ -622,6 +638,7 @@ def execute_relic_plan(
     altar: str = "full",
     cols: int | None = None,
     rows: int | None = None,
+    blocked_cells: str | Sequence[str] | Sequence[tuple[int, int]] | None = None,
     honour_res_cap: float = 75.0,
     item_text: str | None = None,
     relic: str | None = None,
@@ -635,6 +652,7 @@ def execute_relic_plan(
         altar=altar,
         cols=cols,
         rows=rows,
+        blocked_cells=blocked_cells,
         honour_res_cap=honour_res_cap,
         item_text=item_text,
         relic=relic,
@@ -651,6 +669,7 @@ def poe2_relic_plan(
     altar: str = "full",
     cols: int | None = None,
     rows: int | None = None,
+    blocked_cells: str | Sequence[str] | None = None,
     honour_res_cap: float = 75.0,
     item_text: str | None = None,
     relic: str | None = None,
@@ -664,6 +683,7 @@ def poe2_relic_plan(
             altar=altar,
             cols=cols,
             rows=rows,
+            blocked_cells=blocked_cells,
             honour_res_cap=honour_res_cap,
             item_text=item_text,
             relic=relic,
