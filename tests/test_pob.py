@@ -405,7 +405,7 @@ def test_audit_restores_boss_resistance_and_lists_unparsed_mods(
 @pytest.fixture(scope="module")
 def wolf_pack_code() -> str:
     with gzip.open(
-        Path(__file__).parent / "fixtures/sample_builds_0.5.5.json.gz", "rt", encoding="utf-8"
+        Path(__file__).parent / "fixtures/sample_builds.json.gz", "rt", encoding="utf-8"
     ) as handle:
         return next(
             row["pob_code"] for row in json.load(handle)["builds"] if row["fixture_id"] == "lich-05"
@@ -1065,7 +1065,7 @@ def test_rank_radius_jewels_controlled_metamorphosis_and_against_darkness(
     assert len(top.ring_notables) >= 1
     assert top.per_point_delta >= 0.0
 
-    amazon = Path(__file__).resolve().parents[1] / "benchmarks/fixtures/amazon_ice_shot_0_5_5.xml"
+    amazon = Path(__file__).resolve().parents[1] / "benchmarks/fixtures/amazon_ice_shot.xml"
     baseline = build_service.load_build(amazon, slot="socket_oracle")
     atd_report = build_service.rank_radius_jewels(
         "Against the Darkness", slot="socket_oracle", max_path_dist=0, top_n=5

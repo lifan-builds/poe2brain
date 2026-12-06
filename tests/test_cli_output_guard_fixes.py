@@ -316,7 +316,7 @@ Item Level: 80
     assert "Golden Plate" in p_ret.stale_base_warnings[0]
     assert p_ret.unrecognized_mods == []
 
-    # Valid live 0.5.5 item has zero false-positive warnings
+    # Valid live PoE2 item has zero false-positive warnings
     valid_ring = """Item Class: Rings
 Rarity: Rare
 Vortex Finger

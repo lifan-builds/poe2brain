@@ -925,14 +925,14 @@ def test_pob_service_subpackages_and_lua_layout_contracts() -> None:
         is pob_audit._detect_conditional_support_padding
     )
     assert pob_service._evaluate_hc_rip_risks is pob_hc_audit._evaluate_hc_rip_risks
-    assert pob_service.GOLD_RESPEC_PRICES_0_5_5 is pob_upgrades.GOLD_RESPEC_PRICES_0_5_5
+    assert pob_service.GOLD_RESPEC_PRICES is pob_upgrades.GOLD_RESPEC_PRICES
     assert (
-        pob_service.ASCENDANCY_RESPEC_MULTIPLIER_0_5_5
-        is pob_upgrades.ASCENDANCY_RESPEC_MULTIPLIER_0_5_5
+        pob_service.ASCENDANCY_RESPEC_MULTIPLIER
+        is pob_upgrades.ASCENDANCY_RESPEC_MULTIPLIER
     )
     assert (
-        pob_service.ATLAS_PASSIVE_RESPEC_GOLD_0_5_5
-        is pob_upgrades.ATLAS_PASSIVE_RESPEC_GOLD_0_5_5
+        pob_service.ATLAS_PASSIVE_RESPEC_GOLD
+        is pob_upgrades.ATLAS_PASSIVE_RESPEC_GOLD
     )
     assert pob_service.estimate_poe2_gold_respec is pob_upgrades.estimate_poe2_gold_respec
     assert pob_service.LiveUpgradeCandidate is LiveUpgradeCandidate

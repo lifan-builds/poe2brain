@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (c) 2026 lifan-builds
-"""Unit tests for the PoE2Bench-0.5.5 benchmark suite, scorer, and Round-1/2 engine fixes."""
+"""Unit tests for the PoE2Bench benchmark suite, scorer, and Round-1/2 engine fixes."""
 
 from __future__ import annotations
 
@@ -19,13 +19,13 @@ from poe2brain.knowledge.regex import build_poe2_regex  # noqa: E402
 from poe2brain.knowledge.service import KnowledgeService  # noqa: E402
 from poe2brain.trade.advisor import TradeAdvisor  # noqa: E402
 
-BENCH_PATH = REPO_ROOT / "benchmarks" / "poe2_bench_0_5_5.json"
+BENCH_PATH = REPO_ROOT / "benchmarks" / "poe2_bench.json"
 
 
 def test_benchmark_schema_and_fixtures_exist() -> None:
     bench = json.loads(BENCH_PATH.read_text(encoding="utf-8"))
-    assert bench["benchmark_id"] == "PoE2Bench-0.5.5"
-    assert bench["patch"] == "0.5.5"
+    assert bench["benchmark_id"] == "PoE2Bench"
+    assert bench["patch"]
     questions = bench["questions"]
     assert len(questions) == 22
     seen_ids: set[str] = set()
@@ -137,7 +137,7 @@ def test_engine_regression_fixes_from_benchmark_loop() -> None:
     assert re.search(jrx_125, "Waystone Drop Chance: +125% (augmented)", re.I)
     assert not re.search(jrx_125, "Waystone Drop Chance: +124% (augmented)", re.I)
 
-    dump_text = (REPO_ROOT / "benchmarks" / "fixtures" / "triage_dump_0_5_5.txt").read_text(
+    dump_text = (REPO_ROOT / "benchmarks" / "fixtures" / "triage_dump.txt").read_text(
         encoding="utf-8"
     )
     advisor = TradeAdvisor()
@@ -149,7 +149,7 @@ def test_engine_regression_fixes_from_benchmark_loop() -> None:
 
 
 def test_archived_codex_results_rescore_consistently() -> None:
-    results_path = REPO_ROOT / "benchmarks" / "results" / "codex_0_5_5.json"
+    results_path = REPO_ROOT / "benchmarks" / "results" / "codex_ab.json"
     assert results_path.exists()
     data = json.loads(results_path.read_text(encoding="utf-8"))
     for mode in ("baseline", "poe2brain"):

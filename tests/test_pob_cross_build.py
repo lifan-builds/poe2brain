@@ -10,7 +10,7 @@ import pytest
 
 from poe2brain.pob import BuildService, Pob2BridgeError
 
-AMAZON = Path(__file__).resolve().parents[1] / "benchmarks/fixtures/amazon_ice_shot_0_5_5.xml"
+AMAZON = Path(__file__).resolve().parents[1] / "benchmarks/fixtures/amazon_ice_shot.xml"
 JEWEL_SLOT = "Jewel 32763"
 HONED_INSTINCTS = 28992
 

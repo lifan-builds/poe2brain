@@ -356,11 +356,11 @@ def test_sqlite_driven_non_primary_skill_classification() -> None:
     assert picked == "Comet"
 
 
-def test_new_0_5_5_creator_mechanics_facts_in_sqlite() -> None:
+def test_creator_mechanics_facts_in_sqlite() -> None:
     ks = KnowledgeService()
     for query, expected_slug in (
         ("item rarity diminishing returns", "item_rarity_diminishing_returns_and_negative_mf"),
-        ("Sacred Blooms Viridian Wildwood", "forbidden_rites_sacred_blooms_wildwood_0_5_5"),
+        ("Sacred Blooms Viridian Wildwood", "forbidden_rites_sacred_blooms_wildwood"),
         ("Origins of Divinity Jado Hilda Doryani", "origins_of_divinity_fortress_atlas_0_5"),
         ("Trial of the Sekhemas Honour Resistance", "trial_of_sekhemas_honour_relics_0_5"),
         ("Orb of Alchemy Magic item", "alchemy_orb_magic_reroll_0_5"),

@@ -87,8 +87,8 @@ def test_skill_readme_mcp_and_cli_1_to_1_parity() -> None:
     assert len(registered_tools) == full_count >= 55
     assert readme_tools == registered_tools
     assert len(skill_text.encode("utf-8")) <= 2500, "Keep SKILL.md slim (<=2.5 KB)"
-    assert not (skill_dir / "references" / "mechanics-0.5.5.md").exists()
-    assert "mechanics-0.5.5.md" not in skill_text
+    assert not list((skill_dir / "references").glob("mechanics-*.md"))
+    assert "mechanics-" not in skill_text
     assert "CN_REALM.md" not in skill_text
     assert (REPO_ROOT / "docs" / "zh" / "CN_REALM.md").is_file()
 
@@ -1374,7 +1374,7 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
         NinjaBuildsService,
     )
 
-    sample_fixture = Path(__file__).resolve().parent / "fixtures" / "sample_builds_0.5.5.json.gz"
+    sample_fixture = Path(__file__).resolve().parent / "fixtures" / "sample_builds.json.gz"
     corpus_svc = NinjaBuildsService(corpus_path=sample_fixture)
     _, corpus_rows = corpus_svc._ensure_corpus_loaded()
     sample = next(r for r in corpus_rows if r.get("ascendancy_name") == "Martial Artist")
@@ -1549,9 +1549,11 @@ async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_
                 "poe2_filter_heal",
             }.issubset(names)
 
+            from poe2brain.config import POE2_PATCH
+
             st_res = await session.call_tool("poe2_status", {})
             st_json = json.loads(st_res.content[0].text)  # type: ignore[union-attr]
-            assert st_json["patch"] == "0.5.5"
+            assert st_json["patch"] == POE2_PATCH
             assert st_json["gamedata_db_ready"] is True
             assert st_json["pob2_runtime_ready"] is True
 
@@ -1682,7 +1684,7 @@ async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_
             from poe2brain.ninja import NinjaBuildsService
 
             sample_fixture = (
-                Path(__file__).resolve().parent / "fixtures" / "sample_builds_0.5.5.json.gz"
+                Path(__file__).resolve().parent / "fixtures" / "sample_builds.json.gz"
             )
             _, c_rows = NinjaBuildsService(corpus_path=sample_fixture)._ensure_corpus_loaded()
             monk_row = next(r for r in c_rows if r.get("ascendancy_name") == "Martial Artist")
@@ -1717,7 +1719,7 @@ async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_
                     "poe2brain.cli",
                     "pob",
                     "load",
-                    str(REPO_ROOT / "benchmarks/fixtures/amazon_ice_shot_0_5_5.xml"),
+                    str(REPO_ROOT / "benchmarks/fixtures/amazon_ice_shot.xml"),
                     "--slot",
                     "复核",
                     "--json",

@@ -28,7 +28,7 @@ from poe2brain.ninja import (
 
 LIVE_ENABLED = os.environ.get("POE2_LIVE_TESTS") == "1"
 SAMPLE_FIXTURE_PATH = (
-    Path(__file__).resolve().parent / "fixtures" / f"sample_builds_{POE2_PATCH}.json.gz"
+    Path(__file__).resolve().parent / "fixtures" / "sample_builds.json.gz"
 )
 SAMPLE_LICENSE_PATH = Path(__file__).resolve().parent / "fixtures" / "LICENSE.pobr"
 

@@ -73,7 +73,7 @@ def test_config_defaults_and_env_override(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert REPO_ROOT.is_dir()
     assert BUNDLED_DATA_DIR == REPO_ROOT / "data"
     assert DEFAULT_LEAGUE == "Forbidden Rites"
-    assert POE2_PATCH == "0.5.5"
+    assert POE2_PATCH and POE2_PATCH != "unknown"
     assert USER_AGENT.startswith(f"poe2brain/{__version__}")
 
     py_ver = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
@@ -822,7 +822,7 @@ def test_get_gamedata_db_path_prefers_highest_numeric_patch(
     monkeypatch.setenv("POE2BRAIN_PATCH", "9.9.9")
 
     for name in (
-        "poe2_0.5.5.sqlite",
+        "poe2_0.4.0.sqlite",
         "poe2_0.9.0.sqlite",
         "poe2_0.10.0.sqlite",
         "poe2_test.sqlite",
@@ -1029,7 +1029,7 @@ def test_sync_gamedata_build_database_synthetic_roundtrip(tmp_path: Path) -> Non
         encoding="utf-8",
     )
     with gzip.open(
-        bundled_dir / f"zh_localization_{POE2_PATCH}.json.gz", "wt", encoding="utf-8"
+        bundled_dir / "zh_localization.json.gz", "wt", encoding="utf-8"
     ) as gz:
         json.dump(
             {

@@ -135,13 +135,15 @@ def test_meta_live_tree_wins_over_poe1_trap_guard_for_1_0_classes(tmp_path: Path
 def test_target_gamedata_db_path_has_no_stale_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "poe2_0.5.5.sqlite").write_bytes(b"old")
+    (tmp_path / "poe2_0.4.0.sqlite").write_bytes(b"old")
     monkeypatch.setattr(config, "BUNDLED_DATA_DIR", tmp_path)
     monkeypatch.setattr(config, "POE2_PATCH", "1.0.0")
     monkeypatch.delenv("POE2BRAIN_PATCH", raising=False)
 
-    assert config.get_target_gamedata_db_path() == tmp_path / "poe2_1.0.0.sqlite"
-    assert config.get_gamedata_db_path() == tmp_path / "poe2_0.5.5.sqlite"
+    assert config.get_target_gamedata_db_path() == tmp_path / "poe2.sqlite"
+    assert config.get_gamedata_db_path() == tmp_path / "poe2_0.4.0.sqlite"
+    (tmp_path / "poe2.sqlite").write_bytes(b"current")
+    assert config.get_gamedata_db_path() == tmp_path / "poe2.sqlite"
 
 
 def test_filter_metadata_loader_falls_back_on_patch_bump(
@@ -149,8 +151,8 @@ def test_filter_metadata_loader_falls_back_on_patch_bump(
 ) -> None:
     fdir = tmp_path / "filter"
     fdir.mkdir()
-    (fdir / "item_classes_0.5.5.json").write_text(
-        json.dumps({"patch": "0.5.5", "item_classes": {"Bow": "Bows"}}),
+    (fdir / "item_classes.json").write_text(
+        json.dumps({"patch": "1.0.0", "item_classes": {"Bow": "Bows"}}),
         encoding="utf-8",
     )
     monkeypatch.setattr(grammar, "BUNDLED_DATA_DIR", tmp_path)
@@ -166,13 +168,13 @@ def test_sync_gamedata_zh_seed_fallback_and_stale_db_prune(tmp_path: Path) -> No
         sys.path.insert(0, scripts_dir)
     import sync_gamedata  # type: ignore[import-not-found]
 
-    old_seed = tmp_path / "zh_localization_0.5.5.json.gz"
-    with gzip.open(old_seed, "wt", encoding="utf-8") as gz:
-        json.dump({"patch": "0.5.5", "build_names": {}}, gz)
-    assert sync_gamedata._resolve_zh_localization_seed(tmp_path, patch="1.0.0") == old_seed
+    seed = tmp_path / "zh_localization.json.gz"
+    with gzip.open(seed, "wt", encoding="utf-8") as gz:
+        json.dump({"patch": "1.0.0", "build_names": {}}, gz)
+    assert sync_gamedata._resolve_zh_localization_seed(tmp_path, patch="1.0.0") == seed
 
-    old_db = tmp_path / "poe2_0.5.5.sqlite"
-    new_db = tmp_path / "poe2_1.0.0.sqlite"
+    old_db = tmp_path / "poe2_0.4.0.sqlite"
+    new_db = tmp_path / "poe2.sqlite"
     old_db.write_bytes(b"old")
     new_db.write_bytes(b"new")
     pruned = sync_gamedata._prune_stale_gamedata_dbs(new_db)

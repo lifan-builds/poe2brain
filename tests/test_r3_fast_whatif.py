@@ -27,7 +27,7 @@ from poe2brain.pob.what_if import (
     what_if,
 )
 
-AMAZON_FIXTURE = REPO_ROOT / "benchmarks" / "fixtures" / "amazon_ice_shot_0_5_5.xml"
+AMAZON_FIXTURE = REPO_ROOT / "benchmarks" / "fixtures" / "amazon_ice_shot.xml"
 BENCH_INPUTS_DIR = Path(os.environ.get("POE2_BENCH_INPUTS_DIR", ""))
 BUILD_A_XML = BENCH_INPUTS_DIR / "builds" / "build_a_amazon_ice_shot.xml"
 BUILD_B_XML = BENCH_INPUTS_DIR / "builds" / "build_b_abyssal_lich_comet.xml"

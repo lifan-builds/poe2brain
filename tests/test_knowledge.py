@@ -31,7 +31,8 @@ def service() -> KnowledgeService:
 def test_gamedata_db_readonly_and_health(service: KnowledgeService) -> None:
     health = service.health_check()
     assert health.is_healthy is True
-    assert health.patch == POE2_PATCH == "0.5.5"
+    assert health.patch == POE2_PATCH
+    assert health.patch != "unknown"
     assert health.client_version == "4.5.4.3"
     for table in GAMEDATA_TABLES:
         assert health.table_counts[table] > 0
@@ -59,7 +60,7 @@ def test_gamedata_db_auto_sync_when_missing(tmp_path: Path) -> None:
         "args = p.parse_args()\n"
         "conn = sqlite3.connect(args.out)\n"
         "conn.execute('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')\n"
-        "conn.execute(\"INSERT INTO meta VALUES ('patch', '0.5.5')\")\n"
+        "conn.execute(\"INSERT INTO meta VALUES ('patch', '1.0.0')\")\n"
         "conn.commit()\n"
         "conn.close()\n",
         encoding="utf-8",
@@ -67,7 +68,7 @@ def test_gamedata_db_auto_sync_when_missing(tmp_path: Path) -> None:
 
     with GamedataDB(target_db, auto_sync=True, sync_script=fake_sync) as db:
         assert target_db.is_file()
-        assert db.get_meta()["patch"] == "0.5.5"
+        assert db.get_meta()["patch"] == "1.0.0"
 
     missing_db = tmp_path / "missing.sqlite"
     with pytest.raises(FileNotFoundError):

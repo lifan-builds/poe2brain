@@ -400,7 +400,7 @@ def test_fast_craft_output_guard_controls(
     assert "\n" not in out.strip()
     data = json.loads(out)
     assert set(data.keys()) == {"base_type", "hit_probability", "price_source"}
-    assert data["price_source"] == "fallback_reference_0.5.5"
+    assert data["price_source"] == "fallback_reference"
 
     # --max-bytes truncation envelope
     rc2, out2, _ = _run_fast(

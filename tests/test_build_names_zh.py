@@ -55,7 +55,7 @@ def test_chinese_build_report_through_pob_cli_and_mcp(
     monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(runtime))
     monkeypatch.setenv(POB_SOCKET_ENV_VAR, str(pob_daemon_socket))
     runner = CliRunner()
-    fixture = str(REPO_ROOT / "benchmarks/fixtures/amazon_ice_shot_0_5_5.xml")
+    fixture = str(REPO_ROOT / "benchmarks/fixtures/amazon_ice_shot.xml")
     slot = "localized-stats"
     loaded = runner.invoke(app, ["pob", "load", fixture, "--slot", slot, "--json"])
     assert loaded.exit_code == 0, loaded.output

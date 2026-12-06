@@ -138,8 +138,10 @@ def test_build_entry_and_doctor_smoke(tmp_path: Path) -> None:
     assert entry["args"][0] == "--directory"
     assert entry["args"][-1] == "poe2brain-mcp"
 
+    from poe2brain.config import POE2_PATCH
+
     diag = run_doctor(check_network=False, home=tmp_path)
-    assert diag["patch"] == "0.5.5"
+    assert diag["patch"] == POE2_PATCH
     assert "cn_mirrors" in diag
     assert "mirror.nju.edu.cn" in diag["cn_mirrors"]["python_install"]
     assert "update" in diag
@@ -155,12 +157,14 @@ def test_update_check_feature_snooze_and_patch_outdated_alert(
     monkeypatch.delenv("POE2BRAIN_VERSION_CHECK_URL", raising=False)
     set_game_realm(GameRealm.CN)
 
+    from poe2brain.config import POE2_PATCH
+
     seen_urls: list[str] = []
     remote_payload: dict[str, Any] = {
         "ok": True,
         "latest_version": "0.9.0",
-        "latest_poe2_patch": "0.5.5",
-        "live_poe2_patch": "0.5.5",
+        "latest_poe2_patch": POE2_PATCH,
+        "live_poe2_patch": POE2_PATCH,
     }
 
     def _handler(req: httpx.Request) -> httpx.Response:
@@ -437,19 +441,24 @@ def test_update_check_skips_stale_mirror_older_than_local_version(
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("POE2BRAIN_REALM", "cn")
 
+    from poe2brain.config import POE2_PATCH
+
     def _handler(request: httpx.Request) -> httpx.Response:
         if "cn.poe2brain.clifan.com" in str(request.url):
             return httpx.Response(
                 200,
                 json={
                     "latest_version": "0.2.2",
-                    "latest_poe2_patch": "0.5.5",
-                    "live_poe2_patch": "0.5.5",
+                    "latest_poe2_patch": POE2_PATCH,
+                    "live_poe2_patch": POE2_PATCH,
                 },
             )
         return httpx.Response(
             200,
-            text='[project]\nname = "poe2brain"\nversion = "9.9.9"\ndescription = "Patch 0.5.5"\n',
+            text=(
+                '[project]\nname = "poe2brain"\nversion = "9.9.9"\n'
+                f'description = "Patch {POE2_PATCH}"\n'
+            ),
         )
 
     st = get_update_status(
@@ -907,14 +916,16 @@ def test_mcp_and_cli_auto_update_notices_and_hooks(
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(cache_dir))
     set_game_realm(GameRealm.INTERNATIONAL)
 
+    from poe2brain.config import POE2_PATCH
+
     (cache_dir / "update_check.json").write_text(
         json.dumps(
             {
                 "checked_ts": 9_999_999_999.0,
                 "checked_at": "2026-12-05T00:00:00Z",
                 "latest_version": "9.9.9",
-                "latest_poe2_patch": "0.5.5",
-                "live_poe2_patch": "0.5.5",
+                "latest_poe2_patch": POE2_PATCH,
+                "live_poe2_patch": POE2_PATCH,
                 "auto_updated_to": "9.9.9",
                 "synced_setup_version": "0.3.2",
             }
@@ -1052,6 +1063,8 @@ def test_setup_updater_helpers_and_facade_monkeypatch_propagation(
     seen_urls: list[str] = []
 
     def _mock_client(*args: Any, **kwargs: Any) -> httpx.Client:
+        from poe2brain.config import POE2_PATCH
+
         def _handler(req: httpx.Request) -> httpx.Response:
             seen_urls.append(str(req.url))
             return httpx.Response(
@@ -1059,8 +1072,8 @@ def test_setup_updater_helpers_and_facade_monkeypatch_propagation(
                 text=json.dumps(
                     {
                         "latest_version": "0.9.9",
-                        "latest_poe2_patch": "0.5.5",
-                        "live_poe2_patch": "0.5.5",
+                        "latest_poe2_patch": POE2_PATCH,
+                        "live_poe2_patch": POE2_PATCH,
                     }
                 ),
             )
@@ -1078,10 +1091,11 @@ def test_setup_updater_helpers_and_facade_monkeypatch_propagation(
 
 
 def test_setup_doctor_submodule_contract(tmp_path: Path) -> None:
+    from poe2brain.config import POE2_PATCH
     from poe2brain.setup import doctor
 
     report = doctor.run_doctor(check_network=False, home=tmp_path)
-    assert report["patch"] == "0.5.5"
+    assert report["patch"] == POE2_PATCH
     assert isinstance(report["clients"], dict)
     assert isinstance(report["issues"], list)
     assert report["network"] is None

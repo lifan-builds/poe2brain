@@ -37,7 +37,7 @@ BUILD_A_XML = BENCH_DIR / "builds" / "build_a_amazon_ice_shot.xml"
 BUILD_C_XML = BENCH_DIR / "builds" / "build_c_flawed_witchhunter.xml"
 BUILD_D_XML = BENCH_DIR / "builds" / "build_d_oracle_resist_gap.xml"
 BUILD_E_XML = BENCH_DIR / "builds" / "build_e_oracle_baseline.xml"
-ITEM_ZH_BOW = BENCH_DIR / "items" / "item_zh_bow_0_5_5.txt"
+ITEM_ZH_BOW = BENCH_DIR / "items" / "item_zh_bow.txt"
 
 
 def _has_bench_inputs() -> bool:

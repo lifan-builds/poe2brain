@@ -30,7 +30,7 @@ from poe2brain.pob.ablate import (
 )
 from poe2brain.pob.service import BuildService
 
-AMAZON_FIXTURE = REPO_ROOT / "benchmarks" / "fixtures" / "amazon_ice_shot_0_5_5.xml"
+AMAZON_FIXTURE = REPO_ROOT / "benchmarks" / "fixtures" / "amazon_ice_shot.xml"
 
 
 class _FakeBridge:

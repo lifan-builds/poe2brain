@@ -14,7 +14,7 @@ from poe2brain.knowledge import KnowledgeService
 from poe2brain.models.common import SaleType
 from poe2brain.ninja.service import NinjaBuildsService, sort_time_machine_labels
 from poe2brain.pob import BuildService
-from poe2brain.pob.service import GOLD_RESPEC_PRICES_0_5_5, estimate_poe2_gold_respec
+from poe2brain.pob.service import GOLD_RESPEC_PRICES, estimate_poe2_gold_respec
 
 LIVE_ENABLED = os.environ.get("POE2_LIVE_TESTS") == "1"
 
@@ -299,10 +299,10 @@ Implicits: 0
             assert dew_diff.passive_nodes_removed_count >= 1
             assert dew_diff.passive_nodes_added_count >= 2
             assert dew_diff.respec_estimate.character_level == 96
-            assert dew_diff.respec_estimate.gold_per_passive_point == GOLD_RESPEC_PRICES_0_5_5[95]
+            assert dew_diff.respec_estimate.gold_per_passive_point == GOLD_RESPEC_PRICES[95]
             assert (
                 dew_diff.respec_estimate.total_gold_cost
-                == dew_diff.respec_estimate.refunded_passive_points * GOLD_RESPEC_PRICES_0_5_5[95]
+                == dew_diff.respec_estimate.refunded_passive_points * GOLD_RESPEC_PRICES[95]
             )
     finally:
         mock_http.close()
@@ -360,7 +360,7 @@ def test_journey2_ssf_chase_drop_reroll_architect(
             )
         return httpx.Response(404, text="not found")
 
-    sample_fixture = Path(__file__).resolve().parent / "fixtures" / "sample_builds_0.5.5.json.gz"
+    sample_fixture = Path(__file__).resolve().parent / "fixtures" / "sample_builds.json.gz"
     mock_http = Poe2HttpClient(sync_transport=httpx.MockTransport(_ssf_snap_handler))
     try:
         with NinjaBuildsService(
@@ -420,7 +420,7 @@ def test_journey2_ssf_chase_drop_reroll_architect(
     assert stats.attributes_met is True
 
     # Default group_index=None inspects mainSocketGroup (Spark) rather than socket group 1,
-    # filters to 0.5.5 Tier III + Lineage supports, and ranks by exact PoB2 DPS gain!
+    # filters to PoE2 Tier III + Lineage supports, and ranks by exact PoB2 DPS gain!
     tier3_supports = bsvc.list_valid_supports(
         "j2_svalinn",
         tier=3,
@@ -436,7 +436,7 @@ def test_journey2_ssf_chase_drop_reroll_architect(
             assert s["maxCopiesPerChar"] == 1
 
     # Full-tree anoint ranking MUST work even when poe.ninja XML has FullDPS == 0,
-    # AND return exact 0.5.5 3x Liquid Emotion recipes + SSF tier classification!
+    # AND return exact PoE2 3x Liquid Emotion recipes + SSF tier classification!
     anoints = bsvc.rank_passive_upgrades("j2_svalinn", mode="anoint", stat="FullDPS", top_n=6)
     assert len(anoints) == 6
     assert anoints[0].single_node_delta > 0
@@ -464,7 +464,7 @@ def test_journey3_hc_pinnacle_boss_oneshot_and_respec_audit(
     def _noop_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, text="offline")
 
-    sample_fixture = Path(__file__).resolve().parent / "fixtures" / "sample_builds_0.5.5.json.gz"
+    sample_fixture = Path(__file__).resolve().parent / "fixtures" / "sample_builds.json.gz"
     mock_http = Poe2HttpClient(sync_transport=httpx.MockTransport(_noop_handler))
     try:
         with NinjaBuildsService(

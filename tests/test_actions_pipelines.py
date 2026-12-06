@@ -179,7 +179,7 @@ def test_economy_stash_item_overview_and_remote_bundle_sync(tmp_path: Path) -> N
     slice_sha = hashlib.sha256(gz_slice).hexdigest()
     manifest = {
         "schema_version": 1,
-        "patch": "0.5.5",
+        "patch": "1.0.0",
         "updated_at": "2026-11-30T01:00:00Z",
         "slices": [
             {
@@ -230,7 +230,7 @@ def test_sync_build_index_skips_closed_ninja_urls_and_exports_multimode(tmp_path
     assert sbi._is_closed_batch_build_url("https://pobb.in/abc123") is False
     assert sbi._is_closed_batch_build_url("https://poe2db.tw/pob/xyz789") is False
 
-    fixture_xml = (REPO_ROOT / "benchmarks" / "fixtures" / "amazon_ice_shot_0_5_5.xml").read_text(
+    fixture_xml = (REPO_ROOT / "benchmarks" / "fixtures" / "amazon_ice_shot.xml").read_text(
         encoding="utf-8"
     )
     feed_file = tmp_path / "submissions.json"
@@ -308,7 +308,7 @@ def test_canary_and_upstream_markdown_formatters() -> None:
     up_md = cu.format_upstream_markdown(
         {
             "checked_at": "2026-11-30T01:00:00Z",
-            "patch": "0.5.5",
+            "patch": "1.0.0",
             "default_league": "Forbidden Rites",
             "detected_active_league": "Forbidden Rites",
             "drift_detected": True,

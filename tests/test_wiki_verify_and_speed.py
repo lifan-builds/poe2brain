@@ -47,7 +47,7 @@ def test_wiki_mechanic_verify_all_cards_fast_zero_conflicts(
 
     by_slug = {c.slug: c for c in report.cards}
     for key_slug in (
-        "elemental_infusions_0_5_5",
+        "elemental_infusions",
         "crafting_liquid_emotions_jewel_crafting",
         "crafting_augment_sockets_overwrite_and_bonded",
         "spirit_reservation_and_weapon_sets",
@@ -103,7 +103,7 @@ def test_wiki_mechanic_verify_cli_and_mcp() -> None:
     data_inf = json.loads(res_inf.stdout)
     assert data_inf["conflict_count"] == 0
     assert any(
-        c["slug"] == "elemental_infusions_0_5_5" and c["status"] == "verified"
+        c["slug"] == "elemental_infusions" and c["status"] == "verified"
         for c in data_inf["cards"]
     )
 

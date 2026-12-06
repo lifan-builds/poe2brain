@@ -622,7 +622,7 @@ def test_j06_cn_realm_mcp_lang_wegame_and_runtime_notices(
         "get_update_status",
         lambda **_kw: SimpleNamespace(
             patch_outdated=True,
-            current_patch="0.5.5",
+            current_patch="1.0.0",
             live_poe2_patch="0.6.0",
             latest_poe2_patch="0.6.0",
             upgrade_command="uv tool upgrade poe2brain",

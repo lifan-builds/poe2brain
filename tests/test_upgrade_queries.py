@@ -63,7 +63,7 @@ def test_projectile_spell_can_use_either_equivalent_skill_level_stat(
 def test_attack_and_defence_queries_use_the_selected_build_and_objective(
     shared_pob_service: BuildService,
 ) -> None:
-    fixture = Path(__file__).parents[1] / "benchmarks" / "fixtures" / "amazon_ice_shot_0_5_5.xml"
+    fixture = Path(__file__).parents[1] / "benchmarks" / "fixtures" / "amazon_ice_shot.xml"
     shared_pob_service.load_build(fixture, slot="uq_amazon")
     offence = shared_pob_service.compute_slot_trade_weights("Weapon 1", build_slot="uq_amazon")
     defence = shared_pob_service.compute_slot_trade_weights(

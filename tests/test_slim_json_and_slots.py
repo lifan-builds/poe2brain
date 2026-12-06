@@ -28,7 +28,7 @@ from poe2brain.pob.slim import (
 )
 from poe2brain.pob.stats import _to_build_stats
 
-SAMPLE_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "sample_builds_0.5.5.json.gz"
+SAMPLE_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "sample_builds.json.gz"
 
 
 def _full_armour_and_jewelry(

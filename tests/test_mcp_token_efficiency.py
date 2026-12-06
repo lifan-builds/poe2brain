@@ -95,10 +95,12 @@ def test_mcp_list_tools_schema_compacted_and_within_token_budget() -> None:
 
 
 def test_mcp_call_tool_returns_compact_json_and_preserves_python_dict_and_validation() -> None:
+    from poe2brain.config import POE2_PATCH
+
     # 1. Direct Python tool calls still return plain dict (required by web/cloudrun/server.py)
     direct_status = mcp_server.poe2_status()
     assert isinstance(direct_status, dict)
-    assert direct_status["patch"] == "0.5.5"
+    assert direct_status["patch"] == POE2_PATCH
 
     direct_regex = mcp_server.poe2_regex(preset="t15_safe_xp")
     assert isinstance(direct_regex, dict)
@@ -123,7 +125,7 @@ def test_mcp_call_tool_returns_compact_json_and_preserves_python_dict_and_valida
     wire_text = res_status[0].text
     assert "\n" not in wire_text
     parsed_status = json.loads(wire_text)
-    assert parsed_status["patch"] == "0.5.5"
+    assert parsed_status["patch"] == POE2_PATCH
     pretty_len = len(json.dumps(parsed_status, ensure_ascii=False, indent=2))
     assert len(wire_text) < pretty_len
 

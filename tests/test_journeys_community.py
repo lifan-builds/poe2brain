@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""End-to-end tests for community-sourced Reddit, Bilibili, and YouTube PoE2 0.5.5 user journeys."""
+"""End-to-end tests for community-sourced Reddit, Bilibili, and YouTube PoE2 user journeys."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from poe2brain.trade.advisor import TradeAdvisor
 from poe2brain.trade.economy import EconomyService
 from poe2brain.trade.item_parser import parse_clipboard_item
 
-CORPUS_PATH = Path(__file__).resolve().parent / "fixtures/sample_builds_0.5.5.json.gz"
+CORPUS_PATH = Path(__file__).resolve().parent / "fixtures/sample_builds.json.gz"
 
 
 def test_generated_unique_jewels_and_strict_title_lookup() -> None:

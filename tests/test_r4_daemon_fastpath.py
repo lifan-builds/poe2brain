@@ -35,7 +35,7 @@ from poe2brain.pob.daemon import (
     _DaemonBridgeProxy,
 )
 
-AMAZON_FIXTURE = REPO_ROOT / "benchmarks" / "fixtures" / "amazon_ice_shot_0_5_5.xml"
+AMAZON_FIXTURE = REPO_ROOT / "benchmarks" / "fixtures" / "amazon_ice_shot.xml"
 FORBIDDEN_HEAVY_MODULES = [
     "typer",
     "click",

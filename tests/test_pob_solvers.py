@@ -216,7 +216,7 @@ def _make_service(bridge: FakePob2Bridge) -> BuildService:
 
 def test_fix_gaps_full_cascade_with_quests_runes_catalysts_passives_and_pob_verify() -> None:
     """Exercise all 5 stages end-to-end: quest rewards, overwriteable vs socket-bound runes,
-    jewellery 20% catalyst math, passive node fallback + exact 0.5.5 Gold cost, and PoB2
+    jewellery 20% catalyst math, passive node fallback + exact PoE2 Gold cost, and PoB2
     scratch-slot verification.
     """
     summary = {
@@ -288,7 +288,7 @@ def test_fix_gaps_full_cascade_with_quests_runes_catalysts_passives_and_pob_veri
                 "type": "Helmet",
                 "corrupted": False,
                 "runeSockets": 2,
-                # Atziri's Soul Core of Devotion is is_socket_bound=1 in SQLite 0.5.5!
+                # Atziri's Soul Core of Devotion is is_socket_bound=1 in SQLite!
                 "runes": ["Atziri's Soul Core of Devotion", "Greater Iron Rune"],
                 "raw": (
                     "Rarity: RARE\nAtziri Crown\nKamasan Tiara\nSockets: S S\n"

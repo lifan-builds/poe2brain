@@ -234,7 +234,7 @@ def test_fast_clipboard_parser_rare_and_magic_fallback(
     )
     assert rep.solver_mode == "hypergraph_v2"
     assert rep.stop_loss_verdict == "continue"
-    assert rep.price_source == "fallback_reference_0.5.5"
+    assert rep.price_source == "fallback_reference"
     assert rep.continue_ev_ex is not None and rep.restart_ev_ex is not None
     assert rep.continue_ev_ex < rep.restart_ev_ex
 
@@ -289,7 +289,7 @@ def test_cli_craft_commands_offline_isolation_without_mcp_server(
     )
     assert r_odds.exit_code == 0, r_odds.output
     odds_data = json.loads(r_odds.stdout)
-    assert odds_data["price_source"] == "fallback_reference_0.5.5"
+    assert odds_data["price_source"] == "fallback_reference"
     assert odds_data["hit_probability"] > 0
 
     r_sweet = runner.invoke(
@@ -331,5 +331,5 @@ def test_cli_craft_commands_offline_isolation_without_mcp_server(
     )
     assert r_next.exit_code == 0, r_next.output
     next_data = json.loads(r_next.stdout)
-    assert next_data["price_source"] == "fallback_reference_0.5.5"
+    assert next_data["price_source"] == "fallback_reference"
     assert next_data["stop_loss_verdict"] == "continue"

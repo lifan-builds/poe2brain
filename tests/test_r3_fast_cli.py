@@ -395,7 +395,7 @@ def test_slim_default_bootstrap_and_pob2_commit_marker_for_doctor(
 
 def test_real_daemon_fast_pob_stats_parity_and_compact(tmp_path: Path) -> None:
     """Live warm-daemon smoke test: fast-path `pob stats` matches Typer & stays <=340B human."""
-    fixture_path = Path(__file__).parent / "fixtures" / "sample_builds_0.5.5.json.gz"
+    fixture_path = Path(__file__).parent / "fixtures" / "sample_builds.json.gz"
     with gzip.open(fixture_path, "rt", encoding="utf-8") as fh:
         rows = json.load(fh)["builds"]
     code_a = next(

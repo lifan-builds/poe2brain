@@ -14,7 +14,6 @@ import pytest
 from typer.testing import CliRunner
 
 from poe2brain.cli import app
-from poe2brain.config import POE2_PATCH
 from poe2brain.crafting.profit import CraftProfitScanner
 from poe2brain.filters.themes import parse_look_intent
 from poe2brain.http import Poe2HttpClient
@@ -28,7 +27,7 @@ from poe2brain.pob.service import BuildService
 
 runner = CliRunner()
 SAMPLE_FIXTURE_PATH = (
-    Path(__file__).resolve().parent / "fixtures" / f"sample_builds_{POE2_PATCH}.json.gz"
+    Path(__file__).resolve().parent / "fixtures" / "sample_builds.json.gz"
 )
 
 

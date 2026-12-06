@@ -31,7 +31,7 @@ _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 
 def _load_fixture_code(fixture_id: str) -> str:
-    fixture_path = Path(__file__).parent / "fixtures" / "sample_builds_0.5.5.json.gz"
+    fixture_path = Path(__file__).parent / "fixtures" / "sample_builds.json.gz"
     with gzip.open(fixture_path, "rt", encoding="utf-8") as fh:
         rows = json.load(fh)["builds"]
     return next(row["pob_code"] for row in rows if row["fixture_id"] == fixture_id)

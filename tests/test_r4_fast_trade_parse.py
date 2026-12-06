@@ -183,7 +183,7 @@ BENCH_ITEMS: list[tuple[str, str]] = [
     ("item_ring_downgrade_trap", S07_RING_DOWNGRADE_TRAP),
     ("item_corrupted_socketed_gloves", S07_CORRUPTED_SOCKETED_GLOVES),
     ("item_half_crafted_ring", S07_HALF_CRAFTED_RING),
-    ("item_zh_bow_0_5_5", S07_ZH_BOW),
+    ("item_zh_bow", S07_ZH_BOW),
     ("unrecognized_mod_and_stale_base", S10_STALE_AND_UNRECOGNIZED),
 ]
 

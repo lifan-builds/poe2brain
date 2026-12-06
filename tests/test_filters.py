@@ -570,7 +570,7 @@ def test_restyle_safety_defaults_overwrite_guard_and_strict_validation(
     bad_out = tmp_path / "should_not_exist.filter"
     invalid_report = FilterValidationReport(
         valid=False,
-        patch="0.5.5",
+        patch="1.0.0",
         total_blocks=1,
         error_count=1,
         warning_count=0,

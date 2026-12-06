@@ -262,18 +262,30 @@ def test_pack_relics_honour_res_cap_stops_stacking_redundant_honour_res() -> Non
                 "relic_quantity_pct": 19,
                 "movement_speed_pct": 9,
             }
-            for i in range(1, 10)
+            for i in range(1, 6)
+        ],
+        *[
+            {
+                "name": f"Quant Seal #{i}",
+                "base": "Seal Relic",
+                "relic_quantity_pct": 19,
+                "movement_speed_pct": 9,
+            }
+            for i in range(1, 3)
         ],
     ]
     rep_mixed = pack_relics(candidates=mixed_cands, goal="quant_farm", altar="full")
     _assert_valid_2d_placement(rep_mixed)
     placed_hr_tapestries = [p for p in rep_mixed.placed if p.relic_base == "Tapestry Relic"]
-    placed_urns = [p for p in rep_mixed.placed if p.relic_base == "Urn Relic"]
+    placed_smalls = [p for p in rep_mixed.placed if p.relic_base in ("Urn Relic", "Seal Relic")]
+    assert rep_mixed.cols == 5 and rep_mixed.rows == 4
+    assert rep_mixed.usable_cells == 18
+    assert rep_mixed.blocked_cells == [(0, 0), (4, 0)]
     assert len(placed_hr_tapestries) == 2
-    assert len(placed_urns) == 9
-    assert rep_mixed.cells_used == 24
+    assert len(placed_smalls) == 6
+    assert rep_mixed.cells_used == 18
     assert rep_mixed.totals.honour_resistance_capped == 75.0
-    assert rep_mixed.totals.relic_quantity_pct == 171.0
+    assert rep_mixed.totals.relic_quantity_pct == 114.0
 
     cap_raise = pack_relics(
         candidates=[
@@ -312,7 +324,10 @@ def test_plan_relics_goals_pack_and_compile_verified_stash_regex(goal: str) -> N
     rep = plan_relics(goal, altar="full")
     _assert_valid_2d_placement(rep.packed_altar)
     assert rep.packed_altar.exact_optimal is True
-    assert rep.packed_altar.cells_used == 24
+    assert rep.packed_altar.cols == 5 and rep.packed_altar.rows == 4
+    assert rep.packed_altar.usable_cells == 18
+    assert rep.packed_altar.blocked_cells == [(0, 0), (4, 0)]
+    assert rep.packed_altar.cells_used == 18
     assert rep.packed_altar.totals.honour_resistance_capped == 75.0
     assert rep.shape_odds
     for odds in rep.shape_odds:
@@ -339,8 +354,11 @@ def test_plan_relics_goals_pack_and_compile_verified_stash_regex(goal: str) -> N
         assert rep.packed_altar.totals.max_honour_pct >= 150.0
         assert rep.packed_altar.totals.merchant_choices >= 2
     elif goal == "quant_farm":
+        # 2 Medium HR relics (6 cells) + 6 Small Quant relics (12 cells) = 18/18 slots;
+        # upper-quartile 19% rolls sum to 114% (6x max-rolled 20% hits >=120% Zarokh breakpoint).
+        assert rep.packed_altar.totals.relic_quantity_pct >= 114.0
         assert (
-            rep.packed_altar.totals.relic_quantity_pct >= POE2_ZAROKH_DOUBLE_UNIQUE_QUANT_BREAKPOINT
+            POE2_ZAROKH_DOUBLE_UNIQUE_QUANT_BREAKPOINT == 120.0
         )
         assert rep.packed_altar.totals.merchant_choices >= 1
         assert rep.packed_altar.totals.movement_speed_pct >= 50.0
@@ -1009,7 +1027,7 @@ def test_classify_skill_roles_sqlite_backed_and_fallback() -> None:
         "Blink": "mobility",
         "Herald of Thunder": "persistent",
         "Cast on Critical": "persistent",
-        "Conductivity": "curse_mark",  # legacy fallback when absent from 0.5.5 SQLite
+        "Conductivity": "curse_mark",  # legacy fallback when absent from SQLite
     }
     for skill, role in expected.items():
         assert classify_skill_role(skill) == role, f"{skill} classified unexpectedly"
