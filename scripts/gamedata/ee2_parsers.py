@@ -10,10 +10,12 @@ import gzip
 import json
 import re
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from poe2brain.config import USER_AGENT
+from poe2brain.crafting.mechanics import parse_omen_rule
 
 REPOE_BASE_URL = "https://repoe-fork.github.io/poe2"
 EE2_RAW_BASE_URL = (
@@ -48,7 +50,7 @@ ORB_FLOORS: dict[str, tuple[str, str, int | None]] = {
     "Chaos Orb": ("orb", "rare->rare", 1),
     "Greater Chaos Orb": ("orb", "rare->rare", 35),
     "Perfect Chaos Orb": ("orb", "rare->rare", 50),
-    "Orb of Alchemy": ("orb", "normal->rare", 1),
+    "Orb of Alchemy": ("orb", "normal|magic->rare", 1),
     "Orb of Annulment": ("orb", "magic|rare->same", None),
     "Fracturing Orb": ("orb", "rare(>=4mods)->fractured_rare", None),
     "Divine Orb": ("finisher", "magic|rare|unique->reroll_values", None),
@@ -461,7 +463,7 @@ def build_gem_rows(
     bi_map = base_items_raw or {}
     gem_icons = ee2_gem_icons or {}
 
-    # Stage 1: parse every candidate entry, then deduplicate & merge by `(name.lower(), is_support)`
+    # Parse every candidate entry, then deduplicate & merge by `(name.lower(), is_support)`
     kind_priority = {
         "lineage_support": 5,
         "support": 4,
@@ -1049,6 +1051,18 @@ def build_mod_tier_rows(
     return mod_tier_rows, essence_forced_by_currency, alloy_forced_by_currency
 
 
+@dataclass(frozen=True)
+class _OmenText:
+    name: str
+    category: str
+    applies_to_rarities: str
+    description: str
+
+    @property
+    def lever_id(self) -> str:
+        return re.sub(r"[^a-z0-9]+", "_", self.name.lower()).strip("_")
+
+
 def build_crafting_lever_rows(
     base_items_raw: dict[str, Any],
     live_names: set[str],
@@ -1096,16 +1110,12 @@ def build_crafting_lever_rows(
         elif iclass == "Omen" or name.startswith("Omen of"):
             cat = "omen"
             applies_to = "active_inventory_modifier"
-            if "Sinistral" in name:
-                side_con = "prefix"
-            elif "Dextral" in name:
-                side_con = "suffix"
-            if "Blackblooded" in name:
-                boss_con = "kurgal"
-            elif "Liege" in name:
-                boss_con = "amanamu"
-            elif "Sovereign" in name:
-                boss_con = "ulaman"
+            omen_rule = parse_omen_rule(
+                _OmenText(name=name, category=cat, applies_to_rarities=applies_to, description=desc)
+            )
+            if omen_rule is not None:
+                side_con = omen_rule.side.value if omen_rule.side else None
+                boss_con = omen_rule.boss
         elif "Jawbone" in name or "Rib" in name or "Collarbone" in name:
             cat = "bone"
             applies_to = "rare->desecrated_rare"

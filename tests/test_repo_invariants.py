@@ -104,3 +104,27 @@ def test_agent_notice_and_skill_reference_links_intact() -> None:
     skill_dir = REPO_ROOT / ".agents" / "skills" / "poe2brain"
     trade_ref = (skill_dir / "references" / "trade-economy.md").read_text(encoding="utf-8")
     assert "## Multi-Slot Budget Plans" in trade_ref
+
+
+def test_crafting_solvers_derive_currency_and_omen_behaviour_from_mechanics() -> None:
+    """Solvers must query `crafting/mechanics.py` rules, never hard-code item names."""
+    solver_modules = [
+        SRC_ROOT / "crafting" / "pool.py",
+        SRC_ROOT / "crafting" / "mdp_solver.py",
+        SRC_ROOT / "crafting" / "auto_target.py",
+        SRC_ROOT / "crafting" / "profit.py",
+        SRC_ROOT / "cli" / "_fast_craft.py",
+        SRC_ROOT / "cli" / "craft_cmds.py",
+        SRC_ROOT / "mcp" / "crafting_tools.py",
+        *sorted((SRC_ROOT / "crafting" / "hypergraph").glob("*.py")),
+    ]
+    banned_prefixes = ("Omen of ", "omen_of_", "Essence of the Abyss", "altered_collarbone")
+    offenders = [
+        f"{path.relative_to(SRC_ROOT).as_posix()}:{node.lineno}: {node.value!r}"
+        for path in solver_modules
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and node.value.startswith(banned_prefixes)
+    ]
+    assert not offenders, "\n".join(offenders)

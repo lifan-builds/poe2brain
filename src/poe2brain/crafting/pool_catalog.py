@@ -12,10 +12,13 @@ from pathlib import Path
 from typing import Any
 
 from poe2brain.config import get_gamedata_db_path
+from poe2brain.crafting.mechanics import LEVER_ALIASES, parse_currency_text
 from poe2brain.models.common import AffixSide
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
 
 MARK_OF_ABYSS_MOD_ID = "MarkOfTheAbyssalLord"
+# Forced-mod ids that grant the Mark of the Abyssal Lord (a Desecration enabler, not a stat mod).
+ABYSS_MARK_FORCED_MOD_IDS: frozenset[str] = frozenset({"EssenceAbyssSuffix"})
 
 POB_CLASS_TO_SLUG_PREFIX: dict[str, str] = {
     "Helmet": "Helmets",
@@ -48,35 +51,6 @@ POB_CLASS_TO_SLUG_PREFIX: dict[str, str] = {
     "Claw": "Claws",
     "Talisman": "Talismans",
     "Trap": "Traps",
-}
-
-_LEVER_ALIASES: dict[str, str] = {
-    "transmute": "orb_of_transmutation",
-    "transmutation": "orb_of_transmutation",
-    "greater_transmute": "greater_orb_of_transmutation",
-    "perfect_transmute": "perfect_orb_of_transmutation",
-    "augment": "orb_of_augmentation",
-    "augmentation": "orb_of_augmentation",
-    "greater_augment": "greater_orb_of_augmentation",
-    "perfect_augment": "perfect_orb_of_augmentation",
-    "regal": "regal_orb",
-    "greater_regal": "greater_regal_orb",
-    "perfect_regal": "perfect_regal_orb",
-    "exalt": "exalted_orb",
-    "exalted": "exalted_orb",
-    "greater_exalt": "greater_exalted_orb",
-    "greater_exalted": "greater_exalted_orb",
-    "perfect_exalt": "perfect_exalted_orb",
-    "perfect_exalted": "perfect_exalted_orb",
-    "chaos": "chaos_orb",
-    "greater_chaos": "greater_chaos_orb",
-    "perfect_chaos": "perfect_chaos_orb",
-    "annul": "orb_of_annulment",
-    "annulment": "orb_of_annulment",
-    "alchemy": "orb_of_alchemy",
-    "fracture": "fracturing_orb",
-    "fracturing": "fracturing_orb",
-    "whittling": "omen_of_whittling",
 }
 
 
@@ -416,13 +390,20 @@ class PoolCatalog:
         for r in rows:
             side_raw = r["omen_side_constraint"]
             side = AffixSide(side_raw) if side_raw in ("prefix", "suffix") else None
+            target_classes = tuple(json.loads(r["target_classes_json"]))
+            if not target_classes:
+                rule = parse_currency_text(
+                    r["category"], r["applies_to_rarities"], r["description"]
+                )
+                if rule is not None:
+                    target_classes = rule.item_classes
             entry = LeverEntry(
                 lever_id=r["lever_id"],
                 name=r["name"],
                 category=r["category"],
                 is_active_drop_in_patch=bool(r["is_active_drop_in_patch"]),
                 applies_to_rarities=r["applies_to_rarities"],
-                target_classes=tuple(json.loads(r["target_classes_json"])),
+                target_classes=target_classes,
                 max_item_level=r["max_item_level"],
                 min_mod_level_floor=r["min_mod_level_floor"],
                 omen_side_constraint=side,
@@ -455,7 +436,7 @@ class PoolCatalog:
         if "homogenising" in key or "homogenizing" in key:
             key = key.replace("homogenizing", "homogenising")
 
-        key = _LEVER_ALIASES.get(key, key)
+        key = LEVER_ALIASES.get(key, key)
         entry = self._levers_by_key.get(key)
         if entry is None:
             for pat, poe1_label in _POE1_REMOVED_LEVER_PATTERNS:
@@ -556,7 +537,7 @@ class PoolCatalog:
             lv
             for cat in ("essence", "perfect_or_corrupted_essence", "alloy")
             for lv in self.list_levers(cat, active_only=True)
-            if lv.name != "Essence of the Abyss" and lv.forced_mods
+            if lv.forced_mods and not ABYSS_MARK_FORCED_MOD_IDS.issuperset(lv.forced_mods.values())
         ]
         for sp in specs:
             if not sp.defaulted_to_t1:
@@ -801,7 +782,17 @@ class PoolCatalog:
         return [m for m in all_mods if m.source_pool == source_pool]
 
     def lookup_forced_mod_entry(self, base: BaseItemEntry, lever: LeverEntry) -> ModEntry | None:
-        if lever.name == "Essence of the Abyss":
+        mod_id = lever.forced_mods.get(base.poe2db_slug) or lever.forced_mods.get(base.item_class)
+        if mod_id is None:
+            for k, v in lever.forced_mods.items():
+                mapped_pref = POB_CLASS_TO_SLUG_PREFIX.get(k)
+                if mapped_pref and base.poe2db_slug.startswith(mapped_pref):
+                    mod_id = v
+                    break
+        if mod_id is None:
+            return None
+
+        if mod_id in ABYSS_MARK_FORCED_MOD_IDS:
             return ModEntry(
                 mod_id=MARK_OF_ABYSS_MOD_ID,
                 mod_type=MARK_OF_ABYSS_MOD_ID,
@@ -825,16 +816,6 @@ class PoolCatalog:
                 mod_tags=(),
                 stat_text="Bears the Mark of the Abyssal Lord",
             )
-
-        mod_id = lever.forced_mods.get(base.poe2db_slug) or lever.forced_mods.get(base.item_class)
-        if mod_id is None:
-            for k, v in lever.forced_mods.items():
-                mapped_pref = POB_CLASS_TO_SLUG_PREFIX.get(k)
-                if mapped_pref and base.poe2db_slug.startswith(mapped_pref):
-                    mod_id = v
-                    break
-        if mod_id is None:
-            return None
 
         for entry in self.get_mod_tiers(base.poe2db_slug):
             if entry.mod_id == mod_id:

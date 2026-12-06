@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from poe2brain.config import DEFAULT_LEAGUE
+from poe2brain.crafting.mechanics import OmenEffect, OperatorKind
 from poe2brain.crafting.planner import (
     CraftingPlanner,
     PriceBook,
@@ -19,6 +20,7 @@ from poe2brain.crafting.pool import (
     BaseItemEntry,
     CraftingMod,
     CraftingState,
+    LeverEntry,
     ModEntry,
     ModPoolEngine,
     TargetSpec,
@@ -180,6 +182,12 @@ class CraftProfitScanner:
         self.trade_cache_ttl_seconds = trade_cache_ttl_seconds
         self._sleep_fn = sleep_fn
         self._live_trade_calls_made = 0
+
+    def _side_omens(self, kind: OperatorKind, side: AffixSide | None) -> list[LeverEntry]:
+        if side is None:
+            return []
+        om = self.engine.kernel.omen_for(kind, OmenEffect.SIDE_ONLY, side)
+        return [om] if om is not None else []
 
     def close(self) -> None:
         if self._owns_trade2 and self._trade2 is not None:
@@ -574,15 +582,7 @@ class CraftProfitScanner:
 
                 if probe_state.rarity == ItemRarity.MAGIC:
                     reg_lv = self.engine.resolve_lever("Regal Orb")
-                    reg_om = (
-                        [self.engine.resolve_lever("Omen of Sinistral Coronation")]
-                        if stg.pad_side == AffixSide.PREFIX
-                        else (
-                            [self.engine.resolve_lever("Omen of Dextral Coronation")]
-                            if stg.pad_side == AffixSide.SUFFIX
-                            else []
-                        )
-                    )
+                    reg_om = self._side_omens(OperatorKind.REGAL, stg.pad_side)
                     rc = price_book.action_cost(reg_lv, reg_om) or 3.5
                     added_cost += rc
                     probe_state.rarity = ItemRarity.RARE
@@ -617,7 +617,7 @@ class CraftProfitScanner:
                         if cur_disposable >= stg.pad_count or not probe_state.has_open_prefix():
                             break
                         om_e = (
-                            [self.engine.resolve_lever("Omen of Sinistral Exaltation")]
+                            self._side_omens(OperatorKind.EXALT, AffixSide.PREFIX)
                             if probe_state.has_open_suffix()
                             else []
                         )
@@ -633,7 +633,7 @@ class CraftProfitScanner:
                         if cur_disposable >= stg.pad_count or not probe_state.has_open_suffix():
                             break
                         om_e = (
-                            [self.engine.resolve_lever("Omen of Dextral Exaltation")]
+                            self._side_omens(OperatorKind.EXALT, AffixSide.SUFFIX)
                             if probe_state.has_open_prefix()
                             else []
                         )
@@ -818,8 +818,14 @@ class CraftProfitScanner:
                 reset_cost = 0.0
                 if ev_d.hit_probability < 0.9999 and stg.reset_with_omen_of_light:
                     annul_lv = self.engine.resolve_lever("Orb of Annulment")
-                    light_om = self.engine.resolve_lever("Omen of Light")
-                    rc = price_book.action_cost(annul_lv, (light_om,))
+                    light_om = self.engine.kernel.omen_for(
+                        OperatorKind.ANNUL, OmenEffect.DESECRATED_ONLY
+                    )
+                    rc = (
+                        price_book.action_cost(annul_lv, (light_om,))
+                        if light_om is not None
+                        else None
+                    )
                     if rc is None:
                         raise ValueError("Unpriced Omen of Light + Orb of Annulment")
                     reset_cost = rc

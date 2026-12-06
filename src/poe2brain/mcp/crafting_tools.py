@@ -6,8 +6,6 @@ from typing import Any, Literal
 
 from poe2brain.config import DEFAULT_LEAGUE, GameRealm, get_game_realm
 from poe2brain.mcp import common
-from poe2brain.models.common import AffixSide
-from poe2brain.models.items import ItemRarity
 
 
 def execute_craft_mods(
@@ -84,8 +82,6 @@ def execute_craft_odds(
     offline_prices: bool = False,
 ) -> dict[str, Any]:
     from poe2brain.crafting.pool import (
-        CraftingMod,
-        CraftingState,
         compute_confidence_tries,
         simulate_odds_trials,
     )
@@ -113,72 +109,7 @@ def execute_craft_odds(
         parsed_item = parse_clipboard_item(item_text)
         state = engine.parse_state_from_item(parsed_item)
     else:
-        assumed_rarity = ItemRarity.NORMAL
-        if lv_entry is not None:
-            if "Transmutation" in lv_entry.name or "Alchemy" in lv_entry.name:
-                assumed_rarity = ItemRarity.NORMAL
-            elif (
-                "Augmentation" in lv_entry.name
-                or "Regal" in lv_entry.name
-                or lv_entry.category == "essence"
-            ):
-                assumed_rarity = ItemRarity.MAGIC
-            else:
-                assumed_rarity = ItemRarity.RARE
-        state = CraftingState(base=base_entry, ilvl=ilvl, rarity=assumed_rarity)
-
-        # If evaluating a swap/removal/fracture lever on a synthetic blank Rare state,
-        # seed neutral removable filler mod(s) so single-step odds are immediately meaningful.
-        if lv_entry is not None and not state.mods:
-            needs_removable = (
-                "Chaos" in lv_entry.name
-                or "Annulment" in lv_entry.name
-                or lv_entry.category in ("perfect_or_corrupted_essence", "alloy")
-            )
-            if needs_removable:
-                has_light = any(o.lever_id == "omen_of_light" for o in omen_entries)
-                req_side = next(
-                    (
-                        o.omen_side_constraint
-                        for o in omen_entries
-                        if o.omen_side_constraint is not None
-                    ),
-                    AffixSide.PREFIX,
-                )
-                filler = CraftingMod(
-                    mod_id="__synthetic_removable__",
-                    mod_type="__synthetic_removable__",
-                    family_id="__synthetic_removable__",
-                    families=("__synthetic_removable__",),
-                    affix_side=req_side,
-                    display_tier=9,
-                    required_level=1,
-                    stat_text="Synthetic removable modifier",
-                    is_desecrated=has_light,
-                )
-                state.mods.append(filler)
-            elif "Fracturing" in lv_entry.name:
-                # 4-mod Rare with 1 target + 3 fillers = optimal 25% fracture baseline
-                target_id = "__target__"
-                if targets:
-                    sp0 = engine.resolve_target(base_entry.poe2db_slug, targets[0], ilvl)
-                    if sp0.matching_entries:
-                        state.mods.append(CraftingMod.from_entry(sp0.matching_entries[0]))
-                        target_id = sp0.matching_entries[0].mod_id
-                while len(state.mods) < 4:
-                    idx = len(state.mods)
-                    state.mods.append(
-                        CraftingMod(
-                            mod_id=f"__filler_{idx}__" if idx > 0 else target_id,
-                            mod_type=f"__filler_{idx}__",
-                            family_id=f"__filler_{idx}__",
-                            families=(f"__filler_{idx}__",),
-                            affix_side=AffixSide.PREFIX if idx < 2 else AffixSide.SUFFIX,
-                            display_tier=8,
-                            required_level=1,
-                            stat_text=f"Filler modifier #{idx}",
-                        )
-                    )
+        state = engine.synthetic_start_state(base_entry, ilvl, lv_entry, omen_entries, targets)
 
     blocked_groups: list[str] = []
     blocked_fams: frozenset[str] = frozenset()

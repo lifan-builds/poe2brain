@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import Any
+from typing import Any, NamedTuple
 
 # Top-level imports are intentionally limited to `os`, `sys`, and `typing.Any`
 # (already loaded by Python startup).
@@ -35,46 +35,12 @@ _LANGUAGE_ALIASES: dict[str, str] = {
     "zh-hant": "zh-TW",
 }
 
-_LEVER_ALIASES: dict[str, str] = {
-    "transmute": "orb_of_transmutation",
-    "transmutation": "orb_of_transmutation",
-    "greater_transmute": "greater_orb_of_transmutation",
-    "perfect_transmute": "perfect_orb_of_transmutation",
-    "augment": "orb_of_augmentation",
-    "augmentation": "orb_of_augmentation",
-    "greater_augment": "greater_orb_of_augmentation",
-    "perfect_augment": "perfect_orb_of_augmentation",
-    "regal": "regal_orb",
-    "greater_regal": "greater_regal_orb",
-    "perfect_regal": "perfect_regal_orb",
-    "exalt": "exalted_orb",
-    "exalted": "exalted_orb",
-    "greater_exalt": "greater_exalted_orb",
-    "greater_exalted": "greater_exalted_orb",
-    "perfect_exalt": "perfect_exalted_orb",
-    "perfect_exalted": "perfect_exalted_orb",
-    "chaos": "chaos_orb",
-    "greater_chaos": "greater_chaos_orb",
-    "perfect_chaos": "perfect_chaos_orb",
-    "annul": "orb_of_annulment",
-    "annulment": "orb_of_annulment",
-    "alchemy": "orb_of_alchemy",
-    "fracture": "fracturing_orb",
-    "fracturing": "fracturing_orb",
-    "whittling": "omen_of_whittling",
-}
-
 _REMOVED_LEVER_HINT = (
     "Use active PoE2 crafting levers: Greater/Perfect Basic Orbs, "
     "Lesser/Normal/Greater Essences (Magic->Rare), Sinistral/Dextral Crystallisation + "
     "Perfect Essence or Verisium Alloy (Rare->Rare), Omen of Whittling, "
     "Fracturing Orb, or Ancient Bone Desecration + Omen of Light."
 )
-
-
-# ---------------------------------------------------------------------------
-# Pure-stdlib path/env/notice/output helpers (mirroring cli/__init__.py)
-# ---------------------------------------------------------------------------
 
 
 def _fast_repo_root() -> str:
@@ -430,11 +396,6 @@ def _emit_domain_error(
     return 1
 
 
-# ---------------------------------------------------------------------------
-# Pure-stdlib zero-Pydantic SQLite engine for `craft sweetspot` & `craft odds`
-# ---------------------------------------------------------------------------
-
-
 def _norm_key(text: str) -> str:
     import re
 
@@ -563,20 +524,34 @@ def _sql_resolve_base(conn: Any, base_str: str) -> dict[str, Any]:
     }
 
 
+class _LeverText(NamedTuple):
+    lever_id: str
+    name: str
+    category: str
+    applies_to_rarities: str
+    description: str
+
+
 def _sql_load_levers(conn: Any) -> list[dict[str, Any]]:
     import json
 
     rows = conn.execute(
         """
         SELECT lever_id, name, category, min_mod_level_floor, max_item_level,
-               is_active_drop_in_patch, target_classes_json, forced_mods_json
+               is_active_drop_in_patch, target_classes_json, forced_mods_json,
+               applies_to_rarities, description
         FROM crafting_levers
         """
     ).fetchall()
+    from poe2brain.crafting.mechanics import parse_currency_text, parse_omen_rule
+
     out: list[dict[str, Any]] = []
     for r in rows:
+        lever_text = _LeverText(str(r[0]), str(r[1]), str(r[2]), str(r[8]), str(r[9]))
         out.append(
             {
+                "rule": parse_currency_text(str(r[2]), str(r[8]), str(r[9])),
+                "omen_rule": parse_omen_rule(lever_text),
                 "lever_id": str(r[0]),
                 "name": str(r[1]),
                 "category": str(r[2]),
@@ -595,7 +570,9 @@ def _sql_resolve_lever(levers: list[dict[str, Any]], query: str) -> dict[str, An
     q_norm = _norm_key(query)
     if not q_norm:
         return None
-    alias_id = _LEVER_ALIASES.get(q_norm)
+    from poe2brain.crafting.mechanics import LEVER_ALIASES
+
+    alias_id = LEVER_ALIASES.get(q_norm)
     by_id = {lv["lever_id"]: lv for lv in levers}
     by_name = {_norm_key(lv["name"]): lv for lv in levers}
 
@@ -918,118 +895,6 @@ def _sql_eligible_pool(
     return filtered
 
 
-def _sql_confidence_tries(
-    hit_probability: float,
-    step_cost_exalted: float | None = None,
-) -> dict[str, Any]:
-    import math
-
-    p = float(hit_probability)
-    if p <= 0.0:
-        return {
-            "tries_mean": None,
-            "tries_63": None,
-            "tries_80": None,
-            "tries_90": None,
-            "cost_63_ex": None,
-            "cost_80_ex": None,
-            "cost_90_ex": None,
-        }
-    if p >= 1.0:
-        t63 = t80 = t90 = 1
-        t_mean = 1.0
-    else:
-        log_q = math.log1p(-p)
-        t_mean = round(1.0 / p, 3)
-        t63 = max(1, int(math.ceil(math.log(1.0 - 0.63212) / log_q)))
-        t80 = max(1, int(math.ceil(math.log(0.20) / log_q)))
-        t90 = max(1, int(math.ceil(math.log(0.10) / log_q)))
-
-    return {
-        "tries_mean": t_mean,
-        "tries_63": t63,
-        "tries_80": t80,
-        "tries_90": t90,
-        "cost_63_ex": round(step_cost_exalted * t63, 3) if step_cost_exalted is not None else None,
-        "cost_80_ex": round(step_cost_exalted * t80, 3) if step_cost_exalted is not None else None,
-        "cost_90_ex": round(step_cost_exalted * t90, 3) if step_cost_exalted is not None else None,
-    }
-
-
-def _sql_simulate_odds_trials(
-    hit_probability: float,
-    step_cost_exalted: float | None,
-    n_trials: int,
-    *,
-    seed: int = 42,
-) -> dict[str, Any]:
-    import math
-    import random
-
-    if n_trials < 1:
-        raise ValueError(f"--simulate must be >= 1, got {n_trials}")
-    p = float(hit_probability)
-    if p <= 0.0:
-        return {
-            "sim_trials": n_trials,
-            "sim_mean_tries": None,
-            "sim_p50_tries": None,
-            "sim_p80_tries": None,
-            "sim_p90_tries": None,
-            "sim_mean_cost_ex": None,
-            "sim_p80_cost_ex": None,
-        }
-    if p >= 1.0:
-        c1 = round(step_cost_exalted, 3) if step_cost_exalted is not None else None
-        return {
-            "sim_trials": n_trials,
-            "sim_mean_tries": 1.0,
-            "sim_p50_tries": 1,
-            "sim_p80_tries": 1,
-            "sim_p90_tries": 1,
-            "sim_mean_cost_ex": c1,
-            "sim_p80_cost_ex": c1,
-        }
-
-    rng = random.Random(seed)
-    log_q = math.log1p(-p)
-    samples: list[int] = []
-    total_tries = 0
-    for _ in range(n_trials):
-        u = rng.random()
-        if u < 1e-15:
-            u = 1e-15
-        tries = 1 + int(math.floor(math.log(u) / log_q))
-        samples.append(tries)
-        total_tries += tries
-
-    samples.sort()
-
-    def _q(prob: float) -> int:
-        idx = min(n_trials - 1, max(0, int(math.ceil(prob * n_trials)) - 1))
-        return samples[idx]
-
-    mean_tries_raw = total_tries / n_trials
-    p50 = _q(0.50)
-    p80 = _q(0.80)
-    p90 = _q(0.90)
-    return {
-        "sim_trials": n_trials,
-        "sim_mean_tries": round(mean_tries_raw, 3),
-        "sim_p50_tries": p50,
-        "sim_p80_tries": p80,
-        "sim_p90_tries": p90,
-        "sim_mean_cost_ex": (
-            round(step_cost_exalted * mean_tries_raw, 3)
-            if step_cost_exalted is not None
-            else None
-        ),
-        "sim_p80_cost_ex": (
-            round(step_cost_exalted * p80, 3) if step_cost_exalted is not None else None
-        ),
-    }
-
-
 def _sql_single_draw_hit_prob(
     eligible: list[tuple[dict[str, Any], int]],
     target_mod_ids: set[str],
@@ -1160,6 +1025,7 @@ def _sql_eval_alchemy_hit_prob(
     max_p: int,
     max_s: int,
     *,
+    n_mods: int,
     side_split: bool = False,
 ) -> tuple[float, int, int]:
     tw = sum(w for _, w in elig_all)
@@ -1192,7 +1058,7 @@ def _sql_eval_alchemy_hit_prob(
     w_s, m_s, ew_s, em_s = _side_stats(elig_s)
 
     dp: dict[tuple[int, int], float] = {(0, 0): 1.0}
-    n_draws = min(4, max_p + max_s)
+    n_draws = min(n_mods, max_p + max_s)
     for _ in range(n_draws):
         nxt_dp: dict[tuple[int, int], float] = {}
         for (pu, su), prob_miss_so_far in dp.items():
@@ -1674,6 +1540,16 @@ def _try_sql_odds(
     """Zero-Pydantic SQLite exact implementation for clean-base offline `craft odds` (<35 ms)."""
     if simulate is not None and simulate < 1:
         raise ValueError(f"--simulate must be >= 1, got {simulate}")
+    from poe2brain.crafting.mechanics import OperatorKind
+    from poe2brain.crafting.odds import compute_confidence_tries, simulate_odds_trials
+
+    single_draw_kinds = {
+        OperatorKind.TRANSMUTE,
+        OperatorKind.AUGMENT,
+        OperatorKind.ALCHEMY,
+        OperatorKind.REGAL,
+        OperatorKind.EXALT,
+    }
     realm = _fast_game_realm()
     if not (offline_prices or realm == "cn"):
         return None
@@ -1700,11 +1576,8 @@ def _try_sql_odds(
             lv_entry = _sql_resolve_lever(levers, lever)
             if lv_entry is None:
                 return None
-            # Only handle standard single-step weighted orbs on clean bases directly
-            lv_name = lv_entry["name"]
-            if lv_entry["category"] != "orb" or any(
-                k in lv_name for k in ("Chaos", "Annulment", "Fracturing", "Vaal", "Divine")
-            ):
+            rule = lv_entry["rule"]
+            if rule is None or rule.kind not in single_draw_kinds:
                 return None
             if lv_entry["max_item_level"] is not None and ilvl > lv_entry["max_item_level"]:
                 return None
@@ -1748,35 +1621,23 @@ def _try_sql_odds(
 
         if lv_entry is None:
             assumed_rarity = "normal"
-            # Exact Normal-rarity operator set from ActionTransitionKernel.enumerate_legal_actions
             cand_levers: list[tuple[dict[str, Any], tuple[dict[str, Any], ...]]] = []
-            for lv in levers:
-                if not lv["is_active"] or lv["category"] != "orb":
+            for kind in (OperatorKind.TRANSMUTE, OperatorKind.ALCHEMY):
+                for lv in levers:
+                    rule = lv["rule"]
+                    if lv["is_active"] and rule is not None and rule.kind == kind:
+                        cand_levers.append((lv, ()))
+            for om in levers:
+                om_rule = om["omen_rule"]
+                if not om["is_active"] or om_rule is None:
                     continue
-                if "Transmutation" in lv["name"]:
-                    cand_levers.append((lv, ()))
-            for lv in levers:
-                if not lv["is_active"] or lv["category"] != "orb":
+                if om_rule.target != OperatorKind.ALCHEMY:
                     continue
-                if "Alchemy" in lv["name"]:
-                    cand_levers.append((lv, ()))
-                    for om_name in ("Omen of Sinistral Alchemy", "Omen of Dextral Alchemy"):
-                        om_lv = _sql_resolve_lever(levers, om_name)
-                        if om_lv is not None:
-                            om_px = ref_prices.get(om_lv["lever_id"]) or ref_prices.get(
-                                _norm_key(om_lv["name"])
-                            )
-                            if om_px and om_px > 0:
-                                # Priced Sinistral/Dextral Alchemy -> delegate to canonical pool
-                                return None
+                om_px = ref_prices.get(om["lever_id"]) or ref_prices.get(_norm_key(om["name"]))
+                if om_px and om_px > 0:
+                    return None
         else:
-            lv_name = lv_entry["name"]
-            if "Transmutation" in lv_name or "Alchemy" in lv_name:
-                assumed_rarity = "normal"
-            elif "Augmentation" in lv_name or "Regal" in lv_name:
-                assumed_rarity = "magic"
-            else:
-                assumed_rarity = "rare"
+            assumed_rarity = lv_entry["rule"].from_rarities[0].value
             cand_levers = [(lv_entry, ())]
 
         def _eval_cand_list(
@@ -1796,7 +1657,7 @@ def _try_sql_odds(
                         )
                     continue
 
-                if "Alchemy" in lv_name:
+                if lv["rule"].kind == OperatorKind.ALCHEMY:
                     elig = _sql_eligible_pool(
                         all_mods,
                         base_tags,
@@ -1806,14 +1667,16 @@ def _try_sql_odds(
                         min_mod_level=1,
                         blocked_families=fams_to_block,
                     )
+                    n_mods = lv["rule"].result_mods or 0
                     p_hit, tot_w, hit_w = _sql_eval_alchemy_hit_prob(
                         elig,
                         target_ids,
                         base_entry["max_prefixes"],
                         base_entry["max_suffixes"],
+                        n_mods=n_mods,
                         side_split=side_split,
                     )
-                    note = "4-mod Rare opener"
+                    note = f"{n_mods}-mod Rare opener"
                     if side_split:
                         note += ", side_split=50/50"
                 else:
@@ -1844,9 +1707,9 @@ def _try_sql_odds(
 
                 exp_att = (1.0 / p_hit) if p_hit > 0.0 else None
                 exp_cost = (step_cost * exp_att) if exp_att is not None else None
-                ci = _sql_confidence_tries(p_hit, step_cost)
+                ci = compute_confidence_tries(p_hit, step_cost)
                 sim_d = (
-                    _sql_simulate_odds_trials(p_hit, step_cost, run_sim, seed=sim_seed)
+                    simulate_odds_trials(p_hit, step_cost, run_sim, seed=sim_seed)
                     if run_sim is not None
                     else {
                         "sim_trials": None,
@@ -1916,11 +1779,6 @@ def _try_sql_odds(
         conn.close()
 
 
-# ---------------------------------------------------------------------------
-# Pure-stdlib flag parsing helpers
-# ---------------------------------------------------------------------------
-
-
 def _take_opt_value(args: list[str], i: int, tok: str) -> tuple[str | None, int]:
     """Return `(value, next_index)` for `--flag val` or `--flag=val`; `(None, i)` if missing."""
     if "=" in tok:
@@ -1978,11 +1836,6 @@ def _resolve_live_or_offline_prices(
     except (httpx.HTTPError, OSError):
         pass
     return None, "fallback_reference"
-
-
-# ---------------------------------------------------------------------------
-# Subcommand handlers (all return int | None; None => fall back to Typer)
-# ---------------------------------------------------------------------------
 
 
 def _handle_craft_mods(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
@@ -2173,15 +2026,11 @@ def _exec_odds_canonical(
     """Canonical `craft odds` execution directly against `crafting.*` (zero Typer)."""
     from poe2brain.crafting.planner import CraftingPlanner, PriceBook
     from poe2brain.crafting.pool import (
-        CraftingMod,
-        CraftingState,
         ModPoolEngine,
         compute_confidence_tries,
         simulate_odds_trials,
     )
-    from poe2brain.models.common import AffixSide
     from poe2brain.models.crafting import CraftActionEval
-    from poe2brain.models.items import ItemRarity
 
     if simulate is not None and simulate < 1:
         raise ValueError(f"--simulate must be >= 1, got {simulate}")
@@ -2201,70 +2050,7 @@ def _exec_odds_canonical(
             parsed_item = parse_clipboard_item(item_text)
             state = engine.parse_state_from_item(parsed_item)
         else:
-            assumed_rarity = ItemRarity.NORMAL
-            if lv_entry is not None:
-                if "Transmutation" in lv_entry.name or "Alchemy" in lv_entry.name:
-                    assumed_rarity = ItemRarity.NORMAL
-                elif (
-                    "Augmentation" in lv_entry.name
-                    or "Regal" in lv_entry.name
-                    or lv_entry.category == "essence"
-                ):
-                    assumed_rarity = ItemRarity.MAGIC
-                else:
-                    assumed_rarity = ItemRarity.RARE
-            state = CraftingState(base=base_entry, ilvl=ilvl, rarity=assumed_rarity)
-
-            if lv_entry is not None and not state.mods:
-                needs_removable = (
-                    "Chaos" in lv_entry.name
-                    or "Annulment" in lv_entry.name
-                    or lv_entry.category in ("perfect_or_corrupted_essence", "alloy")
-                )
-                if needs_removable:
-                    has_light = any(o.lever_id == "omen_of_light" for o in omen_entries)
-                    req_side = next(
-                        (
-                            o.omen_side_constraint
-                            for o in omen_entries
-                            if o.omen_side_constraint is not None
-                        ),
-                        AffixSide.PREFIX,
-                    )
-                    state.mods.append(
-                        CraftingMod(
-                            mod_id="__synthetic_removable__",
-                            mod_type="__synthetic_removable__",
-                            family_id="__synthetic_removable__",
-                            families=("__synthetic_removable__",),
-                            affix_side=req_side,
-                            display_tier=9,
-                            required_level=1,
-                            stat_text="Synthetic removable modifier",
-                            is_desecrated=has_light,
-                        )
-                    )
-                elif "Fracturing" in lv_entry.name:
-                    target_id = "__target__"
-                    if targets:
-                        sp0 = engine.resolve_target(base_entry.poe2db_slug, targets[0], ilvl)
-                        if sp0.matching_entries:
-                            state.mods.append(CraftingMod.from_entry(sp0.matching_entries[0]))
-                            target_id = sp0.matching_entries[0].mod_id
-                    while len(state.mods) < 4:
-                        idx = len(state.mods)
-                        state.mods.append(
-                            CraftingMod(
-                                mod_id=f"__filler_{idx}__" if idx > 0 else target_id,
-                                mod_type=f"__filler_{idx}__",
-                                family_id=f"__filler_{idx}__",
-                                families=(f"__filler_{idx}__",),
-                                affix_side=AffixSide.PREFIX if idx < 2 else AffixSide.SUFFIX,
-                                display_tier=8,
-                                required_level=1,
-                                stat_text=f"Filler modifier #{idx}",
-                            )
-                        )
+            state = engine.synthetic_start_state(base_entry, ilvl, lv_entry, omen_entries, targets)
 
         blocked_groups: list[str] = []
         blocked_fams: frozenset[str] = frozenset()

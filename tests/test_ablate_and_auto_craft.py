@@ -520,7 +520,7 @@ def test_list_crafting_omens_complete_and_accurate() -> None:
     assert by_name["Omen of Corruption"].modeled is False
     assert "corrupt" in by_name["Omen of Corruption"].reason.lower()
     assert by_name["Omen of Amelioration"].modeled is False
-    assert "survival" in by_name["Omen of Amelioration"].reason.lower()
+    assert "experience loss" in by_name["Omen of Amelioration"].reason.lower()
     assert by_name["Omen of Homogenising Exaltation"].modeled is False
     assert by_name["Omen of Homogenising Exaltation"].is_active_in_patch is False
 

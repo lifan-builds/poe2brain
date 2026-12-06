@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from poe2brain.config import GameRealm
+from poe2brain.models.enums import AffixSide as AffixSide
 
 _DELIMITER_SPLIT_RE = re.compile(r"[,;\n]+")
 _BUDGET_AMOUNT_RE = re.compile(
@@ -82,17 +83,6 @@ def parse_unified_budget(
 
 class Poe2Model(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
-
-
-class AffixSide(StrEnum):
-    PREFIX = "prefix"
-    SUFFIX = "suffix"
-    IMPLICIT = "implicit"
-    ENCHANT = "enchant"
-    SOCKETABLE = "socketable"
-    CORRUPTED = "corrupted"
-    SKILL = "skill"
-    NONE = "none"
 
 
 class SaleType(StrEnum):

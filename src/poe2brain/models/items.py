@@ -8,16 +8,7 @@ from typing import Any
 from pydantic import AliasChoices, Field, field_validator, model_validator
 
 from poe2brain.models.common import AffixSide, Poe2Model, StatRollRange
-
-
-class ItemRarity(StrEnum):
-    NORMAL = "normal"
-    MAGIC = "magic"
-    RARE = "rare"
-    UNIQUE = "unique"
-    GEM = "gem"
-    CURRENCY = "currency"
-    QUEST = "quest"
+from poe2brain.models.enums import ItemRarity as ItemRarity
 
 
 class ModDomain(StrEnum):

@@ -12,7 +12,9 @@ from typing import Any
 
 from poe2brain.config import get_gamedata_db_path
 from poe2brain.crafting._linalg import solve_multi_rhs_linear, tarjan_sccs_active
+from poe2brain.crafting.mechanics import OmenEffect, OmenFlags, OmenRule, omen_variants
 from poe2brain.crafting.pool import (
+    MARK_OF_ABYSS_MOD_ID,
     AffixSide,
     BaseItemEntry,
     CraftingMod,
@@ -21,6 +23,7 @@ from poe2brain.crafting.pool import (
     ModEntry,
     ModPoolEngine,
     OperatorKind,
+    OperatorSpec,
     PoolCatalog,
     TargetSpec,
     _norm_key,
@@ -197,6 +200,136 @@ class MdpAction:
     is_recovery: bool = False
 
 
+_SOLVER_KIND_ORDER: tuple[OperatorKind, ...] = (
+    OperatorKind.TRANSMUTE,
+    OperatorKind.AUGMENT,
+    OperatorKind.ALCHEMY,
+    OperatorKind.REGAL,
+    OperatorKind.EXALT,
+    OperatorKind.CHAOS,
+    OperatorKind.ANNUL,
+)
+
+
+def compile_solver_actions(
+    solver: Any, specs: Sequence[TargetSpec], *, required_hits: int
+) -> list[MdpAction]:
+    """Compile priced solver actions from parsed currency/Omen rules.
+
+    Shared by `CraftingMdpSolver` and `HypergraphSspSolver`; `solver` provides `engine`,
+    `price_book`, `use_fallback_prices`, `use_catalyst`, `base`, `ilvl`, and implicit
+    protection counts. Omens are kept only when the solver models their effect and they
+    can beat the cheaper alternative (e.g. Greater Exaltation vs two Exalted Orbs).
+    """
+    engine: ModPoolEngine = solver.engine
+    kernel = engine.kernel
+    price_book = solver.price_book
+    fallback = solver.use_fallback_prices
+    compiled: list[MdpAction] = []
+
+    def _price(lever: LeverEntry) -> float | None:
+        return price_book.price_of(lever, use_category_fallback=fallback)
+
+    def _try_add(
+        lever: LeverEntry,
+        omen_rules: tuple[OmenRule, ...],
+        kind: OperatorKind,
+        *,
+        forced_mod: ModEntry | None = None,
+        forced_target_idx: int | None = None,
+    ) -> None:
+        omen_entries = tuple(engine.resolve_lever(r.lever_id) for r in omen_rules)
+        cost = price_book.action_cost(lever, omen_entries, use_category_fallback=fallback)
+        if cost is None or cost <= 0.0:
+            return
+        flags = OmenFlags.from_rules(omen_rules)
+        label = " + ".join((lever.name, *(o.name for o in omen_entries)))
+        compiled.append(
+            MdpAction(
+                action_idx=len(compiled),
+                lever=lever,
+                omens=omen_entries,
+                kind=kind,
+                cost_ex=cost,
+                floor=lever.min_mod_level_floor or 1,
+                side_con=flags.side_con,
+                boss_con=flags.boss_con,
+                has_whittling=flags.has_whittling,
+                has_light=flags.has_light,
+                has_echoes=flags.has_echoes,
+                has_catalysing=flags.has_catalysing,
+                has_greater_exalt=flags.has_greater_exalt,
+                forced_mod=forced_mod,
+                forced_target_idx=forced_target_idx,
+                label=label,
+                lever_ids=(lever.lever_id, *(o.lever_id for o in omen_entries)),
+                is_recovery=kind == OperatorKind.ANNUL,
+            )
+        )
+
+    desec_mod_ids = {m.mod_id for m in engine.get_mod_tiers(solver.base.poe2db_slug, "desecrated")}
+    has_desec_target = any(bool(sp.matching_mod_ids & desec_mod_ids) for sp in specs)
+    target_boss_tags = {
+        e.boss_tag
+        for sp in specs
+        for e in sp.matching_entries
+        if e.source_pool == "desecrated" and e.boss_tag is not None
+    }
+
+    def _models(op: OperatorSpec, rule: OmenRule) -> bool:
+        effects = rule.effects
+        if OmenEffect.SAME_TYPE in effects:
+            return False
+        if OmenEffect.DOUBLE in effects:
+            if rule.target != OperatorKind.EXALT:
+                return False
+            omen_price, op_price = _price(engine.resolve_lever(rule.lever_id)), _price(op.lever)
+            return omen_price is not None and op_price is not None and omen_price < op_price
+        if OmenEffect.CONSUME_CATALYST in effects:
+            return bool(solver.use_catalyst)
+        if effects & {OmenEffect.REROLL_REVEAL, OmenEffect.GUARANTEE_BOSS}:
+            return has_desec_target and (rule.boss is None or rule.boss in target_boss_tags)
+        return True
+
+    def _add_variants(op: OperatorSpec, **forced: Any) -> None:
+        for omens in omen_variants(op.omen_rules, lambda r: _models(op, r)):
+            _try_add(op.lever, omens, op.kind, **forced)
+
+    for kind in _SOLVER_KIND_ORDER:
+        for op in kernel.operators_of_kind(kind):
+            _add_variants(op)
+
+    for kind in (OperatorKind.REGULAR_ESSENCE, OperatorKind.PERFECT_ESSENCE_OR_ALLOY):
+        cheapest: dict[int, tuple[float, OperatorSpec, ModEntry]] = {}
+        for op in kernel.operators_of_kind(kind):
+            forced = engine._lookup_forced_mod_entry(solver.base, op.lever)
+            if forced is None or forced.mod_id == MARK_OF_ABYSS_MOD_ID:
+                continue
+            cost = _price(op.lever)
+            if cost is None or cost <= 0:
+                continue
+            for ti, tsp in enumerate(specs):
+                if forced.mod_id in tsp.matching_mod_ids:
+                    prev = cheapest.get(ti)
+                    if prev is None or cost < prev[0]:
+                        cheapest[ti] = (cost, op, forced)
+        for ti, (_, op, fmod) in cheapest.items():
+            _add_variants(op, forced_mod=fmod, forced_target_idx=ti)
+
+    if required_hits >= 2 or (solver.imp_prot_p + solver.imp_prot_s) > 0:
+        for op in kernel.operators_of_kind(OperatorKind.FRACTURE):
+            _try_add(op.lever, (), OperatorKind.FRACTURE)
+
+    for op in kernel.operators_of_kind(OperatorKind.DESECRATION_BONE):
+        if op.rule.unmodeled_outcomes or not engine.lever_matches_base_class(solver.base, op.lever):
+            continue
+        if op.max_item_level is not None and solver.ilvl > op.max_item_level:
+            continue
+        _add_variants(op)
+
+    return compiled
+
+
 @dataclass(slots=True)
 class _PoolBucket:
     w_p: int
@@ -308,7 +441,7 @@ class MdpSolution:
         spec = self.solver.engine.kernel.operator_for(lever)
         if spec is None:
             return None
-        flags = self.solver.engine.kernel.parse_omen_flags(omens)
+        flags = OmenFlags.from_levers(omens)
         forced_mod: ModEntry | None = None
         forced_ti: int | None = None
         if spec.is_deterministic_forced:
@@ -701,194 +834,7 @@ class CraftingMdpSolver:
         return hp, hs, bp, bs
 
     def _compile_actions(self) -> list[MdpAction]:
-        compiled: list[MdpAction] = []
-        kernel = self.engine.kernel
-
-        def _try_add(
-            lever: LeverEntry,
-            omen_names: tuple[str, ...],
-            kind: OperatorKind,
-            *,
-            forced_mod: ModEntry | None = None,
-            forced_target_idx: int | None = None,
-            is_recovery: bool = False,
-        ) -> None:
-            omen_entries = tuple(self.engine.resolve_lever(o) for o in omen_names)
-            cost = self.price_book.action_cost(
-                lever, omen_entries, use_category_fallback=self.use_fallback_prices
-            )
-            if cost is None or cost <= 0.0:
-                return
-            flags = kernel.parse_omen_flags(omen_entries)
-            label = (
-                f"{lever.name} + {' + '.join(o.name for o in omen_entries)}"
-                if omen_entries
-                else lever.name
-            )
-            compiled.append(
-                MdpAction(
-                    action_idx=len(compiled),
-                    lever=lever,
-                    omens=omen_entries,
-                    kind=kind,
-                    cost_ex=cost,
-                    floor=lever.min_mod_level_floor or 1,
-                    side_con=flags.side_con,
-                    boss_con=flags.boss_con,
-                    has_whittling=flags.has_whittling,
-                    has_light=flags.has_light,
-                    has_echoes=flags.has_echoes,
-                    has_catalysing=flags.has_catalysing,
-                    has_greater_exalt=flags.has_greater_exalt,
-                    forced_mod=forced_mod,
-                    forced_target_idx=forced_target_idx,
-                    label=label,
-                    lever_ids=(lever.lever_id, *(o.lever_id for o in omen_entries)),
-                    is_recovery=is_recovery,
-                )
-            )
-
-        for sp in kernel.operators_of_kind(OperatorKind.TRANSMUTE):
-            _try_add(sp.lever, (), OperatorKind.TRANSMUTE)
-        for sp in kernel.operators_of_kind(OperatorKind.AUGMENT):
-            _try_add(sp.lever, (), OperatorKind.AUGMENT)
-        for sp in kernel.operators_of_kind(OperatorKind.ALCHEMY):
-            _try_add(sp.lever, (), OperatorKind.ALCHEMY)
-            _try_add(sp.lever, ("Omen of Sinistral Alchemy",), OperatorKind.ALCHEMY)
-            _try_add(sp.lever, ("Omen of Dextral Alchemy",), OperatorKind.ALCHEMY)
-        for sp in kernel.operators_of_kind(OperatorKind.REGAL):
-            _try_add(sp.lever, (), OperatorKind.REGAL)
-            _try_add(sp.lever, ("Omen of Sinistral Coronation",), OperatorKind.REGAL)
-            _try_add(sp.lever, ("Omen of Dextral Coronation",), OperatorKind.REGAL)
-        ge_omen_price = self.price_book.price_of(
-            self.engine.resolve_lever("Omen of Greater Exaltation"),
-            use_category_fallback=self.use_fallback_prices,
-        )
-        for sp in kernel.operators_of_kind(OperatorKind.EXALT):
-            _try_add(sp.lever, (), OperatorKind.EXALT)
-            _try_add(sp.lever, ("Omen of Sinistral Exaltation",), OperatorKind.EXALT)
-            _try_add(sp.lever, ("Omen of Dextral Exaltation",), OperatorKind.EXALT)
-            ex_price = self.price_book.price_of(
-                sp.lever, use_category_fallback=self.use_fallback_prices
-            )
-            # Exalt + Greater Exaltation beats two sequential Exalts only when c(Omen) < c(Exalt)
-            if ge_omen_price is not None and ex_price is not None and ge_omen_price < ex_price:
-                _try_add(sp.lever, ("Omen of Greater Exaltation",), OperatorKind.EXALT)
-            if self.use_catalyst:
-                _try_add(sp.lever, ("Omen of Catalysing Exaltation",), OperatorKind.EXALT)
-        for sp in kernel.operators_of_kind(OperatorKind.CHAOS):
-            _try_add(sp.lever, (), OperatorKind.CHAOS)
-            _try_add(sp.lever, ("Omen of Whittling",), OperatorKind.CHAOS)
-            _try_add(sp.lever, ("Omen of Sinistral Erasure",), OperatorKind.CHAOS)
-            _try_add(sp.lever, ("Omen of Dextral Erasure",), OperatorKind.CHAOS)
-        for sp in kernel.operators_of_kind(OperatorKind.ANNUL):
-            _try_add(sp.lever, (), OperatorKind.ANNUL, is_recovery=True)
-            _try_add(
-                sp.lever, ("Omen of Sinistral Annulment",), OperatorKind.ANNUL, is_recovery=True
-            )
-            _try_add(sp.lever, ("Omen of Dextral Annulment",), OperatorKind.ANNUL, is_recovery=True)
-            _try_add(sp.lever, ("Omen of Light",), OperatorKind.ANNUL, is_recovery=True)
-
-        # Regular Essences (keep cheapest per target_idx)
-        best_reg_ess: dict[int, tuple[float, LeverEntry, ModEntry]] = {}
-        for sp in kernel.operators_of_kind(OperatorKind.REGULAR_ESSENCE):
-            forced = self.engine._lookup_forced_mod_entry(self.base, sp.lever)
-            if forced is None:
-                continue
-            cost = self.price_book.price_of(
-                sp.lever, use_category_fallback=self.use_fallback_prices
-            )
-            if cost is None or cost <= 0:
-                continue
-            for ti, tsp in enumerate(self.specs):
-                if forced.mod_id in tsp.matching_mod_ids:
-                    prev = best_reg_ess.get(ti)
-                    if prev is None or cost < prev[0]:
-                        best_reg_ess[ti] = (cost, sp.lever, forced)
-        for ti, (_, lv, fmod) in best_reg_ess.items():
-            _try_add(lv, (), OperatorKind.REGULAR_ESSENCE, forced_mod=fmod, forced_target_idx=ti)
-
-        # Perfect/Corrupted Essences & Alloys (keep cheapest per target_idx)
-        best_perf_ess: dict[int, tuple[float, LeverEntry, ModEntry]] = {}
-        for sp in kernel.operators_of_kind(OperatorKind.PERFECT_ESSENCE_OR_ALLOY):
-            if sp.lever.name == "Essence of the Abyss":
-                continue
-            forced = self.engine._lookup_forced_mod_entry(self.base, sp.lever)
-            if forced is None:
-                continue
-            cost = self.price_book.price_of(
-                sp.lever, use_category_fallback=self.use_fallback_prices
-            )
-            if cost is None or cost <= 0:
-                continue
-            for ti, tsp in enumerate(self.specs):
-                if forced.mod_id in tsp.matching_mod_ids:
-                    prev = best_perf_ess.get(ti)
-                    if prev is None or cost < prev[0]:
-                        best_perf_ess[ti] = (cost, sp.lever, forced)
-        for ti, (_, lv, fmod) in best_perf_ess.items():
-            _try_add(
-                lv, (), OperatorKind.PERFECT_ESSENCE_OR_ALLOY, forced_mod=fmod, forced_target_idx=ti
-            )
-            _try_add(
-                lv,
-                ("Omen of Sinistral Crystallisation",),
-                OperatorKind.PERFECT_ESSENCE_OR_ALLOY,
-                forced_mod=fmod,
-                forced_target_idx=ti,
-            )
-            _try_add(
-                lv,
-                ("Omen of Dextral Crystallisation",),
-                OperatorKind.PERFECT_ESSENCE_OR_ALLOY,
-                forced_mod=fmod,
-                forced_target_idx=ti,
-            )
-
-        # Fracturing Orb (useful whenever >=2 targets OR existing implicit protected mods)
-        if self.k >= 2 or (self.imp_prot_p + self.imp_prot_s) > 0:
-            for sp in kernel.operators_of_kind(OperatorKind.FRACTURE):
-                _try_add(sp.lever, (), OperatorKind.FRACTURE)
-
-        # Desecration Bones backed by SQLite target_classes
-        desec_mods = self.engine.get_mod_tiers(self.base.poe2db_slug, "desecrated")
-        desec_mod_ids = {m.mod_id for m in desec_mods}
-        has_desec_target = any(bool(sp.matching_mod_ids & desec_mod_ids) for sp in self.specs)
-        # Only compile boss omens for boss_tags that actually match at least one target!
-        target_boss_tags: set[str] = {
-            e.boss_tag
-            for sp in self.specs
-            for e in sp.matching_entries
-            if e.source_pool == "desecrated" and e.boss_tag is not None
-        }
-        boss_tag_to_omen = {
-            "amanamu": "Omen of the Liege",
-            "kurgal": "Omen of the Blackblooded",
-            "ulaman": "Omen of the Sovereign",
-        }
-        for sp in kernel.operators_of_kind(OperatorKind.DESECRATION_BONE):
-            if sp.lever.lever_id == "altered_collarbone":
-                continue
-            if not self.engine.lever_matches_base_class(self.base, sp.lever):
-                continue
-            if sp.max_item_level is not None and self.ilvl > sp.max_item_level:
-                continue
-            _try_add(sp.lever, (), OperatorKind.DESECRATION_BONE)
-            _try_add(sp.lever, ("Omen of Sinistral Necromancy",), OperatorKind.DESECRATION_BONE)
-            _try_add(sp.lever, ("Omen of Dextral Necromancy",), OperatorKind.DESECRATION_BONE)
-            if has_desec_target:
-                _try_add(sp.lever, ("Omen of Abyssal Echoes",), OperatorKind.DESECRATION_BONE)
-                if "omen_of_the_liege" in sp.compatible_omens:
-                    for b_tag, b_omen in boss_tag_to_omen.items():
-                        if b_tag in target_boss_tags:
-                            _try_add(sp.lever, (b_omen,), OperatorKind.DESECRATION_BONE)
-                            _try_add(
-                                sp.lever,
-                                (b_omen, "Omen of Abyssal Echoes"),
-                                OperatorKind.DESECRATION_BONE,
-                            )
-
-        return compiled
+        return compile_solver_actions(self, self.specs, required_hits=self.k)
 
     def _get_pool_bucket(
         self,

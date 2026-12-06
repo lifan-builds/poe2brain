@@ -2,15 +2,25 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
-import math
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from poe2brain.config import get_gamedata_db_path as get_gamedata_db_path
+from poe2brain.crafting.mechanics import (
+    CurrencyRule,
+    OmenEffect,
+    OmenFlags,
+    OmenRule,
+    omen_variants,
+    parse_currency_rule,
+    parse_omen_rule,
+)
+from poe2brain.crafting.mechanics import OperatorKind as OperatorKind
+from poe2brain.crafting.odds import compute_confidence_tries as compute_confidence_tries
+from poe2brain.crafting.odds import simulate_odds_trials as simulate_odds_trials
 from poe2brain.crafting.pool_catalog import (
     _RANGE_OR_NUM_TOKEN_RE as _RANGE_OR_NUM_TOKEN_RE,
 )
@@ -106,31 +116,43 @@ __all__ = [
 ]
 
 
-class OperatorKind(StrEnum):
-    TRANSMUTE = "transmute"
-    AUGMENT = "augment"
-    ALCHEMY = "alchemy"
-    REGAL = "regal"
-    EXALT = "exalt"
-    ANNUL = "annul"
-    CHAOS = "chaos"
-    REGULAR_ESSENCE = "regular_essence"
-    PERFECT_ESSENCE_OR_ALLOY = "perfect_essence_or_alloy"
-    FRACTURE = "fracture"
-    DESECRATION_BONE = "desecration_bone"
-
-
 @dataclass(frozen=True, slots=True)
 class OperatorSpec:
     lever: LeverEntry
-    kind: OperatorKind
-    allowed_rarities: tuple[ItemRarity, ...]
-    next_rarity: ItemRarity | None
-    min_mod_level: int
-    max_item_level: int | None
-    compatible_omens: tuple[str, ...]
-    wipes_mods: bool = False
-    is_deterministic_forced: bool = False
+    rule: CurrencyRule
+    omen_rules: tuple[OmenRule, ...]
+
+    @property
+    def kind(self) -> OperatorKind:
+        return self.rule.kind
+
+    @property
+    def allowed_rarities(self) -> tuple[ItemRarity, ...]:
+        return self.rule.from_rarities
+
+    @property
+    def next_rarity(self) -> ItemRarity | None:
+        return self.rule.to_rarity
+
+    @property
+    def min_mod_level(self) -> int:
+        return self.lever.min_mod_level_floor or 1
+
+    @property
+    def max_item_level(self) -> int | None:
+        return self.lever.max_item_level
+
+    @property
+    def compatible_omens(self) -> tuple[str, ...]:
+        return tuple(r.lever_id for r in self.omen_rules)
+
+    @property
+    def wipes_mods(self) -> bool:
+        return self.rule.rerolls_all
+
+    @property
+    def is_deterministic_forced(self) -> bool:
+        return self.rule.guaranteed
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,127 +160,6 @@ class LegalActionSpec:
     lever_name: str
     omens: tuple[str, ...] = ()
     is_recovery: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class _OmenFlags:
-    side_con: AffixSide | None = None
-    boss_con: str | None = None
-    has_whittling: bool = False
-    has_light: bool = False
-    has_echoes: bool = False
-    has_catalysing: bool = False
-    has_greater_exalt: bool = False
-    has_greater_annul: bool = False
-
-
-def compute_confidence_tries(
-    hit_probability: float,
-    step_cost_exalted: float | None = None,
-) -> dict[str, Any]:
-    """Compute Craft-of-Exile exact mean & 63%/80%/90% confidence-interval tries and costs."""
-    p = float(hit_probability)
-    if p <= 0.0:
-        return {
-            "tries_mean": None,
-            "tries_63": None,
-            "tries_80": None,
-            "tries_90": None,
-            "cost_63_ex": None,
-            "cost_80_ex": None,
-            "cost_90_ex": None,
-        }
-    if p >= 1.0:
-        t63 = t80 = t90 = 1
-        t_mean = 1.0
-    else:
-        log_q = math.log1p(-p)
-        t_mean = round(1.0 / p, 3)
-        t63 = max(1, int(math.ceil(math.log(1.0 - 0.63212) / log_q)))
-        t80 = max(1, int(math.ceil(math.log(0.20) / log_q)))
-        t90 = max(1, int(math.ceil(math.log(0.10) / log_q)))
-
-    return {
-        "tries_mean": t_mean,
-        "tries_63": t63,
-        "tries_80": t80,
-        "tries_90": t90,
-        "cost_63_ex": round(step_cost_exalted * t63, 3) if step_cost_exalted is not None else None,
-        "cost_80_ex": round(step_cost_exalted * t80, 3) if step_cost_exalted is not None else None,
-        "cost_90_ex": round(step_cost_exalted * t90, 3) if step_cost_exalted is not None else None,
-    }
-
-
-def simulate_odds_trials(
-    hit_probability: float,
-    step_cost_exalted: float | None,
-    n_trials: int,
-    *,
-    seed: int = 42,
-) -> dict[str, Any]:
-    """Seeded deterministic Monte Carlo emulator for single-step hit tries and costs."""
-    if n_trials < 1:
-        raise ValueError(f"simulate trial count must be >= 1, got {n_trials}")
-    p = float(hit_probability)
-    if p <= 0.0:
-        return {
-            "sim_trials": n_trials,
-            "sim_mean_tries": None,
-            "sim_p50_tries": None,
-            "sim_p80_tries": None,
-            "sim_p90_tries": None,
-            "sim_mean_cost_ex": None,
-            "sim_p80_cost_ex": None,
-        }
-    if p >= 1.0:
-        c1 = round(step_cost_exalted, 3) if step_cost_exalted is not None else None
-        return {
-            "sim_trials": n_trials,
-            "sim_mean_tries": 1.0,
-            "sim_p50_tries": 1,
-            "sim_p80_tries": 1,
-            "sim_p90_tries": 1,
-            "sim_mean_cost_ex": c1,
-            "sim_p80_cost_ex": c1,
-        }
-
-    rng = random.Random(seed)
-    log_q = math.log1p(-p)
-    samples: list[int] = []
-    total_tries = 0
-    for _ in range(n_trials):
-        u = rng.random()
-        if u < 1e-15:
-            u = 1e-15
-        tries = 1 + int(math.floor(math.log(u) / log_q))
-        samples.append(tries)
-        total_tries += tries
-
-    samples.sort()
-
-    def _q(prob: float) -> int:
-        idx = min(n_trials - 1, max(0, int(math.ceil(prob * n_trials)) - 1))
-        return samples[idx]
-
-    mean_tries_raw = total_tries / n_trials
-    p50 = _q(0.50)
-    p80 = _q(0.80)
-    p90 = _q(0.90)
-    return {
-        "sim_trials": n_trials,
-        "sim_mean_tries": round(mean_tries_raw, 3),
-        "sim_p50_tries": p50,
-        "sim_p80_tries": p80,
-        "sim_p90_tries": p90,
-        "sim_mean_cost_ex": (
-            round(step_cost_exalted * mean_tries_raw, 3)
-            if step_cost_exalted is not None
-            else None
-        ),
-        "sim_p80_cost_ex": (
-            round(step_cost_exalted * p80, 3) if step_cost_exalted is not None else None
-        ),
-    }
 
 
 def _single_draw_hit_prob(
@@ -626,166 +527,31 @@ class ActionTransitionKernel:
         self._operators_by_id.clear()
         for lst in self._operators_by_kind.values():
             lst.clear()
+        omen_rules = [
+            r
+            for lv in self._catalog.list_levers("omen", active_only=True)
+            if (r := parse_omen_rule(lv)) is not None and r.is_modeled
+        ]
         for lv in self._catalog.list_levers(active_only=True):
-            spec = self._classify_lever(lv)
-            if spec is not None:
-                self._operators_by_id[lv.lever_id] = spec
-                self._operators_by_kind[spec.kind].append(spec)
-
-    @staticmethod
-    def _classify_lever(lv: LeverEntry) -> OperatorSpec | None:
-        floor = lv.min_mod_level_floor or 1
-        lid = lv.lever_id
-        if lv.category == "orb":
-            if lid.endswith("transmutation"):
-                return OperatorSpec(
-                    lever=lv,
-                    kind=OperatorKind.TRANSMUTE,
-                    allowed_rarities=(ItemRarity.NORMAL,),
-                    next_rarity=ItemRarity.MAGIC,
-                    min_mod_level=floor,
-                    max_item_level=lv.max_item_level,
-                    compatible_omens=(),
-                )
-            if lid.endswith("augmentation"):
-                return OperatorSpec(
-                    lever=lv,
-                    kind=OperatorKind.AUGMENT,
-                    allowed_rarities=(ItemRarity.MAGIC,),
-                    next_rarity=ItemRarity.MAGIC,
-                    min_mod_level=floor,
-                    max_item_level=lv.max_item_level,
-                    compatible_omens=(),
-                )
-            if lid == "orb_of_alchemy":
-                return OperatorSpec(
-                    lever=lv,
-                    kind=OperatorKind.ALCHEMY,
-                    allowed_rarities=(ItemRarity.NORMAL, ItemRarity.MAGIC),
-                    next_rarity=ItemRarity.RARE,
-                    min_mod_level=floor,
-                    max_item_level=lv.max_item_level,
-                    compatible_omens=("omen_of_sinistral_alchemy", "omen_of_dextral_alchemy"),
-                    wipes_mods=True,
-                )
-            if lid.endswith("regal_orb"):
-                return OperatorSpec(
-                    lever=lv,
-                    kind=OperatorKind.REGAL,
-                    allowed_rarities=(ItemRarity.MAGIC,),
-                    next_rarity=ItemRarity.RARE,
-                    min_mod_level=floor,
-                    max_item_level=lv.max_item_level,
-                    compatible_omens=(
-                        "omen_of_sinistral_coronation",
-                        "omen_of_dextral_coronation",
-                    ),
-                )
-            if lid.endswith("exalted_orb"):
-                return OperatorSpec(
-                    lever=lv,
-                    kind=OperatorKind.EXALT,
-                    allowed_rarities=(ItemRarity.RARE,),
-                    next_rarity=ItemRarity.RARE,
-                    min_mod_level=floor,
-                    max_item_level=lv.max_item_level,
-                    compatible_omens=(
-                        "omen_of_sinistral_exaltation",
-                        "omen_of_dextral_exaltation",
-                        "omen_of_greater_exaltation",
-                        "omen_of_catalysing_exaltation",
-                    ),
-                )
-            if lid == "orb_of_annulment":
-                return OperatorSpec(
-                    lever=lv,
-                    kind=OperatorKind.ANNUL,
-                    allowed_rarities=(ItemRarity.MAGIC, ItemRarity.RARE),
-                    next_rarity=None,
-                    min_mod_level=1,
-                    max_item_level=lv.max_item_level,
-                    compatible_omens=(
-                        "omen_of_sinistral_annulment",
-                        "omen_of_dextral_annulment",
-                        "omen_of_light",
-                        "omen_of_greater_annulment",
-                    ),
-                )
-            if lid.endswith("chaos_orb"):
-                return OperatorSpec(
-                    lever=lv,
-                    kind=OperatorKind.CHAOS,
-                    allowed_rarities=(ItemRarity.RARE,),
-                    next_rarity=ItemRarity.RARE,
-                    min_mod_level=floor,
-                    max_item_level=lv.max_item_level,
-                    compatible_omens=(
-                        "omen_of_whittling",
-                        "omen_of_sinistral_erasure",
-                        "omen_of_dextral_erasure",
-                    ),
-                )
-            if lid == "fracturing_orb":
-                return OperatorSpec(
-                    lever=lv,
-                    kind=OperatorKind.FRACTURE,
-                    allowed_rarities=(ItemRarity.RARE,),
-                    next_rarity=ItemRarity.RARE,
-                    min_mod_level=1,
-                    max_item_level=lv.max_item_level,
-                    compatible_omens=(),
-                )
-        if lv.category == "essence":
-            return OperatorSpec(
+            rule = parse_currency_rule(lv)
+            if rule is None:
+                continue
+            spec = OperatorSpec(
                 lever=lv,
-                kind=OperatorKind.REGULAR_ESSENCE,
-                allowed_rarities=(ItemRarity.MAGIC,),
-                next_rarity=ItemRarity.RARE,
-                min_mod_level=1,
-                max_item_level=lv.max_item_level,
-                compatible_omens=(),
-                is_deterministic_forced=True,
-            )
-        if lv.category in ("perfect_or_corrupted_essence", "alloy"):
-            return OperatorSpec(
-                lever=lv,
-                kind=OperatorKind.PERFECT_ESSENCE_OR_ALLOY,
-                allowed_rarities=(ItemRarity.RARE,),
-                next_rarity=ItemRarity.RARE,
-                min_mod_level=1,
-                max_item_level=lv.max_item_level,
-                compatible_omens=(
-                    "omen_of_sinistral_crystallisation",
-                    "omen_of_dextral_crystallisation",
+                rule=rule,
+                omen_rules=tuple(
+                    sorted(
+                        (
+                            r
+                            for r in omen_rules
+                            if r.target == rule.kind and r.applies_to_classes(lv.target_classes)
+                        ),
+                        key=OmenRule.sort_key,
+                    )
                 ),
-                is_deterministic_forced=True,
             )
-        if lv.category == "bone":
-            supports_boss = any(
-                c in ("Weapon", "Amulet", "Ring", "Belt") for c in lv.target_classes
-            )
-            bone_omens: tuple[str, ...] = (
-                "omen_of_sinistral_necromancy",
-                "omen_of_dextral_necromancy",
-                "omen_of_abyssal_echoes",
-            )
-            if supports_boss:
-                bone_omens = (
-                    *bone_omens,
-                    "omen_of_the_liege",
-                    "omen_of_the_blackblooded",
-                    "omen_of_the_sovereign",
-                )
-            return OperatorSpec(
-                lever=lv,
-                kind=OperatorKind.DESECRATION_BONE,
-                allowed_rarities=(ItemRarity.RARE,),
-                next_rarity=ItemRarity.RARE,
-                min_mod_level=floor,
-                max_item_level=lv.max_item_level,
-                compatible_omens=bone_omens,
-            )
-        return None
+            self._operators_by_id[lv.lever_id] = spec
+            self._operators_by_kind[spec.kind].append(spec)
 
     def operator_for(self, lever: LeverEntry) -> OperatorSpec | None:
         return self._operators_by_id.get(lever.lever_id)
@@ -793,45 +559,15 @@ class ActionTransitionKernel:
     def operators_of_kind(self, kind: OperatorKind) -> list[OperatorSpec]:
         return list(self._operators_by_kind.get(kind, ()))
 
-    @staticmethod
-    def parse_omen_flags(omen_entries: Sequence[LeverEntry]) -> _OmenFlags:
-        side_con: AffixSide | None = None
-        boss_con: str | None = None
-        has_whittling = False
-        has_light = False
-        has_echoes = False
-        has_catalysing = False
-        has_greater_exalt = False
-        has_greater_annul = False
-
-        for om in omen_entries:
-            if om.omen_side_constraint is not None:
-                side_con = om.omen_side_constraint
-            if om.omen_boss_constraint is not None:
-                boss_con = om.omen_boss_constraint
-            if om.lever_id == "omen_of_whittling":
-                has_whittling = True
-            elif om.lever_id == "omen_of_light":
-                has_light = True
-            elif om.lever_id == "omen_of_abyssal_echoes":
-                has_echoes = True
-            elif om.lever_id == "omen_of_catalysing_exaltation":
-                has_catalysing = True
-            elif om.lever_id == "omen_of_greater_exaltation":
-                has_greater_exalt = True
-            elif om.lever_id == "omen_of_greater_annulment":
-                has_greater_annul = True
-
-        return _OmenFlags(
-            side_con=side_con,
-            boss_con=boss_con,
-            has_whittling=has_whittling,
-            has_light=has_light,
-            has_echoes=has_echoes,
-            has_catalysing=has_catalysing,
-            has_greater_exalt=has_greater_exalt,
-            has_greater_annul=has_greater_annul,
-        )
+    def omen_for(
+        self, kind: OperatorKind, effect: OmenEffect, side: AffixSide | None = None
+    ) -> LeverEntry | None:
+        """Return the active Omen that gives operator `kind` the `effect` (on `side`)."""
+        for sp in self._operators_by_kind.get(kind, ()):
+            for r in sp.omen_rules:
+                if effect in r.effects and r.side == side:
+                    return self._catalog.resolve_lever(r.lever_id)
+        return None
 
     @staticmethod
     def can_apply_forced_mod(
@@ -863,7 +599,9 @@ class ActionTransitionKernel:
             raise ValueError(
                 f"{lever.name} has max item level {lever.max_item_level}, got ilvl={state.ilvl}"
             )
-        if lever.category == "bone" and not self._catalog.lever_matches_base_class(
+        spec = self.operator_for(lever)
+        is_desecration = spec is not None and spec.kind == OperatorKind.DESECRATION_BONE
+        if is_desecration and not self._catalog.lever_matches_base_class(
             state.base, lever
         ):
             match_bone = self._catalog.matching_bone_for_base(state.base, lever)
@@ -912,9 +650,10 @@ class ActionTransitionKernel:
         target_mod_ids: set[str],
         side_con: AffixSide | None,
         *,
+        n_mods: int,
         side_split: bool = False,
     ) -> tuple[float, int, int, tuple[ModEntry, ...]]:
-        """Exact/without-replacement 4-mod Rare hit probability for Orb of Alchemy."""
+        """Exact/without-replacement `n_mods`-mod Rare hit probability for Orb of Alchemy."""
         max_p, max_s = blank_rare.max_slots_for_rarity(ItemRarity.RARE)
         elig_all = self._engine.eligible_pool(
             blank_rare,
@@ -927,8 +666,8 @@ class ActionTransitionKernel:
         elig_s = [(m, w) for m, w in elig_all if m.affix_side == AffixSide.SUFFIX]
 
         if side_con == AffixSide.PREFIX:
-            n_p = min(4, max_p)
-            n_s = max(0, 4 - n_p)
+            n_p = min(n_mods, max_p)
+            n_s = max(0, n_mods - n_p)
             p_p = _exact_k_family_draw_hit_prob(elig_p, target_mod_ids, n_p)
             p_s = _exact_k_family_draw_hit_prob(elig_s, target_mod_ids, n_s)
             prob = 1.0 - (1.0 - p_p) * (1.0 - p_s)
@@ -944,8 +683,8 @@ class ActionTransitionKernel:
             return prob, tw, hw, mt
 
         if side_con == AffixSide.SUFFIX:
-            n_s = min(4, max_s)
-            n_p = max(0, 4 - n_s)
+            n_s = min(n_mods, max_s)
+            n_p = max(0, n_mods - n_s)
             p_s = _exact_k_family_draw_hit_prob(elig_s, target_mod_ids, n_s)
             p_p = _exact_k_family_draw_hit_prob(elig_p, target_mod_ids, n_p)
             prob = 1.0 - (1.0 - p_p) * (1.0 - p_s)
@@ -960,7 +699,6 @@ class ActionTransitionKernel:
             )
             return prob, tw, hw, mt
 
-        # Plain 4-mod Orb of Alchemy respecting max_p / max_s slot saturation
         tw = sum(w for _, w in elig_all)
         hw = sum(w for m, w in elig_all if m.mod_id in target_mod_ids)
         mt = tuple(m for m, _ in elig_all if m.mod_id in target_mod_ids)
@@ -989,7 +727,7 @@ class ActionTransitionKernel:
         w_s, m_s, ew_s, em_s = _side_stats(elig_s)
 
         dp: dict[tuple[int, int], float] = {(0, 0): 1.0}
-        n_draws = min(4, max_p + max_s)
+        n_draws = min(n_mods, max_p + max_s)
         for _ in range(n_draws):
             nxt_dp: dict[tuple[int, int], float] = {}
             for (pu, su), prob_miss_so_far in dp.items():
@@ -1047,7 +785,7 @@ class ActionTransitionKernel:
                 lever, omen_entries, 0.0, 0.0, 0, 0, (), "Unsupported action state"
             )
 
-        flags = self.parse_omen_flags(omen_entries)
+        flags = OmenFlags.from_levers(omen_entries)
 
         if state.rarity not in spec.allowed_rarities:
             return PoolEvalResult(
@@ -1141,13 +879,18 @@ class ActionTransitionKernel:
                 catalyst_tag=state.catalyst_tag,
                 extra_blocked_families=state.extra_blocked_families,
             )
+            n_mods = spec.rule.result_mods or 0
             p_hit, tw, hw, mt = self._eval_alchemy_hit_prob(
-                blank_rare, target_mod_ids, flags.side_con, side_split=side_split
+                blank_rare,
+                target_mod_ids,
+                flags.side_con,
+                n_mods=n_mods,
+                side_split=side_split,
             )
             note = (
-                "Patch 0.5 Magic->Rare wipe + 4-mod reforge"
+                f"Magic->Rare wipe + {n_mods}-mod reforge"
                 if state.rarity == ItemRarity.MAGIC
-                else "4-mod Rare opener"
+                else f"{n_mods}-mod Rare opener"
             )
             if flags.side_con == AffixSide.PREFIX:
                 note += " (Sinistral: max prefixes)"
@@ -1336,7 +1079,8 @@ class ActionTransitionKernel:
             )
 
         if spec.kind == OperatorKind.FRACTURE:
-            if len(state.mods) < 4 or state.has_fractured:
+            min_mods = spec.rule.min_mods
+            if len(state.mods) < min_mods or state.has_fractured:
                 return PoolEvalResult(
                     lever,
                     omen_entries,
@@ -1345,16 +1089,17 @@ class ActionTransitionKernel:
                     0,
                     0,
                     (),
-                    "Requires unfractured Rare item with >= 4 modifiers",
+                    f"Requires unfractured Rare item with >= {min_mods} modifiers",
                 )
             k = len(state.mods)
             hits_on_item = sum(1 for m in state.mods if m.mod_id in target_mod_ids)
             warns: tuple[str, ...] = ()
             note = f"1/{k} fracture lock odds"
-            if k >= 5:
+            if k > min_mods:
                 warn_msg = (
                     f"Suboptimal Fracturing Orb on {k}-mod Rare ({100.0 / k:.1f}% lock odds "
-                    f"vs 25.0% on a 4-mod Rare); consider annulling down to 4 mods first if safe."
+                    f"vs {100.0 / min_mods:.1f}% on a {min_mods}-mod Rare); consider annulling "
+                    f"down to {min_mods} mods first if safe."
                 )
                 warns = (warn_msg,)
                 note = f"{note}; WARNING: {warn_msg}"
@@ -1484,7 +1229,7 @@ class ActionTransitionKernel:
         if spec is None or nxt.rarity not in spec.allowed_rarities:
             return nxt
 
-        flags = self.parse_omen_flags(omen_entries)
+        flags = OmenFlags.from_levers(omen_entries)
         floor = spec.min_mod_level
 
         if spec.kind == OperatorKind.TRANSMUTE:
@@ -1501,20 +1246,20 @@ class ActionTransitionKernel:
             return nxt
 
         if spec.kind == OperatorKind.ALCHEMY:
-            # Patch 0.5: works on Normal and Magic, wiping non-fractured mods into 4-mod Rare
+            n = spec.rule.result_mods or 0
             nxt.rarity = ItemRarity.RARE
             nxt.mods = [m for m in nxt.mods if m.fractured]
             max_p, max_s = nxt.max_slots_for_rarity(ItemRarity.RARE)
             if flags.side_con == AffixSide.PREFIX:
-                draw_sides: list[AffixSide | None] = [AffixSide.PREFIX] * min(4, max_p) + [
+                draw_sides: list[AffixSide | None] = [AffixSide.PREFIX] * min(n, max_p) + [
                     AffixSide.SUFFIX
-                ] * max(0, 4 - min(4, max_p))
+                ] * max(0, n - min(n, max_p))
             elif flags.side_con == AffixSide.SUFFIX:
-                draw_sides = [AffixSide.SUFFIX] * min(4, max_s) + [AffixSide.PREFIX] * max(
-                    0, 4 - min(4, max_s)
+                draw_sides = [AffixSide.SUFFIX] * min(n, max_s) + [AffixSide.PREFIX] * max(
+                    0, n - min(n, max_s)
                 )
             else:
-                draw_sides = [None] * min(4, max_p + max_s)
+                draw_sides = [None] * min(n, max_p + max_s)
             for ds in draw_sides:
                 pool = self._engine.eligible_pool(
                     nxt,
@@ -1608,7 +1353,7 @@ class ActionTransitionKernel:
             return nxt
 
         if spec.kind == OperatorKind.FRACTURE:
-            if len(nxt.mods) >= 4 and not nxt.has_fractured:
+            if len(nxt.mods) >= spec.rule.min_mods and not nxt.has_fractured:
                 idx = rng.randrange(len(nxt.mods))
                 old = nxt.mods[idx]
                 nxt.mods[idx] = CraftingMod(
@@ -1682,7 +1427,7 @@ class ActionTransitionKernel:
         protected_ids: set[str] | None = None,
         include_magic_alchemy: bool = True,
     ) -> list[LegalActionSpec]:
-        """Enumerate all legal active-patch actions from the single operator table."""
+        """Enumerate legal active-patch actions from each operator's parsed currency/Omen rules."""
         seen: set[tuple[str, tuple[str, ...]]] = set()
         out: list[LegalActionSpec] = []
         prot = protected_ids or set()
@@ -1696,146 +1441,144 @@ class ActionTransitionKernel:
             seen.add(key)
             out.append(LegalActionSpec(lever_name=lever_name, omens=omens, is_recovery=is_recovery))
 
-        if state.rarity == ItemRarity.NORMAL:
-            for sp in self._operators_by_kind[OperatorKind.TRANSMUTE]:
-                _add(sp.lever.name)
-            for sp in self._operators_by_kind[OperatorKind.ALCHEMY]:
-                _add(sp.lever.name)
-                _add(sp.lever.name, ("Omen of Sinistral Alchemy",))
-                _add(sp.lever.name, ("Omen of Dextral Alchemy",))
-            return out
+        has_desec_target = target_ids is None or any(
+            m.mod_id in target_ids
+            for m in self._engine.get_mod_tiers(state.base.poe2db_slug, "desecrated")
+        )
+        for kind in _FORWARD_KIND_ORDER:
+            if kind == OperatorKind.ALCHEMY and state.rarity == ItemRarity.MAGIC:
+                if not include_magic_alchemy:
+                    continue
+            for sp in self._operators_by_kind[kind]:
+                if not self._operator_fits(sp, state, target_ids):
+                    continue
+                for omens in omen_variants(
+                    sp.omen_rules,
+                    lambda r, sp=sp: self._omen_fits(sp, r, state, has_desec_target),
+                ):
+                    _add(sp.lever.name, tuple(r.name for r in omens))
 
+        if not include_recovery or not state.mods:
+            return out
+        annuls = self._operators_by_kind[OperatorKind.ANNUL]
+        if not annuls or state.rarity not in annuls[0].allowed_rarities:
+            return out
+        annul = annuls[0]
+
+        def _annul_omen(effect: OmenEffect, side: AffixSide | None = None) -> str | None:
+            om = self.omen_for(OperatorKind.ANNUL, effect, side)
+            return om.name if om is not None else None
+
+        m_specs = list(missing_specs or ())
+        max_p, max_s = state.max_slots_for_rarity()
+        open_p = max(0, max_p - state.prefix_count)
+        open_s = max(0, max_s - state.suffix_count)
         if state.rarity == ItemRarity.MAGIC:
-            if state.has_open_prefix(ItemRarity.MAGIC) or state.has_open_suffix(ItemRarity.MAGIC):
-                for sp in self._operators_by_kind[OperatorKind.AUGMENT]:
-                    _add(sp.lever.name)
-            for sp in self._operators_by_kind[OperatorKind.REGAL]:
-                _add(sp.lever.name)
-                _add(sp.lever.name, ("Omen of Sinistral Coronation",))
-                _add(sp.lever.name, ("Omen of Dextral Coronation",))
-            for sp in self._operators_by_kind[OperatorKind.REGULAR_ESSENCE]:
-                forced = self._catalog.lookup_forced_mod_entry(state.base, sp.lever)
-                if forced is None:
-                    continue
-                if target_ids is not None and forced.mod_id not in target_ids:
-                    continue
-                _add(sp.lever.name)
-            if include_magic_alchemy:
-                for sp in self._operators_by_kind[OperatorKind.ALCHEMY]:
-                    _add(sp.lever.name)
-                    _add(sp.lever.name, ("Omen of Sinistral Alchemy",))
-                    _add(sp.lever.name, ("Omen of Dextral Alchemy",))
-            if include_recovery and state.mods:
-                m_specs = list(missing_specs or ())
-                needs_magic_clear = (
-                    not m_specs
-                    or any(msp.is_family_blocked_by_junk(state) for msp in m_specs)
-                    or (
-                        any(msp.affix_side == AffixSide.PREFIX for msp in m_specs)
-                        and not state.has_open_prefix(ItemRarity.MAGIC)
-                    )
-                    or (
-                        any(msp.affix_side == AffixSide.SUFFIX for msp in m_specs)
-                        and not state.has_open_suffix(ItemRarity.MAGIC)
-                    )
-                )
-                if needs_magic_clear:
-                    _add("Orb of Annulment", is_recovery=True)
+            needs_clear = (
+                not m_specs
+                or any(msp.is_family_blocked_by_junk(state) for msp in m_specs)
+                or (open_p == 0 and any(msp.affix_side == AffixSide.PREFIX for msp in m_specs))
+                or (open_s == 0 and any(msp.affix_side == AffixSide.SUFFIX for msp in m_specs))
+            )
+            if needs_clear:
+                _add(annul.lever.name, is_recovery=True)
             return out
 
-        if state.rarity == ItemRarity.RARE:
-            max_p, max_s = state.max_slots_for_rarity(ItemRarity.RARE)
-            open_p = max(0, max_p - state.prefix_count)
-            open_s = max(0, max_s - state.suffix_count)
-            open_total = open_p + open_s
-
-            for sp in self._operators_by_kind[OperatorKind.EXALT]:
-                if open_total > 0:
-                    _add(sp.lever.name)
-                if open_p > 0:
-                    _add(sp.lever.name, ("Omen of Sinistral Exaltation",))
-                if open_s > 0:
-                    _add(sp.lever.name, ("Omen of Dextral Exaltation",))
-                if open_total >= 2:
-                    _add(sp.lever.name, ("Omen of Greater Exaltation",))
-                if open_total > 0 and state.quality > 0 and state.catalyst_tag:
-                    _add(sp.lever.name, ("Omen of Catalysing Exaltation",))
-
-            if state.mods:
-                for sp in self._operators_by_kind[OperatorKind.CHAOS]:
-                    _add(sp.lever.name)
-                    _add(sp.lever.name, ("Omen of Whittling",))
-                    _add(sp.lever.name, ("Omen of Sinistral Erasure",))
-                    _add(sp.lever.name, ("Omen of Dextral Erasure",))
-
-                for sp in self._operators_by_kind[OperatorKind.PERFECT_ESSENCE_OR_ALLOY]:
-                    if sp.lever.name == "Essence of the Abyss":
-                        continue
-                    forced = self._catalog.lookup_forced_mod_entry(state.base, sp.lever)
-                    if forced is None:
-                        continue
-                    if target_ids is not None and forced.mod_id not in target_ids:
-                        continue
-                    _add(sp.lever.name)
-                    _add(sp.lever.name, ("Omen of Sinistral Crystallisation",))
-                    _add(sp.lever.name, ("Omen of Dextral Crystallisation",))
-
-            if len(state.mods) >= 4 and not state.has_fractured:
-                for sp in self._operators_by_kind[OperatorKind.FRACTURE]:
-                    _add(sp.lever.name)
-
-            if not state.has_desecrated:
-                has_desec_target = target_ids is None or any(
-                    m.mod_id in target_ids
-                    for m in self._engine.get_mod_tiers(state.base.poe2db_slug, "desecrated")
-                )
-                for sp in self._operators_by_kind[OperatorKind.DESECRATION_BONE]:
-                    if not self._catalog.lever_matches_base_class(state.base, sp.lever):
-                        continue
-                    if sp.max_item_level is not None and state.ilvl > sp.max_item_level:
-                        continue
-                    if sp.lever.lever_id == "altered_collarbone":
-                        continue
-                    _add(sp.lever.name)
-                    _add(sp.lever.name, ("Omen of Sinistral Necromancy",))
-                    _add(sp.lever.name, ("Omen of Dextral Necromancy",))
-                    if has_desec_target:
-                        _add(sp.lever.name, ("Omen of Abyssal Echoes",))
-                        if "omen_of_the_liege" in sp.compatible_omens:
-                            for b_omen in (
-                                "Omen of the Liege",
-                                "Omen of the Blackblooded",
-                                "Omen of the Sovereign",
-                            ):
-                                _add(sp.lever.name, (b_omen,))
-                                _add(sp.lever.name, (b_omen, "Omen of Abyssal Echoes"))
-
-            if include_recovery:
-                has_unprotected_desecrated = any(
-                    m.is_desecrated and not m.fractured and m.mod_id not in prot for m in state.mods
-                )
-                if has_unprotected_desecrated:
-                    _add("Orb of Annulment", ("Omen of Light",), is_recovery=True)
-
-                m_specs = list(missing_specs or ())
-                need_p_space = not m_specs or any(
-                    msp.affix_side == AffixSide.PREFIX
-                    and (open_p == 0 or msp.is_family_blocked_by_junk(state))
-                    for msp in m_specs
-                )
-                need_s_space = not m_specs or any(
-                    msp.affix_side == AffixSide.SUFFIX
-                    and (open_s == 0 or msp.is_family_blocked_by_junk(state))
-                    for msp in m_specs
-                )
-                if need_p_space and state.prefix_count > 0:
-                    _add("Orb of Annulment", ("Omen of Sinistral Annulment",), is_recovery=True)
-                if need_s_space and state.suffix_count > 0:
-                    _add("Orb of Annulment", ("Omen of Dextral Annulment",), is_recovery=True)
-                if (need_p_space or need_s_space) and state.mods:
-                    _add("Orb of Annulment", is_recovery=True)
-
+        if any(m.is_desecrated and not m.fractured and m.mod_id not in prot for m in state.mods):
+            if light := _annul_omen(OmenEffect.DESECRATED_ONLY):
+                _add(annul.lever.name, (light,), is_recovery=True)
+        need_p_space = not m_specs or any(
+            msp.affix_side == AffixSide.PREFIX
+            and (open_p == 0 or msp.is_family_blocked_by_junk(state))
+            for msp in m_specs
+        )
+        need_s_space = not m_specs or any(
+            msp.affix_side == AffixSide.SUFFIX
+            and (open_s == 0 or msp.is_family_blocked_by_junk(state))
+            for msp in m_specs
+        )
+        if need_p_space and state.prefix_count > 0:
+            if om := _annul_omen(OmenEffect.SIDE_ONLY, AffixSide.PREFIX):
+                _add(annul.lever.name, (om,), is_recovery=True)
+        if need_s_space and state.suffix_count > 0:
+            if om := _annul_omen(OmenEffect.SIDE_ONLY, AffixSide.SUFFIX):
+                _add(annul.lever.name, (om,), is_recovery=True)
+        if need_p_space or need_s_space:
+            _add(annul.lever.name, is_recovery=True)
         return out
+
+    def _operator_fits(
+        self, sp: OperatorSpec, state: CraftingState, target_ids: set[str] | None
+    ) -> bool:
+        """Generic precondition check derived from what the operator adds/removes."""
+        rule = sp.rule
+        if state.rarity not in rule.from_rarities:
+            return False
+        if rule.guaranteed:
+            forced = self._catalog.lookup_forced_mod_entry(state.base, sp.lever)
+            if forced is None or forced.mod_id == MARK_OF_ABYSS_MOD_ID:
+                return False
+            if target_ids is not None and forced.mod_id not in target_ids:
+                return False
+        if rule.removes and not state.mods:
+            return False
+        if rule.kind == OperatorKind.FRACTURE:
+            return len(state.mods) >= rule.min_mods and not state.has_fractured
+        if rule.kind == OperatorKind.DESECRATION_BONE:
+            return (
+                not rule.unmodeled_outcomes
+                and not state.has_desecrated
+                and self._catalog.lever_matches_base_class(state.base, sp.lever)
+                and (sp.max_item_level is None or state.ilvl <= sp.max_item_level)
+            )
+        if rule.adds and not rule.removes and rule.result_mods is None and not rule.guaranteed:
+            max_p, max_s = state.max_slots_for_rarity(rule.to_rarity or state.rarity)
+            return state.prefix_count < max_p or state.suffix_count < max_s
+        return True
+
+    @staticmethod
+    def _omen_fits(
+        sp: OperatorSpec, rule: OmenRule, state: CraftingState, has_desec_target: bool
+    ) -> bool:
+        """Whether an Omen can change the outcome of `sp` on `state` (else it is wasted)."""
+        effects = rule.effects
+        if OmenEffect.SAME_TYPE in effects:
+            return False
+        if effects & {OmenEffect.REROLL_REVEAL, OmenEffect.GUARANTEE_BOSS}:
+            return has_desec_target
+        if OmenEffect.CONSUME_CATALYST in effects:
+            return state.quality > 0 and bool(state.catalyst_tag)
+        if OmenEffect.DOUBLE in effects:
+            if sp.rule.removes:
+                return False
+            max_p, max_s = state.max_slots_for_rarity(sp.next_rarity or state.rarity)
+            return (max_p - state.prefix_count) + (max_s - state.suffix_count) >= 2
+        if OmenEffect.SIDE_ONLY in effects and rule.side is not None:
+            if sp.rule.removes:
+                is_prefix = rule.side == AffixSide.PREFIX
+                return (state.prefix_count if is_prefix else state.suffix_count) > 0
+            if sp.kind != OperatorKind.DESECRATION_BONE:
+                rar = sp.next_rarity or state.rarity
+                return (
+                    state.has_open_prefix(rar)
+                    if rule.side == AffixSide.PREFIX
+                    else state.has_open_suffix(rar)
+                )
+        return True
+
+
+_FORWARD_KIND_ORDER: tuple[OperatorKind, ...] = (
+    OperatorKind.TRANSMUTE,
+    OperatorKind.AUGMENT,
+    OperatorKind.REGAL,
+    OperatorKind.REGULAR_ESSENCE,
+    OperatorKind.ALCHEMY,
+    OperatorKind.EXALT,
+    OperatorKind.CHAOS,
+    OperatorKind.PERFECT_ESSENCE_OR_ALLOY,
+    OperatorKind.FRACTURE,
+    OperatorKind.DESECRATION_BONE,
+)
 
 
 class ModPoolEngine:
@@ -1940,6 +1683,71 @@ class ModPoolEngine:
         ilvl: int = 82,
     ) -> TargetSpec:
         return self._catalog.resolve_target(base_slug, target, ilvl=ilvl)
+
+    def synthetic_start_state(
+        self,
+        base: BaseItemEntry,
+        ilvl: int,
+        lever: LeverEntry | None,
+        omens: Sequence[LeverEntry] = (),
+        targets: Sequence[str] = (),
+    ) -> CraftingState:
+        """Build the blank item a single-step `lever` evaluation should start from.
+
+        Operators that create an item's mods from scratch start on the emptiest rarity they
+        accept; everything else starts on the most-crafted rarity it accepts. Removal and
+        Fracture operators get neutral filler mods so their odds are meaningful.
+        """
+        rule = parse_currency_rule(lever) if lever is not None else None
+        if lever is None:
+            rarity = ItemRarity.NORMAL
+        elif rule is None:
+            rarity = ItemRarity.RARE
+        else:
+            order = (ItemRarity.NORMAL, ItemRarity.MAGIC, ItemRarity.RARE)
+            ranked = sorted(rule.from_rarities, key=order.index)
+            rarity = ranked[0] if rule.result_mods is not None else ranked[-1]
+        state = CraftingState(base=base, ilvl=ilvl, rarity=rarity)
+        if rule is None:
+            return state
+
+        if rule.removes:
+            flags = OmenFlags.from_levers(omens)
+            state.mods.append(
+                CraftingMod(
+                    mod_id="__synthetic_removable__",
+                    mod_type="__synthetic_removable__",
+                    family_id="__synthetic_removable__",
+                    families=("__synthetic_removable__",),
+                    affix_side=flags.side_con or AffixSide.PREFIX,
+                    display_tier=9,
+                    required_level=1,
+                    stat_text="Synthetic removable modifier",
+                    is_desecrated=flags.has_light,
+                )
+            )
+        elif rule.kind == OperatorKind.FRACTURE:
+            target_id = "__target__"
+            if targets:
+                sp0 = self.resolve_target(base.poe2db_slug, targets[0], ilvl)
+                if sp0.matching_entries:
+                    state.mods.append(CraftingMod.from_entry(sp0.matching_entries[0]))
+                    target_id = sp0.matching_entries[0].mod_id
+            while len(state.mods) < rule.min_mods:
+                idx = len(state.mods)
+                state.mods.append(
+                    CraftingMod(
+                        mod_id=f"__filler_{idx}__" if idx > 0 else target_id,
+                        mod_type=f"__filler_{idx}__",
+                        family_id=f"__filler_{idx}__",
+                        families=(f"__filler_{idx}__",),
+                        affix_side=AffixSide.PREFIX if idx < 2 else AffixSide.SUFFIX,
+                        display_tier=8,
+                        required_level=1,
+                        stat_text=f"Filler modifier #{idx}",
+                    )
+                )
+        return state
 
     def parse_state_from_item(self, item: ParsedItem) -> CraftingState:
         if not item.base_type.isascii():

@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -14,8 +14,10 @@ import httpx
 from pydantic import Field
 
 from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH
+from poe2brain.crafting.mechanics import omen_target_phrase, parse_omen_rule
 from poe2brain.crafting.planner import CraftingPlanner
 from poe2brain.crafting.pool import (
+    MARK_OF_ABYSS_MOD_ID,
     AffixSide,
     BaseItemEntry,
     LeverEntry,
@@ -398,10 +400,10 @@ def _index_craftable_ladders(
     forced_mod_ids: set[str] = set()
     for cat in ("essence", "perfect_or_corrupted_essence", "alloy"):
         for lv in engine.list_levers(cat, active_only=True):
-            if lv.name == "Essence of the Abyss":
-                continue
             forced = engine._lookup_forced_mod_entry(base, lv)
-            if forced is not None and forced.required_level <= ilvl:
+            if forced is None or forced.mod_id == MARK_OF_ABYSS_MOD_ID:
+                continue
+            if forced.required_level <= ilvl:
                 forced_mod_ids.add(forced.mod_id)
 
     grouped: dict[tuple[str, str], list[ModEntry]] = {}
@@ -982,13 +984,12 @@ def derive_auto_craft_targets(
 def _classify_omen_reason(
     lever: LeverEntry,
     ops: Sequence[str],
+    resolve: Callable[[str], LeverEntry | None],
 ) -> tuple[bool, str]:
+    effect = " ".join(lever.description.split())
     if ops:
         op_labels = ", ".join(_OPERATOR_LABEL.get(op, op) for op in ops)
-        effect = lever.description.replace("\n", " ").strip()
-        if effect:
-            return True, f"Modeled with {op_labels}: {effect}"
-        return True, f"Modeled in crafting MDP with {op_labels}."
+        return True, f"Modeled with {op_labels}: {effect}".rstrip(": ")
 
     if not lever.is_active_drop_in_patch:
         return (
@@ -997,47 +998,20 @@ def _classify_omen_reason(
             "crafting solver).",
         )
 
-    desc_low = lever.description.lower()
-    lid = lever.lever_id
-    if (
-        "vaal orb" in desc_low
-        or "corrupting" in desc_low
-        or "sanctif" in desc_low
-        or lid in ("omen_of_corruption", "omen_of_putrefaction", "omen_of_sanctification")
-    ):
-        return (
-            False,
-            "Vaal/corrupt-only or Sanctification terminal outcome omen (outside affix-pool MDP).",
-        )
-    if "divine orb" in desc_low or lid == "omen_of_the_blessed":
-        return (
-            False,
-            "Divine Orb roll/implicit omen (affix-tier MDP does not model Divine roll ranges).",
-        )
-    if "orb of chance" in desc_low or lid in ("omen_of_chance", "omen_of_the_ancients"):
-        return (
-            False,
-            "Orb of Chance Unique-chancing omen (not modeled in rare-item affix crafting MDP).",
-        )
-    if "waystone" in desc_low or lid.startswith("omen_of_chaotic_"):
-        return (
-            False,
-            "Waystone-only Chaos crafting omen (outside equipment affix crafting MDP).",
-        )
-    if "logbook" in desc_low or lid.endswith("_saga"):
-        return (
-            False,
-            "Expedition Logbook encounter/biome omen (non-crafting mapping utility).",
-        )
-    if "when you die" in desc_low or "low life" in desc_low:
-        return (
-            False,
-            "Non-crafting survival/combat trigger omen.",
-        )
-    return (
-        False,
-        "Non-crafting mapping/vendor/encounter utility omen.",
+    rule = parse_omen_rule(lever)
+    if rule is not None:
+        label = _OPERATOR_LABEL.get(rule.target.value, rule.target.value)
+        return False, f"Modifies {label}, but this effect is not modeled by the solver: {effect}"
+    target = omen_target_phrase(lever.description)
+    if target is None:
+        return False, f"Not an item-crafting Omen: {effect}"
+    target_lever = resolve(target)
+    target_effect = (
+        f" ({' '.join(target_lever.description.split())})"
+        if target_lever is not None and target_lever.description
+        else ""
     )
+    return False, f"Modifies the next {target}{target_effect}, outside affix crafting: {effect}"
 
 
 def _load_zh_names_for_omens(engine: ModPoolEngine, names: Sequence[str]) -> dict[str, str]:
@@ -1118,7 +1092,9 @@ def list_crafting_omens(
         entries: list[CraftOmenEntry] = []
         for lv in all_omen_levers:
             ops = sorted(modeled_ops_by_omen.get(lv.lever_id, ()))
-            modeled, reason = _classify_omen_reason(lv, ops)
+            modeled, reason = _classify_omen_reason(
+                lv, ops, lambda name: engine._levers_by_key.get(_norm_key(name))
+            )
             raw_price = price_map.get(lv.lever_id)
             if raw_price is None:
                 raw_price = price_map.get(_norm_key(lv.name))

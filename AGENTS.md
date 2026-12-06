@@ -18,6 +18,7 @@ Pull requests back to this repository are welcome.
 # poe2brain — Agent Guide
 
 - **Agent-native data:** Return verified SQLite/PoB2 outputs with explicit structured gaps (`None` = unavailable quote, never `0.0`). Rebuild static gamedata via `uv run python scripts/sync_gamedata.py`; never hand-edit prose or commit live market snapshots.
+- **Game mechanics:** Derive behaviour from synced GGG text via parsers like `crafting/mechanics.py` (Currency/Omen descriptions -> rules); extend the parser, never per-item name tables in solvers (`tests/test_repo_invariants.py`).
 - **Cache & test isolation:** Store mutable caches under `get_cache_dir()` (`POE2BRAIN_CACHE_DIR`), never in tracked paths. Tests must never touch the user's real PoE2 filter folder.
 - **Clean-room & ToS:** Vendor only permissive MIT/BSD/Apache upstream data/code with preserved licenses; never copy third-party GPL/AGPL code without permission/CLA. Strictly out-of-game advisor (never read `POESESSID`, inspect game memory, OCR live frames, or automate inputs/whispers; `curl_cffi` applies to third-party hosts only — enforced by `tests/test_repo_invariants.py` and `tests/test_browser_impersonation.py`).
 
