@@ -38,6 +38,7 @@ from poe2brain.http import Poe2HttpClient
 from poe2brain.models.filters import (
     BuildFilterContext,
     FilterCompileResult,
+    FilterCustomRules,
     FilterHealReport,
     SoundPackManifest,
     StrictnessTier,
@@ -501,7 +502,7 @@ def _heal_parsed_filter_detailed(
                     drop_entire_block = True
                     fixes.append(
                         f"L{blk.line}: Pruned dead block #{blk.block_index} "
-                        "(all BaseTypes removed or obsolete in 0.5.5)."
+                        "(all BaseTypes removed or obsolete in PoE2)."
                     )
                     break
                 st.values = valid_vals
@@ -803,7 +804,7 @@ def heal_filter_text(
     filter_dir: Path | None = None,
     index: FilterGamedataIndex | None = None,
 ) -> FilterHealReport:
-    """Doctor and auto-heal broken PoE1 / PoE2 0.1 `.filter` text into valid Patch 0.5.5 syntax."""
+    """Doctor and auto-heal broken PoE1 / PoE2 0.1 `.filter` text into valid PoE2 syntax."""
     idx = index or get_filter_gamedata_index()
     validator = FilterValidator(idx)
     pre_report = validator.validate_text(raw_text, filter_dir=filter_dir)
@@ -834,7 +835,7 @@ def heal_filter_text(
 
 
 class NeverSinkAdapter:
-    """Heals, enriches, and restyles MIT `NeverSink-Filter-for-PoE2` filters for Patch 0.5.5."""
+    """Heals, enriches, and restyles MIT `NeverSink-Filter-for-PoE2` filters for PoE2."""
 
     def __init__(
         self,
@@ -901,7 +902,7 @@ class NeverSinkAdapter:
                 client.close()
 
     def heal_parsed_filter(self, parsed: ParsedFilter) -> list[str]:
-        """Prunes removed/dormant BaseTypes & Classes and fixes PoE2 0.5.5 syntax traps in-place."""
+        """Prunes removed/dormant BaseTypes & Classes and fixes PoE2 syntax traps in-place."""
         _fixes, healed, _pruned = _heal_parsed_filter_detailed(parsed, self.index)
         return healed
 
@@ -926,6 +927,7 @@ class NeverSinkAdapter:
         pob_slots: Sequence[str] | None = None,
         build_context: BuildFilterContext | None = None,
         build_contexts: Sequence[BuildFilterContext] | None = None,
+        custom_rules: FilterCustomRules | None = None,
         filter_name: str = "poe2brain_neversink_healed",
         output_path: Path | None = None,
         overwrite: bool = False,
@@ -997,28 +999,49 @@ class NeverSinkAdapter:
                     change_sounds=not base_only or sound_pack is not None,
                 )
 
+        has_custom_rules = custom_rules is not None and not custom_rules.is_empty
+        should_inject_std = inject_055_overrides and (
+            not base_only or resolved_build_ctx is not None
+        )
         injected_count = 0
-        if inject_055_overrides and (not base_only or resolved_build_ctx is not None):
+        if should_inject_std or has_custom_rules:
             active_theme = resolved_theme or get_visual_theme("forbidden_abyss")
-            prices_ex = None
-            if not base_only:
-                prices_ex, _ = self.generator.collect_market_prices(
-                    league=league, use_live_economy=use_live_economy,
+            ov_text_blocks: list[str] = []
+            if has_custom_rules and custom_rules is not None:
+                ov_text_blocks.extend(
+                    self.generator.build_custom_rule_blocks(
+                        active_theme,
+                        custom_rules=custom_rules,
+                        sound_pack=sound_pack,
+                        require_custom_sounds=require_custom_sounds,
+                    )
                 )
-            ov_text_blocks = self.generator.build_poe2_override_blocks(
-                active_theme,
-                strictness=strict_tier,
-                build_context=resolved_build_ctx,
-                sound_pack=sound_pack,
-                require_custom_sounds=require_custom_sounds,
-                prices_ex=prices_ex,
-                include_economy=not base_only,
-            )
-            ov_parsed = parse_filter_text("\n\n".join(ov_text_blocks))
-            injected_count = len(ov_parsed.blocks)
-            parsed.blocks = ov_parsed.blocks + parsed.blocks
-            for idx_b, b in enumerate(parsed.blocks):
-                b.block_index = idx_b
+            if should_inject_std:
+                prices_ex = None
+                if not base_only:
+                    prices_ex, _ = self.generator.collect_market_prices(
+                        league=league,
+                        use_live_economy=use_live_economy,
+                    )
+                ov_text_blocks.extend(
+                    self.generator.build_poe2_override_blocks(
+                        active_theme,
+                        strictness=strict_tier,
+                        build_context=resolved_build_ctx,
+                        sound_pack=sound_pack,
+                        require_custom_sounds=require_custom_sounds,
+                        prices_ex=prices_ex,
+                        include_economy=not base_only,
+                    )
+                )
+            if ov_text_blocks:
+                ov_parsed = parse_filter_text("\n\n".join(ov_text_blocks))
+                injected_count = len(ov_parsed.blocks)
+                for idx_o, ov_blk in enumerate(ov_parsed.blocks):
+                    ov_blk.line = idx_o - injected_count
+                parsed.blocks = ov_parsed.blocks + parsed.blocks
+                for idx_b, b in enumerate(parsed.blocks):
+                    b.block_index = idx_b
 
         attribution = []
         notice = f"# Adapted for PoE2 Patch {POE2_PATCH} by poe2brain (GPL-3.0-only)."
@@ -1082,4 +1105,5 @@ class NeverSinkAdapter:
             build_context=resolved_build_ctx,
             healed_basetypes=healed_items,
             injected_override_blocks=injected_count,
+            custom_rules=custom_rules if has_custom_rules else None,
         )

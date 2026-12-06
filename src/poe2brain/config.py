@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import sqlite3
 import tempfile
 from dataclasses import dataclass
 from enum import StrEnum
@@ -17,8 +18,64 @@ _PACKAGE_DATA_DIR: Path = Path(__file__).resolve().parent / "_data"
 _DEV_DATA_DIR: Path = REPO_ROOT / "data"
 BUNDLED_DATA_DIR: Path = _DEV_DATA_DIR if _DEV_DATA_DIR.is_dir() else _PACKAGE_DATA_DIR
 
+_GAMEDATA_DB_VERSION_RE = re.compile(r"^poe2_(\d+(?:\.\d+)*)\.sqlite$")
+
+
+def _gamedata_db_sort_key(path: Path) -> tuple[int, tuple[int, ...], str]:
+    match = _GAMEDATA_DB_VERSION_RE.match(path.name)
+    if match is None:
+        return (0, (), path.name)
+    return (1, tuple(int(part) for part in match.group(1).split(".")), path.name)
+
+
+def get_target_gamedata_db_path(patch: str | None = None) -> Path:
+    """Return the canonical SQLite DB path for writing bundled gamedata (`data/poe2.sqlite`)."""
+    if patch:
+        clean = patch.strip()
+        if clean:
+            return BUNDLED_DATA_DIR / f"poe2_{clean}.sqlite"
+    return BUNDLED_DATA_DIR / "poe2.sqlite"
+
+
+def get_gamedata_db_path() -> Path:
+    unversioned = BUNDLED_DATA_DIR / "poe2.sqlite"
+    if unversioned.is_file():
+        return unversioned
+    env_patch = os.environ.get("POE2BRAIN_PATCH", "").strip()
+    if env_patch:
+        exact = BUNDLED_DATA_DIR / f"poe2_{env_patch}.sqlite"
+        if exact.is_file():
+            return exact
+    candidates = sorted(
+        (p for p in BUNDLED_DATA_DIR.glob("poe2_*.sqlite") if p.is_file()),
+        key=_gamedata_db_sort_key,
+        reverse=True,
+    )
+    return candidates[0] if candidates else unversioned
+
+
+def get_gamedata_patch(db_path: Path | None = None) -> str:
+    """Read the active PoE2 gamedata patch from POE2BRAIN_PATCH or SQLite `meta`."""
+    override = os.environ.get("POE2BRAIN_PATCH", "").strip()
+    if override:
+        return override
+    target = db_path if db_path is not None else get_gamedata_db_path()
+    if target.is_file():
+        try:
+            con = sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)
+            try:
+                row = con.execute("SELECT value FROM meta WHERE key = 'patch'").fetchone()
+                if row and row[0]:
+                    return str(row[0]).strip()
+            finally:
+                con.close()
+        except (sqlite3.Error, OSError):
+            pass
+    return "unknown"
+
+
 DEFAULT_LEAGUE: str = os.environ.get("POE2BRAIN_LEAGUE", "Forbidden Rites")
-POE2_PATCH: str = os.environ.get("POE2BRAIN_PATCH", "0.5.5")
+POE2_PATCH: str = get_gamedata_patch()
 
 
 def normalize_league_name(league: str | None) -> str:
@@ -321,31 +378,3 @@ def get_market_snapshot_manifest_url() -> str:
     if override and override.strip():
         return override.strip()
     return DEFAULT_MARKET_SNAPSHOT_MANIFEST_URL
-
-
-_GAMEDATA_DB_VERSION_RE = re.compile(r"^poe2_(\d+(?:\.\d+)*)\.sqlite$")
-
-
-def _gamedata_db_sort_key(path: Path) -> tuple[int, tuple[int, ...], str]:
-    match = _GAMEDATA_DB_VERSION_RE.match(path.name)
-    if match is None:
-        return (0, (), path.name)
-    return (1, tuple(int(part) for part in match.group(1).split(".")), path.name)
-
-
-def get_target_gamedata_db_path(patch: str | None = None) -> Path:
-    """Return the exact SQLite DB path for writing `patch` (no fallback to older patch DBs)."""
-    target_patch = (patch or os.environ.get("POE2BRAIN_PATCH", "")).strip() or POE2_PATCH
-    return BUNDLED_DATA_DIR / f"poe2_{target_patch}.sqlite"
-
-
-def get_gamedata_db_path() -> Path:
-    exact = get_target_gamedata_db_path()
-    if exact.is_file():
-        return exact
-    candidates = sorted(
-        (p for p in BUNDLED_DATA_DIR.glob("poe2_*.sqlite") if p.is_file()),
-        key=_gamedata_db_sort_key,
-        reverse=True,
-    )
-    return candidates[0] if candidates else exact

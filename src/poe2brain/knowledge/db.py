@@ -47,7 +47,7 @@ class GamedataHealth(Poe2Model):
 
 
 class GamedataDB:
-    """Read-only SQLite + FTS5 connection wrapper for PoE2 0.5.5 gamedata."""
+    """Read-only SQLite + FTS5 connection wrapper for PoE2 gamedata."""
 
     def __init__(
         self,

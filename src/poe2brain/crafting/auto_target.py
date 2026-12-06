@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""PoB2-driven auto-target crafting planner and Patch 0.5.5 Omen discoverability catalog."""
+"""PoB2-driven auto-target crafting planner and PoE2 Omen discoverability catalog."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from poe2brain.models.crafting import CraftPlanResult
 if TYPE_CHECKING:
     from poe2brain.pob.service import BuildService
 
-# Canonical live Patch 0.5.5 craftable fallback bases when a build slot is empty or non-craftable.
+# Canonical live PoE2 craftable fallback bases when a build slot is empty or non-craftable.
 _DEFAULT_SLOT_CRAFT_BASES: dict[str, str] = {
     "weapon 1": "Heavy Bow",
     "weapon 1 swap": "Heavy Bow",
@@ -328,7 +328,7 @@ class AutoCraftPlanReport(Poe2Model):
 
 
 class CraftOmenEntry(Poe2Model):
-    """Discoverability record for a single PoE2 Patch 0.5.5 Omen."""
+    """Discoverability record for a single PoE2 Omen."""
 
     lever_id: str
     name: str
@@ -342,7 +342,7 @@ class CraftOmenEntry(Poe2Model):
 
 
 class CraftOmenCatalogReport(Poe2Model):
-    """Full catalog of SQLite PoE2 Patch 0.5.5 Omens with solver modeling status and prices."""
+    """Full catalog of SQLite PoE2 Omens with solver modeling status and prices."""
 
     patch: str = POE2_PATCH
     league: str = DEFAULT_LEAGUE
@@ -993,7 +993,7 @@ def _classify_omen_reason(
     if not lever.is_active_drop_in_patch:
         return (
             False,
-            "Removed/legacy in Patch 0.5.5 (phased out in Patch 0.4/0.5; excluded from active "
+            "Removed/legacy in live PoE2 (phased out in Patch 0.4/0.5; excluded from active "
             "crafting solver).",
         )
 
@@ -1082,7 +1082,7 @@ def list_crafting_omens(
     offline_prices: bool = True,
     include_legacy: bool = True,
 ) -> CraftOmenCatalogReport:
-    """List every Patch 0.5.5 Omen in SQLite with modeling status, rationale, zh_name, and price."""
+    """List every PoE2 Omen in SQLite with modeling status, rationale, zh_name, and price."""
     with ModPoolEngine(db_path=db_path) as engine:
         modeled_ops_by_omen: dict[str, list[str]] = {}
         for op_spec in engine.kernel._operators_by_id.values():

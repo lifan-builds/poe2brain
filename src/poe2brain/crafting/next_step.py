@@ -89,7 +89,7 @@ class CraftNextReport(Poe2Model):
     stop_loss_rationale: str
     solver_mode: Literal["bellman_v1", "hypergraph_v2"] = "bellman_v1"
     league: str = DEFAULT_LEAGUE
-    price_source: str = "fallback_reference_0.5.5"
+    price_source: str = "fallback_reference"
     protect_existing: bool = True
     warnings: list[str] = Field(default_factory=list)
 
@@ -385,9 +385,9 @@ def _resolve_currency_prices(
         ref_prices = get_reference_crafting_prices()
         prices: dict[str, float] = {k: float(v) for k, v in ref_prices.items() if v > 0}
         source = (
-            "offline_reference_0.5.5_not_tencent_prices"
+            "offline_reference_not_tencent_prices"
             if (get_game_realm() == GameRealm.CN and not offline_prices)
-            else "fallback_reference_0.5.5"
+            else "fallback_reference"
         )
         return prices, source, []
 

@@ -317,7 +317,7 @@ def render_filter_preview_html(
     )
     meta_span = (
         f'<span style="color:#64748b;font-weight:400">'
-        f"· Patch 0.5.5 ({html.escape(league_txt)}) · {html.escape(strict_txt)}</span>"
+        f"· PoE2 ({html.escape(league_txt)}) · {html.escape(strict_txt)}</span>"
     )
     sub_line = (
         f"{html.escape(theme.description)} — "

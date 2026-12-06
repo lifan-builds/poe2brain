@@ -77,7 +77,7 @@ def build_sanitized_crafting_prices(
     prices: dict[str, float] = {k: float(v) for k, v in ref_prices.items() if v > 0}
     div_ex = prices.get("Divine Orb", 1.0)
     chaos_ex = prices.get("Chaos Orb", 1.0)
-    source_label = "fallback_reference_0.5.5"
+    source_label = "fallback_reference"
 
     if economy is not None:
         rates = economy.get_reference_rates(league)

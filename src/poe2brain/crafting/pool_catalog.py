@@ -81,7 +81,7 @@ _LEVER_ALIASES: dict[str, str] = {
 
 
 class RemovedLeverError(ValueError):
-    """Raised when a caller requests a crafting currency/omen removed or absent in PoE2 0.5.5."""
+    """Raised when a caller requests a crafting currency/omen removed or absent in live PoE2."""
 
 
 _POE1_REMOVED_LEVER_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -252,6 +252,7 @@ class CraftingState:
     mods: list[CraftingMod] = field(default_factory=list)
     quality: int = 0
     catalyst_tag: str | None = None
+    extra_blocked_families: frozenset[str] = field(default_factory=frozenset)
 
     def clone(self) -> CraftingState:
         return CraftingState(
@@ -261,6 +262,7 @@ class CraftingState:
             mods=list(self.mods),
             quality=self.quality,
             catalyst_tag=self.catalyst_tag,
+            extra_blocked_families=self.extra_blocked_families,
         )
 
     @property
@@ -300,7 +302,10 @@ class CraftingState:
         return any(m.is_abyss_mark for m in self.mods)
 
     def blocked_families(self) -> set[str]:
-        return {fam for m in self.mods for fam in m.families}
+        fams = {fam for m in self.mods for fam in m.families}
+        if self.extra_blocked_families:
+            fams.update(self.extra_blocked_families)
+        return fams
 
     def effective_tags(self) -> set[str]:
         tags = set(self.base.tags)
@@ -470,7 +475,7 @@ class PoolCatalog:
             raise ValueError(f"Unknown PoE2 crafting lever: {name_or_id!r}")
         if not entry.is_active_drop_in_patch and not allow_legacy:
             raise RemovedLeverError(
-                f"{entry.name!r} is NOT active in PoE2 Patch 0.5.5: Omen of Homogenising "
+                f"{entry.name!r} is NOT active in live PoE2: Omen of Homogenising "
                 "Exaltation/Coronation were removed from drop pools in Patch 0.4, and "
                 "Recombinators were phased out in Patch 0.5."
             )
@@ -593,7 +598,7 @@ class PoolCatalog:
         for prefix in ("Superior ", "Exceptional ", "Runeforged ", "Runemastered "):
             if clean.startswith(prefix):
                 clean = clean[len(prefix) :].strip()
-        # PoE2 0.5.5 shortened "<Type> Precursor Tablet" -> "<Type> Tablet"
+        # PoE2 shortened "<Type> Precursor Tablet" -> "<Type> Tablet"
         if clean.lower() == "precursor tablet":
             clean = "Irradiated Tablet"
         elif "precursor tablet" in clean.lower():

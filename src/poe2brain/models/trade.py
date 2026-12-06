@@ -107,3 +107,9 @@ class PriceCheckResult(Poe2Model):
     matched_filters: list[str] = Field(default_factory=list)
     dropped_filters: list[str] = Field(default_factory=list)
     relaxation_steps: int = 0
+    prefix_count: int | None = None
+    suffix_count: int | None = None
+    open_prefixes: int | None = None
+    open_suffixes: int | None = None
+    divine_reroll_upside: bool | None = None
+    craft_verdict: str | None = None

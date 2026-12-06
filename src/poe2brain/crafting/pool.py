@@ -2,6 +2,7 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -96,9 +97,12 @@ __all__ = [
     "RemovedLeverError",
     "TargetSpec",
     "base_matches_target_class",
+    "compute_confidence_tries",
     "exact_three_choice_unveil_prob",
     "exact_two_draw_hypergeometric_prob",
     "get_gamedata_db_path",
+    "list_mod_pool",
+    "simulate_odds_trials",
 ]
 
 
@@ -146,6 +150,156 @@ class _OmenFlags:
     has_catalysing: bool = False
     has_greater_exalt: bool = False
     has_greater_annul: bool = False
+
+
+def compute_confidence_tries(
+    hit_probability: float,
+    step_cost_exalted: float | None = None,
+) -> dict[str, Any]:
+    """Compute Craft-of-Exile exact mean & 63%/80%/90% confidence-interval tries and costs."""
+    p = float(hit_probability)
+    if p <= 0.0:
+        return {
+            "tries_mean": None,
+            "tries_63": None,
+            "tries_80": None,
+            "tries_90": None,
+            "cost_63_ex": None,
+            "cost_80_ex": None,
+            "cost_90_ex": None,
+        }
+    if p >= 1.0:
+        t63 = t80 = t90 = 1
+        t_mean = 1.0
+    else:
+        log_q = math.log1p(-p)
+        t_mean = round(1.0 / p, 3)
+        t63 = max(1, int(math.ceil(math.log(1.0 - 0.63212) / log_q)))
+        t80 = max(1, int(math.ceil(math.log(0.20) / log_q)))
+        t90 = max(1, int(math.ceil(math.log(0.10) / log_q)))
+
+    return {
+        "tries_mean": t_mean,
+        "tries_63": t63,
+        "tries_80": t80,
+        "tries_90": t90,
+        "cost_63_ex": round(step_cost_exalted * t63, 3) if step_cost_exalted is not None else None,
+        "cost_80_ex": round(step_cost_exalted * t80, 3) if step_cost_exalted is not None else None,
+        "cost_90_ex": round(step_cost_exalted * t90, 3) if step_cost_exalted is not None else None,
+    }
+
+
+def simulate_odds_trials(
+    hit_probability: float,
+    step_cost_exalted: float | None,
+    n_trials: int,
+    *,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Seeded deterministic Monte Carlo emulator for single-step hit tries and costs."""
+    if n_trials < 1:
+        raise ValueError(f"simulate trial count must be >= 1, got {n_trials}")
+    p = float(hit_probability)
+    if p <= 0.0:
+        return {
+            "sim_trials": n_trials,
+            "sim_mean_tries": None,
+            "sim_p50_tries": None,
+            "sim_p80_tries": None,
+            "sim_p90_tries": None,
+            "sim_mean_cost_ex": None,
+            "sim_p80_cost_ex": None,
+        }
+    if p >= 1.0:
+        c1 = round(step_cost_exalted, 3) if step_cost_exalted is not None else None
+        return {
+            "sim_trials": n_trials,
+            "sim_mean_tries": 1.0,
+            "sim_p50_tries": 1,
+            "sim_p80_tries": 1,
+            "sim_p90_tries": 1,
+            "sim_mean_cost_ex": c1,
+            "sim_p80_cost_ex": c1,
+        }
+
+    rng = random.Random(seed)
+    log_q = math.log1p(-p)
+    samples: list[int] = []
+    total_tries = 0
+    for _ in range(n_trials):
+        u = rng.random()
+        if u < 1e-15:
+            u = 1e-15
+        tries = 1 + int(math.floor(math.log(u) / log_q))
+        samples.append(tries)
+        total_tries += tries
+
+    samples.sort()
+
+    def _q(prob: float) -> int:
+        idx = min(n_trials - 1, max(0, int(math.ceil(prob * n_trials)) - 1))
+        return samples[idx]
+
+    mean_tries_raw = total_tries / n_trials
+    p50 = _q(0.50)
+    p80 = _q(0.80)
+    p90 = _q(0.90)
+    return {
+        "sim_trials": n_trials,
+        "sim_mean_tries": round(mean_tries_raw, 3),
+        "sim_p50_tries": p50,
+        "sim_p80_tries": p80,
+        "sim_p90_tries": p90,
+        "sim_mean_cost_ex": (
+            round(step_cost_exalted * mean_tries_raw, 3)
+            if step_cost_exalted is not None
+            else None
+        ),
+        "sim_p80_cost_ex": (
+            round(step_cost_exalted * p80, 3) if step_cost_exalted is not None else None
+        ),
+    }
+
+
+def _single_draw_hit_prob(
+    eligible: list[tuple[ModEntry, int]],
+    target_mod_ids: set[str],
+    *,
+    side_split: bool = False,
+) -> float:
+    """Single-draw hit probability under combined pool or 50/50 prefix/suffix side split."""
+    if not eligible:
+        return 0.0
+    if not side_split:
+        tot_w = sum(w for _, w in eligible if w > 0)
+        if tot_w <= 0:
+            return 0.0
+        hit_w = sum(w for m, w in eligible if w > 0 and m.mod_id in target_mod_ids)
+        return hit_w / tot_w
+
+    w_p = 0
+    h_p = 0
+    w_s = 0
+    h_s = 0
+    for m, w in eligible:
+        if w <= 0:
+            continue
+        is_hit = m.mod_id in target_mod_ids
+        if m.affix_side == AffixSide.PREFIX:
+            w_p += w
+            if is_hit:
+                h_p += w
+        elif m.affix_side == AffixSide.SUFFIX:
+            w_s += w
+            if is_hit:
+                h_s += w
+    if w_p > 0 and w_s > 0:
+        return 0.5 * (h_p / w_p) + 0.5 * (h_s / w_s)
+    if w_p > 0:
+        return h_p / w_p
+    if w_s > 0:
+        return h_s / w_s
+    return 0.0
 
 
 def exact_three_choice_unveil_prob(
@@ -287,11 +441,13 @@ def exact_two_draw_hypergeometric_prob(
     open_suffixes: int,
     base_effective_tags: set[str] | None = None,
     tag_filter_fn: Any | None = None,
+    side_split: bool = False,
 ) -> float:
     """Exact probability that >=1 of 2 draws without replacement hits `target_mod_ids`.
 
     Accounts for family mutual exclusion, prefix/suffix slot saturation (e.g. rolling
-    the last open prefix forces draw 2 onto suffixes), and dynamic `adds_tags` filtering.
+    the last open prefix forces draw 2 onto suffixes), dynamic `adds_tags` filtering,
+    and optional 50/50 prefix-vs-suffix side selection (`side_split=True`).
     """
     if not eligible:
         return 0.0
@@ -302,7 +458,25 @@ def exact_two_draw_hypergeometric_prob(
     if hit_w <= 0:
         return 0.0
 
-    p1 = hit_w / total_w
+    # Pre-aggregate per-side totals and per-family totals for O(1) standard updates
+    w_prefix = sum(w for m, w in eligible if w > 0 and m.affix_side == AffixSide.PREFIX)
+    h_prefix = sum(
+        w
+        for m, w in eligible
+        if w > 0 and m.affix_side == AffixSide.PREFIX and m.mod_id in target_mod_ids
+    )
+    w_suffix = total_w - w_prefix
+    h_suffix = hit_w - h_prefix
+
+    if side_split and open_prefixes > 0 and open_suffixes > 0 and w_prefix > 0 and w_suffix > 0:
+        p_side_p = 0.5
+        p_side_s = 0.5
+        p1 = 0.5 * (h_prefix / w_prefix) + 0.5 * (h_suffix / w_suffix)
+    else:
+        p_side_p = (w_prefix / total_w) if w_prefix > 0 else 0.0
+        p_side_s = (w_suffix / total_w) if w_suffix > 0 else 0.0
+        p1 = hit_w / total_w
+
     if open_prefixes + open_suffixes <= 1 or p1 >= 1.0:
         return min(1.0, p1)
 
@@ -316,16 +490,6 @@ def exact_two_draw_hypergeometric_prob(
 
     p_hit = p1
     base_tags = base_effective_tags or set()
-
-    # Pre-aggregate per-side totals and per-family totals for O(1) standard updates
-    w_prefix = sum(w for m, w in eligible if w > 0 and m.affix_side == AffixSide.PREFIX)
-    h_prefix = sum(
-        w
-        for m, w in eligible
-        if w > 0 and m.affix_side == AffixSide.PREFIX and m.mod_id in target_mod_ids
-    )
-    w_suffix = total_w - w_prefix
-    h_suffix = hit_w - h_prefix
 
     single_fam_w: dict[str, int] = {}
     single_fam_h: dict[str, int] = {}
@@ -357,11 +521,19 @@ def exact_two_draw_hypergeometric_prob(
         if next_open_p <= 0 and next_open_s <= 0:
             continue
 
+        if side_split and open_prefixes > 0 and open_suffixes > 0 and w_prefix > 0 and w_suffix > 0:
+            p_miss1 = (
+                (p_side_p * miss_w / w_prefix)
+                if side == AffixSide.PREFIX
+                else (p_side_s * miss_w / w_suffix)
+            )
+        else:
+            p_miss1 = miss_w / total_w
+
         if adds_tags and tag_filter_fn is not None:
             eff2 = base_tags | set(adds_tags)
             fam_set = set(fams)
-            rem_tot = 0
-            rem_hit = 0
+            rem_p_tot = rem_p_hit = rem_s_tot = rem_s_hit = 0
             for m, w in eligible:
                 if w <= 0:
                     continue
@@ -373,24 +545,23 @@ def exact_two_draw_hypergeometric_prob(
                     continue
                 if not tag_filter_fn(m, eff2):
                     continue
-                rem_tot += w
-                if m.mod_id in target_mod_ids:
-                    rem_hit += w
+                if m.affix_side == AffixSide.PREFIX:
+                    rem_p_tot += w
+                    if m.mod_id in target_mod_ids:
+                        rem_p_hit += w
+                else:
+                    rem_s_tot += w
+                    if m.mod_id in target_mod_ids:
+                        rem_s_hit += w
         elif len(fams) == 1:
             f0 = fams[0]
-            if next_open_p <= 0:
-                rem_tot = w_suffix - single_fam_s_w.get(f0, 0)
-                rem_hit = h_suffix - single_fam_s_h.get(f0, 0)
-            elif next_open_s <= 0:
-                rem_tot = w_prefix - single_fam_p_w.get(f0, 0)
-                rem_hit = h_prefix - single_fam_p_h.get(f0, 0)
-            else:
-                rem_tot = total_w - single_fam_w.get(f0, 0)
-                rem_hit = hit_w - single_fam_h.get(f0, 0)
+            rem_p_tot = (w_prefix - single_fam_p_w.get(f0, 0)) if next_open_p > 0 else 0
+            rem_p_hit = (h_prefix - single_fam_p_h.get(f0, 0)) if next_open_p > 0 else 0
+            rem_s_tot = (w_suffix - single_fam_s_w.get(f0, 0)) if next_open_s > 0 else 0
+            rem_s_hit = (h_suffix - single_fam_s_h.get(f0, 0)) if next_open_s > 0 else 0
         else:
             fam_set = set(fams)
-            rem_tot = 0
-            rem_hit = 0
+            rem_p_tot = rem_p_hit = rem_s_tot = rem_s_hit = 0
             for m, w in eligible:
                 if w <= 0:
                     continue
@@ -400,12 +571,24 @@ def exact_two_draw_hypergeometric_prob(
                     continue
                 if fam_set.intersection(m.families):
                     continue
-                rem_tot += w
-                if m.mod_id in target_mod_ids:
-                    rem_hit += w
+                if m.affix_side == AffixSide.PREFIX:
+                    rem_p_tot += w
+                    if m.mod_id in target_mod_ids:
+                        rem_p_hit += w
+                else:
+                    rem_s_tot += w
+                    if m.mod_id in target_mod_ids:
+                        rem_s_hit += w
 
-        if rem_tot > 0 and rem_hit > 0:
-            p_hit += (miss_w / total_w) * (rem_hit / rem_tot)
+        if side_split and rem_p_tot > 0 and rem_s_tot > 0:
+            p2 = 0.5 * (rem_p_hit / rem_p_tot) + 0.5 * (rem_s_hit / rem_s_tot)
+        else:
+            rem_tot = rem_p_tot + rem_s_tot
+            rem_hit = rem_p_hit + rem_s_hit
+            p2 = (rem_hit / rem_tot) if (rem_tot > 0 and rem_hit > 0) else 0.0
+
+        if p2 > 0.0:
+            p_hit += p_miss1 * p2
 
     return max(0.0, min(1.0, p_hit))
 
@@ -424,7 +607,7 @@ def _weighted_pick(pool: list[tuple[ModEntry, int]], rng: random.Random) -> ModE
 
 
 class ActionTransitionKernel:
-    """Single declarative PoE2 0.5.5 crafting transition kernel backed by SQLite `crafting_levers`.
+    """Single declarative PoE2 crafting transition kernel backed by SQLite `crafting_levers`.
 
     Drives `evaluate_action()`, `sample_transition()`, and `enumerate_legal_actions()` from one
     operator table so probabilities, preconditions, and stochastic rollouts can never drift.
@@ -728,6 +911,8 @@ class ActionTransitionKernel:
         blank_rare: CraftingState,
         target_mod_ids: set[str],
         side_con: AffixSide | None,
+        *,
+        side_split: bool = False,
     ) -> tuple[float, int, int, tuple[ModEntry, ...]]:
         """Exact/without-replacement 4-mod Rare hit probability for Orb of Alchemy."""
         max_p, max_s = blank_rare.max_slots_for_rarity(ItemRarity.RARE)
@@ -818,14 +1003,24 @@ class ActionTransitionKernel:
                 if denom <= 0.0:
                     nxt_dp[(pu, su)] = nxt_dp.get((pu, su), 0.0) + prob_miss_so_far
                     continue
-                if rem_mp > 0.0:
-                    nxt_dp[(pu + 1, su)] = nxt_dp.get((pu + 1, su), 0.0) + prob_miss_so_far * (
-                        rem_mp / denom
-                    )
-                if rem_ms > 0.0:
-                    nxt_dp[(pu, su + 1)] = nxt_dp.get((pu, su + 1), 0.0) + prob_miss_so_far * (
-                        rem_ms / denom
-                    )
+                if side_split and rem_wp > 0.0 and rem_ws > 0.0:
+                    if rem_mp > 0.0:
+                        nxt_dp[(pu + 1, su)] = nxt_dp.get(
+                            (pu + 1, su), 0.0
+                        ) + prob_miss_so_far * 0.5 * (rem_mp / rem_wp)
+                    if rem_ms > 0.0:
+                        nxt_dp[(pu, su + 1)] = nxt_dp.get(
+                            (pu, su + 1), 0.0
+                        ) + prob_miss_so_far * 0.5 * (rem_ms / rem_ws)
+                else:
+                    if rem_mp > 0.0:
+                        nxt_dp[(pu + 1, su)] = nxt_dp.get(
+                            (pu + 1, su), 0.0
+                        ) + prob_miss_so_far * (rem_mp / denom)
+                    if rem_ms > 0.0:
+                        nxt_dp[(pu, su + 1)] = nxt_dp.get(
+                            (pu, su + 1), 0.0
+                        ) + prob_miss_so_far * (rem_ms / denom)
             dp = nxt_dp
 
         p_all_miss = sum(dp.values())
@@ -839,6 +1034,7 @@ class ActionTransitionKernel:
         omens: list[str] | None = None,
         *,
         protected_mod_ids: set[str] | None = None,
+        side_split: bool = False,
     ) -> PoolEvalResult:
         lever = self._catalog.resolve_lever(lever_name)
         omen_entries = tuple(self._catalog.resolve_lever(om) for om in (omens or []))
@@ -889,6 +1085,12 @@ class ActionTransitionKernel:
             note_parts = [f"floor={floor}"]
             if flags.side_con is not None:
                 note_parts.append(f"side={flags.side_con.value}")
+            has_both_sides = (
+                any(m.affix_side == AffixSide.PREFIX for m, w in elig if w > 0)
+                and any(m.affix_side == AffixSide.SUFFIX for m, w in elig if w > 0)
+            )
+            if side_split and has_both_sides:
+                note_parts.append("side_split=50/50")
 
             if spec.kind == OperatorKind.EXALT and flags.has_greater_exalt and tot_w > 0:
                 max_p, max_s = state.max_slots_for_rarity(next_rar)
@@ -905,13 +1107,14 @@ class ActionTransitionKernel:
                     open_suffixes=open_s,
                     base_effective_tags=state.effective_tags(),
                     tag_filter_fn=self._engine._is_tag_eligible,
+                    side_split=side_split,
                 )
                 if open_p + open_s >= 2:
                     note_parts.append("2-mod hypergeometric (without replacement)")
                 else:
                     note_parts.append("only 1 open slot remaining (adds 1 mod)")
             else:
-                p_hit = (hit_w / tot_w) if tot_w > 0 else 0.0
+                p_hit = _single_draw_hit_prob(elig, target_mod_ids, side_split=side_split)
 
             return PoolEvalResult(
                 lever=lever,
@@ -936,9 +1139,10 @@ class ActionTransitionKernel:
                 mods=[m for m in state.mods if m.fractured],
                 quality=state.quality,
                 catalyst_tag=state.catalyst_tag,
+                extra_blocked_families=state.extra_blocked_families,
             )
             p_hit, tw, hw, mt = self._eval_alchemy_hit_prob(
-                blank_rare, target_mod_ids, flags.side_con
+                blank_rare, target_mod_ids, flags.side_con, side_split=side_split
             )
             note = (
                 "Patch 0.5 Magic->Rare wipe + 4-mod reforge"
@@ -949,6 +1153,8 @@ class ActionTransitionKernel:
                 note += " (Sinistral: max prefixes)"
             elif flags.side_con == AffixSide.SUFFIX:
                 note += " (Dextral: max suffixes)"
+            if side_split and flags.side_con is None:
+                note += ", side_split=50/50"
             return PoolEvalResult(
                 lever=lever,
                 omens=omen_entries,
@@ -1030,9 +1236,13 @@ class ActionTransitionKernel:
                 last_tot_w = tot_w
                 last_hit_w = hit_w
                 if tot_w > 0:
-                    total_hit_prob += p_rem * (hit_w / tot_w)
+                    total_hit_prob += p_rem * _single_draw_hit_prob(
+                        elig, target_mod_ids, side_split=side_split
+                    )
 
             note_parts = [f"floor={floor}"]
+            if side_split:
+                note_parts.append("side_split=50/50")
             if flags.has_whittling:
                 removed_lvls = sorted({state.mods[i].required_level for i in rem})
                 sniped_desc = ", ".join(
@@ -1629,7 +1839,7 @@ class ActionTransitionKernel:
 
 
 class ModPoolEngine:
-    """Exact PoE2 0.5.5 modifier pool & crafting probability engine backed by SQLite."""
+    """Exact PoE2 modifier pool & crafting probability engine backed by SQLite."""
 
     def __init__(self, db_path: Path | None = None) -> None:
         self._catalog = PoolCatalog(db_path=db_path)
@@ -2131,6 +2341,7 @@ class ModPoolEngine:
         omens: list[str] | None = None,
         *,
         protected_mod_ids: set[str] | None = None,
+        side_split: bool = False,
     ) -> PoolEvalResult:
         return self.kernel.evaluate_action(
             state,
@@ -2138,7 +2349,187 @@ class ModPoolEngine:
             lever_name,
             omens,
             protected_mod_ids=protected_mod_ids,
+            side_split=side_split,
         )
+
+    def resolve_blocked_families(
+        self,
+        base_slug: str,
+        blocked_queries: Sequence[str],
+        ilvl: int = 82,
+    ) -> tuple[list[str], frozenset[str]]:
+        """Resolve repeatable `--block` queries to canonical group names & blocked family set."""
+        ordered_groups: list[str] = []
+        seen_groups: set[str] = set()
+        all_fams: set[str] = set()
+        for raw_q in blocked_queries:
+            q = raw_q.strip()
+            if not q:
+                continue
+            spec = self.resolve_target(base_slug, q, ilvl)
+            if spec.family_id not in seen_groups:
+                seen_groups.add(spec.family_id)
+                ordered_groups.append(spec.family_id)
+            all_fams.add(spec.family_id)
+            for entry in spec.matching_entries:
+                all_fams.update(entry.families)
+        return ordered_groups, frozenset(all_fams)
+
+    def list_mod_pool(
+        self,
+        base: str,
+        ilvl: int = 82,
+        side: str | None = None,
+        tag: str | None = None,
+        min_tier: int | None = None,
+        *,
+        source_pool: str = "normal",
+    ) -> dict[str, Any]:
+        """Return Craft-of-Exile grouped prefix/suffix mod pool table with weights & shares."""
+        side_norm: str | None = None
+        if side is not None and side.strip():
+            s_low = side.strip().lower()
+            if s_low in ("prefix", "prefixes", "p"):
+                side_norm = "prefix"
+            elif s_low in ("suffix", "suffixes", "s"):
+                side_norm = "suffix"
+            else:
+                raise ValueError(
+                    f"Unsupported affix side {side!r} (expected 'prefix' or 'suffix')."
+                )
+
+        if min_tier is not None and min_tier < 1:
+            raise ValueError(f"min_tier must be >= 1, got {min_tier}")
+
+        pool_norm = source_pool.strip().lower()
+        if pool_norm not in ("normal", "desecrated", "all"):
+            raise ValueError(
+                f"Unsupported source_pool {source_pool!r} "
+                "(expected 'normal', 'desecrated', or 'all')."
+            )
+
+        tag_norm = tag.strip().lower() if (tag is not None and tag.strip()) else None
+
+        base_entry = self.resolve_base(base)
+        eff_tags = set(base_entry.tags)
+        eff_tags.add("default")
+
+        pools_to_scan = ("normal", "desecrated") if pool_norm == "all" else (pool_norm,)
+        eligible_all: list[ModEntry] = []
+        for pname in pools_to_scan:
+            for mod in self.get_mod_tiers(base_entry.poe2db_slug, pname):
+                if mod.affix_side not in (AffixSide.PREFIX, AffixSide.SUFFIX):
+                    continue
+                if mod.required_level > ilvl or mod.weight <= 0:
+                    continue
+                if not self._is_tag_eligible(mod, eff_tags):
+                    continue
+                eligible_all.append(mod)
+
+        total_prefix_weight = sum(
+            m.weight for m in eligible_all if m.affix_side == AffixSide.PREFIX
+        )
+        total_suffix_weight = sum(
+            m.weight for m in eligible_all if m.affix_side == AffixSide.SUFFIX
+        )
+        total_weight = total_prefix_weight + total_suffix_weight
+
+        def _build_side_groups(target_side: AffixSide, side_total: int) -> list[dict[str, Any]]:
+            if side_norm is not None and side_norm != target_side.value:
+                return []
+            grouped: dict[tuple[str, str], list[ModEntry]] = {}
+            for m in eligible_all:
+                if m.affix_side != target_side:
+                    continue
+                if tag_norm is not None and tag_norm not in {t.lower() for t in m.mod_tags}:
+                    continue
+                if min_tier is not None and m.display_tier > min_tier:
+                    continue
+                grouped.setdefault((m.family_id, m.mod_type), []).append(m)
+
+            families_out: list[dict[str, Any]] = []
+            for (fam_id, mod_type), entries in grouped.items():
+                entries.sort(key=lambda e: (e.display_tier, e.required_level, e.mod_id))
+                fam_weight = sum(e.weight for e in entries)
+                fam_tags: list[str] = []
+                seen_tags: set[str] = set()
+                tiers_out: list[dict[str, Any]] = []
+                for e in entries:
+                    for tg in e.mod_tags:
+                        if tg not in seen_tags:
+                            seen_tags.add(tg)
+                            fam_tags.append(tg)
+                    tiers_out.append(
+                        {
+                            "mod_id": e.mod_id,
+                            "display_tier": e.display_tier,
+                            "mod_name": e.affix_name,
+                            "stat_text": e.stat_text,
+                            "min_ilvl": e.required_level,
+                            "weight": e.weight,
+                            "side_share_pct": (
+                                round((e.weight / side_total) * 100.0, 4)
+                                if side_total > 0
+                                else 0.0
+                            ),
+                            "pool_share_pct": (
+                                round((e.weight / total_weight) * 100.0, 4)
+                                if total_weight > 0
+                                else 0.0
+                            ),
+                            "tags": list(e.mod_tags),
+                        }
+                    )
+                families_out.append(
+                    {
+                        "family_id": fam_id,
+                        "mod_type": mod_type,
+                        "affix_side": target_side.value,
+                        "stat_template": (
+                            tiers_out[0]["stat_text"].splitlines()[0] if tiers_out else ""
+                        ),
+                        "tier_count": len(tiers_out),
+                        "family_weight": fam_weight,
+                        "side_share_pct": (
+                            round((fam_weight / side_total) * 100.0, 4) if side_total > 0 else 0.0
+                        ),
+                        "pool_share_pct": (
+                            round((fam_weight / total_weight) * 100.0, 4)
+                            if total_weight > 0
+                            else 0.0
+                        ),
+                        "tags": fam_tags,
+                        "tiers": tiers_out,
+                    }
+                )
+            families_out.sort(key=lambda f: (-f["family_weight"], f["family_id"], f["mod_type"]))
+            return families_out
+
+        prefixes = _build_side_groups(AffixSide.PREFIX, total_prefix_weight)
+        suffixes = _build_side_groups(AffixSide.SUFFIX, total_suffix_weight)
+        prefix_tier_count = sum(f["tier_count"] for f in prefixes)
+        suffix_tier_count = sum(f["tier_count"] for f in suffixes)
+
+        return {
+            "base_type": base_entry.name,
+            "base_group_slug": base_entry.poe2db_slug,
+            "item_class": base_entry.item_class,
+            "ilvl": ilvl,
+            "source_pool": pool_norm,
+            "side_filter": side_norm,
+            "tag_filter": tag_norm,
+            "min_tier_filter": min_tier,
+            "total_prefix_weight": total_prefix_weight,
+            "total_suffix_weight": total_suffix_weight,
+            "total_weight": total_weight,
+            "prefix_family_count": len(prefixes),
+            "suffix_family_count": len(suffixes),
+            "prefix_tier_count": prefix_tier_count,
+            "suffix_tier_count": suffix_tier_count,
+            "total_tier_count": prefix_tier_count + suffix_tier_count,
+            "prefixes": prefixes,
+            "suffixes": suffixes,
+        }
 
     def sample_transition(
         self,
@@ -2154,4 +2545,25 @@ class ModPoolEngine:
             omens,
             desired_mod_ids,
             rng,
+        )
+
+
+def list_mod_pool(
+    base: str,
+    ilvl: int = 82,
+    side: str | None = None,
+    tag: str | None = None,
+    min_tier: int | None = None,
+    *,
+    source_pool: str = "normal",
+    engine: ModPoolEngine | None = None,
+) -> dict[str, Any]:
+    """Return Craft-of-Exile grouped prefix/suffix mod pool table for `(base, ilvl)`."""
+    if engine is not None:
+        return engine.list_mod_pool(
+            base, ilvl, side=side, tag=tag, min_tier=min_tier, source_pool=source_pool
+        )
+    with ModPoolEngine() as eng:
+        return eng.list_mod_pool(
+            base, ilvl, side=side, tag=tag, min_tier=min_tier, source_pool=source_pool
         )

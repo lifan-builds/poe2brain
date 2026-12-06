@@ -157,7 +157,7 @@ class CraftProfitScanReport(Poe2Model):
 
 
 def default_curated_recipes() -> list[CraftRecipeSpec]:
-    """Curated Patch 0.5.5 recipes across Low (<5 Div), Mid (5-40 Div), and High (40+ Div)."""
+    """Curated PoE2 recipes across Low (<5 Div), Mid (5-40 Div), and High (40+ Div)."""
     return [
         CraftRecipeSpec(
             recipe_id="sekhema_boots_35ms_es",
@@ -975,7 +975,7 @@ def default_curated_recipes() -> list[CraftRecipeSpec]:
             recipe_id="expedition_tablet_verisium_roll",
             name="Expedition Tablet Rolling (Logbooks / Verisium / Rare Monsters)",
             budget_tier="low",
-            archetype="0.5.5 Map Device Tablet Flipping & Juicing",
+            archetype="Map Device Tablet Flipping & Juicing",
             base_type="Expedition Tablet",
             ilvl=82,
             live_trade_priority=6,
@@ -1008,7 +1008,7 @@ def default_curated_recipes() -> list[CraftRecipeSpec]:
                 ),
             ],
             notes=(
-                "High-velocity 0.5.5 hideout flip popularized on YouTube/Reddit: mass-roll "
+                "High-velocity hideout flip popularized on YouTube/Reddit: mass-roll "
                 "Expedition Tablets for Logbook Quantity, Verisium, or Rare Monsters and slot "
                 "directly into the Map Device (or sell bulk)."
             ),

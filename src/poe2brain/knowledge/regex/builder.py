@@ -24,6 +24,7 @@ from poe2brain.knowledge.regex.catalog import (
     resolve_item_classes,
 )
 from poe2brain.knowledge.regex.presets import (
+    KNOWN_POE1_WAYSTONE_TRAPS,
     PRESET_ALIASES,
     REGEX_PRESETS,
     RegexDomain,
@@ -116,6 +117,7 @@ class PoE2RegexResult(Poe2Model):
     false_negatives: int = 0
     false_positives: int = 0
     omitted_clauses: list[str] = Field(default_factory=list)
+    unresolved_terms: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     resolved_base_groups: list[str] = Field(default_factory=list)
     test_results: list[RegexTestItemResult] = Field(default_factory=list)
@@ -155,6 +157,17 @@ def list_all_presets(domain: str | None = None) -> list[PresetSummary]:
     return out
 
 
+_EXPEDITION_HINT_RE = re.compile(
+    r"(?:immune to (?:cold|fire|lightning|physical|chaos|crit|curses|ailments)|"
+    r"cannot be critically|logbook quantity|runic monster|expedition boss|"
+    r"overwhelm.*physical|culling strike)",
+    re.I,
+)
+_STRICT_CATALOG_DOMAINS: frozenset[str] = frozenset(
+    {"waystone", "expedition", "tablet", "relic"}
+)
+
+
 def _infer_domain(
     explicit_domain: RegexDomain,
     preset_spec: RegexPresetSpec | None,
@@ -163,6 +176,7 @@ def _infer_domain(
     has_waystone_args: bool,
     has_tablet_args: bool,
     has_gem_args: bool,
+    has_expedition_hints: bool = False,
 ) -> RegexDomain:
     if explicit_domain == "equipment":
         return "item"
@@ -176,7 +190,11 @@ def _infer_domain(
         return "tablet"
     if has_gem_args:
         return "gem"
+    if has_expedition_hints:
+        return "expedition"
     if resolved_slugs:
+        if all(s == "Expedition_Remnants" for s in resolved_slugs):
+            return "expedition"
         if all(s.startswith("Waystones_") for s in resolved_slugs):
             return "waystone"
         if all(s.endswith("_Tablet") for s in resolved_slugs):
@@ -218,11 +236,13 @@ def _compile_rarity_pattern(rarities: Sequence[str], *, compact: bool) -> str:
     return f"rarity: {body}"
 
 
-def _compile_item_class_pattern(classes: Sequence[str], *, compact: bool) -> str:
+def _compile_item_class_pattern(
+    classes: Sequence[str], *, compact: bool, ultra_compact: bool = False
+) -> str:
     clean = [re.escape(c.strip().lower()).replace(r"\ ", " ") for c in classes if c.strip()]
     if not clean:
         return ""
-    anchor = "class: " if compact else "item class: "
+    anchor = "s: " if ultra_compact else ("class: " if compact else "item class: ")
     if len(clean) == 1:
         return f"{anchor}{clean[0]}"
     return f"{anchor}({'|'.join(clean)})"
@@ -240,9 +260,14 @@ def _compile_base_name_pattern(base_names: Sequence[str]) -> str:
 def _build_keyword_group_inputs(
     specs: Sequence[ParsedClauseSpec],
     scope_rows: Sequence[ModTierRow],
+    *,
+    strict_catalog: bool = False,
+    domain: str = "auto",
 ) -> tuple[
     list[tuple[str, list[str]]],
     list[tuple[str, str]],
+    list[str],
+    list[str],
     list[str],
     list[str],
 ]:
@@ -251,10 +276,30 @@ def _build_keyword_group_inputs(
     target_groups: list[tuple[str, list[str]]] = []
     literal_fallbacks: list[tuple[str, str]] = []
     matched_samples_summary: list[str] = []
+    unresolved: list[str] = []
+    warnings: list[str] = []
 
     for spec in specs:
         hits = match_catalog_rows(spec.query, scope_rows)
         if not hits:
+            raw_low = re.sub(r"\s+", " ", spec.raw.strip().lower())
+            trap_msg = (
+                KNOWN_POE1_WAYSTONE_TRAPS.get(raw_low)
+                if domain == "waystone"
+                else None
+            )
+            if scope_rows and (strict_catalog or trap_msg is not None):
+                if spec.raw not in unresolved:
+                    unresolved.append(spec.raw)
+                if trap_msg:
+                    warnings.append(f"Unresolved term {spec.raw!r}: {trap_msg}")
+                else:
+                    warnings.append(
+                        f"Unresolved term {spec.raw!r} did not match any known PoE2 {domain} "
+                        "modifier and was excluded from the regex (check spelling or 0.5.5 "
+                        "mod availability)."
+                    )
+                continue
             lit = re.escape(spec.query).replace(r"\ ", " ")
             if lit:
                 literal_fallbacks.append((spec.raw, lit))
@@ -285,7 +330,14 @@ def _build_keyword_group_inputs(
                 neg_seen.add(s)
                 negative_texts.append(s)
 
-    return target_groups, literal_fallbacks, negative_texts, matched_samples_summary
+    return (
+        target_groups,
+        literal_fallbacks,
+        negative_texts,
+        matched_samples_summary,
+        unresolved,
+        warnings,
+    )
 
 
 def _compile_spec_group(
@@ -296,13 +348,17 @@ def _compile_spec_group(
     negate: bool,
     budget: int,
     compact: bool,
+    ultra_compact: bool = False,
     round_down_10: bool,
+    strict_catalog: bool = False,
+    domain: str = "auto",
     extra_raw_tokens: Sequence[tuple[str, str]] = (),
-) -> tuple[str, list[str], int, int, list[str], str | None]:
+) -> tuple[str, list[str], int, int, list[str], str | None, list[str], list[str]]:
     """Compile a homogeneous group of specs into ONE OR-joined (or negated OR) regex string."""
     warnings: list[str] = []
     matched_mods: list[str] = []
     resolved_ranges: list[str] = []
+    unresolved: list[str] = []
 
     kw_specs: list[ParsedClauseSpec] = []
     raw_groups: list[tuple[str, str]] = list(extra_raw_tokens)
@@ -319,13 +375,20 @@ def _compile_spec_group(
                 spec.min_val,
                 spec.max_val,
                 compact=compact,
+                ultra_compact=ultra_compact,
                 round_down_10=round_down_10,
             )
             raw_groups.append((spec.raw, pat))
         elif spec.kind in ("mod_tier", "mod_value"):
             pat, samples, rlbl, warns = compile_tier_or_value_mod(
-                spec, scope_rows, compact=compact, round_down_10=round_down_10
+                spec,
+                scope_rows,
+                compact=compact,
+                ultra_compact=ultra_compact,
+                round_down_10=round_down_10,
             )
+            if not samples and scope_rows:
+                unresolved.append(spec.raw)
             raw_groups.append((spec.raw, pat))
             warnings.extend(warns)
             for s in samples:
@@ -337,9 +400,21 @@ def _compile_spec_group(
             if spec.query:
                 kw_specs.append(spec)
 
-    target_groups, lit_fallbacks, negative_texts, kw_samples = _build_keyword_group_inputs(
-        kw_specs, scope_rows
+    (
+        target_groups,
+        lit_fallbacks,
+        negative_texts,
+        kw_samples,
+        kw_unresolved,
+        kw_warnings,
+    ) = _build_keyword_group_inputs(
+        kw_specs,
+        scope_rows,
+        strict_catalog=strict_catalog,
+        domain=domain,
     )
+    unresolved.extend(u for u in kw_unresolved if u not in unresolved)
+    warnings.extend(kw_warnings)
     raw_groups.extend(lit_fallbacks)
     for s in kw_samples[:8]:
         if s not in matched_mods:
@@ -355,6 +430,7 @@ def _compile_spec_group(
         raw_regex_groups=raw_groups,
         prefer_readable=not compact,
         preferred_phrases=pref_phrases,
+        min_token_len=3 if ultra_compact else 4,
     )
     # Extract inner pattern (without surrounding quotes / `!`) for clause reporting.
     inner = "|".join(compiled.tokens)
@@ -366,6 +442,8 @@ def _compile_spec_group(
         compiled.false_positives,
         warnings,
         range_summary,
+        unresolved,
+        list(compiled.omitted_targets),
     )
 
 
@@ -556,6 +634,8 @@ def build_poe2_regex(
     )
     has_tablet_args = eff_min_uses is not None or max_uses is not None
     has_gem_args = eff_min_gem_level is not None or max_gem_level is not None
+    all_raw_terms = [*eff_must, *eff_any, *eff_exclude]
+    has_expedition_hints = any(_EXPEDITION_HINT_RE.search(str(t)) for t in all_raw_terms)
 
     resolved_domain = _infer_domain(
         domain,
@@ -564,12 +644,17 @@ def build_poe2_regex(
         has_waystone_args=has_waystone_args,
         has_tablet_args=has_tablet_args,
         has_gem_args=has_gem_args,
+        has_expedition_hints=has_expedition_hints,
     )
 
     # Load full SQLite mod catalog (cached in memory, all 82 base groups, zero LIMIT truncation).
     catalog: ModCatalog = get_mod_catalog(db)
     scope_slugs = catalog.slugs_for_domain(resolved_domain, explicit_slugs)
-    scope_rows = catalog.rows_for_slugs(scope_slugs, include_special_pools=False)
+    scope_rows = catalog.rows_for_slugs(
+        scope_slugs,
+        include_special_pools=(resolved_domain == "waystone"),
+    )
+    strict_domain = resolved_domain in _STRICT_CATALOG_DOMAINS
 
     # Opt-in Waystone hazards ONLY when explicitly requested (or waystone + build).
     if (
@@ -609,16 +694,19 @@ def build_poe2_regex(
         brick_rx = b_rx
         hazard_tokens = [(f"hazard:{i}", tok) for i, tok in enumerate(b_rx.tokens)]
 
-    # Helper that compiles all clauses for a given (compact, round_down_10) configuration.
+    # Helper that compiles all clauses for a given (compact, ultra_compact, rd10) configuration.
     def _assemble(
         *,
         compact: bool,
+        ultra_compact: bool,
         rd10: bool,
-    ) -> tuple[list[RegexClause], int, int, list[str]]:
+    ) -> tuple[list[RegexClause], int, int, list[str], list[str], dict[str, Any]]:
         clauses: list[RegexClause] = []
         total_fn = 0
         total_fp = 0
         warns: list[str] = []
+        unresolved: list[str] = []
+        trim_meta: dict[str, Any] = {}
 
         def _add(
             kind: ClauseKind,
@@ -649,7 +737,9 @@ def build_poe2_regex(
             _add(
                 "meta",
                 f"item_class={','.join(tooltip_classes)}",
-                _compile_item_class_pattern(tooltip_classes, compact=compact),
+                _compile_item_class_pattern(
+                    tooltip_classes, compact=compact, ultra_compact=ultra_compact
+                ),
             )
         if eff_bases:
             _add("meta", f"base={','.join(eff_bases)}", _compile_base_name_pattern(eff_bases))
@@ -680,7 +770,14 @@ def build_poe2_regex(
         for hkey, lbl, lo_v, hi_v in header_specs:
             if lo_v is None and hi_v is None:
                 continue
-            pat = compile_header_regex(hkey, lo_v, hi_v, compact=compact, round_down_10=rd10)
+            pat = compile_header_regex(
+                hkey,
+                lo_v,
+                hi_v,
+                compact=compact,
+                ultra_compact=ultra_compact,
+                round_down_10=rd10,
+            )
             rng_lbl = (
                 f"{lo_v}-{hi_v}"
                 if lo_v is not None and hi_v is not None
@@ -712,18 +809,22 @@ def build_poe2_regex(
             if not text:
                 continue
             spec = parse_clause_spec(text, domain=resolved_domain)
-            inner, mmods, fn, fp, w, rlbl = _compile_spec_group(
+            inner, mmods, fn, fp, w, rlbl, unres, _ = _compile_spec_group(
                 [spec],
                 scope_rows,
                 purpose=f"must:{text}",
                 negate=False,
                 budget=unbounded_budget,
                 compact=compact,
+                ultra_compact=ultra_compact,
                 round_down_10=rd10,
+                strict_catalog=strict_domain,
+                domain=resolved_domain,
             )
             total_fn += fn
             total_fp += fp
             warns.extend(w)
+            unresolved.extend(u for u in unres if u not in unresolved)
             _add("must", text, inner, negated=False, matched_mods=mmods, resolved_range=rlbl)
 
         # 5. Universal OR (`any_match`) clause
@@ -733,26 +834,32 @@ def build_poe2_regex(
             if str(x).strip()
         ]
         if any_specs:
-            inner, mmods, fn, fp, w, rlbl = _compile_spec_group(
+            inner, mmods, fn, fp, w, rlbl, unres, _ = _compile_spec_group(
                 any_specs,
                 scope_rows,
                 purpose="any_match",
                 negate=False,
                 budget=unbounded_budget,
                 compact=compact,
+                ultra_compact=ultra_compact,
                 round_down_10=rd10,
+                strict_catalog=strict_domain,
+                domain=resolved_domain,
             )
             total_fn += fn
             total_fp += fp
             warns.extend(w)
+            unresolved.extend(u for u in unres if u not in unresolved)
+            any_lbl = " OR ".join(s.raw for s in any_specs)
             _add(
                 "any",
-                " OR ".join(s.raw for s in any_specs),
+                any_lbl,
                 inner,
                 negated=False,
                 matched_mods=mmods,
                 resolved_range=rlbl,
             )
+            trim_meta[any_lbl] = ("any", any_specs, False, ())
 
         # 6. Universal NOT (`exclude` + opt-in Waystone hazards) combined into one clean `!"..."`
         excl_specs = [
@@ -761,69 +868,156 @@ def build_poe2_regex(
             if str(x).strip()
         ]
         if excl_specs or hazard_tokens:
-            inner, mmods, fn, fp, w, rlbl = _compile_spec_group(
+            inner, mmods, fn, fp, w, rlbl, unres, _ = _compile_spec_group(
                 excl_specs,
                 scope_rows,
                 purpose="exclude",
                 negate=True,
                 budget=unbounded_budget,
                 compact=compact,
+                ultra_compact=ultra_compact,
                 round_down_10=rd10,
+                strict_catalog=True if scope_rows else strict_domain,
+                domain=resolved_domain,
                 extra_raw_tokens=hazard_tokens,
             )
             total_fn += fn
             total_fp += fp
             warns.extend(w)
+            unresolved.extend(u for u in unres if u not in unresolved)
             lbl_parts = [s.raw for s in excl_specs]
             if hazard_tokens:
                 lbl_parts.append(
                     f"waystone_hazards({','.join(detected_archetypes or ['default'])})"
                 )
+            excl_lbl = "Exclude: " + ", ".join(lbl_parts)
+            excl_kind: ClauseKind = "hazard" if (hazard_tokens and not excl_specs) else "exclude"
             _add(
-                "hazard" if (hazard_tokens and not excl_specs) else "exclude",
-                "Exclude: " + ", ".join(lbl_parts),
+                excl_kind,
+                excl_lbl,
                 inner,
                 negated=True,
                 matched_mods=mmods,
                 resolved_range=rlbl,
             )
+            trim_meta[excl_lbl] = (excl_kind, excl_specs, True, tuple(hazard_tokens))
 
-        return clauses, total_fn, total_fp, warns
+        return clauses, total_fn, total_fp, warns, unresolved, trim_meta
 
     # Pass 1: Readable & exact.
-    clauses, total_fn, total_fp, warnings = _assemble(compact=False, rd10=round_down_10)
+    clauses, total_fn, total_fp, warnings, unresolved_terms, trim_meta = _assemble(
+        compact=False, ultra_compact=False, rd10=round_down_10
+    )
     joined = " ".join(c.formatted for c in clauses if c.formatted)
 
-    # Pass 2: Auto-compact if over budget.
+    # Pass 2: Compact exact (no lossy tier rounding).
+    used_ultra = False
     if len(joined) > max_chars:
-        clauses, total_fn, total_fp, warnings = _assemble(compact=True, rd10=round_down_10)
+        clauses, total_fn, total_fp, warnings, unresolved_terms, trim_meta = _assemble(
+            compact=True, ultra_compact=False, rd10=round_down_10
+        )
         joined = " ".join(c.formatted for c in clauses if c.formatted)
 
-    # Pass 3: Round numeric lower bounds down to nearest 10 if still over budget.
-    if len(joined) > max_chars and not round_down_10:
-        clauses_r, fn_r, fp_r, warns_r = _assemble(compact=True, rd10=True)
-        joined_r = " ".join(c.formatted for c in clauses_r if c.formatted)
-        if len(joined_r) < len(joined):
-            clauses, total_fn, total_fp, warnings = clauses_r, fn_r, fp_r, warns_r
-            joined = joined_r
-            warnings.append(
-                "Rounded numeric lower bounds down to nearest 10 to fit within "
-                f"max_chars={max_chars}."
+    # Pass 3: Ultra-compact exact (tighter anchors & 3-char 0-FP tokens; never rounds T15->T10).
+    if len(joined) > max_chars:
+        if wants_hazards:
+            _, _, b_rx_u, _ = compile_waystone_hazards(
+                archetypes=archetypes,
+                build=build,
+                include_dangerous=include_dangerous,
+                max_chars=max_chars,
+                min_token_len=3,
+                catalog=catalog,
+                db=db,
             )
+            hazard_tokens = [(f"hazard:{i}", tok) for i, tok in enumerate(b_rx_u.tokens)]
+        clauses_u, fn_u, fp_u, warns_u, unres_u, trim_u = _assemble(
+            compact=True, ultra_compact=True, rd10=round_down_10
+        )
+        joined_u = " ".join(c.formatted for c in clauses_u if c.formatted)
+        if len(joined_u) <= len(joined):
+            clauses, total_fn, total_fp, warnings, unresolved_terms, trim_meta = (
+                clauses_u,
+                fn_u,
+                fp_u,
+                warns_u,
+                unres_u,
+                trim_u,
+            )
+            joined = joined_u
+            used_ultra = True
 
-    # Pass 4: If STILL over max_chars, greedily pack clauses within budget and record omissions.
+    # Pass 4: If STILL over max_chars, pack clauses by priority (`must` > `meta`/`threshold` >
+    # `hazard`/`exclude` > `any`) and budget-trim oversized OR/NOT clauses instead of dropping them.
     omitted_clauses: list[str] = []
     if len(joined) > max_chars:
-        kept: list[RegexClause] = []
+        kind_prio: dict[ClauseKind, int] = {
+            "must": 0,
+            "meta": 1,
+            "threshold": 1,
+            "hazard": 2,
+            "exclude": 2,
+            "any": 3,
+        }
+        indexed_clauses = sorted(
+            enumerate(clauses), key=lambda pair: (kind_prio[pair[1].kind], pair[0])
+        )
+        kept_indexed: list[tuple[int, RegexClause]] = []
         cur_len = 0
-        for cl in clauses:
-            add = len(cl.formatted) + (1 if kept else 0)
+        for orig_i, cl in indexed_clauses:
+            sep = 1 if kept_indexed else 0
+            add = len(cl.formatted) + sep
             if cur_len + add <= max_chars:
-                kept.append(cl)
+                kept_indexed.append((orig_i, cl))
                 cur_len += add
-            else:
-                omitted_clauses.append(cl.label)
-        clauses = kept
+                continue
+            rem = max_chars - cur_len - sep
+            meta_entry = trim_meta.get(cl.label)
+            if meta_entry is not None and rem >= 7:
+                t_kind, t_specs, t_neg, t_extra = meta_entry
+                inner_t, mmods_t, fn_t, fp_t, w_t, rlbl_t, _, omitted_t = _compile_spec_group(
+                    t_specs,
+                    scope_rows,
+                    purpose=f"trimmed:{t_kind}",
+                    negate=t_neg,
+                    budget=rem,
+                    compact=True,
+                    ultra_compact=used_ultra,
+                    round_down_10=round_down_10,
+                    strict_catalog=(True if t_neg and scope_rows else strict_domain),
+                    domain=resolved_domain,
+                    extra_raw_tokens=t_extra,
+                )
+                fmt_t = format_poe2_clause(inner_t, negated=t_neg)
+                if fmt_t and len(fmt_t) <= rem:
+                    kept_indexed.append(
+                        (
+                            orig_i,
+                            RegexClause(
+                                kind=t_kind,
+                                label=cl.label,
+                                pattern=inner_t,
+                                formatted=fmt_t,
+                                negated=t_neg,
+                                matched_mods=mmods_t,
+                                resolved_range=rlbl_t,
+                            ),
+                        )
+                    )
+                    cur_len += len(fmt_t) + sep
+                    total_fn += fn_t
+                    total_fp += fp_t
+                    warnings.extend(w_t)
+                    if omitted_t:
+                        omitted_clauses.append(
+                            f"{cl.label} (trimmed {len(omitted_t)} sub-target(s): "
+                            + ", ".join(omitted_t[:4])
+                            + ")"
+                        )
+                    continue
+            omitted_clauses.append(cl.label)
+        kept_indexed.sort(key=lambda pair: pair[0])
+        clauses = [cl for _, cl in kept_indexed]
         joined = " ".join(c.formatted for c in clauses if c.formatted)
         if omitted_clauses:
             warnings.append(
@@ -874,6 +1068,7 @@ def build_poe2_regex(
         false_negatives=total_fn,
         false_positives=total_fp,
         omitted_clauses=omitted_clauses,
+        unresolved_terms=unresolved_terms,
         warnings=dedup_warnings,
         resolved_base_groups=scope_slugs[:12],
         test_results=test_results,

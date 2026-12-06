@@ -427,7 +427,7 @@ def _query_top_bases_for_context(
     ctx: BuildFilterContext,
     index: FilterGamedataIndex,
 ) -> tuple[list[str], list[str]]:
-    """Returns balanced `(top_weapon_offhand_bases, top_armour_bases)` from `poe2_0.5.5.sqlite`."""
+    """Returns balanced `(top_weapon_offhand_bases, top_armour_bases)` from `poe2.sqlite`."""
     ordered_weapon_fcs = _dedup_preserve_order(
         [*ctx.weapon_filter_classes, *ctx.offhand_filter_classes]
     )

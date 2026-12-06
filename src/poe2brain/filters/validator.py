@@ -78,7 +78,7 @@ def _intervals_disjoint(
 
 
 class FilterValidator:
-    """Strict PoE2 Patch 0.5.5 `.filter` syntax + gamedata validator."""
+    """Strict PoE2 `.filter` syntax + gamedata validator."""
 
     def __init__(self, index: FilterGamedataIndex | None = None) -> None:
         self.index = index or get_filter_gamedata_index()

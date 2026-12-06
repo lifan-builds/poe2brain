@@ -476,6 +476,40 @@ class DefensivePassiveRespecOption(Poe2Model):
     respec_gold_cost: int = 0
 
 
+TrialVerdict = Literal["ready", "caution", "high_risk"]
+
+
+class SekhemaZarokhReadiness(Poe2Model):
+    verdict: TrialVerdict = "ready"
+    primary_defense: Literal["es_ci", "es_hybrid", "evasion", "armour", "life_pool"] = "life_pool"
+    honour_pool_proxy: float = 0.0
+    movement_speed_pct: float = 0.0
+    has_mobility_skill: bool = False
+    phys_max_hit: float = 0.0
+    ele_max_hit: float = 0.0
+    risk_flags: list[HcRipRisk] = Field(default_factory=list)
+    avoid_afflictions: list[str] = Field(default_factory=list)
+    recommended_boons: list[str] = Field(default_factory=list)
+    summary: str = ""
+
+
+class TrialOfChaosReadiness(Poe2Model):
+    verdict: TrialVerdict = "ready"
+    phys_max_hit: float = 0.0
+    chaos_resist: float = 0.0
+    chaos_max_hit: float = 0.0
+    life_regen: float = 0.0
+    has_crit_mitigation: bool = False
+    risk_flags: list[HcRipRisk] = Field(default_factory=list)
+    avoid_ultimatum_mods: list[str] = Field(default_factory=list)
+    summary: str = ""
+
+
+class TrialReadinessReport(Poe2Model):
+    sekhema_zarokh: SekhemaZarokhReadiness
+    trial_of_chaos: TrialOfChaosReadiness
+
+
 class HcRipAuditReport(Poe2Model):
     slot_name: str = "main"
     dewatered_audit: DewateredAudit
@@ -485,6 +519,7 @@ class HcRipAuditReport(Poe2Model):
     has_chaos_inoculation: bool = False
     equipped_charms: list[str] = Field(default_factory=list)
     rip_risks: list[HcRipRisk] = Field(default_factory=list)
+    trial_readiness: TrialReadinessReport | None = None
     top_defensive_passives: list[DefensivePassiveRespecOption] = Field(default_factory=list)
     respec_gold_per_point: int = 0
     pinnacle_ready: bool = True

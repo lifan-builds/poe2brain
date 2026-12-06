@@ -274,7 +274,7 @@ def resolve_tablet_slug(query: str, catalog: dict[str, _TabletBaseRecord] | None
         return "Irradiated_Tablet"
 
     valid = ", ".join(s.replace("_", " ") for s in ALL_TABLET_SLUGS)
-    raise ValueError(f"Unknown Precursor Tablet {query!r}. Valid PoE2 0.5.5 tablets: {valid}.")
+    raise ValueError(f"Unknown Precursor Tablet {query!r}. Valid PoE2 tablets: {valid}.")
 
 
 def resolve_tablet_goal(goal: str) -> TabletGoal:

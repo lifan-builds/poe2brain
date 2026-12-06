@@ -16,12 +16,106 @@ RegexDomain = Literal[
     "waystone",
     "tablet",
     "relic",
+    "expedition",
     "jewel",
     "flask",
     "charm",
     "gem",
     "stash",
 ]
+
+# Verified PoE2 0.5.5 Expedition Remnant avoidances & Logbook desirable modifier pool.
+# Tuple format: (mod_type, affix_side, stat_text)
+EXPEDITION_MOD_POOL: tuple[tuple[str, str, str], ...] = (
+    # Remnant avoidances (hazards)
+    ("ExpeditionImmuneCold", "suffix", "Monsters are Immune to Cold Damage"),
+    ("ExpeditionImmuneFire", "suffix", "Monsters are Immune to Fire Damage"),
+    ("ExpeditionImmuneLightning", "suffix", "Monsters are Immune to Lightning Damage"),
+    ("ExpeditionImmunePhysical", "suffix", "Monsters are Immune to Physical Damage"),
+    ("ExpeditionImmuneChaos", "suffix", "Monsters are Immune to Chaos Damage"),
+    ("ExpeditionImmuneCrit", "suffix", "Monsters cannot be Critically Hit"),
+    ("ExpeditionImmuneCurse", "suffix", "Monsters are Immune to Curses"),
+    ("ExpeditionImmuneAilment", "suffix", "Monsters are Immune to Elemental Ailments"),
+    (
+        "ExpeditionOverwhelm",
+        "suffix",
+        "Monsters Overwhelm 100% of Physical Damage Reduction",
+    ),
+    ("ExpeditionCullingStrike", "suffix", "Monsters have Culling Strike"),
+    ("ExpeditionMonsterBlock", "suffix", "Monsters have +30% chance to Block"),
+    ("ExpeditionCannotLeech", "suffix", "Monsters cannot be Leeched from"),
+    ("ExpeditionCannotEvade", "suffix", "Monster Hits cannot be Evaded"),
+    (
+        "ExpeditionElePenetration",
+        "suffix",
+        "Monsters Penetrate 30% Elemental Resistances",
+    ),
+    (
+        "ExpeditionLifeRegen",
+        "suffix",
+        "Monsters Regenerate 30% of Maximum Life every 4 seconds",
+    ),
+    (
+        "ExpeditionAlwaysAilment",
+        "suffix",
+        "Monsters always Ignite, Freeze and Shock",
+    ),
+    ("ExpeditionAlwaysPoison", "suffix", "Monsters always Poison on Hit"),
+    ("ExpeditionAlwaysBleed", "suffix", "Monsters always inflict Bleeding on Hit"),
+    # Desirable Logbook / Remnant targets
+    (
+        "ExpeditionLogbookQuantity",
+        "prefix",
+        "(25-40)% increased Quantity of Expedition Logbooks dropped by Runic Monsters",
+    ),
+    (
+        "ExpeditionRunicMonsters",
+        "prefix",
+        "(20-35)% increased number of Runic Monster Markers",
+    ),
+    ("ExpeditionPackSize", "prefix", "(15-30)% increased Monster Pack Size"),
+    (
+        "ExpeditionArtifactQuantity",
+        "prefix",
+        "(25-40)% increased Quantity of Artifacts dropped by Monsters",
+    ),
+    (
+        "ExpeditionItemQuantity",
+        "prefix",
+        "(25-40)% increased Quantity of Items dropped by Monsters",
+    ),
+    (
+        "ExpeditionItemRarity",
+        "prefix",
+        "(50-100)% increased Rarity of Items dropped by Monsters",
+    ),
+    ("ExpeditionExplosiveRange", "prefix", "(20-35)% increased Explosive Placement Range"),
+    ("ExpeditionExplosiveRadius", "prefix", "(20-35)% increased Explosive Radius"),
+    ("ExpeditionExtraExplosives", "prefix", "(1-2) additional Explosives"),
+    ("ExpeditionExtraRemnants", "prefix", "(15-30)% increased number of Remnants"),
+    ("ExpeditionAreaContainsBoss", "prefix", "Area contains an Expedition Boss"),
+    ("ExpeditionExcavatedChests", "prefix", "(20-35)% increased number of Excavated Chests"),
+    (
+        "ExpeditionDuplicateRunic",
+        "prefix",
+        "+(30-40)% chance to Duplicate Runic Monsters",
+    ),
+    (
+        "ExpeditionVerisiumDropped",
+        "prefix",
+        "(15-25)% increased Verisium dropped by Monsters",
+    ),
+)
+
+# Known PoE1 map-mod traps that do NOT exist on PoE2 0.5.5 Waystones.
+KNOWN_POE1_WAYSTONE_TRAPS: dict[str, str] = {
+    "reflect": "Elemental/Physical Reflect does not exist on PoE2 0.5.5 Waystones.",
+    "elemental reflect": "Elemental Reflect does not exist on PoE2 0.5.5 Waystones.",
+    "ele reflect": "Elemental Reflect does not exist on PoE2 0.5.5 Waystones.",
+    "physical reflect": "Physical Reflect does not exist on PoE2 0.5.5 Waystones.",
+    "phys reflect": "Physical Reflect does not exist on PoE2 0.5.5 Waystones.",
+    "blood magic": "Blood Magic does not exist as a PoE2 0.5.5 Waystone modifier.",
+}
 
 # Official PoE2 Endgame Revive Schedule (0..6 modifiers -> 5..0 revives).
 WAYSTONE_REVIVES_BY_MOD_COUNT: dict[int, int] = {
@@ -688,6 +782,42 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         description="5-Socket (5-Link) Skill/Meta Gems.",
         min_sockets=5,
     ),
+    # === Expedition Remnants & Logbooks ===
+    "expedition_logbook_farm": RegexPresetSpec(
+        name="expedition_logbook_farm",
+        domain="expedition",
+        description="Expedition Logbooks & Remnants: Logbook Quantity, Runic Monsters, Pack Size.",
+        any_match=("logbook quantity", "runic monsters", "pack size"),
+    ),
+    "expedition_avoid_cold_crit": RegexPresetSpec(
+        name="expedition_avoid_cold_crit",
+        domain="expedition",
+        description=(
+            "Expedition Remnant avoidance: Immune to Cold/Physical, Cannot be Critically Hit, "
+            "Culling Strike."
+        ),
+        exclude=(
+            "immune to cold",
+            "immune to physical",
+            "cannot be critically",
+            "culling strike",
+        ),
+    ),
+    "expedition_safe_elemental": RegexPresetSpec(
+        name="expedition_safe_elemental",
+        domain="expedition",
+        description=(
+            "Expedition Remnant avoidance: Elemental Immunities, Cannot be Critically Hit, "
+            "Culling Strike, Overwhelm."
+        ),
+        exclude=(
+            "immune to fire",
+            "immune to cold",
+            "immune to lightning",
+            "cannot be critically",
+            "culling strike",
+        ),
+    ),
 }
 
 # Domain-grouped preset views for validation and discoverability.
@@ -699,6 +829,11 @@ RELIC_REGEX_PRESETS: dict[str, tuple[str, ...]] = {
 }
 VENDOR_REGEX_PRESETS: dict[str, tuple[str, ...]] = {
     k: (*v.must_match, *v.any_match) for k, v in REGEX_PRESETS.items() if v.domain == "vendor"
+}
+EXPEDITION_REGEX_PRESETS: dict[str, tuple[str, ...]] = {
+    k: (*v.must_match, *v.any_match, *v.exclude)
+    for k, v in REGEX_PRESETS.items()
+    if v.domain == "expedition"
 }
 
 PRESET_ALIASES: dict[str, str] = {
@@ -744,6 +879,10 @@ PRESET_ALIASES: dict[str, str] = {
     "20/20宝石": "gem_20_20",
     "五孔宝石": "gem_5link",
     "5l": "gem_5link",
+    "logbook": "expedition_logbook_farm",
+    "expedition": "expedition_logbook_farm",
+    "探险": "expedition_logbook_farm",
+    "探险日志": "expedition_logbook_farm",
 }
 
 # ---------------------------------------------------------------------------
@@ -819,11 +958,128 @@ MOD_QUERY_ALIASES: dict[str, str] = {
     "cannot leech": "cannot be leeched from",
     "no leech": "cannot be leeched from",
     "less recovery": "less recovery rate of life and energy shield",
+    "less recovery rate": "less recovery rate of life and energy shield",
+    "no regen": "less recovery rate of life and energy shield",
+    "no recovery": "less recovery rate of life and energy shield",
+    "cannot regen": "less recovery rate of life and energy shield",
+    "cannot regenerate": "less recovery rate of life and energy shield",
+    "reduced recovery": "less recovery rate of life and energy shield",
     "max res": "maximum player resistances",
-    "ele pen": "penetrates.*elemental resistances",
+    "minus max res": "maximum player resistances",
+    "-max res": "maximum player resistances",
+    "-max": "maximum player resistances",
+    "minus max": "maximum player resistances",
+    "minus max resist": "maximum player resistances",
+    "minus max resistances": "maximum player resistances",
+    "less max res": "maximum player resistances",
+    "reduced max res": "maximum player resistances",
+    "ele pen": "monster damage penetrates",
+    "elemental penetration": "monster damage penetrates",
+    "ele penetration": "monster damage penetrates",
+    "penetration": "monster damage penetrates",
+    "monster pen": "monster damage penetrates",
+    "res pen": "monster damage penetrates",
+    "monster crit": "increased critical hit chance",
+    "monsters crit": "increased critical hit chance",
+    "enemy crit": "increased critical hit chance",
+    "crit monsters": "increased critical hit chance",
+    "extra crit": "increased critical hit chance",
+    "reduced crit": "reduced extra damage from critical hits",
+    "crit reduction": "reduced extra damage from critical hits",
+    "less crit damage": "reduced extra damage from critical hits",
+    "crit damage reduction": "reduced extra damage from critical hits",
     "ele weak": "elemental weakness",
+    "ele weakness": "elemental weakness",
+    "elemental weakness": "elemental weakness",
     "temp chains": "temporal chains",
+    "temporal chains": "temporal chains",
+    "enfeeble": "enfeeble",
     "stun buildup": "stun buildup",
+    "monster accuracy": "increased accuracy rating",
+    "extra chaos": "damage as extra chaos",
+    "as extra chaos": "damage as extra chaos",
+    "extra cold": "damage as extra cold",
+    "as extra cold": "damage as extra cold",
+    "extra fire": "damage as extra fire",
+    "as extra fire": "damage as extra fire",
+    "extra lightning": "damage as extra lightning",
+    "as extra lightning": "damage as extra lightning",
+    "monster speed": "increased attack, cast and movement speed",
+    "turbo": "increased attack, cast and movement speed",
+    "additional projectiles": "additional projectiles",
+    "extra projectiles": "additional projectiles",
+    "multi proj": "additional projectiles",
+    "armour break": "monsters break armour",
+    "armor break": "monsters break armour",
+    "ignited ground": "patches of ignited ground",
+    "burning ground": "patches of ignited ground",
+    "chilled ground": "patches of chilled ground",
+    "shocked ground": "patches of shocked ground",
+    "mana siphon": "patches of mana siphoning ground",
+    "mana siphoning": "patches of mana siphoning ground",
+    "less cooldown": "less cooldown recovery rate",
+    "cooldown recovery": "less cooldown recovery rate",
+    "less cdr": "less cooldown recovery rate",
+    "reduced flask": "reduced flask charges",
+    "less flask": "reduced flask charges",
+    "ailment threshold": "increased ailment threshold",
+    "less curse": "less effect of curses on monsters",
+    "curse effect": "less effect of curses on monsters",
+    "damage cycle": "deal no damage for 3 out of every 10 seconds",
+    "no damage": "deal no damage for 3 out of every 10 seconds",
+    "grasping vines": "grasping vines",
+    "marked for death": "marked for death",
+    # Expedition Remnant & Logbook aliases
+    "immune to cold": "immune to cold damage",
+    "cold immune": "immune to cold damage",
+    "immune cold": "immune to cold damage",
+    "immune to fire": "immune to fire damage",
+    "fire immune": "immune to fire damage",
+    "immune fire": "immune to fire damage",
+    "immune to lightning": "immune to lightning damage",
+    "lightning immune": "immune to lightning damage",
+    "immune lightning": "immune to lightning damage",
+    "immune to physical": "immune to physical damage",
+    "phys immune": "immune to physical damage",
+    "physical immune": "immune to physical damage",
+    "immune phys": "immune to physical damage",
+    "immune to chaos": "immune to chaos damage",
+    "chaos immune": "immune to chaos damage",
+    "immune chaos": "immune to chaos damage",
+    "immune to critical": "cannot be critically hit",
+    "immune to crit": "cannot be critically hit",
+    "crit immune": "cannot be critically hit",
+    "cannot be crit": "cannot be critically hit",
+    "cannot be critically": "cannot be critically hit",
+    "no crit": "cannot be critically hit",
+    "immune to curses": "immune to curses",
+    "curse immune": "immune to curses",
+    "immune to ailments": "immune to elemental ailments",
+    "overwhelm": "overwhelm 100% of physical damage reduction",
+    "phys overwhelm": "overwhelm 100% of physical damage reduction",
+    "culling": "culling strike",
+    "culling strike": "culling strike",
+    "cull": "culling strike",
+    "block": "chance to block",
+    "monster block": "chance to block",
+    "cannot be evaded": "cannot be evaded",
+    "no evade": "cannot be evaded",
+    "logbook quantity": "quantity of expedition logbooks",
+    "logbook quant": "quantity of expedition logbooks",
+    "logbooks": "quantity of expedition logbooks",
+    "runic monsters": "runic monster markers",
+    "runic markers": "runic monster markers",
+    "runic": "runic monster markers",
+    "artifact quantity": "quantity of artifacts",
+    "artifacts": "quantity of artifacts",
+    "expedition boss": "expedition boss",
+    "olroth": "expedition boss",
+    "extra explosives": "additional explosives",
+    "explosives": "additional explosives",
+    "explosive radius": "explosive radius",
+    "extra remnants": "number of remnants",
+    "remnants": "number of remnants",
+    "packsize": "pack size",
     # Chinese terms
     "移速": "increased movement speed",
     "移动速度": "increased movement speed",
@@ -878,10 +1134,19 @@ MOD_QUERY_ALIASES: dict[str, str] = {
     "无法偷取": "cannot be leeched from",
     "减回复": "less recovery rate of life and energy shield",
     "减最大抗": "maximum player resistances",
-    "元素穿透": "penetrates.*elemental resistances",
+    "元素穿透": "monster damage penetrates",
     "元素要害": "elemental weakness",
     "时空锁链": "temporal chains",
     "眩晕": "stun buildup",
+    "冰免": "immune to cold damage",
+    "火免": "immune to fire damage",
+    "电免": "immune to lightning damage",
+    "物免": "immune to physical damage",
+    "混免": "immune to chaos damage",
+    "免暴": "cannot be critically hit",
+    "扑杀": "culling strike",
+    "日志数量": "quantity of expedition logbooks",
+    "符文怪物": "runic monster markers",
 }
 
 # Map human slot/class names (EN & ZH) -> (canonical tooltip Item Class, SQLite base_group_slugs)
@@ -1128,6 +1393,10 @@ ITEM_CLASS_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     "spirit gems": ("Spirit Gems", ()),
     "gems": ("", ()),
     "gem": ("", ()),
+    "expedition logbooks": ("Expedition Logbooks", ("Expedition_Remnants",)),
+    "expedition logbook": ("Expedition Logbooks", ("Expedition_Remnants",)),
+    "logbooks": ("Expedition Logbooks", ("Expedition_Remnants",)),
+    "logbook": ("Expedition Logbooks", ("Expedition_Remnants",)),
     # Chinese slot/class aliases
     "鞋子": (
         "Boots",

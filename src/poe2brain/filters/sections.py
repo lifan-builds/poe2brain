@@ -2,6 +2,7 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import difflib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -12,9 +13,10 @@ from poe2brain.filters.coop import (
     WEAPON_FILTER_CLASSES,
     _query_top_bases_for_context,
 )
-from poe2brain.filters.grammar import FilterGamedataIndex
+from poe2brain.filters.grammar import FilterGamedataIndex, to_filter_class
 from poe2brain.models.filters import (
     BuildFilterContext,
+    FilterCustomRules,
     SoundPackManifest,
     StrictnessTier,
     TierVisualStyle,
@@ -125,7 +127,7 @@ STRICTNESS_POLICIES: dict[StrictnessTier, StrictnessPolicy] = {
     ),
 }
 
-# Offline Patch 0.5.5 Exalted-equivalent baseline when live EconomyService is not queried
+# Offline PoE2 Exalted-equivalent baseline when live EconomyService is not queried
 OFFLINE_BASELINE_EXALTED: dict[str, float] = {
     "Mirror of Kalandra": 250_000.0,
     "Hinekora's Lock": 35_000.0,
@@ -349,6 +351,233 @@ def emit_header_banner(
     )
 
 
+_NON_GEAR_RARITY_CLASSES: frozenset[str] = (
+    FUNGIBLE_FILTER_CLASSES
+    | frozenset(
+        {
+            "Currency",
+            "Uncut Skill Gems",
+            "Uncut Spirit Gems",
+            "Uncut Support Gems",
+            "Skill Gems",
+            "Support Gems",
+            "Waystones",
+            "Quest Items",
+            "Instance Local Items",
+        }
+    )
+)
+
+
+def _split_repeatable_values(raw: Sequence[str] | str | None) -> list[str]:
+    if raw is None:
+        return []
+    items = [raw] if isinstance(raw, str) else list(raw)
+    out: list[str] = []
+    for entry in items:
+        for part in str(entry).split(","):
+            cleaned = part.strip()
+            if cleaned and cleaned not in out:
+                out.append(cleaned)
+    return out
+
+
+def parse_custom_rules(
+    *,
+    highlight_bases: Sequence[str] | str | None = None,
+    hide_classes: Sequence[str] | str | None = None,
+    min_gem_level: int | None = None,
+    chancing_bases: Sequence[str] | str | None = None,
+) -> FilterCustomRules | None:
+    """Parse repeatable/comma-separated declarative custom rule inputs into `FilterCustomRules`."""
+    rules = FilterCustomRules(
+        highlight_bases=_split_repeatable_values(highlight_bases),
+        hide_classes=_split_repeatable_values(hide_classes),
+        min_gem_level=min_gem_level,
+        chancing_bases=_split_repeatable_values(chancing_bases),
+    )
+    return None if rules.is_empty else rules
+
+
+def _resolve_valid_basetype(raw_base: str, index: FilterGamedataIndex) -> str:
+    cleaned = raw_base.strip()
+    if not cleaned:
+        raise ValueError("BaseType cannot be empty.")
+    dormant_ci = {bt.lower() for bt in index.dormant_or_removed_basetypes}
+    if cleaned in index.dormant_or_removed_basetypes or cleaned.lower() in dormant_ci:
+        raise ValueError(
+            f'BaseType "{cleaned}" is dormant or removed in PoE2 {POE2_PATCH} '
+            "and cannot be emitted in a valid filter."
+        )
+    if cleaned in index.basetype_to_classes:
+        return cleaned
+    low = cleaned.lower()
+    for bt in index.basetype_to_classes:
+        if bt.lower() == low:
+            return bt
+    hints = difflib.get_close_matches(cleaned, list(index.basetype_to_classes), n=3, cutoff=0.6)
+    hint_msg = f" Did you mean: {', '.join(hints)}?" if hints else ""
+    raise ValueError(f'Unknown PoE2 {POE2_PATCH} BaseType "{cleaned}".{hint_msg}')
+
+
+def _resolve_valid_filter_class(raw_class: str, index: FilterGamedataIndex) -> str:
+    cleaned = raw_class.strip()
+    if not cleaned:
+        raise ValueError("Filter Class cannot be empty.")
+    mapped = to_filter_class(cleaned, index)
+    if mapped:
+        return mapped
+    low = cleaned.lower()
+    for fc in index.valid_filter_classes:
+        if fc.lower() == low:
+            return fc
+    for internal_id, fc in index.internal_only_class_ids.items():
+        if internal_id.lower() == low:
+            return fc
+    hints = difflib.get_close_matches(cleaned, sorted(index.valid_filter_classes), n=3, cutoff=0.6)
+    hint_msg = f" Did you mean: {', '.join(hints)}?" if hints else ""
+    raise ValueError(f'Unknown PoE2 {POE2_PATCH} filter Class "{cleaned}".{hint_msg}')
+
+
+def _parse_highlight_base_spec(raw: str, index: FilterGamedataIndex) -> tuple[str, int | None]:
+    cleaned = raw.strip()
+    min_ilvl: int | None = None
+    base_part = cleaned
+    if ":" in cleaned:
+        left, right = cleaned.rsplit(":", 1)
+        right_clean = right.strip()
+        if right_clean.lstrip("-").isdigit():
+            ilvl_val = int(right_clean)
+            if not (1 <= ilvl_val <= 100):
+                raise ValueError(
+                    f"Highlight base item level must be in [1, 100], got {ilvl_val} in {raw!r}."
+                )
+            min_ilvl = ilvl_val
+            base_part = left.strip()
+    canon_base = _resolve_valid_basetype(base_part, index)
+    return canon_base, min_ilvl
+
+
+def emit_custom_rule_blocks(
+    index: FilterGamedataIndex,
+    theme: VisualThemeSpec,
+    custom_rules: FilterCustomRules,
+    *,
+    sound_pack: SoundPackManifest | None = None,
+    require_custom_sounds: bool = False,
+) -> list[str]:
+    """Emit high-priority declarative user override blocks (FilterBlade Customize parity)."""
+    if custom_rules.is_empty:
+        return []
+
+    blocks: list[str] = []
+
+    # 1. Highlight Bases (highest priority, grouped by (filter_non_unique, min_ilvl))
+    if custom_rules.highlight_bases:
+        grouped_highlights: dict[tuple[bool, int | None], list[str]] = {}
+        for raw_spec in custom_rules.highlight_bases:
+            canon_base, min_ilvl = _parse_highlight_base_spec(raw_spec, index)
+            fcs = index.basetype_to_classes.get(canon_base, frozenset())
+            filter_non_unique = bool(fcs) and not (fcs <= _NON_GEAR_RARITY_CLASSES)
+            key = (filter_non_unique, min_ilvl)
+            bucket = grouped_highlights.setdefault(key, [])
+            if canon_base not in bucket:
+                bucket.append(canon_base)
+
+        b_style = theme.tiers["build_upgrade"]
+        for idx_g, ((filter_non_unique, min_ilvl), bases) in enumerate(grouped_highlights.items()):
+            conds: list[str] = []
+            if filter_non_unique:
+                conds.append("Rarity Normal Magic Rare")
+            conds.append(f"BaseType == {_quote_list(bases)}")
+            if min_ilvl is not None:
+                conds.append(f"ItemLevel >= {min_ilvl}")
+            tier_tag = (
+                f"highlight_base_ilvl{min_ilvl}" if min_ilvl is not None else "highlight_base"
+            )
+            blocks.append(
+                _render_show_block(
+                    "custom_override",
+                    tier_tag,
+                    conds,
+                    b_style,
+                    sound_pack=sound_pack,
+                    require_custom_sounds=require_custom_sounds,
+                    section_comment=(
+                        "Custom Build Overrides — Highlighted Bases" if idx_g == 0 else None
+                    ),
+                )
+            )
+
+    # 2. Chancing Bases (Normal rarity white bases, above hide_class)
+    if custom_rules.chancing_bases:
+        canon_chancing = [
+            _resolve_valid_basetype(b, index) for b in custom_rules.chancing_bases
+        ]
+        blocks.append(
+            _render_show_block(
+                "custom_override",
+                "chancing_base",
+                ["Rarity Normal", f"BaseType == {_quote_list(canon_chancing)}"],
+                theme.tiers["chancing"],
+                sound_pack=sound_pack,
+                require_custom_sounds=require_custom_sounds,
+                section_comment="Custom Build Overrides — Chancing Bases",
+            )
+        )
+
+    # 3. Minimum Uncut Gem Level (show >= N, hide < N)
+    if custom_rules.min_gem_level is not None:
+        min_lvl = int(custom_rules.min_gem_level)
+        if not (1 <= min_lvl <= 21):
+            raise ValueError(f"min_gem_level must be in [1, 21], got {min_lvl}.")
+        gem_class_cond = 'Class == "Uncut Skill Gems" "Uncut Spirit Gems" "Uncut Support Gems"'
+        gem_style = theme.tiers["s"] if min_lvl >= 20 else theme.tiers["a"]
+        blocks.append(
+            _render_show_block(
+                "custom_override",
+                f"min_gem_level_{min_lvl}_show",
+                [gem_class_cond, f"GemLevel >= {min_lvl}"],
+                gem_style,
+                sound_pack=sound_pack,
+                require_custom_sounds=require_custom_sounds,
+                section_comment=f"Custom Build Overrides — Uncut Gems >= Lv {min_lvl}",
+            )
+        )
+        if min_lvl > 1:
+            blocks.append(
+                "\n".join(
+                    [
+                        f"Hide # $type->custom_override $tier->min_gem_level_{min_lvl}_hide",
+                        f"\t{gem_class_cond}",
+                        f"\tGemLevel < {min_lvl}",
+                        "\tSetFontSize 18",
+                        "\tDisableDropSound True",
+                    ]
+                )
+            )
+
+    # 4. Hide Classes (non-unique items of excluded classes; never hides Uniques)
+    if custom_rules.hide_classes:
+        canon_classes = [
+            _resolve_valid_filter_class(c, index) for c in custom_rules.hide_classes
+        ]
+        blocks.append(
+            "\n".join(
+                [
+                    "# Custom Build Overrides — Hidden Non-Unique Item Classes",
+                    "Hide # $type->custom_override $tier->hide_class",
+                    "\tRarity Normal Magic Rare",
+                    f"\tClass == {_quote_list(canon_classes)}",
+                    "\tSetFontSize 18",
+                    "\tDisableDropSound True",
+                ]
+            )
+        )
+
+    return blocks
+
+
 def emit_override_blocks(
     index: FilterGamedataIndex,
     theme: VisualThemeSpec,
@@ -360,7 +589,7 @@ def emit_override_blocks(
     prices_ex: Mapping[str, float] | None = None,
     include_economy: bool = True,
 ) -> list[str]:
-    """Generates Patch 0.5.5 economy + PoB2 override blocks for native or NeverSink filters."""
+    """Generates PoE2 economy + PoB2 override blocks for native or NeverSink filters."""
     blocks: list[str] = []
     price_map = prices_ex or OFFLINE_BASELINE_EXALTED
     policy = STRICTNESS_POLICIES[strictness]

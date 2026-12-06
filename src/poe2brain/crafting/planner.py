@@ -32,6 +32,8 @@ from poe2brain.crafting.pool import (
     ModPoolEngine,
     PoolEvalResult,
     TargetSpec,
+    compute_confidence_tries,
+    simulate_odds_trials,
 )
 from poe2brain.models.crafting import (
     CraftActionEval,
@@ -58,7 +60,7 @@ __all__ = [
 
 
 class CraftingPlanner:
-    """Exact single-step evaluator & Bellman Policy-Iteration PoE2 0.5.5 crafting planner."""
+    """Exact single-step evaluator & Bellman Policy-Iteration PoE2 crafting planner."""
 
     def __init__(self, pool_engine: ModPoolEngine | None = None) -> None:
         self.engine = pool_engine or ModPoolEngine()
@@ -212,6 +214,8 @@ class CraftingPlanner:
             extra_protected_mods=extra_prot_mods,
             extra_protected_penalty_ex=extra_prot_penalty,
         )
+        if init_state.extra_blocked_families:
+            solver.fixed_extra_fams = solver.fixed_extra_fams | init_state.extra_blocked_families
         return solver.solve(include_normal_anchor=include_normal_anchor)
 
     def evaluate_step(
@@ -227,6 +231,9 @@ class CraftingPlanner:
         use_fallback_prices: bool = True,
         max_collateral_prob: float = 1.0,
         protect_existing_targets: bool = True,
+        side_split: bool = False,
+        simulate: int | None = None,
+        sim_seed: int = 42,
     ) -> list[CraftActionEval]:
         state = self._coerce_state(base, ilvl, starting_state)
         specs = [
@@ -266,6 +273,7 @@ class CraftingPlanner:
                 lv_name,
                 om_list,
                 protected_mod_ids=protected_ids,
+                side_split=side_split,
             )
             if lever is None and res.hit_probability <= 0:
                 continue
@@ -285,6 +293,12 @@ class CraftingPlanner:
 
             exp_att = (1.0 / res.hit_probability) if res.hit_probability > 0 else None
             exp_cost = (step_cost * exp_att) if exp_att is not None else None
+            ci = compute_confidence_tries(res.hit_probability, step_cost)
+            sim_fields = (
+                simulate_odds_trials(res.hit_probability, step_cost, simulate, seed=sim_seed)
+                if simulate is not None
+                else {}
+            )
             note = res.notes
             if res.collateral_remove_probability > 0:
                 col_str = f"collateral_risk={res.collateral_remove_probability:.1%}"
@@ -311,6 +325,8 @@ class CraftingPlanner:
                         expected_cost_to_hit_exalted=(
                             round(exp_cost, 3) if exp_cost is not None else None
                         ),
+                        **ci,
+                        **sim_fields,
                         eligible_pool_weight=res.eligible_pool_weight,
                         target_weight=res.target_weight,
                         notes=note or None,
@@ -621,6 +637,7 @@ class CraftingPlanner:
         target_mods: list[str | dict[str, Any] | TargetSpec] | None = None,
         currency_prices_ex: dict[str, float] | None = None,
         *,
+        blocked_mods: Sequence[str] | None = None,
         starting_state: CraftingState | ParsedItem | None = None,
         base_cost_ex: float = 0.0,
         buy_price_ex: float | None = None,
@@ -638,6 +655,39 @@ class CraftingPlanner:
             self.engine.resolve_target(init_state.base.poe2db_slug, t, init_state.ilvl)
             for t in target_mods
         ]
+
+        blocked_groups: list[str] = []
+        blocked_weight = 0
+        if blocked_mods:
+            blocked_groups, blocked_fams = self.engine.resolve_blocked_families(
+                init_state.base.poe2db_slug, blocked_mods, init_state.ilvl
+            )
+            colliding = [sp.family_id for sp in specs if sp.family_id in blocked_fams]
+            if colliding:
+                raise ValueError(
+                    f"Cannot block target modifier family {colliding!r}; "
+                    "remove it from --block or --target."
+                )
+            if blocked_fams:
+                probe_unblocked = CraftingState(
+                    base=init_state.base,
+                    ilvl=init_state.ilvl,
+                    rarity=ItemRarity.RARE,
+                    mods=list(init_state.mods),
+                    quality=init_state.quality,
+                    catalyst_tag=init_state.catalyst_tag,
+                    extra_blocked_families=init_state.extra_blocked_families,
+                )
+                probe_blocked = probe_unblocked.clone()
+                probe_blocked.extra_blocked_families = (
+                    probe_blocked.extra_blocked_families | blocked_fams
+                )
+                w_before = sum(w for _, w in self.engine.eligible_pool(probe_unblocked))
+                w_after = sum(w for _, w in self.engine.eligible_pool(probe_blocked))
+                blocked_weight = max(0, w_before - w_after)
+                init_state.extra_blocked_families = (
+                    init_state.extra_blocked_families | blocked_fams
+                )
 
         req_p = sum(1 for s in specs if s.affix_side == AffixSide.PREFIX)
         req_s = sum(1 for s in specs if s.affix_side == AffixSide.SUFFIX)
@@ -657,7 +707,7 @@ class CraftingPlanner:
         warnings: list[str] = []
         if price_book.used_fallback:
             warnings.append(
-                "Used reference Patch 0.5.5 fallback currency quotes for unpriced items; "
+                "Used offline reference fallback currency quotes for unpriced items; "
                 "pass live EconomyService prices for real-time market accuracy."
             )
 
@@ -691,7 +741,9 @@ class CraftingPlanner:
             init_state.ilvl,
             specs,
             price_book,
-            starting_state=init_state if starting_state is not None else None,
+            starting_state=(
+                init_state if (starting_state is not None or blocked_groups) else None
+            ),
             base_cost_ex=base_cost_ex,
             can_restart=(starting_state is None or init_state.rarity == ItemRarity.NORMAL),
             use_fallback_prices=use_fallback_prices,
@@ -772,5 +824,7 @@ class CraftingPlanner:
             policy_steps=policy_steps,
             candidate_actions=candidate_actions,
             trade_vs_craft=trade_cmp,
+            blocked_groups=blocked_groups,
+            blocked_weight=blocked_weight,
             warnings=warnings,
         )

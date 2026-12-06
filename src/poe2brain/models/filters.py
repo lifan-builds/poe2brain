@@ -264,6 +264,24 @@ class FilterHealReport(Poe2Model):
     validation: FilterValidationReport
 
 
+class FilterCustomRules(Poe2Model):
+    """Declarative FilterBlade-style custom override rules."""
+
+    highlight_bases: list[str] = Field(default_factory=list)
+    hide_classes: list[str] = Field(default_factory=list)
+    min_gem_level: int | None = Field(default=None, ge=1, le=21)
+    chancing_bases: list[str] = Field(default_factory=list)
+
+    @property
+    def is_empty(self) -> bool:
+        return not (
+            self.highlight_bases
+            or self.hide_classes
+            or self.min_gem_level is not None
+            or self.chancing_bases
+        )
+
+
 class FilterCompileResult(Poe2Model):
     filter_name: str
     patch: str = POE2_PATCH
@@ -280,3 +298,100 @@ class FilterCompileResult(Poe2Model):
     economy_tiered_items: int = 0
     healed_basetypes: list[str] = Field(default_factory=list)
     injected_override_blocks: int = 0
+    custom_rules: FilterCustomRules | None = None
+
+
+class SimulatedDropItem(Poe2Model):
+    """Concrete dropped PoE2 item evaluated against a `.filter` ruleset."""
+
+    label: str | None = None
+    base_type: str
+    item_class: str | None = None
+    rarity: Literal["Normal", "Magic", "Rare", "Unique"] = "Normal"
+    item_level: int = 80
+    area_level: int = 80
+    drop_level: int | None = None
+    quality: int = 0
+    stack_size: int = 1
+    waystone_tier: int | None = None
+    gem_level: int | None = None
+    unidentified_item_tier: int | None = None
+    sockets: int = 0
+    width: int | None = None
+    height: int | None = None
+    base_armour: int = 0
+    base_evasion: int = 0
+    base_energy_shield: int = 0
+    base_ward: int = 0
+    base_defence_percentile: int | None = None
+    corrupted: bool = False
+    twice_corrupted: bool = False
+    corrupted_mods: int = 0
+    mirrored: bool = False
+    identified: bool = False
+    fractured_item: bool = False
+    any_enchantment: bool = False
+    always_show: bool = False
+    has_vaal_unique_mod: bool = False
+    is_vaal_unique: bool = False
+    has_implicit_mod: bool = False
+    explicit_mods: list[str] = Field(default_factory=list)
+    enchantments: list[str] = Field(default_factory=list)
+
+
+class SimulatedSoundSpec(Poe2Model):
+    """Resolved alert sound directive from a matching `.filter` rule."""
+
+    kind: Literal["builtin", "builtin_positional", "custom", "custom_optional"]
+    sound: str
+    volume: int = 300
+
+
+class FilterCascadeStep(Poe2Model):
+    """Single block hit along a filter evaluation trace (including `Continue` cascades)."""
+
+    block_index: int
+    rule_line: int
+    visibility: Literal["Show", "Hide", "Minimal"]
+    continued: bool = False
+    rule_comment: str | None = None
+    section: str | None = None
+    meta_type: str | None = None
+    meta_tier: str | None = None
+    matched_conditions: list[str] = Field(default_factory=list)
+    applied_actions: list[str] = Field(default_factory=list)
+
+
+class FilterSimulationResult(Poe2Model):
+    """Deterministic outcome of evaluating one dropped item against a `.filter`."""
+
+    item: SimulatedDropItem
+    matched: bool
+    action: Literal["Show", "Hide", "Minimal"]
+    rule_line: int | None = None
+    block_index: int | None = None
+    rule_comment: str | None = None
+    section: str | None = None
+    meta_type: str | None = None
+    meta_tier: str | None = None
+    matched_conditions: list[str] = Field(default_factory=list)
+    font_size: int | None = None
+    text_color: RgbaColor | None = None
+    border_color: RgbaColor | None = None
+    background_color: RgbaColor | None = None
+    beam: BeamSpec | None = None
+    minimap_icon: MinimapIconSpec | None = None
+    sound: SimulatedSoundSpec | None = None
+    custom_sound: SimulatedSoundSpec | None = None
+    disable_drop_sound: bool | None = None
+    cascade_trace: list[FilterCascadeStep] = Field(default_factory=list)
+
+
+class FilterSimulationBatchResult(Poe2Model):
+    """Batch simulation report (e.g. `--preset standard` or single-item wrapper)."""
+
+    patch: str = POE2_PATCH
+    source: str | None = None
+    preset: str | None = None
+    total_blocks: int
+    results: list[FilterSimulationResult] = Field(default_factory=list)

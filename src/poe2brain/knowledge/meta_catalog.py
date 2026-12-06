@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Static PoE2 0.5.5 class/ascendancy profiles, trap guardrails, and chase-demand tables."""
+"""Static PoE2 class/ascendancy profiles, trap guardrails, and chase-demand tables."""
 
 from __future__ import annotations
 
@@ -10,90 +10,91 @@ from typing import Any
 _GRANTS_SKILL_RE = re.compile(r"^Grants(?:\s+Skill)?:\s*(.+)$", re.IGNORECASE)
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
-# PoE1-only classes/ascendancies (plus unreleased 1.0 Shadow/Duelist) that never belong in
-# Patch 0.5.5 PoE2 ladders or class queries.
+# PoE1-only classes/ascendancies (plus classes not yet present in the loaded PoE2 tree) that
+# are guarded when absent from live tree data.
 POE1_OR_UNRELEASED_TRAP_CLASSES: dict[str, str] = {
     "scion": "Scion does not exist in Path of Exile 2.",
     "ascendant": "Ascendant (Scion) does not exist in Path of Exile 2.",
     "marauder": (
         "Marauder is a PoE1 class; check Warrior "
-        "(Titan / Warbringer / Smith of Kitava) or Druid in PoE2 0.5.5."
+        "(Titan / Warbringer / Smith of Kitava) or Druid in PoE2."
     ),
     "juggernaut": (
         "Juggernaut is a PoE1 Marauder ascendancy; check Warrior "
-        "(Titan / Smith of Kitava / Warbringer) in PoE2 0.5.5."
+        "(Titan / Smith of Kitava / Warbringer) in PoE2."
     ),
     "berserker": (
         "Berserker is a PoE1 Marauder ascendancy; check Warrior or Shaman "
-        "(Rage scaling) in PoE2 0.5.5."
+        "(Rage scaling) in PoE2."
     ),
     "chieftain": (
         "Chieftain is a PoE1 Marauder ascendancy; check Smith of Kitava "
-        "or Warbringer in PoE2 0.5.5."
+        "or Warbringer in PoE2."
     ),
     "templar": (
-        "Templar is not in PoE2 0.5.5; check Druid (Oracle / Shaman) or Monk (Invoker) instead."
+        "Templar is not in the current PoE2 tree; "
+        "check Druid (Oracle / Shaman) or Monk (Invoker) instead."
     ),
     "inquisitor": (
         "Inquisitor is a PoE1 Templar ascendancy; check Monk Invoker "
-        "('Sunder my Enemies...') or Oracle ('Forced Outcome') in PoE2 0.5.5."
+        "('Sunder my Enemies...') or Oracle ('Forced Outcome') in PoE2."
     ),
     "hierophant": (
         "Hierophant is a PoE1 Templar ascendancy; check Sorceress "
-        "(Stormweaver / Disciple of Varashta) or Druid (Oracle) in PoE2 0.5.5."
+        "(Stormweaver / Disciple of Varashta) or Druid (Oracle) in PoE2."
     ),
     "guardian": (
         "Guardian is a PoE1 Templar ascendancy; check Mercenary Tactician "
-        "or Sorceress Disciple of Varashta in PoE2 0.5.5."
+        "or Sorceress Disciple of Varashta in PoE2."
     ),
     "shadow": (
-        "Shadow is not playable in PoE2 Patch 0.5.5 (scheduled for Version 1.0); "
+        "Shadow is not yet playable in the loaded PoE2 tree; "
         "check Monk (Martial Artist / Invoker / Acolyte of Chayula) or Huntress."
     ),
     "assassin": (
-        "Assassin (Shadow) is not in PoE2 0.5.5; check Blood Mage "
+        "Assassin (Shadow) is not in the loaded PoE2 tree; check Blood Mage "
         "('Sunder the Flesh'), Oracle ('Forced Outcome'), or Amazon ('Critical Strike')."
     ),
     "trickster": (
-        "Trickster (Shadow) is not in PoE2 0.5.5; check Monk Invoker / "
+        "Trickster (Shadow) is not in the loaded PoE2 tree; check Monk Invoker / "
         "Martial Artist or Sorceress Disciple of Varashta."
     ),
-    "saboteur": "Saboteur (Shadow) is not in PoE2 0.5.5.",
+    "saboteur": "Saboteur (Shadow) is not in the loaded PoE2 tree.",
     "duelist": (
-        "Duelist is not playable in PoE2 Patch 0.5.5 (scheduled for Version 1.0); "
+        "Duelist is not yet playable in the loaded PoE2 tree; "
         "check Mercenary (Gemling Legionnaire / Witchhunter / Tactician) or Huntress."
     ),
     "slayer": (
-        "Slayer (Duelist) is not in PoE2 0.5.5; check Amazon ('Mystic Harvest') "
+        "Slayer (Duelist) is not in the loaded PoE2 tree; check Amazon ('Mystic Harvest') "
         "or Witchhunter ('Pitiless Killer' / 'Judge, Jury, and Executioner')."
     ),
     "gladiator": (
-        "Gladiator (Duelist) is not in PoE2 0.5.5; check Warbringer "
+        "Gladiator (Duelist) is not in the loaded PoE2 tree; check Warbringer "
         "('Turtle Charm' / 'Renly's Training')."
     ),
     "champion": (
-        "Champion (Duelist) is not in PoE2 0.5.5; check Mercenary Tactician "
+        "Champion (Duelist) is not in the loaded PoE2 tree; check Mercenary Tactician "
         "('Polish That Gear' / 'Whoever Pays Best')."
     ),
     "necromancer": (
         "Necromancer is a PoE1 Witch ascendancy; check Witch "
-        "(Infernalist / Lich / Abyssal Lich) or Sorceress (Disciple of Varashta) in PoE2 0.5.5."
+        "(Infernalist / Lich / Abyssal Lich) or Sorceress (Disciple of Varashta) in PoE2."
     ),
     "elementalist": (
         "Elementalist is a PoE1 Witch ascendancy; check Sorceress Stormweaver "
-        "or Druid Shaman in PoE2 0.5.5."
+        "or Druid Shaman in PoE2."
     ),
     "occultist": (
         "Occultist is a PoE1 Witch ascendancy; check Witch Lich / Abyssal Lich "
-        "('Incessant Cacophony' / 'Rupture the Soul') in PoE2 0.5.5."
+        "('Incessant Cacophony' / 'Rupture the Soul') in PoE2."
     ),
     "raider": (
         "Raider is a PoE1 Ranger ascendancy; check Ranger Deadeye / Pathfinder "
-        "or Huntress Amazon in PoE2 0.5.5."
+        "or Huntress Amazon in PoE2."
     ),
     "warden": (
         "Warden is a PoE1 Ranger ascendancy; check Ranger Deadeye / Pathfinder "
-        "or Huntress Amazon / Spirit Walker in PoE2 0.5.5."
+        "or Huntress Amazon / Spirit Walker in PoE2."
     ),
 }
 

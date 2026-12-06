@@ -56,6 +56,7 @@ from poe2brain.filters.sections import (
     CHASE_UNIQUE_BASELINE_EXALTED,
     bucket_fungible_economy_items,
     emit_currency_sections,
+    emit_custom_rule_blocks,
     emit_gem_sections,
     emit_gold_sections,
     emit_header_banner,
@@ -97,6 +98,7 @@ from poe2brain.filters.validator import FilterValidator
 from poe2brain.models.filters import (
     BuildFilterContext,
     FilterCompileResult,
+    FilterCustomRules,
     SoundPackManifest,
     StrictnessTier,
     VisualThemeSpec,
@@ -108,7 +110,7 @@ if TYPE_CHECKING:
 
 
 class FilterGenerator:
-    """Compiles validated PoE2 0.5.5 `.filter` files from economy, PoB2, themes, and soundpacks."""
+    """Compiles validated PoE2 `.filter` files from economy, PoB2, themes, and soundpacks."""
 
     def __init__(
         self,
@@ -178,6 +180,25 @@ class FilterGenerator:
         }
         return prices, unique_min_max
 
+    def build_custom_rule_blocks(
+        self,
+        theme: VisualThemeSpec,
+        *,
+        custom_rules: FilterCustomRules | None = None,
+        sound_pack: SoundPackManifest | None = None,
+        require_custom_sounds: bool = False,
+    ) -> list[str]:
+        """Generates declarative FilterBlade-style custom override blocks."""
+        if custom_rules is None or custom_rules.is_empty:
+            return []
+        return emit_custom_rule_blocks(
+            self.index,
+            theme,
+            custom_rules,
+            sound_pack=sound_pack,
+            require_custom_sounds=require_custom_sounds,
+        )
+
     def build_poe2_override_blocks(
         self,
         theme: VisualThemeSpec,
@@ -189,7 +210,7 @@ class FilterGenerator:
         prices_ex: Mapping[str, float] | None = None,
         include_economy: bool = True,
     ) -> list[str]:
-        """Generates Patch 0.5.5 economy + PoB2 override blocks for native or NeverSink filters."""
+        """Generates PoE2 economy + PoB2 override blocks for native or NeverSink filters."""
         return emit_override_blocks(
             self.index,
             theme,
@@ -241,6 +262,7 @@ class FilterGenerator:
         pob_slots: Sequence[str] | None = None,
         build_context: BuildFilterContext | None = None,
         build_contexts: Sequence[BuildFilterContext] | None = None,
+        custom_rules: FilterCustomRules | None = None,
         output_path: Path | None = None,
     ) -> FilterCompileResult:
         strict_tier = StrictnessTier(strictness) if isinstance(strictness, str) else strictness
@@ -280,6 +302,13 @@ class FilterGenerator:
             league=league,
         )
 
+        custom_blocks = self.build_custom_rule_blocks(
+            resolved_theme,
+            custom_rules=custom_rules,
+            sound_pack=sound_pack,
+            require_custom_sounds=require_custom_sounds,
+        )
+
         override_blocks = self.build_poe2_override_blocks(
             resolved_theme,
             strictness=strict_tier,
@@ -298,6 +327,7 @@ class FilterGenerator:
                 league=league,
                 use_live_economy=use_live_economy,
             ),
+            *custom_blocks,
             *override_blocks,
             *emit_currency_sections(
                 tier_buckets,
@@ -376,5 +406,6 @@ class FilterGenerator:
             validation=report,
             build_context=resolved_build_ctx,
             economy_tiered_items=economy_count,
-            injected_override_blocks=len(override_blocks),
+            injected_override_blocks=len(custom_blocks) + len(override_blocks),
+            custom_rules=custom_rules if (custom_rules and not custom_rules.is_empty) else None,
         )

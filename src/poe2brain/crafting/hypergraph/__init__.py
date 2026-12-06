@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Hypergraph Stochastic Shortest Path (SSP) v2 PoE2 0.5.5 crafting solver.
+"""Hypergraph Stochastic Shortest Path (SSP) v2 PoE2 crafting solver.
 
 Supports:
 - Conjunctive ``--want`` targets combined with disjunctive ``M-of-N`` ``--flex`` target groups
 - ``--jackpot`` high-value alternative hits with stop-and-sell resale credit (``resale_ex``)
-- Compressed hypergraph state transitions over active Patch 0.5.5 currency/omen/essence/bone levers
+- Compressed hypergraph state transitions over active PoE2 currency/omen/essence/bone levers
 - Exact Tarjan-SCC sparse-linear Howard Policy Iteration for expected cost, clicks, and restarts
 - Multi-profile Pareto recommendations: ``optimal_ev``, ``safe_steady``, and ``low_click``
 - Exact continue-vs-restart stop-loss evaluation from any half-crafted item state
@@ -76,8 +76,9 @@ def plan_craft_v2(
     want_mods: Sequence[str] = (),
     flex_exprs: Sequence[str] = (),
     jackpot_exprs: Sequence[str] = (),
+    blocked_mods: Sequence[str] = (),
     currency_prices_ex: Mapping[str, float] | None = None,
-    price_source: str = "fallback_reference_0.5.5",
+    price_source: str = "fallback_reference",
     starting_state: CraftingState | ParsedItem | None = None,
     base_cost_ex: float = 0.0,
     buy_price_ex: float | None = None,
@@ -87,7 +88,7 @@ def plan_craft_v2(
     seed: int = 42,
     use_fallback_prices: bool = True,
 ) -> CraftPlanV2Result:
-    """Solve a PoE2 0.5.5 Hypergraph SSP v2 craft plan with `--want`, `--flex`, and `--jackpot`."""
+    """Solve a PoE2 Hypergraph SSP v2 craft plan with `--want`, `--flex`, and `--jackpot`."""
     wants = [w.strip() for w in want_mods if w and w.strip()]
     flexes = [f.strip() for f in flex_exprs if f and f.strip()]
     jps_raw = [j.strip() for j in jackpot_exprs if j and j.strip()]
@@ -151,12 +152,42 @@ def plan_craft_v2(
 
     if price_book.used_fallback:
         warnings.append(
-            "Used reference Patch 0.5.5 fallback currency quotes for unpriced items; "
+            "Used offline reference fallback currency quotes for unpriced items; "
             "pass live EconomyService prices for real-time market accuracy."
         )
 
     all_target_specs = list(want_specs) + [sp for _, _, alts in flex_raw_groups for sp in alts]
     warnings.extend(engine.find_essence_tier_shortcuts(init_state.base, eff_ilvl, all_target_specs))
+
+    blocked_groups: list[str] = []
+    blocked_weight = 0
+    clean_blocks = [b.strip() for b in blocked_mods if b and b.strip()]
+    if clean_blocks:
+        blocked_groups, blocked_fams = engine.resolve_blocked_families(slug, clean_blocks, eff_ilvl)
+        colliding = [sp.family_id for sp in want_specs if sp.family_id in blocked_fams]
+        if colliding:
+            raise ValueError(
+                f"Cannot block required target modifier family {colliding!r}; "
+                "remove it from --block or --want."
+            )
+        if blocked_fams:
+            probe_unblocked = CraftingState(
+                base=init_state.base,
+                ilvl=eff_ilvl,
+                rarity=ItemRarity.RARE,
+                mods=list(init_state.mods),
+                quality=init_state.quality,
+                catalyst_tag=init_state.catalyst_tag,
+                extra_blocked_families=init_state.extra_blocked_families,
+            )
+            probe_blocked = probe_unblocked.clone()
+            probe_blocked.extra_blocked_families = (
+                probe_blocked.extra_blocked_families | blocked_fams
+            )
+            w_before = sum(w for _, w in engine.eligible_pool(probe_unblocked))
+            w_after = sum(w for _, w in engine.eligible_pool(probe_blocked))
+            blocked_weight = max(0, w_before - w_after)
+            init_state.extra_blocked_families = init_state.extra_blocked_families | blocked_fams
 
     can_restart = starting_state is None or init_state.rarity == ItemRarity.NORMAL
     solver = HypergraphSspSolver(
@@ -281,5 +312,7 @@ def plan_craft_v2(
         trade_vs_craft=trade_cmp,
         state_count=len(sol.states),
         action_count=len(sol.actions),
+        blocked_groups=blocked_groups,
+        blocked_weight=blocked_weight,
         warnings=warnings,
     )

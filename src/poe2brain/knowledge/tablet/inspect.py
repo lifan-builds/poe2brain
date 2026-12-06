@@ -327,7 +327,7 @@ def inspect_tablet(
     item_text: str | None = None,
     db_path: Path | None = None,
 ) -> TabletInspectReport:
-    """Inspect a PoE2 0.5.5 Precursor Tablet's SQLite mod pool and/or evaluate a Ctrl+C tablet."""
+    """Inspect a PoE2 Precursor Tablet's SQLite mod pool and/or evaluate a Ctrl+C tablet."""
     if not (tablet and tablet.strip()) and not (item_text and item_text.strip()):
         raise ValueError("Provide either `tablet` (e.g. 'breach' / '裂隙') or `item_text`.")
 
@@ -380,7 +380,7 @@ def inspect_tablet(
     )
 
     notes = [
-        "PoE2 0.5.5 Map Device Rule: Socket up to 3 Precursor Tablets directly into the personal "
+        "PoE2 Map Device Rule: Socket up to 3 Precursor Tablets directly into the personal "
         "Map Device alongside your Waystone (obsolete 0.1–0.3 Lost Tower slotting is removed).",
         f"Affix Caps: Magic tablets roll up to 1P+1S; Rare tablets roll up to "
         f"{rec.max_prefixes}P+{rec.max_suffixes}S. Each Tablet starts with {rec.default_uses} "
@@ -390,7 +390,7 @@ def inspect_tablet(
     ]
     if slug == "Ritual_Tablet":
         notes.append(
-            "Patch 0.5.5 Forbidden Rites Synergy: Slotting Ritual Tablets on Sacred Bloom "
+            "Forbidden Rites Synergy: Slotting Ritual Tablets on Sacred Bloom "
             "Atlas clusters directly increases Viridian Wildwood Wisp density."
         )
     elif slug == "Irradiated_Tablet":

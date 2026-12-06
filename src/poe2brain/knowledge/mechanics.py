@@ -1021,7 +1021,7 @@ def _probe_gold_respec(ctx: _ProbeContext) -> list[_ProbeCheck]:
     ok_no_regret = (int(regret["c"]) if regret is not None else 0) == 0
     checks.append(
         (
-            "SQLite base_items: zero live 'Orb of Regret' in PoE2 0.5.5",
+            "SQLite base_items: zero live 'Orb of Regret' in PoE2",
             ok_no_regret,
             "Unexpected live Orb of Regret in base_items",
         )
@@ -1387,9 +1387,9 @@ def _probe_playable_classes(ctx: _ProbeContext) -> list[_ProbeCheck]:
     ok = all(f'"{cls}"' in ctx.tree_lua for cls in expected)
     return [
         (
-            "PoB2 TreeData/0_5/tree.lua: all 8 Patch 0.5.5 playable classes present",
+            "PoB2 tree.lua: all expected playable PoE2 classes present",
             ok,
-            "One or more 0.5.5 playable classes missing in TreeData/0_5/tree.lua",
+            "One or more playable PoE2 classes missing in PoB2 tree.lua",
         )
     ]
 
@@ -1506,7 +1506,7 @@ def verify_mechanics(
     limit: int = 0,
     pob2_dir: Path | None = None,
 ) -> MechanicVerificationReport:
-    """Verify Patch 0.5.5 mechanics cards against live SQLite gamedata and PoB2 Lua tables."""
+    """Verify PoE2 mechanics cards against live SQLite gamedata and PoB2 Lua tables."""
     t0 = time.perf_counter()
     ctx = _load_probe_context(db, pob2_dir=pob2_dir)
 
@@ -1518,12 +1518,12 @@ def verify_mechanics(
         for fact in expl.facts:
             target_rows.append((fact.slug, fact.title, fact.category))
         if "infusion" in clean_topic.lower() and not any(
-            slug == "elemental_infusions_0_5_5" for slug, _, _ in target_rows
+            slug == "elemental_infusions" for slug, _, _ in target_rows
         ):
             target_rows.insert(
                 0,
                 (
-                    "elemental_infusions_0_5_5",
+                    "elemental_infusions",
                     "Elemental & Verisium Infusions (Remnant Pickup, 20s Duration, Max 3)",
                     "combat",
                 ),
@@ -1536,7 +1536,7 @@ def verify_mechanics(
             target_rows.append((str(r["slug"]), str(r["title"]), str(r["category"])))
         target_rows.append(
             (
-                "elemental_infusions_0_5_5",
+                "elemental_infusions",
                 "Elemental & Verisium Infusions (Remnant Pickup, 20s Duration, Max 3)",
                 "combat",
             )
@@ -1552,7 +1552,7 @@ def verify_mechanics(
     for slug, title, category in target_rows:
         probe_fn = (
             _probe_elemental_infusions
-            if slug == "elemental_infusions_0_5_5"
+            if slug == "elemental_infusions"
             else _MECHANIC_VERIFICATION_PROBES.get(slug)
         )
         checks = probe_fn(ctx) if probe_fn is not None else []

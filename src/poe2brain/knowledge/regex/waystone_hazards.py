@@ -184,6 +184,7 @@ def compile_waystone_hazards(
     build: BuildStats | DewateredAudit | Mapping[str, Any] | None = None,
     include_dangerous: bool = False,
     max_chars: int = POE2_STASH_REGEX_MAX_CHARS,
+    min_token_len: int = 4,
     catalog: ModCatalog | None = None,
     db: GamedataDB | None = None,
 ) -> tuple[list[str], list[DetectedWaystoneHazard], CompiledStashRegex, CompiledStashRegex]:
@@ -280,6 +281,7 @@ def compile_waystone_hazards(
         negate=False,
         max_chars=max_chars,
         prefer_readable=False,
+        min_token_len=min_token_len,
         usage_note="Highlights Waystones containing selected hazard modifiers.",
     )
     safe_rx = compile_minimal_stash_regex(
@@ -289,6 +291,7 @@ def compile_waystone_hazards(
         negate=True,
         max_chars=max_chars,
         prefer_readable=False,
+        min_token_len=min_token_len,
         usage_note=(
             'Negated PoE2 Stash Search (`!"..."`) hiding Waystones with selected hazards.'
         ),

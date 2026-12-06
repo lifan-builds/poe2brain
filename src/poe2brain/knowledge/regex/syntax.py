@@ -273,14 +273,21 @@ def _compile_min_only_int(min_val: int, *, compact: bool = False) -> str:
         zeros = len(s_min) - 1
         return r"[1-9]\d+" if zeros == 1 else rf"[1-9]\d{{{zeros},}}"
 
-    # Factor trailing 0 when min_val >= 20 and divisible by 10 (e.g. >= 120).
+    # Factor trailing 0 when min_val >= 20 and divisible by 10 (e.g. >= 30, >= 120).
     if min_val >= 20 and min_val % 10 == 0:
         q = min_val // 10
         if compact and q < 100:
-            # Compact 2..4 digit form for tight <=50-char limits (e.g. 20..199 or 120..9999)
+            # Compact 2..4 digit form for tight <=50-char limits (covers 20..999+, incl. 200%+)
             w_q = len(str(q))
             same_q = _same_len_range_branches(q, (10**w_q) - 1)
-            next_b = r"1\d" if w_q == 1 else rf"\d{{{w_q + 1}}}"
+            # For >= 20 (q == 2), every 3+ digit number starts with 1 (1\d\d) or 2-9 ([2-9]\d),
+            # so `1\d` is 1 char shorter than `\d\d` with zero false negatives on 100..999+.
+            if w_q == 1 and q == 2:
+                next_b = r"1\d"
+            elif w_q == 1:
+                next_b = r"\d\d"
+            else:
+                next_b = rf"\d{{{w_q + 1}}}"
             return f"({'|'.join([*same_q, next_b])})\\d"
         inner_q = _compile_min_only_int(q, compact=False)
         return f"{wrap_regex_group(inner_q)}\\d"
@@ -550,6 +557,7 @@ def compile_minimal_stash_regex(
     raw_regex_groups: Sequence[tuple[str, str]] = (),
     prefer_readable: bool = False,
     preferred_phrases: Sequence[str] = (),
+    min_token_len: int = 4,
 ) -> CompiledStashRegex:
     """Compile a minimal, zero-false-negative PoE2 stash regex via greedy set cover.
 
@@ -591,7 +599,8 @@ def compile_minimal_stash_regex(
         )
 
     # 1. Collect safe literal candidate tokens (0 false positives against negative pool).
-    min_sub_len = 5 if prefer_readable else 4
+    eff_min_len = max(2, min(min_token_len, 4))
+    min_sub_len = 5 if prefer_readable else eff_min_len
     max_sub_len = 28 if prefer_readable else 18
     token_covers: dict[str, set[int]] = {}
     per_target_cands: list[set[str]] = []
@@ -605,9 +614,9 @@ def compile_minimal_stash_regex(
         )
         if not cands:
             cands = _extract_candidate_substrings(
-                samps, min_len=4, max_len=max_sub_len, word_anchored_only=False
+                samps, min_len=eff_min_len, max_len=max_sub_len, word_anchored_only=False
             )
-        if not cands:
+        if not cands and eff_min_len > 3:
             cands = _extract_candidate_substrings(
                 samps, min_len=3, max_len=max_sub_len, word_anchored_only=False
             )
@@ -618,6 +627,13 @@ def compile_minimal_stash_regex(
     # Verify cross-group coverage on all sample lists.
     safe_tokens: dict[str, set[int]] = {}
     low_samples = [[_MULTISPACE_RE.sub(" ", s.lower()) for s in samps] for samps in sample_lists]
+    low_first_lines = [
+        [
+            _MULTISPACE_RE.sub(" ", s.splitlines()[0].lower()) if s.splitlines() else ""
+            for s in samps
+        ]
+        for samps in sample_lists
+    ]
     for tok, seed_idxs in token_covers.items():
         if any(tok in neg for neg in neg_low):
             continue
@@ -686,7 +702,7 @@ def compile_minimal_stash_regex(
     while uncovered:
         best_tok = ""
         best_cov: set[int] = set()
-        best_key: tuple[int, float, int, int, int, str] = (2, 1e9, 10**9, 10**9, 1, "")
+        best_key: tuple[int, float, int, int, int, int, str] = (2, 1e9, 10**9, 1, 10**9, 1, "")
         for tok, cov in safe_tokens.items():
             gain = cov & uncovered
             if not gain:
@@ -694,9 +710,12 @@ def compile_minimal_stash_regex(
             cost = len(tok) + (1 if chosen else 0)
             ratio = cost / len(gain)
             pref_rank = 0 if tok in preferred_set else 1
+            first_line_pen = (
+                0 if all(all(tok in ln for ln in low_first_lines[i]) for i in gain) else 1
+            )
             space_pen = 1 if (not prefer_readable and " " in tok) else 0
             anchor_pen = 0 if _is_clean_word_anchor(tok) else 1
-            key = (pref_rank, ratio, cost, space_pen, anchor_pen, tok)
+            key = (pref_rank, ratio, cost, first_line_pen, space_pen, anchor_pen, tok)
             if key < best_key:
                 best_key = key
                 best_tok = tok

@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-# Longest-match-first bilingual terms covering PoE2 0.5.5 classes, ascendancies,
+# Longest-match-first bilingual terms covering PoE2 classes, ascendancies,
 # mechanics, popular skills, chase uniques, currencies, crafting levers, and slang.
 ZH_TO_EN_ALIASES: dict[str, str] = {
     "风暴编织者": "Stormweaver",
@@ -450,32 +450,4 @@ ZH_RARITY_MAP: dict[str, str] = {
     "宝石": "Gem",
     "通貨": "Currency",
     "通货": "Currency",
-}
-
-KEYWORD_BASE_FALLBACKS: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("咒符", "护符"), "Golden Charm"),
-    (("魔力",), "Ultimate Mana Flask"),
-    (("生命",), "Ultimate Life Flask"),
-    (("法器",), "Crystal Focus"),
-    (("轻盾", "圆盾"), "Plated Buckler"),
-    (("盾", "格挡"), "Crucible Tower Shield"),
-    (("箭袋",), "Broadhead Quiver"),
-    (("战矛", "长矛"), "Hunting Spear"),
-    (("战弩", "十字弓", "弩"), "Dyad Crossbow"),
-    (("弓",), "Gemini Bow"),
-    (("细杖", "节杖"), "Slicing Quarterstaff"),
-    (("长杖",), "Chiming Staff"),
-    (("权杖",), "Shrine Sceptre"),
-    (("法杖",), "Attuned Wand"),
-)
-
-SLOT_BASE_FALLBACKS: dict[str, str] = {
-    "Amulet": "Solar Amulet",
-    "Ring": "Gold Ring",
-    "Ring2": "Gold Ring",
-    "Belt": "Utility Belt",
-    "Helm": "Gold Circlet",
-    "BodyArmour": "Altar Robe",
-    "Gloves": "Intricate Gloves",
-    "Boots": "Threaded Shoes",
 }

@@ -13,6 +13,7 @@ from typing import Literal
 from poe2brain.config import get_gamedata_db_path
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.regex.presets import (
+    EXPEDITION_MOD_POOL,
     ITEM_CLASS_SPECS,
     MOD_QUERY_ALIASES,
     RegexDomain,
@@ -189,6 +190,8 @@ class ModCatalog:
             return [s for s in self.all_slugs if s.endswith("_Tablet")]
         if domain == "relic":
             return [s for s in self.all_slugs if s.endswith("_Relic")]
+        if domain == "expedition":
+            return [s for s in self.all_slugs if s == "Expedition_Remnants"]
         if domain == "jewel":
             return [
                 s
@@ -205,12 +208,22 @@ class ModCatalog:
                 for s in self.all_slugs
                 if not s.startswith(("Waystones_", "Time-Lost_"))
                 and not s.endswith(("_Tablet", "_Relic"))
-                and s not in ("Ruby", "Emerald", "Sapphire", "Diamond", "Abyssal_Unveiled")
+                and s
+                not in (
+                    "Ruby",
+                    "Emerald",
+                    "Sapphire",
+                    "Diamond",
+                    "Abyssal_Unveiled",
+                    "Expedition_Remnants",
+                )
             ]
         if domain == "gem":
             return []
         # auto / stash -> search across all non-unveiled normal pools
-        return [s for s in self.all_slugs if s != "Abyssal_Unveiled"]
+        return [
+            s for s in self.all_slugs if s not in ("Abyssal_Unveiled", "Expedition_Remnants")
+        ]
 
     def rows_for_slugs(
         self,
@@ -303,6 +316,30 @@ def get_mod_catalog(db: GamedataDB | None = None) -> ModCatalog:
             primary_hi=p_hi,
         )
         by_slug.setdefault(rec.base_group_slug, []).append(rec)
+
+    # Inject curated PoE2 0.5.5 Expedition Remnant & Logbook modifier catalog.
+    exp_rows: list[ModTierRow] = []
+    for mod_type, affix_side, stat_text in EXPEDITION_MOD_POOL:
+        lo_s, hi_s = _render_roll_endpoints(stat_text)
+        p_lo, p_hi = _extract_primary_int_bounds(stat_text)
+        exp_rows.append(
+            ModTierRow(
+                base_group_slug="Expedition_Remnants",
+                source_pool="normal",
+                mod_id=mod_type,
+                mod_type=mod_type,
+                affix_side=affix_side,
+                affix_name=mod_type,
+                display_tier=1,
+                required_level=1,
+                stat_text=stat_text,
+                rendered_lo=lo_s,
+                rendered_hi=hi_s,
+                primary_lo=p_lo,
+                primary_hi=p_hi,
+            )
+        )
+    by_slug["Expedition_Remnants"] = exp_rows
 
     cat = ModCatalog(db_path=db_path, by_slug=by_slug, all_slugs=tuple(sorted(by_slug)))
     _CATALOG_CACHE[db_path] = cat
@@ -581,20 +618,59 @@ def _is_header_for_domain(header_key: str, domain: RegexDomain) -> bool:
     return domain in ("waystone", "auto")
 
 
+_NO_ROUND_DOWN_HEADERS: frozenset[str] = frozenset(
+    {"tier", "revives", "uses", "sockets", "gem_level"}
+)
+
+
 def compile_header_regex(
     header_key: str,
     min_val: int | None = None,
     max_val: int | None = None,
     *,
     compact: bool = False,
+    ultra_compact: bool = False,
     round_down_10: bool = False,
 ) -> str:
     """Compile an exact PoE2 tooltip header regex for numeric item properties."""
-    rng = compile_int_range_regex(
-        min_val, max_val, round_down_10=round_down_10, compact=compact, wrap=True
-    )
+    eff_rd10 = round_down_10 and header_key not in _NO_ROUND_DOWN_HEADERS
+    eff_max = max_val
+    if eff_max is None and min_val is not None:
+        if header_key == "tier":
+            eff_max = max(16, min_val)
+        elif header_key == "revives":
+            eff_max = max(5, min_val)
+        elif compact and header_key == "ilvl" and min_val <= 100:
+            eff_max = 99 if (ultra_compact and min_val < 100) else 100
+        elif compact and header_key == "quality" and min_val <= 99:
+            eff_max = 99
+        elif compact and header_key == "gem_level" and min_val <= 40:
+            eff_max = 40
+
+    if (
+        compact
+        and min_val == 100
+        and max_val is None
+        and header_key
+        in ("item_rarity", "waystone_drop", "pack_size", "monster_rarity", "monster_effectiveness")
+    ):
+        rng = r"\d{3}"
+    elif (
+        ultra_compact
+        and header_key == "pack_size"
+        and min_val is not None
+        and 20 <= min_val <= 29
+        and max_val is None
+    ):
+        rng = compile_int_range_regex(min_val, 99, round_down_10=eff_rd10, compact=True, wrap=True)
+    else:
+        rng = compile_int_range_regex(
+            min_val, eff_max, round_down_10=eff_rd10, compact=compact, wrap=True
+        )
 
     if header_key == "ilvl":
+        if ultra_compact:
+            return rf"l: {rng}"
         anchor = "m level: " if compact else "item level: "
         return rf"{anchor}{rng}\b"
 
@@ -610,15 +686,17 @@ def compile_header_regex(
     if header_key == "sockets":
         need = max(1, min_val or 1)
         if need == 1:
-            return r"sockets: [sg]"
+            return r"ts: [sg]" if ultra_compact else r"sockets: [sg]"
         if need == 2:
-            return r"sockets: [sg] [sg]"
+            return r"ts: [sg] [sg]" if ultra_compact else r"sockets: [sg] [sg]"
         return rf"sockets: ([sg] ){{{need - 1}}}[sg]"
 
     if header_key == "tier":
-        # Matches BOTH `Waystone (Tier 15)` (live 0.5.5 tooltip) AND `Waystone Tier: 15`
+        # Matches BOTH `Waystone (Tier 15)` (live PoE2 tooltip) AND `Waystone Tier: 15`
+        if ultra_compact:
+            return rf"r:? {rng}"
         if compact:
-            return rf"tier:? {rng}\b"
+            return rf"tier:? {rng}"
         return rf"waystone \(?tier:? {rng}\b"
 
     if header_key == "revives":
@@ -636,13 +714,17 @@ def compile_header_regex(
         return rf"waystone drop chance: \+{rng}%"
 
     if header_key == "pack_size":
+        if ultra_compact:
+            return rf"z.+{rng}"
         if compact:
             return rf"ze:..{rng}"
         return rf"pack size: \+{rng}%"
 
     if header_key == "item_rarity":
+        if ultra_compact and (min_val or 0) >= 31:
+            return rf"y:..{rng}"
         if compact:
-            return rf"m rarity:..{rng}"
+            return rf"ity:..{rng}"
         return rf"item rarity: \+{rng}%"
 
     if header_key == "monster_rarity":
@@ -708,12 +790,73 @@ def match_catalog_rows(
     return meta_hits
 
 
+def _find_compact_suffix_anchor(
+    clean_after: str,
+    *,
+    has_plus: bool,
+    has_pct: bool,
+    matched_mtypes: set[str],
+    scope_rows: Sequence[ModTierRow],
+) -> str:
+    """Find the shortest 0-FP suffix anchor for a numeric stat line in compact mode."""
+    neg_lines: list[str] = []
+    seen_neg: set[str] = set()
+    for r in scope_rows:
+        if r.mod_type in matched_mtypes:
+            continue
+        first = _sanitize_stat_text(r.stat_text).splitlines()[0].strip().lower()
+        if not first or first in seen_neg:
+            continue
+        if has_plus and "+" not in first:
+            continue
+        if has_pct and "%" not in first:
+            continue
+        seen_neg.add(first)
+        neg_lines.append(first)
+
+    # Candidate 1: direct prefix of clean_after (no `.*` overhead, e.g. ` to ch`)
+    best: str | None = None
+    for end_idx in range(4, min(len(clean_after), 22) + 1):
+        pref = clean_after[:end_idx].rstrip()
+        if len(pref) < 4:
+            continue
+        cand = " " + re.escape(pref).replace(r"\ ", " ")
+        if not any(pref in nl for nl in neg_lines):
+            best = cand
+            break
+
+    # Candidate 2: `.*<tok>` shortest unambiguous substring inside clean_after (e.g. `.*move`)
+    for length in range(4, min(len(clean_after), 14) + 1):
+        if best is not None and (2 + length) >= len(best):
+            break
+        found_sub: str | None = None
+        for i in range(len(clean_after) - length + 1):
+            sub = clean_after[i : i + length]
+            if sub[0] == " " or sub[-1] == " ":
+                continue
+            if not any(sub in nl for nl in neg_lines):
+                found_sub = ".*" + re.escape(sub).replace(r"\ ", " ")
+                break
+        if found_sub is not None:
+            if best is None or len(found_sub) < len(best):
+                best = found_sub
+            break
+
+    if best is not None:
+        return best
+    a_words = clean_after.split()
+    a_keep = " ".join(a_words[:4]) if len(a_words) > 4 else clean_after
+    return " " + re.escape(a_keep).replace(r"\ ", " ")
+
+
 def _build_value_constrained_stat_regex(
     matched_rows: Sequence[ModTierRow],
     min_val: int | None,
     max_val: int | None,
     *,
+    scope_rows: Sequence[ModTierRow] = (),
     compact: bool = False,
+    ultra_compact: bool = False,
     round_down_10: bool = False,
 ) -> tuple[str, list[str]]:
     """Build an exact PoE2 regex for a mod template with numeric roll constraints.
@@ -728,6 +871,7 @@ def _build_value_constrained_stat_regex(
     tmpl_bounds: dict[str, tuple[str, int | None, int | None]] = {}
     max_possible: int | None = None
     min_possible: int | None = None
+    matched_mtypes: set[str] = {r.mod_type for r in matched_rows}
 
     for r in matched_rows:
         first_line = _sanitize_stat_text(r.stat_text).splitlines()[0].strip()
@@ -786,8 +930,22 @@ def _build_value_constrained_stat_regex(
             f"({min_possible}) in scope."
         )
 
+    eff_max = max_val
+    if (
+        (compact or ultra_compact)
+        and eff_max is None
+        and min_val is not None
+        and max_possible is not None
+    ):
+        if max_possible <= 7 and min_val <= 9:
+            eff_max = 9
+        elif max_possible <= 80 and min_val <= 99:
+            eff_max = 99
+        elif max_possible <= 800 and min_val <= 999:
+            eff_max = 999
+
     rng = compile_int_range_regex(
-        min_val, max_val, round_down_10=round_down_10, compact=compact, wrap=True
+        min_val, eff_max, round_down_10=round_down_10, compact=compact, wrap=True
     )
     if not templates:
         # Fallback if mod has no numeric roll in DB
@@ -796,9 +954,10 @@ def _build_value_constrained_stat_regex(
     # Prefer the shortest, cleanest primary template(s) (e.g. `+X to maximum Life`).
     # Keep distinct meaningful templates up to 3 (e.g. flat vs % if query was ambiguous).
     templates.sort(key=lambda t: (len(t[0]), t[0]))
+    max_templates = 1 if ultra_compact else (2 if compact else 3)
     patterns: list[str] = []
     seen_pats: set[str] = set()
-    for tmpl, _, _ in templates[:3]:
+    for tmpl, _, _ in templates[:max_templates]:
         idx = tmpl.index("#")
         before = tmpl[:idx]
         after = tmpl[idx + 1 :]
@@ -821,24 +980,29 @@ def _build_value_constrained_stat_regex(
             left_parts.append(r"\+")
         elif has_minus:
             left_parts.append("-")
-        elif not clean_before:
+        elif not clean_before and not ultra_compact:
             left_parts.append(r"\b")
 
         # Build right anchor
         right_parts: list[str] = []
         if has_pct:
             right_parts.append("%")
-        else:
+        elif not ultra_compact:
             right_parts.append(r"\b")
         clean_after = after_suffix.strip().lower()
         if clean_after:
-            # Keep exact distinguishing stat suffix (shortened slightly in compact mode)
-            a_words = clean_after.split()
-            if compact and len(a_words) > 4:
-                a_keep = " ".join(a_words[:4])
+            if compact or ultra_compact:
+                right_parts.append(
+                    _find_compact_suffix_anchor(
+                        clean_after,
+                        has_plus=has_plus,
+                        has_pct=has_pct,
+                        matched_mtypes=matched_mtypes,
+                        scope_rows=scope_rows,
+                    )
+                )
             else:
-                a_keep = clean_after
-            right_parts.append(" " + re.escape(a_keep).replace(r"\ ", " "))
+                right_parts.append(" " + re.escape(clean_after).replace(r"\ ", " "))
 
         pat = "".join(left_parts) + rng + "".join(right_parts)
         if pat not in seen_pats:
@@ -854,6 +1018,7 @@ def compile_tier_or_value_mod(
     scope_rows: Sequence[ModTierRow],
     *,
     compact: bool = False,
+    ultra_compact: bool = False,
     round_down_10: bool = False,
 ) -> tuple[str, list[str], str | None, list[str]]:
     """Compile `mod_tier`/`mod_value` into `(pattern, samples, range_label, warnings)`."""
@@ -892,7 +1057,13 @@ def compile_tier_or_value_mod(
         lo_v = min(los) if los else None
         hi_v = max(his) if his else None
         pat, val_warns = _build_value_constrained_stat_regex(
-            tier_rows, lo_v, hi_v, compact=compact, round_down_10=round_down_10
+            tier_rows,
+            lo_v,
+            hi_v,
+            scope_rows=scope_rows,
+            compact=compact,
+            ultra_compact=ultra_compact,
+            round_down_10=round_down_10,
         )
         warnings.extend(val_warns)
         samples = list(
@@ -907,7 +1078,13 @@ def compile_tier_or_value_mod(
 
     # mod_value
     pat, val_warns = _build_value_constrained_stat_regex(
-        matched, spec.min_val, spec.max_val, compact=compact, round_down_10=round_down_10
+        matched,
+        spec.min_val,
+        spec.max_val,
+        scope_rows=scope_rows,
+        compact=compact,
+        ultra_compact=ultra_compact,
+        round_down_10=round_down_10,
     )
     warnings.extend(val_warns)
     samples = list(

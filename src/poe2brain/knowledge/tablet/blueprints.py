@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Map Device 3-slot farming goal blueprints and fallback slot definitions for PoE2 0.5.5."""
+"""Map Device 3-slot farming goal blueprints and fallback slot definitions for PoE2."""
 
 from __future__ import annotations
 
@@ -156,7 +156,7 @@ _DEFAULT_FALLBACK_SLOTS: dict[str, _SlotBlueprint] = {
     ),
     "Ritual_Tablet": _SlotBlueprint(
         slug="Ritual_Tablet",
-        role="0.5.5 Forbidden Rites Omen Jackpots & Wildwood Wisp Boost",
+        role="Forbidden Rites Omen Jackpots & Wildwood Wisp Boost",
         prefix_ids_by_budget=_PREFIX_DENSITY_LOOT,
         suffix_ids_by_budget={
             "starter": (
@@ -421,7 +421,7 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
         slots=(
             _SlotBlueprint(
                 slug="Ritual_Tablet",
-                role="Primary Omen Odds & Extra Rerolls (+0.5.5 Wildwood Wisps)",
+                role="Primary Omen Odds & Extra Rerolls (+Wildwood Wisps)",
                 prefix_ids_by_budget=_PREFIX_DENSITY_LOOT,
                 suffix_ids_by_budget={
                     "starter": (
@@ -456,7 +456,7 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
         ),
         fallback_slugs=("Breach_Tablet", "Overseer_Tablet", "Abyss_Tablet", "Expedition_Tablet"),
         synergy_notes=(
-            "Patch 0.5.5 Forbidden Rites: Always apply Sacred Blooms to your Atlas cluster before "
+            "Forbidden Rites: Always apply Sacred Blooms to your Atlas cluster before "
             "running Ritual Tablets — Ritual Tablets directly multiply Viridian Wildwood Wisps.",
             "Clear the Map Boss Ritual Altar FIRST so the boss cascades into subsequent Rituals "
             "for massive Tribute totals.",

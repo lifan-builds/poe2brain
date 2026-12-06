@@ -187,12 +187,16 @@ class _GraphBuilderMixin:
             for m in init_state.mods
             if m.fractured and m.mod_id not in all_atom_ids and m.affix_side == AffixSide.SUFFIX
         )
-        self.fixed_extra_fams: frozenset[str] = frozenset(
-            f
-            for m in init_state.mods
-            if m.fractured and m.mod_id not in all_atom_ids
-            for f in m.families
-        ) | frozenset(f for m in extra_protected_mods for f in m.families)
+        self.fixed_extra_fams: frozenset[str] = (
+            frozenset(
+                f
+                for m in init_state.mods
+                if m.fractured and m.mod_id not in all_atom_ids
+                for f in m.families
+            )
+            | frozenset(f for m in extra_protected_mods for f in m.families)
+            | init_state.extra_blocked_families
+        )
         self.imp_prot_p = sum(
             1 for m in extra_protected_mods if not m.fractured and m.affix_side == AffixSide.PREFIX
         )

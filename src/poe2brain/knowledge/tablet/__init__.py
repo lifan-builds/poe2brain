@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""PoE2 0.5.5 Endgame Precursor Tablet Planner, Inspector & Stash Regex Compiler."""
+"""PoE2 Endgame Precursor Tablet Planner, Inspector & Stash Regex Compiler."""
 
 from __future__ import annotations
 

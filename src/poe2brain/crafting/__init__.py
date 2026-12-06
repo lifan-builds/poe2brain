@@ -41,7 +41,10 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "PoolEvalResult",
         "RemovedLeverError",
         "TargetSpec",
+        "compute_confidence_tries",
         "exact_three_choice_unveil_prob",
+        "list_mod_pool",
+        "simulate_odds_trials",
     ),
     "poe2brain.crafting.profit": (
         "BudgetTier",

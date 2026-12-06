@@ -87,7 +87,7 @@ THEME_PRESETS: dict[str, ThemePresetSpec] = {
         id="forbidden_abyss",
         name="Forbidden Abyss",
         description=(
-            "Patch 0.5.5 Forbidden Rites signature look: "
+            "Forbidden Rites signature look: "
             "abyssal emerald & royal gold over obsidian-violet."
         ),
         tiers={

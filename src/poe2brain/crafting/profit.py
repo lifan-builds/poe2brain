@@ -156,7 +156,7 @@ def format_craft_profit_slim(report: CraftProfitScanReport) -> dict[str, Any]:
 
 
 class CraftProfitScanner:
-    """Live PoE2 Patch 0.5.5 Crafting Profit, ROI, Tail-Risk & Liquidity Scanner."""
+    """Live PoE2 Crafting Profit, ROI, Tail-Risk & Liquidity Scanner."""
 
     def __init__(
         self,

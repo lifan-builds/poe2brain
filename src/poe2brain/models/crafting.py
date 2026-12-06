@@ -42,6 +42,20 @@ class CraftActionEval(Poe2Model):
     hit_probability: float
     expected_attempts_to_hit: float | None = None
     expected_cost_to_hit_exalted: float | None = None
+    tries_mean: float | None = None
+    tries_63: int | None = None
+    tries_80: int | None = None
+    tries_90: int | None = None
+    cost_63_ex: float | None = None
+    cost_80_ex: float | None = None
+    cost_90_ex: float | None = None
+    sim_trials: int | None = None
+    sim_mean_tries: float | None = None
+    sim_p50_tries: int | None = None
+    sim_p80_tries: int | None = None
+    sim_p90_tries: int | None = None
+    sim_mean_cost_ex: float | None = None
+    sim_p80_cost_ex: float | None = None
     eligible_pool_weight: int = 0
     target_weight: int = 0
     notes: str | None = None
@@ -81,6 +95,8 @@ class CraftPlanResult(Poe2Model):
     policy_steps: list[CraftPolicyStep] = Field(default_factory=list)
     candidate_actions: list[CraftActionEval] = Field(default_factory=list)
     trade_vs_craft: TradeVsCraftComparison | None = None
+    blocked_groups: list[str] = Field(default_factory=list)
+    blocked_weight: int = 0
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -125,7 +141,7 @@ class CraftPlanV2Result(Poe2Model):
     base_group_slug: str
     item_level: int
     league: str = DEFAULT_LEAGUE
-    price_source: str = "fallback_reference_0.5.5"
+    price_source: str = "fallback_reference"
     want_targets: list[str] = Field(default_factory=list)
     flex_groups: list[FlexTargetGroupResult] = Field(default_factory=list)
     jackpots: list[JackpotValuationResult] = Field(default_factory=list)
@@ -149,4 +165,6 @@ class CraftPlanV2Result(Poe2Model):
     trade_vs_craft: TradeVsCraftComparison | None = None
     state_count: int = 0
     action_count: int = 0
+    blocked_groups: list[str] = Field(default_factory=list)
+    blocked_weight: int = 0
     warnings: list[str] = Field(default_factory=list)

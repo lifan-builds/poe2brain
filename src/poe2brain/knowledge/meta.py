@@ -325,7 +325,7 @@ def _mode_for_league_name(
 
 
 class MetaService:
-    """PoE2 Patch 0.5.5 Class/Ascendancy Inspector & Live Ladder/Economy Meta Service."""
+    """PoE2 Class/Ascendancy Inspector & Live Ladder/Economy Meta Service."""
 
     def __init__(
         self,
@@ -671,7 +671,7 @@ class MetaService:
         return out
 
     def list_classes(self, *, blind: bool = False) -> list[ClassSummary]:
-        """List all 8 playable PoE2 Patch 0.5.5 classes and their 23 Ascendancies."""
+        """List all playable PoE2 classes and their Ascendancies."""
         self._ensure_tree_loaded()
         classes = list(self._classes_by_name.values())
         if not blind:
@@ -689,7 +689,7 @@ class MetaService:
         *,
         blind: bool = False,
     ) -> list[AscendancySummary]:
-        """List all 23 PoE2 Patch 0.5.5 Ascendancies (or filter by base class name)."""
+        """List all playable PoE2 Ascendancies (or filter by base class name)."""
         from poe2brain.knowledge.zh_aliases import translate_zh_query
 
         self._ensure_tree_loaded()

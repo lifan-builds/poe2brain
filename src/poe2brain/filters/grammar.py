@@ -184,12 +184,12 @@ def _filter_meta_sort_key(path: Path) -> tuple[int, tuple[int, ...], str]:
 
 def _load_filter_metadata_json() -> dict:
     filter_dir = BUNDLED_DATA_DIR / "filter"
-    exact = filter_dir / f"item_classes_{POE2_PATCH}.json"
-    if exact.is_file():
-        return json.loads(exact.read_text(encoding="utf-8"))
     unversioned = filter_dir / "item_classes.json"
     if unversioned.is_file():
         return json.loads(unversioned.read_text(encoding="utf-8"))
+    exact = filter_dir / f"item_classes_{POE2_PATCH}.json"
+    if exact.is_file():
+        return json.loads(exact.read_text(encoding="utf-8"))
     candidates = sorted(
         (p for p in filter_dir.glob("item_classes_*.json") if p.is_file()),
         key=_filter_meta_sort_key,
@@ -198,7 +198,7 @@ def _load_filter_metadata_json() -> dict:
     if candidates:
         return json.loads(candidates[0].read_text(encoding="utf-8"))
     raise FileNotFoundError(
-        f"Missing filter item-class metadata in {filter_dir} (expected {exact.name})."
+        f"Missing filter item-class metadata in {filter_dir} (expected {unversioned.name})."
     )
 
 
