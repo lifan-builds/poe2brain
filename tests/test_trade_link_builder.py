@@ -308,7 +308,6 @@ def test_cli_and_mcp_trade_link_offline_and_discovery(
     mcp_server.poe2_init(GameRealm.INTERNATIONAL)
     runner = CliRunner()
 
-    # CLI --list-presets
     presets_cli = runner.invoke(app, ["trade", "link", "--list-presets", "--json"])
     assert presets_cli.exit_code == 0, presets_cli.output
     presets_json = json.loads(presets_cli.stdout)
@@ -355,7 +354,6 @@ def test_cli_and_mcp_trade_link_offline_and_discovery(
     assert rich_cli.exit_code == 0, rich_cli.output
     assert "https://www.pathofexile.com/trade2/search/poe2/" in rich_cli.stdout
 
-    # MCP poe2_trade_link
     mcp_presets = mcp_server.poe2_trade_link(list_presets=True)
     assert mcp_presets["count"] >= 14
 

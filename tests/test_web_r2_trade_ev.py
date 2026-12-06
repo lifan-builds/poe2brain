@@ -146,11 +146,6 @@ def _make_ring_listing(listing_id: str, account: str, amount_div: float) -> dict
     }
 
 
-# ---------------------------------------------------------------------------
-# W04d: Pseudo Elemental + Chaos Resistance Collapse
-# ---------------------------------------------------------------------------
-
-
 def test_w04d_ring_resist_fix_collapses_ele_and_chaos_res_on_first_relaxation() -> None:
     item = parse_clipboard_item(RING_RESIST_FIX)
     plan = build_price_check_plan(item)
@@ -269,11 +264,6 @@ def test_w04d_advisor_hits_pseudo_resist_core_in_two_search_calls() -> None:
         assert ids_hit[PSEUDO_TOTAL_CHAOS_RES_TRADE_ID] == {"min": 39}
     finally:
         http_client.close()
-
-
-# ---------------------------------------------------------------------------
-# W09c: Non-Unique Boss Loot EV
-# ---------------------------------------------------------------------------
 
 
 def test_w09c_all_bosses_define_non_unique_drops_and_price_combined_ev() -> None:

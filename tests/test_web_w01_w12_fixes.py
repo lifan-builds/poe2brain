@@ -34,11 +34,6 @@ from poe2brain.knowledge.service import KnowledgeService
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-# ---------------------------------------------------------------------------
-# W01a — Waystone Hazard Aliases, Unresolved Terms & 50-Char Budget Packing
-# ---------------------------------------------------------------------------
-
-
 def test_w01a_waystone_hazard_aliases_zero_fn_zero_fp() -> None:
     res = build_poe2_regex(
         domain="waystone",
@@ -240,11 +235,6 @@ def test_w01a_t15_juiced_50char_never_rounds_tier_down_to_t10() -> None:
     assert evaluate_poe2_search_regex(res_haz.regex, t15_brick).matched is False
 
 
-# ---------------------------------------------------------------------------
-# W01b — Vendor 50-Char Presets (`boots_ms`, spirit + any)
-# ---------------------------------------------------------------------------
-
-
 def test_w01b_vendor_boots_ms_and_spirit_any_fit_50_chars() -> None:
     boots = build_poe2_regex(domain="vendor", preset="boots_ms", max_chars=50)
     assert boots.within_client_limit is True
@@ -284,11 +274,6 @@ def test_w01b_vendor_boots_ms_and_spirit_any_fit_50_chars() -> None:
     assert evaluate_poe2_search_regex(spirit_any.regex, amu_spell).matched is True
     assert evaluate_poe2_search_regex(spirit_any.regex, arm_ms).matched is True
     assert evaluate_poe2_search_regex(spirit_any.regex, spirit_only).matched is False
-
-
-# ---------------------------------------------------------------------------
-# W01d — Expedition / Logbook Regex Domain
-# ---------------------------------------------------------------------------
 
 
 def test_w01d_expedition_domain_avoidances_and_targets_zero_fn_fp() -> None:
@@ -385,11 +370,6 @@ def test_w01d_expedition_domain_avoidances_and_targets_zero_fn_fp() -> None:
         assert pr.false_positives == 0
 
 
-# ---------------------------------------------------------------------------
-# W12a — Sekhema 18-Slot Relic Altar, blocked_cells & Trade2 Securable URLs
-# ---------------------------------------------------------------------------
-
-
 def test_w12a_sekhema_full_altar_is_exact_18_slots_with_trade2_urls() -> None:
     assert ALTAR_PRESETS["full"] == (5, 4)
     assert ALTAR_PRESET_BLOCKED_CELLS["full"] == ((0, 0), (4, 0))
@@ -456,11 +436,6 @@ def test_w12a_custom_blocked_cells_tuples_and_cli_string() -> None:
     assert rep_open.blocked_cells == []
     assert rep_open.usable_cells == 20
     assert rep_open.cells_used == 20
-
-
-# ---------------------------------------------------------------------------
-# W12b — Sekhema Afflictions/Boons & Trial of Chaos / Ultimatum Mechanics Facts
-# ---------------------------------------------------------------------------
 
 
 def test_w12b_mechanics_facts_sekhema_and_ultimatum_cards(tmp_path: Path) -> None:

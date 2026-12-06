@@ -35,11 +35,6 @@ def _load_fixture_code(fixture_id: str) -> str:
     return next(row["pob_code"] for row in rows if row["fixture_id"] == fixture_id)
 
 
-# ---------------------------------------------------------------------------
-# W12b: Build-Aware Trial Readiness Unit Tests (Sekhema Zarokh & Trial of Chaos)
-# ---------------------------------------------------------------------------
-
-
 def test_w12b_ci_es_build_flags_no_es_instant_brick_and_ci_chaos_immunity() -> None:
     ci_stats = BuildStats(
         class_name="Sorceress",
@@ -266,11 +261,6 @@ def test_w12b_live_pob2_hc_audit_populates_trial_readiness_on_builds_a_and_b(
     finally:
         for tmp_slot in ("r2_w12b_a", "r2_w12b_b"):
             shared_pob_service.delete_slot(tmp_slot)
-
-
-# ---------------------------------------------------------------------------
-# W07a: Maxroll PoE2 Planner v2 & Guide Importer Tests
-# ---------------------------------------------------------------------------
 
 
 def _sample_maxroll_v2_planner_payload() -> dict[str, object]:

@@ -729,9 +729,6 @@ def evaluate_trial_readiness(
     chaos_max_hit = round(sust_stats.chaos_max_hit, 1)
     has_crit_mit = _has_crit_mitigation(sust_stats, raw, items)
 
-    # ------------------------------------------------------------------
-    # 1. Trial of the Sekhemas (Floor 4 / Zarokh, the Temporal)
-    # ------------------------------------------------------------------
     es_dominant = has_ci or (
         sust_stats.energy_shield >= 1000.0
         and (
@@ -1143,9 +1140,6 @@ def evaluate_trial_readiness(
         summary=sek_summary,
     )
 
-    # ------------------------------------------------------------------
-    # 2. Trial of Chaos (10-Room Inscribed Ultimatum & The Trialmaster)
-    # ------------------------------------------------------------------
     chaos_risks: list[HcRipRisk] = []
     chaos_avoid: list[str] = []
 

@@ -38,11 +38,6 @@ FIXTURE_AMAZON = (
 )
 
 
-# ---------------------------------------------------------------------------
-# W05b: Real Trade2 "type": "weight" Weighted Sum Filter + Clickable trade_url
-# ---------------------------------------------------------------------------
-
-
 def test_w05b_build_trade2_weighted_filter_emits_weight_type_asc_and_url() -> None:
     slot_weights = SlotStatWeights(
         equipment_slot="Gloves",
@@ -143,11 +138,6 @@ def test_w05b_pob_compute_slot_trade_weights_live_bridge(shared_pob_service: Bui
         )
     finally:
         shared_pob_service.delete_slot("w05b_gloves_test")
-
-
-# ---------------------------------------------------------------------------
-# W07a: Mobalytics & Maxroll Planner URL Import
-# ---------------------------------------------------------------------------
 
 
 def test_w07a_url_matcher_recognizes_mobalytics_and_maxroll() -> None:
@@ -435,11 +425,6 @@ def test_w07a_guide_importer_structured_errors_on_gated_or_empty_pages() -> None
     assert exc_mr.value.reason == "no_build_data"
 
 
-# ---------------------------------------------------------------------------
-# W08b: Full Permanent Campaign Quest Audit in pob/audit.py
-# ---------------------------------------------------------------------------
-
-
 def test_w08b_permanent_campaign_quest_audit_checks_spirit_resists_and_passives() -> None:
     def _en_only(en_text: str, _zh_text: str) -> str:
         return en_text
@@ -524,11 +509,6 @@ def test_w08b_permanent_campaign_quest_audit_checks_spirit_resists_and_passives(
     )
     assert low_codes == []
     assert low_warns == []
-
-
-# ---------------------------------------------------------------------------
-# W10b/c: Main-Skill-Scoped Supports, Anoint/Passive Heatmaps, HC/SSF Respect
-# ---------------------------------------------------------------------------
 
 
 def _make_mock_ninja_http() -> Poe2HttpClient:

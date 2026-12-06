@@ -46,11 +46,6 @@ def _has_bench_inputs() -> bool:
     )
 
 
-# ---------------------------------------------------------------------------
-# Pure unit tests (fast, zero Lua startup)
-# ---------------------------------------------------------------------------
-
-
 def test_slot_history_store_30_step_cap_undo_redo_and_branch_clear() -> None:
     store = SlotHistoryStore(max_depth=MAX_UNDO_HISTORY)
     assert MAX_UNDO_HISTORY == 30
@@ -321,11 +316,6 @@ def test_cli_help_exposes_all_new_flags_and_commands() -> None:
         res = runner.invoke(app, argv)
         assert res.exit_code == 0, f"{argv} failed: {res.output}"
         assert expected in res.output, f"Expected {expected!r} in `poe2 {' '.join(argv)}`"
-
-
-# ---------------------------------------------------------------------------
-# Live PoB2 engine integration tests (Builds A, C, D, E)
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")

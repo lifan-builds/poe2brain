@@ -1573,10 +1573,6 @@ def inspect_companion(
     )
 
 
-# ---------------------------------------------------------------------------
-# W06b: Pinnacle Boss Drop Tables (`poe2 wiki boss`)
-# ---------------------------------------------------------------------------
-
 _PINNACLE_BOSS_SPECS: tuple[dict[str, Any], ...] = (
     {
         "boss_key": "arbiter_of_ash",
@@ -1792,10 +1788,6 @@ def inspect_boss(db: GamedataDB, name: str | None = None) -> BossCatalogReport:
         bosses=bosses,
     )
 
-
-# ---------------------------------------------------------------------------
-# W06a: Forward + Order-Sensitive Reverse Instill (Anoint) Lookup + Cost
-# ---------------------------------------------------------------------------
 
 _LIQUID_EMOTIONS: tuple[tuple[str, str, str], ...] = (
     ("Ire", "Diluted Liquid Ire", "Distilled Ire"),
@@ -2119,10 +2111,6 @@ def inspect_anoint(
     )
 
 
-# ---------------------------------------------------------------------------
-# W06d: Breach Catalysts (`poe2 wiki catalysts`)
-# ---------------------------------------------------------------------------
-
 _CATALYST_TAG_MAP: dict[str, list[str]] = {
     "adaptive": ["attribute"],
     "carapace": ["armour", "evasion", "energy_shield", "defences"],
@@ -2236,10 +2224,6 @@ def inspect_catalysts(
     )
 
 
-# ---------------------------------------------------------------------------
-# W06e & W08b: Complete 29-Row Permanent Campaign Quest Checklist (`wiki quests`)
-# ---------------------------------------------------------------------------
-
 _SPIRIT_BONUS_RE = re.compile(r"\+(\d+)\s+to\s+Spirit\b", re.IGNORECASE)
 
 
@@ -2342,10 +2326,6 @@ def inspect_quests(
         quests=entries,
     )
 
-
-# ---------------------------------------------------------------------------
-# W08c: Campaign -> Early Maps -> T15 -> Pinnacle Milestones (`wiki milestones`)
-# ---------------------------------------------------------------------------
 
 _MILESTONE_CHECKPOINTS: tuple[MilestoneCheckpoint, ...] = (
     MilestoneCheckpoint(

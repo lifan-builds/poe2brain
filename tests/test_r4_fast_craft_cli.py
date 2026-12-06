@@ -422,7 +422,6 @@ def test_fast_craft_output_guard_controls(
     assert env["truncated"] is True
     assert Path(env["full_output_path"]).is_file()
 
-    # --json-out
     out_file = tmp_path / "odds.json"
     rc3, out3, _ = _run_fast(
         [

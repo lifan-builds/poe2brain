@@ -315,7 +315,7 @@ def _fit_truncation_envelope(
     if fits:
         return envelope, encoded
 
-    # Stage 1: progressively shrink preview before dropping it.
+    # Progressively shrink preview before dropping it.
     for p_items, p_keys, p_sub, p_str in (
         (2, 6, 4, 80),
         (1, 3, 2, 48),
@@ -331,19 +331,17 @@ def _fit_truncation_envelope(
         if fits:
             return envelope, encoded
 
-    # Stage 2: drop preview.
     envelope.pop("preview", None)
     fits, encoded = _check(envelope)
     if fits:
         return envelope, encoded
 
-    # Stage 3: shorten hint.
     envelope["hint"] = short_hint
     fits, encoded = _check(envelope)
     if fits:
         return envelope, encoded
 
-    # Stage 4: compact schema_summary while keeping top keys.
+    # Compact schema_summary while keeping top keys.
     schema_items = list(schema.items())
     if len(schema_items) > 1:
         for cap in (8, 4, 2, 1):
@@ -356,7 +354,7 @@ def _fit_truncation_envelope(
             if fits:
                 return envelope, encoded
 
-    # Stage 5: drop hint, then retry full/trimmed schema_summary, then drop schema_summary.
+    # Drop hint, then retry full/trimmed schema_summary, then drop schema_summary.
     envelope.pop("hint", None)
     envelope["schema_summary"] = schema
     fits, encoded = _check(envelope)

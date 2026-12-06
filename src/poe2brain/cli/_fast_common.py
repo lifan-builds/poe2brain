@@ -9,11 +9,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from pathlib import Path
 
-# ---------------------------------------------------------------------------
 # Ultra-lean pure-stdlib fast-paths (<45ms wall clock!)
 # Top-level imports ONLY `os` and `sys` (already loaded by Python startup).
 # Zero typer/click/rich/pydantic/httpx/pathlib/re/socket/sqlite3 at import!
-# ---------------------------------------------------------------------------
 
 _LARGE_PAYLOAD_THRESHOLD_BYTES = 16_384
 _DEFAULT_LEAGUE_FALLBACK = "Forbidden Rites"
@@ -40,8 +38,6 @@ _LANGUAGE_ALIASES: dict[str, str] = {
     "zh_tw": "zh-TW",
     "zh-hant": "zh-TW",
 }
-
-
 
 
 def _truthy_env(name: str) -> bool:

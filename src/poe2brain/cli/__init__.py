@@ -12,7 +12,6 @@ if TYPE_CHECKING:
     from poe2brain.output_guard import OutputControls
 
 
-
 def _try_stdlib_fast_path(argv: list[str]) -> int | None:
     """Dispatch hot read-only CLI invocations in pure stdlib (<55ms); return None to fall back."""
     if not argv:
@@ -116,10 +115,8 @@ def _try_stdlib_fast_path(argv: list[str]) -> int | None:
     return None
 
 
-# ---------------------------------------------------------------------------
 # Lazy Typer CLI construction (loaded only when fast-path is not eligible
 # or when callers import `app` directly, e.g. via CliRunner)
-# ---------------------------------------------------------------------------
 
 
 def collect_engine_status() -> Any:

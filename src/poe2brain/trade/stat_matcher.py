@@ -283,7 +283,6 @@ NATURAL_QUERY_ALIASES: dict[str, list[tuple[str, str]]] = {
     "mana on kill": [("explicit", "Gain # Mana per enemy killed")],
     "life leech": [("explicit", "Leeches #% of Physical Damage as Life")],
     "mana leech": [("explicit", "Leeches #% of Physical Damage as Mana")],
-    # Skill levels
     "spell skills": [("explicit", "# to Level of all Spell Skills")],
     "level of all spell skills": [("explicit", "# to Level of all Spell Skills")],
     "法术技能等级": [("explicit", "# to Level of all Spell Skills")],

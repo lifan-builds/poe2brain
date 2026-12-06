@@ -461,11 +461,8 @@ ARCHETYPE_ALIASES: dict[str, tuple[str, ...]] = {
     "life_regen": ("life_regen", "life"),
 }
 
-# ---------------------------------------------------------------------------
-# Unified Curated Presets Across ALL Top Community PoE2 Regex Use Cases
-# ---------------------------------------------------------------------------
 REGEX_PRESETS: dict[str, RegexPresetSpec] = {
-    # === Equipment & Crafting Bases ===
+    # Equipment & Crafting Bases
     "boots_ms_30": RegexPresetSpec(
         name="boots_ms_30",
         domain="item",
@@ -522,7 +519,7 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         rarity=("rare",),
         must_match=("chaos resistance >= 20",),
     ),
-    # === Vendor Shopping (poe2.re/vendor top profiles) ===
+    # Vendor Shopping (poe2.re/vendor top profiles)
     "campaign_caster": RegexPresetSpec(
         name="campaign_caster",
         domain="vendor",
@@ -583,7 +580,7 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         min_ilvl=82,
         any_match=("to level of all", "to spirit", "movement speed >= 30"),
     ),
-    # === Waystones / Maps (Juicing & Filtering First!) ===
+    # Waystones / Maps (Juicing & Filtering First!)
     "t15_juiced": RegexPresetSpec(
         name="t15_juiced",
         domain="waystone",
@@ -630,7 +627,7 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         min_tier=15,
         unidentified=True,
     ),
-    # === Precursor Tablets (synced with tablet/data.py) ===
+    # Precursor Tablets (synced with tablet/data.py)
     "expedition_verisium": RegexPresetSpec(
         name="expedition_verisium",
         domain="tablet",
@@ -695,7 +692,7 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
             "around vaal beacons",
         ),
     ),
-    # === Trial of the Sekhemas Relics ===
+    # Trial of the Sekhemas Relics
     "sekhema_starter": RegexPresetSpec(
         name="sekhema_starter",
         domain="relic",
@@ -720,7 +717,7 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         description="Sekhema speed-run Relics: Move Speed, Additional Rooms, Merchant choices.",
         any_match=("movement speed", "additional rooms are revealed", "merchant has"),
     ),
-    # === Jewels & Time-Lost Jewels ===
+    # Jewels & Time-Lost Jewels
     "jewel_crit": RegexPresetSpec(
         name="jewel_crit",
         domain="jewel",
@@ -754,7 +751,7 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         base_names=("Time-Lost",),
         must_match=("notable passive skills in radius",),
     ),
-    # === Flasks, Charms & Gems ===
+    # Flasks, Charms & Gems
     "flask_instant_life": RegexPresetSpec(
         name="flask_instant_life",
         domain="flask",
@@ -782,7 +779,7 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         description="5-Socket (5-Link) Skill/Meta Gems.",
         min_sockets=5,
     ),
-    # === Expedition Remnants & Logbooks ===
+    # Expedition Remnants & Logbooks
     "expedition_logbook_farm": RegexPresetSpec(
         name="expedition_logbook_farm",
         domain="expedition",
@@ -885,9 +882,6 @@ PRESET_ALIASES: dict[str, str] = {
     "探险日志": "expedition_logbook_farm",
 }
 
-# ---------------------------------------------------------------------------
-# Bilingual EN/ZH + Slang Alias Tables for Natural Mod & Slot Resolution
-# ---------------------------------------------------------------------------
 MOD_QUERY_ALIASES: dict[str, str] = {
     # English shorthands
     "ms": "increased movement speed",

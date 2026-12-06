@@ -37,11 +37,6 @@ def _invoke_typer(argv: list[str]) -> tuple[int, str]:
     return res.exit_code, res.stdout
 
 
-# ---------------------------------------------------------------------------
-# W03a: Craft of Exile Interactive Mod Pool Table (`list_mod_pool` & `craft mods`)
-# ---------------------------------------------------------------------------
-
-
 def test_w03a_list_mod_pool_zealot_bow_and_prismatic_ring_exact_counts() -> None:
     """`list_mod_pool` exposes full grouped prefix/suffix tables matching SQLite ground truth."""
     bow = list_mod_pool("Zealot Bow", 82)
@@ -190,11 +185,6 @@ def test_w03a_fast_craft_mods_zero_pydantic_and_exact_typer_parity(
     assert res["tiers"] == 140
 
 
-# ---------------------------------------------------------------------------
-# W03b: Mod-Blocking Math (`--block` on `craft odds`, `craft plan`, `plan-v2`)
-# ---------------------------------------------------------------------------
-
-
 def test_w03b_mod_blocking_math_exact_weights_and_gain_pct(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -313,11 +303,6 @@ def test_w03b_mod_blocking_in_craft_plan_and_plan_v2() -> None:
                 blocked_mods=["Chaos Resistance"],
                 n_sims=200,
             )
-
-
-# ---------------------------------------------------------------------------
-# W03c: 63/80/90% Confidence Tries, 50/50 Side Split & Monte Carlo Emulator
-# ---------------------------------------------------------------------------
 
 
 def test_w03c_confidence_interval_tries_exact_coe_formulas() -> None:

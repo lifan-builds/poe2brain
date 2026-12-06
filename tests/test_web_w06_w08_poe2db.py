@@ -29,11 +29,6 @@ def _invoke_json(*args: str) -> dict:
     return json.loads(res.stdout)
 
 
-# ---------------------------------------------------------------------------
-# W06b: Unique Variant: Pre 0.2.0 Corruption Fix + Drop Source + Boss Tables
-# ---------------------------------------------------------------------------
-
-
 def test_sqlite_uniques_have_zero_variant_header_corruption() -> None:
     con = sqlite3.connect(get_gamedata_db_path())
     try:
@@ -138,11 +133,6 @@ def test_wiki_boss_complete_pinnacle_drop_tables() -> None:
     assert "Last Flame" in (zarokh_drops["Temporalis"]["special_condition"] or "")
 
 
-# ---------------------------------------------------------------------------
-# W06a: Forward + Order-Sensitive Reverse `poe2 wiki anoint`
-# ---------------------------------------------------------------------------
-
-
 def test_wiki_anoint_forward_and_order_sensitive_reverse() -> None:
     fwd = _invoke_json("wiki", "anoint", "Marked for Sickness", "--offline-prices")
     assert fwd["mode"] == "forward"
@@ -195,11 +185,6 @@ def test_wiki_anoint_forward_and_order_sensitive_reverse() -> None:
     assert rev3["matches"][0]["notable_name"] == "Marked for Sickness"
 
 
-# ---------------------------------------------------------------------------
-# W06d: Breach Catalysts (`poe2 wiki catalysts`)
-# ---------------------------------------------------------------------------
-
-
 def test_wiki_catalysts_catalog_and_filters() -> None:
     full = _invoke_json("wiki", "catalysts")
     assert full["total_catalysts"] >= 24
@@ -225,11 +210,6 @@ def test_wiki_catalysts_catalog_and_filters() -> None:
     jewellery_only = _invoke_json("wiki", "catalysts", "--target", "jewellery")
     assert jewellery_only["count"] >= 12
     assert all(not c["is_refined_jewel_catalyst"] for c in jewellery_only["catalysts"])
-
-
-# ---------------------------------------------------------------------------
-# W06c & W08a: Gem Unlock Reqs, Per-Level Scaling & Active/Support Dedup
-# ---------------------------------------------------------------------------
 
 
 def test_wiki_gem_unlocks_scaling_and_deduplication() -> None:
@@ -268,11 +248,6 @@ def test_wiki_gem_unlocks_scaling_and_deduplication() -> None:
     assert pierce["gem_kind"] == "support"
     assert pierce["support_tier"] == 1
     assert pierce["tier_variants"] == ["Pierce I", "Pierce II", "Pierce III"]
-
-
-# ---------------------------------------------------------------------------
-# W06e & W08b/c: 29-Row Quest Checklist, Progression Milestones & Relic CLI
-# ---------------------------------------------------------------------------
 
 
 def test_wiki_quests_29_rows_and_filters() -> None:

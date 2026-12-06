@@ -38,7 +38,6 @@ _COLD_IMPORT_LEAF_FIRST = (
     "poe2brain.crafting.profit_pricing",
     "poe2brain.crafting.profit",
     "poe2brain.crafting",
-    # Filters
     "poe2brain.filters.sections",
     "poe2brain.filters.coop",
     "poe2brain.filters.theme_presets",
@@ -67,7 +66,6 @@ _COLD_IMPORT_LEAF_FIRST = (
     "poe2brain.knowledge.tablet",
     "poe2brain.knowledge",
     "poe2brain.i18n",
-    # Ninja
     "poe2brain.ninja.fetchers",
     "poe2brain.ninja.scoring",
     "poe2brain.ninja.service",
@@ -82,7 +80,6 @@ _COLD_IMPORT_LEAF_FIRST = (
     "poe2brain.pob.fix_gaps.parsers",
     "poe2brain.pob.fix_gaps.stages",
     "poe2brain.pob.service",
-    # Trade
     "poe2brain.trade.arbitrage_orderbook",
     "poe2brain.trade.arbitrage_recipes",
     "poe2brain.trade.arbitrage",

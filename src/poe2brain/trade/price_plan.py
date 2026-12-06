@@ -734,7 +734,7 @@ def build_price_check_plan(
             )
 
         base_dps_factor = max(0.85, min(0.95, float(roll_tolerance)))
-        # Step 1: DPS anchor (>=90%) + high-value non-local stats (+Skills, Crit, Extra Arrow)
+        # DPS anchor (>=90%) + high-value non-local stats (+Skills, Crit, Extra Arrow)
         _add_weapon_step(
             "weapon_dps_core",
             non_local_high[:3] if non_local_high else non_local_mods[:2],
@@ -743,7 +743,7 @@ def build_price_check_plan(
             include_secondary_dps=True,
             drop_sockets=False,
         )
-        # Step 2: DPS anchor (>=90%) + top 2 non-local drivers (relaxed roll tolerance)
+        # DPS anchor (>=90%) + top 2 non-local drivers (relaxed roll tolerance)
         if len(non_local_high) >= 2:
             _add_weapon_step(
                 "weapon_dps_relaxed",
@@ -753,7 +753,7 @@ def build_price_check_plan(
                 include_secondary_dps=False,
                 drop_sockets=False,
             )
-        # Step 3: DPS anchor (>=90%) + top 1 non-local driver (+Skills / Crit / Arrow)
+        # DPS anchor (>=90%) + top 1 non-local driver (+Skills / Crit / Arrow)
         if non_local_mods:
             _add_weapon_step(
                 "weapon_dps_synergy",
@@ -763,7 +763,7 @@ def build_price_check_plan(
                 include_secondary_dps=False,
                 drop_sockets=True,
             )
-        # Step 4: DPS floor (>=85%) — NEVER drop DPS anchor to price as 5-Ex junk base!
+        # DPS floor (>=85%) — NEVER drop DPS anchor to price as 5-Ex junk base!
         _add_weapon_step(
             "weapon_dps_floor",
             [],

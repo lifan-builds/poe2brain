@@ -181,11 +181,6 @@ Item Level: 82
 """
 
 
-# ---------------------------------------------------------------------------
-# W04a/b/c: Standard Ctrl+C Mod Tier, Roll Percentile, Open Affixes & Verdict
-# ---------------------------------------------------------------------------
-
-
 def test_w04_standard_ctrl_c_enrichment_bow_gloves_rings() -> None:
     bow = parse_clipboard_item(BOW_481_DPS)
     assert bow.physical_dps == 363.6
@@ -277,11 +272,6 @@ def test_w04_standard_ctrl_c_enrichment_bow_gloves_rings() -> None:
         )
 
 
-# ---------------------------------------------------------------------------
-# W04d: Weapon DPS Price Check Anchoring
-# ---------------------------------------------------------------------------
-
-
 def test_w04d_weapon_dps_anchoring_never_drops_dps_floor() -> None:
     bow = parse_clipboard_item(BOW_481_DPS)
     plan = build_price_check_plan(bow)
@@ -324,11 +314,6 @@ Adds 30 to 50 Physical Damage
     eq_m0 = mace_plan.steps[0].payload["query"]["filters"]["equipment_filters"]["filters"]
     assert eq_m0["pdps"]["min"] == pytest.approx(440.0 * 0.9, abs=0.2)
     assert any("Melee Skills" in lbl for lbl in mace_plan.steps[0].matched_filters)
-
-
-# ---------------------------------------------------------------------------
-# W05a/b: trade link Shorthands + Weighted Sum Helper
-# ---------------------------------------------------------------------------
 
 
 def test_w05a_trade_link_shorthands_and_want_alias() -> None:
@@ -440,11 +425,6 @@ def test_w05b_build_weighted_sum_trade_query_helper() -> None:
     decoded = json.loads(parse_qs(urlparse(out["trade_url"]).query)["q"][0])
     assert decoded["query"]["stats"][0]["type"] == "weight"
     assert decoded["sort"] == {"price": "asc"}
-
-
-# ---------------------------------------------------------------------------
-# W11a: Precursor Tablet Matching & Bidirectional Distilled <-> Liquid Aliasing
-# ---------------------------------------------------------------------------
 
 
 def _mk_entry(
@@ -582,11 +562,6 @@ def test_w11a_tablet_mismatch_and_distilled_liquid_aliases() -> None:
         assert econ.get_price("Recombinator") is None
     finally:
         econ.close()
-
-
-# ---------------------------------------------------------------------------
-# W09c: Boss Entry Costs (Zarokh & Trialmaster) + Drop-Weighted EV
-# ---------------------------------------------------------------------------
 
 
 def test_w09c_boss_entry_costs_and_drop_weighted_ev() -> None:

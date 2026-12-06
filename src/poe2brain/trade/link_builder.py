@@ -1142,7 +1142,7 @@ def build_trade_link(
             f"Invalid status {status!r}; expected one of {sorted(VALID_STATUS_OPTIONS)}"
         )
 
-    # --- Bulk Currency Exchange Mode ---
+    # Bulk Currency Exchange Mode
     if exchange_want is not None or exchange_have is not None:
         if not exchange_want or not exchange_have:
             raise ValueError(
@@ -1239,7 +1239,7 @@ def build_trade_link(
             cn_filter_guide=cn_guide,
         )
 
-    # --- Apply Preset (Composable with Caller Overrides) ---
+    # Apply Preset (Composable with Caller Overrides)
     resolved_preset_name: str | None = None
     preset_stats: list[Any] = []
     preset_any_stats: list[Any] = []
@@ -1307,7 +1307,6 @@ def build_trade_link(
     _set_range(filters_block, "type_filters", "ilvl", min_ilvl, max_ilvl)
     _set_range(filters_block, "type_filters", "quality", min_quality, max_quality)
 
-    # Equipment filters
     _set_range(filters_block, "equipment_filters", "dps", min_dps, max_dps)
     _set_range(filters_block, "equipment_filters", "pdps", min_pdps, None)
     _set_range(filters_block, "equipment_filters", "edps", min_edps, None)
@@ -1418,7 +1417,7 @@ def build_trade_link(
             "input": seller_account.strip()
         }
 
-    # --- Stat Groups Construction ---
+    # Stat Groups Construction
     and_filters: list[dict[str, Any]] = []
     auto_count_groups: list[dict[str, Any]] = []
     explicit_groups: list[dict[str, Any]] = []
