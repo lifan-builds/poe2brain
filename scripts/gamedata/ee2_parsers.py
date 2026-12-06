@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from poe2brain.config import USER_AGENT
-from poe2brain.crafting.mechanics import parse_omen_rule
+from poe2brain.crafting.mechanics import parse_currency_text, parse_omen_rule
 
 REPOE_BASE_URL = "https://repoe-fork.github.io/poe2"
 EE2_RAW_BASE_URL = (
@@ -1182,6 +1182,11 @@ def build_crafting_lever_rows(
             applies_to = "normal|magic|rare|unique"
         elif any(x in name for x in ("Shard", "Splinter", "Fragment", "Key", "Simulacrum")):
             continue
+
+        if not target_classes:
+            currency_rule = parse_currency_text(cat, applies_to, desc)
+            if currency_rule is not None:
+                target_classes = list(currency_rule.item_classes)
 
         lever_id = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
         seen_lever_names.add(name)

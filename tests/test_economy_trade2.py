@@ -1744,3 +1744,30 @@ def test_monkeypatch_compatibility_on_economy_module_and_service(
         )
         assert econ._ensure_snapshot("Forbidden Rites", force_refresh=True) is sentinel_snap
     http.close()
+
+
+def test_fuzzy_price_lookup_tolerates_typos_but_never_swaps_items(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from poe2brain.models.trade import CurrencyQuote
+
+    def _entry(entry_id: str, name: str, exalted: float) -> SimpleNamespace:
+        quote = CurrencyQuote(id=entry_id, name=name, category="abyss", exalted=exalted)
+        return SimpleNamespace(
+            id=entry_id, name=name, category="abyss", base_type=None, quote=quote, volume_divine=1.0
+        )
+
+    snap = SimpleNamespace(
+        entries_by_id={
+            "preserved-rib": _entry("preserved-rib", "Preserved Rib", 10.0),
+            "exalted": _entry("exalted", "Exalted Orb", 1.0),
+        }
+    )
+    econ = EconomyService(cache_dir=tmp_path)
+    econ._ensure_snapshot = lambda *_a, **_k: snap  # type: ignore[method-assign]
+    try:
+        assert econ.search_prices("Preserved Vertebrae", "Forbidden Rites", category="abyss") == []
+        typo = econ.search_prices("Exalted Ord", "Forbidden Rites", category="abyss")
+        assert typo and typo[0].id == "exalted"
+    finally:
+        econ.close()

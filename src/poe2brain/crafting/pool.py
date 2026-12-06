@@ -19,6 +19,13 @@ from poe2brain.crafting.mechanics import (
     parse_omen_rule,
 )
 from poe2brain.crafting.mechanics import OperatorKind as OperatorKind
+from poe2brain.crafting.odds import (
+    SideStats,
+    family_side_stats,
+    multi_draw_hit_prob,
+    single_draw_hit_prob,
+    three_choice_unveil_prob,
+)
 from poe2brain.crafting.odds import compute_confidence_tries as compute_confidence_tries
 from poe2brain.crafting.odds import simulate_odds_trials as simulate_odds_trials
 from poe2brain.crafting.pool_catalog import (
@@ -168,39 +175,10 @@ def _single_draw_hit_prob(
     *,
     side_split: bool = False,
 ) -> float:
-    """Single-draw hit probability under combined pool or 50/50 prefix/suffix side split."""
-    if not eligible:
-        return 0.0
-    if not side_split:
-        tot_w = sum(w for _, w in eligible if w > 0)
-        if tot_w <= 0:
-            return 0.0
-        hit_w = sum(w for m, w in eligible if w > 0 and m.mod_id in target_mod_ids)
-        return hit_w / tot_w
-
-    w_p = 0
-    h_p = 0
-    w_s = 0
-    h_s = 0
-    for m, w in eligible:
-        if w <= 0:
-            continue
-        is_hit = m.mod_id in target_mod_ids
-        if m.affix_side == AffixSide.PREFIX:
-            w_p += w
-            if is_hit:
-                h_p += w
-        elif m.affix_side == AffixSide.SUFFIX:
-            w_s += w
-            if is_hit:
-                h_s += w
-    if w_p > 0 and w_s > 0:
-        return 0.5 * (h_p / w_p) + 0.5 * (h_s / w_s)
-    if w_p > 0:
-        return h_p / w_p
-    if w_s > 0:
-        return h_s / w_s
-    return 0.0
+    return single_draw_hit_prob(
+        ((m.affix_side, w, m.mod_id in target_mod_ids) for m, w in eligible),
+        side_split=side_split,
+    )
 
 
 def exact_three_choice_unveil_prob(
@@ -208,51 +186,7 @@ def exact_three_choice_unveil_prob(
     target_mod_ids: set[str],
 ) -> float:
     """Exact probability that >=1 of 3 without-replacement weighted draws hits `target_mod_ids`."""
-    total_w = 0
-    hit_w = 0
-    n_miss = 0
-    miss_counts: dict[int, int] = {}
-    for m, w in eligible:
-        if w <= 0:
-            continue
-        total_w += w
-        if m.mod_id in target_mod_ids:
-            hit_w += w
-        else:
-            n_miss += 1
-            miss_counts[w] = miss_counts.get(w, 0) + 1
-    if total_w <= 0 or hit_w <= 0:
-        return 0.0
-    if n_miss < 3:
-        return 1.0
-
-    miss_w_sum = total_w - hit_w
-    weight_counts = list(miss_counts.items())
-    n_g = len(weight_counts)
-    p_all_three_miss = 0.0
-    for i in range(n_g):
-        wi, ci = weight_counts[i]
-        rem1 = total_w - wi
-        if rem1 <= 0:
-            continue
-        p1 = (ci * wi) / total_w
-        inner = 0.0
-        if ci >= 2:
-            rem2 = rem1 - wi
-            rem_miss_w = miss_w_sum - 2 * wi
-            if rem2 > 0 and rem_miss_w > 0:
-                inner += (((ci - 1) * wi) / rem1) * (rem_miss_w / rem2)
-        for j in range(n_g):
-            if i == j:
-                continue
-            wj, cj = weight_counts[j]
-            rem2 = rem1 - wj
-            rem_miss_w = miss_w_sum - wi - wj
-            if rem2 > 0 and rem_miss_w > 0:
-                inner += ((cj * wj) / rem1) * (rem_miss_w / rem2)
-        p_all_three_miss += p1 * inner
-
-    return max(0.0, min(1.0, 1.0 - p_all_three_miss))
+    return three_choice_unveil_prob((w, m.mod_id in target_mod_ids) for m, w in eligible)
 
 
 def _exact_k_family_draw_hit_prob(
@@ -705,64 +639,13 @@ class ActionTransitionKernel:
         if tw <= 0 or hw <= 0:
             return 0.0, tw, hw, mt
 
-        def _side_stats(pool: list[tuple[ModEntry, int]]) -> tuple[float, float, float, float]:
-            f_tot: dict[str, int] = {}
-            f_hit: dict[str, int] = {}
-            for m, w in pool:
-                if w <= 0:
-                    continue
-                f_tot[m.family_id] = f_tot.get(m.family_id, 0) + w
-                if m.mod_id in target_mod_ids:
-                    f_hit[m.family_id] = f_hit.get(m.family_id, 0) + w
-            w_sum = float(sum(f_tot.values()))
-            m_sum = float(sum(f_tot[f] - f_hit.get(f, 0) for f in f_tot))
-            if m_sum <= 0.0:
-                return w_sum, 0.0, 0.0, 0.0
-            # Size-biased expected total & miss family weight removed upon drawing a miss
-            e_w_rem = sum((f_tot[f] - f_hit.get(f, 0)) * f_tot[f] for f in f_tot) / m_sum
-            e_m_rem = sum((f_tot[f] - f_hit.get(f, 0)) ** 2 for f in f_tot) / m_sum
-            return w_sum, m_sum, e_w_rem, e_m_rem
+        def _stats(pool: list[tuple[ModEntry, int]]) -> SideStats:
+            return family_side_stats((m.family_id, w, m.mod_id in target_mod_ids) for m, w in pool)
 
-        w_p, m_p, ew_p, em_p = _side_stats(elig_p)
-        w_s, m_s, ew_s, em_s = _side_stats(elig_s)
-
-        dp: dict[tuple[int, int], float] = {(0, 0): 1.0}
-        n_draws = min(n_mods, max_p + max_s)
-        for _ in range(n_draws):
-            nxt_dp: dict[tuple[int, int], float] = {}
-            for (pu, su), prob_miss_so_far in dp.items():
-                if prob_miss_so_far <= 0.0:
-                    continue
-                rem_wp = max(0.0, w_p - pu * ew_p) if pu < max_p else 0.0
-                rem_mp = max(0.0, min(rem_wp, m_p - pu * em_p)) if pu < max_p else 0.0
-                rem_ws = max(0.0, w_s - su * ew_s) if su < max_s else 0.0
-                rem_ms = max(0.0, min(rem_ws, m_s - su * em_s)) if su < max_s else 0.0
-                denom = rem_wp + rem_ws
-                if denom <= 0.0:
-                    nxt_dp[(pu, su)] = nxt_dp.get((pu, su), 0.0) + prob_miss_so_far
-                    continue
-                if side_split and rem_wp > 0.0 and rem_ws > 0.0:
-                    if rem_mp > 0.0:
-                        nxt_dp[(pu + 1, su)] = nxt_dp.get(
-                            (pu + 1, su), 0.0
-                        ) + prob_miss_so_far * 0.5 * (rem_mp / rem_wp)
-                    if rem_ms > 0.0:
-                        nxt_dp[(pu, su + 1)] = nxt_dp.get(
-                            (pu, su + 1), 0.0
-                        ) + prob_miss_so_far * 0.5 * (rem_ms / rem_ws)
-                else:
-                    if rem_mp > 0.0:
-                        nxt_dp[(pu + 1, su)] = nxt_dp.get(
-                            (pu + 1, su), 0.0
-                        ) + prob_miss_so_far * (rem_mp / denom)
-                    if rem_ms > 0.0:
-                        nxt_dp[(pu, su + 1)] = nxt_dp.get(
-                            (pu, su + 1), 0.0
-                        ) + prob_miss_so_far * (rem_ms / denom)
-            dp = nxt_dp
-
-        p_all_miss = sum(dp.values())
-        return max(0.0, min(1.0, 1.0 - p_all_miss)), tw, hw, mt
+        prob = multi_draw_hit_prob(
+            _stats(elig_p), _stats(elig_s), max_p, max_s, n_mods, side_split=side_split
+        )
+        return prob, tw, hw, mt
 
     def evaluate_action(
         self,

@@ -228,9 +228,10 @@ _KEYWORD_ITEM_CLASS_FALLBACKS: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 
-def _fallback_base_for_slot(
+def _infer_base_from_item_class(
     raw_eq: Mapping[str, Any], raw_base_zh: str, catalog: LocaleCatalog
-) -> str:
+) -> str | None:
+    """Pick the class-default base when the zh base name is unknown but its class is evident."""
     prop_txt = " ".join(
         strip_inline_markup(str(p.get("name") or ""))
         for p in (raw_eq.get("properties") or [])
@@ -243,14 +244,13 @@ def _fallback_base_for_slot(
                 return base
     inv = str(raw_eq.get("inventoryId") or "")
     item_class = _SLOT_ITEM_CLASS_FALLBACKS.get(inv, "")
-    if item_class and (base := catalog.default_base_by_class.get(item_class)):
-        return base
-    return catalog.default_base_by_class.get("Ring", "Gold Ring")
+    return catalog.default_base_by_class.get(item_class) if item_class else None
 
 
 def _resolve_equipment_identity(
     raw_eq: Mapping[str, Any],
     catalog: LocaleCatalog,
+    base_gaps: list[str] | None = None,
 ) -> tuple[str, str, str]:
     """Return `(rarity_upper, english_or_display_title, canonical_english_base)`."""
     raw_name_zh = strip_inline_markup(str(raw_eq.get("name") or "")).strip()
@@ -278,7 +278,11 @@ def _resolve_equipment_identity(
 
     base_en = resolve_entity(raw_base_zh, category="base_item", icon_url=icon_url, ilvl=ilvl)
     if not base_en:
-        base_en = _fallback_base_for_slot(raw_eq, raw_base_zh, catalog)
+        inferred = _infer_base_from_item_class(raw_eq, raw_base_zh, catalog)
+        if base_gaps is not None:
+            gap = f"→{inferred}（按类别近似）" if inferred else "（无法识别）"
+            base_gaps.append(raw_base_zh + gap)
+        base_en = inferred or raw_base_zh
 
     if is_unique:
         rarity = "UNIQUE"
@@ -722,6 +726,7 @@ def wegame_bundle_to_pob2_xml(
     shared_spirit = 0
     granted_skill_sources: dict[str, list[tuple[int, str, str, int | None]]] = {}
 
+    base_gaps: list[str] = []
     raw_equips = (bundle.get("equipments") or {}).get("equipments") or []
     for raw_eq in raw_equips:
         if not isinstance(raw_eq, Mapping):
@@ -740,7 +745,7 @@ def wegame_bundle_to_pob2_xml(
                 slot_bindings.append(("Chakra", cid))
             continue
 
-        rarity, title, base_en = _resolve_equipment_identity(raw_eq, catalog)
+        rarity, title, base_en = _resolve_equipment_identity(raw_eq, catalog, base_gaps)
 
         slot_name: str | None = None
         if inv_id == "Flask":
@@ -813,7 +818,7 @@ def wegame_bundle_to_pob2_xml(
                 continue
             if _is_socketed_jewel(si):
                 eq_jewel_idx += 1
-                j_rar, j_title, j_base = _resolve_equipment_identity(si, catalog)
+                j_rar, j_title, j_base = _resolve_equipment_identity(si, catalog, base_gaps)
                 j_imp = _extract_mod_lines(si.get("implicitMods"))
                 j_exp = _extract_mod_lines(si.get("explicitMods"))
                 j_lines = [
@@ -1228,6 +1233,10 @@ def wegame_bundle_to_pob2_xml(
             "已直接从 WeGame 公开角色分享读取装备、天赋、珠宝与技能。"
             "游戏公开接口不返回持续精魂技能的右键开关状态，默认全部开启；若未保留精魂为负，请关闭备用的持续增益。"
         )
+        if base_gaps:
+            notes.append(
+                "以下装备底材未能精确匹配，基底隐式词缀可能不准确：" + "、".join(base_gaps)
+            )
     return "\n".join(xml_lines), char_name
 
 

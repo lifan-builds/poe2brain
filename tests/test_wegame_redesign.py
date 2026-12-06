@@ -141,3 +141,19 @@ def test_wegame_uses_passive_tree_metadata_sqlite_dds_and_jewel_radii() -> None:
     assert "Radius: Small" in xml_str
     assert "Undying Hate" in xml_str
     assert "Radius: Very Large" in xml_str
+
+
+def test_wegame_unknown_base_is_reported_instead_of_silently_guessed() -> None:
+    from poe2brain.pob.wegame import _resolve_equipment_identity
+
+    catalog = get_locale_catalog()
+    gaps: list[str] = []
+    _, _, ring_base = _resolve_equipment_identity(
+        {"inventoryId": "Ring", "baseType": "未知测试戒指", "frameType": 2}, catalog, gaps
+    )
+    _, _, weapon_base = _resolve_equipment_identity(
+        {"inventoryId": "Weapon", "baseType": "未知测试物品", "frameType": 2}, catalog, gaps
+    )
+    assert ring_base == catalog.default_base_by_class["Ring"]
+    assert weapon_base == "未知测试物品"
+    assert gaps == [f"未知测试戒指→{ring_base}（按类别近似）", "未知测试物品（无法识别）"]

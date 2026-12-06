@@ -402,7 +402,13 @@ class EconomyService:
                         difflib.SequenceMatcher(None, query_slug, name_slug).ratio(),
                         difflib.SequenceMatcher(None, query_slug, id_slug).ratio(),
                     )
-                    if ratio >= 0.74:
+                    # Typo tolerance only: every query word must resemble some name word, so
+                    # "Preserved Vertebrae" never resolves to a different item like "Preserved Rib".
+                    if ratio >= 0.74 and all(
+                        max(difflib.SequenceMatcher(None, qt, nt).ratio() for nt in name_tokens)
+                        >= 0.6
+                        for qt in query_tokens
+                    ):
                         score = ratio * 0.78
 
             if score > 0 and wants_tablet and entry.category == "precursortablets":

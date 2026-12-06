@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from poe2brain.config import get_gamedata_db_path
-from poe2brain.crafting.mechanics import LEVER_ALIASES, parse_currency_text
+from poe2brain.crafting.mechanics import LEVER_ALIASES
 from poe2brain.models.common import AffixSide
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
 
@@ -390,20 +390,13 @@ class PoolCatalog:
         for r in rows:
             side_raw = r["omen_side_constraint"]
             side = AffixSide(side_raw) if side_raw in ("prefix", "suffix") else None
-            target_classes = tuple(json.loads(r["target_classes_json"]))
-            if not target_classes:
-                rule = parse_currency_text(
-                    r["category"], r["applies_to_rarities"], r["description"]
-                )
-                if rule is not None:
-                    target_classes = rule.item_classes
             entry = LeverEntry(
                 lever_id=r["lever_id"],
                 name=r["name"],
                 category=r["category"],
                 is_active_drop_in_patch=bool(r["is_active_drop_in_patch"]),
                 applies_to_rarities=r["applies_to_rarities"],
-                target_classes=target_classes,
+                target_classes=tuple(json.loads(r["target_classes_json"])),
                 max_item_level=r["max_item_level"],
                 min_mod_level_floor=r["min_mod_level_floor"],
                 omen_side_constraint=side,
