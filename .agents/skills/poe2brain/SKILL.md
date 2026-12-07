@@ -4,6 +4,7 @@ description: >-
   Path of Exile 2 (PoE2) engine: synced SQLite gamedata,
   poe.ninja builds, headless PoB2 audits/solvers, trade2 pricing, Alva arbitrage,
   crafting EV, Tablets/Relics, and validated .filter studio.
+license: MIT
 ---
 
 # poe2brain
@@ -22,3 +23,5 @@ Use `poe2brain` (`poe2 ... --json` CLI or 1:1 `poe2_*` MCP) as the sole PoE2 sou
 - **Trade, Budget Plans, Alva Arb, Tablets & Relics:** [trade-economy.md](references/trade-economy.md)
 - **Crafting Playbook, Next-Step & Profit:** [crafting-playbook.md](references/crafting-playbook.md)
 - **poe.ninja Search & Loot Filter Studio:** [filters-and-ninja.md](references/filters-and-ninja.md)
+
+_License: This skill directory is MIT-licensed ([LICENSE](LICENSE)); the core `poe2brain` engine remains `GPL-3.0-only`._

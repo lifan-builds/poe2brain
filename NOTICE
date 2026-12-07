@@ -1,0 +1,31 @@
+poe2brain
+Copyright (C) 2026 lifan-builds and contributors
+https://github.com/lifan-builds/poe2brain
+
+This repository contains:
+
+1. Core Engine, CLI, MCP Server, Synced Gamedata Pipeline, Benchmarks, and Scripts
+   (src/, scripts/, data/, benchmarks/):
+   Licensed under the GNU General Public License, Version 3 only
+   (SPDX-License-Identifier: GPL-3.0-only), with Section 7 attribution, origin,
+   and non-endorsement terms specified in ATTRIBUTION.md.
+
+   REQUIRED ATTRIBUTION NOTICE (GPL-3.0 Section 7(b)):
+   "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain)"
+
+2. Agent Skill Specification (.agents/skills/poe2brain/):
+   Licensed under the MIT License (see .agents/skills/poe2brain/LICENSE).
+   The core poe2brain engine referenced by the skill remains licensed under
+   GPL-3.0-only.
+
+3. Trademarks & Hosted Service Boundary:
+   "poe2brain", "lifan-builds", and the poe2brain emblem/logos are trademarks of
+   lifan-builds (see TRADEMARKS.md). The hosted web application, proprietary UI,
+   artwork, and cloud workbench operated at https://poe2brain.clifan.com (and
+   https://cn.poe2brain.clifan.com) are proprietary services operated by
+   lifan-builds and are not licensed under GPL-3.0-only or MIT.
+
+4. Third-Party Game Intellectual Property:
+   Path of Exile 2 is a trademark of Grinding Gear Games. poe2brain is an
+   independent, out-of-game tool and is not affiliated with or endorsed by
+   Grinding Gear Games.

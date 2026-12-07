@@ -9,7 +9,7 @@ description = "Agent-native Path of Exile 2 intelligence engine: synced PoE2 gam
 authors = [{ name = "lifan-builds" }]
 readme = "README.md"
 license = "GPL-3.0-only"
-license-files = ["LICENSE", "ATTRIBUTION.md"]
+license-files = ["LICENSE", "ATTRIBUTION.md", "TRADEMARKS.md", "NOTICE"]
 requires-python = ">=3.12"
 keywords = [
     "path-of-exile-2",

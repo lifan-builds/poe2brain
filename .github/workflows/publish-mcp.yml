@@ -1,0 +1,55 @@
+name: publish-mcp
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.21
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          ver="${MCP_PUBLISHER_VERSION#v}"
+          checksums="registry_${ver}_checksums.txt"
+          curl --fail --location --silent --show-error -O "${base_url}/${archive}"
+          curl --fail --location --silent --show-error -O "${base_url}/${checksums}"
+          grep -E "[[:space:]]${archive}$" "${checksums}" | sha256sum --check
+          tar -xzf "${archive}"
+
+      - name: Validate server.json
+        run: ./mcp-publisher validate
+
+      - name: Login to Official MCP Registry via GitHub OIDC
+        run: ./mcp-publisher login github-oidc
+
+      - name: Wait for PyPI release availability
+        run: |
+          set -euo pipefail
+          ver=$(python3 -c 'import json; print(json.load(open("server.json"))["version"])')
+          for _ in $(seq 1 60); do
+            if curl --fail --silent --head "https://pypi.org/pypi/poe2brain/${ver}/json" >/dev/null; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Timed out waiting for poe2brain==${ver} on PyPI" >&2
+          exit 1
+
+      - name: Publish server.json to Official MCP Registry
+        run: ./mcp-publisher publish
