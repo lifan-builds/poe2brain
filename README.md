@@ -382,3 +382,5 @@ Open source under [GPL-3.0-only](https://github.com/lifan-builds/poe2brain/blob/
 > Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain)
 
 Copyright © 2026 [lifan-builds](https://github.com/lifan-builds). Pull requests are welcome under [CONTRIBUTING.md](https://github.com/lifan-builds/poe2brain/blob/main/CONTRIBUTING.md) with a one-time [CLA](https://github.com/lifan-builds/poe2brain/blob/main/CLA.md). For licensing outside GPL, open an issue.
+
+<!-- mcp-name: io.github.lifan-builds/poe2brain -->

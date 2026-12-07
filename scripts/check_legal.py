@@ -75,6 +75,9 @@ def main() -> int:
             )
         if server.get("name") != "io.github.lifan-builds/poe2brain":
             errors.append(f"Unexpected server.json name: {server.get('name')!r}")
+        marker = f"mcp-name: {server['name']}"
+        if marker not in (REPO_ROOT / "README.md").read_text(encoding="utf-8"):
+            errors.append(f"README.md missing {marker!r}")
 
     tracked_src = _tracked_source_py_files()
     if not tracked_src:
