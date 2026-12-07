@@ -80,27 +80,6 @@ def simulate_odds_trials(
             "sim_p80_cost_ex": c1,
         }
 
-    from poe2brain.crafting._linalg import native_simulate_odds_trials
-
-    native_res = native_simulate_odds_trials(p, n_trials, seed)
-    if native_res is not None:
-        mean_tries_raw, p50, p80, p90 = native_res
-        return {
-            "sim_trials": n_trials,
-            "sim_mean_tries": round(mean_tries_raw, 3),
-            "sim_p50_tries": p50,
-            "sim_p80_tries": p80,
-            "sim_p90_tries": p90,
-            "sim_mean_cost_ex": (
-                round(step_cost_exalted * mean_tries_raw, 3)
-                if step_cost_exalted is not None
-                else None
-            ),
-            "sim_p80_cost_ex": (
-                round(step_cost_exalted * p80, 3) if step_cost_exalted is not None else None
-            ),
-        }
-
     rng = random.Random(seed)
     log_q = math.log1p(-p)
     samples: list[int] = []
