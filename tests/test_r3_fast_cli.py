@@ -430,6 +430,8 @@ def test_real_daemon_fast_pob_stats_parity_and_compact(tmp_path: Path) -> None:
         "POE2BRAIN_CACHE_DIR": str(cache_dir),
         "POE2BRAIN_POB2_DIR": str(get_pob2_paths().root_dir),
         "POE2BRAIN_NO_UPDATE_CHECK": "1",
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
     }
 
     try:

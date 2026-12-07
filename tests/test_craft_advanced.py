@@ -2,6 +2,7 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -471,7 +472,7 @@ def test_bellman_mdp_bow_cases_unified_craft_next_and_essence_warning(
     import time
 
     # 1. Gemini Bow Cold + T3 Crit: exact Bellman rolls T1 Cold first then finishes via
-    # Greater Essence of Seeking at p=1.0 (~20.88 Ex, p50 ~15.6 Ex, NOT 41,058+ Ex!) in <50ms.
+    # Greater Essence of Seeking at p=1.0 (~20.88 Ex, p50 ~15.6 Ex, NOT 41,058+ Ex!).
     engine.get_mod_tiers("Bows")
     elapsed_ms = float("inf")
     for _ in range(3):
@@ -486,7 +487,10 @@ def test_bellman_mdp_bow_cases_unified_craft_next_and_essence_warning(
         elapsed_ms = min(elapsed_ms, (time.perf_counter() - t0) * 1000.0)
     assert bow_plan.expected_cost_exalted < 30.0
     assert bow_plan.p50_cost_exalted < 25.0
-    assert elapsed_ms < 150.0, f"plan_craft took {elapsed_ms:.1f} ms (budget < 150 ms)"
+    budget_ms = 150.0 if os.environ.get("CI") else 50.0
+    assert elapsed_ms < budget_ms, (
+        f"plan_craft took {elapsed_ms:.1f} ms (budget < {budget_ms:g} ms)"
+    )
     assert any(
         s.recommended_action == "Greater Essence of Seeking" and s.transition_probability == 1.0
         for s in bow_plan.policy_steps
