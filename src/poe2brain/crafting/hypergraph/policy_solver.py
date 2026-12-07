@@ -4,13 +4,19 @@
 
 from __future__ import annotations
 
+import array
 import math
 import random
 from collections import deque
 from collections.abc import Sequence
 from typing import Any, Literal
 
-from poe2brain.crafting._linalg import solve_multi_rhs_linear, tarjan_sccs_active
+from poe2brain.crafting._linalg import (
+    NativeHypergraph,
+    has_native_craft_core,
+    solve_multi_rhs_linear,
+    tarjan_sccs_active,
+)
 from poe2brain.crafting.hypergraph.models import (
     _INF,
     _RESTART_ACTION,
@@ -29,6 +35,149 @@ from poe2brain.models.crafting import CraftPolicyStep, CraftProfilePlan
 class _PolicySolverMixin:
     """Policy evaluation, Howard PI, Monte Carlo percentiles, and profile synthesis."""
 
+    def _get_native_hypergraph(
+        self,
+        states: list[HyperState | None],
+        transitions: list[list[_HyperTransition]],
+        normal_id: int | None,
+    ) -> NativeHypergraph | None:
+        """Pack the built hypergraph once into flat CSR arrays for native Rust PI/eval/MC."""
+        if not has_native_craft_core():
+            return None
+        cache_key = (id(states), id(transitions), normal_id)
+        cached = self._native_hg_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        n_states = len(states)
+        state_jp_idx = array.array("i", [-1]) * n_states
+        tr_offsets = array.array("I", [0, 0]) if n_states > 0 else array.array("I", [0])
+        tr_base_cost = array.array("d")
+        tr_raw_cost = array.array("d")
+        tr_is_click = array.array("B")
+        tr_col_prob = array.array("d")
+        tr_chaos_floor = array.array("i")
+
+        out_offsets = array.array("I", [0])
+        out_nid = array.array("I")
+        out_prob = array.array("d")
+        rem_offsets = array.array("I", [0])
+        rem_rid = array.array("I")
+        rem_prob = array.array("d")
+
+        ap_tr_off = tr_offsets.append
+        ap_bc = tr_base_cost.append
+        ap_rc = tr_raw_cost.append
+        ap_ic = tr_is_click.append
+        ap_cp = tr_col_prob.append
+        ap_cf = tr_chaos_floor.append
+        ap_oo = out_offsets.append
+        ap_on = out_nid.append
+        ap_op = out_prob.append
+        ap_ro = rem_offsets.append
+        ap_rr = rem_rid.append
+        ap_rp = rem_prob.append
+
+        n_trs_total = 0
+        for s in range(1, n_states):
+            st = states[s]
+            assert st is not None
+            state_jp_idx[s] = st[6]
+            trs = transitions[s]
+            for tr in trs:
+                ap_bc(tr.cost_ex + tr.extra_penalty_ex)
+                ap_rc(tr.cost_ex)
+                ap_ic(1 if tr.action_idx >= 0 else 0)
+                ap_cp(tr.collateral_brick_prob)
+                f_i = tr.chaos_floor_idx
+                ap_cf(f_i)
+                if f_i >= 0:
+                    for rid, pr in tr.chaos_rem_outcomes:
+                        ap_rr(rid)
+                        ap_rp(pr)
+                else:
+                    for nid, pr in tr.outcomes:
+                        ap_on(nid)
+                        ap_op(pr)
+                ap_oo(len(out_nid))
+                ap_ro(len(rem_rid))
+                n_trs_total += 1
+            ap_tr_off(n_trs_total)
+
+        # Preserve exact reverse-progress Gauss-Seidel sweep order from `_get_pi_layout`
+        use_lut = self._use_lut
+        prog_lut = self._goal_progress_lut
+        if use_lut:
+            ordered = sorted(
+                range(1, n_states),
+                key=lambda s: (
+                    0 if states[s][7] else 1,  # type: ignore[index]
+                    -prog_lut[states[s][1]],  # type: ignore[index]
+                    -(states[s][3] + states[s][4]),  # type: ignore[index]
+                    -states[s][0],  # type: ignore[index]
+                ),
+            )
+        else:
+            ordered = sorted(
+                range(1, n_states),
+                key=lambda s: (
+                    0 if states[s][7] else 1,  # type: ignore[index]
+                    -self._goal_progress_score(states[s][1]),  # type: ignore[index]
+                    -(states[s][3] + states[s][4]),  # type: ignore[index]
+                    -states[s][0],  # type: ignore[index]
+                ),
+            )
+        state_order = array.array("I", ordered)
+
+        chaos_add_outs = self._chaos_add_outs
+        n_chaos_floors = len(chaos_add_outs)
+        n_rem_max = len(chaos_add_outs[0]) if n_chaos_floors > 0 else 0
+        add_offsets = (
+            array.array("I", [0]) if (n_chaos_floors > 0 and n_rem_max > 0) else array.array("I")
+        )
+        add_nid = array.array("I")
+        add_prob = array.array("d")
+        if n_chaos_floors > 0 and n_rem_max > 0:
+            ap_ao = add_offsets.append
+            ap_an = add_nid.append
+            ap_ap = add_prob.append
+            for f_i in range(n_chaos_floors):
+                for sub in chaos_add_outs[f_i]:
+                    if sub:
+                        for nid, pr in sub:
+                            ap_an(nid)
+                            ap_ap(pr)
+                    ap_ao(len(add_nid))
+
+        native = NativeHypergraph(
+            n_states=n_states,
+            normal_id=normal_id,
+            can_restart=self.can_restart,
+            base_cost_ex=self.base_cost_ex,
+            jackpot_resales=self.jackpot_resales,
+            state_jp_idx=state_jp_idx,
+            state_order=state_order,
+            tr_offsets=tr_offsets,
+            tr_base_cost=tr_base_cost,
+            tr_raw_cost=tr_raw_cost,
+            tr_is_click=tr_is_click,
+            tr_col_prob=tr_col_prob,
+            tr_chaos_floor=tr_chaos_floor,
+            out_offsets=out_offsets,
+            out_nid=out_nid,
+            out_prob=out_prob,
+            rem_offsets=rem_offsets,
+            rem_rid=rem_rid,
+            rem_prob=rem_prob,
+            n_chaos_floors=n_chaos_floors,
+            n_rem_max=n_rem_max,
+            add_offsets=add_offsets,
+            add_nid=add_nid,
+            add_prob=add_prob,
+        )
+        self._native_hg_cache[cache_key] = native
+        return native
+
     def evaluate_policy_exact(
         self,
         states: list[HyperState | None],
@@ -39,6 +188,43 @@ class _PolicySolverMixin:
         roots: Sequence[int] | None = None,
     ) -> _PolicyEvalMetrics:
         """Exact Tarjan-SCC sparse linear evaluation of cost, jackpot credit, clicks & restarts."""
+        if roots is None or any(r is not None and 0 < r < len(states) for r in roots):
+            native = self._get_native_hypergraph(states, transitions, normal_id)
+            if native is not None:
+                (
+                    vals_net,
+                    al_gross,
+                    al_credit,
+                    al_clicks,
+                    be,
+                    gammas,
+                    r_net,
+                    r_gross,
+                    r_credit,
+                    r_clicks,
+                    r_restarts,
+                    p_goal,
+                    p_jp_by,
+                    cred_by,
+                ) = native.evaluate_policy_exact(policy_local, roots=roots)
+                return _PolicyEvalMetrics(
+                    policy_local=list(policy_local),
+                    values_net=vals_net,
+                    alphas_gross=al_gross,
+                    alphas_credit=al_credit,
+                    alphas_clicks=al_clicks,
+                    betas=be,
+                    gammas=gammas,
+                    restart_net_ex=r_net,
+                    restart_gross_ex=r_gross,
+                    restart_credit_ex=r_credit,
+                    restart_clicks=r_clicks,
+                    restart_restarts=r_restarts,
+                    p_goal_normal=p_goal,
+                    p_jackpot_normal=sum(p_jp_by),
+                    p_jackpot_by_idx=p_jp_by,
+                    credit_by_jackpot_idx=cred_by,
+                )
         n_states = len(states)
         n_jp = self.n_jackpots
         al_gross = [0.0] * n_states
@@ -546,6 +732,14 @@ class _PolicySolverMixin:
         collateral_penalty_ex: float = 0.0,
     ) -> list[int]:
         """Howard Policy Iteration over the hypergraph under a parameterized ergonomic objective."""
+        native = self._get_native_hypergraph(states, transitions, normal_id)
+        if native is not None:
+            return native.solve_policy_iteration(
+                initial_policy,
+                click_penalty_ex=click_penalty_ex,
+                restart_penalty_ex=restart_penalty_ex,
+                collateral_penalty_ex=collateral_penalty_ex,
+            )
         n_states = len(states)
         policy_local = list(initial_policy)
         eff_base_cost = self.base_cost_ex + restart_penalty_ex
@@ -1410,6 +1604,23 @@ class _PolicySolverMixin:
         if not math.isfinite(exact_v):
             return 0.0, 0.0, 0.0
 
+        if seed >= 0:
+            native = self._get_native_hypergraph(states, transitions, self._normal_id_ref)
+            if native is not None:
+                return native.simulate_policy_percentiles(
+                    metrics.policy_local,
+                    metrics.betas,
+                    metrics.alphas_gross,
+                    metrics.alphas_credit,
+                    metrics.values_net,
+                    metrics.restart_net_ex,
+                    metrics.p_goal_normal,
+                    start_id,
+                    include_initial_base_cost,
+                    n_sims,
+                    seed,
+                )
+
         policy_local = metrics.policy_local
         n_states = len(states)
         h_prob = [1.0] + [
@@ -1629,9 +1840,10 @@ class _PolicySolverMixin:
             if pl < 0:
                 break
             tr = transitions[cur_id][pl]
+            outs = self.materialize_transition_outcomes(tr)
             if tr.action_idx < 0:
                 # Transparent 0-cost continue decision node (forfeiting jackpot sale)
-                cur_id = tr.outcomes[0][0]
+                cur_id = outs[0][0]
                 continue
             act = self.actions[tr.action_idx]
             cur_st = states[cur_id]
@@ -1640,7 +1852,7 @@ class _PolicySolverMixin:
             cur_prog = self._goal_progress_score(cur_st[1])
 
             candidates: list[tuple[float, float, int, float]] = []
-            for nid, pr in tr.outcomes:
+            for nid, pr in outs:
                 if nid == cur_id or nid in visited:
                     continue
                 candidates.append((pr * h_prob[nid], -metrics.values_net[nid], nid, pr))

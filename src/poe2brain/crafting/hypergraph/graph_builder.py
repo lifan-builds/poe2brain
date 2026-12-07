@@ -363,6 +363,7 @@ class _GraphBuilderMixin:
         }
         self._chaos_add_outs: list[list[tuple[tuple[int, float], ...] | None]] = []
         self._pi_layout_cache: dict[tuple[int, int, int | None], Any] = {}
+        self._native_hg_cache: dict[tuple[int, int, int | None], Any] = {}
         # Exact symmetry quotient classes across flex atoms with identical transition distributions
         self._sym_classes: tuple[tuple[int, ...], ...] = self._detect_symmetry_classes()
         self._canon_cache: dict[int, tuple[int, int, int]] = {}

@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from poe2brain.config import DEFAULT_LEAGUE
+from poe2brain.crafting._linalg import native_simulate_recipe_stages
 from poe2brain.crafting.mechanics import OmenEffect, OperatorKind
 from poe2brain.crafting.planner import (
     CraftingPlanner,
@@ -956,6 +957,90 @@ class CraftProfitScanner:
             step_obj.step_index = re_idx
 
         # Exact Monte Carlo over `compiled_stages` (geometric draws for low-p steps)
+        s_kinds: list[int] = []
+        s_p0: list[float] = []
+        s_p1: list[float] = []
+        s_p2: list[float] = []
+        s_p3: list[float] = []
+        s_p4: list[float] = []
+        s_p5: list[float] = []
+        for cs in compiled_stages:
+            ck = cs["kind"]
+            if ck == "magic_any":
+                s_kinds.append(0)
+                s_p0.append(float(cs["c1"]))
+                s_p1.append(0.0)
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "magic_target":
+                s_kinds.append(1)
+                s_p0.append(float(cs["c1"]))
+                s_p1.append(float(cs["p1"]))
+                s_p2.append(1.0 if cs["use_aug"] else 0.0)
+                s_p3.append(float(cs["c2"]))
+                s_p4.append(float(cs["p_open"]))
+                s_p5.append(float(cs["p2"]))
+            elif ck in ("fixed", "pad"):
+                s_kinds.append(2)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(0.0)
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "fracture":
+                s_kinds.append(3)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(float(cs["p"]))
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "swap":
+                s_kinds.append(4)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(float(cs["collat"]))
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "desecrate":
+                s_kinds.append(5)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(float(cs["p"]))
+                s_p2.append(float(cs["reset_cost"]))
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "chance":
+                s_kinds.append(6)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(float(cs["p"]))
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+
+        native_mc = native_simulate_recipe_stages(
+            s_kinds, s_p0, s_p1, s_p2, s_p3, s_p4, s_p5, unit_base_cost_ex, n_sims, seed
+        )
+        if native_mc is not None:
+            exp_bases_mean, exp_craft_mean, p50, p80, p95 = native_mc
+            p_per_base = min(1.0, max(1e-7, 1.0 / exp_bases_mean))
+            return (
+                exp_bases_mean,
+                exp_craft_mean,
+                p50,
+                p80,
+                p95,
+                p_per_base,
+                exec_steps,
+                planner_naive_ex,
+                warnings,
+            )
+
         rng = random.Random(seed)
         tot_costs: list[float] = []
         craft_spends: list[float] = []
