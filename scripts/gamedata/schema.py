@@ -32,7 +32,11 @@ CREATE TABLE mechanics_facts (
     poe2_live_rule TEXT NOT NULL,
     formula_expr TEXT,
     source_ref TEXT NOT NULL,
-    patch_verified TEXT NOT NULL
+    patch_verified TEXT NOT NULL,
+    changed_in_patch TEXT,
+    prior_rule_0_5 TEXT,
+    pob2_calc_status TEXT,
+    preliminary INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE gems (

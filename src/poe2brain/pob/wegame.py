@@ -215,7 +215,7 @@ _KEYWORD_ITEM_CLASS_FALLBACKS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("魔力",), "ManaFlask"),
     (("生命",), "LifeFlask"),
     (("法器",), "Focus"),
-    (("轻盾", "圆盾"), "Buckler"),
+    (("轻盾",), "Buckler"),
     (("盾", "格挡"), "Shield"),
     (("箭袋",), "Quiver"),
     (("战矛", "长矛"), "Spear"),
@@ -762,7 +762,7 @@ def wegame_bundle_to_pob2_xml(
                     used_flasks.add(cand)
                     slot_name = cand
             if not slot_name:
-                pool = ["Charm 1", "Charm 2", "Charm 3"] if is_charm else ["Flask 1", "Flask 2"]
+                pool = [f"Charm {i}" for i in range(1, 7)] if is_charm else ["Flask 1", "Flask 2"]
                 used = used_charms if is_charm else used_flasks
                 slot_name = next((c for c in pool if c not in used), None)
                 if slot_name:

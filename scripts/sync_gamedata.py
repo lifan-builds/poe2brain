@@ -166,7 +166,10 @@ def build_database(
 
         mf_rows, mf_fts = build_mechanics_fact_rows(mechanics_facts)
         fts_rows.extend(mf_fts)
-        cur.executemany("INSERT INTO mechanics_facts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", mf_rows)
+        cur.executemany(
+            "INSERT INTO mechanics_facts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            mf_rows,
+        )
 
         skill_mech_rows = parse_pob_skill_mechanics(pob_data_dir / "Skills")
         cur.executemany(

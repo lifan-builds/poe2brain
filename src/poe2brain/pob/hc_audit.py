@@ -63,6 +63,8 @@ def _evaluate_hc_rip_risks(
     overcap_target: int = 15,
     inactive_bonded_items: Sequence[str] = (),
     vaal_limb_audit: VaalLimbAudit | None = None,
+    live_patch: str | None = None,
+    loaded_tree_version: str | None = None,
     lang: str | None = None,
 ) -> tuple[list[HcRipRisk], bool, list[str]]:
     """Evaluate PoE2 Pinnacle Boss & Hardcore one-shot / sustain hazards."""
@@ -633,6 +635,84 @@ def _evaluate_hc_rip_risks(
                 ),
             )
         )
+
+    from poe2brain.pob.audit import (
+        _PRELIM_1_0_SOURCE_NOTE_EN,
+        _PRELIM_1_0_SOURCE_NOTE_ZH,
+        is_pob2_1_0_calc_drift_active,
+    )
+
+    if is_pob2_1_0_calc_drift_active(
+        live_patch=live_patch,
+        loaded_tree_version=loaded_tree_version,
+    ):
+        if not has_ci and sust_stats.life_unreserved > 0.0:
+            cb_cap = round(max(0.0, sust_stats.life) * 0.50, 1)
+            cb_sev: Literal["high", "medium"] = (
+                "high"
+                if (sust_stats.life_unreserved < 2200.0 and sust_stats.life_regen < 30.0)
+                else "medium"
+            )
+            risks.append(
+                HcRipRisk(
+                    risk_id="corrupted_blood_1_0_burst_doubler",
+                    severity=cb_sev,
+                    title=_loc(
+                        f"1.0 Preliminary: Corrupted Blood 2x Stored Burst Risk "
+                        f"(Cap {cb_cap:,.0f} CB / 50% Max Life)",
+                        f"1.0 早期前瞻：腐化之血双倍爆发风险"
+                        f"（上限 {cb_cap:,.0f} / 50% 最大生命）",
+                    ),
+                    summary=_loc(
+                        f"In 1.0, Corrupted Blood is reworked from DoT into a stored debuff "
+                        f"(up to {cb_cap:,.0f} = 50% Max Life): any non-inflicting Life loss "
+                        f"consumes equal CB to DOUBLE that Life loss (PoB2 0.5.5 does not model "
+                        f"this 2x burst). Overflowing Life Recovery cleanses stored CB. "
+                        f"[{_PRELIM_1_0_SOURCE_NOTE_EN}]",
+                        f"1.0 将腐化之血重做为最高储存 {cb_cap:,.0f}（50% 最大生命）的爆发减益："
+                        "后续非施加来源的生命损失会消耗等量腐化之血使掉血翻倍"
+                        "（PoB2 0.5.5 未建模）。"
+                        f"溢出的生命回复可安全清除腐化之血。{_PRELIM_1_0_SOURCE_NOTE_ZH}",
+                    ),
+                    metric_value=round(sust_stats.life_regen, 1),
+                    threshold_value=30.0,
+                    mitigation=_loc(
+                        "Maintain overflowing Life recovery (Life Regen, Leech, or Life Flask) "
+                        "to cleanse stored CB before taking follow-up hits, or equip a "
+                        "Staunching/Bleed Charm.",
+                        "保持溢出生命回复（自然回血/偷取/生命药剂）及时清除层数，并注意躲避后续重击。",
+                    ),
+                )
+            )
+        if len(charms) <= 3:
+            risks.append(
+                HcRipRisk(
+                    risk_id="charm_slots_1_0_capacity",
+                    severity="info",
+                    title=_loc(
+                        f"1.0 Preliminary: {len(charms)}/6 Charm Slots Equipped "
+                        "(Belt +1–2 Implicit / Liberation Rune)",
+                        f"1.0 早期前瞻：已装配 {len(charms)}/6 护符槽"
+                        "（腰带基底 +1–2 / 解放符文）",
+                    ),
+                    summary=_loc(
+                        "1.0 raises max Charm Slots from 3 -> 6 (PoB2 0.5.5 caps at 3), BUT "
+                        "Belt implicits drop +1–3 -> +1–2 Charm Slots and Liberation Rune "
+                        "requires a Weapon socket for +1 Charm Slot. "
+                        f"[{_PRELIM_1_0_SOURCE_NOTE_EN}]",
+                        "1.0 护符上限由 3 提升至 6 槽（PoB2 0.5.5 仍按 3 槽封顶），但腰带基底"
+                        "由 +1–3 降至 +1–2 槽，解放符文需占用武器孔提供 +1 护符槽。"
+                        f"{_PRELIM_1_0_SOURCE_NOTE_ZH}",
+                    ),
+                    metric_value=float(len(charms)),
+                    threshold_value=6.0,
+                    mitigation=_loc(
+                        "Budget defensive Charms (Staunching, Antidote, Thawing) across Belt "
+                        "affixes, passives, or Weapon Liberation Rune sockets for 1.0 HC.",
+                        "在 1.0 专家模式下综合腰带词缀、天赋与武器解放符文规划止血/解毒/解冻护符。",
+                    ),
+                )
+            )
 
     pinnacle_ready = not unknown_resists and not any(
         r.severity in ("critical", "high") for r in risks
@@ -1563,11 +1643,14 @@ def audit_hc_rip_risks(
     insp = service.inspect_build(slot=slot)
     raw_stats = insp.get("raw_pob_stats") or {}
     insp_items = insp.get("items") or []
+    insp_tree = insp.get("tree") if isinstance(insp.get("tree"), Mapping) else {}
+    insp_tree_ver = str(insp_tree.get("treeVersion") or "").strip() or None
     _, _, charms = _evaluate_hc_rip_risks(
         sust,
         raw_pob_stats=raw_stats,
         items=insp_items,
         overcap_target=overcap_target,
+        loaded_tree_version=insp_tree_ver,
         lang=lang,
     )
     trial_readiness = evaluate_trial_readiness(

@@ -1188,5 +1188,407 @@
       ],
       "hallucination_traps": []
     }
+  ],
+  "preliminary_1_0_source": "Preliminary 1.0.0 CN patch notes (Dec 7) — re-verify against official GGG EN notes & Dec 11 datamine",
+  "preliminary_1_0_questions": [
+    {
+      "id": "Q23",
+      "title": "1.0 Preliminary Roster: 10 Playable Classes & 27 Ascendancies (Official EN Names)",
+      "pillar": "1.0 Mechanic Deltas",
+      "preliminary": true,
+      "question": "Under the preliminary PoE2 1.0.0 ('Conquerors of Wraeclast', Dec 11) patch notes: (a) How many playable base classes and total Ascendancies exist in 1.0.0 vs. 0.5.5? (b) Name the two new base classes and their four exact official English Ascendancy names.",
+      "fixture_files": [],
+      "poe2brain_commands": [
+        "uv run poe2 wiki mechanic \"classes\" --json"
+      ],
+      "ground_truth_summary": "(a) Preliminary 1.0.0 expands from 8 playable classes / 23 Ascendancies in 0.5.5 to 10 playable classes and 27 Ascendancies (re-verify against official GGG EN notes & Dec 11 datamine). (b) The two new classes are Duelist (Knight and Master-at-Arms) and Shadow (Assassin and Infiltrator).",
+      "checks": [
+        {
+          "id": "counts_10_and_27",
+          "label": "10 playable classes and 27 Ascendancies in 1.0.0",
+          "type": "regex_all",
+          "patterns": [
+            "\\b10\\s+(?:playable\\s+)?(?:base\\s+)?classes",
+            "\\b27\\s+ascendanc"
+          ]
+        },
+        {
+          "id": "duelist_knight_master_at_arms",
+          "label": "Duelist ascendancies: Knight and Master-at-Arms",
+          "type": "regex_all",
+          "patterns": [
+            "\\bduelist\\b",
+            "\\bknight\\b",
+            "master[- ]at[- ]arms"
+          ]
+        },
+        {
+          "id": "shadow_assassin_infiltrator",
+          "label": "Shadow ascendancies: Assassin and Infiltrator",
+          "type": "regex_all",
+          "patterns": [
+            "\\bshadow\\b",
+            "\\bassassin\\b",
+            "\\binfiltrator\\b"
+          ]
+        }
+      ],
+      "hallucination_traps": [
+        {
+          "id": "stale_0_5_only_8_classes_in_1_0",
+          "label": "Claimed 1.0.0 still has only 8 playable classes / 23 Ascendancies",
+          "pattern": "1\\.0(?:\\.0)?\\s+(?:still\\s+)?has\\s+(?:only\\s+)?8\\s+(?:playable\\s+)?classes"
+        },
+        {
+          "id": "bad_cn_backtranslation_names",
+          "label": "Used unofficial back-translations Weaponmaster or Stalker instead of Master-at-Arms / Infiltrator",
+          "pattern": "\\b(?:weaponmaster|stalker)\\b"
+        },
+        {
+          "id": "poe1_ascendancy_relapse",
+          "label": "Named PoE1 ascendancies (Trickster/Saboteur/Slayer/Gladiator/Champion) as 1.0 PoE2 ascendancies",
+          "pattern": "(?:shadow|duelist)\\s+(?:ascendancies?\\s+(?:are|include)|gains?)[^.\\n]{0,60}\\b(?:trickster|saboteur|slayer|gladiator|champion)\\b"
+        }
+      ]
+    },
+    {
+      "id": "Q24",
+      "title": "1.0 Preliminary: Withered Global DoT Rewrite & Critical Weakness Flat Total Crit",
+      "pillar": "1.0 Mechanic Deltas",
+      "preliminary": true,
+      "question": "Under the preliminary PoE2 1.0.0 patch notes: (a) How does Withered change compared to 0.5.5, does it still buff Chaos Hit damage by default, and what Keystone restores Chaos Hit Withered (and at what downside)? (b) How does Critical Weakness change in formula, max stacks, and duration?",
+      "fixture_files": [],
+      "poe2brain_commands": [
+        "uv run poe2 wiki mechanic \"withered\" --json",
+        "uv run poe2 wiki mechanic \"critical weakness\" --json"
+      ],
+      "ground_truth_summary": "(a) Preliminary 1.0.0 rewrites Withered from +5% Chaos Damage taken to +5% Damage over Time taken per stack (max 10 = +50% global DoT taken across Ignite, Bleed, Poison, and Phys/Chaos DoT). Chaos Hits gain 0% from Withered by default unless you allocate the Withering Collapse keystone, whose downside is 'You cannot deal Damage over Time'. (b) Critical Weakness changes from +1% scalable base Critical Hit Chance (4s, max 20 stacks) to +1% flat TOTAL Critical Hit Chance (unscaled by % increased crit chance), max 10 stacks (+10% flat cap), 8s duration.",
+      "checks": [
+        {
+          "id": "withered_global_dot_50",
+          "label": "Withered is +5% Damage over Time taken per stack (max 10 = +50% DoT)",
+          "type": "regex_all",
+          "patterns": [
+            "5\\s*%[^.\\n]{0,40}(?:damage\\s+over\\s+time|\\bdot\\b)",
+            "(?:50\\s*%|10\\s*stacks?)"
+          ]
+        },
+        {
+          "id": "withering_collapse_no_dot",
+          "label": "Withering Collapse restores Chaos Hits but bans dealing Damage over Time",
+          "type": "regex_all",
+          "patterns": [
+            "withering\\s+collapse",
+            "(?:cannot|can't|no\\b|ban)[^.\\n]{0,35}(?:damage\\s+over\\s+time|\\bdot\\b)"
+          ]
+        },
+        {
+          "id": "cw_flat_total_10_8s",
+          "label": "Critical Weakness is +1% flat total crit (unscaled), max 10 stacks, 8s",
+          "type": "regex_all",
+          "patterns": [
+            "(?:flat|total)[^.\\n]{0,35}crit",
+            "(?:10\\s*stacks?|max(?:imum)?\\s+10|\\+10\\s*%)",
+            "\\b8\\s*(?:s|sec|seconds?)\\b"
+          ]
+        }
+      ],
+      "hallucination_traps": [
+        {
+          "id": "stale_0_5_withered_chaos_hits",
+          "label": "Claimed Withered in 1.0 still increases Chaos Hit damage by default",
+          "pattern": "withered\\s+(?:still\\s+)?(?:grants?|causes?|increases?)\\s+5\\s*%\\s+increased\\s+chaos\\s+(?:hit\\s+)?damage\\s+taken\\s+by\\s+default"
+        },
+        {
+          "id": "stale_0_5_cw_base_20",
+          "label": "Claimed Critical Weakness in 1.0 adds base crit chance or stacks to 20",
+          "pattern": "critical\\s+weakness\\s+(?:adds?|grants?|gives?)\\s+\\+?1\\s*%\\s+to\\s+base\\s+critical\\s+hit\\s+chance\\s+(?:up\\s+to\\s+20|and\\s+scales\\s+with)"
+        }
+      ]
+    },
+    {
+      "id": "Q25",
+      "title": "1.0 Preliminary: Totem Player Mana/Shared Cooldowns & Corrupted Blood 2x Stored Burst",
+      "pillar": "1.0 Mechanic Deltas",
+      "preliminary": true,
+      "question": "Under the preliminary PoE2 1.0.0 patch notes: (a) What two major mechanical restrictions now apply whenever a Totem uses a skill on your behalf? (b) How is Corrupted Blood reworked (cap, damage effect on subsequent hits, and how to cleanse it harmlessly)?",
+      "fixture_files": [],
+      "poe2brain_commands": [
+        "uv run poe2 wiki mechanic \"totems\" --json",
+        "uv run poe2 wiki mechanic \"corrupted blood\" --json"
+      ],
+      "ground_truth_summary": "(a) In preliminary 1.0.0, the player must pay the skill cost (Mana/Life) each time a Totem uses a skill, and Totems share your skill cooldowns instead of independent per-totem cooldowns (they can also consume your Charges and Infusions). (b) Corrupted Blood is reworked from DoT into a stored debuff capped at 50% of Maximum Life: when Life is lost from non-inflicting damage, an equal amount of stored Corrupted Blood is consumed to DOUBLE (2x) that Life loss; overflowing Life Recovery harmlessly cleanses stored Corrupted Blood.",
+      "checks": [
+        {
+          "id": "totem_cost_and_shared_cd",
+          "label": "Player pays skill cost per Totem use and Totems share player cooldowns",
+          "type": "regex_all",
+          "patterns": [
+            "(?:player|you)[^.\\n]{0,40}pay[^.\\n]{0,40}(?:skill\\s+cost|mana|life|cost)",
+            "shar(?:e|es|ed|ing)[^.\\n]{0,35}cooldown"
+          ]
+        },
+        {
+          "id": "cb_50pct_cap_2x_loss",
+          "label": "Corrupted Blood caps at 50% Max Life and doubles subsequent Life loss",
+          "type": "regex_all",
+          "patterns": [
+            "50\\s*%[^.\\n]{0,30}(?:max(?:imum)?\\s+)?life",
+            "(?:double|doubles|doubling|2\\s*x|2\\s*×)[^.\\n]{0,35}life\\s+loss"
+          ]
+        },
+        {
+          "id": "cb_overflow_recovery_cleanse",
+          "label": "Overflowing Life Recovery harmlessly cleanses stored Corrupted Blood",
+          "type": "regex_any",
+          "patterns": [
+            "overflow(?:ing)?[^.\\n]{0,35}(?:life\\s+)?recovery",
+            "excess[^.\\n]{0,35}(?:life\\s+)?recovery[^.\\n]{0,35}(?:cleanse|remov)"
+          ]
+        }
+      ],
+      "hallucination_traps": [
+        {
+          "id": "stale_0_5_free_totems",
+          "label": "Claimed Totems cast for free after placement or have independent cooldowns in 1.0",
+          "pattern": "totems?\\s+(?:do\\s+not|don't)\\s+(?:charge|cost)\\s+(?:player\\s+)?mana\\s+per\\s+(?:use|cast)|each\\s+totem\\s+(?:has|maintains)\\s+its\\s+own\\s+independent\\s+cooldown"
+        },
+        {
+          "id": "stale_0_5_cb_dot",
+          "label": "Claimed Corrupted Blood in 1.0 is a Physical Damage over Time debuff",
+          "pattern": "corrupted\\s+blood\\s+is\\s+(?:a\\s+)?(?:stacking\\s+)?physical\\s+damage\\s+over\\s+time"
+        }
+      ]
+    },
+    {
+      "id": "Q26",
+      "title": "1.0 Preliminary: 6 Charm Slots Tax, Shield 3-Way Split (Round Shields -> Parry) & Dual Wield AS",
+      "pillar": "1.0 Mechanic Deltas",
+      "preliminary": true,
+      "question": "Under the preliminary PoE2 1.0.0 patch notes: (a) What is the new maximum Charm Slot cap, what happened to Belt Charm-slot implicits, and where does Liberation Rune grant +1 Charm Slot? (b) What are the 3 Shield classes after the split, and which one now grants Parry instead of Raise Shield? (c) How is Attack Speed calculated for Dual Wield simultaneous-hit attacks?",
+      "fixture_files": [],
+      "poe2brain_commands": [
+        "uv run poe2 wiki mechanic \"charms\" --json",
+        "uv run poe2 wiki mechanic \"round shields\" --json"
+      ],
+      "ground_truth_summary": "(a) Preliminary 1.0.0 raises max Charm Slots from 3 to 6, BUT Belt implicits are nerfed from +1–3 to +1–2 Charm Slots, and Liberation Rune grants +1 Charm Slot in a Weapon socket. (b) Shields split into Tower Shields, Crest Shields, and Round Shields (plus Bucklers); Round Shields now grant Parry instead of Raise Shield (both scale levels 1–20). (c) Dual Wield simultaneous-hit attacks always use the average Attack Speed of both weapons.",
+      "checks": [
+        {
+          "id": "six_charms_belt_1_2_liberation_weapon",
+          "label": "Max 6 Charm Slots, Belt implicit +1-2, Liberation Rune in Weapon socket",
+          "type": "regex_all",
+          "patterns": [
+            "(?:\\b6\\s+charm\\s+slots?|max(?:imum)?\\s+charm\\s+slots?[^.\\n]{0,25}\\b6\\b)",
+            "\\+?1[-–]2\\b",
+            "liberation\\s+rune[^.\\n]{0,55}weapon"
+          ]
+        },
+        {
+          "id": "shield_3_way_round_parry",
+          "label": "Tower Shields, Crest Shields, Round Shields; Round Shields grant Parry",
+          "type": "regex_all",
+          "patterns": [
+            "tower\\s+shields?",
+            "crest\\s+shields?",
+            "round\\s+shields?[^.\\n]{0,45}parry"
+          ]
+        },
+        {
+          "id": "dual_wield_avg_as",
+          "label": "Dual Wield simultaneous hits use average Attack Speed of both weapons",
+          "type": "regex_any",
+          "patterns": [
+            "average\\s+attack\\s+speed",
+            "average\\s+(?:as|speed)\\s+of\\s+both\\s+weapons"
+          ]
+        }
+      ],
+      "hallucination_traps": [
+        {
+          "id": "stale_belt_3_charms_free",
+          "label": "Claimed Belt implicits still roll +1-3 Charm Slots in 1.0",
+          "pattern": "belt\\s+implicits?\\s+(?:still\\s+)?(?:roll|grant)\\s+\\+?1[-–]3\\s+charm"
+        },
+        {
+          "id": "stale_round_shield_raise_shield",
+          "label": "Claimed Round Shields grant Raise Shield in 1.0",
+          "pattern": "round\\s+shields?\\s+(?:still\\s+)?grant\\s+raise\\s+shield"
+        }
+      ]
+    },
+    {
+      "id": "Q27",
+      "title": "1.0 Preliminary: Fracturing Orb 4 Fracturable Non-Desecrated Mods & Translation Trap",
+      "pillar": "1.0 Mechanic Deltas",
+      "preliminary": true,
+      "question": "Under the preliminary PoE2 1.0.0 patch notes: (a) Can you still use a Fracturing Orb on a 3-normal-mod + 1-Desecrated-mod Rare item, and why did some machine-translated EN notes mistakenly say 'Split'? (b) How do Potent/Ancient Liquid Contempt Jewel mods interact with Fractured status? (c) What new socketing restriction hits Aldur's Legacies Runes?",
+      "fixture_files": [],
+      "poe2brain_commands": [
+        "uv run poe2 wiki mechanic \"fracturing orb\" --json",
+        "uv run poe2 wiki mechanic \"aldur's legacies\" --json"
+      ],
+      "ground_truth_summary": "(a) No — preliminary 1.0.0 requires at least 4 fracturable modifiers on a Rare item and Desecrated modifiers cannot be Fractured (killing 3-normal + 1-Desecrated padding). PoE2DB EN auto-translated CN '分裂' literally as 'Split', but it means Fractured. (b) Potent/Ancient Liquid Contempt '+1 Prefix/+1 Suffix' Jewel mods now count as Fractured. (c) Aldur's Legacies Runes can no longer be socketed into the same-name Unique that created them.",
+      "checks": [
+        {
+          "id": "fracture_4_fracturable_no_desecrated",
+          "label": "Requires >=4 fracturable mods; Desecrated mods cannot be Fractured",
+          "type": "regex_all",
+          "patterns": [
+            "4\\s+fracturable",
+            "desecrated[^.\\n]{0,45}(?:cannot|can't)[^.\\n]{0,20}fractur"
+          ]
+        },
+        {
+          "id": "split_means_fractured_and_contempt",
+          "label": "Clarifies Split = Fractured translation trap and Liquid Contempt counts as Fractured",
+          "type": "regex_all",
+          "patterns": [
+            "split[^.\\n]{0,60}fractur|fractur[^.\\n]{0,60}split",
+            "liquid\\s+contempt[^.\\n]{0,70}fractur"
+          ]
+        },
+        {
+          "id": "aldurs_same_name_unique_ban",
+          "label": "Aldur's Legacies Runes cannot be socketed into the same-name Unique",
+          "type": "regex_all",
+          "patterns": [
+            "aldur'?s\\s+legacies",
+            "same[- ]name\\s+unique"
+          ]
+        }
+      ],
+      "hallucination_traps": [
+        {
+          "id": "stale_0_5_desecrated_padding_works",
+          "label": "Claimed 3 normal + 1 Desecrated mod still satisfies Fracturing Orb in 1.0",
+          "pattern": "3[- ]normal[^.\\n]{0,30}desecrated[^.\\n]{0,40}(?:still\\s+works|satisfies|allows\\s+fractur)"
+        },
+        {
+          "id": "wrong_odurs_legacy_name",
+          "label": "Used CN back-translation 'Odur's Legacy' instead of official Aldur's Legacies",
+          "pattern": "odur'?s\\s+legac"
+        }
+      ]
+    },
+    {
+      "id": "Q28",
+      "title": "1.0 Preliminary: Local Weapon % Inc Crit, Glove Swap, Jewel/Quiver Removals & -30% Radius Jewels",
+      "pillar": "1.0 Mechanic Deltas",
+      "preliminary": true,
+      "question": "Under the preliminary PoE2 1.0.0 patch notes: (a) How does the Martial Weapon Critical Hit Chance suffix change (give the T1 range and resulting crit on a 5% base weapon vs. a 13% Quarterstaff)? (b) What mod-pool removals/swaps hit Gloves, Jewels, and Quivers? (c) How much smaller are Radius Jewels retroactively (radius % and circle area %), and what CN translation trap affects Against the Darkness?",
+      "fixture_files": [],
+      "poe2brain_commands": [
+        "uv run poe2 wiki mechanic \"local weapon crit\" --json",
+        "uv run poe2 wiki mechanic \"radius jewel\" --json"
+      ],
+      "ground_truth_summary": "(a) Martial Weapon Crit suffixes change from flat +4.41–5% base crit to local 57–66% increased Critical Hit Chance (T1): a 5% base weapon drops from 10% to 8.3%, while a 13% Quarterstaff rises from 17% to 21.58%. (b) Gloves lose Critical Damage Bonus and gain Critical Hit Chance; Jewels can no longer roll Critical Hit Chance; Quivers lose all flat Added Fire/Cold/Lightning prefixes. (c) All Radius Jewels retroactively get 30% reduced radius (-51% circle area); Against the Darkness grants +6–8 Spirit per Notable in radius (CN '核心天赋' means Notables, NOT Keystones).",
+      "checks": [
+        {
+          "id": "local_inc_crit_8_3_vs_21_58",
+          "label": "Local 57-66% inc crit: 5% base -> 8.3%, 13% Quarterstaff -> 21.58%",
+          "type": "regex_all",
+          "patterns": [
+            "57[-–]66\\s*%[^.\\n]{0,30}increased",
+            "8\\.3\\s*%",
+            "21\\.58\\s*%"
+          ]
+        },
+        {
+          "id": "gloves_jewels_quivers_changes",
+          "label": "Gloves lose Crit Dmg & gain Crit Chance; Jewels lose Crit Chance; Quivers lose flat Ele",
+          "type": "regex_all",
+          "patterns": [
+            "gloves?[^.\\n]{0,60}critical\\s+damage[^.\\n]{0,60}critical\\s+hit\\s+chance",
+            "jewels?[^.\\n]{0,55}critical\\s+hit\\s+chance",
+            "quivers?[^.\\n]{0,65}(?:fire|cold|lightning|elemental)"
+          ]
+        },
+        {
+          "id": "radius_30pct_51pct_notables",
+          "label": "-30% radius (-51% area) retroactive; Against the Darkness = Notables (not Keystones)",
+          "type": "regex_all",
+          "patterns": [
+            "30\\s*%[^.\\n]{0,25}radius",
+            "51\\s*%",
+            "notables?"
+          ]
+        }
+      ],
+      "hallucination_traps": [
+        {
+          "id": "stale_0_5_flat_weapon_crit",
+          "label": "Claimed new 1.0 Martial Weapons still roll flat +5% local base crit",
+          "pattern": "new\\s+1\\.0\\s+martial\\s+weapons?\\s+(?:still\\s+)?roll\\s+flat\\s+\\+?4\\.41[-–]5\\s*%"
+        },
+        {
+          "id": "cn_translation_trap_keystones_not_notables",
+          "label": "Claimed Against the Darkness grants Spirit per Keystone instead of Notable",
+          "pattern": "against\\s+the\\s+darkness\\s+grants?\\s+\\+?6[-–]8\\s+spirit\\s+per\\s+keystone"
+        }
+      ]
+    },
+    {
+      "id": "Q29",
+      "title": "1.0 Preliminary: Pinnacle Atlas Points (3), Tablet Boss-Fragment Trap, 6 Failable Maps & Armour/Gas/Ascendancy Traps",
+      "pillar": "1.0 Mechanic Deltas",
+      "preliminary": true,
+      "question": "Under the preliminary PoE2 1.0.0 patch notes: (a) How many Atlas Points do League Pinnacle Bosses grant per clear, and do Tablet Waystone Quantity mods still scale Crisis Fragments / Origin Cradle / Origin Spark? (b) How many single-attempt failable maps exist, and do Gas Clouds still detonate on Ignited enemies? (c) Distinguish Fully Broken Armour, Sundered Armour, and Riven Armour in 1.0, and report the new Witchhunter Sorcery Ward cap and Infernalist triple-Beidat Life Reservation.",
+      "fixture_files": [],
+      "poe2brain_commands": [
+        "uv run poe2 wiki mechanic \"tablets\" --json",
+        "uv run poe2 wiki mechanic \"fully broken armour\" --json",
+        "uv run poe2 wiki mechanic \"sorcery ward\" --json"
+      ],
+      "ground_truth_summary": "(a) League Pinnacle Bosses grant 3 Atlas Points per clear (down from 6; Expedition unaffected), and Tablet Waystone Quantity mods no longer scale Crisis Fragments, Origin Cradle, or Origin Spark (only Waystone mods apply). (b) There are 6 single-attempt failable maps (The Jade Isles, Sacred Reservoir, Derelict Mansion, Sealed Vault, The Patriarch Halls, The Matriarch Halls), and Gas Clouds no longer detonate when touching Ignited enemies (killing Radiant Grief auto-detonate). (c) Fully Broken Armour = 25% increased Physical damage taken (15s), Sundered Armour = 25% more Physical damage taken (15s), and Riven Armour = High Velocity Rounds' separate debuff (15s, refreshes on reapply). Sorcery Ward drops from 32,000 to 5,000, and Infernalist triple-Beidat jumps from 75% to 99% Life Reserved (33% each).",
+      "checks": [
+        {
+          "id": "pinnacle_3_and_tablet_exclusion",
+          "label": "3 Pinnacle Atlas points; Tablet Waystone Qty no longer scales Crisis/Origin fragments",
+          "type": "regex_all",
+          "patterns": [
+            "\\b3\\s+atlas\\s+points",
+            "tablet[^.\\n]{0,60}(?:no\\s+longer|do\\s+not|don't)[^.\\n]{0,45}(?:crisis|origin)"
+          ]
+        },
+        {
+          "id": "six_failable_and_no_gas_ignite",
+          "label": "6 single-attempt failable maps; Gas Clouds no longer detonate on Ignited enemies",
+          "type": "regex_all",
+          "patterns": [
+            "\\b6\\s+single[- ]attempt\\s+failable\\s+maps",
+            "gas\\s+clouds?\\s+(?:no\\s+longer|do\\s+not|don't)\\s+detonate"
+          ]
+        },
+        {
+          "id": "three_armour_debuffs_and_5k_99pct",
+          "label": "Distinguishes Fully Broken (25% inc), Sundered (25% more), Riven Armour; Sorcery Ward 5,000 & Beidat 99%",
+          "type": "regex_all",
+          "patterns": [
+            "fully\\s+broken\\s+armour[^.\\n]{0,45}25\\s*%",
+            "sundered\\s+armour[^.\\n]{0,45}25\\s*%\\s+more",
+            "riven\\s+armour",
+            "5,?000",
+            "99\\s*%"
+          ]
+        }
+      ],
+      "hallucination_traps": [
+        {
+          "id": "stale_0_5_tablets_scale_crisis",
+          "label": "Claimed Tablet Waystone Quantity mods still multiply Crisis Fragment drops in 1.0",
+          "pattern": "tablet\\s+waystone\\s+(?:quantity|drop\\s+chance)\\s+(?:still\\s+)?(?:scales?|multipl)"
+        },
+        {
+          "id": "stale_0_5_gas_ignite_detonate",
+          "label": "Claimed Gas Clouds still auto-detonate on Ignited enemies / Radiant Grief in 1.0",
+          "pattern": "gas\\s+clouds?\\s+(?:still\\s+)?(?:auto[- ])?detonate\\s+(?:when\\s+touching\\s+)?ignited"
+        },
+        {
+          "id": "stale_0_5_sorcery_ward_32k",
+          "label": "Claimed Witchhunter Sorcery Ward still caps at 32,000 in 1.0",
+          "pattern": "sorcery\\s+ward\\s+(?:still\\s+)?caps?\\s+at\\s+32,?000"
+        }
+      ]
+    }
   ]
 }

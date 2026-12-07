@@ -107,14 +107,14 @@ EXPEDITION_MOD_POOL: tuple[tuple[str, str, str], ...] = (
     ),
 )
 
-# Known PoE1 map-mod traps that do NOT exist on PoE2 0.5.5 Waystones.
+# Known PoE1 map-mod traps that do NOT exist on PoE2 Waystones.
 KNOWN_POE1_WAYSTONE_TRAPS: dict[str, str] = {
-    "reflect": "Elemental/Physical Reflect does not exist on PoE2 0.5.5 Waystones.",
-    "elemental reflect": "Elemental Reflect does not exist on PoE2 0.5.5 Waystones.",
-    "ele reflect": "Elemental Reflect does not exist on PoE2 0.5.5 Waystones.",
-    "physical reflect": "Physical Reflect does not exist on PoE2 0.5.5 Waystones.",
-    "phys reflect": "Physical Reflect does not exist on PoE2 0.5.5 Waystones.",
-    "blood magic": "Blood Magic does not exist as a PoE2 0.5.5 Waystone modifier.",
+    "reflect": "Elemental/Physical Reflect does not exist on PoE2 Waystones.",
+    "elemental reflect": "Elemental Reflect does not exist on PoE2 Waystones.",
+    "ele reflect": "Elemental Reflect does not exist on PoE2 Waystones.",
+    "physical reflect": "Physical Reflect does not exist on PoE2 Waystones.",
+    "phys reflect": "Physical Reflect does not exist on PoE2 Waystones.",
+    "blood magic": "Blood Magic does not exist as a PoE2 Waystone modifier.",
 }
 
 # Official PoE2 Endgame Revive Schedule (0..6 modifiers -> 5..0 revives).
@@ -721,13 +721,20 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
     "jewel_crit": RegexPresetSpec(
         name="jewel_crit",
         domain="jewel",
-        description="Crit Jewels: Critical Hit Chance AND Critical Damage Bonus.",
+        description=(
+            "Crit Jewels: Critical Hit Chance AND Critical Damage Bonus "
+            "(preliminary PoE2 1.0 note: Jewel Crit Chance mods are expected to be removed; "
+            "use Crit Damage Bonus / other stats once 1.0 pools sync)."
+        ),
         must_match=("critical hit chance", "critical damage bonus"),
     ),
     "jewel_es_caster": RegexPresetSpec(
         name="jewel_es_caster",
         domain="jewel",
-        description="ES Caster Sapphire/Diamond Jewels: Maximum Energy Shield AND Spell/Cast/Crit.",
+        description=(
+            "ES Caster Sapphire/Diamond Jewels: Maximum Energy Shield AND Spell/Cast/Crit "
+            "(preliminary PoE2 1.0 note: Jewel Crit Chance is expected to be removed in 1.0)."
+        ),
         must_match=("maximum energy shield",),
         any_match=("spell damage", "cast speed", "critical hit chance", "critical damage bonus"),
     ),
@@ -1261,6 +1268,9 @@ ITEM_CLASS_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     "spear": ("Spears", ("Spears",)),
     "talismans": ("Talismans", ("Talismans",)),
     "talisman": ("Talismans", ("Talismans",)),
+    "traps": ("Traps", ("Traps",)),
+    "trap": ("Traps", ("Traps",)),
+    "traptool": ("Traps", ("Traps",)),
     "flails": ("Flails", ("Flails",)),
     "flail": ("Flails", ("Flails",)),
     "daggers": ("Daggers", ("Daggers",)),
@@ -1280,6 +1290,14 @@ ITEM_CLASS_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     "quiver": ("Quivers", ("Quivers",)),
     "shields": ("Shields", ("Shields_str", "Shields_str_dex", "Shields_str_int")),
     "shield": ("Shields", ("Shields_str", "Shields_str_dex", "Shields_str_int")),
+    "tower shields": ("Tower Shields", ("Shields_str",)),
+    "tower shield": ("Tower Shields", ("Shields_str",)),
+    "crest shields": ("Crest Shields", ("Shields_str_int",)),
+    "crest shield": ("Crest Shields", ("Shields_str_int",)),
+    "round shields": ("Round Shields", ("Shields_str_dex",)),
+    "round shield": ("Round Shields", ("Shields_str_dex",)),
+    "targes": ("Round Shields", ("Shields_str_dex",)),
+    "targe": ("Round Shields", ("Shields_str_dex",)),
     "bucklers": ("Bucklers", ("Bucklers",)),
     "buckler": ("Bucklers", ("Bucklers",)),
     "jewels": (
@@ -1440,9 +1458,17 @@ ITEM_CLASS_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     "弓": ("Bows", ("Bows",)),
     "弩": ("Crossbows", ("Crossbows",)),
     "长矛": ("Spears", ("Spears",)),
+    "单手剑": ("One Hand Swords", ("One_Hand_Swords",)),
+    "双手剑": ("Two Hand Swords", ("Two_Hand_Swords",)),
+    "匕首": ("Daggers", ("Daggers",)),
+    "陷阱": ("Traps", ("Traps",)),
     "法器": ("Foci", ("Foci",)),
     "箭袋": ("Quivers", ("Quivers",)),
     "盾牌": ("Shields", ("Shields_str", "Shields_str_dex", "Shields_str_int")),
+    "塔盾": ("Tower Shields", ("Shields_str",)),
+    "纹章盾": ("Crest Shields", ("Shields_str_int",)),
+    "圆盾": ("Round Shields", ("Shields_str_dex",)),
+    "轻盾": ("Bucklers", ("Bucklers",)),
     "珠宝": (
         "Jewels",
         (

@@ -229,8 +229,10 @@ def _fast_wiki_mechanic(
             slug = str(row["slug"])
             title = str(row["title"]).lower()
             tags = [str(x).lower() for x in json.loads(row["tags_json"])]
+            row_keys = set(row.keys())
+            prior_0_5 = str(row["prior_rule_0_5"] or "") if "prior_rule_0_5" in row_keys else ""
             header_hay = f"{slug} {title} {' '.join(tags)}".lower()
-            body_hay = f"{row['poe2_live_rule']} {row['poe1_or_stale_trap']}".lower()
+            body_hay = f"{row['poe2_live_rule']} {row['poe1_or_stale_trap']} {prior_0_5}".lower()
             hay = f"{header_hay} {body_hay}"
             pts = 0.0
             if slug == low_raw.replace(" ", "_"):
@@ -282,6 +284,7 @@ def _fast_wiki_mechanic(
         trap_warnings: list[str] = []
         for slug in ranked_slugs:
             r = fact_by_slug[slug]
+            r_keys = set(r.keys())
             poe1_trap = str(r["poe1_or_stale_trap"])
             facts.append(
                 {
@@ -293,6 +296,16 @@ def _fast_wiki_mechanic(
                     "formula_expr": r["formula_expr"],
                     "source_ref": str(r["source_ref"]),
                     "patch_verified": str(r["patch_verified"]),
+                    "changed_in_patch": (
+                        r["changed_in_patch"] if "changed_in_patch" in r_keys else None
+                    ),
+                    "prior_rule_0_5": (
+                        r["prior_rule_0_5"] if "prior_rule_0_5" in r_keys else None
+                    ),
+                    "pob2_calc_status": (
+                        r["pob2_calc_status"] if "pob2_calc_status" in r_keys else None
+                    ),
+                    "preliminary": bool(r["preliminary"]) if "preliminary" in r_keys else False,
                 }
             )
             if not compact_mode:

@@ -176,6 +176,49 @@ MECHANIC_HINT_TERMS: frozenset[str] = frozenset(
         "whittling",
         "fracture",
         "fracturing",
+        "fractured",
+        "fracturable",
+        "wither",
+        "withered",
+        "withering",
+        "crit",
+        "critical",
+        "weakness",
+        "totem",
+        "totems",
+        "corrupted",
+        "impale",
+        "freeze",
+        "pin",
+        "frostfire",
+        "shield",
+        "shields",
+        "parry",
+        "round",
+        "dual",
+        "wield",
+        "radius",
+        "jewel",
+        "jewels",
+        "quiver",
+        "gloves",
+        "sorcery",
+        "ward",
+        "beidat",
+        "infernalist",
+        "aldur",
+        "liberation",
+        "rakiata",
+        "brutality",
+        "muster",
+        "sundered",
+        "riven",
+        "indomitable",
+        "charges",
+        "gas",
+        "cloud",
+        "pinnacle",
+        "failable",
         "rule",
         "mechanic",
         "mechanics",
@@ -533,8 +576,10 @@ def explain_mechanic(
         slug = str(row["slug"])
         title = str(row["title"]).lower()
         tags = [str(x).lower() for x in json.loads(row["tags_json"])]
+        row_keys = set(row.keys())
+        prior_0_5 = str(row["prior_rule_0_5"] or "") if "prior_rule_0_5" in row_keys else ""
         header_hay = f"{slug} {title} {' '.join(tags)}".lower()
-        body_hay = f"{row['poe2_live_rule']} {row['poe1_or_stale_trap']}".lower()
+        body_hay = f"{row['poe2_live_rule']} {row['poe1_or_stale_trap']} {prior_0_5}".lower()
         hay = f"{header_hay} {body_hay}"
         pts = 0.0
         if slug == low_raw.replace(" ", "_"):
@@ -587,6 +632,7 @@ def explain_mechanic(
     trap_warnings: list[str] = []
     for slug in ranked_slugs:
         r = fact_by_slug[slug]
+        r_keys = set(r.keys())
         mf = MechanicFact(
             slug=slug,
             title=str(r["title"]),
@@ -596,6 +642,10 @@ def explain_mechanic(
             formula_expr=r["formula_expr"],
             source_ref=str(r["source_ref"]),
             patch_verified=str(r["patch_verified"]),
+            changed_in_patch=r["changed_in_patch"] if "changed_in_patch" in r_keys else None,
+            prior_rule_0_5=r["prior_rule_0_5"] if "prior_rule_0_5" in r_keys else None,
+            pob2_calc_status=r["pob2_calc_status"] if "pob2_calc_status" in r_keys else None,
+            preliminary=bool(r["preliminary"]) if "preliminary" in r_keys else False,
         )
         facts.append(mf)
         if not compact:
@@ -668,12 +718,22 @@ class _ProbeContext:
     misc_lua: str
     data_lua: str
     calc_defence_lua: str
+    calc_perform_lua: str
+    config_options_lua: str
     mod_runes_lua: str
     tree_lua: str
+    tree_version: str = "unknown"
 
     @property
     def pob2_available(self) -> bool:
         return bool(self.misc_lua or self.data_lua or self.calc_defence_lua)
+
+    @property
+    def is_tree_1_0_or_newer(self) -> bool:
+        nums = [int(x) for x in re.findall(r"\d+", self.tree_version)]
+        while len(nums) < 2:
+            nums.append(0)
+        return tuple(nums[:2]) >= (1, 0)
 
     def kw_text(self, kw_id: str) -> str:
         row = self.db.query_one("SELECT definition_clean FROM keywords WHERE id = ?", (kw_id,))
@@ -693,6 +753,8 @@ _ProbeFn = Callable[[_ProbeContext], list[_ProbeCheck]]
 
 
 def _load_probe_context(db: GamedataDB, pob2_dir: Path | None = None) -> _ProbeContext:
+    from poe2brain.knowledge.tree import resolve_tree_source
+
     resolved_dir = pob2_dir if pob2_dir is not None else get_pob2_dir()
     if resolved_dir is not None and not resolved_dir.is_dir():
         resolved_dir = None
@@ -700,13 +762,30 @@ def _load_probe_context(db: GamedataDB, pob2_dir: Path | None = None) -> _ProbeC
     def _read_opt(rel: str) -> str:
         if resolved_dir is None:
             return ""
-        fp = resolved_dir / rel
-        if not fp.is_file():
-            return ""
-        try:
-            return fp.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return ""
+        for base in (resolved_dir, resolved_dir / "PathOfBuilding-PoE2"):
+            fp = base / rel
+            if fp.is_file():
+                try:
+                    return fp.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    return ""
+        return ""
+
+    tree_version = "unknown"
+    tree_text = ""
+    if resolved_dir is not None:
+        for tree_root in (
+            resolved_dir / "src" / "TreeData",
+            resolved_dir / "PathOfBuilding-PoE2" / "src" / "TreeData",
+        ):
+            if tree_root.is_dir():
+                try:
+                    tree_version, tree_path = resolve_tree_source(tree_root=tree_root)
+                    tree_text = tree_path.read_text(encoding="utf-8", errors="replace")
+                except (FileNotFoundError, OSError, ValueError):
+                    tree_version = "unknown"
+                    tree_text = ""
+                break
 
     return _ProbeContext(
         db=db,
@@ -714,8 +793,11 @@ def _load_probe_context(db: GamedataDB, pob2_dir: Path | None = None) -> _ProbeC
         misc_lua=_read_opt("src/Data/Misc.lua"),
         data_lua=_read_opt("src/Modules/Data.lua"),
         calc_defence_lua=_read_opt("src/Modules/CalcDefence.lua"),
+        calc_perform_lua=_read_opt("src/Modules/CalcPerform.lua"),
+        config_options_lua=_read_opt("src/Modules/ConfigOptions.lua"),
         mod_runes_lua=_read_opt("src/Data/ModRunes.lua"),
-        tree_lua=_read_opt("src/TreeData/0_5/tree.lua"),
+        tree_lua=tree_text,
+        tree_version=tree_version,
     )
 
 
@@ -1383,13 +1465,41 @@ def _probe_glancing_blows(ctx: _ProbeContext) -> list[_ProbeCheck]:
 def _probe_playable_classes(ctx: _ProbeContext) -> list[_ProbeCheck]:
     if not ctx.tree_lua:
         return []
-    expected = ("Warrior", "Ranger", "Huntress", "Mercenary", "Sorceress", "Witch", "Monk", "Druid")
-    ok = all(f'"{cls}"' in ctx.tree_lua for cls in expected)
+    base_expected = (
+        "Warrior",
+        "Ranger",
+        "Huntress",
+        "Mercenary",
+        "Sorceress",
+        "Witch",
+        "Monk",
+        "Druid",
+    )
+    if ctx.is_tree_1_0_or_newer:
+        expected_1_0 = (
+            *base_expected,
+            "Duelist",
+            "Shadow",
+            "Knight",
+            "Master-at-Arms",
+            "Assassin",
+            "Infiltrator",
+        )
+        ok = all(f'"{cls}"' in ctx.tree_lua for cls in expected_1_0)
+        return [
+            (
+                f"PoB2 TreeData/{ctx.tree_version}: 10 playable classes & 1.0 Ascendancies "
+                "(Knight, Master-at-Arms, Assassin, Infiltrator) present",
+                ok,
+                f"Missing 1.0 playable classes/ascendancies in TreeData/{ctx.tree_version}",
+            )
+        ]
+    ok = all(f'"{cls}"' in ctx.tree_lua for cls in base_expected)
     return [
         (
-            "PoB2 tree.lua: all expected playable PoE2 classes present",
+            f"PoB2 TreeData/{ctx.tree_version}: all 8 live 0.5.5 playable PoE2 classes present",
             ok,
-            "One or more playable PoE2 classes missing in PoB2 tree.lua",
+            f"One or more live playable PoE2 classes missing in TreeData/{ctx.tree_version}",
         )
     ]
 
@@ -1400,11 +1510,271 @@ def _probe_blood_mage_sanguimancy(ctx: _ProbeContext) -> list[_ProbeCheck]:
     ok = "Sanguimancy" in ctx.tree_lua and "Blood Mage" in ctx.tree_lua
     return [
         (
-            "PoB2 TreeData/0_5/tree.lua: Blood Mage & Sanguimancy node present",
+            f"PoB2 TreeData/{ctx.tree_version}: Blood Mage & Sanguimancy node present",
             ok,
-            "Blood Mage / Sanguimancy missing in TreeData/0_5/tree.lua",
+            f"Blood Mage / Sanguimancy missing in TreeData/{ctx.tree_version}",
         )
     ]
+
+
+def _probe_charms_and_slots(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    checks = _probe_keyword_contains(
+        "Charm", ("charm", "automatically"), "Charms replace utility flasks"
+    )(ctx)
+    if ctx.calc_perform_lua:
+        m = re.search(
+            r'm_min\([^;\n]*"CharmLimit"[^;\n]*,\s*(\d+)\s*\)',
+            ctx.calc_perform_lua,
+        )
+        observed_cap = int(m.group(1)) if m else None
+        if ctx.is_tree_1_0_or_newer:
+            ok = observed_cap == 6
+            checks.append(
+                (
+                    "PoB2 CalcPerform.lua [1.0 target]: MaxCharmSlots == 6",
+                    ok,
+                    f"Expected CharmLimit cap == 6 in PoB2 1.0 CalcPerform.lua "
+                    f"(found {observed_cap})",
+                )
+            )
+        elif observed_cap is not None:
+            checks.append(
+                (
+                    f"PoB2 CalcPerform.lua (0.5.5 baseline): CharmLimit cap == {observed_cap}",
+                    observed_cap == 3,
+                    f"Unexpected 0.5.5 CharmLimit cap {observed_cap} in CalcPerform.lua",
+                )
+            )
+    return checks
+
+
+def _probe_withered_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    if not ctx.calc_perform_lua:
+        return []
+    if ctx.is_tree_1_0_or_newer:
+        has_keystone = '"Withering Collapse"' in ctx.tree_lua if ctx.tree_lua else True
+        w_pos = ctx.calc_perform_lua.find('"Withered"')
+        w_slice = ctx.calc_perform_lua[w_pos : w_pos + 200] if w_pos >= 0 else ""
+        has_dot_wither = bool(
+            re.search(
+                r'enemyDB:NewMod\("DamageTaken",\s*"INC",\s*effect,\s*"Withered"',
+                ctx.calc_perform_lua,
+            )
+            or "Dot" in w_slice
+        )
+        return [
+            (
+                "PoB2 CalcPerform.lua [1.0 target]: Withered applies DoT Damage Taken",
+                has_dot_wither,
+                "Withered in PoB2 1.0 CalcPerform.lua still looks like 0.5.5 ChaosDamageTaken",
+            ),
+            (
+                f"PoB2 TreeData/{ctx.tree_version} [1.0 target]: Withering Collapse present",
+                has_keystone,
+                f"Withering Collapse keystone missing in TreeData/{ctx.tree_version}",
+            ),
+        ]
+    is_0_5_chaos = bool(
+        re.search(
+            r'enemyDB:NewMod\("ChaosDamageTaken",\s*"INC",\s*effect,\s*"Withered"',
+            ctx.calc_perform_lua,
+        )
+    )
+    return [
+        (
+            "PoB2 CalcPerform.lua (0.5.5 baseline): Withered models +5% ChaosDamageTaken/stack",
+            is_0_5_chaos,
+            "Expected 0.5.5 Withered ChaosDamageTaken hook in CalcPerform.lua",
+        )
+    ]
+
+
+def _probe_critical_weakness_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    if not ctx.config_options_lua:
+        return []
+    if ctx.is_tree_1_0_or_newer:
+        ok = bool(
+            re.search(
+                r"enemyCriticalWeaknessStacks[\s\S]{0,400}(?:10\b|TotalCrit)",
+                ctx.config_options_lua,
+            )
+        )
+        return [
+            (
+                "PoB2 ConfigOptions.lua [1.0 target]: Critical Weakness max 10 flat total crit",
+                ok,
+                "Expected 1.0 Critical Weakness max-10 flat total crit in ConfigOptions.lua",
+            )
+        ]
+    ok_0_5 = "enemyCriticalWeaknessStacks" in ctx.config_options_lua and (
+        "defaultPlaceholderState = 20" in ctx.config_options_lua
+    )
+    return [
+        (
+            "PoB2 ConfigOptions.lua (0.5.5 baseline): Critical Weakness models max 20 base crit",
+            ok_0_5,
+            "Expected 0.5.5 enemyCriticalWeaknessStacks (max 20) in ConfigOptions.lua",
+        )
+    ]
+
+
+def _probe_poison_impale_armour_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    checks: list[_ProbeCheck] = []
+    if ctx.misc_lua:
+        if ctx.is_tree_1_0_or_newer:
+            checks.append(
+                (
+                    "PoB2 Data/Misc.lua [1.0 target]: BasePoisonDuration == 3",
+                    ctx.has_lua_kv(ctx.misc_lua, "BasePoisonDuration", "3"),
+                    "Expected BasePoisonDuration = 3 in PoB2 1.0 Misc.lua",
+                )
+            )
+            checks.append(
+                (
+                    "PoB2 Data/Misc.lua [1.0 target]: ImpaleMaximumStacks == 20",
+                    ctx.has_lua_kv(ctx.misc_lua, "ImpaleMaximumStacks", "20"),
+                    "Expected ImpaleMaximumStacks = 20 in PoB2 1.0 Misc.lua",
+                )
+            )
+        else:
+            checks.append(
+                (
+                    "PoB2 Data/Misc.lua (0.5.5 baseline): BasePoisonDuration == 2",
+                    ctx.has_lua_kv(ctx.misc_lua, "BasePoisonDuration", "2"),
+                    "Expected BasePoisonDuration = 2 in 0.5.5 Misc.lua",
+                )
+            )
+            checks.append(
+                (
+                    "PoB2 Data/Misc.lua (0.5.5 baseline): ImpaleMaximumStacks == 60",
+                    ctx.has_lua_kv(ctx.misc_lua, "ImpaleMaximumStacks", "60"),
+                    "Expected ImpaleMaximumStacks = 60 in 0.5.5 Misc.lua",
+                )
+            )
+    if ctx.calc_perform_lua:
+        m_arm = re.search(
+            r'Condition:ArmourFullyBroken"\)\s*then\s*\n\s*local\s+effect\s*=\s*(\d+)',
+            ctx.calc_perform_lua,
+        )
+        obs_arm = int(m_arm.group(1)) if m_arm else None
+        if ctx.is_tree_1_0_or_newer:
+            checks.append(
+                (
+                    "PoB2 CalcPerform.lua [1.0 target]: FullyBrokenArmour == 25%",
+                    obs_arm == 25,
+                    f"Expected FullyBrokenArmour == 25 in PoB2 1.0 CalcPerform.lua "
+                    f"(found {obs_arm})",
+                )
+            )
+        elif obs_arm is not None:
+            checks.append(
+                (
+                    f"PoB2 CalcPerform.lua (0.5.5 baseline): FullyBrokenArmour == {obs_arm}%",
+                    obs_arm == 20,
+                    f"Expected FullyBrokenArmour == 20 in 0.5.5 CalcPerform.lua (found {obs_arm})",
+                )
+            )
+    return checks
+
+
+def _probe_shield_keystones_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    if not ctx.tree_lua or not ctx.is_tree_1_0_or_newer:
+        return []
+    ok = '"Withering Collapse"' in ctx.tree_lua and '"Indomitable Will"' in ctx.tree_lua
+    return [
+        (
+            f"PoB2 TreeData/{ctx.tree_version} [1.0 target]: "
+            "Withering Collapse & Indomitable Will present",
+            ok,
+            f"Missing Withering Collapse / Indomitable Will in TreeData/{ctx.tree_version}",
+        )
+    ]
+
+
+def _pending_1_0_probes_for_slug(ctx: _ProbeContext, slug: str) -> list[str]:
+    """Return preliminary 1.0 target Lua probes that are still on 0.5.5 values in local PoB2."""
+    if not ctx.pob2_available or ctx.is_tree_1_0_or_newer:
+        return []
+    ver = ctx.tree_version
+    pending: list[str] = []
+    if slug == "charms_replace_utility_flasks" and ctx.calc_perform_lua:
+        m = re.search(
+            r'm_min\([^;\n]*"CharmLimit"[^;\n]*,\s*(\d+)\s*\)',
+            ctx.calc_perform_lua,
+        )
+        if m and int(m.group(1)) != 6:
+            pending.append(
+                f"[1.0-target pending on PoB2 {ver}] MaxCharmSlots == 6 "
+                f"(current CalcPerform.lua cap = {m.group(1)}; preliminary CN PN)"
+            )
+    elif slug == "classes_released_vs_1_0_upcoming" and ctx.tree_lua:
+        missing = [
+            c
+            for c in ("Duelist", "Shadow", "Knight", "Master-at-Arms", "Assassin", "Infiltrator")
+            if f'"{c}"' not in ctx.tree_lua
+        ]
+        if missing:
+            pending.append(
+                f"[1.0-target pending on PoB2 {ver}] 10 playable classes & 27 Ascendancies "
+                f"(missing in tree {ver}: {', '.join(missing)})"
+            )
+    elif slug == "withered_1_0_dot_only_and_withering_collapse":
+        if ctx.calc_perform_lua and re.search(
+            r'enemyDB:NewMod\("ChaosDamageTaken",\s*"INC",\s*effect,\s*"Withered"',
+            ctx.calc_perform_lua,
+        ):
+            pending.append(
+                f"[1.0-target pending on PoB2 {ver}] Withered == +5% DoT taken/stack "
+                "(current CalcPerform.lua still applies ChaosDamageTaken; preliminary CN PN)"
+            )
+        if ctx.tree_lua and '"Withering Collapse"' not in ctx.tree_lua:
+            pending.append(
+                f"[1.0-target pending on PoB2 {ver}] Withering Collapse not yet in tree {ver}"
+            )
+    elif slug == "critical_weakness_1_0_flat_total_crit" and ctx.config_options_lua:
+        if "defaultPlaceholderState = 20" in ctx.config_options_lua:
+            pending.append(
+                f"[1.0-target pending on PoB2 {ver}] Critical Weakness == +1% flat total max 10 "
+                "(ConfigOptions.lua still models max 20 scalable base crit; preliminary CN PN)"
+            )
+    elif slug == "poison_impale_armour_break_freeze_pin_1_0":
+        if ctx.misc_lua and not ctx.has_lua_kv(ctx.misc_lua, "BasePoisonDuration", "3"):
+            pending.append(
+                f"[1.0-target pending on PoB2 {ver}] BasePoisonDuration == 3 "
+                "(current Misc.lua == 2; preliminary CN PN)"
+            )
+        if ctx.misc_lua and not ctx.has_lua_kv(ctx.misc_lua, "ImpaleMaximumStacks", "20"):
+            pending.append(
+                f"[1.0-target pending on PoB2 {ver}] ImpaleMaximumStacks == 20 "
+                "(current Misc.lua == 60; preliminary CN PN)"
+            )
+        if ctx.calc_perform_lua:
+            m_arm = re.search(
+                r'Condition:ArmourFullyBroken"\)\s*then\s*\n\s*local\s+effect\s*=\s*(\d+)',
+                ctx.calc_perform_lua,
+            )
+            if m_arm and int(m_arm.group(1)) != 25:
+                pending.append(
+                    f"[1.0-target pending on PoB2 {ver}] FullyBrokenArmour == 25% "
+                    f"(current CalcPerform.lua == {m_arm.group(1)}%; preliminary CN PN)"
+                )
+    elif slug == "shield_split_dual_wield_radius_keystones_1_0" and ctx.tree_lua:
+        missing_ks = [
+            ks
+            for ks in (
+                "Withering Collapse",
+                "Indomitable Will",
+                "Embrace the Night",
+                "Emergency Aid",
+            )
+            if f'"{ks}"' not in ctx.tree_lua
+        ]
+        if missing_ks:
+            pending.append(
+                f"[1.0-target pending on PoB2 {ver}] 1.0 keystones not yet in tree {ver}: "
+                f"{', '.join(missing_ks)} (preliminary CN PN)"
+            )
+    return pending
 
 
 def _probe_elemental_infusions(ctx: _ProbeContext) -> list[_ProbeCheck]:
@@ -1431,10 +1801,9 @@ _MECHANIC_VERIFICATION_PROBES: dict[str, _ProbeFn] = {
     "attribute_inherent_bonuses": _probe_attributes,
     "base_crit_damage_bonus_100": _probe_base_crit,
     "blood_mage_free_sanguimancy_node": _probe_blood_mage_sanguimancy,
-    "charms_replace_utility_flasks": _probe_keyword_contains(
-        "Charm", ("charm", "automatically"), "Charms replace utility flasks"
-    ),
+    "charms_replace_utility_flasks": _probe_charms_and_slots,
     "classes_released_vs_1_0_upcoming": _probe_playable_classes,
+    "critical_weakness_1_0_flat_total_crit": _probe_critical_weakness_1_0,
     "crafting_abyssal_desecration_bones_and_well": _probe_keyword_contains(
         "Abyssalify", ("desecrat",), "Abyssal Desecration keyword present"
     ),
@@ -1486,9 +1855,11 @@ _MECHANIC_VERIFICATION_PROBES: dict[str, _ProbeFn] = {
     "lineage_supports_endgame": _probe_lineage_supports,
     "meta_gems_energy_mechanics": _probe_meta_gems,
     "passive_block_cap_50_and_active_block": _probe_passive_block,
+    "poison_impale_armour_break_freeze_pin_1_0": _probe_poison_impale_armour_1_0,
     "quality_multiplicative_more": _probe_keyword_contains(
         "Quality", ("quality", "20"), "Item quality definition present"
     ),
+    "shield_split_dual_wield_radius_keystones_1_0": _probe_shield_keystones_1_0,
     "shock_chill_freeze_electrocute_thresholds": _probe_ailments,
     "spirit_reservation_and_weapon_sets": _probe_spirit_reservation,
     "support_gems_0_3_tiered_freedom": _probe_support_gem_freedom,
@@ -1496,6 +1867,7 @@ _MECHANIC_VERIFICATION_PROBES: dict[str, _ProbeFn] = {
     "uncut_gems_and_jewellers_sockets": _probe_jewellers_sockets,
     "vaal_temple_incursion_currencies_0_4": _probe_vaal_incursion,
     "waystone_revives_portal_scaling": _probe_waystones,
+    "withered_1_0_dot_only_and_withering_collapse": _probe_withered_1_0,
 }
 
 
@@ -1571,6 +1943,7 @@ def verify_mechanics(
             status = "static_only"
             static_only_count += 1
 
+        pending_1_0 = _pending_1_0_probes_for_slug(ctx, slug)
         item = MechanicVerificationItem(
             slug=slug,
             title=title,
@@ -1580,6 +1953,7 @@ def verify_mechanics(
             checks_failed=failed,
             probes=probe_labels,
             conflict_details=fail_details,
+            pending_1_0_probes=pending_1_0,
         )
         cards.append(item)
         if status == "conflict":

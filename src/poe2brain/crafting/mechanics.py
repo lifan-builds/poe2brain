@@ -11,7 +11,9 @@ rather than silently stale hard-coded behaviour.
 
 from __future__ import annotations
 
+import os
 import re
+import sys
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -72,6 +74,7 @@ class CurrencyRule:
     result_mods: int | None = None
     guaranteed: bool = False
     min_mods: int = 0
+    excludes_desecrated: bool = False
     unmodeled_outcomes: bool = False
     item_classes: tuple[str, ...] = ()
 
@@ -150,7 +153,14 @@ _OMEN_TARGET_NOUNS: tuple[tuple[re.Pattern[str], OperatorKind], ...] = (
     (re.compile(r"\bExalted Orb\b", re.I), OperatorKind.EXALT),
     (re.compile(r"\bChaos Orb\b", re.I), OperatorKind.CHAOS),
     (re.compile(r"\bOrb of Annulment\b", re.I), OperatorKind.ANNUL),
-    (re.compile(r"\bPerfect or Corrupted Essence\b", re.I), OperatorKind.PERFECT_ESSENCE_OR_ALLOY),
+    (
+        re.compile(
+            r"\bPerfect(?: Essence)?(?:,\s*|\s+or\s+)Corrupted Essence"
+            r"(?:,?\s+or\s+(?:Verisium\s+)?Alloy)?\b",
+            re.I,
+        ),
+        OperatorKind.PERFECT_ESSENCE_OR_ALLOY,
+    ),
     (re.compile(r"\bDesecrat", re.I), OperatorKind.DESECRATION_BONE),
 )
 
@@ -170,7 +180,8 @@ _AUGMENT_RE = re.compile(
 )
 _REMOVE_RE = re.compile(r"^removes a random modifier from an item$")
 _FRACTURE_RE = re.compile(
-    r"^fracture a random modifier on an? (?P<rar>[a-z]+) item with at least (?P<n>\d+) modifiers"
+    r"^fractures? a random modifier on an? (?P<rar>[a-z]+) item with at least (?P<n>\d+) "
+    r"(?P<qual>(?:fracturable|splittable|non-desecrated) )?modifiers?"
 )
 _DESECRATE_RE = re.compile(
     r"^desecrates an? (?P<rar>[a-z]+) (?P<what>.+?)(?P<extra> with a chance for .+)?$"
@@ -237,7 +248,16 @@ def parse_currency_text(category: str, applies_to: str, description: str) -> Cur
         rar = _RARITY_WORDS.get(m["rar"])
         if rar is None:
             return None
-        return CurrencyRule(OperatorKind.FRACTURE, (rar,), rar, min_mods=int(m["n"]))
+        excl_desec = bool(m["qual"]) or (
+            "desecrated" in text and ("cannot" in text or "can't" in text or "exclud" in text)
+        )
+        return CurrencyRule(
+            OperatorKind.FRACTURE,
+            (rar,),
+            rar,
+            min_mods=int(m["n"]),
+            excludes_desecrated=excl_desec,
+        )
 
     if m := _DESECRATE_RE.match(text):
         rar = _RARITY_WORDS.get(m["rar"])
@@ -260,6 +280,75 @@ def parse_currency_text(category: str, applies_to: str, description: str) -> Cur
 def parse_currency_rule(lever: LeverLike) -> CurrencyRule | None:
     """Parse a crafting currency's effect from its in-game description (None = not an operator)."""
     return parse_currency_text(lever.category, lever.applies_to_rarities, lever.description)
+
+
+def _clean_patch_str(raw: object) -> str | None:
+    s = str(raw or "").strip()
+    if s[:1] in {"v", "V"} and len(s) > 1 and s[1].isdigit():
+        s = s[1:]
+    if not s or "." not in s:
+        return None
+    parts = s.split(".")
+    return s if all(p.isdigit() for p in parts) else None
+
+
+def _patch_tuple(raw: str | None) -> tuple[int, ...]:
+    if not raw:
+        return (0, 0, 0)
+    nums = [int(p) for p in raw.split(".") if p.isdigit()]
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums)
+
+
+def _fast_cache_dir_stdlib() -> str:
+    env_dir = os.environ.get("POE2BRAIN_CACHE_DIR", "").strip()
+    if env_dir:
+        return os.path.expanduser(env_dir)
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "poe2brain")
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = os.path.expanduser(xdg) if xdg else os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "poe2brain")
+
+
+def fracture_excludes_desecrated(rule: CurrencyRule | None) -> bool:
+    """Whether Fracturing Orb excludes Desecrated modifiers (parsed text or PoE2 1.0+ patch)."""
+    if rule is not None and rule.excludes_desecrated:
+        return True
+    updater_mod = sys.modules.get("poe2brain.setup.updater")
+    if updater_mod is not None:
+        return bool(updater_mod.is_effective_patch_at_least((1, 0, 0), cached_only=True))
+    override = _clean_patch_str(os.environ.get("POE2BRAIN_LIVE_PATCH"))
+    if override is not None:
+        return _patch_tuple(override) >= (1, 0, 0)
+    cfg = sys.modules.get("poe2brain.config")
+    fast_craft = sys.modules.get("poe2brain.cli._fast_craft")
+    if cfg is not None:
+        local_patch = _clean_patch_str(getattr(cfg, "POE2_PATCH", None)) or "0.5.5"
+    elif fast_craft is not None:
+        local_patch = _clean_patch_str(fast_craft._fast_patch()) or "0.5.5"
+    else:
+        local_patch = _clean_patch_str(os.environ.get("POE2BRAIN_PATCH")) or "0.5.5"
+    if _patch_tuple(local_patch) >= (1, 0, 0):
+        return True
+    cache_path = os.path.join(_fast_cache_dir_stdlib(), "update_check.json")
+    if os.path.isfile(cache_path):
+        import json
+
+        try:
+            with open(cache_path, encoding="utf-8") as fh:
+                cached = json.load(fh)
+        except (OSError, ValueError):
+            cached = {}
+        if isinstance(cached, dict):
+            live = _clean_patch_str(cached.get("live_poe2_patch")) or _clean_patch_str(
+                cached.get("latest_poe2_patch")
+            )
+            if live and _patch_tuple(live) >= (1, 0, 0):
+                return True
+    return False
 
 
 @lru_cache(maxsize=512)
@@ -392,6 +481,7 @@ __all__ = [
     "OmenFlags",
     "OmenRule",
     "OperatorKind",
+    "fracture_excludes_desecrated",
     "omen_target_phrase",
     "omen_variants",
     "parse_currency_rule",

@@ -644,6 +644,13 @@ def format_domain_error(
     return payload
 
 
+def _detect_local_pob2_tree_version() -> str | None:
+    """Return newest locally installed PoB2 `TreeData/<ver>` dir name, or None if unavailable."""
+    from poe2brain.setup.updater import detect_local_pob2_tree_version
+
+    return detect_local_pob2_tree_version()
+
+
 def collect_runtime_notices() -> list[dict[str, Any]]:
     """Return compact actionable runtime notices (empty when realm is set and patch is fresh)."""
     from poe2brain.setup_tools import get_update_status, parse_version_tuple
@@ -667,8 +674,8 @@ def collect_runtime_notices() -> list[dict[str, Any]]:
         auto_updated_to
         and parse_version_tuple(auto_updated_to) > parse_version_tuple(__version__)
     )
+    live = upd.live_poe2_patch or upd.latest_poe2_patch
     if upd.patch_outdated:
-        live = upd.live_poe2_patch or upd.latest_poe2_patch
         notice: dict[str, Any] = {
             "code": "patch_outdated",
             "message": (
@@ -683,6 +690,30 @@ def collect_runtime_notices() -> list[dict[str, Any]]:
         if has_auto_updated:
             notice["auto_updated_to"] = auto_updated_to
         notices.append(notice)
+    from poe2brain.setup.updater import get_live_patch_override
+
+    effective_patch = get_live_patch_override() or live or POE2_PATCH
+    loaded_tree = _detect_local_pob2_tree_version()
+    if (
+        loaded_tree
+        and effective_patch
+        and parse_version_tuple(effective_patch)[:2]
+        > parse_version_tuple(loaded_tree.replace("_", "."))[:2]
+    ):
+        notices.append(
+            {
+                "code": "pob2_tree_lag",
+                "message": (
+                    f"Local PoB2 engine tree ({loaded_tree}) lags behind PoE2 {effective_patch}. "
+                    "PoB2 calculations still reflect pre-1.0 formulas until upstream "
+                    "PathOfBuilding-PoE2 updates; verify 1.0 rule deltas via "
+                    "poe2_explain_mechanic."
+                ),
+                "loaded_tree_version": loaded_tree,
+                "live_patch": effective_patch,
+                "upgrade_command": upd.upgrade_command,
+            }
+        )
     if has_auto_updated:
         notices.append(
             {

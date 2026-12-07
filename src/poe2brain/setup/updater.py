@@ -93,6 +93,59 @@ def parse_version_tuple(raw: str | None) -> tuple[int, ...]:
     return tuple(nums)
 
 
+_SEMVER_PATCH_RE = re.compile(r"^\d+(?:\.\d+)+$")
+
+
+def _clean_patch_version(raw: Any) -> str | None:
+    """Return a clean numeric PoE2 patch string (ignoring non-numeric sentinels like 'latest')."""
+    if raw is None:
+        return None
+    cleaned = str(raw).strip()
+    if cleaned[:1] in {"v", "V"} and len(cleaned) > 1 and cleaned[1].isdigit():
+        cleaned = cleaned[1:]
+    return cleaned if _SEMVER_PATCH_RE.fullmatch(cleaned) else None
+
+
+def get_live_patch_override() -> str | None:
+    """Return optional local `POE2BRAIN_LIVE_PATCH` override (e.g. '1.0.0' for preview checks)."""
+    return _clean_patch_version(os.environ.get("POE2BRAIN_LIVE_PATCH"))
+
+
+def resolve_effective_live_patch(*, cached_only: bool = True) -> str | None:
+    """Return the active live PoE2 patch from env override or cached/live update metadata."""
+    override = get_live_patch_override()
+    if override:
+        return override
+    upd = get_update_status(cached_only=cached_only)
+    return _clean_patch_version(upd.live_poe2_patch) or _clean_patch_version(upd.latest_poe2_patch)
+
+
+def is_effective_patch_at_least(
+    target: tuple[int, int, int],
+    *,
+    cached_only: bool = True,
+) -> bool:
+    """Return True when the effective PoE2 patch (override, live metadata, or DB) >= target."""
+    override = get_live_patch_override()
+    if override is not None:
+        return parse_version_tuple(override) >= target
+    effective = resolve_effective_live_patch(cached_only=cached_only) or POE2_PATCH
+    return max(parse_version_tuple(effective), parse_version_tuple(POE2_PATCH)) >= target
+
+
+def detect_local_pob2_tree_version() -> str | None:
+    """Return newest locally installed PoB2 `TreeData/<ver>` dir name, or None if unavailable."""
+    tree_root = get_pob2_paths().src_dir / "TreeData"
+    if not tree_root.is_dir():
+        return None
+    try:
+        from poe2brain.knowledge.tree import discover_latest_tree_version
+
+        return discover_latest_tree_version(tree_root)
+    except (FileNotFoundError, OSError):
+        return None
+
+
 def detect_install_kind(repo_dir: Path | None = None) -> str:
     root = (repo_dir or REPO_ROOT).resolve()
     if (root / ".git").exists():
@@ -245,10 +298,10 @@ def _parse_remote_version_payload(text: str) -> dict[str, str | None] | None:
                 data.get("latest_version") or data.get("engine_latest_version") or ""
             ).strip()
             if latest_ver:
-                latest_patch = (
-                    str(data.get("latest_poe2_patch") or data.get("patch") or "").strip() or None
-                )
-                live_patch = str(data.get("live_poe2_patch") or "").strip() or latest_patch
+                latest_patch = _clean_patch_version(
+                    data.get("latest_poe2_patch")
+                ) or _clean_patch_version(data.get("patch"))
+                live_patch = _clean_patch_version(data.get("live_poe2_patch")) or latest_patch
                 return {
                     "latest_version": latest_ver,
                     "latest_poe2_patch": latest_patch,
@@ -308,8 +361,12 @@ def _build_update_status_from_cache(
     kind = detect_install_kind(repo_dir)
     upgrade_cmd = format_upgrade_command(repo_dir, realm=realm, install_kind=kind)
     latest_ver = str(cache_data.get("latest_version") or "").strip() or None
-    latest_patch = str(cache_data.get("latest_poe2_patch") or "").strip() or None
-    live_patch = str(cache_data.get("live_poe2_patch") or "").strip() or latest_patch
+    latest_patch = _clean_patch_version(cache_data.get("latest_poe2_patch"))
+    live_patch = (
+        get_live_patch_override()
+        or _clean_patch_version(cache_data.get("live_poe2_patch"))
+        or latest_patch
+    )
     checked_at = str(cache_data.get("checked_at") or "").strip() or None
 
     update_available = bool(

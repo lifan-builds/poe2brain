@@ -218,6 +218,10 @@ def map_base_to_poe2db_slug(item_class: str, name: str, tags: list[str]) -> str 
         "Belt": "Belts",
         "Quiver": "Quivers",
         "Buckler": "Bucklers",
+        "Tower Shield": "Shields_str",
+        "Crest Shield": "Shields_str_int",
+        "Round Shield": "Shields_str_dex",
+        "Targe": "Shields_str_dex",
         "Focus": "Foci",
         "LifeFlask": "Life_Flasks",
         "ManaFlask": "Mana_Flasks",
@@ -407,6 +411,10 @@ def build_mechanics_fact_rows(
     mf_rows: list[tuple] = []
     fts_rows: list[tuple[str, str, str, str, str]] = []
     for f in mechanics_facts:
+        prior_rule = f.get("prior_rule_0_5")
+        changed_in = f.get("changed_in_patch")
+        pob2_status = f.get("pob2_calc_status")
+        preliminary = 1 if f.get("preliminary") else 0
         mf_rows.append(
             (
                 f["slug"],
@@ -418,11 +426,16 @@ def build_mechanics_fact_rows(
                 f.get("formula_expr"),
                 f["source_ref"],
                 f["patch_verified"],
+                changed_in,
+                prior_rule,
+                pob2_status,
+                preliminary,
             )
         )
+        prior_part = f" | Prior 0.5 Rule: {prior_rule}" if prior_rule else ""
         fts_body = (
             f"{f['title']} | Tags: {', '.join(f['tags'])} | "
-            f"PoE2 Live Rule: {f['poe2_live_rule']} | "
+            f"PoE2 Live Rule: {f['poe2_live_rule']}{prior_part} | "
             f"Formula: {f.get('formula_expr') or ''} | "
             f"Trap to Avoid: {f['poe1_or_stale_trap']}"
         )

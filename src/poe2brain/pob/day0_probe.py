@@ -148,6 +148,13 @@ def _pick_live_bases(db_path: Path | None = None) -> dict[str, str]:
                         return str(nm)
             return str(rows[0][0])
 
+        def pick_first(classes: tuple[str, ...], tag: str | None = None) -> str:
+            for item_class in classes:
+                chosen = pick(item_class, tag)
+                if chosen != item_class:
+                    return chosen
+            return classes[-1]
+
         return {
             "wand": "Attuned Wand"
             if con.execute(
@@ -171,7 +178,7 @@ def _pick_live_bases(db_path: Path | None = None) -> dict[str, str]:
             "bow": pick("Bow"),
             "warstaff": pick("Warstaff"),
             "mace1h": pick("One Hand Mace"),
-            "shield": pick("Shield", "str_armour"),
+            "shield": pick_first(("Tower Shield", "Shield"), "str_armour"),
             "amulet": pick("Amulet"),
             "ring": pick("Ring"),
             "belt": pick("Belt"),

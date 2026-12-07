@@ -12,6 +12,7 @@ from poe2brain.crafting.hypergraph.models import (
     _HyperTransition,
 )
 from poe2brain.crafting.mdp_solver import MdpAction, compile_solver_actions
+from poe2brain.crafting.mechanics import fracture_excludes_desecrated, parse_currency_rule
 from poe2brain.crafting.pool import (
     AffixSide,
     ModEntry,
@@ -1356,12 +1357,23 @@ class _TransitionsMixin:
             return list(acc_p.items()), pen, col
 
         if kind == OperatorKind.FRACTURE:
-            if rarity_int != 2 or has_frac or p_cnt + s_cnt < 4 or hit_mask == 0:
+            rule = parse_currency_rule(act.lever)
+            min_mods = rule.min_mods if rule is not None and rule.min_mods > 0 else 4
+            excl_desec = fracture_excludes_desecrated(rule)
+            desec_cnt = 1 if (excl_desec and desec != 0) else 0
+            fracturable_mods = (p_cnt + s_cnt) - desec_cnt
+            if rarity_int != 2 or has_frac or fracturable_mods < min_mods or hit_mask == 0:
                 return None
-            total_mods = p_cnt + s_cnt
-            inv = 1.0 / total_mods
-            out_f: dict[HyperState, float] = {}
             hit_indices = [i for i in range(self.k) if hit_mask & (1 << i)]
+            if excl_desec and desec == 3:
+                fracturable_hits = len(hit_indices) - 1
+                if fracturable_hits <= 0:
+                    return None
+                per_hit_prob = (fracturable_hits / len(hit_indices)) / fracturable_mods
+            else:
+                fracturable_hits = len(hit_indices)
+                per_hit_prob = 1.0 / fracturable_mods
+            out_f: dict[HyperState, float] = {}
             for hi in hit_indices:
                 nhit_f, nblk_f, nlock_f = self._canonicalize_masks(
                     hit_mask, blocked_mask, locked_mask | (1 << hi)
@@ -1370,8 +1382,9 @@ class _TransitionsMixin:
                     2, nhit_f, nblk_f, p_cnt, s_cnt, True, nlock_f, can_w
                 )
                 st2 = (2, nhit_f, nblk_f, p_cnt, s_cnt, desec, jp_idx, True, nlock_f, ncw)
-                out_f[st2] = out_f.get(st2, 0.0) + inv
-            miss_cnt = total_mods - len(hit_indices)
+                out_f[st2] = out_f.get(st2, 0.0) + per_hit_prob
+            miss_cnt = fracturable_mods - fracturable_hits
+            miss_prob = miss_cnt / fracturable_mods
             if miss_cnt > 0:
                 ncw = self._canonicalize_whittle(
                     2, hit_mask, blocked_mask, p_cnt, s_cnt, True, locked_mask, can_w
@@ -1388,8 +1401,8 @@ class _TransitionsMixin:
                     locked_mask,
                     ncw,
                 )
-                out_f[st_m] = out_f.get(st_m, 0.0) + miss_cnt * inv
-            return list(out_f.items()), 0.0, miss_cnt * inv
+                out_f[st_m] = out_f.get(st_m, 0.0) + miss_prob
+            return list(out_f.items()), 0.0, miss_prob
 
         if kind == OperatorKind.DESECRATION_BONE:
             if rarity_int != 2 or desec != 0:

@@ -14,6 +14,7 @@ from poe2brain.crafting.mechanics import (
     OmenEffect,
     OmenFlags,
     OmenRule,
+    fracture_excludes_desecrated,
     omen_variants,
     parse_currency_rule,
     parse_omen_rule,
@@ -963,7 +964,19 @@ class ActionTransitionKernel:
 
         if spec.kind == OperatorKind.FRACTURE:
             min_mods = spec.rule.min_mods
-            if len(state.mods) < min_mods or state.has_fractured:
+            excl_desec = fracture_excludes_desecrated(spec.rule)
+            eligible_idxs = self._fracturable_indices(state, spec.rule)
+            k = len(eligible_idxs)
+            if k < min_mods or state.has_fractured:
+                if excl_desec and len(state.mods) >= min_mods and not state.has_fractured:
+                    reason = (
+                        f"Requires unfractured Rare item with >= {min_mods} fracturable "
+                        f"(non-Desecrated) modifiers; item has {k} fracturable / "
+                        f"{len(state.mods)} total (preliminary 1.0 rule: Desecrated modifiers "
+                        "cannot be fractured)"
+                    )
+                else:
+                    reason = f"Requires unfractured Rare item with >= {min_mods} modifiers"
                 return PoolEvalResult(
                     lever,
                     omen_entries,
@@ -972,12 +985,14 @@ class ActionTransitionKernel:
                     0,
                     0,
                     (),
-                    f"Requires unfractured Rare item with >= {min_mods} modifiers",
+                    reason,
                 )
-            k = len(state.mods)
-            hits_on_item = sum(1 for m in state.mods if m.mod_id in target_mod_ids)
+            eligible_mods = [state.mods[i] for i in eligible_idxs]
+            hits_on_item = sum(1 for m in eligible_mods if m.mod_id in target_mod_ids)
             warns: tuple[str, ...] = ()
             note = f"1/{k} fracture lock odds"
+            if excl_desec and state.has_desecrated:
+                note = f"{note} (excluding Desecrated modifier)"
             if k > min_mods:
                 warn_msg = (
                     f"Suboptimal Fracturing Orb on {k}-mod Rare ({100.0 / k:.1f}% lock odds "
@@ -1236,8 +1251,9 @@ class ActionTransitionKernel:
             return nxt
 
         if spec.kind == OperatorKind.FRACTURE:
-            if len(nxt.mods) >= spec.rule.min_mods and not nxt.has_fractured:
-                idx = rng.randrange(len(nxt.mods))
+            eligible_idxs = self._fracturable_indices(nxt, spec.rule)
+            if len(eligible_idxs) >= spec.rule.min_mods and not nxt.has_fractured:
+                idx = rng.choice(eligible_idxs)
                 old = nxt.mods[idx]
                 nxt.mods[idx] = CraftingMod(
                     mod_id=old.mod_id,
@@ -1390,6 +1406,12 @@ class ActionTransitionKernel:
             _add(annul.lever.name, is_recovery=True)
         return out
 
+    @staticmethod
+    def _fracturable_indices(state: CraftingState, rule: CurrencyRule) -> list[int]:
+        if not fracture_excludes_desecrated(rule):
+            return list(range(len(state.mods)))
+        return [i for i, m in enumerate(state.mods) if not m.is_desecrated]
+
     def _operator_fits(
         self, sp: OperatorSpec, state: CraftingState, target_ids: set[str] | None
     ) -> bool:
@@ -1406,7 +1428,10 @@ class ActionTransitionKernel:
         if rule.removes and not state.mods:
             return False
         if rule.kind == OperatorKind.FRACTURE:
-            return len(state.mods) >= rule.min_mods and not state.has_fractured
+            return (
+                len(self._fracturable_indices(state, rule)) >= rule.min_mods
+                and not state.has_fractured
+            )
         if rule.kind == OperatorKind.DESECRATION_BONE:
             return (
                 not rule.unmodeled_outcomes

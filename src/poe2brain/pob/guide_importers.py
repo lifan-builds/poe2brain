@@ -96,7 +96,7 @@ _GATED_MARKERS: tuple[str, ...] = (
     "enable javascript and cookies to continue",
 )
 
-# Canonical PoE2 0.5.5 class/ascendancy fallback mapping when passive tree JSON is unavailable.
+# Canonical PoE2 class/ascendancy fallback mapping when passive tree JSON is unavailable.
 _FALLBACK_ASCENDANCY_TO_CLASS: dict[str, tuple[str, str]] = {
     "titan": ("Warrior", "Titan"),
     "warbringer": ("Warrior", "Warbringer"),
@@ -121,6 +121,10 @@ _FALLBACK_ASCENDANCY_TO_CLASS: dict[str, tuple[str, str]] = {
     "shaman": ("Druid", "Shaman"),
     "oracle": ("Druid", "Oracle"),
     "spiritwalker": ("Druid", "Spirit Walker"),
+    "knight": ("Duelist", "Knight"),
+    "masteratarms": ("Duelist", "Master-at-Arms"),
+    "assassin": ("Shadow", "Assassin"),
+    "infiltrator": ("Shadow", "Infiltrator"),
 }
 _FALLBACK_CLASSES: dict[str, str] = {
     "warrior": "Warrior",
@@ -131,6 +135,8 @@ _FALLBACK_CLASSES: dict[str, str] = {
     "witch": "Witch",
     "monk": "Monk",
     "druid": "Druid",
+    "duelist": "Duelist",
+    "shadow": "Shadow",
     # PoE2 internal class codes used in Maxroll planner payloads
     "strfoura": "Warrior",
     "strfourb": "Warrior",
@@ -189,6 +195,9 @@ _MAXROLL_V2_SLOT_MAP: dict[str, str] = {
     "charm1": "Charm 1",
     "charm2": "Charm 2",
     "charm3": "Charm 3",
+    "charm4": "Charm 4",
+    "charm5": "Charm 5",
+    "charm6": "Charm 6",
 }
 
 _SLOT_NAME_MAP: dict[str, str] = {
@@ -234,6 +243,9 @@ _SLOT_NAME_MAP: dict[str, str] = {
     "charm1": "Charm 1",
     "charm2": "Charm 2",
     "charm3": "Charm 3",
+    "charm4": "Charm 4",
+    "charm5": "Charm 5",
+    "charm6": "Charm 6",
 }
 
 

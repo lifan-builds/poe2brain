@@ -117,7 +117,12 @@ def _attach_cli_runtime_notices(payload: dict[str, Any]) -> dict[str, Any]:
 
     from poe2brain import __version__
     from poe2brain.config import POE2_PATCH
-    from poe2brain.setup.updater import get_update_status, parse_version_tuple
+    from poe2brain.setup.updater import (
+        detect_local_pob2_tree_version,
+        get_live_patch_override,
+        get_update_status,
+        parse_version_tuple,
+    )
 
     notices: list[dict[str, Any]] = []
     if get_game_realm() is None:
@@ -138,8 +143,8 @@ def _attach_cli_runtime_notices(payload: dict[str, Any]) -> dict[str, Any]:
         auto_updated_to
         and parse_version_tuple(auto_updated_to) > parse_version_tuple(__version__)
     )
+    live = upd.live_poe2_patch or upd.latest_poe2_patch
     if upd.patch_outdated:
-        live = upd.live_poe2_patch or upd.latest_poe2_patch
         notice: dict[str, Any] = {
             "code": "patch_outdated",
             "message": (
@@ -154,6 +159,28 @@ def _attach_cli_runtime_notices(payload: dict[str, Any]) -> dict[str, Any]:
         if has_auto_updated:
             notice["auto_updated_to"] = auto_updated_to
         notices.append(notice)
+    effective_patch = get_live_patch_override() or live or POE2_PATCH
+    loaded_tree = detect_local_pob2_tree_version()
+    if (
+        loaded_tree
+        and effective_patch
+        and parse_version_tuple(effective_patch)[:2]
+        > parse_version_tuple(loaded_tree.replace("_", "."))[:2]
+    ):
+        notices.append(
+            {
+                "code": "pob2_tree_lag",
+                "message": (
+                    f"Local PoB2 engine tree ({loaded_tree}) lags behind PoE2 {effective_patch}. "
+                    "PoB2 calculations still reflect pre-1.0 formulas until upstream "
+                    "PathOfBuilding-PoE2 updates; verify 1.0 rule deltas via "
+                    "poe2_explain_mechanic."
+                ),
+                "loaded_tree_version": loaded_tree,
+                "live_patch": effective_patch,
+                "upgrade_command": upd.upgrade_command,
+            }
+        )
     if has_auto_updated:
         notices.append(
             {

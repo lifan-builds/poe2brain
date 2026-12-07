@@ -492,7 +492,10 @@ def test_w12b_mechanics_facts_sekhema_and_ultimatum_cards(tmp_path: Path) -> Non
         conn.execute("DELETE FROM mechanics_facts")
         for f in raw_facts:
             conn.execute(
-                "INSERT INTO mechanics_facts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO mechanics_facts ("
+                "slug, title, category, tags_json, poe1_or_stale_trap, poe2_live_rule, "
+                "formula_expr, source_ref, patch_verified"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     f["slug"],
                     f["title"],

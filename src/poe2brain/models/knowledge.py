@@ -30,6 +30,7 @@ TabletBudget = Literal["starter", "mid", "juice"]
 TabletToolMode = Literal["plan", "inspect", "regex"]
 
 MechanicVerifyStatus = Literal["verified", "conflict", "static_only"]
+Pob2CalcStatus = Literal["modeled", "stale_until_pob2_1_0", "unmodeled"]
 
 
 class MechanicVerificationItem(Poe2Model):
@@ -41,6 +42,7 @@ class MechanicVerificationItem(Poe2Model):
     checks_failed: int = 0
     probes: list[str] = Field(default_factory=list)
     conflict_details: list[str] = Field(default_factory=list)
+    pending_1_0_probes: list[str] = Field(default_factory=list)
 
 
 class MechanicVerificationReport(Poe2Model):
@@ -112,6 +114,10 @@ class MechanicFact(Poe2Model):
     formula_expr: str | None = None
     source_ref: str
     patch_verified: str = POE2_PATCH
+    changed_in_patch: str | None = None
+    prior_rule_0_5: str | None = None
+    pob2_calc_status: Pob2CalcStatus | None = None
+    preliminary: bool = False
 
 
 class GemLevelSnapshot(Poe2Model):

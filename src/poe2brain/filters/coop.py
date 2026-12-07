@@ -37,6 +37,7 @@ WEAPON_FILTER_CLASSES: frozenset[str] = frozenset(
         "Spears",
         "Staves",
         "Talismans",
+        "Traps",
         "Two Hand Axes",
         "Two Hand Maces",
         "Two Hand Swords",
@@ -44,7 +45,26 @@ WEAPON_FILTER_CLASSES: frozenset[str] = frozenset(
     }
 )
 
-OFFHAND_FILTER_CLASSES: frozenset[str] = frozenset({"Bucklers", "Foci", "Quivers", "Shields"})
+_ALL_OFFHAND_FILTER_CLASSES: frozenset[str] = frozenset(
+    {
+        "Bucklers",
+        "Crest Shields",
+        "Foci",
+        "Quivers",
+        "Round Shields",
+        "Shields",
+        "Tower Shields",
+    }
+)
+
+OFFHAND_FILTER_CLASSES: frozenset[str] = (
+    frozenset(
+        c
+        for c in _ALL_OFFHAND_FILTER_CLASSES
+        if c in get_filter_gamedata_index().valid_filter_classes
+    )
+    or frozenset({"Bucklers", "Foci", "Quivers", "Shields"})
+)
 
 ARMOUR_FILTER_CLASSES: tuple[str, ...] = ("Body Armours", "Helmets", "Gloves", "Boots")
 
@@ -143,6 +163,10 @@ def _infer_class_weapon_and_offhand_defaults(hint: str) -> tuple[list[str], list
         k in low for k in ("huntress", "amazon", "spirit walker", "ritualist", "spear", "companion")
     ):
         return (["Spears"], ["Bucklers"])
+    if any(k in low for k in ("duelist", "knight", "master-at-arms", "sword")):
+        return (["One Hand Swords", "Two Hand Swords"], ["Shields"])
+    if any(k in low for k in ("shadow", "assassin", "infiltrator", "dagger", "trap")):
+        return (["Daggers", "Traps"], [])
     if any(k in low for k in ("druid", "shaman", "oracle", "talisman")):
         return (["Talismans", "Staves"], [])
     return (["Wands", "Sceptres", "Staves"], ["Foci"])
@@ -169,6 +193,10 @@ def _infer_class_armour_tags(hint: str) -> list[str]:
         return ["str_dex_armour", "dex_armour", "str_armour"]
     if any(k in low for k in ("warrior", "titan", "warbringer", "smith", "kitava")):
         return ["str_armour", "str_dex_armour"]
+    if any(k in low for k in ("duelist", "knight", "master-at-arms")):
+        return ["str_dex_armour", "str_armour", "dex_armour"]
+    if any(k in low for k in ("shadow", "assassin", "infiltrator")):
+        return ["dex_int_armour", "dex_armour", "int_armour"]
     if any(k in low for k in ("druid", "shaman", "oracle")):
         return ["str_int_armour", "int_armour"]
     if any(
@@ -249,7 +277,7 @@ def _build_filter_context_from_parts(
             fc = next(iter(idx.basetype_to_classes[bname]), None)
         if fc in WEAPON_FILTER_CLASSES and fc not in weapon_classes:
             weapon_classes.append(fc)
-        elif fc in OFFHAND_FILTER_CLASSES and fc not in offhand_classes:
+        elif fc in _ALL_OFFHAND_FILTER_CLASSES and fc not in offhand_classes:
             offhand_classes.append(fc)
 
     hint = f"{class_name or ''} {ascendancy_name or ''} {main_skill or ''}"
@@ -260,7 +288,11 @@ def _build_filter_context_from_parts(
             if wc not in weapon_classes:
                 weapon_classes.append(wc)
         for oc in def_o:
-            if oc not in offhand_classes:
+            if oc == "Shields" and "Shields" not in idx.valid_filter_classes:
+                for sub in ("Tower Shields", "Crest Shields", "Round Shields"):
+                    if sub in idx.valid_filter_classes and sub not in offhand_classes:
+                        offhand_classes.append(sub)
+            elif oc not in offhand_classes:
                 offhand_classes.append(oc)
     elif not offhand_classes:
         if "Spears" in weapon_classes:

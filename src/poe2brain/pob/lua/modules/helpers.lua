@@ -237,6 +237,9 @@ return function(ctx)
 		["Charm 1"] = "Thawing Charm",
 		["Charm 2"] = "Staunching Charm",
 		["Charm 3"] = "Grounding Charm",
+		["Charm 4"] = "Ruby Charm",
+		["Charm 5"] = "Sapphire Charm",
+		["Charm 6"] = "Topaz Charm",
 	}
 
 	local function closeAllPopups()

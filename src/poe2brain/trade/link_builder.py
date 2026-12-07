@@ -24,6 +24,7 @@ from poe2brain.config import (
     normalize_league_name,
 )
 from poe2brain.models.common import Poe2Model
+from poe2brain.setup.updater import is_effective_patch_at_least
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import resolve_slot_or_category
 from poe2brain.trade.stat_matcher import (
@@ -190,6 +191,9 @@ _TRADE_CAT_TO_MOD_SLUGS: dict[str, tuple[str, ...]] = {
     "armour.helmet": ("Helmets_",),
     "armour.chest": ("Body_Armours_",),
     "armour.shield": ("Shields_",),
+    "armour.towershield": ("Shields_str",),
+    "armour.crestshield": ("Shields_str_int",),
+    "armour.roundshield": ("Shields_str_dex",),
     "armour.buckler": ("Bucklers",),
     "armour.focus": ("Foci",),
     "armour.quiver": ("Quivers",),
@@ -202,6 +206,7 @@ _TRADE_CAT_TO_MOD_SLUGS: dict[str, tuple[str, ...]] = {
     "weapon.spear": ("Spears",),
     "weapon.flail": ("Flails",),
     "weapon.talisman": ("Talismans",),
+    "weapon.trap": ("Traps",),
     "weapon.claw": ("Claws",),
     "weapon.dagger": ("Daggers",),
     "weapon.onesword": ("One_Hand_Swords",),
@@ -309,6 +314,7 @@ class TradeLinkPreset:
     sanctified: bool | None = None
     fractured: bool | None = None
     sort: str | None = None
+    patch_1_0_warning: str | None = None
 
 
 _FLAT_ATTACK_POOL: tuple[str, ...] = (
@@ -354,6 +360,11 @@ TRADE_LINK_PRESETS: dict[str, TradeLinkPreset] = {
         rarity="nonunique",
         any_stats=_FLAT_ATTACK_POOL,
         min_any_match=3,
+        patch_1_0_warning=(
+            "Preliminary PoE2 1.0.0 note: Quivers are expected to lose Added Fire/Cold/Lightning "
+            "Damage to Attacks prefixes (retaining only Physical flat damage), making a 3-flat "
+            "Quiver impossible in 1.0. Verify against post-1.0 synced mod pools."
+        ),
     ),
     "tri_res_life": TradeLinkPreset(
         name="tri_res_life",
@@ -1241,6 +1252,7 @@ def build_trade_link(
 
     # Apply Preset (Composable with Caller Overrides)
     resolved_preset_name: str | None = None
+    p_spec: TradeLinkPreset | None = None
     preset_stats: list[Any] = []
     preset_any_stats: list[Any] = []
     preset_min_any: int | None = None
@@ -1282,7 +1294,9 @@ def build_trade_link(
         preset_any_stats = list(p_spec.any_stats)
         preset_min_any = p_spec.min_any_match
 
-    warnings = []
+    warnings: list[str] = []
+    if p_spec is not None and p_spec.patch_1_0_warning and is_effective_patch_at_least((1, 0, 0)):
+        warnings.append(p_spec.patch_1_0_warning)
     resolved_filters: list[ResolvedStatFilter] = []
     filters_block: dict[str, Any] = {}
 

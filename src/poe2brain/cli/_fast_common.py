@@ -416,9 +416,53 @@ def _extract_fast_controls_raw(
     return compact, full, fields_raw, json_out, max_bytes, cleaned
 
 
+def _fast_clean_patch(raw: Any) -> str | None:
+    """Return clean numeric PoE2 patch string (ignoring sentinels like 'latest')."""
+    s = str(raw or "").strip()
+    if s[:1] in {"v", "V"} and len(s) > 1 and s[1].isdigit():
+        s = s[1:]
+    if not s or "." not in s:
+        return None
+    parts = s.split(".")
+    return s if all(p.isdigit() for p in parts) else None
+
+
+def _fast_local_pob2_tree_version() -> str | None:
+    pob2_dir = os.environ.get("POE2BRAIN_POB2_DIR", "").strip()
+    root = os.path.expanduser(pob2_dir) if pob2_dir else os.path.join(_fast_cache_dir(), "pob2")
+    tree_root = os.path.join(root, "PathOfBuilding-PoE2", "src", "TreeData")
+    if not os.path.isdir(tree_root):
+        return None
+    try:
+        entries = os.listdir(tree_root)
+    except OSError:
+        return None
+    best_key: tuple[int, ...] | None = None
+    best_name: str | None = None
+    for name in entries:
+        parts = name.split("_")
+        if len(parts) < 2 or not all(p.isdigit() for p in parts):
+            continue
+        sub = os.path.join(tree_root, name)
+        if not (
+            os.path.isfile(os.path.join(sub, "tree.json"))
+            or os.path.isfile(os.path.join(sub, "tree.lua"))
+        ):
+            continue
+        key = tuple(int(p) for p in parts)
+        if best_key is None or key > best_key:
+            best_key = key
+            best_name = name
+    return best_name
+
+
 def _fast_attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any] | None:
     """Attach runtime notices via pure stdlib, or return None if patch/update notice needs Typer."""
     from poe2brain import __version__
+
+    local_patch = _fast_patch()
+    override = _fast_clean_patch(os.environ.get("POE2BRAIN_LIVE_PATCH"))
+    cached_live: str | None = None
 
     cache_path = os.path.join(_fast_cache_dir(), "update_check.json")
     if os.path.isfile(cache_path):
@@ -430,16 +474,27 @@ def _fast_attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any] | No
         except (OSError, ValueError):
             cached = {}
         if isinstance(cached, dict):
-            live = str(
-                cached.get("live_poe2_patch") or cached.get("latest_poe2_patch") or ""
-            ).strip()
-            if live and _parse_version_tuple_fast(live) > _parse_version_tuple_fast(_fast_patch()):
-                return None
+            cached_live = _fast_clean_patch(cached.get("live_poe2_patch")) or _fast_clean_patch(
+                cached.get("latest_poe2_patch")
+            )
             auto_to = str(cached.get("auto_updated_to") or "").strip()
             if auto_to and _parse_version_tuple_fast(auto_to) > _parse_version_tuple_fast(
                 __version__
             ):
                 return None
+
+    live = override or cached_live
+    if live and _parse_version_tuple_fast(live) > _parse_version_tuple_fast(local_patch):
+        return None
+    effective_patch = live or local_patch
+    loaded_tree = _fast_local_pob2_tree_version()
+    if (
+        loaded_tree
+        and effective_patch
+        and _parse_version_tuple_fast(effective_patch)[:2]
+        > _parse_version_tuple_fast(loaded_tree.replace("_", "."))[:2]
+    ):
+        return None
 
     if _fast_game_realm() is None:
         return {
@@ -614,8 +669,11 @@ def _fast_build_update_status_dict() -> dict[str, Any] | None:
         upgrade_cmd = f'uv --directory "{root_str}" run poe2 update{cn_flag}'
 
     latest_ver = str(cached.get("latest_version") or "").strip() or None
-    latest_patch = str(cached.get("latest_poe2_patch") or "").strip() or None
-    live_patch = str(cached.get("live_poe2_patch") or "").strip() or latest_patch
+    latest_patch = _fast_clean_patch(cached.get("latest_poe2_patch"))
+    override_patch = _fast_clean_patch(os.environ.get("POE2BRAIN_LIVE_PATCH"))
+    live_patch = (
+        override_patch or _fast_clean_patch(cached.get("live_poe2_patch")) or latest_patch
+    )
     checked_at = str(cached.get("checked_at") or "").strip() or None
 
     update_available = bool(

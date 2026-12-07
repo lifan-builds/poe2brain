@@ -26,6 +26,10 @@ POB_CLASS_TO_SLUG_PREFIX: dict[str, str] = {
     "Gloves": "Gloves",
     "Boots": "Boots",
     "Shield": "Shields",
+    "Tower Shield": "Shields_str",
+    "Crest Shield": "Shields_str_int",
+    "Round Shield": "Shields_str_dex",
+    "Targe": "Shields_str_dex",
     "Buckler": "Bucklers",
     "Focus": "Foci",
     "Belt": "Belts",
@@ -51,6 +55,7 @@ POB_CLASS_TO_SLUG_PREFIX: dict[str, str] = {
     "Claw": "Claws",
     "Talisman": "Talismans",
     "Trap": "Traps",
+    "TrapTool": "Traps",
 }
 
 
