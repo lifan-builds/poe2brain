@@ -3,7 +3,7 @@
   "name": "io.github.lifan-builds/poe2brain",
   "title": "poe2brain",
   "description": "Path of Exile 2 MCP engine: synced gamedata, headless PoB2, crafting solver, trade2 & loot filters.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "websiteUrl": "https://poe2brain.clifan.com",
   "repository": {
     "url": "https://github.com/lifan-builds/poe2brain",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "poe2brain",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         {
