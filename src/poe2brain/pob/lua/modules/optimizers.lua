@@ -874,6 +874,15 @@ return function(ctx)
 			local bestSwap = (params and params.bestSwap == true)
 			local warnings = {}
 
+			local function isLineageGem(gd)
+				if not gd then
+					return false
+				end
+				return (gd.tags and gd.tags.lineage == true)
+					or (gd.grantedEffect and gd.grantedEffect.isLineage == true)
+					or false
+			end
+
 			-- Scan ALL socket groups on character to enforce PoE2 Lineage Support max_copies_per_char = 1
 			local lineageElsewhereById = {}
 			for otherIdx, otherGrp in ipairs(build.skillsTab.socketGroupList or {}) do
@@ -884,7 +893,7 @@ return function(ctx)
 						or ("Group " .. tostring(otherIdx))
 					for _, g in ipairs(otherGrp.gemList or {}) do
 						local gd = g.gemData
-						if g.enabled ~= false and gd and gd.id and gd.tags and gd.tags.lineage == true then
+						if g.enabled ~= false and gd and gd.id and isLineageGem(gd) then
 							lineageElsewhereById[gd.id] = otherLabel
 						end
 					end
@@ -916,7 +925,7 @@ return function(ctx)
 					name = gName,
 					isSupport = isSup,
 					supportTier = (gd and tonumber(gd.Tier)) or 0,
-					isLineage = (gd and gd.tags and gd.tags.lineage == true) or false,
+					isLineage = isLineageGem(gd),
 					enabled = g.enabled ~= false,
 				}
 				socketedGems[#socketedGems + 1] = sgRow
@@ -941,22 +950,29 @@ return function(ctx)
 
 			local supports = {}
 			for gemId, gemData in pairs(build.data.gems or {}) do
-				if gemData.grantedEffect and gemData.grantedEffect.support then
-					local isLineage = (gemData.tags and gemData.tags.lineage == true) or false
+				local ge = gemData.grantedEffect
+				if ge and ge.support then
+					local isLineage = isLineageGem(gemData)
 					local sTier = tonumber(gemData.Tier) or 0
+					local isKalguuran = (not isLineage) and sTier == 0 and tonumber(ge.color) == 4
+					local isUnavailable = (ge.legacy == true)
+						or (ge.hidden == true)
+						or (ge.fromItem == true)
+						or (ge.fromTree == true)
+						or (sTier <= 0 and not isLineage and not isKalguuran)
 					local conflictSkill = isLineage and lineageElsewhereById[gemId] or nil
-					local keep = true
-					if not includeLineage and isLineage then
+					local keep = not isUnavailable
+					if keep and not includeLineage and isLineage then
 						keep = false
-					elseif excludeLineageConflicts and conflictSkill ~= nil then
+					elseif keep and excludeLineageConflicts and conflictSkill ~= nil then
 						keep = false
-					elseif tierFilter ~= nil then
+					elseif keep and tierFilter ~= nil then
 						keep = (sTier == tierFilter) or (includeLineage and isLineage)
-					elseif maxTierFilter ~= nil then
+					elseif keep and maxTierFilter ~= nil then
 						keep = (sTier >= 1 and sTier <= maxTierFilter) or (includeLineage and isLineage)
 					end
 					if keep then
-						local okS, canSup = pcall(calcLib.canGrantedEffectSupportActiveSkill, gemData.grantedEffect, activeSkill)
+						local okS, canSup = pcall(calcLib.canGrantedEffectSupportActiveSkill, ge, activeSkill)
 						if okS and canSup then
 							supports[#supports + 1] = {
 								_gemData = gemData,

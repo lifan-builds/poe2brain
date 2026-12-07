@@ -210,6 +210,37 @@ def test_inspect_gem_kinds_tiers_and_lineage(service: KnowledgeService) -> None:
     assert rakiata.max_copies_per_char == 1
     assert "lineage" in rakiata.tags
 
+    # Drop-disabled / removed / legacy Tier-0 support gems must never be marked live.
+    for retired in (
+        "Ferocity",
+        "Bloodlust",
+        "Commandment",
+        "Overextend",
+        "Ruthless",
+        "Infernal Legion III",
+        "Shock Conduction II",
+        "Murderous Intent",
+        "Lasting Ground",
+        "Undermine",
+        "Relentless Rage",
+        "Flame Pillar",
+    ):
+        rows = service.db.query_all(
+            "SELECT is_live_poe2, gem_kind FROM gems WHERE name = ?", (retired,)
+        )
+        assert rows and all(int(r["is_live_poe2"]) == 0 for r in rows), (
+            f"{retired} must be non-live"
+        )
+        assert all(str(r["gem_kind"]) != "lineage_support" for r in rows)
+
+    # Live Kalguuran white supports & Lineage supports remain live and properly classified.
+    concussive = service.inspect_gem("Concussive Runes")
+    assert concussive.gem_kind == "support"
+    bhatair = service.inspect_gem("Bhatair's Vengeance")
+    assert bhatair.gem_kind == "lineage_support"
+    zarokh = service.inspect_gem("Zarokh's Revolt")
+    assert zarokh.gem_kind == "lineage_support"
+
 
 def test_inspect_base_item_live_poe1_trap_and_expert_prefix(service: KnowledgeService) -> None:
     wand_82 = service.inspect_base_item("Dueling Wand", ilvl=82)

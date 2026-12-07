@@ -385,7 +385,13 @@ def parse_pob_skills(skills_dir: Path) -> dict[str, dict]:
             skill_id = chunks[i]
             body = chunks[i + 1]
             desc_m = re.search(r'\bdescription\s*=\s*"([^"]*)"', body)
-            is_lineage = bool(re.search(r"\bisLineage\s*=\s*true\b", body))
+            is_lineage = bool(re.search(r"\n\tisLineage\s*=\s*true\b", body))
+            is_legacy = bool(re.search(r"\n\tlegacy\s*=\s*true\b", body))
+            is_hidden = bool(re.search(r"\n\thidden\s*=\s*true\b", body))
+            from_item = bool(re.search(r"\n\tfromItem\s*=\s*true\b", body))
+            from_tree = bool(re.search(r"\n\tfromTree\s*=\s*true\b", body))
+            color_m = re.search(r"\n\tcolor\s*=\s*(\d+)\b", body)
+            skill_color = int(color_m.group(1)) if color_m else None
             q_block = re.search(r"\bqualityStats\s*=\s*\{(.*?)\n\t\},", body, re.S)
             aq_block = re.search(r"\baltQualityStats\s*=\s*\{(.*?)\n\t\},", body, re.S)
             cs_block = re.search(r"\bconstantStats\s*=\s*\{(.*?)\n\t\t\t\},", body, re.S)
@@ -407,6 +413,11 @@ def parse_pob_skills(skills_dir: Path) -> dict[str, dict]:
             out[skill_id] = {
                 "description": desc_m.group(1).strip() if desc_m else None,
                 "is_lineage": is_lineage,
+                "is_legacy": is_legacy,
+                "is_hidden": is_hidden,
+                "from_item": from_item,
+                "from_tree": from_tree,
+                "color": skill_color,
                 "quality_stats": q_stats,
                 "alt_quality_stats": aq_stats,
                 "constant_stats": c_stats,

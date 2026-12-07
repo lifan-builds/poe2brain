@@ -494,8 +494,31 @@ def build_gem_rows(
         ee2_entry = ee2_by_name.get(name) or {}
 
         is_support = "support" in pob_gtype or "SupportGem" in gid or gid.endswith("Support")
-        is_lineage = bool(ps and ps.get("is_lineage"))
-        if is_support and not is_lineage:
+        is_lineage = bool(ps and ps.get("is_lineage")) or ("lineage" in tags)
+        is_kalguuran = (
+            is_support
+            and not is_lineage
+            and raw_tier == 0
+            and bool(ps and ps.get("color") == 4)
+        )
+        is_legacy_support = is_support and (
+            bool(
+                ps
+                and (
+                    ps.get("is_legacy")
+                    or ps.get("is_hidden")
+                    or ps.get("from_item")
+                    or ps.get("from_tree")
+                )
+            )
+            or (
+                gid in pob_gems
+                and (raw_tier is None or raw_tier == 0)
+                and not is_lineage
+                and not is_kalguuran
+            )
+        )
+        if is_support and not is_lineage and not is_legacy_support:
             if "'" in name or (
                 ee2_entry.get("craftable") is None
                 and "Support" not in name
@@ -563,7 +586,8 @@ def build_gem_rows(
                 "description": gem_desc,
                 "q_stats": q_stats,
                 "aq_stats": aq_stats,
-                "is_live": is_live,
+                "is_live": 0 if is_legacy_support else is_live,
+                "is_legacy_support": is_legacy_support,
                 "dds_file": dds_file,
                 "art_leaf": art_leaf,
             }
@@ -662,6 +686,7 @@ def build_gem_rows(
                 required_level, int(req_weights.get("int", 0)), is_support=False
             )
 
+        primary_is_live = 0 if any(c["is_legacy_support"] for c in active_cands) else 1
         gem_rows.append(
             (
                 gid,
@@ -681,7 +706,7 @@ def build_gem_rows(
                 description,
                 json.dumps(q_stats, ensure_ascii=False),
                 json.dumps(aq_stats, ensure_ascii=False),
-                1,
+                primary_is_live,
                 dds_file,
                 art_leaf,
                 json.dumps(alias_ids, ensure_ascii=False),
@@ -716,17 +741,18 @@ def build_gem_rows(
                     json.dumps([gid], ensure_ascii=False),
                 )
             )
-        extra_fts = " ".join(x for x in (description or "", " ".join(aq_stats)) if x)
-        tier_label = (
-            f"support_tier={support_tier}"
-            if is_sup
-            else f"uncut_tier={uncut_gem_tier}"
-        )
-        fts_summary = (
-            f"{name} ({gem_kind}, {tier_label}, req_lvl={required_level}, "
-            f"max_copies={max_copies or 'unlimited'}): tags={' '.join(tags)} {extra_fts}"
-        ).strip()
-        fts_rows.append(("gem", gid, name, gem_kind, fts_summary))
+        if primary_is_live:
+            extra_fts = " ".join(x for x in (description or "", " ".join(aq_stats)) if x)
+            tier_label = (
+                f"support_tier={support_tier}"
+                if is_sup
+                else f"uncut_tier={uncut_gem_tier}"
+            )
+            fts_summary = (
+                f"{name} ({gem_kind}, {tier_label}, req_lvl={required_level}, "
+                f"max_copies={max_copies or 'unlimited'}): tags={' '.join(tags)} {extra_fts}"
+            ).strip()
+            fts_rows.append(("gem", gid, name, gem_kind, fts_summary))
     return gem_rows, fts_rows
 
 

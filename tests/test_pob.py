@@ -1573,3 +1573,40 @@ def test_submodule_pure_helpers_smoke() -> None:
     assert charms == []
     assert any(r.risk_id == "bleed_poison_es_bypass" for r in risks)
     assert any(r.risk_id == "chaos_2x_es_vulnerability" for r in risks)
+
+
+def test_list_valid_supports_excludes_legacy_and_drop_disabled_gems(
+    build_service: BuildService,
+) -> None:
+    supports = build_service.list_valid_supports("main", group_index=1)
+    by_name = {str(s["name"]): s for s in supports}
+    removed_or_legacy = {
+        "Ferocity",
+        "Bloodlust",
+        "Commandment",
+        "Overextend",
+        "Ruthless",
+        "Flamepierce",
+        "Infernal Legion III",
+        "Shock Conduction II",
+        "Murderous Intent",
+        "Lasting Ground",
+        "Undermine",
+    }
+    assert not (removed_or_legacy & set(by_name))
+    for sup in supports:
+        if sup["isLineage"]:
+            continue
+        assert int(sup["supportTier"]) >= 1 or sup["name"] in {
+            "Concussive Runes",
+            "Runic Infusion",
+            "Runeforged Blades",
+            "Runic Extraction",
+            "Scouring Flame",
+            "Fist Of Kalguur",
+            "Healing Runes",
+        }
+    if "Bhatair's Vengeance" in by_name:
+        assert by_name["Bhatair's Vengeance"]["isLineage"] is True
+    if "Zarokh's Revolt" in by_name:
+        assert by_name["Zarokh's Revolt"]["isLineage"] is True
