@@ -510,7 +510,7 @@ def test_web_and_auditor_regressions_xss_lock_corrupted_blood_rejection_and_mcp_
     def _blocking_rates(_league: str) -> object:
         lock_states_during_http.append(engine._lock.locked())
         entered_http.set()
-        release_http.wait(timeout=30.0)
+        release_http.wait(timeout=90.0)
         return SimpleNamespace(divine_exalted=200.0, chaos_exalted=3.0)
 
     def _fast_empty_live(slot_name: str, **_kwargs: object) -> LiveSlotUpgradeReport:
@@ -532,31 +532,38 @@ def test_web_and_auditor_regressions_xss_lock_corrupted_blood_rejection_and_mcp_
     monkeypatch.setattr(shared_pob_service, "find_live_slot_upgrades", _fast_empty_live)
 
     live_res_holder: list[int] = []
+    live_err_holder: list[BaseException] = []
 
     def _run_live_req() -> None:
-        r = engine.handle_request(
-            "POST",
-            "/api/audit",
-            {"Content-Type": "application/json"},
-            json.dumps({"pob_code": "example:amazon", "live_trade": True}).encode("utf-8"),
-        )
-        live_res_holder.append(r.status)
+        try:
+            r = engine.handle_request(
+                "POST",
+                "/api/audit",
+                {"Content-Type": "application/json"},
+                json.dumps({"pob_code": "example:amazon", "live_trade": True}).encode("utf-8"),
+            )
+            live_res_holder.append(r.status)
+        except BaseException as exc:
+            live_err_holder.append(exc)
 
     t_live = threading.Thread(target=_run_live_req, daemon=True)
     t_live.start()
-    assert entered_http.wait(timeout=15.0)
-    assert engine._lock.locked() is False
+    try:
+        assert entered_http.wait(timeout=45.0)
+        assert engine._lock.locked() is False
 
-    offline_resp = engine.handle_request(
-        "POST",
-        "/api/audit",
-        {"Content-Type": "application/json"},
-        json.dumps({"pob_code": "example:spark", "live_trade": False}).encode("utf-8"),
-    )
-    assert offline_resp.status == 200 and offline_resp.json()["ok"] is True
-
-    release_http.set()
-    t_live.join(timeout=15.0)
+        offline_resp = engine.handle_request(
+            "POST",
+            "/api/audit",
+            {"Content-Type": "application/json"},
+            json.dumps({"pob_code": "example:spark", "live_trade": False}).encode("utf-8"),
+        )
+        assert offline_resp.status == 200 and offline_resp.json()["ok"] is True
+    finally:
+        release_http.set()
+        t_live.join(timeout=90.0)
+    assert not t_live.is_alive()
+    assert not live_err_holder
     assert live_res_holder == [200]
     assert all(locked is False for locked in lock_states_during_http)
 

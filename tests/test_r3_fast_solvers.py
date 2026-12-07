@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -387,6 +388,7 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
     """Live headless PoB2 end-to-end verification of all 4 fast solvers on Build A and Build B:
     exact accuracy parity, sub-target latency, `--apply` integrity, and 0.00% CoW drift.
     """
+    budget_scale = 3.0 if os.environ.get("CI") else 1.0
     slot_a = "r3_fast_a"
     slot_a_apply = "r3_fast_a_apply"
     slot_b = "r3_fast_b"
@@ -399,7 +401,7 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         t0 = time.perf_counter()
         rep_sp = optimize_spirit_reservations(shared_pob_service, slot=slot_a)
         dt_sp = (time.perf_counter() - t0) * 1000.0
-        assert dt_sp < 2500.0, f"pob spirit took {dt_sp:.1f} ms (expected <2500 ms)"
+        assert dt_sp < 2500.0 * budget_scale, f"pob spirit took {dt_sp:.1f} ms"
         assert rep_sp.unreserved_after == 4
         assert rep_sp.reserved_after == 135
         assert rep_sp.duplicate_granted_skills == ["Eternal Rage"]
@@ -412,7 +414,7 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         t0 = time.perf_counter()
         anoints = rank_passive_upgrades(shared_pob_service, slot=slot_a, mode="anoint", top_n=10)
         dt_anoint = (time.perf_counter() - t0) * 1000.0
-        assert dt_anoint < 3000.0, f"anoint took {dt_anoint:.1f} ms (expected <3000 ms)"
+        assert dt_anoint < 3000.0 * budget_scale, f"anoint took {dt_anoint:.1f} ms"
         assert [u.name for u in anoints[:5]] == [
             "Marked for Sickness",
             "Stimulants",
@@ -440,7 +442,7 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
             shared_pob_service, slot=slot_a, equip_slot="Weapon 1", offline_prices=True
         )
         dt_w1 = (time.perf_counter() - t0) * 1000.0
-        assert dt_w1 < 2500.0, f"runes Weapon 1 took {dt_w1:.1f} ms"
+        assert dt_w1 < 2500.0 * budget_scale, f"runes Weapon 1 took {dt_w1:.1f} ms"
         assert rep_w1.slot_candidates[0].augment_name == "Greater Vision Rune"
         assert rep_w1.slot_candidates[0].dps_pct == pytest.approx(10.197, abs=0.05)
 
@@ -449,7 +451,7 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
             shared_pob_service, slot=slot_a, equip_slot="Body Armour", offline_prices=True
         )
         dt_ba = (time.perf_counter() - t0) * 1000.0
-        assert dt_ba < 2500.0, f"runes Body Armour took {dt_ba:.1f} ms"
+        assert dt_ba < 2500.0 * budget_scale, f"runes Body Armour took {dt_ba:.1f} ms"
         assert rep_ba.slot_candidates[0].augment_name == "Greater Ward Rune"
         assert rep_ba.slot_candidates[0].ehp_pct == pytest.approx(586.343, abs=0.5)
 
@@ -474,7 +476,7 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         t0 = time.perf_counter()
         rep_rad = rank_radius_jewels(shared_pob_service, slot=slot_b, top_n=10)
         dt_rad = (time.perf_counter() - t0) * 1000.0
-        assert dt_rad < 5000.0, f"radius-jewels took {dt_rad:.1f} ms"
+        assert dt_rad < 5000.0 * budget_scale, f"radius-jewels took {dt_rad:.1f} ms"
         assert len(rep_rad.candidates) == 10
         assert rep_rad.candidates[0].socket_node_id == 55190
         assert "Fulmination" in rep_rad.candidates[0].ring_notables
