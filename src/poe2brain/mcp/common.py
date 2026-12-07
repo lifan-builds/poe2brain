@@ -297,13 +297,16 @@ def get_ninja_service() -> NinjaBuildsService:
     global _NINJA_SVC
     b_svc = get_build_service()
     m_svc = get_meta_service()
-    if _NINJA_SVC is None or _NINJA_SVC._build_service is not b_svc:
+    if _NINJA_SVC is None:
         from poe2brain.ninja.service import NinjaBuildsService
 
         _NINJA_SVC = NinjaBuildsService(
             build_service=b_svc,
             meta_service=m_svc,
         )
+    elif _NINJA_SVC._build_service is not b_svc:
+        _NINJA_SVC._build_service = b_svc
+        _NINJA_SVC._owns_build_service = False
     return _NINJA_SVC
 
 

@@ -749,7 +749,7 @@ def execute_filter_heal(
     report = heal_filter_text(text, filter_dir=resolved_dir)
     if resolved_out is not None:
         resolved_out.parent.mkdir(parents=True, exist_ok=True)
-        resolved_out.write_text(report.healed_text, encoding="utf-8")
+        resolved_out.write_text(report.healed_text, encoding="utf-8", newline="\n")
 
     out = report.model_dump(mode="json")
     out["source_path"] = str(source_path) if source_path is not None else None

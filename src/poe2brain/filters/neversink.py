@@ -1087,7 +1087,7 @@ class NeverSinkAdapter:
         written_path_str: str | None = None
         if output_path is not None:
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text(compiled_text, encoding="utf-8")
+            output_path.write_text(compiled_text, encoding="utf-8", newline="\n")
             written_path_str = str(output_path)
 
         return FilterCompileResult(

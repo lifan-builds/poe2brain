@@ -609,7 +609,7 @@ def _fast_build_update_status_dict() -> dict[str, Any] | None:
         else:
             upgrade_cmd = "uvx --refresh poe2brain@latest status"
     else:
-        root_str = root.replace("\\", "/") if os.name != "nt" else root
+        root_str = root.replace("\\", "/")
         cn_flag = " --cn" if realm == "cn" else ""
         upgrade_cmd = f'uv --directory "{root_str}" run poe2 update{cn_flag}'
 

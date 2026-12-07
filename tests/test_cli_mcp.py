@@ -118,7 +118,8 @@ def test_skill_readme_mcp_and_cli_1_to_1_parity() -> None:
     runner = CliRunner()
     setup_help = runner.invoke(app, ["setup-mcp", "--help"])
     assert setup_help.exit_code == 0
-    setup_help_flat = " ".join(re.sub(r"[│╭╮╰╯─]+", " ", setup_help.stdout).split())
+    plain_help = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", setup_help.stdout)
+    setup_help_flat = " ".join(re.sub(r"[│╭╮╰╯─]+", " ", plain_help).split())
     assert f"({full_count} tools)" in setup_help_flat
     assert f"({core_count} core tools" in setup_help_flat
 
@@ -1032,6 +1033,7 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
     n_http = Poe2HttpClient(sync_transport=httpx.MockTransport(ninja_mock_handler))
     n_svc = NinjaBuildsService(
         http_client=n_http,
+        corpus_path=Path(__file__).parent / "fixtures" / "sample_builds.json.gz",
         build_service=mcp_mod.get_build_service(),
         cache_dir=tmp_path / "ninja_http_mock",
         min_uncached_char_interval_seconds=0.0,
@@ -1050,7 +1052,7 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
 
     srch_res = runner.invoke(
         app,
-        ["ninja", "search", "--ascendancy", "Martial Artist", "--limit", "5", "--json"],
+        ["ninja", "search", "--ascendancy", "Gemling Legionnaire", "--limit", "5", "--json"],
     )
     assert srch_res.exit_code == 0, srch_res.stdout
     srch_data = json.loads(srch_res.stdout)
@@ -1059,7 +1061,7 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
     assert srch_data["dps_distribution"]["max"] >= srch_data["dps_distribution"]["median"] > 0
     assert (
         runner.invoke(
-            app, ["ninja", "search", "--ascendancy", "Martial Artist", "--limit", "3"]
+            app, ["ninja", "search", "--ascendancy", "Gemling Legionnaire", "--limit", "3"]
         ).exit_code
         == 0
     )
@@ -1384,7 +1386,7 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
 
     # When running offline, pre-warm HTTP disk cache inside isolated POE2BRAIN_CACHE_DIR
     if os.environ.get("POE2_LIVE_TESTS") != "1":
-        cache_root = Path(isolated_cli_env["POE2BRAIN_CACHE_DIR"])
+        cache_root = Path(isolated_cli_env["POE2BRAIN_CACHE_DIR"]) / "http"
         get_cached_json(
             POENINJA_BUILD_INDEX_URL,
             ttl_seconds=DEFAULT_BUILD_INDEX_TTL_SECONDS,
@@ -1897,6 +1899,7 @@ def test_direct_cli_pob_exits_without_orphan_luajit(tmp_path: Path) -> None:
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
     )
     payload = json.loads(proc.stdout)
@@ -1907,6 +1910,7 @@ def test_direct_cli_pob_exits_without_orphan_luajit(tmp_path: Path) -> None:
             ["pgrep", "-f", re.escape(str(runtime / "bin" / "luajit"))],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=False,
         )
         assert probe.returncode == 1, probe.stdout or probe.stderr

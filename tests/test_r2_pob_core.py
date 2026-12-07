@@ -198,7 +198,7 @@ def test_s15_slim_pob2_tree_and_bootstrap_cli_on_tmp_path(
     repo_dir = pob2_root / "PathOfBuilding-PoE2"
     src_dir = repo_dir / "src"
     runtime_dir = repo_dir / "runtime"
-    bin_dir = pob2_root / "bin"
+    paths = pob_bootstrap.get_pob2_paths(pob2_root)
 
     # Essential headless runtime files (MUST survive --slim)
     (src_dir / "HeadlessWrapper.lua").parent.mkdir(parents=True, exist_ok=True)
@@ -208,15 +208,15 @@ def test_s15_slim_pob2_tree_and_bootstrap_cli_on_tmp_path(
     (src_dir / "TreeData" / "0_5" / "tree.json").write_text("{}\n", encoding="utf-8")
     (runtime_dir / "lua").mkdir(parents=True, exist_ok=True)
     (runtime_dir / "lua" / "dkjson.lua").write_text("return {}\n", encoding="utf-8")
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    (bin_dir / "luajit").write_bytes(b"fake-luajit")
-    os.chmod(bin_dir / "luajit", 0o755)
-    (bin_dir / "lua-utf8.so").write_bytes(b"fake-utf8")
+    paths.bin_dir.mkdir(parents=True, exist_ok=True)
+    paths.luajit_bin.write_bytes(b"fake-luajit")
+    os.chmod(paths.luajit_bin, 0o755)
+    paths.luautf8_lib.write_bytes(b"fake-utf8")
     (pob2_root / "manifest.json").write_text(
         json.dumps({"pob2_commit": pob_bootstrap.expected_pob2_ref()}) + "\n",
         encoding="utf-8",
     )
-    assert pob_bootstrap.get_pob2_paths(pob2_root).is_ready is True
+    assert paths.is_ready is True
 
     # Heavy GUI-only / VCS assets (MUST be stripped by --slim)
     (repo_dir / ".git" / "objects").mkdir(parents=True, exist_ok=True)

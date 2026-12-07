@@ -378,7 +378,7 @@ class FilterGenerator:
         written_path_str: str | None = None
         if output_path is not None:
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text(filter_text, encoding="utf-8")
+            output_path.write_text(filter_text, encoding="utf-8", newline="\n")
             out_dir = output_path.parent
             if sound_pack is not None and not (out_dir / sound_pack.pack_id).is_dir():
                 out_dir = Path(sound_pack.pack_dir).parent

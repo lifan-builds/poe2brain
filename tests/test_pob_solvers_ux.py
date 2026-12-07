@@ -7,6 +7,7 @@ P1-5 30-step undo/redo, what-if --level, NO-OP guard, spirit/fix-gaps --apply, P
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -315,7 +316,8 @@ def test_cli_help_exposes_all_new_flags_and_commands() -> None:
     for argv, expected in checks:
         res = runner.invoke(app, argv)
         assert res.exit_code == 0, f"{argv} failed: {res.output}"
-        assert expected in res.output, f"Expected {expected!r} in `poe2 {' '.join(argv)}`"
+        plain_output = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", res.output)
+        assert expected in plain_output, f"Expected {expected!r} in `poe2 {' '.join(argv)}`"
 
 
 @pytest.fixture(scope="module")

@@ -74,6 +74,7 @@ def test_stdlib_fast_path_loads_zero_heavy_deps(tmp_path: Path) -> None:
             [sys.executable, "-c", probe],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             env=env,
             check=True,
         )
@@ -118,6 +119,7 @@ def test_stdlib_fast_path_exact_json_parity_with_typer(tmp_path: Path) -> None:
             [sys.executable, "-m", "poe2brain.cli", *args],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             env=env,
             check=True,
         )
@@ -131,6 +133,7 @@ def test_stdlib_fast_path_exact_json_parity_with_typer(tmp_path: Path) -> None:
             [sys.executable, "-c", typer_probe],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             env=env,
             check=True,
         )
@@ -156,6 +159,7 @@ def test_s10_structured_error_codes_fast_and_typer(
         [sys.executable, "-m", "poe2brain.cli", "pob", "load", poe1_xml, "--json"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env=env,
     )
     assert p1.returncode == 1
@@ -172,6 +176,7 @@ def test_s10_structured_error_codes_fast_and_typer(
         [sys.executable, "-m", "poe2brain.cli", "pob", "load", str(poe1_file), "--json"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env=env,
     )
     assert p2.returncode == 1
@@ -184,6 +189,7 @@ def test_s10_structured_error_codes_fast_and_typer(
         [sys.executable, "-m", "poe2brain.cli", "pob", "load", poe1_code, "--json"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env=env,
     )
     assert p3.returncode == 1
@@ -194,6 +200,7 @@ def test_s10_structured_error_codes_fast_and_typer(
         [sys.executable, "-m", "poe2brain.cli", "pob", "load", "!!!not_a_share_code!!!", "--json"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env=env,
     )
     assert p4.returncode == 1
@@ -206,6 +213,7 @@ def test_s10_structured_error_codes_fast_and_typer(
         [sys.executable, "-m", "poe2brain.cli", "pob", "stats", "--slot", "../bad", "--json"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env=env,
     )
     assert p5.returncode == 1
@@ -215,6 +223,7 @@ def test_s10_structured_error_codes_fast_and_typer(
         [sys.executable, "-m", "poe2brain.cli", "pob", "stats", "--slot", "nonexistent", "--json"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env=env,
     )
     assert p6.returncode == 1
@@ -316,16 +325,16 @@ def test_slim_default_bootstrap_and_pob2_commit_marker_for_doctor(
     repo_dir = pob2_root / "PathOfBuilding-PoE2"
     src_dir = repo_dir / "src"
     runtime_dir = repo_dir / "runtime"
-    bin_dir = pob2_root / "bin"
+    paths = pob_bootstrap.get_pob2_paths(pob2_root)
 
     (src_dir / "HeadlessWrapper.lua").parent.mkdir(parents=True, exist_ok=True)
     (src_dir / "HeadlessWrapper.lua").write_text("-- headless\n", encoding="utf-8")
     (runtime_dir / "lua").mkdir(parents=True, exist_ok=True)
     (runtime_dir / "lua" / "dkjson.lua").write_text("return {}\n", encoding="utf-8")
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    (bin_dir / "luajit").write_bytes(b"fake-luajit")
-    os.chmod(bin_dir / "luajit", 0o755)
-    (bin_dir / "lua-utf8.so").write_bytes(b"fake-utf8")
+    paths.bin_dir.mkdir(parents=True, exist_ok=True)
+    paths.luajit_bin.write_bytes(b"fake-luajit")
+    os.chmod(paths.luajit_bin, 0o755)
+    paths.luautf8_lib.write_bytes(b"fake-utf8")
 
     # Seed .git/HEAD pointing to the pinned commit (NO manifest.json!)
     (repo_dir / ".git" / "objects").mkdir(parents=True, exist_ok=True)
@@ -362,7 +371,6 @@ def test_slim_default_bootstrap_and_pob2_commit_marker_for_doctor(
 
     # 3. Even with NO manifest.json and NO .git, bootstrap/doctor/version all report pinned match!
     assert not (pob2_root / "manifest.json").exists()
-    paths = get_pob2_paths(pob2_root)
     assert pob_bootstrap.read_pob2_manifest_commit(paths) == POB2_PINNED_COMMIT
     assert pob_bootstrap.is_pob2_commit_current(paths) is True
     assert pob_bootstrap.is_pob2_slim(paths) is True
@@ -425,6 +433,7 @@ def test_real_daemon_fast_pob_stats_parity_and_compact(tmp_path: Path) -> None:
             check=True,
             capture_output=True,
             text=True,
+            encoding="utf-8",
         )
         subprocess.run(
             [str(poe2_bin), "pob", "load", code_a, "--slot", "t_fast", "--json"],
@@ -432,6 +441,7 @@ def test_real_daemon_fast_pob_stats_parity_and_compact(tmp_path: Path) -> None:
             check=True,
             capture_output=True,
             text=True,
+            encoding="utf-8",
         )
         # Warm LRU
         r_slim = subprocess.run(
@@ -440,6 +450,7 @@ def test_real_daemon_fast_pob_stats_parity_and_compact(tmp_path: Path) -> None:
             check=True,
             capture_output=True,
             text=True,
+            encoding="utf-8",
         )
         r_full = subprocess.run(
             [str(poe2_bin), "pob", "stats", "--slot", "t_fast", "--full", "--json"],
@@ -447,6 +458,7 @@ def test_real_daemon_fast_pob_stats_parity_and_compact(tmp_path: Path) -> None:
             check=True,
             capture_output=True,
             text=True,
+            encoding="utf-8",
         )
         r_human = subprocess.run(
             [str(poe2_bin), "pob", "stats", "--slot", "t_fast"],
@@ -454,6 +466,7 @@ def test_real_daemon_fast_pob_stats_parity_and_compact(tmp_path: Path) -> None:
             check=True,
             capture_output=True,
             text=True,
+            encoding="utf-8",
         )
 
         slim_data = json.loads(r_slim.stdout)
@@ -469,4 +482,5 @@ def test_real_daemon_fast_pob_stats_parity_and_compact(tmp_path: Path) -> None:
             env=env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
         )

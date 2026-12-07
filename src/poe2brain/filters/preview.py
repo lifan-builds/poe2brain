@@ -129,7 +129,7 @@ def install_filter_bundle(
         else f"{result.filter_name}.filter"
     )
     filter_file = dest_dir / fname
-    filter_file.write_text(result.filter_text, encoding="utf-8")
+    filter_file.write_text(result.filter_text, encoding="utf-8", newline="\n")
 
     check = FilterValidator().validate_file(filter_file)
     if not check.valid:

@@ -536,6 +536,7 @@ class EE2ParseIndex:
 
         if self._cache_path and os.path.isfile(self._cache_path):
             expected_fp = _ee2_source_fingerprint(self._data_dir)
+            conn = None
             try:
                 conn = _connect_sqlite_ro(self._cache_path)
                 row = conn.execute("SELECT v FROM meta WHERE k = 'fingerprint'").fetchone()
@@ -543,7 +544,8 @@ class EE2ParseIndex:
                     return conn
                 conn.close()
             except sqlite3.Error:
-                pass
+                if conn is not None:
+                    conn.close()
         return _build_parse_index_db(self._data_dir, self._cache_path)
 
     def close(self) -> None:
