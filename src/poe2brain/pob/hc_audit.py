@@ -664,14 +664,15 @@ def _evaluate_hc_rip_risks(
                         f"（上限 {cb_cap:,.0f} / 50% 最大生命）",
                     ),
                     summary=_loc(
-                        f"In 1.0, Corrupted Blood is reworked from DoT into a stored debuff "
+                        f"In 1.0, Corrupted Blood is reworked from DoT into a flat stored debuff "
                         f"(up to {cb_cap:,.0f} = 50% Max Life): any non-inflicting Life loss "
-                        f"consumes equal CB to DOUBLE that Life loss (PoB2 0.5.5 does not model "
+                        f"(hits or DoT ticks) consumes equal CB to DOUBLE that Life loss "
+                        f"(excess above stored CB is not doubled; PoB2 0.5.5 does not model "
                         f"this 2x burst). Overflowing Life Recovery cleanses stored CB. "
                         f"[{_PRELIM_1_0_SOURCE_NOTE_EN}]",
-                        f"1.0 将腐化之血重做为最高储存 {cb_cap:,.0f}（50% 最大生命）的爆发减益："
-                        "后续非施加来源的生命损失会消耗等量腐化之血使掉血翻倍"
-                        "（PoB2 0.5.5 未建模）。"
+                        f"1.0 将腐化之血重做为最高储存 {cb_cap:,.0f}（50% 最大生命）的"
+                        "固定储存减益：后续非施加来源的生命损失（击中或持续伤害跳字）会消耗等量"
+                        "腐化之血使掉血翻倍（超出储存量部分不翻倍；PoB2 0.5.5 未建模）。"
                         f"溢出的生命回复可安全清除腐化之血。{_PRELIM_1_0_SOURCE_NOTE_ZH}",
                     ),
                     metric_value=round(sust_stats.life_regen, 1),

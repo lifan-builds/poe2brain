@@ -106,11 +106,42 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_preliminary_1_0_deltas() ->
         "Sundered Armour",
         "Riven Armour",
         "Fractured",
+        "Storm Rune",
     ):
         assert official in all_text, f"Missing official EN term: {official}"
 
-    for bad_name in ("Odur's Legacy", "Withered Collapse", "Unyielding Will"):
+    for bad_name in (
+        "Odur's Legacy",
+        "Withered Collapse",
+        "Unyielding Will",
+        "Tempest Rune",
+        "Desert/Glacial/Tempest",
+    ):
         assert bad_name not in all_text, f"Found unverified back-translation: {bad_name}"
+
+    # Regression checks from #52 mechanics audit
+    wither_card = by_slug["withered_1_0_dot_only_and_withering_collapse"]
+    for needle in (
+        "Chaos damage",
+        "Ailment Threshold",
+        "Withering Presence",
+        "Pact of Ghorr",
+        "His Foul Emergence",
+    ):
+        assert needle in wither_card["poe2_live_rule"], f"Missing Withered caveat: {needle}"
+    assert "via zero-penalty Withering Touch" not in wither_card["poe1_or_stale_trap"]
+
+    cb_card = by_slug["corrupted_blood_1_0_stored_life_loss_doubler"]
+    assert "DoT ticks" in cb_card["poe2_live_rule"]
+    assert "1,550" in cb_card["poe2_live_rule"]
+
+    impale_card = by_slug["poison_impale_armour_break_freeze_pin_1_0"]
+    assert "NOT affected by any damage modifiers" in impale_card["poe2_live_rule"]
+    assert "additional increased" in impale_card["poe2_live_rule"]
+
+    keystone_card = by_slug["shield_split_dual_wield_radius_keystones_1_0"]
+    assert "You have no Spirit" in keystone_card["poe2_live_rule"]
+    assert "mutually exclusive" in keystone_card["poe2_live_rule"]
 
     # Verify synced SQLite + CLI fast-path output for `poe2 wiki mechanic "withered" --json`
     with GamedataDB() as db:
@@ -427,6 +458,57 @@ def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
         loaded_tree_version="0_5",
     )
     assert all(w.code != "pob2_1_0_drift_withered_chaos_hit" for w in warns_wc)
+
+
+def test_layer2_1_0_hotfix_precision_warnings() -> None:
+    stats = _sample_stats(
+        keystones=["Embrace the Night"],
+        main_skill="Essence Drain",
+        active_skills=["Essence Drain"],
+    )
+    skills_block = {
+        "socketGroups": [
+            {
+                "enabled": True,
+                "mainActiveSkillName": "Essence Drain",
+                "gems": [
+                    {"name": "Essence Drain", "enabled": True, "isSupport": False},
+                    {"name": "Withering Touch", "enabled": True, "isSupport": True},
+                    {"name": "Derange", "enabled": True, "isSupport": True},
+                ],
+            }
+        ]
+    }
+    items = [
+        {
+            "slot": "Belt",
+            "rarity": "UNIQUE",
+            "type": "Belt",
+            "baseName": "Mail Belt",
+            "name": "Coward's Legacy",
+            "raw": "Rarity: UNIQUE\nCoward's Legacy\nMail Belt\n",
+        }
+    ]
+    warns = _detect_pob2_1_0_calc_drift(
+        stats,
+        skills_block,
+        items=items,
+        live_patch="1.0.0",
+        loaded_tree_version="0_5",
+    )
+    by_code = {w.code: w for w in warns}
+
+    wt = by_code["pob2_1_0_drift_withering_touch"].reason
+    assert "Chaos damage" in wt and "Ailment Threshold" in wt and "Withering Presence" in wt
+
+    derange = by_code["pob2_1_0_drift_derange"].reason
+    assert "100% of their Mana Cost" in derange and "Energy Shield" in derange
+
+    cl = by_code["pob2_1_0_drift_cowards_legacy"].reason
+    assert "Despair" in cl and "Pain Attunement" in cl and "0.91" in cl
+
+    etn = by_code["pob2_1_0_drift_embrace_the_night"].reason
+    assert "You have no Spirit" in etn and "Blink" in etn and "Ghost Dance" in etn
 
 
 def test_layer2_hc_audit_corrupted_blood_2x_and_6_charm_slots() -> None:

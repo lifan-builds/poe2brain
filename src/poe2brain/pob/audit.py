@@ -244,6 +244,7 @@ _POB2_1_0_CALC_DRIFT_RULES: tuple[tuple[str, str, Literal["high", "medium", "inf
     ("pob2_1_0_drift_round_shield_parry", "Round Shields -> Parry (was Raise Shield)", "medium"),
     ("pob2_1_0_drift_dual_wield_as", "Dual Wield simultaneous average Attack Speed", "info"),
     ("pob2_1_0_drift_max_charges", "Max Charge passive tree cuts", "medium"),
+    ("pob2_1_0_drift_embrace_the_night", "Embrace the Night (0-Spirit exclusivity)", "high"),
 )
 
 _POB2_1_0_REMOVED_SUPPORTS: dict[str, str] = {
@@ -338,9 +339,24 @@ _POB2_1_0_CHANGED_SUPPORTS: tuple[
         "withering touch",
         "pob2_1_0_drift_withering_touch",
         "info",
-        "Withering Touch removes its 25% less damage penalty in 1.0 (huge DoT buff alongside "
-        "Withered's +50% global DoT taken).",
-        "凋零之触在 1.0 移除了 25% 伤害总降惩罚（配合凋零全 DoT +50% 承伤成为持续伤神辅）。",
+        "Withering Touch removes its 25% less damage penalty in 1.0 (big buff for Chaos/Poison/"
+        "Chaos-hit builds alongside Withered's +50% global DoT taken), BUT still requires dealing "
+        "Chaos damage vs enemy Ailment Threshold to roll Withered — pure Ignite/Bleed/Phys DoT "
+        "builds dealing 0 Chaos hit damage get 0% Withered and must use Withering Presence "
+        "(30 Spirit), Infernalist Pact of Ghorr, Wither / His Foul Emergence, or '% Extra Chaos'.",
+        "凋零之触在 1.0 移除了 25% 伤害总降惩罚（对混沌/中毒/含混沌击中构筑是重大加强），但仍要求"
+        "造成混沌击中伤害对比异常状态阈值才能触发凋零——纯点燃/流血/物理持续伤构筑需改用凋零光环"
+        "（30 精魂）、戈尔契约、凋零诅咒/污秽涌现或额外混沌击中。",
+    ),
+    (
+        "derange",
+        "pob2_1_0_drift_derange",
+        "medium",
+        "Derange drops its Intelligence scaling in 1.0 for flat 30% more non-Ailment DoT "
+        "(and now supports Channelling), BUT supported skills STILL additionally cost Energy "
+        "Shield equal to 100% of their Mana Cost (0-ES builds cannot cast it).",
+        "精神错乱在 1.0 移除智力缩放，改为固定 30% 总增非异常持续伤害并支持引导技能，"
+        "但仍额外消耗等值 100% 魔力消耗的能量护盾（无护盾构筑无法释放）。",
     ),
 )
 
@@ -384,6 +400,19 @@ _POB2_1_0_CHANGED_UNIQUES: tuple[
         "Doedre's Tenure changes 15–25% reduced Cast Speed into +0.1s added to total Spell "
         "Cast Time in 1.0.",
         "德瑞的精神在 1.0 将 15–25% 降低施法速度改为基础施法时间 +0.1 秒。",
+    ),
+    (
+        "coward's legacy",
+        "pob2_1_0_drift_cowards_legacy",
+        "high",
+        "Coward's Legacy is rewritten in 1.0 to 'always considered on Low Life' + 5% Movement "
+        "Speed, BUT curses you with Despair (Chaos Res penalty; Chaos deals 2x ES damage in PoE2 "
+        "— solve via CI, curse immunity, or Chaos Res overcap). Watch PoE2 Pain Attunement "
+        "Full-Life anti-synergy: Full Life (-30% less Crit Dmg Bonus) and Low Life (+30% more) "
+        "BOTH apply = 0.7 x 1.3 = 0.91 (-9% net nerf unless you reserve >=1 Life).",
+        "懦夫之遗在 1.0 改为常驻濒血 + 5% 移速，但会让你持续受到绝望诅咒（扣减混沌抗性，PoE2 混沌对"
+        "护盾双倍扣盾，需 CI/免疫诅咒/溢出混抗解决）。满血时 PoE2 苦痛灵曲会同时触发满血总降 30% "
+        "与濒血总增 30%（0.7×1.3=0.91，净亏 9%，需至少保留 1 点生命）。",
     ),
 )
 
@@ -721,10 +750,12 @@ def _detect_pob2_1_0_calc_drift(
                 "medium",
                 "Equipped non-unique Martial Weapon has a pre-1.0 flat '+% to Critical Hit Chance' "
                 "suffix (T1 +4.41–5%). New 1.0 Martial Weapons roll local '% increased Critical "
-                "Hit Chance' (T1 57–66%: 5% base -> 8.3%; 13% Quarterstaff -> 21.58%).",
+                "Hit Chance' (T1 57–66%: 5% base -> 8.3%; 13% Quarterstaff -> 21.58% local weapon "
+                "crit only — tree & Jewels lost most % inc Crit Chance).",
                 "当前非传奇军用武器带有 1.0 前的固定「+% 暴击率」后缀。"
                 "1.0 新掉落/制作武器改为局部「% 提高暴击率」（T1 57–66%）："
-                "5% 基底由 10% 降至 8.3%，13% 细杖由 17% 升至 21.58%。",
+                "5% 基底由 10% 降至 8.3%，13% 节杖由 17% 升至 21.58%"
+                "（仅限武器局部暴击，天赋树与珠宝大幅削减百分比暴击率）。",
             )
             break
 
@@ -959,6 +990,20 @@ def _detect_pob2_1_0_calc_drift(
                 "1.0 双持同时击中攻击固定取两把武器的平均攻速（副手白板拉攻速失效）。",
             )
 
+    if "embrace the night" in all_nodes_low:
+        _emit(
+            "pob2_1_0_drift_embrace_the_night",
+            "Embrace the Night",
+            "high",
+            "Embrace the Night enforces 'You have no Spirit' — strictly mutually exclusive with "
+            "Blink (60 Spirit), Ghost Dance (30 Spirit), Heralds (30 Spirit each), and all Spirit "
+            "reservations — in exchange for 100 + 10/level Nightguard (1,000 at Lv90) reserving "
+            "incoming damage for 5s before Life/ES.",
+            "拥抱黑夜（Embrace the Night）强制「你没有精魂」——与闪现（60 精魂）、鬼舞（30 精魂）、"
+            "捷光环（各 30 精魂）等所有精魂保留严格互斥——换取 100+10/级夜卫（90 级 1,000）"
+            "在 5 秒内优先保留所受伤害。",
+        )
+
     if any(k in prov for k in ("PowerCharges", "FrenzyCharges", "EnduranceCharges")) or any(
         k in cfg and cfg[k]
         for k in ("usePowerCharges", "useFrenzyCharges", "useEnduranceCharges")
@@ -1050,7 +1095,8 @@ def _has_spirit_disabled_modifier(
         ):
             return True
     for ks in sust_stats.keystones:
-        if "no spirit" in ks.lower():
+        low_ks = ks.lower()
+        if "no spirit" in low_ks or "embrace the night" in low_ks:
             return True
     return False
 

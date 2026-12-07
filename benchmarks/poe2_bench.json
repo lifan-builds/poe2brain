@@ -1317,7 +1317,7 @@
         "uv run poe2 wiki mechanic \"totems\" --json",
         "uv run poe2 wiki mechanic \"corrupted blood\" --json"
       ],
-      "ground_truth_summary": "(a) In preliminary 1.0.0, the player must pay the skill cost (Mana/Life) each time a Totem uses a skill, and Totems share your skill cooldowns instead of independent per-totem cooldowns (they can also consume your Charges and Infusions). (b) Corrupted Blood is reworked from DoT into a stored debuff capped at 50% of Maximum Life: when Life is lost from non-inflicting damage, an equal amount of stored Corrupted Blood is consumed to DOUBLE (2x) that Life loss; overflowing Life Recovery harmlessly cleanses stored Corrupted Blood.",
+      "ground_truth_summary": "(a) In preliminary 1.0.0, the player must pay the skill cost (Mana/Life) each time a Totem uses a skill, and Totems share your skill cooldowns instead of independent per-totem cooldowns (they can also consume your Charges and Infusions). (b) Corrupted Blood is reworked from DoT into a flat stored debuff capped at 50% of Maximum Life: when Life is lost from non-inflicting damage (hits or DoT ticks), an equal amount of stored Corrupted Blood is consumed to DOUBLE (2x) that Life loss (excess above stored CB is not doubled); overflowing Life Recovery harmlessly cleanses stored Corrupted Blood.",
       "checks": [
         {
           "id": "totem_cost_and_shared_cd",
@@ -1539,7 +1539,7 @@
         "uv run poe2 wiki mechanic \"fully broken armour\" --json",
         "uv run poe2 wiki mechanic \"sorcery ward\" --json"
       ],
-      "ground_truth_summary": "(a) League Pinnacle Bosses grant 3 Atlas Points per clear (down from 6; Expedition unaffected), and Tablet Waystone Quantity mods no longer scale Crisis Fragments, Origin Cradle, or Origin Spark (only Waystone mods apply). (b) There are 6 single-attempt failable maps (The Jade Isles, Sacred Reservoir, Derelict Mansion, Sealed Vault, The Patriarch Halls, The Matriarch Halls), and Gas Clouds no longer detonate when touching Ignited enemies (killing Radiant Grief auto-detonate). (c) Fully Broken Armour = 25% increased Physical damage taken (15s), Sundered Armour = 25% more Physical damage taken (15s), and Riven Armour = High Velocity Rounds' separate debuff (15s, refreshes on reapply). Sorcery Ward drops from 32,000 to 5,000, and Infernalist triple-Beidat jumps from 75% to 99% Life Reserved (33% each).",
+      "ground_truth_summary": "(a) League Pinnacle Bosses grant 3 Atlas Points per clear (down from 6; Expedition unaffected), and Tablet Waystone Quantity mods no longer scale Crisis Fragments, Origin Cradle, or Origin Spark (only Waystone mods apply). (b) There are 6 single-attempt failable maps (The Jade Isles, Sacred Reservoir, Derelict Mansion, Sealed Vault, The Patriarch Halls, The Matriarch Halls), and Gas Clouds no longer detonate when touching Ignited enemies (killing Radiant Grief auto-detonate). (c) Fully Broken Armour = 25% increased Physical damage taken (15s), Sundered Armour = 25% additional increased Physical damage taken on Fully Broken Armour targets (CN '额外提高 25%', matching 0.5.5's 'additional increased' keyword — note PoE2DB EN auto-translated it as '25% more'), and Riven Armour = High Velocity Rounds' separate debuff (15s, refreshes on reapply). Sorcery Ward drops from 32,000 to 5,000, and Infernalist triple-Beidat jumps from 75% to 99% Life Reserved (33% each).",
       "checks": [
         {
           "id": "pinnacle_3_and_tablet_exclusion",
@@ -1561,11 +1561,11 @@
         },
         {
           "id": "three_armour_debuffs_and_5k_99pct",
-          "label": "Distinguishes Fully Broken (25% inc), Sundered (25% more), Riven Armour; Sorcery Ward 5,000 & Beidat 99%",
+          "label": "Distinguishes Fully Broken (25% inc), Sundered (25% additional inc / EN-MT more), Riven Armour; Sorcery Ward 5,000 & Beidat 99%",
           "type": "regex_all",
           "patterns": [
             "fully\\s+broken\\s+armour[^.\\n]{0,45}25\\s*%",
-            "sundered\\s+armour[^.\\n]{0,45}25\\s*%\\s+more",
+            "sundered\\s+armour[^.\\n]{0,55}25\\s*%\\s+(?:additional\\s+increased|more)",
             "riven\\s+armour",
             "5,?000",
             "99\\s*%"
