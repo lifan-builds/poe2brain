@@ -45,6 +45,8 @@ def test_stdlib_fast_path_loads_zero_heavy_deps(tmp_path: Path) -> None:
         **os.environ,
         "POE2BRAIN_CACHE_DIR": str(cache_dir),
         "POE2BRAIN_NO_UPDATE_CHECK": "1",
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
     }
 
     for argv in (
@@ -101,6 +103,8 @@ def test_stdlib_fast_path_exact_json_parity_with_typer(tmp_path: Path) -> None:
         **os.environ,
         "POE2BRAIN_CACHE_DIR": str(cache_dir),
         "POE2BRAIN_NO_UPDATE_CHECK": "1",
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
     }
 
     cases = [
@@ -151,6 +155,8 @@ def test_s10_structured_error_codes_fast_and_typer(
         **os.environ,
         "POE2BRAIN_CACHE_DIR": str(cache_dir),
         "POE2BRAIN_NO_UPDATE_CHECK": "1",
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
     }
 
     # 1. PoE1 XML inline -> POE2_CROSS_GAME_XML

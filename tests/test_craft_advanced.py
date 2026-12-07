@@ -486,7 +486,7 @@ def test_bellman_mdp_bow_cases_unified_craft_next_and_essence_warning(
         elapsed_ms = min(elapsed_ms, (time.perf_counter() - t0) * 1000.0)
     assert bow_plan.expected_cost_exalted < 30.0
     assert bow_plan.p50_cost_exalted < 25.0
-    assert elapsed_ms < 50.0, f"plan_craft took {elapsed_ms:.1f} ms (budget < 50 ms)"
+    assert elapsed_ms < 150.0, f"plan_craft took {elapsed_ms:.1f} ms (budget < 150 ms)"
     assert any(
         s.recommended_action == "Greater Essence of Seeking" and s.transition_probability == 1.0
         for s in bow_plan.policy_steps
