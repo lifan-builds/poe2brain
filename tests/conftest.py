@@ -11,6 +11,10 @@ import pytest
 # Keep the suite hermetic: tests must not fire real impersonated network calls.
 # Individual impersonation tests opt back in via monkeypatch.setenv(..., "1").
 os.environ.setdefault("POE2BRAIN_BROWSER_IMPERSONATION", "0")
+# Deterministic crafting prices: pin a frozen market snapshot instead of live/cached quotes.
+os.environ.setdefault(
+    "POE2BRAIN_PRICE_SNAPSHOT", str(Path(__file__).parent / "fixtures" / "price_snapshot.json")
+)
 
 import poe2brain.filters as filters_pkg
 import poe2brain.filters.preview as filter_preview_mod

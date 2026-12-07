@@ -345,8 +345,6 @@ def test_crafting_package_and_submodule_contracts() -> None:
         "MdpAction",
         "MdpSolution",
         "PriceBook",
-        "get_reference_crafting_prices",
-        "load_reference_crafting_prices",
         "_bone_family_for_base",
         "_percentile",
     ):
@@ -548,7 +546,6 @@ def test_filters_and_sync_gamedata_contracts() -> None:
             "zh_build_names",
             "entity_names",
             "zh_item_modifiers",
-            "reference_crafting_prices",
             "skill_mechanics",
             "spectres",
             "quest_rewards",

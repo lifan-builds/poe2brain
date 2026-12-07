@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import math
-import sqlite3
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
-from poe2brain.config import get_gamedata_db_path
+from poe2brain.config import DEFAULT_LEAGUE, get_cache_dir
 from poe2brain.crafting._linalg import solve_multi_rhs_linear, tarjan_sccs_active
 from poe2brain.crafting.mechanics import OmenEffect, OmenFlags, OmenRule, omen_variants
 from poe2brain.crafting.pool import (
@@ -30,6 +29,7 @@ from poe2brain.crafting.pool import (
     exact_three_choice_unveil_prob,
 )
 from poe2brain.models.items import ItemRarity
+from poe2brain.trade.price_snapshot import PriceSnapshot, load_offline_price_snapshot
 
 # Abstract MDP state tuple:
 # (rarity_int, hit_mask, blocked_mask, P, S, has_desecrated, has_fractured,
@@ -54,33 +54,11 @@ _RESTART_ACTION = -1
 _INF = float("inf")
 
 
-@cache
-def load_reference_crafting_prices() -> tuple[dict[str, float], dict[str, float]]:
-    items: dict[str, float] = {}
-    categories: dict[str, float] = {}
-    db_path = get_gamedata_db_path()
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    try:
-        for key, kind, exalted in conn.execute(
-            "SELECT key, kind, exalted FROM reference_crafting_prices"
-        ):
-            target = categories if str(kind) == "category" else items
-            target[str(key)] = float(exalted)
-    finally:
-        conn.close()
-    return items, categories
-
-
-def get_reference_crafting_prices() -> dict[str, float]:
-    items, _ = load_reference_crafting_prices()
-    return dict(items)
-
-
 @dataclass(slots=True)
 class PriceBook:
     prices_by_key: dict[str, float]
-    category_floors_ex: dict[str, float]
     divine_rate_ex: float | None
+    snapshot: PriceSnapshot | None = None
     used_fallback: bool = False
 
     @classmethod
@@ -89,18 +67,17 @@ class PriceBook:
         currency_prices_ex: dict[str, float] | None = None,
         *,
         use_fallback_prices: bool = True,
+        league: str = DEFAULT_LEAGUE,
     ) -> PriceBook:
+        """Caller prices first; gaps filled from the pinned or last cached market snapshot."""
         table: dict[str, float] = {}
-        cat_floors: dict[str, float] = {}
-        used_fb = False
+        snapshot: PriceSnapshot | None = None
         if use_fallback_prices:
-            ref_items, ref_cats = load_reference_crafting_prices()
-            for k, v in ref_items.items():
-                if v > 0:
-                    table[_norm_key(k)] = float(v)
-            cat_floors = dict(ref_cats)
-            used_fb = currency_prices_ex is None or len(currency_prices_ex) < 10
-
+            snapshot = load_offline_price_snapshot(league, get_cache_dir())
+            if snapshot is not None:
+                table.update(
+                    (_norm_key(k), float(v)) for k, v in snapshot.prices_ex.items() if v > 0
+                )
         if currency_prices_ex:
             for k, v in currency_prices_ex.items():
                 if v is not None and float(v) > 0:
@@ -111,44 +88,37 @@ class PriceBook:
         div_rate = table.get("divine_orb") or table.get("divine")
         return cls(
             prices_by_key=table,
-            category_floors_ex=cat_floors,
             divine_rate_ex=div_rate if (div_rate and div_rate > 0) else None,
-            used_fallback=used_fb,
+            snapshot=snapshot,
+            used_fallback=snapshot is not None
+            and (currency_prices_ex is None or len(currency_prices_ex) < 10),
         )
 
-    def price_of(self, lever: LeverEntry, *, use_category_fallback: bool = True) -> float | None:
+    def fallback_note(self) -> str | None:
+        if not self.used_fallback or self.snapshot is None:
+            return None
+        age = self.snapshot.age_hours()
+        age_txt = f", {age:.1f} h old" if age is not None else ""
+        return (
+            f"Unpriced items used {self.snapshot.source} prices "
+            f"(as of {self.snapshot.as_of}{age_txt}); pass live prices for current quotes."
+        )
+
+    def price_of(self, lever: LeverEntry) -> float | None:
         direct = self.prices_by_key.get(lever.lever_id) or self.prices_by_key.get(
             _norm_key(lever.name)
         )
-        if direct is not None and direct > 0:
-            return direct
-        if not use_category_fallback or not self.category_floors_ex:
-            return None
-
-        if lever.category == "essence":
-            if lever.name.startswith("Lesser "):
-                return self.category_floors_ex.get("essence_lesser")
-            if lever.name.startswith("Greater "):
-                return self.category_floors_ex.get("essence_greater")
-            return self.category_floors_ex.get("essence_normal")
-        if lever.category in ("perfect_or_corrupted_essence", "alloy", "liquid_emotion"):
-            return self.category_floors_ex.get(lever.category)
-        return None
+        return direct if direct is not None and direct > 0 else None
 
     def action_cost(
-        self,
-        lever: LeverEntry,
-        omens: list[LeverEntry] | tuple[LeverEntry, ...],
-        *,
-        use_category_fallback: bool = True,
+        self, lever: LeverEntry, omens: list[LeverEntry] | tuple[LeverEntry, ...]
     ) -> float | None:
-        base_p = self.price_of(lever, use_category_fallback=use_category_fallback)
-        if base_p is None or base_p <= 0:
+        total = self.price_of(lever)
+        if total is None:
             return None
-        total = base_p
         for om in omens:
-            op = self.price_of(om, use_category_fallback=use_category_fallback)
-            if op is None or op <= 0:
+            op = self.price_of(om)
+            if op is None:
                 return None
             total += op
         return total
@@ -224,11 +194,10 @@ def compile_solver_actions(
     engine: ModPoolEngine = solver.engine
     kernel = engine.kernel
     price_book = solver.price_book
-    fallback = solver.use_fallback_prices
     compiled: list[MdpAction] = []
 
     def _price(lever: LeverEntry) -> float | None:
-        return price_book.price_of(lever, use_category_fallback=fallback)
+        return price_book.price_of(lever)
 
     def _try_add(
         lever: LeverEntry,
@@ -239,7 +208,7 @@ def compile_solver_actions(
         forced_target_idx: int | None = None,
     ) -> None:
         omen_entries = tuple(engine.resolve_lever(r.lever_id) for r in omen_rules)
-        cost = price_book.action_cost(lever, omen_entries, use_category_fallback=fallback)
+        cost = price_book.action_cost(lever, omen_entries)
         if cost is None or cost <= 0.0:
             return
         flags = OmenFlags.from_rules(omen_rules)
@@ -571,6 +540,13 @@ class CraftingMdpSolver:
 
         self.spec_is_prefix: tuple[bool, ...] = tuple(
             sp.affix_side == AffixSide.PREFIX for sp in specs
+        )
+        # A target only rollable from the Desecrated pool makes Desecration mandatory, so
+        # restarting is never a cheaper substitute for it.
+        self.needs_desecration = any(
+            sp.matching_entries
+            and all(e.source_pool == "desecrated" for e in sp.matching_entries)
+            for sp in specs
         )
         self.spec_fams: tuple[str, ...] = tuple(sp.family_id for sp in specs)
         self.spec_ids: tuple[frozenset[str], ...] = tuple(sp.matching_mod_ids for sp in specs)
@@ -2326,7 +2302,11 @@ class CraftingMdpSolver:
                                 continue
                             if a.side_con == AffixSide.SUFFIX and not need_s:
                                 continue
-                            if zero_hit_restartable and a.cost_ex > min_fresh_rare_cost:
+                            if (
+                                zero_hit_restartable
+                                and not self.needs_desecration
+                                and a.cost_ex > min_fresh_rare_cost
+                            ):
                                 continue
                         cand_acts.append(a)
 

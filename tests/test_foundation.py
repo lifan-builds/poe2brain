@@ -1005,7 +1005,6 @@ def test_sync_gamedata_build_database_synthetic_roundtrip(tmp_path: Path) -> Non
                     "corrupted_implicit_weight": 100,
                     "unmeasured_normal_pool_weight": 1000,
                 },
-                "reference_crafting_prices_ex": {"Exalted Orb": 1.0},
             }
         ),
         encoding="utf-8",

@@ -1,9 +1,9 @@
-name: Sync Market & Filter Snapshot (Hourly Rolling Release)
+name: Sync Market & Filter Snapshot (6-Hourly Rolling Release)
 
 on:
   schedule:
-    # Hourly refresh aligned with poe.ninja's ~60m PoE2 economy cadence
-    - cron: "7 * * * *"
+    # Every 6h: GitHub drops some scheduled runs, so this keeps the bundle under ~12h old.
+    - cron: "7 */6 * * *"
   workflow_dispatch:
     inputs:
       league:

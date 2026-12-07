@@ -10,6 +10,7 @@ import typer
 from poe2brain.cli.common import JsonOpt, _read_item_input, _run_cli, console
 from poe2brain.config import DEFAULT_LEAGUE, GameRealm, get_game_realm
 from poe2brain.output_guard import get_output_controls
+from poe2brain.trade.price_snapshot import resolve_crafting_prices
 
 craft_app = typer.Typer(
     help="Pillar 4: Exact PoE2 mod-pool odds and expected-cost crafting planner.",
@@ -51,40 +52,6 @@ def _coerce_str_list(val: list[str] | str | None) -> list[str]:
         cleaned = val.strip()
         return [cleaned] if cleaned else []
     return [str(v).strip() for v in val if str(v).strip()]
-
-
-def _resolve_crafting_prices(
-    league: str = DEFAULT_LEAGUE,
-    *,
-    offline_only: bool = False,
-) -> tuple[dict[str, float] | None, str]:
-    if get_game_realm() == GameRealm.CN:
-        return None, "offline_reference_not_tencent_prices"
-    if offline_only:
-        return None, "fallback_reference"
-    import httpx
-
-    from poe2brain.trade.economy import EconomyService
-
-    try:
-        with EconomyService() as econ:
-            bulk = econ.get_bulk_crafting_prices(league)
-            prices: dict[str, float] = {}
-            for slug, quote in bulk.items():
-                if quote is not None and quote.exalted > 0:
-                    prices[slug] = float(quote.exalted)
-                    prices[quote.name] = float(quote.exalted)
-            rates = econ.get_reference_rates(league)
-            prices["Exalted Orb"] = 1.0
-            if rates.divine_exalted > 0:
-                prices["Divine Orb"] = float(rates.divine_exalted)
-            if rates.chaos_exalted > 0:
-                prices["Chaos Orb"] = float(rates.chaos_exalted)
-            if prices:
-                return prices, f"live_economy:{league}"
-    except (httpx.HTTPError, OSError):
-        pass
-    return None, "fallback_reference"
 
 
 def _exec_craft_mods(
@@ -177,7 +144,7 @@ def _exec_craft_odds(
     omen_entries = [engine.resolve_lever(om) for om in omens]
     base_entry = engine.resolve_base(base)
 
-    prices, price_source = _resolve_crafting_prices(league, offline_only=offline_prices)
+    prices, pricing = resolve_crafting_prices(league, offline_only=offline_prices)
     quote_league = None if get_game_realm() == GameRealm.CN else league
 
     if item_text:
@@ -269,7 +236,7 @@ def _exec_craft_odds(
                     "base_type": base_entry.name,
                     "ilvl": ilvl,
                     "league": quote_league,
-                    "price_source": price_source,
+                    **pricing,
                     "assumed_rarity": state.rarity.value,
                     "side_split": side_split,
                     **block_meta,
@@ -291,7 +258,7 @@ def _exec_craft_odds(
             eval_state, set(sp0.matching_mod_ids), lv_entry.name, omens or None
         )
         pb = PriceBook.build(prices, use_fallback_prices=True)
-        cost_f = pb.action_cost(res_f.lever, res_f.omens, use_category_fallback=True)
+        cost_f = pb.action_cost(res_f.lever, res_f.omens)
         exp_att = (1.0 / res_f.hit_probability) if res_f.hit_probability > 0 else None
         ci_f = compute_confidence_tries(res_f.hit_probability, cost_f)
         sim_f = (
@@ -325,7 +292,7 @@ def _exec_craft_odds(
             "base_type": base_entry.name,
             "ilvl": ilvl,
             "league": quote_league,
-            "price_source": price_source,
+            **pricing,
             "assumed_rarity": state.rarity.value,
             "side_split": side_split,
             **block_meta,
@@ -374,7 +341,7 @@ def _exec_craft_odds(
         "base_type": base_entry.name,
         "ilvl": ilvl,
         "league": quote_league,
-        "price_source": price_source,
+        **pricing,
         "assumed_rarity": state.rarity.value,
         "protect_existing_targets": protect_existing_targets,
         "side_split": side_split,
@@ -442,7 +409,7 @@ def _exec_craft_plan(
         )
 
     engine = _get_engine()
-    prices, price_source = _resolve_crafting_prices(league, offline_only=offline_prices)
+    prices, pricing = resolve_crafting_prices(league, offline_only=offline_prices)
     for t in targets:
         t_low = t.lower()
         if "homogenis" in t_low or "homogeniz" in t_low or "recombinat" in t_low:
@@ -466,7 +433,7 @@ def _exec_craft_plan(
             jackpot_exprs=jackpot_list,
             blocked_mods=block_list,
             currency_prices_ex=prices,
-            price_source=price_source,
+            pricing=pricing,
             starting_state=starting_state,
             base_cost_ex=base_cost_exalted,
             buy_price_ex=buy_exalted,
@@ -476,7 +443,7 @@ def _exec_craft_plan(
             use_fallback_prices=True,
         )
         out = plan_v2.model_dump(mode="json")
-        out["price_source"] = price_source
+        out.update(pricing)
         if get_game_realm() == GameRealm.CN:
             out["league"] = None
         return out
@@ -497,7 +464,7 @@ def _exec_craft_plan(
         use_fallback_prices=True,
     )
     out = plan.model_dump(mode="json")
-    out["price_source"] = price_source
+    out.update(pricing)
     if get_game_realm() == GameRealm.CN:
         out["league"] = None
     return out
@@ -562,7 +529,7 @@ def _exec_craft_sweetspot(
 def _exec_craft_omens(
     *,
     league: str = DEFAULT_LEAGUE,
-    offline_prices: bool = True,
+    offline_prices: bool = False,
     include_legacy: bool = True,
 ) -> dict[str, Any]:
     from poe2brain.crafting.auto_target import list_crafting_omens
@@ -766,7 +733,7 @@ def craft_odds_cmd(
     ] = DEFAULT_LEAGUE,
     offline_prices: Annotated[
         bool,
-        typer.Option("--offline-prices", help="Use offline reference prices without network."),
+        typer.Option("--offline-prices", help="Use the last downloaded market snapshot."),
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
@@ -1014,7 +981,7 @@ def craft_plan_cmd(
     ] = DEFAULT_LEAGUE,
     offline_prices: Annotated[
         bool,
-        typer.Option("--offline-prices", help="Use offline reference prices without network."),
+        typer.Option("--offline-prices", help="Use the last downloaded market snapshot."),
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
@@ -1116,7 +1083,7 @@ def craft_plan_v2_cmd(
     ] = DEFAULT_LEAGUE,
     offline_prices: Annotated[
         bool,
-        typer.Option("--offline-prices", help="Use offline reference prices without network."),
+        typer.Option("--offline-prices", help="Use the last downloaded market snapshot."),
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
@@ -1162,7 +1129,7 @@ def craft_profit_cmd(
     ] = True,
     offline_prices: Annotated[
         bool,
-        typer.Option("--offline-prices", help="Use offline reference quotes."),
+        typer.Option("--offline-prices", help="Use the last downloaded market snapshot."),
     ] = False,
     max_trade_queries: Annotated[
         int, typer.Option("--max-trade-queries", help="Max paced live trade2 queries per scan.")
@@ -1293,7 +1260,7 @@ def craft_next_cmd(
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     offline_prices: Annotated[
         bool,
-        typer.Option("--offline-prices", help="Use offline reference prices without network."),
+        typer.Option("--offline-prices", help="Use the last downloaded market snapshot."),
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
@@ -1412,9 +1379,9 @@ def craft_omens_cmd(
         bool,
         typer.Option(
             "--offline-prices/--live-prices",
-            help="Use offline reference prices (default) or fetch live quotes.",
+            help="Use the last downloaded market snapshot, or fetch live quotes (default).",
         ),
-    ] = True,
+    ] = False,
     include_legacy: Annotated[
         bool,
         typer.Option("--include-legacy/--active-only", help="Include legacy/removed omens."),

@@ -1327,15 +1327,3 @@ def load_zh_localization_rows(
     for zh_tpl, en_tpl in sorted((zh_loc.get("item_modifiers") or {}).items()):
         zh_mod_rows.append((str(zh_tpl), str(en_tpl)))
     return zh_name_rows, entity_alias_rows, zh_by_en_lower, zh_mod_rows
-
-
-def build_reference_price_rows(overrides: dict[str, Any]) -> list[tuple[str, str, float]]:
-    return [
-        (str(k), "item", float(v))
-        for k, v in sorted((overrides.get("reference_crafting_prices_ex") or {}).items())
-        if float(v) > 0
-    ] + [
-        (str(k), "category", float(v))
-        for k, v in sorted((overrides.get("reference_category_floors_ex") or {}).items())
-        if float(v) > 0
-    ]

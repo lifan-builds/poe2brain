@@ -1630,27 +1630,20 @@ def test_economy_sources_reliquary_disambiguation_and_sanitization() -> None:
                 exalted=0.5,
                 volume_primary=0.01,
             ),
-            "aug": CurrencyQuote(
-                id="aug",
-                name="Orb of Augmentation",
-                category="currency",
-                exalted=20.0,
-                volume_primary=0.02,
-            ),
         },
-        reference_prices={"Omen of Whittling": 180.0, "Orb of Augmentation": 0.2},
         anomalies=anomalies,
         include_required_slugs=False,
     )
+    # Thin quotes are never re-anchored to a frozen hand-typed table.
     assert sanitized["omen-of-whittling"] is not None
-    assert sanitized["omen-of-whittling"].exalted == pytest.approx(180.0)
-    assert sanitized["aug"] is not None
-    assert sanitized["aug"].exalted == pytest.approx(0.2)
-    assert len(anomalies) == 2
+    assert sanitized["omen-of-whittling"].exalted == pytest.approx(0.5)
+    assert anomalies == []
 
     exported = economy_sources.export_snapshot_dict(snap, updated_at="2026-12-03T00:00:00Z")
     restored = economy_sources.load_snapshot_from_dict(exported, fetched_at=2000.0)
     assert restored.rates.divine_exalted == pytest.approx(450.0)
+    assert restored.updated_at == "2026-12-03T00:00:00Z"
+    assert exported["crafting_prices_ex"]["Prismatic Alloy"] == pytest.approx(25.0)
     assert restored.entries_by_id["against-the-darkness"].quote is not None
 
 

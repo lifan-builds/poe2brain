@@ -21,8 +21,6 @@ from poe2brain.crafting.mdp_solver import (
     PriceBook,
     _bone_family_for_base,
     _percentile,
-    get_reference_crafting_prices,
-    load_reference_crafting_prices,
 )
 from poe2brain.crafting.pool import (
     AffixSide,
@@ -54,8 +52,6 @@ __all__ = [
     "_RARITY_TO_INT",
     "_bone_family_for_base",
     "_percentile",
-    "get_reference_crafting_prices",
-    "load_reference_crafting_prices",
 ]
 
 
@@ -143,7 +139,9 @@ class CraftingPlanner:
             return 0.0
         norm = CraftingState(base=base, ilvl=ilvl, rarity=ItemRarity.NORMAL)
         trans_lv = self.engine.resolve_lever("Orb of Transmutation")
-        trans_c = price_book.price_of(trans_lv, use_category_fallback=use_fallback_prices) or 0.02
+        trans_c = price_book.price_of(trans_lv)
+        if trans_c is None:
+            raise ValueError("Unpriced Orb of Transmutation; cannot cost implicit re-roll risk")
         joint_p = 1.0
         for pm in prot_mods:
             ev = self.engine.evaluate_action(norm, {pm.mod_id}, "Orb of Transmutation")
@@ -281,8 +279,7 @@ class CraftingPlanner:
                 continue
 
             step_cost = price_book.action_cost(
-                res.lever, res.omens, use_category_fallback=use_fallback_prices
-            )
+                res.lever, res.omens)
             if step_cost is None:
                 if lever is not None:
                     raise ValueError(
@@ -705,11 +702,8 @@ class CraftingPlanner:
 
         price_book = PriceBook.build(currency_prices_ex, use_fallback_prices=use_fallback_prices)
         warnings: list[str] = []
-        if price_book.used_fallback:
-            warnings.append(
-                "Used offline reference fallback currency quotes for unpriced items; "
-                "pass live EconomyService prices for real-time market accuracy."
-            )
+        if note := price_book.fallback_note():
+            warnings.append(note)
 
         unmeasured_specs = [
             sp.label

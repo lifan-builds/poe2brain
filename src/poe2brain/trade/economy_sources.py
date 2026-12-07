@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urljoin
@@ -487,6 +488,7 @@ class _LeagueSnapshot:
     rates: ReferenceRates
     entries_by_id: dict[str, _MergedMarketEntry]
     alias_to_id: dict[str, str]
+    updated_at: str | None = None
 
 
 def _positive_float(val: Any) -> float | None:
@@ -858,6 +860,14 @@ def fetch_remote_market_snapshot(
                 raw_gz = body
                 try:
                     slice_cache.write_bytes(body)
+                    current = {
+                        f"slice_{str(sl.get('sha256') or '').lower()[:24]}.json.gz"
+                        for sl in manifest.get("slices") or []
+                        if isinstance(sl, Mapping)
+                    }
+                    for old_slice in cache_root.glob("slice_*.json.gz"):
+                        if old_slice.name not in current and old_slice != slice_cache:
+                            old_slice.unlink(missing_ok=True)
                 except OSError:
                     pass
                 break
@@ -1053,7 +1063,6 @@ def sanitize_crafting_quotes(
     quotes: Mapping[str, CurrencyQuote | None],
     *,
     rates: ReferenceRates | None = None,
-    reference_prices: Mapping[str, float] | None = None,
     scout_fallbacks: Mapping[str, float] | None = None,
     anomalies: list[str] | None = None,
     include_required_slugs: bool = True,
@@ -1064,18 +1073,11 @@ def sanitize_crafting_quotes(
     - `exalted` is always `1.0`.
     - Unpriced (`<= 0`) or unavailable/removed crafting orbs are NEVER returned as `0`;
       they are explicitly mapped to `None`.
-    - Thin-volume (`< 0.08 Div`) dust lowballs and RMT spikes are floored/capped (against
-      `reference_prices` when supplied and category floors for Boss Omens, Alloys, and Perfect
-      Essences), illiquid lesser/normal essences & runes are capped below their greater tier,
+    - Thin-volume (`< 0.08 Div`) dust lowballs are floored for Boss Omens, Alloys, and Perfect
+      Essences, illiquid lesser/normal essences & runes are capped below their greater tier,
       and Basic <= Greater <= Perfect orb monotonicity is enforced.
     """
     bulk: dict[str, CurrencyQuote | None] = {}
-    ref_lookup: dict[str, float] = {}
-    if reference_prices:
-        for rk, rv in reference_prices.items():
-            if rv is not None and float(rv) > 0:
-                ref_lookup[rk] = float(rv)
-                ref_lookup[normalize_market_slug(rk)] = float(rv)
 
     def _record(msg: str) -> None:
         if anomalies is not None:
@@ -1120,15 +1122,8 @@ def sanitize_crafting_quotes(
                 val = _reprice(val, 1.0)
             vol = val.volume_primary
             is_thin = vol is None or vol < MIN_TRUSTED_EXCHANGE_VOLUME_DIV
-            ref_ex = ref_lookup.get(val.name) or ref_lookup.get(cid)
             if is_thin:
-                if ref_ex is not None and val.exalted < 0.25 * ref_ex:
-                    _record(
-                        f"Floored illiquid lowball {val.name}: {val.exalted:.2f} Ex "
-                        f"(vol={vol} Div) -> {ref_ex:.2f} Ex"
-                    )
-                    val = _reprice(val, ref_ex)
-                elif (
+                if (
                     cid
                     in (
                         "omen-of-the-liege",
@@ -1154,12 +1149,6 @@ def sanitize_crafting_quotes(
                         f"(vol={vol} Div) -> 15.00 Ex"
                     )
                     val = _reprice(val, 15.0)
-                elif ref_ex is not None and val.exalted > 8.0 * ref_ex and ref_ex <= 10.0:
-                    _record(
-                        f"Capped illiquid spike {val.name}: {val.exalted:.2f} Ex "
-                        f"(vol={vol} Div) -> {ref_ex:.2f} Ex"
-                    )
-                    val = _reprice(val, ref_ex)
 
             # Cap illiquid lesser/normal essences & runes that exceed their greater counterpart
             if vol is None or vol < 0.25:
@@ -1221,11 +1210,8 @@ def sanitize_crafting_quotes(
             if mid_vol is None or mid_vol < 0.5:
                 scout_mid = scout_fallbacks.get(mid_s) if scout_fallbacks else None
                 upper_bound = q_high.exalted if q_high else q_low.exalted * 25.0
-                ref_mid = ref_lookup.get(q_mid.name) or ref_lookup.get(mid_s)
                 if scout_mid is not None and q_low.exalted <= scout_mid <= upper_bound:
                     fixed_mid = scout_mid
-                elif ref_mid is not None and q_low.exalted <= ref_mid <= upper_bound:
-                    fixed_mid = ref_mid
                 else:
                     fixed_mid = q_low.exalted * 1.25
                 _record(
@@ -1238,12 +1224,7 @@ def sanitize_crafting_quotes(
         if q_mid is not None and q_high is not None and q_high.exalted < q_mid.exalted:
             high_vol = q_high.volume_primary
             if high_vol is None or high_vol < 0.5:
-                ref_high = ref_lookup.get(q_high.name) or ref_lookup.get(high_s)
-                fixed_high = (
-                    max(q_mid.exalted * 1.5, ref_high)
-                    if ref_high is not None
-                    else q_mid.exalted * 1.5
-                )
+                fixed_high = q_mid.exalted * 1.5
                 _record(
                     f"Monotonicity fix {q_high.name}: {q_high.exalted:.2f} Ex < {q_mid.name} "
                     f"({q_mid.exalted:.2f} Ex, vol={high_vol}) -> {fixed_high:.2f} Ex"
@@ -1275,7 +1256,6 @@ def sanitize_crafting_quotes(
 def sanitize_bulk_crafting_prices(
     snap: _LeagueSnapshot,
     *,
-    reference_prices: Mapping[str, float] | None = None,
     anomalies: list[str] | None = None,
 ) -> dict[str, CurrencyQuote | None]:
     """Return `{currency_slug: CurrencyQuote | None}` for the crafting engine."""
@@ -1302,7 +1282,6 @@ def sanitize_bulk_crafting_prices(
     return sanitize_crafting_quotes(
         raw_quotes,
         rates=snap.rates,
-        reference_prices=reference_prices,
         scout_fallbacks=scout_fallbacks,
         anomalies=anomalies,
         include_required_slugs=True,
@@ -1679,7 +1658,19 @@ def _build_league_snapshot(
         rates=rates,
         entries_by_id=entries_by_id,
         alias_to_id=alias_to_id,
+        updated_at=datetime.fromtimestamp(fetched_at, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     )
+
+
+def crafting_prices_ex(
+    snap: _LeagueSnapshot, *, anomalies: list[str] | None = None
+) -> dict[str, float]:
+    """Sanitized `{name and slug: exalted}` crafting prices (unpriced items omitted)."""
+    out: dict[str, float] = {}
+    for slug, q in sanitize_bulk_crafting_prices(snap, anomalies=anomalies).items():
+        if q is not None and q.exalted > 0:
+            out[slug] = out[q.name] = round(float(q.exalted), 6)
+    return dict(sorted(out.items()))
 
 
 def export_snapshot_dict(
@@ -1713,6 +1704,7 @@ def export_snapshot_dict(
         "league": snap.rates.league,
         "updated_at": updated_at,
         "rates": snap.rates.model_dump(mode="json"),
+        "crafting_prices_ex": crafting_prices_ex(snap),
         "entries": entries_out,
         "aliases": dict(sorted(snap.alias_to_id.items())),
     }
@@ -1762,4 +1754,5 @@ def load_snapshot_from_dict(
         rates=rates,
         entries_by_id=entries_by_id,
         alias_to_id=alias_to_id,
+        updated_at=str(payload["updated_at"]) if payload.get("updated_at") else None,
     )

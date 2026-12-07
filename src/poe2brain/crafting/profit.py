@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from poe2brain.config import DEFAULT_LEAGUE
+from poe2brain.crafting._linalg import native_simulate_recipe_stages
 from poe2brain.crafting.mechanics import OmenEffect, OperatorKind
 from poe2brain.crafting.planner import (
     CraftingPlanner,
@@ -147,6 +148,9 @@ def format_craft_profit_slim(report: CraftProfitScanReport) -> dict[str, Any]:
         "divine_rate_ex": report.divine_rate_ex,
         "chaos_rate_ex": report.chaos_rate_ex,
         "price_source": report.price_source,
+        "prices_as_of": report.prices_as_of,
+        "price_age_hours": report.price_age_hours,
+        "price_region": report.price_region,
         "live_trade_queries_used": report.live_trade_queries_used,
         "total_recipes_evaluated": report.total_recipes_evaluated,
         "profitable_count": report.profitable_count,
@@ -583,7 +587,9 @@ class CraftProfitScanner:
                 if probe_state.rarity == ItemRarity.MAGIC:
                     reg_lv = self.engine.resolve_lever("Regal Orb")
                     reg_om = self._side_omens(OperatorKind.REGAL, stg.pad_side)
-                    rc = price_book.action_cost(reg_lv, reg_om) or 3.5
+                    rc = price_book.action_cost(reg_lv, reg_om)
+                    if rc is None:
+                        raise ValueError(f"Unpriced padding step {reg_lv.name} + {reg_om}")
                     added_cost += rc
                     probe_state.rarity = ItemRarity.RARE
                     r_side = stg.pad_side or AffixSide.PREFIX
@@ -646,7 +652,9 @@ class CraftProfitScanner:
                             AffixSide.PREFIX if probe_state.has_open_prefix() else AffixSide.SUFFIX
                         )
 
-                    sc = price_book.action_cost(ex_lv, om_e) or 1.0
+                    sc = price_book.action_cost(ex_lv, om_e)
+                    if sc is None:
+                        raise ValueError(f"Unpriced padding step {ex_lv.name} + {om_e}")
                     added_cost += sc
                     pm = CraftingMod(
                         f"__pad_{idx}_{k_i}__",
@@ -949,6 +957,90 @@ class CraftProfitScanner:
             step_obj.step_index = re_idx
 
         # Exact Monte Carlo over `compiled_stages` (geometric draws for low-p steps)
+        s_kinds: list[int] = []
+        s_p0: list[float] = []
+        s_p1: list[float] = []
+        s_p2: list[float] = []
+        s_p3: list[float] = []
+        s_p4: list[float] = []
+        s_p5: list[float] = []
+        for cs in compiled_stages:
+            ck = cs["kind"]
+            if ck == "magic_any":
+                s_kinds.append(0)
+                s_p0.append(float(cs["c1"]))
+                s_p1.append(0.0)
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "magic_target":
+                s_kinds.append(1)
+                s_p0.append(float(cs["c1"]))
+                s_p1.append(float(cs["p1"]))
+                s_p2.append(1.0 if cs["use_aug"] else 0.0)
+                s_p3.append(float(cs["c2"]))
+                s_p4.append(float(cs["p_open"]))
+                s_p5.append(float(cs["p2"]))
+            elif ck in ("fixed", "pad"):
+                s_kinds.append(2)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(0.0)
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "fracture":
+                s_kinds.append(3)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(float(cs["p"]))
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "swap":
+                s_kinds.append(4)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(float(cs["collat"]))
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "desecrate":
+                s_kinds.append(5)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(float(cs["p"]))
+                s_p2.append(float(cs["reset_cost"]))
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "chance":
+                s_kinds.append(6)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(float(cs["p"]))
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+
+        native_mc = native_simulate_recipe_stages(
+            s_kinds, s_p0, s_p1, s_p2, s_p3, s_p4, s_p5, unit_base_cost_ex, n_sims, seed
+        )
+        if native_mc is not None:
+            exp_bases_mean, exp_craft_mean, p50, p80, p95 = native_mc
+            p_per_base = min(1.0, max(1e-7, 1.0 / exp_bases_mean))
+            return (
+                exp_bases_mean,
+                exp_craft_mean,
+                p50,
+                p80,
+                p95,
+                p_per_base,
+                exec_steps,
+                planner_naive_ex,
+                warnings,
+            )
+
         rng = random.Random(seed)
         tot_costs: list[float] = []
         craft_spends: list[float] = []
@@ -1159,7 +1251,7 @@ class CraftProfitScanner:
             self._get_economy() if (live_economy and currency_prices_ex is None) else self._economy
         )
 
-        prices_map, div_ex, chaos_ex, price_src, anomalies = build_sanitized_crafting_prices(
+        prices_map, div_ex, chaos_ex, pricing, anomalies = build_sanitized_crafting_prices(
             econ,
             league=league,
             raw_overrides=currency_prices_ex,
@@ -1216,7 +1308,7 @@ class CraftProfitScanner:
             league=league,
             divine_rate_ex=round(div_ex, 2),
             chaos_rate_ex=round(chaos_ex, 2),
-            price_source=price_src,
+            **pricing,
             live_trade_queries_used=self._live_trade_calls_made,
             total_recipes_evaluated=len(evals),
             profitable_count=sum(1 for e in evals if e.expected_profit_ex > 0),

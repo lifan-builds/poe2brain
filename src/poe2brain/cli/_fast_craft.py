@@ -984,18 +984,6 @@ def _sql_eval_alchemy_hit_prob(
     return prob, tw, hw
 
 
-def _sql_load_ref_prices(conn: Any) -> dict[str, float]:
-    prices: dict[str, float] = {}
-    for key, kind, exalted in conn.execute(
-        "SELECT key, kind, exalted FROM reference_crafting_prices"
-    ):
-        if str(kind) != "category" and float(exalted) > 0:
-            prices[_norm_key(str(key))] = float(exalted)
-    prices.setdefault("exalted_orb", 1.0)
-    prices.setdefault("exalted", 1.0)
-    return prices
-
-
 def _try_sql_sweetspot(
     *,
     base: str,
@@ -1441,7 +1429,7 @@ def _try_sql_odds(
         OperatorKind.EXALT,
     }
     realm = _fast_game_realm()
-    if not (offline_prices or realm == "cn"):
+    if not offline_prices:
         return None
     if omens or not targets:
         return None
@@ -1500,13 +1488,21 @@ def _try_sql_odds(
         for sp in specs:
             target_ids.update(sp["matching_mod_ids"])
 
-        ref_prices = _sql_load_ref_prices(conn)
-        base_tags = set(base_entry["tags"])
-        price_source = (
-            "offline_reference_not_tencent_prices"
-            if realm == "cn"
-            else "fallback_reference"
+        from pathlib import Path
+
+        from poe2brain.trade.price_snapshot import (
+            INTERNATIONAL,
+            INTERNATIONAL_PROXY,
+            load_offline_price_snapshot,
         )
+
+        snapshot = load_offline_price_snapshot(league, Path(_fast_cache_dir()))
+        if snapshot is None:
+            return None
+        snapshot = snapshot.for_region(INTERNATIONAL_PROXY if realm == "cn" else INTERNATIONAL)
+        ref_prices = {_norm_key(k): v for k, v in snapshot.prices_ex.items()}
+        pricing = snapshot.meta()
+        base_tags = set(base_entry["tags"])
         quote_league = None if realm == "cn" else league
 
         if lv_entry is None:
@@ -1657,7 +1653,7 @@ def _try_sql_odds(
             "base_type": base_entry["name"],
             "ilvl": ilvl,
             "league": quote_league,
-            "price_source": price_source,
+            **pricing,
             "assumed_rarity": assumed_rarity,
             "protect_existing_targets": protect_existing,
             "side_split": side_split,
@@ -1696,36 +1692,6 @@ def _read_item_file_or_text(
     raise ValueError('Provide item text via --text "<ctrl_c>" or --file <path>.')
 
 
-def _resolve_live_or_offline_prices(
-    league: str, *, offline_only: bool
-) -> tuple[dict[str, float] | None, str]:
-    if _fast_game_realm() == "cn":
-        return None, "offline_reference_not_tencent_prices"
-    if offline_only:
-        return None, "fallback_reference"
-    import httpx
-
-    from poe2brain.trade.economy import EconomyService
-
-    try:
-        with EconomyService() as econ:
-            bulk = econ.get_bulk_crafting_prices(league)
-            prices: dict[str, float] = {}
-            for slug, quote in bulk.items():
-                if quote is not None and quote.exalted > 0:
-                    prices[slug] = float(quote.exalted)
-                    prices[quote.name] = float(quote.exalted)
-            rates = econ.get_reference_rates(league)
-            prices["Exalted Orb"] = 1.0
-            if rates.divine_exalted > 0:
-                prices["Divine Orb"] = float(rates.divine_exalted)
-            if rates.chaos_exalted > 0:
-                prices["Chaos Orb"] = float(rates.chaos_exalted)
-            if prices:
-                return prices, f"live_economy:{league}"
-    except (httpx.HTTPError, OSError):
-        pass
-    return None, "fallback_reference"
 
 
 def _handle_craft_mods(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
@@ -1921,6 +1887,7 @@ def _exec_odds_canonical(
         simulate_odds_trials,
     )
     from poe2brain.models.crafting import CraftActionEval
+    from poe2brain.trade.price_snapshot import resolve_crafting_prices
 
     if simulate is not None and simulate < 1:
         raise ValueError(f"--simulate must be >= 1, got {simulate}")
@@ -1931,7 +1898,7 @@ def _exec_odds_canonical(
         omen_entries = [engine.resolve_lever(om) for om in omens]
         base_entry = engine.resolve_base(base)
 
-        prices, price_source = _resolve_live_or_offline_prices(league, offline_only=offline_prices)
+        prices, pricing = resolve_crafting_prices(league, offline_only=offline_prices)
         quote_league = None if _fast_game_realm() == "cn" else league
 
         if item_text:
@@ -2023,7 +1990,7 @@ def _exec_odds_canonical(
                         "base_type": base_entry.name,
                         "ilvl": ilvl,
                         "league": quote_league,
-                        "price_source": price_source,
+                        **pricing,
                         "assumed_rarity": state.rarity.value,
                         "side_split": side_split,
                         **block_meta,
@@ -2042,7 +2009,7 @@ def _exec_odds_canonical(
                 eval_state, set(sp0.matching_mod_ids), lv_entry.name, omens or None
             )
             pb = PriceBook.build(prices, use_fallback_prices=True)
-            cost_f = pb.action_cost(res_f.lever, res_f.omens, use_category_fallback=True)
+            cost_f = pb.action_cost(res_f.lever, res_f.omens)
             exp_att = (1.0 / res_f.hit_probability) if res_f.hit_probability > 0 else None
             ci_f = compute_confidence_tries(res_f.hit_probability, cost_f)
             sim_f = (
@@ -2076,7 +2043,7 @@ def _exec_odds_canonical(
                 "base_type": base_entry.name,
                 "ilvl": ilvl,
                 "league": quote_league,
-                "price_source": price_source,
+                **pricing,
                 "assumed_rarity": state.rarity.value,
                 "side_split": side_split,
                 **block_meta,
@@ -2125,7 +2092,7 @@ def _exec_odds_canonical(
             "base_type": base_entry.name,
             "ilvl": ilvl,
             "league": quote_league,
-            "price_source": price_source,
+            **pricing,
             "assumed_rarity": state.rarity.value,
             "protect_existing_targets": protect_existing_targets,
             "side_split": side_split,
@@ -2437,9 +2404,10 @@ def _handle_craft_plan(
             )
 
         from poe2brain.crafting.pool import ModPoolEngine
+        from poe2brain.trade.price_snapshot import resolve_crafting_prices
 
         with ModPoolEngine() as engine:
-            prices, price_source = _resolve_live_or_offline_prices(
+            prices, pricing = resolve_crafting_prices(
                 league, offline_only=offline_prices
             )
             for t in clean_targets:
@@ -2465,7 +2433,7 @@ def _handle_craft_plan(
                     jackpot_exprs=clean_jackpot,
                     blocked_mods=clean_blocks,
                     currency_prices_ex=prices,
-                    price_source=price_source,
+                    pricing=pricing,
                     starting_state=starting_state,
                     base_cost_ex=base_cost_exalted,
                     buy_price_ex=buy_exalted,
@@ -2493,7 +2461,7 @@ def _handle_craft_plan(
                 )
                 out = plan.model_dump(mode="json")
 
-        out["price_source"] = price_source
+        out.update(pricing)
         if _fast_game_realm() == "cn":
             out["league"] = None
     except (ValueError, FileNotFoundError, LookupError, OSError, RuntimeError) as exc:
@@ -2645,7 +2613,7 @@ def _handle_craft_next(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
 
 def _handle_craft_omens(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
     league = _fast_default_league()
-    offline_prices = True
+    offline_prices = False
     include_legacy = True
     json_output = False
 

@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import Field, field_validator
 
 from poe2brain.config import DEFAULT_LEAGUE
-from poe2brain.models.common import AffixSide, Poe2Model
+from poe2brain.models.common import AffixSide, Poe2Model, PricedReport
 
 
 class ModTierSpec(Poe2Model):
@@ -135,13 +135,12 @@ class CraftProfilePlan(Poe2Model):
     jackpot_triggers: list[str] = Field(default_factory=list)
 
 
-class CraftPlanV2Result(Poe2Model):
+class CraftPlanV2Result(PricedReport):
     solver: Literal["hypergraph_ssp_v2"] = "hypergraph_ssp_v2"
     base_type: str
     base_group_slug: str
     item_level: int
     league: str = DEFAULT_LEAGUE
-    price_source: str = "fallback_reference"
     want_targets: list[str] = Field(default_factory=list)
     flex_groups: list[FlexTargetGroupResult] = Field(default_factory=list)
     jackpots: list[JackpotValuationResult] = Field(default_factory=list)

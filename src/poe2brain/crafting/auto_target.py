@@ -28,8 +28,9 @@ from poe2brain.crafting.pool import (
     _strip_numbers_to_pattern,
 )
 from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
-from poe2brain.models.common import Poe2Model
+from poe2brain.models.common import Poe2Model, PricedReport
 from poe2brain.models.crafting import CraftPlanResult
+from poe2brain.trade.price_snapshot import price_meta, resolve_crafting_price_snapshot
 
 if TYPE_CHECKING:
     from poe2brain.pob.service import BuildService
@@ -343,12 +344,11 @@ class CraftOmenEntry(Poe2Model):
     price_exalted: float | None = None
 
 
-class CraftOmenCatalogReport(Poe2Model):
+class CraftOmenCatalogReport(PricedReport):
     """Full catalog of SQLite PoE2 Omens with solver modeling status and prices."""
 
     patch: str = POE2_PATCH
     league: str = DEFAULT_LEAGUE
-    price_source: str = "reference_crafting_prices"
     total_omens: int = 0
     modeled_count: int = 0
     unmodeled_count: int = 0
@@ -1037,23 +1037,11 @@ def _load_zh_names_for_omens(engine: ModPoolEngine, names: Sequence[str]) -> dic
     return {en: zh for en, (_prio, zh) in best.items()}
 
 
-def _load_reference_prices_from_conn(engine: ModPoolEngine) -> dict[str, float]:
-    rows = engine._conn.execute(
-        "SELECT key, exalted FROM reference_crafting_prices WHERE kind = 'item'"
-    ).fetchall()
-    prices: dict[str, float] = {}
-    for row in rows:
-        val = float(row["exalted"])
-        if val >= 0.0:
-            prices[_norm_key(str(row["key"]))] = val
-    return prices
-
-
 def list_crafting_omens(
     *,
     db_path: Path | None = None,
     league: str = DEFAULT_LEAGUE,
-    offline_prices: bool = True,
+    offline_prices: bool = False,
     include_legacy: bool = True,
 ) -> CraftOmenCatalogReport:
     """List every PoE2 Omen in SQLite with modeling status, rationale, zh_name, and price."""
@@ -1068,26 +1056,10 @@ def list_crafting_omens(
 
         all_omen_levers = engine.list_levers("omen", active_only=not include_legacy)
         zh_by_name = _load_zh_names_for_omens(engine, [lv.name for lv in all_omen_levers])
-        ref_prices = _load_reference_prices_from_conn(engine)
-
-        price_map = dict(ref_prices)
-        price_source = "reference_crafting_prices"
-        if not offline_prices:
-            from poe2brain.trade.economy import EconomyService
-
-            with EconomyService() as econ:
-                try:
-                    bulk = econ.get_bulk_crafting_prices(league)
-                    live_hits = 0
-                    for slug, quote in bulk.items():
-                        if quote is not None and quote.exalted >= 0.0:
-                            price_map[_norm_key(slug)] = float(quote.exalted)
-                            price_map[_norm_key(quote.name)] = float(quote.exalted)
-                            live_hits += 1
-                    if live_hits > 0:
-                        price_source = f"live_economy:{league}"
-                except (httpx.HTTPError, OSError):
-                    pass
+        snapshot = resolve_crafting_price_snapshot(league, offline_only=offline_prices)
+        price_map = (
+            {_norm_key(k): v for k, v in snapshot.prices_ex.items()} if snapshot else {}
+        )
 
         entries: list[CraftOmenEntry] = []
         for lv in all_omen_levers:
@@ -1123,7 +1095,7 @@ def list_crafting_omens(
     return CraftOmenCatalogReport(
         patch=POE2_PATCH,
         league=league,
-        price_source=price_source,
+        **price_meta(snapshot),
         total_omens=len(entries),
         modeled_count=modeled_cnt,
         unmodeled_count=len(entries) - modeled_cnt,

@@ -186,12 +186,6 @@ CREATE TABLE zh_item_modifiers (
     en_template TEXT NOT NULL
 );
 
-CREATE TABLE reference_crafting_prices (
-    key TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    exalted REAL NOT NULL
-);
-
 CREATE TABLE skill_mechanics (
     skill_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,

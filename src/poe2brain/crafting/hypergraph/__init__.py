@@ -14,7 +14,7 @@ Supports:
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Literal
+from typing import Any, Literal
 
 from poe2brain.config import DEFAULT_LEAGUE
 from poe2brain.crafting._linalg import (
@@ -78,7 +78,7 @@ def plan_craft_v2(
     jackpot_exprs: Sequence[str] = (),
     blocked_mods: Sequence[str] = (),
     currency_prices_ex: Mapping[str, float] | None = None,
-    price_source: str = "fallback_reference",
+    pricing: Mapping[str, Any] | None = None,
     starting_state: CraftingState | ParsedItem | None = None,
     base_cost_ex: float = 0.0,
     buy_price_ex: float | None = None,
@@ -150,11 +150,9 @@ def plan_craft_v2(
                 JackpotSpec(spec=jp_sp, resale_ex=explicit_ex, pricing_source="explicit")
             )
 
-    if price_book.used_fallback:
-        warnings.append(
-            "Used offline reference fallback currency quotes for unpriced items; "
-            "pass live EconomyService prices for real-time market accuracy."
-        )
+    if note := price_book.fallback_note():
+
+        warnings.append(note)
 
     all_target_specs = list(want_specs) + [sp for _, _, alts in flex_raw_groups for sp in alts]
     warnings.extend(engine.find_essence_tier_shortcuts(init_state.base, eff_ilvl, all_target_specs))
@@ -288,7 +286,7 @@ def plan_craft_v2(
         base_group_slug=slug,
         item_level=eff_ilvl,
         league=league,
-        price_source=price_source,
+        **(pricing or {}),
         want_targets=[sp.label for sp in solver.want_specs],
         flex_groups=flex_results,
         jackpots=jp_results,

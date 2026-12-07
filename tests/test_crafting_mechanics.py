@@ -151,3 +151,19 @@ def test_kernel_operator_table_is_derived_from_rules() -> None:
         )
         stacked = [tuple(r.lever_id for r in v) for v in variants if len(v) == 2]
         assert ("omen_of_the_liege", "omen_of_abyssal_echoes") in stacked
+
+
+def test_jewel_desecration_is_planned_when_it_is_the_only_route() -> None:
+    from poe2brain.crafting.planner import CraftingPlanner
+
+    with ModPoolEngine() as engine:
+        plan = CraftingPlanner(engine).plan_craft(
+            base="Ruby",
+            ilvl=82,
+            target_mods=["AbyssModJewelPrefixThornsDamageArmour"],
+            n_sims=200,
+            seed=1,
+        )
+    actions = [s.recommended_action for s in plan.policy_steps]
+    assert any("Preserved Cranium" in a for a in actions), actions
+    assert plan.expected_cost_exalted > 0

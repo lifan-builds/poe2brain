@@ -265,7 +265,7 @@ def _estimate_jackpot_resale_ex(
     hit_w = sum(w for m, w in elig if m.mod_id in spec.matching_mod_ids)
     p_hit = (hit_w / tot_w) if (tot_w > 0 and hit_w > 0) else 0.01
     exalt_lv = engine.resolve_lever("Exalted Orb")
-    exalt_c = price_book.price_of(exalt_lv, use_category_fallback=True) or 1.0
+    exalt_c = price_book.price_of(exalt_lv) or 1.0
     # Discounted market resale (~30% of single-mod rolling difficulty, clamped to realistic band)
     est = 0.30 * (max(1.0, base_cost_ex) + exalt_c) / max(0.002, p_hit)
     return round(max(10.0, min(600.0, est)), 1)

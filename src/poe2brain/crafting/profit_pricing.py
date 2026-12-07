@@ -9,8 +9,8 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, Literal
 
-from poe2brain.config import DEFAULT_LEAGUE
-from poe2brain.crafting.planner import PriceBook, get_reference_crafting_prices
+from poe2brain.config import DEFAULT_LEAGUE, get_cache_dir
+from poe2brain.crafting.planner import PriceBook
 from poe2brain.crafting.pool import ModPoolEngine
 from poe2brain.crafting.pool_catalog import _norm_key
 from poe2brain.crafting.profit_specs import (
@@ -26,9 +26,9 @@ from poe2brain.trade.economy import EconomyService
 from poe2brain.trade.economy_sources import (
     MIN_TRUSTED_EXCHANGE_VOLUME_DIV as MIN_TRUSTED_EXCHANGE_VOLUME_DIV,
 )
-from poe2brain.trade.economy_sources import sanitize_crafting_quotes
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import resolve_slot_or_category
+from poe2brain.trade.price_snapshot import load_offline_price_snapshot, price_meta
 from poe2brain.trade.stat_matcher import (
     MatchedStat,
     cap_unauth_stat_groups,
@@ -66,59 +66,34 @@ def build_sanitized_crafting_prices(
     league: str = DEFAULT_LEAGUE,
     *,
     raw_overrides: Mapping[str, float] | None = None,
-) -> tuple[dict[str, float], float, float, str, list[str]]:
-    """Build a liquidity-sanitized `{currency_key: exalted_price}` map.
+) -> tuple[dict[str, float], float, float, dict[str, Any], list[str]]:
+    """Crafting prices + Divine/Chaos rates + price provenance + sanitizer notes.
 
-    Delegates thin-volume dust/RMT outlier filtering and Basic <= Greater <= Perfect
-    orb monotonicity directly to `trade.economy_sources.sanitize_crafting_quotes`.
+    Live sanitized market prices when `economy` is given, else the pinned or last cached
+    market snapshot; `raw_overrides` win per item.
     """
-    anomalies: list[str] = []
-    ref_prices = get_reference_crafting_prices()
-    prices: dict[str, float] = {k: float(v) for k, v in ref_prices.items() if v > 0}
-    div_ex = prices.get("Divine Orb", 1.0)
-    chaos_ex = prices.get("Chaos Orb", 1.0)
-    source_label = "fallback_reference"
-
-    if economy is not None:
-        rates = economy.get_reference_rates(league)
-        if rates.divine_exalted > 0:
-            div_ex = float(rates.divine_exalted)
-        if rates.chaos_exalted > 0:
-            chaos_ex = float(rates.chaos_exalted)
-        raw_bulk = economy.get_bulk_crafting_prices(league)
-        source_label = f"live_economy:{league}"
-
-        sanitized = sanitize_crafting_quotes(
-            raw_bulk,
-            reference_prices=ref_prices,
-            anomalies=anomalies,
-            include_required_slugs=False,
-        )
-        for slug, quote in sanitized.items():
-            if quote is None or quote.exalted <= 0:
-                continue
-            live_ex = float(quote.exalted)
-            prices[slug] = live_ex
-            prices[quote.name] = live_ex
-            prices[_norm_key(quote.name)] = live_ex
-
-        prices["Exalted Orb"] = 1.0
-        prices["Divine Orb"] = div_ex
-        prices["Chaos Orb"] = chaos_ex
-
+    snapshot = (
+        economy.get_crafting_price_snapshot(league)
+        if economy is not None
+        else load_offline_price_snapshot(league, get_cache_dir())
+    )
+    prices: dict[str, float] = dict(snapshot.prices_ex) if snapshot is not None else {}
+    pricing = price_meta(snapshot)
     if raw_overrides:
         for k, v in raw_overrides.items():
             if v is None or float(v) <= 0:
                 raise ValueError(f"Invalid non-positive crafting price override for {k!r}: {v!r}")
             prices[k] = float(v)
-        if "Divine Orb" in raw_overrides:
-            div_ex = float(raw_overrides["Divine Orb"])
-        if "Chaos Orb" in raw_overrides:
-            chaos_ex = float(raw_overrides["Chaos Orb"])
-        if economy is None:
-            source_label = "custom_overrides"
-
-    return prices, div_ex, chaos_ex, source_label, anomalies
+        if snapshot is None:
+            pricing["price_source"] = "custom_overrides"
+    div_ex, chaos_ex = prices.get("Divine Orb"), prices.get("Chaos Orb")
+    if div_ex is None or chaos_ex is None:
+        raise ValueError(
+            "No crafting prices available: go online once to download the market snapshot, "
+            "or pass Divine/Chaos Orb prices explicitly."
+        )
+    prices["Exalted Orb"] = 1.0
+    return prices, div_ex, chaos_ex, pricing, list(snapshot.notes) if snapshot else []
 
 
 def build_trade_query_from_market_spec(
@@ -229,7 +204,7 @@ def lookup_crafting_input_price_ex(
         return float(direct)
     try:
         lv = engine.resolve_lever(item_name)
-        p = price_book.price_of(lv, use_category_fallback=True)
+        p = price_book.price_of(lv)
         if p is not None and p > 0:
             return float(p)
     except ValueError:

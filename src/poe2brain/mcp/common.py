@@ -529,39 +529,6 @@ def parse_config_kv_pairs(
     return out
 
 
-def resolve_live_crafting_prices(
-    league: str = DEFAULT_LEAGUE,
-    *,
-    offline_only: bool = False,
-) -> tuple[dict[str, float] | None, str]:
-    if get_game_realm() == GameRealm.CN:
-        return None, "offline_reference_not_tencent_prices"
-    if offline_only:
-        return None, "fallback_reference"
-    try:
-        econ = get_economy_service()
-        bulk = econ.get_bulk_crafting_prices(league)
-        prices: dict[str, float] = {}
-        for slug, quote in bulk.items():
-            if quote is not None and quote.exalted > 0:
-                prices[slug] = float(quote.exalted)
-                prices[quote.name] = float(quote.exalted)
-        rates = econ.get_reference_rates(league)
-        prices["Exalted Orb"] = 1.0
-        if rates.divine_exalted > 0:
-            prices["Divine Orb"] = float(rates.divine_exalted)
-        if rates.chaos_exalted > 0:
-            prices["Chaos Orb"] = float(rates.chaos_exalted)
-        if prices:
-            return prices, f"live_economy:{league}"
-    except Exception as exc:
-        import httpx
-
-        if not isinstance(exc, (httpx.HTTPError, OSError)):
-            raise
-    return None, "fallback_reference"
-
-
 def format_domain_error(
     exc: Exception, *, lang: BuildLanguage | None = None, open_browser: bool | None = None
 ) -> dict[str, Any]:

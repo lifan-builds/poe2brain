@@ -118,6 +118,11 @@ class _GraphBuilderMixin:
         self.want_mask: int = sum(1 << i for i in want_indices)
         self.flex_groups: list[FlexGroupSpec] = compiled_flex
         self.atom_specs: list[TargetSpec] = atom_specs
+        self.needs_desecration = any(
+            sp.matching_entries
+            and all(e.source_pool == "desecrated" for e in sp.matching_entries)
+            for sp in atom_specs
+        )
         self.k: int = len(atom_specs)
         if self.k == 0:
             raise ValueError("Hypergraph solver requires at least one want or flex target.")
@@ -358,6 +363,7 @@ class _GraphBuilderMixin:
         }
         self._chaos_add_outs: list[list[tuple[tuple[int, float], ...] | None]] = []
         self._pi_layout_cache: dict[tuple[int, int, int | None], Any] = {}
+        self._native_hg_cache: dict[tuple[int, int, int | None], Any] = {}
         # Exact symmetry quotient classes across flex atoms with identical transition distributions
         self._sym_classes: tuple[tuple[int, ...], ...] = self._detect_symmetry_classes()
         self._canon_cache: dict[int, tuple[int, int, int]] = {}
@@ -1195,7 +1201,11 @@ class _GraphBuilderMixin:
                                     continue
                                 if a.side_con == AffixSide.SUFFIX and not need_s:
                                     continue
-                            if zero_hit_restartable and a.cost_ex > min_fresh_rare_cost:
+                            if (
+                                zero_hit_restartable
+                                and not self.needs_desecration
+                                and a.cost_ex > min_fresh_rare_cost
+                            ):
                                 continue
                         _add_general_action(st, st_trs, rem_cache, a)
 

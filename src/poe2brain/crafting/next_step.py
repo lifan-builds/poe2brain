@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
 
-from poe2brain.config import DEFAULT_LEAGUE, GameRealm, get_game_realm
+from poe2brain.config import DEFAULT_LEAGUE
 from poe2brain.crafting.pool import (
     CraftingMod,
     CraftingState,
@@ -19,8 +19,9 @@ from poe2brain.crafting.pool import (
     TargetSpec,
     exact_three_choice_unveil_prob,
 )
-from poe2brain.models.common import AffixSide, Poe2Model
+from poe2brain.models.common import AffixSide, Poe2Model, PricedReport
 from poe2brain.models.items import ItemRarity, ItemRequirements, ModDomain, ParsedItem, ParsedMod
+from poe2brain.trade.price_snapshot import price_meta, resolve_crafting_price_snapshot
 
 if TYPE_CHECKING:
     from poe2brain.crafting.planner import CraftingPlanner
@@ -56,7 +57,7 @@ class CraftNextOption(Poe2Model):
     notes: str = ""
 
 
-class CraftNextReport(Poe2Model):
+class CraftNextReport(PricedReport):
     base_type: str
     base_group_slug: str
     item_level: int
@@ -89,7 +90,6 @@ class CraftNextReport(Poe2Model):
     stop_loss_rationale: str
     solver_mode: Literal["bellman_v1", "hypergraph_v2"] = "bellman_v1"
     league: str = DEFAULT_LEAGUE
-    price_source: str = "fallback_reference"
     protect_existing: bool = True
     warnings: list[str] = Field(default_factory=list)
 
@@ -378,31 +378,11 @@ def _resolve_currency_prices(
     league: str,
     *,
     offline_prices: bool,
-) -> tuple[dict[str, float], str, list[str]]:
-    if offline_prices or get_game_realm() == GameRealm.CN:
-        from poe2brain.crafting.planner import get_reference_crafting_prices
-
-        ref_prices = get_reference_crafting_prices()
-        prices: dict[str, float] = {k: float(v) for k, v in ref_prices.items() if v > 0}
-        source = (
-            "offline_reference_not_tencent_prices"
-            if (get_game_realm() == GameRealm.CN and not offline_prices)
-            else "fallback_reference"
-        )
-        return prices, source, []
-
-    import httpx
-
-    from poe2brain.crafting.profit_pricing import build_sanitized_crafting_prices
-    from poe2brain.trade.economy import EconomyService
-
-    try:
-        with EconomyService() as econ:
-            prices, _, _, source, anomalies = build_sanitized_crafting_prices(econ, league)
-        return prices, source, anomalies
-    except (httpx.HTTPError, OSError):
-        prices, _, _, source, anomalies = build_sanitized_crafting_prices(None, league)
-        return prices, source, anomalies
+) -> tuple[dict[str, float] | None, dict[str, Any], list[str]]:
+    snapshot = resolve_crafting_price_snapshot(league, offline_only=offline_prices)
+    if snapshot is None:
+        return None, price_meta(None), []
+    return snapshot.prices_ex, price_meta(snapshot), list(snapshot.notes)
 
 
 def _format_existing_mod(mod: CraftingMod) -> str:
@@ -485,7 +465,7 @@ def _recommend_craft_next_v2(
     eff_base_cost = float(base_cost_ex) if base_cost_ex is not None else 0.0
     slug = state.base.poe2db_slug
 
-    prices, price_source, anomalies = _resolve_currency_prices(
+    prices, pricing, anomalies = _resolve_currency_prices(
         league, offline_prices=offline_prices
     )
     price_book = PriceBook.build(prices, use_fallback_prices=True)
@@ -629,7 +609,7 @@ def _recommend_craft_next_v2(
             ),
             solver_mode="hypergraph_v2",
             league=league,
-            price_source=price_source,
+            **pricing,
             protect_existing=protect_existing,
             warnings=warnings,
         )
@@ -770,7 +750,7 @@ def _recommend_craft_next_v2(
             stop_loss_rationale=rationale,
             solver_mode="hypergraph_v2",
             league=league,
-            price_source=price_source,
+            **pricing,
             protect_existing=protect_existing,
             warnings=warnings,
         )
@@ -821,7 +801,7 @@ def _recommend_craft_next_v2(
     for act_spec in legal_specs:
         lv_obj = engine.resolve_lever(act_spec.lever_name)
         om_objs = [engine.resolve_lever(o) for o in act_spec.omens]
-        step_cost = price_book.action_cost(lv_obj, om_objs, use_category_fallback=True)
+        step_cost = price_book.action_cost(lv_obj, om_objs)
         if step_cost is None or step_cost <= 0.0:
             continue
         res: PoolEvalResult = engine.evaluate_action(
@@ -994,7 +974,7 @@ def _recommend_craft_next_v2(
         stop_loss_rationale=rationale,
         solver_mode="hypergraph_v2",
         league=league,
-        price_source=price_source,
+        **pricing,
         protect_existing=protect_existing,
         warnings=warnings,
     )
@@ -1067,7 +1047,7 @@ def recommend_craft_next(
     open_p = max(0, max_p - state.prefix_count)
     open_s = max(0, max_s - state.suffix_count)
 
-    prices, price_source, anomalies = _resolve_currency_prices(
+    prices, pricing, anomalies = _resolve_currency_prices(
         league, offline_prices=offline_prices
     )
     price_book = PriceBook.build(prices, use_fallback_prices=True)
@@ -1113,7 +1093,7 @@ def recommend_craft_next(
                 f"{state.base.name} (ilvl {state.ilvl}); stop crafting to preserve the item."
             ),
             league=league,
-            price_source=price_source,
+            **pricing,
             protect_existing=protect_existing,
             warnings=warnings,
         )
@@ -1180,7 +1160,7 @@ def recommend_craft_next(
             base_cost_ex=round(eff_base_cost, 2),
             stop_loss_rationale=rationale,
             league=league,
-            price_source=price_source,
+            **pricing,
             protect_existing=protect_existing,
             warnings=warnings,
         )
@@ -1235,7 +1215,7 @@ def recommend_craft_next(
     for act_spec in legal_specs:
         lv_obj = engine.resolve_lever(act_spec.lever_name)
         om_objs = [engine.resolve_lever(o) for o in act_spec.omens]
-        step_cost = price_book.action_cost(lv_obj, om_objs, use_category_fallback=True)
+        step_cost = price_book.action_cost(lv_obj, om_objs)
         if step_cost is None or step_cost <= 0.0:
             continue
         res: PoolEvalResult = engine.evaluate_action(
@@ -1393,7 +1373,7 @@ def recommend_craft_next(
         base_cost_ex=round(eff_base_cost, 2),
         stop_loss_rationale=rationale,
         league=league,
-        price_source=price_source,
+        **pricing,
         protect_existing=protect_existing,
         warnings=warnings,
     )

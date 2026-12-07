@@ -63,6 +63,7 @@ from poe2brain.trade.economy_sources import (
     _positive_float,  # noqa: F401
     build_ninja_url,
     build_scout_url,
+    crafting_prices_ex,
     export_snapshot_dict,
     fetch_live_source_payloads,
     fetch_remote_market_snapshot,
@@ -76,6 +77,7 @@ from poe2brain.trade.economy_sources import (
     query_wants_reliquary,
     sanitize_bulk_crafting_prices,
 )
+from poe2brain.trade.price_snapshot import PriceSnapshot
 
 __all__ = [
     "CRAFTING_CATEGORIES",
@@ -470,6 +472,22 @@ class EconomyService:
         """
         snap = self._ensure_snapshot(league, force_refresh=force_refresh)
         return sanitize_bulk_crafting_prices(snap)
+
+    def get_crafting_price_snapshot(
+        self, league: str = DEFAULT_LEAGUE, *, force_refresh: bool = False
+    ) -> PriceSnapshot:
+        """Sanitized crafting prices stamped with when the market was actually sampled."""
+        snap = self._ensure_snapshot(league, force_refresh=force_refresh)
+        anomalies: list[str] = []
+        prices = crafting_prices_ex(snap, anomalies=anomalies)
+        prices["Exalted Orb"] = 1.0
+        if snap.rates.divine_exalted > 0:
+            prices["Divine Orb"] = float(snap.rates.divine_exalted)
+        if snap.rates.chaos_exalted > 0:
+            prices["Chaos Orb"] = float(snap.rates.chaos_exalted)
+        return PriceSnapshot(
+            prices, f"live_economy:{league}", snap.updated_at, notes=tuple(anomalies)
+        )
 
     def get_currencies_by_category(
         self,

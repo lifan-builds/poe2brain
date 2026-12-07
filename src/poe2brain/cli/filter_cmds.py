@@ -29,7 +29,8 @@ def _render_filter_compile_summary(data: dict[str, Any], label: str) -> None:
         f"{val['warning_count']} warnings)"
     )
     if data.get("game_realm") == "cn":
-        console.print(f"  国服过滤器分级来源: {data['price_source']}")
+        source = data.get("price_source") or "国际服市场价格（国服无公开价格源）"
+        console.print(f"  国服过滤器分级来源: {source}")
     if data.get("healed_basetypes"):
         console.print(f"  Healed    : {', '.join(data['healed_basetypes'])}")
     if data.get("filter_path"):

@@ -7,7 +7,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from poe2brain.config import DEFAULT_LEAGUE
-from poe2brain.models.common import AffixSide, Poe2Model
+from poe2brain.models.common import AffixSide, Poe2Model, PricedReport
 from poe2brain.models.items import ItemRarity
 
 BudgetTier = Literal["low", "mid", "high"]
@@ -142,11 +142,10 @@ class CraftProfitEvaluation(Poe2Model):
     warnings: list[str] = Field(default_factory=list)
 
 
-class CraftProfitScanReport(Poe2Model):
+class CraftProfitScanReport(PricedReport):
     league: str = DEFAULT_LEAGUE
     divine_rate_ex: float
     chaos_rate_ex: float
-    price_source: str
     live_trade_queries_used: int = 0
     total_recipes_evaluated: int = 0
     profitable_count: int = 0

@@ -29,7 +29,6 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     "poe2brain.crafting.planner": (
         "CraftingPlanner",
         "PriceBook",
-        "get_reference_crafting_prices",
     ),
     "poe2brain.crafting.pool": (
         "BaseItemEntry",

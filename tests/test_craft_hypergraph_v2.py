@@ -376,7 +376,7 @@ def test_cli_plan_v2_and_next_v2_strict_offline_isolation(
     assert r_plan.exit_code == 0, r_plan.output
     p_data = json.loads(r_plan.stdout)
     assert p_data["solver"] == "hypergraph_ssp_v2"
-    assert p_data["price_source"] == "fallback_reference"
+    assert p_data["price_source"].startswith("pinned_snapshot:") and p_data["prices_as_of"]
     assert set(p_data["profiles"].keys()) == {"optimal_ev", "safe_steady", "low_click"}
 
     # 2. `poe2 craft plan-v2` subcommand works identically with --jackpot
@@ -406,7 +406,7 @@ def test_cli_plan_v2_and_next_v2_strict_offline_isolation(
     assert r_v2.exit_code == 0, r_v2.output
     v2_data = json.loads(r_v2.stdout)
     assert v2_data["solver"] == "hypergraph_ssp_v2"
-    assert v2_data["price_source"] == "fallback_reference"
+    assert v2_data["price_source"].startswith("pinned_snapshot:") and v2_data["prices_as_of"]
     assert v2_data["expected_jackpot_credit_exalted"] > 0
     assert v2_data["expected_cost_exalted"] < p_data["expected_cost_exalted"]
 
@@ -435,7 +435,7 @@ def test_cli_plan_v2_and_next_v2_strict_offline_isolation(
     assert n_data["solver_mode"] == "hypergraph_v2"
     assert n_data["stop_loss_verdict"] == "continue"
     assert n_data["continue_ev_ex"] < n_data["restart_ev_ex"]
-    assert n_data["price_source"] == "fallback_reference"
+    assert n_data["price_source"].startswith("pinned_snapshot:") and n_data["prices_as_of"]
 
     # 4. All 6 crafting MCP tools are registered cleanly (no duplicate crafting tools added)
     craft_tools = [fn.__name__ for fn in mcp_server._MCP_TOOL_REGISTRY if "craft" in fn.__name__]

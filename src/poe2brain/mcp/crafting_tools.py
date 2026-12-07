@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from poe2brain.config import DEFAULT_LEAGUE, GameRealm, get_game_realm
 from poe2brain.mcp import common
+from poe2brain.trade.price_snapshot import resolve_crafting_prices
 
 
 def execute_craft_mods(
@@ -100,7 +101,7 @@ def execute_craft_odds(
     omen_entries = [engine.resolve_lever(om) for om in omens]
     base_entry = engine.resolve_base(base)
 
-    prices, price_source = common.resolve_live_crafting_prices(league, offline_only=offline_prices)
+    prices, pricing = resolve_crafting_prices(league, offline_only=offline_prices)
     quote_league = None if get_game_realm() == GameRealm.CN else league
 
     if item_text:
@@ -192,7 +193,7 @@ def execute_craft_odds(
                     "base_type": base_entry.name,
                     "ilvl": ilvl,
                     "league": quote_league,
-                    "price_source": price_source,
+                    **pricing,
                     "assumed_rarity": state.rarity.value,
                     "side_split": side_split,
                     **block_meta,
@@ -214,7 +215,7 @@ def execute_craft_odds(
         from poe2brain.models.crafting import CraftActionEval
 
         pb = PriceBook.build(prices, use_fallback_prices=True)
-        cost_f = pb.action_cost(res_f.lever, res_f.omens, use_category_fallback=True)
+        cost_f = pb.action_cost(res_f.lever, res_f.omens)
         exp_att = (1.0 / res_f.hit_probability) if res_f.hit_probability > 0 else None
         ci_f = compute_confidence_tries(res_f.hit_probability, cost_f)
         sim_f = (
@@ -248,7 +249,7 @@ def execute_craft_odds(
             "base_type": base_entry.name,
             "ilvl": ilvl,
             "league": quote_league,
-            "price_source": price_source,
+            **pricing,
             "assumed_rarity": state.rarity.value,
             "side_split": side_split,
             **block_meta,
@@ -297,7 +298,7 @@ def execute_craft_odds(
         "base_type": base_entry.name,
         "ilvl": ilvl,
         "league": quote_league,
-        "price_source": price_source,
+        **pricing,
         "assumed_rarity": state.rarity.value,
         "protect_existing_targets": protect_existing_targets,
         "side_split": side_split,
@@ -328,7 +329,7 @@ def execute_craft_plan(
     max_targets: int = 2,
 ) -> dict[str, Any]:
     planner = common.get_crafting_planner()
-    prices, price_source = common.resolve_live_crafting_prices(league, offline_only=offline_prices)
+    prices, pricing = resolve_crafting_prices(league, offline_only=offline_prices)
     flex_list = common._coerce_str_list(flex)
     jackpot_list = common._coerce_str_list(jackpot)
     block_list = common._coerce_str_list(block)
@@ -353,7 +354,7 @@ def execute_craft_plan(
             n_sims=sims,
         )
         out = auto_rep.plan.model_dump(mode="json")
-        out["price_source"] = price_source
+        out.update(pricing)
         out["auto_target"] = {
             "equip_slot": auto_rep.equip_slot,
             "inferred_base": auto_rep.inferred_base,
@@ -402,7 +403,7 @@ def execute_craft_plan(
             jackpot_exprs=jackpot_list,
             blocked_mods=block_list,
             currency_prices_ex=prices,
-            price_source=price_source,
+            pricing=pricing,
             starting_state=starting_state,
             base_cost_ex=base_cost_exalted,
             buy_price_ex=buy_exalted,
@@ -412,7 +413,7 @@ def execute_craft_plan(
             use_fallback_prices=True,
         )
         out = plan_v2.model_dump(mode="json")
-        out["price_source"] = price_source
+        out.update(pricing)
         if get_game_realm() == GameRealm.CN:
             out["league"] = None
         return out
@@ -432,7 +433,7 @@ def execute_craft_plan(
         use_fallback_prices=True,
     )
     out = plan.model_dump(mode="json")
-    out["price_source"] = price_source
+    out.update(pricing)
     if get_game_realm() == GameRealm.CN:
         out["league"] = None
     return out
@@ -691,7 +692,7 @@ def poe2_craft_sweetspot(
 def execute_craft_omens(
     *,
     league: str = DEFAULT_LEAGUE,
-    offline_prices: bool = True,
+    offline_prices: bool = False,
     include_legacy: bool = True,
 ) -> dict[str, Any]:
     from poe2brain.crafting.auto_target import list_crafting_omens
@@ -710,7 +711,7 @@ def execute_craft_omens(
 @common._mcp_tool
 def poe2_craft_omens(
     league: str = DEFAULT_LEAGUE,
-    offline_prices: bool = True,
+    offline_prices: bool = False,
     include_legacy: bool = True,
 ) -> dict[str, Any]:
     """List every PoE2 crafting Omen with modeled/unmodeled status, reason, and price."""

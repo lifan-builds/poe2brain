@@ -85,6 +85,15 @@ class Poe2Model(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
+class PricedReport(Poe2Model):
+    """Where crafting prices came from and how old the market sample is."""
+
+    price_source: str = "unpriced"
+    prices_as_of: str | None = None
+    price_age_hours: float | None = None
+    price_region: str | None = None
+
+
 class SaleType(StrEnum):
     SECURABLE = "securable"
     WHISPER = "whisper"

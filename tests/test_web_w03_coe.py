@@ -489,6 +489,6 @@ def test_w03_offline_prices_strict_isolation(monkeypatch: pytest.MonkeyPatch) ->
     )
     assert rc == 0, out
     d = json.loads(out)
-    assert d["price_source"] == "fallback_reference"
+    assert d["price_source"].startswith("pinned_snapshot:") and d["prices_as_of"]
     assert d["blocked_weight"] > 0
     assert d["sim_trials"] == 500

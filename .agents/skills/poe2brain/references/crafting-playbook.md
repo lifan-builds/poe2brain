@@ -1,6 +1,6 @@
 # PoE2 Crafting Playbook
 
-Compute full mod pools (`poe2 craft mods`), hit odds with mod-blocking/confidence tries/Monte Carlo simulation (`poe2 craft odds --block ... --side-split --simulate N`), EV, mid-craft steps, `ilvl` sweetspots, and profit via `poe2_craft_*` / `poe2_scan_craft_profit`. Never eyeball mod weights or apply PoE1 recipes.
+Compute full mod pools (`poe2 craft mods`), hit odds with mod-blocking/confidence tries/Monte Carlo simulation (`poe2 craft odds --block ... --side-split --simulate N`), EV, mid-craft steps, `ilvl` sweetspots, and profit via `poe2_craft_*` / `poe2_scan_craft_profit`. Never eyeball mod weights or apply PoE1 recipes. Quote `prices_as_of`/`price_age_hours` with any cost; flag snapshots over a day old and `price_region: international_proxy_for_cn` (CN has no public price feed).
 
 ## Decision Flow
 

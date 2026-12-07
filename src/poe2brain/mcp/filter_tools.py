@@ -25,6 +25,7 @@ from poe2brain.models.filters import (
     StrictnessTier,
     VisualThemeSpec,
 )
+from poe2brain.trade.price_snapshot import INTERNATIONAL_PROXY
 
 _NEVERSINK_STRICTNESS_ALIASES: dict[str, StrictnessTier] = {
     "soft": StrictnessTier.SOFT,
@@ -473,7 +474,7 @@ def execute_filter_generate(
         theme=resolved_theme,
         sound_pack=sound_pack,
         league=league,
-        use_live_economy=not offline and not cn,
+        use_live_economy=not offline,
         build_context=build_ctx,
         custom_rules=custom_rules,
         output_path=resolved_out,
@@ -500,7 +501,7 @@ def execute_filter_generate(
 
     out = result.model_dump(mode="json")
     if cn:
-        out.update(game_realm="cn", price_source="offline_reference_not_tencent_prices")
+        out.update(game_realm="cn", price_region=INTERNATIONAL_PROXY)
     out["theme"] = {
         "id": resolved_theme.id,
         "name": resolved_theme.name,
@@ -660,7 +661,7 @@ def execute_filter_restyle(
         sound_pack=sound_pack,
         base_only=base_only,
         league=league,
-        use_live_economy=not offline and not cn,
+        use_live_economy=not offline,
         build_context=build_ctx,
         custom_rules=custom_rules,
         filter_name=eff_name,

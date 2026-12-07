@@ -64,7 +64,6 @@ from gamedata.ee2_parsers import (  # noqa: E402
     build_keyword_rows,
     build_mechanics_fact_rows,
     build_mod_tier_rows,
-    build_reference_price_rows,
     build_remnant_recipe_rows,
     extract_ee2_icon_maps,
     load_ee2_live_index,
@@ -345,11 +344,6 @@ def build_database(
                 )
             )
 
-        ref_price_rows = build_reference_price_rows(overrides)
-        cur.executemany(
-            "INSERT OR REPLACE INTO reference_crafting_prices VALUES (?, ?, ?)", ref_price_rows
-        )
-
         cur.executemany("INSERT INTO knowledge_fts VALUES (?, ?, ?, ?, ?)", fts_rows)
         cjk_fts_rows = [
             (
@@ -385,7 +379,6 @@ def build_database(
             "zh_build_names_count": str(len(zh_name_rows)),
             "entity_names_count": str(len(entity_alias_rows)),
             "zh_item_modifiers_count": str(len(zh_mod_rows)),
-            "reference_crafting_prices_count": str(len(ref_price_rows)),
             "fts_docs_count": str(len(fts_rows)),
         }
         cur.executemany("INSERT INTO meta VALUES (?, ?)", list(counts.items()))
