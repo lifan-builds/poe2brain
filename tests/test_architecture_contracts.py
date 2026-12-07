@@ -471,7 +471,6 @@ def test_filters_and_sync_gamedata_contracts() -> None:
     for name in (
         "StrictnessPolicy",
         "STRICTNESS_POLICIES",
-        "OFFLINE_BASELINE_EXALTED",
         "CHANCING_BASES_055",
         "ENDGAME_JEWELLERY_BASES_055",
         "META_CRAFTING_BASES_055",

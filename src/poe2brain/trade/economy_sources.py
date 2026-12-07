@@ -1059,6 +1059,20 @@ def _pick_exalted_price(
     return None, "poe2scout"
 
 
+# Thin-volume dust floors in Divine (~25/15 Ex at a 420 Ex Divine) so they track the economy.
+_BOSS_OMEN_IDS = frozenset(
+    {"omen-of-the-liege", "omen-of-the-blackblooded", "omen-of-the-sovereign"}
+)
+
+
+def _thin_quote_floor_div(cid: str) -> float | None:
+    if cid in _BOSS_OMEN_IDS or cid.endswith("-alloy"):
+        return 0.06
+    if cid.startswith("perfect-essence-of-"):
+        return 0.035
+    return None
+
+
 def sanitize_crafting_quotes(
     quotes: Mapping[str, CurrencyQuote | None],
     *,
@@ -1122,33 +1136,15 @@ def sanitize_crafting_quotes(
                 val = _reprice(val, 1.0)
             vol = val.volume_primary
             is_thin = vol is None or vol < MIN_TRUSTED_EXCHANGE_VOLUME_DIV
-            if is_thin:
-                if (
-                    cid
-                    in (
-                        "omen-of-the-liege",
-                        "omen-of-the-blackblooded",
-                        "omen-of-the-sovereign",
-                    )
-                    and val.exalted < 25.0
-                ):
+            floor_div = _thin_quote_floor_div(cid) if is_thin else None
+            if floor_div is not None and rates is not None and rates.divine_exalted > 0:
+                floor_ex = round(floor_div * rates.divine_exalted, 2)
+                if val.exalted < floor_ex:
                     _record(
-                        f"Floored illiquid boss omen {val.name}: {val.exalted:.2f} Ex "
-                        f"(vol={vol} Div) -> 25.00 Ex"
+                        f"Floored illiquid {val.name}: {val.exalted:.2f} Ex "
+                        f"(vol={vol} Div) -> {floor_ex:.2f} Ex ({floor_div} Div)"
                     )
-                    val = _reprice(val, 25.0)
-                elif cid.endswith("-alloy") and val.exalted < 25.0:
-                    _record(
-                        f"Floored illiquid alloy {val.name}: {val.exalted:.2f} Ex "
-                        f"(vol={vol} Div) -> 25.00 Ex"
-                    )
-                    val = _reprice(val, 25.0)
-                elif cid.startswith("perfect-essence-of-") and val.exalted < 15.0:
-                    _record(
-                        f"Floored illiquid perfect essence {val.name}: {val.exalted:.2f} Ex "
-                        f"(vol={vol} Div) -> 15.00 Ex"
-                    )
-                    val = _reprice(val, 15.0)
+                    val = _reprice(val, floor_ex)
 
             # Cap illiquid lesser/normal essences & runes that exceed their greater counterpart
             if vol is None or vol < 0.25:

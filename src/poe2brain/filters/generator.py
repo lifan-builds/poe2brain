@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH
+from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH, get_cache_dir
 from poe2brain.filters.coop import (
     _SKILL_IMPLICIT_WEAPON_CLASSES as _SKILL_IMPLICIT_WEAPON_CLASSES,
 )
@@ -53,27 +53,10 @@ from poe2brain.filters.sections import (
     CHANCING_BASES_055 as CHANCING_BASES_055,
 )
 from poe2brain.filters.sections import (
-    CHASE_UNIQUE_BASELINE_EXALTED,
-    bucket_fungible_economy_items,
-    emit_currency_sections,
-    emit_custom_rule_blocks,
-    emit_gem_sections,
-    emit_gold_sections,
-    emit_header_banner,
-    emit_jewels_and_crafting_sections,
-    emit_override_blocks,
-    emit_safety_and_hide_sections,
-    emit_unique_sections,
-    emit_waystone_sections,
-)
-from poe2brain.filters.sections import (
     ENDGAME_JEWELLERY_BASES_055 as ENDGAME_JEWELLERY_BASES_055,
 )
 from poe2brain.filters.sections import (
     META_CRAFTING_BASES_055 as META_CRAFTING_BASES_055,
-)
-from poe2brain.filters.sections import (
-    OFFLINE_BASELINE_EXALTED as OFFLINE_BASELINE_EXALTED,
 )
 from poe2brain.filters.sections import (
     STRICTNESS_POLICIES as STRICTNESS_POLICIES,
@@ -93,6 +76,20 @@ from poe2brain.filters.sections import (
 from poe2brain.filters.sections import (
     _style_lines as _style_lines,
 )
+from poe2brain.filters.sections import (
+    bucket_fungible_economy_items,
+    emit_currency_sections,
+    emit_custom_rule_blocks,
+    emit_gem_sections,
+    emit_gold_sections,
+    emit_header_banner,
+    emit_jewels_and_crafting_sections,
+    emit_override_blocks,
+    emit_safety_and_hide_sections,
+    emit_unique_sections,
+    emit_waystone_sections,
+    exalted_scale,
+)
 from poe2brain.filters.themes import BUILTIN_THEME_PRESETS, compose_theme, get_visual_theme
 from poe2brain.filters.validator import FilterValidator
 from poe2brain.models.filters import (
@@ -103,10 +100,63 @@ from poe2brain.models.filters import (
     StrictnessTier,
     VisualThemeSpec,
 )
+from poe2brain.trade.price_snapshot import load_offline_market_payload
 
 if TYPE_CHECKING:
     from poe2brain.pob.service import BuildService
     from poe2brain.trade.economy import EconomyService
+
+
+_STACKABLE_PRICE_CATEGORIES: tuple[str, ...] = (
+    "currency",
+    "fragments",
+    "runes",
+    "essences",
+    "ritual",
+    "ultimatum",
+    "delirium",
+    "breach",
+    "expedition",
+    "verisium",
+    "abyss",
+    "uncutgems",
+    "vaultkeys",
+)
+_UNIQUE_PRICE_CATEGORIES: tuple[str, ...] = (
+    "accessory",
+    "armour",
+    "flask",
+    "jewel",
+    "weapon",
+    "sanctum",
+)
+
+
+def _prices_from_market_slice(
+    payload: Mapping[str, Any],
+) -> tuple[dict[str, float], dict[str, list[float]]]:
+    """Stackable `{name: ex}` and unique `{base_type: [ex, ...]}` from a market-data slice."""
+    prices: dict[str, float] = {}
+    unique_base_prices: dict[str, list[float]] = {}
+    for row in payload.get("entries") or []:
+        quote = row.get("quote") if isinstance(row, Mapping) else None
+        ex = quote.get("exalted") if isinstance(quote, Mapping) else None
+        if not isinstance(ex, (int, float)) or ex <= 0:
+            continue
+        if row.get("category") in _UNIQUE_PRICE_CATEGORIES and row.get("base_type"):
+            unique_base_prices.setdefault(str(row["base_type"]), []).append(float(ex))
+        elif row.get("name"):
+            prices[str(row["name"])] = float(ex)
+    crafting = payload.get("crafting_prices_ex")
+    if isinstance(crafting, Mapping):
+        for k, v in crafting.items():
+            if isinstance(v, (int, float)) and v > 0:
+                prices.setdefault(str(k), float(v))
+    rates = payload.get("rates") if isinstance(payload.get("rates"), Mapping) else {}
+    if isinstance(rates.get("divine_exalted"), (int, float)) and rates["divine_exalted"] > 0:
+        prices["Divine Orb"] = float(rates["divine_exalted"])
+    prices["Exalted Orb"] = 1.0
+    return prices, unique_base_prices
 
 
 class FilterGenerator:
@@ -130,55 +180,50 @@ class FilterGenerator:
         *,
         use_live_economy: bool = True,
         price_overrides_exalted: Mapping[str, float] | None = None,
-    ) -> tuple[dict[str, float], dict[str, tuple[float, float]]]:
-        """Returns `(stackable_prices_ex, unique_base_min_max_ex)`."""
-        prices: dict[str, float] = dict(OFFLINE_BASELINE_EXALTED)
+    ) -> tuple[dict[str, float], dict[str, tuple[float, float]], str]:
+        """Returns `(stackable_prices_ex, unique_base_min_max_ex, price_source_label)`.
 
+        Live poe2scout quotes first, else the pinned or last downloaded market snapshot;
+        with neither, prices stay empty and the filter uses class-default tiers.
+        """
+        prices: dict[str, float] = {}
         unique_base_prices: dict[str, list[float]] = {}
+        source = "no market data (class-default tiers)"
         if use_live_economy and self.economy_service is not None:
             try:
-                for cat in (
-                    "currency",
-                    "fragments",
-                    "runes",
-                    "essences",
-                    "ritual",
-                    "ultimatum",
-                    "delirium",
-                    "breach",
-                    "expedition",
-                    "verisium",
-                    "abyss",
-                    "uncutgems",
-                    "vaultkeys",
-                ):
+                for cat in _STACKABLE_PRICE_CATEGORIES:
                     for q in self.economy_service.get_currencies_by_category(cat, league=league):
                         if q.name and q.exalted is not None and q.exalted > 0:
                             prices[q.name] = float(q.exalted)
-                for ucat in ("accessory", "armour", "flask", "jewel", "weapon", "sanctum"):
+                for ucat in _UNIQUE_PRICE_CATEGORIES:
                     for uq in self.economy_service.get_uniques_by_category(ucat, league=league):
                         if uq.base_type and uq.exalted is not None and uq.exalted > 0:
                             unique_base_prices.setdefault(uq.base_type, []).append(
                                 float(uq.exalted)
                             )
+                if prices:
+                    source = f"live {league}"
             except (httpx.HTTPError, OSError):
-                pass
+                prices.clear()
+                unique_base_prices.clear()
+
+        if not prices:
+            loaded = load_offline_market_payload(league, get_cache_dir())
+            if loaded is not None:
+                payload, label = loaded
+                prices, unique_base_prices = _prices_from_market_slice(payload)
+                source = f"{label} as of {payload.get('updated_at') or 'unknown date'}"
 
         if price_overrides_exalted:
             for k, v in price_overrides_exalted.items():
                 prices[k] = float(v)
-
-        for chase_base, chase_ex in CHASE_UNIQUE_BASELINE_EXALTED:
-            unique_base_prices.setdefault(chase_base, []).append(chase_ex)
-            if len(self.index.uniques_by_basetype.get(chase_base, ())) > 1:
-                unique_base_prices[chase_base].append(1.0)
 
         unique_min_max = {
             bt: (min(vals), max(vals))
             for bt, vals in unique_base_prices.items()
             if vals and bt in self.index.live_poe2_basetypes
         }
-        return prices, unique_min_max
+        return prices, unique_min_max, source
 
     def build_custom_rule_blocks(
         self,
@@ -289,7 +334,7 @@ class FilterGenerator:
             pob_slots=pob_slots,
         )
 
-        prices_ex, unique_min_max = self.collect_market_prices(
+        prices_ex, unique_min_max, price_source = self.collect_market_prices(
             league=league,
             use_live_economy=use_live_economy,
             price_overrides_exalted=price_overrides_exalted,
@@ -324,8 +369,7 @@ class FilterGenerator:
                 strict_tier=strict_tier,
                 resolved_theme=resolved_theme,
                 sound_pack=sound_pack,
-                league=league,
-                use_live_economy=use_live_economy,
+                price_source=price_source,
             ),
             *custom_blocks,
             *override_blocks,
@@ -339,6 +383,7 @@ class FilterGenerator:
                 unique_min_max,
                 policy,
                 resolved_theme,
+                exalted_scale=exalted_scale(prices_ex),
                 sound_pack=sound_pack,
                 require_custom_sounds=require_custom_sounds,
             ),

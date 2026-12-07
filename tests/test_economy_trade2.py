@@ -1107,9 +1107,9 @@ def test_economy_reliquary_key_disambiguation_troll_filter_and_lag_free_spread(
 
         bulk = econ.get_bulk_crafting_prices("Forbidden Rites")
         assert bulk["omen-of-the-liege"] is not None
-        assert bulk["omen-of-the-liege"].exalted == pytest.approx(25.0)
+        assert bulk["omen-of-the-liege"].exalted == pytest.approx(0.06 * 450.0)
         assert bulk["prismatic-alloy"] is not None
-        assert bulk["prismatic-alloy"].exalted == pytest.approx(25.0)
+        assert bulk["prismatic-alloy"].exalted == pytest.approx(0.06 * 450.0)
         assert (
             bulk["orb-of-transmutation"].exalted  # type: ignore[union-attr]
             <= bulk["greater-orb-of-transmutation"].exalted  # type: ignore[union-attr]
@@ -1617,7 +1617,7 @@ def test_economy_sources_reliquary_disambiguation_and_sanitization() -> None:
 
     bulk = economy_sources.sanitize_bulk_crafting_prices(snap)
     assert bulk["prismatic-alloy"] is not None
-    assert bulk["prismatic-alloy"].exalted == pytest.approx(25.0)
+    assert bulk["prismatic-alloy"].exalted == pytest.approx(0.06 * 450.0)
     assert bulk["recombinator"] is None
 
     anomalies: list[str] = []
@@ -1643,7 +1643,7 @@ def test_economy_sources_reliquary_disambiguation_and_sanitization() -> None:
     restored = economy_sources.load_snapshot_from_dict(exported, fetched_at=2000.0)
     assert restored.rates.divine_exalted == pytest.approx(450.0)
     assert restored.updated_at == "2026-12-03T00:00:00Z"
-    assert exported["crafting_prices_ex"]["Prismatic Alloy"] == pytest.approx(25.0)
+    assert exported["crafting_prices_ex"]["Prismatic Alloy"] == pytest.approx(0.06 * 450.0)
     assert restored.entries_by_id["against-the-darkness"].quote is not None
 
 

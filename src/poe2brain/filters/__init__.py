@@ -6,7 +6,6 @@ import importlib
 from typing import Any
 
 _EXPORTS: dict[str, str] = {
-    "OFFLINE_BASELINE_EXALTED": "poe2brain.filters.generator",
     "STRICTNESS_POLICIES": "poe2brain.filters.generator",
     "FilterGenerator": "poe2brain.filters.generator",
     "extract_build_filter_context": "poe2brain.filters.generator",

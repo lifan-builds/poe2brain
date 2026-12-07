@@ -141,8 +141,8 @@ def test_liquidity_sanitizer_blocks_dust_anomalies_and_zero_prices() -> None:
     )
     clean = sanitize_crafting_quotes(quotes, rates=rates, anomalies=anomalies)
     by_name = {q.name: q.exalted for q in clean.values() if q is not None}
-    assert by_name["Omen of the Liege"] == 25.0
-    assert by_name["Prismatic Alloy"] == 25.0
+    assert by_name["Omen of the Liege"] == 0.06 * 450.0
+    assert by_name["Prismatic Alloy"] == 0.06 * 450.0
     assert by_name["Gnawed Rib"] == 8.5
     assert by_name["Greater Orb of Transmutation"] > by_name["Orb of Transmutation"]
     assert clean["recombinator"] is None

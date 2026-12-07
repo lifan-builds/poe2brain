@@ -1019,7 +1019,7 @@ class NeverSinkAdapter:
             if should_inject_std:
                 prices_ex = None
                 if not base_only:
-                    prices_ex, _ = self.generator.collect_market_prices(
+                    prices_ex, _, _ = self.generator.collect_market_prices(
                         league=league,
                         use_live_economy=use_live_economy,
                     )

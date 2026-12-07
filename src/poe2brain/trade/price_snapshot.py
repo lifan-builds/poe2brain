@@ -119,20 +119,30 @@ def _cached_bundle_slice(cache_dir: Path, league: str) -> Path | None:
     return None
 
 
-def load_offline_price_snapshot(league: str, cache_dir: Path) -> PriceSnapshot | None:
-    """Pinned `POE2BRAIN_PRICE_SNAPSHOT` file, else the last downloaded market bundle."""
+def load_offline_market_payload(
+    league: str, cache_dir: Path
+) -> tuple[Mapping[str, Any], str] | None:
+    """Raw market slice + source label: pinned `POE2BRAIN_PRICE_SNAPSHOT`, else last bundle."""
     pinned = os.environ.get(PRICE_SNAPSHOT_ENV)
     if pinned:
         path = Path(pinned).expanduser()
-        return snapshot_from_bundle_slice(_read_json(path), source=f"pinned_snapshot:{path.name}")
+        return _read_json(path), f"pinned_snapshot:{path.name}"
     slice_path = _cached_bundle_slice(cache_dir, league)
     if slice_path is None:
         return None
     try:
-        payload = _read_json(slice_path)
+        return _read_json(slice_path), f"cached_market_snapshot:{league}"
     except (OSError, ValueError):
         return None
-    return snapshot_from_bundle_slice(payload, source=f"cached_market_snapshot:{league}")
+
+
+def load_offline_price_snapshot(league: str, cache_dir: Path) -> PriceSnapshot | None:
+    """Pinned `POE2BRAIN_PRICE_SNAPSHOT` file, else the last downloaded market bundle."""
+    loaded = load_offline_market_payload(league, cache_dir)
+    if loaded is None:
+        return None
+    payload, source = loaded
+    return snapshot_from_bundle_slice(payload, source=source)
 
 
 def resolve_crafting_price_snapshot(
@@ -171,6 +181,7 @@ __all__ = [
     "PRICE_SNAPSHOT_ENV",
     "UNPRICED_META",
     "PriceSnapshot",
+    "load_offline_market_payload",
     "load_offline_price_snapshot",
     "price_meta",
     "resolve_crafting_price_snapshot",

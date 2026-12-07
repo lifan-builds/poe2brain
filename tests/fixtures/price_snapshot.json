@@ -2,7 +2,7 @@
  "schema_version": 1,
  "league": "Forbidden Rites",
  "updated_at": "2026-11-23T03:26:00Z",
- "_note": "Test-only frozen prices (retired reference table, 2026-11-23). Never used at runtime.",
+ "_note": "Test-only frozen prices (retired crafting reference table + filter baselines, 2026-11-23). Never used at runtime.",
  "rates": {
   "divine_exalted": 450.0,
   "chaos_exalted": 12.0
@@ -184,5 +184,522 @@
   "The Runefather's Alloy": 55.0,
   "Transcendent Alloy": 55.0,
   "Vaal Orb": 0.5
- }
+ },
+ "entries": [
+  {
+   "id": "ancient-collarbone",
+   "name": "Ancient Collarbone",
+   "category": "currency",
+   "quote": {
+    "exalted": 95.0
+   }
+  },
+  {
+   "id": "ancient-crisis-fragment",
+   "name": "Ancient Crisis Fragment",
+   "category": "currency",
+   "quote": {
+    "exalted": 65.0
+   }
+  },
+  {
+   "id": "ancient-jawbone",
+   "name": "Ancient Jawbone",
+   "category": "currency",
+   "quote": {
+    "exalted": 95.0
+   }
+  },
+  {
+   "id": "ancient-rib",
+   "name": "Ancient Rib",
+   "category": "currency",
+   "quote": {
+    "exalted": 95.0
+   }
+  },
+  {
+   "id": "arcanists-etcher",
+   "name": "Arcanist's Etcher",
+   "category": "currency",
+   "quote": {
+    "exalted": 0.45
+   }
+  },
+  {
+   "id": "armourers-scrap",
+   "name": "Armourer's Scrap",
+   "category": "currency",
+   "quote": {
+    "exalted": 0.35
+   }
+  },
+  {
+   "id": "artificers-orb",
+   "name": "Artificer's Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 0.8
+   }
+  },
+  {
+   "id": "azmeri-reliquary-key",
+   "name": "Azmeri Reliquary Key",
+   "category": "currency",
+   "quote": {
+    "exalted": 220.0
+   }
+  },
+  {
+   "id": "blacksmiths-whetstone",
+   "name": "Blacksmith's Whetstone",
+   "category": "currency",
+   "quote": {
+    "exalted": 0.35
+   }
+  },
+  {
+   "id": "chaos-orb",
+   "name": "Chaos Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 6.5
+   }
+  },
+  {
+   "id": "divine-orb",
+   "name": "Divine Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 420.0
+   }
+  },
+  {
+   "id": "exalted-orb",
+   "name": "Exalted Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 1.0
+   }
+  },
+  {
+   "id": "faded-crisis-fragment",
+   "name": "Faded Crisis Fragment",
+   "category": "currency",
+   "quote": {
+    "exalted": 42.0
+   }
+  },
+  {
+   "id": "fracturing-orb",
+   "name": "Fracturing Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 650.0
+   }
+  },
+  {
+   "id": "gemcutters-prism",
+   "name": "Gemcutter's Prism",
+   "category": "currency",
+   "quote": {
+    "exalted": 8.0
+   }
+  },
+  {
+   "id": "glassblowers-bauble",
+   "name": "Glassblower's Bauble",
+   "category": "currency",
+   "quote": {
+    "exalted": 4.5
+   }
+  },
+  {
+   "id": "greater-chaos-orb",
+   "name": "Greater Chaos Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 24.0
+   }
+  },
+  {
+   "id": "greater-exalted-orb",
+   "name": "Greater Exalted Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 32.0
+   }
+  },
+  {
+   "id": "greater-jewellers-orb",
+   "name": "Greater Jeweller's Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 45.0
+   }
+  },
+  {
+   "id": "hinekoras-lock",
+   "name": "Hinekora's Lock",
+   "category": "currency",
+   "quote": {
+    "exalted": 35000.0
+   }
+  },
+  {
+   "id": "lesser-jewellers-orb",
+   "name": "Lesser Jeweller's Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 0.6
+   }
+  },
+  {
+   "id": "mirror-of-kalandra",
+   "name": "Mirror of Kalandra",
+   "category": "currency",
+   "quote": {
+    "exalted": 250000.0
+   }
+  },
+  {
+   "id": "omen-of-corruption",
+   "name": "Omen of Corruption",
+   "category": "currency",
+   "quote": {
+    "exalted": 140.0
+   }
+  },
+  {
+   "id": "omen-of-dextral-annulment",
+   "name": "Omen of Dextral Annulment",
+   "category": "currency",
+   "quote": {
+    "exalted": 540.0
+   }
+  },
+  {
+   "id": "omen-of-dextral-crystallisation",
+   "name": "Omen of Dextral Crystallisation",
+   "category": "currency",
+   "quote": {
+    "exalted": 85.0
+   }
+  },
+  {
+   "id": "omen-of-dextral-erasure",
+   "name": "Omen of Dextral Erasure",
+   "category": "currency",
+   "quote": {
+    "exalted": 620.0
+   }
+  },
+  {
+   "id": "omen-of-light",
+   "name": "Omen of Light",
+   "category": "currency",
+   "quote": {
+    "exalted": 780.0
+   }
+  },
+  {
+   "id": "omen-of-sanctification",
+   "name": "Omen of Sanctification",
+   "category": "currency",
+   "quote": {
+    "exalted": 160.0
+   }
+  },
+  {
+   "id": "omen-of-sinistral-annulment",
+   "name": "Omen of Sinistral Annulment",
+   "category": "currency",
+   "quote": {
+    "exalted": 540.0
+   }
+  },
+  {
+   "id": "omen-of-sinistral-crystallisation",
+   "name": "Omen of Sinistral Crystallisation",
+   "category": "currency",
+   "quote": {
+    "exalted": 85.0
+   }
+  },
+  {
+   "id": "omen-of-sinistral-erasure",
+   "name": "Omen of Sinistral Erasure",
+   "category": "currency",
+   "quote": {
+    "exalted": 620.0
+   }
+  },
+  {
+   "id": "omen-of-whittling",
+   "name": "Omen of Whittling",
+   "category": "currency",
+   "quote": {
+    "exalted": 900.0
+   }
+  },
+  {
+   "id": "orb-of-alchemy",
+   "name": "Orb of Alchemy",
+   "category": "currency",
+   "quote": {
+    "exalted": 1.2
+   }
+  },
+  {
+   "id": "orb-of-annulment",
+   "name": "Orb of Annulment",
+   "category": "currency",
+   "quote": {
+    "exalted": 28.0
+   }
+  },
+  {
+   "id": "orb-of-augmentation",
+   "name": "Orb of Augmentation",
+   "category": "currency",
+   "quote": {
+    "exalted": 0.08
+   }
+  },
+  {
+   "id": "orb-of-chance",
+   "name": "Orb of Chance",
+   "category": "currency",
+   "quote": {
+    "exalted": 14.0
+   }
+  },
+  {
+   "id": "orb-of-transmutation",
+   "name": "Orb of Transmutation",
+   "category": "currency",
+   "quote": {
+    "exalted": 0.05
+   }
+  },
+  {
+   "id": "origin-core",
+   "name": "Origin Core",
+   "category": "currency",
+   "quote": {
+    "exalted": 180.0
+   }
+  },
+  {
+   "id": "origin-cradle",
+   "name": "Origin Cradle",
+   "category": "currency",
+   "quote": {
+    "exalted": 120.0
+   }
+  },
+  {
+   "id": "perfect-chaos-orb",
+   "name": "Perfect Chaos Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 320.0
+   }
+  },
+  {
+   "id": "perfect-exalted-orb",
+   "name": "Perfect Exalted Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 480.0
+   }
+  },
+  {
+   "id": "perfect-jewellers-orb",
+   "name": "Perfect Jeweller's Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 520.0
+   }
+  },
+  {
+   "id": "primary-calamity-fragment",
+   "name": "Primary Calamity Fragment",
+   "category": "currency",
+   "quote": {
+    "exalted": 55.0
+   }
+  },
+  {
+   "id": "regal-orb",
+   "name": "Regal Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 0.65
+   }
+  },
+  {
+   "id": "scroll-of-wisdom",
+   "name": "Scroll of Wisdom",
+   "category": "currency",
+   "quote": {
+    "exalted": 0.02
+   }
+  },
+  {
+   "id": "secondary-calamity-fragment",
+   "name": "Secondary Calamity Fragment",
+   "category": "currency",
+   "quote": {
+    "exalted": 48.0
+   }
+  },
+  {
+   "id": "tertiary-calamity-fragment",
+   "name": "Tertiary Calamity Fragment",
+   "category": "currency",
+   "quote": {
+    "exalted": 48.0
+   }
+  },
+  {
+   "id": "vaal-cultivation-orb",
+   "name": "Vaal Cultivation Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 310.0
+   }
+  },
+  {
+   "id": "vaal-orb",
+   "name": "Vaal Orb",
+   "category": "currency",
+   "quote": {
+    "exalted": 1.8
+   }
+  },
+  {
+   "id": "weathered-crisis-fragment",
+   "name": "Weathered Crisis Fragment",
+   "category": "currency",
+   "quote": {
+    "exalted": 42.0
+   }
+  },
+  {
+   "id": "zarokhs-reliquary-key:-against-the-darkness",
+   "name": "Zarokh's Reliquary Key: Against the Darkness",
+   "category": "currency",
+   "quote": {
+    "exalted": 1800.0
+   }
+  },
+  {
+   "id": "zarokhs-reliquary-key:-temporalis",
+   "name": "Zarokh's Reliquary Key: Temporalis",
+   "category": "currency",
+   "quote": {
+    "exalted": 95000.0
+   }
+  },
+  {
+   "id": "chase-silk-robe",
+   "name": "Chase unique on Silk Robe",
+   "category": "accessory",
+   "base_type": "Silk Robe",
+   "quote": {
+    "exalted": 650000.0
+   }
+  },
+  {
+   "id": "chase-stellar-amulet",
+   "name": "Chase unique on Stellar Amulet",
+   "category": "accessory",
+   "base_type": "Stellar Amulet",
+   "quote": {
+    "exalted": 45000.0
+   }
+  },
+  {
+   "id": "chase-heavy-belt",
+   "name": "Chase unique on Heavy Belt",
+   "category": "accessory",
+   "base_type": "Heavy Belt",
+   "quote": {
+    "exalted": 32000.0
+   }
+  },
+  {
+   "id": "chase-emerald",
+   "name": "Chase unique on Emerald",
+   "category": "accessory",
+   "base_type": "Emerald",
+   "quote": {
+    "exalted": 2000.0
+   }
+  },
+  {
+   "id": "chase-sapphire",
+   "name": "Chase unique on Sapphire",
+   "category": "accessory",
+   "base_type": "Sapphire",
+   "quote": {
+    "exalted": 1500.0
+   }
+  },
+  {
+   "id": "chase-ruby",
+   "name": "Chase unique on Ruby",
+   "category": "accessory",
+   "base_type": "Ruby",
+   "quote": {
+    "exalted": 1500.0
+   }
+  },
+  {
+   "id": "chase-time-lost-diamond",
+   "name": "Chase unique on Time-Lost Diamond",
+   "category": "accessory",
+   "base_type": "Time-Lost Diamond",
+   "quote": {
+    "exalted": 25000.0
+   }
+  },
+  {
+   "id": "chase-diamond",
+   "name": "Chase unique on Diamond",
+   "category": "accessory",
+   "base_type": "Diamond",
+   "quote": {
+    "exalted": 8000.0
+   }
+  },
+  {
+   "id": "chase-furtive-wraps",
+   "name": "Chase unique on Furtive Wraps",
+   "category": "accessory",
+   "base_type": "Furtive Wraps",
+   "quote": {
+    "exalted": 4500.0
+   }
+  },
+  {
+   "id": "chase-utility-belt",
+   "name": "Chase unique on Utility Belt",
+   "category": "accessory",
+   "base_type": "Utility Belt",
+   "quote": {
+    "exalted": 18000.0
+   }
+  },
+  {
+   "id": "chase-armoured-cap",
+   "name": "Chase unique on Armoured Cap",
+   "category": "accessory",
+   "base_type": "Armoured Cap",
+   "quote": {
+    "exalted": 1800.0
+   }
+  }
+ ]
 }

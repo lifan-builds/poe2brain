@@ -127,61 +127,15 @@ STRICTNESS_POLICIES: dict[StrictnessTier, StrictnessPolicy] = {
     ),
 }
 
-# Offline PoE2 Exalted-equivalent baseline when live EconomyService is not queried
-OFFLINE_BASELINE_EXALTED: dict[str, float] = {
-    "Mirror of Kalandra": 250_000.0,
-    "Hinekora's Lock": 35_000.0,
-    "Zarokh's Reliquary Key: Temporalis": 95_000.0,
-    "Zarokh's Reliquary Key: Against the Darkness": 1_800.0,
-    "Divine Orb": 420.0,
-    "Fracturing Orb": 650.0,
-    "Perfect Jeweller's Orb": 520.0,
-    "Perfect Exalted Orb": 480.0,
-    "Perfect Chaos Orb": 320.0,
-    "Vaal Cultivation Orb": 310.0,
-    "Omen of Whittling": 900.0,
-    "Omen of Light": 780.0,
-    "Omen of Sinistral Erasure": 620.0,
-    "Omen of Dextral Erasure": 620.0,
-    "Omen of Sinistral Annulment": 540.0,
-    "Omen of Dextral Annulment": 540.0,
-    "Omen of Corruption": 140.0,
-    "Omen of Sanctification": 160.0,
-    "Omen of Sinistral Crystallisation": 85.0,
-    "Omen of Dextral Crystallisation": 85.0,
-    "Azmeri Reliquary Key": 220.0,
-    "Origin Core": 180.0,
-    "Origin Cradle": 120.0,
-    "Ancient Jawbone": 95.0,
-    "Ancient Rib": 95.0,
-    "Ancient Collarbone": 95.0,
-    "Greater Jeweller's Orb": 45.0,
-    "Greater Exalted Orb": 32.0,
-    "Greater Chaos Orb": 24.0,
-    "Primary Calamity Fragment": 55.0,
-    "Secondary Calamity Fragment": 48.0,
-    "Tertiary Calamity Fragment": 48.0,
-    "Ancient Crisis Fragment": 65.0,
-    "Weathered Crisis Fragment": 42.0,
-    "Faded Crisis Fragment": 42.0,
-    "Orb of Annulment": 28.0,
-    "Orb of Chance": 14.0,
-    "Chaos Orb": 6.5,
-    "Gemcutter's Prism": 8.0,
-    "Glassblower's Bauble": 4.5,
-    "Exalted Orb": 1.0,
-    "Vaal Orb": 1.8,
-    "Orb of Alchemy": 1.2,
-    "Regal Orb": 0.65,
-    "Artificer's Orb": 0.8,
-    "Lesser Jeweller's Orb": 0.6,
-    "Armourer's Scrap": 0.35,
-    "Blacksmith's Whetstone": 0.35,
-    "Arcanist's Etcher": 0.45,
-    "Orb of Augmentation": 0.08,
-    "Orb of Transmutation": 0.05,
-    "Scroll of Wisdom": 0.02,
-}
+# Exalted thresholds below were tuned when 1 Divine Orb = 420 Exalted. They are rescaled by the
+# current Divine rate so tiers follow item value as the Exalted Orb inflates or deflates.
+CALIBRATION_DIVINE_EX = 420.0
+
+
+def exalted_scale(prices_ex: Mapping[str, float] | None) -> float:
+    div = (prices_ex or {}).get("Divine Orb")
+    return float(div) / CALIBRATION_DIVINE_EX if div and div > 0 else 1.0
+
 
 CHANCING_BASES_055: tuple[str, ...] = (
     "Stellar Amulet",
@@ -217,20 +171,6 @@ META_CRAFTING_BASES_055: tuple[str, ...] = (
 ULTIMATE_FLASKS_055: tuple[str, ...] = (
     "Ultimate Life Flask",
     "Ultimate Mana Flask",
-)
-
-CHASE_UNIQUE_BASELINE_EXALTED: tuple[tuple[str, float], ...] = (
-    ("Silk Robe", 650_000.0),
-    ("Stellar Amulet", 45_000.0),
-    ("Heavy Belt", 32_000.0),
-    ("Emerald", 2_000.0),
-    ("Sapphire", 1_500.0),
-    ("Ruby", 1_500.0),
-    ("Time-Lost Diamond", 25_000.0),
-    ("Diamond", 8_000.0),
-    ("Furtive Wraps", 4_500.0),
-    ("Utility Belt", 18_000.0),
-    ("Armoured Cap", 1_800.0),
 )
 
 HIGHLIGHT_055_CANDIDATES: tuple[str, ...] = (
@@ -333,10 +273,8 @@ def emit_header_banner(
     strict_tier: StrictnessTier,
     resolved_theme: VisualThemeSpec,
     sound_pack: SoundPackManifest | None,
-    league: str,
-    use_live_economy: bool,
+    price_source: str,
 ) -> str:
-    price_source = league if use_live_economy else f"offline {POE2_PATCH} reference prices"
     banner_bar = "#" + "=" * 95
     return "\n".join(
         [
@@ -591,21 +529,22 @@ def emit_override_blocks(
 ) -> list[str]:
     """Generates PoE2 economy + PoB2 override blocks for native or NeverSink filters."""
     blocks: list[str] = []
-    price_map = prices_ex or OFFLINE_BASELINE_EXALTED
+    price_map = prices_ex or {}
+    k = exalted_scale(price_map)
     policy = STRICTNESS_POLICIES[strictness]
 
     key_tiers: dict[str, list[str]] = {"s_plus": [], "s": [], "a": [], "b": []}
     for nm in HIGHLIGHT_055_CANDIDATES if include_economy else ():
         if nm not in index.basetype_to_classes or nm in index.dormant_or_removed_basetypes:
             continue
-        val = float(price_map.get(nm, 35.0))
-        if val >= 400.0:
+        val = float(price_map.get(nm, 35.0 * k))
+        if val >= 400.0 * k:
             key_tiers["s_plus"].append(nm)
-        elif val >= 90.0:
+        elif val >= 90.0 * k:
             key_tiers["s"].append(nm)
-        elif val >= 20.0:
+        elif val >= 20.0 * k:
             key_tiers["a"].append(nm)
-        elif val >= policy.min_currency_ex:
+        elif val >= policy.min_currency_ex * k:
             key_tiers["b"].append(nm)
 
     for tk in ("s_plus", "s", "a", "b"):
@@ -757,6 +696,8 @@ def bucket_fungible_economy_items(
     }
     economy_count = 0
     is_ssf_league = "ssf" in league.lower()
+    k = exalted_scale(prices_ex)
+    min_ex = policy.min_currency_ex * k
 
     for bt_name in sorted(index.live_poe2_basetypes):
         if bt_name in index.dormant_or_removed_basetypes or bt_name == "Gold":
@@ -769,27 +710,27 @@ def bucket_fungible_economy_items(
             economy_count += 1
         else:
             if "Vault Keys" in fcs or "Pinnacle Keys" in fcs:
-                ex_val = 65.0
+                ex_val = 65.0 * k
             elif "Omen" in fcs or "Tablet" in fcs or "Breachstones" in fcs:
-                ex_val = 8.0
+                ex_val = 8.0 * k
             elif "Augment" in fcs:
-                ex_val = 2.5 if "Soul Core" in bt_name or "Greater" in bt_name else 0.8
+                ex_val = (2.5 if "Soul Core" in bt_name or "Greater" in bt_name else 0.8) * k
             else:
-                ex_val = 0.5
+                ex_val = 0.5 * k
 
-        if ex_val >= 350.0:
+        if ex_val >= 350.0 * k:
             tier_buckets["s_plus"].append(bt_name)
-        elif ex_val >= 60.0:
+        elif ex_val >= 60.0 * k:
             tier_buckets["s"].append(bt_name)
-        elif ex_val >= 12.0:
+        elif ex_val >= 12.0 * k:
             tier_buckets["a"].append(bt_name)
-        elif ex_val >= 2.0:
+        elif ex_val >= 2.0 * k:
             tier_buckets["b"].append(bt_name)
-        elif ex_val >= max(0.35, policy.min_currency_ex) or (
+        elif ex_val >= max(0.35 * k, min_ex) or (
             is_ssf_league and bt_name in SSF_CORE_CURRENCIES
         ):
             tier_buckets["c"].append(bt_name)
-        elif ex_val >= policy.min_currency_ex:
+        elif ex_val >= min_ex:
             tier_buckets["d"].append(bt_name)
         else:
             tier_buckets["hide"].append(bt_name)
@@ -842,15 +783,17 @@ def emit_unique_sections(
     policy: StrictnessPolicy,
     theme: VisualThemeSpec,
     *,
+    exalted_scale: float = 1.0,
     sound_pack: SoundPackManifest | None = None,
     require_custom_sounds: bool = False,
 ) -> list[str]:
     sections: list[str] = []
+    chase_ex, cheap_ex = 200.0 * exalted_scale, 50.0 * exalted_scale
     pure_chase_uniques = [
-        bt for bt, (mn, mx) in unique_min_max.items() if mx >= 200.0 and mn >= 50.0
+        bt for bt, (mn, mx) in unique_min_max.items() if mx >= chase_ex and mn >= cheap_ex
     ]
     multibase_jackpots = [
-        bt for bt, (mn, mx) in unique_min_max.items() if mx >= 200.0 and mn < 50.0
+        bt for bt, (mn, mx) in unique_min_max.items() if mx >= chase_ex and mn < cheap_ex
     ]
 
     sections.append(
