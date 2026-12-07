@@ -14,6 +14,7 @@ import wave
 from collections.abc import Mapping
 from pathlib import Path
 
+from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.models.filters import (
     GeneratedSoundClip,
     SoundPackManifest,
@@ -707,6 +708,7 @@ def _try_render_tts_wav(
                             ],
                             check=True,
                             timeout=8.0,
+                            **windows_no_window_kwargs(),
                         )
                         return f"openai_local_tts:{ai_voice}"
         except Exception:
@@ -728,10 +730,15 @@ def _try_render_tts_wav(
                 else default_mac_voice
             )
             cmd = [say_bin, "-v", mac_voice, "-r", "215", "-o", str(tmp_aiff), phrase]
-            res = subprocess.run(cmd, capture_output=True, timeout=8.0)
+            res = subprocess.run(
+                cmd, capture_output=True, timeout=8.0, **windows_no_window_kwargs()
+            )
             if res.returncode != 0:
                 subprocess.run(
-                    [say_bin, "-r", "215", "-o", str(tmp_aiff), phrase], check=True, timeout=8.0
+                    [say_bin, "-r", "215", "-o", str(tmp_aiff), phrase],
+                    check=True,
+                    timeout=8.0,
+                    **windows_no_window_kwargs(),
                 )
                 mac_voice = "default"
             subprocess.run(
@@ -748,6 +755,7 @@ def _try_render_tts_wav(
                 ],
                 check=True,
                 timeout=8.0,
+                **windows_no_window_kwargs(),
             )
             return f"macos_say:{mac_voice}"
         except Exception:
@@ -927,6 +935,7 @@ class SoundPackGenerator:
                         ],
                         check=True,
                         timeout=8.0,
+                        **windows_no_window_kwargs(),
                     )
                     mp3_name = cand_mp3.name
                     mp3_bytes = cand_mp3.stat().st_size

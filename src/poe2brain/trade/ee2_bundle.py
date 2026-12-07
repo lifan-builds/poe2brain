@@ -46,12 +46,15 @@ STAT_KEEP_KEYS = (
 def _git_head_sha(repo_dir: Path) -> str:
     import subprocess
 
+    from poe2brain._subprocess import windows_no_window_kwargs
+
     try:
         res = subprocess.run(
             ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
             check=True,
             capture_output=True,
             text=True,
+            **windows_no_window_kwargs(),
         )
         return res.stdout.strip()
     except (OSError, subprocess.SubprocessError):

@@ -1089,6 +1089,8 @@ def _fast_ensure_background_daemon_conn(sock_path: str) -> Any | None:
     env = os.environ.copy()
     env.pop("POE2BRAIN_POB_SOCKET", None)
     env["POE2BRAIN_POB_AUTO_DAEMON"] = "0"
+    from poe2brain._subprocess import windows_no_window_kwargs
+
     try:
         subprocess.Popen(
             cmd,
@@ -1098,6 +1100,7 @@ def _fast_ensure_background_daemon_conn(sock_path: str) -> Any | None:
             env=env,
             close_fds=True,
             start_new_session=True,
+            **windows_no_window_kwargs(detached=True),
         )
     except OSError:
         return None

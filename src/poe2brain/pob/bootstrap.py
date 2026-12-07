@@ -37,6 +37,7 @@ from pathlib import Path
 import httpx
 
 from poe2brain import __version__
+from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import (
     CN_REPO_URL,
     LUAJIT_COMMIT,
@@ -886,7 +887,15 @@ def _smoke_test_windows_runtime(paths: Pob2RuntimePaths) -> bool:
         if paths.luajit_bin.is_file()
         else [sys.executable, "-m", "poe2brain.pob.win_luajit", "-e", _SMOKE_LUA]
     )
-    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=30, check=False)
+    proc = subprocess.run(
+        cmd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        **windows_no_window_kwargs(),
+    )
     return proc.returncode == 0
 
 
@@ -902,6 +911,7 @@ def _smoke_test_posix_runtime(paths: Pob2RuntimePaths) -> bool:
         text=True,
         timeout=30,
         check=False,
+        **windows_no_window_kwargs(),
     )
     return proc.returncode == 0
 
@@ -1024,6 +1034,7 @@ def _bootstrap_posix_python(
                 env=env,
                 check=True,
                 timeout=timeout,
+                **windows_no_window_kwargs(),
             )
             shutil.copy2(lj_src / "luajit", paths.luajit_bin)
             os.chmod(paths.luajit_bin, 0o755)
@@ -1048,6 +1059,7 @@ def _bootstrap_posix_python(
                 env=env,
                 check=True,
                 timeout=timeout,
+                **windows_no_window_kwargs(),
             )
 
     ref = expected_pob2_ref()
@@ -1281,6 +1293,7 @@ def bootstrap_pob2_runtime(
             text=True,
             timeout=timeout,
             check=False,
+            **windows_no_window_kwargs(),
         )
         refreshed = get_pob2_paths(pob2_dir)
         if proc.returncode != 0 or not refreshed.is_ready:

@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from poe2brain import __version__
+from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import (
     CN_REPO_URL,
     CN_VERSION_MANIFEST_URL,
@@ -606,6 +607,7 @@ def _pull_git_checkout(
         text=True,
         check=False,
         timeout=15,
+        **windows_no_window_kwargs(),
     )
     dirty_files = [
         ln[3:].strip() for ln in dirty.stdout.splitlines() if len(ln) >= 4 and ln[3:].strip()
@@ -631,6 +633,7 @@ def _pull_git_checkout(
             text=True,
             check=False,
             timeout=60 if extra_args else (30 if cn else 120),
+            **windows_no_window_kwargs(),
         )
         last_out = pull.stdout.strip()
         last_err = pull.stderr.strip()
@@ -735,6 +738,7 @@ def run_update(
         text=True,
         check=False,
         timeout=300,
+        **windows_no_window_kwargs(),
     )
     if sync.returncode != 0 and use_cn:
         fallback_env = {**env, "UV_INDEX_URL": CN_PYPI_FALLBACK_URL}
@@ -745,6 +749,7 @@ def run_update(
             text=True,
             check=False,
             timeout=300,
+            **windows_no_window_kwargs(),
         )
     steps.append(
         {
@@ -777,6 +782,7 @@ def run_update(
         text=True,
         check=False,
         timeout=300,
+        **windows_no_window_kwargs(),
     )
     boot_payload: dict[str, Any] = {}
     if boot.returncode == 0 and boot.stdout.strip():
@@ -1023,16 +1029,12 @@ def maybe_trigger_auto_update(
         "stderr": subprocess.DEVNULL,
         "env": _background_child_env(),
     }
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = getattr(
-            subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200
-        ) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
-    else:
+    if os.name != "nt":
         popen_kwargs["start_new_session"] = True
         popen_kwargs["close_fds"] = True
 
     try:
-        subprocess.Popen(cmd, **popen_kwargs)
+        subprocess.Popen(cmd, **popen_kwargs, **windows_no_window_kwargs(detached=True))
     except OSError:
         return False
     return True
@@ -1094,6 +1096,7 @@ def run_background_auto_update(
                     text=True,
                     check=False,
                     timeout=180,
+                    **windows_no_window_kwargs(),
                 )
                 ok = proc.returncode == 0
                 if not ok:
@@ -1116,6 +1119,7 @@ def run_background_auto_update(
                     text=True,
                     check=False,
                     timeout=300,
+                    **windows_no_window_kwargs(),
                 )
                 if proc.returncode != 0 and use_cn:
                     proc = subprocess.run(
@@ -1125,6 +1129,7 @@ def run_background_auto_update(
                         text=True,
                         check=False,
                         timeout=300,
+                        **windows_no_window_kwargs(),
                     )
                 ok = proc.returncode == 0
                 if not ok:

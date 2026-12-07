@@ -19,6 +19,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
+from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import get_cache_dir
 from poe2brain.pob.bridge import (
     DEFAULT_REQUEST_TIMEOUT_SECONDS,
@@ -170,15 +171,10 @@ def ensure_background_daemon(
         "env": env,
         "close_fds": True,
     }
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = (
-            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            | getattr(subprocess, "DETACHED_PROCESS", 0)
-        )
-    else:
+    if os.name != "nt":
         popen_kwargs["start_new_session"] = True
     try:
-        subprocess.Popen(cmd, **popen_kwargs)
+        subprocess.Popen(cmd, **popen_kwargs, **windows_no_window_kwargs(detached=True))
     except OSError:
         return None
     deadline = time.monotonic() + max(0.5, wait_seconds)

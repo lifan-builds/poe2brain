@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import REPO_ROOT
 
 CORE_MCP_TOOL_NAMES: frozenset[str] = frozenset(
@@ -240,7 +241,9 @@ def _copy_to_clipboard(text: str) -> bool:
     else:
         return False
     try:
-        proc = subprocess.run(cmd, input=text, text=True, check=False, timeout=5)
+        proc = subprocess.run(
+            cmd, input=text, text=True, check=False, timeout=5, **windows_no_window_kwargs()
+        )
         return proc.returncode == 0
     except Exception:
         return False

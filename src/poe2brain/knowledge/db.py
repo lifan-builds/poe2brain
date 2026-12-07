@@ -11,6 +11,7 @@ from typing import Any
 
 from pydantic import Field
 
+from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import POE2_PATCH, REPO_ROOT, get_gamedata_db_path
 from poe2brain.models.common import Poe2Model
 
@@ -92,6 +93,7 @@ class GamedataDB:
             [sys.executable, str(self.sync_script), "--out", str(self.db_path)],
             cwd=str(REPO_ROOT),
             check=True,
+            **windows_no_window_kwargs(),
         )
 
     @property

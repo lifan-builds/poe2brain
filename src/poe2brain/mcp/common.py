@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from poe2brain import ATTRIBUTION, LICENSE_SPDX, LICENSE_SUMMARY, __version__
+from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import (
     BUNDLED_DATA_DIR,
     CN_IMPORT_HELP,
@@ -783,7 +784,9 @@ def run_sync_gamedata(*, out_path: Path | None = None) -> dict[str, Any]:
     script = REPO_ROOT / "scripts" / "sync_gamedata.py"
     target = out_path or get_gamedata_db_path()
     cmd = [sys.executable, str(script), "--out", str(target)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    proc = subprocess.run(
+        cmd, capture_output=True, text=True, check=True, **windows_no_window_kwargs()
+    )
     return {
         "ok": True,
         "db_path": str(target),

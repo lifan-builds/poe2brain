@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, TextIO
 if TYPE_CHECKING:
     import queue
 
+from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import (
     REPO_ROOT,
     Pob2RuntimePaths,
@@ -583,9 +584,7 @@ class Pob2Bridge:
                 "env": env,
                 "start_new_session": (os.name != "nt"),
             }
-            if os.name == "nt":
-                popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            proc = subprocess.Popen(cmd, **popen_kwargs)
+            proc = subprocess.Popen(cmd, **popen_kwargs, **windows_no_window_kwargs())
             self._proc = proc
             self._proc_finalizer = weakref.finalize(self, _reap_popen, proc)
             stderr_buf: deque[str] = deque(maxlen=64)
