@@ -94,6 +94,14 @@ def test_detached_spawners_never_use_detached_process_on_nt(
     pkg_dir = tmp_path / "pkg"
     pkg_dir.mkdir()
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    for var in (
+        "POE2BRAIN_NO_UPDATE_CHECK",
+        "NO_UPDATE_NOTIFIER",
+        "CI",
+        "POE2BRAIN_NO_AUTO_UPDATE",
+        "DISABLE_AUTOUPDATER",
+    ):
+        monkeypatch.delenv(var, raising=False)
     status = UpdateStatus(
         latest_version="9.9.9",
         update_available=True,
