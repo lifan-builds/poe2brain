@@ -676,7 +676,7 @@ class _PolicySolverMixin:
             raw_action_states.append((s, jp_idx, direct_raw, chaos_raw, can_hit_term))
 
         # Order action_states in reverse-progress Gauss-Seidel order:
-        # has_frac=True first (closed subgraph), then highest goal progress, then highest mod count
+        # fractured states first (closed subgraph), then goal progress and mod count
         raw_action_states.sort(
             key=lambda item: (
                 0 if states[item[0]][7] else 1,  # type: ignore[index]

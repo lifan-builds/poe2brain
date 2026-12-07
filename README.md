@@ -196,6 +196,8 @@ uv run poe2 bootstrap pob2
 uv run poe2 version --json
 ```
 
+> **Optional native Rust crafting accelerator (source installs):** PyPI / `uvx` installs ship as a pure-Python `py3-none-any` wheel and need no Rust compiler. If you develop from a source checkout and have Rust installed, run `./scripts/build_craft_core.sh` once to compile `poe2_craft_core` natively (pass `--wasm` to also build the browser WASM kernel); `poe2brain` auto-loads it when present and transparently falls back to pure Python otherwise.
+
 > **Windows 中文用户？** 请直接查看保姆级图文命令指南：[docs/zh/QUICKSTART_WINDOWS.md](docs/zh/QUICKSTART_WINDOWS.md)
 >
 > Try the [web playground](https://poe2brain.clifan.com/) or its [China mirror](https://cn.poe2brain.clifan.com/). For local setup in China, the Windows installer tries a mirror of the GitHub repository first. See the [Chinese setup guide](docs/zh/CN_FREE_SETUP.md).

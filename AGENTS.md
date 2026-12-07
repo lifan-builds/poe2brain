@@ -26,5 +26,6 @@ Pull requests back to this repository are welcome.
 
 ```bash
 ./scripts/bootstrap_pob2.sh            # One-time LuaJIT + PoB2 bootstrap
+./scripts/build_craft_core.sh          # Optional native Rust crafting solver accelerator (pure-Python fallback if absent)
 uv run ruff check . && uv run pytest -v && uv run poe2 version --json
 ```
