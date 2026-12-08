@@ -1101,7 +1101,7 @@ function renderGuide() {
     const nx = p.next, goal = (p.goals || [])[0];
     const nextCard = nx ? `<div class="nextcard"><div class="lbl">下一點天賦</div>
         <div class="row" style="justify-content:space-between"><span class="nm">${esc(nodeName(nx))}</span><span class="kind ${nx.kind}">${KIND[nx.kind] || ''}</span></div>
-        ${(nx.stats || []).length ? `<div class="st">${nx.stats.map(esc).join('<br>')}</div>` : ''}
+        ${(nx.stats || []).filter(x => x !== nx.zh).length ? `<div class="st">${nx.stats.filter(x => x !== nx.zh).map(esc).join('<br>')}</div>` : ''}
         ${goal && goal.id !== nx.id ? `<div class="st" style="margin-top:4px">通往 <b style="color:#e8c66b">${esc(nodeName(goal))}</b>（還要 ${goal.steps} 點）</div>` : ''}
         <div class="row" style="margin-top:6px"><button class="sm" data-copy="${esc(goal && goal.zh ? goal.zh : nodeName(nx))}" title="複製名稱，到遊戲天賦樹按 Ctrl+F 貼上，該天賦會亮起來">複製名稱去遊戲搜尋</button></div></div>`
       : (p.no_current ? '<div class="empty">還沒有你的天賦資料：按上方「讀取台服角色」。</div>' : (p.missing_count ? '' : '<div class="nextcard"><div class="nm">這一階段的天賦都點完了</div></div>'));

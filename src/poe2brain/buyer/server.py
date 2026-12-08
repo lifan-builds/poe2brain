@@ -406,10 +406,15 @@ class App:
             return self.guide_plan
         xml = await self.current_xml()
         lvl = int(self.char_live.get("level") or 0)
-        self.guide_plan = await asyncio.get_running_loop().run_in_executor(
+        plan = await asyncio.get_running_loop().run_in_executor(
             None, self.guide.plan, xml, self.gear.slots, lvl
         )
-        return self.guide_plan
+        cur = plan.get("current") or {}
+        if not cur.get("class_name"):  # poe2db codes leave the class out
+            cur["class_name"] = self.build.info.get("class_name") or ""
+            cur["ascendancy"] = cur.get("ascendancy") or self.build.info.get("ascendancy") or ""
+        self.guide_plan = plan
+        return plan
 
     async def set_guide_target(self, source: str, name: str = "") -> dict[str, Any]:
         from poe2brain.buyer.guide import to_xml
