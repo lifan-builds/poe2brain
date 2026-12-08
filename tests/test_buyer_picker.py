@@ -178,12 +178,14 @@ def test_planner_stages_one_tree_step_and_gear_per_stage() -> None:
     }
     obj = {"id": "x", "data": json.dumps({"profiles": [profile, endgame], "items": {}})}
     st = bp.planner_stages(obj)
+    # A stage wherever the tree or the skills change (Lv30 skill step, Lv32 tree).
     assert [(n, lvl) for n, lvl, _ in st] == [
         ("Campaign・Act 1", 1),
+        ("Campaign・Lv30", 30),
         ("Campaign・Act 3", 32),
         ("Endgame", 90),
     ]
-    act3 = json.loads(st[1][2]["data"])["profiles"]
+    act3 = json.loads(st[2][2]["data"])["profiles"]
     assert len(act3) == 1
     assert act3[0]["skills"]["steps"][0]["name"] == "Lv30"
     assert act3[0]["equipment"]["variants"][0]["name"] == "Act 1"

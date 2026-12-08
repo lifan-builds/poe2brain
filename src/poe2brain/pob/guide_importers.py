@@ -1297,6 +1297,60 @@ def _replay_maxroll_passive_history(
     return list(main_nodes.keys()), list(ws1_nodes.keys()), list(ws2_nodes.keys())
 
 
+def _words(text: str) -> set[str]:
+    spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)
+    out = set()
+    for w in re.findall(r"[A-Za-z]+", spaced.lower()):
+        w = w[:-1] if len(w) > 3 and w.endswith("s") else w
+        if len(w) > 2 and w not in {"unique", "the", "and", "for", "with", "you", "have"}:
+            out.add(w)
+    return out
+
+
+def _guess_unique_name(
+    base_name: str,
+    item_obj: Mapping[str, Any],
+    unique_lookup: Mapping[str, tuple[str, list[str], list[str]]],
+) -> str:
+    """Name a unique that only has a base and mods: the unique on that base whose mod text
+    shares the most words with the item's mod ids / stat ids (``""`` if unsure)."""
+    cands = [
+        (n, exps) for n, (b, _imps, exps) in unique_lookup.items() if b.lower() == base_name.lower()
+    ]
+    if not cands:
+        return ""
+    if len(cands) == 1:
+        return _title_unique(cands[0][0], unique_lookup)
+    bag: set[str] = set()
+    for key in ("mods", "stats"):
+        grp = item_obj.get(key)
+        if isinstance(grp, Mapping):
+            ex = grp.get("explicit")
+            if isinstance(ex, Mapping):
+                for k, v in ex.items():
+                    bag |= _words(str(k))
+                    if isinstance(v, Mapping):
+                        for k2 in v:
+                            bag |= _words(str(k2))
+    scored = sorted(((len(bag & _words(" ".join(exps))), n) for n, exps in cands), reverse=True)
+    if scored[0][0] == 0 or (len(scored) > 1 and scored[0][0] == scored[1][0]):
+        return ""
+    return _title_unique(scored[0][1], unique_lookup)
+
+
+def _title_unique(lower_name: str, unique_lookup: Mapping[str, Any]) -> str:
+    try:
+        with GamedataDB() as db:
+            row = db.query_all(
+                "SELECT name FROM uniques WHERE lower(name) = ? LIMIT 1", (lower_name,)
+            )
+        if row:
+            return str(row[0]["name"])
+    except (OSError, ValueError):
+        pass
+    return lower_name.title()
+
+
 def _extract_maxroll_v2_items(
     raw_equipment: Mapping[str, Any],
     items_catalog: Mapping[str, Any],
@@ -1400,6 +1454,9 @@ def _extract_maxroll_v2_items(
                     if node is not None and node.name:
                         anoint = node.name
 
+        if rarity == "UNIQUE" and not name and base_name:
+            # Planner items often carry only an internal unique code: match base + mods.
+            name = _guess_unique_name(base_name, item_obj, unique_lookup)
         if rarity == "UNIQUE" and name:
             u_hit = unique_lookup.get(name.lower())
             if u_hit is not None:

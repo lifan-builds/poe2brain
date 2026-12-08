@@ -275,10 +275,13 @@ def _pick_by_level(options: list[dict[str, Any]], level: int, pos: float) -> dic
 
 
 def planner_stages(obj: dict[str, Any]) -> list[tuple[str, int, dict[str, Any]]]:
-    """Split a Maxroll planner profile payload into one single-stage payload per passive
-    variant (Act 1, Act 2, ..., Early Maps, Endgame), across all profiles, in order.
-    Each payload keeps one profile with exactly one tree / skill step / gear set, so the
-    importer can't pick a different one. Returns [(name, min_level, payload)]."""
+    """Split a Maxroll planner profile payload into single-stage payloads, in order.
+
+    Within a profile, every level where the tree *or* the skill setup changes starts a stage
+    (a campaign with one tree but nine skill steps gives nine stages); each stage takes the
+    tree / skill step / gear set in effect at that level. Without levels, one stage per tree
+    variant. Each payload keeps one profile with exactly one of each, so the importer can't
+    pick another. Returns [(name, min_level, payload)]."""
     data = obj.get("data")
     as_text = isinstance(data, str)
     if as_text:
@@ -301,31 +304,53 @@ def planner_stages(obj: dict[str, Any]) -> list[tuple[str, int, dict[str, Any]]]
         ]
         if not pv:
             continue
-        for k, var in enumerate(pv):
-            lvl = _min_level(var) or (_min_level(p) if k == 0 else 0)
-            pos = k / max(1, len(pv) - 1)
+        base_lvl = _min_level(p)
+        levels = sorted({max(_min_level(o), base_lvl) for o in pv + steps if _min_level(o)})
+        # (level, label, tree, step) per stage
+        plan: list[tuple[int, str, dict[str, Any], dict[str, Any] | None]] = []
+        if len(levels) > 1:
+            for lvl in levels:
+                tree = _pick_by_level(pv, lvl, 0)
+                step = _pick_by_level(steps, lvl, 0) if steps else None
+                starts_tree = _min_level(tree) == lvl
+                label = str((tree if starts_tree or step is None else step).get("name") or "")
+                if re.fullmatch(r"(?i)variant \d+", label) and step is not None:
+                    label = str(step.get("name") or label)
+                plan.append((lvl, label, tree, step))
+        else:
+            for k, tree in enumerate(pv):
+                pos = k / max(1, len(pv) - 1)
+                lvl = _min_level(tree) or (base_lvl if k == 0 else 0)
+                step = _pick_by_level(steps, lvl, pos) if steps else None
+                plan.append((lvl, str(tree.get("name") or ""), tree, step))
+        pname = str(p.get("name") or "")
+        for k, (lvl, label, tree, step) in enumerate(plan):
             one = dict(p)
-            one["passives"] = {**(p.get("passives") or {}), "variants": [var]}
-            if steps:
-                one["skills"] = {
-                    **(p.get("skills") or {}),
-                    "steps": [_pick_by_level(steps, lvl, pos)],
-                }
+            one["passives"] = {**(p.get("passives") or {}), "variants": [tree]}
+            if step is not None:
+                one["skills"] = {**(p.get("skills") or {}), "steps": [step]}
             if eq:
+                pos = k / max(1, len(plan) - 1)
                 one["equipment"] = {
                     **(p.get("equipment") or {}),
                     "variants": [_pick_by_level(eq, lvl, pos)],
                 }
             for key in ("activePassiveVariant", "activeSkillStep", "activeEquipmentVariant"):
                 one.pop(key, None)
-            pname, vname = str(p.get("name") or ""), str(var.get("name") or "")
-            if len(profiles) > 1 and pname and vname and vname.lower() != pname.lower():
-                name = f"{pname}・{vname}"
+            if re.fullmatch(r"(?i)variant \d+", label):
+                label = ""
+            if (
+                pname
+                and label
+                and label.lower() != pname.lower()
+                and (len(profiles) > 1 or len(plan) > 1)
+            ):
+                name = f"{pname}・{label}" if len(profiles) > 1 else label
             else:
-                name = vname or pname or f"階段 {len(out) + 1}"
+                name = label or pname or f"階段 {len(out) + 1}"
             new_data = {**data, "profiles": [one]}
             payload = {**obj, "data": json.dumps(new_data) if as_text else new_data}
-            out.append((name, lvl, payload))
+            out.append((name, lvl or (base_lvl if k == 0 else 0), payload))
     return out
 
 
@@ -346,7 +371,7 @@ def maxroll_stage_xml(planner_id: str) -> tuple[str, list[str]]:
         return xml, [s[0] for s in stages]
     kept: list[tuple[str, str]] = []
     levels: list[int] = []
-    seen: set[frozenset[int]] = set()
+    seen: set[tuple[frozenset[int], frozenset[str]]] = set()
     for name, lvl, payload in stages:
         try:
             xml = parse_maxroll_planner_payload(
@@ -356,9 +381,12 @@ def maxroll_stage_xml(planner_id: str) -> tuple[str, list[str]]:
             continue
         b = parse_build(xml)
         nodes = frozenset(b["specs"][0]["nodes"]) if b["specs"] else frozenset()
-        if not nodes or nodes in seen:
+        gems = frozenset(
+            g["name"] for ss in b["skill_sets"][:1] for grp in ss["groups"] for g in grp["gems"]
+        )
+        if not nodes or (nodes, gems) in seen:
             continue
-        seen.add(nodes)
+        seen.add((nodes, gems))
         kept.append((name, xml))
         levels.append(lvl)
     if not kept:
@@ -374,4 +402,8 @@ def maxroll_stage_xml(planner_id: str) -> tuple[str, list[str]]:
     )
     kept = [kept[i] for i in order]
     levels = [levels[i] for i in order]
+    if not (
+        levels[-1] > levels[0] and all(b >= a for a, b in zip(levels, levels[1:], strict=False))
+    ):
+        levels = [0] * len(levels)  # the guide's levels say nothing (e.g. all 1)
     return merge_stage_xmls(kept, levels), [n for n, _ in kept]

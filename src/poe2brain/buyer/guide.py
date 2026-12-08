@@ -118,11 +118,13 @@ def parse_build(xml: str) -> dict[str, Any]:
                     continue  # granted by an item (weapon skills, unique gifts)
                 gems = []
                 seen: set[str] = set()
+                builtin = False
                 for g in sk.findall("Gem"):
                     name = _attr(g, "nameSpec") or _attr(g, "skillId")
                     if not name or _attr(g, "enabled", "true") == "false" or name in seen:
                         continue
                     if name.startswith(_BUILTIN_SKILLS):
+                        builtin = True
                         continue  # every character has these (default attacks, Meditate...)
                     seen.add(name)
                     gems.append(
@@ -131,11 +133,13 @@ def parse_build(xml: str) -> dict[str, Any]:
                             "gem_id": _attr(g, "gemId"),
                             "level": int(_attr(g, "level", "1") or 1),
                             "support": _is_support(g)
-                            or gem_info(name, _attr(g, "gemId")).get("kind") == "support",
+                            or str(gem_info(name, _attr(g, "gemId")).get("kind") or "").endswith(
+                                "support"
+                            ),
                         }
                     )
-                if not gems:
-                    continue
+                if not gems or (builtin and all(g["support"] for g in gems)):
+                    continue  # supports for a built-in skill aren't a gem to find
                 groups.append(
                     {
                         "index": gi,
@@ -342,7 +346,14 @@ def _bfs(
 
 def auto_stage(specs: list[dict[str, Any]], have: set[int], tree: Any, level: int = 0) -> int:
     # Guides that say from which level each stage applies (Maxroll): go by level.
-    if level and len(specs) > 1 and all(sp.get("min_level") for sp in specs[1:]):
+    lv = [int(sp.get("min_level") or 0) for sp in specs]
+    if (
+        level
+        and len(specs) > 1
+        and all(lv[1:])
+        and lv[-1] > lv[0]
+        and all(b >= a for a, b in zip(lv, lv[1:], strict=False))
+    ):
         fit = [sp for sp in specs if int(sp.get("min_level") or 0) <= level]
         return int((fit[-1] if fit else specs[0])["index"])
 
