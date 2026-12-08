@@ -183,11 +183,23 @@ class WatchManager:
         await self._set(eid, "polling", f"每 {entry['poll_seconds']} 秒檢查，目前 {len(first)} 筆")
         while True:
             await asyncio.sleep(entry["poll_seconds"] + random.uniform(0, 10))
-            qid, ids = await self._ensure_query(entry)
-            if entry.pop("reseed", False):
-                # The query was widened (e.g. guide level cap): listings that only now match
-                # aren't new listings, so take them as seen.
+            prev = entry.pop("prev_query", None)
+            if prev:
+                # The query was widened (guide level cap went up). Listings that only now
+                # match aren't new listings: take what's new under the old query as new, and
+                # everything the widened query returns as seen.
+                old = await self.session.search(prev)
+                fresh = [i for i in old["result"] if i not in seen]
+                qid, ids = await self._ensure_query(entry)
                 seen.update(ids)
+                new = fresh
+                if new:
+                    await self._notify(entry, new, old["id"])
+                await self._set(
+                    eid, "polling", f"上次檢查 {time.strftime('%H:%M:%S')}，新 {len(new)} 筆"
+                )
+                continue
+            qid, ids = await self._ensure_query(entry)
             new = [i for i in ids if i not in seen]
             seen.update(ids)
             if new:

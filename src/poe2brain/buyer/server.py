@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import copy
 import json
 import logging
 import os
@@ -1089,8 +1090,12 @@ async def guide_want(app: App, body: dict[str, Any], *, auto: bool = False) -> d
         ):
             app.wishlist.remove(e["id"])  # an earlier stage's item
             removed += 1
-        elif level and stage and e["guide_slot"] in slots and _set_level_cap(e["query"], level):
-            e["reseed"] = True
+        elif level and stage and e["guide_slot"] in slots:
+            before = copy.deepcopy(e["query"])
+            if not _set_level_cap(e["query"], level):
+                continue
+            if e.get("mode") != "live":
+                e.setdefault("prev_query", before)  # the poller diffs against it once
             app.wishlist.save()
             # Polling re-reads the query each round (and keeps what it has seen), so a new
             # cap needs no restart. Live search has to reconnect: do that every 5 levels.
