@@ -40,6 +40,8 @@ def _git(root: Path, *args: str, timeout: float = 60) -> subprocess.CompletedPro
         cwd=root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         creationflags=flags,
     )
@@ -194,6 +196,7 @@ def spawn_restart(root: Path, deps_changed: bool, argv: list[str] | None = None)
             cwd=root,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=60,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
