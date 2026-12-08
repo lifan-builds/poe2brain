@@ -146,21 +146,27 @@ def _resolve(c: str) -> Path | None:
     return p if p and p.is_file() else None
 
 
-def find_client_log(configured: str = "") -> Path | None:
-    """The game's Client.txt: the configured one if it exists, else the most recently written
-    one among Steam libraries and the usual install folders (so switching between the
-    standalone and the Steam client just works, and an uninstalled folder is skipped)."""
-    p = _resolve(configured)
-    if p is not None:
-        return p
+def all_client_logs(configured: str = "") -> list[Path]:
+    """Every Client.txt found: the configured one first (if it exists), then the rest
+    newest-written first (Steam libraries and the usual install folders)."""
     found: list[Path] = []
     for d in [*steam_game_dirs(), *(Path(x) for x in _GAME_DIRS)]:
         q = _resolve(str(d))
         if q is not None and q not in found:
             found.append(q)
-    if not found:
-        return None
-    return max(found, key=lambda f: f.stat().st_mtime)
+    found.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+    p = _resolve(configured)
+    if p is not None:
+        found = [p, *(f for f in found if f != p)]
+    return found
+
+
+def find_client_log(configured: str = "") -> Path | None:
+    """The game's Client.txt to follow: the configured one if it exists, else the most
+    recently written one (so switching between the standalone and the Steam client just
+    works, and an uninstalled folder is skipped)."""
+    logs = all_client_logs(configured)
+    return logs[0] if logs else None
 
 
 def parse_last_level(text: str) -> dict[str, Any] | None:
@@ -178,17 +184,10 @@ def parse_last_level(text: str) -> dict[str, Any] | None:
     }
 
 
-def detect(configured: str = "", chunk: int = 8_000_000) -> dict[str, Any]:
-    p = find_client_log(configured)
-    if p is None:
-        return {
-            "found": False,
-            "error": "找不到遊戲的 Client.txt，可在「設定」填入遊戲資料夾或 Client.txt 路徑",
-        }
+def _last_level_in(p: Path, chunk: int) -> dict[str, Any] | None:
     # The log grows to 100+ MB and the last level-up can be months back: read
     # backwards chunk by chunk until a level-up line shows up.
-    size = p.stat().st_size
-    end = size
+    end = p.stat().st_size
     with p.open("rb") as f:
         while end > 0:
             start = max(0, end - chunk)
@@ -196,9 +195,59 @@ def detect(configured: str = "", chunk: int = 8_000_000) -> dict[str, Any]:
             data = f.read(end - start + 400)  # overlap so a line split across chunks still matches
             hit = parse_last_level(data.decode("utf-8", errors="replace"))
             if hit:
-                return {"found": True, "path": str(p), **hit}
+                return hit
             end = start
-    return {"found": False, "path": str(p), "error": "Client.txt 裡還沒有升級紀錄（升一級後再試）"}
+    return None
+
+
+def _cache_path() -> Path:
+    from poe2brain.buyer.settings import app_dir
+
+    return app_dir() / "last_character.json"
+
+
+def remember(hit: dict[str, Any]) -> None:
+    """Keep the last character seen, so a fresh log (new client, old one uninstalled)
+    doesn't make the dashboard forget who you play."""
+    import json
+
+    try:
+        keep = {k: hit[k] for k in ("character", "class_raw", "class_en", "level") if k in hit}
+        _cache_path().write_text(json.dumps(keep, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def detect(configured: str = "", chunk: int = 8_000_000) -> dict[str, Any]:
+    """The last level-up line: from the newest log that has one (a client just switched to
+    has none yet), else the last character remembered."""
+    import json
+
+    logs = all_client_logs(configured)
+    for p in logs:
+        try:
+            hit = _last_level_in(p, chunk)
+        except OSError:
+            continue
+        if hit:
+            remember(hit)
+            return {"found": True, "path": str(p), **hit}
+    try:
+        cached = json.loads(_cache_path().read_text(encoding="utf-8"))
+        if cached.get("character"):
+            return {"found": True, "cached": True, "path": "", **cached}
+    except (OSError, ValueError):
+        pass
+    if not logs:
+        return {
+            "found": False,
+            "error": "找不到遊戲的 Client.txt，可在「設定」填入遊戲資料夾或 Client.txt 路徑",
+        }
+    return {
+        "found": False,
+        "path": str(logs[0]),
+        "error": "Client.txt 裡還沒有升級紀錄（升一級後再試）",
+    }
 
 
 class LogTail:

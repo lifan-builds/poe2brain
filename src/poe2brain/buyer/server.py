@@ -495,6 +495,9 @@ class App:
         same = self.char_live.get("character") == ev["character"]
         old = int(self.char_live.get("level") or 0) if same else ev["level"] - 1
         self.char_live = {k: ev[k] for k in ("character", "class_en", "level")}
+        from poe2brain.buyer.client_log import remember
+
+        remember(ev)
         data: dict[str, Any] = {**ev, "old_level": old}
         if self.guide.has_target:
             try:

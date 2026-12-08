@@ -233,3 +233,30 @@ def test_steam_library_detection(tmp_path, monkeypatch) -> None:
     assert client_log.steam_game_dirs() == [lib / "steamapps" / "common" / "POE2TW"]
     # A configured path that no longer exists (old install deleted) falls back to Steam.
     assert client_log.find_client_log(str(tmp_path / "gone" / "Client.txt")) == log
+
+
+def test_detect_falls_back_to_older_log_then_memory(tmp_path, monkeypatch) -> None:
+    import os
+
+    from poe2brain.buyer import client_log
+
+    old = tmp_path / "old" / "logs"
+    new = tmp_path / "new" / "logs"
+    old.mkdir(parents=True)
+    new.mkdir(parents=True)
+    (old / "Client.txt").write_text(
+        "2026/12/01 10:00:00 1 [INFO Client 1] : JJCCAA（武聖）目前等級： 92\n", encoding="utf-8"
+    )
+    (new / "Client.txt").write_text("2026/12/11 10:00:00 just logged in\n", encoding="utf-8")
+    os.utime(old / "Client.txt", (1, 1))  # the Steam log is the newest
+    cache = tmp_path / "last_character.json"
+    monkeypatch.setattr(client_log, "_cache_path", lambda: cache)
+    monkeypatch.setattr(client_log, "steam_game_dirs", lambda: [])
+    monkeypatch.setattr(client_log, "_GAME_DIRS", (str(new.parent), str(old.parent)))
+    assert client_log.find_client_log() == new / "Client.txt"  # follow the live one
+    got = client_log.detect()
+    assert got["character"] == "JJCCAA" and got["level"] == 92
+    # Old install deleted: the remembered character is still known.
+    (old / "Client.txt").unlink()
+    got = client_log.detect()
+    assert got["found"] and got["cached"] and got["character"] == "JJCCAA"
