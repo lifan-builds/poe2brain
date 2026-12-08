@@ -123,3 +123,48 @@ def detect(configured: str = "", chunk: int = 8_000_000) -> dict[str, Any]:
                 return {"found": True, "path": str(p), **hit}
             end = start
     return {"found": False, "path": str(p), "error": "Client.txt 裡還沒有升級紀錄（升一級後再試）"}
+
+
+class LogTail:
+    """Follow Client.txt from its current end and report new level-up lines."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        try:
+            self.pos = path.stat().st_size
+        except OSError:
+            self.pos = 0
+        self._rest = b""
+
+    def poll(self) -> list[dict[str, Any]]:
+        try:
+            size = self.path.stat().st_size
+        except OSError:
+            return []
+        if size < self.pos:  # log rotated / cleared
+            self.pos, self._rest = 0, b""
+        if size == self.pos:
+            return []
+        with self.path.open("rb") as f:
+            f.seek(self.pos)
+            data = f.read(min(size - self.pos, 4_000_000))
+        self.pos += len(data)
+        data = self._rest + data
+        cut = data.rfind(b"\n")
+        if cut < 0:
+            self._rest = data
+            return []
+        self._rest = data[cut + 1 :]
+        text = data[: cut + 1].decode("utf-8", errors="replace")
+        out = []
+        for m in _LEVEL.finditer(text):
+            cls = m.group("cls").strip()
+            out.append(
+                {
+                    "character": m.group("name").strip(),
+                    "class_raw": cls,
+                    "class_en": ZH_CLASS.get(cls, cls),
+                    "level": int(m.group("lvl")),
+                }
+            )
+        return out

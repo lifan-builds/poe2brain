@@ -99,6 +99,36 @@ textarea{width:100%;min-height:80px}
 .gone{opacity:.5}
 .gear{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;font-size:12px;align-items:center}
 .wgrid{display:grid;grid-template-columns:1fr 80px;gap:4px 8px;align-items:center}
+/* build guide */
+#guide .ghd{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:13px}
+#guide .gcols{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:12px}
+@media (max-width:1200px){#guide .gcols{grid-template-columns:1fr}}
+#guide .col{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-width:0}
+#guide .col h3{margin:0 0 6px;display:flex;justify-content:space-between;gap:6px;align-items:center}
+.nextcard{border:2px solid var(--accent);border-radius:8px;padding:8px 10px;background:linear-gradient(#2a2216,#17130d);margin-bottom:8px;box-shadow:0 0 12px rgba(201,164,92,.25)}
+.nextcard .lbl{font-size:11px;color:var(--accent);letter-spacing:.05em}
+.nextcard .nm{font-size:18px;font-weight:700;color:#f3d892}
+.nextcard .st{font-size:12px;color:#b9ad97}
+.kind{font-size:11px;padding:0 6px;border-radius:9px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.kind.notable{color:#e8c66b;border-color:#6b5a2e}.kind.keystone{color:#ff9f6b;border-color:#7a4a2e}.kind.jewel{color:#7fd1c4;border-color:#2e6b63}.kind.small{color:#9c9080}
+.goal{border-top:1px solid #2a251f;padding:5px 0;font-size:13px}
+.goal .pth{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}
+.goal .pth span{font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--muted)}
+.goal .pth span.first{border-color:var(--accent);color:var(--accent)}
+.goal .pth span.tgt{color:#e8c66b}
+.prog{height:6px;background:#2b261f;border-radius:3px;overflow:hidden;margin:4px 0 8px}.prog i{display:block;height:100%;background:var(--accent)}
+.gemgrp{border-top:1px solid #2a251f;padding:5px 0}
+.gemgrp .gl{font-size:12px;color:var(--muted)}
+.gem{display:inline-flex;gap:4px;align-items:center;font-size:12px;border-radius:4px;padding:1px 6px;margin:2px 3px 0 0;border:1px solid var(--line)}
+.gem.have{color:var(--muted);opacity:.65}.gem.missing{color:var(--gem);border-color:#1b6a65}.gem.upgrade{color:var(--warn);border-color:#6b5a2e}
+.gem.missing.now{background:#10332f;box-shadow:0 0 0 1px var(--gem) inset;color:#7ff0e4;font-weight:600}
+.gem small{color:var(--muted);font-weight:400}
+.gslot{display:grid;grid-template-columns:52px 1fr auto;gap:6px;align-items:center;border-top:1px solid #2a251f;padding:4px 0;font-size:12px}
+.gslot .tg{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gslot .cu{color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{font-size:11px;border-radius:9px;padding:0 6px;white-space:nowrap}.badge.ok{background:#1f3a20;color:var(--good)}.badge.need{background:#3d2a14;color:var(--warn)}
+#lvlBanner{border:2px solid var(--good);background:linear-gradient(#183018,#101a10);border-radius:8px;padding:8px 12px;margin-bottom:8px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#lvlBanner .big{font-size:20px;font-weight:800;color:#a8f0a8}
 kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0a08;font-size:12px}
 </style>
 </head>
@@ -135,6 +165,13 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 </div>
 <div id="gearbar"></div>
 <main>
+  <section class="wide" id="guide">
+    <h2><span>流派導引 <span class="muted" style="font-size:12px" id="guideWho"></span></span>
+      <span class="row"><span class="help" id="charRefresh"></span><button class="sm" id="btnGuideRefresh">重新計算</button><button class="sm primary" id="btnGuideSet">設定目標流派</button></span></h2>
+    <div id="lvlBanner" hidden></div>
+    <div id="guideBody"><div class="empty">還沒設定目標流派。按右上「設定目標流派」，貼上攻略的 PoB2 碼或連結（B站、Mobalytics、poe.ninja、pobb.in、Maxroll 都可以），<br>這裡就會標出你下一個該點的天賦、該裝的寶石，還有還沒到手的裝備。</div></div>
+  </section>
+
   <section>
     <h2>物品 <span class="muted" style="font-size:12px" id="hk"></span></h2>
     <div id="item"><div class="empty">尚未讀取物品。<br>遊戲中滑鼠指著物品按熱鍵，或按右上「貼上物品」。</div></div>
@@ -191,6 +228,17 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <div class="row" style="justify-content:flex-end;margin-top:8px"><button onclick="dlgNewChar.close()">取消</button><button class="primary" id="btnNcGo">開始</button></div>
 </dialog>
 
+<dialog id="dlgGuide">
+  <h2>設定目標流派</h2>
+  <p class="help">貼上你想練的攻略：PoB2 分享碼（eN…），或 pobb.in、poe.ninja 角色頁、Mobalytics 攻略頁、Maxroll planner 連結。B站影片通常在簡介或置頂留言附 PoB 碼或 pobb.in 連結。</p>
+  <p class="help">攻略有好幾組天賦樹（例如「Lv 30」「劇情完」「終局」）時，會自動挑你還沒點完的最早那組；也可以在導引上方手動切換。</p>
+  <label>名稱（可不填）</label><input id="guideName" placeholder="例如：B站 武聖冰霜連擊開荒">
+  <label>PoB2 碼或連結</label>
+  <textarea id="guideSrc" placeholder="eNrt... 或 https://pobb.in/... 或 https://mobalytics.gg/poe-2/builds/..."></textarea>
+  <p class="help" id="guideErr" style="color:var(--bad)"></p>
+  <div class="row" style="justify-content:space-between;margin-top:8px"><button id="btnGuideClear">清除目標流派</button><span class="row"><button onclick="dlgGuide.close()">取消</button><button class="primary" id="btnGuideGo">設定</button></span></div>
+</dialog>
+
 <dialog id="dlgExport">
   <h2>PoB2 分享碼</h2>
   <p class="help">已複製到剪貼簿。可以貼到 PoB2（Import/Export Build → Import）、PoeCharm，或分享給別人。</p>
@@ -237,6 +285,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <p class="help" id="travelHelp"></p>
   <label>遊戲資料夾或 Client.txt 路徑（自動讀職業和等級用；留空＝自動找）</label>
   <input id="sLog" placeholder="例如 C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2">
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sAutoChar" style="width:auto"> 升級時自動重新讀取台服角色（從 poe2db，最快每 2 分鐘一次），流派導引跟著更新</label>
   <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sAutoUpd" style="width:auto"> 有新版時自動更新並重開（約每 10 分鐘檢查）</label>
   <div class="row"><button id="btnUpdCheck">立刻檢查更新</button><span class="help" id="updInfo"></span></div>
   <label>POESESSID（只存在這台電腦）</label>
@@ -876,7 +925,7 @@ $('#btnBuildGo').onclick = async () => {
   finally { b.disabled = false; b.textContent = '匯入'; }
 };
 function afterImport(r, msg) {
-  S = r; renderHeader(); fillChar(); renderBuild(); CMP_USER = false; fillCmp(); renderList(); renderGear();
+  S = r; if (typeof loadGuide === 'function') loadGuide(); renderHeader(); fillChar(); renderBuild(); CMP_USER = false; fillCmp(); renderList(); renderGear();
   toast(msg, 'ok', 6000);
 }
 $('#btnTwChar').onclick = async () => {
@@ -921,7 +970,7 @@ function openSettings() {
   $('#sHotkey').value = s.hotkey; $('#sSweep').value = s.sweep_hotkey || '<f3>';
   $('#sweepHelp').innerHTML = `已記住 ${(S.slot_positions || []).length}/10 格的位置。位置是用一般熱鍵逐格讀裝備時記下的（要勾「讀到裝備自動放入」）；換解析度或視窗位置後，逐格重讀一次就會更新。 <button class="sm" id="btnClearPos">清除位置</button>`;
   $('#btnClearPos').onclick = async () => { await api('/api/gear/positions/clear', {method: 'POST'}); S.slot_positions = []; toast('已清除裝備格位置', 'ok'); dlgSettings.close(); renderGear(); }; $('#sMouse').value = s.alt_click ? 'alt_left' : (s.mouse_trigger || 'none');
-  $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode; $('#sLog').value = s.client_log || ''; $('#sAutoUpd').checked = s.auto_update !== false;
+  $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode; $('#sLog').value = s.client_log || ''; $('#sAutoUpd').checked = s.auto_update !== false; $('#sAutoChar').checked = s.auto_char_refresh !== false;
   $('#sUA').value = s.user_agent; $('#sSound').checked = s.notify_sound; $('#sSid').value = '';
   $('#sDiv').value = s.divine_in_exalted || 0;
   $('#wGrid').innerHTML = Object.entries(S.weights).map(([k, v]) => `<span>${esc(S.stat_labels[k] || k)}</span><input type="number" step="any" data-w="${k}" value="${v}">`).join('');
@@ -962,7 +1011,7 @@ $('#btnSettingsSave').onclick = async () => {
     const r = await api('/api/settings', {method: 'POST', body: {
       server: $('#sServer').value, league: $('#sLeague').value, hotkey: $('#sHotkey').value.trim() || '<f2>', sweep_hotkey: $('#sSweep').value.trim() || '<f3>',
       mouse_trigger: $('#sMouse').value, alt_click: false,
-      copy_keys: $('#sCopy').value, roll_tolerance: Number($('#sTol').value), travel_mode: $('#sTravel').value, client_log: $('#sLog').value.trim(), auto_update: $('#sAutoUpd').checked,
+      copy_keys: $('#sCopy').value, roll_tolerance: Number($('#sTol').value), travel_mode: $('#sTravel').value, client_log: $('#sLog').value.trim(), auto_update: $('#sAutoUpd').checked, auto_char_refresh: $('#sAutoChar').checked,
       user_agent: $('#sUA').value.trim(), notify_sound: $('#sSound').checked,
       divine_in_exalted: Number($('#sDiv').value) || 0,
       weights: Object.fromEntries([...document.querySelectorAll('[data-w]')].map(i => [i.dataset.w, Number(i.value) || 0]))}});
@@ -993,6 +1042,7 @@ es.addEventListener('gear', e => {
   const d = JSON.parse(e.data); S.gear = d.gear; if (d.build) S.build = d.build;
   renderBuild(); fillCmp(); renderList();
   const L = S.slot_labels, n = x => x.map(sl => L[sl] || sl).join('、');
+  loadGuide();
   toast(`一鍵讀全身：讀到 ${d.read.length} 格` + (d.build && d.build.mode ? '，已交給 PoB2 計算' : ''), 'ok', 5000);
   if (d.missing.length) toast(`這些格子沒讀到（可能沒裝東西或裝備欄沒開）：${n(d.missing)}`, 'warn', 7000);
   if (d.mismatch.length) toast(`這些格子讀到的不是對應的裝備，位置可能變了，請逐格重讀一次：${n(d.mismatch)}`, 'warn', 9000);
@@ -1017,10 +1067,146 @@ $('#btnUpdCheck').onclick = async () => {
   } catch (e) { $('#updInfo').textContent = e.message; }
   finally { b.disabled = false; }
 };
-es.addEventListener('build', async e => { const d = JSON.parse(e.data); await loadState(); renderGear(); toast(d.message, 'ok', 6000); });
+es.addEventListener('build', async e => { const d = JSON.parse(e.data); await loadState(); renderGear(); loadGuide(); toast(d.message, 'ok', 6000); });
 es.addEventListener('login', async e => { const d = JSON.parse(e.data); if (d.message) toast(d.message, 'ok'); await loadState(); });
 es.addEventListener('wish_hit', e => onHit(JSON.parse(e.data)));
 es.addEventListener('watch_status', e => { const d = JSON.parse(e.data); (S.watch_status ||= {})[d.id] = d; renderWishlist(); });
+/* ---------------- build guide ---------------- */
+let GUIDE = null;
+const KIND = {notable: '核心天賦', keystone: '關鍵天賦', jewel: '珠寶插槽', small: '小天賦', unknown: '?'};
+const nodeName = n => n ? (n.zh || n.name) : '';
+function nodeTitle(n) { return n ? [n.zh && n.zh !== n.name ? n.name : '', ...(n.stats || [])].filter(Boolean).join('\n') : ''; }
+function gemChip(g, nowSet) {
+  const now = g.state === 'missing' && g.usable;
+  const lv = g.required_level ? `<small>Lv${g.required_level}</small>` : '';
+  const tip = [g.name, g.uncut_tier ? `用第 ${g.uncut_tier} 階未切割${g.support ? '輔助' : '技能'}寶石切出（需人物 Lv${g.required_level}）` : '', g.state === 'have' ? '已經有了' : g.state === 'upgrade' ? '你有同系列的寶石，攻略用這個階級' : (g.usable ? '現在等級就能用' : `要等到 Lv${g.required_level}`)].filter(Boolean).join('\n');
+  return `<span class="gem ${g.state} ${now ? 'now' : ''}" title="${esc(tip)}">${g.support ? '' : '◆ '}${esc(g.zh || g.name)} ${lv}</span>`;
+}
+async function copyText(t) { try { await navigator.clipboard.writeText(t); toast(`已複製「${t}」，在遊戲天賦樹按 Ctrl+F 貼上就會亮起來`, 'ok', 4000); } catch { toast(t, 'ok'); } }
+function renderGuide() {
+  const g = GUIDE, body = $('#guideBody');
+  renderCharRefresh();
+  if (!g || !g.has_target) { $('#guideWho').textContent = ''; return; }
+  const t = g.target || {}, c = g.current || {};
+  $('#guideWho').textContent = `${g.name ? g.name + '・' : ''}${t.zh_ascendancy || ZH_CLASS[t.ascendancy] || t.ascendancy || t.class_name || ''}${c.level ? `　你現在 Lv${c.level}` : ''}`;
+  const p = g.passives || {}, gm = g.gems || {}, gear = g.gear || [];
+  // --- passives
+  let ph = '';
+  if (p.error) ph = `<div class="empty">${esc(p.error)}</div>`;
+  else {
+    const stages = (p.stages || []).length > 1 ? `<select id="gStage" title="攻略的天賦樹階段"><option value="auto">自動（${esc((p.stages[p.stage] || {}).title)}）</option>${p.stages.map(s => `<option value="${s.index}" ${GUIDE_STAGE === s.index ? 'selected' : ''}>${esc(s.title)}（${s.count} 點）</option>`).join('')}</select>` : '';
+    const pct = p.want_count ? Math.round(100 * (p.want_count - p.missing_count - (p.asc_missing_count || 0)) / p.want_count) : 0;
+    const nx = p.next, goal = (p.goals || [])[0];
+    const nextCard = nx ? `<div class="nextcard"><div class="lbl">下一點天賦</div>
+        <div class="row" style="justify-content:space-between"><span class="nm">${esc(nodeName(nx))}</span><span class="kind ${nx.kind}">${KIND[nx.kind] || ''}</span></div>
+        ${(nx.stats || []).length ? `<div class="st">${nx.stats.map(esc).join('<br>')}</div>` : ''}
+        ${goal && goal.id !== nx.id ? `<div class="st" style="margin-top:4px">通往 <b style="color:#e8c66b">${esc(nodeName(goal))}</b>（還要 ${goal.steps} 點）</div>` : ''}
+        <div class="row" style="margin-top:6px"><button class="sm" data-copy="${esc(goal && goal.zh ? goal.zh : nodeName(nx))}" title="複製名稱，到遊戲天賦樹按 Ctrl+F 貼上，該天賦會亮起來">複製名稱去遊戲搜尋</button></div></div>`
+      : (p.no_current ? '<div class="empty">還沒有你的天賦資料：按上方「讀取台服角色」。</div>' : (p.missing_count ? '' : '<div class="nextcard"><div class="nm">這一階段的天賦都點完了</div></div>'));
+    const goals = (p.goals || []).map((go, i) => `<div class="goal"><div class="row" style="justify-content:space-between"><span><b style="${i ? '' : 'color:var(--accent)'}">${esc(nodeName(go))}</b> <span class="kind ${go.kind}">${KIND[go.kind] || ''}</span></span><span class="muted">${go.steps} 點</span></div>
+        <div class="pth">${go.path.map((n, j) => `<span class="${j === 0 ? 'first' : ''} ${j === go.path.length - 1 ? 'tgt' : ''}" title="${esc(nodeTitle(n))}">${esc(n.kind === 'small' ? (n.stats[0] || '小天賦') : nodeName(n))}</span>`).join('')}</div></div>`).join('');
+    const asc = (p.ascendancy || []).length ? `<h3 style="margin-top:8px">昇華（還差 ${p.asc_missing_count} 點）</h3>` + p.ascendancy.map((a, i) => `<div class="goal" title="${esc(nodeTitle(a))}"><b style="${i ? '' : 'color:var(--accent)'}">${esc(nodeName(a))}</b> <span class="muted">${a.steps != null ? a.steps + ' 點' : ''}</span></div>`).join('') : '';
+    const extra = p.extra_count ? `<div class="help" style="margin-top:6px" title="${esc((p.extra || []).map(nodeName).join('、'))}">你有 ${p.extra_count} 點不在這組天賦樹裡（滑過看清單；之後可考慮洗點）</div>` : '';
+    const unr = (p.unreachable || []).length ? `<div class="help">有 ${p.unreachable.length} 個目標連不到（可能是攻略的版本跟天賦樹資料不同）</div>` : '';
+    ph = `<div class="row" style="justify-content:space-between;font-size:12px"><span>已點 ${p.want_count - p.missing_count - (p.asc_missing_count || 0)} / ${p.want_count}，還差 ${p.missing_count} 點</span>${stages}</div><div class="prog"><i style="width:${pct}%"></i></div>${nextCard}${goals}${asc}${extra}${unr}`;
+  }
+  // --- gems
+  let gh = '';
+  if (gm.error) gh = `<div class="empty">${esc(gm.error)}</div>`;
+  else {
+    const sets = (gm.skill_sets || []).length > 1 ? `<select id="gSkillSet">${gm.skill_sets.map(s => `<option value="${s.index}" ${s.index === gm.skill_set ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}</select>` : '';
+    const now = (gm.now || []).length ? `<div class="nextcard"><div class="lbl">現在可以裝的寶石（${gm.now.length}）</div><div>${gm.now.slice(0, 10).map(x => gemChip(x)).join('')}</div></div>` : `<div class="help" style="margin-bottom:6px">${c.has_gems ? '目前等級能用的寶石都裝了。' : '還沒有你的寶石資料：按上方「讀取台服角色」。'}</div>`;
+    const later = gm.next_level ? `<div class="help">下一個寶石在 <b>Lv${gm.next_level}</b>：${(gm.later || []).filter(x => x.required_level === gm.next_level).map(x => esc(x.zh || x.name)).join('、')}</div>` : '';
+    const open = (gm.groups || []).filter(grp => grp.main || grp.missing), done = (gm.groups || []).filter(grp => !grp.main && !grp.missing);
+    const groups = open.map(grp => `<div class="gemgrp"><div class="gl">${grp.main ? '<b style="color:var(--accent)">主技能</b> ' : ''}${esc(grp.label || '')}${grp.missing ? ` · 缺 ${grp.missing}` : ' · ✓ 齊了'}</div>${grp.gems.map(x => gemChip(x)).join('')}</div>`).join('')
+      + (done.length ? `<div class="gemgrp"><div class="gl">已經齊了（${done.length} 組）：${done.map(grp => esc(grp.label || '?')).join('、')}</div></div>` : '');
+    gh = `<div class="row" style="justify-content:flex-end">${sets}</div>${now}${later}${groups}`;
+  }
+  // --- gear
+  const need = gear.filter(x => x.state !== 'have');
+  const wanted = new Set((S.wishlist || []).map(e => e.guide_slot).filter(Boolean));
+  const gearH = gear.map(x => {
+    const tg = x.target, rc = (tg.rarity || '').toLowerCase();
+    const label = tg.rarity === 'UNIQUE' ? (tg.zh_name || tg.name) : `稀有 ${tg.zh_base || tg.base}`;
+    return `<div class="gslot"><span class="muted">${esc(S.slot_labels[x.slot] || x.slot)}</span>
+      <span style="min-width:0"><div class="tg c-${rc}" title="${esc(tg.name + ' / ' + tg.base)}">${esc(label)}</div><div class="cu">現在：${esc(x.current.name || '（沒讀到）')}</div></span>
+      <span class="row" style="gap:4px">${x.state === 'have' ? '<span class="badge ok">✓ 已有</span>' : '<span class="badge need">缺</span>'}
+        <button class="sm" data-gview="${x.slot}" title="在左邊物品面板打開攻略這件，可調條件搜尋，並跟你目前這格比較">看</button>
+        ${x.state !== 'have' ? `<button class="sm" data-gwant="${x.slot}" ${wanted.has(x.slot) ? 'disabled' : ''} title="加入想買清單，有人上架就通知">${wanted.has(x.slot) ? '通知中' : '通知我'}</button>` : ''}</span></div>`;
+  }).join('');
+  const gearHead = need.length ? `<button class="sm go" id="btnWantAll" title="把缺的裝備全部加入想買清單（稀有裝：同部位、攻略詞綴至少六成、數值八成以上）">缺的 ${need.length} 件全部通知我</button>` : '';
+  body.innerHTML = `<div class="gcols">
+    <div class="col"><h3>天賦</h3>${ph}</div>
+    <div class="col"><h3>寶石</h3>${gh}</div>
+    <div class="col"><h3>裝備 ${gearHead}</h3>${gearH || '<div class="empty">攻略沒有裝備資料</div>'}</div></div>`;
+  body.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy));
+  const gs = $('#gStage'); if (gs) gs.onchange = () => guideChoose({stage: gs.value === 'auto' ? 'auto' : Number(gs.value)});
+  const gk = $('#gSkillSet'); if (gk) gk.onchange = () => guideChoose({skill_set: Number(gk.value)});
+  body.querySelectorAll('[data-gview]').forEach(b => b.onclick = async () => {
+    try {
+      const it = await api('/api/guide/item?slot=' + encodeURIComponent(b.dataset.gview));
+      it._slot = b.dataset.gview; renderItem(it);
+      if (S.gear && S.gear[it._slot]) { $('#cmpWith').value = 'gear:' + it._slot; CMP_USER = true; }
+      if (VIEW === 'results') { LAST = null; $('#results').innerHTML = '<div class="empty">這是攻略的裝備。調整條件後按「搜尋」，結果會跟你目前這格比較。</div>'; }
+      $('#item').scrollIntoView({behavior: 'smooth', block: 'start'});
+    } catch (e) { toast(e.message, 'warn'); }
+  });
+  body.querySelectorAll('[data-gwant]').forEach(b => b.onclick = () => guideWant([b.dataset.gwant]));
+  const wa = $('#btnWantAll'); if (wa) wa.onclick = () => guideWant('missing');
+}
+let GUIDE_STAGE = null;
+async function guideChoose(body) {
+  if ('stage' in body) GUIDE_STAGE = body.stage === 'auto' ? null : body.stage;
+  try { GUIDE = await api('/api/guide/choose', {method: 'POST', body}); renderGuide(); } catch (e) { toast(e.message, 'warn'); }
+}
+async function guideWant(slots) {
+  try {
+    const r = await api('/api/guide/want', {method: 'POST', body: slots === 'missing' ? {missing: true} : {slots}});
+    S.wishlist = r.wishlist; renderWishlist(); renderGuide();
+    if (r.added.length) toast(`已加入想買清單 ${r.added.length} 件，有人上架會通知（${r.added[0].mode === 'live' ? '即時' : '每 3 分鐘檢查'}）`, 'ok', 6000);
+    else if (!r.errors.length) toast('這些都已經在想買清單裡了', 'ok');
+    r.errors.forEach(x => toast(x, 'warn', 7000));
+    if (Notification.permission === 'default') Notification.requestPermission();
+  } catch (e) { toast(e.message, 'warn'); }
+}
+async function loadGuide() { try { GUIDE = await api('/api/guide'); } catch (e) { GUIDE = {has_target: false}; toast(e.message, 'warn'); } renderGuide(); }
+function renderCharRefresh() {
+  const r = S && S.char_refresh, live = S && S.char_live;
+  const lv = live && live.level ? `遊戲記錄：${esc(live.character)} Lv${live.level}` : '';
+  let st = '';
+  if (r && r.state === 'running') st = '正在重新讀取角色…';
+  else if (r && r.state === 'ok') st = `角色已自動更新 ${new Date(r.at * 1000).toLocaleTimeString()}${r.updated ? `（poe2db ${esc(r.updated)}）` : ''}`;
+  else if (r && r.state === 'failed') st = `<span style="color:var(--warn)" title="${esc(r.error || '')}">自動讀取角色失敗</span>`;
+  $('#charRefresh').innerHTML = [lv, st].filter(Boolean).join('　');
+}
+$('#btnGuideSet').onclick = () => { $('#guideErr').textContent = ''; $('#guideName').value = (GUIDE && GUIDE.name) || ''; $('#guideSrc').value = ''; dlgGuide.showModal(); };
+$('#btnGuideRefresh').onclick = loadGuide;
+$('#btnGuideGo').onclick = async () => {
+  const b = $('#btnGuideGo'); b.disabled = true; b.textContent = '讀取中…'; $('#guideErr').textContent = '';
+  try { GUIDE = await api('/api/guide/target', {method: 'POST', body: {source: $('#guideSrc').value, name: $('#guideName').value}}); GUIDE_STAGE = null; dlgGuide.close(); renderGuide(); toast('目標流派已設定', 'ok'); }
+  catch (e) { $('#guideErr').textContent = e.message; }
+  finally { b.disabled = false; b.textContent = '設定'; }
+};
+$('#btnGuideClear').onclick = async () => { GUIDE = await api('/api/guide/target', {method: 'POST', body: {clear: true}}); dlgGuide.close(); renderGuide(); $('#guideBody').innerHTML = '<div class="empty">已清除目標流派。</div>'; };
+function showLevelUp(d) {
+  const t = d.tips || {}, b = $('#lvlBanner');
+  const node = t.next_node ? `天賦點：<b>${esc(nodeName(t.next_node))}</b>${t.goal && t.goal.id !== t.next_node.id ? `（往 ${esc(nodeName(t.goal))}）` : ''}` : '';
+  const gems = (t.gems_unlocked || []).length ? `新寶石可以用了：${t.gems_unlocked.map(x => `<b style="color:#7ff0e4">${esc(x.zh || x.name)}</b>`).join('、')}` : (t.gems_now ? `還有 ${t.gems_now} 顆寶石可以裝` : '');
+  b.innerHTML = `<span class="big">升到 Lv${d.level}！</span><span>${[node, gems].filter(Boolean).join('　·　') || '（設定目標流派後，這裡會告訴你這一級要點什麼、裝什麼）'}</span><span style="flex:1"></span><button class="sm" onclick="this.parentElement.hidden=true">知道了</button>`;
+  b.hidden = false; beep();
+  if (Notification.permission === 'granted') new Notification(`升到 Lv${d.level}`, {body: [t.next_node ? '天賦：' + nodeName(t.next_node) : '', (t.gems_unlocked || []).length ? '寶石：' + t.gems_unlocked.map(x => x.zh || x.name).join('、') : ''].filter(Boolean).join('\n') || '流派導引已更新'});
+}
+es.addEventListener('level_up', e => {
+  const d = JSON.parse(e.data); S.char_live = {character: d.character, class_en: d.class_en, level: d.level};
+  if (d.guide) GUIDE = d.guide;
+  renderGuide(); showLevelUp(d);
+});
+es.addEventListener('char_refresh', async e => {
+  const d = JSON.parse(e.data); S.char_refresh = d;
+  if (d.state === 'ok') { await loadState(); if (d.guide) GUIDE = d.guide; renderGuide(); }
+  else renderCharRefresh();
+});
+loadGuide();
 loadState();
 setInterval(refreshRate, 5000);
 </script>

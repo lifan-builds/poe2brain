@@ -21,6 +21,7 @@ from aiohttp import web
 
 from poe2brain.buyer import settings as st
 from poe2brain.buyer.build import BuildLink, BuildUnavailable, pob_text_for
+from poe2brain.buyer.guide import Guide, level_tips
 from poe2brain.buyer.item_view import (
     SLOT_LABELS,
     NotAnItem,
@@ -83,6 +84,13 @@ class App:
         self.updating = False
         self.positions = SlotPositions()
         self.last_pos: tuple[int, int] | None = None
+        self.guide = Guide()
+        self.guide_plan: dict[str, Any] | None = None
+        # Character/level as the game log last reported it.
+        self.char_live: dict[str, Any] = {}
+        self.char_refresh: dict[str, Any] = {}
+        self._refresh_task: asyncio.Task[None] | None = None
+        self._last_refresh = 0.0
 
     # --- events -------------------------------------------------------------
     async def emit(self, kind: str, data: dict[str, Any]) -> None:
@@ -181,6 +189,9 @@ class App:
             "bookmark_ids": [b["id"] for b in self.bookmarks.items],
             "build": self.build.info,
             "slot_positions": sorted(self.positions.pos),
+            "char_live": self.char_live,
+            "char_refresh": self.char_refresh,
+            "guide": self.guide_plan,
         }
 
     def price_rates(self) -> dict[str, float]:
@@ -369,6 +380,144 @@ class App:
                 "notice",
                 {"level": "warn", "message": res.get("error") or "登入視窗沒有回傳登入資料"},
             )
+
+    # --- build guide ------------------------------------------------------------
+    async def current_xml(self) -> str | None:
+        """The player's build as PoB2 XML: straight from its share code when there is one
+        (tree and gems don't change when gear is swapped), else exported from PoB2."""
+        from poe2brain.buyer.guide import to_xml
+
+        src = str(self.build.info.get("source") or "")
+        if src and not src.lower().startswith(("http://", "https://")):
+            try:
+                return to_xml(src)
+            except Exception:  # noqa: BLE001
+                _LOG.debug("current build code unreadable", exc_info=True)
+        if self.build.info.get("mode"):
+            try:
+                return await self.build.export_xml(self.gear.slots)
+            except Exception:  # noqa: BLE001
+                _LOG.debug("export xml failed", exc_info=True)
+        return None
+
+    async def compute_guide(self) -> dict[str, Any]:
+        if not self.guide.has_target:
+            self.guide_plan = {"has_target": False}
+            return self.guide_plan
+        xml = await self.current_xml()
+        lvl = int(self.char_live.get("level") or 0)
+        self.guide_plan = await asyncio.get_running_loop().run_in_executor(
+            None, self.guide.plan, xml, self.gear.slots, lvl
+        )
+        return self.guide_plan
+
+    async def set_guide_target(self, source: str, name: str = "") -> dict[str, Any]:
+        from poe2brain.buyer.guide import to_xml
+
+        source = source.strip()
+        if not source:
+            raise ValueError("請貼上攻略的 PoB2 分享碼或連結")
+        if poe2db.is_poe2db(source):
+            got = await poe2db.fetch_code(source)
+            if not got.get("code"):
+                raise ValueError(got.get("error") or "poe2db 頁面沒有 PoB2 碼")
+            xml = to_xml(got["code"])
+        elif source.lower().startswith(("http://", "https://")):
+            xml = await self.build.source_xml(source)
+        else:
+            xml = to_xml(source)
+        await asyncio.get_running_loop().run_in_executor(
+            None, self.guide.set_target, xml, source, name
+        )
+        return await self.compute_guide()
+
+    async def log_watch(self) -> None:
+        """Follow Client.txt: level-ups refresh the guide (and the character)."""
+        from poe2brain.buyer.client_log import LogTail, detect, find_client_log
+
+        loop = asyncio.get_running_loop()
+        tail: LogTail | None = None
+        try:
+            last = await loop.run_in_executor(None, detect, self.settings.client_log)
+            if last.get("found"):
+                self.char_live = {k: last[k] for k in ("character", "class_en", "level")}
+        except Exception:  # noqa: BLE001
+            _LOG.debug("initial log read failed", exc_info=True)
+        while True:
+            try:
+                if tail is None:
+                    p = find_client_log(self.settings.client_log)
+                    if p is not None:
+                        tail = LogTail(p)
+                if tail is not None:
+                    for ev in await loop.run_in_executor(None, tail.poll):
+                        await self.on_level_up(ev)
+            except Exception:  # noqa: BLE001
+                _LOG.exception("log watch failed")
+            await asyncio.sleep(2 if tail else 60)
+
+    async def on_level_up(self, ev: dict[str, Any]) -> None:
+        same = self.char_live.get("character") == ev["character"]
+        old = int(self.char_live.get("level") or 0) if same else ev["level"] - 1
+        self.char_live = {k: ev[k] for k in ("character", "class_en", "level")}
+        data: dict[str, Any] = {**ev, "old_level": old}
+        if self.guide.has_target:
+            try:
+                plan = await self.compute_guide()
+                data["tips"] = level_tips(plan, old, ev["level"])
+                data["guide"] = plan
+            except Exception:  # noqa: BLE001
+                _LOG.exception("guide after level-up failed")
+        await self.emit("level_up", data)
+        if self.settings.auto_char_refresh and self.settings.server == "tw":
+            self.schedule_char_refresh(ev["character"])
+
+    def schedule_char_refresh(self, name: str, delay: float = 15) -> None:
+        if self._refresh_task and not self._refresh_task.done():
+            return  # one already waiting; it reads the newest state anyway
+        self._refresh_task = asyncio.create_task(self._refresh_char(name, delay))
+
+    async def _refresh_char(self, name: str, delay: float) -> None:
+        # Level-ups come in bursts; read the character at most every 2 minutes.
+        await asyncio.sleep(max(delay, 120 - (time.time() - self._last_refresh)))
+        if self.build_busy():
+            return
+        self._last_refresh = time.time()
+        self.char_refresh = {"state": "running", "name": name, "at": time.time()}
+        try:
+            got = await poe2db.fetch_code(name)
+            if not got.get("code"):
+                self.char_refresh = {
+                    "state": "failed",
+                    "name": name,
+                    "at": time.time(),
+                    "error": got.get("error") or "poe2db 沒有這個角色的 PoB2 碼",
+                }
+                await self.emit("char_refresh", self.char_refresh)
+                return
+            res = await self.build.import_build(got["code"])
+            self.apply_import(res)
+            self.char_refresh = {
+                "state": "ok",
+                "name": name,
+                "at": time.time(),
+                "updated": got.get("updated"),
+                "level": res.get("level"),
+            }
+            if self.guide.has_target:
+                await self.compute_guide()
+            await self.emit(
+                "char_refresh", {**self.char_refresh, "guide": self.guide_plan, **self.state()}
+            )
+        except Exception as exc:  # noqa: BLE001
+            _LOG.exception("character refresh failed")
+            self.char_refresh = {
+                "state": "failed",
+                "name": name,
+                "at": time.time(),
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+            await self.emit("char_refresh", self.char_refresh)
 
     async def load_rates(self) -> None:
         """Best effort: exalted value of common currencies from poe2brain's economy feed."""
@@ -692,6 +841,152 @@ async def post_build_tw_char(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "name": name, **res, **app.state()})
 
 
+@routes.get("/api/guide")
+async def get_guide(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    try:
+        return web.json_response(await app.compute_guide())
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("guide failed")
+        return web.json_response({"error": f"流派導引計算失敗：{exc}"}, status=500)
+
+
+@routes.post("/api/guide/target")
+async def post_guide_target(request: web.Request) -> web.Response:
+    """Set the build to follow (a guide's PoB2 code or link)."""
+    app: App = request.app["app"]
+    body = await request.json()
+    if body.get("clear"):
+        app.guide.clear()
+        return web.json_response(await app.compute_guide())
+    try:
+        plan = await app.set_guide_target(
+            str(body.get("source") or ""), str(body.get("name") or "")
+        )
+    except (BuildUnavailable, ValueError) as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("guide target failed")
+        return web.json_response({"error": f"讀取攻略失敗：{exc}"}, status=500)
+    return web.json_response(plan)
+
+
+@routes.post("/api/guide/choose")
+async def post_guide_choose(request: web.Request) -> web.Response:
+    """Pick the guide stage (passive tree) or skill set; "auto" = follow progress."""
+    app: App = request.app["app"]
+    body = await request.json()
+    app.guide.choose(stage=body.get("stage", "keep"), skill_set=body.get("skill_set", "keep"))
+    return web.json_response(await app.compute_guide())
+
+
+def _guide_item(app: App, slot: str) -> dict[str, Any]:
+    from poe2brain.buyer.build import pob_raw_to_clipboard
+
+    raw = app.guide.target_item_raw(slot)
+    if not raw:
+        raise ValueError("攻略在這格沒有裝備")
+    last: Exception | None = None
+    for candidate in (pob_raw_to_clipboard(raw), raw):
+        try:
+            summary = with_pob_text(parse_item(candidate), app.settings.roll_tolerance)
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning("guide item %s: %s", slot, exc, exc_info=True)
+            last = exc
+            continue
+        summary["pob_text"] = raw
+        if app.settings.server == "tw":
+            summary = localize_names(summary)
+        return summary
+    raise ValueError(f"讀不出攻略這格的裝備（{last}）")
+
+
+def _want_query(it: dict[str, Any], opts: dict[str, Any]) -> dict[str, Any]:
+    """Search for a guide item. Uniques: by name. Rares: same base class, and "at least
+    60% of the guide's mods at 80% of its rolls" — an exact copy is almost never listed."""
+    import math
+
+    rows = [dict(r) for r in it.get("rows") or []]
+    if (it.get("rarity") or "").lower() == "unique":
+        for r in rows:
+            r["checked"] = False  # the name is enough; rolls are up to the buyer
+        return build_query(it["base_query"], rows, opts)
+    filters = []
+    for r in rows:
+        stat = r.get("stat") or {}
+        if not r.get("checked") or not stat.get("trade_ids") or stat.get("trade_inverted"):
+            continue
+        r["checked"] = False
+        f: dict[str, Any] = {"id": stat["trade_ids"][0]}
+        v = stat.get("value")
+        if stat.get("option_value") is not None:
+            f["option"] = stat["option_value"]
+        elif isinstance(v, (int, float)) and v > 0 and stat.get("better", 1) != -1:
+            f["min"] = round(v * 0.8, 2) if stat.get("is_decimal") else math.floor(v * 0.8)
+        filters.append(f)
+    groups = []
+    if filters:
+        need = max(1, math.ceil(len(filters) * 0.6))
+        groups.append({"type": "count", "min": need, "filters": filters})
+    opts = {**opts, "use_base_type": False}  # any base of the same item class
+    return build_query(it["base_query"], rows, opts, groups)
+
+
+@routes.get("/api/guide/item")
+async def get_guide_item(request: web.Request) -> web.Response:
+    """The guide's item for a slot, ready for the item panel (search / compare / want)."""
+    app: App = request.app["app"]
+    try:
+        return web.json_response(_guide_item(app, request.query.get("slot", "")))
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+
+
+@routes.post("/api/guide/want")
+async def post_guide_want(request: web.Request) -> web.Response:
+    """Put the guide's items for these slots on the want-list (notify when listed)."""
+    app: App = request.app["app"]
+    body = await request.json()
+    plan = app.guide_plan or await app.compute_guide()
+    slots = body.get("slots") or []
+    if slots == "missing" or body.get("missing"):
+        slots = [g["slot"] for g in plan.get("gear") or [] if g.get("state") != "have"]
+    mode = body.get("mode") or ("live" if st.get_poesessid() else "poll")
+    max_price = body.get("max_price")
+    added, errors = [], []
+    names = {g["slot"]: g for g in plan.get("gear") or []}
+    have = {e.get("guide_slot") for e in app.wishlist.entries if e.get("guide_slot")}
+    for slot in slots:
+        if slot in have:
+            continue
+        try:
+            it = _guide_item(app, slot)
+        except ValueError as exc:
+            errors.append(f"{SLOT_LABELS.get(slot, slot)}：{exc}")
+            continue
+        opts = dict(it.get("options") or {})
+        if max_price:
+            opts["max_price"] = float(max_price)
+            opts["max_price_currency"] = body.get("currency") or "exalted"
+        query = _want_query(it, opts)
+        t = (names.get(slot) or {}).get("target") or {}
+        if (t.get("rarity") or "") == "UNIQUE":
+            label = t.get("zh_name") or it.get("name") or t.get("name")
+        else:  # a rare's own name is random; the base says what to look for
+            label = f"稀有 {t.get('zh_base') or it.get('base_type') or t.get('base')}"
+        entry = app.wishlist.add(
+            name=f"流派・{SLOT_LABELS.get(slot, slot)}：{label}",
+            query=query,
+            mode=mode,
+            poll_seconds=int(body.get("poll_seconds") or 180),
+        )
+        entry["guide_slot"] = slot
+        app.wishlist.save()
+        added.append(entry)
+    app.watch.sync()
+    return web.json_response({"added": added, "errors": errors, "wishlist": app.wishlist.entries})
+
+
 @routes.get("/api/bookmarks")
 async def get_bookmarks(request: web.Request) -> web.Response:
     return web.json_response({"bookmarks": request.app["app"].bookmarks.items})
@@ -859,6 +1154,7 @@ def build_app(app: App | None = None) -> web.Application:
         if not os.environ.get("POE2BUYER_NO_RATES"):
             asyncio.create_task(app.load_rates())
             app.login_task = asyncio.create_task(app.login_watch())
+            app.log_task = asyncio.create_task(app.log_watch())
             app.update_task = asyncio.create_task(app.update_watch())
 
     async def on_stop(_: web.Application) -> None:

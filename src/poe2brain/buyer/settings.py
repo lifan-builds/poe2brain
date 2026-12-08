@@ -80,6 +80,8 @@ class BuyerSettings:
     host: str = "127.0.0.1"
     port: int = 8780  # 8765 is commonly taken by other local dev servers
     notify_sound: bool = True
+    # After a level-up in the log, re-read the Taiwan character from poe2db (PoB2 stays current).
+    auto_char_refresh: bool = True
     client_log: str = ""  # game logs\Client.txt; empty = look in the usual install folders
 
     def public(self) -> dict[str, Any]:

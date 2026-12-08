@@ -328,8 +328,9 @@ def _connect_sqlite_ro(path: str) -> sqlite3.Connection:
 
     if "?" not in path and "#" not in path and "%" not in path:
         uri_path = path.replace("\\", "/") if os.name == "nt" else path
-        return sqlite3.connect(f"file:{uri_path}?mode=ro", uri=True)
-    conn = sqlite3.connect(path)
+        # Read-only lookups; the dashboard parses items from several threads.
+        return sqlite3.connect(f"file:{uri_path}?mode=ro", uri=True, check_same_thread=False)
+    conn = sqlite3.connect(path, check_same_thread=False)
     conn.execute("PRAGMA query_only = ON")
     return conn
 
@@ -523,7 +524,7 @@ def _build_parse_index_db(data_dir: str, target_path: str | None) -> sqlite3.Con
                 except OSError:
                     pass
 
-    mem_conn = sqlite3.connect(":memory:")
+    mem_conn = sqlite3.connect(":memory:", check_same_thread=False)
     _populate(mem_conn)
     return mem_conn
 

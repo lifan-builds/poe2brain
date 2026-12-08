@@ -1,0 +1,695 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Build guide (流派導引): compare the player's character with a target build.
+
+The target is any PoB2 build (share code, pobb.in, poe.ninja, Mobalytics, Maxroll...).
+The current character is the build the dashboard already holds (usually the Taiwan
+character read through poe2db). From the two PoB2 XML documents we work out:
+
+- passives: which target nodes are still missing, and in which order to take them —
+  the next point is the first missing node on the shortest path (through the target's
+  own tree) to the nearest missing notable/keystone of the earliest guide stage;
+- ascendancy: missing ascendancy notables in path order;
+- gems: per target skill, the active gem and supports the character doesn't have yet,
+  with the character level each one needs (from poe2brain's gem table);
+- gear: per slot, the target's item next to the one equipped now.
+
+Everything here is pure parsing + graph search; no PoB2 calculation, so it is fast
+and works even when the PoB2 runtime isn't installed (tree data then comes from the
+PoB2 install if present, otherwise passives are skipped).
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+import time
+import xml.etree.ElementTree as ET
+from collections import deque
+from functools import lru_cache
+from typing import Any
+
+from poe2brain.buyer.build import POB_SLOTS
+from poe2brain.buyer.settings import _Store, app_dir
+
+_ROMAN = re.compile(r"\s+(I|II|III|IV|V)$")
+_LEVEL_IN_TITLE = re.compile(r"(?:lv|lvl|level|等級|等级)?\s*\.?\s*(\d{1,3})", re.I)
+
+
+# --- PoB XML ----------------------------------------------------------------------
+
+
+def to_xml(code_or_xml: str) -> str:
+    from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml
+
+    return decode_pob2_code_to_xml(code_or_xml)
+
+
+def _attr(el: ET.Element | None, name: str, default: str = "") -> str:
+    if el is None:
+        return default
+    v = el.get(name)
+    return default if v in (None, "nil") else str(v)
+
+
+def _is_support(gem: ET.Element) -> bool:
+    gid = _attr(gem, "gemId") + " " + _attr(gem, "skillId")
+    return "SupportGem" in gid or _attr(gem, "skillId").startswith("Support")
+
+
+def _item_head(raw: str) -> dict[str, str]:
+    lines = [ln.strip() for ln in (raw or "").splitlines() if ln.strip()]
+    rarity = ""
+    if lines and lines[0].lower().startswith("rarity"):
+        rarity = lines[0].split(":", 1)[-1].strip().upper()
+        lines = lines[1:]
+    name = lines[0] if lines else ""
+    base = lines[1] if rarity in ("RARE", "UNIQUE", "RELIC") and len(lines) > 1 else name
+    return {"rarity": rarity, "name": name, "base": base}
+
+
+def parse_build(xml: str) -> dict[str, Any]:
+    """The parts of a PoB2 build the guide needs."""
+    root = ET.fromstring(xml.encode("utf-8") if isinstance(xml, str) else xml)
+    b = root.find("Build")
+    out: dict[str, Any] = {
+        "class_name": _attr(b, "className"),
+        "ascendancy": _attr(b, "ascendClassName"),
+        "level": int(_attr(b, "level", "0") or 0),
+        "main_group": int(_attr(b, "mainSocketGroup", "1") or 1),
+        "specs": [],
+        "active_spec": 0,
+        "skill_sets": [],
+        "active_skill_set": 0,
+        "items": {},
+    }
+    tree = root.find("Tree")
+    if tree is not None:
+        specs = tree.findall("Spec")
+        for i, sp in enumerate(specs):
+            nodes = {int(n) for n in re.findall(r"\d+", _attr(sp, "nodes"))}
+            out["specs"].append(
+                {
+                    "index": i,
+                    "title": _attr(sp, "title") or f"天賦樹 {i + 1}",
+                    "tree_version": _attr(sp, "treeVersion"),
+                    "nodes": nodes,
+                }
+            )
+        try:
+            out["active_spec"] = max(0, int(_attr(tree, "activeSpec", "1")) - 1)
+        except ValueError:
+            out["active_spec"] = 0
+        if out["specs"]:
+            out["active_spec"] = min(out["active_spec"], len(out["specs"]) - 1)
+    skills = root.find("Skills")
+    if skills is not None:
+        sets = skills.findall("SkillSet") or [skills]
+        for i, ss in enumerate(sets):
+            groups = []
+            for gi, sk in enumerate(ss.findall("Skill"), start=1):
+                if _attr(sk, "enabled", "true") == "false":
+                    continue
+                gems = []
+                for g in sk.findall("Gem"):
+                    name = _attr(g, "nameSpec") or _attr(g, "skillId")
+                    if not name or _attr(g, "enabled", "true") == "false":
+                        continue
+                    gems.append(
+                        {
+                            "name": name,
+                            "gem_id": _attr(g, "gemId"),
+                            "level": int(_attr(g, "level", "1") or 1),
+                            "support": _is_support(g),
+                        }
+                    )
+                if not gems:
+                    continue
+                groups.append(
+                    {
+                        "index": gi,
+                        "label": _attr(sk, "label"),
+                        "slot": _attr(sk, "slot"),
+                        "gems": gems,
+                    }
+                )
+            out["skill_sets"].append(
+                {"index": i, "title": _attr(ss, "title") or f"技能組 {i + 1}", "groups": groups}
+            )
+        try:
+            out["active_skill_set"] = max(0, int(_attr(skills, "activeSkillSet", "1")) - 1)
+        except ValueError:
+            out["active_skill_set"] = 0
+        if out["skill_sets"]:
+            out["active_skill_set"] = min(out["active_skill_set"], len(out["skill_sets"]) - 1)
+    items = root.find("Items")
+    if items is not None:
+        by_id = {_attr(it, "id"): (it.text or "") for it in items.findall("Item")}
+        sets = items.findall("ItemSet")
+        active = _attr(items, "activeItemSet", "1")
+        chosen = next((s for s in sets if _attr(s, "id") == active), sets[0] if sets else None)
+        slot_els = chosen.findall("Slot") if chosen is not None else items.findall("Slot")
+        for sl in slot_els:
+            name = _attr(sl, "name")
+            key = POB_SLOTS.get(name)
+            raw = by_id.get(_attr(sl, "itemId"))
+            if key and raw:
+                out["items"][key] = {**_item_head(raw), "raw": raw.strip()}
+    return out
+
+
+# --- names, gem data -----------------------------------------------------------------
+
+
+@lru_cache(maxsize=1)
+def _db() -> sqlite3.Connection | None:
+    try:
+        from poe2brain.knowledge.db import get_gamedata_db_path
+
+        path = get_gamedata_db_path()
+    except Exception:  # noqa: BLE001
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[3] / "data" / "poe2.sqlite"
+    try:
+        return sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@lru_cache(maxsize=4096)
+def zh_name(en: str, category: str) -> str:
+    db = _db()
+    if db is None or not en:
+        return ""
+    row = db.execute(
+        "select zh_name from entity_names where category=? and en_name=? and locale='zh-TW'",
+        (category, en),
+    ).fetchone()
+    if row:
+        return str(row[0])
+    base = _ROMAN.sub("", en)
+    if base != en:
+        row = db.execute(
+            "select zh_name from entity_names where category=? and en_name=? and locale='zh-TW'",
+            (category, base),
+        ).fetchone()
+        if row:
+            return f"{row[0]} {en[len(base) :].strip()}"
+    return ""
+
+
+@lru_cache(maxsize=4096)
+def gem_info(name: str, gem_id: str) -> dict[str, Any]:
+    db = _db()
+    if db is None:
+        return {}
+    row = None
+    if gem_id:
+        row = db.execute(
+            "select required_level, uncut_gem_tier, support_tier, gem_kind from gems where id=?",
+            (gem_id,),
+        ).fetchone()
+    if row is None and name:
+        row = db.execute(
+            "select required_level, uncut_gem_tier, support_tier, gem_kind from gems "
+            "where name=? order by is_live_poe2 desc limit 1",
+            (name,),
+        ).fetchone()
+    if row is None:
+        return {}
+    return {
+        "required_level": row[0],
+        "uncut_tier": row[1],
+        "support_tier": row[2],
+        "kind": row[3],
+    }
+
+
+# --- passive tree ---------------------------------------------------------------------
+
+
+@lru_cache(maxsize=4)
+def _tree(version: str) -> Any:
+    from poe2brain.knowledge.tree import try_load_passive_tree
+
+    t = try_load_passive_tree(version=version or None) if version else None
+    return t or try_load_passive_tree()
+
+
+_NUM = re.compile(r"[+-]?\d+(?:\.\d+)?")
+
+
+@lru_cache(maxsize=1)
+def _stat_zh() -> dict[str, str]:
+    from poe2brain.buyer.zh_stats import _map
+
+    out: dict[str, str] = {}
+    for zh, en in _map().items():
+        k = en.replace(" ", "").lower().strip()
+        out.setdefault(k, zh)
+    return out
+
+
+@lru_cache(maxsize=8192)
+def stat_to_chinese(line: str) -> str:
+    nums = _NUM.findall(line)
+    key = _NUM.sub("#", line).replace(" ", "").lower().strip()
+    tpl = _stat_zh().get(key) or _stat_zh().get(key.replace("+#", "#"))
+    if not tpl:
+        return line
+    it = iter(nums)
+    return re.sub(r"[+-]?#", lambda _m: next(it, "0"), tpl)
+
+
+def _node_view(tree: Any, nid: int) -> dict[str, Any]:
+    n = tree.nodes.get(nid)
+    if n is None:
+        return {"id": nid, "name": f"#{nid}", "kind": "unknown"}
+    kind = (
+        "keystone"
+        if n.is_keystone
+        else "notable"
+        if n.is_notable
+        else "jewel"
+        if n.is_jewel_socket
+        else "small"
+    )
+    zh = zh_name(n.name, "passive") if kind in ("keystone", "notable") else ""
+    if kind == "jewel":
+        zh = "珠寶插槽"
+    return {
+        "id": nid,
+        "name": n.name,
+        "zh": zh,
+        "kind": kind,
+        "ascendancy": bool(n.is_ascendancy),
+        "stats": [stat_to_chinese(x) for x in list(n.stats)[:4]],
+    }
+
+
+def _skip(n: Any) -> bool:
+    return bool(
+        n is None
+        or n.is_class_start
+        or n.is_ascendancy_start
+        or n.is_only_image
+        or getattr(n, "is_mastery", False)
+    )
+
+
+def _spec_rank(target: dict[str, Any]) -> dict[int, int]:
+    """Earliest stage (spec index) each target node appears in."""
+    rank: dict[int, int] = {}
+    for sp in target["specs"]:
+        for nid in sp["nodes"]:
+            rank.setdefault(nid, sp["index"])
+    return rank
+
+
+def _bfs(
+    adjacency: Any, sources: set[int], allowed: set[int]
+) -> tuple[dict[int, int], dict[int, int]]:
+    """Distance (missing nodes to take) and parent from the allocated set."""
+    dist = {s: 0 for s in sources}
+    parent: dict[int, int] = {}
+    q = deque(sources)
+    while q:
+        u = q.popleft()
+        for v in adjacency.get(u, ()):
+            if v in dist or v not in allowed:
+                continue
+            dist[v] = dist[u] + 1
+            parent[v] = u
+            q.append(v)
+    return dist, parent
+
+
+def plan_passives(
+    target: dict[str, Any], current: dict[str, Any], stage: int | None, tree: Any
+) -> dict[str, Any]:
+    specs = target["specs"]
+    if not specs:
+        return {"error": "目標流派沒有天賦樹"}
+    have: set[int] = set()
+    if current.get("specs"):
+        have = set(current["specs"][current["active_spec"]]["nodes"])
+    # Stage: the one asked for, else the first one that isn't finished yet.
+    if stage is None:
+        stage = next(
+            (
+                sp["index"]
+                for sp in specs
+                if any(
+                    n not in have and not _skip(tree.nodes.get(n)) and n in tree.nodes
+                    for n in sp["nodes"]
+                )
+            ),
+            len(specs) - 1,
+        )
+    stage = max(0, min(stage, len(specs) - 1))
+    want = set(specs[stage]["nodes"])
+    rank = _spec_rank(target)
+
+    def real(nid: int) -> bool:
+        return not _skip(tree.nodes.get(nid))
+
+    missing = {n for n in want - have if real(n) and n in tree.nodes}
+    extra = sorted(n for n in have - want if real(n) and n in tree.nodes)
+
+    # Main tree: search from what's allocated (+ class start) through target nodes.
+    start_nodes: set[int] = set()
+    cls = tree.get_class(target["class_name"]) if target["class_name"] else None
+    if cls and cls.start_node_id is not None:
+        start_nodes.add(cls.start_node_id)
+    main_have = {n for n in have if n in tree.nodes and not tree.nodes[n].is_ascendancy}
+    main_missing = {n for n in missing if not tree.nodes[n].is_ascendancy}
+    sources = main_have | start_nodes
+    dist, parent = _bfs(tree.adjacency, sources, main_missing)
+
+    def path_to(nid: int) -> list[int]:
+        p = [nid]
+        while p[-1] in parent and parent[p[-1]] not in sources:
+            p.append(parent[p[-1]])
+        return p[::-1]
+
+    goals = []
+    for nid in main_missing:
+        n = tree.nodes[nid]
+        if not (n.is_notable or n.is_keystone or n.is_jewel_socket):
+            continue
+        if nid not in dist:
+            continue
+        # Notables/keystones before jewel sockets at equal distance.
+        goals.append((rank.get(nid, stage), dist[nid], 1 if n.is_jewel_socket else 0, nid))
+    if not goals:  # only small nodes left
+        goals = [(rank.get(n, stage), dist[n], 0, n) for n in main_missing if n in dist]
+    goals.sort()
+    picked, jewels = [], 0
+    for gl in goals:
+        if gl[2]:
+            jewels += 1
+            if jewels > 1:
+                continue  # one jewel socket goal is enough to show
+        picked.append(gl)
+    goal_views = []
+    for _, steps, _j, nid in picked[:6]:
+        path = path_to(nid)
+        goal_views.append(
+            {
+                **_node_view(tree, nid),
+                "steps": steps,
+                "path": [_node_view(tree, p) for p in path],
+            }
+        )
+    unreachable = sorted(n for n in main_missing if n not in dist)
+
+    # Ascendancy: from the ascendancy start node + what's taken.
+    asc_view: list[dict[str, Any]] = []
+    asc = tree.get_ascendancy(target["ascendancy"]) if target["ascendancy"] else None
+    asc_missing = {n for n in missing if tree.nodes[n].is_ascendancy}
+    if asc and asc_missing:
+        a_have = {n for n in have if n in asc.nodes} | (
+            {asc.start_node_id} if asc.start_node_id is not None else set()
+        )
+        a_dist, a_parent = _bfs(asc.adjacency, a_have, asc_missing)
+        notables = [n for n in asc_missing if tree.nodes[n].is_notable]
+        for nid in sorted(notables, key=lambda n: (a_dist.get(n, 99), n)):
+            asc_view.append({**_node_view(tree, nid), "steps": a_dist.get(nid)})
+    asc_points_missing = len(asc_missing)
+
+    return {
+        "stage": stage,
+        "stages": [
+            {"index": sp["index"], "title": sp["title"], "count": len(sp["nodes"])} for sp in specs
+        ],
+        "have_count": len([n for n in have if real(n)]),
+        "want_count": len([n for n in want if real(n)]),
+        "missing_count": len(main_missing),
+        "asc_missing_count": asc_points_missing,
+        "next": goal_views[0]["path"][0] if goal_views and goal_views[0]["path"] else None,
+        "goals": goal_views,
+        "ascendancy": asc_view,
+        "extra": [_node_view(tree, n) for n in extra[:30]],
+        "extra_count": len(extra),
+        "unreachable": [_node_view(tree, n) for n in unreachable[:20]],
+    }
+
+
+# --- gems -----------------------------------------------------------------------------
+
+
+def _gem_key(name: str) -> str:
+    return name.strip().lower()
+
+
+def _gem_base(name: str) -> str:
+    return _ROMAN.sub("", name.strip()).lower()
+
+
+def _gem_view(g: dict[str, Any]) -> dict[str, Any]:
+    info = gem_info(g["name"], g.get("gem_id", ""))
+    return {
+        "name": g["name"],
+        "zh": zh_name(g["name"], "skill"),
+        "support": g["support"],
+        "level": g.get("level"),
+        "required_level": info.get("required_level"),
+        "uncut_tier": info.get("uncut_tier"),
+    }
+
+
+def plan_gems(
+    target: dict[str, Any], current: dict[str, Any], skill_set: int | None, level: int
+) -> dict[str, Any]:
+    sets = target["skill_sets"]
+    if not sets:
+        return {"groups": [], "error": "目標流派沒有技能寶石"}
+    idx = target["active_skill_set"] if skill_set is None else skill_set
+    idx = max(0, min(idx, len(sets) - 1))
+    cur_groups: list[dict[str, Any]] = []
+    if current.get("skill_sets"):
+        cur_groups = current["skill_sets"][current["active_skill_set"]]["groups"]
+    cur_all = {_gem_key(g["name"]) for grp in cur_groups for g in grp["gems"]}
+    cur_bases = {_gem_base(g["name"]) for grp in cur_groups for g in grp["gems"]}
+
+    def actives(grp: dict[str, Any]) -> set[str]:
+        return {_gem_key(g["name"]) for g in grp["gems"] if not g["support"]}
+
+    groups = []
+    for grp in sets[idx]["groups"]:
+        act = actives(grp)
+        mine = next((c for c in cur_groups if act and act & actives(c)), None)
+        mine_keys = {_gem_key(g["name"]) for g in mine["gems"]} if mine else set()
+        mine_bases = {_gem_base(g["name"]) for g in mine["gems"]} if mine else set()
+        gems = []
+        for g in grp["gems"]:
+            v = _gem_view(g)
+            k = _gem_key(g["name"])
+            if g["support"]:
+                if k in mine_keys:
+                    v["state"] = "have"
+                elif _gem_base(g["name"]) in mine_bases:
+                    v["state"] = "upgrade"  # same support, different tier
+                else:
+                    v["state"] = "missing"
+            else:
+                if k in cur_all:
+                    v["state"] = "have"
+                elif _gem_base(g["name"]) in cur_bases:
+                    v["state"] = "upgrade"
+                else:
+                    v["state"] = "missing"
+            req = v.get("required_level")
+            v["usable"] = req is None or level <= 0 or int(req) <= level
+            gems.append(v)
+        first_active = next((g for g in gems if not g["support"]), None)
+        groups.append(
+            {
+                "index": grp["index"],
+                "main": grp["index"] == target["main_group"],
+                "label": grp["label"]
+                or (first_active["zh"] or first_active["name"] if first_active else ""),
+                "gems": gems,
+                "missing": sum(1 for g in gems if g["state"] != "have"),
+            }
+        )
+    groups.sort(key=lambda g: (not g["main"], g["missing"] == 0, g["index"]))
+    todo = [
+        {**g, "group": grp["index"], "group_main": grp["main"]}
+        for grp in groups
+        for g in grp["gems"]
+        if g["state"] != "have"
+    ]
+    now = [g for g in todo if g["usable"]]
+    later = sorted(
+        (g for g in todo if not g["usable"]), key=lambda g: int(g.get("required_level") or 999)
+    )
+    return {
+        "skill_set": idx,
+        "skill_sets": [{"index": s["index"], "title": s["title"]} for s in sets],
+        "groups": groups,
+        "now": now,
+        "next_level": later[0]["required_level"] if later else None,
+        "later": later[:8],
+    }
+
+
+# --- gear -----------------------------------------------------------------------------
+
+
+def plan_gear(
+    target: dict[str, Any], current: dict[str, Any], gear: dict[str, Any]
+) -> list[dict[str, Any]]:
+    from poe2brain.buyer.zh_stats import item_name_to_chinese
+
+    out = []
+    for slot in POB_SLOTS.values():
+        t = target["items"].get(slot)
+        if not t:
+            continue
+        g = gear.get(slot) or {}
+        # The dashboard's gear (game/hotkey or import) is what's worn now; the build's
+        # own items only when the slot hasn't been read.
+        c = (
+            _item_head(g["pob_text"])
+            if g.get("pob_text")
+            else (current.get("items") or {}).get(slot)
+        )
+        same = False
+        if c and t["rarity"] == "UNIQUE":
+            same = c["name"] == t["name"]
+        elif c and t["rarity"] != "UNIQUE":
+            same = c["base"] == t["base"] and c["rarity"] == t["rarity"]
+        out.append(
+            {
+                "slot": slot,
+                "target": {
+                    "rarity": t["rarity"],
+                    "name": t["name"],
+                    "base": t["base"],
+                    "zh_name": item_name_to_chinese(t["name"]) if t["rarity"] == "UNIQUE" else "",
+                    "zh_base": item_name_to_chinese(t["base"]),
+                },
+                "current": {
+                    "name": g.get("name") or (c or {}).get("name") or "",
+                    "rarity": (g.get("rarity") or (c or {}).get("rarity") or "").upper(),
+                },
+                "state": "have" if same else ("unique" if t["rarity"] == "UNIQUE" else "rare"),
+            }
+        )
+    return out
+
+
+# --- store + whole plan -----------------------------------------------------------------
+
+
+class Guide:
+    """The target build and the player's choices (stage, skill set)."""
+
+    def __init__(self) -> None:
+        self._store = _Store(app_dir() / "guide.json")
+        self.data: dict[str, Any] = self._store.read({}) or {}
+        self._parsed: dict[str, Any] | None = None
+
+    @property
+    def has_target(self) -> bool:
+        return bool(self.data.get("xml"))
+
+    def set_target(self, xml: str, source: str, name: str = "") -> dict[str, Any]:
+        parsed = parse_build(xml)  # raises on bad XML
+        self.data = {
+            "xml": xml,
+            "source": source,
+            "name": name,
+            "set_at": time.time(),
+            "stage": None,
+            "skill_set": None,
+        }
+        self._parsed = parsed
+        self._store.write(self.data)
+        return parsed
+
+    def clear(self) -> None:
+        self.data = {}
+        self._parsed = None
+        self._store.write(self.data)
+
+    def choose(self, *, stage: Any = "keep", skill_set: Any = "keep") -> None:
+        if stage != "keep":
+            self.data["stage"] = None if stage in (None, "", "auto") else int(stage)
+        if skill_set != "keep":
+            self.data["skill_set"] = None if skill_set in (None, "", "auto") else int(skill_set)
+        self._store.write(self.data)
+
+    def target(self) -> dict[str, Any] | None:
+        if not self.has_target:
+            return None
+        if self._parsed is None:
+            self._parsed = parse_build(self.data["xml"])
+        return self._parsed
+
+    def target_item_raw(self, slot: str) -> str | None:
+        t = self.target()
+        it = (t or {}).get("items", {}).get(slot)
+        return it["raw"] if it else None
+
+    def plan(self, current_xml: str | None, gear: dict[str, Any], level: int = 0) -> dict[str, Any]:
+        t = self.target()
+        if t is None:
+            return {"has_target": False}
+        current = parse_build(current_xml) if current_xml else {"specs": [], "skill_sets": []}
+        lvl = level or int(current.get("level") or 0)
+        out: dict[str, Any] = {
+            "has_target": True,
+            "name": self.data.get("name") or "",
+            "source": self.data.get("source", "")[:200],
+            "target": {
+                "class_name": t["class_name"],
+                "ascendancy": t["ascendancy"],
+                "zh_ascendancy": zh_name(t["ascendancy"], "ascendancy"),
+                "level": t["level"],
+            },
+            "current": {
+                "class_name": current.get("class_name", ""),
+                "ascendancy": current.get("ascendancy", ""),
+                "level": lvl,
+                "has_tree": bool(current.get("specs")),
+                "has_gems": bool(current.get("skill_sets")),
+            },
+            "computed_at": time.time(),
+        }
+        version = t["specs"][0]["tree_version"] if t["specs"] else ""
+        try:
+            tree = _tree(version)
+        except Exception:  # noqa: BLE001
+            tree = None
+        if tree is None:
+            out["passives"] = {
+                "error": "找不到 PoB2 天賦樹資料（先安裝 PoB2：uv run poe2 bootstrap pob2）"
+            }
+        else:
+            out["passives"] = plan_passives(t, current, self.data.get("stage"), tree)
+            out["passives"]["tree_version"] = getattr(tree, "tree_version", "")
+            if not current.get("specs"):
+                out["passives"]["no_current"] = True
+        out["gems"] = plan_gems(t, current, self.data.get("skill_set"), lvl)
+        out["gear"] = plan_gear(t, current, gear)
+        return out
+
+
+def level_tips(plan: dict[str, Any], old_level: int, new_level: int) -> dict[str, Any]:
+    """What a level-up just unlocked: passive points to spend and gems now usable."""
+    gems = plan.get("gems") or {}
+    unlocked = [
+        g
+        for g in (gems.get("now") or [])
+        if g.get("required_level") and old_level < int(g["required_level"]) <= new_level
+    ]
+    p = plan.get("passives") or {}
+    return {
+        "level": new_level,
+        "next_node": p.get("next"),
+        "goal": (p.get("goals") or [None])[0],
+        "gems_unlocked": unlocked,
+        "gems_now": len(gems.get("now") or []),
+    }

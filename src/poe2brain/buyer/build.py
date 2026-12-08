@@ -367,6 +367,25 @@ class BuildLink:
         self._ensure_loaded(gear)
         return str(self._service().export_build(fmt="code"))
 
+    def _export_xml(self, gear: dict) -> str:
+        if not self.info.get("mode"):
+            raise ValueError("還沒有人物")
+        self._ensure_loaded(gear)
+        return str(self._service().export_build(fmt="xml"))
+
+    def _source_xml(self, source: str) -> str:
+        """Any build source PoB2 understands (pobb.in, poe.ninja, Mobalytics...) -> XML,
+        loaded into a scratch slot so the player's own build stays untouched."""
+        svc = self._service()
+        svc.load_build(source.strip(), slot="guide_target")
+        try:
+            return str(svc.export_build(slot="guide_target", fmt="xml"))
+        finally:
+            try:
+                svc.delete_slot("guide_target")
+            except Exception:  # noqa: BLE001
+                pass
+
     def _classes(self) -> list[dict[str, Any]]:
         if self._class_cache is None:
             self._class_cache = self._service().list_classes()
@@ -394,6 +413,12 @@ class BuildLink:
 
     async def export_code(self, gear: dict) -> str:
         return await self._run(self._export, gear)
+
+    async def export_xml(self, gear: dict) -> str:
+        return await self._run(self._export_xml, gear)
+
+    async def source_xml(self, source: str) -> str:
+        return await self._run(self._source_xml, source)
 
     async def classes(self) -> list[dict[str, Any]]:
         return await self._run(self._classes)
