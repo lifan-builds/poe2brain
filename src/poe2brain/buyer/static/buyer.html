@@ -1290,7 +1290,7 @@ async function pickGuide(i, btn) {
   btn.textContent = '讀取攻略中…';
   try {
     GUIDE = await api('/api/guide/target', {method: 'POST', body: {source: g.url, name: g.title, planner_id: g.planner_id || ''}});
-    GUIDE_STAGE = null; dlgPicker.close(); renderGuide();
+    GUIDE_STAGE = null; dlgPicker.close(); await loadState(); renderGuide();
     const n = ((GUIDE.passives || {}).stages || []).length;
     toast(`目標流派：${g.title}` + (n > 1 ? `（${n} 個階段，會依你的進度自動切換）` : ''), 'ok', 7000);
     $('#guide').scrollIntoView({behavior: 'smooth'});
@@ -1305,7 +1305,7 @@ $('#btnGuideSet').onclick = () => { $('#guideErr').textContent = ''; $('#guideNa
 $('#btnGuideRefresh').onclick = loadGuide;
 $('#btnGuideGo').onclick = async () => {
   const b = $('#btnGuideGo'); b.disabled = true; b.textContent = '讀取中…'; $('#guideErr').textContent = '';
-  try { GUIDE = await api('/api/guide/target', {method: 'POST', body: {source: $('#guideSrc').value, name: $('#guideName').value}}); GUIDE_STAGE = null; dlgGuide.close(); renderGuide(); toast('目標流派已設定', 'ok'); }
+  try { GUIDE = await api('/api/guide/target', {method: 'POST', body: {source: $('#guideSrc').value, name: $('#guideName').value}}); GUIDE_STAGE = null; dlgGuide.close(); await loadState(); renderGuide(); toast('目標流派已設定', 'ok'); }
   catch (e) { $('#guideErr').textContent = e.message; }
   finally { b.disabled = false; b.textContent = '設定'; }
 };

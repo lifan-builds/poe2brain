@@ -450,6 +450,12 @@ class App:
         await asyncio.get_running_loop().run_in_executor(
             None, self.guide.set_target, xml, source, name
         )
+        # A new guide: the old guide's gear notifications no longer apply.
+        stale = [e["id"] for e in self.wishlist.entries if e.get("guide_slot")]
+        for eid in stale:
+            self.wishlist.remove(eid)
+        if stale:
+            self.watch.sync()
         return await self.compute_guide()
 
     async def log_watch(self) -> None:
@@ -1084,6 +1090,7 @@ async def guide_want(app: App, body: dict[str, Any], *, auto: bool = False) -> d
             app.wishlist.remove(e["id"])  # an earlier stage's item
             removed += 1
         elif level and stage and e["guide_slot"] in slots and _set_level_cap(e["query"], level):
+            e["reseed"] = True
             app.wishlist.save()
             # Polling re-reads the query each round (and keeps what it has seen), so a new
             # cap needs no restart. Live search has to reconnect: do that every 5 levels.

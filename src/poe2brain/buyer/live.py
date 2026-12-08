@@ -184,6 +184,10 @@ class WatchManager:
         while True:
             await asyncio.sleep(entry["poll_seconds"] + random.uniform(0, 10))
             qid, ids = await self._ensure_query(entry)
+            if entry.pop("reseed", False):
+                # The query was widened (e.g. guide level cap): listings that only now match
+                # aren't new listings, so take them as seen.
+                seen.update(ids)
             new = [i for i in ids if i not in seen]
             seen.update(ids)
             if new:
