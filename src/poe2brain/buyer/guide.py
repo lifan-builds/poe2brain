@@ -751,6 +751,17 @@ class Guide:
         sets = t.get("item_sets") or []
         if p_stage is not None and len(sets) == len(t["specs"]) > 1:
             out["gear_stage"] = t["specs"][p_stage]["title"]
+            # Slots the guide fills later but leaves empty now (e.g. unarmed leveling).
+            now = {g["slot"] for g in out["gear"]}
+            later = {k for st in sets for k in st["items"]}
+            for slot in POB_SLOTS.values():
+                if (
+                    slot in later
+                    and slot not in now
+                    and slot not in {g["slot"] for g in out["gear"]}
+                ):
+                    out["gear"].append({"slot": slot, "state": "none"})
+        out["stage_choice"] = self.data.get("stage")
         return out
 
 

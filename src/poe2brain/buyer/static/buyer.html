@@ -1130,7 +1130,7 @@ function renderGuide() {
   let ph = '';
   if (p.error) ph = `<div class="empty">${esc(p.error)}</div>`;
   else {
-    const stages = (p.stages || []).length > 1 ? `<select id="gStage" title="攻略的天賦樹階段"><option value="auto">自動（${esc((p.stages[p.stage] || {}).title)}）</option>${p.stages.map(s => `<option value="${s.index}" ${GUIDE_STAGE === s.index ? 'selected' : ''}>${esc(s.title)}${s.min_level ? '・Lv' + s.min_level + '起' : ''}（${s.count} 點）</option>`).join('')}</select>` : '';
+    const stages = (p.stages || []).length > 1 ? `<select id="gStage" title="攻略的天賦樹階段"><option value="auto">自動（${esc((p.stages[p.stage] || {}).title)}）</option>${p.stages.map(s => `<option value="${s.index}" ${(g.stage_choice ?? null) === s.index ? 'selected' : ''}>${esc(s.title)}${s.min_level ? '・Lv' + s.min_level + '起' : ''}（${s.count} 點）</option>`).join('')}</select>` : '';
     const pct = p.want_count ? Math.round(100 * (p.want_count - p.missing_count - (p.asc_missing_count || 0)) / p.want_count) : 0;
     const nx = p.next, goal = (p.goals || [])[0];
     const nextCard = nx ? `<div class="nextcard"><div class="lbl">下一點天賦</div>
@@ -1160,8 +1160,9 @@ function renderGuide() {
   }
   // --- gear
   const need = gear.filter(x => x.state === 'unique' || x.state === 'rare');
-  const wanted = new Set((S.wishlist || []).map(e => e.guide_slot).filter(Boolean));
+  const wanted = new Set((S.wishlist || []).filter(e => (e.guide_stage || '') === (g.gear_stage || '')).map(e => e.guide_slot).filter(Boolean));
   const gearH = gear.map(x => {
+    if (x.state === 'none') return `<div class="gslot"><span class="muted">${esc(S.slot_labels[x.slot] || x.slot)}</span><span class="muted" style="grid-column:span 2">這個階段攻略沒放裝備（例如空手打）</span></div>`;
     const tg = x.target, rc = (tg.rarity || '').toLowerCase();
     const label = tg.rarity === 'UNIQUE' ? (tg.zh_name || tg.name) : `稀有 ${tg.zh_base || tg.base}`;
     return `<div class="gslot"><span class="muted">${esc(S.slot_labels[x.slot] || x.slot)}</span>
@@ -1170,7 +1171,7 @@ function renderGuide() {
         <button class="sm" data-gview="${x.slot}" title="在左邊物品面板打開攻略這件，可調條件搜尋，並跟你目前這格比較">看</button>
         ${x.state !== 'have' ? `<button class="sm" data-gwant="${x.slot}" ${wanted.has(x.slot) ? 'disabled' : ''} title="加入想買清單，有人上架就通知">${wanted.has(x.slot) ? '通知中' : '通知我'}</button>` : ''}</span></div>`;
   }).join('');
-  const gearHead = need.length ? `<button class="sm go" id="btnWantAll" title="把缺的裝備全部加入想買清單（稀有裝：同部位、攻略詞綴至少六成、數值八成以上）">缺的 ${need.length} 件全部通知我</button>` : '';
+  const gearHead = need.length ? `<button class="sm go" id="btnWantAll" title="把這個階段缺的裝備全部加入想買清單（稀有裝：同部位、攻略詞綴至少六成、數值八成以上、需求等級不超過你的等級+2）；換階段後再按，會把舊階段的換成新的">缺的 ${need.length} 件全部通知我</button>` : '';
   body.innerHTML = `<div class="gcols">
     <div class="col"><h3>天賦</h3>${ph}</div>
     <div class="col"><h3>寶石</h3>${gh}</div>

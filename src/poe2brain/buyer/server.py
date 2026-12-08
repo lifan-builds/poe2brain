@@ -1033,10 +1033,16 @@ async def post_guide_want(request: web.Request) -> web.Response:
     max_price = body.get("max_price")
     added, errors = [], []
     names = {g["slot"]: g for g in plan.get("gear") or []}
-    have = {e.get("guide_slot") for e in app.wishlist.entries if e.get("guide_slot")}
+    stage = plan.get("gear_stage") or ""
+    level = int((plan.get("current") or {}).get("level") or app.char_live.get("level") or 0)
+    removed = 0
     for slot in slots:
-        if slot in have:
-            continue
+        old = [e for e in app.wishlist.entries if e.get("guide_slot") == slot]
+        if any((e.get("guide_stage") or "") == stage for e in old):
+            continue  # already watching this stage's item
+        for e in old:  # an earlier stage's item: swap it for this stage's
+            app.wishlist.remove(e["id"])
+            removed += 1
         try:
             it = _guide_item(app, slot)
         except ValueError as exc:
@@ -1047,6 +1053,11 @@ async def post_guide_want(request: web.Request) -> web.Response:
             opts["max_price"] = float(max_price)
             opts["max_price_currency"] = body.get("currency") or "exalted"
         query = _want_query(it, opts)
+        if level and stage:
+            # Leveling: only what the character can wear (a couple of levels of slack).
+            inner = query.setdefault("query", {})
+            req = inner.setdefault("filters", {}).setdefault("req_filters", {"filters": {}})
+            req.setdefault("filters", {})["lvl"] = {"max": level + 2}
         if app.settings.server == "tw":
             from poe2brain.buyer.trade_session import localize_query_names
 
@@ -1063,10 +1074,13 @@ async def post_guide_want(request: web.Request) -> web.Response:
             poll_seconds=int(body.get("poll_seconds") or 180),
         )
         entry["guide_slot"] = slot
+        entry["guide_stage"] = stage
         app.wishlist.save()
         added.append(entry)
     app.watch.sync()
-    return web.json_response({"added": added, "errors": errors, "wishlist": app.wishlist.entries})
+    return web.json_response(
+        {"added": added, "replaced": removed, "errors": errors, "wishlist": app.wishlist.entries}
+    )
 
 
 @routes.get("/api/bookmarks")
