@@ -163,13 +163,21 @@ def parse_build(xml: str) -> dict[str, Any]:
         sets = items.findall("ItemSet")
         active = _attr(items, "activeItemSet", "1")
         chosen = next((s for s in sets if _attr(s, "id") == active), sets[0] if sets else None)
-        slot_els = chosen.findall("Slot") if chosen is not None else items.findall("Slot")
-        for sl in slot_els:
-            name = _attr(sl, "name")
-            key = POB_SLOTS.get(name)
-            raw = by_id.get(_attr(sl, "itemId"))
-            if key and raw:
-                out["items"][key] = {**_item_head(raw), "raw": raw.strip()}
+
+        def slots_of(el: ET.Element | None) -> dict[str, Any]:
+            got: dict[str, Any] = {}
+            for sl in el.findall("Slot") if el is not None else items.findall("Slot"):
+                key = POB_SLOTS.get(_attr(sl, "name"))
+                raw = by_id.get(_attr(sl, "itemId"))
+                if key and raw:
+                    got[key] = {**_item_head(raw), "raw": raw.strip()}
+            return got
+
+        out["items"] = slots_of(chosen)
+        out["item_sets"] = [
+            {"index": i, "title": _attr(el, "title"), "items": slots_of(el)}
+            for i, el in enumerate(sets)
+        ]
     return out
 
 
@@ -638,6 +646,7 @@ class Guide:
         self._store = _Store(app_dir() / "guide.json")
         self.data: dict[str, Any] = self._store.read({}) or {}
         self._parsed: dict[str, Any] | None = None
+        self._stage: int | None = None  # tree stage of the last plan (gear follows it)
 
     @property
     def has_target(self) -> bool:
@@ -676,9 +685,16 @@ class Guide:
             self._parsed = parse_build(self.data["xml"])
         return self._parsed
 
+    def stage_items(self, stage: int | None) -> dict[str, Any]:
+        """The gear the guide wants at this stage (staged guides carry a set per stage)."""
+        t = self.target() or {}
+        sets = t.get("item_sets") or []
+        if stage is not None and len(sets) == len(t.get("specs") or []) > 1:
+            return sets[max(0, min(stage, len(sets) - 1))]["items"]
+        return t.get("items") or {}
+
     def target_item_raw(self, slot: str) -> str | None:
-        t = self.target()
-        it = (t or {}).get("items", {}).get(slot)
+        it = self.stage_items(self._stage).get(slot)
         return it["raw"] if it else None
 
     def plan(self, current_xml: str | None, gear: dict[str, Any], level: int = 0) -> dict[str, Any]:
@@ -729,7 +745,12 @@ class Guide:
         ):
             skill_set = p_stage  # staged guide: gems follow the tree stage
         out["gems"] = plan_gems(t, current, skill_set, lvl)
-        out["gear"] = plan_gear(t, current, gear)
+        self._stage = p_stage
+        staged = {**t, "items": self.stage_items(p_stage)}
+        out["gear"] = plan_gear(staged, current, gear)
+        sets = t.get("item_sets") or []
+        if p_stage is not None and len(sets) == len(t["specs"]) > 1:
+            out["gear_stage"] = t["specs"][p_stage]["title"]
         return out
 
 
@@ -784,6 +805,33 @@ def merge_stage_xmls(stages: list[tuple[str, str]], min_levels: list[int] | None
             src = sets[max(0, int(s_el.get("activeSkillSet", "1") or 1) - 1)] if sets else s_el
             for sk in src.findall("Skill"):
                 ss.append(copy.deepcopy(sk))
+    items_el = base.find("Items")
+    if items_el is not None:
+        for el in list(items_el):
+            if el.tag in ("Item", "ItemSet", "Slot"):
+                items_el.remove(el)
+        next_id = 1
+        for i, (name, root) in enumerate(roots, start=1):
+            src = root.find("Items")
+            iset = ET.Element("ItemSet", {"id": str(i), "title": name})
+            if src is not None:
+                ids: dict[str, str] = {}
+                for it in src.findall("Item"):
+                    new = copy.deepcopy(it)
+                    ids[it.get("id", "")] = str(next_id)
+                    new.set("id", str(next_id))
+                    items_el.append(new)
+                    next_id += 1
+                sets = src.findall("ItemSet")
+                act = src.get("activeItemSet", "1")
+                chosen = next((x for x in sets if x.get("id") == act), sets[0] if sets else src)
+                for sl in chosen.findall("Slot"):
+                    if sl.get("itemId") in ids:
+                        nsl = copy.deepcopy(sl)
+                        nsl.set("itemId", ids[sl.get("itemId", "")])
+                        iset.append(nsl)
+            items_el.append(iset)
+        items_el.set("activeItemSet", str(len(roots)))
     tree_el.set("activeSpec", str(len(tree_el.findall("Spec")) or 1))
     skills_el.set("activeSkillSet", str(len(roots)))
     return ET.tostring(base, encoding="unicode")

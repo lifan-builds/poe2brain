@@ -1174,7 +1174,7 @@ function renderGuide() {
   body.innerHTML = `<div class="gcols">
     <div class="col"><h3>天賦</h3>${ph}</div>
     <div class="col"><h3>寶石</h3>${gh}</div>
-    <div class="col"><h3>裝備 ${gearHead}</h3>${gearH || '<div class="empty">攻略沒有裝備資料</div>'}</div></div>`;
+    <div class="col"><h3><span>裝備${g.gear_stage ? ` <small class="muted" title="裝備跟著天賦階段切換">（${esc(g.gear_stage)}）</small>` : ''}</span> ${gearHead}</h3>${gearH || '<div class="empty">攻略沒有裝備資料</div>'}</div></div>`;
   body.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy));
   const gs = $('#gStage'); if (gs) gs.onchange = () => guideChoose({stage: gs.value === 'auto' ? 'auto' : Number(gs.value)});
   const gk = $('#gSkillSet'); if (gk) gk.onchange = () => guideChoose({skill_set: Number(gk.value)});

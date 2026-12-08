@@ -197,3 +197,39 @@ def test_planner_stages_one_tree_step_and_gear_per_stage() -> None:
     assert act3[0]["skills"]["steps"][0]["name"] == "Lv30"
     assert act3[0]["equipment"]["variants"][0]["name"] == "Act 1"
     assert act3[0]["passives"]["variants"][0]["name"] == "Act 3"
+
+
+def test_merge_keeps_gear_per_stage() -> None:
+    xml = FIXTURE.read_text(encoding="utf-8")
+    early = xml.replace("Mageblood", "Early Belt")
+    merged = guide.merge_stage_xmls([("Campaign", early), ("Endgame", xml)])
+    b = guide.parse_build(merged)
+    assert [s["items"]["belt"]["name"] for s in b["item_sets"]] == ["Early Belt", "Mageblood"]
+    g = guide.Guide.__new__(guide.Guide)
+    g._parsed, g.data, g._stage = b, {"xml": merged}, 0
+    assert g.stage_items(0)["belt"]["name"] == "Early Belt"
+    assert "Early Belt" in (g.target_item_raw("belt") or "")
+
+
+def test_steam_library_detection(tmp_path, monkeypatch) -> None:
+    from poe2brain.buyer import client_log
+
+    steam, lib = tmp_path / "Steam", tmp_path / "Lib"
+    (steam / "steamapps").mkdir(parents=True)
+    (lib / "steamapps" / "common" / "POE2TW" / "logs").mkdir(parents=True)
+    (steam / "steamapps" / "libraryfolders.vdf").write_text(
+        '"libraryfolders"\n{\n "1"\n {\n  "path"  "'
+        + str(lib).replace("\\", "\\\\")
+        + '"\n }\n}\n',
+        encoding="utf-8",
+    )
+    (lib / "steamapps" / "appmanifest_3260140.acf").write_text(
+        '"AppState"\n{\n "installdir"  "POE2TW"\n}\n', encoding="utf-8"
+    )
+    log = lib / "steamapps" / "common" / "POE2TW" / "logs" / "Client.txt"
+    log.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(client_log, "_steam_roots", lambda: [steam])
+    monkeypatch.setattr(client_log, "_GAME_DIRS", ())
+    assert client_log.steam_game_dirs() == [lib / "steamapps" / "common" / "POE2TW"]
+    # A configured path that no longer exists (old install deleted) falls back to Steam.
+    assert client_log.find_client_log(str(tmp_path / "gone" / "Client.txt")) == log

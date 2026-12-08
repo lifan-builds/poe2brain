@@ -75,16 +75,92 @@ _GAME_DIRS = (
 )
 
 
+# Steam app ids: the Taiwan release (流亡黯道2, Taiwan realm) and the international one.
+STEAM_APPS = ("3260140", "2694490")
+_VDF_PATH = re.compile(r'"path"\s+"([^"]+)"')
+_ACF_DIR = re.compile(r'"installdir"\s+"([^"]+)"')
+
+
+def _steam_roots() -> list[Path]:
+    roots: list[str] = []
+    if os.name == "nt":
+        try:
+            import winreg
+
+            for hive, key in (
+                (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam"),
+            ):
+                for name in ("SteamPath", "InstallPath"):
+                    try:
+                        with winreg.OpenKey(hive, key) as k:
+                            roots.append(str(winreg.QueryValueEx(k, name)[0]))
+                    except OSError:
+                        pass
+        except ImportError:
+            pass
+        roots += [r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"]
+    else:
+        roots += [str(Path.home() / ".steam" / "steam"), str(Path.home() / ".local/share/Steam")]
+    out: list[Path] = []
+    for r in roots:
+        p = Path(r.replace("/", os.sep))
+        if p.is_dir() and p not in out:
+            out.append(p)
+    return out
+
+
+def steam_game_dirs() -> list[Path]:
+    """PoE2 install folders from every Steam library (libraryfolders.vdf + app manifests),
+    Taiwan release first."""
+    libs: list[Path] = []
+    for root in _steam_roots():
+        libs.append(root)
+        vdf = root / "steamapps" / "libraryfolders.vdf"
+        try:
+            text = vdf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for m in _VDF_PATH.finditer(text):
+            libs.append(Path(m.group(1).replace("\\\\", "\\")))
+    out: list[Path] = []
+    for app in STEAM_APPS:
+        for lib in dict.fromkeys(libs):
+            acf = lib / "steamapps" / f"appmanifest_{app}.acf"
+            try:
+                m = _ACF_DIR.search(acf.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                continue
+            if m:
+                d = lib / "steamapps" / "common" / m.group(1)
+                if d.is_dir() and d not in out:
+                    out.append(d)
+    return out
+
+
+def _resolve(c: str) -> Path | None:
+    p = Path(os.path.expandvars(c.strip().strip('"'))) if c and c.strip() else None
+    if p and p.is_dir():
+        p = p / "logs" / "Client.txt" if (p / "logs").is_dir() else p / "Client.txt"
+    return p if p and p.is_file() else None
+
+
 def find_client_log(configured: str = "") -> Path | None:
-    cands = [configured] if configured else []
-    cands += [str(Path(d) / "logs" / "Client.txt") for d in _GAME_DIRS]
-    for c in cands:
-        p = Path(os.path.expandvars(c.strip().strip('"'))) if c else None
-        if p and p.is_dir():
-            p = p / "logs" / "Client.txt" if (p / "logs").is_dir() else p / "Client.txt"
-        if p and p.is_file():
-            return p
-    return None
+    """The game's Client.txt: the configured one if it exists, else the most recently written
+    one among Steam libraries and the usual install folders (so switching between the
+    standalone and the Steam client just works, and an uninstalled folder is skipped)."""
+    p = _resolve(configured)
+    if p is not None:
+        return p
+    found: list[Path] = []
+    for d in [*steam_game_dirs(), *(Path(x) for x in _GAME_DIRS)]:
+        q = _resolve(str(d))
+        if q is not None and q not in found:
+            found.append(q)
+    if not found:
+        return None
+    return max(found, key=lambda f: f.stat().st_mtime)
 
 
 def parse_last_level(text: str) -> dict[str, Any] | None:

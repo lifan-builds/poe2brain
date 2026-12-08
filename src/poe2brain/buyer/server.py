@@ -464,12 +464,19 @@ class App:
                 self.char_live = {k: last[k] for k in ("character", "class_en", "level")}
         except Exception:  # noqa: BLE001
             _LOG.debug("initial log read failed", exc_info=True)
+        last_look = 0.0
         while True:
             try:
-                if tail is None:
-                    p = find_client_log(self.settings.client_log)
-                    if p is not None:
+                # Look for the log again now and then: the player may switch clients
+                # (standalone -> Steam) or uninstall one; the newest Client.txt wins.
+                if tail is None or time.time() - last_look > 60:
+                    last_look = time.time()
+                    p = await loop.run_in_executor(None, find_client_log, self.settings.client_log)
+                    if p is not None and (tail is None or tail.path != p):
+                        _LOG.info("following %s", p)
                         tail = LogTail(p)
+                    elif p is None:
+                        tail = None
                 if tail is not None:
                     for ev in await loop.run_in_executor(None, tail.poll):
                         await self.on_level_up(ev)
