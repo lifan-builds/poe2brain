@@ -85,17 +85,29 @@ def _shared_values() -> dict[str, Any]:
     return max(found, key=lambda x: x[0])[1] if found else {}
 
 
-def write_mirror(server: str | None, league: str | None) -> None:
+def write_mirror(
+    server: str | None, league: str | None, divine_in_exalted: float | None = None
+) -> None:
     path = _mirror_path()
+    data: dict[str, Any] = {"server": server, "league": league}
+    if divine_in_exalted:
+        data["divine_in_exalted"] = divine_in_exalted
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(
-            json.dumps({"server": server, "league": league}, ensure_ascii=False), "utf-8"
-        )
+        tmp.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
         os.replace(tmp, path)
     except OSError:
         pass
+
+
+def shared_divine_in_exalted() -> float | None:
+    """The player's own divine->exalted rate from the dashboard settings (0/unset = none)."""
+    try:
+        val = float(_shared_values().get("divine_in_exalted") or 0)
+    except (TypeError, ValueError):
+        return None
+    return val if val > 0 else None
 
 
 def get_trade_server() -> str:
@@ -121,7 +133,7 @@ def set_trade_server(server: str) -> str:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)
-    write_mirror(norm, data.get("league"))
+    write_mirror(norm, data.get("league"), data.get("divine_in_exalted"))
     return norm
 
 

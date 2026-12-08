@@ -121,13 +121,14 @@ def load_settings() -> BuyerSettings:
         s.hotkey = "<f2>"
     if s.alt_click and s.mouse_trigger == "none":
         s.mouse_trigger = "alt_left"
-    write_mirror(s.server, s.league)
+    write_mirror(s.server, s.league, s.divine_in_exalted)
     return s
 
 
 def save_settings(s: BuyerSettings) -> None:
     _Store(app_dir() / "settings.json").write(s.public())
-    write_mirror(s.server, s.league)  # CLI/MCP read server/league from here too
+    # CLI/MCP read server/league/rate from here too
+    write_mirror(s.server, s.league, s.divine_in_exalted)
 
 
 def update_settings(s: BuyerSettings, patch: dict[str, Any]) -> BuyerSettings:

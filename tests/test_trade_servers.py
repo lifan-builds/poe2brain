@@ -130,3 +130,21 @@ def test_newest_of_settings_and_mirror_wins(home, tmp_path):
     servers.write_mirror("tw", "標準模式")
     assert servers.get_trade_server() == "tw"
     assert servers._settings_league() == "標準模式"
+
+
+def test_player_divine_rate_fills_missing_live_rate(home):
+    from types import SimpleNamespace
+
+    ref = SimpleNamespace(
+        rates_in_exalted={"exalted": 1.0}, divine_exalted=450.0, chaos_exalted=10.0
+    )
+    client = Trade2Client()
+    try:
+        client._economy = SimpleNamespace(get_reference_rates=lambda league: ref)
+        rates, div = client._resolve_currency_rates("x")
+        assert "divine" not in rates and div is None
+        servers.write_mirror("tw", "標準模式", 300.0)
+        rates, div = client._resolve_currency_rates("x")
+        assert div == 300.0
+    finally:
+        client.close()

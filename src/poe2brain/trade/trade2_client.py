@@ -33,7 +33,12 @@ from poe2brain.trade.item_parser import (
     extract_socketed_rune_names,
     strip_wiki_markup,
 )
-from poe2brain.trade.servers import trade2_api_base, trade2_web_base, trade_league
+from poe2brain.trade.servers import (
+    shared_divine_in_exalted,
+    trade2_api_base,
+    trade2_web_base,
+    trade_league,
+)
 from poe2brain.trade.zh_tw import localize_search_body
 
 DEFAULT_TRADE2_STATIC_TTL_SECONDS: float = 14400.0  # 4 hours
@@ -855,11 +860,21 @@ class Trade2Client:
         return _parse_exchange_response(resp, league=league)
 
     def _resolve_currency_rates(self, league: str) -> tuple[dict[str, float], float | None]:
+        user_div = shared_divine_in_exalted()
         try:
             ref = self._economy.get_reference_rates(league)
         except (httpx.HTTPError, OSError):
-            return {"exalted": 1.0}, None
-        return ref.rates_in_exalted, ref.rates_in_exalted.get("divine")
+            rates = {"exalted": 1.0}
+            if user_div:
+                rates["divine"] = user_div
+            return rates, user_div
+        rates = dict(ref.rates_in_exalted)
+        rates.setdefault("exalted", 1.0)
+        # No live divine rate (e.g. before poe.ninja tracks the league): upstream leaves
+        # divine listings unpriced rather than guess. The player's own rate fills the gap.
+        if user_div:  # the player's own rate (dashboard setting), e.g. for the Taiwan market
+            rates["divine"] = user_div
+        return rates, rates.get("divine")
 
     def parse_listing(
         self,
@@ -1023,7 +1038,7 @@ class Trade2Client:
             status_option=status_option,
             securable_only=securable_only,
         )
-        return summarize_price_check(
+        result = summarize_price_check(
             listings,
             league=search_res.league or league,
             query_id=search_res.id,
@@ -1031,6 +1046,19 @@ class Trade2Client:
             total_matches=search_res.total,
             divine_exalted=div_ex,
         )
+        skipped: dict[str, int] = {}
+        for entry in raw_fetched:
+            price = ((entry or {}).get("listing") or {}).get("price") or {}
+            cur = str(price.get("currency") or "").strip().lower()
+            if cur and cur not in rates_map:
+                skipped[cur] = skipped.get(cur, 0) + 1
+        if skipped:
+            detail = ", ".join(f"{n}x {c}" for c, n in sorted(skipped.items()))
+            result.fixer_warnings.append(
+                f"{sum(skipped.values())} listing(s) left out of the price: no exchange rate for "
+                f"{detail}. 沒有匯率，這些報價沒算進估價（可在儀表板設定 神聖石=崇高 匯率）。"
+            )
+        return result
 
 
 def _dedupe_ids(item_ids: Sequence[str], *, max_items: int | None) -> list[str]:
