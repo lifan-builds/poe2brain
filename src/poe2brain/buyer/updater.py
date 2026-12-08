@@ -72,12 +72,37 @@ def check(root: Path | None = None) -> dict[str, object]:
     return {"available": True, "behind": behind, "changes": log.splitlines()[:10]}
 
 
+def _drop_identical_untracked(root: Path) -> None:
+    """Remove untracked files that the update adds with exactly the same content.
+
+    Otherwise git refuses the fast-forward ("untracked working tree files would be
+    overwritten"), e.g. for a data file generated on this PC and then committed.
+    """
+    added = _git(root, "diff", "--name-only", "--diff-filter=A", "HEAD", "@{u}")
+    if added.returncode != 0:
+        return
+    for rel in added.stdout.splitlines():
+        f = root / rel
+        if not f.is_file() or _git(root, "ls-files", "--error-unmatch", rel).returncode == 0:
+            continue
+        show = subprocess.run(
+            ["git", "show", f"@{{u}}:{rel}"],
+            cwd=root,
+            capture_output=True,
+            timeout=60,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if show.returncode == 0 and show.stdout == f.read_bytes():
+            f.unlink()
+
+
 def pull(root: Path | None = None) -> dict[str, object]:
     """Fast-forward to upstream. Returns {"ok", "deps_changed"} or {"ok": False, "error"}."""
     root = root or repo_root()
     if root is None:
         return {"ok": False, "error": "找不到程式資料夾"}
     before = _dep_hash(root)
+    _drop_identical_untracked(root)
     r = _git(root, "pull", "--ff-only", "--quiet")
     if r.returncode != 0:
         return {"ok": False, "error": f"git pull 失敗：{(r.stderr or r.stdout).strip()[:300]}"}

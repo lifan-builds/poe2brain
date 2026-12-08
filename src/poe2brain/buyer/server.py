@@ -847,6 +847,15 @@ def build_app(app: App | None = None) -> web.Application:
     async def on_start(_: web.Application) -> None:
         app.loop = asyncio.get_running_loop()
         app.watch.sync()
+        if app.settings.server == "tw":
+            # Gear imported before Chinese names were available: rename it in place.
+            for slot, item in list(app.gear.slots.items()):
+                named = localize_names(item)
+                if named.get("name") != item.get("name") or named.get("base_type") != item.get(
+                    "base_type"
+                ):
+                    app.gear.slots[slot] = named
+                    app.gear.set(slot, named)
         if not os.environ.get("POE2BUYER_NO_RATES"):
             asyncio.create_task(app.load_rates())
             app.login_task = asyncio.create_task(app.login_watch())

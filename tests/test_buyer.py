@@ -955,3 +955,33 @@ def test_item_name_to_chinese(monkeypatch):
     assert zh_stats.item_name_to_chinese("Torment Roar") == "苦痛 巨吼"
     assert zh_stats.item_name_to_chinese("Torment Star") == "Torment Star"  # never a guess
     assert zh_stats.item_name_to_chinese("苦痛 巨吼") == "苦痛 巨吼"
+
+
+def test_updater_pull_over_identical_untracked_file(tmp_path):
+    import subprocess
+
+    from poe2brain.buyer import updater
+
+    def git(cwd, *a):
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+            cwd=cwd,
+            check=True,
+            capture_output=True,
+        )
+
+    up = tmp_path / "up.git"
+    git(tmp_path, "init", "-q", "--bare", str(up))
+    a, b = tmp_path / "a", tmp_path / "b"
+    git(tmp_path, "clone", "-q", str(up), str(a))
+    git(a, "commit", "-q", "--allow-empty", "-m", "one")
+    git(a, "push", "-q", "origin", "HEAD")
+    git(tmp_path, "clone", "-q", str(up), str(b))
+    (a / "words.json").write_text("{}")
+    git(a, "add", "-A")
+    git(a, "commit", "-qm", "two")
+    git(a, "push", "-q", "origin", "HEAD")
+    (b / "words.json").write_text("{}")  # generated here before it was committed
+    updater.check(b)
+    assert updater.pull(b)["ok"] is True
+    assert updater.check(b)["behind"] == 0

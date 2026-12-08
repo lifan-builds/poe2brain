@@ -75,7 +75,7 @@ def _names_zh() -> dict[str, str]:
 @lru_cache(maxsize=1)
 def _rare_words() -> dict[str, str]:
     """English -> Traditional Chinese rare item name words (game table Words)."""
-    p = Path(__file__).parent / "data" / "zh_tw_rare_words.json"
+    p = Path(__file__).parent / "data" / "rare_words_zh_tw.json"
     try:
         return json.loads(p.read_text(encoding="utf-8"))
     except OSError:
