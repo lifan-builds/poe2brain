@@ -666,6 +666,22 @@ class Guide:
         self._store.write(self.data)
         return parsed
 
+    def want_pref(self) -> dict[str, Any]:
+        """What the player asked to be notified about: all missing gear, or picked slots
+        (minus slots they removed by hand). Level-ups keep only that in step."""
+        w = self.data.get("want") or {}
+        return {
+            "all": bool(w.get("all")),
+            "slots": list(w.get("slots") or []),
+            "skip": list(w.get("skip") or []),
+        }
+
+    def set_want_pref(self, **kw: Any) -> None:
+        w = self.want_pref()
+        w.update(kw)
+        self.data["want"] = w
+        self._store.write(self.data)
+
     def clear(self) -> None:
         self.data = {}
         self._parsed = None

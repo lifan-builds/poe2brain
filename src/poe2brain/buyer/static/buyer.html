@@ -1321,6 +1321,7 @@ function showLevelUp(d) {
 es.addEventListener('level_up', e => {
   const d = JSON.parse(e.data); S.char_live = {character: d.character, class_en: d.class_en, level: d.level};
   if (d.guide) GUIDE = d.guide;
+  if (d.wishlist) { S.wishlist = d.wishlist; renderWishlist(); }
   renderGuide(); showLevelUp(d);
 });
 es.addEventListener('char_refresh', async e => {

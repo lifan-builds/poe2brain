@@ -498,12 +498,14 @@ class App:
                 _LOG.exception("guide after level-up failed")
             # The player asked to be notified about the guide's gear: keep that list in step
             # (new stage -> that stage's items; same stage -> level cap follows the level).
-            if any(e.get("guide_slot") for e in self.wishlist.entries):
+            pref = self.guide.want_pref()
+            if pref["all"] or pref["slots"]:
                 try:
-                    res = await guide_want(self, {"missing": True})
+                    res = await guide_want(self, {}, auto=True)
                     data["wants"] = {"added": len(res["added"]), "replaced": res["replaced"]}
                 except Exception:  # noqa: BLE001
                     _LOG.exception("guide wants after level-up failed")
+        data["wishlist"] = self.wishlist.entries
         await self.emit("level_up", data)
         if self.settings.auto_char_refresh and self.settings.server == "tw":
             self.schedule_char_refresh(ev["character"])
@@ -1041,17 +1043,31 @@ def _set_level_cap(query: dict[str, Any], level: int) -> bool:
     return True
 
 
-async def guide_want(app: App, body: dict[str, Any]) -> dict[str, Any]:
+async def guide_want(app: App, body: dict[str, Any], *, auto: bool = False) -> dict[str, Any]:
     """Put the guide's items for these slots on the want-list (notify when listed).
 
     Entries remember the guide stage they're for. Asking again after a stage change swaps
     the old stage's entries for the new stage's (and drops old ones the new stage doesn't
     need); asking again in the same stage just raises the level cap to the current level."""
     plan = app.guide_plan or await app.compute_guide()
-    slots = body.get("slots") or []
-    missing_all = slots == "missing" or bool(body.get("missing"))
-    if missing_all:
-        slots = [g["slot"] for g in plan.get("gear") or [] if g.get("state") in ("unique", "rare")]
+    missing = [g["slot"] for g in plan.get("gear") or [] if g.get("state") in ("unique", "rare")]
+    pref = app.guide.want_pref()
+    if auto:
+        # Level-up: only what the player asked for (all, or the slots they picked).
+        missing_all = bool(pref["all"])
+        picked = missing if missing_all else [x for x in pref["slots"] if x in missing]
+        slots = [x for x in picked if x not in pref["skip"]]
+    else:
+        slots = body.get("slots") or []
+        missing_all = slots == "missing" or bool(body.get("missing"))
+        if missing_all:
+            slots = missing
+            app.guide.set_want_pref(all=True, slots=[], skip=[])
+        else:
+            app.guide.set_want_pref(
+                slots=sorted(set(pref["slots"]) | set(slots)),
+                skip=[x for x in pref["skip"] if x not in slots],
+            )
     mode = body.get("mode") or ("live" if st.get_poesessid() else "poll")
     max_price = body.get("max_price")
     added, errors = [], []
@@ -1062,12 +1078,18 @@ async def guide_want(app: App, body: dict[str, Any]) -> dict[str, Any]:
     for e in list(app.wishlist.entries):
         if not e.get("guide_slot"):
             continue
-        if (e.get("guide_stage") or "") != stage and (missing_all or e["guide_slot"] in slots):
+        if (e.get("guide_stage") or "") != stage and (
+            missing_all or auto or e["guide_slot"] in slots
+        ):
             app.wishlist.remove(e["id"])  # an earlier stage's item
             removed += 1
         elif level and stage and e["guide_slot"] in slots and _set_level_cap(e["query"], level):
             app.wishlist.save()
-            app.watch.restart(e["id"])
+            # Polling re-reads the query each round (and keeps what it has seen), so a new
+            # cap needs no restart. Live search has to reconnect: do that every 5 levels.
+            if e.get("mode") == "live" and level - int(e.get("live_cap_level") or 0) >= 5:
+                e["live_cap_level"] = level
+                app.watch.restart(e["id"])
     have = {e["guide_slot"] for e in app.wishlist.entries if e.get("guide_slot")}
     for slot in slots:
         if slot in have:
@@ -1254,7 +1276,15 @@ async def patch_wishlist(request: web.Request) -> web.Response:
 @routes.delete("/api/wishlist/{eid}")
 async def delete_wishlist(request: web.Request) -> web.Response:
     app: App = request.app["app"]
+    e = app.wishlist.get(request.match_info["eid"])
     ok = app.wishlist.remove(request.match_info["eid"])
+    if e and e.get("guide_slot"):
+        # Removed by hand: don't bring this slot back on the next level-up.
+        pref = app.guide.want_pref()
+        app.guide.set_want_pref(
+            slots=[x for x in pref["slots"] if x != e["guide_slot"]],
+            skip=sorted(set(pref["skip"]) | {e["guide_slot"]}),
+        )
     app.watch.sync()
     return web.json_response({"ok": ok})
 
