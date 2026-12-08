@@ -539,6 +539,7 @@ class BuildService:
         name: str | None = None,
     ) -> BuildStats:
         """Import official GGG OAuth `/character/poe2/{name}` JSON via PoB2 ImportTab."""
+        self._sync_bridge_patch_overlay(slot=slot)
         params: dict[str, Any] = {"slot": slot, "characterJson": character_json}
         if name is not None:
             params["name"] = name
@@ -602,6 +603,9 @@ class BuildService:
             tree=summary.get("tree"),
             config=summary.get("config"),
             items=summary.get("items"),
+            unmodeled_1_0_elements=summary.get("unmodeled10Elements"),
+            renamed_gems_1_0=summary.get("renamedGems10"),
+            quality_clamped_items=summary.get("qualityClampedItems"),
         )
 
     def inspect_build(
@@ -622,6 +626,9 @@ class BuildService:
             tree=raw.get("tree"),
             config=raw.get("config"),
             items=raw.get("items"),
+            unmodeled_1_0_elements=raw.get("unmodeled10Elements"),
+            renamed_gems_1_0=raw.get("renamedGems10"),
+            quality_clamped_items=raw.get("qualityClampedItems"),
         )
         return {
             "slot": raw.get("slot", slot),
@@ -634,6 +641,9 @@ class BuildService:
             "tree": raw.get("tree") or {},
             "items": raw.get("items") or [],
             "config": raw.get("config") or {},
+            "unmodeled_1_0_elements": list(raw.get("unmodeled10Elements") or []),
+            "renamed_gems_1_0": list(raw.get("renamedGems10") or []),
+            "quality_clamped_items": list(raw.get("qualityClampedItems") or []),
         }
 
     def ablate_build(

@@ -100,6 +100,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "while early demand peaks.",
         ),
         recommended_commands=(
+            "poe2 wiki regex --preset waystone_1_0_failable_safe",
             "poe2 wiki regex --domain waystone --min-waystone-drop 120 --min-pack-size 20",
             "poe2 econ scan --min-volume-divine 5",
         ),
@@ -299,6 +300,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "Trial of the Sekhemas.",
         ),
         recommended_commands=(
+            "poe2 wiki regex --preset relic_sekhema_1_0_honour",
             "poe2 wiki regex --preset sekhema_starter",
             "poe2 econ bosses --encounter sekhema",
         ),

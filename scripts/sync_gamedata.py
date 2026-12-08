@@ -66,9 +66,13 @@ from gamedata.ee2_parsers import (  # noqa: E402
     build_keyword_rows,
     build_mechanics_fact_rows,
     build_mod_tier_rows,
+    build_patch_1_0_delta_rows,
     build_remnant_recipe_rows,
+    build_supplemental_unique_rows,
     extract_ee2_icon_maps,
     load_ee2_live_index,
+    load_ee2_localized_aliases,
+    load_ee2_namespace_entries,
     load_zh_localization_rows,
 )
 from gamedata.ee2_parsers import (  # noqa: E402
@@ -123,6 +127,12 @@ from gamedata.pob_parsers import (  # noqa: E402
     parse_verisium_crafts as parse_verisium_crafts,
 )
 from gamedata.schema import init_schema  # noqa: E402
+from gamedata.tree_parsers import (  # noqa: E402
+    load_passive_tree_rows as load_passive_tree_rows,
+)
+from gamedata.tree_parsers import (  # noqa: E402
+    resolve_passive_tree_source as resolve_passive_tree_source,
+)
 
 
 def build_database(
@@ -131,12 +141,21 @@ def build_database(
     pob_data_dir: Path,
     bundled_dir: Path,
     out_sqlite: Path,
+    *,
+    tree_json: Path | None = None,
+    cache_dir: Path | None = None,
 ) -> dict[str, str]:
     base_items_raw = json.loads((repoe_dir / "base_items.min.json").read_text(encoding="utf-8"))
     mods_raw = json.loads((repoe_dir / "mods.min.json").read_text(encoding="utf-8"))
     keywords_raw = json.loads((repoe_dir / "keywords.min.json").read_text(encoding="utf-8"))
     augments_raw = json.loads((repoe_dir / "augments.min.json").read_text(encoding="utf-8"))
     skill_gems_raw = json.loads((repoe_dir / "skill_gems.min.json").read_text(encoding="utf-8"))
+    repoe_uniques_path = repoe_dir / "uniques.min.json"
+    repoe_uniques_raw = (
+        json.loads(repoe_uniques_path.read_text(encoding="utf-8"))
+        if repoe_uniques_path.is_file()
+        else None
+    )
 
     with gzip.open(bundled_dir / "modsview_weights.json.gz", "rt", encoding="utf-8") as gz:
         modsview = json.loads(gz.read())
@@ -145,6 +164,11 @@ def build_database(
 
     live_names, ee2_by_name = load_ee2_live_index(ee2_data_dir)
     ee2_icons = extract_ee2_icon_maps(ee2_data_dir)
+    effective_cache_dir = (
+        cache_dir
+        if cache_dir is not None
+        else (repoe_dir.parent if repoe_dir.parent == ee2_data_dir.parent else None)
+    )
 
     out_sqlite.parent.mkdir(parents=True, exist_ok=True)
     tmp_sqlite = out_sqlite.with_name(f".{out_sqlite.name}.{os.getpid()}.tmp")
@@ -182,6 +206,8 @@ def build_database(
 
         pob_gems = parse_pob_gems(pob_data_dir / "Gems.lua")
         pob_skills = parse_pob_skills(pob_data_dir / "Skills")
+        ee2_gem_entries = load_ee2_namespace_entries(ee2_data_dir, "GEM")
+        gem_stats: dict[str, int] = {}
         gem_rows, gem_fts = build_gem_rows(
             pob_gems,
             pob_skills,
@@ -191,6 +217,8 @@ def build_database(
             base_items_raw=base_items_raw,
             ee2_gem_icons=ee2_icons.get("GEM"),
             skill_mechanics_rows=skill_mech_rows,
+            ee2_gem_entries=ee2_gem_entries,
+            stats_out=gem_stats,
         )
         fts_rows.extend(gem_fts)
         cur.executemany(
@@ -199,11 +227,21 @@ def build_database(
             gem_rows,
         )
 
-        unique_rows = parse_pob_uniques(
+        pob_unique_rows = parse_pob_uniques(
             pob_data_dir / "Uniques",
             live_names,
             ee2_unique_icons=ee2_icons.get("UNIQUE"),
         )
+        supplemental_unique_rows = build_supplemental_unique_rows(
+            pob_unique_rows,
+            ee2_data_dir,
+            base_items_raw,
+            mods_raw,
+            live_names,
+            repoe_uniques_raw=repoe_uniques_raw,
+            ee2_unique_icons=ee2_icons.get("UNIQUE"),
+        )
+        unique_rows = [*pob_unique_rows, *supplemental_unique_rows]
         cur.executemany(
             "INSERT INTO uniques VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", unique_rows
         )
@@ -244,7 +282,12 @@ def build_database(
 
         pob_aug_meta = parse_pob_augment_meta(pob_data_dir / "ModRunes.lua")
         aug_rows, aug_fts = build_augment_rows(
-            augments_raw, base_items_raw, live_names, pob_augment_meta=pob_aug_meta
+            augments_raw,
+            base_items_raw,
+            live_names,
+            pob_augment_meta=pob_aug_meta,
+            removed_set=removed_set,
+            ee2_icons=ee2_icons.get("ITEM"),
         )
         fts_rows.extend(aug_fts)
         cur.executemany(
@@ -295,17 +338,53 @@ def build_database(
         zh_name_rows, entity_alias_rows, zh_by_en_lower, zh_mod_rows = load_zh_localization_rows(
             zh_seed
         )
+        ee2_zh_names, ee2_aliases, ee2_zh_by_en = load_ee2_localized_aliases(ee2_data_dir)
+        for en_low, zh_vals in ee2_zh_by_en.items():
+            zh_by_en_lower.setdefault(en_low, set()).update(zh_vals)
         cur.executemany("INSERT OR REPLACE INTO zh_build_names VALUES (?, ?, ?)", zh_name_rows)
+        if ee2_zh_names:
+            cur.executemany("INSERT OR IGNORE INTO zh_build_names VALUES (?, ?, ?)", ee2_zh_names)
         cur.executemany(
             "INSERT OR REPLACE INTO entity_names VALUES (?, ?, ?, ?)", entity_alias_rows
         )
+        if ee2_aliases:
+            cur.executemany(
+                "INSERT OR REPLACE INTO entity_names VALUES (?, ?, ?, ?)", ee2_aliases
+            )
         cur.executemany("INSERT OR REPLACE INTO zh_item_modifiers VALUES (?, ?)", zh_mod_rows)
 
-        anoint_rows = parse_pob_anoints(pob_data_dir)
+        resolved_tree, passive_node_rows, passive_fts_rows, tree_anoint_rows = (
+            load_passive_tree_rows(
+                pob_data_dir,
+                cache_dir=effective_cache_dir,
+                tree_json=tree_json,
+                bundled_dir=bundled_dir,
+            )
+        )
+        if passive_node_rows:
+            cur.executemany(
+                "INSERT OR REPLACE INTO passive_nodes VALUES "
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                passive_node_rows,
+            )
+        fts_rows.extend(passive_fts_rows)
+
+        anoint_rows = tree_anoint_rows if tree_anoint_rows else parse_pob_anoints(pob_data_dir)
         cur.executemany(
             "INSERT OR REPLACE INTO anoints VALUES (?, ?, ?, ?, ?, ?, ?)",
             anoint_rows,
         )
+
+        delta_rows, delta_fts_rows, delta_cjk_by_id = build_patch_1_0_delta_rows(
+            bundled_dir / "patch_1_0_deltas.json"
+        )
+        if delta_rows:
+            cur.executemany(
+                "INSERT OR REPLACE INTO patch_1_0_deltas VALUES "
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                delta_rows,
+            )
+        fts_rows.extend(delta_fts_rows)
 
         granted_skill_rows = parse_pob_granted_skills(pob_data_dir / "Skills")
         cur.executemany(
@@ -350,40 +429,48 @@ def build_database(
             )
 
         cur.executemany("INSERT INTO knowledge_fts VALUES (?, ?, ?, ?, ?)", fts_rows)
-        cjk_fts_rows = [
-            (
-                dt,
-                did,
-                title,
-                " ".join(sorted(zh_by_en_lower.get(title.lower(), ()))),
-                cat,
-            )
-            for dt, did, title, cat, _body in fts_rows
-            if dt != "mod_tier"
-        ]
+        cjk_fts_rows: list[tuple[str, str, str, str, str]] = []
+        for dt, did, title, cat, _body in fts_rows:
+            if dt == "mod_tier":
+                continue
+            zh_terms = set(zh_by_en_lower.get(title.lower(), ()))
+            if dt == "patch_delta" and did in delta_cjk_by_id:
+                zh_terms.update(delta_cjk_by_id[did])
+            cjk_fts_rows.append((dt, did, title, " ".join(sorted(zh_terms)), cat))
         cur.executemany("INSERT INTO knowledge_cjk_fts VALUES (?, ?, ?, ?, ?)", cjk_fts_rows)
 
+        zh_build_names_cnt = int(cur.execute("SELECT COUNT(*) FROM zh_build_names").fetchone()[0])
+        entity_names_cnt = int(cur.execute("SELECT COUNT(*) FROM entity_names").fetchone()[0])
         target_patch = os.environ.get("POE2BRAIN_PATCH", "").strip() or SYNC_PATCH
         counts = {
             "patch": target_patch,
             "client_version": "4.5.4.3",
             "generated_at": datetime.now(UTC).isoformat(),
+            "pob2_tree_version": resolved_tree.pob2_tree_version,
+            "tree_source": resolved_tree.tree_source,
+            "tree_version": resolved_tree.tree_version,
             "keywords_count": str(len(kw_rows)),
             "mechanics_facts_count": str(len(mf_rows)),
             "gems_count": str(len(gem_rows)),
+            "gems_repoe2_supplemented_count": str(
+                gem_stats.get("gems_repoe2_supplemented_count", 0)
+            ),
             "uniques_count": str(len(unique_rows)),
+            "uniques_ee2_supplemented_count": str(len(supplemental_unique_rows)),
             "base_items_count": str(len(base_rows)),
             "augments_count": str(len(augments_raw) if not aug_rows else len(aug_rows)),
             "mod_tiers_count": str(len(mod_tier_rows)),
             "crafting_levers_count": str(len(lever_rows)),
             "runeforge_recipes_count": str(len(rf_rows)),
             "skill_mechanics_count": str(len(skill_mech_rows)),
+            "passive_nodes_count": str(len(passive_node_rows)),
             "anoints_count": str(len(anoint_rows)),
+            "patch_1_0_deltas_count": str(len(delta_rows)),
             "granted_skills_count": str(len(granted_skill_rows)),
             "spectres_count": str(len(spectre_rows)),
             "quest_rewards_count": str(len(quest_rows)),
-            "zh_build_names_count": str(len(zh_name_rows)),
-            "entity_names_count": str(len(entity_alias_rows)),
+            "zh_build_names_count": str(zh_build_names_cnt),
+            "entity_names_count": str(entity_names_cnt),
             "zh_item_modifiers_count": str(len(zh_mod_rows)),
             "fts_docs_count": str(len(fts_rows)),
         }
@@ -454,17 +541,34 @@ def main() -> None:
     parser.add_argument("--bundled-dir", type=Path, default=BUNDLED_DATA_DIR)
     parser.add_argument("--cache-dir", type=Path, default=get_cache_dir() / "gamedata_upstream")
     parser.add_argument("--pob-data-dir", type=Path, default=get_pob2_paths().src_dir / "Data")
+    parser.add_argument(
+        "--tree-json",
+        type=Path,
+        default=None,
+        help=(
+            "Optional standalone passive skill tree JSON path (e.g. GGG 1.0 tree_1_0.json) "
+            "used to populate passive_nodes before upstream PoB2 ships TreeData/1_0."
+        ),
+    )
     parser.add_argument("--out", type=Path, default=get_target_gamedata_db_path())
     args = parser.parse_args()
 
     repoe_dir, ee2_data_dir = ensure_upstream_cache(args.cache_dir)
-    counts = build_database(repoe_dir, ee2_data_dir, args.pob_data_dir, args.bundled_dir, args.out)
+    counts = build_database(
+        repoe_dir,
+        ee2_data_dir,
+        args.pob_data_dir,
+        args.bundled_dir,
+        args.out,
+        tree_json=args.tree_json,
+        cache_dir=args.cache_dir,
+    )
     pruned = _prune_stale_gamedata_dbs(args.out)
     if pruned:
         print(f"Pruned stale gamedata DBs: {', '.join(p.name for p in pruned)}", file=sys.stderr)
     print(f"Built {args.out} ({args.out.stat().st_size:,} bytes)", file=sys.stderr)
     for k, v in counts.items():
-        print(f"  {k:26s}: {v}", file=sys.stderr)
+        print(f"  {k:32s}: {v}", file=sys.stderr)
 
 
 if __name__ == "__main__":

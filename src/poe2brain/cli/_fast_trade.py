@@ -931,6 +931,48 @@ def _compute_roll_stats_from_ranges(
     return r_min, r_max, pct
 
 
+_LIVE_1_0_ITEM_CLASSES_FAST: frozenset[str] = frozenset(
+    {
+        "One Hand Sword",
+        "Two Hand Sword",
+        "Dagger",
+        "Trap",
+        "TrapTool",
+        "Targe",
+        "Tower Shield",
+        "Crest Shield",
+    }
+)
+
+# Pure-stdlib mirror of PoE2 1.0 Day-0 Trade2 preset metadata (names, categories, aliases)
+DAY0_1_0_TRADE_PRESETS_META: dict[str, tuple[str, tuple[str, ...]]] = {
+    "duelist_sword_starter": (
+        "weapon.onesword",
+        ("duelist_sword", "sword_starter", "决斗者开荒剑", "开荒单手剑"),
+    ),
+    "targe_parry_starter": (
+        "armour.shield",
+        ("targe_starter", "parry_targe", "duelist_targe", "开荒轻圆盾", "招架圆盾"),
+    ),
+    "shadow_dagger_trap": (
+        "weapon.dagger",
+        ("shadow_dagger", "shadow_starter", "dagger_trap_starter", "暗影开荒匕首", "陷阱匕首"),
+    ),
+    "caster_prefix_staff_1_0": (
+        "weapon.staff",
+        ("caster_staff_1_0", "staff_prefix_1_0", "1.0法杖", "前缀法杖"),
+    ),
+    "gloves_crit_chance_1_0": (
+        "armour.gloves",
+        ("crit_gloves_1_0", "gloves_crit_1_0", "1.0暴击手套", "暴击率手套"),
+    ),
+    "charm_belt_6slot": (
+        "accessory.belt",
+        ("charm_belt", "belt_charm_slots", "6_charm_belt", "多护符腰带", "六护符腰带"),
+    ),
+}
+
+
 def _lookup_base_item_meta_fast(
     db_path: str,
     base_type: str,
@@ -955,6 +997,12 @@ def _lookup_base_item_meta_fast(
                     "FROM base_items WHERE lower(name) = ? ORDER BY is_live_poe2 DESC LIMIT 1",
                     (clean_base,),
                 ).fetchone()
+                if row is None and clean_base in _RENAMED_1_0_BASES_REVERSE_FAST:
+                    row = conn.execute(
+                        "SELECT poe2db_slug, max_prefixes, max_suffixes "
+                        "FROM base_items WHERE lower(name) = ? ORDER BY is_live_poe2 DESC LIMIT 1",
+                        (_RENAMED_1_0_BASES_REVERSE_FAST[clean_base],),
+                    ).fetchone()
                 if row and row[0]:
                     hit = (str(row[0]), int(row[1] or 3), int(row[2] or 3))
             except (sqlite3.Error, OSError):
@@ -1600,7 +1648,7 @@ def _lookup_base_item_status_fast(base_lower: str) -> tuple[bool, bool]:
     try:
         conn = _connect_sqlite_ro(db_path)
         rows = conn.execute(
-            "SELECT is_live_poe2 FROM base_items WHERE lower(name) = ?",
+            "SELECT is_live_poe2, item_class FROM base_items WHERE lower(name) = ?",
             (base_lower,),
         ).fetchall()
     except (sqlite3.Error, OSError):
@@ -1608,8 +1656,10 @@ def _lookup_base_item_status_fast(base_lower: str) -> tuple[bool, bool]:
     finally:
         if conn is not None:
             conn.close()
-    exists_live = any(bool(r[0]) for r in rows)
-    exists_retired = any(not bool(r[0]) for r in rows)
+    exists_live = any(bool(r[0]) or str(r[1]) in _LIVE_1_0_ITEM_CLASSES_FAST for r in rows)
+    exists_retired = any(
+        not bool(r[0]) and str(r[1]) not in _LIVE_1_0_ITEM_CLASSES_FAST for r in rows
+    )
     return exists_live, exists_retired
 
 

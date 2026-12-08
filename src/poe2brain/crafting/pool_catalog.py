@@ -108,6 +108,100 @@ _WEAPON_FALLBACK_SLUGS: frozenset[str] = frozenset(
 )
 
 
+_LIVE_1_0_BASE_CLASSES: frozenset[str] = frozenset(
+    {
+        "One Hand Sword",
+        "Two Hand Sword",
+        "Dagger",
+        "Trap",
+        "TrapTool",
+        "Targe",
+        "Tower Shield",
+        "Crest Shield",
+    }
+)
+
+_CLASS_ALIAS_TO_EXACT_SLUG: dict[str, str] = {
+    "tower shield": "Shields_str",
+    "tower shields": "Shields_str",
+    "crest shield": "Shields_str_int",
+    "crest shields": "Shields_str_int",
+    "targe": "Shields_str_dex",
+    "targes": "Shields_str_dex",
+    "round shield": "Shields_str_dex",
+    "round shields": "Shields_str_dex",
+    "buckler": "Bucklers",
+    "bucklers": "Bucklers",
+    "focus": "Foci",
+    "foci": "Foci",
+    "belt": "Belts",
+    "belts": "Belts",
+    "ring": "Rings",
+    "rings": "Rings",
+    "amulet": "Amulets",
+    "amulets": "Amulets",
+    "wand": "Wands",
+    "wands": "Wands",
+    "sceptre": "Sceptres",
+    "sceptres": "Sceptres",
+    "staff": "Staves",
+    "staves": "Staves",
+    "quarterstaff": "Quarterstaves",
+    "quarterstaves": "Quarterstaves",
+    "warstaff": "Quarterstaves",
+    "warstaves": "Quarterstaves",
+    "bow": "Bows",
+    "bows": "Bows",
+    "crossbow": "Crossbows",
+    "crossbows": "Crossbows",
+    "quiver": "Quivers",
+    "quivers": "Quivers",
+    "one hand mace": "One_Hand_Maces",
+    "one hand maces": "One_Hand_Maces",
+    "two hand mace": "Two_Hand_Maces",
+    "two hand maces": "Two_Hand_Maces",
+    "one hand sword": "One_Hand_Swords",
+    "one hand swords": "One_Hand_Swords",
+    "two hand sword": "Two_Hand_Swords",
+    "two hand swords": "Two_Hand_Swords",
+    "one hand axe": "One_Hand_Axes",
+    "one hand axes": "One_Hand_Axes",
+    "two hand axe": "Two_Hand_Axes",
+    "two hand axes": "Two_Hand_Axes",
+    "spear": "Spears",
+    "spears": "Spears",
+    "flail": "Flails",
+    "flails": "Flails",
+    "dagger": "Daggers",
+    "daggers": "Daggers",
+    "claw": "Claws",
+    "claws": "Claws",
+    "talisman": "Talismans",
+    "talismans": "Talismans",
+    "trap": "Traps",
+    "traps": "Traps",
+    "traptool": "Traps",
+}
+
+_MARTIAL_WEAPON_SLUGS: frozenset[str] = frozenset(
+    {
+        "Claws",
+        "Daggers",
+        "One_Hand_Swords",
+        "One_Hand_Axes",
+        "One_Hand_Maces",
+        "Spears",
+        "Flails",
+        "Bows",
+        "Two_Hand_Swords",
+        "Two_Hand_Axes",
+        "Two_Hand_Maces",
+        "Quarterstaves",
+        "Crossbows",
+        "Talismans",
+    }
+)
+
 _BASE_NAME_RENAMES_1_0: dict[str, str] = {
     "bladed spear": "Sword Spear",
     "sword spear": "Bladed Spear",
@@ -165,6 +259,17 @@ def collect_1_0_crafting_pool_warnings(
                 "PoE2 1.0.0 mod-pool change: Critical Hit Chance was removed from Jewels "
                 f"(generic Critical Damage Bonus remains; {OFFICIAL_1_0_PATCH_NOTES_URL})."
             )
+
+    if slug in _MARTIAL_WEAPON_SLUGS and any(
+        "to critical hit chance" in txt
+        or any(e.mod_type == "LocalBaseCriticalStrikeChance" for e in sp.matching_entries)
+        for sp, txt in zip(specs, texts, strict=False)
+    ):
+        out.append(
+            "PoE2 1.0.0 mod-pool change: Martial weapon Critical Hit Chance modifiers changed "
+            "from flat +#% to Critical Hit Chance to local #% increased Critical Hit Chance "
+            f"({OFFICIAL_1_0_PATCH_NOTES_URL})."
+        )
     return out
 
 
@@ -673,21 +778,24 @@ class PoolCatalog:
                 (_BASE_NAME_RENAMES_1_0[cache_key],),
             ).fetchone()
 
-        # 2. Match by poe2db_slug directly (prefer neutral base with fewest 'no_*' tags)
+        # 2. Match by class alias or poe2db_slug directly (prefer neutral base)
         if row is None:
+            slug_probe_direct = _CLASS_ALIAS_TO_EXACT_SLUG.get(
+                cache_key, clean.replace(" ", "_")
+            )
             slug_candidates = self._conn.execute(
                 """
                 SELECT * FROM base_items
                 WHERE lower(poe2db_slug) = lower(?)
                 ORDER BY is_live_poe2 DESC, drop_level DESC
                 """,
-                (clean.replace(" ", "_"),),
+                (slug_probe_direct,),
             ).fetchall()
             if slug_candidates:
                 slug_candidates.sort(
                     key=lambda r: (
                         sum(1 for t in json.loads(r["tags_json"]) if t.startswith("no_")),
-                        -int(r["is_live_poe2"]),
+                        -int(bool(r["is_live_poe2"]) or r["item_class"] in _LIVE_1_0_BASE_CLASSES),
                         -int(r["drop_level"]),
                     )
                 )
@@ -753,7 +861,7 @@ class PoolCatalog:
             max_suffixes=int(row["max_suffixes"]),
             tags=tuple(json.loads(row["tags_json"])),
             implicits=tuple(json.loads(row["implicits_json"])),
-            is_live_poe2=bool(row["is_live_poe2"]),
+            is_live_poe2=bool(row["is_live_poe2"]) or row["item_class"] in _LIVE_1_0_BASE_CLASSES,
         )
         self._bases_cache[cache_key] = entry
         return entry

@@ -91,6 +91,9 @@ def _to_build_stats(
     tree: Mapping[str, Any] | None = None,
     config: Mapping[str, Any] | None = None,
     items: Sequence[Any] | Mapping[str, Any] | None = None,
+    unmodeled_1_0_elements: Sequence[str] | None = None,
+    renamed_gems_1_0: Sequence[str] | None = None,
+    quality_clamped_items: Sequence[Mapping[str, Any]] | None = None,
 ) -> BuildStats:
     calc_skill_group = stats_dict.get(
         "CalculatedSkillGroup", stats_dict.get("calculated_skill_group")
@@ -255,6 +258,46 @@ def _to_build_stats(
             "reservation if you only use the item-granted version)."
         )
 
+    raw_unmodeled_1_0 = (
+        unmodeled_1_0_elements
+        if unmodeled_1_0_elements is not None
+        else (
+            stats_dict.get("unmodeled10Elements")
+            or stats_dict.get("unmodeled_1_0_elements")
+            or ()
+        )
+    )
+    unmodeled_1_0 = list(
+        dict.fromkeys(str(x).strip() for x in raw_unmodeled_1_0 if str(x).strip())
+    )
+    if unmodeled_1_0:
+        import_warnings.append(
+            "unmodeled_1_0_elements: Build contains PoE2 1.0.0 element(s) not natively modeled "
+            f"in PoB2 0.5.5 ({', '.join(unmodeled_1_0[:8])})."
+        )
+    raw_renamed_1_0 = (
+        renamed_gems_1_0
+        if renamed_gems_1_0 is not None
+        else (stats_dict.get("renamedGems10") or stats_dict.get("renamed_gems_1_0") or ())
+    )
+    renamed_1_0 = list(dict.fromkeys(str(x).strip() for x in raw_renamed_1_0 if str(x).strip()))
+    if renamed_1_0:
+        import_warnings.append(
+            "renamed_1_0_gems: Mapped 1.0 renamed gem(s) to PoB2 0.5.5 equivalents "
+            f"({', '.join(renamed_1_0[:8])})."
+        )
+    clamped_items = [
+        c for c in (quality_clamped_items or ()) if isinstance(c, Mapping)
+    ]
+    if clamped_items:
+        clamped_desc = ", ".join(
+            f"{c.get('slot', 'Item')} ({c.get('originalQuality')}%->{c.get('clampedQuality', 50)}%)"
+            for c in clamped_items[:6]
+        )
+        import_warnings.append(
+            f"quality_cap_50: 1.0 overlay clamped item quality > 50% down to 50% ({clamped_desc})."
+        )
+
     source_skill_group = skills.get("sourceSocketGroup") if isinstance(skills, Mapping) else None
     skill_group_confirmed = bool(skills and skills.get("skillGroupConfirmed"))
     resolved_main_skill = stats_dict.get("CalculatedSkillName") or main_skill
@@ -377,6 +420,7 @@ def _to_build_stats(
         "notables": notables,
         "ascendancy_notables": ascendancy_notables,
         "unresolved_equipment_slots": unresolved_eq,
+        "unmodeled_1_0_elements": unmodeled_1_0,
         "import_warnings": import_warnings,
         "empty_slots_summary": empty_slots_summary,
     }

@@ -15,6 +15,9 @@ from poe2brain.knowledge.inspectors import (
     AnointLookupResult as AnointLookupResult,
 )
 from poe2brain.knowledge.inspectors import (
+    AscendancyInspectionWithDeltas as AscendancyInspectionWithDeltas,
+)
+from poe2brain.knowledge.inspectors import (
     AugmentSummary as AugmentSummary,
 )
 from poe2brain.knowledge.inspectors import (
@@ -177,8 +180,30 @@ from poe2brain.knowledge.meta import (
     ClassSummary,
     MetaService,
 )
+from poe2brain.knowledge.patch_deltas import (
+    Patch10Delta as Patch10Delta,
+)
+from poe2brain.knowledge.patch_deltas import (
+    lookup_1_0_delta,
+    lookup_1_0_delta_by_id,
+    search_1_0_deltas,
+)
 from poe2brain.knowledge.zh_aliases import require_text_for_socket_query, translate_zh_query
 from poe2brain.models.knowledge import KnowledgeRecord
+
+_PATCH_DELTA_CATEGORY_ALIASES: frozenset[str] = frozenset(
+    {
+        "patch_delta",
+        "patch_deltas",
+        "patch_1_0_delta",
+        "patch_1_0_deltas",
+        "delta",
+        "deltas",
+        "1.0",
+        "1.0.0",
+        "patch_notes",
+    }
+)
 
 
 class KnowledgeService:
@@ -224,12 +249,14 @@ class KnowledgeService:
         return svc.list_ascendancies(class_name=class_name)
 
     def inspect_ascendancy(self, name_or_class: str) -> AscendancyInspection:
-        return _inspect_ascendancy_fn(self._get_meta_service(), name_or_class)
+        return _inspect_ascendancy_fn(self._get_meta_service(), name_or_class, db=self.db)
 
     def health_check(self) -> GamedataHealth:
         return self.db.health_check()
 
     def _resolve_category_filter(self, category: str | None) -> tuple[str | None, str | None]:
+        if category and category.strip().lower().replace("-", "_") in _PATCH_DELTA_CATEGORY_ALIASES:
+            return ("patch_delta", None)
         return _resolve_category_filter_fn(category)
 
     def _touches_mechanics(self, query: str, tokens: list[str]) -> bool:
@@ -244,15 +271,19 @@ class KnowledgeService:
         if limit <= 0:
             return []
         require_text_for_socket_query(query, knowledge_lookup=True)
+        orig_query = query.strip()
         query = translate_zh_query(query)
         q_raw = query.strip()
         if not q_raw:
             return []
 
+        has_cjk = bool(
+            re.search(r"[\u3400-\u9fff]", q_raw) or re.search(r"[\u3400-\u9fff]", orig_query)
+        )
         tokens = extract_query_tokens(q_raw)
         and_expr = sanitize_fts5_query(q_raw, operator="AND")
         or_expr = sanitize_fts5_query(q_raw, operator="OR")
-        if not and_expr and not or_expr:
+        if not and_expr and not or_expr and not has_cjk:
             return []
 
         doc_type_filter, subcat_filter = self._resolve_category_filter(category)
@@ -587,6 +618,39 @@ class KnowledgeService:
                                 pts_asc,
                             )
 
+        if doc_type_filter in (None, "patch_delta"):
+            delta_limit = limit if doc_type_filter == "patch_delta" else min(limit, 5)
+            delta_hits = search_1_0_deltas(q_raw, limit=delta_limit, db=self.db)
+            if not delta_hits and orig_query and orig_query != q_raw:
+                delta_hits = search_1_0_deltas(orig_query, limit=delta_limit, db=self.db)
+            for idx, delta in enumerate(delta_hits):
+                if doc_type_filter == "patch_delta":
+                    pts_d = max(10.0, 60.0 - idx * 2.0)
+                else:
+                    d_name_low = POSSESSIVE_RE.sub("", delta.name.replace("\u2019", "'")).lower()
+                    d_old_low = (
+                        POSSESSIVE_RE.sub("", delta.renamed_from.replace("\u2019", "'")).lower()
+                        if delta.renamed_from
+                        else ""
+                    )
+                    d_aliases_low = {a.lower() for a in delta.aliases}
+                    exact_new = d_name_low == q_norm or orig_query.lower() in d_aliases_low
+                    exact_old = d_old_low == q_norm
+                    if exact_new and (
+                        delta.pob2_0_5_status == "missing_in_0_5"
+                        or delta.change_type == "renamed"
+                    ):
+                        pts_d = 52.0
+                    elif exact_new or exact_old:
+                        pts_d = 22.0
+                    elif d_name_low.startswith(q_norm) or (
+                        d_old_low and d_old_low.startswith(q_norm)
+                    ):
+                        pts_d = 12.0
+                    else:
+                        pts_d = max(3.0, 8.0 - idx)
+                _record_hit("patch_delta", delta.id, delta.name, delta.entity_type, pts_d)
+
         # Apply exact/prefix adjustments and mechanics_facts anti-hallucination boost
         final_candidates: list[tuple[float, str, str]] = []
         seen_titles_by_type: set[tuple[str, str]] = set()
@@ -610,6 +674,7 @@ class KnowledgeService:
             if rec is None:
                 continue
             self._attach_localized_names(rec)
+            self._attach_patch_1_0_delta(rec)
             dedup = (rec.kind, rec.title.lower())
             if rec.kind in ("gem", "base_item", "passive") and dedup in seen_titles_by_type:
                 continue
@@ -655,6 +720,31 @@ class KnowledgeService:
         locales = self._lookup_locales(rec.title, cats)
         if locales:
             rec.metadata["locales"] = locales
+
+    def _attach_patch_1_0_delta(self, rec: KnowledgeRecord) -> None:
+        if rec.kind == "patch_delta" or "patch_1_0_delta" in rec.metadata:
+            return
+        kind_to_entity: dict[str, str] = {
+            "gem": "gem",
+            "unique": "unique",
+            "base_item": "base_item",
+            "augment": "augment",
+            "ascendancy": "ascendancy",
+            "passive": "keystone",
+        }
+        et = kind_to_entity.get(rec.kind)
+        if et is None:
+            return
+        delta = lookup_1_0_delta(rec.title, entity_type=et, db=self.db)
+        if delta is not None:
+            rec.metadata["patch_1_0_delta"] = {
+                "id": delta.id,
+                "change_type": delta.change_type,
+                "renamed_from": delta.renamed_from,
+                "summary": delta.summary,
+                "pob2_0_5_status": delta.pob2_0_5_status,
+                "source_url": delta.source_url,
+            }
 
     def _hydrate_record(
         self,
@@ -1009,6 +1099,36 @@ class KnowledgeService:
                     "notable_names": detail.notable_names,
                     "granted_skills": detail.granted_skills,
                     "replaces_ascendancy": detail.replaces_ascendancy,
+                },
+            )
+
+        if doc_type == "patch_delta":
+            delta = lookup_1_0_delta_by_id(doc_id, db=self.db)
+            if delta is None:
+                return None
+            rename_part = f" (renamed from {delta.renamed_from})" if delta.renamed_from else ""
+            summary = _truncate_text(
+                f"[1.0.0 {delta.change_type.upper()}{rename_part}] {delta.summary}",
+                320,
+            )
+            return KnowledgeRecord(
+                id=delta.id,
+                kind="patch_delta",
+                title=delta.name,
+                summary=summary,
+                category=delta.entity_type,
+                patch=delta.patch,
+                score=score,
+                source_ref=f"{delta.source_url} ({delta.source_section})",
+                metadata={
+                    "entity_type": delta.entity_type,
+                    "change_type": delta.change_type,
+                    "renamed_from": delta.renamed_from,
+                    "aliases": list(delta.aliases),
+                    "details": list(delta.details),
+                    "pob2_0_5_status": delta.pob2_0_5_status,
+                    "source_section": delta.source_section,
+                    "source_url": delta.source_url,
                 },
             )
 

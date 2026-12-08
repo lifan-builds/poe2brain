@@ -175,6 +175,19 @@ def detect_archetypes_from_build(
     if any(k in blob for k in ("skeleton", "minion", "spectre", "zombie", "raging spirit")):
         _add("minion")
 
+    if any(
+        k in blob for k in ("duelist", "the knight", "master-at-arms", "master at arms")
+    ) or re.search(r"\bknight\b", blob):
+        _add("attack")
+        if block >= 15.0 or armour >= 1500.0:
+            _add("armour_block")
+
+    if any(k in blob for k in ("shadow", "assassin", "infiltrator")):
+        if evasion >= 1500.0 or not tags:
+            _add("evasion")
+        if crit >= 20.0 or "assassin" in blob:
+            _add("crit")
+
     return tags
 
 

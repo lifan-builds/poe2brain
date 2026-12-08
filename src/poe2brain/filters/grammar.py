@@ -204,6 +204,119 @@ def _load_filter_metadata_json() -> dict:
 
 _SHIELD_SPLIT_CLASSES: tuple[str, ...] = ("Tower Shields", "Crest Shields", "Targes")
 
+_LIVE_1_0_ITEM_CLASSES: frozenset[str] = frozenset(
+    {
+        "One Hand Sword",
+        "Two Hand Sword",
+        "Dagger",
+        "Trap",
+        "TrapTool",
+        "Targe",
+        "Tower Shield",
+        "Crest Shield",
+    }
+)
+
+REMOVED_1_0_VISION_RUNES: frozenset[str] = frozenset(
+    {
+        "Vision Rune",
+        "Lesser Vision Rune",
+        "Greater Vision Rune",
+        "Perfect Vision Rune",
+    }
+)
+
+RENAMED_1_0_BASETYPES: dict[str, str] = {
+    "sword spear": "Bladed Spear",
+}
+
+RENAMED_1_0_SUPPORT_GEMS: dict[str, str] = {
+    "accelerated growth ii": "Malignant Growth",
+    "ambush": "Find Weakness",
+    "ambush support": "Find Weakness",
+    "ammo conservation iii": "Measured Ammo Conservation",
+    "armour break i": "Break Endurance",
+    "armour break ii": "Break Endurance",
+    "armour break iii": "Break Endurance",
+    "bidding iii": "Master's Will",
+    "blind i": "Surprise Attack",
+    "blind ii": "Blinding Potency",
+    "brutality iii": "Pure Brutality",
+    "cold penetration": "Elemental Penetration",
+    "crescendo iii": "Ancestral Crescendo",
+    "elemental armament iii": "Elemental Conflux",
+    "empowered sparks i": "Charged Sparks",
+    "empowered sparks ii": "Polar Sparks",
+    "eternal flame iii": "Inferno",
+    "fire penetration": "Elemental Penetration",
+    "fire penetration i": "Elemental Penetration",
+    "fresh clip i": "Fresh Clip",
+    "fresh clip ii": "Rapid Clip",
+    "inhibitor": "Charge Inhibitor",
+    "jagged ground ii": "Tectonic Ground",
+    "lighting penetration": "Elemental Penetration",
+    "lightning penetration": "Elemental Penetration",
+    "mirage archer": "Projected Mirage",
+    "overcharge": "Overamplification",
+    "pin i": "Pin",
+    "profanity ii": "Pervasive Profanity",
+    "projectile acceleration ii": "Phasing",
+    "rapid attacks iii": "Frantic Rapid Attacks",
+    "refraction iii": "Subjugation",
+    "remnant potency ii": "Remnant Resonance",
+    "stun iii": "Relentless Stun",
+    "swift affliction iii": "Acute Affliction",
+    "thrill of the kill": "Thrill of the Kill I",
+    "upheaval ii": "Seismic Upheaval",
+}
+
+REMOVED_1_0_SUPPORT_GEMS: dict[str, str] = {
+    "admixture": "can no longer be obtained in PoE2 1.0.0",
+    "alignment i": "can no longer be obtained in PoE2 1.0.0",
+    "alignment ii": "can no longer be obtained in PoE2 1.0.0",
+    "alignment iii": "can no longer be obtained in PoE2 1.0.0",
+    "barbs iii": "can no longer be obtained in PoE2 1.0.0",
+    "bleed i": "can no longer be obtained in PoE2 1.0.0",
+    "bleed ii": "can no longer be obtained in PoE2 1.0.0",
+    "bleed iii": "can no longer be obtained in PoE2 1.0.0",
+    "bleed iv": "can no longer be obtained in PoE2 1.0.0",
+    "blindside": "can no longer be obtained in PoE2 1.0.0",
+    "bounty ii": "can no longer be obtained in PoE2 1.0.0",
+    "branching fissures": "can no longer be obtained in PoE2 1.0.0",
+    "branching fissures i": "can no longer be obtained in PoE2 1.0.0",
+    "branching fissures ii": "can no longer be obtained in PoE2 1.0.0",
+    "brutus' brain": "can no longer be obtained in PoE2 1.0.0",
+    "catha's brilliance": "can no longer be obtained in PoE2 1.0.0",
+    "catharsis": "deleted on login in PoE2 1.0.0",
+    "commiserate": "can no longer be obtained in PoE2 1.0.0",
+    "crackling barrier": "can no longer be obtained in PoE2 1.0.0",
+    "excise": "can no longer be obtained in PoE2 1.0.0",
+    "execrate": "can no longer be obtained in PoE2 1.0.0",
+    "fire penetration ii": "can no longer be obtained in PoE2 1.0.0",
+    "incision": "can no longer be obtained in PoE2 1.0.0",
+    "inexorable critical i": "can no longer be obtained in PoE2 1.0.0",
+    "inexorable critical ii": "can no longer be obtained in PoE2 1.0.0",
+    "overreach": "can no longer be obtained in PoE2 1.0.0",
+    "persistent ground iii": "can no longer be obtained in PoE2 1.0.0",
+    "pin ii": "can no longer be obtained in PoE2 1.0.0",
+    "pin iii": "can no longer be obtained in PoE2 1.0.0",
+    "pinpoint critical": "can no longer be obtained in PoE2 1.0.0",
+    "poison i": "can no longer be obtained in PoE2 1.0.0",
+    "poison ii": "can no longer be obtained in PoE2 1.0.0",
+    "poison iii": "can no longer be obtained in PoE2 1.0.0",
+    "practical magic ii": "can no longer be obtained in PoE2 1.0.0",
+    "projectile acceleration iii": "can no longer be obtained in PoE2 1.0.0",
+    "reinforced totems i": "can no longer be obtained in PoE2 1.0.0",
+    "reinforced totems ii": "can no longer be obtained in PoE2 1.0.0",
+    "remnant potency iii": "can no longer be obtained in PoE2 1.0.0",
+    "rending apex": "can no longer be obtained in PoE2 1.0.0",
+    "syzygy": "can no longer be obtained in PoE2 1.0.0",
+    "upwelling i": "can no longer be obtained in PoE2 1.0.0",
+    "upwelling ii": "can no longer be obtained in PoE2 1.0.0",
+    "urgent totems iii": "can no longer be obtained in PoE2 1.0.0",
+    "volatility": "deleted on login in PoE2 1.0.0",
+}
+
 
 def _classify_legacy_shield_classes(name: str, tags_json: str | None) -> tuple[str, ...]:
     """Map legacy SQLite `item_class == 'Shield'` bases to official PoE2 1.0.0 shield classes."""
@@ -270,6 +383,13 @@ def get_filter_gamedata_index(db_path: Path | None = None) -> FilterGamedataInde
                 continue
             if name in dormant_bases:
                 continue
+            if name == "Sword Spear":
+                # PoE2 1.0.0 renamed Sword Spear -> Bladed Spear.
+                dormant_bases.add("Sword Spear")
+                basetype_classes.setdefault("Bladed Spear", set()).add("Spears")
+                basetype_drop["Bladed Spear"] = int(drop_lvl or 1)
+                live_bases.add("Bladed Spear")
+                continue
             fc = sqlite_to_filter.get(ic_id, "")
             s = basetype_classes.setdefault(name, set())
             if fc:
@@ -279,8 +399,17 @@ def get_filter_gamedata_index(db_path: Path | None = None) -> FilterGamedataInde
                     if shield_cls in valid_classes:
                         s.add(shield_cls)
             basetype_drop[name] = int(drop_lvl or 1)
-            if is_live:
-                live_bases.add(name)
+            if is_live or ic_id in _LIVE_1_0_ITEM_CLASSES:
+                if name not in REMOVED_1_0_VISION_RUNES:
+                    live_bases.add(name)
+
+        # Ensure official PoE2 1.0.0 renamed Spear base and renamed/converted Gems are valid.
+        basetype_classes.setdefault("Bladed Spear", set()).add("Spears")
+        basetype_drop.setdefault("Bladed Spear", 1)
+        live_bases.add("Bladed Spear")
+        dormant_bases.add("Sword Spear")
+        basetype_classes.pop("Sword Spear", None)
+        live_bases.discard("Sword Spear")
 
         for name, gem_kind, is_live in con.execute("SELECT name, gem_kind, is_live_poe2 FROM gems"):
             if not name or name.startswith("[DNT]"):
@@ -294,12 +423,18 @@ def get_filter_gamedata_index(db_path: Path | None = None) -> FilterGamedataInde
             if is_live:
                 live_bases.add(name)
 
+        for new_gem in set(RENAMED_1_0_SUPPORT_GEMS.values()):
+            gem_cls = "Skill Gems" if new_gem == "Projected Mirage" else "Support Gems"
+            basetype_classes.setdefault(new_gem, set()).add(gem_cls)
+            basetype_drop.setdefault(new_gem, 1)
+            live_bases.add(new_gem)
+
         for name, is_live in con.execute("SELECT name, is_live_poe2 FROM augments"):
             if not name or name in dormant_bases:
                 continue
             basetype_classes.setdefault(name, set()).add("Augment")
             basetype_drop.setdefault(name, 1)
-            if is_live:
+            if is_live and name not in REMOVED_1_0_VISION_RUNES:
                 live_bases.add(name)
 
         for name, cat, is_active in con.execute(

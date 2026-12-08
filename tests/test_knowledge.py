@@ -454,3 +454,19 @@ def test_knowledge_1_0_catalog_relic_tablet_and_day0_alignment() -> None:
     assert ailment_pat.search("Poisons you inflict are Necrotic Poison")
     assert ailment_pat.search("Inflicts Decay on Hit")
     assert ailment_pat.search("Opening Blows against Full Life")
+
+
+def test_knowledge_service_surfaces_patch_1_0_deltas(service: KnowledgeService) -> None:
+    hits = service.search("Surprise Attack", category="patch_delta", limit=5)
+    assert hits and hits[0].kind == "patch_delta"
+    assert hits[0].title == "Surprise Attack"
+    assert hits[0].metadata["renamed_from"] == "Blind I"
+
+    dome = service.inspect_unique("The Brass Dome")
+    assert dome.patch_1_0_delta is not None
+    assert dome.patch_1_0_delta.change_type == "nerfed"
+
+    cyclone = service.inspect_gem("Cyclone")
+    assert cyclone.name == "Cyclone"
+    assert cyclone.patch_1_0_delta is not None
+    assert cyclone.patch_1_0_delta.change_type == "added"

@@ -55,7 +55,7 @@
     "patch_verified": "1.0.0",
     "changed_in_patch": "1.0.0",
     "prior_rule_0_5": "On-item Quality was hard-capped at 40% (20% standard currency, 30% Vaal Infuser).",
-    "pob2_calc_status": "stale_until_pob2_1_0",
+    "pob2_calc_status": "modeled",
     "preliminary": false
   },
   {

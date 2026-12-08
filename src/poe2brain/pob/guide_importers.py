@@ -678,12 +678,56 @@ def _format_pob2_item_text(item: GuideItemSpec) -> str:
     return "\n".join(lines)
 
 
+def _get_1_0_gem_reverse_rename_map() -> dict[str, str]:
+    fallback = {
+        "shockburst shards": "Galvanic Shards",
+        "galvanic rounds": "Shockburst Rounds",
+        "projected mirage": "Mirage Archer",
+        "surprise attack": "Blind I",
+        "blinding potency": "Blind II",
+        "find weakness": "Ambush",
+    }
+    try:
+        from poe2brain.knowledge.patch_deltas import get_1_0_reverse_rename_map
+
+        loaded = get_1_0_reverse_rename_map("gem")
+        if loaded:
+            return loaded
+    except (ImportError, OSError, ValueError):
+        return fallback
+    return fallback
+
+
 def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
     """Synthesize a valid `<PathOfBuilding2>` XML document from a normalized `GuideBuildSpec`."""
     cls_name, asc_name, cls_id, asc_id, cls_internal, asc_internal, tree_ver = (
         _resolve_class_and_ascendancy(spec.class_name, spec.ascendancy_name)
     )
+    tree = try_load_passive_tree()
+    unmodeled_1_0: list[str] = []
+    renamed_gems_1_0: list[str] = []
+    if tree is not None and cls_name not in tree.classes:
+        fb_cls = (
+            "Mercenary"
+            if cls_name == "Duelist"
+            else ("Monk" if cls_name == "Shadow" else next(iter(tree.classes), "Ranger"))
+        )
+        if fb_cls not in tree.classes:
+            fb_cls = next(iter(tree.classes), "Ranger")
+        unmodeled_1_0.append(f"class:{cls_name} -> fallback:{fb_cls}")
+        if asc_name:
+            unmodeled_1_0.append(f"ascendancy:{asc_name} -> unmodeled in {tree_ver or '0_5'}")
+        cls_name = fb_cls
+        asc_name = None
+        cls_info = tree.classes.get(cls_name)
+        if cls_info is not None:
+            cls_id = int(cls_info.class_index)
+            cls_internal = str(cls_info.class_id)
+        asc_id = 0
+        asc_internal = ""
+
     gem_lookup = _load_gem_lookup()
+    gem_rename_map = _get_1_0_gem_reverse_rename_map()
     level = max(1, min(100, int(spec.level or 90)))
     asc_attr = asc_name or "None"
 
@@ -703,7 +747,21 @@ def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
             g_name = gem.name.strip()
             if not g_name:
                 continue
-            lookup = gem_lookup.get(g_name.lower())
+            low_key = g_name.replace("\u2019", "'").lower().removesuffix(" support").strip()
+            lookup = gem_lookup.get(g_name.lower()) or gem_lookup.get(low_key)
+            if (lookup is None or (low_key == "elemental conflux" and gem.is_support)) and (
+                low_key in gem_rename_map
+            ):
+                mapped = gem_rename_map[low_key]
+                if low_key != "elemental conflux" or gem.is_support:
+                    mapped_lookup = gem_lookup.get(mapped.lower())
+                    if mapped_lookup is None and mapped.lower() == "empowered sparks ii":
+                        mapped = "Empowered Sparks I"
+                        mapped_lookup = gem_lookup.get(mapped.lower())
+                    if mapped_lookup is not None:
+                        renamed_gems_1_0.append(f"{g_name} -> {mapped}")
+                        g_name = mapped
+                        lookup = mapped_lookup
             gid, kind = lookup if lookup else ("", "")
             is_sup = gem.is_support or ("support" in kind)
             if is_sup:
@@ -758,9 +816,20 @@ def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
         item_records.append((iid, _format_pob2_item_text(item)))
         slot_bindings.append((norm_slot, iid))
 
-    unique_nodes = list(dict.fromkeys(int(n) for n in spec.passive_node_ids if int(n) > 0))
-    ws1_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set1_node_ids if int(n) > 0))
-    ws2_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set2_node_ids if int(n) > 0))
+    raw_unique_nodes = list(dict.fromkeys(int(n) for n in spec.passive_node_ids if int(n) > 0))
+    raw_ws1_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set1_node_ids if int(n) > 0))
+    raw_ws2_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set2_node_ids if int(n) > 0))
+    if tree is not None and tree.nodes:
+        unique_nodes = [n for n in raw_unique_nodes if n in tree.nodes]
+        ws1_nodes = [n for n in raw_ws1_nodes if n in tree.nodes]
+        ws2_nodes = [n for n in raw_ws2_nodes if n in tree.nodes]
+        dropped_n = len(raw_unique_nodes) - len(unique_nodes)
+        if dropped_n > 0:
+            unmodeled_1_0.append(f"unknown_passive_nodes:{dropped_n}")
+    else:
+        unique_nodes = raw_unique_nodes
+        ws1_nodes = raw_ws1_nodes
+        ws2_nodes = raw_ws2_nodes
     nodes_attr = ",".join(str(n) for n in unique_nodes)
     ws1_attr = ",".join(str(n) for n in ws1_nodes)
     ws2_attr = ",".join(str(n) for n in ws2_nodes)
@@ -804,6 +873,15 @@ def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
         xml_lines.append(f'      <WeaponSet2 nodes="{ws2_attr}"/>')
     xml_lines.append("    </Spec>")
     xml_lines.append("  </Tree>")
+    dedup_unmodeled = list(dict.fromkeys(unmodeled_1_0))
+    dedup_renamed = list(dict.fromkeys(renamed_gems_1_0))
+    if dedup_unmodeled or dedup_renamed:
+        meta_attrs: list[str] = []
+        if dedup_unmodeled:
+            meta_attrs.append(f"unmodeled10Elements={xml_quoteattr('|'.join(dedup_unmodeled))}")
+        if dedup_renamed:
+            meta_attrs.append(f"renamedGems10={xml_quoteattr('|'.join(dedup_renamed))}")
+        xml_lines.append(f"  <Poe2Brain {' '.join(meta_attrs)}/>")
     xml_lines.append("</PathOfBuilding2>")
     return "\n".join(xml_lines)
 

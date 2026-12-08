@@ -27,6 +27,11 @@ from poe2brain.pob.hc_audit import _evaluate_hc_rip_risks, _to_zh_locale
 from poe2brain.pob.poe2db_export import unverified_item_resistances
 from poe2brain.pob.stats import _elemental_resistances, _spirit_reading, _to_build_stats
 
+try:
+    from poe2brain.knowledge.patch_deltas import list_1_0_deltas_for_names
+except ImportError:  # pragma: no cover
+    list_1_0_deltas_for_names = None  # type: ignore[assignment]
+
 if TYPE_CHECKING:
     from poe2brain.pob.service import BuildService
 
@@ -289,6 +294,7 @@ _POB2_1_0_CALC_DRIFT_RULES: tuple[tuple[str, str, Literal["high", "medium", "inf
         "Companion caps fixed (75% max res, 50% block, 15s revive)",
         "medium",
     ),
+    ("pob2_1_0_drift_quality_cap_50", "50% Item Quality cap (clamped from >50%)", "medium"),
     ("pob2_1_0_drift_ascendancy_rework", "1.0 Ascendancy reworks & rebalances", "high"),
 )
 
@@ -816,6 +822,24 @@ _CASTER_PLUS_LEVEL_RE = re.compile(
     r"(?im)\+\d+\s+to\s+level\s+of\s+all\s+(?:(?:fire|cold|lightning|chaos|physical|minion)\s+)?spell\s+skills"
 )
 _CROSSBOW_RELOAD_SPEED_RE = re.compile(r"(?im)\d+%\s+increased\s+crossbow\s+reload\s+speed")
+_ITEM_QUALITY_LINE_RE = re.compile(r"(?im)^\s*Quality:\s*\+?(\d+)%?")
+
+_OVERLAY_MODELED_UNIQUE_NEEDLES: frozenset[str] = frozenset(
+    {
+        "rathpith globe",
+        "the brass dome",
+        "tangletongue",
+        "the ordained",
+        "seed of cataclysm",
+        "palm of the dreamer",
+        "sacred flame",
+        "guiding palm of the",
+        "alpha's howl",
+        "pragmatism",
+        "doedre's tenure",
+        "coward's legacy",
+    }
+)
 
 
 def _detect_pob2_1_0_calc_drift(
@@ -829,6 +853,7 @@ def _detect_pob2_1_0_calc_drift(
     stripped_flags: Sequence[StrippedPobFlag] = (),
     active_skill_telemetry: ActiveSkillTelemetry | None = None,
     config_input: Mapping[str, Any] | None = None,
+    quality_clamped_items: Sequence[Mapping[str, Any]] = (),
     loaded_tree_version: str | None = None,
     patch_overlay: str = "1.0",
     lang: str | None = None,
@@ -1335,7 +1360,14 @@ def _detect_pob2_1_0_calc_drift(
             None,
         )
         if matched_u is not None:
-            _emit(code, matched_u, sev_u, en_msg, zh_msg)
+            _emit(
+                code,
+                matched_u,
+                sev_u,
+                en_msg,
+                zh_msg,
+                modeled_by_overlay=(needle in _OVERLAY_MODELED_UNIQUE_NEEDLES),
+            )
 
     # 13. Targes -> Parry & Dual Wield avg AS & Max Charges
     weapon_1 = next(
@@ -1394,6 +1426,7 @@ def _detect_pob2_1_0_calc_drift(
             "拥抱黑夜（Embrace the Night）强制「你没有精魂」——与闪现（60 精魂）、鬼舞（30 精魂）、"
             "捷光环（各 30 精魂）等所有精魂保留严格互斥——换取 100+10/级夜卫（90 级 1,000）"
             "在 5 秒内优先保留所受伤害。",
+            modeled_by_overlay=True,
         )
 
     if "pain attunement" in all_nodes_low:
@@ -1406,6 +1439,44 @@ def _detect_pob2_1_0_calc_drift(
             "Critical Damage Bonus' (removed 0.5.5 Full-Life -30% / Low-Life +30% Crit Dmg).",
             "苦痛灵曲在 1.0 全面重做：濒血被敌人击中后 8 秒总增 20% 伤害，"
             "且敌人对你暴击伤害加成总增 50%（移除 0.5.5 满血/濒血暴伤词缀）。",
+            modeled_by_overlay=True,
+        )
+
+    # 13b. 50% Item Quality Cap (post/683: item quality > 50% clamped to 50%)
+    over_quality_items: list[str] = []
+    for cl in quality_clamped_items:
+        if isinstance(cl, Mapping):
+            slot_lbl = str(cl.get("slot") or "Item")
+            nm_lbl = str(cl.get("name") or "")
+            orig_q = cl.get("originalQuality")
+            over_quality_items.append(
+                f"{slot_lbl} ({nm_lbl}: {orig_q}% -> 50%)"
+                if nm_lbl
+                else f"{slot_lbl} ({orig_q}% -> 50%)"
+            )
+    if not over_quality_items:
+        for it, title, _comb in item_labels:
+            q_val = 0
+            raw_q = it.get("quality")
+            if isinstance(raw_q, (int, float)) and not isinstance(raw_q, bool):
+                q_val = int(raw_q)
+            if q_val <= 50:
+                m_q = _ITEM_QUALITY_LINE_RE.search(str(it.get("raw") or ""))
+                if m_q:
+                    q_val = max(q_val, int(m_q.group(1)))
+            if q_val > 50:
+                slot_nm = str(it.get("slot") or "Item")
+                over_quality_items.append(f"{slot_nm} ({title or slot_nm}: {q_val}% -> 50%)")
+    if over_quality_items:
+        _emit(
+            "pob2_1_0_drift_quality_cap_50",
+            ", ".join(over_quality_items[:3]),
+            "medium",
+            f"1.0 enforces a 50% cap on item Quality (clamped {'; '.join(over_quality_items[:4])}; "
+            "external skill quality grants such as Gemling remain unaffected).",
+            f"1.0 将装备品质上限封顶为 50%（已钳位 {'、'.join(over_quality_items[:4])}；"
+            "宝石林等外部技能品质加成不受影响）。",
+            modeled_by_overlay=True,
         )
 
     if any(k in prov for k in ("PowerCharges", "FrenzyCharges", "EnduranceCharges")) or any(
@@ -1730,6 +1801,136 @@ def _detect_pob2_1_0_calc_drift(
             asc_notes_zh[asc_low],
         )
 
+    return out
+
+
+_CUSTOM_MOD_KEYSTONE_NAMES_1_0: tuple[str, ...] = (
+    "Pain Attunement",
+    "Unwavering Stance",
+    "Dance with Death",
+    "Withering Disintegration",
+    "Arcane Archery",
+    "Indomitable Will",
+    "Embrace the Night",
+    "Emergency Aid",
+    "Trarthan Ingenuity",
+)
+
+
+def _collect_build_1_0_entity_deltas(
+    *,
+    sust_stats: BuildStats,
+    skills_block: Mapping[str, Any] | None,
+    items: Sequence[Mapping[str, Any]] = (),
+    tree_info: Mapping[str, Any] | None = None,
+    config_input: Mapping[str, Any] | None = None,
+    unmodeled_1_0_elements: Sequence[str] = (),
+    loaded_tree_version: str | None = None,
+) -> list[dict[str, Any]]:
+    """Collect concrete PoE2 1.0.0 patch-note deltas for all equipped/allocated build entities."""
+    if list_1_0_deltas_for_names is None:
+        return []
+    tree_ver = loaded_tree_version or (
+        str(tree_info.get("treeVersion") or "").strip() if isinstance(tree_info, Mapping) else None
+    )
+    if not is_pob2_1_0_calc_drift_active(loaded_tree_version=tree_ver):
+        return []
+
+    unique_names: list[str] = []
+    augment_names: list[str] = []
+    base_names: list[str] = []
+    for it in items:
+        if not isinstance(it, Mapping):
+            continue
+        rarity = str(it.get("rarity") or "").strip().upper()
+        if rarity in ("UNIQUE", "RELIC"):
+            title = str(it.get("title") or "").strip()
+            if not title:
+                raw_nm = str(it.get("name") or "").strip()
+                title = raw_nm.split(",", 1)[0].strip() if "," in raw_nm else raw_nm
+            if title:
+                unique_names.append(title)
+        bname = str(it.get("baseName") or "").strip()
+        if bname:
+            base_names.append(bname)
+        for rune in it.get("runes") or ():
+            r_clean = str(rune or "").strip()
+            if r_clean and r_clean.lower() != "none":
+                augment_names.append(r_clean)
+
+    gem_names: list[str] = []
+    if sust_stats.main_skill:
+        gem_names.append(sust_stats.main_skill)
+    gem_names.extend(sust_stats.active_skills)
+    if isinstance(skills_block, Mapping):
+        for grp in skills_block.get("socketGroups") or ():
+            if not isinstance(grp, Mapping) or not grp.get("enabled", True):
+                continue
+            for gem in grp.get("gems") or ():
+                if not isinstance(gem, Mapping) or not gem.get("enabled", True):
+                    continue
+                gname = str(gem.get("name") or gem.get("nameSpec") or "").strip()
+                if gname:
+                    gem_names.append(gname)
+
+    keystone_names: list[str] = list(sust_stats.keystones)
+    if isinstance(tree_info, Mapping):
+        for ks in tree_info.get("keystones") or ():
+            nm = str(ks.get("name") or "").strip() if isinstance(ks, Mapping) else str(ks).strip()
+            if nm:
+                keystone_names.append(nm)
+    custom_txt = str((config_input or {}).get("customMods") or "").lower()
+    if custom_txt:
+        for ks_nm in _CUSTOM_MOD_KEYSTONE_NAMES_1_0:
+            if ks_nm.lower() in custom_txt:
+                keystone_names.append(ks_nm)
+
+    asc_names: list[str] = []
+    if sust_stats.ascendancy_name and sust_stats.ascendancy_name.lower() != "none":
+        asc_names.append(sust_stats.ascendancy_name)
+
+    for entry in unmodeled_1_0_elements:
+        s = str(entry or "").strip()
+        if s.startswith("ascendancy:"):
+            orig_asc = s.split(":", 1)[1].split("->", 1)[0].strip()
+            if orig_asc:
+                asc_names.append(orig_asc)
+        elif s.startswith("unknown_gem:"):
+            orig_gem = s.split(":", 1)[1].strip()
+            if orig_gem:
+                gem_names.append(orig_gem)
+
+    buckets: tuple[tuple[str, list[str]], ...] = (
+        ("ascendancy", asc_names),
+        ("keystone", keystone_names),
+        ("unique", unique_names),
+        ("gem", gem_names),
+        ("augment", augment_names),
+        ("base_item", base_names),
+    )
+    out: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for etype, names in buckets:
+        if not names:
+            continue
+        for delta in list_1_0_deltas_for_names(names, entity_type=etype):
+            if delta.id in seen_ids:
+                continue
+            seen_ids.add(delta.id)
+            out.append(
+                {
+                    "id": delta.id,
+                    "entity_type": delta.entity_type,
+                    "name": delta.name,
+                    "change_type": delta.change_type,
+                    "renamed_from": delta.renamed_from,
+                    "summary": delta.summary,
+                    "pob2_0_5_status": delta.pob2_0_5_status,
+                    "source_section": delta.source_section,
+                    "source_url": delta.source_url,
+                    "patch": delta.patch,
+                }
+            )
     return out
 
 
@@ -2731,12 +2932,19 @@ def audit_build(
             or []
         )
 
+    unmodeled_1_0_raw = res.get("unmodeled10Elements") or []
+    renamed_gems_1_0_raw = res.get("renamedGems10") or []
+    quality_clamped_raw = res.get("qualityClampedItems") or []
+
     raw_stats = _to_build_stats(
         res.get("rawStats") or {},
         character=char_info,
         skills=skills_info,
         tree=tree_info,
         items=summary_items,
+        unmodeled_1_0_elements=unmodeled_1_0_raw,
+        renamed_gems_1_0=renamed_gems_1_0_raw,
+        quality_clamped_items=quality_clamped_raw,
     )
     sust_stats = _to_build_stats(
         sust_stats_raw,
@@ -2744,6 +2952,9 @@ def audit_build(
         skills=skills_info,
         tree=tree_info,
         items=summary_items,
+        unmodeled_1_0_elements=unmodeled_1_0_raw,
+        renamed_gems_1_0=renamed_gems_1_0_raw,
+        quality_clamped_items=quality_clamped_raw,
     )
     ws_raw = res.get("weaponSwap") or {}
     alt_stats = (
@@ -3647,9 +3858,61 @@ def audit_build(
                 stripped_flags=stripped,
                 active_skill_telemetry=active_skill_telemetry,
                 config_input=drift_config,
+                quality_clamped_items=quality_clamped_raw,
                 loaded_tree_version=loaded_tree_version,
                 patch_overlay=str(res.get("patchOverlay") or "1.0"),
                 lang=lang,
+            )
+        )
+    unmodeled_1_0_elements = list(
+        dict.fromkeys(
+            str(x).strip()
+            for x in (
+                *unmodeled_1_0_raw,
+                *sust_stats.unmodeled_1_0_elements,
+            )
+            if str(x).strip()
+        )
+    )
+    if unmodeled_1_0_elements and "unmodeled_1_0_elements" not in warning_codes:
+        warning_codes.append("unmodeled_1_0_elements")
+        if not any(w.startswith("unmodeled_1_0_elements:") for w in warnings):
+            warnings.append(
+                _loc(
+                    "Build includes PoE2 1.0.0 element(s) outside PoB2 0.5.5 native data "
+                    f"({', '.join(unmodeled_1_0_elements[:8])}).",
+                    "构筑包含 PoB2 0.5.5 暂未原生建模的 1.0.0 元素"
+                    f"（{'、'.join(unmodeled_1_0_elements[:8])}）。",
+                )
+            )
+    patch_1_0_entity_deltas = _collect_build_1_0_entity_deltas(
+        sust_stats=sust_stats,
+        skills_block=skills_info,
+        items=drift_items,
+        tree_info=tree_info,
+        config_input=drift_config,
+        unmodeled_1_0_elements=unmodeled_1_0_elements,
+        loaded_tree_version=loaded_tree_version,
+    )
+    if patch_1_0_entity_deltas and "patch_1_0_entity_deltas" not in warning_codes:
+        warning_codes.append("patch_1_0_entity_deltas")
+        delta_highlights = [
+            f"{d['name']} ({d['entity_type']}: {d['change_type']})"
+            for d in patch_1_0_entity_deltas[:6]
+        ]
+        more_d = (
+            f" (+{len(patch_1_0_entity_deltas) - 6} more)"
+            if len(patch_1_0_entity_deltas) > 6
+            else ""
+        )
+        warnings.append(
+            _loc(
+                f"PoE2 1.0.0 patch-note deltas detected on {len(patch_1_0_entity_deltas)} "
+                f"equipped/allocated build entities: {', '.join(delta_highlights)}{more_d} "
+                f"[{_OFFICIAL_1_0_SOURCE_NOTE_EN}]",
+                f"检测到当前构筑有 {len(patch_1_0_entity_deltas)} 个已装备/已点出实体在 1.0.0 "
+                f"补丁中发生变动：{'、'.join(delta_highlights)}{more_d} "
+                f"{_OFFICIAL_1_0_SOURCE_NOTE_ZH}",
             )
         )
     if has_reverie_life_flask:
@@ -3703,6 +3966,7 @@ def audit_build(
 
     return DewateredAudit(
         slot_name=slot,
+        patch_overlay=str(res.get("patchOverlay") or ("1.0" if drift_1_0_active else "off")),
         configured_boss=res.get("configuredBoss"),
         audited_boss=res.get("auditedBoss"),
         raw_stats=raw_stats,
@@ -3717,6 +3981,8 @@ def audit_build(
         active_skill_telemetry=active_skill_telemetry,
         buff_provenance=buff_provenance,
         unmodeled_mechanics=unmodeled_mechanics,
+        unmodeled_1_0_elements=unmodeled_1_0_elements,
+        patch_1_0_entity_deltas=patch_1_0_entity_deltas,
         warnings=warnings,
         warning_codes=list(dict.fromkeys(warning_codes)),
         bottlenecks=[] if needs_skill_confirmation else bottlenecks[:6],
