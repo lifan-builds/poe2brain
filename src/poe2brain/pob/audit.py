@@ -772,38 +772,17 @@ _BELT_THREE_CHARMS_RE = re.compile(
 )
 
 
-def is_live_patch_1_0_or_newer(*, live_patch: str | None = None) -> bool:
-    """Return True iff the effective live PoE2 patch is >= 1.0.0.
-
-    Unlike `is_pob2_1_0_calc_drift_active`, this stays True even after upstream
-    PoB2 ships `TreeData/1_0`, and gates permanent PoE2 1.0.0 game rules.
-    """
-    from poe2brain.config import get_gamedata_patch
-    from poe2brain.setup.updater import parse_version_tuple, resolve_effective_live_patch
-
-    eff_live = (
-        live_patch
-        if live_patch is not None
-        else (resolve_effective_live_patch(cached_only=True) or get_gamedata_patch())
-    )
-    return bool(eff_live and parse_version_tuple(eff_live) >= (1, 0, 0))
-
-
 def is_pob2_1_0_calc_drift_active(
     *,
-    live_patch: str | None = None,
     loaded_tree_version: str | None = None,
 ) -> bool:
-    """Return True iff effective live PoE2 patch >= 1.0.0 while loaded PoB2 tree < 1_0.
+    """Return True while loaded PoB2 TreeData is older than 1_0.
 
-    Stays False on live 0.5.5 default and auto-disables as soon as PoB2 TreeData/1_0 lands.
-    Set `POE2BRAIN_LIVE_PATCH=1.0.0` locally to preview 1.0 drift warnings before launch.
+    Active by default while upstream PoB2 ships TreeData/0_5, and auto-disables
+    cleanly as soon as upstream PoB2 TreeData/1_0 lands.
     """
     from poe2brain.knowledge.tree import discover_latest_tree_version
     from poe2brain.setup.updater import parse_version_tuple
-
-    if not is_live_patch_1_0_or_newer(live_patch=live_patch):
-        return False
 
     tree_ver = (loaded_tree_version or "").strip() or None
     if not tree_ver:
@@ -850,16 +829,15 @@ def _detect_pob2_1_0_calc_drift(
     stripped_flags: Sequence[StrippedPobFlag] = (),
     active_skill_telemetry: ActiveSkillTelemetry | None = None,
     config_input: Mapping[str, Any] | None = None,
-    live_patch: str | None = None,
     loaded_tree_version: str | None = None,
-    patch_overlay: str = "off",
+    patch_overlay: str = "1.0",
     lang: str | None = None,
 ) -> list[UnmodeledMechanicWarning]:
-    """Emit auto-disabling PoB2 0.5.5 -> 1.0.0 calc-drift warnings (official GGG 1.0.0 PN)."""
+    """Emit auto-disabling pre-1.0 PoB2 -> 1.0.0 calc-drift warnings (official GGG 1.0.0 PN)."""
     tree_ver = loaded_tree_version or (
         str(tree_info.get("treeVersion") or "").strip() if isinstance(tree_info, Mapping) else None
     )
-    if not is_pob2_1_0_calc_drift_active(live_patch=live_patch, loaded_tree_version=tree_ver):
+    if not is_pob2_1_0_calc_drift_active(loaded_tree_version=tree_ver):
         return []
 
     overlay_active = str(patch_overlay or "off").strip().lower() == "1.0"
@@ -1757,7 +1735,7 @@ def _detect_pob2_1_0_calc_drift(
 
 @lru_cache(maxsize=1)
 def _load_permanent_campaign_quests() -> dict[str, Any]:
-    """Load Patch 0.5.5 permanent campaign quest rewards from SQLite `quest_rewards`."""
+    """Load PoE2 1.0.0 permanent campaign quest rewards from SQLite `quest_rewards`."""
     spirit_quests: list[dict[str, Any]] = []
     resist_quests: list[dict[str, Any]] = []
     stat_quests: list[dict[str, Any]] = []
@@ -1779,6 +1757,9 @@ def _load_permanent_campaign_quests() -> dict[str, Any]:
         act_lbl = str(row["act_label"] or f"Act {row['act']}").strip()
         area = str(row["area"] or "").strip()
         src = str(row["source"] or "").strip()
+        hay = f"{act_lbl} {area} {src}".lower()
+        if "interlude" in hay or "qimah" in hay:
+            continue
         stat_txt = str(row["stat_text"] or "").strip()
         q_pts = int(row["quest_points"] or 0)
         entry = {
@@ -1809,16 +1790,19 @@ def _load_permanent_campaign_quests() -> dict[str, Any]:
         "resist_quests": resist_quests,
         "stat_quests": stat_quests,
         "skill_point_quests": skill_point_quests,
-        "total_spirit": total_spirit or 100,
-        "total_skill_points": total_skill_points or 24,
+        "total_spirit": max(total_spirit, 100),
+        "total_skill_points": max(total_skill_points, 24),
     }
+
+
+def _is_removed_interlude_quest(q: QuestRewardStatus) -> bool:
+    hay = f"{q.act} {q.area} {q.source}".lower()
+    return "interlude" in hay or "qimah" in hay
 
 
 def _has_spirit_disabled_modifier(
     sust_stats: BuildStats,
     items: Sequence[Mapping[str, Any]],
-    *,
-    is_1_0_drift: bool = False,
 ) -> bool:
     for it in items:
         if not isinstance(it, Mapping):
@@ -1830,7 +1814,7 @@ def _has_spirit_disabled_modifier(
             or "spirit is 0" in raw_low
             or "have no spirit" in raw_low
             or "100% reduced spirit" in raw_low
-            or (is_1_0_drift and "palm of the dreamer" in name_low)
+            or "palm of the dreamer" in name_low
         ):
             return True
     for ks in sust_stats.keystones:
@@ -1848,9 +1832,8 @@ def _audit_permanent_campaign_quests(
     unselected_quests: Sequence[QuestRewardStatus],
     unknown_resists: set[str],
     loc: Any,
-    is_1_0_drift: bool = False,
 ) -> tuple[list[str], list[str]]:
-    """Audit fixed permanent campaign rewards (Spirit +100, Resists, Life/Mana, +24 Passives)."""
+    """Audit Acts 1–6 permanent campaign rewards (Spirit +100, Resists, Life/Mana, +24 Passives)."""
     if sust_stats.level < 65:
         return [], []
 
@@ -1858,19 +1841,11 @@ def _audit_permanent_campaign_quests(
     codes: list[str] = []
     warns: list[str] = []
 
-    def _is_removed_interlude_quest(q: QuestRewardStatus) -> bool:
-        hay = f"{q.act} {q.area} {q.source}".lower()
-        return "interlude" in hay or "qimah" in hay
-
-    effective_unselected = (
-        [q for q in unselected_quests if not _is_removed_interlude_quest(q)]
-        if is_1_0_drift
-        else list(unselected_quests)
-    )
+    effective_unselected = [q for q in unselected_quests if not _is_removed_interlude_quest(q)]
     fixed_unselected = [q for q in effective_unselected if q.kind == "fixed"]
     choice_unselected = [q for q in effective_unselected if q.kind == "choice"]
 
-    # 1. Permanent Campaign Spirit (+100: King In The Mists +30, Ignagduk +30, Lythara +40)
+    # 1. Permanent Campaign Spirit (+100 across Acts 1–6; Interludes removed in 1.0)
     fixed_unselected_spirit = [
         q for q in fixed_unselected if "spirit" in str(q.reward or "").lower()
     ]
@@ -1878,7 +1853,7 @@ def _audit_permanent_campaign_quests(
     spirit_short = (
         sust_stats.spirit_calculated
         and sust_stats.spirit_total < expected_spirit
-        and not _has_spirit_disabled_modifier(sust_stats, items, is_1_0_drift=is_1_0_drift)
+        and not _has_spirit_disabled_modifier(sust_stats, items)
     )
     if fixed_unselected_spirit or spirit_short:
         codes.append("missing_campaign_spirit_quests")
@@ -1889,51 +1864,34 @@ def _audit_permanent_campaign_quests(
             warns.append(
                 loc(
                     f"Missing permanent campaign Spirit quest reward(s): {missed_str} — "
-                    f"all 3 campaign Spirit bosses grant +{expected_spirit} base Spirit.",
+                    f"completing all Acts 1–6 campaign Spirit bosses grants +{expected_spirit} "
+                    "base Spirit.",
                     f"缺少剧情永久精魂奖励：{missed_str}——"
-                    f"完成全部 3 个剧情精魂首领可永久获得 +{expected_spirit} 基础精魂。",
+                    f"完成第 1–6 章全部剧情精魂首领可永久获得 +{expected_spirit} 基础精魂。",
                 )
             )
         else:
             deficit = expected_spirit - sust_stats.spirit_total
-            spirit_q_rows = (
-                [
-                    q
-                    for q in catalog["spirit_quests"]
-                    if "interlude" not in str(q.get("label") or "").lower()
-                ]
-                if is_1_0_drift
-                else list(catalog["spirit_quests"])
-            )
+            spirit_q_rows = [
+                q
+                for q in catalog["spirit_quests"]
+                if "interlude" not in str(q.get("label") or "").lower()
+                and "qimah" not in str(q.get("label") or "").lower()
+            ]
             spirit_names = ", ".join(q["label"] for q in spirit_q_rows) or (
                 "Act 1 Freythorn: King In The Mists (+30 Spirit), "
                 "Act 3 Azak Bog: Ignagduk (+30 Spirit)"
-                if is_1_0_drift
-                else (
-                    "Act 1 Freythorn: King In The Mists (+30 Spirit), "
-                    "Act 3 Azak Bog: Ignagduk (+30 Spirit), "
-                    "Interlude 3 Kriar Village: Lythara (+40 Spirit)"
-                )
-            )
-            interlude_caveat_en = (
-                " (1.0 replaced Act 4+ Interludes with Acts 5–6; "
-                "awaiting PoB2 1.0 QuestRewards.lua.)"
-                if is_1_0_drift
-                else ""
-            )
-            interlude_caveat_zh = (
-                "（注：1.0 已用第 5–6 章取代旧章节过渡任务，正等待 PoB2 1.0 同步新剧情任务表。）"
-                if is_1_0_drift
-                else ""
             )
             warns.append(
                 loc(
                     f"Total Spirit ({sust_stats.spirit_total}) is below the +{expected_spirit} "
                     f"permanent campaign baseline (short by {deficit}) — check permanent Spirit "
-                    f"quests: {spirit_names}.{interlude_caveat_en}",
+                    f"quests: {spirit_names}, plus Acts 5–6 Spirit quests (Interludes were "
+                    "removed in 1.0.0).",
                     f"总精魂（{sust_stats.spirit_total}）低于剧情永久基准 "
                     f"+{expected_spirit}（差 {deficit}）——"
-                    f"请排查永久精魂任务：{spirit_names}。{interlude_caveat_zh}",
+                    f"请排查永久精魂任务：{spirit_names}，以及第 5–6 章精魂任务"
+                    "（1.0.0 已移除旧章节过渡任务）。",
                 )
             )
 
@@ -2715,7 +2673,7 @@ def audit_build(
     apply_dewater: bool = False,
     keep: Sequence[str] | None = None,
     skill_group: int | None = None,
-    overcap_target: int = 15,
+    overcap_target: int = 30,
     lang: str | None = None,
 ) -> DewateredAudit:
     zh = is_zh_language(lang)
@@ -2972,7 +2930,12 @@ def audit_build(
             )
 
     unselected_quests = [
-        QuestRewardStatus.model_validate(q) for q in (res.get("unselectedQuestRewards") or [])
+        q
+        for q in (
+            QuestRewardStatus.model_validate(raw_q)
+            for raw_q in (res.get("unselectedQuestRewards") or [])
+        )
+        if not _is_removed_interlude_quest(q)
     ]
     if sust_stats.level >= 65 and unselected_quests:
         warning_codes.append("unselected_quest_rewards")
@@ -3021,7 +2984,6 @@ def audit_build(
         unselected_quests=unselected_quests,
         unknown_resists=unknown_resists,
         loc=_loc,
-        is_1_0_drift=drift_1_0_active,
     )
     warning_codes.extend(perm_q_codes)
     warnings.extend(perm_q_warns)
@@ -3224,20 +3186,14 @@ def audit_build(
         )
     if combo_diag.get("mirrorOfRefractionActive"):
         warning_codes.append("unmodeled_mirror_of_refraction")
-        if drift_1_0_active:
-            warnings.append(
-                _loc(
-                    "1.0 Nerf: Mirror of Refraction (Atziri's Rule) can NO LONGER create "
-                    "additional Projectiles from shattering Mirrors "
-                    "(https://pathofexile2.com/community/post/683).",
-                    "1.0 削弱：折射之镜（阿兹里的法则）在 1.0 不再通过击碎镜面产生额外投射物。",
-                )
+        warnings.append(
+            _loc(
+                "1.0 Nerf: Mirror of Refraction (Atziri's Rule) can NO LONGER create "
+                "additional Projectiles from shattering Mirrors "
+                "(https://pathofexile2.com/community/post/683).",
+                "1.0 削弱：折射之镜（阿兹里的法则）在 1.0 不再通过击碎镜面产生额外投射物。",
             )
-        else:
-            warnings.append(
-                "Unmodeled PoB2 interaction: Mirror of Refraction (Atziri's Rule) is active — "
-                "spell projectiles copy across mirrors (not multiplied in single-cast PoB2 DPS)."
-            )
+        )
     higher_groups = combo_diag.get("higherDpsGroups") or []
     if higher_groups and not sust_stats.skill_group_confirmed:
         top_alt = higher_groups[0]
@@ -3304,7 +3260,7 @@ def audit_build(
         inactive_bonded_items=inactive_bonded_items,
         vaal_limb_audit=vaal_limb_audit,
         loaded_tree_version=loaded_tree_version,
-        patch_overlay=str(res.get("patchOverlay") or "off"),
+        patch_overlay=str(res.get("patchOverlay") or "1.0"),
         lang=lang,
     )
     if is_dual_ws_spirit_overlap:
@@ -3692,7 +3648,7 @@ def audit_build(
                 active_skill_telemetry=active_skill_telemetry,
                 config_input=drift_config,
                 loaded_tree_version=loaded_tree_version,
-                patch_overlay=str(res.get("patchOverlay") or "off"),
+                patch_overlay=str(res.get("patchOverlay") or "1.0"),
                 lang=lang,
             )
         )
@@ -3715,13 +3671,9 @@ def audit_build(
         reverie_1_0_en = (
             " 1.0 nerf: Reverie now has 60–70% less Life Flask Recovery (was 40–60%, divinable; "
             "https://pathofexile2.com/community/post/683)."
-            if drift_1_0_active
-            else ""
         )
         reverie_1_0_zh = (
             " 1.0 削弱：Reverie 生命药剂回复总降由 40–60% 恶化至 60–70%（可神圣洗）。"
-            if drift_1_0_active
-            else ""
         )
         unmodeled_mechanics.append(
             UnmodeledMechanicWarning(

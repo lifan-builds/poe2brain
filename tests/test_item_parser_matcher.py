@@ -706,7 +706,7 @@ def test_trade_advisor_routing_and_deduplication() -> None:
             self.calls: list[str] = []
 
         def get_price(
-            self, query_or_id: str, league: str = "Forbidden Rites"
+            self, query_or_id: str, league: str = "Conquerors of Wraeclast"
         ) -> CurrencyQuote | None:
             self.calls.append(query_or_id)
             if "Uncut Skill Gem" in query_or_id:
@@ -723,7 +723,7 @@ def test_trade_advisor_routing_and_deduplication() -> None:
                 return None
             return None
 
-        def get_reference_rates(self, league: str = "Forbidden Rites") -> Any:
+        def get_reference_rates(self, league: str = "Conquerors of Wraeclast") -> Any:
             return type(
                 "Rates",
                 (),
@@ -734,7 +734,7 @@ def test_trade_advisor_routing_and_deduplication() -> None:
             )()
 
         def convert_to_exalted(
-            self, amount: float, currency: str, league: str = "Forbidden Rites"
+            self, amount: float, currency: str, league: str = "Conquerors of Wraeclast"
         ) -> float:
             rates = {"exalted": 1.0, "divine": 450.0, "chaos": 36.0}
             return amount * rates.get(currency, 1.0)
@@ -855,7 +855,7 @@ def test_trade_advisor_routing_and_deduplication() -> None:
 def test_live_trade_advisor_candidates_with_pob2_text() -> None:
     advisor = TradeAdvisor()
     res = advisor.find_trade_candidates(
-        league="Forbidden Rites",
+        league="Conquerors of Wraeclast",
         slot_or_category="Boots",
         stat_filters_or_weights=[
             ("movement speed", 25, None),

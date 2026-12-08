@@ -165,7 +165,7 @@ def poe2_ninja_search(
     refresh_live_top: int = 0,
     include_pob_code: bool = False,
 ) -> dict[str, Any]:
-    """Search PoE2 Forbidden Rites builds with presets, !negation, and pre-audited PoB2 metrics."""
+    """Search PoE2 Conquerors of Wraeclast builds with presets, !negation, and PoB2 metrics."""
     return common._safe_tool_call(
         lambda: execute_ninja_search(
             league=league,

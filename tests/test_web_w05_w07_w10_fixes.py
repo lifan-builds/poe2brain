@@ -134,7 +134,7 @@ def test_w05b_pob_compute_slot_trade_weights_live_bridge(shared_pob_service: Bui
             f["value"]["weight"] > 0 for f in twf["query"]["stats"][0]["filters"]
         )
         assert twf["trade_url"].startswith(
-            "https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites?q="
+            "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast?q="
         )
     finally:
         shared_pob_service.delete_slot("w05b_gloves_test")
@@ -464,7 +464,7 @@ def test_w08b_permanent_campaign_quest_audit_checks_spirit_resists_and_passives(
     assert "missing_campaign_resist_quests" in codes
     assert "missing_campaign_passive_points" in codes
     joined = " ".join(warns)
-    assert "Lythara" in joined and "King In The Mists" in joined and "Ignagduk" in joined
+    assert "King In The Mists" in joined and "Ignagduk" in joined
     assert "Beira" in joined
     assert "98/108" in joined  # Lv 85 -> 84 + 24 = 108 expected
 

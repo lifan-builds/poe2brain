@@ -348,13 +348,13 @@ def test_single_slot_runes_short_circuits_noop_equipped_candidate() -> None:
                             "label": it["label"],
                             "delta": {
                                 "EffectiveDPS": (
-                                    5000.0 if it["id"] == "Greater Vision Rune" else -1000.0
+                                    5000.0 if it["id"] == "Greater Storm Rune" else -1000.0
                                 ),
                                 "TotalEHP": 0.0,
                                 "SpiritUnreserved": 0.0,
                             },
                             "pctChange": {
-                                "EffectiveDPS": 2.5 if it["id"] == "Greater Vision Rune" else -0.5,
+                                "EffectiveDPS": 2.5 if it["id"] == "Greater Storm Rune" else -0.5,
                                 "TotalEHP": 0.0,
                             },
                             "after": {
@@ -375,11 +375,12 @@ def test_single_slot_runes_short_circuits_noop_equipped_candidate() -> None:
     rep = optimize_rune_sockets(svc, slot="main", equip_slot="Weapon 1", offline_prices=True)
 
     assert "Greater Iron Rune" not in sent_batch_ids, "No-op already-equipped rune must skip RPC"
-    assert "Greater Vision Rune" in sent_batch_ids
+    assert "Greater Vision Rune" not in sent_batch_ids, "Vision Runes are removed in PoE2 1.0.0"
+    assert "Greater Storm Rune" in sent_batch_ids
     by_name = {c.augment_name: c for c in rep.slot_candidates}
     assert by_name["Greater Iron Rune"].dps_delta == 0.0
     assert by_name["Greater Iron Rune"].dps_pct == 0.0
-    assert rep.slot_candidates[0].augment_name == "Greater Vision Rune"
+    assert rep.slot_candidates[0].augment_name == "Greater Storm Rune"
 
 
 def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
@@ -443,8 +444,9 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         )
         dt_w1 = (time.perf_counter() - t0) * 1000.0
         assert dt_w1 < 2500.0 * budget_scale, f"runes Weapon 1 took {dt_w1:.1f} ms"
-        assert rep_w1.slot_candidates[0].augment_name == "Greater Vision Rune"
-        assert rep_w1.slot_candidates[0].dps_pct == pytest.approx(10.197, abs=0.05)
+        assert rep_w1.slot_candidates[0].augment_name == "Soul Core of Citaqualotl"
+        assert rep_w1.slot_candidates[0].dps_pct == pytest.approx(4.329, abs=0.05)
+        assert all(c.augment_name != "Greater Vision Rune" for c in rep_w1.slot_candidates)
 
         t0 = time.perf_counter()
         rep_ba = optimize_rune_sockets(
@@ -478,11 +480,12 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         dt_rad = (time.perf_counter() - t0) * 1000.0
         assert dt_rad < 5000.0 * budget_scale, f"radius-jewels took {dt_rad:.1f} ms"
         assert len(rep_rad.candidates) == 10
-        assert rep_rad.candidates[0].socket_node_id == 55190
-        assert "Fulmination" in rep_rad.candidates[0].ring_notables
-        assert rep_rad.candidates[0].delta == pytest.approx(338779.49, abs=10.0)
-        assert rep_rad.candidates[1].socket_node_id == 61419
-        assert "Stormbreaker" in rep_rad.candidates[1].ring_notables
+        assert rep_rad.candidates[0].delta == pytest.approx(338093.82, abs=10.0)
+        assert all("1.0 -30% radius" in c.ring_label for c in rep_rad.candidates[:3])
+        top3_sockets = {c.socket_node_id for c in rep_rad.candidates[:3]}
+        top3_notables = {n for c in rep_rad.candidates[:3] for n in c.ring_notables}
+        assert {61419, 21984} <= top3_sockets
+        assert {"Stormbreaker", "Invocated Efficiency"} <= top3_notables
 
         # Against the Darkness path also works cleanly
         rep_atd = rank_radius_jewels(

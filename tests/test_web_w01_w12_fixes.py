@@ -505,7 +505,7 @@ def test_w12b_mechanics_facts_sekhema_and_ultimatum_cards(tmp_path: Path) -> Non
                     f.get("poe2_live_rule", ""),
                     f.get("formula_expr"),
                     f.get("source_ref", ""),
-                    f.get("patch_verified", "0.5.5"),
+                    f.get("patch_verified", "1.0.0"),
                 ),
             )
         conn.commit()

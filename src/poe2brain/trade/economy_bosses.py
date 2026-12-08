@@ -123,11 +123,10 @@ ENDGAME_BOSS_SPECS: tuple[dict[str, Any], ...] = (
             ("Omen of Whittling", "ritual_omen", 0.005),
             ("Omen of Light", "ritual_omen", 0.005),
             ("Omen of the Blessed", "ritual_omen", 0.08),
-            ("Omen of Chaotic Quantity", "ritual_omen", 0.12),
         ],
         "variance": "low",
         "tip": (
-            "Low entry cost in Forbidden Rites; From Nothing keystones near top clusters, "
+            "Low entry cost in Conquerors of Wraeclast; From Nothing keystones near top clusters, "
             "Ritual Omens, and high-roll Ingenuity belts drive upside. In Boss Ritual maps, "
             "kill the map boss first so it respawns in subsequent Ritual altars."
         ),

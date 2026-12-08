@@ -43,14 +43,14 @@ MAX_SUMMARY_CACHE_ENTRIES: int = 8
 
 
 def _normalize_patch_overlay_token(mode: str | bool | None) -> str:
-    if mode is None or mode is False:
+    if mode is False:
         return "off"
-    if mode is True:
+    if mode is None or mode is True:
         return "1.0"
     tok = str(mode).strip().lower()
-    if tok in ("", "off", "0", "false", "none", "0.5", "0.5.5"):
+    if tok in ("off", "0", "false", "none"):
         return "off"
-    if tok in ("1.0", "1.0.0", "1_0", "1", "true", "on"):
+    if tok in ("", "1.0", "1.0.0", "1_0", "1", "true", "on"):
         return "1.0"
     if tok == "auto":
         return "auto"
@@ -58,10 +58,11 @@ def _normalize_patch_overlay_token(mode: str | bool | None) -> str:
 
 
 def resolve_default_patch_overlay(*, loaded_tree_version: str | None = None) -> str:
-    """Resolve the automatic PoB2 Lua patch overlay mode ('off' | '1.0').
+    """Resolve the automatic PoB2 Lua patch overlay mode ('1.0' | 'off').
 
-    Defaults to 'off' on live 0.5.5, activates '1.0' when 1.0 calc drift is active
-    on pre-1_0 PoB2 TreeData, and auto-disables once TreeData/1_0 ships.
+    Defaults to '1.0' ON whenever loaded PoB2 TreeData is older than 1_0,
+    and auto-disables cleanly ('off') once upstream PoB2 ships TreeData/1_0.
+    Set `POE2BRAIN_POB_PATCH_OVERLAY=off` (or call `set_patch_overlay("off")`) for A/B diffs.
     """
     raw_env = os.environ.get(POB_PATCH_OVERLAY_ENV_VAR)
     if raw_env is not None and raw_env.strip() != "":

@@ -8,7 +8,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from poe2brain.config import CN_FILTER_DIR_HELP, GameRealm, get_game_realm
+from poe2brain.config import CN_FILTER_DIR_HELP, DEFAULT_LEAGUE, GameRealm, get_game_realm
 from poe2brain.filters.validator import FilterValidator
 from poe2brain.models.filters import (
     FilterCompileResult,
@@ -254,7 +254,7 @@ def render_filter_preview_html(
         cards.append(_render_card(tier_key, item_label, subtitle, style, uri, clip_desc))
 
     strict_txt = result.strictness.value if result else "semi_strict"
-    league_txt = (result.league or "国服") if result else "Forbidden Rites"
+    league_txt = (result.league or "国服") if result else DEFAULT_LEAGUE
     build_banner = ""
     if result and result.build_context:
         bc = result.build_context

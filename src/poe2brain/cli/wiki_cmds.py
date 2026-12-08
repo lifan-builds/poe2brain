@@ -694,7 +694,7 @@ def wiki_catalysts_cmd(
 def wiki_quests_cmd(
     act: Annotated[
         int | None,
-        typer.Option("--act", "-a", help="Optional Act filter (1-4, 5=Interludes, 6=Epilogue)."),
+        typer.Option("--act", "-a", help="Optional Act filter (1-6, Epilogue)."),
     ] = None,
     kind: Annotated[
         str,
@@ -811,7 +811,7 @@ def wiki_runeforge_cmd(
     limit: Annotated[int, typer.Option("--limit", "-n", help="Max recipes to return.")] = 12,
     json_output: JsonOpt = False,
 ) -> None:
-    """Search Patch 0.5 Verisium Anvil base transforms and Kalguuran Remnant rune recipes."""
+    """Search PoE2 Verisium Anvil base transforms and Kalguuran Remnant rune recipes."""
 
     def _compute() -> dict[str, Any]:
         recipes = get_knowledge_service().search_runeforge(query, limit=limit)

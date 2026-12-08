@@ -113,14 +113,15 @@ def _league_family_specs(
     low = raw.lower()
 
     slug_norm = _norm_token(raw)
-    if slug_norm in ("forbiddenrites", "scforbiddenrites"):
-        raw, low = "Forbidden Rites", "forbidden rites"
-    elif slug_norm in ("forbiddenriteshc", "hcforbiddenrites"):
-        raw, low = "HC Forbidden Rites", "hc forbidden rites"
-    elif slug_norm in ("forbiddenritesssf", "ssfforbiddenrites"):
-        raw, low = "SSF Forbidden Rites", "ssf forbidden rites"
-    elif slug_norm in ("forbiddenriteshcssf", "hcssfforbiddenrites"):
-        raw, low = "HC SSF Forbidden Rites", "hc ssf forbidden rites"
+    default_slug = _norm_token(DEFAULT_LEAGUE)
+    if slug_norm in (default_slug, f"sc{default_slug}"):
+        raw, low = DEFAULT_LEAGUE, DEFAULT_LEAGUE.lower()
+    elif slug_norm in (f"{default_slug}hc", f"hc{default_slug}"):
+        raw, low = f"HC {DEFAULT_LEAGUE}", f"hc {DEFAULT_LEAGUE.lower()}"
+    elif slug_norm in (f"{default_slug}ssf", f"ssf{default_slug}"):
+        raw, low = f"SSF {DEFAULT_LEAGUE}", f"ssf {DEFAULT_LEAGUE.lower()}"
+    elif slug_norm in (f"{default_slug}hcssf", f"hcssf{default_slug}"):
+        raw, low = f"HC SSF {DEFAULT_LEAGUE}", f"hc ssf {DEFAULT_LEAGUE.lower()}"
 
     is_hc = (
         low.startswith(("hc ", "hc-", "hcssf ", "hcssf-", "hc-ssf-"))
@@ -313,8 +314,8 @@ def get_snapshot_state(
     force_refresh: bool = False,
 ) -> NinjaSnapshotStateReport:
     """Query live `build-index-state` (`30m` TTL) + `snapshot-versions` (`15m` TTL)
-    across `Forbidden Rites`, `HC Forbidden Rites`, `SSF Forbidden Rites`, and
-    `HC SSF Forbidden Rites`.
+    across `Conquerors of Wraeclast`, `HC Conquerors of Wraeclast`,
+    `SSF Conquerors of Wraeclast`, and `HC SSF Conquerors of Wraeclast`.
     """
     req_mode, family = _league_family_specs(league)
     notes: list[str] = []

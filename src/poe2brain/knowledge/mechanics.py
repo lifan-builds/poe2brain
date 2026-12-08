@@ -1071,8 +1071,8 @@ def _probe_ignite(ctx: _ProbeContext) -> list[_ProbeCheck]:
         ]
     return [
         (
-            "PoB2 Data/Misc.lua (0.5.5 baseline): BaseIgniteDuration == 4 & "
-            "IgniteHitDamagePercentPerMinute == 1200",
+            f"PoB2 Data/Misc.lua (upstream PoB2 {ctx.tree_version}; 1.0 simulated via "
+            "patch_1_0_overlay): BaseIgniteDuration == 4 & IgniteHitDamagePercentPerMinute == 1200",
             ctx.has_lua_kv(ctx.misc_lua, "BaseIgniteDuration", "4")
             and ctx.has_lua_kv(ctx.misc_lua, "IgniteHitDamagePercentPerMinute", "1200"),
             "Ignite duration/damage constants in Misc.lua did not match 4s / 1200%/min (20%/s)",
@@ -1562,9 +1562,10 @@ def _probe_playable_classes(ctx: _ProbeContext) -> list[_ProbeCheck]:
     ok = all(f'"{cls}"' in ctx.tree_lua for cls in base_expected)
     return [
         (
-            f"PoB2 TreeData/{ctx.tree_version}: all 8 live 0.5.5 playable PoE2 classes present",
+            f"PoB2 TreeData/{ctx.tree_version} (pre-1.0 upstream tree): 8 base classes present "
+            "(Duelist & Shadow tracked in pending_1_0_probes until TreeData/1_0)",
             ok,
-            f"One or more live playable PoE2 classes missing in TreeData/{ctx.tree_version}",
+            f"One or more base PoE2 classes missing in TreeData/{ctx.tree_version}",
         )
     ]
 
@@ -1605,9 +1606,11 @@ def _probe_charms_and_slots(ctx: _ProbeContext) -> list[_ProbeCheck]:
         elif observed_cap is not None:
             checks.append(
                 (
-                    f"PoB2 CalcPerform.lua (0.5.5 baseline): CharmLimit cap == {observed_cap}",
+                    f"PoB2 CalcPerform.lua (upstream PoB2 {ctx.tree_version}; 1.0 6-Charm "
+                    f"simulated via patch_1_0_overlay): CharmLimit cap == {observed_cap}",
                     observed_cap == 3,
-                    f"Unexpected 0.5.5 CharmLimit cap {observed_cap} in CalcPerform.lua",
+                    f"Unexpected upstream {ctx.tree_version} CharmLimit cap {observed_cap} "
+                    "in CalcPerform.lua",
                 )
             )
     return checks
@@ -1640,7 +1643,7 @@ def _probe_withered_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
                 f"Withering Disintegration keystone missing in TreeData/{ctx.tree_version}",
             ),
         ]
-    is_0_5_chaos = bool(
+    is_pre_1_0_chaos = bool(
         re.search(
             r'enemyDB:NewMod\("ChaosDamageTaken",\s*"INC",\s*effect,\s*"Withered"',
             ctx.calc_perform_lua,
@@ -1648,9 +1651,10 @@ def _probe_withered_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
     )
     return [
         (
-            "PoB2 CalcPerform.lua (0.5.5 baseline): Withered models +5% ChaosDamageTaken/stack",
-            is_0_5_chaos,
-            "Expected 0.5.5 Withered ChaosDamageTaken hook in CalcPerform.lua",
+            f"PoB2 CalcPerform.lua (upstream PoB2 {ctx.tree_version}; 1.0 DoT-only Withered "
+            "simulated via patch_1_0_overlay): Withered upstream hook present",
+            is_pre_1_0_chaos,
+            f"Expected upstream {ctx.tree_version} Withered hook in CalcPerform.lua",
         )
     ]
 
@@ -1672,15 +1676,16 @@ def _probe_critical_weakness_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
                 "Expected 1.0 Critical Weakness max-10 flat total crit in ConfigOptions.lua",
             )
         ]
-    ok_0_5 = "enemyCriticalWeaknessStacks" in ctx.config_options_lua and (
+    ok_pre_1_0 = "enemyCriticalWeaknessStacks" in ctx.config_options_lua and (
         "defaultPlaceholderState = 20" in ctx.config_options_lua
     )
     return [
         (
-            "PoB2 ConfigOptions.lua (0.5.5 baseline): Critical Weakness models +0.5% base crit "
-            "(max 20 = +10% base)",
-            ok_0_5,
-            "Expected 0.5.5 enemyCriticalWeaknessStacks (max 20) in ConfigOptions.lua",
+            f"PoB2 ConfigOptions.lua (upstream PoB2 {ctx.tree_version}; 1.0 flat +10% CW "
+            "simulated via patch_1_0_overlay): enemyCriticalWeaknessStacks hook present",
+            ok_pre_1_0,
+            f"Expected upstream {ctx.tree_version} enemyCriticalWeaknessStacks in "
+            "ConfigOptions.lua",
         )
     ]
 
@@ -1706,16 +1711,18 @@ def _probe_poison_impale_armour_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
         else:
             checks.append(
                 (
-                    "PoB2 Data/Misc.lua (0.5.5 baseline): BasePoisonDuration == 2",
+                    f"PoB2 Data/Misc.lua (upstream PoB2 {ctx.tree_version}; 1.0 4s Poison "
+                    "simulated via patch_1_0_overlay): BasePoisonDuration == 2",
                     ctx.has_lua_kv(ctx.misc_lua, "BasePoisonDuration", "2"),
-                    "Expected BasePoisonDuration = 2 in 0.5.5 Misc.lua",
+                    f"Expected BasePoisonDuration = 2 in upstream {ctx.tree_version} Misc.lua",
                 )
             )
             checks.append(
                 (
-                    "PoB2 Data/Misc.lua (0.5.5 baseline): ImpaleMaximumStacks == 60",
+                    f"PoB2 Data/Misc.lua (upstream PoB2 {ctx.tree_version}): "
+                    "ImpaleMaximumStacks == 60",
                     ctx.has_lua_kv(ctx.misc_lua, "ImpaleMaximumStacks", "60"),
-                    "Expected ImpaleMaximumStacks = 60 in 0.5.5 Misc.lua",
+                    f"Expected ImpaleMaximumStacks = 60 in upstream {ctx.tree_version} Misc.lua",
                 )
             )
     if ctx.calc_perform_lua:
@@ -1736,9 +1743,11 @@ def _probe_poison_impale_armour_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
         elif obs_arm is not None:
             checks.append(
                 (
-                    f"PoB2 CalcPerform.lua (0.5.5 baseline): FullyBrokenArmour == {obs_arm}%",
+                    f"PoB2 CalcPerform.lua (upstream PoB2 {ctx.tree_version}): "
+                    f"FullyBrokenArmour == {obs_arm}%",
                     obs_arm == 20,
-                    f"Expected FullyBrokenArmour == 20 in 0.5.5 CalcPerform.lua (found {obs_arm})",
+                    f"Expected FullyBrokenArmour == 20 in upstream {ctx.tree_version} "
+                    f"CalcPerform.lua (found {obs_arm})",
                 )
             )
     return checks
@@ -1772,7 +1781,7 @@ def _probe_keystones_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
 
 
 def _pending_1_0_probes_for_slug(ctx: _ProbeContext, slug: str) -> list[str]:
-    """Return official 1.0.0 target Lua probes that are still on 0.5.5 values in local PoB2."""
+    """Return official 1.0.0 upstream PoB2 Lua probes still pending TreeData/1_0."""
     if not ctx.pob2_available or ctx.is_tree_1_0_or_newer:
         return []
     ver = ctx.tree_version

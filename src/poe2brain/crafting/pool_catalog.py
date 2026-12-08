@@ -15,8 +15,6 @@ from poe2brain.config import get_gamedata_db_path
 from poe2brain.crafting.mechanics import (
     LEVER_ALIASES,
     OFFICIAL_1_0_PATCH_NOTES_URL,
-    is_1_0_patch_active,
-    local_gamedata_is_pre_1_0,
 )
 from poe2brain.models.common import AffixSide
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
@@ -120,9 +118,7 @@ def collect_1_0_crafting_pool_warnings(
     base: BaseItemEntry,
     specs: Sequence[TargetSpec],
 ) -> list[str]:
-    """Emit official PoE2 1.0.0 mod-pool drift warnings when simulating 1.0 on pre-1.0 SQLite."""
-    if not (is_1_0_patch_active() and local_gamedata_is_pre_1_0()):
-        return []
+    """Emit official PoE2 1.0.0 mod-pool drift warnings whenever local `mod_tiers` predate 1.0."""
     slug = base.poe2db_slug
     out: list[str] = []
     texts = [
@@ -142,7 +138,13 @@ def collect_1_0_crafting_pool_warnings(
         )
 
     if slug in ("Wands", "Staves", "Foci") and any(
-        "level of" in txt and "spell" in txt for txt in texts
+        "level of" in txt
+        and "spell" in txt
+        and (
+            not sp.matching_entries
+            or any(e.affix_side == AffixSide.SUFFIX for e in sp.matching_entries)
+        )
+        for sp, txt in zip(specs, texts, strict=False)
     ):
         out.append(
             "PoE2 1.0.0 mod-pool change: +Level of Spell Skills on Staves, Wands, and Foci moved "

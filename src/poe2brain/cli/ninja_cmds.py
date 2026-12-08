@@ -181,7 +181,7 @@ def ninja_search_cmd(
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
-    """Search PoE2 Forbidden Rites poe.ninja builds with presets, !negation, and PoB2 metrics."""
+    """Search PoE2 Conquerors of Wraeclast poe.ninja builds with presets, !negation, and metrics."""
 
     def _compute() -> dict[str, Any]:
         return dict(

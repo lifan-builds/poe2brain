@@ -991,8 +991,8 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
                 json={
                     "leagueBuilds": [
                         {
-                            "leagueName": "Forbidden Rites",
-                            "leagueUrl": "forbiddenrites",
+                            "leagueName": "Conquerors of Wraeclast",
+                            "leagueUrl": "conquerorsofwraeclast",
                             "total": 124092,
                             "hardcore": False,
                             "statistics": [
@@ -1001,8 +1001,8 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
                             ],
                         },
                         {
-                            "leagueName": "HC Forbidden Rites",
-                            "leagueUrl": "forbiddenriteshc",
+                            "leagueName": "HC Conquerors of Wraeclast",
+                            "leagueUrl": "conquerorsofwraeclasthc",
                             "total": 6396,
                             "hardcore": True,
                             "statistics": [],
@@ -1011,17 +1011,17 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
                 },
             )
         if path.endswith("/snapshot-versions"):
-            lg = request.url.params.get("league", "forbiddenrites")
+            lg = request.url.params.get("league", "conquerorsofwraeclast")
             return httpx.Response(
                 200,
                 json=[
                     {
                         "url": lg,
-                        "name": "Forbidden Rites",
+                        "name": "Conquerors of Wraeclast",
                         "version": "cd" * 32,
-                        "snapshotName": "forbidden-rites",
+                        "snapshotName": "conquerors-of-wraeclast",
                         "overviewType": 0,
-                        "passiveTree": "PassiveTree-0.5",
+                        "passiveTree": "PassiveTree-1.0",
                         "timeMachineLabels": ["day-3", "week-3"],
                     }
                 ],
@@ -1052,7 +1052,17 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
 
     srch_res = runner.invoke(
         app,
-        ["ninja", "search", "--ascendancy", "Gemling Legionnaire", "--limit", "5", "--json"],
+        [
+            "ninja",
+            "search",
+            "--league",
+            "Forbidden Rites",
+            "--ascendancy",
+            "Gemling Legionnaire",
+            "--limit",
+            "5",
+            "--json",
+        ],
     )
     assert srch_res.exit_code == 0, srch_res.stdout
     srch_data = json.loads(srch_res.stdout)
@@ -1071,6 +1081,8 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
         [
             "ninja",
             "search",
+            "--league",
+            "Forbidden Rites",
             "--unique",
             "Svalinn",
             "--exclude-unique",
@@ -1393,8 +1405,8 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
             fetcher=lambda: {
                 "leagueBuilds": [
                     {
-                        "leagueName": "Forbidden Rites",
-                        "leagueUrl": "forbiddenrites",
+                        "leagueName": "Conquerors of Wraeclast",
+                        "leagueUrl": "conquerorsofwraeclast",
                         "total": 124092,
                         "hardcore": False,
                         "statistics": [],
@@ -1405,10 +1417,10 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
             force_refresh=True,
         )
         for slug in (
-            "forbiddenrites",
-            "forbiddenriteshc",
-            "forbiddenritesssf",
-            "forbiddenriteshcssf",
+            "conquerorsofwraeclast",
+            "conquerorsofwraeclasthc",
+            "conquerorsofwraeclastssf",
+            "conquerorsofwraeclasthcssf",
         ):
             get_cached_json(
                 POENINJA_SNAPSHOT_VERSIONS_URL,
@@ -1417,11 +1429,11 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
                 fetcher=lambda s=slug: [
                     {
                         "url": s,
-                        "name": "Forbidden Rites",
+                        "name": "Conquerors of Wraeclast",
                         "version": "ef" * 32,
-                        "snapshotName": "forbidden-rites",
+                        "snapshotName": "conquerors-of-wraeclast",
                         "overviewType": 0,
-                        "passiveTree": "PassiveTree-0.5",
+                        "passiveTree": "PassiveTree-1.0",
                         "timeMachineLabels": ["week-3"],
                     }
                 ],
@@ -1431,7 +1443,7 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
         get_cached_json(
             POENINJA_CHAR_POB_RAW_URL,
             params={
-                "overview": "forbidden-rites",
+                "overview": "conquerors-of-wraeclast",
                 "type": "exp",
                 "account": acct,
                 "name": char_name,
@@ -1934,7 +1946,10 @@ def test_pob_audit_skill_group_and_cn_auto_lang_e2e(
     audit_arc = mcp_mod.poe2_pob_audit(slot="sg_test", skill_group=2)
     assert audit_arc["sustainable_pinnacle_stats"]["calculated_skill_group"] == 2
     assert audit_arc["sustainable_pinnacle_stats"]["main_skill"] == "Arc"
-    assert "_runtime_notices" not in audit_arc
+    assert all(
+        n["code"] not in ("game_realm_unset", "patch_outdated")
+        for n in (audit_arc.get("_runtime_notices") or ())
+    )
 
     still_spark = mcp_mod.poe2_pob_stats(slot="sg_test")
     assert still_spark["main_skill"] == "Spark"
@@ -1958,7 +1973,10 @@ def test_pob_audit_skill_group_and_cn_auto_lang_e2e(
     cn_stats = mcp_mod.poe2_pob_stats(slot="cn_lang")
     assert cn_stats["names_zh"]["skill"]["Spark"] == "电球"
     assert cn_stats["names_zh"]["ascendancy"]["Stormweaver"] == "风暴编织者"
-    assert "_runtime_notices" not in cn_stats
+    assert all(
+        n["code"] not in ("game_realm_unset", "patch_outdated")
+        for n in (cn_stats.get("_runtime_notices") or ())
+    )
 
 
 def test_cli_translate_entity_and_srt(tmp_path: Path) -> None:

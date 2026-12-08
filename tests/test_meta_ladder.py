@@ -137,8 +137,33 @@ def test_inspect_class_aliases_and_poe1_trap_guard() -> None:
         assert svc.inspect_ascendancy("gemling").primary.name == "Gemling Legionnaire"  # type: ignore[union-attr]
         assert svc.inspect_ascendancy("stonefist").primary.name == "Martial Artist"  # type: ignore[union-attr]
 
-        for trap in ("Shadow", "Duelist", "Assassin", "Necromancer", "Scion", "Marauder"):
-            with pytest.raises(LookupError, match="PoE2|exist|playable"):
+        # Native 1.0.0 Duelist & Shadow classes and their 4 ascendancies are first-class
+        duelist = svc.inspect_ascendancy("Duelist")
+        assert duelist.matched_kind == "class"
+        assert duelist.class_name == "Duelist"
+        assert [a.name for a in duelist.ascendancies] == ["The Knight", "The Master at Arms"]
+        assert svc.inspect_ascendancy("knight").primary.name == "The Knight"  # type: ignore[union-attr]
+        assert svc.inspect_ascendancy("master-at-arms").primary.name == "The Master at Arms"  # type: ignore[union-attr]
+
+        shadow = svc.inspect_ascendancy("Shadow")
+        assert shadow.matched_kind == "class"
+        assert shadow.class_name == "Shadow"
+        assert [a.name for a in shadow.ascendancies] == ["The Assassin", "The Infiltrator"]
+        assert svc.inspect_ascendancy("Assassin").primary.name == "The Assassin"  # type: ignore[union-attr]
+        assert svc.inspect_ascendancy("Infiltrator").primary.name == "The Infiltrator"  # type: ignore[union-attr]
+
+        for trap in (
+            "Trickster",
+            "Saboteur",
+            "Slayer",
+            "Gladiator",
+            "Champion",
+            "Necromancer",
+            "Scion",
+            "Marauder",
+            "Templar",
+        ):
+            with pytest.raises(LookupError, match="PoE2|exist|roster"):
                 svc.inspect_ascendancy(trap)
 
 
@@ -258,8 +283,8 @@ def test_ladder_meta_aggregation_30m_cache_and_demand_signals(tmp_path: Path) ->
                 json={
                     "leagueBuilds": [
                         {
-                            "leagueName": "Forbidden Rites",
-                            "leagueUrl": "forbiddenrites",
+                            "leagueName": "Conquerors of Wraeclast",
+                            "leagueUrl": "conquerorsofwraeclast",
                             "total": 124112,
                             "hardcore": False,
                             "statistics": [
@@ -271,8 +296,8 @@ def test_ladder_meta_aggregation_30m_cache_and_demand_signals(tmp_path: Path) ->
                             ],
                         },
                         {
-                            "leagueName": "HC Forbidden Rites",
-                            "leagueUrl": "forbiddenriteshc",
+                            "leagueName": "HC Conquerors of Wraeclast",
+                            "leagueUrl": "conquerorsofwraeclasthc",
                             "total": 6386,
                             "hardcore": True,
                             "statistics": [
@@ -282,8 +307,8 @@ def test_ladder_meta_aggregation_30m_cache_and_demand_signals(tmp_path: Path) ->
                             ],
                         },
                         {
-                            "leagueName": "SSF Forbidden Rites",
-                            "leagueUrl": "forbiddenritesssf",
+                            "leagueName": "SSF Conquerors of Wraeclast",
+                            "leagueUrl": "conquerorsofwraeclastssf",
                             "total": 8209,
                             "hardcore": False,
                             "statistics": [
@@ -296,7 +321,7 @@ def test_ladder_meta_aggregation_30m_cache_and_demand_signals(tmp_path: Path) ->
             )
         if url.startswith(GGG_LADDER_BASE_URL):
             call_counts["ggg_ladder"] += 1
-            if "HC%20Forbidden%20Rites" in url:
+            if "HC%20Conquerors%20of%20Wraeclast" in url:
                 return httpx.Response(
                     200,
                     json={
@@ -406,7 +431,7 @@ def test_ladder_meta_aggregation_30m_cache_and_demand_signals(tmp_path: Path) ->
         now_fn=lambda: clock[0],
     )
 
-    rep1 = svc.get_ladder_meta("Forbidden Rites", top_n=200)
+    rep1 = svc.get_ladder_meta("Conquerors of Wraeclast", top_n=200)
     assert rep1.primary_mode.mode == "sc_trade"
     assert rep1.primary_mode.total_characters == 124112
     assert rep1.primary_mode.ascendancy_shares[0].ascendancy_name == "Gemling Legionnaire"
@@ -425,16 +450,18 @@ def test_ladder_meta_aggregation_30m_cache_and_demand_signals(tmp_path: Path) ->
     before_ninja = call_counts["ninja_builds"]
     before_ggg = call_counts["ggg_ladder"]
     clock[0] += 600.0
-    rep2 = svc.get_ladder_meta("Forbidden Rites", top_n=200)
+    rep2 = svc.get_ladder_meta("Conquerors of Wraeclast", top_n=200)
     assert rep2.primary_mode.total_characters == 124112
     assert call_counts["ninja_builds"] == before_ninja
     assert call_counts["ggg_ladder"] == before_ggg
 
     clock[0] += 1300.0
-    _ = svc.get_ladder_meta("Forbidden Rites", top_n=200, include_economy_signals=False)
+    _ = svc.get_ladder_meta("Conquerors of Wraeclast", top_n=200, include_economy_signals=False)
     assert call_counts["ninja_builds"] == before_ninja + 1
 
-    hc_rep = svc.get_ladder_meta("HC Forbidden Rites", top_n=50, include_economy_signals=False)
+    hc_rep = svc.get_ladder_meta(
+        "HC Conquerors of Wraeclast", top_n=50, include_economy_signals=False
+    )
     assert hc_rep.primary_mode.source == "ggg_public_ladder"
     assert hc_rep.primary_mode.level_100_count == 1
     assert hc_rep.primary_mode.dead_count == 1

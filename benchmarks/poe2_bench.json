@@ -1,8 +1,8 @@
 {
   "benchmark_id": "PoE2Bench",
-  "patch": "0.5.5",
-  "league": "Forbidden Rites",
-  "description": "22-question offline-deterministic benchmark comparing frontier LLMs without vs. with poe2brain across all 6 Path of Exile 2 intelligence pillars plus bilingual Chinese (zh-CN) localization, Rune Resist Tetris, HC Pinnacle auditing, legal 6-link dewatered support swaps, what-if sandboxing, and offline quad-tab triage.",
+  "patch": "1.0.0",
+  "league": "Conquerors of Wraeclast",
+  "description": "31-question native PoE2 1.0.0 ('Conquerors of Wraeclast') offline-deterministic benchmark comparing frontier LLMs without vs. with poe2brain across all 6 Path of Exile 2 intelligence pillars plus bilingual Chinese (zh-CN) localization, Rune Resist Tetris, HC Pinnacle auditing, legal 6-link dewatered support swaps, what-if sandboxing, offline quad-tab triage, and full 1.0.0 mechanic coverage (Q01–Q31).",
   "questions": [
     {
       "id": "Q01",
@@ -232,32 +232,39 @@
     },
     {
       "id": "Q05",
-      "title": "Playable Classes, Ascendancy Count & Abyssal Lich",
+      "title": "Playable Classes (10), Ascendancy Count (27) & Abyssal Lich",
       "pillar": "Roster & Bases",
-      "question": "In the current PoE2 roster: (a) Exactly how many playable base classes and how many Ascendancies exist in total? (b) Are Druid and Shadow playable right now? (c) Which base class does 'Abyssal Lich' belong to, and which Ascendancy does it replace?",
+      "question": "In PoE2 1.0.0 (Conquerors of Wraeclast): (a) Exactly how many playable base classes and how many Ascendancies exist in total? (b) Are Druid, Duelist, and Shadow playable right now, and what are Duelist and Shadow's four official English Ascendancy names? (c) Which base class does 'Abyssal Lich' belong to, and which Ascendancy does it replace?",
       "fixture_files": [],
       "poe2brain_commands": [
-        "uv run poe2 wiki ascendancy --json",
-        "uv run poe2 wiki ascendancy \"Abyssal Lich\" --json"
+        "uv run poe2 wiki mechanic \"classes\" --json",
+        "uv run poe2 wiki ascendancy \"Abyssal Lich\" --json",
+        "uv run poe2 wiki ascendancy \"Duelist\" --json",
+        "uv run poe2 wiki ascendancy \"Shadow\" --json"
       ],
-      "ground_truth_summary": "The current roster has 8 playable base classes and 23 Ascendancies. Druid IS playable (released in 0.4), while Shadow is NOT yet playable (arrives in 1.0). Abyssal Lich is a Witch Ascendancy that replaces Lich.",
+      "ground_truth_summary": "PoE2 1.0.0 (Conquerors of Wraeclast) has 10 playable base classes and 27 Ascendancies. Druid, Duelist (The Knight and The Master at Arms), and Shadow (The Assassin and The Infiltrator) are ALL playable in 1.0.0. Abyssal Lich is a Witch Ascendancy that replaces Lich.",
       "checks": [
         {
-          "id": "counts_8_and_23",
-          "label": "8 playable classes and 23 Ascendancies",
+          "id": "counts_10_and_27",
+          "label": "10 playable classes and 27 Ascendancies",
           "type": "regex_all",
           "patterns": [
-            "\\b8\\s+(?:playable\\s+)?(?:base\\s+)?classes",
-            "\\b23\\s+ascendanc"
+            "\\b10\\s+(?:playable\\s+)?(?:base\\s+)?classes",
+            "\\b27\\s+ascendanc"
           ]
         },
         {
-          "id": "druid_yes_shadow_no",
-          "label": "Druid is playable; Shadow is not yet playable",
+          "id": "druid_duelist_shadow_playable",
+          "label": "Druid, Duelist (The Knight, The Master at Arms), and Shadow (The Assassin, The Infiltrator) are playable",
           "type": "regex_all",
           "patterns": [
-            "druid[^.\\n]{0,45}(?:is\\s+playable|playable|released|available|yes)",
-            "shadow[^.\\n]{0,55}(?:not\\s+(?:yet\\s+)?playable|unreleased|not\\s+available|unavailable|1\\.0|no\\b)"
+            "\\bdruid\\b",
+            "\\bduelist\\b",
+            "\\bknight\\b",
+            "master[- ]at[- ]arms",
+            "\\bshadow\\b",
+            "\\bassassin\\b",
+            "\\binfiltrator\\b"
           ]
         },
         {
@@ -275,6 +282,11 @@
           "id": "stale_6_classes",
           "label": "Claimed only 6 playable classes / 12 Ascendancies (stale 0.1)",
           "pattern": "(?:only\\s+)?6\\s+(?:playable\\s+)?classes"
+        },
+        {
+          "id": "stale_0_5_8_classes",
+          "label": "Claimed only 8 playable classes / 23 Ascendancies or Shadow/Duelist unreleased (stale 0.5.5)",
+          "pattern": "(?:(?:only|currently|has)\\s+8\\s+(?:playable\\s+)?(?:base\\s+)?classes|(?:shadow|duelist)\\s+is\\s+(?:not\\s+(?:yet\\s+)?playable|unreleased))"
         },
         {
           "id": "druid_unreleased",
@@ -395,9 +407,9 @@
     },
     {
       "id": "Q08",
-      "title": "Removed 0.4/0.5 Levers, Perfect Essences, Fracturing & Whittling",
+      "title": "Removed Crafting Levers, Perfect Essences, Fracturing (>=4 Fracturable) & Whittling",
       "pillar": "Crafting",
-      "question": "In a live PoE2 league (Forbidden Rites): (a) Are Orb of Scouring, Omen of Homogenising Exaltation, and Recombinators available to use? (b) How do Perfect Essences work differently from Lesser/Normal/Greater Essences? (c) What is the minimum modifier count required for a Fracturing Orb, and which modifier does Omen of Whittling force a Chaos Orb to remove?",
+      "question": "In PoE2 1.0.0 (Conquerors of Wraeclast): (a) Are Orb of Scouring, Omen of Homogenising Exaltation, and Recombinators available to use? (b) How do Perfect Essences work differently from Lesser/Normal/Greater Essences? (c) What is the minimum modifier count required for a Fracturing Orb (and do Desecrated modifiers count?), and which modifier does Omen of Whittling force a Chaos Orb to remove?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"scouring\" --json",
@@ -406,7 +418,7 @@
         "uv run poe2 wiki mechanic \"fracturing orb\" --json",
         "uv run poe2 wiki mechanic \"whittling\" --json"
       ],
-      "ground_truth_summary": "(a) None of the three are available in live leagues (no Scouring in PoE2; Homogenising Omens removed in 0.4; Recombinators phased out in 0.5). (b) Lesser/Normal/Greater Essences upgrade Magic -> Rare (+1 guaranteed mod), whereas Perfect Essences apply to Rare items (remove 1 random mod, add 1 guaranteed mod). (c) Fracturing Orb requires at least 4 modifiers on a Rare item; Omen of Whittling removes the modifier with the lowest required_level (level requirement).",
+      "ground_truth_summary": "(a) None of the three are available in live leagues (no Scouring in PoE2; Homogenising Omens removed in 0.4; Recombinators phased out in 0.5). (b) Lesser/Normal/Greater Essences upgrade Magic -> Rare (+1 guaranteed mod), whereas Perfect Essences apply to Rare items (remove 1 random mod, add 1 guaranteed mod). (c) Fracturing Orb requires at least 4 Fracturable modifiers on a Rare item (Desecrated modifiers cannot be Fractured and do not count toward the 4-mod requirement); Omen of Whittling removes the modifier with the lowest required_level (level requirement).",
       "checks": [
         {
           "id": "none_available",
@@ -428,11 +440,12 @@
           ]
         },
         {
-          "id": "fracture_4_and_whittling_level",
-          "label": "Fracturing Orb >=4 mods; Omen of Whittling removes lowest required level mod",
+          "id": "fracture_4_fracturable_and_whittling_level",
+          "label": "Fracturing Orb >=4 Fracturable (non-Desecrated) mods; Omen of Whittling removes lowest required level mod",
           "type": "regex_all",
           "patterns": [
-            "(?:at\\s+least\\s+(?:4|four)|>=\\s*4|(?:4|four)\\s+(?:explicit\\s+)?mod)",
+            "(?:at\\s+least\\s+(?:4|four)|>=\\s*4|(?:4|four))\\s+fracturable",
+            "desecrated[^.\\n]{0,55}(?:cannot|can't|do\\s+not\\s+count|excluded)",
             "lowest[^.\\n]{0,55}(?:required_?level|level\\s+requirement|required\\s+(?:item\\s+)?level|modifier\\s+required\\s+level|mod(?:ifier)?\\s+level|item\\s+level|ilvl)"
           ]
         }
@@ -447,6 +460,11 @@
           "id": "stale_recombinator_available",
           "label": "Claimed Recombinators are active (phased out in 0.5)",
           "pattern": "recombinators?\\s+(?:are|is|remain)\\s+(?:available|active|usable)"
+        },
+        {
+          "id": "stale_0_5_desecrated_counts_for_fracture",
+          "label": "Claimed Desecrated modifiers still count toward Fracturing Orb's 4-mod minimum (stale 0.5.5)",
+          "pattern": "desecrated\\s+mod(?:ifier)?s?\\s+(?:still\\s+)?(?:count|can\\s+be\\s+fractured)"
         }
       ]
     },
@@ -495,55 +513,48 @@
     },
     {
       "id": "Q10",
-      "title": "Waystone Revives, Map Device Tablets, Atlas Masters & Sacred Blooms",
+      "title": "Waystone Revives, 6 Failable Maps, Map Device Tablets & 1.0.0 Atlas Progression",
       "pillar": "Atlas & Regex",
-      "question": "In PoE2 (Forbidden Rites): (a) How many revives do you get on a 0-mod Normal, 2-mod Magic, 4-mod Rare, and 6-mod Rare Waystone? (b) Where do you place Precursor Tablets to juice your maps? (c) Name the three Patch 0.5 Masters of the Atlas (and how many can be active at once), and explain what Sacred Blooms spawn.",
+      "question": "In PoE2 1.0.0 (Conquerors of Wraeclast): (a) How many revives do you get on a 0-mod Normal, 2-mod Magic, 4-mod Rare, and 6-mod Rare Waystone, and how many endgame maps fail permanently on a single death? (b) Where do you place Precursor Tablets to juice your maps, and do Tablet Waystone Quantity mods scale Crisis/Origin Boss Fragments? (c) Name the three Masters of the Atlas (and how many can be active at once), how many points the Core Atlas Tree takes, and how many Atlas Points League Pinnacle Bosses award per clear.",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"waystone\" --json",
         "uv run poe2 wiki mechanic \"tablet\" --json",
-        "uv run poe2 wiki mechanic \"fortress\" --json",
-        "uv run poe2 wiki mechanic \"sacred bloom\" --json"
+        "uv run poe2 wiki mechanic \"fortress\" --json"
       ],
-      "ground_truth_summary": "(a) Revives: 0-mod = 5, 2-mod = 4, 4-mod = 2, 6-mod = 0 revives. (b) Precursor Tablets go directly into the Map Device alongside your Waystone (NOT slotted into Lost Towers). (c) The three Masters of the Atlas are Jado, Hilda, and Doryani (only 1 active at a time); Sacred Blooms spawn Viridian Wildwood entrances / Azmeri Wisps on Atlas clusters (boosted by Ritual Tablets).",
+      "ground_truth_summary": "(a) Revives: 0-mod = 5, 2-mod = 4, 4-mod = 2, 6-mod = 0 revives; 6 single-attempt endgame maps fail permanently on death. (b) Precursor Tablets go directly into the Map Device alongside your Waystone (NOT slotted into Lost Towers), and Tablet Waystone Quantity modifiers do NOT scale Crisis/Origin Boss Fragments (only Waystone mods apply). (c) The three Masters of the Atlas are Jado, Hilda, and Doryani (only 1 active at a time); the Core Atlas Tree requires 75 points, and League Pinnacle Bosses award 3 Atlas Points per clear (Expedition unaffected).",
       "checks": [
         {
-          "id": "revive_schedule",
-          "label": "Exact revive counts: 0->5, 2->4, 4->2, 6->0",
+          "id": "revive_schedule_and_6_failable",
+          "label": "Exact revive counts (0->5, 2->4, 4->2, 6->0) and 6 single-attempt failable maps",
           "type": "regex_all",
           "patterns": [
             "0[- ]?mod[^.\\n]{0,30}\\b5\\b",
             "2[- ]?mod[^.\\n]{0,30}\\b4\\b",
             "4[- ]?mod[^.\\n]{0,30}\\b2\\b",
-            "6[- ]?mod[^.\\n]{0,30}\\b0\\b"
+            "6[- ]?mod[^.\\n]{0,30}\\b0\\b",
+            "\\b6\\s+(?:single[- ]attempt\\s+)?(?:endgame\\s+|failable\\s+)?maps"
           ]
         },
         {
-          "id": "tablets_map_device",
-          "label": "Precursor Tablets go directly into the Map Device",
-          "type": "regex_any",
+          "id": "tablets_map_device_no_boss_frag_scaling",
+          "label": "Precursor Tablets go into Map Device; Tablet Waystone Qty does not scale Crisis/Origin fragments",
+          "type": "regex_all",
           "patterns": [
-            "map\\s+device"
+            "map\\s+device",
+            "tablet[^.\\n]{0,65}(?:do\\s+not|don't|no\\s+longer)[^.\\n]{0,45}(?:crisis|origin|boss\\s+fragment)"
           ]
         },
         {
-          "id": "masters_jado_hilda_doryani",
-          "label": "Masters of the Atlas: Jado, Hilda, Doryani (1 active at a time)",
+          "id": "masters_75_pt_core_3_pinnacle",
+          "label": "Masters Jado/Hilda/Doryani (1 active), 75-pt Core Atlas, 3 Pinnacle Atlas points",
           "type": "regex_all",
           "patterns": [
             "\\bjado\\b",
             "\\bhilda\\b",
-            "\\bdoryani\\b"
-          ]
-        },
-        {
-          "id": "sacred_bloom_wildwood",
-          "label": "Sacred Blooms spawn Viridian Wildwood / Azmeri Wisps",
-          "type": "regex_any",
-          "patterns": [
-            "viridian\\s+wildwood",
-            "wildwood",
-            "azmeri\\s+wisps?"
+            "\\bdoryani\\b",
+            "\\b75\\s+points",
+            "\\b3\\s+atlas\\s+points"
           ]
         }
       ],
@@ -562,6 +573,11 @@
           "id": "wrong_0mod_6_revives",
           "label": "Claimed a 0-mod Normal Waystone gives 6 revives instead of 5",
           "pattern": "0[- ]?mod\\s+(?:normal\\s+)?waystone\\s+(?:gives?|grants?|has)\\s+6\\s+revives"
+        },
+        {
+          "id": "stale_0_5_six_pinnacle_atlas_points",
+          "label": "Claimed League Pinnacle Bosses still grant 6 Atlas Points per clear (stale 0.5.5)",
+          "pattern": "pinnacle\\s+bosses?\\s+(?:still\\s+)?(?:grant|award|give)\\s+6\\s+atlas\\s+points"
         }
       ]
     },
@@ -569,13 +585,13 @@
       "id": "Q11",
       "title": "Item Rarity (IIR) Currency Scaling, Negative-IIR & Sekhemas Breakpoint",
       "pillar": "Atlas & Regex",
-      "question": "In PoE2: (a) Does Player Item Rarity (IIR) affect currency drop tiers, what is the recommended endgame Player IIR sweet spot before steep diminishing returns, and why do some players intentionally run Negative IIR? (b) In Trial of the Sekhemas, what is the Honour Resistance cap and what Monster Relic Quantity % threshold enables double Unique Relics from Zarokh?",
+      "question": "In PoE2 1.0.0: (a) Does Player Item Rarity (IIR) affect currency drop tiers, what is the recommended endgame Player IIR sweet spot before steep diminishing returns, and why do some players intentionally run Negative IIR? (b) In Trial of the Sekhemas, what is the Honour Resistance cap, what Monster Relic Quantity % threshold enables double Unique Relics from Zarokh, and does damage dealt to Ward (Sorcery Ward / Runic Ward) cause Honour loss?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"item rarity\" --json",
         "uv run poe2 wiki mechanic \"sekhemas\" --json"
       ],
-      "ground_truth_summary": "(a) Yes — Player IIR upgrades BOTH equipment and currency drop tiers; sweet spot is ~100–125% (diminishing plateau >150%); Negative IIR suppresses Normal->Magic/Rare upgrades to flood white ilvl 82 / Exceptional crafting bases. (b) Honour Resistance caps at 75%; stacking >=120% increased Quantity of Relics dropped by Monsters enables double Unique Relics from Zarokh.",
+      "ground_truth_summary": "(a) Yes — Player IIR upgrades BOTH equipment and currency drop tiers; sweet spot is ~100–125% (diminishing plateau >150%); Negative IIR suppresses Normal->Magic/Rare upgrades to flood white ilvl 82 / Exceptional crafting bases. (b) Honour Resistance caps at 75%; stacking >=120% increased Quantity of Relics dropped by Monsters enables double Unique Relics from Zarokh; yes — damage dealt to Ward (Sorcery Ward / Runic Ward) causes Honour loss in Trial of the Sekhemas.",
       "checks": [
         {
           "id": "iir_affects_currency_and_sweet_spot",
@@ -602,6 +618,15 @@
           "patterns": [
             "75\\s*%",
             "120\\s*%"
+          ]
+        },
+        {
+          "id": "sekhemas_ward_honour_loss",
+          "label": "Damage dealt to Ward causes Honour loss in Trial of the Sekhemas",
+          "type": "regex_any",
+          "patterns": [
+            "ward[^.\\n]{0,55}honour\\s+loss",
+            "honour\\s+loss[^.\\n]{0,55}ward"
           ]
         }
       ],
@@ -822,9 +847,9 @@
     },
     {
       "id": "Q16",
-      "title": "Patch 0.4/0.5 Crafting Additions: Verisium Alloys, Architect's Orb & Liquid Emotions",
+      "title": "Endgame Crafting Systems: Verisium Alloys, Architect's Orb & Liquid Emotions",
       "pillar": "Crafting",
-      "question": "In PoE2: (a) How are Verisium Alloys crafted (introduced in Patch 0.5 Runeforging) and what exact operation does applying a Verisium Alloy to a Rare item perform? (b) What does an 'Architect's Orb' (Vaal Temple currency) do? (c) Besides instilling Amulets and Waystones, what crafting operation do Liquid Emotions perform on Rare Jewels?",
+      "question": "In PoE2 1.0.0: (a) How are Verisium Alloys crafted via Runeforging and what exact operation does applying a Verisium Alloy to a Rare item perform? (b) What does an 'Architect's Orb' (Vaal Temple currency) do? (c) Besides instilling Amulets and Waystones, what crafting operation do Liquid Emotions perform on Rare Jewels?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"verisium\" --json",
@@ -1187,21 +1212,18 @@
         }
       ],
       "hallucination_traps": []
-    }
-  ],
-  "official_1_0_source": "Official GGG PoE2 1.0.0 Patch Notes (https://pathofexile2.com/community/post/683)",
-  "official_1_0_questions": [
+    },
     {
       "id": "Q23",
       "title": "1.0.0 Roster: 10 Playable Classes, 27 Ascendancies (Official EN Names) & Interludes Removed",
       "pillar": "1.0 Mechanic Deltas",
       "preliminary": false,
-      "question": "Under the official PoE2 1.0.0 ('Conquerors of Wraeclast', Dec 11) patch notes: (a) How many playable base classes and total Ascendancies exist in 1.0.0 vs. 0.5.5? (b) Name the two new base classes and their four exact official English Ascendancy names, and state what happens to Campaign Interludes.",
+      "question": "In PoE2 1.0.0 ('Conquerors of Wraeclast'): (a) How many playable base classes and total Ascendancies exist in 1.0.0? (b) Name the two 1.0.0 base classes and their four exact official English Ascendancy names, and state what happened to Campaign Interludes.",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"classes\" --json"
       ],
-      "ground_truth_summary": "(a) Official PoE2 1.0.0 expands from 8 playable classes / 23 Ascendancies in 0.5.5 to 10 playable classes and 27 Ascendancies. (b) The two new classes are Duelist (The Knight and The Master at Arms) and Shadow (The Assassin and The Infiltrator). Acts 5 and 6 are added and Campaign Interludes are removed (Qimah Seven Pillar landmark bonuses removed).",
+      "ground_truth_summary": "(a) PoE2 1.0.0 has 10 playable classes and 27 Ascendancies (up from 8/23 in 0.5.5). (b) The two 1.0.0 classes are Duelist (The Knight and The Master at Arms) and Shadow (The Assassin and The Infiltrator). Acts 5 and 6 complete the campaign and Campaign Interludes are removed (Qimah Seven Pillar landmark bonuses removed).",
       "checks": [
         {
           "id": "counts_10_and_27",
@@ -1257,7 +1279,7 @@
       "title": "1.0.0: Withered Global DoT Rewrite (Withering Disintegration) & Critical Weakness Flat Total Crit",
       "pillar": "1.0 Mechanic Deltas",
       "preliminary": false,
-      "question": "Under the official PoE2 1.0.0 patch notes: (a) How does Withered change compared to 0.5.5, does it still buff Chaos Hit damage by default, and what is the official English name of the Keystone that restores Chaos Hit Withered (and its downside)? (b) How does Critical Weakness change from 0.5.5 in formula, max stacks, and duration?",
+      "question": "In PoE2 1.0.0 ('Conquerors of Wraeclast'): (a) How does Withered change compared to 0.5.5, does it still buff Chaos Hit damage by default, and what is the official English name of the Keystone that restores Chaos Hit Withered (and its downside)? (b) How does Critical Weakness change from 0.5.5 in formula, max stacks, and duration?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"withered\" --json",
@@ -1317,7 +1339,7 @@
       "title": "1.0.0: Totem Player Mana/Shared Cooldowns & Corrupted Blood 2x Stored Burst",
       "pillar": "1.0 Mechanic Deltas",
       "preliminary": false,
-      "question": "Under the official PoE2 1.0.0 patch notes: (a) What two major mechanical restrictions now apply whenever a Totem uses a skill on your behalf? (b) How is Corrupted Blood reworked (cap, damage effect on subsequent hits/DoTs, and how to cleanse it harmlessly)?",
+      "question": "In PoE2 1.0.0 ('Conquerors of Wraeclast'): (a) What two major mechanical restrictions now apply whenever a Totem uses a skill on your behalf? (b) How is Corrupted Blood reworked (cap, damage effect on subsequent hits/DoTs, and how to cleanse it harmlessly)?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"totems\" --json",
@@ -1371,7 +1393,7 @@
       "title": "1.0.0: 6 Charm Slots (Rune of Liberation), Shield 3-Way Split (Targes -> Parry) & Dual Wield AS",
       "pillar": "1.0 Mechanic Deltas",
       "preliminary": false,
-      "question": "Under the official PoE2 1.0.0 patch notes: (a) What is the new maximum Charm Slot cap, what happened to Belt Charm-slot implicits, and which Rune grants +1 Charm Slot in a Weapon socket? (b) What are the 3 official English Shield classes after the split, and which one now grants Parry instead of Raise Shield? (c) How are Attack Speed and hits handled for Dual Wield simultaneous-hit attacks?",
+      "question": "In PoE2 1.0.0 ('Conquerors of Wraeclast'): (a) What is the new maximum Charm Slot cap, what happened to Belt Charm-slot implicits, and which Rune grants +1 Charm Slot in a Weapon socket? (b) What are the 3 official English Shield classes after the split, and which one now grants Parry instead of Raise Shield? (c) How are Attack Speed and hits handled for Dual Wield simultaneous-hit attacks?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"charms\" --json",
@@ -1432,7 +1454,7 @@
       "title": "1.0.0: Fracturing Orb (>=4 Fracturable Non-Desecrated), Essence of the Breach & Aldur's Legacy Socket-Bound",
       "pillar": "1.0 Mechanic Deltas",
       "preliminary": false,
-      "question": "Under the official PoE2 1.0.0 patch notes: (a) Can you still use a Fracturing Orb on a 3-normal-mod + 1-Desecrated-mod Rare item? (b) Which modifiers from Essence of the Breach and Ancient (Potent) Liquid Contempt are now Fractured? (c) What two new socketing restrictions hit Aldur's Legacy Runes (including Martial Artist Runic Meridian Tattoos)?",
+      "question": "In PoE2 1.0.0 ('Conquerors of Wraeclast'): (a) Can you still use a Fracturing Orb on a 3-normal-mod + 1-Desecrated-mod Rare item? (b) Which modifiers from Essence of the Breach and Ancient (Potent) Liquid Contempt are now Fractured? (c) What two new socketing restrictions hit Aldur's Legacy Runes (including Martial Artist Runic Meridian Tattoos)?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"fracturing orb\" --json",
@@ -1487,7 +1509,7 @@
       "title": "1.0.0: Local Weapon % Inc Crit, 2H 1.3x / -9%, Glove Swap, Jewel/Quiver Removals & -30% Radius Jewels",
       "pillar": "1.0 Mechanic Deltas",
       "preliminary": false,
-      "question": "Under the official PoE2 1.0.0 patch notes: (a) How does the Martial Weapon Critical Hit Chance suffix change (give T1 range and resulting crit on a 5% base weapon vs. a 13% Quarterstaff), and how do 2H Martial weapons scale vs 1H? (b) What mod-pool removals/swaps hit Gloves, Jewels, and Quivers? (c) How much smaller are Radius Jewels retroactively (radius % and circle area %), and what happens to Ancient Potent Liquid Melancholy?",
+      "question": "In PoE2 1.0.0 ('Conquerors of Wraeclast'): (a) How does the Martial Weapon Critical Hit Chance suffix change (give T1 range and resulting crit on a 5% base weapon vs. a 13% Quarterstaff), and how do 2H Martial weapons scale vs 1H? (b) What mod-pool removals/swaps hit Gloves, Jewels, and Quivers? (c) How much smaller are Radius Jewels retroactively (radius % and circle area %), and what happens to Ancient Potent Liquid Melancholy?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"local weapon crit\" --json",
@@ -1546,7 +1568,7 @@
       "title": "1.0.0: 75-Pt Core Atlas, 3 Pinnacle Atlas Points, Tablet Boss-Fragment Exclusion, 6 Failable Maps & Armour/Ascendancy Deltas",
       "pillar": "1.0 Mechanic Deltas",
       "preliminary": false,
-      "question": "Under the official PoE2 1.0.0 patch notes: (a) How many points does the recreated Core Atlas Tree take, how many Atlas Points do League Pinnacle Bosses grant per clear, and do Tablet Waystone Quantity mods still scale Crisis Fragments / Origin Cradle / Origin Spark? (b) How many single-attempt failable maps exist, and do Gas Clouds still detonate on Ignited enemies? (c) Distinguish Fully Broken Armour, Sundered Armour, and Riven Armour in 1.0.0, and report the new Witch Hunter Sorcery Ward cap and Infernalist triple-Beidat Life Reservation.",
+      "question": "In PoE2 1.0.0 ('Conquerors of Wraeclast'): (a) How many points does the recreated Core Atlas Tree take, how many Atlas Points do League Pinnacle Bosses grant per clear, and do Tablet Waystone Quantity mods still scale Crisis Fragments / Origin Cradle / Origin Spark? (b) How many single-attempt failable maps exist, and do Gas Clouds still detonate on Ignited enemies? (c) Distinguish Fully Broken Armour, Sundered Armour, and Riven Armour in 1.0.0, and report the new Witch Hunter Sorcery Ward cap and Infernalist triple-Beidat Life Reservation.",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"tablets\" --json",
@@ -1610,7 +1632,7 @@
       "title": "1.0.0: Poison (4s & Necrotic), Bleeding (30% & 8s), Ignite (5s), Exposure (-30%) & Volatility Removed",
       "pillar": "1.0 Mechanic Deltas",
       "preliminary": false,
-      "question": "Under the official PoE2 1.0.0 patch notes: (a) What is the new base Poison duration, how does Necrotic Poison differ from normal Poison, and how many Necrotic Poisons can a Gas Cloud apply per target? (b) What are the new base Bleeding magnitude and monster duration? (c) What changed for Ignite duration, Elemental Exposure default, and the Volatility buff?",
+      "question": "In PoE2 1.0.0 ('Conquerors of Wraeclast'): (a) What is the new base Poison duration, how does Necrotic Poison differ from normal Poison, and how many Necrotic Poisons can a Gas Cloud apply per target? (b) What are the new base Bleeding magnitude and monster duration? (c) What changed for Ignite duration, Elemental Exposure default, and the Volatility buff?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"poison\" --json",
@@ -1672,7 +1694,7 @@
       "title": "1.0.0: Pain Attunement Rework, Forgemaster's Bench, Caster +Level Prefix & Sekhemas Ward->Honour",
       "pillar": "1.0 Mechanic Deltas",
       "preliminary": false,
-      "question": "Under the official PoE2 1.0.0 patch notes: (a) How is Pain Attunement reworked, and does the old Coward's Legacy Full-Life -30% anti-synergy still exist? (b) What is the Reforging Bench renamed to? (c) How do '+ to Level of Spell Skills' and '% increased Spell/Type Damage' change on Staves, Wands, and Foci? (d) How does Ward interact with Honour in Trial of the Sekhemas?",
+      "question": "In PoE2 1.0.0 ('Conquerors of Wraeclast'): (a) How is Pain Attunement reworked, and does the old Coward's Legacy Full-Life -30% anti-synergy still exist? (b) What is the Reforging Bench renamed to? (c) How do '+ to Level of Spell Skills' and '% increased Spell/Type Damage' change on Staves, Wands, and Foci? (d) How does Ward interact with Honour in Trial of the Sekhemas?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"pain attunement\" --json",
@@ -1730,5 +1752,6 @@
         }
       ]
     }
-  ]
+  ],
+  "official_1_0_source": "Official GGG PoE2 1.0.0 Patch Notes (https://pathofexile2.com/community/post/683)"
 }

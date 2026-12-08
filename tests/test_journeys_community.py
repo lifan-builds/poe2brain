@@ -211,7 +211,7 @@ def test_journey14_boss_ev_and_zh_economy_and_tablet_jewel_profit_recipes(
             id=norm.replace(" ", "-"),
             name=query_or_id,
             category="currency",
-            league="Forbidden Rites",
+            league="Conquerors of Wraeclast",
             exalted=val,
             chaos=val / 35.0,
             divine=val / 430.0,
@@ -228,7 +228,7 @@ def test_journey14_boss_ev_and_zh_economy_and_tablet_jewel_profit_recipes(
     assert olroth["jackpot_to_ticket_ratio"] > 100.0
 
     scanner = CraftProfitScanner()
-    report = scanner.scan(live_trade=False)
+    report = scanner.scan(live_economy=False, live_trade=False)
     ids = {r.recipe_id for r in report.evaluations}
     assert "expedition_tablet_verisium_roll" in ids
     assert "sapphire_es_caster_jewel" in ids
@@ -378,10 +378,10 @@ def test_bilibili_untested_journeys_fuzzy_zh_10slot_budget_totem_swap_hc_and_non
     cjk_tri_hits = ks.search("霜星连击", limit=5)
     assert any(h.title == "Ice Strike" for h in cjk_tri_hits)
 
-    assert normalize_league_name("专家服") == "HC Forbidden Rites"
-    assert normalize_league_name("hc") == "HC Forbidden Rites"
-    assert normalize_league_name("独狼") == "SSF Forbidden Rites"
-    assert normalize_league_name("专家独狼") == "HC SSF Forbidden Rites"
+    assert normalize_league_name("专家服") == "HC Conquerors of Wraeclast"
+    assert normalize_league_name("hc") == "HC Conquerors of Wraeclast"
+    assert normalize_league_name("独狼") == "SSF Conquerors of Wraeclast"
+    assert normalize_league_name("专家独狼") == "HC SSF Conquerors of Wraeclast"
 
     monkeypatch.setenv("LOCALAPPDATA", "D:/Users/Gamer/AppData/Local")
     win_dirs = [p.as_posix() for p in candidate_local_pob2_build_dirs(platform_override="win32")]

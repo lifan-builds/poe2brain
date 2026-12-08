@@ -41,6 +41,9 @@ from poe2brain.knowledge.meta_catalog import (
     ASCENDANCY_SHORTHAND_ALIASES as ASCENDANCY_SHORTHAND_ALIASES,
 )
 from poe2brain.knowledge.meta_catalog import (
+    CATALOG_1_0_NEW_CLASSES as CATALOG_1_0_NEW_CLASSES,
+)
+from poe2brain.knowledge.meta_catalog import (
     POE1_OR_UNRELEASED_TRAP_CLASSES as POE1_OR_UNRELEASED_TRAP_CLASSES,
 )
 from poe2brain.knowledge.meta_catalog import (
@@ -704,6 +707,51 @@ class MetaService:
             for c in classes
         ]
 
+    @staticmethod
+    def _build_catalog_1_0_detail(cls_name: str, asc_name: str) -> AscendancyDetail:
+        spec = CATALOG_1_0_NEW_CLASSES[cls_name]
+        prof = _ASCENDANCY_PROFILES.get(asc_name, {})
+        return AscendancyDetail(
+            name=asc_name,
+            class_name=cls_name,
+            class_id=int(spec["class_id"]),
+            internal_id=asc_name,
+            notable_count=0,
+            small_passive_count=0,
+            choice_option_count=0,
+            notable_names=[],
+            granted_skills=[],
+            archetype_summary=str(prof.get("summary") or ""),
+            base_str=int(spec["base_str"]),
+            base_dex=int(spec["base_dex"]),
+            base_int=int(spec["base_int"]),
+            meta_archetypes=list(prof.get("archetypes") or []),
+            notables=[],
+            small_passives=[],
+        )
+
+    @classmethod
+    def _lookup_catalog_1_0_class(cls, norm: str) -> tuple[str, list[AscendancyDetail]] | None:
+        for cls_name, spec in CATALOG_1_0_NEW_CLASSES.items():
+            if _norm_key(cls_name) == norm:
+                return cls_name, [
+                    cls._build_catalog_1_0_detail(cls_name, asc_name)
+                    for asc_name in spec["ascendancies"]
+                ]
+        return None
+
+    @classmethod
+    def _lookup_catalog_1_0_asc(cls, norm: str) -> tuple[str, AscendancyDetail] | None:
+        target_alias = ASCENDANCY_SHORTHAND_ALIASES.get(norm)
+        for cls_name, spec in CATALOG_1_0_NEW_CLASSES.items():
+            for asc_name in spec["ascendancies"]:
+                if (
+                    norm in (_norm_key(asc_name), _norm_key(asc_name.removeprefix("The ")))
+                    or target_alias == asc_name
+                ):
+                    return cls_name, cls._build_catalog_1_0_detail(cls_name, asc_name)
+        return None
+
     def list_ascendancies(
         self,
         class_name: str | None = None,
@@ -724,6 +772,13 @@ class MetaService:
                 )
             resolved_cls = self._norm_to_class.get(norm)
             if resolved_cls is None:
+                cat_cls = self._lookup_catalog_1_0_class(norm)
+                if cat_cls is not None:
+                    ascs = [
+                        AscendancySummary.model_validate(d.model_dump())
+                        for d in cat_cls[1]
+                    ]
+                    return [self._strip_blind_summary(a) for a in ascs] if blind else ascs
                 if norm in POE1_OR_UNRELEASED_TRAP_CLASSES:
                     raise LookupError(POE1_OR_UNRELEASED_TRAP_CLASSES[norm])
                 raise LookupError(
@@ -792,6 +847,14 @@ class MetaService:
             details = [self._asc_details_by_name[a.name] for a in cls_summary.ascendancies]
             return _finalize("class", cls_match, details)
 
+        cat_asc = self._lookup_catalog_1_0_asc(norm)
+        if cat_asc is not None:
+            return _finalize("ascendancy", cat_asc[0], [cat_asc[1]])
+
+        cat_cls = self._lookup_catalog_1_0_class(norm)
+        if cat_cls is not None:
+            return _finalize("class", cat_cls[0], cat_cls[1])
+
         if norm in POE1_OR_UNRELEASED_TRAP_CLASSES:
             raise LookupError(POE1_OR_UNRELEASED_TRAP_CLASSES[norm])
 
@@ -855,6 +918,12 @@ class MetaService:
             return self._asc_to_class[asc], asc
         if norm in self._norm_to_class:
             return self._norm_to_class[norm], None
+        cat_asc = self._lookup_catalog_1_0_asc(norm)
+        if cat_asc is not None:
+            return cat_asc[0], cat_asc[1].name
+        cat_cls = self._lookup_catalog_1_0_class(norm)
+        if cat_cls is not None:
+            return cat_cls[0], None
         if norm in POE1_OR_UNRELEASED_TRAP_CLASSES:
             return None
         return None

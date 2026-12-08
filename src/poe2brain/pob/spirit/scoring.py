@@ -130,8 +130,9 @@ _CURATED_SPIRIT_PROFILES: dict[str, tuple[SpiritRole, float, float, float, float
         0.0,
         0.0,
         0.0,
-        "chaos",
-        "Automatic Wither stacks for Chaos damage builds",
+        "dot",
+        "Automatic Wither stacks (+50% Damage Taken over Time at 10 stacks — "
+        "applies to ALL DoT types in PoE2 1.0.0)",
     ),
     "overwhelming presence": (
         "dps",
@@ -140,7 +141,8 @@ _CURATED_SPIRIT_PROFILES: dict[str, tuple[SpiritRole, float, float, float, float
         0.0,
         6.0,
         "any",
-        "Lowers enemy Stun & Elemental Ailment thresholds in Presence",
+        "Lowers enemy Stun & Elemental Ailment thresholds in Presence "
+        "(PoE2 1.0.0: reduced -> less)",
     ),
     "raging spirits": (
         "dps",
@@ -212,16 +214,17 @@ _CURATED_SPIRIT_PROFILES: dict[str, tuple[SpiritRole, float, float, float, float
         0.0,
         4.0,
         "dot",
-        "Stores Poison damage and unleashes Poison / Necrotic Poison burst",
+        "Stores Poison damage and releases Necrotic Poison burst in PoE2 1.0.0",
     ),
     "charge regulation": (
         "dps",
-        42.0,
+        30.0,
         12.0,
         0.0,
         4.0,
         "any",
-        "Charge-scaling buff granting Skill Speed, Crit, and Defences",
+        "Charge-scaling buff (PoE2 1.0.0 double nerf: Frenzy Skill Speed "
+        "24-25% -> 18-19% and Power Crit reduced)",
     ),
     "convalescence": (
         "ehp",
@@ -741,9 +744,6 @@ def _score_spirit_skill(
             parts.append(f"{measured.life_regen_pct:+.1f}% Life Regen")
         rationale = f"PoB2-measured impact ({', '.join(parts)})"
     else:
-        from poe2brain.pob.audit import is_live_patch_1_0_or_newer
-
-        is_1_0 = is_live_patch_1_0_or_newer()
         if profile is not None:
             role, dps_v, ehp_v, sust_v, util_v, hint, rationale = profile
         else:
@@ -769,7 +769,7 @@ def _score_spirit_skill(
                 rationale = "Persistent Spirit skill/support"
 
         arch_mult = 1.0
-        if is_1_0 and low == "withering presence":
+        if low == "withering presence":
             if archetype.get("dot"):
                 arch_mult = 1.35
                 rationale = (
@@ -801,20 +801,6 @@ def _score_spirit_skill(
                     "(low value for non-DoT builds)"
                 )
         else:
-            if is_1_0 and low == "charge regulation":
-                dps_v = 30.0
-                rationale = (
-                    "Charge-scaling buff (PoE2 1.0.0 double nerf: Frenzy Skill Speed "
-                    "24-25% -> 18-19% and Power Crit reduced)"
-                )
-            elif is_1_0 and low == "overwhelming presence":
-                rationale = (
-                    "Lowers enemy Stun & Elemental Ailment thresholds in Presence "
-                    "(PoE2 1.0.0: reduced -> less)"
-                )
-            elif is_1_0 and low == "plague bearer":
-                rationale = "Stores Poison damage and releases Necrotic Poison burst in PoE2 1.0.0"
-
             if hint == "es":
                 arch_mult = 1.25 if archetype["es"] else 0.45
             elif hint == "es_evasion":

@@ -106,8 +106,13 @@ def _clean_patch_version(raw: Any) -> str | None:
     return cleaned if _SEMVER_PATCH_RE.fullmatch(cleaned) else None
 
 
+def _current_local_patch() -> str:
+    """Return active local gamedata patch (honoring `POE2BRAIN_PATCH` override if set)."""
+    return _clean_patch_version(os.environ.get("POE2BRAIN_PATCH")) or POE2_PATCH
+
+
 def get_live_patch_override() -> str | None:
-    """Return optional local `POE2BRAIN_LIVE_PATCH` override (e.g. '1.0.0' for preview checks)."""
+    """Return optional local `POE2BRAIN_LIVE_PATCH` override (e.g. '1.1.0' for preview checks)."""
     return _clean_patch_version(os.environ.get("POE2BRAIN_LIVE_PATCH"))
 
 
@@ -129,8 +134,9 @@ def is_effective_patch_at_least(
     override = get_live_patch_override()
     if override is not None:
         return parse_version_tuple(override) >= target
-    effective = resolve_effective_live_patch(cached_only=cached_only) or POE2_PATCH
-    return max(parse_version_tuple(effective), parse_version_tuple(POE2_PATCH)) >= target
+    local_patch = _current_local_patch()
+    effective = resolve_effective_live_patch(cached_only=cached_only) or local_patch
+    return max(parse_version_tuple(effective), parse_version_tuple(local_patch)) >= target
 
 
 def detect_local_pob2_tree_version() -> str | None:
@@ -372,9 +378,10 @@ def _build_update_status_from_cache(
     update_available = bool(
         latest_ver and parse_version_tuple(latest_ver) > parse_version_tuple(__version__)
     )
+    local_patch = _current_local_patch()
     remote_patch = live_patch or latest_patch
     patch_outdated = bool(
-        remote_patch and parse_version_tuple(remote_patch) > parse_version_tuple(POE2_PATCH)
+        remote_patch and parse_version_tuple(remote_patch) > parse_version_tuple(local_patch)
     )
 
     last_notified_ver = str(cache_data.get("last_notified_version") or "").strip()

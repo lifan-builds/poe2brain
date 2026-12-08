@@ -1613,6 +1613,14 @@ def _lookup_base_item_status_fast(base_lower: str) -> tuple[bool, bool]:
     return exists_live, exists_retired
 
 
+_RENAMED_1_0_BASES_FAST: dict[str, str] = {
+    "sword spear": "Bladed Spear",
+}
+_RENAMED_1_0_BASES_REVERSE_FAST: dict[str, str] = {
+    v.lower(): k for k, v in _RENAMED_1_0_BASES_FAST.items()
+}
+
+
 def _detect_stale_base_warnings_fast(
     base_type: str,
     *,
@@ -1631,6 +1639,14 @@ def _detect_stale_base_warnings_fast(
     ):
         return []
 
+    low = clean.lower()
+    if low in _RENAMED_1_0_BASES_FAST:
+        new_name = _RENAMED_1_0_BASES_FAST[low]
+        return [
+            f"Renamed in PoE2 1.0.0: {clean!r} was renamed to {new_name!r} "
+            "(https://pathofexile2.com/community/post/683)."
+        ]
+
     patch = _fast_patch()
     if m := rx["stale_01_prefix"].match(clean):
         prefix = m.group(1)
@@ -1648,9 +1664,13 @@ def _detect_stale_base_warnings_fast(
     if index.has_item(clean, namespace="ITEM") or index.has_item(clean):
         return []
 
-    exists_live, exists_retired = _lookup_base_item_status_fast(clean.lower())
+    exists_live, exists_retired = _lookup_base_item_status_fast(low)
     if exists_live:
         return []
+    if low in _RENAMED_1_0_BASES_REVERSE_FAST:
+        prior_low = _RENAMED_1_0_BASES_REVERSE_FAST[low]
+        if _lookup_base_item_status_fast(prior_low)[0]:
+            return []
     if exists_retired:
         return [
             f"Retired/non-live base type {clean!r}: not an active PoE2 {patch} drop base."

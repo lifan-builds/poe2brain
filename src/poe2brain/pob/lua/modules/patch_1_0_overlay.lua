@@ -1,11 +1,12 @@
 -- SPDX-License-Identifier: GPL-3.0-only
 -- Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 -- modules/patch_1_0_overlay.lua
--- Patch-gated Path of Exile 2 1.0.0 ("Conquerors of Wraeclast") calculation overlay.
+-- Path of Exile 2 1.0.0 ("Conquerors of Wraeclast") calculation overlay.
 -- Official reference: https://pathofexile2.com/community/post/683
 --
 -- Strictly non-invasive: never mutates cached upstream PathOfBuilding-PoE2 files.
--- Default mode is "off" on 0.5.5; auto-disables cleanly once upstream PoB2 ships TreeData/1_0.
+-- Default mode is "1.0" ON whenever loaded PoB2 treeVersion < 1_0; auto-disables cleanly
+-- once upstream PoB2 ships TreeData/1_0 (set_patch_overlay("off") remains callable for A/B diffs).
 
 return function(ctx)
 	local common = ctx.common
@@ -85,25 +86,29 @@ return function(ctx)
 	}
 
 	local function parseOverlayMode(raw)
-		if raw == nil or raw == false then
+		if raw == false then
 			return "off"
 		end
-		if raw == true then
+		if raw == nil or raw == true then
 			return "1.0"
 		end
 		local s = tostring(raw):lower():match("^%s*(.-)%s*$")
-		if s == "" or s == "off" or s == "0" or s == "false" or s == "none" or s == "0.5" or s == "0.5.5" then
+		if s == "off" or s == "0" or s == "false" or s == "none" then
 			return "off"
 		end
-		if s == "1.0" or s == "1.0.0" or s == "1_0" or s == "1" or s == "true" or s == "on" then
+		if s == "" or s == "auto" or s == "1.0" or s == "1.0.0" or s == "1_0" or s == "1" or s == "true" or s == "on" then
 			return "1.0"
 		end
-		error("Invalid patch overlay mode '" .. tostring(raw) .. "' (expected 'off' or '1.0')", 0)
+		error("Invalid patch overlay mode '" .. tostring(raw) .. "' (expected 'off', '1.0', or 'auto')", 0)
 	end
 
 	local initEnvVal = os.getenv("POE2BRAIN_POB_PATCH_OVERLAY")
-	local okEnv, initMode = pcall(parseOverlayMode, initEnvVal)
-	ctx.patchOverlayRequested = (okEnv and initMode) or "off"
+	if initEnvVal == nil or tostring(initEnvVal):match("^%s*$") then
+		ctx.patchOverlayRequested = "1.0"
+	else
+		local okEnv, initMode = pcall(parseOverlayMode, initEnvVal)
+		ctx.patchOverlayRequested = (okEnv and initMode) or "1.0"
+	end
 
 	local function getTreeVersion(build)
 		local b = build or ctx.build
@@ -120,7 +125,7 @@ return function(ctx)
 		if isTreeAtLeast10(build) then
 			return "off"
 		end
-		return ctx.patchOverlayRequested == "1.0" and "1.0" or "off"
+		return ctx.patchOverlayRequested == "off" and "off" or "1.0"
 	end
 
 	local function isPatch10OverlayActive(build)
@@ -205,7 +210,7 @@ return function(ctx)
 			if type(origItemsTabNew) == "function" then
 				function itemsTabCls:New(...)
 					local res = origItemsTabNew(self, ...)
-					if ctx.patchOverlayRequested == "1.0" and not isTreeAtLeast10(self.build) then
+					if ctx.patchOverlayRequested ~= "off" and not isTreeAtLeast10(self.build) then
 						ensureOverlayCharmSlots(self)
 					end
 					return res
@@ -214,7 +219,7 @@ return function(ctx)
 			local origCreateItemSet = itemsTabCls.CreateItemSet
 			if type(origCreateItemSet) == "function" then
 				function itemsTabCls:CreateItemSet(...)
-					if ctx.patchOverlayRequested == "1.0" and not isTreeAtLeast10(self.build) then
+					if ctx.patchOverlayRequested ~= "off" and not isTreeAtLeast10(self.build) then
 						ensureOverlayCharmSlots(self)
 					end
 					return origCreateItemSet(self, ...)
@@ -223,7 +228,7 @@ return function(ctx)
 			local origItemsTabLoad = itemsTabCls.Load
 			if type(origItemsTabLoad) == "function" then
 				function itemsTabCls:Load(...)
-					if ctx.patchOverlayRequested == "1.0" and not isTreeAtLeast10(self.build) then
+					if ctx.patchOverlayRequested ~= "off" and not isTreeAtLeast10(self.build) then
 						ensureOverlayCharmSlots(self)
 					end
 					return origItemsTabLoad(self, ...)

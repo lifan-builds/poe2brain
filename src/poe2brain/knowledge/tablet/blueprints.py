@@ -156,7 +156,7 @@ _DEFAULT_FALLBACK_SLOTS: dict[str, _SlotBlueprint] = {
     ),
     "Ritual_Tablet": _SlotBlueprint(
         slug="Ritual_Tablet",
-        role="Forbidden Rites Omen Jackpots & Wildwood Wisp Boost",
+        role="Conquerors of Wraeclast Ritual Omen Jackpots & Wildwood Wisp Boost",
         prefix_ids_by_budget=_PREFIX_DENSITY_LOOT,
         suffix_ids_by_budget={
             "starter": (
@@ -273,8 +273,8 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
         synergy_notes=(
             "Pair 100%–125% Player IIR with Pack Size + Rare Monster prefixes across all 3 Map "
             "Device tablets; Irradiated (+1 Monster Level) unlocks ilvl 81–82 bases.",
-            "On Sacred Bloom Atlas clusters, Slot 3 Ritual Tablet multiplies Viridian Wildwood "
-            "Wisp density on top of Breach packs.",
+            "In Conquerors of Wraeclast (1.0.0), Slot 3 Ritual Tablet stacks Omen jackpots "
+            "and Tribute scaling on top of Breach packs (Ritual Chaotic Omens are removed).",
         ),
     ),
     "breach": _GoalPlanBlueprint(
@@ -458,9 +458,9 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
         ),
         fallback_slugs=("Breach_Tablet", "Overseer_Tablet", "Abyss_Tablet", "Expedition_Tablet"),
         synergy_notes=(
-            "Forbidden Rites: Always apply Sacred Blooms to your Atlas cluster before "
-            "running Ritual Tablets — Ritual Tablets directly multiply Viridian Wildwood Wisps "
-            "(PoE2 1.0.0: Omen of Chaotic Rarity/Quantity/Monsters/Effectiveness removed).",
+            "Conquerors of Wraeclast (1.0.0): Focus Ritual Tablets on Omen chance, extra "
+            "rerolls, and Tribute scaling (Omen of Chaotic Rarity/Quantity/Monsters/"
+            "Effectiveness are removed in 1.0.0).",
             "Clear the Map Boss Ritual Altar FIRST so the boss cascades into subsequent Rituals "
             "for massive Tribute totals.",
         ),

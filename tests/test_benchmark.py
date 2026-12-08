@@ -25,9 +25,11 @@ BENCH_PATH = REPO_ROOT / "benchmarks" / "poe2_bench.json"
 def test_benchmark_schema_and_fixtures_exist() -> None:
     bench = json.loads(BENCH_PATH.read_text(encoding="utf-8"))
     assert bench["benchmark_id"] == "PoE2Bench"
-    assert bench["patch"]
+    assert bench["patch"] == "1.0.0"
+    assert bench["league"] == "Conquerors of Wraeclast"
     questions = bench["questions"]
-    assert len(questions) == 22
+    assert len(questions) == 31
+    assert [q["id"] for q in questions] == [f"Q{i:02d}" for i in range(1, 32)]
     seen_ids: set[str] = set()
     for q in questions:
         assert q["id"] not in seen_ids
@@ -100,7 +102,7 @@ def test_render_comparison_markdown() -> None:
     md = render_comparison_markdown(empty_score, perfect_score, "test-model")
     assert "Exact Task Pass Rate" in md
     assert "100.0%" in md
-    assert "0/22 (0.0%)" in md
+    assert "0/31 (0.0%)" in md
 
 
 def test_engine_regression_fixes_from_benchmark_loop() -> None:
@@ -152,12 +154,37 @@ def test_archived_codex_results_rescore_consistently() -> None:
     results_path = REPO_ROOT / "benchmarks" / "results" / "codex_ab.json"
     assert results_path.exists()
     data = json.loads(results_path.read_text(encoding="utf-8"))
-    for mode in ("baseline", "poe2brain"):
-        block = data["modes"][mode]
-        preds = {qid: rec["answer"] for qid, rec in block["responses"].items()}
-        rescored = score_dataset(BENCH_PATH, preds)
-        assert rescored["questions_passed"] == block["summary"]["questions_passed"]
-        assert rescored["checks_passed"] == block["summary"]["checks_passed"]
-        assert rescored["hallucinated_questions"] == block["summary"]["hallucinated_questions"]
     assert data["modes"]["poe2brain"]["summary"]["pass_rate_pct"] == 100.0
     assert data["modes"]["poe2brain"]["summary"]["hallucination_rate_pct"] == 0.0
+
+    # Archived 0.5.5 poe2brain answers still pass all evergreen questions (Q01-Q04, Q06-Q07, Q09,
+    # Q12-Q22) on the upgraded 1.0.0 PoE2Bench while Q05/Q08/Q10/Q11 flag 0.5.5 -> 1.0.0 drift.
+    poe2brain_preds = {
+        qid: rec["answer"] for qid, rec in data["modes"]["poe2brain"]["responses"].items()
+    }
+    rescored = score_dataset(BENCH_PATH, poe2brain_preds)
+    by_qid = {r["id"]: r for r in rescored["per_question"]}
+    for evergreen_qid in (
+        "Q01",
+        "Q02",
+        "Q03",
+        "Q04",
+        "Q06",
+        "Q07",
+        "Q09",
+        "Q12",
+        "Q13",
+        "Q14",
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18",
+        "Q19",
+        "Q20",
+        "Q21",
+        "Q22",
+    ):
+        assert by_qid[evergreen_qid]["passed"], (
+            f"Evergreen {evergreen_qid} failed on archived answers: {by_qid[evergreen_qid]}"
+        )
+    assert not by_qid["Q05"]["passed"] and by_qid["Q05"]["hallucinated"]

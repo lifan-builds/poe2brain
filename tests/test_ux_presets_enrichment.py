@@ -105,7 +105,7 @@ def test_ninja_search_presets_and_bang_negation(tmp_path: Path) -> None:
         cache_dir=tmp_path,
     )
     try:
-        sleeper = svc.search_builds(preset="sleeper", limit=5)
+        sleeper = svc.search_builds("Forbidden Rites", preset="sleeper", limit=5)
         assert sleeper.preset == "sleeper"
         assert sleeper.sort_by == "sleeper"
         assert sleeper.matched_builds >= 3
@@ -119,6 +119,7 @@ def test_ninja_search_presets_and_bang_negation(tmp_path: Path) -> None:
             assert b.corpus_skill_count is not None and b.corpus_skill_count >= 1
 
         neg = svc.search_builds(
+            "Forbidden Rites",
             ascendancy="!Gemling Legionnaire,!Deadeye",
             unique_item="!Temporalis,!Mageblood",
             limit=10,
@@ -129,11 +130,11 @@ def test_ninja_search_presets_and_bang_negation(tmp_path: Path) -> None:
             assert "Temporalis" not in b.unique_items
             assert "Mageblood" not in b.unique_items
 
-        zoom = svc.search_builds(preset="zoom_mapper", limit=5)
+        zoom = svc.search_builds("Forbidden Rites", preset="zoom_mapper", limit=5)
         assert zoom.sort_by == "mobility"
         assert zoom.matched_builds > 0
 
-        ls = svc.search_builds(preset="league_start", limit=10)
+        ls = svc.search_builds("Forbidden Rites", preset="league_start", limit=10)
         assert ls.matched_builds > 0
         counts = [len(b.unique_items) for b in ls.builds]
         assert counts == sorted(counts)
@@ -303,7 +304,18 @@ def test_cli_ninja_search_preset_sleeper_json(
     monkeypatch.setattr("poe2brain.mcp_server.get_ninja_service", lambda: svc)
     try:
         res = runner.invoke(
-            app, ["ninja", "search", "--preset", "sleeper", "--limit", "3", "--json"]
+            app,
+            [
+                "ninja",
+                "search",
+                "--league",
+                "Forbidden Rites",
+                "--preset",
+                "sleeper",
+                "--limit",
+                "3",
+                "--json",
+            ],
         )
         assert res.exit_code == 0, res.output
         data = json.loads(res.stdout)

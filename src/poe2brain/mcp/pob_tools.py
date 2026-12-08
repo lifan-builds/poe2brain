@@ -66,7 +66,7 @@ def poe2_pob_audit(
     lang: BuildLanguage | None = None,
     open_browser: bool = False,
     skill_group: int | None = None,
-    overcap_target: int = 15,
+    overcap_target: int = 30,
     full: bool = False,
 ) -> dict[str, Any]:
     """Dewatering audit: strip PoB-warrior config inflation vs sustainable Pinnacle stats."""
@@ -313,7 +313,7 @@ def execute_pob_hc_audit(
     slot: str = "main",
     top_nodes: int = 5,
     apply_dewater: bool = False,
-    overcap_target: int = 15,
+    overcap_target: int = 30,
     lang: BuildLanguage | None = None,
 ) -> dict[str, Any]:
     svc = common.get_build_service()
@@ -360,7 +360,7 @@ def poe2_pob_hc_audit(
     slot: str = "main",
     top_nodes: int = 5,
     apply_dewater: bool = False,
-    overcap_target: int = 15,
+    overcap_target: int = 30,
     lang: BuildLanguage | None = None,
 ) -> dict[str, Any]:
     """Audit Hardcore Pinnacle Boss one-shot Max Hits, Bleed/Poison ES bypass, & Gold respecs."""

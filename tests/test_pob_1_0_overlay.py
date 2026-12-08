@@ -19,7 +19,6 @@ from poe2brain.pob.audit import (
     _POB2_1_0_REMOVED_SUPPORTS,
     _audit_permanent_campaign_quests,
     _detect_pob2_1_0_calc_drift,
-    is_live_patch_1_0_or_newer,
     is_pob2_1_0_calc_drift_active,
 )
 from poe2brain.pob.bridge import Pob2Bridge, resolve_default_patch_overlay
@@ -123,61 +122,59 @@ def _minimal_pob_xml(
 
 @pytest.fixture(scope="module")
 def live_bridge() -> Generator[Pob2Bridge, None, None]:
-    """Single live LuaJIT bridge for fast deterministic 1.0 overlay verification."""
+    """Single live LuaJIT bridge booting with native 1.0 overlay ON by default."""
     bridge = Pob2Bridge(use_daemon=False)
-    bridge.set_patch_overlay("off")
     try:
         yield bridge
     finally:
         try:
-            bridge.set_patch_overlay("off")
+            bridge.set_patch_overlay("1.0")
         except Exception:
             pass
         bridge.close()
 
 
 # ---------------------------------------------------------------------------
-# 1. Patch-gating & lifecycle invariants
+# 1. Native 1.0 default & auto-disable lifecycle invariants
 # ---------------------------------------------------------------------------
 
 
-def test_patch_overlay_defaults_off_on_0_5_5_and_auto_disables_on_tree_1_0(
+def test_patch_overlay_defaults_on_for_pre_1_0_tree_and_auto_disables_on_tree_1_0(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("POE2BRAIN_LIVE_PATCH", raising=False)
     monkeypatch.delenv("POE2BRAIN_POB_PATCH_OVERLAY", raising=False)
-    assert is_live_patch_1_0_or_newer(live_patch="0.5.5") is False
-    assert is_pob2_1_0_calc_drift_active(live_patch="0.5.5", loaded_tree_version="0_5") is False
-    assert resolve_default_patch_overlay(loaded_tree_version="0_5") == "off"
-
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
-    assert is_live_patch_1_0_or_newer() is True
     assert is_pob2_1_0_calc_drift_active(loaded_tree_version="0_5") is True
     assert resolve_default_patch_overlay(loaded_tree_version="0_5") == "1.0"
 
     # Auto-disables cleanly once upstream PoB2 ships TreeData/1_0
     assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0") is False
+    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0_0") is False
     assert resolve_default_patch_overlay(loaded_tree_version="1_0") == "off"
 
+    # Explicit env override still permits A/B diff mode
+    monkeypatch.setenv("POE2BRAIN_POB_PATCH_OVERLAY", "off")
+    assert resolve_default_patch_overlay(loaded_tree_version="0_5") == "off"
 
-def test_lua_1_0_overlay_default_off_and_rpc_toggle(live_bridge: Pob2Bridge) -> None:
-    live_bridge.set_patch_overlay("off")
-    pong_off = live_bridge.call("ping")
-    assert pong_off["patchOverlay"] == "off"
+
+def test_lua_1_0_overlay_default_on_and_rpc_toggle(live_bridge: Pob2Bridge) -> None:
+    # Boots directly into "1.0" ON without needing an explicit set_patch_overlay call
+    pong_default = live_bridge.call("ping")
+    assert pong_default["patchOverlay"] == "1.0"
 
     xml = _minimal_pob_xml(skills=[("Arc", [])])
     live_bridge.call("load_build_xml", {"slot": "ov_ping", "xml": xml})
+    sum_default = live_bridge.call("get_build_summary", {"slot": "ov_ping"})
+    assert sum_default["patchOverlay"] == "1.0"
+
+    # Explicit set_patch_overlay("off") remains callable for A/B diff tests
+    res_off = live_bridge.set_patch_overlay("off")
+    assert res_off["patchOverlay"] == "off"
     sum_off = live_bridge.call("get_build_summary", {"slot": "ov_ping"})
     assert sum_off["patchOverlay"] == "off"
 
-    res_on = live_bridge.set_patch_overlay("1.0")
-    assert res_on["patchOverlay"] == "1.0"
-    sum_on = live_bridge.call("get_build_summary", {"slot": "ov_ping"})
-    assert sum_on["patchOverlay"] == "1.0"
-
-    res_back = live_bridge.set_patch_overlay("off")
-    assert res_back["patchOverlay"] == "off"
-    assert live_bridge.call("ping")["patchOverlay"] == "off"
+    res_back = live_bridge.set_patch_overlay("1.0")
+    assert res_back["patchOverlay"] == "1.0"
+    assert live_bridge.call("ping")["patchOverlay"] == "1.0"
 
 
 # ---------------------------------------------------------------------------
@@ -265,7 +262,7 @@ def test_lua_1_0_overlay_withered_dot_only_and_withering_disintegration_and_blac
     assert pytest.approx(fb_on_bf["IgniteDPS"], rel=1e-3) == fb_on_nobf["IgniteDPS"]
     assert pytest.approx(fb_off["IgniteDuration"], rel=1e-3) == 4.0
     assert pytest.approx(fb_on_nobf["IgniteDuration"], rel=1e-3) == 5.0
-    live_bridge.set_patch_overlay("off")
+    live_bridge.set_patch_overlay("1.0")
 
 
 def test_lua_1_0_overlay_critical_weakness_flat_10_cap_and_round_trip(
@@ -305,16 +302,17 @@ def test_lua_1_0_overlay_critical_weakness_flat_10_cap_and_round_trip(
     on_5 = live_bridge.call("get_build_summary", {"slot": "ov_cw5"})["stats"]
     assert pytest.approx(on_5["CritChance"], abs=0.05) == 41.0
 
-    # Round-trip restore OFF
+    # Round-trip restore OFF then back to native 1.0
     live_bridge.set_patch_overlay("off")
     live_bridge.call("load_build_xml", {"slot": "ov_cw20", "xml": _cw_xml(True, 20)})
     off_20_again = live_bridge.call("get_build_summary", {"slot": "ov_cw20"})["stats"]
     assert pytest.approx(off_20_again["CritChance"], abs=0.05) == 76.0
+    live_bridge.set_patch_overlay("1.0")
 
 
 def test_lua_1_0_local_weapon_inc_crit_native_support_regression(live_bridge: Pob2Bridge) -> None:
     """Verify upstream PoB2 Item.lua natively calculates 1.0 local '% inc Critical Hit Chance'."""
-    live_bridge.set_patch_overlay("off")
+    live_bridge.set_patch_overlay("1.0")
     bow_base = "Rarity: RARE\nBase Bow\nShortbow\nImplicits: 0\n"
     bow_crit = (
         "Rarity: RARE\nCrit Bow\nShortbow\nImplicits: 0\n"
@@ -392,7 +390,7 @@ def test_lua_1_0_overlay_6_charm_slots_and_pragmatism(live_bridge: Pob2Bridge) -
     s_prag = live_bridge.call("get_build_summary", {"slot": "ov_prag"})["stats"]
     # Active Amethyst Charm (+18%) must NOT apply on top of Pragmatism (+17%)
     assert float(s_prag["ChaosResist"]) == pytest.approx(17.0, abs=0.5)
-    live_bridge.set_patch_overlay("off")
+    live_bridge.set_patch_overlay("1.0")
 
 
 def test_lua_1_0_overlay_targe_grants_parry_and_restores_raise_shield(
@@ -431,6 +429,7 @@ def test_lua_1_0_overlay_targe_grants_parry_and_restores_raise_shield(
     live_bridge.set_patch_overlay("off")
     live_bridge.call("load_build_xml", {"slot": "ov_targe", "xml": targe_xml})
     assert "Raise Shield" in _granted_names("ov_targe")
+    live_bridge.set_patch_overlay("1.0")
 
 
 def test_lua_1_0_overlay_removed_supports_and_radius_jewels_and_fox_idol(
@@ -582,7 +581,7 @@ def test_lua_1_0_overlay_removed_supports_and_radius_jewels_and_fox_idol(
     ).read_text(encoding="utf-8")
     assert '"Crystallised Immunities"' in opt_lua
     assert '"Crystal Immunities"' in opt_lua
-    live_bridge.set_patch_overlay("off")
+    live_bridge.set_patch_overlay("1.0")
 
 
 def test_lua_1_0_overlay_tier2_ailments_and_exposure_and_what_if_scope(
@@ -610,15 +609,17 @@ def test_lua_1_0_overlay_tier2_ailments_and_exposure_and_what_if_scope(
     e_off2 = live_bridge.call("get_build_summary", {"slot": "ov_exp"})["stats"]["TotalDPS"]
     assert pytest.approx(e_off2, rel=1e-5) == e_off1
 
-    # B. simulate_what_if_fast scoped patchOverlay="1.0" does NOT leak overlay state
+    # B. simulate_what_if_fast scoped patchOverlay="off" from native "1.0" does NOT leak state
+    live_bridge.set_patch_overlay("1.0")
+    live_bridge.call("load_build_xml", {"slot": "ov_exp", "xml": exp_xml})
     wi = live_bridge.call(
         "simulate_what_if_fast",
-        {"slot": "ov_exp", "patchOverlay": "1.0"},
+        {"slot": "ov_exp", "patchOverlay": "off"},
     )
     assert pytest.approx(
-        wi["afterStats"]["TotalDPS"] / wi["beforeStats"]["TotalDPS"], rel=1e-3
+        wi["beforeStats"]["TotalDPS"] / wi["afterStats"]["TotalDPS"], rel=1e-3
     ) == (1.30 / 1.20)
-    assert live_bridge.call("ping")["patchOverlay"] == "off"
+    assert live_bridge.call("ping")["patchOverlay"] == "1.0"
 
     # C. Poison duration 2s -> 4s
     pois_xml = _minimal_pob_xml(
@@ -652,7 +653,7 @@ def test_lua_1_0_overlay_tier2_ailments_and_exposure_and_what_if_scope(
     assert pytest.approx(b_off["BleedDuration"], rel=1e-3) == 5.0
     assert pytest.approx(b_on["BleedDuration"], rel=1e-3) == 8.0
     assert b_on["BleedDPS"] > b_off["BleedDPS"] * 1.9
-    live_bridge.set_patch_overlay("off")
+    live_bridge.set_patch_overlay("1.0")
 
 
 # ---------------------------------------------------------------------------
@@ -698,7 +699,6 @@ def test_audit_1_0_official_names_support_tables_and_uhtred_precision() -> None:
     drifts_omen = _detect_pob2_1_0_calc_drift(
         base_stats,
         skills_omen,
-        live_patch="1.0.0",
         loaded_tree_version="0_5",
         lang="en",
     )
@@ -719,7 +719,6 @@ def test_audit_1_0_official_names_support_tables_and_uhtred_precision() -> None:
     drifts_const = _detect_pob2_1_0_calc_drift(
         base_stats,
         skills_const,
-        live_patch="1.0.0",
         loaded_tree_version="0_5",
         lang="en",
     )
@@ -800,7 +799,6 @@ def test_audit_1_0_new_drift_rules_and_overlay_modeled_severity() -> None:
         items=items,
         tree_info=tree_info,
         config_input=cfg_input,
-        live_patch="1.0.0",
         loaded_tree_version="0_5",
         patch_overlay="off",
         lang="en",
@@ -825,7 +823,7 @@ def test_audit_1_0_new_drift_rules_and_overlay_modeled_severity() -> None:
     assert by_code_off["pob2_1_0_drift_critical_weakness"].severity == "high"
     assert by_code_off["pob2_1_0_drift_fox_idol_body"].severity == "medium"
 
-    # With Lua overlay ON, overlay-modeled rules downgrade to info with modeled tag,
+    # Default patch_overlay="1.0" downgrades overlay-modeled rules to info with modeled tag,
     # while unmodeled Python rules remain high/medium!
     drifts_on = _detect_pob2_1_0_calc_drift(
         stats,
@@ -834,9 +832,7 @@ def test_audit_1_0_new_drift_rules_and_overlay_modeled_severity() -> None:
         items=items,
         tree_info=tree_info,
         config_input=cfg_input,
-        live_patch="1.0.0",
         loaded_tree_version="0_5",
-        patch_overlay="1.0",
         lang="en",
     )
     by_code_on = {w.code: w for w in drifts_on}
@@ -851,7 +847,7 @@ def test_audit_1_0_new_drift_rules_and_overlay_modeled_severity() -> None:
     assert by_code_on["pob2_1_0_drift_ascendancy_blood_mage"].severity == "high"
 
 
-def test_audit_interlude_quests_gated_under_1_0() -> None:
+def test_audit_interlude_quests_removed_unconditionally() -> None:
     unselected = [
         QuestRewardStatus(
             key="quest_interlude_spirit",
@@ -867,17 +863,6 @@ def test_audit_interlude_quests_gated_under_1_0() -> None:
     def _en(en: str, _zh: str) -> str:
         return en
 
-    _, warns_055 = _audit_permanent_campaign_quests(
-        sust_stats=BuildStats(level=85, spirit_total=60, spirit_calculated=True),
-        char_info={"level": 85},
-        items=[],
-        unselected_quests=unselected,
-        unknown_resists=set(),
-        loc=_en,
-        is_1_0_drift=False,
-    )
-    assert any("interlude" in w.lower() or "qimah" in w.lower() for w in warns_055)
-
     _, warns_10 = _audit_permanent_campaign_quests(
         sust_stats=BuildStats(level=85, spirit_total=60, spirit_calculated=True),
         char_info={"level": 85},
@@ -885,7 +870,6 @@ def test_audit_interlude_quests_gated_under_1_0() -> None:
         unselected_quests=unselected,
         unknown_resists=set(),
         loc=_en,
-        is_1_0_drift=True,
     )
     assert not any("qimah" in w.lower() or "lythara" in w.lower() for w in warns_10)
     assert any("acts 5–6" in w.lower() for w in warns_10)
@@ -895,6 +879,7 @@ def test_hc_audit_1_0_exposure_brass_dome_pain_attunement_pragmatism_ward() -> N
     stats = BuildStats(
         level=90,
         life=3500.0,
+        life_unreserved=3500.0,
         energy_shield=1500.0,
         fire_resist=75.0,
         cold_resist=75.0,
@@ -918,32 +903,15 @@ def test_hc_audit_1_0_exposure_brass_dome_pain_attunement_pragmatism_ward() -> N
         "ColdResistOverCap": 25.0,
         "LightningResistOverCap": 25.0,
     }
-    risks_list_055, _, _ = _evaluate_hc_rip_risks(
-        stats,
-        items=items,
-        raw_pob_stats=overcap_raw,
-        live_patch="0.5.5",
-        loaded_tree_version="0_5",
-        lang="en",
-    )
-    risks_055 = {r.risk_id: r for r in risks_list_055}
-    # 25% overcap clears 0.5.5 20% Exposure cleanly
-    assert "thin_resist_overcap" not in risks_055
-    assert "-5% to -1%" in risks_055["brass_dome_max_res_cap"].summary
-    assert "pain_attunement_1_0_enemy_crit_bonus" not in risks_055
-    assert "sekhemas_ward_honour_1_0" not in risks_055
-
     risks_list_10, _, _ = _evaluate_hc_rip_risks(
         stats,
         items=items,
         raw_pob_stats=overcap_raw,
-        live_patch="1.0.0",
         loaded_tree_version="0_5",
-        patch_overlay="1.0",
         lang="en",
     )
     risks_10 = {r.risk_id: r for r in risks_list_10}
-    # 25% overcap FAILS 1.0 30% Exposure!
+    # 25% overcap FAILS native 1.0 30% Exposure unconditionally!
     assert "thin_resist_overcap" in risks_10
     assert "-30%" in risks_10["thin_resist_overcap"].summary
     assert "-10% to -5%" in risks_10["brass_dome_max_res_cap"].summary
@@ -951,30 +919,28 @@ def test_hc_audit_1_0_exposure_brass_dome_pain_attunement_pragmatism_ward() -> N
     assert "pain_attunement_1_0_enemy_crit_bonus" not in risks_10
     assert "pragmatism_1_0_passive_charms" in risks_10
     assert "sekhemas_ward_honour_1_0" in risks_10
+    assert "corrupted_blood_1_0_burst_doubler" in risks_10
 
-    # Without Brass Dome & Pragmatism, Pain Attunement enemy crit & 6-Charm capacity both fire!
+    # Without Brass Dome & Pragmatism, Pain Attunement enemy crit & 6-Charm capacity both fire,
+    # and permanent 1.0 HC rules remain active even on a future 1_0 PoB2 tree!
     items_plain = [it for it in items if it["name"] not in ("The Brass Dome", "Pragmatism")]
     risks_list_10_plain, _, _ = _evaluate_hc_rip_risks(
         stats,
         items=items_plain,
         raw_pob_stats=overcap_raw,
-        live_patch="1.0.0",
-        loaded_tree_version="0_5",
-        patch_overlay="1.0",
+        loaded_tree_version="1_0",
         lang="en",
     )
     risks_10_plain = {r.risk_id: r for r in risks_list_10_plain}
+    assert "thin_resist_overcap" in risks_10_plain
+    assert "corrupted_blood_1_0_burst_doubler" in risks_10_plain
     assert "pain_attunement_1_0_enemy_crit_bonus" in risks_10_plain
     assert "charm_slots_1_0_capacity" in risks_10_plain
     assert "Rune of Liberation" in risks_10_plain["charm_slots_1_0_capacity"].summary
     assert _OFFICIAL_URL in risks_10_plain["charm_slots_1_0_capacity"].summary
 
 
-def test_optimizer_1_0_excludes_vision_rune_caps_quipolatl_and_removed_supports(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
-
+def test_optimizer_1_0_excludes_vision_rune_caps_quipolatl_and_removed_supports() -> None:
     captured: dict[str, Any] = {}
 
     class _StubBridge:
@@ -1072,14 +1038,10 @@ def test_optimizer_1_0_excludes_vision_rune_caps_quipolatl_and_removed_supports(
     assert any("Fox Idol" in n for n in rep.notes)
 
 
-def test_spirit_1_0_grim_feast_withering_embrace_night_and_duplicate_uniqueness(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_spirit_1_0_grim_feast_withering_embrace_night_and_duplicate_uniqueness() -> None:
     assert "Grim Feast" not in _AUTO_CANDIDATE_NAMES
 
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
-
-    # Withering Presence in 1.0: high value for Ignite/Bleed DoT, very low for Chaos Hit
+    # Withering Presence in native 1.0: high value for Ignite/Bleed DoT, very low for Chaos Hit
     ignite_stats = BuildStats(main_skill="Incinerate", active_skills=["Incinerate"])
     ignite_arch = _detect_archetype(ignite_stats, {"socketGroups": []}, [])
     assert ignite_arch["dot"] is True
@@ -1191,7 +1153,18 @@ def test_spirit_1_0_grim_feast_withering_embrace_night_and_duplicate_uniqueness(
     assert rep_embrace.next_breakpoint.kind == "none"
     assert any("Embrace the Night" in n for n in rep_embrace.notes)
 
-    # Duplicate manual + item-granted persistent buff is force-dropped in 1.0 even with spare Spirit
+    # Palm of the Dreamer unconditionally short-circuits Spirit in native 1.0
+    palm_summary = {
+        **embrace_summary,
+        "tree": {"allocatedCount": 80, "notables": [], "keystones": [], "ascendancyNodes": []},
+        "items": [{"slot": "Weapon 2", "name": "Palm of the Dreamer", "baseName": "Sceptre"}],
+    }
+    rep_palm = optimize_spirit_reservations(BuildService(bridge=_SpiritStubBridge(palm_summary)))  # type: ignore[arg-type]
+    assert rep_palm.capacity == 0
+    assert rep_palm.selected_skills == []
+    assert any("Palm of the Dreamer" in n for n in rep_palm.notes)
+
+    # Duplicate manual + item-granted persistent buff is force-dropped in native 1.0
     dup_summary = {
         "character": {"level": 85},
         "stats": {
@@ -1252,9 +1225,7 @@ def test_spirit_1_0_grim_feast_withering_embrace_night_and_duplicate_uniqueness(
     assert not any(s.duplicate_of_item_grant for s in rep_dup.selected_skills)
 
 
-def test_day0_upgrades_guide_importers_and_fix_gaps_1_0(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_day0_upgrades_guide_importers_and_fix_gaps_1_0() -> None:
     # guide_importers: Spirit Walker -> Huntress (fixed bug) + Duelist/Shadow aliases
     assert _FALLBACK_ASCENDANCY_TO_CLASS["spiritwalker"] == ("Huntress", "Spirit Walker")
     assert _FALLBACK_ASCENDANCY_TO_CLASS["theknight"] == ("Duelist", "Knight")
@@ -1287,20 +1258,7 @@ def test_day0_upgrades_guide_importers_and_fix_gaps_1_0(
         "belt": "Plate Belt",
     }
 
-    # On 0.5.5 default
-    monkeypatch.delenv("POE2BRAIN_LIVE_PATCH", raising=False)
-    assert _classify_topoff_slot_profile("Weapon 1", "Attuned Wand")[2] == (
-        "30% increased Spell Damage"
-    )
-    _, caster_055, _ = _template_items_and_skill("caster_es_crit", dummy_bases)
-    gloves_055 = next(txt for _, sl, txt in caster_055 if sl == "Gloves")
-    assert "+30% to Critical Damage Bonus" in gloves_055
-    _, atk_055, _ = _template_items_and_skill("attack_eva_crit", dummy_bases, use_bow=True)
-    wep_055 = next(txt for _, sl, txt in atk_055 if sl == "Weapon 1")
-    assert "+3% to Critical Hit Chance" in wep_055
-
-    # On 1.0.0 live patch
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
+    # Unconditional native 1.0.0 gear & rune templates (zero env vars required)
     assert _classify_topoff_slot_profile("Weapon 1", "Attuned Wand")[2] == (
         "50% increased Spell Damage"
     )
@@ -1316,7 +1274,7 @@ def test_day0_upgrades_guide_importers_and_fix_gaps_1_0(
     assert "60% increased Critical Hit Chance" in wep_10
     assert "+3% to Critical Hit Chance" not in wep_10
 
-    # fix_build_gaps skips removed Interlude/Qimah quests under 1.0
+    # fix_build_gaps unconditionally skips removed Interlude/Qimah quests in 1.0
     class _FixGapStub:
         def call(self, method: str, params: dict[str, Any] | None = None, **_: Any) -> Any:
             return {

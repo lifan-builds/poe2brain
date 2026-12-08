@@ -2355,7 +2355,7 @@ _MILESTONE_CHECKPOINTS: tuple[MilestoneCheckpoint, ...] = (
     ),
     MilestoneCheckpoint(
         stage="campaign",
-        sub_stage="Acts 3-4 & Late Campaign (0.5.5: Interludes; 1.0.0: Acts 5-6 -> Endgame Entry)",
+        sub_stage="Acts 3-6 (Mid/Late Campaign -> Endgame Entry)",
         area_level_range="33-64",
         character_level_range="33-65",
         elemental_res_target=(
@@ -2367,8 +2367,7 @@ _MILESTONE_CHECKPOINTS: tuple[MilestoneCheckpoint, ...] = (
         phys_max_hit_target="2,500-3,800",
         ele_max_hit_target="5,500-8,500",
         spirit_target=(
-            "100 Spirit (Act 1 +30, Act 3 Ignagduk +30, +40 Late Campaign "
-            "[0.5.5: Interlude 3 Lythara; 1.0.0: Acts 5-6, Interludes removed])"
+            "100 Spirit (Act 1 King in the Mists +30, Act 3 Ignagduk +30, +40 Acts 5-6)"
         ),
         mitigation_targets=[
             "40%+ Evasion OR 35%+ Armour OR 25%+ Block / Deflection",
@@ -2377,7 +2376,7 @@ _MILESTONE_CHECKPOINTS: tuple[MilestoneCheckpoint, ...] = (
         movement_speed_target="20%-25% on Boots",
         single_target_dps_target="10,000-30,000 DPS",
         key_priorities=[
-            "Collect all 29 permanent campaign bonuses (`poe2 wiki quests`): "
+            "Collect all permanent campaign bonuses (`poe2 wiki quests`): "
             "+100 Spirit, +24 Weapon Set Passive Points, +10% Cold/Lightning/Fire.",
             "Unlock 4-link (Greater Jeweller's Orb) on main clear/boss skill.",
         ],
@@ -2418,8 +2417,8 @@ _MILESTONE_CHECKPOINTS: tuple[MilestoneCheckpoint, ...] = (
         area_level_range="79-82",
         character_level_range="85-95",
         elemental_res_target=(
-            "75%+ Elemental with +15% Overcap (90% uncapped vs Elemental Weakness/Exposure) "
-            "or 78%+ Max Res"
+            "75%+ Elemental with +30% Overcap (105% uncapped vs -30% Exposure / Elemental "
+            "Weakness) or 78%+ Max Res"
         ),
         chaos_res_target=">= 50% (75% ideal; Chaos Inoculation = immune)",
         life_target="2,800-3,500+ Life",
@@ -2430,7 +2429,8 @@ _MILESTONE_CHECKPOINTS: tuple[MilestoneCheckpoint, ...] = (
         mitigation_targets=[
             "Evasion/Deflection: 65%+ Evade + 40%+ Deflection (40% hit reduction, cap 95%)",
             "Armour: 15,000+ Armour + 'Armour applies to Elemental' (PoE2 ArmourRatio=10)",
-            "50% Block cap (if Shield/Buckler) + Bleed/Freeze/Stun Charm coverage",
+            "50% Block cap (Tower/Crest Shield, Targe, or Buckler) + up to 6 Charm slots "
+            "(Bleed/Freeze/Stun coverage)",
             "Use `poe2 wiki regex --domain waystone --avoid-hazards` to filter brick mods",
         ],
         movement_speed_target="30%-35% on Boots",
@@ -2447,7 +2447,9 @@ _MILESTONE_CHECKPOINTS: tuple[MilestoneCheckpoint, ...] = (
         sub_stage="T4 Pinnacle Bosses (Arbiter, Xesht, King, Olroth, Zarokh, Trialmaster)",
         area_level_range="82+",
         character_level_range="90-100",
-        elemental_res_target="75%+ Elemental (+20% Overcap or 80%+ Max Elemental Res)",
+        elemental_res_target=(
+            "75%+ Elemental (+30% Overcap vs -30% Exposure or 80%+ Max Elemental Res)"
+        ),
         chaos_res_target="75% Chaos Resistance (or Chaos Inoculation)",
         life_target="3,200-4,500+ Life (with strong mitigation/leech)",
         es_target="8,000-12,000+ ES (CI/ES)",
@@ -2456,7 +2458,8 @@ _MILESTONE_CHECKPOINTS: tuple[MilestoneCheckpoint, ...] = (
         spirit_target="150-220+ Spirit",
         mitigation_targets=[
             "Crit-damage reduction or 65%+ Evasion + 50%+ Deflection / 50% Block / 20k+ Armour",
-            "Sekhema Zarokh: 75% Honour Resistance + 18-slot Relic Altar (`poe2 wiki relic`)",
+            "Sekhema Zarokh: 75% Honour Resistance + 18-slot Relic Altar (`poe2 wiki relic`; "
+            "Ward damage causes Honour loss in 1.0.0)",
             "Sustained recovery (Life/ES Leech, Recoup, or high Regen/Recharge) "
             "for multi-phase fights",
         ],
@@ -2465,7 +2468,7 @@ _MILESTONE_CHECKPOINTS: tuple[MilestoneCheckpoint, ...] = (
         ),
         single_target_dps_target="1,500,000-5,000,000+ DPS (10M+ for instant phase skips)",
         key_priorities=[
-            "Verify build against `poe2 pob audit --overcap 15` and `poe2 pob hc-audit` "
+            "Verify build against `poe2 pob audit --overcap 30` and `poe2 pob hc-audit` "
             "before spending Crisis Fragments / Breachstones.",
             "Lv 20-21 (+20% Quality) main skill gems and endgame Lineage Supports "
             "where applicable.",

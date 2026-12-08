@@ -317,7 +317,7 @@ def get_mod_catalog(db: GamedataDB | None = None) -> ModCatalog:
         )
         by_slug.setdefault(rec.base_group_slug, []).append(rec)
 
-    # Inject curated PoE2 0.5.5 Expedition Remnant & Logbook modifier catalog.
+    # Inject curated PoE2 1.0.0 Expedition Remnant & Logbook modifier catalog.
     exp_rows: list[ModTierRow] = []
     for mod_type, affix_side, stat_text in EXPEDITION_MOD_POOL:
         lo_s, hi_s = _render_roll_endpoints(stat_text)

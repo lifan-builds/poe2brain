@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Phase-0 PoE2 1.0 ("Conquerors of Wraeclast") core plumbing & 0.5.5 compatibility tests."""
+"""PoE2 1.0.0 ("Conquerors of Wraeclast") native cutover & core plumbing tests."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ from poe2brain.filters.coop import (
     _infer_class_armour_tags,
     _infer_class_weapon_and_offhand_defaults,
 )
-from poe2brain.filters.grammar import FilterGamedataIndex, get_filter_gamedata_index
+from poe2brain.filters.grammar import get_filter_gamedata_index
 from poe2brain.filters.neversink import _heal_single_class
 from poe2brain.filters.simulator import _DEFAULT_CLASS_DIMENSIONS
 from poe2brain.filters.validator import FilterValidator
@@ -92,48 +92,64 @@ class _SyntheticLever:
 def test_clean_patch_version_and_live_patch_override(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    from poe2brain.config import DEFAULT_LEAGUE, normalize_league_name
+
+    assert DEFAULT_LEAGUE == "Conquerors of Wraeclast"
+    assert normalize_league_name("瓦尔克拉斯征服者") == "Conquerors of Wraeclast"
+    assert normalize_league_name("专家 瓦尔克拉斯征服者") == "HC Conquerors of Wraeclast"
+    assert normalize_league_name("hc") == "HC Conquerors of Wraeclast"
+    assert normalize_league_name("独狼") == "SSF Conquerors of Wraeclast"
+    assert normalize_league_name("专家独狼") == "HC SSF Conquerors of Wraeclast"
+
     assert updater._clean_patch_version("latest") is None
     assert updater._clean_patch_version("  ") is None
     assert updater._clean_patch_version("v1.0.0") == "1.0.0"
-    assert updater._clean_patch_version("0.5.5") == "0.5.5"
+    assert updater._clean_patch_version("1.1.0") == "1.1.0"
 
     monkeypatch.setattr(updater, "get_update_check_cache_path", lambda: tmp_path / "cache.json")
+    monkeypatch.setenv("POE2BRAIN_PATCH", "1.0.0")
     monkeypatch.delenv("POE2BRAIN_LIVE_PATCH", raising=False)
     base_status = updater.get_update_status(cached_only=True)
     assert base_status.patch_outdated is False
-    assert updater.is_effective_patch_at_least((1, 0, 0), cached_only=True) is False
-
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
-    override_status = updater.get_update_status(cached_only=True)
-    assert override_status.live_poe2_patch == "1.0.0"
-    assert override_status.patch_outdated is True
-    assert updater.resolve_effective_live_patch(cached_only=True) == "1.0.0"
     assert updater.is_effective_patch_at_least((1, 0, 0), cached_only=True) is True
+
+    # Live patch matching local 1.0.0 must NOT emit false patch_outdated
+    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
+    same_status = updater.get_update_status(cached_only=True)
+    assert same_status.live_poe2_patch == "1.0.0"
+    assert same_status.patch_outdated is False
+
+    # Future live patch (> 1.0.0) MUST trigger patch_outdated
+    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.1.0")
+    override_status = updater.get_update_status(cached_only=True)
+    assert override_status.live_poe2_patch == "1.1.0"
+    assert override_status.patch_outdated is True
+    assert updater.resolve_effective_live_patch(cached_only=True) == "1.1.0"
+    assert updater.is_effective_patch_at_least((1, 1, 0), cached_only=True) is True
 
 
 def test_pob2_tree_lag_notice_gates_on_patch_and_tree_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    status_05 = UpdateStatus(
+    status_10 = UpdateStatus(
         installed_version="1.0.0",
-        local_poe2_patch="0.5.5",
-        live_poe2_patch="0.5.5",
+        local_poe2_patch="1.0.0",
+        live_poe2_patch="1.0.0",
         patch_outdated=False,
         upgrade_command="poe2 update",
         mcp_reload_hint="Restart MCP server.",
     )
+    monkeypatch.setenv("POE2BRAIN_PATCH", "1.0.0")
     monkeypatch.delenv("POE2BRAIN_LIVE_PATCH", raising=False)
-    monkeypatch.setattr(setup_tools, "get_update_status", lambda **_kw: status_05)
+    monkeypatch.setattr(setup_tools, "get_update_status", lambda **_kw: status_10)
     monkeypatch.setattr(mcp_common, "_detect_local_pob2_tree_version", lambda: "0_5")
-    assert all(n["code"] != "pob2_tree_lag" for n in mcp_common.collect_runtime_notices())
-
-    # 1.0 live patch + 0_5 local tree -> pob2_tree_lag fires
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
     notices = mcp_common.collect_runtime_notices()
+    assert all(n["code"] != "patch_outdated" for n in notices)
     lag = [n for n in notices if n["code"] == "pob2_tree_lag"]
     assert len(lag) == 1
     assert "0_5" in lag[0]["message"]
     assert "1.0.0" in lag[0]["message"]
+    assert "Lua 1.0 overlay" in lag[0]["message"]
 
     # Once TreeData/1_0 lands, notice disappears automatically
     monkeypatch.setattr(mcp_common, "_detect_local_pob2_tree_version", lambda: "1_0")
@@ -258,19 +274,13 @@ def test_crafting_mechanics_1_0_fracture_and_alloy_omen_parsing(
     assert breach_rule_10.adds_fractured is True
     assert forced_mod_is_fractured(breach_rule_10, "+20% to Maximum Quality") is True
 
-    # Quality cap (40% -> 50%) and Sanctification roll range (80-120% -> 78-122%)
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "0.5.5")
-    assert max_item_quality_cap() == 40
-    assert sanctification_roll_range() == (0.80, 1.20)
-    assert forced_mod_is_fractured(None, "+20% to Maximum Quality") is False
-    assert forced_mod_is_fractured(None, "+1 Prefix Modifier allowed") is False
-
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
+    # Unconditional PoE2 1.0.0 quality cap (50%), Sanctification (78-122%), and Fractured mods
     assert max_item_quality_cap() == 50
     assert sanctification_roll_range() == (0.78, 1.22)
     assert forced_mod_is_fractured(None, "+20% to Maximum Quality") is True
     assert forced_mod_is_fractured(None, "+1 Prefix Modifier allowed") is True
     assert forced_mod_is_fractured(None, "+1 Suffix Modifier allowed") is True
+    assert forced_mod_is_fractured(None, "+100 to maximum Life") is False
 
     for alloy_desc in (
         "While this item is active in your inventory your next "
@@ -342,14 +352,8 @@ def test_fracturing_orb_pool_and_hypergraph_respect_1_0_desecrated_exclusion(
             ],
         )
 
-        # 0.5.5 default: 3 normal + 1 Desecrated IS fracturable at 1/4 = 25%
-        monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "0.5.5")
-        assert fracture_excludes_desecrated(None) is False
-        ev_05 = eng.evaluate_action(state_3n_1d, {prefixes[0].mod_id}, "Fracturing Orb")
-        assert ev_05.hit_probability == pytest.approx(0.25)
-
-        # 1.0.0: 3 normal + 1 Desecrated is blocked; 4 normal + 1 Desecrated has 1/4 odds (not 1/5)
-        monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
+        # Unconditional PoE2 1.0.0: 3 normal + 1 Desecrated is blocked;
+        # 4 normal + 1 Desecrated has 1/4 odds (not 1/5)
         assert fracture_excludes_desecrated(None) is True
         ev_10_blocked = eng.evaluate_action(state_3n_1d, {prefixes[0].mod_id}, "Fracturing Orb")
         assert ev_10_blocked.hit_probability == 0.0
@@ -438,17 +442,8 @@ def test_fracturing_orb_pool_and_hypergraph_respect_1_0_desecrated_exclusion(
         st_4n_1d_desec_only_hit = (2, 0b01, 0, 3, 2, 3, 0, False, 0, False)
         st_4n_1d_two_hits_one_desec = (2, 0b11, 0, 3, 2, 3, 0, False, 0, False)
 
-        # 0.5.5: 4 total mods with junk desec works at 0.25/0.75
-        monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "0.5.5")
-        res_05 = solver._expand_action(st_3n_1d, frac_act)
-        assert res_05 is not None
-        outcomes_05, _, col_05 = res_05
-        assert sum(p for _, p in outcomes_05) == pytest.approx(1.0)
-        assert col_05 == pytest.approx(0.75)
-
-        # 1.0.0: 3n+1d rejected; 4n+1d gives 0.25 hit / 0.75 miss; desec-only hit rejected;
-        # 2 hits (1 normal + 1 desec) gives 0.25 total lock / 0.75 miss summing to 1.0
-        monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
+        # Unconditional PoE2 1.0.0: 3n+1d rejected; 4n+1d gives 0.25 hit / 0.75 miss;
+        # desec-only hit rejected; 2 hits (1 normal + 1 desec) gives 0.25 lock / 0.75 miss
         assert solver._expand_action(st_3n_1d, frac_act) is None
         res_4n = solver._expand_action(st_4n_1d, frac_act)
         assert res_4n is not None
@@ -516,20 +511,13 @@ def test_trade_item_parser_and_link_builder_1_0_plumbing(
     assert "Parry" in targe_item.granted_skills
     assert targe_item.unrecognized_mods == []
 
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "0.5.5")
+    # Unconditional PoE2 1.0.0 base rename & trade link warnings
     bladed_item = parse_clipboard_item(
         "Item Class: Spears\nRarity: Normal\nBladed Spear\n--------\nItem Level: 80\n",
         bundle=bundle,
     )
     assert bladed_item.stale_base_warnings == []
-    res_05 = build_trade_link(preset="triple_flat_quiver", live=False)
-    assert not any("1.0.0" in w for w in res_05.warnings)
-    gloves_05 = build_trade_link(
-        category="gloves", stats=["Critical Damage Bonus >= 20"], live=False
-    )
-    assert not any("1.0.0" in w for w in gloves_05.warnings)
 
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
     sword_spear_item = parse_clipboard_item(
         "Item Class: Spears\nRarity: Normal\nSword Spear\n--------\nItem Level: 80\n",
         bundle=bundle,
@@ -577,16 +565,10 @@ def test_trade_farming_and_forgemasters_bench_1_0_updates(
                 "entry_tickets": [],
             }
 
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "0.5.5")
-    rep_05 = recommend_farming_strategies(_StubEcon())  # type: ignore[arg-type]
-    boss_05 = next(s for s in rep_05["strategies"] if s["id"] == "boss_rush_vaaltemple")
-    assert any(
-        "Stack Waystone Drop Chance on Citadel maps" in st for st in boss_05["execution_steps"]
-    )
-
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
+    # Unconditional PoE2 1.0.0 farming rules (no 0.5.5 branch)
     rep_10 = recommend_farming_strategies(_StubEcon())  # type: ignore[arg-type]
     by_id = {s["id"]: s for s in rep_10["strategies"]}
+    assert "Forbidden Rites" not in by_id["ritual_wildwood"]["name"]
     boss_steps = " ".join(by_id["boss_rush_vaaltemple"]["execution_steps"])
     assert "NO LONGER scale Boss Fragments" in boss_steps
     assert "Amanamu's Void" in boss_steps
@@ -604,20 +586,25 @@ def test_trade_farming_and_forgemasters_bench_1_0_updates(
     assert "Forgemaster's Bench" in del_steps
     assert "Reforging Bench" not in del_steps
 
+    sek_steps = " ".join(by_id["sekhema_trials"]["execution_steps"])
+    assert "Ward" in sek_steps and "Honour" in sek_steps
+
     rules_blob = " ".join(rep_10["global_rules"])
     assert "Forgemaster's Bench" in rules_blob
     assert "6 Failable Maps" in rules_blob
 
 
 def test_filters_and_regex_presets_1_0_plumbing(tmp_path: Path) -> None:
-    assert "Traps" in WEAPON_FILTER_CLASSES
+    from poe2brain.filters.neversink import heal_filter_text
+
+    assert {"Traps", "One Hand Swords", "Two Hand Swords", "Daggers"}.issubset(
+        WEAPON_FILTER_CLASSES
+    )
     assert {"Tower Shields", "Crest Shields", "Targes"}.issubset(
         _ALL_OFFHAND_FILTER_CLASSES
     )
-    # 0.5.5 DB keeps OFFHAND_FILTER_CLASSES restricted to live 0.5.5 valid classes
-    assert "Shields" in OFFHAND_FILTER_CLASSES
-    assert "Crest Shields" not in OFFHAND_FILTER_CLASSES
-    assert "Targes" not in OFFHAND_FILTER_CLASSES
+    assert {"Tower Shields", "Crest Shields", "Targes"}.issubset(OFFHAND_FILTER_CLASSES)
+    assert "Shields" not in OFFHAND_FILTER_CLASSES
     assert _infer_class_weapon_and_offhand_defaults("Duelist Master-at-Arms")[0] == [
         "One Hand Swords",
         "Two Hand Swords",
@@ -629,53 +616,23 @@ def test_filters_and_regex_presets_1_0_plumbing(tmp_path: Path) -> None:
     for cls in ("Tower Shields", "Crest Shields", "Targes", "Round Shields", "Traps"):
         assert cls in _DEFAULT_CLASS_DIMENSIONS
 
-    # On 0.5.5 DB, shield subclasses safely fall back to "Shields" while Traps stays "Traps"
-    idx_05 = get_filter_gamedata_index()
-    internal_ci = {k.lower(): v for k, v in idx_05.internal_only_class_ids.items()}
-    valid_ci = {fc.lower(): fc for fc in idx_05.valid_filter_classes}
-    for raw_shield in (
-        "Targe",
-        "Targes",
-        "Round Shield",
-        "Round Shields",
+    # Active 1.0 filter index natively includes Tower Shields / Crest Shields / Targes / Traps
+    idx_live = get_filter_gamedata_index()
+    assert {
         "Tower Shields",
         "Crest Shields",
-    ):
-        healed_05, _ = _heal_single_class(
-            raw_shield, is_exact=True, index=idx_05, internal_ci=internal_ci, valid_fc_ci=valid_ci
-        )
-        assert healed_05 == "Shields"
-    healed_trap_05, _ = _heal_single_class(
-        "TrapTool", is_exact=True, index=idx_05, internal_ci=internal_ci, valid_fc_ci=valid_ci
-    )
-    assert healed_trap_05 == "Traps"
-
-    # Validator gives actionable hint when 1.0 Targes class is validated on 0.5.5 DB
-    val_05 = FilterValidator(index=idx_05).validate_text('Show\n\tClass == "Targes"\n')
-    assert val_05.valid is False
-    assert any("Shields" in (d.suggestion or "") for d in val_05.diagnostics)
-
-    # On 1.0 DB where Tower/Crest/Targes exist, aliases heal to exact official 1.0 classes
-    idx_10 = FilterGamedataIndex(
-        patch="1.0.0",
-        sqlite_to_filter_class={},
-        valid_filter_classes=frozenset(
-            {"Tower Shields", "Crest Shields", "Targes", "Traps"}
-        ),
-        internal_only_class_ids={"TrapTool": "Traps", "Targe": "Targes"},
-        basetype_to_classes={},
-        basetype_drop_levels={},
-        live_poe2_basetypes=frozenset(),
-        dormant_or_removed_basetypes=frozenset(),
-        uniques_by_basetype={},
-    )
-    valid_10_ci = {fc.lower(): fc for fc in idx_10.valid_filter_classes}
-    healed_exact, fix_exact = _heal_single_class(
         "Targes",
-        is_exact=True,
-        index=idx_10,
-        internal_ci={"traptool": "Traps"},
-        valid_fc_ci=valid_10_ci,
+        "Traps",
+        "One Hand Swords",
+        "Two Hand Swords",
+        "Daggers",
+    }.issubset(idx_live.valid_filter_classes)
+    assert "Shields" not in idx_live.valid_filter_classes
+    internal_ci = {k.lower(): v for k, v in idx_live.internal_only_class_ids.items()}
+    valid_ci = {fc.lower(): fc for fc in idx_live.valid_filter_classes}
+
+    healed_exact, fix_exact = _heal_single_class(
+        "Targes", is_exact=True, index=idx_live, internal_ci=internal_ci, valid_fc_ci=valid_ci
     )
     assert healed_exact == "Targes" and fix_exact is None
     for raw, expected in (
@@ -684,21 +641,36 @@ def test_filters_and_regex_presets_1_0_plumbing(tmp_path: Path) -> None:
         ("Round Shields", "Targes"),
         ("Tower Shield", "Tower Shields"),
         ("Crest Shield", "Crest Shields"),
+        ("TrapTool", "Traps"),
         ("trap", "Traps"),
     ):
         healed, _ = _heal_single_class(
-            raw,
-            is_exact=True,
-            index=idx_10,
-            internal_ci={"traptool": "Traps", "targe": "Targes"},
-            valid_fc_ci=valid_10_ci,
+            raw, is_exact=True, index=idx_live, internal_ci=internal_ci, valid_fc_ci=valid_ci
         )
         assert healed == expected
 
-    # Validator hints official "Targes" if stale "Round Shields" is used on a 1.0 DB
-    val_10 = FilterValidator(index=idx_10).validate_text('Show\n\tClass == "Round Shields"\n')
-    assert val_10.valid is False
-    assert any("Targes" in (d.suggestion or "") for d in val_10.diagnostics)
+    # Healing pre-1.0 Class == "Shields" expands cleanly into all 3 official 1.0 shield classes
+    heal_rep = heal_filter_text('Show\n\tClass == "Shields"\n', index=idx_live)
+    assert heal_rep.valid is True
+    assert heal_rep.validation.valid is True
+    assert '"Tower Shields"' in heal_rep.healed_text
+    assert '"Crest Shields"' in heal_rep.healed_text
+    assert '"Targes"' in heal_rep.healed_text
+
+    # Validator gives actionable 1.0 hints for stale "Shields" and "Round Shields"
+    val_shields = FilterValidator(index=idx_live).validate_text('Show\n\tClass == "Shields"\n')
+    assert val_shields.valid is False
+    assert any("Tower Shields" in (d.suggestion or "") for d in val_shields.diagnostics)
+
+    val_round = FilterValidator(index=idx_live).validate_text('Show\n\tClass == "Round Shields"\n')
+    assert val_round.valid is False
+    assert any("Targes" in (d.suggestion or "") for d in val_round.diagnostics)
+
+    # Validating official 1.0 classes succeeds with 0 errors
+    val_10_ok = FilterValidator(index=idx_live).validate_text(
+        'Show\n\tClass == "Tower Shields" "Crest Shields" "Targes" "Traps"\n'
+    )
+    assert val_10_ok.valid is True
 
     # Synthetic 1.0 SQLite DB automatically activates patch_1_0_item_classes from item_classes.json
     db_10_flt = tmp_path / "poe2_filter_1_0.sqlite"
@@ -807,34 +779,57 @@ def test_pob_charm_slots_classes_and_shield_fallback(tmp_path: Path) -> None:
 def test_cli_and_fast_paths_honor_live_patch_override_and_pob2_tree_lag(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # 1. Typer CLI _attach_cli_runtime_notices emits pob2_tree_lag even when mcp.common is unloaded
+    # 1. Local 1.0.0 SQLite + 0_5 tree emits pob2_tree_lag WITHOUT false patch_outdated
     monkeypatch.delitem(sys.modules, "poe2brain.mcp.common", raising=False)
+    monkeypatch.setenv("POE2BRAIN_PATCH", "1.0.0")
+    monkeypatch.delenv("POE2BRAIN_LIVE_PATCH", raising=False)
     monkeypatch.setattr(updater, "get_update_check_cache_path", lambda: tmp_path / "cache.json")
     monkeypatch.setattr(updater, "detect_local_pob2_tree_version", lambda: "0_5")
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
+    attached_10 = cli_common._attach_cli_runtime_notices({"ok": True})
+    codes_10 = {n["code"] for n in attached_10.get("_runtime_notices", ())}
+    assert "patch_outdated" not in codes_10
+    assert "pob2_tree_lag" in codes_10
+
+    # Future live patch override (> 1.0.0) triggers both patch_outdated and pob2_tree_lag
+    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.1.0")
     attached = cli_common._attach_cli_runtime_notices({"ok": True})
     codes = {n["code"] for n in attached.get("_runtime_notices", ())}
     assert "patch_outdated" in codes
     assert "pob2_tree_lag" in codes
 
-    # Unset override -> silent on 0.5.5
+    # Once TreeData/1_0 ships and live patch == 1.0.0, neither fires
     monkeypatch.delenv("POE2BRAIN_LIVE_PATCH", raising=False)
-    attached_05 = cli_common._attach_cli_runtime_notices({"ok": True})
-    codes_05 = {n["code"] for n in attached_05.get("_runtime_notices", ())}
-    assert "patch_outdated" not in codes_05
-    assert "pob2_tree_lag" not in codes_05
+    monkeypatch.setattr(updater, "detect_local_pob2_tree_version", lambda: "1_0")
+    attached_clean = cli_common._attach_cli_runtime_notices({"ok": True})
+    codes_clean = {n["code"] for n in attached_clean.get("_runtime_notices", ())}
+    assert "patch_outdated" not in codes_clean
+    assert "pob2_tree_lag" not in codes_clean
 
-    # 2. Fast stdlib CLI paths (_fast_common & _fast_craft) honor POE2BRAIN_LIVE_PATCH
+    # 2. Fast stdlib CLI paths (_fast_common & _fast_craft) stay pure-stdlib on 1.0.0 + 0_5 tree,
+    #    and fall back to Typer on future patch_outdated (1.1.0)
     monkeypatch.setattr(_fast_common, "_fast_cache_dir", lambda: str(tmp_path))
     monkeypatch.setattr(_fast_craft, "_fast_cache_dir", lambda: str(tmp_path))
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
+    monkeypatch.setattr(_fast_common, "_fast_local_pob2_tree_version", lambda: "0_5")
+    monkeypatch.setattr(_fast_craft, "_fast_local_pob2_tree_version", lambda: "0_5")
+    (tmp_path / "realm").write_text("international\n", encoding="utf-8")
+
+    fast_10_common = _fast_common._fast_attach_runtime_notices({"ok": True})
+    assert fast_10_common is not None
+    assert [n["code"] for n in fast_10_common["_runtime_notices"]] == ["pob2_tree_lag"]
+    assert "Lua 1.0 overlay" in fast_10_common["_runtime_notices"][0]["message"]
+
+    fast_10_craft = _fast_craft._fast_attach_runtime_notices({"ok": True})
+    assert fast_10_craft is not None
+    assert [n["code"] for n in fast_10_craft["_runtime_notices"]] == ["pob2_tree_lag"]
+
+    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.1.0")
     assert _fast_common._fast_attach_runtime_notices({"ok": True}) is None
     assert _fast_craft._fast_attach_runtime_notices({"ok": True}) is None
 
     monkeypatch.setenv("POE2BRAIN_NO_UPDATE_CHECK", "1")
     fast_upd = _fast_common._fast_build_update_status_dict()
     assert fast_upd is not None
-    assert fast_upd["live_poe2_patch"] == "1.0.0"
+    assert fast_upd["live_poe2_patch"] == "1.1.0"
     assert fast_upd["patch_outdated"] is True
     assert fast_upd["should_notify"] is True
 

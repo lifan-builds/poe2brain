@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH
-from poe2brain.setup.updater import is_effective_patch_at_least
 
 if TYPE_CHECKING:
     from poe2brain.models.builds import BuildStats
@@ -88,12 +87,15 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
         iir_guidance="0%–50% IIR is fine — never sacrifice clear speed or resists on Day 1",
         creator_archetype="Day-1 speed-progression standard (Fubgun / Zizaran / 某雷)",
         execution_steps=(
-            "Skip slow full-clear mechanics in low tiers; blitz Fortress Towers, Gateways, "
-            "and Enigma Chambers for Atlas Passive Points.",
+            "Skip slow full-clear mechanics in low tiers; blitz Fortress Icon maps "
+            "and Atlas quest objectives to allocate the recreated 75-point Core Atlas "
+            "Tree (old Arbiter fortress auto-complete was removed in 1.0.0).",
             "Target Powerful Map Bosses on the Atlas to guarantee +1 tier Waystone sustain "
             "straight to T15.",
-            "Defeat the Quest Arbiter of Divinity early to auto-complete Fortress sections "
-            "and unlock passive clusters fast.",
+            "Clear League Pinnacle Bosses for 3 Atlas Passive Points each (was 6; "
+            "Expedition unaffected) and watch the 6 single-try Failable Maps "
+            "(The Jade Isles, Sacred Reservoir, Derelict Mansion, Sealed Vault, "
+            "The Patriarch Halls, The Matriarch Halls).",
             "Liquidate early-league excess Tablets, high-tier Waystones, and Boss Fragments "
             "while early demand peaks.",
         ),
@@ -155,8 +157,8 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
     ),
     _FarmingLoopSpec(
         id="ritual_wildwood",
-        name="Forbidden Rites Ritual + Sacred Blooms & Viridian Wildwood",
-        zh_name="禁忌秘仪祭坛 + 圣花/翠绿荒林妖精（预兆大奖流）",
+        name="Ritual + Sacred Blooms & Viridian Wildwood",
+        zh_name="祭坛 + 圣花/翠绿荒林妖精（预兆大奖流）",
         category="mapping",
         stages=("early", "mid", "endgame"),
         market_categories=("ritual",),
@@ -188,7 +190,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "100%–125% Player IIR multiplies with Wild Wisps + Area Rarity "
             "for massive currency/unique upgrades"
         ),
-        creator_archetype="Forbidden Rites jackpot loop (poeguy007 / Operator Otter)",
+        creator_archetype="Conquerors of Wraeclast jackpot loop (poeguy007 / Operator Otter)",
         execution_steps=(
             "Apply Sacred Blooms to Atlas clusters and pair them with Ritual Tablets in the "
             "Map Device to multiply Viridian Wildwood Wisp yield.",
@@ -197,6 +199,9 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "In Ritual maps, clear the Map Boss altar first so the boss cascades into "
             "subsequent Rituals for maximum Tribute.",
             "Defer top-value live Omens and Sacred Blooms surfaced by the live economy feed.",
+            "PoE2 1.0.0 note: Omen of Chaotic Rarity/Quantity/Monsters/Effectiveness "
+            "are no longer obtainable from Ritual — focus deferrals on live crafting "
+            "and endgame Omens.",
         ),
         recommended_commands=(
             "poe2 wiki regex --preset ritual_nameless --min-uses 10",
@@ -290,6 +295,8 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "Time-Lost Jewels and Royal/Arcanist chests.",
             "Scale to >=120% increased Quantity of Relics dropped by Monsters so Zarokh "
             "drops double Unique Relics.",
+            "PoE2 1.0.0 warning: Damage dealt to Ward now causes Honour loss in the "
+            "Trial of the Sekhemas.",
         ),
         recommended_commands=(
             "poe2 wiki regex --preset sekhema_starter",
@@ -373,9 +380,11 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
         creator_archetype="Low-input steady density farmer (TranePanos / StonerMJW)",
         execution_steps=(
             "Run Delirium Tablets on linear layouts to push Delirium reward tiers quickly.",
-            "Check 3-to-1 Reforging Bench Liquid Emotion upgrades (`poe2 econ arbitrage`) "
+            "Check 3-to-1 Forgemaster's Bench Liquid Emotion upgrades (`poe2 econ arbitrage`) "
             "before selling raw emotions on Alva.",
             "Sell Simulacrums in bulk early or farm Kosis/Omniphobia once wave DPS is online.",
+            "PoE2 1.0.0 note: Simulacrum Splinters now drop live during Delirium "
+            "encounters rather than waiting until encounter end.",
         ),
         recommended_commands=(
             "poe2 econ arbitrage --budget 5d --gold 50000",
@@ -420,9 +429,14 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
         execution_steps=(
             "Sprint straight to the Map Boss / Vaal Beacon on short layouts; ignore "
             "low-value straggler packs.",
-            "Stack Waystone Drop Chance on Citadel maps to multiply Crisis Fragment drops "
-            "and liquidate sets while Pinnacle demand is peaking.",
+            "Roll Waystone Drop Chance on the Waystone itself to scale Citadel Crisis "
+            "Fragments and Origin Cradle/Spark — in PoE2 1.0.0, 'increased Waystones "
+            "found in Area' Tablet modifiers NO LONGER scale Boss Fragments "
+            "(https://pathofexile2.com/community/post/683).",
             "Target Fate of the Vaal Temple runs for top live Incursion/Vaal currencies.",
+            "PoE2 1.0.0 Abyss note: Amanamu's Void Omens are now chance-based "
+            "(was 100%) and all Abyssal Omens scale with item quantity at lower base "
+            "drop rate.",
         ),
         recommended_commands=(
             "poe2 wiki regex --domain waystone --min-waystone-drop 140",
@@ -489,7 +503,6 @@ def recommend_farming_strategies(
     force_refresh: bool = False,
 ) -> dict[str, Any]:
     """Rank PoE2 league-start & Atlas farming loops dynamically from live economy & PoB2."""
-    is_1_0 = is_effective_patch_at_least((1, 0, 0), cached_only=True)
     rates = econ.get_reference_rates(league, force_refresh=force_refresh)
     div_ex = max(1.0, float(rates.divine_exalted or 450.0))
 
@@ -723,58 +736,6 @@ def recommend_farming_strategies(
         exec_steps = list(spec.execution_steps)
         tablet_setup = spec.tablet_setup
         waystone_plan = spec.waystone_tier_plan
-        if is_1_0:
-            if spec.id == "fortress_atlas_rush":
-                exec_steps = [
-                    (
-                        "Skip slow full-clear mechanics in low tiers; blitz Fortress Icon maps "
-                        "and Atlas quest objectives to allocate the recreated 75-point Core Atlas "
-                        "Tree (old Arbiter fortress auto-complete was removed in 1.0.0)."
-                    ),
-                    exec_steps[1],
-                    (
-                        "Clear League Pinnacle Bosses for 3 Atlas Passive Points each (was 6; "
-                        "Expedition unaffected) and watch the 6 single-try Failable Maps "
-                        "(The Jade Isles, Sacred Reservoir, Derelict Mansion, Sealed Vault, "
-                        "The Patriarch Halls, The Matriarch Halls)."
-                    ),
-                    exec_steps[3],
-                ]
-            elif spec.id == "ritual_wildwood":
-                exec_steps.append(
-                    "PoE2 1.0.0 note: Omen of Chaotic Rarity/Quantity/Monsters/Effectiveness "
-                    "are no longer obtainable from Ritual — focus deferrals on live crafting "
-                    "and endgame Omens."
-                )
-            elif spec.id == "delirium_simulacrum":
-                exec_steps = [
-                    s.replace("Reforging Bench", "Forgemaster's Bench") for s in exec_steps
-                ]
-                exec_steps.append(
-                    "PoE2 1.0.0 note: Simulacrum Splinters now drop live during Delirium "
-                    "encounters rather than waiting until encounter end."
-                )
-            elif spec.id == "boss_rush_vaaltemple":
-                exec_steps = [
-                    exec_steps[0],
-                    (
-                        "Roll Waystone Drop Chance on the Waystone itself to scale Citadel Crisis "
-                        "Fragments and Origin Cradle/Spark — in PoE2 1.0.0, 'increased Waystones "
-                        "found in Area' Tablet modifiers NO LONGER scale Boss Fragments "
-                        "(https://pathofexile2.com/community/post/683)."
-                    ),
-                    exec_steps[2],
-                    (
-                        "PoE2 1.0.0 Abyss note: Amanamu's Void Omens are now chance-based "
-                        "(was 100%) and all Abyssal Omens scale with item quantity at lower base "
-                        "drop rate."
-                    ),
-                ]
-            elif spec.id == "sekhema_trials":
-                exec_steps.append(
-                    "PoE2 1.0.0 warning: Damage dealt to Ward now causes Honour loss in the "
-                    "Trial of the Sekhemas."
-                )
         ranked.append(
             {
                 "id": spec.id,
@@ -838,26 +799,21 @@ def recommend_farming_strategies(
             "In PoE2, Precursor Tablets plug directly into the Map Device "
             "(not Lost Towers); Ritual Tablets scale Wildwood Wisps on Sacred Blooms."
         ),
+        (
+            "PoE2 1.0.0 Endgame: Core Atlas Tree is 75 points (old Arbiter auto-complete "
+            "removed); League Pinnacle Bosses award 3 Atlas points (was 6; Expedition "
+            "unaffected); 6 Failable Maps cannot be retried on death (The Jade Isles, "
+            "Sacred Reservoir, Derelict Mansion, Sealed Vault, The Patriarch Halls, "
+            "The Matriarch Halls)."
+        ),
+        (
+            "PoE2 1.0.0 Tablet & League rules: Crisis Fragments and Origin Cradle/Spark "
+            "scale ONLY with Waystone Drop Chance on Waystones (NOT Tablet Waystone mods); "
+            "Amanamu's Void Omens are chance-based; Ritual Chaotic Omens were removed; "
+            "hideout 3-to-1 bench is the Forgemaster's Bench "
+            "(https://pathofexile2.com/community/post/683)."
+        ),
     ]
-    if is_1_0:
-        global_rules.extend(
-            [
-                (
-                    "PoE2 1.0.0 Endgame: Core Atlas Tree is 75 points (old Arbiter auto-complete "
-                    "removed); League Pinnacle Bosses award 3 Atlas points (was 6; Expedition "
-                    "unaffected); 6 Failable Maps cannot be retried on death (The Jade Isles, "
-                    "Sacred Reservoir, Derelict Mansion, Sealed Vault, The Patriarch Halls, "
-                    "The Matriarch Halls)."
-                ),
-                (
-                    "PoE2 1.0.0 Tablet & League rules: Crisis Fragments and Origin Cradle/Spark "
-                    "scale ONLY with Waystone Drop Chance on Waystones (NOT Tablet Waystone mods); "
-                    "Amanamu's Void Omens are chance-based; Ritual Chaotic Omens were removed; "
-                    "hideout 3-to-1 bench is the Forgemaster's Bench "
-                    "(https://pathofexile2.com/community/post/683)."
-                ),
-            ]
-        )
 
     return {
         "patch": POE2_PATCH,

@@ -43,7 +43,7 @@ General-purpose LLMs constantly hallucinate **Path of Exile 1** mechanics onto *
 
 | Problem Players & AI Agents Hit | Generic LLM / Ad-Hoc Scripts | `poe2brain` (PoE2) |
 | :--- | :--- | :--- |
-| **PoE1 vs PoE2 Mechanics** | Hallucinates 75% Block, Scouring/Alt, Bench, PoE1 bases | **SQLite + FTS5 truth**: 769 GGG popups, 57 PoE2 anti-hallucination rules, 23 Ascendancies, EN + `zh-CN`/`zh-TW` |
+| **PoE1 vs PoE2 Mechanics** | Hallucinates 75% Block, Scouring/Alt, Bench, PoE1 bases | **SQLite + FTS5 truth (PoE2 1.0.0 / Conquerors of Wraeclast)**: 769 GGG popups, 72 PoE2 1.0 anti-hallucination rules, 10 classes / 27 Ascendancies, EN + `zh-CN`/`zh-TW` |
 | **Fake PoB-Warrior Numbers** | Trusts inflated 100% Shock / flask-up tooltip DPS | **Headless LuaJIT PoB2** (`GetMiscCalculator()`) with automatic **Pinnacle DPS audits** + top-5 upgrade `bottlenecks` |
 | **Finding Hidden Builds** | Scrapes stale guides or top-1 meta mirror builds | **Daily-synced PoB2-audited build index** (GitHub Actions rolling release + SQLite cache): `--preset sleeper` ranks real DPS × move speed × rarity in `<1s` |
 | **Guessing Trade Upgrades by Eye** | Hard to tell which unfinished weapon actually adds more real DPS | Queries live Trade2 using your **PoB2 stat weights**, simulates `+20%` Quality + Runes, and ranks by true DPS/EHP gain |
@@ -155,7 +155,7 @@ flowchart TB
     CLI --> CORE["Typed Python 3.12+ Domain Core"]
     MCP --> CORE
 
-    CORE --> P1["1. Knowledge & Meta<br/>SQLite + FTS5 · 23 Ascendancies<br/>EN/ZH · 10-Domain Search Regex"]
+    CORE --> P1["1. Knowledge & Meta<br/>SQLite + FTS5 · 27 Ascendancies<br/>EN/ZH · 10-Domain Search Regex"]
     CORE --> P2["2. Headless PoB2<br/>LuaJIT RPC · Pinnacle Audit<br/>Supports · Radius Jewels · What-If"]
     CORE --> P3["3. Economy & Trade2<br/>Exalted=1.0 · PoB2 Upgrades<br/>Arbitrage · Quad-Tab Triage"]
     CORE --> P4["4. Crafting Solver<br/>Conditional Pool · MDP + MC<br/>Collateral Rescue · Profit Scan"]
@@ -166,7 +166,7 @@ flowchart TB
 <details>
 <summary><strong>Deep Dive: What's Inside Each of the Six Pillars</strong></summary>
 
-1. **Knowledge, Ascendancies & Live Ladder Meta (`poe2brain.knowledge`)** — Read-only SQLite + FTS5 index (`data/poe2.sqlite`) over **769** official GGG `KeywordPopups`, **57** PoE2 anti-hallucination rules & formulas, **1,711** gems, **443** uniques (439 live), **3,219** live PoE2 bases (catching PoE1 / retired `Expert ` base traps), **313** socketable augments, **293** crafting levers, and **882** Verisium/Kalguuran runeforge recipes, plus `MetaService` (live PoB2 passive tree **8 playable classes & 23 Ascendancies**, `Abyssal Lich` inheritance, choice notables, bilingual `zh-CN`/`zh-TW` aliases, and live SC/HC/SSF/HCSSF ladder shares).
+1. **Knowledge, Ascendancies & Live Ladder Meta (`poe2brain.knowledge`)** — Read-only SQLite + FTS5 index (`data/poe2.sqlite`) targeting **PoE2 1.0.0 (`Conquerors of Wraeclast`)** over **769** official GGG `KeywordPopups`, **72** PoE2 1.0 anti-hallucination rules & formulas, **1,711** gems, **443** uniques (439 live), **3,219** live PoE2 bases (catching PoE1 / retired `Expert ` base traps), **313** socketable augments, **293** crafting levers, and **882** Verisium/Kalguuran runeforge recipes, plus `MetaService` (**10 playable classes & 27 Ascendancies** including Duelist & Shadow, `Abyssal Lich` inheritance, choice notables, bilingual `zh-CN`/`zh-TW` aliases, and live SC/HC/SSF/HCSSF ladder shares).
 2. **Headless Path of Building 2 (`poe2brain.pob`)** — Persistent native `LuaJIT` + `PathOfBuilding-PoE2` JSON-RPC 2.0 daemon supporting multi-slot builds (`main`, `ref`, `candidate`), `eN...` / `poe.ninja` / `poe2db.tw` / `maxroll.gg` / `pobb.in` / XML / GGG `.build` JSON I/O, **sustainable Pinnacle DPS audits with automatic upgrade bottlenecks**, `explain_calc` formula provenance, `rank_support_gems`, `rank_radius_jewels`, transactional `what_if` sandboxing, `<10ms` `GetMiscCalculator()` item sweeps, and marginal `trade2` stat weights.
 3. **Live Economy, Arbitrage & Official Trade2 (`poe2brain.trade`)** — 3-tier pricing router normalized to **`Exalted Orb = 1.0`** combining `api.poe2scout.com` + `poe.ninja` exchange overviews with unauthenticated `pathofexile.com/api/trade2` (`GGGRateLimiter` + `1.0s` buffer), `ArbitrageScanner` (`--budget`/`--gold`, `profit_ex_per_10k_gold`, compounding ladders, trap filters), `Exiled-Exchange-2`-backed EN/ZH `Ctrl+C` / `Ctrl+Alt+C` item parsing, PoB2-ranked slot upgrade search (auto-simulating `+20%` quality + Greater Runes), and multi-item quad-tab triage.
 4. **Exact Crafting Odds, Policy & Profit Scanner (`poe2brain.crafting`)** — Conditional `ModPoolEngine` (`display_tier = 1` best, tiered orb `min_mod_level` floors, family mutual exclusion, dynamic elemental tag-blocking, 3-draw without-replacement Well of Souls unveil, `Omen of Whittling`, cross-pool `Crystallisation`, blocking removed Homogenising Omens & Recombinators) + sunk-cost-disciplined `CraftingPlanner` (`4-mod Fracturing Orb`, `p50`/`p80`/`p95` Monte Carlo, buy-vs-craft) + `CraftProfitScanner` with automatic `competition_level` & `niche_score`.
@@ -272,13 +272,13 @@ Every single MCP tool maps 1:1 to a `poe2 ... --json` CLI command over the exact
 | :--- | :--- | :--- | :--- |
 | **Setup** | `poe2_init` | `poe2 init <realm> --json` | Save the player’s realm for the CLI and MCP. |
 | **Health** | `poe2_status` | `poe2 version --json` | Verify synced gamedata patch, default league, SQLite DB, and headless PoB2 readiness. |
-| **Knowledge** | `poe2_search_knowledge` | `poe2 wiki search "<query>" [--category <cat>] [--limit 12] --json` | FTS5 + exact search across 769 GGG `KeywordPopups`, 57 anti-hallucination rules, 1,711 gems, 443 uniques (439 live), 3,219 live bases, 313 augments, 293 levers, and 882 runeforge recipes. |
+| **Knowledge** | `poe2_search_knowledge` | `poe2 wiki search "<query>" [--category <cat>] [--limit 12] --json` | FTS5 + exact search across 769 GGG `KeywordPopups`, 72 PoE2 1.0 anti-hallucination rules, 1,711 gems, 443 uniques (439 live), 3,219 live bases, 313 augments, 293 levers, and 882 runeforge recipes. |
 | **Knowledge** | `poe2_explain_mechanic` | `poe2 wiki mechanic "<topic>" --json` | Authoritative `MechanicFact` (`poe1_trap`, `poe2_live_rule`, `formula_expr`) + official GGG keyword popups. |
 | **Knowledge** | `poe2_inspect_gem` | `poe2 wiki gem "<name>" --json` | Active, Spirit, Meta, Tiered Support (`I`/`II`/`III`), and `lineage_support` (`max_copies_per_char=1`) gem inspection. |
 | **Knowledge** | `poe2_inspect_base` | `poe2 wiki base "<name>" [--ilvl 82] --json` | Base properties, implicits, `display_tier=1` affixes at `ilvl`, and PoE1 / stale `Expert ` trap warnings. |
 | **Knowledge** | `poe2_inspect_unique` | `poe2 wiki unique "<name>" --json` | Unique base type, implicits, explicits, and `is_chanceable` status. |
 | **Knowledge** | `poe2_inspect_augment` | `poe2 wiki augment "<query>" --json` | Runes, Soul Cores, Azmeri Idols, Shaman `Bonded:` bonuses, and Verisium / Kalguuran Remnant recipes. |
-| **Knowledge** | `poe2_inspect_ascendancy` | `poe2 wiki ascendancy ["<name_or_class>"] [--class <cls>] --json` | List all 23 PoE2 Ascendancies (8 classes) or inspect notables, choice nodes, and PoE1 / upcoming traps. |
+| **Knowledge** | `poe2_inspect_ascendancy` | `poe2 wiki ascendancy ["<name_or_class>"] [--class <cls>] --json` | List all 27 PoE2 1.0 Ascendancies (10 classes) or inspect notables, choice nodes, and PoE1 traps. |
 | **Knowledge** | `poe2_meta_ladder` | `poe2 wiki meta [--league "<league>"] --json` | Live SC/HC/SSF/HCSSF ladder shares, Ascendancy tier rankings, and liquid chase item demand signals. |
 | **Knowledge** | `poe2_regex` | `poe2 wiki regex [--domain item\|vendor\|waystone\|tablet\|relic\|jewel\|flask\|charm\|gem\|stash] [--preset <p>] [--must <csv>] [--any <csv>] [--exclude <csv>] [--item-class <c>] [--min-ilvl <n>] [--test-item "<ctrl_c>"] --json` | General-purpose verified PoE2 search regex compiler (`<=250c`, compact `<=50c`) across all 10 domains (gear, vendors, Waystones, Tablets, Relics, Jewels, Flasks, Charms, Gems, Stash) with SQLite tier/roll bounds. |
 | **Knowledge** | `poe2_tablet_plan` | `poe2 wiki tablet [--mode plan\|inspect\|regex] [--goal <g>] [--slots 1..3] [--tablet <name>] [--preset <p>] [--item-text "<ctrl_c>"] --json` | Plan 1–3 Map Device Precursor Tablet loadouts, inspect SQLite tablet mod pools/weights or pasted tablets, and compile `<=50`-char tablet regexes. |

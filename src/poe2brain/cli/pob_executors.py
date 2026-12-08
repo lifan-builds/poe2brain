@@ -607,7 +607,7 @@ def execute_pob_hc_audit(
     slot: str = "main",
     top_nodes: int = 5,
     apply_dewater: bool = False,
-    overcap_target: int = 15,
+    overcap_target: int = 30,
     lang: Any = None,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():

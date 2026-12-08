@@ -25,11 +25,13 @@ from pathlib import Path
 
 from poe2brain.config import (
     BUNDLED_DATA_DIR,
-    POE2_PATCH,
+    DEFAULT_PATCH,
     get_cache_dir,
     get_pob2_paths,
     get_target_gamedata_db_path,
 )
+
+SYNC_PATCH: str = os.environ.get("POE2BRAIN_PATCH", "").strip() or DEFAULT_PATCH
 
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
@@ -361,8 +363,9 @@ def build_database(
         ]
         cur.executemany("INSERT INTO knowledge_cjk_fts VALUES (?, ?, ?, ?, ?)", cjk_fts_rows)
 
+        target_patch = os.environ.get("POE2BRAIN_PATCH", "").strip() or SYNC_PATCH
         counts = {
-            "patch": POE2_PATCH,
+            "patch": target_patch,
             "client_version": "4.5.4.3",
             "generated_at": datetime.now(UTC).isoformat(),
             "keywords_count": str(len(kw_rows)),
@@ -408,7 +411,7 @@ def _zh_seed_sort_key(path: Path) -> tuple[int, tuple[int, ...], str]:
     return (1, tuple(int(part) for part in match.group(1).split(".")), path.name)
 
 
-def _resolve_zh_localization_seed(bundled_dir: Path, patch: str = POE2_PATCH) -> Path:
+def _resolve_zh_localization_seed(bundled_dir: Path, patch: str = SYNC_PATCH) -> Path:
     unversioned = bundled_dir / "zh_localization.json.gz"
     if unversioned.is_file():
         return unversioned

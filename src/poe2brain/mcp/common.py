@@ -674,15 +674,18 @@ def collect_runtime_notices() -> list[dict[str, Any]]:
         auto_updated_to
         and parse_version_tuple(auto_updated_to) > parse_version_tuple(__version__)
     )
+    from poe2brain.setup.updater import _current_local_patch, get_live_patch_override
+
+    local_patch = _current_local_patch()
     live = upd.live_poe2_patch or upd.latest_poe2_patch
     if upd.patch_outdated:
         notice: dict[str, Any] = {
             "code": "patch_outdated",
             "message": (
-                f"PoE2 {live} is live (local gamedata targets {POE2_PATCH}). "
+                f"PoE2 {live} is live (local gamedata targets {local_patch}). "
                 "Warn the player before quoting mechanics or stats."
             ),
-            "local_patch": POE2_PATCH,
+            "local_patch": local_patch,
             "live_patch": live,
             "upgrade_command": upd.upgrade_command,
             "mcp_reload_hint": upd.mcp_reload_hint,
@@ -690,9 +693,8 @@ def collect_runtime_notices() -> list[dict[str, Any]]:
         if has_auto_updated:
             notice["auto_updated_to"] = auto_updated_to
         notices.append(notice)
-    from poe2brain.setup.updater import get_live_patch_override
 
-    effective_patch = get_live_patch_override() or live or POE2_PATCH
+    effective_patch = get_live_patch_override() or live or local_patch
     loaded_tree = _detect_local_pob2_tree_version()
     if (
         loaded_tree
@@ -704,10 +706,9 @@ def collect_runtime_notices() -> list[dict[str, Any]]:
             {
                 "code": "pob2_tree_lag",
                 "message": (
-                    f"Local PoB2 engine tree ({loaded_tree}) lags behind PoE2 {effective_patch}. "
-                    "PoB2 calculations still reflect pre-1.0 formulas until upstream "
-                    "PathOfBuilding-PoE2 updates; verify 1.0 rule deltas via "
-                    "poe2_explain_mechanic."
+                    f"Local PoB2 engine tree ({loaded_tree}) lags behind PoE2 {effective_patch}; "
+                    "poe2brain's built-in Lua 1.0 overlay is active for core 1.0.0 rules until "
+                    "upstream PathOfBuilding-PoE2 ships TreeData/1_0."
                 ),
                 "loaded_tree_version": loaded_tree,
                 "live_patch": effective_patch,

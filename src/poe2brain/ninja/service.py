@@ -560,8 +560,8 @@ class NinjaBuildsService:
         force_refresh: bool = False,
     ) -> NinjaSnapshotStateReport:
         """Query live `build-index-state` (`30m` TTL) + `snapshot-versions` (`15m` TTL)
-        across `Forbidden Rites`, `HC Forbidden Rites`, `SSF Forbidden Rites`, and
-        `HC SSF Forbidden Rites`.
+        across `Conquerors of Wraeclast`, `HC Conquerors of Wraeclast`,
+        `SSF Conquerors of Wraeclast`, and `HC SSF Conquerors of Wraeclast`.
         """
         return _get_snapshot_state(self, league, force_refresh=force_refresh)
 
@@ -622,7 +622,7 @@ class NinjaBuildsService:
         include_pob_code: bool = False,
         force_refresh: bool = False,
     ) -> NinjaBuildSearchReport:
-        """Filter and aggregate PoE2 `Forbidden Rites` `poe.ninja` builds across presets,
+        """Filter and aggregate PoE2 `Conquerors of Wraeclast` `poe.ninja` builds across presets,
         class, ascendancy, skill, support gem, unique item (`!Term` negation supported),
         keystone, weapon type, and DPS/EHP floors.
         """

@@ -51,20 +51,12 @@ _ALL_OFFHAND_FILTER_CLASSES: frozenset[str] = frozenset(
         "Crest Shields",
         "Foci",
         "Quivers",
-        "Shields",
         "Targes",
         "Tower Shields",
     }
 )
 
-OFFHAND_FILTER_CLASSES: frozenset[str] = (
-    frozenset(
-        c
-        for c in _ALL_OFFHAND_FILTER_CLASSES
-        if c in get_filter_gamedata_index().valid_filter_classes
-    )
-    or frozenset({"Bucklers", "Foci", "Quivers", "Shields"})
-)
+OFFHAND_FILTER_CLASSES: frozenset[str] = _ALL_OFFHAND_FILTER_CLASSES
 
 ARMOUR_FILTER_CLASSES: tuple[str, ...] = ("Body Armours", "Helmets", "Gloves", "Boots")
 
@@ -158,13 +150,16 @@ def _infer_class_weapon_and_offhand_defaults(hint: str) -> tuple[list[str], list
     ):
         return (["Crossbows"], [])
     if any(k in low for k in ("warrior", "titan", "warbringer", "smith", "kitava", "slam", "mace")):
-        return (["Two Hand Maces", "One Hand Maces"], ["Shields"])
+        return (["Two Hand Maces", "One Hand Maces"], ["Tower Shields", "Crest Shields", "Targes"])
     if any(
         k in low for k in ("huntress", "amazon", "spirit walker", "ritualist", "spear", "companion")
     ):
         return (["Spears"], ["Bucklers"])
     if any(k in low for k in ("duelist", "knight", "master-at-arms", "sword")):
-        return (["One Hand Swords", "Two Hand Swords"], ["Shields"])
+        return (
+            ["One Hand Swords", "Two Hand Swords"],
+            ["Targes", "Tower Shields", "Crest Shields"],
+        )
     if any(k in low for k in ("shadow", "assassin", "infiltrator", "dagger", "trap")):
         return (["Daggers", "Traps"], [])
     if any(k in low for k in ("druid", "shaman", "oracle", "talisman")):
@@ -288,11 +283,7 @@ def _build_filter_context_from_parts(
             if wc not in weapon_classes:
                 weapon_classes.append(wc)
         for oc in def_o:
-            if oc == "Shields" and "Shields" not in idx.valid_filter_classes:
-                for sub in ("Tower Shields", "Crest Shields", "Targes"):
-                    if sub in idx.valid_filter_classes and sub not in offhand_classes:
-                        offhand_classes.append(sub)
-            elif oc not in offhand_classes:
+            if oc not in offhand_classes:
                 offhand_classes.append(oc)
     elif not offhand_classes:
         if "Spears" in weapon_classes:
@@ -307,12 +298,9 @@ def _build_filter_context_from_parts(
         elif any(w in weapon_classes for w in ("One Hand Maces", "Flails", "One Hand Swords")) and (
             "Two Hand Maces" not in weapon_classes and "Two Hand Swords" not in weapon_classes
         ):
-            if "Shields" in idx.valid_filter_classes:
-                offhand_classes.append("Shields")
-            else:
-                for sub in ("Tower Shields", "Crest Shields", "Targes"):
-                    if sub in idx.valid_filter_classes and sub not in offhand_classes:
-                        offhand_classes.append(sub)
+            for sub in ("Tower Shields", "Crest Shields", "Targes"):
+                if sub in idx.valid_filter_classes and sub not in offhand_classes:
+                    offhand_classes.append(sub)
 
     ar_v = float(armour or 0.0)
     ev_v = float(evasion or 0.0)
@@ -482,6 +470,8 @@ def _query_top_bases_for_context(
         ):
             continue
         fc = to_filter_class(ic_id, index)
+        if not fc and name in index.basetype_to_classes:
+            fc = next(iter(index.basetype_to_classes[name]), None)
         if not fc:
             continue
         if fc in target_weapon_fcs:

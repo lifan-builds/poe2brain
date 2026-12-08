@@ -1,6 +1,6 @@
 {
-  "patch": "0.5.5",
-  "datc64_version": "0.5.5.10",
+  "patch": "1.0.0",
+  "datc64_version": "1.0.0",
   "item_classes": {
     "LifeFlask": "Life Flasks",
     "ManaFlask": "Mana Flasks",
@@ -28,7 +28,10 @@
     "Boots": "Boots",
     "Body Armour": "Body Armours",
     "Helmet": "Helmets",
-    "Shield": "Shields",
+    "Tower Shield": "Tower Shields",
+    "Crest Shield": "Crest Shields",
+    "Targe": "Targes",
+    "Trap": "Traps",
     "SmallRelic": "Small Relics",
     "MediumRelic": "Medium Relics",
     "LargeRelic": "Large Relics",
@@ -120,12 +123,6 @@
     "IncursionLeg": "Transcendent Leg",
     "BrequelFruit": "Wombgifts",
     "PinnacleKeyStackable": "Pinnacle Keys"
-  },
-  "patch_1_0_item_classes": {
-    "Tower Shield": "Tower Shields",
-    "Crest Shield": "Crest Shields",
-    "Targe": "Targes",
-    "Trap": "Traps"
   },
   "extra_valid_basetypes": {
     "Alchemy Shard": {

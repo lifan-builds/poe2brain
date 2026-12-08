@@ -206,9 +206,9 @@ def test_update_check_feature_snooze_and_patch_outdated_alert(
 
     remote_payload.update(
         {
-            "latest_version": "1.0.0",
-            "latest_poe2_patch": "1.0.0",
-            "live_poe2_patch": "1.0.0",
+            "latest_version": "1.1.0",
+            "latest_poe2_patch": "1.1.0",
+            "live_poe2_patch": "1.1.0",
         }
     )
     patch_flip = get_update_status(
@@ -219,7 +219,7 @@ def test_update_check_feature_snooze_and_patch_outdated_alert(
     )
     assert patch_flip.patch_outdated is True
     assert patch_flip.should_notify is True
-    mark_update_notified("1.0.0", now_fn=lambda: now + 90_100.0)
+    mark_update_notified("1.1.0", now_fn=lambda: now + 90_100.0)
     still_urgent = get_update_status(
         allow_in_tests=True,
         transport=transport,
@@ -239,7 +239,7 @@ def test_update_check_toml_fallback_when_json_endpoints_down(
 
     toml_body = (
         '[project]\nname = "poe2brain"\nversion = "1.2.0"\n'
-        'description = "Agent-native Path of Exile 2 intelligence engine: Patch 1.0.0"\n'
+        'description = "Agent-native Path of Exile 2 intelligence engine: Patch 1.1.0"\n'
     )
 
     def _handler(req: httpx.Request) -> httpx.Response:
@@ -252,7 +252,7 @@ def test_update_check_toml_fallback_when_json_endpoints_down(
         transport=httpx.MockTransport(_handler),
     )
     assert status.latest_version == "1.2.0"
-    assert status.latest_poe2_patch == "1.0.0"
+    assert status.latest_poe2_patch == "1.1.0"
     assert status.update_available is True
     assert status.patch_outdated is True
 

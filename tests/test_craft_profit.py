@@ -92,7 +92,7 @@ def test_liquidity_sanitizer_blocks_dust_anomalies_and_zero_prices() -> None:
             id="transmute",
             name="Orb of Transmutation",
             category="currency",
-            league="Forbidden Rites",
+            league="Conquerors of Wraeclast",
             exalted=2.2,
             volume_primary=3.0,
             source="poe.ninja",
@@ -101,7 +101,7 @@ def test_liquidity_sanitizer_blocks_dust_anomalies_and_zero_prices() -> None:
             id="greater-orb-of-transmutation",
             name="Greater Orb of Transmutation",
             category="currency",
-            league="Forbidden Rites",
+            league="Conquerors of Wraeclast",
             exalted=0.28,
             volume_primary=0.05,
             source="poe.ninja",
@@ -110,7 +110,7 @@ def test_liquidity_sanitizer_blocks_dust_anomalies_and_zero_prices() -> None:
             id="omen-of-the-liege",
             name="Omen of the Liege",
             category="ritual",
-            league="Forbidden Rites",
+            league="Conquerors of Wraeclast",
             exalted=0.09,
             volume_primary=0.002,
             source="poe.ninja",
@@ -119,7 +119,7 @@ def test_liquidity_sanitizer_blocks_dust_anomalies_and_zero_prices() -> None:
             id="prismatic-alloy",
             name="Prismatic Alloy",
             category="verisium",
-            league="Forbidden Rites",
+            league="Conquerors of Wraeclast",
             exalted=0.05,
             volume_primary=0.01,
             source="poe.ninja",
@@ -128,7 +128,7 @@ def test_liquidity_sanitizer_blocks_dust_anomalies_and_zero_prices() -> None:
             id="gnawed-rib",
             name="Gnawed Rib",
             category="abyss",
-            league="Forbidden Rites",
+            league="Conquerors of Wraeclast",
             exalted=8.5,
             volume_primary=0.02,
             source="poe.ninja",
@@ -137,7 +137,10 @@ def test_liquidity_sanitizer_blocks_dust_anomalies_and_zero_prices() -> None:
     }
     anomalies: list[str] = []
     rates = ReferenceRates(
-        league="Forbidden Rites", divine_exalted=450.0, chaos_exalted=36.0, chaos_per_divine=12.5
+        league="Conquerors of Wraeclast",
+        divine_exalted=450.0,
+        chaos_exalted=36.0,
+        chaos_per_divine=12.5,
     )
     clean = sanitize_crafting_quotes(quotes, rates=rates, anomalies=anomalies)
     by_name = {q.name: q.exalted for q in clean.values() if q is not None}
@@ -159,10 +162,10 @@ def test_liquidity_sanitizer_blocks_dust_anomalies_and_zero_prices() -> None:
 
     prices, div_ex, chaos_ex, pricing, notes = build_sanitized_crafting_prices(
         _StubEconomy(),  # type: ignore[arg-type]
-        "Forbidden Rites",
+        "Conquerors of Wraeclast",
     )
     assert (div_ex, chaos_ex) == (450.0, 36.0)
-    assert pricing["price_source"] == "live_economy:Forbidden Rites"
+    assert pricing["price_source"] == "live_economy:Conquerors of Wraeclast"
     assert pricing["prices_as_of"] == "2026-12-06T19:10:51Z"
     assert pricing["price_age_hours"] is not None
     assert notes == anomalies
@@ -376,7 +379,7 @@ def test_live_craft_profit_unauth_trade2_roundtrip(
         ]
         rep = sc.scan(
             recipes=target_recipes,
-            league="Forbidden Rites",
+            league="Conquerors of Wraeclast",
             live_economy=True,
             live_trade=True,
             max_trade_queries=2,

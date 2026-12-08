@@ -24,7 +24,7 @@ RegexDomain = Literal[
     "stash",
 ]
 
-# Verified PoE2 0.5.5 Expedition Remnant avoidances & Logbook desirable modifier pool.
+# Verified PoE2 1.0.0 Expedition Remnant avoidances & Logbook desirable modifier pool.
 # Tuple format: (mod_type, affix_side, stat_text)
 EXPEDITION_MOD_POOL: tuple[tuple[str, str, str], ...] = (
     # Remnant avoidances (hazards)
@@ -501,13 +501,40 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         name="caster_weapon",
         domain="item",
         description=(
-            "Wands/Staves/Foci with +Level of Spell Skills and Spell Damage or Cast Speed "
-            "(PoE2 1.0.0: +Spell Skill Level moves to Prefixes with lowered caps: Staff +4/+5, "
-            "Wand +3/+4, Focus +1; Spell/Type % inc Prefixes convert to % More)."
+            "Wands/Staves/Foci (1.0.0): +Spell Skill Level Prefixes (Staff +4/+5, Wand +3/+4, "
+            "Focus +1) with % More Spell/Type Damage or Cast Speed."
         ),
         item_classes=("Wands", "Staves", "Foci"),
         must_match=("to level of all",),
-        any_match=("increased spell damage", "increased cast speed", "gain.*as extra"),
+        any_match=("spell damage", "cast speed", "gain.*as extra"),
+    ),
+    "shield_block": RegexPresetSpec(
+        name="shield_block",
+        domain="item",
+        description=(
+            "1.0.0 Shields (Tower Shields, Crest Shields, Targes): Block Chance, Life, "
+            "or Physical Damage Reduction."
+        ),
+        item_classes=("Tower Shields", "Crest Shields", "Targes"),
+        any_match=("block chance", "maximum life", "physical damage reduction"),
+    ),
+    "targe_parry": RegexPresetSpec(
+        name="targe_parry",
+        domain="item",
+        description=(
+            "1.0.0 Targes (Str/Dex Parry Shields): Armour/Evasion, Block Chance, or Maximum Life."
+        ),
+        item_classes=("Targes",),
+        any_match=("block chance", "armour", "evasion", "maximum life"),
+    ),
+    "trap_gear": RegexPresetSpec(
+        name="trap_gear",
+        domain="item",
+        description=(
+            "1.0.0 Shadow Traps: +Skill Levels, Critical Damage Bonus, or Trap modifiers."
+        ),
+        item_classes=("Traps",),
+        any_match=("to level of all", "critical damage bonus", "trap"),
     ),
     "spirit_gear": RegexPresetSpec(
         name="spirit_gear",
@@ -726,22 +753,20 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         name="jewel_crit",
         domain="jewel",
         description=(
-            "Crit Jewels: Critical Hit Chance AND Critical Damage Bonus "
-            "(PoE2 1.0.0: Jewel Critical Hit Chance modifiers are removed; target Critical Damage "
-            "Bonus / Ailment Effect from Crits once 1.0.0 mod pools are live)."
+            "Crit Jewels (1.0.0): Critical Damage Bonus (Jewel Critical Hit Chance modifiers "
+            "are removed in 1.0.0)."
         ),
-        must_match=("critical hit chance", "critical damage bonus"),
+        must_match=("critical damage bonus",),
     ),
     "jewel_es_caster": RegexPresetSpec(
         name="jewel_es_caster",
         domain="jewel",
         description=(
-            "ES Caster Sapphire/Diamond Jewels: Maximum Energy Shield AND Spell/Cast/Crit "
-            "(PoE2 1.0.0: Jewel Critical Hit Chance is removed; focus on ES, Cast Speed, "
-            "Spell Damage, and Critical Damage Bonus)."
+            "ES Caster Sapphire/Diamond Jewels (1.0.0): Maximum Energy Shield AND Spell Damage, "
+            "Cast Speed, or Critical Damage Bonus."
         ),
         must_match=("maximum energy shield",),
-        any_match=("spell damage", "cast speed", "critical hit chance", "critical damage bonus"),
+        any_match=("spell damage", "cast speed", "critical damage bonus"),
     ),
     "jewel_minion": RegexPresetSpec(
         name="jewel_minion",

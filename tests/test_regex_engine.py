@@ -412,7 +412,23 @@ def test_regex_presets_1_0_targes_and_official_warnings() -> None:
 
     for alias in ("targes", "targe", "round shields", "round shield", "圆盾"):
         assert ITEM_CLASS_SPECS[alias] == ("Targes", ("Shields_str_dex",))
+    assert ITEM_CLASS_SPECS["tower shields"] == ("Tower Shields", ("Shields_str",))
+    assert ITEM_CLASS_SPECS["crest shields"] == ("Crest Shields", ("Shields_str_int",))
+    assert ITEM_CLASS_SPECS["traps"] == ("Traps", ("Traps",))
 
     assert "1.0" in REGEX_PRESETS["jewel_crit"].description
+    assert "critical hit chance" not in REGEX_PRESETS["jewel_crit"].must_match
     assert "1.0" in REGEX_PRESETS["jewel_es_caster"].description
+    assert "critical hit chance" not in REGEX_PRESETS["jewel_es_caster"].any_match
     assert "Prefix" in REGEX_PRESETS["caster_weapon"].description
+
+    for preset_name in (
+        "jewel_crit",
+        "jewel_es_caster",
+        "shield_block",
+        "targe_parry",
+        "trap_gear",
+    ):
+        built = build_poe2_regex(preset=preset_name)
+        assert built.within_client_limit is True
+        assert built.regex

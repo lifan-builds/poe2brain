@@ -10,8 +10,7 @@ from typing import Any
 _GRANTS_SKILL_RE = re.compile(r"^Grants(?:\s+Skill)?:\s*(.+)$", re.IGNORECASE)
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
-# PoE1-only classes/ascendancies (plus classes not yet present in the loaded PoE2 tree) that
-# are guarded when absent from live tree data.
+# PoE1-only classes/ascendancies that do not exist in Path of Exile 2 1.0.0.
 POE1_OR_UNRELEASED_TRAP_CLASSES: dict[str, str] = {
     "scion": "Scion does not exist in Path of Exile 2.",
     "ascendant": "Ascendant (Scion) does not exist in Path of Exile 2.",
@@ -32,7 +31,7 @@ POE1_OR_UNRELEASED_TRAP_CLASSES: dict[str, str] = {
         "or Warbringer in PoE2."
     ),
     "templar": (
-        "Templar is not in the current PoE2 tree; "
+        "Templar is not in the PoE2 1.0.0 roster; "
         "check Druid (Oracle / Shaman) or Monk (Invoker) instead."
     ),
     "inquisitor": (
@@ -47,67 +46,28 @@ POE1_OR_UNRELEASED_TRAP_CLASSES: dict[str, str] = {
         "Guardian is a PoE1 Templar ascendancy; check Mercenary Tactician "
         "or Sorceress Disciple of Varashta in PoE2."
     ),
-    "shadow": (
-        "Shadow (The Assassin / The Infiltrator) arrives in PoE2 1.0.0 (Conquerors of Wraeclast) "
-        "and is not yet playable in the loaded 0.5.5 PoE2 tree; check Monk "
-        "(Martial Artist / Invoker / Acolyte of Chayula) or Huntress."
-    ),
-    "assassin": (
-        "The Assassin (Shadow) arrives in PoE2 1.0.0 (Conquerors of Wraeclast) and is not yet "
-        "playable in the loaded 0.5.5 PoE2 tree; check Blood Mage ('Sunder the Flesh'), "
-        "Oracle ('Forced Outcome'), or Amazon ('Critical Strike')."
-    ),
-    "theassassin": (
-        "The Assassin (Shadow) arrives in PoE2 1.0.0 (Conquerors of Wraeclast) and is not yet "
-        "playable in the loaded 0.5.5 PoE2 tree."
-    ),
-    "infiltrator": (
-        "The Infiltrator (Shadow) arrives in PoE2 1.0.0 (Conquerors of Wraeclast) and is not yet "
-        "playable in the loaded 0.5.5 PoE2 tree."
-    ),
-    "theinfiltrator": (
-        "The Infiltrator (Shadow) arrives in PoE2 1.0.0 (Conquerors of Wraeclast) and is not yet "
-        "playable in the loaded 0.5.5 PoE2 tree."
-    ),
     "trickster": (
-        "Trickster (PoE1 Shadow) does not exist in PoE2; check Monk Invoker / "
-        "Martial Artist or Sorceress Disciple of Varashta."
+        "Trickster (PoE1 Shadow) does not exist in PoE2; check Shadow "
+        "(The Assassin / The Infiltrator), Monk (Invoker / Martial Artist), "
+        "or Sorceress Disciple of Varashta."
     ),
     "saboteur": (
-        "Saboteur (PoE1 Shadow) does not exist in PoE2; Shadow gets "
-        "The Assassin & The Infiltrator in 1.0.0."
-    ),
-    "duelist": (
-        "Duelist (The Knight / The Master at Arms) arrives in PoE2 1.0.0 (Conquerors of Wraeclast) "
-        "and is not yet playable in the loaded 0.5.5 PoE2 tree; check Mercenary "
-        "(Gemling Legionnaire / Witchhunter / Tactician) or Huntress."
-    ),
-    "knight": (
-        "The Knight (Duelist) arrives in PoE2 1.0.0 (Conquerors of Wraeclast) and is not yet "
-        "playable in the loaded 0.5.5 PoE2 tree."
-    ),
-    "theknight": (
-        "The Knight (Duelist) arrives in PoE2 1.0.0 (Conquerors of Wraeclast) and is not yet "
-        "playable in the loaded 0.5.5 PoE2 tree."
-    ),
-    "masteratarms": (
-        "The Master at Arms (Duelist) arrives in PoE2 1.0.0 (Conquerors of Wraeclast) and is not "
-        "yet playable in the loaded 0.5.5 PoE2 tree."
-    ),
-    "themasteratarms": (
-        "The Master at Arms (Duelist) arrives in PoE2 1.0.0 (Conquerors of Wraeclast) and is not "
-        "yet playable in the loaded 0.5.5 PoE2 tree."
+        "Saboteur (PoE1 Shadow) does not exist in PoE2; check Shadow "
+        "(The Infiltrator / The Assassin) for Traps and Shades."
     ),
     "slayer": (
-        "Slayer (PoE1 Duelist) does not exist in PoE2; check Amazon ('Mystic Harvest') "
+        "Slayer (PoE1 Duelist) does not exist in PoE2; check Duelist "
+        "(The Knight / The Master at Arms), Amazon ('Mystic Harvest'), "
         "or Witchhunter ('Pitiless Killer' / 'Judge, Jury, and Executioner')."
     ),
     "gladiator": (
-        "Gladiator (PoE1 Duelist) does not exist in PoE2; check Warbringer "
-        "('Turtle Charm' / 'Renly's Training') or 1.0.0 Duelist."
+        "Gladiator (PoE1 Duelist) does not exist in PoE2; check Duelist "
+        "(The Knight / The Master at Arms) or Warbringer "
+        "('Turtle Charm' / 'Renly's Training')."
     ),
     "champion": (
-        "Champion (PoE1 Duelist) does not exist in PoE2; check Mercenary Tactician "
+        "Champion (PoE1 Duelist) does not exist in PoE2; check Duelist "
+        "(The Knight / The Master at Arms) or Mercenary Tactician "
         "('Polish That Gear' / 'Whoever Pays Best')."
     ),
     "necromancer": (
@@ -130,6 +90,25 @@ POE1_OR_UNRELEASED_TRAP_CLASSES: dict[str, str] = {
         "Warden is a PoE1 Ranger ascendancy; check Ranger Deadeye / Pathfinder "
         "or Huntress Amazon / Spirit Walker in PoE2."
     ),
+}
+
+# Official PoE2 1.0.0 ("Conquerors of Wraeclast") new base classes & ascendancies.
+# First-class catalog fallback only when loaded PoB2 PassiveTree predates TreeData/1_0.
+CATALOG_1_0_NEW_CLASSES: dict[str, dict[str, Any]] = {
+    "Duelist": {
+        "class_id": 10,
+        "base_str": 11,
+        "base_dex": 11,
+        "base_int": 7,
+        "ascendancies": ("The Knight", "The Master at Arms"),
+    },
+    "Shadow": {
+        "class_id": 11,
+        "base_str": 7,
+        "base_dex": 11,
+        "base_int": 11,
+        "ascendancies": ("The Assassin", "The Infiltrator"),
+    },
 }
 
 ASCENDANCY_SHORTHAND_ALIASES: dict[str, str] = {
@@ -486,7 +465,7 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     "The Knight": {
         "summary": (
             "PoE2 1.0.0 Duelist (Str/Dex) martial sword & defensive parry/armour-evasion "
-            "ascendancy launching with Conquerors of Wraeclast (20+ 1H/2H Swords, 23 skills)."
+            "ascendancy (Conquerors of Wraeclast: 20+ 1H/2H Swords, 23 Duelist skills)."
         ),
         "archetypes": [
             "1H Sword + Targe Parry Counterattack (Eviscerate / Arcane Parry)",
@@ -498,8 +477,8 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "The Master at Arms": {
         "summary": (
-            "PoE2 1.0.0 Duelist (Str/Dex) weapon-mastery ascendancy launching with Conquerors "
-            "of Wraeclast (20+ 1H/2H Swords, 23 Duelist skills)."
+            "PoE2 1.0.0 Duelist (Str/Dex) weapon-mastery ascendancy "
+            "(Conquerors of Wraeclast: 20+ 1H/2H Swords, 23 Duelist skills)."
         ),
         "archetypes": [
             "Dual-Wield / Weapon-Swap Sword Specialist",
@@ -511,8 +490,8 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "The Assassin": {
         "summary": (
-            "PoE2 1.0.0 Shadow (Dex/Int) critical, poison, dagger & shade ascendancy launching "
-            "with Conquerors of Wraeclast (20+ Daggers, 29 Shadow skills)."
+            "PoE2 1.0.0 Shadow (Dex/Int) critical, poison, dagger & shade ascendancy "
+            "(Conquerors of Wraeclast: 20+ Daggers, 29 Shadow skills)."
         ),
         "archetypes": [
             "Dagger Crit / Viper Strike / Cobra Lash Poison Assassin",
@@ -524,8 +503,8 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "The Infiltrator": {
         "summary": (
-            "PoE2 1.0.0 Shadow (Dex/Int) trap, stealth & shade specialist launching with "
-            "Conquerors of Wraeclast (20+ Traps, 20+ Daggers, 29 Shadow skills)."
+            "PoE2 1.0.0 Shadow (Dex/Int) trap, stealth & shade specialist "
+            "(Conquerors of Wraeclast: 20+ Traps, 20+ Daggers, 29 Shadow skills)."
         ),
         "archetypes": [
             "Concussive Trap / Multitrap Sabotage Trapper",

@@ -272,7 +272,7 @@ def _score_and_evaluate_clipboard(
             )
         else:
             action_hints.append(
-                "Reforge as a fresh Rare with an Orb of Alchemy (wipes Magic mods in Patch 0.5+), "
+                "Reforge as a fresh Rare with an Orb of Alchemy (works directly on Magic items), "
                 "3-to-1 at the Forgemaster's Bench, or spend on low-investment Atlas pathing maps."
             )
     else:
@@ -390,20 +390,21 @@ def inspect_tablet(
     ]
     if slug == "Ritual_Tablet":
         notes.append(
-            "Forbidden Rites Synergy: Slotting Ritual Tablets on Sacred Bloom "
-            "Atlas clusters directly increases Viridian Wildwood Wisp density."
+            "Conquerors of Wraeclast (1.0.0) Ritual Strategy: Stack Omen chance, extra "
+            "rerolls, and Tribute scaling (Ritual Chaotic Omens are removed in 1.0.0; clear "
+            "the Map Boss Ritual Altar first to cascade Tribute across subsequent altars)."
         )
     elif slug == "Irradiated_Tablet":
         notes.append(
             "Irradiated adds +1 Area/Monster Level (pushing T15/T16 maps to ilvl 81/82 bases) "
             f"and has the tightest suffix pool ({len(rec.suffixes)} suffixes -> "
             f"{round(100.0 / max(1, len(rec.suffixes)), 2)}% per suffix roll). "
-            "PoE2 1.0.0: Tablet 'increased Waystones found in Area' no longer scales Crisis "
+            "PoE2 1.0.0: Tablet 'increased Waystones found in Area' does not scale Crisis "
             "Fragments, Origin Cradle, or Origin Spark (only Waystone mods apply)."
         )
     elif slug == "Overseer_Tablet":
         notes.append(
-            "PoE2 1.0.0: Tablet Waystone Quantity modifiers no longer scale Crisis/Origin Boss "
+            "PoE2 1.0.0: Tablet Waystone Quantity modifiers do not scale Crisis/Origin Boss "
             "Fragments (only Waystone mods apply); 6 endgame maps permanently fail on death."
         )
 

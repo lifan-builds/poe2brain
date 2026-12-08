@@ -198,9 +198,8 @@ def _build_spirit_gain_ways(
     current_spirit_total: int,
     unselected_quests: Sequence[QuestRewardStatus],
     archetype: Mapping[str, bool],
-    is_1_0: bool = False,
 ) -> list[str]:
-    """Return verified PoE2 ways to gain `+needed` Spirit."""
+    """Return verified PoE2 1.0.0 ways to gain `+needed` Spirit."""
     ways: list[str] = []
 
     spirit_quests = [
@@ -209,7 +208,8 @@ def _build_spirit_gain_ways(
         if (not q.selected)
         and q.reward
         and "spirit" in q.reward.lower()
-        and not (is_1_0 and "interlude" in str(q.act or "").lower())
+        and "interlude" not in str(q.act or "").lower()
+        and "qimah" not in f"{q.area or ''} {q.source or ''}".lower()
     ]
     if spirit_quests:
         q_labels = ", ".join(f"{q.act} {q.area} ({q.reward})" for q in spirit_quests)
@@ -219,29 +219,25 @@ def _build_spirit_gain_ways(
             "SELECT act_label, area, source, stat_text FROM quest_rewards "
             "WHERE lower(stat_text) LIKE '%spirit%' ORDER BY act ASC"
         )
-        if is_1_0:
-            quest_rows = [
-                r for r in quest_rows if "interlude" not in str(r["act_label"] or "").lower()
-            ]
+        quest_rows = [
+            r
+            for r in quest_rows
+            if "interlude" not in str(r["act_label"] or "").lower()
+            and "qimah" not in f"{r['area'] or ''} {r['source'] or ''}".lower()
+        ]
         q_summary = ", ".join(
             f"{r['act_label']} {r['area']} ({r['stat_text']})" for r in quest_rows
         )
         missing_base = 100 - current_spirit_total
-        if is_1_0:
-            default_q = (
-                f"{q_summary}; plus Acts 5–6 Spirit quests (Interludes were removed in PoE2 1.0.0)"
-                if q_summary
-                else "Acts 1–6 permanent Spirit quests (Interludes were removed in PoE2 1.0.0)"
-            )
-            ways.append(
-                f"Campaign Spirit appears incomplete ({current_spirit_total}/100 base; missing "
-                f"+{missing_base}): verify {default_q}."
-            )
-        else:
-            ways.append(
-                f"Campaign Spirit appears incomplete ({current_spirit_total}/100 base; missing "
-                f"+{missing_base}): verify {q_summary or 'Act 1 +30, Act 3 +30, Interlude 3 +40'}."
-            )
+        default_q = (
+            f"{q_summary}; plus Acts 5–6 Spirit quests (Interludes were removed in PoE2 1.0.0)"
+            if q_summary
+            else "Acts 1–6 permanent Spirit quests (Interludes were removed in PoE2 1.0.0)"
+        )
+        ways.append(
+            f"Campaign Spirit appears incomplete ({current_spirit_total}/100 base; missing "
+            f"+{missing_base}): verify {default_q}."
+        )
 
     azcapa_line = "+15 to Spirit"
     for h in ks.inspect_augment("Soul Core of Azcapa", limit=4):
@@ -304,13 +300,10 @@ def optimize_spirit_reservations(
     """Audit both Weapon Sets' Spirit pools, extract Spirit provenance, and solve an exact 0/1
     integer knapsack over active/candidate persistent Spirit skills and support adders.
     """
-    from poe2brain.pob.audit import is_live_patch_1_0_or_newer
-
     sync_overlay = getattr(service, "_sync_bridge_patch_overlay", None)
     if callable(sync_overlay):
         sync_overlay()
 
-    is_1_0 = is_live_patch_1_0_or_newer()
     resolved_objective = normalize_spirit_objective(objective)
     summary = service.bridge.call(
         "get_build_summary",
@@ -747,8 +740,6 @@ def optimize_spirit_reservations(
                         " In PoE2 1.0.0 you cannot activate a duplicate persistent buff skill gem "
                         "while an item already grants that persistent buff "
                         "(https://pathofexile2.com/community/post/683)."
-                        if is_1_0
-                        else ""
                     )
                     notes.append(
                         f"Duplicate Spirit skill '{r_obj.skill_name}': manual {grp_tag} "
@@ -889,7 +880,7 @@ def optimize_spirit_reservations(
             or "you have no spirit" in cfg_custom
             or "you have no spirit" in item_blobs_lower
         )
-        has_palm_dreamer_1_0 = is_1_0 and ("palm of the dreamer" in item_blobs_lower)
+        has_palm_dreamer_1_0 = "palm of the dreamer" in item_blobs_lower
         spirit_disabled_reason: str | None = None
         if has_embrace_night:
             spirit_disabled_reason = (
@@ -1044,14 +1035,8 @@ def optimize_spirit_reservations(
             infeasible_locks = False
             infeasible_reason = None
         else:
-            forced_dup_drops = (
-                [it for it in pool_items if it.duplicate_of_item_grant] if is_1_0 else []
-            )
-            knapsack_pool = (
-                [it for it in pool_items if not it.duplicate_of_item_grant]
-                if is_1_0
-                else pool_items
-            )
+            forced_dup_drops = [it for it in pool_items if it.duplicate_of_item_grant]
+            knapsack_pool = [it for it in pool_items if not it.duplicate_of_item_grant]
             selected, dropped, infeasible_locks, infeasible_reason = solve_spirit_knapsack(
                 knapsack_pool, capacity
             )
@@ -1108,7 +1093,6 @@ def optimize_spirit_reservations(
                     current_spirit_total=active_pool.spirit_total,
                     unselected_quests=unselected_quests,
                     archetype=archetype,
-                    is_1_0=is_1_0,
                 ),
             )
         elif (
@@ -1138,7 +1122,6 @@ def optimize_spirit_reservations(
                     current_spirit_total=active_pool.spirit_total,
                     unselected_quests=unselected_quests,
                     archetype=archetype,
-                    is_1_0=is_1_0,
                 ),
             )
         else:
@@ -1195,7 +1178,6 @@ def optimize_spirit_reservations(
                         current_spirit_total=active_pool.spirit_total,
                         unselected_quests=unselected_quests,
                         archetype=archetype,
-                        is_1_0=is_1_0,
                     ),
                 )
             else:

@@ -196,16 +196,9 @@ def _template_items_and_skill(
     skill_override: str | None = None,
 ) -> tuple[str, list[tuple[int, str, str]], bool]:
     """Return (skill_name, [(item_id, slot_name, raw_item_text), ...], enable_rune_slots)."""
-    from poe2brain.pob.audit import is_live_patch_1_0_or_newer
-
-    is_1_0 = is_live_patch_1_0_or_newer()
     if template == "caster_es_crit":
         skill = skill_override or "Comet"
-        glove_crit_line = (
-            "35% increased Critical Hit Chance"
-            if is_1_0
-            else "+30% to Critical Damage Bonus"
-        )
+        glove_crit_line = "35% increased Critical Hit Chance"
         items = [
             (
                 1,
@@ -290,11 +283,7 @@ def _template_items_and_skill(
     if template == "attack_eva_crit":
         skill = skill_override or ("Ice Shot" if use_bow else "Ice Strike")
         weapon_base = bases["bow"] if use_bow else bases["warstaff"]
-        weapon_crit_line = (
-            "60% increased Critical Hit Chance"
-            if is_1_0
-            else "+3% to Critical Hit Chance"
-        )
+        weapon_crit_line = "60% increased Critical Hit Chance"
         items = [
             (
                 1,
@@ -656,12 +645,9 @@ def probe_ascendancy_day0(
                 items_out.append((next_id, "Ring 3", ring_item[2]))
         # Swap Weapon 1 from Wand to 2H Staff (keeping Focus) when Staff+Focus notable is allocated
         if "staff" in joined and "focus" in joined and tpl_kind == "caster_es_crit":
-            from poe2brain.pob.audit import is_live_patch_1_0_or_newer
-
-            staff_spell_lvl = 4 if is_live_patch_1_0_or_newer() else 5
             staff_txt = (
                 f"Rarity: RARE\nDay0 2H Staff\n{live_bases['staff']}\nImplicits: 0\n"
-                f"+{staff_spell_lvl} to Level of all Spell Skills\n120% increased Spell Damage\n"
+                "+4 to Level of all Spell Skills\n120% increased Spell Damage\n"
                 "30% increased Cast Speed\n120% increased Critical Hit Chance for Spells\n"
                 "+55% to Critical Damage Bonus"
             )

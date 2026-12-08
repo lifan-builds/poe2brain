@@ -490,24 +490,10 @@ def _classify_topoff_slot_profile(
         return 2, "Blacksmith's Whetstone", "18% increased Physical Damage"
 
     if "staff" in low_base:
-        from poe2brain.pob.audit import is_live_patch_1_0_or_newer
-
-        iron_spell_line = (
-            "50% increased Spell Damage"
-            if is_live_patch_1_0_or_newer()
-            else "30% increased Spell Damage"
-        )
-        return 2, None, iron_spell_line
+        return 2, None, "50% increased Spell Damage"
 
     if "wand" in low_base:
-        from poe2brain.pob.audit import is_live_patch_1_0_or_newer
-
-        iron_spell_line = (
-            "50% increased Spell Damage"
-            if is_live_patch_1_0_or_newer()
-            else "30% increased Spell Damage"
-        )
-        return 1, None, iron_spell_line
+        return 1, None, "50% increased Spell Damage"
 
     if "weapon" in low_slot or any(
         tok in low_base

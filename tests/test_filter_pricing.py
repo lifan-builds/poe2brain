@@ -50,7 +50,7 @@ def test_tiers_follow_divine_value_not_raw_exalted(generator: FilterGenerator) -
 
     def tier_of(prices: dict[str, float]) -> str:
         buckets, _ = bucket_fungible_economy_items(
-            generator.index, prices, policy, league="Forbidden Rites"
+            generator.index, prices, policy, league="Conquerors of Wraeclast"
         )
         return next(t for t, names in buckets.items() if item in names)
 

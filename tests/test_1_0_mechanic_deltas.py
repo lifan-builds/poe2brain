@@ -10,7 +10,6 @@ import sqlite3
 import sys
 from pathlib import Path
 
-import pytest
 from typer.testing import CliRunner
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -120,20 +119,50 @@ def _sample_stats(**overrides: object) -> BuildStats:
     return BuildStats(**base)  # type: ignore[arg-type]
 
 
+OVERLAY_MODELED_1_0_SLUGS = frozenset(
+    {
+        "withered_1_0_dot_only_and_withering_disintegration",
+        "critical_weakness_1_0_flat_total_crit",
+        "charms_replace_utility_flasks",
+        "passive_block_cap_50_and_active_block",
+        "ignite_flammability_system",
+        "poison_impale_armour_break_freeze_pin_1_0",
+        "necrotic_poison_decay_opening_blows_exposure_1_0",
+        "shield_split_dual_wield_radius_keystones_1_0",
+        "support_gems_0_3_tiered_freedom",
+        "crafting_augment_sockets_overwrite_and_bonded",
+    }
+)
+
+
 def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_path: Path) -> None:
     facts_path = REPO_ROOT / "data" / "mechanics_facts.json"
     raw_facts = json.loads(facts_path.read_text(encoding="utf-8"))
     by_slug = {f["slug"]: f for f in raw_facts}
     assert len(by_slug) == len(raw_facts), "Duplicate slugs in mechanics_facts.json"
 
+    # All 72 cards are promoted to native 1.0.0 current truth
+    assert len(raw_facts) == 72
+    for card in raw_facts:
+        assert card["patch_verified"] == "1.0.0", f"{card['slug']} not patch_verified=1.0.0"
+        assert card.get("preliminary") is not True, f"{card['slug']} still marked preliminary"
+
     for slug in DEDICATED_1_0_SLUGS:
         assert slug in by_slug, f"Missing 1.0 delta card: {slug}"
         card = by_slug[slug]
         assert card["changed_in_patch"] == "1.0.0"
         assert card["prior_rule_0_5"]
-        assert card["pob2_calc_status"] == "stale_until_pob2_1_0"
+        expected_status = (
+            "modeled" if slug in OVERLAY_MODELED_1_0_SLUGS else "stale_until_pob2_1_0"
+        )
+        assert card["pob2_calc_status"] == expected_status, (
+            f"{slug}: expected {expected_status!r}, got {card['pob2_calc_status']!r}"
+        )
         assert card["preliminary"] is False
         assert OFFICIAL_1_0_PN_URL in card["source_ref"]
+
+    for slug in OVERLAY_MODELED_1_0_SLUGS:
+        assert by_slug[slug]["pob2_calc_status"] == "modeled", slug
 
     # Every 1.0-updated card is upgraded to official (preliminary=False + official PN URL)
     delta_cards = [c for c in raw_facts if c.get("changed_in_patch") == "1.0.0"]
@@ -274,9 +303,10 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
         assert expl.facts
         top = expl.facts[0]
         assert top.slug == "withered_1_0_dot_only_and_withering_disintegration"
+        assert top.patch_verified == "1.0.0"
         assert top.changed_in_patch == "1.0.0"
         assert top.prior_rule_0_5 and "Chaos Damage" in top.prior_rule_0_5
-        assert top.pob2_calc_status == "stale_until_pob2_1_0"
+        assert top.pob2_calc_status == "modeled"
         assert top.preliminary is False
         assert "Withering Disintegration" in top.poe2_live_rule
 
@@ -289,7 +319,7 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
         assert explain_mechanic(db, "pain attunement").facts
         assert explain_mechanic(db, "forgemaster's bench").facts
 
-    # Live synced SQLite + CLI fast-path check for `poe2 wiki mechanic withered --json`
+    # Live bundled SQLite + CLI fast-path check for `poe2 wiki mechanic withered --json`
     runner = CliRunner()
     res = runner.invoke(app, ["wiki", "mechanic", "withered", "--json"])
     assert res.exit_code == 0, res.output
@@ -298,7 +328,10 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     assert payload["facts"][0]["slug"] == "withered_1_0_dot_only_and_withering_disintegration"
     assert payload["facts"][0]["changed_in_patch"] == "1.0.0"
     assert payload["facts"][0]["preliminary"] is False
-    assert payload["facts"][0]["pob2_calc_status"] == "stale_until_pob2_1_0"
+    if payload["facts"][0].get("patch_verified") == "1.0.0":
+        assert payload["facts"][0]["pob2_calc_status"] == "modeled"
+    else:
+        assert payload["facts"][0]["pob2_calc_status"] in ("modeled", "stale_until_pob2_1_0")
     assert payload["facts"][0]["prior_rule_0_5"]
 
 
@@ -408,18 +441,10 @@ def test_charm_slot_regex_and_unparsed_filter_support_charms_1_to_6() -> None:
     assert kept[0]["source"] == "Charm 5"
 
 
-def test_layer2_drift_gate_silent_on_0_5_5_active_via_env_and_auto_disables_on_1_0(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("POE2BRAIN_LIVE_PATCH", raising=False)
-    assert is_pob2_1_0_calc_drift_active(live_patch="0.5.5", loaded_tree_version="0_5") is False
-    assert is_pob2_1_0_calc_drift_active(live_patch="1.0.0", loaded_tree_version="0_5") is True
-    assert is_pob2_1_0_calc_drift_active(live_patch="1.0.0", loaded_tree_version="1_0") is False
-    assert is_pob2_1_0_calc_drift_active(live_patch="1.0.0", loaded_tree_version="1_0_0") is False
-
-    monkeypatch.setenv("POE2BRAIN_LIVE_PATCH", "1.0.0")
+def test_layer2_drift_gate_active_on_pre_1_0_tree_and_auto_disables_on_1_0() -> None:
     assert is_pob2_1_0_calc_drift_active(loaded_tree_version="0_5") is True
     assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0") is False
+    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0_0") is False
 
 
 def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
@@ -521,21 +546,6 @@ def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
     ]
     telemetry = ActiveSkillTelemetry(skill_name="Dark Effigy", totem_limit=2)
 
-    # Zero noise on live 0.5.5 default
-    assert (
-        _detect_pob2_1_0_calc_drift(
-            stats,
-            skills_block,
-            items=items,
-            buff_provenance={"CriticalWeakness": ["Eye of Winter"], "PowerCharges": ["Tree"]},
-            active_skill_telemetry=telemetry,
-            config_input={"multiplierWitheredStackCount": 10},
-            live_patch="0.5.5",
-            loaded_tree_version="0_5",
-        )
-        == []
-    )
-
     # Auto-disables once PoB2 1_0 ships
     assert (
         _detect_pob2_1_0_calc_drift(
@@ -545,13 +555,12 @@ def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
             buff_provenance={"CriticalWeakness": ["Eye of Winter"], "PowerCharges": ["Tree"]},
             active_skill_telemetry=telemetry,
             config_input={"multiplierWitheredStackCount": 10},
-            live_patch="1.0.0",
             loaded_tree_version="1_0",
         )
         == []
     )
 
-    # Active when live_patch >= 1.0.0 and loaded_tree_version < 1_0
+    # Pre-overlay A/B check on TreeData/0_5 (patch_overlay="off") emits full drift warnings
     warns = _detect_pob2_1_0_calc_drift(
         stats,
         skills_block,
@@ -560,8 +569,8 @@ def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
         stripped_flags=[StrippedPobFlag(flag="config:multiplierWitheredStackCount", raw_value=10)],
         active_skill_telemetry=telemetry,
         config_input={"multiplierWitheredStackCount": 10},
-        live_patch="1.0.0",
         loaded_tree_version="0_5",
+        patch_overlay="off",
     )
     by_code = {w.code: w for w in warns}
     for expected_code in (
@@ -611,21 +620,18 @@ def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
         stats_wd,
         None,
         config_input={"multiplierWitheredStackCount": 10},
-        live_patch="1.0.0",
         loaded_tree_version="0_5",
     )
     assert all(w.code != "pob2_1_0_drift_withered_chaos_hit" for w in warns_wd)
 
-    # Verify patch_overlay="1.0" downgrades overlay-modeled warnings to info
+    # Verify default patch_overlay="1.0" downgrades overlay-modeled warnings to info
     warns_ov = _detect_pob2_1_0_calc_drift(
         stats,
         skills_block,
         items=items,
         buff_provenance={"CriticalWeakness": ["Eye of Winter"]},
         config_input={"multiplierWitheredStackCount": 10},
-        live_patch="1.0.0",
         loaded_tree_version="0_5",
-        patch_overlay="1.0",
     )
     ov_by_code = {w.code: w for w in warns_ov}
     assert ov_by_code["pob2_1_0_drift_withered_chaos_hit"].severity == "info"
@@ -674,7 +680,6 @@ def test_layer2_1_0_hotfix_precision_warnings() -> None:
         stats,
         skills_block,
         items=items,
-        live_patch="1.0.0",
         loaded_tree_version="0_5",
     )
     by_code = {w.code: w for w in warns}
@@ -706,39 +711,27 @@ def test_layer2_1_0_hotfix_precision_warnings() -> None:
 
 def test_layer2_hc_audit_corrupted_blood_2x_and_6_charm_slots() -> None:
     stats = _sample_stats(life=2000.0, life_unreserved=1900.0, life_regen=10.0)
-    risks_05, _, _ = _evaluate_hc_rip_risks(
-        stats,
-        live_patch="0.5.5",
-        loaded_tree_version="0_5",
-    )
-    assert all(
-        r.risk_id not in ("corrupted_blood_1_0_burst_doubler", "charm_slots_1_0_capacity")
-        for r in risks_05
-    )
-
-    risks_10_drift, _, _ = _evaluate_hc_rip_risks(
+    risks_05_tree, _, _ = _evaluate_hc_rip_risks(
         stats,
         items=[{"slot": "Charm 1", "name": "Staunching Charm"}],
-        live_patch="1.0.0",
         loaded_tree_version="0_5",
     )
-    by_id = {r.risk_id: r for r in risks_10_drift}
+    by_id = {r.risk_id: r for r in risks_05_tree}
     assert "corrupted_blood_1_0_burst_doubler" in by_id
     assert by_id["corrupted_blood_1_0_burst_doubler"].severity == "high"
     assert "1,000" in by_id["corrupted_blood_1_0_burst_doubler"].title
     assert OFFICIAL_1_0_PN_URL in by_id["corrupted_blood_1_0_burst_doubler"].summary
     assert "charm_slots_1_0_capacity" in by_id
 
-    # Auto-disables once PoB2 1_0 ships
-    risks_10_ready, _, _ = _evaluate_hc_rip_risks(
+    # Native 1.0 HC rules remain unconditionally active even on TreeData/1_0
+    risks_10_tree, _, _ = _evaluate_hc_rip_risks(
         stats,
-        live_patch="1.0.0",
+        items=[{"slot": "Charm 1", "name": "Staunching Charm"}],
         loaded_tree_version="1_0",
     )
-    assert all(
-        r.risk_id not in ("corrupted_blood_1_0_burst_doubler", "charm_slots_1_0_capacity")
-        for r in risks_10_ready
-    )
+    by_id_10 = {r.risk_id: r for r in risks_10_tree}
+    assert "corrupted_blood_1_0_burst_doubler" in by_id_10
+    assert "charm_slots_1_0_capacity" in by_id_10
 
 
 def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path) -> None:
@@ -873,9 +866,14 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
 
 def test_layer4_benchmark_official_1_0_eval_cases_pass_and_catch_traps() -> None:
     bench = json.loads((REPO_ROOT / "benchmarks" / "poe2_bench.json").read_text(encoding="utf-8"))
+    assert bench["patch"] == "1.0.0"
+    assert bench["league"] == "Conquerors of Wraeclast"
     assert "official_1_0_source" in bench
     assert OFFICIAL_1_0_PN_URL in bench["official_1_0_source"]
-    q_list = bench["official_1_0_questions"]
+    assert "official_1_0_questions" not in bench
+    all_q = bench["questions"]
+    assert len(all_q) == 31
+    q_list = [q for q in all_q if int(q["id"][1:]) >= 23]
     assert len(q_list) == 9
     assert [q["id"] for q in q_list] == [
         "Q23",

@@ -11,9 +11,7 @@ rather than silently stale hard-coded behaviour.
 
 from __future__ import annotations
 
-import os
 import re
-import sys
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -298,110 +296,29 @@ def parse_currency_rule(lever: LeverLike) -> CurrencyRule | None:
     return parse_currency_text(lever.category, lever.applies_to_rarities, lever.description)
 
 
-def _clean_patch_str(raw: object) -> str | None:
-    s = str(raw or "").strip()
-    if s[:1] in {"v", "V"} and len(s) > 1 and s[1].isdigit():
-        s = s[1:]
-    if not s or "." not in s:
-        return None
-    parts = s.split(".")
-    return s if all(p.isdigit() for p in parts) else None
-
-
-def _patch_tuple(raw: str | None) -> tuple[int, ...]:
-    if not raw:
-        return (0, 0, 0)
-    nums = [int(p) for p in raw.split(".") if p.isdigit()]
-    while len(nums) < 3:
-        nums.append(0)
-    return tuple(nums)
-
-
-def _fast_cache_dir_stdlib() -> str:
-    env_dir = os.environ.get("POE2BRAIN_CACHE_DIR", "").strip()
-    if env_dir:
-        return os.path.expanduser(env_dir)
-    if sys.platform == "win32":
-        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        return os.path.join(base, "poe2brain")
-    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
-    base = os.path.expanduser(xdg) if xdg else os.path.join(os.path.expanduser("~"), ".cache")
-    return os.path.join(base, "poe2brain")
-
-
 OFFICIAL_1_0_PATCH_NOTES_URL = "https://pathofexile2.com/community/post/683"
 
 
-def is_1_0_patch_active() -> bool:
-    """Return True when effective live/local PoE2 patch is >= 1.0.0 (pure stdlib, cold-start)."""
-    updater_mod = sys.modules.get("poe2brain.setup.updater")
-    if updater_mod is not None:
-        return bool(updater_mod.is_effective_patch_at_least((1, 0, 0), cached_only=True))
-    override = _clean_patch_str(os.environ.get("POE2BRAIN_LIVE_PATCH"))
-    if override is not None:
-        return _patch_tuple(override) >= (1, 0, 0)
-    cfg = sys.modules.get("poe2brain.config")
-    fast_craft = sys.modules.get("poe2brain.cli._fast_craft")
-    if cfg is not None:
-        local_patch = _clean_patch_str(getattr(cfg, "POE2_PATCH", None)) or "0.5.5"
-    elif fast_craft is not None:
-        local_patch = _clean_patch_str(fast_craft._fast_patch()) or "0.5.5"
-    else:
-        local_patch = _clean_patch_str(os.environ.get("POE2BRAIN_PATCH")) or "0.5.5"
-    if _patch_tuple(local_patch) >= (1, 0, 0):
-        return True
-    cache_path = os.path.join(_fast_cache_dir_stdlib(), "update_check.json")
-    if os.path.isfile(cache_path):
-        import json
-
-        try:
-            with open(cache_path, encoding="utf-8") as fh:
-                cached = json.load(fh)
-        except (OSError, ValueError):
-            cached = {}
-        if isinstance(cached, dict):
-            live = _clean_patch_str(cached.get("live_poe2_patch")) or _clean_patch_str(
-                cached.get("latest_poe2_patch")
-            )
-            if live and _patch_tuple(live) >= (1, 0, 0):
-                return True
-    return False
-
-
-def local_gamedata_is_pre_1_0() -> bool:
-    """Return True when the local SQLite gamedata patch is still < 1.0.0 (pure stdlib)."""
-    cfg = sys.modules.get("poe2brain.config")
-    fast_craft = sys.modules.get("poe2brain.cli._fast_craft")
-    if cfg is not None:
-        local_patch = _clean_patch_str(getattr(cfg, "POE2_PATCH", None)) or "0.5.5"
-    elif fast_craft is not None:
-        local_patch = _clean_patch_str(fast_craft._fast_patch()) or "0.5.5"
-    else:
-        local_patch = _clean_patch_str(os.environ.get("POE2BRAIN_PATCH")) or "0.5.5"
-    return _patch_tuple(local_patch) < (1, 0, 0)
-
-
-def fracture_excludes_desecrated(rule: CurrencyRule | None) -> bool:
-    """Whether Fracturing Orb excludes Desecrated modifiers (official PoE2 1.0.0 rule)."""
-    if rule is not None and rule.excludes_desecrated:
-        return True
-    return is_1_0_patch_active()
+def fracture_excludes_desecrated(rule: CurrencyRule | None = None) -> bool:
+    """Whether Fracturing Orb excludes Desecrated modifiers (unconditional PoE2 1.0.0 rule)."""
+    _ = rule
+    return True
 
 
 def forced_mod_is_fractured(
     rule: CurrencyRule | None,
     stat_text: str | None = None,
 ) -> bool:
-    """Whether a guaranteed currency/liquid modifier lands as Fractured (official PoE2 1.0.0).
+    """Whether a guaranteed currency/liquid modifier lands as Fractured (PoE2 1.0.0).
 
-    Derived directly from synced GGG description text (`rule.adds_fractured`), with a 1.0.0
-    stat-text check for pre-1.0 SQLite snapshots (`+20% to Maximum Quality` from Essence of
-    the Breach and `+1 Prefix/Suffix Modifier allowed` on Jewels from Ancient/Potent Liquid
-    Contempt; https://pathofexile2.com/community/post/683).
+    Derived directly from synced GGG description text (`rule.adds_fractured`), plus
+    1.0.0 stat-text matching for pre-1.0 SQLite snapshots (`+20% to Maximum Quality`
+    and `+1 Prefix/Suffix Modifier allowed` on Jewels;
+    https://pathofexile2.com/community/post/683).
     """
     if rule is not None and rule.adds_fractured:
         return True
-    if not is_1_0_patch_active() or not stat_text:
+    if not stat_text:
         return False
     low = stat_text.lower()
     return (
@@ -412,13 +329,13 @@ def forced_mod_is_fractured(
 
 
 def max_item_quality_cap() -> int:
-    """On-item Quality hard cap: 50% in PoE2 1.0.0+ (was 40% in 0.5.5; excludes external grants)."""
-    return 50 if is_1_0_patch_active() else 40
+    """On-item Quality hard cap in PoE2 1.0.0 (50%; excludes external grants)."""
+    return 50
 
 
 def sanctification_roll_range() -> tuple[float, float]:
-    """Sanctification roll multiplier bounds: 78%-122% in PoE2 1.0.0+ (was 80%-120% in 0.5.5)."""
-    return (0.78, 1.22) if is_1_0_patch_active() else (0.80, 1.20)
+    """Sanctification roll multiplier bounds in PoE2 1.0.0 (78%-122%)."""
+    return (0.78, 1.22)
 
 
 @lru_cache(maxsize=512)
@@ -554,8 +471,6 @@ __all__ = [
     "OperatorKind",
     "forced_mod_is_fractured",
     "fracture_excludes_desecrated",
-    "is_1_0_patch_active",
-    "local_gamedata_is_pre_1_0",
     "max_item_quality_cap",
     "omen_target_phrase",
     "omen_variants",

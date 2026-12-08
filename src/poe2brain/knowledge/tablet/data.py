@@ -507,7 +507,7 @@ TABLET_REGEX_PRESET_SPECS: dict[str, _RegexPresetSpec] = {
         description=(
             "Ritual Omen & Nameless jackpot rolling: Omen chance, extra Rerolls, Tribute gain, "
             "reduced Defer/Reroll costs, and free rerolls "
-            "(PoE2 1.0.0: Ritual Chaotic Omens removed)."
+            "(1.0.0: Ritual Chaotic Omens removed)."
         ),
     ),
     "boss_irradiated": _RegexPresetSpec(
@@ -524,7 +524,7 @@ TABLET_REGEX_PRESET_SPECS: dict[str, _RegexPresetSpec] = {
         description=(
             "Boss-rush & Irradiated Map Device rolling: Waystone Quantity, Map Boss "
             "Item Quantity/Rarity/Waystones, Pack Size, and Item Rarity "
-            "(PoE2 1.0.0: Tablet Waystone Quantity no longer scales Crisis/Origin Boss Fragments)."
+            "(1.0.0: Tablet Waystone Quantity does not scale Crisis/Origin Boss Fragments)."
         ),
     ),
     "abyss_farm": _RegexPresetSpec(

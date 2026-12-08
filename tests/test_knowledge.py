@@ -417,10 +417,25 @@ def test_knowledge_1_0_catalog_relic_tablet_and_day0_alignment() -> None:
     from poe2brain.knowledge.tablet import blueprints as tablet_bp
     from poe2brain.knowledge.tablet import data as tablet_data
 
-    # All 27 ascendancies cataloged (23 live + 4 official 1.0), Volatility removed from Chayula
+    # All 27 ascendancies cataloged (10 native 1.0.0 classes); Duelist/Shadow are NOT trap classes
     assert len(meta_catalog._ASCENDANCY_PROFILES) == 27
     for asc in ("The Knight", "The Master at Arms", "The Assassin", "The Infiltrator"):
         assert asc in meta_catalog._ASCENDANCY_PROFILES
+    for native_1_0 in (
+        "duelist",
+        "shadow",
+        "assassin",
+        "theassassin",
+        "infiltrator",
+        "theinfiltrator",
+        "knight",
+        "theknight",
+        "masteratarms",
+        "themasteratarms",
+    ):
+        assert native_1_0 not in meta_catalog.POE1_OR_UNRELEASED_TRAP_CLASSES
+    for poe1_trap in ("trickster", "saboteur", "slayer", "gladiator", "champion", "scion"):
+        assert poe1_trap in meta_catalog.POE1_OR_UNRELEASED_TRAP_CLASSES
     chayula = meta_catalog._ASCENDANCY_PROFILES["Acolyte of Chayula"]
     assert "volatility/inner turmoil removed" in str(chayula["summary"]).lower()
     assert "volatility" not in " ".join(chayula["archetypes"]).lower()

@@ -336,7 +336,7 @@ def test_plan_tablets_slots_clamping_zh_goals_budgets_and_avoid() -> None:
     zh_plan = plan_tablets("祭坛", slots=2, budget="juice")
     assert zh_plan.goal == "ritual"
     assert zh_plan.slots[0].target_rarity == "Rare (2P+2S)"
-    assert any("Sacred Bloom" in n for n in zh_plan.atlas_synergy_notes)
+    assert any("Conquerors of Wraeclast" in n for n in zh_plan.atlas_synergy_notes)
 
     starter_p = plan_tablets("currency", slots=3, budget="starter")
     juice_p = plan_tablets("currency", slots=3, budget="juice")

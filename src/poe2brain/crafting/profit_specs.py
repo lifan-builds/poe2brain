@@ -967,7 +967,7 @@ def default_curated_recipes() -> list[CraftRecipeSpec]:
             recipe_id="verisium_runic_fork_proj_transform",
             name="Verisium Anvil: Runic Fork -> Runemastered Runic Fork (+2 Spell Projectiles)",
             budget_tier="low",
-            archetype="Patch 0.5 Verisium Anvil 1-in-3 Base Implicit Transform",
+            archetype="Verisium Anvil 1-in-3 Base Implicit Transform",
             base_type="Runic Fork",
             ilvl=81,
             live_trade_priority=14,
@@ -1132,7 +1132,7 @@ def default_curated_recipes() -> list[CraftRecipeSpec]:
             ],
             notes=(
                 "Included to prove mathematically why chancing T0 Headhunter (~110 Div expected "
-                "cost vs ~8.7 Div market buy) is a -92% ROI trap in Forbidden Rites."
+                "cost vs ~8.7 Div market buy) is a -92% ROI trap in live PoE2."
             ),
         ),
     ]

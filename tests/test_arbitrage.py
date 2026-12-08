@@ -154,7 +154,7 @@ def _make_exchange_entry(
         "listing": {
             "account": {
                 "name": account,
-                "online": {"league": "Forbidden Rites"} if online else None,
+                "online": {"league": "Conquerors of Wraeclast"} if online else None,
             },
             "offers": [
                 {
@@ -350,7 +350,7 @@ def test_numeraire_lag_stripped_while_real_cross_denomination_detected(tmp_path:
     )
     try:
         with ArbitrageScanner(economy=econ, trade2=t2) as scanner:
-            opps, traps = scanner.scan_cross_denomination_spreads("Forbidden Rites")
+            opps, traps = scanner.scan_cross_denomination_spreads("Conquerors of Wraeclast")
 
         opp_ids = {o.id for o in opps}
         assert "cross_denom:perfect-chaos-orb" not in opp_ids
@@ -548,7 +548,9 @@ def test_live_exchange_shark_misclick_defense_and_triangular_cycle(tmp_path: Pat
     )
     try:
         with ArbitrageScanner(economy=econ, trade2=t2) as scanner:
-            quotes, opps, traps = scanner.scan_live_order_books_and_triangles("Forbidden Rites")
+            quotes, opps, traps = scanner.scan_live_order_books_and_triangles(
+                "Conquerors of Wraeclast"
+            )
 
         # Must query online offers, never Trade2Client.exchange's default "any"
         assert seen_statuses == ["online"] * 6
@@ -906,13 +908,13 @@ def test_conversions_and_set_assembly_against_bundled_sqlite(tmp_path: Path) -> 
     try:
         with ArbitrageScanner(economy=econ, trade2=t2) as scanner:
             report_all = scanner.scan_all(
-                "Forbidden Rites",
+                "Conquerors of Wraeclast",
                 include_live_exchange=False,
                 include_encounter_gated=True,
                 limit=30,
             )
             report_hideout = scanner.scan_all(
-                "Forbidden Rites",
+                "Conquerors of Wraeclast",
                 include_live_exchange=False,
                 include_encounter_gated=False,
                 min_volume_divine=1.2,
@@ -1215,19 +1217,19 @@ def test_triangle_and_scan_opportunities_enforce_min_volume_divine(tmp_path: Pat
     try:
         with ArbitrageScanner(economy=econ, trade2=t2) as scanner:
             _, low_floor_opps, _ = scanner.scan_live_order_books_and_triangles(
-                "Forbidden Rites", min_volume_divine=0.2
+                "Conquerors of Wraeclast", min_volume_divine=0.2
             )
             assert any(o.mechanism == ArbitrageMechanism.TRIANGULAR_CYCLE for o in low_floor_opps)
 
             _, high_floor_opps, _ = scanner.scan_live_order_books_and_triangles(
-                "Forbidden Rites", min_volume_divine=2.0
+                "Conquerors of Wraeclast", min_volume_divine=2.0
             )
             assert not any(
                 o.mechanism == ArbitrageMechanism.TRIANGULAR_CYCLE for o in high_floor_opps
             )
 
             report = scanner.scan_all(
-                "Forbidden Rites",
+                "Conquerors of Wraeclast",
                 include_live_exchange=True,
                 min_volume_divine=2.0,
             )
@@ -1354,7 +1356,7 @@ def test_recipes_helpers_and_trap_deduplication() -> None:
                 id="simulacrum-splinter",
                 name="Simulacrum Splinter",
                 category="delirium",
-                league="Forbidden Rites",
+                league="Conquerors of Wraeclast",
                 item_id=None,
                 base_type=None,
                 scout_exalted=4.5,

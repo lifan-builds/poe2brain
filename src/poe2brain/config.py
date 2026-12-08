@@ -74,7 +74,8 @@ def get_gamedata_patch(db_path: Path | None = None) -> str:
     return "unknown"
 
 
-DEFAULT_LEAGUE: str = os.environ.get("POE2BRAIN_LEAGUE", "Forbidden Rites")
+DEFAULT_PATCH: str = "1.0.0"
+DEFAULT_LEAGUE: str = os.environ.get("POE2BRAIN_LEAGUE", "Conquerors of Wraeclast")
 POE2_PATCH: str = get_gamedata_patch()
 
 
@@ -85,7 +86,16 @@ def normalize_league_name(league: str | None) -> str:
         return DEFAULT_LEAGUE
     low = re.sub(r"\s+", " ", raw.lower())
     base = DEFAULT_LEAGUE
-    if low in ("sc", "softcore", base.lower(), "普通", "赛季", "当前赛季", "禁忌秘仪"):
+    if low in (
+        "sc",
+        "softcore",
+        base.lower(),
+        "普通",
+        "赛季",
+        "当前赛季",
+        "瓦尔克拉斯征服者",
+        "征服者",
+    ):
         return base
     if low in (
         "hc",
@@ -95,7 +105,8 @@ def normalize_league_name(league: str | None) -> str:
         "专家",
         "专家服",
         "专家模式",
-        "专家 禁忌秘仪",
+        "专家 瓦尔克拉斯征服者",
+        "专家 征服者",
     ):
         return f"HC {base}"
     if low in ("ssf", f"ssf {base.lower()}", "独狼", "独狼服", "自力", "自力模式"):

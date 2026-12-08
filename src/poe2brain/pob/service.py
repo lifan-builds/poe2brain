@@ -626,7 +626,7 @@ class BuildService:
         return {
             "slot": raw.get("slot", slot),
             "rev": raw.get("rev", 1),
-            "patch_overlay": raw.get("patchOverlay", "off"),
+            "patch_overlay": raw.get("patchOverlay", "1.0"),
             "character": raw.get("character") or {},
             "stats": typed_stats,
             "raw_pob_stats": raw.get("stats") or {},
@@ -845,7 +845,7 @@ class BuildService:
         apply_dewater: bool = False,
         keep: Sequence[str] | None = None,
         skill_group: int | None = None,
-        overcap_target: int = 15,
+        overcap_target: int = 30,
         lang: str | None = None,
     ) -> DewateredAudit:
         self._sync_bridge_patch_overlay(slot=slot)
@@ -880,7 +880,7 @@ class BuildService:
         *,
         apply_dewater: bool = False,
         top_defensive_nodes: int = 5,
-        overcap_target: int = 15,
+        overcap_target: int = 30,
         lang: str | None = None,
     ) -> HcRipAuditReport:
         """Run a Hardcore Pinnacle Boss (Arbiter/Xesht) survivability, ES-bypass, Chaos 2x ES,

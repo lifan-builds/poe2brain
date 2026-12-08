@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from poe2brain.config import DEFAULT_LEAGUE
 from poe2brain.models.filters import (
     SemanticDropTier,
     TierVisualStyle,
@@ -87,7 +88,7 @@ THEME_PRESETS: dict[str, ThemePresetSpec] = {
         id="forbidden_abyss",
         name="Forbidden Abyss",
         description=(
-            "Forbidden Rites signature look: "
+            f"{DEFAULT_LEAGUE} signature look: "
             "abyssal emerald & royal gold over obsidian-violet."
         ),
         tiers={

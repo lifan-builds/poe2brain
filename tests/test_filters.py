@@ -664,7 +664,7 @@ def test_filter_generator_output_parity_and_coop_sections() -> None:
 
     ssf_res = fg.generate(
         strictness=StrictnessTier.UBER_STRICT,
-        league="SSF Forbidden Rites",
+        league="SSF Conquerors of Wraeclast",
         use_live_economy=False,
     )
     assert ssf_res.validation.valid is True

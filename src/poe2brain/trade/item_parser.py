@@ -514,14 +514,11 @@ def _detect_stale_base_warnings(
 
     low = clean.lower()
     if low in _RENAMED_1_0_BASES:
-        from poe2brain.setup.updater import is_effective_patch_at_least
-
-        if is_effective_patch_at_least((1, 0, 0), cached_only=True):
-            new_name = _RENAMED_1_0_BASES[low]
-            return [
-                f"Renamed in PoE2 1.0.0: {clean!r} was renamed to {new_name!r} "
-                "(https://pathofexile2.com/community/post/683)."
-            ]
+        new_name = _RENAMED_1_0_BASES[low]
+        return [
+            f"Renamed in PoE2 1.0.0: {clean!r} was renamed to {new_name!r} "
+            "(https://pathofexile2.com/community/post/683)."
+        ]
 
     if m := STALE_01_BASE_PREFIX_RE.match(clean):
         prefix = m.group(1)

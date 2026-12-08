@@ -10,7 +10,7 @@ from typing import Any
 
 from poe2brain.config import DEFAULT_LEAGUE
 from poe2brain.crafting._linalg import native_simulate_recipe_stages
-from poe2brain.crafting.mechanics import OmenEffect, OperatorKind, is_1_0_patch_active
+from poe2brain.crafting.mechanics import OmenEffect, OperatorKind
 from poe2brain.crafting.planner import (
     CraftingPlanner,
     PriceBook,
@@ -237,11 +237,12 @@ class CraftProfitScanner:
         max_trade_queries: int,
         trade_delay_seconds: float,
         is_exit: bool,
+        allow_economy: bool = True,
     ) -> MarketQuoteSummary:
         del divine_rate_ex
         quote, made_network_call = resolve_market_quote(
             spec,
-            economy=self._economy,
+            economy=self._economy if allow_economy else None,
             trade2_instance=self._trade2,
             get_trade2=self._get_trade2,
             bundle=self.bundle,
@@ -282,7 +283,7 @@ class CraftProfitScanner:
         list[str],  # warnings
     ]:
         warnings: list[str] = []
-        if recipe.patch_1_0_warning and is_1_0_patch_active():
+        if recipe.patch_1_0_warning:
             warnings.append(recipe.patch_1_0_warning)
         base_entry: BaseItemEntry = self.engine.resolve_base(recipe.base_type)
 
@@ -1151,6 +1152,7 @@ class CraftProfitScanner:
         league: str = DEFAULT_LEAGUE,
         currency_prices_ex: Mapping[str, float] | None = None,
         divine_rate_ex: float | None = None,
+        live_economy: bool = True,
         live_trade: bool = False,
         max_trade_queries: int = 8,
         trade_delay_seconds: float = 1.5,
@@ -1160,7 +1162,9 @@ class CraftProfitScanner:
     ) -> CraftProfitEvaluation:
         if currency_prices_ex is None:
             prices_map, div_ex, _, _, _ = build_sanitized_crafting_prices(
-                self._get_economy() if live_trade or self._economy is not None else None,
+                self._get_economy()
+                if live_economy and (live_trade or self._economy is not None)
+                else None,
                 league=league,
             )
         else:
@@ -1181,6 +1185,7 @@ class CraftProfitScanner:
             max_trade_queries=max_trade_queries,
             trade_delay_seconds=trade_delay_seconds,
             is_exit=False,
+            allow_economy=live_economy,
         )
         exit_quote = self._resolve_market_quote(
             recipe.exit_market,
@@ -1190,6 +1195,7 @@ class CraftProfitScanner:
             max_trade_queries=max_trade_queries,
             trade_delay_seconds=trade_delay_seconds,
             is_exit=True,
+            allow_economy=live_economy,
         )
 
         unit_base_ex = base_quote.selected_price_ex
@@ -1250,7 +1256,9 @@ class CraftProfitScanner:
     ) -> CraftProfitScanReport:
         self._live_trade_calls_made = 0
         econ = (
-            self._get_economy() if (live_economy and currency_prices_ex is None) else self._economy
+            self._get_economy()
+            if (live_economy and currency_prices_ex is None)
+            else (self._economy if live_economy else None)
         )
 
         prices_map, div_ex, chaos_ex, pricing, anomalies = build_sanitized_crafting_prices(
@@ -1268,7 +1276,7 @@ class CraftProfitScanner:
         )
 
         evals: list[CraftProfitEvaluation] = []
-        skip_stale_default = recipes is None and is_1_0_patch_active()
+        skip_stale_default = recipes is None
         for idx_r, rec in enumerate(candidate_recipes):
             try:
                 ev = self.evaluate_recipe(
@@ -1276,6 +1284,7 @@ class CraftProfitScanner:
                     league=league,
                     currency_prices_ex=prices_map,
                     divine_rate_ex=div_ex,
+                    live_economy=live_economy,
                     live_trade=live_trade,
                     max_trade_queries=max_trade_queries,
                     trade_delay_seconds=trade_delay_seconds,

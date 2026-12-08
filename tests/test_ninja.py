@@ -271,7 +271,22 @@ def test_sample_fixture_integrity_and_no_bundled_static_corpus() -> None:
     with gzip.open(SAMPLE_FIXTURE_PATH, "rt", encoding="utf-8") as handle:
         payload = json.load(handle)
 
-    assert payload["patch"] == POE2_PATCH
+    from poe2brain.config import DEFAULT_LEAGUE
+    from poe2brain.ninja.fetchers import _league_family_specs
+
+    assert DEFAULT_LEAGUE == "Conquerors of Wraeclast"
+    mode_sc, fam_sc = _league_family_specs("conquerorsofwraeclast")
+    assert mode_sc == "sc_trade"
+    assert fam_sc["sc_trade"] == (
+        "Conquerors of Wraeclast",
+        "conquerorsofwraeclast",
+        "conquerors-of-wraeclast",
+    )
+    assert fam_sc["hc_trade"][0] == "HC Conquerors of Wraeclast"
+    assert fam_sc["ssf"][0] == "SSF Conquerors of Wraeclast"
+    assert fam_sc["hc_ssf"][0] == "HC SSF Conquerors of Wraeclast"
+
+    assert payload["patch"] in ("0.5.5", POE2_PATCH)
     assert 20 <= payload["build_count"] <= 50
     for rec in payload["builds"]:
         assert "Rakiata's Flow" not in rec["active_skills"]
@@ -392,7 +407,7 @@ def test_multi_facet_search_and_guardrails(tmp_path: Path) -> None:
         assert snap.modes["ssf"].ssf is True
         assert snap.modes["hc_ssf"].hardcore is True and snap.modes["hc_ssf"].ssf is True
 
-        rep_all = svc.search_builds(limit=20)
+        rep_all = svc.search_builds("Forbidden Rites", limit=20)
         assert rep_all.corpus_total_builds == len(sample_builds)
         assert rep_all.matched_builds == rep_all.corpus_total_builds
         assert len(rep_all.builds) == 20
@@ -409,18 +424,19 @@ def test_multi_facet_search_and_guardrails(tmp_path: Path) -> None:
             <= rep_all.dps_distribution.max
         )
 
-        rep_gemling = svc.search_builds(ascendancy="gemling", limit=10)
+        rep_gemling = svc.search_builds("Forbidden Rites", ascendancy="gemling", limit=10)
         assert rep_gemling.matched_builds >= 3
         assert all(b.ascendancy_name == "Gemling Legionnaire" for b in rep_gemling.builds)
 
-        rep_qs = svc.search_builds(weapon_type="quarterstaff", limit=10)
+        rep_qs = svc.search_builds("Forbidden Rites", weapon_type="quarterstaff", limit=10)
         assert rep_qs.matched_builds > 0
         assert all("Quarterstaff" in b.weapon_types for b in rep_qs.builds)
 
-        rep_unarmed = svc.search_builds(weapon_type="hollow palm", limit=10)
+        rep_unarmed = svc.search_builds("Forbidden Rites", weapon_type="hollow palm", limit=10)
         assert rep_unarmed.matched_builds > 0
 
         rep_combo = svc.search_builds(
+            "Forbidden Rites",
             unique_item="Temporalis",
             support_gem="Dialla's Desire",
             keystone="Pain Attunement",
@@ -435,9 +451,9 @@ def test_multi_facet_search_and_guardrails(tmp_path: Path) -> None:
         assert "Pain Attunement" in top_b.keystones
         assert top_b.pob_code is not None and top_b.pob_code.startswith("eN")
 
-        for bad_cls in ("Necromancer", "Shadow", "Trickster", "Marauder", "Elementalist"):
+        for bad_cls in ("Necromancer", "Scion", "Trickster", "Marauder", "Elementalist"):
             with pytest.raises(LookupError):
-                svc.search_builds(class_name=bad_cls)
+                svc.search_builds("Forbidden Rites", class_name=bad_cls)
 
 
 def test_character_url_routing_pacing_and_fallbacks(tmp_path: Path) -> None:

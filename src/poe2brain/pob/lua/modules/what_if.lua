@@ -814,7 +814,7 @@ return function(ctx)
 		if params.patchOverlay ~= nil and params.patchOverlay ~= dkjson.null and ctx.parseOverlayMode then
 			reqPatchOverlay = ctx.parseOverlayMode(params.patchOverlay)
 		end
-		local prevPatchOverlay = ctx.patchOverlayRequested or "off"
+		local prevPatchOverlay = ctx.patchOverlayRequested or "1.0"
 
 		-- Parse & validate any candidate items up front (before touching build state)
 		local parsedEquips = {}

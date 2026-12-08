@@ -31,7 +31,7 @@ class _StubCategoryEconomy:
     def get_category_market_summary(
         self,
         categories: tuple[str, ...],
-        league: str = "Forbidden Rites",
+        league: str = "Conquerors of Wraeclast",
         *,
         token_filter: tuple[str, ...] | None = None,
         entry_tokens: tuple[str, ...] | None = None,

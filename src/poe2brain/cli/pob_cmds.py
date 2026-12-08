@@ -174,7 +174,7 @@ def pob_audit_cmd(
     overcap: Annotated[
         int,
         typer.Option("--overcap", help="Minimum elemental resist overcap margin % to enforce."),
-    ] = 15,
+    ] = 30,
     full: FullOpt = False,
     json_output: JsonOpt = False,
     lang: BuildLangOpt = None,
@@ -338,7 +338,7 @@ def pob_hc_audit_cmd(
     overcap: Annotated[
         int,
         typer.Option("--overcap", help="Minimum elemental resist overcap margin % to enforce."),
-    ] = 15,
+    ] = 30,
     json_output: JsonOpt = False,
     lang: BuildLangOpt = None,
 ) -> None:

@@ -930,7 +930,11 @@ def test_audit_tracks_saved_skill_and_spirit_on_each_weapon_set(
         "Herald of Thunder": "Both",
     }.items()
     assert "unselected_quest_rewards" in audit.warning_codes
-    assert any(q.area == "Qimah" for q in audit.unselected_quest_rewards)
+    assert len(audit.unselected_quest_rewards) >= 1
+    assert all(
+        q.area != "Qimah" and "interlude" not in q.act.lower()
+        for q in audit.unselected_quest_rewards
+    )
     assert "剧情永久奖励未勾选" in chinese
 
     xml = ET.fromstring(build_service.export_build(slot=slot, fmt="xml"))
@@ -1071,7 +1075,10 @@ def test_rank_radius_jewels_controlled_metamorphosis_and_against_darkness(
         "Against the Darkness", slot="socket_oracle", max_path_dist=0, top_n=5
     )
     assert atd_report.jewel_name == "Against the Darkness"
-    assert all(c.ring_index == 1 and c.ring_label == "Small Radius" for c in atd_report.candidates)
+    assert all(
+        c.ring_index == 1 and c.ring_label == "Small Radius (1.0 -30%)"
+        for c in atd_report.candidates
+    )
     leader = atd_report.candidates[0]
     raw_item = "\n".join(
         [

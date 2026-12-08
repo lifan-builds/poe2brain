@@ -229,9 +229,9 @@ def test_runtime_notices_mcp_and_cli_json(tmp_path: Path, monkeypatch: pytest.Mo
             {
                 "checked_ts": 9_999_999_999.0,
                 "checked_at": "2026-12-01T00:00:00Z",
-                "latest_version": "1.0.0",
-                "latest_poe2_patch": "1.0.0",
-                "live_poe2_patch": "1.0.0",
+                "latest_version": "1.1.0",
+                "latest_poe2_patch": "1.1.0",
+                "live_poe2_patch": "1.1.0",
             }
         ),
         encoding="utf-8",
@@ -239,7 +239,7 @@ def test_runtime_notices_mcp_and_cli_json(tmp_path: Path, monkeypatch: pytest.Mo
     stale_mcp = mcp_server.poe2_explain_mechanic("block")
     notices = stale_mcp.get("_runtime_notices") or []
     patch_notice = next(n for n in notices if n["code"] == "patch_outdated")
-    assert patch_notice["live_patch"] == "1.0.0"
+    assert patch_notice["live_patch"] == "1.1.0"
     assert patch_notice["upgrade_command"]
     assert patch_notice["mcp_reload_hint"]
 

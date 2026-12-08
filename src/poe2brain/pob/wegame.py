@@ -215,7 +215,11 @@ _KEYWORD_ITEM_CLASS_FALLBACKS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("魔力",), "ManaFlask"),
     (("生命",), "LifeFlask"),
     (("法器",), "Focus"),
+    (("圆盾",), "Targe"),
+    (("塔盾",), "Tower Shield"),
+    (("纹章盾",), "Crest Shield"),
     (("轻盾",), "Buckler"),
+    (("盾", "格挡"), "Tower Shield"),
     (("盾", "格挡"), "Shield"),
     (("箭袋",), "Quiver"),
     (("战矛", "长矛"), "Spear"),
@@ -555,7 +559,7 @@ def _quest_config_inputs(
             totals[key] = totals.get(key, 0.0) + val
 
     # Exact subset-sum decomposition for stacked additive permanent quests (e.g. Spirit quests
-    # across Act 1 / Act 3 / Interlude summed into one WeGame line) — derived from `catalog.quests`.
+    # across Acts 1–6 summed into one WeGame line) — derived from `catalog.quests`.
     stacked_groups: dict[str, list[tuple[str, int]]] = {}
     for q in quests:
         if q.get("kind") != "permanent_stat":

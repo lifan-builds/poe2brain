@@ -266,9 +266,7 @@ _POE1_CLASS_ALIASES: dict[str, str] = {
     "traptool": "Traps",
 }
 
-_SHIELD_SUBCLASS_FILTER_NAMES: frozenset[str] = frozenset(
-    {"Tower Shields", "Crest Shields", "Targes"}
-)
+_SHIELD_SPLIT_CLASSES: tuple[str, ...] = ("Tower Shields", "Crest Shields", "Targes")
 
 _RENAMED_01_BASETYPES: dict[str, str] = {
     "dualstring bow": "Gemini Bow",
@@ -314,13 +312,9 @@ def _heal_single_class(
         return target, f'Healed singular/internal Class "{val}" -> "{target}"'
     if low in _POE1_CLASS_ALIASES:
         target = _POE1_CLASS_ALIASES[low]
-        if (
-            target in _SHIELD_SUBCLASS_FILTER_NAMES
-            and target not in index.valid_filter_classes
-            and "Shields" in index.valid_filter_classes
-        ):
-            return "Shields", f'Mapped 1.0 Shield subclass "{val}" -> "Shields" (pre-1.0 DB)'
         return target, f'Migrated Class alias "{val}" -> "{target}"'
+    if low in ("shield", "shields") and "Tower Shields" in index.valid_filter_classes:
+        return "Tower Shields", f'Migrated pre-1.0 Class "{val}" -> "Tower Shields"'
     if low in internal_ci:
         target = internal_ci[low]
         return target, f'Healed singular/internal Class "{val}" -> "{target}"'
@@ -482,6 +476,26 @@ def _heal_parsed_filter_detailed(
                 valid_c: list[str] = []
                 valid_cq: list[bool] = []
                 for val, qf in zip(st.values, st.quoted_flags, strict=False):
+                    if (
+                        val.strip().lower() in ("shield", "shields")
+                        and "Shields" not in index.valid_filter_classes
+                        and any(c in index.valid_filter_classes for c in _SHIELD_SPLIT_CLASSES)
+                    ):
+                        expanded = [
+                            c for c in _SHIELD_SPLIT_CLASSES if c in index.valid_filter_classes
+                        ]
+                        fixes.append(
+                            f'L{st.line}: Migrated pre-1.0 Class "{val}" -> '
+                            + " ".join(f'"{c}"' for c in expanded)
+                            + "."
+                        )
+                        if val not in healed_items:
+                            healed_items.append(val)
+                        for exp_c in expanded:
+                            if exp_c not in valid_c:
+                                valid_c.append(exp_c)
+                                valid_cq.append(True if " " in exp_c else qf)
+                        continue
                     healed_c, fix_msg = _heal_single_class(
                         val,
                         is_exact=is_exact,

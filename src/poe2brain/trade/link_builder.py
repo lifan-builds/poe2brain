@@ -24,7 +24,6 @@ from poe2brain.config import (
     normalize_league_name,
 )
 from poe2brain.models.common import Poe2Model
-from poe2brain.setup.updater import is_effective_patch_at_least
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import resolve_slot_or_category
 from poe2brain.trade.stat_matcher import (
@@ -1297,7 +1296,7 @@ def build_trade_link(
         preset_min_any = p_spec.min_any_match
 
     warnings: list[str] = []
-    if p_spec is not None and p_spec.patch_1_0_warning and is_effective_patch_at_least((1, 0, 0)):
+    if p_spec is not None and p_spec.patch_1_0_warning:
         warnings.append(p_spec.patch_1_0_warning)
     resolved_filters: list[ResolvedStatFilter] = []
     filters_block: dict[str, Any] = {}
@@ -1710,8 +1709,8 @@ def build_trade_link(
         if not_filters:
             explicit_groups.append({"type": "not", "filters": not_filters})
 
-    # Official PoE2 1.0.0 stat/slot warnings (silent on 0.5.5 defaults)
-    if is_effective_patch_at_least((1, 0, 0), cached_only=True) and resolved_filters:
+    # Official PoE2 1.0.0 stat/slot warnings (unconditional)
+    if resolved_filters:
         filter_texts = [f"{rf.raw} {rf.label}".lower() for rf in resolved_filters]
         if stat_cat == "armour.gloves" and any("critical damage bonus" in t for t in filter_texts):
             warnings.append(

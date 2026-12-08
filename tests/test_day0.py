@@ -71,7 +71,8 @@ def test_day0_geared_pob2_probes_unlock_slots_inflation_and_subascendancy() -> N
 
     dv = probe_ascendancy_day0("Disciple of Varashta")
     dv_by = {nd.notable_name: nd for nd in dv.notable_deltas}
-    assert dv_by["Instruments of Power"].dps_mult > 1.2
+    # Native 1.0.0 Staff +4 vs Wand +3 Spell Prefix yields ~1.16x Staff+Focus gain
+    assert dv_by["Instruments of Power"].dps_mult > 1.12
     assert dv.best_8pt_ehp is not None and dv.best_8pt_ehp.ehp_mult > 1.35
 
     ma = probe_ascendancy_day0("Martial Artist")

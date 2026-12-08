@@ -2057,7 +2057,7 @@ def plan_relics(
         "(Against the Darkness / The Last Flame — on an 18-slot altar, 2 Mediums + 6 max-rolled "
         "20% Smalls hits 120% cleanly).",
         "PoE2 1.0.0 Rule: Damage dealt to Ward (including Witch Hunter Sorcery Ward and Runic "
-        "Ward / Olroth's Resolve) now causes Honour loss in Trial of the Sekhemas; Rattlecage "
+        "Ward / Olroth's Resolve) causes Honour loss in Trial of the Sekhemas; Rattlecage "
         "drops an Uncut Spirit Gem on first kill.",
     ]
 
@@ -2107,7 +2107,7 @@ def inspect_relic(
         exclusive_note,
         "Non-Unique Sekhema Relics roll as Magic (1 Prefix + 1 Suffix); roll probabilities below "
         "reflect exact SQLite normal-pool weights (excluding corrupted jewel mods).",
-        "PoE2 1.0.0 Rule: Damage dealt to Ward (Sorcery Ward / Runic Ward) now causes Honour loss "
+        "PoE2 1.0.0 Rule: Damage dealt to Ward (Sorcery Ward / Runic Ward) causes Honour loss "
         "in Trial of the Sekhemas.",
     ]
 

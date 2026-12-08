@@ -72,7 +72,7 @@ def test_config_defaults_and_env_override(monkeypatch: pytest.MonkeyPatch, tmp_p
 
     assert REPO_ROOT.is_dir()
     assert BUNDLED_DATA_DIR == REPO_ROOT / "data"
-    assert DEFAULT_LEAGUE == "Forbidden Rites"
+    assert DEFAULT_LEAGUE == "Conquerors of Wraeclast"
     assert POE2_PATCH and POE2_PATCH != "unknown"
     assert USER_AGENT.startswith(f"poe2brain/{__version__}")
 

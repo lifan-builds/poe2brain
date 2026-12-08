@@ -407,7 +407,7 @@ def test_w05b_build_weighted_sum_trade_query_helper() -> None:
         "Ring 2",
         entries,
         max_price_exalted=500,
-        league="Forbidden Rites",
+        league="Conquerors of Wraeclast",
     )
     assert out["sort"] == {"price": "asc"}
     assert out["query"]["status"] == {"option": "securable"}
@@ -420,7 +420,7 @@ def test_w05b_build_weighted_sum_trade_query_helper() -> None:
     assert w_grp["value"]["min"] > 0
     assert len(w_grp["filters"]) == 2
     assert out["trade_url"].startswith(
-        "https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites?q="
+        "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast?q="
     )
     decoded = json.loads(parse_qs(urlparse(out["trade_url"]).query)["q"][0])
     assert decoded["query"]["stats"][0]["type"] == "weight"
@@ -440,7 +440,7 @@ def _mk_entry(
             id=entry_id,
             name=name,
             category=category,
-            league="Forbidden Rites",
+            league="Conquerors of Wraeclast",
             exalted=exalted,
             divine=exalted / 380.0,
             source="poe.ninja",
@@ -452,7 +452,7 @@ def _mk_entry(
         id=entry_id,
         name=name,
         category=category,
-        league="Forbidden Rites",
+        league="Conquerors of Wraeclast",
         item_id=None,
         scout_exalted=exalted,
         ninja_exalted=exalted,
@@ -517,7 +517,7 @@ def test_w11a_tablet_mismatch_and_distilled_liquid_aliases() -> None:
     snap = _LeagueSnapshot(
         fetched_at=9999999999.0,
         rates=ReferenceRates(
-            league="Forbidden Rites",
+            league="Conquerors of Wraeclast",
             chaos_exalted=31.76,
             divine_exalted=380.0,
             chaos_per_divine=11.96,
@@ -527,7 +527,7 @@ def test_w11a_tablet_mismatch_and_distilled_liquid_aliases() -> None:
         alias_to_id=alias_to_id,
     )
     econ = EconomyService(now_fn=lambda: 9999999999.0)
-    econ._snapshots["Forbidden Rites"] = snap
+    econ._snapshots["Conquerors of Wraeclast"] = snap
     try:
         # Never mis-match to Wraeclast Besieged!
         breach_q = econ.get_price("Breach Precursor Tablet")
@@ -591,7 +591,7 @@ def test_w09c_boss_entry_costs_and_drop_weighted_ev() -> None:
             id=normalize_market_slug(name),
             name=name,
             category="unique",
-            league="Forbidden Rites",
+            league="Conquerors of Wraeclast",
             exalted=val,
             divine=val / 380.0,
             source="test",
@@ -603,7 +603,7 @@ def test_w09c_boss_entry_costs_and_drop_weighted_ev() -> None:
                 id="djinn-barya",
                 name="Djinn Barya (Area Lv 80+)",
                 category="map.barya",
-                league="Forbidden Rites",
+                league="Conquerors of Wraeclast",
                 exalted=6.0,
                 divine=6.0 / 380.0,
                 source="trade2_floor",
@@ -611,7 +611,7 @@ def test_w09c_boss_entry_costs_and_drop_weighted_ev() -> None:
         return None
 
     rep = calculate_boss_ev(
-        "Forbidden Rites",
+        "Conquerors of Wraeclast",
         divine_exalted=380.0,
         get_price_fn=_fake_price,
         trade_floor_price_fn=_fake_trade_floor,
@@ -637,7 +637,7 @@ def test_w09c_boss_entry_costs_and_drop_weighted_ev() -> None:
 
     # Without trade_floor_price_fn, Zarokh still resolves via fallback live economy relic
     rep_no_t2 = calculate_boss_ev(
-        "Forbidden Rites",
+        "Conquerors of Wraeclast",
         divine_exalted=380.0,
         get_price_fn=_fake_price,
     )

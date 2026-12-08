@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 # Zero typer/click/rich/pydantic/httpx/pathlib/re/socket/sqlite3 at import!
 
 _LARGE_PAYLOAD_THRESHOLD_BYTES = 16_384
-_DEFAULT_LEAGUE_FALLBACK = "Forbidden Rites"
+_DEFAULT_LEAGUE_FALLBACK = "Conquerors of Wraeclast"
 _POB2_PINNED_COMMIT_FALLBACK = "97b8e1d340ec2a498ac15818885033a1c6370236"
 _UPDATE_CHECK_TTL_SECONDS: float = 43200.0
 _UPDATE_FAILURE_BACKOFF_SECONDS: float = 1800.0
@@ -456,6 +456,23 @@ def _fast_local_pob2_tree_version() -> str | None:
     return best_name
 
 
+def _fast_upgrade_command(realm: str | None) -> str:
+    root = _fast_repo_root()
+    if os.path.exists(os.path.join(root, ".git")):
+        kind = "git"
+    elif os.path.isfile(os.path.join(root, "pyproject.toml")):
+        kind = "archive"
+    else:
+        kind = "package"
+    if kind == "package":
+        if realm == "cn":
+            return f"uvx --index-url {_CN_PYPI_INDEX_URL} --refresh poe2brain@latest status"
+        return "uvx --refresh poe2brain@latest status"
+    root_str = root.replace("\\", "/")
+    cn_flag = " --cn" if realm == "cn" else ""
+    return f'uv --directory "{root_str}" run poe2 update{cn_flag}'
+
+
 def _fast_attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any] | None:
     """Attach runtime notices via pure stdlib, or return None if patch/update notice needs Typer."""
     from poe2brain import __version__
@@ -486,6 +503,21 @@ def _fast_attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any] | No
     live = override or cached_live
     if live and _parse_version_tuple_fast(live) > _parse_version_tuple_fast(local_patch):
         return None
+
+    notices: list[dict[str, Any]] = []
+    realm = _fast_game_realm()
+    if realm is None:
+        notices.append(
+            {
+                "code": "game_realm_unset",
+                "message": (
+                    "Game realm is unset. Ask whether the player plays 国服 (cn) or "
+                    "国际服 (international), then call poe2_init "
+                    "(or `poe2 init <cn|international>`)."
+                ),
+                "action": "poe2_init",
+            }
+        )
     effective_patch = live or local_patch
     loaded_tree = _fast_local_pob2_tree_version()
     if (
@@ -494,24 +526,22 @@ def _fast_attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any] | No
         and _parse_version_tuple_fast(effective_patch)[:2]
         > _parse_version_tuple_fast(loaded_tree.replace("_", "."))[:2]
     ):
-        return None
-
-    if _fast_game_realm() is None:
-        return {
-            **payload,
-            "_runtime_notices": [
-                {
-                    "code": "game_realm_unset",
-                    "message": (
-                        "Game realm is unset. Ask whether the player plays 国服 (cn) or "
-                        "国际服 (international), then call poe2_init "
-                        "(or `poe2 init <cn|international>`)."
-                    ),
-                    "action": "poe2_init",
-                }
-            ],
-        }
-    return payload
+        notices.append(
+            {
+                "code": "pob2_tree_lag",
+                "message": (
+                    f"Local PoB2 engine tree ({loaded_tree}) lags behind PoE2 {effective_patch}; "
+                    "poe2brain's built-in Lua 1.0 overlay is active for core 1.0.0 rules until "
+                    "upstream PathOfBuilding-PoE2 ships TreeData/1_0."
+                ),
+                "loaded_tree_version": loaded_tree,
+                "live_patch": effective_patch,
+                "upgrade_command": _fast_upgrade_command(realm),
+            }
+        )
+    if not notices:
+        return payload
+    return {**payload, "_runtime_notices": notices}
 
 
 def _emit_fast_json_raw(

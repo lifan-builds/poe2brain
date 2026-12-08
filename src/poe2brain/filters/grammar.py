@@ -202,12 +202,33 @@ def _load_filter_metadata_json() -> dict:
     )
 
 
+_SHIELD_SPLIT_CLASSES: tuple[str, ...] = ("Tower Shields", "Crest Shields", "Targes")
+
+
+def _classify_legacy_shield_classes(name: str, tags_json: str | None) -> tuple[str, ...]:
+    """Map legacy SQLite `item_class == 'Shield'` bases to official PoE2 1.0.0 shield classes."""
+    tags_low = (tags_json or "").lower()
+    if "str_int_shield" in tags_low or "str_int_armour" in tags_low:
+        return ("Crest Shields",)
+    if "str_dex_shield" in tags_low or "str_dex_armour" in tags_low:
+        return ("Targes",)
+    if "str_shield" in tags_low or "str_armour" in tags_low:
+        return ("Tower Shields",)
+    name_low = name.lower()
+    if "crest shield" in name_low:
+        return ("Crest Shields",)
+    if "targe" in name_low or "round shield" in name_low:
+        return ("Targes",)
+    if "tower shield" in name_low:
+        return ("Tower Shields",)
+    return _SHIELD_SPLIT_CLASSES
+
+
 @lru_cache(maxsize=2)
 def get_filter_gamedata_index(db_path: Path | None = None) -> FilterGamedataIndex:
     target_db = db_path or get_gamedata_db_path()
     meta = _load_filter_metadata_json()
     raw_ic: dict[str, str] = meta["item_classes"]
-    raw_ic_1_0: dict[str, str] = meta.get("patch_1_0_item_classes") or {}
 
     sqlite_to_filter: dict[str, str] = {}
     internal_only: dict[str, str] = {}
@@ -237,24 +258,26 @@ def get_filter_gamedata_index(db_path: Path | None = None) -> FilterGamedataInde
 
     con = sqlite3.connect(f"file:{target_db}?mode=ro", uri=True)
     try:
-        for name, ic_id, drop_lvl, is_live in con.execute(
-            "SELECT name, item_class, drop_level, is_live_poe2 FROM base_items"
-        ):
+        cols = {row[1] for row in con.execute("PRAGMA table_info(base_items)")}
+        has_tags = "tags_json" in cols
+        base_query = (
+            "SELECT name, item_class, drop_level, is_live_poe2, tags_json FROM base_items"
+            if has_tags
+            else "SELECT name, item_class, drop_level, is_live_poe2, NULL FROM base_items"
+        )
+        for name, ic_id, drop_lvl, is_live, tags_json in con.execute(base_query):
             if not name or name.startswith("[DNT]"):
                 continue
             if name in dormant_bases:
                 continue
             fc = sqlite_to_filter.get(ic_id, "")
-            if not fc and ic_id in raw_ic_1_0:
-                fc = raw_ic_1_0[ic_id].strip()
-                if fc:
-                    sqlite_to_filter[ic_id] = fc
-                    valid_classes.add(fc)
-                    if ic_id != fc:
-                        internal_only[ic_id] = fc
             s = basetype_classes.setdefault(name, set())
             if fc:
                 s.add(fc)
+            elif ic_id == "Shield":
+                for shield_cls in _classify_legacy_shield_classes(name, tags_json):
+                    if shield_cls in valid_classes:
+                        s.add(shield_cls)
             basetype_drop[name] = int(drop_lvl or 1)
             if is_live:
                 live_bases.add(name)

@@ -618,7 +618,10 @@ def test_knowledge_package_and_reexport_contracts() -> None:
     assert meta.MetaService._SKIP_CONST_STATS is meta_catalog._SKIP_CONST_STATS
     assert len(meta_catalog._ASCENDANCY_PROFILES) == 27
     assert "scion" in meta_catalog.POE1_OR_UNRELEASED_TRAP_CLASSES
-    assert "shadow" in meta_catalog.POE1_OR_UNRELEASED_TRAP_CLASSES
+    assert "trickster" in meta_catalog.POE1_OR_UNRELEASED_TRAP_CLASSES
+    assert "slayer" in meta_catalog.POE1_OR_UNRELEASED_TRAP_CLASSES
+    assert "shadow" not in meta_catalog.POE1_OR_UNRELEASED_TRAP_CLASSES
+    assert "duelist" not in meta_catalog.POE1_OR_UNRELEASED_TRAP_CLASSES
     assert meta_catalog.ASCENDANCY_SHORTHAND_ALIASES["gemling"] == "Gemling Legionnaire"
     assert meta_catalog._norm_key("Blood Mage") == "bloodmage"
     assert meta_catalog._extract_granted_skills(["Grants Skill: Blink", "+10 Spirit"]) == ["Blink"]
