@@ -130,6 +130,35 @@ textarea{width:100%;min-height:80px}
 #lvlBanner{border:2px solid var(--good);background:linear-gradient(#183018,#101a10);border-radius:8px;padding:8px 12px;margin-bottom:8px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 #lvlBanner .big{font-size:20px;font-weight:800;color:#a8f0a8}
 kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0a08;font-size:12px}
+/* build picker */
+#dlgPicker{max-width:1040px}
+#dlgPicker .cls{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+#dlgPicker .cls button{padding:3px 10px;font-size:13px}
+#dlgPicker .cls button.on{border-color:var(--accent);color:#f3d892;background:#2a2216}
+#dlgPicker .cls button small{color:var(--muted);font-size:10px;margin-left:3px}
+#dlgPicker .asc{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}
+#dlgPicker .asc button{padding:2px 10px;font-size:12px;border-radius:12px}
+#dlgPicker .asc button.on{border-color:var(--accent);color:#f3d892;background:#2a2216}
+#dlgPicker .mine{color:var(--good);font-size:10px;margin-left:3px}
+#dlgPicker .pkbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;font-size:12px}
+#dlgPicker .pkbar select,#dlgPicker .pkbar input{width:auto}
+.extl{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}
+.extl a{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:3px 9px;color:var(--text);text-decoration:none;background:var(--panel2)}
+.extl a:hover{border-color:var(--accent)}
+.extl a b{color:var(--accent);font-weight:600}
+.pkgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:8px;max-height:58vh;overflow:auto;padding-right:4px}
+.pkcard{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.pkcard.cur{border-color:var(--good);box-shadow:0 0 0 1px var(--good) inset}
+.pkcard.sticky{border-color:#6b5a2e}
+.pkcard .tt{font-weight:700;font-size:14px;line-height:1.3}
+.pkcard .tags{display:flex;flex-wrap:wrap;gap:3px}
+.pkcard .sk{color:var(--gem);font-size:12px}
+.pkcard .by{color:var(--muted);font-size:11px}
+.pkcard .acts{display:flex;gap:6px;margin-top:auto;padding-top:4px}
+.pkcard .acts a{font-size:12px;border:1px solid var(--line);border-radius:4px;padding:2px 8px;color:var(--text);text-decoration:none}
+.pkcard .acts a:hover{border-color:var(--accent)}
+.badge.asc{background:#2a2216;color:#e8c66b}.badge.meta{background:#1d2a33;color:#8cc4e8}.badge.old{background:#2b261f;color:var(--muted)}.badge.new{background:#1f3a20;color:var(--good)}.badge.pick{background:#3a2d12;color:#f2c94c}
+.pkwarn{font-size:12px;color:var(--warn);border:1px solid #6b5a2e;border-radius:6px;padding:4px 8px;margin-bottom:8px;background:#221b10}
 </style>
 </head>
 <body>
@@ -167,9 +196,9 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 <main>
   <section class="wide" id="guide">
     <h2><span>流派導引 <span class="muted" style="font-size:12px" id="guideWho"></span></span>
-      <span class="row"><span class="help" id="charRefresh"></span><button class="sm" id="btnGuideRefresh">重新計算</button><button class="sm primary" id="btnGuideSet">設定目標流派</button></span></h2>
+      <span class="row"><span class="help" id="charRefresh"></span><button class="sm" id="btnGuideRefresh">重新計算</button><button class="sm primary" id="btnPicker">挑流派</button><button class="sm" id="btnGuideSet">貼碼/連結</button></span></h2>
     <div id="lvlBanner" hidden></div>
-    <div id="guideBody"><div class="empty">還沒設定目標流派。按右上「設定目標流派」，貼上攻略的 PoB2 碼或連結（B站、Mobalytics、poe.ninja、pobb.in、Maxroll 都可以），<br>這裡就會標出你下一個該點的天賦、該裝的寶石，還有還沒到手的裝備。</div></div>
+    <div id="guideBody"><div class="empty">還沒設定目標流派。按右上「挑流派」，從你職業的攻略清單點一下就好；<br>或按「貼碼/連結」貼上任何攻略的 PoB2 碼或連結（B站、Mobalytics、poe.ninja、pobb.in、Maxroll）。<br>設好後這裡會標出你下一個該點的天賦、該裝的寶石，還有還沒到手的裝備。<br><button class="primary" style="margin-top:8px" onclick="openPicker()">挑流派</button></div></div>
   </section>
 
   <section>
@@ -226,6 +255,11 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <p class="help">天賦樹和技能寶石沒辦法從遊戲複製，所以 PoB2 這邊只算裝備：生命、護盾、抗性的比較會準，DPS 不準。抗性請照遊戲角色面板填在上方。</p>
   <p class="help" id="ncErr" style="color:var(--bad)"></p>
   <div class="row" style="justify-content:flex-end;margin-top:8px"><button onclick="dlgNewChar.close()">取消</button><button class="primary" id="btnNcGo">開始</button></div>
+</dialog>
+
+<dialog id="dlgPicker">
+  <h2 style="display:flex;justify-content:space-between;align-items:center">挑流派<span class="row"><span class="help" id="pkWhen"></span><button class="sm" onclick="openPicker(true)">重新抓清單</button><button class="sm" onclick="dlgPicker.close();$('#btnGuideSet').click()">改貼碼/連結</button><button class="sm" onclick="dlgPicker.close()">關閉</button></span></h2>
+  <div id="pkBody"></div>
 </dialog>
 
 <dialog id="dlgGuide">
@@ -1181,6 +1215,91 @@ function renderCharRefresh() {
   else if (r && r.state === 'failed') st = `<span style="color:var(--warn)" title="${esc(r.error || '')}">自動讀取角色失敗</span>`;
   $('#charRefresh').innerHTML = [lv, st].filter(Boolean).join('　');
 }
+// ---- 挑流派 ----
+let PICK = null;
+const PK = {cls: '', asc: '', meta: '', sort: 'rec', q: ''};
+async function openPicker(refresh) {
+  if (!dlgPicker.open) dlgPicker.showModal();
+  $('#pkBody').innerHTML = '<div class="empty">讀取攻略清單…</div>';
+  try { PICK = await api('/api/picker' + (refresh ? '?refresh=1' : '')); }
+  catch (e) { $('#pkBody').innerHTML = `<div class="empty">讀不到攻略清單：${esc(e.message)}</div>`; return; }
+  if (!PK.cls) {
+    const m = PICK.mine || {};
+    const c = (PICK.classes || []).find(c => c.en.toLowerCase() === String(m.class_name || '').toLowerCase());
+    if (c) { PK.cls = c.slug; const a = c.ascendancies.find(a => a.en.toLowerCase() === String(m.ascendancy || '').toLowerCase()); PK.asc = a ? a.slug : ''; }
+    else if (PICK.classes && PICK.classes.length) PK.cls = PICK.classes[0].slug;
+  }
+  renderPicker();
+}
+function pkSet(k, v) { PK[k] = v; if (k === 'cls') PK.asc = ''; renderPicker(); }
+function daysAgo(t) { if (!t) return ''; const d = Math.floor((Date.now() / 1000 - t) / 86400); return d <= 0 ? '今天' : d + ' 天前'; }
+function renderPicker() {
+  const P = PICK || {}; const m = P.mine || {};
+  const cls = (P.classes || []).find(c => c.slug === PK.cls) || {ascendancies: []};
+  const asc = cls.ascendancies.find(a => a.slug === PK.asc);
+  const myCls = String(m.class_name || '').toLowerCase(), myAsc = String(m.ascendancy || '').toLowerCase();
+  const all = (P.guides || []).filter(g => g.classes.includes(PK.cls));
+  const q = PK.q.trim().toLowerCase();
+  let list = all.filter(g => !PK.asc || g.classes.includes(PK.asc))
+    .filter(g => !PK.meta || (PK.meta === 'lv' ? g.metas.some(x => x === 'leveling' || x === 'league-starter') : g.metas.includes('endgame')))
+    .filter(g => !q || g.title.toLowerCase().includes(q) || (g.skills || []).some(s => s.zh.includes(q) || s.en.toLowerCase().includes(q)));
+  const newest = g => (String(g.patch).startsWith('1.') ? 1 : 0);
+  list.sort(PK.sort === 'new' ? (a, b) => b.updated - a.updated
+    : (a, b) => newest(b) - newest(a) || (b.sticky - a.sticky) || (b.updated - a.updated));
+  $('#pkWhen').textContent = P.fetched_at ? '清單更新：' + daysAgo(P.fetched_at) : '';
+  const clsBtns = (P.classes || []).map(c => `<button class="${c.slug === PK.cls ? 'on' : ''}" onclick="pkSet('cls','${esc(c.slug)}')">${esc(c.zh || c.en)}<small>${esc(c.en)}</small>${c.en.toLowerCase() === myCls ? '<span class="mine">你</span>' : ''}</button>`).join('');
+  const cnt = slug => all.filter(g => g.classes.includes(slug)).length;
+  const ascBtns = [`<button class="${!PK.asc ? 'on' : ''}" onclick="pkSet('asc','')">全部 ${all.length}</button>`]
+    .concat(cls.ascendancies.map(a => `<button class="${a.slug === PK.asc ? 'on' : ''}" onclick="pkSet('asc','${esc(a.slug)}')">${esc(a.zh || a.en)} ${cnt(a.slug)}${a.en.toLowerCase() === myAsc ? '<span class="mine">你的昇華</span>' : ''}</button>`)).join('');
+  const who = asc || cls; const whoZh = esc(who.zh || who.en || '');
+  const lg = P.ninja_league || {};
+  const ninja = `https://poe.ninja/poe2/builds/${encodeURIComponent(lg.url || 'standard')}` + (who.en ? '?class=' + encodeURIComponent(who.en) : '');
+  const moba = `https://mobalytics.gg/poe-2/${encodeURIComponent(who.slug || '')}-builds`;
+  const links = `<div class="extl">
+    <a href="${ninja}" target="_blank" rel="noopener">poe.ninja：<b>${whoZh}</b> 天梯熱門角色 ↗ <small class="muted">${esc(lg.name || '')}</small></a>
+    <a href="${moba}" target="_blank" rel="noopener">Mobalytics：<b>${whoZh}</b> 攻略 ↗</a>
+    <a href="https://maxroll.gg/poe2/build-guides" target="_blank" rel="noopener">Maxroll 全部攻略 ↗</a>
+  </div><div class="help" style="margin:-4px 0 8px">在 poe.ninja 或 Mobalytics 看中的流派，把那頁的網址用「改貼碼/連結」貼上就能設成目標。</div>`;
+  const has10 = list.some(g => String(g.patch).startsWith('1.'));
+  const warn = list.length && !has10 ? `<div class="pkwarn">1.0（12/11 開服）版的攻略還沒出，下面是 ${esc(list[0].patch || '舊')} 版：玩法方向可以參考，但天賦、寶石可能被改過。開服後按「重新抓清單」。</div>` : '';
+  const errs = (P.errors || []).map(e => `<div class="pkwarn">${esc(e)}</div>`).join('');
+  const cards = list.map((g, i) => {
+    const ascs = g.classes.filter(c => c !== PK.cls).map(sl => cls.ascendancies.find(a => a.slug === sl)).filter(Boolean);
+    const isCur = P.target_source && P.target_source === g.url;
+    const patch = g.patch ? `<span class="badge ${String(g.patch).startsWith('1.') ? 'new' : 'old'}" title="${esc(g.patch_name)}">${esc(g.patch)}${String(g.patch).startsWith('1.') ? '' : ' 舊版'}</span>` : '';
+    return `<div class="pkcard ${isCur ? 'cur' : ''} ${g.sticky ? 'sticky' : ''}">
+      <div class="tags">${ascs.map(a => `<span class="badge asc">${esc(a.zh || a.en)}</span>`).join('')}${(g.meta_labels || []).map(x => `<span class="badge meta">${esc(x)}</span>`).join('')}${patch}${g.sticky ? '<span class="badge pick">★ 編輯推薦</span>' : ''}${isCur ? '<span class="badge ok">✓ 目前目標</span>' : ''}</div>
+      <div class="tt">${esc(g.title)}</div>
+      ${(g.skills || []).length ? `<div class="sk">${g.skills.map(s => esc(s.zh) + ' <small class="muted">' + esc(s.en) + '</small>').join('、')}</div>` : ''}
+      <div class="by">${esc(g.author)} · ${esc(daysAgo(g.updated))}更新 · Maxroll</div>
+      <div class="acts"><a href="${esc(g.url)}" target="_blank" rel="noopener">看攻略說明 ↗</a><span style="flex:1"></span><button class="sm primary" onclick="pickGuide(${i}, this)">${isCur ? '重新設為目標' : '設為目標'}</button></div>
+    </div>`;
+  }).join('');
+  PICK._list = list;
+  $('#pkBody').innerHTML = `<div class="cls">${clsBtns}</div><div class="asc">${ascBtns}</div>${links}
+    <div class="pkbar">類型 <select onchange="pkSet('meta',this.value)"><option value="">全部</option><option value="lv" ${PK.meta === 'lv' ? 'selected' : ''}>練等／開荒</option><option value="end" ${PK.meta === 'end' ? 'selected' : ''}>終局</option></select>
+      排序 <select onchange="pkSet('sort',this.value)"><option value="rec">推薦</option><option value="new" ${PK.sort === 'new' ? 'selected' : ''}>最近更新</option></select>
+      <input id="pkQ" placeholder="找技能（中文或英文）" value="${esc(PK.q)}" oninput="PK.q=this.value;clearTimeout(window._pkT);window._pkT=setTimeout(()=>{renderPicker();const i=$('#pkQ');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)">
+      <span class="muted">${list.length} 個攻略</span></div>
+    ${errs}${warn}<div class="pkgrid">${cards || '<div class="empty">這個職業／昇華目前沒有 Maxroll 攻略，可以看上面 poe.ninja 或 Mobalytics 的連結。</div>'}</div>`;
+}
+async function pickGuide(i, btn) {
+  const g = PICK._list[i]; if (!g) return;
+  document.querySelectorAll('#dlgPicker .acts button').forEach(b => b.disabled = true);
+  btn.textContent = '讀取攻略中…（約 10–30 秒）';
+  try {
+    GUIDE = await api('/api/guide/target', {method: 'POST', body: {source: g.url, name: g.title, planner_id: g.planner_id || ''}});
+    GUIDE_STAGE = null; dlgPicker.close(); renderGuide();
+    const n = ((GUIDE.passives || {}).stages || []).length;
+    toast(`目標流派：${g.title}` + (n > 1 ? `（${n} 個階段，會依你的進度自動切換）` : ''), 'ok', 7000);
+    $('#guide').scrollIntoView({behavior: 'smooth'});
+  } catch (e) {
+    toast('設定失敗：' + e.message, 'warn', 8000);
+    document.querySelectorAll('#dlgPicker .acts button').forEach(b => b.disabled = false);
+    btn.textContent = '設為目標';
+  }
+}
+$('#btnPicker').onclick = () => openPicker();
 $('#btnGuideSet').onclick = () => { $('#guideErr').textContent = ''; $('#guideName').value = (GUIDE && GUIDE.name) || ''; $('#guideSrc').value = ''; dlgGuide.showModal(); };
 $('#btnGuideRefresh').onclick = loadGuide;
 $('#btnGuideGo').onclick = async () => {

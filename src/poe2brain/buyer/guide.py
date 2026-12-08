@@ -20,6 +20,7 @@ PoB2 install if present, otherwise passives are skipped).
 
 from __future__ import annotations
 
+import copy
 import re
 import sqlite3
 import time
@@ -332,6 +333,20 @@ def _bfs(
     return dist, parent
 
 
+def auto_stage(specs: list[dict[str, Any]], have: set[int], tree: Any) -> int:
+    def real(nodes: set[int]) -> set[int]:
+        return {n for n in nodes if n in tree.nodes and not _skip(tree.nodes.get(n))}
+
+    mine = real(have)
+    open_ = [sp for sp in specs if real(sp["nodes"]) - mine]
+    if not open_:
+        return len(specs) - 1
+    for sp in open_:
+        if len(real(sp["nodes"])) > len(mine) * 0.9:
+            return int(sp["index"])
+    return int(open_[-1]["index"])
+
+
 def plan_passives(
     target: dict[str, Any], current: dict[str, Any], stage: int | None, tree: Any
 ) -> dict[str, Any]:
@@ -341,19 +356,10 @@ def plan_passives(
     have: set[int] = set()
     if current.get("specs"):
         have = set(current["specs"][current["active_spec"]]["nodes"])
-    # Stage: the one asked for, else the first one that isn't finished yet.
+    # Stage: the one asked for, else the first unfinished one that is still ahead of the
+    # character (an early leveling tree a high-level character never followed is skipped).
     if stage is None:
-        stage = next(
-            (
-                sp["index"]
-                for sp in specs
-                if any(
-                    n not in have and not _skip(tree.nodes.get(n)) and n in tree.nodes
-                    for n in sp["nodes"]
-                )
-            ),
-            len(specs) - 1,
-        )
+        stage = auto_stage(specs, have, tree)
     stage = max(0, min(stage, len(specs) - 1))
     want = set(specs[stage]["nodes"])
     rank = _spec_rank(target)
@@ -682,7 +688,15 @@ class Guide:
             out["passives"]["tree_version"] = getattr(tree, "tree_version", "")
             if not current.get("specs"):
                 out["passives"]["no_current"] = True
-        out["gems"] = plan_gems(t, current, self.data.get("skill_set"), lvl)
+        skill_set = self.data.get("skill_set")
+        p_stage = (out.get("passives") or {}).get("stage")
+        if (
+            skill_set is None
+            and p_stage is not None
+            and len(t["skill_sets"]) == len(t["specs"]) > 1
+        ):
+            skill_set = p_stage  # staged guide: gems follow the tree stage
+        out["gems"] = plan_gems(t, current, skill_set, lvl)
         out["gear"] = plan_gear(t, current, gear)
         return out
 
@@ -703,3 +717,39 @@ def level_tips(plan: dict[str, Any], old_level: int, new_level: int) -> dict[str
         "gems_unlocked": unlocked,
         "gems_now": len(gems.get("now") or []),
     }
+
+
+def merge_stage_xmls(stages: list[tuple[str, str]]) -> str:
+    """Several single-stage PoB2 XMLs (Campaign, Maps, Endgame...) -> one XML with a Spec and a
+    SkillSet per stage, in order. Gear comes from the last stage (the long-term target)."""
+    if not stages:
+        raise ValueError("no stages")
+    roots = [(name, ET.fromstring(xml.encode("utf-8"))) for name, xml in stages]
+    base = roots[-1][1]
+    tree_el = base.find("Tree")
+    skills_el = base.find("Skills")
+    if tree_el is None or skills_el is None:
+        raise ValueError("stage XML lacks Tree/Skills")
+    for el in list(tree_el):
+        if el.tag == "Spec":
+            tree_el.remove(el)
+    for el in list(skills_el):
+        skills_el.remove(el)
+    for i, (name, root) in enumerate(roots, start=1):
+        t = root.find("Tree")
+        specs = t.findall("Spec") if t is not None else []
+        if specs:
+            act = int(t.get("activeSpec", "1") or 1) - 1
+            sp = copy.deepcopy(specs[max(0, min(act, len(specs) - 1))])
+            sp.set("title", name)
+            tree_el.append(sp)
+        s_el = root.find("Skills")
+        ss = ET.SubElement(skills_el, "SkillSet", {"id": str(i), "title": name})
+        if s_el is not None:
+            sets = s_el.findall("SkillSet")
+            src = sets[max(0, int(s_el.get("activeSkillSet", "1") or 1) - 1)] if sets else s_el
+            for sk in src.findall("Skill"):
+                ss.append(copy.deepcopy(sk))
+    tree_el.set("activeSpec", str(len(tree_el.findall("Spec")) or 1))
+    skills_el.set("activeSkillSet", str(len(roots)))
+    return ET.tostring(base, encoding="unicode")

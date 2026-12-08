@@ -16,7 +16,7 @@ FIXTURE = Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures" / "ama
 
 def _current(xml: str, drop: int = 25) -> str:
     nodes = sorted(re.search(r'nodes="([^"]*)"', xml).group(1).split(","), key=int)
-    cur = re.sub(r'nodes="[^"]*"', 'nodes="%s"' % ",".join(nodes[:-drop]), xml, count=1)
+    cur = re.sub(r'nodes="[^"]*"', 'nodes="{}"'.format(",".join(nodes[:-drop])), xml, count=1)
     return cur.replace('nameSpec="Nova Projectiles I"', 'nameSpec="Something Else"')
 
 

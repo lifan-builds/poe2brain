@@ -21,6 +21,7 @@ from aiohttp import web
 
 from poe2brain.buyer import settings as st
 from poe2brain.buyer.build import BuildLink, BuildUnavailable, pob_text_for
+from poe2brain.buyer.build_picker import BuildPicker, maxroll_stage_xml
 from poe2brain.buyer.guide import Guide, level_tips
 from poe2brain.buyer.item_view import (
     SLOT_LABELS,
@@ -85,6 +86,7 @@ class App:
         self.positions = SlotPositions()
         self.last_pos: tuple[int, int] | None = None
         self.guide = Guide()
+        self.picker = BuildPicker()
         self.guide_plan: dict[str, Any] | None = None
         # Character/level as the game log last reported it.
         self.char_live: dict[str, Any] = {}
@@ -416,13 +418,27 @@ class App:
         self.guide_plan = plan
         return plan
 
-    async def set_guide_target(self, source: str, name: str = "") -> dict[str, Any]:
+    async def set_guide_target(
+        self, source: str, name: str = "", *, planner_id: str = ""
+    ) -> dict[str, Any]:
         from poe2brain.buyer.guide import to_xml
 
         source = source.strip()
         if not source:
             raise ValueError("請貼上攻略的 PoB2 分享碼或連結")
-        if poe2db.is_poe2db(source):
+        xml = ""
+        if planner_id:
+            # A Maxroll guide picked from the list: take every planner stage, not only one.
+            try:
+                xml, _stages = await asyncio.get_running_loop().run_in_executor(
+                    None, maxroll_stage_xml, planner_id
+                )
+            except Exception:  # noqa: BLE001 - the guide page import below still works
+                _LOG.warning("maxroll stages for %s failed", planner_id, exc_info=True)
+                xml = ""
+        if xml:
+            pass
+        elif poe2db.is_poe2db(source):
             got = await poe2db.fetch_code(source)
             if not got.get("code"):
                 raise ValueError(got.get("error") or "poe2db 頁面沒有 PoB2 碼")
@@ -856,6 +872,26 @@ async def get_guide(request: web.Request) -> web.Response:
         return web.json_response({"error": f"流派導引計算失敗：{exc}"}, status=500)
 
 
+@routes.get("/api/picker")
+async def get_picker(request: web.Request) -> web.Response:
+    """Build guides by class/ascendancy for the 「挑流派」 dialog."""
+    app: App = request.app["app"]
+    refresh = request.query.get("refresh") == "1"
+    data = await asyncio.get_running_loop().run_in_executor(
+        None, lambda: app.picker.load(refresh=refresh)
+    )
+    info = app.build.info or {}
+    live = app.char_live or {}
+    target = app.guide.data if app.guide.has_target else {}
+    data["mine"] = {
+        "class_name": info.get("class_name") or live.get("class_en") or "",
+        "ascendancy": info.get("ascendancy") or "",
+        "level": live.get("level") or info.get("level") or 0,
+    }
+    data["target_source"] = target.get("source", "")
+    return web.json_response(data)
+
+
 @routes.post("/api/guide/target")
 async def post_guide_target(request: web.Request) -> web.Response:
     """Set the build to follow (a guide's PoB2 code or link)."""
@@ -866,7 +902,9 @@ async def post_guide_target(request: web.Request) -> web.Response:
         return web.json_response(await app.compute_guide())
     try:
         plan = await app.set_guide_target(
-            str(body.get("source") or ""), str(body.get("name") or "")
+            str(body.get("source") or ""),
+            str(body.get("name") or ""),
+            planner_id=str(body.get("planner_id") or ""),
         )
     except (BuildUnavailable, ValueError) as exc:
         return web.json_response({"error": str(exc)}, status=400)

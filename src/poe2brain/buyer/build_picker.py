@@ -1,0 +1,301 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""「挑流派」: build guides by class/ascendancy, one click to make one the guide target.
+
+Sources, all public pages fetched once and cached:
+
+* Maxroll's build-guide index (``maxroll.gg/poe2/build-guides``). The page embeds every guide
+  (title, author, classes, leveling/endgame, patch tag, planner id) in ``window.__remixContext``.
+  A guide with a planner id imports *every* planner stage (Campaign → Maps → Endgame...) so the
+  dashboard can follow the build while leveling, not only at the end.
+* Mobalytics sits behind a Cloudflare check, so it's link-out only (its per-ascendancy page).
+* poe.ninja: link-out to the ladder filtered by ascendancy; the league comes from its public
+  ``build-index-state``.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+from poe2brain.buyer.settings import _Store, app_dir
+
+MAXROLL_INDEX = "https://maxroll.gg/poe2/build-guides"
+MAXROLL_PROFILE_API = "https://planners.maxroll.gg/profiles/poe2"
+NINJA_INDEX = "https://poe.ninja/poe2/api/data/build-index-state"
+NINJA_NEW_LEAGUE = "Conquerors of Wraeclast"
+UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+)
+CACHE_SECONDS = 6 * 3600
+NINJA_CACHE_SECONDS = 3600
+
+_REMIX = re.compile(r"window\.__remixContext\s*=\s*")
+_PATCH = re.compile(r"(\d+\.\d+(?:\.\d+)?)")
+
+# Maxroll "metas" slug -> dashboard label.
+META_LABELS = {
+    "leveling": "練等",
+    "endgame": "終局",
+    "league-starter": "開荒",
+    "budget": "平民",
+    "ssf": "SSF",
+    "hardcore": "HC",
+    "bossing": "打王",
+    "mapping": "刷圖",
+}
+
+
+# --------------------------------------------------------------------------------- parsing
+
+
+def remix_context(html: str) -> dict[str, Any]:
+    m = _REMIX.search(html)
+    if not m:
+        raise ValueError("Maxroll 頁面裡找不到攻略資料（__remixContext）")
+    obj, _ = json.JSONDecoder().raw_decode(html, m.end())
+    return obj
+
+
+def _search_data(ctx: dict[str, Any]) -> dict[str, Any]:
+    loader = (ctx.get("state") or {}).get("loaderData") or {}
+    for v in loader.values():
+        if isinstance(v, dict) and isinstance(v.get("searchData"), dict):
+            return v["searchData"]
+    raise ValueError("Maxroll 頁面的資料格式變了（找不到 searchData）")
+
+
+def _patch_of(hit: dict[str, Any]) -> tuple[str, str]:
+    """(short patch like "0.5.5", full tag name) from the hit's post tags."""
+    for t in hit.get("tags") or []:
+        name = str((t or {}).get("name") or "")
+        m = _PATCH.search(name)
+        if m:
+            return m.group(1), name
+    for slug in ((hit.get("taxonomies") or {}).get("post_tag")) or []:
+        m = re.search(r"(\d+)-(\d+)(?:-(\d+))?$", str(slug))
+        if m:
+            return ".".join(x for x in m.groups() if x), str(slug)
+    return "", ""
+
+
+def parse_maxroll_index(html: str) -> dict[str, Any]:
+    sd = _search_data(remix_context(html))
+    classes = []
+    for c in (sd.get("terms") or {}).get("classes") or []:
+        classes.append(
+            {
+                "en": c.get("name", ""),
+                "slug": c.get("slug", ""),
+                "ascendancies": [
+                    {"en": a.get("name", ""), "slug": a.get("slug", "")}
+                    for a in c.get("childTerms") or []
+                ],
+            }
+        )
+    hits = (sd.get("initialSearchResponse") or {}).get("hits") or []
+    guides = []
+    for h in hits:
+        tax = h.get("taxonomies") or {}
+        patch, patch_name = _patch_of(h)
+        guides.append(
+            {
+                "id": str(h.get("id", "")),
+                "title": h.get("post_title", ""),
+                "author": (h.get("post_author") or {}).get("display_name", ""),
+                "url": h.get("permalink", ""),
+                "classes": list(tax.get("classes") or []),
+                "metas": list(tax.get("metas") or []),
+                "patch": patch,
+                "patch_name": patch_name,
+                "updated": int(h.get("post_modified_unix") or h.get("post_date_unix") or 0),
+                "planner_id": h.get("plannerId") or (h.get("skills") or {}).get("embed_id") or "",
+                "sticky": bool(h.get("sticky")),
+                "source": "maxroll",
+            }
+        )
+    return {"classes": classes, "guides": guides}
+
+
+def pick_ninja_league(index: dict[str, Any]) -> dict[str, str]:
+    """The trade league poe.ninja's ladder links should point at: the 1.0 league once it's
+    listed, else the newest softcore trade league (poe.ninja lists newest first)."""
+    rows = [r for r in index.get("leagueBuilds") or [] if isinstance(r, dict)]
+    for r in rows:
+        if str(r.get("leagueName", "")).lower() == NINJA_NEW_LEAGUE.lower():
+            return {"name": r["leagueName"], "url": r.get("leagueUrl", "")}
+    for r in rows:
+        name = str(r.get("leagueName", ""))
+        low = name.lower()
+        if (
+            r.get("category") == 1
+            and low != "standard"
+            and not low.startswith(("hc ", "ssf ", "hardcore"))
+            and r.get("leagueUrl")
+        ):
+            return {"name": name, "url": r["leagueUrl"]}
+    return {"name": "Standard", "url": "standard"}
+
+
+def ninja_url(league_url: str, ascendancy_or_class: str) -> str:
+    base = f"https://poe.ninja/poe2/builds/{quote(league_url or 'standard')}"
+    return f"{base}?class={quote(ascendancy_or_class)}" if ascendancy_or_class else base
+
+
+def mobalytics_url(slug: str) -> str:
+    return (
+        f"https://mobalytics.gg/poe-2/{slug}-builds"
+        if slug
+        else "https://mobalytics.gg/poe-2/builds"
+    )
+
+
+# ------------------------------------------------------------------------------ chinese
+
+
+def _skill_names() -> list[tuple[str, str]]:
+    from poe2brain.buyer.guide import _db
+
+    db = _db()
+    if db is None:
+        return []
+    rows = db.execute(
+        "select en_name, zh_name from entity_names where category='skill' and locale='zh-TW'"
+    ).fetchall()
+    out = [(str(en), str(zh)) for en, zh in rows if en and zh and len(en) >= 4]
+    out.sort(key=lambda r: -len(r[0]))
+    return out
+
+
+_SKILLS: list[tuple[str, str]] | None = None
+
+
+def title_skills(title: str, limit: int = 3) -> list[dict[str, str]]:
+    """Skill names in an English guide title, with their Taiwan names (longest match first)."""
+    global _SKILLS
+    if _SKILLS is None:
+        _SKILLS = _skill_names()
+    low = f" {title.lower()} "
+    found: list[dict[str, str]] = []
+    for en, zh in _SKILLS:
+        key = en.lower()
+        i = low.find(key)
+        if i < 0 or low[i - 1].isalnum() or low[i + len(key)].isalnum():
+            continue
+        found.append({"en": en, "zh": zh})
+        low = low[:i] + " " * len(key) + low[i + len(key) :]  # don't match inside it again
+        if len(found) >= limit:
+            break
+    return found
+
+
+def localize(data: dict[str, Any]) -> dict[str, Any]:
+    from poe2brain.buyer.guide import zh_name
+
+    for c in data.get("classes") or []:
+        c["zh"] = zh_name(c["en"], "class")
+        for a in c["ascendancies"]:
+            a["zh"] = zh_name(a["en"], "ascendancy")
+    for g in data.get("guides") or []:
+        g["skills"] = title_skills(g["title"])
+        g["meta_labels"] = [META_LABELS.get(m, m) for m in g["metas"]]
+    return data
+
+
+# ---------------------------------------------------------------------------------- fetch
+
+
+def _get(url: str, *, accept: str = "text/html,application/xhtml+xml,*/*") -> httpx.Response:
+    with httpx.Client(
+        timeout=30, follow_redirects=True, headers={"User-Agent": UA, "Accept": accept}
+    ) as c:
+        r = c.get(url)
+        r.raise_for_status()
+        return r
+
+
+class BuildPicker:
+    def __init__(self) -> None:
+        self._store = _Store(app_dir() / "build_picker_cache.json")
+
+    def load(self, *, refresh: bool = False) -> dict[str, Any]:
+        cache = self._store.read({}) or {}
+        now = time.time()
+        errors: list[str] = []
+        mx = cache.get("maxroll")
+        if refresh or not mx or now - float(mx.get("fetched_at", 0)) > CACHE_SECONDS:
+            try:
+                mx = parse_maxroll_index(_get(MAXROLL_INDEX).text)
+                mx["fetched_at"] = now
+                cache["maxroll"] = mx
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"Maxroll 攻略清單讀取失敗：{exc}")
+        nl = cache.get("ninja")
+        if refresh or not nl or now - float(nl.get("fetched_at", 0)) > NINJA_CACHE_SECONDS:
+            try:
+                nl = pick_ninja_league(_get(NINJA_INDEX, accept="application/json").json())
+                nl["fetched_at"] = now
+                cache["ninja"] = nl
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"poe.ninja 聯盟讀取失敗：{exc}")
+        if not errors or mx or nl:
+            self._store.write(cache)
+        data = localize(
+            {
+                "classes": json.loads(json.dumps((mx or {}).get("classes") or [])),
+                "guides": json.loads(json.dumps((mx or {}).get("guides") or [])),
+            }
+        )
+        data["ninja_league"] = {k: v for k, v in (nl or {}).items() if k != "fetched_at"} or {
+            "name": "Standard",
+            "url": "standard",
+        }
+        data["fetched_at"] = (mx or {}).get("fetched_at", 0)
+        data["errors"] = errors
+        return data
+
+
+def maxroll_stage_xml(planner_id: str) -> tuple[str, list[str]]:
+    """Every stage of a Maxroll planner as one PoB2 XML (a tree + skill set per stage).
+    Returns (xml, stage names)."""
+    from poe2brain.buyer.guide import merge_stage_xmls, parse_build
+    from poe2brain.pob.guide_importers import parse_maxroll_planner_payload
+
+    url = f"{MAXROLL_PROFILE_API}/{planner_id}"
+    text = _get(url, accept="application/json, */*").text
+    names: list[str] = []
+    try:
+        obj = json.loads(text)
+        data = obj.get("data")
+        if isinstance(data, str):
+            data = json.loads(data)
+        profiles = (data or {}).get("profiles") or []
+        names = [str((p or {}).get("name") or f"階段 {i}") for i, p in enumerate(profiles, 1)]
+    except (ValueError, AttributeError):
+        names = []
+    if len(names) <= 1:
+        xml = parse_maxroll_planner_payload(text, url=url, planner_id=planner_id)[0]
+        return xml, names
+    stages: list[tuple[str, str]] = []
+    seen: set[tuple[frozenset[int], tuple[str, ...]]] = set()
+    for i, name in enumerate(names, 1):
+        xml = parse_maxroll_planner_payload(
+            text, url=url, planner_id=planner_id, variant_hint=str(i)
+        )[0]
+        b = parse_build(xml)
+        nodes = frozenset(b["specs"][0]["nodes"]) if b["specs"] else frozenset()
+        gems = tuple(
+            g["name"] for ss in b["skill_sets"][:1] for grp in ss["groups"] for g in grp["gems"]
+        )
+        if (nodes, gems) in seen:
+            continue
+        seen.add((nodes, gems))
+        stages.append((name, xml))
+    if len(stages) == 1:
+        return stages[0][1], [stages[0][0]]
+    return merge_stage_xmls(stages), [n for n, _ in stages]
