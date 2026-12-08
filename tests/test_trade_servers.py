@@ -148,3 +148,54 @@ def test_player_divine_rate_fills_missing_live_rate(home):
         assert div == 300.0
     finally:
         client.close()
+
+
+def _offer(have_amt, want_amt, *, have="exalted", want="divine", online=True):
+    from poe2brain.trade.trade2_client import ExchangeOffer
+
+    return ExchangeOffer(
+        listing_id="x",
+        account_name="a",
+        online=online,
+        have_currency=have,
+        have_amount=have_amt,
+        want_currency=want,
+        want_amount=want_amt,
+        have_per_want=have_amt / want_amt,
+    )
+
+
+def test_tw_live_divine_rate_from_site_exchange(home, monkeypatch):
+    from types import SimpleNamespace
+
+    from poe2brain.trade import trade2_client as t2
+    from poe2brain.trade.trade2_client import TradeExchangeResponse
+
+    t2._LIVE_RATE_CACHE.clear()
+    servers.write_mirror("tw", "標準模式")
+    buy = [_offer(300 + i, 1) for i in range(6)]  # 300..305 ex per divine
+    sell = [_offer(1, 290, have="divine", want="exalted") for _ in range(4)]
+    calls = []
+
+    def fake_exchange(have, want, **kw):
+        calls.append((have, want))
+        return TradeExchangeResponse(id="q", offers=buy if have == "exalted" else sell)
+
+    client = Trade2Client()
+    try:
+        client._economy = SimpleNamespace(
+            get_reference_rates=lambda league: SimpleNamespace(
+                rates_in_exalted={"exalted": 1.0, "divine": 1470.0}
+            )
+        )
+        monkeypatch.setattr(client, "exchange", fake_exchange)
+        rates, div = client._resolve_currency_rates("標準模式")
+        assert 290 < div < 303 and "通貨交換" in client.last_rate_note
+        # dead market: no made-up rate, and the international one is not used on tw
+        t2._LIVE_RATE_CACHE.clear()
+        buy[:] = buy[:1]
+        sell[:] = []
+        rates, div = client._resolve_currency_rates("標準模式")
+        assert div is None and "divine" not in rates
+    finally:
+        client.close()

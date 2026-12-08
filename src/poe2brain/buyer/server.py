@@ -528,18 +528,22 @@ class App:
         """Best effort: exalted value of common currencies from poe2brain's economy feed."""
 
         def _get() -> dict[str, float]:
-            from poe2brain.trade.economy import EconomyService
+            # Same rates the CLI/MCP price check uses: poe.ninja, and on the Taiwan site the
+            # site's own currency exchange for divine (never an international divine rate).
+            from poe2brain.trade.trade2_client import Trade2Client
 
-            r = EconomyService().get_reference_rates()
-            out = {k: float(v) for k, v in (r.rates_in_exalted or {}).items() if v}
-            out.setdefault("divine", float(r.divine_exalted))
-            out.setdefault("chaos", float(r.chaos_exalted))
-            return out
+            with Trade2Client() as client:
+                rates, _ = client._resolve_currency_rates(self.settings.league)
+                if client.last_rate_note:
+                    _LOG.info("rates: %s", client.last_rate_note)
+            return {k: float(v) for k, v in rates.items() if v}
 
-        try:
-            self.rates = await asyncio.get_running_loop().run_in_executor(None, _get)
-        except Exception as exc:  # noqa: BLE001
-            _LOG.info("price rates unavailable (%s); set 神聖石=崇高 rate in settings", exc)
+        while True:
+            try:
+                self.rates = await asyncio.get_running_loop().run_in_executor(None, _get)
+            except Exception as exc:  # noqa: BLE001
+                _LOG.info("price rates unavailable (%s); set 神聖石=崇高 rate in settings", exc)
+            await asyncio.sleep(1800)
 
 
 # --- guards -----------------------------------------------------------------
