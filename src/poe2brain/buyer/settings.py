@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poe2brain.trade.servers import TRADE_SERVERS, shared_settings_dir
+from poe2brain.trade.servers import TRADE_SERVERS, shared_settings_dir, write_mirror
 
 APP_DIR_NAME = "poe2brain-buyer"
 KEYRING_SERVICE = "poe2brain-buyer"
@@ -121,11 +121,13 @@ def load_settings() -> BuyerSettings:
         s.hotkey = "<f2>"
     if s.alt_click and s.mouse_trigger == "none":
         s.mouse_trigger = "alt_left"
+    write_mirror(s.server, s.league)
     return s
 
 
 def save_settings(s: BuyerSettings) -> None:
     _Store(app_dir() / "settings.json").write(s.public())
+    write_mirror(s.server, s.league)  # CLI/MCP read server/league from here too
 
 
 def update_settings(s: BuyerSettings, patch: dict[str, Any]) -> BuyerSettings:

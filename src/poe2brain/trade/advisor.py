@@ -25,10 +25,12 @@ from poe2brain.trade.item_parser import (
     resolve_slot_or_category,
     resolve_trade_category,
 )
+from poe2brain.trade.servers import get_trade_server
 from poe2brain.trade.stat_matcher import (
     DISCRETE_EXACT_MIN_RE,
     build_natural_trade_query,
 )
+from poe2brain.trade.zh_tw import englishize_item
 
 if TYPE_CHECKING:
     from poe2brain.crafting.pool import ModPoolEngine
@@ -216,7 +218,7 @@ class TradeAdvisor:
         - Routes Rares, Waystones, Precursor Tablets, Cut/Corrupted Gems, Sanctum Relics, and
           variable-roll Uniques via official `Trade2Client` (attaching PoB2 item text to listings).
         """
-        item = parse_clipboard_item(raw_text, bundle=self._bundle)
+        item = englishize_item(parse_clipboard_item(raw_text, bundle=self._bundle))
 
         if _should_route_to_economy(item, roll_tolerance=roll_tolerance):
             econ = self._get_economy()
@@ -226,6 +228,10 @@ class TradeAdvisor:
                 res = _quote_to_price_check(quote_obj, league=league)
                 res.query_strategy = "economy"
                 res.matched_filters = [lookup_name]
+                if get_trade_server() == "tw":
+                    res.fixer_warnings.append(
+                        "poe.ninja 國際服參考價，不是台服行情 (international reference price)."
+                    )
                 return res
 
         from poe2brain.trade.price_plan import build_price_check_plan
@@ -402,7 +408,7 @@ class TradeAdvisor:
         total_ex_sum = 0.0
 
         for idx, raw_text in enumerate(items_raw_list):
-            item = parse_clipboard_item(raw_text, bundle=self._bundle)
+            item = englishize_item(parse_clipboard_item(raw_text, bundle=self._bundle))
             stack_qty, _ = extract_stack_size(raw_text)
             label = self._format_triage_label(item, stack_qty)
             trade_cat = resolve_trade_category(item, self._bundle)

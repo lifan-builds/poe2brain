@@ -24,6 +24,7 @@ import httpx
 from poe2brain.buyer.keystats import listing_keystats
 from poe2brain.http import GGGRateLimiter, compute_rate_limit_delay
 from poe2brain.trade.servers import TRADE_SERVERS
+from poe2brain.trade.zh_tw import localize_search_body
 
 # Trade sites by server, shared with the CLI/MCP (poe2brain.trade.servers).
 # Taiwan (台服) has its own site, accounts and POESESSID.
@@ -219,6 +220,8 @@ class TradeSession:
         if getattr(s, "server", "intl") == "tw":
             query = localize_query_names(query)
         url = f"{site_for(s)}/api/trade2/search/{s.realm}/{quote(s.league, safe='')}"
+        # Taiwan site only knows Chinese base/unique names.
+        query = localize_search_body(query, getattr(s, "server", "intl"))
         status, data = await self._request("POST", url, BUCKET_SEARCH, json_body=query)
         if status >= 400:
             msg = _site_error(data, status)

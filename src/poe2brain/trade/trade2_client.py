@@ -34,6 +34,7 @@ from poe2brain.trade.item_parser import (
     strip_wiki_markup,
 )
 from poe2brain.trade.servers import trade2_api_base, trade2_web_base, trade_league
+from poe2brain.trade.zh_tw import localize_search_body
 
 DEFAULT_TRADE2_STATIC_TTL_SECONDS: float = 14400.0  # 4 hours
 TRADE2_MAX_FETCH_BATCH: int = 10
@@ -690,7 +691,7 @@ class Trade2Client:
         if "stats" not in inner_query:
             inner_query["stats"] = [{"type": "and", "filters": []}]
 
-        return {"query": inner_query, "sort": resolved_sort}
+        return localize_search_body({"query": inner_query, "sort": resolved_sort})
 
     def search(
         self,
@@ -1001,7 +1002,7 @@ class Trade2Client:
         if not search_res.result:
             return summarize_price_check(
                 [],
-                league=league,
+                league=search_res.league or league,
                 query_id=search_res.id,
                 trade_url=search_res.trade_url,
                 total_matches=search_res.total,
@@ -1024,7 +1025,7 @@ class Trade2Client:
         )
         return summarize_price_check(
             listings,
-            league=league,
+            league=search_res.league or league,
             query_id=search_res.id,
             trade_url=search_res.trade_url,
             total_matches=search_res.total,
