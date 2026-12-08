@@ -23,10 +23,12 @@ import httpx
 
 from poe2brain.buyer.keystats import listing_keystats
 from poe2brain.http import GGGRateLimiter, compute_rate_limit_delay
+from poe2brain.trade.servers import TRADE_SERVERS
 
-SITE = "https://www.pathofexile.com"
-# Trade sites by server. Taiwan (台服) has its own site, accounts and POESESSID.
-SITES = {"intl": "https://www.pathofexile.com", "tw": "https://pathofexile.tw"}
+# Trade sites by server, shared with the CLI/MCP (poe2brain.trade.servers).
+# Taiwan (台服) has its own site, accounts and POESESSID.
+SITES = TRADE_SERVERS
+SITE = SITES["intl"]
 
 
 def localize_query_names(query: dict[str, Any]) -> dict[str, Any]:

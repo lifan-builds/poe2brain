@@ -17,6 +17,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from poe2brain.trade.servers import TRADE_SERVERS, shared_settings_dir
+
 APP_DIR_NAME = "poe2brain-buyer"
 KEYRING_SERVICE = "poe2brain-buyer"
 KEYRING_USER = "POESESSID"
@@ -24,19 +26,12 @@ KEYRING_USER = "POESESSID"
 # "browser": open the official trade page for the listing, you click Travel there.
 # "direct": the dashboard sends the site's own travel request with your POESESSID.
 TRAVEL_MODES = ("browser", "direct")
-SERVERS = ("intl", "tw")
+SERVERS = tuple(TRADE_SERVERS)
 
 
 def app_dir() -> Path:
-    override = os.environ.get("POE2BUYER_HOME")
-    if override:
-        base = Path(override)
-    elif os.name == "nt" and os.environ.get("APPDATA"):
-        base = Path(os.environ["APPDATA"]) / APP_DIR_NAME
-    else:
-        base = Path.home() / ".config" / APP_DIR_NAME
-    base.mkdir(parents=True, exist_ok=True)
-    return base
+    # Same folder the CLI/MCP read the shared intl/tw trade-server choice from.
+    return shared_settings_dir()
 
 
 @dataclass

@@ -28,7 +28,6 @@ from pydantic import Field
 from poe2brain.config import (
     CN_MARKET_URL,
     DEFAULT_LEAGUE,
-    GGG_TRADE2_WEB_BASE_URL,
     POE2_PATCH,
     GameRealm,
     get_game_realm,
@@ -49,6 +48,7 @@ from poe2brain.pob.upgrades import (
     _synthesize_topoff_pob_item_text,
     _to_item_upgrade_diff,
 )
+from poe2brain.trade.servers import trade2_web_base
 
 UpgradePriority = Literal["balanced", "dps", "ehp"]
 PricingMode = Literal["live_trade2", "offline_pob2"]
@@ -1115,9 +1115,9 @@ def _build_prefilled_trade_url(league: str, trade2_query: Mapping[str, Any]) -> 
     compact_q = json.dumps(trade2_query, separators=(",", ":"), ensure_ascii=True)
     if len(compact_q) <= 1800:
         return (
-            f"{GGG_TRADE2_WEB_BASE_URL.rstrip('/')}/{enc_league}?q={url_quote(compact_q, safe='')}"
+            f"{trade2_web_base().rstrip('/')}/{enc_league}?q={url_quote(compact_q, safe='')}"
         )
-    return f"{GGG_TRADE2_WEB_BASE_URL.rstrip('/')}/{enc_league}"
+    return f"{trade2_web_base().rstrip('/')}/{enc_league}"
 
 
 def _format_trade_filter_hints(

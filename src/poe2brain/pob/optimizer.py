@@ -11,7 +11,6 @@ from pydantic import Field
 
 from poe2brain.config import (
     DEFAULT_LEAGUE,
-    GGG_TRADE2_WEB_BASE_URL,
     GameRealm,
     get_game_realm,
     normalize_league_name,
@@ -37,6 +36,7 @@ from poe2brain.models.builds import (
 from poe2brain.models.common import Poe2Model
 from poe2brain.pob.bridge import Pob2BridgeError
 from poe2brain.pob.stats import _elemental_resistances, _to_build_stats
+from poe2brain.trade.servers import trade2_web_base
 
 if TYPE_CHECKING:
     from poe2brain.pob.service import BuildService
@@ -1299,7 +1299,7 @@ def find_megalomaniac_upgrades(
 
     enc_league = url_quote(league, safe="")
     q_encoded = url_quote(json.dumps(trade2_query, separators=(",", ":")), safe="")
-    trade_url = f"{GGG_TRADE2_WEB_BASE_URL}/{enc_league}?q={q_encoded}"
+    trade_url = f"{trade2_web_base()}/{enc_league}?q={q_encoded}"
 
     return MegalomaniacSearchReport(
         slot_name=slot,
@@ -2303,7 +2303,7 @@ def build_trade2_weighted_filter(
     norm_league = normalize_league_name(league)
     enc_league = url_quote(norm_league, safe="")
     q_encoded = url_quote(json.dumps(trade2_body, separators=(",", ":")), safe="")
-    trade_url = f"{GGG_TRADE2_WEB_BASE_URL}/{enc_league}?q={q_encoded}"
+    trade_url = f"{trade2_web_base()}/{enc_league}?q={q_encoded}"
 
     return {
         **trade2_body,
