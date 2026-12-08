@@ -112,11 +112,10 @@ ENDGAME_BOSS_SPECS: tuple[dict[str, Any], ...] = (
         "name": "The King in the Mists (Crux of Nothingness / Ritual)",
         "tickets": [("An Audience with the King", 1)],
         "drops": [
-            ("From Nothing", True, 0.10),
-            ("Ingenuity", False, 0.15),
-            ("Pragmatism", False, 0.25),
-            ("Beetlebite", False, 0.25),
-            ("The Burden of Shadows", False, 0.25),
+            ("From Nothing", True, 0.14),
+            ("Ingenuity", False, 0.20),
+            ("Pragmatism", False, 0.33),
+            ("The Burden of Shadows", False, 0.33),
         ],
         "non_unique_drops": [
             ("Head of the King", "ritual_loot", 0.05),

@@ -440,9 +440,18 @@ def test_knowledge_1_0_catalog_relic_tablet_and_day0_alignment() -> None:
     assert "volatility/inner turmoil removed" in str(chayula["summary"]).lower()
     assert "volatility" not in " ".join(chayula["archetypes"]).lower()
 
-    # Relic planner & inspector surface Sekhemas 1.0 Ward -> Honour loss rule
+    # Relic planner & inspector surface Sekhemas 1.0 Ward (Runic Ward) -> Honour loss rule (A3)
     relic_plan = relic.plan_relics()
-    assert any("ward" in n.lower() and "honour" in n.lower() for n in relic_plan.sekhema_notes)
+    plan_notes = " ".join(relic_plan.sekhema_notes)
+    assert "Ward (Runic Ward" in plan_notes and "Honour loss" in plan_notes
+    assert "5,000 Elemental Barrier" in plan_notes
+    assert "including Witch Hunter Sorcery Ward" not in plan_notes
+
+    urn_insp = relic.inspect_relic("Urn Relic")
+    urn_notes = " ".join(urn_insp.notes)
+    assert "Ward (Runic Ward)" in urn_notes and "Honour loss" in urn_notes
+    assert "5,000 Elemental Barrier" in urn_notes
+    assert "Ward (Sorcery Ward / Runic Ward)" not in urn_notes
 
     # Tablet blueprints use Forgemaster's Bench (never Reforging Bench)
     bp_text = str(tablet_bp._GOAL_BLUEPRINTS) + str(tablet_data.TABLET_REGEX_PRESET_SPECS)
@@ -470,3 +479,10 @@ def test_knowledge_service_surfaces_patch_1_0_deltas(service: KnowledgeService) 
     assert cyclone.name == "Cyclone"
     assert cyclone.patch_1_0_delta is not None
     assert cyclone.patch_1_0_delta.change_type == "added"
+
+    # A4: Beetlebite no longer drops from The King in the Mists (moved to Act 2 in 1.0.0)
+    king_report = service.inspect_boss("The King in the Mists")
+    assert king_report.bosses
+    king_notes = " ".join(king_report.bosses[0].notes)
+    assert "Ingenuity" in king_notes
+    assert "Beetlebite" not in king_notes

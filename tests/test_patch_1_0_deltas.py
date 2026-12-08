@@ -64,8 +64,9 @@ def test_patch_1_0_deltas_json_schema_and_boundary_invariants() -> None:
     assert by_type["support_gem"] >= 250
     assert by_type["skill_gem"] >= 150
     assert by_type["unique"] >= 150
-    assert by_type["augment"] >= 35
+    assert by_type["augment"] >= 40
     assert by_type["base_item"] >= 25
+    assert [e["id"] for e in entries] == sorted(e["id"] for e in entries)
 
 
 def test_patch_1_0_removed_and_renamed_supports_coverage() -> None:
@@ -282,13 +283,42 @@ def test_patch_1_0_keystones_ascendancies_uniques_augments_and_bases_grounded() 
     for untouched in ("Astramentis", "Ingenuity", "Temporalis"):
         assert lookup_1_0_delta(untouched, "unique") is None
 
-    # Key 1.0 Augments & Base rules
+    # Key 1.0 Augments, Crafting Deltas & Base rules
     assert lookup_1_0_delta("Greater Vision Rune", "augment") is not None
     assert lookup_1_0_delta("Soul Core of Quipolatl", "augment") is not None
     assert lookup_1_0_delta("Fox Idol", "augment") is not None
     assert lookup_1_0_delta("Rune of Liberation", "augment") is not None
     assert lookup_1_0_delta("Legacy of Wanderlust", "augment") is not None
     assert lookup_1_0_delta("Aldur's Legacy", "augment") is not None
+
+    frac_orb = lookup_1_0_delta("Fracturing Orb", "augment")
+    assert frac_orb is not None and frac_orb.id == "augment:fracturing_orb"
+    assert "4 Fracturable Modifiers" in frac_orb.summary
+    assert any("Desecrated Modifiers" in line for line in frac_orb.details)
+
+    e_breach = lookup_1_0_delta("Essence of the Breach", "augment")
+    assert e_breach is not None and e_breach.id == "augment:essence_of_the_breach"
+    assert "+20% to Maximum Quality" in e_breach.summary and "Fractured" in e_breach.summary
+
+    contempt = lookup_1_0_delta("Liquid Contempt", "augment")
+    assert contempt is not None and contempt.id == "augment:ancient_potent_liquid_contempt"
+    assert "Fractured Modifiers" in contempt.details[0]
+
+    celestial = lookup_1_0_delta("Celestial Alloy", "augment")
+    assert celestial is not None and "5-8% increased Critical Hit Chance" in celestial.details[0]
+
+    swift = lookup_1_0_delta("Swift Alloy", "augment")
+    assert swift is not None and "0.75-1 Charges per Second" in swift.details[0]
+
+    gemling = lookup_1_0_delta("Gemling Legionnaire", "ascendancy")
+    assert gemling is not None and "77 skills" in gemling.summary
+    assert "75 skills" not in gemling.summary and "68 skills" not in gemling.summary
+    assert any("77 skills" in line for line in gemling.details)
+    assert any("50% hard cap" in line for line in gemling.details)
+
+    qual_cap = lookup_1_0_delta("Item Quality Cap", "base_item")
+    assert qual_cap is not None
+    assert any("worried Gemlings" in line for line in qual_cap.details)
     for base_name in (
         "Tower Shields",
         "Crest Shields",

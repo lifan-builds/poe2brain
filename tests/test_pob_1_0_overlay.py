@@ -8,6 +8,7 @@ Source of truth: Official GGG PoE2 1.0.0 ("Conquerors of Wraeclast") Patch Notes
 
 from __future__ import annotations
 
+import math
 from collections.abc import Generator
 from typing import Any
 
@@ -1153,16 +1154,134 @@ def test_spirit_1_0_grim_feast_withering_embrace_night_and_duplicate_uniqueness(
     assert rep_embrace.next_breakpoint.kind == "none"
     assert any("Embrace the Night" in n for n in rep_embrace.notes)
 
-    # Palm of the Dreamer unconditionally short-circuits Spirit in native 1.0
-    palm_summary = {
+    # Palm of the Dreamer reduces ONLY local Shrine Sceptre base Spirit (-100),
+    # leaving Campaign (+100) and other gear Spirit intact (NOT global 0 like Embrace the Night).
+    palm_summary_on = {
         **embrace_summary,
+        "patchOverlay": "1.0",
         "tree": {"allocatedCount": 80, "notables": [], "keystones": [], "ascendancyNodes": []},
         "items": [{"slot": "Weapon 2", "name": "Palm of the Dreamer", "baseName": "Sceptre"}],
     }
-    rep_palm = optimize_spirit_reservations(BuildService(bridge=_SpiritStubBridge(palm_summary)))  # type: ignore[arg-type]
-    assert rep_palm.capacity == 0
-    assert rep_palm.selected_skills == []
-    assert any("Palm of the Dreamer" in n for n in rep_palm.notes)
+    rep_palm_on = optimize_spirit_reservations(
+        BuildService(bridge=_SpiritStubBridge(palm_summary_on))  # type: ignore[arg-type]
+    )
+    assert rep_palm_on.capacity == 100
+    assert any(s.skill_name == "Ghost Dance" for s in rep_palm_on.selected_skills)
+    assert any("Palm of the Dreamer" in n and "local" in n.lower() for n in rep_palm_on.notes)
+
+    # When Lua overlay is OFF (Spirit=200 = 100 campaign + 100 Sceptre), deduct local -100/-50 only
+    palm_summary_off = {
+        **palm_summary_on,
+        "patchOverlay": "off",
+        "stats": {
+            **embrace_summary["stats"],
+            "Spirit": 200,
+            "SpiritReserved": 30,
+            "SpiritUnreserved": 170,
+        },
+    }
+    rep_palm_off = optimize_spirit_reservations(
+        BuildService(bridge=_SpiritStubBridge(palm_summary_off))  # type: ignore[arg-type]
+    )
+    assert rep_palm_off.capacity == 100
+
+    sacred_flame_off = {
+        **palm_summary_off,
+        "items": [{"slot": "Weapon 2", "name": "Sacred Flame", "baseName": "Shrine Sceptre"}],
+    }
+    rep_sf_off = optimize_spirit_reservations(
+        BuildService(bridge=_SpiritStubBridge(sacred_flame_off))  # type: ignore[arg-type]
+    )
+    assert rep_sf_off.capacity == 150
+
+    # Purity Sceptre support-Spirit bugfix: Vitality I (+20) linked to Purity of Fire is counted
+    # even when pre-1.0 / overlay-OFF PoB2 reported 0 support reservation on Purity.
+    purity_summary = {
+        "patchOverlay": "off",
+        "character": {"level": 85},
+        "stats": {
+            "CalculatedWeaponSet": 1,
+            "SpiritCalculated": True,
+            "Spirit": 100,
+            "SpiritReserved": 30,
+            "SpiritUnreserved": 70,
+            "spiritBreakdown": [
+                {
+                    "label": "Purity of Fire",
+                    "groupIndex": 1,
+                    "slotName": "Weapon 1",
+                    "flatReserved": 0,
+                    "percentReserved": 0,
+                    "supportFlatReserved": 0,
+                    "totalReserved": 0,
+                    "itemGranted": True,
+                    "noReservation": True,
+                    "weaponSet": "Set 1",
+                    "sourceItemName": "Shrine Sceptre",
+                    "supportAdders": ["Vitality I (+20)"],
+                }
+            ],
+        },
+        "skills": {
+            "itemTabWeaponSet": 1,
+            "socketGroups": [
+                {
+                    "index": 1,
+                    "enabled": True,
+                    "mainActiveSkillName": "Purity of Fire",
+                    "slot": "Weapon 1",
+                    "weaponSet": "Set 1",
+                    "gems": [
+                        {"name": "Purity of Fire", "isSupport": False, "enabled": True},
+                        {"name": "Vitality I", "isSupport": True, "enabled": True},
+                    ],
+                },
+                {
+                    "index": 2,
+                    "enabled": True,
+                    "mainActiveSkillName": "Ghost Dance",
+                    "weaponSet": "Both",
+                    "gems": [{"name": "Ghost Dance", "isSupport": False, "enabled": True}],
+                },
+            ],
+            "spiritReservations": [
+                {
+                    "groupIndex": 1,
+                    "skillName": "Purity of Fire",
+                    "enabled": True,
+                    "weaponSet": "Set 1",
+                    "baseFlat": 0,
+                    "reserved": 0,
+                    "itemGranted": True,
+                    "noReservation": True,
+                },
+                {
+                    "groupIndex": 2,
+                    "skillName": "Ghost Dance",
+                    "enabled": True,
+                    "weaponSet": "Both",
+                    "baseFlat": 30,
+                    "reserved": 30,
+                },
+            ],
+        },
+        "tree": {"allocatedCount": 80, "notables": [], "keystones": [], "ascendancyNodes": []},
+        "items": [],
+        "config": {"unselectedQuestRewards": []},
+    }
+    rep_purity = optimize_spirit_reservations(
+        BuildService(bridge=_SpiritStubBridge(purity_summary))  # type: ignore[arg-type]
+    )
+    purity_row = next(
+        r for r in rep_purity.current_reservations if r.skill_name == "Purity of Fire"
+    )
+    assert purity_row.cost == 20
+    assert purity_row.support_flat_reserved == 20
+    assert any("Vitality I" in a for a in purity_row.support_adders)
+    ws1_pool = next(p for p in rep_purity.weapon_set_pools if p.weapon_set == 1)
+    assert ws1_pool.spirit_reserved == 50
+    assert ws1_pool.spirit_unreserved == 50
+    assert any("Purity" in n for n in rep_purity.notes)
 
     # Duplicate manual + item-granted persistent buff is force-dropped in native 1.0
     dup_summary = {
@@ -1790,8 +1909,11 @@ def test_overlay_reworked_meta_uniques_ab(live_bridge: Pob2Bridge) -> None:
 
     # Brass Dome: -2% -> -5% max ele res (-3% fire/cold/lightning res cap)
     assert u1_off["FireResist"] - u1_on["FireResist"] == pytest.approx(3.0, abs=0.5)
-    # Rathpith Globe: 3% -> 1% Spell Crit per 100 Max Life
+    # Rathpith Globe: 3% -> 1% Spell Crit per 100 Max Life AND 6% -> 7% Life Cost (LifeCostBase)!
     assert u1_on["CritChance"] < u1_off["CritChance"]
+    assert u1_off["LifeCost"] == pytest.approx(math.floor(u1_off["Life"] * 0.06), abs=1.0)
+    assert u1_on["LifeCost"] == pytest.approx(math.floor(u1_on["Life"] * 0.07), abs=1.0)
+    assert u1_on["LifeCost"] > u1_off["LifeCost"]
     # Palm of the Dreamer (-100 Spirit) + Alpha's Howl (-40 Spirit) = -140 Spirit delta!
     assert u1_off["Spirit"] - u1_on["Spirit"] == pytest.approx(140.0, abs=1.0)
     # Trampletoe: 15% -> 20% Movement Speed (+5% MS mod)
@@ -1811,4 +1933,412 @@ def test_overlay_reworked_meta_uniques_ab(live_bridge: Pob2Bridge) -> None:
     assert u2_off["LightningResist"] - u2_on["LightningResist"] == pytest.approx(30.0, abs=0.5)
     # Body Rune in Wand grants +40 ES: 200% rune effect (+120 ES) -> 100% rune effect (+80 ES)
     assert u2_off["EnergyShield"] - u2_on["EnergyShield"] == pytest.approx(40.0, abs=1.5)
+
+
+def test_overlay_1_0_sorcery_ward_beidat_radius_calcsetup_and_purity_spirit_ab(
+    live_bridge: Pob2Bridge,
+) -> None:
+    """Verify A3 Sorcery Ward 5k cap, A5 CalcSetup -30% radius jewel shrink, A7 Purity support
+    Spirit reservation fix, and A10 Infernalist Beidat 33% Life Reservation live in LuaJIT.
+    """
+    from collections import deque
+
+    from poe2brain.knowledge.tree import try_load_passive_tree
+
+    # 1. A3: Witch Hunter Sorcery Ward (Obsessive Rituals) capped at 5,000 sharedElementalAegis
+    xml_sw = (
+        "<PathOfBuilding2>\n"
+        '  <Build level="90" targetVersion="0_1" className="Mercenary" '
+        'ascendClassName="Witchhunter" mainSocketGroup="1"/>\n'
+        '  <Tree activeSpec="1">\n'
+        '    <Spec treeVersion="0_5" classId="4" ascendClassId="2" classInternalId="9" '
+        'ascendancyInternalId="Mercenary2" nodes="7120,61897,38601"/>\n'
+        "  </Tree>\n"
+        '  <Skills activeSkillSet="1"><SkillSet id="1">'
+        '<Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">'
+        '<Gem nameSpec="Arc" level="20" quality="0" enabled="true"/>'
+        "</Skill></SkillSet></Skills>\n"
+        '  <Items activeItemSet="1">\n'
+        '    <Item id="1">\n'
+        "Rarity: RARE\nHuge Plate\nFull Plate\nImplicits: 0\n"
+        "+20000 to Armour\n+20000 to Evasion Rating\n"
+        "    </Item>\n"
+        '    <ItemSet id="1"><Slot name="Body Armour" itemId="1"/></ItemSet>\n'
+        "  </Items>\n"
+        '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
+        "</PathOfBuilding2>"
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "a3_sw", "xml": xml_sw})
+    sw_off = live_bridge.call("get_build_summary", {"slot": "a3_sw"})["stats"]
+    assert sw_off["sharedElementalAegis"] > 6000.0
+    assert sw_off["Ward"] == 0
+
+    live_bridge.set_patch_overlay("1.0", slot="a3_sw")
+    sw_on = live_bridge.call("get_build_summary", {"slot": "a3_sw"})["stats"]
+    assert sw_on["sharedElementalAegis"] == pytest.approx(5000.0, abs=1.0)
+    assert sw_on["FireMaximumHitTaken"] < sw_off["FireMaximumHitTaken"]
+
+    # 2. A10: Infernalist triple-Beidat (25% -> 33% Life Reserved each; 75% -> 99%)
+    xml_beidat = (
+        "<PathOfBuilding2>\n"
+        '  <Build level="90" targetVersion="0_1" className="Witch" '
+        'ascendClassName="Infernalist" mainSocketGroup="1"/>\n'
+        '  <Tree activeSpec="1">\n'
+        '    <Spec treeVersion="0_5" classId="6" ascendClassId="1" classInternalId="1" '
+        'ascendancyInternalId="Witch1" '
+        'nodes="32699,7793,18348,46016,24039,19482,36564,8854,46644"/>\n'
+        "  </Tree>\n"
+        '  <Skills activeSkillSet="1"><SkillSet id="1">'
+        '<Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">'
+        '<Gem nameSpec="Arc" level="20" quality="0" enabled="true"/>'
+        "</Skill></SkillSet></Skills>\n"
+        '  <Items activeItemSet="1"><ItemSet id="1"/></Items>\n'
+        '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
+        "</PathOfBuilding2>"
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "a10_beidat", "xml": xml_beidat})
+    bd_off = live_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
+    assert bd_off["LifeReservedPercent"] == pytest.approx(75.0, abs=0.5)
+
+    live_bridge.set_patch_overlay("1.0", slot="a10_beidat")
+    bd_on = live_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
+    assert bd_on["LifeReservedPercent"] == pytest.approx(99.0, abs=0.5)
+    assert bd_on["LifeUnreserved"] < bd_off["LifeUnreserved"]
+
+    live_bridge.set_patch_overlay("off", slot="a10_beidat")
+    bd_off2 = live_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
+    assert bd_off2["LifeReservedPercent"] == pytest.approx(75.0, abs=0.5)
+
+    # 3. A7: Purity of Fire + Vitality I (+20 Spirit) support reservation bugfix in live LuaJIT
+    xml_purity = (
+        "<PathOfBuilding2>\n"
+        '  <Build level="80" targetVersion="0_1" className="Witch" '
+        'ascendClassName="None" mainSocketGroup="1"/>\n'
+        '  <Tree activeSpec="1">'
+        '<Spec treeVersion="0_5" classId="6" ascendClassId="0" classInternalId="1" nodes=""/>'
+        "</Tree>\n"
+        '  <Skills activeSkillSet="1"><SkillSet id="1">\n'
+        '    <Skill enabled="true" slot="Weapon 1" source="Item:1:Test Shrine, Shrine Sceptre" '
+        'mainActiveSkill="1">\n'
+        '      <Gem nameSpec="Purity of Fire" skillId="PurityOfFirePlayer" level="19" '
+        'quality="0" enabled="true"/>\n'
+        '      <Gem nameSpec="Vitality I" level="1" quality="0" enabled="true"/>\n'
+        "    </Skill>\n"
+        "  </SkillSet></Skills>\n"
+        '  <Items activeItemSet="1">\n'
+        '    <Item id="1">\n'
+        "Rarity: RARE\nTest Shrine\nShrine Sceptre (Purity of Fire)\nSpirit: 100\n"
+        "Implicits: 1\nGrants Skill: Level 19 Purity of Fire\n"
+        "    </Item>\n"
+        '    <ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet>\n'
+        "  </Items>\n"
+        '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
+        "</PathOfBuilding2>"
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "a7_purity", "xml": xml_purity})
+    pu_off = live_bridge.call("get_build_summary", {"slot": "a7_purity"})["stats"]
+    assert pu_off["SpiritReserved"] == 0
+
+    live_bridge.set_patch_overlay("1.0", slot="a7_purity")
+    pu_on = live_bridge.call("get_build_summary", {"slot": "a7_purity"})["stats"]
+    assert pu_on["SpiritReserved"] == 20
+    assert pu_on["SpiritUnreserved"] == pu_on["Spirit"] - 20
+    pu_bd = next(r for r in pu_on["spiritBreakdown"] if r["label"] == "Purity of Fire")
+    assert pu_bd["supportFlatReserved"] == 20
+    assert pu_bd["totalReserved"] == 20
+
+    # 4. A5: -30% Radius Jewel shrink wired into CalcSetup during get_build_summary / audit_build
+    tree = try_load_passive_tree()
+    assert tree is not None
+    start_id = tree.get_class("Witch").start_node_id  # type: ignore[union-attr]
+
+    def _path_to(target_id: int) -> list[int]:
+        parent: dict[int, int | None] = {start_id: None}
+        q: deque[int] = deque([start_id])
+        while q:
+            cur = q.popleft()
+            if cur == target_id:
+                break
+            for nxt in tree.adjacency.get(cur, ()):
+                nd = tree.nodes.get(nxt)
+                if nxt not in parent and nd is not None and not nd.ascendancy_name:
+                    parent[nxt] = cur
+                    q.append(nxt)
+        path_out: list[int] = []
+        c: int | None = target_id
+        while c is not None:
+            path_out.append(c)
+            c = parent[c]
+        return path_out
+
+    notable_ids: list[int] = []
+    for nm in (
+        "Climate Change",
+        "Empowering Infusions",
+        "Ice Storm",
+        "Lightning Storm",
+        "Overexposure",
+        "Stigmata",
+        "Sudden Escalation",
+    ):
+        for nid, nd in tree.nodes.items():
+            if nd.name == nm and nd.is_notable:
+                notable_ids.append(nid)
+    rad_nodes = set(_path_to(61419))
+    for nid in notable_ids:
+        rad_nodes.update(_path_to(nid))
+    nodes_csv = ",".join(str(x) for x in sorted(rad_nodes))
+    xml_rad = (
+        "<PathOfBuilding2>\n"
+        '  <Build level="80" targetVersion="0_1" className="Witch" '
+        'ascendClassName="None" mainSocketGroup="1"/>\n'
+        '  <Tree activeSpec="1">\n'
+        f'    <Spec treeVersion="0_5" classId="6" ascendClassId="0" classInternalId="1" '
+        f'nodes="{nodes_csv}">\n'
+        '      <Sockets><Socket nodeId="61419" itemId="1"/></Sockets>\n'
+        "    </Spec>\n"
+        "  </Tree>\n"
+        '  <Skills activeSkillSet="1"><SkillSet id="1">'
+        '<Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">'
+        '<Gem nameSpec="Arc" level="20" quality="0" enabled="true"/>'
+        "</Skill></SkillSet></Skills>\n"
+        '  <Items activeItemSet="1">\n'
+        '    <Item id="1">\n'
+        "Rarity: UNIQUE\nAgainst the Darkness\nTime-Lost Diamond\nRadius: Large\nImplicits: 0\n"
+        "Notable Passive Skills in Radius also grant +10 to Spirit\n"
+        "    </Item>\n"
+        '    <ItemSet id="1"/>\n'
+        "  </Items>\n"
+        '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
+        "</PathOfBuilding2>"
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "a5_rad", "xml": xml_rad})
+    rad_off = live_bridge.call("get_build_summary", {"slot": "a5_rad"})["stats"]
+
+    live_bridge.set_patch_overlay("1.0", slot="a5_rad")
+    rad_on = live_bridge.call("get_build_summary", {"slot": "a5_rad"})["stats"]
+    assert rad_on["Spirit"] < rad_off["Spirit"]
+
+    live_bridge.set_patch_overlay("off", slot="a5_rad")
+    rad_off2 = live_bridge.call("get_build_summary", {"slot": "a5_rad"})["stats"]
+    assert rad_off2["Spirit"] == rad_off["Spirit"]
+    live_bridge.set_patch_overlay("1.0", slot="a5_rad")
+
+
+def test_audit_1_0_table_a_gap_fixes_a1_a3_a5_a7_a8_a9_a10() -> None:
+    """Verify A1/A3/A5/A7/A8/A9/A10 audit.py & hc_audit.py rules against verbatim post/683."""
+    # A1: Palm of the Dreamer & Sacred Flame specify local Sceptre Spirit; campaign quest audit
+    # still fires for Palm of the Dreamer when total Spirit < 100.
+    palm_items = [
+        {"slot": "Weapon 1", "name": "Palm of the Dreamer", "baseName": "Shrine Sceptre"},
+        {"slot": "Weapon 2", "name": "Sacred Flame", "baseName": "Shrine Sceptre"},
+    ]
+    a1_drifts = _detect_pob2_1_0_calc_drift(
+        BuildStats(level=90, main_skill="Arc", active_skills=["Arc"]),
+        None,
+        items=palm_items,
+        loaded_tree_version="0_5",
+        patch_overlay="off",
+        lang="en",
+    )
+    a1_by = {w.code: w for w in a1_drifts}
+    assert "local" in a1_by["pob2_1_0_drift_palm_of_the_dreamer"].reason.lower()
+    assert "local" in a1_by["pob2_1_0_drift_sacred_flame_spirit"].reason.lower()
+    assert "by 2x" not in a1_by["pob2_1_0_drift_sacred_flame_spirit"].reason.lower()
+
+    q_codes, _ = _audit_permanent_campaign_quests(
+        sust_stats=BuildStats(level=85, spirit_total=60, spirit_calculated=True),
+        char_info={"level": 85},
+        items=[{"slot": "Weapon 1", "name": "Palm of the Dreamer", "raw": "100% reduced Spirit"}],
+        unselected_quests=[],
+        unknown_resists=set(),
+        loc=lambda en, _zh: en,
+    )
+    assert "missing_campaign_spirit_quests" in q_codes
+
+    # A3: Witchhunter Sorcery Ward checks sharedElementalAegis > 5000, NOT Ward > 5000
+    wh_stats = BuildStats(level=90, ascendancy_name="Witchhunter", main_skill="Arc")
+    wh_ward_only = _detect_pob2_1_0_calc_drift(
+        wh_stats,
+        None,
+        raw_pob_stats={"Ward": 8000.0, "sharedElementalAegis": 0.0},
+        loaded_tree_version="0_5",
+        patch_overlay="off",
+        lang="en",
+    )
+    assert not any(w.code == "pob2_1_0_drift_sorcery_ward" for w in wh_ward_only)
+
+    wh_aegis = _detect_pob2_1_0_calc_drift(
+        wh_stats,
+        None,
+        raw_pob_stats={"Ward": 0.0, "sharedElementalAegis": 8000.0},
+        loaded_tree_version="0_5",
+        patch_overlay="off",
+        lang="en",
+    )
+    assert any(w.code == "pob2_1_0_drift_sorcery_ward" for w in wh_aegis)
+
+    # HC Audit distinguishes Ward (Runic Ward) from Sorcery Ward (Elemental Barrier / Aegis 5k)
+    hc_risks, _, _ = _evaluate_hc_rip_risks(
+        BuildStats(
+            level=90,
+            life=3000.0,
+            life_unreserved=3000.0,
+            ascendancy_notables=["Sorcery Ward"],
+        ),
+        raw_pob_stats={"Ward": 0.0, "sharedElementalAegis": 5000.0},
+        loaded_tree_version="0_5",
+        lang="en",
+    )
+    sw_hc = next(r for r in hc_risks if r.risk_id == "sekhemas_ward_honour_1_0")
+    assert "Runic Ward" in sw_hc.summary
+    assert "sharedElementalAegis" in sw_hc.summary
+    assert "including Sorcery Ward and Runic Ward" not in sw_hc.summary
+
+    # A5: pob2_1_0_drift_radius_jewel_shrink is modeled_by_overlay=True
+    rad_drifts_on = _detect_pob2_1_0_calc_drift(
+        BuildStats(level=90, main_skill="Arc"),
+        None,
+        items=[
+            {"slot": "Jewel 1", "name": "Against the Darkness", "baseName": "Time-Lost Diamond"}
+        ],
+        loaded_tree_version="0_5",
+        patch_overlay="1.0",
+        lang="en",
+    )
+    rad_um = next(w for w in rad_drifts_on if w.code == "pob2_1_0_drift_radius_jewel_shrink")
+    assert rad_um.severity == "info"
+    assert "[Modeled by Lua patch_1_0_overlay]" in rad_um.reason
+
+    # A7 + A8 + A9 + A10: Spectres/Beasts, Loyalty, Purity, 2.4s spells, 13 skills/supports/uniques,
+    # Grenades, Ballistas, Molten Fissures, Whirling Assault, Gemling 77 count
+    full_skills = {
+        "socketGroups": [
+            {
+                "enabled": True,
+                "mainActiveSkillName": "Purity of Fire",
+                "gems": [
+                    {"name": "Purity of Fire", "isSupport": False, "enabled": True},
+                    {"name": "Vitality I", "isSupport": True, "enabled": True},
+                ],
+            },
+            {
+                "enabled": True,
+                "gems": [
+                    {"name": "Bind Spectre", "isSupport": False, "enabled": True},
+                    {"name": "Comet", "isSupport": False, "enabled": True},
+                    {"name": "Lightning Conduit", "isSupport": False, "enabled": True},
+                    {"name": "Skyfall", "isSupport": False, "enabled": True},
+                    {"name": "Grim Pillars", "isSupport": False, "enabled": True},
+                    {"name": "Explosive Grenade", "isSupport": False, "enabled": True},
+                    {"name": "Artillery Ballista", "isSupport": False, "enabled": True},
+                    {"name": "Volcanic Fissure", "isSupport": False, "enabled": True},
+                    {"name": "Whirling Assault", "isSupport": False, "enabled": True},
+                    {"name": "Loyalty", "isSupport": True, "enabled": True},
+                    {"name": "Impending Doom", "isSupport": True, "enabled": True},
+                    {"name": "Garukhan's Resolve", "isSupport": True, "enabled": True},
+                    {"name": "Olroth's Conviction", "isSupport": True, "enabled": True},
+                ],
+            },
+        ]
+    }
+    full_uniques = [
+        {"slot": "Weapon 1", "name": "Atziri's Rule", "baseName": "Staff"},
+        {"slot": "Flask 1", "name": "Olroth's Resolve", "baseName": "Ultimate Life Flask"},
+        {"slot": "Body Armour", "name": "Reverie", "baseName": "Shaman Mantle"},
+        {"slot": "Helmet", "name": "Immaculate Adherence", "baseName": "Circlet"},
+        {"slot": "Weapon 1 Swap", "name": "Runeseeker's Call", "baseName": "Runic Fork"},
+        {"slot": "Body Armour Swap", "name": "Doryani's Prototype", "baseName": "Scale Mail"},
+    ]
+    gemling_stats = BuildStats(
+        level=90,
+        ascendancy_name="Gemling Legionnaire",
+        ascendancy_notables=["Advanced Thaumaturgy"],
+        main_skill="Comet",
+    )
+    drifts_full = _detect_pob2_1_0_calc_drift(
+        gemling_stats,
+        full_skills,
+        items=full_uniques,
+        loaded_tree_version="0_5",
+        patch_overlay="off",
+        lang="en",
+    )
+    by_full = {w.code: w for w in drifts_full}
+    for code in (
+        "pob2_1_0_drift_spectre_tamed_beast",
+        "pob2_1_0_drift_purity_support_spirit",
+        "pob2_1_0_drift_loyalty_split",
+        "pob2_1_0_drift_comet_cast_time",
+        "pob2_1_0_drift_lightning_conduit",
+        "pob2_1_0_drift_skyfall_cast_time",
+        "pob2_1_0_drift_grim_pillars",
+        "pob2_1_0_drift_impending_doom",
+        "pob2_1_0_drift_garukhans_resolve",
+        "pob2_1_0_drift_olroths_conviction",
+        "pob2_1_0_drift_atziris_rule",
+        "pob2_1_0_drift_olroths_resolve",
+        "pob2_1_0_drift_reverie",
+        "pob2_1_0_drift_immaculate_adherence",
+        "pob2_1_0_drift_runeseekers_call",
+        "pob2_1_0_drift_doryanis_prototype",
+        "pob2_1_0_drift_grenade_cooldown_barrage",
+        "pob2_1_0_drift_crossbow_totem_life",
+        "pob2_1_0_drift_molten_fissures",
+        "pob2_1_0_drift_whirling_as_movement",
+        "pob2_1_0_drift_ascendancy_gemling",
+    ):
+        assert code in by_full, f"Missing expected drift warning: {code}"
+        assert _OFFICIAL_URL in by_full[code].reason
+
+    # A10: Exact Gemling count is 77 (NOT 68) in both EN and ZH
+    assert "77 skills" in by_full["pob2_1_0_drift_ascendancy_gemling"].reason
+    assert "68 skills" not in by_full["pob2_1_0_drift_ascendancy_gemling"].reason
+    drifts_zh = _detect_pob2_1_0_calc_drift(
+        gemling_stats, None, loaded_tree_version="0_5", lang="zh-CN"
+    )
+    gem_zh = next(w for w in drifts_zh if w.code == "pob2_1_0_drift_ascendancy_gemling")
+    assert "77 个" in gem_zh.reason and "68 个" not in gem_zh.reason
+
+    # Overlay ON downgrades overlay-modeled rules (Purity, Reverie, Runeseeker, Doryani) to info
+    drifts_on = _detect_pob2_1_0_calc_drift(
+        gemling_stats,
+        full_skills,
+        items=full_uniques,
+        loaded_tree_version="0_5",
+        patch_overlay="1.0",
+        lang="en",
+    )
+    by_on = {w.code: w for w in drifts_on}
+    for modeled_code in (
+        "pob2_1_0_drift_purity_support_spirit",
+        "pob2_1_0_drift_reverie",
+        "pob2_1_0_drift_runeseekers_call",
+        "pob2_1_0_drift_doryanis_prototype",
+    ):
+        assert by_on[modeled_code].severity == "info"
+        assert "[Modeled by Lua patch_1_0_overlay]" in by_on[modeled_code].reason
+
+    # Bare Purity of Fire with 0 supports must NOT false-positive purity support-Spirit warning
+    bare_purity = _detect_pob2_1_0_calc_drift(
+        BuildStats(level=90, main_skill="Arc"),
+        {
+            "socketGroups": [
+                {
+                    "enabled": True,
+                    "mainActiveSkillName": "Purity of Fire",
+                    "gems": [{"name": "Purity of Fire", "isSupport": False, "enabled": True}],
+                }
+            ]
+        },
+        loaded_tree_version="0_5",
+        patch_overlay="off",
+        lang="en",
+    )
+    assert not any(w.code == "pob2_1_0_drift_purity_support_spirit" for w in bare_purity)
+
 

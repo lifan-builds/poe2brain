@@ -1060,3 +1060,321 @@ def test_cli_exposes_tree_json_and_bundled_patch_deltas_index_cleanly(tmp_path: 
         expected_entries = len(json.loads(real_deltas.read_text(encoding="utf-8"))["entries"])
         assert int(counts["patch_1_0_deltas_count"]) == expected_entries
         assert expected_entries > 0
+
+
+def test_patch_1_0_post_sync_overrides_for_stale_0_5_upstreams(tmp_path: Path) -> None:
+    """1.0 post-sync overrides patch stale 0.5.5 Chaotic Omens & Augments cleanly."""
+    from poe2brain.crafting.pool_catalog import PoolCatalog, RemovedLeverError
+
+    repoe_dir, ee2_dir, pob_data_dir, bundled_dir = _write_synthetic_0_5_pob_and_1_0_upstreams(
+        tmp_path
+    )
+
+    # Inject stale 0.5.5 upstream entries into base_items, augments, and EE2 live_names
+    base_items = json.loads((repoe_dir / "base_items.min.json").read_text(encoding="utf-8"))
+    augments = json.loads((repoe_dir / "augments.min.json").read_text(encoding="utf-8"))
+
+    # Replace native Rune of Liberation with stale 0.5.5 Rune of Acrobatics
+    base_items.pop("Metadata/Items/SoulCores/RuneLiberation", None)
+    augments.pop("Metadata/Items/SoulCores/RuneLiberation", None)
+    # Remove explicit "Limited to: 1" on Quipolatl to simulate 0.5.5 upstream lag
+    base_items["Metadata/Items/SoulCores/SoulCoreQuipolatl"]["properties"] = {
+        "description": "5% increased Attack Speed."
+    }
+
+    stale_base_entries = {
+        "Metadata/Items/Currency/OmenChaoticRarity": {
+            "name": "Omen of Chaotic Rarity",
+            "item_class": "Omen",
+            "drop_level": 1,
+            "release_state": "released",
+            "tags": ["omen"],
+            "implicits": [],
+            "properties": {"description": "Modifies Waystone rarity."},
+        },
+        "Metadata/Items/Currency/OmenChaoticQuantity": {
+            "name": "Omen of Chaotic Quantity",
+            "item_class": "Omen",
+            "drop_level": 1,
+            "release_state": "released",
+            "tags": ["omen"],
+            "implicits": [],
+            "properties": {"description": "Modifies Waystone quantity."},
+        },
+        "Metadata/Items/Currency/OmenChaoticMonsters": {
+            "name": "Omen of Chaotic Monsters",
+            "item_class": "Omen",
+            "drop_level": 1,
+            "release_state": "released",
+            "tags": ["omen"],
+            "implicits": [],
+            "properties": {"description": "Modifies Waystone monsters."},
+        },
+        "Metadata/Items/Currency/OmenChaoticEffectiveness": {
+            "name": "Omen of Chaotic Effectiveness",
+            "item_class": "Omen",
+            "drop_level": 1,
+            "release_state": "released",
+            "tags": ["omen"],
+            "implicits": [],
+            "properties": {"description": "Modifies Waystone effectiveness."},
+        },
+        "Metadata/Items/SoulCores/RuneAccuracyLesser": {
+            "name": "Lesser Vision Rune",
+            "item_class": "SoulCore",
+            "drop_level": 16,
+            "release_state": "released",
+            "tags": ["rune"],
+            "implicits": [],
+            "properties": {},
+        },
+        "Metadata/Items/SoulCores/RuneAccuracy": {
+            "name": "Vision Rune",
+            "item_class": "SoulCore",
+            "drop_level": 15,
+            "release_state": "released",
+            "tags": ["rune"],
+            "implicits": [],
+            "properties": {},
+        },
+        "Metadata/Items/SoulCores/RuneAccuracyGreater": {
+            "name": "Greater Vision Rune",
+            "item_class": "SoulCore",
+            "drop_level": 30,
+            "release_state": "released",
+            "tags": ["rune"],
+            "implicits": [],
+            "properties": {},
+        },
+        "Metadata/Items/SoulCores/RuneAccuracyPerfect": {
+            "name": "Perfect Vision Rune",
+            "item_class": "SoulCore",
+            "drop_level": 50,
+            "release_state": "released",
+            "tags": ["rune"],
+            "implicits": [],
+            "properties": {},
+        },
+        "Metadata/Items/SoulCores/SoulCoreVision": {
+            "name": "Soul Core of Vizoma",
+            "item_class": "SoulCore",
+            "drop_level": 35,
+            "release_state": "released",
+            "tags": ["soul_core"],
+            "implicits": [],
+            "properties": {"description": "Place into an empty Augment Socket in a Weapon."},
+        },
+        "Metadata/Items/SoulCores/RuneWarpingOlrothsLegacy": {
+            "name": "Aldur's Legacy",
+            "item_class": "SoulCore",
+            "drop_level": 65,
+            "release_state": "released",
+            "tags": ["rune"],
+            "implicits": [],
+            "properties": {"description": "Destroys a Unique to create a Legacy Rune."},
+        },
+        "Metadata/Items/SoulCores/RuneOlrothsLegacyBristleboar": {
+            "name": "Legacy of Bristleboar",
+            "item_class": "SoulCore",
+            "drop_level": 65,
+            "release_state": "released",
+            "tags": ["rune"],
+            "implicits": [],
+            "properties": {"description": "Place into Body Armour."},
+        },
+        "Metadata/Items/SoulCores/RuneWarpingAdditionalCraftedMod": {
+            "name": "Astrid's Creativity",
+            "item_class": "SoulCore",
+            "drop_level": 65,
+            "release_state": "released",
+            "tags": ["rune"],
+            "implicits": [],
+            "properties": {"description": "Can have 1 additional Crafted Modifier."},
+        },
+        "Metadata/Items/SoulCores/RuneOfTheAncients16": {
+            "name": "Rune of Acrobatics",
+            "item_class": "SoulCore",
+            "drop_level": 15,
+            "release_state": "released",
+            "tags": ["rune"],
+            "implicits": [],
+            "properties": {"description": "Place into a weapon or pair of Boots."},
+        },
+    }
+    base_items.update(stale_base_entries)
+    (repoe_dir / "base_items.min.json").write_text(json.dumps(base_items), encoding="utf-8")
+
+    augments.update(
+        {
+            "Metadata/Items/SoulCores/RuneAccuracyLesser": {
+                "name": "Lesser Vision Rune",
+                "type_name": "Rune",
+                "required_level": 16,
+                "categories": {"Martial Weapon": {"stat_text": ["+60 to Accuracy Rating"]}},
+            },
+            "Metadata/Items/SoulCores/RuneAccuracy": {
+                "name": "Vision Rune",
+                "type_name": "Rune",
+                "required_level": 15,
+                "categories": {"Martial Weapon": {"stat_text": ["+90 to Accuracy Rating"]}},
+            },
+            "Metadata/Items/SoulCores/RuneAccuracyGreater": {
+                "name": "Greater Vision Rune",
+                "type_name": "Rune",
+                "required_level": 30,
+                "categories": {"Martial Weapon": {"stat_text": ["+120 to Accuracy Rating"]}},
+            },
+            "Metadata/Items/SoulCores/RuneAccuracyPerfect": {
+                "name": "Perfect Vision Rune",
+                "type_name": "Rune",
+                "required_level": 50,
+                "categories": {"Martial Weapon": {"stat_text": ["+150 to Accuracy Rating"]}},
+            },
+            "Metadata/Items/SoulCores/SoulCoreVision": {
+                "name": "Soul Core of Vizoma",
+                "type_name": "Soul Core",
+                "required_level": 35,
+                "limit": 1,
+                "categories": {
+                    "Martial Weapon": {"stat_text": ["+150 to Accuracy Rating"]},
+                    "Wand or Staff": {
+                        "stat_text": ["30% increased Critical Hit Chance for Spells"]
+                    },
+                },
+            },
+            "Metadata/Items/SoulCores/RuneWarpingOlrothsLegacy": {
+                "name": "Aldur's Legacy",
+                "type_name": "Rune",
+                "required_level": 65,
+                "categories": {"All": {"stat_text": ["Creates a Legacy Rune"]}},
+            },
+            "Metadata/Items/SoulCores/RuneOlrothsLegacyBristleboar": {
+                "name": "Legacy of Bristleboar",
+                "type_name": "Rune",
+                "required_level": 65,
+                "limit": 1,
+                "categories": {"Body Armour": {"stat_text": ["Gain 5 Rage when Hit"]}},
+            },
+            "Metadata/Items/SoulCores/RuneWarpingAdditionalCraftedMod": {
+                "name": "Astrid's Creativity",
+                "type_name": "Rune",
+                "required_level": 65,
+                "limit": 1,
+                "categories": {"All": {"stat_text": ["Can have 1 additional Crafted Modifier"]}},
+            },
+            "Metadata/Items/SoulCores/RuneOfTheAncients16": {
+                "name": "Rune of Acrobatics",
+                "type_name": "Rune",
+                "required_level": 15,
+                "limit": 1,
+                "categories": {
+                    "Boots": {"stat_text": ["+0.3 metres to Dodge Roll distance"]},
+                    "Martial Or Caster Weapon": {
+                        "stat_text": ["Flasks gain 0.2 charges per Second"]
+                    },
+                },
+            },
+        }
+    )
+    (repoe_dir / "augments.min.json").write_text(json.dumps(augments), encoding="utf-8")
+
+    # EE2 0.5.5 live list: includes Chaotic Omens, Vision Runes, Acrobatics; OMITS Vizoma!
+    ee2_en = ee2_dir / "en" / "items.ndjson"
+    existing_lines = [
+        ln
+        for ln in ee2_en.read_text(encoding="utf-8").splitlines()
+        if "Rune of Liberation" not in ln
+    ]
+    for nm in (
+        "Omen of Chaotic Rarity",
+        "Omen of Chaotic Quantity",
+        "Omen of Chaotic Monsters",
+        "Omen of Chaotic Effectiveness",
+        "Lesser Vision Rune",
+        "Vision Rune",
+        "Greater Vision Rune",
+        "Perfect Vision Rune",
+        "Aldur's Legacy",
+        "Legacy of Bristleboar",
+        "Astrid's Creativity",
+        "Rune of Acrobatics",
+    ):
+        existing_lines.append(json.dumps({"name": nm, "refName": nm, "namespace": "ITEM"}))
+    ee2_en.write_text("\n".join(existing_lines) + "\n", encoding="utf-8")
+
+    # Clear weights_overrides removed_levers_in_patch so overrides prove built-in 1.0 enforcement
+    (bundled_dir / "weights_overrides.json").write_text(
+        json.dumps(
+            {
+                "defaults": {
+                    "desecrated_unomen_weight": 500,
+                    "corrupted_implicit_weight": 100,
+                    "unmeasured_normal_pool_weight": 1000,
+                },
+                "removed_levers_in_patch": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    out_db = tmp_path / "poe2_1_0_overrides.sqlite"
+    sync_gamedata.build_database(repoe_dir, ee2_dir, pob_data_dir, bundled_dir, out_db)
+
+    conn = sqlite3.connect(out_db)
+    conn.row_factory = sqlite3.Row
+    try:
+        levers = {r["name"]: dict(r) for r in conn.execute("SELECT * FROM crafting_levers")}
+        for omen_name in (
+            "Omen of Chaotic Rarity",
+            "Omen of Chaotic Quantity",
+            "Omen of Chaotic Monsters",
+            "Omen of Chaotic Effectiveness",
+        ):
+            assert levers[omen_name]["is_active_drop_in_patch"] == 0
+
+        augs = {r["name"]: dict(r) for r in conn.execute("SELECT * FROM augments")}
+        for vr in (
+            "Lesser Vision Rune",
+            "Vision Rune",
+            "Greater Vision Rune",
+            "Perfect Vision Rune",
+        ):
+            assert augs[vr]["is_live_poe2"] == 0
+
+        assert augs["Soul Core of Vizoma"]["is_live_poe2"] == 1
+        assert augs["Soul Core of Quipolatl"]["limit_count"] == 1
+        assert augs["Aldur's Legacy"]["is_socket_bound"] == 1
+        assert augs["Legacy of Bristleboar"]["is_socket_bound"] == 1
+        assert augs["Astrid's Creativity"]["is_socket_bound"] == 1
+        assert json.loads(augs["Astrid's Creativity"]["socket_rules_json"])["is_socket_bound"]
+
+        assert "Rune of Acrobatics" not in augs
+        lib = augs["Rune of Liberation"]
+        assert lib["is_live_poe2"] == 1
+        lib_fx = json.loads(lib["slot_effects_json"])
+        assert lib_fx["Martial Or Caster Weapon"] == ["+1 Charm Slot"]
+        assert lib_fx["Boots"] == ["+0.3 metres to Dodge Roll distance"]
+
+        for q in ("Rune of Liberation", "Rune of Acrobatics", "Soul Core of Vizoma"):
+            hits = conn.execute(
+                "SELECT doc_type, title FROM knowledge_fts "
+                "WHERE knowledge_fts MATCH ? AND doc_type = 'augment'",
+                (q,),
+            ).fetchall()
+            expected = "Soul Core of Vizoma" if "Vizoma" in q else "Rune of Liberation"
+            assert any(h["title"] == expected for h in hits), (q, hits)
+    finally:
+        conn.close()
+
+    cat = PoolCatalog(db_path=out_db)
+    try:
+        for omen_name in (
+            "Omen of Chaotic Rarity",
+            "Omen of Chaotic Quantity",
+            "Omen of Chaotic Monsters",
+            "Omen of Chaotic Effectiveness",
+        ):
+            with pytest.raises(RemovedLeverError, match="post/683"):
+                cat.resolve_lever(omen_name)
+    finally:
+        cat.close()

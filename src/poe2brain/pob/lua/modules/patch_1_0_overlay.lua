@@ -1013,10 +1013,23 @@ return function(ctx)
 						local c = copyTable(m, true)
 						c.value = 7
 						baseList[i] = c
-					elseif (m.name == "LifeCost" or m.name == "SkillLifeCostPercent" or m.name == "BaseLifeCostPercent") and m.value == 6 then
-						local c = copyTable(m, true)
-						c.value = 7
-						baseList[i] = c
+					elseif m.name == "LifeCostBase" and m.type == "BASE" then
+						local hasLifePct6 = false
+						for _, tag in ipairs(m) do
+							if type(tag) == "table" and tag.type == "PercentStat" and tag.stat == "Life" and tag.percent == 6 then
+								hasLifePct6 = true
+								break
+							end
+						end
+						if hasLifePct6 then
+							local c = copyTable(m, true)
+							for _, tag in ipairs(c) do
+								if type(tag) == "table" and tag.type == "PercentStat" and tag.stat == "Life" and tag.percent == 6 then
+									tag.percent = 7
+								end
+							end
+							baseList[i] = c
+						end
 					end
 				end
 			end
@@ -2196,9 +2209,258 @@ return function(ctx)
 		end
 	end
 
+	-- Radius jewel coordinate helper for 1.0 (-30% radius = 0.70x linear, 0.49x squared) without mutating TreeData.
+	local function getOverlayNodesInRadius(build, sockNode, radiusIndex)
+		if not sockNode or not radiusIndex then
+			return {}
+		end
+		if not isPatch10OverlayActive(build) then
+			return (sockNode.nodesInRadius and sockNode.nodesInRadius[radiusIndex]) or {}
+		end
+		local radInfo = data and data.jewelRadius and data.jewelRadius[radiusIndex]
+		if not radInfo or not sockNode.x or not sockNode.y then
+			return (sockNode.nodesInRadius and sockNode.nodesInRadius[radiusIndex]) or {}
+		end
+		local distMult = (data and data.gameConstants and data.gameConstants["PassiveTreeJewelDistanceMultiplier"]) or 1
+		local innerScaled = (radInfo.inner or 0) * 0.70 * distMult
+		local outerScaled = (radInfo.outer or 0) * 0.70 * distMult
+		local innerSq = innerScaled * innerScaled
+		local outerSq = outerScaled * outerScaled
+		local minX, maxX = sockNode.x - outerScaled, sockNode.x + outerScaled
+		local minY, maxY = sockNode.y - outerScaled, sockNode.y + outerScaled
+		local filtered = {}
+		local treeNodes = (build and build.spec and build.spec.nodes) or {}
+		for nid, node in pairs(treeNodes) do
+			if type(nid) == "number" and type(node) == "table" and node.x and node.y and nid ~= sockNode.id
+				and node.x >= minX and node.x <= maxX and node.y >= minY and node.y <= maxY then
+				local isProxy = node.isProxy or (node.group and node.group.isProxy)
+				if not isProxy and not node.isBlighted and not node.isMastery and not node.OnlyImage and not node.isSocket and not node.ascendancyName and node.type ~= "ClassStart" and node.type ~= "Mastery" then
+					local dx = node.x - sockNode.x
+					local dy = node.y - sockNode.y
+					local dSq = dx * dx + dy * dy
+					if dSq <= outerSq and dSq >= innerSq then
+						filtered[nid] = node
+					end
+				end
+			end
+		end
+		return filtered
+	end
+
+	-- Filter CalcSetup env.radiusJewelList & env.extraRadiusNodeList through -30% radius in 1.0 (post/683).
+	local function shrinkRadiusJewels10(env)
+		if not env or not isPatch10OverlayActive(env.build) then
+			return
+		end
+		local radList = env.radiusJewelList
+		if type(radList) ~= "table" or #radList == 0 then
+			return
+		end
+		local needsShrink = false
+		for _, rad in ipairs(radList) do
+			if type(rad) == "table" and not rad._p10RadiusShrunk then
+				needsShrink = true
+				break
+			end
+		end
+		if not needsShrink then
+			return
+		end
+		local specNodes = env.spec and env.spec.nodes
+		if type(specNodes) ~= "table" then
+			return
+		end
+		for _, rad in ipairs(radList) do
+			if type(rad) == "table" and not rad._p10RadiusShrunk then
+				local sockNode = specNodes[rad.nodeId]
+				local rIdx = nil
+				if sockNode and type(sockNode.nodesInRadius) == "table" and type(rad.nodes) == "table" then
+					for idx, tbl in pairs(sockNode.nodesInRadius) do
+						if tbl == rad.nodes then
+							rIdx = idx
+							break
+						end
+					end
+				end
+				if not rIdx and rad.item and rad.item.jewelRadiusIndex then
+					rIdx = rad.item.jewelRadiusIndex
+				end
+				if sockNode and rIdx then
+					rad.nodes = getOverlayNodesInRadius(env.build, sockNode, rIdx)
+					if rad.jewelHash and not tostring(rad.jewelHash):find(":p10r0.7", 1, true) then
+						rad.jewelHash = tostring(rad.jewelHash) .. ":p10r0.7"
+					end
+				end
+				rad._p10RadiusShrunk = true
+			end
+		end
+		if type(env.extraRadiusNodeList) == "table" then
+			wipeTable(env.extraRadiusNodeList)
+			for _, rad in ipairs(radList) do
+				if type(rad) == "table" and rad.type ~= "Self" and type(rad.nodes) == "table" then
+					for nodeId in pairs(rad.nodes) do
+						if not (env.allocNodes and env.allocNodes[nodeId]) and specNodes[nodeId] then
+							env.extraRadiusNodeList[nodeId] = specNodes[nodeId]
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Witch Hunter Sorcery Ward 1.0 barrier cap: 32,000 -> 5,000 max Elemental/Shared Aegis (post/683).
+	local function applySorceryWardCap10(env)
+		if env._p10SorceryWardApplied then
+			return
+		end
+		env._p10SorceryWardApplied = true
+		local playerDB = env.player and env.player.modDB
+		if not playerDB then
+			return
+		end
+		local cur = playerDB
+		local visited = {}
+		while cur and not visited[cur] do
+			visited[cur] = true
+			if type(cur.mods) == "table" then
+				for _, statName in ipairs({ "ElementalAegisValue", "AegisValue" }) do
+					local bucket = cur.mods[statName]
+					if type(bucket) == "table" then
+						for i, m in ipairs(bucket) do
+							if type(m) == "table" and m.type == "MAX" then
+								local isSorceryWard = false
+								local srcStr = tostring(m.source or "")
+								if srcStr:find("SorceryWard", 1, true) or srcStr:find("Sorcery Ward", 1, true) then
+									isSorceryWard = true
+								else
+									for _, tag in ipairs(m) do
+										if type(tag) == "table" and tag.type == "Condition" and tag.var == "SorceryWard" then
+											isSorceryWard = true
+											break
+										end
+									end
+								end
+								if isSorceryWard then
+									local cloned = copyTable(m, true)
+									local patchedPercentTag = false
+									for _, tag in ipairs(cloned) do
+										if type(tag) == "table" and tag.type == "PercentStat" then
+											tag.limit = 5000
+											tag.limitTotal = true
+											patchedPercentTag = true
+										end
+									end
+									if not patchedPercentTag and type(cloned.value) == "number" and cloned.value > 5000 then
+										cloned.value = 5000
+									end
+									bucket[i] = cloned
+								end
+							end
+						end
+					end
+				end
+			end
+			cur = cur.parent
+		end
+	end
+
+	-- Infernalist Beidat's Gaze / Hand / Will 1.0 Life Reservation: 25% -> 33% each (post/683).
+	local BEIDAT_NODE_SOURCES_1_0 = {
+		["Tree:24039"] = true, -- Beidat's Hand
+		["Tree:36564"] = true, -- Beidat's Gaze
+		["Tree:46644"] = true, -- Beidat's Will
+	}
+
+	local function applyBeidat10(env)
+		if env._p10BeidatApplied then
+			return
+		end
+		env._p10BeidatApplied = true
+		local playerDB = env.player and env.player.modDB
+		if not playerDB then
+			return
+		end
+		local beidatSources = {}
+		for src, v in pairs(BEIDAT_NODE_SOURCES_1_0) do
+			beidatSources[src] = v
+		end
+		for nid, node in pairs(env.allocNodes or {}) do
+			if type(node) == "table" and type(node.dn) == "string" then
+				local dnLow = node.dn:lower()
+				if dnLow == "beidat's gaze" or dnLow == "beidat's hand" or dnLow == "beidat's will" then
+					beidatSources["Tree:" .. tostring(nid)] = true
+				end
+			end
+		end
+		local cur = playerDB
+		local visited = {}
+		while cur and not visited[cur] do
+			visited[cur] = true
+			if type(cur.mods) == "table" then
+				local bucket = cur.mods["ExtraLifeReserved"]
+				if type(bucket) == "table" then
+					for i, m in ipairs(bucket) do
+						if type(m) == "table" and m.type == "BASE" and m.value == 25 and beidatSources[m.source] then
+							local cloned = copyTable(m, true)
+							cloned.value = 33
+							bucket[i] = cloned
+						end
+					end
+				end
+			end
+			cur = cur.parent
+		end
+	end
+
+	-- Purity Sceptre skills 1.0 bugfix: support gems adding Spirit reservation are no longer zeroed out (post/683).
+	local PURITY_SKILL_IDS_1_0 = {
+		["PurityOfFirePlayer"] = true,
+		["PurityOfIcePlayer"] = true,
+		["PurityOfLightningPlayer"] = true,
+		["ImpurityPlayer"] = true,
+	}
+
+	local function applyPuritySupportReservation10(env)
+		if env._p10PuritySupportResApplied then
+			return
+		end
+		env._p10PuritySupportResApplied = true
+		local activeSkills = env.player and env.player.activeSkillList
+		if type(activeSkills) ~= "table" then
+			return
+		end
+		for _, as in ipairs(activeSkills) do
+			local ge = as and as.activeEffect and as.activeEffect.grantedEffect
+			if ge and PURITY_SKILL_IDS_1_0[ge.id] then
+				local modSrc = ge.modSource
+				local seenLists = {}
+				for _, list in ipairs({ as.skillModList, as.baseSkillModList }) do
+					if type(list) == "table" and not seenLists[list] then
+						seenLists[list] = true
+						for i = #list, 1, -1 do
+							local m = list[i]
+							if m and m.name == "ReservationMultiplier" and m.type == "MORE" and m.value == -100
+								and (modSrc == nil or m.source == modSrc) then
+								table.remove(list, i)
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
 	-- Install surgical wrappers on PoB2's shared `calcs` module table (zero file mutation).
 	local calcsMod = package.loaded["Modules.CalcBase"] or require("Modules.Calcs")
 	if type(calcsMod) == "table" then
+		local origBuildModListForNodeList = calcsMod.buildModListForNodeList
+		if type(origBuildModListForNodeList) == "function" then
+			function calcsMod.buildModListForNodeList(env, nodeList, finishJewels, includeKeystoneMods)
+				shrinkRadiusJewels10(env)
+				return origBuildModListForNodeList(env, nodeList, finishJewels, includeKeystoneMods)
+			end
+		end
+
 		local origInitEnv = calcsMod.initEnv
 		if type(origInitEnv) == "function" then
 			function calcsMod.initEnv(build, mode, override, specEnv)
@@ -2207,6 +2469,7 @@ return function(ctx)
 				end
 				local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = origInitEnv(build, mode, override, specEnv)
 				if env and isPatch10OverlayActive(build) then
+					shrinkRadiusJewels10(env)
 					stripSocketBoundTattoos10(env, build)
 					collectQualityCapWarnings10(env, build)
 				end
@@ -2234,6 +2497,9 @@ return function(ctx)
 				if actor == env.player and isPatch10OverlayActive(env and env.build) then
 					applyCharms10(env)
 					applyKeystones10(env)
+					applySorceryWardCap10(env)
+					applyBeidat10(env)
+					applyPuritySupportReservation10(env)
 					applyWithered10(env)
 					applyExposure10(env)
 					prepareCritWeakness10(env)
@@ -3021,41 +3287,6 @@ return function(ctx)
 				end
 			end
 		end
-	end
-
-	-- Radius jewel coordinate helper for 1.0 (-30% radius = 0.70x linear, 0.49x squared) without mutating TreeData.
-	local function getOverlayNodesInRadius(build, sockNode, radiusIndex)
-		if not sockNode or not radiusIndex then
-			return {}
-		end
-		if not isPatch10OverlayActive(build) then
-			return (sockNode.nodesInRadius and sockNode.nodesInRadius[radiusIndex]) or {}
-		end
-		local radInfo = data and data.jewelRadius and data.jewelRadius[radiusIndex]
-		if not radInfo or not sockNode.x or not sockNode.y then
-			return (sockNode.nodesInRadius and sockNode.nodesInRadius[radiusIndex]) or {}
-		end
-		local distMult = (data and data.gameConstants and data.gameConstants["PassiveTreeJewelDistanceMultiplier"]) or 1
-		local innerScaled = (radInfo.inner or 0) * 0.70 * distMult
-		local outerScaled = (radInfo.outer or 0) * 0.70 * distMult
-		local innerSq = innerScaled * innerScaled
-		local outerSq = outerScaled * outerScaled
-		local filtered = {}
-		local treeNodes = (build and build.spec and build.spec.nodes) or {}
-		for nid, node in pairs(treeNodes) do
-			if type(nid) == "number" and type(node) == "table" and node.x and node.y and nid ~= sockNode.id then
-				local isProxy = node.group and node.group.isProxy
-				if not isProxy and not node.OnlyImage and not node.isSocket and not node.ascendancyName and node.type ~= "ClassStart" and node.type ~= "Mastery" then
-					local dx = node.x - sockNode.x
-					local dy = node.y - sockNode.y
-					local dSq = dx * dx + dy * dy
-					if dSq <= outerSq and dSq >= innerSq then
-						filtered[nid] = node
-					end
-				end
-			end
-		end
-		return filtered
 	end
 
 	local function applyPatchOverlayMode(newMode, opts)

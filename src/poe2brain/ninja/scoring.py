@@ -85,9 +85,22 @@ _MOBILITY_SKILL_TAGS: dict[str, str] = {
     "Cast on Freeze": "trigger_clear",
     "Cast on Dodge": "trigger_clear",
     "Mirage Archer": "auto_clear",
+    "Projected Mirage": "auto_clear",
     "Mirage Deadeye": "auto_clear",
     "Wind Dancer": "evade_speed",
     "Ghost Dance": "evade_speed",
+}
+
+# Official PoE2 1.0.0 skill renames (`https://pathofexile2.com/community/post/683`)
+# so Day-0 1.0 poe.ninja builds and 0.5.5 snapshots match & score cleanly.
+# Note: Galvanic Shards <-> Shockburst Rounds swapped names in 1.0.0.
+_PATCH_1_0_SKILL_EQUIVALENTS: dict[str, tuple[str, ...]] = {
+    "miragearcher": ("Mirage Archer", "Projected Mirage"),
+    "projectedmirage": ("Mirage Archer", "Projected Mirage"),
+    "galvanicshards": ("Galvanic Shards", "Shockburst Shards"),
+    "shockburstshards": ("Galvanic Shards", "Shockburst Shards"),
+    "shockburstrounds": ("Shockburst Rounds", "Galvanic Rounds"),
+    "galvanicrounds": ("Shockburst Rounds", "Galvanic Rounds"),
 }
 
 _FAST_MOVE_TAGS: frozenset[str] = frozenset(
@@ -112,6 +125,20 @@ NINJA_SEARCH_PRESETS: tuple[str, ...] = (
 
 def _norm_token(value: str) -> str:
     return _NON_ALNUM_RE.sub("", value.strip().lower())
+
+
+def _expand_skill_terms(term: str) -> tuple[str, ...]:
+    eq = _PATCH_1_0_SKILL_EQUIVALENTS.get(_norm_token(term))
+    return eq if eq is not None else (term,)
+
+
+def _expand_skill_norm_tokens(norm_token: str) -> tuple[str, ...]:
+    if not norm_token:
+        return ()
+    eq = _PATCH_1_0_SKILL_EQUIVALENTS.get(norm_token)
+    if eq is None:
+        return (norm_token,)
+    return tuple(_norm_token(name) for name in eq)
 
 
 def _percentile(sorted_vals: list[float], q: float) -> float:
@@ -609,9 +636,11 @@ def build_sort_key(
     t0_norms: Mapping[str, str],
 ) -> tuple[float, ...]:
     # When filtering by skill, prefer builds whose primary main_skill matches.
+    q_skill_norms = _expand_skill_norm_tokens(q_skill_norm) if q_skill_norm else ()
+    main_norm = _norm_token(str(rec.get("main_skill") or ""))
     main_bonus = (
         1.0
-        if (q_skill_norm and q_skill_norm in _norm_token(str(rec.get("main_skill") or "")))
+        if (q_skill_norms and any(qn in main_norm for qn in q_skill_norms))
         else 0.0
     )
     ssf_prefix: tuple[float, ...] = ()
@@ -907,11 +936,15 @@ def filter_and_rank_builds(
         if raw_rec.get("main_skill") and raw_rec["main_skill"] not in sk_cands:
             sk_cands.insert(0, raw_rec["main_skill"])
         if query.sk_inc and not any(
-            matches_term_in_list(t, sk_cands, skill_vocab) for t in query.sk_inc
+            matches_term_in_list(eq, sk_cands, skill_vocab)
+            for t in query.sk_inc
+            for eq in _expand_skill_terms(t)
         ):
             continue
         if query.sk_exc and any(
-            matches_term_in_list(t, sk_cands, skill_vocab) for t in query.sk_exc
+            matches_term_in_list(eq, sk_cands, skill_vocab)
+            for t in query.sk_exc
+            for eq in _expand_skill_terms(t)
         ):
             continue
 
@@ -1012,7 +1045,11 @@ def filter_and_rank_builds(
                     raw_main = str(alt_sk)
                     break
         ms_main = raw_main
-        c_skill_cnt = corpus_skill_counts.get(_norm_token(str(ms_main)), 1) if ms_main else 1
+        if ms_main:
+            ms_norms = _expand_skill_norm_tokens(_norm_token(str(ms_main)))
+            c_skill_cnt = max(1, sum(corpus_skill_counts.get(n, 0) for n in ms_norms))
+        else:
+            c_skill_cnt = 1
         s_score = _compute_sleeper_score(
             raw_rec,
             ascendancy_share_pct=asc_share,
@@ -1045,7 +1082,12 @@ def filter_and_rank_builds(
     supports_scope = (
         f"queried_skill:{','.join(scoped_targets)}" if scoped_targets else "main_skill"
     )
-    scoped_target_norms = [_norm_token(t) for t in scoped_targets if _norm_token(t)]
+    scoped_target_norms = [
+        qn
+        for t in scoped_targets
+        for qn in _expand_skill_norm_tokens(_norm_token(t))
+        if qn
+    ]
     any_scoped_group_used = False
 
     def _group_matches_norms(grp: Mapping[str, Any], target_norms: Sequence[str]) -> bool:

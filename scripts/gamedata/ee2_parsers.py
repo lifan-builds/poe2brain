@@ -240,6 +240,46 @@ _LIVE_1_0_REPOE_BASE_CLASSES: frozenset[str] = frozenset(
     }
 )
 
+# Official PoE2 1.0.0 (`https://pathofexile2.com/community/post/683`) post-sync overrides for
+# entities whose 0.5.5 upstream RePoE2/EE2/PoB2 metadata lags behind official 1.0.0 rules.
+PATCH_1_0_REMOVED_LEVERS: frozenset[str] = frozenset(
+    {
+        "Omen of Chaotic Rarity",
+        "Omen of Chaotic Quantity",
+        "Omen of Chaotic Monsters",
+        "Omen of Chaotic Effectiveness",
+    }
+)
+
+PATCH_1_0_REMOVED_AUGMENTS: frozenset[str] = frozenset(
+    {
+        "Lesser Vision Rune",
+        "Vision Rune",
+        "Greater Vision Rune",
+        "Perfect Vision Rune",
+    }
+)
+
+PATCH_1_0_LIVE_AUGMENTS: frozenset[str] = frozenset({"Soul Core of Vizoma"})
+
+PATCH_1_0_AUGMENT_LIMIT_OVERRIDES: dict[str, int] = {
+    "Soul Core of Quipolatl": 1,
+}
+
+PATCH_1_0_SOCKET_BOUND_AUGMENTS: frozenset[str] = frozenset(
+    {
+        "Aldur's Legacy",
+        "Astrid's Creativity",
+    }
+)
+
+PATCH_1_0_AUGMENT_RENAMES: dict[str, dict[str, Any]] = {
+    "Rune of Acrobatics": {
+        "name": "Rune of Liberation",
+        "slot_effects_override": {"Martial Or Caster Weapon": ["+1 Charm Slot"]},
+    },
+}
+
 _ITEM_CLASS_TO_UNIQUE_SLOT: dict[str, str] = {
     "Amulet": "amulet",
     "Amulets": "amulet",
@@ -1384,16 +1424,38 @@ def build_augment_rows(
     aug_rows: list[tuple] = []
     fts_rows: list[tuple[str, str, str, str, str]] = []
     pob_meta = pob_augment_meta or {}
-    removed = removed_set or set()
+    removed = set(removed_set or set()) | set(PATCH_1_0_REMOVED_AUGMENTS)
     icon_map = ee2_icons or {}
+
+    existing_aug_names_lower: set[str] = set()
+    for raw_aid, raw_aval in augments_raw.items():
+        raw_binfo = base_items_raw.get(raw_aid) or {}
+        if raw_binfo.get("release_state") == "unreleased":
+            continue
+        raw_nm = (raw_binfo.get("name") or raw_aval.get("name") or raw_aid.split("/")[-1]).strip()
+        if raw_nm and not _is_placeholder_name(raw_nm):
+            existing_aug_names_lower.add(raw_nm.lower())
 
     for aid, aval in sorted(augments_raw.items()):
         binfo = base_items_raw.get(aid) or {}
         if binfo.get("release_state") == "unreleased":
             continue
-        name = (binfo.get("name") or aval.get("name") or aid.split("/")[-1]).strip()
-        if _is_placeholder_name(name):
+        raw_name = (binfo.get("name") or aval.get("name") or aid.split("/")[-1]).strip()
+        if _is_placeholder_name(raw_name):
             continue
+
+        name = raw_name
+        renamed_from: str | None = None
+        superseded_by_native_rename = False
+        rename_spec = PATCH_1_0_AUGMENT_RENAMES.get(raw_name)
+        if rename_spec is not None:
+            new_name = str(rename_spec["name"])
+            if new_name.lower() not in existing_aug_names_lower:
+                renamed_from = raw_name
+                name = new_name
+            else:
+                superseded_by_native_rename = True
+
         desc = clean_ggg_markup(
             (binfo.get("properties") or {}).get("description")
             or aval.get("description")
@@ -1401,6 +1463,9 @@ def build_augment_rows(
         )
         desc_lc = desc.lower()
         btags = {str(t).strip().lower() for t in (binfo.get("tags") or ()) if str(t).strip()}
+        is_aldurs_legacy_rune = aid.startswith(
+            "Metadata/Items/SoulCores/RuneOlrothsLegacy"
+        ) or name.startswith("Legacy of ")
         is_socket_bound = (
             1
             if (
@@ -1409,10 +1474,12 @@ def build_augment_rows(
                 or "socket-bound" in desc_lc
                 or "socket bound" in desc_lc
                 or bool(aval.get("is_socket_bound"))
+                or name in PATCH_1_0_SOCKET_BOUND_AUGMENTS
+                or is_aldurs_legacy_rune
             )
             else 0
         )
-        pmeta = pob_meta.get(name) or {}
+        pmeta = pob_meta.get(name) or (pob_meta.get(renamed_from) if renamed_from else None) or {}
         limit_val = (
             int(aval["limit"])
             if str(aval.get("limit") or "").isdigit()
@@ -1422,6 +1489,8 @@ def build_augment_rows(
             lim_m = _LIMITED_TO_RE.search(desc)
             if lim_m:
                 limit_val = int(lim_m.group(1))
+        if name in PATCH_1_0_AUGMENT_LIMIT_OVERRIDES:
+            limit_val = PATCH_1_0_AUGMENT_LIMIT_OVERRIDES[name]
 
         raw_limit_id = aval.get("limit_id") or aval.get("limitId") or pmeta.get("limit_id")
         limit_id = str(raw_limit_id).strip() if raw_limit_id else None
@@ -1457,13 +1526,30 @@ def build_augment_rows(
             bt = [clean_ggg_markup(x) for x in (sdata.get("bonded_stat_text") or [])]
             if bt:
                 bonded_effects[slot_key] = bt
+        if renamed_from is not None and rename_spec is not None:
+            for slot_key, fx_lines in (rename_spec.get("slot_effects_override") or {}).items():
+                slot_effects[str(slot_key)] = [str(x) for x in fx_lines]
 
-        is_live = 0 if name in removed else (1 if name in live_names else 0)
+        if name in removed or raw_name in removed or superseded_by_native_rename:
+            is_live = 0
+        elif (
+            name in PATCH_1_0_LIVE_AUGMENTS
+            or name in live_names
+            or (renamed_from is not None and renamed_from in live_names)
+        ):
+            is_live = 1
+        else:
+            is_live = 0
+
         dds_file, art_leaf = normalize_repoe_dds(
             (binfo.get("visual_identity") or {}).get("dds_file")
         )
         if not dds_file and not art_leaf:
-            dds_file, art_leaf = icon_map.get(name, (None, None))
+            dds_file, art_leaf = (
+                icon_map.get(name)
+                or (icon_map.get(renamed_from) if renamed_from else None)
+                or (None, None)
+            )
         aug_rows.append(
             (
                 aid,
@@ -1492,6 +1578,7 @@ def build_augment_rows(
             if is_ancient_augment
             else (f"limitId={limit_id}" if limit_id else f"limit={limit_val}" if limit_val else "")
         )
+        formerly_label = f", formerly {renamed_from}" if renamed_from else ""
         fts_rows.append(
             (
                 "augment",
@@ -1499,7 +1586,8 @@ def build_augment_rows(
                 name,
                 aug_type,
                 f"{name} ({aug_type}, req_lvl={req_lvl}"
-                f"{(', ' + limit_label) if limit_label else ''}): {eff_summary} {bonded_summary}",
+                f"{(', ' + limit_label) if limit_label else ''}{formerly_label}): "
+                f"{eff_summary} {bonded_summary}",
             )
         )
     return aug_rows, fts_rows
@@ -1685,6 +1773,7 @@ def build_crafting_lever_rows(
     lever_rows: list[tuple] = []
     fts_rows: list[tuple[str, str, str, str, str]] = []
     seen_lever_names: set[str] = set()
+    effective_removed = set(removed_set) | set(PATCH_1_0_REMOVED_LEVERS)
 
     for bid, bval in sorted(base_items_raw.items()):
         if bval.get("release_state") == "unreleased":
@@ -1705,11 +1794,11 @@ def build_crafting_lever_rows(
             and ("alloy" in btags or "CurrencyVerisiumAlloy" in bid)
         )
         is_live_trade = name in live_names or is_repoe_alloy
-        if not is_live_trade and name not in removed_set:
+        if not is_live_trade and name not in effective_removed:
             continue
 
         desc = clean_ggg_markup((bval.get("properties") or {}).get("description") or "")
-        is_active = 0 if name in removed_set else 1
+        is_active = 0 if name in effective_removed else 1
         max_ilvl = None
         min_floor = None
         side_con = None

@@ -2056,9 +2056,10 @@ def plan_relics(
         "Zarokh, the Temporal into dropping double Unique Relics "
         "(Against the Darkness / The Last Flame — on an 18-slot altar, 2 Mediums + 6 max-rolled "
         "20% Smalls hits 120% cleanly).",
-        "PoE2 1.0.0 Rule: Damage dealt to Ward (including Witch Hunter Sorcery Ward and Runic "
-        "Ward / Olroth's Resolve) causes Honour loss in Trial of the Sekhemas; Rattlecage "
-        "drops an Uncut Spirit Gem on first kill.",
+        "PoE2 1.0.0 Rule: Damage dealt to Ward (Runic Ward, e.g. Olroth's Resolve) causes Honour "
+        "loss in Trial of the Sekhemas (distinct from Witch Hunter Sorcery Ward, which is "
+        "separately capped at 5,000 Elemental Barrier); Rattlecage drops an Uncut Spirit Gem on "
+        "first kill.",
     ]
 
     return RelicPlanReport(
@@ -2107,8 +2108,9 @@ def inspect_relic(
         exclusive_note,
         "Non-Unique Sekhema Relics roll as Magic (1 Prefix + 1 Suffix); roll probabilities below "
         "reflect exact SQLite normal-pool weights (excluding corrupted jewel mods).",
-        "PoE2 1.0.0 Rule: Damage dealt to Ward (Sorcery Ward / Runic Ward) causes Honour loss "
-        "in Trial of the Sekhemas.",
+        "PoE2 1.0.0 Rule: Damage dealt to Ward (Runic Ward) causes Honour loss in Trial of the "
+        "Sekhemas (distinct from Witch Hunter Sorcery Ward, separately capped at 5,000 Elemental "
+        "Barrier).",
     ]
 
     return RelicInspectReport(

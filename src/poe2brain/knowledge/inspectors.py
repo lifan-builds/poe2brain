@@ -1919,7 +1919,7 @@ _PINNACLE_BOSS_SPECS: tuple[dict[str, Any], ...] = (
         ),
         "notes": [
             "Drops Ingenuity (Utility Belt), From Nothing (Diamond), Pragmatism, "
-            "Beetlebite, and The Burden of Shadows.",
+            "and The Burden of Shadows.",
             "Respect red/purple wisp dance debuff (stand still vs keep moving).",
         ],
     },

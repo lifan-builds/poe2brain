@@ -805,9 +805,17 @@ def _evaluate_hc_rip_risks(
             )
         )
     ward_val = float(raw.get("Ward") or 0.0)
+    sorcery_aegis_val = max(
+        float(raw.get("sharedElementalAegis") or 0.0),
+        float(raw.get("sharedAegis") or 0.0),
+    )
     has_sorcery_ward = (
-        any("sorcery ward" in n.lower() for n in sust_stats.ascendancy_notables)
+        any(
+            "sorcery ward" in n.lower() or "obsessive rituals" in n.lower()
+            for n in sust_stats.ascendancy_notables
+        )
         or any("sorcery ward" in s.lower() for s in sust_stats.active_skills)
+        or sorcery_aegis_val > 0.0
     )
     has_olroth = any(
         isinstance(it, Mapping)
@@ -816,12 +824,15 @@ def _evaluate_hc_rip_risks(
     )
     if ward_val > 0.0 or has_sorcery_ward or has_olroth:
         sw_note_en = (
-            " Witch Hunter Sorcery Ward cap is also slashed 32,000 -> 5,000 (-84%)."
+            " Separately, Witch Hunter Sorcery Ward is an Elemental Barrier (Aegis, "
+            "sharedElementalAegis — distinct from Runic Ward) whose maximum barrier is slashed "
+            "from 32,000 -> 5,000 (-84%) in 1.0."
             if has_sorcery_ward
             else ""
         )
         sw_note_zh = (
-            " 猎巫人法术结界上限亦由 32,000 砍至 5,000（-84%）。"
+            " 另外，猎巫人「法术结界」属于元素屏障（Aegis / sharedElementalAegis，不同于符文护卫 "
+            "Runic Ward），其最大屏障上限在 1.0 单独由 32,000 砍至 5,000（-84%）。"
             if has_sorcery_ward
             else ""
         )
@@ -830,24 +841,29 @@ def _evaluate_hc_rip_risks(
                 risk_id="sekhemas_ward_honour_1_0",
                 severity="high" if has_sorcery_ward else "medium",
                 title=_loc(
-                    "1.0 Sekhemas Rule: Damage to Ward Now Causes Honour Loss",
-                    "1.0 丝克玛试炼改动：结界/护卫承伤现在也会扣除荣誉",
+                    "1.0 Sekhemas Rule: Damage to Ward (Runic Ward) Causes Honour Loss",
+                    "1.0 丝克玛试炼改动：符文护卫（Ward）承伤现会扣除荣誉",
                 ),
                 summary=_loc(
-                    "In 1.0, damage dealt to Ward (including Sorcery Ward and Runic Ward) "
+                    "In 1.0, official patch notes specify that damage dealt to Ward (Runic Ward) "
                     f"now causes Honour loss in Trial of the Sekhemas.{sw_note_en} "
                     f"[{_OFFICIAL_1_0_SOURCE_NOTE_EN}]",
-                    "1.0 起，在丝克玛试炼中施加于结界/符文护卫（Ward）的伤害"
-                    "也会造成荣誉值损失，"
-                    f"不再能用结界无伤吃技能。{sw_note_zh}{_OFFICIAL_1_0_SOURCE_NOTE_ZH}",
+                    "1.0 官方补丁明确说明，在丝克玛试炼中对护卫（Ward / 符文护卫）造成的伤害"
+                    f"现会导致荣誉值损失。{sw_note_zh}{_OFFICIAL_1_0_SOURCE_NOTE_ZH}",
                 ),
-                metric_value=round(ward_val, 1),
+                metric_value=round(
+                    sorcery_aegis_val
+                    if (has_sorcery_ward and sorcery_aegis_val > 0.0)
+                    else ward_val,
+                    1,
+                ),
                 threshold_value=5000.0 if has_sorcery_ward else 0.0,
                 mitigation=_loc(
-                    "Do not face-tank Zarokh or gauntlet traps with Ward/Sorcery Ward in "
-                    "1.0 Sekhemas — stack Honour Resistance (75%) and dodge hits.",
-                    "1.0 丝克玛试炼切勿依赖结界硬吃陷阱与扎罗克技能，"
-                    "务必堆满 75% 荣誉抗性并主动躲避。",
+                    "Do not face-tank Zarokh or gauntlet traps with Runic Ward (causes Honour "
+                    "loss) or capped 5,000 Sorcery Ward in 1.0 Sekhemas — stack Honour "
+                    "Resistance (75%) and dodge hits.",
+                    "1.0 丝克玛试炼切勿依赖符文护卫（会扣荣誉）或 5,000 封顶的法术结界"
+                    "硬吃陷阱与扎罗克技能，务必堆满 75% 荣誉抗性并主动躲避。",
                 ),
             )
         )

@@ -574,3 +574,140 @@ def test_day1_farming_strategies_reference_1_0_regex_presets() -> None:
         "relic_sekhema_1_0_honour" in cmd
         for cmd in by_id["sekhema_trials"]["recommended_commands"]
     )
+
+
+def test_king_in_the_mists_1_0_drop_table_excludes_beetlebite() -> None:
+    from poe2brain.models.trade import CurrencyQuote
+    from poe2brain.trade.economy_bosses import ENDGAME_BOSS_SPECS, calculate_boss_ev
+
+    king_spec = next(s for s in ENDGAME_BOSS_SPECS if s["id"] == "king_in_the_mists")
+    drop_names = [d[0] for d in king_spec["drops"]]
+    assert "Beetlebite" not in drop_names
+    assert drop_names == [
+        "From Nothing",
+        "Ingenuity",
+        "Pragmatism",
+        "The Burden of Shadows",
+    ]
+    assert sum(float(d[2]) for d in king_spec["drops"]) == pytest.approx(1.0)
+
+    prices = {
+        "An Audience with the King": 100.0,
+        "From Nothing": 500.0,
+        "Ingenuity": 400.0,
+        "Pragmatism": 200.0,
+        "The Burden of Shadows": 100.0,
+    }
+
+    def _quote(name: str) -> CurrencyQuote | None:
+        val = prices.get(name)
+        if val is None:
+            return None
+        return CurrencyQuote(
+            id=name.lower().replace(" ", "-"),
+            name=name,
+            category="unique",
+            league="Conquerors of Wraeclast",
+            exalted=val,
+            divine=val / 400.0,
+            source="test",
+        )
+
+    rep = calculate_boss_ev(
+        "Conquerors of Wraeclast",
+        divine_exalted=400.0,
+        get_price_fn=_quote,
+        encounter="king",
+    )
+    assert len(rep["encounters"]) == 1
+    king = rep["encounters"][0]
+    assert all(d["name"] != "Beetlebite" for d in king["chase_drops"])
+    expected_ev = 500.0 * 0.14 + 400.0 * 0.20 + 200.0 * 0.33 + 100.0 * 0.33
+    assert king["unique_ev_ex"] == pytest.approx(expected_ev, abs=0.05)
+
+
+def test_collect_1_0_crafting_pool_warnings_alloys_jewels_and_wand_bleed() -> None:
+    eng = ModPoolEngine()
+
+    # 1. Celestial Alloy on Martial Weapons (L2660) — warns on hybrid/AS, silent on unrelated Phys
+    sword = eng.resolve_base("One Hand Sword")
+    celestial_spec = eng.resolve_target(sword.poe2db_slug, "AlloyAccuracyAttackSpeedHybrid1", 82)
+    cel_warns = collect_1_0_crafting_pool_warnings(sword, [celestial_spec])
+    assert any(
+        "Celestial Alloy" in w and "5–8% increased Critical Hit Chance" in w for w in cel_warns
+    )
+    phys_spec = eng.resolve_target(sword.poe2db_slug, "LocalIncreasedPhysicalDamagePercent", 82)
+    assert all(
+        "Celestial Alloy" not in w
+        for w in collect_1_0_crafting_pool_warnings(sword, [phys_spec])
+    )
+
+    # 2. Swift Alloy on Belts (L2662) — warns on Flask Charges/s, silent on unrelated Life
+    belt = eng.resolve_base("Heavy Belt")
+    swift_spec = eng.resolve_target(belt.poe2db_slug, "AlloyFlaskChargesPerSecond1", 82)
+    swift_warns = collect_1_0_crafting_pool_warnings(belt, [swift_spec])
+    assert any("Swift Alloy" in w and "0.75–1" in w for w in swift_warns)
+    life_spec = eng.resolve_target(belt.poe2db_slug, "maximum Life", 82)
+    assert all(
+        "Swift Alloy" not in w for w in collect_1_0_crafting_pool_warnings(belt, [life_spec])
+    )
+
+    # 3. Purged Jewel mod pools (L2898–2938) vs kept generic Crit Damage / generic Attack Speed
+    diamond = eng.resolve_base("Diamond")
+    sapphire = eng.resolve_base("Sapphire")
+
+    assert any(
+        "Critical Hit Chance" in w
+        for w in collect_1_0_crafting_pool_warnings(
+            sapphire, [eng.resolve_target("Sapphire", "JewelCriticalChance", 82)]
+        )
+    )
+    assert any(
+        "Weapon- and skill-type-specific Critical Damage" in w
+        for w in collect_1_0_crafting_pool_warnings(
+            sapphire, [eng.resolve_target("Sapphire", "JewelSpellCriticalDamage", 82)]
+        )
+    )
+    assert any(
+        "Weapon- and skill-type-specific Critical Damage" in w
+        for w in collect_1_0_crafting_pool_warnings(
+            diamond, [eng.resolve_target("Diamond", "JewelAttackCriticalDamage", 82)]
+        )
+    )
+    # Generic Critical Damage Bonus still rolls on all jewel types (L2900)
+    assert (
+        collect_1_0_crafting_pool_warnings(
+            sapphire, [eng.resolve_target("Sapphire", "JewelCriticalDamage", 82)]
+        )
+        == []
+    )
+
+    for mod_id, label in (
+        ("JewelBleedingChance", "Bleeding on Hit"),
+        ("JewelPoisonChance", "Poison on Hit"),
+        ("JewelBlindonHit", "Blind on Hit"),
+        ("JewelDazeBuildup", "Daze on Hit"),
+        ("JewelIncisionChance", "Incision on Hit"),
+    ):
+        j_warns = collect_1_0_crafting_pool_warnings(
+            diamond, [eng.resolve_target("Diamond", mod_id, 82)]
+        )
+        assert any(label in w for w in j_warns), f"{mod_id}: {j_warns}"
+
+    bow_as_warns = collect_1_0_crafting_pool_warnings(
+        diamond, [eng.resolve_target("Diamond", "JewelBowSpeed", 82)]
+    )
+    assert any("Weapon-specific Attack Speed" in w for w in bow_as_warns)
+    # Generic Attack Speed still rolls on Jewels (L2934)
+    assert (
+        collect_1_0_crafting_pool_warnings(
+            diamond, [eng.resolve_target("Diamond", "JewelAttackSpeed", 82)]
+        )
+        == []
+    )
+
+    # 4. Wand Desecrated Bleed (L2938) -> replaced by 74–89% increased Damage Over Time
+    wand = eng.resolve_base("Galvanic Wand")
+    wand_bleed = eng.resolve_target(wand.poe2db_slug, "AbyssModWandUlamanPrefixBleedMagnitude", 82)
+    wand_warns = collect_1_0_crafting_pool_warnings(wand, [wand_bleed])
+    assert any("74–89% increased Damage Over Time" in w for w in wand_warns)

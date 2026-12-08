@@ -118,12 +118,13 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Advanced Thaumaturgy additional Quality bonuses rebalanced across 75 skills (e.g. Spark +3 proj was +4, Snap 40% CDR was 100%, Cast on Critical 10% inc Crit was 20%, Boneshatter/Contagion/Storm Wave 20% more AoE).",
+      "summary": "Advanced Thaumaturgy additional Quality bonuses rebalanced across 77 skills (e.g. Spark +3 proj was +4, Snap 40% CDR was 100%, Cast on Critical 10% inc Crit was 20%, Boneshatter/Contagion/Storm Wave 20% more AoE).",
       "details": [
-        "Advanced Thaumaturgy additional 20% Quality effects updated across 75 skills.",
+        "Advanced Thaumaturgy additional 20% Quality effects updated across 77 skills.",
         "Notable reductions: Spark +3 Projectiles (was +4), Snap 40% inc CDR (was 100%), Cast on Critical 10% inc Crit Chance (was 20%), Frost Wall 100% inc Crystal Life (was 400%), Supercharged Slam 100% more Stun Buildup (was 300%), Hammer of the Gods 20% no-Glory chance (was 50%), Lightning Conduit +2 bolts (was +4), Tempest Bell +5 hits (was +10), Wind Dancer 40% more dmg/stage (was 50%).",
         "Notable changes/buffs: Boneshatter/Contagion/Storm Wave/Despair/Enfeeble/Vulnerability/Glacial Cascade/Infernal Cry/Rolling Slam now 20% more AoE; Explosive Spear/Glacial Lance/Oil Barrage 25% Extra Ele Damage; Bonestorm 60% more Impale Magnitude; Sunder inflicts Sundered Armour (+10% Phys taken); Rapid Shot 20% more Attack Speed; Ball Lightning/Frostbolt +10% chance for 8 circle projectiles.",
-        "Mirage Archer (now Projected Mirage): 20% increased Reservation Efficiency (was 40%)."
+        "Mirage Archer (now Projected Mirage): 20% increased Reservation Efficiency (was 40%).",
+        "The 50% hard cap on item quality only applies to quality on the item itself, not quality granted to the item by another source (Gemling external quality grants are exempt)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Ascendancy Changes > Gemling Legionnaire"
@@ -507,6 +508,7 @@
       "name": "Ancient Potent Liquid Contempt",
       "aliases": [
         "Ancient Liquid Contempt",
+        "Liquid Contempt",
         "远古增幅液态怨恨",
         "远古强效的液化轻蔑"
       ],
@@ -633,6 +635,22 @@
       "source_section": "Item Changes"
     },
     {
+      "id": "augment:essence_of_the_breach",
+      "entity_type": "augment",
+      "name": "Essence of the Breach",
+      "aliases": [
+        "裂隙精华"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Now applies +20% to Maximum Quality as a Fractured Modifier.",
+      "details": [
+        "Essence of the Breach now applies +20% to Maximum Quality as a Fractured Modifier."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Item Changes"
+    },
+    {
       "id": "augment:fox_idol",
       "entity_type": "augment",
       "name": "Fox Idol",
@@ -648,6 +666,24 @@
         "Fox Idol no longer grants the benefits of its own Bonded Modifier when socketed into Body Armour."
       ],
       "pob2_0_5_status": "modeled_by_overlay",
+      "source_section": "Item Changes"
+    },
+    {
+      "id": "augment:fracturing_orb",
+      "entity_type": "augment",
+      "name": "Fracturing Orb",
+      "aliases": [
+        "Fracturing Orbs",
+        "破溃宝珠"
+      ],
+      "change_type": "nerfed",
+      "renamed_from": null,
+      "summary": "Can now only be used on a Rare item with at least 4 Fracturable Modifiers (previously 4 Modifiers); Desecrated Modifiers cannot be Fractured.",
+      "details": [
+        "Fracturing Orbs can now only be used on a Rare item with at least 4 Fracturable Modifiers (previously 4 Modifiers).",
+        "Desecrated Modifiers now state that they cannot be Fractured."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Item Changes"
     },
     {
@@ -1472,7 +1508,7 @@
       "renamed_from": null,
       "summary": "Hard cap on item quality raised to 50% (previously 40%); applies to item quality itself, not external quality grants (e.g. Gemling).",
       "details": [
-        "The hard cap on item quality is now 50% (previously 40%).",
+        "The hard cap on item quality is now 50% (previously 40%). Note for worried Gemlings: this cap only applies to quality on the item itself, not quality granted to the item by another source.",
         "Essence of the Breach now applies +20% to Maximum Quality as a Fractured Modifier."
       ],
       "pob2_0_5_status": "stale_in_0_5",

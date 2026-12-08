@@ -296,6 +296,36 @@ _POB2_1_0_CALC_DRIFT_RULES: tuple[tuple[str, str, Literal["high", "medium", "inf
     ),
     ("pob2_1_0_drift_quality_cap_50", "50% Item Quality cap (clamped from >50%)", "medium"),
     ("pob2_1_0_drift_ascendancy_rework", "1.0 Ascendancy reworks & rebalances", "high"),
+    (
+        "pob2_1_0_drift_spectre_tamed_beast",
+        "Spectres / Tamed Beasts scaling bugfixes (-25%/-55%/-70% vs +100%/+363%) & crit nerf",
+        "high",
+    ),
+    (
+        "pob2_1_0_drift_purity_support_spirit",
+        "Purity Sceptre support-Spirit reservation bugfix",
+        "high",
+    ),
+    (
+        "pob2_1_0_drift_grenade_cooldown_barrage",
+        "Crossbow Grenades 1-CD per grenade barrage",
+        "high",
+    ),
+    (
+        "pob2_1_0_drift_crossbow_totem_life",
+        "Artillery/Siege Ballista & Mortar Cannon -35% Life",
+        "medium",
+    ),
+    (
+        "pob2_1_0_drift_molten_fissures",
+        "Molten Fissures overlap / 0.5s interval / -70% Aftershocks",
+        "high",
+    ),
+    (
+        "pob2_1_0_drift_whirling_as_movement",
+        "Whirling Slash / Assault AS-movement down-scaling",
+        "medium",
+    ),
 )
 
 _POB2_1_0_REMOVED_SUPPORTS: dict[str, str] = {
@@ -558,6 +588,82 @@ _POB2_1_0_CHANGED_SUPPORTS: tuple[
         "Refutation (Kalguuran Active Skill) is REMOVED and can no longer be obtained in 1.0.",
         "卡古兰主动技能「Refutation」在 1.0 已移除且无法获取。",
     ),
+    (
+        "loyalty",
+        "pob2_1_0_drift_loyalty_split",
+        "high",
+        "Loyalty bugfix in 1.0: multiple instances of 'Damage from Hits is taken from Supported "
+        "Companion's Life before you' now SPLIT damage across eligible Companions rather than "
+        "stacking additively.",
+        "忠诚（Loyalty）在 1.0 修复：多条「击中伤害优先由受辅助伙伴生命承受」改为在符合条件的伙伴间"
+        "分摊，不再加算叠加。",
+    ),
+    (
+        "comet",
+        "pob2_1_0_drift_comet_cast_time",
+        "high",
+        "Comet loses '+1s to Total Cast Time' and raises Base Cast Time from 1.0s -> 2.4s in 1.0 "
+        "— scales cleanly with Cast Speed when self-cast, BUT raises Meta-Gem Trigger Energy cost "
+        "by ~2.4x (compounding the 100% Ailment Threshold Energy cap & CoC hidden multiplier fix).",
+        "彗星在 1.0 移除「+1 秒总施法时间」并将基础施法时间由 1.0 秒改为 2.4 秒——手施吃施法速度，"
+        "但元技能触发能量需求提升约 2.4 倍（叠加异常阈值 100% 能量上限与暴击施法隐藏倍率移除）。",
+    ),
+    (
+        "lightning conduit",
+        "pob2_1_0_drift_lightning_conduit",
+        "high",
+        "Lightning Conduit loses its Cooldown and '+1s to Total Cast Time', raises Base Cast Time "
+        "from 1.0s -> 2.4s (~2.4x Meta-Gem Trigger Energy cost), and drops Lv13–20 base damage "
+        "from 69–208 / 189–568 -> 49–146 / 133–398 in 1.0.",
+        "导雷在 1.0 移除冷却与「+1 秒总施法时间」，基础施法时间由 1.0 秒升至 2.4 秒"
+        "（元技能触发能量需求约 2.4 倍），"
+        "且 13–20 级基础伤害由 69–208/189–568 降至 49–146/133–398。",
+    ),
+    (
+        "skyfall",
+        "pob2_1_0_drift_skyfall_cast_time",
+        "high",
+        "Skyfall loses '+1s to Total Cast Time' and raises Base Cast Time from 1.0s -> 2.4s in "
+        "1.0 (faster with Cast Speed when self-cast, but ~2.4x Meta-Gem Trigger Energy cost).",
+        "天坠（Skyfall）在 1.0 移除「+1 秒总施法时间」并将基础施法时间由 1.0 秒升至 2.4 秒"
+        "（手施吃施法速度，但元技能触发能量需求约增至 2.4 倍）。",
+    ),
+    (
+        "grim pillars",
+        "pob2_1_0_drift_grim_pillars",
+        "high",
+        "Grim Pillars is heavily nerfed in 1.0: creates 5 pillars (was 8), Cast Time 0.70s -> "
+        "1.00s, Lv20 Eruption 99–149 -> 74–111 & Explosion 159–239 -> 128–191 Cold, AND Spell "
+        "Totem Grim Pillars now spawns around the Totem rather than enemies.",
+        "冷峻石柱（Grim Pillars）在 1.0 遭重削：数量 8->5、施法时间 0.70s->1.00s、"
+        "20 级喷发 99–149->74–111 / 爆炸 159–239->128–191 冰伤，且法术图腾施放改为在图腾周围生成。",
+    ),
+    (
+        "impending doom",
+        "pob2_1_0_drift_impending_doom",
+        "high",
+        "Impending Doom now triggers Doom Blast ONLY when targets Cursed by Supported Skills are "
+        "killed (previously when Curses expired) — breaks single-target curse-expiry boss DPS.",
+        "末日厄运在 1.0 改为仅在被诅咒目标被击杀时触发厄运爆破（原为诅咒到期时触发），"
+        "单体首领到期引爆流失效。",
+    ),
+    (
+        "garukhan's resolve",
+        "pob2_1_0_drift_garukhans_resolve",
+        "high",
+        "Garukhan's Resolve joins the Combo Finisher Family and now requires 12 Combo to use "
+        "Supported Skills in 1.0.",
+        "加鲁坎的决心在 1.0 并入连击终结家族，并要求 12 层连击方可使用受辅助技能。",
+    ),
+    (
+        "olroth's conviction",
+        "pob2_1_0_drift_olroths_conviction",
+        "high",
+        "Olroth's Conviction changes from '100% of Life and Mana Cost as Extra Runic Ward Cost' "
+        "to a flat 'Supported Skills Cost +500 Runic Ward' in 1.0.",
+        "奥尔罗斯的信念在 1.0 由「100% 生命与魔力消耗转为额外符文护卫消耗」"
+        "改为固定「受辅助技能消耗 +500 符文护卫」。",
+    ),
 )
 
 _POB2_1_0_CHANGED_UNIQUES: tuple[
@@ -584,9 +690,10 @@ _POB2_1_0_CHANGED_UNIQUES: tuple[
         "pob2_1_0_drift_rathpith_globe",
         "high",
         "Rathpith Globe Spell Crit Chance per 100 Max Life is slashed 3x from 3% -> 1% in 1.0 "
-        "(Spell Damage 6% -> 7% per 100 Max Life) — PoB2 0.5.5 severely overstates Rathpith Crit!",
-        "拉斯皮斯球体每 100 最大生命提供的法术暴击率在 1.0 由 3% 砍至 1%（法伤 6%->7%），"
-        "PoB2 0.5.5 严重高估暴击率！",
+        "(Spell Damage 6% -> 7% per 100 Max Life, Non-Channelling Spell Life Cost 6% -> 7% of "
+        "Max Life) — PoB2 0.5.5 severely overstates Rathpith Crit and understates Life Cost!",
+        "拉斯皮斯球体每 100 最大生命提供的法术暴击率在 1.0 由 3% 砍至 1%（法伤 6%->7%，"
+        "非引导法术额外生命消耗 6%->7%），PoB2 0.5.5 严重高估暴击率且低估生命消耗！",
     ),
     (
         "the brass dome",
@@ -672,25 +779,31 @@ _POB2_1_0_CHANGED_UNIQUES: tuple[
         "palm of the dreamer",
         "pob2_1_0_drift_palm_of_the_dreamer",
         "high",
-        "Palm of the Dreamer now has '100% reduced Spirit' in 1.0 — PoB2 0.5.5 severely "
-        "overstates available Spirit.",
-        "梦境者之掌在 1.0 新增「精魂降低 100%」，PoB2 0.5.5 会严重高估可用精魂。",
+        "Palm of the Dreamer now has '100% reduced Spirit' in 1.0 — reduces ONLY the Shrine "
+        "Sceptre's local 100 base Spirit to 0 (-100 Spirit; Campaign +100 and other gear Spirit "
+        "remain intact; PoB2 0.5.5 overstates local Sceptre Spirit by +100).",
+        "梦境者之掌在 1.0 新增「精魂降低 100%」——仅削减圣坛短杖自身 100 局部基础精魂至 0"
+        "（-100 精魂；剧情 +100 与其他装备精魂不受影响）。",
     ),
     (
         "sacred flame",
         "pob2_1_0_drift_sacred_flame_spirit",
         "high",
-        "Sacred Flame now has '50% reduced Spirit' in 1.0 — "
-        "PoB2 0.5.5 overstates Spirit pool by 2x.",
-        "圣焰在 1.0 新增「精魂降低 50%」，PoB2 0.5.5 精魂池高估一倍。",
+        "Sacred Flame now has '50% reduced Spirit' in 1.0 — reduces ONLY the Shrine Sceptre's "
+        "local 100 base Spirit to 50 (-50 Spirit; Campaign +100 and other gear Spirit remain "
+        "intact; PoB2 0.5.5 overstates local Sceptre Spirit by +50).",
+        "圣焰在 1.0 新增「精魂降低 50%」——仅将圣坛短杖自身 100 局部基础精魂降至 50"
+        "（-50 精魂；剧情 +100 与其他装备精魂不受影响）。",
     ),
     (
         "guiding palm of the",
         "pob2_1_0_drift_guiding_palm_spirit",
         "high",
-        "Guiding Palm of the Eye/Heart/Mind now has '50% reduced Spirit' in 1.0 — "
-        "PoB2 0.5.5 overstates Spirit pool.",
-        "指引之掌（眼/心/智）在 1.0 新增「精魂降低 50%」，PoB2 0.5.5 精魂池高估。",
+        "Guiding Palm of the Eye/Heart/Mind now has '50% reduced Spirit' in 1.0 — reduces ONLY "
+        "the Shrine Sceptre's local 100 base Spirit to 50 (-50 Spirit; Campaign +100 and other "
+        "gear Spirit remain intact).",
+        "指引之掌（眼/心/智）在 1.0 新增「精魂降低 50%」——仅将圣坛短杖自身 100 局部基础精魂"
+        "降至 50（-50 精魂；剧情 +100 与其他装备精魂不受影响）。",
     ),
     (
         "alpha's howl",
@@ -730,6 +843,58 @@ _POB2_1_0_CHANGED_UNIQUES: tuple[
         "懦夫之遗在 1.0 改为常驻濒血 + 5% 移速，但会让你持续受到绝望诅咒（扣减混沌抗性，PoE2 混沌对"
         "护盾双倍扣盾，需 CI/免疫诅咒/溢出混抗解决）。注：1.0 苦痛灵曲已全面重做并移除旧版满血惩罚"
         "（改为濒血受击后 8 秒总增 20% 伤害 + 敌人对你暴击伤害加成总增 50%）。",
+    ),
+    (
+        "atziri's rule",
+        "pob2_1_0_drift_atziris_rule",
+        "high",
+        "Atziri's Rule Mirror of Refraction can no longer create additional Projectiles from "
+        "shattering Mirrors in 1.0.",
+        "阿兹里之律的折射魔镜在 1.0 不再从破碎魔镜产生额外投射物。",
+    ),
+    (
+        "olroth's resolve",
+        "pob2_1_0_drift_olroths_resolve",
+        "high",
+        "Olroth's Resolve loses 2.5–5%/s Runic Ward regen during effect and full-Ward Guard in "
+        "1.0 — now loses 50% of Current Runic Ward when effect ends to gain 200% of that amount "
+        "as Guard for 10s.",
+        "奥尔罗斯的决心在 1.0 移除生效期间每秒 2.5–5% 符文护卫回复与全额护卫转换，"
+        "改为效果结束时失去 50% 当前符文护卫并获得该值 200% 的 10 秒护卫。",
+    ),
+    (
+        "reverie",
+        "pob2_1_0_drift_reverie",
+        "medium",
+        "Reverie Life Flask Recovery penalty worsens from 40–60% -> 60–70% less Life Flask "
+        "Recovery in 1.0 (divinable).",
+        "幻梦（Reverie）在 1.0 的生命药剂回复惩罚由总降 40–60% 恶化至 60–70%（可神圣洗）。",
+    ),
+    (
+        "immaculate adherence",
+        "pob2_1_0_drift_immaculate_adherence",
+        "high",
+        "Immaculate Adherence Divinity Regeneration drops 25% -> 8% of Base Divinity and maximum "
+        "Divinity penalty worsens 20% -> 50% reduced per Corrupted Item Equipped in 1.0.",
+        "无瑕恪守（Immaculate Adherence）在 1.0 神性回复率由 25% 降至 8%，"
+        "且每件已装备腐化装备降低最大神性由 20% 恶化至 50%。",
+    ),
+    (
+        "runeseeker's call",
+        "pob2_1_0_drift_runeseekers_call",
+        "high",
+        "Runeseeker's Call Socketed Rune effect is halved from 200% -> 100% increased in 1.0 "
+        "(and The Stars Answer Large Stars Lv20 damage drops 601–902 -> 394–592 Phys/Cold).",
+        "符文追寻者召唤在 1.0 的镶嵌符文效果由 200% 砍半至 100%"
+        "（且群星回应大星 20 级伤害由 601–902 降至 394–592）。",
+    ),
+    (
+        "doryani's prototype",
+        "pob2_1_0_drift_doryanis_prototype",
+        "high",
+        "Doryani's Prototype now imposes -20% to -40% Lightning Resistance in 1.0 and can no "
+        "longer gain the cultivated Lightning Resistance modifier.",
+        "多里亚尼之型在 1.0 新增 -20% 至 -40% 闪电抗性，且无法再获得培植闪电抗性词缀。",
     ),
 )
 
@@ -838,6 +1003,9 @@ _OVERLAY_MODELED_UNIQUE_NEEDLES: frozenset[str] = frozenset(
         "pragmatism",
         "doedre's tenure",
         "coward's legacy",
+        "reverie",
+        "runeseeker's call",
+        "doryani's prototype",
     }
 )
 
@@ -873,7 +1041,10 @@ def _detect_pob2_1_0_calc_drift(
         or raw_stats_map.get("FullDotDPS")
         or 0.0
     )
-    ward_val = float(raw_stats_map.get("Ward") or 0.0)
+    sorcery_aegis_val = max(
+        float(raw_stats_map.get("sharedElementalAegis") or 0.0),
+        float(raw_stats_map.get("sharedAegis") or 0.0),
+    )
 
     zh = is_zh_language(lang)
 
@@ -1144,23 +1315,31 @@ def _detect_pob2_1_0_calc_drift(
                 f"the 1.0 circle.{atd_extra}",
                 "1.0 所有范围珠宝半径追溯性缩小 30%（覆盖面积减少 51%，影响旧装备与传奇），"
                 "PoB2 0.5.5 会多算圈外天赋点（对抗黑暗核心天赋精魂也由 +8–12 降至 +6–8）。",
+                modeled_by_overlay=True,
             )
             break
 
-    # 6. Witchhunter Sorcery Ward (32,000 -> 5,000)
+    # 6. Witchhunter Sorcery Ward (32,000 -> 5,000 Elemental/Shared Aegis cap; NOT Runic Ward)
+    asc_wh_low = (sust_stats.ascendancy_name or "").strip().lower()
     if (
         "sorcery ward" in all_nodes_low
+        or "obsessive rituals" in all_nodes_low
         or any("sorcery ward" in s for s in observed_skills_low)
-        or (ward_val > 5000.0 and "witchhunter" in (sust_stats.ascendancy_name or "").lower())
+        or (
+            sorcery_aegis_val > 5000.0
+            and ("witchhunter" in asc_wh_low or "witch hunter" in asc_wh_low)
+        )
     ):
         _emit(
             "pob2_1_0_drift_sorcery_ward",
             "Sorcery Ward",
             "high",
-            "Witchhunter Sorcery Ward max Elemental barrier is slashed from 32,000 -> 5,000 "
-            "(-84%) in 1.0 — PoB2 0.5.5 EHP severely overstates Sorcery Ward tankiness.",
-            "猎巫人「法术结界」最大元素护盾上限在 1.0 由 32,000 砍至 5,000（-84%），"
-            "PoB2 0.5.5 面板有效生命严重高估。",
+            "Witch Hunter Sorcery Ward max Elemental Barrier (sharedElementalAegis — distinct "
+            "from Runic Ward) is slashed from 32,000 -> 5,000 (-84%) in 1.0 — PoB2 0.5.5 EHP "
+            "severely overstates Sorcery Ward tankiness.",
+            "猎巫人「法术结界」最大元素屏障上限（sharedElementalAegis，不同于符文护卫 Runic Ward）"
+            "在 1.0 由 32,000 砍至 5,000（-84%），PoB2 0.5.5 面板有效生命严重高估。",
+            modeled_by_overlay=True,
         )
 
     # 7. Infernalist Beidat (25% -> 33% Life Reserved each; all 3 = 99%) & Altered Flesh
@@ -1180,6 +1359,7 @@ def _detect_pob2_1_0_calc_drift(
             f"in 1.0 ({cnt} allocated = {cnt * 25}% -> {cnt * 33}% Life Reserved; all 3 = 99%!).",
             f"狱术士贝达特三连节点生命保留由各 25% 上调至各 33%（当前已点 {cnt} 个："
             f"{cnt * 25}% -> {cnt * 33}% 生命保留；三连合计 99% 生命保留！）。",
+            modeled_by_overlay=True,
         )
     if "altered flesh" in all_nodes_low:
         _emit(
@@ -1627,6 +1807,176 @@ def _detect_pob2_1_0_calc_drift(
             "且伙伴独立复活计时为 15 秒（普通召唤物 7.5 秒）。",
         )
 
+    # 14b. Spectres / Tamed Beasts scaling bugfixes, Purity Sceptre support-Spirit fix,
+    #      Crossbow Grenade 1-CD barrage, Ballista/Mortar -35% Life, Molten Fissures -70%,
+    #      and Whirling Slash / Assault AS-movement down-scaling (post/683).
+    spectre_beast_match = next(
+        (
+            s
+            for s in observed_skills
+            if any(
+                nd in s.lower()
+                for nd in ("bind spectre", "summon spectre", "spectre:", "tame beast", "companion:")
+            )
+        ),
+        None,
+    )
+    if spectre_beast_match is not None:
+        _emit(
+            "pob2_1_0_drift_spectre_tamed_beast",
+            spectre_beast_match,
+            "high",
+            "1.0 applies two major Spectre/Tamed Beast damage bugfixes: (1) Spell damage and flat "
+            "added Attack damage scaling drop ~25% less at Lv10, ~55% less at Lv20, and ~70% less "
+            "at Lv30 (Spell Spectres receive no offset); (2) high-power Attack Spectres/Beasts "
+            "now properly scale flat added Attack damage (Quadrillas +100% more, Mighty Silverfist "
+            "+363% more!), while tamed Silverfist/Zekoa/Quadrilla Sergeant base Crit drops "
+            "25% -> 15% and loses extra Crit Damage.",
+            "1.0 对幽魂与驯服野兽应用两项重大伤害修复：（1）法术与攻击点伤缩放约在 10/20/30 级分别"
+            "降低 25%/55%/70%（法术幽魂无补偿）；（2）高威能攻击幽魂/野兽现正确获得攻击点伤加成"
+            "（Quadrillas +100% 总增、Mighty Silverfist +363% 总增），同时驯服猿类基础暴击由 "
+            "25% 降至 15% 并移除额外暴伤。",
+        )
+
+    purity_names = ("purity of fire", "purity of ice", "purity of lightning", "impurity")
+    purity_linked_label: str | None = None
+    has_socket_groups = isinstance(skills_block, Mapping) and bool(skills_block.get("socketGroups"))
+    if has_socket_groups:
+        assert isinstance(skills_block, Mapping)
+        for grp in skills_block.get("socketGroups") or ():
+            if not isinstance(grp, Mapping) or not grp.get("enabled", True):
+                continue
+            grp_gems = [
+                g
+                for g in (grp.get("gems") or ())
+                if isinstance(g, Mapping) and g.get("enabled", True)
+            ]
+            grp_has_sup = any(g.get("isSupport") for g in grp_gems)
+            if not grp_has_sup:
+                continue
+            grp_active_lbl = next(
+                (
+                    str(g.get("name") or g.get("nameSpec") or "").strip()
+                    for g in grp_gems
+                    if not g.get("isSupport")
+                    and str(g.get("name") or g.get("nameSpec") or "").strip().lower()
+                    in purity_names
+                ),
+                None,
+            )
+            if grp_active_lbl is None:
+                cand_main = str(grp.get("mainActiveSkillName") or grp.get("label") or "").strip()
+                if cand_main.lower() in purity_names:
+                    grp_active_lbl = cand_main
+            if grp_active_lbl is not None:
+                purity_linked_label = grp_active_lbl
+                break
+    else:
+        purity_linked_label = next(
+            (s for s in observed_skills if s.strip().lower() in purity_names),
+            None,
+        )
+    if purity_linked_label is not None:
+        _emit(
+            "pob2_1_0_drift_purity_support_spirit",
+            purity_linked_label,
+            "high",
+            f"1.0 fixes a bug where Support Gems adding Spirit Reservation were ignored when "
+            f"socketed into {purity_linked_label} — linked Spirit-reserving supports now reserve "
+            "Spirit normally (PoB2 0.5.5 omits this reservation without the 1.0 overlay).",
+            f"1.0 修复了镶嵌在 {purity_linked_label} 中的精魂保留辅助宝石被忽略的漏洞——"
+            "所连精魂辅助现正常保留精魂（未开启 1.0 叠加层时 PoB2 0.5.5 会漏算该保留）。",
+            modeled_by_overlay=True,
+        )
+
+    grenade_match = next(
+        (s for s in observed_skills if "grenade" in s.lower()),
+        None,
+    )
+    if grenade_match is not None:
+        _emit(
+            "pob2_1_0_drift_grenade_cooldown_barrage",
+            grenade_match,
+            "high",
+            "1.0 Crossbow Grenade overhaul: Grenades now consume 1 Cooldown charge per grenade "
+            "fired, and additional grenades fire as a quick barrage instead of simultaneously "
+            "alongside each other (also Crossbow ammo skills now pay costs on use and reload in "
+            "the background).",
+            "1.0 弩榴弹重做：每发射 1 颗榴弹消耗 1 次冷却充能，额外榴弹改为快速连射（弹幕）而非"
+            "并排齐射（且弩弹药技能改为使用时付费并支持后台装填）。",
+        )
+
+    xbow_totem_match = next(
+        (
+            s
+            for s in observed_skills
+            if any(
+                nd in s.lower() for nd in ("artillery ballista", "siege ballista", "mortar cannon")
+            )
+        ),
+        None,
+    )
+    if xbow_totem_match is not None:
+        _emit(
+            "pob2_1_0_drift_crossbow_totem_life",
+            xbow_totem_match,
+            "medium",
+            "1.0 gives Artillery Ballista, Siege Ballista, and Mortar Cannon 35% less Life "
+            "(Mortar Cannon also inherits its socketed Grenade Cooldown, fixes limit 2 -> 1, "
+            "extends duration 8s -> 12s, and costs 50% less Mana).",
+            "1.0 使炮击弩炮、攻城弩炮与迫击炮图腾生命总降 35%（迫击炮同时继承镶嵌榴弹冷却、"
+            "修复上限为 1、持续 8->12 秒且耗蓝减半）。",
+        )
+
+    fissure_match = next(
+        (
+            s
+            for s in observed_skills
+            if any(
+                nd in s.lower()
+                for nd in (
+                    "volcanic fissure",
+                    "forge hammer",
+                    "molten fissure",
+                    "fury of the mountain",
+                )
+            )
+        ),
+        None,
+    )
+    if fissure_match is not None:
+        _emit(
+            "pob2_1_0_drift_molten_fissures",
+            fissure_match,
+            "high",
+            "1.0 Molten Fissures overhaul: separate fissures can now multi-hit the same target "
+            "on simultaneous aftershocks, BUT minimum aftershock interval rises 0.2s -> 0.5s AND "
+            "all skills creating Molten Fissures deal 70% less damage with Aftershocks.",
+            "1.0 熔岩裂隙改动：多条独立裂隙余震现可同时命中同一目标，但余震最小间隔由 0.2 秒延长至 "
+            "0.5 秒，且所有制造熔岩裂隙的技能余震伤害总降 70%。",
+        )
+
+    whirling_match = next(
+        (
+            s
+            for s in observed_skills
+            if any(nd in s.lower() for nd in ("whirling slash", "whirling assault"))
+        ),
+        None,
+    )
+    if whirling_match is not None:
+        _emit(
+            "pob2_1_0_drift_whirling_as_movement",
+            whirling_match,
+            "medium",
+            "1.0 scales animation-driven skill movement distance DOWN with skill use speed "
+            "(ending high-AS Whirling movement zoom) and fixes Whirling Slash close-target "
+            "overshoot; Whirling Assault also changes 1.0s Total -> 1.5s Added Attack Time and "
+            "loses Attack Speed quality & per-level AoE.",
+            "1.0 下调高攻速对动画位移距离的加成（终结高攻速旋风斩/突袭赶路），并修复旋风斩近点位移"
+            "过远问题；旋风突袭同时改为 1.5 秒附加攻击时间并移除攻速品质与每级范围加成。",
+        )
+
     # 15. Key 1.0 Ascendancy Reworks & Rebalances across the 19 changed existing ascendancies
     asc_low = (sust_stats.ascendancy_name or "").strip().lower()
     if asc_low == "blood mage" or any(
@@ -1715,11 +2065,11 @@ def _detect_pob2_1_0_calc_drift(
             "pob2_1_0_drift_ascendancy_gemling",
             "Gemling Legionnaire (Advanced Thaumaturgy)",
             "high",
-            "Gemling 'Advanced Thaumaturgy' rewrites 68 skills' alt-quality bonuses in 1.0 "
+            "Gemling 'Advanced Thaumaturgy' rewrites 77 skills' alt-quality bonuses in 1.0 "
             "(Frost Wall 400% -> 100% Ice Crystal Life, Cast on Critical 20% -> 10% Crit, "
             "Projected Mirage/Feral Invocation 40% -> 20% Reservation Efficiency, Barrage/Charged "
             "Staff charge-keep 20% -> 10%).",
-            "宝石林军团「高阶奇术」在 1.0 重写了 68 个技能的品质加成（冰墙血量 400%->100%、"
+            "宝石林军团「高阶奇术」在 1.0 重写了 77 个技能的品质加成（冰墙血量 400%->100%、"
             "暴击施法暴击 20%->10%、精魂保留效率 40%->20% 等）。",
         )
     elif asc_low == "invoker":
@@ -2009,13 +2359,10 @@ def _has_spirit_disabled_modifier(
         if not isinstance(it, Mapping):
             continue
         raw_low = str(it.get("raw") or "").lower()
-        name_low = f"{it.get('name') or ''} {it.get('title') or ''}".lower()
         if (
             "cannot gain spirit" in raw_low
             or "spirit is 0" in raw_low
             or "have no spirit" in raw_low
-            or "100% reduced spirit" in raw_low
-            or "palm of the dreamer" in name_low
         ):
             return True
     for ks in sust_stats.keystones:

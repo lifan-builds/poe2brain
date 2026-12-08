@@ -75,6 +75,27 @@ class _SpiritKnowledgeView:
         return hits
 
 
+_PURITY_SKILL_NAMES_LOW: frozenset[str] = frozenset(
+    {"purity of fire", "purity of ice", "purity of lightning", "impurity"}
+)
+
+_SHRINE_SCEPTRE_SPIRIT_REDUCTION_1_0: tuple[tuple[str, int, str], ...] = (
+    ("palm of the dreamer", 100, "100% reduced local Sceptre Spirit (-100)"),
+    ("sacred flame", 50, "50% reduced local Sceptre Spirit (-50)"),
+    ("guiding palm of the eye", 50, "50% reduced local Sceptre Spirit (-50)"),
+    ("guiding palm of the heart", 50, "50% reduced local Sceptre Spirit (-50)"),
+    ("guiding palm of the mind", 50, "50% reduced local Sceptre Spirit (-50)"),
+)
+
+
+def _weapon_slots_for_set(ws: Literal[1, 2]) -> frozenset[str]:
+    return (
+        frozenset({"Weapon 1", "Weapon 2"})
+        if ws == 1
+        else frozenset({"Weapon 1 Swap", "Weapon 2 Swap"})
+    )
+
+
 def _matches_weapon_set(ws_label: str, target_ws: Literal[1, 2]) -> bool:
     if ws_label == "Both":
         return True
@@ -523,6 +544,8 @@ def optimize_spirit_reservations(
                 notes.append(f"Spirit provenance breakdown unavailable: {exc}")
 
         raw_built: list[tuple[SpiritSkillReservation, list[str], int, bool]] = []
+        purity_uncounted_by_ws: dict[Literal[1, 2], int] = {1: 0, 2: 0}
+        purity_adjusted_notes: list[str] = []
         for sr in raw_reservations:
             if not isinstance(sr, Mapping) or not sr.get("skillName"):
                 continue
@@ -649,6 +672,31 @@ def optimize_spirit_reservations(
                 eff_cost = sql_cost + support_flat_reserved
             else:
                 eff_cost = support_flat_reserved
+
+            # PoE2 1.0.0 bugfix (post/683): support gems adding Spirit reservation are no longer
+            # ignored when socketed into a Purity Sceptre skill. Count SQLite support adders when
+            # pre-1.0 / overlay-OFF PoB2 reported 0 support reservation on Purity.
+            if (
+                low_sk in _PURITY_SKILL_NAMES_LOW
+                and fallback_adder_cost > 0
+                and support_flat_reserved < fallback_adder_cost
+            ):
+                missing_sup_spirit = fallback_adder_cost - support_flat_reserved
+                support_flat_reserved = fallback_adder_cost
+                support_adders = list(fallback_adders)
+                eff_cost = max(
+                    eff_cost + missing_sup_spirit,
+                    flat_reserved + support_flat_reserved + pct_cost_est,
+                )
+                if enabled:
+                    for ws_num_p in (1, 2):
+                        ws_lit_p: Literal[1, 2] = 1 if ws_num_p == 1 else 2
+                        if _matches_weapon_set(ws_lbl, ws_lit_p):
+                            purity_uncounted_by_ws[ws_lit_p] += missing_sup_spirit
+                purity_adjusted_notes.append(
+                    f"{sk_name}: +{missing_sup_spirit} Spirit from linked support(s) "
+                    f"({', '.join(fallback_adders)})"
+                )
 
             row_obj = SpiritSkillReservation(
                 skill_name=sk_name,
@@ -777,6 +825,13 @@ def optimize_spirit_reservations(
                 )
             )
 
+        if purity_adjusted_notes:
+            notes.append(
+                "PoE2 1.0.0 Purity Sceptre support-Spirit bugfix applied "
+                f"({'; '.join(purity_adjusted_notes)} — support Spirit adders are no longer "
+                "ignored on Purity skills; source: https://pathofexile2.com/community/post/683)."
+            )
+
         pools_by_ws: dict[Literal[1, 2], WeaponSetSpiritPool] = {}
         for ws_num in (1, 2):
             ws_lit: Literal[1, 2] = 1 if ws_num == 1 else 2
@@ -786,6 +841,7 @@ def optimize_spirit_reservations(
                 if r.enabled and _matches_weapon_set(r.weapon_set, ws_lit)
             ]
             ws_skill_names = [r.skill_name for r in ws_active_rows]
+            extra_purity_res = purity_uncounted_by_ws[ws_lit]
             if ws_lit == cur_ws:
                 tot = stats.spirit_total
                 resv = stats.spirit_reserved
@@ -796,14 +852,17 @@ def optimize_spirit_reservations(
                     if summed > 0:
                         resv = summed
                         unresv = tot - resv
+                elif extra_purity_res > 0:
+                    resv += extra_purity_res
+                    unresv -= extra_purity_res
             elif (
                 alt_spirit_calc
                 and alt_spirit_reserved is not None
                 and alt_spirit_unreserved is not None
             ):
                 tot = alt_spirit_total
-                resv = alt_spirit_reserved
-                unresv = alt_spirit_unreserved
+                resv = alt_spirit_reserved + extra_purity_res
+                unresv = alt_spirit_unreserved - extra_purity_res
                 calc_flag = True
             else:
                 tot = alt_spirit_total
@@ -880,7 +939,6 @@ def optimize_spirit_reservations(
             or "you have no spirit" in cfg_custom
             or "you have no spirit" in item_blobs_lower
         )
-        has_palm_dreamer_1_0 = "palm of the dreamer" in item_blobs_lower
         spirit_disabled_reason: str | None = None
         if has_embrace_night:
             spirit_disabled_reason = (
@@ -889,17 +947,51 @@ def optimize_spirit_reservations(
                 "https://pathofexile2.com/community/post/683). Short-circuiting Spirit "
                 "knapsack and Spirit-gain recommendations."
             )
-        elif has_palm_dreamer_1_0:
-            spirit_disabled_reason = (
-                "Spirit disabled by Palm of the Dreamer (PoE2 1.0.0: 100% reduced Spirit; "
-                "source: https://pathofexile2.com/community/post/683). Short-circuiting Spirit "
-                "knapsack and Spirit-gain recommendations."
-            )
+
+        # PoE2 1.0.0 Shrine Sceptres (Palm of the Dreamer 100%, Sacred Flame / Guiding Palm 50%)
+        # reduce ONLY the Shrine Sceptre's local 100 base Spirit — leaving Campaign (+100) and
+        # other gear Spirit intact (Lua patch_1_0_overlay already applies this locally when ON).
+        overlay_mode = str(summary.get("patchOverlay") or "").strip().lower()
+        active_ws_slots = _weapon_slots_for_set(target_ws)
+        local_sceptre_deduction = 0
+        shrine_sceptre_labels: list[str] = []
+        for it in items:
+            if not isinstance(it, Mapping):
+                continue
+            slot_nm = str(it.get("slot") or "")
+            if slot_nm and slot_nm not in active_ws_slots:
+                continue
+            it_name_low = f"{it.get('name') or ''} {it.get('title') or ''}".lower()
+            it_raw_low = str(it.get("raw") or "").lower()
+            for needle, deduct_val, desc in _SHRINE_SCEPTRE_SPIRIT_REDUCTION_1_0:
+                if needle in it_name_low:
+                    label_nm = str(it.get("name") or it.get("title") or needle.title())
+                    shrine_sceptre_labels.append(f"{label_nm} ({desc})")
+                    already_has_line = f"{deduct_val}% reduced spirit" in it_raw_low
+                    if overlay_mode == "off" and not already_has_line:
+                        local_sceptre_deduction += deduct_val
+                    break
+
+        if shrine_sceptre_labels and spirit_disabled_reason is None:
+            if local_sceptre_deduction > 0:
+                notes.append(
+                    f"Shrine Sceptre local Spirit deduction applied (overlay OFF): "
+                    f"{', '.join(shrine_sceptre_labels)} — reduces only the Shrine Sceptre's "
+                    "local 100 base Spirit while leaving Campaign (+100) and gear Spirit intact "
+                    "(source: https://pathofexile2.com/community/post/683)."
+                )
+            else:
+                notes.append(
+                    f"Shrine Sceptre equipped: {', '.join(shrine_sceptre_labels)} — reduces only "
+                    "the Sceptre's local 100 base Spirit (handled by Lua patch_1_0_overlay when "
+                    "ON); Campaign (+100) and other gear Spirit remain available "
+                    "(source: https://pathofexile2.com/community/post/683)."
+                )
 
         capacity = (
             0
             if spirit_disabled_reason is not None
-            else max(0, active_pool.spirit_total + int(extra_spirit))
+            else max(0, active_pool.spirit_total - local_sceptre_deduction + int(extra_spirit))
         )
 
         include_map: dict[str, str] = {}

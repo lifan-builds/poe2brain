@@ -255,10 +255,22 @@ def test_data_driven_farming_strategy_day1_vs_endgame_and_build_fit() -> None:
         budget_exalted=30.0,
         focus="steady",
     )
-    assert len(day1_report["strategies"]) == 9
+    assert len(day1_report["strategies"]) == 10
     top_day1_ids = {s["id"] for s in day1_report["strategies"][:3]}
     assert "fortress_atlas_rush" in top_day1_ids
     assert "negative_rarity_bases" not in top_day1_ids
+
+    conquerors = next(s for s in day1_report["strategies"] if s["id"] == "conquerors_stronghold")
+    conq_steps = " ".join(conquerors["execution_steps"])
+    assert "Atlas Commanders" in conq_steps
+    assert "100+ castles" in conq_steps
+    assert "Fractured" in conq_steps
+    assert "https://pathofexile2.com/community/post/683" in conq_steps
+
+    expedition = next(s for s in day1_report["strategies"] if s["id"] == "expedition_olroth")
+    exp_steps = " ".join(expedition["execution_steps"])
+    assert "Chest and Strongbox Item Quantity" in exp_steps
+    assert "https://pathofexile2.com/community/post/683" in exp_steps
     ritual = next(s for s in day1_report["strategies"] if s["id"] == "ritual_wildwood")
     assert ritual["top_payout_item"] == "Omen of Sinistral Annulment"
     assert ritual["market_score"] > 0

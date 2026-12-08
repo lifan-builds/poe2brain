@@ -50,15 +50,8 @@ from gamedata.ee2_parsers import (  # noqa: E402
     MARKUP_SINGLE_RE as MARKUP_SINGLE_RE,
 )
 from gamedata.ee2_parsers import (  # noqa: E402
-    REPOE_BASE_URL as REPOE_BASE_URL,
-)
-from gamedata.ee2_parsers import (  # noqa: E402
-    REPOE_FILES as REPOE_FILES,
-)
-from gamedata.ee2_parsers import (  # noqa: E402
-    _download_if_missing as _download_if_missing,
-)
-from gamedata.ee2_parsers import (  # noqa: E402
+    PATCH_1_0_REMOVED_AUGMENTS,
+    PATCH_1_0_REMOVED_LEVERS,
     build_augment_rows,
     build_base_item_rows,
     build_crafting_lever_rows,
@@ -74,6 +67,15 @@ from gamedata.ee2_parsers import (  # noqa: E402
     load_ee2_localized_aliases,
     load_ee2_namespace_entries,
     load_zh_localization_rows,
+)
+from gamedata.ee2_parsers import (  # noqa: E402
+    REPOE_BASE_URL as REPOE_BASE_URL,
+)
+from gamedata.ee2_parsers import (  # noqa: E402
+    REPOE_FILES as REPOE_FILES,
+)
+from gamedata.ee2_parsers import (  # noqa: E402
+    _download_if_missing as _download_if_missing,
 )
 from gamedata.ee2_parsers import (  # noqa: E402
     clean_ggg_markup as clean_ggg_markup,
@@ -182,7 +184,11 @@ def build_database(
         fts_rows: list[tuple[str, str, str, str, str]] = []
         blacklist_names = set(overrides.get("dormant_poe1_currencies_blacklist") or [])
         blacklist_compact = {re.sub(r"[^a-z0-9]+", "", n.lower()) for n in blacklist_names}
-        removed_set = set(overrides.get("removed_levers_in_patch") or [])
+        removed_set = (
+            set(overrides.get("removed_levers_in_patch") or [])
+            | set(PATCH_1_0_REMOVED_LEVERS)
+            | set(PATCH_1_0_REMOVED_AUGMENTS)
+        )
 
         kw_rows, kw_fts = build_keyword_rows(
             keywords_raw, blacklist_names, blacklist_compact, removed_set
