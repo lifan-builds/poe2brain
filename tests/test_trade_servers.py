@@ -79,3 +79,39 @@ def test_intl_league_unchanged(home):
     assert servers.trade_league("Conquerors of Wraeclast") == "Conquerors of Wraeclast"
     assert servers.is_trade_host("pathofexile.tw") and servers.is_trade_host("www.pathofexile.com")
     assert not servers.is_trade_host("poe.ninja")
+
+
+ZH_RING = """物品種類: 戒指
+稀有度: 稀有
+災厄 圈環
+紅玉戒指
+--------
+物品等級: 79
+--------
++25% 火焰抗性 (implicit)
+--------
++68 最大生命
++31% 冰冷抗性
+"""
+
+
+def test_chinese_clipboard_mods_are_matched():
+    from poe2brain.trade.item_parser import parse_clipboard_item
+    from poe2brain.trade.price_plan import build_price_check_plan
+    from poe2brain.trade.zh_tw import englishize_item
+
+    item = englishize_item(parse_clipboard_item(ZH_RING))
+    assert item.base_type == "Ruby Ring"
+    plan = build_price_check_plan(item, status="securable", roll_tolerance=0.9)
+    ids = {f["id"] for g in plan.steps[0].payload["query"]["stats"] for f in g["filters"]}
+    assert {"explicit.stat_3299347043", "explicit.stat_4220027924"} <= ids
+
+
+def test_tw_search_body_uses_chinese_names(home):
+    from poe2brain.trade.zh_tw import localize_search_body
+
+    body = {"query": {"type": "Sapphire Ring", "name": "Astramentis"}}
+    assert localize_search_body(body, "intl") is body
+    out = localize_search_body(body, "tw")["query"]
+    assert out == {"type": "藍玉戒指", "name": "均衡之符"}
+    assert body["query"]["type"] == "Sapphire Ring"
