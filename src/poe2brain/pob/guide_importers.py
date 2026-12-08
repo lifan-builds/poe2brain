@@ -1314,6 +1314,8 @@ def _guess_unique_name(
 ) -> str:
     """Name a unique that only has a base and mods: the unique on that base whose mod text
     shares the most words with the item's mod ids / stat ids (``""`` if unsure)."""
+    if "jewel" in base_name.lower() or base_name in {"Diamond", "Ruby", "Emerald", "Sapphire"}:
+        return ""  # jewel mods are too alike to tell uniques apart
     cands = [
         (n, exps) for n, (b, _imps, exps) in unique_lookup.items() if b.lower() == base_name.lower()
     ]

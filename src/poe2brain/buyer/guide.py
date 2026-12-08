@@ -361,9 +361,12 @@ def auto_stage(specs: list[dict[str, Any]], have: set[int], tree: Any, level: in
         return {n for n in nodes if n in tree.nodes and not _skip(tree.nodes.get(n))}
 
     mine = real(have)
+    done = [i for i, sp in enumerate(specs) if not real(sp["nodes"]) - mine]
+    if done:  # never send a character back to a stage before one it already finished
+        specs = specs[done[-1] :]
     open_ = [sp for sp in specs if real(sp["nodes"]) - mine]
     if not open_:
-        return len(specs) - 1
+        return int(specs[0]["index"])
     for sp in open_:
         if len(real(sp["nodes"])) > len(mine) * 0.9:
             return int(sp["index"])

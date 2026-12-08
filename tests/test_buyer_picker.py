@@ -136,6 +136,13 @@ def test_auto_stage_skips_early_tree_a_big_character_never_followed() -> None:
         assert guide.auto_stage(specs, set(range(1, 10)), tree) == 0
         # 100 points spent on a different path: the 30-point stage is behind us.
         assert guide.auto_stage(specs, set(range(80, 180)), tree) == 2
+        # A finished later stage is never left for an earlier, bigger one.
+        hf = [
+            {"index": 0, "nodes": set(range(1, 56))},
+            {"index": 1, "nodes": set(range(1, 113))},
+            {"index": 2, "nodes": set(range(1, 100)) | set(range(150, 155))},
+        ]
+        assert guide.auto_stage(hf, hf[2]["nodes"], tree) == 2
         # Stages with start levels go by the character's level.
         for sp, lvl in zip(specs, (1, 32, 90), strict=True):
             sp["min_level"] = lvl
