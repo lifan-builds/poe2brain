@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import statistics
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -34,10 +35,12 @@ from poe2brain.trade.item_parser import (
     strip_wiki_markup,
 )
 from poe2brain.trade.servers import (
+    get_trade_server,
     shared_divine_in_exalted,
     trade2_api_base,
     trade2_web_base,
     trade_league,
+    trade_site,
 )
 from poe2brain.trade.zh_tw import localize_search_body
 
@@ -108,6 +111,18 @@ class TradeExchangeResponse(Poe2Model):
     league: str = DEFAULT_LEAGUE
     total: int = 0
     offers: list[ExchangeOffer] = Field(default_factory=list)
+
+
+LIVE_RATE_MIN_OFFERS = 5
+LIVE_RATE_TOP_N = 10
+LIVE_RATE_TTL_SECONDS = 1800.0
+_LIVE_RATE_CACHE: dict[tuple[str, str], tuple[float, LiveRate | None]] = {}
+
+
+class LiveRate(Poe2Model):
+    exalted_per_divine: float
+    offers: int
+    site: str
 
 
 class DetailedPriceCheckResult(PriceCheckResult):
@@ -585,6 +600,7 @@ class Trade2Client:
         self._base_url = base_url.rstrip("/") if base_url else None
         self._web_base_url = web_base_url.rstrip("/") if web_base_url else None
         self._now_fn = now_fn
+        self.last_rate_note: str | None = None
 
     @property
     def base_url(self) -> str:
@@ -859,21 +875,71 @@ class Trade2Client:
         resp = await self.http_client.apost_json(url, json_body=body)
         return _parse_exchange_response(resp, league=league)
 
+    def live_divine_rate(
+        self, league: str = DEFAULT_LEAGUE, *, min_offers: int = LIVE_RATE_MIN_OFFERS
+    ) -> LiveRate | None:
+        """Exalted per divine from the trade site's own currency exchange (online sellers).
+
+        poe.ninja / poe2scout only track the international market, so on the Taiwan site
+        this is the only source of a Taiwan rate. Median of the cheapest online offers in
+        each direction (buy divine with exalted, sell divine for exalted); with both, the
+        geometric mean. None when fewer than `min_offers` online offers exist in total, so a
+        dead market (e.g. before a league starts) never yields a made-up number.
+        """
+        site = trade_site()
+        key = (site, trade_league(league))
+        now = self._now_fn()
+        hit = _LIVE_RATE_CACHE.get(key)
+        if hit and now - hit[0] < LIVE_RATE_TTL_SECONDS:
+            return hit[1]
+        sides: list[tuple[float, int]] = []
+        for have, want, invert in (("exalted", "divine", False), ("divine", "exalted", True)):
+            try:
+                resp = self.exchange(have, want, league=league, status_option="online")
+            except Exception:  # noqa: BLE001 - blocked/limited/odd reply: no live rate
+                continue
+            vals = sorted(
+                (1.0 / o.have_per_want if invert else o.have_per_want)
+                for o in resp.offers
+                if o.online and o.have_per_want > 0
+            )[:LIVE_RATE_TOP_N]
+            if vals:
+                sides.append((statistics.median(vals), len(vals)))
+        count = sum(n for _, n in sides)
+        rate: LiveRate | None = None
+        if sides and count >= min_offers:
+            value = math.prod(v for v, _ in sides) ** (1.0 / len(sides))
+            rate = LiveRate(exalted_per_divine=round(value, 1), offers=count, site=site)
+        _LIVE_RATE_CACHE[key] = (now, rate)
+        return rate
+
     def _resolve_currency_rates(self, league: str) -> tuple[dict[str, float], float | None]:
+        self.last_rate_note = None
         user_div = shared_divine_in_exalted()
+        # poe.ninja knows international league names only; a Taiwan (Chinese) league id
+        # would never match there, so use the default league for its reference rates.
+        ninja_league = DEFAULT_LEAGUE if get_trade_server() == "tw" else league
         try:
-            ref = self._economy.get_reference_rates(league)
+            ref = self._economy.get_reference_rates(ninja_league)
+            rates = dict(ref.rates_in_exalted)
         except (httpx.HTTPError, OSError):
-            rates = {"exalted": 1.0}
-            if user_div:
-                rates["divine"] = user_div
-            return rates, user_div
-        rates = dict(ref.rates_in_exalted)
+            rates = {}
         rates.setdefault("exalted", 1.0)
-        # No live divine rate (e.g. before poe.ninja tracks the league): upstream leaves
-        # divine listings unpriced rather than guess. The player's own rate fills the gap.
-        if user_div:  # the player's own rate (dashboard setting), e.g. for the Taiwan market
+        if user_div:  # the player's own rate (dashboard setting) always wins
             rates["divine"] = user_div
+            self.last_rate_note = f"1 divine = {user_div:g} ex (你在儀表板設定的匯率)."
+        elif get_trade_server() == "tw" or "divine" not in rates:
+            # poe.ninja is the international market: on the Taiwan site (or when ninja
+            # has no rate yet) ask the site's own currency exchange instead.
+            live = self.live_divine_rate(league)
+            if live is not None:
+                rates["divine"] = live.exalted_per_divine
+                self.last_rate_note = (
+                    f"1 divine = {live.exalted_per_divine:g} ex "
+                    f"({live.site} 通貨交換，{live.offers} 筆線上掛單中位數)."
+                )
+            elif get_trade_server() == "tw":
+                rates.pop("divine", None)  # an international rate would misprice Taiwan
         return rates, rates.get("divine")
 
     def parse_listing(
@@ -1046,6 +1112,8 @@ class Trade2Client:
             total_matches=search_res.total,
             divine_exalted=div_ex,
         )
+        if self.last_rate_note:
+            result.fixer_warnings.append(self.last_rate_note)
         skipped: dict[str, int] = {}
         for entry in raw_fetched:
             price = ((entry or {}).get("listing") or {}).get("price") or {}
