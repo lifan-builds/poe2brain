@@ -51,11 +51,16 @@ def to_english(line: str) -> str | None:
 
 @lru_cache(maxsize=1)
 def _names() -> dict[str, str]:
-    p = Path(__file__).parent / "data" / "zh_tw_item_names.json"
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except OSError:
-        return {}
+    """Chinese -> English item names. The trade-site table wins; names read from the
+    Taiwan client's own data (base_names_zh_tw.json) fill in what it lacks."""
+    out: dict[str, str] = {}
+    for fname in ("base_names_zh_tw.json", "zh_tw_item_names.json"):
+        p = Path(__file__).parent / "data" / fname
+        try:
+            out.update(json.loads(p.read_text(encoding="utf-8")))
+        except OSError:
+            continue
+    return out
 
 
 def item_name_to_english(name: str | None) -> str | None:
@@ -67,8 +72,13 @@ def item_name_to_english(name: str | None) -> str | None:
 @lru_cache(maxsize=1)
 def _names_zh() -> dict[str, str]:
     out: dict[str, str] = {}
-    for zh, en in _names().items():
-        out.setdefault(en, zh)
+    for fname in ("zh_tw_item_names.json", "base_names_zh_tw.json"):
+        p = Path(__file__).parent / "data" / fname
+        try:
+            for zh, en in json.loads(p.read_text(encoding="utf-8")).items():
+                out.setdefault(en, zh)
+        except OSError:
+            continue
     return out
 
 
