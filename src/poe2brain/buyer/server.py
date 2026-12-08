@@ -496,6 +496,14 @@ class App:
                 data["guide"] = plan
             except Exception:  # noqa: BLE001
                 _LOG.exception("guide after level-up failed")
+            # The player asked to be notified about the guide's gear: keep that list in step
+            # (new stage -> that stage's items; same stage -> level cap follows the level).
+            if any(e.get("guide_slot") for e in self.wishlist.entries):
+                try:
+                    res = await guide_want(self, {"missing": True})
+                    data["wants"] = {"added": len(res["added"]), "replaced": res["replaced"]}
+                except Exception:  # noqa: BLE001
+                    _LOG.exception("guide wants after level-up failed")
         await self.emit("level_up", data)
         if self.settings.auto_char_refresh and self.settings.server == "tw":
             self.schedule_char_refresh(ev["character"])
@@ -1020,14 +1028,29 @@ async def get_guide_item(request: web.Request) -> web.Response:
         return web.json_response({"error": str(exc)}, status=400)
 
 
-@routes.post("/api/guide/want")
-async def post_guide_want(request: web.Request) -> web.Response:
-    """Put the guide's items for these slots on the want-list (notify when listed)."""
-    app: App = request.app["app"]
-    body = await request.json()
+def _set_level_cap(query: dict[str, Any], level: int) -> bool:
+    """Cap the item level requirement (leveling: what the character can wear, +2 slack).
+    Returns True if the query changed."""
+    inner = query.setdefault("query", {})
+    req = inner.setdefault("filters", {}).setdefault("req_filters", {"filters": {}})
+    flt = req.setdefault("filters", {})
+    want = {"max": level + 2}
+    if flt.get("lvl") == want:
+        return False
+    flt["lvl"] = want
+    return True
+
+
+async def guide_want(app: App, body: dict[str, Any]) -> dict[str, Any]:
+    """Put the guide's items for these slots on the want-list (notify when listed).
+
+    Entries remember the guide stage they're for. Asking again after a stage change swaps
+    the old stage's entries for the new stage's (and drops old ones the new stage doesn't
+    need); asking again in the same stage just raises the level cap to the current level."""
     plan = app.guide_plan or await app.compute_guide()
     slots = body.get("slots") or []
-    if slots == "missing" or body.get("missing"):
+    missing_all = slots == "missing" or bool(body.get("missing"))
+    if missing_all:
         slots = [g["slot"] for g in plan.get("gear") or [] if g.get("state") in ("unique", "rare")]
     mode = body.get("mode") or ("live" if st.get_poesessid() else "poll")
     max_price = body.get("max_price")
@@ -1036,13 +1059,19 @@ async def post_guide_want(request: web.Request) -> web.Response:
     stage = plan.get("gear_stage") or ""
     level = int((plan.get("current") or {}).get("level") or app.char_live.get("level") or 0)
     removed = 0
-    for slot in slots:
-        old = [e for e in app.wishlist.entries if e.get("guide_slot") == slot]
-        if any((e.get("guide_stage") or "") == stage for e in old):
-            continue  # already watching this stage's item
-        for e in old:  # an earlier stage's item: swap it for this stage's
-            app.wishlist.remove(e["id"])
+    for e in list(app.wishlist.entries):
+        if not e.get("guide_slot"):
+            continue
+        if (e.get("guide_stage") or "") != stage and (missing_all or e["guide_slot"] in slots):
+            app.wishlist.remove(e["id"])  # an earlier stage's item
             removed += 1
+        elif level and stage and e["guide_slot"] in slots and _set_level_cap(e["query"], level):
+            app.wishlist.save()
+            app.watch.restart(e["id"])
+    have = {e["guide_slot"] for e in app.wishlist.entries if e.get("guide_slot")}
+    for slot in slots:
+        if slot in have:
+            continue  # already watching this stage's item
         try:
             it = _guide_item(app, slot)
         except ValueError as exc:
@@ -1054,10 +1083,7 @@ async def post_guide_want(request: web.Request) -> web.Response:
             opts["max_price_currency"] = body.get("currency") or "exalted"
         query = _want_query(it, opts)
         if level and stage:
-            # Leveling: only what the character can wear (a couple of levels of slack).
-            inner = query.setdefault("query", {})
-            req = inner.setdefault("filters", {}).setdefault("req_filters", {"filters": {}})
-            req.setdefault("filters", {})["lvl"] = {"max": level + 2}
+            _set_level_cap(query, level)
         if app.settings.server == "tw":
             from poe2brain.buyer.trade_session import localize_query_names
 
@@ -1078,9 +1104,14 @@ async def post_guide_want(request: web.Request) -> web.Response:
         app.wishlist.save()
         added.append(entry)
     app.watch.sync()
-    return web.json_response(
-        {"added": added, "replaced": removed, "errors": errors, "wishlist": app.wishlist.entries}
-    )
+    return {"added": added, "replaced": removed, "errors": errors}
+
+
+@routes.post("/api/guide/want")
+async def post_guide_want(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    res = await guide_want(app, await request.json())
+    return web.json_response({**res, "wishlist": app.wishlist.entries})
 
 
 @routes.get("/api/bookmarks")
