@@ -52,6 +52,9 @@ def _attr(el: ET.Element | None, name: str, default: str = "") -> str:
     return default if v in (None, "nil") else str(v)
 
 
+_BUILTIN_SKILLS = ("Player Default", "Ascendancy ")
+
+
 def _is_support(gem: ET.Element) -> bool:
     gid = _attr(gem, "gemId") + " " + _attr(gem, "skillId")
     return "SupportGem" in gid or _attr(gem, "skillId").startswith("Support")
@@ -94,6 +97,7 @@ def parse_build(xml: str) -> dict[str, Any]:
                     "title": _attr(sp, "title") or f"天賦樹 {i + 1}",
                     "tree_version": _attr(sp, "treeVersion"),
                     "nodes": nodes,
+                    "min_level": int(_attr(sp, "minLevel", "0") or 0),
                 }
             )
         try:
@@ -118,13 +122,16 @@ def parse_build(xml: str) -> dict[str, Any]:
                     name = _attr(g, "nameSpec") or _attr(g, "skillId")
                     if not name or _attr(g, "enabled", "true") == "false" or name in seen:
                         continue
+                    if name.startswith(_BUILTIN_SKILLS):
+                        continue  # every character has these (default attacks, Meditate...)
                     seen.add(name)
                     gems.append(
                         {
                             "name": name,
                             "gem_id": _attr(g, "gemId"),
                             "level": int(_attr(g, "level", "1") or 1),
-                            "support": _is_support(g),
+                            "support": _is_support(g)
+                            or gem_info(name, _attr(g, "gemId")).get("kind") == "support",
                         }
                     )
                 if not gems:
@@ -333,7 +340,12 @@ def _bfs(
     return dist, parent
 
 
-def auto_stage(specs: list[dict[str, Any]], have: set[int], tree: Any) -> int:
+def auto_stage(specs: list[dict[str, Any]], have: set[int], tree: Any, level: int = 0) -> int:
+    # Guides that say from which level each stage applies (Maxroll): go by level.
+    if level and len(specs) > 1 and all(sp.get("min_level") for sp in specs[1:]):
+        fit = [sp for sp in specs if int(sp.get("min_level") or 0) <= level]
+        return int((fit[-1] if fit else specs[0])["index"])
+
     def real(nodes: set[int]) -> set[int]:
         return {n for n in nodes if n in tree.nodes and not _skip(tree.nodes.get(n))}
 
@@ -348,7 +360,7 @@ def auto_stage(specs: list[dict[str, Any]], have: set[int], tree: Any) -> int:
 
 
 def plan_passives(
-    target: dict[str, Any], current: dict[str, Any], stage: int | None, tree: Any
+    target: dict[str, Any], current: dict[str, Any], stage: int | None, tree: Any, level: int = 0
 ) -> dict[str, Any]:
     specs = target["specs"]
     if not specs:
@@ -359,7 +371,7 @@ def plan_passives(
     # Stage: the one asked for, else the first unfinished one that is still ahead of the
     # character (an early leveling tree a high-level character never followed is skipped).
     if stage is None:
-        stage = auto_stage(specs, have, tree)
+        stage = auto_stage(specs, have, tree, level)
     stage = max(0, min(stage, len(specs) - 1))
     want = set(specs[stage]["nodes"])
     rank = _spec_rank(target)
@@ -434,7 +446,13 @@ def plan_passives(
     return {
         "stage": stage,
         "stages": [
-            {"index": sp["index"], "title": sp["title"], "count": len(sp["nodes"])} for sp in specs
+            {
+                "index": sp["index"],
+                "title": sp["title"],
+                "count": len(sp["nodes"]),
+                "min_level": sp.get("min_level") or 0,
+            }
+            for sp in specs
         ],
         "have_count": len([n for n in have if real(n)]),
         "want_count": len([n for n in want if real(n)]),
@@ -684,7 +702,7 @@ class Guide:
                 "error": "找不到 PoB2 天賦樹資料（先安裝 PoB2：uv run poe2 bootstrap pob2）"
             }
         else:
-            out["passives"] = plan_passives(t, current, self.data.get("stage"), tree)
+            out["passives"] = plan_passives(t, current, self.data.get("stage"), tree, lvl)
             out["passives"]["tree_version"] = getattr(tree, "tree_version", "")
             if not current.get("specs"):
                 out["passives"]["no_current"] = True
@@ -719,13 +737,13 @@ def level_tips(plan: dict[str, Any], old_level: int, new_level: int) -> dict[str
     }
 
 
-def merge_stage_xmls(stages: list[tuple[str, str]]) -> str:
+def merge_stage_xmls(stages: list[tuple[str, str]], min_levels: list[int] | None = None) -> str:
     """Several single-stage PoB2 XMLs (Campaign, Maps, Endgame...) -> one XML with a Spec and a
     SkillSet per stage, in order. Gear comes from the last stage (the long-term target)."""
     if not stages:
         raise ValueError("no stages")
     roots = [(name, ET.fromstring(xml.encode("utf-8"))) for name, xml in stages]
-    base = roots[-1][1]
+    base = copy.deepcopy(roots[-1][1])  # a copy: the loop below still reads the last stage
     tree_el = base.find("Tree")
     skills_el = base.find("Skills")
     if tree_el is None or skills_el is None:
@@ -742,6 +760,8 @@ def merge_stage_xmls(stages: list[tuple[str, str]]) -> str:
             act = int(t.get("activeSpec", "1") or 1) - 1
             sp = copy.deepcopy(specs[max(0, min(act, len(specs) - 1))])
             sp.set("title", name)
+            if min_levels and i - 1 < len(min_levels) and min_levels[i - 1]:
+                sp.set("minLevel", str(min_levels[i - 1]))
             tree_el.append(sp)
         s_el = root.find("Skills")
         ss = ET.SubElement(skills_el, "SkillSet", {"id": str(i), "title": name})

@@ -151,7 +151,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 .pkcard.cur{border-color:var(--good);box-shadow:0 0 0 1px var(--good) inset}
 .pkcard.sticky{border-color:#6b5a2e}
 .pkcard .tt{font-weight:700;font-size:14px;line-height:1.3}
-.pkcard .tags{display:flex;flex-wrap:wrap;gap:3px}
+.pkcard .tags{display:flex;flex-wrap:wrap;gap:3px;align-items:flex-start}.pkcard .tags .badge{line-height:18px}
 .pkcard .sk{color:var(--gem);font-size:12px}
 .pkcard .by{color:var(--muted);font-size:11px}
 .pkcard .acts{display:flex;gap:6px;margin-top:auto;padding-top:4px}
@@ -1130,7 +1130,7 @@ function renderGuide() {
   let ph = '';
   if (p.error) ph = `<div class="empty">${esc(p.error)}</div>`;
   else {
-    const stages = (p.stages || []).length > 1 ? `<select id="gStage" title="攻略的天賦樹階段"><option value="auto">自動（${esc((p.stages[p.stage] || {}).title)}）</option>${p.stages.map(s => `<option value="${s.index}" ${GUIDE_STAGE === s.index ? 'selected' : ''}>${esc(s.title)}（${s.count} 點）</option>`).join('')}</select>` : '';
+    const stages = (p.stages || []).length > 1 ? `<select id="gStage" title="攻略的天賦樹階段"><option value="auto">自動（${esc((p.stages[p.stage] || {}).title)}）</option>${p.stages.map(s => `<option value="${s.index}" ${GUIDE_STAGE === s.index ? 'selected' : ''}>${esc(s.title)}${s.min_level ? '・Lv' + s.min_level + '起' : ''}（${s.count} 點）</option>`).join('')}</select>` : '';
     const pct = p.want_count ? Math.round(100 * (p.want_count - p.missing_count - (p.asc_missing_count || 0)) / p.want_count) : 0;
     const nx = p.next, goal = (p.goals || [])[0];
     const nextCard = nx ? `<div class="nextcard"><div class="lbl">下一點天賦</div>
@@ -1259,7 +1259,7 @@ function renderPicker() {
     <a href="${ninja}" target="_blank" rel="noopener">poe.ninja：<b>${whoZh}</b> 天梯熱門角色 ↗ <small class="muted">${esc(lg.name || '')}</small></a>
     <a href="${moba}" target="_blank" rel="noopener">Mobalytics：<b>${whoZh}</b> 攻略 ↗</a>
     <a href="https://maxroll.gg/poe2/build-guides" target="_blank" rel="noopener">Maxroll 全部攻略 ↗</a>
-  </div><div class="help" style="margin:-4px 0 8px">在 poe.ninja 或 Mobalytics 看中的流派，把那頁的網址用「改貼碼/連結」貼上就能設成目標。</div>`;
+  </div><div class="help" style="margin:-4px 0 8px">在 poe.ninja 看中的角色，把角色頁網址用「改貼碼/連結」貼上就能設成目標；Mobalytics 會擋程式讀取，看中的話請在那頁按 PoB 匯出，把碼貼上。</div>`;
   const has10 = list.some(g => String(g.patch).startsWith('1.'));
   const warn = list.length && !has10 ? `<div class="pkwarn">1.0（12/11 開服）版的攻略還沒出，下面是 ${esc(list[0].patch || '舊')} 版：玩法方向可以參考，但天賦、寶石可能被改過。開服後按「重新抓清單」。</div>` : '';
   const errs = (P.errors || []).map(e => `<div class="pkwarn">${esc(e)}</div>`).join('');
@@ -1286,7 +1286,7 @@ function renderPicker() {
 async function pickGuide(i, btn) {
   const g = PICK._list[i]; if (!g) return;
   document.querySelectorAll('#dlgPicker .acts button').forEach(b => b.disabled = true);
-  btn.textContent = '讀取攻略中…（約 10–30 秒）';
+  btn.textContent = '讀取攻略中…';
   try {
     GUIDE = await api('/api/guide/target', {method: 'POST', body: {source: g.url, name: g.title, planner_id: g.planner_id || ''}});
     GUIDE_STAGE = null; dlgPicker.close(); renderGuide();

@@ -90,6 +90,9 @@ def test_pick_ninja_league() -> None:
         {"leagueName": "HC Forbidden Rites", "leagueUrl": "forbiddenriteshc", "category": 1},
     ]
     assert bp.pick_ninja_league({"leagueBuilds": rows})["url"] == "forbiddenrites"
+    rows[1]["category"] = 0  # poe.ninja marks real leagues 0, Standard 1
+    rows.insert(0, {"leagueName": "Exilecon", "leagueUrl": "x", "category": 0, "status": 2})
+    assert bp.pick_ninja_league({"leagueBuilds": rows})["url"] == "forbiddenrites"
     rows.append({"leagueName": "Conquerors of Wraeclast", "leagueUrl": "cow", "category": 1})
     assert bp.pick_ninja_league({"leagueBuilds": rows})["url"] == "cow"
 
@@ -115,6 +118,8 @@ def test_merge_stage_xmls_makes_a_spec_and_skill_set_per_stage() -> None:
     assert len(b["specs"][0]["nodes"]) == 30
     assert len(b["skill_sets"]) == 2
     assert b["items"]["belt"]["name"] == "Mageblood"
+    # The last stage keeps its own tree (not a copy of the first one).
+    assert len(b["specs"][1]["nodes"]) == len(nodes) != 30
 
 
 def test_auto_stage_skips_early_tree_a_big_character_never_followed() -> None:
@@ -131,5 +136,55 @@ def test_auto_stage_skips_early_tree_a_big_character_never_followed() -> None:
         assert guide.auto_stage(specs, set(range(1, 10)), tree) == 0
         # 100 points spent on a different path: the 30-point stage is behind us.
         assert guide.auto_stage(specs, set(range(80, 180)), tree) == 2
+        # Stages with start levels go by the character's level.
+        for sp, lvl in zip(specs, (1, 32, 90), strict=True):
+            sp["min_level"] = lvl
+        assert guide.auto_stage(specs, set(range(1, 10)), tree, level=40) == 1
+        assert guide.auto_stage(specs, set(), tree, level=93) == 2
     finally:
         guide._skip = orig
+
+
+def test_planner_stages_one_tree_step_and_gear_per_stage() -> None:
+    def lv(n: int) -> dict:
+        return {"minLevel": n}
+
+    profile = {
+        "name": "Campaign",
+        "buildMetadata": lv(1),
+        "passives": {
+            "variants": [
+                {"name": "Act 1", "history": [1], "buildMetadata": lv(1)},
+                {"name": "Act 3", "history": [1, 2], "buildMetadata": lv(32)},
+            ]
+        },
+        "skills": {
+            "steps": [
+                {"name": "Beach", "skills": [1], "buildMetadata": lv(1)},
+                {"name": "Lv30", "skills": [2], "buildMetadata": lv(30)},
+            ]
+        },
+        "equipment": {
+            "variants": [
+                {"name": "Act 1", "items": {"a": 1}, "buildMetadata": lv(1)},
+                {"name": "Act 4", "items": {"b": 1}, "buildMetadata": lv(40)},
+            ]
+        },
+    }
+    endgame = {
+        "name": "Endgame",
+        "buildMetadata": lv(90),
+        "passives": {"variants": [{"name": "Endgame", "history": [9]}]},
+    }
+    obj = {"id": "x", "data": json.dumps({"profiles": [profile, endgame], "items": {}})}
+    st = bp.planner_stages(obj)
+    assert [(n, lvl) for n, lvl, _ in st] == [
+        ("Campaign・Act 1", 1),
+        ("Campaign・Act 3", 32),
+        ("Endgame", 90),
+    ]
+    act3 = json.loads(st[1][2]["data"])["profiles"]
+    assert len(act3) == 1
+    assert act3[0]["skills"]["steps"][0]["name"] == "Lv30"
+    assert act3[0]["equipment"]["variants"][0]["name"] == "Act 1"
+    assert act3[0]["passives"]["variants"][0]["name"] == "Act 3"

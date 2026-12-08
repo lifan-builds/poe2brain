@@ -28,10 +28,7 @@ MAXROLL_INDEX = "https://maxroll.gg/poe2/build-guides"
 MAXROLL_PROFILE_API = "https://planners.maxroll.gg/profiles/poe2"
 NINJA_INDEX = "https://poe.ninja/poe2/api/data/build-index-state"
 NINJA_NEW_LEAGUE = "Conquerors of Wraeclast"
-UA = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-)
+UA = "poe2brain-buyer (+https://github.com/lifan-builds/poe2brain)"
 CACHE_SECONDS = 6 * 3600
 NINJA_CACHE_SECONDS = 3600
 
@@ -133,7 +130,8 @@ def pick_ninja_league(index: dict[str, Any]) -> dict[str, str]:
         name = str(r.get("leagueName", ""))
         low = name.lower()
         if (
-            r.get("category") == 1
+            r.get("category") in (0, 1)
+            and r.get("status") != 2  # finished events (Exilecon qualifiers)
             and low != "standard"
             and not low.startswith(("hc ", "ssf ", "hardcore"))
             and r.get("leagueUrl")
@@ -260,42 +258,120 @@ class BuildPicker:
         return data
 
 
+def _min_level(obj: Any) -> int:
+    try:
+        return int(((obj or {}).get("buildMetadata") or {}).get("minLevel") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _pick_by_level(options: list[dict[str, Any]], level: int, pos: float) -> dict[str, Any]:
+    """The skill step / gear set that goes with a tree stage: the last one whose minLevel is
+    at or below the stage's level; without levels, the one at the same relative position."""
+    if level and any(_min_level(o) for o in options):
+        fit = [o for o in options if _min_level(o) <= level]
+        return fit[-1] if fit else options[0]
+    return options[min(len(options) - 1, round(pos * (len(options) - 1)))]
+
+
+def planner_stages(obj: dict[str, Any]) -> list[tuple[str, int, dict[str, Any]]]:
+    """Split a Maxroll planner profile payload into one single-stage payload per passive
+    variant (Act 1, Act 2, ..., Early Maps, Endgame), across all profiles, in order.
+    Each payload keeps one profile with exactly one tree / skill step / gear set, so the
+    importer can't pick a different one. Returns [(name, min_level, payload)]."""
+    data = obj.get("data")
+    as_text = isinstance(data, str)
+    if as_text:
+        data = json.loads(data)
+    if not isinstance(data, dict):
+        return []
+    profiles = [p for p in data.get("profiles") or [] if isinstance(p, dict)]
+    out: list[tuple[str, int, dict[str, Any]]] = []
+    for p in profiles:
+        pv = [v for v in ((p.get("passives") or {}).get("variants") or []) if isinstance(v, dict)]
+        steps = [
+            v
+            for v in ((p.get("skills") or {}).get("steps") or [])
+            if isinstance(v, dict) and v.get("skills")
+        ]
+        eq = [
+            v
+            for v in ((p.get("equipment") or {}).get("variants") or [])
+            if isinstance(v, dict) and v.get("items")
+        ]
+        if not pv:
+            continue
+        for k, var in enumerate(pv):
+            lvl = _min_level(var) or (_min_level(p) if k == 0 else 0)
+            pos = k / max(1, len(pv) - 1)
+            one = dict(p)
+            one["passives"] = {**(p.get("passives") or {}), "variants": [var]}
+            if steps:
+                one["skills"] = {
+                    **(p.get("skills") or {}),
+                    "steps": [_pick_by_level(steps, lvl, pos)],
+                }
+            if eq:
+                one["equipment"] = {
+                    **(p.get("equipment") or {}),
+                    "variants": [_pick_by_level(eq, lvl, pos)],
+                }
+            for key in ("activePassiveVariant", "activeSkillStep", "activeEquipmentVariant"):
+                one.pop(key, None)
+            pname, vname = str(p.get("name") or ""), str(var.get("name") or "")
+            if len(profiles) > 1 and pname and vname and vname.lower() != pname.lower():
+                name = f"{pname}・{vname}"
+            else:
+                name = vname or pname or f"階段 {len(out) + 1}"
+            new_data = {**data, "profiles": [one]}
+            payload = {**obj, "data": json.dumps(new_data) if as_text else new_data}
+            out.append((name, lvl, payload))
+    return out
+
+
 def maxroll_stage_xml(planner_id: str) -> tuple[str, list[str]]:
-    """Every stage of a Maxroll planner as one PoB2 XML (a tree + skill set per stage).
-    Returns (xml, stage names)."""
+    """Every stage of a Maxroll planner as one PoB2 XML (a tree + skill set per stage, with
+    the level each stage starts at). Returns (xml, stage names)."""
     from poe2brain.buyer.guide import merge_stage_xmls, parse_build
     from poe2brain.pob.guide_importers import parse_maxroll_planner_payload
 
     url = f"{MAXROLL_PROFILE_API}/{planner_id}"
     text = _get(url, accept="application/json, */*").text
-    names: list[str] = []
     try:
-        obj = json.loads(text)
-        data = obj.get("data")
-        if isinstance(data, str):
-            data = json.loads(data)
-        profiles = (data or {}).get("profiles") or []
-        names = [str((p or {}).get("name") or f"階段 {i}") for i, p in enumerate(profiles, 1)]
-    except (ValueError, AttributeError):
-        names = []
-    if len(names) <= 1:
+        stages = planner_stages(json.loads(text))
+    except (ValueError, TypeError, AttributeError):
+        stages = []
+    if len(stages) <= 1:
         xml = parse_maxroll_planner_payload(text, url=url, planner_id=planner_id)[0]
-        return xml, names
-    stages: list[tuple[str, str]] = []
-    seen: set[tuple[frozenset[int], tuple[str, ...]]] = set()
-    for i, name in enumerate(names, 1):
-        xml = parse_maxroll_planner_payload(
-            text, url=url, planner_id=planner_id, variant_hint=str(i)
-        )[0]
+        return xml, [s[0] for s in stages]
+    kept: list[tuple[str, str]] = []
+    levels: list[int] = []
+    seen: set[frozenset[int]] = set()
+    for name, lvl, payload in stages:
+        try:
+            xml = parse_maxroll_planner_payload(
+                json.dumps(payload), url=url, planner_id=planner_id
+            )[0]
+        except Exception:  # noqa: BLE001 - one odd stage shouldn't sink the guide
+            continue
         b = parse_build(xml)
         nodes = frozenset(b["specs"][0]["nodes"]) if b["specs"] else frozenset()
-        gems = tuple(
-            g["name"] for ss in b["skill_sets"][:1] for grp in ss["groups"] for g in grp["gems"]
-        )
-        if (nodes, gems) in seen:
+        if not nodes or nodes in seen:
             continue
-        seen.add((nodes, gems))
-        stages.append((name, xml))
-    if len(stages) == 1:
-        return stages[0][1], [stages[0][0]]
-    return merge_stage_xmls(stages), [n for n, _ in stages]
+        seen.add(nodes)
+        kept.append((name, xml))
+        levels.append(lvl)
+    if not kept:
+        xml = parse_maxroll_planner_payload(text, url=url, planner_id=planner_id)[0]
+        return xml, []
+    if len(kept) == 1:
+        return kept[0][1], [kept[0][0]]
+    # Stages in level order (profiles normally already are).
+    order = (
+        sorted(range(len(kept)), key=lambda i: (levels[i] or 0, i))
+        if all(levels[1:])
+        else list(range(len(kept)))
+    )
+    kept = [kept[i] for i in order]
+    levels = [levels[i] for i in order]
+    return merge_stage_xmls(kept, levels), [n for n, _ in kept]
