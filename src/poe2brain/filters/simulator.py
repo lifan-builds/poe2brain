@@ -59,7 +59,8 @@ _DEFAULT_CLASS_DIMENSIONS: dict[str, tuple[int, int]] = {
     "Shields": (2, 3),
     "Tower Shields": (2, 4),
     "Crest Shields": (2, 3),
-    "Round Shields": (2, 2),
+    "Targes": (2, 2),
+    "Round Shields": (2, 2),  # soft alias for official 1.0 Targes
     "Quivers": (2, 3),
     "Bows": (2, 4),
     "Crossbows": (2, 4),

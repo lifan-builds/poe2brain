@@ -207,6 +207,7 @@ def get_filter_gamedata_index(db_path: Path | None = None) -> FilterGamedataInde
     target_db = db_path or get_gamedata_db_path()
     meta = _load_filter_metadata_json()
     raw_ic: dict[str, str] = meta["item_classes"]
+    raw_ic_1_0: dict[str, str] = meta.get("patch_1_0_item_classes") or {}
 
     sqlite_to_filter: dict[str, str] = {}
     internal_only: dict[str, str] = {}
@@ -244,6 +245,13 @@ def get_filter_gamedata_index(db_path: Path | None = None) -> FilterGamedataInde
             if name in dormant_bases:
                 continue
             fc = sqlite_to_filter.get(ic_id, "")
+            if not fc and ic_id in raw_ic_1_0:
+                fc = raw_ic_1_0[ic_id].strip()
+                if fc:
+                    sqlite_to_filter[ic_id] = fc
+                    valid_classes.add(fc)
+                    if ic_id != fc:
+                        internal_only[ic_id] = fc
             s = basetype_classes.setdefault(name, set())
             if fc:
                 s.add(fc)

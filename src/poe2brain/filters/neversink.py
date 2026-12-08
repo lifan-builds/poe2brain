@@ -255,20 +255,27 @@ _POE1_CLASS_ALIASES: dict[str, str] = {
     "body armor": "Body Armours",
     "body armors": "Body Armours",
     "tower shield": "Tower Shields",
+    "tower shields": "Tower Shields",
     "crest shield": "Crest Shields",
-    "round shield": "Round Shields",
-    "targe": "Round Shields",
-    "targes": "Round Shields",
+    "crest shields": "Crest Shields",
+    "targe": "Targes",
+    "targes": "Targes",
+    "round shield": "Targes",
+    "round shields": "Targes",
     "trap": "Traps",
     "traptool": "Traps",
 }
 
 _SHIELD_SUBCLASS_FILTER_NAMES: frozenset[str] = frozenset(
-    {"Tower Shields", "Crest Shields", "Round Shields"}
+    {"Tower Shields", "Crest Shields", "Targes"}
 )
 
 _RENAMED_01_BASETYPES: dict[str, str] = {
     "dualstring bow": "Gemini Bow",
+}
+
+_RENAMED_1_0_BASETYPES: dict[str, str] = {
+    "sword spear": "Bladed Spear",
 }
 
 
@@ -300,6 +307,8 @@ def _heal_single_class(
     low = val.strip().lower()
     if not low:
         return None, 'Removed empty Class literal ""'
+    if val in index.valid_filter_classes:
+        return val, None
     if val in index.internal_only_class_ids:
         target = index.internal_only_class_ids[val]
         return target, f'Healed singular/internal Class "{val}" -> "{target}"'
@@ -311,7 +320,7 @@ def _heal_single_class(
             and "Shields" in index.valid_filter_classes
         ):
             return "Shields", f'Mapped 1.0 Shield subclass "{val}" -> "Shields" (pre-1.0 DB)'
-        return target, f'Migrated PoE1 Class "{val}" -> "{target}"'
+        return target, f'Migrated Class alias "{val}" -> "{target}"'
     if low in internal_ci:
         target = internal_ci[low]
         return target, f'Healed singular/internal Class "{val}" -> "{target}"'
@@ -358,6 +367,11 @@ def _heal_single_basetype(
         renamed = _RENAMED_01_BASETYPES[low]
         if renamed in index.basetype_to_classes:
             return renamed, f'Migrated Patch 0.1 BaseType "{val}" -> "{renamed}"'
+
+    if low in _RENAMED_1_0_BASETYPES:
+        renamed = _RENAMED_1_0_BASETYPES[low]
+        if renamed in index.basetype_to_classes:
+            return renamed, f'Migrated Patch 1.0.0 BaseType "{val}" -> "{renamed}"'
 
     if low in live_ci:
         canon = live_ci[low]

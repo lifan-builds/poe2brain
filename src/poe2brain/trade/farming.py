@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH
+from poe2brain.setup.updater import is_effective_patch_at_least
 
 if TYPE_CHECKING:
     from poe2brain.models.builds import BuildStats
@@ -488,6 +489,7 @@ def recommend_farming_strategies(
     force_refresh: bool = False,
 ) -> dict[str, Any]:
     """Rank PoE2 league-start & Atlas farming loops dynamically from live economy & PoB2."""
+    is_1_0 = is_effective_patch_at_least((1, 0, 0), cached_only=True)
     rates = econ.get_reference_rates(league, force_refresh=force_refresh)
     div_ex = max(1.0, float(rates.divine_exalted or 450.0))
 
@@ -718,6 +720,61 @@ def recommend_farming_strategies(
             final_score = round(0.45 * market_score + 0.55 * context_score, 1)
 
         top_item = top_items[0] if top_items else None
+        exec_steps = list(spec.execution_steps)
+        tablet_setup = spec.tablet_setup
+        waystone_plan = spec.waystone_tier_plan
+        if is_1_0:
+            if spec.id == "fortress_atlas_rush":
+                exec_steps = [
+                    (
+                        "Skip slow full-clear mechanics in low tiers; blitz Fortress Icon maps "
+                        "and Atlas quest objectives to allocate the recreated 75-point Core Atlas "
+                        "Tree (old Arbiter fortress auto-complete was removed in 1.0.0)."
+                    ),
+                    exec_steps[1],
+                    (
+                        "Clear League Pinnacle Bosses for 3 Atlas Passive Points each (was 6; "
+                        "Expedition unaffected) and watch the 6 single-try Failable Maps "
+                        "(The Jade Isles, Sacred Reservoir, Derelict Mansion, Sealed Vault, "
+                        "The Patriarch Halls, The Matriarch Halls)."
+                    ),
+                    exec_steps[3],
+                ]
+            elif spec.id == "ritual_wildwood":
+                exec_steps.append(
+                    "PoE2 1.0.0 note: Omen of Chaotic Rarity/Quantity/Monsters/Effectiveness "
+                    "are no longer obtainable from Ritual — focus deferrals on live crafting "
+                    "and endgame Omens."
+                )
+            elif spec.id == "delirium_simulacrum":
+                exec_steps = [
+                    s.replace("Reforging Bench", "Forgemaster's Bench") for s in exec_steps
+                ]
+                exec_steps.append(
+                    "PoE2 1.0.0 note: Simulacrum Splinters now drop live during Delirium "
+                    "encounters rather than waiting until encounter end."
+                )
+            elif spec.id == "boss_rush_vaaltemple":
+                exec_steps = [
+                    exec_steps[0],
+                    (
+                        "Roll Waystone Drop Chance on the Waystone itself to scale Citadel Crisis "
+                        "Fragments and Origin Cradle/Spark — in PoE2 1.0.0, 'increased Waystones "
+                        "found in Area' Tablet modifiers NO LONGER scale Boss Fragments "
+                        "(https://pathofexile2.com/community/post/683)."
+                    ),
+                    exec_steps[2],
+                    (
+                        "PoE2 1.0.0 Abyss note: Amanamu's Void Omens are now chance-based "
+                        "(was 100%) and all Abyssal Omens scale with item quantity at lower base "
+                        "drop rate."
+                    ),
+                ]
+            elif spec.id == "sekhema_trials":
+                exec_steps.append(
+                    "PoE2 1.0.0 warning: Damage dealt to Ward now causes Honour loss in the "
+                    "Trial of the Sekhemas."
+                )
         ranked.append(
             {
                 "id": spec.id,
@@ -731,8 +788,8 @@ def recommend_farming_strategies(
                 "variance": spec.variance,
                 "atlas_master": spec.atlas_master,
                 "atlas_master_nodes": list(spec.atlas_master_nodes),
-                "tablet_setup": spec.tablet_setup,
-                "waystone_tier_plan": spec.waystone_tier_plan,
+                "tablet_setup": tablet_setup,
+                "waystone_tier_plan": waystone_plan,
                 "iir_guidance": spec.iir_guidance,
                 "creator_archetype": spec.creator_archetype,
                 "market_categories": list(spec.market_categories),
@@ -756,7 +813,7 @@ def recommend_farming_strategies(
                 "top_payout_divine": top_item["divine"] if top_item else None,
                 "fit_reasons": fit_reasons,
                 "build_warnings": build_warnings,
-                "execution_steps": list(spec.execution_steps),
+                "execution_steps": exec_steps,
                 "recommended_commands": list(spec.recommended_commands),
             }
         )
@@ -768,6 +825,40 @@ def recommend_farming_strategies(
     for idx, row in enumerate(ranked, start=1):
         row["rank"] = idx
 
+    global_rules = [
+        (
+            "Player IIR sweet spot is ~100–125% (steep diminishing returns past 150%, "
+            "multiplicative with Area Rarity); Day 1 prioritizes clear speed & Atlas points."
+        ),
+        (
+            "Waystone mod count dictates map revives: "
+            "0 mods = 5 revives, 2 mods = 4, 4 mods = 2, 6 mods = 0 revives."
+        ),
+        (
+            "In PoE2, Precursor Tablets plug directly into the Map Device "
+            "(not Lost Towers); Ritual Tablets scale Wildwood Wisps on Sacred Blooms."
+        ),
+    ]
+    if is_1_0:
+        global_rules.extend(
+            [
+                (
+                    "PoE2 1.0.0 Endgame: Core Atlas Tree is 75 points (old Arbiter auto-complete "
+                    "removed); League Pinnacle Bosses award 3 Atlas points (was 6; Expedition "
+                    "unaffected); 6 Failable Maps cannot be retried on death (The Jade Isles, "
+                    "Sacred Reservoir, Derelict Mansion, Sealed Vault, The Patriarch Halls, "
+                    "The Matriarch Halls)."
+                ),
+                (
+                    "PoE2 1.0.0 Tablet & League rules: Crisis Fragments and Origin Cradle/Spark "
+                    "scale ONLY with Waystone Drop Chance on Waystones (NOT Tablet Waystone mods); "
+                    "Amanamu's Void Omens are chance-based; Ritual Chaotic Omens were removed; "
+                    "hideout 3-to-1 bench is the Forgemaster's Bench "
+                    "(https://pathofexile2.com/community/post/683)."
+                ),
+            ]
+        )
+
     return {
         "patch": POE2_PATCH,
         "league": league,
@@ -777,18 +868,5 @@ def recommend_farming_strategies(
         "budget_exalted": round(budget_exalted, 2) if budget_exalted is not None else None,
         "build_profile": build_profile,
         "strategies": ranked,
-        "global_rules": [
-            (
-                "Player IIR sweet spot is ~100–125% (steep diminishing returns past 150%, "
-                "multiplicative with Area Rarity); Day 1 prioritizes clear speed & Atlas points."
-            ),
-            (
-                "Waystone mod count dictates map revives: "
-                "0 mods = 5 revives, 2 mods = 4, 4 mods = 2, 6 mods = 0 revives."
-            ),
-            (
-                "In PoE2, Precursor Tablets plug directly into the Map Device "
-                "(not Lost Towers); Ritual Tablets scale Wildwood Wisps on Sacred Blooms."
-            ),
-        ],
+        "global_rules": global_rules,
     }

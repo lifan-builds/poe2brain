@@ -500,7 +500,11 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
     "caster_weapon": RegexPresetSpec(
         name="caster_weapon",
         domain="item",
-        description="Wands/Staves/Foci with +Level of Spell Skills and Spell Damage or Cast Speed.",
+        description=(
+            "Wands/Staves/Foci with +Level of Spell Skills and Spell Damage or Cast Speed "
+            "(PoE2 1.0.0: +Spell Skill Level moves to Prefixes with lowered caps: Staff +4/+5, "
+            "Wand +3/+4, Focus +1; Spell/Type % inc Prefixes convert to % More)."
+        ),
         item_classes=("Wands", "Staves", "Foci"),
         must_match=("to level of all",),
         any_match=("increased spell damage", "increased cast speed", "gain.*as extra"),
@@ -723,8 +727,8 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         domain="jewel",
         description=(
             "Crit Jewels: Critical Hit Chance AND Critical Damage Bonus "
-            "(preliminary PoE2 1.0 note: Jewel Crit Chance mods are expected to be removed; "
-            "use Crit Damage Bonus / other stats once 1.0 pools sync)."
+            "(PoE2 1.0.0: Jewel Critical Hit Chance modifiers are removed; target Critical Damage "
+            "Bonus / Ailment Effect from Crits once 1.0.0 mod pools are live)."
         ),
         must_match=("critical hit chance", "critical damage bonus"),
     ),
@@ -733,7 +737,8 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         domain="jewel",
         description=(
             "ES Caster Sapphire/Diamond Jewels: Maximum Energy Shield AND Spell/Cast/Crit "
-            "(preliminary PoE2 1.0 note: Jewel Crit Chance is expected to be removed in 1.0)."
+            "(PoE2 1.0.0: Jewel Critical Hit Chance is removed; focus on ES, Cast Speed, "
+            "Spell Damage, and Critical Damage Bonus)."
         ),
         must_match=("maximum energy shield",),
         any_match=("spell damage", "cast speed", "critical hit chance", "critical damage bonus"),
@@ -1294,10 +1299,10 @@ ITEM_CLASS_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     "tower shield": ("Tower Shields", ("Shields_str",)),
     "crest shields": ("Crest Shields", ("Shields_str_int",)),
     "crest shield": ("Crest Shields", ("Shields_str_int",)),
-    "round shields": ("Round Shields", ("Shields_str_dex",)),
-    "round shield": ("Round Shields", ("Shields_str_dex",)),
-    "targes": ("Round Shields", ("Shields_str_dex",)),
-    "targe": ("Round Shields", ("Shields_str_dex",)),
+    "targes": ("Targes", ("Shields_str_dex",)),
+    "targe": ("Targes", ("Shields_str_dex",)),
+    "round shields": ("Targes", ("Shields_str_dex",)),
+    "round shield": ("Targes", ("Shields_str_dex",)),
     "bucklers": ("Bucklers", ("Bucklers",)),
     "buckler": ("Bucklers", ("Bucklers",)),
     "jewels": (
@@ -1467,7 +1472,7 @@ ITEM_CLASS_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     "盾牌": ("Shields", ("Shields_str", "Shields_str_dex", "Shields_str_int")),
     "塔盾": ("Tower Shields", ("Shields_str",)),
     "纹章盾": ("Crest Shields", ("Shields_str_int",)),
-    "圆盾": ("Round Shields", ("Shields_str_dex",)),
+    "圆盾": ("Targes", ("Shields_str_dex",)),
     "轻盾": ("Bucklers", ("Bucklers",)),
     "珠宝": (
         "Jewels",

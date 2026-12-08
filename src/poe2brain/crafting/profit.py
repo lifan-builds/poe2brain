@@ -10,7 +10,7 @@ from typing import Any
 
 from poe2brain.config import DEFAULT_LEAGUE
 from poe2brain.crafting._linalg import native_simulate_recipe_stages
-from poe2brain.crafting.mechanics import OmenEffect, OperatorKind
+from poe2brain.crafting.mechanics import OmenEffect, OperatorKind, is_1_0_patch_active
 from poe2brain.crafting.planner import (
     CraftingPlanner,
     PriceBook,
@@ -282,6 +282,8 @@ class CraftProfitScanner:
         list[str],  # warnings
     ]:
         warnings: list[str] = []
+        if recipe.patch_1_0_warning and is_1_0_patch_active():
+            warnings.append(recipe.patch_1_0_warning)
         base_entry: BaseItemEntry = self.engine.resolve_base(recipe.base_type)
 
         # Caller-supplied shorthand recipe with `target_mods` and no explicit `stages`
@@ -1266,19 +1268,25 @@ class CraftProfitScanner:
         )
 
         evals: list[CraftProfitEvaluation] = []
+        skip_stale_default = recipes is None and is_1_0_patch_active()
         for idx_r, rec in enumerate(candidate_recipes):
-            ev = self.evaluate_recipe(
-                rec,
-                league=league,
-                currency_prices_ex=prices_map,
-                divine_rate_ex=div_ex,
-                live_trade=live_trade,
-                max_trade_queries=max_trade_queries,
-                trade_delay_seconds=trade_delay_seconds,
-                n_sims=n_sims,
-                seed=seed + idx_r,
-                include_planner_diagnostic=include_planner_diagnostic,
-            )
+            try:
+                ev = self.evaluate_recipe(
+                    rec,
+                    league=league,
+                    currency_prices_ex=prices_map,
+                    divine_rate_ex=div_ex,
+                    live_trade=live_trade,
+                    max_trade_queries=max_trade_queries,
+                    trade_delay_seconds=trade_delay_seconds,
+                    n_sims=n_sims,
+                    seed=seed + idx_r,
+                    include_planner_diagnostic=include_planner_diagnostic,
+                )
+            except ValueError:
+                if skip_stale_default:
+                    continue
+                raise
             if budget_tier is not None and budget_tier not in (
                 ev.budget_tier,
                 ev.effective_budget_tier,

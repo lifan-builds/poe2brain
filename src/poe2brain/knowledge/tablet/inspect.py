@@ -273,7 +273,7 @@ def _score_and_evaluate_clipboard(
         else:
             action_hints.append(
                 "Reforge as a fresh Rare with an Orb of Alchemy (wipes Magic mods in Patch 0.5+), "
-                "3-to-1 at the Reforging Bench, or spend on low-investment Atlas pathing maps."
+                "3-to-1 at the Forgemaster's Bench, or spend on low-investment Atlas pathing maps."
             )
     else:
         if open_p > 0 or open_s > 0:
@@ -284,7 +284,7 @@ def _score_and_evaluate_clipboard(
         elif verdict == "reroll":
             action_hints.append(
                 "Full 2P+2S Rare with weak rolls — swap 1 random mod with a Chaos Orb, 3-to-1 "
-                "at the Reforging Bench, or spend on low-investment Atlas pathing maps."
+                "at the Forgemaster's Bench, or spend on low-investment Atlas pathing maps."
             )
         else:
             action_hints.append(
@@ -397,7 +397,14 @@ def inspect_tablet(
         notes.append(
             "Irradiated adds +1 Area/Monster Level (pushing T15/T16 maps to ilvl 81/82 bases) "
             f"and has the tightest suffix pool ({len(rec.suffixes)} suffixes -> "
-            f"{round(100.0 / max(1, len(rec.suffixes)), 2)}% per suffix roll)."
+            f"{round(100.0 / max(1, len(rec.suffixes)), 2)}% per suffix roll). "
+            "PoE2 1.0.0: Tablet 'increased Waystones found in Area' no longer scales Crisis "
+            "Fragments, Origin Cradle, or Origin Spark (only Waystone mods apply)."
+        )
+    elif slug == "Overseer_Tablet":
+        notes.append(
+            "PoE2 1.0.0: Tablet Waystone Quantity modifiers no longer scale Crisis/Origin Boss "
+            "Fragments (only Waystone mods apply); 6 endgame maps permanently fail on death."
         )
 
     return TabletInspectReport(

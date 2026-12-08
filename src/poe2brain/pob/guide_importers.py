@@ -120,11 +120,15 @@ _FALLBACK_ASCENDANCY_TO_CLASS: dict[str, tuple[str, str]] = {
     "martialartist": ("Monk", "Martial Artist"),
     "shaman": ("Druid", "Shaman"),
     "oracle": ("Druid", "Oracle"),
-    "spiritwalker": ("Druid", "Spirit Walker"),
+    "spiritwalker": ("Huntress", "Spirit Walker"),
     "knight": ("Duelist", "Knight"),
+    "theknight": ("Duelist", "Knight"),
     "masteratarms": ("Duelist", "Master-at-Arms"),
+    "themasteratarms": ("Duelist", "Master-at-Arms"),
     "assassin": ("Shadow", "Assassin"),
+    "theassassin": ("Shadow", "Assassin"),
     "infiltrator": ("Shadow", "Infiltrator"),
+    "theinfiltrator": ("Shadow", "Infiltrator"),
 }
 _FALLBACK_CLASSES: dict[str, str] = {
     "warrior": "Warrior",

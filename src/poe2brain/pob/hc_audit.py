@@ -53,6 +53,19 @@ def _find_brass_dome(items: Sequence[Mapping[str, Any]] | None) -> Mapping[str, 
     return None
 
 
+def _find_pragmatism(items: Sequence[Mapping[str, Any]] | None) -> Mapping[str, Any] | None:
+    for it in items or ():
+        if not isinstance(it, Mapping):
+            continue
+        name = it.get("name") or ""
+        title = it.get("title") or ""
+        raw_low = str(it.get("raw") or "").lower()
+        combined = f"{name} {title}".lower()
+        if "pragmatism" in combined or "charms cannot be used" in raw_low:
+            return it
+    return None
+
+
 def _evaluate_hc_rip_risks(
     sust_stats: BuildStats,
     *,
@@ -65,9 +78,21 @@ def _evaluate_hc_rip_risks(
     vaal_limb_audit: VaalLimbAudit | None = None,
     live_patch: str | None = None,
     loaded_tree_version: str | None = None,
+    patch_overlay: str = "off",
     lang: str | None = None,
 ) -> tuple[list[HcRipRisk], bool, list[str]]:
     """Evaluate PoE2 Pinnacle Boss & Hardcore one-shot / sustain hazards."""
+    from poe2brain.pob.audit import (
+        _OFFICIAL_1_0_SOURCE_NOTE_EN,
+        _OFFICIAL_1_0_SOURCE_NOTE_ZH,
+        is_pob2_1_0_calc_drift_active,
+    )
+
+    is_1_0_drift = is_pob2_1_0_calc_drift_active(
+        live_patch=live_patch,
+        loaded_tree_version=loaded_tree_version,
+    )
+    overlay_active = str(patch_overlay or "off").strip().lower() == "1.0"
     raw = raw_pob_stats or {}
     risks: list[HcRipRisk] = []
     zh = is_zh_language(lang)
@@ -128,14 +153,17 @@ def _evaluate_hc_rip_risks(
                 )
             )
 
-    if overcap_target > 0:
+    eff_overcap_target = (
+        max(overcap_target, 30) if (is_1_0_drift and overcap_target == 15) else overcap_target
+    )
+    if eff_overcap_target > 0:
         thin_overcaps: list[tuple[str, float]] = []
         for res_name, (_value, missing) in _elemental_resistances(sust_stats).items():
             ov_key = f"{res_name}ResistOverCap"
             if missing > 0 or res_name in unknown_resists or ov_key not in raw:
                 continue
             ov_val = max(0.0, float(raw.get(ov_key) or 0.0))
-            if ov_val < float(overcap_target):
+            if ov_val < float(eff_overcap_target):
                 thin_overcaps.append((res_name, ov_val))
         if thin_overcaps:
             thin_overcaps.sort(key=lambda pair: pair[1])
@@ -144,28 +172,29 @@ def _evaluate_hc_rip_risks(
             zh_list = "、".join(
                 f"{_ZH_ELEM_NAMES.get(nm, nm)} +{val:g}%" for nm, val in thin_overcaps
             )
+            exp_pct = 30 if is_1_0_drift else 20
             risks.append(
                 HcRipRisk(
                     risk_id="thin_resist_overcap",
                     severity="medium",
                     title=_loc(
-                        f"Thin Elemental Resist Overcap (< +{overcap_target}%: {en_list})",
-                        f"元素抗性溢出余量不足（低于 +{overcap_target}%：{zh_list}）",
+                        f"Thin Elemental Resist Overcap (< +{eff_overcap_target}%: {en_list})",
+                        f"元素抗性溢出余量不足（低于 +{eff_overcap_target}%：{zh_list}）",
                     ),
                     summary=_loc(
                         f"Capped elemental resistance overcap ({en_list}) is below the "
-                        f"+{overcap_target}% target; Elemental Exposure (-20%) or curse "
+                        f"+{eff_overcap_target}% target; Elemental Exposure (-{exp_pct}%) or curse "
                         "penetration will uncap these resistances in combat.",
-                        f"当前元素抗性溢出余量（{zh_list}）低于 +{overcap_target}% 安全缓冲，"
-                        "遭遇元素曝露（-20%）或诅咒减抗时会在实战中掉出满抗。",
+                        f"当前元素抗性溢出余量（{zh_list}）低于 +{eff_overcap_target}% 安全缓冲，"
+                        f"遭遇元素曝露（-{exp_pct}%）或诅咒减抗时会在实战中掉出满抗。",
                     ),
                     metric_value=round(min_ov, 1),
-                    threshold_value=float(overcap_target),
+                    threshold_value=float(eff_overcap_target),
                     mitigation=_loc(
                         f"Add resistance suffixes, runes, or catalysts to reach at least "
-                        f"+{overcap_target}% overcap on all elemental resistances.",
+                        f"+{eff_overcap_target}% overcap on all elemental resistances.",
                         "通过装备后缀、符文或催化剂将三元素抗性溢出"
-                        f"补足至至少 +{overcap_target}%。",
+                        f"补足至至少 +{eff_overcap_target}%。",
                     ),
                 )
             )
@@ -185,6 +214,9 @@ def _evaluate_hc_rip_risks(
             if penalty > 0.0
             else f"（当前上限 {obs_cap:g}%）"
         )
+        bd_range_en = "-10% to -5%" if is_1_0_drift else "-5% to -1%"
+        bd_range_zh = "-10% 至 -5%" if is_1_0_drift else "-5% 至 -1%"
+        bd_best_roll = "-5%" if is_1_0_drift else "-1%"
         risks.append(
             HcRipRisk(
                 risk_id="brass_dome_max_res_cap",
@@ -194,20 +226,21 @@ def _evaluate_hc_rip_risks(
                     f"黄铜穹顶最大抗性上限说明{penalty_zh}",
                 ),
                 summary=_loc(
-                    f"The Brass Dome rolls -5% to -1% to all Maximum Elemental Resistances "
+                    f"The Brass Dome rolls {bd_range_en} to all Maximum Elemental Resistances "
                     f"(lowering this build's elemental cap to {obs_cap:g}%) in exchange for "
                     "'Take no Extra Damage from Critical Hits' — resistances at "
                     f"{obs_cap:g}% are capped, not missing resistance.",
-                    f"传奇胸甲「黄铜穹顶」自带 -5% 至 -1% 全最大元素抗性（当前元素抗性上限为 "
+                    f"传奇胸甲「黄铜穹顶」自带 {bd_range_zh} 全最大元素抗性（当前元素抗性上限为 "
                     f"{obs_cap:g}%），用于换取「不承受暴击的额外伤害」——抗性停在 {obs_cap:g}% "
                     "属于上限封顶，而非未堆满基础抗性。",
                 ),
                 metric_value=round(obs_cap, 1),
                 threshold_value=75.0,
                 mitigation=_loc(
-                    "Upgrade to a -1% roll Brass Dome or add +% Maximum Elemental Resistance "
-                    "on tree/jewels if you want 75%+ max res.",
-                    "若需恢复 75%+ 上限，可换用 -1% 数值的黄铜穹顶或在天赋/珠宝补充最大元素抗性。",
+                    f"Upgrade to a {bd_best_roll} roll Brass Dome or add +% Maximum Elemental "
+                    "Resistance on tree/jewels if you want 75%+ max res.",
+                    f"若需恢复 75%+ 上限，可换用 {bd_best_roll} 数值的黄铜穹顶"
+                    "或在天赋/珠宝补充最大元素抗性。",
                 ),
             )
         )
@@ -334,6 +367,7 @@ def _evaluate_hc_rip_risks(
             )
         )
 
+    pragmatism = _find_pragmatism(items) if is_1_0_drift else None
     if (
         not has_ci
         and sust_stats.energy_shield >= 400.0
@@ -352,12 +386,16 @@ def _evaluate_hc_rip_risks(
         )
         charm_status = []
         charm_status_zh = []
-        if not has_bleed_charm:
-            charm_status.append("no Staunching Charm")
-            charm_status_zh.append("缺少止血护符")
-        if not has_poison_charm:
-            charm_status.append("no Antidote Charm")
-            charm_status_zh.append("缺少解毒护符")
+        if pragmatism is not None:
+            charm_status.append("Pragmatism disables active Charm triggers in 1.0")
+            charm_status_zh.append("1.0 实用主义胸甲禁用主动护符触发")
+        else:
+            if not has_bleed_charm:
+                charm_status.append("no Staunching Charm")
+                charm_status_zh.append("缺少止血护符")
+            if not has_poison_charm:
+                charm_status.append("no Antidote Charm")
+                charm_status_zh.append("缺少解毒护符")
         charm_note = f" ({', '.join(charm_status)})" if charm_status else " (Belt Charms present)"
         charm_note_zh = (
             f"（{'、'.join(charm_status_zh)}）" if charm_status_zh else "（已装备腰带护符）"
@@ -636,16 +674,7 @@ def _evaluate_hc_rip_risks(
             )
         )
 
-    from poe2brain.pob.audit import (
-        _PRELIM_1_0_SOURCE_NOTE_EN,
-        _PRELIM_1_0_SOURCE_NOTE_ZH,
-        is_pob2_1_0_calc_drift_active,
-    )
-
-    if is_pob2_1_0_calc_drift_active(
-        live_patch=live_patch,
-        loaded_tree_version=loaded_tree_version,
-    ):
+    if is_1_0_drift:
         if not has_ci and sust_stats.life_unreserved > 0.0:
             cb_cap = round(max(0.0, sust_stats.life) * 0.50, 1)
             cb_sev: Literal["high", "medium"] = (
@@ -658,9 +687,9 @@ def _evaluate_hc_rip_risks(
                     risk_id="corrupted_blood_1_0_burst_doubler",
                     severity=cb_sev,
                     title=_loc(
-                        f"1.0 Preliminary: Corrupted Blood 2x Stored Burst Risk "
+                        f"1.0: Corrupted Blood 2x Stored Burst Risk "
                         f"(Cap {cb_cap:,.0f} CB / 50% Max Life)",
-                        f"1.0 早期前瞻：腐化之血双倍爆发风险"
+                        f"1.0：腐化之血双倍爆发风险"
                         f"（上限 {cb_cap:,.0f} / 50% 最大生命）",
                     ),
                     summary=_loc(
@@ -669,11 +698,11 @@ def _evaluate_hc_rip_risks(
                         f"(hits or DoT ticks) consumes equal CB to DOUBLE that Life loss "
                         f"(excess above stored CB is not doubled; PoB2 0.5.5 does not model "
                         f"this 2x burst). Overflowing Life Recovery cleanses stored CB. "
-                        f"[{_PRELIM_1_0_SOURCE_NOTE_EN}]",
+                        f"[{_OFFICIAL_1_0_SOURCE_NOTE_EN}]",
                         f"1.0 将腐化之血重做为最高储存 {cb_cap:,.0f}（50% 最大生命）的"
                         "固定储存减益：后续非施加来源的生命损失（击中或持续伤害跳字）会消耗等量"
                         "腐化之血使掉血翻倍（超出储存量部分不翻倍；PoB2 0.5.5 未建模）。"
-                        f"溢出的生命回复可安全清除腐化之血。{_PRELIM_1_0_SOURCE_NOTE_ZH}",
+                        f"溢出的生命回复可安全清除腐化之血。{_OFFICIAL_1_0_SOURCE_NOTE_ZH}",
                     ),
                     metric_value=round(sust_stats.life_regen, 1),
                     threshold_value=30.0,
@@ -685,32 +714,148 @@ def _evaluate_hc_rip_risks(
                     ),
                 )
             )
-        if len(charms) <= 3:
+        if any(ks.strip().lower() == "pain attunement" for ks in sust_stats.keystones) and (
+            brass_dome is None
+        ):
+            risks.append(
+                HcRipRisk(
+                    risk_id="pain_attunement_1_0_enemy_crit_bonus",
+                    severity="high",
+                    title=_loc(
+                        "1.0 Pain Attunement: Enemies Deal +50% More Critical Damage Bonus",
+                        "1.0 苦痛灵曲高危：敌人对你造成 +50% 总增暴击伤害加成",
+                    ),
+                    summary=_loc(
+                        "1.0 reworks Pain Attunement to grant '20% more Damage for 8s when Hit "
+                        "on Low Life' at the cost of 'Hits against you have 50% more Critical "
+                        "Damage Bonus' — severe HC one-shot hazard without Crit immunity. "
+                        f"[{_OFFICIAL_1_0_SOURCE_NOTE_EN}]",
+                        "1.0 重做苦痛灵曲：濒血受击后 8 秒总增 20% 伤害，代价是敌人对你的击中拥有 "
+                        "50% 总增暴击伤害加成——在专家模式若无免疫暴击额外伤害极易暴毙。"
+                        f"{_OFFICIAL_1_0_SOURCE_NOTE_ZH}",
+                    ),
+                    metric_value=50.0,
+                    threshold_value=0.0,
+                    mitigation=_loc(
+                        "Equip The Brass Dome or stack 'reduced Extra Damage taken from Critical "
+                        "Hits', or unallocate Pain Attunement in Hardcore.",
+                        "穿戴黄铜穹顶或堆叠降低承受暴击额外伤害，或在专家模式洗掉苦痛灵曲。",
+                    ),
+                )
+            )
+        if pragmatism is not None:
+            risks.append(
+                HcRipRisk(
+                    risk_id="pragmatism_1_0_passive_charms",
+                    severity="medium",
+                    title=_loc(
+                        f"1.0 Pragmatism Passive Charms ({len(charms)}/6 — Cannot Trigger)",
+                        f"1.0 实用主义胸甲常驻护符模式（已装配 {len(charms)}/6 槽，无法主动触发）",
+                    ),
+                    summary=_loc(
+                        "1.0 reworks Pragmatism (+17% Chaos Res, +1–3 Charm Slots): equipped "
+                        "Charms CANNOT be used/triggered actively and instead grant passive "
+                        "Wildwood Empowerment bonuses — do not rely on Staunching/Thawing/Antidote "
+                        "Charms for reactive ailment cleansing. "
+                        f"[{_OFFICIAL_1_0_SOURCE_NOTE_EN}]",
+                        "1.0 重做实用主义胸甲（+17% 混抗、+1–3 护符槽）：装备的护符无法主动触发，"
+                        "改为提供常驻林地赋能增益——不可再依赖护符被动解流血/解冻/解毒。"
+                        f"{_OFFICIAL_1_0_SOURCE_NOTE_ZH}",
+                    ),
+                    metric_value=float(len(charms)),
+                    threshold_value=6.0,
+                    mitigation=_loc(
+                        "Fill all available Charm slots (up to 6) for Wildwood Empowerment value "
+                        "and solve Bleed/Freeze/Poison via flasks, tree, or CI.",
+                        "尽量填满全部护符槽（上限 6 槽）吃满林地赋能，"
+                        "并改用药剂/天赋/CI 解决流血冰冻中毒。",
+                    ),
+                )
+            )
+        elif len(charms) <= 3:
+            overlay_charm_en = (
+                " (Lua patch_1_0_overlay lifts PoB2's Charm cap to 6.)"
+                if overlay_active
+                else " (PoB2 0.5.5 caps at 3 without patch_1_0_overlay.)"
+            )
+            overlay_charm_zh = (
+                "（Lua patch_1_0_overlay 已将 PoB2 护符上限提升至 6 槽。）"
+                if overlay_active
+                else "（未启用 patch_1_0_overlay 时 PoB2 0.5.5 仍按 3 槽封顶。）"
+            )
             risks.append(
                 HcRipRisk(
                     risk_id="charm_slots_1_0_capacity",
                     severity="info",
                     title=_loc(
-                        f"1.0 Preliminary: {len(charms)}/6 Charm Slots Equipped "
-                        "(Belt +1–2 Implicit / Liberation Rune)",
-                        f"1.0 早期前瞻：已装配 {len(charms)}/6 护符槽"
+                        f"1.0: {len(charms)}/6 Charm Slots Equipped "
+                        "(Belt +1–2 Implicit / Rune of Liberation)",
+                        f"1.0：已装配 {len(charms)}/6 护符槽"
                         "（腰带基底 +1–2 / 解放符文）",
                     ),
                     summary=_loc(
-                        "1.0 raises max Charm Slots from 3 -> 6 (PoB2 0.5.5 caps at 3), BUT "
-                        "Belt implicits drop +1–3 -> +1–2 Charm Slots and Liberation Rune "
-                        "requires a Weapon socket for +1 Charm Slot. "
-                        f"[{_PRELIM_1_0_SOURCE_NOTE_EN}]",
-                        "1.0 护符上限由 3 提升至 6 槽（PoB2 0.5.5 仍按 3 槽封顶），但腰带基底"
-                        "由 +1–3 降至 +1–2 槽，解放符文需占用武器孔提供 +1 护符槽。"
-                        f"{_PRELIM_1_0_SOURCE_NOTE_ZH}",
+                        f"1.0 raises max Charm Slots from 3 -> 6{overlay_charm_en} Belt "
+                        "implicits drop +1–3 -> +1–2 Charm Slots and Rune of Liberation "
+                        "(renamed from Rune of Acrobatics) requires a Weapon socket for +1 Charm "
+                        f"Slot. [{_OFFICIAL_1_0_SOURCE_NOTE_EN}]",
+                        f"1.0 护符上限由 3 提升至 6 槽{overlay_charm_zh}"
+                        "但腰带基底由 +1–3 降至 +1–2 槽，"
+                        "解放符文（Rune of Liberation）需占用武器孔提供 +1 护符槽。"
+                        f"{_OFFICIAL_1_0_SOURCE_NOTE_ZH}",
                     ),
                     metric_value=float(len(charms)),
                     threshold_value=6.0,
                     mitigation=_loc(
                         "Budget defensive Charms (Staunching, Antidote, Thawing) across Belt "
-                        "affixes, passives, or Weapon Liberation Rune sockets for 1.0 HC.",
+                        "affixes, passives, or Weapon Rune of Liberation sockets for 1.0 HC.",
                         "在 1.0 专家模式下综合腰带词缀、天赋与武器解放符文规划止血/解毒/解冻护符。",
+                    ),
+                )
+            )
+        ward_val = float(raw.get("Ward") or 0.0)
+        has_sorcery_ward = (
+            any("sorcery ward" in n.lower() for n in sust_stats.ascendancy_notables)
+            or any("sorcery ward" in s.lower() for s in sust_stats.active_skills)
+        )
+        has_olroth = any(
+            isinstance(it, Mapping)
+            and "olroth's resolve" in f"{it.get('name') or ''} {it.get('title') or ''}".lower()
+            for it in (items or ())
+        )
+        if ward_val > 0.0 or has_sorcery_ward or has_olroth:
+            sw_note_en = (
+                " Witch Hunter Sorcery Ward cap is also slashed 32,000 -> 5,000 (-84%)."
+                if has_sorcery_ward
+                else ""
+            )
+            sw_note_zh = (
+                " 猎巫人法术结界上限亦由 32,000 砍至 5,000（-84%）。"
+                if has_sorcery_ward
+                else ""
+            )
+            risks.append(
+                HcRipRisk(
+                    risk_id="sekhemas_ward_honour_1_0",
+                    severity="high" if has_sorcery_ward else "medium",
+                    title=_loc(
+                        "1.0 Sekhemas Rule: Damage to Ward Now Causes Honour Loss",
+                        "1.0 丝克玛试炼改动：结界/护卫承伤现在也会扣除荣誉",
+                    ),
+                    summary=_loc(
+                        "In 1.0, damage dealt to Ward (including Sorcery Ward and Runic Ward) "
+                        f"now causes Honour loss in Trial of the Sekhemas.{sw_note_en} "
+                        f"[{_OFFICIAL_1_0_SOURCE_NOTE_EN}]",
+                        "1.0 起，在丝克玛试炼中施加于结界/符文护卫（Ward）的伤害"
+                        "也会造成荣誉值损失，"
+                        f"不再能用结界无伤吃技能。{sw_note_zh}{_OFFICIAL_1_0_SOURCE_NOTE_ZH}",
+                    ),
+                    metric_value=round(ward_val, 1),
+                    threshold_value=5000.0 if has_sorcery_ward else 0.0,
+                    mitigation=_loc(
+                        "Do not face-tank Zarokh or gauntlet traps with Ward/Sorcery Ward in "
+                        "1.0 Sekhemas — stack Honour Resistance (75%) and dodge hits.",
+                        "1.0 丝克玛试炼切勿依赖结界硬吃陷阱与扎罗克技能，"
+                        "务必堆满 75% 荣誉抗性并主动躲避。",
                     ),
                 )
             )
@@ -723,9 +868,14 @@ def _evaluate_hc_rip_risks(
 
 _MOBILITY_SKILL_TOKENS: tuple[str, ...] = (
     "blink",
+    "sand blink",
     "leap slam",
     "shield charge",
     "whirling slash",
+    "whirling blades",
+    "rending dash",
+    "engage",
+    "shadow assault",
     "disengage",
     "escape shot",
     "rhoa mount",

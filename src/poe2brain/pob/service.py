@@ -513,6 +513,7 @@ class BuildService:
             else:
                 text = raw_str
 
+        self._sync_bridge_patch_overlay(slot=slot)
         stripped = text.strip()
         params: dict[str, Any] = {"slot": slot}
         if skill_group is not None:
@@ -570,7 +571,29 @@ class BuildService:
             f"Unsupported export format {fmt!r} (expected 'code', 'xml', or 'ggg_json')"
         )
 
+    def set_patch_overlay(
+        self,
+        mode: Literal["off", "1.0", "auto"] | bool,
+        *,
+        slot: str = "main",
+        force_refresh: bool = False,
+    ) -> dict[str, Any]:
+        """Set PoB2 Lua patch overlay mode ('off', '1.0', or 'auto')."""
+        if hasattr(self.bridge, "set_patch_overlay"):
+            return self.bridge.set_patch_overlay(mode, slot=slot, force_refresh=force_refresh)
+        return dict(
+            self.bridge.call(
+                "set_patch_overlay",
+                {"slot": slot, "mode": mode, "forceRefresh": force_refresh},
+            )
+        )
+
+    def _sync_bridge_patch_overlay(self, *, slot: str = "main") -> None:
+        if hasattr(self.bridge, "sync_patch_overlay"):
+            self.bridge.sync_patch_overlay(slot=slot)
+
     def get_stats(self, slot: str = "main") -> BuildStats:
+        self._sync_bridge_patch_overlay(slot=slot)
         summary = self.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": False})
         return _to_build_stats(
             summary.get("stats") or {},
@@ -587,6 +610,7 @@ class BuildService:
         *,
         include_item_raw: bool = False,
     ) -> dict[str, Any]:
+        self._sync_bridge_patch_overlay(slot=slot)
         raw = self.bridge.call(
             "get_build_summary",
             {"slot": slot, "includeItemRaw": include_item_raw},
@@ -602,6 +626,7 @@ class BuildService:
         return {
             "slot": raw.get("slot", slot),
             "rev": raw.get("rev", 1),
+            "patch_overlay": raw.get("patchOverlay", "off"),
             "character": raw.get("character") or {},
             "stats": typed_stats,
             "raw_pob_stats": raw.get("stats") or {},
@@ -823,6 +848,7 @@ class BuildService:
         overcap_target: int = 15,
         lang: str | None = None,
     ) -> DewateredAudit:
+        self._sync_bridge_patch_overlay(slot=slot)
         if (
             not apply_dewater
             and keep is None

@@ -91,6 +91,7 @@ _TAG_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
             r"(?:flammability|ignite|freeze|shock|chill|electrocute|poison|bleed|pin)|"
             r"damage\s+can\s+(?:ignite|shock|freeze|pin)|"
             r"apply\s+an\s+additional\s+(?:shock|ignite|curse)|"
+            r"necrotic\s+poison|inflicts?\s+decay|opening\s+blows|"
             r"projectile\s+damage\s+builds\s+pin)",
             re.I,
         ),
@@ -154,7 +155,7 @@ _TAG_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
             r"damage.*taken\s+as\s+(?:fire|cold|lightning|chaos)|"
             r"block\s+chance|less\s+damage\s+taken|take\s+\d+%\s+less\s+damage|"
             r"cannot\s+change\s+while\s+you\s+have\s+energy\s+shield|"
-            r"extra\s+damage\s+from\s+critical\s+hits|deflection|sorcery\s+ward|"
+            r"extra\s+damage\s+from\s+critical\s+hits|deflection|sorcery\s+ward|nightguard|"
             r"energy\s+shield\s+recharge|overflow.*(?:life|energy\s+shield)|"
             r"taken\s+from\s+mana\s+before\s+life|prevented.*over\s+\d+\s+seconds|"
             r"added\s+to\s+armour|more\s+maximum\s+life|more\s+armour)",
@@ -167,10 +168,10 @@ _TAG_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
         "friction_tax",
         re.compile(
             r"(?:-\d+%\s+to\s+(?:all\s+)?elemental\s+resistances|"
-            r"\d+%\s+less\s+(?:armour|evasion|spirit|maximum\s+mana|maximum\s+life|"
+            r"\d+%\s+(?:less|reduced)\s+(?:armour|evasion|spirit|maximum\s+mana|maximum\s+life|"
             r"movement\s+speed|poison\s+duration)|"
-            r"you\s+have\s+no\s+spirit|normal\s+body\s+armour|"
-            r"lose.*when\s+hit|cannot\s+gain\s+spirit\s+from)",
+            r"you\s+have\s+no\s+spirit|charms?\s+cannot\s+be\s+used|normal\s+body\s+armour|"
+            r"lose.*when\s+hit|cannot\s+gain\s+(?:spirit|power\s+charges)\s+(?:from|while))",
             re.I,
         ),
         "Hard mechanical constraint or friction tax — check whether it restricts Day-0/SSF "

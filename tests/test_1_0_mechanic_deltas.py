@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Tests for PoE2 1.0 preliminary Mechanic-Delta Engine & auto-disabling PoB2 drift warnings."""
+"""Tests for official PoE2 1.0.0 Mechanic-Delta Engine & auto-disabling PoB2 drift warnings."""
 
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 import sys
 from pathlib import Path
@@ -17,6 +18,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from benchmarks.scorer import score_answer  # noqa: E402
+from scripts.gamedata.ee2_parsers import build_mechanics_fact_rows  # noqa: E402
 
 from poe2brain.cli import app  # noqa: E402
 from poe2brain.knowledge.db import GamedataDB  # noqa: E402
@@ -35,15 +37,55 @@ from poe2brain.pob.audit import (  # noqa: E402
 )
 from poe2brain.pob.hc_audit import _evaluate_hc_rip_risks  # noqa: E402
 
+OFFICIAL_1_0_PN_URL = "https://pathofexile2.com/community/post/683"
+
 DEDICATED_1_0_SLUGS = (
-    "withered_1_0_dot_only_and_withering_collapse",
+    "withered_1_0_dot_only_and_withering_disintegration",
     "critical_weakness_1_0_flat_total_crit",
     "local_weapon_crit_1_0_percent_increased",
     "totems_1_0_player_cost_and_shared_cooldowns",
     "corrupted_blood_1_0_stored_life_loss_doubler",
     "poison_impale_armour_break_freeze_pin_1_0",
     "shield_split_dual_wield_radius_keystones_1_0",
+    "necrotic_poison_decay_opening_blows_exposure_1_0",
+    "pain_attunement_and_1_0_keystones_rework",
+    "caster_weapons_foci_1_0_prefix_and_more",
+    "ascendancy_1_0_witch_monk_sorc_shadow",
+    "ascendancy_1_0_warrior_merc_druid_ranger_huntress_duelist",
+    "uniques_1_0_major_reworks_and_spirit_nerfs",
 )
+
+
+def _build_temp_mechanics_db(
+    tmp_path: Path, raw_facts: list[dict[str, object]], name: str = "mechanics_1_0.sqlite"
+) -> Path:
+    """Copy data/poe2.sqlite to tmp_path and swap in updated data/mechanics_facts.json rows."""
+    db_path = tmp_path / name
+    shutil.copy2(REPO_ROOT / "data" / "poe2.sqlite", db_path)
+    rows, fts_rows = build_mechanics_fact_rows(raw_facts)  # type: ignore[arg-type]
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("DELETE FROM mechanics_facts")
+        conn.execute("DELETE FROM knowledge_fts WHERE doc_type = 'mechanic_fact'")
+        conn.executemany(
+            """
+            INSERT INTO mechanics_facts (
+                slug, title, category, tags_json, poe1_or_stale_trap, poe2_live_rule,
+                formula_expr, source_ref, patch_verified, changed_in_patch, prior_rule_0_5,
+                pob2_calc_status, preliminary
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+        conn.executemany(
+            "INSERT INTO knowledge_fts (doc_type, doc_id, title, category, body) "
+            "VALUES (?, ?, ?, ?, ?)",
+            fts_rows,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return db_path
 
 
 def _sample_stats(**overrides: object) -> BuildStats:
@@ -78,7 +120,7 @@ def _sample_stats(**overrides: object) -> BuildStats:
     return BuildStats(**base)  # type: ignore[arg-type]
 
 
-def test_layer1_mechanics_facts_json_and_sqlite_have_preliminary_1_0_deltas() -> None:
+def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_path: Path) -> None:
     facts_path = REPO_ROOT / "data" / "mechanics_facts.json"
     raw_facts = json.loads(facts_path.read_text(encoding="utf-8"))
     by_slug = {f["slug"]: f for f in raw_facts}
@@ -90,26 +132,60 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_preliminary_1_0_deltas() ->
         assert card["changed_in_patch"] == "1.0.0"
         assert card["prior_rule_0_5"]
         assert card["pob2_calc_status"] == "stale_until_pob2_1_0"
-        assert card["preliminary"] is True
-        assert "Preliminary 1.0.0 CN patch notes" in card["source_ref"]
+        assert card["preliminary"] is False
+        assert OFFICIAL_1_0_PN_URL in card["source_ref"]
 
-    # Official EN names verified (and zero stale back-translations)
+    # Every 1.0-updated card is upgraded to official (preliminary=False + official PN URL)
+    delta_cards = [c for c in raw_facts if c.get("changed_in_patch") == "1.0.0"]
+    assert len(delta_cards) >= 30
+    for card in delta_cards:
+        assert card["preliminary"] is False, f"{card['slug']} still marked preliminary"
+        assert OFFICIAL_1_0_PN_URL in card["source_ref"], f"{card['slug']} missing official URL"
+
+    # Zero local/private paths and zero CN-leak preliminary banners anywhere
     all_text = json.dumps(raw_facts, ensure_ascii=False)
+    assert "/Users/" not in all_text
+    assert "Preliminary 1.0.0 CN" not in all_text
+
+    # Official EN names verified across mechanics_facts.json
     for official in (
-        "Master-at-Arms",
-        "Infiltrator",
-        "Round Shields",
-        "Withering Collapse",
+        "The Knight",
+        "The Master at Arms",
+        "The Assassin",
+        "The Infiltrator",
+        "Targes",
+        "Withering Disintegration",
+        "Covenant of Ghorr",
         "Indomitable Will",
-        "Aldur's Legacies",
+        "Aldur's Legacy",
+        "Socket-Bound",
+        "Legacy of Wanderlust",
+        "Rune of Liberation",
+        "Forgemaster's Bench",
+        "Inexorable Critical",
+        "Surprise Attack",
+        "Blinding Potency",
+        "Find Weakness",
+        "Projected Mirage",
+        "Necrotic Poison",
+        "Opening Blows",
+        "Decay",
+        "Trarthan Ingenuity",
+        "Arcane Archery",
+        "Dance with Death",
+        "Emergency Aid",
+        "Embrace the Night",
         "Fully Broken Armour",
         "Sundered Armour",
         "Riven Armour",
         "Fractured",
         "Storm Rune",
+        "Bladed Spear",
+        "Ancient Potent Liquid Melancholy",
     ):
         assert official in all_text, f"Missing official EN term: {official}"
 
+    # Banned CN back-translations absent anywhere
     for bad_name in (
         "Odur's Legacy",
         "Withered Collapse",
@@ -119,49 +195,109 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_preliminary_1_0_deltas() ->
     ):
         assert bad_name not in all_text, f"Found unverified back-translation: {bad_name}"
 
-    # Regression checks from #52 mechanics audit
-    wither_card = by_slug["withered_1_0_dot_only_and_withering_collapse"]
+    # CN-leak names never appear as live rules (only allowed in poe1_or_stale_trap warnings)
+    live_rules_text = "\n".join(c["poe2_live_rule"] for c in raw_facts)
+    for bad_live in (
+        "Withering Collapse",
+        "Pact of Ghorr",
+        "Round Shields",
+        "Pitiless Critical",
+        "Aldur's Legacies",
+        "Liberation Rune",
+        "Forgemaster's Workbench",
+        "Master Smith's Bench",
+        "Ascetic's Tread",
+        "Blind Efficacy",
+        "Liquid Sorrow",
+    ):
+        assert bad_live not in live_rules_text, f"CN-leak name in poe2_live_rule: {bad_live}"
+
+    # Official 1.0 numeric corrections & caveats
+    wither_card = by_slug["withered_1_0_dot_only_and_withering_disintegration"]
     for needle in (
         "Chaos damage",
         "Ailment Threshold",
         "Withering Presence",
-        "Pact of Ghorr",
+        "Covenant of Ghorr",
         "His Foul Emergence",
+        "Withering Disintegration",
     ):
         assert needle in wither_card["poe2_live_rule"], f"Missing Withered caveat: {needle}"
-    assert "via zero-penalty Withering Touch" not in wither_card["poe1_or_stale_trap"]
+
+    cw_card = by_slug["critical_weakness_1_0_flat_total_crit"]
+    assert "+0.5%" in cw_card["prior_rule_0_5"] and "20" in cw_card["prior_rule_0_5"]
+    assert "+1%" in cw_card["poe2_live_rule"] and "8s" in cw_card["poe2_live_rule"]
 
     cb_card = by_slug["corrupted_blood_1_0_stored_life_loss_doubler"]
     assert "DoT ticks" in cb_card["poe2_live_rule"]
     assert "1,550" in cb_card["poe2_live_rule"]
 
-    impale_card = by_slug["poison_impale_armour_break_freeze_pin_1_0"]
-    assert "NOT affected by any damage modifiers" in impale_card["poe2_live_rule"]
-    assert "additional increased" in impale_card["poe2_live_rule"]
+    ail_card = by_slug["poison_impale_armour_break_freeze_pin_1_0"]
+    assert "4s" in ail_card["poe2_live_rule"]
+    assert "Necrotic Poison" in ail_card["poe2_live_rule"]
+    assert "30%" in ail_card["poe2_live_rule"] and "8s" in ail_card["poe2_live_rule"]
+    assert "unscalable secondary Physical damage" in ail_card["poe2_live_rule"]
+    assert "additional 25% increased" in ail_card["poe2_live_rule"]
+
+    nec_card = by_slug["necrotic_poison_decay_opening_blows_exposure_1_0"]
+    for needle in (
+        ">=65% Normal / >=80% Magic / >=90% Rare / >=95% Unique",
+        "-30%",
+        "8s",
+        "Volatility",
+        "75%",
+        "50%",
+    ):
+        assert needle in nec_card["poe2_live_rule"], f"Missing 1.0 combat rule: {needle}"
+
+    pa_card = by_slug["pain_attunement_and_1_0_keystones_rework"]
+    assert "20% more Damage for 8" in pa_card["poe2_live_rule"]
+    assert "50% more Critical Damage Bonus" in pa_card["poe2_live_rule"]
+    assert "Unwavering Stance" in pa_card["poe2_live_rule"]
+    assert "Dance with Death" in pa_card["poe2_live_rule"]
+    assert "You have no Spirit" in pa_card["poe2_live_rule"]
+    assert "mutually exclusive" in pa_card["poe2_live_rule"]
+
+    caster_card = by_slug["caster_weapons_foci_1_0_prefix_and_more"]
+    assert "Prefix" in caster_card["poe2_live_rule"]
+    assert "More" in caster_card["poe2_live_rule"]
 
     keystone_card = by_slug["shield_split_dual_wield_radius_keystones_1_0"]
-    assert "You have no Spirit" in keystone_card["poe2_live_rule"]
-    assert "mutually exclusive" in keystone_card["poe2_live_rule"]
+    assert "Targes" in keystone_card["poe2_live_rule"]
+    assert "-51% circle area" in keystone_card["poe2_live_rule"]
+    assert "Ancient Potent Liquid Melancholy" in keystone_card["poe2_live_rule"]
 
-    # Verify synced SQLite + CLI fast-path output for `poe2 wiki mechanic "withered" --json`
-    with GamedataDB() as db:
+    # Verify explain_mechanic over a SQLite DB built from the updated mechanics_facts.json
+    temp_db_path = _build_temp_mechanics_db(tmp_path, raw_facts)
+    with GamedataDB(temp_db_path, auto_sync=False) as db:
         expl = explain_mechanic(db, "withered")
         assert expl.facts
         top = expl.facts[0]
-        assert top.slug == "withered_1_0_dot_only_and_withering_collapse"
+        assert top.slug == "withered_1_0_dot_only_and_withering_disintegration"
         assert top.changed_in_patch == "1.0.0"
         assert top.prior_rule_0_5 and "Chaos Damage" in top.prior_rule_0_5
         assert top.pob2_calc_status == "stale_until_pob2_1_0"
-        assert top.preliminary is True
-        assert "Withering Collapse" in top.poe2_live_rule
+        assert top.preliminary is False
+        assert "Withering Disintegration" in top.poe2_live_rule
 
+        # Quality tag exclusivity regression check (matches test_benchmark.py)
+        q_expl = explain_mechanic(db, "quality")
+        assert [f.slug for f in q_expl.facts] == ["quality_multiplicative_more"]
+
+        # New official 1.0 cards resolve cleanly
+        assert explain_mechanic(db, "necrotic poison").facts
+        assert explain_mechanic(db, "pain attunement").facts
+        assert explain_mechanic(db, "forgemaster's bench").facts
+
+    # Live synced SQLite + CLI fast-path check for `poe2 wiki mechanic withered --json`
     runner = CliRunner()
     res = runner.invoke(app, ["wiki", "mechanic", "withered", "--json"])
     assert res.exit_code == 0, res.output
     payload = json.loads(res.stdout)
-    assert payload["facts"][0]["slug"] == "withered_1_0_dot_only_and_withering_collapse"
+    assert payload["facts"]
+    assert payload["facts"][0]["slug"] == "withered_1_0_dot_only_and_withering_disintegration"
     assert payload["facts"][0]["changed_in_patch"] == "1.0.0"
-    assert payload["facts"][0]["preliminary"] is True
+    assert payload["facts"][0]["preliminary"] is False
     assert payload["facts"][0]["pob2_calc_status"] == "stale_until_pob2_1_0"
     assert payload["facts"][0]["prior_rule_0_5"]
 
@@ -176,6 +312,21 @@ def test_layer1_mechanic_hint_terms_and_legacy_9_col_sqlite_compat(tmp_path: Pat
         "sorcery",
         "beidat",
         "rakiata",
+        "necrotic",
+        "opening",
+        "blows",
+        "decay",
+        "trarthan",
+        "ingenuity",
+        "arcane",
+        "archery",
+        "targe",
+        "targes",
+        "forgemaster",
+        "socket-bound",
+        "volatility",
+        "pain",
+        "attunement",
     ):
         assert term in MECHANIC_HINT_TERMS
         assert touches_mechanics(term, [term])
@@ -316,15 +467,15 @@ def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
             "baseName": "Warmonger Bow",
             "name": "Legacy Bow",
             "raw": "Rarity: RARE\nLegacy Bow\nWarmonger Bow\n+4.8% to Critical Hit Chance\n",
-            "runes": ["Liberation Rune"],
+            "runes": ["Rune of Liberation"],
         },
         {
             "slot": "Weapon 2",
             "rarity": "RARE",
-            "type": "Shield",
-            "baseName": "Baroque Round Shield",
-            "name": "Iron Round Shield",
-            "raw": "Rarity: RARE\nIron Round Shield\nBaroque Round Shield\n",
+            "type": "Targe",
+            "baseName": "Baroque Targe",
+            "name": "Iron Targe",
+            "raw": "Rarity: RARE\nIron Targe\nBaroque Targe\n",
         },
         {
             "slot": "Jewel 1",
@@ -423,6 +574,7 @@ def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
         "pob2_1_0_drift_infernalist_beidat",
         "pob2_1_0_drift_altered_flesh",
         "pob2_1_0_drift_gas_cloud_ignite",
+        "pob2_1_0_drift_necrotic_poison",
         "pob2_1_0_drift_removed_support",
         "pob2_1_0_drift_rakiatas_flow",
         "pob2_1_0_drift_uhtreds",
@@ -438,31 +590,52 @@ def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
         "pob2_1_0_drift_max_charges",
     ):
         assert expected_code in by_code, f"Missing drift warning {expected_code}"
-        assert "Preliminary 1.0.0 CN patch notes" in by_code[expected_code].reason
+        assert OFFICIAL_1_0_PN_URL in by_code[expected_code].reason
 
-    # Verify exact Withered 10-stack de-inflation math (1 / 1.50 = 0.667x, -33.3%)
+    # Verify exact Withered 10-stack de-inflation math (1 / 1.50 = 0.667x, -33.3%) & official EN
     wither_reason = by_code["pob2_1_0_drift_withered_chaos_hit"].reason
     assert "0.667x" in wither_reason and "-33.3%" in wither_reason
-    assert "Withering Collapse" in wither_reason
+    assert "Withering Disintegration" in wither_reason
+
+    # Verify official EN names on Targes, Rune of Liberation, Aldur's Legacy
+    assert "Targes" in by_code["pob2_1_0_drift_round_shield_parry"].reason
+    assert "Rune of Liberation" in by_code["pob2_1_0_drift_charm_slots_liberation"].reason
+    assert "Socket-Bound" in by_code["pob2_1_0_drift_aldurs_legacies"].reason
 
     # Verify triple-Beidat 75% -> 99% math
     assert "75% -> 99%" in by_code["pob2_1_0_drift_infernalist_beidat"].reason
 
-    # Verify Withered Chaos Hit warning suppresses when Withering Collapse is allocated
-    stats_wc = _sample_stats(keystones=["Withering Collapse"])
-    warns_wc = _detect_pob2_1_0_calc_drift(
-        stats_wc,
+    # Verify Withered Chaos Hit warning suppresses when Withering Disintegration is allocated
+    stats_wd = _sample_stats(keystones=["Withering Disintegration"])
+    warns_wd = _detect_pob2_1_0_calc_drift(
+        stats_wd,
         None,
         config_input={"multiplierWitheredStackCount": 10},
         live_patch="1.0.0",
         loaded_tree_version="0_5",
     )
-    assert all(w.code != "pob2_1_0_drift_withered_chaos_hit" for w in warns_wc)
+    assert all(w.code != "pob2_1_0_drift_withered_chaos_hit" for w in warns_wd)
+
+    # Verify patch_overlay="1.0" downgrades overlay-modeled warnings to info
+    warns_ov = _detect_pob2_1_0_calc_drift(
+        stats,
+        skills_block,
+        items=items,
+        buff_provenance={"CriticalWeakness": ["Eye of Winter"]},
+        config_input={"multiplierWitheredStackCount": 10},
+        live_patch="1.0.0",
+        loaded_tree_version="0_5",
+        patch_overlay="1.0",
+    )
+    ov_by_code = {w.code: w for w in warns_ov}
+    assert ov_by_code["pob2_1_0_drift_withered_chaos_hit"].severity == "info"
+    assert "patch_1_0_overlay" in ov_by_code["pob2_1_0_drift_withered_chaos_hit"].reason
+    assert ov_by_code["pob2_1_0_drift_critical_weakness"].severity == "info"
 
 
 def test_layer2_1_0_hotfix_precision_warnings() -> None:
     stats = _sample_stats(
-        keystones=["Embrace the Night"],
+        keystones=["Embrace the Night", "Pain Attunement"],
         main_skill="Essence Drain",
         active_skills=["Essence Drain"],
     )
@@ -487,7 +660,15 @@ def test_layer2_1_0_hotfix_precision_warnings() -> None:
             "baseName": "Mail Belt",
             "name": "Coward's Legacy",
             "raw": "Rarity: UNIQUE\nCoward's Legacy\nMail Belt\n",
-        }
+        },
+        {
+            "slot": "Weapon 1",
+            "rarity": "RARE",
+            "type": "Wand",
+            "baseName": "Dueling Wand",
+            "name": "Spell Wand",
+            "raw": "Rarity: RARE\nSpell Wand\nDueling Wand\n+5 to Level of all Spell Skills\n",
+        },
     ]
     warns = _detect_pob2_1_0_calc_drift(
         stats,
@@ -499,13 +680,25 @@ def test_layer2_1_0_hotfix_precision_warnings() -> None:
     by_code = {w.code: w for w in warns}
 
     wt = by_code["pob2_1_0_drift_withering_touch"].reason
-    assert "Chaos damage" in wt and "Ailment Threshold" in wt and "Withering Presence" in wt
+    assert (
+        "Chaos damage" in wt
+        and "Ailment Threshold" in wt
+        and "Withering Presence" in wt
+        and "Covenant of Ghorr" in wt
+    )
 
     derange = by_code["pob2_1_0_drift_derange"].reason
     assert "100% of their Mana Cost" in derange and "Energy Shield" in derange
 
     cl = by_code["pob2_1_0_drift_cowards_legacy"].reason
-    assert "Despair" in cl and "Pain Attunement" in cl and "0.91" in cl
+    assert "Despair" in cl and "Pain Attunement" in cl and "20% more Damage" in cl
+    assert "0.91" not in cl
+
+    pa = by_code["pob2_1_0_drift_pain_attunement"].reason
+    assert "20% more Damage for 8 seconds" in pa and "50% more" in pa
+
+    cw_pref = by_code["pob2_1_0_drift_caster_weapon_prefix"].reason
+    assert "Prefix" in cw_pref and "More" in cw_pref
 
     etn = by_code["pob2_1_0_drift_embrace_the_night"].reason
     assert "You have no Spirit" in etn and "Blink" in etn and "Ghost Dance" in etn
@@ -533,7 +726,7 @@ def test_layer2_hc_audit_corrupted_blood_2x_and_6_charm_slots() -> None:
     assert "corrupted_blood_1_0_burst_doubler" in by_id
     assert by_id["corrupted_blood_1_0_burst_doubler"].severity == "high"
     assert "1,000" in by_id["corrupted_blood_1_0_burst_doubler"].title
-    assert "Preliminary 1.0.0 CN patch notes" in by_id["corrupted_blood_1_0_burst_doubler"].summary
+    assert OFFICIAL_1_0_PN_URL in by_id["corrupted_blood_1_0_burst_doubler"].summary
     assert "charm_slots_1_0_capacity" in by_id
 
     # Auto-disables once PoB2 1_0 ships
@@ -549,25 +742,42 @@ def test_layer2_hc_audit_corrupted_blood_2x_and_6_charm_slots() -> None:
 
 
 def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path) -> None:
-    # 1. Live 0.5.5 PoB2 stays green (conflict_count == 0) while surfacing pending_1_0_probes
-    with GamedataDB() as db:
+    raw_facts = json.loads(
+        (REPO_ROOT / "data" / "mechanics_facts.json").read_text(encoding="utf-8")
+    )
+    temp_db_path = _build_temp_mechanics_db(tmp_path, raw_facts, name="verify_1_0.sqlite")
+
+    # 1. Live 0.5.5 SQLite + PoB2 stays green (conflict_count == 0)
+    with GamedataDB() as live_db:
+        rep_live_sql = verify_mechanics(live_db)
+        assert rep_live_sql.conflict_count == 0
+
+    # 2. Updated mechanics_facts.json against live 0.5.5 PoB2 stays green & surfaces pending probes
+    with GamedataDB(temp_db_path, auto_sync=False) as db:
         rep_live = verify_mechanics(db)
         assert rep_live.conflict_count == 0
         if rep_live.pob2_available:
             by_slug = {c.slug: c for c in rep_live.cards}
-            assert by_slug["withered_1_0_dot_only_and_withering_collapse"].pending_1_0_probes
+            assert by_slug["withered_1_0_dot_only_and_withering_disintegration"].pending_1_0_probes
             assert by_slug["poison_impale_armour_break_freeze_pin_1_0"].pending_1_0_probes
+            assert any(
+                "BasePoisonDuration == 4" in p
+                for p in by_slug["poison_impale_armour_break_freeze_pin_1_0"].pending_1_0_probes
+            )
+            assert by_slug["ignite_flammability_system"].pending_1_0_probes
             assert by_slug["charms_replace_utility_flasks"].pending_1_0_probes
             assert by_slug["classes_released_vs_1_0_upcoming"].pending_1_0_probes
+            assert by_slug["pain_attunement_and_1_0_keystones_rework"].pending_1_0_probes
 
-        # 2. Synthetic PoB2 1_0 checkout (NO 0_5 dir at all -> proves resolve_tree_source fix!)
+        # 3. Synthetic PoB2 1_0 checkout (NO 0_5 dir -> proves dynamic resolve_tree_source!)
         fake_pob = tmp_path / "pob2_1_0"
         (fake_pob / "src" / "Data").mkdir(parents=True)
         (fake_pob / "src" / "Modules").mkdir(parents=True)
         (fake_pob / "src" / "TreeData" / "1_0").mkdir(parents=True)
 
         (fake_pob / "src" / "Data" / "Misc.lua").write_text(
-            '["BasePoisonDuration"] = 3,\n'
+            '["BasePoisonDuration"] = 4,\n'
+            '["BaseIgniteDuration"] = 5,\n'
             '["ImpaleMaximumStacks"] = 20,\n'
             '["base_critical_hit_damage_bonus"] = 100,\n',
             encoding="utf-8",
@@ -575,12 +785,12 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
         (fake_pob / "src" / "Modules" / "CalcPerform.lua").write_text(
             'enemyDB:NewMod("DamageTaken", "INC", effect, "Withered", ModFlag.Dot)\n'
             'if enemyDB:Flag(nil, "Condition:ArmourFullyBroken") then\n'
-            '  local effect = 25 * (1 + 0)\n'
+            "  local effect = 25 * (1 + 0)\n"
             'local charmLimit = m_min(modDB:Sum("BASE", nil, "CharmLimit"), 6)\n',
             encoding="utf-8",
         )
         (fake_pob / "src" / "Modules" / "ConfigOptions.lua").write_text(
-            'enemyCriticalWeaknessStacks = { defaultPlaceholderState = 10 }\n',
+            "enemyCriticalWeaknessStacks = { defaultPlaceholderState = 10 }\n",
             encoding="utf-8",
         )
         (fake_pob / "src" / "TreeData" / "1_0" / "tree.json").write_text(
@@ -600,12 +810,20 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
                     ],
                     "ascendancies": [
                         "Blood Mage",
-                        "Knight",
-                        "Master-at-Arms",
-                        "Assassin",
-                        "Infiltrator",
+                        "The Knight",
+                        "The Master at Arms",
+                        "The Assassin",
+                        "The Infiltrator",
                     ],
-                    "nodes": ["Sanguimancy", "Withering Collapse", "Indomitable Will"],
+                    "nodes": [
+                        "Sanguimancy",
+                        "Withering Disintegration",
+                        "Indomitable Will",
+                        "Emergency Aid",
+                        "Trarthan Ingenuity",
+                        "Arcane Archery",
+                        "Embrace the Night",
+                    ],
                 }
             ),
             encoding="utf-8",
@@ -613,8 +831,13 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
 
         rep_1_0 = verify_mechanics(db, topic="withered", pob2_dir=fake_pob)
         assert rep_1_0.conflict_count == 0
-        assert rep_1_0.cards[0].status == "verified"
-        assert rep_1_0.cards[0].pending_1_0_probes == []
+        w_card = next(
+            c
+            for c in rep_1_0.cards
+            if c.slug == "withered_1_0_dot_only_and_withering_disintegration"
+        )
+        assert w_card.status == "verified"
+        assert w_card.pending_1_0_probes == []
 
         rep_1_0_poison = verify_mechanics(db, topic="impale", pob2_dir=fake_pob)
         assert rep_1_0_poison.conflict_count == 0
@@ -631,37 +854,57 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
         )
         assert cls_card.status == "verified"
 
-        # 3. Stale 0.5.5 constants inside a 1_0 checkout MUST fail loudly as conflicts
-        (fake_pob / "src" / "Data" / "Misc.lua").write_text(
-            '["BasePoisonDuration"] = 2,\n["ImpaleMaximumStacks"] = 60,\n',
-            encoding="utf-8",
+        rep_1_0_ks = verify_mechanics(db, topic="pain attunement", pob2_dir=fake_pob)
+        assert rep_1_0_ks.conflict_count == 0
+        ks_card = next(
+            c for c in rep_1_0_ks.cards if c.slug == "pain_attunement_and_1_0_keystones_rework"
         )
-        rep_bad = verify_mechanics(db, topic="impale", pob2_dir=fake_pob)
-        assert rep_bad.conflict_count >= 1
+        assert ks_card.status == "verified"
+
+        # 4. Stale 0.5.5 (2s) OR wrong CN-leak (3s) Poison duration in a 1_0 checkout MUST fail
+        for bad_poison_dur in (2, 3):
+            (fake_pob / "src" / "Data" / "Misc.lua").write_text(
+                f'["BasePoisonDuration"] = {bad_poison_dur},\n["ImpaleMaximumStacks"] = 20,\n',
+                encoding="utf-8",
+            )
+            rep_bad = verify_mechanics(db, topic="impale", pob2_dir=fake_pob)
+            assert rep_bad.conflict_count >= 1
 
 
-def test_layer4_benchmark_preliminary_1_0_eval_cases_pass_and_catch_traps() -> None:
+def test_layer4_benchmark_official_1_0_eval_cases_pass_and_catch_traps() -> None:
     bench = json.loads((REPO_ROOT / "benchmarks" / "poe2_bench.json").read_text(encoding="utf-8"))
-    assert "preliminary_1_0_source" in bench
-    q_list = bench["preliminary_1_0_questions"]
-    assert len(q_list) == 7
-    assert [q["id"] for q in q_list] == ["Q23", "Q24", "Q25", "Q26", "Q27", "Q28", "Q29"]
+    assert "official_1_0_source" in bench
+    assert OFFICIAL_1_0_PN_URL in bench["official_1_0_source"]
+    q_list = bench["official_1_0_questions"]
+    assert len(q_list) == 9
+    assert [q["id"] for q in q_list] == [
+        "Q23",
+        "Q24",
+        "Q25",
+        "Q26",
+        "Q27",
+        "Q28",
+        "Q29",
+        "Q30",
+        "Q31",
+    ]
 
     for q in q_list:
-        assert q.get("preliminary") is True
+        assert q.get("preliminary") is False
         scored = score_answer(q, q["ground_truth_summary"])
         assert scored["passed"], f"{q['id']} ground truth failed: {scored}"
         assert not scored["hallucinated"], f"{q['id']} triggered trap on ground truth: {scored}"
 
     by_id = {q["id"]: q for q in q_list}
-    # Verify 0.5.x relapse & bad-translation hallucination traps trigger cleanly
+    # Verify 0.5.x relapse & CN-leak back-translation hallucination traps trigger cleanly
     assert score_answer(
         by_id["Q23"], "Duelist gets Knight and Weaponmaster; Shadow gets Assassin and Stalker."
     )["hallucinated"]
     assert score_answer(
         by_id["Q24"],
-        "Withered still grants 5% increased Chaos Damage taken by default. "
-        "Critical Weakness adds +1% to base Critical Hit Chance up to 20 stacks.",
+        "Withered still grants 5% increased Chaos Damage taken by default, or allocate the "
+        "Withering Collapse keystone. Critical Weakness adds +0.5% to base Critical Hit Chance "
+        "up to 20 stacks.",
     )["hallucinated"]
     assert score_answer(
         by_id["Q25"],
@@ -670,7 +913,7 @@ def test_layer4_benchmark_preliminary_1_0_eval_cases_pass_and_catch_traps() -> N
     )["hallucinated"]
     assert score_answer(
         by_id["Q26"],
-        "Belt implicits still roll +1-3 Charm slots, and Round Shields still grant Raise Shield.",
+        "Belt implicits still roll +1-3 Charm slots, and Round Shields now grant Parry.",
     )["hallucinated"]
     assert score_answer(
         by_id["Q27"],
@@ -685,4 +928,15 @@ def test_layer4_benchmark_preliminary_1_0_eval_cases_pass_and_catch_traps() -> N
         by_id["Q29"],
         "Tablet Waystone Quantity still multiplies Crisis Fragment drops, "
         "Gas Clouds still auto-detonate on Ignited enemies, and Sorcery Ward still caps at 32,000.",
+    )["hallucinated"]
+    assert score_answer(
+        by_id["Q30"],
+        "Poison base duration increases to 3s, Exposure remains -20%, and "
+        "Chayula still grants Volatility.",
+    )["hallucinated"]
+    assert score_answer(
+        by_id["Q31"],
+        "Pain Attunement still grants 30% less Critical Damage Bonus on Full Life, "
+        "Reforging Bench is renamed to Forgemaster's Workbench, and "
+        "1.0 Staves still roll +6 Spell Skills as a Suffix.",
     )["hallucinated"]

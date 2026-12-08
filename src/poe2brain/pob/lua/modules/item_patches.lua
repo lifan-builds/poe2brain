@@ -114,6 +114,10 @@ return function(ctx)
 			if not data.itemMods.Runes[name] then
 				return true, runes
 			end
+			if ctx.isPatch10OverlayActive and ctx.isPatch10OverlayActive(ctx.build)
+				and ctx.is10SocketBoundRune and ctx.is10SocketBoundRune(name) then
+				return true, runes
+			end
 		end
 
 		local assignment, effects = {}, {}
@@ -520,6 +524,9 @@ return function(ctx)
 		local slotName = ctx.normalizeSlotName(params, "slot")
 		local entry = ctx.ensureSlot(slotName, true)
 		local build = ctx.build
+		if ctx.isPatch10OverlayActive and ctx.isPatch10OverlayActive(build) and ctx.ensureOverlayCharmSlots then
+			ctx.ensureOverlayCharmSlots(build.itemsTab)
+		end
 		local item = new("Item"):Item(params.itemText)
 		if not item or not item.base then
 			error("Unrecognized PoE2 item base or malformed item text", 0)

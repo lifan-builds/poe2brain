@@ -12,7 +12,12 @@ from pathlib import Path
 from typing import Any
 
 from poe2brain.config import get_gamedata_db_path
-from poe2brain.crafting.mechanics import LEVER_ALIASES
+from poe2brain.crafting.mechanics import (
+    LEVER_ALIASES,
+    OFFICIAL_1_0_PATCH_NOTES_URL,
+    is_1_0_patch_active,
+    local_gamedata_is_pre_1_0,
+)
 from poe2brain.models.common import AffixSide
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
 
@@ -28,8 +33,8 @@ POB_CLASS_TO_SLUG_PREFIX: dict[str, str] = {
     "Shield": "Shields",
     "Tower Shield": "Shields_str",
     "Crest Shield": "Shields_str_int",
-    "Round Shield": "Shields_str_dex",
     "Targe": "Shields_str_dex",
+    "Round Shield": "Shields_str_dex",  # soft alias for official 1.0 Targes
     "Buckler": "Bucklers",
     "Focus": "Foci",
     "Belt": "Belts",
@@ -105,12 +110,68 @@ _WEAPON_FALLBACK_SLUGS: frozenset[str] = frozenset(
 )
 
 
+_BASE_NAME_RENAMES_1_0: dict[str, str] = {
+    "bladed spear": "Sword Spear",
+    "sword spear": "Bladed Spear",
+}
+
+
+def collect_1_0_crafting_pool_warnings(
+    base: BaseItemEntry,
+    specs: Sequence[TargetSpec],
+) -> list[str]:
+    """Emit official PoE2 1.0.0 mod-pool drift warnings when simulating 1.0 on pre-1.0 SQLite."""
+    if not (is_1_0_patch_active() and local_gamedata_is_pre_1_0()):
+        return []
+    slug = base.poe2db_slug
+    out: list[str] = []
+    texts = [
+        f"{sp.label} {' '.join(e.stat_text for e in sp.matching_entries[:2])}".lower()
+        for sp in specs
+    ]
+
+    if slug == "Quivers" and any(
+        any(el in txt for el in ("fire damage", "cold damage", "lightning damage"))
+        and "to attacks" in txt
+        for txt in texts
+    ):
+        out.append(
+            "PoE2 1.0.0 mod-pool change: Quivers no longer roll Added Fire, Cold, or Lightning "
+            "Damage to Attacks prefixes (only Physical flat damage remains; "
+            f"{OFFICIAL_1_0_PATCH_NOTES_URL})."
+        )
+
+    if slug in ("Wands", "Staves", "Foci") and any(
+        "level of" in txt and "spell" in txt for txt in texts
+    ):
+        out.append(
+            "PoE2 1.0.0 mod-pool change: +Level of Spell Skills on Staves, Wands, and Foci moved "
+            "from Suffix to Prefix and was lowered (Staff up to +4 all / +5 specific, Wand +3/+4, "
+            f"Focus +1; % increased Spell/Type Damage prefixes became % More Damage; "
+            f"{OFFICIAL_1_0_PATCH_NOTES_URL})."
+        )
+
+    if slug.startswith("Gloves") and any("critical damage bonus" in txt for txt in texts):
+        out.append(
+            "PoE2 1.0.0 mod-pool change: Critical Damage Bonus was removed from Gloves and "
+            f"replaced by Critical Hit Chance ({OFFICIAL_1_0_PATCH_NOTES_URL})."
+        )
+
+    if slug in ("Ruby", "Emerald", "Sapphire", "Diamond") or slug.startswith("Time-Lost_"):
+        if any("critical hit chance" in txt for txt in texts):
+            out.append(
+                "PoE2 1.0.0 mod-pool change: Critical Hit Chance was removed from Jewels "
+                f"(generic Critical Damage Bonus remains; {OFFICIAL_1_0_PATCH_NOTES_URL})."
+            )
+    return out
+
+
 def base_matches_target_class(base: BaseItemEntry, target_class: str) -> bool:
     """Return True when `base` belongs to a SQLite `crafting_levers.target_classes_json` class."""
     if base.item_class == target_class:
         return True
     if target_class == "Weapon":
-        if base.item_class == "TrapTool":
+        if base.item_class in ("Trap", "TrapTool"):
             return False
         if base.id.startswith("Metadata/Items/Weapons/"):
             return True
@@ -597,6 +658,18 @@ class PoolCatalog:
             """,
             (clean,),
         ).fetchone()
+
+        # 1b. Cross-patch base rename alias (e.g. 1.0 Bladed Spear <-> 0.5.5 Sword Spear)
+        if row is None and cache_key in _BASE_NAME_RENAMES_1_0:
+            row = self._conn.execute(
+                """
+                SELECT * FROM base_items
+                WHERE lower(name) = lower(?) AND poe2db_slug IS NOT NULL
+                ORDER BY is_live_poe2 DESC, drop_level DESC
+                LIMIT 1
+                """,
+                (_BASE_NAME_RENAMES_1_0[cache_key],),
+            ).fetchone()
 
         # 2. Match by poe2db_slug directly (prefer neutral base with fewest 'no_*' tags)
         if row is None:

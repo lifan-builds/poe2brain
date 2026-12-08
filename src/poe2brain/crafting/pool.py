@@ -10,10 +10,12 @@ from typing import Any
 
 from poe2brain.config import get_gamedata_db_path as get_gamedata_db_path
 from poe2brain.crafting.mechanics import (
+    OFFICIAL_1_0_PATCH_NOTES_URL,
     CurrencyRule,
     OmenEffect,
     OmenFlags,
     OmenRule,
+    forced_mod_is_fractured,
     fracture_excludes_desecrated,
     omen_variants,
     parse_currency_rule,
@@ -951,6 +953,12 @@ class ActionTransitionKernel:
 
             p_hit = valid_hits / len(rem)
             side_label = flags.side_con.value if flags.side_con else "any"
+            note = f"Removes 1 ({side_label}) + forces {forced.stat_text}"
+            if forced_mod_is_fractured(spec.rule, forced.stat_text):
+                note = (
+                    f"{note} (granted modifier is Fractured in PoE2 1.0.0; "
+                    f"{OFFICIAL_1_0_PATCH_NOTES_URL})"
+                )
             return PoolEvalResult(
                 lever=lever,
                 omens=omen_entries,
@@ -959,7 +967,7 @@ class ActionTransitionKernel:
                 eligible_pool_weight=len(rem),
                 target_weight=valid_hits,
                 matching_tiers=(forced,) if valid_hits > 0 else (),
-                notes=f"Removes 1 ({side_label}) + forces {forced.stat_text}",
+                notes=note,
             )
 
         if spec.kind == OperatorKind.FRACTURE:
@@ -970,10 +978,10 @@ class ActionTransitionKernel:
             if k < min_mods or state.has_fractured:
                 if excl_desec and len(state.mods) >= min_mods and not state.has_fractured:
                     reason = (
-                        f"Requires unfractured Rare item with >= {min_mods} fracturable "
-                        f"(non-Desecrated) modifiers; item has {k} fracturable / "
-                        f"{len(state.mods)} total (preliminary 1.0 rule: Desecrated modifiers "
-                        "cannot be fractured)"
+                        f"Requires unfractured Rare item with >= {min_mods} Fracturable "
+                        f"(non-Desecrated) modifiers; item has {k} Fracturable / "
+                        f"{len(state.mods)} total (PoE2 1.0.0: Desecrated modifiers "
+                        f"cannot be Fractured; {OFFICIAL_1_0_PATCH_NOTES_URL})"
                     )
                 else:
                     reason = f"Requires unfractured Rare item with >= {min_mods} modifiers"
@@ -992,7 +1000,7 @@ class ActionTransitionKernel:
             warns: tuple[str, ...] = ()
             note = f"1/{k} fracture lock odds"
             if excl_desec and state.has_desecrated:
-                note = f"{note} (excluding Desecrated modifier)"
+                note = f"{note} (excluding Desecrated modifier — cannot be Fractured in PoE2 1.0.0)"
             if k > min_mods:
                 warn_msg = (
                     f"Suboptimal Fracturing Orb on {k}-mod Rare ({100.0 / k:.1f}% lock odds "
@@ -1247,7 +1255,12 @@ class ActionTransitionKernel:
                 return nxt
             nxt.mods.pop(rng.choice(rem))
             if self.can_apply_forced_mod(nxt, forced, ItemRarity.RARE):
-                nxt.mods.append(CraftingMod.from_entry(forced))
+                nxt.mods.append(
+                    CraftingMod.from_entry(
+                        forced,
+                        fractured=forced_mod_is_fractured(spec.rule, forced.stat_text),
+                    )
+                )
             return nxt
 
         if spec.kind == OperatorKind.FRACTURE:

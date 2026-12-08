@@ -296,7 +296,7 @@ def _build_keyword_group_inputs(
                 else:
                     warnings.append(
                         f"Unresolved term {spec.raw!r} did not match any known PoE2 {domain} "
-                        "modifier and was excluded from the regex (check spelling or 0.5.5 "
+                        "modifier and was excluded from the regex (check spelling or live "
                         "mod availability)."
                     )
                 continue

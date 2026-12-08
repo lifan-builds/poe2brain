@@ -12,7 +12,11 @@ from poe2brain.crafting.hypergraph.models import (
     _HyperTransition,
 )
 from poe2brain.crafting.mdp_solver import MdpAction, compile_solver_actions
-from poe2brain.crafting.mechanics import fracture_excludes_desecrated, parse_currency_rule
+from poe2brain.crafting.mechanics import (
+    forced_mod_is_fractured,
+    fracture_excludes_desecrated,
+    parse_currency_rule,
+)
 from poe2brain.crafting.pool import (
     AffixSide,
     ModEntry,
@@ -1335,6 +1339,8 @@ class _TransitionsMixin:
                     rem_cache[rkey] = (rem_out, pen, col)
             if not rem_out:
                 return None
+            rule_p = parse_currency_rule(act.lever)
+            lands_fractured = forced_mod_is_fractured(rule_p, act.forced_mod.stat_text)
             acc_p: dict[HyperState, float] = {}
             total_valid = 0.0
             for st_rem, p_rem in rem_out:
@@ -1343,11 +1349,17 @@ class _TransitionsMixin:
                     continue
                 if not is_p and rs >= self.max_s:
                     continue
-                nhit, nblk, nlock = self._canonicalize_masks(st_rem[1] | bit, st_rem[2], st_rem[8])
+                new_has_frac = st_rem[7] or lands_fractured
+                new_locked = (st_rem[8] | bit) if lands_fractured else st_rem[8]
+                nhit, nblk, nlock = self._canonicalize_masks(
+                    st_rem[1] | bit, st_rem[2], new_locked
+                )
                 np = rp + (1 if is_p else 0)
                 ns = rs + (0 if is_p else 1)
-                ncw = self._canonicalize_whittle(2, nhit, nblk, np, ns, st_rem[7], nlock, st_rem[9])
-                st2 = (2, nhit, nblk, np, ns, st_rem[5], st_rem[6], st_rem[7], nlock, ncw)
+                ncw = self._canonicalize_whittle(
+                    2, nhit, nblk, np, ns, new_has_frac, nlock, st_rem[9]
+                )
+                st2 = (2, nhit, nblk, np, ns, st_rem[5], st_rem[6], new_has_frac, nlock, ncw)
                 acc_p[st2] = acc_p.get(st2, 0.0) + p_rem
                 total_valid += p_rem
             if total_valid <= 0.0:

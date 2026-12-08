@@ -189,11 +189,20 @@ def fix_build_gaps(
     stage1_res_gains: dict[str, float] = {"fire": 0.0, "cold": 0.0, "lightning": 0.0, "chaos": 0.0}
     stage1_attr_gains: dict[str, int] = {"str": 0, "dex": 0, "int": 0}
 
+    from poe2brain.pob.audit import is_live_patch_1_0_or_newer
+
+    is_1_0 = is_live_patch_1_0_or_newer()
     for raw_q in raw_unselected:
         if not _any_remaining_gap(rem_res, rem_attr):
             break
         q = QuestRewardStatus.model_validate(raw_q)
         if q.selected:
+            continue
+        if is_1_0 and (
+            "interlude" in str(q.act or "").lower()
+            or "qimah" in str(q.area or "").lower()
+            or "qimah" in str(q.source or "").lower()
+        ):
             continue
         target_label = f"{q.act}: {q.area} ({q.source})"
         if q.kind == "fixed" and q.reward:

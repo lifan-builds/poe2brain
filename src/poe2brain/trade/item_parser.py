@@ -30,8 +30,8 @@ ITEM_CLASS_TO_CATEGORY: dict[str, tuple[str, str | None]] = {
     "Shields": ("Shield", "armour.shield"),
     "Tower Shields": ("Tower Shield", "armour.shield"),
     "Crest Shields": ("Crest Shield", "armour.shield"),
-    "Round Shields": ("Round Shield", "armour.shield"),
-    "Targes": ("Round Shield", "armour.shield"),
+    "Targes": ("Targe", "armour.shield"),
+    "Round Shields": ("Targe", "armour.shield"),  # soft alias for official 1.0 Targes
     "Bucklers": ("Buckler", "armour.buckler"),
     "Foci": ("Focus", "armour.focus"),
     "Quivers": ("Quiver", "armour.quiver"),
@@ -115,8 +115,8 @@ EE2_CATEGORY_TO_TRADE: dict[str, str] = {
     "Shield": "armour.shield",
     "Tower Shield": "armour.shield",
     "Crest Shield": "armour.shield",
-    "Round Shield": "armour.shield",
     "Targe": "armour.shield",
+    "Round Shield": "armour.shield",  # soft alias for official 1.0 Targes
     "Buckler": "armour.buckler",
     "Focus": "armour.focus",
     "Quiver": "armour.quiver",
@@ -205,10 +205,10 @@ SLOT_ALIASES_TO_TRADE: dict[str, str] = {
     "tower shields": "armour.shield",
     "crest shield": "armour.shield",
     "crest shields": "armour.shield",
-    "round shield": "armour.shield",
-    "round shields": "armour.shield",
     "targe": "armour.shield",
     "targes": "armour.shield",
+    "round shield": "armour.shield",
+    "round shields": "armour.shield",
     "buckler": "armour.buckler",
     "bucklers": "armour.buckler",
     "focus": "armour.focus",
@@ -432,7 +432,8 @@ _EQUIPMENT_CATEGORIES = frozenset(
         "Shield",
         "Tower Shield",
         "Crest Shield",
-        "Round Shield",
+        "Targe",
+        "Round Shield",  # soft alias for official 1.0 Targes
         "Buckler",
         "Focus",
         "Quiver",
@@ -490,6 +491,12 @@ def _lookup_base_item_status(base_lower: str) -> tuple[bool, bool]:
     return exists_live, exists_retired
 
 
+_RENAMED_1_0_BASES: dict[str, str] = {
+    "sword spear": "Bladed Spear",
+}
+_RENAMED_1_0_BASES_REVERSE: dict[str, str] = {v.lower(): k for k, v in _RENAMED_1_0_BASES.items()}
+
+
 def _detect_stale_base_warnings(
     base_type: str,
     *,
@@ -504,6 +511,17 @@ def _detect_stale_base_warnings(
         or _CJK_CHAR_RE.search(clean)
     ):
         return []
+
+    low = clean.lower()
+    if low in _RENAMED_1_0_BASES:
+        from poe2brain.setup.updater import is_effective_patch_at_least
+
+        if is_effective_patch_at_least((1, 0, 0), cached_only=True):
+            new_name = _RENAMED_1_0_BASES[low]
+            return [
+                f"Renamed in PoE2 1.0.0: {clean!r} was renamed to {new_name!r} "
+                "(https://pathofexile2.com/community/post/683)."
+            ]
 
     if m := STALE_01_BASE_PREFIX_RE.match(clean):
         prefix = m.group(1)
@@ -521,9 +539,13 @@ def _detect_stale_base_warnings(
     if bundle.find_item(clean, namespace="ITEM") or bundle.find_item(clean):
         return []
 
-    exists_live, exists_retired = _lookup_base_item_status(clean.lower())
+    exists_live, exists_retired = _lookup_base_item_status(low)
     if exists_live:
         return []
+    if low in _RENAMED_1_0_BASES_REVERSE:
+        prior_low = _RENAMED_1_0_BASES_REVERSE[low]
+        if _lookup_base_item_status(prior_low)[0]:
+            return []
     if exists_retired:
         return [
             f"Retired/non-live base type {clean!r}: not an active PoE2 {POE2_PATCH} drop base."
@@ -614,6 +636,9 @@ def resolve_trade_category(item: ParsedItem, bundle: EE2Bundle | None = None) ->
         else ("GEM" if item.rarity == ItemRarity.GEM else "ITEM")
     )
     hits = bundle.find_item(lookup, namespace=ns) or bundle.find_item(lookup)
+    if not hits and lookup.lower() in _RENAMED_1_0_BASES_REVERSE:
+        prior_name = _RENAMED_1_0_BASES_REVERSE[lookup.lower()].title()
+        hits = bundle.find_item(prior_name, namespace=ns) or bundle.find_item(prior_name)
     if hits:
         hit0 = hits[0]
         ee2_cat = (hit0.get("craftable") or {}).get("category")
@@ -912,6 +937,7 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
         if (
             not tids
             and eff_domain in _UNRECOGNIZED_CHECK_DOMAINS
+            and not clean_text.startswith("Grants Skill:")
             and not _CJK_CHAR_RE.search(clean_text)
             and not (category == "Tablet" and TABLET_IMPLICIT_LINE_RE.match(clean_text))
             and clean_text not in unrecognized_mods

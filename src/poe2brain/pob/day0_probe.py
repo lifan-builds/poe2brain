@@ -178,7 +178,7 @@ def _pick_live_bases(db_path: Path | None = None) -> dict[str, str]:
             "bow": pick("Bow"),
             "warstaff": pick("Warstaff"),
             "mace1h": pick("One Hand Mace"),
-            "shield": pick_first(("Tower Shield", "Shield"), "str_armour"),
+            "shield": pick_first(("Tower Shield", "Crest Shield", "Targe", "Shield"), "str_armour"),
             "amulet": pick("Amulet"),
             "ring": pick("Ring"),
             "belt": pick("Belt"),
@@ -196,8 +196,16 @@ def _template_items_and_skill(
     skill_override: str | None = None,
 ) -> tuple[str, list[tuple[int, str, str]], bool]:
     """Return (skill_name, [(item_id, slot_name, raw_item_text), ...], enable_rune_slots)."""
+    from poe2brain.pob.audit import is_live_patch_1_0_or_newer
+
+    is_1_0 = is_live_patch_1_0_or_newer()
     if template == "caster_es_crit":
         skill = skill_override or "Comet"
+        glove_crit_line = (
+            "35% increased Critical Hit Chance"
+            if is_1_0
+            else "+30% to Critical Damage Bonus"
+        )
         items = [
             (
                 1,
@@ -235,8 +243,8 @@ def _template_items_and_skill(
                 5,
                 "Gloves",
                 f"Rarity: RARE\nDay0 ES Gloves\n{bases['es_gloves']}\nImplicits: 0\n"
-                "+100 to maximum Energy Shield\n80% increased Energy Shield\n"
-                "+70 to maximum Life\n+30% to Critical Damage Bonus\n"
+                f"+100 to maximum Energy Shield\n80% increased Energy Shield\n"
+                f"+70 to maximum Life\n{glove_crit_line}\n"
                 "+30% to Lightning Resistance",
             ),
             (
@@ -282,13 +290,18 @@ def _template_items_and_skill(
     if template == "attack_eva_crit":
         skill = skill_override or ("Ice Shot" if use_bow else "Ice Strike")
         weapon_base = bases["bow"] if use_bow else bases["warstaff"]
+        weapon_crit_line = (
+            "60% increased Critical Hit Chance"
+            if is_1_0
+            else "+3% to Critical Hit Chance"
+        )
         items = [
             (
                 1,
                 "Weapon 1",
                 f"Rarity: RARE\nDay0 Weapon\n{weapon_base}\nImplicits: 0\n"
                 "Adds 45 to 85 Physical Damage\n140% increased Physical Damage\n"
-                "+350 to Accuracy Rating\n+3% to Critical Hit Chance\n"
+                f"+350 to Accuracy Rating\n{weapon_crit_line}\n"
                 "+35% to Critical Damage Bonus\n20% increased Attack Speed",
             ),
             (
@@ -643,9 +656,12 @@ def probe_ascendancy_day0(
                 items_out.append((next_id, "Ring 3", ring_item[2]))
         # Swap Weapon 1 from Wand to 2H Staff (keeping Focus) when Staff+Focus notable is allocated
         if "staff" in joined and "focus" in joined and tpl_kind == "caster_es_crit":
+            from poe2brain.pob.audit import is_live_patch_1_0_or_newer
+
+            staff_spell_lvl = 4 if is_live_patch_1_0_or_newer() else 5
             staff_txt = (
                 f"Rarity: RARE\nDay0 2H Staff\n{live_bases['staff']}\nImplicits: 0\n"
-                "+5 to Level of all Spell Skills\n120% increased Spell Damage\n"
+                f"+{staff_spell_lvl} to Level of all Spell Skills\n120% increased Spell Damage\n"
                 "30% increased Cast Speed\n120% increased Critical Hit Chance for Spells\n"
                 "+55% to Critical Damage Bonus"
             )

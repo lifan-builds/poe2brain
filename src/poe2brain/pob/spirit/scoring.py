@@ -170,13 +170,58 @@ _CURATED_SPIRIT_PROFILES: dict[str, tuple[SpiritRole, float, float, float, float
         "Massive more Evasion stages + gale knockback on hit",
     ),
     "grim feast": (
-        "ehp",
+        "utility",
         0.0,
-        54.0,
-        6.0,
+        2.0,
+        0.0,
         0.0,
         "es",
-        "Overflowing Energy Shield remnants for up to 2x ES pool",
+        "Legacy/disabled since 0.2.0 — replace with Convalescence or Ghost Dance",
+    ),
+    "projected mirage": (
+        "dps",
+        52.0,
+        0.0,
+        0.0,
+        6.0,
+        "attack",
+        "Autonomous Mirage firing your bow/attack skill (renamed from Mirage Archer in 1.0)",
+    ),
+    "mirage archer": (
+        "dps",
+        52.0,
+        0.0,
+        0.0,
+        6.0,
+        "attack",
+        "Autonomous Mirage firing your bow/attack skill (renamed Projected Mirage in 1.0)",
+    ),
+    "alchemist's boon": (
+        "sustain",
+        8.0,
+        22.0,
+        36.0,
+        6.0,
+        "life",
+        "Tier 4 persistent flask-recovery and charge buff",
+    ),
+    "plague bearer": (
+        "dps",
+        44.0,
+        0.0,
+        0.0,
+        4.0,
+        "dot",
+        "Stores Poison damage and unleashes Poison / Necrotic Poison burst",
+    ),
+    "charge regulation": (
+        "dps",
+        42.0,
+        12.0,
+        0.0,
+        4.0,
+        "any",
+        "Charge-scaling buff granting Skill Speed, Crit, and Defences",
     ),
     "convalescence": (
         "ehp",
@@ -306,7 +351,6 @@ _AUTO_CANDIDATE_NAMES: tuple[str, ...] = (
     "Vitality I",
     "Ghost Dance",
     "Wind Dancer",
-    "Grim Feast",
     "Herald of Ice",
     "Herald of Thunder",
     "Herald of Ash",
@@ -329,6 +373,8 @@ def _lookup_skill_mechanics(
     probes = [cleaned]
     if not cleaned.endswith((" I", " II", " III")):
         probes.append(f"{cleaned} I")
+    if cleaned.lower() == "projected mirage":
+        probes.append("Mirage Archer")
 
     for probe in probes:
         rows = ks.db.query_all(
@@ -408,13 +454,53 @@ def _detect_archetype(
         tok in skill_text
         for tok in ("essence drain", "contagion", "hexblast", "poison", "dark effigy", "chaos")
     )
+    is_dot = any(
+        tok in skill_text
+        for tok in (
+            "essence drain",
+            "contagion",
+            "poison",
+            "toxic",
+            "gas arrow",
+            "vine arrow",
+            "plague bearer",
+            "bleed",
+            "rake",
+            "ignite",
+            "incinerate",
+            "burning",
+            "decay",
+            "necrotic",
+            "dark effigy",
+            "damage over time",
+        )
+    ) or "dot" in str(stats.effective_dps_source or "").lower()
+    has_withering_disintegration = any(
+        "withering disintegration" in ks_nm.lower() for ks_nm in stats.keystones
+    )
+    has_blackflame = any(
+        "blackflame" in (str(it.get("name") or "") + " " + str(it.get("baseName") or "")).lower()
+        for it in items
+        if isinstance(it, Mapping)
+    )
     is_caster = any(tok in weapon_types for tok in ("wand", "staff", "focus", "sceptre")) or any(
         tok in skill_text
         for tok in ("spark", "arc", "comet", "frostbolt", "fireball", "ball lightning", "archmage")
     )
     is_attack = any(
         tok in weapon_types
-        for tok in ("bow", "crossbow", "quarterstaff", "mace", "spear", "sword", "axe", "claw")
+        for tok in (
+            "bow",
+            "crossbow",
+            "quarterstaff",
+            "mace",
+            "spear",
+            "sword",
+            "axe",
+            "claw",
+            "dagger",
+            "trap",
+        )
     ) or (not is_caster and not is_minion)
     return {
         "es": is_es,
@@ -425,6 +511,9 @@ def _detect_archetype(
         "crit": is_crit,
         "minion": is_minion,
         "chaos": is_chaos,
+        "dot": is_dot,
+        "withering_disintegration": has_withering_disintegration,
+        "blackflame": has_blackflame,
         "caster": is_caster,
         "attack": is_attack,
         "ci": stats.chaos_immune,
@@ -652,6 +741,9 @@ def _score_spirit_skill(
             parts.append(f"{measured.life_regen_pct:+.1f}% Life Regen")
         rationale = f"PoB2-measured impact ({', '.join(parts)})"
     else:
+        from poe2brain.pob.audit import is_live_patch_1_0_or_newer
+
+        is_1_0 = is_live_patch_1_0_or_newer()
         if profile is not None:
             role, dps_v, ehp_v, sust_v, util_v, hint, rationale = profile
         else:
@@ -677,37 +769,85 @@ def _score_spirit_skill(
                 rationale = "Persistent Spirit skill/support"
 
         arch_mult = 1.0
-        if hint == "es":
-            arch_mult = 1.25 if archetype["es"] else 0.45
-        elif hint == "es_evasion":
-            if archetype["es"] and archetype["evasion"]:
+        if is_1_0 and low == "withering presence":
+            if archetype.get("dot"):
                 arch_mult = 1.35
-            elif archetype["es"]:
-                arch_mult = 1.05
+                rationale = (
+                    "Automatic Wither stacks (+50% Damage Taken over Time at 10 stacks — "
+                    "applies to ALL DoT types in PoE2 1.0.0)"
+                )
+            elif archetype.get("withering_disintegration"):
+                arch_mult = 1.30
+                rationale = (
+                    "Automatic Wither stacks (Withering Disintegration makes Withered "
+                    "increase Chaos Hit damage taken in PoE2 1.0.0)"
+                )
+            elif archetype.get("blackflame"):
+                arch_mult = 1.25
+                rationale = (
+                    "Automatic Wither stacks (Blackflame applies Withered to Fire Hit "
+                    "damage taken in PoE2 1.0.0)"
+                )
+            elif archetype.get("chaos"):
+                arch_mult = 0.15
+                rationale = (
+                    "PoE2 1.0.0: Withered is DoT-only (+5% DoT taken/stack) — 0% benefit "
+                    "for Chaos Hits without Withering Disintegration"
+                )
             else:
-                arch_mult = 0.40
-        elif hint == "evasion":
-            arch_mult = 1.25 if archetype["evasion"] else 0.50
-        elif hint == "armour":
-            arch_mult = 1.25 if archetype["armour"] else 0.45
-        elif hint == "armour_evasion":
-            arch_mult = 1.20 if (archetype["armour"] or archetype["evasion"]) else 0.55
-        elif hint == "life":
-            arch_mult = 0.10 if archetype["ci"] else (1.15 if archetype["life"] else 0.75)
-        elif hint == "mana":
-            arch_mult = (
-                1.45 if archetype["mana_strained"] else (1.10 if archetype["caster"] else 0.75)
-            )
-        elif hint == "caster":
-            arch_mult = 1.20 if archetype["caster"] else 0.65
-        elif hint == "attack":
-            arch_mult = 1.20 if archetype["attack"] else 0.55
-        elif hint == "crit":
-            arch_mult = 1.25 if archetype["crit"] else 0.70
-        elif hint == "minion":
-            arch_mult = 1.30 if archetype["minion"] else 0.55
-        elif hint == "chaos":
-            arch_mult = 1.30 if archetype["chaos"] else 0.50
+                arch_mult = 0.35
+                rationale = (
+                    "PoE2 1.0.0: Withered applies to Damage over Time only "
+                    "(low value for non-DoT builds)"
+                )
+        else:
+            if is_1_0 and low == "charge regulation":
+                dps_v = 30.0
+                rationale = (
+                    "Charge-scaling buff (PoE2 1.0.0 double nerf: Frenzy Skill Speed "
+                    "24-25% -> 18-19% and Power Crit reduced)"
+                )
+            elif is_1_0 and low == "overwhelming presence":
+                rationale = (
+                    "Lowers enemy Stun & Elemental Ailment thresholds in Presence "
+                    "(PoE2 1.0.0: reduced -> less)"
+                )
+            elif is_1_0 and low == "plague bearer":
+                rationale = "Stores Poison damage and releases Necrotic Poison burst in PoE2 1.0.0"
+
+            if hint == "es":
+                arch_mult = 1.25 if archetype["es"] else 0.45
+            elif hint == "es_evasion":
+                if archetype["es"] and archetype["evasion"]:
+                    arch_mult = 1.35
+                elif archetype["es"]:
+                    arch_mult = 1.05
+                else:
+                    arch_mult = 0.40
+            elif hint == "evasion":
+                arch_mult = 1.25 if archetype["evasion"] else 0.50
+            elif hint == "armour":
+                arch_mult = 1.25 if archetype["armour"] else 0.45
+            elif hint == "armour_evasion":
+                arch_mult = 1.20 if (archetype["armour"] or archetype["evasion"]) else 0.55
+            elif hint == "life":
+                arch_mult = 0.10 if archetype["ci"] else (1.15 if archetype["life"] else 0.75)
+            elif hint == "mana":
+                arch_mult = (
+                    1.45 if archetype["mana_strained"] else (1.10 if archetype["caster"] else 0.75)
+                )
+            elif hint == "caster":
+                arch_mult = 1.20 if archetype["caster"] else 0.65
+            elif hint == "attack":
+                arch_mult = 1.20 if archetype["attack"] else 0.55
+            elif hint == "crit":
+                arch_mult = 1.25 if archetype["crit"] else 0.70
+            elif hint == "minion":
+                arch_mult = 1.30 if archetype["minion"] else 0.55
+            elif hint == "dot":
+                arch_mult = 1.30 if (archetype.get("dot") or archetype["chaos"]) else 0.45
+            elif hint == "chaos":
+                arch_mult = 1.30 if archetype["chaos"] else 0.50
 
         if percent_reserved > 0.0 and support_flat_reserved > 0:
             rationale = (

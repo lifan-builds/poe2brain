@@ -75,6 +75,7 @@ class CraftRecipeSpec(Poe2Model):
     live_trade_priority: int = 10
     query_live_base: bool = False
     notes: str = ""
+    patch_1_0_warning: str | None = None
 
 
 class MarketQuoteSummary(Poe2Model):
@@ -354,6 +355,12 @@ def default_curated_recipes() -> list[CraftRecipeSpec]:
                 "Perfect Essence of Sorcery (+5 Spell) & Celestial Alloy (+1 Spell + Mana) land "
                 "with 100% determinism and 0% risk to Cast Speed!"
             ),
+            patch_1_0_warning=(
+                "PoE2 1.0.0 change: +Level of Spell Skills on Staves moved from Suffix to Prefix "
+                "and was lowered (up to +4 all / +5 specific), and Cast Speed T1 dropped to "
+                "43-48%; re-verify cross-side Crystallisation steps once 1.0 mod pools sync "
+                "(https://pathofexile2.com/community/post/683)."
+            ),
         ),
         CraftRecipeSpec(
             recipe_id="wand_plus6_lightning_archmage",
@@ -434,6 +441,12 @@ def default_curated_recipes() -> list[CraftRecipeSpec]:
                 "Galvanic Wand's native no_fire/cold/chaos/phys_spell_mods tags shrink the "
                 "Perfect Transmutation pool from 10,050 to 8,050 (+25% hit rate), followed by 3 "
                 "100%-deterministic Alloy & Boss-Bone steps without needing a Fracturing Orb."
+            ),
+            patch_1_0_warning=(
+                "PoE2 1.0.0 change: +Level of Spell Skills on Wands moved from Suffix to Prefix "
+                "and was lowered (up to +3 all / +4 specific), and Cast Speed T1 dropped to "
+                "28-30%; re-verify opener & cross-side Crystallisation once 1.0 mod pools sync "
+                "(https://pathofexile2.com/community/post/683)."
             ),
         ),
         CraftRecipeSpec(
@@ -786,6 +799,11 @@ def default_curated_recipes() -> list[CraftRecipeSpec]:
                 "100% deterministic 4-affix craft using cross-side Sinistral Crystallisation "
                 "plus Kurgal 2-pool Prefix Desecration with 0% collateral risk."
             ),
+            patch_1_0_warning=(
+                "PoE2 1.0.0 change: Essence of the Breach's +20% to Maximum Quality modifier now "
+                "lands Fractured, and the on-item Quality cap increased from 40% to 50% "
+                "(https://pathofexile2.com/community/post/683)."
+            ),
         ),
         CraftRecipeSpec(
             recipe_id="focus_plus2_spell_transcendent_es",
@@ -845,6 +863,11 @@ def default_curated_recipes() -> list[CraftRecipeSpec]:
             notes=(
                 "Anti-trap: +2 All Spell Skills on Focus is req_lvl=41, so Greater/Perfect "
                 "Transmutation (floor 55/70) has 0.0% hit probability! Basic orbs hit cleanly."
+            ),
+            patch_1_0_warning=(
+                "PoE2 1.0.0 change: +Level of Spell Skills on Foci moved from Suffix to Prefix "
+                "and was lowered to +1 (was up to +2), and Cast Speed T1 dropped to 28-30% "
+                "(https://pathofexile2.com/community/post/683)."
             ),
         ),
         CraftRecipeSpec(
@@ -933,6 +956,11 @@ def default_curated_recipes() -> list[CraftRecipeSpec]:
             notes=(
                 "Fracturing +5 Lightning unlocks all 3 Suffixes (+5 Lt, Transcendent Cast Speed, "
                 "Sovereign 30% Augment Effect) plus +1 All Spell & Amanamu Ele Dmg."
+            ),
+            patch_1_0_warning=(
+                "PoE2 1.0.0 change: +Level of Spell Skills on Wands moved from Suffix to Prefix "
+                "and was lowered (up to +3 all / +4 specific), invalidating the 0.5.5 +5 Suffix "
+                "fracture layout (https://pathofexile2.com/community/post/683)."
             ),
         ),
         CraftRecipeSpec(
@@ -1064,6 +1092,11 @@ def default_curated_recipes() -> list[CraftRecipeSpec]:
             notes=(
                 "Sapphire jewels have a compact ES + Spell/Crit pool; hitting T1 ES + Spell Damage "
                 "or Crit sells rapidly to CI Stormweaver, Chronomancer, and Blood Mage builds."
+            ),
+            patch_1_0_warning=(
+                "PoE2 1.0.0 change: Critical Hit Chance was removed from Jewels (generic Critical "
+                "Damage Bonus remains), and Ancient/Potent Liquid Contempt +1 Prefix/+1 Suffix "
+                "modifiers are now Fractured (https://pathofexile2.com/community/post/683)."
             ),
         ),
         CraftRecipeSpec(

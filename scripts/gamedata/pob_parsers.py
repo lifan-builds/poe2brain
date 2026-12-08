@@ -892,6 +892,7 @@ def parse_pob_augment_meta(mod_runes_lua: Path) -> dict[str, dict[str, object]]:
             ("canSocketInJewellery", "can_socket_in_jewellery"),
             ("canSocketInCorruptedSanctified", "can_socket_in_corrupted_sanctified"),
             ("canSocketInChakraSlots", "can_socket_in_chakra_slots"),
+            ("isSocketBound", "is_socket_bound"),
         ):
             if f"{lua_key} = true" in body:
                 rules[py_key] = True

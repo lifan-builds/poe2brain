@@ -33,6 +33,7 @@ from poe2brain.crafting.pool import (
     compute_confidence_tries,
     simulate_odds_trials,
 )
+from poe2brain.crafting.pool_catalog import collect_1_0_crafting_pool_warnings
 from poe2brain.models.crafting import (
     CraftActionEval,
     CraftPlanResult,
@@ -719,6 +720,7 @@ class CraftingPlanner:
         warnings.extend(
             self.engine.find_essence_tier_shortcuts(init_state.base, init_state.ilvl, specs)
         )
+        warnings.extend(collect_1_0_crafting_pool_warnings(init_state.base, specs))
 
         candidate_actions = self.evaluate_step(
             init_state.base.name,

@@ -313,6 +313,7 @@ ctx.configMetaByVar = configMetaByVar
 
 -- Load feature modules in clean dependency order (zero global pollution).
 loadBridgeModule("item_patches")
+loadBridgeModule("patch_1_0_overlay")
 loadBridgeModule("skills_grants")
 loadBridgeModule("stats")
 loadBridgeModule("calcs")

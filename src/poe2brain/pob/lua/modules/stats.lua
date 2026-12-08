@@ -15,8 +15,11 @@ return function(ctx)
 
 	local CORE_STAT_KEYS = {
 		"FullDPS", "FullDotDPS", "TotalDPS", "CombinedDPS", "TotalDot", "TotalDotDPS",
+		"BleedDPS", "IgniteDPS", "PoisonDPS",
+		"BleedDuration", "IgniteDuration", "PoisonDuration",
 		"WithBleedDPS", "WithIgniteDPS", "WithPoisonDPS", "AverageDamage", "AverageBurstDamage",
 		"Speed", "HitChance", "AccuracyHitChance", "CritChance", "CritMultiplier",
+		"CharmLimit",
 		"ManaCost", "ManaPerSecondCost", "ManaPercentCost", "ManaPercentPerSecondCost", "ManaCostWarning",
 		"LifeCost", "LifePerSecondCost", "ESCost", "ESPerSecondCost", "RageCost", "RagePerSecondCost",
 		"ActiveTotemLimit", "TotemPlacementTime", "IceCrystalLife",
@@ -191,6 +194,12 @@ return function(ctx)
 			end
 		end
 		res.ElementalMaximumHitTaken = minElementalMaxHit(out)
+		-- Ensure CharmLimit is always reported (upstream CalcPerform only populates output.CharmLimit in breakdown mode)
+		if out.CharmLimit == nil and env and env.modDB and type(env.modDB.Sum) == "function" then
+			local rawCL = env.modDB:Override(nil, "CharmLimit") or env.modDB:Sum("BASE", nil, "CharmLimit") or 0
+			local maxCL = (ctx.isPatch10OverlayActive and ctx.isPatch10OverlayActive(build)) and 6 or 3
+			res.CharmLimit = math.max(0, math.min(math.floor(safeNum(rawCL, 0)), maxCL))
+		end
 		-- Reconcile SpiritReserved when over-reserved (PoB2 caps SpiritReserved at Spirit while SpiritUnreserved goes negative)
 		if res.SpiritUnreserved < 0 and res.Spirit >= 0 then
 			res.SpiritReserved = math.max(res.SpiritReserved, res.Spirit - res.SpiritUnreserved)
@@ -491,9 +500,12 @@ return function(ctx)
 				if item and item.raw then
 					local rawStr = tostring(item.raw)
 					local unlocksIdolBonded = rawStr:lower():find("idols socketed in this item gain the benefits of their bonded modifiers", 1, true) ~= nil
+					local skipFoxBodySelfBonded = (sName == "Body Armour")
+						and (ctx.isPatch10OverlayActive and ctx.isPatch10OverlayActive(build))
+						and rawStr:lower():find("fox idol", 1, true) ~= nil
 					for ln in rawStr:gmatch("[^\r\n]+") do
 						accumulateLine(ln)
-						if unlocksIdolBonded then
+						if unlocksIdolBonded and not skipFoxBodySelfBonded then
 							local bq = ln:lower():match("bonded:%s*%+(%d+)%%%s+to quality of all skills")
 							if bq then
 								unparsedBondedSkillQual = unparsedBondedSkillQual + (tonumber(bq) or 0)
@@ -746,6 +758,12 @@ return function(ctx)
 				lines[#lines + 1] = {source = "Chakra", line = runeName}
 			end
 		end
+		local mainEnv = build.calcsTab and build.calcsTab.mainEnv
+		if mainEnv and mainEnv.itemWarnings and type(mainEnv.itemWarnings.socketBoundTattooWarning) == "table" then
+			for _, warnTxt in ipairs(mainEnv.itemWarnings.socketBoundTattooWarning) do
+				lines[#lines + 1] = {source = "Runic Meridian Tattoo (1.0 Socket-Bound)", line = warnTxt}
+			end
+		end
 		for line in ctx.getActiveCustomModsText():gmatch("[^\r\n]+") do
 			local trimmed = StripEscapes(line):match("^%s*(.-)%s*$")
 			if trimmed ~= "" then
@@ -831,6 +849,7 @@ return function(ctx)
 		local out = {
 			slot = slotName,
 			rev = entry.rev,
+			patchOverlay = (ctx.getEffectivePatchOverlay and ctx.getEffectivePatchOverlay(ctx.build)) or "off",
 			character = extractCharacterInfo(),
 			stats = statsOut,
 			skills = ctx.extractSkillsInfo(),
@@ -1442,6 +1461,7 @@ return function(ctx)
 		return {
 			slot = slotName,
 			applied = applyDewater,
+			patchOverlay = (ctx.getEffectivePatchOverlay and ctx.getEffectivePatchOverlay(ctx.build)) or "off",
 			character = extractCharacterInfo(),
 			skills = ctx.extractSkillsInfo(),
 			tree = extractTreeInfo(),

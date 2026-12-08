@@ -47,7 +47,7 @@ TIERED_RUNE_BASES: tuple[str, ...] = (
     "charging",
 )
 
-# Verified 15,000-sample PoE2 Reforging Bench Catalyst drop weights (non-uniform).
+# Verified 15,000-sample PoE2 Forgemaster's Bench Catalyst drop weights (non-uniform).
 EMPIRICAL_CATALYST_REFORGE_WEIGHTS: dict[str, float] = {
     "neural": 13.58,
     "carapace": 13.26,
@@ -531,7 +531,7 @@ def scan_deterministic_conversions(
             naive_apparent_spread_pct=5000.0,
             true_executable_spread_pct=None,
             explanation=(
-                "Reforging Bench 3-to-1 upgrades Lesser -> Normal -> Greater Runes ONLY; "
+                "Forgemaster's Bench 3-to-1 upgrades Lesser -> Normal -> Greater Runes ONLY; "
                 "3x Greater Runes CANNOT reforge into a Perfect Rune. Perfect Runes require "
                 "socketing a Greater Rune into disposable gear, overwriting with a Masterwork "
                 "Rune (100% deterministic), and extracting all sockets via Orb of Extraction."
@@ -698,7 +698,7 @@ def scan_deterministic_conversions(
                 opportunities.append(
                     ArbitrageOpportunity(
                         id=f"reforge_rune:{src_slug}",
-                        title=f"Reforging Bench 3-to-1: 3x {src_e.name} -> 1x {dst_e.name}",
+                        title=f"Forgemaster's Bench 3-to-1: 3x {src_e.name} -> 1x {dst_e.name}",
                         mechanism=ArbitrageMechanism.DETERMINISTIC_CONVERSION,
                         executable_in_hideout=True,
                         is_deterministic=True,
@@ -717,7 +717,7 @@ def scan_deterministic_conversions(
                         steps=[
                             f"Buy 3x {src_e.name} on Alva Currency Exchange.",
                             (
-                                f"Combine 3-to-1 at the hideout Reforging Bench into 1x "
+                                f"Combine 3-to-1 at the hideout Forgemaster's Bench into 1x "
                                 f"{dst_e.name} and sell."
                             ),
                         ],
@@ -734,7 +734,7 @@ def scan_deterministic_conversions(
             explanation=(
                 "Potent Liquid Melancholy / Ferocity / Contempt (EndgameDistilledEmotion1..3, "
                 "drop_level=65) are separate endgame Delirium boss drops and are NOT part of "
-                "the 10-tier DistilledEmotion1..10 Reforging Bench 3-to-1 ladder (which "
+                "the 10-tier DistilledEmotion1..10 Forgemaster's Bench 3-to-1 ladder (which "
                 "terminates at Concentrated Liquid Isolation)."
             ),
         )
@@ -770,7 +770,8 @@ def scan_deterministic_conversions(
                     ArbitrageOpportunity(
                         id=f"reforge_emotion:{src_slug}->{dst_slug}",
                         title=(
-                            f"Reforging Bench {label_prefix}: 3x {src_e.name} -> 1x {dst_e.name}"
+                            f"Forgemaster's Bench {label_prefix}: "
+                            f"3x {src_e.name} -> 1x {dst_e.name}"
                         ),
                         mechanism=ArbitrageMechanism.DETERMINISTIC_CONVERSION,
                         executable_in_hideout=True,
@@ -793,7 +794,7 @@ def scan_deterministic_conversions(
                                 f"{src_vol:.2f} Div vol) on Alva."
                             ),
                             (
-                                f"Reforge 3-to-1 at the hideout Reforging Bench into 1x "
+                                f"Reforge 3-to-1 at the hideout Forgemaster's Bench into 1x "
                                 f"{dst_e.name}."
                             ),
                             (
@@ -861,7 +862,7 @@ def scan_deterministic_conversions(
                                 f"Buy 9x {e8.name} on Alva (~{e8.quote.exalted:.1f} Ex each).",
                                 (
                                     f"Reforge 9x {e8.name} -> 3x {e9_name} -> 1x {e10.name} "
-                                    f"at the Reforging Bench."
+                                    f"at the Forgemaster's Bench."
                                 ),
                                 f"Sell 1x {e10.name} on Alva (~{out_10 / div_ex:.2f} Div).",
                             ],
@@ -952,13 +953,13 @@ def scan_deterministic_conversions(
                                 f"(~{entry_in.quote.exalted:.1f} Ex ea, {in_vol:.1f} Div vol)."
                             ),
                             (
-                                "Reforge 3-to-1 at the hideout Reforging Bench (keep Sibilant/"
+                                "Reforge 3-to-1 at the hideout Forgemaster's Bench (keep Sibilant/"
                                 "Reaver hits; re-feed cheap Flesh/Carapace/Neural misses!)."
                             ),
                         ],
                         risk_notes=[
                             (
-                                f"Computed using empirical non-uniform Reforging Bench weights "
+                                f"Computed using empirical non-uniform Forgemaster's Bench weights "
                                 f"(Sibilant 5.7%, Reaver 4.8%, Flesh/Carapace/Neural ~13.3% "
                                 f"each; ~{jackpot_prob * 100:.1f}% jackpot rate — run >= 20–30 "
                                 f"rolls to smooth variance)."

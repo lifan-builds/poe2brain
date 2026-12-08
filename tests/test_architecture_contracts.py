@@ -616,7 +616,7 @@ def test_knowledge_package_and_reexport_contracts() -> None:
         assert getattr(meta, name) is getattr(meta_catalog, name), name
 
     assert meta.MetaService._SKIP_CONST_STATS is meta_catalog._SKIP_CONST_STATS
-    assert len(meta_catalog._ASCENDANCY_PROFILES) == 23
+    assert len(meta_catalog._ASCENDANCY_PROFILES) == 27
     assert "scion" in meta_catalog.POE1_OR_UNRELEASED_TRAP_CLASSES
     assert "shadow" in meta_catalog.POE1_OR_UNRELEASED_TRAP_CLASSES
     assert meta_catalog.ASCENDANCY_SHORTHAND_ALIASES["gemling"] == "Gemling Legionnaire"
@@ -832,6 +832,7 @@ def test_pob_service_subpackages_and_lua_layout_contracts() -> None:
         "estimate_gold_respec_cost",
         "compare_slots",
         "set_config",
+        "set_patch_overlay",
         "alloc_passive_nodes",
         "dealloc_passive_nodes",
         "search_passive_nodes",
@@ -972,6 +973,7 @@ def test_pob_service_subpackages_and_lua_layout_contracts() -> None:
         "calcs.lua",
         "optimizers.lua",
         "what_if.lua",
+        "patch_1_0_overlay.lua",
         "rpc.lua",
     ):
         mod_path = modules_dir / lua_mod

@@ -193,7 +193,8 @@ _TRADE_CAT_TO_MOD_SLUGS: dict[str, tuple[str, ...]] = {
     "armour.shield": ("Shields_",),
     "armour.towershield": ("Shields_str",),
     "armour.crestshield": ("Shields_str_int",),
-    "armour.roundshield": ("Shields_str_dex",),
+    "armour.targe": ("Shields_str_dex",),
+    "armour.roundshield": ("Shields_str_dex",),  # soft alias for official 1.0 Targes
     "armour.buckler": ("Bucklers",),
     "armour.focus": ("Foci",),
     "armour.quiver": ("Quivers",),
@@ -361,9 +362,10 @@ TRADE_LINK_PRESETS: dict[str, TradeLinkPreset] = {
         any_stats=_FLAT_ATTACK_POOL,
         min_any_match=3,
         patch_1_0_warning=(
-            "Preliminary PoE2 1.0.0 note: Quivers are expected to lose Added Fire/Cold/Lightning "
-            "Damage to Attacks prefixes (retaining only Physical flat damage), making a 3-flat "
-            "Quiver impossible in 1.0. Verify against post-1.0 synced mod pools."
+            "PoE2 1.0.0 official change (https://pathofexile2.com/community/post/683): "
+            "Quivers no longer roll Added Fire, Cold, or Lightning Damage to Attacks prefixes "
+            "(Cremating/Entombing/Electrocuting removed; only Physical flat damage remains), "
+            "making a 3-flat elemental Quiver impossible in 1.0.0."
         ),
     ),
     "tri_res_life": TradeLinkPreset(
@@ -1707,6 +1709,45 @@ def build_trade_link(
             )
         if not_filters:
             explicit_groups.append({"type": "not", "filters": not_filters})
+
+    # Official PoE2 1.0.0 stat/slot warnings (silent on 0.5.5 defaults)
+    if is_effective_patch_at_least((1, 0, 0), cached_only=True) and resolved_filters:
+        filter_texts = [f"{rf.raw} {rf.label}".lower() for rf in resolved_filters]
+        if stat_cat == "armour.gloves" and any("critical damage bonus" in t for t in filter_texts):
+            warnings.append(
+                "PoE2 1.0.0 official change (https://pathofexile2.com/community/post/683): "
+                "Critical Damage Bonus was removed from Gloves and replaced with Critical Hit "
+                "Chance."
+            )
+        if stat_cat in ("weapon.wand", "weapon.staff", "armour.focus") and any(
+            "level of" in t and "spell" in t for t in filter_texts
+        ):
+            warnings.append(
+                "PoE2 1.0.0 official change (https://pathofexile2.com/community/post/683): "
+                "+Level of Spell Skills on Staves, Wands, and Foci moved from Suffix to Prefix "
+                "and was lowered (Staff up to +4 all / +5 specific, Wand +3/+4, Focus +1); "
+                "% increased Spell/Type Damage prefixes became % More Damage."
+            )
+        if (
+            stat_cat == "armour.quiver"
+            and resolved_preset_name != "triple_flat_quiver"
+            and any(
+                any(el in t for el in ("fire damage", "cold damage", "lightning damage"))
+                and "to attacks" in t
+                for t in filter_texts
+            )
+        ):
+            warnings.append(
+                "PoE2 1.0.0 official change (https://pathofexile2.com/community/post/683): "
+                "Quivers no longer roll Added Fire, Cold, or Lightning Damage to Attacks "
+                "(only Physical flat damage remains)."
+            )
+        if stat_cat == "jewel" and any("critical hit chance" in t for t in filter_texts):
+            warnings.append(
+                "PoE2 1.0.0 official change (https://pathofexile2.com/community/post/683): "
+                "Critical Hit Chance was removed from Jewels (generic Critical Damage Bonus "
+                "remains)."
+            )
 
     # Collapse ambiguous-ID count(min=1) groups first to respect GGG's <=3 stat-group cap
     cap_unauth_stat_groups(

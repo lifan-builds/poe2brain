@@ -51,8 +51,8 @@ _ALL_OFFHAND_FILTER_CLASSES: frozenset[str] = frozenset(
         "Crest Shields",
         "Foci",
         "Quivers",
-        "Round Shields",
         "Shields",
+        "Targes",
         "Tower Shields",
     }
 )
@@ -289,7 +289,7 @@ def _build_filter_context_from_parts(
                 weapon_classes.append(wc)
         for oc in def_o:
             if oc == "Shields" and "Shields" not in idx.valid_filter_classes:
-                for sub in ("Tower Shields", "Crest Shields", "Round Shields"):
+                for sub in ("Tower Shields", "Crest Shields", "Targes"):
                     if sub in idx.valid_filter_classes and sub not in offhand_classes:
                         offhand_classes.append(sub)
             elif oc not in offhand_classes:
@@ -304,10 +304,15 @@ def _build_filter_context_from_parts(
             for w in ("Spears", "Bows", "Crossbows", "Quarterstaves", "Talismans", "Two Hand Maces")
         ):
             offhand_classes.append("Foci")
-        elif any(w in weapon_classes for w in ("One Hand Maces", "Flails")) and (
-            "Two Hand Maces" not in weapon_classes
+        elif any(w in weapon_classes for w in ("One Hand Maces", "Flails", "One Hand Swords")) and (
+            "Two Hand Maces" not in weapon_classes and "Two Hand Swords" not in weapon_classes
         ):
-            offhand_classes.append("Shields")
+            if "Shields" in idx.valid_filter_classes:
+                offhand_classes.append("Shields")
+            else:
+                for sub in ("Tower Shields", "Crest Shields", "Targes"):
+                    if sub in idx.valid_filter_classes and sub not in offhand_classes:
+                        offhand_classes.append(sub)
 
     ar_v = float(armour or 0.0)
     ev_v = float(evasion or 0.0)

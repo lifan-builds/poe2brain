@@ -44,7 +44,13 @@ _CONDITIONAL_PADDING_SUPPORTS: tuple[tuple[str, str], ...] = (
     ),
     (
         "ambush",
-        "Ambush only applies on Full-Life / opening hits and severely inflates sustained Boss DPS.",
+        "Ambush (renamed Find Weakness in 1.0) only applies on Full-Life / opening hits "
+        "and severely inflates sustained Boss DPS.",
+    ),
+    (
+        "find weakness",
+        "Find Weakness (1.0 rename of Ambush) only inflicts Critical Weakness on Full-Life / "
+        "opening hits — verify sustained Critical Weakness uptime on bosses.",
     ),
     (
         "execute",
@@ -219,12 +225,11 @@ def _detect_unmodeled_poe2_mechanics(
     return out
 
 
-_PRELIM_1_0_SOURCE_NOTE_EN = (
-    "Preliminary 1.0.0 CN patch notes (Dec 7) — re-verify against official GGG EN notes "
-    "& Dec 11 datamine."
+_OFFICIAL_1_0_SOURCE_NOTE_EN = (
+    "Official GGG 1.0.0 Patch Notes (https://pathofexile2.com/community/post/683)."
 )
-_PRELIM_1_0_SOURCE_NOTE_ZH = (
-    "（基于 12 月 7 日 1.0.0 早期蓝贴，最终数值请以 GGG 官方英文蓝贴与 12 月 11 日解包为准。）"
+_OFFICIAL_1_0_SOURCE_NOTE_ZH = (
+    "（依据 GGG 官方 1.0.0 补丁说明：https://pathofexile2.com/community/post/683。）"
 )
 
 _POB2_1_0_CALC_DRIFT_RULES: tuple[tuple[str, str, Literal["high", "medium", "info"]], ...] = (
@@ -235,42 +240,112 @@ _POB2_1_0_CALC_DRIFT_RULES: tuple[tuple[str, str, Literal["high", "medium", "inf
     ("pob2_1_0_drift_radius_jewel_shrink", "Radius Jewels (-30% radius / -51% area)", "high"),
     ("pob2_1_0_drift_sorcery_ward", "Sorcery Ward (32,000 -> 5,000 cap)", "high"),
     ("pob2_1_0_drift_infernalist_beidat", "Infernalist Beidat (25% -> 33% Life Reserved)", "high"),
-    ("pob2_1_0_drift_gas_cloud_ignite", "Gas Cloud Ignite auto-detonate removed", "high"),
-    ("pob2_1_0_drift_removed_support", "Removed / deleted 1.0 Support Gems", "high"),
-    ("pob2_1_0_drift_changed_support", "Reworked 1.0 Support Gems", "high"),
-    ("pob2_1_0_drift_aldurs_legacies", "Aldur's Legacies same-name Unique ban", "medium"),
-    ("pob2_1_0_drift_charm_slots_liberation", "6 Charm Slots / Belt +1-2 / Liberation", "info"),
-    ("pob2_1_0_drift_changed_unique", "Reworked 1.0 Uniques (Maelstrom / Taming)", "high"),
-    ("pob2_1_0_drift_round_shield_parry", "Round Shields -> Parry (was Raise Shield)", "medium"),
+    (
+        "pob2_1_0_drift_gas_cloud_ignite",
+        "Gas Cloud Ignite auto-detonate & Radiant Grief rework",
+        "high",
+    ),
+    ("pob2_1_0_drift_necrotic_poison", "Necrotic Poison & Gas Cloud 1-stack cap", "medium"),
+    ("pob2_1_0_drift_removed_support", "Removed / deleted / converted 1.0 Support Gems", "high"),
+    ("pob2_1_0_drift_changed_support", "Reworked 1.0 Support & Skill Gems", "high"),
+    (
+        "pob2_1_0_drift_aldurs_legacies",
+        "Aldur's Legacy Socket-Bound & same-name Unique ban",
+        "medium",
+    ),
+    (
+        "pob2_1_0_drift_charm_slots_liberation",
+        "6 Charm Slots / Belt +1-2 / Rune of Liberation",
+        "info",
+    ),
+    ("pob2_1_0_drift_changed_unique", "Reworked 1.0 Uniques", "high"),
+    ("pob2_1_0_drift_round_shield_parry", "Targes -> Parry (was Raise Shield)", "medium"),
     ("pob2_1_0_drift_dual_wield_as", "Dual Wield simultaneous average Attack Speed", "info"),
     ("pob2_1_0_drift_max_charges", "Max Charge passive tree cuts", "medium"),
     ("pob2_1_0_drift_embrace_the_night", "Embrace the Night (0-Spirit exclusivity)", "high"),
+    (
+        "pob2_1_0_drift_pain_attunement",
+        "Pain Attunement 1.0 rework (+20% more on Low-Life hit / +50% enemy crit)",
+        "high",
+    ),
+    (
+        "pob2_1_0_drift_caster_weapon_prefix",
+        "Caster Weapon/Focus +Level moved to Prefix & % More",
+        "high",
+    ),
+    ("pob2_1_0_drift_two_hand_rebalance", "2H Martial Weapons ~1.3x / -9% added damage", "medium"),
+    ("pob2_1_0_drift_glove_crit_swap", "Gloves Crit Damage removed -> Crit Chance added", "medium"),
+    ("pob2_1_0_drift_quiver_ele_flat", "Quiver flat Elemental Added Damage removed", "medium"),
+    ("pob2_1_0_drift_fox_idol_body", "Fox Idol no longer self-bonds on Body Armour", "medium"),
+    (
+        "pob2_1_0_drift_socket_bound_tattoo",
+        "Socket-Bound Runes banned in Martial Artist Tattoos",
+        "high",
+    ),
+    ("pob2_1_0_drift_crossbow_reload_fix", "Crossbow reload speed 2x bug fixed", "medium"),
+    ("pob2_1_0_drift_sanctification_range", "Sanctification roll range fixed to 78%–122%", "info"),
+    (
+        "pob2_1_0_drift_companion_caps",
+        "Companion caps fixed (75% max res, 50% block, 15s revive)",
+        "medium",
+    ),
+    ("pob2_1_0_drift_ascendancy_rework", "1.0 Ascendancy reworks & rebalances", "high"),
 )
 
 _POB2_1_0_REMOVED_SUPPORTS: dict[str, str] = {
     "catharsis": "deleted on login in 1.0",
-    "volatility": "deleted on login in 1.0",
-    "pitiless critical": "removed in 1.0",
-    "pinpoint critical": "removed in 1.0",
-    "poison i": "unobtainable/removed in 1.0 (generic Poison chance purged)",
-    "poison ii": "unobtainable/removed in 1.0 (generic Poison chance purged)",
-    "poison iii": "unobtainable/removed in 1.0 (generic Poison chance purged)",
-    "bleed i": "unobtainable/removed in 1.0 (generic Bleed chance purged)",
-    "bleed ii": "unobtainable/removed in 1.0 (generic Bleed chance purged)",
-    "bleed iii": "unobtainable/removed in 1.0 (generic Bleed chance purged)",
-    "bleed iv": "unobtainable/removed in 1.0 (generic Bleed chance purged)",
-    "incision": "unobtainable/removed in 1.0",
-    "armour break i": "removed in 1.0 (existing converted to Break Endurance)",
-    "armour break ii": "removed in 1.0 (existing converted to Break Endurance)",
-    "armour break iii": "removed in 1.0 (existing converted to Break Endurance)",
-    "urgent totems iii": "removed in 1.0",
-    "blindside": "removed in 1.0",
-    "brutus' brain": "removed in 1.0",
-    "rapid attacks iii": "removed in 1.0",
-    "projectile acceleration iii": "removed in 1.0",
-    "upwelling": "removed in 1.0",
-    "overreach": "removed in 1.0",
-    "rending apex": "removed in 1.0",
+    "volatility": "deleted on login in 1.0 (Volatility buff removed globally)",
+    "armour break i": "converted to Break Endurance family in 1.0",
+    "armour break ii": "converted to Break Endurance family in 1.0",
+    "armour break iii": "converted to Break Endurance family in 1.0",
+    "cold penetration": "converted to Elemental Penetration in 1.0",
+    "fire penetration": "converted to Elemental Penetration in 1.0",
+    "fire penetration i": "converted to Elemental Penetration in 1.0",
+    "fire penetration ii": "can no longer be obtained in 1.0",
+    "lightning penetration": "converted to Elemental Penetration in 1.0",
+    "admixture": "can no longer be obtained in 1.0",
+    "alignment i": "can no longer be obtained in 1.0",
+    "alignment ii": "can no longer be obtained in 1.0",
+    "alignment iii": "can no longer be obtained in 1.0",
+    "barbs iii": "can no longer be obtained in 1.0",
+    "bleed i": "can no longer be obtained in 1.0 (generic Bleed chance purged)",
+    "bleed ii": "can no longer be obtained in 1.0 (generic Bleed chance purged)",
+    "bleed iii": "can no longer be obtained in 1.0 (generic Bleed chance purged)",
+    "bleed iv": "can no longer be obtained in 1.0 (generic Bleed chance purged)",
+    "blindside": "can no longer be obtained in 1.0",
+    "bounty ii": "can no longer be obtained in 1.0",
+    "branching fissures i": "can no longer be obtained in 1.0",
+    "branching fissures ii": "can no longer be obtained in 1.0",
+    "brutus' brain": "can no longer be obtained in 1.0",
+    "catha's brilliance": "can no longer be obtained in 1.0",
+    "commiserate": "can no longer be obtained in 1.0",
+    "crackling barrier": "can no longer be obtained in 1.0",
+    "excise": "can no longer be obtained in 1.0",
+    "execrate": "can no longer be obtained in 1.0",
+    "incision": "can no longer be obtained in 1.0",
+    "inexorable critical i": "can no longer be obtained in 1.0",
+    "inexorable critical ii": "can no longer be obtained in 1.0",
+    "overreach": "can no longer be obtained in 1.0",
+    "persistent ground iii": "can no longer be obtained in 1.0",
+    "pin ii": "can no longer be obtained in 1.0",
+    "pin iii": "can no longer be obtained in 1.0",
+    "pinpoint critical": "can no longer be obtained in 1.0",
+    "poison i": "can no longer be obtained in 1.0 (generic Poison chance purged)",
+    "poison ii": "can no longer be obtained in 1.0 (generic Poison chance purged)",
+    "poison iii": "can no longer be obtained in 1.0 (generic Poison chance purged)",
+    "practical magic ii": "can no longer be obtained in 1.0",
+    "projectile acceleration iii": "can no longer be obtained in 1.0",
+    "rapid attacks iii": (
+        "flagged unobtainable / renamed Frantic Rapid Attacks in 1.0 PN (verify at launch)"
+    ),
+    "reinforced totems i": "can no longer be obtained in 1.0",
+    "reinforced totems ii": "can no longer be obtained in 1.0",
+    "remnant potency iii": "can no longer be obtained in 1.0",
+    "rending apex": "can no longer be obtained in 1.0",
+    "syzygy": "can no longer be obtained in 1.0",
+    "upwelling i": "can no longer be obtained in 1.0",
+    "upwelling ii": "can no longer be obtained in 1.0",
+    "urgent totems iii": "can no longer be obtained in 1.0",
 }
 
 _POB2_1_0_CHANGED_SUPPORTS: tuple[
@@ -286,7 +361,7 @@ _POB2_1_0_CHANGED_SUPPORTS: tuple[
         "PoB2 0.5.5 仍会对非强化技能生效。",
     ),
     (
-        "uhtred's",
+        "uhtred's constellation",
         "pob2_1_0_drift_uhtreds",
         "high",
         "Uhtred's Constellation can no longer support Triggered Gems and its Cost Multiplier "
@@ -294,14 +369,23 @@ _POB2_1_0_CHANGED_SUPPORTS: tuple[
         "乌特雷德的星座在 1.0 无法辅助触发技能，且消耗倍率由 100% 上调至 150%。",
     ),
     (
+        "uhtred's rite",
+        "pob2_1_0_drift_uhtreds_rite",
+        "info",
+        "Uhtred's Rite converts from 'During Flask Effect' to a fixed 8-second window after "
+        "using a Life or Mana Flask in 1.0.",
+        "乌特雷德之仪在 1.0 由「药剂生效期间」改为使用生命或魔力药剂后固定 8 秒。",
+    ),
+    (
         "brutality",
         "pob2_1_0_drift_brutality",
         "medium",
         "Brutality I/II is inverted from 25/30% more Phys (no Ele/Chaos) to 'Gain 25/30% of "
         "Damage as Extra Physical Damage + 50% less Elemental Damage' "
-        "(now Chaos/Poison-compatible).",
+        "(now Chaos/Poison-compatible); Brutality III renamed Pure Brutality "
+        "(lost 20% Phys DR ignore).",
         "残暴 I/II 在 1.0 改为「获得 25/30% 额外物理伤害 + 元素伤害总降 50%」"
-        "（不再封锁混沌/中毒）。",
+        "（不再封锁混沌/中毒）；残暴 III 改名为 Pure Brutality 并移除无视物免几率。",
     ),
     (
         "muster",
@@ -315,25 +399,28 @@ _POB2_1_0_CHANGED_SUPPORTS: tuple[
     (
         "hollow form",
         "pob2_1_0_drift_hollow_form",
-        "medium",
-        "Hollow Form / Trap hit-support eligibility is narrowed in 1.0; verify support links "
-        "against 1.0 gem tags rather than PoB2 0.5.5.",
-        "Hollow Form 与陷阱辅助标签在 1.0 收紧，请以 1.0 宝石标签复核连法。",
+        "high",
+        "Hollow Form adds 'You cannot gain Power Charges while using this Skill' and narrows "
+        "non-hitting attack support eligibility in 1.0.",
+        "空明形态在 1.0 新增「使用该技能期间无法获得暴击球」，并收紧非击中攻击辅助标签。",
     ),
     (
         "mana flare",
         "pob2_1_0_drift_mana_flare",
         "high",
-        "Mana Flare is self-cast only in 1.0 (breaks Triggered / Cast on Critical Mana Flare).",
-        "魔力闪焰在 1.0 改为仅限手施（无法再配合暴击施法等触发机制）。",
+        "Mana Flare is self-used Skills only in 1.0 "
+        "(breaks Triggered / Cast on Critical Mana Flare).",
+        "魔力闪焰在 1.0 改为仅限手施技能（无法再配合暴击施法等触发机制）。",
     ),
     (
         "charge regulation",
         "pob2_1_0_drift_charge_regulation",
-        "medium",
-        "Charge Regulation Power Charge bonus drops from 24–26% MORE Crit Chance to 27–30% "
-        "INCREASED Crit Chance in 1.0.",
-        "充能调节的暴击球加成由 24–26% 总增暴击率下调为 27–30% 提高暴击率。",
+        "high",
+        "Charge Regulation takes a double nerf in 1.0: Power Charge bonus drops from "
+        "24–26% MORE Crit Chance -> 27–30% INCREASED Crit Chance, AND Frenzy Charge Skill "
+        "Speed drops from 24–25% -> 18–19% increased Skill Speed.",
+        "充能调节在 1.0 遭双重削弱：暴击球由 24–26% 总增暴击率改为 27–30% 提高暴击率，"
+        "狂怒球技能速度由 24–25% 降至 18–19%。",
     ),
     (
         "withering touch",
@@ -343,10 +430,11 @@ _POB2_1_0_CHANGED_SUPPORTS: tuple[
         "Chaos-hit builds alongside Withered's +50% global DoT taken), BUT still requires dealing "
         "Chaos damage vs enemy Ailment Threshold to roll Withered — pure Ignite/Bleed/Phys DoT "
         "builds dealing 0 Chaos hit damage get 0% Withered and must use Withering Presence "
-        "(30 Spirit), Infernalist Pact of Ghorr, Wither / His Foul Emergence, or '% Extra Chaos'.",
+        "(30 Spirit), Infernalist Covenant of Ghorr, Wither / His Foul Emergence, "
+        "or '% Extra Chaos'.",
         "凋零之触在 1.0 移除了 25% 伤害总降惩罚（对混沌/中毒/含混沌击中构筑是重大加强），但仍要求"
         "造成混沌击中伤害对比异常状态阈值才能触发凋零——纯点燃/流血/物理持续伤构筑需改用凋零光环"
-        "（30 精魂）、戈尔契约、凋零诅咒/污秽涌现或额外混沌击中。",
+        "（30 精魂）、狱术士戈尔盟约（Covenant of Ghorr）、凋零诅咒/污秽涌现或额外混沌击中。",
     ),
     (
         "derange",
@@ -358,6 +446,112 @@ _POB2_1_0_CHANGED_SUPPORTS: tuple[
         "精神错乱在 1.0 移除智力缩放，改为固定 30% 总增非异常持续伤害并支持引导技能，"
         "但仍额外消耗等值 100% 魔力消耗的能量护盾（无护盾构筑无法释放）。",
     ),
+    (
+        "swift affliction",
+        "pob2_1_0_drift_swift_affliction",
+        "info",
+        "Swift Affliction I/II gains +30% more Damaging Ailment Magnitude in 1.0 (PoB2 0.5.5 "
+        "understates Poison/Bleed/Ignite DPS on Swift Affliction links); "
+        "tier III renamed Acute Affliction.",
+        "极速苦痛 I/II 在 1.0 新增 30% 总增伤害型异常状态幅度（PoB2 0.5.5 低估持续异常伤）。",
+    ),
+    (
+        "mysticism",
+        "pob2_1_0_drift_mysticism",
+        "medium",
+        "Mysticism I/II is reworked in 1.0: while on Full ES with supported skill active, gain "
+        "Mysticism (+15% more Spell Damage + Mana costs Converted to ES costs; "
+        "II adds 35% inc effect).",
+        "神秘主义 I/II 在 1.0 重做为满盾触发「15% 总增法术伤害 + 魔力消耗转为护盾消耗」。",
+    ),
+    (
+        "frostfire",
+        "pob2_1_0_drift_frostfire",
+        "info",
+        "Frostfire in 1.0 consumes ALL Freeze consumptions on target for 25% more Ignite Damage "
+        "+ 25% more per Freeze consumption consumed (up to +100% more on Uniques with 3 consumes).",
+        "霜火在 1.0 消耗目标全部冰冻消耗次数，提供 25% 总增点燃 + 每次消耗额外 25%"
+        "（首领 3 次最高 +100%）。",
+    ),
+    (
+        "innervate",
+        "pob2_1_0_drift_innervate",
+        "info",
+        "Innervate now triggers on Shocking or Electrocuting an enemy (was on killing a Shocked "
+        "enemy) — +25% Extra Lightning for 5s now works cleanly on Pinnacle Bosses in 1.0!",
+        "闪电灌注在 1.0 改为感电或触电敌人时触发（原为击杀感电敌人），"
+        "单体首领战已可稳定触发 25% 额外闪电。",
+    ),
+    (
+        "overwhelming presence",
+        "pob2_1_0_drift_overwhelming_presence",
+        "medium",
+        "Overwhelming Presence changes from 'reduced' to '18–24% LESS Elemental Ailment Threshold "
+        "/ 19–25% LESS Stun Threshold' in 1.0 (multiplicative instead of additive).",
+        "压倒性存在在 1.0 由「降低」改为「18–24% 总降元素异常阈值 / 19–25% 总降晕眩阈值」。",
+    ),
+    (
+        "supercritical",
+        "pob2_1_0_drift_supercritical",
+        "medium",
+        "Supercritical is nerfed from 100% -> 75% increased Critical Damage Bonus in 1.0.",
+        "超临界在 1.0 由 100% 暴击伤害加成下调至 75%。",
+    ),
+    (
+        "controlled destruction",
+        "pob2_1_0_drift_controlled_destruction",
+        "info",
+        "Controlled Destruction is buffed from 25% -> 30% more Spell Hit Damage in 1.0.",
+        "精准破坏在 1.0 由 25% 上调至 30% 总增法术击中伤害。",
+    ),
+    (
+        "spark",
+        "pob2_1_0_drift_spark_hit_cd",
+        "medium",
+        "Spark same-cast projectile re-hit cooldown increases from 0.66s -> 1.0s in 1.0 "
+        "(lowers multi-hit overlap DPS in enclosed arenas).",
+        "电球在 1.0 同一施放投射物重复击中冷却由 0.66 秒延长至 1.0 秒（削弱小房间反弹叠伤）。",
+    ),
+    (
+        "twister",
+        "pob2_1_0_drift_twister_nerf",
+        "high",
+        "Twister takes a double nerf in 1.0: damage cut from 80–232% -> 65–171% AND same-cast "
+        "hit cooldown increases from 0.66s -> 1.0s.",
+        "旋风在 1.0 遭双重削弱：倍率由 80–232% 降至 65–171%，"
+        "且同施放击中冷却由 0.66 秒延长至 1.0 秒。",
+    ),
+    (
+        "armour explosion",
+        "pob2_1_0_drift_armour_explosion",
+        "info",
+        "Armour Explosion scales 75–365% Attack Damage (Lv1–20 copying parent gem level, was "
+        "flat 30%) and becomes a costless inherent trigger in 1.0.",
+        "破甲爆破在 1.0 改为 75–365% 攻击伤害（随主技能等级缩放，原固定 30%）且零消耗触发。",
+    ),
+    (
+        "expanse",
+        "pob2_1_0_drift_expanse",
+        "medium",
+        "Expanse is buffed from 50% -> 100% inc AoE in 1.0 AND joins the Increased AoE Support "
+        "Family (cannot stack alongside Magnified Effect / Increased AoE family supports).",
+        "广域在 1.0 范围提高由 50% 升至 100%，但并入范围扩大辅助家族（不可与同族辅助叠加）。",
+    ),
+    (
+        "arakaali's lust",
+        "pob2_1_0_drift_arakaalis_lust",
+        "high",
+        "Arakaali's Lust bugfix in 1.0 enforces its intended 40% more damage cap (was bugged "
+        "at 40 Poisons = 320% more damage in 0.5.5!).",
+        "阿拉卡力之欲在 1.0 修复上限为 40% 总增伤害（0.5.5 曾错误叠加至 40 层中毒 = 320% 总增）。",
+    ),
+    (
+        "refutation",
+        "pob2_1_0_drift_refutation_removed",
+        "high",
+        "Refutation (Kalguuran Active Skill) is REMOVED and can no longer be obtained in 1.0.",
+        "卡古兰主动技能「Refutation」在 1.0 已移除且无法获取。",
+    ),
 )
 
 _POB2_1_0_CHANGED_UNIQUES: tuple[
@@ -367,9 +561,9 @@ _POB2_1_0_CHANGED_UNIQUES: tuple[
         "melting maelstrom",
         "pob2_1_0_drift_melting_maelstrom",
         "high",
-        "Melting Maelstrom is capped at 1 active instance at a time in 1.0 (infinite flask "
-        "stacking removed).",
-        "融解漩涡在 1.0 限制同时仅能生效 1 层（无限叠瓶失效）。",
+        "Melting Maelstrom is capped at 1 active Flask Effect instance at a time in 1.0 "
+        "(infinite flask stacking removed).",
+        "融解漩涡在 1.0 限制同时仅能生效 1 层药剂效果（无限叠瓶失效）。",
     ),
     (
         "the taming",
@@ -380,18 +574,135 @@ _POB2_1_0_CHANGED_UNIQUES: tuple[
         "驯服在 1.0 将风系技能必出三元素地面改为各 25–50% 几率（且旋风同步削弱）。",
     ),
     (
+        "rathpith globe",
+        "pob2_1_0_drift_rathpith_globe",
+        "high",
+        "Rathpith Globe Spell Crit Chance per 100 Max Life is slashed 3x from 3% -> 1% in 1.0 "
+        "(Spell Damage 6% -> 7% per 100 Max Life) — PoB2 0.5.5 severely overstates Rathpith Crit!",
+        "拉斯皮斯球体每 100 最大生命提供的法术暴击率在 1.0 由 3% 砍至 1%（法伤 6%->7%），"
+        "PoB2 0.5.5 严重高估暴击率！",
+    ),
+    (
+        "the brass dome",
+        "pob2_1_0_drift_brass_dome",
+        "high",
+        "The Brass Dome max Elemental Resistance penalty worsens from -5% to -1% -> -10% to -5% "
+        "in 1.0 (divinable) — PoB2 0.5.5 overstates Elemental Max Hit.",
+        "黄铜穹顶在 1.0 的全最大元素抗性惩罚由 -5%~-1% 恶化至 -10%~-5%（可神圣洗），"
+        "PoB2 0.5.5 会高估元素最大承伤。",
+    ),
+    (
+        "blood price",
+        "pob2_1_0_drift_blood_price",
+        "high",
+        "Blood Price is completely reworked in 1.0: grants Blood Magic, enemies in Presence have "
+        ">=10% Life Reserved, and Attacks gain Added Physical Damage equal to 25–33% of Life Cost.",
+        "血价在 1.0 全面重做：提供祭血术、周围敌人至少保留 10% 生命，"
+        "攻击获得等同生命消耗 25–33% 的附加物伤。",
+    ),
+    (
         "tangletongue",
         "pob2_1_0_drift_tangletongue",
         "medium",
-        "Tangletongue flat crit is reduced from +5–8% to +4–6% in 1.0.",
+        "Tangletongue flat base crit is reduced from +5–8% to +4–6% in 1.0.",
         "缠舌在 1.0 的基础暴击率由 +5–8% 下调至 +4–6%。",
     ),
     (
         "the ordained",
         "pob2_1_0_drift_the_ordained",
         "medium",
-        "The Ordained flat crit roll changes from +5–8% to +3–7% in 1.0.",
-        "The Ordained 暴击词缀由 +5–8% 调整为 +3–7%。",
+        "The Ordained base crit drops +5–8% -> +3–7%, Phys 150–250% -> 100–150%, and Righteous "
+        "Descent becomes 2.5s Added Attack Time (was 2s Total) in 1.0.",
+        "The Ordained 基础暴击率由 +5–8% 降至 +3–7%，物理伤害由 150–250% 降至 100–150%。",
+    ),
+    (
+        "seed of cataclysm",
+        "pob2_1_0_drift_seed_of_cataclysm",
+        "medium",
+        "Seed of Cataclysm Spell Crit Chance drops from 30–50% -> 25–40% in 1.0.",
+        "灾变之种在 1.0 的法术暴击率由 30–50% 下调至 25–40%。",
+    ),
+    (
+        "hinekora's sight",
+        "pob2_1_0_drift_hinekoras_sight",
+        "medium",
+        "Hinekora's Sight loses Future-Past and now grants Inevitable Attack Critical Hits + "
+        "+500–1000 Accuracy/Evasion in 1.0.",
+        "希涅科拉之眼在 1.0 移除未来过往，改为提供「必然攻击暴击」与 +500–1000 命中/闪避。",
+    ),
+    (
+        "nebuloch",
+        "pob2_1_0_drift_nebuloch",
+        "high",
+        "Nebuloch no longer consumes an Endurance Charge to guarantee Critical Hits in 1.0 — "
+        "now grants 150% of Damage as Extra Chaos + 40–75% inc Crit Chance instead.",
+        "星云在 1.0 不再消耗耐力球必暴，改为获得 150% 额外混沌伤与 40–75% 提高暴击率。",
+    ),
+    (
+        "cadiro's gambit",
+        "pob2_1_0_drift_cadiros_gambit",
+        "high",
+        "Cadiro's Gambit Diamond Arrows drop from guaranteed Crit to Lucky Crit (and Crescendo "
+        "loses 60% inc Damage per chain) in 1.0.",
+        "卡迪罗的豪赌在 1.0 将钻石箭必暴削弱为幸运暴击（并移除连锁增伤）。",
+    ),
+    (
+        "trampletoe",
+        "pob2_1_0_drift_trampletoe",
+        "high",
+        "Trampletoe 30% overkill splash no longer double-scales with damage modifiers in 1.0 "
+        "(affects existing items; MS buffed 15% -> 20%).",
+        "践踏之趾在 1.0 的 30% 溢出伤害不再二次吃伤害词缀缩放（追溯影响旧装备；移速 15%->20%）。",
+    ),
+    (
+        "the adorned",
+        "pob2_1_0_drift_the_adorned",
+        "medium",
+        "The Adorned rolls change to 13–127% for Magic Corrupted Jewels (was 0–150%) and "
+        "3–29% for Rare Corrupted Jewels (was 0–75%, divinable) in 1.0.",
+        "缀饰在 1.0 的数值改为魔法腐化珠宝 13–127%（原 0–150%）、稀有腐化珠宝 3–29%（原 0–75%）。",
+    ),
+    (
+        "palm of the dreamer",
+        "pob2_1_0_drift_palm_of_the_dreamer",
+        "high",
+        "Palm of the Dreamer now has '100% reduced Spirit' in 1.0 — PoB2 0.5.5 severely "
+        "overstates available Spirit.",
+        "梦境者之掌在 1.0 新增「精魂降低 100%」，PoB2 0.5.5 会严重高估可用精魂。",
+    ),
+    (
+        "sacred flame",
+        "pob2_1_0_drift_sacred_flame_spirit",
+        "high",
+        "Sacred Flame now has '50% reduced Spirit' in 1.0 — "
+        "PoB2 0.5.5 overstates Spirit pool by 2x.",
+        "圣焰在 1.0 新增「精魂降低 50%」，PoB2 0.5.5 精魂池高估一倍。",
+    ),
+    (
+        "guiding palm of the",
+        "pob2_1_0_drift_guiding_palm_spirit",
+        "high",
+        "Guiding Palm of the Eye/Heart/Mind now has '50% reduced Spirit' in 1.0 — "
+        "PoB2 0.5.5 overstates Spirit pool.",
+        "指引之掌（眼/心/智）在 1.0 新增「精魂降低 50%」，PoB2 0.5.5 精魂池高估。",
+    ),
+    (
+        "alpha's howl",
+        "pob2_1_0_drift_alphas_howl",
+        "medium",
+        "Alpha's Howl Spirit is nerfed from +100 -> +60 (divinable) and grants Werewolf Pack / "
+        "Packleader in 1.0.",
+        "狼头（Alpha's Howl）精魂在 1.0 由 +100 下调至 +60（可神圣洗）。",
+    ),
+    (
+        "pragmatism",
+        "pob2_1_0_drift_pragmatism",
+        "high",
+        "Pragmatism is reworked in 1.0: Maji Platemail with +17% Chaos Res (was -17%), +1–3 "
+        "Charm Slots, and 'Charms cannot be used' — instead grants passive Wildwood Empowerment "
+        "bonuses per equipped Charm.",
+        "实用主义胸甲在 1.0 重做：+17% 混抗、+1–3 护符槽、护符无法主动触发，"
+        "改为按装备护符提供常驻林地增益。",
     ),
     (
         "doedre's tenure",
@@ -407,12 +718,12 @@ _POB2_1_0_CHANGED_UNIQUES: tuple[
         "high",
         "Coward's Legacy is rewritten in 1.0 to 'always considered on Low Life' + 5% Movement "
         "Speed, BUT curses you with Despair (Chaos Res penalty; Chaos deals 2x ES damage in PoE2 "
-        "— solve via CI, curse immunity, or Chaos Res overcap). Watch PoE2 Pain Attunement "
-        "Full-Life anti-synergy: Full Life (-30% less Crit Dmg Bonus) and Low Life (+30% more) "
-        "BOTH apply = 0.7 x 1.3 = 0.91 (-9% net nerf unless you reserve >=1 Life).",
+        "— solve via CI, curse immunity, or Chaos Res overcap). Note: 1.0 completely reworked "
+        "Pain Attunement (removed the old 0.5.5 Full-Life penalty; now +20% more Damage for 8s "
+        "when Hit on Low Life + 50% more enemy Critical Damage Bonus).",
         "懦夫之遗在 1.0 改为常驻濒血 + 5% 移速，但会让你持续受到绝望诅咒（扣减混沌抗性，PoE2 混沌对"
-        "护盾双倍扣盾，需 CI/免疫诅咒/溢出混抗解决）。满血时 PoE2 苦痛灵曲会同时触发满血总降 30% "
-        "与濒血总增 30%（0.7×1.3=0.91，净亏 9%，需至少保留 1 点生命）。",
+        "护盾双倍扣盾，需 CI/免疫诅咒/溢出混抗解决）。注：1.0 苦痛灵曲已全面重做并移除旧版满血惩罚"
+        "（改为濒血受击后 8 秒总增 20% 伤害 + 敌人对你暴击伤害加成总增 50%）。",
     ),
 )
 
@@ -461,6 +772,23 @@ _BELT_THREE_CHARMS_RE = re.compile(
 )
 
 
+def is_live_patch_1_0_or_newer(*, live_patch: str | None = None) -> bool:
+    """Return True iff the effective live PoE2 patch is >= 1.0.0.
+
+    Unlike `is_pob2_1_0_calc_drift_active`, this stays True even after upstream
+    PoB2 ships `TreeData/1_0`, and gates permanent PoE2 1.0.0 game rules.
+    """
+    from poe2brain.config import get_gamedata_patch
+    from poe2brain.setup.updater import parse_version_tuple, resolve_effective_live_patch
+
+    eff_live = (
+        live_patch
+        if live_patch is not None
+        else (resolve_effective_live_patch(cached_only=True) or get_gamedata_patch())
+    )
+    return bool(eff_live and parse_version_tuple(eff_live) >= (1, 0, 0))
+
+
 def is_pob2_1_0_calc_drift_active(
     *,
     live_patch: str | None = None,
@@ -471,16 +799,10 @@ def is_pob2_1_0_calc_drift_active(
     Stays False on live 0.5.5 default and auto-disables as soon as PoB2 TreeData/1_0 lands.
     Set `POE2BRAIN_LIVE_PATCH=1.0.0` locally to preview 1.0 drift warnings before launch.
     """
-    from poe2brain.config import get_gamedata_patch
     from poe2brain.knowledge.tree import discover_latest_tree_version
-    from poe2brain.setup.updater import parse_version_tuple, resolve_effective_live_patch
+    from poe2brain.setup.updater import parse_version_tuple
 
-    eff_live = (
-        live_patch
-        if live_patch is not None
-        else (resolve_effective_live_patch(cached_only=True) or get_gamedata_patch())
-    )
-    if not eff_live or parse_version_tuple(eff_live) < (1, 0, 0):
+    if not is_live_patch_1_0_or_newer(live_patch=live_patch):
         return False
 
     tree_ver = (loaded_tree_version or "").strip() or None
@@ -492,6 +814,29 @@ def is_pob2_1_0_calc_drift_active(
     if not tree_ver:
         return True
     return parse_version_tuple(tree_ver)[:2] < (1, 0)
+
+
+_TWO_HAND_MARTIAL_TYPES: frozenset[str] = frozenset(
+    {
+        "two handed mace",
+        "two hand mace",
+        "quarterstaff",
+        "crossbow",
+        "two handed sword",
+        "two hand sword",
+        "two handed axe",
+        "two hand axe",
+    }
+)
+
+_GLOVE_CRIT_DMG_RE = re.compile(r"(?im)critical\s+(?:damage\s+bonus|strike\s+multiplier)")
+_QUIVER_ELE_FLAT_RE = re.compile(
+    r"(?im)adds\s+\d+\s+to\s+\d+\s+(?:fire|cold|lightning)\s+damage\s+to\s+attacks"
+)
+_CASTER_PLUS_LEVEL_RE = re.compile(
+    r"(?im)\+\d+\s+to\s+level\s+of\s+all\s+(?:(?:fire|cold|lightning|chaos|physical|minion)\s+)?spell\s+skills"
+)
+_CROSSBOW_RELOAD_SPEED_RE = re.compile(r"(?im)\d+%\s+increased\s+crossbow\s+reload\s+speed")
 
 
 def _detect_pob2_1_0_calc_drift(
@@ -507,15 +852,17 @@ def _detect_pob2_1_0_calc_drift(
     config_input: Mapping[str, Any] | None = None,
     live_patch: str | None = None,
     loaded_tree_version: str | None = None,
+    patch_overlay: str = "off",
     lang: str | None = None,
 ) -> list[UnmodeledMechanicWarning]:
-    """Emit auto-disabling PoB2 0.5.5 -> 1.0.0 calc-drift warnings (preliminary CN PN)."""
+    """Emit auto-disabling PoB2 0.5.5 -> 1.0.0 calc-drift warnings (official GGG 1.0.0 PN)."""
     tree_ver = loaded_tree_version or (
         str(tree_info.get("treeVersion") or "").strip() if isinstance(tree_info, Mapping) else None
     )
     if not is_pob2_1_0_calc_drift_active(live_patch=live_patch, loaded_tree_version=tree_ver):
         return []
 
+    overlay_active = str(patch_overlay or "off").strip().lower() == "1.0"
     raw_stats_map = raw_pob_stats or {}
     dot_dps = float(
         raw_stats_map.get("TotalDotDPS")
@@ -528,7 +875,7 @@ def _detect_pob2_1_0_calc_drift(
     zh = is_zh_language(lang)
 
     def _loc(en_text: str, zh_text: str) -> str:
-        note = _PRELIM_1_0_SOURCE_NOTE_ZH if zh else _PRELIM_1_0_SOURCE_NOTE_EN
+        note = _OFFICIAL_1_0_SOURCE_NOTE_ZH if zh else _OFFICIAL_1_0_SOURCE_NOTE_EN
         return _to_zh_locale(f"{zh_text} {note}", lang) if zh else f"{en_text} [{note}]"
 
     out: list[UnmodeledMechanicWarning] = []
@@ -540,15 +887,23 @@ def _detect_pob2_1_0_calc_drift(
         severity: Literal["high", "medium", "info"],
         en_reason: str,
         zh_reason: str,
+        *,
+        modeled_by_overlay: bool = False,
     ) -> None:
         if code in seen_codes:
             return
         seen_codes.add(code)
+        eff_sev: Literal["high", "medium", "info"] = (
+            "info" if (modeled_by_overlay and overlay_active) else severity
+        )
+        if modeled_by_overlay and overlay_active:
+            en_reason = f"[Modeled by Lua patch_1_0_overlay] {en_reason}"
+            zh_reason = f"[已由 Lua patch_1_0_overlay 实时建模] {zh_reason}"
         out.append(
             UnmodeledMechanicWarning(
                 code=code,
                 skill_or_item=skill_or_item,
-                severity=severity,
+                severity=eff_sev,
                 reason=_loc(en_reason, zh_reason),
             )
         )
@@ -606,7 +961,7 @@ def _detect_pob2_1_0_calc_drift(
         ).lower()
         item_labels.append((it, title, comb))
 
-    # 1. Withered on Chaos Hit build (without Withering Collapse) + exact de-inflation math
+    # 1. Withered on Chaos Hit build (without Withering Disintegration) + exact de-inflation math
     wither_stacks: int | None = None
     for cfg_key in ("multiplierWitheredStackCount",):
         raw_v = cfg.get(cfg_key)
@@ -628,7 +983,9 @@ def _detect_pob2_1_0_calc_drift(
         or any("wither" in k.lower() for k in prov)
         or any("wither" in nd for nd in all_nodes_low)
     )
-    has_withering_collapse = "withering collapse" in all_nodes_low
+    has_withering_disintegration = (
+        "withering disintegration" in all_nodes_low or "withering collapse" in all_nodes_low
+    )
     has_blackflame = any("blackflame" in comb for _, _, comb in item_labels)
     chaos_hit_signals = (
         "hexblast",
@@ -656,7 +1013,7 @@ def _detect_pob2_1_0_calc_drift(
     if (
         has_wither_source
         and is_chaos_hit_build
-        and not has_withering_collapse
+        and not has_withering_disintegration
         and not has_blackflame
     ):
         eff_stacks = wither_stacks if wither_stacks is not None else 10
@@ -667,16 +1024,17 @@ def _detect_pob2_1_0_calc_drift(
             f"Withered ({eff_stacks} stacks)",
             "high",
             f"1.0 rewrites Withered from +5% Chaos Damage taken to +5% Damage over Time taken "
-            f"(max 10 = +50% DoT). Without the 'Withering Collapse' keystone (which bans all DoT), "
-            f"Chaos Hits gain 0% from Withered — de-inflate PoB2 0.5.5 Chaos Hit DPS by "
-            f"{deinflate_factor:.3f}x (-{loss_pct:.1f}% at {eff_stacks} stacks).",
+            f"(max 10 = +50% DoT). Without the 'Withering Disintegration' keystone (which bans "
+            f"all DoT), Chaos Hits gain 0% from Withered — raw PoB2 0.5.5 Chaos Hit DPS would "
+            f"de-inflate by {deinflate_factor:.3f}x (-{loss_pct:.1f}% at {eff_stacks} stacks).",
             f"1.0 将死亡凋零由「承受混沌伤害提高 5%/层」改为「承受持续伤害（DoT）提高 5%/层」。"
-            f"未点出「凋零崩塌（Withering Collapse）」核心天赋（点出后无法造成 DoT）时，"
-            f"混沌击中吃不到凋零增伤——PoB2 0.5.5 混沌击中秒伤需按 {deinflate_factor:.3f}x "
-            f"（{eff_stacks} 层约 -{loss_pct:.1f}%）折算。",
+            f"未点出「凋零瓦解（Withering Disintegration）」核心天赋（点出后无法造成 DoT）时，"
+            f"混沌击中吃不到凋零增伤——未开 1.0 叠加层时 PoB2 0.5.5 混沌击中秒伤需按 "
+            f"{deinflate_factor:.3f}x（{eff_stacks} 层约 -{loss_pct:.1f}%）折算。",
+            modeled_by_overlay=True,
         )
 
-    # 2. Critical Weakness (+1% flat TOTAL crit max 10, 8s vs 0.5.5 scalable base max 20, 4s)
+    # 2. Critical Weakness (+1% flat TOTAL max 10, 8s vs 0.5.5 +0.5% BASE max 20 = +10% BASE, 4s)
     cw_stacks = cfg.get("enemyCriticalWeaknessStacks")
     has_cw = (
         bool(cfg.get("conditionEnemyCriticalWeakness"))
@@ -695,12 +1053,13 @@ def _detect_pob2_1_0_calc_drift(
             "pob2_1_0_drift_critical_weakness",
             "Critical Weakness",
             "high",
-            "PoB2 0.5.5 scales Critical Weakness as +1% BASE Crit Chance per stack (max 20, 4s, "
-            "multiplied by % inc crit), whereas 1.0 changes it to +1% FLAT TOTAL Crit Chance "
-            "(unscaled by % inc crit, max 10 = +10% flat, 8s — up to ~8x smaller output).",
-            "PoB2 0.5.5 将暴击弱点按 +1% 基础暴击率×20 层（可吃百分比暴击缩放）计算；"
-            "1.0 改为每层 +1% 最终总暴击率（不吃百分比缩放，上限 10 层 = +10% 固定暴击，8 秒），"
-            "最高削弱约 8 倍。",
+            "PoB2 0.5.5 scales Critical Weakness as +0.5% BASE Crit Chance per stack (max 20 = "
+            "+10% BASE, 4s, multiplied by % inc crit), whereas 1.0 changes it to +1% FLAT TOTAL "
+            "Crit Chance per stack (unscaled by % inc crit, max 10 = +10% flat total, 8s).",
+            "PoB2 0.5.5 将暴击弱点按 +0.5% 基础暴击率×20 层"
+            "（+10% 基础暴击并吃百分比暴击缩放，4 秒）计算；"
+            "1.0 改为每层 +1% 最终总暴击率（不吃百分比缩放，上限 10 层 = +10% 固定暴击，8 秒）。",
+            modeled_by_overlay=True,
         )
 
     # 3. Totem builds: player pays Mana/Life per Totem skill use & shared cooldowns
@@ -830,41 +1189,81 @@ def _detect_pob2_1_0_calc_drift(
             "（夏乌拉之赐获得 20% 物转混沌）。",
         )
 
-    # 8. Gas Cloud Ignite auto-detonate removal
+    # 8. Gas Cloud Ignite auto-detonate removal, Radiant Grief full rework & Necrotic Poison
     gas_match = next(
         (s for s in observed_skills if any(nd in s.lower() for nd in ("gas arrow", "gas grenade"))),
         None,
     )
     has_radiant_grief = any("radiant grief" in comb for _, _, comb in item_labels)
     if gas_match is not None or has_radiant_grief:
+        rg_extra_en = (
+            " Radiant Grief itself is fully reworked in 1.0: it NO LONGER ignites enemies in "
+            "Presence for 200 base Fire — now grants 'Radiance' skill + Light Radius -> Ignite "
+            "Mag/Radiance AoE + +30–50 Life (Runemastered lost 30–50% inc Ignite Mag)."
+            if has_radiant_grief
+            else ""
+        )
+        rg_extra_zh = (
+            "「光辉哀伤」本身在 1.0 也已全面重做：不再点燃周围敌人，改为赋予 Radiance 技能"
+            "并将光照范围转化为点燃幅度与技能范围（+30–50 生命）。"
+            if has_radiant_grief
+            else ""
+        )
         _emit(
             "pob2_1_0_drift_gas_cloud_ignite",
             f"{gas_match or 'Gas Cloud'} + Radiant Grief" if has_radiant_grief else str(gas_match),
             "high",
-            "Gas Clouds NO LONGER detonate when touching Ignited enemies in 1.0 — Radiant Grief "
-            "auto-detonate setups no longer trigger explosions "
-            "(requires manual detonator or Poison-cloud play).",
-            "1.0 毒气云不再在接触被点燃敌人时自动引爆（彻底终结光辉哀伤自动引爆流派）。",
+            "Gas Clouds NO LONGER detonate when touching Ignited enemies in 1.0 (requires manual "
+            f"detonator or Necrotic Poison cloud play).{rg_extra_en}",
+            "1.0 毒气云不再在接触被点燃敌人时自动引爆"
+            f"（需手动引爆或改走坏死中毒云）。{rg_extra_zh}",
         )
 
-    # 9. Removed / deleted 1.0 supports
+    necrotic_match = next(
+        (
+            s
+            for s in observed_skills
+            if any(nd in s.lower() for nd in ("gas arrow", "plague bearer", "gas grenade"))
+        ),
+        None,
+    ) or next(
+        (
+            title or comb
+            for _, title, comb in item_labels
+            if "splinter of lorrata" in comb or "quatl's molt" in comb
+        ),
+        None,
+    )
+    if necrotic_match is not None:
+        _emit(
+            "pob2_1_0_drift_necrotic_poison",
+            str(necrotic_match),
+            "medium",
+            "1.0 introduces Necrotic Poison (ignores max Poison stack limit) and caps Gas Clouds "
+            "at 1 single Necrotic Poison per target while in cloud (no repeat cloud stacking). "
+            "Plague Bearer is unscalable and inflicts Necrotic Poison; Splinter of Lorrata makes "
+            "your Poisons Necrotic (instead of infinite regular stacks).",
+            "1.0 新增「坏死中毒（Necrotic Poison）」（不计入最大中毒层数上限），"
+            "并限制毒气云对同一目标仅施加 1 层坏死中毒（不再重复叠毒）；"
+            "瘟疫使徒不可缩放且施加坏死中毒。",
+        )
+
+    # 9. Removed / deleted / converted 1.0 supports
     removed_hits: list[str] = []
     for sup in enabled_supports:
-        low = sup.lower()
-        for key, reason in _POB2_1_0_REMOVED_SUPPORTS.items():
-            if low == key or low.startswith(f"{key} "):
-                removed_hits.append(f"{sup} ({reason})")
-                break
+        low = sup.lower().strip()
+        if low in _POB2_1_0_REMOVED_SUPPORTS:
+            removed_hits.append(f"{sup} ({_POB2_1_0_REMOVED_SUPPORTS[low]})")
     if removed_hits:
         _emit(
             "pob2_1_0_drift_removed_support",
             ", ".join(removed_hits[:3]),
             "high",
-            f"Equipped support gem(s) removed/converted in 1.0: {'; '.join(removed_hits)}.",
-            f"已装备的辅助宝石在 1.0 移除或转换：{'; '.join(removed_hits)}。",
+            f"Equipped support gem(s) removed/deleted/converted in 1.0: {'; '.join(removed_hits)}.",
+            f"已装备的辅助宝石在 1.0 移除、删除或转换：{'; '.join(removed_hits)}。",
         )
 
-    # 10. Reworked 1.0 supports
+    # 10. Reworked 1.0 supports & skills
     all_skill_and_sup = [*enabled_supports, *observed_skills]
     for needle, code, sev_s, en_msg, zh_msg in _POB2_1_0_CHANGED_SUPPORTS:
         matched_lbl = next((s for s in all_skill_and_sup if needle in s.lower()), None)
@@ -893,7 +1292,7 @@ def _detect_pob2_1_0_calc_drift(
             f"1.0 修复 {chan_match} 持续引导消耗随攻速缩放，高攻速构筑实际耗蓝远高于 PoB2 0.5.5。",
         )
 
-    # 11. Aldur's Legacies same-name Unique ban & Liberation Rune / Belt +3 Charm implicit
+    # 11. Aldur's Legacy Socket-Bound / same-name Unique ban & Rune of Liberation / Belt +3 Charm
     for it, title, comb in item_labels:
         rarity = str(it.get("rarity") or "").strip().upper()
         runes = [str(r or "").strip() for r in (it.get("runes") or ())]
@@ -901,25 +1300,29 @@ def _detect_pob2_1_0_calc_drift(
         if (
             any("legacy of " in r.lower() for r in runes)
             or "legacy of hoghunt" in raw_low
+            or "legacy of wanderlust" in raw_low
             or "legacy of ascetic" in raw_low
             or "runeseeker's call" in comb
+            or "aldur's legacy" in comb
             or "aldur's legacies" in comb
         ):
             same_name_hint = (
-                " Aldur's Legacies Runes can NO LONGER be socketed into the same-name Unique "
-                "that created them."
+                " Aldur's Legacy Runes can NO LONGER be socketed into the same Unique that "
+                "created them."
                 if rarity == "UNIQUE"
                 else ""
             )
             _emit(
                 "pob2_1_0_drift_aldurs_legacies",
-                title or ", ".join(runes[:2]) or "Aldur's Legacies",
+                title or ", ".join(runes[:2]) or "Aldur's Legacy",
                 "medium",
-                f"1.0 restricts Aldur's Legacies Runes:{same_name_hint} Runeseeker's Call rune "
-                "effect drops 200% -> 100%, Legacy of Hoghunt +5% -> +3% crit, Legacy of "
-                "Ascetic's Tread -> 66% reduced Slow Potency.",
-                "1.0 调整奥尔杜遗产（Aldur's Legacies）符文：禁止再镶嵌回同名传奇装备，"
-                "符文追寻者召唤效果 200%->100%，猪猎遗产暴击 +5%->+3%。",
+                f"1.0 restricts Aldur's Legacy Runes (now Socket-Bound — banned in Martial "
+                f"Artist Runic Meridian Tattoos):{same_name_hint} Legacy of Runeseeker's Call "
+                "75% -> 65% (Runeseeker's Call Wand 200% -> 100%), Legacy of Hoghunt +5% -> +3% "
+                "crit, Legacy of Wanderlust -> 66% reduced Slowing Potency.",
+                "1.0 调整奥尔杜遗产（Aldur's Legacy）符文（新增插槽绑定，禁止镶入武道家经脉纹身）："
+                "禁止再镶嵌回原传奇装备，符文追寻者召唤魔杖 200%->100%（遗产符文 75%->65%），"
+                "猪猎遗产暴击 +5%->+3%，旅途遗产改为减速效能降低 66%。",
             )
             break
 
@@ -935,13 +1338,15 @@ def _detect_pob2_1_0_calc_drift(
         ):
             _emit(
                 "pob2_1_0_drift_charm_slots_liberation",
-                title or slot_nm or "Charm Slots / Liberation Rune",
+                title or slot_nm or "Charm Slots / Rune of Liberation",
                 "info",
                 "1.0 raises max Charm Slots 3 -> 6, BUT Belt implicits drop +1–3 -> +1–2 Charm "
-                "Slots, Swift Alloy loses Flask Charges/s on Belts, and Liberation Rune grants "
-                "+1 Charm Slot in a Weapon socket.",
+                "Slots, Swift Alloy loses Flask Charges/s on Belts, and Rune of Liberation "
+                "(renamed from Rune of Acrobatics) grants +1 Charm Slot in a Weapon socket.",
                 "1.0 护符上限升至 6 槽，但腰带基底由 +1–3 砍至 +1–2 槽，"
-                "迅捷合金移除腰带每秒药剂充能，解放符文需占武器插槽提供 +1 护符槽。",
+                "迅捷合金移除腰带每秒药剂充能，"
+                "解放符文（Rune of Liberation）需占武器插槽提供 +1 护符槽。",
+                modeled_by_overlay=True,
             )
             break
 
@@ -954,7 +1359,7 @@ def _detect_pob2_1_0_calc_drift(
         if matched_u is not None:
             _emit(code, matched_u, sev_u, en_msg, zh_msg)
 
-    # 13. Round Shield -> Parry & Dual Wield avg AS & Max Charges
+    # 13. Targes -> Parry & Dual Wield avg AS & Max Charges
     weapon_1 = next(
         (it for it, _, _ in item_labels if str(it.get("slot") or "") == "Weapon 1"), None
     )
@@ -965,16 +1370,24 @@ def _detect_pob2_1_0_calc_drift(
         w2_type = str(weapon_2.get("type") or "").strip().lower()
         w2_base = str(weapon_2.get("baseName") or "").strip().lower()
         w2_title = str(weapon_2.get("name") or weapon_2.get("baseName") or "Weapon 2").strip()
-        if ("round shield" in w2_base or "targe" in w2_base or w2_type == "round shield") and any(
-            "raise shield" in s for s in observed_skills_low
+        if (
+            "targe" in w2_base
+            or "round shield" in w2_base
+            or w2_type in ("targe", "round shield")
+        ) and (
+            any("raise shield" in s for s in observed_skills_low)
+            or any("parry" in s for s in observed_skills_low)
         ):
             _emit(
                 "pob2_1_0_drift_round_shield_parry",
                 w2_title,
                 "medium",
-                "1.0 splits Shields into Tower/Crest/Round Shields: Round Shields now grant "
-                "'Parry' instead of 'Raise Shield' (both scale levels 1–20).",
-                "1.0 盾牌三分（塔盾/纹章盾/圆盾）：圆盾改为赋予「招架（Parry）」而非「举盾」。",
+                "1.0 splits Shields into Tower Shields / Crest Shields / Targes: Targes now "
+                "grant 'Parry' instead of 'Raise Shield' (both scale levels 1–20; Parry gains "
+                "Added Phys from both Armour and Evasion).",
+                "1.0 盾牌三分（塔盾 / 纹章盾 / 轻圆盾 Targes）：轻圆盾改为赋予「招架（Parry）」"
+                "而非「举盾」（均随 1–20 级缩放）。",
+                modeled_by_overlay=True,
             )
         elif (
             weapon_1 is not None
@@ -986,8 +1399,9 @@ def _detect_pob2_1_0_calc_drift(
                 f"Dual Wield ({weapon_1.get('baseName') or 'Weapon 1'} + {w2_title})",
                 "info",
                 "1.0 Dual Wield simultaneous-hit attacks always use the AVERAGE Attack Speed of "
-                "both weapons (offhand stat-stick AS tricks removed).",
-                "1.0 双持同时击中攻击固定取两把武器的平均攻速（副手白板拉攻速失效）。",
+                "both weapons and deal two separate hits (offhand stat-stick AS tricks removed).",
+                "1.0 双持同时击中攻击固定取两把武器的平均攻速"
+                "并造成两次独立击中（副手白板拉攻速失效）。",
             )
 
     if "embrace the night" in all_nodes_low:
@@ -1004,6 +1418,18 @@ def _detect_pob2_1_0_calc_drift(
             "在 5 秒内优先保留所受伤害。",
         )
 
+    if "pain attunement" in all_nodes_low:
+        _emit(
+            "pob2_1_0_drift_pain_attunement",
+            "Pain Attunement",
+            "high",
+            "Pain Attunement is completely reworked in 1.0: 'Deal 20% more Damage for 8 seconds "
+            "when you are Hit by an Enemy when on Low Life' AND 'Hits against you have 50% more "
+            "Critical Damage Bonus' (removed 0.5.5 Full-Life -30% / Low-Life +30% Crit Dmg).",
+            "苦痛灵曲在 1.0 全面重做：濒血被敌人击中后 8 秒总增 20% 伤害，"
+            "且敌人对你暴击伤害加成总增 50%（移除 0.5.5 满血/濒血暴伤词缀）。",
+        )
+
     if any(k in prov for k in ("PowerCharges", "FrenzyCharges", "EnduranceCharges")) or any(
         k in cfg and cfg[k]
         for k in ("usePowerCharges", "useFrenzyCharges", "useEnduranceCharges")
@@ -1016,6 +1442,314 @@ def _detect_pob2_1_0_calc_drift(
             "and strips Gemling 20% charge-retention gem quality; verify max Charge assumptions.",
             "1.0 移除天赋树所有 +1 最大能量球小点（原 +2 大点砍至 +1）并削弱宝石林不消耗球品质，"
             "请核对 PoB2 中的最大能量球层数假设。",
+        )
+
+    # 14. Item affix & base-type 1.0 reworks (Caster +Level Prefix, 2H 1.3x/-9%, Glove Crit,
+    #     Quiver Ele Flat, Fox Idol Body Armour, Socket-Bound Tattoos, Crossbow reload 2x fix,
+    #     Sanctification 78-122%, Companion caps)
+    for it, title, _comb in item_labels:
+        slot_nm = str(it.get("slot") or "")
+        itype = str(it.get("type") or "").strip().lower()
+        bname = str(it.get("baseName") or "").strip().lower()
+        raw_txt = str(it.get("raw") or "")
+        raw_low = raw_txt.lower()
+        runes_low = [str(r or "").strip().lower() for r in (it.get("runes") or ())]
+
+        if (
+            itype in ("wand", "staff", "focus")
+            or any(c in bname for c in ("wand", "staff", "focus"))
+        ) and (
+            _CASTER_PLUS_LEVEL_RE.search(raw_txt) or "increased spell damage" in raw_low
+        ):
+            _emit(
+                "pob2_1_0_drift_caster_weapon_prefix",
+                f"{slot_nm} ({title or bname})",
+                "high",
+                "1.0 moves Caster Weapon/Focus '+Level of Spell Skills' from Suffix -> Prefix and "
+                "lowers caps (Staff +4 all / +5 tag, Wand +3 all / +4 tag, Focus +1 all), while "
+                "converting '% increased Spell/Type Damage' Prefixes to '% More Damage' "
+                "(values TBD).",
+                "1.0 将法杖/魔杖/法器「+法术等级」由后缀移至前缀并下调上限"
+                "（法杖 +4/+5、魔杖 +3/+4、法器 +1），"
+                "同时将前缀百分比法伤/元素伤改为「% 总增伤害」。",
+            )
+        if slot_nm.startswith("Weapon") and (
+            itype in _TWO_HAND_MARTIAL_TYPES
+            or any(
+                th in bname
+                for th in ("quarterstaff", "crossbow", "maul", "greathammer", "greatclub")
+            )
+        ):
+            _emit(
+                "pob2_1_0_drift_two_hand_rebalance",
+                f"{slot_nm} ({title or bname})",
+                "medium",
+                "1.0 rebalances 2H Martial Weapons (Quarterstaves, 2H Maces, Crossbows) from "
+                "~1.4x -> ~1.3x 1H base damage and lowers 2H Phys/Ele Added Damage explicits "
+                "by 9%.",
+                "1.0 将双手军用武器（节杖、双手锤、弩）基准伤害由约 1.4x 回调至 1.3x 单手，"
+                "且双手物理/元素点伤显性词缀下调 9%。",
+            )
+        if (itype == "crossbow" or "crossbow" in bname) and (
+            _CROSSBOW_RELOAD_SPEED_RE.search(raw_txt)
+            or any("reload" in nd for nd in all_nodes_low)
+            or any(
+                "rapid shot" in s or "galvanic" in s or "shockburst" in s
+                for s in observed_skills_low
+            )
+        ):
+            _emit(
+                "pob2_1_0_drift_crossbow_reload_fix",
+                f"{slot_nm} ({title or bname})",
+                "medium",
+                "1.0 fixes a bug where Crossbow 'increased Reload Speed' applied 2x its intended "
+                "benefit — real reload throughput on high-reload-speed builds drops vs 0.5.5.",
+                "1.0 修复弩「提高装填速度」生效 2 倍的漏洞，高装填速度构筑实战装填效率低于 0.5.5。",
+            )
+        if slot_nm == "Gloves" and _GLOVE_CRIT_DMG_RE.search(raw_txt):
+            _emit(
+                "pob2_1_0_drift_glove_crit_swap",
+                f"Gloves ({title or bname})",
+                "medium",
+                "1.0 REMOVES Critical Damage Bonus from Gloves and replaces it with Critical Hit "
+                "Chance — legacy Gloves with Crit Damage Bonus cannot be rolled on new 1.0 bases.",
+                "1.0 移除手套「暴击伤害加成」词缀并改为可掷出「暴击率」。",
+            )
+        if (itype == "quiver" or "quiver" in bname) and _QUIVER_ELE_FLAT_RE.search(raw_txt):
+            _emit(
+                "pob2_1_0_drift_quiver_ele_flat",
+                f"{slot_nm} ({title or bname})",
+                "medium",
+                "1.0 REMOVES flat Fire/Cold/Lightning Added Damage to Attacks (Cremating / "
+                "Entombing / Electrocuting) from Quivers and trims T1 Bow Dmg (51–58% -> 41–45%) "
+                "& Proj Speed (42–46% -> 36–40%).",
+                "1.0 移除箭袋火焰/冰霜/闪电攻击点伤前缀，"
+                "并下调 T1 弓伤（51–58%->41–45%）与投射物速度。",
+            )
+        if slot_nm == "Body Armour" and (
+            "fox idol" in runes_low or "fox idol" in raw_low
+        ):
+            _emit(
+                "pob2_1_0_drift_fox_idol_body",
+                f"Body Armour Fox Idol ({title or bname})",
+                "medium",
+                "1.0 changes Fox Idol so it NO LONGER grants the benefit of its own Bonded "
+                "Modifier (+5% to Quality of all Skills) when socketed into Body Armour (other "
+                "Idols socketed in the same Body Armour still receive their Bonded modifiers).",
+                "1.0 修改狐狸雕像镶入胸甲时不再触发自身的羁绊词缀（全技能品质 +5%），"
+                "但同件胸甲中其余雕像仍可正常触发羁绊词缀。",
+                modeled_by_overlay=True,
+            )
+        if "sanctified" in raw_low:
+            _emit(
+                "pob2_1_0_drift_sanctification_range",
+                f"{slot_nm} ({title or bname})",
+                "info",
+                "1.0 fixes Sanctification modifier scaling roll range to 78%–122% (was bugged at "
+                "80%–120% in 0.5.5).",
+                "1.0 修复圣化（Sanctification）词缀数值缩放范围为 78%–122%"
+                "（0.5.5 曾错误限制在 80%–120%）。",
+            )
+        if any(r == "astrid's creativity" or r.startswith("legacy of ") for r in runes_low) and (
+            "martial artist" in (sust_stats.ascendancy_name or "").lower()
+            or "runic meridian" in " ".join(all_nodes_low)
+        ):
+            _emit(
+                "pob2_1_0_drift_socket_bound_tattoo",
+                f"Socket-Bound Rune ({title or slot_nm})",
+                "high",
+                "1.0 makes Aldur's Legacy Runes and Astrid's Creativity 'Socket-Bound' — they "
+                "CANNOT be socketed into Martial Artist Runic Meridian Tattoos "
+                "(reclaim via /reclaimsocketboundtattooedrunes).",
+                "1.0 将奥尔杜遗产符文与 Astrid's Creativity 设为「插槽绑定（Socket-Bound）」，"
+                "不可再镶入武道家经脉纹身槽位。",
+                modeled_by_overlay=True,
+            )
+
+    if any("companion" in s or "tame beast" in s for s in observed_skills_low):
+        _emit(
+            "pob2_1_0_drift_companion_caps",
+            "Companion",
+            "medium",
+            "1.0 fixes Companion defensive caps to 75% base Max Resistances (was 90%) and 50% "
+            "base Max Block (was 100%), with a dedicated 15s Companion revival timer (vs 7.5s "
+            "for non-Companion Minions).",
+            "1.0 修复伙伴基础最大抗性上限为 75%（原 90%）、基础最大格挡上限为 50%（原 100%），"
+            "且伙伴独立复活计时为 15 秒（普通召唤物 7.5 秒）。",
+        )
+
+    # 15. Key 1.0 Ascendancy Reworks & Rebalances across the 19 changed existing ascendancies
+    asc_low = (sust_stats.ascendancy_name or "").strip().lower()
+    if asc_low == "blood mage" or any(
+        nd in all_nodes_low for nd in ("gore spike", "blood barbs", "sanguine tides")
+    ):
+        _emit(
+            "pob2_1_0_drift_ascendancy_blood_mage",
+            "Blood Mage (1.0 Rework)",
+            "high",
+            "Blood Mage is heavily reworked in 1.0: Gore Spike is REMOVED; Blood Barbs loses "
+            "Elemental Bleed and grants Exsanguinate (Phys/CB); Sanguine Tides reworked into "
+            "Blood Reservoir (requires Vitality Siphon); new Dominion of Blood node.",
+            "血法师在 1.0 大幅重做：移除「血棘（Gore Spike）」，"
+            "「血刺」失去元素流血改为赋予放血术，「血潮」重做为血库储存回复。",
+        )
+    elif asc_low == "infernalist" and any(
+        nd in all_nodes_low
+        for nd in (
+            "bringer of flame",
+            "grinning immolation",
+            "seething body",
+            "pyromantic pact",
+            "loyal hellhound",
+        )
+    ):
+        _emit(
+            "pob2_1_0_drift_ascendancy_infernalist",
+            "Infernalist (1.0 Rework)",
+            "high",
+            "Infernalist 1.0 removes Bringer of Flame, Grinning Immolation & Seething Body; "
+            "reworks Pyromantic Pact (+5% Extra Fire + Mana-cost/High-Mana Fire skill); Loyal "
+            "Hellhound is no longer a Companion; adds Infernal Covenant (Beidat / Ghorr / K'Tash).",
+            "狱术士在 1.0 移除烈焰使者、狞笑献祭与沸腾之躯，重做焰魔契约，地狱猎犬不再占用伙伴栏，"
+            "新增三选一狱火盟约（贝达特/戈尔/克塔什）。",
+        )
+    elif asc_low == "abyssal lich" or "umbral well" in all_nodes_low:
+        _emit(
+            "pob2_1_0_drift_ascendancy_abyssal_lich",
+            "Abyssal Lich (Umbral Well Rework)",
+            "high",
+            "Abyssal Lich rewrites ALL 8 Umbral Well soul bonuses in 1.0 (Frost Mages 35% max ES "
+            "-> 10% Extra Cold, Storm Mages 25% Spell Dmg -> 20% Mana Regen, Reavers 6% Skill "
+            "Speed -> 20% Impale Mag, Clerics -> 15% max ES, Warriors -> 10% Block) — PoB2 0.5.5 "
+            "stats are invalid for Umbral Well builds.",
+            "深渊巫妖在 1.0 重写了全部 8 项「暗影之井」灵魂加成（冰法 35% 护盾改为 10% 额外冰、"
+            "电法法伤改为回蓝、收割者技能速度改为穿刺幅度等），PoB2 0.5.5 面板已失效。",
+        )
+    elif "chayula" in asc_low or "inner turmoil" in all_nodes_low:
+        _emit(
+            "pob2_1_0_drift_ascendancy_chayula",
+            "Acolyte of Chayula (1.0 Rework)",
+            "high",
+            "Acolyte of Chayula removes Inner Turmoil & Volatility completely in 1.0; Chayula's "
+            "Gift gains 20% Phys taken as Chaos; Unravelling becomes 4-choice (Chaos Freeze/"
+            "Ignite/Shock); adds Order of the Keepers & Shared Teachings.",
+            "夏乌拉侍僧在 1.0 彻底移除「内心动荡」与「动荡（Volatility）」机制，"
+            "夏乌拉之赐新增 20% 物转混沌。",
+        )
+    elif asc_low == "martial artist" or "way of the stone" in all_nodes_low:
+        _emit(
+            "pob2_1_0_drift_ascendancy_martial_artist",
+            "Martial Artist (Way of the Stone Nerf)",
+            "high",
+            "Martial Artist 'Way of the Stone' (Fist of Stone) is heavily nerfed in 1.0: Base "
+            "Crit +3% -> +2%, Attack AoE 32% -> 22%, Faster ES Recharge 55% -> 33%, and ALL "
+            "per-1-level mods cut in half to per-2-levels "
+            "(plus Hollow Form cannot gain Power Charges).",
+            "武道家「磐石之道」在 1.0 遭重砍：基础暴击 +3%->+2%、范围 32%->22%、护盾充能 55%->33%，"
+            "且全部每级缩放减半为每 2 级生效。",
+        )
+    elif asc_low == "oracle" and (
+        "forced outcome" in all_nodes_low or "first sting" in all_nodes_low
+    ):
+        _emit(
+            "pob2_1_0_drift_ascendancy_oracle",
+            "Oracle (Forced Outcome / First Sting)",
+            "high",
+            "Oracle 'Forced Outcome' Inevitable Crits penalty deepens from 30% -> 50% less Crit "
+            "Damage Bonus per missed crit (big PoB2 0.5.5 DPS overstatement on non-capped crit!); "
+            "'First Sting' Poison Mag drops 80% -> 30% (chance 30% -> 50%).",
+            "神谕者「必然结果」每次未暴击损失暴伤由 30% 加重至 50%"
+            "（非满暴构筑 PoB2 0.5.5 严重虚高）。",
+        )
+    elif "gemling" in asc_low and "advanced thaumaturgy" in all_nodes_low:
+        _emit(
+            "pob2_1_0_drift_ascendancy_gemling",
+            "Gemling Legionnaire (Advanced Thaumaturgy)",
+            "high",
+            "Gemling 'Advanced Thaumaturgy' rewrites 68 skills' alt-quality bonuses in 1.0 "
+            "(Frost Wall 400% -> 100% Ice Crystal Life, Cast on Critical 20% -> 10% Crit, "
+            "Projected Mirage/Feral Invocation 40% -> 20% Reservation Efficiency, Barrage/Charged "
+            "Staff charge-keep 20% -> 10%).",
+            "宝石林军团「高阶奇术」在 1.0 重写了 68 个技能的品质加成（冰墙血量 400%->100%、"
+            "暴击施法暴击 20%->10%、精魂保留效率 40%->20% 等）。",
+        )
+    elif asc_low == "invoker":
+        _emit(
+            "pob2_1_0_drift_ascendancy_invoker",
+            "Invoker (1.0 Rebalance)",
+            "medium",
+            "Invoker 1.0 converts Elemental Expression from a Spell -> ATTACK (100% Phys->Ele), "
+            "buffs I am the Blizzard/Thunder 10% -> 15% Extra, Unbound Avatar 40% -> 50% more Ele "
+            "Dmg, and reduces '...and Protect me from Harm' Evasion penalty 35% -> 25%.",
+            "祈祷者在 1.0 将「元素显现」由法术改为攻击，"
+            "冰/雷节点 10%->15% 额外，无羁化身 40%->50% 总增。",
+        )
+    elif asc_low in (
+        "warbringer",
+        "smith of kitava",
+        "titan",
+        "pathfinder",
+        "tactician",
+        "spirit walker",
+        "ritualist",
+    ):
+        asc_notes_en = {
+            "warbringer": (
+                "Warbringer 1.0 buffs Turtle Charm (20% -> 15% blocked dmg taken), "
+                "Wooden Wall (20% -> 30% hit dmg to Totem), small Block nodes (6% -> 8%), "
+                "and Answered Call Ancestral Spirits."
+            ),
+            "smith of kitava": (
+                "Smith of Kitava 1.0 buffs Heat of the Forge (Fire Spell on Hit 20–400% "
+                "inc dmg, quality 30% Energy) and Manifest Weapon (+50% more dmg)."
+            ),
+            "titan": (
+                "Titan 1.0 buffs Earthbreaker Slam Aftershock chance from 25% -> 35% Surpassing."
+            ),
+            "pathfinder": (
+                "Pathfinder 1.0 buffs Running Assault (30% -> 40% less MS penalty), "
+                "Sustainable Practices (50% -> 60% Eva->Ele DR), and all 4 Concoctions."
+            ),
+            "tactician": (
+                "Tactician 1.0 reworks Whoever Pays Best to double max Glory storage "
+                "(1-per-type Banner is now baseline)."
+            ),
+            "spirit walker": (
+                "Spirit Walker 1.0 updates Unique Tamed Beasts and rebalances Primal "
+                "Bounty (+5–8% Extra Cold, 20–25% proj speed)."
+            ),
+            "ritualist": (
+                "Ritualist 1.0 reworks Blood Boil (Corrupted Lifeforce) around stored "
+                "Corrupted Blood (0.2–0.3% CB as Phys/s + 2% Max Life CB on kill)."
+            ),
+        }
+        asc_notes_zh = {
+            "warbringer": (
+                "战乱使者 1.0 加强龟甲护符（15%）、木墙（30%）、"
+                "小点格挡（8%）与先祖之魂。"
+            ),
+            "smith of kitava": (
+                "奇塔弗铁匠 1.0 大幅加强熔炉之热（最高 400% 增伤）"
+                "与具现武器（50% 总增）。"
+            ),
+            "titan": "泰坦 1.0 将大地粉碎者余震几率由 25% 提升至 35% 超越几率。",
+            "pathfinder": (
+                "追猎者 1.0 加强疾走突袭（40%）、可持续策略"
+                "（60% 闪避转元素减伤）与全部 4 种药剂。"
+            ),
+            "tactician": (
+                "战术家 1.0 将「谁给钱多」改为双倍最大荣耀上限"
+                "（各类型 1 旗帜现为基础规则）。"
+            ),
+            "spirit walker": "灵行者 1.0 调整传奇驯服野兽并重平衡原始恩赐（新增 5–8% 额外冰伤）。",
+            "ritualist": "仪式师 1.0 围绕新版储存腐化之血重做「血沸」。",
+        }
+        _emit(
+            f"pob2_1_0_drift_ascendancy_{asc_low.replace(' ', '_')}",
+            f"{sust_stats.ascendancy_name} (1.0 Rebalance)",
+            "info",
+            asc_notes_en[asc_low],
+            asc_notes_zh[asc_low],
         )
 
     return out
@@ -1083,15 +1817,20 @@ def _load_permanent_campaign_quests() -> dict[str, Any]:
 def _has_spirit_disabled_modifier(
     sust_stats: BuildStats,
     items: Sequence[Mapping[str, Any]],
+    *,
+    is_1_0_drift: bool = False,
 ) -> bool:
     for it in items:
         if not isinstance(it, Mapping):
             continue
         raw_low = str(it.get("raw") or "").lower()
+        name_low = f"{it.get('name') or ''} {it.get('title') or ''}".lower()
         if (
             "cannot gain spirit" in raw_low
             or "spirit is 0" in raw_low
             or "have no spirit" in raw_low
+            or "100% reduced spirit" in raw_low
+            or (is_1_0_drift and "palm of the dreamer" in name_low)
         ):
             return True
     for ks in sust_stats.keystones:
@@ -1119,8 +1858,17 @@ def _audit_permanent_campaign_quests(
     codes: list[str] = []
     warns: list[str] = []
 
-    fixed_unselected = [q for q in unselected_quests if q.kind == "fixed"]
-    choice_unselected = [q for q in unselected_quests if q.kind == "choice"]
+    def _is_removed_interlude_quest(q: QuestRewardStatus) -> bool:
+        hay = f"{q.act} {q.area} {q.source}".lower()
+        return "interlude" in hay or "qimah" in hay
+
+    effective_unselected = (
+        [q for q in unselected_quests if not _is_removed_interlude_quest(q)]
+        if is_1_0_drift
+        else list(unselected_quests)
+    )
+    fixed_unselected = [q for q in effective_unselected if q.kind == "fixed"]
+    choice_unselected = [q for q in effective_unselected if q.kind == "choice"]
 
     # 1. Permanent Campaign Spirit (+100: King In The Mists +30, Ignagduk +30, Lythara +40)
     fixed_unselected_spirit = [
@@ -1130,7 +1878,7 @@ def _audit_permanent_campaign_quests(
     spirit_short = (
         sust_stats.spirit_calculated
         and sust_stats.spirit_total < expected_spirit
-        and not _has_spirit_disabled_modifier(sust_stats, items)
+        and not _has_spirit_disabled_modifier(sust_stats, items, is_1_0_drift=is_1_0_drift)
     )
     if fixed_unselected_spirit or spirit_short:
         codes.append("missing_campaign_spirit_quests")
@@ -1148,20 +1896,34 @@ def _audit_permanent_campaign_quests(
             )
         else:
             deficit = expected_spirit - sust_stats.spirit_total
-            spirit_names = ", ".join(q["label"] for q in catalog["spirit_quests"]) or (
+            spirit_q_rows = (
+                [
+                    q
+                    for q in catalog["spirit_quests"]
+                    if "interlude" not in str(q.get("label") or "").lower()
+                ]
+                if is_1_0_drift
+                else list(catalog["spirit_quests"])
+            )
+            spirit_names = ", ".join(q["label"] for q in spirit_q_rows) or (
                 "Act 1 Freythorn: King In The Mists (+30 Spirit), "
-                "Act 3 Azak Bog: Ignagduk (+30 Spirit), "
-                "Interlude 3 Kriar Village: Lythara (+40 Spirit)"
+                "Act 3 Azak Bog: Ignagduk (+30 Spirit)"
+                if is_1_0_drift
+                else (
+                    "Act 1 Freythorn: King In The Mists (+30 Spirit), "
+                    "Act 3 Azak Bog: Ignagduk (+30 Spirit), "
+                    "Interlude 3 Kriar Village: Lythara (+40 Spirit)"
+                )
             )
             interlude_caveat_en = (
-                " (Note: 1.0 replaces Interludes with Acts 5–6; "
+                " (1.0 replaced Act 4+ Interludes with Acts 5–6; "
                 "awaiting PoB2 1.0 QuestRewards.lua.)"
-                if is_1_0_drift and "interlude" in spirit_names.lower()
+                if is_1_0_drift
                 else ""
             )
             interlude_caveat_zh = (
-                "（注：1.0 已用第 5–6 章取代间章，正等待 PoB2 1.0 同步新剧情任务表。）"
-                if is_1_0_drift and "interlude" in spirit_names.lower()
+                "（注：1.0 已用第 5–6 章取代旧章节过渡任务，正等待 PoB2 1.0 同步新剧情任务表。）"
+                if is_1_0_drift
                 else ""
             )
             warns.append(
@@ -2462,10 +3224,20 @@ def audit_build(
         )
     if combo_diag.get("mirrorOfRefractionActive"):
         warning_codes.append("unmodeled_mirror_of_refraction")
-        warnings.append(
-            "Unmodeled PoB2 interaction: Mirror of Refraction (Atziri's Rule) is active — "
-            "spell projectiles copy across mirrors (not multiplied in single-cast PoB2 DPS)."
-        )
+        if drift_1_0_active:
+            warnings.append(
+                _loc(
+                    "1.0 Nerf: Mirror of Refraction (Atziri's Rule) can NO LONGER create "
+                    "additional Projectiles from shattering Mirrors "
+                    "(https://pathofexile2.com/community/post/683).",
+                    "1.0 削弱：折射之镜（阿兹里的法则）在 1.0 不再通过击碎镜面产生额外投射物。",
+                )
+            )
+        else:
+            warnings.append(
+                "Unmodeled PoB2 interaction: Mirror of Refraction (Atziri's Rule) is active — "
+                "spell projectiles copy across mirrors (not multiplied in single-cast PoB2 DPS)."
+            )
     higher_groups = combo_diag.get("higherDpsGroups") or []
     if higher_groups and not sust_stats.skill_group_confirmed:
         top_alt = higher_groups[0]
@@ -2532,6 +3304,7 @@ def audit_build(
         inactive_bonded_items=inactive_bonded_items,
         vaal_limb_audit=vaal_limb_audit,
         loaded_tree_version=loaded_tree_version,
+        patch_overlay=str(res.get("patchOverlay") or "off"),
         lang=lang,
     )
     if is_dual_ws_spirit_overlap:
@@ -2919,6 +3692,7 @@ def audit_build(
                 active_skill_telemetry=active_skill_telemetry,
                 config_input=drift_config,
                 loaded_tree_version=loaded_tree_version,
+                patch_overlay=str(res.get("patchOverlay") or "off"),
                 lang=lang,
             )
         )
@@ -2938,6 +3712,17 @@ def audit_build(
             if herbalism_gem
             else ""
         )
+        reverie_1_0_en = (
+            " 1.0 nerf: Reverie now has 60–70% less Life Flask Recovery (was 40–60%, divinable; "
+            "https://pathofexile2.com/community/post/683)."
+            if drift_1_0_active
+            else ""
+        )
+        reverie_1_0_zh = (
+            " 1.0 削弱：Reverie 生命药剂回复总降由 40–60% 恶化至 60–70%（可神圣洗）。"
+            if drift_1_0_active
+            else ""
+        )
         unmodeled_mechanics.append(
             UnmodeledMechanicWarning(
                 code="reverie_constant_life_flask_synergy",
@@ -2945,12 +3730,12 @@ def audit_build(
                 severity="info",
                 reason=_loc(
                     f"Reverie applies non-unique Life Flask ({reverie_flask_name}) constantly — "
-                    f"permanent Life Flask recovery synergy.{herb_note} Note: PoB2 does not "
-                    "natively model Reverie's constant Life Flask or less-recovery modifiers in "
-                    "sheet regen/EHP.",
+                    f"permanent Life Flask recovery synergy.{herb_note}{reverie_1_0_en} Note: "
+                    "PoB2 does not natively model Reverie's constant Life Flask or less-recovery "
+                    "modifiers in sheet regen/EHP.",
                     f"Reverie 持续施加非传奇生命药剂（{reverie_flask_name}）的常驻回复联动。"
-                    f"{herb_note_zh}注：PoB2 面板回复/有效生命未原生模拟 Reverie 常驻药剂"
-                    "及降低回复词缀。",
+                    f"{herb_note_zh}{reverie_1_0_zh}注：PoB2 面板回复/有效生命未原生模拟 "
+                    "Reverie 常驻药剂及降低回复词缀。",
                 ),
             )
         )

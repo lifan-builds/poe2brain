@@ -381,7 +381,7 @@ class TradeAdvisor:
         - `high_variance_id_or_unveil`: Unidentified Tier 3–5 high-ilvl gear or unrevealed
           `Desecrated Prefix`/`Suffix` item awaiting Well of Souls unveil.
         - `salvage_or_vendor`: Sub-threshold items best routed to Salvage Bench, Disenchant
-          (Chance Shards), or 3-to-1 Reforging Bench rather than listing.
+          (Chance Shards), or 3-to-1 Forgemaster's Bench rather than listing.
         """
         from poe2brain.crafting.planner import _bone_family_for_base
         from poe2brain.trade.item_parser import split_multi_item_clipboard_dump
@@ -582,7 +582,7 @@ class TradeAdvisor:
                     " (0 revives — 1 death bricks map!)" if item.waystone_revives == 0 else ""
                 )
                 next_step = (
-                    "Reforge 3-to-1 at the hideout Reforging Bench into a Tier 16 Waystone "
+                    "Reforge 3-to-1 at the hideout Forgemaster's Bench into a Tier 16 Waystone "
                     f"(or run if build-safe{rev_warn}); skip individual trade listing."
                 )
                 rationale = (
@@ -598,7 +598,8 @@ class TradeAdvisor:
                 ):
                     is_cheap_cat = "Catalyst" in item.base_type and unit_ex < 12.0
                     cat_tip = (
-                        " (or 3-to-1 at Reforging Bench if cheap Flesh/Carapace/Neural Catalyst)"
+                        " (or 3-to-1 at Forgemaster's Bench if cheap "
+                        "Flesh/Carapace/Neural Catalyst)"
                         if is_cheap_cat
                         else ""
                     )

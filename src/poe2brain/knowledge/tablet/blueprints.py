@@ -350,8 +350,10 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
         fallback_slugs=("Abyss_Tablet", "Overseer_Tablet", "Ritual_Tablet", "Expedition_Tablet"),
         synergy_notes=(
             "Linear layouts maximize Delirium Fog depth; Breach spawns dense monster packs inside "
-            "the Mirror timer to push Simulacrum Splinter stacks.",
-            "Check 3-to-1 Reforging Bench Liquid Emotion upgrades before liquidating low emotions.",
+            "the Mirror timer to push Simulacrum Splinter stacks (PoE2 1.0.0: Splinters drop "
+            "live during the encounter instead of waiting until the end).",
+            "Check 3-to-1 Forgemaster's Bench Liquid Emotion upgrades before liquidating low "
+            "emotions.",
         ),
     ),
     "expedition": _GoalPlanBlueprint(
@@ -457,7 +459,8 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
         fallback_slugs=("Breach_Tablet", "Overseer_Tablet", "Abyss_Tablet", "Expedition_Tablet"),
         synergy_notes=(
             "Forbidden Rites: Always apply Sacred Blooms to your Atlas cluster before "
-            "running Ritual Tablets — Ritual Tablets directly multiply Viridian Wildwood Wisps.",
+            "running Ritual Tablets — Ritual Tablets directly multiply Viridian Wildwood Wisps "
+            "(PoE2 1.0.0: Omen of Chaotic Rarity/Quantity/Monsters/Effectiveness removed).",
             "Clear the Map Boss Ritual Altar FIRST so the boss cascades into subsequent Rituals "
             "for massive Tribute totals.",
         ),
@@ -478,7 +481,9 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
             "Powerful Map Bosses guarantee +1 tier Waystone progression; sprint directly to Boss "
             "and Vaal Beacons on short layouts.",
             "Player IIR does not scale guaranteed Citadel Fragments or Vaal Temple currencies — "
-            "prioritize Move Speed and single-target burst DPS.",
+            "prioritize Move Speed and single-target burst DPS (PoE2 1.0.0: Tablet Waystone "
+            "Quantity mods no longer scale Crisis/Origin Boss Fragments; roll Waystone Drop "
+            "Chance on the Waystone itself, and League Pinnacles grant 3 Atlas points/clear).",
         ),
     ),
     "abyss": _GoalPlanBlueprint(
@@ -518,7 +523,8 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
         fallback_slugs=("Breach_Tablet", "Overseer_Tablet", "Ritual_Tablet", "Temple_Tablet"),
         synergy_notes=(
             "Stacking Abyssal Rare Monsters and 4-Abyss Schism multiplies Desecrated Currency "
-            "for high-margin crafting or Alva liquidation.",
+            "for high-margin crafting or Alva liquidation (PoE2 1.0.0: Amanamu's Void Omens are "
+            "chance-based and scale with quantity instead of guaranteed 100%).",
             "Irradiated (+1 Monster Level) lifts Abyssal Depths and Desecrated base item levels.",
         ),
     ),

@@ -810,6 +810,11 @@ return function(ctx)
 		local equipItems = (type(params.equipItems) == "table") and params.equipItems or nil
 		local editSlot = (type(params.editSlot) == "string" and params.editSlot ~= "") and params.editSlot or nil
 		local editItemText = (type(params.editItemText) == "string" and params.editItemText ~= "") and params.editItemText or nil
+		local reqPatchOverlay = nil
+		if params.patchOverlay ~= nil and params.patchOverlay ~= dkjson.null and ctx.parseOverlayMode then
+			reqPatchOverlay = ctx.parseOverlayMode(params.patchOverlay)
+		end
+		local prevPatchOverlay = ctx.patchOverlayRequested or "off"
 
 		-- Parse & validate any candidate items up front (before touching build state)
 		local parsedEquips = {}
@@ -1036,6 +1041,24 @@ return function(ctx)
 			}
 		end
 
+		-- 5. Patch overlay piece (optional temporary 1.0 overlay simulation)
+		if reqPatchOverlay ~= nil then
+			if reqPatchOverlay == prevPatchOverlay then
+				noOpReasons[#noOpReasons + 1] = "Patch overlay is already '" .. tostring(reqPatchOverlay) .. "'."
+			else
+				allPiecesNoOp = false
+			end
+			pieces[#pieces + 1] = {
+				label = "patchOverlay:" .. tostring(reqPatchOverlay),
+				kind = "config",
+				applyFn = function()
+					if ctx.applyPatchOverlayMode then
+						ctx.applyPatchOverlayMode(reqPatchOverlay, { skipRefresh = true })
+					end
+				end,
+			}
+		end
+
 		if #pieces == 0 then
 			noOpReasons[#noOpReasons + 1] = "No mutations were requested."
 		end
@@ -1113,6 +1136,9 @@ return function(ctx)
 			elseif computeAttr and #pieces > 1 then
 				for _, pc in ipairs(pieces) do
 					restoreFastCowState(build, snap)
+					if reqPatchOverlay ~= nil and ctx.applyPatchOverlayMode then
+						ctx.applyPatchOverlayMode(prevPatchOverlay, { skipRefresh = true })
+					end
 					pc.applyFn(snap)
 					local pStats = evalFastCalculatorStats()
 					pieceResults[#pieceResults + 1] = {
@@ -1125,6 +1151,9 @@ return function(ctx)
 		end)
 
 		restoreFastCowState(build, snap)
+		if reqPatchOverlay ~= nil and ctx.applyPatchOverlayMode then
+			ctx.applyPatchOverlayMode(prevPatchOverlay, { skipRefresh = true })
+		end
 		if not okSim then
 			error(simErr, 0)
 		end
@@ -1339,6 +1368,7 @@ return function(ctx)
 				xml = dwXml,
 				summary = {
 					slot = slotName,
+					patchOverlay = (ctx.getEffectivePatchOverlay and ctx.getEffectivePatchOverlay(ctx.build)) or "off",
 					character = ctx.extractCharacterInfo(),
 					stats = dwStats,
 					skills = ctx.extractSkillsInfo(),

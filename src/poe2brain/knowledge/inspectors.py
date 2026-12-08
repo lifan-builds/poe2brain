@@ -2355,7 +2355,7 @@ _MILESTONE_CHECKPOINTS: tuple[MilestoneCheckpoint, ...] = (
     ),
     MilestoneCheckpoint(
         stage="campaign",
-        sub_stage="Acts 3-4 & Interludes (Late Campaign -> Endgame Entry)",
+        sub_stage="Acts 3-4 & Late Campaign (0.5.5: Interludes; 1.0.0: Acts 5-6 -> Endgame Entry)",
         area_level_range="33-64",
         character_level_range="33-65",
         elemental_res_target=(
@@ -2366,7 +2366,10 @@ _MILESTONE_CHECKPOINTS: tuple[MilestoneCheckpoint, ...] = (
         es_target="1,500-2,500+ ES (for pure ES / hybrid)",
         phys_max_hit_target="2,500-3,800",
         ele_max_hit_target="5,500-8,500",
-        spirit_target="100 Spirit (Act 1 +30, Act 3 Ignagduk +30, Interlude 3 Lythara +40)",
+        spirit_target=(
+            "100 Spirit (Act 1 +30, Act 3 Ignagduk +30, +40 Late Campaign "
+            "[0.5.5: Interlude 3 Lythara; 1.0.0: Acts 5-6, Interludes removed])"
+        ),
         mitigation_targets=[
             "40%+ Evasion OR 35%+ Armour OR 25%+ Block / Deflection",
             "Complete first 2 Ascendancy Trials (4 Ascendancy Points) before mapping",

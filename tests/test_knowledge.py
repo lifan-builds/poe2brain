@@ -410,3 +410,32 @@ def test_knowledge_service_delegates_match_submodules_directly() -> None:
     assert ks.search_runeforge("remnant", limit=3) == inspectors.search_runeforge(
         ks.db, "remnant", limit=3
     )
+
+
+def test_knowledge_1_0_catalog_relic_tablet_and_day0_alignment() -> None:
+    from poe2brain.knowledge import day0, meta_catalog, relic
+    from poe2brain.knowledge.tablet import blueprints as tablet_bp
+    from poe2brain.knowledge.tablet import data as tablet_data
+
+    # All 27 ascendancies cataloged (23 live + 4 official 1.0), Volatility removed from Chayula
+    assert len(meta_catalog._ASCENDANCY_PROFILES) == 27
+    for asc in ("The Knight", "The Master at Arms", "The Assassin", "The Infiltrator"):
+        assert asc in meta_catalog._ASCENDANCY_PROFILES
+    chayula = meta_catalog._ASCENDANCY_PROFILES["Acolyte of Chayula"]
+    assert "volatility/inner turmoil removed" in str(chayula["summary"]).lower()
+    assert "volatility" not in " ".join(chayula["archetypes"]).lower()
+
+    # Relic planner & inspector surface Sekhemas 1.0 Ward -> Honour loss rule
+    relic_plan = relic.plan_relics()
+    assert any("ward" in n.lower() and "honour" in n.lower() for n in relic_plan.sekhema_notes)
+
+    # Tablet blueprints use Forgemaster's Bench (never Reforging Bench)
+    bp_text = str(tablet_bp._GOAL_BLUEPRINTS) + str(tablet_data.TABLET_REGEX_PRESET_SPECS)
+    assert "Forgemaster's Bench" in bp_text
+    assert "Reforging Bench" not in bp_text
+
+    # Day-0 regex catches new 1.0 wording without version lock-in
+    ailment_pat = next(pat for tag, pat, _ in day0._TAG_PATTERNS if tag == "ailment_bridge")
+    assert ailment_pat.search("Poisons you inflict are Necrotic Poison")
+    assert ailment_pat.search("Inflicts Decay on Hit")
+    assert ailment_pat.search("Opening Blows against Full Life")

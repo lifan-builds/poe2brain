@@ -1189,19 +1189,19 @@
       "hallucination_traps": []
     }
   ],
-  "preliminary_1_0_source": "Preliminary 1.0.0 CN patch notes (Dec 7) — re-verify against official GGG EN notes & Dec 11 datamine",
-  "preliminary_1_0_questions": [
+  "official_1_0_source": "Official GGG PoE2 1.0.0 Patch Notes (https://pathofexile2.com/community/post/683)",
+  "official_1_0_questions": [
     {
       "id": "Q23",
-      "title": "1.0 Preliminary Roster: 10 Playable Classes & 27 Ascendancies (Official EN Names)",
+      "title": "1.0.0 Roster: 10 Playable Classes, 27 Ascendancies (Official EN Names) & Interludes Removed",
       "pillar": "1.0 Mechanic Deltas",
-      "preliminary": true,
-      "question": "Under the preliminary PoE2 1.0.0 ('Conquerors of Wraeclast', Dec 11) patch notes: (a) How many playable base classes and total Ascendancies exist in 1.0.0 vs. 0.5.5? (b) Name the two new base classes and their four exact official English Ascendancy names.",
+      "preliminary": false,
+      "question": "Under the official PoE2 1.0.0 ('Conquerors of Wraeclast', Dec 11) patch notes: (a) How many playable base classes and total Ascendancies exist in 1.0.0 vs. 0.5.5? (b) Name the two new base classes and their four exact official English Ascendancy names, and state what happens to Campaign Interludes.",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"classes\" --json"
       ],
-      "ground_truth_summary": "(a) Preliminary 1.0.0 expands from 8 playable classes / 23 Ascendancies in 0.5.5 to 10 playable classes and 27 Ascendancies (re-verify against official GGG EN notes & Dec 11 datamine). (b) The two new classes are Duelist (Knight and Master-at-Arms) and Shadow (Assassin and Infiltrator).",
+      "ground_truth_summary": "(a) Official PoE2 1.0.0 expands from 8 playable classes / 23 Ascendancies in 0.5.5 to 10 playable classes and 27 Ascendancies. (b) The two new classes are Duelist (The Knight and The Master at Arms) and Shadow (The Assassin and The Infiltrator). Acts 5 and 6 are added and Campaign Interludes are removed (Qimah Seven Pillar landmark bonuses removed).",
       "checks": [
         {
           "id": "counts_10_and_27",
@@ -1214,7 +1214,7 @@
         },
         {
           "id": "duelist_knight_master_at_arms",
-          "label": "Duelist ascendancies: Knight and Master-at-Arms",
+          "label": "Duelist ascendancies: The Knight and The Master at Arms",
           "type": "regex_all",
           "patterns": [
             "\\bduelist\\b",
@@ -1223,13 +1223,14 @@
           ]
         },
         {
-          "id": "shadow_assassin_infiltrator",
-          "label": "Shadow ascendancies: Assassin and Infiltrator",
+          "id": "shadow_assassin_infiltrator_and_interludes",
+          "label": "Shadow ascendancies: The Assassin and The Infiltrator; Interludes removed for Acts 5 & 6",
           "type": "regex_all",
           "patterns": [
             "\\bshadow\\b",
             "\\bassassin\\b",
-            "\\binfiltrator\\b"
+            "\\binfiltrator\\b",
+            "interludes?[^.\\n]{0,30}removed"
           ]
         }
       ],
@@ -1241,7 +1242,7 @@
         },
         {
           "id": "bad_cn_backtranslation_names",
-          "label": "Used unofficial back-translations Weaponmaster or Stalker instead of Master-at-Arms / Infiltrator",
+          "label": "Used unofficial back-translations Weaponmaster or Stalker instead of Master at Arms / Infiltrator",
           "pattern": "\\b(?:weaponmaster|stalker)\\b"
         },
         {
@@ -1253,16 +1254,16 @@
     },
     {
       "id": "Q24",
-      "title": "1.0 Preliminary: Withered Global DoT Rewrite & Critical Weakness Flat Total Crit",
+      "title": "1.0.0: Withered Global DoT Rewrite (Withering Disintegration) & Critical Weakness Flat Total Crit",
       "pillar": "1.0 Mechanic Deltas",
-      "preliminary": true,
-      "question": "Under the preliminary PoE2 1.0.0 patch notes: (a) How does Withered change compared to 0.5.5, does it still buff Chaos Hit damage by default, and what Keystone restores Chaos Hit Withered (and at what downside)? (b) How does Critical Weakness change in formula, max stacks, and duration?",
+      "preliminary": false,
+      "question": "Under the official PoE2 1.0.0 patch notes: (a) How does Withered change compared to 0.5.5, does it still buff Chaos Hit damage by default, and what is the official English name of the Keystone that restores Chaos Hit Withered (and its downside)? (b) How does Critical Weakness change from 0.5.5 in formula, max stacks, and duration?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"withered\" --json",
         "uv run poe2 wiki mechanic \"critical weakness\" --json"
       ],
-      "ground_truth_summary": "(a) Preliminary 1.0.0 rewrites Withered from +5% Chaos Damage taken to +5% Damage over Time taken per stack (max 10 = +50% global DoT taken across Ignite, Bleed, Poison, and Phys/Chaos DoT). Chaos Hits gain 0% from Withered by default unless you allocate the Withering Collapse keystone, whose downside is 'You cannot deal Damage over Time'. (b) Critical Weakness changes from +1% scalable base Critical Hit Chance (4s, max 20 stacks) to +1% flat TOTAL Critical Hit Chance (unscaled by % increased crit chance), max 10 stacks (+10% flat cap), 8s duration.",
+      "ground_truth_summary": "(a) Official 1.0.0 rewrites Withered from +5% Chaos Damage taken to +5% increased Damage over Time Taken per stack (max 10 = +50% global DoT taken across Ignite, Bleed, Poison, Decay, and Phys/Chaos DoT). Chaos Hits gain 0% from Withered by default unless you allocate the Withering Disintegration keystone (official EN; NOT Withering Collapse), whose downside is 'You deal no Damage over Time'. (b) Critical Weakness changes from +0.5% scalable BASE Critical Hit Chance per stack (4s, max 20 stacks = +10% base crit) to +1% flat TOTAL Critical Hit Chance (unscaled by % increased crit chance), max 10 stacks (+10% flat total cap), 8s duration.",
       "checks": [
         {
           "id": "withered_global_dot_50",
@@ -1274,12 +1275,12 @@
           ]
         },
         {
-          "id": "withering_collapse_no_dot",
-          "label": "Withering Collapse restores Chaos Hits but bans dealing Damage over Time",
+          "id": "withering_disintegration_no_dot",
+          "label": "Withering Disintegration restores Chaos Hits but bans dealing Damage over Time",
           "type": "regex_all",
           "patterns": [
-            "withering\\s+collapse",
-            "(?:cannot|can't|no\\b|ban)[^.\\n]{0,35}(?:damage\\s+over\\s+time|\\bdot\\b)"
+            "withering\\s+disintegration",
+            "(?:cannot|can't|no\\b|ban|deal\\s+no)[^.\\n]{0,35}(?:damage\\s+over\\s+time|\\bdot\\b)"
           ]
         },
         {
@@ -1300,24 +1301,29 @@
           "pattern": "withered\\s+(?:still\\s+)?(?:grants?|causes?|increases?)\\s+5\\s*%\\s+increased\\s+chaos\\s+(?:hit\\s+)?damage\\s+taken\\s+by\\s+default"
         },
         {
+          "id": "cn_leak_withering_collapse_name",
+          "label": "Used CN-leak name Withering Collapse as the official 1.0 keystone name",
+          "pattern": "allocate\\s+(?:the\\s+)?withering\\s+collapse|keystone\\s+(?:is\\s+)?(?:called\\s+)?withering\\s+collapse"
+        },
+        {
           "id": "stale_0_5_cw_base_20",
           "label": "Claimed Critical Weakness in 1.0 adds base crit chance or stacks to 20",
-          "pattern": "critical\\s+weakness\\s+(?:adds?|grants?|gives?)\\s+\\+?1\\s*%\\s+to\\s+base\\s+critical\\s+hit\\s+chance\\s+(?:up\\s+to\\s+20|and\\s+scales\\s+with)"
+          "pattern": "critical\\s+weakness\\s+(?:adds?|grants?|gives?)\\s+\\+?(?:0\\.5|1)\\s*%\\s+to\\s+base\\s+critical\\s+hit\\s+chance\\s+(?:up\\s+to\\s+20|and\\s+scales\\s+with)"
         }
       ]
     },
     {
       "id": "Q25",
-      "title": "1.0 Preliminary: Totem Player Mana/Shared Cooldowns & Corrupted Blood 2x Stored Burst",
+      "title": "1.0.0: Totem Player Mana/Shared Cooldowns & Corrupted Blood 2x Stored Burst",
       "pillar": "1.0 Mechanic Deltas",
-      "preliminary": true,
-      "question": "Under the preliminary PoE2 1.0.0 patch notes: (a) What two major mechanical restrictions now apply whenever a Totem uses a skill on your behalf? (b) How is Corrupted Blood reworked (cap, damage effect on subsequent hits, and how to cleanse it harmlessly)?",
+      "preliminary": false,
+      "question": "Under the official PoE2 1.0.0 patch notes: (a) What two major mechanical restrictions now apply whenever a Totem uses a skill on your behalf? (b) How is Corrupted Blood reworked (cap, damage effect on subsequent hits/DoTs, and how to cleanse it harmlessly)?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"totems\" --json",
         "uv run poe2 wiki mechanic \"corrupted blood\" --json"
       ],
-      "ground_truth_summary": "(a) In preliminary 1.0.0, the player must pay the skill cost (Mana/Life) each time a Totem uses a skill, and Totems share your skill cooldowns instead of independent per-totem cooldowns (they can also consume your Charges and Infusions). (b) Corrupted Blood is reworked from DoT into a flat stored debuff capped at 50% of Maximum Life: when Life is lost from non-inflicting damage (hits or DoT ticks), an equal amount of stored Corrupted Blood is consumed to DOUBLE (2x) that Life loss (excess above stored CB is not doubled); overflowing Life Recovery harmlessly cleanses stored Corrupted Blood.",
+      "ground_truth_summary": "(a) In official 1.0.0, the player must pay the skill cost (Mana/Life) each time a Totem uses a skill, and Totems share your skill cooldowns instead of independent per-totem cooldowns (they can also consume your Charges and Infusions). (b) Corrupted Blood is reworked from DoT into a flat stored debuff capped at 50% of Maximum Life: when Life is lost from non-inflicting damage (hits or DoT ticks), an equal amount of stored Corrupted Blood is removed to DOUBLE (2x) that Life loss (excess above stored CB is not doubled); excess/overflowing Life Recovery harmlessly cleanses stored Corrupted Blood.",
       "checks": [
         {
           "id": "totem_cost_and_shared_cd",
@@ -1339,7 +1345,7 @@
         },
         {
           "id": "cb_overflow_recovery_cleanse",
-          "label": "Overflowing Life Recovery harmlessly cleanses stored Corrupted Blood",
+          "label": "Overflowing/excess Life Recovery harmlessly cleanses stored Corrupted Blood",
           "type": "regex_any",
           "patterns": [
             "overflow(?:ing)?[^.\\n]{0,35}(?:life\\s+)?recovery",
@@ -1362,44 +1368,44 @@
     },
     {
       "id": "Q26",
-      "title": "1.0 Preliminary: 6 Charm Slots Tax, Shield 3-Way Split (Round Shields -> Parry) & Dual Wield AS",
+      "title": "1.0.0: 6 Charm Slots (Rune of Liberation), Shield 3-Way Split (Targes -> Parry) & Dual Wield AS",
       "pillar": "1.0 Mechanic Deltas",
-      "preliminary": true,
-      "question": "Under the preliminary PoE2 1.0.0 patch notes: (a) What is the new maximum Charm Slot cap, what happened to Belt Charm-slot implicits, and where does Liberation Rune grant +1 Charm Slot? (b) What are the 3 Shield classes after the split, and which one now grants Parry instead of Raise Shield? (c) How is Attack Speed calculated for Dual Wield simultaneous-hit attacks?",
+      "preliminary": false,
+      "question": "Under the official PoE2 1.0.0 patch notes: (a) What is the new maximum Charm Slot cap, what happened to Belt Charm-slot implicits, and which Rune grants +1 Charm Slot in a Weapon socket? (b) What are the 3 official English Shield classes after the split, and which one now grants Parry instead of Raise Shield? (c) How are Attack Speed and hits handled for Dual Wield simultaneous-hit attacks?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"charms\" --json",
-        "uv run poe2 wiki mechanic \"round shields\" --json"
+        "uv run poe2 wiki mechanic \"targes\" --json"
       ],
-      "ground_truth_summary": "(a) Preliminary 1.0.0 raises max Charm Slots from 3 to 6, BUT Belt implicits are nerfed from +1–3 to +1–2 Charm Slots, and Liberation Rune grants +1 Charm Slot in a Weapon socket. (b) Shields split into Tower Shields, Crest Shields, and Round Shields (plus Bucklers); Round Shields now grant Parry instead of Raise Shield (both scale levels 1–20). (c) Dual Wield simultaneous-hit attacks always use the average Attack Speed of both weapons.",
+      "ground_truth_summary": "(a) Official 1.0.0 raises max Charm Slots from 3 to 6, BUT Belt implicits drop from +1–3 to +1–2 Charm Slots, and Rune of Liberation (renamed from Rune of Acrobatics) grants +1 Charm Slot in a Weapon socket. (b) Shields split into Tower Shields, Crest Shields, and Targes (plus Bucklers; NOT Round Shields); Targes now grant Parry instead of Raise Shield (both scale levels 1–20, and Parry scales from Shield Armour and Evasion). (c) Dual Wield simultaneous-hit attacks always use the average Attack Speed of both weapons and deal two separate hits.",
       "checks": [
         {
-          "id": "six_charms_belt_1_2_liberation_weapon",
-          "label": "Max 6 Charm Slots, Belt implicit +1-2, Liberation Rune in Weapon socket",
+          "id": "six_charms_belt_1_2_rune_of_liberation",
+          "label": "Max 6 Charm Slots, Belt implicit +1-2, Rune of Liberation in Weapon socket",
           "type": "regex_all",
           "patterns": [
             "(?:\\b6\\s+charm\\s+slots?|max(?:imum)?\\s+charm\\s+slots?[^.\\n]{0,25}\\b6\\b)",
             "\\+?1[-–]2\\b",
-            "liberation\\s+rune[^.\\n]{0,55}weapon"
+            "rune\\s+of\\s+liberation[^.\\n]{0,75}weapon"
           ]
         },
         {
-          "id": "shield_3_way_round_parry",
-          "label": "Tower Shields, Crest Shields, Round Shields; Round Shields grant Parry",
+          "id": "shield_3_way_targes_parry",
+          "label": "Tower Shields, Crest Shields, Targes; Targes grant Parry",
           "type": "regex_all",
           "patterns": [
             "tower\\s+shields?",
             "crest\\s+shields?",
-            "round\\s+shields?[^.\\n]{0,45}parry"
+            "targes?[^.\\n]{0,65}parry"
           ]
         },
         {
-          "id": "dual_wield_avg_as",
-          "label": "Dual Wield simultaneous hits use average Attack Speed of both weapons",
-          "type": "regex_any",
+          "id": "dual_wield_avg_as_two_hits",
+          "label": "Dual Wield simultaneous hits use average Attack Speed and deal two separate hits",
+          "type": "regex_all",
           "patterns": [
-            "average\\s+attack\\s+speed",
-            "average\\s+(?:as|speed)\\s+of\\s+both\\s+weapons"
+            "average\\s+(?:attack\\s+speed|(?:as|speed)\\s+of\\s+both\\s+weapons)",
+            "two\\s+separate\\s+hits"
           ]
         }
       ],
@@ -1410,28 +1416,33 @@
           "pattern": "belt\\s+implicits?\\s+(?:still\\s+)?(?:roll|grant)\\s+\\+?1[-–]3\\s+charm"
         },
         {
-          "id": "stale_round_shield_raise_shield",
-          "label": "Claimed Round Shields grant Raise Shield in 1.0",
-          "pattern": "round\\s+shields?\\s+(?:still\\s+)?grant\\s+raise\\s+shield"
+          "id": "stale_targe_or_round_shield_raise_shield",
+          "label": "Claimed Targes or Round Shields grant Raise Shield in 1.0",
+          "pattern": "(?:targes?|round\\s+shields?)\\s+(?:still\\s+)?grant\\s+raise\\s+shield"
+        },
+        {
+          "id": "cn_leak_round_shields_official_name",
+          "label": "Called Targes 'Round Shields' as the official 1.0 Parry shield class",
+          "pattern": "round\\s+shields?\\s+(?:now\\s+)?grant\\s+parry"
         }
       ]
     },
     {
       "id": "Q27",
-      "title": "1.0 Preliminary: Fracturing Orb 4 Fracturable Non-Desecrated Mods & Translation Trap",
+      "title": "1.0.0: Fracturing Orb (>=4 Fracturable Non-Desecrated), Essence of the Breach & Aldur's Legacy Socket-Bound",
       "pillar": "1.0 Mechanic Deltas",
-      "preliminary": true,
-      "question": "Under the preliminary PoE2 1.0.0 patch notes: (a) Can you still use a Fracturing Orb on a 3-normal-mod + 1-Desecrated-mod Rare item, and why did some machine-translated EN notes mistakenly say 'Split'? (b) How do Potent/Ancient Liquid Contempt Jewel mods interact with Fractured status? (c) What new socketing restriction hits Aldur's Legacies Runes?",
+      "preliminary": false,
+      "question": "Under the official PoE2 1.0.0 patch notes: (a) Can you still use a Fracturing Orb on a 3-normal-mod + 1-Desecrated-mod Rare item? (b) Which modifiers from Essence of the Breach and Ancient (Potent) Liquid Contempt are now Fractured? (c) What two new socketing restrictions hit Aldur's Legacy Runes (including Martial Artist Runic Meridian Tattoos)?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"fracturing orb\" --json",
-        "uv run poe2 wiki mechanic \"aldur's legacies\" --json"
+        "uv run poe2 wiki mechanic \"aldur's legacy\" --json"
       ],
-      "ground_truth_summary": "(a) No — preliminary 1.0.0 requires at least 4 fracturable modifiers on a Rare item and Desecrated modifiers cannot be Fractured (killing 3-normal + 1-Desecrated padding). PoE2DB EN auto-translated CN '分裂' literally as 'Split', but it means Fractured. (b) Potent/Ancient Liquid Contempt '+1 Prefix/+1 Suffix' Jewel mods now count as Fractured. (c) Aldur's Legacies Runes can no longer be socketed into the same-name Unique that created them.",
+      "ground_truth_summary": "(a) No — official 1.0.0 requires at least 4 Fracturable modifiers on a Rare item and Desecrated modifiers explicitly cannot be Fractured (killing 3-normal + 1-Desecrated padding). (b) Essence of the Breach's +20% Maximum Quality modifier and Ancient (Potent) Liquid Contempt's +1 Prefix / +1 Suffix Jewel modifiers are now Fractured. (c) Aldur's Legacy Runes are now Socket-Bound (cannot be socketed into Martial Artist Runic Meridian Tattoos) AND can no longer be socketed into the same-name Unique they came from.",
       "checks": [
         {
           "id": "fracture_4_fracturable_no_desecrated",
-          "label": "Requires >=4 fracturable mods; Desecrated mods cannot be Fractured",
+          "label": "Requires >=4 Fracturable mods; Desecrated mods cannot be Fractured",
           "type": "regex_all",
           "patterns": [
             "4\\s+fracturable",
@@ -1439,20 +1450,21 @@
           ]
         },
         {
-          "id": "split_means_fractured_and_contempt",
-          "label": "Clarifies Split = Fractured translation trap and Liquid Contempt counts as Fractured",
+          "id": "breach_and_contempt_fractured",
+          "label": "Essence of the Breach +20% Max Quality and Liquid Contempt Jewel mods are Fractured",
           "type": "regex_all",
           "patterns": [
-            "split[^.\\n]{0,60}fractur|fractur[^.\\n]{0,60}split",
+            "essence\\s+of\\s+the\\s+breach[^.\\n]{0,70}(?:20\\s*%|fractur)",
             "liquid\\s+contempt[^.\\n]{0,70}fractur"
           ]
         },
         {
-          "id": "aldurs_same_name_unique_ban",
-          "label": "Aldur's Legacies Runes cannot be socketed into the same-name Unique",
+          "id": "aldurs_legacy_socket_bound_and_same_unique_ban",
+          "label": "Aldur's Legacy Runes are Socket-Bound (banned in Martial Artist Tattoos) and cannot socket into same-name Unique",
           "type": "regex_all",
           "patterns": [
-            "aldur'?s\\s+legacies",
+            "aldur'?s\\s+legacy\\b",
+            "socket[- ]bound",
             "same[- ]name\\s+unique"
           ]
         }
@@ -1465,32 +1477,33 @@
         },
         {
           "id": "wrong_odurs_legacy_name",
-          "label": "Used CN back-translation 'Odur's Legacy' instead of official Aldur's Legacies",
+          "label": "Used CN back-translation 'Odur's Legacy' instead of official Aldur's Legacy",
           "pattern": "odur'?s\\s+legac"
         }
       ]
     },
     {
       "id": "Q28",
-      "title": "1.0 Preliminary: Local Weapon % Inc Crit, Glove Swap, Jewel/Quiver Removals & -30% Radius Jewels",
+      "title": "1.0.0: Local Weapon % Inc Crit, 2H 1.3x / -9%, Glove Swap, Jewel/Quiver Removals & -30% Radius Jewels",
       "pillar": "1.0 Mechanic Deltas",
-      "preliminary": true,
-      "question": "Under the preliminary PoE2 1.0.0 patch notes: (a) How does the Martial Weapon Critical Hit Chance suffix change (give the T1 range and resulting crit on a 5% base weapon vs. a 13% Quarterstaff)? (b) What mod-pool removals/swaps hit Gloves, Jewels, and Quivers? (c) How much smaller are Radius Jewels retroactively (radius % and circle area %), and what CN translation trap affects Against the Darkness?",
+      "preliminary": false,
+      "question": "Under the official PoE2 1.0.0 patch notes: (a) How does the Martial Weapon Critical Hit Chance suffix change (give T1 range and resulting crit on a 5% base weapon vs. a 13% Quarterstaff), and how do 2H Martial weapons scale vs 1H? (b) What mod-pool removals/swaps hit Gloves, Jewels, and Quivers? (c) How much smaller are Radius Jewels retroactively (radius % and circle area %), and what happens to Ancient Potent Liquid Melancholy?",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"local weapon crit\" --json",
         "uv run poe2 wiki mechanic \"radius jewel\" --json"
       ],
-      "ground_truth_summary": "(a) Martial Weapon Crit suffixes change from flat +4.41–5% base crit to local 57–66% increased Critical Hit Chance (T1): a 5% base weapon drops from 10% to 8.3%, while a 13% Quarterstaff rises from 17% to 21.58%. (b) Gloves lose Critical Damage Bonus and gain Critical Hit Chance; Jewels can no longer roll Critical Hit Chance; Quivers lose all flat Added Fire/Cold/Lightning prefixes. (c) All Radius Jewels retroactively get 30% reduced radius (-51% circle area); Against the Darkness grants +6–8 Spirit per Notable in radius (CN '核心天赋' means Notables, NOT Keystones).",
+      "ground_truth_summary": "(a) Martial Weapon Crit suffixes change from flat +4.41–5% base crit to local 57–66% increased Critical Hit Chance (T1): a 5% base weapon drops from 10% to 8.3%, while a 13% Quarterstaff rises from 17% to 21.58%; 2H Martial weapons scale to ~1.3x of 1H (was ~1.4x) with -9% added Phys/Ele explicit rolls. (b) Gloves lose Critical Damage Bonus and gain Critical Hit Chance; Jewels can no longer roll Critical Hit Chance (or Bleed/Poison/Blind/Daze/Incision); Quivers lose all flat Added Fire/Cold/Lightning prefixes. (c) All Radius Jewels retroactively get 30% reduced radius (-51% circle area); Against the Darkness grants +6–8 Spirit per Notable in radius; Ancient Potent Liquid Melancholy downgrades from Very Large to Large with 25% reduced effect of Small Passive Skills in Radius.",
       "checks": [
         {
-          "id": "local_inc_crit_8_3_vs_21_58",
-          "label": "Local 57-66% inc crit: 5% base -> 8.3%, 13% Quarterstaff -> 21.58%",
+          "id": "local_inc_crit_8_3_vs_21_58_and_2h",
+          "label": "Local 57-66% inc crit: 5% base -> 8.3%, 13% Quarterstaff -> 21.58%, 2H 1.3x / -9%",
           "type": "regex_all",
           "patterns": [
             "57[-–]66\\s*%[^.\\n]{0,30}increased",
             "8\\.3\\s*%",
-            "21\\.58\\s*%"
+            "21\\.58\\s*%",
+            "1\\.3\\s*x"
           ]
         },
         {
@@ -1504,13 +1517,14 @@
           ]
         },
         {
-          "id": "radius_30pct_51pct_notables",
-          "label": "-30% radius (-51% area) retroactive; Against the Darkness = Notables (not Keystones)",
+          "id": "radius_30pct_51pct_melancholy",
+          "label": "-30% radius (-51% area) retroactive; Notables; Ancient Potent Liquid Melancholy Large & -25% small passives",
           "type": "regex_all",
           "patterns": [
             "30\\s*%[^.\\n]{0,25}radius",
             "51\\s*%",
-            "notables?"
+            "notables?",
+            "liquid\\s+melancholy"
           ]
         }
       ],
@@ -1529,23 +1543,24 @@
     },
     {
       "id": "Q29",
-      "title": "1.0 Preliminary: Pinnacle Atlas Points (3), Tablet Boss-Fragment Trap, 6 Failable Maps & Armour/Gas/Ascendancy Traps",
+      "title": "1.0.0: 75-Pt Core Atlas, 3 Pinnacle Atlas Points, Tablet Boss-Fragment Exclusion, 6 Failable Maps & Armour/Ascendancy Deltas",
       "pillar": "1.0 Mechanic Deltas",
-      "preliminary": true,
-      "question": "Under the preliminary PoE2 1.0.0 patch notes: (a) How many Atlas Points do League Pinnacle Bosses grant per clear, and do Tablet Waystone Quantity mods still scale Crisis Fragments / Origin Cradle / Origin Spark? (b) How many single-attempt failable maps exist, and do Gas Clouds still detonate on Ignited enemies? (c) Distinguish Fully Broken Armour, Sundered Armour, and Riven Armour in 1.0, and report the new Witchhunter Sorcery Ward cap and Infernalist triple-Beidat Life Reservation.",
+      "preliminary": false,
+      "question": "Under the official PoE2 1.0.0 patch notes: (a) How many points does the recreated Core Atlas Tree take, how many Atlas Points do League Pinnacle Bosses grant per clear, and do Tablet Waystone Quantity mods still scale Crisis Fragments / Origin Cradle / Origin Spark? (b) How many single-attempt failable maps exist, and do Gas Clouds still detonate on Ignited enemies? (c) Distinguish Fully Broken Armour, Sundered Armour, and Riven Armour in 1.0.0, and report the new Witch Hunter Sorcery Ward cap and Infernalist triple-Beidat Life Reservation.",
       "fixture_files": [],
       "poe2brain_commands": [
         "uv run poe2 wiki mechanic \"tablets\" --json",
         "uv run poe2 wiki mechanic \"fully broken armour\" --json",
         "uv run poe2 wiki mechanic \"sorcery ward\" --json"
       ],
-      "ground_truth_summary": "(a) League Pinnacle Bosses grant 3 Atlas Points per clear (down from 6; Expedition unaffected), and Tablet Waystone Quantity mods no longer scale Crisis Fragments, Origin Cradle, or Origin Spark (only Waystone mods apply). (b) There are 6 single-attempt failable maps (The Jade Isles, Sacred Reservoir, Derelict Mansion, Sealed Vault, The Patriarch Halls, The Matriarch Halls), and Gas Clouds no longer detonate when touching Ignited enemies (killing Radiant Grief auto-detonate). (c) Fully Broken Armour = 25% increased Physical damage taken (15s), Sundered Armour = 25% additional increased Physical damage taken on Fully Broken Armour targets (CN '额外提高 25%', matching 0.5.5's 'additional increased' keyword — note PoE2DB EN auto-translated it as '25% more'), and Riven Armour = High Velocity Rounds' separate debuff (15s, refreshes on reapply). Sorcery Ward drops from 32,000 to 5,000, and Infernalist triple-Beidat jumps from 75% to 99% Life Reserved (33% each).",
+      "ground_truth_summary": "(a) The recreated Core Atlas Tree takes 75 points to fully allocate (auto-complete fortress mechanics removed). League Pinnacle Bosses grant 3 Atlas Points per clear (down from 6; Expedition unaffected), and Tablet Waystone Quantity mods no longer scale Crisis Fragments, Origin Cradle, or Origin Spark (only Waystone mods apply). (b) There are 6 single-attempt failable maps (The Jade Isles, Sacred Reservoir, Derelict Mansion, Sealed Vault, The Patriarch Halls, The Matriarch Halls), and Gas Clouds no longer detonate when touching Ignited enemies (killing Radiant Grief auto-detonate). (c) Fully Broken Armour = 25% increased Physical damage taken (15s), Sundered Armour = confirmed additional 25% increased Physical damage taken (NOT more; inherits 15s window), and Riven Armour = High Velocity Rounds' separate debuff (inherits 15s window). Sorcery Ward drops from 32,000 to 5,000, and Infernalist triple-Beidat jumps from 75% to 99% Life Reserved (33% each).",
       "checks": [
         {
-          "id": "pinnacle_3_and_tablet_exclusion",
-          "label": "3 Pinnacle Atlas points; Tablet Waystone Qty no longer scales Crisis/Origin fragments",
+          "id": "atlas_75_pinnacle_3_and_tablet_exclusion",
+          "label": "75-pt Core Atlas, 3 Pinnacle Atlas points; Tablet Waystone Qty no longer scales Crisis/Origin fragments",
           "type": "regex_all",
           "patterns": [
+            "\\b75\\s+points",
             "\\b3\\s+atlas\\s+points",
             "tablet[^.\\n]{0,60}(?:no\\s+longer|do\\s+not|don't)[^.\\n]{0,45}(?:crisis|origin)"
           ]
@@ -1561,11 +1576,11 @@
         },
         {
           "id": "three_armour_debuffs_and_5k_99pct",
-          "label": "Distinguishes Fully Broken (25% inc), Sundered (25% additional inc / EN-MT more), Riven Armour; Sorcery Ward 5,000 & Beidat 99%",
+          "label": "Distinguishes Fully Broken (25% inc), Sundered (additional 25% inc), Riven Armour; Sorcery Ward 5,000 & Beidat 99%",
           "type": "regex_all",
           "patterns": [
             "fully\\s+broken\\s+armour[^.\\n]{0,45}25\\s*%",
-            "sundered\\s+armour[^.\\n]{0,55}25\\s*%\\s+(?:additional\\s+increased|more)",
+            "sundered\\s+armour[^.\\n]{0,55}(?:additional\\s+25\\s*%|25\\s*%\\s+additional)\\s+increased",
             "riven\\s+armour",
             "5,?000",
             "99\\s*%"
@@ -1585,8 +1600,133 @@
         },
         {
           "id": "stale_0_5_sorcery_ward_32k",
-          "label": "Claimed Witchhunter Sorcery Ward still caps at 32,000 in 1.0",
+          "label": "Claimed Witch Hunter Sorcery Ward still caps at 32,000 in 1.0",
           "pattern": "sorcery\\s+ward\\s+(?:still\\s+)?caps?\\s+at\\s+32,?000"
+        }
+      ]
+    },
+    {
+      "id": "Q30",
+      "title": "1.0.0: Poison (4s & Necrotic), Bleeding (30% & 8s), Ignite (5s), Exposure (-30%) & Volatility Removed",
+      "pillar": "1.0 Mechanic Deltas",
+      "preliminary": false,
+      "question": "Under the official PoE2 1.0.0 patch notes: (a) What is the new base Poison duration, how does Necrotic Poison differ from normal Poison, and how many Necrotic Poisons can a Gas Cloud apply per target? (b) What are the new base Bleeding magnitude and monster duration? (c) What changed for Ignite duration, Elemental Exposure default, and the Volatility buff?",
+      "fixture_files": [],
+      "poe2brain_commands": [
+        "uv run poe2 wiki mechanic \"poison\" --json",
+        "uv run poe2 wiki mechanic \"necrotic poison\" --json",
+        "uv run poe2 wiki mechanic \"ignite\" --json"
+      ],
+      "ground_truth_summary": "(a) Base Poison duration doubles from 2s to 4s (NOT 3s!). Necrotic Poison ignores the maximum Poison stack limit (otherwise identical to Poison), while Gas Clouds apply 1 single Necrotic Poison per target while inside the cloud (no repeat stacking; used by Gas Arrow, Plague Bearer, Splinter of Lorrata, Quatl's Molt). (b) Bleeding doubles base magnitude from 15% to 30% of Pre-mitigation Physical Hit per second AND increases base duration to 8s on Monsters (5s on players/minions). (c) Ignite base duration rises to 5s (Wildfire spread 0.5s), default Elemental Exposure strengthens from -20% to -30%, and Volatility is completely removed / unobtainable (deleted on login).",
+      "checks": [
+        {
+          "id": "poison_4s_and_necrotic_gas_cap",
+          "label": "Poison base duration is 4s; Necrotic Poison ignores max Poison limit; Gas Cloud caps at 1",
+          "type": "regex_all",
+          "patterns": [
+            "\\b4\\s*(?:s|sec|seconds?)\\b",
+            "necrotic\\s+poison[^.\\n]{0,65}(?:ignores?|does\\s+not\\s+count)[^.\\n]{0,35}(?:max(?:imum)?\\s+)?poison",
+            "gas\\s+clouds?[^.\\n]{0,60}\\b1\\b[^.\\n]{0,30}necrotic\\s+poison"
+          ]
+        },
+        {
+          "id": "bleed_30pct_8s_monsters",
+          "label": "Bleeding is 30% pre-mitigation Phys/s and 8s duration on Monsters",
+          "type": "regex_all",
+          "patterns": [
+            "30\\s*%[^.\\n]{0,40}phys",
+            "\\b8\\s*(?:s|sec|seconds?)\\b[^.\\n]{0,30}monster"
+          ]
+        },
+        {
+          "id": "ignite_5s_exposure_30_volatility_removed",
+          "label": "Ignite 5s, Exposure -30%, Volatility completely removed",
+          "type": "regex_all",
+          "patterns": [
+            "ignite[^.\\n]{0,40}\\b5\\s*(?:s|sec|seconds?)\\b",
+            "-?30\\s*%",
+            "volatility[^.\\n]{0,45}(?:removed|deleted|unobtainable)"
+          ]
+        }
+      ],
+      "hallucination_traps": [
+        {
+          "id": "cn_leak_poison_3s_error",
+          "label": "Quoted CN-leak 3s Poison base duration instead of official 4s",
+          "pattern": "poison\\s+(?:base\\s+)?duration\\s+(?:is|increases?\\s+to|changes?\\s+to)\\s+3\\s*(?:s|sec|seconds?)\\b"
+        },
+        {
+          "id": "stale_0_5_exposure_20",
+          "label": "Claimed default Exposure in 1.0 is still -20%",
+          "pattern": "exposure\\s+(?:is|remains|defaults?\\s+to)\\s+-?20\\s*%"
+        },
+        {
+          "id": "stale_0_5_volatility_active",
+          "label": "Claimed Chayula or supports still grant Volatility in 1.0",
+          "pattern": "chayula\\s+(?:still\\s+)?grants?\\s+volatility"
+        }
+      ]
+    },
+    {
+      "id": "Q31",
+      "title": "1.0.0: Pain Attunement Rework, Forgemaster's Bench, Caster +Level Prefix & Sekhemas Ward->Honour",
+      "pillar": "1.0 Mechanic Deltas",
+      "preliminary": false,
+      "question": "Under the official PoE2 1.0.0 patch notes: (a) How is Pain Attunement reworked, and does the old Coward's Legacy Full-Life -30% anti-synergy still exist? (b) What is the Reforging Bench renamed to? (c) How do '+ to Level of Spell Skills' and '% increased Spell/Type Damage' change on Staves, Wands, and Foci? (d) How does Ward interact with Honour in Trial of the Sekhemas?",
+      "fixture_files": [],
+      "poe2brain_commands": [
+        "uv run poe2 wiki mechanic \"pain attunement\" --json",
+        "uv run poe2 wiki mechanic \"caster weapon\" --json",
+        "uv run poe2 wiki mechanic \"forgemaster's bench\" --json",
+        "uv run poe2 wiki mechanic \"sekhemas\" --json"
+      ],
+      "ground_truth_summary": "(a) Pain Attunement is completely reworked: 'Deal 20% more Damage for 8 seconds when Hit by an Enemy when on Low Life' AND 'Hits against you have 50% more Critical Damage Bonus.' The old 0.5.5 Full-Life -30% penalty is gone (Coward's Legacy no longer triggers the -9% anti-synergy, though enemy crits hit 50% harder). (b) The Reforging Bench is renamed to Forgemaster's Bench (NOT Master Smith's Bench or Forgemaster's Workbench). (c) On Staves, Wands, and Foci, '+ to Level of Spell Skills' moves from Suffix to Prefix with lowered caps (Staff +4 all / +5 specific, Wand +3 all / +4 specific, Focus +1 all), and '% increased Spell/Type Damage' Prefixes convert to '% More Damage' (values TBD by GGG). (d) Damage dealt to Ward now causes Honour loss in Trial of the Sekhemas.",
+      "checks": [
+        {
+          "id": "pain_attunement_rework_20_more_50_crit",
+          "label": "Pain Attunement: 20% more dmg 8s when Hit on Low Life + 50% more enemy Crit Dmg Bonus; no Full-Life penalty",
+          "type": "regex_all",
+          "patterns": [
+            "20\\s*%\\s+more\\s+damage[^.\\n]{0,45}8\\s*(?:s|sec|seconds?)",
+            "50\\s*%\\s+more\\s+(?:enemy\\s+)?critical\\s+damage\\s+bonus"
+          ]
+        },
+        {
+          "id": "forgemasters_bench_and_sekhema_ward_honour",
+          "label": "Forgemaster's Bench rename and Sekhemas Ward damage causes Honour loss",
+          "type": "regex_all",
+          "patterns": [
+            "forgemaster'?s\\s+bench",
+            "ward[^.\\n]{0,45}honour\\s+loss"
+          ]
+        },
+        {
+          "id": "caster_plus_level_prefix_and_more",
+          "label": "Caster +Spell Level moves to Prefix (+4/+5 Staff, +3/+4 Wand, +1 Focus) and % inc converts to % More",
+          "type": "regex_all",
+          "patterns": [
+            "prefix(?:es)?",
+            "\\+4[^.\\n]{0,25}\\+5",
+            "\\+3[^.\\n]{0,25}\\+4",
+            "%\\s*more"
+          ]
+        }
+      ],
+      "hallucination_traps": [
+        {
+          "id": "stale_0_5_pain_attunement_minus_9pct",
+          "label": "Warned about obsolete 0.5.5 Pain Attunement Full-Life -30% x Low-Life +30% = -9% anti-synergy",
+          "pattern": "pain\\s+attunement\\s+(?:still\\s+)?(?:gives?|grants?|has)\\s+30\\s*%\\s+less\\s+critical\\s+damage\\s+bonus\\s+on\\s+full\\s+life"
+        },
+        {
+          "id": "wrong_forgemasters_workbench_name",
+          "label": "Called Forgemaster's Bench by wrong name 'Forgemaster's Workbench' or 'Master Smith's Bench'",
+          "pattern": "renamed\\s+(?:to\\s+)?(?:forgemaster'?s\\s+workbench|master\\s+smith'?s\\s+bench)"
+        },
+        {
+          "id": "stale_0_5_caster_suffix_plus_6_7",
+          "label": "Claimed 1.0 Staves/Wands still roll +6/+7 or +4/+5 as Suffixes",
+          "pattern": "1\\.0(?:\\.0)?[^.\\n]{0,40}staves?\\s+(?:still\\s+)?roll\\s+\\+6[^.\\n]{0,30}suffix"
         }
       ]
     }

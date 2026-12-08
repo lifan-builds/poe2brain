@@ -19,6 +19,7 @@ from poe2brain.crafting.pool import (
     TargetSpec,
     exact_three_choice_unveil_prob,
 )
+from poe2brain.crafting.pool_catalog import collect_1_0_crafting_pool_warnings
 from poe2brain.models.common import AffixSide, Poe2Model, PricedReport
 from poe2brain.models.items import ItemRarity, ItemRequirements, ModDomain, ParsedItem, ParsedMod
 from poe2brain.trade.price_snapshot import price_meta, resolve_crafting_price_snapshot
@@ -567,6 +568,9 @@ def _recommend_craft_next_v2(
     existing_mod_labels = [_format_existing_mod(m) for m in state.mods]
 
     warnings.extend(engine.find_essence_tier_shortcuts(state.base, state.ilvl, missing_specs))
+    warnings.extend(
+        collect_1_0_crafting_pool_warnings(state.base, list(want_specs) + missing_specs)
+    )
 
     goal_complete = (
         len(matched_specs) >= len(want_specs)
@@ -1056,6 +1060,7 @@ def recommend_craft_next(
         warnings.extend(anomalies[:3])
 
     warnings.extend(engine.find_essence_tier_shortcuts(state.base, state.ilvl, missing_specs))
+    warnings.extend(collect_1_0_crafting_pool_warnings(state.base, specs))
 
     existing_mod_labels = [_format_existing_mod(m) for m in state.mods]
     matched_labels = [sp.label for sp in matched_specs]
@@ -1592,6 +1597,7 @@ def find_craft_sweetspot(
     ]
 
     warnings: list[str] = []
+    warnings.extend(collect_1_0_crafting_pool_warnings(base_entry, specs))
     if opt_ilvl < base_entry.drop_level:
         warnings.append(
             f"{base_entry.name} has base drop_level={base_entry.drop_level}; "

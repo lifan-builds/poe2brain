@@ -1003,6 +1003,18 @@ def rank_support_gems(
     if norm_max_tier is not None:
         params["maxTier"] = norm_max_tier
 
+    sync_overlay = getattr(service, "_sync_bridge_patch_overlay", None)
+    if callable(sync_overlay):
+        sync_overlay()
+
+    from poe2brain.pob.audit import (
+        _POB2_1_0_REMOVED_SUPPORTS,
+        is_pob2_1_0_calc_drift_active,
+    )
+
+    if is_pob2_1_0_calc_drift_active():
+        params["excludeGems"] = sorted(_POB2_1_0_REMOVED_SUPPORTS)
+
     timeout_s = max(service.bridge.request_timeout, 120.0)
     res = service.bridge.call("list_valid_supports", params, timeout=timeout_s)
 
@@ -1104,9 +1116,13 @@ def rank_radius_jewels(
     top_n: int = 10,
 ) -> RadiusJewelRankingReport:
     """Rank every Passive Tree jewel socket x radius ring for a PoE2 radius jewel
-    (`Controlled Metamorphosis` or `Against the Darkness`).
+    (`Controlled Metamorphosis`, `Against the Darkness`, or `Ancient Potent Liquid Melancholy`).
     """
     from poe2brain.knowledge.zh_aliases import translate_zh_query
+
+    sync_overlay = getattr(service, "_sync_bridge_patch_overlay", None)
+    if callable(sync_overlay):
+        sync_overlay()
 
     resolved_jewel = translate_zh_query(jewel_name.strip())
     j_low = resolved_jewel.lower()
@@ -1506,6 +1522,17 @@ def optimize_rune_sockets(
 ) -> RuneOptimizationReport:
     """Solve Resist Tetris & optimal Armour/Weapon Rune/Soul Core socket allocation in PoB2."""
     from poe2brain.knowledge.db import GamedataDB
+    from poe2brain.pob.audit import (
+        is_live_patch_1_0_or_newer,
+        is_pob2_1_0_calc_drift_active,
+    )
+
+    sync_overlay = getattr(service, "_sync_bridge_patch_overlay", None)
+    if callable(sync_overlay):
+        sync_overlay()
+
+    is_1_0_live = is_live_patch_1_0_or_newer()
+    is_1_0_drift = is_pob2_1_0_calc_drift_active()
 
     target_equip_slot = _normalize_rune_equip_slot(equip_slot) if equip_slot is not None else None
     rewrite_fn = rewrite_item_runes or _rewrite_item_runes
@@ -1536,10 +1563,19 @@ def optimize_rune_sockets(
         item_type_by_slot: dict[str, str] = {}
         locked_by_slot: dict[str, list[str]] = {}
         equipped_runes_by_slot: dict[str, list[str]] = {}
+        all_equipped_runes_by_slot: dict[str, list[str]] = {}
         locked_notes: list[str] = []
         armour_socks = 0
         weapon_socks = 0
         matched_target_item = False
+        for it in items:
+            if not isinstance(it, Mapping):
+                continue
+            s_name_all = str(it.get("slot") or "")
+            if s_name_all:
+                all_equipped_runes_by_slot[s_name_all] = [
+                    str(r) for r in (it.get("runes") or []) if r
+                ]
         for it in items:
             if not isinstance(it, Mapping):
                 continue
@@ -1638,6 +1674,30 @@ def optimize_rune_sockets(
         custom_mod_lines: list[str] = []
         running_cost = 0.0
         notes: list[str] = list(locked_notes)
+
+        if is_1_0_live:
+            quipolatl_slots = [
+                sl
+                for sl, rlist in all_equipped_runes_by_slot.items()
+                for rn in rlist
+                if rn.strip().lower() == "soul core of quipolatl"
+            ]
+            if len(quipolatl_slots) >= 2:
+                q_slots_str = ", ".join(dict.fromkeys(quipolatl_slots))
+                notes.append(
+                    f"PoE2 1.0.0: Soul Core of Quipolatl is Limited to 1 across all sockets "
+                    f"(found {len(quipolatl_slots)} copies in {q_slots_str}; "
+                    "source: https://pathofexile2.com/community/post/683)."
+                )
+            body_runes = [
+                rn.strip().lower() for rn in all_equipped_runes_by_slot.get("Body Armour", ())
+            ]
+            if "fox idol" in body_runes:
+                notes.append(
+                    "PoE2 1.0.0: Fox Idol no longer grants benefits of its own Bonded Modifier "
+                    "(+5% Skill Quality) when socketed into Body Armour "
+                    "(source: https://pathofexile2.com/community/post/683)."
+                )
 
         is_es_heavy = stats.energy_shield > stats.life * 1.1
         is_caster = any(
@@ -1747,6 +1807,8 @@ def optimize_rune_sockets(
                     elif is_wand_or_staff:
                         r_name = "Greater Iron Rune"
                         mod_line, _ = aug_catalog.slot_effect_line(r_name, ("Wand or Staff",))
+                        if is_1_0_drift and "30% increased spell damage" in mod_line.lower():
+                            mod_line = "50% increased Spell Damage (1.0 Greater Iron Rune)"
                         purpose = "Scale Wand/Staff Spell Damage"
                     else:
                         r_name = "Greater Iron Rune"
@@ -1814,24 +1876,63 @@ def optimize_rune_sockets(
                 if rec.augment_name not in cand_pool:
                     cand_pool.append(rec.augment_name)
 
+            if is_1_0_live:
+                cand_pool = [
+                    c
+                    for c in cand_pool
+                    if "vision rune" not in c.lower()
+                    and not (t_slot == "Body Armour" and c.strip().lower() == "fox idol")
+                ]
+
             batch_items: list[dict[str, Any]] = []
-            cand_meta: dict[str, tuple[str, bool, float | None]] = {}
+            cand_meta: dict[str, tuple[str, bool, float | None, int]] = {}
             cur_equipped_runes = equipped_runes_by_slot.get(t_slot, [])
             cur_locked_runes = locked_by_slot.get(t_slot, [])
+            quipolatl_elsewhere = is_1_0_live and any(
+                rn.strip().lower() == "soul core of quipolatl"
+                for sl, rlist in all_equipped_runes_by_slot.items()
+                if sl != t_slot
+                for rn in rlist
+            )
+            quipolatl_locked_here = is_1_0_live and any(
+                rn.strip().lower() == "soul core of quipolatl" for rn in cur_locked_runes
+            )
             noop_cands: list[str] = []
             for cand_name in dict.fromkeys(cand_pool):
+                is_quipolatl = cand_name.strip().lower() == "soul core of quipolatl"
+                if is_1_0_live and is_quipolatl and (quipolatl_elsewhere or quipolatl_locked_here):
+                    notes.append(
+                        "Excluded Soul Core of Quipolatl (Limited to 1 in PoE2 1.0.0 — "
+                        "already socketed in another slot)."
+                    )
+                    continue
                 eff_line, overwritable = aug_catalog.slot_effect_line(cand_name, slot_keys)
                 if not eff_line or not overwritable:
                     continue
+                if (
+                    is_1_0_drift
+                    and cand_name == "Greater Iron Rune"
+                    and "Wand or Staff" in slot_keys
+                    and "30% increased spell damage" in eff_line.lower()
+                ):
+                    eff_line = "50% increased Spell Damage (1.0 Greater Iron Rune)"
+                cand_fill = 1 if (is_1_0_live and is_quipolatl) else t_socks
+                if is_1_0_live and is_quipolatl:
+                    eff_line = f"{eff_line} (Limit 1 in 1.0)"
                 u_cost = _quote_ex(cand_name)
                 if (
                     max_budget_exalted is not None
                     and u_cost is not None
-                    and (u_cost * t_socks) > max_budget_exalted
+                    and (u_cost * cand_fill) > max_budget_exalted
                 ):
                     continue
-                cand_meta[cand_name] = (eff_line, overwritable, u_cost)
-                proposed_runes = [*cur_locked_runes, *([cand_name] * t_socks)]
+                cand_meta[cand_name] = (eff_line, overwritable, u_cost, cand_fill)
+                if cand_fill < t_socks:
+                    filler_rune = "Greater Iron Rune"
+                    new_slot_runes = [cand_name, *([filler_rune] * (t_socks - cand_fill))]
+                else:
+                    new_slot_runes = [cand_name] * cand_fill
+                proposed_runes = [*cur_locked_runes, *new_slot_runes]
                 if proposed_runes == cur_equipped_runes:
                     noop_cands.append(cand_name)
                     if isinstance(summary.get("stats"), Mapping):
@@ -1845,19 +1946,19 @@ def optimize_rune_sockets(
                         "itemText": rewrite_fn(
                             raw_by_slot[t_slot],
                             cur_locked_runes,
-                            [cand_name] * t_socks,
+                            new_slot_runes,
                         ),
                     }
                 )
             for c_name in noop_cands:
-                eff_line, overwritable, u_cost = cand_meta[c_name]
+                eff_line, overwritable, u_cost, cand_fill = cand_meta[c_name]
                 slot_candidates.append(
                     SlotRuneCandidate(
                         rank=1,
                         equipment_slot=t_slot,
                         augment_name=c_name,
                         effect_summary=eff_line,
-                        sockets_filled=t_socks,
+                        sockets_filled=cand_fill,
                         dps_delta=0.0,
                         dps_pct=0.0,
                         ehp_delta=0.0,
@@ -1865,7 +1966,7 @@ def optimize_rune_sockets(
                         spirit_delta=0,
                         unit_cost_exalted=u_cost,
                         total_cost_exalted=(
-                            round(u_cost * t_socks, 2) if u_cost is not None else None
+                            round(u_cost * cand_fill, 2) if u_cost is not None else None
                         ),
                         can_overwrite_in_socket=overwritable,
                     )
@@ -1890,7 +1991,7 @@ def optimize_rune_sockets(
                         c_name = str(row.get("id") or row.get("label") or "")
                         if c_name not in cand_meta:
                             continue
-                        eff_line, overwritable, u_cost = cand_meta[c_name]
+                        eff_line, overwritable, u_cost, cand_fill = cand_meta[c_name]
                         delta_map = row.get("delta") or {}
                         pct_map = row.get("pctChange") or {}
                         after_map = row.get("after") or {}
@@ -1902,7 +2003,7 @@ def optimize_rune_sockets(
                                 equipment_slot=t_slot,
                                 augment_name=c_name,
                                 effect_summary=eff_line,
-                                sockets_filled=t_socks,
+                                sockets_filled=cand_fill,
                                 dps_delta=round(float(delta_map.get("EffectiveDPS") or 0.0), 2),
                                 dps_pct=round(float(pct_map.get("EffectiveDPS") or 0.0), 3),
                                 ehp_delta=round(float(delta_map.get("TotalEHP") or 0.0), 2),
@@ -1912,7 +2013,7 @@ def optimize_rune_sockets(
                                 ),
                                 unit_cost_exalted=u_cost,
                                 total_cost_exalted=(
-                                    round(u_cost * t_socks, 2) if u_cost is not None else None
+                                    round(u_cost * cand_fill, 2) if u_cost is not None else None
                                 ),
                                 can_overwrite_in_socket=overwritable,
                             )
@@ -2074,10 +2175,18 @@ def optimize_rune_sockets(
             f"Remaining resist gaps after socket cap ({uncapped}): add 1 Ring/Boots resist "
             "roll or Artificer's Orb sockets on un-socketed gear."
         )
-    notes.append(
-        "In PoE2, standard Runes & Soul Cores can be freely overwritten in sockets; "
-        "Masterwork / Bonded runes require Shaman Bonded or Verisium Anvil planning."
-    )
+    if is_1_0_live:
+        notes.append(
+            "In PoE2 1.0.0, standard Runes & Soul Cores can be freely overwritten in sockets; "
+            "Socket-Bound Runes (Aldur's Legacy, Astrid's Creativity) cannot be overwritten or "
+            "socketed into Martial Artist Runic Meridian Tattoos; Vision Runes are no longer "
+            "obtainable; Soul Core of Quipolatl is Limited to 1."
+        )
+    else:
+        notes.append(
+            "In PoE2, standard Runes & Soul Cores can be freely overwritten in sockets; "
+            "Masterwork / Bonded runes require Shaman Bonded or Verisium Anvil planning."
+        )
 
     priced_recs = [r for r in recs if r.total_cost_exalted is not None]
     est_total_cost: float | None = (

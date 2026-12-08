@@ -1024,7 +1024,7 @@ class Pob2SocketDaemon:
                 self._summary_cache.invalidate_slot(slot_name, clear_tag=True)
             return result
 
-        if method == "restore_all_slots":
+        if method in ("restore_all_slots", "set_patch_overlay"):
             self._summary_cache.clear_all()
             result = _bcall(method, call_params)
             self._summary_cache.clear_all()

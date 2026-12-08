@@ -75,6 +75,7 @@ class CurrencyRule:
     guaranteed: bool = False
     min_mods: int = 0
     excludes_desecrated: bool = False
+    adds_fractured: bool = False
     unmodeled_outcomes: bool = False
     item_classes: tuple[str, ...] = ()
 
@@ -155,8 +156,9 @@ _OMEN_TARGET_NOUNS: tuple[tuple[re.Pattern[str], OperatorKind], ...] = (
     (re.compile(r"\bOrb of Annulment\b", re.I), OperatorKind.ANNUL),
     (
         re.compile(
-            r"\bPerfect(?: Essence)?(?:,\s*|\s+or\s+)Corrupted Essence"
-            r"(?:,?\s+or\s+(?:Verisium\s+)?Alloy)?\b",
+            r"\b(?:Perfect(?:\s+Essence)?(?:,\s*|\s+or\s+)Corrupted\s+Essences?"
+            r"(?:,?\s+or\s+(?:Verisium\s+)?Alloys?)?"
+            r"|(?:Verisium\s+)?Alloys?)\b",
             re.I,
         ),
         OperatorKind.PERFECT_ESSENCE_OR_ALLOY,
@@ -175,13 +177,13 @@ _UPGRADE_RE = re.compile(
     r"(?:,? (?P<verb>with|adding) (?P<n>\d+|a) (?P<what>guaranteed )?(?:random )?modifiers?)?$"
 )
 _AUGMENT_RE = re.compile(
-    r"^(?P<remove>removes a random modifier and )?augments an? (?P<rar>[a-z]+) item "
-    r"with a new (?P<how>random|guaranteed) modifier$"
+    r"^(?P<remove>removes a random modifi?er and )?augments an? (?P<rar>[a-z]+) item "
+    r"with a new (?P<how>random|guaranteed) (?P<frac>fractured )?modifier$"
 )
 _REMOVE_RE = re.compile(r"^removes a random modifier from an item$")
 _FRACTURE_RE = re.compile(
-    r"^fractures? a random modifier on an? (?P<rar>[a-z]+) item with at least (?P<n>\d+) "
-    r"(?P<qual>(?:fracturable|splittable|non-desecrated) )?modifiers?"
+    r"^fractures? a random (?:fracturable )?modifier on an? (?P<rar>[a-z]+) item "
+    r"with at least (?P<n>\d+) (?P<qual>(?:fracturable|non-desecrated) )?modifiers?"
 )
 _DESECRATE_RE = re.compile(
     r"^desecrates an? (?P<rar>[a-z]+) (?P<what>.+?)(?P<extra> with a chance for .+)?$"
@@ -238,7 +240,15 @@ def parse_currency_text(category: str, applies_to: str, description: str) -> Cur
             kind = OperatorKind.CHAOS
         else:
             kind = OperatorKind.AUGMENT if rar == ItemRarity.MAGIC else OperatorKind.EXALT
-        return CurrencyRule(kind, (rar,), rar, adds=1, removes=removes, guaranteed=guaranteed)
+        return CurrencyRule(
+            kind,
+            (rar,),
+            rar,
+            adds=1,
+            removes=removes,
+            guaranteed=guaranteed,
+            adds_fractured=bool(m["frac"]),
+        )
 
     if _REMOVE_RE.match(text):
         rars = _rarities_from_applies_to(applies_to)
@@ -249,7 +259,13 @@ def parse_currency_text(category: str, applies_to: str, description: str) -> Cur
         if rar is None:
             return None
         excl_desec = bool(m["qual"]) or (
-            "desecrated" in text and ("cannot" in text or "can't" in text or "exclud" in text)
+            "desecrated" in text
+            and (
+                "cannot" in text
+                or "can't" in text
+                or "exclud" in text
+                or "not be fractured" in text
+            )
         )
         return CurrencyRule(
             OperatorKind.FRACTURE,
@@ -313,10 +329,11 @@ def _fast_cache_dir_stdlib() -> str:
     return os.path.join(base, "poe2brain")
 
 
-def fracture_excludes_desecrated(rule: CurrencyRule | None) -> bool:
-    """Whether Fracturing Orb excludes Desecrated modifiers (parsed text or PoE2 1.0+ patch)."""
-    if rule is not None and rule.excludes_desecrated:
-        return True
+OFFICIAL_1_0_PATCH_NOTES_URL = "https://pathofexile2.com/community/post/683"
+
+
+def is_1_0_patch_active() -> bool:
+    """Return True when effective live/local PoE2 patch is >= 1.0.0 (pure stdlib, cold-start)."""
     updater_mod = sys.modules.get("poe2brain.setup.updater")
     if updater_mod is not None:
         return bool(updater_mod.is_effective_patch_at_least((1, 0, 0), cached_only=True))
@@ -349,6 +366,59 @@ def fracture_excludes_desecrated(rule: CurrencyRule | None) -> bool:
             if live and _patch_tuple(live) >= (1, 0, 0):
                 return True
     return False
+
+
+def local_gamedata_is_pre_1_0() -> bool:
+    """Return True when the local SQLite gamedata patch is still < 1.0.0 (pure stdlib)."""
+    cfg = sys.modules.get("poe2brain.config")
+    fast_craft = sys.modules.get("poe2brain.cli._fast_craft")
+    if cfg is not None:
+        local_patch = _clean_patch_str(getattr(cfg, "POE2_PATCH", None)) or "0.5.5"
+    elif fast_craft is not None:
+        local_patch = _clean_patch_str(fast_craft._fast_patch()) or "0.5.5"
+    else:
+        local_patch = _clean_patch_str(os.environ.get("POE2BRAIN_PATCH")) or "0.5.5"
+    return _patch_tuple(local_patch) < (1, 0, 0)
+
+
+def fracture_excludes_desecrated(rule: CurrencyRule | None) -> bool:
+    """Whether Fracturing Orb excludes Desecrated modifiers (official PoE2 1.0.0 rule)."""
+    if rule is not None and rule.excludes_desecrated:
+        return True
+    return is_1_0_patch_active()
+
+
+def forced_mod_is_fractured(
+    rule: CurrencyRule | None,
+    stat_text: str | None = None,
+) -> bool:
+    """Whether a guaranteed currency/liquid modifier lands as Fractured (official PoE2 1.0.0).
+
+    Derived directly from synced GGG description text (`rule.adds_fractured`), with a 1.0.0
+    stat-text check for pre-1.0 SQLite snapshots (`+20% to Maximum Quality` from Essence of
+    the Breach and `+1 Prefix/Suffix Modifier allowed` on Jewels from Ancient/Potent Liquid
+    Contempt; https://pathofexile2.com/community/post/683).
+    """
+    if rule is not None and rule.adds_fractured:
+        return True
+    if not is_1_0_patch_active() or not stat_text:
+        return False
+    low = stat_text.lower()
+    return (
+        "to maximum quality" in low
+        or "prefix modifier allowed" in low
+        or "suffix modifier allowed" in low
+    )
+
+
+def max_item_quality_cap() -> int:
+    """On-item Quality hard cap: 50% in PoE2 1.0.0+ (was 40% in 0.5.5; excludes external grants)."""
+    return 50 if is_1_0_patch_active() else 40
+
+
+def sanctification_roll_range() -> tuple[float, float]:
+    """Sanctification roll multiplier bounds: 78%-122% in PoE2 1.0.0+ (was 80%-120% in 0.5.5)."""
+    return (0.78, 1.22) if is_1_0_patch_active() else (0.80, 1.20)
 
 
 @lru_cache(maxsize=512)
@@ -475,16 +545,22 @@ def omen_variants(
 
 __all__ = [
     "LEVER_ALIASES",
+    "OFFICIAL_1_0_PATCH_NOTES_URL",
     "CurrencyRule",
     "LeverLike",
     "OmenEffect",
     "OmenFlags",
     "OmenRule",
     "OperatorKind",
+    "forced_mod_is_fractured",
     "fracture_excludes_desecrated",
+    "is_1_0_patch_active",
+    "local_gamedata_is_pre_1_0",
+    "max_item_quality_cap",
     "omen_target_phrase",
     "omen_variants",
     "parse_currency_rule",
     "parse_currency_text",
     "parse_omen_rule",
+    "sanctification_roll_range",
 ]

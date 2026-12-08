@@ -590,6 +590,21 @@ class FilterValidator:
                     )
                     if not matched_cls:
                         hint = _closest_match(val, self.index.valid_filter_classes)
+                        if (
+                            val in ("Tower Shields", "Crest Shields", "Targes", "Round Shields")
+                            and "Shields" in self.index.valid_filter_classes
+                        ):
+                            suggestion = (
+                                'Use `Class == "Shields"` on pre-1.0 PoE2 clients '
+                                "(split into Tower Shields / Crest Shields / Targes in 1.0.0)."
+                            )
+                        elif (
+                            val in ("Round Shields", "Round Shield")
+                            and "Targes" in self.index.valid_filter_classes
+                        ):
+                            suggestion = 'Use official PoE2 1.0.0 `Class == "Targes"`.'
+                        else:
+                            suggestion = f"Did you mean: {hint}?" if hint else None
                         diags.append(
                             FilterDiagnostic(
                                 severity="error",
@@ -600,7 +615,7 @@ class FilterValidator:
                                 ),
                                 line=st.line,
                                 block_index=block_index,
-                                suggestion=f"Did you mean: {hint}?" if hint else None,
+                                suggestion=suggestion,
                             )
                         )
                 elif st.keyword == "BaseType":

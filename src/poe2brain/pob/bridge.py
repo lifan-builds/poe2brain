@@ -35,10 +35,50 @@ BRIDGE_LUA_PATH: Path = Path(__file__).resolve().parent / "lua" / "pob2_bridge.l
 BOOTSTRAP_SCRIPT_PATH: Path = REPO_ROOT / "scripts" / "bootstrap_pob2.sh"
 POB_SOCKET_ENV_VAR: str = "POE2BRAIN_POB_SOCKET"
 POB_IDLE_TIMEOUT_ENV_VAR: str = "POE2BRAIN_POB_IDLE_TIMEOUT"
+POB_PATCH_OVERLAY_ENV_VAR: str = "POE2BRAIN_POB_PATCH_OVERLAY"
 DEFAULT_IDLE_TIMEOUT_SECONDS: float = 60.0
 DEFAULT_REQUEST_TIMEOUT_SECONDS: float = 300.0 if os.name == "nt" else 120.0
 MAX_UNDO_HISTORY: int = 30
 MAX_SUMMARY_CACHE_ENTRIES: int = 8
+
+
+def _normalize_patch_overlay_token(mode: str | bool | None) -> str:
+    if mode is None or mode is False:
+        return "off"
+    if mode is True:
+        return "1.0"
+    tok = str(mode).strip().lower()
+    if tok in ("", "off", "0", "false", "none", "0.5", "0.5.5"):
+        return "off"
+    if tok in ("1.0", "1.0.0", "1_0", "1", "true", "on"):
+        return "1.0"
+    if tok == "auto":
+        return "auto"
+    raise ValueError(f"Unsupported patch overlay mode {mode!r} (expected 'off', '1.0', or 'auto')")
+
+
+def resolve_default_patch_overlay(*, loaded_tree_version: str | None = None) -> str:
+    """Resolve the automatic PoB2 Lua patch overlay mode ('off' | '1.0').
+
+    Defaults to 'off' on live 0.5.5, activates '1.0' when 1.0 calc drift is active
+    on pre-1_0 PoB2 TreeData, and auto-disables once TreeData/1_0 ships.
+    """
+    raw_env = os.environ.get(POB_PATCH_OVERLAY_ENV_VAR)
+    if raw_env is not None and raw_env.strip() != "":
+        norm = _normalize_patch_overlay_token(raw_env)
+        if norm != "auto":
+            if norm == "1.0" and loaded_tree_version:
+                head = str(loaded_tree_version).strip().split("_", 1)[0]
+                if head.isdigit() and int(head) >= 1:
+                    return "off"
+            return norm
+    from poe2brain.pob.audit import is_pob2_1_0_calc_drift_active
+
+    return (
+        "1.0"
+        if is_pob2_1_0_calc_drift_active(loaded_tree_version=loaded_tree_version)
+        else "off"
+    )
 
 
 class SlotSummaryCache:
@@ -396,6 +436,8 @@ class Pob2Bridge:
         self._idle_wake_event = threading.Event()
         self._idle_thread: threading.Thread | None = None
         self._local_history = SlotHistoryStore(max_depth=MAX_UNDO_HISTORY)
+        self._explicit_patch_overlay: str | None = None
+        self._synced_patch_overlay: str | None = None
         _LIVE_BRIDGES.add(self)
 
     @property
@@ -567,6 +609,13 @@ class Pob2Bridge:
             else:
                 env["LUA_CPATH"] = f"{paths.bin_dir}/?.so;{existing_cpath};;"
             env["POB2_SRC_DIR"] = str(paths.src_dir)
+            boot_overlay = (
+                self._explicit_patch_overlay
+                if self._explicit_patch_overlay in ("off", "1.0")
+                else resolve_default_patch_overlay()
+            )
+            env[POB_PATCH_OVERLAY_ENV_VAR] = boot_overlay
+            self._synced_patch_overlay = boot_overlay
 
             cmd = (
                 [sys.executable, "-m", "poe2brain.pob.win_luajit", str(self.bridge_lua_path)]
@@ -915,6 +964,49 @@ class Pob2Bridge:
     def ping(self) -> dict[str, Any]:
         res = self.call("ping")
         return dict(res) if isinstance(res, Mapping) else {"ok": False}
+
+    def set_patch_overlay(
+        self,
+        mode: str | bool,
+        *,
+        slot: str = "main",
+        force_refresh: bool = False,
+    ) -> dict[str, Any]:
+        """Explicitly set the PoB2 Lua patch overlay ('off', '1.0', or 'auto')."""
+        norm = _normalize_patch_overlay_token(mode)
+        if norm == "auto":
+            self._explicit_patch_overlay = None
+            target = resolve_default_patch_overlay()
+        else:
+            self._explicit_patch_overlay = norm
+            target = norm
+        res = self.call(
+            "set_patch_overlay",
+            {"slot": slot, "mode": target, "forceRefresh": force_refresh},
+        )
+        out = dict(res) if isinstance(res, Mapping) else {"ok": False, "patchOverlay": "off"}
+        self._synced_patch_overlay = target
+        return out
+
+    def sync_patch_overlay(
+        self,
+        *,
+        slot: str = "main",
+        loaded_tree_version: str | None = None,
+    ) -> str:
+        """Keep the live Lua bridge overlay synchronized with effective patch / tree version."""
+        if self._explicit_patch_overlay in ("off", "1.0"):
+            desired = self._explicit_patch_overlay
+        else:
+            desired = resolve_default_patch_overlay(loaded_tree_version=loaded_tree_version)
+        if self._synced_patch_overlay is None and not self.is_running:
+            return desired
+        if desired != self._synced_patch_overlay:
+            res = self.call("set_patch_overlay", {"slot": slot, "mode": desired})
+            self._synced_patch_overlay = desired
+            if isinstance(res, Mapping) and isinstance(res.get("patchOverlay"), str):
+                return str(res["patchOverlay"])
+        return desired
 
     def call_batch(self, calls: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         payload_calls = [

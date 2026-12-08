@@ -405,3 +405,14 @@ def test_cli_and_mcp_general_regex_and_preset_discovery() -> None:
     assert res_list.exit_code == 0, res_list.output
     listed = json.loads(res_list.output)
     assert len(listed["available_presets"]) == len(REGEX_PRESETS)
+
+
+def test_regex_presets_1_0_targes_and_official_warnings() -> None:
+    from poe2brain.knowledge.regex.presets import ITEM_CLASS_SPECS
+
+    for alias in ("targes", "targe", "round shields", "round shield", "圆盾"):
+        assert ITEM_CLASS_SPECS[alias] == ("Targes", ("Shields_str_dex",))
+
+    assert "1.0" in REGEX_PRESETS["jewel_crit"].description
+    assert "1.0" in REGEX_PRESETS["jewel_es_caster"].description
+    assert "Prefix" in REGEX_PRESETS["caster_weapon"].description

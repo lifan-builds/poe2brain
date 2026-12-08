@@ -460,7 +460,20 @@ class MetaService:
                 notables.sort(key=lambda n: n.name)
                 smalls.sort(key=lambda s: (s.name, s.node_id))
 
-                profile = _ASCENDANCY_PROFILES.get(ainfo.name, {})
+                profile = (
+                    _ASCENDANCY_PROFILES.get(ainfo.name)
+                    or _ASCENDANCY_PROFILES.get(f"The {ainfo.name}")
+                    or _ASCENDANCY_PROFILES.get(ainfo.name.removeprefix("The "))
+                    or next(
+                        (
+                            prof
+                            for prof_name, prof in _ASCENDANCY_PROFILES.items()
+                            if _norm_key(prof_name.removeprefix("The "))
+                            == _norm_key(ainfo.name.removeprefix("The "))
+                        ),
+                        {},
+                    )
+                )
                 detail = AscendancyDetail(
                     name=ainfo.name,
                     class_name=cinfo.name,
@@ -499,9 +512,17 @@ class MetaService:
         self._asc_details_by_name = details_out
         self._asc_to_class = asc_to_class
         self._norm_to_asc = {_norm_key(k): k for k in details_out}
+        stripped_to_live = {_norm_key(k.removeprefix("The ")): k for k in details_out}
+        for norm_s, live_name in stripped_to_live.items():
+            self._norm_to_asc.setdefault(norm_s, live_name)
         for alias, target_asc in ASCENDANCY_SHORTHAND_ALIASES.items():
-            if target_asc in details_out:
-                self._norm_to_asc[_norm_key(alias)] = target_asc
+            live_target = (
+                target_asc
+                if target_asc in details_out
+                else stripped_to_live.get(_norm_key(target_asc.removeprefix("The ")))
+            )
+            if live_target is not None:
+                self._norm_to_asc[_norm_key(alias)] = live_target
         self._norm_to_class = {_norm_key(k): k for k in classes_out}
         self._loaded_tree = True
 

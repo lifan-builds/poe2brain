@@ -121,6 +121,12 @@
     "BrequelFruit": "Wombgifts",
     "PinnacleKeyStackable": "Pinnacle Keys"
   },
+  "patch_1_0_item_classes": {
+    "Tower Shield": "Tower Shields",
+    "Crest Shield": "Crest Shields",
+    "Targe": "Targes",
+    "Trap": "Traps"
+  },
   "extra_valid_basetypes": {
     "Alchemy Shard": {
       "filter_class": "Stackable Currency",

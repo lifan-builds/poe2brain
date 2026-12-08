@@ -872,6 +872,19 @@ return function(ctx)
 			local replaceGemQuery = (params and type(params.replaceGem) == "string" and params.replaceGem ~= "") and params.replaceGem:lower() or nil
 			local explicitUserReplace = (explicitGemSlot ~= nil) or (replaceGemQuery ~= nil)
 			local bestSwap = (params and params.bestSwap == true)
+			local overlayActive = (ctx.isPatch10OverlayActive and ctx.isPatch10OverlayActive(build)) or false
+			local excludeGemSet = {}
+			if params and type(params.excludeGems) == "table" then
+				for _, rawEx in ipairs(params.excludeGems) do
+					local exLow = tostring(rawEx or ""):lower():match("^%s*(.-)%s*$")
+					if exLow ~= "" then
+						excludeGemSet[exLow] = true
+					end
+				end
+			end
+			local excludeRemoved10 = overlayActive and not (params and params.includeRemoved10 == true)
+			local removed10Map = (excludeRemoved10 and ctx.REMOVED_SUPPORTS_1_0) or nil
+			local excludedRemoved10Count = 0
 			local warnings = {}
 
 			local function isLineageGem(gd)
@@ -960,8 +973,15 @@ return function(ctx)
 						or (ge.fromItem == true)
 						or (ge.fromTree == true)
 						or (sTier <= 0 and not isLineage and not isKalguuran)
+					local gemNameLow = tostring(gemData.name or gemId):lower()
+					local gemIdLow = tostring(gemId):lower()
+					local excludedBy10 = removed10Map ~= nil and (removed10Map[gemNameLow] == true or removed10Map[gemIdLow] == true)
+					local excludedByCaller = excludeGemSet[gemNameLow] == true or excludeGemSet[gemIdLow] == true
+					if excludedBy10 then
+						excludedRemoved10Count = excludedRemoved10Count + 1
+					end
 					local conflictSkill = isLineage and lineageElsewhereById[gemId] or nil
-					local keep = not isUnavailable
+					local keep = (not isUnavailable) and (not excludedBy10) and (not excludedByCaller)
 					if keep and not includeLineage and isLineage then
 						keep = false
 					elseif keep and excludeLineageConflicts and conflictSkill ~= nil then
@@ -1275,7 +1295,7 @@ return function(ctx)
 					if build.spec and build.spec.allocNodes then
 						for _, nd in pairs(build.spec.allocNodes) do
 							local dn = nd and nd.dn
-							if dn == "Crystallised Immunity" or dn == "Gem Studded" then
+							if dn == "Crystallised Immunity" or dn == "Crystallised Immunities" or dn == "Crystal Immunities" or dn == "Gem Studded" then
 								hasSupportColorScaling = true
 								break
 							end
@@ -1549,6 +1569,8 @@ return function(ctx)
 				currentSupportImpacts = currentSupportImpacts,
 				totalValid = totalValidSupports,
 				count = #supports,
+				patchOverlay = (ctx.getEffectivePatchOverlay and ctx.getEffectivePatchOverlay(build)) or "off",
+				excludedRemoved10Count = excludedRemoved10Count,
 				supports = supports,
 				warnings = warnings,
 			}
@@ -2610,12 +2632,15 @@ return function(ctx)
 		local maxSocketDist = tonumber(params and params.maxPathDist) or 10
 		local jewelQuery = tostring((params and params.jewelName) or "Controlled Metamorphosis")
 		local jLow = jewelQuery:lower()
+		local overlayActive = (ctx.isPatch10OverlayActive and ctx.isPatch10OverlayActive(build)) or false
+		local radiusScale = overlayActive and 0.70 or 1.0
 		local isAgainstDarkness = jLow == "against the darkness" or jLow == "darkness" or jLow == "against"
 		local isHeroicTragedy = jLow == "heroic tragedy"
 		local isUndyingHate = jLow == "undying hate"
+		local isLiquidMelancholy = jLow == "ancient potent liquid melancholy" or jLow == "liquid melancholy" or jLow == "potent liquid melancholy"
 		local isTimeless = isHeroicTragedy or isUndyingHate
-		if not isAgainstDarkness and not isTimeless and jLow ~= "controlled metamorphosis" then
-			error("Unsupported radius jewel '" .. jewelQuery .. "'. Choose Controlled Metamorphosis, Against the Darkness, Heroic Tragedy, or Undying Hate.", 0)
+		if not isAgainstDarkness and not isTimeless and not isLiquidMelancholy and jLow ~= "controlled metamorphosis" then
+			error("Unsupported radius jewel '" .. jewelQuery .. "'. Choose Controlled Metamorphosis, Against the Darkness, Heroic Tragedy, Undying Hate, or Ancient Potent Liquid Melancholy.", 0)
 		end
 		local sampleRolls = nil
 		local sampleJewel, sampleText
@@ -2626,6 +2651,22 @@ return function(ctx)
 				"Notable Passive Skills in Radius also grant Gain 4% of Damage as Extra Lightning Damage",
 			}
 			sampleText = "Rarity: UNIQUE\nAgainst the Darkness\nTime-Lost Diamond\nRadius: Small\nImplicits: 0\n" .. table.concat(sampleRolls, "\n")
+			sampleJewel = new("Item"):Item(sampleText)
+		elseif isLiquidMelancholy then
+			if overlayActive then
+				sampleRolls = {
+					"Upgrades Radius to Large (1.0 downgrade from Very Large; -30% global radius)",
+					"25% reduced Effect of Small Passive Skills in Radius",
+					"Notable Passive Skills in Radius also grant 8% increased Damage",
+				}
+				sampleText = "Rarity: RARE\nMelancholy Time-Lost\nTime-Lost Sapphire\nRadius: Small\nImplicits: 0\nUpgrades Radius to Very Large\nNotable Passive Skills in Radius also grant 8% increased Damage"
+			else
+				sampleRolls = {
+					"Upgrades Radius to Very Large",
+					"Notable Passive Skills in Radius also grant 8% increased Damage",
+				}
+				sampleText = "Rarity: RARE\nMelancholy Time-Lost\nTime-Lost Sapphire\nRadius: Small\nImplicits: 0\nUpgrades Radius to Very Large\nNotable Passive Skills in Radius also grant 8% increased Damage"
+			end
 			sampleJewel = new("Item"):Item(sampleText)
 		elseif isHeroicTragedy then
 			sampleRolls = { "Vorana (Circular Teachings)", "Medved (Vorana/Medved/Olroth Kalguuran Conquest)", "Olroth (Knightly Tenets)" }
@@ -2650,7 +2691,7 @@ return function(ctx)
 		end
 
 		local isOffenceOnly = (statName == "FullDPS" or statName == "EffectiveDPS" or statName == "CombinedDPS" or statName == "TotalDPS")
-		local isCM = (not isAgainstDarkness and not isTimeless)
+		local isCM = (not isAgainstDarkness and not isTimeless and not isLiquidMelancholy)
 		local session = initFastCalcSession(build, {
 			useFullDPS = (statName == "FullDPS" or statName == "EffectiveDPS"),
 			skipEHP = isOffenceOnly,
@@ -2712,8 +2753,14 @@ return function(ctx)
 			local sockAlloc = sockInfo.sockAlloc
 			local sockDist = sockInfo.sockDist
 			checkParentAlive()
-			if isAgainstDarkness then
-				local inRadius = sockNode.nodesInRadius[sampleJewel.jewelRadiusIndex] or {}
+			if isAgainstDarkness or isLiquidMelancholy then
+				local targetRadiusIdx = sampleJewel.jewelRadiusIndex or (isLiquidMelancholy and (overlayActive and 3 or 4) or 1)
+				if isLiquidMelancholy and overlayActive and targetRadiusIdx == 4 then
+					targetRadiusIdx = 3
+				end
+				local inRadius = (ctx.getOverlayNodesInRadius and ctx.getOverlayNodesInRadius(build, sockNode, targetRadiusIdx))
+					or sockNode.nodesInRadius[targetRadiusIdx]
+					or {}
 				local pathNodeIds = {}
 				if not sockAlloc and sockNode.path then
 					for _, pNode in ipairs(sockNode.path) do
@@ -2765,14 +2812,20 @@ return function(ctx)
 					local activeRingNotables = {}
 					for _, nm in ipairs(allocNotables) do activeRingNotables[#activeRingNotables + 1] = nm end
 					for _, nm in ipairs(pathNotables) do activeRingNotables[#activeRingNotables + 1] = nm end
+					local radLbl
+					if isLiquidMelancholy then
+						radLbl = overlayActive and "Large Radius (1.0 -30%, -25% Small Passives)" or "Very Large Radius"
+					else
+						radLbl = overlayActive and "Small Radius (1.0 -30%)" or "Small Radius"
+					end
 					candidates[#candidates + 1] = {
-						jewelName = "Against the Darkness",
+						jewelName = isLiquidMelancholy and "Ancient Potent Liquid Melancholy" or "Against the Darkness",
 						socketNodeId = nodeId,
 						socketName = stripPobColorCodes(sockNode.dn or ("Jewel Socket #" .. tostring(nodeId))),
 						socketAllocated = sockAlloc,
 						socketPathDist = sockDist,
-						ringIndex = sampleJewel.jewelRadiusIndex,
-						ringLabel = "Small Radius",
+						ringIndex = targetRadiusIdx,
+						ringLabel = radLbl,
 						allocatedNotablesInRadius = #allocNotables + #pathNotables,
 						allocatedSmallsInRadius = allocSmalls,
 						ringNotables = activeRingNotables,
@@ -2790,7 +2843,9 @@ return function(ctx)
 				end
 			elseif isTimeless and timelessVariants then
 				local rIndex = timelessVariants[1].item.jewelRadiusIndex or 4
-				local inRadius = sockNode.nodesInRadius[rIndex] or {}
+				local inRadius = (ctx.getOverlayNodesInRadius and ctx.getOverlayNodesInRadius(build, sockNode, rIndex))
+					or sockNode.nodesInRadius[rIndex]
+					or {}
 				local keystonesInRad = {}
 				local allocNotables = {}
 				local allocSmalls = 0
@@ -2870,7 +2925,8 @@ return function(ctx)
 			else
 				local nodeEvalCount = 0
 				for _, ringInfo in ipairs(CONTROLLED_METAMORPHOSIS_RINGS) do
-					local inRing = sockNode.nodesInRadius[ringInfo.radiusIndex]
+					local inRing = (ctx.getOverlayNodesInRadius and ctx.getOverlayNodesInRadius(build, sockNode, ringInfo.radiusIndex))
+						or sockNode.nodesInRadius[ringInfo.radiusIndex]
 					if inRing then
 						local posNodes = {}
 						local notableNames = {}
@@ -2923,7 +2979,7 @@ return function(ctx)
 								socketAllocated = sockAlloc,
 								socketPathDist = sockDist,
 								ringIndex = ringInfo.ringIndex,
-								ringLabel = ringInfo.label,
+								ringLabel = overlayActive and (ringInfo.label .. " (1.0 -30% radius)") or ringInfo.label,
 								allocatedNotablesInRadius = 0,
 								allocatedSmallsInRadius = 0,
 								ringNotables = notableNames,
@@ -2988,11 +3044,11 @@ return function(ctx)
 			error(scanErr, 0)
 		end
 
-		if isAgainstDarkness then
+		if isAgainstDarkness or isLiquidMelancholy then
 			for _, c in ipairs(candidates) do
 				local jewelSlotName = "Jewel " .. tostring(c.socketNodeId)
 				local slot = ctx.build.itemsTab.slots[jewelSlotName]
-				if c.socketAllocated and slot.selItemId ~= 0 then
+				if c.socketAllocated and slot and slot.selItemId ~= 0 then
 					-- Replacing a socketed jewel can change passive connectivity and conquered nodes.
 					local measured = ctx.extractStatsTable(measureEquippedReplacement(jewelSlotName, new("Item"):Item(sampleText)))
 					c.after = measured[statName]
@@ -3029,6 +3085,8 @@ return function(ctx)
 		local canonicalJewelName = "Controlled Metamorphosis"
 		if isAgainstDarkness then
 			canonicalJewelName = "Against the Darkness"
+		elseif isLiquidMelancholy then
+			canonicalJewelName = "Ancient Potent Liquid Melancholy"
 		elseif isHeroicTragedy then
 			canonicalJewelName = "Heroic Tragedy"
 		elseif isUndyingHate then
@@ -3040,7 +3098,9 @@ return function(ctx)
 			jewelName = canonicalJewelName,
 			stat = statName,
 			baseValue = baseVal,
-			sampleRolls = (isAgainstDarkness or isTimeless) and sampleRolls or nil,
+			patchOverlay = (ctx.getEffectivePatchOverlay and ctx.getEffectivePatchOverlay(build)) or "off",
+			radiusScale = radiusScale,
+			sampleRolls = (isAgainstDarkness or isLiquidMelancholy or isTimeless) and sampleRolls or nil,
 			count = #trimmed,
 			candidates = trimmed,
 		}

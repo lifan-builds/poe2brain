@@ -23,6 +23,7 @@ return function(ctx)
 			luajitVersion = jit and jit.version or _VERSION,
 			zlibVersion = ctx.zlibVer,
 			treeVersion = latestTreeVersion,
+			patchOverlay = (ctx.getEffectivePatchOverlay and ctx.getEffectivePatchOverlay(ctx.build)) or "off",
 			bootSeconds = ctx.bootSeconds,
 			activeSlot = ctx.activeSlot,
 			slots = slotNames,

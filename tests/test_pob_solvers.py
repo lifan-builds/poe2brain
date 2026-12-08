@@ -1022,7 +1022,7 @@ def test_optimize_spirit_overflow_resolution_locks_excludes_and_extra_spirit() -
 
 def test_optimize_spirit_objective_changes_selection_with_candidate_skills() -> None:
     """With capacity=60 and candidates Herald of Ice (30, DPS) + Herald of Thunder (30, DPS)
-    vs Ghost Dance (30, EHP) + Grim Feast (30, EHP), dps vs ehp objectives pick the right pair.
+    vs Ghost Dance (30, EHP) + Convalescence (30, EHP), dps vs ehp objectives pick the right pair.
     """
     summary = {
         "character": {"level": 80},
@@ -1044,7 +1044,7 @@ def test_optimize_spirit_objective_changes_selection_with_candidate_skills() -> 
     bridge = FakePob2Bridge(summary)
     svc = _make_service(bridge)
 
-    cands = ["Herald of Ice", "Herald of Thunder", "Ghost Dance", "Grim Feast"]
+    cands = ["Herald of Ice", "Herald of Thunder", "Ghost Dance", "Convalescence"]
     rep_dps = optimize_spirit_reservations(
         svc,
         candidate_skills=cands,
@@ -1061,7 +1061,7 @@ def test_optimize_spirit_objective_changes_selection_with_candidate_skills() -> 
     dps_names = {s.skill_name for s in rep_dps.selected_skills}
     ehp_names = {s.skill_name for s in rep_ehp.selected_skills}
     assert dps_names == {"Herald of Ice", "Herald of Thunder"}
-    assert ehp_names == {"Ghost Dance", "Grim Feast"}
+    assert ehp_names == {"Ghost Dance", "Convalescence"}
 
 
 def test_fix_gaps_already_capped_returns_zero_steps() -> None:

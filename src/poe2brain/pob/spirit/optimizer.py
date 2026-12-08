@@ -198,6 +198,7 @@ def _build_spirit_gain_ways(
     current_spirit_total: int,
     unselected_quests: Sequence[QuestRewardStatus],
     archetype: Mapping[str, bool],
+    is_1_0: bool = False,
 ) -> list[str]:
     """Return verified PoE2 ways to gain `+needed` Spirit."""
     ways: list[str] = []
@@ -205,7 +206,10 @@ def _build_spirit_gain_ways(
     spirit_quests = [
         q
         for q in unselected_quests
-        if (not q.selected) and q.reward and "spirit" in q.reward.lower()
+        if (not q.selected)
+        and q.reward
+        and "spirit" in q.reward.lower()
+        and not (is_1_0 and "interlude" in str(q.act or "").lower())
     ]
     if spirit_quests:
         q_labels = ", ".join(f"{q.act} {q.area} ({q.reward})" for q in spirit_quests)
@@ -215,14 +219,29 @@ def _build_spirit_gain_ways(
             "SELECT act_label, area, source, stat_text FROM quest_rewards "
             "WHERE lower(stat_text) LIKE '%spirit%' ORDER BY act ASC"
         )
+        if is_1_0:
+            quest_rows = [
+                r for r in quest_rows if "interlude" not in str(r["act_label"] or "").lower()
+            ]
         q_summary = ", ".join(
             f"{r['act_label']} {r['area']} ({r['stat_text']})" for r in quest_rows
         )
         missing_base = 100 - current_spirit_total
-        ways.append(
-            f"Campaign Spirit appears incomplete ({current_spirit_total}/100 base; missing "
-            f"+{missing_base}): verify {q_summary or 'Act 1 +30, Act 3 +30, Interlude 3 +40'}."
-        )
+        if is_1_0:
+            default_q = (
+                f"{q_summary}; plus Acts 5–6 Spirit quests (Interludes were removed in PoE2 1.0.0)"
+                if q_summary
+                else "Acts 1–6 permanent Spirit quests (Interludes were removed in PoE2 1.0.0)"
+            )
+            ways.append(
+                f"Campaign Spirit appears incomplete ({current_spirit_total}/100 base; missing "
+                f"+{missing_base}): verify {default_q}."
+            )
+        else:
+            ways.append(
+                f"Campaign Spirit appears incomplete ({current_spirit_total}/100 base; missing "
+                f"+{missing_base}): verify {q_summary or 'Act 1 +30, Act 3 +30, Interlude 3 +40'}."
+            )
 
     azcapa_line = "+15 to Spirit"
     for h in ks.inspect_augment("Soul Core of Azcapa", limit=4):
@@ -285,6 +304,13 @@ def optimize_spirit_reservations(
     """Audit both Weapon Sets' Spirit pools, extract Spirit provenance, and solve an exact 0/1
     integer knapsack over active/candidate persistent Spirit skills and support adders.
     """
+    from poe2brain.pob.audit import is_live_patch_1_0_or_newer
+
+    sync_overlay = getattr(service, "_sync_bridge_patch_overlay", None)
+    if callable(sync_overlay):
+        sync_overlay()
+
+    is_1_0 = is_live_patch_1_0_or_newer()
     resolved_objective = normalize_spirit_objective(objective)
     summary = service.bridge.call(
         "get_build_summary",
@@ -717,11 +743,18 @@ def optimize_spirit_reservations(
                         if grant_ref.group_index is not None
                         else "item grant"
                     )
+                    dup_rule_suffix = (
+                        " In PoE2 1.0.0 you cannot activate a duplicate persistent buff skill gem "
+                        "while an item already grants that persistent buff "
+                        "(https://pathofexile2.com/community/post/683)."
+                        if is_1_0
+                        else ""
+                    )
                     notes.append(
                         f"Duplicate Spirit skill '{r_obj.skill_name}': manual {grp_tag} "
                         f"({r_obj.cost} Spirit{sup_detail}) duplicates item-granted {grant_tag} "
                         f"from {grant_src} (0 base Spirit). Disable the manual group or move "
-                        f"supports onto the item-granted skill to reclaim Spirit."
+                        f"supports onto the item-granted skill to reclaim Spirit.{dup_rule_suffix}"
                     )
 
             score, role, rationale = _score_spirit_skill(
@@ -835,7 +868,48 @@ def optimize_spirit_reservations(
                     )
 
         weapon_set_pools = [pools_by_ws[1], pools_by_ws[2]]
-        capacity = max(0, active_pool.spirit_total + int(extra_spirit))
+        cfg_block = summary.get("config") if isinstance(summary.get("config"), Mapping) else {}
+        cfg_custom = str(
+            cfg_block.get("customMods")
+            or (
+                cfg_block.get("input", {}).get("customMods")
+                if isinstance(cfg_block.get("input"), Mapping)
+                else ""
+            )
+            or ""
+        ).lower()
+        item_blobs_lower = " ".join(
+            f"{it.get('name') or ''} {it.get('baseName') or ''} {it.get('raw') or ''}"
+            for it in items
+            if isinstance(it, Mapping)
+        ).lower()
+        has_embrace_night = (
+            any("embrace the night" in ks_nm.lower() for ks_nm in stats.keystones)
+            or "embrace the night" in cfg_custom
+            or "you have no spirit" in cfg_custom
+            or "you have no spirit" in item_blobs_lower
+        )
+        has_palm_dreamer_1_0 = is_1_0 and ("palm of the dreamer" in item_blobs_lower)
+        spirit_disabled_reason: str | None = None
+        if has_embrace_night:
+            spirit_disabled_reason = (
+                "Spirit disabled by Embrace the Night keystone ('You have no Spirit' — "
+                "replaced by Nightguard reservation; source: "
+                "https://pathofexile2.com/community/post/683). Short-circuiting Spirit "
+                "knapsack and Spirit-gain recommendations."
+            )
+        elif has_palm_dreamer_1_0:
+            spirit_disabled_reason = (
+                "Spirit disabled by Palm of the Dreamer (PoE2 1.0.0: 100% reduced Spirit; "
+                "source: https://pathofexile2.com/community/post/683). Short-circuiting Spirit "
+                "knapsack and Spirit-gain recommendations."
+            )
+
+        capacity = (
+            0
+            if spirit_disabled_reason is not None
+            else max(0, active_pool.spirit_total + int(extra_spirit))
+        )
 
         include_map: dict[str, str] = {}
         for raw_inc in include_skills or []:
@@ -955,13 +1029,43 @@ def optimize_spirit_reservations(
         current_ws_reserved = sum(it.cost for it in pool_items if it.is_equipped and it.enabled)
         initial_free_headroom = capacity - current_ws_reserved
 
-        selected, dropped, infeasible_locks, infeasible_reason = solve_spirit_knapsack(
-            pool_items, capacity
-        )
+        if spirit_disabled_reason is not None:
+            notes.append(spirit_disabled_reason)
+            selected = [
+                it
+                for it in pool_items
+                if it.cost == 0
+                and it.percent_reserved == 0.0
+                and (it.item_granted or it.no_reservation)
+                and not it.duplicate_of_item_grant
+            ]
+            selected_ids = {id(it) for it in selected}
+            dropped = [it for it in pool_items if id(it) not in selected_ids]
+            infeasible_locks = False
+            infeasible_reason = None
+        else:
+            forced_dup_drops = (
+                [it for it in pool_items if it.duplicate_of_item_grant] if is_1_0 else []
+            )
+            knapsack_pool = (
+                [it for it in pool_items if not it.duplicate_of_item_grant]
+                if is_1_0
+                else pool_items
+            )
+            selected, dropped, infeasible_locks, infeasible_reason = solve_spirit_knapsack(
+                knapsack_pool, capacity
+            )
+            if forced_dup_drops:
+                dropped = [*dropped, *forced_dup_drops]
 
         reserved_p1 = sum(int(it.cost) for it in selected)
         headroom_after_p1 = capacity - reserved_p1
-        if (not infeasible_locks) and initial_free_headroom >= 10 and headroom_after_p1 >= 10:
+        if (
+            spirit_disabled_reason is None
+            and (not infeasible_locks)
+            and initial_free_headroom >= 10
+            and headroom_after_p1 >= 10
+        ):
             auto_candidates: list[SpiritSkillReservation] = []
             for auto_name in _AUTO_CANDIDATE_NAMES:
                 cand = _build_sqlite_candidate(auto_name, locked=False, user_requested=False)
@@ -989,7 +1093,9 @@ def optimize_spirit_reservations(
         unselected_quests = [QuestRewardStatus.model_validate(q) for q in raw_unselected]
 
         dropped_non_dup = [it for it in dropped_equipped if not it.duplicate_of_item_grant]
-        if infeasible_locks:
+        if spirit_disabled_reason is not None:
+            next_bp = SpiritBreakpoint(kind="none", additional_spirit_needed=0)
+        elif infeasible_locks:
             needed = max(1, reserved_after - capacity)
             next_bp = SpiritBreakpoint(
                 kind="resolve_overflow",
@@ -1002,6 +1108,7 @@ def optimize_spirit_reservations(
                     current_spirit_total=active_pool.spirit_total,
                     unselected_quests=unselected_quests,
                     archetype=archetype,
+                    is_1_0=is_1_0,
                 ),
             )
         elif (
@@ -1031,6 +1138,7 @@ def optimize_spirit_reservations(
                     current_spirit_total=active_pool.spirit_total,
                     unselected_quests=unselected_quests,
                     archetype=archetype,
+                    is_1_0=is_1_0,
                 ),
             )
         else:
@@ -1087,6 +1195,7 @@ def optimize_spirit_reservations(
                         current_spirit_total=active_pool.spirit_total,
                         unselected_quests=unselected_quests,
                         archetype=archetype,
+                        is_1_0=is_1_0,
                     ),
                 )
             else:

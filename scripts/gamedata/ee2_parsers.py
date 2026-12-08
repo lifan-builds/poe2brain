@@ -211,6 +211,7 @@ def map_base_to_poe2db_slug(item_class: str, name: str, tags: list[str]) -> str 
         "Two Hand Axe": "Two_Hand_Axes",
         "Two Hand Mace": "Two_Hand_Maces",
         "Crossbow": "Crossbows",
+        "Trap": "Traps",
         "TrapTool": "Traps",
         "Talisman": "Talismans",
         "Amulet": "Amulets",
@@ -220,8 +221,8 @@ def map_base_to_poe2db_slug(item_class: str, name: str, tags: list[str]) -> str 
         "Buckler": "Bucklers",
         "Tower Shield": "Shields_str",
         "Crest Shield": "Shields_str_int",
-        "Round Shield": "Shields_str_dex",
         "Targe": "Shields_str_dex",
+        "Round Shield": "Shields_str_dex",  # soft alias for official 1.0 Targes
         "Focus": "Foci",
         "LifeFlask": "Life_Flasks",
         "ManaFlask": "Mana_Flasks",
@@ -862,6 +863,8 @@ def build_augment_rows(
             if (
                 "cannot be retrieved or replaced" in desc_lc
                 or "cannot be removed, replaced" in desc_lc
+                or "socket-bound" in desc_lc
+                or "socket bound" in desc_lc
             )
             else 0
         )
@@ -1167,6 +1170,9 @@ def build_crafting_lever_rows(
                     "Gloves",
                     "Boots",
                     "Shield",
+                    "Tower Shield",
+                    "Crest Shield",
+                    "Targe",
                     "Buckler",
                     "Focus",
                 ]
