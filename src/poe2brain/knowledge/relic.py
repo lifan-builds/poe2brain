@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""PoE2 0.5.5 Trial of the Sekhemas Relic 2D Altar Placer, Planner & SQLite Inspector."""
+"""PoE2 Trial of the Sekhemas Relic 2D Altar Placer, Planner & SQLite Inspector."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from poe2brain.config import POE2_PATCH, get_gamedata_db_path
+from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH, get_gamedata_db_path
 from poe2brain.knowledge.db import GamedataDB
-from poe2brain.knowledge.waystone_regex import (
+from poe2brain.knowledge.regex import (
     POE2_STASH_REGEX_MAX_CHARS,
     CompiledStashRegex,
     _render_roll_endpoints,
@@ -39,10 +39,26 @@ ALL_RELIC_SLUGS: tuple[str, ...] = (
     "Incense_Relic",
 )
 
+# Exact in-game PoE2 Trial of the Sekhemas Relic Altar geometry:
+# Fully unlocked altar is a 5x4 bounding grid (20 cells) with 2 permanently blocked top corners
+# `(0, 0)` and `(4, 0)`, leaving exactly 18 usable slots.
 ALTAR_PRESETS: dict[str, tuple[int, int]] = {
-    "full": (6, 4),
+    "full": (5, 4),
     "floor2": (4, 4),
     "starter": (4, 3),
+}
+
+ALTAR_PRESET_BLOCKED_CELLS: dict[str, tuple[tuple[int, int], ...]] = {
+    "full": ((0, 0), (4, 0)),
+    "floor2": (),
+    "starter": (),
+}
+
+_ALTAR_PRESET_ALIASES: dict[str, str] = {
+    "18slot": "full",
+    "18_slot": "full",
+    "sekhema_full": "full",
+    "max": "full",
 }
 
 RelicGoal = Literal["honour_cap", "boss_carry", "quant_farm", "speed_run", "balanced"]
@@ -300,22 +316,6 @@ _STAT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 
-_RELIC_MOD_TYPE_TO_STAT_KEY: dict[str, str] = {
-    "SanctumMaximumHonourResistance": "max_honour_res_bonus",
-    "SanctumHonourResistance": "honour_resistance",
-    "SanctumMaximumHonour": "max_honour_pct",
-    "SanctumMerchantExtraOptions": "merchant_choices",
-    "SanctumMerchantReducedCosts": "merchant_reduced_prices_pct",
-    "SanctumMovementSpeed": "movement_speed_pct",
-    "SanctumRelicQuantity": "relic_quantity_pct",
-    "SanctumBossIncreasedDamageTaken": "boss_damage_pct",
-    "SanctumMonstersIncreasedDamageTaken": "monster_damage_pct",
-    "SanctumResolveRecovery": "honour_restored_pct",
-    "SanctumDefences": "defences_pct",
-    "SanctumAvoidAfflictionChance": "avoid_affliction_pct",
-    "SanctumRevealExtraRoomEachFloor": "extra_rooms_revealed",
-}
-
 _TOOLTIP_BOILERPLATE: tuple[str, ...] = (
     "Item Class: Relics",
     "Rarity: Magic",
@@ -426,6 +426,7 @@ class RelicCandidate(Poe2Model):
     prefix_probability_pct: float | None = None
     suffix_probability_pct: float | None = None
     combined_1p1s_probability_pct: float | None = None
+    trade_url: str | None = None
 
 
 class PlacedRelic(Poe2Model):
@@ -446,6 +447,7 @@ class PlacedRelic(Poe2Model):
     prefix_probability_pct: float | None = None
     suffix_probability_pct: float | None = None
     combined_1p1s_probability_pct: float | None = None
+    trade_url: str | None = None
 
 
 class UnplacedRelic(Poe2Model):
@@ -484,6 +486,7 @@ class RelicPackReport(Poe2Model):
     cols: int
     rows: int
     total_cells: int
+    usable_cells: int = 0
     blocked_cells: list[tuple[int, int]] = Field(default_factory=list)
     cells_used: int
     cells_free: int
@@ -601,7 +604,7 @@ def _classify_size(tags_json: str, area: int) -> RelicSizeClass:
 
 
 def get_relic_catalog(db_path: Path | str | None = None) -> dict[str, _RelicBaseRecord]:
-    """Load and cache all 7 live PoE2 0.5.5 Sekhema Relic bases and their SQLite mod_tiers."""
+    """Load and cache all 7 live PoE2 Sekhema Relic bases and their SQLite mod_tiers."""
     resolved = (
         (Path(db_path) if db_path is not None else get_gamedata_db_path()).expanduser().resolve()
     )
@@ -755,7 +758,7 @@ def get_relic_catalog(db_path: Path | str | None = None) -> dict[str, _RelicBase
 
 
 def list_relic_bases(db_path: Path | str | None = None) -> list[RelicBaseSummary]:
-    """Return exact SQLite grid metadata for all 7 live PoE2 0.5.5 Sekhema Relics."""
+    """Return exact SQLite grid metadata for all 7 live PoE2 Sekhema Relics."""
     cat = get_relic_catalog(db_path)
     ordered = [cat[s] for s in ALL_RELIC_SLUGS if s in cat]
     return [
@@ -827,20 +830,57 @@ def resolve_relic_slug(
     raise ValueError(f"Unknown Sekhema Relic base {query!r}. Valid bases: {valid}.")
 
 
+def parse_blocked_cells(
+    raw: str | Sequence[str] | Sequence[tuple[int, int]] | None,
+) -> list[tuple[int, int]] | None:
+    """Parse blocked altar cells from tuples or CLI strings (e.g. '0,0;4,0' or ['0,0', '4,0'])."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return []
+        if stripped.lower() in ("none", "clear", "empty"):
+            return []
+        tokens = [t.strip() for t in re.split(r"[;\s]+", stripped) if t.strip()]
+    else:
+        tokens = list(raw)  # type: ignore[arg-type]
+
+    out: list[tuple[int, int]] = []
+    for item in tokens:
+        if isinstance(item, str):
+            parts = [p.strip() for p in re.split(r"[,:xX]", item.strip()) if p.strip()]
+            if len(parts) != 2:
+                raise ValueError(
+                    f"Invalid blocked cell {item!r}; expected 'x,y' (e.g. '0,0' or '0,0;4,0')."
+                )
+            out.append((int(parts[0]), int(parts[1])))
+        elif isinstance(item, Sequence) and len(item) == 2:
+            out.append((int(item[0]), int(item[1])))
+        else:
+            raise ValueError(f"Invalid blocked cell entry: {item!r}")
+    return out
+
+
 def resolve_altar_dimensions(
     altar: str = "full",
     *,
     cols: int | None = None,
     rows: int | None = None,
-    blocked_cells: Sequence[tuple[int, int]] | None = None,
+    blocked_cells: str | Sequence[str] | Sequence[tuple[int, int]] | None = None,
 ) -> tuple[str, int, int, tuple[tuple[int, int], ...]]:
-    """Resolve altar preset (`full`=6x4, `floor2`=4x4, `starter`=4x3) or custom `(cols, rows)`."""
-    preset_label = (altar or "full").strip().lower()
+    """Resolve altar preset (`full`=18-slot 5x4 minus 2 corners, `floor2`=4x4, `starter`=4x3)."""
+    raw_label = (altar or "full").strip().lower()
+    preset_label = _ALTAR_PRESET_ALIASES.get(raw_label, raw_label)
+    default_blocked: tuple[tuple[int, int], ...] = ()
+
     if cols is not None and rows is not None:
         c, r = int(cols), int(rows)
         preset_label = f"custom_{c}x{r}"
     elif preset_label in ALTAR_PRESETS:
         c, r = ALTAR_PRESETS[preset_label]
+        if cols is None and rows is None:
+            default_blocked = ALTAR_PRESET_BLOCKED_CELLS.get(preset_label, ())
         if cols is not None:
             c = int(cols)
             preset_label = f"custom_{c}x{r}"
@@ -849,12 +889,16 @@ def resolve_altar_dimensions(
             preset_label = f"custom_{c}x{r}"
     elif m := _GRID_DIM_RE.match(preset_label):
         c, r = int(m.group("cols")), int(m.group("rows"))
-        preset_label = next(
-            (name for name, dims in ALTAR_PRESETS.items() if dims == (c, r)),
-            f"custom_{c}x{r}",
-        )
+        preset_label = f"custom_{c}x{r}"
     else:
-        valid = ", ".join(f"{k} ({v[0]}x{v[1]})" for k, v in ALTAR_PRESETS.items())
+        valid_parts: list[str] = []
+        for k, (vc, vr) in ALTAR_PRESETS.items():
+            blk_cnt = len(ALTAR_PRESET_BLOCKED_CELLS.get(k, ()))
+            if blk_cnt:
+                valid_parts.append(f"{k} ({vc}x{vr}, {vc * vr - blk_cnt} usable)")
+            else:
+                valid_parts.append(f"{k} ({vc}x{vr})")
+        valid = ", ".join(valid_parts)
         raise ValueError(
             f"Unknown altar preset {altar!r}. Valid presets: {valid}, or '<cols>x<rows>'."
         )
@@ -862,9 +906,12 @@ def resolve_altar_dimensions(
     if c < 1 or r < 1 or c * r > 64:
         raise ValueError(f"Invalid altar dimensions ({c}x{r}); expected 1..64 total cells.")
 
+    parsed_blocked = parse_blocked_cells(blocked_cells)
+    effective_blocked = default_blocked if parsed_blocked is None else parsed_blocked
+
     norm_blocked: list[tuple[int, int]] = []
     seen_blocked: set[tuple[int, int]] = set()
-    for cell in blocked_cells or ():
+    for cell in effective_blocked:
         bx, by = int(cell[0]), int(cell[1])
         if not (0 <= bx < c and 0 <= by < r):
             raise ValueError(f"Blocked cell ({bx}, {by}) is out of bounds for {c}x{r} Relic Altar.")
@@ -1199,6 +1246,52 @@ def _make_grid_label(index: int) -> str:
     return f"R{index + 1}"
 
 
+def _build_relic_trade_url(
+    relic_base: str,
+    mods: Sequence[str],
+    *,
+    league: str = DEFAULT_LEAGUE,
+    url_cache: dict[tuple[str, tuple[str, ...], str], str | None] | None = None,
+) -> str | None:
+    """Build an offline instant-buyout (`securable`) Trade2 URL for one Sekhema Relic."""
+    clean_mods = tuple(m.strip() for m in mods if m and m.strip())
+    cache_key = (relic_base, clean_mods, league)
+    if url_cache is not None and cache_key in url_cache:
+        return url_cache[cache_key]
+
+    from poe2brain.trade.link_builder import build_trade_link
+
+    url: str | None = None
+    try:
+        link = build_trade_link(
+            category="relic",
+            base_type=relic_base,
+            stats=list(clean_mods) or None,
+            league=league,
+            status="securable",
+            sort="price_asc",
+            live=False,
+        )
+        url = link.trade_url or link.prefilled_url
+    except (ValueError, KeyError, FileNotFoundError, OSError):
+        try:
+            link = build_trade_link(
+                category="relic",
+                base_type=relic_base,
+                league=league,
+                status="securable",
+                sort="price_asc",
+                live=False,
+            )
+            url = link.trade_url or link.prefilled_url
+        except (ValueError, KeyError, FileNotFoundError, OSError):
+            url = None
+
+    if url_cache is not None:
+        url_cache[cache_key] = url
+    return url
+
+
 def pack_relics(
     *,
     item_text: str | None = None,
@@ -1207,8 +1300,9 @@ def pack_relics(
     altar: str = "full",
     cols: int | None = None,
     rows: int | None = None,
-    blocked_cells: Sequence[tuple[int, int]] | None = None,
+    blocked_cells: str | Sequence[str] | Sequence[tuple[int, int]] | None = None,
     honour_res_cap: float = POE2_HONOUR_RESISTANCE_CAP,
+    league: str = DEFAULT_LEAGUE,
     db_path: Path | str | None = None,
 ) -> RelicPackReport:
     """Exact non-rotating 2D Sekhema Relic Altar solver enforcing PoE2's 75% Honour Res cap."""
@@ -1458,7 +1552,6 @@ def pack_relics(
         # Symmetry breaking: among identical specs, never take one after skipping an earlier copy
         can_take_sym = not (same_as_prev_spec[idx] and prev_skipped)
 
-        # Branch 1: include `sp` if it fits remaining cells AND can contribute positive value
         if can_take_sym and sp.area <= rem_cells:
             can_add_value = (
                 sp.non_hr_score > 0.0
@@ -1482,12 +1575,10 @@ def pack_relics(
                 if shape_counts[sp.shape] == 0:
                     del shape_counts[sp.shape]
 
-        # Branch 2: skip `sp`
         _bb(idx + 1, area_used, cur_non_hr, cur_hr, cur_max_hr_bonus, True)
 
     _bb(0, 0, 0.0, 0.0, 0.0, False)
 
-    # Materialize exact placed coordinates
     coords_pool: dict[tuple[int, int], list[tuple[int, int]]] = {
         sh: list(coords) for sh, coords in best_layout.items()
     }
@@ -1501,9 +1592,16 @@ def pack_relics(
     assigned_raw.sort()
 
     placed_models: list[PlacedRelic] = []
+    trade_url_cache: dict[tuple[str, tuple[str, ...], str], str | None] = {}
     for label_idx, (y, x, orig_idx) in enumerate(assigned_raw):
         c = parsed_cands[orig_idx]
         cells = [(x + dx, y + dy) for dy in range(c.height) for dx in range(c.width)]
+        trade_url = _build_relic_trade_url(
+            c.relic_base,
+            c.mods,
+            league=league,
+            url_cache=trade_url_cache,
+        )
         placed_models.append(
             PlacedRelic(
                 grid_label=_make_grid_label(label_idx),
@@ -1523,10 +1621,10 @@ def pack_relics(
                 prefix_probability_pct=c.prefix_probability_pct,
                 suffix_probability_pct=c.suffix_probability_pct,
                 combined_1p1s_probability_pct=c.combined_1p1s_probability_pct,
+                trade_url=trade_url,
             )
         )
 
-    # Aggregate altar totals
     raw_hr = sum(p.stats.honour_resistance for p in placed_models)
     max_hr_bonus = sum(p.stats.max_honour_res_bonus for p in placed_models)
     eff_cap = _effective_cap(max_hr_bonus)
@@ -1614,6 +1712,7 @@ def pack_relics(
         cols=grid_cols,
         rows=grid_rows,
         total_cells=total_cells,
+        usable_cells=free_cells,
         blocked_cells=list(norm_blocked),
         cells_used=cells_used,
         cells_free=free_cells - cells_used,
@@ -1699,9 +1798,8 @@ _GOAL_CANDIDATE_RECIPES: dict[RelicGoal, tuple[tuple[str, str, str, int], ...]] 
     ),
     "boss_carry": (
         ("Tapestry_Relic", "SanctumBossIncreasedDamageTaken", "SanctumHonourResistance", 2),
-        ("Tapestry_Relic", "SanctumBossIncreasedDamageTaken", "SanctumMerchantReducedCosts", 4),
+        ("Tapestry_Relic", "SanctumBossIncreasedDamageTaken", "SanctumMerchantReducedCosts", 2),
         ("Tapestry_Relic", "SanctumMerchantExtraOptions", "SanctumHonourResistance", 2),
-        ("Amphora_Relic", "SanctumBossIncreasedDamageTaken", "SanctumHonourResistance", 2),
         ("Urn_Relic", "SanctumMovementSpeed", "SanctumHonourResistance", 2),
         ("Urn_Relic", "SanctumMovementSpeed", "SanctumRelicQuantity", 4),
         ("Seal_Relic", "SanctumMovementSpeed", "SanctumRelicQuantity", 4),
@@ -1840,16 +1938,16 @@ def plan_relics(
     altar: str = "full",
     cols: int | None = None,
     rows: int | None = None,
-    blocked_cells: Sequence[tuple[int, int]] | None = None,
+    blocked_cells: str | Sequence[str] | Sequence[tuple[int, int]] | None = None,
     honour_res_cap: float = POE2_HONOUR_RESISTANCE_CAP,
     max_chars: int = POE2_STASH_REGEX_MAX_CHARS,
+    league: str = DEFAULT_LEAGUE,
     db_path: Path | str | None = None,
 ) -> RelicPlanReport:
-    """Synthesize a goal-optimal, exact 2D-packed PoE2 0.5.5 Sekhema Relic Altar loadout."""
+    """Synthesize a goal-optimal, exact 2D-packed PoE2 Sekhema Relic Altar loadout."""
     resolved_goal = resolve_relic_goal(goal)
     catalog = get_relic_catalog(db_path)
 
-    # Synthesize SQLite-verified candidate pool for the goal and solve exact 2D placement
     synth_candidates: list[RelicCandidate] = []
     for slug, p_type, s_type, max_copies in _GOAL_CANDIDATE_RECIPES[resolved_goal]:
         rec = catalog.get(slug)
@@ -1868,10 +1966,10 @@ def plan_relics(
         rows=rows,
         blocked_cells=blocked_cells,
         honour_res_cap=honour_res_cap,
+        league=league,
         db_path=db_path,
     )
 
-    # Summarize per-shape exact Prefix/Suffix mod probabilities from SQLite mod_tiers
     grouped_by_slug: dict[str, list[PlacedRelic]] = {}
     placed_mod_types: list[str] = []
     for p in packed.placed:
@@ -1947,14 +2045,20 @@ def plan_relics(
     )
 
     sekhema_notes = [
+        "Real PoE2 fully-unlocked Relic Altar has 18 usable slots (5x4 grid minus top corners "
+        "(0,0) and (4,0)); Relics cannot be rotated.",
         "Honour Resistance caps at 75% (raisable up to 90% only via Large Relic '+% to Maximum "
         "Honour Resistance' suffixes); never spend extra altar cells on Honour Res beyond cap.",
-        "Mod-pool exclusivity (SQLite 0.5.5): Movement Speed & Monster Relic Quantity roll ONLY "
+        "Mod-pool exclusivity (SQLite): Movement Speed & Monster Relic Quantity roll ONLY "
         "on Small Relics (Urn 1x2, Seal 2x1); Merchant +1 Choice & Bosses Take Increased Damage "
         "roll ONLY on Medium Relics (Amphora 1x3, Tapestry 3x1).",
         "Zarokh Farming Breakpoint: >=120% increased Quantity of Relics dropped by Monsters pushes "
         "Zarokh, the Temporal into dropping double Unique Relics "
-        "(Against the Darkness / The Last Flame).",
+        "(Against the Darkness / The Last Flame — on an 18-slot altar, 2 Mediums + 6 max-rolled "
+        "20% Smalls hits 120% cleanly).",
+        "PoE2 1.0.0 Rule: Damage dealt to Ward (including Witch Hunter Sorcery Ward and Runic "
+        "Ward / Olroth's Resolve) causes Honour loss in Trial of the Sekhemas; Rattlecage "
+        "drops an Uncut Spirit Gem on first kill.",
     ]
 
     return RelicPlanReport(
@@ -1977,7 +2081,7 @@ def inspect_relic(
     *,
     db_path: Path | str | None = None,
 ) -> RelicInspectReport:
-    """Inspect any of the 7 PoE2 0.5.5 Sekhema Relic shapes with exact grid size & mod odds."""
+    """Inspect any of the 7 PoE2 Sekhema Relic shapes with exact grid size & mod odds."""
     catalog = get_relic_catalog(db_path)
     slug = resolve_relic_slug(relic, catalog)
     rec = catalog[slug]
@@ -2002,7 +2106,9 @@ def inspect_relic(
         f"{rec.width} cols x {rec.height} rows ({rec.width * rec.height} cells).",
         exclusive_note,
         "Non-Unique Sekhema Relics roll as Magic (1 Prefix + 1 Suffix); roll probabilities below "
-        "reflect exact SQLite Patch 0.5.5 normal-pool weights (excluding corrupted jewel mods).",
+        "reflect exact SQLite normal-pool weights (excluding corrupted jewel mods).",
+        "PoE2 1.0.0 Rule: Damage dealt to Ward (Sorcery Ward / Runic Ward) causes Honour loss "
+        "in Trial of the Sekhemas.",
     ]
 
     return RelicInspectReport(
@@ -2037,12 +2143,13 @@ def run_relic_tool(
     altar: str = "full",
     cols: int | None = None,
     rows: int | None = None,
-    blocked_cells: Sequence[tuple[int, int]] | None = None,
+    blocked_cells: str | Sequence[str] | Sequence[tuple[int, int]] | None = None,
     honour_res_cap: float = POE2_HONOUR_RESISTANCE_CAP,
     item_text: str | None = None,
     candidates: Sequence[RelicCandidate | Mapping[str, Any]] | None = None,
     relic: str | None = None,
     max_chars: int = POE2_STASH_REGEX_MAX_CHARS,
+    league: str = DEFAULT_LEAGUE,
     db_path: Path | str | None = None,
 ) -> RelicPlanReport | RelicPackReport | RelicInspectReport:
     """Unified entrypoint for CLI (`poe2 wiki relic`) and MCP (`poe2_relic_plan`)."""
@@ -2055,6 +2162,7 @@ def run_relic_tool(
             blocked_cells=blocked_cells,
             honour_res_cap=honour_res_cap,
             max_chars=max_chars,
+            league=league,
             db_path=db_path,
         )
     if mode == "pack":
@@ -2067,6 +2175,7 @@ def run_relic_tool(
             rows=rows,
             blocked_cells=blocked_cells,
             honour_res_cap=honour_res_cap,
+            league=league,
             db_path=db_path,
         )
     if mode == "inspect":
@@ -2080,8 +2189,11 @@ def run_relic_tool(
     )
 
 
+plan_relic_loadout = plan_relics
+
 __all__ = [
     "ALTAR_PRESETS",
+    "ALTAR_PRESET_BLOCKED_CELLS",
     "ALL_RELIC_SLUGS",
     "POE2_HONOUR_RESISTANCE_CAP",
     "POE2_HONOUR_RESISTANCE_HARD_MAX",
@@ -2107,7 +2219,9 @@ __all__ = [
     "inspect_relic",
     "list_relic_bases",
     "pack_relics",
+    "parse_blocked_cells",
     "parse_relic_candidates",
+    "plan_relic_loadout",
     "plan_relics",
     "resolve_altar_dimensions",
     "resolve_relic_goal",

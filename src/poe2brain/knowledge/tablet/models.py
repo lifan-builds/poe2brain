@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Typed models and records for PoE2 0.5.5 Precursor Tablet planning, inspection & regexes."""
+"""Typed models and records for PoE2 Precursor Tablet planning, inspection & regexes."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import Field
 
 from poe2brain.config import POE2_PATCH
-from poe2brain.knowledge.waystone_regex import CompiledStashRegex
+from poe2brain.knowledge.regex import CompiledStashRegex
 from poe2brain.models.common import Poe2Model
 
 POE2_MAP_DEVICE_MAX_TABLET_SLOTS: int = 3

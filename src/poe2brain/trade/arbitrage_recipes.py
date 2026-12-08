@@ -47,7 +47,7 @@ TIERED_RUNE_BASES: tuple[str, ...] = (
     "charging",
 )
 
-# Verified 15,000-sample PoE2 Reforging Bench Catalyst drop weights (non-uniform).
+# Verified 15,000-sample PoE2 Forgemaster's Bench Catalyst drop weights (non-uniform).
 EMPIRICAL_CATALYST_REFORGE_WEIGHTS: dict[str, float] = {
     "neural": 13.58,
     "carapace": 13.26,
@@ -117,11 +117,6 @@ def _sell_proceeds_gold(
     ):
         return estimate_leg_gold("chaos", out_ex / chaos_ex, chaos_ex)
     return estimate_leg_gold("exalted", out_ex, 1.0)
-
-
-# ------------------------------------------------------------------
-# Numeraire-Adjusted Cross-Denomination Arbitrage & Index-Lag Filter
-# ------------------------------------------------------------------
 
 
 def scan_cross_denomination_spreads(
@@ -361,11 +356,6 @@ def scan_cross_denomination_spreads(
     return opportunities, traps
 
 
-# ------------------------------------------------------------------
-# Deterministic & Weighted-EV Conversions (Bench / Runes / Remnants)
-# ------------------------------------------------------------------
-
-
 def scan_kalguuran_remnant_recipes(
     db: GamedataDB,
     remnants_path: Path,
@@ -384,7 +374,6 @@ def scan_kalguuran_remnant_recipes(
     if not isinstance(rewards, list) or not rewards:
         return []
 
-    # Read `kalguuran_remnant_recipe` rows from `poe2_0.5.5.sqlite` `runeforge_recipes`
     db_rows = db.query_all(
         "SELECT recipe_id, inputs_json, output_item FROM runeforge_recipes "
         "WHERE category = 'kalguuran_remnant_recipe'"
@@ -535,7 +524,6 @@ def scan_deterministic_conversions(
     opportunities: list[ArbitrageOpportunity] = []
     traps: list[ArbitrageTrapWarning] = []
 
-    # 1. Perfect Rune Socket-Upgrade + Orb of Extraction (`Greater + Masterwork + Extraction`)
     traps.append(
         ArbitrageTrapWarning(
             kind="impossible_or_gated_recipe",
@@ -543,7 +531,7 @@ def scan_deterministic_conversions(
             naive_apparent_spread_pct=5000.0,
             true_executable_spread_pct=None,
             explanation=(
-                "Reforging Bench 3-to-1 upgrades Lesser -> Normal -> Greater Runes ONLY; "
+                "Forgemaster's Bench 3-to-1 upgrades Lesser -> Normal -> Greater Runes ONLY; "
                 "3x Greater Runes CANNOT reforge into a Perfect Rune. Perfect Runes require "
                 "socketing a Greater Rune into disposable gear, overwriting with a Masterwork "
                 "Rune (100% deterministic), and extracting all sockets via Orb of Extraction."
@@ -668,7 +656,6 @@ def scan_deterministic_conversions(
                 )
             )
 
-    # 2. Lesser -> Normal -> Greater Rune 3-to-1 Reforging Bench Ladder
     for rb in TIERED_RUNE_BASES:
         for src_slug, dst_slug in (
             (f"lesser-{rb}-rune", f"{rb}-rune"),
@@ -711,7 +698,7 @@ def scan_deterministic_conversions(
                 opportunities.append(
                     ArbitrageOpportunity(
                         id=f"reforge_rune:{src_slug}",
-                        title=f"Reforging Bench 3-to-1: 3x {src_e.name} -> 1x {dst_e.name}",
+                        title=f"Forgemaster's Bench 3-to-1: 3x {src_e.name} -> 1x {dst_e.name}",
                         mechanism=ArbitrageMechanism.DETERMINISTIC_CONVERSION,
                         executable_in_hideout=True,
                         is_deterministic=True,
@@ -730,7 +717,7 @@ def scan_deterministic_conversions(
                         steps=[
                             f"Buy 3x {src_e.name} on Alva Currency Exchange.",
                             (
-                                f"Combine 3-to-1 at the hideout Reforging Bench into 1x "
+                                f"Combine 3-to-1 at the hideout Forgemaster's Bench into 1x "
                                 f"{dst_e.name} and sell."
                             ),
                         ],
@@ -738,7 +725,6 @@ def scan_deterministic_conversions(
                     )
                 )
 
-    # 3. Verified 10-Step Liquid Emotion Ladder (`DistilledEmotion1..10`)
     traps.append(
         ArbitrageTrapWarning(
             kind="impossible_or_gated_recipe",
@@ -748,7 +734,7 @@ def scan_deterministic_conversions(
             explanation=(
                 "Potent Liquid Melancholy / Ferocity / Contempt (EndgameDistilledEmotion1..3, "
                 "drop_level=65) are separate endgame Delirium boss drops and are NOT part of "
-                "the 10-tier DistilledEmotion1..10 Reforging Bench 3-to-1 ladder (which "
+                "the 10-tier DistilledEmotion1..10 Forgemaster's Bench 3-to-1 ladder (which "
                 "terminates at Concentrated Liquid Isolation)."
             ),
         )
@@ -784,7 +770,8 @@ def scan_deterministic_conversions(
                     ArbitrageOpportunity(
                         id=f"reforge_emotion:{src_slug}->{dst_slug}",
                         title=(
-                            f"Reforging Bench {label_prefix}: 3x {src_e.name} -> 1x {dst_e.name}"
+                            f"Forgemaster's Bench {label_prefix}: "
+                            f"3x {src_e.name} -> 1x {dst_e.name}"
                         ),
                         mechanism=ArbitrageMechanism.DETERMINISTIC_CONVERSION,
                         executable_in_hideout=True,
@@ -807,7 +794,7 @@ def scan_deterministic_conversions(
                                 f"{src_vol:.2f} Div vol) on Alva."
                             ),
                             (
-                                f"Reforge 3-to-1 at the hideout Reforging Bench into 1x "
+                                f"Reforge 3-to-1 at the hideout Forgemaster's Bench into 1x "
                                 f"{dst_e.name}."
                             ),
                             (
@@ -875,7 +862,7 @@ def scan_deterministic_conversions(
                                 f"Buy 9x {e8.name} on Alva (~{e8.quote.exalted:.1f} Ex each).",
                                 (
                                     f"Reforge 9x {e8.name} -> 3x {e9_name} -> 1x {e10.name} "
-                                    f"at the Reforging Bench."
+                                    f"at the Forgemaster's Bench."
                                 ),
                                 f"Sell 1x {e10.name} on Alva (~{out_10 / div_ex:.2f} Div).",
                             ],
@@ -883,7 +870,6 @@ def scan_deterministic_conversions(
                         )
                     )
 
-    # 4. Empirical Drop-Weighted Catalyst & Refined Catalyst 3-to-1 Reforging EV
     for prefix, min_cat_vol, min_pool_vol in (
         ("refined-", max(5.0, min_volume_divine), 1.0),
         ("", max(0.5, min_volume_divine), 0.15),
@@ -967,13 +953,13 @@ def scan_deterministic_conversions(
                                 f"(~{entry_in.quote.exalted:.1f} Ex ea, {in_vol:.1f} Div vol)."
                             ),
                             (
-                                "Reforge 3-to-1 at the hideout Reforging Bench (keep Sibilant/"
+                                "Reforge 3-to-1 at the hideout Forgemaster's Bench (keep Sibilant/"
                                 "Reaver hits; re-feed cheap Flesh/Carapace/Neural misses!)."
                             ),
                         ],
                         risk_notes=[
                             (
-                                f"Computed using empirical non-uniform Reforging Bench weights "
+                                f"Computed using empirical non-uniform Forgemaster's Bench weights "
                                 f"(Sibilant 5.7%, Reaver 4.8%, Flesh/Carapace/Neural ~13.3% "
                                 f"each; ~{jackpot_prob * 100:.1f}% jackpot rate — run >= 20–30 "
                                 f"rolls to smooth variance)."
@@ -982,7 +968,6 @@ def scan_deterministic_conversions(
                     )
                 )
 
-    # 5. Kalguuran Remnant Runeforge Recipes (`runeforge_recipes` + `ee2_remnants.json`)
     if include_encounter_gated:
         opportunities.extend(
             scan_kalguuran_remnant_recipes(
@@ -991,11 +976,6 @@ def scan_deterministic_conversions(
         )
 
     return opportunities, traps
-
-
-# ------------------------------------------------------------------
-# Bulk Splinter-Stack & Pinnacle Fragment-Set Assembly
-# ------------------------------------------------------------------
 
 
 def scan_fragment_and_splinter_sets(
@@ -1013,7 +993,6 @@ def scan_fragment_and_splinter_sets(
     opportunities: list[ArbitrageOpportunity] = []
     traps: list[ArbitrageTrapWarning] = []
 
-    # 1. Origin Tower Pinnacle Key Assembly (`Origin Spark + Origin Cradle -> Origin Core`)
     spark = resolved_snap.entries_by_id.get("origin-spark")
     cradle = resolved_snap.entries_by_id.get("origin-cradle")
     core = resolved_snap.entries_by_id.get("origin-core")
@@ -1094,7 +1073,6 @@ def scan_fragment_and_splinter_sets(
                 )
             )
 
-    # 2. Inspect `full_stack_turns_into` stackable conversions from `poe2_0.5.5.sqlite`
     id_to_name = {
         str(r["id"]): str(r["name"]) for r in db.query_all("SELECT id, name FROM base_items")
     }
@@ -1120,7 +1098,7 @@ def scan_fragment_and_splinter_sets(
         src_e = resolved_snap.entries_by_id.get(src_slug) if src_slug else None
         dst_e = resolved_snap.entries_by_id.get(dst_slug) if dst_slug else None
 
-        # Patch 0.5.5 trap: 300x Breach Splinter -> Revelatory Wombgift (NOT Breachstone!)
+        # PoE2 trap: 300x Breach Splinter -> Revelatory Wombgift (NOT Breachstone!)
         if src_slug == "breach-splinter":
             bs_e = resolved_snap.entries_by_id.get("breachstone")
             naive_pct: float | None = None
@@ -1135,7 +1113,7 @@ def scan_fragment_and_splinter_sets(
                     naive_apparent_spread_pct=naive_pct,
                     true_executable_spread_pct=None,
                     explanation=(
-                        "In PoE2 0.5.5, 300x Breach Splinters combine into a 'Revelatory "
+                        "In PoE2, 300x Breach Splinters combine into a 'Revelatory "
                         "Wombgift', NOT directly into a Breachstone! Maturing a Revelatory "
                         "Wombgift into a Breachstone at The Genesis Tree requires spending "
                         "non-tradeable Hiveblood (plus ~9,000+ Gold for 300 splinter units)."

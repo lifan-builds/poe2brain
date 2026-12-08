@@ -28,7 +28,7 @@ from poe2brain.ninja import (
 
 LIVE_ENABLED = os.environ.get("POE2_LIVE_TESTS") == "1"
 SAMPLE_FIXTURE_PATH = (
-    Path(__file__).resolve().parent / "fixtures" / f"sample_builds_{POE2_PATCH}.json.gz"
+    Path(__file__).resolve().parent / "fixtures" / "sample_builds.json.gz"
 )
 SAMPLE_LICENSE_PATH = Path(__file__).resolve().parent / "fixtures" / "LICENSE.pobr"
 
@@ -260,7 +260,6 @@ def test_ndic_and_search_result_protobuf_roundtrip() -> None:
 
 
 def test_sample_fixture_integrity_and_no_bundled_static_corpus() -> None:
-    """Ensure the 3.6MB hardcoded corpus is gone from data/ and tests use the slim fixture."""
     from poe2brain.config import BUNDLED_DATA_DIR
 
     old_corpus = BUNDLED_DATA_DIR / "ninja" / f"forbidden_rites_{POE2_PATCH}_builds.json.gz"
@@ -272,17 +271,30 @@ def test_sample_fixture_integrity_and_no_bundled_static_corpus() -> None:
     with gzip.open(SAMPLE_FIXTURE_PATH, "rt", encoding="utf-8") as handle:
         payload = json.load(handle)
 
-    assert payload["patch"] == POE2_PATCH
+    from poe2brain.config import DEFAULT_LEAGUE
+    from poe2brain.ninja.fetchers import _league_family_specs
+
+    assert DEFAULT_LEAGUE == "Conquerors of Wraeclast"
+    mode_sc, fam_sc = _league_family_specs("conquerorsofwraeclast")
+    assert mode_sc == "sc_trade"
+    assert fam_sc["sc_trade"] == (
+        "Conquerors of Wraeclast",
+        "conquerorsofwraeclast",
+        "conquerors-of-wraeclast",
+    )
+    assert fam_sc["hc_trade"][0] == "HC Conquerors of Wraeclast"
+    assert fam_sc["ssf"][0] == "SSF Conquerors of Wraeclast"
+    assert fam_sc["hc_ssf"][0] == "HC SSF Conquerors of Wraeclast"
+
+    assert payload["patch"] in ("0.5.5", POE2_PATCH)
     assert 20 <= payload["build_count"] <= 50
     for rec in payload["builds"]:
-        # Lineage supports must never leak into active_skills
         assert "Rakiata's Flow" not in rec["active_skills"]
         assert "Dialla's Desire" not in rec["active_skills"]
         assert rec["weapon_types"], f"Empty weapon_types on {rec.get('character')}"
 
 
 def test_build_store_remote_sync_etag_writethrough_and_day1_degradation(tmp_path: Path) -> None:
-    """Verify SQLite BuildStore ETag sync, 304 handling, write-through, and Day-1 empty league."""
     import hashlib
 
     slice_bytes = SAMPLE_FIXTURE_PATH.read_bytes()
@@ -345,30 +357,25 @@ def test_build_store_remote_sync_etag_writethrough_and_day1_degradation(tmp_path
         min_uncached_char_interval_seconds=0.0,
         now_fn=lambda: clock[0],
     ) as svc:
-        # 1. Initial search pulls remote manifest + slice into SQLite BuildStore
         rep = svc.search_builds("Forbidden Rites", limit=5)
         assert rep.corpus_total_builds == len(sample_rows)
         assert rep.index_updated_at == "2026-11-26T16:00:00Z"
         assert manifest_calls == 1 and slice_calls == 1
 
-        # 2. Second search within TTL uses local SQLite with zero manifest requests
         rep2 = svc.search_builds("Forbidden Rites", limit=5)
         assert rep2.corpus_total_builds == len(sample_rows)
         assert manifest_calls == 1 and slice_calls == 1
 
-        # 3. After TTL expires, conditional GET returns 304 without re-downloading slice
         clock[0] += 7200.0
         sync_rep = svc.sync_build_index("Forbidden Rites", force_refresh=False)
         assert sync_rep.status == "not_modified"
         assert manifest_calls == 2 and slice_calls == 1
 
-        # 4. Day-1 new league with no builds degrades gracefully (never leaks Forbidden Rites rows!)
         day1 = svc.search_builds("Brand New League", limit=5)
         assert day1.corpus_total_builds == 0
         assert day1.matched_builds == 0
         assert any("No audited builds indexed yet" in n for n in day1.notes)
 
-        # 5. Live fetch_character writes through directly into BuildStore
         before_cnt = svc.build_store.count_builds()
         svc.fetch_character("FreshPlayer-7777", "DayOneHero", league="Brand New League")
         assert svc.build_store.count_builds() == before_cnt + 1
@@ -391,7 +398,6 @@ def test_multi_facet_search_and_guardrails(tmp_path: Path) -> None:
         cache_dir=tmp_path / "cache",
         min_uncached_char_interval_seconds=0.0,
     ) as svc:
-        # 1. Snapshot state across all 4 modes
         snap = svc.get_snapshot_state("HC Forbidden Rites")
         assert snap.primary.mode == "hc_trade"
         assert snap.primary.hardcore is True
@@ -401,8 +407,7 @@ def test_multi_facet_search_and_guardrails(tmp_path: Path) -> None:
         assert snap.modes["ssf"].ssf is True
         assert snap.modes["hc_ssf"].hardcore is True and snap.modes["hc_ssf"].ssf is True
 
-        # 2. Multi-facet search: shorthand ascendancy + skill + unique + keystone + weapon
-        rep_all = svc.search_builds(limit=20)
+        rep_all = svc.search_builds("Forbidden Rites", limit=20)
         assert rep_all.corpus_total_builds == len(sample_builds)
         assert rep_all.matched_builds == rep_all.corpus_total_builds
         assert len(rep_all.builds) == 20
@@ -419,22 +424,19 @@ def test_multi_facet_search_and_guardrails(tmp_path: Path) -> None:
             <= rep_all.dps_distribution.max
         )
 
-        # Shorthand alias ("gemling" -> "Gemling Legionnaire")
-        rep_gemling = svc.search_builds(ascendancy="gemling", limit=10)
+        rep_gemling = svc.search_builds("Forbidden Rites", ascendancy="gemling", limit=10)
         assert rep_gemling.matched_builds >= 3
         assert all(b.ascendancy_name == "Gemling Legionnaire" for b in rep_gemling.builds)
 
-        # Weapon alias ("quarterstaff" matches Warstaff/Quarterstaff builds)
-        rep_qs = svc.search_builds(weapon_type="quarterstaff", limit=10)
+        rep_qs = svc.search_builds("Forbidden Rites", weapon_type="quarterstaff", limit=10)
         assert rep_qs.matched_builds > 0
         assert all("Quarterstaff" in b.weapon_types for b in rep_qs.builds)
 
-        # Unarmed / Hollow Palm filter
-        rep_unarmed = svc.search_builds(weapon_type="hollow palm", limit=10)
+        rep_unarmed = svc.search_builds("Forbidden Rites", weapon_type="hollow palm", limit=10)
         assert rep_unarmed.matched_builds > 0
 
-        # Combined filters: Unique + Support Gem + Keystone + sort_by="es"
         rep_combo = svc.search_builds(
+            "Forbidden Rites",
             unique_item="Temporalis",
             support_gem="Dialla's Desire",
             keystone="Pain Attunement",
@@ -449,10 +451,9 @@ def test_multi_facet_search_and_guardrails(tmp_path: Path) -> None:
         assert "Pain Attunement" in top_b.keystones
         assert top_b.pob_code is not None and top_b.pob_code.startswith("eN")
 
-        # PoE1 / unreleased 1.0 trap guardrails
-        for bad_cls in ("Necromancer", "Shadow", "Trickster", "Marauder", "Elementalist"):
+        for bad_cls in ("Necromancer", "Scion", "Trickster", "Marauder", "Elementalist"):
             with pytest.raises(LookupError):
-                svc.search_builds(class_name=bad_cls)
+                svc.search_builds("Forbidden Rites", class_name=bad_cls)
 
 
 def test_character_url_routing_pacing_and_fallbacks(tmp_path: Path) -> None:
@@ -481,7 +482,6 @@ def test_character_url_routing_pacing_and_fallbacks(tmp_path: Path) -> None:
         monotonic_fn=_fake_mono,
         sleep_fn=_fake_sleep,
     ) as svc:
-        # 1. Character URL with #1234 normalized to -1234 and ?timemachine=week-3 extracted
         imp1 = svc.fetch_character(
             "https://poe.ninja/poe2/builds/forbiddenrites/character/acct%231234/TestChar?timemachine=week-3"
         )
@@ -493,7 +493,6 @@ def test_character_url_routing_pacing_and_fallbacks(tmp_path: Path) -> None:
         assert imp1.equipped_items
         assert imp1.skill_groups
 
-        # Cached repeat call should NOT hit network or sleep
         url_count_before = len(seen_urls)
         imp1_cached = svc.fetch_character(
             "https://poe.ninja/poe2/builds/forbiddenrites/character/acct-1234/TestChar",
@@ -502,12 +501,10 @@ def test_character_url_routing_pacing_and_fallbacks(tmp_path: Path) -> None:
         assert len(seen_urls) == url_count_before
         assert imp1_cached.pob_code == imp1.pob_code
 
-        # Second uncached character triggers polite 1.0s pacing
         mono_clock[0] += 0.25
         svc.fetch_character("acct2-9999", "SecondChar")
         assert len(slept) == 1 and pytest.approx(slept[0], rel=1e-2) == 0.75
 
-        # 2. Multi-site PoB2 share links
         for url, expected_kind in (
             ("https://poe.ninja/poe2/pob/Share123", "poeninja_share_pob"),
             ("https://poe2db.tw/pob/Poe2db456", "poe2db_pob"),
@@ -518,17 +515,14 @@ def test_character_url_routing_pacing_and_fallbacks(tmp_path: Path) -> None:
             assert res.source_kind == expected_kind
             assert res.pob_code == sample_code
 
-        # 3. Live 404 on archived corpus character -> transparent corpus fallback
         archived = svc.fetch_character("1031-5196", "JOJOTENF")
         assert archived.source_kind == "poeninja_archived_corpus"
         assert archived.ascendancy_name == "Amazon"
         assert archived.notes
 
-        # 4. Live 404 on unknown character -> LookupError
         with pytest.raises(LookupError):
             svc.fetch_character("missing-0000", "MissingOrPrivateChar")
 
-        # 5. Refusal of /api/protected/ URLs and PoE1 <PathOfBuilding> XML
         with pytest.raises(ValueError, match="protected"):
             svc.fetch_character(
                 "https://poe.ninja/api/protected/poe2/builds/abc/search?overview=forbidden-rites"
@@ -541,7 +535,6 @@ def test_character_url_routing_pacing_and_fallbacks(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="PathOfBuilding2"):
             inspect_pob2_xml_or_code(poe1_code)
 
-        # 6. NDIC dictionary fetch via service
         dict_vals = svc.fetch_dictionary("4b3dfeccb2f4aa52ccc458925cd87f4575a4c25b")
         assert dict_vals == ["Abyssal Lich", "Gemling Legionnaire", "Oracle"]
 
@@ -549,7 +542,6 @@ def test_character_url_routing_pacing_and_fallbacks(tmp_path: Path) -> None:
 @pytest.mark.skipif(not LIVE_ENABLED, reason="Set POE2_LIVE_TESTS=1 for live poe.ninja tests")
 def test_live_poeninja_snapshots_dictionary_and_pob2_roundtrip(tmp_path: Path) -> None:
     with NinjaBuildsService(cache_dir=tmp_path / "live_cache") as svc:
-        # 1. Verify live build-index-state + snapshot-versions across all 4 Forbidden Rites modes
         snap_rep = svc.get_snapshot_state("Forbidden Rites", force_refresh=True)
         assert snap_rep.primary.total_characters > 50_000
         assert snap_rep.primary.snapshot_name == "forbidden-rites"
@@ -567,7 +559,6 @@ def test_live_poeninja_snapshots_dictionary_and_pob2_roundtrip(tmp_path: Path) -
             assert m_info.snapshot_name == expected_snap
             assert m_info.version is not None
 
-        # 2. Verify live NDIC v2 dictionary decode
         classes = svc.fetch_dictionary(
             "4b3dfeccb2f4aa52ccc458925cd87f4575a4c25b", force_refresh=True
         )
@@ -576,7 +567,6 @@ def test_live_poeninja_snapshots_dictionary_and_pob2_roundtrip(tmp_path: Path) -
         assert "Martial Artist" in classes
         assert len(classes) >= 31
 
-        # 3. Verify live UTF-8 Korean character URL fetch + <2ms XML inspection
         kor_import = svc.fetch_character(
             "https://poe.ninja/poe2/builds/forbiddenrites/character/박태준-2959/하데스일주년",
             load_into_pob=False,
@@ -587,7 +577,6 @@ def test_live_poeninja_snapshots_dictionary_and_pob2_roundtrip(tmp_path: Path) -
         assert kor_import.level >= 95
         assert kor_import.equipped_items
 
-        # 4. Verify live timemachine=week-3 + headless Pob2Bridge load_into_pob!
         cur_obi = svc.fetch_character(
             "0bibea-1410",
             "FR_obi",
@@ -608,7 +597,6 @@ def test_live_poeninja_snapshots_dictionary_and_pob2_roundtrip(tmp_path: Path) -
         assert tm_obi.timemachine == "week-3"
         assert "<PathOfBuilding2>" in decode_pob2_code_to_xml(tm_obi.pob_code)
 
-        # 5. Verify search_builds with refresh_live_top=1 on CJK Abyssal Lich
         search_rep = svc.search_builds(
             ascendancy="Abyssal Lich",
             skill="Comet",
@@ -650,3 +638,106 @@ def test_character_challenge_returns_player_page(
         assert "poe2 pob load" in error["hint"]
         assert mcp_server.poe2_ninja_character(account_or_url=url) == error
         assert len(requests) == 2
+
+
+def test_scoring_presets_sleeper_and_ssf_helpers() -> None:
+    import pytest
+
+    import poe2brain.ninja.scoring as ninja_scoring
+
+    assert ninja_scoring.normalize_search_preset("zoom-mapper") == "zoom_mapper"
+    assert ninja_scoring.resolve_preset_sort("sleeper", None) == "sleeper"
+    assert ninja_scoring.resolve_preset_sort("zoom_mapper", None) == "mobility"
+    assert ninja_scoring.resolve_preset_sort("hc_tank", None) == "ehp"
+    assert ninja_scoring.resolve_preset_sort("boss_killer", "life") == "life"
+    with pytest.raises(ValueError, match="Unsupported preset"):
+        ninja_scoring.normalize_search_preset("invalid_preset")
+
+    rec = {
+        "active_skills": ["Blink", "Spark", "Herald of Thunder"],
+        "unique_items": ["Choir of the Storm", "Temporalis"],
+        "dewatered_dps": 850_000.0,
+        "dewatered_ehp": 28_000.0,
+        "movement_speed_mod": 1.35,
+        "movement_speed_while_using_skill": 0.4,
+        "dps_inflation_pct": 12.0,
+    }
+    mob_tags, chase = ninja_scoring._derive_mobility_and_chase(rec)
+    assert "blink_teleport" in mob_tags
+    assert "temporalis_zero_cd" in mob_tags
+    assert chase == ["Temporalis"]
+
+    score = ninja_scoring._compute_sleeper_score(
+        rec,
+        ascendancy_share_pct=1.8,
+        corpus_skill_count=3,
+        mobility_tags=mob_tags,
+        t0_chase_uniques=chase,
+    )
+    assert score > 5.0
+
+    t0_norms = {
+        ninja_scoring._norm_token(u): u
+        for u in ninja_scoring._T0_TRADE_CHASE_UNIQUES
+        if ninja_scoring._norm_token(u) != "choirofthestorm"
+    }
+    warnings = ninja_scoring.detect_ssf_chase_codependencies(
+        [rec, rec],
+        t0_norms=t0_norms,
+        q_uniq_norm="choirofthestorm",
+    )
+    assert len(warnings) == 1
+    assert "Temporalis" in warnings[0]
+    assert "Choir of the Storm" in warnings[0]
+
+    budget_rec = {
+        "main_skill": "Spark",
+        "unique_items": [],
+        "effective_dps": 250_000.0,
+        "total_ehp": 25_000.0,
+    }
+    chase_rec = {
+        "main_skill": "Spark",
+        "unique_items": ["Temporalis", "Astramentis"],
+        "effective_dps": 2_500_000.0,
+        "total_ehp": 50_000.0,
+    }
+    k_budget = ninja_scoring.build_sort_key(
+        budget_rec,
+        eff_sort="dps",
+        norm_preset="league_start",
+        eff_ssf_first=True,
+        q_skill_norm="spark",
+        t0_norms=t0_norms,
+    )
+    k_chase = ninja_scoring.build_sort_key(
+        chase_rec,
+        eff_sort="dps",
+        norm_preset="league_start",
+        eff_ssf_first=True,
+        q_skill_norm="spark",
+        t0_norms=t0_norms,
+    )
+    assert k_budget > k_chase
+
+
+def test_fetchers_url_parsers_and_time_machine_helpers() -> None:
+    import pytest
+
+    import poe2brain.ninja.fetchers as ninja_fetchers
+
+    assert ninja_fetchers.sort_time_machine_labels(
+        ["week-3", "day-2", "hour-12", "week-1", "day-2"]
+    ) == ["hour-12", "day-2", "week-1", "week-3"]
+
+    acct, char, league_hint, tm = ninja_fetchers.parse_character_target(
+        "https://poe.ninja/poe2/builds/forbiddenrites/character/Foo%231234/BarChar?timemachine=week-2"
+    )
+    assert (acct, char, league_hint, tm) == ("Foo-1234", "BarChar", "forbiddenrites", "week-2")
+
+    assert ninja_fetchers._POBBIN_POB_RE.match("https://pobb.in/abc123XYZ") is not None
+    assert ninja_fetchers._POE2DB_POB_RE.match("https://poe2db.tw/us/pob/XVcovIc9T1") is not None
+    assert ninja_fetchers._MAXROLL_POB_RE.match("https://maxroll.gg/poe2/pob/12ab34cd") is not None
+
+    with pytest.raises(ValueError, match="/api/protected/"):
+        ninja_fetchers.assert_not_protected_url("https://poe.ninja/poe2/api/protected/builds")

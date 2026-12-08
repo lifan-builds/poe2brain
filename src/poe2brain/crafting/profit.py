@@ -9,6 +9,8 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from poe2brain.config import DEFAULT_LEAGUE
+from poe2brain.crafting._linalg import native_simulate_recipe_stages
+from poe2brain.crafting.mechanics import OmenEffect, OperatorKind
 from poe2brain.crafting.planner import (
     CraftingPlanner,
     PriceBook,
@@ -19,6 +21,7 @@ from poe2brain.crafting.pool import (
     BaseItemEntry,
     CraftingMod,
     CraftingState,
+    LeverEntry,
     ModEntry,
     ModPoolEngine,
     TargetSpec,
@@ -94,11 +97,72 @@ __all__ = [
     "build_trade_query_from_market_spec",
     "classify_budget_tier",
     "default_curated_recipes",
+    "format_craft_profit_slim",
 ]
 
 
+def format_craft_profit_slim(report: CraftProfitScanReport) -> dict[str, Any]:
+    """Build a compact (<15 KB) agent-friendly summary payload from `CraftProfitScanReport`."""
+    slim_evals: list[dict[str, Any]] = []
+    for ev in report.evaluations:
+        exit_q = ev.exit_market_quote
+        if exit_q.source == "live_trade2_securable" and exit_q.total_active_listings >= 5:
+            confidence = "high_live_securable"
+        elif exit_q.source == "live_trade2_securable":
+            confidence = "low_liquidity_live"
+        elif exit_q.source == "economy_service":
+            confidence = "live_economy_quote"
+        else:
+            confidence = "reference_benchmark"
+
+        slim_evals.append(
+            {
+                "rank": ev.rank,
+                "recipe_id": ev.recipe_id,
+                "name": ev.name,
+                "budget_tier": ev.budget_tier,
+                "base_type": ev.base_type,
+                "ilvl": ev.ilvl,
+                "expected_cost_divine": ev.expected_cost_divine,
+                "exit_price_divine": ev.exit_price_divine,
+                "profit_divine": ev.profit_divine,
+                "expected_roi_pct": ev.expected_roi_pct,
+                "p80_ex": ev.p80_ex,
+                "success_prob_per_base": ev.success_probability_per_base,
+                "competition_level": ev.competition_level,
+                "margin_tier": ev.margin_tier,
+                "confidence": confidence,
+                "steps_count": len(ev.execution_steps),
+            }
+        )
+
+    top_by_tier_ids = {
+        tier: [ev.recipe_id for ev in evs[:5]] for tier, evs in report.top_by_tier.items()
+    }
+    return {
+        "_payload_mode": "slim",
+        "_hint": (
+            "Pass --full (or full=True) for per-step playbooks, market quotes, and trade URLs."
+        ),
+        "league": report.league,
+        "divine_rate_ex": report.divine_rate_ex,
+        "chaos_rate_ex": report.chaos_rate_ex,
+        "price_source": report.price_source,
+        "prices_as_of": report.prices_as_of,
+        "price_age_hours": report.price_age_hours,
+        "price_region": report.price_region,
+        "live_trade_queries_used": report.live_trade_queries_used,
+        "total_recipes_evaluated": report.total_recipes_evaluated,
+        "profitable_count": report.profitable_count,
+        "top_overall_ids": [ev.recipe_id for ev in report.top_overall],
+        "top_by_tier_ids": top_by_tier_ids,
+        "evaluations": slim_evals,
+        "price_anomalies_count": len(report.price_anomalies_sanitized),
+    }
+
+
 class CraftProfitScanner:
-    """Live PoE2 Patch 0.5.5 Crafting Profit, ROI, Tail-Risk & Liquidity Scanner."""
+    """Live PoE2 Crafting Profit, ROI, Tail-Risk & Liquidity Scanner."""
 
     def __init__(
         self,
@@ -122,6 +186,12 @@ class CraftProfitScanner:
         self.trade_cache_ttl_seconds = trade_cache_ttl_seconds
         self._sleep_fn = sleep_fn
         self._live_trade_calls_made = 0
+
+    def _side_omens(self, kind: OperatorKind, side: AffixSide | None) -> list[LeverEntry]:
+        if side is None:
+            return []
+        om = self.engine.kernel.omen_for(kind, OmenEffect.SIDE_ONLY, side)
+        return [om] if om is not None else []
 
     def close(self) -> None:
         if self._owns_trade2 and self._trade2 is not None:
@@ -167,11 +237,12 @@ class CraftProfitScanner:
         max_trade_queries: int,
         trade_delay_seconds: float,
         is_exit: bool,
+        allow_economy: bool = True,
     ) -> MarketQuoteSummary:
         del divine_rate_ex
         quote, made_network_call = resolve_market_quote(
             spec,
-            economy=self._economy,
+            economy=self._economy if allow_economy else None,
             trade2_instance=self._trade2,
             get_trade2=self._get_trade2,
             bundle=self.bundle,
@@ -212,6 +283,8 @@ class CraftProfitScanner:
         list[str],  # warnings
     ]:
         warnings: list[str] = []
+        if recipe.patch_1_0_warning:
+            warnings.append(recipe.patch_1_0_warning)
         base_entry: BaseItemEntry = self.engine.resolve_base(recipe.base_type)
 
         # Caller-supplied shorthand recipe with `target_mods` and no explicit `stages`
@@ -516,16 +589,10 @@ class CraftProfitScanner:
 
                 if probe_state.rarity == ItemRarity.MAGIC:
                     reg_lv = self.engine.resolve_lever("Regal Orb")
-                    reg_om = (
-                        [self.engine.resolve_lever("Omen of Sinistral Coronation")]
-                        if stg.pad_side == AffixSide.PREFIX
-                        else (
-                            [self.engine.resolve_lever("Omen of Dextral Coronation")]
-                            if stg.pad_side == AffixSide.SUFFIX
-                            else []
-                        )
-                    )
-                    rc = price_book.action_cost(reg_lv, reg_om) or 3.5
+                    reg_om = self._side_omens(OperatorKind.REGAL, stg.pad_side)
+                    rc = price_book.action_cost(reg_lv, reg_om)
+                    if rc is None:
+                        raise ValueError(f"Unpriced padding step {reg_lv.name} + {reg_om}")
                     added_cost += rc
                     probe_state.rarity = ItemRarity.RARE
                     r_side = stg.pad_side or AffixSide.PREFIX
@@ -559,7 +626,7 @@ class CraftProfitScanner:
                         if cur_disposable >= stg.pad_count or not probe_state.has_open_prefix():
                             break
                         om_e = (
-                            [self.engine.resolve_lever("Omen of Sinistral Exaltation")]
+                            self._side_omens(OperatorKind.EXALT, AffixSide.PREFIX)
                             if probe_state.has_open_suffix()
                             else []
                         )
@@ -575,7 +642,7 @@ class CraftProfitScanner:
                         if cur_disposable >= stg.pad_count or not probe_state.has_open_suffix():
                             break
                         om_e = (
-                            [self.engine.resolve_lever("Omen of Dextral Exaltation")]
+                            self._side_omens(OperatorKind.EXALT, AffixSide.SUFFIX)
                             if probe_state.has_open_prefix()
                             else []
                         )
@@ -588,7 +655,9 @@ class CraftProfitScanner:
                             AffixSide.PREFIX if probe_state.has_open_prefix() else AffixSide.SUFFIX
                         )
 
-                    sc = price_book.action_cost(ex_lv, om_e) or 1.0
+                    sc = price_book.action_cost(ex_lv, om_e)
+                    if sc is None:
+                        raise ValueError(f"Unpriced padding step {ex_lv.name} + {om_e}")
                     added_cost += sc
                     pm = CraftingMod(
                         f"__pad_{idx}_{k_i}__",
@@ -760,8 +829,14 @@ class CraftProfitScanner:
                 reset_cost = 0.0
                 if ev_d.hit_probability < 0.9999 and stg.reset_with_omen_of_light:
                     annul_lv = self.engine.resolve_lever("Orb of Annulment")
-                    light_om = self.engine.resolve_lever("Omen of Light")
-                    rc = price_book.action_cost(annul_lv, (light_om,))
+                    light_om = self.engine.kernel.omen_for(
+                        OperatorKind.ANNUL, OmenEffect.DESECRATED_ONLY
+                    )
+                    rc = (
+                        price_book.action_cost(annul_lv, (light_om,))
+                        if light_om is not None
+                        else None
+                    )
                     if rc is None:
                         raise ValueError("Unpriced Omen of Light + Orb of Annulment")
                     reset_cost = rc
@@ -885,6 +960,90 @@ class CraftProfitScanner:
             step_obj.step_index = re_idx
 
         # Exact Monte Carlo over `compiled_stages` (geometric draws for low-p steps)
+        s_kinds: list[int] = []
+        s_p0: list[float] = []
+        s_p1: list[float] = []
+        s_p2: list[float] = []
+        s_p3: list[float] = []
+        s_p4: list[float] = []
+        s_p5: list[float] = []
+        for cs in compiled_stages:
+            ck = cs["kind"]
+            if ck == "magic_any":
+                s_kinds.append(0)
+                s_p0.append(float(cs["c1"]))
+                s_p1.append(0.0)
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "magic_target":
+                s_kinds.append(1)
+                s_p0.append(float(cs["c1"]))
+                s_p1.append(float(cs["p1"]))
+                s_p2.append(1.0 if cs["use_aug"] else 0.0)
+                s_p3.append(float(cs["c2"]))
+                s_p4.append(float(cs["p_open"]))
+                s_p5.append(float(cs["p2"]))
+            elif ck in ("fixed", "pad"):
+                s_kinds.append(2)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(0.0)
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "fracture":
+                s_kinds.append(3)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(float(cs["p"]))
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "swap":
+                s_kinds.append(4)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(float(cs["collat"]))
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "desecrate":
+                s_kinds.append(5)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(float(cs["p"]))
+                s_p2.append(float(cs["reset_cost"]))
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+            elif ck == "chance":
+                s_kinds.append(6)
+                s_p0.append(float(cs["cost"]))
+                s_p1.append(float(cs["p"]))
+                s_p2.append(0.0)
+                s_p3.append(0.0)
+                s_p4.append(0.0)
+                s_p5.append(0.0)
+
+        native_mc = native_simulate_recipe_stages(
+            s_kinds, s_p0, s_p1, s_p2, s_p3, s_p4, s_p5, unit_base_cost_ex, n_sims, seed
+        )
+        if native_mc is not None:
+            exp_bases_mean, exp_craft_mean, p50, p80, p95 = native_mc
+            p_per_base = min(1.0, max(1e-7, 1.0 / exp_bases_mean))
+            return (
+                exp_bases_mean,
+                exp_craft_mean,
+                p50,
+                p80,
+                p95,
+                p_per_base,
+                exec_steps,
+                planner_naive_ex,
+                warnings,
+            )
+
         rng = random.Random(seed)
         tot_costs: list[float] = []
         craft_spends: list[float] = []
@@ -993,6 +1152,7 @@ class CraftProfitScanner:
         league: str = DEFAULT_LEAGUE,
         currency_prices_ex: Mapping[str, float] | None = None,
         divine_rate_ex: float | None = None,
+        live_economy: bool = True,
         live_trade: bool = False,
         max_trade_queries: int = 8,
         trade_delay_seconds: float = 1.5,
@@ -1002,7 +1162,9 @@ class CraftProfitScanner:
     ) -> CraftProfitEvaluation:
         if currency_prices_ex is None:
             prices_map, div_ex, _, _, _ = build_sanitized_crafting_prices(
-                self._get_economy() if live_trade or self._economy is not None else None,
+                self._get_economy()
+                if live_economy and (live_trade or self._economy is not None)
+                else None,
                 league=league,
             )
         else:
@@ -1023,6 +1185,7 @@ class CraftProfitScanner:
             max_trade_queries=max_trade_queries,
             trade_delay_seconds=trade_delay_seconds,
             is_exit=False,
+            allow_economy=live_economy,
         )
         exit_quote = self._resolve_market_quote(
             recipe.exit_market,
@@ -1032,6 +1195,7 @@ class CraftProfitScanner:
             max_trade_queries=max_trade_queries,
             trade_delay_seconds=trade_delay_seconds,
             is_exit=True,
+            allow_economy=live_economy,
         )
 
         unit_base_ex = base_quote.selected_price_ex
@@ -1092,10 +1256,12 @@ class CraftProfitScanner:
     ) -> CraftProfitScanReport:
         self._live_trade_calls_made = 0
         econ = (
-            self._get_economy() if (live_economy and currency_prices_ex is None) else self._economy
+            self._get_economy()
+            if (live_economy and currency_prices_ex is None)
+            else (self._economy if live_economy else None)
         )
 
-        prices_map, div_ex, chaos_ex, price_src, anomalies = build_sanitized_crafting_prices(
+        prices_map, div_ex, chaos_ex, pricing, anomalies = build_sanitized_crafting_prices(
             econ,
             league=league,
             raw_overrides=currency_prices_ex,
@@ -1110,19 +1276,26 @@ class CraftProfitScanner:
         )
 
         evals: list[CraftProfitEvaluation] = []
+        skip_stale_default = recipes is None
         for idx_r, rec in enumerate(candidate_recipes):
-            ev = self.evaluate_recipe(
-                rec,
-                league=league,
-                currency_prices_ex=prices_map,
-                divine_rate_ex=div_ex,
-                live_trade=live_trade,
-                max_trade_queries=max_trade_queries,
-                trade_delay_seconds=trade_delay_seconds,
-                n_sims=n_sims,
-                seed=seed + idx_r,
-                include_planner_diagnostic=include_planner_diagnostic,
-            )
+            try:
+                ev = self.evaluate_recipe(
+                    rec,
+                    league=league,
+                    currency_prices_ex=prices_map,
+                    divine_rate_ex=div_ex,
+                    live_economy=live_economy,
+                    live_trade=live_trade,
+                    max_trade_queries=max_trade_queries,
+                    trade_delay_seconds=trade_delay_seconds,
+                    n_sims=n_sims,
+                    seed=seed + idx_r,
+                    include_planner_diagnostic=include_planner_diagnostic,
+                )
+            except ValueError:
+                if skip_stale_default:
+                    continue
+                raise
             if budget_tier is not None and budget_tier not in (
                 ev.budget_tier,
                 ev.effective_budget_tier,
@@ -1152,7 +1325,7 @@ class CraftProfitScanner:
             league=league,
             divine_rate_ex=round(div_ex, 2),
             chaos_rate_ex=round(chaos_ex, 2),
-            price_source=price_src,
+            **pricing,
             live_trade_queries_used=self._live_trade_calls_made,
             total_recipes_evaluated=len(evals),
             profitable_count=sum(1 for e in evals if e.expected_profit_ex > 0),

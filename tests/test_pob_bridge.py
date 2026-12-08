@@ -450,3 +450,151 @@ def test_win_luajit_uses_loadbuffer_for_unicode_paths(
     assert buf == b"\nreturn 42\n"
     assert sz == len(b"\nreturn 42\n")
     assert name == f"@{script_path.resolve()}".encode()
+
+
+def test_default_build_service_attaches_to_auto_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from poe2brain.pob import daemon as pob_daemon
+    from poe2brain.pob.service import BuildService
+
+    daemon = Pob2SocketDaemon(socket_path=tmp_path / "auto_daemon.json")
+    daemon._use_tcp = True
+    monkeypatch.setattr(daemon.bridge, "call", Mock(return_value={"ok": True, "auto_daemon": True}))
+
+    monkeypatch.delenv("POE2BRAIN_POB_SOCKET", raising=False)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setenv("POE2BRAIN_POB_AUTO_DAEMON", "1")
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.delenv("POE2BRAIN_POB2_DIR", raising=False)
+
+    ensure_calls: list[int] = []
+
+    def fake_ensure_daemon() -> Path:
+        ensure_calls.append(1)
+        return daemon.socket_path
+
+    monkeypatch.setattr(pob_daemon, "ensure_background_daemon", fake_ensure_daemon)
+    close_default_pob2_bridge()
+
+    with daemon:
+        try:
+            svc = BuildService()
+            assert svc.bridge.socket_path == daemon.socket_path
+            assert ensure_calls == [1]
+            assert svc.bridge.ping() == {"ok": True, "auto_daemon": True}
+
+            custom_bridge = Pob2Bridge(pob2_dir=tmp_path / "custom_non_default_runtime")
+            assert custom_bridge.socket_path is None
+        finally:
+            close_default_pob2_bridge()
+
+
+_MODULAR_LUA_SAMPLE_BUILD_XML = """<PathOfBuilding2>
+  <Build level="75" targetVersion="0_1" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="0_5" classInternalId="11" ascendancyInternalId="Sorceress1"/>
+  </Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" includeInFullDPS="true" mainActiveSkill="1" label="Spark Main">
+        <Gem nameSpec="Spark" level="18" quality="20" enabled="true"/>
+        <Gem nameSpec="Arcane Tempo" level="1" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Storm Spire
+Attuned Wand
+Implicits: 0
++3 to Level of all Lightning Spell Skills
+80% increased Spell Damage
+20% increased Cast Speed
+</Item>
+    <Item id="2">Rarity: RARE
+Aegis Shroud
+Hexer's Robe
+Implicits: 0
++120 to maximum Energy Shield
++60 to maximum Life
++35% to Fire Resistance
+</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Body Armour" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1">
+      <Input name="enemyIsBoss" string="None"/>
+      <Input name="resistancePenalty" number="-60"/>
+    </ConfigSet>
+  </Config>
+</PathOfBuilding2>"""
+
+_MODULAR_LUA_UPGRADE_RING = """Rarity: RARE
+Tempest Loop
+Gold Ring
+Implicits: 0
++70 to maximum Life
++80 to maximum Energy Shield
+25% increased Lightning Damage
++35% to Cold Resistance"""
+
+
+def test_modular_lua_bridge_end_to_end(shared_pob_service) -> None:
+    ping = shared_pob_service.bridge.ping()
+    assert ping["ok"] is True
+
+    slot = "modular_lua_e2e"
+    try:
+        loaded = shared_pob_service.load_build(_MODULAR_LUA_SAMPLE_BUILD_XML, slot=slot)
+        assert loaded.effective_dps > 0
+        assert loaded.life > 0
+        assert loaded.energy_shield > 0
+
+        stats = shared_pob_service.get_stats(slot=slot)
+        assert stats.effective_dps == loaded.effective_dps
+        assert stats.energy_shield == loaded.energy_shield
+
+        audit = shared_pob_service.audit_build(slot=slot, apply_dewater=False)
+        assert audit.configured_boss == "None"
+        assert audit.audited_boss == "Pinnacle"
+        assert audit.raw_stats.effective_dps > 0
+        assert audit.sustainable_pinnacle_stats.effective_dps > 0
+        assert shared_pob_service.get_stats(slot=slot).effective_dps == stats.effective_dps
+
+        calc = shared_pob_service.explain_calc("EnergyShield", slot=slot)
+        assert calc.query == "EnergyShield"
+        assert len(calc.matched_stats) >= 1
+        assert calc.modifier_count_total >= 1
+
+        wi = shared_pob_service.what_if(
+            slot=slot,
+            equip_items={"Ring 1": _MODULAR_LUA_UPGRADE_RING},
+            edit_slot="Body Armour",
+            add_mod_lines=["+80 to maximum Energy Shield"],
+            apply=False,
+        )
+        assert wi.applied is False
+        assert wi.rolled_back is True
+        assert wi.effective_dps_delta > 0
+        assert wi.after_stats.energy_shield > wi.baseline_stats.energy_shield
+
+        after_rollback = shared_pob_service.get_stats(slot=slot)
+        assert after_rollback.effective_dps == stats.effective_dps
+        assert after_rollback.energy_shield == stats.energy_shield
+
+        supports = shared_pob_service.bridge.call(
+            "list_valid_supports", {"slot": slot, "rankByDps": False}
+        )
+        assert supports["count"] > 0
+        item_diff = shared_pob_service.bridge.call(
+            "diff_item",
+            {"slot": slot, "itemText": _MODULAR_LUA_UPGRADE_RING, "targetSlot": "Ring 1"},
+        )
+        assert item_diff["ok"] is True
+        assert item_diff["delta"]["EffectiveDPS"] > 0
+    finally:
+        shared_pob_service.delete_slot(slot)

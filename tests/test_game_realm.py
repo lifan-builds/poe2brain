@@ -110,4 +110,5 @@ def test_cn_filter_install_and_reference_prices(tmp_path, monkeypatch):
         base="Attuned Wand", lever="Greater Exalted Orb", target=["SpellDamageOnWeapon8_"],
     )
     assert prices["league"] is None
-    assert "offline_reference" in prices["price_source"]
+    assert prices["price_region"] == "international_proxy_for_cn"
+    assert prices["prices_as_of"]

@@ -11,6 +11,7 @@ from typing import Any
 
 from pydantic import Field
 
+from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import POE2_PATCH, REPO_ROOT, get_gamedata_db_path
 from poe2brain.models.common import Poe2Model
 
@@ -30,7 +31,6 @@ GAMEDATA_TABLES: tuple[str, ...] = (
     "zh_build_names",
     "entity_names",
     "zh_item_modifiers",
-    "reference_crafting_prices",
     "knowledge_fts",
     "knowledge_cjk_fts",
 )
@@ -47,7 +47,7 @@ class GamedataHealth(Poe2Model):
 
 
 class GamedataDB:
-    """Read-only SQLite + FTS5 connection wrapper for PoE2 0.5.5 gamedata."""
+    """Read-only SQLite + FTS5 connection wrapper for PoE2 gamedata."""
 
     def __init__(
         self,
@@ -93,6 +93,7 @@ class GamedataDB:
             [sys.executable, str(self.sync_script), "--out", str(self.db_path)],
             cwd=str(REPO_ROOT),
             check=True,
+            **windows_no_window_kwargs(),
         )
 
     @property

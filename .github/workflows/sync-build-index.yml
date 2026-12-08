@@ -2,7 +2,7 @@ name: Sync Build Index (Rolling Release)
 
 on:
   schedule:
-    # Twice-daily incremental community/ladder refresh & headless PoB2 dewatering
+    # Twice-daily incremental community/ladder refresh & headless Pinnacle PoB2 audit
     - cron: "17 6,18 * * *"
   workflow_dispatch:
     inputs:
@@ -51,7 +51,7 @@ jobs:
       - name: Bootstrap headless PathOfBuilding-PoE2 runtime
         run: uv run poe2 bootstrap pob2 --json
 
-      - name: Run incremental build index sync & PoB2 dewatering
+      - name: Run incremental build index sync & Pinnacle PoB2 audit
         env:
           GGG_OAUTH_CLIENT_ID: ${{ secrets.GGG_OAUTH_CLIENT_ID }}
           GGG_OAUTH_CLIENT_SECRET: ${{ secrets.GGG_OAUTH_CLIENT_SECRET }}

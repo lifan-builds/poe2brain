@@ -272,8 +272,8 @@ def _score_and_evaluate_clipboard(
             )
         else:
             action_hints.append(
-                "Reforge as a fresh Rare with an Orb of Alchemy (wipes Magic mods in Patch 0.5+), "
-                "3-to-1 at the Reforging Bench, or spend on low-investment Atlas pathing maps."
+                "Reforge as a fresh Rare with an Orb of Alchemy (works directly on Magic items), "
+                "3-to-1 at the Forgemaster's Bench, or spend on low-investment Atlas pathing maps."
             )
     else:
         if open_p > 0 or open_s > 0:
@@ -284,7 +284,7 @@ def _score_and_evaluate_clipboard(
         elif verdict == "reroll":
             action_hints.append(
                 "Full 2P+2S Rare with weak rolls — swap 1 random mod with a Chaos Orb, 3-to-1 "
-                "at the Reforging Bench, or spend on low-investment Atlas pathing maps."
+                "at the Forgemaster's Bench, or spend on low-investment Atlas pathing maps."
             )
         else:
             action_hints.append(
@@ -327,7 +327,7 @@ def inspect_tablet(
     item_text: str | None = None,
     db_path: Path | None = None,
 ) -> TabletInspectReport:
-    """Inspect a PoE2 0.5.5 Precursor Tablet's SQLite mod pool and/or evaluate a Ctrl+C tablet."""
+    """Inspect a PoE2 Precursor Tablet's SQLite mod pool and/or evaluate a Ctrl+C tablet."""
     if not (tablet and tablet.strip()) and not (item_text and item_text.strip()):
         raise ValueError("Provide either `tablet` (e.g. 'breach' / '裂隙') or `item_text`.")
 
@@ -380,7 +380,7 @@ def inspect_tablet(
     )
 
     notes = [
-        "PoE2 0.5.5 Map Device Rule: Socket up to 3 Precursor Tablets directly into the personal "
+        "PoE2 Map Device Rule: Socket up to 3 Precursor Tablets directly into the personal "
         "Map Device alongside your Waystone (obsolete 0.1–0.3 Lost Tower slotting is removed).",
         f"Affix Caps: Magic tablets roll up to 1P+1S; Rare tablets roll up to "
         f"{rec.max_prefixes}P+{rec.max_suffixes}S. Each Tablet starts with {rec.default_uses} "
@@ -390,14 +390,22 @@ def inspect_tablet(
     ]
     if slug == "Ritual_Tablet":
         notes.append(
-            "Patch 0.5.5 Forbidden Rites Synergy: Slotting Ritual Tablets on Sacred Bloom "
-            "Atlas clusters directly increases Viridian Wildwood Wisp density."
+            "Conquerors of Wraeclast (1.0.0) Ritual Strategy: Stack Omen chance, extra "
+            "rerolls, and Tribute scaling (Ritual Chaotic Omens are removed in 1.0.0; clear "
+            "the Map Boss Ritual Altar first to cascade Tribute across subsequent altars)."
         )
     elif slug == "Irradiated_Tablet":
         notes.append(
             "Irradiated adds +1 Area/Monster Level (pushing T15/T16 maps to ilvl 81/82 bases) "
             f"and has the tightest suffix pool ({len(rec.suffixes)} suffixes -> "
-            f"{round(100.0 / max(1, len(rec.suffixes)), 2)}% per suffix roll)."
+            f"{round(100.0 / max(1, len(rec.suffixes)), 2)}% per suffix roll). "
+            "PoE2 1.0.0: Tablet 'increased Waystones found in Area' does not scale Crisis "
+            "Fragments, Origin Cradle, or Origin Spark (only Waystone mods apply)."
+        )
+    elif slug == "Overseer_Tablet":
+        notes.append(
+            "PoE2 1.0.0: Tablet Waystone Quantity modifiers do not scale Crisis/Origin Boss "
+            "Fragments (only Waystone mods apply); 6 endgame maps permanently fail on death."
         )
 
     return TabletInspectReport(

@@ -31,7 +31,7 @@ class _StubCategoryEconomy:
     def get_category_market_summary(
         self,
         categories: tuple[str, ...],
-        league: str = "Forbidden Rites",
+        league: str = "Conquerors of Wraeclast",
         *,
         token_filter: tuple[str, ...] | None = None,
         entry_tokens: tuple[str, ...] | None = None,
@@ -47,8 +47,7 @@ class _StubCategoryEconomy:
         matched = [
             e
             for e in self._entries
-            if e["category"] in cat_set
-            and (not toks or any(t in e["name"].lower() for t in toks))
+            if e["category"] in cat_set and (not toks or any(t in e["name"].lower() for t in toks))
         ]
         entries_out = [
             {
@@ -260,7 +259,6 @@ def test_data_driven_farming_strategy_day1_vs_endgame_and_build_fit() -> None:
     top_day1_ids = {s["id"] for s in day1_report["strategies"][:3]}
     assert "fortress_atlas_rush" in top_day1_ids
     assert "negative_rarity_bases" not in top_day1_ids
-    # Dynamically surfaced live drops (zero hardcoded item names!)
     ritual = next(s for s in day1_report["strategies"] if s["id"] == "ritual_wildwood")
     assert ritual["top_payout_item"] == "Omen of Sinistral Annulment"
     assert ritual["market_score"] > 0
@@ -321,7 +319,6 @@ def test_data_driven_farming_strategy_day1_vs_endgame_and_build_fit() -> None:
 
 
 def test_sqlite_driven_non_primary_skill_classification() -> None:
-    # Classified purely via SQLite `gems.gem_kind` + `gems.tags_json` (zero hardcoded skill names)
     for utility in (
         "Despair",
         "Elemental Weakness",
@@ -359,49 +356,36 @@ def test_sqlite_driven_non_primary_skill_classification() -> None:
     assert picked == "Comet"
 
 
-def test_new_0_5_5_creator_mechanics_facts_in_sqlite() -> None:
+def test_creator_mechanics_facts_in_sqlite() -> None:
     ks = KnowledgeService()
     for query, expected_slug in (
         ("item rarity diminishing returns", "item_rarity_diminishing_returns_and_negative_mf"),
-        ("Sacred Blooms Viridian Wildwood", "forbidden_rites_sacred_blooms_wildwood_0_5_5"),
+        ("Sacred Blooms Viridian Wildwood", "forbidden_rites_sacred_blooms_wildwood"),
         ("Origins of Divinity Jado Hilda Doryani", "origins_of_divinity_fortress_atlas_0_5"),
         ("Trial of the Sekhemas Honour Resistance", "trial_of_sekhemas_honour_relics_0_5"),
         ("Orb of Alchemy Magic item", "alchemy_orb_magic_reroll_0_5"),
     ):
         res = ks.explain_mechanic(query)
         slugs = {f.slug for f in res.facts}
-        assert expected_slug in slugs, (
-            f"Expected {expected_slug} for query {query!r}, got {slugs}"
-        )
+        assert expected_slug in slugs, f"Expected {expected_slug} for query {query!r}, got {slugs}"
 
 
-def test_waystone_regex_preset_validation_and_farming_command_presets() -> None:
+def test_regex_preset_validation_and_farming_command_presets() -> None:
     import shlex
 
+    from poe2brain.knowledge.regex import REGEX_PRESETS, TABLET_REGEX_PRESETS, build_poe2_regex
     from poe2brain.knowledge.tablet import TABLET_REGEX_PRESET_SPECS
-    from poe2brain.knowledge.waystone_presets import (
-        RELIC_REGEX_PRESETS,
-        TABLET_REGEX_PRESETS,
-        VENDOR_REGEX_PRESETS,
-    )
-    from poe2brain.knowledge.waystone_regex import build_waystone_regex_plan
     from poe2brain.trade.farming import _FARMING_LOOPS
 
-    # 1. Unified tablet preset registry across waystone_presets and tablet
     assert set(TABLET_REGEX_PRESETS) == set(TABLET_REGEX_PRESET_SPECS)
-    for preset_name in TABLET_REGEX_PRESETS:
-        plan = build_waystone_regex_plan(tablet_preset=preset_name)
-        assert plan.tablet_regex.within_client_limit is True
+    for preset_name in REGEX_PRESETS:
+        res = build_poe2_regex(preset=preset_name)
+        assert res.within_client_limit is True
+        assert res.regex, f"Preset {preset_name} emitted empty regex"
 
-    # 2. Unknown presets raise ValueError listing valid presets instead of falling back
     with pytest.raises(ValueError, match="Valid presets:.*expedition_verisium"):
-        build_waystone_regex_plan(tablet_preset="expedition")
-    with pytest.raises(ValueError, match="Valid presets:.*sekhema_starter"):
-        build_waystone_regex_plan(relic_preset="sekhema_safe")
-    with pytest.raises(ValueError, match="Valid presets:.*campaign_caster"):
-        build_waystone_regex_plan(vendor_preset="unknown_vendor_preset")
+        build_poe2_regex(preset="unknown_preset_xyz")
 
-    # 3. Every recommended `poe2 wiki regex` command in farming.py uses valid presets
     checked_cmds = 0
     for spec in _FARMING_LOOPS:
         for cmd in spec.recommended_commands:
@@ -410,18 +394,8 @@ def test_waystone_regex_preset_validation_and_farming_command_presets() -> None:
                 continue
             checked_cmds += 1
             for idx, tok in enumerate(tokens):
-                if tok == "--tablet-preset":
+                if tok == "--preset":
                     p_val = tokens[idx + 1]
-                    assert p_val in TABLET_REGEX_PRESETS, f"{spec.id}: invalid {p_val}"
-                    assert build_waystone_regex_plan(tablet_preset=p_val).tablet_regex.regex
-                elif tok == "--relic-preset":
-                    p_val = tokens[idx + 1]
-                    assert p_val in RELIC_REGEX_PRESETS, f"{spec.id}: invalid {p_val}"
-                    plan = build_waystone_regex_plan(relic_preset=p_val)
-                    assert plan.relic_regex is not None and plan.relic_regex.regex
-                elif tok == "--vendor-preset":
-                    p_val = tokens[idx + 1]
-                    assert p_val in VENDOR_REGEX_PRESETS, f"{spec.id}: invalid {p_val}"
-                    plan = build_waystone_regex_plan(vendor_preset=p_val)
-                    assert plan.vendor_regex is not None and plan.vendor_regex.regex
+                    assert p_val in REGEX_PRESETS, f"{spec.id}: invalid preset {p_val}"
+                    assert build_poe2_regex(preset=p_val).regex
     assert checked_cmds >= 4

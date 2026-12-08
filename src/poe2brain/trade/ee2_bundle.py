@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -45,15 +44,20 @@ STAT_KEEP_KEYS = (
 
 
 def _git_head_sha(repo_dir: Path) -> str:
+    import subprocess
+
+    from poe2brain._subprocess import windows_no_window_kwargs
+
     try:
         res = subprocess.run(
             ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
             check=True,
             capture_output=True,
             text=True,
+            **windows_no_window_kwargs(),
         )
         return res.stdout.strip()
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return "unknown"
 
 
@@ -311,3 +315,10 @@ def get_default_bundle(data_dir: Path = DEFAULT_EE2_DATA_DIR) -> EE2Bundle:
     if _DEFAULT_BUNDLE is None or _DEFAULT_BUNDLE.data_dir != data_dir:
         _DEFAULT_BUNDLE = EE2Bundle.load(data_dir=data_dir)
     return _DEFAULT_BUNDLE
+
+
+def get_default_parse_index(data_dir: Path = DEFAULT_EE2_DATA_DIR) -> Any:
+    """Return the cached SQLite-backed EE2 lookup index for fast item parsing."""
+    from poe2brain.cli._fast_trade import get_ee2_parse_index
+
+    return get_ee2_parse_index(data_dir=str(data_dir))

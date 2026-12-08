@@ -1,255 +1,265 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Clean-room PoE2 0.5.5 Passive Tree Wheel Ranking, Leaf Pruning & Weapon Set Audit."""
+"""Clean-room PoE2 Passive Tree Wheel Ranking, Leaf Pruning & Weapon Set Audit."""
 
 from __future__ import annotations
 
 import json
+import re
 from collections import deque
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
 
-from poe2brain.config import POE2_PATCH, get_pob2_paths
+from poe2brain.config import POE2_PATCH
+from poe2brain.knowledge.db import GamedataDB
+from poe2brain.knowledge.tree import PassiveTree, try_load_passive_tree
 from poe2brain.models.builds import GoldRespecEstimate, SkillWeaponSetBinding
 from poe2brain.models.common import Poe2Model
+from poe2brain.pob.bridge import Pob2Bridge, Pob2BridgeError
 from poe2brain.pob.optimizer import PassiveNodeUpgrade
 from poe2brain.pob.stats import _to_build_stats
-from poe2brain.pob.upgrades import estimate_poe2_gold_respec
 
 if TYPE_CHECKING:
     from poe2brain.pob.service import BuildService
 
 MAX_WEAPON_SET_POINTS: int = 24
-TreeToolMode = Literal["rank-wheels", "prune", "weapon-set"]
-
-_CURSE_MARK_HINTS: tuple[str, ...] = (
-    "conductivity",
-    "flammability",
-    "hypothermia",
-    "despair",
-    "vulnerability",
-    "temporal chains",
-    "enfeeble",
-    "elemental weakness",
-    "blasphemy",
-    "sniper's mark",
-    "voltaic mark",
-    "freezing mark",
-    "bloodhound's mark",
-    "mark",
-    "curse",
+_WEAPON_SET_BONUS_RE = re.compile(
+    r"(\d+)\s+passive\s+skill\s+points?\s+become\s+weapon\s+set\s+skill\s+points?",
+    re.IGNORECASE,
 )
+TreeToolMode = Literal["rank-wheels", "prune", "weapon-set", "steiner"]
+SkillRole = Literal[
+    "curse_mark",
+    "mobility",
+    "utility_setup",
+    "boss_burst",
+    "persistent",
+    "primary_clear",
+]
 
-_UTILITY_SETUP_HINTS: tuple[str, ...] = (
-    "frost bomb",
-    "orb of storms",
-    "solar orb",
-    "eye of winter",
-    "sigil of power",
-    "mana tempest",
-    "flame wall",
-    "frost wall",
-    "pain offering",
-    "soul offering",
-    "unearth",
-    "contagion",
-    "voltaic grenade",
-    "oil grenade",
-    "gas arrow",
-    "ball lightning",
-    "infernal cry",
-    "seismic cry",
-    "warcry",
-    "totem",
-    "offering",
+# GGG PoE2 SkillType taxonomy buckets read from SQLite `skill_mechanics.skill_types_json`
+_CURSE_MARK_SKILL_TYPES: frozenset[str] = frozenset({"AppliesCurse", "Mark", "IsBlasphemy"})
+_MOBILITY_SKILL_TYPES: frozenset[str] = frozenset(
+    {"Travel", "DodgeReplacement", "Movement", "Jumping"}
 )
-
-_BOSS_BURST_HINTS: tuple[str, ...] = (
-    "comet",
-    "hammer of the gods",
-    "snipe",
-    "plasma blast",
-    "supercharged slam",
-    "sunder",
-    "tempest bell",
-    "perfect strike",
-    "shockburst",
-    "voltaic lance",
-    "barrage",
-    "lightning conduit",
-    "detonate dead",
+_PERSISTENT_SKILL_TYPES: frozenset[str] = frozenset(
+    {
+        "Persistent",
+        "HasReservation",
+        "OngoingSkill",
+        "Aura",
+        "Herald",
+        "Meta",
+        "Banner",
+        "ReserveInAllSets",
+    }
 )
-
-_MOBILITY_HINTS: tuple[str, ...] = (
-    "blink",
-    "shield charge",
-    "leap slam",
-    "pounce",
-    "shattering palm",
-    "flicker strike",
-    "whirling slash",
+_UTILITY_SKILL_TYPES: frozenset[str] = frozenset(
+    {
+        "Warcry",
+        "Offering",
+        "SummonsTotem",
+        "Orb",
+        "Wall",
+        "Grenade",
+        "EmpowersOtherSkill",
+        "ModifiesNextSkill",
+        "GeneratesInfusion",
+        "GeneratesRemnants",
+        "CreatesGroundEffect",
+        "CreatesGroundRune",
+        "Hazard",
+    }
 )
-
-_PERSISTENT_BUFF_HINTS: tuple[str, ...] = (
-    "herald",
-    "archmage",
-    "grim feast",
-    "ghost dance",
-    "wind dancer",
-    "arctic armour",
-    "cast on",
-    "combat frenzy",
-    "lingering illusion",
-    "charge infusion",
-    "withering presence",
-    "scavenged plating",
-    "overwhelming presence",
-    "time of need",
-    "berserk",
-    "raging spirits",
-    "skeletal ",
-    "spectre",
+_BOSS_BURST_SKILL_TYPES: frozenset[str] = frozenset(
+    {
+        "HasUsageCondition",
+        "ComboStacking",
+        "PerfectTiming",
+        "Detonator",
+        "ConsumesFullyBrokenArmour",
+    }
 )
+# Minimal fallback ONLY for legacy/removed skills absent from SQLite `skill_mechanics`
+_LEGACY_CURSE_NAMES: frozenset[str] = frozenset({"conductivity", "flammability", "hypothermia"})
 
 
-@dataclass(frozen=True, slots=True)
-class _TreeNodeInfo:
-    node_id: int
-    name: str
-    group: int | None
-    node_type: str
-    is_notable: bool
-    is_keystone: bool
-    is_jewel_socket: bool
-    is_class_start: bool
-    is_ascendancy: bool
-    ascendancy_name: str | None
-    stats: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class PassiveTreeGraph:
-    """In-memory undirected passive tree graph parsed from PoB2 `TreeData/0_5/tree.json`."""
-
-    source_path: Path
-    nodes: Mapping[int, _TreeNodeInfo]
-    adjacency: Mapping[int, frozenset[int]]
-    group_notables: Mapping[int, tuple[str, ...]]
-
-
-_TREE_GRAPH_CACHE: dict[tuple[Path, int, int], PassiveTreeGraph] = {}
-
-
-def _default_tree_json_path() -> Path:
-    return get_pob2_paths().src_dir / "TreeData" / "0_5" / "tree.json"
-
-
-def load_passive_tree_graph(tree_path: Path | str | None = None) -> PassiveTreeGraph | None:
-    """Load and mtime-cache PoB2 `0_5/tree.json` as an undirected graph; `None` if absent."""
-    target = (Path(tree_path) if tree_path is not None else _default_tree_json_path()).expanduser()
+@cache
+def _load_skill_role_metadata(
+    resolved_db_path: str | None,
+) -> tuple[dict[str, dict[str, Any]], dict[str, tuple[frozenset[str], frozenset[str]]]]:
+    """Cache player-preferred `skill_mechanics` and live `gems` metadata from SQLite."""
+    sm_by_name: dict[str, tuple[int, dict[str, Any]]] = {}
+    gem_by_name: dict[str, tuple[set[str], set[str]]] = {}
     try:
-        resolved = target.resolve()
-        st = resolved.stat()
-    except OSError:
-        return None
-
-    ck = (resolved, st.st_mtime_ns, st.st_size)
-    if ck in _TREE_GRAPH_CACHE:
-        return _TREE_GRAPH_CACHE[ck]
-
-    try:
-        raw = json.loads(resolved.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-
-    raw_nodes = raw.get("nodes")
-    if not isinstance(raw_nodes, Mapping):
-        return None
-
-    nodes: dict[int, _TreeNodeInfo] = {}
-    adj_mut: dict[int, set[int]] = {}
-    grp_notables_mut: dict[int, list[str]] = {}
-
-    for raw_k, raw_v in raw_nodes.items():
-        if not isinstance(raw_v, Mapping):
-            continue
-        try:
-            nid = int(raw_v.get("skill") if raw_v.get("skill") is not None else raw_k)
-        except (TypeError, ValueError):
-            continue
-
-        is_notable = bool(raw_v.get("isNotable"))
-        is_keystone = bool(raw_v.get("isKeystone"))
-        is_socket = bool(raw_v.get("isJewelSocket"))
-        is_class_start = bool(
-            raw_v.get("classesStart")
-            or raw_v.get("classStartIndex") is not None
-            or raw_v.get("isClassStart")
-        )
-        asc_name_raw = raw_v.get("ascendancyName")
-        asc_name = str(asc_name_raw).strip() if asc_name_raw else None
-        is_asc = bool(asc_name or raw_v.get("isAscendancyStart"))
-        grp_raw = raw_v.get("group")
-        grp_id = int(grp_raw) if isinstance(grp_raw, int) else None
-
-        if is_class_start:
-            ntype = "ClassStart"
-        elif raw_v.get("isAscendancyStart"):
-            ntype = "AscendClassStart"
-        elif is_keystone:
-            ntype = "Keystone"
-        elif is_notable:
-            ntype = "Notable"
-        elif is_socket:
-            ntype = "Socket"
-        else:
-            ntype = "Normal"
-
-        name = str(raw_v.get("name") or "").strip()
-        stats_tuple = tuple(str(s) for s in (raw_v.get("stats") or ()) if s)
-        nodes[nid] = _TreeNodeInfo(
-            node_id=nid,
-            name=name,
-            group=grp_id,
-            node_type=ntype,
-            is_notable=is_notable,
-            is_keystone=is_keystone,
-            is_jewel_socket=is_socket,
-            is_class_start=is_class_start,
-            is_ascendancy=is_asc,
-            ascendancy_name=asc_name,
-            stats=stats_tuple,
-        )
-        adj_mut.setdefault(nid, set())
-        if is_notable and not is_asc and grp_id is not None and name:
-            grp_notables_mut.setdefault(grp_id, []).append(name)
-
-        # Symmetrize connections (PoE2 0_5/tree.json stores one-sided `connections` edges!)
-        for conn_key in ("connections", "out", "in"):
-            for entry in raw_v.get(conn_key) or ():
-                try:
-                    cid = int(entry["id"]) if isinstance(entry, Mapping) else int(entry)
-                except (KeyError, TypeError, ValueError):
+        with GamedataDB(db_path=resolved_db_path, auto_sync=False) as db:
+            for row in db.query_all(
+                "SELECT skill_id, name, cast_time, cooldown, spirit_res_l1, spirit_res_l20, "
+                "skill_types_json, stat_sets_json FROM skill_mechanics"
+            ):
+                key = str(row["name"] or "").strip().lower()
+                if not key:
                     continue
-                if cid == nid:
+                sid = str(row["skill_id"] or "")
+                # Prefer canonical Player skills over monster/minion variants sharing a name
+                priority = (
+                    0
+                    if sid.endswith("Player")
+                    else (2 if any(w in sid for w in ("Monster", "Minion", "Boss")) else 1)
+                )
+                prev = sm_by_name.get(key)
+                if prev is not None and prev[0] <= priority:
                     continue
-                adj_mut.setdefault(nid, set()).add(cid)
-                adj_mut.setdefault(cid, set()).add(nid)
+                raw_types = json.loads(str(row["skill_types_json"] or "[]"))
+                raw_sets = json.loads(str(row["stat_sets_json"] or "[]"))
+                stat_keys = frozenset(
+                    str(st)
+                    for s in raw_sets
+                    if isinstance(s, Mapping)
+                    for st in (s.get("stats") or ())
+                )
+                sm_by_name[key] = (
+                    priority,
+                    {
+                        "cast_time": (
+                            float(row["cast_time"]) if row["cast_time"] is not None else 0.0
+                        ),
+                        "cooldown": float(row["cooldown"]) if row["cooldown"] is not None else None,
+                        "has_spirit": (row["spirit_res_l1"] or 0) > 0
+                        or (row["spirit_res_l20"] or 0) > 0,
+                        "types": frozenset(str(t) for t in raw_types),
+                        "stats": stat_keys,
+                    },
+                )
+            for row in db.query_all(
+                "SELECT name, gem_kind, tags_json FROM gems WHERE is_live_poe2 = 1"
+            ):
+                key = str(row["name"] or "").strip().lower()
+                if not key:
+                    continue
+                kinds, tags = gem_by_name.setdefault(key, (set(), set()))
+                if row["gem_kind"]:
+                    kinds.add(str(row["gem_kind"]).lower())
+                for t in json.loads(str(row["tags_json"] or "[]")):
+                    tags.add(str(t).lower())
+    except (FileNotFoundError, OSError, ValueError):
+        return {}, {}
 
-    graph = PassiveTreeGraph(
-        source_path=resolved,
-        nodes=nodes,
-        adjacency={nid: frozenset(nbrs) for nid, nbrs in adj_mut.items()},
-        group_notables={
-            gid: tuple(dict.fromkeys(names)) for gid, names in grp_notables_mut.items()
-        },
+    return (
+        {k: meta for k, (_prio, meta) in sm_by_name.items()},
+        {k: (frozenset(kinds), frozenset(tags)) for k, (kinds, tags) in gem_by_name.items()},
     )
-    _TREE_GRAPH_CACHE[ck] = graph
-    return graph
+
+
+def classify_skill_role(
+    skill_name: str,
+    *,
+    db_path: Path | str | None = None,
+) -> SkillRole:
+    """Classify a PoE2 skill's tactical weapon-set role using SQLite `skill_mechanics` metadata."""
+    low = skill_name.strip().lower()
+    if not low:
+        return "primary_clear"
+    resolved = str(Path(db_path).expanduser().resolve()) if db_path is not None else None
+    sm_map, gem_map = _load_skill_role_metadata(resolved)
+    sm = sm_map.get(low)
+    gkinds, gtags = gem_map.get(low, (frozenset(), frozenset()))
+
+    if sm is not None:
+        types: frozenset[str] = sm["types"]
+        stats: frozenset[str] = sm["stats"]
+        if types & _CURSE_MARK_SKILL_TYPES:
+            return "curse_mark"
+        if types & _MOBILITY_SKILL_TYPES:
+            return "mobility"
+        if (types & _PERSISTENT_SKILL_TYPES) or sm["has_spirit"]:
+            return "persistent"
+        if (
+            (types & _UTILITY_SKILL_TYPES)
+            or (
+                "Damage" not in types
+                and "Attack" not in types
+                and bool({"Buff", "Duration", "GainsStages", "DegenOnlySpellDamage"} & types)
+            )
+            or ("DegenOnlySpellDamage" in types and "Damage" not in types)
+        ):
+            return "utility_setup"
+        if (
+            (types & _BOSS_BURST_SKILL_TYPES)
+            or ("Channel" in types and ("Attack" in types or "Damage" in types))
+            or (
+                sm["cooldown"] is not None
+                and sm["cooldown"] >= 4.0
+                and ("Damage" in types or "Attack" in types)
+            )
+            or (
+                "base_skill_show_average_damage_instead_of_dps" in stats
+                and sm["cast_time"] >= 1.0
+            )
+        ):
+            return "boss_burst"
+        return "primary_clear"
+
+    # Secondary metadata from `gems` table when `skill_mechanics` has no matching row
+    if gtags & {"curse", "mark"}:
+        return "curse_mark"
+    if gtags & {"travel", "movement"}:
+        return "mobility"
+    if (gkinds & {"spirit", "meta"}) or (
+        gtags & {"persistent", "aura", "herald", "meta", "banner"}
+    ):
+        return "persistent"
+    if gtags & {"warcry", "offering", "totem", "orb", "wall", "grenade", "hazard"}:
+        return "utility_setup"
+
+    # Minimal fallback ONLY when a skill has neither `skill_mechanics` nor `gems` tags
+    if low in _LEGACY_CURSE_NAMES or "curse" in low or "mark" in low:
+        return "curse_mark"
+    if "warcry" in low or "totem" in low or "offering" in low:
+        return "utility_setup"
+    if "herald" in low or low.startswith(("cast on ", "skeletal ")):
+        return "persistent"
+    return "primary_clear"
+
+
+def classify_skill_roles(
+    skill_names: Sequence[str],
+    *,
+    main_skill: str | None = None,
+    db_path: Path | str | None = None,
+) -> dict[str, list[str]]:
+    """Group PoE2 active skills into weapon-set roles backed by SQLite `skill_mechanics`."""
+    roles: dict[str, list[str]] = {
+        "curse_mark": [],
+        "utility_setup": [],
+        "boss_burst": [],
+        "mobility": [],
+        "persistent": [],
+        "primary_clear": [],
+    }
+    for nm in dict.fromkeys(s for s in skill_names if s):
+        role = classify_skill_role(nm, db_path=db_path)
+        roles[role].append(nm)
+
+    if (
+        main_skill
+        and main_skill not in roles["primary_clear"]
+        and main_skill not in roles["boss_burst"]
+    ):
+        roles["primary_clear"].insert(0, main_skill)
+    return roles
+
+
+PassiveTreeGraph = PassiveTree
+
+
+def load_passive_tree_graph(tree_path: Path | str | None = None) -> PassiveTree | None:
+    """Load and mtime-cache the latest PoB2 `PassiveTree` undirected graph; `None` if absent."""
+    return try_load_passive_tree(tree_path)
 
 
 class PassiveWheelCandidate(Poe2Model):
@@ -366,6 +376,44 @@ class WeaponSetTreeReport(Poe2Model):
     ws2_skills: list[str] = Field(default_factory=list)
     shared_skills: list[str] = Field(default_factory=list)
     recommendations: list[WeaponSetSplitRecommendation] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class SteinerNodeStep(Poe2Model):
+    step: int
+    node_id: int
+    name: str
+    node_type: str = "Normal"
+    is_target: bool = False
+    stats: list[str] = Field(default_factory=list)
+
+
+class SteinerTreeReport(Poe2Model):
+    patch: str = POE2_PATCH
+    slot: str = "main"
+    mode: Literal["steiner"] = "steiner"
+    stat: str = "FullDPS"
+    character_level: int = 1
+    targets_requested: list[str] = Field(default_factory=list)
+    resolved_target_ids: list[int] = Field(default_factory=list)
+    resolved_target_names: list[str] = Field(default_factory=list)
+    already_allocated_targets: list[str] = Field(default_factory=list)
+    unreachable_targets: list[str] = Field(default_factory=list)
+    feasible: bool = True
+    total_points_needed: int = 0
+    naive_sum_points: int = 0
+    shared_travel_points_saved: int = 0
+    added_node_ids: list[int] = Field(default_factory=list)
+    added_nodes: list[SteinerNodeStep] = Field(default_factory=list)
+    dps_delta: float = 0.0
+    dps_pct: float = 0.0
+    ehp_delta: float = 0.0
+    ehp_pct: float = 0.0
+    stat_delta: float = 0.0
+    stat_pct: float = 0.0
+    dps_gain_per_point: float = 0.0
+    ehp_gain_per_point: float = 0.0
+    respec_gold_if_swapped: int = 0
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -517,6 +565,8 @@ def rank_passive_wheels(
     tree_path: Path | str | None = None,
 ) -> PassiveWheelReport:
     """Group top unallocated notables into passive wheels and evaluate exact joint allocation."""
+    from poe2brain.pob.upgrades import estimate_poe2_gold_respec
+
     eff_top_n = max(1, int(top_n))
     stats = service.get_stats(slot=slot)
     gold_per_pt = estimate_poe2_gold_respec(stats.level).gold_per_passive_point
@@ -533,7 +583,7 @@ def rank_passive_wheels(
     warnings: list[str] = []
     if tree_graph is None:
         warnings.append(
-            "PoB2 TreeData/0_5/tree.json unavailable locally — grouped notables using nearest "
+            "PoB2 TreeData unavailable locally — grouped notables using nearest "
             "shared path prefix fallback."
         )
 
@@ -639,66 +689,6 @@ def rank_passive_wheels(
     )
 
 
-def _find_safe_removable_nodes_from_graph(
-    main_alloc: set[int],
-    class_start_ids: set[int],
-    adjacency: Mapping[int, frozenset[int]],
-) -> tuple[list[tuple[int, bool, int]], int]:
-    """Return `(safe_nodes[(nid, is_leaf, degree)], articulation_count)` on `G[main_alloc]`."""
-    induced: dict[int, set[int]] = {
-        u: {v for v in adjacency.get(u, ()) if v in main_alloc and v != u} for u in main_alloc
-    }
-
-    # Partition into connected components
-    comp_id_by_node: dict[int, int] = {}
-    components: list[set[int]] = []
-    for u in sorted(main_alloc):
-        if u in comp_id_by_node:
-            continue
-        cid = len(components)
-        comp: set[int] = set()
-        q: deque[int] = deque([u])
-        comp_id_by_node[u] = cid
-        while q:
-            cur = q.popleft()
-            comp.add(cur)
-            for nbr in induced[cur]:
-                if nbr not in comp_id_by_node:
-                    comp_id_by_node[nbr] = cid
-                    q.append(nbr)
-        components.append(comp)
-
-    safe: list[tuple[int, bool, int]] = []
-    articulation_count = 0
-
-    for nid in sorted(main_alloc):
-        if nid in class_start_ids:
-            continue
-        comp = components[comp_id_by_node[nid]]
-        deg = len(induced[nid])
-        if len(comp) <= 1 or deg <= 1:
-            safe.append((nid, True, deg))
-            continue
-
-        # Exact articulation-point check: removing `nid` must leave `comp - {nid}` connected
-        start_v = next(v for v in comp if v != nid)
-        visited: set[int] = {start_v}
-        q = deque([start_v])
-        while q:
-            cur = q.popleft()
-            for nbr in induced[cur]:
-                if nbr != nid and nbr not in visited:
-                    visited.add(nbr)
-                    q.append(nbr)
-
-        if len(visited) == len(comp) - 1:
-            safe.append((nid, False, deg))
-        else:
-            articulation_count += 1
-
-    return safe, articulation_count
-
-
 def prune_passive_nodes(
     service: BuildService,
     slot: str = "main",
@@ -709,7 +699,7 @@ def prune_passive_nodes(
     tree_path: Path | str | None = None,
 ) -> PassivePruneReport:
     """Find safe removable passive nodes (never articulation points/class start/ascendancy)
-    and rank lowest DPS/EHP loss first with exact PoE2 0.5.5 Gold refund costs.
+    and rank lowest DPS/EHP loss first with exact PoE2 Gold refund costs.
     """
     eff_top_n = max(1, int(top_n))
     eff_max_evals = max(1, int(max_evals))
@@ -727,7 +717,6 @@ def prune_passive_nodes(
     )
     tree_graph = load_passive_tree_graph(tree_path)
 
-    # Index node metadata from both PoB summary and tree.json
     meta_by_id: dict[int, dict[str, Any]] = {}
     ascendancy_ids: set[int] = set()
     class_start_ids: set[int] = set()
@@ -781,13 +770,14 @@ def prune_passive_nodes(
     main_alloc = set(alloc_ids) - ascendancy_ids
     warnings: list[str] = []
 
-    # Check whether tree_graph covers edges among these allocated nodes
     graph_has_edges = False
     if tree_graph is not None and len(main_alloc) >= 2:
         graph_has_edges = any(
             bool(tree_graph.adjacency.get(nid, frozenset()) & main_alloc) for nid in main_alloc
         )
     used_tree_graph = tree_graph is not None and (graph_has_edges or len(main_alloc) <= 1)
+
+    from poe2brain.pob.upgrades import estimate_poe2_gold_respec
 
     gold_one = estimate_poe2_gold_respec(stats.level, refunded_passives=1)
     gold_per_pt = gold_one.gold_per_passive_point
@@ -835,8 +825,8 @@ def prune_passive_nodes(
         )
 
     if used_tree_graph and tree_graph is not None:
-        safe_nodes, excluded_articulation = _find_safe_removable_nodes_from_graph(
-            main_alloc, class_start_ids, tree_graph.adjacency
+        safe_nodes, excluded_articulation = tree_graph.safe_removable_nodes(
+            main_alloc, class_start_ids
         )
         removable_leaf_count = len(safe_nodes)
         # Prioritize strict leaves and small/notable nodes before keystones when capping `max_evals`
@@ -956,37 +946,74 @@ def _classify_skill_roles(
     fallback_active_skills: Sequence[str],
     main_skill: str | None,
 ) -> dict[str, list[str]]:
-    roles: dict[str, list[str]] = {
-        "curse_mark": [],
-        "utility_setup": [],
-        "boss_burst": [],
-        "mobility": [],
-        "persistent": [],
-        "primary_clear": [],
-    }
     names = list(dict.fromkeys([b.skill_name for b in bindings] + list(fallback_active_skills)))
-    for nm in names:
-        low = nm.lower()
-        if any(h in low for h in _CURSE_MARK_HINTS):
-            roles["curse_mark"].append(nm)
-        elif any(h in low for h in _MOBILITY_HINTS):
-            roles["mobility"].append(nm)
-        elif any(h in low for h in _UTILITY_SETUP_HINTS):
-            roles["utility_setup"].append(nm)
-        elif any(h in low for h in _BOSS_BURST_HINTS):
-            roles["boss_burst"].append(nm)
-        elif any(h in low for h in _PERSISTENT_BUFF_HINTS):
-            roles["persistent"].append(nm)
-        else:
-            roles["primary_clear"].append(nm)
+    return classify_skill_roles(names, main_skill=main_skill)
 
-    if (
-        main_skill
-        and main_skill not in roles["primary_clear"]
-        and main_skill not in roles["boss_burst"]
-    ):
-        roles["primary_clear"].insert(0, main_skill)
-    return roles
+
+def _resolve_max_weapon_set_points(
+    service: BuildService,
+    slot: str,
+    summary: Mapping[str, Any],
+    tree_graph: PassiveTree | None,
+) -> int:
+    """Derive dynamic Weapon Set passive point cap from PoB2 or allocated ascendancy nodes."""
+    if isinstance(service.bridge, Pob2Bridge):
+        try:
+            cap_res = service.bridge.call("get_weapon_set_cap", {"slot": slot})
+            if isinstance(cap_res, Mapping):
+                raw_cap = cap_res.get("maxWeaponSetPoints")
+                if isinstance(raw_cap, (int, float)) and int(raw_cap) > 0:
+                    return int(raw_cap)
+        except (Pob2BridgeError, RuntimeError, OSError):
+            pass
+
+    base_cap = MAX_WEAPON_SET_POINTS
+    weapon_swap = summary.get("weaponSwap")
+    if isinstance(weapon_swap, Mapping):
+        raw_base = weapon_swap.get("maxWeaponSets")
+        if isinstance(raw_base, (int, float)) and int(raw_base) > 0:
+            base_cap = int(raw_base)
+
+    stats_raw = summary.get("stats")
+    extra_from_stats = 0
+    if isinstance(stats_raw, Mapping):
+        raw_extra = stats_raw.get("PassivePointsToWeaponSetPoints")
+        if isinstance(raw_extra, (int, float)) and int(raw_extra) > 0:
+            extra_from_stats = int(round(float(raw_extra)))
+
+    if extra_from_stats > 0:
+        return base_cap + extra_from_stats
+
+    # Fallback: scan allocated ascendancy/notable node stats (e.g. Witchhunter `Weapon Master`).
+    extra_from_nodes = 0
+    seen_ids: set[int] = set()
+    tree_blk = summary.get("tree") or {}
+    if isinstance(tree_blk, Mapping):
+        for bucket in ("ascendancyNodes", "notables", "keystones", "nodes"):
+            for entry in tree_blk.get(bucket) or ():
+                if not isinstance(entry, Mapping):
+                    continue
+                nid = entry.get("id")
+                if nid is not None:
+                    seen_ids.add(int(nid))
+                for line in entry.get("stats") or ():
+                    m = _WEAPON_SET_BONUS_RE.search(str(line))
+                    if m:
+                        extra_from_nodes += int(m.group(1))
+        if tree_graph is not None:
+            for raw_nid in tree_blk.get("allocatedNodeIds") or ():
+                nid = int(raw_nid)
+                if nid in seen_ids:
+                    continue
+                node = tree_graph.nodes.get(nid)
+                if node is None:
+                    continue
+                for line in node.stats:
+                    m = _WEAPON_SET_BONUS_RE.search(line)
+                    if m:
+                        extra_from_nodes += int(m.group(1))
+
+    return base_cap + extra_from_nodes
 
 
 def analyze_weapon_set_tree(
@@ -995,10 +1022,15 @@ def analyze_weapon_set_tree(
     *,
     tree_path: Path | str | None = None,
 ) -> WeaponSetTreeReport:
-    """Audit PoE2 0.5.5 Weapon Set 1 vs Weapon Set 2 passive split, skill bindings, and capacity."""
+    """Audit PoE2 Weapon Set 1 vs Weapon Set 2 passive split, skill bindings, and capacity."""
     summary = service.bridge.call(
         "get_build_summary",
-        {"slot": slot, "includeItemRaw": False, "includeWeaponSwap": True},
+        {
+            "slot": slot,
+            "includeItemRaw": False,
+            "includeWeaponSwap": True,
+            "fields": ["PassivePointsToWeaponSetPoints"],
+        },
     )
     stats = _to_build_stats(
         summary.get("stats") or {},
@@ -1012,7 +1044,6 @@ def analyze_weapon_set_tree(
     weapon_swap = summary.get("weaponSwap") or {}
     tree_graph = load_passive_tree_graph(tree_path)
 
-    # Extract explicit WS1 / WS2 node records from `tree`
     ws1_map: dict[int, WeaponSetNodeInfo] = {}
     ws2_map: dict[int, WeaponSetNodeInfo] = {}
 
@@ -1097,17 +1128,17 @@ def analyze_weapon_set_tree(
         except Exception:
             pass
 
+    max_ws_points = _resolve_max_weapon_set_points(service, slot, summary, tree_graph)
     ws1_points_used = max(ws1_reported, len(ws1_map))
     ws2_points_used = max(ws2_reported, len(ws2_map))
-    ws1_unused = max(0, MAX_WEAPON_SET_POINTS - ws1_points_used)
-    ws2_unused = max(0, MAX_WEAPON_SET_POINTS - ws2_points_used)
-    unused_capacity = max(0, MAX_WEAPON_SET_POINTS - max(ws1_points_used, ws2_points_used))
+    ws1_unused = max(0, max_ws_points - ws1_points_used)
+    ws2_unused = max(0, max_ws_points - ws2_points_used)
+    unused_capacity = max(0, max_ws_points - max(ws1_points_used, ws2_points_used))
 
     ws1_skills = [b.skill_name for b in skill_bindings if b.weapon_set == "Set 1"]
     ws2_skills = [b.skill_name for b in skill_bindings if b.weapon_set == "Set 2"]
     shared_skills = [b.skill_name for b in skill_bindings if b.weapon_set == "Both"]
 
-    # Check alternate-set safety traps if `weaponSwap.alternateStats` is available
     alt_raw = weapon_swap.get("alternateStats")
     if isinstance(alt_raw, Mapping) and alt_raw:
         alt_stats = _to_build_stats(
@@ -1138,8 +1169,9 @@ def analyze_weapon_set_tree(
 
     if unused_capacity > 0:
         warnings.append(
-            f"{unused_capacity}/{MAX_WEAPON_SET_POINTS} Weapon Set Passive Points are unused "
-            "(PoE2 0.5.5 grants 24 independent WS1/WS2 passive points with 0ms instant swaps)."
+            f"{unused_capacity}/{max_ws_points} Weapon Set Passive Points are unused "
+            f"(this build supports up to {max_ws_points} independent WS1/WS2 passive points "
+            "with 0ms instant swaps)."
         )
     if ws1_points_used != ws2_points_used and (ws1_points_used > 0 or ws2_points_used > 0):
         low_set = "Set 2" if ws2_points_used < ws1_points_used else "Set 1"
@@ -1158,7 +1190,6 @@ def analyze_weapon_set_tree(
             "debuff/boss/mobility skills to Set 2 so PoE2 auto-swaps on cast."
         )
 
-    # Concrete split recommendations grounded in the build's actual skills
     roles = _classify_skill_roles(skill_bindings, stats.active_skills, stats.main_skill)
     recommendations: list[WeaponSetSplitRecommendation] = []
 
@@ -1213,8 +1244,8 @@ def analyze_weapon_set_tree(
                 ],
                 rationale=(
                     f"Bind setup/debuff skill(s) ({', '.join(roles['utility_setup'][:3])}) to "
-                    "Weapon Set 2 to scale Exposure, Shock Magnitude, or Duration with up to 24 "
-                    "dedicated points without diluting Set 1 main-skill DPS nodes."
+                    f"Weapon Set 2 to scale Exposure, Shock Magnitude, or Duration with up to "
+                    f"{max_ws_points} dedicated points without diluting Set 1 main-skill DPS nodes."
                 ),
             )
         )
@@ -1264,7 +1295,7 @@ def analyze_weapon_set_tree(
         active_weapon_set=int(weapon_swap.get("activeSet") or stats.weapon_set or 1),
         ws1_points_used=ws1_points_used,
         ws2_points_used=ws2_points_used,
-        max_weapon_set_points=MAX_WEAPON_SET_POINTS,
+        max_weapon_set_points=max_ws_points,
         unused_weapon_set_capacity=unused_capacity,
         ws1_unused_points=ws1_unused,
         ws2_unused_points=ws2_unused,
@@ -1281,6 +1312,407 @@ def analyze_weapon_set_tree(
     )
 
 
+def _parse_steiner_target_tokens(targets: Sequence[str | int] | str | None) -> list[str]:
+    if targets is None:
+        return []
+    raw_list: list[str] = (
+        [targets] if isinstance(targets, str) else [str(item) for item in targets]
+    )
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for entry in raw_list:
+        for part in re.split(r"[,;\n]+", entry):
+            cleaned = part.strip()
+            if not cleaned:
+                continue
+            key = cleaned.lower()
+            if key not in seen:
+                seen.add(key)
+                tokens.append(cleaned)
+    return tokens
+
+
+def _bfs_shortest_paths(
+    sources: set[int],
+    allowed: set[int],
+    adjacency: Mapping[int, frozenset[int]],
+) -> tuple[dict[int, int], dict[int, int | None]]:
+    dist: dict[int, int] = {}
+    parent: dict[int, int | None] = {}
+    q: deque[int] = deque()
+    for src in sorted(sources):
+        if src in allowed:
+            dist[src] = 0
+            parent[src] = None
+            q.append(src)
+    while q:
+        u = q.popleft()
+        du = dist[u]
+        for v in sorted(adjacency.get(u, ())):
+            if v in allowed and v not in dist:
+                dist[v] = du + 1
+                parent[v] = u
+                q.append(v)
+    return dist, parent
+
+
+def _reconstruct_bfs_path(target: int, parent: Mapping[int, int | None]) -> list[int]:
+    chain: list[int] = []
+    cur: int | None = target
+    while cur is not None:
+        chain.append(cur)
+        cur = parent.get(cur)
+    chain.reverse()
+    return chain
+
+
+def _prune_redundant_steiner_nodes(
+    added: set[int],
+    alloc_set: set[int],
+    required_targets: set[int],
+    adjacency: Mapping[int, frozenset[int]],
+) -> set[int]:
+    """Iteratively remove non-target added nodes whose removal preserves target reachability."""
+    kept = set(added)
+    changed = True
+    while changed:
+        changed = False
+        for candidate in sorted(kept - required_targets):
+            trial_allowed = alloc_set | (kept - {candidate})
+            seen: set[int] = set(alloc_set)
+            q: deque[int] = deque(sorted(alloc_set))
+            while q:
+                u = q.popleft()
+                for v in adjacency.get(u, ()):
+                    if v in trial_allowed and v not in seen:
+                        seen.add(v)
+                        q.append(v)
+            if required_targets.issubset(seen):
+                kept.remove(candidate)
+                changed = True
+    return kept
+
+
+def _solve_steiner_subgraph(
+    alloc_set: set[int],
+    targets: list[int],
+    allowed: set[int],
+    adjacency: Mapping[int, frozenset[int]],
+    dist_root: Mapping[int, int],
+    parent_root: Mapping[int, int | None],
+) -> set[int]:
+    """Compute a minimum-point connected Steiner node set spanning `alloc_set` and `targets`.
+
+    Combines Kou-Markowsky-Berman (KMB) metric-closure MST expansion with iterative
+    nearest-terminal shortest-path growth, then prunes any redundant non-target nodes.
+    """
+    required = set(targets)
+    if not required:
+        return set()
+
+    # 1. Precompute single-source BFS from each unallocated target
+    bfs_by_t: dict[int, tuple[dict[int, int], dict[int, int | None]]] = {}
+    for t in targets:
+        bfs_by_t[t] = _bfs_shortest_paths({t}, allowed, adjacency)
+
+    # 2. KMB metric-closure MST over terminals T = {-1 (alloc_set super-root)} U targets
+    root_id = -1
+    terminals = [root_id, *targets]
+    edges: list[tuple[int, int, int]] = []
+    for t in targets:
+        edges.append((dist_root[t], root_id, t))
+    for i, u in enumerate(targets):
+        du_map = bfs_by_t[u][0]
+        for v in targets[i + 1 :]:
+            if v in du_map:
+                edges.append((du_map[v], u, v))
+    edges.sort(key=lambda e: (e[0], e[1], e[2]))
+
+    uf_parent: dict[int, int] = {t: t for t in terminals}
+
+    def _find(x: int) -> int:
+        while uf_parent[x] != x:
+            uf_parent[x] = uf_parent[uf_parent[x]]
+            x = uf_parent[x]
+        return x
+
+    kmb_nodes: set[int] = set()
+    for _w, u, v in edges:
+        ru, rv = _find(u), _find(v)
+        if ru == rv:
+            continue
+        uf_parent[rv] = ru
+        if u == root_id:
+            path = _reconstruct_bfs_path(v, parent_root)
+        elif v == root_id:
+            path = _reconstruct_bfs_path(u, parent_root)
+        else:
+            path = _reconstruct_bfs_path(v, bfs_by_t[u][1])
+        kmb_nodes.update(nid for nid in path if nid not in alloc_set)
+
+    best_added = _prune_redundant_steiner_nodes(kmb_nodes, alloc_set, required, adjacency)
+
+    # 3. Iterative shortest-path Steiner growth (connect nearest remaining target to grown tree)
+    def _iterative_grow(first_target: int | None) -> set[int]:
+        grown = set(alloc_set)
+        remaining = set(required)
+        if first_target is not None and first_target in remaining:
+            for nid in _reconstruct_bfs_path(first_target, parent_root):
+                grown.add(nid)
+            remaining.remove(first_target)
+        while remaining:
+            d_cur, p_cur = _bfs_shortest_paths(grown, allowed, adjacency)
+            nxt = min(remaining, key=lambda tid: (d_cur.get(tid, 10**9), tid))
+            if nxt not in d_cur:
+                break
+            for nid in _reconstruct_bfs_path(nxt, p_cur):
+                grown.add(nid)
+            remaining.remove(nxt)
+        raw_added = grown - alloc_set
+        return _prune_redundant_steiner_nodes(raw_added, alloc_set, required, adjacency)
+
+    seed_choices: list[int | None] = [None]
+    if len(targets) <= 6:
+        seed_choices.extend(targets)
+    for seed in seed_choices:
+        cand = _iterative_grow(seed)
+        if required.issubset(cand) and len(cand) < len(best_added):
+            best_added = cand
+
+    return best_added
+
+
+def solve_steiner_tree(
+    service: BuildService,
+    targets: Sequence[str | int] | str,
+    *,
+    slot: str = "main",
+    stat: str = "FullDPS",
+    tree_path: Path | str | None = None,
+) -> SteinerTreeReport:
+    """Connect multiple target passive nodes to the current tree using minimum passive points."""
+    tokens = _parse_steiner_target_tokens(targets)
+    if not tokens:
+        raise ValueError(
+            "Pass at least one target node name or ID via --targets "
+            "(e.g. --targets 'Stand and Deliver,Tenfold Attacks')."
+        )
+
+    tree_graph = load_passive_tree_graph(tree_path)
+    if tree_graph is None:
+        raise ValueError(
+            "PoB2 Passive TreeData is unavailable locally; run 'poe2 bootstrap pob2' first."
+        )
+
+    summary = service.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": False})
+    stats = _to_build_stats(
+        summary.get("stats") or {},
+        character=summary.get("character"),
+        skills=summary.get("skills"),
+        tree=summary.get("tree"),
+    )
+    tree_blk = summary.get("tree") or {}
+    raw_alloc = {
+        int(nid) for nid in (tree_blk.get("allocatedNodeIds") or ()) if int(nid) < 65536
+    }
+
+    ascendancy_ids = {
+        nid
+        for nid in raw_alloc
+        if (node := tree_graph.nodes.get(nid)) is not None and node.is_ascendancy
+    }
+    alloc_set = raw_alloc - ascendancy_ids
+
+    # Build traversable main passive tree vertex set
+    allowed: set[int] = set(alloc_set)
+    for nid, node in tree_graph.nodes.items():
+        if nid in alloc_set:
+            continue
+        if (
+            node.is_ascendancy
+            or node.is_only_image
+            or node.is_mastery
+            or node.is_multiple_choice_option
+            or node.is_class_start
+        ):
+            continue
+        allowed.add(nid)
+
+    dist_root, parent_root = _bfs_shortest_paths(alloc_set, allowed, tree_graph.adjacency)
+
+    # Index non-ascendancy nodes by lowercase name for fast resolution
+    nodes_by_lower_name: dict[str, list[int]] = {}
+    for nid in allowed:
+        node = tree_graph.nodes.get(nid)
+        if node is not None and node.name:
+            nodes_by_lower_name.setdefault(node.name.strip().lower(), []).append(nid)
+
+    def _target_sort_key(nid: int) -> tuple[int, int, int, int]:
+        node = tree_graph.nodes[nid]
+        is_special = 0 if (node.is_notable or node.is_keystone or node.is_jewel_socket) else 1
+        already = 0 if nid in alloc_set else 1
+        return (is_special, dist_root.get(nid, 10**9), already, nid)
+
+    resolved_ids: list[int] = []
+    resolved_names: list[str] = []
+    unresolved: list[str] = []
+
+    for tok in tokens:
+        matched_nid: int | None = None
+        if tok.isdigit():
+            cand_id = int(tok)
+            node = tree_graph.nodes.get(cand_id)
+            if node is not None and cand_id in allowed:
+                matched_nid = cand_id
+        else:
+            low = tok.lower()
+            exact = nodes_by_lower_name.get(low)
+            if exact:
+                matched_nid = min(exact, key=_target_sort_key)
+            else:
+                sub_matches = [
+                    nid
+                    for lname, nids in nodes_by_lower_name.items()
+                    if low in lname
+                    for nid in nids
+                ]
+                if sub_matches:
+                    matched_nid = min(
+                        sub_matches,
+                        key=lambda nid: (
+                            0
+                            if (
+                                tree_graph.nodes[nid].is_notable
+                                or tree_graph.nodes[nid].is_keystone
+                            )
+                            else 1,
+                            len(tree_graph.nodes[nid].name),
+                            dist_root.get(nid, 10**9),
+                            nid,
+                        ),
+                    )
+
+        if matched_nid is None:
+            unresolved.append(tok)
+            continue
+        if matched_nid not in resolved_ids:
+            resolved_ids.append(matched_nid)
+            node = tree_graph.nodes[matched_nid]
+            resolved_names.append(node.name or f"Node {matched_nid}")
+
+    if unresolved:
+        raise ValueError(
+            f"Could not resolve passive tree target(s): {', '.join(unresolved)} "
+            "(pass valid main-tree notable/keystone/socket names or node IDs)."
+        )
+
+    already_alloc_names: list[str] = []
+    unalloc_targets: list[int] = []
+    unreachable_names: list[str] = []
+    for nid, nm in zip(resolved_ids, resolved_names, strict=True):
+        if nid in alloc_set:
+            already_alloc_names.append(nm)
+        elif nid not in dist_root:
+            unreachable_names.append(nm)
+        else:
+            unalloc_targets.append(nid)
+
+    warnings: list[str] = []
+    if already_alloc_names:
+        warnings.append(
+            f"Target(s) already allocated on slot {slot!r}: {', '.join(already_alloc_names)}."
+        )
+    if unreachable_names:
+        warnings.append(
+            f"Target(s) unreachable from current allocated tree: {', '.join(unreachable_names)}."
+        )
+
+    feasible = len(unreachable_names) == 0
+    naive_sum = sum(dist_root[t] for t in unalloc_targets)
+    added_set = _solve_steiner_subgraph(
+        alloc_set,
+        unalloc_targets,
+        allowed,
+        tree_graph.adjacency,
+        dist_root,
+        parent_root,
+    )
+
+    # Order added nodes in connected BFS allocation order outward from `alloc_set`
+    ordered_added_ids: list[int] = []
+    if added_set:
+        subgraph_allowed = alloc_set | added_set
+        seen: set[int] = set(alloc_set)
+        q: deque[int] = deque(sorted(alloc_set))
+        while q:
+            u = q.popleft()
+            for v in sorted(tree_graph.adjacency.get(u, ())):
+                if v in subgraph_allowed and v not in seen:
+                    seen.add(v)
+                    ordered_added_ids.append(v)
+                    q.append(v)
+
+    target_id_set = set(unalloc_targets)
+    added_steps: list[SteinerNodeStep] = []
+    for idx, nid in enumerate(ordered_added_ids, start=1):
+        node = tree_graph.nodes.get(nid)
+        added_steps.append(
+            SteinerNodeStep(
+                step=idx,
+                node_id=nid,
+                name=(node.name if node is not None and node.name else f"Node {nid}"),
+                node_type=(node.node_type if node is not None else "Normal"),
+                is_target=(nid in target_id_set),
+                stats=list(node.stats) if node is not None else [],
+            )
+        )
+
+    from poe2brain.pob.upgrades import estimate_poe2_gold_respec
+
+    total_pts = len(ordered_added_ids)
+    shared_saved = max(0, naive_sum - total_pts)
+    gold_per_pt = estimate_poe2_gold_respec(stats.level).gold_per_passive_point
+
+    stat_delta = stat_pct = dps_delta = dps_pct = ehp_delta = ehp_pct = 0.0
+    if ordered_added_ids:
+        try:
+            diff = service.diff_passive_nodes(add_node_ids=ordered_added_ids, slot=slot)
+            stat_delta, stat_pct, dps_delta, dps_pct, ehp_delta, ehp_pct = _extract_diff_metrics(
+                diff, stat
+            )
+        except Exception as exc:
+            warnings.append(f"Live PoB2 stat delta evaluation skipped: {exc}")
+
+    denom = max(1, total_pts)
+    return SteinerTreeReport(
+        patch=POE2_PATCH,
+        slot=slot,
+        stat=stat,
+        character_level=stats.level,
+        targets_requested=tokens,
+        resolved_target_ids=resolved_ids,
+        resolved_target_names=resolved_names,
+        already_allocated_targets=already_alloc_names,
+        unreachable_targets=unreachable_names,
+        feasible=feasible,
+        total_points_needed=total_pts,
+        naive_sum_points=naive_sum,
+        shared_travel_points_saved=shared_saved,
+        added_node_ids=ordered_added_ids,
+        added_nodes=added_steps,
+        dps_delta=round(dps_delta, 2),
+        dps_pct=round(dps_pct, 3),
+        ehp_delta=round(ehp_delta, 2),
+        ehp_pct=round(ehp_pct, 3),
+        stat_delta=round(stat_delta, 2),
+        stat_pct=round(stat_pct, 3),
+        dps_gain_per_point=round(dps_delta / denom, 2) if total_pts > 0 else 0.0,
+        ehp_gain_per_point=round(ehp_delta / denom, 2) if total_pts > 0 else 0.0,
+        respec_gold_if_swapped=total_pts * gold_per_pt,
+        warnings=warnings,
+    )
+
+
 def run_tree_tool(
     service: BuildService,
     mode: TreeToolMode = "rank-wheels",
@@ -1290,8 +1722,9 @@ def run_tree_tool(
     max_path_dist: int = 10,
     top_n: int = 8,
     max_evals: int = 25,
+    targets: Sequence[str | int] | str | None = None,
     tree_path: Path | str | None = None,
-) -> PassiveWheelReport | PassivePruneReport | WeaponSetTreeReport:
+) -> PassiveWheelReport | PassivePruneReport | WeaponSetTreeReport | SteinerTreeReport:
     """Unified entrypoint for CLI (`poe2 pob tree`) and MCP (`poe2_pob_tree`)."""
     norm_mode = mode.strip().lower().replace("_", "-")
     if norm_mode == "rank-wheels":
@@ -1318,8 +1751,17 @@ def run_tree_tool(
             slot=slot,
             tree_path=tree_path,
         )
+    if norm_mode == "steiner":
+        return solve_steiner_tree(
+            service,
+            targets=targets or (),
+            slot=slot,
+            stat=stat,
+            tree_path=tree_path,
+        )
     raise ValueError(
-        f"Unsupported tree tool mode {mode!r}; expected 'rank-wheels', 'prune', or 'weapon-set'."
+        f"Unsupported tree tool mode {mode!r}; expected 'rank-wheels', 'prune', "
+        "'weapon-set', or 'steiner'."
     )
 
 
@@ -1330,13 +1772,19 @@ __all__ = [
     "PassiveTreeGraph",
     "PassiveWheelCandidate",
     "PassiveWheelReport",
+    "SkillRole",
+    "SteinerNodeStep",
+    "SteinerTreeReport",
     "TreeToolMode",
     "WeaponSetNodeInfo",
     "WeaponSetSplitRecommendation",
     "WeaponSetTreeReport",
     "analyze_weapon_set_tree",
+    "classify_skill_role",
+    "classify_skill_roles",
     "load_passive_tree_graph",
     "prune_passive_nodes",
     "rank_passive_wheels",
     "run_tree_tool",
+    "solve_steiner_tree",
 ]

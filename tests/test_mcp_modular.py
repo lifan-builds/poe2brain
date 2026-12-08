@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import importlib
+import inspect
+import json
+from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from poe2brain import mcp_server
+from poe2brain.cli import app
+from poe2brain.config import GameRealm, get_preferred_language, set_game_realm
 from poe2brain.mcp import common
 from poe2brain.setup_tools import CORE_MCP_TOOL_NAMES
 
 EXPECTED_MCP_TOOL_NAMES: list[str] = [
-    # Pillar 1: Knowledge, Meta, Waystone Regex, Tablets, Relics, Status/Init (13)
     "poe2_init",
     "poe2_status",
     "poe2_search_knowledge",
@@ -22,10 +27,9 @@ EXPECTED_MCP_TOOL_NAMES: list[str] = [
     "poe2_inspect_augment",
     "poe2_inspect_ascendancy",
     "poe2_meta_ladder",
-    "poe2_waystone_regex",
+    "poe2_regex",
     "poe2_tablet_plan",
     "poe2_relic_plan",
-    # Pillar 2: Headless PoB2 (19)
     "poe2_pob_load",
     "poe2_pob_stats",
     "poe2_pob_audit",
@@ -45,7 +49,10 @@ EXPECTED_MCP_TOOL_NAMES: list[str] = [
     "poe2_pob_fix_gaps",
     "poe2_pob_spirit",
     "poe2_pob_tree",
-    # Pillar 3: Economy, Farming, Arbitrage, Trade & Triage (10)
+    "poe2_pob_ablate",
+    "poe2_pob_undo",
+    "poe2_pob_redo",
+    "poe2_pob_verify",
     "poe2_currency_price",
     "poe2_market_scan",
     "poe2_boss_ev",
@@ -56,17 +63,16 @@ EXPECTED_MCP_TOOL_NAMES: list[str] = [
     "poe2_find_upgrades",
     "poe2_plan_upgrades",
     "poe2_triage_dump",
-    # Pillar 4: Crafting (5)
+    "poe2_trade_link",
     "poe2_craft_odds",
     "poe2_craft_plan",
     "poe2_scan_craft_profit",
     "poe2_craft_next",
     "poe2_craft_sweetspot",
-    # Pillar 5: poe.ninja (3)
+    "poe2_craft_omens",
     "poe2_ninja_snapshots",
     "poe2_ninja_search",
     "poe2_ninja_character",
-    # Pillar 6: Loot Filter Studio (5)
     "poe2_filter_presets",
     "poe2_filter_generate",
     "poe2_filter_restyle",
@@ -88,7 +94,7 @@ EXPECTED_SUBMODULES: tuple[str, ...] = (
 
 def test_mcp_tool_registry_exact_count_and_names() -> None:
     registered_names = [fn.__name__ for fn in mcp_server._MCP_TOOL_REGISTRY]
-    assert len(registered_names) == 55
+    assert len(registered_names) == 61
     assert registered_names == EXPECTED_MCP_TOOL_NAMES
     assert mcp_server._MCP_TOOL_REGISTRY is common._MCP_TOOL_REGISTRY
 
@@ -132,3 +138,113 @@ def test_facade_monkeypatching_propagates_to_common(monkeypatch: pytest.MonkeyPa
     monkeypatch.undo()
     assert common._META_SVC is orig_meta
     assert common.get_ninja_service is orig_getter
+
+
+def test_mcp_lang_defaults_none_and_cn_auto_zh_cn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lang_tools = (
+        "poe2_pob_load",
+        "poe2_pob_stats",
+        "poe2_pob_audit",
+        "poe2_pob_suggest_nodes",
+        "poe2_pob_compare",
+        "poe2_pob_hc_audit",
+        "poe2_pob_calc_breakdown",
+        "poe2_pob_supports",
+        "poe2_pob_import_local",
+        "poe2_pob_import_character",
+        "poe2_pob_fix_gaps",
+        "poe2_pob_spirit",
+        "poe2_pob_tree",
+        "poe2_pob_ablate",
+        "poe2_pob_verify",
+        "poe2_ninja_character",
+    )
+    for name in lang_tools:
+        sig = inspect.signature(getattr(mcp_server, name))
+        assert sig.parameters["lang"].default is None, f"{name} must default lang=None"
+
+    audit_sig = inspect.signature(mcp_server.poe2_pob_audit)
+    assert "skill_group" in audit_sig.parameters
+    assert audit_sig.parameters["skill_group"].default is None
+
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.delenv("POE2BRAIN_LANG", raising=False)
+    assert get_preferred_language() == "en"
+
+    init_cn = mcp_server.poe2_init(GameRealm.CN)
+    assert init_cn == {"game_realm": "cn", "language": "zh-CN"}
+    assert get_preferred_language() == "zh-CN"
+
+    init_tw = mcp_server.poe2_init(GameRealm.CN, lang="zh-TW")
+    assert init_tw == {"game_realm": "cn", "language": "zh-TW"}
+    assert get_preferred_language() == "zh-TW"
+
+    monkeypatch.setenv("POE2BRAIN_LANG", "en")
+    assert get_preferred_language() == "en"
+
+    monkeypatch.delenv("POE2BRAIN_LANG", raising=False)
+    mcp_server.poe2_init(GameRealm.CN, lang="zh-CN")
+    localized = common._safe_tool_call(
+        lambda: {"ascendancy_name": "Deadeye", "main_skill": "Spark"}
+    )
+    assert localized["names_zh"]["ascendancy"]["Deadeye"] == "锐眼"
+    assert localized["names_zh"]["skill"]["Spark"] == "电球"
+
+
+def test_runtime_notices_mcp_and_cli_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir(parents=True)
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(cache_dir))
+    monkeypatch.delenv("POE2BRAIN_LANG", raising=False)
+
+    runner = CliRunner()
+
+    mech_mcp = mcp_server.poe2_explain_mechanic("block")
+    assert "_runtime_notices" in mech_mcp
+    assert any(n["code"] == "game_realm_unset" for n in mech_mcp["_runtime_notices"])
+
+    mech_cli = runner.invoke(app, ["wiki", "mechanic", "block", "--json"])
+    assert mech_cli.exit_code == 0, mech_cli.output
+    mech_cli_json = json.loads(mech_cli.stdout)
+    assert any(n["code"] == "game_realm_unset" for n in mech_cli_json["_runtime_notices"])
+
+    assert "_runtime_notices" not in mcp_server.poe2_status()
+    ver_cli = runner.invoke(app, ["version", "--json"])
+    assert ver_cli.exit_code == 0
+    assert "_runtime_notices" not in json.loads(ver_cli.stdout)
+
+    init_res = mcp_server.poe2_init(GameRealm.INTERNATIONAL)
+    assert "_runtime_notices" not in init_res
+    clean_mcp = mcp_server.poe2_explain_mechanic("block")
+    assert "_runtime_notices" not in clean_mcp
+    clean_cli = runner.invoke(app, ["wiki", "mechanic", "block", "--json"])
+    assert clean_cli.exit_code == 0
+    assert "_runtime_notices" not in json.loads(clean_cli.stdout)
+
+    set_game_realm(GameRealm.INTERNATIONAL)
+    (cache_dir / "update_check.json").write_text(
+        json.dumps(
+            {
+                "checked_ts": 9_999_999_999.0,
+                "checked_at": "2026-12-01T00:00:00Z",
+                "latest_version": "1.1.0",
+                "latest_poe2_patch": "1.1.0",
+                "live_poe2_patch": "1.1.0",
+            }
+        ),
+        encoding="utf-8",
+    )
+    stale_mcp = mcp_server.poe2_explain_mechanic("block")
+    notices = stale_mcp.get("_runtime_notices") or []
+    patch_notice = next(n for n in notices if n["code"] == "patch_outdated")
+    assert patch_notice["live_patch"] == "1.1.0"
+    assert patch_notice["upgrade_command"]
+    assert patch_notice["mcp_reload_hint"]
+
+    stale_cli = runner.invoke(app, ["wiki", "mechanic", "block", "--json"])
+    assert stale_cli.exit_code == 0
+    cli_notices = json.loads(stale_cli.stdout).get("_runtime_notices") or []
+    assert any(n["code"] == "patch_outdated" for n in cli_notices)
+    assert "_runtime_notices" not in mcp_server.poe2_status()

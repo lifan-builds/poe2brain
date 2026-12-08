@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""SQLite + FTS5 schema definition for `data/poe2_0.5.5.sqlite`."""
+"""SQLite + FTS5 schema definition for `data/poe2.sqlite`."""
 
 from __future__ import annotations
 
@@ -32,7 +32,11 @@ CREATE TABLE mechanics_facts (
     poe2_live_rule TEXT NOT NULL,
     formula_expr TEXT,
     source_ref TEXT NOT NULL,
-    patch_verified TEXT NOT NULL
+    patch_verified TEXT NOT NULL,
+    changed_in_patch TEXT,
+    prior_rule_0_5 TEXT,
+    pob2_calc_status TEXT,
+    preliminary INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE gems (
@@ -41,6 +45,11 @@ CREATE TABLE gems (
     gem_kind TEXT NOT NULL,
     color TEXT,
     support_tier INTEGER,
+    uncut_gem_tier INTEGER,
+    required_level INTEGER,
+    req_str INTEGER NOT NULL DEFAULT 0,
+    req_dex INTEGER NOT NULL DEFAULT 0,
+    req_int INTEGER NOT NULL DEFAULT 0,
     max_copies_per_char INTEGER,
     tags_json TEXT NOT NULL,
     req_weights_json TEXT NOT NULL,
@@ -48,8 +57,12 @@ CREATE TABLE gems (
     description TEXT,
     quality_stats_json TEXT NOT NULL,
     alt_quality_stats_json TEXT NOT NULL,
-    is_live_poe2 INTEGER NOT NULL
+    is_live_poe2 INTEGER NOT NULL,
+    dds_file TEXT,
+    art_leaf TEXT,
+    alias_ids_json TEXT NOT NULL DEFAULT '[]'
 );
+CREATE INDEX idx_gems_dds ON gems(lower(dds_file));
 
 CREATE TABLE uniques (
     id TEXT PRIMARY KEY,
@@ -59,8 +72,14 @@ CREATE TABLE uniques (
     req_level INTEGER,
     implicits_json TEXT NOT NULL,
     explicits_json TEXT NOT NULL,
-    is_live_poe2 INTEGER NOT NULL
+    is_live_poe2 INTEGER NOT NULL,
+    dds_file TEXT,
+    art_leaf TEXT,
+    drop_source TEXT,
+    has_variants INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX idx_uniques_dds ON uniques(lower(dds_file));
+CREATE INDEX idx_uniques_leaf ON uniques(lower(art_leaf));
 
 CREATE TABLE base_items (
     id TEXT PRIMARY KEY,
@@ -89,8 +108,11 @@ CREATE TABLE augments (
     slot_effects_json TEXT NOT NULL,
     bonded_effects_json TEXT NOT NULL,
     description TEXT NOT NULL,
-    is_live_poe2 INTEGER NOT NULL
+    is_live_poe2 INTEGER NOT NULL,
+    dds_file TEXT,
+    art_leaf TEXT
 );
+CREATE INDEX idx_augments_dds ON augments(lower(dds_file));
 
 CREATE TABLE mod_tiers (
     row_id TEXT PRIMARY KEY,
@@ -168,12 +190,6 @@ CREATE TABLE zh_item_modifiers (
     en_template TEXT NOT NULL
 );
 
-CREATE TABLE reference_crafting_prices (
-    key TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    exalted REAL NOT NULL
-);
-
 CREATE TABLE skill_mechanics (
     skill_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -185,9 +201,34 @@ CREATE TABLE skill_mechanics (
     mana_cost_l20 INTEGER,
     cooldown REAL,
     skill_types_json TEXT NOT NULL,
-    stat_sets_json TEXT NOT NULL
+    stat_sets_json TEXT NOT NULL,
+    level_scaling_json TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX idx_skill_mechanics_name ON skill_mechanics(lower(name));
+
+CREATE TABLE anoints (
+    node_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    emotion_1 TEXT NOT NULL,
+    emotion_2 TEXT NOT NULL,
+    emotion_3 TEXT NOT NULL,
+    recipe_key TEXT NOT NULL,
+    stats_json TEXT NOT NULL
+);
+CREATE INDEX idx_anoints_name ON anoints(lower(name));
+CREATE INDEX idx_anoints_recipe ON anoints(recipe_key);
+
+CREATE TABLE granted_skills (
+    skill_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    source TEXT NOT NULL,
+    description TEXT NOT NULL,
+    base_effectiveness REAL,
+    base_multiplier_l20 REAL,
+    cooldown REAL,
+    constant_stats_json TEXT NOT NULL
+);
+CREATE INDEX idx_granted_skills_name ON granted_skills(lower(name));
 
 CREATE TABLE spectres (
     id TEXT PRIMARY KEY,

@@ -2,6 +2,7 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import logging
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -11,17 +12,23 @@ import typer
 from rich.console import Console
 
 from poe2brain.config import GameRealm, get_game_realm, get_preferred_language
-from poe2brain.i18n.resolver import _normalize_locale, is_zh_language
-from poe2brain.knowledge.zh_aliases import BuildLanguage, chinese_build_report
-from poe2brain.mcp_server import close_pob_services, format_domain_error, poe2_init
-from poe2brain.output_guard import serialize_json_payload
+from poe2brain.i18n.resolver import BuildLanguage, _normalize_locale, is_zh_language
+from poe2brain.models.common import Poe2Model
+from poe2brain.output_guard import classify_error_code, get_output_controls, serialize_json_payload
 
 console = Console()
 err_console = Console(stderr=True)
 
+_LARGE_PAYLOAD_THRESHOLD_BYTES = 16_384
+
 JsonOpt = Annotated[
     bool,
     typer.Option("--json", help="Emit structured JSON output."),
+]
+
+FullOpt = Annotated[
+    bool,
+    typer.Option("--full", help="Return full verbose payload fields instead of slim defaults."),
 ]
 
 BuildLangOpt = Annotated[
@@ -37,21 +44,63 @@ def set_open_browser(enabled: bool) -> None:
     _CLI_OPEN_BROWSER = enabled
 
 
-def _emit_json(data: Any) -> None:
-    typer.echo(serialize_json_payload(data))
+def _emit_json(data: Any, *, full: bool = False) -> None:
+    serialized = serialize_json_payload(data)
+    typer.echo(serialized)
+    effective_full = full or get_output_controls().full
+    if not effective_full and len(serialized.encode("utf-8")) > _LARGE_PAYLOAD_THRESHOLD_BYTES:
+        from poe2brain.pob.slim import large_payload_stderr_hint
+
+        hint = large_payload_stderr_hint(serialized, full=False)
+        if hint:
+            typer.echo(hint, err=True)
+
+
+_logger = logging.getLogger(__name__)
+
+
+def _background_check_and_auto_update() -> None:
+    from poe2brain.setup_tools import get_update_status, maybe_trigger_auto_update
+
+    try:
+        status = get_update_status()
+        maybe_trigger_auto_update(status)
+    except (OSError, ValueError, RuntimeError) as exc:
+        _logger.debug("Background auto-update check skipped: %s", exc)
 
 
 def _maybe_print_tty_update_notice() -> None:
     from poe2brain import __version__
     from poe2brain.config import POE2_PATCH
-    from poe2brain.setup_tools import get_update_status, mark_update_notified
+    from poe2brain.setup_tools import (
+        get_update_status,
+        mark_update_notified,
+        parse_version_tuple,
+    )
 
     upd = get_update_status(cached_only=True)
+    auto_updated_to = upd.auto_updated_to
+    has_auto_updated = bool(
+        auto_updated_to
+        and parse_version_tuple(auto_updated_to) > parse_version_tuple(__version__)
+    )
     if upd.patch_outdated:
         live = upd.live_poe2_patch or upd.latest_poe2_patch
+        if has_auto_updated:
+            err_console.print(
+                f"[bold yellow]PoE2 {live} is live (local data targets {POE2_PATCH}). "
+                f"poe2brain auto-updated to v{auto_updated_to} in the background.[/bold yellow] "
+                f"{upd.mcp_reload_hint}"
+            )
+        else:
+            err_console.print(
+                f"[bold yellow]PoE2 {live} is live (local data targets {POE2_PATCH}). "
+                f"Upgrade:[/bold yellow] {upd.upgrade_command}"
+            )
+    elif has_auto_updated:
         err_console.print(
-            f"[bold yellow]PoE2 {live} is live (local data targets {POE2_PATCH}). "
-            f"Upgrade:[/bold yellow] {upd.upgrade_command}"
+            f"[dim]poe2brain auto-updated to v{auto_updated_to} in the background "
+            f"(running v{__version__}). {upd.mcp_reload_hint}[/dim]"
         )
     elif upd.should_notify and upd.latest_version:
         err_console.print(
@@ -61,6 +110,111 @@ def _maybe_print_tty_update_notice() -> None:
         mark_update_notified(upd.latest_version)
 
 
+def _attach_cli_runtime_notices(payload: dict[str, Any]) -> dict[str, Any]:
+    mcp_common = sys.modules.get("poe2brain.mcp.common")
+    if mcp_common is not None:
+        return mcp_common.attach_runtime_notices(payload)
+
+    from poe2brain import __version__
+    from poe2brain.setup.updater import (
+        _current_local_patch,
+        detect_local_pob2_tree_version,
+        get_live_patch_override,
+        get_update_status,
+        parse_version_tuple,
+    )
+
+    notices: list[dict[str, Any]] = []
+    if get_game_realm() is None:
+        notices.append(
+            {
+                "code": "game_realm_unset",
+                "message": (
+                    "Game realm is unset. Ask whether the player plays 国服 (cn) or "
+                    "国际服 (international), then call poe2_init "
+                    "(or `poe2 init <cn|international>`)."
+                ),
+                "action": "poe2_init",
+            }
+        )
+    upd = get_update_status(cached_only=True)
+    auto_updated_to = upd.auto_updated_to
+    has_auto_updated = bool(
+        auto_updated_to
+        and parse_version_tuple(auto_updated_to) > parse_version_tuple(__version__)
+    )
+    local_patch = _current_local_patch()
+    live = upd.live_poe2_patch or upd.latest_poe2_patch
+    if upd.patch_outdated:
+        notice: dict[str, Any] = {
+            "code": "patch_outdated",
+            "message": (
+                f"PoE2 {live} is live (local gamedata targets {local_patch}). "
+                "Warn the player before quoting mechanics or stats."
+            ),
+            "local_patch": local_patch,
+            "live_patch": live,
+            "upgrade_command": upd.upgrade_command,
+            "mcp_reload_hint": upd.mcp_reload_hint,
+        }
+        if has_auto_updated:
+            notice["auto_updated_to"] = auto_updated_to
+        notices.append(notice)
+    effective_patch = get_live_patch_override() or live or local_patch
+    loaded_tree = detect_local_pob2_tree_version()
+    if (
+        loaded_tree
+        and effective_patch
+        and parse_version_tuple(effective_patch)[:2]
+        > parse_version_tuple(loaded_tree.replace("_", "."))[:2]
+    ):
+        notices.append(
+            {
+                "code": "pob2_tree_lag",
+                "message": (
+                    f"Local PoB2 engine tree ({loaded_tree}) lags behind PoE2 {effective_patch}; "
+                    "poe2brain's built-in Lua 1.0 overlay is active for core 1.0.0 rules until "
+                    "upstream PathOfBuilding-PoE2 ships TreeData/1_0."
+                ),
+                "loaded_tree_version": loaded_tree,
+                "live_patch": effective_patch,
+                "upgrade_command": upd.upgrade_command,
+            }
+        )
+    if has_auto_updated:
+        notices.append(
+            {
+                "code": "auto_updated",
+                "message": (
+                    f"poe2brain auto-updated to v{auto_updated_to} in the background "
+                    f"(running v{__version__}). {upd.mcp_reload_hint}"
+                ),
+                "current_version": __version__,
+                "auto_updated_to": auto_updated_to,
+                "mcp_reload_hint": upd.mcp_reload_hint,
+            }
+        )
+    if not notices:
+        return payload
+    return {**payload, "_runtime_notices": notices}
+
+
+def _close_loaded_pob_services() -> None:
+    mcp_common = sys.modules.get("poe2brain.mcp.common")
+    if mcp_common is not None:
+        mcp_common.close_pob_services()
+        return
+    pob_mod = sys.modules.get("poe2brain.cli.pob_executors")
+    if pob_mod is not None:
+        pob_mod._close_cli_pob_service()
+    bridge_mod = sys.modules.get("poe2brain.pob.bridge")
+    if bridge_mod is not None:
+        try:
+            bridge_mod.close_default_pob2_bridge()
+        except (OSError, bridge_mod.Pob2BridgeError):
+            pass
+
+
 def _run_cli(
     json_output: bool,
     compute_fn: Callable[[], Any],
@@ -68,17 +222,28 @@ def _run_cli(
     *,
     lang: BuildLanguage | None = None,
     suppress_update_notice: bool = False,
+    include_runtime_notices: bool = True,
+    full_output: bool = False,
 ) -> None:
     global _CLI_OPEN_BROWSER
     eff_lang: BuildLanguage = lang if lang is not None else get_preferred_language()
     bg_update_thread: Any = None
-    if not json_output and not suppress_update_notice and sys.stderr.isatty():
+    if not suppress_update_notice:
         import threading
 
-        from poe2brain.setup_tools import get_update_status, is_update_check_disabled
+        from poe2brain.setup_tools import (
+            is_update_check_disabled,
+            maybe_sync_installed_setup_on_version_change,
+        )
 
+        try:
+            maybe_sync_installed_setup_on_version_change()
+        except (OSError, ValueError) as exc:
+            _logger.debug("Version-stamped setup sync skipped: %s", exc)
         if not is_update_check_disabled():
-            bg_update_thread = threading.Thread(target=get_update_status, daemon=True)
+            bg_update_thread = threading.Thread(
+                target=_background_check_and_auto_update, daemon=True
+            )
             bg_update_thread.start()
     try:
         try:
@@ -86,6 +251,8 @@ def _run_cli(
                 _choose_first_realm()
             result = compute_fn()
             if is_zh_language(eff_lang) and isinstance(result, dict):
+                from poe2brain.i18n.resolver import chinese_build_report
+
                 result = chinese_build_report(
                     result,
                     display=not json_output,
@@ -94,8 +261,18 @@ def _run_cli(
         except typer.Exit:
             raise
         except Exception as exc:
+            from poe2brain.mcp_server import format_domain_error
+
             err_payload = format_domain_error(
                 exc, lang=eff_lang, open_browser=True if _CLI_OPEN_BROWSER else None
+            )
+            err_payload.setdefault(
+                "error_code",
+                classify_error_code(
+                    exc,
+                    error_type=str(err_payload.get("error_type") or ""),
+                    message=str(err_payload.get("error") or ""),
+                ),
             )
             if json_output:
                 _emit_json(err_payload)
@@ -112,10 +289,12 @@ def _run_cli(
             raise typer.Exit(code=1) from None
 
         if json_output:
-            if hasattr(result, "model_dump"):
-                _emit_json(result.model_dump(mode="json"))
-            else:
-                _emit_json(result)
+            out_payload = (
+                result.model_dump(mode="json") if isinstance(result, Poe2Model) else result
+            )
+            if include_runtime_notices and isinstance(out_payload, dict):
+                out_payload = _attach_cli_runtime_notices(out_payload)
+            _emit_json(out_payload, full=full_output)
         else:
             render_fn(result)
             if not suppress_update_notice and sys.stderr.isatty():
@@ -124,7 +303,7 @@ def _run_cli(
                 _maybe_print_tty_update_notice()
     finally:
         _CLI_OPEN_BROWSER = False
-        close_pob_services()
+        _close_loaded_pob_services()
 
 
 def _read_item_input(
@@ -162,13 +341,12 @@ def _prompt_realm() -> GameRealm:
 
 
 def _choose_first_realm() -> None:
-    cli_pkg = sys.modules.get("poe2brain.cli")
-    cli_sys = getattr(cli_pkg, "sys", sys) if cli_pkg is not None else sys
-    prompt_fn = (
-        getattr(cli_pkg, "_prompt_realm", _prompt_realm) if cli_pkg is not None else _prompt_realm
-    )
-    if cli_sys.stdin.isatty() and cli_sys.stderr.isatty() and get_game_realm() is None:
-        poe2_init(prompt_fn())
+    import poe2brain.cli as cli_pkg
+
+    if cli_pkg.sys.stdin.isatty() and cli_pkg.sys.stderr.isatty() and get_game_realm() is None:
+        from poe2brain.mcp_server import poe2_init
+
+        poe2_init(cli_pkg._prompt_realm())
 
 
 def _display_effective_dps(stats: dict[str, Any]) -> str:
@@ -252,49 +430,11 @@ def _render_build_stats(
             typer.echo("主动技能　" + "、".join(data["active_skills"]))
         if data["keystones"]:
             typer.echo("核心天赋　" + "、".join(data["keystones"]))
-        if data["ascendancy_notables"]:
+        if data.get("ascendancy_notables"):
             typer.echo("升华天赋　" + "、".join(data["ascendancy_notables"]))
+        if data.get("empty_slots_summary"):
+            typer.echo(f"装备槽位　{data['empty_slots_summary']}")
         return
-    cls_str = f"{data.get('class_name') or 'Unknown'}/{data.get('ascendancy_name') or 'None'}"
-    console.print(
-        f"[bold cyan]{title}[/bold cyan] [{data.get('slot', 'main')}] — "
-        f"Lv{data.get('level')} {cls_str}"
-    )
-    console.print(_display_pob_selection(data), markup=False)
-    console.print(
-        f"  [bold green]{_display_effective_dps(data)}[/bold green] | "
-        f"Player TotalDPS: {data['total_dps']:,.1f} | "
-        f"TotalEHP: [bold]{data['total_ehp']:,.1f}[/bold]"
-    )
-    spirit = (
-        f"{data['spirit_reserved']}/{data['spirit_total']} reserved "
-        f"({data['spirit_unreserved']:+d} free)"
-        if data["spirit_calculated"]
-        else "unavailable"
-    )
-    console.print(
-        f"  Pools  : Life {data['life']:,.0f} | ES {data['energy_shield']:,.0f} | "
-        f"Mana {data['mana']:,.0f} | Spirit {spirit}"
-    )
-    chaos_lbl = "Immune (CI)" if data.get("chaos_immune") else f"{data['chaos_resist']:.0f}%"
-    console.print(
-        f"  Resists: Fire {data['fire_resist']:.0f}% | Cold {data['cold_resist']:.0f}% | "
-        f"Light {data['lightning_resist']:.0f}% | Chaos {chaos_lbl}"
-    )
-    console.print(
-        f"  Mitig. : Block {data['block_chance']:.1f}% | "
-        f"Deflect {data['deflection_chance']:.1f}% | "
-        f"Evasion {data['evasion']:,.0f} | Armour {data['armour']:,.0f}"
-    )
-    ms_mod = data.get("movement_speed_mod")
-    ms_skill = data.get("movement_speed_while_using_skill")
-    atk_spd = data.get("attack_cast_speed")
-    if ms_mod or atk_spd:
-        parts = []
-        if ms_mod:
-            parts.append(f"Move {ms_mod:.2f}x")
-        if ms_skill:
-            parts.append(f"WhileSkill {ms_skill:.2f}x")
-        if atk_spd:
-            parts.append(f"Speed {atk_spd:.2f}/s")
-        console.print(f"  Tempo  : {' | '.join(parts)}")
+    from poe2brain.pob.slim import format_build_stats_compact
+
+    typer.echo(format_build_stats_compact(data, title=title))

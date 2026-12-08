@@ -30,7 +30,7 @@ jobs:
           enable-cache: true
           python-version: "3.12"
 
-      - name: Verify tag matches __version__, pyproject.toml, and plugin.json
+      - name: Verify tag matches __version__, pyproject.toml, and plugin manifests
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
@@ -39,12 +39,16 @@ jobs:
           tag = os.environ["RELEASE_TAG"].removeprefix("v")
           py_ver = tomllib.loads(pathlib.Path("pyproject.toml").read_text("utf-8"))["project"]["version"]
           plug_ver = json.loads(pathlib.Path("plugin.json").read_text("utf-8"))["version"]
+          cp_ver = json.loads(pathlib.Path(".claude-plugin/plugin.json").read_text("utf-8"))["version"]
+          cm = json.loads(pathlib.Path(".claude-plugin/marketplace.json").read_text("utf-8"))
+          cm_meta_ver = cm["metadata"]["version"]
+          cm_plug_ver = cm["plugins"][0]["version"]
           init_text = pathlib.Path("src/poe2brain/__init__.py").read_text("utf-8")
           m = re.search(r'__version__\s*=\s*"([^"]+)"', init_text)
           init_ver = m.group(1) if m else ""
-          assert tag == py_ver == plug_ver == init_ver, (
-              f"Version mismatch: tag={tag!r}, pyproject={py_ver!r}, "
-              f"plugin={plug_ver!r}, __init__={init_ver!r}"
+          assert tag == py_ver == plug_ver == cp_ver == cm_meta_ver == cm_plug_ver == init_ver, (
+              f"Version mismatch: tag={tag!r}, pyproject={py_ver!r}, plugin={plug_ver!r}, "
+              f"claude_plugin={cp_ver!r}, marketplace={cm_meta_ver!r}/{cm_plug_ver!r}, __init__={init_ver!r}"
           )
           print(f"Verified release version {tag}")
           PY
@@ -59,6 +63,11 @@ jobs:
           echo "${OUT}"
           python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert d["gamedata_db_ready"] is True' "${OUT}"
 
+      - name: Package stripped PoB2 engine bundle (<= 50 MiB + SHA-256)
+        run: |
+          uv run python scripts/package_pob2_engine.py --out-dir release-assets
+          uv run python scripts/package_pob2_engine.py --out-dir release-assets --verify-only
+
       - name: Upload dist artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -72,20 +81,28 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" dist/* --clobber
+            gh release upload "${RELEASE_TAG}" dist/* release-assets/* --clobber
           else
-            gh release create "${RELEASE_TAG}" dist/* \
+            gh release create "${RELEASE_TAG}" dist/* release-assets/* \
               --title "poe2brain ${RELEASE_TAG}" \
               --generate-notes
           fi
 
-          NOTES="$(gh release view "${RELEASE_TAG}" --json body --jq '.body // ""')"
-          uv run python scripts/publish_gitcode_release.py \
-            --tag "${RELEASE_TAG}" \
-            --title "poe2brain ${RELEASE_TAG}" \
-            --notes "${NOTES}" \
-            --skip-if-no-token \
-            dist/*
+          if [ -n "${GITCODE_TOKEN}" ]; then
+            git fetch --unshallow origin 2>/dev/null || true
+            git remote remove gitcode 2>/dev/null || true
+            git remote add gitcode "https://oauth2:${GITCODE_TOKEN}@gitcode.com/lifan-builds/poe2brain.git"
+            git push gitcode "HEAD:refs/heads/main" --force-with-lease || git push gitcode "HEAD:refs/heads/main" || true
+            git push gitcode "refs/tags/${RELEASE_TAG}" --force
+            NOTES="$(gh release view "${RELEASE_TAG}" --json body --jq '.body // ""')"
+            uv run python scripts/publish_gitcode_release.py \
+              --tag "${RELEASE_TAG}" \
+              --title "poe2brain ${RELEASE_TAG}" \
+              --notes "${NOTES}" \
+              dist/* release-assets/*
+          else
+            echo "GITCODE_TOKEN unset; skipping GitCode release mirror."
+          fi
 
       - name: Dispatch release sync to poe2brain-web (when WEB_SYNC_PAT is configured)
         env:

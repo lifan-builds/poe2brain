@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -64,7 +63,6 @@ def test_curated_recipes_accounting_tiers_and_deterministic_variance(
         elif ev.expected_profit_ex < 0:
             assert ev.success_probability_per_base < ev.breakeven_hit_rate
 
-    # Zero-RNG cross-side Sinistral Crystallisation recipes must have zero cost variance
     for det_id in (
         "staff_plus6_spell_archmage",
         "boots_30ms_60augment_2s",
@@ -79,7 +77,6 @@ def test_curated_recipes_accounting_tiers_and_deterministic_variance(
     boots_ev = by_id["sekhema_boots_35ms_es"]
     assert boots_ev.execution_steps[0].step_hit_probability == pytest.approx(1.0 / 6.0, abs=0.01)
 
-    # Headhunter chancing trap must be ranked below profitable crafts with negative EV
     hh_ev = by_id["headhunter_chance_negative_ev_check"]
     assert hh_ev.expected_profit_ex < 0
     assert hh_ev.expected_roi_pct < -80.0
@@ -87,77 +84,91 @@ def test_curated_recipes_accounting_tiers_and_deterministic_variance(
 
 
 def test_liquidity_sanitizer_blocks_dust_anomalies_and_zero_prices() -> None:
-    @dataclass
-    class _StubRates:
-        divine_exalted: float = 450.0
-        chaos_exalted: float = 36.0
+    from poe2brain.trade.economy_sources import ReferenceRates, sanitize_crafting_quotes
+    from poe2brain.trade.price_snapshot import PriceSnapshot
+
+    quotes: dict[str, CurrencyQuote | None] = {
+        "orb-of-transmutation": CurrencyQuote(
+            id="transmute",
+            name="Orb of Transmutation",
+            category="currency",
+            league="Conquerors of Wraeclast",
+            exalted=2.2,
+            volume_primary=3.0,
+            source="poe.ninja",
+        ),
+        "greater-orb-of-transmutation": CurrencyQuote(
+            id="greater-orb-of-transmutation",
+            name="Greater Orb of Transmutation",
+            category="currency",
+            league="Conquerors of Wraeclast",
+            exalted=0.28,
+            volume_primary=0.05,
+            source="poe.ninja",
+        ),
+        "omen-of-the-liege": CurrencyQuote(
+            id="omen-of-the-liege",
+            name="Omen of the Liege",
+            category="ritual",
+            league="Conquerors of Wraeclast",
+            exalted=0.09,
+            volume_primary=0.002,
+            source="poe.ninja",
+        ),
+        "prismatic-alloy": CurrencyQuote(
+            id="prismatic-alloy",
+            name="Prismatic Alloy",
+            category="verisium",
+            league="Conquerors of Wraeclast",
+            exalted=0.05,
+            volume_primary=0.01,
+            source="poe.ninja",
+        ),
+        "gnawed-rib": CurrencyQuote(
+            id="gnawed-rib",
+            name="Gnawed Rib",
+            category="abyss",
+            league="Conquerors of Wraeclast",
+            exalted=8.5,
+            volume_primary=0.02,
+            source="poe.ninja",
+        ),
+        "recombinator": None,
+    }
+    anomalies: list[str] = []
+    rates = ReferenceRates(
+        league="Conquerors of Wraeclast",
+        divine_exalted=450.0,
+        chaos_exalted=36.0,
+        chaos_per_divine=12.5,
+    )
+    clean = sanitize_crafting_quotes(quotes, rates=rates, anomalies=anomalies)
+    by_name = {q.name: q.exalted for q in clean.values() if q is not None}
+    assert by_name["Omen of the Liege"] == 0.06 * 450.0
+    assert by_name["Prismatic Alloy"] == 0.06 * 450.0
+    assert by_name["Gnawed Rib"] == 8.5
+    assert by_name["Greater Orb of Transmutation"] > by_name["Orb of Transmutation"]
+    assert clean["recombinator"] is None
+    assert len(anomalies) >= 3
 
     class _StubEconomy:
-        def get_reference_rates(self, league: str) -> _StubRates:
-            return _StubRates()
+        def get_crafting_price_snapshot(self, league: str) -> PriceSnapshot:
+            return PriceSnapshot(
+                {**by_name, "Divine Orb": 450.0, "Chaos Orb": 36.0},
+                f"live_economy:{league}",
+                "2026-12-06T19:10:51Z",
+                notes=tuple(anomalies),
+            )
 
-        def get_bulk_crafting_prices(self, league: str) -> dict[str, CurrencyQuote | None]:
-            return {
-                "orb-of-transmutation": CurrencyQuote(
-                    id="transmute",
-                    name="Orb of Transmutation",
-                    category="currency",
-                    league=league,
-                    exalted=2.2,
-                    volume_primary=3.0,
-                    source="poe.ninja",
-                ),
-                "greater-orb-of-transmutation": CurrencyQuote(
-                    id="greater-orb-of-transmutation",
-                    name="Greater Orb of Transmutation",
-                    category="currency",
-                    league=league,
-                    exalted=0.28,
-                    volume_primary=0.05,
-                    source="poe.ninja",
-                ),
-                "omen-of-the-liege": CurrencyQuote(
-                    id="omen-of-the-liege",
-                    name="Omen of the Liege",
-                    category="ritual",
-                    league=league,
-                    exalted=0.09,
-                    volume_primary=0.002,
-                    source="poe.ninja",
-                ),
-                "prismatic-alloy": CurrencyQuote(
-                    id="prismatic-alloy",
-                    name="Prismatic Alloy",
-                    category="verisium",
-                    league=league,
-                    exalted=0.05,
-                    volume_primary=0.01,
-                    source="poe.ninja",
-                ),
-                "gnawed-rib": CurrencyQuote(
-                    id="gnawed-rib",
-                    name="Gnawed Rib",
-                    category="abyss",
-                    league=league,
-                    exalted=8.5,
-                    volume_primary=0.02,
-                    source="poe.ninja",
-                ),
-                "recombinator": None,
-            }
-
-    prices, div_ex, chaos_ex, src, anomalies = build_sanitized_crafting_prices(
+    prices, div_ex, chaos_ex, pricing, notes = build_sanitized_crafting_prices(
         _StubEconomy(),  # type: ignore[arg-type]
-        "Forbidden Rites",
+        "Conquerors of Wraeclast",
     )
-    assert div_ex == 450.0
-    assert chaos_ex == 36.0
-    assert src == "live_economy:Forbidden Rites"
-    assert prices["Omen of the Liege"] == 65.0
-    assert prices["Prismatic Alloy"] == 25.0
-    assert prices["Gnawed Rib"] == 0.5
-    assert prices["Greater Orb of Transmutation"] > prices["Orb of Transmutation"]
-    assert len(anomalies) >= 4
+    assert (div_ex, chaos_ex) == (450.0, 36.0)
+    assert pricing["price_source"] == "live_economy:Conquerors of Wraeclast"
+    assert pricing["prices_as_of"] == "2026-12-06T19:10:51Z"
+    assert pricing["price_age_hours"] is not None
+    assert notes == anomalies
     assert all(v > 0 for v in prices.values())
 
     with pytest.raises(ValueError, match="Invalid non-positive crafting price"):
@@ -368,7 +379,7 @@ def test_live_craft_profit_unauth_trade2_roundtrip(
         ]
         rep = sc.scan(
             recipes=target_recipes,
-            league="Forbidden Rites",
+            league="Conquerors of Wraeclast",
             live_economy=True,
             live_trade=True,
             max_trade_queries=2,

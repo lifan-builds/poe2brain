@@ -5,8 +5,35 @@
 from __future__ import annotations
 
 import json
+import math
 import re
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
+
+from poe2brain.knowledge.meta_catalog import _SKIP_CONST_STATS
+from poe2brain.knowledge.tree import extract_granted_skill_fields, parse_lua_skill_entries
+
+SKILL_DAMAGE_BASE_EFFECTIVENESS: float = 3.885209
+
+
+def _lua_round(val: float) -> int:
+    """Match LuaJIT PoB2 `round(x)` (half-up for non-negative values)."""
+    return int(math.floor(val + 0.5))
+
+
+def compute_gem_stat_requirement(
+    level_req: int | None,
+    weight: int,
+    *,
+    is_support: bool = False,
+) -> int:
+    """Replicate PoB2 `calcLib.getGemStatRequirement(level, multi, isSupport)`."""
+    if is_support or weight <= 0 or level_req is None or level_req <= 0:
+        return 0
+    raw = (5.0 + (level_req - 3) * 1.7) * ((weight / 100.0) ** 0.9)
+    req = _lua_round(raw) + 4
+    return 0 if req < 8 else req
 
 GENERATED_UNIQUE_SPECS: list[tuple[str, str, str, list[str], list[str]]] = [
     (
@@ -114,13 +141,41 @@ GENERATED_UNIQUE_SPECS: list[tuple[str, str, str, list[str], list[str]]] = [
 ]
 
 
-def parse_pob_uniques(uniques_dir: Path, live_names: set[str]) -> list[tuple]:
+_POB_COLOR_TAG_RE = re.compile(
+    r"\b(?:unique|normal|magic|rare|crafted|fractured|corrupted)\{([^}]*)\}"
+)
+_REQUIRES_LEVEL_RE = re.compile(r"^Requires\s+Level\s+(\d+)\b", re.IGNORECASE)
+_SELECTED_VARIANT_RE = re.compile(r"^Selected(?:\s+Alt)?\s+Variant(?:\s+\w+)?\s*:\s*(\d+)")
+
+
+def _clean_pob_source_text(raw: str) -> str:
+    cleaned = _POB_COLOR_TAG_RE.sub(r"\1", raw)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def parse_pob_uniques(
+    uniques_dir: Path,
+    live_names: set[str],
+    *,
+    ee2_unique_icons: Mapping[str, tuple[str | None, str | None]] | None = None,
+) -> list[tuple]:
     rows: list[tuple] = []
     if not uniques_dir.exists():
         return rows
     block_re = re.compile(r"\[\[(.*?)\]\]", re.S)
     variant_tag_re = re.compile(r"^\{variant:([0-9,]+)\}")
     tags_prefix_re = re.compile(r"\{tags:[^}]+\}")
+    icon_map = ee2_unique_icons or {}
+
+    meta_header_prefixes = (
+        "Variant:",
+        "Source:",
+        "League:",
+        "Has Alt Variant",
+        "Selected Variant",
+        "Selected Alt Variant",
+        "Allow Duplicate Variants",
+    )
 
     seen_ids: set[str] = set()
     for lua_file in sorted(uniques_dir.rglob("*.lua")):
@@ -137,24 +192,68 @@ def parse_pob_uniques(uniques_dir: Path, live_names: set[str]) -> list[tuple]:
             if len(lines) < 2:
                 continue
             name = lines[0]
-            base_type = lines[1]
-            variants = [ln for ln in lines[2:] if ln.startswith("Variant:")]
-            current_variant_idx = len(variants) if variants else None
 
+            variants: list[str] = []
+            selected_variants: set[int] = set()
+            source_parts: list[str] = []
+            league_parts: list[str] = []
+            has_alt_meta = False
+
+            for ln in lines[1:]:
+                if ln.startswith("Variant:"):
+                    variants.append(ln.split(":", 1)[1].strip())
+                elif ln.startswith("Source:"):
+                    src_txt = _clean_pob_source_text(ln.split(":", 1)[1].strip())
+                    if src_txt and src_txt not in source_parts:
+                        source_parts.append(src_txt)
+                elif ln.startswith("League:"):
+                    lg_txt = _clean_pob_source_text(ln.split(":", 1)[1].strip())
+                    if lg_txt and lg_txt not in league_parts:
+                        league_parts.append(lg_txt)
+                elif ln.startswith(("Has Alt Variant", "Allow Duplicate Variants")):
+                    has_alt_meta = True
+                else:
+                    sm = _SELECTED_VARIANT_RE.match(ln)
+                    if sm:
+                        selected_variants.add(int(sm.group(1)))
+                        has_alt_meta = True
+
+            allowed_variants: set[int] | None = None
+            if selected_variants:
+                allowed_variants = selected_variants
+            elif variants:
+                current_idx: int | None = None
+                for idx_v, v_label in enumerate(variants, start=1):
+                    if v_label.lower() == "current":
+                        current_idx = idx_v
+                allowed_variants = {current_idx if current_idx is not None else len(variants)}
+
+            has_variants_flag = 1 if (variants or has_alt_meta) else 0
+            drop_source: str | None = None
+            if source_parts:
+                drop_source = "; ".join(source_parts)
+            elif league_parts:
+                drop_source = f"League: {'; '.join(league_parts)}"
+
+            base_type: str | None = None
             implicits: list[str] = []
             explicits: list[str] = []
             implicit_count = 0
             in_implicits = False
-            req_level = None
+            req_level: int | None = None
 
-            for ln in lines[2:]:
-                if ln.startswith(("Variant:", "Source:", "League:")):
+            for ln in lines[1:]:
+                if ln.startswith(meta_header_prefixes):
                     continue
                 if ln.startswith("LevelReq:"):
                     try:
                         req_level = int(ln.split(":", 1)[1].strip())
                     except ValueError:
                         pass
+                    continue
+                rl_m = _REQUIRES_LEVEL_RE.match(ln)
+                if rl_m:
+                    req_level = int(rl_m.group(1))
                     continue
                 if ln.startswith("Implicits:"):
                     try:
@@ -165,15 +264,19 @@ def parse_pob_uniques(uniques_dir: Path, live_names: set[str]) -> list[tuple]:
                     continue
 
                 vm = variant_tag_re.match(ln)
-                if vm and current_variant_idx is not None:
-                    allowed = {int(x) for x in vm.group(1).split(",") if x.isdigit()}
-                    if current_variant_idx not in allowed:
+                if vm and allowed_variants is not None:
+                    mod_variants = {int(x) for x in vm.group(1).split(",") if x.isdigit()}
+                    if not (mod_variants & allowed_variants):
                         continue
                     ln = variant_tag_re.sub("", ln)
 
                 ln = tags_prefix_re.sub("", ln).strip()
                 ln = re.sub(r"^\{[^}]+\}", "", ln).strip()
                 if not ln:
+                    continue
+
+                if base_type is None:
+                    base_type = ln
                     continue
 
                 if in_implicits and len(implicits) < implicit_count:
@@ -183,11 +286,15 @@ def parse_pob_uniques(uniques_dir: Path, live_names: set[str]) -> list[tuple]:
                 else:
                     explicits.append(ln)
 
+            if not base_type:
+                continue
+
             uid = f"{slot_category}:{name}:{base_type}"
             if uid in seen_ids:
                 continue
             seen_ids.add(uid)
             is_live = 1 if name in live_names else 0
+            dds_file, art_leaf = icon_map.get(name, (None, None))
             rows.append(
                 (
                     uid,
@@ -198,6 +305,10 @@ def parse_pob_uniques(uniques_dir: Path, live_names: set[str]) -> list[tuple]:
                     json.dumps(implicits, ensure_ascii=False),
                     json.dumps(explicits, ensure_ascii=False),
                     is_live,
+                    dds_file,
+                    art_leaf,
+                    drop_source,
+                    has_variants_flag,
                 )
             )
 
@@ -213,6 +324,14 @@ def parse_pob_uniques(uniques_dir: Path, live_names: set[str]) -> list[tuple]:
                 continue
             seen_ids.add(uid)
             is_live = 1 if (g_name in live_names or g_slot == "jewel") else 0
+            dds_file, art_leaf = icon_map.get(g_name, (None, None))
+            gen_source: str | None = None
+            for line in g_exp:
+                if line.startswith("Source:"):
+                    gen_source = line.split(":", 1)[1].strip()
+                    break
+                if line.startswith("League:") and gen_source is None:
+                    gen_source = line.strip()
             rows.append(
                 (
                     uid,
@@ -223,6 +342,10 @@ def parse_pob_uniques(uniques_dir: Path, live_names: set[str]) -> list[tuple]:
                     json.dumps(g_imp, ensure_ascii=False),
                     json.dumps(g_exp, ensure_ascii=False),
                     is_live,
+                    dds_file,
+                    art_leaf,
+                    gen_source,
+                    0,
                 )
             )
     return rows
@@ -262,7 +385,13 @@ def parse_pob_skills(skills_dir: Path) -> dict[str, dict]:
             skill_id = chunks[i]
             body = chunks[i + 1]
             desc_m = re.search(r'\bdescription\s*=\s*"([^"]*)"', body)
-            is_lineage = bool(re.search(r"\bisLineage\s*=\s*true\b", body))
+            is_lineage = bool(re.search(r"\n\tisLineage\s*=\s*true\b", body))
+            is_legacy = bool(re.search(r"\n\tlegacy\s*=\s*true\b", body))
+            is_hidden = bool(re.search(r"\n\thidden\s*=\s*true\b", body))
+            from_item = bool(re.search(r"\n\tfromItem\s*=\s*true\b", body))
+            from_tree = bool(re.search(r"\n\tfromTree\s*=\s*true\b", body))
+            color_m = re.search(r"\n\tcolor\s*=\s*(\d+)\b", body)
+            skill_color = int(color_m.group(1)) if color_m else None
             q_block = re.search(r"\bqualityStats\s*=\s*\{(.*?)\n\t\},", body, re.S)
             aq_block = re.search(r"\baltQualityStats\s*=\s*\{(.*?)\n\t\},", body, re.S)
             cs_block = re.search(r"\bconstantStats\s*=\s*\{(.*?)\n\t\t\t\},", body, re.S)
@@ -284,6 +413,11 @@ def parse_pob_skills(skills_dir: Path) -> dict[str, dict]:
             out[skill_id] = {
                 "description": desc_m.group(1).strip() if desc_m else None,
                 "is_lineage": is_lineage,
+                "is_legacy": is_legacy,
+                "is_hidden": is_hidden,
+                "from_item": from_item,
+                "from_tree": from_tree,
+                "color": skill_color,
                 "quality_stats": q_stats,
                 "alt_quality_stats": aq_stats,
                 "constant_stats": c_stats,
@@ -341,6 +475,100 @@ def parse_verisium_crafts(vc_lua: Path) -> list[tuple]:
     return rows
 
 
+_STAT_DMG_MIN_RE = re.compile(
+    r"^(?:spell|attack|secondary)_minimum_(?:base|added)_([a-z]+)_damage$"
+)
+_STAT_DMG_MAX_RE = re.compile(
+    r"^(?:spell|attack|secondary)_maximum_(?:base|added)_([a-z]+)_damage$"
+)
+_LEADING_NUMS_RE = re.compile(r"^\s*((?:[+-]?\d+(?:\.\d+)?\s*,\s*)+)")
+
+
+def _parse_stat_set_levels(sbody: str, stat_keys: list[str]) -> dict[int, dict[str, Any]]:
+    """Extract per-level resolved numeric stats from a PoB2 `statSets[1]` block."""
+    be_m = re.search(r"\bbaseEffectiveness\s*=\s*([0-9.]+)", sbody)
+    ie_m = re.search(r"\bincrementalEffectiveness\s*=\s*([0-9.]+)", sbody)
+    die_m = re.search(r"\bdamageIncrementalEffectiveness\s*=\s*([0-9.]+)", sbody)
+    base_eff = float(be_m.group(1)) if be_m else 1.0
+    inc_eff = float(ie_m.group(1)) if ie_m else 0.0
+    dmg_inc_eff = float(die_m.group(1)) if die_m else 0.0
+
+    lvl_block_m = re.search(r"\n\t\t\tlevels\s*=\s*\{(.*?)\n\t\t\t\},", sbody, re.S)
+    if not lvl_block_m or not stat_keys:
+        return {}
+
+    lvl_re = re.compile(r"\[(\d+)\]\s*=\s*\{([^\n]+)\}")
+    out: dict[int, dict[str, Any]] = {}
+    for lnum_s, lbody in lvl_re.findall(lvl_block_m.group(1)):
+        lvl = int(lnum_s)
+        if lvl > 25:
+            continue
+        nums_m = _LEADING_NUMS_RE.match(lbody)
+        if not nums_m:
+            continue
+        raw_vals = [
+            float(x.strip()) for x in nums_m.group(1).split(",") if x.strip()
+        ]
+        interp_m = re.search(r"statInterpolation\s*=\s*\{([^}]*)\}", lbody)
+        interps = (
+            [int(x) for x in re.findall(r"\d+", interp_m.group(1))]
+            if interp_m
+            else []
+        )
+        alvl_m = re.search(r"actorLevel\s*=\s*([0-9.]+)", lbody)
+        actor_level = float(alvl_m.group(1)) if alvl_m else float(lvl)
+
+        avail_eff: float | None = None
+        resolved: dict[str, int | float] = {}
+        for idx, raw_v in enumerate(raw_vals):
+            if idx >= len(stat_keys):
+                break
+            skey = stat_keys[idx]
+            mode = interps[idx] if idx < len(interps) else 1
+            if mode == 3:
+                if avail_eff is None:
+                    avail_eff = (
+                        SKILL_DAMAGE_BASE_EFFECTIVENESS
+                        * base_eff
+                        * (1.0 + inc_eff * (actor_level - 1.0))
+                        * ((1.0 + dmg_inc_eff) ** (actor_level - 1.0))
+                    )
+                val: int | float = _lua_round(avail_eff * raw_v)
+            else:
+                val = int(raw_v) if raw_v.is_integer() else round(raw_v, 2)
+            resolved[skey] = val
+
+        dmg_min: int | float | None = None
+        dmg_max: int | float | None = None
+        dmg_type: str | None = None
+        extra: dict[str, int | float] = {}
+        for skey, sval in resolved.items():
+            m_min = _STAT_DMG_MIN_RE.match(skey)
+            if m_min and dmg_min is None:
+                dmg_min = sval
+                dmg_type = m_min.group(1)
+                continue
+            m_max = _STAT_DMG_MAX_RE.match(skey)
+            if m_max and dmg_max is None:
+                dmg_max = sval
+                if dmg_type is None:
+                    dmg_type = m_max.group(1)
+                continue
+            if len(extra) < 6:
+                extra[skey] = sval
+
+        entry: dict[str, Any] = {}
+        if dmg_min is not None and dmg_max is not None:
+            entry["damage_min"] = dmg_min
+            entry["damage_max"] = dmg_max
+            entry["damage_type"] = dmg_type
+        if extra:
+            entry["stats"] = extra
+        if entry:
+            out[lvl] = entry
+    return out
+
+
 def parse_pob_skill_mechanics(skills_dir: Path) -> list[tuple]:
     rows: list[tuple] = []
     if not skills_dir.is_dir():
@@ -386,7 +614,8 @@ def parse_pob_skill_mechanics(skills_dir: Path) -> list[tuple]:
             mn20 = _num(r"Mana\s*=\s*([0-9.]+)", l20)
 
             stat_sets = []
-            for label, sbody in set_re.findall(body):
+            primary_ss_levels: dict[int, dict[str, Any]] = {}
+            for ss_idx, (label, sbody) in enumerate(set_re.findall(body)):
                 be_m = re.search(r"baseEffectiveness\s*=\s*([0-9.]+)", sbody)
                 stats_m = re.search(r"\n\t\t\tstats\s*=\s*\{(.*?)\n\t\t\t\},", sbody, re.S)
                 stat_keys = re.findall(r'"([^"]+)"', stats_m.group(1)) if stats_m else []
@@ -397,6 +626,42 @@ def parse_pob_skill_mechanics(skills_dir: Path) -> list[tuple]:
                         "stats": stat_keys[:10],
                     }
                 )
+                if ss_idx == 0 and stat_keys:
+                    primary_ss_levels = _parse_stat_set_levels(sbody, stat_keys)
+
+            level_scaling: list[dict[str, Any]] = []
+            for glvl in sorted(lvl_rows):
+                if glvl > 25:
+                    continue
+                lsrc = lvl_rows[glvl]
+                req_lvl_f = _num(r"levelRequirement\s*=\s*([0-9.]+)", lsrc)
+                mana_f = _num(r"Mana\s*=\s*([0-9.]+)", lsrc)
+                spir_f = _num(r"spiritReservationFlat\s*=\s*([0-9.]+)", lsrc)
+                crit_f = _num(r"critChance\s*=\s*([0-9.]+)", lsrc)
+                cd_f = _num(r"cooldown\s*=\s*([0-9.]+)", lsrc)
+                bm_f = _num(r"baseMultiplier\s*=\s*([0-9.]+)", lsrc)
+                as_f = _num(r"attackSpeedMultiplier\s*=\s*([+-]?[0-9.]+)", lsrc)
+                snap: dict[str, Any] = {
+                    "gem_level": glvl,
+                    "required_level": max(1, int(req_lvl_f)) if req_lvl_f is not None else None,
+                }
+                if mana_f is not None:
+                    snap["mana_cost"] = int(mana_f)
+                if spir_f is not None:
+                    snap["spirit_cost"] = int(spir_f)
+                if crit_f is not None:
+                    snap["crit_chance"] = round(crit_f, 2)
+                if cd_f is not None:
+                    snap["cooldown"] = round(cd_f, 3)
+                if bm_f is not None:
+                    snap["attack_damage_pct"] = round(bm_f * 100.0, 1)
+                if as_f is not None:
+                    snap["attack_speed_multiplier_pct"] = int(as_f) if as_f.is_integer() else as_f
+                ss_snap = primary_ss_levels.get(glvl)
+                if ss_snap:
+                    snap.update(ss_snap)
+                level_scaling.append(snap)
+
             rows.append(
                 (
                     sid,
@@ -410,8 +675,52 @@ def parse_pob_skill_mechanics(skills_dir: Path) -> list[tuple]:
                     cd,
                     json.dumps(skill_types, ensure_ascii=False),
                     json.dumps(stat_sets, ensure_ascii=False),
+                    json.dumps(level_scaling, ensure_ascii=False),
                 )
             )
+    return rows
+
+
+def parse_pob_anoints(pob_data_dir: Path) -> list[tuple]:
+    """Parse all Passive Tree Notable Instill (Anoint) recipes from PoB2 `TreeData/*/tree.json`."""
+    tree_root = pob_data_dir.parent / "TreeData"
+    if not tree_root.is_dir():
+        return []
+    ver_re = re.compile(r"^(\d+)_(\d+)$")
+    candidates: list[tuple[tuple[int, int], Path]] = []
+    for child in tree_root.iterdir():
+        if not child.is_dir():
+            continue
+        m = ver_re.match(child.name)
+        tj = child / "tree.json"
+        if m and tj.is_file():
+            candidates.append(((int(m.group(1)), int(m.group(2))), tj))
+    if not candidates:
+        return []
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    tree = json.loads(candidates[0][1].read_text(encoding="utf-8", errors="replace"))
+    nodes = tree.get("nodes") or {}
+    rows: list[tuple] = []
+    for nid, node in sorted(nodes.items(), key=lambda kv: str(kv[0])):
+        if not isinstance(node, dict):
+            continue
+        recipe = node.get("recipe")
+        name = str(node.get("name") or "").strip()
+        if not name or not isinstance(recipe, list) or len(recipe) != 3:
+            continue
+        e1, e2, e3 = (str(x).strip() for x in recipe)
+        stats = [str(s).strip() for s in (node.get("stats") or []) if str(s).strip()]
+        rows.append(
+            (
+                str(nid),
+                name,
+                e1,
+                e2,
+                e3,
+                f"{e1.lower()}|{e2.lower()}|{e3.lower()}",
+                json.dumps(stats, ensure_ascii=False),
+            )
+        )
     return rows
 
 
@@ -583,6 +892,7 @@ def parse_pob_augment_meta(mod_runes_lua: Path) -> dict[str, dict[str, object]]:
             ("canSocketInJewellery", "can_socket_in_jewellery"),
             ("canSocketInCorruptedSanctified", "can_socket_in_corrupted_sanctified"),
             ("canSocketInChakraSlots", "can_socket_in_chakra_slots"),
+            ("isSocketBound", "is_socket_bound"),
         ):
             if f"{lua_key} = true" in body:
                 rules[py_key] = True
@@ -595,3 +905,39 @@ def parse_pob_augment_meta(mod_runes_lua: Path) -> dict[str, dict[str, object]]:
             "socket_rules": rules,
         }
     return meta
+
+
+def parse_pob_granted_skills(skills_dir: Path) -> list[tuple]:
+    """Parse ascendancy/item granted skills from `other.lua` and `minion.lua` via Lua parser."""
+    rows: list[tuple] = []
+    if not skills_dir.is_dir():
+        return rows
+    seen_names: set[str] = set()
+    for fname in ("other.lua", "minion.lua"):
+        fpath = skills_dir / fname
+        if not fpath.is_file():
+            continue
+        parsed = parse_lua_skill_entries(fpath.read_text(encoding="utf-8", errors="ignore"))
+        for skill_id, entry in parsed.items():
+            rec = extract_granted_skill_fields(
+                skill_id, entry, fname, skip_const_stats=_SKIP_CONST_STATS
+            )
+            if rec is None:
+                continue
+            key = rec["name"].lower()
+            if key in seen_names:
+                continue
+            seen_names.add(key)
+            rows.append(
+                (
+                    rec["skill_id"],
+                    rec["name"],
+                    rec["source"],
+                    rec["description"],
+                    rec["base_effectiveness"],
+                    rec["base_multiplier_l20"],
+                    rec["cooldown"],
+                    json.dumps(rec["constant_stats"], ensure_ascii=False),
+                )
+            )
+    return rows

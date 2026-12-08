@@ -78,7 +78,7 @@ def _intervals_disjoint(
 
 
 class FilterValidator:
-    """Strict PoE2 Patch 0.5.5 `.filter` syntax + gamedata validator."""
+    """Strict PoE2 `.filter` syntax + gamedata validator."""
 
     def __init__(self, index: FilterGamedataIndex | None = None) -> None:
         self.index = index or get_filter_gamedata_index()
@@ -590,6 +590,21 @@ class FilterValidator:
                     )
                     if not matched_cls:
                         hint = _closest_match(val, self.index.valid_filter_classes)
+                        if (
+                            val in ("Shields", "Shield")
+                            and "Tower Shields" in self.index.valid_filter_classes
+                        ):
+                            suggestion = (
+                                "Shields were split in PoE2 1.0.0; use "
+                                'Class == "Tower Shields" "Crest Shields" "Targes".'
+                            )
+                        elif (
+                            val in ("Round Shields", "Round Shield")
+                            and "Targes" in self.index.valid_filter_classes
+                        ):
+                            suggestion = 'Use official PoE2 1.0.0 `Class == "Targes"`.'
+                        else:
+                            suggestion = f"Did you mean: {hint}?" if hint else None
                         diags.append(
                             FilterDiagnostic(
                                 severity="error",
@@ -600,7 +615,7 @@ class FilterValidator:
                                 ),
                                 line=st.line,
                                 block_index=block_index,
-                                suggestion=f"Did you mean: {hint}?" if hint else None,
+                                suggestion=suggestion,
                             )
                         )
                 elif st.keyword == "BaseType":

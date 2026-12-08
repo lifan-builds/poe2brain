@@ -34,9 +34,7 @@ from poe2brain.i18n.resolver import (
 )
 from poe2brain.i18n.slang import (
     JEWEL_BASE_ZH_TO_EN,
-    KEYWORD_BASE_FALLBACKS,
     MAINLAND_UNIQUE_NAMES,
-    SLOT_BASE_FALLBACKS,
     SORTED_ZH_TERMS,
     UNIQUE_ICON_LEAF_MAP,
     ZH_ITEM_CLASS_MAP,
@@ -48,10 +46,8 @@ __all__ = [
     "BuildLanguage",
     "CanonicalLocale",
     "JEWEL_BASE_ZH_TO_EN",
-    "KEYWORD_BASE_FALLBACKS",
     "LocaleCatalog",
     "MAINLAND_UNIQUE_NAMES",
-    "SLOT_BASE_FALLBACKS",
     "SORTED_ZH_TERMS",
     "SocketedItemTextRequired",
     "UNIQUE_ICON_LEAF_MAP",

@@ -23,7 +23,6 @@ from poe2brain.config import (
 from poe2brain.http import (
     GGGRateLimiter,
     Poe2HttpClient,
-    aget_cached_json,
     get_cached_json,
 )
 from poe2brain.models.common import AffixSide, Poe2Model, SaleType, StatRollRange
@@ -452,10 +451,13 @@ def summarize_price_check(
 
     sec_min_ex = _quantile(securable_prices, 0.0)
     sec_med_ex = _quantile(securable_prices, 0.50)
+    sec_fees = [float(item.fee) for item in securable if item.fee is not None and item.fee >= 0]
+    sec_med_fee_raw = _quantile(sec_fees, 0.50)
+    sec_med_gold_fee = int(round(sec_med_fee_raw)) if sec_med_fee_raw is not None else None
 
     # Detect fake whisper lowballs undercutting executable Gold-fee Instant Buyout floor
     filtered_for_estimate = list(deduped_prices)
-    if sec_min_ex is not None and len(securable_prices) >= 2 and whisper_prices:
+    if sec_min_ex is not None and len(securable_prices) >= 1 and whisper_prices:
         lowballs = [p for p in whisper_prices if p < 0.5 * sec_min_ex]
         if lowballs:
             warnings.append(
@@ -473,16 +475,32 @@ def summarize_price_check(
     elif med_ex is not None and len(deduped_prices) >= 5:
         extreme_lows = [p for p in deduped_prices if p < 0.25 * med_ex]
         if extreme_lows and len(extreme_lows) <= len(deduped_prices) // 3:
+            tail = (
+                "verify buyout availability before underpricing."
+                if whisper_prices
+                else "likely sniped or mispriced; anchor to median before underpricing."
+            )
             warnings.append(
                 f"{len(extreme_lows)} extreme low outlier listing(s) "
-                f"(<25% of median {med_ex:.2f} ex) detected — "
-                f"verify Instant Buyout availability before underpricing."
+                f"(<25% of median {med_ex:.2f} ex) detected — {tail}"
             )
             trimmed = [p for p in deduped_prices if p >= 0.25 * med_ex]
             if trimmed:
                 filtered_for_estimate = trimmed
 
     iqr_ex = _iqr_mean(filtered_for_estimate)
+    if len(securable_prices) >= 2 and sec_med_ex is not None:
+        recommended_market_value_ex = sec_med_ex
+        price_basis = "securable_median"
+    elif len(securable_prices) == 1 and sec_min_ex is not None:
+        recommended_market_value_ex = sec_min_ex
+        price_basis = "securable_single"
+    elif iqr_ex is not None:
+        recommended_market_value_ex = iqr_ex
+        price_basis = "whisper_iqr_mean"
+    else:
+        recommended_market_value_ex = None
+        price_basis = "none"
 
     def _to_div(val: float | None) -> float | None:
         if val is None or divine_exalted is None or divine_exalted <= 0:
@@ -500,6 +518,7 @@ def summarize_price_check(
         p75_exalted=p75_ex,
         securable_min_exalted=sec_min_ex,
         securable_median_exalted=sec_med_ex,
+        securable_median_gold_fee=sec_med_gold_fee,
     )
 
     return DetailedPriceCheckResult(
@@ -509,6 +528,9 @@ def summarize_price_check(
         total_matches=total_matches if total_matches is not None else count_total,
         estimated_exalted=iqr_ex,
         estimated_divine=_to_div(iqr_ex),
+        recommended_market_value_exalted=recommended_market_value_ex,
+        price_basis=price_basis,
+        securable_median_gold_fee=sec_med_gold_fee,
         distribution=dist,
         listings=deduped,
         fixer_warnings=warnings,
@@ -577,8 +599,6 @@ class Trade2Client:
     async def __aexit__(self, *_: object) -> None:
         await self.aclose()
 
-    # --- Static Metadata (`/api/trade2/data/*`, 4h TTL) ---
-
     def get_static_data(
         self,
         endpoint: str,
@@ -604,57 +624,26 @@ class Trade2Client:
         result = raw.get("result", []) if isinstance(raw, Mapping) else []
         return [dict(item) for item in result if isinstance(item, Mapping)]
 
-    async def aget_static_data(
-        self,
-        endpoint: str,
-        *,
-        force_refresh: bool = False,
-    ) -> list[dict[str, Any]]:
-        key = endpoint.strip().lower()
-        if key not in STATIC_DATA_ENDPOINTS:
-            raise ValueError(
-                f"Unknown trade2 static data endpoint {endpoint!r}; "
-                f"expected one of {sorted(STATIC_DATA_ENDPOINTS)}"
-            )
-        url = f"{self.base_url}/data/{key}"
-        raw = await aget_cached_json(
-            url,
-            ttl_seconds=self.static_ttl_seconds,
-            cache_dir=self.cache_dir,
-            client=self.http_client,
-            force_refresh=force_refresh,
-            allow_stale_on_error=True,
-            now_fn=self._now_fn,
-        )
-        result = raw.get("result", []) if isinstance(raw, Mapping) else []
-        return [dict(item) for item in result if isinstance(item, Mapping)]
-
     def get_data_leagues(self, *, force_refresh: bool = False) -> list[dict[str, Any]]:
         return self.get_static_data("leagues", force_refresh=force_refresh)
-
-    def get_data_stats(self, *, force_refresh: bool = False) -> list[dict[str, Any]]:
-        return self.get_static_data("stats", force_refresh=force_refresh)
-
-    def get_data_items(self, *, force_refresh: bool = False) -> list[dict[str, Any]]:
-        return self.get_static_data("items", force_refresh=force_refresh)
-
-    def get_data_static(self, *, force_refresh: bool = False) -> list[dict[str, Any]]:
-        return self.get_static_data("static", force_refresh=force_refresh)
-
-    def get_data_filters(self, *, force_refresh: bool = False) -> list[dict[str, Any]]:
-        return self.get_static_data("filters", force_refresh=force_refresh)
-
-    # --- Search (`POST /api/trade2/search/poe2/<League>`) ---
 
     def _prepare_search_body(
         self,
         query: Mapping[str, Any] | None,
         *,
-        status_option: str,
-        securable_only: bool,
+        status_option: str | None,
+        securable_only: bool | None,
         sort: Mapping[str, str] | None,
     ) -> dict[str, Any]:
-        resolved_status = "securable" if securable_only else status_option
+        if securable_only is True:
+            resolved_status = "securable"
+        elif status_option is not None:
+            resolved_status = status_option
+        elif securable_only is False:
+            resolved_status = "available"
+        else:
+            resolved_status = "securable"
+
         if resolved_status not in VALID_STATUS_OPTIONS:
             raise ValueError(
                 f"Invalid trade2 status.option {resolved_status!r}; "
@@ -671,8 +660,13 @@ class Trade2Client:
             inner_query = raw
             resolved_sort = dict(sort) if sort is not None else {"price": "asc"}
 
-        if securable_only or status_option != "available" or "status" not in inner_query:
+        if securable_only is True or status_option is not None or "status" not in inner_query:
             inner_query["status"] = {"option": resolved_status}
+        elif securable_only is False and inner_query.get("status") in (
+            "securable",
+            {"option": "securable"},
+        ):
+            inner_query["status"] = {"option": "available"}
         elif isinstance(inner_query.get("status"), str):
             inner_query["status"] = {"option": inner_query["status"]}
 
@@ -686,8 +680,8 @@ class Trade2Client:
         query: Mapping[str, Any] | None = None,
         *,
         league: str = DEFAULT_LEAGUE,
-        status_option: str = "available",
-        securable_only: bool = False,
+        status_option: str | None = None,
+        securable_only: bool | None = None,
         sort: Mapping[str, str] | None = None,
     ) -> TradeSearchResponse:
         body = self._prepare_search_body(
@@ -715,8 +709,8 @@ class Trade2Client:
         query: Mapping[str, Any] | None = None,
         *,
         league: str = DEFAULT_LEAGUE,
-        status_option: str = "available",
-        securable_only: bool = False,
+        status_option: str | None = None,
+        securable_only: bool | None = None,
         sort: Mapping[str, str] | None = None,
     ) -> TradeSearchResponse:
         body = self._prepare_search_body(
@@ -738,8 +732,6 @@ class Trade2Client:
             league=league,
             trade_url=build_trade_url(league, qid, web_base_url=self.web_base_url),
         )
-
-    # --- Batched Item Fetch (`GET /api/trade2/fetch/<up_to_10_ids>?query=<id>&realm=poe2`) ---
 
     def fetch(
         self,
@@ -795,8 +787,6 @@ class Trade2Client:
                     fetched.append(dict(row))
         return fetched
 
-    # --- Bulk Exchange (`POST /api/trade2/exchange/poe2/<League>`) ---
-
     def _prepare_exchange_body(
         self,
         have: Sequence[str] | str,
@@ -843,8 +833,6 @@ class Trade2Client:
         url = f"{self.base_url}/exchange/poe2/{quote(league, safe='')}"
         resp = await self.http_client.apost_json(url, json_body=body)
         return _parse_exchange_response(resp, league=league)
-
-    # --- Listing Parsing & Price-Check Pipeline ---
 
     def _resolve_currency_rates(self, league: str) -> tuple[dict[str, float], float | None]:
         try:
@@ -950,8 +938,8 @@ class Trade2Client:
         league: str,
         rates: Mapping[str, float],
         query: Mapping[str, Any] | None,
-        status_option: str,
-        securable_only: bool,
+        status_option: str | None,
+        securable_only: bool | None,
     ) -> list[TradeListing]:
         submitted = self._prepare_search_body(
             query, status_option=status_option, securable_only=securable_only, sort=None
@@ -977,8 +965,8 @@ class Trade2Client:
         query: Mapping[str, Any] | None = None,
         *,
         league: str = DEFAULT_LEAGUE,
-        status_option: str = "available",
-        securable_only: bool = False,
+        status_option: str | None = None,
+        securable_only: bool | None = None,
         max_fetch: int = 20,
         limit: int | None = None,
         sort: Mapping[str, str] | None = None,
@@ -1002,58 +990,6 @@ class Trade2Client:
 
         rates_map, div_ex = self._resolve_currency_rates(league)
         raw_fetched = self.fetch(
-            search_res.result,
-            query_id=search_res.id,
-            max_items=fetch_cap,
-            browser_url=search_res.trade_url,
-        )
-        listings = self._priced_matches(
-            raw_fetched,
-            league=league,
-            rates=rates_map,
-            query=query,
-            status_option=status_option,
-            securable_only=securable_only,
-        )
-        return summarize_price_check(
-            listings,
-            league=league,
-            query_id=search_res.id,
-            trade_url=search_res.trade_url,
-            total_matches=search_res.total,
-            divine_exalted=div_ex,
-        )
-
-    async def aprice_check(
-        self,
-        query: Mapping[str, Any] | None = None,
-        *,
-        league: str = DEFAULT_LEAGUE,
-        status_option: str = "available",
-        securable_only: bool = False,
-        max_fetch: int = 20,
-        limit: int | None = None,
-        sort: Mapping[str, str] | None = None,
-    ) -> DetailedPriceCheckResult:
-        fetch_cap = max(limit, 10) if limit is not None else max_fetch
-        search_res = await self.asearch(
-            query,
-            league=league,
-            status_option=status_option,
-            securable_only=securable_only,
-            sort=sort,
-        )
-        if not search_res.result:
-            return summarize_price_check(
-                [],
-                league=league,
-                query_id=search_res.id,
-                trade_url=search_res.trade_url,
-                total_matches=search_res.total,
-            )
-
-        rates_map, div_ex = self._resolve_currency_rates(league)
-        raw_fetched = await self.afetch(
             search_res.result,
             query_id=search_res.id,
             max_items=fetch_cap,

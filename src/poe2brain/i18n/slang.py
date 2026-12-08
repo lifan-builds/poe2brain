@@ -4,10 +4,9 @@
 
 from __future__ import annotations
 
-# Longest-match-first bilingual terms covering PoE2 0.5.5 classes, ascendancies,
+# Longest-match-first bilingual terms covering PoE2 classes, ascendancies,
 # mechanics, popular skills, chase uniques, currencies, crafting levers, and slang.
 ZH_TO_EN_ALIASES: dict[str, str] = {
-    # --- 8 Playable Classes & 23 Ascendancies (zh-CN + zh-TW + community slang) ---
     "风暴编织者": "Stormweaver",
     "風暴編織者": "Stormweaver",
     "塑时术师": "Chronomancer",
@@ -80,7 +79,6 @@ ZH_TO_EN_ALIASES: dict[str, str] = {
     "神諭": "Oracle",
     "萨满": "Shaman",
     "薩滿": "Shaman",
-    # Base classes
     "女巫": "Witch",
     "魔巫": "Sorceress",
     "魔法师": "Sorceress",
@@ -109,7 +107,6 @@ ZH_TO_EN_ALIASES: dict[str, str] = {
     "決鬥者": "Duelist",
     "贵族": "Scion",
     "貴族": "Scion",
-    # --- Core PoE2 Mechanics, Defences, Keystones & Ailments ---
     "混沌免疫": "Chaos Inoculation",
     "异能魔力": "Eldritch Battery",
     "異能魔力": "Eldritch Battery",
@@ -161,7 +158,6 @@ ZH_TO_EN_ALIASES: dict[str, str] = {
     "暴擊": "Critical",
     "穿透": "Penetration",
     "抗性": "Resistance",
-    # --- Popular Skills, Supports & Chase Uniques ---
     "拉基亚塔的流光": "Rakiata's Flow",
     "拉基亞塔的流光": "Rakiata's Flow",
     "可控蜕变": "Controlled Metamorphosis",
@@ -247,7 +243,6 @@ ZH_TO_EN_ALIASES: dict[str, str] = {
     "冰霜炸彈": "Frost Bomb",
     "幽灵舞步": "Ghost Dance",
     "鬼舞": "Ghost Dance",
-    # --- Currencies, Crafting Levers & Atlas ---
     "神圣石": "Divine Orb",
     "神聖石": "Divine Orb",
     "崇高石": "Exalted Orb",
@@ -315,7 +310,6 @@ ZH_TO_EN_ALIASES: dict[str, str] = {
     "施法速度": "Cast Speed",
     "法术伤害": "Spell Damage",
     "法術傷害": "Spell Damage",
-    # --- High-Frequency Community Uniques, Jewels & Skill Nicknames ---
     "不朽恨意": "Undying Hate",
     "不朽之恨": "Undying Hate",
     "从无到有": "From Nothing",
@@ -346,12 +340,12 @@ SORTED_ZH_TERMS: tuple[tuple[str, str], ...] = tuple(
     sorted(ZH_TO_EN_ALIASES.items(), key=lambda kv: len(kv[0]), reverse=True)
 )
 
-# Mainland CN client Unique names that diverge from Taiwan/PoE2DB translations.
+# Mainland CN client Unique names absent from upstream Taiwan/PoE2DB `entity_names`
+# (text-only prose/SRT lookup; icon-backed WeGame uniques resolve via SQLite `uniques.dds_file`).
 MAINLAND_UNIQUE_NAMES: dict[str, str] = {
     "流丝之沙": "Sands of Silk",
     "法师之血": "Mageblood",
     "新生希望": "Nascent Hope",
-    "为了乌托邦": "For Utopia",
     "乌崔德圣杯": "Uhtred's Chalice",
     "贝拉的苦楚": "Beira's Anguish",
     "欧罗什的决心": "Olroth's Resolve",
@@ -364,13 +358,10 @@ MAINLAND_UNIQUE_NAMES: dict[str, str] = {
     "可控变形": "Controlled Metamorphosis",
     "泉井之心": "Heart of the Well",
     "信念的棱镜": "Prism of Belief",
-    "英雄的悲歌": "Heroic Tragedy",
     "无生之辱": "Morior Invictus",
     "收缩指令": "Constricting Command",
-    "均衡之符": "Astramentis",
     "遗孀之雹": "Widowhail",
     "阿兹里的统治": "Atziri's Rule",
-    "阿兹里的蔑视": "Atziri's Disdain",
     "神圣之火": "Sacred Flame",
     "浮华": "The Adorned",
     "拉维安加之灵": "Lavianga's Spirits",
@@ -394,19 +385,10 @@ JEWEL_BASE_ZH_TO_EN: dict[str, str] = {
     "红宝石": "Ruby",
 }
 
-# Icon asset leaf overrides where GGG internal art filenames differ from Unique display names.
+# Minimal fallback ONLY for uniques whose upstream EE2 icon is `%NOT_FOUND%`;
+# all other 437+ uniques resolve directly from SQLite `uniques.dds_file` / `art_leaf`.
 UNIQUE_ICON_LEAF_MAP: dict[str, str] = {
     "runicdiviner": "Runeseeker's Call",
-    "uhtredslegacy": "Uhtred's Chalice",
-    "thawinguniquecharm": "Nascent Hope",
-    "stoneuniquecharm": "For Utopia",
-    "dousinguniquecharm": "Beira's Anguish",
-    "mirrorring": "Kalandra's Touch",
-    "deliriumjewel": "Megalomaniac",
-    "ritualjewel": "From Nothing",
-    "vivisection": "Flesh Crucible",
-    "brassdome": "The Brass Dome",
-    "alphashowl": "Alpha's Howl",
 }
 
 ZH_ITEM_CLASS_MAP: dict[str, str] = {
@@ -468,32 +450,4 @@ ZH_RARITY_MAP: dict[str, str] = {
     "宝石": "Gem",
     "通貨": "Currency",
     "通货": "Currency",
-}
-
-KEYWORD_BASE_FALLBACKS: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("咒符", "护符"), "Golden Charm"),
-    (("魔力",), "Ultimate Mana Flask"),
-    (("生命",), "Ultimate Life Flask"),
-    (("法器",), "Crystal Focus"),
-    (("轻盾", "圆盾"), "Plated Buckler"),
-    (("盾", "格挡"), "Crucible Tower Shield"),
-    (("箭袋",), "Broadhead Quiver"),
-    (("战矛", "长矛"), "Hunting Spear"),
-    (("战弩", "十字弓", "弩"), "Dyad Crossbow"),
-    (("弓",), "Gemini Bow"),
-    (("细杖", "节杖"), "Slicing Quarterstaff"),
-    (("长杖",), "Chiming Staff"),
-    (("权杖",), "Shrine Sceptre"),
-    (("法杖",), "Attuned Wand"),
-)
-
-SLOT_BASE_FALLBACKS: dict[str, str] = {
-    "Amulet": "Solar Amulet",
-    "Ring": "Gold Ring",
-    "Ring2": "Gold Ring",
-    "Belt": "Utility Belt",
-    "Helm": "Gold Circlet",
-    "BodyArmour": "Altar Robe",
-    "Gloves": "Intricate Gloves",
-    "Boots": "Threaded Shoes",
 }

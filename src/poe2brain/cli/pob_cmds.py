@@ -2,14 +2,15 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Annotated, Any
 
 import typer
-from rich.table import Table
 
 from poe2brain.cli.common import (
     BuildLangOpt,
+    FullOpt,
     JsonOpt,
     _display_effective_dps,
     _display_pob_selection,
@@ -19,11 +20,13 @@ from poe2brain.cli.common import (
     _run_cli,
     console,
 )
-from poe2brain.config import DEFAULT_LEAGUE
-from poe2brain.knowledge.zh_aliases import format_audit_zh
-from poe2brain.mcp_server import (
+from poe2brain.cli.pob_executors import (
+    _default_ensure_pob_slot_loaded,
+    _default_get_build_service,
+    _fast_pob_stats,
     delete_pob_slot_snapshot,
     ensure_pob_slot_loaded,
+    execute_pob_ablate,
     execute_pob_calc_breakdown,
     execute_pob_compare,
     execute_pob_fix_gaps,
@@ -31,18 +34,50 @@ from poe2brain.mcp_server import (
     execute_pob_import_character,
     execute_pob_import_local,
     execute_pob_radius_jewels,
+    execute_pob_redo,
     execute_pob_spirit,
     execute_pob_supports,
     execute_pob_tree,
+    execute_pob_undo,
+    execute_pob_verify,
     execute_pob_what_if,
     get_build_service,
-    get_pob_slot_snapshot_path,
     normalize_item_text_for_pob2,
     normalize_pob_objective,
     parse_config_kv_pairs,
     poe2_pob_export,
     save_pob_slot_snapshot,
 )
+from poe2brain.config import (
+    DEFAULT_LEAGUE,
+    get_pob_slot_snapshot_path,
+    get_preferred_language,
+)
+
+
+def Table(*args: Any, **kwargs: Any) -> Any:
+    from rich.table import Table as _RichTable
+
+    return _RichTable(*args, **kwargs)
+
+
+def _normalize_locale(lang: Any) -> Any:
+    from poe2brain.i18n.resolver import _normalize_locale as _impl
+
+    return _impl(lang)
+
+
+def is_zh_language(lang: Any) -> bool:
+    from poe2brain.i18n.resolver import is_zh_language as _impl
+
+    return _impl(lang)
+
+
+def format_audit_zh(data: dict[str, Any], *, locale: Any) -> str:
+    from poe2brain.knowledge.zh_aliases import format_audit_zh as _impl
+
+    return _impl(data, locale=locale)
+
 
 pob_app = typer.Typer(
     help="Pillar 2: Headless Path of Building 2 builds, dewatering audits, and upgrades.",
@@ -67,7 +102,7 @@ def pob_load_cmd(
         int | None, typer.Option("--skill-group", help="Use this enabled main skill group.")
     ] = None,
     json_output: JsonOpt = False,
-    lang: BuildLangOpt = "en",
+    lang: BuildLangOpt = None,
 ) -> None:
     """Load a PoB2 share code, pobb.in URL, XML, or GGG .build JSON into a persistent named slot."""
 
@@ -91,19 +126,35 @@ def pob_load_cmd(
 @pob_app.command("stats")
 def pob_stats_cmd(
     slot: Annotated[str, typer.Option("--slot", help="Named PoB2 build slot.")] = "main",
+    full: FullOpt = False,
     json_output: JsonOpt = False,
-    lang: BuildLangOpt = "en",
+    lang: BuildLangOpt = None,
 ) -> None:
     """Extract FullDPS, TotalEHP, Life/ES/Mana, Spirit, resistances, Block, and Deflection."""
 
     def _compute() -> dict[str, Any]:
+        if (
+            get_build_service is _default_get_build_service
+            and ensure_pob_slot_loaded is _default_ensure_pob_slot_loaded
+            and "poe2brain.mcp_server" not in sys.modules
+        ):
+            return _fast_pob_stats(slot, full=full, json_output=json_output)
+
+        from poe2brain.pob.slim import project_pob_stats
+
         svc = get_build_service()
         ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
         out = svc.get_stats(slot=slot).model_dump(mode="json")
         out["slot"] = slot
-        return out
+        return project_pob_stats(out, full=full) if json_output else out
 
-    _run_cli(json_output, _compute, lambda d: _render_build_stats(d, lang=lang), lang=lang)
+    _run_cli(
+        json_output,
+        _compute,
+        lambda d: _render_build_stats(d, lang=lang),
+        lang=lang,
+        full_output=full,
+    )
 
 
 @pob_app.command("audit")
@@ -116,29 +167,48 @@ def pob_audit_cmd(
         bool,
         typer.Option("--apply", help="Persistently strip inflated PoB-warrior flags on the slot."),
     ] = False,
+    skill_group: Annotated[
+        int | None,
+        typer.Option("--skill-group", help="Audit this enabled main skill group."),
+    ] = None,
+    overcap: Annotated[
+        int,
+        typer.Option("--overcap", help="Minimum elemental resist overcap margin % to enforce."),
+    ] = 30,
+    full: FullOpt = False,
     json_output: JsonOpt = False,
-    lang: BuildLangOpt = "en",
+    lang: BuildLangOpt = None,
 ) -> None:
     """Dewatering audit: strip unsustainable config inflation vs Pinnacle Boss baseline."""
 
     def _compute() -> dict[str, Any]:
+        from poe2brain.pob.slim import project_pob_audit
+
         svc = get_build_service()
         if source:
-            svc.load_build(source, slot=slot)
+            svc.load_build(source, slot=slot, skill_group=skill_group)
             save_pob_slot_snapshot(svc, slot)
         else:
             ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
-        audit = svc.audit_build(slot=slot, apply_dewater=apply_dewater)
+        audit = svc.audit_build(
+            slot=slot,
+            apply_dewater=apply_dewater,
+            skill_group=skill_group,
+            overcap_target=overcap,
+            lang=lang,
+        )
         if apply_dewater:
             save_pob_slot_snapshot(svc, slot)
-        return audit.model_dump(mode="json")
+        out = audit.model_dump(mode="json")
+        return project_pob_audit(out, full=full) if json_output else out
 
     def _render(data: dict[str, Any]) -> None:
         raw_s = data["raw_stats"]
         sus_s = data["sustainable_pinnacle_stats"]
-        console.print(_display_pob_selection(sus_s, lang), markup=False)
-        if lang == "zh":
-            typer.echo(format_audit_zh(data))
+        eff_lang = lang if lang is not None else get_preferred_language()
+        console.print(_display_pob_selection(sus_s, eff_lang), markup=False)
+        if is_zh_language(eff_lang):
+            typer.echo(format_audit_zh(data, locale=_normalize_locale(eff_lang)))
             return
         console.print(
             f"[bold cyan]Dewatering Audit[/bold cyan] ({data['slot_name']}) "
@@ -166,7 +236,7 @@ def pob_audit_cmd(
         for bn in data.get("bottlenecks", []):
             console.print(f"  [magenta]Bottleneck:[/magenta] {bn}")
 
-    _run_cli(json_output, _compute, _render, lang=lang)
+    _run_cli(json_output, _compute, _render, lang=lang, full_output=full)
 
 
 @pob_app.command("compare")
@@ -181,13 +251,25 @@ def pob_compare_cmd(
         bool,
         typer.Option("--dewater", help="Compare sustainable Pinnacle Boss dewatered stats."),
     ] = False,
+    attribute: Annotated[
+        bool,
+        typer.Option(
+            "--attribute",
+            help="Run 5-domain counterfactual swaps (Items, Tree, Main Skill, Supports, Config).",
+        ),
+    ] = False,
     json_output: JsonOpt = False,
-    lang: BuildLangOpt = "en",
+    lang: BuildLangOpt = None,
 ) -> None:
     """Compare two persisted PoB2 slots across DPS/EHP, gear, skills, passives, and Gold respec."""
 
     def _compute() -> dict[str, Any]:
-        return execute_pob_compare(slot_a=slot_a, slot_b=slot_b, dewater=dewater)
+        return execute_pob_compare(
+            slot_a=slot_a,
+            slot_b=slot_b,
+            dewater=dewater,
+            attribute=attribute,
+        )
 
     def _render(data: dict[str, Any]) -> None:
         respec = data["respec_estimate"]
@@ -218,6 +300,24 @@ def pob_compare_cmd(
             f"({respec['refunded_passive_points']} passives, "
             f"{respec['refunded_ascendancy_points']} Ascendancy)"
         )
+        attr = data.get("attribution")
+        if isinstance(attr, dict) and attr.get("domains"):
+            bn_label = attr.get("top_bottleneck_label") or "-"
+            table = Table(title=f"5-Domain Counterfactual Attribution (#1: {bn_label})")
+            table.add_column("Rank", justify="right")
+            table.add_column("Domain", style="bold cyan")
+            table.add_column("DPS Δ%", justify="right")
+            table.add_column("EHP Δ%", justify="right")
+            table.add_column("Summary")
+            for dom in attr["domains"]:
+                table.add_row(
+                    str(dom["rank"]),
+                    str(dom["label"]),
+                    f"{dom['dps_pct']:+.2f}%",
+                    f"{dom['ehp_pct']:+.2f}%",
+                    str(dom.get("summary") or ""),
+                )
+            console.print(table)
 
     _run_cli(json_output, _compute, _render, lang=lang)
 
@@ -235,8 +335,12 @@ def pob_hc_audit_cmd(
         bool,
         typer.Option("--apply", help="Persistently strip inflated PoB-warrior flags on the slot."),
     ] = False,
+    overcap: Annotated[
+        int,
+        typer.Option("--overcap", help="Minimum elemental resist overcap margin % to enforce."),
+    ] = 30,
     json_output: JsonOpt = False,
-    lang: BuildLangOpt = "en",
+    lang: BuildLangOpt = None,
 ) -> None:
     """Audit HC Pinnacle Boss Max Hits, Bleed/Poison ES bypass, Chaos 2x ES, & Gold respecs."""
 
@@ -246,6 +350,8 @@ def pob_hc_audit_cmd(
             slot=slot,
             top_nodes=top_nodes,
             apply_dewater=apply_dewater,
+            overcap_target=overcap,
+            lang=lang,
         )
 
     def _render(data: dict[str, Any]) -> None:
@@ -298,11 +404,13 @@ def pob_eval_item_cmd(
     """Evaluate a candidate item non-destructively via PoB2 GetMiscCalculator()."""
 
     def _compute() -> dict[str, Any]:
+        from poe2brain.pob.cn import normalize_item_text_for_pob2 as normalize_cn_item_text
+
         svc = get_build_service()
         ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
         raw_txt = _read_item_input(file_path=file_path, text=item_text)
         assert raw_txt is not None
-        pob_txt = normalize_item_text_for_pob2(raw_txt)
+        pob_txt = normalize_item_text_for_pob2(normalize_cn_item_text(raw_txt))
         diff = svc.diff_item(
             pob_txt,
             target_slot=equip_slot,
@@ -428,7 +536,7 @@ def pob_nodes_cmd(
     ] = True,
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     json_output: JsonOpt = False,
-    lang: BuildLangOpt = "en",
+    lang: BuildLangOpt = None,
 ) -> None:
     """Rank reachable notables, anoints, Megalomaniac combos, or search/path the passive tree."""
 
@@ -541,6 +649,13 @@ def pob_runes_cmd(
         float | None,
         typer.Option("--max-budget", help="Optional max Exalted budget for Runes/Soul Cores."),
     ] = None,
+    equip_slot: Annotated[
+        str | None,
+        typer.Option(
+            "--equip-slot",
+            help="Optional single equipment slot filter (e.g. 'Weapon 1', 'Body Armour').",
+        ),
+    ] = None,
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     offline_prices: Annotated[
         bool, typer.Option("--offline-prices", help="Skip live economy quotes.")
@@ -563,6 +678,7 @@ def pob_runes_cmd(
             max_budget_exalted=max_budget,
             league=league,
             offline_prices=offline_prices,
+            equip_slot=equip_slot,
         ).model_dump(mode="json")
 
     def _render(data: dict[str, Any]) -> None:
@@ -616,7 +732,7 @@ def pob_calc_breakdown_cmd(
         int, typer.Option("--max-mods", help="Maximum modifier provenance rows to return.")
     ] = 40,
     json_output: JsonOpt = False,
-    lang: BuildLangOpt = "en",
+    lang: BuildLangOpt = None,
 ) -> None:
     """Explain exact PoB2 calculation formulas & modifier provenance (BASE/INC/MORE/FLAG)."""
 
@@ -713,9 +829,9 @@ def pob_supports_cmd(
         int, typer.Option("--top", help="Number of top support gem candidates to return.")
     ] = 15,
     json_output: JsonOpt = False,
-    lang: BuildLangOpt = "en",
+    lang: BuildLangOpt = None,
 ) -> None:
-    """Rank compatible PoE2 0.5.5 Support Gems (Tier I-III + Lineage) with Mana/Spirit checks."""
+    """Rank compatible PoE2 Support Gems (Tier I-III + Lineage) with Mana/Spirit checks."""
 
     def _compute() -> dict[str, Any]:
         return execute_pob_supports(
@@ -849,6 +965,18 @@ def pob_what_if_cmd(
             help="Equip override as 'Slot=ItemTextOrFilePath' (repeatable across multiple slots).",
         ),
     ] = None,
+    equip_slot: Annotated[
+        str | None,
+        typer.Option("--equip-slot", help="Equipment slot to test with --item-file/--item-text."),
+    ] = None,
+    item_file: Annotated[
+        Path | None,
+        typer.Option("--item-file", help="Path to candidate item text file for --equip-slot."),
+    ] = None,
+    item_text: Annotated[
+        str | None,
+        typer.Option("--item-text", help="Candidate item text for --equip-slot."),
+    ] = None,
     edit_slot: Annotated[
         str | None,
         typer.Option("--edit-slot", help="Existing equipped slot to edit in place."),
@@ -883,6 +1011,10 @@ def pob_what_if_cmd(
         list[str] | None,
         typer.Option("--config", help="Config key=value override (repeatable)."),
     ] = None,
+    level: Annotated[
+        int | None,
+        typer.Option("--level", help="Override character level (1..100)."),
+    ] = None,
     borrow_from: Annotated[
         str | None,
         typer.Option("--borrow-from", help="Reference PoB2 slot to transplant pieces from."),
@@ -914,12 +1046,15 @@ def pob_what_if_cmd(
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
-    """Run compound PoB2 what-if simulations (multi-slot, mod edits, passives, ref borrowing)."""
+    """Run compound PoB2 what-if simulations (multi-slot, mod edits, passives, level, borrow)."""
 
     def _compute() -> dict[str, Any]:
         return execute_pob_what_if(
             slot=slot,
             equip_items=equip,
+            equip_slot=equip_slot,
+            item_text=item_text,
+            item_file=str(item_file) if item_file is not None else None,
             edit_slot=edit_slot,
             add_mod_lines=add_mod,
             remove_mod_substrings=remove_mod,
@@ -927,6 +1062,7 @@ def pob_what_if_cmd(
             alloc_node_ids=alloc_node,
             dealloc_node_ids=dealloc_node,
             set_config=config_kv,
+            level=level,
             borrow_from_slot=borrow_from,
             borrow_slots=borrow_slot,
             borrow_main_skill=borrow_main_skill,
@@ -938,9 +1074,9 @@ def pob_what_if_cmd(
         base_st = data["baseline_stats"]
         after_st = data["after_stats"]
         sp_delta = int(after_st["spirit_unreserved"]) - int(base_st["spirit_unreserved"])
+        mode_tag = "NO-OP" if data.get("no_op") else ("applied" if data["applied"] else "preview")
         console.print(
-            f"[bold cyan]PoB2 What-If Simulation[/bold cyan] "
-            f" {data['slot']} ({'applied' if data['applied'] else 'preview'})"
+            f"[bold cyan]PoB2 What-If Simulation[/bold cyan]  {data['slot']} ({mode_tag})"
         )
         console.print(
             f"  Effective DPS  {base_st['effective_dps']:,.1f} -> "
@@ -990,7 +1126,7 @@ def pob_import_local_cmd(
         typer.Option("--list", help="List detected local PoB2 .xml builds without loading."),
     ] = False,
     json_output: JsonOpt = False,
-    lang: BuildLangOpt = "en",
+    lang: BuildLangOpt = None,
 ) -> None:
     """Discover or load saved local Path of Building (PoE2) .xml builds (zero-auth)."""
 
@@ -1022,8 +1158,9 @@ def pob_import_local_cmd(
             console.print(table)
             return
         st = data["stats"]
-        if lang == "zh":
-            _render_build_stats({**st, "slot": data["slot"]}, lang=lang)
+        eff_lang = lang if lang is not None else get_preferred_language()
+        if is_zh_language(eff_lang):
+            _render_build_stats({**st, "slot": data["slot"]}, lang=eff_lang)
             return
         console.print(
             f"[bold green]Loaded local PoB2 build[/bold green] {data['build_name']} -> "
@@ -1048,7 +1185,7 @@ def pob_import_character_cmd(
         typer.Option("--list", help="List characters on your GGG OAuth account."),
     ] = False,
     json_output: JsonOpt = False,
-    lang: BuildLangOpt = "en",
+    lang: BuildLangOpt = None,
 ) -> None:
     """Import a 国服 PoE2DB export or an international GGG account character."""
 
@@ -1075,8 +1212,9 @@ def pob_import_character_cmd(
             console.print(table)
             return
         st = data["stats"]
-        if lang == "zh":
-            _render_build_stats({**st, "slot": data["slot"]}, lang=lang)
+        eff_lang = lang if lang is not None else get_preferred_language()
+        if is_zh_language(eff_lang):
+            _render_build_stats({**st, "slot": data["slot"]}, lang=eff_lang)
             return
         console.print(
             f"[bold green]Imported character[/bold green] ({data['realm']}) -> "
@@ -1140,11 +1278,13 @@ def pob_equip_cmd(
     """Persistently equip an item into a PoB2 build slot and return updated BuildStats."""
 
     def _compute() -> dict[str, Any]:
+        from poe2brain.pob.cn import normalize_item_text_for_pob2 as normalize_cn_item_text
+
         svc = get_build_service()
         ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
         raw_txt = _read_item_input(file_path=file_path, text=item_text)
         assert raw_txt is not None
-        pob_txt = normalize_item_text_for_pob2(raw_txt)
+        pob_txt = normalize_item_text_for_pob2(normalize_cn_item_text(raw_txt))
         stats = svc.equip_item(pob_txt, target_slot=equip_slot, slot=slot)
         save_pob_slot_snapshot(svc, slot)
         out = stats.model_dump(mode="json")
@@ -1354,7 +1494,14 @@ def pob_fix_gaps_cmd(
     verify: Annotated[
         bool, typer.Option("--verify/--no-verify", help="Verify rune swaps in PoB2 scratch slot.")
     ] = True,
-    lang: BuildLangOpt = "en",
+    apply: Annotated[
+        bool,
+        typer.Option(
+            "--apply",
+            help="Persistently apply solved quest/rune/catalyst/passive fixes to --slot.",
+        ),
+    ] = False,
+    lang: BuildLangOpt = None,
     json_output: JsonOpt = False,
 ) -> None:
     """Solve resistance & attribute gaps via quest rewards, runes, catalysts, and nearby nodes."""
@@ -1367,6 +1514,7 @@ def pob_fix_gaps_cmd(
             attr_buffer=attr_buffer,
             max_passive_points=max_points,
             verify_in_pob=verify,
+            apply=apply,
         )
 
     def _render(data: dict[str, Any]) -> None:
@@ -1375,13 +1523,18 @@ def pob_fix_gaps_cmd(
             if data.get("all_gaps_resolved")
             else "[yellow]PARTIAL[/yellow]"
         )
-        console.print(f"[bold cyan]PoB2 Gap Fixer ({data['slot_name']})[/bold cyan] — {status}")
+        applied_tag = " [bold green](APPLIED)[/bold green]" if data.get("applied") else ""
+        console.print(
+            f"[bold cyan]PoB2 Gap Fixer ({data['slot_name']})[/bold cyan] — {status}{applied_tag}"
+        )
         for idx, step in enumerate(data.get("steps") or [], start=1):
             v_tag = " [PoB2 verified]" if step.get("verified_in_pob") else ""
             console.print(
                 f"  {idx}. [{step['stage']}] {step['action']} "
                 f"({step['slot_or_target']}, {step['cost_summary']}){v_tag}"
             )
+        for mut in data.get("applied_mutations") or []:
+            console.print(f"  [green]Applied:[/green] {mut}")
         for rec in data.get("next_gear_recommendations") or []:
             console.print(f"  [yellow]Next gear fix:[/yellow] {rec}")
 
@@ -1414,7 +1567,14 @@ def pob_spirit_cmd(
     objective: Annotated[
         str, typer.Option("--objective", help="Optimization objective: balanced, dps, or ehp.")
     ] = "balanced",
-    lang: BuildLangOpt = "en",
+    apply: Annotated[
+        bool,
+        typer.Option(
+            "--apply",
+            help="Persistently toggle equipped Spirit reservation gems in --slot (undoable).",
+        ),
+    ] = False,
+    lang: BuildLangOpt = None,
     json_output: JsonOpt = False,
 ) -> None:
     """Audit Weapon Set 1/2 Spirit pools and solve exact 0/1 knapsack Spirit reservations."""
@@ -1430,14 +1590,18 @@ def pob_spirit_cmd(
             exclude_skills=exclude,
             candidate_skills=candidates,
             objective=obj,
+            apply=apply,
         )
 
     def _render(data: dict[str, Any]) -> None:
+        applied_tag = " [bold green](APPLIED)[/bold green]" if data.get("applied") else ""
         console.print(
-            f"[bold cyan]PoB2 Spirit Optimizer ({data['slot_name']})[/bold cyan] "
+            f"[bold cyan]PoB2 Spirit Optimizer ({data['slot_name']})[/bold cyan]{applied_tag} "
             f"(WS{data['active_weapon_set']}, budget={data['capacity']}, "
             f"reserved={data['reserved_after']}, free={data['unreserved_after']})"
         )
+        for chg in data.get("applied_changes") or []:
+            console.print(f"  [green]Applied:[/green] {chg}")
         for pool in data.get("weapon_set_pools") or []:
             ov = " [red]OVERFLOW[/red]" if pool.get("is_overflowing") else ""
             console.print(
@@ -1509,7 +1673,8 @@ def pob_daemon_cmd(
 @pob_app.command("tree")
 def pob_tree_cmd(
     mode: Annotated[
-        str, typer.Option("--mode", "-m", help="Mode: rank-wheels, prune, or weapon-set.")
+        str,
+        typer.Option("--mode", "-m", help="Mode: rank-wheels, prune, weapon-set, or steiner."),
     ] = "rank-wheels",
     slot: Annotated[str, typer.Option("--slot", help="Named PoB2 build slot.")] = "main",
     stat: Annotated[
@@ -1522,15 +1687,22 @@ def pob_tree_cmd(
     max_evals: Annotated[
         int, typer.Option("--max-evals", help="Max leaf evaluations in prune mode.")
     ] = 25,
+    targets: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--targets",
+            help="Comma-separated or repeatable target node names/IDs for --mode steiner.",
+        ),
+    ] = None,
     lang: BuildLangOpt = None,
     json_output: JsonOpt = False,
 ) -> None:
-    """Rank passive wheels, prune lowest-impact leaf nodes, or analyze Weapon Set tree splits."""
-    valid_modes = {"rank-wheels", "prune", "weapon-set"}
+    """Rank passive wheels, prune leaves, solve Steiner target paths, or analyze WS1/WS2 splits."""
+    valid_modes = {"rank-wheels", "prune", "weapon-set", "steiner"}
     clean_mode = mode.strip().lower()
     if clean_mode not in valid_modes:
         raise typer.BadParameter(
-            f"Unsupported --mode {mode!r}; expected rank-wheels, prune, or weapon-set."
+            f"Unsupported --mode {mode!r}; expected rank-wheels, prune, weapon-set, or steiner."
         )
 
     def _compute() -> dict[str, Any]:
@@ -1541,38 +1713,321 @@ def pob_tree_cmd(
             max_path_dist=max_dist,
             top_n=top,
             max_evals=max_evals,
+            targets=targets,
         )
 
     def _render(data: dict[str, Any]) -> None:
-        if "wheels" in data:
+        slot_lbl = data.get("slot") or data.get("slot_name") or slot
+        if data.get("mode") == "steiner" or "added_nodes" in data:
             console.print(
-                f"[bold cyan]Passive Wheels ({data['slot_name']}, stat={data['stat']})[/bold cyan]"
+                f"[bold cyan]Steiner Passive Path ({slot_lbl})[/bold cyan] "
+                f"targets={', '.join(data.get('resolved_target_names') or [])} | "
+                f"{data.get('total_points_needed', 0)} pts "
+                f"(saved {data.get('shared_travel_points_saved', 0)} vs naive "
+                f"{data.get('naive_sum_points', 0)}) | "
+                f"DPS {data.get('dps_pct', 0.0):+.2f}% | EHP {data.get('ehp_pct', 0.0):+.2f}%"
+            )
+            for nd in data.get("added_nodes") or []:
+                mark = " [TARGET]" if nd.get("is_target") else ""
+                console.print(
+                    f"  {nd['step']}. {nd['name']} (id={nd['node_id']}, {nd['node_type']}){mark}"
+                )
+            for w in data.get("warnings") or []:
+                console.print(f"  [yellow]Warning:[/yellow] {w}")
+        elif "wheels" in data:
+            console.print(
+                f"[bold cyan]Passive Wheels ({slot_lbl}, stat={data['stat']})[/bold cyan]"
             )
             for idx, w in enumerate(data.get("wheels") or [], start=1):
                 console.print(
                     f"  {idx}. {', '.join(w['notable_names'])} "
-                    f"({w['points_needed']} pts, {w['per_point_pct']:+.2f}%/pt, "
-                    f"total {w['joint_pct']:+.2f}%)"
+                    f"({w.get('total_points_needed', w.get('points_needed', 0))} pts, "
+                    f"{w.get('stat_pct_per_point', w.get('per_point_pct', 0.0)):+.2f}%/pt, "
+                    f"total {w.get('stat_pct', w.get('joint_pct', 0.0)):+.2f}%)"
                 )
         elif "candidates" in data:
             console.print(
-                f"[bold cyan]Prune Candidates ({data['slot_name']}, "
-                f"stat={data['stat']})[/bold cyan]"
+                f"[bold cyan]Prune Candidates ({slot_lbl}, stat={data['stat']})[/bold cyan]"
             )
             for idx, c in enumerate(data.get("candidates") or [], start=1):
                 console.print(
                     f"  {idx}. {c['name']} (id={c['node_id']}, "
-                    f"DPS {c['dps_delta_pct']:+.2f}%, EHP {c['ehp_delta_pct']:+.2f}%, "
-                    f"refund={c['respec_gold_cost']:,}g)"
+                    f"DPS {c.get('dps_pct', c.get('dps_delta_pct', 0.0)):+.2f}%, "
+                    f"EHP {c.get('ehp_pct', c.get('ehp_delta_pct', 0.0)):+.2f}%, "
+                    f"refund={c.get('refund_gold_cost', c.get('respec_gold_cost', 0)):,}g)"
                 )
         else:
             console.print(
-                f"[bold cyan]Weapon Set Tree Split ({data['slot_name']})[/bold cyan] "
+                f"[bold cyan]Weapon Set Tree Split ({slot_lbl})[/bold cyan] "
                 f"WS1={data.get('ws1_points_used', 0)} / WS2={data.get('ws2_points_used', 0)} "
                 f"(cap={data.get('max_weapon_set_points', 24)}, "
                 f"unused={data.get('unused_weapon_set_capacity', 0)})"
             )
             for rec in data.get("recommendations") or []:
-                console.print(f"  - [{rec['weapon_set']}] {rec['title']}: {rec['rationale']}")
+                ws_t = rec.get("target_weapon_set") or rec.get("weapon_set") or "Both"
+                cat = rec.get("category") or rec.get("title") or ""
+                console.print(f"  - [{ws_t}] {cat}: {rec['rationale']}")
 
     _run_cli(json_output, _compute, _render, lang=lang)
+
+
+@pob_app.command("ablate")
+def pob_ablate_cmd(
+    slot: Annotated[str, typer.Option("--slot", help="Named PoB2 build slot.")] = "main",
+    kind: Annotated[
+        str,
+        typer.Option("--kind", help="Contribution kind: all, node, gem, item, config, or affix."),
+    ] = "all",
+    equip_slot: Annotated[
+        str | None,
+        typer.Option(
+            "--equip-slot",
+            help="Equipment slot to ablate per-affix (required when --kind affix).",
+        ),
+    ] = None,
+    top: Annotated[int, typer.Option("--top", help="Top N ranked contributions to return.")] = 12,
+    max_per_kind: Annotated[
+        int, typer.Option("--max-per-kind", help="Max candidates evaluated per kind.")
+    ] = 10,
+    pairs: Annotated[
+        int,
+        typer.Option(
+            "--pairs",
+            help="Run pairwise synergy ablation over top-K single-factor entries (0=off, >=2=on).",
+        ),
+    ] = 0,
+    lang: BuildLangOpt = None,
+    json_output: JsonOpt = False,
+) -> None:
+    """Ablate nodes, support gems, items, config toggles, or per-item affixes non-destructively."""
+    clean_kind = kind.strip().lower()
+    if clean_kind not in {"all", "node", "gem", "item", "config", "affix"}:
+        raise typer.BadParameter(
+            f"Unsupported --kind {kind!r}; expected all, node, gem, item, config, or affix."
+        )
+    if clean_kind == "affix" and not (equip_slot and equip_slot.strip()):
+        raise typer.BadParameter(
+            "Pass --equip-slot <Slot> (e.g. 'Weapon 1', 'Body Armour') with --kind affix."
+        )
+
+    def _compute() -> dict[str, Any]:
+        return execute_pob_ablate(
+            slot=slot,
+            kind=clean_kind,  # type: ignore[arg-type]
+            top_k=top,
+            max_candidates_per_kind=max_per_kind,
+            equip_slot=equip_slot,
+            pairs=pairs,
+        )
+
+    def _render(data: dict[str, Any]) -> None:
+        status_tag = "complete" if data.get("complete") else "INCOMPLETE"
+        eq_tag = f", slot={data['equip_slot']}" if data.get("equip_slot") else ""
+        console.print(
+            f"[bold cyan]PoB2 Ablation ({data['slot']}, kind={data['kind']}{eq_tag})[/bold cyan] "
+            f"[{status_tag}] — Baseline DPS {data['baseline_dps']:,.1f} | "
+            f"EHP {data['baseline_ehp']:,.1f} "
+            f"({data['evaluated_candidates']}/{data['total_candidates']} evaluated)"
+        )
+        table = Table()
+        table.add_column("Kind")
+        table.add_column("Target", style="bold")
+        table.add_column("DPS Δ%", justify="right")
+        table.add_column("EHP Δ%", justify="right")
+        table.add_column("Notes")
+        for row in data.get("entries") or []:
+            notes = list(row.get("notes") or [])
+            if row.get("path_contribution"):
+                notes.insert(0, f"path (+{row.get('orphaned_nodes', 0)} orphaned)")
+            table.add_row(
+                str(row["kind"]),
+                str(row["label"]),
+                f"{row['dps_delta_pct']:+.2f}%",
+                f"{row['ehp_delta_pct']:+.2f}%",
+                "; ".join(notes),
+            )
+        console.print(table)
+        pair_rows = data.get("pairwise_entries") or []
+        if pair_rows:
+            ptable = Table(title="Pairwise Synergy Ablation")
+            ptable.add_column("Pair", style="bold")
+            ptable.add_column("Combined DPS%", justify="right")
+            ptable.add_column("Additive%", justify="right")
+            ptable.add_column("Synergy DPS%", justify="right")
+            ptable.add_column("Synergy EHP%", justify="right")
+            for prow in pair_rows:
+                ptable.add_row(
+                    f"{prow['first_label']} + {prow['second_label']}",
+                    f"{prow['combined_dps_delta_pct']:+.2f}%",
+                    f"{prow['additive_expected_pct']:+.2f}%",
+                    f"{prow['synergy_dps_pct']:+.2f}%",
+                    f"{prow['synergy_ehp_pct']:+.2f}%",
+                )
+            console.print(ptable)
+        for note in data.get("summary_notes") or []:
+            console.print(f"  [yellow]Note:[/yellow] {note}")
+
+    _run_cli(json_output, _compute, _render, lang=lang)
+
+
+@pob_app.command("undo")
+def pob_undo_cmd(
+    slot: Annotated[str, typer.Option("--slot", help="Named PoB2 build slot.")] = "main",
+    json_output: JsonOpt = False,
+    lang: BuildLangOpt = None,
+) -> None:
+    """Undo the last mutation on a PoB2 build slot (up to 30 snapshots)."""
+
+    def _compute() -> dict[str, Any]:
+        return execute_pob_undo(slot=slot)
+
+    def _render(data: dict[str, Any]) -> None:
+        st = data["stats"]
+        console.print(
+            f"[bold cyan]Undone PoB2 Slot ({data['slot']})[/bold cyan] "
+            f"(undo_depth={data['undo_depth']}, redo_depth={data['redo_depth']})"
+        )
+        _render_build_stats({**st, "slot": data["slot"]}, "Restored Build Stats", lang)
+
+    _run_cli(json_output, _compute, _render, lang=lang)
+
+
+@pob_app.command("redo")
+def pob_redo_cmd(
+    slot: Annotated[str, typer.Option("--slot", help="Named PoB2 build slot.")] = "main",
+    json_output: JsonOpt = False,
+    lang: BuildLangOpt = None,
+) -> None:
+    """Redo a previously undone mutation on a PoB2 build slot."""
+
+    def _compute() -> dict[str, Any]:
+        return execute_pob_redo(slot=slot)
+
+    def _render(data: dict[str, Any]) -> None:
+        st = data["stats"]
+        console.print(
+            f"[bold cyan]Redone PoB2 Slot ({data['slot']})[/bold cyan] "
+            f"(undo_depth={data['undo_depth']}, redo_depth={data['redo_depth']})"
+        )
+        _render_build_stats({**st, "slot": data["slot"]}, "Restored Build Stats", lang)
+
+    _run_cli(json_output, _compute, _render, lang=lang)
+
+
+@pob_app.command("verify")
+def pob_verify_cmd(
+    expect: Annotated[
+        str,
+        typer.Option("--expect", help="Expected direction: up, down, or flat."),
+    ],
+    metric: Annotated[
+        str,
+        typer.Option("--metric", help="Metric to verify: dps or ehp."),
+    ] = "dps",
+    slot: Annotated[str, typer.Option("--slot", help="Target PoB2 build slot.")] = "main",
+    tolerance: Annotated[
+        float,
+        typer.Option("--tolerance", help="Absolute % tolerance band treated as 'flat'."),
+    ] = 0.05,
+    fail_on_mismatch: Annotated[
+        bool,
+        typer.Option(
+            "--fail-on-mismatch",
+            help="Exit with code 1 when actual direction does not match --expect.",
+        ),
+    ] = False,
+    equip: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--equip",
+            help="Equip override as 'Slot=ItemTextOrFilePath' (repeatable).",
+        ),
+    ] = None,
+    equip_slot: Annotated[
+        str | None,
+        typer.Option("--equip-slot", help="Equipment slot to test with --item-file/--item-text."),
+    ] = None,
+    item_file: Annotated[
+        Path | None,
+        typer.Option("--item-file", help="Path to candidate item text file for --equip-slot."),
+    ] = None,
+    item_text: Annotated[
+        str | None,
+        typer.Option("--item-text", help="Candidate item text for --equip-slot."),
+    ] = None,
+    edit_slot: Annotated[
+        str | None,
+        typer.Option("--edit-slot", help="Existing equipped slot to edit in place."),
+    ] = None,
+    add_mod: Annotated[
+        list[str] | None,
+        typer.Option("--add-mod", help="Explicit modifier line to append to --edit-slot."),
+    ] = None,
+    remove_mod: Annotated[
+        list[str] | None,
+        typer.Option("--remove-mod", help="Substring of explicit mod line(s) to strip."),
+    ] = None,
+    set_quality: Annotated[
+        int | None,
+        typer.Option("--set-quality", help="Override Quality % on --edit-slot."),
+    ] = None,
+    alloc_node: Annotated[
+        list[int] | None,
+        typer.Option("--alloc-node", help="Passive node ID to allocate (repeatable)."),
+    ] = None,
+    dealloc_node: Annotated[
+        list[int] | None,
+        typer.Option("--dealloc-node", help="Passive node ID to deallocate (repeatable)."),
+    ] = None,
+    config_kv: Annotated[
+        list[str] | None,
+        typer.Option("--config", help="Config key=value override (repeatable)."),
+    ] = None,
+    level: Annotated[
+        int | None,
+        typer.Option("--level", help="Override character level (1..100)."),
+    ] = None,
+    lang: BuildLangOpt = None,
+    json_output: JsonOpt = False,
+) -> None:
+    """Run a non-destructive CoW what-if and assert DPS/EHP direction (up, down, or flat)."""
+    mismatch_exit = False
+
+    def _compute() -> dict[str, Any]:
+        nonlocal mismatch_exit
+        data = execute_pob_verify(
+            expect=expect,
+            metric=metric,
+            slot=slot,
+            tolerance_pct=tolerance,
+            equip_items=equip,
+            equip_slot=equip_slot,
+            item_text=item_text,
+            item_file=str(item_file) if item_file is not None else None,
+            edit_slot=edit_slot,
+            add_mod_lines=add_mod,
+            remove_mod_substrings=remove_mod,
+            set_quality=set_quality,
+            alloc_node_ids=alloc_node,
+            dealloc_node_ids=dealloc_node,
+            set_config=config_kv,
+            level=level,
+        )
+        if fail_on_mismatch and not data.get("passed", False):
+            mismatch_exit = True
+        return data
+
+    def _render(data: dict[str, Any]) -> None:
+        badge = "[bold green]PASS[/bold green]" if data["passed"] else "[bold red]FAIL[/bold red]"
+        console.print(
+            f"[bold cyan]PoB2 Verify ({data['slot']} | {data['metric'].upper()})[/bold cyan] "
+            f"{badge} — expected={data['expected']} actual={data['actual_direction']} "
+            f"({data['delta_pct']:+.2f}%, {data['before']:,.2f} -> {data['after']:,.2f}) "
+            f"[rolled_back={data['rolled_back']}]"
+        )
+        for warning in data.get("warnings") or []:
+            console.print(f"  [yellow]Warning:[/yellow] {warning}", markup=False)
+
+    _run_cli(json_output, _compute, _render, lang=lang)
+    if mismatch_exit:
+        raise typer.Exit(code=1)

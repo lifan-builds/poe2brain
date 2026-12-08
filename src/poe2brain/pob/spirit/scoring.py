@@ -1,18 +1,43 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""SQLite Spirit cost lookups, archetype detection, and skill value scoring for PoE2 0.5.5."""
+"""SQLite Spirit cost lookups, archetype detection, and skill value scoring for PoE2."""
 
 from __future__ import annotations
 
 import json
+import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
-from typing import Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
-from poe2brain.knowledge.service import KnowledgeService
 from poe2brain.models.builds import BuildStats
+from poe2brain.pob.bridge import Pob2Bridge
 from poe2brain.pob.spirit.models import SpiritObjective, SpiritRole
 
-# Verified Patch 0.5.5 Spirit skill/support scoring profiles:
+if TYPE_CHECKING:
+    from poe2brain.knowledge.service import KnowledgeService
+    from poe2brain.pob.service import BuildService
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredSpiritImpact:
+    """PoB2-measured marginal stat delta of enabling a persistent Spirit skill."""
+
+    dps_pct: float = 0.0
+    ehp_pct: float = 0.0
+    mana_regen_pct: float = 0.0
+    life_regen_pct: float = 0.0
+
+    @property
+    def is_modeled(self) -> bool:
+        return (
+            abs(self.dps_pct) >= 0.5
+            or abs(self.ehp_pct) >= 0.5
+            or abs(self.mana_regen_pct) >= 2.0
+            or abs(self.life_regen_pct) >= 2.0
+        )
+
+# Verified PoE2 Spirit skill/support scoring profiles:
 # name -> (role, dps_base, ehp_base, sustain_base, utility_base, archetype_hint, rationale)
 _CURATED_SPIRIT_PROFILES: dict[str, tuple[SpiritRole, float, float, float, float, str, str]] = {
     "archmage": ("core", 95.0, 0.0, 0.0, 0.0, "caster", "Core mana-scaling lightning spell engine"),
@@ -105,8 +130,9 @@ _CURATED_SPIRIT_PROFILES: dict[str, tuple[SpiritRole, float, float, float, float
         0.0,
         0.0,
         0.0,
-        "chaos",
-        "Automatic Wither stacks for Chaos damage builds",
+        "dot",
+        "Automatic Wither stacks (+50% Damage Taken over Time at 10 stacks — "
+        "applies to ALL DoT types in PoE2 1.0.0)",
     ),
     "overwhelming presence": (
         "dps",
@@ -115,7 +141,8 @@ _CURATED_SPIRIT_PROFILES: dict[str, tuple[SpiritRole, float, float, float, float
         0.0,
         6.0,
         "any",
-        "Lowers enemy Stun & Elemental Ailment thresholds in Presence",
+        "Lowers enemy Stun & Elemental Ailment thresholds in Presence "
+        "(PoE2 1.0.0: reduced -> less)",
     ),
     "raging spirits": (
         "dps",
@@ -145,13 +172,59 @@ _CURATED_SPIRIT_PROFILES: dict[str, tuple[SpiritRole, float, float, float, float
         "Massive more Evasion stages + gale knockback on hit",
     ),
     "grim feast": (
-        "ehp",
+        "utility",
         0.0,
-        54.0,
-        6.0,
+        2.0,
+        0.0,
         0.0,
         "es",
-        "Overflowing Energy Shield remnants for up to 2x ES pool",
+        "Legacy/disabled since 0.2.0 — replace with Convalescence or Ghost Dance",
+    ),
+    "projected mirage": (
+        "dps",
+        52.0,
+        0.0,
+        0.0,
+        6.0,
+        "attack",
+        "Autonomous Mirage firing your bow/attack skill (renamed from Mirage Archer in 1.0)",
+    ),
+    "mirage archer": (
+        "dps",
+        52.0,
+        0.0,
+        0.0,
+        6.0,
+        "attack",
+        "Autonomous Mirage firing your bow/attack skill (renamed Projected Mirage in 1.0)",
+    ),
+    "alchemist's boon": (
+        "sustain",
+        8.0,
+        22.0,
+        36.0,
+        6.0,
+        "life",
+        "Tier 4 persistent flask-recovery and charge buff",
+    ),
+    "plague bearer": (
+        "dps",
+        44.0,
+        0.0,
+        0.0,
+        4.0,
+        "dot",
+        "Stores Poison damage and releases Necrotic Poison burst in PoE2 1.0.0",
+    ),
+    "charge regulation": (
+        "dps",
+        30.0,
+        12.0,
+        0.0,
+        4.0,
+        "any",
+        "Charge-scaling buff (PoE2 1.0.0 double nerf: Frenzy Skill Speed "
+        "24-25% -> 18-19% and Power Crit reduced)",
     ),
     "convalescence": (
         "ehp",
@@ -252,6 +325,15 @@ _CURATED_SPIRIT_PROFILES: dict[str, tuple[SpiritRole, float, float, float, float
         "life",
         "15 Spirit support adder granting +30% Life Recovery from Flasks",
     ),
+    "herbalism ii": (
+        "sustain",
+        0.0,
+        22.0,
+        28.0,
+        0.0,
+        "life",
+        "30 Spirit support adder granting +50% Life Recovery from Flasks",
+    ),
     "vitality i": (
         "sustain",
         0.0,
@@ -272,7 +354,6 @@ _AUTO_CANDIDATE_NAMES: tuple[str, ...] = (
     "Vitality I",
     "Ghost Dance",
     "Wind Dancer",
-    "Grim Feast",
     "Herald of Ice",
     "Herald of Thunder",
     "Herald of Ash",
@@ -295,6 +376,8 @@ def _lookup_skill_mechanics(
     probes = [cleaned]
     if not cleaned.endswith((" I", " II", " III")):
         probes.append(f"{cleaned} I")
+    if cleaned.lower() == "projected mirage":
+        probes.append("Mirage Archer")
 
     for probe in probes:
         rows = ks.db.query_all(
@@ -374,13 +457,53 @@ def _detect_archetype(
         tok in skill_text
         for tok in ("essence drain", "contagion", "hexblast", "poison", "dark effigy", "chaos")
     )
+    is_dot = any(
+        tok in skill_text
+        for tok in (
+            "essence drain",
+            "contagion",
+            "poison",
+            "toxic",
+            "gas arrow",
+            "vine arrow",
+            "plague bearer",
+            "bleed",
+            "rake",
+            "ignite",
+            "incinerate",
+            "burning",
+            "decay",
+            "necrotic",
+            "dark effigy",
+            "damage over time",
+        )
+    ) or "dot" in str(stats.effective_dps_source or "").lower()
+    has_withering_disintegration = any(
+        "withering disintegration" in ks_nm.lower() for ks_nm in stats.keystones
+    )
+    has_blackflame = any(
+        "blackflame" in (str(it.get("name") or "") + " " + str(it.get("baseName") or "")).lower()
+        for it in items
+        if isinstance(it, Mapping)
+    )
     is_caster = any(tok in weapon_types for tok in ("wand", "staff", "focus", "sceptre")) or any(
         tok in skill_text
         for tok in ("spark", "arc", "comet", "frostbolt", "fireball", "ball lightning", "archmage")
     )
     is_attack = any(
         tok in weapon_types
-        for tok in ("bow", "crossbow", "quarterstaff", "mace", "spear", "sword", "axe", "claw")
+        for tok in (
+            "bow",
+            "crossbow",
+            "quarterstaff",
+            "mace",
+            "spear",
+            "sword",
+            "axe",
+            "claw",
+            "dagger",
+            "trap",
+        )
     ) or (not is_caster and not is_minion)
     return {
         "es": is_es,
@@ -391,10 +514,175 @@ def _detect_archetype(
         "crit": is_crit,
         "minion": is_minion,
         "chaos": is_chaos,
+        "dot": is_dot,
+        "withering_disintegration": has_withering_disintegration,
+        "blackflame": has_blackflame,
         "caster": is_caster,
         "attack": is_attack,
         "ci": stats.chaos_immune,
     }
+
+
+def _pct_delta(before: float, after: float) -> float:
+    if before > 0.0:
+        return round(((after - before) / before) * 100.0, 2)
+    return 100.0 if after > 0.0 else 0.0
+
+
+def _disable_skill_group_in_xml(base_xml: str, group_index: int) -> str | None:
+    try:
+        root = ET.fromstring(base_xml)
+    except ET.ParseError:
+        return None
+    skills_el = root.find("Skills")
+    if skills_el is None:
+        return None
+    active_set_id = skills_el.get("activeSkillSet")
+    skill_sets = skills_el.findall("SkillSet")
+    target_set = None
+    if skill_sets:
+        if active_set_id:
+            target_set = next((ss for ss in skill_sets if ss.get("id") == active_set_id), None)
+        if target_set is None:
+            target_set = skill_sets[0]
+        skill_els = target_set.findall("Skill")
+    else:
+        skill_els = skills_el.findall("Skill")
+    if group_index < 1 or group_index > len(skill_els):
+        return None
+    skill_els[group_index - 1].set("enabled", "false")
+    return ET.tostring(root, encoding="unicode")
+
+
+def probe_spirit_impacts_in_pob(
+    service: BuildService,
+    slot: str,
+    baseline_stats: BuildStats,
+    *,
+    equipped_groups: Sequence[tuple[str, int]] = (),
+    candidate_skills: Sequence[tuple[str, Sequence[str]]] = (),
+    include_spirit_sources: bool = False,
+    max_equipped_probes: int = 6,
+    max_candidate_probes: int = 6,
+) -> tuple[dict[str, MeasuredSpiritImpact], list[dict[str, Any]] | None]:
+    """Measure modeled Spirit skills directly in PoB2 via single batched CoW Lua RPC,
+    optionally returning Spirit provenance rows in the same round-trip.
+
+    Falls back cleanly to scratch-slot XML probing if a mock/legacy bridge lacks
+    `probe_spirit_impacts`.
+    """
+    if not (
+        isinstance(service.bridge, Pob2Bridge)
+        or getattr(service.bridge, "supports_spirit_probe", False)
+    ):
+        return {}, None
+
+    eq_list = list(equipped_groups)[:max_equipped_probes]
+    cand_list = [
+        (name, stypes)
+        for name, stypes in candidate_skills
+        if "support" not in {s.lower() for s in stypes}
+    ][:max_candidate_probes]
+    if not eq_list and not cand_list and not include_spirit_sources:
+        return {}, None
+
+    try:
+        res = service.bridge.call(
+            "probe_spirit_impacts",
+            {
+                "slot": slot,
+                "equippedGroups": [
+                    {"skillName": sk_name, "groupIndex": int(g_idx)} for sk_name, g_idx in eq_list
+                ],
+                "candidateSkills": [{"skillName": c_name} for c_name, _ in cand_list],
+                "includeSpiritSources": include_spirit_sources,
+            },
+        )
+        raw_impacts = res.get("impacts") if isinstance(res, Mapping) else None
+        measured: dict[str, MeasuredSpiritImpact] = {}
+        if isinstance(raw_impacts, Mapping):
+            for k, v in raw_impacts.items():
+                if not isinstance(v, Mapping):
+                    continue
+                measured[str(k).strip().lower()] = MeasuredSpiritImpact(
+                    dps_pct=round(float(v.get("dpsPct") or 0.0), 2),
+                    ehp_pct=round(float(v.get("ehpPct") or 0.0), 2),
+                    mana_regen_pct=round(float(v.get("manaRegenPct") or 0.0), 2),
+                    life_regen_pct=round(float(v.get("lifeRegenPct") or 0.0), 2),
+                )
+        raw_sources = res.get("spiritSources") if isinstance(res, Mapping) else None
+        sources_list = (
+            [dict(row) for row in raw_sources if isinstance(row, Mapping)]
+            if isinstance(raw_sources, list)
+            else None
+        )
+        return measured, sources_list
+    except Exception:
+        pass
+
+    if not eq_list and not cand_list:
+        return {}, None
+
+    # Fallback for mock bridges (`supports_spirit_probe=True`) without `probe_spirit_impacts`.
+    measured = {}
+    try:
+        with service._scratch_slot(slot, prefix="spirit_probe", restore_slot=slot) as tmp:
+            mutated_xml = False
+            if eq_list:
+                base_xml = str(service.bridge.call("export_build_xml", {"slot": tmp})["xml"])
+                for sk_name, g_idx in eq_list:
+                    toggled_xml = _disable_skill_group_in_xml(base_xml, g_idx)
+                    if not toggled_xml:
+                        continue
+                    try:
+                        service.bridge.call("load_build_xml", {"slot": tmp, "xml": toggled_xml})
+                        mutated_xml = True
+                        off_stats = service.get_stats(slot=tmp)
+                        measured[sk_name.strip().lower()] = MeasuredSpiritImpact(
+                            dps_pct=_pct_delta(
+                                off_stats.effective_dps, baseline_stats.effective_dps
+                            ),
+                            ehp_pct=_pct_delta(off_stats.total_ehp, baseline_stats.total_ehp),
+                            mana_regen_pct=_pct_delta(
+                                off_stats.mana_regen, baseline_stats.mana_regen
+                            ),
+                            life_regen_pct=_pct_delta(
+                                off_stats.life_regen, baseline_stats.life_regen
+                            ),
+                        )
+                    except Exception:
+                        continue
+                if mutated_xml and cand_list:
+                    service.bridge.call("load_build_xml", {"slot": tmp, "xml": base_xml})
+
+            for cand_name, _stypes in cand_list:
+                key = cand_name.strip().lower()
+                if key in measured:
+                    continue
+                try:
+                    on_stats = service.set_gem_links(
+                        [f"{cand_name} 20/0"],
+                        slot=tmp,
+                        set_main=False,
+                        include_in_full_dps=False,
+                    )
+                    service.undo(tmp)
+                    measured[key] = MeasuredSpiritImpact(
+                        dps_pct=_pct_delta(baseline_stats.effective_dps, on_stats.effective_dps),
+                        ehp_pct=_pct_delta(baseline_stats.total_ehp, on_stats.total_ehp),
+                        mana_regen_pct=_pct_delta(
+                            baseline_stats.mana_regen, on_stats.mana_regen
+                        ),
+                        life_regen_pct=_pct_delta(
+                            baseline_stats.life_regen, on_stats.life_regen
+                        ),
+                    )
+                except Exception:
+                    continue
+    except Exception:
+        return measured, None
+
+    return measured, None
 
 
 def _score_spirit_skill(
@@ -409,66 +697,150 @@ def _score_spirit_skill(
     linked_supports: int = 0,
     include_in_full_dps: bool = False,
     source_item_name: str | None = None,
+    measured: MeasuredSpiritImpact | None = None,
+    item_granted: bool = False,
+    no_reservation: bool = False,
+    duplicate_of_item_grant: bool = False,
+    support_flat_reserved: int = 0,
+    percent_reserved: float = 0.0,
 ) -> tuple[float, SpiritRole, str]:
-    """Compute objective-aware value score for a Spirit reservation skill or support adder."""
     low = skill_name.strip().lower()
     st_set = {s.lower() for s in skill_types}
     profile = _CURATED_SPIRIT_PROFILES.get(low)
 
-    if profile is not None:
-        role, dps_v, ehp_v, sust_v, util_v, hint, rationale = profile
-    else:
-        if "meta" in st_set or "minion" in st_set or "createsminion" in st_set:
-            role = "core"
-            dps_v, ehp_v, sust_v, util_v = 72.0, 8.0, 0.0, 4.0
-            hint = "any"
-            rationale = "Equipped persistent Meta/Minion Spirit reservation"
-        elif "herald" in st_set or "damage" in st_set:
-            role = "dps"
-            dps_v, ehp_v, sust_v, util_v = 40.0, 4.0, 0.0, 4.0
-            hint = "any"
-            rationale = "Persistent damage/Herald Spirit buff"
-        elif "aura" in st_set or "buff" in st_set:
-            role = "ehp" if objective == "ehp" else "utility"
-            dps_v, ehp_v, sust_v, util_v = 20.0, 26.0, 8.0, 12.0
-            hint = "any"
-            rationale = "Persistent Aura/Buff Spirit reservation"
-        else:
-            role = "utility"
-            dps_v, ehp_v, sust_v, util_v = 18.0, 18.0, 10.0, 14.0
-            hint = "any"
-            rationale = "Persistent Spirit skill/support"
+    if duplicate_of_item_grant:
+        dup_role: SpiritRole = profile[0] if profile is not None else "utility"
+        return (
+            0.5,
+            dup_role,
+            f"Duplicate manual copy of item-granted {skill_name} — disable manual group "
+            "or move supports onto the item-granted copy to reclaim Spirit",
+        )
 
-    arch_mult = 1.0
-    if hint == "es":
-        arch_mult = 1.25 if archetype["es"] else 0.45
-    elif hint == "es_evasion":
-        if archetype["es"] and archetype["evasion"]:
-            arch_mult = 1.35
-        elif archetype["es"]:
-            arch_mult = 1.05
+    if measured is not None and measured.is_modeled:
+        dps_v = min(120.0, max(0.0, measured.dps_pct) * 2.5)
+        ehp_v = min(120.0, max(0.0, measured.ehp_pct) * 2.5)
+        sust_v = min(
+            60.0,
+            max(0.0, measured.mana_regen_pct) * 0.8 + max(0.0, measured.life_regen_pct) * 0.8,
+        )
+        util_v = 0.0
+        arch_mult = 1.0
+        if measured.dps_pct >= 20.0:
+            role: SpiritRole = "core"
+        elif dps_v >= ehp_v and dps_v >= sust_v and dps_v > 0.0:
+            role = "dps"
+        elif ehp_v >= sust_v and ehp_v > 0.0:
+            role = "ehp"
+        elif sust_v > 0.0:
+            role = "sustain"
         else:
-            arch_mult = 0.40
-    elif hint == "evasion":
-        arch_mult = 1.25 if archetype["evasion"] else 0.50
-    elif hint == "armour":
-        arch_mult = 1.25 if archetype["armour"] else 0.45
-    elif hint == "armour_evasion":
-        arch_mult = 1.20 if (archetype["armour"] or archetype["evasion"]) else 0.55
-    elif hint == "life":
-        arch_mult = 0.10 if archetype["ci"] else (1.15 if archetype["life"] else 0.75)
-    elif hint == "mana":
-        arch_mult = 1.45 if archetype["mana_strained"] else (1.10 if archetype["caster"] else 0.75)
-    elif hint == "caster":
-        arch_mult = 1.20 if archetype["caster"] else 0.65
-    elif hint == "attack":
-        arch_mult = 1.20 if archetype["attack"] else 0.55
-    elif hint == "crit":
-        arch_mult = 1.25 if archetype["crit"] else 0.70
-    elif hint == "minion":
-        arch_mult = 1.30 if archetype["minion"] else 0.55
-    elif hint == "chaos":
-        arch_mult = 1.30 if archetype["chaos"] else 0.50
+            role = profile[0] if profile is not None else "utility"
+
+        parts = [f"{measured.dps_pct:+.1f}% DPS", f"{measured.ehp_pct:+.1f}% EHP"]
+        if abs(measured.mana_regen_pct) >= 2.0:
+            parts.append(f"{measured.mana_regen_pct:+.1f}% Mana Regen")
+        if abs(measured.life_regen_pct) >= 2.0:
+            parts.append(f"{measured.life_regen_pct:+.1f}% Life Regen")
+        rationale = f"PoB2-measured impact ({', '.join(parts)})"
+    else:
+        if profile is not None:
+            role, dps_v, ehp_v, sust_v, util_v, hint, rationale = profile
+        else:
+            if "meta" in st_set or "minion" in st_set or "createsminion" in st_set:
+                role = "core"
+                dps_v, ehp_v, sust_v, util_v = 72.0, 8.0, 0.0, 4.0
+                hint = "any"
+                rationale = "Equipped persistent Meta/Minion Spirit reservation"
+            elif "herald" in st_set or "damage" in st_set:
+                role = "dps"
+                dps_v, ehp_v, sust_v, util_v = 40.0, 4.0, 0.0, 4.0
+                hint = "any"
+                rationale = "Persistent damage/Herald Spirit buff"
+            elif "aura" in st_set or "buff" in st_set:
+                role = "ehp" if objective == "ehp" else "utility"
+                dps_v, ehp_v, sust_v, util_v = 20.0, 26.0, 8.0, 12.0
+                hint = "any"
+                rationale = "Persistent Aura/Buff Spirit reservation"
+            else:
+                role = "utility"
+                dps_v, ehp_v, sust_v, util_v = 18.0, 18.0, 10.0, 14.0
+                hint = "any"
+                rationale = "Persistent Spirit skill/support"
+
+        arch_mult = 1.0
+        if low == "withering presence":
+            if archetype.get("dot"):
+                arch_mult = 1.35
+                rationale = (
+                    "Automatic Wither stacks (+50% Damage Taken over Time at 10 stacks — "
+                    "applies to ALL DoT types in PoE2 1.0.0)"
+                )
+            elif archetype.get("withering_disintegration"):
+                arch_mult = 1.30
+                rationale = (
+                    "Automatic Wither stacks (Withering Disintegration makes Withered "
+                    "increase Chaos Hit damage taken in PoE2 1.0.0)"
+                )
+            elif archetype.get("blackflame"):
+                arch_mult = 1.25
+                rationale = (
+                    "Automatic Wither stacks (Blackflame applies Withered to Fire Hit "
+                    "damage taken in PoE2 1.0.0)"
+                )
+            elif archetype.get("chaos"):
+                arch_mult = 0.15
+                rationale = (
+                    "PoE2 1.0.0: Withered is DoT-only (+5% DoT taken/stack) — 0% benefit "
+                    "for Chaos Hits without Withering Disintegration"
+                )
+            else:
+                arch_mult = 0.35
+                rationale = (
+                    "PoE2 1.0.0: Withered applies to Damage over Time only "
+                    "(low value for non-DoT builds)"
+                )
+        else:
+            if hint == "es":
+                arch_mult = 1.25 if archetype["es"] else 0.45
+            elif hint == "es_evasion":
+                if archetype["es"] and archetype["evasion"]:
+                    arch_mult = 1.35
+                elif archetype["es"]:
+                    arch_mult = 1.05
+                else:
+                    arch_mult = 0.40
+            elif hint == "evasion":
+                arch_mult = 1.25 if archetype["evasion"] else 0.50
+            elif hint == "armour":
+                arch_mult = 1.25 if archetype["armour"] else 0.45
+            elif hint == "armour_evasion":
+                arch_mult = 1.20 if (archetype["armour"] or archetype["evasion"]) else 0.55
+            elif hint == "life":
+                arch_mult = 0.10 if archetype["ci"] else (1.15 if archetype["life"] else 0.75)
+            elif hint == "mana":
+                arch_mult = (
+                    1.45 if archetype["mana_strained"] else (1.10 if archetype["caster"] else 0.75)
+                )
+            elif hint == "caster":
+                arch_mult = 1.20 if archetype["caster"] else 0.65
+            elif hint == "attack":
+                arch_mult = 1.20 if archetype["attack"] else 0.55
+            elif hint == "crit":
+                arch_mult = 1.25 if archetype["crit"] else 0.70
+            elif hint == "minion":
+                arch_mult = 1.30 if archetype["minion"] else 0.55
+            elif hint == "dot":
+                arch_mult = 1.30 if (archetype.get("dot") or archetype["chaos"]) else 0.45
+            elif hint == "chaos":
+                arch_mult = 1.30 if archetype["chaos"] else 0.50
+
+        if percent_reserved > 0.0 and support_flat_reserved > 0:
+            rationale = (
+                f"{rationale} ({percent_reserved:g}% base + {support_flat_reserved} support Spirit)"
+            )
+        elif (item_granted or no_reservation) and cost == 0:
+            rationale = f"{rationale} (item-granted, 0 base Spirit)"
 
     if objective == "dps":
         raw_score = dps_v * 1.80 + ehp_v * 0.55 + sust_v * 0.80 + util_v * 0.75
@@ -487,7 +859,7 @@ def _score_spirit_skill(
             role = "core"
         if linked_supports > 0:
             score += min(18.0, linked_supports * 4.5)
-        if source_item_name and cost == 0:
+        if (source_item_name or item_granted or no_reservation) and cost == 0:
             score += 10.0
 
     return round(max(0.1, score), 2), role, rationale

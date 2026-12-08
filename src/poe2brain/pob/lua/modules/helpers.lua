@@ -8,10 +8,6 @@ return function(ctx)
 	local dkjson = ctx.dkjson
 	local stdout = ctx.stdout
 
-	-- ============================================================================
-	-- JSON & Framing Helpers
-	-- ============================================================================
-
 	local function jsonObj(tbl)
 		tbl = tbl or {}
 		if next(tbl) == nil then
@@ -32,10 +28,6 @@ return function(ctx)
 		stdout:write(encoded, "\n")
 		stdout:flush()
 	end
-
-	-- ============================================================================
-	-- Zlib FFI Deflate / Inflate (PoB2 share codes & Timeless Jewel LUTs)
-	-- ============================================================================
 
 	local function loadZlib()
 		local candidates = {}
@@ -153,10 +145,6 @@ return function(ctx)
 		return table.concat(chunks)
 	end
 
-	-- ============================================================================
-	-- Numeric, String, Base64, and Trade Stat Helpers
-	-- ============================================================================
-
 	local function safeNum(v, default)
 		if type(v) ~= "number" then
 			return default or 0
@@ -249,11 +237,10 @@ return function(ctx)
 		["Charm 1"] = "Thawing Charm",
 		["Charm 2"] = "Staunching Charm",
 		["Charm 3"] = "Grounding Charm",
+		["Charm 4"] = "Ruby Charm",
+		["Charm 5"] = "Sapphire Charm",
+		["Charm 6"] = "Topaz Charm",
 	}
-
-	-- ============================================================================
-	-- XML Packing & Build Lifecycle Helpers (strictly 1 active Build!)
-	-- ============================================================================
 
 	local function closeAllPopups()
 		local mainObj = ctx.mainObj
@@ -432,10 +419,6 @@ return function(ctx)
 		return build:SaveDB("slot-snapshot")
 	end
 
-	-- ============================================================================
-	-- Named Slot Helpers
-	-- ============================================================================
-
 	local function setSlotXml(slotEntry, xmlText, syncTag)
 		slotEntry.packed = packXml(xmlText)
 		slotEntry.syncTag = syncTag
@@ -504,10 +487,6 @@ return function(ctx)
 		setSlotXml(slotEntry, saveEngineToXML())
 	end
 
-	-- ============================================================================
-	-- Custom Mods, Gem/Node/Item Parsing, Character & Slot Replacement Helpers
-	-- ============================================================================
-
 	local function getActiveCustomModsText()
 		local build = ctx.build
 		local ct = build and build.configTab
@@ -549,7 +528,6 @@ return function(ctx)
 		end
 	end
 
-	-- Build reverse map for GGG .build passive stringId -> nodeId on a spec
 	local function buildStringIdMap(spec)
 		local map = {}
 		for nodeId, node in pairs(spec.nodes or {}) do
@@ -805,7 +783,6 @@ return function(ctx)
 		error("Could not auto-detect compatible slot for item base '" .. tostring(item.baseName) .. "'", 0)
 	end
 
-	-- Export onto shared context table
 	ctx.jsonObj = jsonObj
 	ctx.writeFrame = writeFrame
 	ctx.zlib = zlib

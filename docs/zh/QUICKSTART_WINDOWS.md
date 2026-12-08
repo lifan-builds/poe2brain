@@ -4,15 +4,7 @@
 
 `poe2brain` 专门针对 Windows 玩家做了零编译适配：初始化无头 Path of Building 2 引擎时，会自动检测你电脑里已安装的桌面版 PoB2，或者自动拉取合规的 MIT 开源 x64 `lua51.dll` 运行时，全程纯命令行 3 分钟跑通。
 
-> **国内直连免代理一键装（推荐）：** 直接在 PowerShell 运行仓库自带的国内镜像脚本（自动配置南京大学 Python 镜像 + 阿里云 PyPI 镜像 + GitHub 镜像兜底，无 Git 也能装）：
-> ```powershell
-> powershell -ExecutionPolicy ByPass -File .\scripts\install_cn.ps1
-> ```
-> 或在线一行拉取并安装（走国内镜像站直连，先存临时文件再以 UTF-8 执行，避免旧版 PowerShell 吞引号报错；详见 **[国内免代理一键装 &amp; Cherry Studio / Trae 零 JSON 接入指南](CN_FREE_SETUP.md)**）：
-> ```powershell
-> $p="$env:TEMP\install_cn.ps1"; irm 'https://cn.poe2brain.clifan.com/install_cn.ps1' -OutFile $p; powershell -NoProfile -ExecutionPolicy Bypass -File $p
-> ```
-> 装完直接跑 `uv run poe2 setup-mcp --client cherry --profile core --copy`（或 `--client trae` / `cursor`）即可零 JSON 接入；排错用 `uv run poe2 doctor --network`，后续升级新功能或 1.0 正式版直接跑 `uv run poe2 update --cn`（跑完在客户端关开一次 MCP 开关即可），卸载用 `uv run poe2 uninstall`。
+> **国内直连免代理一键装（推荐）：** 不想手动折腾 Git / 代理 / `uv`，直接按 **[国内免代理一键装 &amp; Cherry Studio / Trae 零 JSON 接入指南](CN_FREE_SETUP.md)** 在 PowerShell 执行一行镜像安装命令即可（自动配置 GitCode / 阿里 / 南京大学镜像、`setup-mcp`、`doctor`、`update --cn` 与 `uninstall`）。
 
 > **懒人最快方式（不懂命令行也能用）：** 如果你已经装了 **Cursor / Claude Code / Codex / Antigravity / Trae**，直接把下面这句话发给它，让 AI 全自动帮你执行下面所有步骤：
 >
@@ -56,7 +48,7 @@ uv run poe2 bootstrap pob2
 ```
 
 这一步会自动完成两件事（缓存目录位于 `%USERPROFILE%\.cache\poe2brain\pob2`）：
-1. 拉取 MIT 开源 `PathOfBuildingCommunity/PathOfBuilding-PoE2` 计算源码（`TreeData/0_5`）。
+1. 拉取 MIT 开源 `PathOfBuildingCommunity/PathOfBuilding-PoE2` 计算源码与最新天赋树数据。
 2. 自动配置 x64 LuaJIT 运行时：
    - 如果你已经安装了桌面版 **Path of Building (PoE2)**，会优先直接复用它的原生库；
    - 否则自动下载轻量 MIT x64 `lua51.dll` 运行时（无需任何编译步骤）。
@@ -73,37 +65,22 @@ uv run poe2 version --json
 
 ## 4. 三种方式导入你自己的角色（零 `POESESSID`）
 
-### 方式 A（最简单，开荒第 1 天立即可用）：同步本地桌面版 PoB2 存档
+- **方式 A（开荒第 1 天立即可用）：** 同步本地桌面版 PoB2 存档（`文档\Path of Building (PoE2)\Builds\`）：
+  ```powershell
+  uv run poe2 pob import-local --list
+  uv run poe2 pob import-local --slot main
+  ```
+- **方式 B（国服角色免中转直连）：** 粘贴 WeGame 一键分享链接（详见 [国服指南](CN_REALM.md)）：
+  ```powershell
+  uv run poe2 pob import-character "https://www.wegame.com.cn/helper/poe2/#/share/..." --slot main
+  ```
+- **方式 C（国际服公开角色 / 分享码）：**
+  ```powershell
+  uv run poe2 ninja character "https://poe.ninja/poe2/builds/..." --load-pob --slot main
+  uv run poe2 pob load "eN..." --slot main
+  ```
 
-只要你在电脑版 **Path of Building (PoE2)** 里保存过 BD（默认保存在 `文档\Path of Building (PoE2)\Builds\`），直接运行：
-
-```powershell
-# 列出本地所有已保存的 .xml 存档（按最近修改时间排序）
-uv run poe2 pob import-local --list
-
-# 直接把最新修改的那个 BD 导入到 main 槽位
-uv run poe2 pob import-local --slot main
-
-# 或者按文件名关键词导入
-uv run poe2 pob import-local "冰射追猎" --slot main
-```
-
-### 方式 B（国服角色免中转直连）：直接粘贴 WeGame 分享链接
-
-在 WeGame 一键分享角色拿到 `wegame.com.cn/helper/poe2/#/share/...` 链接后直接导入（自动还原装备、天赋、珠宝、符文与精魂预留，不再依赖第三方中转站）：
-
-```powershell
-uv run poe2 pob import-character "https://www.wegame.com.cn/helper/poe2/#/share/..." --slot main
-```
-
-### 方式 C：导入 `poe.ninja` 链接或 PoB2 分享码
-
-```powershell
-uv run poe2 ninja character "https://poe.ninja/poe2/builds/..." --load-pob --slot main
-uv run poe2 pob load "eN..." --slot main
-```
-
-> **关于官方 GGG OAuth 2.1（国际服）：** GGG 目前暂停了新的 OAuth 客户端审批（需等 PoE2 1.0），默认 `poe2 auth login` 会提示 `invalid_client`；请优先用方式 A / B / C，或设置你自己获批的 `POE2BRAIN_OAUTH_CLIENT_ID`。
+> **关于官方 GGG OAuth 2.1（国际服）：** GGG 目前暂停了新的 OAuth 客户端审批（需等 PoE2 1.0），请优先用方式 A / B / C，或设置自有获批的 `POE2BRAIN_OAUTH_CLIENT_ID`。
 
 ---
 

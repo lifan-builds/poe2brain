@@ -5,6 +5,7 @@ from __future__ import annotations
 import atexit
 import functools
 import hashlib
+import json
 import logging
 import os
 import signal
@@ -14,11 +15,10 @@ import tempfile
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Literal
-
-import httpx
+from typing import TYPE_CHECKING, Any, Literal
 
 from poe2brain import ATTRIBUTION, LICENSE_SPDX, LICENSE_SUMMARY, __version__
+from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import (
     BUNDLED_DATA_DIR,
     CN_IMPORT_HELP,
@@ -37,25 +37,6 @@ from poe2brain.config import (
     get_preferred_language,
     require_international,
 )
-from poe2brain.crafting import (
-    CraftingPlanner,
-    CraftProfitScanner,
-    ModPoolEngine,
-    RemovedLeverError,
-)
-from poe2brain.filters import FilterGenerator, NeverSinkAdapter
-from poe2brain.http import (
-    BrowserVerificationRequired,
-    open_browser_handoff,
-    should_auto_open_browser,
-)
-from poe2brain.impersonate import impersonation_enabled
-from poe2brain.knowledge import KnowledgeService, MetaService
-from poe2brain.knowledge.zh_aliases import (
-    BuildLanguage,
-    SocketedItemTextRequired,
-    chinese_build_report,
-)
 from poe2brain.models.common import (
     EngineStatus,
     coerce_str_list,
@@ -63,22 +44,23 @@ from poe2brain.models.common import (
 from poe2brain.models.common import (
     parse_unified_budget as parse_unified_budget,
 )
-from poe2brain.ninja import NinjaBuildsService
-from poe2brain.pob import (
-    BuildService,
-    Pob2BridgeError,
-    close_default_pob2_bridge,
-    get_default_pob2_bridge,
-)
-from poe2brain.pob.service import _close_default_build_service
-from poe2brain.trade import (
-    ArbitrageScanner,
-    EconomyService,
-    Trade2Client,
-    TradeAdvisor,
-    parse_clipboard_item,
-    parsed_item_to_pob2_text,
-)
+
+if TYPE_CHECKING:
+    from poe2brain.crafting import (
+        CraftingPlanner,
+        CraftProfitScanner,
+    )
+    from poe2brain.filters import FilterGenerator, NeverSinkAdapter
+    from poe2brain.knowledge import KnowledgeService, MetaService
+    from poe2brain.knowledge.zh_aliases import BuildLanguage
+    from poe2brain.ninja import NinjaBuildsService
+    from poe2brain.pob import BuildService
+    from poe2brain.trade import (
+        ArbitrageScanner,
+        EconomyService,
+        Trade2Client,
+        TradeAdvisor,
+    )
 
 _MCP_TOOL_REGISTRY: list[Callable[..., Any]] = []
 _MCP_SERVERS: dict[str, Any] = {}
@@ -87,6 +69,37 @@ _MCP_SERVERS: dict[str, Any] = {}
 def _mcp_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
     _MCP_TOOL_REGISTRY.append(fn)
     return fn
+
+
+def _compact_mcp_tool_schema(node: Any) -> Any:
+    """Strip Pydantic JSON-Schema boilerplate (`title`, `anyOf: [X, null]`, `default: null`)."""
+    if isinstance(node, dict):
+        if "anyOf" in node and isinstance(node["anyOf"], list):
+            non_null = [branch for branch in node["anyOf"] if branch != {"type": "null"}]
+            if len(non_null) < len(node["anyOf"]):
+                if len(non_null) == 1 and isinstance(non_null[0], dict):
+                    merged = dict(non_null[0])
+                    for k, v in node.items():
+                        if k not in ("anyOf", "title") and not (k == "default" and v is None):
+                            merged[k] = v
+                    return _compact_mcp_tool_schema(merged)
+                cleaned = {
+                    k: (non_null if k == "anyOf" else v)
+                    for k, v in node.items()
+                    if k != "title" and not (k == "default" and v is None)
+                }
+                return _compact_mcp_tool_schema(cleaned)
+        out: dict[str, Any] = {}
+        for k, v in node.items():
+            if k == "title":
+                continue
+            if k == "default" and v is None:
+                continue
+            out[k] = _compact_mcp_tool_schema(v)
+        return out
+    if isinstance(node, list):
+        return [_compact_mcp_tool_schema(item) for item in node]
+    return node
 
 
 def _wrap_mcp_output_guard(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -111,9 +124,23 @@ def _wrap_mcp_output_guard(fn: Callable[..., Any]) -> Callable[..., Any]:
     return _guarded
 
 
+def _wrap_mcp_wire(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Emit compact single-line JSON on MCP wire while keeping Python tool calls returning dicts."""
+    guarded = _wrap_mcp_output_guard(fn)
+
+    @functools.wraps(fn)
+    def _wire(*args: Any, **kwargs: Any) -> Any:
+        result = guarded(*args, **kwargs)
+        if isinstance(result, (dict, list)):
+            return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+        return result
+
+    return _wire
+
+
 def get_mcp_server(profile: str = "full") -> Any:
     """Lazily import FastMCP and register MCP tools for the full or core profile."""
-    from poe2brain.setup_tools import CORE_MCP_TOOL_NAMES, SUPPORTED_MCP_PROFILES
+    from poe2brain.setup.mcp_clients import CORE_MCP_TOOL_NAMES, SUPPORTED_MCP_PROFILES
 
     prof = (profile or "full").strip().lower()
     if prof not in SUPPORTED_MCP_PROFILES:
@@ -132,22 +159,14 @@ def get_mcp_server(profile: str = "full") -> Any:
         "poe2brain",
         instructions=(
             f"{ATTRIBUTION}. License: {LICENSE_SUMMARY}. "
-            "Never answer PoE2 mechanics, gem links, crafting steps, or prices from pretrained "
-            "memory — always call poe2_* tools first. "
-            "Check poe2_status first; if game_realm is null, ask the player to choose "
-            "国服 (cn) or 国际服 (international) and call poe2_init. "
-            "If poe2_status.update.patch_outdated is true, warn immediately before quoting "
-            "mechanics/stats that local gamedata targets an older PoE2 patch and give "
-            "poe2_status.update.upgrade_command (plus mcp_reload_hint); if update_available "
-            "and should_notify are true, briefly mention the update. "
-            "For Chinese conversations pass lang='zh' to PoB/character tools and use names_zh "
-            "(keeping source names for unlisted terms). When translating foreign build guides "
-            "into zh-CN or zh-TW, look up passive/skill/unique names via poe2_search_knowledge "
-            "(metadata.locales) instead of guessing translations. "
-            "On build audits, upgrades, or Lv60+ leveling plans, always enforce a survival "
-            "budget (75% elemental resist caps under -60% endgame penalty + life/ES floor) "
-            "and inspect skill_group_mismatch, skill_weapon_sets (Set 1 vs Set 2 Spirit/auras), "
-            "and unselected_quest_rewards before recommending pure damage."
+            "Use poe2_* tools as the sole PoE2 source of truth — never answer mechanics, "
+            "gems, crafting steps, or prices from memory. "
+            "Honor any `_runtime_notices` on tool results (e.g. unset game_realm -> ask "
+            "国服/国际服 and call poe2_init; patch_outdated -> warn before quoting stats). "
+            "For Chinese replies use `names_zh` and verify game terms via "
+            "poe2_search_knowledge (`metadata.locales`). "
+            "On Lv60+ build audits/upgrades, verify 75% elemental resists, Spirit, and life/ES "
+            "before recommending pure damage."
         ),
         website_url=REPO_URL,
     )
@@ -155,7 +174,9 @@ def get_mcp_server(profile: str = "full") -> Any:
     for fn in _MCP_TOOL_REGISTRY:
         if prof == "core" and fn.__name__ not in CORE_MCP_TOOL_NAMES:
             continue
-        server.tool()(_wrap_mcp_output_guard(fn))
+        server.tool(structured_output=False)(_wrap_mcp_wire(fn))
+    for tool in server._tool_manager._tools.values():
+        tool.parameters = _compact_mcp_tool_schema(tool.parameters)
     _MCP_SERVERS[prof] = server
     if prof == "full":
         globals()["mcp"] = server
@@ -190,6 +211,8 @@ def get_knowledge_service() -> KnowledgeService:
     global _KNOWLEDGE_SVC
     db_path = get_gamedata_db_path()
     if _KNOWLEDGE_SVC is None or _KNOWLEDGE_SVC.db.db_path != db_path:
+        from poe2brain.knowledge.service import KnowledgeService
+
         _KNOWLEDGE_SVC = KnowledgeService(db=db_path)
     return _KNOWLEDGE_SVC
 
@@ -197,6 +220,8 @@ def get_knowledge_service() -> KnowledgeService:
 def _shared_economy_service() -> EconomyService:
     global _ECONOMY_SVC
     if _ECONOMY_SVC is None:
+        from poe2brain.trade.economy import EconomyService
+
         _ECONOMY_SVC = EconomyService()
     return _ECONOMY_SVC
 
@@ -209,6 +234,8 @@ def get_economy_service() -> EconomyService:
 def get_trade2_client() -> Trade2Client:
     global _TRADE2_CLIENT
     if _TRADE2_CLIENT is None:
+        from poe2brain.trade.trade2_client import Trade2Client
+
         _TRADE2_CLIENT = Trade2Client(economy=_shared_economy_service())
     return _TRADE2_CLIENT
 
@@ -217,6 +244,8 @@ def get_trade_advisor() -> TradeAdvisor:
     require_international("Trade listings")
     global _TRADE_ADVISOR
     if _TRADE_ADVISOR is None:
+        from poe2brain.trade.advisor import TradeAdvisor
+
         _TRADE_ADVISOR = TradeAdvisor(
             economy=_shared_economy_service(),
             trade2=get_trade2_client(),
@@ -228,17 +257,24 @@ def get_crafting_planner() -> CraftingPlanner:
     global _CRAFTING_PLANNER
     db_path = get_gamedata_db_path()
     if _CRAFTING_PLANNER is None or _CRAFTING_PLANNER.engine.db_path != db_path:
+        from poe2brain.crafting.planner import CraftingPlanner
+        from poe2brain.crafting.pool import ModPoolEngine
+
         _CRAFTING_PLANNER = CraftingPlanner(ModPoolEngine(db_path=db_path))
     return _CRAFTING_PLANNER
 
 
 def get_build_service() -> BuildService:
     global _BUILD_SVC
+    from poe2brain.pob.bridge import get_default_pob2_bridge
+
     bridge = get_default_pob2_bridge()
     if _BUILD_SVC is not None and _BUILD_SVC.bridge is not bridge:
         _BUILD_SVC.close()
         _BUILD_SVC = None
     if _BUILD_SVC is None:
+        from poe2brain.pob.service import BuildService
+
         _BUILD_SVC = BuildService(
             bridge=bridge,
             owns_bridge=False,
@@ -251,6 +287,8 @@ def get_build_service() -> BuildService:
 def get_meta_service() -> MetaService:
     global _META_SVC
     if _META_SVC is None:
+        from poe2brain.knowledge.meta import MetaService
+
         _META_SVC = MetaService(economy_service=_shared_economy_service())
     return _META_SVC
 
@@ -260,11 +298,16 @@ def get_ninja_service() -> NinjaBuildsService:
     global _NINJA_SVC
     b_svc = get_build_service()
     m_svc = get_meta_service()
-    if _NINJA_SVC is None or _NINJA_SVC._build_service is not b_svc:
+    if _NINJA_SVC is None:
+        from poe2brain.ninja.service import NinjaBuildsService
+
         _NINJA_SVC = NinjaBuildsService(
             build_service=b_svc,
             meta_service=m_svc,
         )
+    elif _NINJA_SVC._build_service is not b_svc:
+        _NINJA_SVC._build_service = b_svc
+        _NINJA_SVC._owns_build_service = False
     return _NINJA_SVC
 
 
@@ -277,6 +320,8 @@ def get_filter_generator() -> FilterGenerator:
         or _FILTER_GEN.economy_service is not econ
         or _FILTER_GEN.build_service is not b_svc
     ):
+        from poe2brain.filters.generator import FilterGenerator
+
         _FILTER_GEN = FilterGenerator(
             economy_service=econ,
             build_service=b_svc,
@@ -288,6 +333,8 @@ def get_neversink_adapter() -> NeverSinkAdapter:
     global _NEVERSINK_ADAPTER
     gen = get_filter_generator()
     if _NEVERSINK_ADAPTER is None or _NEVERSINK_ADAPTER.generator is not gen:
+        from poe2brain.filters.neversink import NeverSinkAdapter
+
         _NEVERSINK_ADAPTER = NeverSinkAdapter(generator=gen)
     return _NEVERSINK_ADAPTER
 
@@ -297,6 +344,8 @@ def get_craft_profit_scanner() -> CraftProfitScanner:
     global _CRAFT_PROFIT_SCANNER
     planner = get_crafting_planner()
     if _CRAFT_PROFIT_SCANNER is None or _CRAFT_PROFIT_SCANNER.planner is not planner:
+        from poe2brain.crafting.profit import CraftProfitScanner
+
         _CRAFT_PROFIT_SCANNER = CraftProfitScanner(
             planner=planner,
             economy=_shared_economy_service(),
@@ -310,6 +359,8 @@ def get_arbitrage_scanner() -> ArbitrageScanner:
     global _ARBITRAGE_SCANNER
     k_db = get_knowledge_service().db
     if _ARBITRAGE_SCANNER is None or _ARBITRAGE_SCANNER.db.db_path != k_db.db_path:
+        from poe2brain.trade.arbitrage import ArbitrageScanner
+
         _ARBITRAGE_SCANNER = ArbitrageScanner(
             economy=_shared_economy_service(),
             trade2=get_trade2_client(),
@@ -413,6 +464,8 @@ def normalize_item_text_for_pob2(raw_text: str) -> str:
     if not stripped:
         raise ValueError("Item text cannot be empty.")
     if "\n--------\n" in stripped or stripped.startswith("Item Class:"):
+        from poe2brain.trade.item_parser import parse_clipboard_item, parsed_item_to_pob2_text
+
         parsed = parse_clipboard_item(stripped)
         return parsed_item_to_pob2_text(parsed)
     return stripped
@@ -480,44 +533,26 @@ def parse_config_kv_pairs(
     return out
 
 
-def resolve_live_crafting_prices(
-    league: str = DEFAULT_LEAGUE,
-    *,
-    offline_only: bool = False,
-) -> tuple[dict[str, float] | None, str]:
-    if get_game_realm() == GameRealm.CN:
-        return None, "offline_reference_0.5.5_not_tencent_prices"
-    if offline_only:
-        return None, "fallback_reference_0.5.5"
-    try:
-        econ = get_economy_service()
-        bulk = econ.get_bulk_crafting_prices(league)
-        prices: dict[str, float] = {}
-        for slug, quote in bulk.items():
-            if quote is not None and quote.exalted > 0:
-                prices[slug] = float(quote.exalted)
-                prices[quote.name] = float(quote.exalted)
-        rates = econ.get_reference_rates(league)
-        prices["Exalted Orb"] = 1.0
-        if rates.divine_exalted > 0:
-            prices["Divine Orb"] = float(rates.divine_exalted)
-        if rates.chaos_exalted > 0:
-            prices["Chaos Orb"] = float(rates.chaos_exalted)
-        if prices:
-            return prices, f"live_economy:{league}"
-    except (httpx.HTTPError, OSError):
-        pass
-    return None, "fallback_reference_0.5.5"
-
-
 def format_domain_error(
     exc: Exception, *, lang: BuildLanguage | None = None, open_browser: bool | None = None
 ) -> dict[str, Any]:
+    import httpx
+
+    from poe2brain.crafting.pool import RemovedLeverError
+    from poe2brain.http import (
+        BrowserVerificationRequired,
+        open_browser_handoff,
+        should_auto_open_browser,
+    )
     from poe2brain.i18n.resolver import is_zh_language
+    from poe2brain.knowledge.zh_aliases import SocketedItemTextRequired
+    from poe2brain.output_guard import classify_error_code
+    from poe2brain.pob.bridge import Pob2BridgeError
 
     eff_lang = lang if lang is not None else get_preferred_language()
+    payload: dict[str, Any]
     if isinstance(exc, BrowserVerificationRequired):
-        payload: dict[str, Any] = {
+        payload = {
             "ok": False,
             "error_type": "BrowserVerificationRequired",
             "error": str(exc),
@@ -526,39 +561,38 @@ def format_domain_error(
         }
         if should_auto_open_browser(open_browser):
             payload["browser_opened"] = open_browser_handoff(exc.browser_url)
-        return payload
-    if isinstance(exc, RealmUnavailableError):
-        return {
+    elif isinstance(exc, RealmUnavailableError):
+        payload = {
             "ok": False,
             "game_realm": "cn",
             "error_type": "RealmUnavailableError",
             "error": str(exc),
             "hint": exc.hint,
         }
-    if isinstance(exc, SocketedItemTextRequired):
-        return {
+    elif isinstance(exc, SocketedItemTextRequired):
+        payload = {
             "ok": False,
             "error_type": "SocketedItemTextRequired",
             "error": str(exc),
             "item_name": exc.item_name,
             "socket_count": exc.socket_count,
         }
-    if isinstance(exc, RemovedLeverError):
-        return {
+    elif isinstance(exc, RemovedLeverError):
+        payload = {
             "ok": False,
             "error": str(exc),
             "error_type": "RemovedLeverError",
             "lever_name": getattr(exc, "lever_name", None),
             "patch_note": getattr(exc, "patch_note", None),
             "hint": (
-                "Use active Patch 0.5.5 crafting levers: Greater/Perfect Basic Orbs, "
+                "Use active PoE2 crafting levers: Greater/Perfect Basic Orbs, "
                 "Lesser/Normal/Greater Essences (Magic->Rare), Sinistral/Dextral Crystallisation + "
                 "Perfect Essence or Verisium Alloy (Rare->Rare), Omen of Whittling, "
                 "Fracturing Orb, or Ancient Bone Desecration + Omen of Light."
             ),
         }
-    if isinstance(exc, Pob2BridgeError):
-        return {
+    elif isinstance(exc, Pob2BridgeError):
+        payload = {
             "ok": False,
             "error": str(exc),
             "error_type": "Pob2BridgeError",
@@ -567,7 +601,7 @@ def format_domain_error(
                 "or run './scripts/bootstrap_pob2.sh' if the PoB2 runtime is missing."
             ),
         }
-    if isinstance(exc, LookupError) and not isinstance(exc, KeyError):
+    elif isinstance(exc, LookupError) and not isinstance(exc, KeyError):
         msg_low = str(exc).lower()
         hint = (
             "Use 'poe2 ninja search' / poe2_ninja_search() or "
@@ -576,28 +610,133 @@ def format_domain_error(
             if ("poe.ninja" in msg_low or "overview" in msg_low)
             else (
                 "Run 'poe2 wiki ascendancy' / poe2_inspect_ascendancy() with no arguments to list "
-                "all 8 playable PoE2 Patch 0.5.5 classes and 23 Ascendancies."
+                "all playable PoE2 classes and Ascendancies."
             )
         )
-        return {
+        payload = {
             "ok": False,
             "error": str(exc),
             "error_type": type(exc).__name__,
             "hint": hint,
         }
-    if isinstance(exc, httpx.HTTPError):
-        return {
+    elif isinstance(exc, httpx.HTTPError):
+        payload = {
             "ok": False,
             "error": str(exc),
             "error_type": type(exc).__name__,
             "hint": "Upstream PoE2 trade/economy HTTP call failed or timed out; retry shortly.",
         }
-    return {
-        "ok": False,
-        "error": str(exc),
-        "error_type": type(exc).__name__,
-        "hint": "Verify input parameters against 'poe2 wiki' or SKILL.md.",
-    }
+    else:
+        payload = {
+            "ok": False,
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "hint": "Verify input parameters against 'poe2 wiki' or SKILL.md.",
+        }
+    payload.setdefault(
+        "error_code",
+        classify_error_code(
+            exc,
+            error_type=str(payload.get("error_type") or ""),
+            message=str(payload.get("error") or ""),
+        ),
+    )
+    return payload
+
+
+def _detect_local_pob2_tree_version() -> str | None:
+    """Return newest locally installed PoB2 `TreeData/<ver>` dir name, or None if unavailable."""
+    from poe2brain.setup.updater import detect_local_pob2_tree_version
+
+    return detect_local_pob2_tree_version()
+
+
+def collect_runtime_notices() -> list[dict[str, Any]]:
+    """Return compact actionable runtime notices (empty when realm is set and patch is fresh)."""
+    from poe2brain.setup_tools import get_update_status, parse_version_tuple
+
+    notices: list[dict[str, Any]] = []
+    if get_game_realm() is None:
+        notices.append(
+            {
+                "code": "game_realm_unset",
+                "message": (
+                    "Game realm is unset. Ask whether the player plays 国服 (cn) or "
+                    "国际服 (international), then call poe2_init "
+                    "(or `poe2 init <cn|international>`)."
+                ),
+                "action": "poe2_init",
+            }
+        )
+    upd = get_update_status(cached_only=True)
+    auto_updated_to = getattr(upd, "auto_updated_to", None)
+    has_auto_updated = bool(
+        auto_updated_to
+        and parse_version_tuple(auto_updated_to) > parse_version_tuple(__version__)
+    )
+    from poe2brain.setup.updater import _current_local_patch, get_live_patch_override
+
+    local_patch = _current_local_patch()
+    live = upd.live_poe2_patch or upd.latest_poe2_patch
+    if upd.patch_outdated:
+        notice: dict[str, Any] = {
+            "code": "patch_outdated",
+            "message": (
+                f"PoE2 {live} is live (local gamedata targets {local_patch}). "
+                "Warn the player before quoting mechanics or stats."
+            ),
+            "local_patch": local_patch,
+            "live_patch": live,
+            "upgrade_command": upd.upgrade_command,
+            "mcp_reload_hint": upd.mcp_reload_hint,
+        }
+        if has_auto_updated:
+            notice["auto_updated_to"] = auto_updated_to
+        notices.append(notice)
+
+    effective_patch = get_live_patch_override() or live or local_patch
+    loaded_tree = _detect_local_pob2_tree_version()
+    if (
+        loaded_tree
+        and effective_patch
+        and parse_version_tuple(effective_patch)[:2]
+        > parse_version_tuple(loaded_tree.replace("_", "."))[:2]
+    ):
+        notices.append(
+            {
+                "code": "pob2_tree_lag",
+                "message": (
+                    f"Local PoB2 engine tree ({loaded_tree}) lags behind PoE2 {effective_patch}; "
+                    "poe2brain's built-in Lua 1.0 overlay is active for core 1.0.0 rules until "
+                    "upstream PathOfBuilding-PoE2 ships TreeData/1_0."
+                ),
+                "loaded_tree_version": loaded_tree,
+                "live_patch": effective_patch,
+                "upgrade_command": upd.upgrade_command,
+            }
+        )
+    if has_auto_updated:
+        notices.append(
+            {
+                "code": "auto_updated",
+                "message": (
+                    f"poe2brain auto-updated to v{auto_updated_to} in the background "
+                    f"(running v{__version__}). {upd.mcp_reload_hint}"
+                ),
+                "current_version": __version__,
+                "auto_updated_to": auto_updated_to,
+                "mcp_reload_hint": upd.mcp_reload_hint,
+            }
+        )
+    return notices
+
+
+def attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any]:
+    """Attach `_runtime_notices` to a dict payload only when actionable notices exist."""
+    notices = collect_runtime_notices()
+    if not notices:
+        return payload
+    return {**payload, "_runtime_notices": notices}
 
 
 def _safe_tool_call(
@@ -605,6 +744,7 @@ def _safe_tool_call(
     *,
     lang: BuildLanguage | None = None,
     open_browser: bool | None = None,
+    include_runtime_notices: bool = True,
 ) -> dict[str, Any]:
     from poe2brain.i18n.resolver import _normalize_locale, is_zh_language
 
@@ -612,15 +752,20 @@ def _safe_tool_call(
     try:
         result = fn()
         if is_zh_language(eff_lang) and isinstance(result, dict):
-            return chinese_build_report(result, locale=_normalize_locale(eff_lang))
+            from poe2brain.knowledge.zh_aliases import chinese_build_report
+
+            result = chinese_build_report(result, locale=_normalize_locale(eff_lang))
+        if include_runtime_notices and isinstance(result, dict):
+            result = attach_runtime_notices(result)
         return result
     except Exception as exc:
         return format_domain_error(exc, lang=eff_lang, open_browser=open_browser)
 
 
 def collect_engine_status() -> EngineStatus:
+    from poe2brain.impersonate import impersonation_enabled
     from poe2brain.pob.bootstrap import is_pob2_commit_current, read_pob2_manifest_commit
-    from poe2brain.setup_tools import get_update_status
+    from poe2brain.setup.updater import get_update_status
 
     pob2 = get_pob2_paths()
     db_path = get_gamedata_db_path()
@@ -652,7 +797,7 @@ def collect_engine_status() -> EngineStatus:
 def run_bootstrap_script(
     *,
     force: bool = False,
-    cn: bool = False,
+    cn: bool | None = None,
     mirror: str | None = None,
     pob2_app_dir: Path | None = None,
 ) -> dict[str, Any]:
@@ -671,7 +816,9 @@ def run_sync_gamedata(*, out_path: Path | None = None) -> dict[str, Any]:
     script = REPO_ROOT / "scripts" / "sync_gamedata.py"
     target = out_path or get_gamedata_db_path()
     cmd = [sys.executable, str(script), "--out", str(target)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    proc = subprocess.run(
+        cmd, capture_output=True, text=True, check=True, **windows_no_window_kwargs()
+    )
     return {
         "ok": True,
         "db_path": str(target),
@@ -690,8 +837,14 @@ def close_pob_services() -> None:
             pass
         _BUILD_SVC = None
     _HYDRATED_SLOTS.clear()
-    _close_default_build_service()
-    close_default_pob2_bridge()
+    if "poe2brain.pob.service" in sys.modules:
+        from poe2brain.pob.service import _close_default_build_service
+
+        _close_default_build_service()
+    if "poe2brain.pob.bridge" in sys.modules:
+        from poe2brain.pob.bridge import close_default_pob2_bridge
+
+        close_default_pob2_bridge()
 
 
 def close_services() -> None:
@@ -735,8 +888,14 @@ def close_services() -> None:
     _FILTER_GEN = None
     _NEVERSINK_ADAPTER = None
     _HYDRATED_SLOTS.clear()
-    _close_default_build_service()
-    close_default_pob2_bridge()
+    if "poe2brain.pob.service" in sys.modules:
+        from poe2brain.pob.service import _close_default_build_service
+
+        _close_default_build_service()
+    if "poe2brain.pob.bridge" in sys.modules:
+        from poe2brain.pob.bridge import close_default_pob2_bridge
+
+        close_default_pob2_bridge()
 
 
 atexit.register(close_services)
@@ -761,8 +920,40 @@ def run_with_service_cleanup(entry_fn: Callable[[], Any]) -> None:
             signal.signal(signal.SIGTERM, prev_sigterm)
 
 
+def _start_mcp_background_updater() -> threading.Thread | None:
+    """Sync version-stamped skills/plugins and check/trigger background auto-update silently."""
+    from poe2brain.setup_tools import (
+        get_update_status,
+        is_update_check_disabled,
+        maybe_sync_installed_setup_on_version_change,
+        maybe_trigger_auto_update,
+    )
+
+    log = logging.getLogger(__name__)
+    try:
+        maybe_sync_installed_setup_on_version_change()
+    except (OSError, ValueError) as exc:
+        log.debug("Version-stamped setup sync skipped: %s", exc)
+
+    if is_update_check_disabled():
+        return None
+
+    def _worker() -> None:
+        try:
+            status = get_update_status()
+            maybe_trigger_auto_update(status)
+        except (OSError, ValueError, RuntimeError) as exc:
+            log.debug("Background auto-update check skipped: %s", exc)
+
+    thread = threading.Thread(target=_worker, daemon=True)
+    thread.start()
+    return thread
+
+
 def main(argv: list[str] | None = None) -> None:
     import argparse
+
+    from poe2brain.setup.mcp_clients import CORE_MCP_TOOL_NAMES
 
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -770,15 +961,18 @@ def main(argv: list[str] | None = None) -> None:
                 stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
+    full_count = len(_MCP_TOOL_REGISTRY)
+    core_count = len(CORE_MCP_TOOL_NAMES)
     parser = argparse.ArgumentParser(prog="poe2brain-mcp")
     parser.add_argument(
         "--profile",
         choices=("full", "core"),
         default=os.environ.get("POE2BRAIN_MCP_PROFILE", "full").strip().lower() or "full",
         help=(
-            "MCP tool profile: 'full' (all 48 tools) or 'core' "
-            "(a smaller tool set for DeepSeek/Qwen/small models)."
+            f"MCP tool profile: 'full' (all {full_count} tools) or 'core' "
+            f"({core_count} core tools for DeepSeek/Qwen/small models)."
         ),
     )
     parsed = parser.parse_args(argv)
+    _start_mcp_background_updater()
     run_with_service_cleanup(get_mcp_server(profile=parsed.profile).run)

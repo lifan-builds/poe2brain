@@ -124,11 +124,6 @@ def _assert_valid_2d_placement(report: RelicPackReport) -> None:
                 assert tok == "."
 
 
-# ---------------------------------------------------------------------------
-# Sekhema Relic SQLite, Inspector, 2D Placer & Planner Tests
-# ---------------------------------------------------------------------------
-
-
 def test_all_7_relic_shapes_and_sqlite_mod_pools() -> None:
     bases = list_relic_bases()
     assert len(bases) == 7
@@ -154,7 +149,6 @@ def test_all_7_relic_shapes_and_sqlite_mod_pools() -> None:
             100.0, abs=0.1
         )
 
-    # Verify verified SQLite mod-pool exclusivity across Small / Medium / Large
     urn = inspect_relic("Urn Relic")
     tapestry = inspect_relic("Tapestry Relic")
     coffer = inspect_relic("Coffer Relic")
@@ -229,7 +223,6 @@ def test_pack_relics_enforces_non_rotation_and_blocked_cells() -> None:
     assert [u.relic_base for u in rep.unplaced] == ["Vase Relic"]
     assert "non-rotatable" in rep.unplaced[0].reason.lower()
 
-    # Blocked cell in middle of row 0 forces 4x1 Incense onto row 1 or 2
     rep_blocked = pack_relics(
         candidates=[
             {"name": "Wide Incense", "base": "Incense Relic", "monster_damage_pct": 25},
@@ -260,8 +253,6 @@ def test_pack_relics_honour_res_cap_stops_stacking_redundant_honour_res() -> Non
     assert rep.totals.honour_resistance_wasted == 1.0
     assert all("75% cap" in u.reason for u in rep.unplaced)
 
-    # With competing Quant/MS Urns, solver caps HR at 75% with 2 Tapestries and packs Quant Urns
-    # instead of a 3rd redundant HR Tapestry.
     mixed_cands = [
         *pure_hr_cands,
         *[
@@ -271,20 +262,31 @@ def test_pack_relics_honour_res_cap_stops_stacking_redundant_honour_res() -> Non
                 "relic_quantity_pct": 19,
                 "movement_speed_pct": 9,
             }
-            for i in range(1, 10)
+            for i in range(1, 6)
+        ],
+        *[
+            {
+                "name": f"Quant Seal #{i}",
+                "base": "Seal Relic",
+                "relic_quantity_pct": 19,
+                "movement_speed_pct": 9,
+            }
+            for i in range(1, 3)
         ],
     ]
     rep_mixed = pack_relics(candidates=mixed_cands, goal="quant_farm", altar="full")
     _assert_valid_2d_placement(rep_mixed)
     placed_hr_tapestries = [p for p in rep_mixed.placed if p.relic_base == "Tapestry Relic"]
-    placed_urns = [p for p in rep_mixed.placed if p.relic_base == "Urn Relic"]
+    placed_smalls = [p for p in rep_mixed.placed if p.relic_base in ("Urn Relic", "Seal Relic")]
+    assert rep_mixed.cols == 5 and rep_mixed.rows == 4
+    assert rep_mixed.usable_cells == 18
+    assert rep_mixed.blocked_cells == [(0, 0), (4, 0)]
     assert len(placed_hr_tapestries) == 2
-    assert len(placed_urns) == 9
-    assert rep_mixed.cells_used == 24
+    assert len(placed_smalls) == 6
+    assert rep_mixed.cells_used == 18
     assert rep_mixed.totals.honour_resistance_capped == 75.0
-    assert rep_mixed.totals.relic_quantity_pct == 171.0
+    assert rep_mixed.totals.relic_quantity_pct == 114.0
 
-    # Large Coffer with +5% Max Honour Resistance raises effective cap to 80%
     cap_raise = pack_relics(
         candidates=[
             {"name": "HR Tapestry 1", "base": "Tapestry Relic", "honour_resistance": 40},
@@ -322,7 +324,10 @@ def test_plan_relics_goals_pack_and_compile_verified_stash_regex(goal: str) -> N
     rep = plan_relics(goal, altar="full")
     _assert_valid_2d_placement(rep.packed_altar)
     assert rep.packed_altar.exact_optimal is True
-    assert rep.packed_altar.cells_used == 24
+    assert rep.packed_altar.cols == 5 and rep.packed_altar.rows == 4
+    assert rep.packed_altar.usable_cells == 18
+    assert rep.packed_altar.blocked_cells == [(0, 0), (4, 0)]
+    assert rep.packed_altar.cells_used == 18
     assert rep.packed_altar.totals.honour_resistance_capped == 75.0
     assert rep.shape_odds
     for odds in rep.shape_odds:
@@ -330,7 +335,6 @@ def test_plan_relics_goals_pack_and_compile_verified_stash_regex(goal: str) -> N
         assert 0.0 < odds.suffix_any_tier_probability_pct <= 100.0
         assert 0.0 < odds.combined_1p1s_any_tier_pct <= 100.0
 
-    # Verify stash regex strictly fits <=50 chars with 0 false negatives
     rx = rep.stash_regex
     assert rx.within_client_limit is True
     assert rx.char_length <= 50
@@ -338,7 +342,6 @@ def test_plan_relics_goals_pack_and_compile_verified_stash_regex(goal: str) -> N
     inner = rx.regex.strip('"')
     compiled = re.compile(inner, re.I)
 
-    # Ensure regex matches actual SQLite-rendered mods on the planned loadout
     catalog = get_relic_catalog()
     matched_any_planned = 0
     for p in rep.packed_altar.placed:
@@ -351,8 +354,11 @@ def test_plan_relics_goals_pack_and_compile_verified_stash_regex(goal: str) -> N
         assert rep.packed_altar.totals.max_honour_pct >= 150.0
         assert rep.packed_altar.totals.merchant_choices >= 2
     elif goal == "quant_farm":
+        # 2 Medium HR relics (6 cells) + 6 Small Quant relics (12 cells) = 18/18 slots;
+        # upper-quartile 19% rolls sum to 114% (6x max-rolled 20% hits >=120% Zarokh breakpoint).
+        assert rep.packed_altar.totals.relic_quantity_pct >= 114.0
         assert (
-            rep.packed_altar.totals.relic_quantity_pct >= POE2_ZAROKH_DOUBLE_UNIQUE_QUANT_BREAKPOINT
+            POE2_ZAROKH_DOUBLE_UNIQUE_QUANT_BREAKPOINT == 120.0
         )
         assert rep.packed_altar.totals.merchant_choices >= 1
         assert rep.packed_altar.totals.movement_speed_pct >= 50.0
@@ -380,11 +386,6 @@ def test_run_relic_tool_dispatcher() -> None:
 
     with pytest.raises(ValueError, match="Unsupported relic tool mode"):
         run_relic_tool("invalid")  # type: ignore[arg-type]
-
-
-# ---------------------------------------------------------------------------
-# PoB2 Passive Tree Ops (Wheels, Leaf Pruning & Weapon Set Split) Tests
-# ---------------------------------------------------------------------------
 
 
 def _write_synthetic_tree_json(path: Path) -> Path:
@@ -857,7 +858,6 @@ def test_rank_passive_wheels_deduplicates_shared_travel_and_evaluates_jointly(
             300: (200.0, 1500.0),
             301: (1000.0, 4500.0),
         },
-        # Synergistic joint bonus when Storm Swell + Storm Surge are taken together!
         joint_synergy_bonus={frozenset({100, 101, 102}): (2500.0, 0.0)},
     )
     svc = BuildService(bridge=bridge)
@@ -866,7 +866,6 @@ def test_rank_passive_wheels_deduplicates_shared_travel_and_evaluates_jointly(
     assert isinstance(report, PassiveWheelReport)
     assert report.used_tree_graph is True
     assert report.wheels_grouped == 3
-    # Capped to top_n=2 distinct wheel diff evaluations
     assert report.wheels_evaluated == 2
     assert len(bridge.diff_calls) == 2
 
@@ -890,7 +889,6 @@ def test_rank_passive_wheels_deduplicates_shared_travel_and_evaluates_jointly(
     expected_gold = 3 * estimate_poe2_gold_respec(92).gold_per_passive_point
     assert top_wheel.respec_gold_if_swapped == expected_gold
 
-    # Also verify fallback grouping when tree.json is missing (shared parent travel node 100)
     missing_tree = tmp_path / "does_not_exist_tree.json"
     bridge.diff_calls.clear()
     fb_report = rank_passive_wheels(
@@ -915,7 +913,6 @@ def test_prune_passive_nodes_excludes_articulation_class_start_and_ascendancy(
             10: (-2500.0, -200.0),  # -2.5% DPS, -0.5% EHP -> combined 3.0%
             5: (-6000.0, -2000.0),  # -6.0% DPS, -5.0% EHP -> combined 11.0% (highest impact)
         },
-        # For fallback mode (no tree.json), removing bridge 2 or hub 3 disconnects dependents!
         dependents_map={
             2: [2, 3, 4, 5],
             3: [3, 4, 5],
@@ -931,12 +928,9 @@ def test_prune_passive_nodes_excludes_articulation_class_start_and_ascendancy(
     assert report.excluded_ascendancy_count == 2  # Nodes 900 and 901
 
     cand_ids = [c.node_id for c in report.candidates]
-    # Must NEVER recommend ClassStart (1), Ascendancy (900, 901), or bridges (2, 3)
     for forbidden in (1, 2, 3, 900, 901):
         assert forbidden not in cand_ids
-    # Safe removable nodes: true leaves (4, 5) + cycle nodes (10, 11)
     assert set(cand_ids) == {4, 5, 10, 11}
-    # Sorted ascending by lowest combined loss first
     assert report.candidates[0].node_id == 4
     assert report.candidates[0].is_leaf is True
     assert report.candidates[0].combined_loss_pct == pytest.approx(0.65, abs=0.01)
@@ -945,13 +939,11 @@ def test_prune_passive_nodes_excludes_articulation_class_start_and_ascendancy(
         c.combined_loss_pct for c in report.candidates
     )
 
-    # Exact PoE2 0.5.5 Level 92 Gold refund cost
     expected_per_pt = estimate_poe2_gold_respec(92).gold_per_passive_point
     assert report.gold_per_passive_point == expected_per_pt
     assert all(c.refund_gold_cost == expected_per_pt for c in report.candidates)
     assert report.respec_estimate.total_gold_cost == expected_per_pt * len(report.candidates)
 
-    # Fallback mode without tree.json must ALSO exclude bridges 2 & 3 via include_dependents=True
     missing_tree = tmp_path / "no_tree.json"
     fb_report = prune_passive_nodes(
         svc, slot="main", stat="FullDPS", top_n=10, tree_path=missing_tree
@@ -981,7 +973,6 @@ def test_analyze_weapon_set_tree_and_run_tree_tool(tmp_path: Path) -> None:
     assert set(report.shared_skills) == {"Frost Bomb", "Comet"}
     assert len(report.ws1_nodes) == 1 and report.ws1_nodes[0].name == "Arcane Surge Leaf"
 
-    # Concrete recommendations grounded in the build's actual skills
     rec_cats = {r.category: r for r in report.recommendations}
     assert "clear_and_mapping" in rec_cats and "Spark" in rec_cats["clear_and_mapping"].skills
     assert (
@@ -1001,14 +992,12 @@ def test_analyze_weapon_set_tree_and_run_tree_tool(tmp_path: Path) -> None:
         and "Blink" in rec_cats["mobility_and_defensive_swap"].skills
     )
 
-    # Warnings surface unused capacity, asymmetric WS1/WS2 split, EHP drop, and Spirit over-reserve
     joined_warnings = " | ".join(report.warnings).lower()
     assert "unused" in joined_warnings
     assert "asymmetric" in joined_warnings
     assert "spirit" in joined_warnings
     assert "totalehp" in joined_warnings
 
-    # Unified dispatcher
     ws_via_tool = run_tree_tool(svc, mode="weapon-set", slot="main", tree_path=tree_file)
     assert isinstance(ws_via_tool, WeaponSetTreeReport)
     with pytest.raises(ValueError, match="Unsupported tree tool mode"):
@@ -1023,3 +1012,32 @@ def test_real_pob2_tree_json_loads_cleanly_if_installed() -> None:
     assert sum(1 for v in graph.group_notables.values() if len(v) >= 2) > 100
     class_starts = [nid for nid, info in graph.nodes.items() if info.is_class_start]
     assert len(class_starts) >= 6
+
+
+def test_classify_skill_roles_sqlite_backed_and_fallback() -> None:
+    from poe2brain.pob.tree_ops import classify_skill_role, classify_skill_roles
+
+    expected = {
+        "Arc": "primary_clear",  # prefers ArcPlayer over monster JellyfishNettlerArc
+        "Spark": "primary_clear",
+        "Comet": "boss_burst",
+        "Frost Bomb": "utility_setup",
+        "Elemental Weakness": "curse_mark",
+        "Pounce": "mobility",  # skill_mechanics Travel/Jumping beats gem "mark" tag
+        "Blink": "mobility",
+        "Herald of Thunder": "persistent",
+        "Cast on Critical": "persistent",
+        "Conductivity": "curse_mark",  # legacy fallback when absent from SQLite
+    }
+    for skill, role in expected.items():
+        assert classify_skill_role(skill) == role, f"{skill} classified unexpectedly"
+
+    grouped = classify_skill_roles(list(expected.keys()))
+    assert grouped == {
+        "primary_clear": ["Arc", "Spark"],
+        "boss_burst": ["Comet"],
+        "utility_setup": ["Frost Bomb"],
+        "curse_mark": ["Elemental Weakness", "Conductivity"],
+        "mobility": ["Pounce", "Blink"],
+        "persistent": ["Herald of Thunder", "Cast on Critical"],
+    }

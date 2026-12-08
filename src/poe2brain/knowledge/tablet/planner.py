@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from poe2brain.config import POE2_PATCH
+from poe2brain.knowledge.regex import POE2_STASH_REGEX_MAX_CHARS
 from poe2brain.knowledge.tablet.blueprints import (
     _DEFAULT_FALLBACK_SLOTS,
     _GOAL_BLUEPRINTS,
@@ -32,7 +33,6 @@ from poe2brain.knowledge.tablet.models import (
     TabletToolMode,
 )
 from poe2brain.knowledge.tablet.regex import _compile_mods_stash_regex, compile_tablet_regex
-from poe2brain.knowledge.waystone_regex import POE2_STASH_REGEX_MAX_CHARS
 from poe2brain.models.common import coerce_str_list
 
 
@@ -70,7 +70,7 @@ def plan_tablets(
     avoid_mechanics: Sequence[str] | None = None,
     db_path: Path | None = None,
 ) -> TabletPlanReport:
-    """Plan an optimal 1–3 slot PoE2 0.5.5 Map Device Precursor Tablet loadout from SQLite."""
+    """Plan an optimal 1–3 slot PoE2 Map Device Precursor Tablet loadout from SQLite."""
     resolved_goal = resolve_tablet_goal(goal)
     if budget not in ("starter", "mid", "juice"):
         raise ValueError(f"Unsupported budget {budget!r}; expected 'starter', 'mid', or 'juice'.")
@@ -81,7 +81,7 @@ def plan_tablets(
         effective_slots = POE2_MAP_DEVICE_MAX_TABLET_SLOTS
         warnings.append(
             f"Requested {slots} tablet slots, clamped to {POE2_MAP_DEVICE_MAX_TABLET_SLOTS} — "
-            "the PoE2 0.5.5 personal Map Device holds up to 3 Precursor Tablets alongside your "
+            "the PoE2 personal Map Device holds up to 3 Precursor Tablets alongside your "
             "Waystone (obsolete Lost Tower slotting was removed)."
         )
     elif slots < 1:
@@ -270,7 +270,7 @@ def plan_tablets(
 
     map_device_notes = [
         f"Socket all {effective_slots} Precursor Tablet(s) directly into the personal Map Device "
-        "alongside your Waystone (PoE2 0.5.5 holds up to 3 Tablets; Lost Tower slotting is gone).",
+        "alongside your Waystone (PoE2 holds up to 3 Tablets; Lost Tower slotting is gone).",
         "Waystone Revive Rule: 4-mod Rare Waystones grant 2 revives (safe default), while 6-mod "
         "Waystones have 0 revives — a single death bricks the map and forfeits Tablet uses.",
         (

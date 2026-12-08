@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from poe2brain.models.builds import BuildStats
+from poe2brain.pob.slim import _has_passive_name, compute_empty_slots_summary
 
 
 def _active_skill_names(
@@ -59,16 +60,42 @@ def _parse_int_stat(val: Any, default: int = 0) -> int:
     return default
 
 
+def _parse_resist_overcap(
+    stats_dict: Mapping[str, Any],
+    elem: str,
+) -> float | None:
+    snake_key = f"{elem.lower()}_resist_overcap"
+    lua_key = f"{elem}ResistOverCap"
+    raw_val = stats_dict.get(snake_key)
+    if raw_val is None:
+        raw_val = stats_dict.get(lua_key)
+    if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
+        return round(float(raw_val), 1)
+    total_raw = stats_dict.get(f"{elem}ResistTotal")
+    cap_raw = stats_dict.get(f"{elem}ResistMax")
+    if (
+        isinstance(total_raw, (int, float))
+        and not isinstance(total_raw, bool)
+        and isinstance(cap_raw, (int, float))
+        and not isinstance(cap_raw, bool)
+    ):
+        return round(max(0.0, float(total_raw) - float(cap_raw)), 1)
+    return None
+
+
 def _to_build_stats(
     stats_dict: Mapping[str, Any],
     *,
     character: Mapping[str, Any] | None = None,
     skills: Mapping[str, Any] | None = None,
     tree: Mapping[str, Any] | None = None,
+    config: Mapping[str, Any] | None = None,
+    items: Sequence[Any] | Mapping[str, Any] | None = None,
 ) -> BuildStats:
-    main_skill, source_skill, active_skills = _active_skill_names(
-        skills, stats_dict.get("CalculatedSkillGroup")
+    calc_skill_group = stats_dict.get(
+        "CalculatedSkillGroup", stats_dict.get("calculated_skill_group")
     )
+    main_skill, source_skill, active_skills = _active_skill_names(skills, calc_skill_group)
     alloc_count = 0
     if isinstance(tree, Mapping) and isinstance(tree.get("allocatedCount"), int):
         alloc_count = int(tree["allocatedCount"])
@@ -228,8 +255,75 @@ def _to_build_stats(
             "reservation if you only use the item-granted version)."
         )
 
+    source_skill_group = skills.get("sourceSocketGroup") if isinstance(skills, Mapping) else None
+    skill_group_confirmed = bool(skills and skills.get("skillGroupConfirmed"))
+    resolved_main_skill = stats_dict.get("CalculatedSkillName") or main_skill
+    if (
+        not skill_group_confirmed
+        and source_skill_group is not None
+        and calc_skill_group is not None
+        and source_skill_group != calc_skill_group
+    ):
+        import_warnings.append(
+            f"skill_group_mismatch: Saved build selected skill group #{source_skill_group} "
+            f"({source_skill}), while PoB2 calculated group #{calc_skill_group} "
+            f"({resolved_main_skill}). Confirm the intended skill with skill_group=<N>."
+        )
+
+    if isinstance(config, Mapping):
+        cfg_input = config.get("input") if isinstance(config.get("input"), Mapping) else config
+        enemy_boss = cfg_input.get("enemyIsBoss")
+        custom_mods = str(config.get("customMods") or cfg_input.get("customMods") or "").strip()
+        dewater_reasons: list[str] = []
+        if enemy_boss not in ("Pinnacle", "Uber"):
+            boss_lbl = str(enemy_boss) if enemy_boss else "None"
+            dewater_reasons.append(f"enemyIsBoss={boss_lbl!r}")
+        if custom_mods:
+            dewater_reasons.append("non-empty customMods")
+        if dewater_reasons:
+            import_warnings.append(
+                f"dewater_recommended: Build config has {', '.join(dewater_reasons)} — "
+                "run poe2_pob_audit / audit_build for sustainable Pinnacle Boss numbers."
+            )
+
+    resolved_items: Sequence[Any] | Mapping[str, Any] | None = items
+    if resolved_items is None:
+        if "equipped_items" in stats_dict:
+            resolved_items = stats_dict["equipped_items"]
+        elif "items" in stats_dict:
+            resolved_items = stats_dict["items"]
+
+    asc_name = (
+        character.get("ascendancyName") or character.get("ascendancy_name")
+        if isinstance(character, Mapping)
+        else stats_dict.get("ascendancy_name")
+    )
+    empty_slots_summary: str | None = None
+    if resolved_items is not None:
+        passive_pool: list[Any] = [*keystones, *notables, *ascendancy_notables]
+        for pkey in ("keystones", "notables", "ascendancy_notables"):
+            extra = stats_dict.get(pkey)
+            if isinstance(extra, Sequence) and not isinstance(extra, (str, bytes)):
+                passive_pool.extend(extra)
+        has_giants_blood = _has_passive_name(passive_pool, "giants blood")
+        is_ritualist = (
+            str(asc_name or "").strip().lower() == "ritualist"
+            or _has_passive_name(passive_pool, "unfurled finger")
+        )
+        empty_slots_summary = compute_empty_slots_summary(
+            resolved_items,
+            has_giants_blood=has_giants_blood,
+            is_ritualist=is_ritualist,
+        ).summary
+    elif isinstance(stats_dict.get("empty_slots_summary"), str):
+        empty_slots_summary = stats_dict["empty_slots_summary"]
+
     payload: dict[str, Any] = {
         **dict(stats_dict),
+        "fire_resist_overcap": _parse_resist_overcap(stats_dict, "Fire"),
+        "cold_resist_overcap": _parse_resist_overcap(stats_dict, "Cold"),
+        "lightning_resist_overcap": _parse_resist_overcap(stats_dict, "Lightning"),
+        "chaos_resist_overcap": _parse_resist_overcap(stats_dict, "Chaos"),
         "chaos_immune": chaos_immune,
         "movement_speed_mod": round(ms_mod, 4),
         "movement_speed_while_using_skill": round(ms_skill, 4),
@@ -242,10 +336,10 @@ def _to_build_stats(
             character.get("ascendancyName") if isinstance(character, Mapping) else None
         ),
         "level": int(character.get("level", 1)) if isinstance(character, Mapping) else 1,
-        "main_skill": stats_dict.get("CalculatedSkillName") or main_skill,
-        "source_skill_group": skills.get("sourceSocketGroup") if skills else None,
+        "main_skill": resolved_main_skill,
+        "source_skill_group": source_skill_group,
         "source_main_skill": source_skill,
-        "skill_group_confirmed": bool(skills and skills.get("skillGroupConfirmed")),
+        "skill_group_confirmed": skill_group_confirmed,
         "skill_groups": {
             group["index"]: group["mainActiveSkillName"]
             for group in (skills or {}).get("socketGroups", [])
@@ -284,6 +378,7 @@ def _to_build_stats(
         "ascendancy_notables": ascendancy_notables,
         "unresolved_equipment_slots": unresolved_eq,
         "import_warnings": import_warnings,
+        "empty_slots_summary": empty_slots_summary,
     }
     return BuildStats.model_validate(payload)
 

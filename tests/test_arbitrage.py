@@ -154,7 +154,7 @@ def _make_exchange_entry(
         "listing": {
             "account": {
                 "name": account,
-                "online": {"league": "Forbidden Rites"} if online else None,
+                "online": {"league": "Conquerors of Wraeclast"} if online else None,
             },
             "offers": [
                 {
@@ -350,7 +350,7 @@ def test_numeraire_lag_stripped_while_real_cross_denomination_detected(tmp_path:
     )
     try:
         with ArbitrageScanner(economy=econ, trade2=t2) as scanner:
-            opps, traps = scanner.scan_cross_denomination_spreads("Forbidden Rites")
+            opps, traps = scanner.scan_cross_denomination_spreads("Conquerors of Wraeclast")
 
         opp_ids = {o.id for o in opps}
         assert "cross_denom:perfect-chaos-orb" not in opp_ids
@@ -548,7 +548,9 @@ def test_live_exchange_shark_misclick_defense_and_triangular_cycle(tmp_path: Pat
     )
     try:
         with ArbitrageScanner(economy=econ, trade2=t2) as scanner:
-            quotes, opps, traps = scanner.scan_live_order_books_and_triangles("Forbidden Rites")
+            quotes, opps, traps = scanner.scan_live_order_books_and_triangles(
+                "Conquerors of Wraeclast"
+            )
 
         # Must query online offers, never Trade2Client.exchange's default "any"
         assert seen_statuses == ["online"] * 6
@@ -906,13 +908,13 @@ def test_conversions_and_set_assembly_against_bundled_sqlite(tmp_path: Path) -> 
     try:
         with ArbitrageScanner(economy=econ, trade2=t2) as scanner:
             report_all = scanner.scan_all(
-                "Forbidden Rites",
+                "Conquerors of Wraeclast",
                 include_live_exchange=False,
                 include_encounter_gated=True,
                 limit=30,
             )
             report_hideout = scanner.scan_all(
-                "Forbidden Rites",
+                "Conquerors of Wraeclast",
                 include_live_exchange=False,
                 include_encounter_gated=False,
                 min_volume_divine=1.2,
@@ -922,7 +924,6 @@ def test_conversions_and_set_assembly_against_bundled_sqlite(tmp_path: Path) -> 
         ids_all = {o.id for o in report_all.opportunities}
         ids_hideout = {o.id for o in report_hideout.opportunities}
 
-        # 1. 2-Socket Perfect Iron Rune extraction present & deterministic
         assert "perfect_rune_extract:iron:2sock" in ids_all
         iron_opp = next(
             o for o in report_all.opportunities if o.id == "perfect_rune_extract:iron:2sock"
@@ -931,7 +932,6 @@ def test_conversions_and_set_assembly_against_bundled_sqlite(tmp_path: Path) -> 
         assert iron_opp.executable_in_hideout is True
         assert iron_opp.gross_profit_exalted > 1500.0
 
-        # 2. DistilledEmotion8->9->10 conversions present; Potent Melancholy->Ferocity blocked!
         assert (
             "reforge_emotion:concentrated-liquid-suffering->concentrated-liquid-isolation"
             in ids_all
@@ -941,12 +941,10 @@ def test_conversions_and_set_assembly_against_bundled_sqlite(tmp_path: Path) -> 
         assert chain_id in ids_hideout
         assert not any("potent-liquid-melancholy" in oid for oid in ids_all)
 
-        # 3. Empirical drop-weighted Refined Catalyst EV present (`is_deterministic=False`)
         cat_opps = [o for o in report_all.opportunities if o.id.startswith("weighted_catalyst_ev:")]
         assert cat_opps
         assert all(o.is_deterministic is False for o in cat_opps)
 
-        # 4. Origin Core & 300x Simulacrum Splinter present; Breach Splinter blocked!
         assert "set_assembly:origin_core" in ids_all
         assert "stack_combine:simulacrum-splinter" in ids_all
         assert "stack_combine:breach-splinter" not in ids_all
@@ -957,11 +955,9 @@ def test_conversions_and_set_assembly_against_bundled_sqlite(tmp_path: Path) -> 
         # 300x Simulacrum Splinter (3g each = 900g) + sell proceeds in Divine/Chaos
         assert sim_opp.gold_per_cycle_est >= 900
 
-        # 5. Kalguuran Remnant recipes included when encounter-gated enabled, omitted when False
         assert any(oid.startswith("kalguuran_remnant:") for oid in ids_all)
         assert not any(oid.startswith("kalguuran_remnant:") for oid in ids_hideout)
 
-        # 6. Trap warnings catch Rune/Emotion bench myths, Breach Hiveblood gate, & illiquid quotes
         trap_pairs = {(t.kind, t.item_or_pair) for t in report_all.trap_warnings}
         assert ("impossible_or_gated_recipe", "3x Greater Rune -> Perfect Rune") in trap_pairs
         assert (
@@ -1221,19 +1217,19 @@ def test_triangle_and_scan_opportunities_enforce_min_volume_divine(tmp_path: Pat
     try:
         with ArbitrageScanner(economy=econ, trade2=t2) as scanner:
             _, low_floor_opps, _ = scanner.scan_live_order_books_and_triangles(
-                "Forbidden Rites", min_volume_divine=0.2
+                "Conquerors of Wraeclast", min_volume_divine=0.2
             )
             assert any(o.mechanism == ArbitrageMechanism.TRIANGULAR_CYCLE for o in low_floor_opps)
 
             _, high_floor_opps, _ = scanner.scan_live_order_books_and_triangles(
-                "Forbidden Rites", min_volume_divine=2.0
+                "Conquerors of Wraeclast", min_volume_divine=2.0
             )
             assert not any(
                 o.mechanism == ArbitrageMechanism.TRIANGULAR_CYCLE for o in high_floor_opps
             )
 
             report = scanner.scan_all(
-                "Forbidden Rites",
+                "Conquerors of Wraeclast",
                 include_live_exchange=True,
                 min_volume_divine=2.0,
             )
@@ -1243,3 +1239,200 @@ def test_triangle_and_scan_opportunities_enforce_min_volume_divine(tmp_path: Pat
     finally:
         t2.close()
         econ.close()
+
+
+def test_orderbook_helpers_and_direct_compounding_ladder() -> None:
+    from poe2brain.trade import arbitrage_orderbook
+    from poe2brain.trade.arbitrage import (
+        ArbitrageMechanism,
+        ArbitrageOpportunity,
+        CompoundingLadderReport,
+        compute_profit_per_10k_gold,
+    )
+    from poe2brain.trade.trade2_client import ExchangeOffer
+
+    offers = [
+        ExchangeOffer(
+            listing_id="misclick",
+            account_name="Oops#1",
+            online=True,
+            stock=10,
+            have_currency="divine",
+            have_amount=15.0,
+            want_currency="exalted",
+            want_amount=1.0,
+            have_per_want=15.0,
+        ),
+        ExchangeOffer(
+            listing_id="valid",
+            account_name="Trader#2",
+            online=True,
+            stock=10,
+            have_currency="divine",
+            have_amount=1.0,
+            want_currency="exalted",
+            want_amount=440.0,
+            have_per_want=1 / 440.0,
+        ),
+    ]
+    best, flags = arbitrage_orderbook._select_clean_offer(
+        offers, side="sell_base", alva_quote_per_base=450.0, min_stock=2
+    )
+    assert best is not None
+    assert best.listing_id == "valid"
+    assert "misclick_outlier_filtered" in flags
+
+    micro_opp = ArbitrageOpportunity(
+        id="reforge_rune:lesser-iron-rune",
+        title="Micro Iron Reforge",
+        mechanism=ArbitrageMechanism.DETERMINISTIC_CONVERSION,
+        executable_in_hideout=True,
+        is_deterministic=True,
+        input_cost_exalted=100.0,
+        output_value_exalted=200.0,
+        gross_profit_exalted=100.0,
+        gross_profit_divine=round(100.0 / 450.0, 4),
+        roi_pct=100.0,
+        units_traded_per_cycle=4,
+        gold_per_cycle_est=500,
+        profit_ex_per_10k_gold=compute_profit_per_10k_gold(100.0, 500),
+        min_leg_volume_divine=20.0,
+    )
+    high_opp = ArbitrageOpportunity(
+        id="perfect_rune_extract:iron:2sock",
+        title="High Perfect Iron",
+        mechanism=ArbitrageMechanism.DETERMINISTIC_CONVERSION,
+        executable_in_hideout=True,
+        is_deterministic=True,
+        input_cost_exalted=1000.0,
+        output_value_exalted=2200.0,
+        gross_profit_exalted=1200.0,
+        gross_profit_divine=round(1200.0 / 450.0, 4),
+        roi_pct=120.0,
+        units_traded_per_cycle=9,
+        gold_per_cycle_est=3000,
+        profit_ex_per_10k_gold=compute_profit_per_10k_gold(1200.0, 3000),
+        min_leg_volume_divine=80.0,
+    )
+
+    ladder = arbitrage_orderbook.build_compounding_ladder(
+        [micro_opp, high_opp],
+        starting_exalted=250.0,
+        gold_budget=40_000,
+        target_divine=20.0,
+        divine_exalted=450.0,
+        chaos_exalted=36.0,
+    )
+    assert isinstance(ladder, CompoundingLadderReport)
+    assert ladder.target_reached is True
+    assert ladder.final_bankroll_divine >= 20.0
+    assert ladder.total_gold_spent <= 40_000
+    assert [r.opportunity_id for r in ladder.rungs] == [
+        "reforge_rune:lesser-iron-rune",
+        "perfect_rune_extract:iron:2sock",
+    ]
+
+
+def test_recipes_helpers_and_trap_deduplication() -> None:
+    import pytest
+
+    from poe2brain.models.trade import CurrencyQuote
+    from poe2brain.trade import arbitrage_recipes
+    from poe2brain.trade.arbitrage import ArbitrageTrapWarning
+    from poe2brain.trade.economy import ReferenceRates, _LeagueSnapshot, _MergedMarketEntry
+
+    assert "iron" in arbitrage_recipes.TIERED_RUNE_BASES
+    assert len(arbitrage_recipes.EMPIRICAL_CATALYST_REFORGE_WEIGHTS) == 13
+    assert all(w > 0 for w in arbitrage_recipes.EMPIRICAL_CATALYST_REFORGE_WEIGHTS.values())
+    assert sum(arbitrage_recipes.EMPIRICAL_CATALYST_REFORGE_WEIGHTS.values()) == pytest.approx(
+        108.5, abs=0.1
+    )
+
+    snap = _LeagueSnapshot(
+        fetched_at=0.0,
+        rates=ReferenceRates(divine_exalted=450.0, chaos_exalted=36.0, chaos_per_divine=12.5),
+        entries_by_id={
+            "simulacrum-splinter": _MergedMarketEntry(
+                id="simulacrum-splinter",
+                name="Simulacrum Splinter",
+                category="delirium",
+                league="Conquerors of Wraeclast",
+                item_id=None,
+                base_type=None,
+                scout_exalted=4.5,
+                ninja_exalted=4.6,
+                volume_divine=5.0,
+                max_volume_currency="divine",
+                change_7d_pct=0.0,
+                quote=CurrencyQuote(
+                    id="simulacrum-splinter", name="Simulacrum Splinter", exalted=4.6
+                ),
+            )
+        },
+        alias_to_id={"sim-splinter": "simulacrum-splinter"},
+    )
+    assert (
+        arbitrage_recipes.resolve_entry_slug("Simulacrum Splinter", snap) == "simulacrum-splinter"
+    )
+    assert arbitrage_recipes.resolve_entry_slug("Sim Splinter", snap) == "simulacrum-splinter"
+    assert arbitrage_recipes.resolve_entry_slug("Unknown Orb", snap) is None
+
+    traps = [
+        ArbitrageTrapWarning(kind="gold_burn_trap", item_or_pair="divine/exalted", explanation="a"),
+        ArbitrageTrapWarning(kind="gold_burn_trap", item_or_pair="divine/exalted", explanation="b"),
+        ArbitrageTrapWarning(
+            kind="impossible_or_gated_recipe",
+            item_or_pair="3x Greater Rune -> Perfect Rune",
+            explanation="c",
+        ),
+    ]
+    deduped = arbitrage_recipes._deduplicate_traps(traps)
+    assert len(deduped) == 2
+    assert deduped[0].explanation == "a"
+
+
+def test_arbitrage_scanner_api_parity() -> None:
+    from unittest.mock import Mock
+
+    import pytest
+
+    from poe2brain.trade.arbitrage import ArbitrageScanner
+    from poe2brain.trade.economy import EconomyService, ReferenceRates, _LeagueSnapshot
+    from poe2brain.trade.trade2_client import Trade2Client
+
+    expected_methods = (
+        "close",
+        "scan",
+        "scan_all",
+        "scan_live_order_books_and_triangles",
+        "scan_alva_spread_making",
+        "scan_cross_denomination_spreads",
+        "scan_deterministic_conversions",
+        "scan_fragment_and_splinter_sets",
+        "build_compounding_ladder",
+        "_unit_exalted",
+        "_resolve_entry_slug",
+        "_load_emotion_ladder_slugs",
+        "_scan_kalguuran_remnant_recipes",
+    )
+    for method_name in expected_methods:
+        assert callable(getattr(ArbitrageScanner, method_name))
+
+    economy = Mock(spec=EconomyService)
+    snap = _LeagueSnapshot(
+        fetched_at=0.0,
+        rates=ReferenceRates(divine_exalted=450.0, chaos_exalted=36.0, chaos_per_divine=12.5),
+        entries_by_id={},
+        alias_to_id={},
+    )
+    economy._ensure_snapshot.return_value = snap
+    with ArbitrageScanner(economy=economy, trade2=Mock(spec=Trade2Client)) as scanner:
+        assert scanner._unit_exalted("divine", snap) == 450.0
+        assert scanner._unit_exalted("chaos", snap) == 36.0
+        assert scanner._unit_exalted("exalted", snap) == 1.0
+        emotion_slugs = scanner._load_emotion_ladder_slugs(
+            "Metadata/Items/Currency/DistilledEmotion"
+        )
+        assert len(emotion_slugs) == 10
+        with pytest.raises(ValueError, match="starting_exalted must be > 0"):
+            scanner.build_compounding_ladder(0.0, 10_000, 10.0)

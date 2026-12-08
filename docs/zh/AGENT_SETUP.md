@@ -8,7 +8,7 @@
 
 > **零手写 JSON（推荐）：** 在 `poe2brain` 目录直接运行一键配置命令，自动填入 `uv` 绝对路径（根治 Windows GUI 找不到 `uv` 报错），省去手改 JSON：
 > ```bash
-> # Cherry Studio + DeepSeek/豆包/Qwen（精简 19 核心工具并自动复制到剪贴板，去软件里「从 JSON 导入」粘贴即可）
+> # Cherry Studio + DeepSeek/豆包/Qwen（精简 22 核心工具并自动复制到剪贴板，去软件里「从 JSON 导入」粘贴即可）
 > uv run poe2 setup-mcp --client cherry --profile core --copy
 > # Trae / Cursor / Claude Code / Codex 自动写入配置文件
 > uv run poe2 setup-mcp --client trae --profile core
@@ -27,7 +27,7 @@ claude mcp add poe2brain -- uv --directory /ABSOLUTE/PATH/TO/poe2brain run poe2b
 
 ### Cursor
 1. 打开 **Settings → Tools & MCP → Add new global MCP server**（或编辑 `~/.cursor/mcp.json`）。
-2. 粘贴以下配置并保存，刷新工具列表看到 **48 个 `poe2_*` 工具**（使用 `--profile core` 时为 21 个核心工具） 即成功：
+2. 粘贴以下配置并保存，刷新工具列表看到 **61 个 `poe2_*` 工具**（使用 `--profile core` 时为 22 个核心工具） 即成功：
 
 ```json
 {
@@ -41,7 +41,7 @@ claude mcp add poe2brain -- uv --directory /ABSOLUTE/PATH/TO/poe2brain run poe2b
 ```
 
 ### Antigravity
-仓库自带完整的 `plugin.json`、`.agents/mcp_config.json` 与 `.agents/skills/poe2brain/SKILL.md`，直接在 Antigravity 打开 `poe2brain` 工作区或安装为本地插件即可自动加载全部 48 个工具与防幻觉规则。
+仓库自带完整的 `plugin.json`、`.agents/mcp_config.json` 与 `.agents/skills/poe2brain/SKILL.md`，直接在 Antigravity 打开 `poe2brain` 工作区或安装为本地插件即可自动加载全部 61 个工具与防幻觉规则。
 
 ### Cherry Studio / Cline / 通用 MCP 客户端
 - **类型 (Type):** `STDIO`
@@ -60,15 +60,15 @@ uv --directory C:/dev/poe2brain run poe2 <子命令> --json
 
 ### 挖 BD 与抄作业
 1. **挖冷门高速黑马 BD：**
-   > 帮我用 `poe2brain` 搜一下当前赛季冷门、不要永恒时刻（Temporalis）、去水真实伤害高且刷图移速快的 Top 3 黑马 BD，并解释每套的核心机制和生存短板。
+   > 帮我用 `poe2brain` 搜一下当前赛季冷门、不要永恒时刻（Temporalis）、真实攻坚伤害高且刷图移速快的 Top 3 黑马 BD，并解释每套的核心机制和生存短板。
 2. **找低预算开荒/过渡版抄作业：**
    > 查一下这个 poe.ninja 角色链接的时间机器快照，帮我找出它还没买魔血/猎首之前最省钱的过渡周版本，对比过渡期和成型期的装备、天赋差距以及金币洗点花费。
 3. **SSF / 独狼可行性排查：**
    > 我在 SSF 掉了「风暴合唱（Choir of the Storm）」，帮我搜不依赖永恒时刻等 T0 传奇就能玩的配置。
 
 ### PoB2 深度体检与优化
-4. **给自己的 BD 做去水体检：**
-   > 把我本地 PoB2 最新保存的 BD 导进 `main` 槽位，跑一次去水审计，告诉我面板水份有多少、当前最急需补的 3 个瓶颈是什么。
+4. **给自己的 BD 做真实面板体检：**
+   > 把我本地 PoB2 最新保存的 BD 导进 `main` 槽位，跑一次攻坚配置体检，告诉我哪些虚高勾选需要关掉、当前最急需补的 3 个瓶颈是什么。
 5. **硬核 (HC) / 巅峰 Boss 防猝死检查：**
    > 帮我给 `main` 槽位跑一次 HC 巅峰 Boss 猝死审计，检查物理/元素/混沌一击线、流血中毒穿盾风险，再推荐 5 个性价比最高的防御天赋洗点方案和金币花费。
 6. **辅助宝石全量扫榜：**
@@ -84,7 +84,7 @@ uv --directory C:/dev/poe2brain run poe2 <子命令> --json
 10. **四倍仓垃圾一键分拣：**
     > 这是我从游戏里批量 `Ctrl+C` 复制的装备文本，按 5 崇高门槛帮我分拣成：立即秒卖 / 值得继续做 / 赌鉴定揭秘 / 直接分解，给出每件的下一步操作。
 11. **做装前算账（自己做 vs 直接买）：**
-    > 我想拿 82 级「调谐法杖（Attuned Wand）」做 T1 法伤 + 闪电法术技能等级，市集成品卖 1200 崇高，帮我算 PoE2 0.5.5 精确期望成本和 p80 脸黑成本，告诉我该自己做还是直接买。
+    > 我想拿 82 级「调谐法杖（Attuned Wand）」做 T1 法伤 + 闪电法术技能等级，市集成品卖 1200 崇高，帮我算 PoE2 精确期望成本和 p80 脸黑成本，告诉我该自己做还是直接买。
 
 ### 刷图正则与防崩过滤器
 12. **一条命令搞定引路石正则 + 护耳暗黑过滤器：**

@@ -23,13 +23,14 @@ from poe2brain.models.builds import (
 from poe2brain.models.common import Poe2Model
 from poe2brain.models.trade import TradeListing
 from poe2brain.pob.bridge import Pob2BridgeError
+from poe2brain.pob.cn import normalize_item_text_for_pob2
 
 if TYPE_CHECKING:
     from poe2brain.pob.service import BuildService
 
 
-# Exact PoE2 Patch 0.5.5 GoldRespecPrices.dat (Levels 1..100) from PoB2 v0.23.1 Data/Misc.lua.
-GOLD_RESPEC_PRICES_0_5_5: tuple[int, ...] = (
+# Exact PoE2 GoldRespecPrices.dat (Levels 1..100) from PoB2 Data/Misc.lua.
+GOLD_RESPEC_PRICES: tuple[int, ...] = (
     15,
     19,
     25,
@@ -132,8 +133,8 @@ GOLD_RESPEC_PRICES_0_5_5: tuple[int, ...] = (
     10129,
 )
 
-ASCENDANCY_RESPEC_MULTIPLIER_0_5_5: int = 5
-ATLAS_PASSIVE_RESPEC_GOLD_0_5_5: int = 5000
+ASCENDANCY_RESPEC_MULTIPLIER: int = 5
+ATLAS_PASSIVE_RESPEC_GOLD: int = 5000
 
 
 def estimate_poe2_gold_respec(
@@ -143,10 +144,10 @@ def estimate_poe2_gold_respec(
     refunded_ascendancy: int = 0,
     allocated_new: int = 0,
 ) -> GoldRespecEstimate:
-    """Compute exact PoE2 Patch 0.5.5 Gold respec cost (Orbs of Regret do not exist in PoE2)."""
+    """Compute exact PoE2 Gold respec cost (Orbs of Regret do not exist in PoE2)."""
     clamped_lvl = max(1, min(100, int(level)))
-    per_passive = GOLD_RESPEC_PRICES_0_5_5[clamped_lvl - 1]
-    per_asc = per_passive * ASCENDANCY_RESPEC_MULTIPLIER_0_5_5
+    per_passive = GOLD_RESPEC_PRICES[clamped_lvl - 1]
+    per_asc = per_passive * ASCENDANCY_RESPEC_MULTIPLIER
     ref_p = max(0, int(refunded_passives))
     ref_a = max(0, int(refunded_ascendancy))
     alloc_n = max(0, int(allocated_new))
@@ -154,7 +155,7 @@ def estimate_poe2_gold_respec(
     note = (
         f"Level {clamped_lvl}: {per_passive:,} Gold/passive refund, "
         f"{per_asc:,} Gold/Ascendancy refund (5x); allocating unspent points costs 0 Gold "
-        "(Orbs of Regret do not exist in PoE2 0.5.5)."
+        "(Orbs of Regret do not exist in PoE2)."
     )
     return GoldRespecEstimate(
         character_level=clamped_lvl,
@@ -164,7 +165,7 @@ def estimate_poe2_gold_respec(
         refunded_ascendancy_points=ref_a,
         allocated_new_points=alloc_n,
         total_gold_cost=total_gold,
-        atlas_respec_gold_per_point=ATLAS_PASSIVE_RESPEC_GOLD_0_5_5,
+        atlas_respec_gold_per_point=ATLAS_PASSIVE_RESPEC_GOLD,
         note=note,
     )
 
@@ -197,6 +198,109 @@ class LiveSlotUpgradeReport(Poe2Model):
     total_market_matches: int = 0
     slot_weights: SlotStatWeights
     candidates: list[LiveUpgradeCandidate] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+_RAW_SPIRIT_PROP_RE = re.compile(r"^Spirit:\s*(\d+)", re.IGNORECASE | re.MULTILINE)
+_RAW_SPIRIT_MOD_RE = re.compile(r"(?<!-)\+(\d+)\s+to\s+Spirit\b", re.IGNORECASE)
+_MANGLED_LABEL_RE = re.compile(r"\?{2,}|\ufffd")
+
+
+def _extract_item_nameplate(item_text: str | None) -> tuple[str | None, str | None]:
+    """Extract `(title, base_name)` from PoB2 or clipboard item text preserving UTF-8."""
+    if not item_text:
+        return None, None
+    lines = [ln.strip() for ln in item_text.replace("\r\n", "\n").splitlines()]
+    rarity_idx: int | None = None
+    for idx, ln in enumerate(lines):
+        if ln.lower().startswith("rarity:"):
+            rarity_idx = idx
+            break
+    if rarity_idx is None:
+        return None, None
+    nameplate: list[str] = []
+    for ln in lines[rarity_idx + 1 :]:
+        if not ln:
+            continue
+        if ln == "--------" or ":" in ln:
+            break
+        nameplate.append(ln)
+        if len(nameplate) >= 2:
+            break
+    if len(nameplate) >= 2:
+        return nameplate[0], nameplate[1]
+    if len(nameplate) == 1:
+        return nameplate[0], None
+    return None, None
+
+
+def _clean_candidate_label(
+    raw_label: Any,
+    item_text: str | None,
+    *,
+    base_name: Any = None,
+) -> str | None:
+    """Replace Lua ASCII-sanitized `?`-mangled labels with the clean UTF-8 item title."""
+    lbl_str = str(raw_label).strip() if raw_label not in (None, "") else None
+    if lbl_str and not _MANGLED_LABEL_RE.search(lbl_str):
+        return lbl_str
+    title, parsed_base = _extract_item_nameplate(item_text)
+    base_str = parsed_base
+    if not base_str and base_name not in (None, ""):
+        cand_base = str(base_name).strip()
+        if cand_base and not _MANGLED_LABEL_RE.search(cand_base):
+            base_str = cand_base
+    if title and base_str and title != base_str:
+        return f"{title}, {base_str}"
+    if title:
+        return title
+    if base_str:
+        return base_str
+    return lbl_str
+
+
+def _equipped_slot_spirit(
+    service: BuildService,
+    slot_name: str,
+    build_slot: str,
+    items: Sequence[Mapping[str, Any]],
+) -> int:
+    equipped = next(
+        (it for it in items if isinstance(it, Mapping) and str(it.get("slot") or "") == slot_name),
+        None,
+    )
+    if equipped is None:
+        return 0
+
+    item_names = {
+        str(equipped.get(k) or "").strip()
+        for k in ("name", "title")
+        if str(equipped.get(k) or "").strip()
+    }
+    slot_tag = f"({slot_name})"
+    try:
+        cb = service.explain_calc("Spirit", slot=build_slot)
+        total = 0.0
+        for mod in cb.modifiers:
+            if mod.stat_name != "Spirit" or mod.mod_type != "BASE":
+                continue
+            if not isinstance(mod.value, (int, float)):
+                continue
+            label = mod.source_label.strip()
+            if slot_tag in label or label in item_names:
+                total += float(mod.value)
+        if total > 0:
+            return int(round(total))
+    except Exception:
+        pass
+
+    raw_text = str(equipped.get("raw") or "")
+    if not raw_text:
+        return 0
+    prop_match = _RAW_SPIRIT_PROP_RE.search(raw_text)
+    prop_val = int(prop_match.group(1)) if prop_match else 0
+    mod_sum = sum(int(m.group(1)) for m in _RAW_SPIRIT_MOD_RE.finditer(raw_text))
+    return prop_val + mod_sum if prop_val else mod_sum
 
 
 def _to_item_upgrade_diff(
@@ -222,12 +326,92 @@ def _to_item_upgrade_diff(
         dps_per_ex = round(full_delta / price_exalted, 4)
         ehp_per_ex = round(ehp_delta / price_exalted, 4)
 
+    warnings = [str(w) for w in (raw.get("warnings") or []) if str(w).strip()]
+    sp_before_raw = before.get("SpiritUnreserved")
+    spirit_unreserved_before: int | None = (
+        int(round(float(sp_before_raw))) if sp_before_raw is not None else None
+    )
+    sp_after_raw = after.get("SpiritUnreserved")
+    spirit_unreserved_after: int | None = (
+        int(round(float(sp_after_raw))) if sp_after_raw is not None else None
+    )
+    spirit_already_overflowing = (
+        spirit_unreserved_before is not None and spirit_unreserved_before < 0
+    )
+    if spirit_unreserved_after is not None:
+        if spirit_unreserved_before is not None:
+            breaks_spirit = (spirit_unreserved_after < 0) and (
+                spirit_unreserved_before >= 0
+                or spirit_unreserved_after < spirit_unreserved_before
+            )
+        else:
+            breaks_spirit = spirit_unreserved_after < 0
+    else:
+        breaks_spirit = any("insufficient spirit" in w.lower() for w in warnings)
+
+    uncaps_resists = False
+    saw_any_resist = False
+    for elem in ("Fire", "Cold", "Lightning"):
+        b_miss = before.get(f"Missing{elem}Resist")
+        a_miss = after.get(f"Missing{elem}Resist")
+        if b_miss is not None and a_miss is not None:
+            saw_any_resist = True
+            if float(a_miss) > 0.0 and float(a_miss) > float(b_miss):
+                uncaps_resists = True
+                break
+        else:
+            b_res = before.get(f"{elem}Resist")
+            a_res = after.get(f"{elem}Resist")
+            if a_res is not None:
+                saw_any_resist = True
+                if float(a_res) < 75.0 and (b_res is None or float(a_res) < float(b_res)):
+                    uncaps_resists = True
+                    break
+    if not saw_any_resist:
+        uncaps_resists = any("resistance uncapped" in w.lower() for w in warnings)
+
+    breaks_attrs = any("unmet " in w.lower() and "requirement" in w.lower() for w in warnings)
+    for attr_key, attr_label in (
+        ("Str", "Strength"),
+        ("Dex", "Dexterity"),
+        ("Int", "Intelligence"),
+    ):
+        a_have = after.get(attr_key)
+        a_req = after.get(f"Req{attr_key}")
+        if a_have is None or a_req is None:
+            continue
+        a_have_i = int(round(float(a_have)))
+        a_req_i = int(round(float(a_req)))
+        a_def = max(0, a_req_i - a_have_i)
+        b_have = before.get(attr_key)
+        b_req = before.get(f"Req{attr_key}")
+        if b_have is not None and b_req is not None:
+            b_def = max(0, int(round(float(b_req))) - int(round(float(b_have))))
+        else:
+            b_def = 0
+        if a_def > 0 and (b_def == 0 or a_def > b_def):
+            breaks_attrs = True
+            if not any(
+                "unmet " in w.lower() and attr_label.lower() in w.lower() for w in warnings
+            ):
+                warnings.append(
+                    f"Unmet build {attr_label} requirement after swap "
+                    f"({a_req_i} required, {a_have_i} available)"
+                )
+
+    is_brick = breaks_spirit or uncaps_resists or breaks_attrs
+
     cand_info = raw.get("candidate") or {}
-    label = raw.get("label") or cand_info.get("name") or raw.get("id")
+    raw_label = raw.get("label") or cand_info.get("name") or raw.get("id")
+    label = _clean_candidate_label(
+        raw_label,
+        item_text,
+        base_name=cand_info.get("baseName"),
+    )
 
     return ItemUpgradeDiff(
         equipment_slot=str(raw.get("targetSlot") or "Unknown"),
-        candidate_label=str(label) if label else None,
+        candidate_label=label,
         candidate_item_text=item_text,
         price_exalted=price_exalted,
         full_dps_before=full_before,
@@ -245,6 +429,12 @@ def _to_item_upgrade_diff(
         es_delta=float(delta.get("EnergyShield") or 0.0),
         mana_delta=float(delta.get("Mana") or 0.0),
         spirit_unreserved_delta=int(round(float(delta.get("SpiritUnreserved") or 0.0))),
+        spirit_unreserved_after=spirit_unreserved_after,
+        spirit_already_overflowing=spirit_already_overflowing,
+        breaks_spirit=breaks_spirit,
+        breaks_attrs=breaks_attrs,
+        uncaps_resists=uncaps_resists,
+        is_brick=is_brick,
         phys_max_hit_delta=float(delta.get("PhysicalMaximumHitTaken") or 0.0),
         elemental_max_hit_delta=float(delta.get("ElementalMaximumHitTaken") or 0.0),
         chaos_max_hit_delta=float(delta.get("ChaosMaximumHitTaken") or 0.0),
@@ -256,6 +446,7 @@ def _to_item_upgrade_diff(
         },
         dps_per_exalted=dps_per_ex,
         ehp_per_exalted=ehp_per_ex,
+        warnings=warnings,
     )
 
 
@@ -299,10 +490,10 @@ def _classify_topoff_slot_profile(
         return 2, "Blacksmith's Whetstone", "18% increased Physical Damage"
 
     if "staff" in low_base:
-        return 2, None, "30% increased Spell Damage"
+        return 2, None, "50% increased Spell Damage"
 
     if "wand" in low_base:
-        return 1, None, "30% increased Spell Damage"
+        return 1, None, "50% increased Spell Damage"
 
     if "weapon" in low_slot or any(
         tok in low_base
@@ -452,7 +643,7 @@ def compare_slots(
     dewater: bool = False,
 ) -> BuildSlotComparison:
     """Compare two loaded PoB2 slots (e.g. early league vs current) across stats, gear,
-    skills/supports, passives/keystones, and exact PoE2 0.5.5 Gold respec cost.
+    skills/supports, passives/keystones, and exact PoE2 Gold respec cost.
     """
     insp_a = service.inspect_build(slot_a, include_item_raw=True)
     insp_b = service.inspect_build(slot_b, include_item_raw=True)
@@ -498,7 +689,6 @@ def compare_slots(
         ),
     }
 
-    # Equipment & Unique diffs
     items_a = {
         str(it["slot"]): it
         for it in insp_a["items"]
@@ -577,7 +767,6 @@ def compare_slots(
                 )
             )
 
-    # Skill & Support diffs
     def _index_skill_groups(
         skills_blk: Mapping[str, Any],
     ) -> dict[str, tuple[int | None, set[str]]]:
@@ -657,7 +846,6 @@ def compare_slots(
                 )
             )
 
-    # Tree / Keystone / Notable / Ascendancy / Gold Respec diff
     tree_a = insp_a["tree"]
     tree_b = insp_b["tree"]
     ks_a = {
@@ -759,13 +947,14 @@ def diff_item(
     label: str | None = None,
     price_exalted: float | None = None,
 ) -> ItemUpgradeDiff:
-    params: dict[str, Any] = {"slot": slot, "itemText": item_text}
+    pob_item_text = normalize_item_text_for_pob2(item_text)
+    params: dict[str, Any] = {"slot": slot, "itemText": pob_item_text}
     if target_slot is not None:
         params["targetSlot"] = target_slot
     if label is not None:
         params["label"] = label
     raw = service.bridge.call("diff_item", params)
-    return _to_item_upgrade_diff(raw, item_text=item_text, price_exalted=price_exalted)
+    return _to_item_upgrade_diff(raw, item_text=pob_item_text, price_exalted=price_exalted)
 
 
 def diff_items_batch(
@@ -781,19 +970,20 @@ def diff_items_batch(
 
     for idx, entry in enumerate(items, start=1):
         if isinstance(entry, str):
-            item_txt = entry
+            item_txt = normalize_item_text_for_pob2(entry)
             req: dict[str, Any] = {"id": str(idx), "itemText": item_txt}
             if target_slot is not None:
                 req["targetSlot"] = target_slot
             prices_by_idx[idx] = None
             texts_by_idx[idx] = item_txt
         else:
-            item_txt = str(
+            raw_txt = str(
                 entry.get("itemText")
                 or entry.get("item_text")
                 or entry.get("pob_item_text")
                 or ""
             )
+            item_txt = normalize_item_text_for_pob2(raw_txt)
             req = {
                 "id": str(entry.get("id") or idx),
                 "itemText": item_txt,
@@ -976,6 +1166,7 @@ def find_live_slot_upgrades(
     )
 
     lock_ctx = pob_lock if pob_lock is not None else nullcontext()
+    report_warnings: list[str] = []
     with lock_ctx:
         slot_weights = service.compute_slot_trade_weights(
             slot_name,
@@ -991,7 +1182,29 @@ def find_live_slot_upgrades(
             raise Pob2BridgeError(
                 f"PoB2 could not generate a weighted trade2 query for slot {slot_name!r}"
             )
-        level = service.get_stats(build_slot).level
+        inspected = service.inspect_build(build_slot, include_item_raw=True)
+        stats: BuildStats = inspected["stats"]
+        level = stats.level
+        if stats.unresolved_equipment_slots:
+            report_warnings.append(
+                f"Partial build warning: unresolved equipment slots "
+                f"({', '.join(stats.unresolved_equipment_slots)}) are empty in PoB2 — "
+                "upgrade DPS/EHP and resistance/Spirit deltas may be skewed until those slots "
+                "have valid item text."
+            )
+        if min_spirit == 0 and (stats.spirit_calculated or stats.spirit_reserved > 0):
+            equipped_slot_spirit = _equipped_slot_spirit(
+                service, slot_name, build_slot, inspected.get("items") or []
+            )
+            if equipped_slot_spirit > 0:
+                inferred_spirit = max(0, equipped_slot_spirit - stats.spirit_unreserved)
+                if inferred_spirit > 0:
+                    min_spirit = inferred_spirit
+                    report_warnings.append(
+                        f"Auto-inferred min_spirit={min_spirit} for {slot_name} "
+                        f"(equipped item supplies +{equipped_slot_spirit} Spirit with "
+                        f"{stats.spirit_unreserved:+d} unreserved)."
+                    )
     filters = payload["query"]["filters"]
     filters.setdefault("req_filters", {"filters": {}})["filters"]["lvl"] = {"max": level}
     required_stats = []
@@ -1054,6 +1267,7 @@ def find_live_slot_upgrades(
             total_market_matches=market.total,
             slot_weights=slot_weights,
             candidates=[],
+            warnings=report_warnings,
         )
 
     batch_inputs: list[dict[str, Any]] = []
@@ -1137,7 +1351,6 @@ def find_live_slot_upgrades(
         raw_gain = objective_gain(raw_diff)
         score = raw_gain / base_price if sort_by_value else raw_gain
         effective_price_ex = base_price
-        chosen_res = raw_res
         top_applied: list[str] = []
         top_cost = 0.0
         top_res = results_by_id.get(f"__topoff__{lid}")
@@ -1150,14 +1363,17 @@ def find_live_slot_upgrades(
                 )
                 top_gain = objective_gain(top_diff)
                 top_score = top_gain / all_in if sort_by_value else top_gain
-                if top_gain > raw_gain and top_score > score:
+                if (
+                    (not top_diff.is_brick or raw_diff.is_brick)
+                    and top_gain > raw_gain
+                    and top_score > score
+                ):
                     diff_model = top_diff
-                    chosen_res = top_res
                     score = top_score
                     effective_price_ex = all_in
                     top_applied = materials
                     top_cost = material_cost
-        warns = [str(w) for w in (chosen_res.get("warnings") or [])]
+        warns = list(diff_model.warnings)
         if lid in topoff_warnings:
             warns.append(topoff_warnings[lid])
 
@@ -1184,6 +1400,7 @@ def find_live_slot_upgrades(
     secondary = "full_dps_delta" if metric == "TotalEHP" else "total_ehp_delta"
     scored.sort(
         key=lambda pair: (
+            pair[1].upgrade_diff.is_brick,
             -pair[0],
             pair[1].effective_total_cost_exalted,
             -getattr(pair[1].upgrade_diff, secondary),
@@ -1207,4 +1424,5 @@ def find_live_slot_upgrades(
         total_market_matches=market.total,
         slot_weights=slot_weights,
         candidates=ranked_candidates,
+        warnings=report_warnings,
     )

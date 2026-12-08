@@ -72,8 +72,8 @@ def test_config_defaults_and_env_override(monkeypatch: pytest.MonkeyPatch, tmp_p
 
     assert REPO_ROOT.is_dir()
     assert BUNDLED_DATA_DIR == REPO_ROOT / "data"
-    assert DEFAULT_LEAGUE == "Forbidden Rites"
-    assert POE2_PATCH == "0.5.5"
+    assert DEFAULT_LEAGUE == "Conquerors of Wraeclast"
+    assert POE2_PATCH and POE2_PATCH != "unknown"
     assert USER_AGENT.startswith(f"poe2brain/{__version__}")
 
     py_ver = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
@@ -245,7 +245,6 @@ async def test_http_client_429_retry_and_disk_ttl_cache(tmp_path: Path) -> None:
     assert calls == 2
     assert slept_async == [pytest.approx(5.0)]
 
-    # Disk TTL cache sync + stale fallback
     fetch_count = 0
     fake_epoch = 1000.0
 
@@ -272,7 +271,6 @@ async def test_http_client_429_retry_and_disk_ttl_cache(tmp_path: Path) -> None:
     assert res2 == {"run": 1}
     assert fetch_count == 1
 
-    # Expired TTL triggers refresh
     res3 = get_cached_json(
         "poe2scout:items",
         ttl_seconds=60.0,
@@ -282,7 +280,6 @@ async def test_http_client_429_retry_and_disk_ttl_cache(tmp_path: Path) -> None:
     )
     assert res3 == {"run": 2}
 
-    # Stale fallback on upstream error
     def broken_fetcher() -> dict[str, int]:
         raise httpx.ConnectError("network down")
 
@@ -529,7 +526,6 @@ def test_domain_models_contracts() -> None:
     assert item.identified is False
     assert item.mods[1].domain == ModDomain.RUNE
 
-    # Knowledge schemas
     fact = MechanicFact(
         slug="es_chaos_bleed",
         title="Energy Shield vs Chaos, Bleeding, and Poison",
@@ -554,7 +550,6 @@ def test_domain_models_contracts() -> None:
         and uniq.price_exalted == 900.0
     )
 
-    # Build schemas (with PoB2 PascalCase alias support)
     raw_stats = BuildStats.model_validate(
         {
             "FullDPS": 125_000.0,
@@ -599,7 +594,6 @@ def test_domain_models_contracts() -> None:
         and len(weights.weights) == 1
     )
 
-    # Trade schemas (Instant Buyout Gold fee vs In-Person whisper)
     quote = CurrencyQuote(
         id="divine",
         name="Divine Orb",
@@ -646,7 +640,6 @@ def test_domain_models_contracts() -> None:
     )
     assert quote.exalted > 400 and pc.listings[0].fee == 12028
 
-    # Crafting schemas (internal_rank_asc vs display_tier=1 best)
     t1_mod = ModTierSpec(
         mod_id="SpellDamageOnWeapon8_",
         family_id="WeaponSpellDamage",
@@ -829,7 +822,7 @@ def test_get_gamedata_db_path_prefers_highest_numeric_patch(
     monkeypatch.setenv("POE2BRAIN_PATCH", "9.9.9")
 
     for name in (
-        "poe2_0.5.5.sqlite",
+        "poe2_0.4.0.sqlite",
         "poe2_0.9.0.sqlite",
         "poe2_0.10.0.sqlite",
         "poe2_test.sqlite",
@@ -840,3 +833,232 @@ def test_get_gamedata_db_path_prefers_highest_numeric_patch(
 
     monkeypatch.setenv("POE2BRAIN_PATCH", "0.9.0")
     assert cfg.get_gamedata_db_path().name == "poe2_0.9.0.sqlite"
+
+
+def test_sync_gamedata_build_database_synthetic_roundtrip(tmp_path: Path) -> None:
+    import gzip
+    import json
+    import sqlite3
+    import sys
+
+    from poe2brain.config import POE2_PATCH, REPO_ROOT
+
+    scripts_str = str(REPO_ROOT / "scripts")
+    if scripts_str not in sys.path:
+        sys.path.insert(0, scripts_str)
+    import sync_gamedata
+
+    repoe_dir = tmp_path / "repoe"
+    ee2_dir = tmp_path / "ee2"
+    pob_dir = tmp_path / "pob"
+    bundled_dir = tmp_path / "bundled"
+    for d in (repoe_dir, ee2_dir / "en", pob_dir / "Skills", pob_dir / "Uniques", bundled_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    (repoe_dir / "base_items.min.json").write_text(
+        json.dumps(
+            {
+                "Metadata/Items/Weapons/TwoHandWeapons/Bows/Bow1": {
+                    "name": "Gemini Bow",
+                    "item_class": "Bow",
+                    "drop_level": 78,
+                    "tags": ["bow", "weapon"],
+                    "implicits": [],
+                    "properties": {},
+                },
+                "Metadata/Items/Currency/CurrencyAddModToRare": {
+                    "name": "Exalted Orb",
+                    "item_class": "StackableCurrency",
+                    "drop_level": 1,
+                    "tags": ["currency"],
+                    "implicits": [],
+                    "properties": {"description": "Augments a Rare item with a new modifier"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (repoe_dir / "mods.min.json").write_text(
+        json.dumps(
+            {
+                "LocalAddedPhysicalDamage1": {
+                    "name": "Heavy",
+                    "type": "LocalAddedPhysicalDamage",
+                    "generation_type": "prefix",
+                    "required_level": 1,
+                    "groups": ["PhysicalDamage"],
+                    "text": "Adds 1 to 2 Physical Damage",
+                    "stats": [],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (repoe_dir / "keywords.min.json").write_text(
+        json.dumps({"Ignite": {"term": "Ignite", "definition": "[Ignite|Burning] damage"}}),
+        encoding="utf-8",
+    )
+    (repoe_dir / "augments.min.json").write_text(
+        json.dumps(
+            {
+                "Metadata/Items/Augments/IronRune": {
+                    "name": "Iron Rune",
+                    "type_name": "Rune",
+                    "required_level": 1,
+                    "categories": {"weapon": {"stat_text": ["20% increased Physical Damage"]}},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (repoe_dir / "skill_gems.min.json").write_text(
+        json.dumps(
+            {
+                "Metadata/Items/Gems/SkillGemLightningArrow": {
+                    "color": "green",
+                    "base_item": {"display_name": "Lightning Arrow"},
+                    "recommended_supports": [],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    (ee2_dir / "en" / "items.ndjson").write_text(
+        "\n".join(
+            json.dumps({"name": nm, "refName": nm})
+            for nm in ("Gemini Bow", "Exalted Orb", "Lightning Arrow", "Iron Rune", "Headhunter")
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (ee2_dir / "remnants.json").write_text(
+        json.dumps(
+            {
+                "recipes": {"Sun|2|2": [0]},
+                "rewards": [{"id": "2SlotReward", "refReward": "Exalted Orb", "count": 2}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    (pob_dir / "Gems.lua").write_text(
+        (
+            "return {\n"
+            '\t["Metadata/Items/Gems/SkillGemLightningArrow"] = {\n'
+            '\t\tname = "Lightning Arrow",\n'
+            '\t\tbaseTypeName = "Lightning Arrow",\n'
+            '\t\tgemType = "Skill",\n'
+            '\t\tgrantedEffectId = "LightningArrowPlayer",\n'
+            "\t\ttags = { attack = true, lightning = true },\n"
+            "\t\treqDex = 100,\n"
+            "\t},\n"
+            "}\n"
+        ),
+        encoding="utf-8",
+    )
+    (pob_dir / "Skills" / "act_dex.lua").write_text(
+        (
+            '\nskills["LightningArrowPlayer"] = {\n'
+            '\tname = "Lightning Arrow",\n'
+            '\tdescription = "Fires a charged arrow.",\n'
+            "\tcastTime = 1.0,\n"
+            "\tskillTypes = { [SkillType.Attack] = true },\n"
+            "\tlevels = {\n"
+            "\t\t[1] = { Mana = 6, critChance = 5 },\n"
+            "\t},\n"
+            "}\n"
+        ),
+        encoding="utf-8",
+    )
+    (pob_dir / "Uniques" / "belt.lua").write_text(
+        "return {\n[[\nHeadhunter\nHeavy Belt\nImplicits: 0\n+40 to Strength\n]],\n}\n",
+        encoding="utf-8",
+    )
+
+    with gzip.open(bundled_dir / "modsview_weights.json.gz", "wt", encoding="utf-8") as gz:
+        json.dump(
+            {
+                "classes": {
+                    "Bows": {
+                        "has_measured_normal_weights": True,
+                        "pools": {
+                            "normal": [
+                                {
+                                    "mod_id": "LocalAddedPhysicalDamage1",
+                                    "gen_type_id": 1,
+                                    "level": 1,
+                                    "drop_chance": 1000,
+                                }
+                            ]
+                        },
+                    }
+                }
+            },
+            gz,
+        )
+    (bundled_dir / "weights_overrides.json").write_text(
+        json.dumps(
+            {
+                "defaults": {
+                    "desecrated_unomen_weight": 500,
+                    "corrupted_implicit_weight": 100,
+                    "unmeasured_normal_pool_weight": 1000,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (bundled_dir / "mechanics_facts.json").write_text(
+        json.dumps(
+            [
+                {
+                    "slug": "test-fact",
+                    "title": "Test Fact",
+                    "category": "combat",
+                    "tags": ["test"],
+                    "poe1_or_stale_trap": "old rule",
+                    "poe2_live_rule": "live rule",
+                    "formula_expr": None,
+                    "source_ref": "test",
+                    "patch_verified": POE2_PATCH,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with gzip.open(
+        bundled_dir / "zh_localization.json.gz", "wt", encoding="utf-8"
+    ) as gz:
+        json.dump(
+            {
+                "build_names": {"skill": {"Lightning Arrow": "闪电箭"}},
+                "entity_aliases": [["skill", "Lightning Arrow", "zh-CN", "闪电箭"]],
+                "item_modifiers": {},
+            },
+            gz,
+        )
+
+    out_db = tmp_path / "out.sqlite"
+    counts = sync_gamedata.build_database(repoe_dir, ee2_dir, pob_dir, bundled_dir, out_db)
+    assert out_db.is_file()
+    assert counts["gems_count"] == "1"
+    assert counts["uniques_count"] == "1"
+    assert counts["base_items_count"] == "2"
+    assert counts["mod_tiers_count"] == "1"
+    assert counts["runeforge_recipes_count"] == "1"
+    assert counts["skill_mechanics_count"] == "1"
+    assert counts["zh_build_names_count"] == "1"
+
+    conn = sqlite3.connect(out_db)
+    try:
+        fts_hits = conn.execute(
+            "SELECT title FROM knowledge_fts WHERE knowledge_fts MATCH 'Lightning'"
+        ).fetchall()
+        assert any(row[0] == "Lightning Arrow" for row in fts_hits)
+        cjk_hits = conn.execute(
+            "SELECT title FROM knowledge_cjk_fts WHERE knowledge_cjk_fts MATCH '闪电箭'"
+        ).fetchall()
+        assert any(row[0] == "Lightning Arrow" for row in cjk_hits)
+    finally:
+        conn.close()

@@ -38,6 +38,7 @@ from poe2brain.http import Poe2HttpClient
 from poe2brain.models.filters import (
     BuildFilterContext,
     FilterCompileResult,
+    FilterCustomRules,
     FilterHealReport,
     SoundPackManifest,
     StrictnessTier,
@@ -253,10 +254,26 @@ _POE1_CLASS_ALIASES: dict[str, str] = {
     "scepters": "Sceptres",
     "body armor": "Body Armours",
     "body armors": "Body Armours",
+    "tower shield": "Tower Shields",
+    "tower shields": "Tower Shields",
+    "crest shield": "Crest Shields",
+    "crest shields": "Crest Shields",
+    "targe": "Targes",
+    "targes": "Targes",
+    "round shield": "Targes",
+    "round shields": "Targes",
+    "trap": "Traps",
+    "traptool": "Traps",
 }
+
+_SHIELD_SPLIT_CLASSES: tuple[str, ...] = ("Tower Shields", "Crest Shields", "Targes")
 
 _RENAMED_01_BASETYPES: dict[str, str] = {
     "dualstring bow": "Gemini Bow",
+}
+
+_RENAMED_1_0_BASETYPES: dict[str, str] = {
+    "sword spear": "Bladed Spear",
 }
 
 
@@ -288,12 +305,16 @@ def _heal_single_class(
     low = val.strip().lower()
     if not low:
         return None, 'Removed empty Class literal ""'
+    if val in index.valid_filter_classes:
+        return val, None
     if val in index.internal_only_class_ids:
         target = index.internal_only_class_ids[val]
         return target, f'Healed singular/internal Class "{val}" -> "{target}"'
     if low in _POE1_CLASS_ALIASES:
         target = _POE1_CLASS_ALIASES[low]
-        return target, f'Migrated PoE1 Class "{val}" -> "{target}"'
+        return target, f'Migrated Class alias "{val}" -> "{target}"'
+    if low in ("shield", "shields") and "Tower Shields" in index.valid_filter_classes:
+        return "Tower Shields", f'Migrated pre-1.0 Class "{val}" -> "Tower Shields"'
     if low in internal_ci:
         target = internal_ci[low]
         return target, f'Healed singular/internal Class "{val}" -> "{target}"'
@@ -340,6 +361,11 @@ def _heal_single_basetype(
         renamed = _RENAMED_01_BASETYPES[low]
         if renamed in index.basetype_to_classes:
             return renamed, f'Migrated Patch 0.1 BaseType "{val}" -> "{renamed}"'
+
+    if low in _RENAMED_1_0_BASETYPES:
+        renamed = _RENAMED_1_0_BASETYPES[low]
+        if renamed in index.basetype_to_classes:
+            return renamed, f'Migrated Patch 1.0.0 BaseType "{val}" -> "{renamed}"'
 
     if low in live_ci:
         canon = live_ci[low]
@@ -425,7 +451,6 @@ def _heal_parsed_filter_detailed(
         for st in non_continue_stmts:
             kw = st.keyword
 
-            # 1. Legacy PoE1 `MapTier` -> `WaystoneTier`
             if kw == "MapTier":
                 old_raw = st.values[0] if st.values else "1"
                 st.keyword = "WaystoneTier"
@@ -438,13 +463,11 @@ def _heal_parsed_filter_detailed(
                     f"`WaystoneTier {st.operator or ''}{st.values[0] if st.values else '1'}`."
                 )
 
-            # 2. Other unsupported PoE1 conditions (`SocketGroup`, `LinkedSockets`, `ShaperItem`)
             if kw in POE1_BLOCKED_CONDITIONS:
                 removed_poe1_condition = True
                 fixes.append(f"L{st.line}: Removed unsupported PoE1 condition `{kw}`.")
                 continue
 
-            # 3. `Class` migration & singular `.datc64` -> plural `.filter` healing
             if kw == "Class":
                 if st.operator not in (None, "==", "="):
                     st.operator = "=="
@@ -453,6 +476,26 @@ def _heal_parsed_filter_detailed(
                 valid_c: list[str] = []
                 valid_cq: list[bool] = []
                 for val, qf in zip(st.values, st.quoted_flags, strict=False):
+                    if (
+                        val.strip().lower() in ("shield", "shields")
+                        and "Shields" not in index.valid_filter_classes
+                        and any(c in index.valid_filter_classes for c in _SHIELD_SPLIT_CLASSES)
+                    ):
+                        expanded = [
+                            c for c in _SHIELD_SPLIT_CLASSES if c in index.valid_filter_classes
+                        ]
+                        fixes.append(
+                            f'L{st.line}: Migrated pre-1.0 Class "{val}" -> '
+                            + " ".join(f'"{c}"' for c in expanded)
+                            + "."
+                        )
+                        if val not in healed_items:
+                            healed_items.append(val)
+                        for exp_c in expanded:
+                            if exp_c not in valid_c:
+                                valid_c.append(exp_c)
+                                valid_cq.append(True if " " in exp_c else qf)
+                        continue
                     healed_c, fix_msg = _heal_single_class(
                         val,
                         is_exact=is_exact,
@@ -478,7 +521,6 @@ def _heal_parsed_filter_detailed(
                 new_stmts.append(st)
                 continue
 
-            # 4. `BaseType` 0.1 prefix stripping (`Expert ` / `Advanced `) + dead PoE1/0.4 pruning
             if kw == "BaseType":
                 if st.operator not in (None, "==", "="):
                     st.operator = "=="
@@ -505,7 +547,7 @@ def _heal_parsed_filter_detailed(
                     drop_entire_block = True
                     fixes.append(
                         f"L{blk.line}: Pruned dead block #{blk.block_index} "
-                        "(all BaseTypes removed or obsolete in 0.5.5)."
+                        "(all BaseTypes removed or obsolete in PoE2)."
                     )
                     break
                 st.values = valid_vals
@@ -513,7 +555,6 @@ def _heal_parsed_filter_detailed(
                 new_stmts.append(st)
                 continue
 
-            # 5. `HasExplicitMod >= 2` whitespace glue
             if kw == "HasExplicitMod":
                 if not st.values:
                     fixes.append(f"L{st.line}: Removed empty `HasExplicitMod` condition.")
@@ -532,7 +573,6 @@ def _heal_parsed_filter_detailed(
                 new_stmts.append(st)
                 continue
 
-            # 6. Numeric & boolean condition clamping + contradiction detection
             if kw in POE2_VALID_CONDITIONS:
                 spec = POE2_VALID_CONDITIONS[kw]
                 if spec.kind == "number":
@@ -589,7 +629,6 @@ def _heal_parsed_filter_detailed(
                 new_stmts.append(st)
                 continue
 
-            # 7. Action clamping & path normalization
             if kw in POE2_VALID_ACTIONS:
                 if kw == "SetFontSize":
                     if st.values and st.values[0].lstrip("-").isdigit():
@@ -713,7 +752,6 @@ def _heal_parsed_filter_detailed(
                 new_stmts.append(st)
                 continue
 
-            # 8. Unknown keyword -> drop with fix note
             fixes.append(f"L{st.line}: Removed unknown filter keyword `{kw}`.")
 
         if drop_entire_block:
@@ -811,7 +849,7 @@ def heal_filter_text(
     filter_dir: Path | None = None,
     index: FilterGamedataIndex | None = None,
 ) -> FilterHealReport:
-    """Doctor and auto-heal broken PoE1 / PoE2 0.1 `.filter` text into valid Patch 0.5.5 syntax."""
+    """Doctor and auto-heal broken PoE1 / PoE2 0.1 `.filter` text into valid PoE2 syntax."""
     idx = index or get_filter_gamedata_index()
     validator = FilterValidator(idx)
     pre_report = validator.validate_text(raw_text, filter_dir=filter_dir)
@@ -842,7 +880,7 @@ def heal_filter_text(
 
 
 class NeverSinkAdapter:
-    """Heals, enriches, and restyles MIT `NeverSink-Filter-for-PoE2` filters for Patch 0.5.5."""
+    """Heals, enriches, and restyles MIT `NeverSink-Filter-for-PoE2` filters for PoE2."""
 
     def __init__(
         self,
@@ -909,7 +947,7 @@ class NeverSinkAdapter:
                 client.close()
 
     def heal_parsed_filter(self, parsed: ParsedFilter) -> list[str]:
-        """Prunes removed/dormant BaseTypes & Classes and fixes PoE2 0.5.5 syntax traps in-place."""
+        """Prunes removed/dormant BaseTypes & Classes and fixes PoE2 syntax traps in-place."""
         _fixes, healed, _pruned = _heal_parsed_filter_detailed(parsed, self.index)
         return healed
 
@@ -925,7 +963,7 @@ class NeverSinkAdapter:
         sound_pack: SoundPackManifest | None = None,
         require_custom_sounds: bool = False,
         inject_055_overrides: bool = True,
-        base_only: bool = False,
+        base_only: bool = True,
         league: str = DEFAULT_LEAGUE,
         use_live_economy: bool = False,
         pob_code: str | None = None,
@@ -934,9 +972,21 @@ class NeverSinkAdapter:
         pob_slots: Sequence[str] | None = None,
         build_context: BuildFilterContext | None = None,
         build_contexts: Sequence[BuildFilterContext] | None = None,
+        custom_rules: FilterCustomRules | None = None,
         filter_name: str = "poe2brain_neversink_healed",
         output_path: Path | None = None,
+        overwrite: bool = False,
     ) -> FilterCompileResult:
+        if (
+            source_filter_path is not None
+            and output_path is not None
+            and not overwrite
+            and source_filter_path.expanduser().resolve() == output_path.expanduser().resolve()
+        ):
+            raise ValueError(
+                f"Refusing to overwrite source filter in place ({output_path}). "
+                "Write to a separate output path or pass overwrite=True."
+            )
         strict_tier = StrictnessTier(strictness) if isinstance(strictness, str) else strictness
         if source_filter_text is not None:
             raw_text = source_filter_text
@@ -994,28 +1044,49 @@ class NeverSinkAdapter:
                     change_sounds=not base_only or sound_pack is not None,
                 )
 
+        has_custom_rules = custom_rules is not None and not custom_rules.is_empty
+        should_inject_std = inject_055_overrides and (
+            not base_only or resolved_build_ctx is not None
+        )
         injected_count = 0
-        if inject_055_overrides and (not base_only or resolved_build_ctx is not None):
+        if should_inject_std or has_custom_rules:
             active_theme = resolved_theme or get_visual_theme("forbidden_abyss")
-            prices_ex = None
-            if not base_only:
-                prices_ex, _ = self.generator.collect_market_prices(
-                    league=league, use_live_economy=use_live_economy,
+            ov_text_blocks: list[str] = []
+            if has_custom_rules and custom_rules is not None:
+                ov_text_blocks.extend(
+                    self.generator.build_custom_rule_blocks(
+                        active_theme,
+                        custom_rules=custom_rules,
+                        sound_pack=sound_pack,
+                        require_custom_sounds=require_custom_sounds,
+                    )
                 )
-            ov_text_blocks = self.generator.build_poe2_override_blocks(
-                active_theme,
-                strictness=strict_tier,
-                build_context=resolved_build_ctx,
-                sound_pack=sound_pack,
-                require_custom_sounds=require_custom_sounds,
-                prices_ex=prices_ex,
-                include_economy=not base_only,
-            )
-            ov_parsed = parse_filter_text("\n\n".join(ov_text_blocks))
-            injected_count = len(ov_parsed.blocks)
-            parsed.blocks = ov_parsed.blocks + parsed.blocks
-            for idx_b, b in enumerate(parsed.blocks):
-                b.block_index = idx_b
+            if should_inject_std:
+                prices_ex = None
+                if not base_only:
+                    prices_ex, _, _ = self.generator.collect_market_prices(
+                        league=league,
+                        use_live_economy=use_live_economy,
+                    )
+                ov_text_blocks.extend(
+                    self.generator.build_poe2_override_blocks(
+                        active_theme,
+                        strictness=strict_tier,
+                        build_context=resolved_build_ctx,
+                        sound_pack=sound_pack,
+                        require_custom_sounds=require_custom_sounds,
+                        prices_ex=prices_ex,
+                        include_economy=not base_only,
+                    )
+                )
+            if ov_text_blocks:
+                ov_parsed = parse_filter_text("\n\n".join(ov_text_blocks))
+                injected_count = len(ov_parsed.blocks)
+                for idx_o, ov_blk in enumerate(ov_parsed.blocks):
+                    ov_blk.line = idx_o - injected_count
+                parsed.blocks = ov_parsed.blocks + parsed.blocks
+                for idx_b, b in enumerate(parsed.blocks):
+                    b.block_index = idx_b
 
         attribution = []
         notice = f"# Adapted for PoE2 Patch {POE2_PATCH} by poe2brain (GPL-3.0-only)."
@@ -1036,18 +1107,33 @@ class NeverSinkAdapter:
             compiled_text = raw_text
 
         out_dir: Path | None = None
+        if output_path is not None:
+            cand_dir = output_path.parent
+            if sound_pack is not None and not (cand_dir / sound_pack.pack_id).is_dir():
+                out_dir = Path(sound_pack.pack_dir).parent
+            else:
+                out_dir = cand_dir
+        elif sound_pack is not None:
+            out_dir = Path(sound_pack.pack_dir).parent
+        elif source_filter_path is not None:
+            out_dir = source_filter_path.parent
+
+        report = self.validator.validate_text(compiled_text, filter_dir=out_dir)
+        if not report.valid:
+            first_err = next(
+                (d for d in report.diagnostics if d.severity == "error"),
+                report.diagnostics[0],
+            )
+            raise RuntimeError(
+                f"Restyled filter failed validation at L{first_err.line} "
+                f"({first_err.code}): {first_err.message}"
+            )
+
         written_path_str: str | None = None
         if output_path is not None:
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text(compiled_text, encoding="utf-8")
-            out_dir = output_path.parent
-            if sound_pack is not None and not (out_dir / sound_pack.pack_id).is_dir():
-                out_dir = Path(sound_pack.pack_dir).parent
+            output_path.write_text(compiled_text, encoding="utf-8", newline="\n")
             written_path_str = str(output_path)
-        elif sound_pack is not None:
-            out_dir = Path(sound_pack.pack_dir).parent
-
-        report = self.validator.validate_text(compiled_text, filter_dir=out_dir)
 
         return FilterCompileResult(
             filter_name=filter_name,
@@ -1064,4 +1150,5 @@ class NeverSinkAdapter:
             build_context=resolved_build_ctx,
             healed_basetypes=healed_items,
             injected_override_blocks=injected_count,
+            custom_rules=custom_rules if has_custom_rules else None,
         )

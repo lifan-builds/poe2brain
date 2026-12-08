@@ -27,7 +27,6 @@ from poe2brain.trade.item_parser import (
 )
 from poe2brain.trade.stat_matcher import (
     DISCRETE_EXACT_MIN_RE,
-    build_item_trade_query,
     build_natural_trade_query,
 )
 
@@ -97,6 +96,8 @@ def _quote_to_price_check(quote_obj: CurrencyQuote, league: str) -> PriceCheckRe
         total_matches=1,
         estimated_exalted=ex,
         estimated_divine=div,
+        recommended_market_value_exalted=ex,
+        price_basis=f"economy:{quote_obj.source}",
         distribution=dist,
         listings=[],
         fixer_warnings=[],
@@ -222,21 +223,65 @@ class TradeAdvisor:
             lookup_name = item.name or item.base_type
             quote_obj = econ.get_price(lookup_name, league=league)
             if quote_obj is not None:
-                return _quote_to_price_check(quote_obj, league=league)
+                res = _quote_to_price_check(quote_obj, league=league)
+                res.query_strategy = "economy"
+                res.matched_filters = [lookup_name]
+                return res
+
+        from poe2brain.trade.price_plan import build_price_check_plan
 
         status = "securable" if securable_only else "available"
-        payload = build_item_trade_query(
+        plan = build_price_check_plan(
             item,
             status=status,
             roll_tolerance=roll_tolerance,
             bundle=self._bundle,
         )
-        if item.rarity == ItemRarity.CURRENCY and not payload["query"].get("type"):
-            payload["query"]["type"] = item.base_type
-            payload["query"].pop("filters", None)
-        return self._execute_trade2_query(
-            payload, league=league, securable_only=securable_only, limit=15
+
+        best_res: PriceCheckResult | None = None
+        best_step_idx = 0
+        best_rank: tuple[int, int, int] = (-1, -1, 0)
+        min_comparables = 3
+
+        for idx, step in enumerate(plan.steps):
+            res = self._execute_trade2_query(
+                step.payload, league=league, securable_only=securable_only, limit=15
+            )
+            usable = (
+                res.distribution.count_securable
+                if securable_only
+                else max(res.distribution.count_deduplicated, res.distribution.count_securable)
+            )
+            rank = (usable, res.total_matches, -idx)
+            if best_res is None or rank > best_rank:
+                best_res = res
+                best_step_idx = idx
+                best_rank = rank
+            if (
+                usable >= min_comparables
+                or (usable >= 1 and res.total_matches >= min_comparables)
+                or (not securable_only and res.distribution.count_total >= min_comparables)
+            ):
+                break
+
+        assert best_res is not None
+        winning_step = plan.steps[best_step_idx]
+        best_res.query_strategy = winning_step.strategy
+        best_res.matched_filters = list(winning_step.matched_filters)
+        best_res.dropped_filters = list(winning_step.dropped_filters)
+        best_res.relaxation_steps = best_step_idx
+        best_res.prefix_count = item.prefix_count
+        best_res.suffix_count = item.suffix_count
+        best_res.open_prefixes = item.open_prefixes
+        best_res.open_suffixes = item.open_suffixes
+        best_res.divine_reroll_upside = (
+            item.divine_reroll_upside if item.craft_verdict is not None else None
         )
+        best_res.craft_verdict = item.craft_verdict
+        for warn in plan.extra_warnings:
+            if warn not in best_res.fixer_warnings:
+                best_res.fixer_warnings.append(warn)
+        return best_res
 
     def find_trade_candidates(
         self,
@@ -336,7 +381,7 @@ class TradeAdvisor:
         - `high_variance_id_or_unveil`: Unidentified Tier 3–5 high-ilvl gear or unrevealed
           `Desecrated Prefix`/`Suffix` item awaiting Well of Souls unveil.
         - `salvage_or_vendor`: Sub-threshold items best routed to Salvage Bench, Disenchant
-          (Chance Shards), or 3-to-1 Reforging Bench rather than listing.
+          (Chance Shards), or 3-to-1 Forgemaster's Bench rather than listing.
         """
         from poe2brain.crafting.planner import _bone_family_for_base
         from poe2brain.trade.item_parser import split_multi_item_clipboard_dump
@@ -418,7 +463,11 @@ class TradeAdvisor:
                 )
                 trade_url = pc.trade_url
                 fixer_warnings = list(pc.fixer_warnings)
-                unit_ex = pc.distribution.securable_median_exalted or pc.estimated_exalted
+                unit_ex = (
+                    pc.recommended_market_value_exalted
+                    or pc.distribution.securable_median_exalted
+                    or pc.estimated_exalted
+                )
                 sec_min_ex = pc.distribution.securable_min_exalted
                 if unit_ex is not None:
                     price_source = (
@@ -533,7 +582,7 @@ class TradeAdvisor:
                     " (0 revives — 1 death bricks map!)" if item.waystone_revives == 0 else ""
                 )
                 next_step = (
-                    "Reforge 3-to-1 at the hideout Reforging Bench into a Tier 16 Waystone "
+                    "Reforge 3-to-1 at the hideout Forgemaster's Bench into a Tier 16 Waystone "
                     f"(or run if build-safe{rev_warn}); skip individual trade listing."
                 )
                 rationale = (
@@ -549,7 +598,8 @@ class TradeAdvisor:
                 ):
                     is_cheap_cat = "Catalyst" in item.base_type and unit_ex < 12.0
                     cat_tip = (
-                        " (or 3-to-1 at Reforging Bench if cheap Flesh/Carapace/Neural Catalyst)"
+                        " (or 3-to-1 at Forgemaster's Bench if cheap "
+                        "Flesh/Carapace/Neural Catalyst)"
                         if is_cheap_cat
                         else ""
                     )

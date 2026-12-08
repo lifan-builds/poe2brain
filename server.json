@@ -1,0 +1,42 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.lifan-builds/poe2brain",
+  "title": "poe2brain",
+  "description": "Path of Exile 2 (1.0.0 / Conquerors of Wraeclast) MCP engine: synced gamedata, headless PoB2, crafting solver, trade2 & loot filters.",
+  "version": "0.4.2",
+  "websiteUrl": "https://poe2brain.clifan.com",
+  "repository": {
+    "url": "https://github.com/lifan-builds/poe2brain",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "poe2brain",
+      "version": "0.4.2",
+      "runtimeHint": "uvx",
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--from",
+          "value": "poe2brain"
+        },
+        {
+          "type": "positional",
+          "value": "poe2brain-mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "POE2BRAIN_MCP_PROFILE",
+          "description": "Optional MCP tool profile: 'full' (all tools, default) or 'core' (compact subset for smaller models)",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import quote as url_quote
 
 from pydantic import Field
 
@@ -14,6 +14,7 @@ from poe2brain.config import (
     GGG_TRADE2_WEB_BASE_URL,
     GameRealm,
     get_game_realm,
+    normalize_league_name,
     require_international,
 )
 from poe2brain.models.builds import (
@@ -21,18 +22,21 @@ from poe2brain.models.builds import (
     CalcModProvenanceRow,
     CalcSourceTotal,
     CalcStatMatch,
+    CurrentSupportImpact,
     MegalomaniacCombo,
     MegalomaniacSearchReport,
     RadiusJewelCandidate,
     RadiusJewelRankingReport,
     RuneOptimizationReport,
     RuneSocketRecommendation,
+    SlotRuneCandidate,
+    SlotStatWeights,
     SupportGemCandidate,
     SupportGemRankingReport,
 )
 from poe2brain.models.common import Poe2Model
-from poe2brain.pob.stats import _elemental_resistances
-from poe2brain.pob.upgrades import estimate_poe2_gold_respec
+from poe2brain.pob.bridge import Pob2BridgeError
+from poe2brain.pob.stats import _elemental_resistances, _to_build_stats
 
 if TYPE_CHECKING:
     from poe2brain.pob.service import BuildService
@@ -140,6 +144,568 @@ def _rewrite_item_runes(raw_text: str, keep_locked: Sequence[str], new_runes: Se
     return "\n".join(out_lines)
 
 
+_ALLOCATES_RE = re.compile(r"(?im)^(?:\{[^}]+\})*Allocates\s+(.+?)\s*$")
+_PCT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+_PER_DENOM_RE = re.compile(r"\bper\s+\d+(?:\.\d+)?\b")
+_UP_TO_PCT_RE = re.compile(r"\bup\s+to\s+(\d+(?:\.\d+)?)\s*%")
+_PLUS_LEVEL_RE = re.compile(r"\+\s*(\d+)\s+to\s+level\s+of")
+_NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
+_FAST_ANOINT_OFFENCE_STATS = frozenset({"FullDPS", "EffectiveDPS", "CombinedDPS", "TotalDPS"})
+_FAST_ANOINT_DEFENCE_STATS = frozenset({"TotalEHP", "Life", "EnergyShield", "Armour", "Evasion"})
+_FAST_ANOINT_SUPPORTED_STATS = _FAST_ANOINT_OFFENCE_STATS | _FAST_ANOINT_DEFENCE_STATS
+
+_WEAPON_LINE_GATES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (
+        ("with bows", "bow skills", "bow attacks", "from equipped quiver", "quiver"),
+        ("bow", "quiver"),
+    ),
+    (("with crossbows", "crossbow", "bolts", "reload"), ("crossbow",)),
+    (("with maces", "mace", "hammers"), ("mace", "hammer")),
+    (("with quarterstaves", "quarterstaff"), ("quarterstaff", "warstaff")),
+    (("with spears", "spear"), ("spear",)),
+    (("with flails", "flail"), ("flail",)),
+    (("with swords", "sword"), ("sword",)),
+    (("with axes", "axe"), ("axe",)),
+    (("with daggers", "dagger"), ("dagger",)),
+    (("with claws", "claw"), ("claw",)),
+    (("with wands", "wand"), ("wand",)),
+    (("with staves", "staff"), ("staff",)),
+    (("with sceptres", "sceptre"), ("sceptre",)),
+    (("with shields", "shield", "raised shield", "block"), ("shield", "buckler")),
+    (("with foci", "equipped focus"), ("focus",)),
+    (("while shapeshifted", "bear form", "wolf form", "wyvern form", "talisman"), ("talisman",)),
+)
+
+_PURE_SPELL_HINTS = (
+    "spark",
+    "comet",
+    "lightning bolt",
+    "arc",
+    "ball lightning",
+    "frostbolt",
+    "fireball",
+    "eye of winter",
+    "essence drain",
+    "contagion",
+    "hexblast",
+    "flameblast",
+    "ember fusillade",
+    "ice nova",
+    "cold snap",
+    "detonate dead",
+    "bone cage",
+    "bonestorm",
+    "dark effigy",
+    "orb of storms",
+    "mana tempest",
+    "cast on ",
+)
+
+
+def _score_anoint_node(
+    stats_lines: Sequence[str],
+    *,
+    stat: str,
+    weapon_hay: str,
+    skill_hay: str,
+    cfg_input: Mapping[str, Any],
+    is_attack: bool,
+    is_spell: bool,
+    is_minion: bool,
+    is_crit: bool,
+    has_mark: bool,
+    has_curse: bool,
+    has_herald: bool,
+    has_flask: bool,
+    has_totem: bool,
+    is_es_heavy: bool,
+) -> float:
+    if not stats_lines:
+        return 0.0
+    is_defence = stat in _FAST_ANOINT_DEFENCE_STATS
+    total = 0.0
+    cond_moving = bool(cfg_input.get("conditionMoving"))
+    cond_ignited = bool(cfg_input.get("conditionEnemyIgnited"))
+    cond_chilled = bool(
+        cfg_input.get("conditionEnemyChilled") or cfg_input.get("conditionEnemyFrozen")
+    )
+    cond_shocked = bool(cfg_input.get("conditionEnemyShocked"))
+    cond_bleeding = bool(cfg_input.get("conditionEnemyBleeding"))
+    cond_blinded = bool(cfg_input.get("conditionEnemyBlinded"))
+    has_rage = float(cfg_input.get("multiplierRage") or 0) > 0 or "rage" in skill_hay
+
+    for raw_ln in stats_lines:
+        ln = raw_ln.lower().strip()
+        if not ln:
+            continue
+        # Gate weapon-specific lines when the build does not equip that weapon class
+        gated_out = False
+        for line_toks, req_weapons in _WEAPON_LINE_GATES:
+            if any(tok in ln for tok in line_toks):
+                if not any(w in weapon_hay for w in req_weapons):
+                    gated_out = True
+                break
+        if gated_out:
+            continue
+        if (
+            "minion" in ln or "companion" in ln or "offering" in ln or "skeletal" in ln
+        ) and not is_minion:
+            continue
+        if ("totem" in ln or "ballista" in ln) and not has_totem:
+            continue
+        if ("trap" in ln or "mine" in ln) and ("trap" not in skill_hay and "mine" not in skill_hay):
+            continue
+        if ("mark" in ln and "marked" not in ln and "enemies you mark" in ln) and not has_mark:
+            continue
+        if "marked" in ln and not has_mark:
+            continue
+        if ("curse" in ln or "cursed" in ln or "hex" in ln) and not has_curse:
+            continue
+        if "herald" in ln and not has_herald:
+            continue
+
+        cleaned_ln = _PER_DENOM_RE.sub("", ln)
+        up_to_m = _UP_TO_PCT_RE.search(ln)
+        pct_nums = [float(x) for x in _PCT_RE.findall(cleaned_ln)]
+        if up_to_m:
+            mag = min(float(up_to_m.group(1)), 40.0)
+        elif pct_nums:
+            mag = max(pct_nums)
+        else:
+            lvl_m = _PLUS_LEVEL_RE.search(ln)
+            if lvl_m:
+                mag = float(lvl_m.group(1))
+            else:
+                nums = [float(x) for x in _NUM_RE.findall(cleaned_ln)]
+                mag = min(max(nums), 50.0) if nums else 10.0
+
+        if is_defence:
+            if stat == "EnergyShield" or (stat == "TotalEHP" and is_es_heavy):
+                if "maximum energy shield" in ln or "energy shield" in ln:
+                    total += mag * 2.5
+            if stat == "Life" or (stat == "TotalEHP" and not is_es_heavy):
+                if "maximum life" in ln:
+                    total += mag * 2.5
+            if "evasion" in ln and (stat in ("TotalEHP", "Evasion")):
+                total += mag * 1.4
+            if "armour" in ln and (stat in ("TotalEHP", "Armour")):
+                total += mag * 1.4
+            if "deflect" in ln or "maximum" in ln and "resistance" in ln:
+                total += mag * 3.0
+            if "elemental resistances" in ln or "chaos resistance" in ln:
+                total += mag * 1.6
+            if "damage taken" in ln and ("less" in ln or "reduced" in ln or "taken from" in ln):
+                total += mag * 2.5
+            continue
+
+        # Offence scoring
+        if not is_attack and (
+            "attack damage" in ln or "attack speed" in ln or "with attacks" in ln
+        ):
+            continue
+        if not is_spell and ("spell damage" in ln or "cast speed" in ln or "with spells" in ln):
+            continue
+        if "while moving" in ln and not cond_moving:
+            continue
+        if "against ignited" in ln and not cond_ignited:
+            continue
+        if ("against chilled" in ln or "against frozen" in ln) and not cond_chilled:
+            continue
+        if "against shocked" in ln and not cond_shocked:
+            continue
+        if "against bleeding" in ln and not cond_bleeding:
+            continue
+        if "against blinded" in ln and not cond_blinded:
+            continue
+        if "flask effect" in ln and not has_flask:
+            continue
+        if "rage" in ln and not has_rage:
+            continue
+        if "low life" in ln or ("on full life" in ln and "damage" not in ln):
+            continue
+        # Skip purely conditional/niche lines unless active
+        if any(
+            niche in ln
+            for niche in (
+                "recently",
+                "immobilised",
+                "heavy stunned",
+                "against stunned",
+                "on full life",
+                "against demons",
+                "against humanoids",
+                "against constructs",
+                "against beasts",
+                "parrying",
+                "invocation",
+                "empowered attacks",
+                "per combo",
+                "pinned",
+                "electrocute",
+                "dazed",
+                "parried",
+                "armour break",
+                "broken armour",
+                "after spending",
+                "for each different",
+                "while surrounded",
+                "while dual wielding",
+                "while you have a charm",
+                "if you've dealt",
+            )
+        ):
+            # Keep crit recently when configured, discount other rare conditions
+            if not ("crit" in ln and bool(cfg_input.get("conditionCritRecently"))):
+                mag *= 0.25
+
+        line_pts = 0.0
+        if "take " in ln and "increased damage" in ln:
+            line_pts = max(line_pts, mag * 6.5)
+        if (
+            "more damage" in ln
+            or "more attack" in ln
+            or "more spell" in ln
+            or "more critical" in ln
+        ):
+            line_pts = max(line_pts, mag * 5.5)
+        if "as extra" in ln and "damage" in ln:
+            line_pts = max(line_pts, mag * 4.5)
+        if "penetrates" in ln or ("ignore" in ln and "resistance" in ln):
+            line_pts = max(line_pts, mag * 2.2)
+        if _PLUS_LEVEL_RE.search(ln):
+            line_pts = max(line_pts, mag * 50.0)
+        if "lucky" in ln and ("damage" in ln or "critical" in ln):
+            line_pts = max(line_pts, 65.0)
+        if "attack speed" in ln or "cast speed" in ln or "skill speed" in ln:
+            if "reduced" not in ln and "less" not in ln:
+                line_pts = max(line_pts, mag * 4.2)
+        if "critical damage bonus" in ln or "critical strike multiplier" in ln:
+            line_pts = max(line_pts, mag * (1.6 if is_crit else 0.4))
+        if "critical hit chance" in ln or "critical strike chance" in ln:
+            line_pts = max(line_pts, mag * (1.15 if is_crit else 0.35))
+        if (
+            "increased" in ln
+            and "damage" in ln
+            and "taken" not in ln
+            and "critical damage" not in ln
+            and "ailment" not in ln
+            and "duration" not in ln
+        ):
+            mult = 1.15
+            if any(
+                k in ln
+                for k in (
+                    "against ignited",
+                    "while moving",
+                    "within 2m",
+                    "projectiles",
+                    "attack damage",
+                    "spell damage",
+                    "elemental damage",
+                    "hit",
+                )
+            ):
+                mult = 1.4
+            line_pts = max(line_pts, mag * mult)
+        if "flammability" in ln and cond_ignited:
+            line_pts = max(line_pts, mag * 0.2)
+        if "accuracy rating" in ln and is_attack and "reduced" not in ln:
+            line_pts = max(line_pts, mag * 0.35)
+        if "reduced" in ln and any(
+            k in ln for k in ("attack speed", "cast speed", "damage", "critical")
+        ):
+            line_pts -= mag * 1.2
+        total += line_pts
+    return total
+
+
+def _rank_anoints_fast(
+    service: BuildService,
+    slot: str,
+    *,
+    stat: str,
+    top_n: int,
+) -> list[PassiveNodeUpgrade] | None:
+    """Pre-filter unallocated anointable notables and batch-verify top candidates in PoB2."""
+    summary = service.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": True})
+    base_stats_raw = summary.get("stats") or {}
+    stats = _to_build_stats(
+        base_stats_raw,
+        character=summary.get("character"),
+        skills=summary.get("skills"),
+        tree=summary.get("tree"),
+        config=summary.get("config"),
+    )
+    eff_stat = stat
+    if eff_stat in ("FullDPS", "EffectiveDPS"):
+        full_val = float(base_stats_raw.get("FullDPS") or 0.0)
+        eff_stat = "FullDPS" if full_val > 0 else "EffectiveDPS"
+    base_val = float(base_stats_raw.get(eff_stat) or 0.0)
+    if base_val <= 0 and eff_stat in _FAST_ANOINT_OFFENCE_STATS:
+        base_val = stats.effective_dps
+
+    sn = service.bridge.call(
+        "search_nodes",
+        {
+            "slot": slot,
+            "query": "",
+            "nodeType": "Notable",
+            "limit": 2000,
+            "skipPaths": True,
+            "anointableOnly": True,
+        },
+    )
+    raw_nodes = sn.get("nodes") or []
+    if not raw_nodes:
+        return None
+
+    # Exclude notables already granted via item enchant (`Allocates <Notable>`)
+    granted_names: set[str] = set()
+    weapon_parts: list[str] = []
+    has_flask = False
+    for it in summary.get("items") or []:
+        if not isinstance(it, Mapping):
+            continue
+        s_name = str(it.get("slot") or "")
+        if s_name in ("Weapon 1", "Weapon 2"):
+            weapon_parts.append(str(it.get("type") or "").lower())
+            weapon_parts.append(str(it.get("baseName") or "").lower())
+        if s_name.startswith("Flask"):
+            has_flask = True
+        raw_txt = str(it.get("raw") or "")
+        for m in _ALLOCATES_RE.finditer(raw_txt):
+            granted_names.add(m.group(1).strip().lower())
+
+    weapon_hay = " ".join(weapon_parts)
+    skills_info = summary.get("skills") or {}
+    skill_parts = [
+        str(stats.main_skill or ""),
+        *[str(s) for s in stats.active_skills],
+        str(skills_info.get("mainSkillName") or ""),
+    ]
+    for grp in skills_info.get("socketGroups") or skills_info.get("groups") or []:
+        if isinstance(grp, Mapping):
+            skill_parts.append(str(grp.get("label") or ""))
+            for g in grp.get("gems") or []:
+                if isinstance(g, Mapping) and g.get("name"):
+                    skill_parts.append(str(g["name"]))
+    skill_hay = " ".join(skill_parts).lower()
+    cfg_input = (summary.get("config") or {}).get("input") or {}
+    if not isinstance(cfg_input, Mapping):
+        cfg_input = {}
+
+    is_minion = stats.effective_dps_source == "minion" or any(
+        k in skill_hay
+        for k in ("spectre", "skeleton", "zombie", "minion", "companion", "raging spirit")
+    )
+    has_spell_weapon = any(w in weapon_hay for w in ("wand", "staff", "sceptre", "focus"))
+    has_attack_weapon = any(
+        w in weapon_hay
+        for w in (
+            "bow",
+            "quiver",
+            "crossbow",
+            "mace",
+            "quarterstaff",
+            "warstaff",
+            "spear",
+            "sword",
+            "axe",
+            "dagger",
+            "claw",
+            "flail",
+            "talisman",
+        )
+    )
+    main_low = (stats.main_skill or "").lower()
+    looks_pure_spell = any(sp in main_low for sp in _PURE_SPELL_HINTS)
+    is_spell = looks_pure_spell or has_spell_weapon or ("cast on" in skill_hay)
+    is_attack = (has_attack_weapon and not looks_pure_spell) or (not is_spell)
+    if not has_attack_weapon and not has_spell_weapon:
+        is_attack = True
+        is_spell = True
+    is_crit = stats.crit_chance >= 8.0 or stats.crit_multiplier > 2.0
+    has_mark = "mark" in skill_hay
+    has_curse = any(
+        k in skill_hay
+        for k in (
+            "curse",
+            "hex",
+            "blasphemy",
+            "conductivity",
+            "flammability",
+            "hypothermia",
+            "despair",
+            "enfeeble",
+            "temporal chains",
+            "elemental weakness",
+            "vulnerability",
+        )
+    )
+    has_herald = "herald" in skill_hay
+    has_totem = "totem" in skill_hay or "ballista" in skill_hay
+    is_es_heavy = stats.energy_shield > stats.life * 1.1
+
+    # Deduplicate by exact stats tuple (same optimization as Lua singleCache[modKey])
+    by_stat_key: dict[tuple[str, ...], list[Mapping[str, Any]]] = {}
+    scored_keys: list[tuple[float, tuple[str, ...]]] = []
+    for node in raw_nodes:
+        if not isinstance(node, Mapping):
+            continue
+        if node.get("allocated") or node.get("ascendancyName"):
+            continue
+        recipe = node.get("recipe")
+        if not isinstance(recipe, list) or not recipe:
+            continue
+        nm = str(node.get("name") or "")
+        if nm.lower() in granted_names:
+            continue
+        st_lines = [str(s) for s in (node.get("stats") or []) if s]
+        if not st_lines:
+            continue
+        skey = tuple(st_lines)
+        if skey not in by_stat_key:
+            sc = _score_anoint_node(
+                st_lines,
+                stat=stat,
+                weapon_hay=weapon_hay,
+                skill_hay=skill_hay,
+                cfg_input=cfg_input,
+                is_attack=is_attack,
+                is_spell=is_spell,
+                is_minion=is_minion,
+                is_crit=is_crit,
+                has_mark=has_mark,
+                has_curse=has_curse,
+                has_herald=has_herald,
+                has_flask=has_flask,
+                has_totem=has_totem,
+                is_es_heavy=is_es_heavy,
+            )
+            by_stat_key[skey] = [node]
+            if sc > 0.0:
+                scored_keys.append((sc, skey))
+        else:
+            by_stat_key[skey].append(node)
+
+    if not scored_keys:
+        return None
+
+    scored_keys.sort(key=lambda x: -x[0])
+    probe_limit = min(max(top_n * 6, 40), 45, len(scored_keys))
+    selected_keys = [skey for _, skey in scored_keys[:probe_limit]]
+    probe_node_ids = [int(by_stat_key[skey][0]["id"]) for skey in selected_keys]
+
+    eval_pairs: list[tuple[tuple[str, ...], float, float]] = []
+    used_fast_rpc = False
+    try:
+        fast_wrapper = service.bridge.call(
+            "call_batch",
+            {
+                "calls": [
+                    {
+                        "method": "rank_anoint_candidates",
+                        "params": {
+                            "slot": slot,
+                            "stat": eff_stat,
+                            "nodeIds": probe_node_ids,
+                            "topN": top_n,
+                        },
+                    }
+                ]
+            },
+            timeout=max(service.bridge.request_timeout, 60.0),
+        )
+        wrapper_results = fast_wrapper.get("results") or []
+        first_item = wrapper_results[0] if wrapper_results else None
+        fast_batch = (
+            first_item.get("result")
+            if isinstance(first_item, Mapping) and first_item.get("ok")
+            else None
+        )
+        fast_rows = fast_batch.get("results") if isinstance(fast_batch, Mapping) else None
+        if isinstance(fast_rows, list) and len(fast_rows) == len(selected_keys):
+            used_fast_rpc = True
+            for skey, row in zip(selected_keys, fast_rows, strict=False):
+                if not isinstance(row, Mapping) or not row.get("ok"):
+                    continue
+                delta_val = float(row.get("delta") or 0.0)
+                if delta_val <= 0.001:
+                    continue
+                pct_val = (
+                    float(row["pct"])
+                    if row.get("pct") is not None
+                    else ((delta_val / base_val * 100.0) if base_val > 0 else 0.0)
+                )
+                eval_pairs.append((skey, delta_val, pct_val))
+    except Exception:
+        used_fast_rpc = False
+
+    if not used_fast_rpc:
+        calls = [
+            {
+                "method": "diff_passive_nodes",
+                "params": {"slot": slot, "addNodeIds": [nid]},
+            }
+            for nid in probe_node_ids
+        ]
+        batch_res = service.bridge.call(
+            "call_batch",
+            {"calls": calls},
+            timeout=max(service.bridge.request_timeout, 60.0),
+        )
+        results = batch_res.get("results") or []
+        for skey, item in zip(selected_keys, results, strict=False):
+            if not isinstance(item, Mapping) or not item.get("ok"):
+                continue
+            res = item.get("result") or {}
+            delta_map = res.get("delta") or {}
+            pct_map = res.get("pctChange") or {}
+            delta_val = float(delta_map.get(eff_stat, delta_map.get("EffectiveDPS", 0.0)) or 0.0)
+            if delta_val <= 0.001:
+                continue
+            pct_val = (
+                float(pct_map[eff_stat])
+                if eff_stat in pct_map and pct_map[eff_stat] is not None
+                else ((delta_val / base_val * 100.0) if base_val > 0 else 0.0)
+            )
+            eval_pairs.append((skey, delta_val, pct_val))
+
+    upgrades: list[PassiveNodeUpgrade] = []
+    for skey, delta_val, pct_val in eval_pairs:
+        for node in by_stat_key[skey]:
+            p_dist = int(node["pathDist"]) if isinstance(node.get("pathDist"), int) else None
+            emotions, ssf_tier = _resolve_anoint_emotions(node.get("recipe"))
+            eff_dist = p_dist if (p_dist is not None and 0 < p_dist < 1000) else 1
+            per_pt = (delta_val / eff_dist) if (p_dist is not None and p_dist < 1000) else 0.0
+            per_pt_pct = (per_pt / base_val * 100.0) if base_val > 0 else 0.0
+            upgrades.append(
+                PassiveNodeUpgrade(
+                    node_id=int(node["id"]),
+                    string_id=str(node["stringId"]) if node.get("stringId") else None,
+                    name=str(node.get("name") or ""),
+                    node_type=str(node.get("type") or "Notable"),
+                    stats=[str(s) for s in (node.get("stats") or [])],
+                    path_dist=p_dist,
+                    path_node_ids=[],
+                    single_node_delta=delta_val,
+                    single_node_pct=pct_val,
+                    full_path_delta=delta_val,
+                    full_path_pct=pct_val,
+                    per_point_delta=per_pt,
+                    per_point_pct=per_pt_pct,
+                    anoint_emotions=emotions,
+                    ssf_anoint_tier=ssf_tier,
+                    respec_gold_if_swapped=None,
+                )
+            )
+
+    if not upgrades:
+        return None
+    upgrades.sort(key=lambda u: (-u.single_node_delta, u.node_id))
+    return upgrades[:top_n]
+
+
 def rank_passive_upgrades(
     service: BuildService,
     slot: str = "main",
@@ -150,6 +716,19 @@ def rank_passive_upgrades(
     top_n: int = 15,
     include_keystones: bool = False,
 ) -> list[PassiveNodeUpgrade]:
+    if (
+        mode == "anoint"
+        and not include_keystones
+        and top_n <= 30
+        and stat in _FAST_ANOINT_SUPPORTED_STATS
+    ):
+        try:
+            fast_res = _rank_anoints_fast(service, slot=slot, stat=stat, top_n=top_n)
+            if fast_res:
+                return fast_res
+        except (Pob2BridgeError, OSError, ValueError, KeyError):
+            pass
+
     res = service.bridge.call(
         "rank_passive_notables",
         {
@@ -162,6 +741,8 @@ def rank_passive_upgrades(
         },
         timeout=max(service.bridge.request_timeout, 120.0),
     )
+    from poe2brain.pob.upgrades import estimate_poe2_gold_respec
+
     cur_level = service.get_stats(slot=slot).level
     gold_per_pt = estimate_poe2_gold_respec(cur_level).gold_per_passive_point
     out: list[PassiveNodeUpgrade] = []
@@ -219,6 +800,8 @@ def search_passive_tree(
         },
         timeout=max(service.bridge.request_timeout, 90.0),
     )
+    from poe2brain.pob.upgrades import estimate_poe2_gold_respec
+
     cur_level = service.get_stats(slot=slot).level
     gold_per_pt = estimate_poe2_gold_respec(cur_level).gold_per_passive_point
     matches: list[PassiveNodeUpgrade] = []
@@ -390,35 +973,46 @@ def rank_support_gems(
     exclude_lineage_conflicts: bool = False,
     top_n: int = 15,
 ) -> SupportGemRankingReport:
-    """Rank every compatible PoE2 0.5.5 Support Gem (Tier I-III + Lineage) for `group_index`,
+    """Rank every compatible PoE2 Support Gem (Tier I-III + Lineage) for `group_index`,
     returning DPS/EHP deltas alongside Mana sustain, Spirit reservation, and Lineage conflicts.
     """
+    norm_group_index = (
+        int(group_index) if group_index is not None and int(group_index) >= 1 else None
+    )
+    norm_replace_slot = (
+        int(replace_gem_slot)
+        if replace_gem_slot is not None and int(replace_gem_slot) >= 1
+        else None
+    )
+    norm_max_tier = int(max_tier) if max_tier is not None and int(max_tier) >= 1 else None
     params: dict[str, Any] = {
         "slot": slot,
         "includeLineage": include_lineage,
         "excludeLineageConflicts": exclude_lineage_conflicts,
         "bestSwap": best_swap,
+        "dewater": dewater,
         "rankByDps": True,
-        "topN": top_n,
+        "topN": top_n if top_n and top_n >= 1 else 15,
     }
-    if group_index is not None:
-        params["groupIndex"] = int(group_index)
-    if replace_gem_slot is not None:
-        params["gemSlot"] = int(replace_gem_slot)
-    if replace_gem:
-        params["replaceGem"] = str(replace_gem)
-    if max_tier is not None:
-        params["maxTier"] = int(max_tier)
+    if norm_group_index is not None:
+        params["groupIndex"] = norm_group_index
+    if norm_replace_slot is not None:
+        params["gemSlot"] = norm_replace_slot
+    if replace_gem and str(replace_gem).strip():
+        params["replaceGem"] = str(replace_gem).strip()
+    if norm_max_tier is not None:
+        params["maxTier"] = norm_max_tier
+
+    sync_overlay = getattr(service, "_sync_bridge_patch_overlay", None)
+    if callable(sync_overlay):
+        sync_overlay()
+
+    from poe2brain.pob.audit import _POB2_1_0_REMOVED_SUPPORTS
+
+    params["excludeGems"] = sorted(_POB2_1_0_REMOVED_SUPPORTS)
 
     timeout_s = max(service.bridge.request_timeout, 120.0)
-    if dewater:
-        with service._scratch_slot(
-            slot, prefix="supp_dewater", dewater=True, restore_slot=slot
-        ) as dewater_slot:
-            params["slot"] = dewater_slot
-            res = service.bridge.call("list_valid_supports", params, timeout=timeout_s)
-    else:
-        res = service.bridge.call("list_valid_supports", params, timeout=timeout_s)
+    res = service.bridge.call("list_valid_supports", params, timeout=timeout_s)
 
     cands: list[SupportGemCandidate] = []
     for row in res.get("supports") or []:
@@ -462,6 +1056,21 @@ def rank_support_gems(
         for g in (res.get("socketedGems") or [])
         if isinstance(g, Mapping) and g.get("isSupport") and g.get("name")
     ]
+    current_support_impacts: list[CurrentSupportImpact] = []
+    for imp in res.get("currentSupportImpacts") or []:
+        if not isinstance(imp, Mapping) or not imp.get("name"):
+            continue
+        current_support_impacts.append(
+            CurrentSupportImpact(
+                support_slot=int(imp.get("supportSlot") or 0),
+                name=str(imp.get("name") or ""),
+                dps_before=float(imp.get("dpsBefore") or 0.0),
+                dps_without=float(imp.get("dpsWithout") or 0.0),
+                dps_loss_pct=float(imp.get("dpsLossPct") or 0.0),
+                dps_contribution_pct=float(imp.get("dpsContributionPct") or 0.0),
+                is_weakest=bool(imp.get("isWeakest")),
+            )
+        )
     supports_full = bool(res.get("supportsFull", len(current_supports) >= 5))
     hypothetical_extra = bool(
         res.get(
@@ -471,20 +1080,21 @@ def rank_support_gems(
     )
     return SupportGemRankingReport(
         slot=slot,
-        group_index=int(res.get("groupIndex") or (group_index or 1)),
+        group_index=int(res.get("groupIndex") or (norm_group_index or 1)),
         replace_gem_slot=(
             int(res["replacedSupportSlot"])
             if isinstance(res.get("replacedSupportSlot"), (int, float))
-            else replace_gem_slot
+            else norm_replace_slot
         ),
         active_skill_label=str(res.get("activeSkillName") or ""),
         current_supports=current_supports,
+        current_support_impacts=current_support_impacts,
         max_support_sockets=5,
         supports_full=supports_full,
         hypothetical_extra_socket=hypothetical_extra,
         best_swap=best_swap,
         dewatered=dewater,
-        max_tier=max_tier,
+        max_tier=norm_max_tier,
         include_lineage=include_lineage,
         total_valid=int(res.get("totalValid") or res.get("count") or len(cands)),
         candidates=cands,
@@ -502,9 +1112,13 @@ def rank_radius_jewels(
     top_n: int = 10,
 ) -> RadiusJewelRankingReport:
     """Rank every Passive Tree jewel socket x radius ring for a PoE2 radius jewel
-    (`Controlled Metamorphosis` or `Against the Darkness`).
+    (`Controlled Metamorphosis`, `Against the Darkness`, or `Ancient Potent Liquid Melancholy`).
     """
     from poe2brain.knowledge.zh_aliases import translate_zh_query
+
+    sync_overlay = getattr(service, "_sync_bridge_patch_overlay", None)
+    if callable(sync_overlay):
+        sync_overlay()
 
     resolved_jewel = translate_zh_query(jewel_name.strip())
     j_low = resolved_jewel.lower()
@@ -681,6 +1295,8 @@ def find_megalomaniac_upgrades(
         },
         "sort": {"price": "asc"},
     }
+    from urllib.parse import quote as url_quote
+
     enc_league = url_quote(league, safe="")
     q_encoded = url_quote(json.dumps(trade2_query, separators=(",", ":")), safe="")
     trade_url = f"{GGG_TRADE2_WEB_BASE_URL}/{enc_league}?q={q_encoded}"
@@ -704,6 +1320,189 @@ def find_megalomaniac_upgrades(
     )
 
 
+_RUNE_EQUIP_SLOT_ALIASES: dict[str, str] = {
+    "body armour": "Body Armour",
+    "body armor": "Body Armour",
+    "body": "Body Armour",
+    "chest": "Body Armour",
+    "helmet": "Helmet",
+    "helm": "Helmet",
+    "gloves": "Gloves",
+    "boots": "Boots",
+    "weapon 1": "Weapon 1",
+    "weapon1": "Weapon 1",
+    "weapon 2": "Weapon 2",
+    "weapon2": "Weapon 2",
+    "weapon 1 swap": "Weapon 1 Swap",
+    "weapon1 swap": "Weapon 1 Swap",
+    "weapon 2 swap": "Weapon 2 Swap",
+    "weapon2 swap": "Weapon 2 Swap",
+}
+
+_ARMOUR_BASE_CANDIDATES: tuple[str, ...] = (
+    "Greater Iron Rune",
+    "Greater Body Rune",
+    "Greater Mind Rune",
+    "Greater Desert Rune",
+    "Greater Glacial Rune",
+    "Greater Storm Rune",
+    "Soul Core of Tacati",
+    "Soul Core of Citaqualotl",
+    "Soul Core of Cholotl",
+)
+
+_SLOT_SPECIFIC_CANDIDATES: dict[str, tuple[str, ...]] = {
+    "Body Armour": ("Idol of Eramir", "Idol of Maxarius", "Greater Ward Rune"),
+    "Helmet": ("Soul Core of Zalatl", "Soul Core of Tzamoto", "Idol of Alira"),
+    "Gloves": (
+        "Soul Core of Azcapa",
+        "Soul Core of Puhuarte",
+        "Idol of Kraityn",
+        "Idol of Sirrius",
+    ),
+    "Boots": ("Soul Core of Quipolatl", "Idol of Oak", "Idol of Yeena"),
+}
+
+_SHIELD_FOCUS_CANDIDATES: tuple[str, ...] = (
+    "Idol of Greust",
+    "Idol of Silk",
+    "Greater Ward Rune",
+)
+
+_MARTIAL_WEAPON_CANDIDATES: tuple[str, ...] = (
+    "Greater Iron Rune",
+    "Greater Storm Rune",
+    "Greater Desert Rune",
+    "Greater Glacial Rune",
+    "Soul Core of Azcapa",
+    "Soul Core of Ticaba",
+    "Soul Core of Puhuarte",
+    "Soul Core of Quipolatl",
+    "Soul Core of Citaqualotl",
+)
+
+_CASTER_WEAPON_CANDIDATES: tuple[str, ...] = (
+    "Greater Iron Rune",
+    "Greater Storm Rune",
+    "Greater Desert Rune",
+    "Greater Glacial Rune",
+    "Greater Mind Rune",
+    "Greater Body Rune",
+    "Greater Resolve Rune",
+)
+
+_SCEPTRE_CANDIDATES: tuple[str, ...] = (
+    "Idol of Eramir",
+    "Idol of Maxarius",
+    "Idol of Alira",
+    "Idol of Kraityn",
+    "Idol of Oak",
+    "Idol of Sirrius",
+    "Greater Resolve Rune",
+    "Greater Adept Rune",
+)
+
+
+def _normalize_rune_equip_slot(equip_slot: str) -> str:
+    key = re.sub(r"\s+", " ", equip_slot.strip().lower())
+    canon = _RUNE_EQUIP_SLOT_ALIASES.get(key)
+    if canon is None:
+        valid = ", ".join(
+            (
+                "Body Armour",
+                "Helmet",
+                "Gloves",
+                "Boots",
+                "Weapon 1",
+                "Weapon 2",
+                "Weapon 1 Swap",
+                "Weapon 2 Swap",
+            )
+        )
+        raise ValueError(f"Unsupported equip_slot {equip_slot!r}; expected one of: {valid}.")
+    return canon
+
+
+_RUNE_ELE_SPECS: tuple[tuple[str, str], ...] = (
+    ("fire", "Greater Desert Rune"),
+    ("cold", "Greater Glacial Rune"),
+    ("lightning", "Greater Storm Rune"),
+)
+_RUNE_CHAOS_NAME = "Soul Core of Tacati"
+_RUNE_RES_SINGLE_RE = re.compile(
+    r"(?<!-)\+(\d+)%\s+to\s+(Fire|Cold|Lightning|Chaos)\s+Resistance\b",
+    re.IGNORECASE,
+)
+
+
+class _RuneAugmentCatalog:
+    """Lightweight SQLite augment lookup for optimize_rune_sockets."""
+
+    __slots__ = ("_db", "_cache")
+
+    def __init__(self, db: Any) -> None:
+        self._db = db
+        self._cache: dict[str, tuple[dict[str, list[str]], bool]] = {}
+
+    def lookup(self, aug_name: str) -> tuple[dict[str, list[str]], bool]:
+        if aug_name not in self._cache:
+            q_norm = aug_name.strip().replace("\u2019", "'")
+            eff_map: dict[str, list[str]] = {}
+            overwritable = True
+            if q_norm:
+                row = self._db.query_one(
+                    """
+                    SELECT slot_effects_json, is_socket_bound
+                    FROM augments
+                    WHERE is_live_poe2 = 1
+                      AND name NOT LIKE '[DNT%'
+                      AND lower(name) = lower(?)
+                    LIMIT 1
+                    """,
+                    (q_norm,),
+                )
+                if row is not None:
+                    raw_eff = json.loads(row["slot_effects_json"] or "{}")
+                    eff_map = {str(k): [str(x) for x in v] for k, v in raw_eff.items()}
+                    overwritable = not bool(row["is_socket_bound"])
+            self._cache[aug_name] = (eff_map, overwritable)
+        return self._cache[aug_name]
+
+    def slot_effect_line(
+        self,
+        aug_name: str,
+        slot_keys: tuple[str, ...],
+        *,
+        fallback: str = "",
+    ) -> tuple[str, bool]:
+        eff_map, overwritable = self.lookup(aug_name)
+        for sk in slot_keys:
+            vals = eff_map.get(sk)
+            if vals:
+                return str(vals[0]), overwritable
+        return fallback, overwritable
+
+    def ele_resist_specs(self) -> list[tuple[str, str, float, str]]:
+        specs: list[tuple[str, str, float, str]] = []
+        for elem_key, rune_name in _RUNE_ELE_SPECS:
+            line, _overw = self.slot_effect_line(rune_name, ("Armour", "All"))
+            gain = 0.0
+            for m in _RUNE_RES_SINGLE_RE.finditer(line):
+                if m.group(2).lower() == elem_key:
+                    gain += float(m.group(1))
+            if gain > 0.0 and line:
+                specs.append((elem_key, rune_name, gain, line))
+        return specs
+
+    def chaos_resist_spec(self) -> tuple[str, float, str]:
+        line, _overw = self.slot_effect_line(_RUNE_CHAOS_NAME, ("Armour", "All"))
+        gain = 0.0
+        for m in _RUNE_RES_SINGLE_RE.finditer(line):
+            if m.group(2).lower() == "chaos":
+                gain += float(m.group(1))
+        return _RUNE_CHAOS_NAME, gain, line
+
+
 def optimize_rune_sockets(
     service: BuildService,
     slot: str = "main",
@@ -712,306 +1511,533 @@ def optimize_rune_sockets(
     max_budget_exalted: float | None = None,
     league: str = DEFAULT_LEAGUE,
     offline_prices: bool = False,
+    equip_slot: str | None = None,
     rewrite_item_runes: Callable[[str, Sequence[str], Sequence[str]], str] | None = None,
 ) -> RuneOptimizationReport:
     """Solve Resist Tetris & optimal Armour/Weapon Rune/Soul Core socket allocation in PoB2."""
-    from poe2brain.knowledge.service import KnowledgeService
+    from poe2brain.knowledge.db import GamedataDB
 
+    sync_overlay = getattr(service, "_sync_bridge_patch_overlay", None)
+    if callable(sync_overlay):
+        sync_overlay()
+
+    target_equip_slot = _normalize_rune_equip_slot(equip_slot) if equip_slot is not None else None
     rewrite_fn = rewrite_item_runes or _rewrite_item_runes
 
-    stats = service.get_stats(slot=slot)
     summary = service.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": True})
+    stats = _to_build_stats(
+        summary.get("stats") or {},
+        character=summary.get("character"),
+        skills=summary.get("skills"),
+        tree=summary.get("tree"),
+        config=summary.get("config"),
+    )
     items = summary.get("items") or []
 
     armour_slots = {"Body Armour", "Helmet", "Gloves", "Boots"}
     weapon_slots = {"Weapon 1", "Weapon 2"}
+    if target_equip_slot in ("Weapon 1 Swap", "Weapon 2 Swap"):
+        weapon_slots = {*weapon_slots, target_equip_slot}
 
-    # Look up verified slot effects & socket-bound status directly from SQLite 0.5.5 augments
-    ks = KnowledgeService()
-    _aug_cache: dict[str, tuple[dict[str, Any], bool]] = {}
+    with GamedataDB() as db:
+        aug_catalog = _RuneAugmentCatalog(db)
+        ele_rune_specs = aug_catalog.ele_resist_specs()
+        chaos_rune_name, chaos_rune_gain, chaos_rune_line = aug_catalog.chaos_resist_spec()
 
-    def _lookup_aug(aug_name: str) -> tuple[dict[str, Any], bool]:
-        if aug_name not in _aug_cache:
-            eff_map: dict[str, Any] = {}
-            overw = True
-            try:
-                for h in ks.inspect_augment(aug_name, limit=4):
-                    if h.name.lower() == aug_name.lower():
-                        eff_map = dict(h.slot_effects or {})
-                        overw = h.can_overwrite_in_socket and (not h.is_socket_bound)
-                        break
-            except Exception:
-                pass
-            _aug_cache[aug_name] = (eff_map, overw)
-        return _aug_cache[aug_name]
-
-    # Catalog available overwriteable sockets (skip locked Socket-bound augments!)
-    slot_entries: list[tuple[str, str, str, int]] = []
-    raw_by_slot: dict[str, str] = {}
-    locked_by_slot: dict[str, list[str]] = {}
-    locked_notes: list[str] = []
-    armour_socks = 0
-    weapon_socks = 0
-    for it in items:
-        if not isinstance(it, Mapping):
-            continue
-        s_name = str(it.get("slot") or "")
-        raw_s_cnt = int(it.get("runeSockets") or 0)
-        if raw_s_cnt <= 0:
-            continue
-        item_type = str(it.get("type") or "").lower()
-        item_title = str(it.get("name") or it.get("baseName") or s_name)
-        equipped_runes = [str(r) for r in (it.get("runes") or []) if r]
-        locked_names = [r for r in equipped_runes if not _lookup_aug(r)[1]]
-        s_cnt = max(0, raw_s_cnt - len(locked_names))
-        if locked_names:
-            locked_by_slot[s_name] = locked_names
-            locked_notes.append(
-                f"Locked socket-bound augment(s) preserved on {item_title} ({s_name}): "
-                f"{', '.join(locked_names)} ({len(locked_names)}/{raw_s_cnt} socket(s) "
-                "cannot be overwritten)."
-            )
-        if s_cnt <= 0:
-            continue
-        if it.get("raw"):
-            raw_by_slot[s_name] = str(it["raw"])
-        if s_name in armour_slots:
-            cat: Literal["armour", "weapon", "shield", "focus", "other"] = "armour"
-            armour_socks += s_cnt
-        elif s_name in weapon_slots:
-            if "shield" in item_type:
-                cat = "shield"
+        # Catalog available overwriteable sockets (skip locked Socket-bound augments!)
+        slot_entries: list[tuple[str, str, str, int]] = []
+        raw_by_slot: dict[str, str] = {}
+        item_type_by_slot: dict[str, str] = {}
+        locked_by_slot: dict[str, list[str]] = {}
+        equipped_runes_by_slot: dict[str, list[str]] = {}
+        all_equipped_runes_by_slot: dict[str, list[str]] = {}
+        locked_notes: list[str] = []
+        armour_socks = 0
+        weapon_socks = 0
+        matched_target_item = False
+        for it in items:
+            if not isinstance(it, Mapping):
+                continue
+            s_name_all = str(it.get("slot") or "")
+            if s_name_all:
+                all_equipped_runes_by_slot[s_name_all] = [
+                    str(r) for r in (it.get("runes") or []) if r
+                ]
+        for it in items:
+            if not isinstance(it, Mapping):
+                continue
+            s_name = str(it.get("slot") or "")
+            if target_equip_slot is not None and s_name != target_equip_slot:
+                continue
+            matched_target_item = True
+            raw_s_cnt = int(it.get("runeSockets") or 0)
+            if raw_s_cnt <= 0:
+                continue
+            item_type = str(it.get("type") or "").lower()
+            item_type_by_slot[s_name] = item_type
+            item_title = str(it.get("name") or it.get("baseName") or s_name)
+            equipped_runes = [str(r) for r in (it.get("runes") or []) if r]
+            equipped_runes_by_slot[s_name] = equipped_runes
+            locked_names = [r for r in equipped_runes if not aug_catalog.lookup(r)[1]]
+            s_cnt = max(0, raw_s_cnt - len(locked_names))
+            if locked_names:
+                locked_by_slot[s_name] = locked_names
+                locked_notes.append(
+                    f"Locked socket-bound augment(s) preserved on {item_title} ({s_name}): "
+                    f"{', '.join(locked_names)} ({len(locked_names)}/{raw_s_cnt} socket(s) "
+                    "cannot be overwritten)."
+                )
+            if s_cnt <= 0:
+                continue
+            if it.get("raw"):
+                raw_by_slot[s_name] = str(it["raw"])
+            if s_name in armour_slots:
+                cat: Literal["armour", "weapon", "shield", "focus", "other"] = "armour"
                 armour_socks += s_cnt
-            elif "focus" in item_type:
-                cat = "focus"
-                armour_socks += s_cnt
+            elif s_name in weapon_slots:
+                if "shield" in item_type:
+                    cat = "shield"
+                    armour_socks += s_cnt
+                elif "focus" in item_type:
+                    cat = "focus"
+                    armour_socks += s_cnt
+                else:
+                    cat = "weapon"
+                    weapon_socks += s_cnt
             else:
-                cat = "weapon"
-                weapon_socks += s_cnt
-        else:
-            continue
-        slot_entries.append((s_name, item_title, cat, s_cnt))
+                continue
+            slot_entries.append((s_name, item_title, cat, s_cnt))
 
-    # Default fallback socket budget if PoB2 item metadata had 0 explicit sockets listed
-    if not slot_entries and not locked_notes:
-        slot_entries = [
-            ("Body Armour", "Body Armour (2 sockets)", "armour", 2),
-            ("Helmet", "Helmet (1 socket)", "armour", 1),
-            ("Gloves", "Gloves (1 socket)", "armour", 1),
-            ("Boots", "Boots (1 socket)", "armour", 1),
-            ("Weapon 1", "Weapon 1 (2 sockets)", "weapon", 2),
-        ]
-        armour_socks = 5
-        weapon_socks = 2
+        # Default fallback socket budget if PoB2 item metadata had 0 explicit sockets listed
+        # (full-build mode only; single-slot mode reports exact slot availability).
+        if not slot_entries and not locked_notes and target_equip_slot is None:
+            slot_entries = [
+                ("Body Armour", "Body Armour (2 sockets)", "armour", 2),
+                ("Helmet", "Helmet (1 socket)", "armour", 1),
+                ("Gloves", "Gloves (1 socket)", "armour", 1),
+                ("Boots", "Boots (1 socket)", "armour", 1),
+                ("Weapon 1", "Weapon 1 (2 sockets)", "weapon", 2),
+            ]
+            armour_socks = 5
+            weapon_socks = 2
 
-    res_deficits = {
-        **{rn.lower(): gap for rn, (_, gap) in _elemental_resistances(stats).items()},
-        "chaos": (0.0 if stats.chaos_immune else round(max(0.0, 60.0 - stats.chaos_resist), 1)),
-    }
+        res_deficits = {
+            **{rn.lower(): gap for rn, (_, gap) in _elemental_resistances(stats).items()},
+            "chaos": (0.0 if stats.chaos_immune else round(max(0.0, 60.0 - stats.chaos_resist), 1)),
+        }
 
-    cn = get_game_realm() == GameRealm.CN
-    if cn and max_budget_exalted is not None:
-        require_international("Rune budget pricing")
-    offline_prices = offline_prices or cn
-    price_cache: dict[str, float | None] = {}
-    econ = None if offline_prices else service._economy_service
-    if not offline_prices and econ is None:
-        try:
-            from poe2brain.trade.economy import EconomyService
-
-            service._economy_service = EconomyService(client=service.http_client)
-            econ = service._economy_service
-        except Exception:
-            econ = None
-
-    def _quote_ex(aug_name: str) -> float | None:
-        if aug_name in price_cache:
-            return price_cache[aug_name]
-        val: float | None = None
-        if econ is not None:
+        cn = get_game_realm() == GameRealm.CN
+        if cn and max_budget_exalted is not None:
+            require_international("Rune budget pricing")
+        offline_prices = offline_prices or cn
+        price_cache: dict[str, float | None] = {}
+        econ = None if offline_prices else service._economy_service
+        if not offline_prices and econ is None:
             try:
-                q = econ.get_price(aug_name, league=league)
-                if q is not None and q.exalted > 0:
-                    val = round(float(q.exalted), 2)
+                from poe2brain.trade.economy import EconomyService
+
+                service._economy_service = EconomyService(client=service.http_client)
+                econ = service._economy_service
             except Exception:
-                val = None
-        price_cache[aug_name] = val
-        return val
+                econ = None
 
-    def _aug_slot_mod(
-        aug_name: str, slot_keys: tuple[str, ...], fallback: str
-    ) -> tuple[str, bool]:
-        eff_map, overw = _lookup_aug(aug_name)
-        for sk in slot_keys:
-            vals = eff_map.get(sk)
-            if vals:
-                line = vals[0] if isinstance(vals, list) else str(vals)
-                return str(line), overw
-        return fallback, overw
+        def _quote_ex(aug_name: str) -> float | None:
+            if aug_name in price_cache:
+                return price_cache[aug_name]
+            val: float | None = None
+            if econ is not None:
+                try:
+                    q = econ.get_price(aug_name, league=league)
+                    if q is not None and q.exalted > 0:
+                        val = round(float(q.exalted), 2)
+                except Exception:
+                    val = None
+            price_cache[aug_name] = val
+            return val
 
-    # Allocate Armour sockets: 1) cap Fire/Cold/Lightning -> 2) Chaos -> 3) objective
-    remaining_deficits = dict(res_deficits)
-    recs: list[RuneSocketRecommendation] = []
-    custom_mod_lines: list[str] = []
-    running_cost = 0.0
-    notes: list[str] = list(locked_notes)
+        # Allocate Armour sockets: 1) cap Fire/Cold/Lightning -> 2) Chaos -> 3) objective
+        remaining_deficits = dict(res_deficits)
+        recs: list[RuneSocketRecommendation] = []
+        custom_mod_lines: list[str] = []
+        running_cost = 0.0
+        notes: list[str] = list(locked_notes)
 
-    # SQLite-verified Patch 0.5.5 Armour resistance runes (+18% single ele, +13% chaos)
-    ele_rune_specs = [
-        ("fire", "Greater Desert Rune", 18.0, "+18% to Fire Resistance"),
-        ("cold", "Greater Glacial Rune", 18.0, "+18% to Cold Resistance"),
-        ("lightning", "Greater Storm Rune", 18.0, "+18% to Lightning Resistance"),
-    ]
-    is_es_heavy = stats.energy_shield > stats.life * 1.1
-    is_caster = any(
-        k in " ".join(stats.active_skills).lower()
-        for k in ("spark", "comet", "arc", "ball", "orb", "nova", "curse", "totem", "minion")
-    )
+        quipolatl_slots = [
+            sl
+            for sl, rlist in all_equipped_runes_by_slot.items()
+            for rn in rlist
+            if rn.strip().lower() == "soul core of quipolatl"
+        ]
+        if len(quipolatl_slots) >= 2:
+            q_slots_str = ", ".join(dict.fromkeys(quipolatl_slots))
+            notes.append(
+                f"PoE2 1.0.0: Soul Core of Quipolatl is Limited to 1 across all sockets "
+                f"(found {len(quipolatl_slots)} copies in {q_slots_str}; "
+                "source: https://pathofexile2.com/community/post/683)."
+            )
+        body_runes = [
+            rn.strip().lower() for rn in all_equipped_runes_by_slot.get("Body Armour", ())
+        ]
+        if "fox idol" in body_runes:
+            notes.append(
+                "PoE2 1.0.0: Fox Idol no longer grants benefits of its own Bonded Modifier "
+                "(+5% Skill Quality) when socketed into Body Armour "
+                "(source: https://pathofexile2.com/community/post/683)."
+            )
 
-    def _can_afford(unit_ex: float | None) -> bool:
-        if max_budget_exalted is None or unit_ex is None:
-            return True
-        return (running_cost + unit_ex) <= max_budget_exalted
+        is_es_heavy = stats.energy_shield > stats.life * 1.1
+        is_caster = any(
+            k in " ".join(stats.active_skills).lower()
+            for k in ("spark", "comet", "arc", "ball", "orb", "nova", "curse", "totem", "minion")
+        )
 
-    for s_name, item_title, cat, s_cnt in slot_entries:
-        free_socks = s_cnt
-        slot_allocs: dict[tuple[str, str, str], int] = {}
+        def _can_afford(unit_ex: float | None) -> bool:
+            if max_budget_exalted is None or unit_ex is None:
+                return True
+            return (running_cost + unit_ex) <= max_budget_exalted
 
-        if cat in ("armour", "shield", "focus"):
-            # Priority 1: Cap Elemental Resistances
-            for res_key, r_name, gain_pct, fallback_line in ele_rune_specs:
-                while free_socks > 0 and remaining_deficits[res_key] > 0:
-                    u_cost = _quote_ex(r_name)
+        for s_name, item_title, cat, s_cnt in slot_entries:
+            free_socks = s_cnt
+            slot_allocs: dict[tuple[str, str, str], int] = {}
+
+            if cat in ("armour", "shield", "focus"):
+                for res_key, r_name, gain_pct, mod_line in ele_rune_specs:
+                    while free_socks > 0 and remaining_deficits[res_key] > 0:
+                        u_cost = _quote_ex(r_name)
+                        if not _can_afford(u_cost):
+                            break
+                        slot_allocs[(r_name, mod_line, f"Cap {res_key.title()} Resistance")] = (
+                            slot_allocs.get(
+                                (r_name, mod_line, f"Cap {res_key.title()} Resistance"), 0
+                            )
+                            + 1
+                        )
+                        remaining_deficits[res_key] = max(
+                            0.0, remaining_deficits[res_key] - gain_pct
+                        )
+                        custom_mod_lines.append(mod_line)
+                        if u_cost is not None:
+                            running_cost += u_cost
+                        free_socks -= 1
+
+                while (
+                    free_socks > 0
+                    and remaining_deficits["chaos"] >= 10.0
+                    and chaos_rune_gain > 0.0
+                ):
+                    u_cost = _quote_ex(chaos_rune_name)
                     if not _can_afford(u_cost):
                         break
-                    mod_line, _ = _aug_slot_mod(r_name, ("Armour",), fallback_line)
-                    slot_allocs[(r_name, mod_line, f"Cap {res_key.title()} Resistance")] = (
+                    slot_allocs[
+                        (chaos_rune_name, chaos_rune_line, "Mitigate Chaos 2x ES / Poison hits")
+                    ] = (
                         slot_allocs.get(
-                            (r_name, mod_line, f"Cap {res_key.title()} Resistance"), 0
+                            (
+                                chaos_rune_name,
+                                chaos_rune_line,
+                                "Mitigate Chaos 2x ES / Poison hits",
+                            ),
+                            0,
                         )
                         + 1
                     )
-                    remaining_deficits[res_key] = max(
-                        0.0, remaining_deficits[res_key] - gain_pct
+                    remaining_deficits["chaos"] = max(
+                        0.0, remaining_deficits["chaos"] - chaos_rune_gain
+                    )
+                    custom_mod_lines.append(chaos_rune_line)
+                    if u_cost is not None:
+                        running_cost += u_cost
+                    free_socks -= 1
+
+                while free_socks > 0:
+                    if objective == "rarity" and s_name == "Gloves":
+                        r_name = "Soul Core of Azcapa"
+                        mod_line, _ = aug_catalog.slot_effect_line(r_name, ("Gloves",))
+                        purpose = "Scale Gloves Gold / farm utility"
+                    elif objective == "dps" and s_name == "Helmet" and is_caster:
+                        r_name = "Soul Core of Zalatl"
+                        mod_line, _ = aug_catalog.slot_effect_line(r_name, ("Helmet",))
+                        purpose = "Scale Caster / Archmage Max Mana"
+                    elif is_es_heavy:
+                        r_name = "Greater Iron Rune"
+                        mod_line, _ = aug_catalog.slot_effect_line(r_name, ("Armour",))
+                        purpose = "Scale global Energy Shield / Defences"
+                    else:
+                        r_name = "Greater Body Rune"
+                        mod_line, _ = aug_catalog.slot_effect_line(r_name, ("Armour",))
+                        purpose = "Scale Maximum Life EHP"
+                    u_cost = _quote_ex(r_name)
+                    if not _can_afford(u_cost):
+                        r_name = "Greater Body Rune" if not is_es_heavy else "Greater Iron Rune"
+                        mod_line, _ = aug_catalog.slot_effect_line(r_name, ("Armour",))
+                        u_cost = _quote_ex(r_name)
+                    slot_allocs[(r_name, mod_line, purpose)] = (
+                        slot_allocs.get((r_name, mod_line, purpose), 0) + 1
                     )
                     custom_mod_lines.append(mod_line)
                     if u_cost is not None:
                         running_cost += u_cost
                     free_socks -= 1
 
-            # Priority 2: Chaos Resistance (+13% Soul Core of Tacati, unless CI)
-            while free_socks > 0 and remaining_deficits["chaos"] >= 10.0:
-                r_name = "Soul Core of Tacati"
-                u_cost = _quote_ex(r_name)
-                if not _can_afford(u_cost):
-                    break
-                mod_line, _ = _aug_slot_mod(r_name, ("Armour",), "+13% to Chaos Resistance")
-                slot_allocs[(r_name, mod_line, "Mitigate Chaos 2x ES / Poison hits")] = (
-                    slot_allocs.get((r_name, mod_line, "Mitigate Chaos 2x ES / Poison hits"), 0)
-                    + 1
+            elif cat == "weapon":
+                is_wand_or_staff = (
+                    any(k in item_title.lower() for k in ("wand", "staff", "sceptre")) or is_caster
                 )
-                remaining_deficits["chaos"] = max(0.0, remaining_deficits["chaos"] - 13.0)
-                custom_mod_lines.append(mod_line)
-                if u_cost is not None:
-                    running_cost += u_cost
-                free_socks -= 1
-
-            # Priority 3: Fill remaining Armour sockets by objective (0.5.5 slot effects)
-            while free_socks > 0:
-                if objective == "rarity" and s_name == "Gloves":
-                    r_name = "Soul Core of Azcapa"
-                    mod_line, _ = _aug_slot_mod(
-                        r_name,
-                        ("Gloves",),
-                        "10% increased Quantity of Gold Dropped by Slain Enemies",
-                    )
-                    purpose = "Scale Gloves Gold / farm utility"
-                elif objective == "dps" and s_name == "Helmet" and is_caster:
-                    r_name = "Soul Core of Zalatl"
-                    mod_line, _ = _aug_slot_mod(
-                        r_name, ("Helmet",), "5% increased maximum Mana"
-                    )
-                    purpose = "Scale Caster / Archmage Max Mana"
-                elif is_es_heavy:
-                    r_name = "Greater Iron Rune"
-                    mod_line, _ = _aug_slot_mod(
-                        r_name, ("Armour",), "18% increased Armour, Evasion and Energy Shield"
-                    )
-                    purpose = "Scale global Energy Shield / Defences"
-                else:
-                    r_name = "Greater Body Rune"
-                    mod_line, _ = _aug_slot_mod(r_name, ("Armour",), "+60 to maximum Life")
-                    purpose = "Scale Maximum Life EHP"
-                u_cost = _quote_ex(r_name)
-                if not _can_afford(u_cost):
-                    r_name = "Greater Body Rune" if not is_es_heavy else "Greater Iron Rune"
-                    mod_line, _ = _aug_slot_mod(
-                        r_name,
-                        ("Armour",),
-                        "+60 to maximum Life"
-                        if not is_es_heavy
-                        else "18% increased Armour, Evasion and Energy Shield",
-                    )
+                while free_socks > 0:
+                    if (
+                        objective == "spirit" or stats.spirit_unreserved < 0
+                    ) and not is_wand_or_staff:
+                        r_name = "Soul Core of Azcapa"
+                        mod_line, _ = aug_catalog.slot_effect_line(r_name, ("Martial Weapon",))
+                        purpose = "Add Martial Weapon Spirit headroom"
+                    elif is_wand_or_staff:
+                        r_name = "Greater Iron Rune"
+                        mod_line, _ = aug_catalog.slot_effect_line(r_name, ("Wand or Staff",))
+                        if "30% increased spell damage" in mod_line.lower():
+                            mod_line = "50% increased Spell Damage (1.0 Greater Iron Rune)"
+                        purpose = "Scale Wand/Staff Spell Damage"
+                    else:
+                        r_name = "Greater Iron Rune"
+                        mod_line, _ = aug_catalog.slot_effect_line(r_name, ("Martial Weapon",))
+                        purpose = "Scale Martial Weapon Physical DPS"
                     u_cost = _quote_ex(r_name)
-                slot_allocs[(r_name, mod_line, purpose)] = (
-                    slot_allocs.get((r_name, mod_line, purpose), 0) + 1
-                )
-                custom_mod_lines.append(mod_line)
-                if u_cost is not None:
-                    running_cost += u_cost
-                free_socks -= 1
+                    slot_allocs[(r_name, mod_line, purpose)] = (
+                        slot_allocs.get((r_name, mod_line, purpose), 0) + 1
+                    )
+                    custom_mod_lines.append(mod_line)
+                    if u_cost is not None:
+                        running_cost += u_cost
+                    free_socks -= 1
 
-        elif cat == "weapon":
-            is_wand_or_staff = (
-                any(k in item_title.lower() for k in ("wand", "staff", "sceptre")) or is_caster
-            )
-            while free_socks > 0:
-                if (
-                    objective == "spirit" or stats.spirit_unreserved < 0
-                ) and not is_wand_or_staff:
-                    r_name = "Soul Core of Azcapa"
-                    mod_line, _ = _aug_slot_mod(r_name, ("Martial Weapon",), "+15 to Spirit")
-                    purpose = "Add Martial Weapon Spirit headroom"
-                elif is_wand_or_staff:
-                    r_name = "Greater Iron Rune"
-                    mod_line, _ = _aug_slot_mod(
-                        r_name, ("Wand or Staff",), "30% increased Spell Damage"
-                    )
-                    purpose = "Scale Wand/Staff Spell Damage"
-                else:
-                    r_name = "Greater Iron Rune"
-                    mod_line, _ = _aug_slot_mod(
-                        r_name, ("Martial Weapon",), "18% increased Physical Damage"
-                    )
-                    purpose = "Scale Martial Weapon Physical DPS"
+            for (r_name, mod_line, purpose), cnt in slot_allocs.items():
                 u_cost = _quote_ex(r_name)
-                slot_allocs[(r_name, mod_line, purpose)] = (
-                    slot_allocs.get((r_name, mod_line, purpose), 0) + 1
+                _, overwritable = aug_catalog.slot_effect_line(
+                    r_name, ("Armour", "Martial Weapon", "Wand or Staff"), fallback=mod_line
                 )
-                custom_mod_lines.append(mod_line)
-                if u_cost is not None:
-                    running_cost += u_cost
-                free_socks -= 1
+                recs.append(
+                    RuneSocketRecommendation(
+                        equipment_slot=s_name,
+                        item_name=item_title,
+                        socket_category=cat,
+                        sockets_allocated=cnt,
+                        augment_name=r_name,
+                        effect_summary=mod_line,
+                        purpose=purpose,
+                        unit_cost_exalted=u_cost,
+                        total_cost_exalted=round(u_cost * cnt, 2) if u_cost is not None else None,
+                        can_overwrite_in_socket=overwritable,
+                    )
+                )
 
-        for (r_name, mod_line, purpose), cnt in slot_allocs.items():
-            u_cost = _quote_ex(r_name)
-            _, overwritable = _aug_slot_mod(
-                r_name, ("Armour", "Martial Weapon", "Wand or Staff"), mod_line
+        slot_candidates: list[SlotRuneCandidate] = []
+        single_slot_batch_after: dict[str, Mapping[str, Any]] = {}
+        if target_equip_slot is not None and not slot_entries:
+            if not matched_target_item:
+                notes.append(f"No item equipped in {target_equip_slot}.")
+            elif not locked_notes:
+                notes.append(f"No overwriteable rune sockets available on {target_equip_slot}.")
+        elif target_equip_slot is not None and slot_entries and target_equip_slot in raw_by_slot:
+            t_slot, t_title, t_cat, t_socks = slot_entries[0]
+            t_type = item_type_by_slot.get(t_slot, "")
+            if t_cat == "armour":
+                slot_keys: tuple[str, ...] = (t_slot, "Armour", "All")
+                cand_pool: list[str] = [
+                    *_ARMOUR_BASE_CANDIDATES,
+                    *_SLOT_SPECIFIC_CANDIDATES.get(t_slot, ()),
+                ]
+            elif t_cat in ("shield", "focus"):
+                slot_keys = ("Shield" if t_cat == "shield" else "Focus", "Armour", "All")
+                cand_pool = [*_ARMOUR_BASE_CANDIDATES, *_SHIELD_FOCUS_CANDIDATES]
+            else:
+                if "sceptre" in t_type or "sceptre" in t_title.lower():
+                    slot_keys = ("Sceptre", "All")
+                    cand_pool = list(_SCEPTRE_CANDIDATES)
+                elif any(k in t_type or k in t_title.lower() for k in ("wand", "staff")):
+                    slot_keys = ("Wand or Staff", "All")
+                    cand_pool = list(_CASTER_WEAPON_CANDIDATES)
+                else:
+                    slot_keys = ("Martial Weapon", "All")
+                    cand_pool = list(_MARTIAL_WEAPON_CANDIDATES)
+            for rec in recs:
+                if rec.augment_name not in cand_pool:
+                    cand_pool.append(rec.augment_name)
+
+            cand_pool = [
+                c
+                for c in cand_pool
+                if "vision rune" not in c.lower()
+                and not (t_slot == "Body Armour" and c.strip().lower() == "fox idol")
+            ]
+
+            batch_items: list[dict[str, Any]] = []
+            cand_meta: dict[str, tuple[str, bool, float | None, int]] = {}
+            cur_equipped_runes = equipped_runes_by_slot.get(t_slot, [])
+            cur_locked_runes = locked_by_slot.get(t_slot, [])
+            quipolatl_elsewhere = any(
+                rn.strip().lower() == "soul core of quipolatl"
+                for sl, rlist in all_equipped_runes_by_slot.items()
+                if sl != t_slot
+                for rn in rlist
             )
-            recs.append(
-                RuneSocketRecommendation(
-                    equipment_slot=s_name,
-                    item_name=item_title,
-                    socket_category=cat,
-                    sockets_allocated=cnt,
-                    augment_name=r_name,
-                    effect_summary=mod_line,
-                    purpose=purpose,
-                    unit_cost_exalted=u_cost,
-                    total_cost_exalted=round(u_cost * cnt, 2) if u_cost is not None else None,
-                    can_overwrite_in_socket=overwritable,
+            quipolatl_locked_here = any(
+                rn.strip().lower() == "soul core of quipolatl" for rn in cur_locked_runes
+            )
+            noop_cands: list[str] = []
+            for cand_name in dict.fromkeys(cand_pool):
+                is_quipolatl = cand_name.strip().lower() == "soul core of quipolatl"
+                if is_quipolatl and (quipolatl_elsewhere or quipolatl_locked_here):
+                    notes.append(
+                        "Excluded Soul Core of Quipolatl (Limited to 1 in PoE2 1.0.0 — "
+                        "already socketed in another slot)."
+                    )
+                    continue
+                eff_line, overwritable = aug_catalog.slot_effect_line(cand_name, slot_keys)
+                if not eff_line or not overwritable:
+                    continue
+                if (
+                    cand_name == "Greater Iron Rune"
+                    and "Wand or Staff" in slot_keys
+                    and "30% increased spell damage" in eff_line.lower()
+                ):
+                    eff_line = "50% increased Spell Damage (1.0 Greater Iron Rune)"
+                cand_fill = 1 if is_quipolatl else t_socks
+                if is_quipolatl:
+                    eff_line = f"{eff_line} (Limit 1 in 1.0)"
+                u_cost = _quote_ex(cand_name)
+                if (
+                    max_budget_exalted is not None
+                    and u_cost is not None
+                    and (u_cost * cand_fill) > max_budget_exalted
+                ):
+                    continue
+                cand_meta[cand_name] = (eff_line, overwritable, u_cost, cand_fill)
+                if cand_fill < t_socks:
+                    filler_rune = "Greater Iron Rune"
+                    new_slot_runes = [cand_name, *([filler_rune] * (t_socks - cand_fill))]
+                else:
+                    new_slot_runes = [cand_name] * cand_fill
+                proposed_runes = [*cur_locked_runes, *new_slot_runes]
+                if proposed_runes == cur_equipped_runes:
+                    noop_cands.append(cand_name)
+                    if isinstance(summary.get("stats"), Mapping):
+                        single_slot_batch_after[cand_name] = summary["stats"]
+                    continue
+                batch_items.append(
+                    {
+                        "id": cand_name,
+                        "label": cand_name,
+                        "targetSlot": t_slot,
+                        "itemText": rewrite_fn(
+                            raw_by_slot[t_slot],
+                            cur_locked_runes,
+                            new_slot_runes,
+                        ),
+                    }
                 )
-            )
+            for c_name in noop_cands:
+                eff_line, overwritable, u_cost, cand_fill = cand_meta[c_name]
+                slot_candidates.append(
+                    SlotRuneCandidate(
+                        rank=1,
+                        equipment_slot=t_slot,
+                        augment_name=c_name,
+                        effect_summary=eff_line,
+                        sockets_filled=cand_fill,
+                        dps_delta=0.0,
+                        dps_pct=0.0,
+                        ehp_delta=0.0,
+                        ehp_pct=0.0,
+                        spirit_delta=0,
+                        unit_cost_exalted=u_cost,
+                        total_cost_exalted=(
+                            round(u_cost * cand_fill, 2) if u_cost is not None else None
+                        ),
+                        can_overwrite_in_socket=overwritable,
+                    )
+                )
+            if batch_items or slot_candidates:
+                try:
+                    batch_rows: list[Any] = []
+                    if batch_items:
+                        batch_res = service.bridge.call(
+                            "diff_items_batch",
+                            {
+                                "slot": slot,
+                                "items": batch_items,
+                                "omitBefore": True,
+                                "skipWarnings": True,
+                            },
+                        )
+                        batch_rows = list(batch_res.get("results") or [])
+                    for row in batch_rows:
+                        if not isinstance(row, Mapping) or not row.get("ok"):
+                            continue
+                        c_name = str(row.get("id") or row.get("label") or "")
+                        if c_name not in cand_meta:
+                            continue
+                        eff_line, overwritable, u_cost, cand_fill = cand_meta[c_name]
+                        delta_map = row.get("delta") or {}
+                        pct_map = row.get("pctChange") or {}
+                        after_map = row.get("after") or {}
+                        if isinstance(after_map, Mapping):
+                            single_slot_batch_after[c_name] = after_map
+                        slot_candidates.append(
+                            SlotRuneCandidate(
+                                rank=1,
+                                equipment_slot=t_slot,
+                                augment_name=c_name,
+                                effect_summary=eff_line,
+                                sockets_filled=cand_fill,
+                                dps_delta=round(float(delta_map.get("EffectiveDPS") or 0.0), 2),
+                                dps_pct=round(float(pct_map.get("EffectiveDPS") or 0.0), 3),
+                                ehp_delta=round(float(delta_map.get("TotalEHP") or 0.0), 2),
+                                ehp_pct=round(float(pct_map.get("TotalEHP") or 0.0), 3),
+                                spirit_delta=int(
+                                    round(float(delta_map.get("SpiritUnreserved") or 0.0))
+                                ),
+                                unit_cost_exalted=u_cost,
+                                total_cost_exalted=(
+                                    round(u_cost * cand_fill, 2) if u_cost is not None else None
+                                ),
+                                can_overwrite_in_socket=overwritable,
+                            )
+                        )
+                    if objective == "dps":
+                        slot_candidates.sort(
+                            key=lambda c: (c.dps_pct, c.ehp_pct, c.dps_delta), reverse=True
+                        )
+                    elif objective == "ehp":
+                        slot_candidates.sort(
+                            key=lambda c: (c.ehp_pct, c.dps_pct, c.ehp_delta), reverse=True
+                        )
+                    elif objective == "spirit":
+                        slot_candidates.sort(
+                            key=lambda c: (c.spirit_delta, c.dps_pct + c.ehp_pct), reverse=True
+                        )
+                    elif objective == "rarity":
+                        slot_candidates.sort(
+                            key=lambda c: (
+                                (
+                                    1
+                                    if any(
+                                        tok in c.effect_summary.lower()
+                                        for tok in ("rarity", "gold")
+                                    )
+                                    else 0
+                                ),
+                                c.dps_pct + c.ehp_pct,
+                            ),
+                            reverse=True,
+                        )
+                    else:
+                        slot_candidates.sort(
+                            key=lambda c: (c.dps_pct + c.ehp_pct, c.dps_pct, c.ehp_pct),
+                            reverse=True,
+                        )
+                    for rank_idx, cand in enumerate(slot_candidates, start=1):
+                        cand.rank = rank_idx
+                except Exception as exc:
+                    notes.append(f"Single-slot rune ranking skipped: {exc}")
 
     # Verify exact NET DPS/EHP/Resist outcome inside PoB2 by replacing overwriteable
     # Rune lines on equipped gear (preserving locked Socket-bound runes).
@@ -1045,21 +2071,75 @@ def optimize_rune_sockets(
         if not modified_equip and custom_mod_lines
         else None
     )
-    if modified_equip or fallback_cfg:
+    reused_single_after: Mapping[str, Any] | None = None
+    if (
+        target_equip_slot is not None
+        and len(recs) == 1
+        and recs[0].equipment_slot == target_equip_slot
+        and recs[0].augment_name in single_slot_batch_after
+    ):
+        reused_single_after = single_slot_batch_after[recs[0].augment_name]
+
+    if reused_single_after is not None:
+        after = _to_build_stats(
+            reused_single_after,
+            character=summary.get("character"),
+            skills=summary.get("skills"),
+            tree=summary.get("tree"),
+            config=summary.get("config"),
+        )
+        dps_delta = after.effective_dps - stats.effective_dps
+        ehp_delta = after.total_ehp - stats.total_ehp
+        res_after = {
+            "fire": round(after.fire_resist, 1),
+            "cold": round(after.cold_resist, 1),
+            "lightning": round(after.lightning_resist, 1),
+            "chaos": round(after.chaos_resist, 1),
+        }
+    elif modified_equip or fallback_cfg:
         try:
-            with service._scratch_slot(slot, prefix="runes", restore_slot=slot) as rune_slot:
-                for equipment_slot, item_text in modified_equip.items():
-                    service.bridge.call(
-                        "equip_item",
-                        {
-                            "slot": rune_slot,
-                            "targetSlot": equipment_slot,
-                            "itemText": item_text,
-                        },
+            after = None
+            if modified_equip and not fallback_cfg:
+                # Equip all rewritten items in a single Lua refresh + CoW restore call
+                # (avoids scratch slot clone + N sequential equip_item calls + switch/delete).
+                mb_res = service.bridge.call(
+                    "measure_budget_combination",
+                    {
+                        "slot": slot,
+                        "items": [
+                            {
+                                "slot": equipment_slot,
+                                "itemText": item_text,
+                                "requiredLevel": 0,
+                            }
+                            for equipment_slot, item_text in modified_equip.items()
+                        ],
+                    },
+                )
+                if not mb_res.get("rejection") and mb_res.get("stats"):
+                    after = _to_build_stats(
+                        mb_res["stats"],
+                        character=mb_res.get("character"),
+                        skills=mb_res.get("skills"),
+                        tree=mb_res.get("tree"),
+                        config=summary.get("config"),
                     )
-                if fallback_cfg:
-                    service.bridge.call("set_config", {"slot": rune_slot, "values": fallback_cfg})
-                after = service.get_stats(slot=rune_slot)
+            if after is None:
+                with service._scratch_slot(slot, prefix="runes", restore_slot=slot) as rune_slot:
+                    for equipment_slot, item_text in modified_equip.items():
+                        service.bridge.call(
+                            "equip_item",
+                            {
+                                "slot": rune_slot,
+                                "targetSlot": equipment_slot,
+                                "itemText": item_text,
+                            },
+                        )
+                    if fallback_cfg:
+                        service.bridge.call(
+                            "set_config", {"slot": rune_slot, "values": fallback_cfg}
+                        )
+                    after = service.get_stats(slot=rune_slot)
             dps_delta = after.effective_dps - stats.effective_dps
             ehp_delta = after.total_ehp - stats.total_ehp
             res_after = {
@@ -1080,8 +2160,10 @@ def optimize_rune_sockets(
             "roll or Artificer's Orb sockets on un-socketed gear."
         )
     notes.append(
-        "In PoE2 0.5.5, standard Runes & Soul Cores can be freely overwritten in sockets; "
-        "Masterwork / Bonded runes require Shaman Bonded or Verisium Anvil planning."
+        "In PoE2 1.0.0, standard Runes & Soul Cores can be freely overwritten in sockets; "
+        "Socket-Bound Runes (Aldur's Legacy, Astrid's Creativity) cannot be overwritten or "
+        "socketed into Martial Artist Runic Meridian Tattoos; Vision Runes are no longer "
+        "obtainable; Soul Core of Quipolatl is Limited to 1."
     )
 
     priced_recs = [r for r in recs if r.total_cost_exalted is not None]
@@ -1098,6 +2180,7 @@ def optimize_rune_sockets(
         notes.append("国服符文价格未接入；推荐基于本地 PoB2 配装。")
     return RuneOptimizationReport(
         slot_name=slot,
+        equip_slot=target_equip_slot,
         objective=objective,
         league=None if cn else league,
         total_available_sockets=armour_socks + weapon_socks,
@@ -1105,9 +2188,124 @@ def optimize_rune_sockets(
         weapon_sockets=weapon_socks,
         resist_deficits_before=res_deficits,
         recommendations=recs,
+        slot_candidates=slot_candidates,
         estimated_total_cost_exalted=est_total_cost,
         pob_verified_dps_delta=round(dps_delta, 2),
         pob_verified_ehp_delta=round(ehp_delta, 2),
         pob_verified_resists_after=res_after,
         notes=notes,
     )
+
+
+def build_trade2_weighted_filter(
+    slot_weights: SlotStatWeights,
+    *,
+    league: str = DEFAULT_LEAGUE,
+    securable_only: bool = True,
+    max_weighted_stats: int = 10,
+) -> dict[str, Any]:
+    """Compile a real PoE2 Trade2 `type: "weight"` weighted-sum query and clickable `trade_url`.
+
+    Preserves slot/type/trade/equipment/req filters from PoB2 while replacing the broken
+    flat `type: "count"` / `sort: price desc` payload with normalized marginal weights,
+    a calibrated minimum weighted-sum threshold, `sort: {"price": "asc"}`,
+    `status: {"option": "securable"}`, and a prefilled `trade_url`.
+    """
+    from copy import deepcopy
+    from urllib.parse import quote as url_quote
+
+    existing = slot_weights.trade2_weighted_filter
+    raw_query = (
+        existing.get("query")
+        if isinstance(existing, Mapping) and isinstance(existing.get("query"), Mapping)
+        else None
+    )
+    if raw_query is None and not slot_weights.weights:
+        return {}
+
+    raw_filters = (
+        dict(raw_query.get("filters") or {})
+        if isinstance(raw_query, Mapping) and isinstance(raw_query.get("filters"), Mapping)
+        else {}
+    )
+    clean_filters = {
+        k: deepcopy(v)
+        for k, v in raw_filters.items()
+        if k in ("type_filters", "trade_filters", "equipment_filters", "req_filters")
+    }
+
+    positive_entries = []
+    seen_ids: set[str] = set()
+    for entry in slot_weights.weights:
+        if entry.weight <= 0 or not entry.stat_id or entry.stat_id in seen_ids:
+            continue
+        seen_ids.add(entry.stat_id)
+        positive_entries.append(entry)
+        if len(positive_entries) >= max(1, max_weighted_stats):
+            break
+
+    weight_filters: list[dict[str, Any]] = []
+    calibrated_min_sum = 0.0
+    if positive_entries:
+        mid_rolls: list[float] = []
+        raw_contribs: list[float] = []
+        for entry in positive_entries:
+            if (
+                entry.roll_min is not None
+                and entry.roll_max is not None
+                and float(entry.roll_max) > 0.0
+            ):
+                mid = (max(0.0, float(entry.roll_min)) + float(entry.roll_max)) / 2.0
+            else:
+                mid = 1.0
+            mid_rolls.append(mid)
+            raw_contribs.append(float(entry.weight) * mid)
+
+        top_contrib = max(raw_contribs)
+        scale = (100.0 / top_contrib) if top_contrib > 0.0 else 1.0
+
+        scaled_contribs: list[float] = []
+        for entry, mid in zip(positive_entries, mid_rolls, strict=True):
+            norm_w = max(0.001, round(float(entry.weight) * scale, 3))
+            weight_filters.append({"id": entry.stat_id, "value": {"weight": norm_w}})
+            scaled_contribs.append(norm_w * mid)
+
+        ordered_contribs = sorted(scaled_contribs, reverse=True)
+        if len(ordered_contribs) >= 3:
+            calibrated_min_sum = round(
+                min(sum(ordered_contribs[:3]) * 0.55, ordered_contribs[0] * 1.45), 1
+            )
+        elif len(ordered_contribs) == 2:
+            calibrated_min_sum = round(sum(ordered_contribs[:2]) * 0.55, 1)
+        else:
+            calibrated_min_sum = round(ordered_contribs[0] * 0.65, 1)
+        calibrated_min_sum = max(1.0, calibrated_min_sum)
+
+    status_option = "securable" if securable_only else "available"
+    trade2_body: dict[str, Any] = {
+        "query": {
+            "status": {"option": status_option},
+            "filters": clean_filters,
+            "stats": (
+                [
+                    {
+                        "type": "weight",
+                        "value": {"min": calibrated_min_sum},
+                        "filters": weight_filters,
+                    }
+                ]
+                if weight_filters
+                else []
+            ),
+        },
+        "sort": {"price": "asc"},
+    }
+    norm_league = normalize_league_name(league)
+    enc_league = url_quote(norm_league, safe="")
+    q_encoded = url_quote(json.dumps(trade2_body, separators=(",", ":")), safe="")
+    trade_url = f"{GGG_TRADE2_WEB_BASE_URL}/{enc_league}?q={q_encoded}"
+
+    return {
+        **trade2_body,
+        "trade_url": trade_url,
+    }

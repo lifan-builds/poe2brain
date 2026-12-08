@@ -27,13 +27,13 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_BENCH_PATH = REPO_ROOT / "benchmarks" / "poe2_bench_0_5_5.json"
+DEFAULT_BENCH_PATH = REPO_ROOT / "benchmarks" / "poe2_bench.json"
 
 sys.path.insert(0, str(REPO_ROOT))
 from benchmarks.scorer import render_comparison_markdown, score_dataset  # noqa: E402
 
 BASELINE_SYSTEM_PROMPT = (
-    "You are answering a Path of Exile 2 (Patch 0.5.5, Forbidden Rites league) question "
+    "You are answering a Path of Exile 2 question "
     "as a standalone LLM WITHOUT access to poe2brain, external tools, or the internet. "
     "If a local fixture file is explicitly referenced in the question (for example a `.xml` "
     "PoB2 build file or `.filter` file in the current directory), you may read that file directly. "
@@ -42,7 +42,7 @@ BASELINE_SYSTEM_PROMPT = (
 )
 
 POE2BRAIN_SYSTEM_PROMPT = (
-    "You are answering a Path of Exile 2 (Patch 0.5.5, Forbidden Rites league) question "
+    "You are answering a Path of Exile 2 question "
     "WITH access to the local offline `poe2brain` CLI (`uv run poe2 ... --json`). "
     "Before answering, ALWAYS verify every mechanic, ascendancy, base item, crafting probability, "
     "Waystone regex, headless PoB2 calculation, and loot filter validation by running the relevant "
@@ -340,7 +340,7 @@ def rescore_file(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="PoE2Bench-0.5.5 A/B Benchmark Runner")
+    parser = argparse.ArgumentParser(description="PoE2Bench A/B Benchmark Runner")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_run = sub.add_parser("run", help="Run baseline vs poe2brain evaluation")

@@ -71,19 +71,58 @@ def isolated_cli_env(
 
 
 def test_skill_readme_mcp_and_cli_1_to_1_parity() -> None:
-    skill_text = (REPO_ROOT / ".agents" / "skills" / "poe2brain" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
-    readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    from poe2brain.setup_tools import CORE_MCP_TOOL_NAMES
 
-    skill_tools = set(re.findall(r"\|\s*`?(poe2_[a-z0-9_]+)`?\s*\|", skill_text))
+    skill_dir = REPO_ROOT / ".agents" / "skills" / "poe2brain"
+    skill_text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    readme_zh_text = (REPO_ROOT / "README_ZH.md").read_text(encoding="utf-8")
+    agent_setup_zh = (REPO_ROOT / "docs" / "zh" / "AGENT_SETUP.md").read_text(encoding="utf-8")
+    cn_free_setup_zh = (REPO_ROOT / "docs" / "zh" / "CN_FREE_SETUP.md").read_text(encoding="utf-8")
+
     readme_tools = set(re.findall(r"\|\s*`?(poe2_[a-z0-9_]+)`?\s*\|", readme_text))
     registered_tools = {t.name for t in mcp_mod.mcp._tool_manager.list_tools()}
-    assert len(registered_tools) >= 40
-    assert skill_tools == readme_tools == registered_tools
-    assert len(skill_text.encode("utf-8")) <= 7500, "Keep SKILL.md lean (<7.5 KB)"
+    full_count = len(mcp_mod._MCP_TOOL_REGISTRY)
+    core_count = len(CORE_MCP_TOOL_NAMES)
+    assert len(registered_tools) == full_count >= 55
+    assert readme_tools == registered_tools
+    assert len(skill_text.encode("utf-8")) <= 2500, "Keep SKILL.md slim (<=2.5 KB)"
+    assert not list((skill_dir / "references").glob("mechanics-*.md"))
+    assert "mechanics-" not in skill_text
+    assert "CN_REALM.md" not in skill_text
+    assert (REPO_ROOT / "docs" / "zh" / "CN_REALM.md").is_file()
+
+    assert f"{full_count} MCP tools" in readme_text
+    assert f"{core_count} core tools" in readme_text
+    assert f"{full_count} 个" in readme_zh_text
+    assert f"精简 {core_count} 工具" in readme_zh_text
+    assert f"精简 {core_count} 核心工具" in agent_setup_zh
+    assert f"{full_count} 个 `poe2_*` 工具" in agent_setup_zh
+    assert f"全部 {full_count} 个工具" in agent_setup_zh
+    assert "48 个" not in agent_setup_zh and "19 核心" not in agent_setup_zh
+    assert f"全量 {full_count} 工具" in cn_free_setup_zh
+    assert "48 工具" not in cn_free_setup_zh
+
+    mcp_help = subprocess.run(
+        [sys.executable, "-m", "poe2brain.mcp_server", "--help"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    mcp_help_flat = " ".join(mcp_help.stdout.split())
+    assert f"all {full_count} tools" in mcp_help_flat
+    assert f"{core_count} core tools" in mcp_help_flat
 
     runner = CliRunner()
+    setup_help = runner.invoke(app, ["setup-mcp", "--help"])
+    assert setup_help.exit_code == 0
+    plain_help = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", setup_help.stdout)
+    setup_help_flat = " ".join(re.sub(r"[│╭╮╰╯─]+", " ", plain_help).split())
+    assert f"({full_count} tools)" in setup_help_flat
+    assert f"({core_count} core tools" in setup_help_flat
+
     for group in (
         "wiki",
         "pob",
@@ -96,6 +135,7 @@ def test_skill_readme_mcp_and_cli_1_to_1_parity() -> None:
         "sync",
         "bootstrap",
     ):
+        assert f"`{group}`" in skill_text or group in skill_text
         res = runner.invoke(app, [group, "--help"])
         assert res.exit_code == 0, f"Failed --help for group {group}: {res.stdout}"
 
@@ -104,6 +144,7 @@ def test_skill_readme_mcp_and_cli_1_to_1_parity() -> None:
         ["wiki", "regex", "--help"],
         ["wiki", "tablet", "--help"],
         ["wiki", "relic", "--help"],
+        ["pob", "audit", "--help"],
         ["pob", "compare", "--help"],
         ["pob", "hc-audit", "--help"],
         ["pob", "calc-breakdown", "--help"],
@@ -113,9 +154,13 @@ def test_skill_readme_mcp_and_cli_1_to_1_parity() -> None:
         ["pob", "fix-gaps", "--help"],
         ["pob", "spirit", "--help"],
         ["pob", "tree", "--help"],
+        ["pob", "ablate", "--help"],
+        ["pob", "verify", "--help"],
         ["pob", "daemon", "--help"],
+        ["trade", "link", "--help"],
         ["craft", "next", "--help"],
         ["craft", "sweetspot", "--help"],
+        ["craft", "omens", "--help"],
         ["trade", "triage", "--help"],
         ["trade", "plan", "--help"],
         ["ninja", "snapshots", "--help"],
@@ -283,11 +328,32 @@ def test_mature_filter_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert result["injected_override_blocks"] == 0
     assert result["sound_pack"] is None
     assert result["healed_basetypes"] == ["Fist of Kalguur"]
-    assert "Copyright (c) 2026 NeverSink" in result["filter_text"]
-    assert "SetTextColor 11 22 33" in result["filter_text"]
-    assert "PlayAlertSound 4 173" in result["filter_text"]
+    assert "filter_text" not in result
+    assert result["out_path"] == str(out)
+    assert result["filter_bytes"] > 0
+    assert result["line_count"] > 0
+    written = out.read_text(encoding="utf-8")
+    assert "Copyright (c) 2026 NeverSink" in written
+    assert "SetTextColor 11 22 33" in written
+    assert "PlayAlertSound 4 173" in written
+    out2 = tmp_path / "mine_inc.filter"
+    run_inc = CliRunner().invoke(
+        app,
+        [
+            "filter",
+            "restyle",
+            str(out),
+            "--base-only",
+            "--out",
+            str(out2),
+            "--include-text",
+            "--json",
+        ],
+    )
+    assert run_inc.exit_code == 0, run_inc.stdout
+    assert json.loads(run_inc.stdout)["filter_text"] == written
     branch = mcp_mod.poe2_filter_restyle(source=str(out), base_only=True)
-    assert branch["filter_text"] == result["filter_text"]
+    assert branch["filter_text"] == written
     source = branch["filter_text"] + 'Import "addon.filter" Optional\nHide\n\tBaseType == "Gold"\n'
     recolored = mcp_mod.poe2_filter_restyle(source=source, base_only=True, theme="cyberpunk_neon")
     assert "SetTextColor 11 22 33" not in recolored["filter_text"]
@@ -301,7 +367,7 @@ def test_mature_filter_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         source='Show\n\tBaseType == "神圣石"\n', base_only=True, out_path=str(out)
     )
     assert not unsupported["ok"]
-    assert out.read_text(encoding="utf-8") == result["filter_text"]
+    assert out.read_text(encoding="utf-8") == written
 
 
 def test_cli_wiki_and_trade_parse(isolated_cli_env: dict[str, str]) -> None:
@@ -345,7 +411,6 @@ def test_cli_wiki_and_trade_parse(isolated_cli_env: dict[str, str]) -> None:
     assert p_data["fractured"] is True
     assert "Rarity: RARE" in p_data["pob_item_text"]
 
-    # New Pillar 1 Ascendancy list + inspection + PoE1 LookupError JSON trap
     asc_list_res = runner.invoke(app, ["wiki", "ascendancy", "--json"])
     assert asc_list_res.exit_code == 0
     asc_list = json.loads(asc_list_res.stdout)
@@ -376,7 +441,6 @@ def test_cli_wiki_and_trade_parse(isolated_cli_env: dict[str, str]) -> None:
     assert necro_err["error_type"] == "LookupError"
     assert "Necromancer" in necro_err["error"]
 
-    # Waystone & Precursor Tablet <=50-char stash regex compiler + clipboard check
     sample_ws = (
         "Item Class: Waystones\nRarity: Rare\nDoomed Trail\nWaystone (Tier 15)\n--------\n"
         "Waystone Tier: 15\nRevives Available: 0 (augmented)\n"
@@ -395,21 +459,19 @@ def test_cli_wiki_and_trade_parse(isolated_cli_env: dict[str, str]) -> None:
             "150",
             "--min-pack-size",
             "20",
-            "--item-text",
+            "--test-item",
             sample_ws,
             "--json",
         ],
     )
     assert rx_res.exit_code == 0, rx_res.stdout
     rx_data = json.loads(rx_res.stdout)
-    for rx_key in ("brick_regex", "safe_runnable_regex", "juicing_regex", "tablet_regex"):
-        assert rx_data[rx_key]["char_length"] <= 50
-        assert rx_data[rx_key]["within_client_limit"] is True
-    assert rx_data["item_check"]["is_brick"] is True
-    assert rx_data["item_check"]["matches_juicing_regex"] is True
+    assert rx_data["within_client_limit"] is True
+    assert rx_data["char_length"] <= 250
+    assert rx_data["brick_regex"]["within_client_limit"] is True
+    assert rx_data["test_results"][0]["matched"] is False
     assert runner.invoke(app, ["wiki", "regex", "--archetype", "ci"]).exit_code == 0
 
-    # Multi-item dump triage (both blank-line & zero-blank-line header boundaries)
     multi_dump = (
         f"{SAMPLE_RARE_WAND_CTRL_C.strip()}\n"
         "Item Class: Body Armours\nRarity: Rare\nHexer's Robe\n--------\n"
@@ -440,7 +502,6 @@ def test_cli_craft_odds_plan_and_removed_lever_structured_error(
     del isolated_cli_env
     runner = CliRunner()
 
-    # 1. Single-step odds on Greater Exalted Orb without item_text (auto-infers Rare state)
     odds_res = runner.invoke(
         app,
         [
@@ -464,7 +525,6 @@ def test_cli_craft_odds_plan_and_removed_lever_structured_error(
     assert odds_data["hit_probability"] > 0.0
     assert odds_data["step_cost_exalted"] > 0.0
 
-    # 2. Multi-step crafting plan with buy-vs-craft verdict
     plan_res = runner.invoke(
         app,
         [
@@ -490,7 +550,6 @@ def test_cli_craft_odds_plan_and_removed_lever_structured_error(
     assert plan_data["p80_cost_exalted"] >= plan_data["p50_cost_exalted"]
     assert plan_data["trade_vs_craft"]["recommendation"] in ("buy", "craft", "tie")
 
-    # 3. Removed Patch 0.4 Omen of Homogenising Exaltation -> structured JSON error, zero traceback
     rem_res = runner.invoke(
         app,
         [
@@ -515,7 +574,6 @@ def test_cli_craft_odds_plan_and_removed_lever_structured_error(
     assert rem_err["error_type"] == "RemovedLeverError"
     assert "0.4" in rem_err["error"]
 
-    # 4. Profitable craft scanner (`poe2 craft profit --budget low --offline-prices --json`)
     prof_res = runner.invoke(
         app,
         [
@@ -531,12 +589,30 @@ def test_cli_craft_odds_plan_and_removed_lever_structured_error(
     )
     assert prof_res.exit_code == 0, prof_res.stdout
     prof_data = json.loads(prof_res.stdout)
+    assert prof_data["_payload_mode"] == "slim"
     assert prof_data["total_recipes_evaluated"] >= 2
     assert prof_data["profitable_count"] >= 1
-    assert prof_data["top_overall"][0]["expected_roi_pct"] > 0.0
-    assert len(prof_data["top_overall"][0]["execution_steps"]) >= 3
+    assert prof_data["evaluations"][0]["expected_roi_pct"] > 0.0
 
-    # 5. Mid-craft collateral protection (`--protect-existing`) on half-finished Rare
+    prof_full_res = runner.invoke(
+        app,
+        [
+            "craft",
+            "profit",
+            "--budget",
+            "low",
+            "--offline-prices",
+            "--sims",
+            "250",
+            "--full",
+            "--json",
+        ],
+    )
+    assert prof_full_res.exit_code == 0, prof_full_res.stdout
+    prof_full = json.loads(prof_full_res.stdout)
+    assert prof_full["top_overall"][0]["expected_roi_pct"] > 0.0
+    assert len(prof_full["top_overall"][0]["execution_steps"]) >= 3
+
     half_finished = (
         "Item Class: Body Armours\nRarity: Rare\nVortex Mantle\nHexer's Robe\n--------\n"
         "Item Level: 82\n--------\n"
@@ -747,7 +823,6 @@ def test_cli_meta_and_arbitrage_commands_mocked(
     )
     assert arb_human.exit_code == 0, arb_human.stdout
 
-    # Capital ceiling + compounding ladder mode (`--ladder-start-exalted`, `--gold-budget`)
     cap_res = runner.invoke(
         app,
         [
@@ -816,7 +891,6 @@ def test_cross_process_cli_pob_slot_persistence(isolated_cli_env: dict[str, str]
         )
         return json.loads(proc.stdout)
 
-    # Process 1: Create Lv85 Stormweaver with PoB-warrior config inflation & equip wand
     created = _run_poe2(
         "pob",
         "slots",
@@ -842,7 +916,6 @@ def test_cross_process_cli_pob_slot_persistence(isolated_cli_env: dict[str, str]
     assert created["slot"] == "main"
     assert float(created["full_dps"]) > 100.0  # type: ignore[arg-type]
 
-    # Process 2: Export share code in a brand-new OS process, then load into 'ref' slot
     exported = _run_poe2("pob", "export", "--slot", "main", "--format", "code")
     share_code = str(exported["exported"])
     assert share_code.startswith("eN")
@@ -851,7 +924,6 @@ def test_cross_process_cli_pob_slot_persistence(isolated_cli_env: dict[str, str]
     assert loaded_ref["slot"] == "ref"
     assert float(loaded_ref["full_dps"]) == pytest.approx(float(created["full_dps"]), rel=1e-3)  # type: ignore[arg-type]
 
-    # Process 3: Separate OS process runs dewatering audit & candidate item evaluation on 'main'
     audit = _run_poe2("pob", "audit", "--slot", "main")
     assert float(audit["dps_inflation_pct"]) > 50.0  # type: ignore[arg-type]
     assert len(audit["stripped_flags"]) >= 2  # type: ignore[arg-type]
@@ -871,7 +943,6 @@ def test_cross_process_cli_pob_slot_persistence(isolated_cli_env: dict[str, str]
     assert float(diff["full_dps_delta"]) > 0.0  # type: ignore[arg-type]
     assert float(diff["dps_per_exalted"]) > 0.0  # type: ignore[arg-type]
 
-    # Process 4: Equip wand into 'main', then compare 'ref' vs 'main', run hc-audit, & wiki regex
     _run_poe2(
         "pob",
         "equip",
@@ -894,11 +965,11 @@ def test_cross_process_cli_pob_slot_persistence(isolated_cli_env: dict[str, str]
     assert "physical" in hc_audit["max_hits"]  # type: ignore[operator]
     assert isinstance(hc_audit["rip_risks"], list)
 
-    ws_rx = _run_poe2("wiki", "regex", "--slot", "main")
+    ws_rx = _run_poe2("wiki", "regex", "--slot", "main", "--max-chars", "50")
     assert ws_rx["slot"] == "main"
     assert "archmage_mom" in ws_rx["detected_archetypes"]  # type: ignore[operator]
     assert int(ws_rx["brick_regex"]["char_length"]) <= 50  # type: ignore[index]
-    assert int(ws_rx["safe_runnable_regex"]["char_length"]) <= 50  # type: ignore[index]
+    assert int(ws_rx["char_length"]) <= 50
 
 
 def test_cli_ninja_and_filter_commands_and_structured_errors(
@@ -920,8 +991,8 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
                 json={
                     "leagueBuilds": [
                         {
-                            "leagueName": "Forbidden Rites",
-                            "leagueUrl": "forbiddenrites",
+                            "leagueName": "Conquerors of Wraeclast",
+                            "leagueUrl": "conquerorsofwraeclast",
                             "total": 124092,
                             "hardcore": False,
                             "statistics": [
@@ -930,8 +1001,8 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
                             ],
                         },
                         {
-                            "leagueName": "HC Forbidden Rites",
-                            "leagueUrl": "forbiddenriteshc",
+                            "leagueName": "HC Conquerors of Wraeclast",
+                            "leagueUrl": "conquerorsofwraeclasthc",
                             "total": 6396,
                             "hardcore": True,
                             "statistics": [],
@@ -940,17 +1011,17 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
                 },
             )
         if path.endswith("/snapshot-versions"):
-            lg = request.url.params.get("league", "forbiddenrites")
+            lg = request.url.params.get("league", "conquerorsofwraeclast")
             return httpx.Response(
                 200,
                 json=[
                     {
                         "url": lg,
-                        "name": "Forbidden Rites",
+                        "name": "Conquerors of Wraeclast",
                         "version": "cd" * 32,
-                        "snapshotName": "forbidden-rites",
+                        "snapshotName": "conquerors-of-wraeclast",
                         "overviewType": 0,
-                        "passiveTree": "PassiveTree-0.5",
+                        "passiveTree": "PassiveTree-1.0",
                         "timeMachineLabels": ["day-3", "week-3"],
                     }
                 ],
@@ -962,6 +1033,7 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
     n_http = Poe2HttpClient(sync_transport=httpx.MockTransport(ninja_mock_handler))
     n_svc = NinjaBuildsService(
         http_client=n_http,
+        corpus_path=Path(__file__).parent / "fixtures" / "sample_builds.json.gz",
         build_service=mcp_mod.get_build_service(),
         cache_dir=tmp_path / "ninja_http_mock",
         min_uncached_char_interval_seconds=0.0,
@@ -970,7 +1042,6 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
 
     runner = CliRunner()
 
-    # 1. poe2 ninja snapshots (--json & human)
     snap_res = runner.invoke(app, ["ninja", "snapshots", "--json"])
     assert snap_res.exit_code == 0, snap_res.stdout
     snap_data = json.loads(snap_res.stdout)
@@ -979,10 +1050,19 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
     assert "week-3" in snap_data["primary"]["time_machine_labels"]
     assert runner.invoke(app, ["ninja", "snapshots"]).exit_code == 0
 
-    # 2. poe2 ninja search (--json, human, and PoE1 trap structured LookupError)
     srch_res = runner.invoke(
         app,
-        ["ninja", "search", "--ascendancy", "Martial Artist", "--limit", "5", "--json"],
+        [
+            "ninja",
+            "search",
+            "--league",
+            "Forbidden Rites",
+            "--ascendancy",
+            "Gemling Legionnaire",
+            "--limit",
+            "5",
+            "--json",
+        ],
     )
     assert srch_res.exit_code == 0, srch_res.stdout
     srch_data = json.loads(srch_res.stdout)
@@ -991,7 +1071,7 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
     assert srch_data["dps_distribution"]["max"] >= srch_data["dps_distribution"]["median"] > 0
     assert (
         runner.invoke(
-            app, ["ninja", "search", "--ascendancy", "Martial Artist", "--limit", "3"]
+            app, ["ninja", "search", "--ascendancy", "Gemling Legionnaire", "--limit", "3"]
         ).exit_code
         == 0
     )
@@ -1001,6 +1081,8 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
         [
             "ninja",
             "search",
+            "--league",
+            "Forbidden Rites",
             "--unique",
             "Svalinn",
             "--exclude-unique",
@@ -1051,7 +1133,6 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
     assert trap_err["ok"] is False
     assert trap_err["error_type"] == "LookupError"
 
-    # 3. poe2 ninja character structured LookupError (missing char) & ValueError (/api/protected/)
     miss_char = runner.invoke(
         app,
         ["ninja", "character", "nobody-0000", "--name", "GhostChar999", "--json"],
@@ -1071,7 +1152,6 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
     assert prot_err["error_type"] == "ValueError"
     assert "protected" in prot_err["error"].lower()
 
-    # 4. poe2 filter presets, generate, restyle, install (--install-dir tmp), and validate
     presets_res = runner.invoke(app, ["filter", "presets", "--json"])
     assert presets_res.exit_code == 0, presets_res.stdout
     presets_data = json.loads(presets_res.stdout)
@@ -1126,7 +1206,6 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
     assert (install_target / "cyber_strict.filter").is_file()
     assert (install_target / "poe2brain_cyber_synth" / "s_plus.wav").is_file()
 
-    # NeverSink 0.10.4a stale BaseType + HasExplicitMod spacing auto-healing
     stale_ns = tmp_path / "stale_neversink.filter"
     stale_ns.write_text(
         "\n".join(
@@ -1155,6 +1234,7 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
             "filter",
             "restyle",
             str(stale_ns),
+            "--no-base-only",
             "--theme",
             "darkmode_obsidian",
             "--sound-style",
@@ -1175,7 +1255,27 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
     assert "Fragments of the Past" in restyle_data["healed_basetypes"]
     assert restyle_data["injected_override_blocks"] >= 1
 
-    # Also test `poe2 filter restyle strict` remote NeverSink fetch via Poe2HttpClient.get_text
+    overwrite_denied = runner.invoke(
+        app,
+        ["filter", "restyle", str(healed_out), "--out", str(healed_out), "--json"],
+    )
+    assert overwrite_denied.exit_code == 1
+    assert "overwrite" in json.loads(overwrite_denied.stdout)["error"].lower()
+
+    overwrite_ok = runner.invoke(
+        app,
+        [
+            "filter",
+            "restyle",
+            str(healed_out),
+            "--out",
+            str(healed_out),
+            "--overwrite",
+            "--json",
+        ],
+    )
+    assert overwrite_ok.exit_code == 0, overwrite_ok.stdout
+
     from poe2brain.filters import NeverSinkAdapter
 
     ns_http = Poe2HttpClient(
@@ -1225,7 +1325,6 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
     assert bad_report["valid"] is False
     assert bad_report["error_count"] >= 2
 
-    # 5. Filter Doctor (`poe2 filter heal`) + CVD / Warm-Night / Callout flags
     broken_poe1_filter = (
         'Show\n\tClass == "Body Armour"\n\tBaseType "Expert Hexer\'s Robe" "Orb of Alteration"\n'
         '\tHasExplicitMod >= 2 "Merciless"\n\tSetFontSize 55\n\tContinue\n'
@@ -1289,8 +1388,7 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
         NinjaBuildsService,
     )
 
-    # Pick a real Martial Artist character from the deterministic test fixture
-    sample_fixture = Path(__file__).resolve().parent / "fixtures" / "sample_builds_0.5.5.json.gz"
+    sample_fixture = Path(__file__).resolve().parent / "fixtures" / "sample_builds.json.gz"
     corpus_svc = NinjaBuildsService(corpus_path=sample_fixture)
     _, corpus_rows = corpus_svc._ensure_corpus_loaded()
     sample = next(r for r in corpus_rows if r.get("ascendancy_name") == "Martial Artist")
@@ -1300,15 +1398,15 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
 
     # When running offline, pre-warm HTTP disk cache inside isolated POE2BRAIN_CACHE_DIR
     if os.environ.get("POE2_LIVE_TESTS") != "1":
-        cache_root = Path(isolated_cli_env["POE2BRAIN_CACHE_DIR"])
+        cache_root = Path(isolated_cli_env["POE2BRAIN_CACHE_DIR"]) / "http"
         get_cached_json(
             POENINJA_BUILD_INDEX_URL,
             ttl_seconds=DEFAULT_BUILD_INDEX_TTL_SECONDS,
             fetcher=lambda: {
                 "leagueBuilds": [
                     {
-                        "leagueName": "Forbidden Rites",
-                        "leagueUrl": "forbiddenrites",
+                        "leagueName": "Conquerors of Wraeclast",
+                        "leagueUrl": "conquerorsofwraeclast",
                         "total": 124092,
                         "hardcore": False,
                         "statistics": [],
@@ -1319,10 +1417,10 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
             force_refresh=True,
         )
         for slug in (
-            "forbiddenrites",
-            "forbiddenriteshc",
-            "forbiddenritesssf",
-            "forbiddenriteshcssf",
+            "conquerorsofwraeclast",
+            "conquerorsofwraeclasthc",
+            "conquerorsofwraeclastssf",
+            "conquerorsofwraeclasthcssf",
         ):
             get_cached_json(
                 POENINJA_SNAPSHOT_VERSIONS_URL,
@@ -1331,11 +1429,11 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
                 fetcher=lambda s=slug: [
                     {
                         "url": s,
-                        "name": "Forbidden Rites",
+                        "name": "Conquerors of Wraeclast",
                         "version": "ef" * 32,
-                        "snapshotName": "forbidden-rites",
+                        "snapshotName": "conquerors-of-wraeclast",
                         "overviewType": 0,
-                        "passiveTree": "PassiveTree-0.5",
+                        "passiveTree": "PassiveTree-1.0",
                         "timeMachineLabels": ["week-3"],
                     }
                 ],
@@ -1345,7 +1443,7 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
         get_cached_json(
             POENINJA_CHAR_POB_RAW_URL,
             params={
-                "overview": "forbidden-rites",
+                "overview": "conquerors-of-wraeclast",
                 "type": "exp",
                 "account": acct,
                 "name": char_name,
@@ -1368,7 +1466,6 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
         )
         return json.loads(proc.stdout)
 
-    # Process 1: Import poe.ninja character into persistent PoB2 slot 'ninja_main'
     imported = _run_poe2(
         "ninja",
         "character",
@@ -1383,7 +1480,6 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
     assert imported["pob_slot"] == "ninja_main"
     assert Path(str(imported["snapshot_path"])).is_file()
 
-    # Process 2: Separate OS process compiles build-tailored filter + soundpack from 'ninja_main'
     out_filter = tmp_path / "ninja_bundle" / "martial_artist.filter"
     out_html = tmp_path / "ninja_bundle" / "martial_artist.html"
     compiled = _run_poe2(
@@ -1410,7 +1506,6 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
     assert out_filter.is_file()
     assert out_html.is_file()
 
-    # Process 3: Separate OS process validates the written .filter bundle
     validated = _run_poe2("filter", "validate", str(out_filter))
     assert validated["valid"] is True
     assert validated["error_count"] == 0
@@ -1428,13 +1523,14 @@ async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_
             await session.initialize()
             tools_resp = await session.list_tools()
             names = {t.name for t in tools_resp.tools}
-            assert len(names) == 55
+            assert len(names) == 61
             assert {
                 "poe2_status",
                 "poe2_farming_strategy",
                 "poe2_inspect_ascendancy",
                 "poe2_meta_ladder",
-                "poe2_waystone_regex",
+                "poe2_regex",
+                "poe2_trade_link",
                 "poe2_tablet_plan",
                 "poe2_relic_plan",
                 "poe2_pob_compare",
@@ -1446,8 +1542,12 @@ async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_
                 "poe2_pob_fix_gaps",
                 "poe2_pob_spirit",
                 "poe2_pob_tree",
+                "poe2_pob_ablate",
+                "poe2_pob_undo",
+                "poe2_pob_redo",
                 "poe2_craft_next",
                 "poe2_craft_sweetspot",
+                "poe2_craft_omens",
                 "poe2_triage_dump",
                 "poe2_plan_upgrades",
                 "poe2_scan_craft_profit",
@@ -1463,9 +1563,11 @@ async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_
                 "poe2_filter_heal",
             }.issubset(names)
 
+            from poe2brain.config import POE2_PATCH
+
             st_res = await session.call_tool("poe2_status", {})
             st_json = json.loads(st_res.content[0].text)  # type: ignore[union-attr]
-            assert st_json["patch"] == "0.5.5"
+            assert st_json["patch"] == POE2_PATCH
             assert st_json["gamedata_db_ready"] is True
             assert st_json["pob2_runtime_ready"] is True
 
@@ -1524,20 +1626,45 @@ async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_
             assert fv_json["valid"] is True
             assert fv_json["error_count"] == 0
 
-            # Exercise all 5 new Wave 9 MCP tools + enriched Journey flags over stdio
             wr_res = await session.call_tool(
-                "poe2_waystone_regex",
+                "poe2_regex",
                 {
-                    "archetypes": ["ci", "archmage_mom"],
-                    "min_waystone_drop_pct": 120,
-                    "min_pack_size_pct": 20,
+                    "domain": "item",
+                    "item_class": ["Boots"],
+                    "must_match": ["movement speed >= 30", "t1-t2 chaos resistance"],
+                    "any_match": ["maximum life >= 80", "energy shield"],
                 },
             )
             wr_json = json.loads(wr_res.content[0].text)  # type: ignore[union-attr]
-            assert wr_json["brick_regex"]["char_length"] <= 50
-            assert wr_json["safe_runnable_regex"]["char_length"] <= 50
-            assert wr_json["juicing_regex"]["char_length"] <= 50
-            assert wr_json["tablet_regex"]["char_length"] <= 50
+            assert wr_json["domain"] == "item"
+            assert wr_json["within_client_limit"] is True
+            assert wr_json["char_length"] <= 250
+            assert "hazards" not in wr_json
+
+            wh_res = await session.call_tool(
+                "poe2_regex",
+                {
+                    "domain": "waystone",
+                    "archetypes": ["ci", "archmage_mom"],
+                    "max_chars": 50,
+                },
+            )
+            wh_json = json.loads(wh_res.content[0].text)  # type: ignore[union-attr]
+            assert wh_json["brick_regex"]["char_length"] <= 50
+            assert wh_json["char_length"] <= 50
+
+            tl_res = await session.call_tool(
+                "poe2_trade_link",
+                {
+                    "preset": "triple_flat_ring",
+                    "max_price": "5d",
+                    "live": False,
+                },
+            )
+            tl_json = json.loads(tl_res.content[0].text)  # type: ignore[union-attr]
+            assert tl_json["preset"] == "triple_flat_ring"
+            assert tl_json["category"] == "accessory.ring"
+            assert "?q=" in tl_json["trade_url"]
 
             td_res = await session.call_tool(
                 "poe2_triage_dump",
@@ -1571,7 +1698,7 @@ async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_
             from poe2brain.ninja import NinjaBuildsService
 
             sample_fixture = (
-                Path(__file__).resolve().parent / "fixtures" / "sample_builds_0.5.5.json.gz"
+                Path(__file__).resolve().parent / "fixtures" / "sample_builds.json.gz"
             )
             _, c_rows = NinjaBuildsService(corpus_path=sample_fixture)._ensure_corpus_loaded()
             monk_row = next(r for r in c_rows if r.get("ascendancy_name") == "Martial Artist")
@@ -1606,7 +1733,7 @@ async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_
                     "poe2brain.cli",
                     "pob",
                     "load",
-                    str(REPO_ROOT / "benchmarks/fixtures/amazon_ice_shot_0_5_5.xml"),
+                    str(REPO_ROOT / "benchmarks/fixtures/amazon_ice_shot.xml"),
                     "--slot",
                     "复核",
                     "--json",
@@ -1784,6 +1911,7 @@ def test_direct_cli_pob_exits_without_orphan_luajit(tmp_path: Path) -> None:
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
     )
     payload = json.loads(proc.stdout)
@@ -1794,6 +1922,100 @@ def test_direct_cli_pob_exits_without_orphan_luajit(tmp_path: Path) -> None:
             ["pgrep", "-f", re.escape(str(runtime / "bin" / "luajit"))],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=False,
         )
         assert probe.returncode == 1, probe.stdout or probe.stderr
+
+
+def test_pob_audit_skill_group_and_cn_auto_lang_e2e(
+    isolated_cli_env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del isolated_cli_env
+    from poe2brain.config import GameRealm
+
+    monkeypatch.delenv("POE2BRAIN_LANG", raising=False)
+    svc = mcp_mod.get_build_service()
+    svc.create_character("Sorceress", "Stormweaver", level=85, slot="sg_test")
+    svc.set_gem_links(["Spark 20/20"], set_main=True, slot="sg_test")
+    svc.set_gem_links(["Arc 20/20"], set_main=False, slot="sg_test")
+    mcp_mod.save_pob_slot_snapshot(svc, "sg_test")
+
+    mcp_mod.poe2_init(GameRealm.INTERNATIONAL)
+    audit_arc = mcp_mod.poe2_pob_audit(slot="sg_test", skill_group=2)
+    assert audit_arc["sustainable_pinnacle_stats"]["calculated_skill_group"] == 2
+    assert audit_arc["sustainable_pinnacle_stats"]["main_skill"] == "Arc"
+    assert all(
+        n["code"] not in ("game_realm_unset", "patch_outdated")
+        for n in (audit_arc.get("_runtime_notices") or ())
+    )
+
+    still_spark = mcp_mod.poe2_pob_stats(slot="sg_test")
+    assert still_spark["main_skill"] == "Spark"
+    assert "names_zh" not in still_spark
+
+    runner = CliRunner()
+    cli_arc = runner.invoke(
+        app, ["pob", "audit", "--slot", "sg_test", "--skill-group", "2", "--json"]
+    )
+    assert cli_arc.exit_code == 0, cli_arc.output
+    cli_arc_json = json.loads(cli_arc.stdout)
+    assert cli_arc_json["sustainable_pinnacle_stats"]["calculated_skill_group"] == 2
+    assert cli_arc_json["sustainable_pinnacle_stats"]["main_skill"] == "Arc"
+
+    mcp_mod.poe2_init(GameRealm.CN)
+    svc = mcp_mod.get_build_service()
+    svc.create_character("Sorceress", "Stormweaver", level=85, slot="cn_lang")
+    svc.set_gem_links(["Spark 20/20"], set_main=True, slot="cn_lang")
+    mcp_mod.save_pob_slot_snapshot(svc, "cn_lang")
+
+    cn_stats = mcp_mod.poe2_pob_stats(slot="cn_lang")
+    assert cn_stats["names_zh"]["skill"]["Spark"] == "电球"
+    assert cn_stats["names_zh"]["ascendancy"]["Stormweaver"] == "风暴编织者"
+    assert all(
+        n["code"] not in ("game_realm_unset", "patch_outdated")
+        for n in (cn_stats.get("_runtime_notices") or ())
+    )
+
+
+def test_cli_translate_entity_and_srt(tmp_path: Path) -> None:
+    import json
+
+    from typer.testing import CliRunner
+
+    from poe2brain.cli import app
+
+    runner = CliRunner()
+    res = runner.invoke(app, ["translate", "鹰隼雕像", "--to", "en,zh-TW", "--json"])
+    assert res.exit_code == 0, res.output
+    data = json.loads(res.stdout)
+    assert data["mode"] == "entity"
+    assert data["translations"]["en"] == "Hawk Idol"
+    assert data["translations"]["zh-TW"]
+
+    srt = tmp_path / "sample.srt"
+    srt.write_text(
+        "1\n00:00:01,000 --> 00:00:03,000\n流放之路2用神圣石买鹰隼雕像\n",
+        encoding="utf-8",
+    )
+    out_srt = tmp_path / "out.srt"
+    res2 = runner.invoke(
+        app,
+        [
+            "translate",
+            "--file",
+            str(srt),
+            "--from",
+            "zh-CN",
+            "--to",
+            "zh-TW",
+            "--output",
+            str(out_srt),
+            "--json",
+        ],
+    )
+    assert res2.exit_code == 0, res2.output
+    written = out_srt.read_text(encoding="utf-8")
+    assert "00:00:01,000 --> 00:00:03,000" in written
+    assert "流亡黯道" in written or "神聖石" in written

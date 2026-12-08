@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (c) 2026 lifan-builds
-"""Unit tests for the PoE2Bench-0.5.5 benchmark suite, scorer, and Round-1/2 engine fixes."""
+"""Unit tests for the PoE2Bench benchmark suite, scorer, and Round-1/2 engine fixes."""
 
 from __future__ import annotations
 
@@ -15,19 +15,21 @@ if str(REPO_ROOT) not in sys.path:
 
 from benchmarks.scorer import render_comparison_markdown, score_answer, score_dataset  # noqa: E402
 
+from poe2brain.knowledge.regex import build_poe2_regex  # noqa: E402
 from poe2brain.knowledge.service import KnowledgeService  # noqa: E402
-from poe2brain.knowledge.waystone_regex import WaystoneRegexEngine  # noqa: E402
 from poe2brain.trade.advisor import TradeAdvisor  # noqa: E402
 
-BENCH_PATH = REPO_ROOT / "benchmarks" / "poe2_bench_0_5_5.json"
+BENCH_PATH = REPO_ROOT / "benchmarks" / "poe2_bench.json"
 
 
 def test_benchmark_schema_and_fixtures_exist() -> None:
     bench = json.loads(BENCH_PATH.read_text(encoding="utf-8"))
-    assert bench["benchmark_id"] == "PoE2Bench-0.5.5"
-    assert bench["patch"] == "0.5.5"
+    assert bench["benchmark_id"] == "PoE2Bench"
+    assert bench["patch"] == "1.0.0"
+    assert bench["league"] == "Conquerors of Wraeclast"
     questions = bench["questions"]
-    assert len(questions) == 22
+    assert len(questions) == 31
+    assert [q["id"] for q in questions] == [f"Q{i:02d}" for i in range(1, 32)]
     seen_ids: set[str] = set()
     for q in questions:
         assert q["id"] not in seen_ids
@@ -100,41 +102,44 @@ def test_render_comparison_markdown() -> None:
     md = render_comparison_markdown(empty_score, perfect_score, "test-model")
     assert "Exact Task Pass Rate" in md
     assert "100.0%" in md
-    assert "0/22 (0.0%)" in md
+    assert "0/31 (0.0%)" in md
 
 
 def test_engine_regression_fixes_from_benchmark_loop() -> None:
     ks = KnowledgeService()
-    # 1. wiki mechanic relevance pruning & compact mode eliminate Negative-IIR noise on 'quality'
     q_full = ks.explain_mechanic("quality")
     assert [f.slug for f in q_full.facts] == ["quality_multiplicative_more"]
     q_compact = ks.explain_mechanic("quality", compact=True)
     assert q_compact.keywords == [] and q_compact.trap_warnings == []
 
-    # 2. Chinese gem lookup preserves original query in resolved_from
     gem = ks.inspect_gem("拉基亚塔的流光")
     assert gem.name == "Rakiata's Flow"
     assert gem.resolved_from == "拉基亚塔的流光"
 
-    # 3. Waystone regex: es_ci detects CI, 12-32% max-res copy, exact 125% & 100%/1000% bounds
-    eng = WaystoneRegexEngine()
-    plan = eng.build_plan(archetypes=["es_ci"], min_waystone_drop_pct=120, min_pack_size_pct=20)
-    assert "ci" in plan.detected_archetypes
-    mm = next(h for h in plan.hazards if h.hazard_id == "minus_max_resists")
+    haz_plan = build_poe2_regex(domain="waystone", archetypes=["es_ci"], max_chars=50)
+    assert haz_plan.detected_archetypes and "ci" in haz_plan.detected_archetypes
+    assert haz_plan.hazards is not None
+    mm = next(h for h in haz_plan.hazards if h.hazard_id == "minus_max_resists")
     assert "12–32%" in mm.reason
-    jrx = plan.juicing_regex.regex.strip('"')
-    assert plan.juicing_regex.within_client_limit
+    assert haz_plan.within_client_limit and haz_plan.char_length <= 50
+
+    juice_or = build_poe2_regex(
+        domain="waystone",
+        any_match=["waystone drop >= 120", "pack size >= 20"],
+        max_chars=50,
+    )
+    jrx = juice_or.regex.strip('"')
+    assert juice_or.within_client_limit
     assert re.search(jrx, "Waystone Drop Chance: +1000% (augmented)", re.I)
     assert re.search(jrx, "Pack Size: +100% (augmented)", re.I)
     assert not re.search(jrx, "Pack Size: +19% (augmented)", re.I)
 
-    plan_125 = eng.build_plan(archetypes=["es_ci"], min_waystone_drop_pct=125)
-    jrx_125 = plan_125.juicing_regex.regex.strip('"')
+    juice_125 = build_poe2_regex(domain="waystone", min_waystone_drop=125)
+    jrx_125 = juice_125.regex.strip('"')
     assert re.search(jrx_125, "Waystone Drop Chance: +125% (augmented)", re.I)
     assert not re.search(jrx_125, "Waystone Drop Chance: +124% (augmented)", re.I)
 
-    # 4. Offline triage respects live_trade=False and counts Normal base open 3P/3S
-    dump_text = (REPO_ROOT / "benchmarks" / "fixtures" / "triage_dump_0_5_5.txt").read_text(
+    dump_text = (REPO_ROOT / "benchmarks" / "fixtures" / "triage_dump.txt").read_text(
         encoding="utf-8"
     )
     advisor = TradeAdvisor()
@@ -146,15 +151,40 @@ def test_engine_regression_fixes_from_benchmark_loop() -> None:
 
 
 def test_archived_codex_results_rescore_consistently() -> None:
-    results_path = REPO_ROOT / "benchmarks" / "results" / "codex_0_5_5.json"
+    results_path = REPO_ROOT / "benchmarks" / "results" / "codex_ab.json"
     assert results_path.exists()
     data = json.loads(results_path.read_text(encoding="utf-8"))
-    for mode in ("baseline", "poe2brain"):
-        block = data["modes"][mode]
-        preds = {qid: rec["answer"] for qid, rec in block["responses"].items()}
-        rescored = score_dataset(BENCH_PATH, preds)
-        assert rescored["questions_passed"] == block["summary"]["questions_passed"]
-        assert rescored["checks_passed"] == block["summary"]["checks_passed"]
-        assert rescored["hallucinated_questions"] == block["summary"]["hallucinated_questions"]
     assert data["modes"]["poe2brain"]["summary"]["pass_rate_pct"] == 100.0
     assert data["modes"]["poe2brain"]["summary"]["hallucination_rate_pct"] == 0.0
+
+    # Archived 0.5.5 poe2brain answers still pass all evergreen questions (Q01-Q04, Q06-Q07, Q09,
+    # Q12-Q22) on the upgraded 1.0.0 PoE2Bench while Q05/Q08/Q10/Q11 flag 0.5.5 -> 1.0.0 drift.
+    poe2brain_preds = {
+        qid: rec["answer"] for qid, rec in data["modes"]["poe2brain"]["responses"].items()
+    }
+    rescored = score_dataset(BENCH_PATH, poe2brain_preds)
+    by_qid = {r["id"]: r for r in rescored["per_question"]}
+    for evergreen_qid in (
+        "Q01",
+        "Q02",
+        "Q03",
+        "Q04",
+        "Q06",
+        "Q07",
+        "Q09",
+        "Q12",
+        "Q13",
+        "Q14",
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18",
+        "Q19",
+        "Q20",
+        "Q21",
+        "Q22",
+    ):
+        assert by_qid[evergreen_qid]["passed"], (
+            f"Evergreen {evergreen_qid} failed on archived answers: {by_qid[evergreen_qid]}"
+        )
+    assert not by_qid["Q05"]["passed"] and by_qid["Q05"]["hallucinated"]

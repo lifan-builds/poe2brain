@@ -5,10 +5,15 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from poe2brain.config import DEFAULT_LEAGUE
 from poe2brain.knowledge.db import GamedataDB, GamedataHealth
+from poe2brain.knowledge.inspectors import (
+    AnointLookupResult as AnointLookupResult,
+)
 from poe2brain.knowledge.inspectors import (
     AugmentSummary as AugmentSummary,
 )
@@ -16,7 +21,25 @@ from poe2brain.knowledge.inspectors import (
     BaseItemInspection as BaseItemInspection,
 )
 from poe2brain.knowledge.inspectors import (
+    BossCatalogReport as BossCatalogReport,
+)
+from poe2brain.knowledge.inspectors import (
+    CatalystCatalogReport as CatalystCatalogReport,
+)
+from poe2brain.knowledge.inspectors import (
+    CompanionSearchReport as CompanionSearchReport,
+)
+from poe2brain.knowledge.inspectors import (
+    CompanionSummary as CompanionSummary,
+)
+from poe2brain.knowledge.inspectors import (
     GemInspection as GemInspection,
+)
+from poe2brain.knowledge.inspectors import (
+    MilestoneReport as MilestoneReport,
+)
+from poe2brain.knowledge.inspectors import (
+    QuestChecklistReport as QuestChecklistReport,
 )
 from poe2brain.knowledge.inspectors import (
     RuneforgeRecipeSummary as RuneforgeRecipeSummary,
@@ -28,7 +51,7 @@ from poe2brain.knowledge.inspectors import (
     UniqueInspection as UniqueInspection,
 )
 from poe2brain.knowledge.inspectors import (
-    infer_slug_from_name as _infer_slug_from_name_fn,
+    inspect_anoint as _inspect_anoint_fn,
 )
 from poe2brain.knowledge.inspectors import (
     inspect_ascendancy as _inspect_ascendancy_fn,
@@ -40,7 +63,22 @@ from poe2brain.knowledge.inspectors import (
     inspect_base_item as _inspect_base_item_fn,
 )
 from poe2brain.knowledge.inspectors import (
+    inspect_boss as _inspect_boss_fn,
+)
+from poe2brain.knowledge.inspectors import (
+    inspect_catalysts as _inspect_catalysts_fn,
+)
+from poe2brain.knowledge.inspectors import (
+    inspect_companion as _inspect_companion_fn,
+)
+from poe2brain.knowledge.inspectors import (
     inspect_gem as _inspect_gem_fn,
+)
+from poe2brain.knowledge.inspectors import (
+    inspect_milestones as _inspect_milestones_fn,
+)
+from poe2brain.knowledge.inspectors import (
+    inspect_quests as _inspect_quests_fn,
 )
 from poe2brain.knowledge.inspectors import (
     inspect_unique as _inspect_unique_fn,
@@ -49,22 +87,10 @@ from poe2brain.knowledge.inspectors import (
     merge_gem_rows as _merge_gem_rows_fn,
 )
 from poe2brain.knowledge.inspectors import (
-    row_to_augment as _row_to_augment_fn,
-)
-from poe2brain.knowledge.inspectors import (
-    row_to_base_inspection as _row_to_base_inspection_fn,
-)
-from poe2brain.knowledge.inspectors import (
     row_to_runeforge as _row_to_runeforge_fn,
 )
 from poe2brain.knowledge.inspectors import (
     search_runeforge as _search_runeforge_fn,
-)
-from poe2brain.knowledge.inspectors import (
-    top_affixes_for_slug as _top_affixes_for_slug_fn,
-)
-from poe2brain.knowledge.inspectors import (
-    top_live_bases_for_slug as _top_live_bases_for_slug_fn,
 )
 from poe2brain.knowledge.mechanics import (
     BASE_NOUN_SLUG_HINTS as BASE_NOUN_SLUG_HINTS,
@@ -115,6 +141,12 @@ from poe2brain.knowledge.mechanics import (
     MechanicExplanation as MechanicExplanation,
 )
 from poe2brain.knowledge.mechanics import (
+    MechanicVerificationItem as MechanicVerificationItem,
+)
+from poe2brain.knowledge.mechanics import (
+    MechanicVerificationReport as MechanicVerificationReport,
+)
+from poe2brain.knowledge.mechanics import (
     _clean_unique_lines as _clean_unique_lines,
 )
 from poe2brain.knowledge.mechanics import (
@@ -135,6 +167,9 @@ from poe2brain.knowledge.mechanics import (
 from poe2brain.knowledge.mechanics import (
     touches_mechanics as _touches_mechanics_fn,
 )
+from poe2brain.knowledge.mechanics import (
+    verify_mechanics as _verify_mechanics_fn,
+)
 from poe2brain.knowledge.meta import (
     ASCENDANCY_SHORTHAND_ALIASES,
     AscendancyInspection,
@@ -147,7 +182,7 @@ from poe2brain.models.knowledge import KnowledgeRecord
 
 
 class KnowledgeService:
-    """PoE2 Patch 0.5.5 anti-hallucination game knowledge engine."""
+    """PoE2 anti-hallucination game knowledge engine."""
 
     def __init__(
         self,
@@ -292,7 +327,6 @@ class KnowledgeService:
                         pts,
                     )
 
-        # Direct CJK trigram FTS5 + entity_names lookup when raw query contains CJK
         if re.search(r"[\u3400-\u9fff]", query):
             cjk_q = query.strip()
             if len(cjk_q) >= 3:
@@ -424,7 +458,6 @@ class KnowledgeService:
                     base_pts = existing[0] if existing else 8.0
                     _record_hit(dtype, str(r["id"]), t_str, str(r["category"]), base_pts + bonus)
 
-        # Include runeforge_recipes (882 Verisium Anvil & Kalguuran Remnant recipes)
         if doc_type_filter in (None, "runeforge_recipe"):
             rf_noise = {"alloy", "remnant", "recipe"}
             rf_terms = [
@@ -503,7 +536,6 @@ class KnowledgeService:
                 if len(seen_stat) >= 4:
                     break
 
-        # Include PoE2 0.5.5 8 Classes & 23 Ascendancies (+ notable names) from MetaService
         if doc_type_filter in (None, "ascendancy", "class"):
             meta_svc = self._get_meta_service()
             if meta_svc is not None:
@@ -652,7 +684,7 @@ class KnowledgeService:
                 return None
             formula = f" | Formula: {row['formula_expr']}" if row["formula_expr"] else ""
             summary = _truncate_text(
-                f"LIVE 0.5.5: {row['poe2_live_rule']}{formula} | "
+                f"LIVE PoE2: {row['poe2_live_rule']}{formula} | "
                 f"AVOID TRAP: {row['poe1_or_stale_trap']}",
                 380,
             )
@@ -701,7 +733,15 @@ class KnowledgeService:
                 if merged.gem_kind == "support"
                 else merged.gem_kind
             )
-            tier_note = f", Tier {merged.support_tier}" if merged.support_tier else ""
+            tier_note = (
+                f", Tier {merged.support_tier}"
+                if merged.support_tier
+                else (
+                    f", Uncut Tier {merged.uncut_gem_tier}"
+                    if merged.uncut_gem_tier
+                    else ""
+                )
+            )
             tags_str = ", ".join(merged.tags[:6])
             return KnowledgeRecord(
                 id=merged.id,
@@ -713,6 +753,8 @@ class KnowledgeService:
                 metadata={
                     "gem_kind": merged.gem_kind,
                     "support_tier": merged.support_tier,
+                    "uncut_gem_tier": merged.uncut_gem_tier,
+                    "required_level": merged.required_level,
                     "max_copies_per_char": merged.max_copies_per_char,
                 },
             )
@@ -805,7 +847,7 @@ class KnowledgeService:
             if row is None:
                 return None
             active = bool(row["is_active_drop_in_patch"])
-            badge = "ACTIVE 0.5.5" if active else "REMOVED/LEGACY IN 0.5.5"
+            badge = "ACTIVE" if active else "REMOVED/LEGACY"
             floor_str = (
                 f", min_mod_lvl={row['min_mod_level_floor']}"
                 if row["min_mod_level_floor"] is not None
@@ -960,7 +1002,7 @@ class KnowledgeService:
                 summary=summary,
                 category=detail.class_name,
                 score=score,
-                source_ref="PoB2 TreeData/0_5",
+                source_ref=f"PoB2 TreeData/{meta_svc.tree_version}",
                 metadata={
                     "class_name": detail.class_name,
                     "notable_count": detail.notable_count,
@@ -977,7 +1019,7 @@ class KnowledgeService:
             cls_obj = meta_svc._classes_by_name[doc_id]
             asc_names = [a.name for a in cls_obj.ascendancies]
             summary = (
-                f"Playable PoE2 0.5.5 Class "
+                f"Playable PoE2 Class "
                 f"(Str {cls_obj.base_str} / Dex {cls_obj.base_dex} / Int {cls_obj.base_int}) — "
                 f"{cls_obj.ascendancy_count} Ascendancies: {', '.join(asc_names)}"
             )
@@ -988,7 +1030,7 @@ class KnowledgeService:
                 summary=_truncate_text(summary, 280),
                 category="class",
                 score=score,
-                source_ref="PoB2 TreeData/0_5",
+                source_ref=f"PoB2 TreeData/{meta_svc.tree_version}",
                 metadata={
                     "class_id": cls_obj.class_id,
                     "ascendancies": asc_names,
@@ -1002,6 +1044,35 @@ class KnowledgeService:
     ) -> MechanicExplanation:
         return _explain_mechanic_fn(self.db, topic, limit=limit, compact=compact)
 
+    def verify_mechanics(
+        self,
+        topic: str | None = None,
+        *,
+        limit: int = 0,
+        pob2_dir: Path | None = None,
+    ) -> MechanicVerificationReport:
+        return _verify_mechanics_fn(self.db, topic=topic, limit=limit, pob2_dir=pob2_dir)
+
+    def inspect_companion(
+        self,
+        query: str | None = None,
+        *,
+        tameable: bool = False,
+        category: str | None = None,
+        max_spirit: int | None = None,
+        max_spirit_pct: float | None = None,
+        limit: int = 15,
+    ) -> CompanionSearchReport:
+        return _inspect_companion_fn(
+            self.db,
+            query,
+            tameable=tameable,
+            category=category,
+            max_spirit=max_spirit,
+            max_spirit_pct=max_spirit_pct,
+            limit=limit,
+        )
+
     def _merge_gem_rows(
         self,
         rows: list[sqlite3.Row],
@@ -1010,39 +1081,14 @@ class KnowledgeService:
     ) -> GemInspection:
         return _merge_gem_rows_fn(self.db, rows, resolved_from=resolved_from)
 
-    def inspect_gem(self, name_or_id: str) -> GemInspection:
-        return _inspect_gem_fn(self.db, name_or_id)
-
-    def _top_affixes_for_slug(
+    def inspect_gem(
         self,
-        slug: str | None,
-        ilvl: int,
-        side: str,
-        limit: int = 10,
-    ) -> list[TopAffixSummary]:
-        return _top_affixes_for_slug_fn(self.db, slug, ilvl, side, limit=limit)
-
-    def _top_live_bases_for_slug(self, slug: str, limit: int = 6) -> list[str]:
-        return _top_live_bases_for_slug_fn(self.db, slug, limit=limit)
-
-    def _infer_slug_from_name(self, name: str) -> tuple[str, str | None]:
-        return _infer_slug_from_name_fn(name)
-
-    def _row_to_base_inspection(
-        self,
-        row: sqlite3.Row,
+        name_or_id: str,
         *,
-        ilvl: int,
-        matching_bases: list[str] | None = None,
-        warning: str | None = None,
-    ) -> BaseItemInspection:
-        return _row_to_base_inspection_fn(
-            self.db,
-            row,
-            ilvl=ilvl,
-            matching_bases=matching_bases,
-            warning=warning,
-        )
+        levels: Sequence[int] | None = None,
+        quality: int = 20,
+    ) -> GemInspection:
+        return _inspect_gem_fn(self.db, name_or_id, levels=levels, quality=quality)
 
     def inspect_base_item(self, name_or_slug: str, ilvl: int = 82) -> BaseItemInspection:
         return _inspect_base_item_fn(self.db, name_or_slug, ilvl=ilvl)
@@ -1050,8 +1096,43 @@ class KnowledgeService:
     def inspect_unique(self, name: str) -> UniqueInspection:
         return _inspect_unique_fn(self.db, name)
 
-    def _row_to_augment(self, row: sqlite3.Row) -> AugmentSummary:
-        return _row_to_augment_fn(row)
+    def inspect_boss(self, name: str | None = None) -> BossCatalogReport:
+        return _inspect_boss_fn(self.db, name)
+
+    def inspect_anoint(
+        self,
+        query: str | None = None,
+        *,
+        emotions: str | Sequence[str] | None = None,
+        offline_prices: bool = False,
+        league: str = DEFAULT_LEAGUE,
+    ) -> AnointLookupResult:
+        return _inspect_anoint_fn(
+            self.db,
+            query,
+            emotions=emotions,
+            offline_prices=offline_prices,
+            league=league,
+        )
+
+    def inspect_catalysts(
+        self,
+        query: str | None = None,
+        *,
+        target: str = "all",
+    ) -> CatalystCatalogReport:
+        return _inspect_catalysts_fn(self.db, query, target=target)
+
+    def inspect_quests(
+        self,
+        *,
+        act: int | None = None,
+        kind: str = "all",
+    ) -> QuestChecklistReport:
+        return _inspect_quests_fn(self.db, act=act, kind=kind)
+
+    def inspect_milestones(self, *, stage: str = "all") -> MilestoneReport:
+        return _inspect_milestones_fn(stage=stage)
 
     def inspect_augment(self, query: str, limit: int = 8) -> list[AugmentSummary]:
         return _inspect_augment_fn(self.db, query, limit=limit)

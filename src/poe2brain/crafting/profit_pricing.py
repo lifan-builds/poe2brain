@@ -9,8 +9,8 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, Literal
 
-from poe2brain.config import DEFAULT_LEAGUE
-from poe2brain.crafting.planner import PriceBook, get_reference_crafting_prices
+from poe2brain.config import DEFAULT_LEAGUE, get_cache_dir
+from poe2brain.crafting.planner import PriceBook
 from poe2brain.crafting.pool import ModPoolEngine
 from poe2brain.crafting.pool_catalog import _norm_key
 from poe2brain.crafting.profit_specs import (
@@ -23,16 +23,18 @@ from poe2brain.crafting.profit_specs import (
 )
 from poe2brain.http import get_cached_json
 from poe2brain.trade.economy import EconomyService
+from poe2brain.trade.economy_sources import (
+    MIN_TRUSTED_EXCHANGE_VOLUME_DIV as MIN_TRUSTED_EXCHANGE_VOLUME_DIV,
+)
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import resolve_slot_or_category
+from poe2brain.trade.price_snapshot import load_offline_price_snapshot, price_meta
 from poe2brain.trade.stat_matcher import (
     MatchedStat,
     cap_unauth_stat_groups,
     resolve_natural_stat,
 )
 from poe2brain.trade.trade2_client import DetailedPriceCheckResult, Trade2Client
-
-MIN_TRUSTED_EXCHANGE_VOLUME_DIV: float = 0.08
 
 _TIER_ORDER_CHAINS: tuple[tuple[str, ...], ...] = (
     (
@@ -64,116 +66,34 @@ def build_sanitized_crafting_prices(
     league: str = DEFAULT_LEAGUE,
     *,
     raw_overrides: Mapping[str, float] | None = None,
-) -> tuple[dict[str, float], float, float, str, list[str]]:
-    """Build a liquidity-sanitized `{currency_key: exalted_price}` map.
+) -> tuple[dict[str, float], float, float, dict[str, Any], list[str]]:
+    """Crafting prices + Divine/Chaos rates + price provenance + sanitizer notes.
 
-    Filters out sub-0.08 Div single-unit dust/RMT price distortions on `poe.ninja` /
-    `poe2scout` (e.g. 0.09 Ex Boss Omens or 448 Ex Lesser Essences) while never pricing
-    missing/unavailable items at 0.0.
+    Live sanitized market prices when `economy` is given, else the pinned or last cached
+    market snapshot; `raw_overrides` win per item.
     """
-    anomalies: list[str] = []
-    ref_prices = get_reference_crafting_prices()
-    prices: dict[str, float] = {k: float(v) for k, v in ref_prices.items() if v > 0}
-    div_ex = prices.get("Divine Orb", 1.0)
-    chaos_ex = prices.get("Chaos Orb", 1.0)
-    source_label = "fallback_reference_0.5.5"
-
-    vol_by_norm: dict[str, float | None] = {}
-
-    if economy is not None:
-        rates = economy.get_reference_rates(league)
-        if rates.divine_exalted > 0:
-            div_ex = float(rates.divine_exalted)
-        if rates.chaos_exalted > 0:
-            chaos_ex = float(rates.chaos_exalted)
-        bulk = economy.get_bulk_crafting_prices(league)
-        source_label = f"live_economy:{league}"
-
-        for slug, quote in bulk.items():
-            if quote is None or quote.exalted <= 0:
-                continue
-            live_ex = float(quote.exalted)
-            vol = quote.volume_primary
-            norm_name = _norm_key(quote.name)
-            vol_by_norm[norm_name] = vol
-
-            ref_ex = ref_prices.get(quote.name)
-            is_illiquid = vol is None or vol < MIN_TRUSTED_EXCHANGE_VOLUME_DIV
-
-            # Guard 1: Illiquid dust lowballs (<25% of ref baseline or <5 Ex on Alloys/Perfects)
-            if is_illiquid and ref_ex is not None and live_ex < 0.25 * ref_ex:
-                anomalies.append(
-                    f"Floored illiquid lowball {quote.name}: {live_ex:.2f} Ex "
-                    f"(vol={vol} Div) -> {ref_ex:.2f} Ex"
-                )
-                live_ex = ref_ex
-            elif (
-                is_illiquid
-                and ref_ex is None
-                and live_ex < 5.0
-                and ("Alloy" in quote.name or quote.name.startswith("Perfect Essence"))
-            ):
-                cat_floor = 25.0 if "Alloy" in quote.name else 15.0
-                anomalies.append(
-                    f"Floored illiquid category lowball {quote.name}: {live_ex:.2f} Ex "
-                    f"(vol={vol} Div) -> {cat_floor:.2f} Ex"
-                )
-                live_ex = cat_floor
-            # Guard 2: Illiquid RMT spikes on basic/lesser currencies (>8x reference on thin volume)
-            elif is_illiquid and ref_ex is not None and live_ex > 8.0 * ref_ex and ref_ex <= 10.0:
-                anomalies.append(
-                    f"Capped illiquid spike {quote.name}: {live_ex:.2f} Ex "
-                    f"(vol={vol} Div) -> {ref_ex:.2f} Ex"
-                )
-                live_ex = ref_ex
-
-            prices[slug] = live_ex
-            prices[quote.name] = live_ex
-
-        prices["Exalted Orb"] = 1.0
-        prices["Divine Orb"] = div_ex
-        prices["Chaos Orb"] = chaos_ex
-
-        # Guard 3: Enforce tier monotonicity when a lower orb is illiquidly misquoted
-        for low_name, mid_name, high_name in _TIER_ORDER_CHAINS:
-            p_low = prices.get(low_name)
-            p_mid = prices.get(mid_name)
-            p_high = prices.get(high_name)
-            v_mid = vol_by_norm.get(_norm_key(mid_name))
-            if p_low is not None and p_mid is not None and p_mid < p_low:
-                if v_mid is None or v_mid < 0.5:
-                    fixed = round(max(p_low * 1.15, ref_prices.get(mid_name, p_low)), 4)
-                    anomalies.append(
-                        f"Monotonicity fix {mid_name}: {p_mid:.2f} Ex < {low_name} "
-                        f"({p_low:.2f} Ex, vol={v_mid}) -> {fixed:.2f} Ex"
-                    )
-                    prices[mid_name] = fixed
-                    prices[_norm_key(mid_name)] = fixed
-                    p_mid = fixed
-            if p_mid is not None and p_high is not None and p_high < p_mid:
-                v_high = vol_by_norm.get(_norm_key(high_name))
-                if v_high is None or v_high < 0.5:
-                    fixed_h = round(max(p_mid * 1.5, ref_prices.get(high_name, p_mid)), 4)
-                    anomalies.append(
-                        f"Monotonicity fix {high_name}: {p_high:.2f} Ex < {mid_name} "
-                        f"({p_mid:.2f} Ex, vol={v_high}) -> {fixed_h:.2f} Ex"
-                    )
-                    prices[high_name] = fixed_h
-                    prices[_norm_key(high_name)] = fixed_h
-
+    snapshot = (
+        economy.get_crafting_price_snapshot(league)
+        if economy is not None
+        else load_offline_price_snapshot(league, get_cache_dir())
+    )
+    prices: dict[str, float] = dict(snapshot.prices_ex) if snapshot is not None else {}
+    pricing = price_meta(snapshot)
     if raw_overrides:
         for k, v in raw_overrides.items():
             if v is None or float(v) <= 0:
                 raise ValueError(f"Invalid non-positive crafting price override for {k!r}: {v!r}")
             prices[k] = float(v)
-        if "Divine Orb" in raw_overrides:
-            div_ex = float(raw_overrides["Divine Orb"])
-        if "Chaos Orb" in raw_overrides:
-            chaos_ex = float(raw_overrides["Chaos Orb"])
-        if economy is None:
-            source_label = "custom_overrides"
-
-    return prices, div_ex, chaos_ex, source_label, anomalies
+        if snapshot is None:
+            pricing["price_source"] = "custom_overrides"
+    div_ex, chaos_ex = prices.get("Divine Orb"), prices.get("Chaos Orb")
+    if div_ex is None or chaos_ex is None:
+        raise ValueError(
+            "No crafting prices available: go online once to download the market snapshot, "
+            "or pass Divine/Chaos Orb prices explicitly."
+        )
+    prices["Exalted Orb"] = 1.0
+    return prices, div_ex, chaos_ex, pricing, list(snapshot.notes) if snapshot else []
 
 
 def build_trade_query_from_market_spec(
@@ -284,7 +204,7 @@ def lookup_crafting_input_price_ex(
         return float(direct)
     try:
         lv = engine.resolve_lever(item_name)
-        p = price_book.price_of(lv, use_category_fallback=True)
+        p = price_book.price_of(lv)
         if p is not None and p > 0:
             return float(p)
     except ValueError:

@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from poe2brain.config import GameRealm
+from poe2brain.models.enums import AffixSide as AffixSide
 
 _DELIMITER_SPLIT_RE = re.compile(r"[,;\n]+")
 _BUDGET_AMOUNT_RE = re.compile(
@@ -84,15 +85,13 @@ class Poe2Model(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
-class AffixSide(StrEnum):
-    PREFIX = "prefix"
-    SUFFIX = "suffix"
-    IMPLICIT = "implicit"
-    ENCHANT = "enchant"
-    SOCKETABLE = "socketable"
-    CORRUPTED = "corrupted"
-    SKILL = "skill"
-    NONE = "none"
+class PricedReport(Poe2Model):
+    """Where crafting prices came from and how old the market sample is."""
+
+    price_source: str = "unpriced"
+    prices_as_of: str | None = None
+    price_age_hours: float | None = None
+    price_region: str | None = None
 
 
 class SaleType(StrEnum):
@@ -106,13 +105,6 @@ class StatRollRange(Poe2Model):
     max: float
 
 
-class PriceAmount(Poe2Model):
-    amount: float
-    currency: str
-    exalted_equiv: float | None = None
-    divine_equiv: float | None = None
-
-
 class UpdateStatus(Poe2Model):
     checked_at: str | None = None
     latest_version: str | None = None
@@ -124,6 +116,9 @@ class UpdateStatus(Poe2Model):
     install_kind: str = "git"
     upgrade_command: str
     mcp_reload_hint: str
+    auto_update_enabled: bool = True
+    auto_updated_to: str | None = None
+    synced_setup_version: str | None = None
 
 
 class EngineStatus(Poe2Model):

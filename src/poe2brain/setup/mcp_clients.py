@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import REPO_ROOT
 
 CORE_MCP_TOOL_NAMES: frozenset[str] = frozenset(
@@ -21,7 +22,7 @@ CORE_MCP_TOOL_NAMES: frozenset[str] = frozenset(
         "poe2_init",
         "poe2_search_knowledge",
         "poe2_explain_mechanic",
-        "poe2_waystone_regex",
+        "poe2_regex",
         "poe2_pob_import_local",
         "poe2_pob_load",
         "poe2_pob_export",
@@ -30,6 +31,7 @@ CORE_MCP_TOOL_NAMES: frozenset[str] = frozenset(
         "poe2_pob_optimize_runes",
         "poe2_currency_price",
         "poe2_parse_item",
+        "poe2_trade_link",
         "poe2_find_upgrades",
         "poe2_plan_upgrades",
         "poe2_triage_dump",
@@ -239,7 +241,9 @@ def _copy_to_clipboard(text: str) -> bool:
     else:
         return False
     try:
-        proc = subprocess.run(cmd, input=text, text=True, check=False, timeout=5)
+        proc = subprocess.run(
+            cmd, input=text, text=True, check=False, timeout=5, **windows_no_window_kwargs()
+        )
         return proc.returncode == 0
     except Exception:
         return False

@@ -46,12 +46,10 @@ def test_sqlite_item_class_translation_and_055_index() -> None:
     assert to_filter_class("Meta Skill Gem", idx) is None
     assert to_filter_class("PinnacleKey_OLD", idx) is None
 
-    # Live 0.5.5 items including Gold & Reliquary Keys exist
     assert "Gold" in idx.basetype_to_classes
     assert "Zarokh's Reliquary Key: Temporalis" in idx.live_poe2_basetypes
     assert "Origin Core" in idx.live_poe2_basetypes
 
-    # Stale 0.10.4a & dormant PoE1/0.4/0.5 items are excluded/blocked
     assert "Fist of Kalguur" not in idx.basetype_to_classes
     assert "Fragments of the Past" not in idx.basetype_to_classes
     assert "Orb of Alteration" in idx.dormant_or_removed_basetypes
@@ -98,7 +96,6 @@ Show
     assert "statement_after_continue" in codes
     assert "shadowed_rule" in codes
 
-    # Valid PoE2 0.5.5 syntax passes with 0 errors and 0 warnings
     good_filter = """
 Show
 \tClass == "Quarterstaves"
@@ -155,7 +152,6 @@ def test_builtin_themes_and_agentic_composer_wcag_and_hierarchy() -> None:
     assert composed.tiers["s_plus"].font_size == 45
     assert composed.tiers["b"].beam is None
     assert composed.tiers["c"].contrast_ratio >= 4.5
-    # Monotonic hierarchy S+ >= S >= A >= B >= C >= D
     fonts = [composed.tiers[k].font_size for k in ("s_plus", "s", "a", "b", "c", "d")]
     assert fonts == sorted(fonts, reverse=True)
 
@@ -176,7 +172,6 @@ def test_builtin_themes_and_agentic_composer_wcag_and_hierarchy() -> None:
 def test_soundpack_generator_synth_and_voice_callout(tmp_path: Path) -> None:
     gen = SoundPackGenerator()
 
-    # 1. Pure-Python polyphonic synth pack with custom musical scale/params
     synth_pack = gen.generate_pack(
         tmp_path,
         style=SoundPackStyle.CYBER_SYNTH,
@@ -205,7 +200,6 @@ def test_soundpack_generator_synth_and_voice_callout(tmp_path: Path) -> None:
     peak = max(abs(s) for s in samples)
     assert 20_000 <= peak <= 32_767
 
-    # 2. Voice + Chime callout pack (local 18455, macOS say, or synth fallback)
     voice_pack = gen.generate_pack(
         tmp_path,
         style=SoundPackStyle.VOICE_CALLOUT,
@@ -325,7 +319,6 @@ Show # $type->exoticmods $tier->cmranged
 \tHasExplicitMod >= 1 "Merciless" "Flaring"
 \tSetFontSize 40
 """
-    # Confirm raw 0.10.4a snippet fails validation before healing
     raw_report = FilterValidator().validate_text(stale_neversink_sample)
     assert not raw_report.valid
 
@@ -343,6 +336,7 @@ Show # $type->exoticmods $tier->cmranged
         theme="darkmode_obsidian",
         sound_pack=pack,
         require_custom_sounds=True,
+        base_only=False,
         output_path=tmp_path / "healed_ns.filter",
     )
     assert healed.validation.valid
@@ -353,7 +347,6 @@ Show # $type->exoticmods $tier->cmranged
     assert "Zarokh's Reliquary Key: Temporalis" in healed.filter_text
     assert "HasExplicitMod >=1" in healed.filter_text
 
-    # Also test against the full 5,308-line NeverSink 0.10.4a file if cloned in /tmp
     full_ns_path = Path(
         "/tmp/poe2brain-filter/neversink-poe2/NeverSink's filter 2 - 2-SEMI-STRICT.filter"
     )
@@ -362,6 +355,7 @@ Show # $type->exoticmods $tier->cmranged
             source_filter_path=full_ns_path,
             theme="forbidden_abyss",
             inject_055_overrides=True,
+            base_only=False,
         )
         assert full_healed.validation.valid, (
             f"Full NeverSink heal errors: {full_healed.validation.diagnostics[:5]}"
@@ -369,7 +363,6 @@ Show # $type->exoticmods $tier->cmranged
         assert full_healed.validation.error_count == 0
         assert "Fist of Kalguur" in full_healed.healed_basetypes
 
-    # Remote NeverSink strictness fetch via Poe2HttpClient.get_text (mocked + live GitHub)
     import os
 
     import httpx
@@ -433,7 +426,6 @@ def test_preview_html_and_bundle_installer(tmp_path: Path) -> None:
         use_live_economy=False,
     )
 
-    # Guard against installing into `onlinefilters/`
     with pytest.raises(ValueError, match="onlinefilters"):
         install_filter_bundle(res, target_dir=tmp_path / "onlinefilters", sound_pack=pack)
 
@@ -490,13 +482,11 @@ def test_endgame_filter_exceptional_bases_gems_jewellery_and_strictness_pruning(
     )
     assert strict_res.validation.valid
     assert strict_res.validation.error_count == 0
-    # Exceptional over-quality (21%+) & over-socket (3+), Lv19 uncut gems, ilvl 81+ jewellery/meta
     assert "Quality >= 21" in strict_res.filter_text
     assert "Sockets >= 3" in strict_res.filter_text
     assert "ItemLevel == 19" in strict_res.filter_text
     assert "jewellery_ilvl81" in strict_res.filter_text
     assert "meta_weapons_ilvl82" in strict_res.filter_text
-    # Routine salvage still present on Strict, endgame junk flasks/charms/jewellery hidden
     assert "$type->salvage $tier->multi_sockets" in strict_res.filter_text
     assert "flasks_charms_endgame" in strict_res.filter_text
     assert "jewellery_normal_magic_endgame" in strict_res.filter_text
@@ -510,13 +500,11 @@ def test_endgame_filter_exceptional_bases_gems_jewellery_and_strictness_pruning(
     )
     assert uber_res.validation.valid
     assert uber_res.validation.error_count == 0
-    # Exceptional bases stay highlighted even on Uber Strict, routine salvage is pruned
     assert "Quality >= 21" in uber_res.filter_text
     assert "Sockets >= 3" in uber_res.filter_text
     assert "$type->salvage $tier->multi_sockets" not in uber_res.filter_text
     assert "uncut_support_low" in uber_res.filter_text
 
-    # Chinese voice callout pack uses Mandarin callout strings cleanly
     zh_pack = SoundPackGenerator().generate_pack(
         tmp_path,
         style=SoundPackStyle.VOICE_CALLOUT,
@@ -531,3 +519,288 @@ def test_endgame_filter_exceptional_bases_gems_jewellery_and_strictness_pruning(
     assert zh_pack.clips["s_plus"].callout_text == "神圣石，出大货！"
     assert zh_pack.clips["build_upgrade"].callout_text == "核心装备底材！"
     assert (Path(zh_pack.pack_dir) / "s_plus.wav").is_file()
+
+
+def test_restyle_safety_defaults_overwrite_guard_and_strict_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import poe2brain.filters as filters_pkg
+    import poe2brain.filters.preview as preview_mod
+    from poe2brain.models.filters import FilterDiagnostic, FilterValidationReport
+
+    adapter = NeverSinkAdapter()
+    monkeypatch.setattr(
+        adapter.generator,
+        "collect_market_prices",
+        lambda **kwargs: pytest.fail("base_only default should not fetch market prices"),
+    )
+
+    valid_src = (
+        'Show\n\tBaseType == "Divine Orb"\n\tSetFontSize 42\n'
+        "\tSetTextColor 11 22 33 255\n\tPlayAlertSound 4 200\n"
+    )
+    src_file = tmp_path / "player.filter"
+    src_file.write_text(valid_src, encoding="utf-8")
+
+    branched = adapter.restyle_and_heal(
+        source_filter_path=src_file,
+        output_path=tmp_path / "player_copy.filter",
+    )
+    assert branched.validation.valid
+    assert branched.injected_override_blocks == 0
+    assert branched.filter_text == valid_src
+
+    with pytest.raises(ValueError, match="overwrite"):
+        adapter.restyle_and_heal(
+            source_filter_path=src_file,
+            theme="cyberpunk_neon",
+            output_path=src_file,
+        )
+    assert src_file.read_text(encoding="utf-8") == valid_src
+
+    overwritten = adapter.restyle_and_heal(
+        source_filter_path=src_file,
+        theme="cyberpunk_neon",
+        output_path=src_file,
+        overwrite=True,
+    )
+    assert overwritten.validation.valid
+    assert "SetTextColor 11 22 33" not in src_file.read_text(encoding="utf-8")
+
+    bad_out = tmp_path / "should_not_exist.filter"
+    invalid_report = FilterValidationReport(
+        valid=False,
+        patch="1.0.0",
+        total_blocks=1,
+        error_count=1,
+        warning_count=0,
+        diagnostics=[
+            FilterDiagnostic(
+                severity="error",
+                code="synthetic_error",
+                line=1,
+                message="Synthetic validation failure",
+            )
+        ],
+    )
+    monkeypatch.setattr(adapter.validator, "validate_text", lambda *a, **kw: invalid_report)
+    with pytest.raises(RuntimeError, match="failed validation"):
+        adapter.restyle_and_heal(
+            source_filter_text=valid_src,
+            output_path=bad_out,
+        )
+    assert not bad_out.exists()
+
+    guarded = filters_pkg.detect_poe2_filter_dir()
+    assert guarded == preview_mod.resolve_filter_install_dir(None)
+    assert "_poe2_filter_dir_guard" in str(guarded)
+    real_dir = preview_mod.detect_poe2_filter_dir(home_dir=Path.home())
+    with pytest.raises(RuntimeError, match="Blocked test write to real PoE2 filter"):
+        preview_mod.resolve_filter_install_dir(real_dir)
+
+
+def test_filter_generator_output_parity_and_coop_sections() -> None:
+    import pytest
+
+    from poe2brain.filters import coop
+    from poe2brain.filters.generator import FilterGenerator, merge_build_filter_contexts
+    from poe2brain.models.filters import BuildFilterContext, StrictnessTier
+
+    fg = FilterGenerator()
+
+    carry = BuildFilterContext(
+        class_name="Ranger",
+        ascendancy_name="Deadeye",
+        level=92,
+        main_skill="Lightning Arrow",
+        weapon_filter_classes=["Bows"],
+        offhand_filter_classes=["Quivers"],
+        preferred_armour_tags=["dex_armour"],
+        uncapped_resists=["chaos"],
+        equipped_bases=["Gemini Bow"],
+    )
+    support = BuildFilterContext(
+        class_name="Huntress",
+        ascendancy_name="Spirit Walker",
+        level=90,
+        main_skill="Companion Bond",
+        weapon_filter_classes=["Spears"],
+        offhand_filter_classes=["Bucklers"],
+        preferred_armour_tags=["dex_int_armour"],
+        uncapped_resists=["fire"],
+        equipped_bases=[],
+    )
+    merged = merge_build_filter_contexts([carry, support])
+    assert merged.weapon_filter_classes == ["Bows", "Spears"]
+    assert merged.offhand_filter_classes == ["Quivers", "Bucklers"]
+    assert merged.uncapped_resists == ["chaos", "fire"]
+    assert len(merged.party_members) == 2
+
+    res_a = fg.generate(
+        filter_name="modular_parity_check",
+        strictness=StrictnessTier.STRICT,
+        theme="forbidden_abyss",
+        use_live_economy=False,
+        build_contexts=[carry, support],
+    )
+    res_b = fg.generate(
+        filter_name="modular_parity_check",
+        strictness=StrictnessTier.STRICT,
+        theme="forbidden_abyss",
+        use_live_economy=False,
+        build_context=merged,
+    )
+
+    assert res_a.validation.valid is True
+    assert res_a.filter_text == res_b.filter_text
+    assert res_a.economy_tiered_items == res_b.economy_tiered_items
+    assert res_a.injected_override_blocks == res_b.injected_override_blocks
+    assert "# poe2brain Loot Filter" in res_a.filter_text
+    assert "$type->build_upgrade $tier->pob_top_weapons_ilvl81" in res_a.filter_text
+    assert "$type->build_upgrade $tier->pob_uncapped_resist_charms" in res_a.filter_text
+    assert "$type->build_upgrade $tier->pob_azmeri_idols" in res_a.filter_text
+    assert "$type->waystones $tier->waystone_t15_t16" in res_a.filter_text
+    assert "$type->safety_fallback $tier->anyremaining" in res_a.filter_text
+
+    ssf_res = fg.generate(
+        strictness=StrictnessTier.UBER_STRICT,
+        league="SSF Conquerors of Wraeclast",
+        use_live_economy=False,
+    )
+    assert ssf_res.validation.valid is True
+    assert '"Exalted Orb"' in ssf_res.filter_text
+    assert "$type->hidelayer $tier->raresendgame" in ssf_res.filter_text
+
+    with pytest.raises(ValueError, match="at least one BuildFilterContext"):
+        coop.merge_build_filter_contexts([])
+
+
+def test_theme_presets_static_contracts_and_tables() -> None:
+    from poe2brain.filters import themes
+    from poe2brain.filters.theme_presets import (
+        CVD_AUDIT_TIERS,
+        CVD_PROMPT_KEYWORDS,
+        CVD_SAFE_COLOR_REMAP,
+        LOOK_CVD_KEYWORDS,
+        LOOK_SOUND_STYLE_KEYWORDS,
+        LOOK_WARM_NIGHT_KEYWORDS,
+        LOOK_ZH_VOICE_KEYWORDS,
+        NAMED_SWATCHES,
+        POE_COLOR_PALETTE,
+        PROMPT_PRESET_KEYWORDS,
+        THEME_PRESETS,
+        TIER_ALIASES,
+        TIER_HIERARCHY,
+        ThemePresetSpec,
+        TierPresetSpec,
+        build_builtin_presets,
+    )
+    from poe2brain.filters.themes import BUILTIN_THEME_PRESETS
+
+    expected_presets = {
+        "forbidden_abyss",
+        "solaris_gold",
+        "vaal_blood",
+        "cyberpunk_neon",
+        "darkmode_obsidian",
+        "cobalt_arcane",
+        "zen_minimal",
+        "colorblind_safe",
+    }
+    expected_tiers = {
+        "s_plus",
+        "s",
+        "a",
+        "b",
+        "c",
+        "d",
+        "build_upgrade",
+        "waystone_high",
+        "waystone_prog",
+        "chancing",
+        "gold_high",
+        "gold_low",
+    }
+    assert set(THEME_PRESETS) == expected_presets
+    assert set(BUILTIN_THEME_PRESETS) == expected_presets
+
+    for preset_id, spec in THEME_PRESETS.items():
+        assert isinstance(spec, ThemePresetSpec)
+        assert spec.id == preset_id
+        assert set(spec.tiers) == expected_tiers
+        for tier_spec in spec.tiers.values():
+            assert isinstance(tier_spec, TierPresetSpec)
+
+    assert len(POE_COLOR_PALETTE) == 11
+    assert "gold" in NAMED_SWATCHES and "金色" in NAMED_SWATCHES
+    assert "deuteranopia" in CVD_PROMPT_KEYWORDS and "色盲" in CVD_PROMPT_KEYWORDS
+    assert len(PROMPT_PRESET_KEYWORDS) >= 7
+    assert TIER_ALIASES["divine"] == "s_plus" and TIER_ALIASES["引路石"] == "waystone_high"
+    assert len(CVD_AUDIT_TIERS) == 11
+    assert CVD_SAFE_COLOR_REMAP == {"Red": "Orange", "Green": "Cyan"}
+    assert len(TIER_HIERARCHY) == 6
+    assert len(LOOK_CVD_KEYWORDS) == 4
+    assert "2am" in LOOK_WARM_NIGHT_KEYWORDS and "护耳" in LOOK_WARM_NIGHT_KEYWORDS
+    assert len(LOOK_SOUND_STYLE_KEYWORDS) == 6
+    assert "中文语音" in LOOK_ZH_VOICE_KEYWORDS
+
+    rebuilt = build_builtin_presets(themes._mk_tier)
+    assert set(rebuilt) == expected_presets
+    for pid in expected_presets:
+        assert rebuilt[pid].model_dump() == BUILTIN_THEME_PRESETS[pid].model_dump()
+
+
+def test_themes_reexports_color_math_and_look_parsing() -> None:
+    from poe2brain.filters import theme_presets, themes
+    from poe2brain.filters.theme_presets import THEME_PRESETS
+    from poe2brain.filters.themes import (
+        audit_theme_cvd,
+        compose_theme,
+        compute_cie_delta_e,
+        compute_wcag_contrast,
+        ensure_wcag_contrast,
+        get_visual_theme,
+        list_visual_themes,
+        parse_look_intent,
+        simulate_cvd_color,
+    )
+    from poe2brain.models.filters import ColorVisionDeficiency, RgbaColor
+
+    assert themes.THEME_PRESETS is theme_presets.THEME_PRESETS
+    assert themes.TIER_HIERARCHY is theme_presets.TIER_HIERARCHY
+    assert themes.build_builtin_presets is theme_presets.build_builtin_presets
+    assert len(list_visual_themes()) == len(THEME_PRESETS)
+
+    cb = get_visual_theme("colorblind_safe")
+    audit = audit_theme_cvd(cb, require_unique_shapes=True)
+    assert audit.cvd_safe is True
+
+    white = RgbaColor(r=255, g=255, b=255, a=255)
+    black = RgbaColor(r=0, g=0, b=0, a=255)
+    assert compute_wcag_contrast(white, black) == 21.0
+    adjusted, ratio = ensure_wcag_contrast(RgbaColor(r=40, g=40, b=40, a=255), black, min_ratio=4.5)
+    assert ratio >= 4.5
+    assert adjusted.r > 40
+
+    sim = simulate_cvd_color((235, 45, 55), ColorVisionDeficiency.DEUTERANOPIA)
+    assert compute_cie_delta_e((235, 45, 55), sim) > 0.0
+
+    composed = compose_theme("cyberpunk neon with hot pink and cyan, huge text on divines")
+    assert composed.base_preset == "cyberpunk_neon"
+    assert composed.tiers["s_plus"].font_size == 45
+    assert all(st.contrast_ratio >= 4.5 for st in composed.tiers.values())
+
+    intent_en = parse_look_intent("red-green colorblind safe, 2am warm night ritual gong")
+    assert intent_en == {
+        "cvd_safe": "deuteranopia",
+        "warm_night_mode": True,
+        "sound_style": "ritual_gong",
+        "voice_language": "en",
+    }
+    intent_zh = parse_look_intent("护耳模式，中文语音大货播报，蓝黄色盲")
+    assert intent_zh == {
+        "cvd_safe": "tritanopia",
+        "warm_night_mode": True,
+        "sound_style": "voice_callout",
+        "voice_language": "zh",
+    }

@@ -8,16 +8,7 @@ from typing import Any
 from pydantic import AliasChoices, Field, field_validator, model_validator
 
 from poe2brain.models.common import AffixSide, Poe2Model, StatRollRange
-
-
-class ItemRarity(StrEnum):
-    NORMAL = "normal"
-    MAGIC = "magic"
-    RARE = "rare"
-    UNIQUE = "unique"
-    GEM = "gem"
-    CURRENCY = "currency"
-    QUEST = "quest"
+from poe2brain.models.enums import ItemRarity as ItemRarity
 
 
 class ModDomain(StrEnum):
@@ -55,6 +46,9 @@ class ParsedMod(Poe2Model):
     required_level: int | None = None
     values: list[float] = Field(default_factory=list)
     roll_ranges: list[StatRollRange] = Field(default_factory=list)
+    roll_min: float | None = None
+    roll_max: float | None = None
+    roll_percentile: float | None = None
     tags: list[str] = Field(default_factory=list)
     unscalable: bool = False
     bonded: bool = False
@@ -120,6 +114,14 @@ class ParsedItem(Poe2Model):
 
     granted_skills: list[str] = Field(default_factory=list)
     mods: list[ParsedMod] = Field(default_factory=list)
+    prefix_count: int | None = None
+    suffix_count: int | None = None
+    open_prefixes: int | None = None
+    open_suffixes: int | None = None
+    divine_reroll_upside: bool = False
+    craft_verdict: str | None = None
+    stale_base_warnings: list[str] = Field(default_factory=list)
+    unrecognized_mods: list[str] = Field(default_factory=list)
     note: str | None = None
 
     @field_validator("rarity", mode="before")

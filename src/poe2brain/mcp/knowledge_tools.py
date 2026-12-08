@@ -3,48 +3,57 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from poe2brain.config import (
     CN_IMPORT_HELP,
     DEFAULT_LEAGUE,
     POE2_PATCH,
     GameRealm,
+    LanguageCode,
+    get_preferred_language,
     require_international,
     set_game_realm,
+    set_preferred_language,
 )
-from poe2brain.knowledge import (
+from poe2brain.mcp import common
+from poe2brain.models.knowledge import (
+    POE2_STASH_REGEX_MAX_CHARS,
+    RegexDomain,
     RelicToolMode,
     TabletBudget,
     TabletToolMode,
-    build_waystone_regex_plan,
-    run_relic_tool,
-    run_tablet_tool,
 )
-from poe2brain.mcp import common
 
 
 @common._mcp_tool
-def poe2_init(realm: GameRealm) -> dict[str, Any]:
-    """Save the player's choice of 国服 (cn) or 国际服 (international) for CLI and MCP."""
-    set_game_realm(GameRealm(realm))
-    return {"game_realm": realm}
+def poe2_init(
+    realm: GameRealm,
+    lang: LanguageCode | None = None,
+) -> dict[str, Any]:
+    """Save the player's choice of 国服 (cn) or 国际服 (international) and optional language."""
+    resolved_realm = GameRealm(realm)
+    set_game_realm(resolved_realm)
+    resolved_lang = set_preferred_language(lang) if lang is not None else get_preferred_language()
+    return {"game_realm": resolved_realm.value, "language": resolved_lang}
 
 
 @common._mcp_tool
 def poe2_status() -> dict[str, Any]:
-    """Verify PoE2 0.5.5 patch, default league, SQLite DB, headless PoB2, and update freshness."""
+    """Verify synced PoE2 patch, default league, SQLite DB, headless PoB2, and update freshness."""
 
     def _run() -> dict[str, Any]:
         status = common.collect_engine_status()
         upd = status.update
         if upd and upd.should_notify and upd.latest_version and not upd.patch_outdated:
-            from poe2brain.setup_tools import mark_update_notified
+            from poe2brain.setup.updater import mark_update_notified
 
             mark_update_notified(upd.latest_version)
         return status.model_dump(mode="json")
 
-    return common._safe_tool_call(_run)
+    return common._safe_tool_call(_run, include_runtime_notices=False)
 
 
 @common._mcp_tool
@@ -53,10 +62,31 @@ def poe2_search_knowledge(
     category: str | None = None,
     limit: int = 12,
 ) -> dict[str, Any]:
-    """FTS5 + exact search across PoE2 0.5.5 mechanics, keywords, gems, uniques, and bases."""
+    """FTS5 + exact search across PoE2 mechanics, keywords, gems, uniques, bases & beasts."""
 
     def _run() -> dict[str, Any]:
-        records = common.get_knowledge_service().search(query, category=category, limit=limit)
+        cat_norm = category.strip().lower() if category else ""
+        svc = common.get_knowledge_service()
+        if cat_norm in ("companion", "companions", "tameable", "beast", "beasts"):
+            return execute_inspect_companion(
+                query=query,
+                tameable=(cat_norm in ("tameable", "beast", "beasts")),
+                limit=limit,
+            )
+        if cat_norm in ("boss", "bosses"):
+            return svc.inspect_boss(query.strip() or None).model_dump(mode="json")
+        if cat_norm in ("anoint", "anoints", "instill"):
+            return svc.inspect_anoint(query.strip(), offline_prices=True).model_dump(mode="json")
+        if cat_norm in ("catalyst", "catalysts"):
+            return svc.inspect_catalysts(query.strip() or None).model_dump(mode="json")
+        if cat_norm in ("quest", "quests", "campaign_quests"):
+            q_low = query.strip().lower()
+            q_kind = q_low if q_low in ("all", "spirit", "resist", "skill", "choice") else "all"
+            return svc.inspect_quests(kind=q_kind).model_dump(mode="json")
+        if cat_norm in ("milestone", "milestones", "progression"):
+            stage = query.strip().lower() or "all"
+            return svc.inspect_milestones(stage=stage).model_dump(mode="json")
+        records = svc.search(query, category=category, limit=limit)
         return {
             "query": query,
             "category": category,
@@ -67,15 +97,65 @@ def poe2_search_knowledge(
     return common._safe_tool_call(_run)
 
 
+def execute_explain_mechanic(
+    topic: str = "",
+    *,
+    limit: int = 4,
+    compact: bool = False,
+    verify: bool = False,
+) -> dict[str, Any]:
+    svc = common.get_knowledge_service()
+    clean_topic = topic.strip() if topic else ""
+    if verify:
+        report = svc.verify_mechanics(
+            topic=clean_topic or None,
+            limit=limit if clean_topic else 0,
+        ).model_dump(mode="json")
+        if clean_topic:
+            expl = svc.explain_mechanic(clean_topic, limit=limit, compact=compact).model_dump(
+                mode="json"
+            )
+            report["facts"] = expl["facts"]
+            report["keywords"] = expl["keywords"]
+            report["trap_warnings"] = expl["trap_warnings"]
+        return report
+    return svc.explain_mechanic(clean_topic, limit=limit, compact=compact).model_dump(mode="json")
+
+
 @common._mcp_tool
-def poe2_explain_mechanic(topic: str, limit: int = 4, compact: bool = False) -> dict[str, Any]:
-    """Return Patch 0.5.5 MechanicFact (poe1_trap, poe2_live_rule, formula) and GGG keywords."""
+def poe2_explain_mechanic(
+    topic: str = "",
+    limit: int = 4,
+    compact: bool = False,
+    verify: bool = False,
+) -> dict[str, Any]:
+    """Return PoE2 MechanicFact (poe1_trap, poe2_live_rule, formula) or --verify probes."""
     return common._safe_tool_call(
-        lambda: (
-            common.get_knowledge_service()
-            .explain_mechanic(topic, limit=limit, compact=compact)
-            .model_dump(mode="json")
+        lambda: execute_explain_mechanic(topic, limit=limit, compact=compact, verify=verify)
+    )
+
+
+def execute_inspect_companion(
+    *,
+    query: str | None = None,
+    tameable: bool = False,
+    category: str | None = None,
+    max_spirit: int | None = None,
+    max_spirit_pct: float | None = None,
+    limit: int = 15,
+) -> dict[str, Any]:
+    """Search PoE2 Spectres & Tame Beast companions from verified SQLite gamedata."""
+    return (
+        common.get_knowledge_service()
+        .inspect_companion(
+            query,
+            tameable=tameable,
+            category=category,
+            max_spirit=max_spirit,
+            max_spirit_pct=max_spirit_pct,
+            limit=limit,
         )
+        .model_dump(mode="json")
     )
 
 
@@ -191,7 +271,7 @@ def poe2_inspect_ascendancy(
     blind: bool = False,
     diff_from: str | None = None,
 ) -> dict[str, Any]:
-    """List 23 PoE2 0.5.5 Ascendancies or inspect notables, prereqs, choices, and patch diffs."""
+    """List playable PoE2 Ascendancies or inspect notables, prereqs, choices, and patch diffs."""
     return common._safe_tool_call(
         lambda: execute_inspect_ascendancy(
             name_or_class=name_or_class,
@@ -202,26 +282,53 @@ def poe2_inspect_ascendancy(
     )
 
 
-def execute_waystone_regex(
+def execute_regex(
     *,
-    slot: str | None = None,
+    domain: RegexDomain = "auto",
+    preset: str | None = None,
+    must_match: Sequence[str] | str | None = None,
+    any_match: Sequence[str] | str | None = None,
+    exclude: Sequence[str] | str | None = None,
+    item_class: Sequence[str] | str | None = None,
+    base_name: Sequence[str] | str | None = None,
+    rarity: Sequence[str] | str | None = None,
+    min_ilvl: int | None = None,
+    max_ilvl: int | None = None,
+    min_req_level: int | None = None,
+    max_req_level: int | None = None,
+    min_quality: int | None = None,
+    max_quality: int | None = None,
+    min_sockets: int | None = None,
+    corrupted: bool | None = None,
+    unidentified: bool | None = None,
+    fractured: bool | None = None,
+    desecrated: bool | None = None,
+    mirrored: bool | None = None,
+    sanctified: bool | None = None,
+    exceptional: bool | None = None,
+    min_tier: int | None = None,
+    max_tier: int | None = None,
+    min_revives: int | None = None,
+    max_revives: int | None = None,
+    min_waystone_drop: int | None = None,
+    min_pack_size: int | None = None,
+    min_item_rarity: int | None = None,
+    min_monster_rarity: int | None = None,
+    min_monster_effectiveness: int | None = None,
+    delirious: bool | None = None,
+    min_delirious: int | None = None,
+    min_uses: int | None = None,
+    max_uses: int | None = None,
+    min_gem_level: int | None = None,
+    max_gem_level: int | None = None,
+    avoid_hazards: bool = False,
     archetypes: Sequence[str] | str | None = None,
-    avoid_keywords: Sequence[str] | str | None = None,
-    want_keywords: Sequence[str] | str | None = None,
-    tablet_want_keywords: Sequence[str] | str | None = None,
-    tablet_preset: str | None = None,
-    vendor_preset: str | None = None,
-    vendor_want_keywords: Sequence[str] | str | None = None,
-    relic_preset: str | None = None,
-    relic_want_keywords: Sequence[str] | str | None = None,
-    stash_want_keywords: Sequence[str] | str | None = None,
-    stash_avoid_keywords: Sequence[str] | str | None = None,
-    stash_base_group: str | None = None,
-    min_waystone_drop_pct: int = 120,
-    min_pack_size_pct: int | None = 20,
-    item_text: str | None = None,
+    slot: str | None = None,
     include_dangerous: bool = False,
-    max_chars: int = 50,
+    max_chars: int = POE2_STASH_REGEX_MAX_CHARS,
+    round_down_10: bool = False,
+    test_items: Sequence[str] | str | None = None,
+    list_presets: bool = False,
 ) -> dict[str, Any]:
     build_payload: dict[str, Any] | None = None
     clean_slot = slot.strip() if (slot and slot.strip()) else None
@@ -234,39 +341,66 @@ def execute_waystone_regex(
             **insp["stats"].model_dump(mode="json"),
         }
 
-    arch_list = common._coerce_csv_or_list(archetypes) or None
-    avoid_list = common._coerce_csv_or_list(avoid_keywords) or None
-    want_list = common._coerce_csv_or_list(want_keywords) or None
-    tablet_list = common._coerce_csv_or_list(tablet_want_keywords) or None
-    vendor_list = common._coerce_csv_or_list(vendor_want_keywords) or None
-    relic_list = common._coerce_csv_or_list(relic_want_keywords) or None
-    stash_want_list = common._coerce_csv_or_list(stash_want_keywords) or None
-    stash_avoid_list = common._coerce_csv_or_list(stash_avoid_keywords) or None
-    clean_item = item_text.strip() if (item_text and item_text.strip()) else None
+    test_list: list[str] | None = None
+    if isinstance(test_items, str):
+        if test_items.strip():
+            test_list = [test_items.strip()]
+    elif test_items:
+        test_list = [str(x).strip() for x in test_items if str(x).strip()]
 
-    plan = build_waystone_regex_plan(
+    from poe2brain.knowledge.regex import build_poe2_regex
+
+    result = build_poe2_regex(
+        domain=domain,
+        preset=preset,
+        must_match=common._coerce_csv_or_list(must_match) or None,
+        any_match=common._coerce_csv_or_list(any_match) or None,
+        exclude=common._coerce_csv_or_list(exclude) or None,
+        item_class=common._coerce_csv_or_list(item_class) or None,
+        base_name=common._coerce_csv_or_list(base_name) or None,
+        rarity=common._coerce_csv_or_list(rarity) or None,
+        min_ilvl=min_ilvl,
+        max_ilvl=max_ilvl,
+        min_req_level=min_req_level,
+        max_req_level=max_req_level,
+        min_quality=min_quality,
+        max_quality=max_quality,
+        min_sockets=min_sockets,
+        corrupted=corrupted,
+        unidentified=unidentified,
+        fractured=fractured,
+        desecrated=desecrated,
+        mirrored=mirrored,
+        sanctified=sanctified,
+        exceptional=exceptional,
+        min_tier=min_tier,
+        max_tier=max_tier,
+        min_revives=min_revives,
+        max_revives=max_revives,
+        min_waystone_drop=min_waystone_drop,
+        min_pack_size=min_pack_size,
+        min_item_rarity=min_item_rarity,
+        min_monster_rarity=min_monster_rarity,
+        min_monster_effectiveness=min_monster_effectiveness,
+        delirious=delirious,
+        min_delirious=min_delirious,
+        min_uses=min_uses,
+        max_uses=max_uses,
+        min_gem_level=min_gem_level,
+        max_gem_level=max_gem_level,
+        avoid_hazards=avoid_hazards,
+        archetypes=common._coerce_csv_or_list(archetypes) or None,
         build=build_payload,
-        archetypes=arch_list,
-        avoid_keywords=avoid_list,
-        want_keywords=want_list,
-        tablet_want_keywords=tablet_list,
-        tablet_preset=tablet_preset,
-        vendor_preset=vendor_preset,
-        vendor_want_keywords=vendor_list,
-        relic_preset=relic_preset,
-        relic_want_keywords=relic_list,
-        stash_want_keywords=stash_want_list,
-        stash_avoid_keywords=stash_avoid_list,
-        stash_base_group=stash_base_group,
-        min_waystone_drop_pct=min_waystone_drop_pct,
-        min_pack_size_pct=min_pack_size_pct,
-        waystone_item=clean_item,
         include_dangerous=include_dangerous,
         max_chars=max_chars,
+        round_down_10=round_down_10,
+        test_items=test_list,
+        list_presets=list_presets,
         db=common.get_knowledge_service().db,
     )
-    out = plan.model_dump(mode="json")
-    out["slot"] = clean_slot
+    out = result.model_dump(mode="json", exclude_none=True)
+    if clean_slot is not None:
+        out["slot"] = clean_slot
     return out
 
 
@@ -289,47 +423,141 @@ def poe2_meta_ladder(
 
 
 @common._mcp_tool
-def poe2_waystone_regex(
+def poe2_regex(
+    domain: Annotated[
+        RegexDomain,
+        Field(
+            description="auto|item|vendor|waystone|tablet|relic|expedition|jewel|flask|charm|gem|stash"
+        ),
+    ] = "auto",
+    preset: Annotated[
+        str | None,
+        Field(description="Preset name (list_presets=True to list all)."),
+    ] = None,
+    must_match: Annotated[
+        list[str] | str | None,
+        Field(
+            description=(
+                "AND clauses: mod/EN/ZH names, bounds ('ms >= 30', '+4 spell skills'), "
+                "tiers ('t1 chaos resistance'), or 're:...'."
+            )
+        ),
+    ] = None,
+    any_match: Annotated[
+        list[str] | str | None,
+        Field(description="OR clauses (same syntax as must_match)."),
+    ] = None,
+    exclude: Annotated[
+        list[str] | str | None,
+        Field(description='NOT clauses (!"..." exclusion; same syntax).'),
+    ] = None,
+    item_class: Annotated[
+        list[str] | str | None,
+        Field(description="Item classes/slots (e.g. Boots, Rings, Wands)."),
+    ] = None,
+    base_name: Annotated[
+        list[str] | str | None,
+        Field(description="Base names (e.g. Breach Precursor Tablet, Urn Relic)."),
+    ] = None,
+    rarity: Annotated[
+        list[str] | str | None,
+        Field(description="normal|magic|rare|unique"),
+    ] = None,
+    min_ilvl: int | None = None,
+    max_ilvl: int | None = None,
+    min_req_level: int | None = None,
+    max_req_level: int | None = None,
+    min_quality: int | None = None,
+    max_quality: int | None = None,
+    min_sockets: int | None = None,
+    corrupted: bool | None = None,
+    unidentified: bool | None = None,
+    fractured: bool | None = None,
+    desecrated: bool | None = None,
+    mirrored: bool | None = None,
+    sanctified: bool | None = None,
+    exceptional: bool | None = None,
+    min_tier: int | None = None,
+    max_tier: int | None = None,
+    min_revives: int | None = None,
+    max_revives: int | None = None,
+    min_waystone_drop: int | None = None,
+    min_pack_size: int | None = None,
+    min_item_rarity: int | None = None,
+    min_monster_rarity: int | None = None,
+    min_monster_effectiveness: int | None = None,
+    delirious: bool | None = None,
+    min_delirious: int | None = None,
+    min_uses: int | None = None,
+    max_uses: int | None = None,
+    min_gem_level: int | None = None,
+    max_gem_level: int | None = None,
+    avoid_hazards: Annotated[
+        bool,
+        Field(description="Opt-in Waystone hazard exclusions."),
+    ] = False,
+    archetypes: Annotated[
+        list[str] | str | None,
+        Field(description="Hazard archetypes: es_ci|mana_heavy|leech|crit|evasion."),
+    ] = None,
     slot: str | None = None,
-    archetypes: list[str] | str | None = None,
-    avoid_keywords: list[str] | str | None = None,
-    want_keywords: list[str] | str | None = None,
-    tablet_want_keywords: list[str] | str | None = None,
-    tablet_preset: str | None = None,
-    vendor_preset: str | None = None,
-    vendor_want_keywords: list[str] | str | None = None,
-    relic_preset: str | None = None,
-    relic_want_keywords: list[str] | str | None = None,
-    stash_want_keywords: list[str] | str | None = None,
-    stash_avoid_keywords: list[str] | str | None = None,
-    stash_base_group: str | None = None,
-    min_waystone_drop_pct: int = 120,
-    min_pack_size_pct: int | None = 20,
-    item_text: str | None = None,
     include_dangerous: bool = False,
-    max_chars: int = 50,
+    max_chars: int = POE2_STASH_REGEX_MAX_CHARS,
+    round_down_10: bool = False,
+    test_items: Annotated[
+        list[str] | str | None,
+        Field(description="Ctrl+C item tooltip(s) to test against regex."),
+    ] = None,
+    list_presets: bool = False,
 ) -> dict[str, Any]:
-    """Compile general <=50-char PoE2 Stash, Vendor, Crafting, Tablet, Relic & Waystone regexes."""
+    """Build verified PoE2 stash/vendor/item/map/tablet/relic/jewel/gem search regexes (<=250c)."""
     return common._safe_tool_call(
-        lambda: execute_waystone_regex(
-            slot=slot,
+        lambda: execute_regex(
+            domain=domain,
+            preset=preset,
+            must_match=must_match,
+            any_match=any_match,
+            exclude=exclude,
+            item_class=item_class,
+            base_name=base_name,
+            rarity=rarity,
+            min_ilvl=min_ilvl,
+            max_ilvl=max_ilvl,
+            min_req_level=min_req_level,
+            max_req_level=max_req_level,
+            min_quality=min_quality,
+            max_quality=max_quality,
+            min_sockets=min_sockets,
+            corrupted=corrupted,
+            unidentified=unidentified,
+            fractured=fractured,
+            desecrated=desecrated,
+            mirrored=mirrored,
+            sanctified=sanctified,
+            exceptional=exceptional,
+            min_tier=min_tier,
+            max_tier=max_tier,
+            min_revives=min_revives,
+            max_revives=max_revives,
+            min_waystone_drop=min_waystone_drop,
+            min_pack_size=min_pack_size,
+            min_item_rarity=min_item_rarity,
+            min_monster_rarity=min_monster_rarity,
+            min_monster_effectiveness=min_monster_effectiveness,
+            delirious=delirious,
+            min_delirious=min_delirious,
+            min_uses=min_uses,
+            max_uses=max_uses,
+            min_gem_level=min_gem_level,
+            max_gem_level=max_gem_level,
+            avoid_hazards=avoid_hazards,
             archetypes=archetypes,
-            avoid_keywords=avoid_keywords,
-            want_keywords=want_keywords,
-            tablet_want_keywords=tablet_want_keywords,
-            tablet_preset=tablet_preset,
-            vendor_preset=vendor_preset,
-            vendor_want_keywords=vendor_want_keywords,
-            relic_preset=relic_preset,
-            relic_want_keywords=relic_want_keywords,
-            stash_want_keywords=stash_want_keywords,
-            stash_avoid_keywords=stash_avoid_keywords,
-            stash_base_group=stash_base_group,
-            min_waystone_drop_pct=min_waystone_drop_pct,
-            min_pack_size_pct=min_pack_size_pct,
-            item_text=item_text,
+            slot=slot,
             include_dangerous=include_dangerous,
             max_chars=max_chars,
+            round_down_10=round_down_10,
+            test_items=test_items,
+            list_presets=list_presets,
         )
     )
 
@@ -349,6 +577,8 @@ def execute_tablet_plan(
     preset: str | None = None,
     max_chars: int = 50,
 ) -> dict[str, Any]:
+    from poe2brain.knowledge.tablet import run_tablet_tool
+
     report = run_tablet_tool(
         mode=mode,
         goal=goal,
@@ -382,7 +612,7 @@ def poe2_tablet_plan(
     preset: str | None = None,
     max_chars: int = 50,
 ) -> dict[str, Any]:
-    """Plan, inspect, or compile <=50-char stash regexes for PoE2 0.5.5 Precursor Tablets."""
+    """Plan, inspect, or compile <=50-char stash regexes for PoE2 Precursor Tablets."""
     return common._safe_tool_call(
         lambda: execute_tablet_plan(
             mode=mode,
@@ -408,17 +638,21 @@ def execute_relic_plan(
     altar: str = "full",
     cols: int | None = None,
     rows: int | None = None,
+    blocked_cells: str | Sequence[str] | Sequence[tuple[int, int]] | None = None,
     honour_res_cap: float = 75.0,
     item_text: str | None = None,
     relic: str | None = None,
     max_chars: int = 50,
 ) -> dict[str, Any]:
+    from poe2brain.knowledge.relic import run_relic_tool
+
     report = run_relic_tool(
         mode=mode,
         goal=goal,
         altar=altar,
         cols=cols,
         rows=rows,
+        blocked_cells=blocked_cells,
         honour_res_cap=honour_res_cap,
         item_text=item_text,
         relic=relic,
@@ -435,6 +669,7 @@ def poe2_relic_plan(
     altar: str = "full",
     cols: int | None = None,
     rows: int | None = None,
+    blocked_cells: str | Sequence[str] | None = None,
     honour_res_cap: float = 75.0,
     item_text: str | None = None,
     relic: str | None = None,
@@ -448,6 +683,7 @@ def poe2_relic_plan(
             altar=altar,
             cols=cols,
             rows=rows,
+            blocked_cells=blocked_cells,
             honour_res_cap=honour_res_cap,
             item_text=item_text,
             relic=relic,

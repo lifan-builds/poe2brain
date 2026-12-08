@@ -23,6 +23,7 @@ return function(ctx)
 			luajitVersion = jit and jit.version or _VERSION,
 			zlibVersion = ctx.zlibVer,
 			treeVersion = latestTreeVersion,
+			patchOverlay = (ctx.getEffectivePatchOverlay and ctx.getEffectivePatchOverlay(ctx.build)) or "off",
 			bootSeconds = ctx.bootSeconds,
 			activeSlot = ctx.activeSlot,
 			slots = slotNames,
@@ -114,7 +115,6 @@ return function(ctx)
 	end
 
 	local function runRpcLoop()
-		-- Optional startup banner if POB2_READY_BANNER=1 is set
 		if os.getenv("POB2_READY_BANNER") == "1" then
 			writeFrame({
 				jsonrpc = "2.0",

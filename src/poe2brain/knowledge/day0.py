@@ -91,6 +91,7 @@ _TAG_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
             r"(?:flammability|ignite|freeze|shock|chill|electrocute|poison|bleed|pin)|"
             r"damage\s+can\s+(?:ignite|shock|freeze|pin)|"
             r"apply\s+an\s+additional\s+(?:shock|ignite|curse)|"
+            r"necrotic\s+poison|inflicts?\s+decay|opening\s+blows|"
             r"projectile\s+damage\s+builds\s+pin)",
             re.I,
         ),
@@ -154,7 +155,7 @@ _TAG_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
             r"damage.*taken\s+as\s+(?:fire|cold|lightning|chaos)|"
             r"block\s+chance|less\s+damage\s+taken|take\s+\d+%\s+less\s+damage|"
             r"cannot\s+change\s+while\s+you\s+have\s+energy\s+shield|"
-            r"extra\s+damage\s+from\s+critical\s+hits|deflection|sorcery\s+ward|"
+            r"extra\s+damage\s+from\s+critical\s+hits|deflection|sorcery\s+ward|nightguard|"
             r"energy\s+shield\s+recharge|overflow.*(?:life|energy\s+shield)|"
             r"taken\s+from\s+mana\s+before\s+life|prevented.*over\s+\d+\s+seconds|"
             r"added\s+to\s+armour|more\s+maximum\s+life|more\s+armour)",
@@ -167,10 +168,10 @@ _TAG_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
         "friction_tax",
         re.compile(
             r"(?:-\d+%\s+to\s+(?:all\s+)?elemental\s+resistances|"
-            r"\d+%\s+less\s+(?:armour|evasion|spirit|maximum\s+mana|maximum\s+life|"
+            r"\d+%\s+(?:less|reduced)\s+(?:armour|evasion|spirit|maximum\s+mana|maximum\s+life|"
             r"movement\s+speed|poison\s+duration)|"
-            r"you\s+have\s+no\s+spirit|normal\s+body\s+armour|"
-            r"lose.*when\s+hit|cannot\s+gain\s+spirit\s+from)",
+            r"you\s+have\s+no\s+spirit|charms?\s+cannot\s+be\s+used|normal\s+body\s+armour|"
+            r"lose.*when\s+hit|cannot\s+gain\s+(?:spirit|power\s+charges)\s+(?:from|while))",
             re.I,
         ),
         "Hard mechanical constraint or friction tax — check whether it restricts Day-0/SSF "
@@ -219,14 +220,12 @@ def _max_notables_in_budget(notables: list[AscendancyNotable], budget: int = 8) 
         # Upper-bound prune
         if len(chosen) + (len(names) - idx) <= best:
             return
-        # Option 1: take names[idx] (plus any missing prereqs)
         nm = names[idx]
         req = {nm} | set(by_name[nm].prereq_notables)
         new_nodes = [x for x in req if x not in chosen and x in inc_cost]
         add_cost = sum(inc_cost[x] for x in new_nodes)
         if spent + add_cost <= budget:
             dfs(idx + 1, chosen | set(new_nodes), spent + add_cost)
-        # Option 2: skip
         dfs(idx + 1, chosen, spent)
 
     # Order by min_points ascending so prerequisites appear early
@@ -255,7 +254,6 @@ def analyze_ascendancy_synergies(detail: AscendancyDetail) -> AscendancySynergyP
                 if advisory not in agg_advisories:
                     agg_advisories.append(advisory)
 
-        # Link hydrated granted skills directly
         matched_gs = [
             granted_by_name[sk.lower()]
             for sk in [*n.granted_skills, n.name]
@@ -361,7 +359,6 @@ def compute_patch_novelty_matrix(
             elif added == 0 and removed == 0 and modified == 0:
                 status = "UNCHANGED"
             else:
-                # Detect numerical nerf signals vs buffs/tweaks purely from prev->curr numbers
                 nerf_hits = 0
                 buff_hits = 0
                 for mn in substantive_mods:
@@ -494,7 +491,7 @@ def build_day0_trigger_and_enabler_catalog(
 ) -> Day0TriggerAndEnablerCatalog:
     """Extract blind Meta/Spirit gems and stat-grouped enabler uniques from SQLite."""
     path = db_path or get_gamedata_db_path()
-    con = sqlite3.connect(path)
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
     try:
         # Join skill_mechanics when present for spirit/mana reservation metadata

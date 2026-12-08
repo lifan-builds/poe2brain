@@ -311,13 +311,25 @@ def test_fracturing_orb_and_removed_levers_guard(
         with pytest.raises(RemovedLeverError):
             planner.evaluate_step("Attuned Wand", 82, ["T1 Spell Damage"], lever=removed_name)
 
-    for poe1_orb in ("Orb of Scouring", "Orb of Alteration"):
-        with pytest.raises(ValueError, match="Unknown PoE2 crafting lever"):
+    for poe1_orb in (
+        "Orb of Scouring",
+        "Orb of Alteration",
+        "Orb of Fusing",
+        "Chromatic Orb",
+        "Fossil",
+        "Resonator",
+        "Harvest",
+        "Eldritch",
+        "Crafting Bench",
+    ):
+        with pytest.raises(RemovedLeverError):
             engine.resolve_lever(poe1_orb)
+
+    # Ensure Altered Collarbone is NOT false-positived by the PoE1 Alteration guard
+    assert engine.resolve_lever("Altered Collarbone").name == "Altered Collarbone"
 
 
 def test_anti_zero_price_guard_and_end_to_end_plan_craft(planner: CraftingPlanner) -> None:
-    # Refuses to price unknown currencies at 0 when fallback is disabled
     with pytest.raises(ValueError, match="refusing to price unknown currencies at 0"):
         planner.evaluate_step(
             "Attuned Wand",
@@ -347,7 +359,6 @@ def test_anti_zero_price_guard_and_end_to_end_plan_craft(planner: CraftingPlanne
     assert plan.trade_vs_craft is not None
     assert plan.trade_vs_craft.recommendation in ("craft", "buy", "tie")
 
-    # Mid-craft planning from a ParsedItem
     mid_item = ParsedItem(
         rarity=ItemRarity.RARE,
         base_type="Attuned Wand",
@@ -407,7 +418,6 @@ def test_gamedata_no_poe1_keyword_leak_and_removed_omens_not_live(engine: ModPoo
 def test_cross_pool_resolution_sunk_cost_restart_and_fracture_checkpoint(
     engine: ModPoolEngine, planner: CraftingPlanner
 ) -> None:
-    # 1. Cross-slot & cross-pool Essence / Alloy target resolution
     horror_boots = engine.resolve_target(
         "Boots_int", "60% increased effect of Socketed Augment Items", ilvl=80
     )
@@ -420,12 +430,10 @@ def test_cross_pool_resolution_sunk_cost_restart_and_fracture_checkpoint(
     wand_t2_cast = engine.resolve_target("Wands", "T2 Increased Cast Speed", ilvl=82)
     assert "AlloyCastSpeedDamageAsExtraColdHybridOneHand1" in wand_t2_cast.matching_mod_ids
 
-    # Strict T1 Spell Damage must NOT include lower-magnitude T3 Greater Essence of Sorcery
     wand_t1_spell = engine.resolve_target("Wands", "T1 Spell Damage", ilvl=82)
     assert "SpellDamageOnWeapon8_" in wand_t1_spell.matching_mod_ids
     assert "SpellDamageOnWeapon6" not in wand_t1_spell.matching_mod_ids
 
-    # 2. Sunk-cost restart fix: 1-mod +5 Lightning Wand never burns 9,500 Ex Erasure Omens
     league_like_prices = {
         "Exalted Orb": 1.0,
         "Divine Orb": 450.0,
@@ -451,7 +459,6 @@ def test_cross_pool_resolution_sunk_cost_restart_and_fracture_checkpoint(
     )
     assert wand_1m.expected_cost_exalted < 2500.0
 
-    # 3. 2-step Crystallisation setup discovery on Staff (+5 All Spell + T3 Cast Speed)
     staff_plan = planner.plan_craft(
         base="Paralysing Staff",
         ilvl=81,
@@ -466,7 +473,8 @@ def test_cross_pool_resolution_sunk_cost_restart_and_fracture_checkpoint(
         "Perfect Essence of Sorcery" in s.recommended_action for s in staff_plan.policy_steps
     )
 
-    # 4. 3-T1 stochastic Wand discovers 4-mod Fracturing Orb checkpoint (<250k Ex vs 2.3B Ex bug)
+    # 3-T1 stochastic Wand: Bellman finds << 250k Ex under league prices AND endogenously
+    # discovers the 4-mod Fracturing Orb checkpoint when Fracturing Orb lowers Bellman V*!
     wand_3m = planner.plan_craft(
         base="Attuned Wand",
         ilvl=82,
@@ -480,5 +488,185 @@ def test_cross_pool_resolution_sunk_cost_restart_and_fracture_checkpoint(
         n_sims=800,
         seed=42,
     )
-    assert any(s.recommended_action == "Fracturing Orb" for s in wand_3m.policy_steps)
     assert wand_3m.expected_cost_exalted < 250000.0
+
+    wand_3m_ref = planner.plan_craft(
+        base="Attuned Wand",
+        ilvl=82,
+        target_mods=[
+            "+5 to Level of all Lightning Spell Skills",
+            "T1 Spell Damage",
+            "T1 Cast Speed",
+        ],
+        base_cost_ex=5.0,
+        n_sims=800,
+        seed=42,
+    )
+    assert any(s.recommended_action == "Fracturing Orb" for s in wand_3m_ref.policy_steps)
+    assert wand_3m_ref.expected_cost_exalted < 50000.0
+
+
+def test_action_transition_kernel_parity_and_runtime_guardrails(
+    engine: ModPoolEngine,
+) -> None:
+    import random
+
+    bow = engine.resolve_base("Gemini Bow")
+    robe = engine.resolve_base("Vile Robe")
+    ring = engine.resolve_base("Amethyst Ring")
+    jewel = engine.resolve_base("Ruby")
+    rng = random.Random(2026)
+
+    assert engine.bone_family_for_base(bow) == "Jawbone"
+    assert engine.bone_family_for_base(robe) == "Rib"
+    assert engine.bone_family_for_base(ring) == "Collarbone"
+    assert engine.bone_family_for_base(jewel) is None
+
+    with pytest.raises(ValueError, match="Ancient Jawbone"):
+        engine.evaluate_action(
+            CraftingState(base=bow, ilvl=82, rarity=ItemRarity.RARE), set(), "Ancient Rib"
+        )
+    with pytest.raises(ValueError, match="Preserved Rib"):
+        engine.evaluate_action(
+            CraftingState(base=robe, ilvl=82, rarity=ItemRarity.RARE), set(), "Preserved Jawbone"
+        )
+    with pytest.raises(ValueError, match="Gnawed Collarbone"):
+        engine.evaluate_action(
+            CraftingState(base=ring, ilvl=60, rarity=ItemRarity.RARE), set(), "Gnawed Rib"
+        )
+    with pytest.raises(ValueError, match="Equipment"):
+        engine.evaluate_action(
+            CraftingState(base=jewel, ilvl=82, rarity=ItemRarity.RARE), set(), "Preserved Jawbone"
+        )
+
+    cold_t1 = engine.resolve_target("Bows", "ColdDamage", ilvl=82).matching_entries[0]
+    crit_t3 = engine.resolve_target("Bows", "t3 CriticalStrikeChanceIncrease", ilvl=82)
+    st_norm = CraftingState(base=bow, ilvl=82, rarity=ItemRarity.NORMAL)
+    st_magic = CraftingState(
+        base=bow, ilvl=82, rarity=ItemRarity.MAGIC, mods=[CraftingMod.from_entry(cold_t1)]
+    )
+
+    ev_norm = engine.evaluate_action(st_norm, set(crit_t3.matching_mod_ids), "Orb of Alchemy")
+    ev_magic = engine.evaluate_action(
+        st_magic,
+        set(crit_t3.matching_mod_ids),
+        "Orb of Alchemy",
+        protected_mod_ids={cold_t1.mod_id},
+    )
+    assert ev_norm.hit_probability > 0.0
+    assert ev_magic.hit_probability == pytest.approx(ev_norm.hit_probability, rel=1e-6)
+    assert ev_magic.collateral_remove_probability == 1.0
+
+    alch_hits = 0
+    for _ in range(1500):
+        nxt = engine.sample_transition(
+            st_magic, "Orb of Alchemy", None, set(crit_t3.matching_mod_ids), rng
+        )
+        assert nxt.rarity == ItemRarity.RARE
+        assert len(nxt.mods) == 4
+        if any(m.mod_id in crit_t3.matching_mod_ids for m in nxt.mods):
+            alch_hits += 1
+    assert abs((alch_hits / 1500.0) - ev_magic.hit_probability) < 0.025
+
+    st_rare_1m = CraftingState(
+        base=bow, ilvl=82, rarity=ItemRarity.RARE, mods=[CraftingMod.from_entry(cold_t1)]
+    )
+    ev_ge = engine.evaluate_action(
+        st_rare_1m,
+        set(crit_t3.matching_mod_ids),
+        "Greater Exalted Orb",
+        ["Omen of Greater Exaltation"],
+    )
+    ge_hits = 0
+    for _ in range(1500):
+        nxt = engine.sample_transition(
+            st_rare_1m,
+            "Greater Exalted Orb",
+            ["Omen of Greater Exaltation"],
+            set(crit_t3.matching_mod_ids),
+            rng,
+        )
+        assert len(nxt.mods) == 3
+        if any(m.mod_id in crit_t3.matching_mod_ids for m in nxt.mods):
+            ge_hits += 1
+    assert abs((ge_hits / 1500.0) - ev_ge.hit_probability) < 0.025
+    legal_rare = engine.enumerate_legal_actions(st_rare_1m)
+    assert any(
+        a.lever_name == "Exalted Orb" and "Omen of Greater Exaltation" in a.omens
+        for a in legal_rare
+    )
+
+    bow_mods = engine.get_mod_tiers("Bows", "normal")
+    prefs: list[CraftingMod] = []
+    suffs: list[CraftingMod] = []
+    seen_fams: set[str] = set()
+    for m in bow_mods:
+        if m.weight <= 0 or m.family_id in seen_fams:
+            continue
+        if m.affix_side == AffixSide.PREFIX and len(prefs) < 3:
+            prefs.append(CraftingMod.from_entry(m))
+            seen_fams.add(m.family_id)
+        elif m.affix_side == AffixSide.SUFFIX and len(suffs) < 2:
+            suffs.append(CraftingMod.from_entry(m))
+            seen_fams.add(m.family_id)
+
+    st_3p1s = CraftingState(base=bow, ilvl=82, rarity=ItemRarity.RARE, mods=[*prefs, suffs[0]])
+    pref_ess = engine.resolve_lever("Perfect Essence of Abrasion")
+    forced_abr = engine._lookup_forced_mod_entry(bow, pref_ess)
+    assert forced_abr is not None and forced_abr.affix_side == AffixSide.PREFIX
+
+    ev_3p_dex = engine.evaluate_action(
+        st_3p1s, {forced_abr.mod_id}, pref_ess.name, ["Omen of Dextral Crystallisation"]
+    )
+    assert ev_3p_dex.hit_probability == 0.0
+    for _ in range(50):
+        nxt_pe = engine.sample_transition(
+            st_3p1s, pref_ess.name, ["Omen of Dextral Crystallisation"], {forced_abr.mod_id}, rng
+        )
+        assert nxt_pe.prefix_count <= 3
+        nxt_pe_bare = engine.sample_transition(
+            st_3p1s, pref_ess.name, None, {forced_abr.mod_id}, rng
+        )
+        assert nxt_pe_bare.prefix_count <= 3
+
+    ev_bone_full_p = engine.evaluate_action(
+        st_3p1s, set(), "Preserved Jawbone", ["Omen of Sinistral Necromancy"]
+    )
+    assert "Full-affix overwrite" in ev_bone_full_p.notes
+    nxt_bone = engine.sample_transition(
+        st_3p1s, "Preserved Jawbone", ["Omen of Sinistral Necromancy"], set(), rng
+    )
+    assert nxt_bone.prefix_count == 3
+    assert nxt_bone.has_desecrated is True
+    assert len(nxt_bone.mods) == 4
+
+    reg_on_rare = engine.evaluate_action(st_3p1s, set(), "Greater Essence of Seeking")
+    assert reg_on_rare.hit_probability == 0.0
+    assert "Magic" in reg_on_rare.notes and "Perfect Essence" in reg_on_rare.notes
+    perf_on_magic = engine.evaluate_action(st_magic, set(), "Perfect Essence of Abrasion")
+    assert perf_on_magic.hit_probability == 0.0
+    assert "Rare" in perf_on_magic.notes and "Regal" in perf_on_magic.notes
+
+    st_5m = CraftingState(base=bow, ilvl=82, rarity=ItemRarity.RARE, mods=[*prefs, *suffs])
+    ev_frac5 = engine.evaluate_action(st_5m, {prefs[0].mod_id}, "Fracturing Orb")
+    assert ev_frac5.hit_probability == pytest.approx(0.2)
+    assert ev_frac5.warnings and "25.0%" in ev_frac5.warnings[0]
+    assert "WARNING" in ev_frac5.notes
+
+
+def test_pool_engine_catalog_delegation_and_cache_aliasing() -> None:
+    from poe2brain.crafting import pool
+
+    with pool.ModPoolEngine() as eng:
+        assert eng._conn is eng._catalog._conn
+        assert eng._levers_by_key is eng._catalog._levers_by_key
+        assert eng._all_levers is eng._catalog._all_levers
+        assert eng._mods_by_slug is eng._catalog._mods_by_slug
+        assert eng._bases_cache is eng._catalog._bases_cache
+
+        base = eng.resolve_base("Galvanic Wand")
+        assert base.poe2db_slug == "Wands"
+        lv = eng.resolve_lever("Celestial Alloy")
+        forced = eng._lookup_forced_mod_entry(base, lv)
+        assert forced is not None
+        assert forced.is_alloy is True

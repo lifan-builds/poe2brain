@@ -67,6 +67,7 @@ class LocaleCatalog:
     dds_to_bases: dict[str, list[tuple[str, int]]]
     dds_to_augment: dict[str, str]
     all_bases: set[str]
+    default_base_by_class: dict[str, str]
     augment_names: set[str]
     active_gems_by_en: dict[str, str]
     support_gems_by_en: dict[str, str]
@@ -150,18 +151,33 @@ def load_locale_catalog(db_path: Path | None = None) -> LocaleCatalog:
                     re.sub(r"[^a-z0-9]", "", uname[4:].lower()), (uname, btype)
                 )
 
+        default_base_candidates: dict[str, tuple[int, str]] = {}
         for row in db.query_all(
-            "SELECT name, drop_level, properties_json FROM base_items WHERE is_live_poe2 = 1"
+            "SELECT name, item_class, drop_level, properties_json "
+            "FROM base_items WHERE is_live_poe2 = 1"
         ):
             bname = str(row["name"])
+            bclass = str(row["item_class"] or "")
             dlvl = int(row["drop_level"] or 1)
             all_bases.add(bname)
+            if (
+                bclass
+                and not bname.startswith("Runeforged")
+                and not bname.startswith("DNT")
+            ):
+                cand = (dlvl, bname)
+                prev = default_base_candidates.get(bclass)
+                if prev is None or cand < prev:
+                    default_base_candidates[bclass] = cand
             en_by_category_lower.setdefault("base_item", {}).setdefault(bname.lower(), bname)
             props = json.loads(str(row["properties_json"] or "{}"))
             dds = str(props.get("dds_file") or "")
             if dds:
                 key = dds.removeprefix("Art/").removesuffix(".dds")
                 dds_to_bases.setdefault(key, []).append((bname, dlvl))
+        default_base_by_class = {
+            bclass: bname for bclass, (_, bname) in default_base_candidates.items()
+        }
 
         for row in db.query_all("SELECT name FROM augments WHERE is_live_poe2 = 1"):
             aname = str(row["name"])
@@ -329,6 +345,7 @@ def load_locale_catalog(db_path: Path | None = None) -> LocaleCatalog:
         dds_to_bases=dds_to_bases,
         dds_to_augment=dds_to_augment,
         all_bases=all_bases,
+        default_base_by_class=default_base_by_class,
         augment_names=augment_names,
         active_gems_by_en=active_gems_by_en,
         support_gems_by_en=support_gems_by_en,

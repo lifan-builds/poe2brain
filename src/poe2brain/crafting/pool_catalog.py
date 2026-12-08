@@ -6,16 +6,22 @@ import json
 import math
 import re
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from poe2brain.config import get_gamedata_db_path
+from poe2brain.crafting.mechanics import (
+    LEVER_ALIASES,
+    OFFICIAL_1_0_PATCH_NOTES_URL,
+)
 from poe2brain.models.common import AffixSide
-from poe2brain.models.crafting import ModTierSpec
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
 
 MARK_OF_ABYSS_MOD_ID = "MarkOfTheAbyssalLord"
+# Forced-mod ids that grant the Mark of the Abyssal Lord (a Desecration enabler, not a stat mod).
+ABYSS_MARK_FORCED_MOD_IDS: frozenset[str] = frozenset({"EssenceAbyssSuffix"})
 
 POB_CLASS_TO_SLUG_PREFIX: dict[str, str] = {
     "Helmet": "Helmets",
@@ -23,6 +29,10 @@ POB_CLASS_TO_SLUG_PREFIX: dict[str, str] = {
     "Gloves": "Gloves",
     "Boots": "Boots",
     "Shield": "Shields",
+    "Tower Shield": "Shields_str",
+    "Crest Shield": "Shields_str_int",
+    "Targe": "Shields_str_dex",
+    "Round Shield": "Shields_str_dex",  # soft alias for official 1.0 Targes
     "Buckler": "Bucklers",
     "Focus": "Foci",
     "Belt": "Belts",
@@ -48,40 +58,132 @@ POB_CLASS_TO_SLUG_PREFIX: dict[str, str] = {
     "Claw": "Claws",
     "Talisman": "Talismans",
     "Trap": "Traps",
-}
-
-_LEVER_ALIASES: dict[str, str] = {
-    "transmute": "orb_of_transmutation",
-    "transmutation": "orb_of_transmutation",
-    "greater_transmute": "greater_orb_of_transmutation",
-    "perfect_transmute": "perfect_orb_of_transmutation",
-    "augment": "orb_of_augmentation",
-    "augmentation": "orb_of_augmentation",
-    "greater_augment": "greater_orb_of_augmentation",
-    "perfect_augment": "perfect_orb_of_augmentation",
-    "regal": "regal_orb",
-    "greater_regal": "greater_regal_orb",
-    "perfect_regal": "perfect_regal_orb",
-    "exalt": "exalted_orb",
-    "exalted": "exalted_orb",
-    "greater_exalt": "greater_exalted_orb",
-    "greater_exalted": "greater_exalted_orb",
-    "perfect_exalt": "perfect_exalted_orb",
-    "perfect_exalted": "perfect_exalted_orb",
-    "chaos": "chaos_orb",
-    "greater_chaos": "greater_chaos_orb",
-    "perfect_chaos": "perfect_chaos_orb",
-    "annul": "orb_of_annulment",
-    "annulment": "orb_of_annulment",
-    "alchemy": "orb_of_alchemy",
-    "fracture": "fracturing_orb",
-    "fracturing": "fracturing_orb",
-    "whittling": "omen_of_whittling",
+    "TrapTool": "Traps",
 }
 
 
 class RemovedLeverError(ValueError):
-    """Raised when a caller requests a crafting currency/omen removed in PoE2 0.4/0.5."""
+    """Raised when a caller requests a crafting currency/omen removed or absent in live PoE2."""
+
+
+_POE1_REMOVED_LEVER_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?:^|_)(?:orb_of_)?scour(?:ing)?(?:_|$)"), "Orb of Scouring"),
+    (re.compile(r"(?:^|_)(?:orb_of_)?alteration(?:_|$)|^alt$"), "Orb of Alteration"),
+    (re.compile(r"(?:^|_)(?:orb_of_)?fusing(?:_|$)"), "Orb of Fusing"),
+    (re.compile(r"(?:^|_)chromatic(?:_orb)?(?:_|$)"), "Chromatic Orb"),
+    (re.compile(r"(?:^|_)fossils?(?:_|$)"), "Fossil"),
+    (re.compile(r"(?:^|_)resonators?(?:_|$)"), "Resonator"),
+    (re.compile(r"(?:^|_)(?:harvest|horticraft[a-z0-9_]*)(?:_|$)"), "Harvest"),
+    (re.compile(r"(?:^|_)eldritch(?:_|$)"), "Eldritch currency"),
+    (
+        re.compile(
+            r"(?:^|_)(?:crafting_bench|bench_craft|prefixes_cannot_be_changed|"
+            r"suffixes_cannot_be_changed|cannot_roll_(?:attack|caster)_mods?|multimod)(?:_|$)"
+        ),
+        "Crafting Bench",
+    ),
+)
+
+_WEAPON_CLASS_TAGS: frozenset[str] = frozenset({"weapon", "wand", "staff", "sceptre", "warstaff"})
+_WEAPON_FALLBACK_SLUGS: frozenset[str] = frozenset(
+    {
+        "Claws",
+        "Daggers",
+        "Wands",
+        "One_Hand_Swords",
+        "One_Hand_Axes",
+        "One_Hand_Maces",
+        "Sceptres",
+        "Spears",
+        "Flails",
+        "Bows",
+        "Staves",
+        "Two_Hand_Swords",
+        "Two_Hand_Axes",
+        "Two_Hand_Maces",
+        "Quarterstaves",
+        "Crossbows",
+        "Talismans",
+    }
+)
+
+
+_BASE_NAME_RENAMES_1_0: dict[str, str] = {
+    "bladed spear": "Sword Spear",
+    "sword spear": "Bladed Spear",
+}
+
+
+def collect_1_0_crafting_pool_warnings(
+    base: BaseItemEntry,
+    specs: Sequence[TargetSpec],
+) -> list[str]:
+    """Emit official PoE2 1.0.0 mod-pool drift warnings whenever local `mod_tiers` predate 1.0."""
+    slug = base.poe2db_slug
+    out: list[str] = []
+    texts = [
+        f"{sp.label} {' '.join(e.stat_text for e in sp.matching_entries[:2])}".lower()
+        for sp in specs
+    ]
+
+    if slug == "Quivers" and any(
+        any(el in txt for el in ("fire damage", "cold damage", "lightning damage"))
+        and "to attacks" in txt
+        for txt in texts
+    ):
+        out.append(
+            "PoE2 1.0.0 mod-pool change: Quivers no longer roll Added Fire, Cold, or Lightning "
+            "Damage to Attacks prefixes (only Physical flat damage remains; "
+            f"{OFFICIAL_1_0_PATCH_NOTES_URL})."
+        )
+
+    if slug in ("Wands", "Staves", "Foci") and any(
+        "level of" in txt
+        and "spell" in txt
+        and (
+            not sp.matching_entries
+            or any(e.affix_side == AffixSide.SUFFIX for e in sp.matching_entries)
+        )
+        for sp, txt in zip(specs, texts, strict=False)
+    ):
+        out.append(
+            "PoE2 1.0.0 mod-pool change: +Level of Spell Skills on Staves, Wands, and Foci moved "
+            "from Suffix to Prefix and was lowered (Staff up to +4 all / +5 specific, Wand +3/+4, "
+            f"Focus +1; % increased Spell/Type Damage prefixes became % More Damage; "
+            f"{OFFICIAL_1_0_PATCH_NOTES_URL})."
+        )
+
+    if slug.startswith("Gloves") and any("critical damage bonus" in txt for txt in texts):
+        out.append(
+            "PoE2 1.0.0 mod-pool change: Critical Damage Bonus was removed from Gloves and "
+            f"replaced by Critical Hit Chance ({OFFICIAL_1_0_PATCH_NOTES_URL})."
+        )
+
+    if slug in ("Ruby", "Emerald", "Sapphire", "Diamond") or slug.startswith("Time-Lost_"):
+        if any("critical hit chance" in txt for txt in texts):
+            out.append(
+                "PoE2 1.0.0 mod-pool change: Critical Hit Chance was removed from Jewels "
+                f"(generic Critical Damage Bonus remains; {OFFICIAL_1_0_PATCH_NOTES_URL})."
+            )
+    return out
+
+
+def base_matches_target_class(base: BaseItemEntry, target_class: str) -> bool:
+    """Return True when `base` belongs to a SQLite `crafting_levers.target_classes_json` class."""
+    if base.item_class == target_class:
+        return True
+    if target_class == "Weapon":
+        if base.item_class in ("Trap", "TrapTool"):
+            return False
+        if base.id.startswith("Metadata/Items/Weapons/"):
+            return True
+        if _WEAPON_CLASS_TAGS.intersection(base.tags):
+            return True
+        return base.poe2db_slug in _WEAPON_FALLBACK_SLUGS
+    slug_prefix = POB_CLASS_TO_SLUG_PREFIX.get(target_class)
+    if slug_prefix and base.poe2db_slug.startswith(slug_prefix):
+        return True
+    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,24 +223,6 @@ class ModEntry:
     spawn_weights: tuple[tuple[str, int], ...]
     mod_tags: tuple[str, ...]
     stat_text: str
-
-    def to_spec(self) -> ModTierSpec:
-        return ModTierSpec(
-            mod_id=self.mod_id,
-            family_id=self.family_id,
-            base_group_slug=self.base_group_slug,
-            source_pool=self.source_pool,
-            affix_side=self.affix_side,
-            affix_name=self.affix_name or None,
-            internal_rank_asc=max(1, self.internal_rank_asc),
-            display_tier=max(1, self.display_tier),
-            required_level=self.required_level,
-            weight=self.weight,
-            weight_confidence=self.weight_confidence,
-            boss_tag=self.boss_tag,
-            tags=list(self.mod_tags),
-            stat_text=self.stat_text,
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,6 +294,7 @@ class CraftingState:
     mods: list[CraftingMod] = field(default_factory=list)
     quality: int = 0
     catalyst_tag: str | None = None
+    extra_blocked_families: frozenset[str] = field(default_factory=frozenset)
 
     def clone(self) -> CraftingState:
         return CraftingState(
@@ -219,6 +304,7 @@ class CraftingState:
             mods=list(self.mods),
             quality=self.quality,
             catalyst_tag=self.catalyst_tag,
+            extra_blocked_families=self.extra_blocked_families,
         )
 
     @property
@@ -258,7 +344,10 @@ class CraftingState:
         return any(m.is_abyss_mark for m in self.mods)
 
     def blocked_families(self) -> set[str]:
-        return {fam for m in self.mods for fam in m.families}
+        fams = {fam for m in self.mods for fam in m.families}
+        if self.extra_blocked_families:
+            fams.update(self.extra_blocked_families)
+        return fams
 
     def effective_tags(self) -> set[str]:
         tags = set(self.base.tags)
@@ -277,6 +366,7 @@ class TargetSpec:
     matching_mod_ids: frozenset[str]
     matching_entries: tuple[ModEntry, ...]
     max_display_tier: int | None = 1
+    defaulted_to_t1: bool = False
 
     def is_satisfied_by(self, state: CraftingState) -> bool:
         return any(m.mod_id in self.matching_mod_ids for m in state.mods)
@@ -297,6 +387,7 @@ class PoolEvalResult:
     target_weight: int
     matching_tiers: tuple[ModEntry, ...]
     notes: str = ""
+    warnings: tuple[str, ...] = ()
 
 
 def _norm_key(text: str) -> str:
@@ -406,9 +497,18 @@ class PoolCatalog:
         if "homogenising" in key or "homogenizing" in key:
             key = key.replace("homogenizing", "homogenising")
 
-        key = _LEVER_ALIASES.get(key, key)
+        key = LEVER_ALIASES.get(key, key)
         entry = self._levers_by_key.get(key)
         if entry is None:
+            for pat, poe1_label in _POE1_REMOVED_LEVER_PATTERNS:
+                if pat.search(key):
+                    raise RemovedLeverError(
+                        f"{poe1_label!r} ({name_or_id!r}) does not exist in Path of Exile 2: "
+                        "PoE1 reset currencies (Scouring/Alteration/Fusing/Chromatic), Fossils, "
+                        "Resonators, Harvest, Eldritch currencies, and the Crafting Bench were "
+                        "removed. Use PoE2 Tiered Orbs, Essences, Perfect/Corrupted Essences, "
+                        "Verisium Alloys, Desecration Bones, or Omens instead."
+                    )
             for cand_key, cand in self._levers_by_key.items():
                 if key in cand_key:
                     entry = cand
@@ -417,11 +517,121 @@ class PoolCatalog:
             raise ValueError(f"Unknown PoE2 crafting lever: {name_or_id!r}")
         if not entry.is_active_drop_in_patch and not allow_legacy:
             raise RemovedLeverError(
-                f"{entry.name!r} is NOT active in PoE2 Patch 0.5.5: Omen of Homogenising "
+                f"{entry.name!r} is NOT active in live PoE2: Omen of Homogenising "
                 "Exaltation/Coronation were removed from drop pools in Patch 0.4, and "
                 "Recombinators were phased out in Patch 0.5."
             )
         return entry
+
+    def lever_matches_base_class(self, base: BaseItemEntry, lever: LeverEntry) -> bool:
+        """Check whether `lever` applies to `base`'s item class using SQLite `target_classes`."""
+        if not lever.target_classes:
+            return True
+        return any(base_matches_target_class(base, cls) for cls in lever.target_classes)
+
+    def bone_family_for_base(self, base: BaseItemEntry) -> str | None:
+        """Return the active Desecration Bone family (`Jawbone`/`Rib`/`Collarbone`) for `base`."""
+        for lv in self.list_levers("bone", active_only=True):
+            if self.lever_matches_base_class(base, lv):
+                parts = lv.name.rsplit(" ", 1)
+                if len(parts) == 2:
+                    return parts[1]
+        return None
+
+    def matching_bone_for_base(
+        self, base: BaseItemEntry, attempted_bone: LeverEntry
+    ) -> LeverEntry | None:
+        """Return the matching bone lever for `base` preserving tier prefix when available."""
+        tier_prefix = attempted_bone.name.split(" ", 1)[0]
+        compat = [
+            lv
+            for lv in self.list_levers("bone", active_only=True)
+            if self.lever_matches_base_class(base, lv)
+        ]
+        if not compat:
+            return None
+        for lv in compat:
+            if lv.name.startswith(f"{tier_prefix} "):
+                return lv
+        for lv in compat:
+            if lv.name.startswith("Preserved "):
+                return lv
+        return compat[0]
+
+    def normal_display_tier_for_mod(
+        self, base_slug: str, mod: ModEntry, ilvl: int = 100
+    ) -> int | None:
+        """Map an Essence/Alloy/Desecrated mod to its equivalent normal-pool display tier."""
+        normal_mods = self.get_mod_tiers(base_slug, "normal")
+        for nm in normal_mods:
+            if nm.mod_id == mod.mod_id:
+                return nm.display_tier
+        bounds = _extract_primary_roll_bounds(mod.stat_text)
+        if bounds is None:
+            return None
+        same_fam = [
+            nm
+            for nm in normal_mods
+            if nm.family_id == mod.family_id
+            and nm.affix_side == mod.affix_side
+            and nm.required_level <= ilvl
+        ]
+        if not same_fam:
+            return None
+        same_fam.sort(key=lambda m: m.display_tier)
+        mod_hi = bounds[1]
+        for nm in same_fam:
+            nb = _extract_primary_roll_bounds(nm.stat_text)
+            if nb is not None and mod_hi >= nb[0]:
+                return nm.display_tier
+        return same_fam[-1].display_tier
+
+    def find_essence_tier_shortcuts(
+        self,
+        base: BaseItemEntry,
+        ilvl: int,
+        specs: Sequence[TargetSpec],
+    ) -> list[str]:
+        """Surface warnings when unqualified `<=T1` targets have deterministic T2-T4 Essences."""
+        warnings: list[str] = []
+        active_essences = [
+            lv
+            for cat in ("essence", "perfect_or_corrupted_essence", "alloy")
+            for lv in self.list_levers(cat, active_only=True)
+            if lv.forced_mods and not ABYSS_MARK_FORCED_MOD_IDS.issuperset(lv.forced_mods.values())
+        ]
+        for sp in specs:
+            if not sp.defaulted_to_t1:
+                continue
+            best_hit: tuple[int, int, float, LeverEntry, ModEntry] | None = None
+            for lv in active_essences:
+                forced = self.lookup_forced_mod_entry(base, lv)
+                if forced is None:
+                    continue
+                if forced.affix_side != sp.affix_side or forced.family_id != sp.family_id:
+                    continue
+                if forced.mod_id in sp.matching_mod_ids:
+                    continue
+                eq_tier = self.normal_display_tier_for_mod(base.poe2db_slug, forced, ilvl)
+                if eq_tier is None or not (2 <= eq_tier <= 4):
+                    continue
+                bounds = _extract_primary_roll_bounds(forced.stat_text)
+                hi_val = bounds[1] if bounds is not None else 0.0
+                # Prefer lowest display_tier, then Magic->Rare essence, then higher roll
+                cat_rank = 0 if lv.category == "essence" else 1
+                cand = (eq_tier, cat_rank, -hi_val, lv, forced)
+                if best_hit is None or cand[:3] < best_hit[:3]:
+                    best_hit = cand
+            if best_hit is not None:
+                eq_tier, _, _, lv, forced = best_hit
+                stat_line = forced.stat_text.splitlines()[0] if forced.stat_text else forced.mod_id
+                warnings.append(
+                    f"Target {sp.family_id!r} defaulted to <=T1 (no explicit tier given): "
+                    f"{lv.name} deterministically guarantees T{eq_tier} ({stat_line}) on "
+                    f"{base.poe2db_slug}; specify 't{eq_tier} {sp.family_id}' if T{eq_tier} "
+                    "is acceptable."
+                )
+        return warnings
 
     def resolve_base(self, base_name_or_slug: str) -> BaseItemEntry:
         from poe2brain.knowledge.zh_aliases import translate_zh_query
@@ -430,7 +640,7 @@ class PoolCatalog:
         for prefix in ("Superior ", "Exceptional ", "Runeforged ", "Runemastered "):
             if clean.startswith(prefix):
                 clean = clean[len(prefix) :].strip()
-        # PoE2 0.5.5 shortened "<Type> Precursor Tablet" -> "<Type> Tablet"
+        # PoE2 shortened "<Type> Precursor Tablet" -> "<Type> Tablet"
         if clean.lower() == "precursor tablet":
             clean = "Irradiated Tablet"
         elif "precursor tablet" in clean.lower():
@@ -450,6 +660,18 @@ class PoolCatalog:
             """,
             (clean,),
         ).fetchone()
+
+        # 1b. Cross-patch base rename alias (e.g. 1.0 Bladed Spear <-> 0.5.5 Sword Spear)
+        if row is None and cache_key in _BASE_NAME_RENAMES_1_0:
+            row = self._conn.execute(
+                """
+                SELECT * FROM base_items
+                WHERE lower(name) = lower(?) AND poe2db_slug IS NOT NULL
+                ORDER BY is_live_poe2 DESC, drop_level DESC
+                LIMIT 1
+                """,
+                (_BASE_NAME_RENAMES_1_0[cache_key],),
+            ).fetchone()
 
         # 2. Match by poe2db_slug directly (prefer neutral base with fewest 'no_*' tags)
         if row is None:
@@ -633,7 +855,17 @@ class PoolCatalog:
         return [m for m in all_mods if m.source_pool == source_pool]
 
     def lookup_forced_mod_entry(self, base: BaseItemEntry, lever: LeverEntry) -> ModEntry | None:
-        if lever.name == "Essence of the Abyss":
+        mod_id = lever.forced_mods.get(base.poe2db_slug) or lever.forced_mods.get(base.item_class)
+        if mod_id is None:
+            for k, v in lever.forced_mods.items():
+                mapped_pref = POB_CLASS_TO_SLUG_PREFIX.get(k)
+                if mapped_pref and base.poe2db_slug.startswith(mapped_pref):
+                    mod_id = v
+                    break
+        if mod_id is None:
+            return None
+
+        if mod_id in ABYSS_MARK_FORCED_MOD_IDS:
             return ModEntry(
                 mod_id=MARK_OF_ABYSS_MOD_ID,
                 mod_type=MARK_OF_ABYSS_MOD_ID,
@@ -657,16 +889,6 @@ class PoolCatalog:
                 mod_tags=(),
                 stat_text="Bears the Mark of the Abyssal Lord",
             )
-
-        mod_id = lever.forced_mods.get(base.poe2db_slug) or lever.forced_mods.get(base.item_class)
-        if mod_id is None:
-            for k, v in lever.forced_mods.items():
-                mapped_pref = POB_CLASS_TO_SLUG_PREFIX.get(k)
-                if mapped_pref and base.poe2db_slug.startswith(mapped_pref):
-                    mod_id = v
-                    break
-        if mod_id is None:
-            return None
 
         for entry in self.get_mod_tiers(base.poe2db_slug):
             if entry.mod_id == mod_id:
@@ -852,8 +1074,11 @@ class PoolCatalog:
         top = chosen[0]
 
         # Include equivalent cross-pool Essence / Perfect Essence / Alloy / Desecrated mods
-        # in the same family + affix side when their roll magnitude satisfies the target floor.
+        # in the same family + affix side ONLY when a stat line matches `top`'s exact stat
+        # pattern (rejecting conditional variants like "while on Full Mana" or "further than 6m")
+        # and its roll magnitude satisfies the target floor.
         if pool_filter is None:
+            top_line_pat = _strip_numbers_to_pattern(top.stat_text.splitlines()[0])
             chosen_bounds = [
                 b[0] for m in chosen if (b := _extract_primary_roll_bounds(m.stat_text)) is not None
             ]
@@ -872,7 +1097,17 @@ class PoolCatalog:
                     continue
                 if cand.source_pool not in ("essence", "perfect_essence", "alloy", "desecrated"):
                     continue
-                c_bounds = _extract_primary_roll_bounds(cand.stat_text)
+                matching_line = next(
+                    (
+                        ln
+                        for ln in cand.stat_text.splitlines()
+                        if _strip_numbers_to_pattern(ln) == top_line_pat
+                    ),
+                    None,
+                )
+                if matching_line is None:
+                    continue
+                c_bounds = _extract_primary_roll_bounds(matching_line)
                 if min_roll_floor is not None and c_bounds is not None:
                     if c_bounds[1] >= min_roll_floor:
                         chosen.append(cand)
@@ -886,6 +1121,9 @@ class PoolCatalog:
             matching_mod_ids=frozenset(m.mod_id for m in chosen),
             matching_entries=tuple(chosen),
             max_display_tier=effective_max_tier,
+            defaulted_to_t1=(
+                not explicit_tier_given and requested_val is None and effective_max_tier == 1
+            ),
         )
 
     def parse_state_from_item(self, item: ParsedItem) -> CraftingState:

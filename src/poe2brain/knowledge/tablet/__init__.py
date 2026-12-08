@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""PoE2 0.5.5 Endgame Precursor Tablet Planner, Inspector & Stash Regex Compiler."""
+"""PoE2 Endgame Precursor Tablet Planner, Inspector & Stash Regex Compiler."""
 
 from __future__ import annotations
 
+from poe2brain.knowledge.regex import POE2_STASH_REGEX_MAX_CHARS
 from poe2brain.knowledge.tablet.blueprints import (
     _DEFAULT_FALLBACK_SLOTS,
     _GOAL_BLUEPRINTS,
@@ -72,7 +73,6 @@ from poe2brain.knowledge.tablet.regex import (
     _resolve_queries_against_scope,
     compile_tablet_regex,
 )
-from poe2brain.knowledge.waystone_regex import POE2_STASH_REGEX_MAX_CHARS
 
 __all__ = [
     "ALL_TABLET_SLUGS",

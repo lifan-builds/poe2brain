@@ -5,7 +5,6 @@ from __future__ import annotations
 import atexit
 import json
 import os
-import queue
 import selectors
 import signal
 import socket
@@ -14,20 +13,305 @@ import sys
 import threading
 import time
 import weakref
-from collections import deque
+import zlib
+from collections import OrderedDict, deque
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, TextIO
+from typing import TYPE_CHECKING, Any, TextIO
 
-from poe2brain.config import REPO_ROOT, Pob2RuntimePaths, get_pob2_dir, get_pob2_paths
-from poe2brain.pob.bootstrap import bootstrap_pob2_runtime
+if TYPE_CHECKING:
+    import queue
+
+from poe2brain._subprocess import windows_no_window_kwargs
+from poe2brain.config import (
+    REPO_ROOT,
+    Pob2RuntimePaths,
+    get_cache_dir,
+    get_pob2_dir,
+    get_pob2_paths,
+)
 
 BRIDGE_LUA_PATH: Path = Path(__file__).resolve().parent / "lua" / "pob2_bridge.lua"
 BOOTSTRAP_SCRIPT_PATH: Path = REPO_ROOT / "scripts" / "bootstrap_pob2.sh"
 POB_SOCKET_ENV_VAR: str = "POE2BRAIN_POB_SOCKET"
 POB_IDLE_TIMEOUT_ENV_VAR: str = "POE2BRAIN_POB_IDLE_TIMEOUT"
+POB_PATCH_OVERLAY_ENV_VAR: str = "POE2BRAIN_POB_PATCH_OVERLAY"
 DEFAULT_IDLE_TIMEOUT_SECONDS: float = 60.0
 DEFAULT_REQUEST_TIMEOUT_SECONDS: float = 300.0 if os.name == "nt" else 120.0
+MAX_UNDO_HISTORY: int = 30
+MAX_SUMMARY_CACHE_ENTRIES: int = 8
+
+
+def _normalize_patch_overlay_token(mode: str | bool | None) -> str:
+    if mode is False:
+        return "off"
+    if mode is None or mode is True:
+        return "1.0"
+    tok = str(mode).strip().lower()
+    if tok in ("off", "0", "false", "none"):
+        return "off"
+    if tok in ("", "1.0", "1.0.0", "1_0", "1", "true", "on"):
+        return "1.0"
+    if tok == "auto":
+        return "auto"
+    raise ValueError(f"Unsupported patch overlay mode {mode!r} (expected 'off', '1.0', or 'auto')")
+
+
+def resolve_default_patch_overlay(*, loaded_tree_version: str | None = None) -> str:
+    """Resolve the automatic PoB2 Lua patch overlay mode ('1.0' | 'off').
+
+    Defaults to '1.0' ON whenever loaded PoB2 TreeData is older than 1_0,
+    and auto-disables cleanly ('off') once upstream PoB2 ships TreeData/1_0.
+    Set `POE2BRAIN_POB_PATCH_OVERLAY=off` (or call `set_patch_overlay("off")`) for A/B diffs.
+    """
+    raw_env = os.environ.get(POB_PATCH_OVERLAY_ENV_VAR)
+    if raw_env is not None and raw_env.strip() != "":
+        norm = _normalize_patch_overlay_token(raw_env)
+        if norm != "auto":
+            if norm == "1.0" and loaded_tree_version:
+                head = str(loaded_tree_version).strip().split("_", 1)[0]
+                if head.isdigit() and int(head) >= 1:
+                    return "off"
+            return norm
+    from poe2brain.pob.audit import is_pob2_1_0_calc_drift_active
+
+    return (
+        "1.0"
+        if is_pob2_1_0_calc_drift_active(loaded_tree_version=loaded_tree_version)
+        else "off"
+    )
+
+
+class SlotSummaryCache:
+    """Thread-safe LRU cache for read-only `get_build_summary` keyed by `(slot, xml_sha256)`.
+
+    Strictly invalidated whenever any mutating RPC touches a slot (or the bridge restarts).
+    Scratch slots (`__*`) are never cached so temporary sandboxes cannot evict user slots.
+    """
+
+    def __init__(self, maxsize: int = MAX_SUMMARY_CACHE_ENTRIES) -> None:
+        self.maxsize = max(1, int(maxsize))
+        self._lock = threading.RLock()
+        self._entries: OrderedDict[
+            tuple[str, str, bool, bool, tuple[str, ...] | None], dict[str, Any]
+        ] = OrderedDict()
+        self._slot_tags: dict[str, str] = {}
+        self._slot_gen: dict[str, int] = {}
+        self._clear_seq: int = 0
+        self._epoch: int = 0
+        self.hits: int = 0
+        self.misses: int = 0
+
+    def _sync_epoch_locked(self, epoch: int) -> None:
+        if epoch != self._epoch:
+            self._entries.clear()
+            self._slot_tags.clear()
+            self._slot_gen.clear()
+            self._clear_seq += 1
+            self._epoch = epoch
+
+    @staticmethod
+    def _variant_key(params: Mapping[str, Any]) -> tuple[bool, bool, tuple[str, ...] | None]:
+        include_raw = params.get("includeItemRaw") is True
+        include_swap = params.get("includeWeaponSwap") is True
+        raw_fields = params.get("fields")
+        fields_key = tuple(str(f) for f in raw_fields) if isinstance(raw_fields, list) else None
+        return include_raw, include_swap, fields_key
+
+    def _xml_key_locked(self, slot: str) -> str:
+        tag = self._slot_tags.get(slot)
+        if tag:
+            return tag
+        return f"gen:{self._clear_seq}:{self._slot_gen.get(slot, 0)}"
+
+    def slot_generation(self, slot: str, *, epoch: int = 0) -> tuple[int, int]:
+        with self._lock:
+            self._sync_epoch_locked(epoch)
+            return self._clear_seq, self._slot_gen.get(slot, 0)
+
+    def get(
+        self,
+        slot: str,
+        params: Mapping[str, Any],
+        *,
+        epoch: int = 0,
+    ) -> dict[str, Any] | None:
+        if slot.startswith("__"):
+            return None
+        with self._lock:
+            self._sync_epoch_locked(epoch)
+            key = (slot, self._xml_key_locked(slot), *self._variant_key(params))
+            cached = self._entries.get(key)
+            if cached is not None:
+                self._entries.move_to_end(key)
+                self.hits += 1
+                return cached
+            self.misses += 1
+            return None
+
+    def put(
+        self,
+        slot: str,
+        params: Mapping[str, Any],
+        summary: dict[str, Any],
+        *,
+        epoch: int = 0,
+        expected_gen: tuple[int, int] | None = None,
+    ) -> None:
+        if slot.startswith("__"):
+            return
+        with self._lock:
+            self._sync_epoch_locked(epoch)
+            if expected_gen is not None and (
+                self._clear_seq,
+                self._slot_gen.get(slot, 0),
+            ) != expected_gen:
+                return
+            key = (slot, self._xml_key_locked(slot), *self._variant_key(params))
+            self._entries[key] = summary
+            self._entries.move_to_end(key)
+            while len(self._entries) > self.maxsize:
+                self._entries.popitem(last=False)
+
+    def invalidate_slot(
+        self,
+        slot: str,
+        *,
+        new_tag: str | None = None,
+        clear_tag: bool = True,
+    ) -> None:
+        with self._lock:
+            self._slot_gen[slot] = self._slot_gen.get(slot, 0) + 1
+            stale_keys = [k for k in self._entries if k[0] == slot]
+            for k in stale_keys:
+                del self._entries[k]
+            if new_tag is not None:
+                self._slot_tags[slot] = new_tag
+            elif clear_tag:
+                self._slot_tags.pop(slot, None)
+
+    def bind_slot_tag(
+        self,
+        slot: str,
+        tag: str,
+        *,
+        rekey_existing: bool = False,
+    ) -> None:
+        if slot.startswith("__") or not tag:
+            return
+        with self._lock:
+            old_tag = self._slot_tags.get(slot)
+            if old_tag == tag:
+                return
+            if rekey_existing:
+                rebuilt: OrderedDict[
+                    tuple[str, str, bool, bool, tuple[str, ...] | None], dict[str, Any]
+                ] = OrderedDict()
+                for k, v in self._entries.items():
+                    if k[0] == slot:
+                        rebuilt[(slot, tag, k[2], k[3], k[4])] = v
+                    else:
+                        rebuilt[k] = v
+                self._entries = rebuilt
+            else:
+                stale_keys = [k for k in self._entries if k[0] == slot]
+                for k in stale_keys:
+                    del self._entries[k]
+            self._slot_tags[slot] = tag
+
+    def get_slot_tag(self, slot: str, *, epoch: int = 0) -> str | None:
+        with self._lock:
+            self._sync_epoch_locked(epoch)
+            return self._slot_tags.get(slot)
+
+    def clear_all(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            self._slot_tags.clear()
+            self._slot_gen.clear()
+            self._clear_seq += 1
+
+    def stats(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "entries": len(self._entries),
+                "maxsize": self.maxsize,
+                "hits": self.hits,
+                "misses": self.misses,
+                "slots": list(dict.fromkeys(k[0] for k in self._entries)),
+            }
+
+
+class SlotHistoryStore:
+    """Thread-safe per-slot zlib-compressed XML undo/redo stack (up to `max_depth` steps)."""
+
+    def __init__(self, max_depth: int = MAX_UNDO_HISTORY) -> None:
+        self.max_depth = max(1, int(max_depth))
+        self._lock = threading.RLock()
+        self._undo: dict[str, list[bytes]] = {}
+        self._redo: dict[str, list[bytes]] = {}
+
+    def push(self, slot: str, xml_text: str) -> tuple[int, int]:
+        compressed = zlib.compress(xml_text.encode("utf-8"), level=6)
+        with self._lock:
+            u_stack = self._undo.setdefault(slot, [])
+            u_stack.append(compressed)
+            if len(u_stack) > self.max_depth:
+                del u_stack[: len(u_stack) - self.max_depth]
+            self._redo[slot] = []
+            return len(u_stack), 0
+
+    def pop_undo(self, slot: str, current_xml: str) -> tuple[str, int, int] | None:
+        cur_z = zlib.compress(current_xml.encode("utf-8"), level=6)
+        with self._lock:
+            u_stack = self._undo.get(slot)
+            if not u_stack:
+                return None
+            prev_z = u_stack.pop()
+            r_stack = self._redo.setdefault(slot, [])
+            r_stack.append(cur_z)
+            if len(r_stack) > self.max_depth:
+                del r_stack[: len(r_stack) - self.max_depth]
+            return zlib.decompress(prev_z).decode("utf-8"), len(u_stack), len(r_stack)
+
+    def pop_redo(self, slot: str, current_xml: str) -> tuple[str, int, int] | None:
+        cur_z = zlib.compress(current_xml.encode("utf-8"), level=6)
+        with self._lock:
+            r_stack = self._redo.get(slot)
+            if not r_stack:
+                return None
+            next_z = r_stack.pop()
+            u_stack = self._undo.setdefault(slot, [])
+            u_stack.append(cur_z)
+            if len(u_stack) > self.max_depth:
+                del u_stack[: len(u_stack) - self.max_depth]
+            return zlib.decompress(next_z).decode("utf-8"), len(u_stack), len(r_stack)
+
+    def has_undo(self, slot: str) -> bool:
+        with self._lock:
+            return bool(self._undo.get(slot))
+
+    def has_redo(self, slot: str) -> bool:
+        with self._lock:
+            return bool(self._redo.get(slot))
+
+    def status(self, slot: str) -> dict[str, int]:
+        with self._lock:
+            return {
+                "undoDepth": len(self._undo.get(slot, ())),
+                "redoDepth": len(self._redo.get(slot, ())),
+                "maxDepth": self.max_depth,
+            }
+
+    def clear_slot(self, slot: str) -> None:
+        with self._lock:
+            self._undo.pop(slot, None)
+            self._redo.pop(slot, None)
+
+    def clear_all(self) -> None:
+        with self._lock:
+            self._undo.clear()
+            self._redo.clear()
 
 
 class Pob2BridgeError(RuntimeError):
@@ -112,7 +396,7 @@ def _idle_watchdog_entry(
 class Pob2Bridge:
     """Thread-safe JSON-RPC 2.0 client for PathOfBuilding-PoE2 (stdio or Unix socket)."""
 
-    _default_target: tuple[Path | None, Path] | None = None
+    _default_target: tuple[Path | None, Path, bool, Path] | None = None
 
     def __init__(
         self,
@@ -152,6 +436,9 @@ class Pob2Bridge:
         self._state_epoch = 0
         self._idle_wake_event = threading.Event()
         self._idle_thread: threading.Thread | None = None
+        self._local_history = SlotHistoryStore(max_depth=MAX_UNDO_HISTORY)
+        self._explicit_patch_overlay: str | None = None
+        self._synced_patch_overlay: str | None = None
         _LIVE_BRIDGES.add(self)
 
     @property
@@ -177,7 +464,8 @@ class Pob2Bridge:
         if self._explicit_socket_path is not None:
             return self._explicit_socket_path
         if self._explicit_pob2_dir is not None:
-            return None
+            if self._explicit_pob2_dir.expanduser().resolve() != get_pob2_dir().resolve():
+                return None
         env_sock = os.environ.get(POB_SOCKET_ENV_VAR, "").strip()
         if env_sock:
             return Path(env_sock)
@@ -231,6 +519,8 @@ class Pob2Bridge:
                 "Run 'poe2 bootstrap pob2' first."
             )
         try:
+            from poe2brain.pob.bootstrap import bootstrap_pob2_runtime
+
             return bootstrap_pob2_runtime(
                 pob2_dir=self._explicit_pob2_dir,
                 timeout=self.bootstrap_timeout,
@@ -320,6 +610,13 @@ class Pob2Bridge:
             else:
                 env["LUA_CPATH"] = f"{paths.bin_dir}/?.so;{existing_cpath};;"
             env["POB2_SRC_DIR"] = str(paths.src_dir)
+            boot_overlay = (
+                self._explicit_patch_overlay
+                if self._explicit_patch_overlay in ("off", "1.0")
+                else resolve_default_patch_overlay()
+            )
+            env[POB_PATCH_OVERLAY_ENV_VAR] = boot_overlay
+            self._synced_patch_overlay = boot_overlay
 
             cmd = (
                 [sys.executable, "-m", "poe2brain.pob.win_luajit", str(self.bridge_lua_path)]
@@ -337,9 +634,7 @@ class Pob2Bridge:
                 "env": env,
                 "start_new_session": (os.name != "nt"),
             }
-            if os.name == "nt":
-                popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            proc = subprocess.Popen(cmd, **popen_kwargs)
+            proc = subprocess.Popen(cmd, **popen_kwargs, **windows_no_window_kwargs())
             self._proc = proc
             self._proc_finalizer = weakref.finalize(self, _reap_popen, proc)
             stderr_buf: deque[str] = deque(maxlen=64)
@@ -467,6 +762,8 @@ class Pob2Bridge:
     def _readline_with_timeout(self, proc: subprocess.Popen[str], timeout: float) -> str:
         assert proc.stdout is not None
         if os.name == "nt":
+            import queue
+
             if self._win_read_queue is None:
                 out_q: queue.Queue[tuple[str | None, BaseException | None]] = queue.Queue(maxsize=1)
                 self._win_read_queue = out_q
@@ -669,6 +966,49 @@ class Pob2Bridge:
         res = self.call("ping")
         return dict(res) if isinstance(res, Mapping) else {"ok": False}
 
+    def set_patch_overlay(
+        self,
+        mode: str | bool,
+        *,
+        slot: str = "main",
+        force_refresh: bool = False,
+    ) -> dict[str, Any]:
+        """Explicitly set the PoB2 Lua patch overlay ('off', '1.0', or 'auto')."""
+        norm = _normalize_patch_overlay_token(mode)
+        if norm == "auto":
+            self._explicit_patch_overlay = None
+            target = resolve_default_patch_overlay()
+        else:
+            self._explicit_patch_overlay = norm
+            target = norm
+        res = self.call(
+            "set_patch_overlay",
+            {"slot": slot, "mode": target, "forceRefresh": force_refresh},
+        )
+        out = dict(res) if isinstance(res, Mapping) else {"ok": False, "patchOverlay": "off"}
+        self._synced_patch_overlay = target
+        return out
+
+    def sync_patch_overlay(
+        self,
+        *,
+        slot: str = "main",
+        loaded_tree_version: str | None = None,
+    ) -> str:
+        """Keep the live Lua bridge overlay synchronized with effective patch / tree version."""
+        if self._explicit_patch_overlay in ("off", "1.0"):
+            desired = self._explicit_patch_overlay
+        else:
+            desired = resolve_default_patch_overlay(loaded_tree_version=loaded_tree_version)
+        if self._synced_patch_overlay is None and not self.is_running:
+            return desired
+        if desired != self._synced_patch_overlay:
+            res = self.call("set_patch_overlay", {"slot": slot, "mode": desired})
+            self._synced_patch_overlay = desired
+            if isinstance(res, Mapping) and isinstance(res.get("patchOverlay"), str):
+                return str(res["patchOverlay"])
+        return desired
+
     def call_batch(self, calls: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         payload_calls = [
             {"method": str(c["method"]), "params": dict(c.get("params") or {})} for c in calls
@@ -677,6 +1017,101 @@ class Pob2Bridge:
         if isinstance(res, Mapping) and isinstance(res.get("results"), list):
             return list(res["results"])
         return []
+
+    def push_undo_snapshot(self, slot: str = "main", *, xml: str | None = None) -> dict[str, Any]:
+        """Push an XML snapshot onto `slot`'s 30-step undo stack (daemon or local bridge)."""
+        if self.socket_path is not None:
+            params: dict[str, Any] = {"slot": slot}
+            if xml is not None:
+                params["xml"] = xml
+            return dict(self.call("history_push", params))
+        if xml is None:
+            exported = self.call("export_build_xml", {"slot": slot})
+            xml = str(exported.get("xml") or "")
+        u_depth, r_depth = self._local_history.push(slot, xml)
+        return {
+            "ok": True,
+            "slot": slot,
+            "undoDepth": u_depth,
+            "redoDepth": r_depth,
+            "maxDepth": self._local_history.max_depth,
+        }
+
+    def undo_slot(self, slot: str = "main") -> dict[str, Any]:
+        """Pop and restore the most recent snapshot from `slot`'s 30-step undo stack."""
+        if self.socket_path is not None:
+            return dict(self.call("history_undo", {"slot": slot}))
+        if not self._local_history.has_undo(slot):
+            res = dict(self.call("undo", {"slot": slot}))
+            res.setdefault("ok", True)
+            res["action"] = "undo"
+            res["maxDepth"] = self._local_history.max_depth
+            return res
+        cur_xml = str(self.call("export_build_xml", {"slot": slot}).get("xml") or "")
+        popped = self._local_history.pop_undo(slot, cur_xml)
+        if popped is None:
+            raise Pob2BridgeError(f"Nothing to undo in slot '{slot}'")
+        prev_xml, u_depth, r_depth = popped
+        try:
+            loaded = dict(
+                self.call("load_build_xml", {"slot": slot, "xml": prev_xml, "name": slot})
+            )
+        except Exception:
+            self._local_history.pop_redo(slot, prev_xml)
+            raise
+        loaded.update(
+            {
+                "ok": True,
+                "slot": slot,
+                "action": "undo",
+                "undoDepth": u_depth,
+                "redoDepth": r_depth,
+                "maxDepth": self._local_history.max_depth,
+            }
+        )
+        return loaded
+
+    def redo_slot(self, slot: str = "main") -> dict[str, Any]:
+        """Pop and restore the most recent snapshot from `slot`'s 30-step redo stack."""
+        if self.socket_path is not None:
+            return dict(self.call("history_redo", {"slot": slot}))
+        if not self._local_history.has_redo(slot):
+            res = dict(self.call("redo", {"slot": slot}))
+            res.setdefault("ok", True)
+            res["action"] = "redo"
+            res["maxDepth"] = self._local_history.max_depth
+            return res
+        cur_xml = str(self.call("export_build_xml", {"slot": slot}).get("xml") or "")
+        popped = self._local_history.pop_redo(slot, cur_xml)
+        if popped is None:
+            raise Pob2BridgeError(f"Nothing to redo in slot '{slot}'")
+        next_xml, u_depth, r_depth = popped
+        try:
+            loaded = dict(
+                self.call("load_build_xml", {"slot": slot, "xml": next_xml, "name": slot})
+            )
+        except Exception:
+            self._local_history.pop_undo(slot, next_xml)
+            raise
+        loaded.update(
+            {
+                "ok": True,
+                "slot": slot,
+                "action": "redo",
+                "undoDepth": u_depth,
+                "redoDepth": r_depth,
+                "maxDepth": self._local_history.max_depth,
+            }
+        )
+        return loaded
+
+    def history_status(self, slot: str = "main") -> dict[str, Any]:
+        if self.socket_path is not None:
+            return dict(self.call("history_status", {"slot": slot}))
+        return {"slot": slot, **self._local_history.status(slot)}
+
+    def clear_slot_history(self, slot: str) -> None:
+        self._local_history.clear_slot(slot)
 
 
 _LIVE_BRIDGES: weakref.WeakSet[Pob2Bridge] = weakref.WeakSet()
@@ -691,7 +1126,12 @@ def get_default_pob2_bridge() -> Pob2Bridge:
         raw_socket = os.environ.get(POB_SOCKET_ENV_VAR, "").strip()
         socket_path = Path(raw_socket).expanduser().resolve() if raw_socket else None
         runtime_root = get_pob2_dir().resolve()
-        target = (socket_path, runtime_root)
+        auto_daemon = (
+            os.environ.get("POE2BRAIN_POB_AUTO_DAEMON", "").strip().lower() in ("1", "true", "yes")
+            and "PYTEST_CURRENT_TEST" not in os.environ
+        )
+        cache_root = get_cache_dir().resolve()
+        target = (socket_path, runtime_root, auto_daemon, cache_root)
         if _DEFAULT_BRIDGE is not None and target != _DEFAULT_BRIDGE._default_target:
             _DEFAULT_BRIDGE.close()
             _DEFAULT_BRIDGE = None

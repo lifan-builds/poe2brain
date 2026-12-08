@@ -3,11 +3,30 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import Field, model_validator
 
 from poe2brain.config import DEFAULT_LEAGUE
 from poe2brain.models.common import Poe2Model, SaleType
+
+BudgetObjective = Literal["dps", "defence"]
+
+
+class BudgetPick(Poe2Model):
+    slot: str = Field(min_length=1)
+    listing_id: str = Field(min_length=1)
+    price_exalted: float = Field(gt=0, allow_inf_nan=False)
+    price_amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    price_currency: str | None = None
+    label: str | None = None
+    trade_url: str | None = None
+    required_level: int | None = Field(default=None, ge=0)
+    gold_fee: int | None = Field(default=None, ge=0)
+
+
+class BudgetOffer(BudgetPick):
+    item_text: str = Field(min_length=1)
 
 
 class CurrencyQuote(Poe2Model):
@@ -67,6 +86,7 @@ class PriceDistribution(Poe2Model):
     p75_exalted: float | None = None
     securable_min_exalted: float | None = None
     securable_median_exalted: float | None = None
+    securable_median_gold_fee: int | None = None
 
 
 class PriceCheckResult(Poe2Model):
@@ -77,6 +97,19 @@ class PriceCheckResult(Poe2Model):
     total_matches: int = 0
     estimated_exalted: float | None = None
     estimated_divine: float | None = None
+    recommended_market_value_exalted: float | None = None
+    price_basis: str | None = None
+    securable_median_gold_fee: int | None = None
     distribution: PriceDistribution = Field(default_factory=PriceDistribution)
     listings: list[TradeListing] = Field(default_factory=list)
     fixer_warnings: list[str] = Field(default_factory=list)
+    query_strategy: str | None = None
+    matched_filters: list[str] = Field(default_factory=list)
+    dropped_filters: list[str] = Field(default_factory=list)
+    relaxation_steps: int = 0
+    prefix_count: int | None = None
+    suffix_count: int | None = None
+    open_prefixes: int | None = None
+    open_suffixes: int | None = None
+    divine_reroll_upside: bool | None = None
+    craft_verdict: str | None = None

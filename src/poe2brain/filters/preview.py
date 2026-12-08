@@ -8,7 +8,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from poe2brain.config import CN_FILTER_DIR_HELP, GameRealm, get_game_realm
+from poe2brain.config import CN_FILTER_DIR_HELP, DEFAULT_LEAGUE, GameRealm, get_game_realm
 from poe2brain.filters.validator import FilterValidator
 from poe2brain.models.filters import (
     FilterCompileResult,
@@ -129,7 +129,7 @@ def install_filter_bundle(
         else f"{result.filter_name}.filter"
     )
     filter_file = dest_dir / fname
-    filter_file.write_text(result.filter_text, encoding="utf-8")
+    filter_file.write_text(result.filter_text, encoding="utf-8", newline="\n")
 
     check = FilterValidator().validate_file(filter_file)
     if not check.valid:
@@ -254,7 +254,7 @@ def render_filter_preview_html(
         cards.append(_render_card(tier_key, item_label, subtitle, style, uri, clip_desc))
 
     strict_txt = result.strictness.value if result else "semi_strict"
-    league_txt = (result.league or "国服") if result else "Forbidden Rites"
+    league_txt = (result.league or "国服") if result else DEFAULT_LEAGUE
     build_banner = ""
     if result and result.build_context:
         bc = result.build_context
@@ -317,7 +317,7 @@ def render_filter_preview_html(
     )
     meta_span = (
         f'<span style="color:#64748b;font-weight:400">'
-        f"· Patch 0.5.5 ({html.escape(league_txt)}) · {html.escape(strict_txt)}</span>"
+        f"· PoE2 ({html.escape(league_txt)}) · {html.escape(strict_txt)}</span>"
     )
     sub_line = (
         f"{html.escape(theme.description)} — "

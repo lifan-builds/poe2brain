@@ -1,0 +1,16 @@
+# Smithery configuration file: https://smithery.ai/docs/config#smitheryyaml
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      profile:
+        type: string
+        enum: ["full", "core"]
+        default: "full"
+        description: Optional MCP tool profile ('full' for all tools, or 'core' for a compact subset)
+  commandFunction: |-
+    (config) => ({
+      command: "poe2brain-mcp",
+      args: config && config.profile ? ["--profile", config.profile] : []
+    })

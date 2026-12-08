@@ -5,29 +5,34 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 import typer
-from rich.table import Table
 
 from poe2brain.cli.common import (
     BuildLangOpt,
+    FullOpt,
     JsonOpt,
     _render_audited_spirit,
     _render_build_stats,
     _run_cli,
     console,
 )
-from poe2brain.config import DEFAULT_LEAGUE
-from poe2brain.knowledge.zh_aliases import format_audit_zh
-from poe2brain.mcp_server import (
-    execute_ninja_character,
-    execute_ninja_search,
-    execute_ninja_snapshots,
-    execute_ninja_sync,
-)
+from poe2brain.config import DEFAULT_LEAGUE, get_preferred_language
 
 ninja_app = typer.Typer(
     help="Pillar 5: PoE Ninja PoE2 builds search, snapshots, and live PoB2 character import.",
     no_args_is_help=True,
 )
+
+
+def _mcp() -> Any:
+    from poe2brain import mcp_server
+
+    return mcp_server
+
+
+def _rich_table(*args: Any, **kwargs: Any) -> Any:
+    from rich.table import Table
+
+    return Table(*args, **kwargs)
 
 
 @ninja_app.command("sync")
@@ -42,7 +47,7 @@ def ninja_sync_cmd(
     """Sync the local runtime SQLite BuildStore from the rolling build-index release."""
 
     def _compute() -> dict[str, Any]:
-        return execute_ninja_sync(league=league, force_refresh=force)
+        return dict(_mcp().execute_ninja_sync(league=league, force_refresh=force))
 
     def _render(data: dict[str, Any]) -> None:
         console.print(
@@ -69,10 +74,10 @@ def ninja_snapshots_cmd(
     """Show live poe.ninja PoE2 build-index-state & snapshot-versions across SC/HC/SSF/HCSSF."""
 
     def _compute() -> dict[str, Any]:
-        return execute_ninja_snapshots(league=league, force_refresh=refresh)
+        return dict(_mcp().execute_ninja_snapshots(league=league, force_refresh=refresh))
 
     def _render(data: dict[str, Any]) -> None:
-        table = Table(
+        table = _rich_table(
             title=f"poe.ninja PoE2 {data['patch']} Build Snapshots ({data['requested_league']})"
         )
         table.add_column("Mode", style="cyan")
@@ -176,37 +181,43 @@ def ninja_search_cmd(
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
-    """Search PoE2 Forbidden Rites poe.ninja builds with presets, !negation, and PoB2 metrics."""
+    """Search PoE2 Conquerors of Wraeclast poe.ninja builds with presets, !negation, and metrics."""
 
     def _compute() -> dict[str, Any]:
-        return execute_ninja_search(
-            league=league,
-            preset=preset,
-            class_name=class_name,
-            ascendancy=ascendancy,
-            skill=skill,
-            support_gem=support,
-            unique_item=unique,
-            exclude_uniques=exclude_unique,
-            max_uniques=max_uniques,
-            keystone=keystone,
-            weapon_type=weapon,
-            min_dps=min_dps,
-            min_ehp=min_ehp,
-            sort_by=sort_by,
-            ssf_viable_first=ssf_viable,
-            limit=limit,
-            refresh_live_top=refresh_live,
-            include_pob_code=include_pob_code,
+        return dict(
+            _mcp().execute_ninja_search(
+                league=league,
+                preset=preset,
+                class_name=class_name,
+                ascendancy=ascendancy,
+                skill=skill,
+                support_gem=support,
+                unique_item=unique,
+                exclude_uniques=exclude_unique,
+                max_uniques=max_uniques,
+                keystone=keystone,
+                weapon_type=weapon,
+                min_dps=min_dps,
+                min_ehp=min_ehp,
+                sort_by=sort_by,
+                ssf_viable_first=ssf_viable,
+                limit=limit,
+                refresh_live_top=refresh_live,
+                include_pob_code=include_pob_code,
+            )
         )
 
     def _render(data: dict[str, Any]) -> None:
         preset_tag = f" | preset={data['preset']}" if data.get("preset") else ""
-        table = Table(
+        live_tot = int(data.get("live_ladder_total") or 0)
+        live_tag = f" | live={live_tot:,}" if live_tot else ""
+        sample_cnt = data.get("sample_size", data["matched_builds"])
+        xml_cnt = data.get("xml_sample_size", sample_cnt)
+        table = _rich_table(
             title=(
                 f"poe.ninja Builds — {data['league']} "
-                f"(matched {data['matched_builds']}/{data['corpus_total_builds']}"
-                f"{preset_tag} | sort={data['sort_by']})"
+                f"(xml_sample={xml_cnt}/{data['corpus_total_builds']}"
+                f"{live_tag}{preset_tag} | sort={data['sort_by']})"
             )
         )
         table.add_column("Character", style="bold cyan")
@@ -230,6 +241,31 @@ def ninja_search_cmd(
                 ms_v,
             )
         console.print(table)
+        if data.get("mode_ascendancy_share"):
+            mode_str = ", ".join(
+                f"{f['name']} ({f['share_pct']:.1f}%)" for f in data["mode_ascendancy_share"][:6]
+            )
+            console.print(f"  [blue]Mode Ladder Share ({data['league']}):[/blue] {mode_str}")
+        if data.get("top_supports"):
+            sup_str = ", ".join(
+                f"{f['name']} ({f['share_pct']:.0f}%)" for f in data["top_supports"][:6]
+            )
+            scope_lbl = data.get("supports_scope") or "main_skill"
+            console.print(f"  [cyan]Supports ({scope_lbl}):[/cyan] {sup_str}")
+        if data.get("top_anoints"):
+            an_str = ", ".join(
+                f"{f['name']} ({f['share_pct']:.0f}%)" for f in data["top_anoints"][:5]
+            )
+            console.print(f"  [magenta]Anoints:[/magenta] {an_str}")
+        if data.get("top_passive_nodes"):
+            pn_str = ", ".join(
+                f"{f['name']} ({f['share_pct']:.0f}%)" for f in data["top_passive_nodes"][:6]
+            )
+            console.print(f"  [green]Passive Heatmap:[/green] {pn_str}")
+        if data.get("ninja_search_url"):
+            console.print(f"  [bold]Browse Live:[/bold] {data['ninja_search_url']}")
+        for note in data.get("notes") or []:
+            console.print(f"  [yellow]Note:[/yellow] {note}")
 
     _run_cli(json_output, _compute, _render)
 
@@ -239,7 +275,10 @@ def ninja_character_cmd(
     account_or_url: Annotated[
         str,
         typer.Argument(
-            help="poe.ninja character URL, PoB share URL (ninja/poe2db/maxroll/pobb.in), or acct."
+            help=(
+                "poe.ninja character URL, PoB/guide URL "
+                "(ninja/poe2db/maxroll/mobalytics/pobb.in), or acct."
+            )
         ),
     ],
     name: Annotated[
@@ -270,22 +309,26 @@ def ninja_character_cmd(
     refresh: Annotated[
         bool, typer.Option("--refresh", help="Bypass 30-minute character PoB cache.")
     ] = False,
+    full: FullOpt = False,
     json_output: JsonOpt = False,
-    lang: BuildLangOpt = "en",
+    lang: BuildLangOpt = None,
 ) -> None:
     """Import a live poe.ninja character, probe time-machine timeline, or load/audit in PoB2."""
 
     def _compute() -> dict[str, Any]:
-        return execute_ninja_character(
-            account_or_url=account_or_url,
-            character=name,
-            league=league,
-            timemachine=timemachine,
-            probe_timeline=probe_timeline,
-            load_into_pob=load_pob,
-            slot=slot,
-            audit=audit,
-            force_refresh=refresh,
+        return dict(
+            _mcp().execute_ninja_character(
+                account_or_url=account_or_url,
+                character=name,
+                league=league,
+                timemachine=timemachine,
+                probe_timeline=probe_timeline,
+                load_into_pob=load_pob,
+                slot=slot,
+                audit=audit,
+                force_refresh=refresh,
+                full=full or not json_output,
+            )
         )
 
     def _render(data: dict[str, Any]) -> None:
@@ -313,10 +356,15 @@ def ninja_character_cmd(
             if data.get("character")
             else data["requested_source"]
         )
-        if lang == "zh":
+        from poe2brain.i18n.resolver import _normalize_locale, is_zh_language
+
+        eff_lang = lang if lang is not None else get_preferred_language()
+        if is_zh_language(eff_lang):
+            from poe2brain.knowledge.zh_aliases import format_audit_zh
+
             typer.echo(ident)
             if data.get("pob_stats"):
-                _render_build_stats({**data["pob_stats"], "slot": slot}, lang=lang)
+                _render_build_stats({**data["pob_stats"], "slot": slot}, lang=eff_lang)
             else:
                 cls = " / ".join(filter(None, (data["class_name"], data["ascendancy_name"])))
                 typer.echo(f"{data['level']} 级 {cls}，存档技能 {data['main_skill'] or '未知'}")
@@ -331,7 +379,9 @@ def ninja_character_cmd(
             if data.get("unique_items"):
                 typer.echo("传奇装备　" + "、".join(data["unique_items"]))
             if data.get("dewatered_audit"):
-                typer.echo(format_audit_zh(data["dewatered_audit"]))
+                typer.echo(
+                    format_audit_zh(data["dewatered_audit"], locale=_normalize_locale(eff_lang))
+                )
             return
         console.print(
             f"[bold cyan]{ident}[/bold cyan] — Lv{data['level']} {cls_lbl} "
@@ -355,4 +405,4 @@ def ninja_character_cmd(
                 f"EHP inflation +{aud['ehp_inflation_pct']:.1f}%"
             )
 
-    _run_cli(json_output, _compute, _render, lang=lang)
+    _run_cli(json_output, _compute, _render, lang=lang, full_output=full)

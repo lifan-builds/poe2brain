@@ -5,28 +5,55 @@
 from __future__ import annotations
 
 import contextvars
-import hashlib
 import json
 import os
-import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from poe2brain.config import get_cache_dir
+if TYPE_CHECKING:
+    from pathlib import Path
 
 ENV_MAX_JSON_BYTES = "POE2BRAIN_MAX_JSON_BYTES"
 DEFAULT_SPILL_PREVIEW_ITEMS = 5
 
 
-@dataclass(frozen=True, slots=True)
 class OutputControls:
-    compact: bool = False
-    fields: tuple[str, ...] = ()
-    json_out: Path | None = None
-    max_bytes: int | None = None
-    full: bool = False
+    __slots__ = ("compact", "fields", "full", "json_out", "max_bytes")
+
+    def __init__(
+        self,
+        *,
+        compact: bool = False,
+        fields: tuple[str, ...] = (),
+        json_out: Path | None = None,
+        max_bytes: int | None = None,
+        full: bool = False,
+    ) -> None:
+        object.__setattr__(self, "compact", compact)
+        object.__setattr__(self, "fields", fields)
+        object.__setattr__(self, "json_out", json_out)
+        object.__setattr__(self, "max_bytes", max_bytes)
+        object.__setattr__(self, "full", full)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise AttributeError(f"{type(self).__name__!r} object is immutable")
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, OutputControls):
+            return NotImplemented
+        return (
+            self.compact == other.compact
+            and self.fields == other.fields
+            and self.json_out == other.json_out
+            and self.max_bytes == other.max_bytes
+            and self.full == other.full
+        )
+
+    def __repr__(self) -> str:
+        return (
+            f"OutputControls(compact={self.compact!r}, fields={self.fields!r}, "
+            f"json_out={self.json_out!r}, max_bytes={self.max_bytes!r}, full={self.full!r})"
+        )
 
 
 _DEFAULT_CONTROLS = OutputControls()
@@ -175,62 +202,179 @@ def _summarize_schema(data: Any) -> dict[str, str]:
     return summary
 
 
-def _build_preview(data: Any, *, max_items: int = DEFAULT_SPILL_PREVIEW_ITEMS) -> Any:
+def _build_preview(
+    data: Any,
+    *,
+    max_items: int = DEFAULT_SPILL_PREVIEW_ITEMS,
+    max_keys: int = 12,
+    max_sub_keys: int = 8,
+    max_str: int = 160,
+) -> Any:
     if isinstance(data, Mapping):
         preview: dict[str, Any] = {}
         for idx, (k, v) in enumerate(data.items()):
-            if idx >= 12:
-                preview["_omitted_keys"] = len(data) - 12
+            if idx >= max_keys:
+                preview["_omitted_keys"] = len(data) - max_keys
                 break
             if isinstance(v, list):
                 preview[str(k)] = {
                     "count": len(v),
-                    "head": [_trim_scalar(x) for x in v[:max_items]],
+                    "head": [_trim_scalar(x, max_str=max_str) for x in v[:max_items]],
                 }
             elif isinstance(v, Mapping):
                 preview[str(k)] = {
-                    str(sub_k): _trim_scalar(sub_v) for sub_k, sub_v in list(v.items())[:8]
+                    str(sub_k): _trim_scalar(sub_v, max_str=max_str)
+                    for sub_k, sub_v in list(v.items())[:max_sub_keys]
                 }
             else:
-                preview[str(k)] = _trim_scalar(v)
+                preview[str(k)] = _trim_scalar(v, max_str=max_str)
         return preview
     if isinstance(data, list):
         return {
             "count": len(data),
-            "head": [_trim_scalar(x) for x in data[:max_items]],
+            "head": [_trim_scalar(x, max_str=max_str) for x in data[:max_items]],
         }
-    return _trim_scalar(data)
+    return _trim_scalar(data, max_str=max_str)
 
 
-def _trim_scalar(val: Any) -> Any:
-    if isinstance(val, str) and len(val) > 160:
-        return val[:157] + "..."
+def _trim_scalar(val: Any, *, max_str: int = 160, max_dict_keys: int = 6) -> Any:
+    if isinstance(val, str) and len(val) > max_str:
+        return val[: max(1, max_str - 3)] + "..."
     if isinstance(val, list):
         return f"<list[{len(val)}]>"
     if isinstance(val, Mapping):
         return {
-            str(k): _trim_scalar(v)
-            for k, v in list(val.items())[:6]
+            str(k): _trim_scalar(v, max_str=max_str, max_dict_keys=max_dict_keys)
+            for k, v in list(val.items())[:max_dict_keys]
             if not isinstance(v, (list, Mapping))
         }
     return val
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
+    import tempfile
+    from pathlib import Path as _Path
+
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
         mode="w", dir=path.parent, delete=False, encoding="utf-8"
     ) as tmp:
         tmp.write(text)
         tmp_name = tmp.name
-    Path(tmp_name).replace(path)
+    _Path(tmp_name).replace(path)
 
 
 def _write_spill_file(serialized: str) -> Path:
+    import hashlib
+
+    from poe2brain.config import get_cache_dir
+
     digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:12]
     spill_path = get_cache_dir() / "spill" / f"poe2-{digest}.json"
     _atomic_write_text(spill_path, serialized)
     return spill_path
+
+
+def _dump_json(payload: Any, *, compact: bool) -> str:
+    if compact:
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+def _fit_truncation_envelope(
+    shaped: Any,
+    spill_path: Path,
+    byte_len: int,
+    limit: int,
+    *,
+    compact: bool,
+) -> tuple[dict[str, Any], str]:
+    schema = _summarize_schema(shaped)
+    top_keys = [k for k in schema if k != "_root"][:6]
+    fields_hint = f"--fields {','.join(top_keys[:3])}" if top_keys else "--fields <k1,k2>"
+    long_hint = (
+        f"Output exceeded {limit} bytes ({byte_len} bytes written to full_output_path). "
+        f"Narrow with {fields_hint}, --compact, --json-out <file>, or bypass with --full."
+    )
+    short_hint = f"Spilled {byte_len}B -> full_output_path. Use {fields_hint} or --full."
+
+    def _check(env: dict[str, Any]) -> tuple[bool, str]:
+        encoded = _dump_json(env, compact=compact)
+        return len(encoded.encode("utf-8")) <= limit, encoded
+
+    envelope: dict[str, Any] = {
+        "truncated": True,
+        "bytes": byte_len,
+        "max_bytes": limit,
+        "full_output_path": str(spill_path),
+        "schema_summary": schema,
+        "preview": _build_preview(shaped),
+        "hint": long_hint,
+    }
+    fits, encoded = _check(envelope)
+    if fits:
+        return envelope, encoded
+
+    # Progressively shrink preview before dropping it.
+    for p_items, p_keys, p_sub, p_str in (
+        (2, 6, 4, 80),
+        (1, 3, 2, 48),
+    ):
+        envelope["preview"] = _build_preview(
+            shaped,
+            max_items=p_items,
+            max_keys=p_keys,
+            max_sub_keys=p_sub,
+            max_str=p_str,
+        )
+        fits, encoded = _check(envelope)
+        if fits:
+            return envelope, encoded
+
+    envelope.pop("preview", None)
+    fits, encoded = _check(envelope)
+    if fits:
+        return envelope, encoded
+
+    envelope["hint"] = short_hint
+    fits, encoded = _check(envelope)
+    if fits:
+        return envelope, encoded
+
+    # Compact schema_summary while keeping top keys.
+    schema_items = list(schema.items())
+    if len(schema_items) > 1:
+        for cap in (8, 4, 2, 1):
+            if cap >= len(schema_items):
+                continue
+            trimmed = dict(schema_items[:cap])
+            trimmed["_more"] = f"+{len(schema_items) - cap} keys"
+            envelope["schema_summary"] = trimmed
+            fits, encoded = _check(envelope)
+            if fits:
+                return envelope, encoded
+
+    # Drop hint, then retry full/trimmed schema_summary, then drop schema_summary.
+    envelope.pop("hint", None)
+    envelope["schema_summary"] = schema
+    fits, encoded = _check(envelope)
+    if fits:
+        return envelope, encoded
+
+    if len(schema_items) > 1:
+        for cap in (8, 4, 2, 1):
+            if cap >= len(schema_items):
+                continue
+            trimmed = dict(schema_items[:cap])
+            trimmed["_more"] = f"+{len(schema_items) - cap} keys"
+            envelope["schema_summary"] = trimmed
+            fits, encoded = _check(envelope)
+            if fits:
+                return envelope, encoded
+
+    envelope.pop("schema_summary", None)
+    _, encoded = _check(envelope)
+    return envelope, encoded
 
 
 def _build_truncation_envelope(
@@ -238,23 +382,18 @@ def _build_truncation_envelope(
     serialized: str,
     byte_len: int,
     limit: int,
+    *,
+    compact: bool = False,
 ) -> dict[str, Any]:
     spill_path = _write_spill_file(serialized + "\n")
-    schema = _summarize_schema(shaped)
-    top_keys = [k for k in schema if k != "_root"][:6]
-    fields_hint = f"--fields {','.join(top_keys[:3])}" if top_keys else "--fields <k1,k2>"
-    return {
-        "truncated": True,
-        "bytes": byte_len,
-        "max_bytes": limit,
-        "full_output_path": str(spill_path),
-        "schema_summary": schema,
-        "preview": _build_preview(shaped),
-        "hint": (
-            f"Output exceeded {limit} bytes ({byte_len} bytes written to full_output_path). "
-            f"Narrow with {fields_hint}, --compact, --json-out <file>, or bypass with --full."
-        ),
-    }
+    envelope, _ = _fit_truncation_envelope(
+        shaped,
+        spill_path,
+        byte_len,
+        limit,
+        compact=compact,
+    )
+    return envelope
 
 
 def _upper_bound_json_bytes(node: Any, limit: int, *, _depth: int = 0) -> int:
@@ -339,11 +478,83 @@ def serialize_json_payload(data: Any, controls: OutputControls | None = None) ->
 
     limit = resolve_effective_max_bytes(ctrl)
     if limit is not None and byte_len > limit:
-        trunc_envelope = _build_truncation_envelope(shaped, serialized, byte_len, limit)
-        return (
-            json.dumps(trunc_envelope, ensure_ascii=False, separators=(",", ":"))
-            if ctrl.compact
-            else json.dumps(trunc_envelope, ensure_ascii=False, indent=2)
+        spill_path = _write_spill_file(serialized + "\n")
+        _, encoded = _fit_truncation_envelope(
+            shaped,
+            spill_path,
+            byte_len,
+            limit,
+            compact=ctrl.compact,
         )
+        if not ctrl.compact and len(encoded.encode("utf-8")) > limit:
+            _, encoded = _fit_truncation_envelope(
+                shaped,
+                spill_path,
+                byte_len,
+                limit,
+                compact=True,
+            )
+        return encoded
 
     return serialized
+
+
+def classify_error_code(
+    exc: Exception | None = None,
+    *,
+    error_type: str = "",
+    message: str = "",
+) -> str:
+    """Classify CLI/MCP exceptions into stable machine-readable S10 error codes."""
+    et = (error_type or (type(exc).__name__ if exc is not None else "")).strip()
+    msg_low = (message or (str(exc) if exc is not None else "")).strip().lower()
+
+    if et == "RemovedLeverError":
+        return "POE2_REMOVED_LEVER"
+    if et == "RealmUnavailableError":
+        return "POE2_REALM_UNAVAILABLE"
+    if et == "BrowserVerificationRequired":
+        return "POE2_BROWSER_VERIFICATION_REQUIRED"
+    if et == "SocketedItemTextRequired":
+        return "POE2_SOCKETED_ITEM_REQUIRED"
+    if isinstance(exc, FileNotFoundError) or et == "FileNotFoundError":
+        return "POE2_FILE_NOT_FOUND"
+
+    if (
+        "pathofbuilding2" in msg_low
+        or "unsupported root xml tag" in msg_low
+        or ("<pathofbuilding" in msg_low and "<pathofbuilding2" not in msg_low)
+        or "poe1 build" in msg_low
+    ):
+        return "POE2_CROSS_GAME_XML"
+
+    if (
+        "invalid base64" in msg_low
+        or "invalid zlib" in msg_low
+        or "failed to base64-decode" in msg_low
+        or "failed to inflate" in msg_low
+        or "malformed pob2 share code" in msg_low
+        or "empty share code" in msg_low
+        or "params.code looks like a url" in msg_low
+        or "params.code (pob2 share code) is required" in msg_low
+    ):
+        return "POE2_MALFORMED_CODE"
+
+    if (
+        "invalid pob2 slot name" in msg_low
+        or "no pob2 build loaded in slot" in msg_low
+        or "nothing to undo in slot" in msg_low
+        or "nothing to redo in slot" in msg_low
+        or ("slot" in msg_low and ("not found" in msg_low or "unknown slot" in msg_low))
+    ):
+        return "POE2_INVALID_SLOT"
+
+    if et == "Pob2BridgeError":
+        return "POE2_BRIDGE_ERROR"
+    if "http" in et.lower() or "timeout" in et.lower():
+        return "POE2_UPSTREAM_HTTP_ERROR"
+    if isinstance(exc, LookupError) and not isinstance(exc, KeyError):
+        return "POE2_NOT_FOUND"
+    if et == "LookupError":
+        return "POE2_NOT_FOUND"
+    return "POE2_INVALID_INPUT"

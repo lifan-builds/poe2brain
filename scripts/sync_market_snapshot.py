@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Hourly PoE2 market, boss-EV, and NeverSink filter bundle publisher for GitHub Actions.
+"""6-hourly PoE2 market, boss-EV, and NeverSink filter bundle publisher for GitHub Actions.
 
 Implements `poe.ninja/docs/api`'s backend-proxy caching guideline: aggregates all 14
 PoE2 `exchange/current/overview` categories + all 9 `stash/current/item/overview`
 categories + `api.poe2scout.com` + optional GGG OAuth `currency-exchange` + validated
-`NeverSink-Filter-for-PoE2` base filters once per hour on GitHub Actions, publishing a
+`NeverSink-Filter-for-PoE2` base filters every 6 hours on GitHub Actions, publishing a
 compact SHA256-verified bundle to the rolling `market-data` Release (and CN GitCode
 Releases) so end-user CLI/MCP installations and `poe2brain.clifan.com` read a single
 cached snapshot with zero per-user API fan-out or Cloudflare friction.

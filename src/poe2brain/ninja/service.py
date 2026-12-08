@@ -160,6 +160,12 @@ from poe2brain.ninja.scoring import (
     _top_facets as _top_facets,
 )
 from poe2brain.ninja.scoring import (
+    build_ninja_character_url as build_ninja_character_url,
+)
+from poe2brain.ninja.scoring import (
+    build_ninja_search_url as build_ninja_search_url,
+)
+from poe2brain.ninja.scoring import (
     filter_and_rank_builds as _filter_and_rank_builds,
 )
 from poe2brain.ninja.scoring import (
@@ -289,10 +295,6 @@ class NinjaBuildsService:
             self._owns_build_service = True
         return self._build_service
 
-    # ------------------------------------------------------------------
-    # 1. Corpus & HTTP Helpers
-    # ------------------------------------------------------------------
-
     def _ensure_corpus_loaded(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Load builds from explicit `corpus_path` (if provided) or the local `BuildStore`."""
         if self.corpus_path is None:
@@ -373,11 +375,14 @@ class NinjaBuildsService:
         *,
         league_name: str,
         mode: str,
+        snapshot_name: str | None = None,
+        live_ladder_total: int = 0,
         force_refresh: bool = False,
-    ) -> tuple[list[dict[str, Any]], str | None, list[str]]:
-        """Return `(records, index_updated_at, notes)` for `(league_name, mode)`."""
+    ) -> tuple[list[dict[str, Any]], str | None, list[str], bool]:
+        """Return `(records, index_updated_at, notes, league_matched)` for `(league_name, mode)`."""
         notes: list[str] = []
         league_slug = normalize_league_slug(league_name)
+        snap_desc = f", snapshot_slug={snapshot_name!r}" if snapshot_name else ""
 
         if self.corpus_path is not None:
             _, all_rows = self._ensure_corpus_loaded()
@@ -388,16 +393,29 @@ class NinjaBuildsService:
             ]
             exact_mode = [r for r in matching_league if str(r.get("mode") or "sc_trade") == mode]
             if exact_mode:
-                return exact_mode, self._corpus_updated_at, notes
+                return exact_mode, self._corpus_updated_at, notes, True
             if matching_league:
-                if mode != "sc_trade":
+                available_modes = {str(r.get("mode") or "sc_trade") for r in matching_league}
+                # Only allow explicit offline single-mode SC corpus fallback for SSF co-dependency
+                # analysis; never silently serve SC Trade builds when Hardcore is requested.
+                if mode == "ssf" and available_modes == {"sc_trade"}:
                     notes.append(
-                        f"Live snapshot & class playrates reflect {league_name!r}; "
-                        f"roster rows fell back to SC Trade entries for this league "
-                        f"because no dedicated {mode} slice is loaded."
+                        f"Offline corpus has no dedicated {mode!r} rows for {league_name!r} "
+                        f"(live_ladder_total={live_ladder_total:,}{snap_desc}); "
+                        "analyzed SC Trade rows for SSF unique co-dependency only "
+                        "(league_matched=False)."
                     )
-                return matching_league, self._corpus_updated_at, notes
-            return [], self._corpus_updated_at, notes
+                    return matching_league, self._corpus_updated_at, notes, False
+                notes.append(
+                    f"No indexed {mode!r} builds exist in corpus for {league_name!r} "
+                    f"(live_ladder_total={live_ladder_total:,}{snap_desc}). "
+                    "Refusing to silently substitute Softcore Trade builds."
+                )
+                return [], self._corpus_updated_at, notes, False
+            notes.append(
+                f"No indexed builds exist in corpus for {league_name!r} ({mode}{snap_desc})."
+            )
+            return [], self._corpus_updated_at, notes, False
 
         if self.auto_sync_index:
             sync_rep = self.build_store.sync_from_remote(
@@ -416,28 +434,25 @@ class NinjaBuildsService:
             f"slice:{league_slug}:{mode}:updated_at"
         ) or self.build_store.get_meta("manifest_updated_at")
         if rows:
-            return rows, updated_at, notes
+            return rows, updated_at, notes, True
 
         if mode != "sc_trade":
-            sc_rows = self.build_store.load_builds(league_slug=league_slug, mode="sc_trade")
-            if sc_rows:
-                notes.append(
-                    f"Live snapshot & class playrates reflect {league_name!r}; "
-                    f"dedicated {mode} ladder slice is not yet indexed (requires GGG OAuth "
-                    f"service:leagues:ladder), showing SC Trade builds for {league_slug!r}."
-                )
-                updated_at = (
-                    self.build_store.get_meta(f"slice:{league_slug}:sc_trade:updated_at")
-                    or updated_at
-                )
-                return sc_rows, updated_at, notes
+            notes.append(
+                f"No audited {mode!r} builds are cached yet for {league_name!r} "
+                f"(live_ladder_total={live_ladder_total:,}{snap_desc}). "
+                "Refusing to silently return Softcore Trade builds. "
+                "Live snapshot telemetry is included in `snapshot`; import characters from "
+                f"this league with `poe2 ninja character --league {league_name!r}` or pass "
+                f"`--league {DEFAULT_LEAGUE!r}` explicitly to browse Softcore Trade builds."
+            )
+            return [], updated_at, notes, False
 
         notes.append(
-            f"No audited builds indexed yet for {league_name!r} ({mode}). "
+            f"No audited builds indexed yet for {league_name!r} ({mode}{snap_desc}). "
             "Live poe.ninja class playrates are still shown above; run `poe2 ninja sync` "
             "or import builds via `poe2 ninja character` to populate the local BuildStore."
         )
-        return [], updated_at, notes
+        return [], updated_at, notes, False
 
     @staticmethod
     def _assert_not_protected_url(url: str) -> None:
@@ -532,10 +547,6 @@ class NinjaBuildsService:
         """Fetch and decode a live `NDIC` v2 dictionary from `poe.ninja/api/lookup/poe2/...`."""
         return _fetch_dictionary(self, dict_hash, force_refresh=force_refresh)
 
-    # ------------------------------------------------------------------
-    # 2. Live Snapshot & Build Index State
-    # ------------------------------------------------------------------
-
     def _resolve_class_and_asc(self, raw_cls: str) -> tuple[str, str | None]:
         resolved = self.meta_service._resolve_character_class_and_ascendancy(raw_cls)
         if resolved is not None:
@@ -549,14 +560,10 @@ class NinjaBuildsService:
         force_refresh: bool = False,
     ) -> NinjaSnapshotStateReport:
         """Query live `build-index-state` (`30m` TTL) + `snapshot-versions` (`15m` TTL)
-        across `Forbidden Rites`, `HC Forbidden Rites`, `SSF Forbidden Rites`, and
-        `HC SSF Forbidden Rites`.
+        across `Conquerors of Wraeclast`, `HC Conquerors of Wraeclast`,
+        `SSF Conquerors of Wraeclast`, and `HC SSF Conquerors of Wraeclast`.
         """
         return _get_snapshot_state(self, league, force_refresh=force_refresh)
-
-    # ------------------------------------------------------------------
-    # 3. Multi-Facet Build Search & Aggregations
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _validate_not_poe1_trap(query: str | None) -> None:
@@ -583,8 +590,13 @@ class NinjaBuildsService:
         rec: Mapping[str, Any],
         *,
         include_pob_code: bool = False,
+        default_league_url: str | None = None,
     ) -> NinjaBuildEntry:
-        return _record_to_entry(rec, include_pob_code=include_pob_code)
+        return _record_to_entry(
+            rec,
+            include_pob_code=include_pob_code,
+            default_league_url=default_league_url,
+        )
 
     def search_builds(
         self,
@@ -610,7 +622,7 @@ class NinjaBuildsService:
         include_pob_code: bool = False,
         force_refresh: bool = False,
     ) -> NinjaBuildSearchReport:
-        """Filter and aggregate PoE2 `Forbidden Rites` `poe.ninja` builds across presets,
+        """Filter and aggregate PoE2 `Conquerors of Wraeclast` `poe.ninja` builds across presets,
         class, ascendancy, skill, support gem, unique item (`!Term` negation supported),
         keystone, weapon type, and DPS/EHP floors.
         """
@@ -633,13 +645,30 @@ class NinjaBuildsService:
 
         snap_report = self.get_snapshot_state(league, force_refresh=force_refresh)
         primary_snap = snap_report.primary
+        ninja_search_url = build_ninja_search_url(primary_snap, query)
         notes = list(snap_report.notes)
-        corpus, index_updated_at, load_notes = self._load_builds_for_query(
+        corpus, index_updated_at, load_notes, league_matched = self._load_builds_for_query(
             league_name=primary_snap.league_name,
             mode=primary_snap.mode,
+            snapshot_name=primary_snap.snapshot_name,
+            live_ladder_total=primary_snap.total_characters,
             force_refresh=force_refresh,
         )
         notes.extend(load_notes)
+        if not league_matched and primary_snap.mode != "sc_trade":
+            notes.append(
+                "Sanctioned boundary: poe.ninja's '/api/protected/' builds search API is "
+                "closed to third-party callers, and no local BuildStore slice is published for "
+                f"{primary_snap.mode!r} yet. Browse live {primary_snap.league_name} builds at "
+                f"{ninja_search_url} and import any character via `poe2 ninja character <url>` "
+                "or `poe2 pob load <url>`."
+            )
+            if not primary_snap.class_statistics and primary_snap.total_characters > 0:
+                notes.append(
+                    f"Live poe.ninja build-index-state reports {primary_snap.total_characters:,} "
+                    f"characters in {primary_snap.league_name} with no per-ascendancy statistics "
+                    "published for this mode."
+                )
         index_sources = sorted({str(r.get("source") or "build_index") for r in corpus})
 
         ranked = _filter_and_rank_builds(
@@ -660,7 +689,12 @@ class NinjaBuildsService:
         notes.extend(refresh_notes)
 
         entries = [
-            self._record_to_entry(r, include_pob_code=include_pob_code) for r in ranked.top_records
+            self._record_to_entry(
+                r,
+                include_pob_code=include_pob_code,
+                default_league_url=primary_snap.league_url,
+            )
+            for r in ranked.top_records
         ]
 
         return _format_search_report(
@@ -672,11 +706,9 @@ class NinjaBuildsService:
             ranked=ranked,
             entries=entries,
             notes=notes,
+            league_matched=league_matched,
+            ninja_search_url=ninja_search_url,
         )
-
-    # ------------------------------------------------------------------
-    # 4. Live Character & Multi-Site PoB2 Share URL Import -> Pob2Bridge
-    # ------------------------------------------------------------------
 
     def _find_corpus_fallback(
         self, account: str, character: str, *, league_slug: str | None = None

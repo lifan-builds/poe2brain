@@ -15,26 +15,7 @@ from poe2brain.config import (
     get_cache_dir,
     get_game_realm,
 )
-from poe2brain.filters import (
-    BUILTIN_THEME_PRESETS,
-    STRICTNESS_POLICIES,
-    FilterValidator,
-    SoundPackGenerator,
-    audit_theme_cvd,
-    compose_theme,
-    detect_poe2_filter_dir,
-    extract_build_filter_context,
-    extract_build_filter_context_from_xml,
-    get_visual_theme,
-    heal_filter_text,
-    install_filter_bundle,
-    list_visual_themes,
-    merge_build_filter_contexts,
-    render_filter_preview_html,
-)
-from poe2brain.filters.preview import resolve_filter_install_dir
-from poe2brain.filters.soundpacks import SCALE_INTERVALS
-from poe2brain.filters.themes import parse_look_intent
+from poe2brain.filters.preview import detect_poe2_filter_dir, resolve_filter_install_dir
 from poe2brain.mcp import common
 from poe2brain.models.filters import (
     BuildFilterContext,
@@ -44,8 +25,7 @@ from poe2brain.models.filters import (
     StrictnessTier,
     VisualThemeSpec,
 )
-from poe2brain.ninja import NinjaBuildsService, decode_pob2_code_to_xml
-from poe2brain.pob.local_sync import build_input_file
+from poe2brain.trade.price_snapshot import INTERNATIONAL_PROXY
 
 _NEVERSINK_STRICTNESS_ALIASES: dict[str, StrictnessTier] = {
     "soft": StrictnessTier.SOFT,
@@ -126,6 +106,8 @@ def _resolve_visual_theme(
     cvd_safe: str | bool | None = None,
     default_preset: str | None = "forbidden_abyss",
 ) -> VisualThemeSpec | None:
+    from poe2brain.filters.themes import BUILTIN_THEME_PRESETS, compose_theme, get_visual_theme
+
     eff_cvd = _normalize_cvd_flag(cvd_safe)
     has_look = bool(look is not None and look.strip())
     if has_look or eff_cvd is not None:
@@ -149,6 +131,9 @@ def _resolve_visual_theme(
 
 def _try_decode_pob_source_to_xml_fast(raw_source: str) -> str | None:
     """Resolve a PoB2 code, XML string, file path, or remote URL to XML without booting LuaJIT."""
+    from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml
+    from poe2brain.pob.local_sync import build_input_file
+
     trimmed = raw_source.strip()
     if not trimmed or trimmed.startswith("{"):
         return None
@@ -157,6 +142,8 @@ def _try_decode_pob_source_to_xml_fast(raw_source: str) -> str | None:
         if trimmed.startswith("{"):
             return None
     if trimmed.lower().startswith(("http://", "https://")):
+        from poe2brain.ninja.service import NinjaBuildsService
+
         ninja_svc = NinjaBuildsService(meta_service=common.get_meta_service())
         try:
             imp = ninja_svc.fetch_character(trimmed, load_into_pob=False)
@@ -173,6 +160,11 @@ def _try_decode_pob_source_to_xml_fast(raw_source: str) -> str | None:
 
 def _extract_slot_filter_context_fast(s_name: str) -> BuildFilterContext:
     """Extract BuildFilterContext for a persisted slot without booting LuaJIT when possible."""
+    from poe2brain.filters.coop import (
+        extract_build_filter_context,
+        extract_build_filter_context_from_xml,
+    )
+
     snap_path = common.get_pob_slot_snapshot_path(s_name)
     if snap_path.is_file():
         xml_text = snap_path.read_text(encoding="utf-8")
@@ -202,6 +194,12 @@ def _resolve_build_filter_context(
     slot: str | None,
     slots: Sequence[str] | str | None = None,
 ) -> BuildFilterContext | None:
+    from poe2brain.filters.coop import (
+        extract_build_filter_context,
+        extract_build_filter_context_from_xml,
+        merge_build_filter_contexts,
+    )
+
     contexts: list[BuildFilterContext] = []
     extra_slots = common._coerce_csv_or_list(slots)
 
@@ -277,6 +275,8 @@ def _maybe_synthesize_sound_pack(
                 f"Unsupported sound_style {sound_style!r} (expected one of: {valid})."
             ) from exc
 
+    from poe2brain.filters.soundpacks import SCALE_INTERVALS, SoundPackGenerator
+
     norm_scale = scale.strip().lower()
     if norm_scale not in SCALE_INTERVALS:
         valid_scales = ", ".join(SCALE_INTERVALS)
@@ -320,6 +320,10 @@ def _maybe_synthesize_sound_pack(
 
 
 def execute_filter_presets() -> dict[str, Any]:
+    from poe2brain.filters.generator import STRICTNESS_POLICIES
+    from poe2brain.filters.soundpacks import SCALE_INTERVALS
+    from poe2brain.filters.themes import list_visual_themes
+
     cn = get_game_realm() == GameRealm.CN
     filter_dir = None if cn else detect_poe2_filter_dir()
     themes = list_visual_themes()
@@ -374,6 +378,23 @@ def execute_filter_presets() -> dict[str, Any]:
     }
 
 
+def _shape_filter_output_payload(
+    out: dict[str, Any],
+    *,
+    text: str,
+    text_key: str,
+    resolved_out: Path | None,
+    include_text: bool,
+) -> dict[str, Any]:
+    out["filter_bytes"] = len(text.encode("utf-8"))
+    out["line_count"] = len(text.splitlines())
+    if resolved_out is not None:
+        out["out_path"] = str(resolved_out)
+        if not include_text:
+            out.pop(text_key, None)
+    return out
+
+
 def execute_filter_generate(
     *,
     strictness: str = "semi_strict",
@@ -389,6 +410,10 @@ def execute_filter_generate(
     pob: str | None = None,
     slot: str | None = None,
     slots: Sequence[str] | str | None = None,
+    highlight_bases: Sequence[str] | str | None = None,
+    hide_classes: Sequence[str] | str | None = None,
+    min_gem_level: int | None = None,
+    chancing_bases: Sequence[str] | str | None = None,
     out_path: str | Path | None = None,
     sound_dir: str | Path | None = None,
     preview_html: str | Path | None = None,
@@ -397,7 +422,12 @@ def execute_filter_generate(
     filter_name: str | None = None,
     league: str = DEFAULT_LEAGUE,
     offline: bool = False,
+    include_text: bool = False,
 ) -> dict[str, Any]:
+    from poe2brain.filters.preview import install_filter_bundle, render_filter_preview_html
+    from poe2brain.filters.sections import parse_custom_rules
+    from poe2brain.filters.themes import audit_theme_cvd, get_visual_theme, parse_look_intent
+
     cn = get_game_realm() == GameRealm.CN
     target_dir = resolve_filter_install_dir(install_dir) if install else None
     strict_tier = _resolve_strictness_tier(strictness)
@@ -409,6 +439,12 @@ def execute_filter_generate(
         "forbidden_abyss"
     )
     build_ctx = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
+    custom_rules = parse_custom_rules(
+        highlight_bases=highlight_bases,
+        hide_classes=hide_classes,
+        min_gem_level=min_gem_level,
+        chancing_bases=chancing_bases,
+    )
     sound_pack = _maybe_synthesize_sound_pack(
         sound_style=eff_sound_style,
         musical_key=musical_key,
@@ -438,8 +474,9 @@ def execute_filter_generate(
         theme=resolved_theme,
         sound_pack=sound_pack,
         league=league,
-        use_live_economy=not offline and not cn,
+        use_live_economy=not offline,
         build_context=build_ctx,
+        custom_rules=custom_rules,
         output_path=resolved_out,
     )
 
@@ -464,7 +501,7 @@ def execute_filter_generate(
 
     out = result.model_dump(mode="json")
     if cn:
-        out.update(game_realm="cn", price_source="offline_reference_0.5.5_not_tencent_prices")
+        out.update(game_realm="cn", price_region=INTERNATIONAL_PROXY)
     out["theme"] = {
         "id": resolved_theme.id,
         "name": resolved_theme.name,
@@ -478,7 +515,13 @@ def execute_filter_generate(
     ):
         out["cvd_audit"] = audit_theme_cvd(resolved_theme).model_dump(mode="json")
     out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
-    return out
+    return _shape_filter_output_payload(
+        out,
+        text=result.filter_text,
+        text_key="filter_text",
+        resolved_out=resolved_out,
+        include_text=include_text,
+    )
 
 
 def execute_filter_restyle(
@@ -496,6 +539,10 @@ def execute_filter_restyle(
     pob: str | None = None,
     slot: str | None = None,
     slots: Sequence[str] | str | None = None,
+    highlight_bases: Sequence[str] | str | None = None,
+    hide_classes: Sequence[str] | str | None = None,
+    min_gem_level: int | None = None,
+    chancing_bases: Sequence[str] | str | None = None,
     out_path: str | Path | None = None,
     sound_dir: str | Path | None = None,
     preview_html: str | Path | None = None,
@@ -504,8 +551,14 @@ def execute_filter_restyle(
     filter_name: str | None = None,
     league: str = DEFAULT_LEAGUE,
     offline: bool = False,
-    base_only: bool = False,
+    base_only: bool = True,
+    overwrite: bool = False,
+    include_text: bool = False,
 ) -> dict[str, Any]:
+    from poe2brain.filters.preview import install_filter_bundle, render_filter_preview_html
+    from poe2brain.filters.sections import parse_custom_rules
+    from poe2brain.filters.themes import audit_theme_cvd, get_visual_theme, parse_look_intent
+
     cn = get_game_realm() == GameRealm.CN
     target_dir = resolve_filter_install_dir(install_dir) if install else None
     base_only = base_only or cn
@@ -545,6 +598,27 @@ def execute_filter_restyle(
             else:
                 inferred_strictness = _resolve_strictness_tier(raw_src)
 
+    resolved_out = Path(out_path).expanduser() if out_path is not None else None
+    eff_name = (
+        filter_name
+        or (resolved_out.stem if resolved_out is not None else None)
+        or f"poe2brain_neversink_{inferred_strictness.value}"
+    )
+    if source_path is not None and not overwrite:
+        src_resolved = source_path.expanduser().resolve()
+        if resolved_out is not None and src_resolved == resolved_out.expanduser().resolve():
+            raise ValueError(
+                f"Refusing to overwrite source filter in place ({resolved_out}). "
+                "Choose a separate output path or pass overwrite=True."
+            )
+        if install and target_dir is not None:
+            inst_name = eff_name if eff_name.endswith(".filter") else f"{eff_name}.filter"
+            if src_resolved == (target_dir / inst_name).resolve():
+                raise ValueError(
+                    f"Refusing to overwrite source filter in place ({target_dir / inst_name}). "
+                    "Choose a separate --name / --install-dir or pass overwrite=True."
+                )
+
     look_intent = parse_look_intent(look)
     eff_cvd = _normalize_cvd_flag(cvd_safe if cvd_safe is not None else look_intent["cvd_safe"])
     eff_warm_night = bool(warm_night_mode or look_intent["warm_night_mode"])
@@ -557,6 +631,12 @@ def execute_filter_restyle(
     ):
         eff_sound_style = "none"
     build_ctx = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
+    custom_rules = parse_custom_rules(
+        highlight_bases=highlight_bases,
+        hide_classes=hide_classes,
+        min_gem_level=min_gem_level,
+        chancing_bases=chancing_bases,
+    )
     sound_pack = _maybe_synthesize_sound_pack(
         sound_style=eff_sound_style,
         musical_key=musical_key,
@@ -572,13 +652,6 @@ def execute_filter_restyle(
         install_dir=target_dir,
     )
 
-    resolved_out = Path(out_path).expanduser() if out_path is not None else None
-    eff_name = (
-        filter_name
-        or (resolved_out.stem if resolved_out is not None else None)
-        or f"poe2brain_neversink_{inferred_strictness.value}"
-    )
-
     adapter = common.get_neversink_adapter()
     result = adapter.restyle_and_heal(
         source_filter_text=source_text,
@@ -588,10 +661,12 @@ def execute_filter_restyle(
         sound_pack=sound_pack,
         base_only=base_only,
         league=league,
-        use_live_economy=not offline and not cn,
+        use_live_economy=not offline,
         build_context=build_ctx,
+        custom_rules=custom_rules,
         filter_name=eff_name,
         output_path=resolved_out,
+        overwrite=overwrite,
     )
 
     if cn:
@@ -624,7 +699,13 @@ def execute_filter_restyle(
     ):
         out["cvd_audit"] = audit_theme_cvd(resolved_theme).model_dump(mode="json")
     out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
-    return out
+    return _shape_filter_output_payload(
+        out,
+        text=result.filter_text,
+        text_key="filter_text",
+        resolved_out=resolved_out,
+        include_text=include_text,
+    )
 
 
 def execute_filter_heal(
@@ -632,6 +713,7 @@ def execute_filter_heal(
     filter_file_or_text: str,
     out_path: str | Path | None = None,
     sound_dir: str | Path | None = None,
+    include_text: bool = False,
 ) -> dict[str, Any]:
     if not filter_file_or_text or not filter_file_or_text.strip():
         raise ValueError("filter_file_or_text cannot be empty.")
@@ -662,16 +744,24 @@ def execute_filter_heal(
         else:
             resolved_dir = sd
 
+    from poe2brain.filters.neversink import heal_filter_text
+
     report = heal_filter_text(text, filter_dir=resolved_dir)
     if resolved_out is not None:
         resolved_out.parent.mkdir(parents=True, exist_ok=True)
-        resolved_out.write_text(report.healed_text, encoding="utf-8")
+        resolved_out.write_text(report.healed_text, encoding="utf-8", newline="\n")
 
     out = report.model_dump(mode="json")
     out["source_path"] = str(source_path) if source_path is not None else None
     out["out_path"] = str(resolved_out) if resolved_out is not None else None
     out["filter_dir"] = str(resolved_dir) if resolved_dir is not None else None
-    return out
+    return _shape_filter_output_payload(
+        out,
+        text=report.healed_text,
+        text_key="healed_text",
+        resolved_out=resolved_out,
+        include_text=include_text,
+    )
 
 
 def execute_filter_validate(
@@ -707,6 +797,8 @@ def execute_filter_validate(
         else:
             resolved_dir = sd
 
+    from poe2brain.filters.validator import FilterValidator
+
     report = FilterValidator().validate_text(text, filter_dir=resolved_dir)
     out = report.model_dump(mode="json")
     out["source_path"] = str(source_path) if source_path is not None else None
@@ -714,9 +806,127 @@ def execute_filter_validate(
     return out
 
 
+def _load_filter_text_arg(filter_file_or_text: str) -> tuple[str, Path | None]:
+    if not filter_file_or_text or not filter_file_or_text.strip():
+        raise ValueError("filter_file_or_text cannot be empty.")
+    stripped = filter_file_or_text.strip()
+    if "\n" not in stripped and len(stripped) < 1024:
+        cand = Path(stripped).expanduser()
+        if cand.is_file():
+            return cand.read_text(encoding="utf-8-sig"), cand
+        if stripped.endswith(".filter") or "/" in stripped or "\\" in stripped:
+            raise FileNotFoundError(f"Filter file not found: {stripped}")
+    return filter_file_or_text, None
+
+
+def execute_filter_simulate(
+    *,
+    filter_file_or_text: str,
+    preset: str | None = None,
+    base: str | None = None,
+    item_class: str | None = None,
+    rarity: str | None = None,
+    item_level: int | None = None,
+    area_level: int | None = None,
+    drop_level: int | None = None,
+    quality: int = 0,
+    stack_size: int = 1,
+    waystone_tier: int | None = None,
+    gem_level: int | None = None,
+    unidentified_item_tier: int | None = None,
+    sockets: int = 0,
+    corrupted: bool = False,
+    twice_corrupted: bool = False,
+    explicit_mods: Sequence[str] | str | None = None,
+    item_file: str | Path | None = None,
+    item_text: str | None = None,
+) -> dict[str, Any]:
+    """Deterministically simulate one dropped item or a preset suite against a PoE2 `.filter`."""
+    from poe2brain.filters.simulator import (
+        FilterSimulator,
+        drop_item_from_clipboard,
+        normalize_rarity,
+        simulate_preset,
+    )
+    from poe2brain.models.filters import SimulatedDropItem
+
+    text, source_path = _load_filter_text_arg(filter_file_or_text)
+    source_label = str(source_path) if source_path is not None else "inline"
+
+    if preset is not None and preset.strip():
+        batch = simulate_preset(
+            text,
+            preset=preset.strip(),
+            area_level=area_level if area_level is not None else 80,
+            source=source_label,
+        )
+        return batch.model_dump(mode="json")
+
+    sim = FilterSimulator.from_text(text)
+
+    if item_file is not None:
+        item_path = Path(item_file).expanduser()
+        if not item_path.is_file():
+            raise FileNotFoundError(f"Item clipboard file not found: {item_file}")
+        raw_clip = item_path.read_text(encoding="utf-8-sig")
+        drop = drop_item_from_clipboard(raw_clip, area_level=area_level, index=sim.index)
+        result = sim.evaluate(drop, resolve=False)
+    elif item_text is not None and item_text.strip():
+        drop = drop_item_from_clipboard(item_text, area_level=area_level, index=sim.index)
+        result = sim.evaluate(drop, resolve=False)
+    else:
+        eff_base = base.strip() if (base and base.strip()) else None
+        if eff_base is None:
+            if waystone_tier is not None:
+                eff_base = f"Waystone (Tier {waystone_tier})"
+            elif gem_level is not None and item_class and "uncut" in item_class.lower():
+                singular = item_class.strip().removesuffix("s")
+                eff_base = f"{singular} (Level {gem_level})"
+            else:
+                raise ValueError(
+                    "Specify a drop target with --base <BaseType>, --item-file <path>, "
+                    "or --preset standard."
+                )
+
+        mods_list: list[str] = []
+        if explicit_mods is not None:
+            raw_mods = [explicit_mods] if isinstance(explicit_mods, str) else list(explicit_mods)
+            for m in raw_mods:
+                cleaned_m = str(m).strip()
+                if cleaned_m:
+                    mods_list.append(cleaned_m)
+
+        eff_ilvl = item_level if item_level is not None else (gem_level if gem_level else 80)
+        eff_area = area_level if area_level is not None else 80
+        drop = SimulatedDropItem(
+            base_type=eff_base,
+            item_class=item_class,
+            rarity=normalize_rarity(rarity),
+            item_level=eff_ilvl,
+            area_level=eff_area,
+            drop_level=drop_level,
+            quality=quality,
+            stack_size=max(1, stack_size),
+            waystone_tier=waystone_tier,
+            gem_level=gem_level,
+            unidentified_item_tier=unidentified_item_tier,
+            sockets=sockets,
+            corrupted=corrupted,
+            twice_corrupted=twice_corrupted,
+            explicit_mods=mods_list,
+        )
+        result = sim.evaluate(drop, resolve=True, explicit_item_level=item_level is not None)
+
+    out = result.model_dump(mode="json")
+    out["patch"] = POE2_PATCH
+    out["source"] = source_label
+    out["total_blocks"] = len(sim.parsed.blocks)
+    return out
+
+
 @common._mcp_tool
 def poe2_filter_presets() -> dict[str, Any]:
-    """List PoE2 0.5.5 visual theme presets, strictnesses, soundpack styles, and filter folder."""
+    """List PoE2 visual theme presets, strictnesses, soundpack styles, and filter folder."""
     return common._safe_tool_call(execute_filter_presets)
 
 
@@ -735,6 +945,10 @@ def poe2_filter_generate(
     pob: str | None = None,
     slot: str | None = None,
     slots: list[str] | str | None = None,
+    highlight_bases: list[str] | str | None = None,
+    hide_classes: list[str] | str | None = None,
+    min_gem_level: int | None = None,
+    chancing_bases: list[str] | str | None = None,
     out_path: str | None = None,
     sound_dir: str | None = None,
     preview_html: str | None = None,
@@ -743,6 +957,7 @@ def poe2_filter_generate(
     filter_name: str | None = None,
     league: str = DEFAULT_LEAGUE,
     offline: bool = False,
+    include_text: bool = False,
 ) -> dict[str, Any]:
     """Generate a native filter from scratch on request. Usually recommend poe2_filter_restyle."""
     return common._safe_tool_call(
@@ -760,6 +975,10 @@ def poe2_filter_generate(
             pob=pob,
             slot=slot,
             slots=slots,
+            highlight_bases=highlight_bases,
+            hide_classes=hide_classes,
+            min_gem_level=min_gem_level,
+            chancing_bases=chancing_bases,
             out_path=out_path,
             sound_dir=sound_dir,
             preview_html=preview_html,
@@ -768,6 +987,7 @@ def poe2_filter_generate(
             filter_name=filter_name,
             league=league,
             offline=offline,
+            include_text=include_text,
         )
     )
 
@@ -787,6 +1007,10 @@ def poe2_filter_restyle(
     pob: str | None = None,
     slot: str | None = None,
     slots: list[str] | str | None = None,
+    highlight_bases: list[str] | str | None = None,
+    hide_classes: list[str] | str | None = None,
+    min_gem_level: int | None = None,
+    chancing_bases: list[str] | str | None = None,
     out_path: str | None = None,
     sound_dir: str | None = None,
     preview_html: str | None = None,
@@ -795,17 +1019,16 @@ def poe2_filter_restyle(
     filter_name: str | None = None,
     league: str = DEFAULT_LEAGUE,
     offline: bool = False,
-    base_only: bool = False,
+    base_only: bool = True,
+    overwrite: bool = False,
+    include_text: bool = False,
 ) -> dict[str, Any]:
-    """Recommended for creating filters. Branch from a local .filter or NeverSink 'semi_strict'.
-
-    Start with base_only=True to keep the base's priorities, colors and sounds. Pass a look to
-    customize its style. International economy and PoB2 rules are available with base_only=False.
-    """
+    """Branch from a local .filter or NeverSink preset (base_only=True; add theme/look)."""
     return common._safe_tool_call(
         lambda: execute_filter_restyle(
             source=source,
             base_only=base_only,
+            overwrite=overwrite,
             theme=theme,
             look=look,
             cvd_safe=cvd_safe,
@@ -818,6 +1041,10 @@ def poe2_filter_restyle(
             pob=pob,
             slot=slot,
             slots=slots,
+            highlight_bases=highlight_bases,
+            hide_classes=hide_classes,
+            min_gem_level=min_gem_level,
+            chancing_bases=chancing_bases,
             out_path=out_path,
             sound_dir=sound_dir,
             preview_html=preview_html,
@@ -826,6 +1053,7 @@ def poe2_filter_restyle(
             filter_name=filter_name,
             league=league,
             offline=offline,
+            include_text=include_text,
         )
     )
 
@@ -835,7 +1063,7 @@ def poe2_filter_validate(
     filter_file_or_text: str,
     sound_dir: str | None = None,
 ) -> dict[str, Any]:
-    """Validate a PoE2 0.5.5 .filter file or text against live BaseTypes, Classes, and grammar."""
+    """Validate a PoE2 .filter file or text against live BaseTypes, Classes, and grammar."""
     return common._safe_tool_call(
         lambda: execute_filter_validate(
             filter_file_or_text=filter_file_or_text,
@@ -849,12 +1077,14 @@ def poe2_filter_heal(
     filter_file_or_text: str,
     out_path: str | None = None,
     sound_dir: str | None = None,
+    include_text: bool = False,
 ) -> dict[str, Any]:
-    """Doctor & auto-heal broken PoE1 / PoE2 0.1 .filter files or text to 0 Patch 0.5.5 errors."""
+    """Doctor & auto-heal broken PoE1 / PoE2 0.1 .filter files or text to 0 PoE2 errors."""
     return common._safe_tool_call(
         lambda: execute_filter_heal(
             filter_file_or_text=filter_file_or_text,
             out_path=out_path,
             sound_dir=sound_dir,
+            include_text=include_text,
         )
     )

@@ -142,13 +142,12 @@ else
 	local INITIAL_PPID = ffi.C.getppid()
 	checkParentAlive = function()
 		local curPpid = ffi.C.getppid()
-		if curPpid ~= INITIAL_PPID or curPpid <= 1 then
+		if curPpid ~= INITIAL_PPID or (INITIAL_PPID > 1 and curPpid <= 1) then
 			os.exit(0)
 		end
 	end
 end
 
--- Allow passing PoB2 src directory via POB2_SRC_DIR or arg[1] if CWD is elsewhere.
 local pobSrcDir = os.getenv("POB2_SRC_DIR") or (arg and arg[1])
 if pobSrcDir and pobSrcDir ~= "" then
 	local rc = (ffi.os == "Windows") and ffi.C._chdir(pobSrcDir) or ffi.C.chdir(pobSrcDir)
@@ -160,7 +159,6 @@ end
 
 package.path = "../runtime/lua/?.lua;../runtime/lua/?/init.lua;" .. package.path
 
--- Ensure utf8 global is populated (luautf8 C module).
 if type(_G.utf8) ~= "table" then
 	local okU, utf8Mod = pcall(require, "lua-utf8")
 	if not okU then
@@ -289,7 +287,6 @@ ctx.base64 = require("base64")
 ctx.BuildExportPoE2 = require("Modules.BuildExportPoE2")
 ctx.tradeHelpers = LoadModule("Classes/TradeHelpers")
 
--- Build lookup of ConfigOptions metadata by var name.
 local configOptionsList = LoadModule("Modules/ConfigOptions")
 local configMetaByVar = {}
 do
@@ -316,6 +313,7 @@ ctx.configMetaByVar = configMetaByVar
 
 -- Load feature modules in clean dependency order (zero global pollution).
 loadBridgeModule("item_patches")
+loadBridgeModule("patch_1_0_overlay")
 loadBridgeModule("skills_grants")
 loadBridgeModule("stats")
 loadBridgeModule("calcs")
