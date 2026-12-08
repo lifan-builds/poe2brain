@@ -57,4 +57,11 @@ def localize_search_body(body: dict[str, Any], server: str | None = None) -> dic
     for key in ("type", "name"):
         if key in inner:
             inner[key] = _zh(inner[key])
+    name = inner.get("name")
+    if isinstance(name, Mapping):
+        name = name.get("option")
+    if isinstance(name, str) and is_cjk(name):
+        # A unique is found by its name alone on the Taiwan site; with a base type the
+        # search came back empty in testing (base names differ between data sources).
+        inner.pop("type", None)
     return {**body, "query": inner}

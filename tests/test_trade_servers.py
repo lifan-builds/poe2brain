@@ -113,7 +113,10 @@ def test_tw_search_body_uses_chinese_names(home):
     body = {"query": {"type": "Sapphire Ring", "name": "Astramentis"}}
     assert localize_search_body(body, "intl") is body
     out = localize_search_body(body, "tw")["query"]
-    assert out == {"type": "藍玉戒指", "name": "均衡之符"}
+    assert out == {"name": "均衡之符"}
+    assert localize_search_body({"query": {"type": "Sapphire Ring"}}, "tw")["query"] == {
+        "type": "藍玉戒指"
+    }
     assert body["query"]["type"] == "Sapphire Ring"
 
 
