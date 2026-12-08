@@ -58,15 +58,51 @@ def normalize_server(value: str | None) -> str | None:
     return None
 
 
+def _mirror_path() -> Path:
+    """Copy of server/league outside AppData.
+
+    Apps installed as Windows packages (e.g. the Claude desktop app and the MCP servers it
+    starts) can see their own private copy of AppData, so the dashboard's settings.json may
+    look stale to them. The user profile root is not redirected, so both sides also keep
+    this small file in sync and readers take whichever was written last.
+    """
+    override = os.environ.get("POE2BUYER_HOME")
+    return (Path(override) if override else Path.home() / ".poe2brain") / "trade_server.json"
+
+
+def _read_json(path: Path) -> tuple[float, dict[str, Any]] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return (path.stat().st_mtime, data) if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _shared_values() -> dict[str, Any]:
+    """server/league from the most recently written of settings.json and the mirror."""
+    found = [x for x in (_read_json(_settings_path()), _read_json(_mirror_path())) if x]
+    found = [x for x in found if normalize_server(x[1].get("server"))]
+    return max(found, key=lambda x: x[0])[1] if found else {}
+
+
+def write_mirror(server: str | None, league: str | None) -> None:
+    path = _mirror_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(
+            json.dumps({"server": server, "league": league}, ensure_ascii=False), "utf-8"
+        )
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 def get_trade_server() -> str:
     env = normalize_server(os.environ.get("POE2BRAIN_TRADE_SERVER"))
     if env:
         return env
-    try:
-        raw = json.loads(_settings_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return DEFAULT_SERVER
-    return normalize_server(raw.get("server") if isinstance(raw, dict) else None) or DEFAULT_SERVER
+    return normalize_server(_shared_values().get("server")) or DEFAULT_SERVER
 
 
 def set_trade_server(server: str) -> str:
@@ -85,6 +121,7 @@ def set_trade_server(server: str) -> str:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)
+    write_mirror(norm, data.get("league"))
     return norm
 
 
@@ -146,11 +183,7 @@ def _fetch_leagues(server: str) -> list[dict[str, Any]]:
 
 
 def _settings_league() -> str | None:
-    try:
-        raw = json.loads(_settings_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    val = raw.get("league") if isinstance(raw, dict) else None
+    val = _shared_values().get("league")
     return val.strip() if isinstance(val, str) and val.strip() else None
 
 

@@ -115,3 +115,15 @@ def test_tw_search_body_uses_chinese_names(home):
     out = localize_search_body(body, "tw")["query"]
     assert out == {"type": "藍玉戒指", "name": "均衡之符"}
     assert body["query"]["type"] == "Sapphire Ring"
+
+
+def test_newest_of_settings_and_mirror_wins(home, tmp_path):
+    import os
+    import time
+
+    (home / "settings.json").write_text(json.dumps({"server": "intl", "league": "舊"}), "utf-8")
+    old = time.time() - 100
+    os.utime(home / "settings.json", (old, old))
+    servers.write_mirror("tw", "標準模式")
+    assert servers.get_trade_server() == "tw"
+    assert servers._settings_league() == "標準模式"
