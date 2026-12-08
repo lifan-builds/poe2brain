@@ -101,7 +101,7 @@ textarea{width:100%;min-height:80px}
 .wgrid{display:grid;grid-template-columns:1fr 80px;gap:4px 8px;align-items:center}
 /* build guide */
 #guide .ghd{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:13px}
-#guide .gcols{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:12px}
+#guide .gcols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:12px}
 @media (max-width:1200px){#guide .gcols{grid-template-columns:1fr}}
 #guide .col{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-width:0}
 #guide .col h3{margin:0 0 6px;display:flex;justify-content:space-between;gap:6px;align-items:center}
@@ -951,6 +951,7 @@ async function loadState() {
   S = await api('/api/state'); renderHeader(); renderWishlist(); fillChar(); renderBuild();
   if (S.last_item && !ITEM) renderItem(S.last_item);
   fillCmp(); $('#bmCount').textContent = (S.bookmark_ids || []).length;
+  if (typeof renderGuide === 'function' && GUIDE) renderGuide();
 }
 async function refreshRate() { try { const s = await api('/api/state'); S.rate = s.rate; renderRate(s.rate); } catch {} }
 
@@ -1085,6 +1086,7 @@ function gemChip(g, nowSet) {
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast(`已複製「${t}」，在遊戲天賦樹按 Ctrl+F 貼上就會亮起來`, 'ok', 4000); } catch { toast(t, 'ok'); } }
 function renderGuide() {
   const g = GUIDE, body = $('#guideBody');
+  if (!S) return; // page state not loaded yet; loadState() draws the guide afterwards
   renderCharRefresh();
   if (!g || !g.has_target) { $('#guideWho').textContent = ''; return; }
   const t = g.target || {}, c = g.current || {};
@@ -1123,14 +1125,14 @@ function renderGuide() {
     gh = `<div class="row" style="justify-content:flex-end">${sets}</div>${now}${later}${groups}`;
   }
   // --- gear
-  const need = gear.filter(x => x.state !== 'have');
+  const need = gear.filter(x => x.state === 'unique' || x.state === 'rare');
   const wanted = new Set((S.wishlist || []).map(e => e.guide_slot).filter(Boolean));
   const gearH = gear.map(x => {
     const tg = x.target, rc = (tg.rarity || '').toLowerCase();
     const label = tg.rarity === 'UNIQUE' ? (tg.zh_name || tg.name) : `稀有 ${tg.zh_base || tg.base}`;
     return `<div class="gslot"><span class="muted">${esc(S.slot_labels[x.slot] || x.slot)}</span>
       <span style="min-width:0"><div class="tg c-${rc}" title="${esc(tg.name + ' / ' + tg.base)}">${esc(label)}</div><div class="cu">現在：${esc(x.current.name || '（沒讀到）')}</div></span>
-      <span class="row" style="gap:4px">${x.state === 'have' ? '<span class="badge ok">✓ 已有</span>' : '<span class="badge need">缺</span>'}
+      <span class="row" style="gap:4px">${x.state === 'have' ? '<span class="badge ok">✓ 已有</span>' : x.state === 'base' ? '<span class="badge" style="background:#2b261f;color:var(--muted)" title="底材一樣，詞綴可能差很多：按「看」跟攻略比">同底材</span>' : '<span class="badge need">缺</span>'}
         <button class="sm" data-gview="${x.slot}" title="在左邊物品面板打開攻略這件，可調條件搜尋，並跟你目前這格比較">看</button>
         ${x.state !== 'have' ? `<button class="sm" data-gwant="${x.slot}" ${wanted.has(x.slot) ? 'disabled' : ''} title="加入想買清單，有人上架就通知">${wanted.has(x.slot) ? '通知中' : '通知我'}</button>` : ''}</span></div>`;
   }).join('');

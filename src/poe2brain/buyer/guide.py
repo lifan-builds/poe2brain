@@ -109,11 +109,15 @@ def parse_build(xml: str) -> dict[str, Any]:
             for gi, sk in enumerate(ss.findall("Skill"), start=1):
                 if _attr(sk, "enabled", "true") == "false":
                     continue
+                if _attr(sk, "source"):
+                    continue  # granted by an item (weapon skills, unique gifts)
                 gems = []
+                seen: set[str] = set()
                 for g in sk.findall("Gem"):
                     name = _attr(g, "nameSpec") or _attr(g, "skillId")
-                    if not name or _attr(g, "enabled", "true") == "false":
+                    if not name or _attr(g, "enabled", "true") == "false" or name in seen:
                         continue
+                    seen.add(name)
                     gems.append(
                         {
                             "name": name,
@@ -237,6 +241,7 @@ def _tree(version: str) -> Any:
 
 
 _NUM = re.compile(r"[+-]?\d+(?:\.\d+)?")
+_CJK = re.compile(r"[㐀-鿿]")
 
 
 @lru_cache(maxsize=1)
@@ -277,13 +282,16 @@ def _node_view(tree: Any, nid: int) -> dict[str, Any]:
     zh = zh_name(n.name, "passive") if kind in ("keystone", "notable") else ""
     if kind == "jewel":
         zh = "珠寶插槽"
+    stats = [stat_to_chinese(x) for x in list(n.stats)[:4]]
+    if kind == "small" and stats and _CJK.search(stats[0]):
+        zh = stats[0]  # small nodes have generic names; what they give says more
     return {
         "id": nid,
         "name": n.name,
         "zh": zh,
         "kind": kind,
         "ascendancy": bool(n.is_ascendancy),
-        "stats": [stat_to_chinese(x) for x in list(n.stats)[:4]],
+        "stats": stats,
     }
 
 
@@ -555,11 +563,13 @@ def plan_gear(
             if g.get("pob_text")
             else (current.get("items") or {}).get(slot)
         )
-        same = False
+        state = "unique" if t["rarity"] == "UNIQUE" else "rare"
         if c and t["rarity"] == "UNIQUE":
-            same = c["name"] == t["name"]
+            if c["name"] == t["name"]:
+                state = "have"
         elif c and t["rarity"] != "UNIQUE":
-            same = c["base"] == t["base"] and c["rarity"] == t["rarity"]
+            if c["base"] == t["base"] and c["rarity"] == t["rarity"]:
+                state = "base"  # same base; the mods may still be far apart
         out.append(
             {
                 "slot": slot,
@@ -574,7 +584,7 @@ def plan_gear(
                     "name": g.get("name") or (c or {}).get("name") or "",
                     "rarity": (g.get("rarity") or (c or {}).get("rarity") or "").upper(),
                 },
-                "state": "have" if same else ("unique" if t["rarity"] == "UNIQUE" else "rare"),
+                "state": state,
             }
         )
     return out

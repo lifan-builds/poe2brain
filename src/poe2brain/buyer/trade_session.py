@@ -29,6 +29,35 @@ SITE = "https://www.pathofexile.com"
 SITES = {"intl": "https://www.pathofexile.com", "tw": "https://pathofexile.tw"}
 
 
+def localize_query_names(query: dict[str, Any]) -> dict[str, Any]:
+    """The Taiwan trade site only knows item names in Chinese ("Unknown item name"
+    otherwise). A unique is found by its name alone: the base names differ between
+    data sources and a wrong one returns nothing."""
+    import copy
+
+    from poe2brain.buyer.zh_stats import is_cjk, item_name_to_chinese
+
+    inner = query.get("query") or {}
+    name, typ = inner.get("name"), inner.get("type")
+    if not (isinstance(name, str) and name and not is_cjk(name)) and not (
+        isinstance(typ, str) and typ and not is_cjk(typ)
+    ):
+        return query
+    q = copy.deepcopy(query)
+    inner = q["query"]
+    if isinstance(name, str) and name:
+        zh = item_name_to_chinese(name) if not is_cjk(name) else name
+        if zh and is_cjk(zh):
+            inner["name"] = zh
+            inner.pop("type", None)
+            return q
+    if isinstance(typ, str) and typ and not is_cjk(typ):
+        zh = item_name_to_chinese(typ)
+        if zh and is_cjk(zh):
+            inner["type"] = zh
+    return q
+
+
 def site_for(settings: Any) -> str:
     return SITES.get(getattr(settings, "server", "intl"), SITE)
 
@@ -185,10 +214,15 @@ class TradeSession:
 
     async def search(self, query: dict[str, Any]) -> dict[str, Any]:
         s = self._get_settings()
+        if getattr(s, "server", "intl") == "tw":
+            query = localize_query_names(query)
         url = f"{site_for(s)}/api/trade2/search/{s.realm}/{quote(s.league, safe='')}"
         status, data = await self._request("POST", url, BUCKET_SEARCH, json_body=query)
         if status >= 400:
-            raise TradeError(_site_error(data, status), status=status)
+            msg = _site_error(data, status)
+            if status == 400 and await self._league_gone(s.league):
+                msg = f"聯盟「{s.league}」已經不在交易站的清單裡（可能已結束），請到設定換聯盟"
+            raise TradeError(msg, status=status)
         qid = str(data.get("id") or "")
         return {
             "id": qid,
@@ -267,6 +301,12 @@ class TradeSession:
                         ]
                     out.append(row)
         return out
+
+    async def _league_gone(self, league: str) -> bool:
+        try:
+            return league not in {x["id"] for x in await self.leagues()}
+        except Exception:  # noqa: BLE001 - can't tell; keep the site's own error
+            return False
 
     async def leagues(self) -> list[dict[str, Any]]:
         s = self._get_settings()

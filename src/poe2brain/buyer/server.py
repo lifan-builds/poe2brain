@@ -880,6 +880,19 @@ async def post_guide_choose(request: web.Request) -> web.Response:
     return web.json_response(await app.compute_guide())
 
 
+# Trade category per gear slot (weapons/off-hands vary, so they keep what the parser found).
+SLOT_CATEGORY = {
+    "helmet": ("Helmets", "armour.helmet"),
+    "body": ("Body Armours", "armour.chest"),
+    "gloves": ("Gloves", "armour.gloves"),
+    "boots": ("Boots", "armour.boots"),
+    "belt": ("Belts", "accessory.belt"),
+    "amulet": ("Amulets", "accessory.amulet"),
+    "ring1": ("Rings", "accessory.ring"),
+    "ring2": ("Rings", "accessory.ring"),
+}
+
+
 def _guide_item(app: App, slot: str) -> dict[str, Any]:
     from poe2brain.buyer.build import pob_raw_to_clipboard
 
@@ -887,7 +900,8 @@ def _guide_item(app: App, slot: str) -> dict[str, Any]:
     if not raw:
         raise ValueError("攻略在這格沒有裝備")
     last: Exception | None = None
-    for candidate in (pob_raw_to_clipboard(raw), raw):
+    item_class = SLOT_CATEGORY.get(slot, ("", ""))[0]
+    for candidate in (pob_raw_to_clipboard(raw, item_class), pob_raw_to_clipboard(raw), raw):
         try:
             summary = with_pob_text(parse_item(candidate), app.settings.roll_tolerance)
         except Exception as exc:  # noqa: BLE001
@@ -895,6 +909,14 @@ def _guide_item(app: App, slot: str) -> dict[str, Any]:
             last = exc
             continue
         summary["pob_text"] = raw
+        cat = SLOT_CATEGORY.get(slot, ("", ""))[1]
+        tf = (
+            summary["base_query"]["query"]
+            .setdefault("filters", {})
+            .setdefault("type_filters", {"filters": {}})
+        )
+        if cat and not tf.setdefault("filters", {}).get("category"):
+            tf["filters"]["category"] = {"option": cat}
         if app.settings.server == "tw":
             summary = localize_names(summary)
         return summary
@@ -922,7 +944,9 @@ def _want_query(it: dict[str, Any], opts: dict[str, Any]) -> dict[str, Any]:
         if stat.get("option_value") is not None:
             f["option"] = stat["option_value"]
         elif isinstance(v, (int, float)) and v > 0 and stat.get("better", 1) != -1:
-            f["min"] = round(v * 0.8, 2) if stat.get("is_decimal") else math.floor(v * 0.8)
+            lo = round(v * 0.8, 2) if stat.get("is_decimal") else math.floor(v * 0.8)
+            if lo > 0:
+                f["min"] = lo
         filters.append(f)
     groups = []
     if filters:
@@ -950,7 +974,7 @@ async def post_guide_want(request: web.Request) -> web.Response:
     plan = app.guide_plan or await app.compute_guide()
     slots = body.get("slots") or []
     if slots == "missing" or body.get("missing"):
-        slots = [g["slot"] for g in plan.get("gear") or [] if g.get("state") != "have"]
+        slots = [g["slot"] for g in plan.get("gear") or [] if g.get("state") in ("unique", "rare")]
     mode = body.get("mode") or ("live" if st.get_poesessid() else "poll")
     max_price = body.get("max_price")
     added, errors = [], []
@@ -969,6 +993,10 @@ async def post_guide_want(request: web.Request) -> web.Response:
             opts["max_price"] = float(max_price)
             opts["max_price_currency"] = body.get("currency") or "exalted"
         query = _want_query(it, opts)
+        if app.settings.server == "tw":
+            from poe2brain.buyer.trade_session import localize_query_names
+
+            query = localize_query_names(query)
         t = (names.get(slot) or {}).get("target") or {}
         if (t.get("rarity") or "") == "UNIQUE":
             label = t.get("zh_name") or it.get("name") or t.get("name")
