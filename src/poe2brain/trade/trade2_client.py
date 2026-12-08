@@ -16,8 +16,6 @@ from pydantic import Field
 
 from poe2brain.config import (
     DEFAULT_LEAGUE,
-    GGG_TRADE2_BASE_URL,
-    GGG_TRADE2_WEB_BASE_URL,
     normalize_league_name,
 )
 from poe2brain.http import (
@@ -35,6 +33,7 @@ from poe2brain.trade.item_parser import (
     extract_socketed_rune_names,
     strip_wiki_markup,
 )
+from poe2brain.trade.servers import trade2_api_base, trade2_web_base, trade_league
 
 DEFAULT_TRADE2_STATIC_TTL_SECONDS: float = 14400.0  # 4 hours
 TRADE2_MAX_FETCH_BATCH: int = 10
@@ -56,10 +55,11 @@ def build_trade_url(
     league: str,
     query_id: str,
     *,
-    web_base_url: str = GGG_TRADE2_WEB_BASE_URL,
+    web_base_url: str | None = None,
 ) -> str:
-    enc_league = quote(league, safe="")
-    return f"{web_base_url.rstrip('/')}/{enc_league}/{query_id}"
+    enc_league = quote(trade_league(league), safe="")
+    base = web_base_url or trade2_web_base()
+    return f"{base.rstrip('/')}/{enc_league}/{query_id}"
 
 
 def extract_rune_sockets(item_obj: Mapping[str, Any]) -> int:
@@ -548,7 +548,7 @@ def summarize_price_check(
 
 
 class Trade2Client:
-    """Official Path of Exile 2 Trade API client (`https://www.pathofexile.com/api/trade2`).
+    """Official PoE2 Trade API client (`/api/trade2` on pathofexile.com or pathofexile.tw).
 
     Features:
     - Mandatory `USER_AGENT` + dynamic `GGGRateLimiter` across search/fetch/exchange buckets.
@@ -565,8 +565,8 @@ class Trade2Client:
         economy: EconomyService | None = None,
         cache_dir: Path | None = None,
         static_ttl_seconds: float = DEFAULT_TRADE2_STATIC_TTL_SECONDS,
-        base_url: str = GGG_TRADE2_BASE_URL,
-        web_base_url: str = GGG_TRADE2_WEB_BASE_URL,
+        base_url: str | None = None,
+        web_base_url: str | None = None,
         now_fn: Callable[[], float] = time.time,
     ) -> None:
         self._owns_client = http_client is None
@@ -575,9 +575,26 @@ class Trade2Client:
         self._economy = economy or EconomyService(client=self.http_client)
         self.cache_dir = cache_dir
         self.static_ttl_seconds = static_ttl_seconds
-        self.base_url = base_url.rstrip("/")
-        self.web_base_url = web_base_url.rstrip("/")
+        # None = follow the shared intl/tw trade-server setting at call time.
+        self._base_url = base_url.rstrip("/") if base_url else None
+        self._web_base_url = web_base_url.rstrip("/") if web_base_url else None
         self._now_fn = now_fn
+
+    @property
+    def base_url(self) -> str:
+        return self._base_url or trade2_api_base()
+
+    @base_url.setter
+    def base_url(self, value: str | None) -> None:
+        self._base_url = value.rstrip("/") if value else None
+
+    @property
+    def web_base_url(self) -> str:
+        return self._web_base_url or trade2_web_base()
+
+    @web_base_url.setter
+    def web_base_url(self, value: str | None) -> None:
+        self._web_base_url = value.rstrip("/") if value else None
 
     def close(self) -> None:
         if self._owns_client:
@@ -691,6 +708,7 @@ class Trade2Client:
             sort=sort,
         )
         league = normalize_league_name(league)
+        league = trade_league(league)
         url = f"{self.base_url}/search/poe2/{quote(league, safe='')}"
         resp = self.http_client.post_json(url, json_body=body)
         qid = str(resp.get("id") or "")
@@ -720,6 +738,7 @@ class Trade2Client:
             sort=sort,
         )
         league = normalize_league_name(league)
+        league = trade_league(league)
         url = f"{self.base_url}/search/poe2/{quote(league, safe='')}"
         resp = await self.http_client.apost_json(url, json_body=body)
         qid = str(resp.get("id") or "")
@@ -816,7 +835,7 @@ class Trade2Client:
         minimum: int | None = None,
     ) -> TradeExchangeResponse:
         body = self._prepare_exchange_body(have, want, status_option=status_option, minimum=minimum)
-        url = f"{self.base_url}/exchange/poe2/{quote(league, safe='')}"
+        url = f"{self.base_url}/exchange/poe2/{quote(trade_league(league), safe='')}"
         resp = self.http_client.post_json(url, json_body=body)
         return _parse_exchange_response(resp, league=league)
 
@@ -830,7 +849,7 @@ class Trade2Client:
         minimum: int | None = None,
     ) -> TradeExchangeResponse:
         body = self._prepare_exchange_body(have, want, status_option=status_option, minimum=minimum)
-        url = f"{self.base_url}/exchange/poe2/{quote(league, safe='')}"
+        url = f"{self.base_url}/exchange/poe2/{quote(trade_league(league), safe='')}"
         resp = await self.http_client.apost_json(url, json_body=body)
         return _parse_exchange_response(resp, league=league)
 

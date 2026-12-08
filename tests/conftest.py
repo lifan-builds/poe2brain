@@ -16,6 +16,9 @@ os.environ.setdefault(
     "POE2BRAIN_PRICE_SNAPSHOT", str(Path(__file__).parent / "fixtures" / "price_snapshot.json")
 )
 
+# The player's dashboard may have switched the shared trade server to 台服; tests expect intl.
+os.environ.setdefault("POE2BRAIN_TRADE_SERVER", "intl")
+
 import poe2brain.filters as filters_pkg
 import poe2brain.filters.preview as filter_preview_mod
 import poe2brain.mcp.filter_tools as filter_tools_mod

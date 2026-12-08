@@ -507,6 +507,37 @@ def econ_arbitrage_cmd(
     _run_cli(json_output, _compute, _render)
 
 
+@trade_app.command("server")
+def trade_server_cmd(
+    server: Annotated[
+        str | None, typer.Argument(help="intl (國際服 pathofexile.com) / tw (台服 pathofexile.tw).")
+    ] = None,
+    json_output: JsonOpt = False,
+) -> None:
+    """Show or set which official trade site price checks and links use (shared with poe2-buyer)."""
+    from poe2brain.trade.servers import (
+        SERVER_LABELS,
+        get_trade_server,
+        set_trade_server,
+        trade_league,
+        trade_site,
+    )
+
+    def _compute() -> dict[str, Any]:
+        current = set_trade_server(server) if server else get_trade_server()
+        return {
+            "server": current,
+            "label": SERVER_LABELS[current],
+            "site": trade_site(current),
+            "default_league": trade_league(None, current) or None,
+        }
+
+    def _render(data: dict[str, Any]) -> None:
+        console.print(f"[bold cyan]{data['label']}[/bold cyan] ({data['server']}) {data['site']}")
+
+    _run_cli(json_output, _compute, _render)
+
+
 @trade_app.command("parse")
 def trade_parse_cmd(
     positional: Annotated[str | None, typer.Argument(help="Optional path or Ctrl+C text.")] = None,

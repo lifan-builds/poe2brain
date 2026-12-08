@@ -23,7 +23,8 @@ from urllib.parse import quote, urlencode, urlparse
 import httpx
 
 from poe2brain import impersonate
-from poe2brain.config import GGG_TRADE2_WEB_BASE_URL, USER_AGENT, get_http_cache_dir
+from poe2brain.config import USER_AGENT, get_http_cache_dir
+from poe2brain.trade.servers import is_trade_host
 
 RATE_LIMIT_SAFETY_BUFFER_SECONDS: float = 1.0
 MAX_QUERY_PARAM_BYTES: int = 4096
@@ -94,17 +95,18 @@ def check_browser_challenge(
 
     request = (response.history[0] if response.history else response).request
     url = request.url
-    ggg_host = url.host in {"www.pathofexile.com", "pathofexile.com"}
+    ggg_host = is_trade_host(url.host)
+    site = f"{url.scheme}://{url.host}"
     if ggg_host and url.path.startswith("/api/trade2/"):
-        page = browser_url or "https://www.pathofexile.com/trade2"
+        page = browser_url or f"{site}/trade2"
         if browser_url is None and url.path.startswith("/api/trade2/search/poe2/"):
             league = url.path.removeprefix("/api/trade2/search/poe2/")
-            page = f"{GGG_TRADE2_WEB_BASE_URL}/{quote(league, safe='')}"
+            page = f"{site}/trade2/search/poe2/{quote(league, safe='')}"
             if request.method == "POST" and 0 < len(request.content) <= MAX_QUERY_PARAM_BYTES:
                 page += "?" + urlencode({"q": request.content.decode("utf-8", errors="replace")})
         elif url.path.startswith("/api/trade2/exchange/poe2/"):
             league = url.path.removeprefix("/api/trade2/exchange/poe2/")
-            page = f"https://www.pathofexile.com/trade2/exchange/poe2/{quote(league, safe='')}"
+            page = f"{site}/trade2/exchange/poe2/{quote(league, safe='')}"
             raise BrowserVerificationRequired(
                 page,
                 "Open the official currency exchange in your browser, complete verification, "
@@ -456,8 +458,7 @@ def create_async_client(
 
 
 def _is_ggg_url(url: str) -> bool:
-    host = urlparse(url).netloc.lower()
-    return host == "pathofexile.com" or host.endswith(".pathofexile.com")
+    return is_trade_host(urlparse(url).netloc)
 
 
 class Poe2HttpClient:

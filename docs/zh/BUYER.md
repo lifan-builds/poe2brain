@@ -96,3 +96,12 @@ poe2db 的「角色匯入PoB」用台服官方 OAuth 登入取得角色資料。
 ## 自動更新
 
 儀表板約每 10 分鐘 `git fetch` 一次；分支有新版時自動 `git pull --ff-only` 並重開自己（相依套件有變才 `uv sync --extra buyer`），開著的網頁會自己重新載入。設定裡可以關掉，或按「立刻檢查更新」。本機有改過的檔案不會被覆蓋：不能 fast-forward 時只會提示。
+
+## 台服 / 國際服（儀表板與 MCP 共用）
+
+儀表板、`poe2` CLI 與 MCP 讀同一個設定（`%APPDATA%\poe2brain-buyer\settings.json` 的 `server`），程式在 `src/poe2brain/trade/servers.py`：
+
+- 切換：儀表板設定，或 `uv run poe2 trade server tw`（`intl` 切回國際服）；臨時覆寫用環境變數 `POE2BRAIN_TRADE_SERVER`。
+- 台服時，交易 API、交易站連結、限速都改走 `pathofexile.tw`。
+- 台服聯盟是中文（`標準模式` / `專家模式` / 賽季名）。MCP 傳入的國際服聯盟名會自動對到台服：Standard→標準模式、Hardcore→專家模式，賽季聯盟優先用儀表板設定的聯盟，否則取台服 `/api/trade2/data/leagues` 列出的賽季。
+- poe.ninja 參考價是國際服市場，不是台服行情。

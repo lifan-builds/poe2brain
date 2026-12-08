@@ -18,7 +18,6 @@ from pydantic import Field
 from poe2brain.config import (
     CN_MARKET_URL,
     DEFAULT_LEAGUE,
-    GGG_TRADE2_WEB_BASE_URL,
     GameRealm,
     get_game_realm,
     normalize_league_name,
@@ -26,6 +25,7 @@ from poe2brain.config import (
 from poe2brain.models.common import Poe2Model
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import resolve_slot_or_category
+from poe2brain.trade.servers import trade2_exchange_web_base, trade2_web_base, trade_league
 from poe2brain.trade.stat_matcher import (
     MatchedStat,
     NaturalStatCandidate,
@@ -587,11 +587,12 @@ def build_prefilled_trade_url(
     league: str,
     trade2_query: Mapping[str, Any],
     *,
-    web_base_url: str = GGG_TRADE2_WEB_BASE_URL,
+    web_base_url: str | None = None,
 ) -> str:
     """Build a stateless Trade2 web search URL using the official `?q=<json>` parameter."""
-    enc_league = quote(normalize_league_name(league), safe="")
+    enc_league = quote(trade_league(normalize_league_name(league)), safe="")
     compact = json.dumps(trade2_query, separators=(",", ":"), ensure_ascii=True)
+    web_base_url = web_base_url or trade2_web_base()
     return f"{web_base_url.rstrip('/')}/{enc_league}?q={quote(compact, safe='')}"
 
 
@@ -600,10 +601,11 @@ def build_exchange_trade_url(
     *,
     query_id: str | None = None,
     exchange_payload: Mapping[str, Any] | None = None,
-    web_base_url: str = GGG_TRADE2_EXCHANGE_WEB_BASE_URL,
+    web_base_url: str | None = None,
 ) -> str:
     """Build a PoE2 Trade2 bulk exchange URL (short `query_id` or stateless `?q=`)."""
-    enc_league = quote(normalize_league_name(league), safe="")
+    enc_league = quote(trade_league(normalize_league_name(league)), safe="")
+    web_base_url = web_base_url or trade2_exchange_web_base()
     base = f"{web_base_url.rstrip('/')}/{enc_league}"
     if query_id:
         return f"{base}/{query_id}"
