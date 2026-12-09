@@ -280,12 +280,25 @@ class App:
         _LOG.info("closing the dashboard: %s", reason)
         asyncio.get_running_loop().call_later(0.8, os._exit, 0)
 
+    async def _game_active(self, within_s: float = 600) -> bool:
+        """The game wrote its log recently: it's running, so keep the dashboard up even if
+        the browser put the page to sleep (notifications and hotkeys keep working)."""
+        from poe2brain.buyer.client_log import find_client_log
+
+        try:
+            p = await asyncio.get_running_loop().run_in_executor(
+                None, find_client_log, self.settings.client_log
+            )
+            return bool(p) and time.time() - p.stat().st_mtime < within_s
+        except OSError:
+            return False
+
     async def page_watch(self) -> None:
         """Close the dashboard a few minutes after its last page was closed (the desktop
         shortcut starts it again). Reloads and update restarts reconnect well within that."""
         while True:
             await asyncio.sleep(20)
-            if self.clients or self.updating:
+            if self.clients or self.updating or await self._game_active():
                 self.last_page_seen = time.time()
                 continue
             mins = int(self.settings.close_after_page_minutes or 0)
@@ -1446,7 +1459,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--no-browser", action="store_true", help="啟動時不自動開網頁")
     args = ap.parse_args(argv)
     fmt = "%(asctime)s %(levelname)s %(message)s"
-    if sys.stderr is None:  # started windowless (pythonw, desktop shortcut): log to a file
+    windowless = sys.stderr is None or os.path.basename(sys.executable).lower() == "pythonw.exe"
+    if windowless:  # started from the desktop shortcut (pythonw): log to a file
         logging.basicConfig(
             level=logging.INFO,
             format=fmt,

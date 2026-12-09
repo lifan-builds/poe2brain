@@ -812,11 +812,20 @@ def _follow_guide(
     have: set[int] = set()
     fake = {"specs": [{"index": 0, "title": "", "nodes": have}], "active_spec": 0}
     plan: dict[str, Any] | None = None
-    for _ in range(max(0, points) + 1):
+    cur = stage
+    last = len(t["specs"]) - 1
+    for _ in range(max(0, points) + len(t["specs"]) + 1):
         fake["specs"][0]["nodes"] = set(have)
-        plan = plan_passives(t, fake, stage, tree, level)
+        plan = plan_passives(t, fake, cur, tree, level)
         nxt = plan.get("next")
-        if len(have) >= points or not nxt or nxt.get("id") is None:
+        if not nxt or nxt.get("id") is None:
+            # This stage has nothing reachable left: go on to the next one (unless the
+            # player picked a stage by hand).
+            if stage is None and int(plan.get("stage") or 0) < last and len(have) < points:
+                cur = int(plan.get("stage") or 0) + 1
+                continue
+            break
+        if len(have) >= points:
             break
         have.add(int(nxt["id"]))
     return plan
