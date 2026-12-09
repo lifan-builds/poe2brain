@@ -34,6 +34,22 @@ from poe2brain.http import Poe2HttpClient
 from poe2brain.models.filters import StrictnessTier
 from poe2brain.setup_tools import CN_GITHUB_MIRRORS
 
+_PERMANENT_LEAGUE_NAMES: frozenset[str] = frozenset(
+    {
+        "standard",
+        "hardcore",
+        "ssf standard",
+        "ssf hardcore",
+        "hc standard",
+        "hc ssf standard",
+        "hardcore ssf",
+    }
+)
+
+
+def _is_permanent_league(league_name: str) -> bool:
+    return " ".join(league_name.strip().lower().split()) in _PERMANENT_LEAGUE_NAMES
+
 
 @dataclass(slots=True)
 class CanaryCheckResult:
@@ -133,8 +149,15 @@ def run_canary_checks(
                 )
             )
             lines = item_data.get("lines") if isinstance(item_data, dict) else None
-            if not isinstance(lines, list) or not lines:
-                raise ValueError("Empty UniqueJewels lines")
+            if not isinstance(lines, list):
+                raise ValueError("Malformed UniqueJewels payload (missing lines list)")
+            if not lines and not _is_permanent_league(detected_league):
+                raise ValueError(f"Empty UniqueJewels lines for active league {detected_league!r}")
+            detail = (
+                f"{len(lines)} priced unique jewels"
+                if lines
+                else f"0 lines (inter-league permanent {detected_league!r}; HTTP 200 schema ok)"
+            )
             results.append(
                 CanaryCheckResult(
                     name="poe.ninja stash item overview (UniqueJewels)",
@@ -142,7 +165,7 @@ def run_canary_checks(
                     ok=True,
                     latency_ms=ms,
                     status_code=200,
-                    detail=f"{len(lines)} priced unique jewels",
+                    detail=detail,
                 )
             )
         except Exception as exc:
