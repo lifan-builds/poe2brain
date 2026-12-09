@@ -906,7 +906,8 @@ function renderBuild() {
   renderGear();
   const b = S.build || {};
   if (!b.mode && !b.imported_at) { $('#buildInfo').innerHTML = ''; return; }
-  const who = [ZH_CLASS[b.ascendancy || b.class_name] || b.ascendancy || b.class_name, b.level ? 'Lv' + b.level : '', b.main_skill].filter(Boolean).join(' · ');
+  const bAsc = b.ascendancy && b.ascendancy !== 'None' ? b.ascendancy : '';
+  const who = [ZH_CLASS[bAsc || b.class_name] || bAsc || b.class_name, b.level ? 'Lv' + b.level : '', b.main_skill].filter(Boolean).join(' · ');
   const filled = BUILD_SLOTS.filter(sl => S.gear[sl]);
   const prog = b.mode === 'game' ? `<span class="chip" title="${esc(BUILD_SLOTS.filter(sl => !S.gear[sl]).map(sl => S.slot_labels[sl]).join('、') || '全部到齊')}">裝備 ${filled.length}/${BUILD_SLOTS.length}</span>` : '';
   const pob = b.life ? `<span class="chip" title="PoB2 計算">生命 ${Math.round(b.life)}${b.energy_shield ? ' · 護盾 ' + Math.round(b.energy_shield) : ''}</span>` : '';
