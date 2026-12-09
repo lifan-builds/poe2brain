@@ -176,6 +176,8 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 .pkcard .acts a{font-size:12px;border:1px solid var(--line);border-radius:4px;padding:2px 8px;color:var(--text);text-decoration:none}
 .pkcard .acts a:hover{border-color:var(--accent)}
 .badge.asc{background:#2a2216;color:#e8c66b}.badge.meta{background:#1d2a33;color:#8cc4e8}.badge.old{background:#2b261f;color:var(--muted)}.badge.new{background:#1f3a20;color:var(--good)}.badge.pick{background:#3a2d12;color:#f2c94c}
+.dcbox{margin:0 0 10px;border:1px solid #3a3350;border-radius:8px;padding:6px 8px;background:#15131f}.dcbox summary{cursor:pointer;font-size:13px}.dcbox summary a{font-size:12px;margin-left:6px}.dcbox .pkgrid{margin-top:8px}
+.badge.tier{background:#24203a;color:#c9b8ff}.badge.tier.tS{background:#4a2a10;color:#ffb860}.badge.tier.tA{background:#3a2d12;color:#f2c94c}
 .pkwarn{font-size:12px;color:var(--warn);border:1px solid #6b5a2e;border-radius:6px;padding:4px 8px;margin-bottom:8px;background:#221b10}
 /* campaign route */
 #route .rcols{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr);gap:12px}
@@ -203,6 +205,8 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 .mk.gem{color:#7ff0e4;background:#10332f;border:1px solid #1b6a65}.mk.gem::before{content:"◆"}
 .rnext{margin-top:8px;font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .rnext b{color:var(--text)}
+.rupd{border:1px solid #2e6b4a;background:#10221a;color:#9be3b8;border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:12px}
+.rpend{border:1px solid #5a4e8a;background:#1a1730;color:#cfc4ff;border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:12px}
 .roff{border:1px solid #6b5a2e;background:#221b10;color:var(--warn);border-radius:6px;padding:4px 8px;margin-bottom:6px;font-size:12px}
 .rwd{display:flex;gap:6px;align-items:flex-start;font-size:12px;padding:3px 0;border-top:1px solid #2a251f}
 .rwd .st{flex:0 0 16px;text-align:center}
@@ -423,7 +427,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 
 <script>
 const $ = s => document.querySelector(s);
-let ROUTE = null, ROUTE_MENU = '';
+let ROUTE = null, ROUTE_MENU = '', ROUTE_UPD = null;
 let S = null, ITEM = null, LAST = null, GROUPS = [], STATS = null, CUR = {};
 
 async function api(path, opts = {}) {
@@ -1076,7 +1080,7 @@ async function loadState() {
   if (S.last_item && !ITEM) renderItem(S.last_item);
   fillCmp(); $('#bmCount').textContent = (S.bookmark_ids || []).length;
   if (typeof renderGuide === 'function' && GUIDE) renderGuide();
-  if (S.campaign && typeof renderRoute === 'function') { ROUTE = S.campaign; renderRoute(); }
+  if (S.campaign && typeof renderRoute === 'function') { ROUTE = S.campaign; ROUTE_UPD = S.route_check || ROUTE_UPD; renderRoute(); }
 }
 async function refreshRate() { try { const s = await api('/api/state'); S.rate = s.rate; renderRate(s.rate); } catch {} }
 
@@ -1257,6 +1261,33 @@ function gemRowH(grp) {
   const note = act && act.state !== 'have' && !act.usable ? `<div class="help" style="margin:2px 0 0 4px">這個技能要 Lv${act.required_level} 才能用；輔助寶石可以先拿好</div>` : '';
   return `<div class="skrow">${head}${tail}${more}${note}</div>`;
 }
+// How current the target guide is, and an author's update waiting to be applied.
+function guideMetaBox(g) {
+  const m = g.meta || {}, u = m.update;
+  let h = '';
+  if (u) {
+    const d = u.diff || {};
+    const gl = (xs, sign) => (xs || []).map(x => `<span class="badge ${sign === '+' ? 'new' : 'old'}" title="${esc(x.name)}">${sign}${esc(x.zh || x.name)}${x.support ? '<small>（輔助）</small>' : ''}</span>`).join('');
+    h += `<div class="rupd">📢 這個流派的攻略作者更新了${u.patch ? `（<b>${esc(u.patch)}</b>）` : ''}，${esc(daysAgo(u.updated))}更新
+      <div style="margin:4px 0">天賦：新增 ${d.passives_added} 點、拿掉 ${d.passives_removed} 點${d.stages && d.stages[0] !== d.stages[1] ? `；階段 ${d.stages[0]} → ${d.stages[1]} 個` : ''}${d.ascendancy && d.ascendancy[0] !== d.ascendancy[1] ? `；昇華改成 ${esc(d.ascendancy[1])}` : ''}</div>
+      ${(d.gems_added || []).length || (d.gems_removed || []).length ? `<div style="margin:4px 0">寶石：${gl(d.gems_added, '+')}${gl(d.gems_removed, '−')}</div>` : ''}
+      <button class="sm primary" onclick="guideUpdate('apply', this)">套用新版</button> <button class="sm" onclick="guideUpdate('dismiss', this)">先不要</button> <span class="muted">套用後下一點天賦、寶石、缺裝都會照新版重算</span></div>`;
+  } else if (m.stale) {
+    h += `<div class="pkwarn">⚠ 這份攻略是 <b>${esc(m.patch)}</b> 版（開服前），1.0 改過的天賦或寶石可能已失效。作者更新後這裡會提醒你差異；也可以到「挑流派」找 1.0 版的攻略。<button class="sm" onclick="guideUpdate('check', this)">現在檢查更新</button></div>`;
+  } else if (!m.patch && m.launched && !m.planner_id) {
+    h += `<div class="help" style="margin-bottom:6px">這份流派是貼碼匯入的，看不出是哪個版本；如果是開服前的碼，1.0 改過的地方可能不準。</div>`;
+  }
+  return h;
+}
+async function guideUpdate(doWhat, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = doWhat === 'check' ? '檢查中…' : '處理中…'; }
+  try {
+    const r = await api('/api/guide/update', {method: 'POST', body: {do: doWhat}});
+    if (doWhat === 'check') { GUIDE = r.plan || GUIDE; toast(r.state === 'newer' ? '攻略有更新，看下方差異' : r.state === 'text_only' ? '攻略有更新，但天賦和寶石沒變' : '攻略還沒更新', 'ok'); }
+    else { GUIDE = r; toast(doWhat === 'apply' ? '已套用新版攻略' : '先不套用；之後作者再更新還會提醒', 'ok'); }
+  } catch (e) { toast(e.message, 'warn'); }
+  renderGuide();
+}
 function renderGuide() {
   const g = GUIDE, body = $('#guideBody');
   if (!S) return; // page state not loaded yet; loadState() draws the guide afterwards
@@ -1320,7 +1351,7 @@ function renderGuide() {
   }).join('');
   const gearHead = need.length ? `<button class="sm go" id="btnWantAll" title="把這個階段缺的裝備全部加入想買清單（稀有裝：同部位、攻略詞綴至少六成、數值八成以上、需求等級不超過你的等級+2）；換階段後再按，會把舊階段的換成新的">缺的 ${need.length} 件全部通知我</button>` : '';
   const ob = g.other_build ? `<div class="pkwarn">你現在玩的是 <b>${esc(g.other_build.playing)}</b>，不是之前讀取的 ${esc(g.other_build.imported)}：天賦、寶石先當新角色從頭提示，裝備欄不比較舊角色的裝備。等 poe2db 有這個角色後（升級時會自動試著讀），就會照它的實際天賦提示。</div>` : '';
-  body.innerHTML = ob + `<div class="gcols">
+  body.innerHTML = ob + guideMetaBox(g) + `<div class="gcols">
     <div class="col"><h3><span>天賦</span>${p.error ? '' : '<button class="sm go" id="btnTree" title="打開天賦樹，用顏色看已點、還沒點、下一點">看天賦樹</button>'}</h3>${ph}</div>
     <div class="col"><h3>寶石</h3>${gh}</div>
     <div class="col"><h3><span>裝備${g.gear_stage ? ` <small class="muted" title="裝備跟著天賦階段切換">（${esc(g.gear_stage)}）</small>` : ''}</span> ${gearHead}</h3>${gearH || '<div class="empty">攻略沒有裝備資料</div>'}</div></div>`;
@@ -1396,8 +1427,9 @@ function renderPicker() {
     .filter(g => !PK.meta || (PK.meta === 'lv' ? g.metas.some(x => x === 'leveling' || x === 'league-starter') : g.metas.includes('endgame')))
     .filter(g => !q || g.title.toLowerCase().includes(q) || (g.skills || []).some(s => s.zh.includes(q) || s.en.toLowerCase().includes(q)));
   const newest = g => (String(g.patch).startsWith('1.') ? 1 : 0);
+  const trank = g => (g.tier ? 'SABCD'.indexOf(g.tier.tier) + 0 : 9);
   list.sort(PK.sort === 'new' ? (a, b) => b.updated - a.updated
-    : (a, b) => newest(b) - newest(a) || (b.sticky - a.sticky) || (b.updated - a.updated));
+    : (a, b) => newest(b) - newest(a) || (trank(a) - trank(b)) || (b.sticky - a.sticky) || (b.updated - a.updated));
   $('#pkWhen').textContent = P.fetched_at ? '清單更新：' + daysAgo(P.fetched_at) : '';
   const clsBtns = (P.classes || []).map(c => `<button class="${c.slug === PK.cls ? 'on' : ''}" onclick="pkSet('cls','${esc(c.slug)}')">${esc(c.zh || c.en)}<small>${esc(c.en)}</small>${c.en.toLowerCase() === myCls ? '<span class="mine">你</span>' : ''}</button>`).join('');
   const cnt = slug => all.filter(g => g.classes.includes(slug)).length;
@@ -1412,15 +1444,26 @@ function renderPicker() {
     <a href="${moba}" target="_blank" rel="noopener">Mobalytics：<b>${whoZh}</b> 攻略 ↗</a>
     <a href="https://maxroll.gg/poe2/build-guides" target="_blank" rel="noopener">Maxroll 全部攻略 ↗</a>
   </div><div class="help" style="margin:-4px 0 8px">在 poe.ninja 看中的角色，把角色頁網址用「改貼碼/連結」貼上就能設成目標；Mobalytics 會擋程式讀取，看中的話請在那頁按 PoB 匯出，把碼貼上。</div>`;
+  // 惡魔貓「流亡者典籍」: Taiwanese guides for this class (link-out; no PoB code to import yet)
+  const zhs = [cls.zh, asc && asc.zh].filter(Boolean);
+  const dcAll = P.devilcat || [];
+  const dcList = dcAll.filter(d => zhs.some(z => (d.classes || '').includes(z) || (z.length > 2 && (d.classes || '').includes(z.replace(/^女/, '')))))
+    .sort((a, b) => (String(b.patch).startsWith('1.') - String(a.patch).startsWith('1.')));
+  const dc = dcAll.length ? `<details class="dcbox" ${dcList.length ? 'open' : ''}><summary>🐱 惡魔貓・流亡者典籍（繁中）：${dcList.length ? `${whoZh || esc(cls.zh || '')} ${dcList.length} 篇` : '這個職業目前沒有'} <a href="https://devilcatpoe.com/builds/" target="_blank" rel="noopener" onclick="event.stopPropagation()">全部流派 ↗</a></summary>
+    <div class="pkgrid">${dcList.map(d => `<div class="pkcard"><div class="tags">${d.patch ? `<span class="badge ${String(d.patch).startsWith('1.') ? 'new' : 'old'}">${esc(d.patch)}${String(d.patch).startsWith('1.') ? '' : ' 舊版'}</span>` : ''}${d.review ? '<span class="badge meta" title="作者標示審稿中，內容可能還會改">審稿中</span>' : ''}</div>
+      <div class="tt">${esc(d.title)}</div><div class="sk">${esc(d.classes)}</div><div class="help">${esc(d.summary)}</div>
+      <div class="by">${esc(d.author)} · 流亡者典籍</div><div class="acts"><a href="${esc(d.url)}" target="_blank" rel="noopener">看攻略 ↗</a><span style="flex:1"></span><span class="muted" style="font-size:11px">文章附 PoB 碼時，用「改貼碼/連結」貼上就能設成目標</span></div></div>`).join('')}</div></details>` : '';
   const has10 = list.some(g => String(g.patch).startsWith('1.'));
-  const warn = list.length && !has10 ? `<div class="pkwarn">1.0（12/11 開服）版的攻略還沒出，下面是 ${esc(list[0].patch || '舊')} 版：玩法方向可以參考，但天賦、寶石可能被改過。開服後按「重新抓清單」。</div>` : '';
+  const tl = P.tierlist || {};
+  const tlNote = tl.patch ? `<br>「開荒 S/A…」是 Maxroll 開荒強度榜（${esc(tl.patch)} 版，${esc(tl.modified || '')} 更新）${String(tl.patch).startsWith('1.') ? '' : '：還是開服前的排名，1.0 被削弱的流派可能已經掉榜'}。` : '';
+  const warn = list.length && !has10 ? `<div class="pkwarn">1.0（12/11 開服）版的攻略還沒出，下面是 ${esc(list[0].patch || '舊')} 版：玩法方向可以參考，但天賦、寶石可能被改過。開服後按「重新抓清單」。${tlNote}</div>` : (tlNote ? `<div class="help" style="margin-bottom:6px">${tlNote.slice(4)}</div>` : '');
   const errs = (P.errors || []).map(e => `<div class="pkwarn">${esc(e)}</div>`).join('');
   const cards = list.map((g, i) => {
     const ascs = g.classes.filter(c => c !== PK.cls).map(sl => cls.ascendancies.find(a => a.slug === sl)).filter(Boolean);
     const isCur = P.target_source && P.target_source === g.url;
     const patch = g.patch ? `<span class="badge ${String(g.patch).startsWith('1.') ? 'new' : 'old'}" title="${esc(g.patch_name)}">${esc(g.patch)}${String(g.patch).startsWith('1.') ? '' : ' 舊版'}</span>` : '';
     return `<div class="pkcard ${isCur ? 'cur' : ''} ${g.sticky ? 'sticky' : ''}">
-      <div class="tags">${ascs.map(a => `<span class="badge asc">${esc(a.zh || a.en)}</span>`).join('')}${(g.meta_labels || []).map(x => `<span class="badge meta">${esc(x)}</span>`).join('')}${patch}${g.sticky ? '<span class="badge pick">★ 編輯推薦</span>' : ''}${isCur ? '<span class="badge ok">✓ 目前目標</span>' : ''}</div>
+      <div class="tags">${ascs.map(a => `<span class="badge asc">${esc(a.zh || a.en)}</span>`).join('')}${(g.meta_labels || []).map(x => `<span class="badge meta">${esc(x)}</span>`).join('')}${patch}${tierBadge(g.tier)}${g.sticky ? '<span class="badge pick">★ 編輯推薦</span>' : ''}${isCur ? '<span class="badge ok">✓ 目前目標</span>' : ''}</div>
       <div class="tt">${esc(g.title)}</div>
       ${(g.skills || []).length ? `<div class="sk">${g.skills.map(s => esc(s.zh) + ' <small class="muted">' + esc(s.en) + '</small>').join('、')}</div>` : ''}
       <div class="by">${esc(g.author)} · ${esc(daysAgo(g.updated))}更新 · Maxroll</div>
@@ -1433,14 +1476,19 @@ function renderPicker() {
       排序 <select onchange="pkSet('sort',this.value)"><option value="rec">推薦</option><option value="new" ${PK.sort === 'new' ? 'selected' : ''}>最近更新</option></select>
       <input id="pkQ" placeholder="找技能（中文或英文）" value="${esc(PK.q)}" oninput="PK.q=this.value;clearTimeout(window._pkT);window._pkT=setTimeout(()=>{renderPicker();const i=$('#pkQ');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)">
       <span class="muted">${list.length} 個攻略</span></div>
-    ${errs}${warn}<div class="pkgrid">${cards || '<div class="empty">這個職業／昇華目前沒有 Maxroll 攻略，可以看上面 poe.ninja 或 Mobalytics 的連結。</div>'}</div>`;
+    ${errs}${dc}${warn}<div class="pkgrid">${cards || '<div class="empty">這個職業／昇華目前沒有 Maxroll 攻略，可以看上面 poe.ninja 或 Mobalytics 的連結。</div>'}</div>`;
+}
+function tierBadge(t) {
+  if (!t) return '';
+  const TL = ((PICK || {}).tierlist || {}), mv = {oneUp: '↑', overOneUp: '↑↑', oneDown: '↓', overOneDown: '↓↓'}[t.move] || '';
+  return `<span class="badge tier t${esc(t.tier)}" title="Maxroll 開荒強度榜 ${esc(TL.patch || '')}（${esc(TL.modified || '')} 更新）${t.new ? '，新上榜' : ''}${mv ? '，比上次' + (mv.includes('↑') ? '升' : '降') : ''}">開荒 ${esc(t.tier)}${mv}${t.new ? ' 新' : ''}</span>`;
 }
 async function pickGuide(i, btn) {
   const g = PICK._list[i]; if (!g) return;
   document.querySelectorAll('#dlgPicker .acts button').forEach(b => b.disabled = true);
   btn.textContent = '讀取攻略中…';
   try {
-    GUIDE = await api('/api/guide/target', {method: 'POST', body: {source: g.url, name: g.title, planner_id: g.planner_id || ''}});
+    GUIDE = await api('/api/guide/target', {method: 'POST', body: {source: g.url, name: g.title, planner_id: g.planner_id || '', patch: g.patch || '', updated: g.updated || 0, tier: (g.tier || {}).tier || ''}});
     GUIDE_STAGE = null; dlgPicker.close(); await loadState(); renderGuide();
     const n = ((GUIDE.passives || {}).stages || []).length;
     toast(`目標流派：${g.title}` + (n > 1 ? `（${n} 個階段，會依你的進度自動切換）` : ''), 'ok', 7000);
@@ -1474,9 +1522,35 @@ function showLevelUp(d) {
 const MKNAME = {passive: '天賦點', spirit: '精魂', gem: '寶石', warn: '注意', perm: '永久'};
 const TIERNAME = {must: '必拿', rec: '推薦', skip: '可略'};
 function routeParts(parts) { return parts.map(x => x.k ? `<span class="mk ${x.k}">${esc(x.text)}</span>` : esc(x.text)).join(''); }
-function layoutTip(l) {
+function layoutTip(l, stale) {
   if (!l) return '';
-  return `<div class="rlay"><div class="h">🗺️ 這區怎麼走${l.confidence ? `<span class="lvchip" title="社群統計的準確度">可信度：${esc(l.confidence)}</span>` : ''}<span title="${esc(l.source)}" style="cursor:help">ⓘ</span>${l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">版型圖 ↗</a>` : ''}</div>${l.tips.map(t => `<div class="l">${esc(t)}</div>`).join('')}</div>`;
+  return `<div class="rlay"><div class="h">🗺️ 這區怎麼走${l.confidence ? `<span class="lvchip" title="社群統計的準確度">可信度：${esc(l.confidence)}</span>` : ''}${stale ? '<span class="lvchip low" title="這些方向規律是 0.5 版整理的；1.0 地圖若改版可能不準，走幾次覺得不對就以實際為準">0.5 版資料，1.0 可能已變</span>' : ''}<span title="${esc(l.source)}" style="cursor:help">ⓘ</span>${l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">版型圖 ↗</a>` : ''}</div>${l.tips.map(t => `<div class="l">${esc(t)}</div>`).join('')}</div>`;
+}
+// Route data: version, a newer route from 流亡鑑價, zones the data doesn't know yet.
+function routeDataBox(r) {
+  const d = r.data || {}, u = ROUTE_UPD;
+  let h = '';
+  if (u && u.state === 'newer') {
+    const df = u.diff || {}, c = df.counts || {};
+    const acts = (df.acts || []).filter(a => a.old !== a.new).map(a => `${esc(a.name || '第 ' + a.act + ' 章')} ${a.old}→${a.new} 步`).join('、');
+    const na = (df.new_areas || []).length ? `新區域 ${df.new_areas.length} 個（${df.new_areas.slice(0, 6).map(x => esc(x.name)).join('、')}${df.new_areas.length > 6 ? '…' : ''}）` : '';
+    const gv = (df.game_version || [])[1] ? `　資料版本 ${esc(df.game_version[0] || '?')} → <b>${esc(df.game_version[1])}</b>` : '';
+    h += `<div class="rupd">📦 流亡鑑價的劇情路線有新版${gv}<div class="muted" style="margin:2px 0">${acts || '步驟數沒變，內容有修改'}${na ? '；' + na : ''}${c.passive ? `；天賦點標記 ${c.passive[0]}→${c.passive[1]}` : ''}</div><button class="sm primary" onclick="routeData('apply', this)">套用新路線</button> <span class="muted">進度會照區域接上，已勾的步驟保留</span></div>`;
+  } else if (d.stale) {
+    h += `<div class="roff">路線資料是 ${esc(d.game_version || '舊')} 版（開服前），1.0 新增的第 5、6 章還沒有；章節裡的任務和獎勵也可能有變。流亡鑑價更新後這裡會出現「套用新路線」。<button class="sm" onclick="routeData('check', this)">現在檢查</button>${u && u.state === 'same' ? ' <span class="muted">已是最新</span>' : ''}${u && u.state === 'bad' ? ` <span style="color:var(--bad)">新版資料有問題，沒套用：${esc((u.problems || []).join('；'))}</span>` : ''}</div>`;
+  }
+  const p = r.pending;
+  if (p) h += `<div class="rpend">❓ <b>資料待確認</b>：你在${p.name ? `「${esc(p.name)}」` : '一個新區域'}（${esc(p.id)}，區域 Lv${p.level || '?'}），路線資料裡還沒有這區，可能是 1.0 新內容。這裡不給方向，免得帶錯路；路線停在${p.after ? `「${esc(p.after)}」` : '原本的位置'}。進過的新區域都會記下來，之後用來校正路線。可以先看<a href="https://devilcatpoe.com/starter/campaign-walkthrough" target="_blank" rel="noopener">惡魔貓的章節全攻略 ↗</a>（繁中，開服後會補第 5 章）。</div>`;
+  return h;
+}
+async function routeData(doWhat, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = doWhat === 'check' ? '檢查中…' : '套用中…'; }
+  try {
+    const r = await api('/api/campaign/data', {method: 'POST', body: {do: doWhat}});
+    if (doWhat === 'check') { ROUTE_UPD = r; toast(r.state === 'newer' ? '流亡鑑價有新版路線' : r.state === 'same' ? '路線已是最新' : '新版路線資料有問題，沒套用', r.state === 'bad' ? 'warn' : 'ok'); }
+    else { ROUTE = r; ROUTE_UPD = null; ROUTE_MENU = ''; toast(doWhat === 'apply' ? '已換成新路線' : '已換回內建路線', 'ok'); }
+  } catch (e) { toast(e.message, 'warn'); }
+  renderRoute();
 }
 function renderRoute() {
   const r = ROUTE, body = $('#routeBody'), sec = $('#route');
@@ -1486,7 +1560,7 @@ function renderRoute() {
   const lv = r.char ? (r.char_level || (S && S.char_live && S.char_live.character === r.char ? S.char_live.level : 0)) : 1;
   $('#routeWho').textContent = r.char ? `${r.char}${lv ? ' Lv' + lv : ''}` : '新角色（升一級後記住名字）';
   // jump menu (only rebuilt when the route changes)
-  const menuKey = JSON.stringify(r.menu.map(a => a.zones.length));
+  const menuKey = JSON.stringify(r.menu);
   const jump = $('#routeJump');
   if (ROUTE_MENU !== menuKey) {
     ROUTE_MENU = menuKey;
@@ -1505,13 +1579,13 @@ function renderRoute() {
     body.innerHTML = `<div class="rslim">🎉 劇情已經走完，你在${esc(r.off_route)}。需要回頭看可以用上方選單跳到任一區。</div>`;
     return;
   }
-  const off = r.off_route ? `<div class="roff">⚠ 你現在在「${esc(r.off_route)}」，不在路線附近；路線先停在原本的位置。走回路線上的區域就會自動接上，或用上方按鈕手動跳。</div>` : '';
+  const off = r.pending ? '' : r.off_route ? `<div class="roff">⚠ 你現在在「${esc(r.off_route)}」，不在路線附近；路線先停在原本的位置。走回路線上的區域就會自動接上，或用上方按鈕手動跳。</div>` : '';
   const steps = r.steps.map(st => `<div class="rstep ${st.warn ? 'warn' : ''} ${st.done ? 'done' : ''}">${st.tier ? `<button class="ck" data-rk="${st.key}" title="${st.done ? (st.auto ? esc(st.proof || '遊戲記錄顯示已經拿到') : '已經做了（點一下取消）') : '做完／拿到了就點一下，變灰色'}">${st.done ? '✓' : ''}</button>` : `<span class="ic">${st.warn ? '⚠' : '▸'}</span>`}<span class="tx">${st.tier ? `<span class="tier2 ${st.tier}" title="${esc(st.why)}">${TIERNAME[st.tier]}</span>` : ''}${st.warn && st.tier ? '⚠ ' : ''}${routeParts(st.parts)}${$('#routeSub').checked ? st.sub.map(x => `<span class="sub">${esc(x)}</span>`).join('') : ''}</span></div>`).join('');
   const nx = r.next ? `<div class="rnext">下一站 ➜ <b>${esc(r.next.area)}</b>${r.next.act !== r.act ? `<span class="act lvchip">${esc(r.next.act_name)}</span>` : ''}${(r.next.marks || []).map(k => `<span class="mk ${k === 'warn' ? '' : k}" style="${k === 'warn' ? 'color:#ffb347' : ''}">${k === 'warn' ? '⚠ ' : ''}${MKNAME[k]}</span>`).join('')}</div>` : '<div class="rnext">這是路線的最後一區</div>';
   const pg = r.progress;
   const main = `<div class="rmain"><div class="zonehd"><span class="act">${esc(r.act_name)}</span><span class="zn">${esc(r.zone.name)}</span><span class="pg">本章第 ${pg.act_block}/${pg.act_blocks} 區</span>${lvl}${where}</div>
-    <div class="prog" title="整條路線 ${pg.block}/${pg.blocks}"><i style="width:${Math.round(100 * pg.block / pg.blocks)}%"></i></div>${off}${layoutTip(r.layout)}${steps}${nx}
-    <div class="rlegend">圖例：<span class="tier2 must">必拿</span>永久獎勵 <span class="tier2 rec">推薦</span>物品寶石 <span class="tier2 skip">可略</span> <span class="mk passive">天賦點</span><span class="mk spirit">精魂</span><span class="mk gem">寶石</span><span style="color:#ffb347">⚠ 要特別注意</span><span title="${esc(`exile-appraiser ${r.source.ref || ''} (${(r.source.commit || '').slice(0, 7)})，MIT 授權`)}">路線：流亡鑑價繁中攻略</span></div></div>`;
+    <div class="prog" title="整條路線 ${pg.block}/${pg.blocks}"><i style="width:${Math.round(100 * pg.block / pg.blocks)}%"></i></div>${routeDataBox(r)}${off}${layoutTip(r.layout, (r.data || {}).layout_stale)}${steps}${nx}
+    <div class="rlegend">圖例：<span class="tier2 must">必拿</span>永久獎勵 <span class="tier2 rec">推薦</span>物品寶石 <span class="tier2 skip">可略</span> <span class="mk passive">天賦點</span><span class="mk spirit">精魂</span><span class="mk gem">寶石</span><span style="color:#ffb347">⚠ 要特別注意</span><span title="${esc(`exile-appraiser ${r.source.ref || ''} (${(r.source.commit || '').slice(0, 7)})，MIT 授權；遊戲資料 ${(r.data || {}).game_version || '?'}${(r.data || {}).origin === 'downloaded' ? '；已下載新版' : '；內建版本'}`)}">路線：流亡鑑價繁中攻略 ${esc((r.data || {}).game_version || '')}${(r.data || {}).origin === 'downloaded' ? '（已更新）' : ''}</span> <a href="#" onclick="routeData('check');return false" title="檢查流亡鑑價有沒有新版路線">檢查路線更新</a></div></div>`;
   const ST = {done: '✓', here: '●', todo: '○', missed: '⚠'};
   const rw = r.rewards.length ? r.rewards.map(x => `<div class="rwd ${x.state}" data-rk="${x.key}" title="${esc(x.why)}${x.proof ? '\n' + esc(x.proof) : ''}${x.state === 'missed' ? '\n已經走過這區但還沒勾：拿了就點一下；沒拿可以回頭補' : '\n點一下標記已拿／取消'}"><span class="st">${ST[x.state]}</span><span>${x.k === 'perm' ? `<span class="tier2 must">${esc(x.why.replace(/^永久：/, ''))}</span>` : `<span class="mk ${x.k}" style="font-size:11px">${MKNAME[x.k]}</span>`} <span class="an">${esc(x.area)}</span>${x.state === 'missed' ? ' <b style="color:var(--bad);font-size:11px">可能漏拿</b>' : ''}${x.auto ? '<span class="auto">遊戲記錄</span>' : ''}<br>${esc(x.text)}</span></div>`).join('') : '<div class="help">這一章沒有永久獎勵。</div>';
   const doneN = r.rewards.filter(x => x.state === 'done').length;
@@ -1543,6 +1617,7 @@ $('#routeSub').checked = localStorage.getItem('routeSub') !== '0';
 $('#routeSub').onchange = e => { localStorage.setItem('routeSub', e.target.checked ? '1' : '0'); renderRoute(); };
 $('#btnRMin').onclick = () => { localStorage.setItem('routeMin', localStorage.getItem('routeMin') === '1' ? '0' : '1'); renderRoute(); };
 es.addEventListener('campaign', e => { ROUTE = JSON.parse(e.data); renderRoute(); });
+es.addEventListener('route_update', e => { ROUTE_UPD = JSON.parse(e.data); renderRoute(); toast('流亡鑑價的劇情路線有新版，可在劇情路線區塊套用', 'ok', 15000); });
 es.addEventListener('level_up', e => {
   const d = JSON.parse(e.data); S.char_live = {character: d.character, class_en: d.class_en, level: d.level}; renderBuild();
   if (d.guide) GUIDE = d.guide;

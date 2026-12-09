@@ -131,3 +131,63 @@ def test_layout_tips_cover_route_zones(tmp_path: Path) -> None:
     assert lay and "北" in lay["tips"][0] and lay["link"].endswith("act-1")
     # every tip is for a zone the route knows
     assert all(k in r.g["areas"] for k in r.layout if not k.startswith("_"))
+
+
+def test_unknown_zone_is_pending_not_wrong(tmp_path: Path) -> None:
+    r = Route(tmp_path / "c.json")
+    r.feed(_area("G1_1", 1) + _lvl("Neo", 2) + _area("G1_2", 2))
+    head = "2026/12/11 20:00:00 1 abc [INFO Client 1]"
+    r.feed(_area("G5_1", 60) + f"{head} : 你已進入：破敗貧民窟。\n")
+    v = r.view()
+    assert v["zone"]["id"] == "G1_2"  # position kept
+    assert v["pending"] and v["pending"]["id"] == "G5_1"
+    assert v["pending"]["name"] == "破敗貧民窟" and v["pending"]["level"] == 60
+    assert v["data"]["unknown"][0]["id"] == "G5_1"
+    # a zone the data knows but far away is "off route", not pending
+    r.feed(_area("G3_1", 30))
+    assert r.view()["pending"] is None
+    # kept across restarts
+    r.save()
+    assert Route(tmp_path / "c.json").unknown["G5_1"]["name"] == "破敗貧民窟"
+
+
+def test_reload_keeps_place_by_zone(tmp_path: Path) -> None:
+    import copy
+
+    r = Route(tmp_path / "c.json")
+    r.feed(_area("G1_1", 1) + _lvl("Neo", 2) + _area("G1_2") + _area("G1_3") + _area("G1_4"))
+    r.feed(_area("G5_1", 60))
+    g = copy.deepcopy(r.g)
+    # a newer route: an extra step in act 1 before G1_4 and a new act 5 zone
+    g["acts"][0]["steps"].insert(0, {"area": "G1_1", "t": "新的一步", "p": []})
+    g["areas"]["G5_1"] = {"zh": "破敗貧民窟"}
+    g["acts"].append({"act": 99, "steps": [{"area": "G5_1", "t": "往前走", "p": []}]})
+    r.reload(g, {"origin": "downloaded"})
+    v = r.view()
+    assert v["data"]["origin"] == "downloaded"
+    assert "G5_1" not in r.unknown and v["pending"] is None
+    r.go(r._find((1, "G1_4")))
+    assert r.view()["zone"]["id"] == "G1_4"
+
+
+def test_route_data_checks() -> None:
+    import datetime as dt
+
+    from poe2brain.buyer import route_data as rd
+
+    g, src = rd.load()
+    assert rd.problems(g) == [] and src["origin"] in ("bundled", "downloaded")
+    assert rd.problems({"game": "poe1"})
+    bad = {
+        "game": "poe2",
+        "schema": 1,
+        "areas": {},
+        "acts": [{"act": 1, "steps": [{"area": "x", "t": "{0}", "p": []}]}],
+    }
+    assert rd.problems(bad)
+    assert rd.game_version(g).startswith("0.")
+    assert rd.stale_for_launch("0.5.5", dt.date(2026, 12, 11))
+    assert not rd.stale_for_launch("0.5.5", dt.date(2026, 12, 10))
+    assert not rd.stale_for_launch("1.0.0", dt.date(2026, 12, 12))
+    d = rd.diff(g, {**g, "acts": g["acts"][:4]})
+    assert any(a["act"] == 5 and a["new"] == 0 for a in d["acts"])

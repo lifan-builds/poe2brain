@@ -23,6 +23,7 @@ import json
 import logging
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -36,9 +37,17 @@ _LOGIN = re.compile(r"Connected to login\.")
 # The game's own line when a permanent bonus is granted, e.g.
 #   [INFO Client 44820] : OOPPQQ已獲得+10%[Resistances|冰冷抗性]。
 _GAIN = re.compile(r"\] : (?P<who>[^\r\n:\]]+?)已獲得(?P<what>[^\r\n]+)")
-_EVENTS = re.compile(
-    f"(?:{_AREA.pattern})|(?:{_LEVEL.pattern})|(?:{_GAIN.pattern})|(?:{_LOGIN.pattern})"
+# The zone's name right after entering it, in the client's language:
+#   [INFO Client 1234] : You have entered Clearfell.   /   ] : 你已進入：XXX。
+# Only used to name zones the route data doesn't know yet.
+_ENTERED = re.compile(
+    r"\] : (?:You have entered|你已進入|你進入了|已進入)[：:\s]*(?P<entered>[^\r\n]+?)[。.]?\r?$"
 )
+_EVENTS = re.compile(
+    f"(?m)(?:{_AREA.pattern})|(?:{_LEVEL.pattern})|(?:{_GAIN.pattern})|(?:{_ENTERED.pattern})"
+    f"|(?:{_LOGIN.pattern})"
+)
+_CAMPAIGN_ID = re.compile(r"^(?:G\d+_|P\d+_|C_G\d+_)")
 LOCATE_FORWARD = 80
 LOCATE_BACKWARD = 40
 # Zones next to the first zone: coming back from these is not a new character.
@@ -151,23 +160,20 @@ def step_key(step: dict[str, Any]) -> str:
 class Route:
     def __init__(self, path: Path | None = None, data: dict[str, Any] | None = None) -> None:
         if data is None:
-            data = json.loads((DATA / "guide.json").read_text(encoding="utf-8"))
-        try:
-            self.source = json.loads((DATA / "SOURCE.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            self.source = {}
-        self.g = data
+            from poe2brain.buyer import route_data
+
+            data, source = route_data.load()
+        else:
+            try:
+                source = json.loads((DATA / "SOURCE.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                source = {}
+            source = {**source, "origin": "bundled"}
         try:
             self.layout = json.loads((DATA / "layout_tips.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             self.layout = {}
-        self.towns: list[str] = list(data.get("towns") or [])
-        self.alias: dict[str, str] = dict(data.get("areaAlias") or {})
-        self.steps: list[dict[str, Any]] = []
-        for a in data["acts"]:
-            for i, s in enumerate(a["steps"]):
-                self.steps.append({**s, "act": a["act"], "i": i})
-        self.start_area: str = data.get("startArea") or "G1_1"
+        self._use(data, source)
         if path is None:
             from poe2brain.buyer.settings import app_dir
 
@@ -194,7 +200,56 @@ class Route:
         # From the passive tree in the game log (set by the server): quest points spent
         # beyond what levels give, and ascendancy points spent.
         self.tree: dict[str, Any] | None = None
+        # Zones the game took you to that the route data doesn't know at all (1.0's new
+        # acts before the route is updated): id -> {level, seen, after, name}.
+        self.unknown: dict[str, dict[str, Any]] = dict(st.get("unknown") or {})
+        self._entered: str | None = None  # waiting for the "you have entered" line
         self.ptr = self.block_start(self.ptr)
+
+    def _use(self, data: dict[str, Any], source: dict[str, Any]) -> None:
+        self.g = data
+        self.source = source
+        self.towns: list[str] = list(data.get("towns") or [])
+        self.alias: dict[str, str] = dict(data.get("areaAlias") or {})
+        self.steps: list[dict[str, Any]] = []
+        for a in data["acts"]:
+            for i, s in enumerate(a["steps"]):
+                self.steps.append({**s, "act": a["act"], "i": i})
+        self.start_area: str = data.get("startArea") or "G1_1"
+
+    def _anchor(self, ptr: int) -> tuple[int, str] | None:
+        if not self.steps:
+            return None
+        s = self.steps[max(0, min(int(ptr), len(self.steps) - 1))]
+        return s["act"], s["area"]
+
+    def _find(self, anchor: tuple[int, str] | None) -> int:
+        if anchor is None:
+            return 0
+        act, area = anchor
+        for want_act in (True, False):
+            for i, s in enumerate(self.steps):
+                if s["area"] == area and (not want_act or s["act"] == act):
+                    return self.block_start(i)
+        # The zone is gone from the route: the start of the same act, else the start.
+        return next((i for i, s in enumerate(self.steps) if s["act"] == act), 0)
+
+    def reload(self, data: dict[str, Any], source: dict[str, Any]) -> None:
+        """Switch to other route data, keeping everyone's place by zone (step numbers move
+        when steps are added). Ticked steps are keyed by zone+text, so they carry over."""
+        with self._lock:
+            self._remember_char()
+            here = self._anchor(self.ptr)
+            others = {n: self._anchor(int(c.get("ptr") or 0)) for n, c in self.chars.items()}
+            self._use(data, source)
+            self.ptr = self._find(here)
+            for n, a in others.items():
+                self.chars[n]["ptr"] = self._find(a)
+            for area in [a for a in self.unknown if self.known_area(a)]:
+                self.unknown.pop(area)
+            if self.area and self.locate(self.route_area(self.area), everywhere=True) is not None:
+                self.off_route = None
+            self._remember_char()
 
     # --- persistence ---------------------------------------------------------------
     def save(self) -> None:
@@ -211,6 +266,7 @@ class Route:
             "after_login": self.after_login,
             "done": dict(self.done),
             "gains": self.gains,
+            "unknown": self.unknown,
         }
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -350,6 +406,7 @@ class Route:
         self.prev_area = area
         self.after_login = False
         self.area, self.area_level = area, level
+        self._entered = None
         if area == self.start_area and prev not in _START_NEIGHBOURS:
             self._remember_char()
             self.ptr, self.off_route, self.char, self.char_level = 0, None, None, 1
@@ -370,6 +427,33 @@ class Route:
                     self.ptr = first
             return
         self.off_route = None if is_hideout(area) else area
+        if not self.known_area(area) and not is_endgame(area) and not is_hideout(area):
+            here = self.steps[self.block_start(self.ptr)] if self.steps else {}
+            u = self.unknown.setdefault(area, {"first": int(time.time())})
+            u.update(
+                level=level,
+                last=int(time.time()),
+                after=here.get("area"),
+                after_act=here.get("act"),
+                n=int(u.get("n") or 0) + 1,
+            )
+            self._entered = area
+            while len(self.unknown) > 60:  # keep it small: oldest out
+                self.unknown.pop(min(self.unknown, key=lambda k: self.unknown[k].get("last", 0)))
+
+    def known_area(self, area: str) -> bool:
+        """The route data knows this zone (by name or as a town), not only "off route"."""
+        return (
+            area in (self.g.get("areas") or {})
+            or self.route_area(area) in (self.g.get("areas") or {})
+            or area in self.towns
+            or any(s["area"] == area for s in self.steps)
+        )
+
+    def on_entered(self, name: str) -> None:
+        if self._entered and self._entered in self.unknown:
+            self.unknown[self._entered]["name"] = name.strip()[:60]
+        self._entered = None
 
     def feed(self, text: str) -> bool:
         """Lines from Client.txt in order. True when something changed."""
@@ -382,6 +466,8 @@ class Route:
                     self.on_level(m.group("name").strip(), int(m.group("lvl")))
                 elif m.group("what"):
                     self.on_gain(m.group("who").strip(), m.group("what").strip().rstrip("。"))
+                elif m.group("entered"):
+                    self.on_entered(m.group("entered"))
                 else:
                     self.on_login()
                 hit = True
@@ -536,6 +622,45 @@ class Route:
             "link": (self.layout.get("_links") or {}).get(m.group(1)) if m else None,
         }
 
+    def pending_view(self, area: str | None) -> dict[str, Any] | None:
+        """A zone the route data doesn't have yet (likely new in 1.0): say so instead of
+        pretending to know the way."""
+        if not area or self.known_area(area) or not _CAMPAIGN_ID.match(area):
+            return None
+        u = self.unknown.get(area) or {}
+        return {
+            "id": area,
+            "name": u.get("name") or "",
+            "level": u.get("level") or self.area_level,
+            "after": self.area_name(u["after"]) if u.get("after") else "",
+            "count": len([a for a in self.unknown if _CAMPAIGN_ID.match(a)]),
+        }
+
+    def data_view(self) -> dict[str, Any]:
+        from poe2brain.buyer import route_data as rd
+
+        gv = rd.game_version(self.g)
+        lv = str(self.layout.get("_game_version") or "0.5")
+        return {
+            "game_version": gv,
+            "stale": rd.stale_for_launch(gv),
+            "layout_stale": rd.stale_for_launch(lv),
+            "origin": self.source.get("origin") or "bundled",
+            "ref": self.source.get("ref") or "",
+            "commit": (self.source.get("commit") or "")[:7],
+            "launched": rd.launched(),
+            "unknown": [
+                {
+                    "id": a,
+                    "name": u.get("name") or "",
+                    "level": u.get("level"),
+                    "after": self.area_name(u["after"]) if u.get("after") else "",
+                }
+                for a, u in sorted(self.unknown.items(), key=lambda kv: kv[1].get("first", 0))
+                if _CAMPAIGN_ID.match(a)
+            ][:30],
+        }
+
     def act_name(self, act: int) -> str:
         n = (self.g.get("actNames") or {}).get(str(act)) or {}
         return n.get("zh") or n.get("en") or f"第 {act} 章"
@@ -630,6 +755,8 @@ class Route:
                 "next": nxt,
                 "here": area_info,
                 "off_route": self.area_name(self.off_route) if self.off_route else None,
+                "pending": self.pending_view(self.off_route),
+                "data": self.data_view(),
                 "endgame": bool(self.off_route and is_endgame(self.off_route)),
                 "char": self.char,
                 "char_level": self.char_level,

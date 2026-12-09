@@ -25,6 +25,8 @@ import httpx
 from poe2brain.buyer.settings import _Store, app_dir
 
 MAXROLL_INDEX = "https://maxroll.gg/poe2/build-guides"
+MAXROLL_TIERLIST = "https://maxroll.gg/poe2/tierlists/league-starter-build-tier-list"
+DEVILCAT_BUILDS = "https://devilcatpoe.com/builds/"
 MAXROLL_PROFILE_API = "https://planners.maxroll.gg/profiles/poe2"
 NINJA_INDEX = "https://poe.ninja/poe2/api/data/build-index-state"
 NINJA_NEW_LEAGUE = "Conquerors of Wraeclast"
@@ -117,6 +119,95 @@ def parse_maxroll_index(html: str) -> dict[str, Any]:
             }
         )
     return {"classes": classes, "guides": guides}
+
+
+def _norm_url(u: str) -> str:
+    return re.sub(r"[?#].*$", "", str(u or "")).rstrip("/").lower()
+
+
+def parse_maxroll_tierlist(html: str) -> dict[str, Any]:
+    """Maxroll's league-starter tier list: guide url -> tier, plus which patch it's for.
+
+    The page's ``__remixContext`` has the post with a ``maxroll/tierlist`` block whose items
+    carry ``link`` (the guide), ``tier`` (S..D) and up/down/new marks."""
+    ctx = remix_context(html)
+    post = None
+    for v in ((ctx.get("state") or {}).get("loaderData") or {}).values():
+        if isinstance(v, dict) and isinstance(v.get("post"), dict):
+            post = v["post"]
+            break
+    if post is None:
+        raise ValueError("Maxroll 強度榜頁面格式變了（找不到 post）")
+    patch, patch_name = _patch_of(post)
+    tiers: dict[str, dict[str, Any]] = {}
+    for b in post.get("gutenbergBlock") or []:
+        if (b or {}).get("blockName") != "maxroll/tierlist":
+            continue
+        for it in ((b.get("attributes") or b.get("attrs") or {}).get("items")) or []:
+            link, tier = it.get("link"), str(it.get("tier") or "")
+            if not link or not tier:
+                continue
+            tiers[_norm_url(link)] = {
+                "tier": tier,
+                "new": bool(it.get("isNew")),
+                "move": str(it.get("tierIndicator") or "none"),  # oneUp / oneDown / ...
+            }
+    return {
+        "tiers": tiers,
+        "patch": patch,
+        "patch_name": patch_name,
+        "modified": str(post.get("modifiedIso") or post.get("modified") or ""),
+        "url": MAXROLL_TIERLIST,
+    }
+
+
+_DC_ROW = re.compile(
+    r'<a class="row" href="(?P<href>[^"]*?/builds/(?P<slug>[\w-]+))"(?P<body>.*?)</a>', re.S
+)
+_TAG = re.compile(r"<[^>]+>")
+
+
+def parse_devilcat_builds(html: str) -> list[dict[str, Any]]:
+    """惡魔貓「流亡者典籍」的流派列表 (devilcatpoe.com/builds/): Taiwanese build guides,
+    link-out only. Each row: title (version in front, e.g. "1.0 ..."), class, summary."""
+    out = []
+    seen = set()
+    for m in _DC_ROW.finditer(html):
+        slug, body = m.group("slug"), m.group("body")
+        if slug in seen:
+            continue
+        seen.add(slug)
+        tm = re.search(r'<span class="row-title">(.*?)<span class="row-class"', body, re.S)
+        raw_title = tm.group(1) if tm else ""
+        ver = ""
+        vm = re.search(r'<span class="ver-tag">([^<]+)</span>', raw_title)
+        title = re.sub(
+            r"\s+", " ", _TAG.sub("", re.sub(r'<span class="ver-tag">[^<]*</span>', "", raw_title))
+        ).strip()
+        if vm:
+            ver = vm.group(1).strip()
+        else:
+            lead = re.match(r"(\d+\.\d+(?:\.\d+)?)\s*", title)
+            if lead:
+                ver, title = lead.group(1), title[lead.end() :]
+        if not title:
+            continue
+        cm = re.search(r'<span class="row-class">(.*?)</span>', body, re.S)
+        sm = re.search(r'<span class="row-sum">(.*?)</span>', body, re.S)
+        am = re.search(r'<span class="row-author">(.*?)</span>', body, re.S)
+        clean = lambda x: re.sub(r"\s+", " ", _TAG.sub("", x)).strip() if x else ""  # noqa: E731
+        out.append(
+            {
+                "url": f"https://devilcatpoe.com/builds/{slug}",
+                "title": title,
+                "patch": ver,
+                "classes": clean(cm.group(1) if cm else ""),
+                "summary": clean(sm.group(1) if sm else "")[:160],
+                "author": clean(am.group(1) if am else ""),
+                "review": 'title="審稿中"' in body,
+            }
+        )
+    return out
 
 
 def pick_ninja_league(index: dict[str, Any]) -> dict[str, str]:
@@ -233,6 +324,24 @@ class BuildPicker:
                 cache["maxroll"] = mx
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"Maxroll 攻略清單讀取失敗：{exc}")
+        tl = cache.get("tierlist")
+        if refresh or not tl or now - float(tl.get("fetched_at", 0)) > CACHE_SECONDS:
+            try:
+                tl = parse_maxroll_tierlist(_get(MAXROLL_TIERLIST).text)
+                tl["fetched_at"] = now
+                cache["tierlist"] = tl
+            except Exception as exc:  # noqa: BLE001 - the list still works without tiers
+                errors.append(f"Maxroll 開荒強度榜讀取失敗：{exc}")
+        dc = cache.get("devilcat")
+        if refresh or not dc or now - float(dc.get("fetched_at", 0)) > CACHE_SECONDS:
+            try:
+                dc = {
+                    "builds": parse_devilcat_builds(_get(DEVILCAT_BUILDS).text),
+                    "fetched_at": now,
+                }
+                cache["devilcat"] = dc
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"惡魔貓流亡者典籍讀取失敗：{exc}")
         nl = cache.get("ninja")
         if refresh or not nl or now - float(nl.get("fetched_at", 0)) > NINJA_CACHE_SECONDS:
             try:
@@ -241,7 +350,7 @@ class BuildPicker:
                 cache["ninja"] = nl
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"poe.ninja 聯盟讀取失敗：{exc}")
-        if not errors or mx or nl:
+        if not errors or mx or nl or tl or dc:
             self._store.write(cache)
         data = localize(
             {
@@ -249,6 +358,13 @@ class BuildPicker:
                 "guides": json.loads(json.dumps((mx or {}).get("guides") or [])),
             }
         )
+        tiers = (tl or {}).get("tiers") or {}
+        for g in data["guides"]:
+            t = tiers.get(_norm_url(g.get("url", "")))
+            if t:
+                g["tier"] = t
+        data["devilcat"] = list((dc or {}).get("builds") or [])
+        data["tierlist"] = {k: v for k, v in (tl or {}).items() if k not in ("tiers", "fetched_at")}
         data["ninja_league"] = {k: v for k, v in (nl or {}).items() if k != "fetched_at"} or {
             "name": "Standard",
             "url": "standard",

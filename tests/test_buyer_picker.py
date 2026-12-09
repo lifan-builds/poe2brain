@@ -260,3 +260,63 @@ def test_detect_falls_back_to_older_log_then_memory(tmp_path, monkeypatch) -> No
     (old / "Client.txt").unlink()
     got = client_log.detect()
     assert got["found"] and got["cached"] and got["character"] == "JJCCAA"
+
+
+def test_tierlist_tiers_join_guides() -> None:
+    item = {
+        "name": "Falling Thunder Martial Artist",
+        "link": "https://maxroll.gg/poe2/build-guides/falling-thunder-martial-artist-build-guide",
+        "tier": "A",
+        "isNew": True,
+        "tierIndicator": "oneUp",
+    }
+    post = {
+        "modifiedIso": "2026-11-03",
+        "tags": [{"name": "The Forbidden Rites 0.5.5"}],
+        "gutenbergBlock": [
+            {"blockName": "core/paragraph"},
+            {"blockName": "maxroll/tierlist", "attributes": {"items": [item]}},
+        ],
+    }
+    ctx = {"state": {"loaderData": {"root": {}, "branch-posts": {"post": post}}}}
+    html = f"<script>window.__remixContext = {json.dumps(ctx)};</script>"
+    tl = bp.parse_maxroll_tierlist(html)
+    assert tl["patch"] == "0.5.5" and tl["modified"] == "2026-11-03"
+    key = bp._norm_url(item["link"] + "/")
+    assert tl["tiers"][key] == {"tier": "A", "new": True, "move": "oneUp"}
+
+
+def test_compare_builds_reports_tree_and_gem_changes() -> None:
+    xml = FIXTURE.read_text(encoding="utf-8")
+    same = guide.compare_builds(xml, xml)
+    assert not same["changed"]
+    nodes = re.search(r'nodes="([^"]+)"', xml).group(1)
+    fewer = xml.replace(nodes, ",".join(nodes.split(",")[:-3]), 1)
+    first_gem = re.search(r'nameSpec="([^"]+)"', xml).group(1)
+    renamed = fewer.replace(f'nameSpec="{first_gem}"', 'nameSpec="Made Up Gem"')
+    d = guide.compare_builds(xml, renamed)
+    assert d["changed"] and d["passives_removed"] >= 1
+    assert any(g["name"] == "Made Up Gem" for g in d["gems_added"])
+
+
+def test_devilcat_build_rows() -> None:
+    row = (
+        '<a class="row" href="../builds/{slug}">'
+        '<span class="row-art" title="暗影刺客"><img src="x"></span>'
+        '<span class="ttag t-build">流派</span><span class="row-main">'
+        '<span class="row-title">{title}'
+        '<span class="dot dot-review" title="審稿中"></span></span>'
+        '<span class="row-class">暗影刺客／滲透者</span>'
+        '<span class="row-sum">陷阱用雙手武器。</span><span class="row-views" hidden></span></span>'
+        '<span class="row-author"><img class="avatar" alt="惡魔貓">惡魔貓</span></a>'
+    )
+    html = (
+        row.format(slug="a-trap", title="1.0 冰凍陷阱開荒規劃")
+        + row.format(slug="b-boss", title='<span class="ver-tag">1.0</span>Boss Rush 刺客')
+        + row.format(slug="a-trap", title="dup")
+    )
+    got = bp.parse_devilcat_builds(html)
+    assert [g["title"] for g in got] == ["冰凍陷阱開荒規劃", "Boss Rush 刺客"]
+    assert got[0]["patch"] == "1.0" and got[1]["patch"] == "1.0"
+    assert got[0]["classes"] == "暗影刺客／滲透者" and got[0]["author"] == "惡魔貓"
+    assert got[0]["url"] == "https://devilcatpoe.com/builds/a-trap" and got[0]["review"]

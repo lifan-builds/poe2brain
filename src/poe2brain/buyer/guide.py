@@ -679,7 +679,11 @@ class Guide:
     def has_target(self) -> bool:
         return bool(self.data.get("xml"))
 
-    def set_target(self, xml: str, source: str, name: str = "") -> dict[str, Any]:
+    def set_target(
+        self, xml: str, source: str, name: str = "", meta: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """`meta`: what the guide list said about it (patch, updated, planner_id), so the
+        page can say how old it is and later notice when the author updates it."""
         parsed = parse_build(xml)  # raises on bad XML
         self.data = {
             "xml": xml,
@@ -688,6 +692,7 @@ class Guide:
             "set_at": time.time(),
             "stage": None,
             "skill_set": None,
+            "meta": dict(meta or {}),
         }
         self._parsed = parsed
         self._store.write(self.data)
@@ -709,6 +714,37 @@ class Guide:
         self.data["want"] = w
         self._store.write(self.data)
 
+    def meta(self) -> dict[str, Any]:
+        return dict(self.data.get("meta") or {})
+
+    def set_meta(self, **kw: Any) -> None:
+        m = self.meta()
+        m.update(kw)
+        self.data["meta"] = m
+        self._store.write(self.data)
+
+    def offer_update(self, xml: str, info: dict[str, Any]) -> dict[str, Any] | None:
+        """A newer version of the target guide: what changed, kept until the player applies
+        or dismisses it. None when the tree and gems are the same (only the text changed)."""
+        d = compare_builds(self.data.get("xml") or "", xml)
+        if not d["changed"]:
+            self.set_meta(
+                updated=info.get("updated"), patch=info.get("patch") or self.meta().get("patch")
+            )
+            return None
+        self.data["pending_update"] = {"xml": xml, **info, "diff": d, "found_at": time.time()}
+        self._store.write(self.data)
+        return d
+
+    def apply_update(self, apply: bool) -> None:
+        up = self.data.pop("pending_update", None)
+        if up and apply:
+            keep = {k: self.data.get(k) for k in ("stage", "skill_set", "want")}
+            meta = {**self.meta(), "updated": up.get("updated"), "patch": up.get("patch")}
+            self.set_target(up["xml"], self.data.get("source", ""), self.data.get("name", ""), meta)
+            self.data.update({k: v for k, v in keep.items() if v is not None})
+        self._store.write(self.data)
+
     def clear(self) -> None:
         self.data = {}
         self._parsed = None
@@ -720,6 +756,25 @@ class Guide:
         if skill_set != "keep":
             self.data["skill_set"] = None if skill_set in (None, "", "auto") else int(skill_set)
         self._store.write(self.data)
+
+    def meta_view(self) -> dict[str, Any]:
+        from poe2brain.buyer.route_data import is_1x, launched
+
+        m = self.meta()
+        patch = str(m.get("patch") or "")
+        up = self.data.get("pending_update")
+        return {
+            "patch": patch,
+            "updated": m.get("updated") or 0,
+            "planner_id": m.get("planner_id") or "",
+            "tier": m.get("tier"),
+            # Guides picked from the list say their patch; pasted codes don't (unknown).
+            "stale": bool(patch) and launched() and not is_1x(patch),
+            "launched": launched(),
+            "update": (
+                {k: up.get(k) for k in ("updated", "patch", "diff", "found_at")} if up else None
+            ),
+        }
 
     def target(self) -> dict[str, Any] | None:
         if not self.has_target:
@@ -777,6 +832,7 @@ class Guide:
                 ),
             },
             "computed_at": time.time(),
+            "meta": self.meta_view(),
         }
         version = t["specs"][0]["tree_version"] if t["specs"] else ""
         try:
@@ -838,6 +894,43 @@ class Guide:
                     out["gear"].append({"slot": slot, "state": "none"})
         out["stage_choice"] = self.data.get("stage")
         return out
+
+
+def compare_builds(old_xml: str, new_xml: str) -> dict[str, Any]:
+    """What a guide update changed: passives (all stages together) and gems by name."""
+    try:
+        a = parse_build(old_xml) if old_xml else {"specs": [], "skill_sets": []}
+    except ET.ParseError:
+        a = {"specs": [], "skill_sets": []}
+    b = parse_build(new_xml)
+
+    def nodes(x: dict[str, Any]) -> set[int]:
+        return set().union(*[sp["nodes"] for sp in x["specs"]]) if x["specs"] else set()
+
+    def gems(x: dict[str, Any]) -> dict[str, bool]:
+        return {
+            gm["name"]: gm["support"]
+            for ss in x["skill_sets"]
+            for grp in ss["groups"]
+            for gm in grp["gems"]
+        }
+
+    na, nb = nodes(a), nodes(b)
+    ga, gb = gems(a), gems(b)
+    added_g = sorted(set(gb) - set(ga))
+    removed_g = sorted(set(ga) - set(gb))
+    gem_v = lambda n, sup: {"name": n, "zh": zh_name(n, "skill"), "support": sup}  # noqa: E731
+    stages = [sp["title"] for sp in b["specs"]]
+    return {
+        "changed": bool(na ^ nb or added_g or removed_g or len(a["specs"]) != len(b["specs"])),
+        "passives_added": len(nb - na),
+        "passives_removed": len(na - nb),
+        "gems_added": [gem_v(n, gb[n]) for n in added_g][:20],
+        "gems_removed": [gem_v(n, ga[n]) for n in removed_g][:20],
+        "stages": [len(a["specs"]), len(b["specs"])],
+        "stage_titles": stages[:8],
+        "ascendancy": [a.get("ascendancy", ""), b.get("ascendancy", "")],
+    }
 
 
 def level_tips(plan: dict[str, Any], old_level: int, new_level: int) -> dict[str, Any]:

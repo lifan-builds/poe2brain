@@ -118,6 +118,7 @@ class App:
 
         self.route = Route()
         self._route_dirty = False
+        self.route_check: dict[str, Any] | None = None  # last upstream route check
         self.char_refresh: dict[str, Any] = {}
         self._refresh_task: asyncio.Task[None] | None = None
         self._last_refresh = 0.0
@@ -292,6 +293,7 @@ class App:
             "char_refresh": self.char_refresh,
             "guide": self.guide_plan,
             "campaign": self.route.view(),
+            "route_check": self.route_check,
         }
 
     def price_rates(self) -> dict[str, float]:
@@ -396,6 +398,71 @@ class App:
             except Exception:  # noqa: BLE001
                 _LOG.exception("update check failed")
             await asyncio.sleep(every_s)
+
+    async def guide_watch(self) -> None:
+        """When the target guide (a Maxroll planner) is updated by its author, fetch it and
+        tell the player what changed in the tree and gems. Every 3 hours after launch."""
+        from poe2brain.buyer import route_data
+
+        await asyncio.sleep(90)
+        while True:
+            try:
+                await self.check_guide_update()
+            except Exception:  # noqa: BLE001
+                _LOG.info("guide update check failed", exc_info=True)
+            await asyncio.sleep(3 * 3600 if route_data.launched() else 24 * 3600)
+
+    async def check_guide_update(self, *, refresh: bool = False) -> dict[str, Any]:
+        meta = self.guide.meta() if self.guide.has_target else {}
+        pid = meta.get("planner_id")
+        if not pid:
+            return {"state": "no_planner"}
+        loop = asyncio.get_running_loop()
+        data = await loop.run_in_executor(None, lambda: self.picker.load(refresh=refresh))
+        g = next((x for x in data.get("guides") or [] if x.get("planner_id") == pid), None)
+        if g and g.get("tier"):
+            self.guide.set_meta(tier=g["tier"].get("tier"))
+        if not g or int(g.get("updated") or 0) <= int(meta.get("updated") or 0):
+            return {"state": "same"}
+        xml, _ = await loop.run_in_executor(None, maxroll_stage_xml, pid)
+        info = {"updated": int(g.get("updated") or 0), "patch": g.get("patch") or ""}
+        diff = await loop.run_in_executor(None, self.guide.offer_update, xml, info)
+        if diff is None:
+            return {"state": "text_only"}
+        bits = []
+        if diff["passives_added"] or diff["passives_removed"]:
+            bits.append(f"天賦 +{diff['passives_added']}／-{diff['passives_removed']}")
+        if diff["gems_added"] or diff["gems_removed"]:
+            bits.append(f"寶石 +{len(diff['gems_added'])}／-{len(diff['gems_removed'])}")
+        await self.emit(
+            "notice",
+            {
+                "message": f"目標流派攻略更新了（{info['patch'] or '新版'}）："
+                f"{'、'.join(bits) or '階段有變'}。到流派導引看差異、決定要不要套用。",
+                "level": "ok",
+            },
+        )
+        await self.emit("guide", await self.compute_guide())
+        return {"state": "newer", "diff": diff}
+
+    async def route_watch(self) -> None:
+        """Look for a newer campaign route upstream (every 3 hours once 1.0 is out, daily
+        before). Only tells the page; the player applies it."""
+        from poe2brain.buyer import route_data
+
+        await asyncio.sleep(60)
+        loop = asyncio.get_running_loop()
+        while True:
+            try:
+                res = await loop.run_in_executor(
+                    None, route_data.check, self.route.g, self.route.source
+                )
+                self.route_check = res
+                if res.get("state") == "newer":
+                    await self.emit("route_update", res)
+            except Exception:  # noqa: BLE001 - offline / GitHub rate limit: try later
+                _LOG.info("route update check failed", exc_info=True)
+            await asyncio.sleep(3 * 3600 if route_data.launched() else 24 * 3600)
 
     def build_busy(self) -> bool:
         return self.poe2db_proc is not None or self.login_proc is not None
@@ -613,7 +680,12 @@ class App:
         return plan
 
     async def set_guide_target(
-        self, source: str, name: str = "", *, planner_id: str = ""
+        self,
+        source: str,
+        name: str = "",
+        *,
+        planner_id: str = "",
+        meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         from poe2brain.buyer.guide import to_xml
 
@@ -630,6 +702,7 @@ class App:
             except Exception:  # noqa: BLE001 - the guide page import below still works
                 _LOG.warning("maxroll stages for %s failed", planner_id, exc_info=True)
                 xml = ""
+        xml_from_planner = bool(xml)
         if xml:
             pass
         elif poe2db.is_poe2db(source):
@@ -642,7 +715,13 @@ class App:
         else:
             xml = to_xml(source)
         await asyncio.get_running_loop().run_in_executor(
-            None, self.guide.set_target, xml, source, name
+            None,
+            self.guide.set_target,
+            xml,
+            source,
+            name,
+            # Only a Maxroll planner import can be re-fetched when the guide updates.
+            {**(meta or {}), "planner_id": planner_id if xml_from_planner else ""},
         )
         # A new guide: the old guide's gear notifications no longer apply.
         stale = [e["id"] for e in self.wishlist.entries if e.get("guide_slot")]
@@ -1302,6 +1381,11 @@ async def post_guide_target(request: web.Request) -> web.Response:
             str(body.get("source") or ""),
             str(body.get("name") or ""),
             planner_id=str(body.get("planner_id") or ""),
+            meta={
+                "patch": str(body.get("patch") or "")[:20],
+                "updated": int(body.get("updated") or 0),
+                "tier": str(body.get("tier") or "")[:2] or None,
+            },
         )
     except (BuildUnavailable, ValueError) as exc:
         return web.json_response({"error": str(exc)}, status=400)
@@ -1309,6 +1393,29 @@ async def post_guide_target(request: web.Request) -> web.Response:
         _LOG.exception("guide target failed")
         return web.json_response({"error": f"讀取攻略失敗：{exc}"}, status=500)
     return web.json_response(plan)
+
+
+@routes.post("/api/guide/update")
+async def post_guide_update(request: web.Request) -> web.Response:
+    """{"do": "check"} looks now; {"do": "apply" | "dismiss"} answers a found update."""
+    app: App = request.app["app"]
+    body = await request.json()
+    do = body.get("do")
+    try:
+        if do == "check":
+            res = await app.check_guide_update(refresh=True)
+            return web.json_response({**res, "plan": await app.compute_guide()})
+        if do in ("apply", "dismiss"):
+            await asyncio.get_running_loop().run_in_executor(
+                None, app.guide.apply_update, do == "apply"
+            )
+            plan = await app.compute_guide()
+            await app.emit("guide", plan)
+            return web.json_response(plan)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("guide update %s failed", do)
+        return web.json_response({"error": f"攻略更新失敗：{exc}"}, status=502)
+    return web.json_response({"error": "do = check / apply / dismiss"}, status=400)
 
 
 @routes.post("/api/guide/choose")
@@ -1624,7 +1731,7 @@ async def post_travel(request: web.Request) -> web.Response:
 @routes.get("/api/campaign")
 async def get_campaign(request: web.Request) -> web.Response:
     app: App = request.app["app"]
-    return web.json_response(app.route.view())
+    return web.json_response({**app.route.view(), "update": app.route_check})
 
 
 @routes.post("/api/campaign/go")
@@ -1654,6 +1761,37 @@ async def post_campaign_done(request: web.Request) -> web.Response:
     view = app.route.view()
     await app.emit("campaign", view)
     return web.json_response(view)
+
+
+@routes.post("/api/campaign/data")
+async def post_campaign_data(request: web.Request) -> web.Response:
+    """Route data from exile-appraiser: {"do": "check" | "apply" | "revert"}."""
+    from poe2brain.buyer import route_data
+
+    app: App = request.app["app"]
+    body = await request.json()
+    do = body.get("do")
+    loop = asyncio.get_running_loop()
+    try:
+        if do == "check":
+            res = await loop.run_in_executor(None, route_data.check, app.route.g, app.route.source)
+            app.route_check = res
+            return web.json_response(res)
+        if do in ("apply", "revert"):
+            fn = route_data.apply_pending if do == "apply" else route_data.revert
+            g, src = await loop.run_in_executor(None, fn)
+            app.route.reload(g, src)
+            app.route.save()
+            app.route_check = None
+            view = app.route.view()
+            await app.emit("campaign", view)
+            return web.json_response(view)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("route data %s failed", do)
+        return web.json_response({"error": f"路線資料更新失敗：{exc}"}, status=502)
+    return web.json_response({"error": "do = check / apply / revert"}, status=400)
 
 
 @routes.get("/api/wishlist")
@@ -1730,6 +1868,8 @@ def build_app(app: App | None = None) -> web.Application:
             app.log_task = asyncio.create_task(app.log_watch())
             app.update_task = asyncio.create_task(app.update_watch())
             app.page_task = asyncio.create_task(app.page_watch())
+            app.route_task = asyncio.create_task(app.route_watch())
+            app.guide_task = asyncio.create_task(app.guide_watch())
 
     async def on_stop(_: web.Application) -> None:
         await app.watch.stop_all()
