@@ -73,3 +73,33 @@ def test_catch_up_reads_new_lines(tmp_path: Path) -> None:
     with log.open("a", encoding="utf-8") as f:
         f.write(_area("G1_3"))
     assert r.catch_up(log) and r.view()["zone"]["id"] == "G1_3"
+
+
+def test_tiers_and_game_log_ticks_reward(tmp_path: Path) -> None:
+    r = Route(tmp_path / "c.json")
+    r.feed(_area("G1_1", 1) + _lvl("Neo", 2) + _area("G1_2", 2))
+    steps = r.view()["steps"]
+    res = next(s for s in steps if "抗性" in "".join(p["text"] for p in s["parts"]))
+    gem = next(s for s in steps if any(p.get("k") == "gem" for p in s["parts"]))
+    assert res["tier"] == "must" and gem["tier"] == "rec"
+    assert not res["done"]
+    r.feed("2026/12/10 02:23:23 1 a [INFO Client 1] : Neo已獲得+10%[Resistances|冰冷抗性]。\n")
+    v = r.view()
+    res = next(s for s in v["steps"] if s["key"] == res["key"])
+    assert res["done"] and res["auto"]
+    assert v["gains"] == ["+10% 冰冷抗性"]
+    # another character's grant is not ours
+    r.feed("x [INFO Client 1] : Other已獲得+2[PassiveSkills|天賦點]。\n")
+    assert len(r.view()["gains"]) == 1
+    # ticking by hand and back
+    r.toggle(gem["key"])
+    assert next(s for s in r.view()["steps"] if s["key"] == gem["key"])["done"]
+    r.toggle(gem["key"])
+    assert not next(s for s in r.view()["steps"] if s["key"] == gem["key"])["done"]
+
+
+def test_passed_reward_without_tick_is_missed(tmp_path: Path) -> None:
+    r = Route(tmp_path / "c.json")
+    r.feed(_area("G1_1", 1) + _area("G1_2") + _area("G1_3") + _area("G1_4"))
+    rw = r.view()["rewards"]
+    assert any(x["state"] == "missed" and "冰冷抗性" in x["text"] for x in rw)

@@ -210,6 +210,16 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 .rwd.here{color:#f3d892}.rwd.here .st{color:var(--accent)}
 .rwd .an{color:var(--muted);white-space:nowrap}
 .rlegend{font-size:11px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;padding-top:6px;border-top:1px solid #2a251f}.rlegend .mk{font-size:11px;font-weight:400}
+.tier2{display:inline-block;font-size:11px;font-weight:700;border-radius:4px;padding:0 5px;margin-right:6px;vertical-align:1px;white-space:nowrap}
+.tier2.must{background:#5a1f14;color:#ffb199;border:1px solid #a8452e}.tier2.rec{background:#1f3a20;color:#9fe0a2;border:1px solid #3f7a42}.tier2.skip{background:#2b261f;color:#9c9080;border:1px solid #4a4237}
+.rstep .ck{flex:0 0 22px;height:22px;border-radius:50%;border:1px solid #5a5045;background:#0b0a08;color:var(--good);cursor:pointer;padding:0;font-size:13px;line-height:20px;text-align:center}
+.rstep .ck:hover{border-color:var(--good)}
+.rstep.done{opacity:.42;filter:grayscale(.7)}.rstep.done .ck{border-color:var(--good);background:#16301a}
+.rstep.done .tx{color:#8a8070}
+.rwd{cursor:pointer}.rwd:hover{background:#1c1813}
+.rwd.missed{color:#ffb199}.rwd.missed .st{color:var(--bad)}
+.rwd .auto{font-size:10px;color:var(--good);border:1px solid #355e37;border-radius:8px;padding:0 5px;margin-left:4px}
+.gainl{font-size:11px;color:var(--muted);margin-top:4px}.gainl b{color:var(--good);font-weight:400}
 #routeJump{max-width:220px}
 #route.min .rcols{display:none}
 .rslim{font-size:13px;color:var(--muted)}
@@ -1456,7 +1466,8 @@ function showLevelUp(d) {
 }
 
 // --- campaign route ---------------------------------------------------------------
-const MKNAME = {passive: '天賦點', spirit: '精魂', gem: '寶石', warn: '注意'};
+const MKNAME = {passive: '天賦點', spirit: '精魂', gem: '寶石', warn: '注意', perm: '永久'};
+const TIERNAME = {must: '必拿', rec: '推薦', skip: '可略'};
 function routeParts(parts) { return parts.map(x => x.k ? `<span class="mk ${x.k}">${esc(x.text)}</span>` : esc(x.text)).join(''); }
 function renderRoute() {
   const r = ROUTE, body = $('#routeBody'), sec = $('#route');
@@ -1486,14 +1497,16 @@ function renderRoute() {
     return;
   }
   const off = r.off_route ? `<div class="roff">⚠ 你現在在「${esc(r.off_route)}」，不在路線附近；路線先停在原本的位置。走回路線上的區域就會自動接上，或用上方按鈕手動跳。</div>` : '';
-  const steps = r.steps.map(st => `<div class="rstep ${st.warn ? 'warn' : ''}"><span class="ic">${st.warn ? '⚠' : '▸'}</span><span class="tx">${routeParts(st.parts)}${$('#routeSub').checked ? st.sub.map(x => `<span class="sub">${esc(x)}</span>`).join('') : ''}</span></div>`).join('');
+  const steps = r.steps.map(st => `<div class="rstep ${st.warn ? 'warn' : ''} ${st.done ? 'done' : ''}">${st.tier ? `<button class="ck" data-rk="${st.key}" title="${st.done ? (st.auto ? '遊戲記錄顯示已經拿到（點一下取消）' : '已經做了（點一下取消）') : '做完／拿到了就點一下，變灰色'}">${st.done ? '✓' : ''}</button>` : `<span class="ic">${st.warn ? '⚠' : '▸'}</span>`}<span class="tx">${st.tier ? `<span class="tier2 ${st.tier}" title="${esc(st.why)}">${TIERNAME[st.tier]}</span>` : ''}${st.warn && st.tier ? '⚠ ' : ''}${routeParts(st.parts)}${$('#routeSub').checked ? st.sub.map(x => `<span class="sub">${esc(x)}</span>`).join('') : ''}</span></div>`).join('');
   const nx = r.next ? `<div class="rnext">下一站 ➜ <b>${esc(r.next.area)}</b>${r.next.act !== r.act ? `<span class="act lvchip">${esc(r.next.act_name)}</span>` : ''}${(r.next.marks || []).map(k => `<span class="mk ${k === 'warn' ? '' : k}" style="${k === 'warn' ? 'color:#ffb347' : ''}">${k === 'warn' ? '⚠ ' : ''}${MKNAME[k]}</span>`).join('')}</div>` : '<div class="rnext">這是路線的最後一區</div>';
   const pg = r.progress;
   const main = `<div class="rmain"><div class="zonehd"><span class="act">${esc(r.act_name)}</span><span class="zn">${esc(r.zone.name)}</span><span class="pg">本章第 ${pg.act_block}/${pg.act_blocks} 區</span>${lvl}${where}</div>
     <div class="prog" title="整條路線 ${pg.block}/${pg.blocks}"><i style="width:${Math.round(100 * pg.block / pg.blocks)}%"></i></div>${off}${steps}${nx}
-    <div class="rlegend">圖例：<span class="mk passive">天賦點</span><span class="mk spirit">精魂</span><span class="mk gem">寶石</span><span style="color:#ffb347">⚠ 要特別注意</span><span title="${esc(`exile-appraiser ${r.source.ref || ''} (${(r.source.commit || '').slice(0, 7)})，MIT 授權`)}">路線：流亡鑑價繁中攻略</span></div></div>`;
-  const rw = r.rewards.length ? r.rewards.map(x => `<div class="rwd ${x.state}"><span class="st">${x.state === 'done' ? '✓' : x.state === 'here' ? '●' : '○'}</span><span><span class="mk ${x.k}" style="font-size:11px">${MKNAME[x.k]}</span> <span class="an">${esc(x.area)}</span><br>${esc(x.text)}</span></div>`).join('') : '<div class="help">這一章路線沒標天賦點或精魂。</div>';
+    <div class="rlegend">圖例：<span class="tier2 must">必拿</span>永久獎勵 <span class="tier2 rec">推薦</span>物品寶石 <span class="tier2 skip">可略</span> <span class="mk passive">天賦點</span><span class="mk spirit">精魂</span><span class="mk gem">寶石</span><span style="color:#ffb347">⚠ 要特別注意</span><span title="${esc(`exile-appraiser ${r.source.ref || ''} (${(r.source.commit || '').slice(0, 7)})，MIT 授權`)}">路線：流亡鑑價繁中攻略</span></div></div>`;
+  const ST = {done: '✓', here: '●', todo: '○', missed: '⚠'};
+  const rw = r.rewards.length ? r.rewards.map(x => `<div class="rwd ${x.state}" data-rk="${x.key}" title="${esc(x.why)}${x.state === 'missed' ? '\n已經走過這區但還沒勾：拿了就點一下；沒拿可以回頭補' : '\n點一下標記已拿／取消'}"><span class="st">${ST[x.state]}</span><span>${x.k === 'perm' ? `<span class="tier2 must">${esc(x.why.replace(/^永久：/, ''))}</span>` : `<span class="mk ${x.k}" style="font-size:11px">${MKNAME[x.k]}</span>`} <span class="an">${esc(x.area)}</span>${x.state === 'missed' ? ' <b style="color:var(--bad);font-size:11px">可能漏拿</b>' : ''}${x.auto ? '<span class="auto">遊戲記錄</span>' : ''}<br>${esc(x.text)}</span></div>`).join('') : '<div class="help">這一章沒有永久獎勵。</div>';
   const doneN = r.rewards.filter(x => x.state === 'done').length;
+  const gains = (r.gains || []).length ? `<div class="gainl">遊戲記錄已獲得：${r.gains.map(x => `<b>${esc(x)}</b>`).join('、')}</div>` : '';
   // the build guide's next steps, so one glance covers both
   let gmini = '<div class="help">設定目標流派後，這裡會顯示下一點天賦和能裝的寶石。</div>';
   const g = GUIDE;
@@ -1505,10 +1518,12 @@ function renderRoute() {
     gmini = (nn + now) || '<div class="help">目前沒有要點的天賦或要裝的寶石。</div>';
   }
   body.innerHTML = `<div class="rcols">${main}<div class="rside">
-    <div class="col"><h3><span>本章天賦點・精魂</span> <small class="muted">${doneN}/${r.rewards.length}</small></h3>${rw}<div class="help" style="margin-top:4px">任務給的天賦點很容易漏拿，走過的區域打勾。</div></div>
+    <div class="col"><h3><span>本章必拿（永久獎勵）</span> <small class="muted">${doneN}/${r.rewards.length}</small></h3>${rw}${gains}<div class="help" style="margin-top:4px">遊戲記錄有寫的（例如抗性）會自動打勾；其他拿到後點一下。走過卻沒勾的會標「可能漏拿」。</div></div>
     <div class="col"><h3><span>流派下一步</span> <button class="sm" onclick="$('#guide').scrollIntoView({behavior:'smooth'})">詳細 ↓</button></h3>${gmini}</div></div></div>`;
   body.querySelectorAll('[data-gem]').forEach(b => b.onclick = () => copyGem(b.dataset.gem));
+  body.querySelectorAll('[data-rk]').forEach(b => b.onclick = () => routeDone(b.dataset.rk));
 }
+async function routeDone(key) { try { ROUTE = await api('/api/campaign/done', {method: 'POST', body: {key}}); renderRoute(); } catch (e) { toast(e.message, 'warn'); } }
 async function routeGo(where) { try { ROUTE = await api('/api/campaign/go', {method: 'POST', body: {where}}); renderRoute(); } catch (e) { toast(e.message, 'warn'); } }
 $('#btnRPrev').onclick = () => routeGo('prev');
 $('#btnRNext').onclick = () => routeGo('next');

@@ -33,7 +33,12 @@ _LOG = logging.getLogger(__name__)
 DATA = Path(__file__).with_name("data") / "campaign"
 _AREA = re.compile(r'Generating level (?P<alvl>\d+) area "(?P<area>[^"]+)"')
 _LOGIN = re.compile(r"Connected to login\.")
-_EVENTS = re.compile(f"(?:{_AREA.pattern})|(?:{_LEVEL.pattern})|(?:{_LOGIN.pattern})")
+# The game's own line when a permanent bonus is granted, e.g.
+#   [INFO Client 44820] : OOPPQQ已獲得+10%[Resistances|冰冷抗性]。
+_GAIN = re.compile(r"\] : (?P<who>[^\r\n:\]]+?)已獲得(?P<what>[^\r\n]+)")
+_EVENTS = re.compile(
+    f"(?:{_AREA.pattern})|(?:{_LEVEL.pattern})|(?:{_GAIN.pattern})|(?:{_LOGIN.pattern})"
+)
 LOCATE_FORWARD = 80
 LOCATE_BACKWARD = 40
 # Zones next to the first zone: coming back from these is not a new character.
@@ -56,6 +61,80 @@ def is_endgame(area: str) -> bool:
 
 def is_hideout(area: str) -> bool:
     return "Hideout" in area
+
+
+# --- how much a step matters ------------------------------------------------------------
+# Permanent character power from the campaign (quest passive points, resistances, spirit,
+# life/mana, ascendancy, permanent choices) is "must": it can't be bought or found later.
+# Items and gems are "recommended"; what the route itself calls optional is "skip".
+# Based on the campaign reward lists (maxroll "Permanent stats from campaign",
+# mobalytics "0.5 campaign checklist"); checked against the route text, not per-step ids,
+# so a newer route keeps working.
+_MUST = (
+    (r"天賦點", "永久：任務天賦點"),
+    (r"獻祭之心", "永久：換 2 點天賦點"),
+    (r"(?<!\d )(?:\+?\d+ ?)?精魂(?:的任務| ?\+\d+)|迷霧之王|精魂技能。", "永久：精魂上限"),
+    (r"刺青", "永久：能力值或抗性（選了不能改）"),
+    (r"抗性|雷抗", "永久：抗性"),
+    (r"最大生命|最大魔力|泰坦贈禮", "永久：生命／魔力上限"),
+    (r"昇華", "永久：昇華點"),
+    (r"劇毒藥劑(?!巢穴)", "永久：交給瑟維換門檻／回復加成"),
+    (r"太陽部族聖物|太陽聖物和蛇聖物", "永久：護符欄位與護符加成"),
+    (r"禮拜堂", "永久：藥劑回復加成"),
+)
+_SKIP = r"可打可不打|可撿可不撿|不太會出好貨|有缺可以撿|可以撿一下|先跳過|想現在昇華"
+_RECOMMEND = (
+    r"(?:技能|輔助|精魂|\d ?等)寶石|戒指|工匠石|分解工具|高階.{0,2}符文|符文工藝|傳奇|巨靈之幣|"
+    r"崇高石|富豪石|顎骨|深淵|護符|護身符|通貨|藥劑|刷到"
+)
+_NOT_MUST = r"珠光護身符|火抗戒指|電抗戒指|抗性符文|注意一下|速通社群的共識"
+
+
+def tier(step: dict[str, Any]) -> tuple[str, str] | None:
+    """("must" | "rec" | "skip", why) for a step, None for plain directions."""
+    t = re.sub(r"\{(\d+)\}", lambda m: step["p"][int(m.group(1))].get("zh", ""), step["t"])
+    if step.get("warn") and not re.search(r"務必|必須", t):
+        return None  # a warning, not a reward
+    if re.search(_SKIP, t):
+        return "skip", "攻略說可略過或可有可無"
+    if not re.search(_NOT_MUST, t):
+        for pat, why in _MUST:
+            if re.search(pat, t):
+                return "must", why
+    if re.search(_RECOMMEND, t):
+        return "rec", "物品／寶石：讓開荒更順，之後也拿得到替代品"
+    return None
+
+
+def _done_map(v: Any) -> dict[str, str]:
+    if isinstance(v, dict):
+        return {str(k): str(x) for k, x in v.items()}
+    return {str(k): "manual" for k in v or []}
+
+
+# What the grant says -> words that find its step in the route.
+_GAIN_WORDS = (
+    ("冰冷抗性", ("冰冷抗性",)),
+    ("閃電抗性", ("雷抗", "閃電抗性")),
+    ("火焰抗性", ("火焰抗性",)),
+    ("混沌抗性", ("混沌抗性",)),
+    ("天賦點", ("天賦點", "獻祭之心")),
+    ("精魂", ("精魂",)),
+    ("最大生命", ("最大生命", "泰坦贈禮")),
+    ("最大魔力", ("最大魔力",)),
+)
+
+
+def gain_text(what: str) -> str:
+    """'+10%[Resistances|冰冷抗性]' -> '+10% 冰冷抗性'."""
+    return re.sub(r"\[(?:[^|\]]*\|)?([^\]]*)\]", r" \1", what).strip()
+
+
+def step_key(step: dict[str, Any]) -> str:
+    """Stable id of a step across route updates (zone + text)."""
+    import hashlib
+
+    return hashlib.sha1(f"{step['area']}|{step['t']}".encode()).hexdigest()[:10]
 
 
 class Route:
@@ -94,6 +173,9 @@ class Route:
         self.chars: dict[str, dict[str, Any]] = dict(st.get("chars") or {})
         self.files: dict[str, int] = dict(st.get("files") or {})
         self.after_login: bool = bool(st.get("after_login"))
+        # Steps the player ticked off (step_key), for the current character.
+        self.done: dict[str, str] = _done_map(st.get("done"))  # key -> "auto" | "manual"
+        self.gains: list[str] = list(st.get("gains") or [])  # the log's "已獲得" lines
         self.ptr = self.block_start(self.ptr)
 
     # --- persistence ---------------------------------------------------------------
@@ -109,6 +191,8 @@ class Route:
             "chars": self.chars,
             "files": self.files,
             "after_login": self.after_login,
+            "done": dict(self.done),
+            "gains": self.gains,
         }
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -173,7 +257,11 @@ class Route:
     # --- events ------------------------------------------------------------------
     def _remember_char(self) -> None:
         if self.char:
-            self.chars[self.char] = {"ptr": self.ptr, "level": self.char_level}
+            self.chars[self.char] = {
+                "ptr": self.ptr,
+                "level": self.char_level,
+                "done": dict(self.done),
+            }
 
     def on_login(self) -> None:
         self._remember_char()
@@ -188,6 +276,7 @@ class Route:
             self._remember_char()
             self.char = name
             got = self.chars.get(name)
+            self.done = _done_map(got.get("done")) if got else {}
             if got:
                 self.ptr = self.block_start(int(got.get("ptr") or 0))
                 if self.area:
@@ -197,6 +286,38 @@ class Route:
                         self.ptr = at
         self.char_level = level
         self._remember_char()
+
+    def on_gain(self, who: str, what: str) -> None:
+        """A permanent bonus from the game log: tick off the route step that gives it."""
+        if self.char and who != self.char:
+            return
+        text = gain_text(what)
+        words = next((w for k, w in _GAIN_WORDS if k in text), None)
+        self.gains.append(text)
+        del self.gains[:-30]
+        if not words:
+            return
+        cur = self.block_start(self.ptr)
+        act = self.steps[cur]["act"]
+        cands = []
+        for j, s in enumerate(self.steps):
+            key = step_key(s)
+            if key in self.done or (tier(s) or ("",))[0] != "must":
+                continue
+            t = "".join(x["text"] for x in self.parts(s))
+            if not any(w in t for w in words):
+                continue
+            # Best: the zone you're in; then this act, behind you first (rewards often come
+            # when you hand in the quest in town); then anything nearest.
+            rank = (
+                0 if s["area"] == self.area else 1,
+                0 if s["act"] == act else 1,
+                0 if j <= self.block_end(cur) else 1,
+                abs(j - cur),
+            )
+            cands.append((rank, key))
+        if cands:
+            self.done[min(cands)[1]] = "auto"
 
     def route_area(self, area: str) -> str:
         return self.alias.get(area, area)
@@ -214,6 +335,8 @@ class Route:
         if area == self.start_area and prev not in _START_NEIGHBOURS:
             self._remember_char()
             self.ptr, self.off_route, self.char, self.char_level = 0, None, None, 1
+            self.done = {}
+            self.gains = []
             _LOG.info("campaign: new character, route from the start")
             return
         at = self.locate(area, everywhere=login)
@@ -239,6 +362,8 @@ class Route:
                     self.on_area(m.group("area"), int(m.group("alvl")))
                 elif m.group("name"):
                     self.on_level(m.group("name").strip(), int(m.group("lvl")))
+                elif m.group("what"):
+                    self.on_gain(m.group("who").strip(), m.group("what").strip().rstrip("。"))
                 else:
                     self.on_login()
                 hit = True
@@ -300,6 +425,30 @@ class Route:
             self.off_route = None
             self._remember_char()
 
+    def toggle(self, key: str, done: bool | None = None) -> None:
+        with self._lock:
+            want = (key not in self.done) if done is None else done
+            if want:
+                self.done[key] = "manual"
+            else:
+                self.done.pop(key, None)
+            self._remember_char()
+
+    def _step_view(self, s: dict[str, Any], j: int, cur: int, end: int) -> dict[str, Any]:
+        tr = tier(s)
+        key = step_key(s)
+        return {
+            "key": key,
+            "parts": self.parts(s),
+            "warn": bool(s.get("warn")),
+            "sub": [x.get("zh") or x.get("en") or "" for x in s.get("sub") or []],
+            "tier": tr[0] if tr else None,
+            "why": tr[1] if tr else "",
+            "done": key in self.done,
+            "auto": self.done.get(key) == "auto",
+            "state": "passed" if j < cur else ("here" if j <= end else "todo"),
+        }
+
     # --- what the page shows -----------------------------------------------------
     def area_name(self, area: str) -> str:
         a = self.g["areas"].get(area) or self.g["areas"].get(self.route_area(area))
@@ -337,12 +486,8 @@ class Route:
             s0 = self.steps[cur]
             act = s0["act"]
             block = [
-                {
-                    "parts": self.parts(s),
-                    "warn": bool(s.get("warn")),
-                    "sub": [x.get("zh") or x.get("en") or "" for x in s.get("sub") or []],
-                }
-                for s in self.steps[cur : end + 1]
+                self._step_view(s, j, cur, end)
+                for j, s in enumerate(self.steps[cur : end + 1], start=cur)
             ]
             nxt = None
             for j in range(end + 1, len(self.steps)):
@@ -357,20 +502,28 @@ class Route:
                         ),
                     }
                     break
-            # Rewards of this act that the route marks: passed (before this zone) or ahead.
+            # This act's permanent rewards: ticked off, here, ahead, or passed without a tick.
             rewards = []
             for j, s in enumerate(self.steps):
-                if s["act"] != act or s.get("warn"):
+                if s["act"] != act:
+                    continue
+                v = self._step_view(s, j, cur, end)
+                if v["tier"] != "must":
                     continue
                 kinds = [p["k"] for p in s["p"] if p["k"] in ("passive", "spirit")]
-                if not kinds:
-                    continue
+                state = (
+                    "done" if v["done"] else ("missed" if v["state"] == "passed" else v["state"])
+                )
                 rewards.append(
                     {
-                        "k": kinds[0],
+                        "key": v["key"],
+                        "k": kinds[0] if kinds else "perm",
+                        "why": v["why"],
                         "area": self.area_name(s["area"]),
-                        "text": "".join(x["text"] for x in self.parts(s)),
-                        "state": "done" if j < cur else ("here" if j <= end else "todo"),
+                        "text": "".join(x["text"] for x in v["parts"]),
+                        "state": state,
+                        "auto": v["auto"],
+                        "start": self.block_start(j),
                     }
                 )
             blocks = self.blocks()
@@ -401,6 +554,7 @@ class Route:
                 "endgame": bool(self.off_route and is_endgame(self.off_route)),
                 "char": self.char,
                 "char_level": self.char_level,
+                "gains": self.gains[-8:],
                 "rewards": rewards,
                 "progress": {
                     "block": bi + 1,
