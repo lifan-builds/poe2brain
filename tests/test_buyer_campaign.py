@@ -103,3 +103,22 @@ def test_passed_reward_without_tick_is_missed(tmp_path: Path) -> None:
     r.feed(_area("G1_1", 1) + _area("G1_2") + _area("G1_3") + _area("G1_4"))
     rw = r.view()["rewards"]
     assert any(x["state"] == "missed" and "冰冷抗性" in x["text"] for x in rw)
+
+
+def test_tree_proves_quest_points_and_ascendancy(tmp_path: Path) -> None:
+    r = Route(tmp_path / "c.json")
+    r.feed(_area("G1_1", 1) + _lvl("Neo", 2))
+    hunt = next(z["start"] for m in r.view()["menu"] for z in m["zones"] if z["name"] == "獵場")
+    r.go(hunt + 2)  # past the Hunting Grounds steps (2 quest points due)
+    # 10 levels give 9 points; 9 spent = no quest points yet
+    r.set_tree({"name": "Neo", "level": 10, "spent": 9, "asc": 0})
+    v = r.view()
+    assert v["quest_points"]["due"] == 2 and v["quest_points"]["quest"] == 0
+    assert not any(x["state"] == "done" for x in v["rewards"] if x["k"] == "passive")
+    r.set_tree({"name": "Neo", "level": 10, "spent": 11, "asc": 0})
+    v = r.view()
+    pas = [x for x in v["rewards"] if x["k"] == "passive" and x["state"] != "todo"]
+    assert pas and all(x["state"] == "done" and x["auto"] for x in pas)
+    # another character's tree doesn't count
+    assert r.set_tree({"name": "Other", "level": 50, "spent": 60, "asc": 0})
+    assert r.view()["quest_points"] is None

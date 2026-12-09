@@ -542,6 +542,37 @@ class App:
         live = str(self.char_live.get("character") or "")
         return mine if mine and live and mine != live else ""
 
+    def route_tree(self) -> bool:
+        """Give the campaign route what the game log says about the current character's
+        tree: points spent on the main tree and on the ascendancy (only when the log saw
+        the character from level 1-2, so nothing is missing)."""
+        name = self.route.char
+        ch = self.passive_log.chars.get(name) if name else None
+        info = None
+        if ch and ch.get("complete"):
+            try:
+                from poe2brain.buyer.guide import _tree
+                from poe2brain.buyer.tree_layout import layout
+
+                tree = _tree("")
+                lay = layout(str(tree.source_path)) if tree is not None else None
+            except Exception:  # noqa: BLE001
+                lay = None
+            if lay:
+                ids, nodes = lay["string_ids"], lay["nodes"]
+                spent = asc = 0
+                for sid in ch.get("nodes") or []:
+                    nid = ids.get(sid)
+                    if nid is None:
+                        continue
+                    if (nodes.get(nid) or [0, 0, "", ""])[3]:
+                        asc += 1
+                    else:
+                        spent += 1
+                level = int(ch.get("level") or self.route.char_level or 1)
+                info = {"name": name, "level": level, "spent": spent, "asc": asc}
+        return self.route.set_tree(info)
+
     async def compute_guide(self) -> dict[str, Any]:
         if not self.guide.has_target:
             self.guide_plan = {"has_target": False}
@@ -664,8 +695,9 @@ class App:
                     if p is not None and (tail is None or tail.path != p):
                         _LOG.info("following %s", p)
                         await loop.run_in_executor(None, self.passive_log.catch_up, p)
-                        if await loop.run_in_executor(None, self.route.catch_up, p):
-                            await self.emit("campaign", self.route.view())
+                        await loop.run_in_executor(None, self.route.catch_up, p)
+                        await loop.run_in_executor(None, self.route_tree)
+                        await self.emit("campaign", self.route.view())
                         tail = LogTail(p, pos=self.passive_log.offset(p), on_text=on_text)
                     elif p is None:
                         tail = None
@@ -673,10 +705,14 @@ class App:
                     events = await loop.run_in_executor(None, tail.poll)
                     for ev in events:
                         await self.on_level_up(ev)
+                    tree_moved = self._passives_dirty
                     if self._passives_dirty:
                         self._passives_dirty = False
                         if not events and self.guide.has_target:
                             await self.emit("guide", await self.compute_guide())
+                    if tree_moved or self._route_dirty or events:
+                        if await loop.run_in_executor(None, self.route_tree):
+                            self._route_dirty = True
                     if self._route_dirty:
                         self._route_dirty = False
                         await self.emit("campaign", self.route.view())

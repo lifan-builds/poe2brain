@@ -1493,15 +1493,17 @@ function renderRoute() {
     return;
   }
   const off = r.off_route ? `<div class="roff">⚠ 你現在在「${esc(r.off_route)}」，不在路線附近；路線先停在原本的位置。走回路線上的區域就會自動接上，或用上方按鈕手動跳。</div>` : '';
-  const steps = r.steps.map(st => `<div class="rstep ${st.warn ? 'warn' : ''} ${st.done ? 'done' : ''}">${st.tier ? `<button class="ck" data-rk="${st.key}" title="${st.done ? (st.auto ? '遊戲記錄顯示已經拿到（點一下取消）' : '已經做了（點一下取消）') : '做完／拿到了就點一下，變灰色'}">${st.done ? '✓' : ''}</button>` : `<span class="ic">${st.warn ? '⚠' : '▸'}</span>`}<span class="tx">${st.tier ? `<span class="tier2 ${st.tier}" title="${esc(st.why)}">${TIERNAME[st.tier]}</span>` : ''}${st.warn && st.tier ? '⚠ ' : ''}${routeParts(st.parts)}${$('#routeSub').checked ? st.sub.map(x => `<span class="sub">${esc(x)}</span>`).join('') : ''}</span></div>`).join('');
+  const steps = r.steps.map(st => `<div class="rstep ${st.warn ? 'warn' : ''} ${st.done ? 'done' : ''}">${st.tier ? `<button class="ck" data-rk="${st.key}" title="${st.done ? (st.auto ? esc(st.proof || '遊戲記錄顯示已經拿到') : '已經做了（點一下取消）') : '做完／拿到了就點一下，變灰色'}">${st.done ? '✓' : ''}</button>` : `<span class="ic">${st.warn ? '⚠' : '▸'}</span>`}<span class="tx">${st.tier ? `<span class="tier2 ${st.tier}" title="${esc(st.why)}">${TIERNAME[st.tier]}</span>` : ''}${st.warn && st.tier ? '⚠ ' : ''}${routeParts(st.parts)}${$('#routeSub').checked ? st.sub.map(x => `<span class="sub">${esc(x)}</span>`).join('') : ''}</span></div>`).join('');
   const nx = r.next ? `<div class="rnext">下一站 ➜ <b>${esc(r.next.area)}</b>${r.next.act !== r.act ? `<span class="act lvchip">${esc(r.next.act_name)}</span>` : ''}${(r.next.marks || []).map(k => `<span class="mk ${k === 'warn' ? '' : k}" style="${k === 'warn' ? 'color:#ffb347' : ''}">${k === 'warn' ? '⚠ ' : ''}${MKNAME[k]}</span>`).join('')}</div>` : '<div class="rnext">這是路線的最後一區</div>';
   const pg = r.progress;
   const main = `<div class="rmain"><div class="zonehd"><span class="act">${esc(r.act_name)}</span><span class="zn">${esc(r.zone.name)}</span><span class="pg">本章第 ${pg.act_block}/${pg.act_blocks} 區</span>${lvl}${where}</div>
     <div class="prog" title="整條路線 ${pg.block}/${pg.blocks}"><i style="width:${Math.round(100 * pg.block / pg.blocks)}%"></i></div>${off}${steps}${nx}
     <div class="rlegend">圖例：<span class="tier2 must">必拿</span>永久獎勵 <span class="tier2 rec">推薦</span>物品寶石 <span class="tier2 skip">可略</span> <span class="mk passive">天賦點</span><span class="mk spirit">精魂</span><span class="mk gem">寶石</span><span style="color:#ffb347">⚠ 要特別注意</span><span title="${esc(`exile-appraiser ${r.source.ref || ''} (${(r.source.commit || '').slice(0, 7)})，MIT 授權`)}">路線：流亡鑑價繁中攻略</span></div></div>`;
   const ST = {done: '✓', here: '●', todo: '○', missed: '⚠'};
-  const rw = r.rewards.length ? r.rewards.map(x => `<div class="rwd ${x.state}" data-rk="${x.key}" title="${esc(x.why)}${x.state === 'missed' ? '\n已經走過這區但還沒勾：拿了就點一下；沒拿可以回頭補' : '\n點一下標記已拿／取消'}"><span class="st">${ST[x.state]}</span><span>${x.k === 'perm' ? `<span class="tier2 must">${esc(x.why.replace(/^永久：/, ''))}</span>` : `<span class="mk ${x.k}" style="font-size:11px">${MKNAME[x.k]}</span>`} <span class="an">${esc(x.area)}</span>${x.state === 'missed' ? ' <b style="color:var(--bad);font-size:11px">可能漏拿</b>' : ''}${x.auto ? '<span class="auto">遊戲記錄</span>' : ''}<br>${esc(x.text)}</span></div>`).join('') : '<div class="help">這一章沒有永久獎勵。</div>';
+  const rw = r.rewards.length ? r.rewards.map(x => `<div class="rwd ${x.state}" data-rk="${x.key}" title="${esc(x.why)}${x.proof ? '\n' + esc(x.proof) : ''}${x.state === 'missed' ? '\n已經走過這區但還沒勾：拿了就點一下；沒拿可以回頭補' : '\n點一下標記已拿／取消'}"><span class="st">${ST[x.state]}</span><span>${x.k === 'perm' ? `<span class="tier2 must">${esc(x.why.replace(/^永久：/, ''))}</span>` : `<span class="mk ${x.k}" style="font-size:11px">${MKNAME[x.k]}</span>`} <span class="an">${esc(x.area)}</span>${x.state === 'missed' ? ' <b style="color:var(--bad);font-size:11px">可能漏拿</b>' : ''}${x.auto ? '<span class="auto">遊戲記錄</span>' : ''}<br>${esc(x.text)}</span></div>`).join('') : '<div class="help">這一章沒有永久獎勵。</div>';
   const doneN = r.rewards.filter(x => x.state === 'done').length;
+  const q = r.quest_points;
+  const qline = q && q.due ? `<div class="gainl" title="依遊戲記錄裡你點過的天賦推算：點了 ${q.spent} 點、Lv${q.level} 只給 ${Math.max(0, q.level - 1)} 點，多出來的就是任務給的（還沒點掉的點數看不到）">任務天賦點：推算已拿 <b>${q.quest}</b>／路線到這裡應有 ${q.due} 點${q.quest < q.due ? `　<span style="color:var(--warn)">少 ${q.due - q.quest} 點：可能有任務沒交，或點數還沒點</span>` : ' ✓'}</div>` : '';
   const gains = (r.gains || []).length ? `<div class="gainl">遊戲記錄已獲得：${r.gains.map(x => `<b>${esc(x)}</b>`).join('、')}</div>` : '';
   // the build guide's next steps, so one glance covers both
   let gmini = '<div class="help">設定目標流派後，這裡會顯示下一點天賦和能裝的寶石。</div>';
@@ -1514,7 +1516,7 @@ function renderRoute() {
     gmini = (nn + now) || '<div class="help">目前沒有要點的天賦或要裝的寶石。</div>';
   }
   body.innerHTML = `<div class="rcols">${main}<div class="rside">
-    <div class="col"><h3><span>本章必拿（永久獎勵）</span> <small class="muted">${doneN}/${r.rewards.length}</small></h3>${rw}${gains}<div class="help" style="margin-top:4px">遊戲記錄有寫的（例如抗性）會自動打勾；其他拿到後點一下。走過卻沒勾的會標「可能漏拿」。</div></div>
+    <div class="col"><h3><span>本章必拿（永久獎勵）</span> <small class="muted">${doneN}/${r.rewards.length}</small></h3>${rw}${gains}${qline}<div class="help" style="margin-top:4px">自動打勾：抗性、精魂、生命等看遊戲的「已獲得」記錄；任務天賦點和昇華看你點過的天賦。其他拿到後點一下。走過卻沒勾的會標「可能漏拿」。</div></div>
     <div class="col"><h3><span>流派下一步</span> <button class="sm" onclick="$('#guide').scrollIntoView({behavior:'smooth'})">詳細 ↓</button></h3>${gmini}</div></div></div>`;
   body.querySelectorAll('[data-gem]').forEach(b => b.onclick = () => copyGem(b.dataset.gem));
   body.querySelectorAll('[data-rk]').forEach(b => b.onclick = () => routeDone(b.dataset.rk));
