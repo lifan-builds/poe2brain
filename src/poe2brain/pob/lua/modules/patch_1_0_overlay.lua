@@ -748,6 +748,15 @@ return function(ctx)
 			or low:find("grenade skills with any main hand martial weapon", 1, true) then
 			return { makeMod("TrarthanIngenuity10", "FLAG", true, 0, 0) }
 		end
+		if low == "instruments of power" then
+			return {
+				makeMod("EffectOfBonusesFromFocus", "INC", -50, 0, 0),
+				makeMod("InstrumentsOfPower", "FLAG", true, 0, 0),
+			}
+		end
+		if low == "unbound avatar" then
+			return { makeMod("UnboundAvatar10", "FLAG", true, 0, 0) }
+		end
 
 		return nil
 	end
@@ -1446,7 +1455,66 @@ return function(ctx)
 		end
 	end
 
-	-- Hook Item:GetActiveModListForSlotNum to strip Fox Idol's self-bonded modifier on Body Armour.
+	-- Helper: scale a single mod (scalar BASE/INC/MORE or LIST with keyOfScaledMod / nested mod)
+	-- by `factor`, returning a fresh copy without mutating upstream Item modLists.
+	local function scaleModByFactor10(m, factor, tagKey)
+		if type(m) ~= "table" or (tagKey and m[tagKey]) then
+			return m, false
+		end
+		for _, tag in ipairs(m) do
+			if type(tag) == "table" and tag.unscalable then
+				return m, false
+			end
+		end
+		if (m.type == "BASE" or m.type == "INC" or m.type == "MORE") and type(m.value) == "number" then
+			local cloned = copyTable(m, true)
+			cloned.value = cloned.value * factor
+			if tagKey then
+				cloned[tagKey] = true
+			end
+			return cloned, true
+		elseif type(m.value) == "table" then
+			if type(m.value.mod) == "table" and type(m.value.mod.value) == "number" then
+				local cloned = copyTable(m, true)
+				cloned.value.mod.value = cloned.value.mod.value * factor
+				if tagKey then
+					cloned[tagKey] = true
+				end
+				return cloned, true
+			elseif m.value.keyOfScaledMod and type(m.value[m.value.keyOfScaledMod]) == "number" then
+				local cloned = copyTable(m, true)
+				local rawVal = cloned.value[cloned.value.keyOfScaledMod]
+				if cloned.value.key == "level" then
+					cloned.value[cloned.value.keyOfScaledMod] = math.floor(rawVal * factor)
+				else
+					cloned.value[cloned.value.keyOfScaledMod] = rawVal * factor
+				end
+				if tagKey then
+					cloned[tagKey] = true
+				end
+				return cloned, true
+			end
+		end
+		return m, false
+	end
+
+	local function cloneAndScaleModList10(srcList, factor, tagKey)
+		if type(srcList) ~= "table" then
+			return srcList
+		end
+		local out = {}
+		for i, m in ipairs(srcList) do
+			local scaled = scaleModByFactor10(m, factor, tagKey)
+			out[i] = scaled
+		end
+		return out
+	end
+
+	-- Hook Item:GetActiveModListForSlotNum to:
+	--   1. Strip Fox Idol's self-bonded modifier on Body Armour (1.0)
+	--   2. Apply 50% halving to Equipped Wand (including socketed Augments & +Levels) under Arcane Archery
+	--   3. Apply 50% halving to Equipped Focus (including socketed Augments) when Instruments of Power
+	--      is supplied via customMods (outside tree nodesModsList)
 	do
 		local origGetActive = common.classes.Item.GetActiveModListForSlotNum
 		if type(origGetActive) == "function" then
@@ -1463,22 +1531,33 @@ return function(ctx)
 					self.activeBondedState = nil
 					self._p10BondedCacheKey = wantedStateKey
 				end
+				local res
 				if not stripFox then
-					return origGetActive(self, slotNum, canUseBonded)
-				end
-				local savedLists = {}
-				for idx, modLine in ipairs(self.runeModLines or {}) do
-					if isFoxIdolSelfBondedLine(modLine) and modLine.bondedModList then
-						savedLists[idx] = modLine.bondedModList
-						modLine.bondedModList = nil
+					res = origGetActive(self, slotNum, canUseBonded)
+				else
+					local savedLists = {}
+					for idx, modLine in ipairs(self.runeModLines or {}) do
+						if isFoxIdolSelfBondedLine(modLine) and modLine.bondedModList then
+							savedLists[idx] = modLine.bondedModList
+							modLine.bondedModList = nil
+						end
 					end
+					local ok, r = pcall(origGetActive, self, slotNum, canUseBonded)
+					for idx, origList in pairs(savedLists) do
+						self.runeModLines[idx].bondedModList = origList
+					end
+					if not ok then
+						error(r, 0)
+					end
+					res = r
 				end
-				local ok, res = pcall(origGetActive, self, slotNum, canUseBonded)
-				for idx, origList in pairs(savedLists) do
-					self.runeModLines[idx].bondedModList = origList
-				end
-				if not ok then
-					error(res, 0)
+				if overlayOn and type(res) == "table" and self.base then
+					if ctx._p10InitEnvArcaneArchery and self.base.type == "Wand" then
+						return cloneAndScaleModList10(res, 0.5, "_p10ArcaneArcheryScaled")
+					end
+					if ctx._p10InitEnvFocusCustomFactor and self.base.type == "Focus" then
+						return cloneAndScaleModList10(res, ctx._p10InitEnvFocusCustomFactor, "_p10FocusScaled")
+					end
 				end
 				return res
 			end
@@ -1898,9 +1977,10 @@ return function(ctx)
 		end
 
 		-- 5. New Keystone: Arcane Archery (post/683):
-		--    50% reduced bonuses gained from Equipped Wand.
+		--    50% reduced bonuses gained from Equipped Wand (including socketed Augments & +Levels).
 		if hasKeystone10(env, "arcane archery", "ArcaneArchery10", {
 			"50% reduced bonuses gained from equipped wand",
+			"you can equip a wand while wielding a bow",
 		}) then
 			local wandSources = {}
 			local itemList = env.player and env.player.itemList or {}
@@ -1919,13 +1999,11 @@ return function(ctx)
 						for _, bucket in pairs(cur.mods) do
 							if type(bucket) == "table" then
 								for i, m in ipairs(bucket) do
-									if m and wandSources[m.source] and not m._p10ArcaneArcheryScaled
-										and (m.type == "BASE" or m.type == "INC" or m.type == "MORE")
-										and type(m.value) == "number" then
-										local cloned = copyTable(m, true)
-										cloned.value = cloned.value * 0.5
-										cloned._p10ArcaneArcheryScaled = true
-										bucket[i] = cloned
+									if m and wandSources[m.source] and not m._p10ArcaneArcheryScaled then
+										local scaled, changed = scaleModByFactor10(m, 0.5, "_p10ArcaneArcheryScaled")
+										if changed then
+											bucket[i] = scaled
+										end
 									end
 								end
 							end
@@ -2450,6 +2528,284 @@ return function(ctx)
 		end
 	end
 
+	-- Helper: detect Arcane Archery or Instruments of Power (customMods) on a build before initEnv.
+	local function buildHasArcaneArchery10(build)
+		if not build then
+			return false
+		end
+		if build.spec and type(build.spec.allocNodes) == "table" then
+			for _, nd in pairs(build.spec.allocNodes) do
+				if type(nd) == "table" and type(nd.dn) == "string" and nd.dn:lower() == "arcane archery" then
+					return true
+				end
+			end
+		end
+		local customLow = getEnvCustomModsText({ build = build }):lower()
+		if customLow ~= "" then
+			if customLow:find("arcane archery", 1, true)
+				or customLow:find("50% reduced bonuses gained from equipped wand", 1, true)
+				or customLow:find("you can equip a wand while wielding a bow", 1, true) then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function getBuildCustomFocusFactor10(build)
+		if not build then
+			return nil
+		end
+		-- Only supply customMods scaling when Instruments of Power is NOT already on the passive tree
+		-- (upstream CalcSetup.lua:1632 already scales Focus srcList for tree EffectOfBonusesFromFocus).
+		if build.spec and type(build.spec.allocNodes) == "table" then
+			for _, nd in pairs(build.spec.allocNodes) do
+				if type(nd) == "table" and type(nd.dn) == "string" and nd.dn:lower() == "instruments of power" then
+					return nil
+				end
+			end
+		end
+		local customLow = getEnvCustomModsText({ build = build }):lower()
+		if customLow ~= "" then
+			if customLow:find("instruments of power", 1, true)
+				or customLow:find("50% reduced bonuses gained from equipped focus", 1, true) then
+				return 0.5
+			end
+		end
+		return nil
+	end
+
+	-- Allow equipping a Wand in Weapon 2 alongside a Bow in Weapon 1 when Arcane Archery is active.
+	do
+		local itemsTabCls = common.classes.ItemsTab
+		if type(itemsTabCls) == "table" and type(itemsTabCls.IsItemValidForSlot) == "function" then
+			local origIsItemValidForSlot = itemsTabCls.IsItemValidForSlot
+			function itemsTabCls:IsItemValidForSlot(item, slotName, itemSet, flagState)
+				if origIsItemValidForSlot(self, item, slotName, itemSet, flagState) then
+					return true
+				end
+				if isPatch10OverlayActive(self.build)
+					and (slotName == "Weapon 2" or slotName == "Weapon 2 Swap")
+					and type(item) == "table" and item.type == "Wand" then
+					local targetSet = itemSet or self.activeItemSet
+					local w1Key = (slotName == "Weapon 2") and "Weapon 1" or "Weapon 1 Swap"
+					local w1Sel = targetSet and targetSet[w1Key] and targetSet[w1Key].selItemId or 0
+					local w1 = self.items and self.items[w1Sel]
+					if w1 and w1.base and w1.base.type == "Bow" then
+						-- During initial ItemsTab:Load (before ConfigTab/CalcsTab exist), allow provisionally
+						-- (matching PoB2's Giant's Blood / Instruments of Power pattern).
+						local mainEnv = self.build and self.build.calcsTab and self.build.calcsTab.mainEnv
+						if not mainEnv then
+							return true
+						end
+						if (mainEnv.modDB and mainEnv.modDB:Flag(nil, "ArcaneArchery10"))
+							or buildHasArcaneArchery10(self.build) then
+							return true
+						end
+					end
+				end
+				return false
+			end
+		end
+	end
+
+	-- Abyssal Lich Umbral Well 1.0 rewrite (post/683):
+	-- Replaces stale 0.5.5 Umbral Well mods (e.g. Frost Mage 35% ES -> 10% Extra Cold; Cleric 30% ES Recharge -> 15% max ES).
+	local function applyUmbralWell10(env, calcsModRef)
+		if env._p10UmbralWellApplied then
+			return
+		end
+		env._p10UmbralWellApplied = true
+		local playerDB = env.player and env.player.modDB
+		local output = env.player and env.player.output
+		if not playerDB or not playerDB:Flag(nil, "UmbralWell") then
+			return
+		end
+
+		-- Strip stale 0.5.5 "Umbral Well - ..." buffs injected by CalcPerform.lua:1370-1389
+		removeAllModsMatching(playerDB, function(m)
+			return type(m) == "table" and type(m.source) == "string" and m.source:sub(1, 14) == "Umbral Well - "
+		end)
+
+		local activeSkills = env.player and env.player.activeSkillList or {}
+		local mainCfg = env.player and env.player.mainSkill and env.player.mainSkill.skillCfg
+		local getCount = calcsModRef and calcsModRef.getActiveSkillCount
+		local appliedAny = false
+		for _, activeSkill in ipairs(activeSkills) do
+			if activeSkill and activeSkill.minion and activeSkill.minion.minionData and activeSkill.minion.minionData.limit
+				and activeSkill.activeEffect and activeSkill.activeEffect.gemData then
+				local variantId = activeSkill.activeEffect.gemData.variantId
+				local buffValue = activeSkill.skillModList and activeSkill.skillModList:Sum("BASE", mainCfg, "UmbralWellBuffValue") or 0
+				if buffValue > 0 and variantId then
+					local count = (type(getCount) == "function" and getCount(activeSkill)) or 1
+					local minionName = activeSkill.activeEffect.gemData.name or tostring(variantId)
+					local srcPrefix = "Umbral Well (1.0) - "
+					local buffTag = { type = "GlobalEffect", effectType = "Buff" }
+					if variantId == "SkeletalFrostMage" then
+						playerDB:NewMod("DamageGainAsCold", "BASE", 10 * count, srcPrefix .. "10% Extra Cold per " .. minionName, buffTag)
+						appliedAny = true
+					elseif variantId == "SkeletalCleric" then
+						playerDB:NewMod("EnergyShield", "INC", 15 * count, srcPrefix .. "15% max ES per " .. minionName, buffTag)
+						appliedAny = true
+					elseif variantId == "SkeletalWarrior" then
+						playerDB:NewMod("BlockChance", "INC", 10 * count, srcPrefix .. "10% inc Block per " .. minionName, buffTag)
+						appliedAny = true
+					elseif variantId == "SkeletalSniper" then
+						playerDB:NewMod("PierceChance", "BASE", 25 * count, srcPrefix .. "25% Pierce per " .. minionName, buffTag)
+						appliedAny = true
+					elseif variantId == "SkeletalArsonist" then
+						playerDB:NewMod("AilmentMagnitude", "INC", 20 * count, srcPrefix .. "20% Ignite Mag per " .. minionName, 0, KeywordFlag.Ignite, buffTag)
+						appliedAny = true
+					elseif variantId == "SkeletalStormMage" then
+						playerDB:NewMod("ManaRegen", "INC", 20 * count, srcPrefix .. "20% Mana Regen per " .. minionName, buffTag)
+						appliedAny = true
+					elseif variantId == "SkeletalBrute" then
+						playerDB:NewMod("EnemyImmobilisationBuildup", "INC", 25 * count, srcPrefix .. "25% Immob buildup per " .. minionName, buffTag)
+						appliedAny = true
+					elseif variantId == "SkeletalReaver" then
+						playerDB:NewMod("ImpaleEffect", "INC", 20 * count, srcPrefix .. "20% Impale Mag per " .. minionName, buffTag)
+						appliedAny = true
+					end
+				end
+			end
+		end
+		if appliedAny and output then
+			output.UmbralWell10Active = true
+		end
+	end
+
+	-- Invoker Unbound Avatar 1.0 upgrade (post/683):
+	-- 50% more Elemental Damage while Unbound (was 40%) + all damage contributes to Shock, Ignite, Chill and Freeze
+	-- (removed old 80% more ailment chance / 40% more ailment buildup).
+	local function modHasUnboundCondition(m)
+		if type(m) ~= "table" then
+			return false
+		end
+		for _, tag in ipairs(m) do
+			if type(tag) == "table" and tag.type == "Condition" and tag.var == "Unbound" then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function applyUnboundAvatar10(env)
+		if env._p10UnboundAvatarApplied then
+			return
+		end
+		env._p10UnboundAvatarApplied = true
+		local playerDB = env.player and env.player.modDB
+		local output = env.player and env.player.output
+		if not playerDB then
+			return
+		end
+
+		local hasUnboundSource = hasKeystone10(env, "...and i shall rage", "UnboundAvatar10", {
+			"unbound avatar",
+			"more elemental damage while unbound",
+		})
+		if not hasUnboundSource then
+			for _, as in ipairs(env.player and env.player.activeSkillList or {}) do
+				local ge = as and as.activeEffect and as.activeEffect.grantedEffect
+				if ge and (ge.id == "UnboundAvatarPlayer" or normKey(ge.name) == "unbound avatar") then
+					hasUnboundSource = true
+					break
+				end
+			end
+		end
+		if not hasUnboundSource then
+			return
+		end
+
+		local isUnbound = playerDB:Flag(nil, "Condition:Unbound")
+			or (type(env.configInput) == "table" and env.configInput.Unbound == true)
+		if not isUnbound then
+			return
+		end
+
+		-- Strip stale 0.5.5 Unbound elemental damage (40%) and old ailment chance/buildup mods
+		removeAllModsMatching(playerDB, function(m)
+			if not modHasUnboundCondition(m) then
+				return false
+			end
+			if m.source == "Unbound Avatar (1.0)" then
+				return false
+			end
+			return (m.name == "ElementalDamage" and m.type == "MORE")
+				or m.name == "EnemyFreezeChance"
+				or m.name == "EnemyShockChance"
+				or m.name == "EnemyIgniteChance"
+				or m.name == "ElementalAilmentChance"
+		end)
+
+		local condTag = { type = "Condition", var = "Unbound" }
+		playerDB:NewMod("Condition:Unbound", "FLAG", true, "Unbound Avatar (1.0)")
+		playerDB:NewMod("ElementalDamage", "MORE", 50, "Unbound Avatar (1.0)", condTag)
+		playerDB:NewMod("CanShock", "FLAG", true, "Unbound Avatar (1.0)", condTag)
+		playerDB:NewMod("CanIgnite", "FLAG", true, "Unbound Avatar (1.0)", condTag)
+		playerDB:NewMod("CanChill", "FLAG", true, "Unbound Avatar (1.0)", condTag)
+		playerDB:NewMod("CanFreeze", "FLAG", true, "Unbound Avatar (1.0)", condTag)
+		if output then
+			output.UnboundAvatar10Active = true
+		end
+	end
+
+	-- Disciple of Varashta Instruments of Power 1.0 local Focus armourData halving helper (post/683 Bug Fix):
+	-- Ensures Focus Energy Shield (including local defence augments like Iron Rune) is scaled by
+	-- EffectOfBonusesFromFocus during calcs.defence, without mutating Item.armourData permanently.
+	local function pushFocusArmourDataScale10(env, actor)
+		local playerDB = env and env.player and env.player.modDB
+		if not playerDB or not actor or type(actor.itemList) ~= "table" then
+			return nil
+		end
+		local focusInc = playerDB:Sum("INC", nil, "EffectOfBonusesFromFocus")
+		if focusInc == 0 then
+			return nil
+		end
+		local factor = math.max(0, 1 + focusInc / 100)
+		if math.abs(factor - 1.0) < 1e-6 then
+			return nil
+		end
+		local saved = {}
+		for _, slotName in ipairs({ "Weapon 2", "Weapon 3" }) do
+			local item = actor.itemList[slotName]
+			if type(item) == "table" and item.type == "Focus" and type(item.armourData) == "table" then
+				saved[item] = item.armourData
+				local scaledData = copyTable(item.armourData, false)
+				for _, field in ipairs({
+					"EnergyShield",
+					"Armour",
+					"Evasion",
+					"Ward",
+					"BlockChance",
+				}) do
+					if type(scaledData[field]) == "number" then
+						scaledData[field] = math.floor(scaledData[field] * factor + 0.5)
+					end
+				end
+				for _, field in ipairs({
+					"EnergyShieldPerLevel",
+					"EvasionPerLevel",
+					"WardPerLevel",
+				}) do
+					if type(scaledData[field]) == "number" then
+						scaledData[field] = scaledData[field] * factor
+					end
+				end
+				item.armourData = scaledData
+			end
+		end
+		return next(saved) ~= nil and saved or nil
+	end
+
+	local function popFocusArmourDataScale10(saved)
+		if type(saved) ~= "table" then
+			return
+		end
+		for item, origData in pairs(saved) do
+			item.armourData = origData
+		end
+	end
+
 	-- Install surgical wrappers on PoB2's shared `calcs` module table (zero file mutation).
 	local calcsMod = package.loaded["Modules.CalcBase"] or require("Modules.Calcs")
 	if type(calcsMod) == "table" then
@@ -2464,11 +2820,26 @@ return function(ctx)
 		local origInitEnv = calcsMod.initEnv
 		if type(origInitEnv) == "function" then
 			function calcsMod.initEnv(build, mode, override, specEnv)
-				if isPatch10OverlayActive(build) and build and build.itemsTab then
+				local active = isPatch10OverlayActive(build)
+				if active and build and build.itemsTab then
 					ensureOverlayCharmSlots(build.itemsTab)
 				end
-				local env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = origInitEnv(build, mode, override, specEnv)
-				if env and isPatch10OverlayActive(build) then
+				local prevAA = ctx._p10InitEnvArcaneArchery
+				local prevFocusCustom = ctx._p10InitEnvFocusCustomFactor
+				if active then
+					ctx._p10InitEnvArcaneArchery = buildHasArcaneArchery10(build)
+					ctx._p10InitEnvFocusCustomFactor = getBuildCustomFocusFactor10(build)
+				else
+					ctx._p10InitEnvArcaneArchery = false
+					ctx._p10InitEnvFocusCustomFactor = nil
+				end
+				local ok, env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB = pcall(origInitEnv, build, mode, override, specEnv)
+				ctx._p10InitEnvArcaneArchery = prevAA
+				ctx._p10InitEnvFocusCustomFactor = prevFocusCustom
+				if not ok then
+					error(env, 0)
+				end
+				if env and active then
 					shrinkRadiusJewels10(env)
 					stripSocketBoundTattoos10(env, build)
 					collectQualityCapWarnings10(env, build)
@@ -2494,17 +2865,26 @@ return function(ctx)
 		local origDefence = calcsMod.defence
 		if type(origDefence) == "function" then
 			function calcsMod.defence(env, actor)
+				local savedFocusArmour = nil
 				if actor == env.player and isPatch10OverlayActive(env and env.build) then
 					applyCharms10(env)
 					applyKeystones10(env)
 					applySorceryWardCap10(env)
 					applyBeidat10(env)
 					applyPuritySupportReservation10(env)
+					applyUmbralWell10(env, calcsMod)
+					applyUnboundAvatar10(env)
 					applyWithered10(env)
 					applyExposure10(env)
 					prepareCritWeakness10(env)
+					savedFocusArmour = pushFocusArmourDataScale10(env, actor)
 				end
-				return origDefence(env, actor)
+				local ok, res = pcall(origDefence, env, actor)
+				popFocusArmourDataScale10(savedFocusArmour)
+				if not ok then
+					error(res, 0)
+				end
+				return res
 			end
 		end
 
@@ -2518,6 +2898,8 @@ return function(ctx)
 				local pushed = pushAilmentConstants(true)
 				-- Idempotent guards in case direct calcs.offence fast-path was invoked without calcs.defence
 				applyKeystones10(env)
+				applyUmbralWell10(env, calcsMod)
+				applyUnboundAvatar10(env)
 				applyWithered10(env)
 				applyExposure10(env)
 				prepareCritWeakness10(env)

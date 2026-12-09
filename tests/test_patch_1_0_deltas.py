@@ -160,23 +160,27 @@ def test_patch_1_0_removed_and_renamed_supports_coverage() -> None:
 
     all_renames = get_1_0_rename_map()
     reverse_renames = get_1_0_reverse_rename_map()
-    assert len(all_renames) == len(reverse_renames) == 38
+    assert len(all_renames) == len(reverse_renames) == 40
     assert all_renames["mirage archer"] == "Projected Mirage"
     assert all_renames["galvanic shards"] == "Shockburst Shards"
     assert all_renames["shockburst rounds"] == "Galvanic Rounds"
     assert all_renames["sword spear"] == "Bladed Spear"
+    assert all_renames["runeforged lace hood"] == "Runemastered Lace Hood"
     assert all_renames["rune of acrobatics"] == "Rune of Liberation"
     assert all_renames["legacy of a worthy foe"] == "Legacy of Eyes of the Runefather"
     assert all_renames["infernoclasp"] == "Molten Tenet"
     assert all_renames["kingsguard"] == "The Biting Gale"
+    assert all_renames["aerisvane's wings"] == "Pledge of Absolution"
     assert reverse_renames["surprise attack"] == "Blind I"
     assert reverse_renames["projected mirage"] == "Mirage Archer"
     assert reverse_renames["bladed spear"] == "Sword Spear"
+    assert reverse_renames["pledge of absolution"] == "Aerisvane's Wings"
+    assert reverse_renames["runemastered lace hood"] == "Runeforged Lace Hood"
 
-    # Regression: every single one of the 38 official renames must resolve cleanly from BOTH
+    # Regression: every single one of the 40 official renames must resolve cleanly from BOTH
     # its old 0.5.5 `renamed_from` name AND its canonical 1.0.0 `name` (exact priority first!).
     renamed_entries = [d for d in deltas if d.renamed_from]
-    assert len(renamed_entries) == 38
+    assert len(renamed_entries) == 40
     for entry in renamed_entries:
         assert entry.renamed_from is not None
         by_old = lookup_1_0_delta(entry.renamed_from, entity_type=entry.entity_type)
@@ -528,3 +532,72 @@ def test_inspector_and_search_1_0_delta_wiring(ks: KnowledgeService) -> None:
     dome_search = ks.search("The Brass Dome", category="unique", limit=3)
     assert dome_search and dome_search[0].kind == "unique"
     assert dome_search[0].metadata["patch_1_0_delta"]["change_type"] == "nerfed"
+
+
+def test_dec_8_post_683_unique_renames_additions_and_exact_wording(
+    ks: KnowledgeService,
+) -> None:
+    """Verify Dec 8 post/683 unique renames, additions, and exact ascendancy/support wording."""
+    candle = lookup_1_0_delta("Candlemaker", "unique")
+    assert candle is not None and "Candlemaker's Incinerate" in candle.summary
+    assert any("Fire Infusion" in d for d in candle.details)
+
+    lorrata = lookup_1_0_delta("The Splinter of Lorrata", "unique")
+    assert lorrata is not None and lorrata.id == "unique:splinter_of_lorrata"
+    assert "Necrotic" in lorrata.summary
+
+    veno = lookup_1_0_delta("Venopuncture", "unique")
+    assert veno is not None
+    assert "Bleeding Enemies you Kill with Hits Shatter" in veno.summary
+
+    struggle = lookup_1_0_delta("Strugglescream", "unique")
+    assert struggle is not None and "Corrupted into a Rare" in struggle.summary
+
+    # Aerisvane's Wings -> Pledge of Absolution (resolves via BOTH old and new names!)
+    pledge = lookup_1_0_delta("Pledge of Absolution", "unique")
+    assert pledge is not None and pledge.renamed_from == "Aerisvane's Wings"
+    assert lookup_1_0_delta("Aerisvane's Wings", "unique") == pledge
+
+    # Runeforged Lace Hood -> Runemastered Lace Hood (lost 30-50% Ignite Mag)
+    hood = lookup_1_0_delta("Runemastered Lace Hood", "base_item")
+    assert hood is not None and hood.renamed_from == "Runeforged Lace Hood"
+    assert "30-50% increased Ignite Magnitude" in hood.summary
+    assert lookup_1_0_delta("Runeforged Lace Hood", "base_item") == hood
+
+    # 4 revised new 1.0 Uniques resolve cleanly by canonical name AND Dec 7 alias
+    for new_name, old_alias in (
+        ("Benevolence", "Keepers' Oblation"),
+        ("Graveturn Bell", "Dead Ringer"),
+        ("Sable Edge", "Rod of Enervation"),
+        ("Vile Communion", "Feast of Entropy"),
+    ):
+        hit = lookup_1_0_delta(new_name, "unique")
+        assert hit is not None and hit.change_type == "added", f"Missing unique: {new_name}"
+        assert lookup_1_0_delta(old_alias, "unique") == hit
+
+    # Arakaali's Lust 40% cap bugfix + Disciple of Varashta L3370 augment bugfix
+    arakaali = lookup_1_0_delta("Arakaali's Lust", "support_gem")
+    assert arakaali is not None and "40%" in arakaali.summary and "320%" in arakaali.summary
+
+    varashta = lookup_1_0_delta("Disciple of Varashta", "ascendancy")
+    assert varashta is not None and "Instruments of Power" in varashta.summary
+    assert any("augments socketed" in d.lower() for d in varashta.details)
+
+    # Exact Invoker Unbound Avatar wording + Shadow 2nd ascendancy = The Infiltrator (zero Prowler)
+    invoker = lookup_1_0_delta("Invoker", "ascendancy")
+    assert invoker is not None and "50% more Elemental Damage" in invoker.summary
+    assert "no longer grants more chance or buildup" in " ".join(invoker.details)
+    assert lookup_1_0_delta("The Infiltrator", "ascendancy") is not None
+    assert lookup_1_0_delta("Prowler", "ascendancy") is None
+    raw_json = get_patch_1_0_deltas_path().read_text(encoding="utf-8")
+    assert "prowler" not in raw_json.lower()
+    assert "crystalline potential" not in raw_json.lower()
+
+    # Live KnowledgeService inspection resolves Candlemaker, Splinter of Lorrata & Pledge cleanly
+    insp_candle = ks.inspect_unique("Candlemaker")
+    assert insp_candle.patch_1_0_delta is not None
+    assert "Candlemaker's Incinerate" in insp_candle.patch_1_0_delta.summary
+    insp_pledge = ks.inspect_unique("Pledge of Absolution")
+    assert insp_pledge.patch_1_0_delta is not None
+    assert insp_pledge.patch_1_0_delta.renamed_from == "Aerisvane's Wings"
+

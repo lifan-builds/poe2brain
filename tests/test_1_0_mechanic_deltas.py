@@ -55,6 +55,15 @@ DEDICATED_1_0_SLUGS = (
     "spectres_tamed_beasts_minions_1_0",
     "crossbow_grenades_1_0_overhaul",
     "melee_movement_ancestral_fissures_1_0",
+    "abyssal_lich_umbral_well",
+    "varashta_instruments_of_power",
+    "crossbow_reload_and_2h_scaling",
+    "companion_survivability_1_0",
+    "infernalist_1_0_overhaul",
+    "rakiata_rake_and_support_overhaul",
+    "quality_50_cap_and_breach_craft",
+    "anti_synergy_traps_1_0",
+    "tactician_glory_and_opening_blows",
 )
 
 
@@ -134,6 +143,9 @@ OVERLAY_MODELED_1_0_SLUGS = frozenset(
         "shield_split_dual_wield_radius_keystones_1_0",
         "support_gems_0_3_tiered_freedom",
         "crafting_augment_sockets_overwrite_and_bonded",
+        "abyssal_lich_umbral_well",
+        "varashta_instruments_of_power",
+        "quality_50_cap_and_breach_craft",
     }
 )
 
@@ -144,8 +156,8 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     by_slug = {f["slug"]: f for f in raw_facts}
     assert len(by_slug) == len(raw_facts), "Duplicate slugs in mechanics_facts.json"
 
-    # All 76 cards are promoted to native 1.0.0 current truth
-    assert len(raw_facts) == 76
+    # All 85 cards are promoted to native 1.0.0 current truth
+    assert len(raw_facts) == 85
     for card in raw_facts:
         assert card["patch_verified"] == "1.0.0", f"{card['slug']} not patch_verified=1.0.0"
         assert card.get("preliminary") is not True, f"{card['slug']} still marked preliminary"
@@ -920,7 +932,15 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
             'enemyDB:NewMod("DamageTaken", "INC", effect, "Withered", ModFlag.Dot)\n'
             'if enemyDB:Flag(nil, "Condition:ArmourFullyBroken") then\n'
             "  local effect = 25 * (1 + 0)\n"
-            'local charmLimit = m_min(modDB:Sum("BASE", nil, "CharmLimit"), 6)\n',
+            'local charmLimit = m_min(modDB:Sum("BASE", nil, "CharmLimit"), 6)\n'
+            'if modDB:Flag(nil, "UmbralWell") then\n'
+            '  if variantId == "SkeletalFrostMage" then\n'
+            '    modDB:NewMod("DamageGainAsCold", "BASE", 10)\n'
+            "  end\n"
+            '  if variantId == "SkeletalCleric" then\n'
+            '    modDB:NewMod("EnergyShield", "INC", 15)\n'
+            "  end\n"
+            "end\n",
             encoding="utf-8",
         )
         (fake_pob / "src" / "Modules" / "ConfigOptions.lua").write_text(
@@ -957,6 +977,13 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
                         "Trarthan Ingenuity",
                         "Arcane Archery",
                         "Embrace the Night",
+                        "Beidat's Gaze",
+                        "Beidat's Hand",
+                        "Beidat's Will",
+                        "Altered Flesh",
+                        "Instruments of Power",
+                        "50% reduced bonuses gained from Equipped Focus",
+                        "Whoever Pays Best",
                     ],
                 }
             ),
@@ -1079,3 +1106,119 @@ def test_layer4_benchmark_official_1_0_eval_cases_pass_and_catch_traps() -> None
         "Reforging Bench is renamed to Forgemaster's Workbench, and "
         "1.0 Staves still roll +6 Spell Skills as a Suffix.",
     )["hallucinated"]
+
+
+def test_deep_1_0_mechanics_cards_sqlite_retrieval_and_zero_conflicts() -> None:
+    """Verify all 9 deep 1.0.0 mechanics cards are synced in poe2.sqlite with 0 probe conflicts."""
+    with GamedataDB() as db:
+        expected_queries: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+            (
+                "abyssal_lich_umbral_well",
+                "abyssal lich umbral well frost mage cleric",
+                ("10%", "Extra Cold", "15%", "-16.4%", "Unwilling Offering", "Bone Offering"),
+            ),
+            (
+                "varashta_instruments_of_power",
+                "varashta instruments of power focus augments",
+                ("50%", "Augments", "Arcane Archery", "Wand"),
+            ),
+            (
+                "crossbow_reload_and_2h_scaling",
+                "crossbow reload speed 2h scaling quiver",
+                ("twice", "1.3x", "9%", "Quivers"),
+            ),
+            (
+                "companion_survivability_1_0",
+                "companion max res block revive hellhound emergency aid",
+                ("75%", "50%", "15-second", "Loyal Hellhound", "Emergency Aid"),
+            ),
+            (
+                "infernalist_1_0_overhaul",
+                "infernalist pyromantic pact loyal pack covenant beidat",
+                (
+                    "Pyromantic Pact",
+                    "Loyal Pack",
+                    "Vassal of K'Tash",
+                    "Covenant of Ghorr",
+                    "99%",
+                    "34%",
+                ),
+            ),
+            (
+                "rakiata_rake_and_support_overhaul",
+                "rakiata flow arakaali lust rake brutality chaos attunement",
+                ("Empowered", "40%", "320%", "Rake", "Chain", "Brutality", "Chaos Attunement"),
+            ),
+            (
+                "quality_50_cap_and_breach_craft",
+                "50% quality cap essence of the breach ring fox idol",
+                (
+                    "50%",
+                    "Gemling",
+                    "Breach Ring",
+                    "Vaal Catalysing Infuser",
+                    "Fox Idol",
+                    "Socket-Bound",
+                ),
+            ),
+            (
+                "anti_synergy_traps_1_0",
+                "pragmatism sacred flow coward legacy pain attunement anti-synergy",
+                (
+                    "Sacred Flow",
+                    "Legacy of Elevore",
+                    "Mind Phylacteries",
+                    "Coward's Legacy",
+                    "Blood Price",
+                    "Embrace the Night",
+                ),
+            ),
+            (
+                "tactician_glory_and_opening_blows",
+                "tactician whoever pays best glory opening blows",
+                ("double", "100", "65%", "80%", "90%", "95%"),
+            ),
+        )
+        for slug, query, needles in expected_queries:
+            res = explain_mechanic(db, query, limit=4)
+            hit = next((f for f in res.facts if f.slug == slug), None)
+            got_slugs = [f.slug for f in res.facts]
+            assert hit is not None, f"Query {query!r} failed to retrieve {slug} (got {got_slugs})"
+            for nd in needles:
+                assert nd in hit.poe2_live_rule, f"{slug} missing {nd!r}"
+            assert "https://pathofexile2.com/community/post/683" in (hit.source_ref or "")
+
+        # Verify updated Uniques card reflects Pledge of Absolution & Dec 8 additions
+        uniq_res = explain_mechanic(db, "pledge of absolution candlemaker venopuncture", limit=4)
+        u_hit = next(
+            (f for f in uniq_res.facts if f.slug == "uniques_1_0_major_reworks_and_spirit_nerfs"),
+            None,
+        )
+        assert u_hit is not None
+        for nd in (
+            "Pledge of Absolution",
+            "Candlemaker's Incinerate",
+            "Venopuncture",
+            "Strugglescream",
+            "Runemastered Lace Hood",
+            "Benevolence",
+            "Graveturn Bell",
+            "Sable Edge",
+            "Vile Communion",
+        ):
+            assert nd in u_hit.poe2_live_rule, f"Uniques card missing {nd!r}"
+
+        # Full verify_mechanics must have 0 conflicts and verify new probes
+        rep = verify_mechanics(db)
+        assert rep.conflict_count == 0, f"Conflicts: {rep.conflicts}"
+        by_slug = {c.slug: c for c in rep.cards}
+        for probed in (
+            "abyssal_lich_umbral_well",
+            "varashta_instruments_of_power",
+            "infernalist_1_0_overhaul",
+            "quality_50_cap_and_breach_craft",
+            "tactician_glory_and_opening_blows",
+        ):
+            assert probed in by_slug
+            assert by_slug[probed].status == "verified", f"{probed}: {by_slug[probed]}"
+

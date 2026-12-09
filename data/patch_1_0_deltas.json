@@ -23,7 +23,7 @@
         "Skeletal Brutes now grant 25% increased Immobilisation buildup (previously 60% increased Stun buildup).",
         "Skeletal Reavers now grant 20% increased Impale Magnitude (previously 6% increased Skill Speed)."
       ],
-      "pob2_0_5_status": "stale_in_0_5",
+      "pob2_0_5_status": "modeled_by_overlay",
       "source_section": "Ascendancy Changes > Abyssal Lich"
     },
     {
@@ -99,10 +99,11 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Kelari's Malediction beetle spawn frequency now scales with Cooldown Recovery Speed instead of negatively with Skill Effect Duration; Ruzhan's Trap renamed to Ruzhan's Gambit.",
+      "summary": "Kelari's Malediction scales with Cooldown Recovery Speed; Ruzhan's Trap renamed to Ruzhan's Gambit; bugfix causes Instruments of Power (50% reduced bonuses from Equipped Focus) to also halve bonuses from socketed Augments.",
       "details": [
         "The Kelari's Malediction Skill granted by the Kelari's Malediction Ascendancy Passive Skill no longer scales its beetle spawning frequency negatively with increased Skill Effect Duration. It instead now scales with Cooldown Recovery Speed.",
-        "The Ruzhan's Trap Ascendancy Passive Skill and the Skill it grants have been renamed to \"Ruzhan's Gambit\"."
+        "The Ruzhan's Trap Ascendancy Passive Skill and the Skill it grants have been renamed to \"Ruzhan's Gambit\".",
+        "Fixed a bug where modifiers to the bonuses gained from specific items (such as the Disciple of Varashta's Instruments of Power) did not apply to bonuses from augments socketed into those items."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Ascendancy Changes > Disciple of Varashta"
@@ -164,7 +165,7 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "I am the Blizzard/Thunder buffed to 15% Extra Cold/Lightning (was 10%); Unbound Avatar 50% more Ele Dmg (was 40%) & all dmg contributes to elemental ailments; ...and Protect me from Harm 25% less Evasion (was 35%); Elemental Expression is...",
+      "summary": "I am the Blizzard/Thunder buffed to 15% Extra Cold/Lightning (was 10%); Unbound Avatar grants 50% more Elemental Damage while Unbound (was 40%) and all damage contributes to Shock/Ignite/Chill/Freeze (removed more ailment chance/buildup); ...and Protect me from Harm 25% less Evasion (was 35%); Elemental Expression is now an Attack (100% Phys->Ele).",
       "details": [
         "The I am the Blizzard... Ascendancy Passive Skill now grants 15% of Damage as Extra Cold Damage (previously 10%).",
         "The I am the Thunder... Ascendancy Passive Skill now grants 15% of Damage as Extra Lightning Damage (previously 10%).",
@@ -1690,6 +1691,24 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Item Changes"
+    },
+    {
+      "id": "base_item:runemastered_lace_hood",
+      "entity_type": "base_item",
+      "name": "Runemastered Lace Hood",
+      "aliases": [
+        "Runeforged Lace Hood",
+        "Radiant Grief Runemastered"
+      ],
+      "change_type": "renamed",
+      "renamed_from": "Runeforged Lace Hood",
+      "summary": "Runeforged upgrade for Radiant Grief renamed from Runeforged Lace Hood to Runemastered Lace Hood and no longer grants 30-50% increased Ignite Magnitude.",
+      "details": [
+        "The Runeforged upgrade for the Unique Radiant Grief is now called Runemastered Lace Hood (previously Runeforged Lace Hood).",
+        "The Radiant Grief Runemastered Verisium Upgrade no longer grants 30-50% increased Ignite Magnitude. Existing items will not be affected by this change."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Unique Items"
     },
     {
       "id": "base_item:serrated_quiver",
@@ -5606,6 +5625,22 @@
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
+    },
+    {
+      "id": "support_gem:arakaalis_lust",
+      "entity_type": "support_gem",
+      "name": "Arakaali's Lust",
+      "aliases": [
+        "阿拉卡力之欲"
+      ],
+      "change_type": "nerfed",
+      "renamed_from": null,
+      "summary": "Bugfix: 'Supported skills deal 8% more damage with hits for each Poison on the enemy, up to 40%' now caps at 40% more damage (previously bugged at 40 Poisons = 320% more damage).",
+      "details": [
+        "Fixed a bug where Arakaali's Lust's \"Supported skills deal 8% more damage with hits for each Poison on the enemy, up to 40%\" was capped at 40 poisons instead of 40% more damage."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Bug Fixes"
     },
     {
       "id": "support_gem:arbiters_reach",
@@ -10471,25 +10506,6 @@
       "source_section": "Unique Items"
     },
     {
-      "id": "unique:aerisvanes_wings",
-      "entity_type": "unique",
-      "name": "Aerisvane's Wings",
-      "aliases": [
-        "艾瑞斯凡恩之翼"
-      ],
-      "change_type": "reworked",
-      "renamed_from": null,
-      "summary": "No longer has Decimating Strike or +20-30 to Intelligence. Now grants 80-120% increased Armour and Evasion (previously 50-70%), and 8-14% increased Attack Speed (previously 5-10%).",
-      "details": [
-        "No longer has Decimating Strike or +20-30 to Intelligence.",
-        "Now grants 80-120% increased Armour and Evasion (previously 50-70%), and 8-14% increased Attack Speed (previously 5-10%). Existing items can be updated to the new values with a Divine Orb.",
-        "Now grants Gain Deflection Rating Equal to 100% of Missing Armour, 80-100% increased Armour Break Duration, and Break your Armour equal to 1% of Physical Damage you deal with Hits.",
-        "It also now grants You have Divine Strikes while your Armour is Fully Broken, and Hits against you Break Armour equal to 40-60% of Physical Damage."
-      ],
-      "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Unique Items"
-    },
-    {
       "id": "unique:against_the_darkness",
       "entity_type": "unique",
       "name": "Against the Darkness",
@@ -10724,6 +10740,23 @@
       "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
       "details": [
         "New Unique item added in PoE2 1.0.0: Belmund's Bane."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "Unique Items"
+    },
+    {
+      "id": "unique:benevolence",
+      "entity_type": "unique",
+      "name": "Benevolence",
+      "aliases": [
+        "Keepers' Oblation",
+        "Keeper's Oblation"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast; revised from Keepers' Oblation).",
+      "details": [
+        "New Unique item added in PoE2 1.0.0: Benevolence (originally listed as Keepers' Oblation)."
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -11022,20 +11055,6 @@
       "source_section": "Unique Items"
     },
     {
-      "id": "unique:dead_ringer",
-      "entity_type": "unique",
-      "name": "Dead Ringer",
-      "aliases": [],
-      "change_type": "added",
-      "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
-      "details": [
-        "New Unique item added in PoE2 1.0.0: Dead Ringer."
-      ],
-      "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "Unique Items"
-    },
-    {
       "id": "unique:deathblow",
       "entity_type": "unique",
       "name": "Deathblow",
@@ -11302,20 +11321,6 @@
       "source_section": "Unique Items"
     },
     {
-      "id": "unique:feast_of_entropy",
-      "entity_type": "unique",
-      "name": "Feast of Entropy",
-      "aliases": [],
-      "change_type": "added",
-      "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
-      "details": [
-        "New Unique item added in PoE2 1.0.0: Feast of Entropy."
-      ],
-      "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "Unique Items"
-    },
-    {
       "id": "unique:fellflight",
       "entity_type": "unique",
       "name": "Fellflight",
@@ -11439,6 +11444,22 @@
         "Now grants Mana Flasks gain 0.3-0.5 Charges per second (previously 0.17-0.25). Existing items can be upgraded with a Divine Orb)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Unique Items"
+    },
+    {
+      "id": "unique:graveturn_bell",
+      "entity_type": "unique",
+      "name": "Graveturn Bell",
+      "aliases": [
+        "Dead Ringer"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast; revised from Dead Ringer).",
+      "details": [
+        "New Unique item added in PoE2 1.0.0: Graveturn Bell (originally listed as Dead Ringer)."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
     },
     {
@@ -11756,20 +11777,6 @@
         "It now provides Runic Influx, which grants 40% less Damage taken from Hits, scaling down to 10% over 10 seconds, at which point it will then scale back up to 40%. It also grants 10% less Damage taken from Damage over Time, scaling up to 40% over 10 seconds, at which point it will then scale back down."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Unique Items"
-    },
-    {
-      "id": "unique:keepers_oblation",
-      "entity_type": "unique",
-      "name": "Keepers' Oblation",
-      "aliases": [],
-      "change_type": "added",
-      "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
-      "details": [
-        "New Unique item added in PoE2 1.0.0: Keepers' Oblation."
-      ],
-      "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
     },
     {
@@ -12133,6 +12140,27 @@
       "source_section": "Unique Items"
     },
     {
+      "id": "unique:pledge_of_absolution",
+      "entity_type": "unique",
+      "name": "Pledge of Absolution",
+      "aliases": [
+        "Aerisvane's Wings",
+        "艾瑞斯凡恩之翼"
+      ],
+      "change_type": "renamed",
+      "renamed_from": "Aerisvane's Wings",
+      "summary": "Aerisvane's Wings renamed to Pledge of Absolution and reworked: no longer has Decimating Strike or +20-30 Int; 80-120% increased Armour and Evasion (was 50-70%), 8-14% Attack Speed (was 5-10%), Deflection = 100% Missing Armour, Divine Strikes while Armour is Fully Broken.",
+      "details": [
+        "Aerisvane's Wings has been renamed to Pledge of Absolution.",
+        "No longer has Decimating Strike or +20-30 to Intelligence.",
+        "Now grants 80-120% increased Armour and Evasion (previously 50-70%), and 8-14% increased Attack Speed (previously 5-10%). Existing items can be updated to the new values with a Divine Orb.",
+        "Now grants Gain Deflection Rating Equal to 100% of Missing Armour, 80-100% increased Armour Break Duration, and Break your Armour equal to 1% of Physical Damage you deal with Hits.",
+        "It also now grants You have Divine Strikes while your Armour is Fully Broken, and Hits against you Break Armour equal to 40-60% of Physical Damage."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Unique Items"
+    },
+    {
       "id": "unique:powertread",
       "entity_type": "unique",
       "name": "Powertread",
@@ -12388,20 +12416,6 @@
       "source_section": "Player Changes"
     },
     {
-      "id": "unique:rod_of_enervation",
-      "entity_type": "unique",
-      "name": "Rod of Enervation",
-      "aliases": [],
-      "change_type": "added",
-      "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
-      "details": [
-        "New Unique item added in PoE2 1.0.0: Rod of Enervation."
-      ],
-      "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "Unique Items"
-    },
-    {
       "id": "unique:rondel_of_fragility",
       "entity_type": "unique",
       "name": "Rondel of Fragility",
@@ -12450,6 +12464,22 @@
         "Now has 30% Less Minimum Physical Attack Damage (previously 30-40%). Existing items can be updated using a Divine Orb, if you really felt like it."
       ],
       "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Unique Items"
+    },
+    {
+      "id": "unique:sable_edge",
+      "entity_type": "unique",
+      "name": "Sable Edge",
+      "aliases": [
+        "Rod of Enervation"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast; revised from Rod of Enervation).",
+      "details": [
+        "New Unique item added in PoE2 1.0.0: Sable Edge (originally listed as Rod of Enervation)."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
     },
     {
@@ -12648,7 +12678,9 @@
       "id": "unique:splinter_of_lorrata",
       "entity_type": "unique",
       "name": "Splinter of Lorrata",
-      "aliases": [],
+      "aliases": [
+        "The Splinter of Lorrata"
+      ],
       "change_type": "reworked",
       "renamed_from": null,
       "summary": "Now causes Poison you inflict to be Necrotic Poison instead of allowing Poison to stack infinitely.",
@@ -13306,6 +13338,22 @@
         "It instead now has Bleeding Enemies you Kill with Hits Shatter. Existing items are not affected by this change."
       ],
       "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Unique Items"
+    },
+    {
+      "id": "unique:vile_communion",
+      "entity_type": "unique",
+      "name": "Vile Communion",
+      "aliases": [
+        "Feast of Entropy"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast; revised from Feast of Entropy).",
+      "details": [
+        "New Unique item added in PoE2 1.0.0: Vile Communion (originally listed as Feast of Entropy)."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
     },
     {

@@ -326,6 +326,36 @@ _POB2_1_0_CALC_DRIFT_RULES: tuple[tuple[str, str, Literal["high", "medium", "inf
         "Whirling Slash / Assault AS-movement down-scaling",
         "medium",
     ),
+    (
+        "pob2_1_0_drift_rake_bleed",
+        "Rake loses 100% more Bleeding Magnitude & shifts to Added Attack Time",
+        "high",
+    ),
+    (
+        "pob2_1_0_drift_varashta_instruments_of_power",
+        "Instruments of Power 50% Focus reduction now halves socketed Augments & ES",
+        "medium",
+    ),
+    (
+        "pob2_1_0_anti_synergy_cowards_pain_attunement",
+        "HC Rip Anti-Synergy: Coward's Legacy + Pain Attunement without Crit Immunity",
+        "high",
+    ),
+    (
+        "pob2_1_0_anti_synergy_pragmatism_charms",
+        "Anti-Synergy: Pragmatism disables active-Charm items & conflicts with Sacred Flow",
+        "high",
+    ),
+    (
+        "pob2_1_0_anti_synergy_breach_ring_essence",
+        "Crafting Anti-Synergy: Essence of the Breach on Breach Ring wastes quality at 50% cap",
+        "medium",
+    ),
+    (
+        "pob2_1_0_anti_synergy_triple_beidat_99",
+        "Lethal Alert: Infernalist 3x Beidat reserves 99% of Maximum Life (1% left)",
+        "high",
+    ),
 )
 
 _POB2_1_0_REMOVED_SUPPORTS: dict[str, str] = {
@@ -986,8 +1016,25 @@ _QUIVER_ELE_FLAT_RE = re.compile(
 _CASTER_PLUS_LEVEL_RE = re.compile(
     r"(?im)\+\d+\s+to\s+level\s+of\s+all\s+(?:(?:fire|cold|lightning|chaos|physical|minion)\s+)?spell\s+skills"
 )
-_CROSSBOW_RELOAD_SPEED_RE = re.compile(r"(?im)\d+%\s+increased\s+crossbow\s+reload\s+speed")
+_CROSSBOW_RELOAD_SPEED_RE = re.compile(
+    r"(?im)\d+%\s+increased\s+(?:crossbow\s+)?reload\s+speed"
+)
 _ITEM_QUALITY_LINE_RE = re.compile(r"(?im)^\s*Quality:\s*\+?(\d+)%?")
+_RAKE_SKILL_RE = re.compile(r"(?i)\brake\b")
+_BREACH_MAX_QUALITY_RE = re.compile(
+    r"(?im)(?:\+\d+%\s+to\s+maximum\s+quality|essence\s+of\s+the\s+breach)"
+)
+_EMPOWER_SOURCE_NEEDLES: tuple[str, ...] = (
+    "ancestral cry",
+    "infernal cry",
+    "seismic cry",
+    "intimidating cry",
+    "fortifying cry",
+    "warcry",
+    "mana tempest",
+    "barrage",
+    "empowered",
+)
 
 _OVERLAY_MODELED_UNIQUE_NEEDLES: frozenset[str] = frozenset(
     {
@@ -1361,6 +1408,19 @@ def _detect_pob2_1_0_calc_drift(
             f"{cnt * 25}% -> {cnt * 33}% 生命保留；三连合计 99% 生命保留！）。",
             modeled_by_overlay=True,
         )
+        if cnt >= 3:
+            _emit(
+                "pob2_1_0_anti_synergy_triple_beidat_99",
+                "Infernalist 3x Beidat (99% Life Reserved)",
+                "high",
+                "LETHAL 1.0 ALERT: All 3 Beidat nodes (Gaze + Hand + Will) now reserve 99% of "
+                "Maximum Life (3 x 33%), leaving only 1% unreserved Life (instant rip to Bleed, "
+                "Poison, or ES bypass!). Stop at 2 Beidat nodes (66% reserved -> 34% unreserved) "
+                "for safe permanent Auto-Low-Life (<=35%).",
+                "致命 1.0 警报：同时点满贝达特三连（凝视+之手+意志）在 1.0 会保留 99% 最大生命"
+                "（3 x 33%），仅剩 1% 血量（流血/中毒/穿透护盾即秒杀！）。"
+                "建议停在 2 个节点（保留 66% -> 剩余 34% 自动常驻濒血）。",
+            )
     if "altered flesh" in all_nodes_low:
         _emit(
             "pob2_1_0_drift_altered_flesh",
@@ -1451,7 +1511,68 @@ def _detect_pob2_1_0_calc_drift(
     for needle, code, sev_s, en_msg, zh_msg in _POB2_1_0_CHANGED_SUPPORTS:
         matched_lbl = next((s for s in all_skill_and_sup if needle in s.lower()), None)
         if matched_lbl is not None:
+            if code == "pob2_1_0_drift_rakiatas_flow":
+                has_empower = any(
+                    ep in s for s in observed_skills_low for ep in _EMPOWER_SOURCE_NEEDLES
+                ) or any(ep in nd for nd in all_nodes_low for ep in _EMPOWER_SOURCE_NEEDLES)
+                if not has_empower:
+                    linked_active = sust_stats.main_skill or "non-Empowered skill"
+                    if isinstance(skills_block, Mapping):
+                        for grp in skills_block.get("socketGroups") or ():
+                            if not isinstance(grp, Mapping) or not grp.get("enabled", True):
+                                continue
+                            g_list = [
+                                g
+                                for g in (grp.get("gems") or ())
+                                if isinstance(g, Mapping) and g.get("enabled", True)
+                            ]
+                            if any(
+                                "rakiata's flow"
+                                in str(g.get("name") or g.get("nameSpec") or "").lower()
+                                for g in g_list
+                            ):
+                                act_g = next(
+                                    (
+                                        str(g.get("name") or g.get("nameSpec") or "").strip()
+                                        for g in g_list
+                                        if not g.get("isSupport")
+                                        and "rakiata's flow"
+                                        not in str(g.get("name") or g.get("nameSpec") or "").lower()
+                                    ),
+                                    None,
+                                )
+                                if act_g:
+                                    linked_active = act_g
+                                break
+                    en_msg = (
+                        f"Rakiata's Flow is linked to '{linked_active}' with no Empower source "
+                        "detected — 1.0 restricts Rakiata's Flow to Empowered Spells or Attacks "
+                        "ONLY (pivot to an Empower rotation, Invoker Sunder my Enemies..., or "
+                        "The Pandemonius vs Frozen; PoB2 0.5.5 still inverts resists on all hits)."
+                    )
+                    zh_msg = (
+                        f"拉基亚塔的流光（Rakiata's Flow）链接在未检测到强化来源的"
+                        f"「{linked_active}」上——1.0 锁死仅辅助强化法术或攻击"
+                        "（请改用强化循环、祈求者暴击无视抗或 The Pandemonius 冰冻反抗；"
+                        "PoB2 0.5.5 仍会对非强化技能生效）。"
+                    )
             _emit(code, matched_lbl, sev_s, en_msg, zh_msg)
+
+    rake_match = next(
+        (s for s in observed_skills if _RAKE_SKILL_RE.search(s)),
+        None,
+    )
+    if rake_match is not None:
+        _emit(
+            "pob2_1_0_drift_rake_bleed",
+            rake_match,
+            "high",
+            "Rake loses '100% more Magnitude of Bleeding Inflicted' in 1.0 (offsetting the "
+            "global 15% -> 30% Bleed buff) and shifts from 0.4s Total Attack Time -> 0.4s Added "
+            "Attack Time (Quality buffed to up to 40% more damage by distance travelled).",
+            "斜掠（Rake）在 1.0 移除「100% 总增流血幅度」（抵消全局流血翻倍），"
+            "并将 0.4 秒总攻击时间改为 0.4 秒附加攻击时间（品质加强至最高 40% 距离总增伤害）。",
+        )
 
     # Channelling skills whose cost now scales with Attack Speed (1.0 bugfix)
     chan_match = next(
@@ -1755,19 +1876,44 @@ def _detect_pob2_1_0_calc_drift(
                 "1.0 移除箭袋火焰/冰霜/闪电攻击点伤前缀，"
                 "并下调 T1 弓伤（51–58%->41–45%）与投射物速度。",
             )
-        if slot_nm == "Body Armour" and (
-            "fox idol" in runes_low or "fox idol" in raw_low
+        has_wisdom_of_the_maji = "wisdom of the maji" in all_nodes_low
+        if (
+            slot_nm == "Body Armour"
+            and ("fox idol" in runes_low or "fox idol" in raw_low)
+            and not has_wisdom_of_the_maji
         ):
             _emit(
                 "pob2_1_0_drift_fox_idol_body",
                 f"Body Armour Fox Idol ({title or bname})",
                 "medium",
-                "1.0 changes Fox Idol so it NO LONGER grants the benefit of its own Bonded "
-                "Modifier (+5% to Quality of all Skills) when socketed into Body Armour (other "
-                "Idols socketed in the same Body Armour still receive their Bonded modifiers).",
-                "1.0 修改狐狸雕像镶入胸甲时不再触发自身的羁绊词缀（全技能品质 +5%），"
-                "但同件胸甲中其余雕像仍可正常触发羁绊词缀。",
+                "1.0 changes Fox Idol so non-Shaman builds (without Wisdom of the Maji) NO LONGER "
+                "gain Fox Idol's own Bonded Modifier (+5% to Quality of all Skills) when socketed "
+                "into Body Armour (other Idols in the same Body Armour still receive their Bonded "
+                "modifiers).",
+                "1.0 修改狐狸雕像镶入胸甲时对非萨满构筑（未点出马吉之智）不再触发自身的羁绊词缀"
+                "（全技能品质 +5%），但同件胸甲中其余雕像仍可正常触发羁绊词缀。",
                 modeled_by_overlay=True,
+            )
+        if "breach ring" in bname and (
+            _BREACH_MAX_QUALITY_RE.search(raw_txt)
+            or (
+                isinstance(it.get("quality"), (int, float))
+                and not isinstance(it.get("quality"), bool)
+                and int(it.get("quality") or 0) > 50
+            )
+        ):
+            _emit(
+                "pob2_1_0_anti_synergy_breach_ring_essence",
+                f"{slot_nm} ({title or bname})",
+                "medium",
+                "CRAFTING ANTI-SYNERGY: Applying Essence of the Breach (+20% Maximum Quality "
+                "Fractured Prefix) to a Breach Ring (40% native cap) wastes 10% quality + a "
+                "Prefix & Fracture slot because 1.0 hard-caps on-item Quality at 50% (reach 50% "
+                "on Breach Rings with a single +10% Vaal Catalysing Infuser instead; save Essence "
+                "of the Breach for non-Breach Rings/Amulets).",
+                "制作反联动警告：对裂隙戒指（原生上限 40%）使用裂隙精华（+20% 最大品质断裂前缀）"
+                "会被 1.0 的 50% 装备品质硬上限截断，白白浪费 10% 品质、1 个前缀与断裂位"
+                "（裂隙戒直接拍 +10% 瓦尔催化注能器即可满 50%，裂隙精华留给非裂隙戒指/项链）。",
             )
         if "sanctified" in raw_low:
             _emit(
@@ -1795,17 +1941,100 @@ def _detect_pob2_1_0_calc_drift(
                 modeled_by_overlay=True,
             )
 
-    if any("companion" in s or "tame beast" in s for s in observed_skills_low):
+    if any(
+        ("companion" in s or "tame beast" in s) and "hellhound" not in s
+        for s in observed_skills_low
+    ):
         _emit(
             "pob2_1_0_drift_companion_caps",
             "Companion",
             "medium",
-            "1.0 fixes Companion defensive caps to 75% base Max Resistances (was 90%) and 50% "
-            "base Max Block (was 100%), with a dedicated 15s Companion revival timer (vs 7.5s "
-            "for non-Companion Minions).",
-            "1.0 修复伙伴基础最大抗性上限为 75%（原 90%）、基础最大格挡上限为 50%（原 100%），"
-            "且伙伴独立复活计时为 15 秒（普通召唤物 7.5 秒）。",
+            "1.0 fixes Companion defensive caps to 75% base Max Resistances (was 90% — 2.5x "
+            "elemental damage taken) and 50% base Max Block (was 100%), with a dedicated 15s "
+            "Companion revival timer (vs 7.5s for non-Companion Minions; Loyal Hellhound is no "
+            "longer a Companion; consider the new Emergency Aid Keystone).",
+            "1.0 修复伙伴基础最大抗性上限为 75%（原 90%，元素承伤 2.5 倍）、基础最大格挡上限为 "
+            "50%（原 100%），且伙伴独立复活计时为 15 秒（普通召唤物 7.5 秒；"
+            "忠诚地狱犬不再占用伙伴；可搭配新基石「紧急救助 Emergency Aid」）。",
         )
+
+    # 14a. Verified 1.0 Anti-Synergy Checks:
+    #      - Coward's Legacy + Pain Attunement without Crit Immunity (HC rip alert!)
+    #      - Pragmatism + Legacy of Elevore / Mind Phylacteries / Bijouborne / Shaman Sacred Flow
+    custom_mods_low = str(cfg.get("customMods") or "").lower()
+    has_cowards_legacy = any("coward's legacy" in comb for _, _, comb in item_labels)
+    has_pain_attunement = (
+        "pain attunement" in all_nodes_low or "pain attunement" in custom_mods_low
+    )
+    has_crit_immunity = (
+        any("the brass dome" in comb for _, _, comb in item_labels)
+        or any(
+            "take no extra damage from critical" in str(it.get("raw") or "").lower()
+            for it, _, _ in item_labels
+        )
+        or "take no extra damage from critical" in custom_mods_low
+        or float(raw_stats_map.get("CritExtraDamageTaken") or 0.0) <= -100.0
+    )
+    if has_cowards_legacy and has_pain_attunement and not has_crit_immunity:
+        _emit(
+            "pob2_1_0_anti_synergy_cowards_pain_attunement",
+            "Coward's Legacy + Pain Attunement (No Crit Immunity)",
+            "high",
+            "HC RIP ALERT: Coward's Legacy (permanent Low Life + self-Despair -Chaos Res) paired "
+            "with reworked 1.0 Pain Attunement ('Hits against you have 50% more Critical Damage "
+            "Bonus') WITHOUT Critical Hit Immunity invites sudden one-shots! Add Crit Immunity "
+            "(The Brass Dome, Gemling Red Gem Studded, or Smith of Kitava) or drop "
+            "Pain Attunement.",
+            "专家模式暴毙警报：懦夫之遗（常驻濒血 + 自挂绝望降混抗）搭配 1.0 重做苦痛灵曲"
+            "（「敌人对你的击中拥有 50% 总增暴击伤害加成」）且缺少暴击免疫极易瞬间暴毙！"
+            "请补充暴击免疫（黄铜穹顶、古灵红辅、奇塔弗工匠）或洗掉苦痛灵曲。",
+        )
+
+    has_pragmatism_item = any(
+        "pragmatism" in comb or "charms cannot be used" in str(it.get("raw") or "").lower()
+        for it, _, comb in item_labels
+    )
+    if has_pragmatism_item:
+        prag_conflicts: list[str] = []
+        if any(
+            "legacy of elevore" in comb
+            or "legacy of elevore" in str(it.get("raw") or "").lower()
+            or any("legacy of elevore" in str(r or "").lower() for r in (it.get("runes") or ()))
+            for it, _, comb in item_labels
+        ):
+            prag_conflicts.append("Legacy of Elevore (auto-use Charm on Deflect bricked)")
+        if "mind phylacteries" in all_nodes_low:
+            prag_conflicts.append("Mind Phylacteries (Ritualist active-Charm trigger bricked)")
+        if any(
+            "bijouborne" in comb or "bijouborne" in str(it.get("raw") or "").lower()
+            for it, _, comb in item_labels
+        ):
+            prag_conflicts.append("Bijouborne (active-Charm trigger bricked)")
+        if "wisdom of the maji" in all_nodes_low and any(
+            any("rune of liberation" in str(r or "").lower() for r in (it.get("runes") or ()))
+            for it, _, _ in item_labels
+        ):
+            prag_conflicts.append("Rune of Liberation Shaman-Bonded Charm charge recovery")
+        equipped_charms_cnt = sum(
+            1 for it, _, _ in item_labels if str(it.get("slot") or "").startswith("Charm")
+        )
+        if "sacred flow" in all_nodes_low and equipped_charms_cnt > 0:
+            prag_conflicts.append(
+                f"Shaman Sacred Flow ({equipped_charms_cnt} equipped Charm(s) forfeit "
+                f"-{equipped_charms_cnt * 40} base Spirit)"
+            )
+        if prag_conflicts:
+            conflict_txt = "; ".join(prag_conflicts)
+            _emit(
+                "pob2_1_0_anti_synergy_pragmatism_charms",
+                f"Pragmatism vs {', '.join(c.split(' (', 1)[0] for c in prag_conflicts[:3])}",
+                "high",
+                f"DEAD-MOD ANTI-SYNERGY: Pragmatism enforces 'Charms cannot be used' (and "
+                f"requires equipped Charms for Wildwood Empowerment), breaking/conflicting with: "
+                f"{conflict_txt}.",
+                f"废词反联动警告：实用主义胸甲写死「护符无法主动使用」（且需插满护符触发林地增益），"
+                f"导致以下效果失效或互斥：{conflict_txt}。",
+            )
 
     # 14b. Spectres / Tamed Beasts scaling bugfixes, Purity Sceptre support-Spirit fix,
     #      Crossbow Grenade 1-CD barrage, Ballista/Mortar -35% Life, Molten Fissures -70%,
@@ -2020,9 +2249,23 @@ def _detect_pob2_1_0_calc_drift(
             "Abyssal Lich rewrites ALL 8 Umbral Well soul bonuses in 1.0 (Frost Mages 35% max ES "
             "-> 10% Extra Cold, Storm Mages 25% Spell Dmg -> 20% Mana Regen, Reavers 6% Skill "
             "Speed -> 20% Impale Mag, Clerics -> 15% max ES, Warriors -> 10% Block) — PoB2 0.5.5 "
-            "stats are invalid for Umbral Well builds.",
+            "stats are invalid without the 1.0 overlay.",
             "深渊巫妖在 1.0 重写了全部 8 项「暗影之井」灵魂加成（冰法 35% 护盾改为 10% 额外冰、"
-            "电法法伤改为回蓝、收割者技能速度改为穿刺幅度等），PoB2 0.5.5 面板已失效。",
+            "电法法伤改为回蓝、收割者技能速度改为穿刺幅度、牧师 15% 护盾等），"
+            "未开 1.0 叠加层时 PoB2 0.5.5 面板已失效。",
+            modeled_by_overlay=True,
+        )
+    elif asc_low == "disciple of varashta" or "instruments of power" in all_nodes_low:
+        _emit(
+            "pob2_1_0_drift_varashta_instruments_of_power",
+            "Disciple of Varashta (Instruments of Power)",
+            "medium",
+            "1.0 bugfix applies Disciple of Varashta's Instruments of Power ('50% reduced bonuses "
+            "gained from Equipped Focus') to socketed Focus Augments (Runes/Soul Cores/Idols) and "
+            "Focus Energy Shield (same rule applies to Arcane Archery Wand augments).",
+            "1.0 修复法拉什塔门徒「力量之器（装备法器提供的加成降低 50%）」现同步减半法器插槽符文/"
+            "灵魂核心与法器基础护盾（奥术箭术对魔杖插槽符文同理）。",
+            modeled_by_overlay=True,
         )
     elif "chayula" in asc_low or "inner turmoil" in all_nodes_low:
         _emit(
@@ -2078,10 +2321,13 @@ def _detect_pob2_1_0_calc_drift(
             "Invoker (1.0 Rebalance)",
             "medium",
             "Invoker 1.0 converts Elemental Expression from a Spell -> ATTACK (100% Phys->Ele), "
-            "buffs I am the Blizzard/Thunder 10% -> 15% Extra, Unbound Avatar 40% -> 50% more Ele "
-            "Dmg, and reduces '...and Protect me from Harm' Evasion penalty 35% -> 25%.",
-            "祈祷者在 1.0 将「元素显现」由法术改为攻击，"
-            "冰/雷节点 10%->15% 额外，无羁化身 40%->50% 总增。",
+            "buffs I am the Blizzard/Thunder 10% -> 15% Extra, buffs Unbound Avatar 40% -> 50% "
+            "more Elemental Damage while Unbound + all damage contributes to Shock/Ignite/Chill/"
+            "Freeze (removed old more ailment chance/buildup; modeled by 1.0 Lua overlay), and "
+            "reduces '...and Protect me from Harm' Evasion penalty 35% -> 25%.",
+            "祈祷者在 1.0 将「元素显现」由法术改为攻击，冰/雷节点 10%->15% 额外，无羁化身加强至 "
+            "50% 总增元素伤且全部伤害可触发感电/点燃/冰缓/冰冻（移除旧异常几率/累积加成，"
+            "已由 1.0 Lua 叠加层建模），并减轻护甲闪避节点惩罚 35%->25%。",
         )
     elif asc_low in (
         "warbringer",

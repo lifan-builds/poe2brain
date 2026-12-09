@@ -246,6 +246,28 @@ MECHANIC_HINT_TERMS: frozenset[str] = frozenset(
         "charges",
         "gas",
         "cloud",
+        "umbral",
+        "varashta",
+        "crossbow",
+        "reload",
+        "companion",
+        "companions",
+        "hellhound",
+        "rake",
+        "arakaali",
+        "pragmatism",
+        "elevore",
+        "phylacteries",
+        "bijouborne",
+        "glory",
+        "tactician",
+        "candlemaker",
+        "venopuncture",
+        "strugglescream",
+        "absolution",
+        "breach",
+        "coward",
+        "unbound",
         "pinnacle",
         "failable",
         "rule",
@@ -586,6 +608,7 @@ def explain_mechanic(
     or_expr = sanitize_fts5_query(expanded_topic, operator="OR")
 
     fact_scores: dict[str, float] = {}
+    exact_tag_slugs: set[str] = set()
 
     all_facts = db.query_all("SELECT * FROM mechanics_facts")
     tokens = [
@@ -618,8 +641,11 @@ def explain_mechanic(
         pts = 0.0
         if slug == low_raw.replace(" ", "_"):
             pts += 70.0
-        if low_raw in title or any(low_raw == tg for tg in tags):
-            pts += 55.0
+        if any(low_raw == tg for tg in tags):
+            pts += 120.0
+            exact_tag_slugs.add(slug)
+        elif low_raw in title:
+            pts += 25.0
         header_groups = sum(1 for grp in expanded_tokens if any(a in header_hay for a in grp))
         matched_groups = sum(1 for grp in expanded_tokens if any(a in hay for a in grp))
         if expanded_tokens and header_groups == len(expanded_tokens):
@@ -654,9 +680,11 @@ def explain_mechanic(
     sorted_fact_slugs = sorted(fact_scores.keys(), key=lambda s: -fact_scores[s])
     # Prune weak prose-only tail noise when a strong title/tag hit exists
     if len(sorted_fact_slugs) > 1:
-        top_score = fact_scores[sorted_fact_slugs[0]]
+        top_slug = sorted_fact_slugs[0]
+        top_score = fact_scores[top_slug]
         if top_score >= 65.0:
-            cutoff = top_score * 0.50
+            ratio = 0.65 if top_slug in exact_tag_slugs else 0.50
+            cutoff = top_score * ratio
             pruned = [s for s in sorted_fact_slugs if fact_scores[s] >= cutoff]
             sorted_fact_slugs = pruned or sorted_fact_slugs[:1]
     ranked_slugs = sorted_fact_slugs[:limit]
@@ -1863,7 +1891,115 @@ def _pending_1_0_probes_for_slug(ctx: _ProbeContext, slug: str) -> list[str]:
                 f"[1.0-target pending on PoB2 {ver}] 1.0 keystones not yet in tree {ver}: "
                 f"{', '.join(missing_ks)} (official 1.0.0 PN)"
             )
+    elif slug == "abyssal_lich_umbral_well" and ctx.calc_perform_lua:
+        if 'variantId == "SkeletalFrostMage"' in ctx.calc_perform_lua and (
+            '"EnergyShield", "INC"' in ctx.calc_perform_lua
+        ):
+            pending.append(
+                f"[1.0-target pending on PoB2 {ver}] Umbral Well Frost Mage == 10% Extra Cold "
+                "& Cleric == 15% ES (current CalcPerform.lua uses 0.5.5 bonuses; "
+                "simulated via patch_1_0_overlay)"
+            )
+    elif slug == "varashta_instruments_of_power" and ctx.tree_lua:
+        if '"Arcane Archery"' not in ctx.tree_lua:
+            pending.append(
+                f"[1.0-target pending on PoB2 {ver}] Arcane Archery keystone not yet in tree "
+                f"{ver}; Focus & Wand augment halving simulated via patch_1_0_overlay"
+            )
     return pending
+
+
+def _probe_umbral_well_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    if not ctx.calc_perform_lua:
+        return []
+    has_hook = (
+        'modDB:Flag(nil, "UmbralWell")' in ctx.calc_perform_lua
+        and '"SkeletalFrostMage"' in ctx.calc_perform_lua
+        and '"SkeletalCleric"' in ctx.calc_perform_lua
+    )
+    if ctx.is_tree_1_0_or_newer:
+        has_cold = "DamageGainAsCold" in ctx.calc_perform_lua
+        return [
+            (
+                "PoB2 CalcPerform.lua [1.0 target]: Umbral Well Frost Mage Extra Cold & Cleric ES",
+                has_hook and has_cold,
+                "Expected 1.0 Umbral Well Frost Mage Extra Cold hook in CalcPerform.lua",
+            )
+        ]
+    return [
+        (
+            f"PoB2 CalcPerform.lua (upstream PoB2 {ctx.tree_version}; 1.0 Frost Mage 10% Extra "
+            "Cold & Cleric 15% ES simulated via patch_1_0_overlay): "
+            "uncapped UmbralWell hook present",
+            has_hook,
+            f"Expected upstream {ctx.tree_version} UmbralWell hook in CalcPerform.lua",
+        )
+    ]
+
+
+def _probe_varashta_instruments_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    if not ctx.tree_lua:
+        return []
+    ok = (
+        '"Instruments of Power"' in ctx.tree_lua
+        and "50% reduced bonuses gained from Equipped Focus" in ctx.tree_lua
+    )
+    return [
+        (
+            f"PoB2 TreeData/{ctx.tree_version}: Instruments of Power 50% reduced Focus bonuses "
+            "(augment halving simulated via patch_1_0_overlay)",
+            ok,
+            f"Instruments of Power node missing in TreeData/{ctx.tree_version}",
+        )
+    ]
+
+
+def _probe_infernalist_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    if not ctx.tree_lua:
+        return []
+    ok = all(
+        f'"{nm}"' in ctx.tree_lua
+        for nm in ("Beidat's Gaze", "Beidat's Hand", "Beidat's Will", "Altered Flesh")
+    )
+    return [
+        (
+            f"PoB2 TreeData/{ctx.tree_version}: Infernalist Beidat nodes & Altered Flesh present "
+            "(33% Life Reservation simulated via patch_1_0_overlay)",
+            ok,
+            f"Infernalist Beidat/Altered Flesh nodes missing in TreeData/{ctx.tree_version}",
+        )
+    ]
+
+
+def _probe_tactician_glory_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    if not ctx.tree_lua:
+        return []
+    ok = '"Whoever Pays Best"' in ctx.tree_lua
+    return [
+        (
+            f"PoB2 TreeData/{ctx.tree_version}: Tactician Whoever Pays Best notable present",
+            ok,
+            f"Whoever Pays Best missing in TreeData/{ctx.tree_version}",
+        )
+    ]
+
+
+def _probe_quality_50_and_breach_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    checks = _probe_keyword_contains(
+        "Quality", ("quality", "20"), "Item quality definition present"
+    )(ctx)
+    fox = ctx.db.query_one(
+        "SELECT COUNT(*) AS c FROM augments WHERE lower(name) = 'fox idol' AND is_live_poe2 = 1"
+    )
+    cnt = int(fox["c"]) if fox is not None else 0
+    checks.append(
+        (
+            "SQLite augments: Fox Idol indexed (Body Armour self-bonded stripped by 1.0 overlay)",
+            cnt >= 1,
+            "Fox Idol missing from SQLite augments table",
+        )
+    )
+    return checks
 
 
 def _probe_elemental_infusions(ctx: _ProbeContext) -> list[_ProbeCheck]:
@@ -1884,6 +2020,7 @@ def _probe_elemental_infusions(ctx: _ProbeContext) -> list[_ProbeCheck]:
 
 
 _MECHANIC_VERIFICATION_PROBES: dict[str, _ProbeFn] = {
+    "abyssal_lich_umbral_well": _probe_umbral_well_1_0,
     "accuracy_distance_penalty": _probe_accuracy_falloff,
     "armour_and_shield_movement_speed_penalties": _probe_sprint_and_penalties,
     "armour_formula_and_before_resistances": _probe_armour_and_ele,
@@ -1920,6 +2057,7 @@ _MECHANIC_VERIFICATION_PROBES: dict[str, _ProbeFn] = {
     "gold_economy_respec_gamble_async_trade": _probe_gold_respec,
     "grim_feast_minion_revival_rework": _probe_grim_feast,
     "ignite_flammability_system": _probe_ignite,
+    "infernalist_1_0_overhaul": _probe_infernalist_1_0,
     "keystone_avatar_of_fire": _probe_keyword_contains(
         "AvatarOfFire", ("75%", "fire", "no non-fire"), "75% conversion + deal no Non-Fire"
     ),
@@ -1946,6 +2084,7 @@ _MECHANIC_VERIFICATION_PROBES: dict[str, _ProbeFn] = {
     "pain_attunement_and_1_0_keystones_rework": _probe_keystones_1_0,
     "passive_block_cap_50_and_active_block": _probe_passive_block,
     "poison_impale_armour_break_freeze_pin_1_0": _probe_poison_impale_armour_1_0,
+    "quality_50_cap_and_breach_craft": _probe_quality_50_and_breach_1_0,
     "quality_multiplicative_more": _probe_keyword_contains(
         "Quality", ("quality", "20"), "Item quality definition present"
     ),
@@ -1954,8 +2093,10 @@ _MECHANIC_VERIFICATION_PROBES: dict[str, _ProbeFn] = {
     "spirit_reservation_and_weapon_sets": _probe_spirit_reservation,
     "support_gems_0_3_tiered_freedom": _probe_support_gem_freedom,
     "tablets_in_map_device_and_towers": _probe_tablets,
+    "tactician_glory_and_opening_blows": _probe_tactician_glory_1_0,
     "uncut_gems_and_jewellers_sockets": _probe_jewellers_sockets,
     "vaal_temple_incursion_currencies_0_4": _probe_vaal_incursion,
+    "varashta_instruments_of_power": _probe_varashta_instruments_1_0,
     "waystone_revives_portal_scaling": _probe_waystones,
     "withered_1_0_dot_only_and_withering_disintegration": _probe_withered_1_0,
 }

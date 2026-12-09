@@ -2325,3 +2325,363 @@ def test_audit_1_0_table_a_gap_fixes_a1_a3_a5_a7_a8_a9_a10() -> None:
     assert not any(w.code == "pob2_1_0_drift_purity_support_spirit" for w in bare_purity)
 
 
+def test_lua_1_0_overlay_umbral_well_varashta_arcane_archery_and_unbound_avatar(
+    live_bridge: Pob2Bridge,
+) -> None:
+    """Live A/B LuaJIT tests for Umbral Well, Varashta/Arcane Archery & Unbound Avatar."""
+    # 1. Abyssal Lich Umbral Well: 3x Frost Mage (+10% Extra Cold/soul) + 2x Cleric (+15% ES/soul)
+    umbral_mod = (
+        "Skeletal Minions you would create instead grant you Umbral Souls "
+        "for each Minion you would have created"
+    )
+    xml_umbral = (
+        "<PathOfBuilding2>\n"
+        '  <Build level="80" targetVersion="0_1" className="Witch" '
+        'ascendClassName="Abyssal Lich" mainSocketGroup="1"/>\n'
+        '  <Tree activeSpec="1">'
+        '<Spec treeVersion="0_5" classId="6" ascendClassId="0" nodes=""/>'
+        "</Tree>\n"
+        '  <Skills activeSkillSet="1"><SkillSet id="1">\n'
+        '    <Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">'
+        '<Gem nameSpec="Arc" level="20" quality="0" enabled="true"/></Skill>\n'
+        '    <Skill enabled="true" mainActiveSkill="1">'
+        '<Gem nameSpec="Skeletal Frost Mage" level="20" quality="0" enabled="true" count="3"/>'
+        "</Skill>\n"
+        '    <Skill enabled="true" mainActiveSkill="1">'
+        '<Gem nameSpec="Skeletal Cleric" level="20" quality="0" enabled="true" count="2"/>'
+        "</Skill>\n"
+        "  </SkillSet></Skills>\n"
+        '  <Items activeItemSet="1">\n'
+        '    <Item id="1">\n'
+        "Rarity: RARE\nTest Chest\nSilk Robe\nEnergy Shield: 100\nImplicits: 0\n"
+        "+100 to maximum Energy Shield\n"
+        "    </Item>\n"
+        '    <ItemSet id="1"><Slot name="Body Armour" itemId="1"/></ItemSet>\n'
+        "  </Items>\n"
+        '  <Config activeConfigSet="1"><ConfigSet id="1">\n'
+        f'    <Input name="customMods" string="{umbral_mod}"/>\n'
+        "  </ConfigSet></Config>\n"
+        "</PathOfBuilding2>"
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "deep_umbral", "xml": xml_umbral})
+    u_off = live_bridge.call("get_build_summary", {"slot": "deep_umbral"})["stats"]
+    live_bridge.set_patch_overlay("1.0", slot="deep_umbral")
+    u_on = live_bridge.call("get_build_summary", {"slot": "deep_umbral"})["stats"]
+    live_bridge.set_patch_overlay("off", slot="deep_umbral")
+    u_off2 = live_bridge.call("get_build_summary", {"slot": "deep_umbral"})["stats"]
+
+    # 3x Frost Mage grants +30% Damage as Extra Cold (1.30x Arc DPS)
+    assert pytest.approx(u_on["TotalDPS"] / u_off["TotalDPS"], rel=1e-2) == 1.30
+    # 0.5.5 gave 3*35%=105% ES (336); 1.0 strips Frost Mage ES & gives 2*15%=30% Cleric ES (213)
+    assert u_on["EnergyShield"] < u_off["EnergyShield"]
+    assert pytest.approx(u_on["EnergyShield"] / u_off["EnergyShield"], rel=2e-2) == (1.30 / 2.05)
+    # Stale Cleric 2*30% ES Recharge is stripped in 1.0
+    assert u_on["EnergyShieldRecharge"] < u_off["EnergyShieldRecharge"] * 0.50
+    assert u_off2["TotalDPS"] == pytest.approx(u_off["TotalDPS"], rel=1e-6)
+    assert u_off2["EnergyShield"] == pytest.approx(u_off["EnergyShield"], rel=1e-6)
+
+    # 2. Varashta Instruments of Power: Focus ES (incl. Iron Rune) + global Desert Rune halved
+    xml_varashta = (
+        "<PathOfBuilding2>\n"
+        '  <Build level="80" targetVersion="0_1" className="Sorceress" '
+        'ascendClassName="Disciple of Varashta" mainSocketGroup="1"/>\n'
+        '  <Tree activeSpec="1">'
+        '<Spec treeVersion="0_5" classId="7" ascendClassId="3" nodes="35880,20701"/>'
+        "</Tree>\n"
+        '  <Skills activeSkillSet="1"><SkillSet id="1">\n'
+        '    <Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">'
+        '<Gem nameSpec="Arc" level="20" quality="0" enabled="true"/></Skill>\n'
+        "  </SkillSet></Skills>\n"
+        '  <Items activeItemSet="1">\n'
+        '    <Item id="1">\n'
+        "Rarity: RARE\nTest Focus\nTwig Focus\nSockets: S S\n"
+        "Rune: Desert Rune\nRune: Iron Rune\nImplicits: 0\n"
+        "+40 to maximum Energy Shield\n50% increased Spell Damage\n+20% to Cold Resistance\n"
+        "    </Item>\n"
+        '    <Item id="2">\n'
+        "Rarity: RARE\nTest Staff\nAshen Staff\nImplicits: 0\n"
+        "    </Item>\n"
+        '    <ItemSet id="1">\n'
+        '      <Slot name="Weapon 1" itemId="2"/>\n'
+        '      <Slot name="Weapon 2" itemId="1"/>\n'
+        "    </ItemSet>\n"
+        "  </Items>\n"
+        '  <Config activeConfigSet="1"><ConfigSet id="1"></ConfigSet></Config>\n'
+        "</PathOfBuilding2>"
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "deep_iop", "xml": xml_varashta})
+    v_off = live_bridge.call("get_build_summary", {"slot": "deep_iop"})["stats"]
+    live_bridge.set_patch_overlay("1.0", slot="deep_iop")
+    v_on = live_bridge.call("get_build_summary", {"slot": "deep_iop"})["stats"]
+    live_bridge.set_patch_overlay("off", slot="deep_iop")
+    v_off2 = live_bridge.call("get_build_summary", {"slot": "deep_iop"})["stats"]
+
+    # Focus ES (60 w/ Iron Rune) halves to 30 ON; global Desert Rune stays halved (-43, no 2x cut)
+    assert v_off["EnergyShield"] == pytest.approx(60.0, abs=0.5)
+    assert v_on["EnergyShield"] == pytest.approx(30.0, abs=0.5)
+    assert v_on["FireResist"] == pytest.approx(v_off["FireResist"], abs=0.5)
+    assert v_on["ColdResist"] == pytest.approx(v_off["ColdResist"], abs=0.5)
+    assert v_off2["EnergyShield"] == pytest.approx(60.0, abs=0.5)
+
+    # 3. Arcane Archery: Bow (Weapon 1) + Wand (Weapon 2) w/ Desert Rune & +4 Level -> all halved
+    live_bridge.set_patch_overlay("1.0")
+    wand_raw = (
+        "Rarity: RARE\n"
+        "Augment Wand\n"
+        "Attuned Wand\n"
+        "Sockets: S\n"
+        "Rune: Desert Rune\n"
+        "Implicits: 0\n"
+        "+4 to Level of all Lightning Spell Skills\n"
+        "40% increased Spell Damage\n"
+    )
+    bow_raw = "Rarity: RARE\nShort Bow\nCrude Bow\nImplicits: 0\n"
+    xml_wand_full = _minimal_pob_xml(
+        class_name="Ranger",
+        skills=[("Arc", [])],
+        items=[(1, "Weapon 1", wand_raw)],
+    )
+    xml_bow_wand_aa = _minimal_pob_xml(
+        class_name="Ranger",
+        skills=[("Arc", [])],
+        items=[(1, "Weapon 1", bow_raw), (2, "Weapon 2", wand_raw)],
+        custom_mods="Arcane Archery",
+    )
+    xml_wand_only_aa = _minimal_pob_xml(
+        class_name="Ranger",
+        skills=[("Arc", [])],
+        items=[(1, "Weapon 1", wand_raw)],
+        custom_mods="Arcane Archery",
+    )
+    live_bridge.call("load_build_xml", {"slot": "deep_w0", "xml": xml_wand_full})
+    s_w0 = live_bridge.call("get_build_summary", {"slot": "deep_w0"})["stats"]
+    live_bridge.call("load_build_xml", {"slot": "deep_w1", "xml": xml_wand_only_aa})
+    s_w1 = live_bridge.call("get_build_summary", {"slot": "deep_w1"})["stats"]
+    live_bridge.call("load_build_xml", {"slot": "deep_bw", "xml": xml_bow_wand_aa})
+    r_bw = live_bridge.call("get_build_summary", {"slot": "deep_bw"})
+    s_bw = r_bw["stats"]
+    equipped_bw = {it.get("slot"): it.get("baseName") for it in (r_bw.get("items") or [])}
+    assert equipped_bw.get("Weapon 1") == "Crude Bow"
+    assert equipped_bw.get("Weapon 2") == "Attuned Wand"
+    # +4 -> +2 level, 40% -> 20% Spell Dmg, Desert Rune halved => substantial drop vs unhalved Wand
+    assert s_w1["TotalDPS"] < s_w0["TotalDPS"] * 0.65
+    assert s_bw["TotalDPS"] == pytest.approx(s_w1["TotalDPS"], rel=1e-4)
+
+    # 4. Invoker Unbound Avatar: 50% more Elemental Damage + all damage contributes to ailments
+    xml_inv_on = _minimal_pob_xml(
+        class_name="Witch",
+        ascendancy_name="None",
+        skills=[("Arc", [])],
+        config_inputs={"Unbound": ("boolean", "true")},
+        custom_mods="Unbound Avatar",
+    )
+    xml_inv_inactive = _minimal_pob_xml(
+        class_name="Witch",
+        ascendancy_name="None",
+        skills=[("Arc", [])],
+        config_inputs={"Unbound": ("boolean", "false")},
+        custom_mods="Unbound Avatar",
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "deep_inv", "xml": xml_inv_on})
+    inv_off = live_bridge.call("get_build_summary", {"slot": "deep_inv"})["stats"]
+    live_bridge.set_patch_overlay("1.0", slot="deep_inv")
+    inv_on = live_bridge.call("get_build_summary", {"slot": "deep_inv"})["stats"]
+    live_bridge.call("load_build_xml", {"slot": "deep_inv_no", "xml": xml_inv_inactive})
+    inv_inactive = live_bridge.call("get_build_summary", {"slot": "deep_inv_no"})["stats"]
+    live_bridge.set_patch_overlay("off", slot="deep_inv")
+    inv_off2 = live_bridge.call("get_build_summary", {"slot": "deep_inv"})["stats"]
+
+    assert pytest.approx(inv_on["TotalDPS"] / inv_off["TotalDPS"], rel=1e-3) == 1.50
+    assert float(inv_off.get("IgniteDPS") or 0.0) == pytest.approx(0.0, abs=1e-6)
+    assert float(inv_on.get("IgniteDPS") or 0.0) > 0.0
+    assert inv_inactive["TotalDPS"] == pytest.approx(inv_off["TotalDPS"], rel=1e-3)
+    assert inv_off2["TotalDPS"] == pytest.approx(inv_off["TotalDPS"], rel=1e-6)
+    live_bridge.set_patch_overlay("1.0")
+
+
+def test_audit_1_0_deep_drift_and_anti_synergy_alerts() -> None:
+    """Verify all high-signal 1.0 drift & anti-synergy checks in audit.py and hc_audit.py."""
+    stats = BuildStats(
+        level=92,
+        class_name="Witch",
+        ascendancy_name="Infernalist",
+        main_skill="Rake",
+        active_skills=["Rake", "Tame Beast"],
+        keystones=["Pain Attunement"],
+        ascendancy_notables=[
+            "Beidat's Gaze",
+            "Beidat's Hand",
+            "Beidat's Will",
+            "Mind Phylacteries",
+            "Sacred Flow",
+        ],
+        total_dps=120_000.0,
+        combined_dps=120_000.0,
+        life=2500.0,
+        life_unreserved=25.0,
+        energy_shield=3000.0,
+    )
+    skills_block = {
+        "socketGroups": [
+            {
+                "enabled": True,
+                "mainActiveSkillName": "Rake",
+                "gems": [
+                    {"name": "Rake", "isSupport": False, "enabled": True},
+                    {"name": "Rakiata's Flow", "isSupport": True, "enabled": True},
+                ],
+            },
+            {
+                "enabled": True,
+                "gems": [{"name": "Tame Beast", "isSupport": False, "enabled": True}],
+            },
+        ]
+    }
+    items = [
+        {
+            "slot": "Weapon 1",
+            "name": "Fast Crossbow",
+            "baseName": "Dyad Crossbow",
+            "type": "Crossbow",
+            "raw": "28% increased Reload Speed",
+        },
+        {
+            "slot": "Belt",
+            "name": "Coward's Legacy",
+            "baseName": "Mail Belt",
+            "type": "Belt",
+            "rarity": "UNIQUE",
+            "raw": "You count as on Low Life",
+        },
+        {
+            "slot": "Body Armour",
+            "name": "Pragmatism",
+            "baseName": "Maji Platemail",
+            "type": "Body Armour",
+            "rarity": "UNIQUE",
+            "runes": ["Fox Idol"],
+            "raw": "Charms cannot be used\nRune: Fox Idol",
+        },
+        {
+            "slot": "Helmet",
+            "name": "Legacy of Elevore",
+            "baseName": "Lace Hood",
+            "type": "Helmet",
+            "raw": "Legacy of Elevore",
+        },
+        {
+            "slot": "Charm 1",
+            "name": "Staunching Charm",
+            "baseName": "Staunching Charm",
+            "type": "Charm",
+            "raw": "Used when you start Bleeding",
+        },
+        {
+            "slot": "Ring 1",
+            "name": "Wasted Breach",
+            "baseName": "Breach Ring",
+            "type": "Ring",
+            "quality": 50,
+            "raw": "+20% to Maximum Quality (fractured)",
+        },
+    ]
+
+    drifts = _detect_pob2_1_0_calc_drift(
+        stats,
+        skills_block,
+        items=items,
+        loaded_tree_version="0_5",
+        patch_overlay="1.0",
+        lang="en",
+    )
+    by_code = {w.code: w for w in drifts}
+    for expected in (
+        "pob2_1_0_drift_rakiatas_flow",
+        "pob2_1_0_drift_rake_bleed",
+        "pob2_1_0_drift_crossbow_reload_fix",
+        "pob2_1_0_drift_companion_caps",
+        "pob2_1_0_anti_synergy_cowards_pain_attunement",
+        "pob2_1_0_anti_synergy_pragmatism_charms",
+        "pob2_1_0_anti_synergy_breach_ring_essence",
+        "pob2_1_0_drift_fox_idol_body",
+        "pob2_1_0_anti_synergy_triple_beidat_99",
+    ):
+        assert expected in by_code, f"Missing expected audit alert: {expected}"
+
+    assert "Rake" in by_code["pob2_1_0_drift_rakiatas_flow"].reason
+    assert by_code["pob2_1_0_drift_rake_bleed"].severity == "high"
+    assert by_code["pob2_1_0_anti_synergy_cowards_pain_attunement"].severity == "high"
+    assert by_code["pob2_1_0_anti_synergy_pragmatism_charms"].severity == "high"
+    assert "Legacy of Elevore" in by_code["pob2_1_0_anti_synergy_pragmatism_charms"].reason
+    assert "Mind Phylacteries" in by_code["pob2_1_0_anti_synergy_pragmatism_charms"].reason
+    assert "Sacred Flow" in by_code["pob2_1_0_anti_synergy_pragmatism_charms"].reason
+    assert by_code["pob2_1_0_anti_synergy_breach_ring_essence"].severity == "medium"
+    assert by_code["pob2_1_0_anti_synergy_triple_beidat_99"].severity == "high"
+
+    # HC Audit also raises critical risks for Coward's+Pain Attunement and 3x Beidat 99%
+    hc_risks, _, _ = _evaluate_hc_rip_risks(
+        stats, items=items, loaded_tree_version="0_5", lang="en"
+    )
+    hc_ids = {r.risk_id: r for r in hc_risks}
+    assert "cowards_legacy_pain_attunement_crit_rip" in hc_ids
+    assert hc_ids["cowards_legacy_pain_attunement_crit_rip"].severity == "critical"
+    assert "infernalist_triple_beidat_99_lethal" in hc_ids
+    assert hc_ids["infernalist_triple_beidat_99_lethal"].severity == "critical"
+
+    # Negative / zero-false-positive checks:
+    # - Crit immunity (The Brass Dome) suppresses Coward's+Pain Attunement rip alert
+    # - Shaman Wisdom of the Maji suppresses non-Shaman Fox Idol Body Armour alert
+    # - 2x Beidat (66% Auto-Low-Life) does NOT fire triple-Beidat lethal alert
+    # - Non-Breach Ring with +20% to Maximum Quality does NOT fire Breach Ring trap
+    # - Loyal Hellhound does NOT fire Companion caps alert; Armour Breaker does NOT fire Rake alert
+    safe_stats = BuildStats(
+        level=90,
+        ascendancy_name="Shaman",
+        main_skill="Armour Breaker",
+        active_skills=["Armour Breaker", "Loyal Hellhound"],
+        keystones=["Pain Attunement"],
+        ascendancy_notables=["Wisdom of the Maji", "Beidat's Gaze", "Beidat's Hand"],
+    )
+    safe_items = [
+        {
+            "slot": "Body Armour",
+            "name": "The Brass Dome",
+            "baseName": "Champion Cuirass",
+            "type": "Body Armour",
+            "runes": ["Fox Idol"],
+            "raw": "Take no Extra Damage from Critical Hits\nRune: Fox Idol",
+        },
+        {
+            "slot": "Belt",
+            "name": "Coward's Legacy",
+            "baseName": "Mail Belt",
+            "type": "Belt",
+            "raw": "You count as on Low Life",
+        },
+        {
+            "slot": "Ring 1",
+            "name": "Good Ruby Ring",
+            "baseName": "Ruby Ring",
+            "type": "Ring",
+            "raw": "+20% to Maximum Quality (fractured)",
+        },
+    ]
+    safe_drifts = _detect_pob2_1_0_calc_drift(
+        safe_stats, None, items=safe_items, loaded_tree_version="0_5", lang="en"
+    )
+    safe_codes = {w.code for w in safe_drifts}
+    for banned in (
+        "pob2_1_0_anti_synergy_cowards_pain_attunement",
+        "pob2_1_0_drift_fox_idol_body",
+        "pob2_1_0_anti_synergy_triple_beidat_99",
+        "pob2_1_0_anti_synergy_breach_ring_essence",
+        "pob2_1_0_drift_companion_caps",
+        "pob2_1_0_drift_rake_bleed",
+    ):
+        assert banned not in safe_codes, f"Unexpected false-positive alert: {banned}"
+
+
+
