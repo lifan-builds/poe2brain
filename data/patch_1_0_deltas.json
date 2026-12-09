@@ -346,7 +346,7 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Shadow (Dex/Int) Ascendancy introduced in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New Shadow (Dex/Int) Ascendancy in 1.0.0: Lethal Venom (30% faster Poison, 20% expiry -> fixed 20s Necrotic Poison), Prospero's Blade (2 boss-dropped Coins), First Blood (Bloodstalker), Veil of Night/Elusive Shade (Deflect all hits in Stealth), Dark Fortune, Marked for Death.",
       "details": [
         "New Shadow Ascendancy: The Assassin (introduced alongside 20+ Daggers, 20+ Traps, and 29 Shadow skills)."
       ],
@@ -364,7 +364,7 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Shadow (Dex/Int) Ascendancy introduced in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New Shadow (Dex/Int) Ascendancy in 1.0.0: Expert Planning (+30% CDR, +1 Cooldown Use on non-instant skills), Stolen Sight, Perfect Crime (Scapegoat 20% hit dmg to Shade), Heist Target branches (Maligaro/Labyrinth/Cadigan Runic Ward), and Grand Heist (Izaro's Prototype multi-detonate hazard totem).",
       "details": [
         "New Shadow Ascendancy: The Infiltrator (introduced alongside 20+ Daggers, 20+ Traps, and 29 Shadow skills)."
       ],
@@ -382,7 +382,7 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Duelist (Str/Dex) Ascendancy introduced in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New Duelist (Str/Dex) Ascendancy in 1.0.0: Esteemed Mentor (equippable melee Squire Companion), Bannerlord (5 Empire Standards), Glorious Entrance (Liberator's Chariot), Honourbound (Valour), Oathsworn (20s Shrine), Righteous Bastion (25% Blocked dmg as Guard), Lead the Crusade.",
       "details": [
         "New Duelist Ascendancy: The Knight (introduced alongside 20+ One Hand Swords, 20+ Two Hand Swords, and 23 Duelist skills)."
       ],
@@ -11595,7 +11595,8 @@
       "summary": "Now grants +500-1000 Accuracy rating and +500-1000 Evasion Rating (both previously 300-600). Existing items can be upgraded with a Divine Orb. No longer grants the Future-Past Skill, and now has Inevitable Attack Critical Hits.",
       "details": [
         "Now grants +500-1000 Accuracy rating and +500-1000 Evasion Rating (both previously 300-600). Existing items can be upgraded with a Divine Orb.",
-        "No longer grants the Future-Past Skill, and now has Inevitable Attack Critical Hits. Existing Items will not have these changes."
+        "No longer grants the Future-Past Skill, and now has Inevitable Attack Critical Hits. Existing Items will not have these changes.",
+        "Note: Inevitable Critical Hits re-rolls missed crits with 30% less Critical Damage Bonus per re-roll (0.7^N) — low base-crit weapons without crit chance lose crit damage bonus."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Unique Items"
