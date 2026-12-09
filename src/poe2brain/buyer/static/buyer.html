@@ -257,7 +257,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
     <div id="routeBody"><div class="empty">載入中…</div></div>
   </section>
   <section class="wide" id="guide">
-    <h2><span>流派導引 <span class="muted" style="font-size:12px" id="guideWho"></span></span>
+    <h2><span>流派導引 <span class="muted" style="font-size:12px" id="guideWho"></span> <a id="guideSrcLink" class="sm" target="_blank" rel="noopener" hidden style="font-size:12px;margin-left:6px;color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:4px;padding:1px 6px">看原始攻略說明 ↗</a></span>
       <span class="row"><span class="help" id="charRefresh"></span><button class="sm" id="btnGuideRefresh">重新計算</button><button class="sm primary" id="btnPicker">挑流派</button><button class="sm" id="btnGuideSet">貼碼/連結</button></span></h2>
     <div id="lvlBanner" hidden></div>
     <div id="guideBody"><div class="empty">還沒設定目標流派。按右上「挑流派」，從你職業的攻略清單點一下就好；<br>或按「貼碼/連結」貼上任何攻略的 PoB2 碼或連結（B站、Mobalytics、poe.ninja、pobb.in、Maxroll）。<br>設好後這裡會標出你下一個該點的天賦、該裝的寶石，還有還沒到手的裝備。<br><button class="primary" style="margin-top:8px" onclick="openPicker()">挑流派</button></div></div>
@@ -1244,6 +1244,8 @@ function renderGuide() {
   const g = GUIDE, body = $('#guideBody');
   if (!S) return; // page state not loaded yet; loadState() draws the guide afterwards
   renderCharRefresh();
+  const sl = $('#guideSrcLink'), src = g && g.has_target && /^https?:\/\//i.test(g.source || '') ? g.source : '';
+  sl.hidden = !src; if (src) { sl.href = src; sl.title = '在新分頁打開這個流派的原始攻略（作者的說明、升級順序、玩法）'; }
   if (!g || !g.has_target) { $('#guideWho').textContent = ''; return; }
   const t = g.target || {}, c = g.current || {};
   $('#guideWho').textContent = `${g.name ? g.name + '・' : ''}${t.zh_ascendancy || ZH_CLASS[t.ascendancy] || t.ascendancy || t.class_name || ''}${c.level ? `　你現在 Lv${c.level}` : ''}`;
