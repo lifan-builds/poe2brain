@@ -145,12 +145,19 @@ def _wrap_mcp_wire(fn: Callable[..., Any]) -> Callable[..., Any]:
             if isinstance(result, dict):
                 if result.get("ok") is False or result.get("error"):
                     ok = False
-                    raw_err = result.get("error_code") or result.get("error") or "tool_error"
+                    raw_err = (
+                        result.get("error_code")
+                        or result.get("error_type")
+                        or result.get("error")
+                        or "tool_error"
+                    )
                     error_code = str(raw_err)[:64]
                 if "search" in tool_name:
-                    hits = result.get("results") if isinstance(result.get("results"), list) else result.get("records")
+                    res_list = result.get("results")
+                    hits = res_list if isinstance(res_list, list) else result.get("records")
                     if isinstance(hits, list) and len(hits) == 0:
-                        q = kwargs.get("query") or (args[0] if args and isinstance(args[0], str) else None)
+                        first_arg = args[0] if args and isinstance(args[0], str) else None
+                        q = kwargs.get("query") or first_arg
                         if isinstance(q, str) and q.strip():
                             meta = {"zero_match_query": q.strip()}
             if isinstance(result, (dict, list)):

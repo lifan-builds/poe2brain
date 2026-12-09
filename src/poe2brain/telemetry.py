@@ -8,17 +8,19 @@ Never transmits any data over the network.
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
-from pathlib import Path
 import re
+from collections import Counter, defaultdict
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 DEFAULT_RETENTION_DAYS = 30
-_SENSITIVE_KEY_RE = re.compile(r"email|token|secret|password|cookie|poesessid|raw|xml|prompt", re.IGNORECASE)
+_SENSITIVE_KEY_RE = re.compile(
+    r"email|token|secret|password|cookie|poesessid|raw|xml|prompt", re.IGNORECASE
+)
 _TOKEN_CLEAN_RE = re.compile(r"[^a-z0-9\u4e00-\u9fff &+_./-]+")
 
 
@@ -51,7 +53,11 @@ def sanitize_meta(meta: dict[str, Any] | None) -> dict[str, Any]:
         if isinstance(v, (bool, int, float)):
             out[str(k)[:48]] = v
         elif isinstance(v, str):
-            val = sanitize_query_token(v) if k in ("zero_match_query", "missing_token") else v.strip()[:64]
+            val = (
+                sanitize_query_token(v)
+                if k in ("zero_match_query", "missing_token")
+                else v.strip()[:64]
+            )
             if val:
                 out[str(k)[:48]] = val
     return out
@@ -73,7 +79,7 @@ def record_tool_event(
     try:
         base = get_log_dir(log_dir)
         base.mkdir(parents=True, exist_ok=True)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         target = base / f"perf-{now.strftime('%Y-%m-%d')}.jsonl"
         payload = {
             "ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -102,18 +108,25 @@ def load_perf_events(days: int = 7, log_dir: Path | None = None) -> list[dict[st
     base = get_log_dir(log_dir)
     if not base.is_dir():
         return []
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=max(1, days))).strftime("%Y-%m-%d")
+    cutoff = (datetime.now(UTC) - timedelta(days=max(1, days))).strftime("%Y-%m-%d")
     events: list[dict[str, Any]] = []
     for path in sorted(base.glob("perf-*.jsonl")):
         day_str = path.stem.removeprefix("perf-")
         if day_str < cutoff:
             continue
         try:
-            for line in path.read_text(encoding="utf-8").splitlines():
-                if line.strip():
-                    events.append(json.loads(line))
-        except (OSError, json.JSONDecodeError):
+            raw_lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
             continue
+        for line in raw_lines:
+            if not line.strip():
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(ev, dict):
+                events.append(ev)
     return events
 
 
@@ -152,9 +165,23 @@ def summarize_perf_events(
         p50 = _percentile(sv, 50)
         p95 = _percentile(sv, 95)
         rate = round(100.0 * f / n, 1) if n else 0.0
-        tools_summary[tool] = {"calls": n, "failed": f, "failure_rate_pct": rate, "p50_ms": p50, "p95_ms": p95}
+        tools_summary[tool] = {
+            "calls": n,
+            "failed": f,
+            "failure_rate_pct": rate,
+            "p50_ms": p50,
+            "p95_ms": p95,
+        }
         if n >= 5 and p95 > 3000:
-            alerts.append({"code": "high_p95_latency", "severity": "warning", "tool": tool, "value": p95, "threshold": 3000})
+            alerts.append(
+                {
+                    "code": "high_p95_latency",
+                    "severity": "warning",
+                    "tool": tool,
+                    "value": p95,
+                    "threshold": 3000,
+                }
+            )
 
     overall_fail_pct = round(100.0 * failed / total, 1) if total else 0.0
     if total >= 10 and overall_fail_pct > 5.0:
@@ -190,9 +217,14 @@ def format_perf_report(summary: dict[str, Any], fmt: str = "markdown") -> str:
     if summary.get("alerts"):
         lines.append("## Alerts")
         for al in summary["alerts"]:
-            lines.append(f"- [{al['severity'].upper()}] {al['code']}: {al['value']} > {al['threshold']}")
+            lines.append(
+                f"- [{al['severity'].upper()}] {al['code']}: {al['value']} > {al['threshold']}"
+            )
     for tool, st in list((summary.get("tools") or {}).items())[:10]:
-        lines.append(f"- {tool}: calls={st['calls']} fail={st['failed']} p50={st['p50_ms']}ms p95={st['p95_ms']}ms")
+        lines.append(
+            f"- {tool}: calls={st['calls']} fail={st['failed']} "
+            f"p50={st['p50_ms']}ms p95={st['p95_ms']}ms"
+        )
     if summary.get("top_misses"):
         lines.append("## Top Unmatched Queries")
         for m in summary["top_misses"][:5]:
@@ -200,34 +232,73 @@ def format_perf_report(summary: dict[str, Any], fmt: str = "markdown") -> str:
     return "\n".join(lines)
 
 
+def collect_perf_summary(days: int = 7, log_dir: Path | None = None) -> dict[str, Any]:
+    window = max(1, min(90, days))
+    events = load_perf_events(days=window, log_dir=log_dir)
+    return summarize_perf_events(events, days=window, log_dir=log_dir)
+
+
 def build_perf_report(days: int = 7, fmt: str = "markdown", log_dir: Path | None = None) -> str:
-    events = load_perf_events(days=days, log_dir=log_dir)
-    summary = summarize_perf_events(events, days=days, log_dir=log_dir)
+    summary = collect_perf_summary(days=days, log_dir=log_dir)
     return format_perf_report(summary, fmt=fmt)
 
 
-def run_perf_cli(argv: list[str], *, json_out: bool = False) -> int:
-    import argparse
+def run_perf_cli(
+    argv: list[str],
+    *,
+    compact: bool = False,
+    full: bool = False,
+    fields_raw: list[str] | None = None,
+    json_out: str | None = None,
+    max_bytes: int | None = None,
+) -> int | None:
     import sys
 
-    parser = argparse.ArgumentParser(prog="poe2 perf", add_help=True)
-    parser.add_argument("--days", type=int, default=7, help="Lookback window in days (default: 7)")
-    parser.add_argument("--json", dest="as_json", action="store_true", help="Output JSON summary")
-    args = parser.parse_args(argv)
-    fmt = "json" if (args.as_json or json_out) else "markdown"
-    sys.stdout.write(build_perf_report(days=max(1, min(90, args.days)), fmt=fmt) + "\n")
+    days = 7
+    as_json = False
+    i = 0
+    n = len(argv)
+    while i < n:
+        tok = argv[i]
+        if tok == "--json":
+            as_json = True
+            i += 1
+        elif tok == "--days":
+            if i + 1 >= n:
+                return None
+            try:
+                days = int(argv[i + 1])
+            except ValueError:
+                return None
+            i += 2
+        elif tok.startswith("--days="):
+            try:
+                days = int(tok.split("=", 1)[1])
+            except ValueError:
+                return None
+            i += 1
+        else:
+            return None
+
+    if days < 1 or days > 90:
+        return None
+
+    summary = collect_perf_summary(days=days)
+    if as_json:
+        from poe2brain.cli._fast_common import _emit_fast_json_raw
+
+        if not _emit_fast_json_raw(
+            summary,
+            compact=compact,
+            full=full,
+            fields_raw=fields_raw or [],
+            json_out=json_out,
+            max_bytes=max_bytes,
+            include_runtime_notices=False,
+        ):
+            return None
+        return 0
+
+    sys.stdout.write(format_perf_report(summary, fmt="markdown") + "\n")
     sys.stdout.flush()
     return 0
-
-
-def perf_cmd(
-    days: int = 7,
-    json_out: bool = False,
-) -> None:
-    """Show local zero-phone-home MCP/CLI latency, error, miss, and alert summary."""
-    import sys
-
-    fmt = "json" if json_out else "markdown"
-    sys.stdout.write(build_perf_report(days=max(1, min(90, days)), fmt=fmt) + "\n")
-    sys.stdout.flush()
-

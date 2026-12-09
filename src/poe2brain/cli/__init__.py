@@ -46,7 +46,7 @@ def _try_stdlib_fast_path(argv: list[str]) -> int | None:
     if cleaned[0] == "perf":
         from poe2brain.telemetry import run_perf_cli
 
-        return run_perf_cli(cleaned[1:], json_out=json_out)
+        return run_perf_cli(cleaned[1:], **ctrl_kw)
 
     if len(cleaned) >= 2 and cleaned[0] == "pob":
         from poe2brain.cli._fast_pob import (
@@ -709,7 +709,7 @@ def _build_typer_app() -> Any:
         ),
         (
             "perf",
-            "poe2brain.telemetry",
+            "poe2brain.cli.setup_cmds",
             "perf_cmd",
             "Show local zero-phone-home MCP/CLI latency, miss, and alert summary.",
             False,

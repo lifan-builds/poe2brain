@@ -702,3 +702,20 @@ def lang_cmd(
     else:
         action = "Saved language" if changed else "Current language"
         typer.echo(f"{action}: {current} (supported: en, zh-CN, zh-TW)")
+
+
+def perf_cmd(
+    days: Annotated[
+        int,
+        typer.Option("--days", min=1, max=90, help="Lookback window in days (1-90)."),
+    ] = 7,
+    json_output: JsonOpt = False,
+) -> None:
+    """Show local zero-phone-home MCP/CLI latency, error, miss, and alert summary."""
+    from poe2brain.telemetry import collect_perf_summary, format_perf_report
+
+    summary = collect_perf_summary(days=days)
+    if json_output:
+        _emit_json(summary)
+    else:
+        typer.echo(format_perf_report(summary, fmt="markdown"))

@@ -50,6 +50,7 @@ def test_record_summarize_and_alerts(tmp_path: Path):
 
 def test_wrap_mcp_wire_and_perf_cli(tmp_path: Path, monkeypatch, capsys):
     import json
+
     from poe2brain.cli import _try_stdlib_fast_path
     from poe2brain.mcp.common import _wrap_mcp_wire
 
@@ -69,3 +70,51 @@ def test_wrap_mcp_wire_and_perf_cli(tmp_path: Path, monkeypatch, capsys):
     assert "poe2_search_fake" in out["tools"]
     assert out["top_misses"][0]["token"] == "missing-unique-ring"
 
+
+def test_perf_cli_typer_and_json_out_and_corrupt_line(tmp_path: Path, monkeypatch, capsys):
+    import json
+
+    from typer.testing import CliRunner
+
+    from poe2brain.cli import _try_stdlib_fast_path, app
+    from poe2brain.mcp.common import _wrap_mcp_wire
+
+    monkeypatch.setenv("POE2BRAIN_LOG_DIR", str(tmp_path))
+
+    def poe2_failing_tool() -> dict:
+        return {"ok": False, "error_type": "DomainFailure", "error": "boom"}
+
+    wrapped = _wrap_mcp_wire(poe2_failing_tool)
+    assert json.loads(wrapped())["ok"] is False
+
+    # Inject a corrupted line into today's log and verify valid events still load.
+    log_file = next(tmp_path.glob("perf-*.jsonl"))
+    with log_file.open("a", encoding="utf-8") as fh:
+        fh.write("{not valid json\n")
+
+    record_tool_event(tool="poe2_ok_tool", ok=True, duration_ms=15, log_dir=tmp_path)
+
+    # Fast path with universal --json-out <file>
+    out_file = tmp_path / "perf-summary.json"
+    rc = _try_stdlib_fast_path(["perf", "--json", "--days", "14", "--json-out", str(out_file)])
+    assert rc == 0
+    capsys.readouterr()
+    written = json.loads(out_file.read_text(encoding="utf-8"))
+    assert written["window_days"] == 14
+    assert written["total_calls"] == 2
+    assert written["failed_calls"] == 1
+    assert written["top_errors"][0]["error"] == "DomainFailure"
+
+    # Typer path (--help and --json)
+    runner = CliRunner()
+    help_res = runner.invoke(app, ["perf", "--help"])
+    assert help_res.exit_code == 0
+    assert "--json" in help_res.output
+    assert "--json-out" not in help_res.output
+
+    typer_res = runner.invoke(app, ["perf", "--json", "--days", "14"])
+    assert typer_res.exit_code == 0
+    typer_out = json.loads(typer_res.output)
+    assert typer_out["window_days"] == 14
+    assert typer_out["total_calls"] == 2
+    assert typer_out["failed_calls"] == 1
