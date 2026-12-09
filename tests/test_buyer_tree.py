@@ -165,3 +165,39 @@ def test_taiwan_item_classes_find_their_slot() -> None:
         )
         s = summarize_item(parse_item(txt))
         assert s["trade_category"] == cat and "weapon" in s["slots"]
+
+
+def test_log_beats_a_build_read_at_a_lower_level(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    monkeypatch.setenv("POE2BUYER_HOME", str(tmp_path))
+    from poe2brain.buyer.server import App
+
+    xml = FIXTURE.read_text(encoding="utf-8")
+    t = guide._tree("")
+    if t is None:
+        pytest.skip("no passive tree data")
+    from poe2brain.buyer.tree_layout import layout
+
+    sids = list(layout(str(t.source_path))["string_ids"].items())
+    real = [s for s, i in sids if i in t.nodes and not t.nodes[i].is_ascendancy][:2]
+
+    async def run() -> None:
+        app = App()
+        app.guide.set_target(xml, "x")
+        app.build.info = {"mode": "import", "character_name": "NEW", "level": 2}
+
+        async def cur() -> str:
+            return xml  # a read build exists (its tree is the guide's own)
+
+        app.current_xml = cur  # type: ignore[method-assign]
+        app.char_live = {"character": "NEW", "level": 4}
+        app.passive_log.chars["NEW"] = {"nodes": real, "complete": True, "level": 4}
+        p = (await app.compute_guide())["passives"]
+        assert p["from_log"] and len(p["have_ids"]) == 2
+        app.char_live["level"] = 2  # build as new as the game: the build wins
+        assert not (await app.compute_guide())["passives"]["from_log"]
+
+    asyncio.run(run())

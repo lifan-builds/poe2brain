@@ -951,7 +951,9 @@ function renderBuild() {
   const b = S.build || {};
   if (!b.mode && !b.imported_at) { $('#buildInfo').innerHTML = ''; return; }
   const bAsc = b.ascendancy && b.ascendancy !== 'None' ? b.ascendancy : '';
-  const who = [ZH_CLASS[bAsc || b.class_name] || bAsc || b.class_name, b.level ? 'Lv' + b.level : '', b.main_skill].filter(Boolean).join(' · ');
+  // The game log knows the level right away; the read build only as of its last read.
+  const lv = S.char_live && b.character_name && S.char_live.character === b.character_name && (S.char_live.level || 0) > (b.level || 0) ? S.char_live.level : b.level;
+  const who = [b.character_name || '', ZH_CLASS[bAsc || b.class_name] || bAsc || b.class_name, lv ? 'Lv' + lv : '', b.main_skill].filter(Boolean).join(' · ');
   const filled = BUILD_SLOTS.filter(sl => S.gear[sl]);
   const prog = b.mode === 'game' ? `<span class="chip" title="${esc(BUILD_SLOTS.filter(sl => !S.gear[sl]).map(sl => S.slot_labels[sl]).join('、') || '全部到齊')}">裝備 ${filled.length}/${BUILD_SLOTS.length}</span>` : '';
   const pob = b.life ? `<span class="chip" title="PoB2 計算">生命 ${Math.round(b.life)}${b.energy_shield ? ' · 護盾 ' + Math.round(b.energy_shield) : ''}</span>` : '';
@@ -1516,7 +1518,7 @@ $('#routeSub').onchange = e => { localStorage.setItem('routeSub', e.target.check
 $('#btnRMin').onclick = () => { localStorage.setItem('routeMin', localStorage.getItem('routeMin') === '1' ? '0' : '1'); renderRoute(); };
 es.addEventListener('campaign', e => { ROUTE = JSON.parse(e.data); renderRoute(); });
 es.addEventListener('level_up', e => {
-  const d = JSON.parse(e.data); S.char_live = {character: d.character, class_en: d.class_en, level: d.level};
+  const d = JSON.parse(e.data); S.char_live = {character: d.character, class_en: d.class_en, level: d.level}; renderBuild();
   if (d.guide) GUIDE = d.guide;
   if (d.wishlist) { S.wishlist = d.wishlist; renderWishlist(); }
   renderGuide(); showLevelUp(d);
