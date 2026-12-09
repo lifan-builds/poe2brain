@@ -233,6 +233,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <span class="pill" id="travelmode">傳送：-</span>
   <span class="pill" id="rate">rate：-</span>
   <span style="flex:1"></span>
+  <button id="btnUpdTop" title="檢查有沒有新版，有就馬上更新（儀表板會自己重開約 10 秒，遊戲不用關）">檢查更新</button>
   <button id="btnPaste">貼上物品</button>
   <button id="btnSettings">設定</button>
   <button id="btnQuit" title="關掉背景的儀表板程式（之後用桌面捷徑「POE2 儀表板」再開）">關閉儀表板</button>
@@ -1197,18 +1198,21 @@ $('#btnShortcut').onclick = async () => {
   catch (e) { $('#scInfo').textContent = e.message; }
 };
 es.addEventListener('update', e => { toast(JSON.parse(e.data).message, 'ok', 30000); waitAndReload(); });
-es.addEventListener('update_available', e => { const d = JSON.parse(e.data); $('#updInfo').textContent = `有 ${d.behind} 個新版本更新`; });
-$('#btnUpdCheck').onclick = async () => {
-  const b = $('#btnUpdCheck'); b.disabled = true; $('#updInfo').textContent = '檢查中…';
+es.addEventListener('update_available', e => { const d = JSON.parse(e.data); $('#updInfo').textContent = `有 ${d.behind} 個新版本更新`; const t = $('#btnUpdTop'); t.textContent = `有更新（${d.behind}）`; t.classList.add('go'); });
+async function checkUpdate() {
+  const bs = [$('#btnUpdCheck'), $('#btnUpdTop')], say = (t, lvl) => { $('#updInfo').textContent = t; toast(t, lvl || 'ok', 5000); };
+  bs.forEach(b => b.disabled = true); $('#btnUpdTop').textContent = '檢查中…';
   try {
     const r = await api('/api/update/check', {method: 'POST', body: {}});
-    if (!r.available) { $('#updInfo').textContent = r.reason || '無法檢查'; return; }
-    if (!r.behind) { $('#updInfo').textContent = '已經是最新版'; return; }
-    $('#updInfo').textContent = `有 ${r.behind} 個更新，正在更新…`;
+    if (!r.available) { say(r.reason || '無法檢查', 'warn'); return; }
+    if (!r.behind) { say('已經是最新版'); return; }
+    say(`有 ${r.behind} 個更新，正在更新，儀表板會自己重開…`);
     await api('/api/update/apply', {method: 'POST', body: {}});
-  } catch (e) { $('#updInfo').textContent = e.message; }
-  finally { b.disabled = false; }
-};
+  } catch (e) { say(e.message, 'warn'); }
+  finally { bs.forEach(b => b.disabled = false); $('#btnUpdTop').textContent = '檢查更新'; $('#btnUpdTop').classList.remove('go'); }
+}
+$('#btnUpdCheck').onclick = checkUpdate;
+$('#btnUpdTop').onclick = checkUpdate;
 es.addEventListener('build', async e => { const d = JSON.parse(e.data); await loadState(); renderGear(); loadGuide(); toast(d.message, 'ok', 6000); });
 es.addEventListener('login', async e => { const d = JSON.parse(e.data); if (d.message) toast(d.message, 'ok'); await loadState(); });
 es.addEventListener('wish_hit', e => onHit(JSON.parse(e.data)));
