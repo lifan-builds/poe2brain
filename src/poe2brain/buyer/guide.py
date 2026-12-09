@@ -757,7 +757,7 @@ class Guide:
         out: dict[str, Any] = {
             "has_target": True,
             "name": self.data.get("name") or "",
-            "source": self.data.get("source", "")[:200],
+            "source": self.data.get("source", "")[:500],
             "target": {
                 "class_name": t["class_name"],
                 "ascendancy": t["ascendancy"],

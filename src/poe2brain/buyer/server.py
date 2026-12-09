@@ -588,7 +588,16 @@ class App:
         ch = self.passive_log.chars.get(live) if live else None
         # The game log's passives for a character whose tree wasn't read (a new one); a read
         # build stays the source for its own character (the log can't see a full reset).
-        log_passives = list(ch["nodes"]) if ch and ch.get("complete") and xml is None else None
+        # A read build lags behind once the character levels on (poe2db updates late): then
+        # the log, which follows every point, is the newer picture of the tree.
+        build_lvl = int(self.build.info.get("level") or 0)
+        stale = (
+            not other
+            and str(self.build.info.get("character_name") or "") == live
+            and lvl > build_lvl
+        )
+        use_log = ch and ch.get("complete") and (xml is None or stale)
+        log_passives = list(ch["nodes"]) if use_log else None
         plan = await asyncio.get_running_loop().run_in_executor(
             None, self.guide.plan, xml, gear, lvl, log_passives
         )

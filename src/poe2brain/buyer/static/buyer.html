@@ -234,6 +234,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <span class="pill" id="travelmode">傳送：-</span>
   <span class="pill" id="rate">rate：-</span>
   <span style="flex:1"></span>
+  <button id="btnUpdTop" title="檢查有沒有新版，有就馬上更新（儀表板會自己重開約 10 秒，遊戲不用關）">檢查更新</button>
   <button id="btnPaste">貼上物品</button>
   <button id="btnSettings">設定</button>
   <button id="btnQuit" title="關掉背景的儀表板程式（之後用桌面捷徑「POE2 儀表板」再開）">關閉儀表板</button>
@@ -268,7 +269,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
     <div id="routeBody"><div class="empty">載入中…</div></div>
   </section>
   <section class="wide" id="guide">
-    <h2><span>流派導引 <span class="muted" style="font-size:12px" id="guideWho"></span></span>
+    <h2><span>流派導引 <span class="muted" style="font-size:12px" id="guideWho"></span> <a id="guideSrcLink" class="sm" target="_blank" rel="noopener" hidden style="font-size:12px;margin-left:6px;color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:4px;padding:1px 6px">看原始攻略說明 ↗</a></span>
       <span class="row"><span class="help" id="charRefresh"></span><button class="sm" id="btnGuideRefresh">重新計算</button><button class="sm primary" id="btnPicker">挑流派</button><button class="sm" id="btnGuideSet">貼碼/連結</button></span></h2>
     <div id="lvlBanner" hidden></div>
     <div id="guideBody"><div class="empty">還沒設定目標流派。按右上「挑流派」，從你職業的攻略清單點一下就好；<br>或按「貼碼/連結」貼上任何攻略的 PoB2 碼或連結（B站、Mobalytics、poe.ninja、pobb.in、Maxroll）。<br>設好後這裡會標出你下一個該點的天賦、該裝的寶石，還有還沒到手的裝備。<br><button class="primary" style="margin-top:8px" onclick="openPicker()">挑流派</button></div></div>
@@ -962,7 +963,9 @@ function renderBuild() {
   const b = S.build || {};
   if (!b.mode && !b.imported_at) { $('#buildInfo').innerHTML = ''; return; }
   const bAsc = b.ascendancy && b.ascendancy !== 'None' ? b.ascendancy : '';
-  const who = [ZH_CLASS[bAsc || b.class_name] || bAsc || b.class_name, b.level ? 'Lv' + b.level : '', b.main_skill].filter(Boolean).join(' · ');
+  // The game log knows the level right away; the read build only as of its last read.
+  const lv = S.char_live && b.character_name && S.char_live.character === b.character_name && (S.char_live.level || 0) > (b.level || 0) ? S.char_live.level : b.level;
+  const who = [b.character_name || '', ZH_CLASS[bAsc || b.class_name] || bAsc || b.class_name, lv ? 'Lv' + lv : '', b.main_skill].filter(Boolean).join(' · ');
   const filled = BUILD_SLOTS.filter(sl => S.gear[sl]);
   const prog = b.mode === 'game' ? `<span class="chip" title="${esc(BUILD_SLOTS.filter(sl => !S.gear[sl]).map(sl => S.slot_labels[sl]).join('、') || '全部到齊')}">裝備 ${filled.length}/${BUILD_SLOTS.length}</span>` : '';
   const pob = b.life ? `<span class="chip" title="PoB2 計算">生命 ${Math.round(b.life)}${b.energy_shield ? ' · 護盾 ' + Math.round(b.energy_shield) : ''}</span>` : '';
@@ -1196,18 +1199,21 @@ $('#btnShortcut').onclick = async () => {
   catch (e) { $('#scInfo').textContent = e.message; }
 };
 es.addEventListener('update', e => { toast(JSON.parse(e.data).message, 'ok', 30000); waitAndReload(); });
-es.addEventListener('update_available', e => { const d = JSON.parse(e.data); $('#updInfo').textContent = `有 ${d.behind} 個新版本更新`; });
-$('#btnUpdCheck').onclick = async () => {
-  const b = $('#btnUpdCheck'); b.disabled = true; $('#updInfo').textContent = '檢查中…';
+es.addEventListener('update_available', e => { const d = JSON.parse(e.data); $('#updInfo').textContent = `有 ${d.behind} 個新版本更新`; const t = $('#btnUpdTop'); t.textContent = `有更新（${d.behind}）`; t.classList.add('go'); });
+async function checkUpdate() {
+  const bs = [$('#btnUpdCheck'), $('#btnUpdTop')], say = (t, lvl) => { $('#updInfo').textContent = t; toast(t, lvl || 'ok', 5000); };
+  bs.forEach(b => b.disabled = true); $('#btnUpdTop').textContent = '檢查中…';
   try {
     const r = await api('/api/update/check', {method: 'POST', body: {}});
-    if (!r.available) { $('#updInfo').textContent = r.reason || '無法檢查'; return; }
-    if (!r.behind) { $('#updInfo').textContent = '已經是最新版'; return; }
-    $('#updInfo').textContent = `有 ${r.behind} 個更新，正在更新…`;
+    if (!r.available) { say(r.reason || '無法檢查', 'warn'); return; }
+    if (!r.behind) { say('已經是最新版'); return; }
+    say(`有 ${r.behind} 個更新，正在更新，儀表板會自己重開…`);
     await api('/api/update/apply', {method: 'POST', body: {}});
-  } catch (e) { $('#updInfo').textContent = e.message; }
-  finally { b.disabled = false; }
-};
+  } catch (e) { say(e.message, 'warn'); }
+  finally { bs.forEach(b => b.disabled = false); $('#btnUpdTop').textContent = '檢查更新'; $('#btnUpdTop').classList.remove('go'); }
+}
+$('#btnUpdCheck').onclick = checkUpdate;
+$('#btnUpdTop').onclick = checkUpdate;
 es.addEventListener('build', async e => { const d = JSON.parse(e.data); await loadState(); renderGear(); loadGuide(); toast(d.message, 'ok', 6000); });
 es.addEventListener('login', async e => { const d = JSON.parse(e.data); if (d.message) toast(d.message, 'ok'); await loadState(); });
 es.addEventListener('wish_hit', e => onHit(JSON.parse(e.data)));
@@ -1255,6 +1261,8 @@ function renderGuide() {
   const g = GUIDE, body = $('#guideBody');
   if (!S) return; // page state not loaded yet; loadState() draws the guide afterwards
   renderCharRefresh();
+  const sl = $('#guideSrcLink'), src = g && g.has_target && /^https?:\/\//i.test(g.source || '') ? g.source : '';
+  sl.hidden = !src; if (src) { sl.href = src; sl.title = '在新分頁打開這個流派的原始攻略（作者的說明、升級順序、玩法）'; }
   if (!g || !g.has_target) { $('#guideWho').textContent = ''; return; }
   const t = g.target || {}, c = g.current || {};
   $('#guideWho').textContent = `${g.name ? g.name + '・' : ''}${t.zh_ascendancy || ZH_CLASS[t.ascendancy] || t.ascendancy || t.class_name || ''}${c.level ? `　你現在 Lv${c.level}` : ''}`;
@@ -1536,7 +1544,7 @@ $('#routeSub').onchange = e => { localStorage.setItem('routeSub', e.target.check
 $('#btnRMin').onclick = () => { localStorage.setItem('routeMin', localStorage.getItem('routeMin') === '1' ? '0' : '1'); renderRoute(); };
 es.addEventListener('campaign', e => { ROUTE = JSON.parse(e.data); renderRoute(); });
 es.addEventListener('level_up', e => {
-  const d = JSON.parse(e.data); S.char_live = {character: d.character, class_en: d.class_en, level: d.level};
+  const d = JSON.parse(e.data); S.char_live = {character: d.character, class_en: d.class_en, level: d.level}; renderBuild();
   if (d.guide) GUIDE = d.guide;
   if (d.wishlist) { S.wishlist = d.wishlist; renderWishlist(); }
   renderGuide(); showLevelUp(d);
