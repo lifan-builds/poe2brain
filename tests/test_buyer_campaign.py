@@ -122,3 +122,12 @@ def test_tree_proves_quest_points_and_ascendancy(tmp_path: Path) -> None:
     # another character's tree doesn't count
     assert r.set_tree({"name": "Other", "level": 50, "spent": 60, "asc": 0})
     assert r.view()["quest_points"] is None
+
+
+def test_layout_tips_cover_route_zones(tmp_path: Path) -> None:
+    r = Route(tmp_path / "c.json")
+    r.feed(_area("G1_1", 1) + _area("G1_2", 2))
+    lay = r.view()["layout"]
+    assert lay and "北" in lay["tips"][0] and lay["link"].endswith("act-1")
+    # every tip is for a zone the route knows
+    assert all(k in r.g["areas"] for k in r.layout if not k.startswith("_"))

@@ -157,6 +157,10 @@ class Route:
         except (OSError, ValueError):
             self.source = {}
         self.g = data
+        try:
+            self.layout = json.loads((DATA / "layout_tips.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.layout = {}
         self.towns: list[str] = list(data.get("towns") or [])
         self.alias: dict[str, str] = dict(data.get("areaAlias") or {})
         self.steps: list[dict[str, Any]] = []
@@ -520,6 +524,18 @@ class Route:
             return "異界地圖"
         return area
 
+    def layout_tip(self, area: str) -> dict[str, Any] | None:
+        tip = self.layout.get(area)
+        if not isinstance(tip, dict) or not tip.get("t"):
+            return None
+        m = re.match(r"G(\d)", area)
+        return {
+            "tips": list(tip["t"]),
+            "confidence": tip.get("c") or "",
+            "source": self.layout.get("_source") or "",
+            "link": (self.layout.get("_links") or {}).get(m.group(1)) if m else None,
+        }
+
     def act_name(self, act: int) -> str:
         n = (self.g.get("actNames") or {}).get(str(act)) or {}
         return n.get("zh") or n.get("en") or f"第 {act} 章"
@@ -608,6 +624,7 @@ class Route:
                 "act": act,
                 "act_name": self.act_name(act),
                 "zone": {"id": s0["area"], "name": self.area_name(s0["area"])},
+                "layout": self.layout_tip(s0["area"]),
                 "start": cur,
                 "steps": block,
                 "next": nxt,

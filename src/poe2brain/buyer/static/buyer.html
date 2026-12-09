@@ -209,6 +209,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 .rwd.done{color:var(--muted);opacity:.7}.rwd.done .st{color:var(--good)}
 .rwd.here{color:#f3d892}.rwd.here .st{color:var(--accent)}
 .rwd .an{color:var(--muted);white-space:nowrap}
+.rlay{border:1px solid #2e4a5e;background:linear-gradient(90deg,#132430,#101418);border-radius:6px;padding:6px 10px;margin:6px 0 8px;font-size:13px;color:#cfe3f0}.rlay .h{font-size:11px;color:#8cc4e8;display:flex;gap:8px;align-items:center;margin-bottom:2px}.rlay .h a{color:#8cc4e8}.rlay div.l{padding-left:2px}.rlay div.l::before{content:"🧭 "}
 .rlegend{font-size:11px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;padding-top:6px;border-top:1px solid #2a251f}.rlegend .mk{font-size:11px;font-weight:400}
 .tier2{display:inline-block;font-size:11px;font-weight:700;border-radius:4px;padding:0 5px;margin-right:6px;vertical-align:1px;white-space:nowrap}
 .tier2.must{background:#5a1f14;color:#ffb199;border:1px solid #a8452e}.tier2.rec{background:#1f3a20;color:#9fe0a2;border:1px solid #3f7a42}.tier2.skip{background:#2b261f;color:#9c9080;border:1px solid #4a4237}
@@ -1465,6 +1466,10 @@ function showLevelUp(d) {
 const MKNAME = {passive: '天賦點', spirit: '精魂', gem: '寶石', warn: '注意', perm: '永久'};
 const TIERNAME = {must: '必拿', rec: '推薦', skip: '可略'};
 function routeParts(parts) { return parts.map(x => x.k ? `<span class="mk ${x.k}">${esc(x.text)}</span>` : esc(x.text)).join(''); }
+function layoutTip(l) {
+  if (!l) return '';
+  return `<div class="rlay"><div class="h">🗺️ 這區怎麼走${l.confidence ? `<span class="lvchip" title="社群統計的準確度">可信度：${esc(l.confidence)}</span>` : ''}<span title="${esc(l.source)}" style="cursor:help">ⓘ</span>${l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">版型圖 ↗</a>` : ''}</div>${l.tips.map(t => `<div class="l">${esc(t)}</div>`).join('')}</div>`;
+}
 function renderRoute() {
   const r = ROUTE, body = $('#routeBody'), sec = $('#route');
   if (!r || !r.ok) { body.innerHTML = '<div class="empty">沒有劇情路線資料</div>'; return; }
@@ -1497,7 +1502,7 @@ function renderRoute() {
   const nx = r.next ? `<div class="rnext">下一站 ➜ <b>${esc(r.next.area)}</b>${r.next.act !== r.act ? `<span class="act lvchip">${esc(r.next.act_name)}</span>` : ''}${(r.next.marks || []).map(k => `<span class="mk ${k === 'warn' ? '' : k}" style="${k === 'warn' ? 'color:#ffb347' : ''}">${k === 'warn' ? '⚠ ' : ''}${MKNAME[k]}</span>`).join('')}</div>` : '<div class="rnext">這是路線的最後一區</div>';
   const pg = r.progress;
   const main = `<div class="rmain"><div class="zonehd"><span class="act">${esc(r.act_name)}</span><span class="zn">${esc(r.zone.name)}</span><span class="pg">本章第 ${pg.act_block}/${pg.act_blocks} 區</span>${lvl}${where}</div>
-    <div class="prog" title="整條路線 ${pg.block}/${pg.blocks}"><i style="width:${Math.round(100 * pg.block / pg.blocks)}%"></i></div>${off}${steps}${nx}
+    <div class="prog" title="整條路線 ${pg.block}/${pg.blocks}"><i style="width:${Math.round(100 * pg.block / pg.blocks)}%"></i></div>${off}${layoutTip(r.layout)}${steps}${nx}
     <div class="rlegend">圖例：<span class="tier2 must">必拿</span>永久獎勵 <span class="tier2 rec">推薦</span>物品寶石 <span class="tier2 skip">可略</span> <span class="mk passive">天賦點</span><span class="mk spirit">精魂</span><span class="mk gem">寶石</span><span style="color:#ffb347">⚠ 要特別注意</span><span title="${esc(`exile-appraiser ${r.source.ref || ''} (${(r.source.commit || '').slice(0, 7)})，MIT 授權`)}">路線：流亡鑑價繁中攻略</span></div></div>`;
   const ST = {done: '✓', here: '●', todo: '○', missed: '⚠'};
   const rw = r.rewards.length ? r.rewards.map(x => `<div class="rwd ${x.state}" data-rk="${x.key}" title="${esc(x.why)}${x.proof ? '\n' + esc(x.proof) : ''}${x.state === 'missed' ? '\n已經走過這區但還沒勾：拿了就點一下；沒拿可以回頭補' : '\n點一下標記已拿／取消'}"><span class="st">${ST[x.state]}</span><span>${x.k === 'perm' ? `<span class="tier2 must">${esc(x.why.replace(/^永久：/, ''))}</span>` : `<span class="mk ${x.k}" style="font-size:11px">${MKNAME[x.k]}</span>`} <span class="an">${esc(x.area)}</span>${x.state === 'missed' ? ' <b style="color:var(--bad);font-size:11px">可能漏拿</b>' : ''}${x.auto ? '<span class="auto">遊戲記錄</span>' : ''}<br>${esc(x.text)}</span></div>`).join('') : '<div class="help">這一章沒有永久獎勵。</div>';
