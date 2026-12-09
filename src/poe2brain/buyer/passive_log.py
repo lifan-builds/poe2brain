@@ -100,6 +100,7 @@ class PassiveLog:
                     if ch is None:
                         ch = self.chars[name] = {"nodes": [], "complete": lvl <= 2, "level": lvl}
                     ch["level"] = lvl
+                    ch["cls"] = m.group("cls").strip()
                     st["char"] = name
                     for act, sid in st.get("pending") or []:
                         changed |= _apply(ch, act, sid)

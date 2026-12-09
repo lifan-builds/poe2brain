@@ -194,11 +194,47 @@ class App:
                 _LOG.debug("guide after sweep failed", exc_info=True)
         return res
 
-    async def set_live_character(self, name: str) -> None:
+    def _build_class_is(self, cls_en: str) -> bool:
+        """Does a character of class `cls_en` (base class or ascendancy) fit the read build?
+        Unknown either way counts as yes."""
+        info = self.build.info
+        mine = {str(info.get("class_name") or ""), str(info.get("ascendancy") or "")} - {""}
+        return not mine or not cls_en or cls_en in mine
+
+    def _build_class_known(self) -> bool:
+        return bool(self.build.info.get("class_name") or self.build.info.get("ascendancy"))
+
+    def owner_of_build(self, name: str, cls_en: str) -> str:
+        """Whose is the read build, when it was saved without a name: the live character if
+        its class is the build's, else the highest character of that class in the log."""
+        if self._build_class_known() and cls_en and self._build_class_is(cls_en):
+            return name
+        return self.guess_build_character()
+
+    def guess_build_character(self) -> str:
+        """Whose build was read, for builds saved before names were kept: the highest
+        character in the game log with the build's class."""
+        from poe2brain.buyer.client_log import ZH_CLASS
+
+        best, lvl = "", -1
+        for name, ch in self.passive_log.chars.items():
+            cls = str(ch.get("cls") or "")
+            level = int(ch.get("level") or 0)
+            if cls and self._build_class_is(ZH_CLASS.get(cls, cls)) and level > lvl:
+                best, lvl = name, level
+        return best
+
+    async def set_live_character(self, name: str, cls_en: str = "") -> None:
         """The game shows `name`: its gear (each character keeps its own) and guide."""
         if not name:
             return
-        self.gear.claim(str(self.build.info.get("character_name") or name))
+        if not self.gear.owner and self.gear.slots:
+            # Gear from before characters were told apart: it's the read build's character,
+            # or this one if the class fits; otherwise park it under a placeholder.
+            owner = str(self.build.info.get("character_name") or "")
+            if not owner:
+                owner = self.owner_of_build(name, cls_en) if self.build.info.get("mode") else name
+            self.gear.claim(owner or "（之前的角色）")
         if self.gear.switch(name):
             await self.emit(
                 "gear", {"switched": name, "gear": self.gear.slots, "build": self.build.info}
@@ -514,7 +550,9 @@ class App:
         gear = self.gear.slots if (not other or self.gear.owner == live) else {}
         lvl = int(self.char_live.get("level") or 0)
         ch = self.passive_log.chars.get(live) if live else None
-        log_passives = list(ch["nodes"]) if ch and ch.get("complete") else None
+        # The game log's passives for a character whose tree wasn't read (a new one); a read
+        # build stays the source for its own character (the log can't see a full reset).
+        log_passives = list(ch["nodes"]) if ch and ch.get("complete") and xml is None else None
         plan = await asyncio.get_running_loop().run_in_executor(
             None, self.guide.plan, xml, gear, lvl, log_passives
         )
@@ -576,26 +614,32 @@ class App:
 
         loop = asyncio.get_running_loop()
         tail: LogTail | None = None
+        # The game log first: it says which passives each character took, and its classes
+        # tell whose build an older import was.
+        try:
+            for p in await loop.run_in_executor(None, all_client_logs, self.settings.client_log):
+                await loop.run_in_executor(None, self.passive_log.catch_up, p)
+        except Exception:  # noqa: BLE001
+            _LOG.exception("passive log catch-up failed")
         try:
             last = await loop.run_in_executor(None, detect, self.settings.client_log)
             if last.get("found"):
                 self.char_live = {k: last[k] for k in ("character", "class_en", "level")}
-                # Builds imported before names were recorded: the character seen at
-                # startup is the one that was read.
+                # Builds imported before names were recorded: the build's class says whose.
                 if self.build.info.get("mode") == "import" and not self.build.info.get(
                     "character_name"
                 ):
-                    self.mark_build_character(last["character"])
-                await self.set_live_character(last["character"])
+                    who = self.owner_of_build(last["character"], str(last.get("class_en") or ""))
+                    if who:
+                        self.mark_build_character(who)
+                await self.set_live_character(last["character"], str(last.get("class_en") or ""))
         except Exception:  # noqa: BLE001
             _LOG.debug("initial log read failed", exc_info=True)
-        try:
-            for p in await loop.run_in_executor(None, all_client_logs, self.settings.client_log):
-                await loop.run_in_executor(None, self.passive_log.catch_up, p)
-            if self.guide.has_target:
+        if self.guide.has_target:
+            try:
                 await self.compute_guide()
-        except Exception:  # noqa: BLE001
-            _LOG.exception("passive log catch-up failed")
+            except Exception:  # noqa: BLE001
+                _LOG.debug("guide at startup failed", exc_info=True)
 
         def on_text(text: str, pos: int) -> None:
             if tail is not None and self.passive_log.feed(str(tail.path), text, pos):
@@ -638,7 +682,7 @@ class App:
         from poe2brain.buyer.client_log import remember
 
         remember(ev)
-        await self.set_live_character(ev["character"])
+        await self.set_live_character(ev["character"], str(ev.get("class_en") or ""))
         data: dict[str, Any] = {**ev, "old_level": old}
         if self.guide.has_target:
             try:
@@ -1145,7 +1189,9 @@ async def get_guide_tree(request: web.Request) -> web.Response:
         "next": (p.get("next") or {}).get("id"),
         "estimated": p.get("estimated") or 0,
         "from_log": bool(p.get("from_log")),
-        "ascendancy": (plan.get("target") or {}).get("ascendancy") or "",
+        "ascendancy": p.get("ascendancy_name")
+        or (plan.get("target") or {}).get("ascendancy")
+        or "",
         "stage_title": ((p.get("stages") or [{}])[p.get("stage") or 0] or {}).get("title", "")
         if p.get("stages")
         else "",

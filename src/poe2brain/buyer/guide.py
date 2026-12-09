@@ -384,6 +384,16 @@ def auto_stage(specs: list[dict[str, Any]], have: set[int], tree: Any, level: in
     return int(open_[-1]["index"])
 
 
+def stage_ascendancy(tree: Any, nodes: set[int]) -> str:
+    """The ascendancy most of a node set's ascendancy nodes belong to."""
+    count: dict[str, int] = {}
+    for nid in nodes:
+        n = tree.nodes.get(nid)
+        if n is not None and n.ascendancy_name:
+            count[n.ascendancy_name] = count.get(n.ascendancy_name, 0) + 1
+    return max(count, key=lambda k: count[k]) if count else ""
+
+
 def plan_passives(
     target: dict[str, Any], current: dict[str, Any], stage: int | None, tree: Any, level: int = 0
 ) -> dict[str, Any]:
@@ -456,7 +466,9 @@ def plan_passives(
 
     # Ascendancy: from the ascendancy start node + what's taken.
     asc_view: list[dict[str, Any]] = []
-    asc = tree.get_ascendancy(target["ascendancy"]) if target["ascendancy"] else None
+    # The stage's own ascendancy: a leveling stage may use another one than the final build.
+    asc_name = stage_ascendancy(tree, want) or target["ascendancy"]
+    asc = tree.get_ascendancy(asc_name) if asc_name else None
     asc_missing = {n for n in missing if tree.nodes[n].is_ascendancy}
     if asc and asc_missing:
         a_have = {n for n in have if n in asc.nodes} | (
@@ -490,6 +502,7 @@ def plan_passives(
         "extra_count": len(extra),
         "unreachable": [_node_view(tree, n) for n in unreachable[:20]],
         # For the tree picture: what's taken, what this stage wants, the way to the next.
+        "ascendancy_name": asc_name or "",
         "have_ids": sorted(n for n in have if n in tree.nodes),
         "want_ids": sorted(n for n in want if n in tree.nodes),
         "path_ids": [p["id"] for p in goal_views[0]["path"]] if goal_views else [],

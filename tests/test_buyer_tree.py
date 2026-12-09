@@ -115,3 +115,36 @@ def test_gem_icons() -> None:
     assert icon_for("Fireball").startswith("Art/2DArt/SkillIcons/")
     v = guide._gem_view({"name": "Controlled Destruction", "support": True})
     assert v["icon"].startswith("Art/2DItems/Gems/") or v["icon"] == ""
+
+
+def test_old_build_and_gear_go_to_the_right_character(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Monk build read before names were kept, then a new Mercenary shows up: the build and
+    its gear stay with the Monk."""
+    import asyncio
+
+    monkeypatch.setenv("POE2BUYER_HOME", str(tmp_path))
+    from poe2brain.buyer.server import App
+
+    async def run() -> None:
+        app = App()
+        app.emit = lambda *a, **k: asyncio.sleep(0)  # type: ignore[method-assign]
+        app.build.info = {"mode": "import", "class_name": "Monk", "ascendancy": "Martial Artist"}
+        app.gear.slots = {"weapon": {"name": "monk staff"}}
+        app.passive_log.feed(
+            "log",
+            "\n".join(
+                [
+                    L.format(1) + ": JJCCAA（武聖）目前等級： 92",
+                    L.format(2) + ": OOPPQQ（傭兵）目前等級： 2",
+                ]
+            )
+            + "\n",
+        )
+        assert app.owner_of_build("OOPPQQ", "Mercenary") == "JJCCAA"
+        await app.set_live_character("OOPPQQ", "Mercenary")
+        assert app.gear.owner == "OOPPQQ" and app.gear.slots == {}
+        assert app.gear.others["JJCCAA"]["weapon"]["name"] == "monk staff"
+
+    asyncio.run(run())
