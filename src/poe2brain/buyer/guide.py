@@ -769,7 +769,12 @@ class Guide:
                 "ascendancy": current.get("ascendancy", ""),
                 "level": lvl,
                 "has_tree": bool(current.get("specs")),
-                "has_gems": bool(current.get("skill_sets")),
+                # A fresh character's read build can have skill sets with no gems in them.
+                "has_gems": any(
+                    grp.get("gems")
+                    for ss in current.get("skill_sets") or []
+                    for grp in ss.get("groups") or []
+                ),
             },
             "computed_at": time.time(),
         }

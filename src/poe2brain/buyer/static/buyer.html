@@ -123,6 +123,10 @@ textarea{width:100%;min-height:80px}
 .gem.have{color:var(--muted);opacity:.65}.gem.missing{color:var(--gem);border-color:#1b6a65}.gem.upgrade{color:var(--warn);border-color:#6b5a2e}
 .gem.missing.now{background:#10332f;box-shadow:0 0 0 1px var(--gem) inset;color:#7ff0e4;font-weight:600}
 .gem small{color:var(--muted);font-weight:400}
+.gem.later{opacity:.6;border-style:dashed}
+.skrow{display:flex;flex-wrap:wrap;align-items:center;gap:2px;padding:4px 0;border-top:1px solid #3a3226}.skrow:first-of-type{border-top:0}
+.skrow .plug{color:var(--muted);font-size:11px;margin:0 4px}.skrow .sockets{display:inline-flex;flex-wrap:wrap}
+.skrow>.help{flex-basis:100%}.gem small.wait{color:var(--warn)}
 .gem{cursor:pointer}.gem:hover{filter:brightness(1.25)}.gem img{width:22px;height:22px;border-radius:50%;background:#0b0a08;margin:1px 0}
 .gem.sup img{border-radius:3px;width:18px;height:18px}
 #dlgTree{max-width:none;width:calc(100vw - 40px);height:calc(100vh - 40px);padding:10px;display:none;flex-direction:column}
@@ -956,7 +960,8 @@ function renderBuild() {
   renderGear();
   const b = S.build || {};
   if (!b.mode && !b.imported_at) { $('#buildInfo').innerHTML = ''; return; }
-  const who = [ZH_CLASS[b.ascendancy || b.class_name] || b.ascendancy || b.class_name, b.level ? 'Lv' + b.level : '', b.main_skill].filter(Boolean).join(' · ');
+  const bAsc = b.ascendancy && b.ascendancy !== 'None' ? b.ascendancy : '';
+  const who = [ZH_CLASS[bAsc || b.class_name] || bAsc || b.class_name, b.level ? 'Lv' + b.level : '', b.main_skill].filter(Boolean).join(' · ');
   const filled = BUILD_SLOTS.filter(sl => S.gear[sl]);
   const prog = b.mode === 'game' ? `<span class="chip" title="${esc(BUILD_SLOTS.filter(sl => !S.gear[sl]).map(sl => S.slot_labels[sl]).join('、') || '全部到齊')}">裝備 ${filled.length}/${BUILD_SLOTS.length}</span>` : '';
   const pob = b.life ? `<span class="chip" title="PoB2 計算">生命 ${Math.round(b.life)}${b.energy_shield ? ' · 護盾 ' + Math.round(b.energy_shield) : ''}</span>` : '';
@@ -1213,16 +1218,38 @@ const nodeName = n => n ? (n.zh || n.name) : '';
 function nodeTitle(n) { return n ? [n.zh && n.zh !== n.name ? n.name : '', ...(n.stats || [])].filter(Boolean).join('\n') : ''; }
 function gemChip(g, nowSet) {
   const now = g.state === 'missing' && g.usable;
-  const lv = g.required_level ? `<small>Lv${g.required_level}</small>` : '';
+  const wait = g.state !== 'have' && !g.usable;
+  const lv = wait ? `<small class="wait">Lv${g.required_level} 才能用</small>` : (g.uncut_tier && g.state !== 'have' ? `<small>${g.uncut_tier} 階</small>` : '');
   const nm = g.zh || g.name;
-  const tip = [nm !== g.name ? g.name : '', g.uncut_tier ? `用第 ${g.uncut_tier} 階未切割${g.support ? '輔助' : '技能'}寶石切出（需人物 Lv${g.required_level}）` : '', g.state === 'have' ? '已經有了' : g.state === 'upgrade' ? '你有同系列的寶石，攻略用這個階級' : (g.usable ? '現在等級就能用' : `要等到 Lv${g.required_level}`), '點一下複製名稱，到遊戲或市集貼上搜尋'].filter(Boolean).join('\n');
+  const how = g.uncut_tier ? `取得：「未切割的${g.support ? '輔助' : '技能'}寶石」等級 ${g.uncut_tier} 以上，右鍵使用後在清單選「${nm}」` : '';
+  const tip = [nm !== g.name ? g.name : '', how, g.state === 'have' ? '已經有了' : g.state === 'upgrade' ? '你有同系列的寶石，攻略用這個階級' : (g.usable ? '現在等級就能用' : `人物要 Lv${g.required_level} 才能用`), '點一下複製名稱'].filter(Boolean).join('\n');
   const img = g.icon ? `<img src="/api/icon?p=${encodeURIComponent(g.icon)}" alt="" loading="lazy" onerror="this.remove()">` : (g.support ? '' : '◆ ');
-  return `<span class="gem ${g.state} ${now ? 'now' : ''} ${g.support ? 'sup' : ''}" data-gem="${esc(nm)}" title="${esc(tip)}">${img}${esc(nm)} ${lv}</span>`;
+  return `<span class="gem ${g.state} ${now ? 'now' : ''} ${wait ? 'later' : ''} ${g.support ? 'sup' : ''}" data-gem="${esc(nm)}" title="${esc(tip)}">${img}${esc(nm)} ${lv}</span>`;
+}
+function grpNote(grp, known) {
+  if (!grp.missing) return ' · ✓ 齊了';
+  const todo = grp.gems.filter(x => x.state !== 'have'), now = todo.filter(x => x.usable).length, wait = todo.length - now;
+  const lvls = [...new Set(todo.filter(x => !x.usable).map(x => x.required_level))].sort((a, b) => a - b);
+  const parts = [];
+  if (now) parts.push(known ? `缺 ${now}，現在就能裝` : `${now} 顆現在能用`);
+  if (wait) parts.push(`${wait} 顆要到 Lv${lvls.join('/')}`);
+  return ' · ' + parts.join('；');
 }
 async function copyGem(t) { try { await navigator.clipboard.writeText(t); toast(`已複製「${t}」，到遊戲寶石切割／商人或市集貼上搜尋`, 'ok', 3500); } catch { toast(t, 'ok'); } }
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast(`已複製「${t}」，在遊戲天賦樹按 Ctrl+F 貼上就會亮起來`, 'ok', 4000); } catch { toast(t, 'ok'); } }
 // the same gem listed in several of the guide's skill groups: show it once
 function uniqGems(list) { const seen = new Set(); return (list || []).filter(x => { const k = x.zh || x.name; if (seen.has(k)) return false; seen.add(k); return true; }); }
+// Usable gems as the game's skill panel shows them: one skill slot per row, its supports after it.
+function gemRows(gm) { return (gm.groups || []).filter(grp => grp.gems.some(x => x.state !== 'have' && x.usable)); }
+function gemRowH(grp) {
+  const act = grp.gems.find(x => !x.support), all = grp.gems.filter(x => x.support);
+  const sups = all.filter(x => x.usable || x.state === 'have'), later = all.length - sups.length;
+  const head = act ? gemChip(act) : '<span class="muted">（攻略沒放主動技能）</span>';
+  const tail = sups.length ? `<span class="plug">插</span><span class="sockets">${sups.map(x => gemChip(x)).join('')}</span>` : (all.length ? '' : '<span class="plug">不用插輔助</span>');
+  const more = later ? `<span class="plug">之後還要插 ${later} 顆</span>` : '';
+  const note = act && act.state !== 'have' && !act.usable ? `<div class="help" style="margin:2px 0 0 4px">這個技能要 Lv${act.required_level} 才能用；輔助寶石可以先拿好</div>` : '';
+  return `<div class="skrow">${head}${tail}${more}${note}</div>`;
+}
 function renderGuide() {
   const g = GUIDE, body = $('#guideBody');
   if (!S) return; // page state not loaded yet; loadState() draws the guide afterwards
@@ -1249,17 +1276,23 @@ function renderGuide() {
     const asc = (p.ascendancy || []).length ? `<h3 style="margin-top:8px">昇華（還差 ${p.asc_missing_count} 點）</h3>` + p.ascendancy.map((a, i) => `<div class="goal" title="${esc(nodeTitle(a))}"><b style="${i ? '' : 'color:var(--accent)'}">${esc(nodeName(a))}</b> <span class="muted">${a.steps != null ? a.steps + ' 點' : ''}</span></div>`).join('') : '';
     const extra = p.extra_count ? `<div class="help" style="margin-top:6px" title="${esc((p.extra || []).map(nodeName).join('、'))}">你有 ${p.extra_count} 點不在這組天賦樹裡（滑過看清單；之後可考慮洗點）</div>` : '';
     const unr = (p.unreachable || []).length ? `<div class="help">有 ${p.unreachable.length} 個目標連不到（可能是攻略的版本跟天賦樹資料不同）</div>` : '';
-    ph = `<div class="row" style="justify-content:space-between;font-size:12px"><span>已點 ${p.want_count - p.missing_count - (p.asc_missing_count || 0)} / ${p.want_count}，還差 ${p.missing_count} 點</span>${stages}</div><div class="prog"><i style="width:${pct}%"></i></div>${nextCard}${goals}${asc}${extra}${unr}`;
+    const cur = (p.stages || [])[p.stage] || {};
+    const early = cur.min_level && c.level && c.level < cur.min_level && p.stage === 0
+      ? `<div class="help" style="margin-bottom:4px">這份攻略最早的階段是「${esc(cur.title)}」（從 Lv${cur.min_level} 起），沒有更早的配置；你 Lv${c.level}，先照這個階段的方向點、能用的寶石先裝。</div>` : '';
+    ph = early + `<div class="row" style="justify-content:space-between;font-size:12px"><span>已點 ${p.want_count - p.missing_count - (p.asc_missing_count || 0)} / ${p.want_count}，還差 ${p.missing_count} 點</span>${stages}</div><div class="prog"><i style="width:${pct}%"></i></div>${nextCard}${goals}${asc}${extra}${unr}`;
   }
   // --- gems
   let gh = '';
   if (gm.error) gh = `<div class="empty">${esc(gm.error)}</div>`;
   else {
     const sets = (gm.skill_sets || []).length > 1 ? `<select id="gSkillSet">${gm.skill_sets.map(s => `<option value="${s.index}" ${s.index === gm.skill_set ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}</select>` : '';
-    const now = (gm.now || []).length ? `<div class="nextcard"><div class="lbl">現在可以裝的寶石（${uniqGems(gm.now).length}）</div><div>${uniqGems(gm.now).slice(0, 10).map(x => gemChip(x)).join('')}</div></div>` : `<div class="help" style="margin-bottom:6px">${c.has_gems ? '目前等級能用的寶石都裝了。' : '還沒有你的寶石資料：按上方「讀取台服角色」。'}</div>`;
-    const later = gm.next_level ? `<div class="help">下一個寶石在 <b>Lv${gm.next_level}</b>：${(gm.later || []).filter(x => x.required_level === gm.next_level).map(x => esc(x.zh || x.name)).join('、')}</div>` : '';
+    const known = c.has_gems;
+    const how = `<div class="help" style="margin-top:4px">怎麼拿：撿到「未切割的技能寶石」（輔助寶石是「未切割的輔助寶石」）右鍵使用，在清單裡選這個名稱；寶石旁的「N 階」是至少要幾級的未切割寶石。點寶石會複製名稱，也可以貼到市集搜尋。</div>`;
+    const rows = gemRows(gm), rowH = gemRowH;
+    const now = rows.length ? `<div class="nextcard"><div class="lbl">現在可以裝的寶石（${uniqGems(gm.now).length}）　<span class="muted">每一列是遊戲裡的一個技能欄：左邊是主動技能，右邊是插在它上面的輔助寶石</span>${known ? '' : '<span class="muted" title="新角色還讀不到身上裝了哪些寶石，所以列出攻略在這個等級用的全部；已經裝了的就不用管">　讀不到你身上的寶石，已裝的請略過</span>'}</div>${rows.map(rowH).join('')}${how}</div>` : `<div class="help" style="margin-bottom:6px">${known ? '目前等級能用的寶石都裝了。' : '還沒有你的寶石資料：按上方「讀取台服角色」。'}</div>`;
+    const later = gm.next_level ? `<div class="help">下一個能用的寶石在 <b>Lv${gm.next_level}</b>：${uniqGems((gm.later || []).filter(x => x.required_level === gm.next_level)).map(x => esc(x.zh || x.name)).join('、')}（虛線框的寶石都是等級還不夠）</div>` : '';
     const open = (gm.groups || []).filter(grp => grp.main || grp.missing), done = (gm.groups || []).filter(grp => !grp.main && !grp.missing);
-    const groups = open.map(grp => `<div class="gemgrp"><div class="gl">${grp.main ? '<b style="color:var(--accent)">主技能</b> ' : ''}${esc(grp.label || '')}${grp.missing ? ` · 缺 ${grp.missing}` : ' · ✓ 齊了'}</div>${grp.gems.map(x => gemChip(x)).join('')}</div>`).join('')
+    const groups = open.map(grp => `<div class="gemgrp"><div class="gl">${grp.main ? '<b style="color:var(--accent)">主技能</b> ' : ''}${esc(grp.label || '')}${grpNote(grp, known)}</div>${grp.gems.map(x => gemChip(x)).join('')}</div>`).join('')
       + (done.length ? `<div class="gemgrp"><div class="gl">已經齊了（${done.length} 組）：${done.map(grp => esc(grp.label || '?')).join('、')}</div></div>` : '');
     gh = `<div class="row" style="justify-content:flex-end">${sets}</div>${now}${later}${groups}`;
   }
@@ -1476,7 +1509,8 @@ function renderRoute() {
   if (g && g.has_target) {
     const p = g.passives || {}, gm = g.gems || {};
     const nn = p.next ? `<div style="font-size:12px">下一點天賦：<b style="color:#f3d892">${esc(nodeName(p.next))}</b></div>` : '';
-    const now = (gm.now || []).length ? `<div style="font-size:12px;margin-top:4px">現在能裝：${uniqGems(gm.now).slice(0, 6).map(x => gemChip(x)).join('')}</div>` : (gm.next_level ? `<div class="help">下一個寶石在 Lv${gm.next_level}</div>` : '');
+    const rws = gemRows(gm);
+    const now = rws.length ? `<div style="font-size:12px;margin-top:4px">現在能裝（一列一個技能欄）：${rws.slice(0, 4).map(gemRowH).join('')}</div>` : (gm.next_level ? `<div class="help">下一個寶石在 Lv${gm.next_level}</div>` : '');
     gmini = (nn + now) || '<div class="help">目前沒有要點的天賦或要裝的寶石。</div>';
   }
   body.innerHTML = `<div class="rcols">${main}<div class="rside">

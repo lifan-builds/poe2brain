@@ -244,7 +244,7 @@ class BuildLink:
                 "source": source.strip(),
                 "imported_at": time.time(),
                 "class_name": stats.class_name,
-                "ascendancy": stats.ascendancy_name,
+                "ascendancy": _asc(stats.ascendancy_name),
                 "level": stats.level,
                 "main_skill": stats.main_skill,
                 "life": stats.life,
@@ -278,7 +278,7 @@ class BuildLink:
             "source": source.strip(),
             "imported_at": time.time(),
             "class_name": stats.class_name,
-            "ascendancy": stats.ascendancy_name,
+            "ascendancy": _asc(stats.ascendancy_name),
             "level": stats.level,
             "main_skill": stats.main_skill,
             "life": stats.life,
@@ -297,7 +297,7 @@ class BuildLink:
         raw = svc.inspect_build().get("raw_pob_stats") or {}
         return {
             "class_name": stats.class_name,
-            "ascendancy": stats.ascendancy_name,
+            "ascendancy": _asc(stats.ascendancy_name),
             "level": stats.level,
             "main_skill": stats.main_skill,
             "life": stats.life,
@@ -430,3 +430,9 @@ class BuildLink:
             except Exception:  # noqa: BLE001
                 pass
         self._pool.shutdown(wait=False)
+
+
+def _asc(name: object) -> str:
+    """PoB2 writes the string "None" for a character without an ascendancy yet."""
+    s = str(name or "").strip()
+    return "" if s.lower() in ("none", "nil") else s
