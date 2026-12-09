@@ -160,6 +160,21 @@ def test_fast_plan_v2_and_next_avoid_typer_and_builds_models(tmp_path: Path) -> 
     assert res["heavy"] == []
 
 
+def _freeze_price_snapshot_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin PriceSnapshot.age_hours clock so parity runs never straddle a 0.1h tick."""
+    from datetime import UTC, datetime
+
+    import poe2brain.trade.price_snapshot as ps_mod
+
+    frozen_now = datetime.now(UTC)
+    orig_age_hours = ps_mod.PriceSnapshot.age_hours
+    monkeypatch.setattr(
+        ps_mod.PriceSnapshot,
+        "age_hours",
+        lambda self, now=None: orig_age_hours(self, now=now or frozen_now),
+    )
+
+
 @pytest.mark.parametrize(
     "argv",
     [
@@ -314,6 +329,7 @@ def test_fast_craft_exact_json_parity_vs_typer(
 ) -> None:
     """Every fast-path craft subcommand produces 100% identical JSON to Typer."""
     monkeypatch.setenv("POE2BRAIN_LANG", "en")
+    _freeze_price_snapshot_now(monkeypatch)
     fast_rc, fast_out, _ = _run_fast(argv, capsys)
     assert fast_rc == 0
     typer_rc, typer_out = _invoke_typer(argv)
@@ -328,6 +344,7 @@ def test_fast_craft_next_and_profit_full_exact_parity_vs_typer(
 ) -> None:
     """`craft next` (v2 & v1) and `craft profit --full` match Typer identically."""
     monkeypatch.setenv("POE2BRAIN_LANG", "en")
+    _freeze_price_snapshot_now(monkeypatch)
     ring_file = tmp_path / "half_ring.txt"
     ring_file.write_text(HALF_CRAFTED_RING, encoding="utf-8")
 

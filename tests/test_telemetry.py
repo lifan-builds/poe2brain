@@ -73,6 +73,7 @@ def test_wrap_mcp_wire_and_perf_cli(tmp_path: Path, monkeypatch, capsys):
 
 def test_perf_cli_typer_and_json_out_and_corrupt_line(tmp_path: Path, monkeypatch, capsys):
     import json
+    import re
 
     from typer.testing import CliRunner
 
@@ -107,10 +108,11 @@ def test_perf_cli_typer_and_json_out_and_corrupt_line(tmp_path: Path, monkeypatc
 
     # Typer path (--help and --json)
     runner = CliRunner()
-    help_res = runner.invoke(app, ["perf", "--help"])
+    help_res = runner.invoke(app, ["perf", "--help"], env={"NO_COLOR": "1", "TERM": "dumb"})
     assert help_res.exit_code == 0
-    assert "--json" in help_res.output
-    assert "--json-out" not in help_res.output
+    plain_help = re.sub(r"\x1b\[[0-9;]*m", "", help_res.output)
+    assert "--json" in plain_help
+    assert "--json-out" not in plain_help
 
     typer_res = runner.invoke(app, ["perf", "--json", "--days", "14"])
     assert typer_res.exit_code == 0
