@@ -51,7 +51,35 @@ def looks_like_item(text: str) -> bool:
 def parse_item(text: str) -> ParsedItem:
     if not looks_like_item(text):
         raise NotAnItem("剪貼簿內容不是 POE2 物品（請在遊戲內滑鼠指著物品再按熱鍵）")
-    return parse_clipboard_item(text)
+    item = parse_clipboard_item(text)
+    return _fix_item_class(item)
+
+
+def _fix_item_class(item: ParsedItem) -> ParsedItem:
+    """A Chinese item class the parser doesn't know (台服 says 十字弓, 單手錘...): take the
+    class from the base type instead, so the item still finds its slot and trade category."""
+    from poe2brain.trade.item_parser import ITEM_CLASS_TO_CATEGORY, get_default_bundle
+
+    cls = item.item_class or ""
+    if not cls or cls in ITEM_CLASS_TO_CATEGORY or not is_cjk(cls):
+        return item
+    try:
+        bundle = get_default_bundle()
+        for name in (item.base_type, item.name):
+            en = item_name_to_english(name) if name else None
+            if not en or is_cjk(en):
+                continue
+            for hit in bundle.find_item(en, namespace="ITEM") or bundle.find_item(en) or []:
+                cat = (hit.get("craftable") or {}).get("category")
+                if not cat and hit.get("unique"):
+                    base = bundle.find_item(hit["unique"]["base"], namespace="ITEM") or []
+                    cat = (base[0].get("craftable") or {}).get("category") if base else None
+                key = next((k for k, v in ITEM_CLASS_TO_CATEGORY.items() if v[0] == cat), None)
+                if key:
+                    return item.model_copy(update={"item_class": key})
+    except Exception:  # noqa: BLE001 - keep the item as parsed
+        return item
+    return item
 
 
 def _default_checked(item: ParsedItem, domain: ModDomain, matched: MatchedStat) -> bool:

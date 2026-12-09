@@ -148,3 +148,20 @@ def test_old_build_and_gear_go_to_the_right_character(
         assert app.gear.others["JJCCAA"]["weapon"]["name"] == "monk staff"
 
     asyncio.run(run())
+
+
+def test_taiwan_item_classes_find_their_slot() -> None:
+    """台服 copies 物品種類: 十字弓 etc.; the base type decides when the class isn't known."""
+    from poe2brain.buyer.item_view import parse_item, summarize_item
+
+    for cls, base, cat in [
+        ("十字弓", "緊繃十字弓", "weapon.crossbow"),
+        ("單手錘", "木棍", "weapon.onemace"),
+        ("沒見過的種類", "緊繃十字弓", "weapon.crossbow"),
+    ]:
+        txt = (
+            f"物品種類: {cls}\n稀有度: 稀有\n怪 魔\n{base}\n--------\n"
+            "物品等級: 80\n--------\n增加36%攻擊速度\n"
+        )
+        s = summarize_item(parse_item(txt))
+        assert s["trade_category"] == cat and "weapon" in s["slots"]
