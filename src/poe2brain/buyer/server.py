@@ -300,6 +300,7 @@ class App:
         if got.get("code"):
             res = await self.build.import_build(got["code"])
             self.apply_import(res)
+            self.mark_build_character(name)
             return {"updated": got.get("updated"), "source_url": got["url"]}
         if self.poe2db_proc is None:
             asyncio.create_task(self._poe2db_window(name))
@@ -403,15 +404,34 @@ class App:
                 _LOG.debug("export xml failed", exc_info=True)
         return None
 
+    def mark_build_character(self, name: str) -> None:
+        """Remember whose build was imported (poe2db), to notice a different character."""
+        self.build.info["character"] = name
+        self.build._store.write(self.build.info)
+
+    def other_character(self) -> str:
+        """The imported build's character if the game now shows a different one."""
+        mine = str(self.build.info.get("character") or "")
+        live = str(self.char_live.get("character") or "")
+        return mine if mine and live and mine != live else ""
+
     async def compute_guide(self) -> dict[str, Any]:
         if not self.guide.has_target:
             self.guide_plan = {"has_target": False}
             return self.guide_plan
-        xml = await self.current_xml()
+        other = self.other_character()
+        # Playing another character than the imported build: don't compare the guide with
+        # that build's tree/gems/gear; treat the new character as fresh until it's read.
+        xml = None if other else await self.current_xml()
+        gear = {} if other else self.gear.slots
         lvl = int(self.char_live.get("level") or 0)
         plan = await asyncio.get_running_loop().run_in_executor(
-            None, self.guide.plan, xml, self.gear.slots, lvl
+            None, self.guide.plan, xml, gear, lvl
         )
+        if other:
+            plan["other_build"] = {"imported": other, "playing": self.char_live.get("character")}
+            self.guide_plan = plan
+            return plan
         cur = plan.get("current") or {}
         if not cur.get("class_name"):  # poe2db codes leave the class out
             cur["class_name"] = self.build.info.get("class_name") or ""
@@ -469,6 +489,10 @@ class App:
             last = await loop.run_in_executor(None, detect, self.settings.client_log)
             if last.get("found"):
                 self.char_live = {k: last[k] for k in ("character", "class_en", "level")}
+                # Builds imported before names were recorded: the character seen at
+                # startup is the one that was read.
+                if self.build.info.get("mode") == "import" and not self.build.info.get("character"):
+                    self.mark_build_character(last["character"])
         except Exception:  # noqa: BLE001
             _LOG.debug("initial log read failed", exc_info=True)
         last_look = 0.0
@@ -545,6 +569,7 @@ class App:
                 return
             res = await self.build.import_build(got["code"])
             self.apply_import(res)
+            self.mark_build_character(name)
             self.char_refresh = {
                 "state": "ok",
                 "name": name,

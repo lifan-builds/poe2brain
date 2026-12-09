@@ -1172,7 +1172,8 @@ function renderGuide() {
         ${x.state !== 'have' ? `<button class="sm" data-gwant="${x.slot}" ${wanted.has(x.slot) ? 'disabled' : ''} title="加入想買清單，有人上架就通知">${wanted.has(x.slot) ? '通知中' : '通知我'}</button>` : ''}</span></div>`;
   }).join('');
   const gearHead = need.length ? `<button class="sm go" id="btnWantAll" title="把這個階段缺的裝備全部加入想買清單（稀有裝：同部位、攻略詞綴至少六成、數值八成以上、需求等級不超過你的等級+2）；換階段後再按，會把舊階段的換成新的">缺的 ${need.length} 件全部通知我</button>` : '';
-  body.innerHTML = `<div class="gcols">
+  const ob = g.other_build ? `<div class="pkwarn">你現在玩的是 <b>${esc(g.other_build.playing)}</b>，不是之前讀取的 ${esc(g.other_build.imported)}：天賦、寶石先當新角色從頭提示，裝備欄不比較舊角色的裝備。等 poe2db 有這個角色後（升級時會自動試著讀），就會照它的實際天賦提示。</div>` : '';
+  body.innerHTML = ob + `<div class="gcols">
     <div class="col"><h3>天賦</h3>${ph}</div>
     <div class="col"><h3>寶石</h3>${gh}</div>
     <div class="col"><h3><span>裝備${g.gear_stage ? ` <small class="muted" title="裝備跟著天賦階段切換">（${esc(g.gear_stage)}）</small>` : ''}</span> ${gearHead}</h3>${gearH || '<div class="empty">攻略沒有裝備資料</div>'}</div></div>`;
