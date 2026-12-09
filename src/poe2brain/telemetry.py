@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 """Zero-phone-home local performance & miss telemetry for poe2brain CLI/MCP.
 
 Writes privacy-safe JSONL records to ``~/.poe2brain/logs/perf-YYYY-MM-DD.jsonl``

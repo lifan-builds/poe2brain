@@ -148,7 +148,13 @@ def scan_cross_denomination_spreads(
 
     # Map poe.ninja maxVolumeRate for exact quote-leg inspection
     ninja_line_by_id: dict[str, Mapping[str, Any]] = {}
-    for ext in POENINJA_EXCHANGE_TYPES:
+    raw_exchange_types = getattr(economy, "ninja_exchange_types", None)
+    exchange_types = (
+        raw_exchange_types
+        if isinstance(raw_exchange_types, Sequence) and not isinstance(raw_exchange_types, str)
+        else POENINJA_EXCHANGE_TYPES
+    )
+    for ext in exchange_types:
         try:
             ov = economy.get_exchange_overview(ext, league=league, force_refresh=False)
             for line in ov.get("lines") or []:

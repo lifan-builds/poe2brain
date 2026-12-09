@@ -278,21 +278,23 @@ def _equipped_slot_spirit(
         if str(equipped.get(k) or "").strip()
     }
     slot_tag = f"({slot_name})"
-    try:
-        cb = service.explain_calc("Spirit", slot=build_slot)
-        total = 0.0
-        for mod in cb.modifiers:
-            if mod.stat_name != "Spirit" or mod.mod_type != "BASE":
-                continue
-            if not isinstance(mod.value, (int, float)):
-                continue
-            label = mod.source_label.strip()
-            if slot_tag in label or label in item_names:
-                total += float(mod.value)
-        if total > 0:
-            return int(round(total))
-    except (OSError, RuntimeError, ValueError):
-        pass
+    explain_calc = getattr(service, "explain_calc", None)
+    if callable(explain_calc):
+        try:
+            cb = explain_calc("Spirit", slot=build_slot)
+            total = 0.0
+            for mod in cb.modifiers:
+                if mod.stat_name != "Spirit" or mod.mod_type != "BASE":
+                    continue
+                if not isinstance(mod.value, (int, float)):
+                    continue
+                label = mod.source_label.strip()
+                if slot_tag in label or label in item_names:
+                    total += float(mod.value)
+            if total > 0:
+                return int(round(total))
+        except (OSError, RuntimeError, ValueError):
+            pass
 
     raw_text = str(equipped.get("raw") or "")
     if not raw_text:
