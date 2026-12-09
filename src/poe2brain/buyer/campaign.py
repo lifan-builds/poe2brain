@@ -1,0 +1,424 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Campaign route: which zone the player is in and what to do there.
+
+The route itself (steps per zone, warnings, passive/spirit/gem marks) is exile-appraiser's
+PoE2 ``guide.json`` (MIT, see ``data/campaign/README.md``); this module only follows the
+game log and keeps the position.
+
+Client.txt writes ``Generating level 12 area "G1_4" with seed ...`` on every zone change.
+The id doesn't depend on the client language, so the Taiwan client needs no name mapping.
+
+Position rules (same idea as exile-appraiser's chapter helper):
+- entering a zone looks for that zone near the current position (80 steps ahead, 40 back);
+  found -> move there; a town -> keep the position; anything else -> "off route".
+- entering the first zone (G1_1) not coming from its neighbours = a new character -> start over.
+- right after a login the first zone may be anywhere (another character): search the whole
+  route, and a town puts you at the start of its act when you were in another act.
+- progress is kept per character (by the name in level-up lines).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+from pathlib import Path
+from typing import Any
+
+from poe2brain.buyer.client_log import _LEVEL
+
+_LOG = logging.getLogger(__name__)
+
+DATA = Path(__file__).with_name("data") / "campaign"
+_AREA = re.compile(r'Generating level (?P<alvl>\d+) area "(?P<area>[^"]+)"')
+_LOGIN = re.compile(r"Connected to login\.")
+_EVENTS = re.compile(f"(?:{_AREA.pattern})|(?:{_LEVEL.pattern})|(?:{_LOGIN.pattern})")
+LOCATE_FORWARD = 80
+LOCATE_BACKWARD = 40
+# Zones next to the first zone: coming back from these is not a new character.
+_START_NEIGHBOURS = {"G1_2", "G1_town"}
+
+
+def _town_act(area: str, towns: list[str]) -> int | None:
+    if area not in towns:
+        return None
+    m = re.match(r"G(\d+)_", area)
+    if m:
+        return int(m.group(1))
+    m = re.match(r"P(\d+)_", area)  # interludes are acts 5-7 in the route
+    return 4 + int(m.group(1)) if m else None
+
+
+def is_endgame(area: str) -> bool:
+    return area.startswith("Map") and "Hideout" not in area
+
+
+def is_hideout(area: str) -> bool:
+    return "Hideout" in area
+
+
+class Route:
+    def __init__(self, path: Path | None = None, data: dict[str, Any] | None = None) -> None:
+        if data is None:
+            data = json.loads((DATA / "guide.json").read_text(encoding="utf-8"))
+        try:
+            self.source = json.loads((DATA / "SOURCE.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.source = {}
+        self.g = data
+        self.towns: list[str] = list(data.get("towns") or [])
+        self.alias: dict[str, str] = dict(data.get("areaAlias") or {})
+        self.steps: list[dict[str, Any]] = []
+        for a in data["acts"]:
+            for i, s in enumerate(a["steps"]):
+                self.steps.append({**s, "act": a["act"], "i": i})
+        self.start_area: str = data.get("startArea") or "G1_1"
+        if path is None:
+            from poe2brain.buyer.settings import app_dir
+
+            path = app_dir() / "campaign.json"
+        self.path = path
+        self._lock = threading.Lock()
+        try:
+            st = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            st = {}
+        self.ptr: int = int(st.get("ptr") or 0)
+        self.char: str | None = st.get("char")
+        self.char_level: int = int(st.get("char_level") or 0)
+        self.area: str | None = st.get("area")
+        self.area_level: int = int(st.get("area_level") or 0)
+        self.prev_area: str | None = st.get("prev_area")
+        self.off_route: str | None = st.get("off_route")
+        self.chars: dict[str, dict[str, Any]] = dict(st.get("chars") or {})
+        self.files: dict[str, int] = dict(st.get("files") or {})
+        self.after_login: bool = bool(st.get("after_login"))
+        self.ptr = self.block_start(self.ptr)
+
+    # --- persistence ---------------------------------------------------------------
+    def save(self) -> None:
+        st = {
+            "ptr": self.ptr,
+            "char": self.char,
+            "char_level": self.char_level,
+            "area": self.area,
+            "area_level": self.area_level,
+            "prev_area": self.prev_area,
+            "off_route": self.off_route,
+            "chars": self.chars,
+            "files": self.files,
+            "after_login": self.after_login,
+        }
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            _LOG.debug("campaign save failed", exc_info=True)
+
+    # --- blocks (consecutive steps in one zone of one act) ------------------------
+    def block_start(self, i: int) -> int:
+        n = len(self.steps)
+        if n == 0:
+            return 0
+        i = max(0, min(i, n - 1))
+        s = self.steps[i]
+        while i > 0 and (self.steps[i - 1]["area"], self.steps[i - 1]["act"]) == (
+            s["area"],
+            s["act"],
+        ):
+            i -= 1
+        return i
+
+    def block_end(self, start: int) -> int:
+        s = self.steps[start]
+        i = start
+        while (
+            i + 1 < len(self.steps)
+            and self.steps[i + 1]["area"] == s["area"]
+            and self.steps[i + 1]["act"] == s["act"]
+        ):
+            i += 1
+        return i
+
+    def blocks(self) -> list[dict[str, Any]]:
+        out = []
+        i = 0
+        while i < len(self.steps):
+            e = self.block_end(i)
+            s = self.steps[i]
+            out.append({"start": i, "act": s["act"], "area": s["area"], "n": e - i + 1})
+            i = e + 1
+        return out
+
+    def locate(self, area: str, *, everywhere: bool = False) -> int | None:
+        if not self.steps:
+            return None
+        cur = self.block_start(self.ptr)
+        if self.steps[cur]["area"] == area:
+            return cur
+        end = self.block_end(cur)
+        for i in range(end + 1, min(len(self.steps), end + 1 + LOCATE_FORWARD)):
+            if self.steps[i]["area"] == area:
+                return self.block_start(i)
+        for i in range(cur - 1, max(-1, cur - 1 - LOCATE_BACKWARD), -1):
+            if self.steps[i]["area"] == area:
+                return self.block_start(i)
+        if everywhere:
+            for i, s in enumerate(self.steps):
+                if s["area"] == area:
+                    return self.block_start(i)
+        return None
+
+    # --- events ------------------------------------------------------------------
+    def _remember_char(self) -> None:
+        if self.char:
+            self.chars[self.char] = {"ptr": self.ptr, "level": self.char_level}
+
+    def on_login(self) -> None:
+        self._remember_char()
+        self.after_login = True
+        self.prev_area = None
+
+    def on_level(self, name: str, level: int) -> None:
+        if self.char is None:
+            self.char = name  # the new character got its name
+        elif self.char != name:
+            # Playing another character: put this one's progress away, take the other's.
+            self._remember_char()
+            self.char = name
+            got = self.chars.get(name)
+            if got:
+                self.ptr = self.block_start(int(got.get("ptr") or 0))
+                if self.area:
+                    at = self.locate(self.route_area(self.area))
+                    self.off_route = None if at is not None or self._quiet(self.area) else self.area
+                    if at is not None:
+                        self.ptr = at
+        self.char_level = level
+        self._remember_char()
+
+    def route_area(self, area: str) -> str:
+        return self.alias.get(area, area)
+
+    def _quiet(self, area: str) -> bool:
+        """Places that are never "off route": towns, hideouts."""
+        return area in self.towns or is_hideout(area)
+
+    def on_area(self, raw: str, level: int) -> None:
+        area = self.route_area(raw)
+        prev, login = self.prev_area, self.after_login
+        self.prev_area = area
+        self.after_login = False
+        self.area, self.area_level = area, level
+        if area == self.start_area and prev not in _START_NEIGHBOURS:
+            self._remember_char()
+            self.ptr, self.off_route, self.char, self.char_level = 0, None, None, 1
+            _LOG.info("campaign: new character, route from the start")
+            return
+        at = self.locate(area, everywhere=login)
+        if at is not None:
+            self.ptr, self.off_route = at, None
+            return
+        act = _town_act(area, self.towns)
+        if act is not None:
+            self.off_route = None
+            if login and self.steps[self.ptr]["act"] != act:
+                first = next((i for i, s in enumerate(self.steps) if s["act"] == act), None)
+                if first is not None:
+                    self.ptr = first
+            return
+        self.off_route = None if is_hideout(area) else area
+
+    def feed(self, text: str) -> bool:
+        """Lines from Client.txt in order. True when something changed."""
+        hit = False
+        with self._lock:
+            for m in _EVENTS.finditer(text):
+                if m.group("area"):
+                    self.on_area(m.group("area"), int(m.group("alvl")))
+                elif m.group("name"):
+                    self.on_level(m.group("name").strip(), int(m.group("lvl")))
+                else:
+                    self.on_login()
+                hit = True
+            if hit:
+                self._remember_char()
+        return hit
+
+    def catch_up(self, log: Path, chunk: int = 8_000_000) -> bool:
+        """Read what was written since last time (first time: the last few MB)."""
+        try:
+            size = log.stat().st_size
+        except OSError:
+            return False
+        pos = self.files.get(str(log))
+        mid_line = False
+        if pos is None or pos > size or size - pos > chunk:
+            pos = max(0, size - chunk)
+            mid_line = pos > 0
+        if pos >= size:
+            return False
+        with log.open("rb") as f:
+            f.seek(pos)
+            data = f.read(size - pos)
+        if mid_line:
+            cut = data.find(b"\n")
+            pos, data = (pos + cut + 1, data[cut + 1 :]) if cut >= 0 else (size, b"")
+        cut = data.rfind(b"\n")  # an unfinished last line waits for the next read
+        data = data[: cut + 1] if cut >= 0 else b""
+        hit = self.feed(data.decode("utf-8", errors="replace"))
+        self.files[str(log)] = pos + len(data)
+        return hit
+
+    def feed_at(self, log: Path, text: str, end: int) -> bool:
+        """New lines from the tail (ending at byte ``end``); skips what was read already."""
+        done = self.files.get(str(log), 0)
+        if end <= done:
+            return False
+        b = text.encode("utf-8")
+        start = end - len(b)
+        if start < done:
+            text = b[done - start :].decode("utf-8", errors="replace")
+        hit = self.feed(text)
+        self.files[str(log)] = end
+        return hit
+
+    # --- moving by hand ----------------------------------------------------------
+    def go(self, where: str | int) -> None:
+        with self._lock:
+            cur = self.block_start(self.ptr)
+            if where == "next":
+                e = self.block_end(cur)
+                self.ptr = e + 1 if e + 1 < len(self.steps) else cur
+            elif where == "prev":
+                self.ptr = self.block_start(cur - 1) if cur > 0 else 0
+            elif where == "restart":
+                self.ptr = 0
+            else:
+                self.ptr = self.block_start(int(where))
+            self.off_route = None
+            self._remember_char()
+
+    # --- what the page shows -----------------------------------------------------
+    def area_name(self, area: str) -> str:
+        a = self.g["areas"].get(area) or self.g["areas"].get(self.route_area(area))
+        if a:
+            return a.get("zh") or a.get("en") or area
+        if is_hideout(area):
+            return "藏身處"
+        if is_endgame(area):
+            return "異界地圖"
+        return area
+
+    def act_name(self, act: int) -> str:
+        n = (self.g.get("actNames") or {}).get(str(act)) or {}
+        return n.get("zh") or n.get("en") or f"第 {act} 章"
+
+    @staticmethod
+    def parts(step: dict[str, Any]) -> list[dict[str, str]]:
+        out: list[dict[str, str]] = []
+        for piece in re.split(r"(\{\d+\})", step["t"]):
+            m = re.fullmatch(r"\{(\d+)\}", piece)
+            if m:
+                p = step["p"][int(m.group(1))] if int(m.group(1)) < len(step["p"]) else None
+                if p:
+                    out.append({"text": p.get("zh") or p.get("en") or "", "k": p["k"]})
+            elif piece:
+                out.append({"text": piece})
+        return out
+
+    def view(self) -> dict[str, Any]:
+        with self._lock:
+            if not self.steps:
+                return {"ok": False}
+            cur = self.block_start(self.ptr)
+            end = self.block_end(cur)
+            s0 = self.steps[cur]
+            act = s0["act"]
+            block = [
+                {
+                    "parts": self.parts(s),
+                    "warn": bool(s.get("warn")),
+                    "sub": [x.get("zh") or x.get("en") or "" for x in s.get("sub") or []],
+                }
+                for s in self.steps[cur : end + 1]
+            ]
+            nxt = None
+            for j in range(end + 1, len(self.steps)):
+                if self.steps[j]["area"] != s0["area"]:
+                    nxt = {
+                        "area": self.area_name(self.steps[j]["area"]),
+                        "act": self.steps[j]["act"],
+                        "act_name": self.act_name(self.steps[j]["act"]),
+                        "marks": sorted(
+                            {p["k"] for p in self.steps[j]["p"]}
+                            | ({"warn"} if self.steps[j].get("warn") else set())
+                        ),
+                    }
+                    break
+            # Rewards of this act that the route marks: passed (before this zone) or ahead.
+            rewards = []
+            for j, s in enumerate(self.steps):
+                if s["act"] != act or s.get("warn"):
+                    continue
+                kinds = [p["k"] for p in s["p"] if p["k"] in ("passive", "spirit")]
+                if not kinds:
+                    continue
+                rewards.append(
+                    {
+                        "k": kinds[0],
+                        "area": self.area_name(s["area"]),
+                        "text": "".join(x["text"] for x in self.parts(s)),
+                        "state": "done" if j < cur else ("here" if j <= end else "todo"),
+                    }
+                )
+            blocks = self.blocks()
+            bi = next((k for k, b in enumerate(blocks) if b["start"] == cur), 0)
+            in_act = [b for b in blocks if b["act"] == act]
+            act_bi = next((k for k, b in enumerate(in_act) if b["start"] == cur), 0)
+            here = self.area
+            area_info = None
+            if here:
+                area_info = {
+                    "id": here,
+                    "name": self.area_name(here),
+                    "level": self.area_level,
+                    "town": here in self.towns,
+                    "hideout": is_hideout(here),
+                    "on_block": here == s0["area"],
+                }
+            return {
+                "ok": True,
+                "act": act,
+                "act_name": self.act_name(act),
+                "zone": {"id": s0["area"], "name": self.area_name(s0["area"])},
+                "start": cur,
+                "steps": block,
+                "next": nxt,
+                "here": area_info,
+                "off_route": self.area_name(self.off_route) if self.off_route else None,
+                "endgame": bool(self.off_route and is_endgame(self.off_route)),
+                "char": self.char,
+                "char_level": self.char_level,
+                "rewards": rewards,
+                "progress": {
+                    "block": bi + 1,
+                    "blocks": len(blocks),
+                    "act_block": act_bi + 1,
+                    "act_blocks": len(in_act),
+                },
+                "menu": [
+                    {
+                        "act": a["act"],
+                        "name": self.act_name(a["act"]),
+                        "zones": [
+                            {"start": b["start"], "name": self.area_name(b["area"])}
+                            for b in blocks
+                            if b["act"] == a["act"]
+                        ],
+                    }
+                    for a in self.g["acts"]
+                ],
+                "source": self.source,
+            }

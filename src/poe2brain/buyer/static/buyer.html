@@ -177,6 +177,42 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 .pkcard .acts a:hover{border-color:var(--accent)}
 .badge.asc{background:#2a2216;color:#e8c66b}.badge.meta{background:#1d2a33;color:#8cc4e8}.badge.old{background:#2b261f;color:var(--muted)}.badge.new{background:#1f3a20;color:var(--good)}.badge.pick{background:#3a2d12;color:#f2c94c}
 .pkwarn{font-size:12px;color:var(--warn);border:1px solid #6b5a2e;border-radius:6px;padding:4px 8px;margin-bottom:8px;background:#221b10}
+/* campaign route */
+#route .rcols{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr);gap:12px}
+@media (max-width:1100px){#route .rcols{grid-template-columns:1fr}}
+#route .rmain{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 12px;min-width:0}
+#route .rside{display:flex;flex-direction:column;gap:8px;min-width:0}
+#route .rside .col{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+#route .rside h3{margin:0 0 6px}
+.zonehd{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}
+.zonehd .act{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:9px;padding:0 8px}
+.zonehd .zn{font-size:22px;font-weight:800;color:#f3d892;letter-spacing:.02em}
+.zonehd .pg{font-size:12px;color:var(--muted)}
+.lvchip{font-size:12px;border-radius:9px;padding:1px 8px;border:1px solid var(--line);color:var(--muted)}
+.lvchip.low{color:var(--bad);border-color:#6a312b;background:#2a1512}
+.rstep{display:flex;gap:8px;align-items:flex-start;padding:6px 8px;margin:4px 0;border-radius:6px;background:#15120e;border:1px solid #2a251f;font-size:14px;line-height:1.55}
+.rstep .ic{flex:0 0 18px;text-align:center;color:var(--accent);font-weight:700}
+.rstep.warn{border-color:#8a5a22;background:linear-gradient(90deg,#3a2410,#1b140c)}
+.rstep.warn .ic{color:#ffb347}
+.rstep.warn .tx{color:#ffd9a0}
+.rstep .sub{display:block;font-size:12px;color:#a99c86;margin-top:2px}
+.rstep .sub::before{content:"💡 "}
+.mk{display:inline-flex;align-items:center;gap:3px;border-radius:4px;padding:0 6px;margin:0 2px;font-weight:700;font-size:13px;white-space:nowrap}
+.mk.passive{color:#ffd76b;background:#3a2d0f;border:1px solid #8a6a1f}.mk.passive::before{content:"✦"}
+.mk.spirit{color:#d9b3ff;background:#2a1a3d;border:1px solid #6b4a9a}.mk.spirit::before{content:"◈"}
+.mk.gem{color:#7ff0e4;background:#10332f;border:1px solid #1b6a65}.mk.gem::before{content:"◆"}
+.rnext{margin-top:8px;font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.rnext b{color:var(--text)}
+.roff{border:1px solid #6b5a2e;background:#221b10;color:var(--warn);border-radius:6px;padding:4px 8px;margin-bottom:6px;font-size:12px}
+.rwd{display:flex;gap:6px;align-items:flex-start;font-size:12px;padding:3px 0;border-top:1px solid #2a251f}
+.rwd .st{flex:0 0 16px;text-align:center}
+.rwd.done{color:var(--muted);opacity:.7}.rwd.done .st{color:var(--good)}
+.rwd.here{color:#f3d892}.rwd.here .st{color:var(--accent)}
+.rwd .an{color:var(--muted);white-space:nowrap}
+.rlegend{font-size:11px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;padding-top:6px;border-top:1px solid #2a251f}.rlegend .mk{font-size:11px;font-weight:400}
+#routeJump{max-width:220px}
+#route.min .rcols{display:none}
+.rslim{font-size:13px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -213,6 +249,13 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 </div>
 <div id="gearbar"></div>
 <main>
+  <section class="wide" id="route">
+    <h2><span>🗺️ 劇情路線 <span class="muted" style="font-size:12px" id="routeWho"></span></span>
+      <span class="row"><button class="sm" id="btnRPrev" title="回到上一區">◀ 上一區</button><select id="routeJump" title="跳到任一章節的區域"></select><button class="sm" id="btnRNext" title="跳到下一區">下一區 ▶</button>
+      <label class="help" style="display:flex;gap:4px;align-items:center" title="顯示攻略的補充說明"><input type="checkbox" id="routeSub" checked> 提示</label>
+      <button class="sm" id="btnRMin" title="收起／展開劇情路線">收起</button></span></h2>
+    <div id="routeBody"><div class="empty">載入中…</div></div>
+  </section>
   <section class="wide" id="guide">
     <h2><span>流派導引 <span class="muted" style="font-size:12px" id="guideWho"></span></span>
       <span class="row"><span class="help" id="charRefresh"></span><button class="sm" id="btnGuideRefresh">重新計算</button><button class="sm primary" id="btnPicker">挑流派</button><button class="sm" id="btnGuideSet">貼碼/連結</button></span></h2>
@@ -368,6 +411,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 
 <script>
 const $ = s => document.querySelector(s);
+let ROUTE = null, ROUTE_MENU = '';
 let S = null, ITEM = null, LAST = null, GROUPS = [], STATS = null, CUR = {};
 
 async function api(path, opts = {}) {
@@ -1018,6 +1062,7 @@ async function loadState() {
   if (S.last_item && !ITEM) renderItem(S.last_item);
   fillCmp(); $('#bmCount').textContent = (S.bookmark_ids || []).length;
   if (typeof renderGuide === 'function' && GUIDE) renderGuide();
+  if (S.campaign && typeof renderRoute === 'function') { ROUTE = S.campaign; renderRoute(); }
 }
 async function refreshRate() { try { const s = await api('/api/state'); S.rate = s.rate; renderRate(s.rate); } catch {} }
 
@@ -1182,6 +1227,8 @@ function grpNote(grp, known) {
 }
 async function copyGem(t) { try { await navigator.clipboard.writeText(t); toast(`已複製「${t}」，到遊戲寶石切割／商人或市集貼上搜尋`, 'ok', 3500); } catch { toast(t, 'ok'); } }
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast(`已複製「${t}」，在遊戲天賦樹按 Ctrl+F 貼上就會亮起來`, 'ok', 4000); } catch { toast(t, 'ok'); } }
+// the same gem listed in several of the guide's skill groups: show it once
+function uniqGems(list) { const seen = new Set(); return (list || []).filter(x => { const k = x.zh || x.name; if (seen.has(k)) return false; seen.add(k); return true; }); }
 function renderGuide() {
   const g = GUIDE, body = $('#guideBody');
   if (!S) return; // page state not loaded yet; loadState() draws the guide afterwards
@@ -1230,8 +1277,8 @@ function renderGuide() {
       const note = act && act.state !== 'have' && !act.usable ? `<div class="help" style="margin:2px 0 0 4px">這個技能要 Lv${act.required_level} 才能用；輔助寶石可以先拿好</div>` : '';
       return `<div class="skrow">${head}${tail}${more}${note}</div>`;
     };
-    const now = rows.length ? `<div class="nextcard"><div class="lbl">現在可以裝的寶石（${(gm.now || []).length}）　<span class="muted">每一列是遊戲裡的一個技能欄：左邊是主動技能，右邊是插在它上面的輔助寶石</span>${known ? '' : '<span class="muted" title="新角色還讀不到身上裝了哪些寶石，所以列出攻略在這個等級用的全部；已經裝了的就不用管">　讀不到你身上的寶石，已裝的請略過</span>'}</div>${rows.map(rowH).join('')}${how}</div>` : `<div class="help" style="margin-bottom:6px">${known ? '目前等級能用的寶石都裝了。' : '還沒有你的寶石資料：按上方「讀取台服角色」。'}</div>`;
-    const later = gm.next_level ? `<div class="help">下一個能用的寶石在 <b>Lv${gm.next_level}</b>：${(gm.later || []).filter(x => x.required_level === gm.next_level).map(x => esc(x.zh || x.name)).join('、')}（虛線框的寶石都是等級還不夠）</div>` : '';
+    const now = rows.length ? `<div class="nextcard"><div class="lbl">現在可以裝的寶石（${uniqGems(gm.now).length}）　<span class="muted">每一列是遊戲裡的一個技能欄：左邊是主動技能，右邊是插在它上面的輔助寶石</span>${known ? '' : '<span class="muted" title="新角色還讀不到身上裝了哪些寶石，所以列出攻略在這個等級用的全部；已經裝了的就不用管">　讀不到你身上的寶石，已裝的請略過</span>'}</div>${rows.map(rowH).join('')}${how}</div>` : `<div class="help" style="margin-bottom:6px">${known ? '目前等級能用的寶石都裝了。' : '還沒有你的寶石資料：按上方「讀取台服角色」。'}</div>`;
+    const later = gm.next_level ? `<div class="help">下一個能用的寶石在 <b>Lv${gm.next_level}</b>：${uniqGems((gm.later || []).filter(x => x.required_level === gm.next_level)).map(x => esc(x.zh || x.name)).join('、')}（虛線框的寶石都是等級還不夠）</div>` : '';
     const open = (gm.groups || []).filter(grp => grp.main || grp.missing), done = (gm.groups || []).filter(grp => !grp.main && !grp.missing);
     const groups = open.map(grp => `<div class="gemgrp"><div class="gl">${grp.main ? '<b style="color:var(--accent)">主技能</b> ' : ''}${esc(grp.label || '')}${grpNote(grp, known)}</div>${grp.gems.map(x => gemChip(x)).join('')}</div>`).join('')
       + (done.length ? `<div class="gemgrp"><div class="gl">已經齊了（${done.length} 組）：${done.map(grp => esc(grp.label || '?')).join('、')}</div></div>` : '');
@@ -1272,6 +1319,7 @@ function renderGuide() {
   });
   body.querySelectorAll('[data-gwant]').forEach(b => b.onclick = () => guideWant([b.dataset.gwant]));
   const wa = $('#btnWantAll'); if (wa) wa.onclick = () => guideWant('missing');
+  if (ROUTE && typeof renderRoute === 'function') renderRoute();
 }
 let GUIDE_STAGE = null;
 async function guideChoose(body) {
@@ -1400,6 +1448,68 @@ function showLevelUp(d) {
   b.hidden = false; beep();
   if (Notification.permission === 'granted') new Notification(`升到 Lv${d.level}`, {body: [t.next_node ? '天賦：' + nodeName(t.next_node) : '', (t.gems_unlocked || []).length ? '寶石：' + t.gems_unlocked.map(x => x.zh || x.name).join('、') : ''].filter(Boolean).join('\n') || '流派導引已更新'});
 }
+
+// --- campaign route ---------------------------------------------------------------
+const MKNAME = {passive: '天賦點', spirit: '精魂', gem: '寶石', warn: '注意'};
+function routeParts(parts) { return parts.map(x => x.k ? `<span class="mk ${x.k}">${esc(x.text)}</span>` : esc(x.text)).join(''); }
+function renderRoute() {
+  const r = ROUTE, body = $('#routeBody'), sec = $('#route');
+  if (!r || !r.ok) { body.innerHTML = '<div class="empty">沒有劇情路線資料</div>'; return; }
+  const min = localStorage.getItem('routeMin') === '1';
+  sec.classList.toggle('min', min); $('#btnRMin').textContent = min ? '展開' : '收起';
+  const lv = r.char ? (r.char_level || (S && S.char_live && S.char_live.character === r.char ? S.char_live.level : 0)) : 1;
+  $('#routeWho').textContent = r.char ? `${r.char}${lv ? ' Lv' + lv : ''}` : '新角色（升一級後記住名字）';
+  // jump menu (only rebuilt when the route changes)
+  const menuKey = JSON.stringify(r.menu.map(a => a.zones.length));
+  const jump = $('#routeJump');
+  if (ROUTE_MENU !== menuKey) {
+    ROUTE_MENU = menuKey;
+    jump.innerHTML = r.menu.map(a => `<optgroup label="${esc(a.name)}">${a.zones.map(z => `<option value="${z.start}">${esc(a.name.replace(/[(（].*$/, ''))}・${esc(z.name)}</option>`).join('')}</optgroup>`).join('');
+  }
+  jump.value = String(r.start);
+  const here = r.here;
+  let where = '';
+  if (here && !here.on_block) where = `<span class="lvchip">你在：${esc(here.name)}${here.town ? '（城鎮）' : here.hideout ? '' : ''}</span>`;
+  let lvl = '';
+  if (here && here.level && here.on_block) {
+    const low = lv && lv < here.level - 2;
+    lvl = `<span class="lvchip ${low ? 'low' : ''}" title="區域等級 / 你的等級">區域 Lv${here.level}${lv ? `　你 Lv${lv}` : ''}${low ? `　⚠ 低了 ${here.level - lv} 級，小心` : ''}</span>`;
+  }
+  if (r.endgame) {
+    body.innerHTML = `<div class="rslim">🎉 劇情已經走完，你在${esc(r.off_route)}。需要回頭看可以用上方選單跳到任一區。</div>`;
+    return;
+  }
+  const off = r.off_route ? `<div class="roff">⚠ 你現在在「${esc(r.off_route)}」，不在路線附近；路線先停在原本的位置。走回路線上的區域就會自動接上，或用上方按鈕手動跳。</div>` : '';
+  const steps = r.steps.map(st => `<div class="rstep ${st.warn ? 'warn' : ''}"><span class="ic">${st.warn ? '⚠' : '▸'}</span><span class="tx">${routeParts(st.parts)}${$('#routeSub').checked ? st.sub.map(x => `<span class="sub">${esc(x)}</span>`).join('') : ''}</span></div>`).join('');
+  const nx = r.next ? `<div class="rnext">下一站 ➜ <b>${esc(r.next.area)}</b>${r.next.act !== r.act ? `<span class="act lvchip">${esc(r.next.act_name)}</span>` : ''}${(r.next.marks || []).map(k => `<span class="mk ${k === 'warn' ? '' : k}" style="${k === 'warn' ? 'color:#ffb347' : ''}">${k === 'warn' ? '⚠ ' : ''}${MKNAME[k]}</span>`).join('')}</div>` : '<div class="rnext">這是路線的最後一區</div>';
+  const pg = r.progress;
+  const main = `<div class="rmain"><div class="zonehd"><span class="act">${esc(r.act_name)}</span><span class="zn">${esc(r.zone.name)}</span><span class="pg">本章第 ${pg.act_block}/${pg.act_blocks} 區</span>${lvl}${where}</div>
+    <div class="prog" title="整條路線 ${pg.block}/${pg.blocks}"><i style="width:${Math.round(100 * pg.block / pg.blocks)}%"></i></div>${off}${steps}${nx}
+    <div class="rlegend">圖例：<span class="mk passive">天賦點</span><span class="mk spirit">精魂</span><span class="mk gem">寶石</span><span style="color:#ffb347">⚠ 要特別注意</span><span title="${esc(`exile-appraiser ${r.source.ref || ''} (${(r.source.commit || '').slice(0, 7)})，MIT 授權`)}">路線：流亡鑑價繁中攻略</span></div></div>`;
+  const rw = r.rewards.length ? r.rewards.map(x => `<div class="rwd ${x.state}"><span class="st">${x.state === 'done' ? '✓' : x.state === 'here' ? '●' : '○'}</span><span><span class="mk ${x.k}" style="font-size:11px">${MKNAME[x.k]}</span> <span class="an">${esc(x.area)}</span><br>${esc(x.text)}</span></div>`).join('') : '<div class="help">這一章路線沒標天賦點或精魂。</div>';
+  const doneN = r.rewards.filter(x => x.state === 'done').length;
+  // the build guide's next steps, so one glance covers both
+  let gmini = '<div class="help">設定目標流派後，這裡會顯示下一點天賦和能裝的寶石。</div>';
+  const g = GUIDE;
+  if (g && g.has_target) {
+    const p = g.passives || {}, gm = g.gems || {};
+    const nn = p.next ? `<div style="font-size:12px">下一點天賦：<b style="color:#f3d892">${esc(nodeName(p.next))}</b></div>` : '';
+    const now = (gm.now || []).length ? `<div style="font-size:12px;margin-top:4px">現在能裝：${uniqGems(gm.now).slice(0, 6).map(x => gemChip(x)).join('')}</div>` : (gm.next_level ? `<div class="help">下一個寶石在 Lv${gm.next_level}</div>` : '');
+    gmini = (nn + now) || '<div class="help">目前沒有要點的天賦或要裝的寶石。</div>';
+  }
+  body.innerHTML = `<div class="rcols">${main}<div class="rside">
+    <div class="col"><h3><span>本章天賦點・精魂</span> <small class="muted">${doneN}/${r.rewards.length}</small></h3>${rw}<div class="help" style="margin-top:4px">任務給的天賦點很容易漏拿，走過的區域打勾。</div></div>
+    <div class="col"><h3><span>流派下一步</span> <button class="sm" onclick="$('#guide').scrollIntoView({behavior:'smooth'})">詳細 ↓</button></h3>${gmini}</div></div></div>`;
+  body.querySelectorAll('[data-gem]').forEach(b => b.onclick = () => copyGem(b.dataset.gem));
+}
+async function routeGo(where) { try { ROUTE = await api('/api/campaign/go', {method: 'POST', body: {where}}); renderRoute(); } catch (e) { toast(e.message, 'warn'); } }
+$('#btnRPrev').onclick = () => routeGo('prev');
+$('#btnRNext').onclick = () => routeGo('next');
+$('#routeJump').onchange = e => routeGo(Number(e.target.value));
+$('#routeSub').checked = localStorage.getItem('routeSub') !== '0';
+$('#routeSub').onchange = e => { localStorage.setItem('routeSub', e.target.checked ? '1' : '0'); renderRoute(); };
+$('#btnRMin').onclick = () => { localStorage.setItem('routeMin', localStorage.getItem('routeMin') === '1' ? '0' : '1'); renderRoute(); };
+es.addEventListener('campaign', e => { ROUTE = JSON.parse(e.data); renderRoute(); });
 es.addEventListener('level_up', e => {
   const d = JSON.parse(e.data); S.char_live = {character: d.character, class_en: d.class_en, level: d.level};
   if (d.guide) GUIDE = d.guide;
