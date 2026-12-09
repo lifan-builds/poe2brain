@@ -114,6 +114,10 @@ class App:
 
         self.passive_log = PassiveLog()
         self._passives_dirty = False
+        from poe2brain.buyer.campaign import Route
+
+        self.route = Route()
+        self._route_dirty = False
         self.char_refresh: dict[str, Any] = {}
         self._refresh_task: asyncio.Task[None] | None = None
         self._last_refresh = 0.0
@@ -287,6 +291,7 @@ class App:
             "char_live": self.char_live,
             "char_refresh": self.char_refresh,
             "guide": self.guide_plan,
+            "campaign": self.route.view(),
         }
 
     def price_rates(self) -> dict[str, float]:
@@ -644,6 +649,8 @@ class App:
         def on_text(text: str, pos: int) -> None:
             if tail is not None and self.passive_log.feed(str(tail.path), text, pos):
                 self._passives_dirty = True
+            if tail is not None and self.route.feed_at(tail.path, text, pos):
+                self._route_dirty = True
 
         last_look = 0.0
         last_save = time.time()
@@ -657,6 +664,8 @@ class App:
                     if p is not None and (tail is None or tail.path != p):
                         _LOG.info("following %s", p)
                         await loop.run_in_executor(None, self.passive_log.catch_up, p)
+                        if await loop.run_in_executor(None, self.route.catch_up, p):
+                            await self.emit("campaign", self.route.view())
                         tail = LogTail(p, pos=self.passive_log.offset(p), on_text=on_text)
                     elif p is None:
                         tail = None
@@ -668,6 +677,10 @@ class App:
                         self._passives_dirty = False
                         if not events and self.guide.has_target:
                             await self.emit("guide", await self.compute_guide())
+                    if self._route_dirty:
+                        self._route_dirty = False
+                        await self.emit("campaign", self.route.view())
+                        await loop.run_in_executor(None, self.route.save)
                     if time.time() - last_save > 30:
                         last_save = time.time()
                         await loop.run_in_executor(None, self.passive_log.save)
@@ -1561,6 +1574,26 @@ async def post_travel(request: web.Request) -> web.Response:
         if isinstance(exc, TradeError) and exc.status in (401, 403):
             asyncio.create_task(app.check_login())
         return _err(exc)
+
+
+@routes.get("/api/campaign")
+async def get_campaign(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    return web.json_response(app.route.view())
+
+
+@routes.post("/api/campaign/go")
+async def post_campaign_go(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    body = await request.json()
+    where = body.get("where")
+    if where not in ("next", "prev", "restart") and not isinstance(where, int):
+        return web.json_response({"error": "where = next / prev / restart / 步驟索引"}, status=400)
+    app.route.go(where)
+    app.route.save()
+    view = app.route.view()
+    await app.emit("campaign", view)
+    return web.json_response(view)
 
 
 @routes.get("/api/wishlist")
