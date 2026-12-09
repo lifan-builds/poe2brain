@@ -1596,6 +1596,21 @@ async def post_campaign_go(request: web.Request) -> web.Response:
     return web.json_response(view)
 
 
+@routes.post("/api/campaign/done")
+async def post_campaign_done(request: web.Request) -> web.Response:
+    app: App = request.app["app"]
+    body = await request.json()
+    key = str(body.get("key") or "")
+    if not key:
+        return web.json_response({"error": "key"}, status=400)
+    done = body.get("done")
+    app.route.toggle(key, None if done is None else bool(done))
+    app.route.save()
+    view = app.route.view()
+    await app.emit("campaign", view)
+    return web.json_response(view)
+
+
 @routes.get("/api/wishlist")
 async def get_wishlist(request: web.Request) -> web.Response:
     app: App = request.app["app"]
