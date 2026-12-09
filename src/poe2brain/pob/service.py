@@ -328,7 +328,7 @@ class BuildService:
             finally:
                 try:
                     self.bridge.call("delete_slot", {"slot": scratch})
-                except Exception:
+                except (Pob2BridgeError, OSError, RuntimeError, ValueError):
                     pass
 
     def _push_undo_snapshot(self, slot: str = "main") -> dict[str, Any] | None:
@@ -1391,7 +1391,7 @@ def _close_default_build_service() -> None:
     if _DEFAULT_SERVICE is not None:
         try:
             _DEFAULT_SERVICE.close()
-        except Exception:
+        except (Pob2BridgeError, OSError, RuntimeError, ValueError):
             pass
         _DEFAULT_SERVICE = None
     close_default_pob2_bridge()

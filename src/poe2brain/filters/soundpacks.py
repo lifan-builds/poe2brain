@@ -711,7 +711,7 @@ def _try_render_tts_wav(
                             **windows_no_window_kwargs(),
                         )
                         return f"openai_local_tts:{ai_voice}"
-        except Exception:
+        except (OSError, subprocess.SubprocessError, ValueError):
             pass
         finally:
             tmp_mp3.unlink(missing_ok=True)
@@ -758,7 +758,7 @@ def _try_render_tts_wav(
                 **windows_no_window_kwargs(),
             )
             return f"macos_say:{mac_voice}"
-        except Exception:
+        except (OSError, subprocess.SubprocessError, ValueError):
             pass
         finally:
             tmp_aiff.unlink(missing_ok=True)

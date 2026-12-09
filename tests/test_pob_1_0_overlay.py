@@ -135,11 +135,6 @@ def live_bridge() -> Generator[Pob2Bridge, None, None]:
         bridge.close()
 
 
-# ---------------------------------------------------------------------------
-# 1. Native 1.0 default & auto-disable lifecycle invariants
-# ---------------------------------------------------------------------------
-
-
 def test_patch_overlay_defaults_on_for_pre_1_0_tree_and_auto_disables_on_tree_1_0(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -176,13 +171,6 @@ def test_lua_1_0_overlay_default_on_and_rpc_toggle(live_bridge: Pob2Bridge) -> N
     res_back = live_bridge.set_patch_overlay("1.0")
     assert res_back["patchOverlay"] == "1.0"
     assert live_bridge.call("ping")["patchOverlay"] == "1.0"
-
-
-# ---------------------------------------------------------------------------
-# 2. Live Lua Overlay Mechanics: Withered, Crit Weakness, Local Crit, Charms,
-#    Targes, Supports, Radius Jewels, Fox Idol, Socket-Bound Tattoos, Ailments,
-#    Exposure, and What-If Scoped Toggle
-# ---------------------------------------------------------------------------
 
 
 def test_lua_1_0_overlay_withered_dot_only_and_withering_disintegration_and_blackflame(
@@ -655,11 +643,6 @@ def test_lua_1_0_overlay_tier2_ailments_and_exposure_and_what_if_scope(
     assert pytest.approx(b_on["BleedDuration"], rel=1e-3) == 8.0
     assert b_on["BleedDPS"] > b_off["BleedDPS"] * 1.9
     live_bridge.set_patch_overlay("1.0")
-
-
-# ---------------------------------------------------------------------------
-# 3. Python `pob/` 1.0 Engine Refactor Unit Tests
-# ---------------------------------------------------------------------------
 
 
 def test_audit_1_0_official_names_support_tables_and_uhtred_precision() -> None:

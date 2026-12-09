@@ -1602,7 +1602,7 @@ class Pob2SocketDaemon:
     def __del__(self) -> None:
         try:
             self.close()
-        except Exception:
+        except (OSError, RuntimeError, ValueError):
             pass
 
 
@@ -1613,7 +1613,7 @@ def _close_live_daemons() -> None:
     for daemon in list(_LIVE_DAEMONS):
         try:
             daemon.close()
-        except Exception:
+        except (OSError, RuntimeError, ValueError):
             pass
 
 

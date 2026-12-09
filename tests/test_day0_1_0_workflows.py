@@ -66,11 +66,6 @@ def _matches(expr: str, tooltip: str) -> bool:
     return evaluate_poe2_search_regex(expr, tooltip).matched
 
 
-# ---------------------------------------------------------------------------
-# 1. Day-0 1.0 Regex Presets (<=50 chars, zero FP/FN, EN/ZH aliases)
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("preset_name", DAY0_REGEX_PRESETS)
 def test_day0_1_0_regex_presets_fit_50_chars_and_validate(preset_name: str) -> None:
     assert preset_name in REGEX_PRESETS
@@ -253,11 +248,6 @@ def test_day0_crafting_waystone_and_relic_regex_presets_zero_fp_fn() -> None:
     assert "evasion" in detect_archetypes_from_build(BuildStats(ascendancy_name="The Infiltrator"))
 
 
-# ---------------------------------------------------------------------------
-# 2. 1.0 Loot Filter Archetypes & Pre-1.0 Filter Healer
-# ---------------------------------------------------------------------------
-
-
 def test_day0_duelist_and_shadow_filter_archetypes_generate_valid_filters() -> None:
     listed = set(list_day0_filter_archetypes())
     assert listed == set(DAY0_FILTER_ARCHETYPES) == {
@@ -350,11 +340,6 @@ Show # renamed & removed 1.0 support gems
     assert '"Volatility"' not in healed.filter_text
 
 
-# ---------------------------------------------------------------------------
-# 3. Day-0 1.0 Trade2 Starter Presets & Pure-Stdlib Cold-Start Parity
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("preset_name", DAY0_TRADE_PRESETS)
 def test_day0_1_0_trade2_presets_offline_and_fast_mirror(preset_name: str) -> None:
     assert preset_name in TRADE_LINK_PRESETS
@@ -427,11 +412,6 @@ def test_pure_stdlib_cold_start_invariant_for_mechanics_and_fast_trade() -> None
         check=True,
     )
     assert json.loads(proc.stdout) == []
-
-
-# ---------------------------------------------------------------------------
-# 4. Crafting 1.0 Mechanics, Pools & Farming Day-0 Commands
-# ---------------------------------------------------------------------------
 
 
 def test_crafting_1_0_alloys_fracture_quality_sanctification_and_base_pools() -> None:

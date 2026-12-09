@@ -951,6 +951,8 @@ class NeverSinkAdapter:
                     import gzip
                     import json
 
+                    import httpx
+
                     resp = client.get_response(b_cand)
                     resp.raise_for_status()
                     raw = (
@@ -962,7 +964,7 @@ class NeverSinkAdapter:
                     filters_map = bundle.get("filters") if isinstance(bundle, dict) else None
                     if isinstance(filters_map, dict) and strictness.value in filters_map:
                         return str(filters_map[strictness.value])
-                except Exception:
+                except (httpx.HTTPError, OSError, ValueError):
                     continue
 
             if last_err is not None:

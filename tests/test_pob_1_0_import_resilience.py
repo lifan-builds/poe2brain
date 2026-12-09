@@ -45,7 +45,6 @@ def live_bridge() -> Generator[Pob2Bridge, None, None]:
 def test_xml_import_resilience_duelist_shadow_tree_1_0_and_unknown_nodes(
     live_bridge: Pob2Bridge,
 ) -> None:
-    """1.0 XML with Duelist/Shadow, treeVersion=1_0, unknown nodes & 1.0 gear never crashes."""
     xml_duelist = (
         "<PathOfBuilding2>\n"
         '  <Build level="90" targetVersion="0_1" className="Duelist" '

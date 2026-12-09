@@ -291,7 +291,7 @@ def _equipped_slot_spirit(
                 total += float(mod.value)
         if total > 0:
             return int(round(total))
-    except Exception:
+    except (OSError, RuntimeError, ValueError):
         pass
 
     raw_text = str(equipped.get("raw") or "")

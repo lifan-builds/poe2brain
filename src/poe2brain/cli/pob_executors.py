@@ -27,7 +27,7 @@ def _close_cli_pob_service() -> None:
         if full_svc is not None:
             try:
                 full_svc.close()
-            except Exception:
+            except (OSError, RuntimeError, ValueError):
                 pass
         _CLI_LIGHT_SVC = None
     _CLI_HYDRATED_SLOTS.clear()

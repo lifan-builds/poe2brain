@@ -1414,7 +1414,7 @@ class MetaService:
                     for k, v in modes_raw.items()
                     if isinstance(v, Mapping)
                 }
-            except Exception:
+            except (httpx.HTTPError, OSError, ValueError, TypeError):
                 continue
         return None
 

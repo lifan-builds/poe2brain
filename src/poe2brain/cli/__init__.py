@@ -731,7 +731,7 @@ def main() -> None:
         if hasattr(stream, "reconfigure"):
             try:
                 stream.reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
+            except (OSError, ValueError, AttributeError):
                 pass
 
     fast_rc = _try_stdlib_fast_path(sys.argv[1:])

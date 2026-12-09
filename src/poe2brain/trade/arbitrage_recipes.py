@@ -9,6 +9,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from poe2brain.config import DEFAULT_LEAGUE
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.trade.arbitrage_orderbook import (
@@ -152,7 +154,7 @@ def scan_cross_denomination_spreads(
             for line in ov.get("lines") or []:
                 if isinstance(line, Mapping) and line.get("id"):
                     ninja_line_by_id[str(line["id"]).strip().lower()] = line
-        except Exception:
+        except (httpx.HTTPError, OSError, ValueError, RuntimeError):
             continue
 
     opportunities: list[ArbitrageOpportunity] = []
@@ -254,7 +256,7 @@ def scan_cross_denomination_spreads(
                             f"Verified against latest poe2scout pair history "
                             f"({latest_rel:.3f} Div/unit)."
                         )
-            except Exception:
+            except (httpx.HTTPError, OSError, ValueError, TypeError, RuntimeError):
                 pass
 
         if not math.isfinite(true_spread_pct) or true_spread_pct < min_spread_pct:

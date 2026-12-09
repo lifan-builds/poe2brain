@@ -917,7 +917,6 @@ def test_decoupled_1_0_sync_gems_bases_augments_uniques_tree_and_deltas(tmp_path
         assert "Precision Trigger" in anoints
         assert anoints["Precision Trigger"]["recipe_key"] == "guilt|greed|envy"
 
-        # 6. patch_1_0_deltas table
         deltas = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM patch_1_0_deltas")}
         assert set(deltas.keys()) == {
             "support_gem:surprise_attack",
@@ -1063,7 +1062,6 @@ def test_cli_exposes_tree_json_and_bundled_patch_deltas_index_cleanly(tmp_path: 
 
 
 def test_patch_1_0_post_sync_overrides_for_stale_0_5_upstreams(tmp_path: Path) -> None:
-    """1.0 post-sync overrides patch stale 0.5.5 Chaotic Omens & Augments cleanly."""
     from poe2brain.crafting.pool_catalog import PoolCatalog, RemovedLeverError
 
     repoe_dir, ee2_dir, pob_data_dir, bundled_dir = _write_synthetic_0_5_pob_and_1_0_upstreams(

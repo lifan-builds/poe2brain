@@ -215,7 +215,7 @@ class GggOAuthClient:
         try:
             raw = json.loads(self.token_path.read_text(encoding="utf-8"))
             return OAuthTokenSet.model_validate(raw)
-        except Exception:
+        except (OSError, json.JSONDecodeError, ValueError, TypeError):
             return None
 
     def save_tokens(self, tokens: OAuthTokenSet) -> None:

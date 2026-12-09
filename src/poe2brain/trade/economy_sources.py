@@ -805,7 +805,7 @@ def fetch_remote_market_snapshot(
                     except OSError:
                         pass
                     break
-            except Exception:
+            except (httpx.HTTPError, OSError, ValueError):
                 continue
 
     if manifest is None:
@@ -871,7 +871,7 @@ def fetch_remote_market_snapshot(
                 except OSError:
                     pass
                 break
-            except Exception:
+            except (httpx.HTTPError, OSError, ValueError):
                 continue
 
     if raw_gz is None:
@@ -888,7 +888,7 @@ def fetch_remote_market_snapshot(
         if not isinstance(payload, Mapping):
             return None
         return loader(payload, fetched_at=now)
-    except Exception:
+    except (OSError, ValueError, TypeError, KeyError):
         return None
 
 
