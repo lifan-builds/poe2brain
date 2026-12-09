@@ -821,7 +821,7 @@ def _follow_guide(
         if not nxt or nxt.get("id") is None:
             # This stage has nothing reachable left: go on to the next one (unless the
             # player picked a stage by hand).
-            if stage is None and int(plan.get("stage") or 0) < last and len(have) < points:
+            if stage is None and int(plan.get("stage") or 0) < last and len(have) <= points:
                 cur = int(plan.get("stage") or 0) + 1
                 continue
             break
