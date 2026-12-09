@@ -131,6 +131,7 @@ def parse_build(xml: str) -> dict[str, Any]:
                         {
                             "name": name,
                             "gem_id": _attr(g, "gemId"),
+                            "skill_id": _attr(g, "skillId"),
                             "level": int(_attr(g, "level", "1") or 1),
                             "support": _is_support(g)
                             or str(gem_info(name, _attr(g, "gemId")).get("kind") or "").endswith(
@@ -230,12 +231,13 @@ def gem_info(name: str, gem_id: str) -> dict[str, Any]:
     row = None
     if gem_id:
         row = db.execute(
-            "select required_level, uncut_gem_tier, support_tier, gem_kind from gems where id=?",
+            "select required_level, uncut_gem_tier, support_tier, gem_kind, dds_file from gems "
+            "where id=?",
             (gem_id,),
         ).fetchone()
     if row is None and name:
         row = db.execute(
-            "select required_level, uncut_gem_tier, support_tier, gem_kind from gems "
+            "select required_level, uncut_gem_tier, support_tier, gem_kind, dds_file from gems "
             "where name=? order by is_live_poe2 desc limit 1",
             (name,),
         ).fetchone()
@@ -246,6 +248,7 @@ def gem_info(name: str, gem_id: str) -> dict[str, Any]:
         "uncut_tier": row[1],
         "support_tier": row[2],
         "kind": row[3],
+        "dds": row[4] or "",
     }
 
 
@@ -486,6 +489,11 @@ def plan_passives(
         "extra": [_node_view(tree, n) for n in extra[:30]],
         "extra_count": len(extra),
         "unreachable": [_node_view(tree, n) for n in unreachable[:20]],
+        # For the tree picture: what's taken, what this stage wants, the way to the next.
+        "have_ids": sorted(n for n in have if n in tree.nodes),
+        "want_ids": sorted(n for n in want if n in tree.nodes),
+        "path_ids": [p["id"] for p in goal_views[0]["path"]] if goal_views else [],
+        "goal_ids": [g["id"] for g in goal_views],
     }
 
 
@@ -501,9 +509,15 @@ def _gem_base(name: str) -> str:
 
 
 def _gem_view(g: dict[str, Any]) -> dict[str, Any]:
+    from poe2brain.buyer.skill_icons import icon_for
+
     info = gem_info(g["name"], g.get("gem_id", ""))
+    icon = "" if g["support"] else icon_for(g["name"], g.get("gem_id", ""), g.get("skill_id", ""))
+    if not icon and info.get("dds"):
+        icon = "Art/" + str(info["dds"]).removeprefix("Art/")  # the gem's own picture
     return {
         "name": g["name"],
+        "icon": icon,
         "zh": zh_name(g["name"], "skill"),
         "support": g["support"],
         "level": g.get("level"),
@@ -713,7 +727,15 @@ class Guide:
         it = self.stage_items(self._stage).get(slot)
         return it["raw"] if it else None
 
-    def plan(self, current_xml: str | None, gear: dict[str, Any], level: int = 0) -> dict[str, Any]:
+    def plan(
+        self,
+        current_xml: str | None,
+        gear: dict[str, Any],
+        level: int = 0,
+        log_passives: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """`log_passives`: the game log's passive ids for this character (whole tree known),
+        which beat the imported build's tree (that one is only as new as its last read)."""
         t = self.target()
         if t is None:
             return {"has_target": False}
@@ -743,6 +765,17 @@ class Guide:
             tree = _tree(version)
         except Exception:  # noqa: BLE001
             tree = None
+        from_log = False
+        if tree is not None and log_passives is not None:
+            from poe2brain.buyer.tree_layout import string_id_map
+
+            ids = string_id_map(getattr(tree, "source_path", None))
+            if ids:
+                nodes = {ids[s] for s in log_passives if s in ids}
+                current = {**current, "specs": [{"index": 0, "title": "", "nodes": nodes}]}
+                current["active_spec"] = 0
+                out["current"]["has_tree"] = True
+                from_log = True
         if tree is None:
             out["passives"] = {
                 "error": "找不到 PoB2 天賦樹資料（先安裝 PoB2：uv run poe2 bootstrap pob2）"
@@ -757,6 +790,7 @@ class Guide:
                     out["passives"] = guessed
                     out["passives"]["estimated"] = lvl - 1
             out["passives"]["tree_version"] = getattr(tree, "tree_version", "")
+            out["passives"]["from_log"] = from_log
             if not current.get("specs"):
                 out["passives"]["no_current"] = True
         skill_set = self.data.get("skill_set")

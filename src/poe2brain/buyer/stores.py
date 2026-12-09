@@ -22,9 +22,36 @@ BOOKMARK_LIMIT = 300
 
 
 class GearStore:
+    """What the character wears, per character: switching characters keeps each one's gear."""
+
     def __init__(self) -> None:
         self._store = _Store(app_dir() / "gear.json")
+        self._chars = _Store(app_dir() / "gear_chars.json")
         self.slots: dict[str, dict[str, Any]] = self._store.read({}) or {}
+        meta = self._chars.read({}) or {}
+        self.owner: str = str(meta.get("owner") or "")
+        self.others: dict[str, dict[str, Any]] = dict(meta.get("chars") or {})
+
+    def _save_meta(self) -> None:
+        self._chars.write({"owner": self.owner, "chars": self.others})
+
+    def claim(self, name: str) -> None:
+        """Gear saved before characters were told apart belongs to `name`."""
+        if name and not self.owner:
+            self.owner = name
+            self._save_meta()
+
+    def switch(self, name: str) -> bool:
+        """Show `name`'s gear (empty for a new character). True when it changed."""
+        if not name or name == self.owner:
+            return False
+        if self.owner:
+            self.others[self.owner] = self.slots
+        self.slots = dict(self.others.pop(name, {}) or {})
+        self.owner = name
+        self._store.write(self.slots)
+        self._save_meta()
+        return True
 
     def set(self, slot: str, item: dict[str, Any]) -> dict[str, Any]:
         # Keep the whole parsed item (rows, base query...) so the slot can be opened
@@ -88,9 +115,52 @@ class SlotPositions:
         self.pos: dict[str, list[int]] = self._store.read({}) or {}
 
     def set(self, slot: str, xy: list[int] | tuple[int, int]) -> None:
-        self.pos[slot] = [int(xy[0]), int(xy[1])]
+        p = [int(xy[0]), int(xy[1])]
+        # One spot is one slot: a ring read again elsewhere must not leave both rings on it.
+        for other in [s for s, q in self.pos.items() if s != slot and _near(q, p)]:
+            self.pos.pop(other, None)
+        self.pos[slot] = p
         self._store.write(self.pos)
 
     def clear(self) -> None:
         self.pos = {}
         self._store.write(self.pos)
+
+    def for_sweep(self) -> dict[str, list[int]]:
+        """Learned spots, plus mirrored guesses for the other side of the panel.
+
+        The equipment panel is symmetric around the body armour: the off-hand mirrors the
+        weapon and the left ring mirrors the right one. A guess that hovers the wrong thing
+        is dropped by the slot check of the sweep, so guessing costs nothing.
+        """
+        pos = {s: list(p) for s, p in self.pos.items()}
+        # Two slots on one spot (older versions saved that): keep neither guess-free.
+        seen: dict[tuple[int, int], str] = {}
+        for s in sorted(pos):
+            k = (pos[s][0], pos[s][1])
+            if k in seen:
+                pos.pop(s)
+            else:
+                seen[k] = s
+        body = pos.get("body")
+        if body:
+            cx = body[0]
+            pairs = (
+                ("weapon", "offhand"),
+                ("offhand", "weapon"),
+                ("ring2", "ring1"),
+                ("ring1", "ring2"),
+            )
+            for a, b in pairs:
+                if a in pos and b not in pos:
+                    pos[b] = [2 * cx - pos[a][0], pos[a][1]]
+            if "ring1" not in pos and "ring2" not in pos:
+                ring = next((p for s, p in self.pos.items() if s.startswith("ring")), None)
+                if ring:
+                    pos["ring2"] = list(ring)
+                    pos["ring1"] = [2 * cx - ring[0], ring[1]]
+        return pos
+
+
+def _near(a: list[int], b: list[int], d: int = 12) -> bool:
+    return abs(a[0] - b[0]) <= d and abs(a[1] - b[1]) <= d

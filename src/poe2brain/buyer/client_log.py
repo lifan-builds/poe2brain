@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -253,13 +254,20 @@ def detect(configured: str = "", chunk: int = 8_000_000) -> dict[str, Any]:
 class LogTail:
     """Follow Client.txt from its current end and report new level-up lines."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(
+        self,
+        path: Path,
+        pos: int | None = None,
+        on_text: Callable[[str, int], Any] | None = None,
+    ) -> None:
         self.path = path
         try:
-            self.pos = path.stat().st_size
+            size = path.stat().st_size
         except OSError:
-            self.pos = 0
+            size = 0
+        self.pos = size if pos is None or pos > size else pos
         self._rest = b""
+        self.on_text = on_text  # every new chunk of whole lines, with the offset after it
 
     def poll(self) -> list[dict[str, Any]]:
         try:
@@ -281,6 +289,11 @@ class LogTail:
             return []
         self._rest = data[cut + 1 :]
         text = data[: cut + 1].decode("utf-8", errors="replace")
+        if self.on_text is not None:
+            try:
+                self.on_text(text, self.pos - len(self._rest))
+            except Exception:  # noqa: BLE001
+                pass
         out = []
         for m in _LEVEL.finditer(text):
             cls = m.group("cls").strip()

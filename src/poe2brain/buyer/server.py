@@ -110,6 +110,10 @@ class App:
         self.guide_plan: dict[str, Any] | None = None
         # Character/level as the game log last reported it.
         self.char_live: dict[str, Any] = {}
+        from poe2brain.buyer.passive_log import PassiveLog
+
+        self.passive_log = PassiveLog()
+        self._passives_dirty = False
         self.char_refresh: dict[str, Any] = {}
         self._refresh_task: asyncio.Task[None] | None = None
         self._last_refresh = 0.0
@@ -143,8 +147,12 @@ class App:
             asyncio.run_coroutine_threadsafe(self.apply_sweep(results), self.loop)
 
     async def apply_sweep(self, results: list[tuple[str, str | None]]) -> dict[str, Any]:
-        """Items read by the one-key sweep -> gear slots (and PoB2 when a build is active)."""
-        read, missing, bad = [], [], []
+        """Items read by the one-key sweep -> gear slots (and PoB2 when a build is active).
+
+        A learned slot that gives nothing while others read fine is empty (a new character
+        wears little), so it's cleared instead of keeping what was there before.
+        """
+        read, missing, bad, emptied = [], [], [], []
         for slot, text in results:
             if not text:
                 missing.append(slot)
@@ -164,9 +172,37 @@ class App:
                     await self.build.equip(slot, entry["pob_text"], self.gear.slots)
                 except Exception:  # noqa: BLE001
                     _LOG.debug("pob equip failed", exc_info=True)
-        res = {"read": read, "missing": missing, "mismatch": bad}
+        if read:
+            learned = set(self.positions.pos)
+            for slot in missing:
+                if slot in learned and slot in self.gear.slots:
+                    self.gear.remove(slot)
+                    emptied.append(slot)
+        unknown = [s for s in SLOT_LABELS if s != "jewel" and s not in self.positions.for_sweep()]
+        res = {
+            "read": read,
+            "missing": [s for s in missing if s not in emptied],
+            "emptied": emptied,
+            "mismatch": bad,
+            "unknown": unknown,
+        }
         await self.emit("gear", {**res, "gear": self.gear.slots, "build": self.build.info})
+        if self.guide.has_target:
+            try:
+                await self.emit("guide", await self.compute_guide())
+            except Exception:  # noqa: BLE001
+                _LOG.debug("guide after sweep failed", exc_info=True)
         return res
+
+    async def set_live_character(self, name: str) -> None:
+        """The game shows `name`: its gear (each character keeps its own) and guide."""
+        if not name:
+            return
+        self.gear.claim(str(self.build.info.get("character_name") or name))
+        if self.gear.switch(name):
+            await self.emit(
+                "gear", {"switched": name, "gear": self.gear.slots, "build": self.build.info}
+            )
 
     def on_copy_error(self, msg: str) -> None:
         self.emit_threadsafe("notice", {"level": "warn", "message": msg})
@@ -183,7 +219,7 @@ class App:
                 lambda: self.settings,
                 self.on_clipboard_item,
                 self.on_copy_error,
-                get_positions=lambda: dict(self.positions.pos),
+                get_positions=self.positions.for_sweep,
                 on_sweep=self.on_sweep,
             )
             self.copier.start()
@@ -204,6 +240,7 @@ class App:
             "last_item": self.last_item,
             "rate": self.session.rate_status(),
             "gear": self.gear.slots,
+            "gear_owner": self.gear.owner,
             "slot_labels": SLOT_LABELS,
             "stat_labels": LABELS,
             "weights": {**DEFAULT_WEIGHTS, **(self.settings.weights or {})},
@@ -472,10 +509,14 @@ class App:
         # Playing another character than the imported build: don't compare the guide with
         # that build's tree/gems/gear; treat the new character as fresh until it's read.
         xml = None if other else await self.current_xml()
-        gear = {} if other else self.gear.slots
+        live = str(self.char_live.get("character") or "")
+        # Gear is kept per character, so what's stored is the live character's.
+        gear = self.gear.slots if (not other or self.gear.owner == live) else {}
         lvl = int(self.char_live.get("level") or 0)
+        ch = self.passive_log.chars.get(live) if live else None
+        log_passives = list(ch["nodes"]) if ch and ch.get("complete") else None
         plan = await asyncio.get_running_loop().run_in_executor(
-            None, self.guide.plan, xml, gear, lvl
+            None, self.guide.plan, xml, gear, lvl, log_passives
         )
         if other:
             plan["other_build"] = {"imported": other, "playing": self.char_live.get("character")}
@@ -529,8 +570,9 @@ class App:
         return await self.compute_guide()
 
     async def log_watch(self) -> None:
-        """Follow Client.txt: level-ups refresh the guide (and the character)."""
-        from poe2brain.buyer.client_log import LogTail, detect, find_client_log
+        """Follow Client.txt: level-ups refresh the guide (and the character); spent
+        passive points update the tree."""
+        from poe2brain.buyer.client_log import LogTail, all_client_logs, detect, find_client_log
 
         loop = asyncio.get_running_loop()
         tail: LogTail | None = None
@@ -544,9 +586,23 @@ class App:
                     "character_name"
                 ):
                     self.mark_build_character(last["character"])
+                await self.set_live_character(last["character"])
         except Exception:  # noqa: BLE001
             _LOG.debug("initial log read failed", exc_info=True)
+        try:
+            for p in await loop.run_in_executor(None, all_client_logs, self.settings.client_log):
+                await loop.run_in_executor(None, self.passive_log.catch_up, p)
+            if self.guide.has_target:
+                await self.compute_guide()
+        except Exception:  # noqa: BLE001
+            _LOG.exception("passive log catch-up failed")
+
+        def on_text(text: str, pos: int) -> None:
+            if tail is not None and self.passive_log.feed(str(tail.path), text, pos):
+                self._passives_dirty = True
+
         last_look = 0.0
+        last_save = time.time()
         while True:
             try:
                 # Look for the log again now and then: the player may switch clients
@@ -556,12 +612,21 @@ class App:
                     p = await loop.run_in_executor(None, find_client_log, self.settings.client_log)
                     if p is not None and (tail is None or tail.path != p):
                         _LOG.info("following %s", p)
-                        tail = LogTail(p)
+                        await loop.run_in_executor(None, self.passive_log.catch_up, p)
+                        tail = LogTail(p, pos=self.passive_log.offset(p), on_text=on_text)
                     elif p is None:
                         tail = None
                 if tail is not None:
-                    for ev in await loop.run_in_executor(None, tail.poll):
+                    events = await loop.run_in_executor(None, tail.poll)
+                    for ev in events:
                         await self.on_level_up(ev)
+                    if self._passives_dirty:
+                        self._passives_dirty = False
+                        if not events and self.guide.has_target:
+                            await self.emit("guide", await self.compute_guide())
+                    if time.time() - last_save > 30:
+                        last_save = time.time()
+                        await loop.run_in_executor(None, self.passive_log.save)
             except Exception:  # noqa: BLE001
                 _LOG.exception("log watch failed")
             await asyncio.sleep(2 if tail else 60)
@@ -573,6 +638,7 @@ class App:
         from poe2brain.buyer.client_log import remember
 
         remember(ev)
+        await self.set_live_character(ev["character"])
         data: dict[str, Any] = {**ev, "old_level": old}
         if self.guide.has_target:
             try:
@@ -1009,6 +1075,94 @@ async def get_guide(request: web.Request) -> web.Response:
     except Exception as exc:  # noqa: BLE001
         _LOG.exception("guide failed")
         return web.json_response({"error": f"流派導引計算失敗：{exc}"}, status=500)
+
+
+_ICON_PATH = __import__("re").compile(r"^Art/[A-Za-z0-9_/\-]{3,160}$")
+_ICON_CDN = "https://cdn.poe2db.tw/image/{}.webp"
+
+
+def _fetch_icon(path: str) -> bytes | None:
+    """A game picture (skill icon, gem) by its art path, kept on disk after the first time."""
+    import httpx
+
+    from poe2brain.buyer.build_picker import UA
+
+    local = st.app_dir() / "icons" / (path + ".webp")
+    if local.is_file():
+        return local.read_bytes()
+    miss = local.with_suffix(".miss")
+    if miss.is_file() and time.time() - miss.stat().st_mtime < 86400:
+        return None
+    local.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        r = httpx.get(
+            _ICON_CDN.format(path), timeout=15, follow_redirects=True, headers={"User-Agent": UA}
+        )
+        if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/"):
+            local.write_bytes(r.content)
+            return r.content
+        miss.write_text(str(r.status_code))
+    except Exception:  # noqa: BLE001
+        _LOG.debug("icon %s failed", path, exc_info=True)
+    return None
+
+
+@routes.get("/api/icon")
+async def get_icon(request: web.Request) -> web.Response:
+    path = request.query.get("p", "").removesuffix(".dds")
+    if not _ICON_PATH.match(path) or ".." in path:
+        return web.Response(status=400)
+    data = await asyncio.get_running_loop().run_in_executor(None, _fetch_icon, path)
+    if data is None:
+        return web.Response(status=404)
+    return web.Response(
+        body=data, content_type="image/webp", headers={"Cache-Control": "max-age=2592000"}
+    )
+
+
+@routes.get("/api/guide/tree")
+async def get_guide_tree(request: web.Request) -> web.Response:
+    """The passive tree picture: node positions plus names (cached by the page), and the
+    guide's taken / wanted / next nodes."""
+    from poe2brain.buyer.guide import _node_view, _tree
+    from poe2brain.buyer.tree_layout import layout
+
+    app: App = request.app["app"]
+    plan = app.guide_plan if (app.guide_plan or {}).get("has_target") else await app.compute_guide()
+    p = plan.get("passives") or {}
+    t = app.guide.target()
+    version = (t["specs"][0]["tree_version"] if t and t["specs"] else "") or ""
+    loop = asyncio.get_running_loop()
+    tree = await loop.run_in_executor(None, _tree, version)
+    if tree is None or not getattr(tree, "source_path", None):
+        return web.json_response({"error": "找不到天賦樹資料"}, status=404)
+    state = {
+        "version": tree.tree_version,
+        "have": p.get("have_ids") or [],
+        "want": p.get("want_ids") or [],
+        "path": p.get("path_ids") or [],
+        "goals": p.get("goal_ids") or [],
+        "next": (p.get("next") or {}).get("id"),
+        "estimated": p.get("estimated") or 0,
+        "from_log": bool(p.get("from_log")),
+        "ascendancy": (plan.get("target") or {}).get("ascendancy") or "",
+        "stage_title": ((p.get("stages") or [{}])[p.get("stage") or 0] or {}).get("title", "")
+        if p.get("stages")
+        else "",
+    }
+    if request.query.get("state_only"):
+        return web.json_response({"state": state})
+
+    def build() -> dict[str, Any]:
+        lay = layout(str(tree.source_path))
+        names = {}
+        for nid in lay["nodes"]:
+            v = _node_view(tree, nid)
+            names[nid] = [v.get("zh") or v.get("name") or "", v.get("stats") or []]
+        return {"nodes": lay["nodes"], "edges": lay["edges"], "names": names}
+
+    data = await loop.run_in_executor(None, build)
+    return web.json_response({"state": state, **data})
 
 
 @routes.get("/api/picker")

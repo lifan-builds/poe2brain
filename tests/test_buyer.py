@@ -764,8 +764,15 @@ def test_sweep_results_fill_slots_and_positions_are_learned():
 
         app.emit = emit
         res = await app.apply_sweep([("ring1", ZH_RING), ("helmet", ZH_RING), ("boots", None)])
-        assert res == {"read": ["ring1"], "missing": ["boots"], "mismatch": ["helmet"]}
+        res.pop("unknown")
+        assert res == {"read": ["ring1"], "missing": ["boots"], "mismatch": ["helmet"], "emptied": []}  # noqa: E501
         assert app.gear.slots["ring1"]["name"]
+        # A slot whose spot is known but reads nothing (nothing worn there) is cleared.
+        app.positions.set("boots", (900, 500))
+        app.gear.set("boots", {"name": "old boots"})
+        res = await app.apply_sweep([("ring1", ZH_RING), ("boots", None)])
+        assert res["emptied"] == ["boots"] and "boots" not in app.gear.slots
+        app.positions.clear()
         assert events[-1][0] == "gear"
 
         client = TestClient(TestServer(build_app(app), host="127.0.0.1", port=app.settings.port))

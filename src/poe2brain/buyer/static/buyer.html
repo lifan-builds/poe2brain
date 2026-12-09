@@ -123,6 +123,20 @@ textarea{width:100%;min-height:80px}
 .gem.have{color:var(--muted);opacity:.65}.gem.missing{color:var(--gem);border-color:#1b6a65}.gem.upgrade{color:var(--warn);border-color:#6b5a2e}
 .gem.missing.now{background:#10332f;box-shadow:0 0 0 1px var(--gem) inset;color:#7ff0e4;font-weight:600}
 .gem small{color:var(--muted);font-weight:400}
+.gem{cursor:pointer}.gem:hover{filter:brightness(1.25)}.gem img{width:22px;height:22px;border-radius:50%;background:#0b0a08;margin:1px 0}
+.gem.sup img{border-radius:3px;width:18px;height:18px}
+#dlgTree{max-width:none;width:calc(100vw - 40px);height:calc(100vh - 40px);padding:10px;display:none;flex-direction:column}
+#dlgTree[open]{display:flex}
+#treeWrap{position:relative;flex:1;min-height:0;background:#0b0a08;border:1px solid var(--line);border-radius:6px;overflow:hidden;cursor:grab}
+#treeWrap.drag{cursor:grabbing}
+#treeSvg{width:100%;height:100%;display:block}
+#treeAsc{position:absolute;right:10px;bottom:10px;width:260px;height:260px;background:#12100d;border:1px solid var(--line);border-radius:6px}
+#treeAsc .t{position:absolute;left:8px;top:4px;font-size:12px;color:var(--muted)}
+#treeTip{position:absolute;pointer-events:none;background:#1b1813f2;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;max-width:320px;display:none;z-index:2}
+#treeTip b{color:#e8c66b}
+.tlg{display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-size:12px}.tlg i{width:12px;height:12px;border-radius:50%;display:inline-block}
+@keyframes tpulse{0%{stroke-width:30}50%{stroke-width:90}100%{stroke-width:30}}
+.tn-next{animation:tpulse 1.2s infinite}
 .gslot{display:grid;grid-template-columns:52px 1fr auto;gap:6px;align-items:center;border-top:1px solid #2a251f;padding:4px 0;font-size:12px}
 .gslot .tg{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gslot .cu{color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -256,6 +270,15 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <p class="help">天賦樹和技能寶石沒辦法從遊戲複製，所以 PoB2 這邊只算裝備：生命、護盾、抗性的比較會準，DPS 不準。抗性請照遊戲角色面板填在上方。</p>
   <p class="help" id="ncErr" style="color:var(--bad)"></p>
   <div class="row" style="justify-content:flex-end;margin-top:8px"><button onclick="dlgNewChar.close()">取消</button><button class="primary" id="btnNcGo">開始</button></div>
+</dialog>
+
+<dialog id="dlgTree">
+  <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+    <span><b id="treeTitle">天賦樹</b> <span class="help" id="treeInfo"></span></span>
+    <span class="row"><button class="sm" id="treeFocus">移到下一點</button><button class="sm" id="treeFit">看全圖</button><button class="sm" onclick="dlgTree.close()">關閉</button></span>
+  </div>
+  <div style="margin-bottom:6px"><span class="tlg"><i style="background:#4fc46a"></i>已點（攻略也有）</span><span class="tlg"><i style="background:#d9822b"></i>已點（攻略沒有）</span><span class="tlg"><i style="border:2px solid #e8c66b"></i>攻略要點、你還沒點</span><span class="tlg"><i style="background:#39d5ff"></i>下一點</span><span class="tlg"><i style="border:2px solid #39d5ff"></i>往目標的路線</span><span class="tlg"><i style="background:#3a352d"></i>其他</span><span class="help">滾輪縮放、拖曳移動；點一個天賦會複製它的名稱，到遊戲天賦樹按 Ctrl+F 貼上</span></div>
+  <div id="treeWrap"><svg id="treeSvg"></svg><div id="treeAsc"><span class="t">昇華</span><svg id="treeAscSvg" style="width:100%;height:100%"></svg></div><div id="treeTip"></div></div>
 </dialog>
 
 <dialog id="dlgPicker">
@@ -1077,11 +1100,15 @@ $('#btnWishSave').onclick = async () => {
 const es = new EventSource('/events');
 es.addEventListener('item', e => { const it = JSON.parse(e.data); renderItem(it); autoPlace(it); if (VIEW === 'results') { LAST = null; $('#results').innerHTML = '<div class="empty">勾選規格後按「搜尋」。</div>'; } });
 es.addEventListener('notice', e => { const d = JSON.parse(e.data); toast(d.message, d.level); if (S.login && S.login.window_open) { S.login.window_open = false; renderLogin(); } });
+es.addEventListener('guide', e => { GUIDE = JSON.parse(e.data); renderGuide(); if (dlgTree.open) refreshTree(); });
 es.addEventListener('gear', e => {
   const d = JSON.parse(e.data); S.gear = d.gear; if (d.build) S.build = d.build;
   renderBuild(); fillCmp(); renderList();
   const L = S.slot_labels, n = x => x.map(sl => L[sl] || sl).join('、');
-  loadGuide();
+  if (d.switched) { S.gear_owner = d.switched; loadGuide(); toast(`換成 ${d.switched} 的裝備欄（每個角色各記各的）`, 'ok', 5000); return; }
+  if (!d.read) { loadGuide(); return; }
+  if (d.emptied && d.emptied.length) toast(`這些格子沒穿東西，已清空：${n(d.emptied)}`, 'ok', 6000);
+  if (d.unknown && d.unknown.length) toast(`還不知道這些格子在畫面上的位置：${n(d.unknown)}。開著裝備欄，滑鼠移到那格按一次 F2 就會記住（之後 F3 一次讀完）`, 'warn', 12000);
   toast(`一鍵讀全身：讀到 ${d.read.length} 格` + (d.build && d.build.mode ? '，已交給 PoB2 計算' : ''), 'ok', 5000);
   if (d.missing.length) toast(`這些格子沒讀到（可能沒裝東西或裝備欄沒開）：${n(d.missing)}`, 'warn', 7000);
   if (d.mismatch.length) toast(`這些格子讀到的不是對應的裝備，位置可能變了，請逐格重讀一次：${n(d.mismatch)}`, 'warn', 9000);
@@ -1132,9 +1159,12 @@ function nodeTitle(n) { return n ? [n.zh && n.zh !== n.name ? n.name : '', ...(n
 function gemChip(g, nowSet) {
   const now = g.state === 'missing' && g.usable;
   const lv = g.required_level ? `<small>Lv${g.required_level}</small>` : '';
-  const tip = [g.name, g.uncut_tier ? `用第 ${g.uncut_tier} 階未切割${g.support ? '輔助' : '技能'}寶石切出（需人物 Lv${g.required_level}）` : '', g.state === 'have' ? '已經有了' : g.state === 'upgrade' ? '你有同系列的寶石，攻略用這個階級' : (g.usable ? '現在等級就能用' : `要等到 Lv${g.required_level}`)].filter(Boolean).join('\n');
-  return `<span class="gem ${g.state} ${now ? 'now' : ''}" title="${esc(tip)}">${g.support ? '' : '◆ '}${esc(g.zh || g.name)} ${lv}</span>`;
+  const nm = g.zh || g.name;
+  const tip = [nm !== g.name ? g.name : '', g.uncut_tier ? `用第 ${g.uncut_tier} 階未切割${g.support ? '輔助' : '技能'}寶石切出（需人物 Lv${g.required_level}）` : '', g.state === 'have' ? '已經有了' : g.state === 'upgrade' ? '你有同系列的寶石，攻略用這個階級' : (g.usable ? '現在等級就能用' : `要等到 Lv${g.required_level}`), '點一下複製名稱，到遊戲或市集貼上搜尋'].filter(Boolean).join('\n');
+  const img = g.icon ? `<img src="/api/icon?p=${encodeURIComponent(g.icon)}" alt="" loading="lazy" onerror="this.remove()">` : (g.support ? '' : '◆ ');
+  return `<span class="gem ${g.state} ${now ? 'now' : ''} ${g.support ? 'sup' : ''}" data-gem="${esc(nm)}" title="${esc(tip)}">${img}${esc(nm)} ${lv}</span>`;
 }
+async function copyGem(t) { try { await navigator.clipboard.writeText(t); toast(`已複製「${t}」，到遊戲寶石切割／商人或市集貼上搜尋`, 'ok', 3500); } catch { toast(t, 'ok'); } }
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast(`已複製「${t}」，在遊戲天賦樹按 Ctrl+F 貼上就會亮起來`, 'ok', 4000); } catch { toast(t, 'ok'); } }
 function renderGuide() {
   const g = GUIDE, body = $('#guideBody');
@@ -1151,7 +1181,7 @@ function renderGuide() {
     const stages = (p.stages || []).length > 1 ? `<select id="gStage" title="攻略的天賦樹階段"><option value="auto">自動（${esc((p.stages[p.stage] || {}).title)}）</option>${p.stages.map(s => `<option value="${s.index}" ${(g.stage_choice ?? null) === s.index ? 'selected' : ''}>${esc(s.title)}${s.min_level ? '・Lv' + s.min_level + '起' : ''}（${s.count} 點）</option>`).join('')}</select>` : '';
     const pct = p.want_count ? Math.round(100 * (p.want_count - p.missing_count - (p.asc_missing_count || 0)) / p.want_count) : 0;
     const nx = p.next, goal = (p.goals || [])[0];
-    const nextCard = nx ? `<div class="nextcard"><div class="lbl">下一點天賦${p.estimated ? `<span class="muted" title="還讀不到這個角色的天賦樹，假設你照攻略順序每級點一點（任務給的點數沒算進去）">　依等級估計你已點 ${p.estimated} 點</span>` : ''}</div>
+    const nextCard = nx ? `<div class="nextcard"><div class="lbl">下一點天賦${p.from_log ? '<span class="muted" title="遊戲記錄（Client.txt）每點一個天賦都會寫一行，這裡即時跟著更新">　已點的天賦來自遊戲記錄</span>' : ''}${p.estimated ? `<span class="muted" title="還讀不到這個角色的天賦樹，假設你照攻略順序每級點一點（任務給的點數沒算進去）">　依等級估計你已點 ${p.estimated} 點</span>` : ''}</div>
         <div class="row" style="justify-content:space-between"><span class="nm">${esc(nodeName(nx))}</span><span class="kind ${nx.kind}">${KIND[nx.kind] || ''}</span></div>
         ${(nx.stats || []).filter(x => x !== nx.zh).length ? `<div class="st">${nx.stats.filter(x => x !== nx.zh).map(esc).join('<br>')}</div>` : ''}
         ${goal && goal.id !== nx.id ? `<div class="st" style="margin-top:4px">通往 <b style="color:#e8c66b">${esc(nodeName(goal))}</b>（還要 ${goal.steps} 點）</div>` : ''}
@@ -1192,10 +1222,12 @@ function renderGuide() {
   const gearHead = need.length ? `<button class="sm go" id="btnWantAll" title="把這個階段缺的裝備全部加入想買清單（稀有裝：同部位、攻略詞綴至少六成、數值八成以上、需求等級不超過你的等級+2）；換階段後再按，會把舊階段的換成新的">缺的 ${need.length} 件全部通知我</button>` : '';
   const ob = g.other_build ? `<div class="pkwarn">你現在玩的是 <b>${esc(g.other_build.playing)}</b>，不是之前讀取的 ${esc(g.other_build.imported)}：天賦、寶石先當新角色從頭提示，裝備欄不比較舊角色的裝備。等 poe2db 有這個角色後（升級時會自動試著讀），就會照它的實際天賦提示。</div>` : '';
   body.innerHTML = ob + `<div class="gcols">
-    <div class="col"><h3>天賦</h3>${ph}</div>
+    <div class="col"><h3><span>天賦</span>${p.error ? '' : '<button class="sm go" id="btnTree" title="打開天賦樹，用顏色看已點、還沒點、下一點">看天賦樹</button>'}</h3>${ph}</div>
     <div class="col"><h3>寶石</h3>${gh}</div>
     <div class="col"><h3><span>裝備${g.gear_stage ? ` <small class="muted" title="裝備跟著天賦階段切換">（${esc(g.gear_stage)}）</small>` : ''}</span> ${gearHead}</h3>${gearH || '<div class="empty">攻略沒有裝備資料</div>'}</div></div>`;
   body.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy));
+  body.querySelectorAll('[data-gem]').forEach(b => b.onclick = () => copyGem(b.dataset.gem));
+  const bt = $('#btnTree'); if (bt) bt.onclick = openTree;
   const gs = $('#gStage'); if (gs) gs.onchange = () => guideChoose({stage: gs.value === 'auto' ? 'auto' : Number(gs.value)});
   const gk = $('#gSkillSet'); if (gk) gk.onchange = () => guideChoose({skill_set: Number(gk.value)});
   body.querySelectorAll('[data-gview]').forEach(b => b.onclick = async () => {
@@ -1348,6 +1380,133 @@ es.addEventListener('char_refresh', async e => {
   if (d.state === 'ok') { await loadState(); if (d.guide) GUIDE = d.guide; renderGuide(); }
   else renderCharRefresh();
 });
+// --- passive tree picture -------------------------------------------------------------
+let TREE = null, TREE_STATE = null, TVB = null, TFULL = null;
+const TR = {k: 75, n: 52, j: 44, a: 36, s: 26, t: 26, c: 40};
+async function openTree() {
+  dlgTree.showModal();
+  if (!TREE) {
+    $('#treeInfo').textContent = '載入天賦樹…';
+    try { TREE = await api('/api/guide/tree'); } catch (e) { $('#treeInfo').textContent = e.message; return; }
+    TREE_STATE = TREE.state;
+  } else {
+    try { TREE_STATE = (await api('/api/guide/tree?state_only=1')).state; } catch (e) { toast(e.message, 'warn'); }
+  }
+  drawTree(); treeFocus();
+}
+async function refreshTree() { try { TREE_STATE = (await api('/api/guide/tree?state_only=1')).state; drawTree(); } catch {} }
+function treeSets() {
+  const st = TREE_STATE || {};
+  return {have: new Set(st.have), want: new Set(st.want), path: new Set(st.path), goals: new Set(st.goals), next: st.next};
+}
+function nodeState(id, z) {
+  if (id === z.next) return 'next';
+  if (z.have.has(id)) return z.want.has(id) ? 'have' : 'extra';
+  if (z.path.has(id)) return 'path';
+  if (z.want.has(id)) return 'want';
+  return 'off';
+}
+const TCOL = {next: ['#39d5ff', '#bff3ff'], have: ['#4fc46a', '#a8f0b6'], extra: ['#d9822b', '#f3c08a'], path: ['#0b0a08', '#39d5ff'], want: ['#0b0a08', '#e8c66b'], off: ['#3a352d', '#4a443a']};
+function svgFor(ids, z, edges) {
+  const N = TREE.nodes; let out = '';
+  for (const [a, b, arc] of edges) {
+    const A = N[a], B = N[b]; if (!A || !B) continue;
+    const sa = nodeState(+a, z), sb = nodeState(+b, z);
+    const on = x => x === 'have' || x === 'extra';
+    let c = '#2e2a24', w = 14;
+    if (on(sa) && on(sb)) { c = '#3f9a52'; w = 26; }
+    else if ((on(sa) || sa === 'path' || sa === 'next') && (on(sb) || sb === 'path' || sb === 'next') && (sa === 'path' || sb === 'path' || sa === 'next' || sb === 'next')) { c = '#39d5ff'; w = 30; }
+    else if ((z.want.has(+a) || on(sa)) && (z.want.has(+b) || on(sb))) { c = '#8a7440'; w = 18; }
+    const d = arc ? `M${A[0]} ${A[1]}A${arc[2]} ${arc[2]} 0 0 ${arc[3]} ${B[0]} ${B[1]}` : `M${A[0]} ${A[1]}L${B[0]} ${B[1]}`;
+    out += `<path d="${d}" stroke="${c}" stroke-width="${w}" fill="none"/>`;
+  }
+  for (const id of ids) {
+    const n = N[id], st = nodeState(+id, z), [f, s] = TCOL[st], r = TR[n[2]] || 26;
+    const sw = st === 'off' ? 6 : (st === 'path' || st === 'want' ? 14 : 10);
+    out += `<circle data-n="${id}" class="${st === 'next' ? 'tn-next' : ''}" cx="${n[0]}" cy="${n[1]}" r="${st === 'next' ? r * 1.5 : r}" fill="${f}" stroke="${s}" stroke-width="${sw}"/>`;
+  }
+  return out;
+}
+function drawTree() {
+  if (!TREE) return;
+  const z = treeSets(), st = TREE_STATE || {}, N = TREE.nodes;
+  const main = Object.keys(N).filter(id => !N[id][3]);
+  const asc = Object.keys(N).filter(id => N[id][3] && N[id][3] === st.ascendancy);
+  const inMain = new Set(main), inAsc = new Set(asc);
+  const svg = $('#treeSvg');
+  svg.innerHTML = svgFor(main, z, TREE.edges.filter(([a, b]) => inMain.has(String(a)) && inMain.has(String(b))));
+  if (!TFULL) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const id of main) { const [x, y] = N[id]; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    TFULL = {x: x0 - 300, y: y0 - 300, w: x1 - x0 + 600, h: y1 - y0 + 600};
+    TVB = {...TFULL};
+  }
+  setVB();
+  const a = $('#treeAsc'), as = $('#treeAscSvg');
+  if (asc.length) {
+    a.style.display = '';
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const id of asc) { const [x, y] = N[id]; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    as.setAttribute('viewBox', `${x0 - 150} ${y0 - 150} ${x1 - x0 + 300} ${y1 - y0 + 300}`);
+    as.innerHTML = svgFor(asc, z, TREE.edges.filter(([a2, b2]) => inAsc.has(String(a2)) && inAsc.has(String(b2))));
+    a.querySelector('.t').textContent = '昇華：' + (ZH_CLASS[st.ascendancy] || st.ascendancy);
+  } else a.style.display = 'none';
+  const nx = st.next != null ? TREE.names[st.next] : null;
+  const src = st.from_log ? '已點＝遊戲記錄（即時）' : st.estimated ? `已點＝依等級推估 ${st.estimated} 點（照攻略順序）` : '已點＝最近讀取的角色資料';
+  $('#treeTitle').textContent = '天賦樹' + (st.stage_title && !/^天賦樹/.test(st.stage_title) ? `（${st.stage_title}）` : '');
+  $('#treeInfo').textContent = `已點 ${(st.have || []).length}、攻略這階段 ${(st.want || []).length} 點${nx ? `；下一點：${nx[0]}` : ''}　（${src}）`;
+}
+function setVB() { $('#treeSvg').setAttribute('viewBox', `${TVB.x} ${TVB.y} ${TVB.w} ${TVB.h}`); }
+function treeFocus() {
+  const st = TREE_STATE || {}, N = TREE && TREE.nodes; if (!N) return;
+  const ids = [st.next, ...(st.path || [])].filter(x => x != null && N[x] && !N[x][3]);
+  const pts = ids.length ? ids : (st.have || []).filter(x => N[x] && !N[x][3]);
+  if (!pts.length) { TVB = {...TFULL}; setVB(); return; }
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const id of pts) { const [x, y] = N[id]; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const w = Math.max(5000, (x1 - x0) * 1.6), h = Math.max(3200, (y1 - y0) * 1.6);
+  const r = $('#treeWrap').getBoundingClientRect(), asp = r.width / Math.max(1, r.height);
+  const W = Math.max(w, h * asp), H = W / asp;
+  TVB = {x: (x0 + x1) / 2 - W / 2, y: (y0 + y1) / 2 - H / 2, w: W, h: H}; setVB();
+}
+$('#treeFocus').onclick = treeFocus;
+$('#treeFit').onclick = () => { TVB = {...TFULL}; setVB(); };
+(() => {
+  const wrap = $('#treeWrap'), svg = $('#treeSvg'), tip = $('#treeTip');
+  let drag = null;
+  const pt = e => { const r = svg.getBoundingClientRect(); return {x: TVB.x + (e.clientX - r.left) / r.width * TVB.w, y: TVB.y + (e.clientY - r.top) / r.height * TVB.h}; };
+  svg.addEventListener('wheel', e => {
+    e.preventDefault(); if (!TVB) return;
+    const p = pt(e), k = e.deltaY > 0 ? 1.2 : 1 / 1.2;
+    TVB = {x: p.x - (p.x - TVB.x) * k, y: p.y - (p.y - TVB.y) * k, w: TVB.w * k, h: TVB.h * k}; setVB();
+  }, {passive: false});
+  svg.addEventListener('pointerdown', e => { drag = {x: e.clientX, y: e.clientY, vb: {...TVB}, moved: false}; wrap.classList.add('drag'); svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener('pointermove', e => {
+    if (drag) {
+      const r = svg.getBoundingClientRect(), dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+      TVB = {...drag.vb, x: drag.vb.x - dx / r.width * drag.vb.w, y: drag.vb.y - dy / r.height * drag.vb.h}; setVB(); return;
+    }
+  });
+  svg.addEventListener('pointerup', e => {
+    wrap.classList.remove('drag');
+    const was = drag; drag = null;
+    if (was && !was.moved) { const c = document.elementFromPoint(e.clientX, e.clientY); const id = c && c.dataset && c.dataset.n; if (id && TREE.names[id]) copyText(TREE.names[id][0]); }
+  });
+  const hover = e => {
+    const id = e.target.dataset && e.target.dataset.n;
+    if (!id || drag || !TREE) { tip.style.display = 'none'; return; }
+    const [nm, stats] = TREE.names[id] || ['', []], z = treeSets(), s = nodeState(+id, z);
+    const lab = {next: '下一點', have: '已點', extra: '已點（攻略沒有）', path: '往目標的路線', want: '攻略要點', off: ''}[s];
+    tip.innerHTML = `<b>${esc(nm || '天賦')}</b>${lab ? ` <span class="muted">${lab}</span>` : ''}${(stats || []).filter(x => x !== nm).map(x => `<div>${esc(x)}</div>`).join('')}`;
+    const r = wrap.getBoundingClientRect();
+    tip.style.left = Math.min(r.width - 330, e.clientX - r.left + 14) + 'px'; tip.style.top = (e.clientY - r.top + 14) + 'px'; tip.style.display = 'block';
+  };
+  wrap.addEventListener('mousemove', hover);
+  wrap.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+  $('#treeAscSvg').addEventListener('click', e => { const id = e.target.dataset && e.target.dataset.n; if (id && TREE.names[id]) copyText(TREE.names[id][0]); });
+})();
+
 loadGuide();
 loadState();
 setInterval(refreshRate, 5000);

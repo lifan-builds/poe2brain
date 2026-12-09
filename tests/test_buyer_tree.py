@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Passive tree picture, passives from the game log, gear per character, gem icons."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import pytest
+
+from poe2brain.buyer import guide
+from poe2brain.buyer.passive_log import PassiveLog
+
+FIXTURE = Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures" / "amazon_ice_shot.xml"
+L = "2026/12/09 11:0{} 1 a [INFO Client 1] "
+
+
+def test_passive_log_follows_character_and_refunds(tmp_path: Path) -> None:
+    pl = PassiveLog(tmp_path / "p.json")
+    text = "\n".join(
+        [
+            L.format(0) + "Connected to login.pathofexile2.tw in 16ms.",
+            L.format(1) + ": OOPPQQ（傭兵）目前等級： 2",
+            L.format(2) + "Successfully allocated passive skill id: projectiles18, name: 投射",
+            L.format(2) + "Successfully allocated passive skill id: projectiles18, name: 投射",
+            L.format(3) + "Successfully allocated passive skill id: spells18, name: 法術傷害",
+            L.format(4) + "Successfully unallocated passive skill id: spells18, name: 法術傷害",
+            # Another login: lines wait until the next level-up says whose they are.
+            L.format(5) + "Connected to login.pathofexile2.tw in 16ms.",
+            L.format(6) + "Successfully allocated passive skill id: fire1, name: x",
+            L.format(7) + ": JJCCAA（武聖）目前等級： 93",
+            L.format(8) + "Successfully allocated passive skill id: cold2, name: y",
+        ]
+    )
+    assert pl.feed("log", text + "\n")
+    assert pl.chars["OOPPQQ"]["nodes"] == ["projectiles18"]
+    assert pl.chars["OOPPQQ"]["complete"] is True
+    assert pl.chars["JJCCAA"]["nodes"] == ["fire1", "cold2"]
+    assert pl.chars["JJCCAA"]["complete"] is False  # seen first at 93: history unknown
+    assert pl.nodes("JJCCAA", {"fire1": 1}) is None
+    assert pl.nodes("OOPPQQ", {"projectiles18": 59915}) == {59915}
+
+
+def test_passive_log_catch_up_resumes(tmp_path: Path) -> None:
+    log = tmp_path / "Client.txt"
+    log.write_text(L.format(1) + ": AA（傭兵）目前等級： 2\n", "utf-8")
+    pl = PassiveLog(tmp_path / "p.json")
+    pl.catch_up(log)
+    with log.open("a", encoding="utf-8") as f:
+        f.write(L.format(2) + "Successfully allocated passive skill id: a1, name: x\n")
+        f.write(L.format(3) + "Successfully allocated passive skill id: a2, name: y")  # no \n yet
+    pl.catch_up(log)
+    assert pl.chars["AA"]["nodes"] == ["a1"]
+    with log.open("a", encoding="utf-8") as f:
+        f.write("\n")
+    PassiveLog(tmp_path / "p.json").catch_up(log)  # saved state picks up where it stopped
+    assert PassiveLog(tmp_path / "p.json").chars["AA"]["nodes"] == ["a1", "a2"]
+
+
+def test_gear_is_kept_per_character(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POE2BUYER_HOME", str(tmp_path))
+    from poe2brain.buyer.stores import GearStore
+
+    g = GearStore()
+    g.set("weapon", {"name": "old"})
+    g.claim("JJCCAA")
+    assert g.switch("OOPPQQ") and g.slots == {}
+    g.set("weapon", {"name": "new"})
+    assert g.switch("JJCCAA") and g.slots["weapon"]["name"] == "old"
+    again = GearStore()
+    assert again.owner == "JJCCAA" and again.others["OOPPQQ"]["weapon"]["name"] == "new"
+
+
+def test_sweep_positions_mirror_and_dedupe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POE2BUYER_HOME", str(tmp_path))
+    from poe2brain.buyer.stores import SlotPositions
+
+    sp = SlotPositions()
+    sp.pos = {
+        "body": [1744, 338],
+        "weapon": [1506, 282],
+        "ring1": [1808, 314],
+        "ring2": [1808, 314],
+    }
+    got = sp.for_sweep()
+    assert got["offhand"] == [1982, 282]
+    assert sorted([got["ring1"], got["ring2"]]) == [[1680, 314], [1808, 314]]
+    sp.set("ring2", [1680, 315])  # learning a spot takes it away from any other slot
+    assert sp.pos.get("ring1") == [1808, 314] and sp.pos["ring2"] == [1680, 315]
+
+
+def test_tree_layout_edges_are_short_and_plan_has_ids() -> None:
+    from poe2brain.buyer.tree_layout import layout
+
+    t = guide._tree("")
+    if t is None or not getattr(t, "source_path", None):
+        pytest.skip("no passive tree data")
+    lay = layout(str(t.source_path))
+    n = lay["nodes"]
+    d = sorted(math.dist(n[a][:2], n[b][:2]) for a, b, _ in lay["edges"])
+    assert d[len(d) // 2] < 600  # neighbours sit next to each other
+    assert lay["string_ids"]
+    xml = FIXTURE.read_text(encoding="utf-8")
+    g = guide.Guide.__new__(guide.Guide)
+    g._parsed, g.data, g._stage = guide.parse_build(xml), {"xml": xml}, None
+    sid = next(s for s, i in lay["string_ids"].items() if i in t.nodes and i in n)
+    p = g.plan(None, {}, 2, log_passives=[sid])["passives"]
+    assert p["from_log"] and p["have_ids"] == [lay["string_ids"][sid]]
+    assert p["want_ids"] and p["next"]["id"] in n
+
+
+def test_gem_icons() -> None:
+    from poe2brain.buyer.skill_icons import icon_for
+
+    assert icon_for("Fireball").startswith("Art/2DArt/SkillIcons/")
+    v = guide._gem_view({"name": "Controlled Destruction", "support": True})
+    assert v["icon"].startswith("Art/2DItems/Gems/") or v["icon"] == ""
