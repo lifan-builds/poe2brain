@@ -46,3 +46,26 @@ def test_record_summarize_and_alerts(tmp_path: Path):
     assert summary["top_misses"][0]["token"] == "电球血法"
     md = format_perf_report(summary)
     assert "poe2brain-perf" in md and "Alerts" in md
+
+
+def test_wrap_mcp_wire_and_perf_cli(tmp_path: Path, monkeypatch, capsys):
+    import json
+    from poe2brain.cli import _try_stdlib_fast_path
+    from poe2brain.mcp.common import _wrap_mcp_wire
+
+    monkeypatch.setenv("POE2BRAIN_LOG_DIR", str(tmp_path))
+
+    def poe2_search_fake(query: str) -> dict:
+        return {"ok": True, "results": []}
+
+    wrapped = _wrap_mcp_wire(poe2_search_fake)
+    raw = wrapped(query="missing-unique-ring")
+    assert json.loads(raw) == {"ok": True, "results": []}
+
+    rc = _try_stdlib_fast_path(["perf", "--json"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["total_calls"] == 1
+    assert "poe2_search_fake" in out["tools"]
+    assert out["top_misses"][0]["token"] == "missing-unique-ring"
+

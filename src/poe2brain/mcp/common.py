@@ -126,15 +126,49 @@ def _wrap_mcp_output_guard(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def _wrap_mcp_wire(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Emit compact single-line JSON on MCP wire while keeping Python tool calls returning dicts."""
+    """Emit compact single-line JSON on MCP wire while recording zero-phone-home local telemetry."""
     guarded = _wrap_mcp_output_guard(fn)
+    tool_name = getattr(fn, "__name__", "unknown")
 
     @functools.wraps(fn)
     def _wire(*args: Any, **kwargs: Any) -> Any:
-        result = guarded(*args, **kwargs)
-        if isinstance(result, (dict, list)):
-            return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
-        return result
+        import time
+
+        from poe2brain.telemetry import record_tool_event
+
+        t0 = time.perf_counter()
+        ok = True
+        error_code: str | None = None
+        meta: dict[str, Any] | None = None
+        try:
+            result = guarded(*args, **kwargs)
+            if isinstance(result, dict):
+                if result.get("ok") is False or result.get("error"):
+                    ok = False
+                    raw_err = result.get("error_code") or result.get("error") or "tool_error"
+                    error_code = str(raw_err)[:64]
+                if "search" in tool_name:
+                    hits = result.get("results") if isinstance(result.get("results"), list) else result.get("records")
+                    if isinstance(hits, list) and len(hits) == 0:
+                        q = kwargs.get("query") or (args[0] if args and isinstance(args[0], str) else None)
+                        if isinstance(q, str) and q.strip():
+                            meta = {"zero_match_query": q.strip()}
+            if isinstance(result, (dict, list)):
+                return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+            return result
+        except Exception as exc:
+            ok = False
+            error_code = type(exc).__name__
+            raise
+        finally:
+            record_tool_event(
+                tool=tool_name,
+                ok=ok,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                surface="mcp",
+                error_code=error_code,
+                meta=meta,
+            )
 
     return _wire
 

@@ -43,6 +43,11 @@ def _try_stdlib_fast_path(argv: list[str]) -> int | None:
     if cleaned in (["version", "--json"], ["status", "--json"]):
         return _fast_version_json(**ctrl_kw)
 
+    if cleaned[0] == "perf":
+        from poe2brain.telemetry import run_perf_cli
+
+        return run_perf_cli(cleaned[1:], json_out=json_out)
+
     if len(cleaned) >= 2 and cleaned[0] == "pob":
         from poe2brain.cli._fast_pob import (
             _fast_pob_daemon_command,
@@ -701,6 +706,13 @@ def _build_typer_app() -> Any:
             "register_web_commands",
             "Launch the local interactive PoE2 Build Upgrade Auditor web studio ('GET /').",
             True,
+        ),
+        (
+            "perf",
+            "poe2brain.telemetry",
+            "perf_cmd",
+            "Show local zero-phone-home MCP/CLI latency, miss, and alert summary.",
+            False,
         ),
     )
 

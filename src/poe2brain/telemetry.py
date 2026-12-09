@@ -198,3 +198,36 @@ def format_perf_report(summary: dict[str, Any], fmt: str = "markdown") -> str:
         for m in summary["top_misses"][:5]:
             lines.append(f"- {m['token']} ({m['count']}x)")
     return "\n".join(lines)
+
+
+def build_perf_report(days: int = 7, fmt: str = "markdown", log_dir: Path | None = None) -> str:
+    events = load_perf_events(days=days, log_dir=log_dir)
+    summary = summarize_perf_events(events, days=days, log_dir=log_dir)
+    return format_perf_report(summary, fmt=fmt)
+
+
+def run_perf_cli(argv: list[str], *, json_out: bool = False) -> int:
+    import argparse
+    import sys
+
+    parser = argparse.ArgumentParser(prog="poe2 perf", add_help=True)
+    parser.add_argument("--days", type=int, default=7, help="Lookback window in days (default: 7)")
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Output JSON summary")
+    args = parser.parse_args(argv)
+    fmt = "json" if (args.as_json or json_out) else "markdown"
+    sys.stdout.write(build_perf_report(days=max(1, min(90, args.days)), fmt=fmt) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+def perf_cmd(
+    days: int = 7,
+    json_out: bool = False,
+) -> None:
+    """Show local zero-phone-home MCP/CLI latency, error, miss, and alert summary."""
+    import sys
+
+    fmt = "json" if json_out else "markdown"
+    sys.stdout.write(build_perf_report(days=max(1, min(90, days)), fmt=fmt) + "\n")
+    sys.stdout.flush()
+
