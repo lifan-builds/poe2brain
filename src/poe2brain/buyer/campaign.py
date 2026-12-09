@@ -130,6 +130,17 @@ def gain_text(what: str) -> str:
     return re.sub(r"\[(?:[^|\]]*\|)?([^\]]*)\]", r" \1", what).strip()
 
 
+def _points(step: dict[str, Any], t: str) -> int:
+    """Quest passive points a step hands out (0 = not a points step)."""
+    why = (tier(step) or ("", ""))[1]
+    if "天賦點" not in why or re.search(r"有機率掉|速通社群", t):
+        return 0
+    m = re.search(r"([0-9一二兩三]+) ?點天賦點", t)
+    if not m:
+        return 2
+    return {"一": 1, "二": 2, "兩": 2, "三": 3}.get(m.group(1)) or int(m.group(1))
+
+
 def step_key(step: dict[str, Any]) -> str:
     """Stable id of a step across route updates (zone + text)."""
     import hashlib
@@ -176,6 +187,9 @@ class Route:
         # Steps the player ticked off (step_key), for the current character.
         self.done: dict[str, str] = _done_map(st.get("done"))  # key -> "auto" | "manual"
         self.gains: list[str] = list(st.get("gains") or [])  # the log's "已獲得" lines
+        # From the passive tree in the game log (set by the server): quest points spent
+        # beyond what levels give, and ascendancy points spent.
+        self.tree: dict[str, Any] | None = None
         self.ptr = self.block_start(self.ptr)
 
     # --- persistence ---------------------------------------------------------------
@@ -434,9 +448,54 @@ class Route:
                 self.done.pop(key, None)
             self._remember_char()
 
-    def _step_view(self, s: dict[str, Any], j: int, cur: int, end: int) -> dict[str, Any]:
+    def set_tree(self, info: dict[str, Any] | None) -> bool:
+        """{"name", "level", "spent", "asc"} for the character, from the passive log."""
+        if info is not None and self.char and info.get("name") != self.char:
+            info = None
+        changed = info != self.tree
+        self.tree = info
+        return changed
+
+    def _derived(self, cur: int) -> tuple[dict[str, str], dict[str, Any] | None]:
+        """Steps the passive tree proves done (key -> why), and the quest-points summary."""
+        t = self.tree
+        if not t:
+            return {}, None
+        out: dict[str, str] = {}
+        end = self.block_end(cur)
+        quest = max(0, int(t["spent"]) - max(0, int(t["level"]) - 1))
+        due = 0
+        pts_steps = []
+        for s in self.steps[: end + 1]:
+            txt = "".join(x["text"] for x in self.parts(s))
+            n = _points(s, txt)
+            if n:
+                due += n
+                pts_steps.append(step_key(s))
+        free = max(0, int(t["level"]) - 1)
+        why = (
+            f"天賦樹：你點了 {t['spent']} 點，Lv{t['level']} 只給 {free} 點，"
+            f"多的 {quest} 點來自任務"
+        )
+        if pts_steps and quest >= due:
+            for k in pts_steps:
+                out[k] = why
+        # Ascendancy: 2 points per trial; the first trial is act 2, the second act 3.
+        asc = int(t.get("asc") or 0)
+        for s in self.steps:
+            if (tier(s) or ("", ""))[1] != "永久：昇華點":
+                continue
+            if (s["act"] <= 2 and asc >= 1) or (s["act"] == 3 and asc >= 3):
+                out[step_key(s)] = f"天賦樹：已點 {asc} 個昇華天賦"
+        summary = {"quest": quest, "due": due, "spent": t["spent"], "level": t["level"]}
+        return out, summary
+
+    def _step_view(
+        self, s: dict[str, Any], j: int, cur: int, end: int, derived: dict[str, str] | None = None
+    ) -> dict[str, Any]:
         tr = tier(s)
         key = step_key(s)
+        proof = (derived or {}).get(key)
         return {
             "key": key,
             "parts": self.parts(s),
@@ -444,8 +503,9 @@ class Route:
             "sub": [x.get("zh") or x.get("en") or "" for x in s.get("sub") or []],
             "tier": tr[0] if tr else None,
             "why": tr[1] if tr else "",
-            "done": key in self.done,
-            "auto": self.done.get(key) == "auto",
+            "done": key in self.done or bool(proof),
+            "auto": self.done.get(key) == "auto" or bool(proof and key not in self.done),
+            "proof": proof or ("遊戲記錄：已獲得" if self.done.get(key) == "auto" else ""),
             "state": "passed" if j < cur else ("here" if j <= end else "todo"),
         }
 
@@ -485,8 +545,9 @@ class Route:
             end = self.block_end(cur)
             s0 = self.steps[cur]
             act = s0["act"]
+            derived, qsum = self._derived(cur)
             block = [
-                self._step_view(s, j, cur, end)
+                self._step_view(s, j, cur, end, derived)
                 for j, s in enumerate(self.steps[cur : end + 1], start=cur)
             ]
             nxt = None
@@ -507,7 +568,7 @@ class Route:
             for j, s in enumerate(self.steps):
                 if s["act"] != act:
                     continue
-                v = self._step_view(s, j, cur, end)
+                v = self._step_view(s, j, cur, end, derived)
                 if v["tier"] != "must":
                     continue
                 kinds = [p["k"] for p in s["p"] if p["k"] in ("passive", "spirit")]
@@ -523,6 +584,7 @@ class Route:
                         "text": "".join(x["text"] for x in v["parts"]),
                         "state": state,
                         "auto": v["auto"],
+                        "proof": v["proof"],
                         "start": self.block_start(j),
                     }
                 )
@@ -555,6 +617,7 @@ class Route:
                 "char": self.char,
                 "char_level": self.char_level,
                 "gains": self.gains[-8:],
+                "quest_points": qsum,
                 "rewards": rewards,
                 "progress": {
                     "block": bi + 1,
