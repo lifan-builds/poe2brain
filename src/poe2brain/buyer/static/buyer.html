@@ -123,7 +123,10 @@ textarea{width:100%;min-height:80px}
 .gem.have{color:var(--muted);opacity:.65}.gem.missing{color:var(--gem);border-color:#1b6a65}.gem.upgrade{color:var(--warn);border-color:#6b5a2e}
 .gem.missing.now{background:#10332f;box-shadow:0 0 0 1px var(--gem) inset;color:#7ff0e4;font-weight:600}
 .gem small{color:var(--muted);font-weight:400}
-.gem.later{opacity:.6;border-style:dashed}.gem small.wait{color:var(--warn)}
+.gem.later{opacity:.6;border-style:dashed}
+.skrow{display:flex;flex-wrap:wrap;align-items:center;gap:2px;padding:4px 0;border-top:1px solid #3a3226}.skrow:first-of-type{border-top:0}
+.skrow .plug{color:var(--muted);font-size:11px;margin:0 4px}.skrow .sockets{display:inline-flex;flex-wrap:wrap}
+.skrow>.help{flex-basis:100%}.gem small.wait{color:var(--warn)}
 .gem{cursor:pointer}.gem:hover{filter:brightness(1.25)}.gem img{width:22px;height:22px;border-radius:50%;background:#0b0a08;margin:1px 0}
 .gem.sup img{border-radius:3px;width:18px;height:18px}
 #dlgTree{max-width:none;width:calc(100vw - 40px);height:calc(100vh - 40px);padding:10px;display:none;flex-direction:column}
@@ -1216,7 +1219,17 @@ function renderGuide() {
     const sets = (gm.skill_sets || []).length > 1 ? `<select id="gSkillSet">${gm.skill_sets.map(s => `<option value="${s.index}" ${s.index === gm.skill_set ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}</select>` : '';
     const known = c.has_gems;
     const how = `<div class="help" style="margin-top:4px">怎麼拿：撿到「未切割的技能寶石」（輔助寶石是「未切割的輔助寶石」）右鍵使用，在清單裡選這個名稱；寶石旁的「N 階」是至少要幾級的未切割寶石。點寶石會複製名稱，也可以貼到市集搜尋。</div>`;
-    const now = (gm.now || []).length ? `<div class="nextcard"><div class="lbl">${known ? `現在可以裝、你還沒有的寶石（${gm.now.length}）` : `你這個等級能用的寶石（${gm.now.length}）<span class="muted" title="新角色還讀不到身上裝了哪些寶石，所以列出攻略在這個等級用的全部；已經裝了的就不用管">　讀不到你身上的寶石，已裝的請略過</span>`}</div><div>${gm.now.slice(0, 10).map(x => gemChip(x)).join('')}</div>${how}</div>` : `<div class="help" style="margin-bottom:6px">${known ? '目前等級能用的寶石都裝了。' : '還沒有你的寶石資料：按上方「讀取台服角色」。'}</div>`;
+    const rows = (gm.groups || []).filter(grp => grp.gems.some(x => x.state !== 'have' && x.usable));
+    const rowH = grp => {
+      const act = grp.gems.find(x => !x.support), all = grp.gems.filter(x => x.support);
+      const sups = all.filter(x => x.usable || x.state === 'have'), later = all.length - sups.length;
+      const head = act ? gemChip(act) : '<span class="muted">（攻略沒放主動技能）</span>';
+      const tail = sups.length ? `<span class="plug">插</span><span class="sockets">${sups.map(x => gemChip(x)).join('')}</span>` : (all.length ? '' : '<span class="plug">不用插輔助</span>');
+      const more = later ? `<span class="plug">之後還要插 ${later} 顆</span>` : '';
+      const note = act && act.state !== 'have' && !act.usable ? `<div class="help" style="margin:2px 0 0 4px">這個技能要 Lv${act.required_level} 才能用；輔助寶石可以先拿好</div>` : '';
+      return `<div class="skrow">${head}${tail}${more}${note}</div>`;
+    };
+    const now = rows.length ? `<div class="nextcard"><div class="lbl">現在可以裝的寶石（${(gm.now || []).length}）　<span class="muted">每一列是遊戲裡的一個技能欄：左邊是主動技能，右邊是插在它上面的輔助寶石</span>${known ? '' : '<span class="muted" title="新角色還讀不到身上裝了哪些寶石，所以列出攻略在這個等級用的全部；已經裝了的就不用管">　讀不到你身上的寶石，已裝的請略過</span>'}</div>${rows.map(rowH).join('')}${how}</div>` : `<div class="help" style="margin-bottom:6px">${known ? '目前等級能用的寶石都裝了。' : '還沒有你的寶石資料：按上方「讀取台服角色」。'}</div>`;
     const later = gm.next_level ? `<div class="help">下一個能用的寶石在 <b>Lv${gm.next_level}</b>：${(gm.later || []).filter(x => x.required_level === gm.next_level).map(x => esc(x.zh || x.name)).join('、')}（虛線框的寶石都是等級還不夠）</div>` : '';
     const open = (gm.groups || []).filter(grp => grp.main || grp.missing), done = (gm.groups || []).filter(grp => !grp.main && !grp.missing);
     const groups = open.map(grp => `<div class="gemgrp"><div class="gl">${grp.main ? '<b style="color:var(--accent)">主技能</b> ' : ''}${esc(grp.label || '')}${grpNote(grp, known)}</div>${grp.gems.map(x => gemChip(x)).join('')}</div>`).join('')
