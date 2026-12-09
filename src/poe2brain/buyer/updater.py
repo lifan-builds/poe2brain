@@ -132,7 +132,7 @@ def restart_script_windows(
     if deps_changed:
         steps.append(f"& '{uv}' sync --extra buyer")
     steps += [
-        f"Start-Process -WindowStyle Minimized -WorkingDirectory '{rp}' -FilePath '{uv}' "
+        f"Start-Process -WindowStyle Hidden -WorkingDirectory '{rp}' -FilePath '{uv}' "
         f"-ArgumentList {arg_list}",
         "Stop-Transcript | Out-Null",
     ]

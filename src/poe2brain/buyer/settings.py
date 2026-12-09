@@ -78,6 +78,8 @@ class BuyerSettings:
     # After a level-up in the log, re-read the Taiwan character from poe2db (PoB2 stays current).
     auto_char_refresh: bool = True
     client_log: str = ""  # game logs\Client.txt; empty = look in the usual install folders
+    # Close the dashboard (server) this many minutes after the last page closed; 0 = never.
+    close_after_page_minutes: int = 3
 
     def public(self) -> dict[str, Any]:
         return asdict(self)

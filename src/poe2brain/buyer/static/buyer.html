@@ -171,6 +171,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <span style="flex:1"></span>
   <button id="btnPaste">貼上物品</button>
   <button id="btnSettings">設定</button>
+  <button id="btnQuit" title="關掉背景的儀表板程式（之後用桌面捷徑「POE2 儀表板」再開）">關閉儀表板</button>
 </header>
 
 <div id="loginBar" hidden style="display:flex;gap:10px;align-items:center;padding:6px 14px;background:#4a1f1f;border-bottom:1px solid var(--bad);font-size:13px">
@@ -322,6 +323,9 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
   <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sAutoChar" style="width:auto"> 升級時自動重新讀取台服角色（從 poe2db，最快每 2 分鐘一次），流派導引跟著更新</label>
   <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sAutoUpd" style="width:auto"> 有新版時自動更新並重開（約每 10 分鐘檢查）</label>
   <div class="row"><button id="btnUpdCheck">立刻檢查更新</button><span class="help" id="updInfo"></span></div>
+  <label>關掉網頁後幾分鐘自動關閉儀表板（0＝不自動關）</label>
+  <input id="sCloseAfter" type="number" min="0" max="120" style="width:90px">
+  <div class="row"><button id="btnShortcut" title="在桌面放「POE2 儀表板」：沒在跑就在背景啟動（不跳黑色視窗），再開這個網頁">建立桌面捷徑</button><span class="help" id="scInfo"></span></div>
   <label>POESESSID（只存在這台電腦）</label>
   <div class="row"><input id="sSid" type="password" placeholder="留空＝不變更" style="flex:1"><button data-login title="開一個登入視窗，登入後自動存好">用登入視窗取得</button><button id="btnSidClear">清除</button></div>
   <p class="help">只有「即時 live search」和「直接傳送」需要。取得方式：瀏覽器登入你玩的伺服器官網 → F12 → Application → Cookies → POESESSID。等同登入狀態，不要給別人。</p>
@@ -1005,7 +1009,7 @@ function openSettings() {
   $('#sHotkey').value = s.hotkey; $('#sSweep').value = s.sweep_hotkey || '<f3>';
   $('#sweepHelp').innerHTML = `已記住 ${(S.slot_positions || []).length}/10 格的位置。位置是用一般熱鍵逐格讀裝備時記下的（要勾「讀到裝備自動放入」）；換解析度或視窗位置後，逐格重讀一次就會更新。 <button class="sm" id="btnClearPos">清除位置</button>`;
   $('#btnClearPos').onclick = async () => { await api('/api/gear/positions/clear', {method: 'POST'}); S.slot_positions = []; toast('已清除裝備格位置', 'ok'); dlgSettings.close(); renderGear(); }; $('#sMouse').value = s.alt_click ? 'alt_left' : (s.mouse_trigger || 'none');
-  $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode; $('#sLog').value = s.client_log || ''; $('#sAutoUpd').checked = s.auto_update !== false; $('#sAutoChar').checked = s.auto_char_refresh !== false;
+  $('#sCopy').value = s.copy_keys; $('#sTol').value = s.roll_tolerance; $('#sTravel').value = s.travel_mode; $('#sLog').value = s.client_log || ''; $('#sAutoUpd').checked = s.auto_update !== false; $('#sAutoChar').checked = s.auto_char_refresh !== false; $('#sCloseAfter').value = s.close_after_page_minutes ?? 3;
   $('#sUA').value = s.user_agent; $('#sSound').checked = s.notify_sound; $('#sSid').value = '';
   $('#sDiv').value = s.divine_in_exalted || 0;
   $('#wGrid').innerHTML = Object.entries(S.weights).map(([k, v]) => `<span>${esc(S.stat_labels[k] || k)}</span><input type="number" step="any" data-w="${k}" value="${v}">`).join('');
@@ -1046,7 +1050,7 @@ $('#btnSettingsSave').onclick = async () => {
     const r = await api('/api/settings', {method: 'POST', body: {
       server: $('#sServer').value, league: $('#sLeague').value, hotkey: $('#sHotkey').value.trim() || '<f2>', sweep_hotkey: $('#sSweep').value.trim() || '<f3>',
       mouse_trigger: $('#sMouse').value, alt_click: false,
-      copy_keys: $('#sCopy').value, roll_tolerance: Number($('#sTol').value), travel_mode: $('#sTravel').value, client_log: $('#sLog').value.trim(), auto_update: $('#sAutoUpd').checked, auto_char_refresh: $('#sAutoChar').checked,
+      copy_keys: $('#sCopy').value, roll_tolerance: Number($('#sTol').value), travel_mode: $('#sTravel').value, client_log: $('#sLog').value.trim(), auto_update: $('#sAutoUpd').checked, auto_char_refresh: $('#sAutoChar').checked, close_after_page_minutes: Number($('#sCloseAfter').value || 0),
       user_agent: $('#sUA').value.trim(), notify_sound: $('#sSound').checked,
       divine_in_exalted: Number($('#sDiv').value) || 0,
       weights: Object.fromEntries([...document.querySelectorAll('[data-w]')].map(i => [i.dataset.w, Number(i.value) || 0]))}});
@@ -1089,6 +1093,20 @@ function waitAndReload() {
     catch { down = true; }
   }, 1000);
 }
+function showClosed() {
+  document.body.innerHTML = '<div style="max-width:520px;margin:80px auto;text-align:center;font-size:16px;line-height:1.8">儀表板已關閉。<br>要再用時，點桌面的「POE2 儀表板」捷徑。<br><small class="muted">這個分頁可以關掉了。</small></div>';
+}
+es.addEventListener('closing', () => { es.close(); showClosed(); });
+$('#btnQuit').onclick = async () => {
+  if (!confirm('要關閉儀表板嗎？想買清單的通知也會停止，之後用桌面捷徑再開。')) return;
+  try { await api('/api/shutdown', {method: 'POST'}); } catch (e) { /* already going */ }
+  es.close(); showClosed();
+};
+$('#btnShortcut').onclick = async () => {
+  $('#scInfo').textContent = '建立中…';
+  try { const r = await api('/api/shortcut', {method: 'POST'}); $('#scInfo').textContent = '已建立：' + r.path; }
+  catch (e) { $('#scInfo').textContent = e.message; }
+};
 es.addEventListener('update', e => { toast(JSON.parse(e.data).message, 'ok', 30000); waitAndReload(); });
 es.addEventListener('update_available', e => { const d = JSON.parse(e.data); $('#updInfo').textContent = `有 ${d.behind} 個新版本更新`; });
 $('#btnUpdCheck').onclick = async () => {

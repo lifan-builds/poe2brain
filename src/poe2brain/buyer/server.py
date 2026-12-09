@@ -13,6 +13,8 @@ import copy
 import json
 import logging
 import os
+import subprocess
+import sys
 import time
 import webbrowser
 from pathlib import Path
@@ -60,6 +62,22 @@ def with_pob_text(item: Any, tolerance: float) -> dict[str, Any]:
     return summary
 
 
+_NO_WINDOW: dict[str, Any] = (
+    {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+)
+
+
+def _child_python() -> str:
+    """python.exe for helper windows even when we run windowless under pythonw.exe (their
+    result comes back on stdout, which pythonw doesn't give them)."""
+    exe = sys.executable
+    if exe.lower().endswith("pythonw.exe"):
+        alt = exe[: -len("pythonw.exe")] + "python.exe"
+        if os.path.exists(alt):
+            return alt
+    return exe
+
+
 class App:
     def __init__(self) -> None:
         self.settings = st.load_settings()
@@ -68,6 +86,7 @@ class App:
         )
         self.wishlist = Wishlist()
         self.clients: set[asyncio.Queue[str]] = set()
+        self.last_page_seen = time.time()
         self.watch = WatchManager(
             self.session, self.wishlist, self.emit, lambda: self.settings, st.get_poesessid
         )
@@ -257,6 +276,23 @@ class App:
         loop.call_later(0.8, os._exit, 0)
         return res
 
+    def quit_soon(self, reason: str) -> None:
+        _LOG.info("closing the dashboard: %s", reason)
+        asyncio.get_running_loop().call_later(0.8, os._exit, 0)
+
+    async def page_watch(self) -> None:
+        """Close the dashboard a few minutes after its last page was closed (the desktop
+        shortcut starts it again). Reloads and update restarts reconnect well within that."""
+        while True:
+            await asyncio.sleep(20)
+            if self.clients or self.updating:
+                self.last_page_seen = time.time()
+                continue
+            mins = int(self.settings.close_after_page_minutes or 0)
+            if mins > 0 and time.time() - self.last_page_seen > mins * 60:
+                self.quit_soon(f"no page open for {mins} min")
+                return
+
     async def update_watch(self, every_s: float = 600) -> None:
         await asyncio.sleep(20)
         while True:
@@ -307,15 +343,15 @@ class App:
         return {"pending": True}
 
     async def _poe2db_window(self, name: str) -> None:
-        import sys
 
         self.poe2db_proc = await asyncio.create_subprocess_exec(
-            sys.executable,
+            _child_python(),
             "-m",
             "poe2brain.buyer.poe2db_window",
             name,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
+            **_NO_WINDOW,
         )
         try:
             out, _ = await self.poe2db_proc.communicate()
@@ -344,16 +380,16 @@ class App:
 
     async def open_login_window(self) -> None:
         """Run the login window as its own process and take the POESESSID it reports."""
-        import sys
 
         site = site_for(self.settings)
         self.login_proc = await asyncio.create_subprocess_exec(
-            sys.executable,
+            _child_python(),
             "-m",
             "poe2brain.buyer.login_window",
             site,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
+            **_NO_WINDOW,
         )
         try:
             out, _ = await self.login_proc.communicate()
@@ -658,6 +694,7 @@ async def events(request: web.Request) -> web.StreamResponse:
     await resp.prepare(request)
     q: asyncio.Queue[str] = asyncio.Queue()
     app.clients.add(q)
+    app.last_page_seen = time.time()
     try:
         await resp.write(b": hello\n\n")
         while True:
@@ -670,7 +707,38 @@ async def events(request: web.Request) -> web.StreamResponse:
         pass
     finally:
         app.clients.discard(q)
+        app.last_page_seen = time.time()
     return resp
+
+
+@routes.get("/api/ping")
+async def get_ping(request: web.Request) -> web.Response:
+    return web.json_response({"ok": True, "app": "poe2-buyer"})
+
+
+@routes.post("/api/shutdown")
+async def post_shutdown(request: web.Request) -> web.Response:
+    """The page's 「關閉儀表板」 button."""
+    app: App = request.app["app"]
+    await app.emit("closing", {"message": "儀表板已關閉"})
+    app.quit_soon("closed from the page")
+    return web.json_response({"ok": True})
+
+
+@routes.post("/api/shortcut")
+async def post_shortcut(request: web.Request) -> web.Response:
+    """Put a 「POE2 儀表板」 shortcut on the desktop: starts the dashboard hidden if it isn't
+    running, then opens the page."""
+    from poe2brain.buyer import launcher
+
+    app: App = request.app["app"]
+    try:
+        path = await asyncio.get_running_loop().run_in_executor(
+            None, launcher.create_desktop_shortcut, app.settings.port
+        )
+    except Exception as exc:  # noqa: BLE001
+        return web.json_response({"error": f"建立捷徑失敗：{exc}"}, status=500)
+    return web.json_response({"ok": True, "path": str(path)})
 
 
 @routes.get("/api/state")
@@ -1355,6 +1423,7 @@ def build_app(app: App | None = None) -> web.Application:
             app.login_task = asyncio.create_task(app.login_watch())
             app.log_task = asyncio.create_task(app.log_watch())
             app.update_task = asyncio.create_task(app.update_watch())
+            app.page_task = asyncio.create_task(app.page_watch())
 
     async def on_stop(_: web.Application) -> None:
         await app.watch.stop_all()
@@ -1376,7 +1445,16 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--no-hotkey", action="store_true", help="不啟用熱鍵（只用貼上）")
     ap.add_argument("--no-browser", action="store_true", help="啟動時不自動開網頁")
     args = ap.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    fmt = "%(asctime)s %(levelname)s %(message)s"
+    if sys.stderr is None:  # started windowless (pythonw, desktop shortcut): log to a file
+        logging.basicConfig(
+            level=logging.INFO,
+            format=fmt,
+            filename=str(st.app_dir() / "dashboard.log"),
+            encoding="utf-8",
+        )
+    else:
+        logging.basicConfig(level=logging.INFO, format=fmt)
 
     app = App()
     if args.port:
