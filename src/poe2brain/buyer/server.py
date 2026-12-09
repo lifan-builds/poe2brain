@@ -406,12 +406,12 @@ class App:
 
     def mark_build_character(self, name: str) -> None:
         """Remember whose build was imported (poe2db), to notice a different character."""
-        self.build.info["character"] = name
+        self.build.info["character_name"] = name
         self.build._store.write(self.build.info)
 
     def other_character(self) -> str:
         """The imported build's character if the game now shows a different one."""
-        mine = str(self.build.info.get("character") or "")
+        mine = str(self.build.info.get("character_name") or "")
         live = str(self.char_live.get("character") or "")
         return mine if mine and live and mine != live else ""
 
@@ -491,7 +491,9 @@ class App:
                 self.char_live = {k: last[k] for k in ("character", "class_en", "level")}
                 # Builds imported before names were recorded: the character seen at
                 # startup is the one that was read.
-                if self.build.info.get("mode") == "import" and not self.build.info.get("character"):
+                if self.build.info.get("mode") == "import" and not self.build.info.get(
+                    "character_name"
+                ):
                     self.mark_build_character(last["character"])
         except Exception:  # noqa: BLE001
             _LOG.debug("initial log read failed", exc_info=True)

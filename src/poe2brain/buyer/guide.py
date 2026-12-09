@@ -749,6 +749,13 @@ class Guide:
             }
         else:
             out["passives"] = plan_passives(t, current, self.data.get("stage"), tree, lvl)
+            if not current.get("specs") and lvl > 1:
+                # No tree to read (a new character poe2db doesn't have yet): assume the
+                # points so far went along the guide, one per level, and go on from there.
+                guessed = _follow_guide(t, self.data.get("stage"), tree, lvl, lvl - 1)
+                if guessed is not None:
+                    out["passives"] = guessed
+                    out["passives"]["estimated"] = lvl - 1
             out["passives"]["tree_version"] = getattr(tree, "tree_version", "")
             if not current.get("specs"):
                 out["passives"]["no_current"] = True
@@ -797,6 +804,22 @@ def level_tips(plan: dict[str, Any], old_level: int, new_level: int) -> dict[str
         "gems_unlocked": unlocked,
         "gems_now": len(gems.get("now") or []),
     }
+
+
+def _follow_guide(
+    t: dict[str, Any], stage: int | None, tree: Any, level: int, points: int
+) -> dict[str, Any] | None:
+    have: set[int] = set()
+    fake = {"specs": [{"index": 0, "title": "", "nodes": have}], "active_spec": 0}
+    plan: dict[str, Any] | None = None
+    for _ in range(max(0, points) + 1):
+        fake["specs"][0]["nodes"] = set(have)
+        plan = plan_passives(t, fake, stage, tree, level)
+        nxt = plan.get("next")
+        if len(have) >= points or not nxt or nxt.get("id") is None:
+            break
+        have.add(int(nxt["id"]))
+    return plan
 
 
 def merge_stage_xmls(stages: list[tuple[str, str]], min_levels: list[int] | None = None) -> str:

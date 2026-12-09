@@ -1133,7 +1133,7 @@ function renderGuide() {
     const stages = (p.stages || []).length > 1 ? `<select id="gStage" title="攻略的天賦樹階段"><option value="auto">自動（${esc((p.stages[p.stage] || {}).title)}）</option>${p.stages.map(s => `<option value="${s.index}" ${(g.stage_choice ?? null) === s.index ? 'selected' : ''}>${esc(s.title)}${s.min_level ? '・Lv' + s.min_level + '起' : ''}（${s.count} 點）</option>`).join('')}</select>` : '';
     const pct = p.want_count ? Math.round(100 * (p.want_count - p.missing_count - (p.asc_missing_count || 0)) / p.want_count) : 0;
     const nx = p.next, goal = (p.goals || [])[0];
-    const nextCard = nx ? `<div class="nextcard"><div class="lbl">下一點天賦</div>
+    const nextCard = nx ? `<div class="nextcard"><div class="lbl">下一點天賦${p.estimated ? `<span class="muted" title="還讀不到這個角色的天賦樹，假設你照攻略順序每級點一點（任務給的點數沒算進去）">　依等級估計你已點 ${p.estimated} 點</span>` : ''}</div>
         <div class="row" style="justify-content:space-between"><span class="nm">${esc(nodeName(nx))}</span><span class="kind ${nx.kind}">${KIND[nx.kind] || ''}</span></div>
         ${(nx.stats || []).filter(x => x !== nx.zh).length ? `<div class="st">${nx.stats.filter(x => x !== nx.zh).map(esc).join('<br>')}</div>` : ''}
         ${goal && goal.id !== nx.id ? `<div class="st" style="margin-top:4px">通往 <b style="color:#e8c66b">${esc(nodeName(goal))}</b>（還要 ${goal.steps} 點）</div>` : ''}

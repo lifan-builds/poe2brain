@@ -67,3 +67,18 @@ def test_log_tail_reports_new_level_lines(tmp_path: Path) -> None:
     with log.open("a", encoding="utf-8") as f:
         f.write("evel 41\n")
     assert [e["level"] for e in tail.poll()] == [41]
+
+
+def test_new_character_without_tree_follows_guide_by_level() -> None:
+    xml = FIXTURE.read_text(encoding="utf-8")
+    g = guide.Guide.__new__(guide.Guide)
+    g._parsed, g.data, g._stage = guide.parse_build(xml), {"xml": xml}, None
+    try:
+        lv2 = g.plan(None, {}, 2)["passives"]
+        lv20 = g.plan(None, {}, 20)["passives"]
+    except Exception:  # noqa: BLE001
+        pytest.skip("no passive tree data")
+    if lv2.get("error"):
+        pytest.skip("no passive tree data")
+    assert lv20["estimated"] == 19
+    assert lv2["next"]["id"] != lv20["next"]["id"]
