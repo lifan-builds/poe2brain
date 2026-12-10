@@ -2278,14 +2278,14 @@ def test_audit_1_0_table_a_gap_fixes_a1_a3_a5_a7_a8_a9_a10() -> None:
         assert code in by_full, f"Missing expected drift warning: {code}"
         assert _OFFICIAL_URL in by_full[code].reason
 
-    # A10: Exact Gemling count is 77 (NOT 68) in both EN and ZH
-    assert "77 skills" in by_full["pob2_1_0_drift_ascendancy_gemling"].reason
+    # A10: Exact Gemling count is 78 (NOT 68) in both EN and ZH
+    assert "78 skills" in by_full["pob2_1_0_drift_ascendancy_gemling"].reason
     assert "68 skills" not in by_full["pob2_1_0_drift_ascendancy_gemling"].reason
     drifts_zh = _detect_pob2_1_0_calc_drift(
         gemling_stats, None, loaded_tree_version="0_5", lang="zh-CN"
     )
     gem_zh = next(w for w in drifts_zh if w.code == "pob2_1_0_drift_ascendancy_gemling")
-    assert "77 个" in gem_zh.reason and "68 个" not in gem_zh.reason
+    assert "78 个" in gem_zh.reason and "68 个" not in gem_zh.reason
 
     # Overlay ON downgrades overlay-modeled rules (Purity, Reverie, Runeseeker, Doryani) to info
     drifts_on = _detect_pob2_1_0_calc_drift(

@@ -59,7 +59,7 @@ def test_patch_1_0_deltas_json_schema_and_boundary_invariants() -> None:
 
     # All 7 required entity types must be richly populated
     assert set(by_type) == VALID_ENTITY_TYPES
-    assert by_type["ascendancy"] == 23  # 19 reworked + 4 new
+    assert by_type["ascendancy"] == 24  # 20 reworked/buffed + 4 new
     assert by_type["keystone"] == 9  # 3 reworked + 6 new
     assert by_type["support_gem"] >= 250
     assert by_type["skill_gem"] >= 150
@@ -315,10 +315,22 @@ def test_patch_1_0_keystones_ascendancies_uniques_augments_and_bases_grounded() 
     assert swift is not None and "0.75-1 Charges per Second" in swift.details[0]
 
     gemling = lookup_1_0_delta("Gemling Legionnaire", "ascendancy")
-    assert gemling is not None and "77 skills" in gemling.summary
+    assert gemling is not None and "78 skills" in gemling.summary
     assert "75 skills" not in gemling.summary and "68 skills" not in gemling.summary
-    assert any("77 skills" in line for line in gemling.details)
+    assert any("78 skills" in line for line in gemling.details)
     assert any("50% hard cap" in line for line in gemling.details)
+
+    # 10/12/26 NZT addendum spot-checks
+    redblade = lookup_1_0_delta("Redblade Banner", "unique")
+    assert redblade is not None and "Redblade Ferocity" in redblade.summary
+    acidic = lookup_1_0_delta("Acidic Concoction", "skill_gem")
+    assert acidic is not None and "Necrotic Poison" in acidic.summary
+    lifesprig_rune = lookup_1_0_delta("Legacy of Lifesprig", "augment")
+    assert lifesprig_rune is not None and "Overgrown" in lifesprig_rune.summary
+    stormweaver = lookup_1_0_delta("Stormweaver", "ascendancy")
+    assert stormweaver is not None and "20% more damage" in stormweaver.summary
+    sins_lament = lookup_1_0_delta("Sin's Lament", "support_gem")
+    assert sins_lament is not None and sins_lament.change_type == "added"
 
     qual_cap = lookup_1_0_delta("Item Quality Cap", "base_item")
     assert qual_cap is not None

@@ -334,11 +334,11 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     asc_w_card = by_slug["ascendancy_1_0_warrior_merc_druid_ranger_huntress_duelist"]
     assert "Elemental Barrier/Aegis" in asc_w_card["poe2_live_rule"]
     assert "5,000 (previously 32,000)" in asc_w_card["poe2_live_rule"]
-    assert "77 skills" in asc_w_card["poe2_live_rule"]
+    assert "78 skills" in asc_w_card["poe2_live_rule"]
     assert "68 skills" not in asc_w_card["poe2_live_rule"]
-    assert "77 skills" in asc_w_card["prior_rule_0_5"]
+    assert "78 skills" in asc_w_card["prior_rule_0_5"]
 
-    # A7: Spectres, Tamed Beasts, 12 Undead Minions, Loyalty split fix, Purity support Spirit fix
+    # A7: Spectres, Tamed Beasts, 13 Undead Minions, Loyalty split fix, Purity support Spirit fix
     minion_card = by_slug["spectres_tamed_beasts_minions_1_0"]
     for needle in (
         "25% less at gem level 10",
@@ -347,8 +347,9 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
         "Quadrillas gain 100% more",
         "Mighty Silverfist gains 363% more",
         "15% base Critical Hit Chance",
-        "12 Undead Minion skills",
+        "13 Undead Minion skills",
         "Raise Zombie",
+        "Raging Spirits",
         "Soul Crystal",
         "Summon Spectre",
         "Unearth",

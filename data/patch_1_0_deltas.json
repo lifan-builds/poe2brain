@@ -119,11 +119,11 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Advanced Thaumaturgy additional Quality bonuses rebalanced across 77 skills (e.g. Spark +3 proj was +4, Snap 40% CDR was 100%, Cast on Critical 10% inc Crit was 20%, Boneshatter/Contagion/Storm Wave 20% more AoE).",
+      "summary": "Advanced Thaumaturgy additional Quality bonuses rebalanced across 78 skills (e.g. Arc 2% more/remaining Chain was 3%, Spark +3 proj was +4, Snap 20% more AoE was 100% CDR, Cast on Critical 10% inc Crit was 20%, Boneshatter/Contagion/Storm Wave 20% more AoE).",
       "details": [
-        "Advanced Thaumaturgy additional 20% Quality effects updated across 77 skills.",
-        "Notable reductions: Spark +3 Projectiles (was +4), Snap 40% inc CDR (was 100%), Cast on Critical 10% inc Crit Chance (was 20%), Frost Wall 100% inc Crystal Life (was 400%), Supercharged Slam 100% more Stun Buildup (was 300%), Hammer of the Gods 20% no-Glory chance (was 50%), Lightning Conduit +2 bolts (was +4), Tempest Bell +5 hits (was +10), Wind Dancer 40% more dmg/stage (was 50%).",
-        "Notable changes/buffs: Boneshatter/Contagion/Storm Wave/Despair/Enfeeble/Vulnerability/Glacial Cascade/Infernal Cry/Rolling Slam now 20% more AoE; Explosive Spear/Glacial Lance/Oil Barrage 25% Extra Ele Damage; Bonestorm 60% more Impale Magnitude; Sunder inflicts Sundered Armour (+10% Phys taken); Rapid Shot 20% more Attack Speed; Ball Lightning/Frostbolt +10% chance for 8 circle projectiles.",
+        "Advanced Thaumaturgy additional 20% Quality effects updated across 78 skills.",
+        "Notable reductions: Arc 2% more Hit Damage per remaining Chain (was 3%), Spark +3 Projectiles (was +4), Cast on Critical 10% inc Crit Chance (was 20%), Frost Wall 100% inc Crystal Life (was 400%), Supercharged Slam 100% more Stun Buildup (was 300%), Hammer of the Gods 20% no-Glory chance (was 50%), Lightning Conduit +2 bolts (was +4), Tempest Bell +5 hits (was +10), Wind Dancer 40% more dmg/stage (was 50%).",
+        "Notable changes/buffs: Snap now 20% more Area of Effect (was 100% inc CDR); Boneshatter/Contagion/Storm Wave/Despair/Enfeeble/Vulnerability/Glacial Cascade/Infernal Cry/Rolling Slam now 20% more AoE; Explosive Spear/Glacial Lance/Oil Barrage 25% Extra Ele Damage; Bonestorm 60% more Impale Magnitude; Sunder inflicts Sundered Armour (+10% Phys taken); Rapid Shot 20% more Attack Speed; Ball Lightning/Frostbolt +10% chance for 8 circle projectiles.",
         "Mirage Archer (now Projected Mirage): 20% increased Reservation Efficiency (was 40%).",
         "The 50% hard cap on item quality only applies to quality on the item itself, not quality granted to the item by another source (Gemling external quality grants are exempt)."
       ],
@@ -201,14 +201,15 @@
       ],
       "change_type": "nerfed",
       "renamed_from": null,
-      "summary": "Hollow Form cannot gain Power Charges while active; Way of the Stone Fist of Stone Gloves nerfed (+2% Crit was +3%, 22% AoE was 32%, 33% ES recharge was 55%, per-level mods now per 2 levels); Legacy/Socket-Bound runes banned in Runic...",
+      "summary": "Hollow Form cannot gain Power Charges while active; Way of the Stone Fist of Stone Gloves nerfed (+2% Crit was +3%, per-2-levels scaling; Fists of Stone Maligaro's Virtuosity 25-30% Attack Crit was 25-40%); Socket-Bound runes banned in Runic Meridian Tattoos.",
       "details": [
         "The Hollow Form Skill granted by the Hollow Form Technique Ascendancy Skill now has You cannot gain Power Charges while using this Skill.",
         "The Fist of Stone Gloves Modifiers from the Way of the Stone Ascendancy Passive Skill have been adjusted:",
         "The Base Critical Hit Chance Modifier now grants up to +2% to Critical Hit Chance (previously +3%).",
         "The Area of Effect for Attacks Modifier now grants up to 22% increased Area of Effect for Attacks (previously 32%).",
         "The faster start of Energy Shield Recharge Modifier now grants up to 33% faster start of Energy Shield Recharge (previously 55%).",
-        "Explicit and Implicit Modifiers that were per 1 Player level are now Per 2 Player Levels, for example +1 to Maximum Energy Shield Per 2 Player Levels."
+        "Explicit and Implicit Modifiers that were per 1 Player level are now Per 2 Player Levels, for example +1 to Maximum Energy Shield Per 2 Player Levels.",
+        "The Fists of Stone version of Maligaro's Virtuosity now grants Critical Hit Chance for Attacks is 25-30% (previously 25-40%)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Ascendancy Changes > Martial Artist"
@@ -240,7 +241,7 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "Running Assault 40% less MS penalty (was 30%), Sustainable Practices 60% Evasion to Ele DR (was 50%), and major buffs to Shattering, Fulminating, Explosive, and Bleeding Concoctions.",
+      "summary": "Running Assault 40% less MS penalty (was 30%), Sustainable Practices 60% Evasion to Ele DR (was 50%), major buffs to Shattering/Fulminating/Explosive/Bleeding Concoctions, and reworked Acidic Concoction (transforms all Poison on target to Necrotic Poison, refreshes duration, and spawns a scaling Gas Cloud).",
       "details": [
         "The Running Assault Ascendancy Passive Skill now grants 40% less Movement Speed Penalty from using Skills while moving (previously 30%).",
         "The Sustainable Practices Ascendancy Passive Skill now grants 60% of Evasion Rating also grants Elemental Damage reduction (previously 50%).",
@@ -256,7 +257,9 @@
         "Explosive Concoction Mini Flasks: now has 80-327% Added Attack Damage Effectiveness (previously 50-145%).",
         "Explosive Concoction: Explosion Radius is now 2 metres (previously 1.8 metres).",
         "Explosive Concoction Mini Flasks: Explosion Radius is now 1.4 metres (previously 1.2 metres).",
-        "Bleeding Concoction: Now has 70-218% Added Attack Damage effectiveness (previously 70-185%)."
+        "Bleeding Concoction: Now has 70-218% Added Attack Damage effectiveness (previously 70-185%).",
+        "Acidic Concoction: No longer Consumes poison to create an acidic burst. Instead, hitting a poisoned enemy transforms all poison on it into necrotic poison and refreshes its duration.",
+        "Acidic Concoction: Now creates a Gas Cloud if at least one poisoned enemy is hit. The gas cloud deals 20% more damage and has 30% more area of effect per poison removed from the target with the most poisons."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Ascendancy Changes > Pathfinder"
@@ -270,9 +273,11 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Corrupted Lifeforce Blood Boil reworked for 1.0 Corrupted Blood: targets take 0.2–0.3% of Corrupted Blood as Phys DoT/s per Boil, and death pops inflict Corrupted Blood equal to 2% of slain target max Life.",
+      "summary": "Corrupted Lifeforce Blood Boil reworked for 1.0 Corrupted Blood; Wildwood Persistence adds Corrupted Blood immunity and Elemental Damage contributing to Bleeding Magnitude; Mind Phylacteries Charm mana cost reduced 25% -> 20%.",
       "details": [
-        "The Blood Boil skill granted by the Corrupted Lifeforce Ascendancy Passive Skill has been reworked. Applying Blood Boils now cause targets to take 0.2-0.3% of their Corrupted Blood as Physical Damage over 1 second per Blood Boil, and Blood Boil pops when targets die now inflict Corrupted Blood on surrounding enemies equal to 2% of the slain target's maximum Life."
+        "The Blood Boil skill granted by the Corrupted Lifeforce Ascendancy Passive Skill has been reworked. Applying Blood Boils now cause targets to take 0.2-0.3% of their Corrupted Blood as Physical Damage over 1 second per Blood Boil, and Blood Boil pops when targets die now inflict Corrupted Blood on surrounding enemies equal to 2% of the slain target's maximum Life.",
+        "The Wildwood Persistence Ascendancy Passive Skill now additionally grants immunity to Corrupted Blood and Elemental Damage also contributes to Bleeding Magnitude.",
+        "The Mind Phylacteries Ascendancy Passive Skill now consumes 20% of maximum Mana to trigger Charms with insufficient charges (previously 25%)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Ascendancy Changes > Ritualist"
@@ -318,6 +323,23 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Ascendancy Changes > Spirit Walker"
+    },
+    {
+      "id": "ascendancy:stormweaver",
+      "entity_type": "ascendancy",
+      "name": "Stormweaver",
+      "aliases": [
+        "风暴编织者",
+        "风暴使者"
+      ],
+      "change_type": "buffed",
+      "renamed_from": null,
+      "summary": "Tempest Caller's Elemental Storm skill now deals 20% more damage at all levels.",
+      "details": [
+        "The Elemental Storm skill granted by the Tempest Caller Ascendancy Passive Skill now deals 20% more damage at all levels."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Updates for 10/12/26 (NZT) > Stormweaver"
     },
     {
       "id": "ascendancy:tactician",
@@ -400,9 +422,14 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Duelist (Str/Dex) Ascendancy introduced in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New Duelist (Str/Dex) Ascendancy in 1.0.0: Manifold Master (+1 Weapon Set = 3rd set, 1 free Weapon Mastery per set from 7 options incl. Lucky Phys/Double Final Strike/+15% Block & +10% Spirit/Empowered Impale, 20% reduced weapon attr req, 6 weapon-set points), Lessons in War (throw melee weapon as Fire/Cold/Lightning hazard + 30% thrown weapon Ele dmg stat-stick), Formative Years, Traditions of Combat (Vaal/Maraketh/Karui incl. +15% Life Cost as Phys + Mana Flask Guard), and Defensive Styles (up to 50% Rage hit stagger / Leech Overflow / periodic Deflect+Frenzy).",
       "details": [
-        "New Duelist Ascendancy: The Master at Arms (introduced alongside 20+ One Hand Swords, 20+ Two Hand Swords, and 23 Duelist skills)."
+        "New Duelist Ascendancy: The Master at Arms (revealed 10 Dec 2026).",
+        "Manifold Master: Gain an additional Weapon Set (3rd set), select 1 free Weapon Mastery per Weapon Set (from 7 free masteries: Pinpoint [20% more Ignite dur, 20% CDR, 20% less MS penalty], Ruin [Strike Splash, 1 Glory on kill, Warcries empower +1 Attack], Conviction [20% Blood Loss leech on kill, Lucky Physical Hit Dmg, Final Strikes twice], Malice [Empowered Attacks Impale, Ambushing Hits 30% Corrupted Blood, +5 Max Darkness], Consideration [+15% Block, 10% inc Spirit, Fissures branch +1], Bombardment [20% extra Repeat, 50% extra Chain, +1 Max Poison], Determination [Intimidate on kill, +1s Parried, Vampiric Strike/6s]), 20% reduced Weapon Attribute Requirements, and 6 Passive Skill Points become Weapon Set Skill Points.",
+        "Lessons in War (pick 1 thrown non-Talisman melee martial weapon hazard + 4 dynamic notables): Forge of the Molten One (Fire: Redblade-Forged Mirage Echo, Ignite spread, Molten Offering +30% thrown Fire dmg), Tempest of the Snowy Peaks (Cold: copy Projectiles/3 Tempests/Icy Slam, One with Winter +1 Freeze Consume, Mountain's Favour +30% thrown Cold dmg), or Conduit of the Stormy Seas (Lightning: Brinerot Arc, The Storm Lord Electrocution=Shock, Tsoatha's Blessing +30% thrown Lightning dmg).",
+        "Formative Years (pick 1): Blades of the Blackguard (Slams trigger up to 5 blades), Blood of the Arena (Phys hits inflict Blood Loss + leech on kill/consume), or Sand of the Dunes (Heavy Stun triggers growing Sand Disk).",
+        "Traditions of Combat (pick 1): Vaal Artefacts (10% Aggravate Bleed, 30% reduced weapon Attr req, Fire+Phys Life Leech), Maraketh Artefacts (Cold hits contribute to Flammability/Ignite, Sand Disk Wind Blade, 15% inc Strength), or Karui Artefacts (+200 Max Life, Attacks gain Added Phys = 15% of Life Cost, Mana Flask grants 100% recovery as 4s Guard).",
+        "Defensive Styles (pick 1): Prevent 0.5% Life Loss from Hits per Rage up to 50% over 4s (30% less Rage effect); Life Leech can Overflow Max Life (80% less Leech on Full Life); or auto-Deflect next Hit + gain Frenzy Charge if not Deflected Recently."
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -872,6 +899,23 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Item Changes"
+    },
+    {
+      "id": "augment:legacy_of_lifesprig",
+      "entity_type": "augment",
+      "name": "Legacy of Lifesprig",
+      "aliases": [
+        "Legacy of Lifesprig Rune",
+        "生机之枝传承符文"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Now grants 'After spending 200 Mana your next plant skill will be Overgrown' (no longer grants +2 to Level of all Spell Skills).",
+      "details": [
+        "The Legacy of Lifesprig Rune now grants After spending 200 Mana your next plant skill will be Overgrown (previously +2 to Level of all Spell Skills)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Updates for 10/12/26 (NZT) > Item Changes"
     },
     {
       "id": "augment:legacy_of_runeseekers_call",
@@ -2037,6 +2081,24 @@
       "source_section": "Passive Skill Tree Changes"
     },
     {
+      "id": "skill_gem:acidic_concoction",
+      "entity_type": "skill_gem",
+      "name": "Acidic Concoction",
+      "aliases": [
+        "酸性药剂",
+        "酸蚀药剂"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "No longer consumes poison for an acidic burst; hitting a poisoned enemy transforms all poisons into Necrotic Poison, refreshes duration, and spawns a Gas Cloud (+20% more damage and +30% more AoE per poison removed).",
+      "details": [
+        "Acidic Concoction: No longer Consumes poison to create an acidic burst. Instead, hitting a poisoned enemy transforms all poison on it into necrotic poison and refreshes its duration.",
+        "Acidic Concoction: Now creates a Gas Cloud if at least one poisoned enemy is hit. The gas cloud deals 20% more damage and has 30% more area of effect per poison removed from the target with the most poisons."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Updates for 10/12/26 (NZT) > Pathfinder"
+    },
+    {
       "id": "skill_gem:alchemists_boon",
       "entity_type": "skill_gem",
       "name": "Alchemist's Boon",
@@ -2081,7 +2143,8 @@
       "renamed_from": null,
       "summary": "Now deals 3-59 Lightning Damage at Gem level 5 (previously 2-39), scaling up to 31-585 Lightning damage at Gem level 20 (previously 20-386), and now deals 100% more Damage when Lightning Infused (previously 200%).",
       "details": [
-        "Now deals 3-59 Lightning Damage at Gem level 5 (previously 2-39), scaling up to 31-585 Lightning damage at Gem level 20 (previously 20-386), and now deals 100% more Damage when Lightning Infused (previously 200%)."
+        "Now deals 3-59 Lightning Damage at Gem level 5 (previously 2-39), scaling up to 31-585 Lightning damage at Gem level 20 (previously 20-386), and now deals 100% more Damage when Lightning Infused (previously 200%).",
+        "Advanced Thaumaturgy (20% Quality): Projectiles deal 2% more Damage with Hits for each remaining Chain (previously 3%)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Elemental Skill Changes"
@@ -2310,11 +2373,10 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "The Explosion now correctly scales with Area modifiers.",
+      "summary": "Explosion now inflicts 3 Impales and scales with Area; Shielded Minions absorb first hit >5% max Life (was 25%), damage reduction lingers 3s after shield loss, and Quality grants +2s lingering DR at 20% (was 30% less dmg for 1s).",
       "details": [
-        "The Explosion now correctly scales with Area modifiers.",
-        "Shielded Minions absorb the first Hit dealing over 5% of their Maximum Life (previously 25%), with the goal of making it much easier to trigger the effect.",
-        "Shielded Minions also now take 30% less Damage for 1 second after the shield is lost."
+        "Bone Offering: The Explosion now inflicts 3 Impales and correctly scales with Area modifiers.",
+        "Bone Offering: Shielded Minions absorb the first Hit dealing over 5% of their Maximum Life (previously 25%), with the goal of making it much easier to trigger the effect. The damage reduction now also lingers for 3 seconds after the shield is lost. Quality now grants +2 seconds to lingering damage reduction at 20% quality (previously 30% less damage taken for 1 second after shield lost)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Occult Skill Changes"
@@ -2505,7 +2567,8 @@
       "details": [
         "Now spreads each Poison affecting the killed target to one enemy in range, rather than spreading each of them to all enemies.",
         "The poisons will each be spread to a different enemy if possible.",
-        "Now has Inflicts 1-47 Decay per second at Gem levels 1 to 20."
+        "Now has Inflicts 1-47 Decay per second at Gem levels 1 to 20.",
+        "Spreading behaviour for other Chaos damage over time debuffs is unchanged."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Occult Skill Changes"
@@ -4118,9 +4181,10 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Now available on the Witch page of the Spirit gemcutting menu instead of the Sorceress page.",
+      "summary": "Moved to the Witch Spirit gemcutting page and added to the 13-skill Undead Minion category (eligible for Archon of Undeath, Muster, Umbilicus Immortalis, and Covenant of Beidat).",
       "details": [
-        "Now available on the Witch page of the Spirit gemcutting menu instead of the Sorceress page."
+        "Now available on the Witch page of the Spirit gemcutting menu instead of the Sorceress page.",
+        "Added to the Undead Minion skill category (13 Undead Minion skills total in PoE2 1.0.0)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Spirit Skill Changes"
@@ -4217,9 +4281,10 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "Swarms now attack 40% faster, and no longer expire after a Duration.",
+      "summary": "Swarms attack 40% faster, no longer have a duration, and simply summon up to (3-5) Swarms at gem levels 4-20.",
       "details": [
-        "Swarms now attack 40% faster, and no longer expire after a Duration."
+        "Ravenous Swarm: Swarms now attack 40% faster, and no longer have a duration.",
+        "Ravenous Swarm: Now simply summons up to (3-5) Swarms at gem levels 4–20."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Occult Skill Changes"
@@ -4646,7 +4711,8 @@
         "Now has a Cast Time of 0.75 seconds (previously 0.5 seconds), and can now Consume Freeze multiple times on Rare and Unique Enemies.",
         "Now offered as a Tier 3 Skill Gem (previously Tier 5).",
         "No longer has 50% More damage with Hits for Explosions originating from a Unique Enemy.",
-        "Cooldown has been removed in PoE2 1.0.0."
+        "Cooldown has been removed in PoE2 1.0.0.",
+        "Advanced Thaumaturgy (20% Quality): Now has 20% more Area of Effect (previously 100% increased Cooldown Recovery Rate)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Elemental Skill Changes"
@@ -8401,7 +8467,8 @@
       "summary": "No longer grants Supported Minions deal 7% more Damage for each different type of Reviving Minion you have summoned.",
       "details": [
         "No longer grants Supported Minions deal 7% more Damage for each different type of Reviving Minion you have summoned.",
-        "It instead now grants Supported Undead Minions deal 7% more Damage for each different type of Undead Reviving Minion you have summoned."
+        "It instead now grants Supported Undead Minions deal 7% more Damage for each different type of Undead Reviving Minion you have summoned.",
+        "Applies to the 13 Undead Minion skills (including Raging Spirits added in the 10/12/26 NZT update)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Support Gem Changes"
@@ -9431,6 +9498,20 @@
       "source_section": "Support Gem Changes"
     },
     {
+      "id": "support_gem:sand_and_death",
+      "entity_type": "support_gem",
+      "name": "Sand and Death",
+      "aliases": [],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Support gem added in PoE2 1.0.0 (10/12/26 NZT update).",
+      "details": [
+        "New Support: Sand and Death."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "Updates for 10/12/26 (NZT) > Support Gem Changes"
+    },
+    {
       "id": "support_gem:sandstorm",
       "entity_type": "support_gem",
       "name": "Sandstorm",
@@ -9644,6 +9725,20 @@
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
+    },
+    {
+      "id": "support_gem:sins_lament",
+      "entity_type": "support_gem",
+      "name": "Sin's Lament",
+      "aliases": [],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Lineage Support gem added in PoE2 1.0.0 (10/12/26 NZT update).",
+      "details": [
+        "New Lineage Support: Sin's Lament."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "Updates for 10/12/26 (NZT) > Support Gem Changes"
     },
     {
       "id": "support_gem:sitting_duck",
@@ -10537,6 +10632,20 @@
       "source_section": "Unique Items"
     },
     {
+      "id": "unique:akos_answer",
+      "entity_type": "unique",
+      "name": "Ako's Answer",
+      "aliases": [],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Unique item added in PoE2 1.0.0 (10/12/26 NZT update).",
+      "details": [
+        "New Unique item: Ako's Answer."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "Updates for 10/12/26 (NZT) > Unique Items"
+    },
+    {
       "id": "unique:alphas_howl",
       "entity_type": "unique",
       "name": "Alpha's Howl",
@@ -11117,20 +11226,6 @@
       "source_section": "Unique Items"
     },
     {
-      "id": "unique:domhans_despair",
-      "entity_type": "unique",
-      "name": "Domhan's Despair",
-      "aliases": [],
-      "change_type": "added",
-      "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
-      "details": [
-        "New Unique item added in PoE2 1.0.0: Domhan's Despair."
-      ],
-      "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "Unique Items"
-    },
-    {
       "id": "unique:doryanis_prototype",
       "entity_type": "unique",
       "name": "Doryani's Prototype",
@@ -11209,6 +11304,22 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Unique Items"
+    },
+    {
+      "id": "unique:echo_of_kalandra",
+      "entity_type": "unique",
+      "name": "Echo of Kalandra",
+      "aliases": [
+        "Iter Exilium"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast; revised from Iter Exilium).",
+      "details": [
+        "New Unique item added in PoE2 1.0.0: Echo of Kalandra (originally listed as Iter Exilium)."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "Updates for 10/12/26 (NZT) > Unique Items"
     },
     {
       "id": "unique:edge_of_confluence",
@@ -11319,6 +11430,23 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Unique Items"
+    },
+    {
+      "id": "unique:fairgraves_curse",
+      "entity_type": "unique",
+      "name": "Fairgraves' Curse",
+      "aliases": [
+        "费尔格雷夫斯的诅咒"
+      ],
+      "change_type": "buffed",
+      "renamed_from": null,
+      "summary": "Buffed: 200-300% increased Flammability Magnitude (was 30-50%) and 75-100% increased Ignite Magnitude (was 10-20%).",
+      "details": [
+        "Now has 200-300% increased Flammability Magnitude (previously 30-50%).",
+        "Now has 75-100% increased Ignite Magnitude (previously 10-20%)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Updates for 10/12/26 (NZT) > Unique Items"
     },
     {
       "id": "unique:fellflight",
@@ -11716,20 +11844,6 @@
         "Is now found on the Knight Armour base item type, with a level requirement of 45. Existing items will be unaffected by this change."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Unique Items"
-    },
-    {
-      "id": "unique:iter_exilium",
-      "entity_type": "unique",
-      "name": "Iter Exilium",
-      "aliases": [],
-      "change_type": "added",
-      "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
-      "details": [
-        "New Unique item added in PoE2 1.0.0: Iter Exilium."
-      ],
-      "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
     },
     {
@@ -12287,6 +12401,24 @@
       "source_section": "Unique Items"
     },
     {
+      "id": "unique:redblade_banner",
+      "entity_type": "unique",
+      "name": "Redblade Banner",
+      "aliases": [
+        "赤刃旗帜",
+        "红刃旗帜"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Reworked: grants Redblade Ferocity when your Warcry counts >=20 power (Shield attacks always Critically Hit for 8s, cannot be refreshed while active) and 20-30% increased Block Chance (was 10-15%).",
+      "details": [
+        "Now grants Redblade Ferocity when your Warcry counts at least 20 power. Redblade Ferocity is a buff that causes your Shield attacks to always Critically Hit, lasts 8 seconds, and cannot be refreshed while active.",
+        "Now has 20-30% increased block chance (previously 10-15%)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Updates for 10/12/26 (NZT) > Unique Items"
+    },
+    {
       "id": "unique:redemption",
       "entity_type": "unique",
       "name": "Redemption",
@@ -12602,6 +12734,22 @@
       "source_section": "Unique Items"
     },
     {
+      "id": "unique:silver_wolves_heirloom",
+      "entity_type": "unique",
+      "name": "Silver Wolves Heirloom",
+      "aliases": [
+        "Domhan's Despair"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast; revised from Domhan's Despair).",
+      "details": [
+        "New Unique item added in PoE2 1.0.0: Silver Wolves Heirloom (originally listed as Domhan's Despair)."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "Updates for 10/12/26 (NZT) > Unique Items"
+    },
+    {
       "id": "unique:sine_aequo",
       "entity_type": "unique",
       "name": "Sine Aequo",
@@ -12904,6 +13052,22 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Unique Items"
+    },
+    {
+      "id": "unique:the_fallen_formation",
+      "entity_type": "unique",
+      "name": "The Fallen Formation",
+      "aliases": [
+        "Fallen Formation"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Completely reworked and re-enabled in PoE2 1.0.0 (existing items unaffected).",
+      "details": [
+        "Has been completely reworked and re-enabled. Existing items are unaffected."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "Updates for 10/12/26 (NZT) > Unique Items"
     },
     {
       "id": "unique:the_flame_of_hope",

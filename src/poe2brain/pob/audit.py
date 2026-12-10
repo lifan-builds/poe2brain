@@ -2308,12 +2308,14 @@ def _detect_pob2_1_0_calc_drift(
             "pob2_1_0_drift_ascendancy_gemling",
             "Gemling Legionnaire (Advanced Thaumaturgy)",
             "high",
-            "Gemling 'Advanced Thaumaturgy' rewrites 77 skills' alt-quality bonuses in 1.0 "
-            "(Frost Wall 400% -> 100% Ice Crystal Life, Cast on Critical 20% -> 10% Crit, "
+            "Gemling 'Advanced Thaumaturgy' rewrites 78 skills' alt-quality bonuses in 1.0 "
+            "(Arc 3% -> 2% more/remaining Chain, Frost Wall 400% -> 100% Ice Crystal Life, "
+            "Cast on Critical 20% -> 10% Crit, Snap 100% CDR -> 20% more AoE, "
             "Projected Mirage/Feral Invocation 40% -> 20% Reservation Efficiency, Barrage/Charged "
             "Staff charge-keep 20% -> 10%).",
-            "宝石林军团「高阶奇术」在 1.0 重写了 77 个技能的品质加成（冰墙血量 400%->100%、"
-            "暴击施法暴击 20%->10%、精魂保留效率 40%->20% 等）。",
+            "宝石林军团「高阶奇术」在 1.0 重写了 78 个技能的品质加成（电弧每剩余连锁 3%->2%、"
+            "冰墙血量 400%->100%、暴击施法暴击 20%->10%、激变改为 20% 总增范围、"
+            "精魂保留效率 40%->20% 等）。",
         )
     elif asc_low == "invoker":
         _emit(
