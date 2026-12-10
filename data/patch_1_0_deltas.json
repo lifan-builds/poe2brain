@@ -386,9 +386,11 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Shadow (Dex/Int) Ascendancy in 1.0.0: Expert Planning (+30% CDR, +1 Cooldown Use on non-instant skills), Stolen Sight, Perfect Crime (Scapegoat 20% hit dmg to Shade), Heist Target branches (Maligaro/Labyrinth/Cadigan Runic Ward), and Grand Heist (Izaro's Prototype multi-detonate hazard totem).",
+      "summary": "New Shadow (Dex/Int) Ascendancy in 1.0.0: Expert Planning (+30% CDR, +1 Cooldown Use on non-instant skills), Leave No Trace (Non-Persistent Area Fire Skills are Detonators + 20% more detonated damage), Stolen Sight, Perfect Crime (Scapegoat 20% hit dmg to Shade), Heist Target branches (Maligaro/Labyrinth/Cadigan Runic Ward), and Grand Heist (Izaro's Prototype multi-detonate hazard totem).",
       "details": [
-        "New Shadow Ascendancy: The Infiltrator (introduced alongside 20+ Daggers, 20+ Traps, and 29 Shadow skills)."
+        "New Shadow Ascendancy: The Infiltrator (introduced alongside 20+ Daggers, 20+ Traps, and 29 Shadow skills).",
+        "Leave No Trace: Non-Persistent Area Fire Skills are Detonators, and Skills detonated by Detonators deal 20% more Damage.",
+        "Cadigan's Forge converts Body Armour into Runic Ward — note 1.0.0 Trial of the Sekhemas rule: damage dealt to Ward now causes Honour loss without increasing Max Honour."
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -422,14 +424,14 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Duelist (Str/Dex) Ascendancy in 1.0.0: Manifold Master (+1 Weapon Set = 3rd set, 1 free Weapon Mastery per set from 7 options incl. Lucky Phys/Double Final Strike/+15% Block & +10% Spirit/Empowered Impale, 20% reduced weapon attr req, 6 weapon-set points), Lessons in War (throw melee weapon as Fire/Cold/Lightning hazard + 30% thrown weapon Ele dmg stat-stick), Formative Years, Traditions of Combat (Vaal/Maraketh/Karui incl. +15% Life Cost as Phys + Mana Flask Guard), and Defensive Styles (up to 50% Rage hit stagger / Leech Overflow / periodic Deflect+Frenzy).",
+      "summary": "New Duelist (Str/Dex) Ascendancy in 1.0.0: Manifold Master (+1 Weapon Set = 3rd set, 1 free Weapon Mastery/set from 7 options, -20% weapon attr req, +6 weapon-set pts), Lessons in War (throw melee weapon as Fire/Cold/Lightning hazard + 30% thrown Ele dmg for all Attacks), Formative Years (gates BOTH Traditions of Combat & Defensive Styles -> Manifold+Formative+Traditions+Defensive = 8/8 pts, 0 left for Lessons in War), Traditions of Combat (Vaal -30% weapon attr req halving Giant's Blood 3.0x->1.5x; Maraketh; Karui +15% Life Cost as Phys + Mana Flask Guard), and Defensive Styles (0.5%/Rage hit stagger bypasses -30% Rage effect but needs 100 Rage for 50%, base 30 = 15% / Leech Overflow / periodic Deflect+Frenzy).",
       "details": [
         "New Duelist Ascendancy: The Master at Arms (revealed 10 Dec 2026).",
         "Manifold Master: Gain an additional Weapon Set (3rd set), select 1 free Weapon Mastery per Weapon Set (from 7 free masteries: Pinpoint [20% more Ignite dur, 20% CDR, 20% less MS penalty], Ruin [Strike Splash, 1 Glory on kill, Warcries empower +1 Attack], Conviction [20% Blood Loss leech on kill, Lucky Physical Hit Dmg, Final Strikes twice], Malice [Empowered Attacks Impale, Ambushing Hits 30% Corrupted Blood, +5 Max Darkness], Consideration [+15% Block, 10% inc Spirit, Fissures branch +1], Bombardment [20% extra Repeat, 50% extra Chain, +1 Max Poison], Determination [Intimidate on kill, +1s Parried, Vampiric Strike/6s]), 20% reduced Weapon Attribute Requirements, and 6 Passive Skill Points become Weapon Set Skill Points.",
-        "Lessons in War (pick 1 thrown non-Talisman melee martial weapon hazard + 4 dynamic notables): Forge of the Molten One (Fire: Redblade-Forged Mirage Echo, Ignite spread, Molten Offering +30% thrown Fire dmg), Tempest of the Snowy Peaks (Cold: copy Projectiles/3 Tempests/Icy Slam, One with Winter +1 Freeze Consume, Mountain's Favour +30% thrown Cold dmg), or Conduit of the Stormy Seas (Lightning: Brinerot Arc, The Storm Lord Electrocution=Shock, Tsoatha's Blessing +30% thrown Lightning dmg).",
-        "Formative Years (pick 1): Blades of the Blackguard (Slams trigger up to 5 blades), Blood of the Arena (Phys hits inflict Blood Loss + leech on kill/consume), or Sand of the Dunes (Heavy Stun triggers growing Sand Disk).",
-        "Traditions of Combat (pick 1): Vaal Artefacts (10% Aggravate Bleed, 30% reduced weapon Attr req, Fire+Phys Life Leech), Maraketh Artefacts (Cold hits contribute to Flammability/Ignite, Sand Disk Wind Blade, 15% inc Strength), or Karui Artefacts (+200 Max Life, Attacks gain Added Phys = 15% of Life Cost, Mana Flask grants 100% recovery as 4s Guard).",
-        "Defensive Styles (pick 1): Prevent 0.5% Life Loss from Hits per Rage up to 50% over 4s (30% less Rage effect); Life Leech can Overflow Max Life (80% less Leech on Full Life); or auto-Deflect next Hit + gain Frenzy Charge if not Deflected Recently."
+        "Lessons in War (pick 1 thrown non-Talisman melee martial weapon hazard + 4 dynamic notables): Forge of the Molten One (Fire: Redblade-Forged Mirage Echo, Ignite spread, Molten Offering +30% thrown Fire dmg for all Attacks), Tempest of the Snowy Peaks (Cold: copy Projectiles/3 Tempests/Icy Slam, One with Winter +1 Freeze Consume, Mountain's Favour +30% thrown Cold dmg), or Conduit of the Stormy Seas (Lightning: Brinerot Arc, The Storm Lord Electrocution=Shock, Tsoatha's Blessing +30% thrown Lightning dmg).",
+        "Formative Years (pick 1; prerequisite for BOTH Traditions of Combat and Defensive Styles): Blades of the Blackguard (Slams trigger up to 5 blades), Blood of the Arena (Phys hits inflict Blood Loss + leech on kill/consume), or Sand of the Dunes (Heavy Stun triggers growing Sand Disk). 8-pt budget: Manifold Master (2) + Formative Years (2) + Traditions (2) + Defensive Styles (2) = 8/8 pts, leaving 0 pts for Lessons in War.",
+        "Traditions of Combat (pick 1; requires Formative Years): Vaal Artefacts (10% Aggravate Bleed, 30% reduced weapon Attr req — stacks with Manifold Master's -20% to -50% INC, halving Giant's Blood's 3.0x MORE to 1.5x, Fire+Phys Life Leech), Maraketh Artefacts (Cold hits contribute to Flammability/Ignite, Sand Disk Wind Blade, 15% inc Strength), or Karui Artefacts (+200 Max Life, Attacks gain Added Phys = 15% of Life Cost, Mana Flask grants 100% recovery as 4s Guard — Day-1 verify anti-synergy with Blood Price's Blood Magic).",
+        "Defensive Styles (pick 1; requires Formative Years): Prevent 0.5% Life Loss from Hits per Rage up to 50% over 4s with 30% less effects of Rage (the 0.5%/Rage stagger bypasses RageEffect per ModParser.lua, but hitting 50% requires 100 Rage while baseline 30 Rage = 15%); Life Leech can Overflow Max Life (80% less Leech on Full Life); or auto-Deflect next Hit + gain Frenzy Charge if not Deflected Recently."
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -11724,7 +11726,7 @@
       "details": [
         "Now grants +500-1000 Accuracy rating and +500-1000 Evasion Rating (both previously 300-600). Existing items can be upgraded with a Divine Orb.",
         "No longer grants the Future-Past Skill, and now has Inevitable Attack Critical Hits. Existing Items will not have these changes.",
-        "Note: Inevitable Critical Hits re-rolls missed crits with 30% less Critical Damage Bonus per re-roll (0.7^N) — low base-crit weapons without crit chance lose crit damage bonus."
+        "Note: Inevitable Critical Hits re-rolls missed crits using PoB2's linear additive Crit Damage Bonus roll-down max(0, 1 - k*N) (1.0 / 0.7 / 0.4 / 0.1 / 0 at 30% per CalcOffence.lua:3916-3920, NOT geometric 0.7^N); verify Day-1 whether 1.0 Hinekora's Sight uses 30% or inherits Oracle Forced Outcome's 50% Inevitable Crit penalty (1.0 / 0.5 / 0)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Unique Items"
@@ -12360,7 +12362,7 @@
       ],
       "change_type": "nerfed",
       "renamed_from": null,
-      "summary": "Non-Channelling Skills grant 1% inc Spell Crit Chance (was 3%) and 7% inc Spell Damage (was 6%) per 100 max Life; Mana Vaal Cultivation mods removed, DoT/Minion Life-loss mods added.",
+      "summary": "Non-Channelling Skills grant 1% inc Spell Crit Chance (was 3%) and 7% inc Spell Damage (was 6%) per 100 max Life, and Non-Channelling Spells cost an additional 7% of Max Life (was 6%; all 3 lines bundled as 1 modifier); Mana Vaal Cultivation mods removed, DoT/Minion Life-loss mods added.",
       "details": [
         "Now grants Non-Channelling Skills have 1% increased Spell Critical Hit Chance per 100 Maximum Life (previously 3%) and Non-Channelling Skills deal 7% increased Spell Damage per 100 Maximum Life (previously 6%). The descriptions have been updated to clarify it provides increased Spell Critical Hit Chance and increased Spell Damage, this is not a functional change.",
         "The following modifiers have been added to the Vaal Cultivation Orb pool: Lose 4% of maximum Life per second, 7% increased Damage over Time per 100 maximum Life, 3% increased Decay inflicted per 100 maximum Life. Lose 4% of maximum Life per second, Minions have 2% increased Critical Hit Chance per 100 of your maximum Life, Minions deal 7% increased Damage per 100 of your maximum Life.",
