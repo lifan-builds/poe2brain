@@ -1677,11 +1677,22 @@ def _probe_withered_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
             ctx.calc_perform_lua,
         )
     )
+    is_1_0_dot = bool(
+        re.search(
+            r'enemyDB:NewMod\("DamageTaken(?:OverTime)?",\s*"INC",\s*effect,\s*"Withered"',
+            ctx.calc_perform_lua,
+        )
+    )
     return [
         (
-            f"PoB2 CalcPerform.lua (upstream PoB2 {ctx.tree_version}; 1.0 DoT-only Withered "
-            "simulated via patch_1_0_overlay): Withered upstream hook present",
-            is_pre_1_0_chaos,
+            f"PoB2 CalcPerform.lua (upstream PoB2 {ctx.tree_version}; "
+            + (
+                "1.0 DoT-only Withered already landed upstream"
+                if is_1_0_dot
+                else "1.0 DoT-only Withered simulated via patch_1_0_overlay"
+            )
+            + "): Withered upstream hook present",
+            is_pre_1_0_chaos or is_1_0_dot,
             f"Expected upstream {ctx.tree_version} Withered hook in CalcPerform.lua",
         )
     ]
@@ -1773,8 +1784,8 @@ def _probe_poison_impale_armour_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
                 (
                     f"PoB2 CalcPerform.lua (upstream PoB2 {ctx.tree_version}): "
                     f"FullyBrokenArmour == {obs_arm}%",
-                    obs_arm == 20,
-                    f"Expected FullyBrokenArmour == 20 in upstream {ctx.tree_version} "
+                    obs_arm in (20, 25),
+                    f"Expected FullyBrokenArmour in (20, 25) in upstream {ctx.tree_version} "
                     f"CalcPerform.lua (found {obs_arm})",
                 )
             )

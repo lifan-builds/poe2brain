@@ -632,31 +632,35 @@ _POB2_1_0_CHANGED_SUPPORTS: tuple[
         "comet",
         "pob2_1_0_drift_comet_cast_time",
         "high",
-        "Comet loses '+1s to Total Cast Time' and raises Base Cast Time from 1.0s -> 2.4s in 1.0 "
-        "— scales cleanly with Cast Speed when self-cast, BUT raises Meta-Gem Trigger Energy cost "
-        "by ~2.4x (compounding the 100% Ailment Threshold Energy cap & CoC hidden multiplier fix).",
+        "Comet loses '+1s to Total Cast Time' and changes Base Cast Time from 1.0s -> 2.4s in 1.0 "
+        "— scales cleanly with Cast Speed when self-cast and lowers Meta-Gem Trigger Energy cost "
+        "from 300 (100 base + 200 total) -> 240 (-20%), while Energy generation is nerfed via the "
+        "100% Ailment Threshold Energy cap & CoC hidden multiplier removal.",
         "彗星在 1.0 移除「+1 秒总施法时间」并将基础施法时间由 1.0 秒改为 2.4 秒——手施吃施法速度，"
-        "但元技能触发能量需求提升约 2.4 倍（叠加异常阈值 100% 能量上限与暴击施法隐藏倍率移除）。",
+        "元技能触发所需能量反而从 300（100 基础 + 200 总施法）降至 240（-20%），"
+        "真正削弱触发频率的是产能量端（异常阈值 100% 上限与暴击施法隐藏倍率移除）。",
     ),
     (
         "lightning conduit",
         "pob2_1_0_drift_lightning_conduit",
         "high",
-        "Lightning Conduit loses its Cooldown and '+1s to Total Cast Time', raises Base Cast Time "
-        "from 1.0s -> 2.4s (~2.4x Meta-Gem Trigger Energy cost), and drops Lv13–20 base damage "
+        "Lightning Conduit loses its Cooldown and '+1s to Total Cast Time', changes Base Cast Time "
+        "from 1.0s -> 2.4s (lowering Meta-Gem Trigger Energy cost from 300 -> 240, though Energy "
+        "generation is capped at 100% Ailment Threshold), and drops Lv13–20 base damage "
         "from 69–208 / 189–568 -> 49–146 / 133–398 in 1.0.",
-        "导雷在 1.0 移除冷却与「+1 秒总施法时间」，基础施法时间由 1.0 秒升至 2.4 秒"
-        "（元技能触发能量需求约 2.4 倍），"
+        "导雷在 1.0 移除冷却与「+1 秒总施法时间」，基础施法时间由 1.0 秒改为 2.4 秒"
+        "（元技能触发能量需求从 300 降至 240，但产能量端受异常阈值 100% 上限限制），"
         "且 13–20 级基础伤害由 69–208/189–568 降至 49–146/133–398。",
     ),
     (
         "skyfall",
         "pob2_1_0_drift_skyfall_cast_time",
         "high",
-        "Skyfall loses '+1s to Total Cast Time' and raises Base Cast Time from 1.0s -> 2.4s in "
-        "1.0 (faster with Cast Speed when self-cast, but ~2.4x Meta-Gem Trigger Energy cost).",
-        "天坠（Skyfall）在 1.0 移除「+1 秒总施法时间」并将基础施法时间由 1.0 秒升至 2.4 秒"
-        "（手施吃施法速度，但元技能触发能量需求约增至 2.4 倍）。",
+        "Skyfall loses '+1s to Total Cast Time' and changes Base Cast Time from 1.0s -> 2.4s in "
+        "1.0 (scales with Cast Speed when self-cast and lowers Meta-Gem Trigger Energy cost "
+        "from 300 -> 240, while Energy generation is nerfed by the 100% Ailment cap / CoC fix).",
+        "天坠（Skyfall）在 1.0 移除「+1 秒总施法时间」并将基础施法时间由 1.0 秒改为 2.4 秒"
+        "（手施吃施法速度且元技能触发能量需求从 300 降至 240，触发削弱主要在产能量端）。",
     ),
     (
         "grim pillars",
