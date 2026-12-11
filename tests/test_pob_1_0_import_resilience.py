@@ -466,27 +466,34 @@ def test_audit_surfaces_per_build_1_0_entity_deltas_and_auto_disables_on_1_0_tre
     svc.load_build(xml, slot="audit_deltas")
     audit = svc.audit_build(slot="audit_deltas")
 
-    assert audit.patch_overlay == "1.0"
+    from poe2brain.pob.bridge import has_native_pob2_1_0_data
     from poe2brain.pob.slim import project_pob_audit
 
+    native_1_0 = has_native_pob2_1_0_data()
+    expected_overlay = "off" if native_1_0 else "1.0"
+    assert audit.patch_overlay == expected_overlay
     slim_audit = project_pob_audit(audit.model_dump())
-    assert slim_audit["patch_overlay"] == "1.0"
-    assert "patch_1_0_entity_deltas" in audit.warning_codes
-    deltas_by_type: dict[str, set[str]] = {}
-    for d in audit.patch_1_0_entity_deltas:
-        assert d["source_url"] == _OFFICIAL_URL
-        deltas_by_type.setdefault(d["entity_type"], set()).add(d["name"])
+    assert slim_audit["patch_overlay"] == expected_overlay
+    if not native_1_0:
+        assert "patch_1_0_entity_deltas" in audit.warning_codes
+        deltas_by_type: dict[str, set[str]] = {}
+        for d in audit.patch_1_0_entity_deltas:
+            assert d["source_url"] == _OFFICIAL_URL
+            deltas_by_type.setdefault(d["entity_type"], set()).add(d["name"])
 
-    assert "Blood Mage" in deltas_by_type.get("ascendancy", set())
-    assert "Pain Attunement" in deltas_by_type.get("keystone", set())
-    assert "The Brass Dome" in deltas_by_type.get("unique", set())
-    assert "Rathpith Globe" in deltas_by_type.get("unique", set())
-    assert "Spark" in deltas_by_type.get("skill_gem", set())
-    assert "Surprise Attack" in deltas_by_type.get("support_gem", set())
+        assert "Blood Mage" in deltas_by_type.get("ascendancy", set())
+        assert "Pain Attunement" in deltas_by_type.get("keystone", set())
+        assert "The Brass Dome" in deltas_by_type.get("unique", set())
+        assert "Rathpith Globe" in deltas_by_type.get("unique", set())
+        assert "Spark" in deltas_by_type.get("skill_gem", set())
+        assert "Surprise Attack" in deltas_by_type.get("support_gem", set())
 
-    # Stays active on TreeData/1_0 while upstream Data/*.lua is still 0.5.5,
+    # Stays active on TreeData/1_0 when upstream Data/*.lua is still 0.5.5,
     # and auto-disables cleanly once upstream ships native 1.0 .datc64 exports.
-    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0") is True
+    assert (
+        is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0", has_native_1_0_data=False)
+        is True
+    )
     assert (
         is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0", has_native_1_0_data=True)
         is False
@@ -500,3 +507,155 @@ def test_audit_surfaces_per_build_1_0_entity_deltas_and_auto_disables_on_1_0_tre
         )
         == []
     )
+
+
+def test_equipment_slot_aliases_and_explicit_third_weapon_set() -> None:
+    from types import SimpleNamespace
+
+    from poe2brain.pob.fix_gaps.stages import _resolve_active_weapon_set
+    from poe2brain.pob.slots import EQUIPMENT_SLOTS, normalize_slot_name, weapon_set_for_slot
+
+    assert all(normalize_slot_name(slot) == slot for slot in EQUIPMENT_SLOTS)
+    assert {f"Charm {i}" for i in range(1, 7)} <= set(EQUIPMENT_SLOTS)
+    for hand in (1, 2):
+        assert normalize_slot_name(f"Weapon {hand} Set 2") == f"Weapon {hand} Swap"
+        assert weapon_set_for_slot(f"weapon_{hand}_set_3") == 3
+    assert _resolve_active_weapon_set(SimpleNamespace(weapon_set=3), {}) == 3
+    assert _resolve_active_weapon_set(SimpleNamespace(), {"weaponSwap": {"activeSet": 3}}) == 3
+    assert _resolve_active_weapon_set(SimpleNamespace(item_tab_weapon_set=3), {}) == 3
+    for binding in ({"slot": "Weapon 2 Set 3"}, {"weaponSet": "Set 3"}):
+        skills = {"socketGroups": [{"isMainSkill": True, **binding}], "itemTabWeaponSet": 1}
+        assert _resolve_active_weapon_set(SimpleNamespace(), {"skills": skills}) == 3
+
+
+def test_maxroll_set_history_and_union_of_allocations() -> None:
+    from xml.etree import ElementTree as ET
+
+    from poe2brain.pob.guide_importers import _extract_build_spec_from_dict
+
+    history = [
+        {"set": 1, "add": [32805, 49122]},
+        {"set": 2, "id": 8478},
+        {"set": 3, "id": 49122},
+        {"set": 3, "add": [18262, 13437]},
+        {"remove": [13437]},
+    ]
+    spec = _extract_build_spec_from_dict(
+        {"class": "Duelist", "passives": {"variants": [{"history": history}]}},
+        default_title="Weapon masteries",
+    )
+    assert spec is not None and spec.passive_node_ids == []
+    assert spec.weapon_set1_node_ids == [32805]
+    assert spec.weapon_set2_node_ids == [8478]
+    assert spec.weapon_set3_node_ids == [49122, 18262]
+    spec.passive_node_ids = [50042, 32805]
+    xml = ET.fromstring(synthesize_pob2_xml(spec)).find("Tree/Spec")
+    assert xml is not None and xml.get("nodes") == "50042,32805,8478,49122,18262"
+    assert xml.find("WeaponSet3").get("nodes") == "49122,18262"
+
+
+def test_passive_url_mastery_and_warband_roundtrip(live_bridge: Pob2Bridge) -> None:
+    import base64
+    import struct
+    from xml.etree import ElementTree as ET
+
+    from poe2brain.pob.guide_importers import decode_passive_tree_url
+
+    raw = struct.pack(">IBBB3HBB4H", 6, 3, 1, 3, 42459, 635, 50042, 0, 2, 19007, 635, 1234, 50042)
+    code = base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    result = decode_passive_tree_url(f"https://pathofexile2.com/passive-skill-tree/{code}")
+    spec = ET.fromstring(result.pob_xml).find("Tree/Spec")
+    assert spec is not None and spec.get("masteryEffects") == "{50042,1234}"
+    assert spec.find("Overrides/VariantOverride").attrib == {"nodeId": "635", "effectId": "19007"}
+    live_bridge.call("load_build_xml", {"slot": "redblade", "xml": result.pob_xml})
+    tree = live_bridge.call("get_build_summary", {"slot": "redblade"})["tree"]
+    lesson = next(node for node in tree["ascendancyNodes"] if node["id"] == 635)
+    assert lesson["name"] == "Redblade"
+    assert "Grants Skill: Forge of the Molten One" in lesson["stats"]
+
+
+def test_spirit_set_numbers_breakdown_and_missing_calculations() -> None:
+    from types import SimpleNamespace
+
+    from poe2brain.pob.spirit.optimizer import optimize_spirit_reservations
+
+    def stats(ws: int, total: int) -> dict[str, Any]:
+        return {
+            "CalculatedWeaponSet": ws,
+            "SpiritCalculated": True,
+            "Spirit": total,
+            "SpiritReserved": ws * 10,
+            "SpiritUnreserved": total - ws * 10,
+            "spiritBreakdown": [
+                {"label": "Blink", "totalReserved": ws * 10, "weaponSet": f"Set {ws}"}
+            ],
+        }
+
+    one, two, three = stats(1, 100), stats(2, 150), stats(3, 230)
+    swap = {
+        "alternateStats": one,
+        "alternateSet": 1,
+        "weaponSetCount": 3,
+        "alternateSets": [{"set": 3, "stats": three}, {"set": 1, "stats": one}],
+    }
+    summary = {"stats": two, "weaponSwap": swap}
+    service = SimpleNamespace(bridge=SimpleNamespace(call=lambda *_: summary))
+    report = optimize_spirit_reservations(service, weapon_set=3)
+    assert [
+        (p.weapon_set, p.spirit_total, p.spirit_reserved, p.spirit_unreserved)
+        for p in report.weapon_set_pools
+    ] == [(1, 100, 10, 90), (2, 150, 20, 130), (3, 230, 30, 200)]
+    assert report.capacity == 230
+    assert report.spirit_breakdown[0].total_reserved == 30
+    assert report.current_reservations[0].cost == 30
+
+    swap["alternateSets"] = {"1": one, "3": three}
+    assert optimize_spirit_reservations(service, weapon_set=3).capacity == 230
+
+    swap["alternateSets"] = [{"set": 1, "stats": one}]
+    missing = optimize_spirit_reservations(service, weapon_set=3)
+    assert missing.capacity is None
+    pool = missing.weapon_set_pools[2]
+    assert not pool.spirit_calculated
+    assert pool.spirit_total is pool.spirit_reserved is pool.spirit_unreserved is None
+    assert json.loads(missing.model_dump_json())["weapon_set_pools"][2]["spirit_total"] is None
+
+    summary["weaponSwap"] = {"alternate": stats(3, 0)}
+    legacy = optimize_spirit_reservations(service, weapon_set=3)
+    assert legacy.capacity == 0
+    assert legacy.weapon_set_pools[2].spirit_calculated
+    assert legacy.weapon_set_pools[0].spirit_total is None
+
+
+def test_native_three_weapon_set_spirit_budgets(live_bridge: Pob2Bridge) -> None:
+    from poe2brain.pob.spirit.optimizer import optimize_spirit_reservations
+
+    spec = GuideBuildSpec(
+        title="Manifold Master",
+        class_name="Duelist",
+        ascendancy_name="The Master at Arms",
+        passive_node_ids=[34463, 50042],
+        weapon_set1_node_ids=[32805],
+        weapon_set2_node_ids=[8478],
+        weapon_set3_node_ids=[49122],
+        skill_groups=[GuideSkillGroup(gems=[GuideGemSpec(name="Spark")])],
+        items=[
+            GuideItemSpec(
+                slot=slot,
+                raw_text=(
+                    "Rarity: RARE\nDusk Bite\nWithered Wand\nImplicits: 0\n"
+                    f"+{amount} to Spirit"
+                ),
+            )
+            for slot, amount in (("Weapon 1", 10), ("Weapon 1 Set 2", 40), ("Weapon 1 Set 3", 75))
+        ],
+    )
+    service = BuildService(bridge=live_bridge)
+    service.load_build(synthesize_pob2_xml(spec), slot="three_sets")
+    tree = live_bridge.call("get_build_summary", {"slot": "three_sets"})["tree"]
+    assert [tree[f"weaponSet{i}NodeIds"] for i in (1, 2, 3)] == [[32805], [8478], [49122]]
+    report = optimize_spirit_reservations(service, slot="three_sets", weapon_set=3)
+    first, second, third = report.weapon_set_pools
+    assert second.spirit_total - first.spirit_total == 30
+    assert third.spirit_total - first.spirit_total == 65
+    assert report.capacity == third.spirit_total

@@ -3615,7 +3615,7 @@ return function(ctx)
 						end
 					end
 					local res = origLoadSkill(self, node, skillSetId)
-					if overlayOn and type(self.skillSets) == "table" then
+					if type(self.skillSets) == "table" then
 						local targetSet = self.skillSets[skillSetId or self.activeSkillSetId]
 						local grpList = targetSet and targetSet.socketGroupList or self.socketGroupList
 						local grp = type(grpList) == "table" and grpList[#grpList] or nil
@@ -3917,7 +3917,7 @@ return function(ctx)
 				ctx._p10PendingImport = pending
 
 				local effectiveParams = params
-				if type(params) == "table" and type(params.xml) == "string" and params.xml ~= "" and not hasNative10Data then
+				if type(params) == "table" and type(params.xml) == "string" and params.xml ~= "" then
 					local doc = common.xml.ParseXML(params.xml)
 					if type(doc) == "table" and doc[1] and doc[1].elem == "PathOfBuilding2" then
 						local function lookupAscInTree(t, name)
@@ -4139,7 +4139,7 @@ return function(ctx)
 				ctx._p10PendingImport = pending
 
 				local effectiveParams = params
-				if type(params) == "table" and type(params.characterJson) == "string" and params.characterJson ~= "" and not hasNative10Data then
+				if type(params) == "table" and type(params.characterJson) == "string" and params.characterJson ~= "" then
 					local decoded = ctx.dkjson.decode(params.characterJson)
 					if type(decoded) == "table" then
 						local charData = type(decoded.character) == "table" and decoded.character or decoded
@@ -4267,7 +4267,7 @@ return function(ctx)
 				ctx._p10PendingImport = pending
 
 				local effectiveParams = params
-				if type(params) == "table" and not hasNative10Data then
+				if type(params) == "table" then
 					local doc = params.build
 					if type(doc) ~= "table" and type(params.json) == "string" then
 						doc = ctx.dkjson.decode(params.json)

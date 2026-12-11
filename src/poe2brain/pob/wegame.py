@@ -33,6 +33,13 @@ from poe2brain.i18n import (
 )
 from poe2brain.i18n.resolver import apply_runic_prefix, get_jewel_radius_defaults
 from poe2brain.knowledge.tree import PassiveTree, try_load_passive_tree
+from poe2brain.pob.slots import (
+    CHARM_SLOTS,
+    FLASK_SLOTS,
+    INVENTORY_SLOTS,
+    WEAPON_SETS,
+    weapon_set_for_slot,
+)
 
 WEGAME_POE2_API_BASE = "https://www.wegame.com.cn/api/v1/wegame.pallas.poe2.Profile"
 _WEGAME_SHARE_RE = re.compile(
@@ -166,24 +173,11 @@ def fetch_wegame_bundle(
             http.close()
 
 
-_CLASS_1_0_FALLBACKS: dict[str, tuple[str, str, str]] = {
-    "duelist": ("Mercenary", "Duelist", ""),
-    "决斗者": ("Mercenary", "Duelist", ""),
-    "theknight": ("Mercenary", "Duelist", "The Knight"),
-    "knight": ("Mercenary", "Duelist", "The Knight"),
-    "骑士": ("Mercenary", "Duelist", "The Knight"),
-    "themasteratarms": ("Mercenary", "Duelist", "The Master at Arms"),
-    "masteratarms": ("Mercenary", "Duelist", "The Master at Arms"),
-    "武器大师": ("Mercenary", "Duelist", "The Master at Arms"),
-    "shadow": ("Monk", "Shadow", ""),
-    "暗影刺客": ("Monk", "Shadow", ""),
-    "暗影": ("Monk", "Shadow", ""),
-    "theassassin": ("Monk", "Shadow", "The Assassin"),
-    "assassin": ("Monk", "Shadow", "The Assassin"),
-    "刺客": ("Monk", "Shadow", "The Assassin"),
-    "theinfiltrator": ("Monk", "Shadow", "The Infiltrator"),
-    "infiltrator": ("Monk", "Shadow", "The Infiltrator"),
-    "渗透者": ("Monk", "Shadow", "The Infiltrator"),
+_CLASS_ALIASES = {
+    "骑士": "Knight",
+    "武器大师": "Master at Arms",
+    "暗影": "Shadow",
+    "渗透者": "Infiltrator",
 }
 
 _FALLBACK_1_0_GEM_RENAMES: dict[str, str] = {
@@ -244,7 +238,14 @@ def _resolve_class_and_ascendancy(
     cleaned = strip_inline_markup(raw_class).strip()
     if not cleaned:
         return "Witch", ""
-    en_candidate = ZH_TO_EN_ALIASES.get(cleaned) or cleaned
+    en_candidate = (
+        catalog.zh_to_en_by_category["ascendancy"].get(cleaned)
+        or catalog.zh_to_en_by_category["class"].get(cleaned)
+        or _CLASS_ALIASES.get(cleaned)
+        or ZH_TO_EN_ALIASES.get(cleaned)
+        or cleaned
+    )
+    en_candidate = re.sub(r"^The\s+", "", en_candidate, flags=re.IGNORECASE)
     norm = re.sub(r"[\s_-]+", "", en_candidate).lower()
 
     if tree is not None:
@@ -254,41 +255,14 @@ def _resolve_class_and_ascendancy(
         for asc_name, asc_info in tree.ascendancies.items():
             if re.sub(r"[\s_-]+", "", asc_name).lower() == norm:
                 return asc_info.class_name, asc_name
-        for cat, target_is_asc in (("ascendancy", True), ("class", False)):
-            for en_nm, zh_nm in catalog.build_names.get(cat, {}).items():
-                if zh_nm == cleaned:
-                    if target_is_asc and en_nm in tree.ascendancies:
-                        return tree.ascendancies[en_nm].class_name, en_nm
-                    if not target_is_asc and en_nm in tree.classes:
-                        return en_nm, ""
 
-        fb = _CLASS_1_0_FALLBACKS.get(norm) or _CLASS_1_0_FALLBACKS.get(cleaned)
-        if fb is not None:
-            fb_cls, canon_cls, canon_asc = fb
-            target_cls = fb_cls if fb_cls in tree.classes else next(iter(tree.classes), "Witch")
-            if unmodeled_1_0 is not None:
-                unmodeled_1_0.append(f"class:{canon_cls} -> fallback:{target_cls}")
-                if canon_asc:
-                    unmodeled_1_0.append(
-                        f"ascendancy:{canon_asc} -> unmodeled in {tree.tree_version or '1_0'}"
-                    )
-            return target_cls, ""
+    else:
+        class_name = catalog.en_by_category_lower["class"].get(en_candidate.lower())
+        if class_name:
+            return class_name, ""
 
-        if unmodeled_1_0 is not None:
-            unmodeled_1_0.append(f"class:{cleaned} -> fallback:Witch")
-        return "Witch", ""
-
-    for en_nm, zh_nm in catalog.build_names.get("class", {}).items():
-        if zh_nm == cleaned or re.sub(r"[\s_-]+", "", en_nm).lower() == norm:
-            return en_nm, ""
-    fb = _CLASS_1_0_FALLBACKS.get(norm) or _CLASS_1_0_FALLBACKS.get(cleaned)
-    if fb is not None:
-        fb_cls, canon_cls, canon_asc = fb
-        if unmodeled_1_0 is not None:
-            unmodeled_1_0.append(f"class:{canon_cls} -> fallback:{fb_cls}")
-            if canon_asc:
-                unmodeled_1_0.append(f"ascendancy:{canon_asc} -> unmodeled in local PoB2 tree")
-        return fb_cls, ""
+    if unmodeled_1_0 is not None:
+        unmodeled_1_0.append(f"class:{cleaned} -> fallback:Witch")
     return "Witch", ""
 
 
@@ -598,6 +572,7 @@ def _resolve_gem_entry(
     raw_gem: Mapping[str, Any],
     catalog: LocaleCatalog,
     *,
+    rename_map: Mapping[str, str],
     renamed_gems_1_0: list[str] | None = None,
 ) -> tuple[str, str, bool, str | None] | None:
     """Return `(gem_id, english_name_spec, is_support, spectre_id)`."""
@@ -648,7 +623,6 @@ def _resolve_gem_entry(
     resolved_name = en_name.removesuffix(" Support")
     is_synthetic_1_0_gid = bool(gid) and not str(gid).startswith("Metadata/")
     if not gid or is_synthetic_1_0_gid or (low == "elemental conflux" and is_sup):
-        rename_map = _get_1_0_gem_reverse_rename_map()
         mapped = rename_map.get(low)
         if mapped and (low != "elemental conflux" or is_sup):
             mapped_low = mapped.lower().strip()
@@ -821,14 +795,15 @@ def wegame_bundle_to_pob2_xml(
     )
     raw_hashes = [int(h) for h in (tt.get("hashes") or []) if isinstance(h, (int, float))]
     specs = tt.get("specialisations") if isinstance(tt.get("specialisations"), Mapping) else {}
-    ws1_nodes = [int(h) for h in (specs.get("set1") or []) if isinstance(h, (int, float))]
-    ws2_nodes = [int(h) for h in (specs.get("set2") or []) if isinstance(h, (int, float))]
-    all_raw_nodes = list(dict.fromkeys([*raw_hashes, *ws1_nodes, *ws2_nodes]))
+    set_nodes = {
+        ws: [int(h) for h in specs.get(f"set{ws}") or [] if isinstance(h, (int, float))]
+        for ws in WEAPON_SETS
+    }
+    all_raw_nodes = list(dict.fromkeys(raw_hashes + [n for ids in set_nodes.values() for n in ids]))
     if tree is not None and tree.nodes:
         known_nodes = tree.nodes
         all_tree_nodes = [n for n in all_raw_nodes if n in known_nodes]
-        ws1_nodes = [n for n in ws1_nodes if n in known_nodes]
-        ws2_nodes = [n for n in ws2_nodes if n in known_nodes]
+        set_nodes = {ws: [n for n in ids if n in known_nodes] for ws, ids in set_nodes.items()}
         dropped_nodes = len(all_raw_nodes) - len(all_tree_nodes)
         if dropped_nodes > 0:
             unmodeled_1_0.append(f"unknown_passive_nodes:{dropped_nodes}")
@@ -865,24 +840,9 @@ def wegame_bundle_to_pob2_xml(
     tree_socket_bindings: list[tuple[int, int]] = []
     next_item_id = 1
 
-    inv_map = {
-        "Weapon": "Weapon 1",
-        "Offhand": "Weapon 2",
-        "Weapon2": "Weapon 1 Swap",
-        "Offhand2": "Weapon 2 Swap",
-        "Helm": "Helmet",
-        "BodyArmour": "Body Armour",
-        "Gloves": "Gloves",
-        "Boots": "Boots",
-        "Amulet": "Amulet",
-        "Ring": "Ring 1",
-        "Ring2": "Ring 2",
-        "Belt": "Belt",
-    }
     used_flasks: set[str] = set()
     used_charms: set[str] = set()
-    ws1_spirit = 0
-    ws2_spirit = 0
+    weapon_spirit = dict.fromkeys(WEAPON_SETS, 0)
     shared_spirit = 0
     granted_skill_sources: dict[str, list[tuple[int, str, str, int | None]]] = {}
 
@@ -922,13 +882,13 @@ def wegame_bundle_to_pob2_xml(
                     used_flasks.add(cand)
                     slot_name = cand
             if not slot_name:
-                pool = [f"Charm {i}" for i in range(1, 7)] if is_charm else ["Flask 1", "Flask 2"]
+                pool = CHARM_SLOTS if is_charm else FLASK_SLOTS
                 used = used_charms if is_charm else used_flasks
                 slot_name = next((c for c in pool if c not in used), None)
                 if slot_name:
                     used.add(slot_name)
         else:
-            slot_name = inv_map.get(inv_id)
+            slot_name = INVENTORY_SLOTS.get(inv_id.lower())
         if not slot_name:
             continue
 
@@ -964,10 +924,9 @@ def wegame_bundle_to_pob2_xml(
             elif (pname in {"精魂", "Spirit"} or prop.get("type") == 25) and n_val > 0:
                 spirit_prop = n_val
 
-        if slot_name in {"Weapon 1", "Weapon 2"}:
-            ws1_spirit += spirit_prop
-        elif slot_name in {"Weapon 1 Swap", "Weapon 2 Swap"}:
-            ws2_spirit += spirit_prop
+        ws = weapon_set_for_slot(slot_name)
+        if ws:
+            weapon_spirit[ws] += spirit_prop
         else:
             shared_spirit += spirit_prop
 
@@ -1190,10 +1149,13 @@ def wegame_bundle_to_pob2_xml(
     demanded_spirit = 0
 
     raw_skills = (bundle.get("skills") or {}).get("skills") or []
+    rename_map = _get_1_0_gem_reverse_rename_map()
     for raw_sk in raw_skills:
         if not isinstance(raw_sk, Mapping):
             continue
-        primary = _resolve_gem_entry(raw_sk, catalog, renamed_gems_1_0=renamed_gems_1_0)
+        primary = _resolve_gem_entry(
+            raw_sk, catalog, rename_map=rename_map, renamed_gems_1_0=renamed_gems_1_0
+        )
         if not primary:
             unrec = strip_inline_markup(
                 str(raw_sk.get("baseType") or raw_sk.get("typeLine") or "")
@@ -1227,7 +1189,9 @@ def wegame_bundle_to_pob2_xml(
             resolved = (
                 primary
                 if g_pos == 0
-                else _resolve_gem_entry(g_obj, catalog, renamed_gems_1_0=renamed_gems_1_0)
+                else _resolve_gem_entry(
+                    g_obj, catalog, rename_map=rename_map, renamed_gems_1_0=renamed_gems_1_0
+                )
             )
             if not resolved:
                 unrec_sub = strip_inline_markup(
@@ -1311,17 +1275,20 @@ def wegame_bundle_to_pob2_xml(
             g_iid, g_slot, g_name = matched_grant
             skill_attrs.append(f"source={xml_quoteattr(f'Item:{g_iid}:{g_name}')}")
             skill_attrs.append(f"slot={xml_quoteattr(g_slot)}")
-            if g_slot in {"Weapon 1", "Weapon 2"}:
-                skill_attrs.extend(['set1="true"', 'set2="false"'])
-            elif g_slot in {"Weapon 1 Swap", "Weapon 2 Swap"}:
-                skill_attrs.extend(['set1="false"', 'set2="true"'])
+            grant_set = weapon_set_for_slot(g_slot)
+            if grant_set:
+                skill_attrs.extend(
+                    f'set{ws}="{str(ws == grant_set).lower()}"' for ws in WEAPON_SETS
+                )
         skill_groups_xml.append(
             f"      <Skill {' '.join(skill_attrs)}>\n"
             + "\n".join(gem_xml_rows)
             + "\n      </Skill>"
         )
 
-    use_second_ws = ws2_spirit > ws1_spirit and demanded_spirit > (100 + shared_spirit + ws1_spirit)
+    active_ws = 1
+    if demanded_spirit > 100 + shared_spirit + weapon_spirit[1]:
+        active_ws = max(WEAPON_SETS, key=weapon_spirit.__getitem__)
 
     raw_quests = [str(q) for q in (tt.get("quest_stats") or []) if str(q).strip()]
     quest_inputs, broken_faces = _quest_config_inputs(raw_quests, catalog.quests)
@@ -1356,11 +1323,13 @@ def wegame_bundle_to_pob2_xml(
     xml_lines.append("    </ConfigSet>")
     xml_lines.append("  </Config>")
 
-    ws_bool = "true" if use_second_ws else "false"
-    xml_lines.append(f'  <Items activeItemSet="1" useSecondWeaponSet="{ws_bool}">')
+    ws_bool = "true" if active_ws == 2 else "false"
+    xml_lines.append(
+        f'  <Items activeItemSet="1" weaponSet="{active_ws}" useSecondWeaponSet="{ws_bool}">'
+    )
     for iid, raw_txt in item_records:
         xml_lines.append(f'    <Item id="{iid}">\n{xml_escape(raw_txt)}\n    </Item>')
-    xml_lines.append(f'    <ItemSet id="1" useSecondWeaponSet="{ws_bool}">')
+    xml_lines.append(f'    <ItemSet id="1" weaponSet="{active_ws}" useSecondWeaponSet="{ws_bool}">')
     for s_nm, iid in slot_bindings:
         xml_lines.append(f'      <Slot name={xml_quoteattr(s_nm)} itemId="{iid}"/>')
     xml_lines.append("    </ItemSet>")
@@ -1373,19 +1342,18 @@ def wegame_bundle_to_pob2_xml(
     xml_lines.append("  </Skills>")
 
     nodes_attr = ",".join(str(n) for n in all_tree_nodes)
-    ws1_attr = ",".join(str(n) for n in ws1_nodes)
-    ws2_attr = ",".join(str(n) for n in ws2_nodes)
+    set_attrs = {ws: ",".join(map(str, ids)) for ws, ids in set_nodes.items()}
+    set_xml = " ".join(f'weaponSet{ws}Nodes="{ids}"' for ws, ids in set_attrs.items())
     xml_lines.append('  <Tree activeSpec="1">')
     spec_ver_attr = f"treeVersion={xml_quoteattr(tree_version)} " if tree_version else ""
     xml_lines.append(
-        f"    <Spec {spec_ver_attr}classId=\"{cls_idx}\" ascendClassId=\"{asc_id}\" "
+        f'    <Spec {spec_ver_attr}classId="{cls_idx}" ascendClassId="{asc_id}" '
         f'classInternalId="{cls_internal}" ascendancyInternalId={xml_quoteattr(asc_internal)} '
-        f'nodes="{nodes_attr}" weaponSet1Nodes="{ws1_attr}" weaponSet2Nodes="{ws2_attr}">'
+        f'nodes="{nodes_attr}" {set_xml}>'
     )
-    if ws1_nodes:
-        xml_lines.append(f'      <WeaponSet1 nodes="{ws1_attr}"/>')
-    if ws2_nodes:
-        xml_lines.append(f'      <WeaponSet2 nodes="{ws2_attr}"/>')
+    for ws, ids in set_attrs.items():
+        if ids:
+            xml_lines.append(f'      <WeaponSet{ws} nodes="{ids}"/>')
     if tree_socket_bindings:
         xml_lines.append("      <Sockets>")
         for nid, iid in tree_socket_bindings:

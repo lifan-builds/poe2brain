@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.models.builds import BuildStats, QuestRewardStatus
+from poe2brain.pob.slots import normalize_slot_name, weapon_set_for_slot
+from poe2brain.pob.slots import weapon_slots_for_set as _weapon_slots_for_set
 from poe2brain.pob.spirit.knapsack import solve_spirit_knapsack
 from poe2brain.pob.spirit.models import (
     SpiritBreakdownEntry,
@@ -88,12 +90,26 @@ _SHRINE_SCEPTRE_SPIRIT_REDUCTION_1_0: tuple[tuple[str, int, str], ...] = (
 )
 
 
-def _weapon_slots_for_set(ws: Literal[1, 2, 3]) -> frozenset[str]:
-    if ws == 1:
-        return frozenset({"Weapon 1", "Weapon 2"})
-    if ws == 2:
-        return frozenset({"Weapon 1 Swap", "Weapon 2 Swap"})
-    return frozenset({"Weapon 1 Set 3", "Weapon 2 Set 3"})
+def _stats_by_weapon_set(
+    current: int, stats: Mapping[str, Any], swap: Mapping[str, Any]
+) -> dict[int, Mapping[str, Any]]:
+    """Index Lua calculator rows by set number, independent of the primary swap."""
+    by_set = {current: stats}
+    alternates = swap.get("alternateSets")
+    if alternates:
+        rows = (
+            alternates.items()
+            if isinstance(alternates, Mapping)
+            else ((row["set"], row["stats"]) for row in alternates)
+        )
+        for ws, row in rows:
+            by_set[int(ws)] = row
+    else:
+        alternate = swap.get("alternateStats") or swap.get("alternate")
+        if alternate:
+            ws = alternate.get("CalculatedWeaponSet") or swap.get("alternateSet")
+            by_set[int(ws or (2 if current == 1 else 1))] = alternate
+    return by_set
 
 
 def _matches_weapon_set(ws_label: str, target_ws: Literal[1, 2, 3]) -> bool:
@@ -183,9 +199,7 @@ def _resolve_ws2_flags(
         return ws2_pop, ws2_tree
 
     has_swap_weapon = any(
-        isinstance(it, Mapping)
-        and str(it.get("slot") or "")
-        in ("Weapon 1 Swap", "Weapon 2 Swap", "Weapon 1 Set 3", "Weapon 2 Set 3")
+        isinstance(it, Mapping) and weapon_set_for_slot(str(it.get("slot") or "")) in (2, 3)
         for it in items
     )
     has_ws2_skill = False
@@ -198,8 +212,7 @@ def _resolve_ws2_flags(
                 sg.get("weaponSet1") is False
                 and (sg.get("weaponSet2", True) is not False or sg.get("weaponSet3") is True)
             )
-            or str(sg.get("slot") or "")
-            in ("Weapon 1 Swap", "Weapon 2 Swap", "Weapon 1 Set 3", "Weapon 2 Set 3")
+            or weapon_set_for_slot(str(sg.get("slot") or "")) in (2, 3)
         )
         if not is_ws2_only:
             continue
@@ -325,7 +338,7 @@ def optimize_spirit_reservations(
     objective: SpiritObjective = "balanced",
     apply: bool = False,
 ) -> SpiritOptimizationReport:
-    """Audit both Weapon Sets' Spirit pools, extract Spirit provenance, and solve an exact 0/1
+    """Audit weapon-set Spirit pools, extract Spirit provenance, and solve an exact 0/1
     integer knapsack over active/candidate persistent Spirit skills and support adders.
     """
     sync_overlay = getattr(service, "_sync_bridge_patch_overlay", None)
@@ -348,67 +361,45 @@ def optimize_spirit_reservations(
     items = summary.get("items") or []
     socket_groups = skills_block.get("socketGroups") or []
     raw_reservations = skills_block.get("spiritReservations") or []
-    ws_swap = summary.get("weaponSwap") if isinstance(summary.get("weaponSwap"), Mapping) else None
+    ws_swap = summary.get("weaponSwap") or {}
 
     notes: list[str] = []
 
-    cur_ws_raw = stats.weapon_set or stats.item_tab_weapon_set or 1
+    cur_ws_raw = stats.weapon_set or ws_swap.get("activeSet") or stats.item_tab_weapon_set or 1
     cur_ws: Literal[1, 2, 3] = 3 if cur_ws_raw == 3 else (2 if cur_ws_raw == 2 else 1)
     target_ws: Literal[1, 2, 3] = (
-        3
-        if weapon_set == 3
-        else (2 if weapon_set == 2 else (1 if weapon_set == 1 else cur_ws))
+        3 if weapon_set == 3 else (2 if weapon_set == 2 else (1 if weapon_set == 1 else cur_ws))
     )
 
     ws2_populated, ws2_tree_configured = _resolve_ws2_flags(
         stats_raw, ws_swap, items, socket_groups
     )
 
-    alt_stats_raw = (
-        ws_swap.get("alternateStats")
-        if isinstance(ws_swap, Mapping) and isinstance(ws_swap.get("alternateStats"), Mapping)
-        else None
-    )
-    cur_breakdown = _parse_spirit_breakdown(stats_raw.get("spiritBreakdown"))
-    alt_breakdown = (
-        _parse_spirit_breakdown(alt_stats_raw.get("spiritBreakdown")) if alt_stats_raw else []
-    )
-    spirit_breakdown = (
-        alt_breakdown if (target_ws != cur_ws and alt_breakdown) else cur_breakdown
+    raw_by_set = _stats_by_weapon_set(cur_ws, stats_raw, ws_swap)
+    calculated = {
+        ws: row
+        for ws, row in raw_by_set.items()
+        if row
+        and row.get("SpiritCalculated")
+        and all(
+            row.get(key) is not None for key in ("Spirit", "SpiritReserved", "SpiritUnreserved")
+        )
+    }
+    target_stats = calculated.get(target_ws)
+    target_pool_total_hint = round(target_stats["Spirit"]) if target_stats else None
+    spirit_breakdown = _parse_spirit_breakdown(
+        target_stats.get("spiritBreakdown") if target_stats else None
     )
 
     bd_by_group_label: dict[tuple[int, str], SpiritBreakdownEntry] = {}
     bd_by_group: dict[int, list[SpiritBreakdownEntry]] = {}
     bd_by_label: dict[str, list[SpiritBreakdownEntry]] = {}
-    for b_entry in (*cur_breakdown, *alt_breakdown):
+    for b_entry in spirit_breakdown:
         low_lbl = b_entry.label.strip().lower()
         if b_entry.group_index is not None:
             bd_by_group_label.setdefault((b_entry.group_index, low_lbl), b_entry)
             bd_by_group.setdefault(b_entry.group_index, []).append(b_entry)
         bd_by_label.setdefault(low_lbl, []).append(b_entry)
-
-    # Read alternate Weapon Set Spirit totals directly from summary.weaponSwap
-    # (computed in one lightweight CALCULATOR pass, avoiding full service.audit_build).
-    alt_spirit_total = stats.spirit_total
-    alt_spirit_reserved: int | None = None
-    alt_spirit_unreserved: int | None = None
-    alt_spirit_calc = False
-    if alt_stats_raw is not None:
-        alt_stats = _to_build_stats(
-            alt_stats_raw,
-            character=summary.get("character"),
-            skills=skills_block,
-            tree=summary.get("tree"),
-        )
-        if alt_stats.spirit_calculated:
-            alt_spirit_calc = True
-            alt_spirit_total = alt_stats.spirit_total
-            alt_spirit_reserved = alt_stats.spirit_reserved
-            alt_spirit_unreserved = alt_stats.spirit_unreserved
-
-    target_pool_total_hint = (
-        alt_spirit_total if (target_ws != cur_ws and alt_spirit_calc) else stats.spirit_total
-    )
 
     if not raw_reservations and spirit_breakdown:
         raw_reservations = [
@@ -659,7 +650,7 @@ def optimize_spirit_reservations(
             _, sql_cost, stypes = _lookup_skill_mechanics(ks, sk_name)
             pct_cost_est = (
                 math.ceil(target_pool_total_hint * percent_reserved / 100.0)
-                if percent_reserved > 0.0 and target_pool_total_hint > 0
+                if percent_reserved > 0.0 and target_pool_total_hint
                 else 0
             )
             if bd_match is not None and bd_match.total_reserved > 0:
@@ -843,16 +834,25 @@ def optimize_spirit_reservations(
             )
 
         has_ws3 = (
-            cur_ws == 3
+            3 in raw_by_set
             or target_ws == 3
+            or ws_swap.get("weaponSetCount") == 3
+            or ws_swap.get("alternateSet") == 3
+            or ws_swap.get("weaponSet3Passives")
+            or (summary.get("tree") or {}).get("weaponSet3NodeIds")
             or any(
-                isinstance(it, Mapping)
-                and str(it.get("slot") or "") in ("Weapon 1 Set 3", "Weapon 2 Set 3")
+                isinstance(it, Mapping) and weapon_set_for_slot(str(it.get("slot") or "")) == 3
                 for it in items
             )
-            or any("3" in r.weapon_set or r.weapon_set == "All" for r in all_reservations)
+            or any("3" in r.weapon_set for r in all_reservations)
         )
-        ws_iter: tuple[Literal[1, 2, 3], ...] = (1, 2, 3) if has_ws3 else (1, 2)
+        ws_iter: tuple[Literal[1, 2, 3], ...]
+        if has_ws3:
+            ws_iter = (1, 2, 3)
+        elif ws_swap or ws2_populated or ws2_tree_configured or target_ws == 2 or cur_ws == 2:
+            ws_iter = (1, 2)
+        else:
+            ws_iter = (1,)
         pools_by_ws: dict[Literal[1, 2, 3], WeaponSetSpiritPool] = {}
         for ws_lit in ws_iter:
             ws_active_rows = [
@@ -862,70 +862,87 @@ def optimize_spirit_reservations(
             ]
             ws_skill_names = [r.skill_name for r in ws_active_rows]
             extra_purity_res = purity_uncounted_by_ws.get(ws_lit, 0)
-            if ws_lit == cur_ws:
-                tot = stats.spirit_total
-                resv = stats.spirit_reserved
-                unresv = stats.spirit_unreserved
-                calc_flag = stats.spirit_calculated
-                if resv == 0 and unresv == tot and ws_active_rows:
-                    summed = sum(r.cost for r in ws_active_rows)
-                    if summed > 0:
-                        resv = summed
-                        unresv = tot - resv
-                elif extra_purity_res > 0:
-                    resv += extra_purity_res
-                    unresv -= extra_purity_res
-            elif (
-                alt_spirit_calc
-                and alt_spirit_reserved is not None
-                and alt_spirit_unreserved is not None
-            ):
-                tot = alt_spirit_total
-                resv = alt_spirit_reserved + extra_purity_res
-                unresv = alt_spirit_unreserved - extra_purity_res
-                calc_flag = True
-            else:
-                tot = alt_spirit_total
-                resv = sum(r.cost for r in ws_active_rows)
-                unresv = tot - resv
-                calc_flag = stats.spirit_calculated
-
-            pools_by_ws[ws_lit] = WeaponSetSpiritPool(
+            row = calculated.get(ws_lit)
+            pool = WeaponSetSpiritPool(
                 weapon_set=ws_lit,
-                spirit_calculated=calc_flag,
-                spirit_total=tot,
-                spirit_reserved=resv,
-                spirit_unreserved=unresv,
-                is_overflowing=unresv < 0,
                 ws2_populated=ws2_populated,
                 ws2_tree_configured=ws2_tree_configured,
                 active_skill_names=ws_skill_names,
+            )
+            if row is None:
+                pools_by_ws[ws_lit] = pool.model_copy(
+                    update={
+                        "spirit_total": None,
+                        "spirit_reserved": None,
+                        "spirit_unreserved": None,
+                    }
+                )
+                continue
+
+            tot = round(row["Spirit"])
+            resv = round(row["SpiritReserved"])
+            unresv = round(row["SpiritUnreserved"])
+            if ws_lit == cur_ws and resv == 0 and unresv == tot and ws_active_rows:
+                resv = sum(r.cost for r in ws_active_rows)
+                unresv = tot - resv
+            elif extra_purity_res > 0:
+                resv += extra_purity_res
+                unresv -= extra_purity_res
+            pools_by_ws[ws_lit] = pool.model_copy(
+                update={
+                    "spirit_calculated": True,
+                    "spirit_total": tot,
+                    "spirit_reserved": resv,
+                    "spirit_unreserved": unresv,
+                    "is_overflowing": unresv < 0,
+                }
+            )
+
+        if target_stats is None:
+            notes.append(f"PoB2 did not calculate Spirit for Weapon Set {target_ws}.")
+            return SpiritOptimizationReport(
+                slot_name=slot,
+                objective=resolved_objective,
+                active_weapon_set=target_ws,
+                extra_spirit=int(extra_spirit),
+                weapon_set_pools=list(pools_by_ws.values()),
+                ws2_populated=ws2_populated,
+                ws2_tree_configured=ws2_tree_configured,
+                current_reservations=all_reservations,
+                next_breakpoint=SpiritBreakpoint(),
+                notes=notes,
+            ).model_copy(
+                update={
+                    "capacity": None,
+                    "reserved_after": None,
+                    "unreserved_after": None,
+                }
             )
 
         has_both_generic_auras = any(
             r.enabled
             and r.weapon_set in ("Both", "All")
+            and _matches_weapon_set(r.weapon_set, target_ws)
             and (r.cost > 0 or r.percent_reserved > 0.0)
             and not r.duplicate_of_item_grant
             for r in all_reservations
         )
         active_pool = pools_by_ws[target_ws]
-        other_ws: Literal[1, 2, 3] = 2 if target_ws == 1 else 1
-        other_pool = pools_by_ws[other_ws]
+        other_has_capacity = any(
+            pool.spirit_calculated and not pool.is_overflowing
+            for ws, pool in pools_by_ws.items()
+            if ws != target_ws
+        )
         spirit_overloaded = False
         if active_pool.is_overflowing:
-            if ws2_populated and (
-                has_both_generic_auras
-                or (other_pool.spirit_calculated and not other_pool.is_overflowing)
-            ):
+            if ws2_populated and (has_both_generic_auras or other_has_capacity):
                 active_pool = active_pool.model_copy(update={"overlap_explained": True})
                 pools_by_ws[target_ws] = active_pool
                 notes.append(
                     f"Dual-weapon-set Spirit overlap on Weapon Set {target_ws} "
                     f"({active_pool.spirit_reserved}/{active_pool.spirit_total}, "
                     f"{active_pool.spirit_unreserved:+d} free): PoB2 defaults generic persistent "
-                    "auras/buffs to 'Both' weapon sets simultaneously. Assign per-set buffs to "
-                    "Set 1 vs Set 2 in PoB2 rather than treating this as an impossible overload."
+                    "auras/buffs to multiple sets. Assign buffs to individual weapon sets in PoB2."
                 )
             else:
                 spirit_overloaded = True
@@ -937,7 +954,7 @@ def optimize_spirit_reservations(
                         "passive tree overrides (no swap weapons or WS2-exclusive skills)."
                     )
 
-        weapon_set_pools = [pools_by_ws[1], pools_by_ws[2]]
+        weapon_set_pools = list(pools_by_ws.values())
         cfg_block = summary.get("config") if isinstance(summary.get("config"), Mapping) else {}
         cfg_custom = str(
             cfg_block.get("customMods")
@@ -978,7 +995,7 @@ def optimize_spirit_reservations(
         for it in items:
             if not isinstance(it, Mapping):
                 continue
-            slot_nm = str(it.get("slot") or "")
+            slot_nm = normalize_slot_name(str(it.get("slot") or ""))
             if slot_nm and slot_nm not in active_ws_slots:
                 continue
             it_name_low = f"{it.get('name') or ''} {it.get('title') or ''}".lower()

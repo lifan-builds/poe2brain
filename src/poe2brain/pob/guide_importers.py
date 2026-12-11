@@ -22,6 +22,8 @@ from poe2brain.http import BrowserVerificationRequired, Poe2HttpClient
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.tree import try_load_passive_tree
 from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml, is_non_primary_skill
+from poe2brain.pob.slots import INVENTORY_SLOTS as _MAXROLL_V2_SLOT_MAP
+from poe2brain.pob.slots import SLOT_ALIASES as _SLOT_NAME_MAP
 
 GuideSourceKind = Literal["mobalytics_guide", "maxroll_planner", "passive_tree_url"]
 
@@ -191,76 +193,6 @@ _FALLBACK_ASCENDANCY_INTERNAL_IDS: dict[str, tuple[str, str]] = {
     "shadow1": ("Shadow", "Assassin"),
     "shadow2": ("Shadow", "Infiltrator"),
 }
-_MAXROLL_V2_SLOT_MAP: dict[str, str] = {
-    "weapon": "Weapon 1",
-    "offhand": "Weapon 2",
-    "weapon2": "Weapon 1 Swap",
-    "offhand2": "Weapon 2 Swap",
-    "helm": "Helmet",
-    "bodyarmour": "Body Armour",
-    "gloves": "Gloves",
-    "boots": "Boots",
-    "amulet": "Amulet",
-    "ring": "Ring 1",
-    "ring2": "Ring 2",
-    "belt": "Belt",
-    "flask1": "Flask 1",
-    "flask2": "Flask 2",
-    "charm1": "Charm 1",
-    "charm2": "Charm 2",
-    "charm3": "Charm 3",
-    "charm4": "Charm 4",
-    "charm5": "Charm 5",
-    "charm6": "Charm 6",
-}
-
-_SLOT_NAME_MAP: dict[str, str] = {
-    "weapon": "Weapon 1",
-    "weapon1": "Weapon 1",
-    "mainhand": "Weapon 1",
-    "primaryweapon": "Weapon 1",
-    "offhand": "Weapon 2",
-    "weapon2": "Weapon 2",
-    "secondaryweapon": "Weapon 2",
-    "weaponswap1": "Weapon 1 Swap",
-    "weapon1swap": "Weapon 1 Swap",
-    "mainhandswap": "Weapon 1 Swap",
-    "weaponswap2": "Weapon 2 Swap",
-    "weapon2swap": "Weapon 2 Swap",
-    "offhandswap": "Weapon 2 Swap",
-    "helm": "Helmet",
-    "helmet": "Helmet",
-    "head": "Helmet",
-    "body": "Body Armour",
-    "bodyarmour": "Body Armour",
-    "bodyarmor": "Body Armour",
-    "chest": "Body Armour",
-    "gloves": "Gloves",
-    "hands": "Gloves",
-    "boots": "Boots",
-    "feet": "Boots",
-    "amulet": "Amulet",
-    "neck": "Amulet",
-    "ring": "Ring 1",
-    "ring1": "Ring 1",
-    "leftring": "Ring 1",
-    "ringleft": "Ring 1",
-    "ring2": "Ring 2",
-    "rightring": "Ring 2",
-    "ringright": "Ring 2",
-    "belt": "Belt",
-    "waist": "Belt",
-    "flask1": "Flask 1",
-    "lifeflask": "Flask 1",
-    "flask2": "Flask 2",
-    "manaflask": "Flask 2",
-    "charm1": "Charm 1",
-    "charm2": "Charm 2",
-    "charm3": "Charm 3",
-    "charm4": "Charm 4",
-    "charm5": "Charm 5",
-    "charm6": "Charm 6",
-}
 
 
 class GuideImportError(ValueError):
@@ -332,6 +264,7 @@ class GuideBuildSpec:
     weapon_set2_node_ids: list[int] = field(default_factory=list)
     weapon_set3_node_ids: list[int] = field(default_factory=list)
     variant_overrides: dict[int, int] = field(default_factory=dict)
+    mastery_effects: dict[int, int] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
 
@@ -562,6 +495,7 @@ def decode_passive_tree_url(
         ascendancy_name=ascendancy_name,
         level=90,
         passive_node_ids=dedup_nodes,
+        mastery_effects=mastery_selections,
     )
     xml_txt = synthesize_pob2_xml(spec)
     pob_code = encode_pob2_xml_to_code(xml_txt)
@@ -750,8 +684,8 @@ def _resolve_class_and_ascendancy(
 ) -> tuple[str, str | None, int, int, str, str, str | None]:
     """Resolve class, ascendancy, tree IDs, internal IDs, and tree version."""
     tree = try_load_passive_tree()
-    cls_norm = _norm_key(raw_class or "")
-    asc_norm = _norm_key(raw_ascendancy or "")
+    cls_norm = _norm_key(re.sub(r"^The\s+", "", (raw_class or "").strip(), flags=re.I))
+    asc_norm = _norm_key(re.sub(r"^The\s+", "", (raw_ascendancy or "").strip(), flags=re.I))
 
     resolved_cls: str | None = None
     resolved_asc: str | None = None
@@ -1026,10 +960,16 @@ def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
         item_records.append((iid, _format_pob2_item_text(item)))
         slot_bindings.append((norm_slot, iid))
 
-    raw_unique_nodes = list(dict.fromkeys(int(n) for n in spec.passive_node_ids if int(n) > 0))
     raw_ws1_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set1_node_ids if int(n) > 0))
     raw_ws2_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set2_node_ids if int(n) > 0))
     raw_ws3_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set3_node_ids if int(n) > 0))
+    raw_unique_nodes = list(
+        dict.fromkeys(
+            int(n)
+            for n in (*spec.passive_node_ids, *raw_ws1_nodes, *raw_ws2_nodes, *raw_ws3_nodes)
+            if int(n) > 0
+        )
+    )
     if tree is not None and tree.nodes:
         unique_nodes = [n for n in raw_unique_nodes if n in tree.nodes]
         ws1_nodes = [n for n in raw_ws1_nodes if n in tree.nodes]
@@ -1052,6 +992,17 @@ def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
         for nid, eid in (spec.variant_overrides or {}).items()
         if int(nid) > 0 and int(eid) > 0
     }
+
+    # GGG encodes variant selections in the URL's mastery pairs. PoB2 loads them
+    # separately, before allocating the passive hashes.
+    mastery_pairs = []
+    for nid, eid in sorted(spec.mastery_effects.items()):
+        node = tree.nodes.get(nid) if tree else None
+        if node and node.is_multiple_choice:
+            variant_overrides.setdefault(nid, eid)
+        else:
+            mastery_pairs.append(f"{{{nid},{eid}}}")
+    mastery_attr = f' masteryEffects="{",".join(mastery_pairs)}"' if mastery_pairs else ""
 
     xml_lines: list[str] = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -1086,7 +1037,7 @@ def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
         f"classInternalId={xml_quoteattr(cls_internal)} "
         f"ascendancyInternalId={xml_quoteattr(asc_internal)} "
         f'nodes="{nodes_attr}" weaponSet1Nodes="{ws1_attr}" weaponSet2Nodes="{ws2_attr}"'
-        f"{ws3_spec_attr}>"
+        f"{ws3_spec_attr}{mastery_attr}>"
     )
     if ws1_nodes:
         xml_lines.append(f'      <WeaponSet1 nodes="{ws1_attr}"/>')
@@ -1544,14 +1495,14 @@ def _extract_maxroll_v2_skill_groups(
 def _replay_maxroll_passive_history(
     raw_passives: Mapping[str, Any],
     variant_hint: str | None = None,
-) -> tuple[list[int], list[int], list[int]]:
+) -> tuple[list[int], list[int], list[int], list[int]]:
     """Replay Maxroll PoE2 planner v2 `passives.variants[*].history` into node lists."""
     variants = raw_passives.get("variants")
     if not isinstance(variants, list) or not variants:
-        return [], [], []
+        return [], [], [], []
     dict_vars = [v for v in variants if isinstance(v, Mapping)]
     if not dict_vars:
-        return [], [], []
+        return [], [], [], []
     chosen = _select_variant(dict_vars, variant_hint) if variant_hint else None
     if chosen is None:
         non_empty = [v for v in dict_vars if v.get("history")]
@@ -1559,48 +1510,31 @@ def _replay_maxroll_passive_history(
 
     history = chosen.get("history")
     if not isinstance(history, list):
-        return [], [], []
+        return [], [], [], []
 
     main_nodes: dict[int, None] = {}
-    ws1_nodes: dict[int, None] = {}
-    ws2_nodes: dict[int, None] = {}
-
+    sets: dict[int, dict[int, None]] = {1: {}, 2: {}, 3: {}}
+    allocations = (main_nodes, *sets.values())
     for entry in history:
         if isinstance(entry, int) and entry > 0:
             main_nodes[entry] = None
             continue
         if not isinstance(entry, Mapping):
             continue
-        set_num = entry.get("set")
-        raw_add = entry.get("add")
-        if isinstance(raw_add, list):
-            target = (
-                ws1_nodes
-                if set_num == 1
-                else (ws2_nodes if set_num == 2 else main_nodes)
-            )
-            for nid in raw_add:
-                if isinstance(nid, int) and nid > 0:
-                    target[nid] = None
-        raw_rem = entry.get("remove")
-        if isinstance(raw_rem, list):
-            for nid in raw_rem:
-                if isinstance(nid, int) and nid > 0:
-                    main_nodes.pop(nid, None)
-                    ws1_nodes.pop(nid, None)
-                    ws2_nodes.pop(nid, None)
+        target = sets.get(entry.get("set"), main_nodes)
+        for nid in _extract_int_nodes(entry.get("add")):
+            target[nid] = None
+        for nid in _extract_int_nodes(entry.get("remove")):
+            for nodes in allocations:
+                nodes.pop(nid, None)
         single_id = entry.get("id")
         if isinstance(single_id, int) and single_id > 0:
-            if set_num == 1:
-                ws1_nodes[single_id] = None
-                ws2_nodes.pop(single_id, None)
-            elif set_num == 2:
-                ws2_nodes[single_id] = None
-                ws1_nodes.pop(single_id, None)
-            else:
-                main_nodes[single_id] = None
+            for nodes in allocations:
+                if nodes is not target:
+                    nodes.pop(single_id, None)
+            target[single_id] = None
 
-    return list(main_nodes.keys()), list(ws1_nodes.keys()), list(ws2_nodes.keys())
+    return list(main_nodes), list(sets[1]), list(sets[2]), list(sets[3])
 
 
 def _extract_maxroll_v2_items(
@@ -1892,10 +1826,10 @@ def _extract_build_spec_from_dict(
     variant_overrides: dict[int, int] = {}
     raw_v2_passives = active_variant.get("passives")
     if isinstance(raw_v2_passives, Mapping) and isinstance(raw_v2_passives.get("variants"), list):
-        passive_nodes, ws1_nodes, ws2_nodes = _replay_maxroll_passive_history(
+        passive_nodes, ws1_nodes, ws2_nodes, ws3_nodes = _replay_maxroll_passive_history(
             raw_v2_passives, variant_hint=variant_hint
         )
-    if not passive_nodes:
+    if not (passive_nodes or ws1_nodes or ws2_nodes or ws3_nodes):
         for tr_key in ("passiveTree", "passives", "tree", "allocatedNodes", "nodes"):
             src = active_variant.get(tr_key) or root.get(tr_key)
             if src:
@@ -1917,11 +1851,13 @@ def _extract_build_spec_from_dict(
                                 variant_overrides[int(k)] = int(v)
                             except (TypeError, ValueError):
                                 continue
-                if passive_nodes:
+                if passive_nodes or ws1_nodes or ws2_nodes or ws3_nodes:
                     break
 
     has_identity = bool(raw_class or raw_asc)
-    has_content = bool(skill_groups or items or passive_nodes)
+    has_content = bool(
+        skill_groups or items or passive_nodes or ws1_nodes or ws2_nodes or ws3_nodes
+    )
     if not has_identity and not has_content:
         return None
 

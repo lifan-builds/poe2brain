@@ -346,3 +346,15 @@ def test_sqlite_dds_file_and_art_leaf_resolution_without_slang_hotfix() -> None:
     assert unique_radii["Heroic Tragedy"] == "Very Large"
     assert unique_radii["Undying Hate"] == "Very Large"
     assert base_radii["Time-Lost Diamond"] == "Small"
+
+
+def test_audit_third_weapon_set_and_charm_labels() -> None:
+    for slot, label in {
+        "Weapon 1 Set 3": "武器组三主手",
+        "Weapon 2 Set 3": "武器组三副手",
+        "Charm 4": "护符四",
+        "Charm 5": "护符五",
+        "Charm 6": "护符六",
+    }.items():
+        assert i18n_resolver._AUDIT_SLOTS[slot] == label
+        assert i18n_resolver._AUDIT_CONDITIONS[slot] == label

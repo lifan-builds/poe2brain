@@ -31,6 +31,7 @@ from poe2brain.pob.fix_gaps.parsers import (
     _step_category,
 )
 from poe2brain.pob.optimizer import _rewrite_item_runes, search_passive_tree
+from poe2brain.pob.slots import ARMOUR_SLOTS, WEAPON_SETS, weapon_set_for_slot
 from poe2brain.pob.upgrades import estimate_poe2_gold_respec
 
 if TYPE_CHECKING:
@@ -38,9 +39,12 @@ if TYPE_CHECKING:
 
 
 def _resolve_active_weapon_set(stats: Any, summary: Mapping[str, Any]) -> int:
-    """Return the active weapon set (`1` or `2`) for the build's calculated main skill."""
-    if getattr(stats, "weapon_set", None) in (1, 2):
+    """Return the active weapon set for the build's calculated main skill."""
+    if getattr(stats, "weapon_set", None) in WEAPON_SETS:
         return int(stats.weapon_set)
+    swap = summary.get("weaponSwap") or {}
+    if swap.get("activeSet") in WEAPON_SETS:
+        return int(swap["activeSet"])
     skills = summary.get("skills")
     if isinstance(skills, Mapping):
         calc_sg = getattr(stats, "calculated_skill_group", None)
@@ -48,19 +52,15 @@ def _resolve_active_weapon_set(stats: Any, summary: Mapping[str, Any]) -> int:
             if not isinstance(grp, Mapping) or not grp.get("enabled", True):
                 continue
             if grp.get("isMainSkill") or (calc_sg is not None and grp.get("index") == calc_sg):
-                grp_slot = str(grp.get("slot") or "")
-                if grp_slot in ("Weapon 1 Swap", "Weapon 2 Swap"):
-                    return 2
-                if grp_slot in ("Weapon 1", "Weapon 2"):
-                    return 1
-                ws_lbl = str(grp.get("weaponSet") or "")
-                if ws_lbl == "Set 2":
-                    return 2
-                if ws_lbl == "Set 1":
-                    return 1
-        if skills.get("itemTabWeaponSet") in (1, 2):
+                slot_set = weapon_set_for_slot(str(grp.get("slot") or ""))
+                if slot_set:
+                    return slot_set
+                for ws in WEAPON_SETS:
+                    if grp.get("weaponSet") == f"Set {ws}":
+                        return ws
+        if skills.get("itemTabWeaponSet") in WEAPON_SETS:
             return int(skills["itemTabWeaponSet"])
-    if getattr(stats, "item_tab_weapon_set", None) in (1, 2):
+    if getattr(stats, "item_tab_weapon_set", None) in WEAPON_SETS:
         return int(stats.item_tab_weapon_set)
     return 1
 
@@ -274,12 +274,6 @@ def fix_build_gaps(
         chaos_rune_name, chaos_rune_gain, chaos_rune_line = aug_catalog.chaos_resist_spec()
 
         active_weapon_set = _resolve_active_weapon_set(stats, summary)
-        armour_slots = {"Body Armour", "Helmet", "Gloves", "Boots"}
-        weapon_slots = (
-            {"Weapon 1 Swap", "Weapon 2 Swap"}
-            if active_weapon_set == 2
-            else {"Weapon 1", "Weapon 2"}
-        )
 
         # Track remaining pre-Stage-1 surplus across ALL items so multiple runes contributing
         # to the same overcap cannot all be marked replaceable and uncap the stat together.
@@ -300,10 +294,10 @@ def fix_build_gaps(
                 continue
             item_type = str(it.get("type") or "").lower()
             item_title = str(it.get("name") or it.get("baseName") or s_name)
-            if s_name in armour_slots:
+            if s_name in ARMOUR_SLOTS:
                 cat = "armour"
                 effect_keys: tuple[str, ...] = (s_name, "Armour", "All", "All Equipment")
-            elif s_name in weapon_slots:
+            elif weapon_set_for_slot(s_name) == active_weapon_set:
                 if any(k in item_type for k in ("shield", "buckler", "targe")):
                     cat = "shield"
                     effect_keys = (
