@@ -185,7 +185,6 @@ HIGHLIGHT_055_CANDIDATES: tuple[str, ...] = (
     "Ancient Crisis Fragment",
     "Weathered Crisis Fragment",
     "Faded Crisis Fragment",
-    "Preserved Vertebrae",
 )
 
 FUNGIBLE_FILTER_CLASSES: frozenset[str] = frozenset(
