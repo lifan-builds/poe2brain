@@ -4,6 +4,15 @@
 
 from __future__ import annotations
 
+from .conquerors_parsers import (
+    CONQUERORS_PREVIEW_FILENAME,
+    build_conquerors_crafting_lever_rows,
+    build_conquerors_gem_rows,
+    build_conquerors_unique_rows,
+    enrich_and_supplement_granted_skills,
+    load_conquerors_preview,
+    parse_conquerors_html_bundle,
+)
 from .ee2_parsers import (
     EE2_RAW_BASE_URL,
     HTML_TAG_RE,
@@ -49,6 +58,7 @@ from .pob_parsers import (
 from .schema import SCHEMA_DDL, init_schema
 
 __all__ = [
+    "CONQUERORS_PREVIEW_FILENAME",
     "EE2_RAW_BASE_URL",
     "GENERATED_UNIQUE_SPECS",
     "HTML_TAG_RE",
@@ -61,6 +71,9 @@ __all__ = [
     "_download_if_missing",
     "build_augment_rows",
     "build_base_item_rows",
+    "build_conquerors_crafting_lever_rows",
+    "build_conquerors_gem_rows",
+    "build_conquerors_unique_rows",
     "build_crafting_lever_rows",
     "build_gem_rows",
     "build_keyword_rows",
@@ -68,6 +81,7 @@ __all__ = [
     "build_mod_tier_rows",
     "build_remnant_recipe_rows",
     "clean_ggg_markup",
+    "enrich_and_supplement_granted_skills",
     "ensure_upstream_cache",
     "extract_ee2_icon_maps",
     "extract_granted_skill_fields",
@@ -75,10 +89,12 @@ __all__ = [
     "gen_type_id_to_side",
     "infer_keyword_category",
     "init_schema",
+    "load_conquerors_preview",
     "load_ee2_live_index",
     "load_zh_localization_rows",
     "map_base_to_poe2db_slug",
     "normalize_repoe_dds",
+    "parse_conquerors_html_bundle",
     "parse_pob_essences",
     "parse_pob_gems",
     "parse_pob_granted_skills",

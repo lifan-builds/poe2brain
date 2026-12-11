@@ -156,8 +156,9 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     by_slug = {f["slug"]: f for f in raw_facts}
     assert len(by_slug) == len(raw_facts), "Duplicate slugs in mechanics_facts.json"
 
-    # All 85 cards are promoted to native 1.0.0 current truth
-    assert len(raw_facts) == 85
+    # All 86 cards (85 baseline + Conquerors Forgemarks/Bloodmarks) are promoted to 1.0.0 truth
+    assert len(raw_facts) == 86
+    assert "conquerors_forgemarks_and_bloodmarks" in by_slug
     for card in raw_facts:
         assert card["patch_verified"] == "1.0.0", f"{card['slug']} not patch_verified=1.0.0"
         assert card.get("preliminary") is not True, f"{card['slug']} still marked preliminary"

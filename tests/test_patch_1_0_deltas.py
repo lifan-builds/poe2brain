@@ -535,7 +535,12 @@ def test_inspector_and_search_1_0_delta_wiring(ks: KnowledgeService) -> None:
     )
 
     sa_hits = ks.search("Surprise Attack", limit=5)
-    assert sa_hits and sa_hits[0].kind == "patch_delta" and sa_hits[0].title == "Surprise Attack"
+    assert sa_hits and any(
+        r.kind == "gem" and r.title == "Surprise Attack" for r in sa_hits
+    )
+    assert any(
+        r.kind == "patch_delta" and r.title == "Surprise Attack" for r in sa_hits
+    )
 
     cjk_hits = ks.search("凋零瓦解", limit=5)
     assert cjk_hits and any(r.title == "Withering Disintegration" for r in cjk_hits)

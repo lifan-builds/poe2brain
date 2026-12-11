@@ -37,6 +37,13 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+from gamedata.conquerors_parsers import (  # noqa: E402
+    build_conquerors_crafting_lever_rows,
+    build_conquerors_gem_rows,
+    build_conquerors_unique_rows,
+    enrich_and_supplement_granted_skills,
+    load_conquerors_preview,
+)
 from gamedata.ee2_parsers import (  # noqa: E402
     EE2_RAW_BASE_URL as EE2_RAW_BASE_URL,
 )
@@ -172,6 +179,7 @@ def build_database(
         modsview = json.loads(gz.read())
     overrides = json.loads((bundled_dir / "weights_overrides.json").read_text(encoding="utf-8"))
     mechanics_facts = json.loads((bundled_dir / "mechanics_facts.json").read_text(encoding="utf-8"))
+    conquerors_preview = load_conquerors_preview(bundled_dir)
 
     live_names, ee2_by_name = load_ee2_live_index(ee2_data_dir)
     ee2_icons = extract_ee2_icon_maps(ee2_data_dir)
@@ -235,6 +243,25 @@ def build_database(
             ee2_gem_entries=ee2_gem_entries,
             stats_out=gem_stats,
         )
+        existing_live_gem_names = {
+            str(r[1]).strip().lower() for r in gem_rows if int(r[17]) == 1
+        }
+        existing_skill_mech_names = {str(r[1]).strip().lower() for r in skill_mech_rows}
+        conq_gem_rows, conq_mech_rows, conq_gem_fts = build_conquerors_gem_rows(
+            conquerors_preview,
+            existing_live_gem_names,
+            existing_skill_mech_names,
+        )
+        if conq_gem_rows:
+            gem_rows.extend(conq_gem_rows)
+            gem_fts.extend(conq_gem_fts)
+        if conq_mech_rows:
+            skill_mech_rows.extend(conq_mech_rows)
+            cur.executemany(
+                "INSERT OR REPLACE INTO skill_mechanics VALUES "
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                conq_mech_rows,
+            )
         fts_rows.extend(gem_fts)
         cur.executemany(
             "INSERT INTO gems VALUES "
@@ -257,6 +284,13 @@ def build_database(
             ee2_unique_icons=ee2_icons.get("UNIQUE"),
         )
         unique_rows = [*pob_unique_rows, *supplemental_unique_rows]
+        existing_unique_names = {str(r[1]).strip().lower() for r in unique_rows}
+        conq_unique_rows, conq_unique_fts = build_conquerors_unique_rows(
+            conquerors_preview,
+            existing_unique_names,
+        )
+        if conq_unique_rows:
+            unique_rows.extend(conq_unique_rows)
         cur.executemany(
             "INSERT INTO uniques VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", unique_rows
         )
@@ -286,6 +320,7 @@ def build_database(
                     f"{uname} ({btype}, {scat}): {imp_text} | {exp_text}{src_suffix}",
                 )
             )
+        _ = conq_unique_fts  # FTS rows for all unique_rows (including Conquerors) built above.
 
         base_rows, base_fts = build_base_item_rows(
             base_items_raw, mods_raw, live_names, blacklist_names, removed_set
@@ -339,6 +374,14 @@ def build_database(
             alloy_forced_by_currency,
             pob_essences,
         )
+        existing_lever_names = {str(r[1]).strip().lower() for r in lever_rows}
+        conq_lever_rows, conq_lever_fts = build_conquerors_crafting_lever_rows(
+            conquerors_preview,
+            existing_lever_names,
+        )
+        if conq_lever_rows:
+            lever_rows.extend(conq_lever_rows)
+            lever_fts.extend(conq_lever_fts)
         fts_rows.extend(lever_fts)
         cur.executemany(
             "INSERT INTO crafting_levers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -421,6 +464,9 @@ def build_database(
                 granted_skill_rows.append(tg_row)
                 existing_granted_names.add(tg_name)
                 tree_granted_supplemented += 1
+        granted_skill_rows, conq_granted_enriched, conq_granted_supplemented = (
+            enrich_and_supplement_granted_skills(granted_skill_rows, conquerors_preview)
+        )
         cur.executemany(
             "INSERT OR REPLACE INTO granted_skills VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             granted_skill_rows,
@@ -503,6 +549,11 @@ def build_database(
             "patch_1_0_deltas_count": str(len(delta_rows)),
             "granted_skills_count": str(len(granted_skill_rows)),
             "granted_skills_tree_supplemented_count": str(tree_granted_supplemented),
+            "conquerors_preview_gems_supplemented_count": str(len(conq_gem_rows)),
+            "conquerors_preview_uniques_supplemented_count": str(len(conq_unique_rows)),
+            "conquerors_preview_levers_supplemented_count": str(len(conq_lever_rows)),
+            "conquerors_preview_granted_enriched_count": str(conq_granted_enriched),
+            "conquerors_preview_granted_supplemented_count": str(conq_granted_supplemented),
             "spectres_count": str(len(spectre_rows)),
             "quest_rewards_count": str(len(quest_rows)),
             "zh_build_names_count": str(zh_build_names_cnt),

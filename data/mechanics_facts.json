@@ -2132,5 +2132,32 @@
     "prior_rule_0_5": "In 0.5.5, Whoever Pays Best removed the Banner limit (now baseline 1-per-type), Banners cost 200 Glory, no ascendancy doubled max Glory storage across all Glory skills, and opener effects required strict 100% Full Life.",
     "pob2_calc_status": "stale_until_pob2_1_0",
     "preliminary": false
+  },
+  {
+    "slug": "conquerors_forgemarks_and_bloodmarks",
+    "title": "Conquerors of Wraeclast Forgemarks & Bloodmarks Crafting Currencies (1.0.0)",
+    "category": "crafting",
+    "tags": [
+      "forgemark",
+      "bloodmark",
+      "scarlet hide",
+      "crimson iron",
+      "vermilion gold",
+      "bloodvial of komaki",
+      "bloodvial of eldra",
+      "bloodvial of rithva",
+      "conquerors of wraeclast",
+      "crafting",
+      "1.0.0"
+    ],
+    "poe1_or_stale_trap": "Assuming Conquerors of Wraeclast's Forgemark hides/ingots can modify endgame ilvl 65+ rares, or that Bloodvials can replace prefix modifiers.",
+    "poe2_live_rule": "PoE2 1.0.0 (Conquerors of Wraeclast) adds six targeted modifier-replacement currencies split into campaign/early Forgemarks (Maximum Item Level 64) and endgame Bloodmarks (Minimum Modifier Level 65, suffix-only): (1) Forgemarks replace a modifier of your choice on a Rare item (ilvl <= 64): Scarlet Hide (Armour or Belt), Crimson Iron (Weapon or Quiver), Vermilion Gold (Amulet or Ring); (2) Bloodmarks replace a suffix modifier of your choice on a Rare item (min mod level 65): Bloodvial of Komaki (Weapon or Quiver), Bloodvial of Eldra (Armour or Belt), Bloodvial of Rithva (Amulet or Ring). All six stack to 20.",
+    "formula_expr": "Forgemark: Rare(ilvl <= 64) -> replace chosen mod; Bloodmark (Bloodvial): Rare(mod_lvl >= 65) -> replace chosen suffix",
+    "source_ref": "Official GGG PoE2 1.0.0 Conquerors of Wraeclast Reveal & Patch Notes (https://pathofexile2.com/community/post/683); poe2db.tw/us/Conquerors_of_Wraeclast_items",
+    "patch_verified": "1.0.0",
+    "changed_in_patch": "1.0.0",
+    "prior_rule_0_5": "Not present in 0.5.5.",
+    "pob2_calc_status": "stale_until_pob2_1_0",
+    "preliminary": false
   }
 ]

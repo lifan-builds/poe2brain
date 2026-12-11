@@ -2158,9 +2158,11 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 spirit gem (Buff, Tier 4, Lv 13 preview, 30 Spirit): While active, imbues your Parry with Arcane Force over time. When fully imbued, your next successful Parry will Trigger an Arcane Wave, applying the Parried Debuff to all enemie...",
       "details": [
-        "New Skill: Arcane Parry (Duelist)."
+        "Tags: buff, attack, persistent, aoe, melee, trigger, physical, duration",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "While active, imbues your Parry with Arcane Force over time. When fully imbued, your next successful Parry will Trigger an Arcane Wave, applying the Parried Debuff to all enemies Hit and enhancing your weapons with Mana Leech for a short duration."
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -2273,9 +2275,15 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 9, Lv 13 preview, 54 Mana, 288% Attack Damage, 6.0s CD): Use your Sword as a conduit for Lightning, calling down a surging Nova around you, leaving behind Shocked Ground.",
       "details": [
-        "New Skill: Blade Conduit (Duelist)."
+        "Tags: attack, aoe, lightning, duration, nova, sword",
+        "Requires: Level 52, 51 Str, 51 Dex",
+        "Use your Sword as a conduit for Lightning, calling down a surging Nova around you, leaving behind Shocked Ground.",
+        "Requires: One Hand Sword, Two Hand Sword",
+        "Converts 100% of Physical damage to Lightning damage",
+        "Explosion and Shocked Ground radius are 3 metres",
+        "Shocked Ground duration is 4 seconds"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -2287,9 +2295,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 3, Lv 13 preview, 23 Mana, 144% Attack Damage): Cleave with your dagger, Trigger Engulf in Darkness on enemies Hit. When Ambushing, dash to your target and Hit all enemies within a wide swathe.",
       "details": [
-        "New Skill: Blade of Night (Shadow)."
+        "Tags: attack, aoe, melee, strike, trigger, duration, remnant, dagger",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Cleave with your dagger, Trigger Engulf in Darkness on enemies Hit. When Ambushing, dash to your target and Hit all enemies within a wide swathe.",
+        "Requires: Dagger"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -2301,9 +2312,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 5, Lv 13 preview, 27.9 Mana per second, 155% Attack Damage): Plunge your blade into the ground, damaging nearby targets and sending out multiple fissures that Trigger Buried Blade when they end. All Buried Blades explode after you finish...",
       "details": [
-        "New Skill: Blade Plunge (Duelist)."
+        "Tags: attack, aoe, melee, trigger, sustained, physical, duration, channelling, sword",
+        "Requires: Level 52, 51 Str, 51 Dex",
+        "Plunge your blade into the ground, damaging nearby targets and sending out multiple fissures that Trigger Buried Blade when they end. All Buried Blades explode after you finish Channelling. Channelling for an additional attack time primes the Buried Blades, causing their explosions to deal more damage in a larger area. Using this Skill from Blood Stance or Sand Stance creates Blood Pools or sand disks around the Buried Blades, damaging nearby enemies for as long as you hold the Skill.",
+        "Requires: Single Two Hand Sword"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -2315,9 +2329,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 11, Lv 13 preview, 15.3 Mana per second, 25% Attack Damage): Channel to periodically Extract Impales from targets in a large radius around you, creating blades that are pulled into orbit around you. These blades disintegrate after Hitting...",
       "details": [
-        "New Skill: Blade Vortex (Shadow)."
+        "Tags: attack, aoe, sustained, physical, duration, channelling, dagger",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Channel to periodically Extract Impales from targets in a large radius around you, creating blades that are pulled into orbit around you. These blades disintegrate after Hitting enemies a fixed number of times, but continue orbiting if you stop Channelling. Your weapon also orbits you as a blade while Channelling, but returns to your hand when you stop.",
+        "Requires: Dagger"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -2345,9 +2362,13 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Spear Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Buff, Tier 9, Lv 13 preview, 19 Life, 8.7s CD): Overcome the fury of battle to consume all your current Rage to gain Frenzy Charges.",
       "details": [
-        "New Spear Skill: Blood Rage."
+        "Tags: buff, conditional",
+        "Requires: Level 52, 51 Str, 51 Dex",
+        "Overcome the fury of battle to consume all your current Rage to gain Frenzy Charges.",
+        "Consumes all Rage on use",
+        "5% Surpassing Chance to gain a Frenzy Charge per Rage Consumed"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Other New Skills"
@@ -2356,12 +2377,18 @@
       "id": "skill_gem:bloodied_blade",
       "entity_type": "skill_gem",
       "name": "Bloodied Blade",
-      "aliases": [],
+      "aliases": [
+        "浴血之刃"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 1, Lv 20 preview, 62 Mana, 187% Attack Damage): Whirl forward and perform two slashing Strikes. Hitting a Parried target causes an explosion of gore that inflicts Bleeding, and consuming a Frenzy Charge to use this Skill caus...",
       "details": [
-        "New Skill: Bloodied Blade (Duelist)."
+        "Tags: attack, aoe, melee, strike, physical, channelling, sword",
+        "Requires: Level 90, 86 Str, 86 Dex",
+        "Whirl forward and perform two slashing Strikes. Hitting a Parried target causes an explosion of gore that inflicts Bleeding, and consuming a Frenzy Charge to use this Skill causes the explosion from every target Hit. Holding down the Skill places you in Ready Stance, or Blood Stance if it inflicted Bleeding.",
+        "Requires: One Hand Sword, Two Hand Sword",
+        "Added Attack Time: +0.50s"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -2460,9 +2487,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 1, Lv 13 preview, 18 Mana, 144% Attack Damage): Slash in front of you, dealing Shocking Hits. If used from Ready Stance, instead perform a spinning slash that creates Chaining Projectiles of electricity. Charges Buried Blades...",
       "details": [
-        "New Skill: Charged Slash (Duelist)."
+        "Tags: attack, aoe, melee, strike, projectile, lightning, sword",
+        "Requires: Level 52, 51 Str, 51 Dex",
+        "Slash in front of you, dealing Shocking Hits. If used from Ready Stance, instead perform a spinning slash that creates Chaining Projectiles of electricity. Charges Buried Blades on Hit.",
+        "Requires: One Hand Sword, Two Hand Sword"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -2474,9 +2504,13 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 spirit gem (Buff, Tier 14, Lv 14 preview, 60 Spirit): Coalesce the shadows around you to protect you from harm While active, any Darkness that you consume will be converted into Guard.",
       "details": [
-        "New Skill: Cloak of Darkness (Shadow)."
+        "Tags: buff, persistent",
+        "Requires: Level 58, 57 Dex, 57 Int",
+        "Coalesce the shadows around you to protect you from harm While active, any Darkness that you consume will be converted into Guard.",
+        "Gain 10 Guard per Darkness consumed",
+        "Guard duration is 4 seconds"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -2504,9 +2538,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 13, Lv 13 preview, 60 Mana, 8.0s CD): Throw a Trap that fires a mass of small bomb Projectiles when Triggered. The bombs explode after a delay, or when Detonated. Both the Trap and the bombs Impale enemies with shra...",
       "details": [
-        "New Skill: Cluster Trap (Shadow)."
+        "Tags: attack, aoe, trap, projectile, trigger, physical, hazard",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Throw a Trap that fires a mass of small bomb Projectiles when Triggered. The bombs explode after a delay, or when Detonated. Both the Trap and the bombs Impale enemies with shrapnel when they explode.",
+        "Requires: Trap"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -2546,12 +2583,18 @@
       "id": "skill_gem:concussive_trap",
       "entity_type": "skill_gem",
       "name": "Concussive Trap",
-      "aliases": [],
+      "aliases": [
+        "震荡陷阱",
+        "震盪陷阱"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 3, Lv 20 preview, 60 Mana, 6.0s CD): Throw a Trap that emits a forceful blast wave when Triggered, causing significant Heavy Stun buildup. Frozen targets Hit have their icy coating shattered into an explosion, Igni...",
       "details": [
-        "New Skill: Concussive Trap (Shadow)."
+        "Tags: attack, aoe, trap, trigger, duration, payoff, hazard, wind",
+        "Requires: Level 90, 86 Dex, 86 Int",
+        "Throw a Trap that emits a forceful blast wave when Triggered, causing significant Heavy Stun buildup. Frozen targets Hit have their icy coating shattered into an explosion, Ignited targets release a cone of embers that Spread the Ignite as Ignited Ground, and any gas clouds in the area are expanded.",
+        "Requires: Trap"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -2582,9 +2625,14 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Buff, Tier 11, Lv 13 preview, 57 Mana, 50.0s CD): Refresh all your Traps' cooldowns, and Empower the next few Traps you throw to deal more damage. Does not break Stealth.",
       "details": [
-        "New Skill: Contingency Plan (Shadow)."
+        "Tags: buff, dagger",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Refresh all your Traps' cooldowns, and Empower the next few Traps you throw to deal more damage. Does not break Stealth.",
+        "Requires: Dagger",
+        "36% increased Cooldown Recovery Speed",
+        "Empowered Traps deal 22% increased Damage"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -2641,12 +2689,18 @@
       "id": "skill_gem:cyclone",
       "entity_type": "skill_gem",
       "name": "Cyclone",
-      "aliases": [],
+      "aliases": [
+        "旋风斩",
+        "旋風斬"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 7, Lv 20 preview, 49.3 Mana per second, 78% Attack Damage): Channel to spin rapidly, damaging targets around you and moving forward. Overlapping an Elemental Ground Surface takes on that Element, applying the Elemental Ground Surface 's...",
       "details": [
-        "New Skill: Cyclone (Duelist)."
+        "Tags: attack, aoe, melee, strike, sustained, channelling, wind, sword",
+        "Requires: Level 90, 86 Str, 86 Dex",
+        "Channel to spin rapidly, damaging targets around you and moving forward. Overlapping an Elemental Ground Surface takes on that Element, applying the Elemental Ground Surface 's Debuff to enemies Hit. Using this Skill from Blood or Sand Stances causes blood waves or sand disks to fly out for the first few seconds of Channelling.",
+        "Requires: Dual Swords, Two Hand Sword"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -2674,9 +2728,14 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Detonator, Tier 9, Lv 9 preview): Trigger all of your placed Traps, causing them to detonate in the order in which you placed them with more damage and area of effect. If you use this Skill from Stealth, all of...",
       "details": [
-        "New Skill: Detonate (Shadow)."
+        "Tags: detonator, trap",
+        "Requires: Level 31, 32 Dex, 32 Int",
+        "Trigger all of your placed Traps, causing them to detonate in the order in which you placed them with more damage and area of effect. If you use this Skill from Stealth, all of the detonations count as Ambushing, and gain damage from your Darkness.",
+        "Requires: Trap",
+        "Has no Sockets",
+        "Traps Triggered have 26% more area of effect"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -2720,9 +2779,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 9, Lv 9 preview, 125% Attack Damage): Prepare yourself to bait an attack and take advantage. The next time a nearby enemy would Hit you, Trigger Engulf in Darkness on them and other enemies in the vicinity, and tele...",
       "details": [
-        "New Skill: Duplicity (Shadow)."
+        "Tags: attack, aoe, trigger, duration, channelling, remnant, dagger, shield",
+        "Requires: Level 31, 32 Dex, 32 Int",
+        "Prepare yourself to bait an attack and take advantage. The next time a nearby enemy would Hit you, Trigger Engulf in Darkness on them and other enemies in the vicinity, and teleport behind them in Stealth, leaving a Shade in your position to take the Hit instead and retaliate. Avoiding damage in this way causes you to accumulate Heavy Stun buildup, and none of this Skill's other effects will occur if the Hit Heavy Stuns you.",
+        "Requires: Dagger & Parrying Shield, Dual Daggers"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -2753,9 +2815,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 3, Lv 13 preview, 19 Mana, 66% Attack Damage): Gouge the ground with your sword, creating a damaging fissure that causes a blade to erupt at its terminus. If used from Ready Stance, instead create a series of blades along th...",
       "details": [
-        "New Skill: Earthrend (Duelist)."
+        "Tags: attack, aoe, melee, trigger, sustained, duration, sword",
+        "Requires: Level 52, 51 Str, 51 Dex",
+        "Gouge the ground with your sword, creating a damaging fissure that causes a blade to erupt at its terminus. If used from Ready Stance, instead create a series of blades along the length of the fissure.",
+        "Requires: One Hand Sword, Two Hand Sword"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -2785,9 +2850,14 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Spell, Tier 9, Lv 1 preview, 18 Mana, 12.8s CD): Become swift and deadly, Consuming your Frenzy Charges on use to Empower your next Strike to create afteriimages that use that same Strike in additional locations.",
       "details": [
-        "New Skill: Echoing Strikes (Duelist)."
+        "Tags: spell, buff, duration, sword",
+        "Become swift and deadly, Consuming your Frenzy Charges on use to Empower your next Strike to create afteriimages that use that same Strike in additional locations.",
+        "Requires: One Hand Sword, Two Hand Sword",
+        "Empower duration is 10 seconds",
+        "50% less damage with Afterimages",
+        "Creates 2 afterimages and 1 additional afterimage per Frenzy Charge Consumed"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -2799,9 +2869,16 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Spell, Tier 13, Lv 13 preview, 57 Mana): Build Glory by gaining Darkness, When you have maximum Glory, you may entreat Prospero for aid, binding your Shades to your will. While the Skill lasts, every Attack you make co...",
       "details": [
-        "New Skill: Eclipse (Shadow)."
+        "Tags: spell, buff, conditional, unarmed",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Build Glory by gaining Darkness, When you have maximum Glory, you may entreat Prospero for aid, binding your Shades to your will. While the Skill lasts, every Attack you make counts as being used from Stealth and your Shades cannot expire. However, your Darkness drains at an accelerating rate, and the Skill ends when you run out.",
+        "Requires: Any Martial Weapon, Unarmed",
+        "Requires 100 Glory to use",
+        "Attacks count as being used from Stealth and expending maximum Darkness",
+        "Shades' durations are paused",
+        "After the first 4 seconds, drains 6 Darkness per second, increasing by 40% each second"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -2829,9 +2906,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 9, Lv 13 preview, 31 Mana, 4.0s CD): Throw a Trap that discharges a blast of electricity when Triggered, Electrocuting targets caught in the blast. Any Impale on targets Hits is Electrified, causing it to deal extr...",
       "details": [
-        "New Skill: Electrocution Trap (Shadow)."
+        "Tags: attack, aoe, trap, trigger, lightning, hazard",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Throw a Trap that discharges a blast of electricity when Triggered, Electrocuting targets caught in the blast. Any Impale on targets Hits is Electrified, causing it to deal extra Lightning damage and also Electrocute when Extracted.",
+        "Requires: Trap"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -2892,12 +2972,36 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 1, Lv 13 preview, 38 Mana, 144% Attack Damage): Stab forward with your weapon, causing Knockback and Stun buildup. Hitting an enemy that has been Parried Consumes the Debuff to cause an explosion around them and grant you a F...",
       "details": [
-        "New Skill: Engage (Duelist)."
+        "Tags: attack, aoe, melee, strike, sword",
+        "Requires: Level 52, 51 Str, 51 Dex",
+        "Stab forward with your weapon, causing Knockback and Stun buildup. Hitting an enemy that has been Parried Consumes the Debuff to cause an explosion around them and grant you a Frenzy Charge. This Skill can be used while using other Skills to interrupt them.",
+        "Requires: One Hand Sword, Two Hand Sword"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
+    },
+    {
+      "id": "skill_gem:engulf_in_darkness",
+      "entity_type": "skill_gem",
+      "name": "Engulf in Darkness",
+      "aliases": [],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New 1.0.0 active gem (Attack, Lv 18 preview, 127% Attack Damage): Inflicts the Engulfed in Darkness Debuff. Explodes, dealing Attack damage if the target dies, or is Immobilised while Engulfed. The explosion leaves behind a Remnant that grants...",
+      "details": [
+        "Tags: attack, aoe, trigger, duration, remnant, unarmed",
+        "Requires: Level 78",
+        "Inflicts the Engulfed in Darkness Debuff. Explodes, dealing Attack damage if the target dies, or is Immobilised while Engulfed. The explosion leaves behind a Remnant that grants 5 Darkness when collected. Impaling an Engulfed enemy also grants 1 Darkness.",
+        "Requires: Any Martial Weapon, Unarmed",
+        "Remnants last for 12 seconds",
+        "Explosion radius is 1.8 metres",
+        "Engulfed in Darkness duration is 6 seconds"
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "Conquerors of Wraeclast 1.0.0 Reveal > Skill Gems",
+      "source_url": "https://pathofexile2.com/community/post/683"
     },
     {
       "id": "skill_gem:escape_shot",
@@ -2941,12 +3045,18 @@
       "id": "skill_gem:ethereal_knives",
       "entity_type": "skill_gem",
       "name": "Ethereal Knives",
-      "aliases": [],
+      "aliases": [
+        "虚空匕首",
+        "虛空匕首"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 1, Lv 20 preview, 35 Mana, 94% Attack Damage): Flip backwards and throw a fan of daggers, multiple of which can Hit the same target, damaging and Impaling them. Using this Skill from Stealth does not break Stealth or backfli...",
       "details": [
-        "New Skill: Ethereal Knives (Shadow)."
+        "Tags: attack, projectile, physical, chaos, dagger",
+        "Requires: Level 90, 86 Dex, 86 Int",
+        "Flip backwards and throw a fan of daggers, multiple of which can Hit the same target, damaging and Impaling them. Using this Skill from Stealth does not break Stealth or backflip, and throws spectral knives in a tighter spread. The spectral knives do not Hit targets or deal damage, but inflict powerful Spectral Impales.",
+        "Requires: Dagger"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -3072,9 +3182,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 5, Lv 13 preview, 38 Mana, 6.0s CD): Throw a Trap that deals Fire damage when Triggered and is particularly effective at Igniting targets.",
       "details": [
-        "New Skill: Fire Trap (Shadow)."
+        "Tags: attack, aoe, trap, trigger, fire, detonator, hazard",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Throw a Trap that deals Fire damage when Triggered and is particularly effective at Igniting targets.",
+        "Requires: Trap"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -3198,12 +3311,18 @@
       "id": "skill_gem:freezing_trap",
       "entity_type": "skill_gem",
       "name": "Freezing Trap",
-      "aliases": [],
+      "aliases": [
+        "急冻陷阱",
+        "急凍陷阱"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 1, Lv 20 preview, 47 Mana, 6.0s CD): Throw a Trap that emits an icy burst followed by a series of smaller explosions when Triggered, with very high potential to Freeze targets. Extracting Impale from a target Trigg...",
       "details": [
-        "New Skill: Freezing Trap (Shadow)."
+        "Tags: attack, aoe, trap, projectile, trigger, cold, hazard, fragment",
+        "Requires: Level 90, 86 Dex, 86 Int",
+        "Throw a Trap that emits an icy burst followed by a series of smaller explosions when Triggered, with very high potential to Freeze targets. Extracting Impale from a target Triggers an Ice Fragment to fly out, and explode after a short delay.",
+        "Requires: Trap"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -3419,9 +3538,13 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 spirit gem (Buff, Tier 8, Lv 8 preview, 60 Spirit): You've made a dark deal with Prospero. While active, you gain Darkness on Critical Hit and your Darkness is more powerful.",
       "details": [
-        "New Skill: Grim Bargain (Shadow)."
+        "Tags: buff, persistent",
+        "Requires: Level 26, 28 Dex, 28 Int",
+        "You've made a dark deal with Prospero. While active, you gain Darkness on Critical Hit and your Darkness is more powerful.",
+        "Gain 5 Darkness on Critical Hit",
+        "Skills that consume Darkness coount as consuming 10% increased amount of Darkness"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -3444,15 +3567,45 @@
       "source_section": "Skill Changes > Kalguuran Skill Changes"
     },
     {
-      "id": "skill_gem:haemorrhage",
+      "id": "skill_gem:guillotine",
       "entity_type": "skill_gem",
-      "name": "Haemorrhage",
+      "name": "Guillotine",
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Lv 13 preview, 423% Attack Damage, 10.0s CD): Manifest the Executioner's guillotine to Slam your target after a shofr delay, dealing immense Bleeding damage and Culling enemies if their life is low enough. Enemies around yo...",
       "details": [
-        "New Skill: Haemorrhage (Duelist)."
+        "Tags: attack, aoe, melee, slam, physical, duration",
+        "Requires: Level 52, 92 Str",
+        "Manifest the Executioner's guillotine to Slam your target after a shofr delay, dealing immense Bleeding damage and Culling enemies if their life is low enough. Enemies around you that can be Culled will be highlighted.",
+        "Requires: Any Martial Weapon",
+        "Culling Strike",
+        "Can't be Evaded",
+        "Inflicts Bleeding on Hit",
+        "Impact radius is 2.2 metres",
+        "5% chance per enemy Power to gain Executioner for 20 seconds on Killing Blow",
+        "Guillotine fall delay is 2.5 seconds"
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "Conquerors of Wraeclast 1.0.0 Reveal > Skill Gems",
+      "source_url": "https://pathofexile2.com/community/post/683"
+    },
+    {
+      "id": "skill_gem:haemorrhage",
+      "entity_type": "skill_gem",
+      "name": "Haemorrhage",
+      "aliases": [
+        "弑血连斩",
+        "弒血連斬"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New 1.0.0 active gem (Attack, Tier 3, Lv 20 preview, 30 Mana, 103% Attack Damage): Perform a series of three extended slashes that open wounds in your target. Bleeding targets Hit have their Bleeding Ruptured, causing the Bleeding damage to be dealt more quick...",
+      "details": [
+        "Tags: attack, aoe, melee, strike, physical, payoff, sword",
+        "Requires: Level 90, 86 Str, 86 Dex",
+        "Perform a series of three extended slashes that open wounds in your target. Bleeding targets Hit have their Bleeding Ruptured, causing the Bleeding damage to be dealt more quickly. The Final Strike has a longer range, Ruptures more Bleeding, and is performed immediately if you use this Skill from Ready Stance. Hitting a Bleeding target causes its blood to erupt in an explosion of gore.",
+        "Requires: One Hand Sword, Two Hand Sword"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -3679,9 +3832,11 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 3, Lv 13 preview, 56 Mana, 8.0s CD): Perform a Warcry, Intimidating nearby enemies and Empowering subsequent Melee Attacks to Trigger a damaging shockwave on Hit. This Skill's cooldown can be bypassed by expending...",
       "details": [
-        "New Skill: Intimidate (Duelist)."
+        "Tags: attack, warcry, aoe, melee, trigger, nova",
+        "Requires: Level 52, 51 Str, 51 Dex",
+        "Perform a Warcry, Intimidating nearby enemies and Empowering subsequent Melee Attacks to Trigger a damaging shockwave on Hit. This Skill's cooldown can be bypassed by expending an Endurance Charge"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -3891,9 +4046,11 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Mace Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Lv 1 preview, 14 Mana, 90% Attack Damage, 6.0s CD): Call down an Anvil from the sky, Slamming into the ground after a delay. Striking the Anvil creates a damaging shockwave, and builds up Forged in Flame on your Weapon, causing y...",
       "details": [
-        "New Mace Skill: Molten Forge."
+        "Tags: attack, aoe, slam, trigger, sustained, duration, mace",
+        "Call down an Anvil from the sky, Slamming into the ground after a delay. Striking the Anvil creates a damaging shockwave, and builds up Forged in Flame on your Weapon, causing your Slam Skills to deal bonus Fire damage. When Ignited, the Anvil's shockwaves have increased area of effect and extra Fire Damage.",
+        "Requires: One Hand Mace, Two Hand Mace"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Other New Skills"
@@ -3924,9 +4081,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Lv 13 preview, 68 Mana): Build Glory by creating Shades. When you have maximum Glory, invoke unspeakable powers to create a new Shade, then transform all of your Shades into invulnerable creates of nigh...",
       "details": [
-        "New Skill: Nightmare (Shadow)."
+        "Tags: attack, aoe, melee, strike, duration, conditional, dagger",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Build Glory by creating Shades. When you have maximum Glory, invoke unspeakable powers to create a new Shade, then transform all of your Shades into invulnerable creates of nightmare. These demonic shades act on their own and no longer copy your Skills, but can move and Attack freely until the energy animating them expires.",
+        "Requires: Dagger"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -3935,12 +4095,18 @@
       "id": "skill_gem:null_trap",
       "entity_type": "skill_gem",
       "name": "Null Trap",
-      "aliases": [],
+      "aliases": [
+        "空无陷阱",
+        "空無陷阱"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 11, Lv 20 preview, 51 Mana, 5.0s CD): Throws a Trap that rips a hole in space when Triggered, dealing chaos damage and Triggering Engulf In Darkness on each target hit.",
       "details": [
-        "New Skill: Null Trap (Shadow)."
+        "Tags: attack, aoe, trap, trigger, chaos, duration, hazard",
+        "Requires: Level 90, 86 Dex, 86 Int",
+        "Throws a Trap that rips a hole in space when Triggered, dealing chaos damage and Triggering Engulf In Darkness on each target hit.",
+        "Requires: Trap"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -4030,12 +4196,17 @@
       "id": "skill_gem:perforate",
       "entity_type": "skill_gem",
       "name": "Perforate",
-      "aliases": [],
+      "aliases": [
+        "裂地刺穿"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 5, Lv 20 preview, 29 Mana, 140% Attack Damage): Stab forward three times in rapid succession. The Final Strike in the sequence drills forward, causing rapid additional Hits that inflict Bleeding. Using this Skill from Ready S...",
       "details": [
-        "New Skill: Perforate (Duelist)."
+        "Tags: attack, aoe, melee, strike, sustained, physical, sword",
+        "Requires: Level 90, 86 Str, 86 Dex",
+        "Stab forward three times in rapid succession. The Final Strike in the sequence drills forward, causing rapid additional Hits that inflict Bleeding. Using this Skill from Ready Stance immediately performs the Final Strike, and additionally causes the drill's first Hit against each enemy to release a Blood Nova if you are in Blood Stance or Sand Disks if you are in Sand Stance.",
+        "Requires: One Hand Sword, Two Hand Sword"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -4047,9 +4218,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 3, Lv 13 preview, 38 Mana, 44% Attack Damage): Jump back and throw multiple knives, which stick into their target or terrain and explode after a short delay. Knives lodged in a Poisoned enemy create a Gas Cloud in the same a...",
       "details": [
-        "New Skill: Pestilent Volley (Shadow)."
+        "Tags: attack, aoe, projectile, chaos, duration, payoff, dagger",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Jump back and throw multiple knives, which stick into their target or terrain and explode after a short delay. Knives lodged in a Poisoned enemy create a Gas Cloud in the same area, Spreading the largest active Poison affecting the enemy the knife lodged in. The cloud will detonate if hit by a Detonator skill or Ignited Ground, creating a fiery explosion.",
+        "Requires: Dagger"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -4099,9 +4273,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 7, Lv 13 preview, 24 Mana, 3.0s CD): Throw a Trap that spews Poisonous gas when Triggered. The cloud will detonate if hit by a Detonator skill or Ignited Ground, creating a fiery explosion.",
       "details": [
-        "New Skill: Poison Trap (Shadow)."
+        "Tags: attack, aoe, trap, trigger, fire, chaos, detonator, hazard",
+        "Requires: Level 52",
+        "Throw a Trap that spews Poisonous gas when Triggered. The cloud will detonate if hit by a Detonator skill or Ignited Ground, creating a fiery explosion.",
+        "Requires: Trap"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -4215,9 +4392,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 13, Lv 13 preview, 41 Mana, 282% Attack Damage): Build Glory by Heavy Stunning enemies. When you have maximum Glory, you can call forth a hail of swords at the target location. Each sword damages enemies as it lands and leaves...",
       "details": [
-        "New Skill: Rain of Steel (Duelist)."
+        "Tags: attack, aoe, melee, projectile, trigger, sustained, duration, conditional, sword",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Build Glory by Heavy Stunning enemies. When you have maximum Glory, you can call forth a hail of swords at the target location. Each sword damages enemies as it lands and leaves behind a Buried Blade.",
+        "Requires: One Hand Sword, Two Hand Sword"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -4331,9 +4511,15 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 5, Lv 13 preview, 44 Mana, 141% Attack Damage, 4.5s CD): Dash through an enemy or target location, dealing damage as you travel. Wind Blades on enemies Hit activate immediately and deal extra damage, and enemies suffering from Blood L...",
       "details": [
-        "New Skill: Rending Dash (Duelist)."
+        "Tags: attack, aoe, melee, physical, travel, payoff, sword",
+        "Requires: Level 52, 51 Str, 51 Dex",
+        "Dash through an enemy or target location, dealing damage as you travel. Wind Blades on enemies Hit activate immediately and deal extra damage, and enemies suffering from Blood Loss lose extra life. Can be used in Ready Stance without breaking the stance.",
+        "Requires: One Hand Sword, Two Hand Sword",
+        "Wind Blades on targets Hit immediately Activate, dealing 50% more damage",
+        "Consumes the target's Blood Loss to cause it to Lose Life equal to 70% of consumed Blood Loss at a rate of 10% of maximum Life per second",
+        "Dash width is 1.2 metres"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -4377,12 +4563,19 @@
       "id": "skill_gem:sand_scour",
       "entity_type": "skill_gem",
       "name": "Sand Scour",
-      "aliases": [],
+      "aliases": [
+        "沙尘斩",
+        "沙塵斬"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 1, Lv 20 preview, 54 Mana, 218% Attack Damage): Step backwards and slash forward while flinging sand, Blinding enemies and Heavy Stunning enemies that are Primed for Stun. Consumes a Frenzy Charge if possible to additionally...",
       "details": [
-        "New Skill: Sand Scour (Duelist)."
+        "Tags: attack, aoe, melee, strike, sustained, channelling, sword",
+        "Requires: Level 90, 86 Str, 86 Dex",
+        "Step backwards and slash forward while flinging sand, Blinding enemies and Heavy Stunning enemies that are Primed for Stun. Consumes a Frenzy Charge if possible to additionally fire Sand Disks. This Skill can be used while using other Skills to interrupt them, and can be held to enter Ready Stance after use, or Sand Stance instead if an enemy was Heavy Stunned or a Frenzy Charge was Consumed.",
+        "Requires: One Hand Sword, Two Hand Sword",
+        "Added Attack Time: +0.25s"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -4408,9 +4601,16 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 spirit gem (Buff, Tier 4, Lv 12 preview, 30 Spirit): Scavenge the battlefield for scrap parts to use as explosives. While active, your Traps and Grenades leave behind Scrap Remnants when they detonate. Collecting Scraps will let y...",
       "details": [
-        "New Skill: Scrap Collector (Shadow)."
+        "Tags: buff, persistent, remnant",
+        "Requires: Level 46, 46 Dex, 46 Int",
+        "Scavenge the battlefield for scrap parts to use as explosives. While active, your Traps and Grenades leave behind Scrap Remnants when they detonate. Collecting Scraps will let you gain Ordnance which allow extra uses of your Trap and Grenade cooldowns.",
+        "58% Surpassing Chance to spawn a Scrap Part Remnant when one of your Grenades or Traps Detonates",
+        "Scrap Remnants last for 8 seconds",
+        "Gain an Ordnance after collecting 4 Scrap Parts",
+        "Ordnance can be used to bypass the cooldown of Grenade and Trap Skills",
+        "Maximum 3 Ordnance"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -4436,9 +4636,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 5, Lv 13 preview, 17 Mana, 78% Attack Damage): Strike rapidly three times, with the Final Strike creating a Shade that dashes through enemies, and causing any other Shades you have to teleport to the target and repeat the da...",
       "details": [
-        "New Skill: Shadow Assault (Shadow)."
+        "Tags: attack, aoe, melee, strike, dagger",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Strike rapidly three times, with the Final Strike creating a Shade that dashes through enemies, and causing any other Shades you have to teleport to the target and repeat the dash. When Ambushing, dash to target and immediately perform the Final Strike.",
+        "Requires: Dagger"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -4450,9 +4653,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 7, Lv 13 preview, 46 Mana, 122% Attack Damage): Spin forward, Hitting targets around you twice. Hitting an enemies that is Engulfed in Darkness Consumes the Debuff, manifesting a Shade that backstabs the enemy.",
       "details": [
-        "New Skill: Shadow Extraction (Shadow)."
+        "Tags: attack, aoe, melee, strike, dagger",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Spin forward, Hitting targets around you twice. Hitting an enemies that is Engulfed in Darkness Consumes the Debuff, manifesting a Shade that backstabs the enemy.",
+        "Requires: Dagger"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -4524,15 +4730,37 @@
       "source_section": "Skill Changes > Mace Skill Changes"
     },
     {
-      "id": "skill_gem:shroud",
+      "id": "skill_gem:shrapnel_trap",
       "entity_type": "skill_gem",
-      "name": "Shroud",
+      "name": "Shrapnel Trap",
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Lv 1 preview, 0 Mana, 3.0s CD): Throw a Trap that sprays shards of metal when Triggered, damaging and impaling nearby enemies.",
       "details": [
-        "New Skill: Shroud (Shadow)."
+        "Tags: attack, aoe, trap, trigger, hazard",
+        "Throw a Trap that sprays shards of metal when Triggered, damaging and impaling nearby enemies.",
+        "Requires: Trap"
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "Conquerors of Wraeclast 1.0.0 Reveal > Skill Gems",
+      "source_url": "https://pathofexile2.com/community/post/683"
+    },
+    {
+      "id": "skill_gem:shroud",
+      "entity_type": "skill_gem",
+      "name": "Shroud",
+      "aliases": [
+        "幽影"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New 1.0.0 active gem (Attack, Tier 1, Lv 20 preview, 81 Mana, 94% Attack Damage, 7.0s CD): Cloak yourself in shadow, dash in the target direction and enter Stealth, Triggering a Shade to appear at your previous location. Targets near the Shade take minor damage and ar...",
+      "details": [
+        "Tags: attack, aoe, melee, trigger, duration, travel, dagger",
+        "Requires: Level 90, 86 Dex, 86 Int",
+        "Cloak yourself in shadow, dash in the target direction and enter Stealth, Triggering a Shade to appear at your previous location. Targets near the Shade take minor damage and are Blinded, and Unique monsters are Blinded in a much larger radius. This Skill can be used while using other Skills to interrupt them.",
+        "Requires: Dagger"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -4692,9 +4920,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Lv 5 preview, 8 Mana, 100% Attack Damage): Perform a series of slashes forward that project solid wind, dealing damage and applying Wind Blades to enemies Hit.",
       "details": [
-        "New Skill: Slicing Winds (Duelist)."
+        "Tags: attack, aoe, melee, strike, physical, wind, sword",
+        "Requires: Level 14, 17 Str, 17 Dex",
+        "Perform a series of slashes forward that project solid wind, dealing damage and applying Wind Blades to enemies Hit.",
+        "Requires: One Hand Sword, Two Hand Sword"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -4761,9 +4992,15 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Occult Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Spell, Lv 9 preview, 18.8 Mana per second): Reach forward your hand and tear the souls of enemies in front of you, dealing Chaos Damage. Removes Decay on the enemy in order to do massively increased Damage.",
       "details": [
-        "New Occult Skill: Soul Extraction."
+        "Tags: spell, aoe, sustained, chaos, duration, channelling",
+        "Requires: Level 31, 57 Int",
+        "Reach forward your hand and tear the souls of enemies in front of you, dealing Chaos Damage. Removes Decay on the enemy in order to do massively increased Damage.",
+        "Cone Length is 3.8 metres",
+        "Deals 18.1 Chaos damage per second",
+        "Deals +334.5 Chaos damage per second if target has Decay",
+        "Removes 334.5 Decay from targets per second"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Other New Skills"
@@ -5181,9 +5418,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 1, Lv 13 preview, 22 Mana, 164% Attack Damage): Perform a noxious stab that Poisons enemies. If the target is further away, dash to them and Trigger Virulent Burst in addition to the stab. Ambushing a target Empowers your nex...",
       "details": [
-        "New Skill: Viper Strike (Shadow)."
+        "Tags: attack, aoe, melee, strike, trigger, chaos, dagger",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Perform a noxious stab that Poisons enemies. If the target is further away, dash to them and Trigger Virulent Burst in addition to the stab. Ambushing a target Empowers your next few Melee Attacks to also Trigger Virulent Burst the first time they Hit a target.",
+        "Requires: Dagger"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -5308,9 +5548,18 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 7, Lv 13 preview, 40 Mana, 65% Attack Damage): Spin forward and throw a volley of knives in a spiral around you, Impaling targets Hit. Multiple knives can hit the same target. When Ambushing, throws additional knives based o...",
       "details": [
-        "New Skill: Whirling Blades (Shadow)."
+        "Tags: attack, projectile, physical, dagger",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Spin forward and throw a volley of knives in a spiral around you, Impaling targets Hit. Multiple knives can hit the same target. When Ambushing, throws additional knives based on the amount of Darkness expended.",
+        "Requires: Dagger",
+        "Added Attack Time: +0.60s",
+        "Fires 20 projectiles",
+        "Fires 1 additional projectile for each Darkness spent when Ambushing",
+        "Fires 35% more projectiles while Dual Wielding",
+        "250% more magnitude of Impale",
+        "Inflicts Impale on Hit"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -5338,9 +5587,16 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Warcry, Tier 5, Lv 13 preview, 56 Mana, 6.0s CD): Whisper a malediction that condemns all who hear it to a shared fate. Chaos damage dealt to one linked target causes every other linked targets to Lose Life equal to the Chaos d...",
       "details": [
-        "New Skill: Whispers of the Damned (Shadow)."
+        "Tags: warcry, aoe, chaos, duration, spread, dagger",
+        "Requires: Level 52, 51 Dex, 51 Int",
+        "Whisper a malediction that condemns all who hear it to a shared fate. Chaos damage dealt to one linked target causes every other linked targets to Lose Life equal to the Chaos damage dealt. Also Empowers your subsequent Attacks to deal extra Chaos damage. Does not break Stealth",
+        "Requires: Dagger",
+        "Warcry radius is 6 metres",
+        "Links enemies' fates for 8 seconds",
+        "Empowers 1 Attack for every 10 Power of enemies in range, counting up to 50 Power",
+        "Empowered Attacks gain 42% of their damage as extra Chaos damage"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
@@ -5417,9 +5673,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "New 1.0.0 active gem (Attack, Tier 11, Lv 13 preview, 15 Mana, 282% Attack Damage): Channel to encase your sword with power and release to cleave the world in twain. Each Stage increases the area and damage of Strike. This Skill has its own Attack time.",
       "details": [
-        "New Skill: Worldcutter (Duelist)."
+        "Tags: attack, aoe, melee, strike, duration, channelling, staged, sword",
+        "Requires: Level 52, 51 Str, 51 Dex",
+        "Channel to encase your sword with power and release to cleave the world in twain. Each Stage increases the area and damage of Strike. This Skill has its own Attack time.",
+        "Requires: Two Hand Sword"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
@@ -5431,9 +5690,13 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support): Supports Skills which create Remnants, causing those Skills to create additional Remnants.",
       "details": [
-        "New Support: Abundant Remnants I."
+        "Tags: support, remnant",
+        "Requires: 5 Int",
+        "Supports Skills which create Remnants, causing those Skills to create additional Remnants.",
+        "Support Category: Abundant Remnants",
+        "25% chance for Supported Skills to create an additional Remnant"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -5642,9 +5905,14 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support, Cost Mult 120%): Supports any skill that Hits enemies, making its Shocks more effective.",
       "details": [
-        "New Support: Amplification."
+        "Tags: support, lightning",
+        "Requires: 5 Dex",
+        "Supports any skill that Hits enemies, making its Shocks more effective.",
+        "Support Category: Amplification",
+        "Cost Multiplier: 120%",
+        "30% increased Magnitude of Shocks inflicted with Supported Skills"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -5656,9 +5924,13 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support): Supports Skills which can Consume Parried, causing your next Strike or Slam after doing so to be Ancestrally Boosted.",
       "details": [
-        "New Support: Ancestral Advantage."
+        "Tags: support, attack, melee",
+        "Requires: 5 Str",
+        "Supports Skills which can Consume Parried, causing your next Strike or Slam after doing so to be Ancestrally Boosted.",
+        "Support Category: Ancestral Advantage",
+        "Consuming Parried with a Supported Skill causes your next Strike or Slam to be Ancestrally Boosted, no more than once every 2 seconds"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -6660,9 +6932,14 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support, Cost Mult 110%): Supports Skills which can put you into Stealth, causing them to grant you Darkness when they do.",
       "details": [
-        "New Support: Conceal."
+        "Tags: support",
+        "Requires: 5 Dex",
+        "Supports Skills which can put you into Stealth, causing them to grant you Darkness when they do.",
+        "Support Category: Conceal",
+        "Cost Multiplier: 110%",
+        "Gain 10 Darkness when you enter Stealth with Supported skills"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -7075,9 +7352,14 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support, Cost Mult 110%): Supports Skills which create objects that are destroyed after being Hit a number of times, allowing them to last for additional Hits. Cannot Support Skills used by Minions.",
       "details": [
-        "New Support: Durability II."
+        "Tags: support",
+        "Requires: 5 Dex",
+        "Supports Skills which create objects that are destroyed after being Hit a number of times, allowing them to last for additional Hits. Cannot Support Skills used by Minions.",
+        "Support Category: Durability II",
+        "Cost Multiplier: 110%",
+        "Objects created by Supported Skills can be Hit +3 times"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -7237,9 +7519,13 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support, Lv 13 preview): Supports Skills which create Sand Disks, causing those Sand Disks to Break Armour on Hit.",
       "details": [
-        "New Support: Eroding Sands."
+        "Tags: support, physical",
+        "Requires: 5 Str",
+        "Supports Skills which create Sand Disks, causing those Sand Disks to Break Armour on Hit.",
+        "Copying the level of the Sword Slash Gem this is Socketed into",
+        "Hits from Sand Disks Created by Supported Skills Break 88 Armour"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -7571,12 +7857,21 @@
       "id": "support_gem:from_the_icy_brink",
       "entity_type": "support_gem",
       "name": "From the Icy Brink",
-      "aliases": [],
+      "aliases": [
+        "死冻边缘",
+        "死凍邊緣"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support): Supports Minion Skills which summon Reviving Minions. Supported Minions which have Revived Recently are empowered by the icy cold of death.",
       "details": [
-        "New Support: From the Icy Brink."
+        "Tags: support, minion, persistent",
+        "Requires: 5 Int",
+        "Supports Minion Skills which summon Reviving Minions. Supported Minions which have Revived Recently are empowered by the icy cold of death.",
+        "Support Category: Crazed Minions",
+        "Supported Minions cause 200% more Freeze Buildup if they have Revived Recently",
+        "Supported Minions Convert 100% of Physical Damage to Cold Damage if they have Revived Recently",
+        "Supported Minions Gain 40% of Damage as Extra Cold Damage if they have Revived Recently"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -7612,6 +7907,27 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Support Gem Changes"
+    },
+    {
+      "id": "support_gem:galvanising_blades",
+      "entity_type": "support_gem",
+      "name": "Galvanising Blades",
+      "aliases": [],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New 1.0.0 support gem (Support, Cost Mult 130%): Supports Skills which create Buried Blades, causing you and Allies to gain more damage the more Buried Blades are nearby.",
+      "details": [
+        "Tags: support",
+        "Requires: 5 Dex",
+        "Supports Skills which create Buried Blades, causing you and Allies to gain more damage the more Buried Blades are nearby.",
+        "Support Category: Galvanising Blades",
+        "Cost Multiplier: 130%",
+        "Buried Blades from Supported Skills grant 3% more damage with Melee weapons to you or Allies if within 2 metres",
+        "A maximum of 5 Blades can affect each target"
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "Conquerors of Wraeclast 1.0.0 Reveal > Support Gems",
+      "source_url": "https://pathofexile2.com/community/post/683"
     },
     {
       "id": "support_gem:galvanising_blades_i",
@@ -7681,9 +7997,13 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support): Supports Skills which can require Glory, causing them to generate Glory when you kill a target.",
       "details": [
-        "New Support: Glorious Carnage."
+        "Tags: support",
+        "Requires: 5 Str",
+        "Supports Skills which can require Glory, causing them to generate Glory when you kill a target.",
+        "Support Category: Glorious Carnage",
+        "Supported Skills generate 1 Glory when you kill an enemy"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -7695,9 +8015,12 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support): Supports Attacks you use yourself, causing them to carve Flesh Chunks from targets when inflicting Bleeding.",
       "details": [
-        "New Support: Gouge."
+        "Tags: support, fragment, attack, aoe, projectile, trigger, physical",
+        "Requires: 5 Str",
+        "Supports Attacks you use yourself, causing them to carve Flesh Chunks from targets when inflicting Bleeding.",
+        "Support Category: Gouge"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -8024,9 +8347,14 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support, 343% Attack Damage, 5.0s CD): Supports Strikes you use yourself, causing a gigantic sword to periodically erupt from the earth on Hitting a target in front of you, impaling them.",
       "details": [
-        "New Support: Impaling Blade II."
+        "Tags: support",
+        "Requires: 5 Dex",
+        "Supports Strikes you use yourself, causing a gigantic sword to periodically erupt from the earth on Hitting a target in front of you, impaling them.",
+        "Level: Copies parent gem level",
+        "Impales on Hit",
+        "Blade length is 4 metres"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -8038,9 +8366,14 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support, 256% Attack Damage, 10.0s CD): Supports Strikes you use yourself, causing a gigantic sword to periodically erupt from the earth on Hitting a target in front of you, impaling them.",
       "details": [
-        "New Support: Impaling Blade III."
+        "Tags: support",
+        "Requires: 5 Dex",
+        "Supports Strikes you use yourself, causing a gigantic sword to periodically erupt from the earth on Hitting a target in front of you, impaling them.",
+        "Level: Copies parent gem level",
+        "Impales 5 times on Hit",
+        "Blade length is 4.5 metres"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -8114,12 +8447,18 @@
       "id": "support_gem:infernal_empowerment",
       "entity_type": "support_gem",
       "name": "Infernal Empowerment",
-      "aliases": [],
+      "aliases": [
+        "炼狱强化",
+        "煉獄強化"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support): Supports Skills that can Empower Skills other than themselves. Melee Attacks Empowered by Supported Skills will cause targets to Combust when Killed.",
       "details": [
-        "New Support: Infernal Empowerment."
+        "Tags: support, attack, aoe, trigger, fire",
+        "Requires: 5 Str",
+        "Supports Skills that can Empower Skills other than themselves. Melee Attacks Empowered by Supported Skills will cause targets to Combust when Killed.",
+        "Support Category: Infernal Empowerment"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -8545,9 +8884,14 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support, Cost Mult 120%): Supports Attacks that Hit, causing targets to take increased Physical damage from all sources while inflicted with Bleeding from those skills.",
       "details": [
-        "New Support: Open Wound."
+        "Tags: support, physical",
+        "Requires: 5 Str",
+        "Supports Attacks that Hit, causing targets to take increased Physical damage from all sources while inflicted with Bleeding from those skills.",
+        "Support Category: Open Wound",
+        "Cost Multiplier: 120%",
+        "Targets take 15% increased Physical Damage while they are Bleeding from Supported Skills"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -8559,9 +8903,15 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support, Cost Mult 120%): Supports Attacks that Hit, increasing the duration of Bleeding they inflict and making targets take increased Physical damage from all sources for as long as that Bleed lasts.",
       "details": [
-        "New Support: Open Wound II."
+        "Tags: support, physical",
+        "Requires: 5 Str",
+        "Supports Attacks that Hit, increasing the duration of Bleeding they inflict and making targets take increased Physical damage from all sources for as long as that Bleed lasts.",
+        "Support Category: Open Wound",
+        "Cost Multiplier: 120%",
+        "Supported Attacks have 15% increased Bleeding duration",
+        "Targets take 15% increased Physical Damage while they are Bleeding from Supported Skills"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -8590,9 +8940,14 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support): Supports Channelling Skills. Channelling a Supported Skill for long enough causes it to deal more damage. Using a non-Channelling Skill immediately after you finish Channelling...",
       "details": [
-        "New Support: Overchannel."
+        "Tags: support, trigger, channelling",
+        "Requires: 5 Dex",
+        "Supports Channelling Skills. Channelling a Supported Skill for long enough causes it to deal more damage. Using a non-Channelling Skill immediately after you finish Channelling Empowers that Skill with the same bonus.",
+        "Support Category: Overchannel",
+        "Gain Overchannel after Channelling Supported Skills for 1.5 seconds",
+        "Overchannell grants Skills 15% more damage"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -9104,9 +9459,16 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support): Supports any Skill that creates Buried Blades, causing that Skill to consume a Frenzy Charge if possible to Gain Cold damage and create Chilled Ground around its Buried Blades....",
       "details": [
-        "New Support: Quench."
+        "Tags: support, aoe, cold, duration",
+        "Requires: 5 Dex",
+        "Supports any Skill that creates Buried Blades, causing that Skill to consume a Frenzy Charge if possible to Gain Cold damage and create Chilled Ground around its Buried Blades. Cannot Support Skills that already consume Frenzy Charges",
+        "Support Category: Quench",
+        "Supported Skills Gain 20% of Damage as Extra Cold Damage if a Frenzy Charge was Consumed",
+        "Chilled Ground gains 50% More Radius per second, up to a maximum of 200%",
+        "Chilled Ground radius is 1.4 metres",
+        "Supported Skills Consume a Frenzy Charge if able to create Chilled Ground around its Buried Blades"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -9345,6 +9707,25 @@
       "source_section": "Support Gem Changes"
     },
     {
+      "id": "support_gem:rending_blade",
+      "entity_type": "support_gem",
+      "name": "Rending Blade",
+      "aliases": [],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New 1.0.0 support gem (Support, Lv 2 preview, 143% Attack Damage, 5.0s CD): Supports Strikes you use yourself, causing a gigantic sword to periodically erupt from the earth on Hitting a target in front of you.",
+      "details": [
+        "Tags: support",
+        "Requires: 5 Dex",
+        "Supports Strikes you use yourself, causing a gigantic sword to periodically erupt from the earth on Hitting a target in front of you.",
+        "Copying the Level of the Sword Slash gem this is Socketed into",
+        "Blade length is 4.5 metres"
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "Conquerors of Wraeclast 1.0.0 Reveal > Support Gems",
+      "source_url": "https://pathofexile2.com/community/post/683"
+    },
+    {
       "id": "support_gem:reprieve",
       "entity_type": "support_gem",
       "name": "Reprieve",
@@ -9520,9 +9901,13 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support): Supports Skills which create Sand Disks, causing those Sand Disks to deal extra Lightning damage but less Physical damage.",
       "details": [
-        "New Support: Sandstorm."
+        "Tags: support, lightning",
+        "Requires: 5 Dex",
+        "Supports Skills which create Sand Disks, causing those Sand Disks to deal extra Lightning damage but less Physical damage.",
+        "Support Category: Sandstorm",
+        "Sand Disks created by Supported Skills Gain 40% of damage as extra Lightning Damage"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -9707,9 +10092,13 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support, Lv 1 preview): Supports Skills which apply Parried, causing you to Break Armour on applying the Parried Debuff.",
       "details": [
-        "New Support: Shattering Parry."
+        "Tags: support, physical",
+        "Requires: 5 Dex",
+        "Supports Skills which apply Parried, causing you to Break Armour on applying the Parried Debuff.",
+        "Will copy the level of the Gem it is Socketed into",
+        "Break 50 Armour on applying the Parried Debuff with Supported Skills"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -10331,9 +10720,13 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support): Supports Strikes you use yourself, providing a powerful Vampiric Boost every few seconds. Cannot Support Skills used by Minions.",
       "details": [
-        "New Support: Vampirism."
+        "Tags: support, attack, melee, strike",
+        "Requires: 5 Dex",
+        "Supports Strikes you use yourself, providing a powerful Vampiric Boost every few seconds. Cannot Support Skills used by Minions.",
+        "Support Category: Vampirism",
+        "Supported Skills are Vampirically Boosted once every 6 seconds"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -10393,9 +10786,14 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support, 125% Attack Damage): Supports Skills which create Shades, causing them to Trigger an explosion on death.",
       "details": [
-        "New Support: Volatile Shades."
+        "Tags: support",
+        "Requires: 5 Int",
+        "Supports Skills which create Shades, causing them to Trigger an explosion on death.",
+        "Level: Copies parent gem level",
+        "Explosion radius is 1.6 metres",
+        "Modifiers to Shade Damage also apply to explosion Damage"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -10487,9 +10885,14 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Support Gem added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 support gem (Support, Cost Mult 120%): Supports Melee Attacks that Hit and are made with Bladed weapons, causing them to inflict Wind Blades on Hit.",
       "details": [
-        "New Support: Wind Blades."
+        "Tags: support, attack, melee, physical",
+        "Requires: 5 Dex",
+        "Supports Melee Attacks that Hit and are made with Bladed weapons, causing them to inflict Wind Blades on Hit.",
+        "Support Category: Wind Blades",
+        "Cost Multiplier: 120%",
+        "Hits from Supported Skills inflict 1 Wind Blade"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Support Gem Changes"
@@ -10562,12 +10965,23 @@
       "id": "unique:abyssus",
       "entity_type": "unique",
       "name": "Abyssus",
-      "aliases": [],
+      "aliases": [
+        "深渊之唤",
+        "深淵之喚"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Goliath Greathelm (Helmet, Req Lv 58): 250% increased Armour; 50% increased Critical Hit Chance; +15 to all Attributes",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Abyssus."
+        "Base: Goliath Greathelm (Helmet, Req Lv 58)",
+        "Properties: Armour: 1026",
+        "250% increased Armour",
+        "50% increased Critical Hit Chance",
+        "+15 to all Attributes",
+        "Every Rage also grants 2 to 3 Added Physical Damage to Melee Attacks",
+        "Every Rage also grants 1% increased Damage Taken",
+        "Every Rage also grants 1 Life gained per enemy killed",
+        "Extra gore"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -10623,12 +11037,24 @@
       "id": "unique:agnar",
       "entity_type": "unique",
       "name": "Agnar",
-      "aliases": [],
+      "aliases": [
+        "艾格纳",
+        "艾格納"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Vampiric Longsword (Two Hand Sword, Req Lv 9): Hits with this Weapon have 3 to 5 Added Cold Damage per Player Level; +5.01% to Critical Hit Chance; +10% to Critical Damage Bonus",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Agnar."
+        "Base: Vampiric Longsword (Two Hand Sword, Req Lv 9)",
+        "Properties: Physical Damage: 15-25, Critical Hit Chance: 10.01%, Attacks per Second: 1.25",
+        "Implicit: Grants Skill: Level 19 Fangs of Agnar",
+        "Implicit: Leeches 8.08% of Physical Damage as Life",
+        "Hits with this Weapon have 3 to 5 Added Cold Damage per Player Level",
+        "+5.01% to Critical Hit Chance",
+        "+10% to Critical Damage Bonus",
+        "Hits with this Weapon Penetrate 50% Cold Resistance against Frozen Enemies",
+        "62% increased Immobilisation Buildup",
+        "Life Leech recovers based on your Cold damage as well as Physical damage"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -10637,12 +11063,23 @@
       "id": "unique:akos_answer",
       "entity_type": "unique",
       "name": "Ako's Answer",
-      "aliases": [],
+      "aliases": [
+        "艾寇的答案"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (10/12/26 NZT update).",
+      "summary": "New 1.0.0 Unique Barrier Quarterstaff (Quarterstaff, Req Lv 37): 149% increased Physical Damage; +1 to Level of all Melee Skills; 50% increased Stun Buildup",
       "details": [
-        "New Unique item: Ako's Answer."
+        "Base: Barrier Quarterstaff (Quarterstaff, Req Lv 37)",
+        "Properties: Physical Damage: 92-154, Critical Hit Chance: 10.00%, Attacks per Second: 1.30",
+        "Implicit: +15% to Block chance",
+        "149% increased Physical Damage",
+        "+1 to Level of all Melee Skills",
+        "50% increased Stun Buildup",
+        "Strike skills which create Bells are Ancestrally Boosted",
+        "Skills which create Bells have +2 to Limit",
+        "Bells you create are Immune to Elemental Ailments",
+        "Hits with this weapon do not count towards the number of Hits Bells take to destroy"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Updates for 10/12/26 (NZT) > Unique Items"
@@ -10718,9 +11155,16 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Searing Wand (Wand, Req Lv 45): Gain 50% of Damage as Extra Fire Damage; 118% increased Fire Damage; The next 3 Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Ashcaller."
+        "Base: Searing Wand (Wand, Req Lv 45)",
+        "Implicit: Grants Skill: Level 14 Burning Effigy",
+        "Implicit: Grants Skill: Level 14 Spirits of Ngamahu",
+        "Gain 50% of Damage as Extra Fire Damage",
+        "118% increased Fire Damage",
+        "The next 3 Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted",
+        "Ancestral Boost has 20% increased effect on your skills per summoned Spirit of Ngamahu",
+        "+1 to maximum Fire Infusions"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -10848,9 +11292,17 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Winged Dagger (Dagger, Req Lv 61): 260% increased Physical Damage; +6.51% to Critical Hit Chance; Hits with this Weapon Impale 5 times",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Belmund's Bane."
+        "Base: Winged Dagger (Dagger, Req Lv 61)",
+        "Properties: Physical Damage: 83-248, Critical Hit Chance: 21.51%, Attack per Second: 1.40",
+        "Implicit: Grants Skill: Level 18 Batwing Brume",
+        "Implicit: Projectile Attacks Chain an additional time",
+        "260% increased Physical Damage",
+        "+6.51% to Critical Hit Chance",
+        "Hits with this Weapon Impale 5 times",
+        "Extracting Impales causes you to recover 1% of Extracted damage as Life over 4 seconds",
+        "Targets you have Extracted Impale from cannot ever recover Life"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -10861,13 +11313,21 @@
       "name": "Benevolence",
       "aliases": [
         "Keepers' Oblation",
-        "Keeper's Oblation"
+        "Keeper's Oblation",
+        "仁"
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast; revised from Keepers' Oblation).",
+      "summary": "New 1.0.0 Unique Commander Sword (One Hand Sword, Req Lv 54): +10.74% to Critical Hit Chance; Adds 144 to 295 Chaos damage; 212% increased Magnitude of Ignite inflicted with this weapon",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Benevolence (originally listed as Keepers' Oblation)."
+        "Base: Commander Sword (One Hand Sword, Req Lv 54)",
+        "Properties: Physical Damage: 40-54, Chaos Damage: 144-295, Critical Hit Chance: 15.74%, Attacks per Second: 1.45",
+        "Implicit: Grants Skill: Level 20 Tear Through Reality",
+        "Implicit: Rallies for 11% of Weapon Damage",
+        "+10.74% to Critical Hit Chance",
+        "Adds 144 to 295 Chaos damage",
+        "212% increased Magnitude of Ignite inflicted with this weapon",
+        "Chaos Incarnate"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -11360,12 +11820,24 @@
       "id": "unique:elysium",
       "entity_type": "unique",
       "name": "Elysium",
-      "aliases": [],
+      "aliases": [
+        "至福乐土",
+        "至福樂土"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Sickle Sword (One Hand Sword, Req Lv 27): Adds 29 to 41 Physical Damage; +239 to Accuracy Rating; 14% increased Attack Speed",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Elysium."
+        "Base: Sickle Sword (One Hand Sword, Req Lv 27)",
+        "Properties: Physical Damage: 46-77, Critical Hit Chance: 7.00%, Attacks per Second: 1.60",
+        "Implicit: Grants Skill: Level 20 Siege of Sands",
+        "Implicit: 25% increased Melee Strike Range with this weapon",
+        "Adds 29 to 41 Physical Damage",
+        "+239 to Accuracy Rating",
+        "14% increased Attack Speed",
+        "23% increased Area of Effect",
+        "Gain Sand-Ingrained after using a Skill from Ready Stance",
+        "Hits Break 102 Armour"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -11471,9 +11943,16 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Shaded Mask (Helmet, Req Lv 54): 116% increased Evasion and Energy Shield; +17 to Dexterity and Intelligence; Chance to Deflect Hits is Lucky if Stealth has broken Recently",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Fidelio."
+        "Base: Shaded Mask (Helmet, Req Lv 54)",
+        "Properties: Evasion Rating: 296, Energy Shield: 93",
+        "Implicit: Grants Skill: Level 18 Curtain Call",
+        "116% increased Evasion and Energy Shield",
+        "+17 to Dexterity and Intelligence",
+        "Chance to Deflect Hits is Lucky if Stealth has broken Recently",
+        "Surprise enemies in your Presence when you lose Stealth",
+        "Trigger Curtain Call when your Marks Activate"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -11672,12 +12151,21 @@
       "id": "unique:hand_of_weeping_black",
       "entity_type": "unique",
       "name": "Hand of Weeping Black",
-      "aliases": [],
+      "aliases": [
+        "潸黯之手"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Rattling Sceptre (Sceptre, Req Lv 26): Has No Spirit; Allies in your Presence deal 10 to 14 added Attack Physical Damage; Raise Zombie does not Consume a Corpse or Power Charge",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Hand of Weeping Black."
+        "Base: Rattling Sceptre (Sceptre, Req Lv 26)",
+        "Implicit: Grants Skill: Level 20 Skeletal Warrior Minion",
+        "Has No Spirit",
+        "Allies in your Presence deal 10 to 14 added Attack Physical Damage",
+        "Raise Zombie does not Consume a Corpse or Power Charge",
+        "Take Physical Damage equal to 20% of your maximum Life plus maximum Energy Shield when you Raise a Zombie",
+        "Raised Zombies are always empowered",
+        "Raised Zombies have infinite Duration"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -11706,9 +12194,16 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Arced Blade (Two Hand Sword, Req Lv 27): 99% increased Physical Damage; 12% increased Attack Speed; You are Blood-Soaked",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Hiltless."
+        "Base: Arced Blade (Two Hand Sword, Req Lv 27)",
+        "Properties: Physical Damage: 60-109, Critical Hit Chance: 5.00%, Attacks per Second: 1.46",
+        "99% increased Physical Damage",
+        "12% increased Attack Speed",
+        "You are Blood-Soaked",
+        "Skill that consume Blood-Soaked deal 4 to 8 Added Physical Damage per 10 Blood Loss you have",
+        "Take Physical Damage equal to 8% of your maximum Life when you use an Attack",
+        "Physical damage taken this way causes Blood Loss"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -11852,12 +12347,23 @@
       "id": "unique:kaoms_roots",
       "entity_type": "unique",
       "name": "Kaom's Roots",
-      "aliases": [],
+      "aliases": [
+        "冈姆的稳重之靴",
+        "岡姆的穩重之靴"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Monument Greaves (Boots, Req Lv 54): +302 to maximum Life; Cannot be Knocked Back; Cannot be Light Stunned",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Kaom's Roots."
+        "Base: Monument Greaves (Boots, Req Lv 54)",
+        "Properties: Armour: 206",
+        "Implicit: Grants Skill: Level 19 Mountain's Wake",
+        "+302 to maximum Life",
+        "Cannot be Knocked Back",
+        "Cannot be Light Stunned",
+        "Your speed is unaffected by Slows",
+        "Gain 1 Crushing Pressure every 0.25 seconds while stationary, up to a maximum of 10",
+        "Consume 1 Crushing Pressure to Trigger Mountain's Wake every 0.20 seconds while moving"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -12172,9 +12678,16 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Frayed Shoes (Boots, Req Lv 5): 10% increased Movement Speed; +23 to Evasion Rating; +22 to maximum Energy Shield",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Nightwalker."
+        "Base: Frayed Shoes (Boots, Req Lv 5)",
+        "Properties: Evasion Rating: 38, Energy Shield: 32",
+        "Implicit: Grants Skill: Level 8 Shadowstep",
+        "10% increased Movement Speed",
+        "+23 to Evasion Rating",
+        "+22 to maximum Energy Shield",
+        "+2 to Shade Limit",
+        "10% increased Movement Speed while in Stealth"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -12216,12 +12729,24 @@
       "id": "unique:oros_sacrifice",
       "entity_type": "unique",
       "name": "Oro's Sacrifice",
-      "aliases": [],
+      "aliases": [
+        "欧罗的贡品",
+        "歐羅的貢品"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Twilight Longsword (Two Hand Sword, Req Lv 54): No Physical Damage; Adds 248 to 384 Fire Damage; 21% increased Attack Speed",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Oro's Sacrifice."
+        "Base: Twilight Longsword (Two Hand Sword, Req Lv 54)",
+        "Properties: Fire Damage: 248-384, Critical Hit Chance: 5.00%, Attacks per Second: 1.51",
+        "Implicit: Grants Skill: Level 19 Infernal Step",
+        "Implicit: Bejewelled",
+        "No Physical Damage",
+        "Adds 248 to 384 Fire Damage",
+        "21% increased Attack Speed",
+        "Hits with this Weapon always Ignite targets that are on Full Life",
+        "Gain 12% of Damage as Extra Fire Damage per Sacrificial Flame",
+        "Gain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -12518,12 +13043,23 @@
       "id": "unique:riptide",
       "entity_type": "unique",
       "name": "Riptide",
-      "aliases": [],
+      "aliases": [
+        "毁浪",
+        "毀浪"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Seaglass Spear (Spear, Req Lv 51): Adds 121 to 237 Cold Damage; Gain 25% of Damage as Extra Cold Damage against Frozen targets; +5.88% to Critical Hit Chance",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Riptide."
+        "Base: Seaglass Spear (Spear, Req Lv 51)",
+        "Properties: Physical Damage: 29-54, Cold Damage: 121-237, Critical Hit Chance: 13.38%, Attacks per Second: 1.55",
+        "Implicit: Grants Skill: Spear Throw",
+        "Implicit: Grants Skill: Level 19 Tasalio's Charge",
+        "Adds 121 to 237 Cold Damage",
+        "Gain 25% of Damage as Extra Cold Damage against Frozen targets",
+        "+5.88% to Critical Hit Chance",
+        "+26 to Dexterity",
+        "246% increased Freeze Buildup inflicted on Parried targets"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -12728,9 +13264,17 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Ornate Belt (Belt, Req Lv 50): +84 to maximum Life; +28 to Strength; Minions have 25% increased maximum Life",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Siegebreaker."
+        "Base: Ornate Belt (Belt, Req Lv 50)",
+        "Implicit: Grants Skill: Level 14 Bunkerbuster",
+        "Implicit: Has (1-3) Charm Slot",
+        "Implicit: (10-15)% reduced Charm Charges used",
+        "+84 to maximum Life",
+        "+28 to Strength",
+        "Minions have 25% increased maximum Life",
+        "Minions Regenerate 1.2% of maximum Life per second",
+        "-1.5 seconds to Minion Revival timer when you cast Bunkerbuster"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -13169,12 +13713,22 @@
       "id": "unique:the_leviathan",
       "entity_type": "unique",
       "name": "The Leviathan",
-      "aliases": [],
+      "aliases": [
+        "利维坦",
+        "利維坦"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Chieftain Cuirass (Body Armour, Req Lv 50): 230% increased Armour; +30 to Spirit; +43% to Fire and Cold Resistances",
       "details": [
-        "New Unique item added in PoE2 1.0.0: The Leviathan."
+        "Base: Chieftain Cuirass (Body Armour, Req Lv 50)",
+        "Properties: Armour: 1287",
+        "230% increased Armour",
+        "+30 to Spirit",
+        "+43% to Fire and Cold Resistances",
+        "Gain 1 Leviathan Scale every 4 seconds",
+        "Gain 3 Leviathan Scales for each Endurance Charge you consume",
+        "You have no Lightning Resistance"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -13331,12 +13885,21 @@
       "id": "unique:the_wanderer",
       "entity_type": "unique",
       "name": "The Wanderer",
-      "aliases": [],
+      "aliases": [
+        "漂泊旅者"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Leather Vest (Body Armour): +125 to Ailment Threshold; 20% increased Experience gain; 1% reduced Experience gained per 5 Player levels",
       "details": [
-        "New Unique item added in PoE2 1.0.0: The Wanderer."
+        "Base: Leather Vest (Body Armour)",
+        "Properties: Evasion Rating: 30",
+        "+125 to Ailment Threshold",
+        "20% increased Experience gain",
+        "1% reduced Experience gained per 5 Player levels",
+        "Ignore all Movement Penalties from Armour",
+        "You cannot increase the Rarity of Items found",
+        "Wayfarer"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -13345,12 +13908,21 @@
       "id": "unique:the_watcher_in_the_dark",
       "entity_type": "unique",
       "name": "The Watcher in the Dark",
-      "aliases": [],
+      "aliases": [
+        "黑暗中的看守者"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Rotwood Oar (Staff, Req Lv 65): +133 to Spirit; +1 to Level of all Minion Skills; 18% reduced Cast Speed",
       "details": [
-        "New Unique item added in PoE2 1.0.0: The Watcher in the Dark."
+        "Base: Rotwood Oar (Staff, Req Lv 65)",
+        "Implicit: Grants Skill: Level 19 Abyssal Pact",
+        "Implicit: Grants Skill: Level 19 Lightless Stalker",
+        "+133 to Spirit",
+        "+1 to Level of all Minion Skills",
+        "18% reduced Cast Speed",
+        "Minions deal 112% increased Damage",
+        "Minions explode on death, dealing 11% of their maximum life as Physical Damage to enemies within 2 metres"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
@@ -13527,12 +14099,24 @@
       "id": "unique:windripper",
       "entity_type": "unique",
       "name": "Windripper",
-      "aliases": [],
+      "aliases": [
+        "裂风",
+        "裂風"
+      ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "New 1.0.0 Unique Greatbow (Bow, Req Lv 54): 100% increased Physical Damage; Gain 30% of Damage as Extra Lightning Damage; Gain 30% of Damage as Extra Cold Damage",
       "details": [
-        "New Unique item added in PoE2 1.0.0: Windripper."
+        "Base: Greatbow (Bow, Req Lv 54)",
+        "Properties: Physical Damage: 74-156, Critical Hit Chance: 6.50%, Attacks per Second: 1.29",
+        "Implicit: Grants Skill: Level 19 Perfect Squall",
+        "100% increased Physical Damage",
+        "Gain 30% of Damage as Extra Lightning Damage",
+        "Gain 30% of Damage as Extra Cold Damage",
+        "12% increased Attack Speed",
+        "Hits with this weapon Penetrate infinite Lightning Resistance of Shocked monsters",
+        "Hits with this weapon Penetrate infinite Cold Resistance of Chilled monsters",
+        "43% increased Magnitude of Non-Damaging Ailments you inflict"
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
