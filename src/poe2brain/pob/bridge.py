@@ -46,6 +46,7 @@ MAX_SUMMARY_CACHE_ENTRIES: int = 8
 _MISC_INEVITABLE_CRIT_1_0_RE = re.compile(r"inevitableCritDamageBonusPerReroll\s*=\s*-50\b")
 _MISC_POISON_DUR_1_0_RE = re.compile(r'\["BasePoisonDuration"\]\s*=\s*4\b')
 _MISC_BLEED_DUR_1_0_RE = re.compile(r'\["BaseBleedingDuration"\]\s*=\s*8\b')
+_MISC_IGNITE_DUR_1_0_RE = re.compile(r'\["BaseIgniteDuration"\]\s*=\s*5\b')
 _GEMS_1_0_MARKER_RE = re.compile(r'name\s*=\s*"(?:Shockburst Shards|Surprise Attack)"')
 _NATIVE_1_0_DATA_CACHE: dict[tuple[str, int, int, int, int], bool] = {}
 
@@ -86,10 +87,14 @@ def has_native_pob2_1_0_data(pob2_src_dir: Path | None = None) -> bool:
             misc_text = misc_path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             misc_text = ""
-        if _MISC_INEVITABLE_CRIT_1_0_RE.search(misc_text) or (
-            _MISC_POISON_DUR_1_0_RE.search(misc_text) and _MISC_BLEED_DUR_1_0_RE.search(misc_text)
-        ):
-            detected = True
+        detected = bool(
+            _MISC_INEVITABLE_CRIT_1_0_RE.search(misc_text)
+            or _MISC_IGNITE_DUR_1_0_RE.search(misc_text)
+            or (
+                _MISC_POISON_DUR_1_0_RE.search(misc_text)
+                and _MISC_BLEED_DUR_1_0_RE.search(misc_text)
+            )
+        )
     if not detected and gems_st is not None:
         try:
             gems_text = gems_path.read_text(encoding="utf-8", errors="ignore")
@@ -1054,7 +1059,7 @@ class Pob2Bridge:
             {"slot": slot, "mode": target, "forceRefresh": force_refresh},
         )
         out = dict(res) if isinstance(res, Mapping) else {"ok": False, "patchOverlay": "off"}
-        self._synced_patch_overlay = target
+        self._synced_patch_overlay = out["patchOverlay"]
         return out
 
     def sync_patch_overlay(
@@ -1066,6 +1071,8 @@ class Pob2Bridge:
         """Keep the live Lua bridge overlay synchronized with effective patch / tree version."""
         if self._explicit_patch_overlay in ("off", "1.0"):
             desired = self._explicit_patch_overlay
+            if desired == "1.0" and has_native_pob2_1_0_data(self.paths.src_dir):
+                desired = "off"
         else:
             desired = resolve_default_patch_overlay(
                 loaded_tree_version=loaded_tree_version,

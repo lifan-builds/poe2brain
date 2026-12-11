@@ -398,18 +398,18 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         code_b = _load_fixture_code("abyssal-lich-01")
         stats_a0 = shared_pob_service.load_build(code_a, slot=slot_a)
 
-        # 1. Fast `pob spirit` on Build A (-96 -> +4, 0 DPS loss)
+        # 1. Fast `pob spirit` on Build A (-121 -> +9)
         t0 = time.perf_counter()
         rep_sp = optimize_spirit_reservations(shared_pob_service, slot=slot_a)
         dt_sp = (time.perf_counter() - t0) * 1000.0
         assert dt_sp < 2500.0 * budget_scale, f"pob spirit took {dt_sp:.1f} ms"
-        assert rep_sp.unreserved_after == 4
-        assert rep_sp.reserved_after == 135
+        assert rep_sp.unreserved_after == 9
+        assert rep_sp.reserved_after == 130
         assert rep_sp.duplicate_granted_skills == ["Eternal Rage"]
         assert len(rep_sp.spirit_sources) >= 4
         assert sum(s.amount for s in rep_sp.spirit_sources) == pytest.approx(139.0)
         selected_names = {s.skill_name for s in rep_sp.selected_skills}
-        assert {"Eternal Rage", "Rhoa Mount", "Berserk", "Herald of Ice"} <= selected_names
+        assert {"Eternal Rage", "Rhoa Mount", "Berserk"} == selected_names
 
         # 2. Fast `pob nodes --mode anoint` on Build A (exact top-5)
         t0 = time.perf_counter()
@@ -417,11 +417,11 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         dt_anoint = (time.perf_counter() - t0) * 1000.0
         assert dt_anoint < 3000.0 * budget_scale, f"anoint took {dt_anoint:.1f} ms"
         assert [u.name for u in anoints[:5]] == [
-            "Marked for Sickness",
-            "Stimulants",
-            "Stand and Deliver",
+            "Glaciation",
+            "Honed Blade",
             "Spray and Pray",
-            "Fulmination",
+            "Marked for Sickness",
+            "Crystal Elixir",
         ]
         # Cross-check #1 exact DPS against diff_passive_nodes
         diff_top = shared_pob_service.diff_passive_nodes(
@@ -445,7 +445,7 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         dt_w1 = (time.perf_counter() - t0) * 1000.0
         assert dt_w1 < 2500.0 * budget_scale, f"runes Weapon 1 took {dt_w1:.1f} ms"
         assert rep_w1.slot_candidates[0].augment_name == "Soul Core of Citaqualotl"
-        assert rep_w1.slot_candidates[0].dps_pct == pytest.approx(4.25, abs=0.15)
+        assert rep_w1.slot_candidates[0].dps_pct == pytest.approx(8.51, abs=0.15)
         assert all(c.augment_name != "Greater Vision Rune" for c in rep_w1.slot_candidates)
 
         t0 = time.perf_counter()
@@ -454,8 +454,8 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         )
         dt_ba = (time.perf_counter() - t0) * 1000.0
         assert dt_ba < 2500.0 * budget_scale, f"runes Body Armour took {dt_ba:.1f} ms"
-        assert rep_ba.slot_candidates[0].augment_name == "Greater Ward Rune"
-        assert rep_ba.slot_candidates[0].ehp_pct == pytest.approx(586.343, abs=0.5)
+        assert rep_ba.slot_candidates[0].augment_name == "Greater Body Rune"
+        assert rep_ba.slot_candidates[0].ehp_pct == pytest.approx(-2.578, abs=0.01)
 
         # Zero CoW drift on Build A after all solvers
         stats_a1 = shared_pob_service.get_stats(slot=slot_a)
@@ -463,15 +463,15 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         assert stats_a1.total_ehp == stats_a0.total_ehp
         assert stats_a1.spirit_unreserved == stats_a0.spirit_unreserved
 
-        # Verify `--apply` on isolated clone produces +4 Spirit with 0 DPS loss
+        # Verify `--apply` on isolated clone drops Herald of Ice to reach +9 Spirit
         shared_pob_service.load_build(code_a, slot=slot_a_apply)
         rep_sp_apply = optimize_spirit_reservations(
             shared_pob_service, slot=slot_a_apply, apply=True
         )
         assert rep_sp_apply.applied is True
-        assert rep_sp_apply.pob_verified_unreserved_after == 4
+        assert rep_sp_apply.pob_verified_unreserved_after == 9
         st_apply_after = shared_pob_service.get_stats(slot=slot_a_apply)
-        assert st_apply_after.effective_dps == pytest.approx(stats_a0.effective_dps, rel=1e-6)
+        assert st_apply_after.effective_dps == pytest.approx(29092.94, abs=0.01)
 
         # 3. Fast `pob radius-jewels` on 16-socket Build B (exact top-3, zero drift)
         stats_b0 = shared_pob_service.load_build(code_b, slot=slot_b)
@@ -480,14 +480,17 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         dt_rad = (time.perf_counter() - t0) * 1000.0
         assert dt_rad < 5000.0 * budget_scale, f"radius-jewels took {dt_rad:.1f} ms"
         assert len(rep_rad.candidates) == 10
-        # Exact PoB2 v0.25.0 + 1.0 overlay delta (abyssal-lich-01 triggered Comet + Pain Attunement
-        # 1.0 rework; matches diff_passive_nodes(Stormbreaker/Invocated Efficiency) = 160111.71).
-        assert rep_rad.candidates[0].delta == pytest.approx(160111.71, abs=10.0)
-        assert all("1.0 -30% radius" in c.ring_label for c in rep_rad.candidates[:3])
+        # Native 1.0 uses the exported jewel radii directly.
+        assert rep_rad.candidates[0].delta == pytest.approx(20375.075, abs=0.01)
+        assert {c.ring_label for c in rep_rad.candidates[:3]} == {
+            "Medium-Small Ring (950-1250)",
+            "Small Ring (800-1100)",
+            "Large Ring (1400-1700)",
+        }
         top3_sockets = {c.socket_node_id for c in rep_rad.candidates[:3]}
         top3_notables = {n for c in rep_rad.candidates[:3] for n in c.ring_notables}
-        assert {61419, 21984} <= top3_sockets
-        assert {"Stormbreaker", "Invocated Efficiency"} <= top3_notables
+        assert top3_sockets == {32763, 13511}
+        assert top3_notables == {"Glaciation", "Breath of Ice", "Potent Incantation", "Ice Storm"}
 
         # Against the Darkness path also works cleanly
         rep_atd = rank_radius_jewels(

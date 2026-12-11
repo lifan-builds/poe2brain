@@ -53,6 +53,12 @@ class BuildStats(Poe2Model):
         validation_alias=AliasChoices("minion_skill_dps", "MinionSkillDPS"),
         description="PoB2's minion DPS for the selected skill, when it has a minion output.",
     )
+    active_trap_limit: int | None = Field(
+        default=None, validation_alias=AliasChoices("active_trap_limit", "ActiveTrapLimit")
+    )
+    active_mine_limit: int | None = Field(
+        default=None, validation_alias=AliasChoices("active_mine_limit", "ActiveMineLimit")
+    )
     total_ehp: float = Field(default=0.0, validation_alias=AliasChoices("total_ehp", "TotalEHP"))
 
     life: float = Field(default=0.0, validation_alias=AliasChoices("life", "Life"))

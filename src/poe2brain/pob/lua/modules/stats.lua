@@ -22,7 +22,7 @@ return function(ctx)
 		"CharmLimit",
 		"ManaCost", "ManaPerSecondCost", "ManaPercentCost", "ManaPercentPerSecondCost", "ManaCostWarning",
 		"LifeCost", "LifePerSecondCost", "ESCost", "ESPerSecondCost", "RageCost", "RagePerSecondCost",
-		"ActiveTotemLimit", "TotemPlacementTime", "IceCrystalLife",
+		"ActiveTrapLimit", "ActiveMineLimit", "ActiveTotemLimit", "TotemPlacementTime", "IceCrystalLife",
 		"TotalEHP", "Life", "LifeUnreserved", "LifeUnreservedPercent", "LifeReserved", "LifeReservedPercent",
 		"LifeRegenRecovery", "LifeLeechGainRate",
 		"EnergyShield", "EnergyShieldRecharge", "EnergyShieldRechargeDelay", "EnergyShieldRegenRecovery",
@@ -155,7 +155,9 @@ return function(ctx)
 		end
 		for _, k in ipairs(CORE_STAT_KEYS) do
 			local v = out[k]
-			if type(v) == "number" then
+			if k == "ActiveTrapLimit" or k == "ActiveMineLimit" then
+				res[k] = safeNum(v, dkjson.null)
+			elseif type(v) == "number" then
 				res[k] = safeNum(v, 0)
 			elseif type(v) == "boolean" or type(v) == "string" then
 				res[k] = v
@@ -204,7 +206,7 @@ return function(ctx)
 		-- Ensure CharmLimit is always reported (upstream CalcPerform only populates output.CharmLimit in breakdown mode)
 		if out.CharmLimit == nil and env and env.modDB and type(env.modDB.Sum) == "function" then
 			local rawCL = env.modDB:Override(nil, "CharmLimit") or env.modDB:Sum("BASE", nil, "CharmLimit") or 0
-			local maxCL = (ctx.isPatch10OverlayActive and ctx.isPatch10OverlayActive(build)) and 6 or 3
+			local maxCL = ctx.useSixCharmSlots() and 6 or 3
 			res.CharmLimit = math.max(0, math.min(math.floor(safeNum(rawCL, 0)), maxCL))
 		end
 		-- Reconcile SpiritReserved when over-reserved (PoB2 caps SpiritReserved at Spirit while SpiritUnreserved goes negative)
@@ -1308,13 +1310,14 @@ return function(ctx)
 				mirrorOfRefractionActive = false,
 				higherDpsGroups = {},
 			}
+			local groups = curBuild.skillsTab.socketGroupList
+			local origMainSG = curBuild.mainSocketGroup
+			local input = curBuild.calcsTab.input
+			local origCalcsSG = input.skill_number
+			local mainGroup = groups[origMainSG]
 			pcall(function()
-				local groups = (curBuild.skillsTab and curBuild.skillsTab.socketGroupList) or {}
-				local origMainSG = curBuild.mainSocketGroup
-				local origCalcsSG = curBuild.calcsTab and curBuild.calcsTab.input and curBuild.calcsTab.input.skill_number or origMainSG
-				local curMainGroup = groups[origMainSG]
-				if curMainGroup and curMainGroup.gemList then
-					for _, g in ipairs(curMainGroup.gemList) do
+				if mainGroup and mainGroup.gemList then
+					for _, g in ipairs(mainGroup.gemList) do
 						if g.enabled and (g.skillId == "SupportVerglasPlayer" or g.nameSpec == "Verglas") then
 							comboDiagnostics.verglasActive = true
 						end
@@ -1353,9 +1356,7 @@ return function(ctx)
 						local isDefaultAttack = (sg.source == "Default Attack" or sg.source == "Thorns")
 						if gIdx ~= origMainSG and not isDefaultAttack and (hasIceCrystal or (activeGem and not isNonDamageBuff)) then
 							curBuild.mainSocketGroup = gIdx
-							if curBuild.calcsTab and curBuild.calcsTab.input then
-								curBuild.calcsTab.input.skill_number = gIdx
-							end
+							input.skill_number = gIdx
 							local gStats = evalCalculatorBuildStats()
 							local icl = safeNum(gStats.IceCrystalLife, 0)
 							if icl > comboDiagnostics.maxIceCrystalLife then
@@ -1374,10 +1375,6 @@ return function(ctx)
 						end
 					end
 				end
-				curBuild.mainSocketGroup = origMainSG
-				if curBuild.calcsTab and curBuild.calcsTab.input then
-					curBuild.calcsTab.input.skill_number = origCalcsSG
-				end
 				if comboDiagnostics.verglasActive and comboDiagnostics.maxIceCrystalLife > 0 then
 					comboDiagnostics.verglasExtraColdPct = math.floor(comboDiagnostics.maxIceCrystalLife / 2000)
 				end
@@ -1386,6 +1383,10 @@ return function(ctx)
 				end)
 			end)
 
+			curBuild.mainSocketGroup = origMainSG
+			input.skill_number = origCalcsSG
+
+			local origPart = mainGroup and mainGroup.mainActiveSkillCalcs
 			local activeSkillTelemetry = nil
 			local buffProvenance = {}
 			pcall(function()
@@ -1394,10 +1395,7 @@ return function(ctx)
 				local ms = env and env.player and env.player.mainSkill or nil
 				local ge = ms and ms.activeEffect and ms.activeEffect.grantedEffect or nil
 				local parts = {}
-				local groups = (curBuild.skillsTab and curBuild.skillsTab.socketGroupList) or {}
-				local mainGroup = groups[curBuild.mainSocketGroup]
 				if ge and type(ge.statSets) == "table" and #ge.statSets >= 1 and mainGroup then
-					local origPart = mainGroup.mainActiveSkillCalcs
 					for pIdx, sSet in ipairs(ge.statSets) do
 						mainGroup.mainActiveSkillCalcs = pIdx
 						local pEnv = curBuild.calcsTab.calcs.buildOutput(curBuild, "CALCULATOR")
@@ -1411,7 +1409,6 @@ return function(ctx)
 							hitChance = safeNum(pOut.HitChance, 100),
 						}
 					end
-					mainGroup.mainActiveSkillCalcs = origPart
 				end
 				local trigBy = ms and ms.triggeredBy and ms.triggeredBy.grantedEffect and ms.triggeredBy.grantedEffect.name or dkjson.null
 				activeSkillTelemetry = {
@@ -1483,6 +1480,10 @@ return function(ctx)
 					end
 				end
 			end)
+
+			if mainGroup then
+				mainGroup.mainActiveSkillCalcs = origPart
+			end
 
 			local hasHeadhunter = false
 			pcall(function()

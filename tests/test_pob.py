@@ -1070,13 +1070,15 @@ def test_rank_radius_jewels_controlled_metamorphosis_and_against_darkness(
     assert top.per_point_delta >= 0.0
 
     amazon = Path(__file__).resolve().parents[1] / "benchmarks/fixtures/amazon_ice_shot.xml"
-    baseline = build_service.load_build(amazon, slot="socket_oracle")
+    build_service.load_build(amazon, slot="socket_oracle")
+    # Allocate a connected socket before testing a jewel swap at zero path cost.
+    baseline = build_service.alloc_passive_nodes([31683], slot="socket_oracle")
     atd_report = build_service.rank_radius_jewels(
         "Against the Darkness", slot="socket_oracle", max_path_dist=0, top_n=5
     )
     assert atd_report.jewel_name == "Against the Darkness"
     assert all(
-        c.ring_index == 1 and c.ring_label == "Small Radius (1.0 -30%)"
+        c.ring_index == 1 and c.ring_label == "Small Radius"
         for c in atd_report.candidates
     )
     leader = atd_report.candidates[0]
@@ -1281,10 +1283,10 @@ def test_find_live_slot_upgrades_craft_topoff_beats_prefinished_corrupted(
 
 
 def test_average_hit_skill_uses_hit_rate_in_upgrade_ranking(build_service: BuildService) -> None:
-    slot = "grim-pillars"
+    slot = "lightning-warp"
     build_service.create_character("Druid", "Oracle", level=87, slot=slot)
     baseline = build_service.set_gem_links(
-        ["Grim Pillars 15/0"], slot=slot, include_in_full_dps=False
+        ["Lightning Warp 15/0"], slot=slot, include_in_full_dps=False
     )
     assert baseline.effective_dps == baseline.total_dps > baseline.combined_dps
     ring = "Rarity: RARE\nStorm Loop\nGold Ring\nImplicits: 0\n20% increased Cast Speed"

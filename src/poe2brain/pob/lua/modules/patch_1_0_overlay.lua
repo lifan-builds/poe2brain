@@ -352,6 +352,7 @@ return function(ctx)
 	-- already ships native 1.0 `.datc64` exports (decoupled from `TreeData/1_0/tree.lua`).
 	local hasNative10Data = (
 		ORIG_INEVITABLE_CRIT_PER_REROLL == -50
+		or ORIG_AILMENT_CONSTANTS.IgniteDurationBase == 5
 		or (ORIG_AILMENT_CONSTANTS.PoisonDurationBase == 4 and ORIG_AILMENT_CONSTANTS.BleedDurationBase == 8)
 		or hasGemNameInData("Shockburst Shards")
 		or hasGemNameInData("Surprise Attack")
@@ -363,25 +364,12 @@ return function(ctx)
 		return (b and b.spec and b.spec.treeVersion) or latestTreeVersion or "1_0"
 	end
 
-	local function isTreeAtLeast10(build)
-		local tv = tostring(getTreeVersion(build) or "0_5")
-		local maj = tonumber(tv:match("^(%d+)_")) or 0
-		return maj >= 1
+	local function getEffectivePatchOverlay()
+		return (hasNative10Data or ctx.patchOverlayRequested == "off") and "off" or "1.0"
 	end
 
-	local function isNative10Engine(_build)
-		return ctx.hasNative10Data == true
-	end
-
-	local function getEffectivePatchOverlay(build)
-		if isNative10Engine(build) then
-			return "off"
-		end
-		return ctx.patchOverlayRequested == "off" and "off" or "1.0"
-	end
-
-	local function isPatch10OverlayActive(build)
-		return getEffectivePatchOverlay(build) == "1.0"
+	local function isPatch10OverlayActive()
+		return getEffectivePatchOverlay() == "1.0"
 	end
 
 	-- Resolve a 1.0 renamed gem/support name to its 0.5.5 PoB2 gem name (or nil if not renamed).
@@ -558,6 +546,18 @@ return function(ctx)
 		end
 	end
 
+	-- The 1.0 data export still ships CalcPerform's three-charm cap.
+	local threeCharmCap = false
+	for line in io.lines("Modules/CalcPerform.lua") do
+		if line:match('m_min%([^;]*"CharmLimit"[^;]*,%s*3%s*%)') then
+			threeCharmCap = true
+		end
+	end
+
+	local function useSixCharmSlots()
+		return hasNative10Data or isPatch10OverlayActive()
+	end
+
 	-- Ensure Charm 4..6 slots exist on an ItemsTab instance (preserving orderedSlots order).
 	local function ensureOverlayCharmSlots(itemsTab)
 		if not itemsTab or type(itemsTab.slots) ~= "table" then
@@ -609,7 +609,7 @@ return function(ctx)
 		return added
 	end
 
-	-- Hook ItemsTab.New / CreateItemSet / Load so builds created or loaded from XML while 1.0 overlay is active natively expose Charm 4..6.
+	-- Hook ItemsTab.New / CreateItemSet / Load so builds created or loaded from XML expose Charm 4..6 with native or overlaid data.
 	do
 		local itemsTabCls = common.classes.ItemsTab
 		if type(itemsTabCls) == "table" then
@@ -617,7 +617,7 @@ return function(ctx)
 			if type(origItemsTabNew) == "function" then
 				function itemsTabCls:New(...)
 					local res = origItemsTabNew(self, ...)
-					if ctx.patchOverlayRequested ~= "off" and not isNative10Engine(self.build) then
+					if useSixCharmSlots() then
 						ensureOverlayCharmSlots(self)
 					end
 					return res
@@ -626,7 +626,7 @@ return function(ctx)
 			local origCreateItemSet = itemsTabCls.CreateItemSet
 			if type(origCreateItemSet) == "function" then
 				function itemsTabCls:CreateItemSet(...)
-					if ctx.patchOverlayRequested ~= "off" and not isNative10Engine(self.build) then
+					if useSixCharmSlots() then
 						ensureOverlayCharmSlots(self)
 					end
 					return origCreateItemSet(self, ...)
@@ -635,7 +635,7 @@ return function(ctx)
 			local origItemsTabLoad = itemsTabCls.Load
 			if type(origItemsTabLoad) == "function" then
 				function itemsTabCls:Load(...)
-					if ctx.patchOverlayRequested ~= "off" and not isNative10Engine(self.build) then
+					if useSixCharmSlots() then
 						ensureOverlayCharmSlots(self)
 					end
 					return origItemsTabLoad(self, ...)
@@ -3340,7 +3340,7 @@ return function(ctx)
 		if type(origInitEnv) == "function" then
 			function calcsMod.initEnv(build, mode, override, specEnv)
 				local active = isPatch10OverlayActive(build)
-				if active and build and build.itemsTab then
+				if useSixCharmSlots() and build and build.itemsTab then
 					ensureOverlayCharmSlots(build.itemsTab)
 				end
 				local prevAA = ctx._p10InitEnvArcaneArchery
@@ -3407,8 +3407,10 @@ return function(ctx)
 		if type(origDefence) == "function" then
 			function calcsMod.defence(env, actor)
 				local savedFocusArmour = nil
-				if actor == env.player and isPatch10OverlayActive(env and env.build) then
+				if actor == env.player and threeCharmCap and useSixCharmSlots() then
 					applyCharms10(env)
+				end
+				if actor == env.player and isPatch10OverlayActive(env and env.build) then
 					applyKeystones10(env)
 					applySorceryWardCap10(env)
 					applyBeidat10(env)
@@ -3915,7 +3917,7 @@ return function(ctx)
 				ctx._p10PendingImport = pending
 
 				local effectiveParams = params
-				if type(params) == "table" and type(params.xml) == "string" and params.xml ~= "" and not isNative10Engine(ctx.build) then
+				if type(params) == "table" and type(params.xml) == "string" and params.xml ~= "" and not hasNative10Data then
 					local doc = common.xml.ParseXML(params.xml)
 					if type(doc) == "table" and doc[1] and doc[1].elem == "PathOfBuilding2" then
 						local function lookupAscInTree(t, name)
@@ -4137,7 +4139,7 @@ return function(ctx)
 				ctx._p10PendingImport = pending
 
 				local effectiveParams = params
-				if type(params) == "table" and type(params.characterJson) == "string" and params.characterJson ~= "" and not isNative10Engine(ctx.build) then
+				if type(params) == "table" and type(params.characterJson) == "string" and params.characterJson ~= "" and not hasNative10Data then
 					local decoded = ctx.dkjson.decode(params.characterJson)
 					if type(decoded) == "table" then
 						local charData = type(decoded.character) == "table" and decoded.character or decoded
@@ -4265,7 +4267,7 @@ return function(ctx)
 				ctx._p10PendingImport = pending
 
 				local effectiveParams = params
-				if type(params) == "table" and not isNative10Engine(ctx.build) then
+				if type(params) == "table" and not hasNative10Data then
 					local doc = params.build
 					if type(doc) ~= "table" and type(params.json) == "string" then
 						doc = ctx.dkjson.decode(params.json)
@@ -4470,9 +4472,9 @@ return function(ctx)
 		local prevRequested = ctx.patchOverlayRequested
 		ctx.patchOverlayRequested = requested
 		local build = ctx.build
-		local effective = getEffectivePatchOverlay(build)
+		local effective = getEffectivePatchOverlay()
 		local changed = (prevRequested ~= requested)
-		if effective == "1.0" and build and build.itemsTab then
+		if useSixCharmSlots() and build and build.itemsTab then
 			ensureOverlayCharmSlots(build.itemsTab)
 		end
 		if changed or (opts and opts.forceRefresh) then
@@ -4493,9 +4495,8 @@ return function(ctx)
 			effective = effective,
 			changed = changed,
 			treeVersion = getTreeVersion(build),
-			hasNative10Data = ctx.hasNative10Data == true,
-			autoDisabledByTree = isNative10Engine(build) and (requested == "1.0"),
-			autoDisabledByNativeData = isNative10Engine(build) and (requested == "1.0"),
+			hasNative10Data = hasNative10Data,
+			autoDisabledByNativeData = hasNative10Data and requested == "1.0",
 		}
 	end
 
@@ -4517,24 +4518,19 @@ return function(ctx)
 			patchOverlay = info.effective,
 			changed = info.changed,
 			treeVersion = info.treeVersion,
-			autoDisabledByTree = info.autoDisabledByTree,
+			hasNative10Data = info.hasNative10Data,
+			autoDisabledByNativeData = info.autoDisabledByNativeData,
 			stats = ctx.extractStatsTable(),
 		}
 	end
 
 	ctx.REMOVED_SUPPORTS_1_0 = REMOVED_SUPPORTS_1_0
-	ctx.RENAMED_GEMS_1_0_TO_0_5 = RENAMED_GEMS_1_0_TO_0_5
-	ctx.RENAMED_SUPPORT_ONLY_1_0_TO_0_5 = RENAMED_SUPPORT_ONLY_1_0_TO_0_5
-	ctx.RENAMED_BASES_1_0_TO_0_5 = RENAMED_BASES_1_0_TO_0_5
-	ctx.RENAMED_RUNES_1_0_TO_0_5 = RENAMED_RUNES_1_0_TO_0_5
-	ctx.resolveRenamedGem10 = resolveRenamedGem10
 	ctx.parseOverlayMode = parseOverlayMode
-	ctx.isTreeAtLeast10 = isTreeAtLeast10
 	ctx.getEffectivePatchOverlay = getEffectivePatchOverlay
 	ctx.isPatch10OverlayActive = isPatch10OverlayActive
 	ctx.is10SocketBoundRune = is10SocketBoundRune
+	ctx.useSixCharmSlots = useSixCharmSlots
 	ctx.ensureOverlayCharmSlots = ensureOverlayCharmSlots
-	ctx.rebuildOverlayAffectedItems = rebuildOverlayAffectedItems
 	ctx.getOverlayNodesInRadius = getOverlayNodesInRadius
 	ctx.applyPatchOverlayMode = applyPatchOverlayMode
 end

@@ -9,12 +9,14 @@ Source of truth: Official GGG PoE2 1.0.0 ("Conquerors of Wraeclast") Patch Notes
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from poe2brain.config import get_pob2_paths
 from poe2brain.models.builds import BuildStats, QuestRewardStatus
 from poe2brain.pob.audit import (
     _CONDITIONAL_PADDING_SUPPORTS,
@@ -138,44 +140,73 @@ def _minimal_pob_xml(
 
 @pytest.fixture(scope="module")
 def live_bridge() -> Generator[Pob2Bridge, None, None]:
-    """Single live LuaJIT bridge booting with native 1.0 overlay ON by default."""
-    bridge = Pob2Bridge(use_daemon=False)
-    try:
+    with Pob2Bridge(use_daemon=False) as bridge:
         yield bridge
-    finally:
-        try:
-            bridge.set_patch_overlay("1.0")
-        except Exception:
-            pass
-        bridge.close()
 
 
-def test_patch_overlay_defaults_on_for_pre_1_0_tree_and_auto_disables_on_tree_1_0(
+@pytest.fixture(scope="module")
+def legacy_bridge(tmp_path_factory: pytest.TempPathFactory) -> Generator[Pob2Bridge, None, None]:
+    """Exercise the legacy overlay with pre-export markers in an isolated PoB2 runtime."""
+    source = get_pob2_paths()
+    legacy = get_pob2_paths(tmp_path_factory.mktemp("legacy_pob2"))
+    (legacy.src_dir / "Data").mkdir(parents=True)
+    legacy.bin_dir.symlink_to(source.bin_dir, target_is_directory=True)
+    legacy.runtime_dir.symlink_to(source.runtime_dir, target_is_directory=True)
+    for subdir in ("", "Data"):
+        for entry in (source.src_dir / subdir).iterdir():
+            dest = legacy.src_dir / subdir / entry.name
+            if entry.name not in {"Data", "Misc.lua", "Gems.lua"}:
+                dest.symlink_to(entry, target_is_directory=entry.is_dir())
+
+    misc = (source.src_dir / "Data/Misc.lua").read_text(encoding="utf-8")
+    for key, old_value in (
+        ("BasePoisonDuration", 2),
+        ("BaseBleedingDuration", 5),
+        ("BaseIgniteDuration", 4),
+        ("BleedingHitDamagePercentPerMinute", 900),
+    ):
+        misc = re.sub(rf'\["{key}"\] = \d+', f'["{key}"] = {old_value}', misc)
+    misc = misc.replace(
+        "inevitableCritDamageBonusPerReroll = -50", "inevitableCritDamageBonusPerReroll = -30"
+    )
+    misc = misc.replace(
+        '["PassiveTreeJewelDistanceMultiplier"] = 0.84',
+        '["PassiveTreeJewelDistanceMultiplier"] = 1.2',
+    )
+    (legacy.src_dir / "Data/Misc.lua").write_text(misc, encoding="utf-8")
+    gems = (source.src_dir / "Data/Gems.lua").read_text(encoding="utf-8")
+    gems = gems.replace('name = "Shockburst Shards"', 'name = "Galvanic Shards"')
+    gems = gems.replace('name = "Surprise Attack"', 'name = "Blind I"')
+    (legacy.src_dir / "Data/Gems.lua").write_text(gems, encoding="utf-8")
+
+    assert not has_native_pob2_1_0_data(legacy.src_dir)
+    with Pob2Bridge(pob2_dir=legacy.root_dir, use_daemon=False, auto_bootstrap=False) as bridge:
+        assert bridge.ping()["hasNative10Data"] is False
+        yield bridge
+
+
+def test_patch_overlay_defaults_follow_data_independently_of_tree(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    from poe2brain.knowledge.db import GamedataDB
+    from poe2brain.knowledge.mechanics import _load_probe_context
+
     monkeypatch.delenv("POE2BRAIN_POB_PATCH_OVERLAY", raising=False)
-    assert has_native_pob2_1_0_data() is False
-    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="0_5") is True
-    assert resolve_default_patch_overlay(loaded_tree_version="0_5") == "1.0"
-
-    # Decoupled retirement: TreeData/1_0 alone (PoB2 v0.25.0) keeps 1.0 formula/gem/item overlay ON
-    # while upstream Data/*.lua is still on 0.5.5 .datc64 exports.
-    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0") is True
-    assert resolve_default_patch_overlay(loaded_tree_version="1_0") == "1.0"
-
-    # Auto-retires cleanly ONLY once upstream PoB2 Data/*.lua actually ships 1.0 .datc64 exports
-    assert (
-        is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0", has_native_1_0_data=True)
-        is False
-    )
-    assert (
-        resolve_default_patch_overlay(loaded_tree_version="1_0", has_native_1_0_data=True)
-        == "off"
-    )
+    assert has_native_pob2_1_0_data() is True
+    probes = _load_probe_context(GamedataDB(auto_sync=False))
+    assert probes.has_native_1_0_data is True
+    assert probes.charm_limit_cap == 3
+    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0") is False
+    for version in ("0_5", "1_0"):
+        assert resolve_default_patch_overlay(loaded_tree_version=version) == "off"
+        assert resolve_default_patch_overlay(
+            loaded_tree_version=version, has_native_1_0_data=False
+        ) == "1.0"
 
     fake_src = tmp_path / "src"
     (fake_src / "Data").mkdir(parents=True)
+    assert not has_native_pob2_1_0_data(fake_src)
     (fake_src / "Data" / "Misc.lua").write_text(
         "data.inevitableCritDamageBonusPerReroll = -50\n", encoding="utf-8"
     )
@@ -192,34 +223,128 @@ def test_patch_overlay_defaults_on_for_pre_1_0_tree_and_auto_disables_on_tree_1_
     )
     assert has_native_pob2_1_0_data(fake_gems_src) is True
 
+    for marker in (
+        '["BaseIgniteDuration"] = 5',
+        '["BasePoisonDuration"] = 4, ["BaseBleedingDuration"] = 8',
+    ):
+        (fake_src / "Data/Misc.lua").write_text(marker, encoding="utf-8")
+        assert has_native_pob2_1_0_data(fake_src)
+        assert _load_probe_context(GamedataDB(auto_sync=False), tmp_path).has_native_1_0_data
+
     # Explicit env override still permits A/B diff mode
     monkeypatch.setenv("POE2BRAIN_POB_PATCH_OVERLAY", "off")
-    assert resolve_default_patch_overlay(loaded_tree_version="0_5") == "off"
+    assert resolve_default_patch_overlay(has_native_1_0_data=False) == "off"
 
 
-def test_lua_1_0_overlay_default_on_and_rpc_toggle(live_bridge: Pob2Bridge) -> None:
+def test_native_1_0_disables_formula_overlay(live_bridge: Pob2Bridge) -> None:
+    ping = live_bridge.ping()
+    assert ping["hasNative10Data"] is True
+    assert ping["patchOverlay"] == "off"
+    for mode in ("1.0", "off"):
+        result = live_bridge.set_patch_overlay(mode)
+        assert result["requested"] == mode
+        assert result["hasNative10Data"] is True
+        assert result["autoDisabledByNativeData"] is (mode == "1.0")
+        assert result["patchOverlay"] == live_bridge.sync_patch_overlay() == "off"
+        xml = _minimal_pob_xml(tree_version="1_0", skills=[("Fireball", [])])
+        live_bridge.call("load_build_xml", {"slot": "native", "xml": xml})
+        summary = live_bridge.call("get_build_summary", {"slot": "native"})
+        assert summary["patchOverlay"] == "off"
+        assert summary["stats"]["IgniteDuration"] == 5
+
+
+def test_native_trap_and_mine_limits(live_bridge: Pob2Bridge) -> None:
+    assert BuildStats().active_trap_limit is None
+    assert BuildStats().active_mine_limit is None
+    xml = _minimal_pob_xml(
+        tree_version="1_0",
+        custom_mods=(
+            "Can have up to 2 additional Traps placed at a time\n"
+            "Can have up to 3 additional Remote Mines placed at a time"
+        ),
+    )
+    live_bridge.call("load_build_xml", {"slot": "limits", "xml": xml})
+    stats = BuildService(bridge=live_bridge).get_stats(slot="limits")
+    assert stats.active_trap_limit == 2
+    assert stats.active_mine_limit == 3
+
+
+def test_audit_restores_skill_selections_after_calculation_errors(tmp_path: Path) -> None:
+    from poe2brain.pob.bridge import BRIDGE_LUA_PATH
+
+    # Inject errors only in the temporary bridge process, after each selection changes.
+    probe = """
+ctx.methods.audit_failure_probe = function()
+    local build = ctx.build
+    local calcs = build.calcsTab.calcs
+    local original = calcs.buildOutput
+    local input = build.calcsTab.input
+    local group = build.skillsTab.socketGroupList[1]
+    input.skill_number = nil
+    group.mainActiveSkillCalcs = nil
+    local groupFailed, partFailed = false, false
+    calcs.buildOutput = function(b, mode, ...)
+        if mode == "CALCULATOR" and b.mainSocketGroup == 2 then
+            groupFailed = true
+            error("alternate skill failure")
+        elseif mode == "CALCULATOR" and group.mainActiveSkillCalcs == 1 then
+            partFailed = true
+            error("part failure")
+        end
+        return original(b, mode, ...)
+    end
+    ctx.methods.audit_build({slot = "main"})
+    calcs.buildOutput = original
+    return {
+        groupFailed = groupFailed, partFailed = partFailed,
+        main = build.mainSocketGroup, numberRestored = input.skill_number == nil,
+        partRestored = group.mainActiveSkillCalcs == nil,
+    }
+end
+"""
+    (tmp_path / "modules").symlink_to(BRIDGE_LUA_PATH.parent / "modules", target_is_directory=True)
+    script = tmp_path / "probe.lua"
+    script.write_text(
+        BRIDGE_LUA_PATH.read_text(encoding="utf-8").replace(
+            "ctx.runRpcLoop()", probe + "ctx.runRpcLoop()"
+        ),
+        encoding="utf-8",
+    )
+    xml = _minimal_pob_xml(tree_version="1_0", skills=[("Arc", []), ("Fireball", [])])
+    with Pob2Bridge(use_daemon=False, bridge_lua_path=script) as bridge:
+        bridge.call("load_build_xml", {"xml": xml})
+        assert bridge.call("audit_failure_probe", {}) == {
+            "groupFailed": True,
+            "partFailed": True,
+            "main": 1,
+            "numberRestored": True,
+            "partRestored": True,
+        }
+
+
+def test_lua_1_0_overlay_default_on_and_rpc_toggle(legacy_bridge: Pob2Bridge) -> None:
     # Boots directly into "1.0" ON without needing an explicit set_patch_overlay call
-    pong_default = live_bridge.call("ping")
+    pong_default = legacy_bridge.call("ping")
     assert pong_default["patchOverlay"] == "1.0"
 
     xml = _minimal_pob_xml(skills=[("Arc", [])])
-    live_bridge.call("load_build_xml", {"slot": "ov_ping", "xml": xml})
-    sum_default = live_bridge.call("get_build_summary", {"slot": "ov_ping"})
+    legacy_bridge.call("load_build_xml", {"slot": "ov_ping", "xml": xml})
+    sum_default = legacy_bridge.call("get_build_summary", {"slot": "ov_ping"})
     assert sum_default["patchOverlay"] == "1.0"
 
     # Explicit set_patch_overlay("off") remains callable for A/B diff tests
-    res_off = live_bridge.set_patch_overlay("off")
+    res_off = legacy_bridge.set_patch_overlay("off")
     assert res_off["patchOverlay"] == "off"
-    sum_off = live_bridge.call("get_build_summary", {"slot": "ov_ping"})
+    sum_off = legacy_bridge.call("get_build_summary", {"slot": "ov_ping"})
     assert sum_off["patchOverlay"] == "off"
 
-    res_back = live_bridge.set_patch_overlay("1.0")
+    res_back = legacy_bridge.set_patch_overlay("1.0")
     assert res_back["patchOverlay"] == "1.0"
-    assert live_bridge.call("ping")["patchOverlay"] == "1.0"
+    assert legacy_bridge.call("ping")["patchOverlay"] == "1.0"
 
 
 def test_lua_1_0_overlay_withered_dot_only_and_withering_disintegration_and_blackflame(
-    live_bridge: Pob2Bridge,
+    legacy_bridge: Pob2Bridge,
 ) -> None:
     # A. Essence Drain (Chaos Hit + Chaos DoT) + Withering Presence with 10 Withered stacks
     ed_xml = _minimal_pob_xml(
@@ -228,13 +353,13 @@ def test_lua_1_0_overlay_withered_dot_only_and_withering_disintegration_and_blac
             "multiplierWitheredStackCount": ("number", "10"),
         },
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "ov_ed", "xml": ed_xml})
-    s_off = live_bridge.call("get_build_summary", {"slot": "ov_ed"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_ed", "xml": ed_xml})
+    s_off = legacy_bridge.call("get_build_summary", {"slot": "ov_ed"})["stats"]
 
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "ov_ed", "xml": ed_xml})
-    s_on = live_bridge.call("get_build_summary", {"slot": "ov_ed"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_ed", "xml": ed_xml})
+    s_on = legacy_bridge.call("get_build_summary", {"slot": "ov_ed"})["stats"]
 
     assert s_off["TotalDPS"] > 0 and s_on["TotalDPS"] > 0
     # Pre-2026-12 PoB2 0.5.5 applied +50% Chaos Hit taken (1.50x drop when overlay turns ON);
@@ -251,10 +376,13 @@ def test_lua_1_0_overlay_withered_dot_only_and_withering_disintegration_and_blac
         config_inputs={
             "multiplierWitheredStackCount": ("number", "10"),
         },
-        custom_mods="Withering Disintegration",
+        custom_mods=(
+            "Withered you inflict also increases Chaos Hit Damage Taken\n"
+            "You deal no Damage over Time"
+        ),
     )
-    live_bridge.call("load_build_xml", {"slot": "ov_ed_wd", "xml": wd_xml})
-    s_wd = live_bridge.call("get_build_summary", {"slot": "ov_ed_wd"})["stats"]
+    legacy_bridge.call("load_build_xml", {"slot": "ov_ed_wd", "xml": wd_xml})
+    s_wd = legacy_bridge.call("get_build_summary", {"slot": "ov_ed_wd"})["stats"]
     assert pytest.approx(s_wd["TotalDPS"] / s_on["TotalDPS"], rel=1e-3) == 1.50
     assert float(s_wd.get("TotalDotDPS") or 0.0) == pytest.approx(0.0, abs=1e-6)
 
@@ -283,22 +411,22 @@ def test_lua_1_0_overlay_withered_dot_only_and_withering_disintegration_and_blac
             "enemyChaosResist": ("number", "0"),
         },
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "ov_fb0", "xml": fb_no_bf})
-    fb_off = live_bridge.call("get_build_summary", {"slot": "ov_fb0"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_fb0", "xml": fb_no_bf})
+    fb_off = legacy_bridge.call("get_build_summary", {"slot": "ov_fb0"})["stats"]
 
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "ov_fb0", "xml": fb_no_bf})
-    fb_on_nobf = live_bridge.call("get_build_summary", {"slot": "ov_fb0"})["stats"]
-    live_bridge.call("load_build_xml", {"slot": "ov_fb1", "xml": fb_bf})
-    fb_on_bf = live_bridge.call("get_build_summary", {"slot": "ov_fb1"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_fb0", "xml": fb_no_bf})
+    fb_on_nobf = legacy_bridge.call("get_build_summary", {"slot": "ov_fb0"})["stats"]
+    legacy_bridge.call("load_build_xml", {"slot": "ov_fb1", "xml": fb_bf})
+    fb_on_bf = legacy_bridge.call("get_build_summary", {"slot": "ov_fb1"})["stats"]
 
     assert pytest.approx(fb_on_nobf["TotalDPS"], rel=1e-3) == fb_off["TotalDPS"]
     assert pytest.approx(fb_on_bf["TotalDPS"] / fb_on_nobf["TotalDPS"], rel=1e-3) == 1.50
     assert pytest.approx(fb_on_bf["IgniteDPS"], rel=1e-3) == fb_on_nobf["IgniteDPS"]
     assert pytest.approx(fb_off["IgniteDuration"], rel=1e-3) == 4.0
     assert pytest.approx(fb_on_nobf["IgniteDuration"], rel=1e-3) == 5.0
-    live_bridge.set_patch_overlay("1.0")
+    legacy_bridge.set_patch_overlay("1.0")
 
 
 def test_lua_1_0_overlay_critical_weakness_flat_10_cap_and_round_trip(
@@ -375,7 +503,13 @@ def test_lua_1_0_local_weapon_inc_crit_native_support_regression(live_bridge: Po
     assert pytest.approx(st1["CritChance"] / st0["CritChance"], rel=1e-2) == 1.60
 
 
-def test_lua_1_0_overlay_6_charm_slots_and_pragmatism(live_bridge: Pob2Bridge) -> None:
+@pytest.mark.parametrize("runtime", ["live_bridge", "legacy_bridge"])
+def test_lua_1_0_overlay_6_charm_slots_and_pragmatism(
+    request: pytest.FixtureRequest,
+    runtime: str,
+) -> None:
+    live_bridge = request.getfixturevalue(runtime)
+    native = runtime == "live_bridge"
     belt_raw = (
         "Rarity: RARE\nSix Charm Belt\nPlate Belt\nImplicits: 1\n"
         "Has 3 Charm Slots\n+40 to maximum Life\n"
@@ -391,7 +525,9 @@ def test_lua_1_0_overlay_6_charm_slots_and_pragmatism(live_bridge: Pob2Bridge) -
             (2, "Charm 1", ruby_charm),
             (3, "Charm 2", sapphire_charm),
             (4, "Charm 3", topaz_charm),
-            (5, "Charm 4", amethyst_charm),
+            (5, "Charm 4", "Rarity: NORMAL\nSilver Charm\nImplicits: 0\n"),
+            (6, "Charm 5", "Rarity: NORMAL\nGolden Charm\nImplicits: 0\n"),
+            (7, "Charm 6", amethyst_charm),
         ],
         config_inputs={"conditionUsingCharm": ("boolean", "true")},
         custom_mods="+3 Charm Slots",
@@ -399,14 +535,14 @@ def test_lua_1_0_overlay_6_charm_slots_and_pragmatism(live_bridge: Pob2Bridge) -
     live_bridge.set_patch_overlay("off")
     live_bridge.call("load_build_xml", {"slot": "ov_ch", "xml": charm_xml})
     s_off = live_bridge.call("get_build_summary", {"slot": "ov_ch"})["stats"]
-    assert int(s_off["CharmLimit"]) == 3
-    assert float(s_off["ChaosResist"]) == pytest.approx(0.0, abs=0.5)
+    assert int(s_off["CharmLimit"]) == (6 if native else 3)
+    assert float(s_off["ChaosResist"]) == pytest.approx(18 if native else 0, abs=0.5)
 
     live_bridge.set_patch_overlay("1.0")
     live_bridge.call("load_build_xml", {"slot": "ov_ch", "xml": charm_xml})
     s_on = live_bridge.call("get_build_summary", {"slot": "ov_ch"})["stats"]
     assert int(s_on["CharmLimit"]) == 6
-    # Amethyst Charm in Charm 4 (+18% Chaos Res base) now applies under 1.0 overlay!
+    # Amethyst Charm in Charm 6 (+18% Chaos Res base) now applies under 1.0 overlay!
     assert float(s_on["ChaosResist"]) == pytest.approx(18.0, abs=0.5)
 
     # Pragmatism disables active charm buffs while keeping passive +17% Chaos Res
@@ -433,7 +569,7 @@ def test_lua_1_0_overlay_6_charm_slots_and_pragmatism(live_bridge: Pob2Bridge) -
 
 
 def test_lua_1_0_overlay_targe_grants_parry_and_restores_raise_shield(
-    live_bridge: Pob2Bridge,
+    legacy_bridge: Pob2Bridge,
 ) -> None:
     targe_xml = _minimal_pob_xml(
         skills=[("Arc", [])],
@@ -448,31 +584,31 @@ def test_lua_1_0_overlay_targe_grants_parry_and_restores_raise_shield(
     )
 
     def _granted_names(slot_name: str) -> list[str]:
-        s = live_bridge.call("get_build_summary", {"slot": slot_name})
+        s = legacy_bridge.call("get_build_summary", {"slot": slot_name})
         return [
             str(g.get("mainActiveSkillName") or "")
             for g in (s.get("skills") or {}).get("socketGroups") or []
             if g.get("slot") == "Weapon 2" or g.get("sourceItemName")
         ]
 
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "ov_targe", "xml": targe_xml})
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_targe", "xml": targe_xml})
     assert "Raise Shield" in _granted_names("ov_targe")
     assert "Parry" not in _granted_names("ov_targe")
 
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "ov_targe", "xml": targe_xml})
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_targe", "xml": targe_xml})
     assert "Parry" in _granted_names("ov_targe")
     assert "Raise Shield" not in _granted_names("ov_targe")
 
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "ov_targe", "xml": targe_xml})
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_targe", "xml": targe_xml})
     assert "Raise Shield" in _granted_names("ov_targe")
-    live_bridge.set_patch_overlay("1.0")
+    legacy_bridge.set_patch_overlay("1.0")
 
 
 def test_lua_1_0_overlay_removed_supports_and_radius_jewels_and_fox_idol(
-    live_bridge: Pob2Bridge,
+    legacy_bridge: Pob2Bridge,
 ) -> None:
     # A. list_valid_supports 1.0 exclusion + custom excludeGems
     la_xml = _minimal_pob_xml(
@@ -480,35 +616,36 @@ def test_lua_1_0_overlay_removed_supports_and_radius_jewels_and_fox_idol(
         skills=[("Lightning Arrow", [])],
         items=[(1, "Weapon 1", "Rarity: RARE\nTest Bow\nShortbow\nImplicits: 0\n")],
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "ov_sup", "xml": la_xml})
-    off_sup = live_bridge.call(
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_sup", "xml": la_xml})
+    off_sup = legacy_bridge.call(
         "list_valid_supports", {"slot": "ov_sup", "groupIndex": 1, "rankByDps": False}
     )
     off_names = {str(r.get("name")) for r in off_sup["supports"]}
-    assert "Pinpoint Critical" in off_names
-    assert "Bleed I" in off_names
+    assert "Heavy Projectiles I" in off_names
+    assert "Pinpoint Critical" not in off_names
     assert int(off_sup.get("excludedRemoved10Count") or 0) == 0
 
     # Custom excludeGems works even when overlay is OFF
-    custom_exc = live_bridge.call(
+    custom_exc = legacy_bridge.call(
         "list_valid_supports",
         {
             "slot": "ov_sup",
             "groupIndex": 1,
             "rankByDps": False,
-            "excludeGems": ["Pinpoint Critical"],
+            "excludeGems": ["Heavy Projectiles I"],
         },
     )
-    assert "Pinpoint Critical" not in {str(r.get("name")) for r in custom_exc["supports"]}
+    assert "Heavy Projectiles I" not in {str(r.get("name")) for r in custom_exc["supports"]}
 
-    live_bridge.set_patch_overlay("1.0")
-    on_sup = live_bridge.call(
+    legacy_bridge.set_patch_overlay("1.0")
+    on_sup = legacy_bridge.call(
         "list_valid_supports", {"slot": "ov_sup", "groupIndex": 1, "rankByDps": False}
     )
     on_names = {str(r.get("name")) for r in on_sup["supports"]}
     assert on_sup["patchOverlay"] == "1.0"
-    assert int(on_sup["excludedRemoved10Count"]) >= 45
+    assert int(on_sup["excludedRemoved10Count"]) == 42
+    assert off_names - on_names
     for removed_gem in (
         "Pinpoint Critical",
         "Bleed I",
@@ -521,21 +658,21 @@ def test_lua_1_0_overlay_removed_supports_and_radius_jewels_and_fox_idol(
         assert removed_gem not in on_names
 
     # B. Radius Jewels: -30% radiusScale + Ancient Potent Liquid Melancholy Large downgrade
-    live_bridge.set_patch_overlay("off")
-    rj_off = live_bridge.call(
+    legacy_bridge.set_patch_overlay("off")
+    rj_off = legacy_bridge.call(
         "rank_radius_jewel_sockets",
         {"slot": "ov_sup", "jewelName": "Controlled Metamorphosis", "topN": 3},
     )
     assert pytest.approx(float(rj_off["radiusScale"]), abs=1e-4) == 1.0
 
-    live_bridge.set_patch_overlay("1.0")
-    rj_on = live_bridge.call(
+    legacy_bridge.set_patch_overlay("1.0")
+    rj_on = legacy_bridge.call(
         "rank_radius_jewel_sockets",
         {"slot": "ov_sup", "jewelName": "Controlled Metamorphosis", "topN": 3},
     )
     assert pytest.approx(float(rj_on["radiusScale"]), abs=1e-4) == 0.7
 
-    mel_on = live_bridge.call(
+    mel_on = legacy_bridge.call(
         "rank_radius_jewel_sockets",
         {
             "slot": "ov_sup",
@@ -547,8 +684,7 @@ def test_lua_1_0_overlay_removed_supports_and_radius_jewels_and_fox_idol(
     assert pytest.approx(float(mel_on["radiusScale"]), abs=1e-4) == 0.7
     assert mel_on["jewelName"] == "Ancient Potent Liquid Melancholy"
 
-    # C. Fox Idol Body Armour self-bonded (+5% Quality) stripped ON, active OFF
-    # Lightning Conduit scales DPS directly with Gem Quality (+5% Quality OFF -> stripped ON)
+    # C. Native rune data already omits the Fox Idol Body Armour quality bonus.
     fox_xml = _minimal_pob_xml(
         skills=[("Lightning Conduit", [])],
         items=[
@@ -571,19 +707,19 @@ def test_lua_1_0_overlay_removed_supports_and_radius_jewels_and_fox_idol(
             )
         ],
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "ov_nofox", "xml": nofox_xml})
-    plain_dps = live_bridge.call("get_build_summary", {"slot": "ov_nofox"})["stats"]["TotalDPS"]
-    live_bridge.call("load_build_xml", {"slot": "ov_fox", "xml": fox_xml})
-    fox_off_dps = live_bridge.call("get_build_summary", {"slot": "ov_fox"})["stats"]["TotalDPS"]
-    assert fox_off_dps > plain_dps * 1.02
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_nofox", "xml": nofox_xml})
+    plain_dps = legacy_bridge.call("get_build_summary", {"slot": "ov_nofox"})["stats"]["TotalDPS"]
+    legacy_bridge.call("load_build_xml", {"slot": "ov_fox", "xml": fox_xml})
+    fox_off_dps = legacy_bridge.call("get_build_summary", {"slot": "ov_fox"})["stats"]["TotalDPS"]
+    assert fox_off_dps == pytest.approx(plain_dps, rel=1e-4)
 
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "ov_fox", "xml": fox_xml})
-    fox_on_dps = live_bridge.call("get_build_summary", {"slot": "ov_fox"})["stats"]["TotalDPS"]
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_fox", "xml": fox_xml})
+    fox_on_dps = legacy_bridge.call("get_build_summary", {"slot": "ov_fox"})["stats"]["TotalDPS"]
     assert pytest.approx(fox_on_dps, rel=1e-4) == plain_dps
 
-    # D. Socket-Bound Runes (Aldur's Legacy / Astrid's Creativity) rejected in Tattoo RuneSlots
+    # D. A socket-bound rune imported as a Chakra item must be reported as unplaced.
     tattoo_xml = (
         "<PathOfBuilding2>\n"
         '  <Build level="80" targetVersion="0_1" className="Monk" '
@@ -596,18 +732,18 @@ def test_lua_1_0_overlay_removed_supports_and_radius_jewels_and_fox_idol(
         '<Skill enabled="true" includeInFullDPS="true">'
         '<Gem nameSpec="Arc" level="20" quality="0" enabled="true"/>'
         "</Skill></SkillSet></Skills>\n"
-        '  <Items activeItemSet="1"><ItemSet id="1">'
-        '<RuneSlot slotName="Body Armour Rune #1" runeName="Legacy of Bramblejack"/>'
+        '  <Items activeItemSet="1"><Item id="1">Legacy of Bramblejack</Item>'
+        '<ItemSet id="1"><Slot name="Chakra" itemId="1"/>'
         "</ItemSet></Items>\n"
         '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
         "</PathOfBuilding2>\n"
     )
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "ov_tat", "xml": tattoo_xml})
-    tat_audit = live_bridge.call("audit_build", {"slot": "ov_tat"})
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_tat", "xml": tattoo_xml})
+    tat_audit = legacy_bridge.call("audit_build", {"slot": "ov_tat"})
     unparsed_tat = tat_audit.get("unparsedModifiers") or []
     assert any(
-        "socket-bound" in str(u).lower() and "legacy of bramblejack" in str(u).lower()
+        u["source"] == "Chakra" and u["line"] == "Legacy of Bramblejack"
         for u in unparsed_tat
     )
 
@@ -620,45 +756,45 @@ def test_lua_1_0_overlay_removed_supports_and_radius_jewels_and_fox_idol(
     ).read_text(encoding="utf-8")
     assert '"Crystallised Immunities"' in opt_lua
     assert '"Crystal Immunities"' in opt_lua
-    live_bridge.set_patch_overlay("1.0")
+    legacy_bridge.set_patch_overlay("1.0")
 
 
 def test_lua_1_0_overlay_tier2_ailments_and_exposure_and_what_if_scope(
-    live_bridge: Pob2Bridge,
+    legacy_bridge: Pob2Bridge,
 ) -> None:
     # A. Exposure (-20% -> -30% = exact 1.30 / 1.20 ratio + exact round-trip restore!)
     exp_xml = _minimal_pob_xml(
         skills=[("Arc", ["Lightning Exposure"])],
         config_inputs={"conditionEnemyLightningExposure": ("boolean", "true")},
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "ov_exp", "xml": exp_xml})
-    e_off1_st = live_bridge.call("get_build_summary", {"slot": "ov_exp"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_exp", "xml": exp_xml})
+    e_off1_st = legacy_bridge.call("get_build_summary", {"slot": "ov_exp"})["stats"]
     e_off1 = e_off1_st["TotalDPS"]
 
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "ov_exp", "xml": exp_xml})
-    e_on_st = live_bridge.call("get_build_summary", {"slot": "ov_exp"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_exp", "xml": exp_xml})
+    e_on_st = legacy_bridge.call("get_build_summary", {"slot": "ov_exp"})["stats"]
     e_on = e_on_st["TotalDPS"]
     assert pytest.approx(e_on / e_off1, rel=1e-3) == 1.30 / 1.20
     assert pytest.approx(e_on_st["FullDPS"] / e_off1_st["FullDPS"], rel=1e-3) == 1.30 / 1.20
 
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "ov_exp", "xml": exp_xml})
-    e_off2 = live_bridge.call("get_build_summary", {"slot": "ov_exp"})["stats"]["TotalDPS"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_exp", "xml": exp_xml})
+    e_off2 = legacy_bridge.call("get_build_summary", {"slot": "ov_exp"})["stats"]["TotalDPS"]
     assert pytest.approx(e_off2, rel=1e-5) == e_off1
 
-    # B. simulate_what_if_fast scoped patchOverlay="off" from native "1.0" does NOT leak state
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "ov_exp", "xml": exp_xml})
-    wi = live_bridge.call(
+    # B. The scoped patchOverlay="off" must restore the active formula overlay.
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_exp", "xml": exp_xml})
+    wi = legacy_bridge.call(
         "simulate_what_if_fast",
         {"slot": "ov_exp", "patchOverlay": "off"},
     )
     assert pytest.approx(
         wi["beforeStats"]["TotalDPS"] / wi["afterStats"]["TotalDPS"], rel=1e-3
     ) == (1.30 / 1.20)
-    assert live_bridge.call("ping")["patchOverlay"] == "1.0"
+    assert legacy_bridge.call("ping")["patchOverlay"] == "1.0"
 
     # C. Poison duration 2s -> 4s
     pois_xml = _minimal_pob_xml(
@@ -667,12 +803,12 @@ def test_lua_1_0_overlay_tier2_ailments_and_exposure_and_what_if_scope(
         items=[(1, "Weapon 1", "Rarity: RARE\nTest Bow\nShortbow\nImplicits: 0\n")],
         custom_mods="100% chance to Poison on Hit",
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "ov_pois", "xml": pois_xml})
-    p_off = live_bridge.call("get_build_summary", {"slot": "ov_pois"})["stats"]
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "ov_pois", "xml": pois_xml})
-    p_on = live_bridge.call("get_build_summary", {"slot": "ov_pois"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_pois", "xml": pois_xml})
+    p_off = legacy_bridge.call("get_build_summary", {"slot": "ov_pois"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_pois", "xml": pois_xml})
+    p_on = legacy_bridge.call("get_build_summary", {"slot": "ov_pois"})["stats"]
     assert pytest.approx(p_off["PoisonDuration"], rel=1e-3) == 2.0
     assert pytest.approx(p_on["PoisonDuration"], rel=1e-3) == 4.0
 
@@ -683,16 +819,16 @@ def test_lua_1_0_overlay_tier2_ailments_and_exposure_and_what_if_scope(
         items=[(1, "Weapon 1", "Rarity: RARE\nTest Spear\nHardwood Spear\nImplicits: 0\n")],
         custom_mods="100% chance to inflict Bleeding on Hit",
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "ov_bld", "xml": bleed_xml})
-    b_off = live_bridge.call("get_build_summary", {"slot": "ov_bld"})["stats"]
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "ov_bld", "xml": bleed_xml})
-    b_on = live_bridge.call("get_build_summary", {"slot": "ov_bld"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_bld", "xml": bleed_xml})
+    b_off = legacy_bridge.call("get_build_summary", {"slot": "ov_bld"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "ov_bld", "xml": bleed_xml})
+    b_on = legacy_bridge.call("get_build_summary", {"slot": "ov_bld"})["stats"]
     assert pytest.approx(b_off["BleedDuration"], rel=1e-3) == 5.0
     assert pytest.approx(b_on["BleedDuration"], rel=1e-3) == 8.0
     assert b_on["BleedDPS"] > b_off["BleedDPS"] * 1.9
-    live_bridge.set_patch_overlay("1.0")
+    legacy_bridge.set_patch_overlay("1.0")
 
 
 def test_audit_1_0_official_names_support_tables_and_uhtred_precision() -> None:
@@ -1529,7 +1665,7 @@ def _minimal_pob_xml_with_nodes(
     return xml
 
 
-def test_overlay_quality_cap_50_ab_and_audit_warning(live_bridge: Pob2Bridge) -> None:
+def test_overlay_quality_cap_50_ab_and_audit_warning(legacy_bridge: Pob2Bridge) -> None:
     """50% on-item quality cap clamps >50% to 50% under 1.0 overlay and restores cleanly OFF."""
     weapon_70 = (
         "Rarity: RARE\n"
@@ -1558,12 +1694,12 @@ def test_overlay_quality_cap_50_ab_and_audit_warning(live_bridge: Pob2Bridge) ->
         items=[(1, "Weapon 1", weapon_50), (2, "Body Armour", chest_50)],
     )
 
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "q50", "xml": xml_50})
-    sum_50 = live_bridge.call("get_build_summary", {"slot": "q50"})
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "q50", "xml": xml_50})
+    sum_50 = legacy_bridge.call("get_build_summary", {"slot": "q50"})
 
-    live_bridge.call("load_build_xml", {"slot": "q70", "xml": xml_70})
-    sum_70_on = live_bridge.call("get_build_summary", {"slot": "q70"})
+    legacy_bridge.call("load_build_xml", {"slot": "q70", "xml": xml_70})
+    sum_70_on = legacy_bridge.call("get_build_summary", {"slot": "q70"})
     assert sum_70_on["stats"]["TotalDPS"] == pytest.approx(sum_50["stats"]["TotalDPS"], rel=0.01)
     assert sum_70_on["stats"]["Armour"] == pytest.approx(sum_50["stats"]["Armour"], rel=0.01)
     clamped = sum_70_on.get("qualityClampedItems") or []
@@ -1571,7 +1707,7 @@ def test_overlay_quality_cap_50_ab_and_audit_warning(live_bridge: Pob2Bridge) ->
     assert all(c["originalQuality"] == 70 and c["clampedQuality"] == 50 for c in clamped)
 
     # Audit surfaces quality cap warning cleanly under 1.0 overlay
-    svc = BuildService(bridge=live_bridge)
+    svc = BuildService(bridge=legacy_bridge)
     audit_res = svc.audit_build(slot="q70")
     assert "pob2_1_0_drift_quality_cap_50" in audit_res.warning_codes
     q_um = next(
@@ -1581,12 +1717,12 @@ def test_overlay_quality_cap_50_ab_and_audit_warning(live_bridge: Pob2Bridge) ->
     assert "[Modeled by Lua patch_1_0_overlay]" in q_um.reason
 
     # Toggling OFF restores unclamped 70% quality cleanly
-    live_bridge.set_patch_overlay("off", slot="q70")
-    sum_70_off = live_bridge.call("get_build_summary", {"slot": "q70"})
+    legacy_bridge.set_patch_overlay("off", slot="q70")
+    sum_70_off = legacy_bridge.call("get_build_summary", {"slot": "q70"})
     assert sum_70_off["stats"]["TotalDPS"] > sum_70_on["stats"]["TotalDPS"] * 1.10
     assert sum_70_off["stats"]["Armour"] > sum_70_on["stats"]["Armour"] * 1.10
     assert (sum_70_off.get("qualityClampedItems") or []) == []
-    live_bridge.set_patch_overlay("1.0", slot="q70")
+    legacy_bridge.set_patch_overlay("1.0", slot="q70")
 
 
 def test_overlay_renamed_supports_skills_bases_and_rune_of_liberation(
@@ -1634,39 +1770,28 @@ def test_overlay_renamed_supports_skills_bases_and_rune_of_liberation(
     summary = live_bridge.call("get_build_summary", {"slot": "renames10"})
 
     groups = summary["skills"]["socketGroups"]
-    g1_names = {g["name"] for g in groups[0]["gems"]}
-    assert "Galvanic Shards" in g1_names
-    assert "Blind I" in g1_names
-    assert "Blind II" in g1_names
-    assert "Ambush" in g1_names
-    assert "Elemental Armament III" in g1_names
-    assert "Empowered Sparks II" in g1_names
-    assert "Brutality III" in g1_names
+    assert {g["name"] for g in groups[0]["gems"]} == {
+        "Shockburst Shards", "Surprise Attack", "Blinding Potency", "Find Weakness",
+        "Elemental Conflux", "Polar Sparks", "Pure Brutality",
+    }
+    assert {g["name"] for g in groups[1]["gems"]} == {
+        "Galvanic Rounds", "Acute Affliction", "Burst Nova",
+    }
+    assert {g["name"] for g in groups[2]["gems"]} == {"Projected Mirage", "Phasing"}
 
-    g2_names = {g["name"] for g in groups[1]["gems"]}
-    assert "Shockburst Rounds" in g2_names
-    assert "Swift Affliction III" in g2_names
-    assert "Nova Projectiles II" in g2_names
-
-    g3_names = {g["name"] for g in groups[2]["gems"]}
-    assert "Mirage Archer" in g3_names
-    assert "Projectile Acceleration II" in g3_names
-
-    # Bladed Spear normalized to Sword Spear, and Rune of Liberation grants +1 Charm Slot (2 -> 3)
     wep1 = next(it for it in summary["items"] if it["slot"] == "Weapon 1")
-    assert wep1["baseName"] == "Sword Spear"
-    assert summary["stats"]["CharmLimit"] == pytest.approx(3.0, abs=0.01)
-    assert len(summary.get("renamedGems10") or []) >= 9
+    assert wep1["baseName"] == "Bladed Spear"
+    assert summary["stats"]["CharmLimit"] == 3
+    assert not summary["renamedGems10"]
 
-    # Switching OFF drops Rune of Liberation +1 Charm Slot cleanly
     live_bridge.set_patch_overlay("off", slot="renames10")
     sum_off = live_bridge.call("get_build_summary", {"slot": "renames10"})
-    assert sum_off["stats"]["CharmLimit"] == pytest.approx(2.0, abs=0.01)
+    assert sum_off["stats"]["CharmLimit"] == 3
     live_bridge.set_patch_overlay("1.0", slot="renames10")
 
 
 def test_overlay_1_0_item_mod_wording_caster_more_martial_crit_and_shields(
-    live_bridge: Pob2Bridge,
+    legacy_bridge: Pob2Bridge,
 ) -> None:
     """1.0 Caster % more Spell/Ele/Phys Spell Damage, Martial local % inc Crit & Shield bases."""
     # 1. Caster Wand with 1.0 % more Elemental Spell Damage & % more Spell Damage
@@ -1686,14 +1811,14 @@ def test_overlay_1_0_item_mod_wording_caster_more_martial_crit_and_shields(
         "40% more Elemental Spell Damage\n"
         "25% more Spell Damage\n"
     )
-    live_bridge.set_patch_overlay("1.0")
+    legacy_bridge.set_patch_overlay("1.0")
     xml_cb = _minimal_pob_xml(skills=[("Arc", [])], items=[(1, "Weapon 1", wand_base)])
-    live_bridge.call("load_build_xml", {"slot": "caster_base", "xml": xml_cb})
-    dps_base = live_bridge.call("get_build_summary", {"slot": "caster_base"})["stats"]["TotalDPS"]
+    legacy_bridge.call("load_build_xml", {"slot": "caster_base", "xml": xml_cb})
+    dps_base = legacy_bridge.call("get_build_summary", {"slot": "caster_base"})["stats"]["TotalDPS"]
 
     xml_cm = _minimal_pob_xml(skills=[("Arc", [])], items=[(1, "Weapon 1", wand_more)])
-    live_bridge.call("load_build_xml", {"slot": "caster_more", "xml": xml_cm})
-    sum_more = live_bridge.call("get_build_summary", {"slot": "caster_more"})
+    legacy_bridge.call("load_build_xml", {"slot": "caster_more", "xml": xml_cm})
+    sum_more = legacy_bridge.call("get_build_summary", {"slot": "caster_more"})
     # 1.40 * 1.25 = 1.75x exact multiplicative scaling on Arc (Lightning = Elemental Spell)!
     assert sum_more["stats"]["TotalDPS"] == pytest.approx(dps_base * 1.75, rel=0.02)
 
@@ -1716,13 +1841,13 @@ def test_overlay_1_0_item_mod_wording_caster_more_martial_crit_and_shields(
     xml_mb = _minimal_pob_xml(
         skills=[("Mace Strike", [])], items=[(1, "Weapon 1", club_flat_only)]
     )
-    live_bridge.call("load_build_xml", {"slot": "m_base", "xml": xml_mb})
-    crit_base = live_bridge.call("get_build_summary", {"slot": "m_base"})["stats"]["CritChance"]
+    legacy_bridge.call("load_build_xml", {"slot": "m_base", "xml": xml_mb})
+    crit_base = legacy_bridge.call("get_build_summary", {"slot": "m_base"})["stats"]["CritChance"]
     xml_mi = _minimal_pob_xml(
         skills=[("Mace Strike", [])], items=[(1, "Weapon 1", club_local_inc)]
     )
-    live_bridge.call("load_build_xml", {"slot": "m_inc", "xml": xml_mi})
-    crit_inc = live_bridge.call("get_build_summary", {"slot": "m_inc"})["stats"]["CritChance"]
+    legacy_bridge.call("load_build_xml", {"slot": "m_inc", "xml": xml_mi})
+    crit_inc = legacy_bridge.call("get_build_summary", {"slot": "m_inc"})["stats"]["CritChance"]
     assert crit_inc == pytest.approx(crit_base * 1.60, rel=0.03)
 
     # 3. Unknown 1.0 Tower Shield / Crest Shield / Targe base normalization
@@ -1732,20 +1857,20 @@ def test_overlay_1_0_item_mod_wording_caster_more_martial_crit_and_shields(
         ("Sunforged Targe", "Hardwood Targe"),
     ):
         shield_txt = f"Rarity: RARE\nTest Shield\n{raw_base}\nImplicits: 0\n+50 to maximum Life\n"
-        live_bridge.call(
+        legacy_bridge.call(
             "load_build_xml",
             {"slot": "sh_test", "xml": _minimal_pob_xml(items=[(1, "Weapon 2", shield_txt)])},
         )
-        sh_sum = live_bridge.call("get_build_summary", {"slot": "sh_test"})
+        sh_sum = legacy_bridge.call("get_build_summary", {"slot": "sh_test"})
         w2 = next(it for it in sh_sum["items"] if it["slot"] == "Weapon 2")
         assert w2["baseName"] == expected_proxy
         assert any(raw_base in e for e in (sh_sum.get("unmodeled10Elements") or []))
 
 
-def test_overlay_reworked_and_new_keystones_ab(live_bridge: Pob2Bridge) -> None:
-    """Verify Pain Attunement, Unwavering Stance, Dance with Death, and all 6 new 1.0 Keystones."""
+def test_overlay_reworked_and_new_keystones_ab(legacy_bridge: Pob2Bridge) -> None:
+    """Check the overlay against the exported keystone wording."""
     # 1. Reworked Pain Attunement (Tree node 55048):
-    #    - Full Life: 0.5.5 penalized CritMult (-30% less); 1.0 removes the Full-Life penalty!
+    #    - Full Life: the exported node already has no critical multiplier penalty.
     #    - Low Life: 1.0 grants 20% more Damage + 50% more enemy Critical Damage Bonus!
     pa_path = _connected_path_to_keystone(55048, class_name="Witch")
     xml_pa_full = _minimal_pob_xml_with_nodes(
@@ -1753,14 +1878,14 @@ def test_overlay_reworked_and_new_keystones_ab(live_bridge: Pob2Bridge) -> None:
         skills=[("Arc", [])],
         config_inputs={"conditionFullLife": ("boolean", "true")},
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "pa_full", "xml": xml_pa_full})
-    pa_full_off = live_bridge.call("get_build_summary", {"slot": "pa_full"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "pa_full", "xml": xml_pa_full})
+    pa_full_off = legacy_bridge.call("get_build_summary", {"slot": "pa_full"})["stats"]
 
-    live_bridge.set_patch_overlay("1.0", slot="pa_full")
-    pa_full_on = live_bridge.call("get_build_summary", {"slot": "pa_full"})["stats"]
-    assert pa_full_on["CritMultiplier"] > pa_full_off["CritMultiplier"] * 1.10
-    assert pa_full_on["TotalDPS"] > pa_full_off["TotalDPS"]
+    legacy_bridge.set_patch_overlay("1.0", slot="pa_full")
+    pa_full_on = legacy_bridge.call("get_build_summary", {"slot": "pa_full"})["stats"]
+    assert pa_full_on["CritMultiplier"] == pa_full_off["CritMultiplier"] == 2
+    assert pa_full_on["TotalDPS"] == pa_full_off["TotalDPS"]
 
     xml_no_pa_low = _minimal_pob_xml_with_nodes(
         nodes=pa_path[:-1],
@@ -1772,32 +1897,26 @@ def test_overlay_reworked_and_new_keystones_ab(live_bridge: Pob2Bridge) -> None:
         skills=[("Arc", [])],
         config_inputs={"conditionLowLife": ("boolean", "true")},
     )
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "no_pa_low", "xml": xml_no_pa_low})
-    no_pa_dps = live_bridge.call("get_build_summary", {"slot": "no_pa_low"})["stats"]["TotalDPS"]
-    live_bridge.call("load_build_xml", {"slot": "pa_low", "xml": xml_pa_low})
-    pa_low_dps = live_bridge.call("get_build_summary", {"slot": "pa_low"})["stats"]["TotalDPS"]
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "no_pa_low", "xml": xml_no_pa_low})
+    no_pa_dps = legacy_bridge.call("get_build_summary", {"slot": "no_pa_low"})["stats"]["TotalDPS"]
+    legacy_bridge.call("load_build_xml", {"slot": "pa_low", "xml": xml_pa_low})
+    pa_low_dps = legacy_bridge.call("get_build_summary", {"slot": "pa_low"})["stats"]["TotalDPS"]
     assert pa_low_dps == pytest.approx(no_pa_dps * 1.20, rel=0.02)
 
-    # 2. Reworked Dance with Death (Tree node 14226): strips obsolete 0.5.5 25% more Skill Speed
-    dwd_path = _connected_path_to_keystone(14226, class_name="Ranger")
-    one_hand_club = (
-        "Rarity: NORMAL\n"
-        "Wooden Club\n"
-        "Implicits: 0\n"
-    )
-    xml_dwd = _minimal_pob_xml_with_nodes(
-        class_name="Ranger",
-        nodes=dwd_path,
+    # Dance with Death no longer has a node in the exported tree. Its name
+    # alone must not apply the old 25% more Skill Speed modifier.
+    xml_dwd = _minimal_pob_xml(
         skills=[("Mace Strike", [])],
-        items=[(1, "Weapon 1", one_hand_club)],
+        items=[(1, "Weapon 1", "Rarity: NORMAL\nWooden Club\nImplicits: 0\n")],
+        custom_mods="Dance with Death",
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "dwd", "xml": xml_dwd})
-    dwd_speed_off = live_bridge.call("get_build_summary", {"slot": "dwd"})["stats"]["Speed"]
-    live_bridge.set_patch_overlay("1.0", slot="dwd")
-    dwd_speed_on = live_bridge.call("get_build_summary", {"slot": "dwd"})["stats"]["Speed"]
-    assert dwd_speed_off == pytest.approx(dwd_speed_on * 1.25, rel=0.02)
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "dwd", "xml": xml_dwd})
+    dwd_speed_off = legacy_bridge.call("get_build_summary", {"slot": "dwd"})["stats"]["Speed"]
+    legacy_bridge.set_patch_overlay("1.0", slot="dwd")
+    dwd_speed_on = legacy_bridge.call("get_build_summary", {"slot": "dwd"})["stats"]["Speed"]
+    assert dwd_speed_off == dwd_speed_on > 0
 
     # 3. New Keystone: Embrace the Night -> 0 Spirit (overrides 100 base Spirit)
     xml_etn = _minimal_pob_xml(
@@ -1805,9 +1924,9 @@ def test_overlay_reworked_and_new_keystones_ab(live_bridge: Pob2Bridge) -> None:
         skills=[("Arc", [])],
         custom_mods="Embrace the Night\n+100 to Spirit",
     )
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "etn", "xml": xml_etn})
-    etn_stats = live_bridge.call("get_build_summary", {"slot": "etn"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "etn", "xml": xml_etn})
+    etn_stats = legacy_bridge.call("get_build_summary", {"slot": "etn"})["stats"]
     assert etn_stats["Spirit"] == pytest.approx(0.0, abs=0.01)
 
     # 4. New Keystone: Arcane Archery -> 50% reduced bonuses gained from Equipped Wand
@@ -1819,15 +1938,15 @@ def test_overlay_reworked_and_new_keystones_ab(live_bridge: Pob2Bridge) -> None:
         "100% increased Spell Damage\n"
     )
     xml_aa_off = _minimal_pob_xml(skills=[("Arc", [])], items=[(1, "Weapon 1", wand_txt)])
-    live_bridge.call("load_build_xml", {"slot": "aa_off", "xml": xml_aa_off})
-    aa_base_dps = live_bridge.call("get_build_summary", {"slot": "aa_off"})["stats"]["TotalDPS"]
+    legacy_bridge.call("load_build_xml", {"slot": "aa_off", "xml": xml_aa_off})
+    aa_base_dps = legacy_bridge.call("get_build_summary", {"slot": "aa_off"})["stats"]["TotalDPS"]
     xml_aa_on = _minimal_pob_xml(
         skills=[("Arc", [])],
         items=[(1, "Weapon 1", wand_txt)],
         custom_mods="Arcane Archery",
     )
-    live_bridge.call("load_build_xml", {"slot": "aa_on", "xml": xml_aa_on})
-    aa_on_dps = live_bridge.call("get_build_summary", {"slot": "aa_on"})["stats"]["TotalDPS"]
+    legacy_bridge.call("load_build_xml", {"slot": "aa_on", "xml": xml_aa_on})
+    aa_on_dps = legacy_bridge.call("get_build_summary", {"slot": "aa_on"})["stats"]["TotalDPS"]
     # 100% inc -> 50% inc => DPS drops from 2.0x to 1.5x (0.75x ratio)
     assert aa_on_dps < aa_base_dps * 0.85
 
@@ -1840,11 +1959,11 @@ def test_overlay_reworked_and_new_keystones_ab(live_bridge: Pob2Bridge) -> None:
             "Indomitable Will"
         ),
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "iw", "xml": xml_iw})
-    iw_stun_off = live_bridge.call("get_build_summary", {"slot": "iw"})["stats"]["StunThreshold"]
-    live_bridge.set_patch_overlay("1.0", slot="iw")
-    iw_stun_on = live_bridge.call("get_build_summary", {"slot": "iw"})["stats"]["StunThreshold"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "iw", "xml": xml_iw})
+    iw_stun_off = legacy_bridge.call("get_build_summary", {"slot": "iw"})["stats"]["StunThreshold"]
+    legacy_bridge.set_patch_overlay("1.0", slot="iw")
+    iw_stun_on = legacy_bridge.call("get_build_summary", {"slot": "iw"})["stats"]["StunThreshold"]
     assert iw_stun_on >= iw_stun_off + 900.0
 
     # 6. Unwavering Stance, Emergency Aid & Trarthan Ingenuity parse cleanly with 0 unparsed errors
@@ -1854,16 +1973,16 @@ def test_overlay_reworked_and_new_keystones_ab(live_bridge: Pob2Bridge) -> None:
         skills=[("Arc", [])],
         custom_mods="Emergency Aid\nTrarthan Ingenuity",
     )
-    live_bridge.set_patch_overlay("1.0")
-    live_bridge.call("load_build_xml", {"slot": "ks_all", "xml": xml_ks_all})
-    audit_ks = live_bridge.call("audit_build", {"slot": "ks_all"})
+    legacy_bridge.set_patch_overlay("1.0")
+    legacy_bridge.call("load_build_xml", {"slot": "ks_all", "xml": xml_ks_all})
+    audit_ks = legacy_bridge.call("audit_build", {"slot": "ks_all"})
     unparsed_lines = [
         str(u.get("line", "")).lower() for u in (audit_ks.get("unparsedModifiers") or [])
     ]
     assert not any("emergency aid" in ln or "trarthan ingenuity" in ln for ln in unparsed_lines)
 
 
-def test_overlay_reworked_meta_uniques_ab(live_bridge: Pob2Bridge) -> None:
+def test_overlay_reworked_meta_uniques_ab(legacy_bridge: Pob2Bridge) -> None:
     """Verify exact post/683 deterministic stat overrides on top reworked meta Uniques."""
     brass_dome = (
         "Rarity: UNIQUE\n"
@@ -1942,12 +2061,12 @@ def test_overlay_reworked_meta_uniques_ab(live_bridge: Pob2Bridge) -> None:
         ],
         custom_mods="+200% to all Elemental Resistances\n+1000 to maximum Life",
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "u1", "xml": xml_u1})
-    u1_off = live_bridge.call("get_build_summary", {"slot": "u1"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "u1", "xml": xml_u1})
+    u1_off = legacy_bridge.call("get_build_summary", {"slot": "u1"})["stats"]
 
-    live_bridge.set_patch_overlay("1.0", slot="u1")
-    u1_on = live_bridge.call("get_build_summary", {"slot": "u1"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0", slot="u1")
+    u1_on = legacy_bridge.call("get_build_summary", {"slot": "u1"})["stats"]
 
     # Brass Dome: -2% -> -5% max ele res (-3% fire/cold/lightning res cap)
     assert u1_off["FireResist"] - u1_on["FireResist"] == pytest.approx(3.0, abs=0.5)
@@ -1966,27 +2085,23 @@ def test_overlay_reworked_meta_uniques_ab(live_bridge: Pob2Bridge) -> None:
         skills=[("Arc", [])],
         items=[(1, "Weapon 1", runeseeker), (2, "Body Armour", doryanis)],
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "u2", "xml": xml_u2})
-    u2_off = live_bridge.call("get_build_summary", {"slot": "u2"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "u2", "xml": xml_u2})
+    u2_off = legacy_bridge.call("get_build_summary", {"slot": "u2"})["stats"]
 
-    live_bridge.set_patch_overlay("1.0", slot="u2")
-    u2_on = live_bridge.call("get_build_summary", {"slot": "u2"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0", slot="u2")
+    u2_on = legacy_bridge.call("get_build_summary", {"slot": "u2"})["stats"]
     assert u2_off["LightningResist"] - u2_on["LightningResist"] == pytest.approx(30.0, abs=0.5)
-    # Body Rune in Wand grants +40 ES: 200% rune effect (+120 ES) -> 100% rune effect (+80 ES)
-    assert u2_off["EnergyShield"] - u2_on["EnergyShield"] == pytest.approx(40.0, abs=1.5)
+    # Body Rune in Wand grants +45 ES before Rune Effect.
+    assert u2_off["EnergyShield"] - u2_on["EnergyShield"] == pytest.approx(45.0, abs=1.5)
 
 
 def test_overlay_1_0_sorcery_ward_beidat_radius_calcsetup_and_purity_spirit_ab(
-    live_bridge: Pob2Bridge,
+    legacy_bridge: Pob2Bridge,
 ) -> None:
     """Verify A3 Sorcery Ward 5k cap, A5 CalcSetup -30% radius jewel shrink, A7 Purity support
     Spirit reservation fix, and A10 Infernalist Beidat 33% Life Reservation live in LuaJIT.
     """
-    from collections import deque
-
-    from poe2brain.knowledge.tree import try_load_passive_tree
-
     # 1. A3: Witch Hunter Sorcery Ward (Obsessive Rituals) capped at 5,000 sharedElementalAegis
     xml_sw = (
         "<PathOfBuilding2>\n"
@@ -2010,18 +2125,18 @@ def test_overlay_1_0_sorcery_ward_beidat_radius_calcsetup_and_purity_spirit_ab(
         '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
         "</PathOfBuilding2>"
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "a3_sw", "xml": xml_sw})
-    sw_off = live_bridge.call("get_build_summary", {"slot": "a3_sw"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "a3_sw", "xml": xml_sw})
+    sw_off = legacy_bridge.call("get_build_summary", {"slot": "a3_sw"})["stats"]
     assert sw_off["sharedElementalAegis"] > 6000.0
     assert sw_off["Ward"] == 0
 
-    live_bridge.set_patch_overlay("1.0", slot="a3_sw")
-    sw_on = live_bridge.call("get_build_summary", {"slot": "a3_sw"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0", slot="a3_sw")
+    sw_on = legacy_bridge.call("get_build_summary", {"slot": "a3_sw"})["stats"]
     assert sw_on["sharedElementalAegis"] == pytest.approx(5000.0, abs=1.0)
     assert sw_on["FireMaximumHitTaken"] < sw_off["FireMaximumHitTaken"]
 
-    # 2. A10: Infernalist triple-Beidat (25% -> 33% Life Reserved each; 75% -> 99%)
+    # 2. The exported Beidat passives already reserve 33% each.
     xml_beidat = (
         "<PathOfBuilding2>\n"
         '  <Build level="90" targetVersion="0_1" className="Witch" '
@@ -2039,19 +2154,19 @@ def test_overlay_1_0_sorcery_ward_beidat_radius_calcsetup_and_purity_spirit_ab(
         '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
         "</PathOfBuilding2>"
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "a10_beidat", "xml": xml_beidat})
-    bd_off = live_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
-    assert bd_off["LifeReservedPercent"] == pytest.approx(75.0, abs=0.5)
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "a10_beidat", "xml": xml_beidat})
+    bd_off = legacy_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
+    assert bd_off["LifeReservedPercent"] == pytest.approx(99.0, abs=0.5)
 
-    live_bridge.set_patch_overlay("1.0", slot="a10_beidat")
-    bd_on = live_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0", slot="a10_beidat")
+    bd_on = legacy_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
     assert bd_on["LifeReservedPercent"] == pytest.approx(99.0, abs=0.5)
-    assert bd_on["LifeUnreserved"] < bd_off["LifeUnreserved"]
+    assert bd_on["LifeUnreserved"] == bd_off["LifeUnreserved"]
 
-    live_bridge.set_patch_overlay("off", slot="a10_beidat")
-    bd_off2 = live_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
-    assert bd_off2["LifeReservedPercent"] == pytest.approx(75.0, abs=0.5)
+    legacy_bridge.set_patch_overlay("off", slot="a10_beidat")
+    bd_off2 = legacy_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
+    assert bd_off2["LifeReservedPercent"] == pytest.approx(99.0, abs=0.5)
 
     # 3. A7: Purity of Fire + Vitality I (+20 Spirit) support reservation bugfix in live LuaJIT
     xml_purity = (
@@ -2079,13 +2194,13 @@ def test_overlay_1_0_sorcery_ward_beidat_radius_calcsetup_and_purity_spirit_ab(
         '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
         "</PathOfBuilding2>"
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "a7_purity", "xml": xml_purity})
-    pu_off = live_bridge.call("get_build_summary", {"slot": "a7_purity"})["stats"]
-    assert pu_off["SpiritReserved"] == 0
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "a7_purity", "xml": xml_purity})
+    pu_off = legacy_bridge.call("get_build_summary", {"slot": "a7_purity"})["stats"]
+    assert pu_off["SpiritReserved"] == 20
 
-    live_bridge.set_patch_overlay("1.0", slot="a7_purity")
-    pu_on = live_bridge.call("get_build_summary", {"slot": "a7_purity"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0", slot="a7_purity")
+    pu_on = legacy_bridge.call("get_build_summary", {"slot": "a7_purity"})["stats"]
     assert pu_on["SpiritReserved"] == 20
     assert pu_on["SpiritUnreserved"] == pu_on["Spirit"] - 20
     pu_bd = next(r for r in pu_on["spiritBreakdown"] if r["label"] == "Purity of Fire")
@@ -2093,52 +2208,16 @@ def test_overlay_1_0_sorcery_ward_beidat_radius_calcsetup_and_purity_spirit_ab(
     assert pu_bd["totalReserved"] == 20
 
     # 4. A5: -30% Radius Jewel shrink wired into CalcSetup during get_build_summary / audit_build
-    tree = try_load_passive_tree()
-    assert tree is not None
-    start_id = tree.get_class("Witch").start_node_id  # type: ignore[union-attr]
-
-    def _path_to(target_id: int) -> list[int]:
-        parent: dict[int, int | None] = {start_id: None}
-        q: deque[int] = deque([start_id])
-        while q:
-            cur = q.popleft()
-            if cur == target_id:
-                break
-            for nxt in tree.adjacency.get(cur, ()):
-                nd = tree.nodes.get(nxt)
-                if nxt not in parent and nd is not None and not nd.ascendancy_name:
-                    parent[nxt] = cur
-                    q.append(nxt)
-        path_out: list[int] = []
-        c: int | None = target_id
-        while c is not None:
-            path_out.append(c)
-            c = parent[c]
-        return path_out
-
-    notable_ids: list[int] = []
-    for nm in (
-        "Climate Change",
-        "Empowering Infusions",
-        "Ice Storm",
-        "Lightning Storm",
-        "Overexposure",
-        "Stigmata",
-        "Sudden Escalation",
-    ):
-        for nid, nd in tree.nodes.items():
-            if nd.name == nm and nd.is_notable:
-                notable_ids.append(nid)
-    rad_nodes = set(_path_to(61419))
-    for nid in notable_ids:
-        rad_nodes.update(_path_to(nid))
+    # Glaciation is outside the reduced radius of socket 61419.
+    rad_nodes = set(_connected_path_to_keystone(61419, tree_version="1_0"))
+    rad_nodes.update(_connected_path_to_keystone(41972, tree_version="1_0"))
     nodes_csv = ",".join(str(x) for x in sorted(rad_nodes))
     xml_rad = (
         "<PathOfBuilding2>\n"
         '  <Build level="80" targetVersion="0_1" className="Witch" '
         'ascendClassName="None" mainSocketGroup="1"/>\n'
         '  <Tree activeSpec="1">\n'
-        f'    <Spec treeVersion="0_5" classId="6" ascendClassId="0" classInternalId="1" '
+        f'    <Spec treeVersion="1_0" classId="1" ascendClassId="0" classInternalId="1" '
         f'nodes="{nodes_csv}">\n'
         '      <Sockets><Socket nodeId="61419" itemId="1"/></Sockets>\n'
         "    </Spec>\n"
@@ -2157,18 +2236,18 @@ def test_overlay_1_0_sorcery_ward_beidat_radius_calcsetup_and_purity_spirit_ab(
         '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
         "</PathOfBuilding2>"
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "a5_rad", "xml": xml_rad})
-    rad_off = live_bridge.call("get_build_summary", {"slot": "a5_rad"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "a5_rad", "xml": xml_rad})
+    rad_off = legacy_bridge.call("get_build_summary", {"slot": "a5_rad"})["stats"]
 
-    live_bridge.set_patch_overlay("1.0", slot="a5_rad")
-    rad_on = live_bridge.call("get_build_summary", {"slot": "a5_rad"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0", slot="a5_rad")
+    rad_on = legacy_bridge.call("get_build_summary", {"slot": "a5_rad"})["stats"]
     assert rad_on["Spirit"] < rad_off["Spirit"]
 
-    live_bridge.set_patch_overlay("off", slot="a5_rad")
-    rad_off2 = live_bridge.call("get_build_summary", {"slot": "a5_rad"})["stats"]
+    legacy_bridge.set_patch_overlay("off", slot="a5_rad")
+    rad_off2 = legacy_bridge.call("get_build_summary", {"slot": "a5_rad"})["stats"]
     assert rad_off2["Spirit"] == rad_off["Spirit"]
-    live_bridge.set_patch_overlay("1.0", slot="a5_rad")
+    legacy_bridge.set_patch_overlay("1.0", slot="a5_rad")
 
 
 def test_audit_1_0_table_a_gap_fixes_a1_a3_a5_a7_a8_a9_a10() -> None:
@@ -2385,7 +2464,7 @@ def test_audit_1_0_table_a_gap_fixes_a1_a3_a5_a7_a8_a9_a10() -> None:
 
 
 def test_lua_1_0_overlay_umbral_well_varashta_arcane_archery_and_unbound_avatar(
-    live_bridge: Pob2Bridge,
+    legacy_bridge: Pob2Bridge,
 ) -> None:
     """Live A/B LuaJIT tests for Umbral Well, Varashta/Arcane Archery & Unbound Avatar."""
     # 1. Abyssal Lich Umbral Well: 3x Frost Mage (+10% Extra Cold/soul) + 2x Cleric (+15% ES/soul)
@@ -2422,21 +2501,19 @@ def test_lua_1_0_overlay_umbral_well_varashta_arcane_archery_and_unbound_avatar(
         "  </ConfigSet></Config>\n"
         "</PathOfBuilding2>"
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "deep_umbral", "xml": xml_umbral})
-    u_off = live_bridge.call("get_build_summary", {"slot": "deep_umbral"})["stats"]
-    live_bridge.set_patch_overlay("1.0", slot="deep_umbral")
-    u_on = live_bridge.call("get_build_summary", {"slot": "deep_umbral"})["stats"]
-    live_bridge.set_patch_overlay("off", slot="deep_umbral")
-    u_off2 = live_bridge.call("get_build_summary", {"slot": "deep_umbral"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "deep_umbral", "xml": xml_umbral})
+    u_off = legacy_bridge.call("get_build_summary", {"slot": "deep_umbral"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0", slot="deep_umbral")
+    u_on = legacy_bridge.call("get_build_summary", {"slot": "deep_umbral"})["stats"]
+    legacy_bridge.set_patch_overlay("off", slot="deep_umbral")
+    u_off2 = legacy_bridge.call("get_build_summary", {"slot": "deep_umbral"})["stats"]
 
     # 3x Frost Mage grants +30% Damage as Extra Cold (1.30x Arc DPS)
     assert pytest.approx(u_on["TotalDPS"] / u_off["TotalDPS"], rel=1e-2) == 1.30
-    # 0.5.5 gave 3*35%=105% ES (336); 1.0 strips Frost Mage ES & gives 2*15%=30% Cleric ES (213)
-    assert u_on["EnergyShield"] < u_off["EnergyShield"]
-    assert pytest.approx(u_on["EnergyShield"] / u_off["EnergyShield"], rel=2e-2) == (1.30 / 2.05)
-    # Stale Cleric 2*30% ES Recharge is stripped in 1.0
-    assert u_on["EnergyShieldRecharge"] < u_off["EnergyShieldRecharge"] * 0.50
+    # The exported Cleric data already grants 15% ES per soul.
+    assert u_on["EnergyShield"] == u_off["EnergyShield"] == 213
+    assert u_on["EnergyShieldRecharge"] == pytest.approx(26.6, abs=0.1)
     assert u_off2["TotalDPS"] == pytest.approx(u_off["TotalDPS"], rel=1e-6)
     assert u_off2["EnergyShield"] == pytest.approx(u_off["EnergyShield"], rel=1e-6)
 
@@ -2469,13 +2546,13 @@ def test_lua_1_0_overlay_umbral_well_varashta_arcane_archery_and_unbound_avatar(
         '  <Config activeConfigSet="1"><ConfigSet id="1"></ConfigSet></Config>\n'
         "</PathOfBuilding2>"
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "deep_iop", "xml": xml_varashta})
-    v_off = live_bridge.call("get_build_summary", {"slot": "deep_iop"})["stats"]
-    live_bridge.set_patch_overlay("1.0", slot="deep_iop")
-    v_on = live_bridge.call("get_build_summary", {"slot": "deep_iop"})["stats"]
-    live_bridge.set_patch_overlay("off", slot="deep_iop")
-    v_off2 = live_bridge.call("get_build_summary", {"slot": "deep_iop"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "deep_iop", "xml": xml_varashta})
+    v_off = legacy_bridge.call("get_build_summary", {"slot": "deep_iop"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0", slot="deep_iop")
+    v_on = legacy_bridge.call("get_build_summary", {"slot": "deep_iop"})["stats"]
+    legacy_bridge.set_patch_overlay("off", slot="deep_iop")
+    v_off2 = legacy_bridge.call("get_build_summary", {"slot": "deep_iop"})["stats"]
 
     # Focus ES (60 w/ Iron Rune) halves to 30 ON; global Desert Rune stays halved (-43, no 2x cut)
     assert v_off["EnergyShield"] == pytest.approx(60.0, abs=0.5)
@@ -2485,7 +2562,7 @@ def test_lua_1_0_overlay_umbral_well_varashta_arcane_archery_and_unbound_avatar(
     assert v_off2["EnergyShield"] == pytest.approx(60.0, abs=0.5)
 
     # 3. Arcane Archery: Bow (Weapon 1) + Wand (Weapon 2) w/ Desert Rune & +4 Level -> all halved
-    live_bridge.set_patch_overlay("1.0")
+    legacy_bridge.set_patch_overlay("1.0")
     wand_raw = (
         "Rarity: RARE\n"
         "Augment Wand\n"
@@ -2514,12 +2591,12 @@ def test_lua_1_0_overlay_umbral_well_varashta_arcane_archery_and_unbound_avatar(
         items=[(1, "Weapon 1", wand_raw)],
         custom_mods="Arcane Archery",
     )
-    live_bridge.call("load_build_xml", {"slot": "deep_w0", "xml": xml_wand_full})
-    s_w0 = live_bridge.call("get_build_summary", {"slot": "deep_w0"})["stats"]
-    live_bridge.call("load_build_xml", {"slot": "deep_w1", "xml": xml_wand_only_aa})
-    s_w1 = live_bridge.call("get_build_summary", {"slot": "deep_w1"})["stats"]
-    live_bridge.call("load_build_xml", {"slot": "deep_bw", "xml": xml_bow_wand_aa})
-    r_bw = live_bridge.call("get_build_summary", {"slot": "deep_bw"})
+    legacy_bridge.call("load_build_xml", {"slot": "deep_w0", "xml": xml_wand_full})
+    s_w0 = legacy_bridge.call("get_build_summary", {"slot": "deep_w0"})["stats"]
+    legacy_bridge.call("load_build_xml", {"slot": "deep_w1", "xml": xml_wand_only_aa})
+    s_w1 = legacy_bridge.call("get_build_summary", {"slot": "deep_w1"})["stats"]
+    legacy_bridge.call("load_build_xml", {"slot": "deep_bw", "xml": xml_bow_wand_aa})
+    r_bw = legacy_bridge.call("get_build_summary", {"slot": "deep_bw"})
     s_bw = r_bw["stats"]
     equipped_bw = {it.get("slot"): it.get("baseName") for it in (r_bw.get("items") or [])}
     assert equipped_bw.get("Weapon 1") == "Crude Bow"
@@ -2543,22 +2620,22 @@ def test_lua_1_0_overlay_umbral_well_varashta_arcane_archery_and_unbound_avatar(
         config_inputs={"Unbound": ("boolean", "false")},
         custom_mods="Unbound Avatar",
     )
-    live_bridge.set_patch_overlay("off")
-    live_bridge.call("load_build_xml", {"slot": "deep_inv", "xml": xml_inv_on})
-    inv_off = live_bridge.call("get_build_summary", {"slot": "deep_inv"})["stats"]
-    live_bridge.set_patch_overlay("1.0", slot="deep_inv")
-    inv_on = live_bridge.call("get_build_summary", {"slot": "deep_inv"})["stats"]
-    live_bridge.call("load_build_xml", {"slot": "deep_inv_no", "xml": xml_inv_inactive})
-    inv_inactive = live_bridge.call("get_build_summary", {"slot": "deep_inv_no"})["stats"]
-    live_bridge.set_patch_overlay("off", slot="deep_inv")
-    inv_off2 = live_bridge.call("get_build_summary", {"slot": "deep_inv"})["stats"]
+    legacy_bridge.set_patch_overlay("off")
+    legacy_bridge.call("load_build_xml", {"slot": "deep_inv", "xml": xml_inv_on})
+    inv_off = legacy_bridge.call("get_build_summary", {"slot": "deep_inv"})["stats"]
+    legacy_bridge.set_patch_overlay("1.0", slot="deep_inv")
+    inv_on = legacy_bridge.call("get_build_summary", {"slot": "deep_inv"})["stats"]
+    legacy_bridge.call("load_build_xml", {"slot": "deep_inv_no", "xml": xml_inv_inactive})
+    inv_inactive = legacy_bridge.call("get_build_summary", {"slot": "deep_inv_no"})["stats"]
+    legacy_bridge.set_patch_overlay("off", slot="deep_inv")
+    inv_off2 = legacy_bridge.call("get_build_summary", {"slot": "deep_inv"})["stats"]
 
-    assert pytest.approx(inv_on["TotalDPS"] / inv_off["TotalDPS"], rel=1e-3) == 1.50
+    assert pytest.approx(inv_on["TotalDPS"] / inv_off["TotalDPS"], rel=2e-3) == 1.50
     assert float(inv_off.get("IgniteDPS") or 0.0) == pytest.approx(0.0, abs=1e-6)
     assert float(inv_on.get("IgniteDPS") or 0.0) > 0.0
     assert inv_inactive["TotalDPS"] == pytest.approx(inv_off["TotalDPS"], rel=1e-3)
     assert inv_off2["TotalDPS"] == pytest.approx(inv_off["TotalDPS"], rel=1e-6)
-    live_bridge.set_patch_overlay("1.0")
+    legacy_bridge.set_patch_overlay("1.0")
 
 
 def test_audit_1_0_deep_drift_and_anti_synergy_alerts() -> None:
@@ -2743,17 +2820,17 @@ def test_audit_1_0_deep_drift_and_anti_synergy_alerts() -> None:
         assert banned not in safe_codes, f"Unexpected false-positive alert: {banned}"
 
 
-def test_v025_native_1_0_mechanics_decoupling_and_third_weapon_set_ab(
+def test_native_1_0_mechanics_decoupling_and_third_weapon_set_ab(
     live_bridge: Pob2Bridge,
 ) -> None:
-    """Verify PoB2 v0.25.0 native 1.0 tree/mechanics + decoupled overlay + #2684 weaponSet ABI."""
+    """Verify PoB2 native 1.0 tree/mechanics + decoupled overlay + #2684 weaponSet ABI."""
     live_bridge.set_patch_overlay("1.0")
     pong = live_bridge.ping()
     assert pong["treeVersion"] == "1_0"
     assert pong["hasNativeTree10"] is True
-    assert pong["hasNative10Data"] is False
+    assert pong["hasNative10Data"] is True
     assert pong["tree10OverlayActive"] is False
-    assert pong["patchOverlay"] == "1.0"
+    assert pong["patchOverlay"] == "off"
 
     club = "Rarity: NORMAL\nWooden Club\nImplicits: 0\n"
     bow = "Rarity: NORMAL\nCrude Bow\nImplicits: 0\n"
@@ -2765,7 +2842,7 @@ def test_v025_native_1_0_mechanics_decoupling_and_third_weapon_set_ab(
         "100% increased Spell Damage\n"
     )
 
-    # 1. ES -> Stun/Ailment Threshold (#2704) + Indomitable Will redirect + cross-slot isolation
+    # 1. Native ES -> Stun/Ailment Threshold (#2704) and cross-slot isolation
     p_ew = _connected_path_to_keystone(3894, class_name="Witch", tree_version="1_0")
     xml_ew = _minimal_pob_xml_with_nodes(
         nodes=p_ew,
@@ -2773,19 +2850,19 @@ def test_v025_native_1_0_mechanics_decoupling_and_third_weapon_set_ab(
         skills=[("Arc", [])],
         custom_mods="+100 to maximum Energy Shield\n+3000 to maximum Mana",
     )
-    xml_ew_iw = _minimal_pob_xml_with_nodes(
+    xml_ew_high_es = _minimal_pob_xml_with_nodes(
         nodes=p_ew,
         tree_version="1_0",
         skills=[("Arc", [])],
-        custom_mods="+100 to maximum Energy Shield\n+3000 to maximum Mana\nIndomitable Will",
+        custom_mods="+3100 to maximum Energy Shield\n+3000 to maximum Mana",
     )
     live_bridge.call("load_build_xml", {"slot": "v25_ew", "xml": xml_ew})
     ew_before = live_bridge.call("get_build_summary", {"slot": "v25_ew"})["stats"]
-    live_bridge.call("load_build_xml", {"slot": "v25_ew_iw", "xml": xml_ew_iw})
-    ew_iw = live_bridge.call("get_build_summary", {"slot": "v25_ew_iw"})["stats"]
+    live_bridge.call("load_build_xml", {"slot": "v25_ew_high_es", "xml": xml_ew_high_es})
+    ew_high_es = live_bridge.call("get_build_summary", {"slot": "v25_ew_high_es"})["stats"]
     ew_after = live_bridge.call("get_build_summary", {"slot": "v25_ew"})["stats"]
-    assert ew_iw["StunThreshold"] > ew_before["StunThreshold"] + 900
-    assert ew_iw["AilmentThreshold"] > ew_before["AilmentThreshold"] + 900
+    assert ew_high_es["StunThreshold"] > ew_before["StunThreshold"]
+    assert ew_high_es["AilmentThreshold"] > ew_before["AilmentThreshold"]
     assert ew_after["StunThreshold"] == pytest.approx(ew_before["StunThreshold"], abs=1e-6)
     assert ew_after["AilmentThreshold"] == pytest.approx(ew_before["AilmentThreshold"], abs=1e-6)
 

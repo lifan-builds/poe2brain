@@ -810,19 +810,19 @@ class _ProbeContext:
     @property
     def has_native_1_0_data(self) -> bool:
         """True once upstream PoB2 ships 1.0 `.datc64`/formula data (not just TreeData/1_0)."""
-        if self.pob2_dir is not None:
-            from poe2brain.pob.bridge import has_native_pob2_1_0_data
+        from poe2brain.pob.bridge import has_native_pob2_1_0_data
 
-            if has_native_pob2_1_0_data(pob2_src_dir=self.pob2_dir / "src"):
-                return True
-        if self.misc_lua and (
-            self.has_lua_kv(self.misc_lua, "BasePoisonDuration", "4")
-            or self.has_lua_kv(self.misc_lua, "BaseIgniteDuration", "5")
-            or self.has_lua_kv(self.misc_lua, "ImpaleMaximumStacks", "20")
-            or self.has_lua_assign(self.misc_lua, "inevitableCritDamageBonusPerReroll", "-50")
-        ):
-            return True
-        return False
+        if self.pob2_dir is None:
+            return False
+        src_dir = self.pob2_dir / "src"
+        if not src_dir.is_dir():
+            src_dir = self.pob2_dir / "PathOfBuilding-PoE2" / "src"
+        return has_native_pob2_1_0_data(src_dir)
+
+    @property
+    def charm_limit_cap(self) -> int | None:
+        match = re.search(r'm_min\([^;\n]*"CharmLimit"[^;\n]*,\s*(\d+)\s*\)', self.calc_perform_lua)
+        return int(match.group(1)) if match else None
 
     def kw_text(self, kw_id: str) -> str:
         row = self.db.query_one("SELECT definition_clean FROM keywords WHERE id = ?", (kw_id,))
@@ -1643,31 +1643,16 @@ def _probe_charms_and_slots(ctx: _ProbeContext) -> list[_ProbeCheck]:
         "Charm", ("charm", "automatically"), "Charms replace utility flasks"
     )(ctx)
     if ctx.calc_perform_lua:
-        m = re.search(
-            r'm_min\([^;\n]*"CharmLimit"[^;\n]*,\s*(\d+)\s*\)',
-            ctx.calc_perform_lua,
+        cap = ctx.charm_limit_cap
+        checks.append(
+            (
+                "PoB2 CalcPerform.lua: CharmLimit cap == 3 (raised to 6 by patch_1_0_overlay)"
+                if cap == 3
+                else "PoB2 CalcPerform.lua: MaxCharmSlots == 6",
+                cap in (3, 6),
+                f"Unexpected CharmLimit cap {cap} in CalcPerform.lua",
+            )
         )
-        observed_cap = int(m.group(1)) if m else None
-        if ctx.has_native_1_0_data:
-            ok = observed_cap == 6
-            checks.append(
-                (
-                    "PoB2 CalcPerform.lua [1.0 target]: MaxCharmSlots == 6",
-                    ok,
-                    f"Expected CharmLimit cap == 6 in PoB2 1.0 CalcPerform.lua "
-                    f"(found {observed_cap})",
-                )
-            )
-        elif observed_cap is not None:
-            checks.append(
-                (
-                    f"PoB2 CalcPerform.lua (upstream PoB2 {ctx.tree_version}; 1.0 6-Charm "
-                    f"simulated via patch_1_0_overlay): CharmLimit cap == {observed_cap}",
-                    observed_cap == 3,
-                    f"Unexpected upstream {ctx.tree_version} CharmLimit cap {observed_cap} "
-                    "in CalcPerform.lua",
-                )
-            )
     return checks
 
 
@@ -1856,22 +1841,20 @@ def _pending_1_0_probes_for_slug(ctx: _ProbeContext, slug: str) -> list[str]:
     """Return official 1.0.0 upstream PoB2 Lua probes still pending native 1.0 tree/data."""
     if not ctx.pob2_available:
         return []
+    ver = ctx.tree_version
+    if slug == "charms_replace_utility_flasks":
+        cap = ctx.charm_limit_cap
+        if cap is not None and cap != 6:
+            return [
+                f"[1.0-target pending on PoB2 {ver}] MaxCharmSlots == 6 "
+                f"(current CalcPerform.lua cap = {cap}; official 1.0.0 PN)"
+            ]
+        return []
     if ctx.is_tree_1_0_or_newer and ctx.has_native_1_0_data:
         return []
-    ver = ctx.tree_version
     pending: list[str] = []
     if not ctx.has_native_1_0_data:
-        if slug == "charms_replace_utility_flasks" and ctx.calc_perform_lua:
-            m = re.search(
-                r'm_min\([^;\n]*"CharmLimit"[^;\n]*,\s*(\d+)\s*\)',
-                ctx.calc_perform_lua,
-            )
-            if m and int(m.group(1)) != 6:
-                pending.append(
-                    f"[1.0-target pending on PoB2 {ver}] MaxCharmSlots == 6 "
-                    f"(current CalcPerform.lua cap = {m.group(1)}; official 1.0.0 PN)"
-                )
-        elif slug == "ignite_flammability_system" and ctx.misc_lua:
+        if slug == "ignite_flammability_system" and ctx.misc_lua:
             if not ctx.has_lua_kv(ctx.misc_lua, "BaseIgniteDuration", "5"):
                 pending.append(
                     f"[1.0-target pending on PoB2 {ver}] BaseIgniteDuration == 5 "
