@@ -12,11 +12,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from gamedata.ee2_parsers import clean_ggg_markup
+from gamedata.ee2_parsers import _download_if_missing, clean_ggg_markup
 from poe2brain.knowledge.tree import parse_lua_table
 
 _TREE_DIR_VERSION_RE = re.compile(r"^(\d+)_(\d+)(?:_(\d+))?$")
 _FILE_VERSION_RE = re.compile(r"(?:tree|passive[_-]?skill[_-]?tree)[_-]?(\d+)[._](\d+)", re.I)
+_GGG_EMOTION_PREFIX_RE = re.compile(
+    r"^(?:(?:Diluted|Potent|Concentrated)\s*)?(?:Liquid|Distilled)\s*", re.I
+)
+_COOLDOWN_SEC_RE = re.compile(r"(\d+(?:\.\d+)?)\s*s\b", re.I)
+
+GGG_SKILLTREE_EXPORT_REPO: str = "grindinggear/poe2-skilltree-export"
+GGG_SKILLTREE_EXPORT_TAG: str = "1.0.0"
+GGG_SKILLTREE_EXPORT_URL: str = (
+    f"https://raw.githubusercontent.com/{GGG_SKILLTREE_EXPORT_REPO}/"
+    f"{GGG_SKILLTREE_EXPORT_TAG}/data.json"
+)
 
 AUTO_TREE_JSON_FILENAMES: tuple[str, ...] = (
     "tree_1_0.json",
@@ -46,6 +57,22 @@ class ResolvedTreeSource:
     tree_version: str
     pob2_tree_version: str
     tree_source: str
+
+
+def ensure_ggg_skilltree_cache(
+    cache_root: Path,
+    *,
+    tag: str = GGG_SKILLTREE_EXPORT_TAG,
+    url: str | None = None,
+) -> Path:
+    """Download official GGG `poe2-skilltree-export` `data.json` into `cache_root/tree/`."""
+    nums = re.findall(r"\d+", tag)
+    ver_slug = f"{int(nums[0])}_{int(nums[1])}" if len(nums) >= 2 else "1_0"
+    dest = cache_root / "tree" / f"tree_{ver_slug}.json"
+    dl_url = url or (
+        f"https://raw.githubusercontent.com/{GGG_SKILLTREE_EXPORT_REPO}/{tag}/data.json"
+    )
+    return _download_if_missing(dl_url, dest)
 
 
 def _parse_version_tuple(ver: str) -> tuple[int, ...] | None:
@@ -218,18 +245,35 @@ def load_tree_payload(tree_path: Path) -> dict[str, Any]:
     return dict(raw)
 
 
-def _normalize_text_list(raw: Any) -> list[str]:
+def _normalize_text_list(raw: Any, *, split_newlines: bool = False) -> list[str]:
     if isinstance(raw, str):
-        cleaned = clean_ggg_markup(raw)
-        return [cleaned] if cleaned else []
-    if isinstance(raw, (list, tuple)):
-        out: list[str] = []
-        for item in raw:
-            cleaned = clean_ggg_markup(str(item))
-            if cleaned:
-                out.append(cleaned)
-        return out
-    return []
+        items = [raw]
+    elif isinstance(raw, (list, tuple)):
+        items = [str(item) for item in raw]
+    else:
+        return []
+
+    out: list[str] = []
+    for item in items:
+        cleaned = clean_ggg_markup(item)
+        if not cleaned:
+            continue
+        if split_newlines and "\n" in cleaned:
+            for part in cleaned.split("\n"):
+                p = part.strip()
+                if p:
+                    out.append(p)
+        else:
+            out.append(cleaned)
+    return out
+
+
+def _normalize_emotion_token(raw: str) -> str:
+    clean = str(raw or "").strip()
+    if not clean:
+        return ""
+    stripped = _GGG_EMOTION_PREFIX_RE.sub("", clean).strip()
+    return stripped or clean
 
 
 def _extract_connections(node: Mapping[str, Any], node_id: str) -> list[str]:
@@ -239,20 +283,63 @@ def _extract_connections(node: Mapping[str, Any], node_id: str) -> list[str]:
         if not isinstance(entries, (list, tuple)):
             continue
         for entry in entries:
-            raw_cid = entry.get("id") if isinstance(entry, Mapping) else entry
+            if isinstance(entry, Mapping):
+                raw_cid = entry.get("id")
+                if raw_cid is None:
+                    raw_cid = entry.get("to")
+            else:
+                raw_cid = entry
             if raw_cid is None:
                 continue
             cid = str(raw_cid).strip()
-            if cid and cid != node_id:
+            if cid and cid != "root" and cid != node_id:
                 neighbors.add(cid)
     return sorted(neighbors, key=lambda x: (0, int(x)) if x.isdigit() else (1, x))
 
 
-def _build_class_maps(
-    tree_payload: Mapping[str, Any],
-) -> tuple[dict[int, str], dict[str, str]]:
+def _resolve_skill_override(
+    skill_overrides: Mapping[str, Any], override_id: Any
+) -> Mapping[str, Any] | None:
+    if not isinstance(skill_overrides, Mapping):
+        return None
+    raw = skill_overrides.get(str(override_id))
+    if isinstance(raw, list) and raw:
+        raw = raw[0]
+    return raw if isinstance(raw, Mapping) else None
+
+
+def _granted_skill_name(node: Mapping[str, Any]) -> str | None:
+    gs = node.get("grantedSkill")
+    if isinstance(gs, Mapping):
+        nm = clean_ggg_markup(str(gs.get("baseType") or gs.get("typeLine") or "")).strip()
+        return nm or None
+    return None
+
+
+@dataclass(slots=True)
+class _ParsedClassContext:
+    class_by_index: dict[int, str]
+    released_classes: set[str]
+    asc_to_class: dict[str, str]
+    asc_id_to_name: dict[str, str]
+    asc_id_to_class: dict[str, str]
+    unreleased_asc_ids: set[str]
+    has_named_ascendancy_ids: bool
+    node_options_by_id: dict[str, dict[str, dict[str, Any]]]
+    asc_override_notables: list[tuple[str, str, str, str, Mapping[str, Any]]]
+    class_specs: list[dict[str, Any]]
+
+
+def _build_class_context(tree_payload: Mapping[str, Any]) -> _ParsedClassContext:
     class_by_index: dict[int, str] = {}
+    released_classes: set[str] = set()
     asc_to_class: dict[str, str] = dict(_FALLBACK_ASCENDANCY_CLASS)
+    asc_id_to_name: dict[str, str] = {}
+    asc_id_to_class: dict[str, str] = {}
+    unreleased_asc_ids: set[str] = set()
+    node_options_by_id: dict[str, dict[str, dict[str, Any]]] = {}
+    asc_override_notables: list[tuple[str, str, str, str, Mapping[str, Any]]] = []
+    class_specs: list[dict[str, Any]] = []
 
     raw_classes = tree_payload.get("classes") or []
     if isinstance(raw_classes, Mapping):
@@ -262,19 +349,48 @@ def _build_class_maps(
     else:
         class_iter = []
 
+    raw_nodes = tree_payload.get("nodes")
+    nodes_map: Mapping[str, Any] = raw_nodes if isinstance(raw_nodes, Mapping) else {}
+    skill_overrides = tree_payload.get("skillOverrides")
+    so_map: Mapping[str, Any] = skill_overrides if isinstance(skill_overrides, Mapping) else {}
+
+    any_class_has_asc = any(
+        isinstance(c, Mapping) and bool(c.get("ascendancies")) for c in class_iter
+    )
+
+    # First pass: index class names, released status, ascendancy id -> name/class maps.
     for idx, c_entry in enumerate(class_iter):
         if not isinstance(c_entry, Mapping):
             continue
         cname = str(c_entry.get("name") or "").strip()
         if not cname:
             continue
+        raw_ascs = c_entry.get("ascendancies") or []
+        named_ascs = [
+            a for a in raw_ascs if isinstance(a, Mapping) and str(a.get("name") or "").strip()
+        ]
+        # Skip unreleased classes (e.g. Marauder/Templar in GGG 1.0.0 with ascendancies=[])
+        if any_class_has_asc and not named_ascs:
+            continue
+
+        released_classes.add(cname)
         class_by_index[idx] = cname
         int_id = c_entry.get("integerId")
         if isinstance(int_id, int):
             class_by_index[int_id] = cname
-        for asc in c_entry.get("ascendancies") or ():
+
+        for asc in raw_ascs:
             if not isinstance(asc, Mapping):
                 continue
+            aid_raw = str(asc.get("internalId") or asc.get("id") or "").strip()
+            aname = str(asc.get("name") or "").strip()
+            if not aname:
+                if aid_raw:
+                    unreleased_asc_ids.add(aid_raw)
+                continue
+            if aid_raw:
+                asc_id_to_name[aid_raw] = aname
+                asc_id_to_class[aid_raw] = cname
             for field in ("name", "id", "internalId"):
                 val = str(asc.get(field) or "").strip()
                 if not val:
@@ -285,18 +401,285 @@ def _build_class_maps(
                     asc_to_class[low.removeprefix("the ").strip()] = cname
                 else:
                     asc_to_class[f"the {low}"] = cname
-    return class_by_index, asc_to_class
+
+    # Second pass: resolve overridePairs (class starts + replacement ascendancies like Abyssal Lich)
+    # and build clean `passive_tree_classes` metadata.
+    replaces_by_asc: dict[str, str] = {}
+    replaced_by_asc: dict[str, str] = {}
+    for c_entry in class_iter:
+        if not isinstance(c_entry, Mapping):
+            continue
+        cname = str(c_entry.get("name") or "").strip()
+        if not cname or cname not in released_classes:
+            continue
+
+        cls_ov_pairs = c_entry.get("overridePairs")
+        if isinstance(cls_ov_pairs, Mapping) and so_map:
+            for base_nid, ov_nid in cls_ov_pairs.items():
+                ov = _resolve_skill_override(so_map, ov_nid)
+                if ov is None:
+                    continue
+                ov_stats = _normalize_text_list(ov.get("stats"), split_newlines=True)
+                node_options_by_id.setdefault(str(base_nid), {})[cname] = {
+                    "id": int(ov.get("skill") or ov_nid) if str(ov_nid).isdigit() else ov_nid,
+                    "name": clean_ggg_markup(str(ov.get("name") or "")).strip(),
+                    "stats": ov_stats,
+                }
+
+        for asc in c_entry.get("ascendancies") or ():
+            if not isinstance(asc, Mapping):
+                continue
+            aname = str(asc.get("name") or "").strip()
+            if not aname:
+                continue
+            if asc.get("replace"):
+                rep = str(asc["replace"]).strip()
+                replaces_by_asc[aname] = rep
+                replaced_by_asc[rep] = aname
+            if asc.get("replaceBy"):
+                rep_by = str(asc["replaceBy"]).strip()
+                replaced_by_asc[aname] = rep_by
+                replaces_by_asc[rep_by] = aname
+
+            asc_ov_pairs = asc.get("overridePairs")
+            if isinstance(asc_ov_pairs, Mapping) and so_map:
+                target_asc_names: set[str] = set()
+                for base_nid, ov_nid in asc_ov_pairs.items():
+                    base_node = nodes_map.get(str(base_nid))
+                    if isinstance(base_node, Mapping):
+                        b_aid = str(base_node.get("ascendancyId") or "").strip()
+                        b_aname = (
+                            str(base_node.get("ascendancyName") or "").strip()
+                            or asc_id_to_name.get(b_aid, "")
+                        )
+                        if b_aname and b_aname != aname:
+                            target_asc_names.add(b_aname)
+                    ov = _resolve_skill_override(so_map, ov_nid)
+                    if ov is None:
+                        continue
+                    ov_stats = _normalize_text_list(ov.get("stats"), split_newlines=True)
+                    gname = _granted_skill_name(ov)
+                    if gname and not any(gname.lower() in s.lower() for s in ov_stats):
+                        ov_stats.append(f"Grants Skill: {gname}")
+                    ov_name = clean_ggg_markup(str(ov.get("name") or "")).strip()
+                    ov_id_str = str(ov.get("skill") or ov_nid).strip()
+                    node_options_by_id.setdefault(str(base_nid), {})[aname] = {
+                        "id": int(ov_id_str) if ov_id_str.isdigit() else ov_id_str,
+                        "name": ov_name,
+                        "ascendancyName": aname,
+                        "stats": ov_stats,
+                    }
+                    if ov.get("isNotable") and ov_name:
+                        asc_override_notables.append((ov_id_str, str(base_nid), cname, aname, ov))
+                if len(target_asc_names) == 1 and aname not in replaces_by_asc:
+                    base_asc = next(iter(target_asc_names))
+                    replaces_by_asc[aname] = base_asc
+                    replaced_by_asc[base_asc] = aname
+
+    out_cls_idx = 0
+    for idx, c_entry in enumerate(class_iter):
+        if not isinstance(c_entry, Mapping):
+            continue
+        cname = str(c_entry.get("name") or "").strip()
+        if not cname or cname not in released_classes:
+            continue
+        int_id = c_entry.get("integerId")
+        cid = int(int_id) if isinstance(int_id, int) else idx
+        asc_entries: list[dict[str, Any]] = []
+        for asc in c_entry.get("ascendancies") or ():
+            if not isinstance(asc, Mapping):
+                continue
+            aname = str(asc.get("name") or "").strip()
+            if not aname:
+                continue
+            internal_id = str(asc.get("internalId") or asc.get("id") or "").strip() or None
+            asc_entries.append(
+                {
+                    "id": aname,
+                    "name": aname,
+                    "internalId": internal_id,
+                    "replace": replaces_by_asc.get(aname),
+                    "replaceBy": replaced_by_asc.get(aname),
+                }
+            )
+        class_specs.append(
+            {
+                "class_index": out_cls_idx,
+                "class_id": cid,
+                "name": cname,
+                "base_str": int(c_entry.get("base_str", 7)),
+                "base_dex": int(c_entry.get("base_dex", 7)),
+                "base_int": int(c_entry.get("base_int", 7)),
+                "ascendancies": asc_entries,
+            }
+        )
+        out_cls_idx += 1
+
+    return _ParsedClassContext(
+        class_by_index=class_by_index,
+        released_classes=released_classes,
+        asc_to_class=asc_to_class,
+        asc_id_to_name=asc_id_to_name,
+        asc_id_to_class=asc_id_to_class,
+        unreleased_asc_ids=unreleased_asc_ids,
+        has_named_ascendancy_ids=bool(asc_id_to_name),
+        node_options_by_id=node_options_by_id,
+        asc_override_notables=asc_override_notables,
+        class_specs=class_specs,
+    )
 
 
-def parse_passive_tree_nodes(
+def _merge_node_options(
+    raw_options: Any,
+    derived_options: Mapping[str, dict[str, Any]] | None,
+) -> dict[str, dict[str, Any]]:
+    merged: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_options, Mapping):
+        for owner, ov in raw_options.items():
+            if not isinstance(ov, Mapping):
+                continue
+            owner_key = str(owner).strip()
+            if not owner_key:
+                continue
+            entry: dict[str, Any] = {
+                "name": clean_ggg_markup(str(ov.get("name") or "")).strip(),
+                "stats": _normalize_text_list(ov.get("stats"), split_newlines=True),
+            }
+            if ov.get("id") is not None:
+                entry["id"] = ov["id"]
+            if ov.get("ascendancyName"):
+                entry["ascendancyName"] = str(ov["ascendancyName"]).strip()
+            merged[owner_key] = entry
+    if derived_options:
+        for owner_key, entry in derived_options.items():
+            merged[owner_key] = dict(entry)
+    return merged
+
+
+def _build_class_rows(
+    ctx: _ParsedClassContext,
+    class_start_by_name: Mapping[str, int],
+    *,
+    eff_version: str,
+    tree_source: str,
+) -> list[tuple]:
+    rows: list[tuple] = []
+    for spec in ctx.class_specs:
+        cname = str(spec["name"])
+        rows.append(
+            (
+                int(spec["class_index"]),
+                int(spec["class_id"]),
+                cname,
+                int(spec["base_str"]),
+                int(spec["base_dex"]),
+                int(spec["base_int"]),
+                class_start_by_name.get(cname),
+                json.dumps(spec["ascendancies"], ensure_ascii=False),
+                eff_version,
+                tree_source,
+            )
+        )
+    return rows
+
+
+def extract_tree_granted_skills(tree_payload: Mapping[str, Any]) -> list[tuple]:
+    """Extract granted skill metadata embedded in GGG 1.0+ `data.json` nodes/overrides."""
+    raw_objects: list[Mapping[str, Any]] = []
+    for coll_key in ("nodes", "skillOverrides"):
+        coll = tree_payload.get(coll_key)
+        if not isinstance(coll, Mapping):
+            continue
+        for node in coll.values():
+            if not isinstance(node, Mapping):
+                continue
+            gs = node.get("grantedSkill")
+            if isinstance(gs, Mapping):
+                raw_objects.append(gs)
+            for ve in node.get("variantEffects") or ():
+                if isinstance(ve, Mapping) and isinstance(ve.get("grantedSkill"), Mapping):
+                    raw_objects.append(ve["grantedSkill"])
+
+    rows: list[tuple] = []
+    seen_names: set[str] = set()
+    for gs in raw_objects:
+        name = clean_ggg_markup(str(gs.get("baseType") or gs.get("typeLine") or "")).strip()
+        if not name or name.lower() in seen_names:
+            continue
+        seen_names.add(name.lower())
+
+        slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "skill"
+        skill_id = f"ggg_tree:{slug}"
+        desc = clean_ggg_markup(str(gs.get("secDescrText") or "")).strip()
+        cooldown: float | None = None
+        cstats: list[str] = []
+
+        for prop in gs.get("properties") or ():
+            if not isinstance(prop, Mapping):
+                continue
+            pname = clean_ggg_markup(str(prop.get("name") or "")).strip()
+            vals = prop.get("values") or ()
+            first_val = (
+                clean_ggg_markup(str(vals[0][0])).strip()
+                if (isinstance(vals, list) and vals and isinstance(vals[0], list) and vals[0])
+                else ""
+            )
+            if pname.lower() == "cooldown time" and first_val:
+                m_cd = _COOLDOWN_SEC_RE.search(first_val)
+                if m_cd:
+                    cooldown = round(float(m_cd.group(1)), 4)
+            if pname and first_val and pname.lower() != "level":
+                line = f"{pname}: {first_val}"
+                if line not in cstats:
+                    cstats.append(line)
+            elif pname and not vals and "," in pname:
+                tag_line = f"Tags: {pname}"
+                if tag_line not in cstats:
+                    cstats.append(tag_line)
+
+        for tab in gs.get("gemTabs") or ():
+            if not isinstance(tab, Mapping):
+                continue
+            for page in tab.get("pages") or ():
+                if not isinstance(page, Mapping):
+                    continue
+                if not desc and page.get("description"):
+                    desc = clean_ggg_markup(str(page["description"])).strip()
+                for st in _normalize_text_list(page.get("stats"), split_newlines=True):
+                    if st not in cstats:
+                        cstats.append(st)
+
+        rows.append(
+            (
+                skill_id,
+                name,
+                "ggg_tree",
+                desc,
+                None,
+                None,
+                cooldown,
+                json.dumps(cstats[:12], ensure_ascii=False),
+            )
+        )
+    rows.sort(key=lambda r: r[1].lower())
+    return rows
+
+
+def parse_passive_tree_bundle(
     tree_payload: Mapping[str, Any],
     *,
     tree_version: str,
     tree_source: str,
-) -> tuple[list[tuple], list[tuple[str, str, str, str, str]], list[tuple]]:
-    """Build `(passive_node_rows, passive_fts_rows, anoint_rows)` from a parsed tree dict."""
+) -> tuple[
+    list[tuple],
+    list[tuple[str, str, str, str, str]],
+    list[tuple],
+    list[tuple],
+    list[tuple],
+]:
+    """Build `(passive_rows, fts_rows, anoint_rows, class_rows, tree_granted_skills)`."""
     eff_version = _infer_version_from_payload(tree_payload, tree_version)
-    class_by_index, asc_to_class = _build_class_maps(tree_payload)
+    ctx = _build_class_context(tree_payload)
 
     raw_nodes = tree_payload.get("nodes")
     if isinstance(raw_nodes, Mapping):
@@ -309,10 +692,15 @@ def parse_passive_tree_nodes(
     else:
         node_items = []
 
+    skill_overrides = tree_payload.get("skillOverrides")
+    so_map: Mapping[str, Any] = skill_overrides if isinstance(skill_overrides, Mapping) else {}
+
     passive_rows: list[tuple] = []
     fts_rows: list[tuple[str, str, str, str, str]] = []
     anoint_rows: list[tuple] = []
     seen_ids: set[str] = set()
+    class_start_by_name: dict[str, int] = {}
+    deferred_variant_options: list[tuple[str, str | None, str | None, int, Mapping[str, Any]]] = []
 
     for raw_key, node in node_items:
         if not isinstance(node, Mapping):
@@ -327,23 +715,66 @@ def parse_passive_tree_nodes(
         if not node_id or node_id == "root" or node_id in seen_ids:
             continue
 
-        name = str(node.get("name") or "").strip()
-        stats = _normalize_text_list(node.get("stats"))
+        # Resolve ascendancy via PoB2 `ascendancyName` or GGG `ascendancyId`.
+        asc_id_raw = str(node.get("ascendancyId") or "").strip()
+        asc_name_raw = str(node.get("ascendancyName") or "").strip()
+        if asc_id_raw:
+            if asc_id_raw in ctx.unreleased_asc_ids:
+                continue
+            mapped_asc = ctx.asc_id_to_name.get(asc_id_raw)
+            if mapped_asc is None and ctx.has_named_ascendancy_ids and not asc_name_raw:
+                # Skip unreleased placeholder ascendancy trees (e.g. Marauder1..3, Templar1..3).
+                continue
+            asc_name = asc_name_raw or mapped_asc or None
+        else:
+            asc_name = asc_name_raw or None
+
+        name = clean_ggg_markup(str(node.get("name") or "")).strip()
+        stats = _normalize_text_list(node.get("stats"), split_newlines=True)
+        gname = _granted_skill_name(node)
+        if gname and not any(gname.lower() in s.lower() for s in stats):
+            stats.append(f"Grants Skill: {gname}")
+
+        is_mastery = bool(node.get("isMastery"))
+        # GGG raw exports tag decorative cluster-center art as `isMastery` with empty stats.
+        if is_mastery and not stats:
+            continue
+
         flavour_parts = _normalize_text_list(node.get("flavourText"))
         flavour_text = " ".join(flavour_parts) if flavour_parts else None
-        reminder_text = _normalize_text_list(node.get("reminderText"))
+        reminder_text = _normalize_text_list(node.get("reminderText"), split_newlines=True)
 
         is_keystone = 1 if node.get("isKeystone") else 0
         is_notable = 1 if node.get("isNotable") else 0
         is_asc_start = bool(node.get("isAscendancyStart"))
-        asc_name = str(node.get("ascendancyName") or "").strip() or None
         is_ascendancy = 1 if (asc_name or is_asc_start) else 0
         is_jewel_socket = 1 if node.get("isJewelSocket") else 0
-        is_mastery = bool(node.get("isMastery"))
         is_mc_opt = bool(node.get("isMultipleChoiceOption"))
+        is_free_alloc = 1 if (node.get("isFree") or node.get("isFreeAllocate")) else 0
+        variant_effects = node.get("variantEffects")
+        has_variants = isinstance(variant_effects, list) and len(variant_effects) > 0
+        is_multiple_choice = (
+            1
+            if (node.get("isMultipleChoice") or node.get("isMultipleChoiceVariant") or has_variants)
+            else 0
+        )
 
         classes_start = [str(c).strip() for c in (node.get("classesStart") or ()) if str(c).strip()]
         class_start_idx = node.get("classStartIndex")
+        if not classes_start and class_start_idx is not None:
+            idx_list = (
+                list(class_start_idx)
+                if isinstance(class_start_idx, (list, tuple))
+                else [class_start_idx]
+            )
+            for idx_item in idx_list:
+                try:
+                    resolved_c = ctx.class_by_index.get(int(idx_item))
+                except (TypeError, ValueError):
+                    resolved_c = None
+                if resolved_c and resolved_c not in classes_start:
+                    classes_start.append(resolved_c)
+
         is_class_start = (
             1
             if (classes_start or class_start_idx is not None or node.get("isClassStart"))
@@ -351,20 +782,20 @@ def parse_passive_tree_nodes(
         )
 
         class_name: str | None = None
-        if asc_name:
+        if asc_id_raw and asc_id_raw in ctx.asc_id_to_class:
+            class_name = ctx.asc_id_to_class[asc_id_raw]
+        elif asc_name:
             asc_low = asc_name.lower()
             class_name = (
-                asc_to_class.get(asc_low)
-                or asc_to_class.get(asc_low.removeprefix("the ").strip())
+                ctx.asc_to_class.get(asc_low)
+                or ctx.asc_to_class.get(asc_low.removeprefix("the ").strip())
                 or None
             )
         elif classes_start:
             class_name = ", ".join(classes_start)
-        elif class_start_idx is not None:
-            try:
-                class_name = class_by_index.get(int(class_start_idx))
-            except (TypeError, ValueError):
-                class_name = None
+            if node_id.isdigit():
+                for cs in classes_start:
+                    class_start_by_name.setdefault(cs, int(node_id))
 
         if not name:
             if is_jewel_socket:
@@ -393,10 +824,11 @@ def parse_passive_tree_nodes(
 
         recipe_raw = node.get("recipe")
         recipe = (
-            [str(x).strip() for x in recipe_raw if str(x).strip()]
+            [_normalize_emotion_token(str(x)) for x in recipe_raw if str(x).strip()]
             if isinstance(recipe_raw, (list, tuple))
             else []
         )
+        recipe = [r for r in recipe if r]
         if name and len(recipe) == 3:
             e1, e2, e3 = recipe
             anoint_rows.append(
@@ -412,10 +844,18 @@ def parse_passive_tree_nodes(
             )
 
         connections = _extract_connections(node, node_id)
+        if is_mc_opt and node.get("multipleChoiceParent") is not None:
+            parent_cid = str(node["multipleChoiceParent"]).strip()
+            if parent_cid and parent_cid not in connections:
+                connections.append(parent_cid)
+
         grp_raw = node.get("group")
         group_id = int(grp_raw) if isinstance(grp_raw, int) else None
         icon = str(node.get("icon") or "").strip() or None
-        string_id = str(node.get("stringId") or "").strip() or None
+        string_id = str(node.get("stringId") or node.get("id") or "").strip() or None
+        merged_options = _merge_node_options(
+            node.get("options"), ctx.node_options_by_id.get(node_id)
+        )
 
         seen_ids.add(node_id)
         passive_rows.append(
@@ -440,12 +880,27 @@ def parse_passive_tree_nodes(
                 icon,
                 eff_version,
                 tree_source,
+                is_free_alloc,
+                is_multiple_choice,
+                json.dumps(merged_options, ensure_ascii=False),
             )
         )
 
-        # Index Keystones, Notables, Ascendancy nodes, and Multiple-Choice options in FTS5
-        # (keeping small travel nodes queryable via `passive_nodes` without FTS spam).
-        if name and (is_keystone or is_notable or is_ascendancy or is_mc_opt):
+        if has_variants:
+            for ve in variant_effects:
+                if isinstance(ve, Mapping):
+                    deferred_variant_options.append(
+                        (node_id, class_name, asc_name, is_ascendancy, ve)
+                    )
+
+        # Index Keystones, Notables, Ascendancy passives, and Multiple-Choice options in FTS5
+        # (skipping small travel nodes and empty class/ascendancy start hubs).
+        if (
+            name
+            and not is_asc_start
+            and not is_class_start
+            and (is_keystone or is_notable or is_ascendancy or is_mc_opt)
+        ):
             owner_bits = [x for x in (class_name, asc_name) if x]
             owner_str = f" [{' / '.join(owner_bits)}]" if owner_bits else ""
             stat_str = "; ".join(stats)
@@ -455,7 +910,178 @@ def parse_passive_tree_nodes(
             fts_body = f"{name} ({node_type}){owner_str}: {stat_str}{rem_str}{rec_str}".strip()
             fts_rows.append(("passive_node", node_id, name, fts_cat, fts_body))
 
+    # Materialize GGG 1.0 `variantEffects` choice options (e.g. Infernal Covenant, Lessons in War,
+    # Implanted Gems, Bannerlord, Lead the Crusade, Into the Shadows, The Grand Heist, etc.).
+    for parent_id, p_cls, p_asc, p_is_asc, ve in deferred_variant_options:
+        eff_raw = ve.get("effect")
+        if eff_raw is None:
+            continue
+        opt_id = str(eff_raw).strip()
+        if not opt_id or opt_id in seen_ids:
+            continue
+        ov = _resolve_skill_override(so_map, opt_id)
+        opt_name = clean_ggg_markup(str((ov or {}).get("name") or "")).strip()
+        opt_stats = _normalize_text_list(
+            (ov or {}).get("stats") or ve.get("stats"), split_newlines=True
+        )
+        gname = _granted_skill_name(ov or {}) or _granted_skill_name(ve)
+        if gname and not any(gname.lower() in s.lower() for s in opt_stats):
+            opt_stats.append(f"Grants Skill: {gname}")
+        if not opt_name:
+            opt_name = gname or f"Option {opt_id}"
+        opt_string_id = str((ov or {}).get("id") or "").strip() or None
+        opt_icon = str((ov or {}).get("icon") or "").strip() or None
+        opt_flavour_parts = _normalize_text_list((ov or {}).get("flavourText"))
+        opt_flavour = " ".join(opt_flavour_parts) if opt_flavour_parts else None
+
+        seen_ids.add(opt_id)
+        passive_rows.append(
+            (
+                opt_id,
+                opt_string_id,
+                opt_name,
+                "multiple_choice_option",
+                0,
+                0,
+                p_is_asc,
+                0,
+                0,
+                p_cls,
+                p_asc,
+                None,
+                json.dumps(opt_stats, ensure_ascii=False),
+                opt_flavour,
+                "[]",
+                "[]",
+                json.dumps([parent_id], ensure_ascii=False),
+                opt_icon,
+                eff_version,
+                tree_source,
+                0,
+                0,
+                "{}",
+            )
+        )
+        owner_bits = [x for x in (p_cls, p_asc) if x]
+        owner_str = f" [{' / '.join(owner_bits)}]" if owner_bits else ""
+        fts_cat = "ascendancy" if p_is_asc else "multiple_choice_option"
+        fts_body = f"{opt_name} (multiple_choice_option){owner_str}: {'; '.join(opt_stats)}".strip()
+        fts_rows.append(("passive_node", opt_id, opt_name, fts_cat, fts_body))
+
+    # Materialize replacement-ascendancy override notables (e.g. Abyssal Lich's Steward of Kulemak,
+    # Umbral Well, Unwilling Offering, Rupture the Flesh) so FTS5 and passive_nodes queries hit
+    # them directly while `PassiveTree` skips `ascendancy_override` rows and uses `options`.
+    for ov_id, base_id, ov_cls, ov_asc, ov in ctx.asc_override_notables:
+        if ov_id in seen_ids:
+            continue
+        ov_name = clean_ggg_markup(str(ov.get("name") or "")).strip()
+        if not ov_name:
+            continue
+        ov_stats = _normalize_text_list(ov.get("stats"), split_newlines=True)
+        gname = _granted_skill_name(ov)
+        if gname and not any(gname.lower() in s.lower() for s in ov_stats):
+            ov_stats.append(f"Grants Skill: {gname}")
+        ov_flavour_parts = _normalize_text_list(ov.get("flavourText"))
+        ov_flavour = " ".join(ov_flavour_parts) if ov_flavour_parts else None
+        ov_string_id = str(ov.get("id") or "").strip() or None
+        ov_icon = str(ov.get("icon") or "").strip() or None
+
+        seen_ids.add(ov_id)
+        passive_rows.append(
+            (
+                ov_id,
+                ov_string_id,
+                ov_name,
+                "ascendancy_override",
+                0,
+                1,
+                1,
+                0,
+                0,
+                ov_cls,
+                ov_asc,
+                None,
+                json.dumps(ov_stats, ensure_ascii=False),
+                ov_flavour,
+                "[]",
+                "[]",
+                json.dumps([base_id], ensure_ascii=False),
+                ov_icon,
+                eff_version,
+                tree_source,
+                0,
+                0,
+                "{}",
+            )
+        )
+        fts_body = f"{ov_name} (notable) [{ov_cls} / {ov_asc}]: {'; '.join(ov_stats)}".strip()
+        fts_rows.append(("passive_node", ov_id, ov_name, "ascendancy", fts_body))
+
+    class_rows = _build_class_rows(
+        ctx,
+        class_start_by_name,
+        eff_version=eff_version,
+        tree_source=tree_source,
+    )
+    tree_granted_skills = extract_tree_granted_skills(tree_payload)
+    return passive_rows, fts_rows, anoint_rows, class_rows, tree_granted_skills
+
+
+def parse_passive_tree_nodes(
+    tree_payload: Mapping[str, Any],
+    *,
+    tree_version: str,
+    tree_source: str,
+) -> tuple[list[tuple], list[tuple[str, str, str, str, str]], list[tuple]]:
+    """Build `(passive_node_rows, passive_fts_rows, anoint_rows)` from a parsed tree dict."""
+    passive_rows, fts_rows, anoint_rows, _class_rows, _granted = parse_passive_tree_bundle(
+        tree_payload,
+        tree_version=tree_version,
+        tree_source=tree_source,
+    )
     return passive_rows, fts_rows, anoint_rows
+
+
+def load_passive_tree_bundle(
+    pob_data_dir: Path,
+    *,
+    cache_dir: Path | None = None,
+    tree_json: Path | None = None,
+    bundled_dir: Path | None = None,
+) -> tuple[
+    ResolvedTreeSource,
+    list[tuple],
+    list[tuple[str, str, str, str, str]],
+    list[tuple],
+    list[tuple],
+    list[tuple],
+]:
+    """Resolve and parse passive tree into full bundle including classes & tree granted skills."""
+    resolved = resolve_passive_tree_source(
+        pob_data_dir,
+        cache_dir=cache_dir,
+        tree_json=tree_json,
+        bundled_dir=bundled_dir,
+    )
+    if resolved.path is None:
+        return resolved, [], [], [], [], []
+
+    payload = load_tree_payload(resolved.path)
+    eff_ver = _infer_version_from_payload(payload, resolved.tree_version)
+    resolved = ResolvedTreeSource(
+        path=resolved.path,
+        tree_version=eff_ver,
+        pob2_tree_version=resolved.pob2_tree_version,
+        tree_source=resolved.tree_source,
+    )
+    passive_rows, fts_rows, anoint_rows, class_rows, tree_granted_skills = (
+        parse_passive_tree_bundle(
+            payload,
+            tree_version=resolved.tree_version,
+            tree_source=resolved.tree_source,
+        )
+    )
+    return resolved, passive_rows, fts_rows, anoint_rows, class_rows, tree_granted_skills
 
 
 def load_passive_tree_rows(
@@ -471,26 +1097,10 @@ def load_passive_tree_rows(
     list[tuple],
 ]:
     """Resolve and parse passive tree into `(source, passive_node_rows, fts_rows, anoint_rows)`."""
-    resolved = resolve_passive_tree_source(
+    resolved, passive_rows, fts_rows, anoint_rows, _class_rows, _granted = load_passive_tree_bundle(
         pob_data_dir,
         cache_dir=cache_dir,
         tree_json=tree_json,
         bundled_dir=bundled_dir,
-    )
-    if resolved.path is None:
-        return resolved, [], [], []
-
-    payload = load_tree_payload(resolved.path)
-    eff_ver = _infer_version_from_payload(payload, resolved.tree_version)
-    resolved = ResolvedTreeSource(
-        path=resolved.path,
-        tree_version=eff_ver,
-        pob2_tree_version=resolved.pob2_tree_version,
-        tree_source=resolved.tree_source,
-    )
-    passive_rows, fts_rows, anoint_rows = parse_passive_tree_nodes(
-        payload,
-        tree_version=resolved.tree_version,
-        tree_source=resolved.tree_source,
     )
     return resolved, passive_rows, fts_rows, anoint_rows

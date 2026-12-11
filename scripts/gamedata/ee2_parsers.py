@@ -31,6 +31,7 @@ REPOE_FILES = (
     "skill_gems.min.json",
 )
 
+MARKUP_TAG_BRACE_RE = re.compile(r"<[A-Za-z0-9_]+>\{([^}]*)\}")
 MARKUP_LINK_RE = re.compile(r"\[([^\]|]+)\|([^\]]+)\]")
 MARKUP_SINGLE_RE = re.compile(r"\[([A-Za-z0-9_'\s-]+)\]")
 HTML_TAG_RE = re.compile(r"<[^>]+>")
@@ -104,7 +105,8 @@ def ensure_upstream_cache(cache_root: Path) -> tuple[Path, Path]:
 def clean_ggg_markup(text: str) -> str:
     if not text:
         return ""
-    s = MARKUP_LINK_RE.sub(r"\2", text)
+    s = MARKUP_TAG_BRACE_RE.sub(r"\1", text)
+    s = MARKUP_LINK_RE.sub(r"\2", s)
     s = MARKUP_SINGLE_RE.sub(r"\1", s)
     s = HTML_TAG_RE.sub("", s)
     s = s.replace("\r\n", "\n").replace("\r", "\n")

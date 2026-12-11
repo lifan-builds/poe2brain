@@ -259,6 +259,19 @@ CREATE TABLE quest_rewards (
     quest_points INTEGER NOT NULL
 );
 
+CREATE TABLE passive_tree_classes (
+    class_index INTEGER PRIMARY KEY,
+    class_id INTEGER NOT NULL,
+    name TEXT NOT NULL UNIQUE,
+    base_str INTEGER NOT NULL DEFAULT 7,
+    base_dex INTEGER NOT NULL DEFAULT 7,
+    base_int INTEGER NOT NULL DEFAULT 7,
+    start_node_id INTEGER,
+    ascendancies_json TEXT NOT NULL DEFAULT '[]',
+    tree_version TEXT NOT NULL,
+    tree_source TEXT NOT NULL
+);
+
 CREATE TABLE passive_nodes (
     node_id TEXT PRIMARY KEY,
     string_id TEXT,
@@ -279,7 +292,10 @@ CREATE TABLE passive_nodes (
     connections_json TEXT NOT NULL DEFAULT '[]',
     icon TEXT,
     tree_version TEXT NOT NULL,
-    tree_source TEXT NOT NULL
+    tree_source TEXT NOT NULL,
+    is_free_allocate INTEGER NOT NULL DEFAULT 0,
+    is_multiple_choice INTEGER NOT NULL DEFAULT 0,
+    options_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX idx_passive_nodes_name ON passive_nodes(lower(name));
 CREATE INDEX idx_passive_nodes_type ON passive_nodes(node_type);

@@ -317,6 +317,16 @@ CATEGORY_DOC_TYPE_ALIASES: dict[str, str] = {
     "beast": "spectre",
     "beasts": "spectre",
     "tameable": "spectre",
+    "passive": "passive_node",
+    "passives": "passive_node",
+    "passive_node": "passive_node",
+    "passive_nodes": "passive_node",
+    "keystone": "passive_node",
+    "keystones": "passive_node",
+    "notable": "passive_node",
+    "notables": "passive_node",
+    "tree": "passive_node",
+    "passive_tree": "passive_node",
 }
 
 POE1_BASE_TRAP_MAP: dict[str, tuple[str, str, str]] = {

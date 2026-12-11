@@ -35,7 +35,12 @@ GAMEDATA_TABLES: tuple[str, ...] = (
     "knowledge_cjk_fts",
 )
 
-OPTIONAL_GAMEDATA_TABLES: tuple[str, ...] = ("patch_1_0_deltas",)
+OPTIONAL_GAMEDATA_TABLES: tuple[str, ...] = (
+    "patch_1_0_deltas",
+    "passive_nodes",
+    "passive_tree_classes",
+    "anoints",
+)
 
 
 class GamedataHealth(Poe2Model):

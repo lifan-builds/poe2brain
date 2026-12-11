@@ -130,6 +130,15 @@ from gamedata.pob_parsers import (  # noqa: E402
 )
 from gamedata.schema import init_schema  # noqa: E402
 from gamedata.tree_parsers import (  # noqa: E402
+    discover_pob2_tree_data as discover_pob2_tree_data,
+)
+from gamedata.tree_parsers import (  # noqa: E402
+    ensure_ggg_skilltree_cache as ensure_ggg_skilltree_cache,
+)
+from gamedata.tree_parsers import (  # noqa: E402
+    load_passive_tree_bundle as load_passive_tree_bundle,
+)
+from gamedata.tree_parsers import (  # noqa: E402
     load_passive_tree_rows as load_passive_tree_rows,
 )
 from gamedata.tree_parsers import (  # noqa: E402
@@ -359,18 +368,29 @@ def build_database(
             )
         cur.executemany("INSERT OR REPLACE INTO zh_item_modifiers VALUES (?, ?)", zh_mod_rows)
 
-        resolved_tree, passive_node_rows, passive_fts_rows, tree_anoint_rows = (
-            load_passive_tree_rows(
-                pob_data_dir,
-                cache_dir=effective_cache_dir,
-                tree_json=tree_json,
-                bundled_dir=bundled_dir,
-            )
+        (
+            resolved_tree,
+            passive_node_rows,
+            passive_fts_rows,
+            tree_anoint_rows,
+            passive_class_rows,
+            tree_granted_skills,
+        ) = load_passive_tree_bundle(
+            pob_data_dir,
+            cache_dir=effective_cache_dir,
+            tree_json=tree_json,
+            bundled_dir=bundled_dir,
         )
+        if passive_class_rows:
+            cur.executemany(
+                "INSERT OR REPLACE INTO passive_tree_classes VALUES "
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                passive_class_rows,
+            )
         if passive_node_rows:
             cur.executemany(
                 "INSERT OR REPLACE INTO passive_nodes VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 passive_node_rows,
             )
         fts_rows.extend(passive_fts_rows)
@@ -393,6 +413,14 @@ def build_database(
         fts_rows.extend(delta_fts_rows)
 
         granted_skill_rows = parse_pob_granted_skills(pob_data_dir / "Skills")
+        existing_granted_names = {str(r[1]).strip().lower() for r in granted_skill_rows}
+        tree_granted_supplemented = 0
+        for tg_row in tree_granted_skills:
+            tg_name = str(tg_row[1]).strip().lower()
+            if tg_name and tg_name not in existing_granted_names:
+                granted_skill_rows.append(tg_row)
+                existing_granted_names.add(tg_name)
+                tree_granted_supplemented += 1
         cur.executemany(
             "INSERT OR REPLACE INTO granted_skills VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             granted_skill_rows,
@@ -469,10 +497,12 @@ def build_database(
             "crafting_levers_count": str(len(lever_rows)),
             "runeforge_recipes_count": str(len(rf_rows)),
             "skill_mechanics_count": str(len(skill_mech_rows)),
+            "passive_tree_classes_count": str(len(passive_class_rows)),
             "passive_nodes_count": str(len(passive_node_rows)),
             "anoints_count": str(len(anoint_rows)),
             "patch_1_0_deltas_count": str(len(delta_rows)),
             "granted_skills_count": str(len(granted_skill_rows)),
+            "granted_skills_tree_supplemented_count": str(tree_granted_supplemented),
             "spectres_count": str(len(spectre_rows)),
             "quest_rewards_count": str(len(quest_rows)),
             "zh_build_names_count": str(zh_build_names_cnt),
@@ -560,6 +590,10 @@ def main() -> None:
     args = parser.parse_args()
 
     repoe_dir, ee2_data_dir = ensure_upstream_cache(args.cache_dir)
+    if args.tree_json is None:
+        pob_ver_tuple, _pob_ver_str, _pob_path = discover_pob2_tree_data(args.pob_data_dir)
+        if pob_ver_tuple is None or pob_ver_tuple < (1, 0):
+            ensure_ggg_skilltree_cache(args.cache_dir)
     counts = build_database(
         repoe_dir,
         ee2_data_dir,

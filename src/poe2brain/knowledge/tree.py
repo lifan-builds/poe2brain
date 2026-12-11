@@ -6,13 +6,54 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from collections import defaultdict, deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poe2brain.config import get_pob2_paths
+from poe2brain.config import get_gamedata_db_path, get_pob2_paths
+
+_GGG_TAG_BRACE_RE = re.compile(r"<[A-Za-z0-9_]+>\{([^}]*)\}")
+_GGG_LINK_RE = re.compile(r"\[([^\]|]+)\|([^\]]+)\]")
+_GGG_SINGLE_RE = re.compile(r"\[([A-Za-z0-9_'\s-]+)\]")
+_GGG_HTML_RE = re.compile(r"<[^>]+>")
+
+
+def _clean_tree_text(text: str) -> str:
+    if not text:
+        return ""
+    if "<" not in text and "[" not in text and "\r" not in text:
+        return text.strip()
+    s = _GGG_TAG_BRACE_RE.sub(r"\1", text)
+    s = _GGG_LINK_RE.sub(r"\2", s)
+    s = _GGG_SINGLE_RE.sub(r"\1", s)
+    s = _GGG_HTML_RE.sub("", s)
+    s = s.replace("\r\n", "\n").replace("\r", "\n")
+    return re.sub(r"[ \t]+", " ", s).strip()
+
+
+def _normalize_tree_stats(raw: Any) -> tuple[str, ...]:
+    if isinstance(raw, str):
+        items = [raw]
+    elif isinstance(raw, (list, tuple)):
+        items = [str(item) for item in raw]
+    else:
+        return ()
+    out: list[str] = []
+    for item in items:
+        cleaned = _clean_tree_text(item)
+        if not cleaned:
+            continue
+        if "\n" in cleaned:
+            for part in cleaned.split("\n"):
+                p = part.strip()
+                if p:
+                    out.append(p)
+        else:
+            out.append(cleaned)
+    return tuple(out)
 
 _LUA_TOKEN_RE = re.compile(
     r"""
@@ -498,6 +539,7 @@ class TreeNode:
     stats: tuple[str, ...]
     flavour_text: tuple[str, ...]
     options: Mapping[str, Mapping[str, Any]]
+    is_free_allocate: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -608,7 +650,9 @@ def _build_ascendancy_info(
                 asc_adj_mut[nid].add(nbr)
                 asc_adj_mut[nbr].add(nid)
 
-    # 1. Detect 0-point free entry notables (e.g. Blood Mage's Sanguimancy)
+    # 1. Detect 0-point free entry notables (e.g. Blood Mage's Sanguimancy) and run 0-1 BFS
+    #    so explicit `isFree` / `isFreeAllocate` notables (Smith's Masterwork, Sacred Unity,
+    #    Master at Arms Weapon Masteries) incur 0 point cost in `min_points`.
     free_entry_nids: set[int] = set()
     bfs_dist: dict[int, int] = {}
     bfs_parent: dict[int, int | None] = {}
@@ -628,11 +672,17 @@ def _build_ascendancy_info(
 
     while bfs_q:
         u = bfs_q.popleft()
+        u_dist = bfs_dist[u]
         for v in sorted(asc_adj_mut[u]):
-            if v not in bfs_dist:
-                bfs_dist[v] = bfs_dist[u] + 1
+            step_cost = 0 if non_opt_nodes[v].is_free_allocate else 1
+            cand_dist = u_dist + step_cost
+            if v not in bfs_dist or cand_dist < bfs_dist[v]:
+                bfs_dist[v] = cand_dist
                 bfs_parent[v] = u
-                bfs_q.append(v)
+                if step_cost == 0:
+                    bfs_q.appendleft(v)
+                else:
+                    bfs_q.append(v)
 
     # 2. Detect mutually-exclusive parallel small-passive entry bridges into a Notable
     #    (e.g. Ritualist's 3-way penalty bridges into Unfurled Finger: pick 1 of 3).
@@ -679,7 +729,7 @@ def _build_ascendancy_info(
         if bnode.is_notable:
             raw_opts = sorted(
                 mc_options_for_parent.get(nid, {}).values(),
-                key=lambda o: o.name,
+                key=lambda o: (o.name, o.node_id),
             )
             choice_opts = tuple(
                 AscendancyChoiceView(node_id=o.node_id, name=o.name, stats=o.stats)
@@ -758,6 +808,7 @@ class PassiveTree:
     keystones_by_id: Mapping[int, str]
     notables_by_id: Mapping[int, tuple[str, str, Mapping[str, str]]]
     _class_start_by_name: Mapping[str, int]
+    tree_source: str = ""
 
     @classmethod
     def from_raw_dict(
@@ -766,12 +817,136 @@ class PassiveTree:
         *,
         tree_version: str = "unknown",
         source_path: Path | None = None,
+        tree_source: str = "",
     ) -> PassiveTree:
+        if "nodes" not in raw:
+            for wrapper_key in ("passiveSkillTreeData", "treeData", "data", "tree"):
+                nested = raw.get(wrapper_key)
+                if isinstance(nested, Mapping) and "nodes" in nested:
+                    raw = nested
+                    break
+
         raw_nodes = raw.get("nodes")
         if isinstance(raw_nodes, (list, tuple)):
             raw_nodes = {str(idx): v for idx, v in enumerate(raw_nodes, start=1)}
         elif not isinstance(raw_nodes, Mapping):
             raw_nodes = {}
+
+        raw_classes = raw.get("classes") or []
+        if isinstance(raw_classes, Mapping):
+            raw_classes = list(raw_classes.values())
+        elif not isinstance(raw_classes, list):
+            raw_classes = []
+
+        skill_overrides = raw.get("skillOverrides")
+        so_map: Mapping[str, Any] = skill_overrides if isinstance(skill_overrides, Mapping) else {}
+
+        def _get_override(oid: Any) -> Mapping[str, Any] | None:
+            cand = so_map.get(str(oid))
+            if isinstance(cand, list) and cand:
+                cand = cand[0]
+            return cand if isinstance(cand, Mapping) else None
+
+        def _granted_name(obj: Mapping[str, Any]) -> str | None:
+            gs = obj.get("grantedSkill")
+            if isinstance(gs, Mapping):
+                nm = _clean_tree_text(str(gs.get("baseType") or gs.get("typeLine") or "")).strip()
+                return nm or None
+            return None
+
+        any_class_has_asc = any(
+            isinstance(c, Mapping) and bool(c.get("ascendancies")) for c in raw_classes
+        )
+        class_by_index: dict[int, str] = {}
+        released_classes: set[str] = set()
+        asc_id_to_name: dict[str, str] = {}
+        unreleased_asc_ids: set[str] = set()
+
+        for idx, c_entry in enumerate(raw_classes):
+            if not isinstance(c_entry, Mapping):
+                continue
+            cname = str(c_entry.get("name") or "").strip()
+            if not cname:
+                continue
+            raw_ascs = c_entry.get("ascendancies") or []
+            named_ascs = [
+                a for a in raw_ascs if isinstance(a, Mapping) and str(a.get("name") or "").strip()
+            ]
+            if any_class_has_asc and not named_ascs:
+                continue
+            released_classes.add(cname)
+            class_by_index[idx] = cname
+            if isinstance(c_entry.get("integerId"), int):
+                class_by_index[int(c_entry["integerId"])] = cname
+            for a_entry in raw_ascs:
+                if not isinstance(a_entry, Mapping):
+                    continue
+                aid_raw = str(a_entry.get("internalId") or a_entry.get("id") or "").strip()
+                aname = str(a_entry.get("name") or "").strip()
+                if not aname:
+                    if aid_raw:
+                        unreleased_asc_ids.add(aid_raw)
+                    continue
+                if aid_raw:
+                    asc_id_to_name[aid_raw] = aname
+
+        # Resolve GGG 1.0 `overridePairs` into `options` + automatic `replaces`/`replaced_by`
+        derived_options: dict[int, dict[str, dict[str, Any]]] = defaultdict(dict)
+        inferred_replaces: dict[str, str] = {}
+        inferred_replaced_by: dict[str, str] = {}
+        for c_entry in raw_classes:
+            if not isinstance(c_entry, Mapping):
+                continue
+            cname = str(c_entry.get("name") or "").strip()
+            if not cname or cname not in released_classes:
+                continue
+            cls_ov = c_entry.get("overridePairs")
+            if isinstance(cls_ov, Mapping) and so_map:
+                for base_k, ov_id in cls_ov.items():
+                    ov = _get_override(ov_id)
+                    if ov is None or not str(base_k).isdigit():
+                        continue
+                    derived_options[int(base_k)][cname] = {
+                        "id": int(ov.get("skill") or ov_id) if str(ov_id).isdigit() else ov_id,
+                        "name": _clean_tree_text(str(ov.get("name") or "")).strip(),
+                        "stats": list(_normalize_tree_stats(ov.get("stats"))),
+                    }
+            for a_entry in c_entry.get("ascendancies") or ():
+                if not isinstance(a_entry, Mapping):
+                    continue
+                aname = str(a_entry.get("name") or "").strip()
+                if not aname:
+                    continue
+                asc_ov = a_entry.get("overridePairs")
+                if isinstance(asc_ov, Mapping) and so_map:
+                    target_ascs: set[str] = set()
+                    for base_k, ov_id in asc_ov.items():
+                        base_raw = raw_nodes.get(str(base_k))
+                        if isinstance(base_raw, Mapping):
+                            b_aid = str(base_raw.get("ascendancyId") or "").strip()
+                            b_aname = (
+                                str(base_raw.get("ascendancyName") or "").strip()
+                                or asc_id_to_name.get(b_aid, "")
+                            )
+                            if b_aname and b_aname != aname:
+                                target_ascs.add(b_aname)
+                        ov = _get_override(ov_id)
+                        if ov is None or not str(base_k).isdigit():
+                            continue
+                        ov_stats = list(_normalize_tree_stats(ov.get("stats")))
+                        gname = _granted_name(ov)
+                        if gname and not any(gname.lower() in s.lower() for s in ov_stats):
+                            ov_stats.append(f"Grants Skill: {gname}")
+                        derived_options[int(base_k)][aname] = {
+                            "id": int(ov.get("skill") or ov_id) if str(ov_id).isdigit() else ov_id,
+                            "name": _clean_tree_text(str(ov.get("name") or "")).strip(),
+                            "ascendancyName": aname,
+                            "stats": ov_stats,
+                        }
+                    if len(target_ascs) == 1:
+                        base_asc = next(iter(target_ascs))
+                        inferred_replaces.setdefault(aname, base_asc)
+                        inferred_replaced_by.setdefault(base_asc, aname)
 
         nodes: dict[int, TreeNode] = {}
         raw_key_to_nid: dict[str, int] = {}
@@ -781,12 +956,15 @@ class PassiveTree:
         notables_by_id: dict[int, tuple[str, str, dict[str, str]]] = {}
         class_start_by_name: dict[str, int] = {}
         nodes_by_asc: dict[str, list[TreeNode]] = defaultdict(list)
+        mc_options_for_parent: dict[int, dict[int, TreeNode]] = defaultdict(dict)
 
         parsed_raw_items: list[tuple[str, int, Mapping[str, Any]]] = []
         for raw_k, raw_v in raw_nodes.items():
             if not isinstance(raw_v, Mapping):
                 continue
             raw_k_str = str(raw_k)
+            if raw_k_str == "root" or raw_v.get("isAscendancyOverride"):
+                continue
             skill_val = raw_v.get("skill")
             try:
                 nid = int(skill_val) if skill_val is not None else int(raw_k_str)
@@ -796,23 +974,56 @@ class PassiveTree:
             parsed_raw_items.append((raw_k_str, nid, raw_v))
 
         for raw_k_str, nid, raw_v in parsed_raw_items:
+            asc_id_raw = str(raw_v.get("ascendancyId") or "").strip()
+            asc_name_raw = raw_v.get("ascendancyName")
+            if asc_id_raw:
+                if asc_id_raw in unreleased_asc_ids:
+                    continue
+                mapped_asc = asc_id_to_name.get(asc_id_raw)
+                if mapped_asc is None and asc_id_to_name and not asc_name_raw:
+                    continue
+                asc_name = (
+                    str(asc_name_raw).strip() if asc_name_raw else (mapped_asc or None)
+                )
+            else:
+                asc_name = str(asc_name_raw).strip() if asc_name_raw else None
+
             is_notable = bool(raw_v.get("isNotable"))
             is_keystone = bool(raw_v.get("isKeystone"))
             is_socket = bool(raw_v.get("isJewelSocket"))
-            classes_start = tuple(str(c) for c in (raw_v.get("classesStart") or ()) if c)
+            classes_start_list = [str(c) for c in (raw_v.get("classesStart") or ()) if c]
+            csi = raw_v.get("classStartIndex")
+            if not classes_start_list and csi is not None:
+                csi_items = list(csi) if isinstance(csi, (list, tuple)) else [csi]
+                for item in csi_items:
+                    try:
+                        resolved_c = class_by_index.get(int(item))
+                    except (TypeError, ValueError):
+                        resolved_c = None
+                    if resolved_c and resolved_c not in classes_start_list:
+                        classes_start_list.append(resolved_c)
+            classes_start = tuple(classes_start_list)
             is_class_start = bool(
-                classes_start
-                or raw_v.get("classStartIndex") is not None
-                or raw_v.get("isClassStart")
+                classes_start or csi is not None or raw_v.get("isClassStart")
             )
-            asc_name_raw = raw_v.get("ascendancyName")
-            asc_name = str(asc_name_raw).strip() if asc_name_raw else None
             is_asc_start = bool(raw_v.get("isAscendancyStart"))
             is_asc = bool(asc_name or is_asc_start)
-            is_mc = bool(raw_v.get("isMultipleChoice"))
+            variant_effects = raw_v.get("variantEffects")
+            has_variants = isinstance(variant_effects, list) and len(variant_effects) > 0
+            is_mc = bool(
+                raw_v.get("isMultipleChoice")
+                or raw_v.get("isMultipleChoiceVariant")
+                or has_variants
+            )
             is_mc_opt = bool(raw_v.get("isMultipleChoiceOption"))
-            is_only_image = bool(raw_v.get("isOnlyImage"))
+            is_free_alloc = bool(raw_v.get("isFree") or raw_v.get("isFreeAllocate"))
+            stats_list = list(_normalize_tree_stats(raw_v.get("stats")))
+            gname = _granted_name(raw_v)
+            if gname and not any(gname.lower() in s.lower() for s in stats_list):
+                stats_list.append(f"Grants Skill: {gname}")
+            stats_tuple = tuple(stats_list)
             is_mastery = bool(raw_v.get("isMastery"))
+            is_only_image = bool(raw_v.get("isOnlyImage") or (is_mastery and not stats_tuple))
             grp_raw = raw_v.get("group")
             grp_id = int(grp_raw) if isinstance(grp_raw, int) else None
 
@@ -831,15 +1042,16 @@ class PassiveTree:
             else:
                 ntype = "Normal"
 
-            name = str(raw_v.get("name") or "").strip()
-            stats_tuple = tuple(str(s) for s in (raw_v.get("stats") or ()) if str(s).strip())
-            flav_tuple = tuple(str(f) for f in (raw_v.get("flavourText") or ()) if str(f).strip())
+            name = _clean_tree_text(str(raw_v.get("name") or "")).strip()
+            flav_tuple = _normalize_tree_stats(raw_v.get("flavourText"))
             raw_opts = raw_v.get("options")
             opts_map: dict[str, Mapping[str, Any]] = (
                 {str(ok): ov for ok, ov in raw_opts.items() if isinstance(ov, Mapping)}
                 if isinstance(raw_opts, Mapping)
                 else {}
             )
+            if nid in derived_options:
+                opts_map.update(derived_options[nid])
 
             tnode = TreeNode(
                 node_id=nid,
@@ -862,6 +1074,7 @@ class PassiveTree:
                 stats=stats_tuple,
                 flavour_text=flav_tuple,
                 options=opts_map,
+                is_free_allocate=is_free_alloc,
             )
             nodes[nid] = tnode
             adj_mut.setdefault(nid, set())
@@ -896,24 +1109,80 @@ class PassiveTree:
                     if raw_k_str.isdigit():
                         notables_by_id[int(raw_k_str)] = entry
 
+            # Synthesize GGG 1.0 `variantEffects` choice options directly onto parent notable.
+            if has_variants:
+                for ve in variant_effects:
+                    if not isinstance(ve, Mapping) or ve.get("effect") is None:
+                        continue
+                    try:
+                        eff_nid = int(ve["effect"])
+                    except (TypeError, ValueError):
+                        continue
+                    ov = _get_override(eff_nid)
+                    opt_name = _clean_tree_text(str((ov or {}).get("name") or "")).strip()
+                    opt_stats_list = list(
+                        _normalize_tree_stats((ov or {}).get("stats") or ve.get("stats"))
+                    )
+                    opt_gname = _granted_name(ov or {}) or _granted_name(ve)
+                    if opt_gname and not any(
+                        opt_gname.lower() in s.lower() for s in opt_stats_list
+                    ):
+                        opt_stats_list.append(f"Grants Skill: {opt_gname}")
+                    if not opt_name:
+                        opt_name = opt_gname or f"Option {eff_nid}"
+                    opt_node = TreeNode(
+                        node_id=eff_nid,
+                        raw_key=str(eff_nid),
+                        name=opt_name,
+                        group=grp_id,
+                        node_type="MultipleChoiceOption",
+                        is_notable=False,
+                        is_keystone=False,
+                        is_jewel_socket=False,
+                        is_class_start=False,
+                        classes_start=(),
+                        is_ascendancy_start=False,
+                        is_ascendancy=is_asc,
+                        is_multiple_choice=False,
+                        is_multiple_choice_option=True,
+                        is_only_image=False,
+                        is_mastery=False,
+                        ascendancy_name=asc_name,
+                        stats=tuple(opt_stats_list),
+                        flavour_text=_normalize_tree_stats((ov or {}).get("flavourText")),
+                        options={},
+                    )
+                    nodes.setdefault(eff_nid, opt_node)
+                    mc_options_for_parent[nid][eff_nid] = opt_node
+                    if asc_name:
+                        notables_by_id.setdefault(eff_nid, ("ascendancy", opt_name, {}))
+
         for _raw_k_str, nid, raw_v in parsed_raw_items:
+            if nid not in nodes:
+                continue
             for conn_key in ("connections", "out", "in"):
                 for entry in raw_v.get(conn_key) or ():
-                    raw_cid = entry["id"] if isinstance(entry, Mapping) and "id" in entry else entry
+                    if isinstance(entry, Mapping):
+                        raw_cid = entry.get("id")
+                        if raw_cid is None:
+                            raw_cid = entry.get("to")
+                    else:
+                        raw_cid = entry
+                    if raw_cid is None or str(raw_cid) == "root":
+                        continue
                     cid = raw_key_to_nid.get(str(raw_cid))
                     if cid is None:
                         try:
                             cid = int(raw_cid)
                         except (TypeError, ValueError):
                             continue
-                    if cid == nid:
+                    if cid == nid or cid not in nodes:
                         continue
                     adj_mut.setdefault(nid, set()).add(cid)
                     adj_mut.setdefault(cid, set()).add(nid)
 
         adjacency = {nid: frozenset(nbrs) for nid, nbrs in adj_mut.items()}
 
-        mc_options_for_parent: dict[int, dict[int, TreeNode]] = defaultdict(dict)
         for nid, tnode in nodes.items():
             if not tnode.is_multiple_choice_option:
                 continue
@@ -924,13 +1193,13 @@ class PassiveTree:
 
         classes_out: dict[str, TreeClassInfo] = {}
         ascendancies_out: dict[str, TreeAscendancyInfo] = {}
-        raw_classes = raw.get("classes") or []
 
+        out_cls_idx = 0
         for idx, c_entry in enumerate(raw_classes):
             if not isinstance(c_entry, Mapping):
                 continue
             cname = str(c_entry.get("name") or "").strip()
-            if not cname:
+            if not cname or (released_classes and cname not in released_classes):
                 continue
             cid = int(c_entry.get("integerId", idx))
             b_str = int(c_entry.get("base_str", 7))
@@ -945,12 +1214,20 @@ class PassiveTree:
                 if not aname:
                     continue
                 internal_id = str(a_entry.get("internalId") or a_entry.get("id") or "") or None
-                replaces = str(a_entry["replace"]) if a_entry.get("replace") else None
-                replaced_by = str(a_entry["replaceBy"]) if a_entry.get("replaceBy") else None
+                replaces = (
+                    str(a_entry["replace"])
+                    if a_entry.get("replace")
+                    else inferred_replaces.get(aname)
+                )
+                replaced_by = (
+                    str(a_entry["replaceBy"])
+                    if a_entry.get("replaceBy")
+                    else inferred_replaced_by.get(aname)
+                )
                 asc_info = _build_ascendancy_info(
                     aname=aname,
                     cname=cname,
-                    class_index=idx,
+                    class_index=out_cls_idx,
                     class_internal_id=cid,
                     ascendancy_id=a_idx,
                     internal_id=internal_id,
@@ -964,7 +1241,7 @@ class PassiveTree:
                 ascendancies_out[aname] = asc_info
 
             classes_out[cname] = TreeClassInfo(
-                class_index=idx,
+                class_index=out_cls_idx,
                 class_id=cid,
                 name=cname,
                 base_str=b_str,
@@ -973,6 +1250,7 @@ class PassiveTree:
                 start_node_id=class_start_by_name.get(cname),
                 ascendancies=tuple(asc_list),
             )
+            out_cls_idx += 1
 
         raw_jewels = raw.get("jewelSlots") or ()
         jewel_slots = tuple(
@@ -995,6 +1273,7 @@ class PassiveTree:
             keystones_by_id=keystones_by_id,
             notables_by_id=notables_by_id,
             _class_start_by_name=class_start_by_name,
+            tree_source=tree_source,
         )
 
     def get_class(self, class_name: str) -> TreeClassInfo | None:
@@ -1378,6 +1657,7 @@ class PassiveTree:
 
 
 _PASSIVE_TREE_CACHE: dict[tuple[Path, int, int], PassiveTree] = {}
+_SQLITE_TREE_CACHE: dict[tuple[Path, int, int], PassiveTree] = {}
 
 
 def load_passive_tree(
@@ -1404,7 +1684,12 @@ def load_passive_tree(
     if not isinstance(raw, Mapping):
         raise ValueError(f"Expected mapping root in PoB2 tree file: {resolved}")
 
-    tree = PassiveTree.from_raw_dict(raw, tree_version=ver, source_path=resolved)
+    tree = PassiveTree.from_raw_dict(
+        raw,
+        tree_version=ver,
+        source_path=resolved,
+        tree_source=f"pob2:TreeData/{ver}",
+    )
     _PASSIVE_TREE_CACHE[ck] = tree
     return tree
 
@@ -1422,6 +1707,163 @@ def try_load_passive_tree(
         return None
 
 
+def load_passive_tree_from_sqlite(db_path: Path | str | None = None) -> PassiveTree:
+    """Reconstruct and mtime-cache a complete `PassiveTree` from bundled `poe2.sqlite`."""
+    resolved = (
+        Path(db_path).expanduser().resolve()
+        if db_path is not None
+        else get_gamedata_db_path().resolve()
+    )
+    if not resolved.is_file():
+        raise FileNotFoundError(f"PoE2 gamedata SQLite DB not found: {resolved}")
+
+    st = resolved.stat()
+    ck = (resolved, st.st_mtime_ns, st.st_size)
+    cached = _SQLITE_TREE_CACHE.get(ck)
+    if cached is not None:
+        return cached
+
+    conn = sqlite3.connect(f"{resolved.as_uri()}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        tables = {
+            str(r["name"])
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        if "passive_nodes" not in tables or "passive_tree_classes" not in tables:
+            raise FileNotFoundError(
+                f"SQLite DB {resolved} lacks passive_tree_classes / passive_nodes tables"
+            )
+
+        meta = {str(r["key"]): str(r["value"]) for r in conn.execute("SELECT key, value FROM meta")}
+        tree_ver = meta.get("tree_version") or "unknown"
+        tree_src = meta.get("tree_source") or "sqlite:poe2.sqlite"
+
+        cls_rows = conn.execute(
+            "SELECT class_index, class_id, name, base_str, base_dex, base_int, "
+            "start_node_id, ascendancies_json FROM passive_tree_classes ORDER BY class_index ASC"
+        ).fetchall()
+        if not cls_rows:
+            raise FileNotFoundError(f"SQLite DB {resolved} has empty passive_tree_classes table")
+
+        raw_classes: list[dict[str, Any]] = []
+        for r in cls_rows:
+            raw_classes.append(
+                {
+                    "integerId": int(r["class_id"]),
+                    "name": str(r["name"]),
+                    "base_str": int(r["base_str"]),
+                    "base_dex": int(r["base_dex"]),
+                    "base_int": int(r["base_int"]),
+                    "ascendancies": json.loads(str(r["ascendancies_json"] or "[]")),
+                }
+            )
+
+        node_cols = {
+            str(r["name"]) for r in conn.execute("PRAGMA table_info(passive_nodes)").fetchall()
+        }
+        has_extra = {
+            "is_free_allocate",
+            "is_multiple_choice",
+            "options_json",
+        }.issubset(node_cols)
+        select_extra = (
+            ", is_free_allocate, is_multiple_choice, options_json" if has_extra else ""
+        )
+        node_rows = conn.execute(
+            "SELECT node_id, name, node_type, is_keystone, is_notable, is_ascendancy, "
+            "is_jewel_socket, is_class_start, class_name, ascendancy_name, group_id, "
+            f"stats_json, flavour_text, connections_json{select_extra} "
+            "FROM passive_nodes WHERE node_type != 'ascendancy_override'"
+        ).fetchall()
+        if not node_rows:
+            raise FileNotFoundError(f"SQLite DB {resolved} has empty passive_nodes table")
+
+        raw_nodes: dict[str, dict[str, Any]] = {}
+        for r in node_rows:
+            nid_str = str(r["node_id"])
+            if not nid_str.isdigit():
+                continue
+            nid_int = int(nid_str)
+            ntype = str(r["node_type"])
+            is_class_start = bool(r["is_class_start"])
+            classes_start: list[str] = []
+            if is_class_start and r["class_name"]:
+                classes_start = [c.strip() for c in str(r["class_name"]).split(",") if c.strip()]
+            raw_flavour = r["flavour_text"]
+            flavour_list = [str(raw_flavour)] if raw_flavour else []
+            opts = (
+                json.loads(str(r["options_json"] or "{}"))
+                if has_extra and r["options_json"]
+                else {}
+            )
+            raw_nodes[nid_str] = {
+                "skill": nid_int,
+                "name": str(r["name"]),
+                "group": r["group_id"],
+                "isKeystone": bool(r["is_keystone"]),
+                "isNotable": bool(r["is_notable"]),
+                "isJewelSocket": bool(r["is_jewel_socket"]),
+                "isClassStart": is_class_start,
+                "classesStart": classes_start,
+                "isAscendancyStart": ntype == "ascendancy_start",
+                "isMultipleChoice": bool(r["is_multiple_choice"]) if has_extra else False,
+                "isMultipleChoiceOption": ntype == "multiple_choice_option",
+                "isFreeAllocate": bool(r["is_free_allocate"]) if has_extra else False,
+                "ascendancyName": r["ascendancy_name"],
+                "stats": json.loads(str(r["stats_json"] or "[]")),
+                "flavourText": flavour_list,
+                "out": json.loads(str(r["connections_json"] or "[]")),
+                "options": opts,
+            }
+    finally:
+        conn.close()
+
+    tree = PassiveTree.from_raw_dict(
+        {"classes": raw_classes, "nodes": raw_nodes},
+        tree_version=tree_ver,
+        source_path=resolved,
+        tree_source=tree_src,
+    )
+    _SQLITE_TREE_CACHE[ck] = tree
+    return tree
+
+
+def try_load_passive_tree_from_sqlite(db_path: Path | str | None = None) -> PassiveTree | None:
+    """Load `PassiveTree` from SQLite gamedata, returning `None` if absent or incompatible."""
+    try:
+        return load_passive_tree_from_sqlite(db_path)
+    except (FileNotFoundError, OSError, ValueError, sqlite3.Error):
+        return None
+
+
+def load_knowledge_passive_tree(
+    tree_path: Path | str | None = None,
+    *,
+    db_path: Path | str | None = None,
+) -> PassiveTree:
+    """Load newest `PassiveTree` for knowledge/meta queries (preferring 1.0 SQLite over 0.5 PoB2).
+
+    When `tree_path` is explicitly provided (e.g. `--diff-from 0_5` or test fixtures),
+    always load that exact path. Otherwise, pick the newest tree version between local
+    PoB2 `TreeData` and bundled `poe2.sqlite` (preferring PoB2 on equal versions).
+    """
+    if tree_path is not None:
+        return load_passive_tree(tree_path)
+
+    pob_tree = try_load_passive_tree()
+    sqlite_tree = try_load_passive_tree_from_sqlite(db_path)
+    if sqlite_tree is not None and pob_tree is not None:
+        if _version_sort_key(sqlite_tree.tree_version) > _version_sort_key(pob_tree.tree_version):
+            return sqlite_tree
+        return pob_tree
+    if sqlite_tree is not None:
+        return sqlite_tree
+    if pob_tree is not None:
+        return pob_tree
+    return load_passive_tree()
+
+
 __all__ = [
     "AscendancyChoiceView",
     "AscendancyNodeView",
@@ -1432,9 +1874,12 @@ __all__ = [
     "TreeNode",
     "discover_latest_tree_version",
     "extract_granted_skill_fields",
+    "load_knowledge_passive_tree",
     "load_passive_tree",
+    "load_passive_tree_from_sqlite",
     "parse_lua_skill_entries",
     "parse_lua_table",
     "resolve_tree_source",
     "try_load_passive_tree",
+    "try_load_passive_tree_from_sqlite",
 ]

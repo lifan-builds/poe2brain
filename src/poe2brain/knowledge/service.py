@@ -228,7 +228,7 @@ class KnowledgeService:
         if self._meta_unavailable:
             return None
         try:
-            svc = MetaService()
+            svc = MetaService(db_path=self.db.db_path)
             svc._ensure_tree_loaded()
             self._meta_service = svc
             return svc
@@ -471,6 +471,17 @@ class KnowledgeService:
                     "LIMIT 12",
                     (like_sub, like_sub, like_sub),
                 ),
+                (
+                    "passive_node",
+                    "SELECT node_id AS id, name AS title, "
+                    "CASE WHEN is_ascendancy = 1 THEN 'ascendancy' ELSE node_type END AS category "
+                    "FROM passive_nodes "
+                    "WHERE node_type NOT IN ('ascendancy_start', 'class_start') "
+                    "AND (is_keystone = 1 OR is_notable = 1 OR is_ascendancy = 1 "
+                    "OR node_type IN ('multiple_choice_option', 'ascendancy_override')) "
+                    "AND (lower(name) = ? OR lower(name) LIKE ?) LIMIT 12",
+                    (q_norm, like_prefix),
+                ),
             ]
             for dtype, sql, params in exact_queries:
                 if doc_type_filter and doc_type_filter != dtype:
@@ -669,16 +680,22 @@ class KnowledgeService:
         final_candidates.sort(key=lambda x: (-x[0], x[1], x[2]))
 
         records: list[KnowledgeRecord] = []
+        seen_passive_node_titles: set[str] = set()
         for pts, dtype, did in final_candidates:
             rec = self._hydrate_record(dtype, did, round(pts, 3))
             if rec is None:
                 continue
             self._attach_localized_names(rec)
             self._attach_patch_1_0_delta(rec)
-            dedup = (rec.kind, rec.title.lower())
+            t_low = rec.title.lower()
+            if rec.kind == "passive" and t_low in seen_passive_node_titles:
+                continue
+            dedup = (rec.kind, t_low)
             if rec.kind in ("gem", "base_item", "passive") and dedup in seen_titles_by_type:
                 continue
             seen_titles_by_type.add(dedup)
+            if rec.kind == "passive_node":
+                seen_passive_node_titles.add(t_low)
             records.append(rec)
             if len(records) >= limit:
                 break
@@ -712,6 +729,7 @@ class KnowledgeService:
             "ascendancy": ("ascendancy",),
             "class": ("class",),
             "passive": ("passive",),
+            "passive_node": ("passive",),
             "keyword": ("passive", "skill", "ascendancy", "unique"),
         }
         cats = cat_map.get(rec.kind)
@@ -731,6 +749,7 @@ class KnowledgeService:
             "augment": "augment",
             "ascendancy": "ascendancy",
             "passive": "keystone",
+            "passive_node": "keystone",
         }
         et = kind_to_entity.get(rec.kind)
         if et is None:
@@ -752,6 +771,51 @@ class KnowledgeService:
         doc_id: str,
         score: float,
     ) -> KnowledgeRecord | None:
+        if doc_type == "passive_node":
+            row = self.db.query_one("SELECT * FROM passive_nodes WHERE node_id = ?", (doc_id,))
+            if row is None:
+                return None
+            stats = json.loads(str(row["stats_json"] or "[]"))
+            recipe = json.loads(str(row["recipe_json"] or "[]"))
+            node_type = str(row["node_type"])
+            cls_name = row["class_name"]
+            asc_name = row["ascendancy_name"]
+            owner_bits = [str(x) for x in (cls_name, asc_name) if x]
+            owner_str = f" [{' / '.join(owner_bits)}]" if owner_bits else ""
+            rec_str = f" | Anoint: {', '.join(recipe)}" if len(recipe) == 3 else ""
+            stat_str = "; ".join(stats) if stats else "(no stat lines)"
+            summary = _truncate_text(
+                f"{node_type}{owner_str}: {stat_str}{rec_str}",
+                340,
+            )
+            cat = "ascendancy" if row["is_ascendancy"] else node_type
+            t_ver = str(row["tree_version"])
+            t_src = str(row["tree_source"])
+            return KnowledgeRecord(
+                id=str(row["node_id"]),
+                kind="passive_node",
+                title=str(row["name"]),
+                summary=summary,
+                category=cat,
+                score=score,
+                source_ref=f"PassiveTree/{t_ver} ({t_src})",
+                metadata={
+                    "node_id": str(row["node_id"]),
+                    "string_id": row["string_id"],
+                    "node_type": node_type,
+                    "is_keystone": bool(row["is_keystone"]),
+                    "is_notable": bool(row["is_notable"]),
+                    "is_ascendancy": bool(row["is_ascendancy"]),
+                    "class_name": cls_name,
+                    "ascendancy_name": asc_name,
+                    "stats": stats,
+                    "recipe": recipe,
+                    "flavour_text": row["flavour_text"],
+                    "tree_version": t_ver,
+                    "tree_source": t_src,
+                },
+            )
+
         if doc_type == "passive":
             locales = self._lookup_locales(doc_id, ("passive",))
             if not locales:
@@ -1092,7 +1156,7 @@ class KnowledgeService:
                 summary=summary,
                 category=detail.class_name,
                 score=score,
-                source_ref=f"PoB2 TreeData/{meta_svc.tree_version}",
+                source_ref=f"PassiveTree/{meta_svc.tree_version} ({meta_svc.tree_source})",
                 metadata={
                     "class_name": detail.class_name,
                     "notable_count": detail.notable_count,
@@ -1150,7 +1214,7 @@ class KnowledgeService:
                 summary=_truncate_text(summary, 280),
                 category="class",
                 score=score,
-                source_ref=f"PoB2 TreeData/{meta_svc.tree_version}",
+                source_ref=f"PassiveTree/{meta_svc.tree_version} ({meta_svc.tree_source})",
                 metadata={
                     "class_id": cls_obj.class_id,
                     "ascendancies": asc_names,
