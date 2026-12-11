@@ -51,6 +51,10 @@ ZH_CLASS = {
     "夏烏拉侍僧": "Acolyte of Chayula",
     "天啟先知": "Oracle",
     "狂徒薩滿": "Shaman",
+    "斷罪驍騎": "Knight",
+    "萬兵之主": "Master at Arms",
+    "刺客": "Assassin",
+    "潛伏者": "Infiltrator",
 }
 
 # Taiwan client: "] : 名字（武聖）目前等級： 92" (full-width parens/colon).

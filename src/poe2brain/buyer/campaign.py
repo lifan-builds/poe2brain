@@ -214,8 +214,21 @@ class Route:
         self.steps: list[dict[str, Any]] = []
         for a in data["acts"]:
             for i, s in enumerate(a["steps"]):
+                if not s.get("t"):  # a zone listed without directions yet (1.0 acts 5-6)
+                    s = {**s, "t": self._no_guide(s["area"], data), "p": []}
                 self.steps.append({**s, "act": a["act"], "i": i})
         self.start_area: str = data.get("startArea") or "G1_1"
+
+    @staticmethod
+    def _no_guide(area: str, data: dict[str, Any]) -> str:
+        info = (data.get("areaInfo") or {}).get(area) or {}
+        out = "這區還沒有走法攻略。"
+        bosses = [b.get("zh") or b.get("en") or "" for b in info.get("bosses") or []]
+        if any(bosses):
+            out += f"這區的王：{'、'.join(b for b in bosses if b)}。"
+        if info.get("wp"):
+            out += "有傳送點。"
+        return out
 
     def _anchor(self, ptr: int) -> tuple[int, str] | None:
         if not self.steps:
