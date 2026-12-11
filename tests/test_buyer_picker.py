@@ -280,6 +280,11 @@ def test_tierlist_tiers_join_guides() -> None:
     }
     ctx = {"state": {"loaderData": {"root": {}, "branch-posts": {"post": post}}}}
     html = f"<script>window.__remixContext = {json.dumps(ctx)};</script>"
+    for tax in (
+        {"game_version": ["conquerors-of-wraeclast-1-0"]},
+        {"gameVersion": ["Conquerors of Wraeclast 1.0"]},
+    ):
+        assert bp._patch_of({"taxonomies": tax})[0] == "1.0"
     tl = bp.parse_maxroll_tierlist(html)
     assert tl["patch"] == "0.5.5" and tl["modified"] == "2026-11-03"
     key = bp._norm_url(item["link"] + "/")
