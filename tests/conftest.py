@@ -73,6 +73,14 @@ def _guard_real_poe2_filter_dir(
     yield guarded_dir
 
 
+@pytest.fixture(autouse=True)
+def _isolate_telemetry_log_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Redirect local telemetry logs into tmp_path so pytest never pollutes ~/.poe2brain/logs."""
+    log_dir = tmp_path / "_poe2_telemetry_logs"
+    monkeypatch.setenv("POE2BRAIN_LOG_DIR", str(log_dir))
+    return log_dir
+
+
 @pytest.fixture(scope="session")
 def pob_daemon_socket() -> Iterator[Path]:
     """Share one warm local Unix-socket PoB2 LuaJIT daemon across cross-process tests."""

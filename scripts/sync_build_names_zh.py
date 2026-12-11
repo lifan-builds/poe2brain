@@ -459,6 +459,26 @@ def sync_all() -> None:
             _add_alias(cat, en_nm, "zh-TW", _norm_roman(tw_nm))
             _add_alias(cat, en_nm, "zh-TW-s", _norm_roman(converter.convert(tw_nm)))
 
+    conquerors_preview_path = BUNDLED_DATA_DIR / "conquerors_1_0_preview.json"
+    if conquerors_preview_path.is_file():
+        conq_doc = json.loads(conquerors_preview_path.read_text(encoding="utf-8"))
+        for cat, mapping in (conq_doc.get("zh_labels") or {}).items():
+            if cat not in data or not isinstance(mapping, dict):
+                continue
+            for en_nm, forms in sorted(mapping.items()):
+                if not isinstance(forms, dict):
+                    continue
+                zh_tw = str(forms.get("zh_tw") or "").strip()
+                zh_cn = str(forms.get("zh_cn") or "").strip() or (
+                    converter.convert(zh_tw) if zh_tw else ""
+                )
+                if zh_cn and _CJK_RE.search(zh_cn):
+                    data[cat].setdefault(en_nm, zh_cn)
+                    _add_alias(cat, en_nm, "zh-CN", zh_cn)
+                    _add_alias(cat, en_nm, "zh-TW-s", zh_cn)
+                if zh_tw and _CJK_RE.search(zh_tw):
+                    _add_alias(cat, en_nm, "zh-TW", zh_tw)
+
     entity_aliases.sort()
     seed_path = BUNDLED_DATA_DIR / "zh_localization.json.gz"
     with gzip.open(seed_path, "wt", encoding="utf-8") as gz:

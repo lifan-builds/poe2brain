@@ -166,10 +166,80 @@ def fetch_wegame_bundle(
             http.close()
 
 
+_CLASS_1_0_FALLBACKS: dict[str, tuple[str, str, str]] = {
+    "duelist": ("Mercenary", "Duelist", ""),
+    "决斗者": ("Mercenary", "Duelist", ""),
+    "theknight": ("Mercenary", "Duelist", "The Knight"),
+    "knight": ("Mercenary", "Duelist", "The Knight"),
+    "骑士": ("Mercenary", "Duelist", "The Knight"),
+    "themasteratarms": ("Mercenary", "Duelist", "The Master at Arms"),
+    "masteratarms": ("Mercenary", "Duelist", "The Master at Arms"),
+    "武器大师": ("Mercenary", "Duelist", "The Master at Arms"),
+    "shadow": ("Monk", "Shadow", ""),
+    "暗影刺客": ("Monk", "Shadow", ""),
+    "暗影": ("Monk", "Shadow", ""),
+    "theassassin": ("Monk", "Shadow", "The Assassin"),
+    "assassin": ("Monk", "Shadow", "The Assassin"),
+    "刺客": ("Monk", "Shadow", "The Assassin"),
+    "theinfiltrator": ("Monk", "Shadow", "The Infiltrator"),
+    "infiltrator": ("Monk", "Shadow", "The Infiltrator"),
+    "渗透者": ("Monk", "Shadow", "The Infiltrator"),
+}
+
+_FALLBACK_1_0_GEM_RENAMES: dict[str, str] = {
+    "shockburst shards": "Galvanic Shards",
+    "galvanic rounds": "Shockburst Rounds",
+    "projected mirage": "Mirage Archer",
+    "malignant growth": "Accelerated Growth II",
+    "find weakness": "Ambush",
+    "measured ammo conservation": "Ammo Conservation III",
+    "master's will": "Bidding III",
+    "surprise attack": "Blind I",
+    "blinding potency": "Blind II",
+    "pure brutality": "Brutality III",
+    "ancestral crescendo": "Crescendo III",
+    "elemental conflux": "Elemental Armament III",
+    "charged sparks": "Empowered Sparks I",
+    "polar sparks": "Empowered Sparks I",
+    "inferno": "Eternal Flame III",
+    "fresh clip": "Fresh Clip I",
+    "rapid clip": "Fresh Clip II",
+    "charge inhibitor": "Inhibitor",
+    "tectonic ground": "Jagged Ground II",
+    "burst nova": "Nova Projectiles II",
+    "overamplification": "Overcharge",
+    "pin": "Pin I",
+    "pervasive profanity": "Profanity II",
+    "phasing": "Projectile Acceleration II",
+    "heavy projectiles i": "Projectile Deceleration I",
+    "heavy projectiles ii": "Projectile Deceleration II",
+    "frantic rapid attacks": "Rapid Attacks III",
+    "subjugation": "Refraction III",
+    "remnant resonance": "Remnant Potency II",
+    "relentless stun": "Stun III",
+    "acute affliction": "Swift Affliction III",
+    "thrill of the kill i": "Thrill of the Kill",
+    "seismic upheaval": "Upheaval II",
+}
+
+
+def _get_1_0_gem_reverse_rename_map() -> dict[str, str]:
+    try:
+        from poe2brain.knowledge.patch_deltas import get_1_0_reverse_rename_map
+
+        loaded = get_1_0_reverse_rename_map("gem")
+        if loaded:
+            return loaded
+    except (ImportError, OSError, ValueError):
+        return dict(_FALLBACK_1_0_GEM_RENAMES)
+    return dict(_FALLBACK_1_0_GEM_RENAMES)
+
+
 def _resolve_class_and_ascendancy(
     raw_class: str,
     catalog: LocaleCatalog,
     tree: PassiveTree | None = None,
+    unmodeled_1_0: list[str] | None = None,
 ) -> tuple[str, str]:
     cleaned = strip_inline_markup(raw_class).strip()
     if not cleaned:
@@ -191,11 +261,34 @@ def _resolve_class_and_ascendancy(
                         return tree.ascendancies[en_nm].class_name, en_nm
                     if not target_is_asc and en_nm in tree.classes:
                         return en_nm, ""
+
+        fb = _CLASS_1_0_FALLBACKS.get(norm) or _CLASS_1_0_FALLBACKS.get(cleaned)
+        if fb is not None:
+            fb_cls, canon_cls, canon_asc = fb
+            target_cls = fb_cls if fb_cls in tree.classes else next(iter(tree.classes), "Witch")
+            if unmodeled_1_0 is not None:
+                unmodeled_1_0.append(f"class:{canon_cls} -> fallback:{target_cls}")
+                if canon_asc:
+                    unmodeled_1_0.append(
+                        f"ascendancy:{canon_asc} -> unmodeled in {tree.tree_version or '0_5'}"
+                    )
+            return target_cls, ""
+
+        if unmodeled_1_0 is not None:
+            unmodeled_1_0.append(f"class:{cleaned} -> fallback:Witch")
         return "Witch", ""
 
     for en_nm, zh_nm in catalog.build_names.get("class", {}).items():
         if zh_nm == cleaned or re.sub(r"[\s_-]+", "", en_nm).lower() == norm:
             return en_nm, ""
+    fb = _CLASS_1_0_FALLBACKS.get(norm) or _CLASS_1_0_FALLBACKS.get(cleaned)
+    if fb is not None:
+        fb_cls, canon_cls, canon_asc = fb
+        if unmodeled_1_0 is not None:
+            unmodeled_1_0.append(f"class:{canon_cls} -> fallback:{fb_cls}")
+            if canon_asc:
+                unmodeled_1_0.append(f"ascendancy:{canon_asc} -> unmodeled in 0_5")
+        return fb_cls, ""
     return "Witch", ""
 
 
@@ -215,14 +308,18 @@ _KEYWORD_ITEM_CLASS_FALLBACKS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("魔力",), "ManaFlask"),
     (("生命",), "LifeFlask"),
     (("法器",), "Focus"),
-    (("圆盾",), "Targe"),
-    (("塔盾",), "Tower Shield"),
-    (("纹章盾",), "Crest Shield"),
-    (("轻盾",), "Buckler"),
+    (("圆盾", "targe"), "Targe"),
+    (("塔盾", "tower shield"), "Tower Shield"),
+    (("纹章盾", "crest shield"), "Crest Shield"),
+    (("轻盾", "buckler"), "Buckler"),
     (("盾", "格挡"), "Tower Shield"),
     (("盾", "格挡"), "Shield"),
+    (("双手剑", "巨剑", "two hand sword", "greatsword", "claymore"), "Two Hand Sword"),
+    (("单手剑", "细剑", "one hand sword", "sword", "rapier", "sabre"), "One Hand Sword"),
+    (("匕首", "dagger", "stiletto", "poignard", "kris"), "Dagger"),
+    (("陷阱", "trap"), "Trap"),
     (("箭袋",), "Quiver"),
-    (("战矛", "长矛"), "Spear"),
+    (("战矛", "长矛", "bladed spear"), "Spear"),
     (("战弩", "十字弓", "弩"), "Crossbow"),
     (("弓",), "Bow"),
     (("细杖", "节杖"), "Warstaff"),
@@ -231,21 +328,37 @@ _KEYWORD_ITEM_CLASS_FALLBACKS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("法杖",), "Wand"),
 )
 
+_PROXY_BASE_1_0_BY_CLASS: dict[str, str] = {
+    "Tower Shield": "Splintered Tower Shield",
+    "Crest Shield": "Blazon Crest Shield",
+    "Targe": "Hardwood Targe",
+    "Buckler": "Leather Buckler",
+    "One Hand Sword": "Shortsword",
+    "Two Hand Sword": "Iron Greatsword",
+    "Dagger": "Glass Shank",
+    "Trap": "Clay Trap",
+}
+
 
 def _infer_base_from_item_class(
     raw_eq: Mapping[str, Any], raw_base_zh: str, catalog: LocaleCatalog
 ) -> str | None:
     """Pick the class-default base when the zh base name is unknown but its class is evident."""
+    if raw_base_zh.strip().lower() == "bladed spear":
+        return "Sword Spear"
     prop_txt = " ".join(
         strip_inline_markup(str(p.get("name") or ""))
         for p in (raw_eq.get("properties") or [])
         if isinstance(p, dict)
     )
     combined = f"{raw_base_zh} {prop_txt}"
+    combined_low = combined.lower()
     for keywords, item_class in _KEYWORD_ITEM_CLASS_FALLBACKS:
-        if any(kw in combined for kw in keywords):
+        if any(kw in combined_low for kw in keywords):
             if base := catalog.default_base_by_class.get(item_class):
                 return base
+            if proxy := _PROXY_BASE_1_0_BY_CLASS.get(item_class):
+                return proxy
     inv = str(raw_eq.get("inventoryId") or "")
     item_class = _SLOT_ITEM_CLASS_FALLBACKS.get(inv, "")
     return catalog.default_base_by_class.get(item_class) if item_class else None
@@ -484,6 +597,8 @@ def _extract_gem_level_quality_reservation(
 def _resolve_gem_entry(
     raw_gem: Mapping[str, Any],
     catalog: LocaleCatalog,
+    *,
+    renamed_gems_1_0: list[str] | None = None,
 ) -> tuple[str, str, bool, str | None] | None:
     """Return `(gem_id, english_name_spec, is_support, spectre_id)`."""
     raw_label = strip_inline_markup(
@@ -524,14 +639,41 @@ def _resolve_gem_entry(
     if not en_name:
         return None
 
-    low = en_name.lower().removesuffix(" support").strip()
+    low = en_name.replace("\u2019", "'").lower().removesuffix(" support").strip()
     if is_sup:
         gid = catalog.support_gems_by_en.get(low) or catalog.active_gems_by_en.get(low)
     else:
         gid = catalog.active_gems_by_en.get(low) or catalog.support_gems_by_en.get(low)
+
+    resolved_name = en_name.removesuffix(" Support")
+    is_synthetic_1_0_gid = bool(gid) and not str(gid).startswith("Metadata/")
+    if not gid or is_synthetic_1_0_gid or (low == "elemental conflux" and is_sup):
+        rename_map = _get_1_0_gem_reverse_rename_map()
+        mapped = rename_map.get(low)
+        if mapped and (low != "elemental conflux" or is_sup):
+            mapped_low = mapped.lower().strip()
+            mapped_gid = (
+                (
+                    catalog.support_gems_by_en.get(mapped_low)
+                    or catalog.active_gems_by_en.get(mapped_low)
+                )
+                if is_sup
+                else (
+                    catalog.active_gems_by_en.get(mapped_low)
+                    or catalog.support_gems_by_en.get(mapped_low)
+                )
+            )
+            if not mapped_gid and mapped_low == "empowered sparks ii":
+                mapped = "Empowered Sparks I"
+                mapped_gid = catalog.support_gems_by_en.get("empowered sparks i")
+            if mapped_gid:
+                if renamed_gems_1_0 is not None:
+                    renamed_gems_1_0.append(f"{resolved_name} -> {mapped}")
+                return mapped_gid, mapped, is_sup, None
+
     if not gid:
         return None
-    return gid, en_name.removesuffix(" Support"), is_sup, None
+    return gid, resolved_name, is_sup, None
 
 
 def _quest_config_inputs(
@@ -657,8 +799,10 @@ def wegame_bundle_to_pob2_xml(
     )
     char_name = strip_inline_markup(str(role.get("name") or "")).strip() or "CN Character"
     level = max(1, min(100, int(role.get("level") or 90)))
+    unmodeled_1_0: list[str] = []
+    renamed_gems_1_0: list[str] = []
     class_name, ascendancy = _resolve_class_and_ascendancy(
-        str(role.get("class_name") or ""), catalog, tree=tree
+        str(role.get("class_name") or ""), catalog, tree=tree, unmodeled_1_0=unmodeled_1_0
     )
 
     cls_info = tree.get_class(class_name) if tree is not None else None
@@ -679,7 +823,17 @@ def wegame_bundle_to_pob2_xml(
     specs = tt.get("specialisations") if isinstance(tt.get("specialisations"), Mapping) else {}
     ws1_nodes = [int(h) for h in (specs.get("set1") or []) if isinstance(h, (int, float))]
     ws2_nodes = [int(h) for h in (specs.get("set2") or []) if isinstance(h, (int, float))]
-    all_tree_nodes = list(dict.fromkeys([*raw_hashes, *ws1_nodes, *ws2_nodes]))
+    all_raw_nodes = list(dict.fromkeys([*raw_hashes, *ws1_nodes, *ws2_nodes]))
+    if tree is not None and tree.nodes:
+        known_nodes = tree.nodes
+        all_tree_nodes = [n for n in all_raw_nodes if n in known_nodes]
+        ws1_nodes = [n for n in ws1_nodes if n in known_nodes]
+        ws2_nodes = [n for n in ws2_nodes if n in known_nodes]
+        dropped_nodes = len(all_raw_nodes) - len(all_tree_nodes)
+        if dropped_nodes > 0:
+            unmodeled_1_0.append(f"unknown_passive_nodes:{dropped_nodes}")
+    else:
+        all_tree_nodes = all_raw_nodes
 
     str_nodes: list[str] = []
     dex_nodes: list[str] = []
@@ -690,6 +844,8 @@ def wegame_bundle_to_pob2_xml(
             continue
         nid_str = str(raw_nid).strip()
         if not nid_str.isdigit():
+            continue
+        if tree is not None and tree.nodes and int(nid_str) not in tree.nodes:
             continue
         ov_id = str(ov.get("id") or "").lower()
         if (ov.get("grantedStrength") or 0) > 0 or "generic_attribute_strength" in ov_id:
@@ -1037,8 +1193,13 @@ def wegame_bundle_to_pob2_xml(
     for raw_sk in raw_skills:
         if not isinstance(raw_sk, Mapping):
             continue
-        primary = _resolve_gem_entry(raw_sk, catalog)
+        primary = _resolve_gem_entry(raw_sk, catalog, renamed_gems_1_0=renamed_gems_1_0)
         if not primary:
+            unrec = strip_inline_markup(
+                str(raw_sk.get("baseType") or raw_sk.get("typeLine") or "")
+            ).strip()
+            if unrec:
+                unmodeled_1_0.append(f"unknown_gem:{unrec}")
             continue
         sub_raw = [g for g in (raw_sk.get("socketedItems") or []) if isinstance(g, Mapping)]
         is_item_granted = raw_sk.get("inventoryId") is None
@@ -1063,8 +1224,17 @@ def wegame_bundle_to_pob2_xml(
         gem_xml_rows: list[str] = []
         active_names_in_group: list[str] = []
         for g_pos, g_obj in enumerate([raw_sk, *sub_raw]):
-            resolved = primary if g_pos == 0 else _resolve_gem_entry(g_obj, catalog)
+            resolved = (
+                primary
+                if g_pos == 0
+                else _resolve_gem_entry(g_obj, catalog, renamed_gems_1_0=renamed_gems_1_0)
+            )
             if not resolved:
+                unrec_sub = strip_inline_markup(
+                    str(g_obj.get("baseType") or g_obj.get("typeLine") or "")
+                ).strip()
+                if unrec_sub:
+                    unmodeled_1_0.append(f"unknown_gem:{unrec_sub}")
                 continue
             gid, name_spec, is_sup, spec_id = resolved
             b_lvl, c_lvl, qual, sp_flat = _extract_gem_level_quality_reservation(
@@ -1230,6 +1400,15 @@ def wegame_bundle_to_pob2_xml(
         xml_lines.append("      </Overrides>")
     xml_lines.append("    </Spec>")
     xml_lines.append("  </Tree>")
+    dedup_unmodeled = list(dict.fromkeys(unmodeled_1_0))
+    dedup_renamed = list(dict.fromkeys(renamed_gems_1_0))
+    if dedup_unmodeled or dedup_renamed:
+        meta_attrs: list[str] = []
+        if dedup_unmodeled:
+            meta_attrs.append(f"unmodeled10Elements={xml_quoteattr('|'.join(dedup_unmodeled))}")
+        if dedup_renamed:
+            meta_attrs.append(f"renamedGems10={xml_quoteattr('|'.join(dedup_renamed))}")
+        xml_lines.append(f"  <Poe2Brain {' '.join(meta_attrs)}/>")
     xml_lines.append("</PathOfBuilding2>")
 
     if notes is not None:
@@ -1240,6 +1419,11 @@ def wegame_bundle_to_pob2_xml(
         if base_gaps:
             notes.append(
                 "以下装备底材未能精确匹配，基底隐式词缀可能不准确：" + "、".join(base_gaps)
+            )
+        if dedup_unmodeled:
+            notes.append(
+                "包含 PoB2 0.5.5 暂未原生建模的 1.0 元素（已自动安全回退）："
+                + "、".join(dedup_unmodeled)
             )
     return "\n".join(xml_lines), char_name
 

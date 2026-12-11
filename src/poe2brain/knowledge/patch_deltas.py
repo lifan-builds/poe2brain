@@ -1,0 +1,582 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
+"""PoE2 1.0.0 ("Conquerors of Wraeclast") structured patch-note delta index & lookup helpers.
+
+Grounded exclusively in the official PoE2 1.0.0 patch notes:
+https://pathofexile2.com/community/post/683
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from collections.abc import Iterable
+from functools import lru_cache
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal
+
+from pydantic import Field, field_validator
+
+from poe2brain.config import BUNDLED_DATA_DIR
+from poe2brain.models.common import Poe2Model
+
+if TYPE_CHECKING:
+    from poe2brain.knowledge.db import GamedataDB
+
+PATCH_1_0_VERSION: str = "1.0.0"
+PATCH_1_0_SOURCE_URL: str = "https://pathofexile2.com/community/post/683"
+
+PatchDeltaEntityType = Literal[
+    "skill_gem",
+    "support_gem",
+    "unique",
+    "ascendancy",
+    "keystone",
+    "augment",
+    "base_item",
+]
+PatchDeltaChangeType = Literal[
+    "removed",
+    "renamed",
+    "reworked",
+    "buffed",
+    "nerfed",
+    "added",
+]
+Pob2Status05 = Literal[
+    "modeled_by_overlay",
+    "stale_in_0_5",
+    "missing_in_0_5",
+]
+
+VALID_ENTITY_TYPES: frozenset[str] = frozenset(
+    {
+        "skill_gem",
+        "support_gem",
+        "unique",
+        "ascendancy",
+        "keystone",
+        "augment",
+        "base_item",
+    }
+)
+
+_ENTITY_TYPE_FILTER_ALIASES: dict[str, frozenset[str]] = {
+    "skill_gem": frozenset({"skill_gem"}),
+    "skill": frozenset({"skill_gem"}),
+    "support_gem": frozenset({"support_gem"}),
+    "support": frozenset({"support_gem"}),
+    "gem": frozenset({"skill_gem", "support_gem"}),
+    "gems": frozenset({"skill_gem", "support_gem"}),
+    "unique": frozenset({"unique"}),
+    "uniques": frozenset({"unique"}),
+    "ascendancy": frozenset({"ascendancy"}),
+    "ascendancies": frozenset({"ascendancy"}),
+    "keystone": frozenset({"keystone"}),
+    "keystones": frozenset({"keystone"}),
+    "passive": frozenset({"keystone"}),
+    "augment": frozenset({"augment"}),
+    "augments": frozenset({"augment"}),
+    "rune": frozenset({"augment"}),
+    "soul_core": frozenset({"augment"}),
+    "idol": frozenset({"augment"}),
+    "base_item": frozenset({"base_item"}),
+    "base": frozenset({"base_item"}),
+    "base_items": frozenset({"base_item"}),
+}
+
+_ROMAN_SUFFIX_RE = re.compile(r"\s+(i|ii|iii|iv|v)$", re.IGNORECASE)
+_SUPPORT_SUFFIX_RE = re.compile(r"\s+support$", re.IGNORECASE)
+_TOKEN_RE = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+")
+_BASE_CLASS_TO_DELTA_NAME: dict[str, str] = {
+    "wand": "Caster Wands",
+    "wands": "Caster Wands",
+    "staff": "Caster Staves",
+    "staves": "Caster Staves",
+    "focus": "Foci",
+    "foci": "Foci",
+    "gloves": "Gloves",
+    "quiver": "Quivers",
+    "quivers": "Quivers",
+    "belt": "Belts",
+    "belts": "Belts",
+    "jewel": "Jewels",
+    "jewels": "Jewels",
+    "body armour": "Body Armour",
+    "body_armours": "Body Armour",
+    "ring": "Rings and Amulets",
+    "rings": "Rings and Amulets",
+    "amulet": "Rings and Amulets",
+    "amulets": "Rings and Amulets",
+    "tower shield": "Tower Shields",
+    "tower shields": "Tower Shields",
+    "tower_shields": "Tower Shields",
+    "crest shield": "Crest Shields",
+    "crest shields": "Crest Shields",
+    "crest_shields": "Crest Shields",
+    "targe": "Targes",
+    "targes": "Targes",
+    "round shield": "Targes",
+    "round shields": "Targes",
+    "one hand sword": "One Hand Swords",
+    "one hand swords": "One Hand Swords",
+    "one_hand_swords": "One Hand Swords",
+    "two hand sword": "Two Hand Swords",
+    "two hand swords": "Two Hand Swords",
+    "two_hand_swords": "Two Hand Swords",
+    "dagger": "Daggers",
+    "daggers": "Daggers",
+    "trap": "Traps",
+    "traps": "Traps",
+    "quarterstaff": "Two-Handed Martial Weapons",
+    "quarterstaves": "Two-Handed Martial Weapons",
+    "two hand mace": "Two-Handed Martial Weapons",
+    "two hand maces": "Two-Handed Martial Weapons",
+    "two_hand_maces": "Two-Handed Martial Weapons",
+    "crossbow": "Two-Handed Martial Weapons",
+    "crossbows": "Two-Handed Martial Weapons",
+}
+
+
+class Patch10Delta(Poe2Model):
+    """Single verbatim-grounded PoE2 1.0.0 entity delta from official patch notes (post/683)."""
+
+    id: str
+    entity_type: PatchDeltaEntityType
+    name: str
+    aliases: list[str] = Field(default_factory=list)
+    change_type: PatchDeltaChangeType
+    renamed_from: str | None = None
+    summary: str
+    details: list[str] = Field(default_factory=list)
+    pob2_0_5_status: Pob2Status05
+    source_section: str
+    source_url: str = PATCH_1_0_SOURCE_URL
+    patch: str = PATCH_1_0_VERSION
+
+    @field_validator("details", mode="before")
+    @classmethod
+    def _coerce_details(cls, value: object) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            text = value.strip()
+            return [text] if text else []
+        if isinstance(value, list):
+            return [str(v).strip() for v in value if str(v).strip()]
+        return [str(value).strip()]
+
+
+def get_patch_1_0_deltas_path() -> Path:
+    """Return the bundled `data/patch_1_0_deltas.json` path (works in dev and installed wheel)."""
+    return BUNDLED_DATA_DIR / "patch_1_0_deltas.json"
+
+
+def _norm_key(raw: str) -> str:
+    return re.sub(r"\s+", " ", raw.replace("\u2019", "'").strip()).lower()
+
+
+def _resolve_entity_types(entity_type: str | None) -> frozenset[str] | None:
+    if entity_type is None:
+        return None
+    key = entity_type.strip().lower().replace("-", "_").replace(" ", "_")
+    if not key or key == "all":
+        return None
+    if key in _ENTITY_TYPE_FILTER_ALIASES:
+        return _ENTITY_TYPE_FILTER_ALIASES[key]
+    return frozenset({key})
+
+
+def _row_to_delta(row: sqlite3.Row) -> Patch10Delta:
+    cols = set(row.keys())
+    aliases_raw = row["aliases_json"] if "aliases_json" in cols else "[]"
+    details_raw = row["details_json"] if "details_json" in cols else "[]"
+    renamed_from = row["renamed_from"] if "renamed_from" in cols else None
+    source_url = (
+        str(row["source_url"])
+        if ("source_url" in cols and row["source_url"])
+        else PATCH_1_0_SOURCE_URL
+    )
+    return Patch10Delta(
+        id=str(row["id"]),
+        entity_type=str(row["entity_type"]),  # type: ignore[arg-type]
+        name=str(row["name"]),
+        aliases=list(json.loads(str(aliases_raw or "[]"))),
+        change_type=str(row["change_type"]),  # type: ignore[arg-type]
+        renamed_from=str(renamed_from) if renamed_from else None,
+        summary=str(row["summary"]),
+        details=list(json.loads(str(details_raw or "[]"))),
+        pob2_0_5_status=str(row["pob2_0_5_status"]),  # type: ignore[arg-type]
+        source_section=str(row["source_section"]),
+        source_url=source_url,
+        patch=PATCH_1_0_VERSION,
+    )
+
+
+_DeltaIndex = tuple[
+    dict[str, list[Patch10Delta]],
+    dict[str, list[Patch10Delta]],
+    dict[str, list[Patch10Delta]],
+    dict[str, Patch10Delta],
+]
+
+
+def _build_lookup_index(deltas: tuple[Patch10Delta, ...]) -> _DeltaIndex:
+    """Build O(1) lookup tables keyed by normalized name, renamed_from, alias, and id."""
+    by_name: dict[str, list[Patch10Delta]] = {}
+    by_renamed: dict[str, list[Patch10Delta]] = {}
+    by_alias: dict[str, list[Patch10Delta]] = {}
+    by_id: dict[str, Patch10Delta] = {}
+
+    for delta in deltas:
+        by_id[delta.id] = delta
+        nk = _norm_key(delta.name)
+        by_name.setdefault(nk, []).append(delta)
+        if delta.renamed_from:
+            rk = _norm_key(delta.renamed_from)
+            by_renamed.setdefault(rk, []).append(delta)
+        for alias in delta.aliases:
+            ak = _norm_key(alias)
+            if ak:
+                by_alias.setdefault(ak, []).append(delta)
+    return by_name, by_renamed, by_alias, by_id
+
+
+@lru_cache(maxsize=4)
+def _load_json_deltas_cached(
+    path_str: str, mtime_ns: int
+) -> tuple[tuple[Patch10Delta, ...], _DeltaIndex]:
+    _ = mtime_ns
+    payload = json.loads(Path(path_str).read_text(encoding="utf-8"))
+    source_url = str(payload.get("source_url") or PATCH_1_0_SOURCE_URL)
+    patch = str(payload.get("patch") or PATCH_1_0_VERSION)
+    out: list[Patch10Delta] = []
+    for item in payload.get("entries") or []:
+        if not isinstance(item, dict):
+            continue
+        out.append(
+            Patch10Delta.model_validate(
+                {
+                    **item,
+                    "source_url": item.get("source_url") or source_url,
+                    "patch": item.get("patch") or patch,
+                }
+            )
+        )
+    deltas = tuple(out)
+    return deltas, _build_lookup_index(deltas)
+
+
+@lru_cache(maxsize=4)
+def _load_sqlite_deltas_cached(
+    db_path_str: str, mtime_ns: int, size_bytes: int
+) -> tuple[tuple[Patch10Delta, ...], _DeltaIndex] | None:
+    _ = (mtime_ns, size_bytes)
+    uri = f"{Path(db_path_str).as_uri()}?mode=ro"
+    con = sqlite3.connect(uri, uri=True)
+    con.row_factory = sqlite3.Row
+    try:
+        has_tbl = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'patch_1_0_deltas'"
+        ).fetchone()
+        if has_tbl is None:
+            return None
+        rows = con.execute(
+            "SELECT * FROM patch_1_0_deltas ORDER BY entity_type ASC, id ASC"
+        ).fetchall()
+        if not rows:
+            return None
+        deltas = tuple(_row_to_delta(r) for r in rows)
+        return deltas, _build_lookup_index(deltas)
+    except sqlite3.Error:
+        return None
+    finally:
+        con.close()
+
+
+def _load_deltas_and_index(
+    db: GamedataDB | None = None,
+) -> tuple[tuple[Patch10Delta, ...], _DeltaIndex]:
+    if db is not None:
+        try:
+            if db.db_path.is_file():
+                st = db.db_path.stat()
+                from_db = _load_sqlite_deltas_cached(
+                    str(db.db_path), st.st_mtime_ns, st.st_size
+                )
+                if from_db is not None:
+                    return from_db
+        except OSError:
+            pass
+    json_path = get_patch_1_0_deltas_path()
+    if not json_path.is_file():
+        return (), ({}, {}, {}, {})
+    st = json_path.stat()
+    return _load_json_deltas_cached(str(json_path), st.st_mtime_ns)
+
+
+def load_1_0_deltas(db: GamedataDB | None = None) -> tuple[Patch10Delta, ...]:
+    """Load all PoE2 1.0.0 deltas from optional SQLite table, falling back cleanly to JSON."""
+    deltas, _idx = _load_deltas_and_index(db)
+    return deltas
+
+
+def _pick_match(
+    bucket: list[Patch10Delta] | None,
+    allowed_types: frozenset[str] | None,
+) -> Patch10Delta | None:
+    if not bucket:
+        return None
+    if allowed_types is None:
+        return bucket[0]
+    for item in bucket:
+        if item.entity_type in allowed_types:
+            return item
+    return None
+
+
+def _candidate_keys(raw_name: str, allowed_types: frozenset[str] | None) -> list[str]:
+    base = _norm_key(raw_name)
+    if not base:
+        return []
+    keys: list[str] = [base]
+
+    def _add(k: str) -> None:
+        k_clean = k.strip()
+        if k_clean and k_clean not in keys:
+            keys.append(k_clean)
+
+    # Support gem shorthand ("Ambush Support" -> "ambush")
+    if allowed_types is None or "support_gem" in allowed_types or "skill_gem" in allowed_types:
+        stripped_sup = _SUPPORT_SUFFIX_RE.sub("", base).strip()
+        if stripped_sup != base:
+            _add(stripped_sup)
+    else:
+        stripped_sup = base
+
+    # Leading "The " variations (e.g. "Knight" <-> "The Knight", "Brass Dome" <-> "The Brass Dome")
+    if base.startswith("the "):
+        _add(base[4:])
+    else:
+        _add(f"the {base}")
+
+    # Compact punctuation / hyphen / space variations (e.g. "Witch Hunter" <-> "Witchhunter")
+    no_space = base.replace(" ", "")
+    if no_space != base:
+        _add(no_space)
+    no_hyphen = base.replace("-", " ")
+    if no_hyphen != base:
+        _add(no_hyphen)
+
+    # Tier-I Roman shorthand only: bare "Blind" <-> "Blind I", "Pin I" <-> "Pin".
+    # Never expand bare "X" to "X II"/"X III" (prevents e.g. 0.5.5 "Durability" -> "Durability II")
+    # and never strip "II"/"III" down to "X" (prevents "Fan The Flames II" -> "Fan The Flames").
+    if allowed_types is None or "support_gem" in allowed_types or "skill_gem" in allowed_types:
+        m_roman = _ROMAN_SUFFIX_RE.search(stripped_sup)
+        if m_roman is None:
+            _add(f"{stripped_sup} i")
+        elif m_roman.group(1).lower() == "i":
+            _add(stripped_sup[: m_roman.start()].strip())
+
+    return keys
+
+
+def lookup_1_0_delta_by_id(
+    delta_id: str,
+    *,
+    db: GamedataDB | None = None,
+) -> Patch10Delta | None:
+    """Return a PoE2 1.0.0 delta by exact deterministic `id`."""
+    _deltas, (_, _, _, by_id) = _load_deltas_and_index(db)
+    return by_id.get(delta_id.strip())
+
+
+def lookup_1_0_delta(
+    name: str,
+    entity_type: str | None = None,
+    *,
+    db: GamedataDB | None = None,
+) -> Patch10Delta | None:
+    """Look up a single PoE2 1.0.0 delta by canonical name, 0.5.5 renamed name, or alias."""
+    raw = name.strip()
+    if not raw:
+        return None
+    deltas, (by_name, by_renamed, by_alias, by_id) = _load_deltas_and_index(db)
+    if not deltas:
+        return None
+    allowed = _resolve_entity_types(entity_type)
+
+    if raw in by_id:
+        hit = by_id[raw]
+        if allowed is None or hit.entity_type in allowed:
+            return hit
+
+    cand_keys = _candidate_keys(raw, allowed)
+    # Candidate specificity first (exact query before any shorthand/fallback),
+    # breaking ties by canonical name > renamed_from > alias.
+    for key in cand_keys:
+        for table in (by_name, by_renamed, by_alias):
+            hit = _pick_match(table.get(key), allowed)
+            if hit is not None:
+                return hit
+    return None
+
+
+def lookup_1_0_base_class_delta(
+    item_class: str | None,
+    poe2db_slug: str | None = None,
+    *,
+    base_name: str | None = None,
+    db: GamedataDB | None = None,
+) -> Patch10Delta | None:
+    """Resolve the most specific 1.0 base_item delta for a base name, item_class, or slug."""
+    if base_name:
+        direct = lookup_1_0_delta(base_name, entity_type="base_item", db=db)
+        if direct is not None:
+            return direct
+        low_b = base_name.strip().lower()
+        if "targe" in low_b:
+            return lookup_1_0_delta("Targes", entity_type="base_item", db=db)
+        if "tower shield" in low_b:
+            return lookup_1_0_delta("Tower Shields", entity_type="base_item", db=db)
+        if "crest shield" in low_b:
+            return lookup_1_0_delta("Crest Shields", entity_type="base_item", db=db)
+
+    for probe in (poe2db_slug, item_class):
+        if not probe:
+            continue
+        mapped = _BASE_CLASS_TO_DELTA_NAME.get(probe.strip().lower())
+        if mapped:
+            hit = lookup_1_0_delta(mapped, entity_type="base_item", db=db)
+            if hit is not None:
+                return hit
+    return None
+
+
+def list_1_0_deltas_for_names(
+    names: Iterable[str],
+    entity_type: str | None = None,
+    *,
+    db: GamedataDB | None = None,
+) -> list[Patch10Delta]:
+    """Return deduplicated PoE2 1.0.0 deltas matching `names` in input encounter order."""
+    seen: set[str] = set()
+    out: list[Patch10Delta] = []
+    for nm in names:
+        if not nm or not str(nm).strip():
+            continue
+        hit = lookup_1_0_delta(str(nm), entity_type=entity_type, db=db)
+        if hit is not None and hit.id not in seen:
+            seen.add(hit.id)
+            out.append(hit)
+    return out
+
+
+def search_1_0_deltas(
+    query: str,
+    *,
+    entity_type: str | None = None,
+    limit: int = 10,
+    db: GamedataDB | None = None,
+) -> list[Patch10Delta]:
+    """Search PoE2 1.0.0 deltas by EN/ZH name, alias, renamed name, change type, or summary."""
+    if limit <= 0:
+        return []
+    q_norm = _norm_key(query)
+    if not q_norm:
+        return []
+
+    deltas = load_1_0_deltas(db)
+    if not deltas:
+        return []
+
+    allowed = _resolve_entity_types(entity_type)
+    tokens = _TOKEN_RE.findall(q_norm)
+    if not tokens:
+        return []
+
+    scored: list[tuple[float, Patch10Delta]] = []
+    for delta in deltas:
+        if allowed is not None and delta.entity_type not in allowed:
+            continue
+        name_low = _norm_key(delta.name)
+        old_low = _norm_key(delta.renamed_from) if delta.renamed_from else ""
+        alias_lows = [_norm_key(a) for a in delta.aliases]
+        summary_low = delta.summary.lower()
+        details_low = " ".join(delta.details).lower()
+        hay = (
+            f"{name_low} {old_low} {' '.join(alias_lows)} "
+            f"{delta.change_type} {delta.entity_type} {delta.source_section.lower()} "
+            f"{summary_low} {details_low}"
+        )
+
+        pts = 0.0
+        if name_low == q_norm:
+            pts += 120.0
+        elif old_low == q_norm or q_norm in alias_lows:
+            pts += 110.0
+        elif name_low.startswith(q_norm) or (old_low and old_low.startswith(q_norm)):
+            pts += 75.0
+        elif any(a.startswith(q_norm) for a in alias_lows):
+            pts += 68.0
+        elif q_norm in name_low or (old_low and q_norm in old_low):
+            pts += 52.0
+        elif any(q_norm in a for a in alias_lows):
+            pts += 48.0
+        elif all(tok in hay for tok in tokens):
+            name_hits = sum(1 for tok in tokens if tok in name_low or tok in old_low)
+            alias_hits = sum(1 for tok in tokens if any(tok in a for a in alias_lows))
+            pts += 22.0 + name_hits * 12.0 + alias_hits * 9.0
+            if q_norm in summary_low:
+                pts += 14.0
+        elif len(tokens) >= 2:
+            matched = sum(1 for tok in tokens if tok in hay)
+            if matched >= max(2, len(tokens) - 1):
+                pts += 8.0 * (matched / len(tokens))
+
+        if pts > 0.0:
+            scored.append((pts, delta))
+
+    scored.sort(key=lambda item: (-item[0], item[1].entity_type, item[1].name))
+    return [delta for _pts, delta in scored[:limit]]
+
+
+def get_1_0_rename_map(
+    entity_type: str | None = None,
+    *,
+    db: GamedataDB | None = None,
+) -> dict[str, str]:
+    """Return `{old_0_5_name_lower: new_1_0_name}` for all renamed entities."""
+    allowed = _resolve_entity_types(entity_type)
+    mapping: dict[str, str] = {}
+    for delta in load_1_0_deltas(db):
+        if not delta.renamed_from:
+            continue
+        if allowed is not None and delta.entity_type not in allowed:
+            continue
+        mapping[_norm_key(delta.renamed_from)] = delta.name
+    return mapping
+
+
+def get_1_0_reverse_rename_map(
+    entity_type: str | None = None,
+    *,
+    db: GamedataDB | None = None,
+) -> dict[str, str]:
+    """Return `{new_1_0_name_lower: old_0_5_name}` for all renamed entities."""
+    allowed = _resolve_entity_types(entity_type)
+    mapping: dict[str, str] = {}
+    for delta in load_1_0_deltas(db):
+        if not delta.renamed_from:
+            continue
+        if allowed is not None and delta.entity_type not in allowed:
+            continue
+        mapping[_norm_key(delta.name)] = delta.renamed_from
+    return mapping
+
+
+def clear_patch_1_0_deltas_cache() -> None:
+    """Clear in-memory caches (intended for tests)."""
+    _load_json_deltas_cached.cache_clear()
+    _load_sqlite_deltas_cached.cache_clear()

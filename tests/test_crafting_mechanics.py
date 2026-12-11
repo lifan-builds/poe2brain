@@ -17,7 +17,7 @@ from poe2brain.crafting.mechanics import (
     parse_omen_rule,
 )
 from poe2brain.crafting.pool import ModPoolEngine
-from poe2brain.crafting.pool_catalog import PoolCatalog
+from poe2brain.crafting.pool_catalog import PoolCatalog, RemovedLeverError
 from poe2brain.models.common import AffixSide
 from poe2brain.models.items import ItemRarity
 
@@ -102,8 +102,17 @@ def test_omen_rules_follow_ggg_descriptions(catalog: PoolCatalog) -> None:
     assert (liege.boss, liege.item_classes) == ("amanamu", ("Weapon", "Amulet", "Ring", "Belt"))
     assert rule("omen_of_abyssal_echoes").effects == {OmenEffect.REROLL_REVEAL}
     assert not rule("omen_of_putrefaction").is_modeled
-    for lever_id in ("omen_of_chaotic_rarity", "omen_of_corruption", "omen_of_amelioration"):
+    for lever_id in ("omen_of_corruption", "omen_of_amelioration"):
         assert parse_omen_rule(catalog.resolve_lever(lever_id)) is None
+    for removed_omen in (
+        "omen_of_chaotic_rarity",
+        "omen_of_chaotic_quantity",
+        "omen_of_chaotic_monsters",
+        "omen_of_chaotic_effectiveness",
+    ):
+        with pytest.raises(RemovedLeverError):
+            catalog.resolve_lever(removed_omen)
+        assert parse_omen_rule(catalog.resolve_lever(removed_omen, allow_legacy=True)) is None
 
 
 def test_reworded_or_new_omen_is_parsed_without_code_changes() -> None:

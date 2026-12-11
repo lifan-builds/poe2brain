@@ -726,7 +726,7 @@ def run_update(
         from poe2brain.pob.daemon import stop_background_daemon
 
         stop_background_daemon()
-    except Exception:
+    except (OSError, RuntimeError, ValueError):
         pass
 
     if (root / ".git").exists() and shutil.which("git"):

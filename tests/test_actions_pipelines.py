@@ -502,3 +502,85 @@ def test_publish_gitcode_release_raises_when_post_upload_digest_stays_stale(
                 client=client,
                 verify_poll_delays=(0.0,),
             )
+
+
+def _make_canary_mock_client(
+    *,
+    leagues_payload: list[dict[str, str]],
+    unique_jewels_payload: dict[str, Any],
+) -> Poe2HttpClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "/economy/leagues" in url:
+            return httpx.Response(200, json=leagues_payload)
+        if "/economy/exchange/current/overview" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "core": {"rates": {"exalted": 1500}},
+                    "lines": [{"id": f"cur-{i}"} for i in range(6)],
+                },
+            )
+        if "/economy/stash/current/item/overview" in url:
+            return httpx.Response(200, json=unique_jewels_payload)
+        if "/ReferenceCurrencies" in url:
+            return httpx.Response(200, json=[{"apiId": "exalted"}])
+        if "NeverSink" in url or ".filter" in url:
+            return httpx.Response(200, text="Show\n" + ("# filter line\n" * 100))
+        if "/api/version" in url:
+            return httpx.Response(
+                200, json={"latest_version": "0.4.2", "latest_poe2_patch": "1.0.0"}
+            )
+        if "api.gitcode.com" in url:
+            return httpx.Response(200, json=[])
+        if "manifest.json" in url:
+            return httpx.Response(200, json={"updated_at": "2026-12-09T00:00:00Z"})
+        if "poe2db.tw/cn" in url:
+            return httpx.Response(200, text="<html>GemEffects</html>")
+        raise AssertionError(f"Unexpected canary URL: {url}")
+
+    return Poe2HttpClient(sync_transport=httpx.MockTransport(handler))
+
+
+def test_canary_allows_empty_stash_lines_only_during_permanent_inter_league() -> None:
+    import run_canary as rc
+
+    c_std = _make_canary_mock_client(
+        leagues_payload=[{"id": "Standard", "name": "Standard"}],
+        unique_jewels_payload={"lines": []},
+    )
+    try:
+        rep_std = rc.run_canary_checks(http_client=c_std)
+    finally:
+        c_std.close()
+    assert rep_std["ok"] is True
+    assert rep_std["detected_league"] == "Standard"
+    uj_std = next(c for c in rep_std["checks"] if "UniqueJewels" in c["name"])
+    assert uj_std["ok"] is True
+    assert "inter-league permanent" in uj_std["detail"]
+
+    c_active = _make_canary_mock_client(
+        leagues_payload=[{"id": "Conquerors of Wraeclast", "name": "Conquerors of Wraeclast"}],
+        unique_jewels_payload={"lines": []},
+    )
+    try:
+        rep_active = rc.run_canary_checks(http_client=c_active)
+    finally:
+        c_active.close()
+    assert rep_active["ok"] is False
+    uj_active = next(c for c in rep_active["checks"] if "UniqueJewels" in c["name"])
+    assert uj_active["ok"] is False
+    assert "Empty UniqueJewels lines" in uj_active["detail"]
+
+    c_bad = _make_canary_mock_client(
+        leagues_payload=[{"id": "Standard", "name": "Standard"}],
+        unique_jewels_payload={"error": "schema changed"},
+    )
+    try:
+        rep_bad = rc.run_canary_checks(http_client=c_bad)
+    finally:
+        c_bad.close()
+    assert rep_bad["ok"] is False
+    uj_bad = next(c for c in rep_bad["checks"] if "UniqueJewels" in c["name"])
+    assert uj_bad["ok"] is False
+    assert "Malformed UniqueJewels payload" in uj_bad["detail"]

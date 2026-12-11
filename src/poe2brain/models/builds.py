@@ -237,6 +237,7 @@ class BuildStats(Poe2Model):
     notables: list[str] = Field(default_factory=list)
     ascendancy_notables: list[str] = Field(default_factory=list)
     unresolved_equipment_slots: list[str] = Field(default_factory=list)
+    unmodeled_1_0_elements: list[str] = Field(default_factory=list)
     import_warnings: list[str] = Field(default_factory=list)
     empty_slots_summary: str | None = None
 
@@ -358,6 +359,7 @@ class VaalLimbAudit(Poe2Model):
 
 class DewateredAudit(Poe2Model):
     slot_name: str = "main"
+    patch_overlay: str | None = None
     configured_boss: str | None = None
     audited_boss: str | None = None
     raw_stats: BuildStats
@@ -372,6 +374,8 @@ class DewateredAudit(Poe2Model):
     active_skill_telemetry: ActiveSkillTelemetry | None = None
     buff_provenance: dict[str, list[str]] = Field(default_factory=dict)
     unmodeled_mechanics: list[UnmodeledMechanicWarning] = Field(default_factory=list)
+    unmodeled_1_0_elements: list[str] = Field(default_factory=list)
+    patch_1_0_entity_deltas: list[dict[str, Any]] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     warning_codes: list[str] = Field(default_factory=list)
     bottlenecks: list[str] = Field(default_factory=list)

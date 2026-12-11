@@ -27,7 +27,7 @@ return function(ctx)
 		"LifeRegenRecovery", "LifeLeechGainRate",
 		"EnergyShield", "EnergyShieldRecharge", "EnergyShieldRechargeDelay", "EnergyShieldRegenRecovery",
 		"Mana", "ManaUnreserved", "ManaUnreservedPercent", "ManaReserved", "ManaReservedPercent",
-		"ManaRegenRecovery", "Ward",
+		"ManaRegenRecovery", "Ward", "sharedElementalAegis", "sharedAegis",
 		"Rage", "MaximumRage", "RageRegenRecovery", "InherentRageLoss",
 		"ChaosInoculation", "EnergyShieldProtectsMana",
 		"Spirit", "SpiritReserved", "SpiritUnreserved", "SpiritReservedPercent", "SpiritUnreservedPercent",

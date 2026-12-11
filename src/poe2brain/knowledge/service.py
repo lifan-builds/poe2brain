@@ -15,6 +15,9 @@ from poe2brain.knowledge.inspectors import (
     AnointLookupResult as AnointLookupResult,
 )
 from poe2brain.knowledge.inspectors import (
+    AscendancyInspectionWithDeltas as AscendancyInspectionWithDeltas,
+)
+from poe2brain.knowledge.inspectors import (
     AugmentSummary as AugmentSummary,
 )
 from poe2brain.knowledge.inspectors import (
@@ -177,8 +180,30 @@ from poe2brain.knowledge.meta import (
     ClassSummary,
     MetaService,
 )
+from poe2brain.knowledge.patch_deltas import (
+    Patch10Delta as Patch10Delta,
+)
+from poe2brain.knowledge.patch_deltas import (
+    lookup_1_0_delta,
+    lookup_1_0_delta_by_id,
+    search_1_0_deltas,
+)
 from poe2brain.knowledge.zh_aliases import require_text_for_socket_query, translate_zh_query
 from poe2brain.models.knowledge import KnowledgeRecord
+
+_PATCH_DELTA_CATEGORY_ALIASES: frozenset[str] = frozenset(
+    {
+        "patch_delta",
+        "patch_deltas",
+        "patch_1_0_delta",
+        "patch_1_0_deltas",
+        "delta",
+        "deltas",
+        "1.0",
+        "1.0.0",
+        "patch_notes",
+    }
+)
 
 
 class KnowledgeService:
@@ -203,7 +228,7 @@ class KnowledgeService:
         if self._meta_unavailable:
             return None
         try:
-            svc = MetaService()
+            svc = MetaService(db_path=self.db.db_path)
             svc._ensure_tree_loaded()
             self._meta_service = svc
             return svc
@@ -224,12 +249,14 @@ class KnowledgeService:
         return svc.list_ascendancies(class_name=class_name)
 
     def inspect_ascendancy(self, name_or_class: str) -> AscendancyInspection:
-        return _inspect_ascendancy_fn(self._get_meta_service(), name_or_class)
+        return _inspect_ascendancy_fn(self._get_meta_service(), name_or_class, db=self.db)
 
     def health_check(self) -> GamedataHealth:
         return self.db.health_check()
 
     def _resolve_category_filter(self, category: str | None) -> tuple[str | None, str | None]:
+        if category and category.strip().lower().replace("-", "_") in _PATCH_DELTA_CATEGORY_ALIASES:
+            return ("patch_delta", None)
         return _resolve_category_filter_fn(category)
 
     def _touches_mechanics(self, query: str, tokens: list[str]) -> bool:
@@ -244,15 +271,19 @@ class KnowledgeService:
         if limit <= 0:
             return []
         require_text_for_socket_query(query, knowledge_lookup=True)
+        orig_query = query.strip()
         query = translate_zh_query(query)
         q_raw = query.strip()
         if not q_raw:
             return []
 
+        has_cjk = bool(
+            re.search(r"[\u3400-\u9fff]", q_raw) or re.search(r"[\u3400-\u9fff]", orig_query)
+        )
         tokens = extract_query_tokens(q_raw)
         and_expr = sanitize_fts5_query(q_raw, operator="AND")
         or_expr = sanitize_fts5_query(q_raw, operator="OR")
-        if not and_expr and not or_expr:
+        if not and_expr and not or_expr and not has_cjk:
             return []
 
         doc_type_filter, subcat_filter = self._resolve_category_filter(category)
@@ -440,6 +471,17 @@ class KnowledgeService:
                     "LIMIT 12",
                     (like_sub, like_sub, like_sub),
                 ),
+                (
+                    "passive_node",
+                    "SELECT node_id AS id, name AS title, "
+                    "CASE WHEN is_ascendancy = 1 THEN 'ascendancy' ELSE node_type END AS category "
+                    "FROM passive_nodes "
+                    "WHERE node_type NOT IN ('ascendancy_start', 'class_start') "
+                    "AND (is_keystone = 1 OR is_notable = 1 OR is_ascendancy = 1 "
+                    "OR node_type IN ('multiple_choice_option', 'ascendancy_override')) "
+                    "AND (lower(name) = ? OR lower(name) LIKE ?) LIMIT 12",
+                    (q_norm, like_prefix),
+                ),
             ]
             for dtype, sql, params in exact_queries:
                 if doc_type_filter and doc_type_filter != dtype:
@@ -587,6 +629,39 @@ class KnowledgeService:
                                 pts_asc,
                             )
 
+        if doc_type_filter in (None, "patch_delta"):
+            delta_limit = limit if doc_type_filter == "patch_delta" else min(limit, 5)
+            delta_hits = search_1_0_deltas(q_raw, limit=delta_limit, db=self.db)
+            if not delta_hits and orig_query and orig_query != q_raw:
+                delta_hits = search_1_0_deltas(orig_query, limit=delta_limit, db=self.db)
+            for idx, delta in enumerate(delta_hits):
+                if doc_type_filter == "patch_delta":
+                    pts_d = max(10.0, 60.0 - idx * 2.0)
+                else:
+                    d_name_low = POSSESSIVE_RE.sub("", delta.name.replace("\u2019", "'")).lower()
+                    d_old_low = (
+                        POSSESSIVE_RE.sub("", delta.renamed_from.replace("\u2019", "'")).lower()
+                        if delta.renamed_from
+                        else ""
+                    )
+                    d_aliases_low = {a.lower() for a in delta.aliases}
+                    exact_new = d_name_low == q_norm or orig_query.lower() in d_aliases_low
+                    exact_old = d_old_low == q_norm
+                    if exact_new and (
+                        delta.pob2_0_5_status == "missing_in_0_5"
+                        or delta.change_type == "renamed"
+                    ):
+                        pts_d = 52.0
+                    elif exact_new or exact_old:
+                        pts_d = 22.0
+                    elif d_name_low.startswith(q_norm) or (
+                        d_old_low and d_old_low.startswith(q_norm)
+                    ):
+                        pts_d = 12.0
+                    else:
+                        pts_d = max(3.0, 8.0 - idx)
+                _record_hit("patch_delta", delta.id, delta.name, delta.entity_type, pts_d)
+
         # Apply exact/prefix adjustments and mechanics_facts anti-hallucination boost
         final_candidates: list[tuple[float, str, str]] = []
         seen_titles_by_type: set[tuple[str, str]] = set()
@@ -605,15 +680,22 @@ class KnowledgeService:
         final_candidates.sort(key=lambda x: (-x[0], x[1], x[2]))
 
         records: list[KnowledgeRecord] = []
+        seen_passive_node_titles: set[str] = set()
         for pts, dtype, did in final_candidates:
             rec = self._hydrate_record(dtype, did, round(pts, 3))
             if rec is None:
                 continue
             self._attach_localized_names(rec)
-            dedup = (rec.kind, rec.title.lower())
+            self._attach_patch_1_0_delta(rec)
+            t_low = rec.title.lower()
+            if rec.kind == "passive" and t_low in seen_passive_node_titles:
+                continue
+            dedup = (rec.kind, t_low)
             if rec.kind in ("gem", "base_item", "passive") and dedup in seen_titles_by_type:
                 continue
             seen_titles_by_type.add(dedup)
+            if rec.kind == "passive_node":
+                seen_passive_node_titles.add(t_low)
             records.append(rec)
             if len(records) >= limit:
                 break
@@ -647,6 +729,7 @@ class KnowledgeService:
             "ascendancy": ("ascendancy",),
             "class": ("class",),
             "passive": ("passive",),
+            "passive_node": ("passive",),
             "keyword": ("passive", "skill", "ascendancy", "unique"),
         }
         cats = cat_map.get(rec.kind)
@@ -656,12 +739,83 @@ class KnowledgeService:
         if locales:
             rec.metadata["locales"] = locales
 
+    def _attach_patch_1_0_delta(self, rec: KnowledgeRecord) -> None:
+        if rec.kind == "patch_delta" or "patch_1_0_delta" in rec.metadata:
+            return
+        kind_to_entity: dict[str, str] = {
+            "gem": "gem",
+            "unique": "unique",
+            "base_item": "base_item",
+            "augment": "augment",
+            "ascendancy": "ascendancy",
+            "passive": "keystone",
+            "passive_node": "keystone",
+        }
+        et = kind_to_entity.get(rec.kind)
+        if et is None:
+            return
+        delta = lookup_1_0_delta(rec.title, entity_type=et, db=self.db)
+        if delta is not None:
+            rec.metadata["patch_1_0_delta"] = {
+                "id": delta.id,
+                "change_type": delta.change_type,
+                "renamed_from": delta.renamed_from,
+                "summary": delta.summary,
+                "pob2_0_5_status": delta.pob2_0_5_status,
+                "source_url": delta.source_url,
+            }
+
     def _hydrate_record(
         self,
         doc_type: str,
         doc_id: str,
         score: float,
     ) -> KnowledgeRecord | None:
+        if doc_type == "passive_node":
+            row = self.db.query_one("SELECT * FROM passive_nodes WHERE node_id = ?", (doc_id,))
+            if row is None:
+                return None
+            stats = json.loads(str(row["stats_json"] or "[]"))
+            recipe = json.loads(str(row["recipe_json"] or "[]"))
+            node_type = str(row["node_type"])
+            cls_name = row["class_name"]
+            asc_name = row["ascendancy_name"]
+            owner_bits = [str(x) for x in (cls_name, asc_name) if x]
+            owner_str = f" [{' / '.join(owner_bits)}]" if owner_bits else ""
+            rec_str = f" | Anoint: {', '.join(recipe)}" if len(recipe) == 3 else ""
+            stat_str = "; ".join(stats) if stats else "(no stat lines)"
+            summary = _truncate_text(
+                f"{node_type}{owner_str}: {stat_str}{rec_str}",
+                340,
+            )
+            cat = "ascendancy" if row["is_ascendancy"] else node_type
+            t_ver = str(row["tree_version"])
+            t_src = str(row["tree_source"])
+            return KnowledgeRecord(
+                id=str(row["node_id"]),
+                kind="passive_node",
+                title=str(row["name"]),
+                summary=summary,
+                category=cat,
+                score=score,
+                source_ref=f"PassiveTree/{t_ver} ({t_src})",
+                metadata={
+                    "node_id": str(row["node_id"]),
+                    "string_id": row["string_id"],
+                    "node_type": node_type,
+                    "is_keystone": bool(row["is_keystone"]),
+                    "is_notable": bool(row["is_notable"]),
+                    "is_ascendancy": bool(row["is_ascendancy"]),
+                    "class_name": cls_name,
+                    "ascendancy_name": asc_name,
+                    "stats": stats,
+                    "recipe": recipe,
+                    "flavour_text": row["flavour_text"],
+                    "tree_version": t_ver,
+                    "tree_source": t_src,
+                },
+            )
+
         if doc_type == "passive":
             locales = self._lookup_locales(doc_id, ("passive",))
             if not locales:
@@ -1002,13 +1156,43 @@ class KnowledgeService:
                 summary=summary,
                 category=detail.class_name,
                 score=score,
-                source_ref=f"PoB2 TreeData/{meta_svc.tree_version}",
+                source_ref=f"PassiveTree/{meta_svc.tree_version} ({meta_svc.tree_source})",
                 metadata={
                     "class_name": detail.class_name,
                     "notable_count": detail.notable_count,
                     "notable_names": detail.notable_names,
                     "granted_skills": detail.granted_skills,
                     "replaces_ascendancy": detail.replaces_ascendancy,
+                },
+            )
+
+        if doc_type == "patch_delta":
+            delta = lookup_1_0_delta_by_id(doc_id, db=self.db)
+            if delta is None:
+                return None
+            rename_part = f" (renamed from {delta.renamed_from})" if delta.renamed_from else ""
+            summary = _truncate_text(
+                f"[1.0.0 {delta.change_type.upper()}{rename_part}] {delta.summary}",
+                320,
+            )
+            return KnowledgeRecord(
+                id=delta.id,
+                kind="patch_delta",
+                title=delta.name,
+                summary=summary,
+                category=delta.entity_type,
+                patch=delta.patch,
+                score=score,
+                source_ref=f"{delta.source_url} ({delta.source_section})",
+                metadata={
+                    "entity_type": delta.entity_type,
+                    "change_type": delta.change_type,
+                    "renamed_from": delta.renamed_from,
+                    "aliases": list(delta.aliases),
+                    "details": list(delta.details),
+                    "pob2_0_5_status": delta.pob2_0_5_status,
+                    "source_section": delta.source_section,
+                    "source_url": delta.source_url,
                 },
             )
 
@@ -1030,7 +1214,7 @@ class KnowledgeService:
                 summary=_truncate_text(summary, 280),
                 category="class",
                 score=score,
-                source_ref=f"PoB2 TreeData/{meta_svc.tree_version}",
+                source_ref=f"PassiveTree/{meta_svc.tree_version} ({meta_svc.tree_source})",
                 metadata={
                     "class_id": cls_obj.class_id,
                     "ascendancies": asc_names,

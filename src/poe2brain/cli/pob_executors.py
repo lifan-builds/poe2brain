@@ -27,7 +27,7 @@ def _close_cli_pob_service() -> None:
         if full_svc is not None:
             try:
                 full_svc.close()
-            except Exception:
+            except (OSError, RuntimeError, ValueError):
                 pass
         _CLI_LIGHT_SVC = None
     _CLI_HYDRATED_SLOTS.clear()
@@ -528,11 +528,16 @@ def execute_pob_compare(
     slot_b: str = "main",
     dewater: bool = False,
     attribute: bool = False,
+    target_checklist: bool = False,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
         return dict(
             _mcp().execute_pob_compare(
-                slot_a=slot_a, slot_b=slot_b, dewater=dewater, attribute=attribute
+                slot_a=slot_a,
+                slot_b=slot_b,
+                dewater=dewater,
+                attribute=attribute,
+                target_checklist=target_checklist,
             )
         )
     svc = get_build_service()
@@ -554,12 +559,20 @@ def execute_pob_compare(
             precomputed_b=dw_b,
         )
         out["attribution"] = attr.model_dump(mode="json")
+        if target_checklist:
+            out["target_checklist"] = svc.compare_target_checklist(
+                slot_a=slot_a, slot_b=slot_b, dewater=True
+            )
         return dict(out)
     comp = svc.compare_slots(slot_a=slot_a, slot_b=slot_b, dewater=dewater)
     out = comp.model_dump(mode="json")
     if attribute:
         attr = svc._attribute_compare_slots(slot_a=slot_a, slot_b=slot_b, dewater=dewater)
         out["attribution"] = attr.model_dump(mode="json")
+    if target_checklist:
+        out["target_checklist"] = svc.compare_target_checklist(
+            slot_a=slot_a, slot_b=slot_b, dewater=dewater
+        )
     return dict(out)
 
 

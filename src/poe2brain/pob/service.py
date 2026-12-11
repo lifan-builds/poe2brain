@@ -328,7 +328,7 @@ class BuildService:
             finally:
                 try:
                     self.bridge.call("delete_slot", {"slot": scratch})
-                except Exception:
+                except (Pob2BridgeError, OSError, RuntimeError, ValueError):
                     pass
 
     def _push_undo_snapshot(self, slot: str = "main") -> dict[str, Any] | None:
@@ -539,6 +539,7 @@ class BuildService:
         name: str | None = None,
     ) -> BuildStats:
         """Import official GGG OAuth `/character/poe2/{name}` JSON via PoB2 ImportTab."""
+        self._sync_bridge_patch_overlay(slot=slot)
         params: dict[str, Any] = {"slot": slot, "characterJson": character_json}
         if name is not None:
             params["name"] = name
@@ -549,7 +550,7 @@ class BuildService:
         self,
         slot: str = "main",
         *,
-        fmt: Literal["code", "xml", "ggg_json"] = "code",
+        fmt: Literal["code", "xml", "ggg_json", "ggg_build_pack"] = "code",
         name: str | None = None,
         author: str | None = None,
     ) -> str:
@@ -567,8 +568,32 @@ class BuildService:
                 params["author"] = author
             res = self.bridge.call("export_ggg_build", params)
             return str(res["json"])
+        if fmt == "ggg_build_pack":
+            import json
+
+            from poe2brain.knowledge.tree import load_passive_tree_from_sqlite
+            from poe2brain.pob.leveling_pack import build_ggg_milestone_pack
+
+            params_pack: dict[str, Any] = {"slot": slot}
+            if name is not None:
+                params_pack["name"] = name
+            if author is not None:
+                params_pack["author"] = author
+            res = self.bridge.call("export_ggg_build", params_pack)
+            base_doc = json.loads(str(res["json"]))
+            summary = self.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": False})
+            char = summary.get("character") if isinstance(summary.get("character"), Mapping) else {}
+            class_name = str(char.get("className") or "")
+            tree = None
+            try:
+                tree = load_passive_tree_from_sqlite()
+            except Exception:
+                tree = None
+            pack = build_ggg_milestone_pack(base_doc, class_name=class_name, tree=tree)
+            return json.dumps(pack, indent=2)
         raise ValueError(
-            f"Unsupported export format {fmt!r} (expected 'code', 'xml', or 'ggg_json')"
+            f"Unsupported export format {fmt!r} "
+            "(expected 'code', 'xml', 'ggg_json', or 'ggg_build_pack')"
         )
 
     def set_patch_overlay(
@@ -602,6 +627,9 @@ class BuildService:
             tree=summary.get("tree"),
             config=summary.get("config"),
             items=summary.get("items"),
+            unmodeled_1_0_elements=summary.get("unmodeled10Elements"),
+            renamed_gems_1_0=summary.get("renamedGems10"),
+            quality_clamped_items=summary.get("qualityClampedItems"),
         )
 
     def inspect_build(
@@ -622,6 +650,9 @@ class BuildService:
             tree=raw.get("tree"),
             config=raw.get("config"),
             items=raw.get("items"),
+            unmodeled_1_0_elements=raw.get("unmodeled10Elements"),
+            renamed_gems_1_0=raw.get("renamedGems10"),
+            quality_clamped_items=raw.get("qualityClampedItems"),
         )
         return {
             "slot": raw.get("slot", slot),
@@ -634,6 +665,9 @@ class BuildService:
             "tree": raw.get("tree") or {},
             "items": raw.get("items") or [],
             "config": raw.get("config") or {},
+            "unmodeled_1_0_elements": list(raw.get("unmodeled10Elements") or []),
+            "renamed_gems_1_0": list(raw.get("renamedGems10") or []),
+            "quality_clamped_items": list(raw.get("qualityClampedItems") or []),
         }
 
     def ablate_build(
@@ -782,6 +816,18 @@ class BuildService:
         skills/supports, passives/keystones, and exact PoE2 Gold respec cost.
         """
         return _compare_slots(self, slot_a, slot_b, dewater=dewater)
+
+    def compare_target_checklist(
+        self,
+        slot_a: str,
+        slot_b: str,
+        *,
+        dewater: bool = False,
+    ) -> dict[str, Any]:
+        """Guide-vs-Character target stat coverage, hard warnings, config diff, & mutation ROI."""
+        from poe2brain.pob.upgrades import build_target_checklist
+
+        return build_target_checklist(self, slot_a, slot_b, dewater=dewater)
 
     def set_config(
         self,
@@ -1381,7 +1427,7 @@ def _close_default_build_service() -> None:
     if _DEFAULT_SERVICE is not None:
         try:
             _DEFAULT_SERVICE.close()
-        except Exception:
+        except (Pob2BridgeError, OSError, RuntimeError, ValueError):
             pass
         _DEFAULT_SERVICE = None
     close_default_pob2_bridge()

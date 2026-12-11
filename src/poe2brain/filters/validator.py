@@ -13,6 +13,10 @@ from poe2brain.filters.grammar import (
     POE2_VALID_ACTIONS,
     POE2_VALID_CONDITIONS,
     RARITY_ORDINAL,
+    REMOVED_1_0_SUPPORT_GEMS,
+    REMOVED_1_0_VISION_RUNES,
+    RENAMED_1_0_BASETYPES,
+    RENAMED_1_0_SUPPORT_GEMS,
     VALID_COLOR_SET,
     VALID_COLORS,
     VALID_NAMED_SOUND_SET,
@@ -27,6 +31,10 @@ from poe2brain.filters.grammar import (
     parse_filter_text,
 )
 from poe2brain.models.filters import FilterDiagnostic, FilterValidationReport
+
+_REMOVED_1_0_VISION_RUNES_CI: frozenset[str] = frozenset(
+    r.lower() for r in REMOVED_1_0_VISION_RUNES
+)
 
 
 def _closest_match(
@@ -588,6 +596,28 @@ class FilterValidator:
                         if is_exact
                         else any(val in fc for fc in self.index.valid_filter_classes)
                     )
+                    if (
+                        not is_exact
+                        and matched_cls
+                        and val in ("Shields", "Shield")
+                        and "Targes" in self.index.valid_filter_classes
+                    ):
+                        diags.append(
+                            FilterDiagnostic(
+                                severity="warning",
+                                code="legacy_shield_substring_misses_targes",
+                                message=(
+                                    f'Substring `Class "{val}"` matches Tower/Crest Shields only '
+                                    "and silently misses `Targes` in PoE2 1.0.0."
+                                ),
+                                line=st.line,
+                                block_index=block_index,
+                                suggestion=(
+                                    'Use `Class == "Tower Shields" "Crest Shields" "Targes"` '
+                                    "(or run `poe2 filter heal`)."
+                                ),
+                            )
+                        )
                     if not matched_cls:
                         hint = _closest_match(val, self.index.valid_filter_classes)
                         if (
@@ -619,6 +649,82 @@ class FilterValidator:
                             )
                         )
                 elif st.keyword == "BaseType":
+                    val_low = val.strip().lower()
+                    if val_low in RENAMED_1_0_BASETYPES:
+                        new_bt = RENAMED_1_0_BASETYPES[val_low]
+                        diags.append(
+                            FilterDiagnostic(
+                                severity="error",
+                                code="renamed_1_0_basetype",
+                                message=(
+                                    f'BaseType "{val}" was renamed to "{new_bt}" in PoE2 '
+                                    f"{POE2_PATCH}."
+                                ),
+                                line=st.line,
+                                block_index=block_index,
+                                suggestion=(
+                                    f'Use `BaseType == "{new_bt}"` (or run `poe2 filter heal`).'
+                                ),
+                            )
+                        )
+                        continue
+                    if val_low in _REMOVED_1_0_VISION_RUNES_CI:
+                        diags.append(
+                            FilterDiagnostic(
+                                severity="warning",
+                                code="removed_1_0_vision_rune",
+                                message=(
+                                    f'BaseType "{val}" can no longer be obtained in PoE2 '
+                                    f"{POE2_PATCH} (Vision Runes removed; "
+                                    "https://pathofexile2.com/community/post/683)."
+                                ),
+                                line=st.line,
+                                block_index=block_index,
+                                suggestion=(
+                                    f'Remove "{val}" from highlight blocks '
+                                    "(or run `poe2 filter heal`)."
+                                ),
+                            )
+                        )
+                        continue
+                    if val_low in RENAMED_1_0_SUPPORT_GEMS:
+                        new_sup = RENAMED_1_0_SUPPORT_GEMS[val_low]
+                        diags.append(
+                            FilterDiagnostic(
+                                severity="warning",
+                                code="renamed_1_0_support_gem",
+                                message=(
+                                    f'Support/Skill highlight "{val}" was renamed/converted to '
+                                    f'"{new_sup}" in PoE2 {POE2_PATCH}.'
+                                ),
+                                line=st.line,
+                                block_index=block_index,
+                                suggestion=(
+                                    f'Replace "{val}" with "{new_sup}" '
+                                    "(or run `poe2 filter heal`)."
+                                ),
+                            )
+                        )
+                        continue
+                    if val_low in REMOVED_1_0_SUPPORT_GEMS:
+                        reason = REMOVED_1_0_SUPPORT_GEMS[val_low]
+                        diags.append(
+                            FilterDiagnostic(
+                                severity="warning",
+                                code="obsolete_1_0_support_gem",
+                                message=(
+                                    f'Obsolete support gem highlight "{val}": {reason} '
+                                    "(https://pathofexile2.com/community/post/683)."
+                                ),
+                                line=st.line,
+                                block_index=block_index,
+                                suggestion=(
+                                    f'Prune "{val}" from pre-1.0 filter '
+                                    "(or run `poe2 filter heal`)."
+                                ),
+                            )
+                        )
+                        continue
                     if val in self.index.dormant_or_removed_basetypes:
                         diags.append(
                             FilterDiagnostic(

@@ -681,27 +681,45 @@ def parse_pob_skill_mechanics(skills_dir: Path) -> list[tuple]:
     return rows
 
 
-def parse_pob_anoints(pob_data_dir: Path) -> list[tuple]:
-    """Parse all Passive Tree Notable Instill (Anoint) recipes from PoB2 `TreeData/*/tree.json`."""
-    tree_root = pob_data_dir.parent / "TreeData"
-    if not tree_root.is_dir():
-        return []
-    ver_re = re.compile(r"^(\d+)_(\d+)$")
-    candidates: list[tuple[tuple[int, int], Path]] = []
-    for child in tree_root.iterdir():
-        if not child.is_dir():
-            continue
-        m = ver_re.match(child.name)
-        tj = child / "tree.json"
-        if m and tj.is_file():
-            candidates.append(((int(m.group(1)), int(m.group(2))), tj))
-    if not candidates:
-        return []
-    candidates.sort(key=lambda x: x[0], reverse=True)
-    tree = json.loads(candidates[0][1].read_text(encoding="utf-8", errors="replace"))
+def parse_pob_anoints(
+    pob_data_dir: Path,
+    *,
+    tree_json: Path | None = None,
+) -> list[tuple]:
+    """Parse Passive Tree Notable Instill (Anoint) recipes from standalone JSON or PoB2 TreeData."""
+    target_tree: Path | None = None
+    if tree_json is not None and tree_json.is_file():
+        target_tree = tree_json
+    else:
+        tree_root = pob_data_dir.parent / "TreeData"
+        if not tree_root.is_dir():
+            return []
+        ver_re = re.compile(r"^(\d+)_(\d+)(?:_(\d+))?$")
+        candidates: list[tuple[tuple[int, ...], Path]] = []
+        for child in tree_root.iterdir():
+            if not child.is_dir():
+                continue
+            m = ver_re.match(child.name)
+            tj = child / "tree.json"
+            if m and tj.is_file():
+                ver_tuple = tuple(int(p) for p in m.groups() if p is not None)
+                candidates.append((ver_tuple, tj))
+        if not candidates:
+            return []
+        candidates.sort(key=lambda x: x[0], reverse=True)
+        target_tree = candidates[0][1]
+
+    tree = json.loads(target_tree.read_text(encoding="utf-8", errors="replace"))
     nodes = tree.get("nodes") or {}
+    if isinstance(nodes, list):
+        node_iter = ((str(idx), node) for idx, node in enumerate(nodes))
+    elif isinstance(nodes, Mapping):
+        node_iter = sorted(nodes.items(), key=lambda kv: str(kv[0]))
+    else:
+        return []
+
     rows: list[tuple] = []
-    for nid, node in sorted(nodes.items(), key=lambda kv: str(kv[0])):
+    for nid, node in node_iter:
         if not isinstance(node, dict):
             continue
         recipe = node.get("recipe")
@@ -710,9 +728,10 @@ def parse_pob_anoints(pob_data_dir: Path) -> list[tuple]:
             continue
         e1, e2, e3 = (str(x).strip() for x in recipe)
         stats = [str(s).strip() for s in (node.get("stats") or []) if str(s).strip()]
+        skill_id = str(node.get("skill")) if node.get("skill") is not None else str(nid)
         rows.append(
             (
-                str(nid),
+                skill_id,
                 name,
                 e1,
                 e2,

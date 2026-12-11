@@ -43,6 +43,11 @@ def _try_stdlib_fast_path(argv: list[str]) -> int | None:
     if cleaned in (["version", "--json"], ["status", "--json"]):
         return _fast_version_json(**ctrl_kw)
 
+    if cleaned[0] == "perf":
+        from poe2brain.telemetry import run_perf_cli
+
+        return run_perf_cli(cleaned[1:], **ctrl_kw)
+
     if len(cleaned) >= 2 and cleaned[0] == "pob":
         from poe2brain.cli._fast_pob import (
             _fast_pob_daemon_command,
@@ -665,6 +670,13 @@ def _build_typer_app() -> Any:
             False,
         ),
         (
+            "setup-skill",
+            "poe2brain.cli.setup_cmds",
+            "setup_skill_cmd",
+            "Install poe2brain agent skill into Claude, Codex, Antigravity, OpenCode & Cursor.",
+            False,
+        ),
+        (
             "update",
             "poe2brain.cli.setup_cmds",
             "update_cmd",
@@ -702,6 +714,13 @@ def _build_typer_app() -> Any:
             "Launch the local interactive PoE2 Build Upgrade Auditor web studio ('GET /').",
             True,
         ),
+        (
+            "perf",
+            "poe2brain.cli.setup_cmds",
+            "perf_cmd",
+            "Show local zero-phone-home MCP/CLI latency, miss, and alert summary.",
+            False,
+        ),
     )
 
     for cmd_name, cmd_mod, cmd_attr, cmd_help, cmd_is_reg in lazy_top_commands:
@@ -731,7 +750,7 @@ def main() -> None:
         if hasattr(stream, "reconfigure"):
             try:
                 stream.reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
+            except (OSError, ValueError, AttributeError):
                 pass
 
     fast_rc = _try_stdlib_fast_path(sys.argv[1:])
@@ -792,6 +811,7 @@ _LAZY_ATTR_EXPORTS: dict[str, tuple[str, str]] = {
     "pob_app": ("poe2brain.cli.pob_cmds", "pob_app"),
     "set_open_browser": ("poe2brain.cli.common", "set_open_browser"),
     "setup_mcp_cmd": ("poe2brain.cli.setup_cmds", "setup_mcp_cmd"),
+    "setup_skill_cmd": ("poe2brain.cli.setup_cmds", "setup_skill_cmd"),
     "sync_app": ("poe2brain.cli.setup_cmds", "sync_app"),
     "trade_app": ("poe2brain.cli.trade_cmds", "trade_app"),
     "uninstall_cmd": ("poe2brain.cli.setup_cmds", "uninstall_cmd"),
@@ -844,6 +864,7 @@ __all__ = [
     "ninja_app",
     "pob_app",
     "setup_mcp_cmd",
+    "setup_skill_cmd",
     "sync_app",
     "sys",
     "trade_app",

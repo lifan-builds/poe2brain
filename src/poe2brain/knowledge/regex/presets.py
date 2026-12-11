@@ -198,7 +198,16 @@ KNOWN_WAYSTONE_HAZARDS: tuple[HazardDefinition, ...] = (
     HazardDefinition(
         hazard_id="less_recovery_rate",
         mod_types=("MapPlayerRecoveryRate",),
-        archetypes=("ci", "es", "archmage_mom", "mana_stacker", "life_regen", "leech", "all"),
+        archetypes=(
+            "ci",
+            "es",
+            "archmage_mom",
+            "mana_stacker",
+            "life_regen",
+            "leech",
+            "failable_safe",
+            "all",
+        ),
         severity_by_archetype={
             "ci": "brick",
             "es": "brick",
@@ -206,6 +215,7 @@ KNOWN_WAYSTONE_HAZARDS: tuple[HazardDefinition, ...] = (
             "mana_stacker": "brick",
             "life_regen": "brick",
             "leech": "dangerous",
+            "failable_safe": "brick",
             "all": "dangerous",
         },
         reason="Slashes Life, Energy Shield, and Mana recovery/regen/leech rate by up to 40%.",
@@ -235,54 +245,67 @@ KNOWN_WAYSTONE_HAZARDS: tuple[HazardDefinition, ...] = (
     HazardDefinition(
         hazard_id="elemental_penetration",
         mod_types=("MapMonstersElementalPenetration",),
-        archetypes=("ci", "es", "life", "armour_block", "all"),
+        archetypes=("ci", "es", "life", "armour_block", "failable_safe", "all"),
         severity_by_archetype={
             "ci": "brick",
             "es": "brick",
             "life": "dangerous",
             "armour_block": "dangerous",
+            "failable_safe": "brick",
             "all": "dangerous",
         },
-        reason="Monster Damage Penetrates 6–14% Elemental Resistances, bypassing overcap.",
-        mitigation="Use raw EHP/Deflection/Block or avoid stacking with -max res.",
+        reason=(
+            "Monster Damage Penetrates 6–14% Elemental Resistances, bypassing overcap "
+            "(compounds with 1.0 -30% Elemental Exposure)."
+        ),
+        mitigation=(
+            "Use raw EHP/Deflection/Block or avoid stacking with -max res on 1.0 "
+            "6-failable single-attempt maps."
+        ),
     ),
     HazardDefinition(
         hazard_id="minus_max_resists",
         mod_types=("MapPlayerMaximumResists",),
-        archetypes=("ci", "es", "life", "armour_block", "all"),
+        archetypes=("ci", "es", "life", "armour_block", "failable_safe", "all"),
         severity_by_archetype={
             "ci": "brick",
             "es": "brick",
             "life": "dangerous",
             "armour_block": "dangerous",
+            "failable_safe": "brick",
             "all": "dangerous",
         },
-        reason="(-8 to -3)% maximum Player Resistances (~12–32% more elemental damage taken).",
-        mitigation="Pair with +max res sources or avoid stacking with Ele Pen / Extra Ele Damage.",
+        reason=(
+            "(-8 to -3)% maximum Player Resistances (~12–32% more elemental damage taken; "
+            "deadly with 1.0 -30% Exposure)."
+        ),
+        mitigation="Pair with +max res sources or skip on 1.0 6-failable single-attempt maps.",
     ),
     HazardDefinition(
         hazard_id="elemental_weakness",
         mod_types=("MapPlayerElementalWeakness",),
-        archetypes=("ci", "es", "life", "all"),
+        archetypes=("ci", "es", "life", "failable_safe", "all"),
         severity_by_archetype={
             "ci": "brick",
             "es": "dangerous",
             "life": "dangerous",
+            "failable_safe": "brick",
             "all": "annoying",
         },
         reason="Curses player with Elemental Weakness, uncapping resistances unless overcapped.",
-        mitigation="Overcap Ele Res by +30% or run Curse-effect reduction.",
+        mitigation="Overcap Ele Res by +30% (1.0 Exposure baseline) or run Curse-effect reduction.",
     ),
     HazardDefinition(
         hazard_id="monster_crit",
         mod_types=("MapMonsterCritIncrease",),
-        archetypes=("es", "ci", "evasion", "life", "armour_block"),
+        archetypes=("es", "ci", "evasion", "life", "armour_block", "failable_safe"),
         severity_by_archetype={
             "evasion": "brick",
             "es": "dangerous",
             "ci": "dangerous",
             "life": "dangerous",
             "armour_block": "annoying",
+            "failable_safe": "brick",
         },
         reason="Monsters gain up to +240% Crit Chance and +25% Crit Damage Bonus.",
         mitigation="Stack Reduced Extra Damage from Critical Hits or avoid with Extra Ele Damage.",
@@ -298,8 +321,14 @@ KNOWN_WAYSTONE_HAZARDS: tuple[HazardDefinition, ...] = (
     HazardDefinition(
         hazard_id="abyss_no_damage_cycle",
         mod_types=("MapAbyssDamageCycle",),
-        archetypes=("ci", "es", "leech", "all"),
-        severity_by_archetype={"ci": "brick", "es": "brick", "leech": "brick", "all": "dangerous"},
+        archetypes=("ci", "es", "leech", "failable_safe", "all"),
+        severity_by_archetype={
+            "ci": "brick",
+            "es": "brick",
+            "leech": "brick",
+            "failable_safe": "brick",
+            "all": "dangerous",
+        },
         reason="Players and Minions deal NO damage for 3 out of every 10 seconds.",
         mitigation="Exclude on fast mapping and leech builds.",
     ),
@@ -335,9 +364,12 @@ KNOWN_WAYSTONE_HAZARDS: tuple[HazardDefinition, ...] = (
     HazardDefinition(
         hazard_id="bleed_on_hit",
         mod_types=("MapMonsterBleeding",),
-        archetypes=("es", "life"),
-        severity_by_archetype={"es": "dangerous", "life": "annoying"},
-        reason="Monster Bleeding bypasses Energy Shield directly to Life.",
+        archetypes=("es", "life", "failable_safe"),
+        severity_by_archetype={"es": "dangerous", "life": "annoying", "failable_safe": "brick"},
+        reason=(
+            "Monster Bleeding bypasses Energy Shield directly to Life "
+            "(compounds with 1.0 Corrupted Blood 2x Life-loss burst)."
+        ),
         mitigation="Run Staunching Charm or Chaos Inoculation (immune via ES-only hit rules).",
     ),
     HazardDefinition(
@@ -459,6 +491,11 @@ ARCHETYPE_ALIASES: dict[str, tuple[str, ...]] = {
     "minion": ("minion",),
     "life": ("life",),
     "life_regen": ("life_regen", "life"),
+    "failable_safe": ("failable_safe",),
+    "failable": ("failable_safe",),
+    "single_try": ("failable_safe",),
+    "duelist": ("attack", "armour_block"),
+    "shadow": ("evasion", "crit"),
 }
 
 REGEX_PRESETS: dict[str, RegexPresetSpec] = {
@@ -536,6 +573,45 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         item_classes=("Traps",),
         any_match=("to level of all", "critical damage bonus", "trap"),
     ),
+    "craft_caster_prefix_1_0": RegexPresetSpec(
+        name="craft_caster_prefix_1_0",
+        domain="item",
+        description=(
+            "1.0.0 Caster Staff/Wand/Focus crafting (<=50c): +Level of Spell Skills Prefix "
+            "(Staff +4/+5, Wand +3/+4, Focus +1) or % More Spell/Elemental Damage "
+            "(1.0法系武器+等级前缀/更多法伤)."
+        ),
+        must_match=(
+            "re:s: (wand|stav|foc)",
+            r"re:\+\d to level|% more.*dam",
+        ),
+    ),
+    "craft_martial_crit_1_0": RegexPresetSpec(
+        name="craft_martial_crit_1_0",
+        domain="item",
+        description=(
+            "1.0.0 Martial Weapon crafting (<=50c): local % increased Critical Hit Chance "
+            "(T1 57–66%, replaced flat +Crit) AND Physical Damage or Attack Speed "
+            "(1.0物理武器本地暴击率+物伤/攻速)."
+        ),
+        must_match=(
+            r"re:d crit.*chance($| \()",
+            r"re:(sed|\d) phys|attack sp",
+        ),
+    ),
+    "craft_gloves_crit_1_0": RegexPresetSpec(
+        name="craft_gloves_crit_1_0",
+        domain="item",
+        description=(
+            "1.0.0 Gloves crafting (<=50c): Critical Hit Chance or Attack Speed AND Life or ES "
+            "(Critical Damage Bonus removed from Gloves in 1.0.0; 1.0手套暴击率/攻速+生命/护盾)."
+        ),
+        must_match=(
+            "re:s: glo",
+            "re:crit.*ch|attack sp",
+            "re:[dm] (life|ener)",
+        ),
+    ),
     "spirit_gear": RegexPresetSpec(
         name="spirit_gear",
         domain="item",
@@ -590,6 +666,24 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
             "allies in your presence",
             "movement speed",
         ),
+    ),
+    "campaign_duelist_sword": RegexPresetSpec(
+        name="campaign_duelist_sword",
+        domain="vendor",
+        description=(
+            "Acts 1–6 Duelist vendor/stash scan (1.0.0, <=50c): One/Two Hand Swords, Targes, "
+            "Physical Damage, Attack Speed, or Movement Speed (决斗者开荒剑/轻圆盾/物伤/攻速/移速)."
+        ),
+        any_match=(r"re:swords|targes|(sed|\d) physical|attack sp|movem",),
+    ),
+    "campaign_shadow_dagger_trap": RegexPresetSpec(
+        name="campaign_shadow_dagger_trap",
+        domain="vendor",
+        description=(
+            "Acts 1–6 Shadow vendor/stash scan (1.0.0, <=50c): Daggers, Traps, Critical mods, "
+            "Chaos/Poison, or Movement Speed (暗影开荒匕首/陷阱/暴击/混沌中毒/移速)."
+        ),
+        any_match=(r"re:daggers|\btraps|(d|to) crit|chaos|poison|movem",),
     ),
     "boots_ms": RegexPresetSpec(
         name="boots_ms",
@@ -657,6 +751,16 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         description="Unidentified Tier 15+ Waystones for bulk rolling.",
         min_tier=15,
         unidentified=True,
+    ),
+    "waystone_1_0_failable_safe": RegexPresetSpec(
+        name="waystone_1_0_failable_safe",
+        domain="waystone",
+        description=(
+            "1.0.0 6-Failable single-attempt safe Waystones (<=50c): hides -Max Res, Ele Pen, "
+            "Ele Weakness (-30% Exposure risk), Less Recovery, Bleed/Corrupted Blood, "
+            "Monster Crit, and No-Damage Cycle (1.0六大失败单命图安全洗图)."
+        ),
+        exclude=(r"re:yer r|pene|weak|of l|blee|bonu|ever|expo|ed bl",),
     ),
     # Precursor Tablets (synced with tablet/data.py)
     "expedition_verisium": RegexPresetSpec(
@@ -747,6 +851,16 @@ REGEX_PRESETS: dict[str, RegexPresetSpec] = {
         domain="relic",
         description="Sekhema speed-run Relics: Move Speed, Additional Rooms, Merchant choices.",
         any_match=("movement speed", "additional rooms are revealed", "merchant has"),
+    ),
+    "relic_sekhema_1_0_honour": RegexPresetSpec(
+        name="relic_sekhema_1_0_honour",
+        domain="relic",
+        description=(
+            "1.0.0 Trial of the Sekhemas Relics (<=50c): Honour Resistance, Maximum Honour, or "
+            "Bosses take increased Damage (1.0 Ward damage causes Honour loss — cap 75% Honour "
+            "Res; 丝克玛1.0荣誉抗性/上限/首领增伤圣物)."
+        ),
+        any_match=("honour resistance", "maximum honour", "bosses take"),
     ),
     # Jewels & Time-Lost Jewels
     "jewel_crit": RegexPresetSpec(
@@ -917,6 +1031,46 @@ PRESET_ALIASES: dict[str, str] = {
     "expedition": "expedition_logbook_farm",
     "探险": "expedition_logbook_farm",
     "探险日志": "expedition_logbook_farm",
+    "duelist": "campaign_duelist_sword",
+    "duelist_sword": "campaign_duelist_sword",
+    "duelist_campaign": "campaign_duelist_sword",
+    "决斗者": "campaign_duelist_sword",
+    "决斗者开荒": "campaign_duelist_sword",
+    "剑盾开荒": "campaign_duelist_sword",
+    "shadow": "campaign_shadow_dagger_trap",
+    "shadow_dagger": "campaign_shadow_dagger_trap",
+    "shadow_trap": "campaign_shadow_dagger_trap",
+    "shadow_campaign": "campaign_shadow_dagger_trap",
+    "暗影": "campaign_shadow_dagger_trap",
+    "暗影刺客": "campaign_shadow_dagger_trap",
+    "暗影开荒": "campaign_shadow_dagger_trap",
+    "匕首陷阱开荒": "campaign_shadow_dagger_trap",
+    "caster_prefix": "craft_caster_prefix_1_0",
+    "caster_1_0": "craft_caster_prefix_1_0",
+    "法杖前缀": "craft_caster_prefix_1_0",
+    "1.0法杖前缀": "craft_caster_prefix_1_0",
+    "1.0法系武器": "craft_caster_prefix_1_0",
+    "martial_crit": "craft_martial_crit_1_0",
+    "weapon_crit_1_0": "craft_martial_crit_1_0",
+    "本地暴击武器": "craft_martial_crit_1_0",
+    "1.0武器暴击": "craft_martial_crit_1_0",
+    "物理武器暴击": "craft_martial_crit_1_0",
+    "gloves_crit": "craft_gloves_crit_1_0",
+    "crit_gloves_1_0": "craft_gloves_crit_1_0",
+    "暴击手套": "craft_gloves_crit_1_0",
+    "1.0暴击手套": "craft_gloves_crit_1_0",
+    "1.0手套": "craft_gloves_crit_1_0",
+    "failable_safe": "waystone_1_0_failable_safe",
+    "failable_maps": "waystone_1_0_failable_safe",
+    "single_try_safe": "waystone_1_0_failable_safe",
+    "单命图安全": "waystone_1_0_failable_safe",
+    "1.0单命图安全": "waystone_1_0_failable_safe",
+    "六大失败图": "waystone_1_0_failable_safe",
+    "sekhema_1_0": "relic_sekhema_1_0_honour",
+    "sekhema_honour_1_0": "relic_sekhema_1_0_honour",
+    "丝克玛1.0": "relic_sekhema_1_0_honour",
+    "1.0丝克玛荣誉": "relic_sekhema_1_0_honour",
+    "荣誉抗性圣物": "relic_sekhema_1_0_honour",
 }
 
 MOD_QUERY_ALIASES: dict[str, str] = {
@@ -1178,6 +1332,15 @@ MOD_QUERY_ALIASES: dict[str, str] = {
     "扑杀": "culling strike",
     "日志数量": "quantity of expedition logbooks",
     "符文怪物": "runic monster markers",
+    "more spell damage": "more spell damage",
+    "corrupted blood": "corrupted blood",
+    "exposure": "exposure",
+    "necrotic poison": "necrotic poison",
+    "腐化之血": "corrupted blood",
+    "元素曝露": "exposure",
+    "死灵毒": "necrotic poison",
+    "荣誉上限": "maximum honour",
+    "首领增伤": "bosses take",
 }
 
 # Map human slot/class names (EN & ZH) -> (canonical tooltip Item Class, SQLite base_group_slugs)
@@ -1312,6 +1475,8 @@ ITEM_CLASS_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     "mace": ("One Hand Maces", ("One_Hand_Maces", "Two_Hand_Maces")),
     "one hand swords": ("One Hand Swords", ("One_Hand_Swords",)),
     "two hand swords": ("Two Hand Swords", ("Two_Hand_Swords",)),
+    "sword": ("", ("One_Hand_Swords", "Two_Hand_Swords")),
+    "swords": ("", ("One_Hand_Swords", "Two_Hand_Swords")),
     "one hand axes": ("One Hand Axes", ("One_Hand_Axes",)),
     "two hand axes": ("Two Hand Axes", ("Two_Hand_Axes",)),
     "foci": ("Foci", ("Foci",)),
@@ -1490,6 +1655,7 @@ ITEM_CLASS_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     "长矛": ("Spears", ("Spears",)),
     "单手剑": ("One Hand Swords", ("One_Hand_Swords",)),
     "双手剑": ("Two Hand Swords", ("Two_Hand_Swords",)),
+    "剑": ("", ("One_Hand_Swords", "Two_Hand_Swords")),
     "匕首": ("Daggers", ("Daggers",)),
     "陷阱": ("Traps", ("Traps",)),
     "法器": ("Foci", ("Foci",)),
@@ -1498,6 +1664,7 @@ ITEM_CLASS_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     "塔盾": ("Tower Shields", ("Shields_str",)),
     "纹章盾": ("Crest Shields", ("Shields_str_int",)),
     "圆盾": ("Targes", ("Shields_str_dex",)),
+    "轻圆盾": ("Targes", ("Shields_str_dex",)),
     "轻盾": ("Bucklers", ("Bucklers",)),
     "珠宝": (
         "Jewels",

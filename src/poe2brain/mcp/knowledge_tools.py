@@ -56,43 +56,75 @@ def poe2_status() -> dict[str, Any]:
     return common._safe_tool_call(_run, include_runtime_notices=False)
 
 
+_MAX_BATCH_KNOWLEDGE_QUERIES = 12
+
+
+def _run_single_knowledge_search(
+    query: str,
+    *,
+    category: str | None,
+    limit: int,
+) -> dict[str, Any]:
+    cat_norm = category.strip().lower() if category else ""
+    svc = common.get_knowledge_service()
+    if cat_norm in ("companion", "companions", "tameable", "beast", "beasts"):
+        return execute_inspect_companion(
+            query=query,
+            tameable=(cat_norm in ("tameable", "beast", "beasts")),
+            limit=limit,
+        )
+    if cat_norm in ("boss", "bosses"):
+        return svc.inspect_boss(query.strip() or None).model_dump(mode="json")
+    if cat_norm in ("anoint", "anoints", "instill"):
+        return svc.inspect_anoint(query.strip(), offline_prices=True).model_dump(mode="json")
+    if cat_norm in ("catalyst", "catalysts"):
+        return svc.inspect_catalysts(query.strip() or None).model_dump(mode="json")
+    if cat_norm in ("quest", "quests", "campaign_quests"):
+        q_low = query.strip().lower()
+        q_kind = q_low if q_low in ("all", "spirit", "resist", "skill", "choice") else "all"
+        return svc.inspect_quests(kind=q_kind).model_dump(mode="json")
+    if cat_norm in ("milestone", "milestones", "progression"):
+        stage = query.strip().lower() or "all"
+        return svc.inspect_milestones(stage=stage).model_dump(mode="json")
+    records = svc.search(query, category=category, limit=limit)
+    return {
+        "query": query,
+        "category": category,
+        "count": len(records),
+        "results": [r.model_dump(mode="json") for r in records],
+    }
+
+
 @common._mcp_tool
 def poe2_search_knowledge(
-    query: str,
+    query: str = "",
     category: str | None = None,
     limit: int = 12,
+    queries: list[str] | None = None,
 ) -> dict[str, Any]:
-    """FTS5 + exact search across PoE2 mechanics, keywords, gems, uniques, bases & beasts."""
+    """FTS5 + exact search across PoE2 mechanics, keywords, gems, uniques, bases & beasts.
+
+    Supports batch grounding via `queries=[...]` (up to 12 queries per call).
+    """
 
     def _run() -> dict[str, Any]:
-        cat_norm = category.strip().lower() if category else ""
-        svc = common.get_knowledge_service()
-        if cat_norm in ("companion", "companions", "tameable", "beast", "beasts"):
-            return execute_inspect_companion(
-                query=query,
-                tameable=(cat_norm in ("tameable", "beast", "beasts")),
-                limit=limit,
-            )
-        if cat_norm in ("boss", "bosses"):
-            return svc.inspect_boss(query.strip() or None).model_dump(mode="json")
-        if cat_norm in ("anoint", "anoints", "instill"):
-            return svc.inspect_anoint(query.strip(), offline_prices=True).model_dump(mode="json")
-        if cat_norm in ("catalyst", "catalysts"):
-            return svc.inspect_catalysts(query.strip() or None).model_dump(mode="json")
-        if cat_norm in ("quest", "quests", "campaign_quests"):
-            q_low = query.strip().lower()
-            q_kind = q_low if q_low in ("all", "spirit", "resist", "skill", "choice") else "all"
-            return svc.inspect_quests(kind=q_kind).model_dump(mode="json")
-        if cat_norm in ("milestone", "milestones", "progression"):
-            stage = query.strip().lower() or "all"
-            return svc.inspect_milestones(stage=stage).model_dump(mode="json")
-        records = svc.search(query, category=category, limit=limit)
-        return {
-            "query": query,
-            "category": category,
-            "count": len(records),
-            "results": [r.model_dump(mode="json") for r in records],
-        }
+        if queries is not None:
+            cleaned = [str(q).strip() for q in queries if str(q).strip()]
+            if not cleaned:
+                raise ValueError("Provide at least one non-empty query in `queries`.")
+            per_limit = max(1, min(int(limit), 6))
+            items = [
+                _run_single_knowledge_search(q, category=category, limit=per_limit)
+                for q in cleaned[:_MAX_BATCH_KNOWLEDGE_QUERIES]
+            ]
+            return {
+                "batch": True,
+                "category": category,
+                "count": len(items),
+                "truncated": len(cleaned) > _MAX_BATCH_KNOWLEDGE_QUERIES,
+                "queries": items,
+            }
+        return _run_single_knowledge_search(query, category=category, limit=limit)
 
     return common._safe_tool_call(_run)
 
@@ -128,11 +160,37 @@ def poe2_explain_mechanic(
     limit: int = 4,
     compact: bool = False,
     verify: bool = False,
+    topics: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Return PoE2 MechanicFact (poe1_trap, poe2_live_rule, formula) or --verify probes."""
-    return common._safe_tool_call(
-        lambda: execute_explain_mechanic(topic, limit=limit, compact=compact, verify=verify)
-    )
+    """Return PoE2 MechanicFact (poe1_trap, poe2_live_rule, formula), --verify, or batch topics."""
+
+    def _run() -> dict[str, Any]:
+        if topics is not None:
+            cleaned = [str(t).strip() for t in topics if str(t).strip()]
+            if not cleaned:
+                raise ValueError("Provide at least one non-empty topic in `topics`.")
+            per_limit = max(1, min(int(limit), 3))
+            items = [
+                {
+                    "topic": t,
+                    **execute_explain_mechanic(
+                        t,
+                        limit=per_limit,
+                        compact=compact,
+                        verify=verify,
+                    ),
+                }
+                for t in cleaned[:_MAX_BATCH_KNOWLEDGE_QUERIES]
+            ]
+            return {
+                "batch": True,
+                "count": len(items),
+                "truncated": len(cleaned) > _MAX_BATCH_KNOWLEDGE_QUERIES,
+                "topics": items,
+            }
+        return execute_explain_mechanic(topic, limit=limit, compact=compact, verify=verify)
+
+    return common._safe_tool_call(_run)
 
 
 def execute_inspect_companion(

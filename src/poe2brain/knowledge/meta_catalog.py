@@ -464,55 +464,69 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "The Knight": {
         "summary": (
-            "PoE2 1.0.0 Duelist (Str/Dex) martial sword & defensive parry/armour-evasion "
-            "ascendancy (Conquerors of Wraeclast: 20+ 1H/2H Swords, 23 Duelist skills)."
+            "PoE2 1.0.0 Duelist (Str/Dex) Glory, Valour & Standard commander: "
+            "Honourbound (+4 Valour / Honourbound Blade), Oathsworn (20s Shrine on Honourbound), "
+            "Lead the Crusade (Crusade of Justice / Faith), Bannerlord (5 cultural Standards), "
+            "Glorious Entrance (Liberator's Chariot), Esteemed Mentor (Summon Squire), and "
+            "Righteous Bastion (Guard equal to 25% of Damage Blocked)."
         ),
         "archetypes": [
-            "1H Sword + Targe Parry Counterattack (Eviscerate / Arcane Parry)",
-            "2H Sword Cyclone / Worldcutter / Earthrend Melee",
-            "Str/Dex Armour-Evasion Hybrid Duelist",
+            "Honourbound + Lead the Crusade Glory/Valour Melee Duelist",
+            "Bannerlord + Esteemed Mentor Standard & Companion Duelist",
+            "Righteous Bastion 1H Sword + Shield Block/Guard Tank",
         ],
-        "boss_bonus": 8.5,
-        "map_bonus": 8.5,
+        "boss_bonus": 8.6,
+        "map_bonus": 8.6,
     },
     "The Master at Arms": {
         "summary": (
-            "PoE2 1.0.0 Duelist (Str/Dex) weapon-mastery ascendancy "
-            "(Conquerors of Wraeclast: 20+ 1H/2H Swords, 23 Duelist skills)."
+            "PoE2 1.0.0 Duelist (Str/Dex) multi-weapon & Warband specialist: "
+            "Manifold Master (3rd Weapon Set + 7 free Weapon Masteries + 6 Weapon Set points), "
+            "Lessons in War (Redblade / Mutewind / Brinerot Warband trees), Formative Years "
+            "(Blackguard / Pit Fighter / Slumborn), Traditions of Combat (Karui / Vaal / "
+            "Maraketh Artefacts), and Defensive Styles (Restraint / Abundance / Bait and Switch)."
         ),
         "archetypes": [
-            "Dual-Wield / Weapon-Swap Sword Specialist",
-            "Perforate / Bleed / Impale Martial Duelist",
-            "Multi-Weapon Martial Mastery",
+            "Manifold Master 3-Weapon-Set Martial Specialist",
+            "Lessons in War Redblade / Mutewind / Brinerot Elemental Striker",
+            "Traditions of Combat (Karui / Vaal / Maraketh) Weapon Hybrid",
         ],
-        "boss_bonus": 8.5,
-        "map_bonus": 8.5,
+        "boss_bonus": 8.8,
+        "map_bonus": 8.8,
     },
     "The Assassin": {
         "summary": (
-            "PoE2 1.0.0 Shadow (Dex/Int) critical, poison, dagger & shade ascendancy "
-            "(Conquerors of Wraeclast: 20+ Daggers, 29 Shadow skills)."
+            "PoE2 1.0.0 Shadow (Dex/Int) Stealth, Darkness, Mark & Necrotic Poison killer: "
+            "Prospero's Blade (Soul Contracts + up to 2 Prospero's Coins), Into the Shadows "
+            "(Veil of Night / Elusive Shade), Lethal Venom (30% faster Poison + 50% re-inflict "
+            "as 16s Necrotic Poison), Marked for Death (Assassin's Mark), First Blood "
+            "(Bloodstalker), Reaper's Touch (+15% more vs Rare/Unique), Soul Collector, "
+            "and Dark Fortune."
         ),
         "archetypes": [
-            "Dagger Crit / Viper Strike / Cobra Lash Poison Assassin",
-            "Blade Vortex / Ethereal Knives Crit Shadow",
-            "Shroud / Whirling Blades High-Mobility Mapper",
+            "Lethal Venom Necrotic Poison Dagger Assassin",
+            "Into the Shadows + First Blood Stealth/Mark Crit Shadow",
+            "Prospero's Blade Soul Contract Boss Killer",
         ],
-        "boss_bonus": 8.6,
-        "map_bonus": 8.8,
+        "boss_bonus": 8.9,
+        "map_bonus": 8.9,
     },
     "The Infiltrator": {
         "summary": (
-            "PoE2 1.0.0 Shadow (Dex/Int) trap, stealth & shade specialist "
-            "(Conquerors of Wraeclast: 20+ Traps, 20+ Daggers, 29 Shadow skills)."
+            "PoE2 1.0.0 Shadow (Dex/Int) Heist, Trap, Shade & Runic Ward saboteur: "
+            "Target: Cadigan's Forge (Runic Ward + Leylines / Remnants / Conductive Runes / "
+            "Fragments Of The Past), Target: Maligaro's Workshop (Spectral Impales + Neurotoxin), "
+            "Target: The Lord's Labyrinth (Dart Traps on Hazard detonate), The Grand Heist "
+            "(Maligaro's Perfection / Izaro's Prototype / Cadigan's Masterwork), Perfect Crime "
+            "(Scapegoat 20% hit transfer), Leave No Trace (20% more Detonated), Expert Planning."
         ),
         "archetypes": [
-            "Concussive Trap / Multitrap Sabotage Trapper",
-            "Stealth / Shade Utility & Hit-and-Run Shadow",
-            "Trap + Poison/Elemental Trigger Hybrid",
+            "Target: The Lord's Labyrinth + Leave No Trace Trap/Hazard Detonator",
+            "Target: Cadigan's Forge Runic Ward + Perfect Crime Shade Tank",
+            "Target: Maligaro's Workshop Spectral Impale + Neurotoxin Shadow",
         ],
-        "boss_bonus": 8.6,
-        "map_bonus": 8.5,
+        "boss_bonus": 8.8,
+        "map_bonus": 8.7,
     },
 }
 

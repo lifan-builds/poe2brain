@@ -305,7 +305,11 @@ class TradeLinkPreset:
     min_any_match: int | None = None
     min_ilvl: int | None = None
     min_pdps: float | None = None
+    min_crit: float | None = None
+    min_ar: int | None = None
+    min_ev: int | None = None
     min_es: int | None = None
+    min_block: float | None = None
     min_map_tier: int | None = None
     min_map_bonus: int | None = None
     min_pack_size: int | None = None
@@ -464,6 +468,119 @@ TRADE_LINK_PRESETS: dict[str, TradeLinkPreset] = {
         category="map.tablet",
         rarity="nonunique",
         stats=("uses remaining >= 8",),
+    ),
+    "duelist_sword_starter": TradeLinkPreset(
+        name="duelist_sword_starter",
+        aliases=("duelist_sword", "sword_starter", "决斗者开荒剑", "开荒单手剑"),
+        description=(
+            "PoE2 1.0 Day-0 Duelist One-Handed Sword starter: >=150 pDPS with Attack Speed, "
+            "local % increased Critical Hit Chance, +Melee Skills, or flat Physical damage, "
+            "sorted by pDPS desc."
+        ),
+        category="weapon.onesword",
+        rarity="nonunique",
+        min_pdps=150.0,
+        any_stats=(
+            "attack speed",
+            "crit chance",
+            "# to Level of all Melee Skills",
+            "flat phys",
+        ),
+        min_any_match=1,
+        sort="pdps_desc",
+    ),
+    "targe_parry_starter": TradeLinkPreset(
+        name="targe_parry_starter",
+        aliases=("targe_starter", "parry_targe", "duelist_targe", "开荒轻圆盾", "招架圆盾"),
+        description=(
+            "PoE2 1.0 Day-0 Armour/Evasion Targe starter (Duelist Parry shield): Shield with "
+            "Armour + Evasion, >=20% Block Chance, and Life or Resistances."
+        ),
+        category="armour.shield",
+        rarity="nonunique",
+        min_ar=1,
+        min_ev=1,
+        min_block=20.0,
+        any_stats=("life >= 50", "total ele res >= 30", "chaos res >= 10"),
+        min_any_match=1,
+    ),
+    "shadow_dagger_trap": TradeLinkPreset(
+        name="shadow_dagger_trap",
+        aliases=(
+            "shadow_dagger",
+            "shadow_starter",
+            "dagger_trap_starter",
+            "暗影开荒匕首",
+            "陷阱匕首",
+        ),
+        description=(
+            "PoE2 1.0 Day-0 Shadow Dagger starter (Crit / Chaos-Poison / Trap scaling): Dagger "
+            "with 2+ of Critical Hit Chance, Attack Speed, +Melee Skills, Chaos Damage, or "
+            "Poison chance."
+        ),
+        category="weapon.dagger",
+        rarity="nonunique",
+        any_stats=(
+            "crit chance",
+            "attack speed",
+            "# to Level of all Melee Skills",
+            "#% increased Chaos Damage",
+            "#% chance to Poison on Hit",
+        ),
+        min_any_match=2,
+        sort="price_asc",
+    ),
+    "caster_prefix_staff_1_0": TradeLinkPreset(
+        name="caster_prefix_staff_1_0",
+        aliases=("caster_staff_1_0", "staff_prefix_1_0", "1.0法杖", "前缀法杖"),
+        description=(
+            "PoE2 1.0 Caster Staff: +3+ Level of Spell Skills (moved to Prefix in 1.0; up to "
+            "+4 all / +5 specific, with % More Spell/Type Damage prefixes) + >=10% Cast Speed."
+        ),
+        category="weapon.staff",
+        rarity="nonunique",
+        stats=("cast speed >= 10",),
+        any_stats=(
+            "spell skills >= 3",
+            "lightning spell skills >= 3",
+            "fire spell skills >= 3",
+            "cold spell skills >= 3",
+            "chaos spell skills >= 3",
+        ),
+        min_any_match=1,
+        corrupted=False,
+    ),
+    "gloves_crit_chance_1_0": TradeLinkPreset(
+        name="gloves_crit_chance_1_0",
+        aliases=("crit_gloves_1_0", "gloves_crit_1_0", "1.0暴击手套", "暴击率手套"),
+        description=(
+            "PoE2 1.0 Gloves with >=15% Critical Hit Chance (replaces removed Critical Damage "
+            "Bonus on Gloves) plus Attack Speed, Life, or Energy Shield."
+        ),
+        category="armour.gloves",
+        rarity="nonunique",
+        stats=("crit chance >= 15",),
+        any_stats=("attack speed >= 8", "life >= 50", "es >= 40"),
+        min_any_match=1,
+        corrupted=False,
+    ),
+    "charm_belt_6slot": TradeLinkPreset(
+        name="charm_belt_6slot",
+        aliases=("charm_belt", "belt_charm_slots", "6_charm_belt", "多护符腰带", "六护符腰带"),
+        description=(
+            "PoE2 1.0 Charm Belt (6-Charm max cap): Belt with 2+ implicit Charm Slots or bonus "
+            "+Charm Slot modifier plus >=50 Life."
+        ),
+        category="accessory.belt",
+        rarity="nonunique",
+        stats=("life >= 50",),
+        any_stats=(
+            "implicit:Has # Charm Slot >= 2",
+            "explicit:Has # Charm Slot >= 2",
+            "# Charm Slot >= 1",
+        ),
+        min_any_match=1,
+        corrupted=False,
     ),
 }
 
@@ -1275,8 +1392,16 @@ def build_trade_link(
             min_ilvl = p_spec.min_ilvl
         if min_pdps is None:
             min_pdps = p_spec.min_pdps
+        if min_crit is None:
+            min_crit = p_spec.min_crit
+        if min_ar is None:
+            min_ar = p_spec.min_ar
+        if min_ev is None:
+            min_ev = p_spec.min_ev
         if min_es is None:
             min_es = p_spec.min_es
+        if min_block is None:
+            min_block = p_spec.min_block
         if min_map_tier is None:
             min_map_tier = p_spec.min_map_tier
         if min_map_bonus is None:
@@ -1748,6 +1873,27 @@ def build_trade_link(
                 "PoE2 1.0.0 official change (https://pathofexile2.com/community/post/683): "
                 "Critical Hit Chance was removed from Jewels (generic Critical Damage Bonus "
                 "remains)."
+            )
+        if stat_cat in (
+            "weapon.onesword",
+            "weapon.twosword",
+            "weapon.oneaxe",
+            "weapon.twoaxe",
+            "weapon.onemace",
+            "weapon.twomace",
+            "weapon.dagger",
+            "weapon.claw",
+            "weapon.bow",
+            "weapon.crossbow",
+            "weapon.spear",
+            "weapon.flail",
+            "weapon.warstaff",
+            "weapon.talisman",
+        ) and any("to critical hit chance" in t for t in filter_texts):
+            warnings.append(
+                "PoE2 1.0.0 official change (https://pathofexile2.com/community/post/683): "
+                "Martial weapon Critical Hit Chance modifiers changed from flat +#% to Critical "
+                "Hit Chance to local #% increased Critical Hit Chance."
             )
 
     # Collapse ambiguous-ID count(min=1) groups first to respect GGG's <=3 stat-group cap

@@ -741,3 +741,124 @@ def test_fetchers_url_parsers_and_time_machine_helpers() -> None:
 
     with pytest.raises(ValueError, match="/api/protected/"):
         ninja_fetchers.assert_not_protected_url("https://poe.ninja/poe2/api/protected/builds")
+
+
+def test_patch_1_0_skill_renames_score_and_match_cleanly() -> None:
+    import poe2brain.ninja.scoring as ninja_scoring
+    from poe2brain.models.ninja import NinjaSnapshotInfo
+
+    # 1. Projected Mirage carries the auto_clear mobility tag alongside legacy Mirage Archer
+    mirage_rec = {
+        "active_skills": ["Lightning Arrow", "Projected Mirage"],
+        "unique_items": [],
+        "movement_speed_mod": 1.18,
+    }
+    mob_tags, _ = ninja_scoring._derive_mobility_and_chase(mirage_rec)
+    assert "auto_clear" in mob_tags
+    assert ninja_scoring.has_fast_mobility(1.18, mob_tags) is True
+
+    # 2. Shockburst Shards <-> Galvanic Shards and Galvanic Rounds <-> Shockburst Rounds
+    #    match across 0.5.5 and Day-0 1.0 poe.ninja corpora without cross-contaminating the swap.
+    snap = NinjaSnapshotInfo(
+        league_name="Conquerors of Wraeclast",
+        league_url="conquerorsofwraeclast",
+        mode="sc_trade",
+        total_characters=1000,
+    )
+    corpus = [
+        {
+            "account": "a1",
+            "character": "Day0Shards",
+            "class_name": "Mercenary",
+            "ascendancy_name": "Witchhunter",
+            "level": 94,
+            "main_skill": "Shockburst Shards",
+            "active_skills": ["Shockburst Shards", "Projected Mirage"],
+            "skill_groups": [
+                {
+                    "active_skill": "Shockburst Shards",
+                    "active_gems": ["Shockburst Shards"],
+                    "support_gems": ["Lightning Infusion", "Primal Armament"],
+                    "is_main_group": True,
+                }
+            ],
+            "effective_dps": 900_000.0,
+            "total_ehp": 24_000.0,
+            "movement_speed_mod": 1.20,
+        },
+        {
+            "account": "a2",
+            "character": "LegacyShards",
+            "class_name": "Mercenary",
+            "ascendancy_name": "Gemling Legionnaire",
+            "level": 95,
+            "main_skill": "Galvanic Shards",
+            "active_skills": ["Galvanic Shards", "Mirage Archer"],
+            "skill_groups": [
+                {
+                    "active_skill": "Galvanic Shards",
+                    "active_gems": ["Galvanic Shards"],
+                    "support_gems": ["Lightning Infusion"],
+                    "is_main_group": True,
+                }
+            ],
+            "effective_dps": 800_000.0,
+            "total_ehp": 26_000.0,
+            "movement_speed_mod": 1.18,
+        },
+        {
+            "account": "a3",
+            "character": "Day0Rounds",
+            "class_name": "Mercenary",
+            "ascendancy_name": "Tactician",
+            "level": 93,
+            "main_skill": "Galvanic Rounds",
+            "active_skills": ["Galvanic Rounds"],
+            "skill_groups": [
+                {
+                    "active_skill": "Galvanic Rounds",
+                    "active_gems": ["Galvanic Rounds"],
+                    "support_gems": ["Chain", "Lightning Infusion"],
+                    "is_main_group": True,
+                }
+            ],
+            "effective_dps": 950_000.0,
+            "total_ehp": 25_000.0,
+            "movement_speed_mod": 1.22,
+        },
+        {
+            "account": "a4",
+            "character": "LegacyRounds",
+            "class_name": "Mercenary",
+            "ascendancy_name": "Witchhunter",
+            "level": 92,
+            "main_skill": "Shockburst Rounds",
+            "active_skills": ["Shockburst Rounds"],
+            "skill_groups": [
+                {
+                    "active_skill": "Shockburst Rounds",
+                    "active_gems": ["Shockburst Rounds"],
+                    "support_gems": ["Chain"],
+                    "is_main_group": True,
+                }
+            ],
+            "effective_dps": 750_000.0,
+            "total_ehp": 23_000.0,
+            "movement_speed_mod": 1.20,
+        },
+    ]
+
+    q_shards = ninja_scoring.parse_search_query(skill="Shockburst Shards")
+    res_shards = ninja_scoring.filter_and_rank_builds(corpus, q_shards, primary_snap=snap)
+    assert {r["character"] for r in res_shards.matched} == {"Day0Shards", "LegacyShards"}
+    assert any(s.name == "Lightning Infusion" and s.count == 2 for s in res_shards.top_supports)
+
+    q_rounds = ninja_scoring.parse_search_query(skill="Galvanic Rounds")
+    res_rounds = ninja_scoring.filter_and_rank_builds(corpus, q_rounds, primary_snap=snap)
+    assert {r["character"] for r in res_rounds.matched} == {"Day0Rounds", "LegacyRounds"}
+    assert any(s.name == "Chain" and s.count == 2 for s in res_rounds.top_supports)
+
+    q_mirage = ninja_scoring.parse_search_query(skill="Projected Mirage", preset="zoom_mapper")
+    res_mirage = ninja_scoring.filter_and_rank_builds(corpus, q_mirage, primary_snap=snap)
+    assert {r["character"] for r in res_mirage.matched} == {"Day0Shards", "LegacyShards"}
+    assert all("auto_clear" in r["mobility_tags"] for r in res_mirage.matched)

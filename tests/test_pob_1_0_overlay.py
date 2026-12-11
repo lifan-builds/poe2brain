@@ -8,6 +8,7 @@ Source of truth: Official GGG PoE2 1.0.0 ("Conquerors of Wraeclast") Patch Notes
 
 from __future__ import annotations
 
+import math
 from collections.abc import Generator
 from typing import Any
 
@@ -134,11 +135,6 @@ def live_bridge() -> Generator[Pob2Bridge, None, None]:
         bridge.close()
 
 
-# ---------------------------------------------------------------------------
-# 1. Native 1.0 default & auto-disable lifecycle invariants
-# ---------------------------------------------------------------------------
-
-
 def test_patch_overlay_defaults_on_for_pre_1_0_tree_and_auto_disables_on_tree_1_0(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -177,13 +173,6 @@ def test_lua_1_0_overlay_default_on_and_rpc_toggle(live_bridge: Pob2Bridge) -> N
     assert live_bridge.call("ping")["patchOverlay"] == "1.0"
 
 
-# ---------------------------------------------------------------------------
-# 2. Live Lua Overlay Mechanics: Withered, Crit Weakness, Local Crit, Charms,
-#    Targes, Supports, Radius Jewels, Fox Idol, Socket-Bound Tattoos, Ailments,
-#    Exposure, and What-If Scoped Toggle
-# ---------------------------------------------------------------------------
-
-
 def test_lua_1_0_overlay_withered_dot_only_and_withering_disintegration_and_blackflame(
     live_bridge: Pob2Bridge,
 ) -> None:
@@ -203,13 +192,15 @@ def test_lua_1_0_overlay_withered_dot_only_and_withering_disintegration_and_blac
     s_on = live_bridge.call("get_build_summary", {"slot": "ov_ed"})["stats"]
 
     assert s_off["TotalDPS"] > 0 and s_on["TotalDPS"] > 0
-    # 1.0 strips +50% Chaos Hit taken -> exact 1.50x drop on Hit DPS (both TotalDPS & FullDPS!)
-    assert pytest.approx(s_off["TotalDPS"] / s_on["TotalDPS"], rel=1e-3) == 1.50
-    assert pytest.approx(s_off["FullDPS"] / s_on["FullDPS"], rel=1e-3) == 1.50
-    # Chaos DoT still benefits from +50% DamageTakenOverTime
+    # Pre-2026-12 PoB2 0.5.5 applied +50% Chaos Hit taken (1.50x drop when overlay turns ON);
+    # newer upstream PoB2 already migrated Withered to DoT-only (1.00x ratio, zero double-strip).
+    ratio_off_on = s_off["TotalDPS"] / s_on["TotalDPS"]
+    assert ratio_off_on == pytest.approx(1.50, rel=1e-3) or ratio_off_on == pytest.approx(
+        1.0, rel=1e-3
+    )
     assert pytest.approx(s_on["TotalDotDPS"], rel=1e-3) == s_off["TotalDotDPS"]
 
-    # B. Withering Disintegration restores Chaos Hit (+50%) and zeroes all DoT
+    # B. Withering Disintegration restores Chaos Hit (+50% over s_on) and zeroes all DoT
     wd_xml = _minimal_pob_xml(
         skills=[("Essence Drain", []), ("Withering Presence", [])],
         config_inputs={
@@ -219,7 +210,7 @@ def test_lua_1_0_overlay_withered_dot_only_and_withering_disintegration_and_blac
     )
     live_bridge.call("load_build_xml", {"slot": "ov_ed_wd", "xml": wd_xml})
     s_wd = live_bridge.call("get_build_summary", {"slot": "ov_ed_wd"})["stats"]
-    assert pytest.approx(s_wd["TotalDPS"], rel=1e-3) == s_off["TotalDPS"]
+    assert pytest.approx(s_wd["TotalDPS"] / s_on["TotalDPS"], rel=1e-3) == 1.50
     assert float(s_wd.get("TotalDotDPS") or 0.0) == pytest.approx(0.0, abs=1e-6)
 
     # C. Blackflame ring + Fireball + 10 Withered stacks: Fire Hit +50%, Ignite NOT double-dipped
@@ -287,15 +278,18 @@ def test_lua_1_0_overlay_critical_weakness_flat_10_cap_and_round_trip(
 
     live_bridge.call("load_build_xml", {"slot": "ov_cw20", "xml": _cw_xml(True, 20)})
     off_20 = live_bridge.call("get_build_summary", {"slot": "ov_cw20"})["stats"]
-    # Upstream 0.5.5 adds +10% BASE -> (9 + 10) * 4 = 76%
-    assert pytest.approx(off_20["CritChance"], abs=0.05) == 76.0
+    # Pre-2026-12 PoB2 0.5.5 added +10% BASE -> 76%; newer PoB2 already caps at +10% FLAT -> 46%.
+    upstream_already_1_0_cw = abs(off_20["CritChance"] - 46.0) < 0.05
+    if not upstream_already_1_0_cw:
+        assert pytest.approx(off_20["CritChance"], abs=0.05) == 76.0
 
     live_bridge.set_patch_overlay("1.0")
     live_bridge.call("load_build_xml", {"slot": "ov_cw20", "xml": _cw_xml(True, 20)})
     on_20 = live_bridge.call("get_build_summary", {"slot": "ov_cw20"})["stats"]
-    # 1.0 caps at 10 stacks = +10% FLAT TOTAL -> 36% + 10% = 46%
+    # 1.0 caps at 10 stacks = +10% FLAT TOTAL -> 36% + 10% = 46% (never double-divided!)
     assert pytest.approx(on_20["CritChance"], abs=0.05) == 46.0
-    assert on_20["FullDPS"] < off_20["FullDPS"]
+    if not upstream_already_1_0_cw:
+        assert on_20["FullDPS"] < off_20["FullDPS"]
     assert on_20["FullDPS"] > base["FullDPS"]
 
     live_bridge.call("load_build_xml", {"slot": "ov_cw5", "xml": _cw_xml(True, 5)})
@@ -306,7 +300,7 @@ def test_lua_1_0_overlay_critical_weakness_flat_10_cap_and_round_trip(
     live_bridge.set_patch_overlay("off")
     live_bridge.call("load_build_xml", {"slot": "ov_cw20", "xml": _cw_xml(True, 20)})
     off_20_again = live_bridge.call("get_build_summary", {"slot": "ov_cw20"})["stats"]
-    assert pytest.approx(off_20_again["CritChance"], abs=0.05) == 76.0
+    assert pytest.approx(off_20_again["CritChance"], abs=0.05) == off_20["CritChance"]
     live_bridge.set_patch_overlay("1.0")
 
 
@@ -654,11 +648,6 @@ def test_lua_1_0_overlay_tier2_ailments_and_exposure_and_what_if_scope(
     assert pytest.approx(b_on["BleedDuration"], rel=1e-3) == 8.0
     assert b_on["BleedDPS"] > b_off["BleedDPS"] * 1.9
     live_bridge.set_patch_overlay("1.0")
-
-
-# ---------------------------------------------------------------------------
-# 3. Python `pob/` 1.0 Engine Refactor Unit Tests
-# ---------------------------------------------------------------------------
 
 
 def test_audit_1_0_official_names_support_tables_and_uhtred_precision() -> None:
@@ -1153,16 +1142,134 @@ def test_spirit_1_0_grim_feast_withering_embrace_night_and_duplicate_uniqueness(
     assert rep_embrace.next_breakpoint.kind == "none"
     assert any("Embrace the Night" in n for n in rep_embrace.notes)
 
-    # Palm of the Dreamer unconditionally short-circuits Spirit in native 1.0
-    palm_summary = {
+    # Palm of the Dreamer reduces ONLY local Shrine Sceptre base Spirit (-100),
+    # leaving Campaign (+100) and other gear Spirit intact (NOT global 0 like Embrace the Night).
+    palm_summary_on = {
         **embrace_summary,
+        "patchOverlay": "1.0",
         "tree": {"allocatedCount": 80, "notables": [], "keystones": [], "ascendancyNodes": []},
         "items": [{"slot": "Weapon 2", "name": "Palm of the Dreamer", "baseName": "Sceptre"}],
     }
-    rep_palm = optimize_spirit_reservations(BuildService(bridge=_SpiritStubBridge(palm_summary)))  # type: ignore[arg-type]
-    assert rep_palm.capacity == 0
-    assert rep_palm.selected_skills == []
-    assert any("Palm of the Dreamer" in n for n in rep_palm.notes)
+    rep_palm_on = optimize_spirit_reservations(
+        BuildService(bridge=_SpiritStubBridge(palm_summary_on))  # type: ignore[arg-type]
+    )
+    assert rep_palm_on.capacity == 100
+    assert any(s.skill_name == "Ghost Dance" for s in rep_palm_on.selected_skills)
+    assert any("Palm of the Dreamer" in n and "local" in n.lower() for n in rep_palm_on.notes)
+
+    # When Lua overlay is OFF (Spirit=200 = 100 campaign + 100 Sceptre), deduct local -100/-50 only
+    palm_summary_off = {
+        **palm_summary_on,
+        "patchOverlay": "off",
+        "stats": {
+            **embrace_summary["stats"],
+            "Spirit": 200,
+            "SpiritReserved": 30,
+            "SpiritUnreserved": 170,
+        },
+    }
+    rep_palm_off = optimize_spirit_reservations(
+        BuildService(bridge=_SpiritStubBridge(palm_summary_off))  # type: ignore[arg-type]
+    )
+    assert rep_palm_off.capacity == 100
+
+    sacred_flame_off = {
+        **palm_summary_off,
+        "items": [{"slot": "Weapon 2", "name": "Sacred Flame", "baseName": "Shrine Sceptre"}],
+    }
+    rep_sf_off = optimize_spirit_reservations(
+        BuildService(bridge=_SpiritStubBridge(sacred_flame_off))  # type: ignore[arg-type]
+    )
+    assert rep_sf_off.capacity == 150
+
+    # Purity Sceptre support-Spirit bugfix: Vitality I (+20) linked to Purity of Fire is counted
+    # even when pre-1.0 / overlay-OFF PoB2 reported 0 support reservation on Purity.
+    purity_summary = {
+        "patchOverlay": "off",
+        "character": {"level": 85},
+        "stats": {
+            "CalculatedWeaponSet": 1,
+            "SpiritCalculated": True,
+            "Spirit": 100,
+            "SpiritReserved": 30,
+            "SpiritUnreserved": 70,
+            "spiritBreakdown": [
+                {
+                    "label": "Purity of Fire",
+                    "groupIndex": 1,
+                    "slotName": "Weapon 1",
+                    "flatReserved": 0,
+                    "percentReserved": 0,
+                    "supportFlatReserved": 0,
+                    "totalReserved": 0,
+                    "itemGranted": True,
+                    "noReservation": True,
+                    "weaponSet": "Set 1",
+                    "sourceItemName": "Shrine Sceptre",
+                    "supportAdders": ["Vitality I (+20)"],
+                }
+            ],
+        },
+        "skills": {
+            "itemTabWeaponSet": 1,
+            "socketGroups": [
+                {
+                    "index": 1,
+                    "enabled": True,
+                    "mainActiveSkillName": "Purity of Fire",
+                    "slot": "Weapon 1",
+                    "weaponSet": "Set 1",
+                    "gems": [
+                        {"name": "Purity of Fire", "isSupport": False, "enabled": True},
+                        {"name": "Vitality I", "isSupport": True, "enabled": True},
+                    ],
+                },
+                {
+                    "index": 2,
+                    "enabled": True,
+                    "mainActiveSkillName": "Ghost Dance",
+                    "weaponSet": "Both",
+                    "gems": [{"name": "Ghost Dance", "isSupport": False, "enabled": True}],
+                },
+            ],
+            "spiritReservations": [
+                {
+                    "groupIndex": 1,
+                    "skillName": "Purity of Fire",
+                    "enabled": True,
+                    "weaponSet": "Set 1",
+                    "baseFlat": 0,
+                    "reserved": 0,
+                    "itemGranted": True,
+                    "noReservation": True,
+                },
+                {
+                    "groupIndex": 2,
+                    "skillName": "Ghost Dance",
+                    "enabled": True,
+                    "weaponSet": "Both",
+                    "baseFlat": 30,
+                    "reserved": 30,
+                },
+            ],
+        },
+        "tree": {"allocatedCount": 80, "notables": [], "keystones": [], "ascendancyNodes": []},
+        "items": [],
+        "config": {"unselectedQuestRewards": []},
+    }
+    rep_purity = optimize_spirit_reservations(
+        BuildService(bridge=_SpiritStubBridge(purity_summary))  # type: ignore[arg-type]
+    )
+    purity_row = next(
+        r for r in rep_purity.current_reservations if r.skill_name == "Purity of Fire"
+    )
+    assert purity_row.cost == 20
+    assert purity_row.support_flat_reserved == 20
+    assert any("Vitality I" in a for a in purity_row.support_adders)
+    ws1_pool = next(p for p in rep_purity.weapon_set_pools if p.weapon_set == 1)
+    assert ws1_pool.spirit_reserved == 50
+    assert ws1_pool.spirit_unreserved == 50
+    assert any("Purity" in n for n in rep_purity.notes)
 
     # Duplicate manual + item-granted persistent buff is force-dropped in native 1.0
     dup_summary = {
@@ -1310,3 +1417,1276 @@ def test_day0_upgrades_guide_importers_and_fix_gaps_1_0() -> None:
     assert not any(
         "interlude" in st.action.lower() or "qimah" in st.action.lower() for st in fg.steps
     )
+
+
+def _connected_path_to_keystone(target_node_id: int, class_name: str = "Witch") -> list[int]:
+    """Return a valid connected passive path from class start to `target_node_id` on 0_5 tree."""
+    from collections import deque
+
+    from poe2brain.knowledge.tree import try_load_passive_tree
+
+    tree = try_load_passive_tree()
+    assert tree is not None
+    start_id = tree.get_class(class_name).start_node_id  # type: ignore[union-attr]
+    parent: dict[int, int | None] = {start_id: None}
+    q: deque[int] = deque([start_id])
+    while q:
+        cur = q.popleft()
+        if cur == target_node_id:
+            break
+        for nxt in tree.adjacency.get(cur, ()):
+            nd = tree.nodes.get(nxt)
+            if nxt not in parent and nd is not None and not nd.ascendancy_name:
+                parent[nxt] = cur
+                q.append(nxt)
+    assert target_node_id in parent, f"No path from {start_id} to {target_node_id}"
+    path: list[int] = []
+    node: int | None = target_node_id
+    while node is not None:
+        path.append(node)
+        node = parent[node]
+    path.reverse()
+    return path
+
+
+def _minimal_pob_xml_with_nodes(
+    *,
+    nodes: list[int] | None = None,
+    class_name: str = "Witch",
+    ascendancy_name: str = "None",
+    level: int = 80,
+    skills: list[tuple[str, list[str]]] | None = None,
+    items: list[tuple[int, str, str]] | None = None,
+    config_inputs: dict[str, tuple[str, str]] | None = None,
+    custom_mods: str = "",
+) -> str:
+    xml = _minimal_pob_xml(
+        class_name=class_name,
+        ascendancy_name=ascendancy_name,
+        level=level,
+        skills=skills,
+        items=items,
+        config_inputs=config_inputs,
+        custom_mods=custom_mods,
+    )
+    if nodes:
+        nodes_str = ",".join(str(n) for n in nodes)
+        xml = xml.replace('nodes=""', f'nodes="{nodes_str}"', 1)
+    return xml
+
+
+def test_overlay_quality_cap_50_ab_and_audit_warning(live_bridge: Pob2Bridge) -> None:
+    """50% on-item quality cap clamps >50% to 50% under 1.0 overlay and restores cleanly OFF."""
+    weapon_70 = (
+        "Rarity: RARE\n"
+        "Overqual Edge\n"
+        "Wooden Club\n"
+        "Quality: 70\n"
+        "Implicits: 0\n"
+        "100% increased Physical Damage\n"
+    )
+    weapon_50 = weapon_70.replace("Quality: 70", "Quality: 50")
+    chest_70 = (
+        "Rarity: RARE\n"
+        "Overqual Plate\n"
+        "Full Plate\n"
+        "Quality: 70\n"
+        "Implicits: 0\n"
+        "100% increased Armour\n"
+    )
+    chest_50 = chest_70.replace("Quality: 70", "Quality: 50")
+    xml_70 = _minimal_pob_xml(
+        skills=[("Mace Strike", [])],
+        items=[(1, "Weapon 1", weapon_70), (2, "Body Armour", chest_70)],
+    )
+    xml_50 = _minimal_pob_xml(
+        skills=[("Mace Strike", [])],
+        items=[(1, "Weapon 1", weapon_50), (2, "Body Armour", chest_50)],
+    )
+
+    live_bridge.set_patch_overlay("1.0")
+    live_bridge.call("load_build_xml", {"slot": "q50", "xml": xml_50})
+    sum_50 = live_bridge.call("get_build_summary", {"slot": "q50"})
+
+    live_bridge.call("load_build_xml", {"slot": "q70", "xml": xml_70})
+    sum_70_on = live_bridge.call("get_build_summary", {"slot": "q70"})
+    assert sum_70_on["stats"]["TotalDPS"] == pytest.approx(sum_50["stats"]["TotalDPS"], rel=0.01)
+    assert sum_70_on["stats"]["Armour"] == pytest.approx(sum_50["stats"]["Armour"], rel=0.01)
+    clamped = sum_70_on.get("qualityClampedItems") or []
+    assert len(clamped) == 2
+    assert all(c["originalQuality"] == 70 and c["clampedQuality"] == 50 for c in clamped)
+
+    # Audit surfaces quality cap warning cleanly under 1.0 overlay
+    svc = BuildService(bridge=live_bridge)
+    audit_res = svc.audit_build(slot="q70")
+    assert "pob2_1_0_drift_quality_cap_50" in audit_res.warning_codes
+    q_um = next(
+        u for u in audit_res.unmodeled_mechanics if u.code == "pob2_1_0_drift_quality_cap_50"
+    )
+    assert q_um.severity == "info"
+    assert "[Modeled by Lua patch_1_0_overlay]" in q_um.reason
+
+    # Toggling OFF restores unclamped 70% quality cleanly
+    live_bridge.set_patch_overlay("off", slot="q70")
+    sum_70_off = live_bridge.call("get_build_summary", {"slot": "q70"})
+    assert sum_70_off["stats"]["TotalDPS"] > sum_70_on["stats"]["TotalDPS"] * 1.10
+    assert sum_70_off["stats"]["Armour"] > sum_70_on["stats"]["Armour"] * 1.10
+    assert (sum_70_off.get("qualityClampedItems") or []) == []
+    live_bridge.set_patch_overlay("1.0", slot="q70")
+
+
+def test_overlay_renamed_supports_skills_bases_and_rune_of_liberation(
+    live_bridge: Pob2Bridge,
+) -> None:
+    """1.0 renamed supports/skills, Bladed Spear, and Rune of Liberation load transparently."""
+    bladed_spear_with_lib = (
+        "Rarity: RARE\n"
+        "Liberation Spear\n"
+        "Bladed Spear\n"
+        "Sockets: S\n"
+        "Rune: Rune of Liberation\n"
+        "Implicits: 0\n"
+        "80% increased Physical Damage\n"
+    )
+    belt_base = (
+        "Rarity: RARE\n"
+        "Two Charm Belt\n"
+        "Plate Belt\n"
+        "Implicits: 1\n"
+        "Has 2 Charm Slots\n"
+        "+40 to maximum Life\n"
+    )
+    xml = _minimal_pob_xml(
+        class_name="Ranger",
+        skills=[
+            (
+                "Shockburst Shards",
+                [
+                    "Surprise Attack",
+                    "Blinding Potency",
+                    "Find Weakness",
+                    "Elemental Conflux",
+                    "Polar Sparks",
+                    "Pure Brutality",
+                ],
+            ),
+            ("Galvanic Rounds", ["Acute Affliction", "Burst Nova"]),
+            ("Projected Mirage", ["Phasing"]),
+        ],
+        items=[(1, "Weapon 1", bladed_spear_with_lib), (2, "Belt", belt_base)],
+    )
+    live_bridge.set_patch_overlay("1.0")
+    live_bridge.call("load_build_xml", {"slot": "renames10", "xml": xml})
+    summary = live_bridge.call("get_build_summary", {"slot": "renames10"})
+
+    groups = summary["skills"]["socketGroups"]
+    g1_names = {g["name"] for g in groups[0]["gems"]}
+    assert "Galvanic Shards" in g1_names
+    assert "Blind I" in g1_names
+    assert "Blind II" in g1_names
+    assert "Ambush" in g1_names
+    assert "Elemental Armament III" in g1_names
+    assert "Empowered Sparks I" in g1_names
+    assert "Brutality III" in g1_names
+
+    g2_names = {g["name"] for g in groups[1]["gems"]}
+    assert "Shockburst Rounds" in g2_names
+    assert "Swift Affliction III" in g2_names
+    assert "Nova Projectiles II" in g2_names
+
+    g3_names = {g["name"] for g in groups[2]["gems"]}
+    assert "Mirage Archer" in g3_names
+    assert "Projectile Acceleration II" in g3_names
+
+    # Bladed Spear normalized to Sword Spear, and Rune of Liberation grants +1 Charm Slot (2 -> 3)
+    wep1 = next(it for it in summary["items"] if it["slot"] == "Weapon 1")
+    assert wep1["baseName"] == "Sword Spear"
+    assert summary["stats"]["CharmLimit"] == pytest.approx(3.0, abs=0.01)
+    assert len(summary.get("renamedGems10") or []) >= 9
+
+    # Switching OFF drops Rune of Liberation +1 Charm Slot cleanly
+    live_bridge.set_patch_overlay("off", slot="renames10")
+    sum_off = live_bridge.call("get_build_summary", {"slot": "renames10"})
+    assert sum_off["stats"]["CharmLimit"] == pytest.approx(2.0, abs=0.01)
+    live_bridge.set_patch_overlay("1.0", slot="renames10")
+
+
+def test_overlay_1_0_item_mod_wording_caster_more_martial_crit_and_shields(
+    live_bridge: Pob2Bridge,
+) -> None:
+    """1.0 Caster % more Spell/Ele/Phys Spell Damage, Martial local % inc Crit & Shield bases."""
+    # 1. Caster Wand with 1.0 % more Elemental Spell Damage & % more Spell Damage
+    wand_base = (
+        "Rarity: RARE\n"
+        "Plain Wand\n"
+        "Attuned Wand\n"
+        "Implicits: 0\n"
+        "+20 to Intelligence\n"
+    )
+    wand_more = (
+        "Rarity: RARE\n"
+        "More Wand 1.0\n"
+        "Attuned Wand\n"
+        "Implicits: 0\n"
+        "+20 to Intelligence\n"
+        "40% more Elemental Spell Damage\n"
+        "25% more Spell Damage\n"
+    )
+    live_bridge.set_patch_overlay("1.0")
+    xml_cb = _minimal_pob_xml(skills=[("Arc", [])], items=[(1, "Weapon 1", wand_base)])
+    live_bridge.call("load_build_xml", {"slot": "caster_base", "xml": xml_cb})
+    dps_base = live_bridge.call("get_build_summary", {"slot": "caster_base"})["stats"]["TotalDPS"]
+
+    xml_cm = _minimal_pob_xml(skills=[("Arc", [])], items=[(1, "Weapon 1", wand_more)])
+    live_bridge.call("load_build_xml", {"slot": "caster_more", "xml": xml_cm})
+    sum_more = live_bridge.call("get_build_summary", {"slot": "caster_more"})
+    # 1.40 * 1.25 = 1.75x exact multiplicative scaling on Arc (Lightning = Elemental Spell)!
+    assert sum_more["stats"]["TotalDPS"] == pytest.approx(dps_base * 1.75, rel=0.02)
+
+    # 2. Martial Weapon with local % increased Critical Hit Chance alongside +3% flat crit
+    club_flat_only = (
+        "Rarity: RARE\n"
+        "Crit Club Base\n"
+        "Wooden Club\n"
+        "Implicits: 0\n"
+        "+3% to Critical Hit Chance\n"
+    )
+    club_local_inc = (
+        "Rarity: RARE\n"
+        "Crit Club 1.0\n"
+        "Wooden Club\n"
+        "Implicits: 0\n"
+        "+3% to Critical Hit Chance\n"
+        "60% increased Critical Hit Chance\n"
+    )
+    xml_mb = _minimal_pob_xml(
+        skills=[("Mace Strike", [])], items=[(1, "Weapon 1", club_flat_only)]
+    )
+    live_bridge.call("load_build_xml", {"slot": "m_base", "xml": xml_mb})
+    crit_base = live_bridge.call("get_build_summary", {"slot": "m_base"})["stats"]["CritChance"]
+    xml_mi = _minimal_pob_xml(
+        skills=[("Mace Strike", [])], items=[(1, "Weapon 1", club_local_inc)]
+    )
+    live_bridge.call("load_build_xml", {"slot": "m_inc", "xml": xml_mi})
+    crit_inc = live_bridge.call("get_build_summary", {"slot": "m_inc"})["stats"]["CritChance"]
+    assert crit_inc == pytest.approx(crit_base * 1.60, rel=0.03)
+
+    # 3. Unknown 1.0 Tower Shield / Crest Shield / Targe base normalization
+    for raw_base, expected_proxy in (
+        ("Gilded Tower Shield", "Splintered Tower Shield"),
+        ("Obsidian Crest Shield", "Blazon Crest Shield"),
+        ("Sunforged Targe", "Hardwood Targe"),
+    ):
+        shield_txt = f"Rarity: RARE\nTest Shield\n{raw_base}\nImplicits: 0\n+50 to maximum Life\n"
+        live_bridge.call(
+            "load_build_xml",
+            {"slot": "sh_test", "xml": _minimal_pob_xml(items=[(1, "Weapon 2", shield_txt)])},
+        )
+        sh_sum = live_bridge.call("get_build_summary", {"slot": "sh_test"})
+        w2 = next(it for it in sh_sum["items"] if it["slot"] == "Weapon 2")
+        assert w2["baseName"] == expected_proxy
+        assert any(raw_base in e for e in (sh_sum.get("unmodeled10Elements") or []))
+
+
+def test_overlay_reworked_and_new_keystones_ab(live_bridge: Pob2Bridge) -> None:
+    """Verify Pain Attunement, Unwavering Stance, Dance with Death, and all 6 new 1.0 Keystones."""
+    # 1. Reworked Pain Attunement (Tree node 55048):
+    #    - Full Life: 0.5.5 penalized CritMult (-30% less); 1.0 removes the Full-Life penalty!
+    #    - Low Life: 1.0 grants 20% more Damage + 50% more enemy Critical Damage Bonus!
+    pa_path = _connected_path_to_keystone(55048, class_name="Witch")
+    xml_pa_full = _minimal_pob_xml_with_nodes(
+        nodes=pa_path,
+        skills=[("Arc", [])],
+        config_inputs={"conditionFullLife": ("boolean", "true")},
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "pa_full", "xml": xml_pa_full})
+    pa_full_off = live_bridge.call("get_build_summary", {"slot": "pa_full"})["stats"]
+
+    live_bridge.set_patch_overlay("1.0", slot="pa_full")
+    pa_full_on = live_bridge.call("get_build_summary", {"slot": "pa_full"})["stats"]
+    assert pa_full_on["CritMultiplier"] > pa_full_off["CritMultiplier"] * 1.10
+    assert pa_full_on["TotalDPS"] > pa_full_off["TotalDPS"]
+
+    xml_no_pa_low = _minimal_pob_xml_with_nodes(
+        nodes=pa_path[:-1],
+        skills=[("Arc", [])],
+        config_inputs={"conditionLowLife": ("boolean", "true")},
+    )
+    xml_pa_low = _minimal_pob_xml_with_nodes(
+        nodes=pa_path,
+        skills=[("Arc", [])],
+        config_inputs={"conditionLowLife": ("boolean", "true")},
+    )
+    live_bridge.set_patch_overlay("1.0")
+    live_bridge.call("load_build_xml", {"slot": "no_pa_low", "xml": xml_no_pa_low})
+    no_pa_dps = live_bridge.call("get_build_summary", {"slot": "no_pa_low"})["stats"]["TotalDPS"]
+    live_bridge.call("load_build_xml", {"slot": "pa_low", "xml": xml_pa_low})
+    pa_low_dps = live_bridge.call("get_build_summary", {"slot": "pa_low"})["stats"]["TotalDPS"]
+    assert pa_low_dps == pytest.approx(no_pa_dps * 1.20, rel=0.02)
+
+    # 2. Reworked Dance with Death (Tree node 14226): strips obsolete 0.5.5 25% more Skill Speed
+    dwd_path = _connected_path_to_keystone(14226, class_name="Ranger")
+    one_hand_club = (
+        "Rarity: NORMAL\n"
+        "Wooden Club\n"
+        "Implicits: 0\n"
+    )
+    xml_dwd = _minimal_pob_xml_with_nodes(
+        class_name="Ranger",
+        nodes=dwd_path,
+        skills=[("Mace Strike", [])],
+        items=[(1, "Weapon 1", one_hand_club)],
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "dwd", "xml": xml_dwd})
+    dwd_speed_off = live_bridge.call("get_build_summary", {"slot": "dwd"})["stats"]["Speed"]
+    live_bridge.set_patch_overlay("1.0", slot="dwd")
+    dwd_speed_on = live_bridge.call("get_build_summary", {"slot": "dwd"})["stats"]["Speed"]
+    assert dwd_speed_off == pytest.approx(dwd_speed_on * 1.25, rel=0.02)
+
+    # 3. New Keystone: Embrace the Night -> 0 Spirit (overrides 100 base Spirit)
+    xml_etn = _minimal_pob_xml(
+        level=90,
+        skills=[("Arc", [])],
+        custom_mods="Embrace the Night\n+100 to Spirit",
+    )
+    live_bridge.set_patch_overlay("1.0")
+    live_bridge.call("load_build_xml", {"slot": "etn", "xml": xml_etn})
+    etn_stats = live_bridge.call("get_build_summary", {"slot": "etn"})["stats"]
+    assert etn_stats["Spirit"] == pytest.approx(0.0, abs=0.01)
+
+    # 4. New Keystone: Arcane Archery -> 50% reduced bonuses gained from Equipped Wand
+    wand_txt = (
+        "Rarity: RARE\n"
+        "Arcane Wand\n"
+        "Attuned Wand\n"
+        "Implicits: 0\n"
+        "100% increased Spell Damage\n"
+    )
+    xml_aa_off = _minimal_pob_xml(skills=[("Arc", [])], items=[(1, "Weapon 1", wand_txt)])
+    live_bridge.call("load_build_xml", {"slot": "aa_off", "xml": xml_aa_off})
+    aa_base_dps = live_bridge.call("get_build_summary", {"slot": "aa_off"})["stats"]["TotalDPS"]
+    xml_aa_on = _minimal_pob_xml(
+        skills=[("Arc", [])],
+        items=[(1, "Weapon 1", wand_txt)],
+        custom_mods="Arcane Archery",
+    )
+    live_bridge.call("load_build_xml", {"slot": "aa_on", "xml": xml_aa_on})
+    aa_on_dps = live_bridge.call("get_build_summary", {"slot": "aa_on"})["stats"]["TotalDPS"]
+    # 100% inc -> 50% inc => DPS drops from 2.0x to 1.5x (0.75x ratio)
+    assert aa_on_dps < aa_base_dps * 0.85
+
+    # 5. New Keystone: Indomitable Will -> ES% Stun Threshold redirected to Mana%
+    xml_iw = _minimal_pob_xml(
+        skills=[("Arc", [])],
+        custom_mods=(
+            "+1000 to maximum Mana\n"
+            "Gain additional Stun Threshold equal to 100% of maximum Energy Shield\n"
+            "Indomitable Will"
+        ),
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "iw", "xml": xml_iw})
+    iw_stun_off = live_bridge.call("get_build_summary", {"slot": "iw"})["stats"]["StunThreshold"]
+    live_bridge.set_patch_overlay("1.0", slot="iw")
+    iw_stun_on = live_bridge.call("get_build_summary", {"slot": "iw"})["stats"]["StunThreshold"]
+    assert iw_stun_on >= iw_stun_off + 900.0
+
+    # 6. Unwavering Stance, Emergency Aid & Trarthan Ingenuity parse cleanly with 0 unparsed errors
+    us_path = _connected_path_to_keystone(14540, class_name="Witch")
+    xml_ks_all = _minimal_pob_xml_with_nodes(
+        nodes=us_path,
+        skills=[("Arc", [])],
+        custom_mods="Emergency Aid\nTrarthan Ingenuity",
+    )
+    live_bridge.set_patch_overlay("1.0")
+    live_bridge.call("load_build_xml", {"slot": "ks_all", "xml": xml_ks_all})
+    audit_ks = live_bridge.call("audit_build", {"slot": "ks_all"})
+    unparsed_lines = [
+        str(u.get("line", "")).lower() for u in (audit_ks.get("unparsedModifiers") or [])
+    ]
+    assert not any("emergency aid" in ln or "trarthan ingenuity" in ln for ln in unparsed_lines)
+
+
+def test_overlay_reworked_meta_uniques_ab(live_bridge: Pob2Bridge) -> None:
+    """Verify exact post/683 deterministic stat overrides on top reworked meta Uniques."""
+    brass_dome = (
+        "Rarity: UNIQUE\n"
+        "The Brass Dome\n"
+        "Champion Cuirass\n"
+        "Implicits: 0\n"
+        "550% increased Armour\n"
+        "-2% to all Maximum Elemental Resistances\n"
+        "+250 to Stun Threshold\n"
+        "Take no Extra Damage from Critical Hits\n"
+    )
+    rathpith = (
+        "Rarity: UNIQUE\n"
+        "Rathpith Globe\n"
+        "Sacred Focus\n"
+        "Implicits: 0\n"
+        "80% increased Energy Shield\n"
+        "+100 to maximum Life\n"
+        "Non-Channelling Spells cost an additional 6% of your maximum Life\n"
+        "Non-Channelling Spells have 3% increased Critical Hit Chance per 100 maximum Life\n"
+        "Non-Channelling Spells deal 6% increased Damage per 100 maximum Life\n"
+    )
+    palm = (
+        "Rarity: UNIQUE\n"
+        "Palm of the Dreamer\n"
+        "Shrine Sceptre\n"
+        "Spirit: 100\n"
+        "Implicits: 0\n"
+        "+10 to all Attributes\n"
+        "Gain 27% of Damage as Extra Chaos Damage\n"
+    )
+    alphas_howl = (
+        "Rarity: UNIQUE\n"
+        "Alpha's Howl\n"
+        "Armoured Cap\n"
+        "Implicits: 0\n"
+        "90% increased Evasion Rating\n"
+        "+100 to Spirit\n"
+        "+60% to Cold Resistance\n"
+    )
+    trampletoe = (
+        "Rarity: UNIQUE\n"
+        "Trampletoe\n"
+        "Trimmed Greaves\n"
+        "Implicits: 0\n"
+        "15% increased Movement Speed\n"
+        "70% increased Armour\n"
+    )
+    doryanis = (
+        "Rarity: UNIQUE\n"
+        "Doryani's Prototype\n"
+        "Scale Mail\n"
+        "Implicits: 0\n"
+        "75% increased Armour and Evasion\n"
+        "+70 to maximum Life\n"
+    )
+    runeseeker = (
+        "Rarity: UNIQUE\n"
+        "Runeseeker's Call\n"
+        "Runic Fork\n"
+        "Sockets: S\n"
+        "Rune: Body Rune\n"
+        "Implicits: 0\n"
+        "200% increased effect of Socketed Runes\n"
+    )
+
+    # Bundle 1: Brass Dome + Rathpith + Palm of the Dreamer + Alpha's Howl + Trampletoe
+    xml_u1 = _minimal_pob_xml(
+        skills=[("Arc", [])],
+        items=[
+            (1, "Weapon 1", palm),
+            (2, "Weapon 2", rathpith),
+            (3, "Body Armour", brass_dome),
+            (4, "Helmet", alphas_howl),
+            (5, "Boots", trampletoe),
+        ],
+        custom_mods="+200% to all Elemental Resistances\n+1000 to maximum Life",
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "u1", "xml": xml_u1})
+    u1_off = live_bridge.call("get_build_summary", {"slot": "u1"})["stats"]
+
+    live_bridge.set_patch_overlay("1.0", slot="u1")
+    u1_on = live_bridge.call("get_build_summary", {"slot": "u1"})["stats"]
+
+    # Brass Dome: -2% -> -5% max ele res (-3% fire/cold/lightning res cap)
+    assert u1_off["FireResist"] - u1_on["FireResist"] == pytest.approx(3.0, abs=0.5)
+    # Rathpith Globe: 3% -> 1% Spell Crit per 100 Max Life AND 6% -> 7% Life Cost (LifeCostBase)!
+    assert u1_on["CritChance"] < u1_off["CritChance"]
+    assert u1_off["LifeCost"] == pytest.approx(math.floor(u1_off["Life"] * 0.06), abs=1.0)
+    assert u1_on["LifeCost"] == pytest.approx(math.floor(u1_on["Life"] * 0.07), abs=1.0)
+    assert u1_on["LifeCost"] > u1_off["LifeCost"]
+    # Palm of the Dreamer (-100 Spirit) + Alpha's Howl (-40 Spirit) = -140 Spirit delta!
+    assert u1_off["Spirit"] - u1_on["Spirit"] == pytest.approx(140.0, abs=1.0)
+    # Trampletoe: 15% -> 20% Movement Speed (+5% MS mod)
+    assert u1_on["MovementSpeedMod"] > u1_off["MovementSpeedMod"]
+
+    # Bundle 2: Doryani's Prototype (-30% Light Res) + Runeseeker's Call (200% -> 100% Rune Effect)
+    xml_u2 = _minimal_pob_xml(
+        skills=[("Arc", [])],
+        items=[(1, "Weapon 1", runeseeker), (2, "Body Armour", doryanis)],
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "u2", "xml": xml_u2})
+    u2_off = live_bridge.call("get_build_summary", {"slot": "u2"})["stats"]
+
+    live_bridge.set_patch_overlay("1.0", slot="u2")
+    u2_on = live_bridge.call("get_build_summary", {"slot": "u2"})["stats"]
+    assert u2_off["LightningResist"] - u2_on["LightningResist"] == pytest.approx(30.0, abs=0.5)
+    # Body Rune in Wand grants +40 ES: 200% rune effect (+120 ES) -> 100% rune effect (+80 ES)
+    assert u2_off["EnergyShield"] - u2_on["EnergyShield"] == pytest.approx(40.0, abs=1.5)
+
+
+def test_overlay_1_0_sorcery_ward_beidat_radius_calcsetup_and_purity_spirit_ab(
+    live_bridge: Pob2Bridge,
+) -> None:
+    """Verify A3 Sorcery Ward 5k cap, A5 CalcSetup -30% radius jewel shrink, A7 Purity support
+    Spirit reservation fix, and A10 Infernalist Beidat 33% Life Reservation live in LuaJIT.
+    """
+    from collections import deque
+
+    from poe2brain.knowledge.tree import try_load_passive_tree
+
+    # 1. A3: Witch Hunter Sorcery Ward (Obsessive Rituals) capped at 5,000 sharedElementalAegis
+    xml_sw = (
+        "<PathOfBuilding2>\n"
+        '  <Build level="90" targetVersion="0_1" className="Mercenary" '
+        'ascendClassName="Witchhunter" mainSocketGroup="1"/>\n'
+        '  <Tree activeSpec="1">\n'
+        '    <Spec treeVersion="0_5" classId="4" ascendClassId="2" classInternalId="9" '
+        'ascendancyInternalId="Mercenary2" nodes="7120,61897,38601"/>\n'
+        "  </Tree>\n"
+        '  <Skills activeSkillSet="1"><SkillSet id="1">'
+        '<Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">'
+        '<Gem nameSpec="Arc" level="20" quality="0" enabled="true"/>'
+        "</Skill></SkillSet></Skills>\n"
+        '  <Items activeItemSet="1">\n'
+        '    <Item id="1">\n'
+        "Rarity: RARE\nHuge Plate\nFull Plate\nImplicits: 0\n"
+        "+20000 to Armour\n+20000 to Evasion Rating\n"
+        "    </Item>\n"
+        '    <ItemSet id="1"><Slot name="Body Armour" itemId="1"/></ItemSet>\n'
+        "  </Items>\n"
+        '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
+        "</PathOfBuilding2>"
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "a3_sw", "xml": xml_sw})
+    sw_off = live_bridge.call("get_build_summary", {"slot": "a3_sw"})["stats"]
+    assert sw_off["sharedElementalAegis"] > 6000.0
+    assert sw_off["Ward"] == 0
+
+    live_bridge.set_patch_overlay("1.0", slot="a3_sw")
+    sw_on = live_bridge.call("get_build_summary", {"slot": "a3_sw"})["stats"]
+    assert sw_on["sharedElementalAegis"] == pytest.approx(5000.0, abs=1.0)
+    assert sw_on["FireMaximumHitTaken"] < sw_off["FireMaximumHitTaken"]
+
+    # 2. A10: Infernalist triple-Beidat (25% -> 33% Life Reserved each; 75% -> 99%)
+    xml_beidat = (
+        "<PathOfBuilding2>\n"
+        '  <Build level="90" targetVersion="0_1" className="Witch" '
+        'ascendClassName="Infernalist" mainSocketGroup="1"/>\n'
+        '  <Tree activeSpec="1">\n'
+        '    <Spec treeVersion="0_5" classId="6" ascendClassId="1" classInternalId="1" '
+        'ascendancyInternalId="Witch1" '
+        'nodes="32699,7793,18348,46016,24039,19482,36564,8854,46644"/>\n'
+        "  </Tree>\n"
+        '  <Skills activeSkillSet="1"><SkillSet id="1">'
+        '<Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">'
+        '<Gem nameSpec="Arc" level="20" quality="0" enabled="true"/>'
+        "</Skill></SkillSet></Skills>\n"
+        '  <Items activeItemSet="1"><ItemSet id="1"/></Items>\n'
+        '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
+        "</PathOfBuilding2>"
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "a10_beidat", "xml": xml_beidat})
+    bd_off = live_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
+    assert bd_off["LifeReservedPercent"] == pytest.approx(75.0, abs=0.5)
+
+    live_bridge.set_patch_overlay("1.0", slot="a10_beidat")
+    bd_on = live_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
+    assert bd_on["LifeReservedPercent"] == pytest.approx(99.0, abs=0.5)
+    assert bd_on["LifeUnreserved"] < bd_off["LifeUnreserved"]
+
+    live_bridge.set_patch_overlay("off", slot="a10_beidat")
+    bd_off2 = live_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
+    assert bd_off2["LifeReservedPercent"] == pytest.approx(75.0, abs=0.5)
+
+    # 3. A7: Purity of Fire + Vitality I (+20 Spirit) support reservation bugfix in live LuaJIT
+    xml_purity = (
+        "<PathOfBuilding2>\n"
+        '  <Build level="80" targetVersion="0_1" className="Witch" '
+        'ascendClassName="None" mainSocketGroup="1"/>\n'
+        '  <Tree activeSpec="1">'
+        '<Spec treeVersion="0_5" classId="6" ascendClassId="0" classInternalId="1" nodes=""/>'
+        "</Tree>\n"
+        '  <Skills activeSkillSet="1"><SkillSet id="1">\n'
+        '    <Skill enabled="true" slot="Weapon 1" source="Item:1:Test Shrine, Shrine Sceptre" '
+        'mainActiveSkill="1">\n'
+        '      <Gem nameSpec="Purity of Fire" skillId="PurityOfFirePlayer" level="19" '
+        'quality="0" enabled="true"/>\n'
+        '      <Gem nameSpec="Vitality I" level="1" quality="0" enabled="true"/>\n'
+        "    </Skill>\n"
+        "  </SkillSet></Skills>\n"
+        '  <Items activeItemSet="1">\n'
+        '    <Item id="1">\n'
+        "Rarity: RARE\nTest Shrine\nShrine Sceptre (Purity of Fire)\nSpirit: 100\n"
+        "Implicits: 1\nGrants Skill: Level 19 Purity of Fire\n"
+        "    </Item>\n"
+        '    <ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet>\n'
+        "  </Items>\n"
+        '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
+        "</PathOfBuilding2>"
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "a7_purity", "xml": xml_purity})
+    pu_off = live_bridge.call("get_build_summary", {"slot": "a7_purity"})["stats"]
+    assert pu_off["SpiritReserved"] == 0
+
+    live_bridge.set_patch_overlay("1.0", slot="a7_purity")
+    pu_on = live_bridge.call("get_build_summary", {"slot": "a7_purity"})["stats"]
+    assert pu_on["SpiritReserved"] == 20
+    assert pu_on["SpiritUnreserved"] == pu_on["Spirit"] - 20
+    pu_bd = next(r for r in pu_on["spiritBreakdown"] if r["label"] == "Purity of Fire")
+    assert pu_bd["supportFlatReserved"] == 20
+    assert pu_bd["totalReserved"] == 20
+
+    # 4. A5: -30% Radius Jewel shrink wired into CalcSetup during get_build_summary / audit_build
+    tree = try_load_passive_tree()
+    assert tree is not None
+    start_id = tree.get_class("Witch").start_node_id  # type: ignore[union-attr]
+
+    def _path_to(target_id: int) -> list[int]:
+        parent: dict[int, int | None] = {start_id: None}
+        q: deque[int] = deque([start_id])
+        while q:
+            cur = q.popleft()
+            if cur == target_id:
+                break
+            for nxt in tree.adjacency.get(cur, ()):
+                nd = tree.nodes.get(nxt)
+                if nxt not in parent and nd is not None and not nd.ascendancy_name:
+                    parent[nxt] = cur
+                    q.append(nxt)
+        path_out: list[int] = []
+        c: int | None = target_id
+        while c is not None:
+            path_out.append(c)
+            c = parent[c]
+        return path_out
+
+    notable_ids: list[int] = []
+    for nm in (
+        "Climate Change",
+        "Empowering Infusions",
+        "Ice Storm",
+        "Lightning Storm",
+        "Overexposure",
+        "Stigmata",
+        "Sudden Escalation",
+    ):
+        for nid, nd in tree.nodes.items():
+            if nd.name == nm and nd.is_notable:
+                notable_ids.append(nid)
+    rad_nodes = set(_path_to(61419))
+    for nid in notable_ids:
+        rad_nodes.update(_path_to(nid))
+    nodes_csv = ",".join(str(x) for x in sorted(rad_nodes))
+    xml_rad = (
+        "<PathOfBuilding2>\n"
+        '  <Build level="80" targetVersion="0_1" className="Witch" '
+        'ascendClassName="None" mainSocketGroup="1"/>\n'
+        '  <Tree activeSpec="1">\n'
+        f'    <Spec treeVersion="0_5" classId="6" ascendClassId="0" classInternalId="1" '
+        f'nodes="{nodes_csv}">\n'
+        '      <Sockets><Socket nodeId="61419" itemId="1"/></Sockets>\n'
+        "    </Spec>\n"
+        "  </Tree>\n"
+        '  <Skills activeSkillSet="1"><SkillSet id="1">'
+        '<Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">'
+        '<Gem nameSpec="Arc" level="20" quality="0" enabled="true"/>'
+        "</Skill></SkillSet></Skills>\n"
+        '  <Items activeItemSet="1">\n'
+        '    <Item id="1">\n'
+        "Rarity: UNIQUE\nAgainst the Darkness\nTime-Lost Diamond\nRadius: Large\nImplicits: 0\n"
+        "Notable Passive Skills in Radius also grant +10 to Spirit\n"
+        "    </Item>\n"
+        '    <ItemSet id="1"/>\n'
+        "  </Items>\n"
+        '  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>\n'
+        "</PathOfBuilding2>"
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "a5_rad", "xml": xml_rad})
+    rad_off = live_bridge.call("get_build_summary", {"slot": "a5_rad"})["stats"]
+
+    live_bridge.set_patch_overlay("1.0", slot="a5_rad")
+    rad_on = live_bridge.call("get_build_summary", {"slot": "a5_rad"})["stats"]
+    assert rad_on["Spirit"] < rad_off["Spirit"]
+
+    live_bridge.set_patch_overlay("off", slot="a5_rad")
+    rad_off2 = live_bridge.call("get_build_summary", {"slot": "a5_rad"})["stats"]
+    assert rad_off2["Spirit"] == rad_off["Spirit"]
+    live_bridge.set_patch_overlay("1.0", slot="a5_rad")
+
+
+def test_audit_1_0_table_a_gap_fixes_a1_a3_a5_a7_a8_a9_a10() -> None:
+    """Verify A1/A3/A5/A7/A8/A9/A10 audit.py & hc_audit.py rules against verbatim post/683."""
+    # A1: Palm of the Dreamer & Sacred Flame specify local Sceptre Spirit; campaign quest audit
+    # still fires for Palm of the Dreamer when total Spirit < 100.
+    palm_items = [
+        {"slot": "Weapon 1", "name": "Palm of the Dreamer", "baseName": "Shrine Sceptre"},
+        {"slot": "Weapon 2", "name": "Sacred Flame", "baseName": "Shrine Sceptre"},
+    ]
+    a1_drifts = _detect_pob2_1_0_calc_drift(
+        BuildStats(level=90, main_skill="Arc", active_skills=["Arc"]),
+        None,
+        items=palm_items,
+        loaded_tree_version="0_5",
+        patch_overlay="off",
+        lang="en",
+    )
+    a1_by = {w.code: w for w in a1_drifts}
+    assert "local" in a1_by["pob2_1_0_drift_palm_of_the_dreamer"].reason.lower()
+    assert "local" in a1_by["pob2_1_0_drift_sacred_flame_spirit"].reason.lower()
+    assert "by 2x" not in a1_by["pob2_1_0_drift_sacred_flame_spirit"].reason.lower()
+
+    q_codes, _ = _audit_permanent_campaign_quests(
+        sust_stats=BuildStats(level=85, spirit_total=60, spirit_calculated=True),
+        char_info={"level": 85},
+        items=[{"slot": "Weapon 1", "name": "Palm of the Dreamer", "raw": "100% reduced Spirit"}],
+        unselected_quests=[],
+        unknown_resists=set(),
+        loc=lambda en, _zh: en,
+    )
+    assert "missing_campaign_spirit_quests" in q_codes
+
+    # A3: Witchhunter Sorcery Ward checks sharedElementalAegis > 5000, NOT Ward > 5000
+    wh_stats = BuildStats(level=90, ascendancy_name="Witchhunter", main_skill="Arc")
+    wh_ward_only = _detect_pob2_1_0_calc_drift(
+        wh_stats,
+        None,
+        raw_pob_stats={"Ward": 8000.0, "sharedElementalAegis": 0.0},
+        loaded_tree_version="0_5",
+        patch_overlay="off",
+        lang="en",
+    )
+    assert not any(w.code == "pob2_1_0_drift_sorcery_ward" for w in wh_ward_only)
+
+    wh_aegis = _detect_pob2_1_0_calc_drift(
+        wh_stats,
+        None,
+        raw_pob_stats={"Ward": 0.0, "sharedElementalAegis": 8000.0},
+        loaded_tree_version="0_5",
+        patch_overlay="off",
+        lang="en",
+    )
+    assert any(w.code == "pob2_1_0_drift_sorcery_ward" for w in wh_aegis)
+
+    # HC Audit distinguishes Ward (Runic Ward) from Sorcery Ward (Elemental Barrier / Aegis 5k)
+    hc_risks, _, _ = _evaluate_hc_rip_risks(
+        BuildStats(
+            level=90,
+            life=3000.0,
+            life_unreserved=3000.0,
+            ascendancy_notables=["Sorcery Ward"],
+        ),
+        raw_pob_stats={"Ward": 0.0, "sharedElementalAegis": 5000.0},
+        loaded_tree_version="0_5",
+        lang="en",
+    )
+    sw_hc = next(r for r in hc_risks if r.risk_id == "sekhemas_ward_honour_1_0")
+    assert "Runic Ward" in sw_hc.summary
+    assert "sharedElementalAegis" in sw_hc.summary
+    assert "including Sorcery Ward and Runic Ward" not in sw_hc.summary
+
+    # A5: pob2_1_0_drift_radius_jewel_shrink is modeled_by_overlay=True
+    rad_drifts_on = _detect_pob2_1_0_calc_drift(
+        BuildStats(level=90, main_skill="Arc"),
+        None,
+        items=[
+            {"slot": "Jewel 1", "name": "Against the Darkness", "baseName": "Time-Lost Diamond"}
+        ],
+        loaded_tree_version="0_5",
+        patch_overlay="1.0",
+        lang="en",
+    )
+    rad_um = next(w for w in rad_drifts_on if w.code == "pob2_1_0_drift_radius_jewel_shrink")
+    assert rad_um.severity == "info"
+    assert "[Modeled by Lua patch_1_0_overlay]" in rad_um.reason
+
+    # A7 + A8 + A9 + A10: Spectres/Beasts, Loyalty, Purity, 2.4s spells, 13 skills/supports/uniques,
+    # Grenades, Ballistas, Molten Fissures, Whirling Assault, Gemling 77 count
+    full_skills = {
+        "socketGroups": [
+            {
+                "enabled": True,
+                "mainActiveSkillName": "Purity of Fire",
+                "gems": [
+                    {"name": "Purity of Fire", "isSupport": False, "enabled": True},
+                    {"name": "Vitality I", "isSupport": True, "enabled": True},
+                ],
+            },
+            {
+                "enabled": True,
+                "gems": [
+                    {"name": "Bind Spectre", "isSupport": False, "enabled": True},
+                    {"name": "Comet", "isSupport": False, "enabled": True},
+                    {"name": "Lightning Conduit", "isSupport": False, "enabled": True},
+                    {"name": "Skyfall", "isSupport": False, "enabled": True},
+                    {"name": "Grim Pillars", "isSupport": False, "enabled": True},
+                    {"name": "Explosive Grenade", "isSupport": False, "enabled": True},
+                    {"name": "Artillery Ballista", "isSupport": False, "enabled": True},
+                    {"name": "Volcanic Fissure", "isSupport": False, "enabled": True},
+                    {"name": "Whirling Assault", "isSupport": False, "enabled": True},
+                    {"name": "Loyalty", "isSupport": True, "enabled": True},
+                    {"name": "Impending Doom", "isSupport": True, "enabled": True},
+                    {"name": "Garukhan's Resolve", "isSupport": True, "enabled": True},
+                    {"name": "Olroth's Conviction", "isSupport": True, "enabled": True},
+                ],
+            },
+        ]
+    }
+    full_uniques = [
+        {"slot": "Weapon 1", "name": "Atziri's Rule", "baseName": "Staff"},
+        {"slot": "Flask 1", "name": "Olroth's Resolve", "baseName": "Ultimate Life Flask"},
+        {"slot": "Body Armour", "name": "Reverie", "baseName": "Shaman Mantle"},
+        {"slot": "Helmet", "name": "Immaculate Adherence", "baseName": "Circlet"},
+        {"slot": "Weapon 1 Swap", "name": "Runeseeker's Call", "baseName": "Runic Fork"},
+        {"slot": "Body Armour Swap", "name": "Doryani's Prototype", "baseName": "Scale Mail"},
+    ]
+    gemling_stats = BuildStats(
+        level=90,
+        ascendancy_name="Gemling Legionnaire",
+        ascendancy_notables=["Advanced Thaumaturgy"],
+        main_skill="Comet",
+    )
+    drifts_full = _detect_pob2_1_0_calc_drift(
+        gemling_stats,
+        full_skills,
+        items=full_uniques,
+        loaded_tree_version="0_5",
+        patch_overlay="off",
+        lang="en",
+    )
+    by_full = {w.code: w for w in drifts_full}
+    for code in (
+        "pob2_1_0_drift_spectre_tamed_beast",
+        "pob2_1_0_drift_purity_support_spirit",
+        "pob2_1_0_drift_loyalty_split",
+        "pob2_1_0_drift_comet_cast_time",
+        "pob2_1_0_drift_lightning_conduit",
+        "pob2_1_0_drift_skyfall_cast_time",
+        "pob2_1_0_drift_grim_pillars",
+        "pob2_1_0_drift_impending_doom",
+        "pob2_1_0_drift_garukhans_resolve",
+        "pob2_1_0_drift_olroths_conviction",
+        "pob2_1_0_drift_atziris_rule",
+        "pob2_1_0_drift_olroths_resolve",
+        "pob2_1_0_drift_reverie",
+        "pob2_1_0_drift_immaculate_adherence",
+        "pob2_1_0_drift_runeseekers_call",
+        "pob2_1_0_drift_doryanis_prototype",
+        "pob2_1_0_drift_grenade_cooldown_barrage",
+        "pob2_1_0_drift_crossbow_totem_life",
+        "pob2_1_0_drift_molten_fissures",
+        "pob2_1_0_drift_whirling_as_movement",
+        "pob2_1_0_drift_ascendancy_gemling",
+    ):
+        assert code in by_full, f"Missing expected drift warning: {code}"
+        assert _OFFICIAL_URL in by_full[code].reason
+
+    # A10: Exact Gemling count is 78 (NOT 68) in both EN and ZH
+    assert "78 skills" in by_full["pob2_1_0_drift_ascendancy_gemling"].reason
+    assert "68 skills" not in by_full["pob2_1_0_drift_ascendancy_gemling"].reason
+    drifts_zh = _detect_pob2_1_0_calc_drift(
+        gemling_stats, None, loaded_tree_version="0_5", lang="zh-CN"
+    )
+    gem_zh = next(w for w in drifts_zh if w.code == "pob2_1_0_drift_ascendancy_gemling")
+    assert "78 个" in gem_zh.reason and "68 个" not in gem_zh.reason
+
+    # Overlay ON downgrades overlay-modeled rules (Purity, Reverie, Runeseeker, Doryani) to info
+    drifts_on = _detect_pob2_1_0_calc_drift(
+        gemling_stats,
+        full_skills,
+        items=full_uniques,
+        loaded_tree_version="0_5",
+        patch_overlay="1.0",
+        lang="en",
+    )
+    by_on = {w.code: w for w in drifts_on}
+    for modeled_code in (
+        "pob2_1_0_drift_purity_support_spirit",
+        "pob2_1_0_drift_reverie",
+        "pob2_1_0_drift_runeseekers_call",
+        "pob2_1_0_drift_doryanis_prototype",
+    ):
+        assert by_on[modeled_code].severity == "info"
+        assert "[Modeled by Lua patch_1_0_overlay]" in by_on[modeled_code].reason
+
+    # Bare Purity of Fire with 0 supports must NOT false-positive purity support-Spirit warning
+    bare_purity = _detect_pob2_1_0_calc_drift(
+        BuildStats(level=90, main_skill="Arc"),
+        {
+            "socketGroups": [
+                {
+                    "enabled": True,
+                    "mainActiveSkillName": "Purity of Fire",
+                    "gems": [{"name": "Purity of Fire", "isSupport": False, "enabled": True}],
+                }
+            ]
+        },
+        loaded_tree_version="0_5",
+        patch_overlay="off",
+        lang="en",
+    )
+    assert not any(w.code == "pob2_1_0_drift_purity_support_spirit" for w in bare_purity)
+
+
+def test_lua_1_0_overlay_umbral_well_varashta_arcane_archery_and_unbound_avatar(
+    live_bridge: Pob2Bridge,
+) -> None:
+    """Live A/B LuaJIT tests for Umbral Well, Varashta/Arcane Archery & Unbound Avatar."""
+    # 1. Abyssal Lich Umbral Well: 3x Frost Mage (+10% Extra Cold/soul) + 2x Cleric (+15% ES/soul)
+    umbral_mod = (
+        "Skeletal Minions you would create instead grant you Umbral Souls "
+        "for each Minion you would have created"
+    )
+    xml_umbral = (
+        "<PathOfBuilding2>\n"
+        '  <Build level="80" targetVersion="0_1" className="Witch" '
+        'ascendClassName="Abyssal Lich" mainSocketGroup="1"/>\n'
+        '  <Tree activeSpec="1">'
+        '<Spec treeVersion="0_5" classId="6" ascendClassId="0" nodes=""/>'
+        "</Tree>\n"
+        '  <Skills activeSkillSet="1"><SkillSet id="1">\n'
+        '    <Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">'
+        '<Gem nameSpec="Arc" level="20" quality="0" enabled="true"/></Skill>\n'
+        '    <Skill enabled="true" mainActiveSkill="1">'
+        '<Gem nameSpec="Skeletal Frost Mage" level="20" quality="0" enabled="true" count="3"/>'
+        "</Skill>\n"
+        '    <Skill enabled="true" mainActiveSkill="1">'
+        '<Gem nameSpec="Skeletal Cleric" level="20" quality="0" enabled="true" count="2"/>'
+        "</Skill>\n"
+        "  </SkillSet></Skills>\n"
+        '  <Items activeItemSet="1">\n'
+        '    <Item id="1">\n'
+        "Rarity: RARE\nTest Chest\nSilk Robe\nEnergy Shield: 100\nImplicits: 0\n"
+        "+100 to maximum Energy Shield\n"
+        "    </Item>\n"
+        '    <ItemSet id="1"><Slot name="Body Armour" itemId="1"/></ItemSet>\n'
+        "  </Items>\n"
+        '  <Config activeConfigSet="1"><ConfigSet id="1">\n'
+        f'    <Input name="customMods" string="{umbral_mod}"/>\n'
+        "  </ConfigSet></Config>\n"
+        "</PathOfBuilding2>"
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "deep_umbral", "xml": xml_umbral})
+    u_off = live_bridge.call("get_build_summary", {"slot": "deep_umbral"})["stats"]
+    live_bridge.set_patch_overlay("1.0", slot="deep_umbral")
+    u_on = live_bridge.call("get_build_summary", {"slot": "deep_umbral"})["stats"]
+    live_bridge.set_patch_overlay("off", slot="deep_umbral")
+    u_off2 = live_bridge.call("get_build_summary", {"slot": "deep_umbral"})["stats"]
+
+    # 3x Frost Mage grants +30% Damage as Extra Cold (1.30x Arc DPS)
+    assert pytest.approx(u_on["TotalDPS"] / u_off["TotalDPS"], rel=1e-2) == 1.30
+    # 0.5.5 gave 3*35%=105% ES (336); 1.0 strips Frost Mage ES & gives 2*15%=30% Cleric ES (213)
+    assert u_on["EnergyShield"] < u_off["EnergyShield"]
+    assert pytest.approx(u_on["EnergyShield"] / u_off["EnergyShield"], rel=2e-2) == (1.30 / 2.05)
+    # Stale Cleric 2*30% ES Recharge is stripped in 1.0
+    assert u_on["EnergyShieldRecharge"] < u_off["EnergyShieldRecharge"] * 0.50
+    assert u_off2["TotalDPS"] == pytest.approx(u_off["TotalDPS"], rel=1e-6)
+    assert u_off2["EnergyShield"] == pytest.approx(u_off["EnergyShield"], rel=1e-6)
+
+    # 2. Varashta Instruments of Power: Focus ES (incl. Iron Rune) + global Desert Rune halved
+    xml_varashta = (
+        "<PathOfBuilding2>\n"
+        '  <Build level="80" targetVersion="0_1" className="Sorceress" '
+        'ascendClassName="Disciple of Varashta" mainSocketGroup="1"/>\n'
+        '  <Tree activeSpec="1">'
+        '<Spec treeVersion="0_5" classId="7" ascendClassId="3" nodes="35880,20701"/>'
+        "</Tree>\n"
+        '  <Skills activeSkillSet="1"><SkillSet id="1">\n'
+        '    <Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">'
+        '<Gem nameSpec="Arc" level="20" quality="0" enabled="true"/></Skill>\n'
+        "  </SkillSet></Skills>\n"
+        '  <Items activeItemSet="1">\n'
+        '    <Item id="1">\n'
+        "Rarity: RARE\nTest Focus\nTwig Focus\nSockets: S S\n"
+        "Rune: Desert Rune\nRune: Iron Rune\nImplicits: 0\n"
+        "+40 to maximum Energy Shield\n50% increased Spell Damage\n+20% to Cold Resistance\n"
+        "    </Item>\n"
+        '    <Item id="2">\n'
+        "Rarity: RARE\nTest Staff\nAshen Staff\nImplicits: 0\n"
+        "    </Item>\n"
+        '    <ItemSet id="1">\n'
+        '      <Slot name="Weapon 1" itemId="2"/>\n'
+        '      <Slot name="Weapon 2" itemId="1"/>\n'
+        "    </ItemSet>\n"
+        "  </Items>\n"
+        '  <Config activeConfigSet="1"><ConfigSet id="1"></ConfigSet></Config>\n'
+        "</PathOfBuilding2>"
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "deep_iop", "xml": xml_varashta})
+    v_off = live_bridge.call("get_build_summary", {"slot": "deep_iop"})["stats"]
+    live_bridge.set_patch_overlay("1.0", slot="deep_iop")
+    v_on = live_bridge.call("get_build_summary", {"slot": "deep_iop"})["stats"]
+    live_bridge.set_patch_overlay("off", slot="deep_iop")
+    v_off2 = live_bridge.call("get_build_summary", {"slot": "deep_iop"})["stats"]
+
+    # Focus ES (60 w/ Iron Rune) halves to 30 ON; global Desert Rune stays halved (-43, no 2x cut)
+    assert v_off["EnergyShield"] == pytest.approx(60.0, abs=0.5)
+    assert v_on["EnergyShield"] == pytest.approx(30.0, abs=0.5)
+    assert v_on["FireResist"] == pytest.approx(v_off["FireResist"], abs=0.5)
+    assert v_on["ColdResist"] == pytest.approx(v_off["ColdResist"], abs=0.5)
+    assert v_off2["EnergyShield"] == pytest.approx(60.0, abs=0.5)
+
+    # 3. Arcane Archery: Bow (Weapon 1) + Wand (Weapon 2) w/ Desert Rune & +4 Level -> all halved
+    live_bridge.set_patch_overlay("1.0")
+    wand_raw = (
+        "Rarity: RARE\n"
+        "Augment Wand\n"
+        "Attuned Wand\n"
+        "Sockets: S\n"
+        "Rune: Desert Rune\n"
+        "Implicits: 0\n"
+        "+4 to Level of all Lightning Spell Skills\n"
+        "40% increased Spell Damage\n"
+    )
+    bow_raw = "Rarity: RARE\nShort Bow\nCrude Bow\nImplicits: 0\n"
+    xml_wand_full = _minimal_pob_xml(
+        class_name="Ranger",
+        skills=[("Arc", [])],
+        items=[(1, "Weapon 1", wand_raw)],
+    )
+    xml_bow_wand_aa = _minimal_pob_xml(
+        class_name="Ranger",
+        skills=[("Arc", [])],
+        items=[(1, "Weapon 1", bow_raw), (2, "Weapon 2", wand_raw)],
+        custom_mods="Arcane Archery",
+    )
+    xml_wand_only_aa = _minimal_pob_xml(
+        class_name="Ranger",
+        skills=[("Arc", [])],
+        items=[(1, "Weapon 1", wand_raw)],
+        custom_mods="Arcane Archery",
+    )
+    live_bridge.call("load_build_xml", {"slot": "deep_w0", "xml": xml_wand_full})
+    s_w0 = live_bridge.call("get_build_summary", {"slot": "deep_w0"})["stats"]
+    live_bridge.call("load_build_xml", {"slot": "deep_w1", "xml": xml_wand_only_aa})
+    s_w1 = live_bridge.call("get_build_summary", {"slot": "deep_w1"})["stats"]
+    live_bridge.call("load_build_xml", {"slot": "deep_bw", "xml": xml_bow_wand_aa})
+    r_bw = live_bridge.call("get_build_summary", {"slot": "deep_bw"})
+    s_bw = r_bw["stats"]
+    equipped_bw = {it.get("slot"): it.get("baseName") for it in (r_bw.get("items") or [])}
+    assert equipped_bw.get("Weapon 1") == "Crude Bow"
+    assert equipped_bw.get("Weapon 2") == "Attuned Wand"
+    # +4 -> +2 level, 40% -> 20% Spell Dmg, Desert Rune halved => substantial drop vs unhalved Wand
+    assert s_w1["TotalDPS"] < s_w0["TotalDPS"] * 0.65
+    assert s_bw["TotalDPS"] == pytest.approx(s_w1["TotalDPS"], rel=1e-4)
+
+    # 4. Invoker Unbound Avatar: 50% more Elemental Damage + all damage contributes to ailments
+    xml_inv_on = _minimal_pob_xml(
+        class_name="Witch",
+        ascendancy_name="None",
+        skills=[("Arc", [])],
+        config_inputs={"Unbound": ("boolean", "true")},
+        custom_mods="Unbound Avatar",
+    )
+    xml_inv_inactive = _minimal_pob_xml(
+        class_name="Witch",
+        ascendancy_name="None",
+        skills=[("Arc", [])],
+        config_inputs={"Unbound": ("boolean", "false")},
+        custom_mods="Unbound Avatar",
+    )
+    live_bridge.set_patch_overlay("off")
+    live_bridge.call("load_build_xml", {"slot": "deep_inv", "xml": xml_inv_on})
+    inv_off = live_bridge.call("get_build_summary", {"slot": "deep_inv"})["stats"]
+    live_bridge.set_patch_overlay("1.0", slot="deep_inv")
+    inv_on = live_bridge.call("get_build_summary", {"slot": "deep_inv"})["stats"]
+    live_bridge.call("load_build_xml", {"slot": "deep_inv_no", "xml": xml_inv_inactive})
+    inv_inactive = live_bridge.call("get_build_summary", {"slot": "deep_inv_no"})["stats"]
+    live_bridge.set_patch_overlay("off", slot="deep_inv")
+    inv_off2 = live_bridge.call("get_build_summary", {"slot": "deep_inv"})["stats"]
+
+    assert pytest.approx(inv_on["TotalDPS"] / inv_off["TotalDPS"], rel=1e-3) == 1.50
+    assert float(inv_off.get("IgniteDPS") or 0.0) == pytest.approx(0.0, abs=1e-6)
+    assert float(inv_on.get("IgniteDPS") or 0.0) > 0.0
+    assert inv_inactive["TotalDPS"] == pytest.approx(inv_off["TotalDPS"], rel=1e-3)
+    assert inv_off2["TotalDPS"] == pytest.approx(inv_off["TotalDPS"], rel=1e-6)
+    live_bridge.set_patch_overlay("1.0")
+
+
+def test_audit_1_0_deep_drift_and_anti_synergy_alerts() -> None:
+    """Verify all high-signal 1.0 drift & anti-synergy checks in audit.py and hc_audit.py."""
+    stats = BuildStats(
+        level=92,
+        class_name="Witch",
+        ascendancy_name="Infernalist",
+        main_skill="Rake",
+        active_skills=["Rake", "Tame Beast"],
+        keystones=["Pain Attunement"],
+        ascendancy_notables=[
+            "Beidat's Gaze",
+            "Beidat's Hand",
+            "Beidat's Will",
+            "Mind Phylacteries",
+            "Sacred Flow",
+        ],
+        total_dps=120_000.0,
+        combined_dps=120_000.0,
+        life=2500.0,
+        life_unreserved=25.0,
+        energy_shield=3000.0,
+    )
+    skills_block = {
+        "socketGroups": [
+            {
+                "enabled": True,
+                "mainActiveSkillName": "Rake",
+                "gems": [
+                    {"name": "Rake", "isSupport": False, "enabled": True},
+                    {"name": "Rakiata's Flow", "isSupport": True, "enabled": True},
+                ],
+            },
+            {
+                "enabled": True,
+                "gems": [{"name": "Tame Beast", "isSupport": False, "enabled": True}],
+            },
+        ]
+    }
+    items = [
+        {
+            "slot": "Weapon 1",
+            "name": "Fast Crossbow",
+            "baseName": "Dyad Crossbow",
+            "type": "Crossbow",
+            "raw": "28% increased Reload Speed",
+        },
+        {
+            "slot": "Belt",
+            "name": "Coward's Legacy",
+            "baseName": "Mail Belt",
+            "type": "Belt",
+            "rarity": "UNIQUE",
+            "raw": "You count as on Low Life",
+        },
+        {
+            "slot": "Body Armour",
+            "name": "Pragmatism",
+            "baseName": "Maji Platemail",
+            "type": "Body Armour",
+            "rarity": "UNIQUE",
+            "runes": ["Fox Idol"],
+            "raw": "Charms cannot be used\nRune: Fox Idol",
+        },
+        {
+            "slot": "Helmet",
+            "name": "Legacy of Elevore",
+            "baseName": "Lace Hood",
+            "type": "Helmet",
+            "raw": "Legacy of Elevore",
+        },
+        {
+            "slot": "Charm 1",
+            "name": "Staunching Charm",
+            "baseName": "Staunching Charm",
+            "type": "Charm",
+            "raw": "Used when you start Bleeding",
+        },
+        {
+            "slot": "Ring 1",
+            "name": "Wasted Breach",
+            "baseName": "Breach Ring",
+            "type": "Ring",
+            "quality": 50,
+            "raw": "+20% to Maximum Quality (fractured)",
+        },
+    ]
+
+    drifts = _detect_pob2_1_0_calc_drift(
+        stats,
+        skills_block,
+        items=items,
+        loaded_tree_version="0_5",
+        patch_overlay="1.0",
+        lang="en",
+    )
+    by_code = {w.code: w for w in drifts}
+    for expected in (
+        "pob2_1_0_drift_rakiatas_flow",
+        "pob2_1_0_drift_rake_bleed",
+        "pob2_1_0_drift_crossbow_reload_fix",
+        "pob2_1_0_drift_companion_caps",
+        "pob2_1_0_anti_synergy_cowards_pain_attunement",
+        "pob2_1_0_anti_synergy_pragmatism_charms",
+        "pob2_1_0_anti_synergy_breach_ring_essence",
+        "pob2_1_0_drift_fox_idol_body",
+        "pob2_1_0_anti_synergy_triple_beidat_99",
+    ):
+        assert expected in by_code, f"Missing expected audit alert: {expected}"
+
+    assert "Rake" in by_code["pob2_1_0_drift_rakiatas_flow"].reason
+    assert by_code["pob2_1_0_drift_rake_bleed"].severity == "high"
+    assert by_code["pob2_1_0_anti_synergy_cowards_pain_attunement"].severity == "high"
+    assert by_code["pob2_1_0_anti_synergy_pragmatism_charms"].severity == "high"
+    assert "Legacy of Elevore" in by_code["pob2_1_0_anti_synergy_pragmatism_charms"].reason
+    assert "Mind Phylacteries" in by_code["pob2_1_0_anti_synergy_pragmatism_charms"].reason
+    assert "Sacred Flow" in by_code["pob2_1_0_anti_synergy_pragmatism_charms"].reason
+    assert by_code["pob2_1_0_anti_synergy_breach_ring_essence"].severity == "medium"
+    assert by_code["pob2_1_0_anti_synergy_triple_beidat_99"].severity == "high"
+
+    # HC Audit also raises critical risks for Coward's+Pain Attunement and 3x Beidat 99%
+    hc_risks, _, _ = _evaluate_hc_rip_risks(
+        stats, items=items, loaded_tree_version="0_5", lang="en"
+    )
+    hc_ids = {r.risk_id: r for r in hc_risks}
+    assert "cowards_legacy_pain_attunement_crit_rip" in hc_ids
+    assert hc_ids["cowards_legacy_pain_attunement_crit_rip"].severity == "critical"
+    assert "infernalist_triple_beidat_99_lethal" in hc_ids
+    assert hc_ids["infernalist_triple_beidat_99_lethal"].severity == "critical"
+
+    # Negative / zero-false-positive checks:
+    # - Crit immunity (The Brass Dome) suppresses Coward's+Pain Attunement rip alert
+    # - Shaman Wisdom of the Maji suppresses non-Shaman Fox Idol Body Armour alert
+    # - 2x Beidat (66% Auto-Low-Life) does NOT fire triple-Beidat lethal alert
+    # - Non-Breach Ring with +20% to Maximum Quality does NOT fire Breach Ring trap
+    # - Loyal Hellhound does NOT fire Companion caps alert; Armour Breaker does NOT fire Rake alert
+    safe_stats = BuildStats(
+        level=90,
+        ascendancy_name="Shaman",
+        main_skill="Armour Breaker",
+        active_skills=["Armour Breaker", "Loyal Hellhound"],
+        keystones=["Pain Attunement"],
+        ascendancy_notables=["Wisdom of the Maji", "Beidat's Gaze", "Beidat's Hand"],
+    )
+    safe_items = [
+        {
+            "slot": "Body Armour",
+            "name": "The Brass Dome",
+            "baseName": "Champion Cuirass",
+            "type": "Body Armour",
+            "runes": ["Fox Idol"],
+            "raw": "Take no Extra Damage from Critical Hits\nRune: Fox Idol",
+        },
+        {
+            "slot": "Belt",
+            "name": "Coward's Legacy",
+            "baseName": "Mail Belt",
+            "type": "Belt",
+            "raw": "You count as on Low Life",
+        },
+        {
+            "slot": "Ring 1",
+            "name": "Good Ruby Ring",
+            "baseName": "Ruby Ring",
+            "type": "Ring",
+            "raw": "+20% to Maximum Quality (fractured)",
+        },
+    ]
+    safe_drifts = _detect_pob2_1_0_calc_drift(
+        safe_stats, None, items=safe_items, loaded_tree_version="0_5", lang="en"
+    )
+    safe_codes = {w.code for w in safe_drifts}
+    for banned in (
+        "pob2_1_0_anti_synergy_cowards_pain_attunement",
+        "pob2_1_0_drift_fox_idol_body",
+        "pob2_1_0_anti_synergy_triple_beidat_99",
+        "pob2_1_0_anti_synergy_breach_ring_essence",
+        "pob2_1_0_drift_companion_caps",
+        "pob2_1_0_drift_rake_bleed",
+    ):
+        assert banned not in safe_codes, f"Unexpected false-positive alert: {banned}"
+
+
+

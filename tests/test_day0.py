@@ -18,14 +18,25 @@ from poe2brain.pob.day0_probe import probe_ascendancy_day0
 def test_day0_synergy_classifier_and_patch_novelty_matrix() -> None:
     ms = MetaService()
     all_ascs = ms.list_ascendancies(blind=True)
-    assert len(all_ascs) >= 20
+    assert len(all_ascs) == 27
 
     inf = ms.inspect_ascendancy("Infernalist", blind=True).primary
     assert inf is not None
     inf_syn = analyze_ascendancy_synergies(inf)
-    assert "resource_replacement" in inf_syn.synergy_flags
-    assert "ailment_bridge" in inf_syn.synergy_flags
-    assert "crit_engine" in inf_syn.synergy_flags
+    assert "defense_layer" in inf_syn.synergy_flags
+    assert "granted_skill_payload" in inf_syn.synergy_flags
+
+    bm = ms.inspect_ascendancy("Blood Mage", blind=True).primary
+    assert bm is not None
+    bm_syn = analyze_ascendancy_synergies(bm)
+    assert "resource_replacement" in bm_syn.synergy_flags
+    assert "crit_engine" in bm_syn.synergy_flags
+
+    asn = ms.inspect_ascendancy("Assassin", blind=True).primary
+    assert asn is not None
+    asn_syn = analyze_ascendancy_synergies(asn)
+    assert "ailment_bridge" in asn_syn.synergy_flags
+    assert "granted_skill_payload" in asn_syn.synergy_flags
 
     ma = ms.inspect_ascendancy("Martial Artist", blind=True).primary
     assert ma is not None
@@ -40,15 +51,15 @@ def test_day0_synergy_classifier_and_patch_novelty_matrix() -> None:
     assert any("Navira's Fracturing" in h for h in dv_syn.payload_highlights)
 
     all_details = [
-        ms.inspect_ascendancy(s.name, blind=True, diff_from="0_4").primary for s in all_ascs
+        ms.inspect_ascendancy(s.name, blind=True, diff_from="0_5").primary for s in all_ascs
     ]
     novelty = compute_patch_novelty_matrix([d for d in all_details if d is not None])
-    assert novelty["Martial Artist"].status == "NEW_ASCENDANCY"
-    assert novelty["Spirit Walker"].status == "NEW_ASCENDANCY"
-    assert novelty["Gemling Legionnaire"].status == "REWORKED_NOTABLES"
-    assert novelty["Pathfinder"].status == "NERFED"
-    assert novelty["Witchhunter"].status == "NERFED"
-    assert "Martial Artist" in novelty["Invoker"].cannibalized_by_siblings
+    assert novelty["Master at Arms"].status == "NEW_ASCENDANCY"
+    assert novelty["Knight"].status == "NEW_ASCENDANCY"
+    assert novelty["Assassin"].status == "NEW_ASCENDANCY"
+    assert novelty["Infiltrator"].status == "NEW_ASCENDANCY"
+    assert novelty["Infernalist"].status == "MAJOR_REWORK"
+    assert novelty["Acolyte of Chayula"].status in ("MAJOR_REWORK", "REWORKED_NOTABLES")
     assert novelty["Disciple of Varashta"].cannibalized_by_siblings == []
 
 

@@ -707,8 +707,23 @@ def _evaluate_hc_rip_risks(
                 ),
             )
         )
+    has_cowards_legacy = any(
+        isinstance(it, Mapping)
+        and "coward's legacy"
+        in f"{it.get('name') or ''} {it.get('title') or ''} {it.get('baseName') or ''}".lower()
+        for it in (items or ())
+    )
+    has_crit_immune_gear = (
+        brass_dome is not None
+        or any(
+            isinstance(it, Mapping)
+            and "take no extra damage from critical" in str(it.get("raw") or "").lower()
+            for it in (items or ())
+        )
+        or float(raw.get("CritExtraDamageTaken") or 0.0) <= -100.0
+    )
     if any(ks.strip().lower() == "pain attunement" for ks in sust_stats.keystones) and (
-        brass_dome is None
+        not has_crit_immune_gear
     ):
         risks.append(
             HcRipRisk(
@@ -733,6 +748,66 @@ def _evaluate_hc_rip_risks(
                     "Equip The Brass Dome or stack 'reduced Extra Damage taken from Critical "
                     "Hits', or unallocate Pain Attunement in Hardcore.",
                     "穿戴黄铜穹顶或堆叠降低承受暴击额外伤害，或在专家模式洗掉苦痛灵曲。",
+                ),
+            )
+        )
+        if has_cowards_legacy:
+            risks.append(
+                HcRipRisk(
+                    risk_id="cowards_legacy_pain_attunement_crit_rip",
+                    severity="critical",
+                    title=_loc(
+                        "1.0 HC Rip Trap: Coward's Legacy + Pain Attunement Without Crit Immunity",
+                        "1.0 专家模式致命陷阱：懦夫之遗 + 苦痛灵曲且缺少暴击免疫",
+                    ),
+                    summary=_loc(
+                        "Coward's Legacy forces permanent Low Life + self-Despair (-Chaos Res) "
+                        "while reworked 1.0 Pain Attunement gives enemy hits +50% more Critical "
+                        "Damage Bonus — extreme HC one-shot risk without full Crit Immunity. "
+                        f"[{_OFFICIAL_1_0_SOURCE_NOTE_EN}]",
+                        "懦夫之遗强制常驻濒血并自挂绝望（扣减混抗），叠加 1.0 苦痛灵曲让敌人对你"
+                        "暴击伤害总增 50%——缺少暴击免疫时在专家模式极易被一击秒杀。"
+                        f"{_OFFICIAL_1_0_SOURCE_NOTE_ZH}",
+                    ),
+                    metric_value=50.0,
+                    threshold_value=0.0,
+                    mitigation=_loc(
+                        "Add Crit Immunity (The Brass Dome, Gemling Red Gem Studded, or Smith of "
+                        "Kitava) before pairing Coward's Legacy with Pain Attunement, or drop one.",
+                        "搭配懦夫之遗与苦痛灵曲前必须补齐暴击免疫（黄铜穹顶/古灵红辅/奇塔弗工匠），"
+                        "或移除其中之一。",
+                    ),
+                )
+            )
+    beidat_alloc = {
+        nm.strip().lower()
+        for nm in (*sust_stats.ascendancy_notables, *sust_stats.notables)
+        if nm.strip().lower() in ("beidat's gaze", "beidat's hand", "beidat's will")
+    }
+    if len(beidat_alloc) >= 3:
+        risks.append(
+            HcRipRisk(
+                risk_id="infernalist_triple_beidat_99_lethal",
+                severity="critical",
+                title=_loc(
+                    "1.0 Lethal Trap: Infernalist 3x Beidat Reserves 99% of Maximum Life",
+                    "1.0 致命陷阱：狱火师三连贝达特保留 99% 最大生命（仅剩 1% 血量）",
+                ),
+                summary=_loc(
+                    "Beidat's Gaze, Hand, and Will each reserve 33% of Maximum Life in 1.0 "
+                    "(was 25%), so taking all 3 leaves only 1% unreserved Life — instant death "
+                    "to Bleed, Poison, or any ES-bypassing damage. "
+                    f"[{_OFFICIAL_1_0_SOURCE_NOTE_EN}]",
+                    "1.0 贝达特凝视/之手/意志各保留 33% 最大生命（原 25%），三连合计保留 99% 生命"
+                    "仅剩 1% 血量——任意流血、中毒或穿透护盾的伤害均会瞬杀。"
+                    f"{_OFFICIAL_1_0_SOURCE_NOTE_ZH}",
+                ),
+                metric_value=99.0,
+                threshold_value=66.0,
+                mitigation=_loc(
+                    "Unallocate 1 Beidat node (2 nodes = 66% reserved -> 34% unreserved Life, "
+                    "cleanly enabling permanent Auto-Low-Life <=35%).",
+                    "洗掉 1 个贝达特节点（2 节点保留 66% -> 剩余 34% 生命，可安全常驻濒血）。",
                 ),
             )
         )
@@ -805,9 +880,17 @@ def _evaluate_hc_rip_risks(
             )
         )
     ward_val = float(raw.get("Ward") or 0.0)
+    sorcery_aegis_val = max(
+        float(raw.get("sharedElementalAegis") or 0.0),
+        float(raw.get("sharedAegis") or 0.0),
+    )
     has_sorcery_ward = (
-        any("sorcery ward" in n.lower() for n in sust_stats.ascendancy_notables)
+        any(
+            "sorcery ward" in n.lower() or "obsessive rituals" in n.lower()
+            for n in sust_stats.ascendancy_notables
+        )
         or any("sorcery ward" in s.lower() for s in sust_stats.active_skills)
+        or sorcery_aegis_val > 0.0
     )
     has_olroth = any(
         isinstance(it, Mapping)
@@ -816,12 +899,15 @@ def _evaluate_hc_rip_risks(
     )
     if ward_val > 0.0 or has_sorcery_ward or has_olroth:
         sw_note_en = (
-            " Witch Hunter Sorcery Ward cap is also slashed 32,000 -> 5,000 (-84%)."
+            " Separately, Witch Hunter Sorcery Ward is an Elemental Barrier (Aegis, "
+            "sharedElementalAegis — distinct from Runic Ward) whose maximum barrier is slashed "
+            "from 32,000 -> 5,000 (-84%) in 1.0."
             if has_sorcery_ward
             else ""
         )
         sw_note_zh = (
-            " 猎巫人法术结界上限亦由 32,000 砍至 5,000（-84%）。"
+            " 另外，猎巫人「法术结界」属于元素屏障（Aegis / sharedElementalAegis，不同于符文护卫 "
+            "Runic Ward），其最大屏障上限在 1.0 单独由 32,000 砍至 5,000（-84%）。"
             if has_sorcery_ward
             else ""
         )
@@ -830,24 +916,29 @@ def _evaluate_hc_rip_risks(
                 risk_id="sekhemas_ward_honour_1_0",
                 severity="high" if has_sorcery_ward else "medium",
                 title=_loc(
-                    "1.0 Sekhemas Rule: Damage to Ward Now Causes Honour Loss",
-                    "1.0 丝克玛试炼改动：结界/护卫承伤现在也会扣除荣誉",
+                    "1.0 Sekhemas Rule: Damage to Ward (Runic Ward) Causes Honour Loss",
+                    "1.0 丝克玛试炼改动：符文护卫（Ward）承伤现会扣除荣誉",
                 ),
                 summary=_loc(
-                    "In 1.0, damage dealt to Ward (including Sorcery Ward and Runic Ward) "
+                    "In 1.0, official patch notes specify that damage dealt to Ward (Runic Ward) "
                     f"now causes Honour loss in Trial of the Sekhemas.{sw_note_en} "
                     f"[{_OFFICIAL_1_0_SOURCE_NOTE_EN}]",
-                    "1.0 起，在丝克玛试炼中施加于结界/符文护卫（Ward）的伤害"
-                    "也会造成荣誉值损失，"
-                    f"不再能用结界无伤吃技能。{sw_note_zh}{_OFFICIAL_1_0_SOURCE_NOTE_ZH}",
+                    "1.0 官方补丁明确说明，在丝克玛试炼中对护卫（Ward / 符文护卫）造成的伤害"
+                    f"现会导致荣誉值损失。{sw_note_zh}{_OFFICIAL_1_0_SOURCE_NOTE_ZH}",
                 ),
-                metric_value=round(ward_val, 1),
+                metric_value=round(
+                    sorcery_aegis_val
+                    if (has_sorcery_ward and sorcery_aegis_val > 0.0)
+                    else ward_val,
+                    1,
+                ),
                 threshold_value=5000.0 if has_sorcery_ward else 0.0,
                 mitigation=_loc(
-                    "Do not face-tank Zarokh or gauntlet traps with Ward/Sorcery Ward in "
-                    "1.0 Sekhemas — stack Honour Resistance (75%) and dodge hits.",
-                    "1.0 丝克玛试炼切勿依赖结界硬吃陷阱与扎罗克技能，"
-                    "务必堆满 75% 荣誉抗性并主动躲避。",
+                    "Do not face-tank Zarokh or gauntlet traps with Runic Ward (causes Honour "
+                    "loss) or capped 5,000 Sorcery Ward in 1.0 Sekhemas — stack Honour "
+                    "Resistance (75%) and dodge hits.",
+                    "1.0 丝克玛试炼切勿依赖符文护卫（会扣荣誉）或 5,000 封顶的法术结界"
+                    "硬吃陷阱与扎罗克技能，务必堆满 75% 荣誉抗性并主动躲避。",
                 ),
             )
         )

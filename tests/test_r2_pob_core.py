@@ -252,7 +252,6 @@ def test_s15_slim_pob2_tree_and_bootstrap_cli_on_tmp_path(
     assert (src_dir / "TreeData" / "0_5" / "bg.dds.zst").is_file()
     assert smoke_calls == 0
 
-    # slim=True verifies before & after, strips heavy files, keeps all Lua/JSON files
     pob_bootstrap.bootstrap_pob2_runtime(pob2_dir=pob2_root, slim=True)
     assert smoke_calls == 2
     assert not (repo_dir / ".git").exists()

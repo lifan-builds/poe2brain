@@ -245,7 +245,7 @@ def _copy_to_clipboard(text: str) -> bool:
             cmd, input=text, text=True, check=False, timeout=5, **windows_no_window_kwargs()
         )
         return proc.returncode == 0
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return False
 
 

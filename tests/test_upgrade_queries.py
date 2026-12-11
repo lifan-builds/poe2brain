@@ -248,3 +248,26 @@ def test_sceptre_replacement_matches_actual_equip_with_a_focus(
     assert diff.full_dps_before == before.effective_dps < actual.effective_dps
     assert diff.full_dps_after == actual.effective_dps
     assert diff.total_ehp_after == actual.total_ehp == before.total_ehp
+
+
+def test_equipped_slot_spirit_falls_back_to_raw_text_without_explain_calc() -> None:
+    from poe2brain.pob.upgrades import _equipped_slot_spirit
+
+    items = [
+        {
+            "slot": "Body Armour",
+            "name": "Equipped Vest",
+            "base": "Sleek Jacket",
+            "raw": "Rarity: RARE\nEquipped Vest\nSleek Jacket\nImplicits: 0\n+45 to Spirit",
+        }
+    ]
+
+    class _NoExplainService:
+        pass
+
+    class _FailingExplainService:
+        def explain_calc(self, *_args: object, **_kwargs: object) -> object:
+            raise RuntimeError("bridge unavailable")
+
+    assert _equipped_slot_spirit(_NoExplainService(), "Body Armour", "main", items) == 45  # type: ignore[arg-type]
+    assert _equipped_slot_spirit(_FailingExplainService(), "Body Armour", "main", items) == 45  # type: ignore[arg-type]

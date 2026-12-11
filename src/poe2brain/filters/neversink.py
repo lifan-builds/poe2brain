@@ -9,6 +9,10 @@ from typing import Any
 from urllib.parse import quote
 
 from poe2brain.config import BUNDLED_DATA_DIR, DEFAULT_LEAGUE, POE2_PATCH
+from poe2brain.filters.coop import (
+    build_day0_leveling_blocks,
+    get_archetype_filter_context,
+)
 from poe2brain.filters.generator import FilterGenerator
 from poe2brain.filters.grammar import (
     NUMERIC_OPERATORS,
@@ -16,6 +20,10 @@ from poe2brain.filters.grammar import (
     POE2_VALID_ACTIONS,
     POE2_VALID_CONDITIONS,
     RARITY_ORDINAL,
+    REMOVED_1_0_SUPPORT_GEMS,
+    REMOVED_1_0_VISION_RUNES,
+    RENAMED_1_0_BASETYPES,
+    RENAMED_1_0_SUPPORT_GEMS,
     VALID_COLOR_SET,
     VALID_NAMED_SOUND_SET,
     VALID_SHAPE_SET,
@@ -272,9 +280,10 @@ _RENAMED_01_BASETYPES: dict[str, str] = {
     "dualstring bow": "Gemini Bow",
 }
 
-_RENAMED_1_0_BASETYPES: dict[str, str] = {
-    "sword spear": "Bladed Spear",
-}
+_RENAMED_1_0_BASETYPES: dict[str, str] = RENAMED_1_0_BASETYPES
+_REMOVED_1_0_VISION_RUNES_CI: frozenset[str] = frozenset(
+    r.lower() for r in REMOVED_1_0_VISION_RUNES
+)
 
 
 def _repair_raw_syntax_lines(raw_text: str, fixes: list[str]) -> str:
@@ -349,6 +358,28 @@ def _heal_single_basetype(
     if not clean:
         return None, 'Removed empty BaseType literal ""'
 
+    if low in _RENAMED_1_0_BASETYPES:
+        renamed = _RENAMED_1_0_BASETYPES[low]
+        if renamed in index.basetype_to_classes:
+            return renamed, f'Migrated Patch 1.0.0 BaseType "{val}" -> "{renamed}"'
+
+    if low in _REMOVED_1_0_VISION_RUNES_CI:
+        return None, f'Pruned Patch 1.0.0 removed Vision Rune "{val}"'
+
+    if low in RENAMED_1_0_SUPPORT_GEMS:
+        renamed_sup = RENAMED_1_0_SUPPORT_GEMS[low]
+        if renamed_sup in index.basetype_to_classes:
+            return (
+                renamed_sup,
+                f'Migrated Patch 1.0.0 Support/Skill highlight "{val}" -> "{renamed_sup}"',
+            )
+
+    if low in REMOVED_1_0_SUPPORT_GEMS:
+        return (
+            None,
+            f'Pruned obsolete Patch 1.0.0 support gem "{val}" ({REMOVED_1_0_SUPPORT_GEMS[low]})',
+        )
+
     if clean in index.dormant_or_removed_basetypes or low in dormant_ci:
         return None, f'Pruned dormant/removed BaseType "{val}"'
 
@@ -361,11 +392,6 @@ def _heal_single_basetype(
         renamed = _RENAMED_01_BASETYPES[low]
         if renamed in index.basetype_to_classes:
             return renamed, f'Migrated Patch 0.1 BaseType "{val}" -> "{renamed}"'
-
-    if low in _RENAMED_1_0_BASETYPES:
-        renamed = _RENAMED_1_0_BASETYPES[low]
-        if renamed in index.basetype_to_classes:
-            return renamed, f'Migrated Patch 1.0.0 BaseType "{val}" -> "{renamed}"'
 
     if low in live_ci:
         canon = live_ci[low]
@@ -925,6 +951,8 @@ class NeverSinkAdapter:
                     import gzip
                     import json
 
+                    import httpx
+
                     resp = client.get_response(b_cand)
                     resp.raise_for_status()
                     raw = (
@@ -936,7 +964,7 @@ class NeverSinkAdapter:
                     filters_map = bundle.get("filters") if isinstance(bundle, dict) else None
                     if isinstance(filters_map, dict) and strictness.value in filters_map:
                         return str(filters_map[strictness.value])
-                except Exception:
+                except (httpx.HTTPError, OSError, ValueError):
                     continue
 
             if last_err is not None:
@@ -972,6 +1000,8 @@ class NeverSinkAdapter:
         pob_slots: Sequence[str] | None = None,
         build_context: BuildFilterContext | None = None,
         build_contexts: Sequence[BuildFilterContext] | None = None,
+        archetype: str | None = None,
+        stage: str | None = None,
         custom_rules: FilterCustomRules | None = None,
         filter_name: str = "poe2brain_neversink_healed",
         output_path: Path | None = None,
@@ -1017,6 +1047,9 @@ class NeverSinkAdapter:
             pob_slot=pob_slot,
             pob_slots=pob_slots,
         )
+        if resolved_build_ctx is None and archetype:
+            eff_stage = stage if stage in ("leveling", "endgame") else None
+            resolved_build_ctx = get_archetype_filter_context(archetype, stage=eff_stage)
 
         supplied_base = source_filter_text is not None or source_filter_path is not None
         preserve_rules = base_only and supplied_base
@@ -1067,6 +1100,18 @@ class NeverSinkAdapter:
                     prices_ex, _, _ = self.generator.collect_market_prices(
                         league=league,
                         use_live_economy=use_live_economy,
+                    )
+                if resolved_build_ctx is not None and (
+                    stage == "leveling" or resolved_build_ctx.level < 68
+                ):
+                    ov_text_blocks.extend(
+                        build_day0_leveling_blocks(
+                            resolved_build_ctx,
+                            self.index,
+                            active_theme,
+                            sound_pack=sound_pack,
+                            require_custom_sounds=require_custom_sounds,
+                        )
                     )
                 ov_text_blocks.extend(
                     self.generator.build_poe2_override_blocks(

@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import (
+    BUNDLED_DATA_DIR,
     REPO_ROOT,
     Pob2RuntimePaths,
     get_cache_dir,
@@ -348,7 +349,7 @@ def _reap_popen(proc: subprocess.Popen[str]) -> None:
             pass
         try:
             proc.wait(timeout=2.0)
-        except Exception:
+        except (OSError, subprocess.SubprocessError):
             pass
     for stream in (proc.stdout, proc.stderr):
         if stream is not None:
@@ -506,7 +507,7 @@ class Pob2Bridge:
         try:
             self._close_sock_locked()
             self._kill_locked(preserve_snapshot=False)
-        except Exception:
+        except (OSError, RuntimeError, ValueError):
             pass
 
     def ensure_runtime_ready(self) -> Pob2RuntimePaths:
@@ -610,6 +611,9 @@ class Pob2Bridge:
             else:
                 env["LUA_CPATH"] = f"{paths.bin_dir}/?.so;{existing_cpath};;"
             env["POB2_SRC_DIR"] = str(paths.src_dir)
+            tree_1_0_gz = BUNDLED_DATA_DIR / "tree_1_0.lua.gz"
+            if tree_1_0_gz.is_file():
+                env["POE2BRAIN_TREE_1_0_LUA_GZ"] = str(tree_1_0_gz)
             boot_overlay = (
                 self._explicit_patch_overlay
                 if self._explicit_patch_overlay in ("off", "1.0")
@@ -1148,7 +1152,7 @@ def close_default_pob2_bridge() -> None:
         if _DEFAULT_BRIDGE is not None:
             try:
                 _DEFAULT_BRIDGE.close()
-            except Exception:
+            except (OSError, RuntimeError, ValueError):
                 pass
             _DEFAULT_BRIDGE = None
 
@@ -1158,7 +1162,7 @@ def _close_live_bridges() -> None:
     for bridge in list(_LIVE_BRIDGES):
         try:
             bridge.close()
-        except Exception:
+        except (OSError, RuntimeError, ValueError):
             pass
 
 

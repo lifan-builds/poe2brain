@@ -10,6 +10,7 @@ import gzip
 import json
 import re
 import urllib.request
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ REPOE_FILES = (
     "skill_gems.min.json",
 )
 
+MARKUP_TAG_BRACE_RE = re.compile(r"<[A-Za-z0-9_]+>\{([^}]*)\}")
 MARKUP_LINK_RE = re.compile(r"\[([^\]|]+)\|([^\]]+)\]")
 MARKUP_SINGLE_RE = re.compile(r"\[([A-Za-z0-9_'\s-]+)\]")
 HTML_TAG_RE = re.compile(r"<[^>]+>")
@@ -103,7 +105,8 @@ def ensure_upstream_cache(cache_root: Path) -> tuple[Path, Path]:
 def clean_ggg_markup(text: str) -> str:
     if not text:
         return ""
-    s = MARKUP_LINK_RE.sub(r"\2", text)
+    s = MARKUP_TAG_BRACE_RE.sub(r"\1", text)
+    s = MARKUP_LINK_RE.sub(r"\2", s)
     s = MARKUP_SINGLE_RE.sub(r"\1", s)
     s = HTML_TAG_RE.sub("", s)
     s = s.replace("\r\n", "\n").replace("\r", "\n")
@@ -185,6 +188,310 @@ def infer_keyword_category(key: str, term: str, defn: str) -> str:
     return "combat"
 
 
+_CJK_RE = re.compile(r"[\u3400-\u9fff]")
+_LIMITED_TO_RE = re.compile(r"\bLimited\s+to:\s*(\d+)", re.IGNORECASE)
+_PLACEHOLDER_ITEM_NAMES: frozenset[str] = frozenset({"coming soon", "incomplete"})
+_PLACEHOLDER_GEM_ID_RE = re.compile(
+    r"(?:SkillGemUnknown|ReservationSkillGemUnknown|SupportGemUnknown)\d*$", re.IGNORECASE
+)
+
+# PoE2 Uncut Skill Gem tier -> character level unlock table (fallback when PoB2 Skill Lua lags).
+_UNCUT_SKILL_TIER_UNLOCK_LEVEL: dict[int, int] = {
+    1: 1,
+    2: 3,
+    3: 6,
+    4: 10,
+    5: 14,
+    6: 18,
+    7: 22,
+    8: 26,
+    9: 31,
+    10: 36,
+    11: 41,
+    12: 46,
+    13: 52,
+    14: 58,
+    15: 62,
+    16: 66,
+    17: 72,
+    18: 78,
+    19: 84,
+    20: 90,
+}
+
+# 1.0 base classes that should ingest as live directly from RePoE2 even before EE2 updates.
+_LIVE_1_0_REPOE_BASE_CLASSES: frozenset[str] = frozenset(
+    {
+        "Tower Shield",
+        "Tower Shields",
+        "TowerShield",
+        "Crest Shield",
+        "Crest Shields",
+        "CrestShield",
+        "Targe",
+        "Targes",
+        "Trap",
+        "Traps",
+        "TrapTool",
+        "One Hand Sword",
+        "One Hand Swords",
+        "Two Hand Sword",
+        "Two Hand Swords",
+        "Dagger",
+        "Daggers",
+    }
+)
+
+# Official PoE2 1.0.0 (`https://pathofexile2.com/community/post/683`) post-sync overrides for
+# entities whose 0.5.5 upstream RePoE2/EE2/PoB2 metadata lags behind official 1.0.0 rules.
+PATCH_1_0_REMOVED_LEVERS: frozenset[str] = frozenset(
+    {
+        "Omen of Chaotic Rarity",
+        "Omen of Chaotic Quantity",
+        "Omen of Chaotic Monsters",
+        "Omen of Chaotic Effectiveness",
+    }
+)
+
+PATCH_1_0_REMOVED_AUGMENTS: frozenset[str] = frozenset(
+    {
+        "Lesser Vision Rune",
+        "Vision Rune",
+        "Greater Vision Rune",
+        "Perfect Vision Rune",
+    }
+)
+
+PATCH_1_0_LIVE_AUGMENTS: frozenset[str] = frozenset({"Soul Core of Vizoma"})
+
+PATCH_1_0_AUGMENT_LIMIT_OVERRIDES: dict[str, int] = {
+    "Soul Core of Quipolatl": 1,
+}
+
+PATCH_1_0_SOCKET_BOUND_AUGMENTS: frozenset[str] = frozenset(
+    {
+        "Aldur's Legacy",
+        "Astrid's Creativity",
+    }
+)
+
+PATCH_1_0_AUGMENT_RENAMES: dict[str, dict[str, Any]] = {
+    "Rune of Acrobatics": {
+        "name": "Rune of Liberation",
+        "slot_effects_override": {"Martial Or Caster Weapon": ["+1 Charm Slot"]},
+    },
+}
+
+_ITEM_CLASS_TO_UNIQUE_SLOT: dict[str, str] = {
+    "Amulet": "amulet",
+    "Amulets": "amulet",
+    "Belt": "belt",
+    "Belts": "belt",
+    "Body Armour": "body",
+    "Body Armours": "body",
+    "Boots": "boots",
+    "Bow": "bow",
+    "Bows": "bow",
+    "Buckler": "shield",
+    "Bucklers": "shield",
+    "Claw": "claw",
+    "Claws": "claw",
+    "Crest Shield": "shield",
+    "Crest Shields": "shield",
+    "Crossbow": "crossbow",
+    "Crossbows": "crossbow",
+    "Dagger": "dagger",
+    "Daggers": "dagger",
+    "Flail": "flail",
+    "Flails": "flail",
+    "Focus": "focus",
+    "Foci": "focus",
+    "Gloves": "gloves",
+    "Helmet": "helmet",
+    "Helmets": "helmet",
+    "Jewel": "jewel",
+    "Jewels": "jewel",
+    "LifeFlask": "flask",
+    "Life Flasks": "flask",
+    "ManaFlask": "flask",
+    "Mana Flasks": "flask",
+    "One Hand Axe": "axe",
+    "One Hand Axes": "axe",
+    "One Hand Mace": "mace",
+    "One Hand Maces": "mace",
+    "One Hand Sword": "sword",
+    "One Hand Swords": "sword",
+    "Quarterstaff": "staff",
+    "Quarterstaves": "staff",
+    "Quiver": "quiver",
+    "Quivers": "quiver",
+    "Relic": "relic",
+    "Relics": "relic",
+    "Ring": "ring",
+    "Rings": "ring",
+    "Round Shield": "shield",
+    "Round Shields": "shield",
+    "Sceptre": "sceptre",
+    "Sceptres": "sceptre",
+    "Shield": "shield",
+    "Shields": "shield",
+    "Spear": "spear",
+    "Spears": "spear",
+    "Staff": "staff",
+    "Staves": "staff",
+    "Talisman": "talisman",
+    "Talismans": "talisman",
+    "Targe": "shield",
+    "Targes": "shield",
+    "Tower Shield": "shield",
+    "Tower Shields": "shield",
+    "TowerAugmentation": "tablet",
+    "Trap": "trap",
+    "Traps": "trap",
+    "TrapTool": "trap",
+    "Two Hand Axe": "axe",
+    "Two Hand Axes": "axe",
+    "Two Hand Mace": "mace",
+    "Two Hand Maces": "mace",
+    "Two Hand Sword": "sword",
+    "Two Hand Swords": "sword",
+    "UtilityFlask": "flask",
+    "Charms": "flask",
+    "Wand": "wand",
+    "Wands": "wand",
+    "Warstaff": "staff",
+}
+
+
+def _is_placeholder_name(name: str) -> bool:
+    low = name.strip().lower()
+    return (
+        not low
+        or low.startswith("[dnt")
+        or "playtest" in low
+        or low in _PLACEHOLDER_ITEM_NAMES
+    )
+
+
+def _normalize_repoe_req_weights(raw: Any) -> dict[str, int]:
+    if not isinstance(raw, Mapping):
+        return {}
+    out = {
+        "str": int(raw.get("strength", raw.get("str", 0)) or 0),
+        "dex": int(raw.get("dexterity", raw.get("dex", 0)) or 0),
+        "int": int(raw.get("intelligence", raw.get("int", 0)) or 0),
+    }
+    return out if any(v > 0 for v in out.values()) else {}
+
+
+def _infer_unique_slot_category(
+    base_type: str,
+    base_items_by_name: Mapping[str, Mapping[str, Any]],
+    tags: Sequence[str] = (),
+) -> str:
+    binfo = base_items_by_name.get(base_type.strip().lower())
+    if binfo is not None:
+        ic = str(binfo.get("item_class") or "").strip()
+        if ic in _ITEM_CLASS_TO_UNIQUE_SLOT:
+            return _ITEM_CLASS_TO_UNIQUE_SLOT[ic]
+
+    tset = {str(t).strip().lower() for t in tags if str(t).strip()}
+    for tag_key, slot in (
+        ("sword", "sword"),
+        ("dagger", "dagger"),
+        ("trap", "trap"),
+        ("shield", "shield"),
+        ("buckler", "shield"),
+        ("helmet", "helmet"),
+        ("body_armour", "body"),
+        ("gloves", "gloves"),
+        ("boots", "boots"),
+        ("ring", "ring"),
+        ("amulet", "amulet"),
+        ("belt", "belt"),
+        ("bow", "bow"),
+        ("crossbow", "crossbow"),
+        ("spear", "spear"),
+        ("mace", "mace"),
+        ("axe", "axe"),
+        ("staff", "staff"),
+        ("wand", "wand"),
+        ("sceptre", "sceptre"),
+        ("quiver", "quiver"),
+        ("focus", "focus"),
+        ("jewel", "jewel"),
+        ("flask", "flask"),
+        ("charm", "flask"),
+        ("talisman", "talisman"),
+    ):
+        if tag_key in tset:
+            return slot
+
+    low = base_type.strip().lower()
+    for needle, slot in (
+        ("tablet", "tablet"),
+        ("relic", "relic"),
+        ("targe", "shield"),
+        ("shield", "shield"),
+        ("buckler", "shield"),
+        ("sword", "sword"),
+        ("claymore", "sword"),
+        ("scimitar", "sword"),
+        ("rapier", "sword"),
+        ("blade", "sword"),
+        ("dagger", "dagger"),
+        ("knife", "dagger"),
+        ("shank", "dagger"),
+        ("trap", "trap"),
+        ("ring", "ring"),
+        ("amulet", "amulet"),
+        ("belt", "belt"),
+        ("quiver", "quiver"),
+        ("focus", "focus"),
+        ("flask", "flask"),
+        ("charm", "flask"),
+        ("bow", "bow"),
+        ("crossbow", "crossbow"),
+        ("spear", "spear"),
+        ("staff", "staff"),
+        ("wand", "wand"),
+        ("sceptre", "sceptre"),
+        ("mace", "mace"),
+        ("hammer", "mace"),
+        ("axe", "axe"),
+        ("talisman", "talisman"),
+        ("jewel", "jewel"),
+        ("diamond", "jewel"),
+        ("ruby", "jewel"),
+        ("emerald", "jewel"),
+        ("sapphire", "jewel"),
+        ("helm", "helmet"),
+        ("crown", "helmet"),
+        ("hood", "helmet"),
+        ("mask", "helmet"),
+        ("visage", "helmet"),
+        ("gloves", "gloves"),
+        ("gauntlets", "gloves"),
+        ("mitts", "gloves"),
+        ("bracers", "gloves"),
+        ("boots", "boots"),
+        ("greaves", "boots"),
+        ("sandals", "boots"),
+        ("cuisses", "boots"),
+        ("armour", "body"),
+        ("robe", "body"),
+        ("vest", "body"),
+        ("coat", "body"),
+        ("mantle", "body"),
+        ("plate", "body"),
+        ("cuirass", "body"),
+        ("garb", "body"),
+    ):
+        if needle in low:
+            return slot
+    return "other"
+
+
 def map_base_to_poe2db_slug(item_class: str, name: str, tags: list[str]) -> str | None:
     tset = set(tags)
     armour_tag = None
@@ -195,38 +502,72 @@ def map_base_to_poe2db_slug(item_class: str, name: str, tags: list[str]) -> str 
 
     ic_map = {
         "Claw": "Claws",
+        "Claws": "Claws",
         "Dagger": "Daggers",
+        "Daggers": "Daggers",
         "Wand": "Wands",
+        "Wands": "Wands",
         "One Hand Sword": "One_Hand_Swords",
+        "One Hand Swords": "One_Hand_Swords",
         "One Hand Axe": "One_Hand_Axes",
+        "One Hand Axes": "One_Hand_Axes",
         "One Hand Mace": "One_Hand_Maces",
+        "One Hand Maces": "One_Hand_Maces",
         "Sceptre": "Sceptres",
+        "Sceptres": "Sceptres",
         "Spear": "Spears",
+        "Spears": "Spears",
         "Flail": "Flails",
+        "Flails": "Flails",
         "Bow": "Bows",
+        "Bows": "Bows",
         "Staff": "Staves",
+        "Staves": "Staves",
         "Warstaff": "Quarterstaves",
         "Quarterstaff": "Quarterstaves",
+        "Quarterstaves": "Quarterstaves",
         "Two Hand Sword": "Two_Hand_Swords",
+        "Two Hand Swords": "Two_Hand_Swords",
         "Two Hand Axe": "Two_Hand_Axes",
+        "Two Hand Axes": "Two_Hand_Axes",
         "Two Hand Mace": "Two_Hand_Maces",
+        "Two Hand Maces": "Two_Hand_Maces",
         "Crossbow": "Crossbows",
+        "Crossbows": "Crossbows",
         "Trap": "Traps",
+        "Traps": "Traps",
         "TrapTool": "Traps",
         "Talisman": "Talismans",
+        "Talismans": "Talismans",
         "Amulet": "Amulets",
+        "Amulets": "Amulets",
         "Ring": "Rings",
+        "Rings": "Rings",
         "Belt": "Belts",
+        "Belts": "Belts",
         "Quiver": "Quivers",
+        "Quivers": "Quivers",
         "Buckler": "Bucklers",
+        "Bucklers": "Bucklers",
         "Tower Shield": "Shields_str",
+        "Tower Shields": "Shields_str",
+        "TowerShield": "Shields_str",
         "Crest Shield": "Shields_str_int",
+        "Crest Shields": "Shields_str_int",
+        "CrestShield": "Shields_str_int",
         "Targe": "Shields_str_dex",
+        "Targes": "Shields_str_dex",
         "Round Shield": "Shields_str_dex",  # soft alias for official 1.0 Targes
+        "Round Shields": "Shields_str_dex",
+        "RoundShield": "Shields_str_dex",
         "Focus": "Foci",
+        "Foci": "Foci",
         "LifeFlask": "Life_Flasks",
+        "Life Flasks": "Life_Flasks",
         "ManaFlask": "Mana_Flasks",
+        "Mana Flasks": "Mana_Flasks",
         "UtilityFlask": "Charms",
+        "Charms": "Charms",
     }
     if item_class in ic_map:
         return ic_map[item_class]
@@ -235,18 +576,23 @@ def map_base_to_poe2db_slug(item_class: str, name: str, tags: list[str]) -> str 
         return f"Gloves_{armour_tag}"
     if item_class == "Boots" and armour_tag:
         return f"Boots_{armour_tag}"
-    if item_class == "Body Armour" and armour_tag:
+    if item_class in ("Body Armour", "Body Armours") and armour_tag:
         return f"Body_Armours_{armour_tag}"
-    if item_class == "Helmet" and armour_tag:
+    if item_class in ("Helmet", "Helmets") and armour_tag:
         return f"Helmets_{armour_tag}"
-    if item_class == "Shield":
+    if item_class in ("Shield", "Shields"):
         if "buckler" in tset or "dex_armour" in tset:
             return "Bucklers"
         if armour_tag in ("str", "str_dex", "str_int"):
             return f"Shields_{armour_tag}"
+        name_low = name.lower()
+        if "targe" in name_low or "round shield" in name_low:
+            return "Shields_str_dex"
+        if "crest shield" in name_low:
+            return "Shields_str_int"
         return "Shields_str"
 
-    if item_class == "Jewel":
+    if item_class in ("Jewel", "Jewels"):
         jewel_names = (
             "Time-Lost Ruby",
             "Time-Lost Emerald",
@@ -357,6 +703,25 @@ def load_ee2_live_index(ee2_data_dir: Path) -> tuple[set[str], dict[str, dict[st
     return live_names, ee2_by_name
 
 
+def load_ee2_namespace_entries(
+    ee2_data_dir: Path,
+    namespace: str,
+) -> list[dict[str, Any]]:
+    """Return all entries in `ee2_data_dir/en/items.ndjson` matching `namespace`."""
+    ee2_items_path = ee2_data_dir / "en" / "items.ndjson"
+    if not ee2_items_path.is_file():
+        return []
+    target_ns = namespace.strip().upper()
+    out: list[dict[str, Any]] = []
+    for line in ee2_items_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.strip():
+            continue
+        obj = json.loads(line)
+        if str(obj.get("namespace") or "").upper() == target_ns:
+            out.append(obj)
+    return out
+
+
 def extract_ee2_icon_maps(
     ee2_data_dir: Path,
 ) -> dict[str, dict[str, tuple[str | None, str | None]]]:
@@ -454,6 +819,8 @@ def build_gem_rows(
     base_items_raw: dict[str, Any] | None = None,
     ee2_gem_icons: dict[str, tuple[str | None, str | None]] | None = None,
     skill_mechanics_rows: list[tuple] | None = None,
+    ee2_gem_entries: Sequence[Mapping[str, Any]] | None = None,
+    stats_out: dict[str, int] | None = None,
 ) -> tuple[list[tuple], list[tuple[str, str, str, str, str]]]:
     from gamedata.pob_parsers import compute_gem_stat_requirement
 
@@ -491,28 +858,71 @@ def build_gem_rows(
         pg = pob_gems.get(gid) or {}
         rg = skill_gems_raw.get(gid) or {}
         bitem = rg.get("base_item") or {}
-        if bitem.get("release_state") == "unreleased":
+        if bitem.get("release_state") == "unreleased" or _PLACEHOLDER_GEM_ID_RE.search(gid):
             continue
-        name = (pg.get("name") or bitem.get("display_name") or "").strip()
-        if not name or name.startswith("[DNT]") or "Playtest" in name:
+        bi_entry = bi_map.get(gid) or {}
+        name = (
+            pg.get("name")
+            or bitem.get("display_name")
+            or rg.get("support_name")
+            or bi_entry.get("name")
+            or ""
+        ).strip()
+        if _is_placeholder_name(name):
             continue
-        is_live = 1 if (name in live_names or gid in pob_gems) else 0
+
+        repoe_craft_lvl = rg.get("crafting_level")
+        repoe_craft_lvl_int = int(repoe_craft_lvl) if isinstance(repoe_craft_lvl, int) else 0
+        is_repoe_released = (
+            gid in skill_gems_raw
+            and bitem.get("release_state") == "released"
+            and (repoe_craft_lvl_int > 0 or bool(rg.get("is_lineage")))
+        )
+        is_live = 1 if (name in live_names or gid in pob_gems or is_repoe_released) else 0
         if not is_live:
             continue
 
-        tags = list(pg.get("tags") or [])
+        ee2_entry = ee2_by_name.get(name) or {}
+        ee2_cat_low = str((ee2_entry.get("craftable") or {}).get("category") or "").lower()
+
+        tags = [str(t).strip() for t in (pg.get("tags") or []) if str(t).strip()]
+        if not tags:
+            seen_t: set[str] = set()
+            for raw_t in (*(rg.get("tags") or ()), *(rg.get("crafting_types") or ())):
+                t_norm = str(raw_t).strip().lower()
+                if t_norm and t_norm not in seen_t:
+                    seen_t.add(t_norm)
+                    tags.append(t_norm)
+
         pob_gtype = (pg.get("gem_type") or rg.get("gem_type") or "active").lower()
         raw_tier = pg.get("tier")
-        ge_id = pg.get("granted_effect_id") or rg.get("granted_effect_id")
-        ps = pob_skills.get(str(ge_id)) if ge_id else None
-        ee2_entry = ee2_by_name.get(name) or {}
+        if (raw_tier is None or raw_tier == 0) and repoe_craft_lvl_int > 0:
+            raw_tier = repoe_craft_lvl_int
 
-        is_support = "support" in pob_gtype or "SupportGem" in gid or gid.endswith("Support")
-        is_lineage = bool(ps and ps.get("is_lineage")) or ("lineage" in tags)
+        grants_skills = rg.get("grants_skills")
+        first_granted = (
+            grants_skills[0]
+            if isinstance(grants_skills, list) and grants_skills
+            else None
+        )
+        ge_id = pg.get("granted_effect_id") or rg.get("granted_effect_id") or first_granted
+        ps = pob_skills.get(str(ge_id)) if ge_id else None
+
+        is_support = (
+            "support" in pob_gtype
+            or "SupportGem" in gid
+            or gid.endswith("Support")
+            or ee2_cat_low == "support skill gem"
+        )
+        is_lineage = (
+            bool(ps and ps.get("is_lineage"))
+            or bool(rg.get("is_lineage"))
+            or ("lineage" in tags)
+        )
         is_kalguuran = (
             is_support
             and not is_lineage
-            and raw_tier == 0
+            and (raw_tier is None or raw_tier == 0)
             and bool(ps and ps.get("color") == 4)
         )
         is_legacy_support = is_support and (
@@ -552,10 +962,21 @@ def build_gem_rows(
         elif is_support:
             gem_kind = "support"
             max_copies = None
-        elif "meta" in tags or name.startswith("Cast on ") or "Invocation" in name:
+        elif (
+            "meta" in tags
+            or pob_gtype == "meta"
+            or "meta skill gem" in ee2_cat_low
+            or name.startswith("Cast on ")
+            or "Invocation" in name
+        ):
             gem_kind = "meta"
             max_copies = None
-        elif "persistent" in tags or "aura" in tags or "herald" in tags:
+        elif (
+            pob_gtype == "spirit"
+            or "persistent" in tags
+            or "aura" in tags
+            or "herald" in tags
+        ):
             gem_kind = "spirit"
             max_copies = None
         else:
@@ -565,7 +986,9 @@ def build_gem_rows(
         rec_supports = list(rg.get("recommended_supports") or [])
         gem_desc = (
             (ps.get("description") if ps else None)
+            or clean_ggg_markup(str(rg.get("support_text") or rg.get("description") or ""))
             or clean_ggg_markup((bitem.get("properties") or {}).get("description") or "")
+            or clean_ggg_markup((bi_entry.get("properties") or {}).get("description") or "")
             or None
         )
         q_stats = list((ps or {}).get("quality_stats") or [])
@@ -574,14 +997,28 @@ def build_gem_rows(
         aq_stats = list((ps or {}).get("alt_quality_stats") or [])
 
         raw_dds = (
-            ((bi_map.get(gid) or {}).get("visual_identity") or {}).get("dds_file")
+            ((bi_entry.get("visual_identity") or {}).get("dds_file"))
             or ((bitem.get("visual_identity") or {}).get("dds_file"))
+            or rg.get("icon_dds_file")
         )
         dds_file, art_leaf = normalize_repoe_dds(raw_dds)
         if not dds_file and not art_leaf:
             dds_file, art_leaf = gem_icons.get(name, (None, None))
         if not dds_file and not art_leaf and ee2_entry.get("icon"):
             dds_file, art_leaf = extract_icon_dds_and_leaf(ee2_entry.get("icon"))
+
+        pg_req_weights = dict(pg.get("req_weights") or {})
+        req_weights = (
+            pg_req_weights
+            if any(int(v or 0) > 0 for v in pg_req_weights.values())
+            else _normalize_repoe_req_weights(rg.get("requirement_weights"))
+        )
+        raw_drop_lvl = bi_entry.get("drop_level") or bitem.get("drop_level")
+        bitem_drop_lvl = (
+            int(raw_drop_lvl)
+            if isinstance(raw_drop_lvl, int) and raw_drop_lvl > 0
+            else None
+        )
 
         grouped.setdefault((name.lower(), is_support), []).append(
             {
@@ -590,12 +1027,15 @@ def build_gem_rows(
                 "gem_kind": gem_kind,
                 "is_support": is_support,
                 "in_pob": gid in pob_gems,
+                "in_repoe": gid in skill_gems_raw,
+                "in_ee2": name in live_names,
                 "is_unique_trigger": "Unique" in gid or gid.endswith("SandPlayer"),
                 "color": rg.get("color"),
                 "raw_tier": raw_tier,
+                "bitem_drop_lvl": bitem_drop_lvl,
                 "max_copies": max_copies,
                 "tags": tags,
-                "req_weights": dict(pg.get("req_weights") or {}),
+                "req_weights": req_weights,
                 "rec_supports": rec_supports,
                 "description": gem_desc,
                 "q_stats": q_stats,
@@ -607,9 +1047,105 @@ def build_gem_rows(
             }
         )
 
+    # Second pass: synthesize live EE2 `namespace == "GEM"` entries missing from PoB2 & RePoE2
+    covered_names_lower = {k[0] for k in grouped}
+    seen_ee2_gems: set[str] = set()
+    ee2_gem_iter: list[Mapping[str, Any]] = (
+        list(ee2_gem_entries)
+        if ee2_gem_entries is not None
+        else [
+            obj
+            for _nm, obj in sorted(ee2_by_name.items())
+            if isinstance(obj, Mapping) and str(obj.get("namespace") or "").upper() == "GEM"
+        ]
+    )
+    for ee2_obj in ee2_gem_iter:
+        if not isinstance(ee2_obj, Mapping):
+            continue
+        if str(ee2_obj.get("namespace") or "").upper() != "GEM":
+            continue
+        canon_name = str(ee2_obj.get("refName") or ee2_obj.get("name") or "").strip()
+        if _is_placeholder_name(canon_name):
+            continue
+        low_name = canon_name.lower()
+        if low_name in covered_names_lower or low_name in seen_ee2_gems:
+            continue
+        seen_ee2_gems.add(low_name)
+
+        ee2_cat = str((ee2_obj.get("craftable") or {}).get("category") or "").strip().lower()
+        ee2_tags = [str(t).strip().lower() for t in (ee2_obj.get("tags") or ()) if str(t).strip()]
+        is_support = "support" in ee2_cat or "support" in ee2_tags
+        raw_tier: int | None = None
+        is_lineage = "lineage" in ee2_tags
+        if is_support and re.search(r"\b(I|II|III|IV|V)$", canon_name):
+            roman = canon_name.split()[-1]
+            raw_tier = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5}.get(roman)
+            is_lineage = False
+        elif is_support and not is_lineage and "'" in canon_name:
+            is_lineage = True
+
+        if is_lineage:
+            gem_kind = "lineage_support"
+            max_copies: int | None = 1
+        elif is_support:
+            gem_kind = "support"
+            max_copies = None
+        elif (
+            "meta" in ee2_cat
+            or "meta" in ee2_tags
+            or canon_name.startswith("Cast on ")
+            or "Invocation" in canon_name
+        ):
+            gem_kind = "meta"
+            max_copies = None
+        elif (
+            "spirit" in ee2_cat
+            or "persistent" in ee2_tags
+            or "aura" in ee2_tags
+            or "herald" in ee2_tags
+        ):
+            gem_kind = "spirit"
+            max_copies = None
+        else:
+            gem_kind = "active"
+            max_copies = None
+
+        dds_file, art_leaf = extract_icon_dds_and_leaf(ee2_obj.get("icon"))
+        if not dds_file and not art_leaf:
+            dds_file, art_leaf = gem_icons.get(canon_name, (None, None))
+        slug = re.sub(r"[^a-z0-9]+", "_", low_name).strip("_")
+        grouped.setdefault((low_name, is_support), []).append(
+            {
+                "gid": f"ee2:gem:{slug}",
+                "name": canon_name,
+                "gem_kind": gem_kind,
+                "is_support": is_support,
+                "in_pob": False,
+                "in_repoe": False,
+                "in_ee2": True,
+                "is_unique_trigger": False,
+                "color": None,
+                "raw_tier": raw_tier,
+                "bitem_drop_lvl": None,
+                "max_copies": max_copies,
+                "tags": ee2_tags,
+                "req_weights": {},
+                "rec_supports": [],
+                "description": None,
+                "q_stats": [],
+                "aq_stats": [],
+                "is_live": 1,
+                "is_legacy_support": False,
+                "dds_file": dds_file,
+                "art_leaf": art_leaf,
+            }
+        )
+
     support_tier_unlock_levels = {1: 1, 2: 25, 3: 52}
     gem_rows: list[tuple] = []
     fts_rows: list[tuple[str, str, str, str, str]] = []
+    repoe2_supplemented = 0
+    ee2_supplemented = 0
 
     for (_name_low, is_sup), cands in sorted(grouped.items()):
         non_unique = [c for c in cands if not c["is_unique_trigger"]]
@@ -617,6 +1153,7 @@ def build_gem_rows(
         active_cands.sort(
             key=lambda c: (
                 1 if c["in_pob"] else 0,
+                1 if c["in_repoe"] else 0,
                 1 if c["tags"] else 0,
                 kind_priority.get(str(c["gem_kind"]), 0),
                 1 if "/Gems/" in str(c["gid"]) else 0,
@@ -636,6 +1173,7 @@ def build_gem_rows(
         rec_supports: list[str] = []
         color: str | None = primary["color"]
         raw_tier: int | None = primary["raw_tier"]
+        bitem_drop_lvl: int | None = primary["bitem_drop_lvl"]
         max_copies: int | None = primary["max_copies"]
         description: str | None = primary["description"]
         q_stats: list[str] = []
@@ -656,6 +1194,8 @@ def build_gem_rows(
                 color = str(c["color"])
             if raw_tier is None and c["raw_tier"] is not None:
                 raw_tier = int(c["raw_tier"])
+            if bitem_drop_lvl is None and c["bitem_drop_lvl"] is not None:
+                bitem_drop_lvl = int(c["bitem_drop_lvl"])
             if max_copies is None and c["max_copies"] is not None:
                 max_copies = int(c["max_copies"])
             if description is None and c["description"]:
@@ -690,6 +1230,10 @@ def build_gem_rows(
             required_level = lvl_map.get(unlock_gem_level)
             if required_level is None and lvl_map:
                 required_level = lvl_map.get(1) or min(lvl_map.values())
+            if required_level is None and uncut_gem_tier in _UNCUT_SKILL_TIER_UNLOCK_LEVEL:
+                required_level = _UNCUT_SKILL_TIER_UNLOCK_LEVEL[uncut_gem_tier]
+            if required_level is None and bitem_drop_lvl is not None:
+                required_level = bitem_drop_lvl
             req_str = compute_gem_stat_requirement(
                 required_level, int(req_weights.get("str", 0)), is_support=False
             )
@@ -701,6 +1245,12 @@ def build_gem_rows(
             )
 
         primary_is_live = 0 if any(c["is_legacy_support"] for c in active_cands) else 1
+        if primary_is_live and not any(c["in_pob"] for c in cands):
+            if any(c["in_repoe"] for c in cands):
+                repoe2_supplemented += 1
+            else:
+                ee2_supplemented += 1
+
         gem_rows.append(
             (
                 gid,
@@ -767,6 +1317,12 @@ def build_gem_rows(
                 f"max_copies={max_copies or 'unlimited'}): tags={' '.join(tags)} {extra_fts}"
             ).strip()
             fts_rows.append(("gem", gid, name, gem_kind, fts_summary))
+
+    if stats_out is not None:
+        stats_out["repoe2_only"] = repoe2_supplemented
+        stats_out["ee2_only"] = ee2_supplemented
+        stats_out["gems_repoe2_supplemented_count"] = repoe2_supplemented + ee2_supplemented
+
     return gem_rows, fts_rows
 
 
@@ -783,11 +1339,20 @@ def build_base_item_rows(
         if bval.get("release_state") == "unreleased":
             continue
         name = (bval.get("name") or "").strip()
-        if not name or name.startswith("[DNT]") or name in blacklist_names:
+        if _is_placeholder_name(name) or name in blacklist_names:
             continue
         iclass = bval.get("item_class") or "Unknown"
-        tags = bval.get("tags") or []
-        is_live = 0 if name in removed_set else (1 if name in live_names else 0)
+        tags = list(bval.get("tags") or [])
+        is_1_0_repoe_live = (
+            bval.get("release_state") == "released"
+            and "not_for_sale" not in tags
+            and iclass in _LIVE_1_0_REPOE_BASE_CLASSES
+        )
+        is_live = (
+            0
+            if name in removed_set
+            else (1 if (name in live_names or is_1_0_repoe_live) else 0)
+        )
         if not is_live and iclass in (
             "StackableCurrency",
             "Incubator",
@@ -797,9 +1362,16 @@ def build_base_item_rows(
             continue
 
         slug = map_base_to_poe2db_slug(iclass, name, tags)
-        if iclass in ("LifeFlask", "ManaFlask", "UtilityFlask"):
+        if iclass in (
+            "LifeFlask",
+            "Life Flasks",
+            "ManaFlask",
+            "Mana Flasks",
+            "UtilityFlask",
+            "Charms",
+        ):
             max_p, max_s = 1, 1
-        elif iclass == "Jewel" or "Tablet" in name:
+        elif iclass in ("Jewel", "Jewels") or "Tablet" in name:
             max_p, max_s = 2, 2
         else:
             max_p, max_s = 3, 3
@@ -847,17 +1419,55 @@ def build_augment_rows(
     base_items_raw: dict[str, Any],
     live_names: set[str],
     pob_augment_meta: dict[str, dict[str, Any]] | None = None,
+    *,
+    removed_set: set[str] | None = None,
+    ee2_icons: Mapping[str, tuple[str | None, str | None]] | None = None,
 ) -> tuple[list[tuple], list[tuple[str, str, str, str, str]]]:
     aug_rows: list[tuple] = []
     fts_rows: list[tuple[str, str, str, str, str]] = []
     pob_meta = pob_augment_meta or {}
+    removed = set(removed_set or set()) | set(PATCH_1_0_REMOVED_AUGMENTS)
+    icon_map = ee2_icons or {}
+
+    existing_aug_names_lower: set[str] = set()
+    for raw_aid, raw_aval in augments_raw.items():
+        raw_binfo = base_items_raw.get(raw_aid) or {}
+        if raw_binfo.get("release_state") == "unreleased":
+            continue
+        raw_nm = (raw_binfo.get("name") or raw_aval.get("name") or raw_aid.split("/")[-1]).strip()
+        if raw_nm and not _is_placeholder_name(raw_nm):
+            existing_aug_names_lower.add(raw_nm.lower())
+
     for aid, aval in sorted(augments_raw.items()):
         binfo = base_items_raw.get(aid) or {}
-        name = (binfo.get("name") or aval.get("name") or aid.split("/")[-1]).strip()
-        if not name or name.startswith("[DNT]"):
+        if binfo.get("release_state") == "unreleased":
             continue
-        desc = clean_ggg_markup((binfo.get("properties") or {}).get("description") or "")
+        raw_name = (binfo.get("name") or aval.get("name") or aid.split("/")[-1]).strip()
+        if _is_placeholder_name(raw_name):
+            continue
+
+        name = raw_name
+        renamed_from: str | None = None
+        superseded_by_native_rename = False
+        rename_spec = PATCH_1_0_AUGMENT_RENAMES.get(raw_name)
+        if rename_spec is not None:
+            new_name = str(rename_spec["name"])
+            if new_name.lower() not in existing_aug_names_lower:
+                renamed_from = raw_name
+                name = new_name
+            else:
+                superseded_by_native_rename = True
+
+        desc = clean_ggg_markup(
+            (binfo.get("properties") or {}).get("description")
+            or aval.get("description")
+            or ""
+        )
         desc_lc = desc.lower()
+        btags = {str(t).strip().lower() for t in (binfo.get("tags") or ()) if str(t).strip()}
+        is_aldurs_legacy_rune = aid.startswith(
+            "Metadata/Items/SoulCores/RuneOlrothsLegacy"
+        ) or name.startswith("Legacy of ")
         is_socket_bound = (
             1
             if (
@@ -865,18 +1475,43 @@ def build_augment_rows(
                 or "cannot be removed, replaced" in desc_lc
                 or "socket-bound" in desc_lc
                 or "socket bound" in desc_lc
+                or bool(aval.get("is_socket_bound"))
+                or name in PATCH_1_0_SOCKET_BOUND_AUGMENTS
+                or is_aldurs_legacy_rune
             )
             else 0
         )
-        pmeta = pob_meta.get(name) or {}
+        pmeta = pob_meta.get(name) or (pob_meta.get(renamed_from) if renamed_from else None) or {}
         limit_val = (
-            int(aval["limit"]) if str(aval.get("limit") or "").isdigit() else pmeta.get("limit")
+            int(aval["limit"])
+            if str(aval.get("limit") or "").isdigit()
+            else pmeta.get("limit")
         )
-        limit_id = str(pmeta["limit_id"]) if pmeta.get("limit_id") else None
+        if limit_val is None:
+            lim_m = _LIMITED_TO_RE.search(desc)
+            if lim_m:
+                limit_val = int(lim_m.group(1))
+        if name in PATCH_1_0_AUGMENT_LIMIT_OVERRIDES:
+            limit_val = PATCH_1_0_AUGMENT_LIMIT_OVERRIDES[name]
+
+        raw_limit_id = aval.get("limit_id") or aval.get("limitId") or pmeta.get("limit_id")
+        limit_id = str(raw_limit_id).strip() if raw_limit_id else None
+        if limit_id is None and (
+            "ancient_augment" in btags
+            or "ancient augment" in desc_lc
+            or "limit: 1 ancient" in desc_lc
+        ):
+            limit_id = "AncientAugment"
         is_ancient_augment = 1 if limit_id == "AncientAugment" else 0
-        socket_rules = (
-            pmeta.get("socket_rules") if isinstance(pmeta.get("socket_rules"), dict) else {}
-        )
+
+        socket_rules: dict[str, Any] = {}
+        if isinstance(aval.get("socket_rules"), Mapping):
+            socket_rules.update(aval["socket_rules"])
+        if isinstance(pmeta.get("socket_rules"), Mapping):
+            socket_rules.update(pmeta["socket_rules"])
+        if is_socket_bound and "is_socket_bound" not in socket_rules:
+            socket_rules["is_socket_bound"] = True
+
         req_lvl = int(aval.get("required_level") or binfo.get("drop_level") or 1)
         aug_type = clean_ggg_markup(
             str(aval.get("type_name") or aval.get("type_id") or pmeta.get("type") or "Augment")
@@ -885,17 +1520,38 @@ def build_augment_rows(
         slot_effects: dict[str, list[str]] = {}
         bonded_effects: dict[str, list[str]] = {}
         for slot_key, sdata in (aval.get("categories") or {}).items():
+            if not isinstance(sdata, Mapping):
+                continue
             st = [clean_ggg_markup(x) for x in (sdata.get("stat_text") or [])]
             if st:
                 slot_effects[slot_key] = st
             bt = [clean_ggg_markup(x) for x in (sdata.get("bonded_stat_text") or [])]
             if bt:
                 bonded_effects[slot_key] = bt
+        if renamed_from is not None and rename_spec is not None:
+            for slot_key, fx_lines in (rename_spec.get("slot_effects_override") or {}).items():
+                slot_effects[str(slot_key)] = [str(x) for x in fx_lines]
 
-        is_live = 1 if name in live_names else 0
+        if name in removed or raw_name in removed or superseded_by_native_rename:
+            is_live = 0
+        elif (
+            name in PATCH_1_0_LIVE_AUGMENTS
+            or name in live_names
+            or (renamed_from is not None and renamed_from in live_names)
+        ):
+            is_live = 1
+        else:
+            is_live = 0
+
         dds_file, art_leaf = normalize_repoe_dds(
             (binfo.get("visual_identity") or {}).get("dds_file")
         )
+        if not dds_file and not art_leaf:
+            dds_file, art_leaf = (
+                icon_map.get(name)
+                or (icon_map.get(renamed_from) if renamed_from else None)
+                or (None, None)
+            )
         aug_rows.append(
             (
                 aid,
@@ -924,6 +1580,7 @@ def build_augment_rows(
             if is_ancient_augment
             else (f"limitId={limit_id}" if limit_id else f"limit={limit_val}" if limit_val else "")
         )
+        formerly_label = f", formerly {renamed_from}" if renamed_from else ""
         fts_rows.append(
             (
                 "augment",
@@ -931,7 +1588,8 @@ def build_augment_rows(
                 name,
                 aug_type,
                 f"{name} ({aug_type}, req_lvl={req_lvl}"
-                f"{(', ' + limit_label) if limit_label else ''}): {eff_summary} {bonded_summary}",
+                f"{(', ' + limit_label) if limit_label else ''}{formerly_label}): "
+                f"{eff_summary} {bonded_summary}",
             )
         )
     return aug_rows, fts_rows
@@ -1117,27 +1775,32 @@ def build_crafting_lever_rows(
     lever_rows: list[tuple] = []
     fts_rows: list[tuple[str, str, str, str, str]] = []
     seen_lever_names: set[str] = set()
+    effective_removed = set(removed_set) | set(PATCH_1_0_REMOVED_LEVERS)
 
     for bid, bval in sorted(base_items_raw.items()):
         if bval.get("release_state") == "unreleased":
             continue
         name = (bval.get("name") or "").strip()
         if (
-            not name
+            _is_placeholder_name(name)
             or name in blacklist_names
             or name in seen_lever_names
-            or name.startswith("[DNT]")
         ):
             continue
         iclass = bval.get("item_class") or ""
         if iclass not in ("StackableCurrency", "Omen"):
             continue
-        is_live_trade = name in live_names
-        if not is_live_trade and name not in removed_set:
+        btags = {str(t).strip().lower() for t in (bval.get("tags") or ()) if str(t).strip()}
+        is_repoe_alloy = (
+            bval.get("release_state") == "released"
+            and ("alloy" in btags or "CurrencyVerisiumAlloy" in bid)
+        )
+        is_live_trade = name in live_names or is_repoe_alloy
+        if not is_live_trade and name not in effective_removed:
             continue
 
         desc = clean_ggg_markup((bval.get("properties") or {}).get("description") or "")
-        is_active = 0 if name in removed_set else 1
+        is_active = 0 if name in effective_removed else 1
         max_ilvl = None
         min_floor = None
         side_con = None
@@ -1372,3 +2035,378 @@ def load_zh_localization_rows(
     for zh_tpl, en_tpl in sorted((zh_loc.get("item_modifiers") or {}).items()):
         zh_mod_rows.append((str(zh_tpl), str(en_tpl)))
     return zh_name_rows, entity_alias_rows, zh_by_en_lower, zh_mod_rows
+
+
+def load_ee2_localized_aliases(
+    ee2_data_dir: Path,
+) -> tuple[
+    list[tuple[str, str, str]],
+    list[tuple[str, str, str, str]],
+    dict[str, set[str]],
+]:
+    """Extract ZH entity aliases from optional localized EE2 `items.ndjson` files (if present)."""
+    ns_to_cat = {"GEM": "skill", "UNIQUE": "unique", "ITEM": "base_item"}
+    zh_name_rows: list[tuple[str, str, str]] = []
+    entity_alias_rows: list[tuple[str, str, str, str]] = []
+    zh_by_en_lower: dict[str, set[str]] = {}
+    seen_build: set[tuple[str, str]] = set()
+    seen_alias: set[tuple[str, str, str, str]] = set()
+
+    def _record(cat: str, en_name: str, locale: str, zh_name: str) -> None:
+        en_clean = en_name.strip()
+        zh_clean = zh_name.strip()
+        if not en_clean or not zh_clean or not _CJK_RE.search(zh_clean):
+            return
+        akey = (cat, en_clean, locale, zh_clean)
+        if akey not in seen_alias:
+            seen_alias.add(akey)
+            entity_alias_rows.append(akey)
+        zh_by_en_lower.setdefault(en_clean.lower(), set()).add(zh_clean)
+        bkey = (cat, en_clean)
+        if locale == "zh-CN" and bkey not in seen_build:
+            seen_build.add(bkey)
+            zh_name_rows.append((cat, en_clean, zh_clean))
+
+    locale_sources = (
+        ("zh-CN", ee2_data_dir / "zh-CN" / "items.ndjson"),
+        ("zh-CN", ee2_data_dir / "cmn-Hans" / "items.ndjson"),
+        ("zh-TW", ee2_data_dir / "cmn-Hant" / "items.ndjson"),
+        ("zh-TW", ee2_data_dir / "zh-TW" / "items.ndjson"),
+    )
+    for locale, path in locale_sources:
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.strip():
+                continue
+            obj = json.loads(line)
+            cat = ns_to_cat.get(str(obj.get("namespace") or "").upper())
+            if not cat:
+                continue
+            en_name = str(obj.get("refName") or "").strip()
+            zh_name = str(obj.get("name") or "").strip()
+            if en_name and zh_name and en_name != zh_name:
+                _record(cat, en_name, locale, zh_name)
+
+    en_path = ee2_data_dir / "en" / "items.ndjson"
+    if en_path.is_file():
+        for line in en_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.strip():
+                continue
+            obj = json.loads(line)
+            cat = ns_to_cat.get(str(obj.get("namespace") or "").upper())
+            if not cat:
+                continue
+            en_name = str(obj.get("refName") or obj.get("name") or "").strip()
+            for field, locale in (
+                ("zh_cn", "zh-CN"),
+                ("zh_name", "zh-CN"),
+                ("zh_tw", "zh-TW"),
+            ):
+                val = str(obj.get(field) or "").strip()
+                if en_name and val:
+                    _record(cat, en_name, locale, val)
+
+    return zh_name_rows, entity_alias_rows, zh_by_en_lower
+
+
+def build_supplemental_unique_rows(
+    existing_unique_rows: Sequence[tuple],
+    ee2_data_dir: Path,
+    base_items_raw: Mapping[str, Any],
+    mods_raw: Mapping[str, Any],
+    live_names: set[str],
+    *,
+    repoe_uniques_raw: Mapping[str, Any] | list[Any] | None = None,
+    ee2_unique_icons: Mapping[str, tuple[str | None, str | None]] | None = None,
+) -> list[tuple]:
+    """Synthesize live Unique rows from RePoE2 `uniques.min.json` and EE2 `items.ndjson`
+    for any 1.0 Unique absent from `0.5.5` PoB2 `Data/Uniques/`."""
+    existing_names_lower = {str(r[1]).strip().lower() for r in existing_unique_rows}
+    seen_ids = {str(r[0]) for r in existing_unique_rows}
+    icon_map = ee2_unique_icons or {}
+
+    base_items_by_name: dict[str, Mapping[str, Any]] = {}
+    for bval in base_items_raw.values():
+        if not isinstance(bval, Mapping):
+            continue
+        bname = str(bval.get("name") or "").strip()
+        if bname and bname.lower() not in base_items_by_name:
+            base_items_by_name[bname.lower()] = bval
+
+    def _clean_mod_lines(raw_mods: Any) -> list[str]:
+        if not isinstance(raw_mods, (list, tuple)):
+            return []
+        out: list[str] = []
+        for item in raw_mods:
+            if isinstance(item, Mapping):
+                txt = str(item.get("text") or item.get("stat_text") or item.get("id") or "")
+            else:
+                s = str(item).strip()
+                rmod = mods_raw.get(s) if isinstance(mods_raw, Mapping) else None
+                txt = str(rmod.get("text") or s) if isinstance(rmod, Mapping) else s
+            cleaned = clean_ggg_markup(txt)
+            if cleaned:
+                out.append(cleaned)
+        return out
+
+    supplemented: list[tuple] = []
+
+    # 1. Optional RePoE2 `uniques.min.json` (carries richer implicits/explicits when present)
+    repoe_entries: list[Mapping[str, Any]] = []
+    if isinstance(repoe_uniques_raw, Mapping):
+        repoe_entries = [
+            v for _k, v in sorted(repoe_uniques_raw.items()) if isinstance(v, Mapping)
+        ]
+    elif isinstance(repoe_uniques_raw, list):
+        repoe_entries = [v for v in repoe_uniques_raw if isinstance(v, Mapping)]
+
+    for entry in repoe_entries:
+        if entry.get("release_state") == "unreleased":
+            continue
+        name = str(entry.get("name") or "").strip()
+        if _is_placeholder_name(name) or name.lower() in existing_names_lower:
+            continue
+        is_live = 1 if (name in live_names or entry.get("release_state") == "released") else 0
+        if not is_live:
+            continue
+
+        raw_base = entry.get("base_type") or entry.get("base_item_name") or entry.get("base_item")
+        if isinstance(raw_base, Mapping):
+            base_type = str(raw_base.get("name") or raw_base.get("display_name") or "").strip()
+        else:
+            base_type = str(raw_base or "").strip()
+        if base_type in base_items_raw and isinstance(base_items_raw[base_type], Mapping):
+            base_type = str(base_items_raw[base_type].get("name") or base_type).strip()
+        if not base_type:
+            base_type = "Unknown Base"
+
+        binfo = base_items_by_name.get(base_type.lower()) or {}
+        tags = list(entry.get("tags") or ())
+        slot_category = str(entry.get("slot_category") or "").strip().lower() or (
+            _infer_unique_slot_category(base_type, base_items_by_name, tags=tags)
+        )
+        req_lvl_raw = (
+            entry.get("required_level")
+            or entry.get("req_level")
+            or entry.get("drop_level")
+            or binfo.get("drop_level")
+        )
+        req_level = int(req_lvl_raw) if isinstance(req_lvl_raw, int) and req_lvl_raw > 0 else None
+
+        implicits = _clean_mod_lines(entry.get("implicits") or entry.get("implicit_mods"))
+        if not implicits and binfo.get("implicits"):
+            implicits = _clean_mod_lines(binfo.get("implicits"))
+        explicits = _clean_mod_lines(
+            entry.get("explicits")
+            or entry.get("explicit_mods")
+            or entry.get("mods")
+            or entry.get("stats")
+        )
+
+        dds_file, art_leaf = normalize_repoe_dds(
+            (entry.get("visual_identity") or {}).get("dds_file")
+            if isinstance(entry.get("visual_identity"), Mapping)
+            else None
+        )
+        if not dds_file and not art_leaf and entry.get("icon"):
+            dds_file, art_leaf = extract_icon_dds_and_leaf(str(entry["icon"]))
+        if not dds_file and not art_leaf:
+            dds_file, art_leaf = icon_map.get(name, (None, None))
+        if not dds_file and not art_leaf:
+            dds_file, art_leaf = normalize_repoe_dds(
+                (binfo.get("visual_identity") or {}).get("dds_file")
+                if isinstance(binfo.get("visual_identity"), Mapping)
+                else None
+            )
+
+        drop_source = str(entry.get("drop_source") or entry.get("source") or "").strip() or None
+        if drop_source is None and entry.get("league"):
+            drop_source = f"League: {str(entry['league']).strip()}"
+
+        uid = f"{slot_category}:{name}:{base_type}"
+        if uid in seen_ids:
+            continue
+        seen_ids.add(uid)
+        existing_names_lower.add(name.lower())
+        supplemented.append(
+            (
+                uid,
+                name,
+                base_type,
+                slot_category,
+                req_level,
+                json.dumps(implicits, ensure_ascii=False),
+                json.dumps(explicits, ensure_ascii=False),
+                1,
+                dds_file,
+                art_leaf,
+                drop_source,
+                0,
+            )
+        )
+
+    # 2. EE2 `en/items.ndjson` live `namespace == "UNIQUE"` entries missing from PoB2 & RePoE2
+    ee2_items_path = ee2_data_dir / "en" / "items.ndjson"
+    if ee2_items_path.is_file():
+        ee2_groups: dict[str, list[dict[str, Any]]] = {}
+        for line in ee2_items_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.strip():
+                continue
+            obj = json.loads(line)
+            if str(obj.get("namespace") or "").upper() != "UNIQUE":
+                continue
+            uname = str(obj.get("refName") or obj.get("name") or "").strip()
+            if _is_placeholder_name(uname):
+                continue
+            ee2_groups.setdefault(uname.lower(), []).append(obj)
+
+        for uname_low, entries in sorted(ee2_groups.items()):
+            if uname_low in existing_names_lower:
+                continue
+
+            def _ee2_unique_rank(o: Mapping[str, Any]) -> tuple[int, int, str]:
+                base_s = str((o.get("unique") or {}).get("base") or "").strip()
+                tset = {str(t).lower() for t in (o.get("tags") or ())}
+                is_runeforged = (
+                    "runeforged" in tset
+                    or base_s.startswith(("Runemastered ", "Runeforged "))
+                )
+                has_icon = bool(o.get("icon") and "%NOT_FOUND%" not in str(o.get("icon")))
+                return (0 if is_runeforged else 1, 1 if has_icon else 0, base_s)
+
+            entries.sort(key=_ee2_unique_rank, reverse=True)
+            best = entries[0]
+            name = str(best.get("refName") or best.get("name") or "").strip()
+            base_type = str((best.get("unique") or {}).get("base") or "").strip() or "Unknown Base"
+            tags = [str(t) for t in (best.get("tags") or ())]
+            slot_category = _infer_unique_slot_category(base_type, base_items_by_name, tags=tags)
+
+            binfo = base_items_by_name.get(base_type.lower()) or {}
+            raw_dl = binfo.get("drop_level")
+            req_level = int(raw_dl) if isinstance(raw_dl, int) and raw_dl > 0 else None
+            implicits = _clean_mod_lines(binfo.get("implicits"))
+
+            dds_file, art_leaf = extract_icon_dds_and_leaf(best.get("icon"))
+            if not dds_file and not art_leaf:
+                dds_file, art_leaf = icon_map.get(name, (None, None))
+            if not dds_file and not art_leaf:
+                dds_file, art_leaf = normalize_repoe_dds(
+                    (binfo.get("visual_identity") or {}).get("dds_file")
+                    if isinstance(binfo.get("visual_identity"), Mapping)
+                    else None
+                )
+
+            uid = f"{slot_category}:{name}:{base_type}"
+            if uid in seen_ids:
+                continue
+            seen_ids.add(uid)
+            existing_names_lower.add(uname_low)
+            supplemented.append(
+                (
+                    uid,
+                    name,
+                    base_type,
+                    slot_category,
+                    req_level,
+                    json.dumps(implicits, ensure_ascii=False),
+                    "[]",
+                    1,
+                    dds_file,
+                    art_leaf,
+                    None,
+                    0,
+                )
+            )
+
+    return supplemented
+
+
+def build_patch_1_0_delta_rows(
+    deltas_path: Path,
+) -> tuple[
+    list[tuple],
+    list[tuple[str, str, str, str, str]],
+    dict[str, set[str]],
+]:
+    """Load `data/patch_1_0_deltas.json` (when present) into SQLite + FTS5 + CJK alias maps."""
+    delta_rows: list[tuple] = []
+    fts_rows: list[tuple[str, str, str, str, str]] = []
+    cjk_aliases_by_id: dict[str, set[str]] = {}
+
+    if not deltas_path.is_file():
+        return delta_rows, fts_rows, cjk_aliases_by_id
+
+    payload = json.loads(deltas_path.read_text(encoding="utf-8"))
+    default_source_url = str(
+        payload.get("source_url") or "https://pathofexile2.com/community/post/683"
+    ).strip()
+    entries = payload.get("entries") or []
+    seen_ids: set[str] = set()
+
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            continue
+        did = str(entry.get("id") or "").strip()
+        entity_type = str(entry.get("entity_type") or "").strip()
+        name = str(entry.get("name") or "").strip()
+        change_type = str(entry.get("change_type") or "").strip()
+        summary = str(entry.get("summary") or "").strip()
+        if not did or not entity_type or not name or did in seen_ids:
+            continue
+        seen_ids.add(did)
+
+        raw_aliases = entry.get("aliases") or []
+        aliases = (
+            [str(a).strip() for a in raw_aliases if str(a).strip()]
+            if isinstance(raw_aliases, (list, tuple))
+            else ([str(raw_aliases).strip()] if str(raw_aliases).strip() else [])
+        )
+        renamed_from_raw = entry.get("renamed_from")
+        renamed_from = str(renamed_from_raw).strip() if renamed_from_raw else None
+
+        raw_details = entry.get("details") or []
+        details = (
+            [str(d).strip() for d in raw_details if str(d).strip()]
+            if isinstance(raw_details, (list, tuple))
+            else ([str(raw_details).strip()] if str(raw_details).strip() else [])
+        )
+        pob2_status = str(entry.get("pob2_0_5_status") or "stale_in_0_5").strip()
+        source_section = str(entry.get("source_section") or "").strip()
+        source_url = str(entry.get("source_url") or default_source_url).strip()
+
+        delta_rows.append(
+            (
+                did,
+                entity_type,
+                name,
+                json.dumps(aliases, ensure_ascii=False),
+                change_type,
+                renamed_from,
+                summary,
+                json.dumps(details, ensure_ascii=False),
+                pob2_status,
+                source_section,
+                source_url,
+            )
+        )
+
+        body_parts = [
+            name,
+            " ".join(aliases),
+            renamed_from or "",
+            f"[{change_type}]" if change_type else "",
+            summary,
+            " ".join(details),
+            f"({source_section})" if source_section else "",
+        ]
+        fts_body = re.sub(r"\s+", " ", " ".join(p for p in body_parts if p)).strip()
+        fts_rows.append(("patch_delta", did, name, entity_type, fts_body))
+
+        cjk_hits = {a for a in aliases if _CJK_RE.search(a)}
+        if _CJK_RE.search(name):
+            cjk_hits.add(name)
+        if cjk_hits:
+            cjk_aliases_by_id[did] = cjk_hits
+
+    return delta_rows, fts_rows, cjk_aliases_by_id

@@ -52,6 +52,18 @@ DEDICATED_1_0_SLUGS = (
     "ascendancy_1_0_witch_monk_sorc_shadow",
     "ascendancy_1_0_warrior_merc_druid_ranger_huntress_duelist",
     "uniques_1_0_major_reworks_and_spirit_nerfs",
+    "spectres_tamed_beasts_minions_1_0",
+    "crossbow_grenades_1_0_overhaul",
+    "melee_movement_ancestral_fissures_1_0",
+    "abyssal_lich_umbral_well",
+    "varashta_instruments_of_power",
+    "crossbow_reload_and_2h_scaling",
+    "companion_survivability_1_0",
+    "infernalist_1_0_overhaul",
+    "rakiata_rake_and_support_overhaul",
+    "quality_50_cap_and_breach_craft",
+    "anti_synergy_traps_1_0",
+    "tactician_glory_and_opening_blows",
 )
 
 
@@ -131,6 +143,9 @@ OVERLAY_MODELED_1_0_SLUGS = frozenset(
         "shield_split_dual_wield_radius_keystones_1_0",
         "support_gems_0_3_tiered_freedom",
         "crafting_augment_sockets_overwrite_and_bonded",
+        "abyssal_lich_umbral_well",
+        "varashta_instruments_of_power",
+        "quality_50_cap_and_breach_craft",
     }
 )
 
@@ -141,8 +156,9 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     by_slug = {f["slug"]: f for f in raw_facts}
     assert len(by_slug) == len(raw_facts), "Duplicate slugs in mechanics_facts.json"
 
-    # All 72 cards are promoted to native 1.0.0 current truth
-    assert len(raw_facts) == 72
+    # All 86 cards (85 baseline + Conquerors Forgemarks/Bloodmarks) are promoted to 1.0.0 truth
+    assert len(raw_facts) == 86
+    assert "conquerors_forgemarks_and_bloodmarks" in by_slug
     for card in raw_facts:
         assert card["patch_verified"] == "1.0.0", f"{card['slug']} not patch_verified=1.0.0"
         assert card.get("preliminary") is not True, f"{card['slug']} still marked preliminary"
@@ -295,6 +311,129 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     assert "Targes" in keystone_card["poe2_live_rule"]
     assert "-51% circle area" in keystone_card["poe2_live_rule"]
     assert "Ancient Potent Liquid Melancholy" in keystone_card["poe2_live_rule"]
+    assert "Elemental Barrier/Aegis" in keystone_card["poe2_live_rule"]
+
+    # A1: Local Sceptre Spirit (-100/-50) vs ONLY Embrace the Night = 0 global Spirit
+    spirit_card = by_slug["spirit_reservation_and_weapon_sets"]
+    assert "ONLY the Embrace the Night keystone sets total global Spirit to 0" in (
+        spirit_card["poe2_live_rule"]
+    )
+    assert "100% reduced local Sceptre Spirit" in spirit_card["poe2_live_rule"]
+    assert "50% reduced local Sceptre Spirit" in spirit_card["poe2_live_rule"]
+
+    # A3: Ward (Runic Ward) Honour loss vs Witch Hunter Sorcery Ward Elemental Barrier/Aegis
+    for sek_slug in (
+        "trial_of_sekhemas_honour_relics_0_5",
+        "sekhema_afflictions_boons_zarokh_readiness",
+    ):
+        sek_rule = by_slug[sek_slug]["poe2_live_rule"]
+        assert "Ward (Runic Ward" in sek_rule
+        assert "Elemental Barrier/Aegis" in sek_rule
+        assert "including Witch Hunter Sorcery Ward" not in sek_rule
+        assert "Ward (Sorcery Ward / Runic Ward)" not in sek_rule
+
+    asc_w_card = by_slug["ascendancy_1_0_warrior_merc_druid_ranger_huntress_duelist"]
+    assert "Elemental Barrier/Aegis" in asc_w_card["poe2_live_rule"]
+    assert "5,000 (previously 32,000)" in asc_w_card["poe2_live_rule"]
+    assert "78 skills" in asc_w_card["poe2_live_rule"]
+    assert "68 skills" not in asc_w_card["poe2_live_rule"]
+    assert "78 skills" in asc_w_card["prior_rule_0_5"]
+
+    # A7: Spectres, Tamed Beasts, 13 Undead Minions, Loyalty split fix, Purity support Spirit fix
+    minion_card = by_slug["spectres_tamed_beasts_minions_1_0"]
+    for needle in (
+        "25% less at gem level 10",
+        "55% less at gem level 20",
+        "70% less at gem level 30",
+        "Quadrillas gain 100% more",
+        "Mighty Silverfist gains 363% more",
+        "15% base Critical Hit Chance",
+        "13 Undead Minion skills",
+        "Raise Zombie",
+        "Raging Spirits",
+        "Soul Crystal",
+        "Summon Spectre",
+        "Unearth",
+        "Archon of Undeath",
+        "Muster",
+        "Loyalty",
+        "split damage across eligible Companions",
+        "Purity skill",
+    ):
+        assert needle in minion_card["poe2_live_rule"], f"Missing A7 detail: {needle}"
+
+    # A8: Meta-Gems 2.4s Base Cast Time, CoC mult removal, Infusions, 4 CD removals, 59 triggers
+    meta_card = by_slug["meta_gems_energy_mechanics"]
+    for needle in (
+        "Comet",
+        "Lightning Conduit",
+        "Skyfall",
+        "His Foul Emergence",
+        "2.4s Base Cast Time",
+        "Cast on Critical",
+        "Living Bomb",
+        "Frost Bomb",
+        "Orb of Storms",
+        "automatically collected by the caster at any distance",
+        "Flameblast",
+        "Eye of Winter",
+        "Snap",
+        "59 inherently triggered",
+    ):
+        assert needle in meta_card["poe2_live_rule"], f"Missing A8 detail: {needle}"
+    assert "59 inherently triggered" in by_slug["support_gems_0_3_tiered_freedom"]["poe2_live_rule"]
+
+    # A9: Crossbow/Grenades overhaul & Melee movement/Ancestral Boost/Molten Fissures
+    xbow_card = by_slug["crossbow_grenades_1_0_overhaul"]
+    for needle in (
+        "reloading in the background",
+        "pay their costs on skill use",
+        "1 cooldown charge per grenade",
+        "Rapid Shot no longer overheats",
+        "Galvanic Shards was renamed to Shockburst Shards",
+        "Shockburst Rounds was renamed to Galvanic Rounds",
+        "35% less Life",
+        "Artillery Ballista",
+        "Siege Ballista",
+        "Mortar Cannon",
+    ):
+        assert needle in xbow_card["poe2_live_rule"], f"Missing A9 crossbow detail: {needle}"
+
+    melee_card = by_slug["melee_movement_ancestral_fissures_1_0"]
+    for needle in (
+        "scales UP in distance with Movement Speed",
+        "scales DOWN in distance based on skill use speed",
+        "Total Attack Time is globally removed and replaced with Added Attack Time",
+        "create 2 Ancestors",
+        "50% Less Damage",
+        "Molten Fissures",
+        "0.5s (previously 0.2s)",
+        "70% less damage with Aftershocks",
+    ):
+        assert needle in melee_card["poe2_live_rule"], f"Missing A9 melee detail: {needle}"
+
+    # A10: Conquerors League card + Gemling 50% on-item Quality cap exemption
+    league_card = by_slug["conquerors_of_wraeclast_league_1_0"]
+    assert league_card["changed_in_patch"] == "1.0.0"
+    assert league_card["pob2_calc_status"] == "unmodeled"
+    assert league_card["preliminary"] is False
+    assert OFFICIAL_1_0_PN_URL in league_card["source_ref"]
+    for needle in (
+        "Varric",
+        "3 factions",
+        "Atlas Commanders",
+        "100+ castles",
+        "treasury rooms",
+        "Fractured modifiers",
+        "Lordsworn Armour Set",
+        "Hardcore Conquerors of Wraeclast is parented to Standard Conquerors of Wraeclast",
+    ):
+        assert needle in league_card["poe2_live_rule"], f"Missing A10 league detail: {needle}"
+
+    qual_card = by_slug["quality_multiplicative_more"]
+    assert "explicitly exempt Gemling Legionnaire external Quality grants" in (
+        qual_card["poe2_live_rule"]
+    )
 
     # Verify explain_mechanic over a SQLite DB built from the updated mechanics_facts.json
     temp_db_path = _build_temp_mechanics_db(tmp_path, raw_facts)
@@ -318,6 +457,22 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
         assert explain_mechanic(db, "necrotic poison").facts
         assert explain_mechanic(db, "pain attunement").facts
         assert explain_mechanic(db, "forgemaster's bench").facts
+        assert any(
+            f.slug == "spectres_tamed_beasts_minions_1_0"
+            for f in explain_mechanic(db, "mighty silverfist spectre").facts
+        )
+        assert any(
+            f.slug == "crossbow_grenades_1_0_overhaul"
+            for f in explain_mechanic(db, "crossbow grenades rapid shot").facts
+        )
+        assert any(
+            f.slug == "melee_movement_ancestral_fissures_1_0"
+            for f in explain_mechanic(db, "molten fissures ancestral boost").facts
+        )
+        assert any(
+            f.slug == "conquerors_of_wraeclast_league_1_0"
+            for f in explain_mechanic(db, "conquerors of wraeclast varric commanders").facts
+        )
 
     # Live bundled SQLite + CLI fast-path check for `poe2 wiki mechanic withered --json`
     runner = CliRunner()
@@ -779,7 +934,15 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
             'enemyDB:NewMod("DamageTaken", "INC", effect, "Withered", ModFlag.Dot)\n'
             'if enemyDB:Flag(nil, "Condition:ArmourFullyBroken") then\n'
             "  local effect = 25 * (1 + 0)\n"
-            'local charmLimit = m_min(modDB:Sum("BASE", nil, "CharmLimit"), 6)\n',
+            'local charmLimit = m_min(modDB:Sum("BASE", nil, "CharmLimit"), 6)\n'
+            'if modDB:Flag(nil, "UmbralWell") then\n'
+            '  if variantId == "SkeletalFrostMage" then\n'
+            '    modDB:NewMod("DamageGainAsCold", "BASE", 10)\n'
+            "  end\n"
+            '  if variantId == "SkeletalCleric" then\n'
+            '    modDB:NewMod("EnergyShield", "INC", 15)\n'
+            "  end\n"
+            "end\n",
             encoding="utf-8",
         )
         (fake_pob / "src" / "Modules" / "ConfigOptions.lua").write_text(
@@ -816,6 +979,13 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
                         "Trarthan Ingenuity",
                         "Arcane Archery",
                         "Embrace the Night",
+                        "Beidat's Gaze",
+                        "Beidat's Hand",
+                        "Beidat's Will",
+                        "Altered Flesh",
+                        "Instruments of Power",
+                        "50% reduced bonuses gained from Equipped Focus",
+                        "Whoever Pays Best",
                     ],
                 }
             ),
@@ -938,3 +1108,119 @@ def test_layer4_benchmark_official_1_0_eval_cases_pass_and_catch_traps() -> None
         "Reforging Bench is renamed to Forgemaster's Workbench, and "
         "1.0 Staves still roll +6 Spell Skills as a Suffix.",
     )["hallucinated"]
+
+
+def test_deep_1_0_mechanics_cards_sqlite_retrieval_and_zero_conflicts() -> None:
+    """Verify all 9 deep 1.0.0 mechanics cards are synced in poe2.sqlite with 0 probe conflicts."""
+    with GamedataDB() as db:
+        expected_queries: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+            (
+                "abyssal_lich_umbral_well",
+                "abyssal lich umbral well frost mage cleric",
+                ("10%", "Extra Cold", "15%", "-16.4%", "Unwilling Offering", "Bone Offering"),
+            ),
+            (
+                "varashta_instruments_of_power",
+                "varashta instruments of power focus augments",
+                ("50%", "Augments", "Arcane Archery", "Wand"),
+            ),
+            (
+                "crossbow_reload_and_2h_scaling",
+                "crossbow reload speed 2h scaling quiver",
+                ("twice", "1.3x", "9%", "Quivers"),
+            ),
+            (
+                "companion_survivability_1_0",
+                "companion max res block revive hellhound emergency aid",
+                ("75%", "50%", "15-second", "Loyal Hellhound", "Emergency Aid"),
+            ),
+            (
+                "infernalist_1_0_overhaul",
+                "infernalist pyromantic pact loyal pack covenant beidat",
+                (
+                    "Pyromantic Pact",
+                    "Loyal Pack",
+                    "Vassal of K'Tash",
+                    "Covenant of Ghorr",
+                    "99%",
+                    "34%",
+                ),
+            ),
+            (
+                "rakiata_rake_and_support_overhaul",
+                "rakiata flow arakaali lust rake brutality chaos attunement",
+                ("Empowered", "40%", "320%", "Rake", "Chain", "Brutality", "Chaos Attunement"),
+            ),
+            (
+                "quality_50_cap_and_breach_craft",
+                "50% quality cap essence of the breach ring fox idol",
+                (
+                    "50%",
+                    "Gemling",
+                    "Breach Ring",
+                    "Vaal Catalysing Infuser",
+                    "Fox Idol",
+                    "Socket-Bound",
+                ),
+            ),
+            (
+                "anti_synergy_traps_1_0",
+                "pragmatism sacred flow coward legacy pain attunement anti-synergy",
+                (
+                    "Sacred Flow",
+                    "Legacy of Elevore",
+                    "Mind Phylacteries",
+                    "Coward's Legacy",
+                    "Blood Price",
+                    "Embrace the Night",
+                ),
+            ),
+            (
+                "tactician_glory_and_opening_blows",
+                "tactician whoever pays best glory opening blows",
+                ("double", "100", "65%", "80%", "90%", "95%"),
+            ),
+        )
+        for slug, query, needles in expected_queries:
+            res = explain_mechanic(db, query, limit=4)
+            hit = next((f for f in res.facts if f.slug == slug), None)
+            got_slugs = [f.slug for f in res.facts]
+            assert hit is not None, f"Query {query!r} failed to retrieve {slug} (got {got_slugs})"
+            for nd in needles:
+                assert nd in hit.poe2_live_rule, f"{slug} missing {nd!r}"
+            assert "https://pathofexile2.com/community/post/683" in (hit.source_ref or "")
+
+        # Verify updated Uniques card reflects Pledge of Absolution & Dec 8 additions
+        uniq_res = explain_mechanic(db, "pledge of absolution candlemaker venopuncture", limit=4)
+        u_hit = next(
+            (f for f in uniq_res.facts if f.slug == "uniques_1_0_major_reworks_and_spirit_nerfs"),
+            None,
+        )
+        assert u_hit is not None
+        for nd in (
+            "Pledge of Absolution",
+            "Candlemaker's Incinerate",
+            "Venopuncture",
+            "Strugglescream",
+            "Runemastered Lace Hood",
+            "Benevolence",
+            "Graveturn Bell",
+            "Sable Edge",
+            "Vile Communion",
+        ):
+            assert nd in u_hit.poe2_live_rule, f"Uniques card missing {nd!r}"
+
+        # Full verify_mechanics must have 0 conflicts and verify new probes
+        rep = verify_mechanics(db)
+        assert rep.conflict_count == 0, f"Conflicts: {rep.conflicts}"
+        by_slug = {c.slug: c for c in rep.cards}
+        for probed in (
+            "abyssal_lich_umbral_well",
+            "varashta_instruments_of_power",
+            "infernalist_1_0_overhaul",
+            "quality_50_cap_and_breach_craft",
+            "tactician_glory_and_opening_blows",
+        ):
+            assert probed in by_slug
+            assert by_slug[probed].status == "verified", f"{probed}: {by_slug[probed]}"
+

@@ -1125,7 +1125,7 @@ def analyze_weapon_set_tree(
                 warnings.extend(audit.weapon_swap_audit.swap_warnings)
             if not skill_bindings and audit.skill_weapon_sets:
                 skill_bindings = list(audit.skill_weapon_sets)
-        except Exception:
+        except (OSError, RuntimeError, ValueError):
             pass
 
     max_ws_points = _resolve_max_weapon_set_points(service, slot, summary, tree_graph)

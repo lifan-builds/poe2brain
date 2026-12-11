@@ -383,7 +383,7 @@ def _fetch_sibling_sha256(
                         break
                 text = b"".join(chunks)[:8192].decode("utf-8", errors="ignore")
                 return _parse_sha256_text(text, expected_filename=expected_name)
-        except Exception:
+        except (httpx.HTTPError, OSError, ValueError):
             return None
     return None
 
@@ -939,7 +939,7 @@ def _bootstrap_windows(
             from poe2brain.pob.daemon import stop_background_daemon
 
             stop_background_daemon()
-        except Exception:
+        except (OSError, RuntimeError, ValueError):
             pass
         reused = False
         if not force:
@@ -1069,7 +1069,7 @@ def _bootstrap_posix_python(
             from poe2brain.pob.daemon import stop_background_daemon
 
             stop_background_daemon()
-        except Exception:
+        except (OSError, RuntimeError, ValueError):
             pass
         _download_pob2_archive(paths.repo_dir, ref, cn=cn, mirror=mirror)
 

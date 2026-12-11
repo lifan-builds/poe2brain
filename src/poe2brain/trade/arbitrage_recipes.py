@@ -9,6 +9,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from poe2brain.config import DEFAULT_LEAGUE
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.trade.arbitrage_orderbook import (
@@ -146,13 +148,19 @@ def scan_cross_denomination_spreads(
 
     # Map poe.ninja maxVolumeRate for exact quote-leg inspection
     ninja_line_by_id: dict[str, Mapping[str, Any]] = {}
-    for ext in POENINJA_EXCHANGE_TYPES:
+    raw_exchange_types = getattr(economy, "ninja_exchange_types", None)
+    exchange_types = (
+        raw_exchange_types
+        if isinstance(raw_exchange_types, Sequence) and not isinstance(raw_exchange_types, str)
+        else POENINJA_EXCHANGE_TYPES
+    )
+    for ext in exchange_types:
         try:
             ov = economy.get_exchange_overview(ext, league=league, force_refresh=False)
             for line in ov.get("lines") or []:
                 if isinstance(line, Mapping) and line.get("id"):
                     ninja_line_by_id[str(line["id"]).strip().lower()] = line
-        except Exception:
+        except (httpx.HTTPError, OSError, ValueError, RuntimeError):
             continue
 
     opportunities: list[ArbitrageOpportunity] = []
@@ -254,7 +262,7 @@ def scan_cross_denomination_spreads(
                             f"Verified against latest poe2scout pair history "
                             f"({latest_rel:.3f} Div/unit)."
                         )
-            except Exception:
+            except (httpx.HTTPError, OSError, ValueError, TypeError, RuntimeError):
                 pass
 
         if not math.isfinite(true_spread_pct) or true_spread_pct < min_spread_pct:

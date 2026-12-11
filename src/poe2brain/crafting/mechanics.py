@@ -137,6 +137,10 @@ LEVER_ALIASES: dict[str, str] = {
     "fracture": "fracturing_orb",
     "fracturing": "fracturing_orb",
     "whittling": "omen_of_whittling",
+    "sinistral_crystallisation": "omen_of_sinistral_crystallisation",
+    "dextral_crystallisation": "omen_of_dextral_crystallisation",
+    "sinistral_crystallization": "omen_of_sinistral_crystallisation",
+    "dextral_crystallization": "omen_of_dextral_crystallisation",
 }
 
 _RARITY_WORDS: dict[str, ItemRarity] = {

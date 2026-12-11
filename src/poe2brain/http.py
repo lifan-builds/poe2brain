@@ -63,7 +63,7 @@ def should_auto_open_browser(open_browser: bool | None = None) -> bool:
 def open_browser_handoff(url: str) -> bool:
     try:
         return bool(webbrowser.open(url))
-    except Exception:
+    except (webbrowser.Error, OSError):
         return False
 
 

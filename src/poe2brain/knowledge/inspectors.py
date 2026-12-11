@@ -28,6 +28,12 @@ from poe2brain.knowledge.mechanics import (
     sanitize_fts5_query,
 )
 from poe2brain.knowledge.meta import AscendancyInspection, MetaService
+from poe2brain.knowledge.patch_deltas import (
+    Patch10Delta,
+    list_1_0_deltas_for_names,
+    lookup_1_0_base_class_delta,
+    lookup_1_0_delta,
+)
 from poe2brain.knowledge.zh_aliases import (
     contains_cjk,
     resolve_fuzzy_zh_candidates,
@@ -108,6 +114,7 @@ class GemInspection(GemSummary):
     compatible_gems: list[str] = Field(default_factory=list)
     resolved_from: str | None = None
     warning: str | None = None
+    patch_1_0_delta: Patch10Delta | None = None
 
 
 class TopAffixSummary(Poe2Model):
@@ -132,6 +139,7 @@ class BaseItemInspection(BaseItemSummary):
     matching_bases: list[str] = Field(default_factory=list)
     top_prefixes: list[TopAffixSummary] = Field(default_factory=list)
     top_suffixes: list[TopAffixSummary] = Field(default_factory=list)
+    patch_1_0_delta: Patch10Delta | None = None
 
 
 class UniqueInspection(UniqueSummary):
@@ -139,6 +147,7 @@ class UniqueInspection(UniqueSummary):
     req_level: int | None = None
     is_live_poe2: bool = True
     has_variants: bool = False
+    patch_1_0_delta: Patch10Delta | None = None
 
 
 class AugmentSummary(Poe2Model):
@@ -156,6 +165,7 @@ class AugmentSummary(Poe2Model):
     shaman_bonded_effects: dict[str, list[str]] = Field(default_factory=dict)
     description: str = ""
     is_live_poe2: bool = True
+    patch_1_0_delta: Patch10Delta | None = None
 
 
 class RuneforgeRecipeSummary(Poe2Model):
@@ -168,12 +178,34 @@ class RuneforgeRecipeSummary(Poe2Model):
     result_properties: dict[str, Any] = Field(default_factory=dict)
 
 
+class AscendancyInspectionWithDeltas(AscendancyInspection):
+    patch_1_0_delta: Patch10Delta | None = None
+    patch_1_0_deltas: list[Patch10Delta] = Field(default_factory=list)
+
+
 def inspect_ascendancy(
     meta_service: MetaService | None,
     name_or_class: str,
-) -> AscendancyInspection:
+    *,
+    db: GamedataDB | None = None,
+) -> AscendancyInspectionWithDeltas:
     svc = meta_service if meta_service is not None else MetaService()
-    return svc.inspect_ascendancy(name_or_class)
+    res = svc.inspect_ascendancy(name_or_class)
+    deltas = list_1_0_deltas_for_names(
+        [a.name for a in res.ascendancies],
+        entity_type="ascendancy",
+        db=db,
+    )
+    primary_delta = (
+        lookup_1_0_delta(res.primary.name, entity_type="ascendancy", db=db)
+        if res.primary is not None
+        else (deltas[0] if len(deltas) == 1 else None)
+    )
+    return AscendancyInspectionWithDeltas(
+        **res.model_dump(),
+        patch_1_0_delta=primary_delta,
+        patch_1_0_deltas=deltas,
+    )
 
 
 def merge_gem_rows(
@@ -521,6 +553,15 @@ def merge_gem_rows(
                 req_dex = _compute_gem_stat_req(required_level, w_dex, is_support=is_support_gem)
                 req_int = _compute_gem_stat_req(required_level, w_int, is_support=is_support_gem)
 
+    delta = lookup_1_0_delta(name, entity_type="gem", db=db)
+    if delta is not None and warning is None:
+        if delta.change_type == "removed":
+            warning = f"REMOVED IN PATCH 1.0.0: '{name}' can no longer be obtained in PoE2 1.0.0."
+        elif delta.change_type == "renamed" and delta.name.lower() != name.lower():
+            warning = (
+                f"RENAMED IN PATCH 1.0.0: '{name}' was renamed to '{delta.name}' in PoE2 1.0.0."
+            )
+
     return GemInspection(
         id=str(primary["id"]),
         name=name,
@@ -558,6 +599,7 @@ def merge_gem_rows(
         compatible_gems=compatible_gems[:10],
         resolved_from=resolved_from,
         warning=warning,
+        patch_1_0_delta=delta,
     )
 
 
@@ -680,6 +722,80 @@ def inspect_gem(
                 db, siblings or id_matches, resolved_from=q, levels=levels, quality=quality
             )
 
+    # Patch 1.0.0 delta fallback for renamed, newly added, or removed gems absent from 0.5.5 SQLite
+    delta_hit = lookup_1_0_delta(q_norm, entity_type="gem", db=db) or (
+        lookup_1_0_delta(orig_raw, entity_type="gem", db=db) if orig_raw != q_norm else None
+    )
+    if delta_hit is not None:
+        if delta_hit.renamed_from:
+            old_rows = db.query_all(
+                "SELECT * FROM gems WHERE lower(name) = lower(?) AND is_live_poe2 = 1",
+                (delta_hit.renamed_from,),
+            )
+            if old_rows:
+                insp = merge_gem_rows(
+                    db,
+                    old_rows,
+                    resolved_from=f"{delta_hit.renamed_from} (0.5.5 name)",
+                    levels=levels,
+                    quality=quality,
+                )
+                return insp.model_copy(
+                    update={
+                        "name": delta_hit.name,
+                        "patch_1_0_delta": delta_hit,
+                        "warning": (
+                            f"PATCH 1.0.0 RENAMED: '{delta_hit.renamed_from}' -> "
+                            f"'{delta_hit.name}' ({delta_hit.source_url})."
+                        ),
+                    }
+                )
+        is_support_delta = delta_hit.entity_type == "support_gem"
+        is_lineage_delta = is_support_delta and "lineage support" in delta_hit.summary.lower()
+        synth_kind = (
+            "lineage_support"
+            if is_lineage_delta
+            else ("support" if is_support_delta else "active")
+        )
+        copy_rule = (
+            "Lineage Support (drop-only endgame): strict max 1 copy per character."
+            if is_lineage_delta
+            else (
+                "Standard Support Gem (Patch 1.0.0)."
+                if is_support_delta
+                else "Active Skill Gem (Patch 1.0.0)."
+            )
+        )
+        badge = (
+            "REMOVED IN PATCH 1.0.0"
+            if delta_hit.change_type == "removed"
+            else (
+                "NEW IN PATCH 1.0.0"
+                if delta_hit.change_type == "added"
+                else "PATCH 1.0.0 DELTA"
+            )
+        )
+        return GemInspection(
+            id=delta_hit.id,
+            name=delta_hit.name,
+            gem_kind=synth_kind,
+            max_copies_per_char=1 if is_lineage_delta else None,
+            description=delta_hit.summary,
+            tags=["lineage", "support"] if is_lineage_delta else [synth_kind],
+            stat_lines=[
+                delta_hit.summary,
+                *delta_hit.details,
+                f"Source: {delta_hit.source_url} ({delta_hit.source_section})",
+            ],
+            copy_limit_rule=copy_rule,
+            resolved_from=orig_raw if orig_raw.lower() != delta_hit.name.lower() else None,
+            warning=(
+                f"{badge}: '{delta_hit.name}' resolved from official PoE2 1.0.0 patch notes "
+                f"({delta_hit.source_url}; 0.5.5 gamedata status: {delta_hit.pob2_0_5_status})."
+            ),
+            patch_1_0_delta=delta_hit,
+        )
+
     fuzzy = db.query_all(
         """
         SELECT * FROM gems
@@ -801,10 +917,13 @@ def row_to_base_inspection(
     warning: str | None = None,
 ) -> BaseItemInspection:
     slug = str(row["poe2db_slug"]) if row["poe2db_slug"] else None
+    item_class = str(row["item_class"])
+    base_name = str(row["name"])
+    delta = lookup_1_0_base_class_delta(item_class, slug, base_name=base_name, db=db)
     return BaseItemInspection(
         id=str(row["id"]),
-        name=str(row["name"]),
-        item_class=str(row["item_class"]),
+        name=base_name,
+        item_class=item_class,
         poe2db_slug=slug,
         drop_level=int(row["drop_level"]),
         max_prefixes=int(row["max_prefixes"]),
@@ -819,6 +938,7 @@ def row_to_base_inspection(
         matching_bases=matching_bases or [],
         top_prefixes=top_affixes_for_slug(db, slug, ilvl, "prefix"),
         top_suffixes=top_affixes_for_slug(db, slug, ilvl, "suffix"),
+        patch_1_0_delta=delta,
     )
 
 
@@ -955,6 +1075,95 @@ def inspect_base_item(db: GamedataDB, name_or_slug: str, ilvl: int = 82) -> Base
             suggested_bases=suggestions,
             top_prefixes=top_affixes_for_slug(db, slug, ilvl, "prefix"),
             top_suffixes=top_affixes_for_slug(db, slug, ilvl, "suffix"),
+        )
+
+    # Patch 1.0.0 base/class delta fallback (renamed bases, split shields, new classes)
+    base_delta = lookup_1_0_delta(q, entity_type="base_item", db=db) or (
+        lookup_1_0_delta(name_or_slug.strip(), entity_type="base_item", db=db)
+        if name_or_slug.strip() != q
+        else None
+    )
+    if base_delta is not None:
+        if base_delta.renamed_from:
+            old_base = db.query_one(
+                """
+                SELECT * FROM base_items
+                WHERE lower(name) = lower(?)
+                ORDER BY is_live_poe2 DESC, drop_level DESC
+                LIMIT 1
+                """,
+                (base_delta.renamed_from,),
+            )
+            if old_base is not None:
+                res = row_to_base_inspection(
+                    db,
+                    old_base,
+                    ilvl=ilvl,
+                    warning=(
+                        f"PATCH 1.0.0 RENAMED: '{base_delta.renamed_from}' -> "
+                        f"'{base_delta.name}' ({base_delta.source_url})."
+                    ),
+                )
+                return res.model_copy(
+                    update={"name": base_delta.name, "patch_1_0_delta": base_delta}
+                )
+        shield_like_map = {
+            "Tower Shields": ("%Tower Shield%", "Shields"),
+            "Crest Shields": ("%Crest Shield%", "Shields"),
+            "Targes": ("%Targe%", "Shields"),
+        }
+        if base_delta.name in shield_like_map:
+            pat, fallback_slug = shield_like_map[base_delta.name]
+            sh_rows = db.query_all(
+                """
+                SELECT * FROM base_items
+                WHERE is_live_poe2 = 1 AND lower(name) LIKE lower(?)
+                ORDER BY
+                  (name LIKE 'Runeforged %' OR name LIKE 'Runemastered %') ASC,
+                  drop_level DESC,
+                  name ASC
+                LIMIT 10
+                """,
+                (pat,),
+            )
+            if sh_rows:
+                matching = list(dict.fromkeys(str(r["name"]) for r in sh_rows))
+                res = row_to_base_inspection(
+                    db,
+                    sh_rows[0],
+                    ilvl=ilvl,
+                    matching_bases=matching[:8],
+                    warning=f"PATCH 1.0.0 ITEM CLASS: {base_delta.summary}",
+                )
+                return res.model_copy(
+                    update={"item_class": base_delta.name, "patch_1_0_delta": base_delta}
+                )
+            return BaseItemInspection(
+                id=base_delta.id,
+                name=base_delta.name,
+                item_class=base_delta.name,
+                poe2db_slug=fallback_slug,
+                drop_level=1,
+                is_live_poe2=True,
+                found=True,
+                ilvl=ilvl,
+                warning=f"PATCH 1.0.0 ITEM CLASS: {base_delta.summary}",
+                patch_1_0_delta=base_delta,
+            )
+        return BaseItemInspection(
+            id=base_delta.id,
+            name=base_delta.name,
+            item_class=base_delta.name,
+            poe2db_slug=None,
+            drop_level=1,
+            is_live_poe2=True,
+            found=True,
+            ilvl=ilvl,
+            warning=(
+                f"PATCH 1.0.0 BASE RULE: {base_delta.summary} "
+                f"({base_delta.source_url}; 0.5.5 gamedata status: {base_delta.pob2_0_5_status})."
+            ),
+            patch_1_0_delta=base_delta,
         )
 
     sub_row = db.query_one(
@@ -1103,6 +1312,41 @@ def inspect_unique(db: GamedataDB, name: str) -> UniqueInspection:
         """,
         (q_norm, q_norm),
     )
+    # Patch 1.0.0 unique fallback for renamed or brand-new 1.0 Uniques absent from 0.5.5 SQLite
+    unique_delta_fallback: Patch10Delta | None = None
+    if row is None:
+        unique_delta_fallback = lookup_1_0_delta(q_norm, entity_type="unique", db=db) or (
+            lookup_1_0_delta(name.strip(), entity_type="unique", db=db)
+            if name.strip() != q_norm
+            else None
+        )
+        if unique_delta_fallback is not None and unique_delta_fallback.renamed_from:
+            row = db.query_one(
+                """
+                SELECT * FROM uniques
+                WHERE lower(name) = lower(?)
+                ORDER BY is_live_poe2 DESC
+                LIMIT 1
+                """,
+                (unique_delta_fallback.renamed_from,),
+            )
+        elif unique_delta_fallback is not None and unique_delta_fallback.change_type == "added":
+            return UniqueInspection(
+                id=unique_delta_fallback.id,
+                name=unique_delta_fallback.name,
+                base_type="PoE2 1.0.0 Unique (pending 1.0 client gamedata)",
+                item_class="Unique",
+                slot_category="unknown",
+                drop_source=f"PoE2 1.0.0 ({unique_delta_fallback.source_section})",
+                is_chanceable=None,
+                req_level=None,
+                implicits=[],
+                explicits=[unique_delta_fallback.summary, *unique_delta_fallback.details],
+                is_live_poe2=True,
+                has_variants=False,
+                patch_1_0_delta=unique_delta_fallback,
+            )
+
     if row is None:
         row = db.query_one(
             """
@@ -1159,9 +1403,18 @@ def inspect_unique(db: GamedataDB, name: str) -> UniqueInspection:
         str(row["name"]), base_type, slot_cat, raw_src
     )
 
+    resolved_name = (
+        unique_delta_fallback.name
+        if (unique_delta_fallback is not None and unique_delta_fallback.renamed_from)
+        else str(row["name"])
+    )
+    unique_delta = unique_delta_fallback or lookup_1_0_delta(
+        str(row["name"]), entity_type="unique", db=db
+    )
+
     return UniqueInspection(
         id=str(row["id"]),
-        name=str(row["name"]),
+        name=resolved_name,
         base_type=base_type,
         item_class=item_class,
         slot_category=slot_cat,
@@ -1172,10 +1425,11 @@ def inspect_unique(db: GamedataDB, name: str) -> UniqueInspection:
         explicits=explicits,
         is_live_poe2=bool(row["is_live_poe2"]),
         has_variants=has_variants_col or has_variants_lines,
+        patch_1_0_delta=unique_delta,
     )
 
 
-def row_to_augment(row: sqlite3.Row) -> AugmentSummary:
+def row_to_augment(row: sqlite3.Row, *, db: GamedataDB | None = None) -> AugmentSummary:
     cols = set(row.keys())
     bound = bool(row["is_socket_bound"])
     limit_id = str(row["limit_id"]) if ("limit_id" in cols and row["limit_id"]) else None
@@ -1189,9 +1443,13 @@ def row_to_augment(row: sqlite3.Row) -> AugmentSummary:
         if ("socket_rules_json" in cols and row["socket_rules_json"])
         else {}
     )
+    aug_name = str(row["name"])
+    aug_delta = lookup_1_0_delta(aug_name, entity_type="augment", db=db)
+    if aug_delta is None and aug_name.lower().startswith("legacy of "):
+        aug_delta = lookup_1_0_delta("Aldur's Legacy", entity_type="augment", db=db)
     return AugmentSummary(
         id=str(row["id"]),
-        name=str(row["name"]),
+        name=aug_name,
         augment_type=str(row["augment_type"]),
         required_level=int(row["required_level"]),
         limit_count=int(row["limit_count"]) if row["limit_count"] is not None else None,
@@ -1204,6 +1462,7 @@ def row_to_augment(row: sqlite3.Row) -> AugmentSummary:
         shaman_bonded_effects=json.loads(row["bonded_effects_json"]),
         description=str(row["description"]),
         is_live_poe2=bool(row["is_live_poe2"]),
+        patch_1_0_delta=aug_delta,
     )
 
 
@@ -1232,7 +1491,7 @@ def inspect_augment(db: GamedataDB, query: str, limit: int = 8) -> list[AugmentS
             """,
             (limit,),
         )
-        return [row_to_augment(r) for r in rows]
+        return [row_to_augment(r, db=db) for r in rows]
 
     if q_low in ("shaman", "bonded", "shaman bonded"):
         rows = db.query_all(
@@ -1244,7 +1503,7 @@ def inspect_augment(db: GamedataDB, query: str, limit: int = 8) -> list[AugmentS
             """,
             (limit,),
         )
-        return [row_to_augment(r) for r in rows]
+        return [row_to_augment(r, db=db) for r in rows]
 
     if q_low in ("socket-bound", "socket bound", "socket_bound"):
         rows = db.query_all(
@@ -1256,7 +1515,7 @@ def inspect_augment(db: GamedataDB, query: str, limit: int = 8) -> list[AugmentS
             """,
             (limit,),
         )
-        return [row_to_augment(r) for r in rows]
+        return [row_to_augment(r, db=db) for r in rows]
 
     scored_ids: dict[str, float] = {}
     name_rows = db.query_all(
@@ -1308,9 +1567,50 @@ def inspect_augment(db: GamedataDB, query: str, limit: int = 8) -> list[AugmentS
             (aid,),
         )
         if row is not None:
-            results.append(row_to_augment(row))
+            results.append(row_to_augment(row, db=db))
             if len(results) >= limit:
                 break
+
+    # Patch 1.0.0 augment fallback for renamed/new augments absent from 0.5.5 SQLite
+    aug_delta = lookup_1_0_delta(q_norm, entity_type="augment", db=db) or (
+        lookup_1_0_delta(raw_q, entity_type="augment", db=db) if raw_q != q_norm else None
+    )
+    if aug_delta is not None and not any(
+        r.name.lower() == aug_delta.name.lower() for r in results
+    ):
+        synth: AugmentSummary | None = None
+        if aug_delta.renamed_from:
+            old_row = db.query_one(
+                "SELECT * FROM augments WHERE lower(name) = lower(?) LIMIT 1",
+                (aug_delta.renamed_from,),
+            )
+            if old_row is not None:
+                synth = row_to_augment(old_row, db=db).model_copy(
+                    update={"name": aug_delta.name, "patch_1_0_delta": aug_delta}
+                )
+        if synth is None and (
+            aug_delta.change_type in ("added", "renamed") or not results
+        ):
+            nm_low = aug_delta.name.lower()
+            aug_type = (
+                "Soul Core"
+                if "soul core" in nm_low
+                else ("Idol" if "idol" in nm_low else "Rune")
+            )
+            synth = AugmentSummary(
+                id=aug_delta.id,
+                name=aug_delta.name,
+                augment_type=aug_type,
+                required_level=1,
+                is_socket_bound="socket-bound" in aug_delta.summary.lower(),
+                can_overwrite_in_socket="socket-bound" not in aug_delta.summary.lower(),
+                description=aug_delta.summary,
+                is_live_poe2=aug_delta.change_type != "removed",
+                patch_1_0_delta=aug_delta,
+            )
+        if synth is not None:
+            results = [synth, *results][:limit]
+
     return results
 
 
@@ -1619,7 +1919,7 @@ _PINNACLE_BOSS_SPECS: tuple[dict[str, Any], ...] = (
         ),
         "notes": [
             "Drops Ingenuity (Utility Belt), From Nothing (Diamond), Pragmatism, "
-            "Beetlebite, and The Burden of Shadows.",
+            "and The Burden of Shadows.",
             "Respect red/purple wisp dance debuff (stand still vs keep moving).",
         ],
     },
