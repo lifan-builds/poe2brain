@@ -617,7 +617,7 @@ def probe_spirit_impacts_in_pob(
             else None
         )
         return measured, sources_list
-    except Exception:
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError):
         pass
 
     if not eq_list and not cand_list:
@@ -650,7 +650,7 @@ def probe_spirit_impacts_in_pob(
                                 off_stats.life_regen, baseline_stats.life_regen
                             ),
                         )
-                    except Exception:
+                    except (OSError, RuntimeError, ValueError, TypeError, KeyError):
                         continue
                 if mutated_xml and cand_list:
                     service.bridge.call("load_build_xml", {"slot": tmp, "xml": base_xml})
@@ -677,7 +677,7 @@ def probe_spirit_impacts_in_pob(
                             baseline_stats.life_regen, on_stats.life_regen
                         ),
                     )
-                except Exception:
+                except (OSError, RuntimeError, ValueError, TypeError, KeyError):
                     continue
     except Exception:
         return measured, None

@@ -129,6 +129,10 @@ env:
             unsigned.push(c.author.login);
           }
         } else {
+          const email = String(c.commit?.author?.email || '').toLowerCase();
+          if (email === '41898282+github-actions[bot]@users.noreply.github.com' || email === '49699333+dependabot[bot]@users.noreply.github.com') {
+            continue;
+          }
           unlinked.push({ sha: String(c.sha || '').slice(0, 7), email: c.commit?.author?.email || 'unknown' });
         }
       }
@@ -173,7 +177,12 @@ env:
 
 jobs:
   check:
-    if: github.event_name == 'pull_request'
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.actor != 'github-actions[bot]' &&
+      github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'github-actions[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read

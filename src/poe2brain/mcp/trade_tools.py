@@ -169,8 +169,17 @@ def poe2_currency_price(
         require_text_for_socket_query(query)
         econ = common.get_economy_service()
         rates = econ.get_reference_rates(league)
+        freshness = (
+            econ.get_snapshot_freshness(league)
+            if hasattr(econ, "get_snapshot_freshness")
+            else {}
+        )
         if query.strip().lower() in ("rates", "reference", "all"):
-            return rates.model_dump(mode="json")
+            out_rates = rates.model_dump(mode="json")
+            if freshness:
+                out_rates["fetched_at"] = freshness["fetched_at"]
+                out_rates["data_age_seconds"] = freshness["data_age_seconds"]
+            return out_rates
         quote = econ.get_price(query, league=league, category=category)
         if quote is None:
             matches = econ.search_prices(query, league=league, category=category, limit=5)
@@ -183,6 +192,9 @@ def poe2_currency_price(
             "chaos_exalted": rates.chaos_exalted,
             "divine_exalted": rates.divine_exalted,
         }
+        if freshness:
+            out["fetched_at"] = freshness["fetched_at"]
+            out["data_age_seconds"] = freshness["data_age_seconds"]
         return out
 
     return common._safe_tool_call(_run)
@@ -200,13 +212,18 @@ def poe2_market_scan(
     def _run() -> dict[str, Any]:
         econ = common.get_economy_service()
         rates = econ.get_reference_rates(league)
+        freshness = (
+            econ.get_snapshot_freshness(league)
+            if hasattr(econ, "get_snapshot_freshness")
+            else {}
+        )
         opps = econ.scan_market_opportunities(
             league=league,
             category=category,
             min_volume_divine=min_volume_divine,
             limit=limit,
         )
-        return {
+        out_scan: dict[str, Any] = {
             "league": league,
             "category": category,
             "min_volume_divine": min_volume_divine,
@@ -215,6 +232,10 @@ def poe2_market_scan(
             "count": len(opps),
             "opportunities": [o.model_dump(mode="json") for o in opps],
         }
+        if freshness:
+            out_scan["fetched_at"] = freshness["fetched_at"]
+            out_scan["data_age_seconds"] = freshness["data_age_seconds"]
+        return out_scan
 
     return common._safe_tool_call(_run)
 

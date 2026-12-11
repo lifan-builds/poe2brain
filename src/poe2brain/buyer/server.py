@@ -415,10 +415,27 @@ class App:
     async def check_guide_update(self, *, refresh: bool = False) -> dict[str, Any]:
         meta = self.guide.meta() if self.guide.has_target else {}
         pid = meta.get("planner_id")
-        if not pid:
+        src = str(self.guide.data.get("source") or "")
+        if not pid and "maxroll.gg/poe2/build-guides/" not in src:
             return {"state": "no_planner"}
         loop = asyncio.get_running_loop()
         data = await loop.run_in_executor(None, lambda: self.picker.load(refresh=refresh))
+        if not pid:
+            # Picked before the dashboard kept a guide's version: find it by its address.
+            from poe2brain.buyer.build_picker import _norm_url
+
+            hit = next(
+                (x for x in data.get("guides") or [] if _norm_url(x.get("url")) == _norm_url(src)),
+                None,
+            )
+            if not hit or not hit.get("planner_id"):
+                return {"state": "no_planner"}
+            pid, set_at = hit["planner_id"], int(self.guide.data.get("set_at") or 0)
+            fresh = int(hit.get("updated") or 0) <= set_at
+            meta = {"planner_id": pid, "updated": set_at}
+            meta["patch"] = hit.get("patch") or "" if fresh else ""
+            meta["tier"] = (hit.get("tier") or {}).get("tier")
+            self.guide.set_meta(**meta)
         g = next((x for x in data.get("guides") or [] if x.get("planner_id") == pid), None)
         if g and g.get("tier"):
             self.guide.set_meta(tier=g["tier"].get("tier"))
@@ -1384,7 +1401,7 @@ async def post_guide_target(request: web.Request) -> web.Response:
             meta={
                 "patch": str(body.get("patch") or "")[:20],
                 "updated": int(body.get("updated") or 0),
-                "tier": str(body.get("tier") or "")[:2] or None,
+                "tier": str(body.get("tier") or "")[:3] or None,
             },
         )
     except (BuildUnavailable, ValueError) as exc:

@@ -414,8 +414,8 @@ def test_cli_wiki_and_trade_parse(isolated_cli_env: dict[str, str]) -> None:
     asc_list_res = runner.invoke(app, ["wiki", "ascendancy", "--json"])
     assert asc_list_res.exit_code == 0
     asc_list = json.loads(asc_list_res.stdout)
-    assert asc_list["class_count"] == 8
-    assert asc_list["count"] == 23
+    assert asc_list["class_count"] == 10
+    assert asc_list["count"] == 27
 
     asc_human_res = runner.invoke(app, ["wiki", "ascendancy"])
     assert asc_human_res.exit_code == 0
@@ -801,7 +801,7 @@ def test_cli_meta_and_arbitrage_commands_mocked(
     assert meta_res.exit_code == 0, meta_res.stdout
     meta_data = json.loads(meta_res.stdout)
     assert meta_data["ascendancy_rankings"][0]["ascendancy_name"] == "Gemling Legionnaire"
-    assert len(meta_data["ascendancy_rankings"]) == 23
+    assert len(meta_data["ascendancy_rankings"]) == 27
 
     meta_human = runner.invoke(app, ["wiki", "meta", "--no-economy"])
     assert meta_human.exit_code == 0, meta_human.stdout

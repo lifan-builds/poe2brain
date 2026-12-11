@@ -14,7 +14,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from poe2brain.config import get_gamedata_db_path
-from poe2brain.knowledge.tree import try_load_passive_tree
+from poe2brain.knowledge.tree import (
+    PassiveTree,
+    try_load_passive_tree,
+    try_load_passive_tree_from_sqlite,
+)
 from poe2brain.models.ninja import NinjaEquippedItemSummary, NinjaSkillGroupSummary
 
 _ANOINT_RE = re.compile(r"^(?:\{enchant\})?Allocates\s+(.+)$", re.IGNORECASE)
@@ -125,14 +129,58 @@ def _normalize_item_class_display(raw_cls: str) -> str:
     return raw_cls
 
 
+def _parse_tree_ver_tuple(ver: str | None) -> tuple[int, ...]:
+    if not ver:
+        return ()
+    nums = [int(p) for p in re.findall(r"\d+", ver)]
+    return tuple(nums)
+
+
+def _select_inspector_tree(
+    eff_db: Path,
+    tree_json_path: Path | None,
+    preferred_tree_version: str | None,
+) -> PassiveTree | None:
+    if tree_json_path is not None:
+        return try_load_passive_tree(tree_json_path)
+
+    pref_tuple = _parse_tree_ver_tuple(preferred_tree_version)
+    if pref_tuple:
+        pob_exact = try_load_passive_tree(version=preferred_tree_version)
+        if pob_exact is not None:
+            return pob_exact
+        sqlite_tree = try_load_passive_tree_from_sqlite(eff_db)
+        if (
+            sqlite_tree is not None
+            and _parse_tree_ver_tuple(sqlite_tree.tree_version)[:2] == pref_tuple[:2]
+        ):
+            return sqlite_tree
+        pob_latest = try_load_passive_tree()
+        if pref_tuple[:2] >= (1, 0):
+            return sqlite_tree or pob_latest
+        return pob_latest or sqlite_tree
+
+    pob_latest = try_load_passive_tree()
+    sqlite_tree = try_load_passive_tree_from_sqlite(eff_db)
+    if sqlite_tree is not None and pob_latest is not None:
+        if _parse_tree_ver_tuple(sqlite_tree.tree_version) > _parse_tree_ver_tuple(
+            pob_latest.tree_version
+        ):
+            return sqlite_tree
+        return pob_latest
+    return sqlite_tree or pob_latest
+
+
 def _load_catalog(
     db_path: Path | None = None,
     tree_json_path: Path | None = None,
+    *,
+    preferred_tree_version: str | None = None,
 ) -> _InspectorCatalog:
     eff_db = db_path if db_path is not None else get_gamedata_db_path()
-    tree = try_load_passive_tree(tree_json_path)
+    tree = _select_inspector_tree(eff_db, tree_json_path, preferred_tree_version)
     tree_key = (
-        str(tree.source_path)
+        f"{tree.tree_version}:{tree.source_path}"
         if tree is not None and tree.source_path is not None
         else (str(tree_json_path.resolve()) if tree_json_path is not None else "")
     )
@@ -391,7 +439,22 @@ def inspect_pob2_xml_or_code(
             f"Unsupported root XML tag <{root.tag}>; expected <PathOfBuilding2> (PoE2 build)."
         )
 
-    cat = _load_catalog(db_path=db_path, tree_json_path=tree_json_path)
+    tree_el = root.find("Tree")
+    spec_el: ET.Element | None = None
+    spec_tree_version: str | None = None
+    if tree_el is not None:
+        active_spec = tree_el.get("activeSpec") or "1"
+        specs = tree_el.findall("Spec")
+        idx_spec = max(0, int(active_spec) - 1) if active_spec.isdigit() else 0
+        if specs:
+            spec_el = specs[idx_spec] if idx_spec < len(specs) else specs[0]
+            spec_tree_version = spec_el.get("treeVersion")
+
+    cat = _load_catalog(
+        db_path=db_path,
+        tree_json_path=tree_json_path,
+        preferred_tree_version=spec_tree_version,
+    )
 
     build_el = root.find("Build")
     class_name = (build_el.get("className") if build_el is not None else None) or "Unknown"
@@ -459,21 +522,14 @@ def inspect_pob2_xml_or_code(
                 if sname and sid != "0" and sid in parsed_items_by_id:
                     slot_to_item_id.append((sname, sid))
 
-    tree_el = root.find("Tree")
-    spec_el: ET.Element | None = None
-    if tree_el is not None:
-        active_spec = tree_el.get("activeSpec") or "1"
-        specs = tree_el.findall("Spec")
-        idx_spec = max(0, int(active_spec) - 1) if active_spec.isdigit() else 0
-        if specs:
-            spec_el = specs[idx_spec] if idx_spec < len(specs) else specs[0]
-            sockets_el = spec_el.find("Sockets")
-            if sockets_el is not None:
-                for sock in sockets_el.findall("Socket"):
-                    nid = sock.get("nodeId") or ""
-                    sid = sock.get("itemId") or "0"
-                    if nid and sid != "0" and sid in parsed_items_by_id:
-                        slot_to_item_id.append((f"Jewel {nid}", sid))
+    if spec_el is not None:
+        sockets_el = spec_el.find("Sockets")
+        if sockets_el is not None:
+            for sock in sockets_el.findall("Socket"):
+                nid = sock.get("nodeId") or ""
+                sid = sock.get("itemId") or "0"
+                if nid and sid != "0" and sid in parsed_items_by_id:
+                    slot_to_item_id.append((f"Jewel {nid}", sid))
 
     equipped_items: list[NinjaEquippedItemSummary] = []
     unique_items: list[str] = []
@@ -531,7 +587,7 @@ def inspect_pob2_xml_or_code(
         raw_nodes = spec_el.get("nodes") or ""
         if raw_nodes:
             node_tokens.extend(raw_nodes.split(","))
-        for wset_tag in ("WeaponSet1", "WeaponSet2"):
+        for wset_tag in ("WeaponSet1", "WeaponSet2", "WeaponSet3"):
             ws_el = spec_el.find(wset_tag)
             if ws_el is not None and ws_el.get("nodes"):
                 node_tokens.extend((ws_el.get("nodes") or "").split(","))

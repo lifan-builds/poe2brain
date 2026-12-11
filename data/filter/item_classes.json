@@ -122,7 +122,8 @@
     "IncursionArm": "Transcendent Arm",
     "IncursionLeg": "Transcendent Leg",
     "BrequelFruit": "Wombgifts",
-    "PinnacleKeyStackable": "Pinnacle Keys"
+    "PinnacleKeyStackable": "Pinnacle Keys",
+    "Coin": "Coin"
   },
   "extra_valid_basetypes": {
     "Alchemy Shard": {

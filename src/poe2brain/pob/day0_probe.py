@@ -28,6 +28,7 @@ from poe2brain.knowledge.meta import AscendancyDetail, MetaService
 from poe2brain.knowledge.tree import (
     PassiveTree,
     discover_latest_tree_version,
+    resolve_tree_source,
 )
 from poe2brain.models.builds import BuildStats
 from poe2brain.models.common import Poe2Model
@@ -557,6 +558,15 @@ def _safe_ratio(num: float, den: float) -> float:
     return round(num / den, 3) if den > 1e-6 else 1.0
 
 
+def _default_pob2_meta_service() -> MetaService:
+    """Create a MetaService pinned to local PoB2 TreeData so probes match the LuaJIT engine."""
+    try:
+        _, tree_path = resolve_tree_source()
+        return MetaService(tree_path=tree_path)
+    except FileNotFoundError:
+        return MetaService()
+
+
 def probe_ascendancy_day0(
     ascendancy_name: str,
     *,
@@ -570,7 +580,7 @@ def probe_ascendancy_day0(
     slot: str = "_day0_probe",
 ) -> AscendancyTemplateProbe:
     """Run geared L90 per-notable + exact branch-and-bound 8-pt PoB2 probes for one ascendancy."""
-    ms = meta_service or MetaService()
+    ms = meta_service or _default_pob2_meta_service()
     bs = build_service or BuildService()
     if tree is not None:
         active_tree = tree
@@ -903,7 +913,7 @@ def run_day0_probe_suite(
     template_override: TemplateKind | Literal["auto"] = "auto",
 ) -> Day0ProbeSuiteReport:
     """Run geared L90 Day-0 PoB2 probes across all (or selected) ascendancies."""
-    ms = MetaService()
+    ms = _default_pob2_meta_service()
     bs = BuildService()
     active_tree = ms.get_tree()
     ver = active_tree.tree_version

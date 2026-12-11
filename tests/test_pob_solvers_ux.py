@@ -86,12 +86,7 @@ def test_slot_history_store_30_step_cap_undo_redo_and_branch_clear() -> None:
 
 
 def test_steiner_subgraph_shared_travel_savings_and_pruning() -> None:
-    # Build a small undirected graph:
-    #   alloc={1} -- 2 -- 3 -- 4 (target A)
-    #                     \-- 5 (target B)
-    #   plus an alternate longer path 1 -- 10 -- 11 -- 4 and 1 -- 20 -- 21 -- 5.
-    # Naive distances: dist(1,4)=3, dist(1,5)=3 => naive sum = 6.
-    # Optimal Steiner tree: {2, 3, 4, 5} => 4 points (saves 2 shared travel points!).
+    # Undirected graph where targets 4 and 5 share trunk 1 -> 2 -> 3 (4 pts vs 6 naive).
     adj = {
         1: frozenset({2, 10, 20}),
         2: frozenset({1, 3}),

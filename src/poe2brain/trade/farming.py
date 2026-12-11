@@ -100,6 +100,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "while early demand peaks.",
         ),
         recommended_commands=(
+            "poe2 wiki regex --preset waystone_1_0_failable_safe",
             "poe2 wiki regex --domain waystone --min-waystone-drop 120 --min-pack-size 20",
             "poe2 econ scan --min-volume-divine 5",
         ),
@@ -149,6 +150,9 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "to craft high-margin early Rare gear.",
             "Run Olroth's Saga Logbooks for Verisium Remnants, Lineage Gems, and boss "
             "uniques — or bulk-sell Logbooks on Day 1–2.",
+            "PoE2 1.0.0 bugfix: Atlas Passive Tree skills providing increased Chest and "
+            "Strongbox Item Quantity now grant their full stated effect (previously had "
+            "less effect than stated; https://pathofexile2.com/community/post/683).",
         ),
         recommended_commands=(
             "poe2 wiki regex --preset expedition_verisium --min-uses 10",
@@ -299,6 +303,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "Trial of the Sekhemas.",
         ),
         recommended_commands=(
+            "poe2 wiki regex --preset relic_sekhema_1_0_honour",
             "poe2 wiki regex --preset sekhema_starter",
             "poe2 econ bosses --encounter sekhema",
         ),
@@ -487,6 +492,61 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "poe2 craft profit --budget mid",
         ),
         requires_negative_iir=True,
+    ),
+    _FarmingLoopSpec(
+        id="conquerors_stronghold",
+        name="Conquerors Stronghold, Atlas Commanders & Faction Castle Sieges",
+        zh_name="瓦尔克拉斯征服者要塞（异界指挥官托管 + 阵营攻城宝库锁词材料）",
+        category="mapping",
+        stages=("early", "mid", "endgame"),
+        market_categories=("map",),
+        market_tokens=(),
+        entry_tokens=(),
+        min_budget_ex=0.0,
+        min_dps=250_000.0,
+        ideal_dps=1_500_000.0,
+        min_ehp=16_000.0,
+        min_phys_max_hit=4_500.0,
+        min_move_speed=1.15,
+        speed_weight=0.60,
+        variance="medium",
+        atlas_master="Varric (Conquerors Stronghold)",
+        atlas_master_nodes=(
+            "Choose one of 3 Conquerors Factions (unique fortress & troops)",
+            "Delegate Atlas Commanders with troops + Waystones",
+        ),
+        tablet_setup=(
+            "Runs alongside standard Atlas mapping; capture faction castles to unlock "
+            "special maps with rewarding modifiers and increased item rarity"
+        ),
+        waystone_tier_plan=(
+            "Feed surplus Waystones to real-time Atlas Commanders while running your "
+            "strongest T15/castle siege maps directly"
+        ),
+        iir_guidance=(
+            "Faction-captured castles grant increased item rarity and special rewarding "
+            "maps without sacrificing combat survivability"
+        ),
+        creator_archetype=(
+            "Conquerors of Wraeclast league loop (real-time Atlas Commanders + Castle Sieges)"
+        ),
+        execution_steps=(
+            "Establish Varric's endgame stronghold and choose one of the three factions, "
+            "each with its own fortress style and unique troops to recruit.",
+            "Assign troops and surplus Waystones to your real-time Atlas Commanders so "
+            "they clear maps and collect rewards in parallel with your active mapping.",
+            "Conquer castles to uncover treasury rooms containing gold, items, and the "
+            "crafting material that reforges unwanted modifiers into random locked "
+            "Fractured modifiers.",
+            "After completing the endgame storyline, join your faction's global siege "
+            "across 100+ castles for increased item rarity, special rewarding maps, and "
+            "faction-held Atlas launch points (https://pathofexile2.com/community/post/683).",
+        ),
+        recommended_commands=(
+            "poe2 wiki regex --preset waystone_1_0_failable_safe",
+            "poe2 wiki regex --domain waystone --min-waystone-drop 120 --min-pack-size 20",
+            "poe2 econ scan --min-volume-divine 5",
+        ),
     ),
 )
 

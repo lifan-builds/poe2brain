@@ -2072,11 +2072,11 @@ def audit_build_upgrades(
                     svc.bridge.call(
                         "switch_slot", {"slot": prev_active, "createIfMissing": False}
                     )
-            except Exception:
+            except (OSError, RuntimeError, ValueError):
                 pass
             try:
                 svc.bridge.call("delete_slot", {"slot": scratch})
-            except Exception:
+            except (OSError, RuntimeError, ValueError):
                 pass
         if owns_svc:
             svc.close()

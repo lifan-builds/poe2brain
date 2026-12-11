@@ -220,7 +220,9 @@ def zh_name(en: str, category: str) -> str:
         ).fetchone()
         if row:
             return f"{row[0]} {en[len(base) :].strip()}"
-    return ""
+    from poe2brain.buyer.zh_stats import names_1_0
+
+    return names_1_0().get(en, "")
 
 
 @lru_cache(maxsize=4096)

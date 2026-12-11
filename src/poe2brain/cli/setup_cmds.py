@@ -589,6 +589,52 @@ def setup_mcp_cmd(
     )
 
 
+def setup_skill_cmd(
+    host: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--host",
+            "-H",
+            help=(
+                "Target agent host(s): claude, codex, antigravity, opencode, cursor, all. "
+                "Repeatable."
+            ),
+        ),
+    ] = None,
+    global_install: Annotated[
+        bool,
+        typer.Option(
+            "--global/--project",
+            help="Install into user home skill directories (default) or current workspace.",
+        ),
+    ] = True,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Preview skill installations without writing files."),
+    ] = False,
+    json_output: JsonOpt = False,
+) -> None:
+    """Install poe2brain agent skill into Claude, Codex, Antigravity, OpenCode & Cursor."""
+    from poe2brain.setup.skill_installer import setup_skill_hosts
+
+    targets = list(host) if host else ["claude", "codex", "antigravity"]
+
+    def _render(d: dict[str, Any]) -> None:
+        console.print(
+            f"[bold green]Skill setup ready[/bold green] "
+            f"(scope=[cyan]{d['scope']}[/cyan], dry_run={d['dry_run']})"
+        )
+        for hname, info in d["hosts"].items():
+            bak_note = f" (backup={info['backed_up_to']})" if info.get("backed_up_to") else ""
+            console.print(f"  [bold]{hname}[/bold] -> {info['path']} [{info['status']}]{bak_note}")
+
+    _run_cli(
+        json_output,
+        lambda: setup_skill_hosts(targets, global_install=global_install, dry_run=dry_run),
+        _render,
+    )
+
+
 def update_cmd(
     cn: Annotated[
         bool,
@@ -702,3 +748,20 @@ def lang_cmd(
     else:
         action = "Saved language" if changed else "Current language"
         typer.echo(f"{action}: {current} (supported: en, zh-CN, zh-TW)")
+
+
+def perf_cmd(
+    days: Annotated[
+        int,
+        typer.Option("--days", min=1, max=90, help="Lookback window in days (1-90)."),
+    ] = 7,
+    json_output: JsonOpt = False,
+) -> None:
+    """Show local zero-phone-home MCP/CLI latency, error, miss, and alert summary."""
+    from poe2brain.telemetry import collect_perf_summary, format_perf_report
+
+    summary = collect_perf_summary(days=days)
+    if json_output:
+        _emit_json(summary)
+    else:
+        typer.echo(format_perf_report(summary, fmt="markdown"))

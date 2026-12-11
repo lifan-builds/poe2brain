@@ -58,7 +58,7 @@ from poe2brain.knowledge.meta_catalog import (
 from poe2brain.knowledge.tree import (
     PassiveTree,
     extract_granted_skill_fields,
-    load_passive_tree,
+    load_knowledge_passive_tree,
     parse_lua_skill_entries,
     resolve_tree_source,
 )
@@ -334,6 +334,7 @@ class MetaService:
         self,
         *,
         tree_path: Path | str | None = None,
+        db_path: Path | str | None = None,
         http_client: Poe2HttpClient | None = None,
         economy_service: EconomyService | None = None,
         cache_dir: Path | None = None,
@@ -344,6 +345,7 @@ class MetaService:
         now_fn: Callable[[], float] = time.time,
     ) -> None:
         self._tree_path = Path(tree_path).expanduser() if tree_path is not None else None
+        self._db_path = Path(db_path).expanduser() if db_path is not None else None
         self._owns_http = http_client is None
         self.http_client = http_client or Poe2HttpClient()
         self._owns_econ = economy_service is None
@@ -384,6 +386,13 @@ class MetaService:
         self._ensure_tree_loaded()
         return self._passive_tree.tree_version if self._passive_tree is not None else "unknown"
 
+    @property
+    def tree_source(self) -> str:
+        self._ensure_tree_loaded()
+        if self._passive_tree is None:
+            return "unknown"
+        return self._passive_tree.tree_source or f"PoB2 TreeData/{self._passive_tree.tree_version}"
+
     def get_tree(self) -> PassiveTree:
         self._ensure_tree_loaded()
         assert self._passive_tree is not None
@@ -393,7 +402,7 @@ class MetaService:
         if self._loaded_tree:
             return
 
-        tree = load_passive_tree(self._tree_path)
+        tree = load_knowledge_passive_tree(self._tree_path, db_path=self._db_path)
         self._passive_tree = tree
 
         classes_out: dict[str, ClassSummary] = {}
@@ -539,7 +548,7 @@ class MetaService:
 
         # Primary: read pre-parsed `granted_skills` from SQLite gamedata (sub-millisecond).
         try:
-            with GamedataDB(auto_sync=False) as db:
+            with GamedataDB(self._db_path, auto_sync=False) as db:
                 has_tbl = db.query_one(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='granted_skills'"
                 )
@@ -1414,7 +1423,7 @@ class MetaService:
                     for k, v in modes_raw.items()
                     if isinstance(v, Mapping)
                 }
-            except Exception:
+            except (httpx.HTTPError, OSError, ValueError, TypeError):
                 continue
         return None
 

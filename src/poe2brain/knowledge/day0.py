@@ -76,7 +76,7 @@ _TAG_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
         "resource_replacement",
         re.compile(
             r"(?:replace\s+mana|instead\s+of\s+mana|have\s+no\s+spirit|"
-            r"gain\s+life\s+costs|costs?\s+also\s+life|spend\s+life\s+instead|"
+            r"gain\s+(?:a\s+base\s+)?life\s+costs?|costs?\s+also\s+life|spend\s+life\s+instead|"
             r"infernal\s+flame|blood\s+magic|maximum\s+darkness)",
             re.I,
         ),

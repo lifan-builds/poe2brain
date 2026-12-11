@@ -268,7 +268,7 @@ def test_tierlist_tiers_join_guides() -> None:
         "link": "https://maxroll.gg/poe2/build-guides/falling-thunder-martial-artist-build-guide",
         "tier": "A",
         "isNew": True,
-        "tierIndicator": "oneUp",
+        "tierIndicator": {"value": "isUp1", "label": "Is up 1 tier"},
     }
     post = {
         "modifiedIso": "2026-11-03",
@@ -280,10 +280,15 @@ def test_tierlist_tiers_join_guides() -> None:
     }
     ctx = {"state": {"loaderData": {"root": {}, "branch-posts": {"post": post}}}}
     html = f"<script>window.__remixContext = {json.dumps(ctx)};</script>"
+    for tax in (
+        {"game_version": ["conquerors-of-wraeclast-1-0"]},
+        {"gameVersion": ["Conquerors of Wraeclast 1.0"]},
+    ):
+        assert bp._patch_of({"taxonomies": tax})[0] == "1.0"
     tl = bp.parse_maxroll_tierlist(html)
     assert tl["patch"] == "0.5.5" and tl["modified"] == "2026-11-03"
     key = bp._norm_url(item["link"] + "/")
-    assert tl["tiers"][key] == {"tier": "A", "new": True, "move": "oneUp"}
+    assert tl["tiers"][key] == {"tier": "A", "new": True, "move": "isUp1"}
 
 
 def test_compare_builds_reports_tree_and_gem_changes() -> None:

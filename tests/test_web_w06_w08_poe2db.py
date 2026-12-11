@@ -153,25 +153,25 @@ def test_wiki_anoint_forward_and_order_sensitive_reverse() -> None:
     ]
     assert len(m["stats"]) >= 1
 
-    # Order-sensitive reverse #1: Paranoia, Paranoia, Envy -> Bond of the Wolf
+    # Order-sensitive reverse #1: Despair, Paranoia, Despair -> Escape Strategy
     rev1 = _invoke_json(
-        "wiki", "anoint", "--emotions", "Paranoia,Paranoia,Envy", "--offline-prices"
+        "wiki", "anoint", "--emotions", "Despair,Paranoia,Despair", "--offline-prices"
     )
     assert rev1["mode"] == "reverse"
-    assert rev1["matches"][0]["notable_name"] == "Bond of the Wolf"
+    assert rev1["matches"][0]["notable_name"] == "Escape Strategy"
     other_names_1 = {p["notable_name"] for p in rev1["other_permutations"]}
-    assert "Unbreaking" in other_names_1
+    assert {"Hunker Down", "Glorious Anticipation"}.issubset(other_names_1)
 
-    # Order-sensitive reverse #2: Paranoia, Envy, Paranoia -> Unbreaking
+    # Order-sensitive reverse #2: Despair, Despair, Paranoia -> Hunker Down
     rev2 = _invoke_json(
         "wiki",
         "anoint",
         "--emotions",
-        "Distilled Paranoia, Liquid Envy, Paranoia",
+        "Distilled Despair, Liquid Despair, Paranoia",
         "--offline-prices",
     )
     assert rev2["mode"] == "reverse"
-    assert rev2["matches"][0]["notable_name"] == "Unbreaking"
+    assert rev2["matches"][0]["notable_name"] == "Hunker Down"
     assert rev2["matches"][0]["notable_name"] != rev1["matches"][0]["notable_name"]
 
     # Positional 3-emotion reverse auto-detection

@@ -50,6 +50,17 @@ def to_english(line: str) -> str | None:
 
 
 @lru_cache(maxsize=1)
+def names_1_0() -> dict[str, str]:
+    """English -> Taiwan name of things 1.0 added (poe2db.tw us/tw pages), for what the
+    other tables don't have yet."""
+    p = Path(__file__).parent / "data" / "zh_tw_1_0_names.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except OSError:
+        return {}
+
+
+@lru_cache(maxsize=1)
 def _names() -> dict[str, str]:
     """Chinese -> English item names. The trade-site table wins; names read from the
     Taiwan client's own data (base_names_zh_tw.json) fill in what it lacks."""
@@ -60,6 +71,8 @@ def _names() -> dict[str, str]:
             out.update(json.loads(p.read_text(encoding="utf-8")))
         except OSError:
             continue
+    for en, zh in names_1_0().items():
+        out.setdefault(zh, en)
     return out
 
 
@@ -79,6 +92,8 @@ def _names_zh() -> dict[str, str]:
                 out.setdefault(en, zh)
         except OSError:
             continue
+    for en, zh in names_1_0().items():
+        out.setdefault(en, zh)
     return out
 
 

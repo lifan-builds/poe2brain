@@ -7,7 +7,7 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from poe2brain.config import get_gamedata_db_path, get_pob_slot_snapshot_path
 from poe2brain.filters.grammar import (
@@ -15,7 +15,7 @@ from poe2brain.filters.grammar import (
     get_filter_gamedata_index,
     to_filter_class,
 )
-from poe2brain.models.filters import BuildFilterContext
+from poe2brain.models.filters import BuildFilterContext, SoundPackManifest, VisualThemeSpec
 from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml, inspect_pob2_xml_or_code
 from poe2brain.pob.local_sync import build_input_file
 
@@ -155,12 +155,46 @@ def _infer_class_weapon_and_offhand_defaults(hint: str) -> tuple[list[str], list
         k in low for k in ("huntress", "amazon", "spirit walker", "ritualist", "spear", "companion")
     ):
         return (["Spears"], ["Bucklers"])
-    if any(k in low for k in ("duelist", "knight", "master-at-arms", "sword")):
+    if any(
+        k in low
+        for k in (
+            "duelist",
+            "knight",
+            "master-at-arms",
+            "master at arms",
+            "sword",
+            "targe",
+            "cyclone",
+            "eviscerate",
+            "perforate",
+            "arcane parry",
+            "slicing winds",
+            "worldcutter",
+            "决斗者",
+        )
+    ):
         return (
             ["One Hand Swords", "Two Hand Swords"],
             ["Targes", "Tower Shields", "Crest Shields"],
         )
-    if any(k in low for k in ("shadow", "assassin", "infiltrator", "dagger", "trap")):
+    if any(
+        k in low
+        for k in (
+            "shadow",
+            "assassin",
+            "infiltrator",
+            "dagger",
+            "trap",
+            "cobra lash",
+            "blade vortex",
+            "ethereal knives",
+            "viper strike",
+            "whirling blades",
+            "shadow assault",
+            "necrotic",
+            "暗影",
+        )
+    ):
         return (["Daggers", "Traps"], [])
     if any(k in low for k in ("druid", "shaman", "oracle", "talisman")):
         return (["Talismans", "Staves"], [])
@@ -188,9 +222,12 @@ def _infer_class_armour_tags(hint: str) -> list[str]:
         return ["str_dex_armour", "dex_armour", "str_armour"]
     if any(k in low for k in ("warrior", "titan", "warbringer", "smith", "kitava")):
         return ["str_armour", "str_dex_armour"]
-    if any(k in low for k in ("duelist", "knight", "master-at-arms")):
+    if any(
+        k in low
+        for k in ("duelist", "knight", "master-at-arms", "master at arms", "决斗者")
+    ):
         return ["str_dex_armour", "str_armour", "dex_armour"]
-    if any(k in low for k in ("shadow", "assassin", "infiltrator")):
+    if any(k in low for k in ("shadow", "assassin", "infiltrator", "暗影")):
         return ["dex_int_armour", "dex_armour", "int_armour"]
     if any(k in low for k in ("druid", "shaman", "oracle")):
         return ["str_int_armour", "int_armour"]
@@ -220,9 +257,17 @@ def _load_live_base_rows(
     try:
         rows: list[tuple[str, str, int, tuple[str, ...]]] = []
         for name, ic_id, drop_lvl, tags_json in con.execute(
-            "SELECT name, item_class, drop_level, tags_json FROM base_items WHERE is_live_poe2 = 1"
+            """
+            SELECT name, item_class, drop_level, tags_json
+            FROM base_items
+            WHERE is_live_poe2 = 1
+               OR item_class IN (
+                   'One Hand Sword', 'Two Hand Sword', 'Dagger',
+                   'Trap', 'TrapTool', 'Targe', 'Tower Shield', 'Crest Shield'
+               )
+            """
         ):
-            if not name:
+            if not name or str(name).startswith("[DNT]"):
                 continue
             rows.append(
                 (
@@ -235,6 +280,195 @@ def _load_live_base_rows(
         return tuple(rows)
     finally:
         con.close()
+
+
+# Native PoE2 1.0.0 Day-0 launch-weekend archetypes (100% PoB2-independent).
+DAY0_FILTER_ARCHETYPES: dict[str, dict[str, object]] = {
+    "duelist_leveling": {
+        "class_name": "Duelist",
+        "ascendancy_name": "The Master at Arms",
+        "level": 35,
+        "main_skill": "Cyclone / Perforate",
+        "weapon_filter_classes": ["One Hand Swords", "Two Hand Swords"],
+        "offhand_filter_classes": ["Targes"],
+        "preferred_armour_tags": ["str_dex_armour", "str_armour", "dex_armour"],
+        "uncapped_resists": ["fire", "cold", "lightning"],
+        "stage": "leveling",
+    },
+    "duelist_endgame": {
+        "class_name": "Duelist",
+        "ascendancy_name": "The Knight",
+        "level": 85,
+        "main_skill": "Eviscerate / Cyclone",
+        "weapon_filter_classes": ["One Hand Swords", "Two Hand Swords"],
+        "offhand_filter_classes": ["Targes"],
+        "preferred_armour_tags": ["str_dex_armour", "str_armour", "dex_armour"],
+        "uncapped_resists": ["chaos"],
+        "stage": "endgame",
+    },
+    "shadow_leveling": {
+        "class_name": "Shadow",
+        "ascendancy_name": "The Assassin",
+        "level": 35,
+        "main_skill": "Cobra Lash / Poison Trap",
+        "weapon_filter_classes": ["Daggers", "Traps"],
+        "offhand_filter_classes": [],
+        "preferred_armour_tags": ["dex_int_armour", "dex_armour", "int_armour"],
+        "uncapped_resists": ["fire", "cold", "lightning"],
+        "stage": "leveling",
+    },
+    "shadow_endgame": {
+        "class_name": "Shadow",
+        "ascendancy_name": "The Infiltrator",
+        "level": 85,
+        "main_skill": "Cluster Trap / Blade Vortex",
+        "weapon_filter_classes": ["Daggers", "Traps"],
+        "offhand_filter_classes": [],
+        "preferred_armour_tags": ["dex_int_armour", "dex_armour", "int_armour"],
+        "uncapped_resists": ["chaos"],
+        "stage": "endgame",
+    },
+}
+
+_DAY0_ARCHETYPE_ALIASES: dict[str, str] = {
+    "duelist": "duelist_endgame",
+    "duelist_sword": "duelist_endgame",
+    "duelist_sword_targe": "duelist_endgame",
+    "knight": "duelist_endgame",
+    "the knight": "duelist_endgame",
+    "master_at_arms": "duelist_endgame",
+    "master-at-arms": "duelist_endgame",
+    "duelist_campaign": "duelist_leveling",
+    "duelist_acts": "duelist_leveling",
+    "决斗者": "duelist_endgame",
+    "决斗者开荒": "duelist_leveling",
+    "剑盾": "duelist_endgame",
+    "shadow": "shadow_endgame",
+    "shadow_dagger": "shadow_endgame",
+    "shadow_trap": "shadow_endgame",
+    "shadow_dagger_trap": "shadow_endgame",
+    "assassin": "shadow_endgame",
+    "the assassin": "shadow_endgame",
+    "infiltrator": "shadow_endgame",
+    "the infiltrator": "shadow_endgame",
+    "shadow_campaign": "shadow_leveling",
+    "shadow_acts": "shadow_leveling",
+    "暗影": "shadow_endgame",
+    "暗影开荒": "shadow_leveling",
+    "暗影刺客": "shadow_endgame",
+    "匕首陷阱": "shadow_endgame",
+}
+
+
+def list_day0_filter_archetypes() -> list[str]:
+    """Return canonical PoE2 1.0.0 launch-weekend archetype preset names."""
+    return list(DAY0_FILTER_ARCHETYPES)
+
+
+def get_archetype_filter_context(
+    archetype: str,
+    *,
+    stage: Literal["leveling", "endgame"] | None = None,
+) -> BuildFilterContext:
+    """Resolve a PoB2-independent 1.0 launch-weekend Duelist/Shadow `BuildFilterContext`."""
+    raw = archetype.strip()
+    key = raw.lower().replace("-", "_").replace(" ", "_")
+    canon = (
+        key
+        if key in DAY0_FILTER_ARCHETYPES
+        else (
+            _DAY0_ARCHETYPE_ALIASES.get(raw)
+            or _DAY0_ARCHETYPE_ALIASES.get(raw.lower())
+            or _DAY0_ARCHETYPE_ALIASES.get(key)
+        )
+    )
+    if canon is None:
+        valid = ", ".join(sorted(DAY0_FILTER_ARCHETYPES))
+        raise ValueError(f"Unknown 1.0 filter archetype {archetype!r}. Valid: {valid}.")
+    if stage is not None:
+        prefix = "duelist" if canon.startswith("duelist") else "shadow"
+        canon = f"{prefix}_{stage}"
+    spec = DAY0_FILTER_ARCHETYPES[canon]
+    w_classes = list(spec["weapon_filter_classes"])  # type: ignore[arg-type]
+    o_classes = list(spec["offhand_filter_classes"])  # type: ignore[arg-type]
+    a_tags = list(spec["preferred_armour_tags"])  # type: ignore[arg-type]
+    resists = list(spec["uncapped_resists"])  # type: ignore[arg-type]
+    cls_nm = str(spec["class_name"])
+    asc_nm = str(spec["ascendancy_name"])
+    skill = str(spec["main_skill"])
+    return BuildFilterContext(
+        class_name=cls_nm,
+        ascendancy_name=asc_nm,
+        level=int(spec["level"]),  # type: ignore[arg-type]
+        main_skill=skill,
+        weapon_filter_classes=w_classes,
+        offhand_filter_classes=o_classes,
+        preferred_armour_tags=a_tags,
+        uncapped_resists=resists,
+        equipped_bases=[],
+        party_members=[f"{asc_nm} ({skill})"],
+    )
+
+
+def build_day0_leveling_blocks(
+    ctx: BuildFilterContext,
+    index: FilterGamedataIndex,
+    theme: VisualThemeSpec,
+    *,
+    sound_pack: SoundPackManifest | None = None,
+    require_custom_sounds: bool = False,
+) -> list[str]:
+    """Emit Acts 1–6 campaign leveling blocks (`AreaLevel < 68`) for a build archetype."""
+    from poe2brain.filters.sections import _quote_list, _render_show_block
+
+    w_classes = [
+        c
+        for c in _dedup_preserve_order([*ctx.weapon_filter_classes, *ctx.offhand_filter_classes])
+        if c in index.valid_filter_classes
+    ]
+    if not w_classes:
+        return []
+    label = ctx.ascendancy_name or ctx.class_name or "Day-0 Archetype"
+    blocks: list[str] = [
+        _render_show_block(
+            "build_upgrade",
+            "day0_campaign_weapons_rare",
+            [
+                "AreaLevel < 68",
+                "Rarity Rare",
+                f"Class == {_quote_list(w_classes)}",
+            ],
+            theme.tiers["build_upgrade"],
+            sound_pack=sound_pack,
+            require_custom_sounds=require_custom_sounds,
+            section_comment=f"PoE2 1.0.0 Acts 1–6 Campaign Priority ({label})",
+        ),
+        _render_show_block(
+            "build_upgrade",
+            "day0_campaign_weapons_magic_normal",
+            [
+                "AreaLevel < 68",
+                "Rarity Normal Magic",
+                f"Class == {_quote_list(w_classes)}",
+            ],
+            theme.tiers["b"],
+            sound_pack=sound_pack,
+            require_custom_sounds=require_custom_sounds,
+        ),
+        _render_show_block(
+            "build_upgrade",
+            "day0_campaign_boots_ms",
+            [
+                "AreaLevel < 68",
+                "Rarity Magic Rare",
+                'Class == "Boots"',
+            ],
+            theme.tiers["a"],
+            sound_pack=sound_pack,
+            require_custom_sounds=require_custom_sounds,
+        ),
+    ]
+    return blocks
 
 
 def _build_filter_context_from_parts(

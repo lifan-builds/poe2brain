@@ -108,6 +108,100 @@ _WEAPON_FALLBACK_SLUGS: frozenset[str] = frozenset(
 )
 
 
+_LIVE_1_0_BASE_CLASSES: frozenset[str] = frozenset(
+    {
+        "One Hand Sword",
+        "Two Hand Sword",
+        "Dagger",
+        "Trap",
+        "TrapTool",
+        "Targe",
+        "Tower Shield",
+        "Crest Shield",
+    }
+)
+
+_CLASS_ALIAS_TO_EXACT_SLUG: dict[str, str] = {
+    "tower shield": "Shields_str",
+    "tower shields": "Shields_str",
+    "crest shield": "Shields_str_int",
+    "crest shields": "Shields_str_int",
+    "targe": "Shields_str_dex",
+    "targes": "Shields_str_dex",
+    "round shield": "Shields_str_dex",
+    "round shields": "Shields_str_dex",
+    "buckler": "Bucklers",
+    "bucklers": "Bucklers",
+    "focus": "Foci",
+    "foci": "Foci",
+    "belt": "Belts",
+    "belts": "Belts",
+    "ring": "Rings",
+    "rings": "Rings",
+    "amulet": "Amulets",
+    "amulets": "Amulets",
+    "wand": "Wands",
+    "wands": "Wands",
+    "sceptre": "Sceptres",
+    "sceptres": "Sceptres",
+    "staff": "Staves",
+    "staves": "Staves",
+    "quarterstaff": "Quarterstaves",
+    "quarterstaves": "Quarterstaves",
+    "warstaff": "Quarterstaves",
+    "warstaves": "Quarterstaves",
+    "bow": "Bows",
+    "bows": "Bows",
+    "crossbow": "Crossbows",
+    "crossbows": "Crossbows",
+    "quiver": "Quivers",
+    "quivers": "Quivers",
+    "one hand mace": "One_Hand_Maces",
+    "one hand maces": "One_Hand_Maces",
+    "two hand mace": "Two_Hand_Maces",
+    "two hand maces": "Two_Hand_Maces",
+    "one hand sword": "One_Hand_Swords",
+    "one hand swords": "One_Hand_Swords",
+    "two hand sword": "Two_Hand_Swords",
+    "two hand swords": "Two_Hand_Swords",
+    "one hand axe": "One_Hand_Axes",
+    "one hand axes": "One_Hand_Axes",
+    "two hand axe": "Two_Hand_Axes",
+    "two hand axes": "Two_Hand_Axes",
+    "spear": "Spears",
+    "spears": "Spears",
+    "flail": "Flails",
+    "flails": "Flails",
+    "dagger": "Daggers",
+    "daggers": "Daggers",
+    "claw": "Claws",
+    "claws": "Claws",
+    "talisman": "Talismans",
+    "talismans": "Talismans",
+    "trap": "Traps",
+    "traps": "Traps",
+    "traptool": "Traps",
+}
+
+_MARTIAL_WEAPON_SLUGS: frozenset[str] = frozenset(
+    {
+        "Claws",
+        "Daggers",
+        "One_Hand_Swords",
+        "One_Hand_Axes",
+        "One_Hand_Maces",
+        "Spears",
+        "Flails",
+        "Bows",
+        "Two_Hand_Swords",
+        "Two_Hand_Axes",
+        "Two_Hand_Maces",
+        "Quarterstaves",
+        "Crossbows",
+        "Talismans",
+    }
+)
+
 _BASE_NAME_RENAMES_1_0: dict[str, str] = {
     "bladed spear": "Sword Spear",
     "sword spear": "Bladed Spear",
@@ -160,11 +254,210 @@ def collect_1_0_crafting_pool_warnings(
         )
 
     if slug in ("Ruby", "Emerald", "Sapphire", "Diamond") or slug.startswith("Time-Lost_"):
-        if any("critical hit chance" in txt for txt in texts):
+        if any("critical hit chance" in txt and "against you" not in txt for txt in texts):
             out.append(
                 "PoE2 1.0.0 mod-pool change: Critical Hit Chance was removed from Jewels "
                 f"(generic Critical Damage Bonus remains; {OFFICIAL_1_0_PATCH_NOTES_URL})."
             )
+
+        if any(
+            sp.mod_type
+            in (
+                "AttackCriticalStrikeMultiplier",
+                "SpellCritMultiplierForJewel",
+                "SpearCriticalDamage",
+            )
+            or sp.family_id in ("FormCritMultiplier", "SpearCriticalDamage")
+            or any(
+                e.mod_type
+                in (
+                    "AttackCriticalStrikeMultiplier",
+                    "SpellCritMultiplierForJewel",
+                    "SpearCriticalDamage",
+                )
+                for e in sp.matching_entries
+            )
+            or "critical spell damage bonus" in txt
+            or (
+                "critical damage bonus" in txt
+                and any(
+                    tok in txt
+                    for tok in (
+                        "for attack",
+                        "for spell",
+                        "with spear",
+                        "with bow",
+                        "with crossbow",
+                        "with mace",
+                        "with quarterst",
+                        "with sword",
+                        "with dagger",
+                        "with axe",
+                        "with claw",
+                        "with flail",
+                        "with staff",
+                        "with wand",
+                    )
+                )
+            )
+            for sp, txt in zip(specs, texts, strict=False)
+        ):
+            out.append(
+                "PoE2 1.0.0 mod-pool change: Weapon- and skill-type-specific Critical Damage "
+                "Bonus modifiers are no longer obtainable on Jewels (generic Critical Damage "
+                f"Bonus remains across all Jewel types; {OFFICIAL_1_0_PATCH_NOTES_URL})."
+            )
+
+        purged_jewel_status: list[str] = []
+        if any(
+            sp.mod_type in ("BaseChanceToBleed", "HybridAbyssModJewelBleedChanceAndMagnitude")
+            or sp.family_id == "BleedChanceIncrease"
+            or "chance to inflict bleeding" in txt
+            or "chance to bleed" in txt
+            or any(
+                e.mod_type in ("BaseChanceToBleed", "HybridAbyssModJewelBleedChanceAndMagnitude")
+                for e in sp.matching_entries
+            )
+            for sp, txt in zip(specs, texts, strict=False)
+        ):
+            purged_jewel_status.append("Bleeding on Hit")
+        if any(
+            sp.mod_type in ("BaseChanceToPoison", "HybridAbyssModJewelPoisonChanceAndMagnitude")
+            or sp.family_id == "PoisonChanceIncrease"
+            or "chance to poison" in txt
+            or any(
+                e.mod_type in ("BaseChanceToPoison", "HybridAbyssModJewelPoisonChanceAndMagnitude")
+                for e in sp.matching_entries
+            )
+            for sp, txt in zip(specs, texts, strict=False)
+        ):
+            purged_jewel_status.append("Poison on Hit")
+        if any(
+            sp.mod_type == "AttacksBlindOnHitChance"
+            or sp.family_id == "BlindOnHit"
+            or ("blind" in txt and "on hit" in txt)
+            or any(e.mod_type == "AttacksBlindOnHitChance" for e in sp.matching_entries)
+            for sp, txt in zip(specs, texts, strict=False)
+        ):
+            purged_jewel_status.append("Blind on Hit")
+        if any(
+            sp.mod_type == "DazeBuildup"
+            or sp.family_id == "DazeBuildup"
+            or ("daze" in txt and "on hit" in txt)
+            or any(e.mod_type == "DazeBuildup" for e in sp.matching_entries)
+            for sp, txt in zip(specs, texts, strict=False)
+        ):
+            purged_jewel_status.append("Daze on Hit")
+        if any(
+            sp.mod_type == "IncisionChance"
+            or sp.family_id == "IncisionChance"
+            or "incision" in txt
+            or any(e.mod_type == "IncisionChance" for e in sp.matching_entries)
+            for sp, txt in zip(specs, texts, strict=False)
+        ):
+            purged_jewel_status.append("Incision on Hit")
+        if purged_jewel_status:
+            out.append(
+                "PoE2 1.0.0 mod-pool change: Purged Jewel on-hit/chance modifiers "
+                f"({', '.join(purged_jewel_status)}) — Chance to inflict Bleeding, Poison, "
+                "Blind, Daze, and Incision on Hit can no longer roll on Jewels "
+                f"({OFFICIAL_1_0_PATCH_NOTES_URL})."
+            )
+
+        if any(
+            sp.mod_type
+            in (
+                "BowAttackSpeedForJewel",
+                "StaffAttackSpeedForJewel",
+                "CrossbowSpeed",
+                "SpearAttackSpeed",
+            )
+            or sp.family_id in ("CrossbowSpeed", "SpearAttackSpeed")
+            or (sp.family_id == "SpecificWeaponSpeed" and "attack speed" in txt)
+            or "attack speed with " in txt
+            or any(
+                e.mod_type
+                in (
+                    "BowAttackSpeedForJewel",
+                    "StaffAttackSpeedForJewel",
+                    "CrossbowSpeed",
+                    "SpearAttackSpeed",
+                )
+                for e in sp.matching_entries
+            )
+            for sp, txt in zip(specs, texts, strict=False)
+        ):
+            out.append(
+                "PoE2 1.0.0 mod-pool change: Weapon-specific Attack Speed modifiers can no "
+                "longer roll on Jewels — only generic increased Attack Speed applying to all "
+                f"weapon types remains ({OFFICIAL_1_0_PATCH_NOTES_URL})."
+            )
+
+    if slug == "Wands" and any(
+        "bleeding" in txt
+        or sp.mod_type == "BleedDotMultiplier"
+        or sp.family_id == "BleedingDamage"
+        or any(
+            e.mod_id == "AbyssModWandUlamanPrefixBleedMagnitude"
+            or (e.source_pool == "desecrated" and "bleed" in e.stat_text.lower())
+            for e in sp.matching_entries
+        )
+        for sp, txt in zip(specs, texts, strict=False)
+    ):
+        out.append(
+            "PoE2 1.0.0 mod-pool change: The Desecrated Wand Prefix '27–38% increased Magnitude "
+            "of Bleeding you inflict' was replaced with '74–89% increased Damage Over Time' "
+            f"({OFFICIAL_1_0_PATCH_NOTES_URL})."
+        )
+
+    if slug == "Belts" and any(
+        "swift alloy" in txt
+        or ("flask" in txt and "charges per second" in txt)
+        or sp.mod_type == "AllFlaskChargeGeneration"
+        or sp.family_id == "FlaskChargeGeneration"
+        or any(
+            e.currency_name == "Swift Alloy"
+            or e.mod_id == "AlloyFlaskChargesPerSecond1"
+            or e.mod_type == "AllFlaskChargeGeneration"
+            for e in sp.matching_entries
+        )
+        for sp, txt in zip(specs, texts, strict=False)
+    ):
+        out.append(
+            "PoE2 1.0.0 mod-pool change: Swift Alloy no longer grants 'Flasks gain 0.75–1 "
+            "charges per Second' on Belts (Belts instead gained a normal Prefix ladder up to "
+            f"+0.56–0.62 Flask Charges per second; {OFFICIAL_1_0_PATCH_NOTES_URL})."
+        )
+
+    if slug in _MARTIAL_WEAPON_SLUGS and any(
+        "to critical hit chance" in txt
+        or any(e.mod_type == "LocalBaseCriticalStrikeChance" for e in sp.matching_entries)
+        for sp, txt in zip(specs, texts, strict=False)
+    ):
+        out.append(
+            "PoE2 1.0.0 mod-pool change: Martial weapon Critical Hit Chance modifiers changed "
+            "from flat +#% to Critical Hit Chance to local #% increased Critical Hit Chance "
+            f"({OFFICIAL_1_0_PATCH_NOTES_URL})."
+        )
+
+    if slug in _MARTIAL_WEAPON_SLUGS and any(
+        "celestial alloy" in txt
+        or "attack speed" in txt
+        or sp.mod_type == "AccuracyAttackSpeedHybrid"
+        or sp.family_id == "IncreasedAccuracy"
+        or any(
+            e.currency_name == "Celestial Alloy"
+            or e.mod_id == "AlloyAccuracyAttackSpeedHybrid1"
+            or e.mod_type == "AccuracyAttackSpeedHybrid"
+            for e in sp.matching_entries
+        )
+        for sp, txt in zip(specs, texts, strict=False)
+    ):
+        out.append(
+            "PoE2 1.0.0 mod-pool change: Celestial Alloy on Martial Weapons now grants "
+            "5–8% increased Critical Hit Chance (previously 5–8% increased Attack Speed; "
+            f"{OFFICIAL_1_0_PATCH_NOTES_URL})."
+        )
     return out
 
 
@@ -518,8 +811,10 @@ class PoolCatalog:
         if not entry.is_active_drop_in_patch and not allow_legacy:
             raise RemovedLeverError(
                 f"{entry.name!r} is NOT active in live PoE2: Omen of Homogenising "
-                "Exaltation/Coronation were removed from drop pools in Patch 0.4, and "
-                "Recombinators were phased out in Patch 0.5."
+                "Exaltation/Coronation were removed from drop pools in Patch 0.4, "
+                "Recombinators were phased out in Patch 0.5, and Ritual Chaotic Omens "
+                "(Rarity/Quantity/Monsters/Effectiveness) were removed in Patch 1.0.0 "
+                f"({OFFICIAL_1_0_PATCH_NOTES_URL})."
             )
         return entry
 
@@ -673,21 +968,24 @@ class PoolCatalog:
                 (_BASE_NAME_RENAMES_1_0[cache_key],),
             ).fetchone()
 
-        # 2. Match by poe2db_slug directly (prefer neutral base with fewest 'no_*' tags)
+        # 2. Match by class alias or poe2db_slug directly (prefer neutral base)
         if row is None:
+            slug_probe_direct = _CLASS_ALIAS_TO_EXACT_SLUG.get(
+                cache_key, clean.replace(" ", "_")
+            )
             slug_candidates = self._conn.execute(
                 """
                 SELECT * FROM base_items
                 WHERE lower(poe2db_slug) = lower(?)
                 ORDER BY is_live_poe2 DESC, drop_level DESC
                 """,
-                (clean.replace(" ", "_"),),
+                (slug_probe_direct,),
             ).fetchall()
             if slug_candidates:
                 slug_candidates.sort(
                     key=lambda r: (
                         sum(1 for t in json.loads(r["tags_json"]) if t.startswith("no_")),
-                        -int(r["is_live_poe2"]),
+                        -int(bool(r["is_live_poe2"]) or r["item_class"] in _LIVE_1_0_BASE_CLASSES),
                         -int(r["drop_level"]),
                     )
                 )
@@ -753,7 +1051,7 @@ class PoolCatalog:
             max_suffixes=int(row["max_suffixes"]),
             tags=tuple(json.loads(row["tags_json"])),
             implicits=tuple(json.loads(row["implicits_json"])),
-            is_live_poe2=bool(row["is_live_poe2"]),
+            is_live_poe2=bool(row["is_live_poe2"]) or row["item_class"] in _LIVE_1_0_BASE_CLASSES,
         )
         self._bases_cache[cache_key] = entry
         return entry

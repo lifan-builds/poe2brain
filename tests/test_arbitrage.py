@@ -1436,3 +1436,38 @@ def test_arbitrage_scanner_api_parity() -> None:
         assert len(emotion_slugs) == 10
         with pytest.raises(ValueError, match="starting_exalted must be > 0"):
             scanner.build_compounding_ladder(0.0, 10_000, 10.0)
+
+
+def test_scan_cross_denomination_spreads_respects_configured_ninja_exchange_types() -> None:
+    """scan_cross_denomination_spreads must only query economy.ninja_exchange_types."""
+    from poe2brain.trade.arbitrage_recipes import scan_cross_denomination_spreads
+
+    seen_types: list[str] = []
+
+    class _ConfiguredEconomy:
+        ninja_exchange_types = ("Currency", "SoulCores")
+
+        def get_exchange_overview(
+            self, exchange_type: str, *, league: str, force_refresh: bool = False
+        ) -> dict[str, Any]:
+            seen_types.append(exchange_type)
+            if exchange_type not in self.ninja_exchange_types:
+                raise KeyError(exchange_type)
+            return {"lines": []}
+
+    snap = _LeagueSnapshot(
+        fetched_at=0.0,
+        rates=ReferenceRates(divine_exalted=450.0, chaos_exalted=36.0, chaos_per_divine=12.5),
+        entries_by_id={},
+        alias_to_id={},
+    )
+    opps, traps = scan_cross_denomination_spreads(
+        _ConfiguredEconomy(),  # type: ignore[arg-type]
+        league="Standard",
+        min_spread_pct=5.0,
+        min_volume_divine=1.0,
+        snap=snap,
+    )
+    assert opps == []
+    assert traps == []
+    assert seen_types == ["Currency", "SoulCores"]

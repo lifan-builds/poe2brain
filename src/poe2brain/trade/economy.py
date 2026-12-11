@@ -6,6 +6,7 @@ import difflib
 import os
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -1043,6 +1044,25 @@ class EconomyService:
             prefer_cn=prefer_cn,
             load_snapshot_fn=load_snapshot_from_dict,
         )
+
+    def get_snapshot_freshness(
+        self,
+        league: str = DEFAULT_LEAGUE,
+        *,
+        force_refresh: bool = False,
+    ) -> dict[str, Any]:
+        """Return real snapshot fetch timestamp (ISO-8601 UTC) and age in seconds."""
+        snap = self._ensure_snapshot(league, force_refresh=force_refresh)
+        now = self._now_fn()
+        age_sec = max(0, int(round(now - snap.fetched_at)))
+        return {
+            "fetched_at": datetime.fromtimestamp(snap.fetched_at, UTC).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "data_age_seconds": age_sec,
+            "ttl_seconds": int(self.ttl_seconds),
+            "stale": (now - snap.fetched_at) > self.ttl_seconds,
+        }
 
     def _ensure_snapshot(self, league: str, *, force_refresh: bool = False) -> _LeagueSnapshot:
         league = normalize_league_name(league)

@@ -142,13 +142,15 @@ def _try_decode_pob_source_to_xml_fast(raw_source: str) -> str | None:
         if trimmed.startswith("{"):
             return None
     if trimmed.lower().startswith(("http://", "https://")):
+        import httpx
+
         from poe2brain.ninja.service import NinjaBuildsService
 
         ninja_svc = NinjaBuildsService(meta_service=common.get_meta_service())
         try:
             imp = ninja_svc.fetch_character(trimmed, load_into_pob=False)
             return decode_pob2_code_to_xml(imp.pob_code)
-        except Exception:
+        except (OSError, RuntimeError, ValueError, httpx.HTTPError):
             return None
         finally:
             ninja_svc.close()

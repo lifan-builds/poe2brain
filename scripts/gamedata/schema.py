@@ -259,6 +259,65 @@ CREATE TABLE quest_rewards (
     quest_points INTEGER NOT NULL
 );
 
+CREATE TABLE passive_tree_classes (
+    class_index INTEGER PRIMARY KEY,
+    class_id INTEGER NOT NULL,
+    name TEXT NOT NULL UNIQUE,
+    base_str INTEGER NOT NULL DEFAULT 7,
+    base_dex INTEGER NOT NULL DEFAULT 7,
+    base_int INTEGER NOT NULL DEFAULT 7,
+    start_node_id INTEGER,
+    ascendancies_json TEXT NOT NULL DEFAULT '[]',
+    tree_version TEXT NOT NULL,
+    tree_source TEXT NOT NULL
+);
+
+CREATE TABLE passive_nodes (
+    node_id TEXT PRIMARY KEY,
+    string_id TEXT,
+    name TEXT NOT NULL,
+    node_type TEXT NOT NULL,
+    is_keystone INTEGER NOT NULL DEFAULT 0,
+    is_notable INTEGER NOT NULL DEFAULT 0,
+    is_ascendancy INTEGER NOT NULL DEFAULT 0,
+    is_jewel_socket INTEGER NOT NULL DEFAULT 0,
+    is_class_start INTEGER NOT NULL DEFAULT 0,
+    class_name TEXT,
+    ascendancy_name TEXT,
+    group_id INTEGER,
+    stats_json TEXT NOT NULL DEFAULT '[]',
+    flavour_text TEXT,
+    reminder_text_json TEXT NOT NULL DEFAULT '[]',
+    recipe_json TEXT NOT NULL DEFAULT '[]',
+    connections_json TEXT NOT NULL DEFAULT '[]',
+    icon TEXT,
+    tree_version TEXT NOT NULL,
+    tree_source TEXT NOT NULL,
+    is_free_allocate INTEGER NOT NULL DEFAULT 0,
+    is_multiple_choice INTEGER NOT NULL DEFAULT 0,
+    options_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX idx_passive_nodes_name ON passive_nodes(lower(name));
+CREATE INDEX idx_passive_nodes_type ON passive_nodes(node_type);
+CREATE INDEX idx_passive_nodes_ascendancy ON passive_nodes(lower(ascendancy_name));
+CREATE INDEX idx_passive_nodes_class ON passive_nodes(lower(class_name));
+
+CREATE TABLE patch_1_0_deltas (
+    id TEXT PRIMARY KEY,
+    entity_type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    aliases_json TEXT NOT NULL DEFAULT '[]',
+    change_type TEXT NOT NULL,
+    renamed_from TEXT,
+    summary TEXT NOT NULL,
+    details_json TEXT NOT NULL DEFAULT '[]',
+    pob2_0_5_status TEXT NOT NULL,
+    source_section TEXT NOT NULL,
+    source_url TEXT NOT NULL
+);
+CREATE INDEX idx_patch_1_0_deltas_type ON patch_1_0_deltas(entity_type);
+CREATE INDEX idx_patch_1_0_deltas_name ON patch_1_0_deltas(lower(name));
+
 CREATE VIRTUAL TABLE knowledge_fts USING fts5(
     doc_type,
     doc_id,

@@ -1,0 +1,5597 @@
+{
+  "patch": "1.0.0",
+  "league": "Conquerors of Wraeclast",
+  "preliminary": true,
+  "generated_at": "2026-12-11T03:24:02.889015+00:00",
+  "source_urls": {
+    "gems_us": "https://poe2db.tw/us/Conquerors_of_Wraeclast_gems",
+    "gems_cn": "https://poe2db.tw/cn/Conquerors_of_Wraeclast_gems",
+    "uniques_us": "https://poe2db.tw/us/Conquerors_of_Wraeclast_uniques",
+    "uniques_cn": "https://poe2db.tw/cn/Conquerors_of_Wraeclast_uniques",
+    "items_us": "https://poe2db.tw/us/Conquerors_of_Wraeclast_items",
+    "items_cn": "https://poe2db.tw/cn/Conquerors_of_Wraeclast_items"
+  },
+  "notes": "Structured PoE2 1.0.0 Conquerors of Wraeclast reveal snapshots from poe2db.tw. Supplemented into SQLite only when missing from upstream PoB2/RePoE2/EE2 gamedata.",
+  "gems": [
+    {
+      "name": "Abundant Remnants I",
+      "slug": "Abundant_Remnants_I",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "remnant"
+      ],
+      "category": "Abundant Remnants",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 5,
+      "color": "b",
+      "req_weights": {
+        "str": 0,
+        "dex": 0,
+        "int": 100
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Skills which create Remnants, causing those Skills to create additional Remnants.",
+      "stat_lines": [
+        "Support Category: Abundant Remnants",
+        "25% chance for Supported Skills to create an additional Remnant"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Amplification",
+      "slug": "Amplification",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "lightning"
+      ],
+      "category": "Amplification",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": 120,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports any skill that Hits enemies, making its Shocks more effective.",
+      "stat_lines": [
+        "Support Category: Amplification",
+        "Cost Multiplier: 120%",
+        "30% increased Magnitude of Shocks inflicted with Supported Skills"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Ancestral Advantage",
+      "slug": "Ancestral_Advantage",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "attack",
+        "melee"
+      ],
+      "category": "Ancestral Advantage",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 5,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 100,
+        "dex": 0,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Skills which can Consume Parried, causing your next Strike or Slam after doing so to be Ancestrally Boosted.",
+      "stat_lines": [
+        "Support Category: Ancestral Advantage",
+        "Consuming Parried with a Supported Skill causes your next Strike or Slam to be Ancestrally Boosted, no more than once every 2 seconds"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Ancestral Crescendo",
+      "slug": "Ancestral_Crescendo",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "attack",
+        "melee",
+        "strike"
+      ],
+      "category": "Crescendo",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 5,
+      "color": "b",
+      "req_weights": {
+        "str": 0,
+        "dex": 0,
+        "int": 100
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": 120,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Strikes that perform a Final Strike at the end of a combination of attacks, causing the Final Strike to be Ancestrally Boosted.",
+      "stat_lines": [
+        "Support Category: Crescendo",
+        "Cost Multiplier: 120%",
+        "Final Strike of Supported Skill is Ancestrally Boosted"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Arcane Parry",
+      "slug": "Arcane_Parry",
+      "gem_kind": "spirit",
+      "skill_type_label": "Buff",
+      "tags": [
+        "buff",
+        "attack",
+        "persistent",
+        "aoe",
+        "melee",
+        "trigger",
+        "physical",
+        "duration",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 4,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "30 Spirit",
+      "mana_cost": null,
+      "spirit_cost": 30,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "While active, imbues your Parry with Arcane Force over time. When fully imbued, your next successful Parry will Trigger an Arcane Wave, applying the Parried Debuff to all enemies Hit and enhancing your weapons with Mana Leech for a short duration.",
+      "stat_lines": [],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Assassin's Mark",
+      "slug": "Assassins_Mark",
+      "gem_kind": "active",
+      "skill_type_label": "Mark",
+      "tags": [
+        "mark",
+        "duration",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 18,
+      "required_level": 78,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": "59 Mana",
+      "mana_cost": 59,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 1.0,
+      "cast_time": 0.5,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Mark a target, making them more susceptible to being Immobilised. Immobilising the target Activates the Mark, inflicting potent Critical Weakness and Consuming the Mark.",
+      "stat_lines": [
+        "Limit 1 Marked target",
+        "Hits against Marked target cause 34% increased Immobilisation buildup",
+        "Marked target is Frozen, Electrocuted, Stunned or Pinned when Hit while Primed for the corresponding Debuff",
+        "Inflict 10 Critical Weakness with 42% increased Magnitude on the target when Activated",
+        "Mark duration is 4 seconds"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Blade Conduit",
+      "slug": "Blade_Conduit",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "lightning",
+        "duration",
+        "nova",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 9,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 51,
+      "req_dex": 51,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "54 Mana",
+      "mana_cost": 54,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 6.0,
+      "cast_time": null,
+      "attack_speed_pct": 65,
+      "attack_damage_pct": 288,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Sword, Two Hand Sword"
+      ],
+      "description": "Use your Sword as a conduit for Lightning, calling down a surging Nova around you, leaving behind Shocked Ground.",
+      "stat_lines": [
+        "Requires: One Hand Sword, Two Hand Sword",
+        "Converts 100% of Physical damage to Lightning damage",
+        "Explosion and Shocked Ground radius are 3 metres",
+        "Shocked Ground duration is 4 seconds"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Blade of Night",
+      "slug": "Blade_of_Night",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "trigger",
+        "duration",
+        "remnant",
+        "dagger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 3,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "23 Mana",
+      "mana_cost": 23,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 80,
+      "attack_damage_pct": 144,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger"
+      ],
+      "description": "Cleave with your dagger, Trigger Engulf in Darkness on enemies Hit. When Ambushing, dash to your target and Hit all enemies within a wide swathe.",
+      "stat_lines": [
+        "Requires: Dagger"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Blade Plunge",
+      "slug": "Blade_Plunge",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "trigger",
+        "sustained",
+        "physical",
+        "duration",
+        "channelling",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 5,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 51,
+      "req_dex": 51,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "27.9 Mana per second",
+      "mana_cost": 28,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 150,
+      "attack_damage_pct": 155,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Single Two Hand Sword"
+      ],
+      "description": "Plunge your blade into the ground, damaging nearby targets and sending out multiple fissures that Trigger Buried Blade when they end. All Buried Blades explode after you finish Channelling. Channelling for an additional attack time primes the Buried Blades, causing their explosions to deal more damage in a larger area. Using this Skill from Blood Stance or Sand Stance creates Blood Pools or sand disks around the Buried Blades, damaging nearby enemies for as long as you hold the Skill.",
+      "stat_lines": [
+        "Requires: Single Two Hand Sword"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Blade Vortex",
+      "slug": "Blade_Vortex",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "sustained",
+        "physical",
+        "duration",
+        "channelling",
+        "dagger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 11,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "15.3 Mana per second",
+      "mana_cost": 15,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 160,
+      "attack_damage_pct": 25,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger"
+      ],
+      "description": "Channel to periodically Extract Impales from targets in a large radius around you, creating blades that are pulled into orbit around you. These blades disintegrate after Hitting enemies a fixed number of times, but continue orbiting if you stop Channelling. Your weapon also orbits you as a blade while Channelling, but returns to your hand when you stop.",
+      "stat_lines": [
+        "Requires: Dagger"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Blood Rage",
+      "slug": "Blood_Rage",
+      "gem_kind": "active",
+      "skill_type_label": "Buff",
+      "tags": [
+        "buff",
+        "conditional",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 9,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 51,
+      "req_dex": 51,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "19 Life",
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 8.7,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Overcome the fury of battle to consume all your current Rage to gain Frenzy Charges.",
+      "stat_lines": [
+        "Consumes all Rage on use",
+        "5% Surpassing Chance to gain a Frenzy Charge per Rage Consumed"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Blood Reservoir",
+      "slug": "Blood_Reservoir",
+      "gem_kind": "spirit",
+      "skill_type_label": "Buff",
+      "tags": [
+        "buff",
+        "persistent",
+        "aoe",
+        "physical",
+        "duration",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "While active, stores a percentage of Life you Leech as a reservoir of blood. Using this Skill violently expels the stored blood, damaging enemies around you for a short duration.",
+      "stat_lines": [
+        "Stores 300% of Life Leeched as damage, up to 15257",
+        "Deals Physical Damage per second equal to the stored Leech",
+        "Blood expulsion radius is 3 metres",
+        "Blood expulsion duration is 4 seconds",
+        "Stored Life Leech grants up to 100% more Duration"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Bloodied Blade",
+      "slug": "Bloodied_Blade",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "physical",
+        "channelling",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 1,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 86,
+      "req_dex": 86,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "62 Mana",
+      "mana_cost": 62,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 187,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Sword, Two Hand Sword"
+      ],
+      "description": "Whirl forward and perform two slashing Strikes. Hitting a Parried target causes an explosion of gore that inflicts Bleeding, and consuming a Frenzy Charge to use this Skill causes the explosion from every target Hit. Holding down the Skill places you in Ready Stance, or Blood Stance if it inflicted Bleeding.",
+      "stat_lines": [
+        "Requires: One Hand Sword, Two Hand Sword",
+        "Added Attack Time: +0.50s"
+      ],
+      "zh_tw": "浴血之刃",
+      "zh_cn": "浴血之刃"
+    },
+    {
+      "name": "Bloodstalker",
+      "slug": "Bloodstalker",
+      "gem_kind": "active",
+      "skill_type_label": "Spell",
+      "tags": [
+        "spell",
+        "attack",
+        "trigger",
+        "projectile",
+        "aoe",
+        "duration",
+        "unarmed",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 18,
+      "required_level": 78,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": "80 Mana",
+      "mana_cost": 80,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 9.0,
+      "cast_time": 0.6,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Any Martial Weapon, Unarmed"
+      ],
+      "description": "Single out your prey and close in for the kill, entering Stealth and creating a Shade. A random nearby enemy is chosen as your Prey, and all other nearby enemies are Deathtouched, reducing their detection range. Killing your Prey heals you and Triggers a bloodsoaked dagger that Chains between Deathtouched enemies. This Skill can be used while using other Skills to interrupt them.",
+      "stat_lines": [
+        "Requires: Any Martial Weapon, Unarmed",
+        "Shades have 1433 maximum Life",
+        "Deathtouch radius is 10 metres",
+        "10% increased Movement Speed while in Stealth",
+        "Your Prey is singled out for 8 second duration",
+        "Recover 15% of maximum Life when your Prey is slain",
+        "Killing an enemy resets this Skill's Cooldown if it has no uses available and you are not in Stealth"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Cadigan's Masterwork",
+      "slug": "Cadigans_Masterwork",
+      "gem_kind": "spirit",
+      "skill_type_label": "Buff",
+      "tags": [
+        "buff",
+        "persistent",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 18,
+      "required_level": 78,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "You are accompanied by a Masterwork Verisium Sentry that grants you random Runic Modifiers. The Modifiers granted change randomly between areas.",
+      "stat_lines": [
+        "52% chance to grant one Runic Modifier",
+        "35% chance to grant two Runic Modifiers",
+        "13% chance to grant three Runic Modifiers"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Charged Slash",
+      "slug": "Charged_Slash",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "projectile",
+        "lightning",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 1,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 51,
+      "req_dex": 51,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "18 Mana",
+      "mana_cost": 18,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 144,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Sword, Two Hand Sword"
+      ],
+      "description": "Slash in front of you, dealing Shocking Hits. If used from Ready Stance, instead perform a spinning slash that creates Chaining Projectiles of electricity. Charges Buried Blades on Hit.",
+      "stat_lines": [
+        "Requires: One Hand Sword, Two Hand Sword"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Cloak of Darkness",
+      "slug": "Cloak_of_Darkness",
+      "gem_kind": "spirit",
+      "skill_type_label": "Buff",
+      "tags": [
+        "buff",
+        "persistent",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 14,
+      "snapshot_level": 14,
+      "required_level": 58,
+      "req_str": 0,
+      "req_dex": 57,
+      "req_int": 57,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "60 Spirit",
+      "mana_cost": null,
+      "spirit_cost": 60,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Coalesce the shadows around you to protect you from harm While active, any Darkness that you consume will be converted into Guard.",
+      "stat_lines": [
+        "Gain 10 Guard per Darkness consumed",
+        "Guard duration is 4 seconds"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Cluster Trap",
+      "slug": "Cluster_Trap",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "trap",
+        "projectile",
+        "trigger",
+        "physical",
+        "hazard",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 13,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "60 Mana",
+      "mana_cost": 60,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 8.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Trap"
+      ],
+      "description": "Throw a Trap that fires a mass of small bomb Projectiles when Triggered. The bombs explode after a delay, or when Detonated. Both the Trap and the bombs Impale enemies with shrapnel when they explode.",
+      "stat_lines": [
+        "Requires: Trap"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Conceal",
+      "slug": "Conceal",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support"
+      ],
+      "category": "Conceal",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": 110,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Skills which can put you into Stealth, causing them to grant you Darkness when they do.",
+      "stat_lines": [
+        "Support Category: Conceal",
+        "Cost Multiplier: 110%",
+        "Gain 10 Darkness when you enter Stealth with Supported skills"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Concussive Trap",
+      "slug": "Concussive_Trap",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "trap",
+        "trigger",
+        "duration",
+        "payoff",
+        "hazard",
+        "wind",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 3,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 0,
+      "req_dex": 86,
+      "req_int": 86,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "60 Mana",
+      "mana_cost": 60,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 6.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Trap"
+      ],
+      "description": "Throw a Trap that emits a forceful blast wave when Triggered, causing significant Heavy Stun buildup. Frozen targets Hit have their icy coating shattered into an explosion, Ignited targets release a cone of embers that Spread the Ignite as Ignited Ground, and any gas clouds in the area are expanded.",
+      "stat_lines": [
+        "Requires: Trap"
+      ],
+      "zh_tw": "震盪陷阱",
+      "zh_cn": "震荡陷阱"
+    },
+    {
+      "name": "Contingency Plan",
+      "slug": "Contingency_Plan",
+      "gem_kind": "active",
+      "skill_type_label": "Buff",
+      "tags": [
+        "buff",
+        "dagger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 11,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "57 Mana",
+      "mana_cost": 57,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 50.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger"
+      ],
+      "description": "Refresh all your Traps' cooldowns, and Empower the next few Traps you throw to deal more damage. Does not break Stealth.",
+      "stat_lines": [
+        "Requires: Dagger",
+        "36% increased Cooldown Recovery Speed",
+        "Empowered Traps deal 22% increased Damage"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Covenant of Beidat",
+      "slug": "Covenant_of_Beidat",
+      "gem_kind": "active",
+      "skill_type_label": "Spell",
+      "tags": [
+        "spell",
+        "aoe",
+        "physical",
+        "duration",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": "25% Mana, 5% Mana per second",
+      "mana_cost": 25,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 30.0,
+      "cast_time": 0.6,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Forms a Covenant of Beidat, draining your Mana while active and sacrificing all your Undead Minions on Cast to grant you Tribute of Beidat. You and Allies deal more Spell Damage and recover Mana on Kill while within the Covenant.",
+      "stat_lines": [
+        "Sacrifices your Undead Minions when Cast to grant Tribute of Beidat for 13.6 seconds per Undead Minion Sacrificed",
+        "Covenant Buff grants 11% more Spell Damage",
+        "Covenant Buff grants Recover 1% of maximum Mana on Kill",
+        "Covenant radius is 4 metres",
+        "Covenant duration is 8 seconds",
+        "Limit 1 Covenant"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Covenant of Ghorr",
+      "slug": "Covenant_of_Ghorr",
+      "gem_kind": "active",
+      "skill_type_label": "Spell",
+      "tags": [
+        "spell",
+        "minion",
+        "aoe",
+        "duration",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": "5% Life per Second",
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 15.0,
+      "cast_time": 0.6,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Forms a Covenant of Ghorr that drains your life while active to create a Swarm of Withering Bloatflies every few seconds. You and Allies deal more Damage over Time and recover Life on Kill while within the Covenant.",
+      "stat_lines": [
+        "Spawns a Swarm every 2 seconds",
+        "Modifiers to Cooldown Recovery Rate also apply to Swarm spawn frequency",
+        "Swarm duration is 6 seconds",
+        "Covenant Buff grants 15% more Damage over Time",
+        "Covenant Buff grants Recover 1% of maximum Life on Kill",
+        "Covenant radius is 4 metres",
+        "Covenant duration is 10 seconds",
+        "Limit 1 Covenant"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Covenant of K'Tash",
+      "slug": "Covenant_of_KTash",
+      "gem_kind": "active",
+      "skill_type_label": "Spell",
+      "tags": [
+        "spell",
+        "aoe",
+        "duration",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": "5% Energy Shield per second",
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 15.0,
+      "cast_time": 0.6,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Forms a Covenant of K'Tash that drains your Energy Shield and interrupts Energy Shield Recharge while it is active. You and Allies have more Minion Damage and recover Energy Shield on Kill while within the Covenant. All Allied Minions within the Covenant gain a Soul when any Ally within the Covenant Kills.",
+      "stat_lines": [
+        "Covenant Buff grants a Soul to all Minions within the Covenant on Kill",
+        "Covenant Buff grants 11% more Minion Damage",
+        "Covenant Buff grants Recover 1% of maximum Energy Shield on Kill",
+        "Covenant radius is 4 metres",
+        "Covenant duration is 10 seconds",
+        "Limit 1 Covenant"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Cyclone",
+      "slug": "Cyclone",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "sustained",
+        "channelling",
+        "wind",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 7,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 86,
+      "req_dex": 86,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "49.3 Mana per second",
+      "mana_cost": 49,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 330,
+      "attack_damage_pct": 78,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dual Swords, Two Hand Sword"
+      ],
+      "description": "Channel to spin rapidly, damaging targets around you and moving forward. Overlapping an Elemental Ground Surface takes on that Element, applying the Elemental Ground Surface 's Debuff to enemies Hit. Using this Skill from Blood or Sand Stances causes blood waves or sand disks to fly out for the first few seconds of Channelling.",
+      "stat_lines": [
+        "Requires: Dual Swords, Two Hand Sword"
+      ],
+      "zh_tw": "旋風斬",
+      "zh_cn": "旋风斩"
+    },
+    {
+      "name": "Dart Traps",
+      "slug": "Dart_Traps",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "trigger",
+        "projectile",
+        "hazard",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 18,
+      "required_level": 78,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 0.4,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 120,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "This skill is Triggered when your Hazards are activated, and fires Maiming and Poisoning darts in a across pattern",
+      "stat_lines": [
+        "Hits inflict Poison",
+        "Maim on Hit",
+        "Fires 4 Projectiles in a circle"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Demon Magus",
+      "slug": "Demon_Magus",
+      "gem_kind": "meta",
+      "skill_type_label": "Minion",
+      "tags": [
+        "minion",
+        "companion",
+        "persistent",
+        "meta",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Summon a Reviving Demon Magus which casts socketed Spells.",
+      "stat_lines": [
+        "Cost of Spells cast by Minion are paid by you",
+        "Spells cast by Minion cost 50% less",
+        "Minion deals 15% more Damage per different socketed Skill"
+      ],
+      "zh_tw": "恶魔术士",
+      "zh_cn": "恶魔术士"
+    },
+    {
+      "name": "Detonate",
+      "slug": "Detonate",
+      "gem_kind": "active",
+      "skill_type_label": "Detonator",
+      "tags": [
+        "detonator",
+        "trap",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 9,
+      "snapshot_level": 9,
+      "required_level": 31,
+      "req_str": 0,
+      "req_dex": 32,
+      "req_int": 32,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Trap"
+      ],
+      "description": "Trigger all of your placed Traps, causing them to detonate in the order in which you placed them with more damage and area of effect. If you use this Skill from Stealth, all of the detonations count as Ambushing, and gain damage from your Darkness.",
+      "stat_lines": [
+        "Requires: Trap",
+        "Has no Sockets",
+        "Traps Triggered have 26% more area of effect"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Dominate",
+      "slug": "Dominate",
+      "gem_kind": "active",
+      "skill_type_label": "Spell",
+      "tags": [
+        "spell",
+        "minion",
+        "aoe",
+        "trigger",
+        "duration",
+        "curse",
+        "repeatable",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": "178 Mana",
+      "mana_cost": 178,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": 0.7,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Curse all targets in an area after a short delay, summoning any slain monsters under your control for a short duration.",
+      "stat_lines": [
+        "Curse applies after 1.5 seconds delay",
+        "Curse radius is 3.1 metres",
+        "Dominated Minions deal 50% of monster damage",
+        "Dominated Minion duration is 15 seconds",
+        "Curse duration is 9 seconds"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Dreamer's Path",
+      "slug": "Dreamers_Path",
+      "gem_kind": "active",
+      "skill_type_label": "Spell",
+      "tags": [
+        "spell",
+        "aoe",
+        "chaos",
+        "travel",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 1.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Take on the position of your Keeper of the Flame, exploding your old body to deal Chaos damage around you. Your Keeper of the Flame is sacrificed in the process and will Revive after a short delay.",
+      "stat_lines": [
+        "Deals 531 to 797 Chaos Damage"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Duplicity",
+      "slug": "Duplicity",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "trigger",
+        "duration",
+        "channelling",
+        "remnant",
+        "dagger",
+        "shield",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 9,
+      "snapshot_level": 9,
+      "required_level": 31,
+      "req_str": 0,
+      "req_dex": 32,
+      "req_int": 32,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 125,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger & Parrying Shield, Dual Daggers"
+      ],
+      "description": "Prepare yourself to bait an attack and take advantage. The next time a nearby enemy would Hit you, Trigger Engulf in Darkness on them and other enemies in the vicinity, and teleport behind them in Stealth, leaving a Shade in your position to take the Hit instead and retaliate. Avoiding damage in this way causes you to accumulate Heavy Stun buildup, and none of this Skill's other effects will occur if the Hit Heavy Stuns you.",
+      "stat_lines": [
+        "Requires: Dagger & Parrying Shield, Dual Daggers"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Durability II",
+      "slug": "Durability_II",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support"
+      ],
+      "category": "Durability II",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": 110,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Skills which create objects that are destroyed after being Hit a number of times, allowing them to last for additional Hits. Cannot Support Skills used by Minions.",
+      "stat_lines": [
+        "Support Category: Durability II",
+        "Cost Multiplier: 110%",
+        "Objects created by Supported Skills can be Hit +3 times"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Earthrend",
+      "slug": "Earthrend",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "trigger",
+        "sustained",
+        "duration",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 3,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 51,
+      "req_dex": 51,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "19 Mana",
+      "mana_cost": 19,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 66,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Sword, Two Hand Sword"
+      ],
+      "description": "Gouge the ground with your sword, creating a damaging fissure that causes a blade to erupt at its terminus. If used from Ready Stance, instead create a series of blades along the length of the fissure.",
+      "stat_lines": [
+        "Requires: One Hand Sword, Two Hand Sword"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Echoing Strikes",
+      "slug": "Echoing_Strikes",
+      "gem_kind": "active",
+      "skill_type_label": "Spell",
+      "tags": [
+        "spell",
+        "buff",
+        "duration",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 9,
+      "snapshot_level": 1,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": "18 Mana",
+      "mana_cost": 18,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 12.8,
+      "cast_time": 0.8,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Sword, Two Hand Sword"
+      ],
+      "description": "Become swift and deadly, Consuming your Frenzy Charges on use to Empower your next Strike to create afteriimages that use that same Strike in additional locations.",
+      "stat_lines": [
+        "Requires: One Hand Sword, Two Hand Sword",
+        "Empower duration is 10 seconds",
+        "50% less damage with Afterimages",
+        "Creates 2 afterimages and 1 additional afterimage per Frenzy Charge Consumed"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Eclipse",
+      "slug": "Eclipse",
+      "gem_kind": "active",
+      "skill_type_label": "Spell",
+      "tags": [
+        "spell",
+        "buff",
+        "conditional",
+        "unarmed",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 13,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "57 Mana",
+      "mana_cost": 57,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": 0.75,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Any Martial Weapon, Unarmed"
+      ],
+      "description": "Build Glory by gaining Darkness, When you have maximum Glory, you may entreat Prospero for aid, binding your Shades to your will. While the Skill lasts, every Attack you make counts as being used from Stealth and your Shades cannot expire. However, your Darkness drains at an accelerating rate, and the Skill ends when you run out.",
+      "stat_lines": [
+        "Requires: Any Martial Weapon, Unarmed",
+        "Requires 100 Glory to use",
+        "Attacks count as being used from Stealth and expending maximum Darkness",
+        "Shades' durations are paused",
+        "After the first 4 seconds, drains 6 Darkness per second, increasing by 40% each second"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Electrocution Trap",
+      "slug": "Electrocution_Trap",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "trap",
+        "trigger",
+        "lightning",
+        "hazard",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 9,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "31 Mana",
+      "mana_cost": 31,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 4.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Trap"
+      ],
+      "description": "Throw a Trap that discharges a blast of electricity when Triggered, Electrocuting targets caught in the blast. Any Impale on targets Hits is Electrified, causing it to deal extra Lightning damage and also Electrocute when Extracted.",
+      "stat_lines": [
+        "Requires: Trap"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Elemental Penetration",
+      "slug": "Elemental_Penetration",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "lightning",
+        "cold",
+        "fire"
+      ],
+      "category": "Elemental Penetration",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 5,
+      "color": "b",
+      "req_weights": {
+        "str": 0,
+        "dex": 0,
+        "int": 100
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": 120,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports any Skill that Hits, making those Hits Penetrate target Elemental resistances.",
+      "stat_lines": [
+        "Support Category: Elemental Penetration",
+        "Cost Multiplier: 120%",
+        "Supported Skills Penetrate 30% of Enemy Elemental Resistances"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Engage",
+      "slug": "Engage",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 1,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 51,
+      "req_dex": 51,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "38 Mana",
+      "mana_cost": 38,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 144,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Sword, Two Hand Sword"
+      ],
+      "description": "Stab forward with your weapon, causing Knockback and Stun buildup. Hitting an enemy that has been Parried Consumes the Debuff to cause an explosion around them and grant you a Frenzy Charge. This Skill can be used while using other Skills to interrupt them.",
+      "stat_lines": [
+        "Requires: One Hand Sword, Two Hand Sword"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Engulf in Darkness",
+      "slug": "Engulf_in_Darkness",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "trigger",
+        "duration",
+        "remnant",
+        "unarmed",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 18,
+      "required_level": 78,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 127,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Any Martial Weapon, Unarmed"
+      ],
+      "description": "Inflicts the Engulfed in Darkness Debuff. Explodes, dealing Attack damage if the target dies, or is Immobilised while Engulfed. The explosion leaves behind a Remnant that grants 5 Darkness when collected. Impaling an Engulfed enemy also grants 1 Darkness.",
+      "stat_lines": [
+        "Requires: Any Martial Weapon, Unarmed",
+        "Remnants last for 12 seconds",
+        "Explosion radius is 1.8 metres",
+        "Engulfed in Darkness duration is 6 seconds"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Eroding Sands",
+      "slug": "Eroding_Sands",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "physical"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": null,
+      "req_str": 5,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 100,
+        "dex": 0,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Skills which create Sand Disks, causing those Sand Disks to Break Armour on Hit.",
+      "stat_lines": [
+        "Copying the level of the Sword Slash Gem this is Socketed into",
+        "Hits from Sand Disks Created by Supported Skills Break 88 Armour"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Ethereal Knives",
+      "slug": "Ethereal_Knives",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "projectile",
+        "physical",
+        "chaos",
+        "dagger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 1,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 0,
+      "req_dex": 86,
+      "req_int": 86,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "35 Mana",
+      "mana_cost": 35,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 75,
+      "attack_damage_pct": 94,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger"
+      ],
+      "description": "Flip backwards and throw a fan of daggers, multiple of which can Hit the same target, damaging and Impaling them. Using this Skill from Stealth does not break Stealth or backflip, and throws spectral knives in a tighter spread. The spectral knives do not Hit targets or deal damage, but inflict powerful Spectral Impales.",
+      "stat_lines": [
+        "Requires: Dagger"
+      ],
+      "zh_tw": "虛空匕首",
+      "zh_cn": "虚空匕首"
+    },
+    {
+      "name": "Explosive Grenade",
+      "slug": "Explosive_Grenade",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "projectile",
+        "grenade",
+        "fire",
+        "detonator",
+        "crossbow",
+        "bow",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 1,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 51,
+      "req_dex": 51,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "38 Mana",
+      "mana_cost": 38,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 5.0,
+      "cast_time": null,
+      "attack_speed_pct": 75,
+      "attack_damage_pct": 535,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Crossbow"
+      ],
+      "description": "Fire a bouncing Grenade that unleashes a devastating fiery blast when its fuse expires",
+      "stat_lines": [
+        "Requires: Crossbow",
+        "Detonation Time is 3 seconds",
+        "Converts 80% of Physical damage to Fire damage",
+        "Consumes 5 Heat if possible to",
+        "Gain 50% of damage as Fire damage",
+        "If firing multiple Projectiles, uses cooldown once for each",
+        "Projectiles cannot Fork",
+        "Explosion radius is 2.3 metres"
+      ],
+      "zh_tw": "高爆榴弹",
+      "zh_cn": "高爆榴弹"
+    },
+    {
+      "name": "Ezomyte Standard",
+      "slug": "Ezomyte_Standard",
+      "gem_kind": "meta",
+      "skill_type_label": "Buff",
+      "tags": [
+        "buff",
+        "persistent",
+        "aoe",
+        "aura",
+        "meta",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "The placed banner applies socketed Curse Skills to enemies within its area of effect.",
+      "stat_lines": [
+        "The banner's Aura also applies socketed Curse Skills to enemies.",
+        "Supported Curses have 21% reduced Magnitude."
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Fan The Flames",
+      "slug": "Fan_The_Flames",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "spell",
+        "attack",
+        "aoe",
+        "trigger",
+        "fire"
+      ],
+      "category": "Fan The Flames",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 5,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 100,
+        "dex": 0,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Wind Skills which Hit. Hits with Supported Skills against Ignited targets Trigger a fiery explosion, dealing damage to that target and targets in a cone behind them.",
+      "stat_lines": [
+        "Support Category: Fan The Flames"
+      ],
+      "zh_tw": "煽风点火",
+      "zh_cn": "煽风点火"
+    },
+    {
+      "name": "Find Weakness",
+      "slug": "Find_Weakness",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support"
+      ],
+      "category": "Ambush",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 5,
+      "color": "b",
+      "req_weights": {
+        "str": 0,
+        "dex": 0,
+        "int": 100
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": 120,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports any Skill that Hits, causing them to apply Critical Weakness to targets on full life.",
+      "stat_lines": [
+        "Support Category: Ambush",
+        "Cost & Reservation Multiplier: 120%",
+        "Supported Skills inflicts 10 Critical Weakness on Hit against Enemies on Full Life"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Fire Trap",
+      "slug": "Fire_Trap",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "trap",
+        "trigger",
+        "fire",
+        "detonator",
+        "hazard",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 5,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "38 Mana",
+      "mana_cost": 38,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 6.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Trap"
+      ],
+      "description": "Throw a Trap that deals Fire damage when Triggered and is particularly effective at Igniting targets.",
+      "stat_lines": [
+        "Requires: Trap"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Freezing Trap",
+      "slug": "Freezing_Trap",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "trap",
+        "projectile",
+        "trigger",
+        "cold",
+        "hazard",
+        "fragment",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 1,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 0,
+      "req_dex": 86,
+      "req_int": 86,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "47 Mana",
+      "mana_cost": 47,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 6.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Trap"
+      ],
+      "description": "Throw a Trap that emits an icy burst followed by a series of smaller explosions when Triggered, with very high potential to Freeze targets. Extracting Impale from a target Triggers an Ice Fragment to fly out, and explode after a short delay.",
+      "stat_lines": [
+        "Requires: Trap"
+      ],
+      "zh_tw": "急凍陷阱",
+      "zh_cn": "急冻陷阱"
+    },
+    {
+      "name": "From the Icy Brink",
+      "slug": "From_the_Icy_Brink",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "minion",
+        "persistent"
+      ],
+      "category": "Crazed Minions",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 5,
+      "color": "b",
+      "req_weights": {
+        "str": 0,
+        "dex": 0,
+        "int": 100
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Minion Skills which summon Reviving Minions. Supported Minions which have Revived Recently are empowered by the icy cold of death.",
+      "stat_lines": [
+        "Support Category: Crazed Minions",
+        "Supported Minions cause 200% more Freeze Buildup if they have Revived Recently",
+        "Supported Minions Convert 100% of Physical Damage to Cold Damage if they have Revived Recently",
+        "Supported Minions Gain 40% of Damage as Extra Cold Damage if they have Revived Recently"
+      ],
+      "zh_tw": "死凍邊緣",
+      "zh_cn": "死冻边缘"
+    },
+    {
+      "name": "Galvanising Blades",
+      "slug": "Galvanising_Blades",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support"
+      ],
+      "category": "Galvanising Blades",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": 130,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Skills which create Buried Blades, causing you and Allies to gain more damage the more Buried Blades are nearby.",
+      "stat_lines": [
+        "Support Category: Galvanising Blades",
+        "Cost Multiplier: 130%",
+        "Buried Blades from Supported Skills grant 3% more damage with Melee weapons to you or Allies if within 2 metres",
+        "A maximum of 5 Blades can affect each target"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Glorious Carnage",
+      "slug": "Glorious_Carnage",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support"
+      ],
+      "category": "Glorious Carnage",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 5,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 100,
+        "dex": 0,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Skills which can require Glory, causing them to generate Glory when you kill a target.",
+      "stat_lines": [
+        "Support Category: Glorious Carnage",
+        "Supported Skills generate 1 Glory when you kill an enemy"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Gouge",
+      "slug": "Gouge",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "fragment",
+        "attack",
+        "aoe",
+        "projectile",
+        "trigger",
+        "physical"
+      ],
+      "category": "Gouge",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 5,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 100,
+        "dex": 0,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Attacks you use yourself, causing them to carve Flesh Chunks from targets when inflicting Bleeding.",
+      "stat_lines": [
+        "Support Category: Gouge"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Grim Bargain",
+      "slug": "Grim_Bargain",
+      "gem_kind": "spirit",
+      "skill_type_label": "Buff",
+      "tags": [
+        "buff",
+        "persistent",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 8,
+      "snapshot_level": 8,
+      "required_level": 26,
+      "req_str": 0,
+      "req_dex": 28,
+      "req_int": 28,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "60 Spirit",
+      "mana_cost": null,
+      "spirit_cost": 60,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "You've made a dark deal with Prospero. While active, you gain Darkness on Critical Hit and your Darkness is more powerful.",
+      "stat_lines": [
+        "Gain 5 Darkness on Critical Hit",
+        "Skills that consume Darkness coount as consuming 10% increased amount of Darkness"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Guillotine",
+      "slug": "Guillotine",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "slam",
+        "physical",
+        "duration",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 92,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 100,
+        "dex": 0,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 10.0,
+      "cast_time": null,
+      "attack_speed_pct": 50,
+      "attack_damage_pct": 423,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Any Martial Weapon"
+      ],
+      "description": "Manifest the Executioner's guillotine to Slam your target after a shofr delay, dealing immense Bleeding damage and Culling enemies if their life is low enough. Enemies around you that can be Culled will be highlighted.",
+      "stat_lines": [
+        "Requires: Any Martial Weapon",
+        "Culling Strike",
+        "Can't be Evaded",
+        "Inflicts Bleeding on Hit",
+        "Impact radius is 2.2 metres",
+        "5% chance per enemy Power to gain Executioner for 20 seconds on Killing Blow",
+        "Guillotine fall delay is 2.5 seconds"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Haemorrhage",
+      "slug": "Haemorrhage",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "physical",
+        "payoff",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 3,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 86,
+      "req_dex": 86,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "30 Mana",
+      "mana_cost": 30,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 125,
+      "attack_damage_pct": 103,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Sword, Two Hand Sword"
+      ],
+      "description": "Perform a series of three extended slashes that open wounds in your target. Bleeding targets Hit have their Bleeding Ruptured, causing the Bleeding damage to be dealt more quickly. The Final Strike has a longer range, Ruptures more Bleeding, and is performed immediately if you use this Skill from Ready Stance. Hitting a Bleeding target causes its blood to erupt in an explosion of gore.",
+      "stat_lines": [
+        "Requires: One Hand Sword, Two Hand Sword"
+      ],
+      "zh_tw": "弒血連斬",
+      "zh_cn": "弑血连斩"
+    },
+    {
+      "name": "Herald of Chayula",
+      "slug": "Herald_of_Chayula",
+      "gem_kind": "spirit",
+      "skill_type_label": "Buff",
+      "tags": [
+        "buff",
+        "attack",
+        "persistent",
+        "aoe",
+        "trigger",
+        "chaos",
+        "herald",
+        "payoff",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 100,
+      "crit_chance": 5.0,
+      "weapon_requirements": [
+        "Any Martial Weapon"
+      ],
+      "description": "Your non-Herald Attack Hits inflict Decay. Attack Killing Blows Consume Decay to Trigger an explosion of Chaos damage which scales with the amount of the Decay on the target, but not your Weapon's damage. Using this Skill Consumes Decay to explode a target and any targets Hit with Decay.",
+      "stat_lines": [
+        "Requires: Any Martial Weapon",
+        "Non-Herald Attack Hits inflict 10 Decay",
+        "Killing Blows with Attacks on targets with Decay Trigger an explosion",
+        "Can't be Evaded",
+        "Cannot inflict Decay",
+        "Explodes for 13 Chaos Damage per Decay",
+        "Explosion damage is not based on Weapon Damage",
+        "Explosion radius is 2.8 metres",
+        "50% more Damage with Hits for blasts originating from a Unique enemy"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Honourbound Blade",
+      "slug": "Honourbound_Blade",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "trigger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Generate Valour in combat to become Honourbound, causing your Strikes to consume Valour to launch forward Waves of Justice.",
+      "stat_lines": [],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Impaling Blade II",
+      "slug": "Impaling_Blade_II",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 5.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 343,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Strikes you use yourself, causing a gigantic sword to periodically erupt from the earth on Hitting a target in front of you, impaling them.",
+      "stat_lines": [
+        "Level: Copies parent gem level",
+        "Impales on Hit",
+        "Blade length is 4 metres"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Impaling Blade III",
+      "slug": "Impaling_Blade_III",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 10.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 256,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Strikes you use yourself, causing a gigantic sword to periodically erupt from the earth on Hitting a target in front of you, impaling them.",
+      "stat_lines": [
+        "Level: Copies parent gem level",
+        "Impales 5 times on Hit",
+        "Blade length is 4.5 metres"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Infernal Empowerment",
+      "slug": "Infernal_Empowerment",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "attack",
+        "aoe",
+        "trigger",
+        "fire"
+      ],
+      "category": "Infernal Empowerment",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 5,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 100,
+        "dex": 0,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Skills that can Empower Skills other than themselves. Melee Attacks Empowered by Supported Skills will cause targets to Combust when Killed.",
+      "stat_lines": [
+        "Support Category: Infernal Empowerment"
+      ],
+      "zh_tw": "煉獄強化",
+      "zh_cn": "炼狱强化"
+    },
+    {
+      "name": "Intimidate",
+      "slug": "Intimidate",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "warcry",
+        "aoe",
+        "melee",
+        "trigger",
+        "nova",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 3,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 51,
+      "req_dex": 51,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "56 Mana",
+      "mana_cost": 56,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 8.0,
+      "cast_time": 0.8,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Perform a Warcry, Intimidating nearby enemies and Empowering subsequent Melee Attacks to Trigger a damaging shockwave on Hit. This Skill's cooldown can be bypassed by expending an Endurance Charge",
+      "stat_lines": [],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Into The Shadows",
+      "slug": "Into_The_Shadows",
+      "gem_kind": "active",
+      "skill_type_label": "Spell",
+      "tags": [
+        "spell",
+        "trigger",
+        "aoe",
+        "duration",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 18,
+      "required_level": 78,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 8.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Your supernaturally enhanced reflexes allow you to turn the tables on enemies. This Skill is automatically Triggered when you are Hit, causing you to enter Stealth, create a Shade, and dull the senses of enemies around you, reducing their ability to detect you as if they were Blinded.",
+      "stat_lines": [
+        "Cannot be detected for 2 seconds after entering Stealth",
+        "Shades have 1433 maximum Life",
+        "Dulls the senses of enemies within 10 metre radius",
+        "Enemy senses are dulled for 4 seconds"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Kalguuran Standard",
+      "slug": "Kalguuran_Standard",
+      "gem_kind": "spirit",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "buff",
+        "persistent",
+        "trigger",
+        "aoe",
+        "lightning",
+        "duration",
+        "hazard",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 15,
+      "required_level": 64,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Your placed Banners periodically mark the ground with runes. These Runemarks explode when enemies approach dealing Attack damage that is not based on your Weapon's damage, applying Electrocution Buildup, and Buffing nearby Allies.",
+      "stat_lines": [],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Karui Standard",
+      "slug": "Karui_Standard",
+      "gem_kind": "spirit",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "buff",
+        "persistent",
+        "aoe",
+        "melee",
+        "slam",
+        "trigger",
+        "duration",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Your placed Banners periodically thrust Earthen protrusions from the ground. Warcries performed near these protrusions will cause them to shatter, Slamming surrounding enemies and Buffing nearby Allies.",
+      "stat_lines": [],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Keeper of the Flame",
+      "slug": "Keeper_of_the_Flame",
+      "gem_kind": "meta",
+      "skill_type_label": "Minion",
+      "tags": [
+        "minion",
+        "companion",
+        "persistent",
+        "meta",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Summon a Reviving Companion to aid you in combat. The Keeper will use socketed Quarterstaff Skills.",
+      "stat_lines": [
+        "Socketed Attacks do not cost Mana",
+        "Minion deals 20% more Damage per different socketed Skill"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Liberator's Chariot",
+      "slug": "Liberators_Chariot",
+      "gem_kind": "active",
+      "skill_type_label": "Banner",
+      "tags": [
+        "banner",
+        "attack",
+        "aoe",
+        "melee",
+        "physical",
+        "duration",
+        "channelling",
+        "travel",
+        "conditional",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": "7.2 Mana per second",
+      "mana_cost": 7,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 474,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Build Glory by Attacking enemies. When you have maximum Glory, you may Channel to ride into battle on the Liberator's Chariot, causing significant Stun buildup, pushing through enemies and exploding when crashing into obstacles that cannot be pushed. A Banner is placed on the Chariot while Channelling and remains for a duration after the charge ends.",
+      "stat_lines": [],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Living Lightning",
+      "slug": "Living_Lightning",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "spell",
+        "attack",
+        "melee",
+        "trigger",
+        "lightning",
+        "duration",
+        "chaining"
+      ],
+      "category": "Living Lightning",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 5,
+      "color": "b",
+      "req_weights": {
+        "str": 0,
+        "dex": 0,
+        "int": 100
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Skills which Hit. Living Lightning bundles are created when dealing Lightning damage with Supported Skills - bundles of living electricity that target nearby enemies with Chaining bolts. Enemies will not directly engage these bundles of lightning, and can pass through them. Cannot Support Skills used by Minions.",
+      "stat_lines": [
+        "Support Category: Living Lightning"
+      ],
+      "zh_tw": "活体闪电",
+      "zh_cn": "活体闪电"
+    },
+    {
+      "name": "Malignant Growth",
+      "slug": "Malignant_Growth",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "spell",
+        "attack",
+        "aoe",
+        "trigger",
+        "plant"
+      ],
+      "category": "Accelerated Growth",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 5,
+      "color": "b",
+      "req_weights": {
+        "str": 0,
+        "dex": 0,
+        "int": 100
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Plant Skills, causing them to Trigger a bundle of explosive blooming flowers after a delay when they Overgrow.",
+      "stat_lines": [
+        "Support Category: Accelerated Growth"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Maraketh Standard",
+      "slug": "Maraketh_Standard",
+      "gem_kind": "spirit",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "buff",
+        "persistent",
+        "aoe",
+        "trigger",
+        "duration",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Your placed Banners periodically kick up Whirlwinds, Slowing enemies and Blinding them in its area of effect. Entering or leaving the Whirlwind collapses it, dealing damage, causing Knockback and Buffing nearby Allies.",
+      "stat_lines": [],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Molten Forge",
+      "slug": "Molten_Forge",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "slam",
+        "trigger",
+        "sustained",
+        "duration",
+        "mace",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 1,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": "14 Mana",
+      "mana_cost": 14,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 6.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 90,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Mace, Two Hand Mace"
+      ],
+      "description": "Call down an Anvil from the sky, Slamming into the ground after a delay. Striking the Anvil creates a damaging shockwave, and builds up Forged in Flame on your Weapon, causing your Slam Skills to deal bonus Fire damage. When Ignited, the Anvil's shockwaves have increased area of effect and extra Fire Damage.",
+      "stat_lines": [
+        "Requires: One Hand Mace, Two Hand Mace"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Nightmare",
+      "slug": "Nightmare",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "duration",
+        "conditional",
+        "dagger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "68 Mana",
+      "mana_cost": 68,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger"
+      ],
+      "description": "Build Glory by creating Shades. When you have maximum Glory, invoke unspeakable powers to create a new Shade, then transform all of your Shades into invulnerable creates of nightmare. These demonic shades act on their own and no longer copy your Skills, but can move and Attack freely until the energy animating them expires.",
+      "stat_lines": [
+        "Requires: Dagger"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Null Trap",
+      "slug": "Null_Trap",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "trap",
+        "trigger",
+        "chaos",
+        "duration",
+        "hazard",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 11,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 0,
+      "req_dex": 86,
+      "req_int": 86,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "51 Mana",
+      "mana_cost": 51,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 5.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Trap"
+      ],
+      "description": "Throws a Trap that rips a hole in space when Triggered, dealing chaos damage and Triggering Engulf In Darkness on each target hit.",
+      "stat_lines": [
+        "Requires: Trap"
+      ],
+      "zh_tw": "空無陷阱",
+      "zh_cn": "空无陷阱"
+    },
+    {
+      "name": "Open Wound",
+      "slug": "Open_Wound",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "physical"
+      ],
+      "category": "Open Wound",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 5,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 100,
+        "dex": 0,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": 120,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Attacks that Hit, causing targets to take increased Physical damage from all sources while inflicted with Bleeding from those skills.",
+      "stat_lines": [
+        "Support Category: Open Wound",
+        "Cost Multiplier: 120%",
+        "Targets take 15% increased Physical Damage while they are Bleeding from Supported Skills"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Open Wound II",
+      "slug": "Open_Wound_II",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "physical"
+      ],
+      "category": "Open Wound",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 5,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 100,
+        "dex": 0,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": 120,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Attacks that Hit, increasing the duration of Bleeding they inflict and making targets take increased Physical damage from all sources for as long as that Bleed lasts.",
+      "stat_lines": [
+        "Support Category: Open Wound",
+        "Cost Multiplier: 120%",
+        "Supported Attacks have 15% increased Bleeding duration",
+        "Targets take 15% increased Physical Damage while they are Bleeding from Supported Skills"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Overchannel",
+      "slug": "Overchannel",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "trigger",
+        "channelling"
+      ],
+      "category": "Overchannel",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Channelling Skills. Channelling a Supported Skill for long enough causes it to deal more damage. Using a non-Channelling Skill immediately after you finish Channelling Empowers that Skill with the same bonus.",
+      "stat_lines": [
+        "Support Category: Overchannel",
+        "Gain Overchannel after Channelling Supported Skills for 1.5 seconds",
+        "Overchannell grants Skills 15% more damage"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Perforate",
+      "slug": "Perforate",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "sustained",
+        "physical",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 5,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 86,
+      "req_dex": 86,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "29 Mana",
+      "mana_cost": 29,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 130,
+      "attack_damage_pct": 140,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Sword, Two Hand Sword"
+      ],
+      "description": "Stab forward three times in rapid succession. The Final Strike in the sequence drills forward, causing rapid additional Hits that inflict Bleeding. Using this Skill from Ready Stance immediately performs the Final Strike, and additionally causes the drill's first Hit against each enemy to release a Blood Nova if you are in Blood Stance or Sand Disks if you are in Sand Stance.",
+      "stat_lines": [
+        "Requires: One Hand Sword, Two Hand Sword"
+      ],
+      "zh_tw": "裂地刺穿",
+      "zh_cn": "裂地刺穿"
+    },
+    {
+      "name": "Pestilent Volley",
+      "slug": "Pestilent_Volley",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "projectile",
+        "chaos",
+        "duration",
+        "payoff",
+        "dagger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 3,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "38 Mana",
+      "mana_cost": 38,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 75,
+      "attack_damage_pct": 44,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger"
+      ],
+      "description": "Jump back and throw multiple knives, which stick into their target or terrain and explode after a short delay. Knives lodged in a Poisoned enemy create a Gas Cloud in the same area, Spreading the largest active Poison affecting the enemy the knife lodged in. The cloud will detonate if hit by a Detonator skill or Ignited Ground, creating a fiery explosion.",
+      "stat_lines": [
+        "Requires: Dagger"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Poison Trap",
+      "slug": "Poison_Trap",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "trap",
+        "trigger",
+        "fire",
+        "chaos",
+        "detonator",
+        "hazard",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 7,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": "24 Mana",
+      "mana_cost": 24,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 3.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Trap"
+      ],
+      "description": "Throw a Trap that spews Poisonous gas when Triggered. The cloud will detonate if hit by a Detonator skill or Ignited Ground, creating a fiery explosion.",
+      "stat_lines": [
+        "Requires: Trap"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Pyromantic Pact",
+      "slug": "Pyromantic_Pact",
+      "gem_kind": "spirit",
+      "skill_type_label": "Buff",
+      "tags": [
+        "buff",
+        "persistent",
+        "fire",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Causes your Non-Channelling Spells to cost additional mana based on your maximum Mana and deal extra Fire damage based on your current Mana, both doubled while you have High Mana.",
+      "stat_lines": [
+        "Non-Channelling Spells Gain 4% of Damage as extra Fire damage for each 100 current Mana you have",
+        "Non-Channelling Spells cost an additional 6.8% of your maximum Mana",
+        "Effects are Doubled while you have High Mana"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Quench",
+      "slug": "Quench",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "aoe",
+        "cold",
+        "duration"
+      ],
+      "category": "Quench",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports any Skill that creates Buried Blades, causing that Skill to consume a Frenzy Charge if possible to Gain Cold damage and create Chilled Ground around its Buried Blades. Cannot Support Skills that already consume Frenzy Charges",
+      "stat_lines": [
+        "Support Category: Quench",
+        "Supported Skills Gain 20% of Damage as Extra Cold Damage if a Frenzy Charge was Consumed",
+        "Chilled Ground gains 50% More Radius per second, up to a maximum of 200%",
+        "Chilled Ground radius is 1.4 metres",
+        "Supported Skills Consume a Frenzy Charge if able to create Chilled Ground around its Buried Blades"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Rain of Steel",
+      "slug": "Rain_of_Steel",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "projectile",
+        "trigger",
+        "sustained",
+        "duration",
+        "conditional",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 13,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "41 Mana",
+      "mana_cost": 41,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 50,
+      "attack_damage_pct": 282,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Sword, Two Hand Sword"
+      ],
+      "description": "Build Glory by Heavy Stunning enemies. When you have maximum Glory, you can call forth a hail of swords at the target location. Each sword damages enemies as it lands and leaves behind a Buried Blade.",
+      "stat_lines": [
+        "Requires: One Hand Sword, Two Hand Sword"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Rending Blade",
+      "slug": "Rending_Blade",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 2,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 5.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 143,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Strikes you use yourself, causing a gigantic sword to periodically erupt from the earth on Hitting a target in front of you.",
+      "stat_lines": [
+        "Copying the Level of the Sword Slash gem this is Socketed into",
+        "Blade length is 4.5 metres"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Rending Dash",
+      "slug": "Rending_Dash",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "physical",
+        "travel",
+        "payoff",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 5,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 51,
+      "req_dex": 51,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "44 Mana",
+      "mana_cost": 44,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 4.5,
+      "cast_time": null,
+      "attack_speed_pct": 90,
+      "attack_damage_pct": 141,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Sword, Two Hand Sword"
+      ],
+      "description": "Dash through an enemy or target location, dealing damage as you travel. Wind Blades on enemies Hit activate immediately and deal extra damage, and enemies suffering from Blood Loss lose extra life. Can be used in Ready Stance without breaking the stance.",
+      "stat_lines": [
+        "Requires: One Hand Sword, Two Hand Sword",
+        "Wind Blades on targets Hit immediately Activate, dealing 50% more damage",
+        "Consumes the target's Blood Loss to cause it to Lose Life equal to 70% of consumed Blood Loss at a rate of 10% of maximum Life per second",
+        "Dash width is 1.2 metres"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Sand Scour",
+      "slug": "Sand_Scour",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "sustained",
+        "channelling",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 1,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 86,
+      "req_dex": 86,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "54 Mana",
+      "mana_cost": 54,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 218,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Sword, Two Hand Sword"
+      ],
+      "description": "Step backwards and slash forward while flinging sand, Blinding enemies and Heavy Stunning enemies that are Primed for Stun. Consumes a Frenzy Charge if possible to additionally fire Sand Disks. This Skill can be used while using other Skills to interrupt them, and can be held to enter Ready Stance after use, or Sand Stance instead if an enemy was Heavy Stunned or a Frenzy Charge was Consumed.",
+      "stat_lines": [
+        "Requires: One Hand Sword, Two Hand Sword",
+        "Added Attack Time: +0.25s"
+      ],
+      "zh_tw": "沙塵斬",
+      "zh_cn": "沙尘斩"
+    },
+    {
+      "name": "Sandstorm",
+      "slug": "Sandstorm",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "lightning"
+      ],
+      "category": "Sandstorm",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Skills which create Sand Disks, causing those Sand Disks to deal extra Lightning damage but less Physical damage.",
+      "stat_lines": [
+        "Support Category: Sandstorm",
+        "Sand Disks created by Supported Skills Gain 40% of damage as extra Lightning Damage"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Scapegoat",
+      "slug": "Scapegoat",
+      "gem_kind": "spirit",
+      "skill_type_label": "Buff",
+      "tags": [
+        "buff",
+        "persistent",
+        "trigger",
+        "duration",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 18,
+      "required_level": 78,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 3.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "When you're caught in a sticky situation, a decoy is the perfect tool to throw pursuers off the scent. While active, being Hit Triggers the creation of a Shade near you.",
+      "stat_lines": [
+        "Shades have 1433 maximum Life"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Scrap Collector",
+      "slug": "Scrap_Collector",
+      "gem_kind": "spirit",
+      "skill_type_label": "Buff",
+      "tags": [
+        "buff",
+        "persistent",
+        "remnant",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 4,
+      "snapshot_level": 12,
+      "required_level": 46,
+      "req_str": 0,
+      "req_dex": 46,
+      "req_int": 46,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "30 Spirit",
+      "mana_cost": null,
+      "spirit_cost": 30,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Scavenge the battlefield for scrap parts to use as explosives. While active, your Traps and Grenades leave behind Scrap Remnants when they detonate. Collecting Scraps will let you gain Ordnance which allow extra uses of your Trap and Grenade cooldowns.",
+      "stat_lines": [
+        "58% Surpassing Chance to spawn a Scrap Part Remnant when one of your Grenades or Traps Detonates",
+        "Scrap Remnants last for 8 seconds",
+        "Gain an Ordnance after collecting 4 Scrap Parts",
+        "Ordnance can be used to bypass the cooldown of Grenade and Trap Skills",
+        "Maximum 3 Ordnance"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Shadow Assault",
+      "slug": "Shadow_Assault",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "dagger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 5,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "17 Mana",
+      "mana_cost": 17,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 110,
+      "attack_damage_pct": 78,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger"
+      ],
+      "description": "Strike rapidly three times, with the Final Strike creating a Shade that dashes through enemies, and causing any other Shades you have to teleport to the target and repeat the dash. When Ambushing, dash to target and immediately perform the Final Strike.",
+      "stat_lines": [
+        "Requires: Dagger"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Shadow Extraction",
+      "slug": "Shadow_Extraction",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "dagger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 7,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "46 Mana",
+      "mana_cost": 46,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 55,
+      "attack_damage_pct": 122,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger"
+      ],
+      "description": "Spin forward, Hitting targets around you twice. Hitting an enemies that is Engulfed in Darkness Consumes the Debuff, manifesting a Shade that backstabs the enemy.",
+      "stat_lines": [
+        "Requires: Dagger"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Shattering Parry",
+      "slug": "Shattering_Parry",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "physical"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 1,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Skills which apply Parried, causing you to Break Armour on applying the Parried Debuff.",
+      "stat_lines": [
+        "Will copy the level of the Gem it is Socketed into",
+        "Break 50 Armour on applying the Parried Debuff with Supported Skills"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Shrapnel Trap",
+      "slug": "Shrapnel_Trap",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "trap",
+        "trigger",
+        "hazard",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 1,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": "0 Mana",
+      "mana_cost": 0,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 3.0,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Trap"
+      ],
+      "description": "Throw a Trap that sprays shards of metal when Triggered, damaging and impaling nearby enemies.",
+      "stat_lines": [
+        "Requires: Trap"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Shroud",
+      "slug": "Shroud",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "trigger",
+        "duration",
+        "travel",
+        "dagger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 1,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 0,
+      "req_dex": 86,
+      "req_int": 86,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "81 Mana",
+      "mana_cost": 81,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 7.0,
+      "cast_time": null,
+      "attack_speed_pct": 80,
+      "attack_damage_pct": 94,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger"
+      ],
+      "description": "Cloak yourself in shadow, dash in the target direction and enter Stealth, Triggering a Shade to appear at your previous location. Targets near the Shade take minor damage and are Blinded, and Unique monsters are Blinded in a much larger radius. This Skill can be used while using other Skills to interrupt them.",
+      "stat_lines": [
+        "Requires: Dagger"
+      ],
+      "zh_tw": "幽影",
+      "zh_cn": "幽影"
+    },
+    {
+      "name": "Slicing Winds",
+      "slug": "Slicing_Winds",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "physical",
+        "wind",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 5,
+      "required_level": 14,
+      "req_str": 17,
+      "req_dex": 17,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "8 Mana",
+      "mana_cost": 8,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 110,
+      "attack_damage_pct": 100,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "One Hand Sword, Two Hand Sword"
+      ],
+      "description": "Perform a series of slashes forward that project solid wind, dealing damage and applying Wind Blades to enemies Hit.",
+      "stat_lines": [
+        "Requires: One Hand Sword, Two Hand Sword"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Soul Extraction",
+      "slug": "Soul_Extraction",
+      "gem_kind": "active",
+      "skill_type_label": "Spell",
+      "tags": [
+        "spell",
+        "aoe",
+        "sustained",
+        "chaos",
+        "duration",
+        "channelling",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 9,
+      "required_level": 31,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 57,
+      "color": "b",
+      "req_weights": {
+        "str": 0,
+        "dex": 0,
+        "int": 100
+      },
+      "cost_text": "18.8 Mana per second",
+      "mana_cost": 19,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": 0.25,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Reach forward your hand and tear the souls of enemies in front of you, dealing Chaos Damage. Removes Decay on the enemy in order to do massively increased Damage.",
+      "stat_lines": [
+        "Cone Length is 3.8 metres",
+        "Deals 18.1 Chaos damage per second",
+        "Deals +334.5 Chaos damage per second if target has Decay",
+        "Removes 334.5 Decay from targets per second"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Summon Infernal Hound",
+      "slug": "Summon_Infernal_Hound",
+      "gem_kind": "active",
+      "skill_type_label": "Minion",
+      "tags": [
+        "minion",
+        "persistent",
+        "command",
+        "fire",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 20,
+      "required_level": 90,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Summon a Reviving Infernal Hound which Ignites enemies near it. Can be Commanded to explode on a target",
+      "stat_lines": [],
+      "zh_tw": "召唤炽焰猎犬",
+      "zh_cn": "召唤炽焰猎犬"
+    },
+    {
+      "name": "Summon Squire",
+      "slug": "Summon_Squire",
+      "gem_kind": "meta",
+      "skill_type_label": "Minion",
+      "tags": [
+        "minion",
+        "companion",
+        "persistent",
+        "meta",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Summon a Reviving Companion to aid you in combat. Your Squire can be given equipment in the Skills Panel and will use socketed Skills.",
+      "stat_lines": [
+        "Is one level lower than you",
+        "Has 78 to all Attributes",
+        "Has +25 to each Attribute per Socketed Gem which requires that Attribute, doubled for Single-Attribute Gems",
+        "Can only use Non-Talisman Melee Martial Weapons",
+        "Can only use Melee Attacks, Warcries and Marks",
+        "Deal 20% more Damage for each different Skill your Squire has used in the past 8 seconds"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Surprise Attack",
+      "slug": "Surprise_Attack",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support"
+      ],
+      "category": "Blind",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": 110,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports any skill that Hits enemies, causing it to Blind on Hit against enemies on full life.",
+      "stat_lines": [
+        "Support Category: Blind",
+        "Cost Multiplier: 110%",
+        "Supported Skills Blind full life Enemies on Hit"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Vaal Standard",
+      "slug": "Vaal_Standard",
+      "gem_kind": "spirit",
+      "skill_type_label": "Spell",
+      "tags": [
+        "spell",
+        "buff",
+        "persistent",
+        "aoe",
+        "trigger",
+        "physical",
+        "duration",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 0,
+      "color": null,
+      "req_weights": {},
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Your placed Banners periodically forms fields of Blood Ground, dealing damage over time and applying Corrupted Blood to enemies in its area of effect, and Buffing Allies that enter them for a short time.",
+      "stat_lines": [],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Vampirism",
+      "slug": "Vampirism",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "attack",
+        "melee",
+        "strike"
+      ],
+      "category": "Vampirism",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Strikes you use yourself, providing a powerful Vampiric Boost every few seconds. Cannot Support Skills used by Minions.",
+      "stat_lines": [
+        "Support Category: Vampirism",
+        "Supported Skills are Vampirically Boosted once every 6 seconds"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Viper Strike",
+      "slug": "Viper_Strike",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "trigger",
+        "chaos",
+        "dagger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 1,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "22 Mana",
+      "mana_cost": 22,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": 85,
+      "attack_damage_pct": 164,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger"
+      ],
+      "description": "Perform a noxious stab that Poisons enemies. If the target is further away, dash to them and Trigger Virulent Burst in addition to the stab. Ambushing a target Empowers your next few Melee Attacks to also Trigger Virulent Burst the first time they Hit a target.",
+      "stat_lines": [
+        "Requires: Dagger"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Volatile Shades",
+      "slug": "Volatile_Shades",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 0,
+      "req_int": 5,
+      "color": "b",
+      "req_weights": {
+        "str": 0,
+        "dex": 0,
+        "int": 100
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 125,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Skills which create Shades, causing them to Trigger an explosion on death.",
+      "stat_lines": [
+        "Level: Copies parent gem level",
+        "Explosion radius is 1.6 metres",
+        "Modifiers to Shade Damage also apply to explosion Damage"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Whirling Blades",
+      "slug": "Whirling_Blades",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "projectile",
+        "physical",
+        "dagger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 7,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "40 Mana",
+      "mana_cost": 40,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 65,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger"
+      ],
+      "description": "Spin forward and throw a volley of knives in a spiral around you, Impaling targets Hit. Multiple knives can hit the same target. When Ambushing, throws additional knives based on the amount of Darkness expended.",
+      "stat_lines": [
+        "Requires: Dagger",
+        "Added Attack Time: +0.60s",
+        "Fires 20 projectiles",
+        "Fires 1 additional projectile for each Darkness spent when Ambushing",
+        "Fires 35% more projectiles while Dual Wielding",
+        "250% more magnitude of Impale",
+        "Inflicts Impale on Hit"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Whispers of the Damned",
+      "slug": "Whispers_of_the_Damned",
+      "gem_kind": "active",
+      "skill_type_label": "Warcry",
+      "tags": [
+        "warcry",
+        "aoe",
+        "chaos",
+        "duration",
+        "spread",
+        "dagger",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 5,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 0,
+      "req_dex": 51,
+      "req_int": 51,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 50,
+        "int": 50
+      },
+      "cost_text": "56 Mana",
+      "mana_cost": 56,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": 6.0,
+      "cast_time": 0.8,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Dagger"
+      ],
+      "description": "Whisper a malediction that condemns all who hear it to a shared fate. Chaos damage dealt to one linked target causes every other linked targets to Lose Life equal to the Chaos damage dealt. Also Empowers your subsequent Attacks to deal extra Chaos damage. Does not break Stealth",
+      "stat_lines": [
+        "Requires: Dagger",
+        "Warcry radius is 6 metres",
+        "Links enemies' fates for 8 seconds",
+        "Empowers 1 Attack for every 10 Power of enemies in range, counting up to 50 Power",
+        "Empowered Attacks gain 42% of their damage as extra Chaos damage"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Wind Blades",
+      "slug": "Wind_Blades",
+      "gem_kind": "support",
+      "skill_type_label": "Support",
+      "tags": [
+        "support",
+        "attack",
+        "melee",
+        "physical"
+      ],
+      "category": "Wind Blades",
+      "support_tier": null,
+      "uncut_gem_tier": null,
+      "snapshot_level": null,
+      "required_level": null,
+      "req_str": 0,
+      "req_dex": 5,
+      "req_int": 0,
+      "color": "g",
+      "req_weights": {
+        "str": 0,
+        "dex": 100,
+        "int": 0
+      },
+      "cost_text": null,
+      "mana_cost": null,
+      "spirit_cost": null,
+      "cost_multiplier_pct": 120,
+      "cooldown": null,
+      "cast_time": null,
+      "attack_speed_pct": null,
+      "attack_damage_pct": null,
+      "crit_chance": null,
+      "weapon_requirements": [],
+      "description": "Supports Melee Attacks that Hit and are made with Bladed weapons, causing them to inflict Wind Blades on Hit.",
+      "stat_lines": [
+        "Support Category: Wind Blades",
+        "Cost Multiplier: 120%",
+        "Hits from Supported Skills inflict 1 Wind Blade"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Worldcutter",
+      "slug": "Worldcutter",
+      "gem_kind": "active",
+      "skill_type_label": "Attack",
+      "tags": [
+        "attack",
+        "aoe",
+        "melee",
+        "strike",
+        "duration",
+        "channelling",
+        "staged",
+        "sword",
+        "grants_active_skill"
+      ],
+      "category": null,
+      "support_tier": null,
+      "uncut_gem_tier": 11,
+      "snapshot_level": 13,
+      "required_level": 52,
+      "req_str": 51,
+      "req_dex": 51,
+      "req_int": 0,
+      "color": "r",
+      "req_weights": {
+        "str": 50,
+        "dex": 50,
+        "int": 0
+      },
+      "cost_text": "15 Mana",
+      "mana_cost": 15,
+      "spirit_cost": null,
+      "cost_multiplier_pct": null,
+      "cooldown": null,
+      "cast_time": 2.67,
+      "attack_speed_pct": null,
+      "attack_damage_pct": 282,
+      "crit_chance": null,
+      "weapon_requirements": [
+        "Two Hand Sword"
+      ],
+      "description": "Channel to encase your sword with power and release to cleave the world in twain. Each Stage increases the area and damage of Strike. This Skill has its own Attack time.",
+      "stat_lines": [
+        "Requires: Two Hand Sword"
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    }
+  ],
+  "uniques": [
+    {
+      "name": "Abyssus",
+      "slug": "Abyssus",
+      "base_type": "Goliath Greathelm",
+      "item_class": "Helmet",
+      "slot_category": "helmet",
+      "req_level": 58,
+      "requirements": [
+        "Requires: Level 58, 82 Str"
+      ],
+      "properties": [
+        "Armour: 1026"
+      ],
+      "implicits": [],
+      "explicits": [
+        "250% increased Armour",
+        "50% increased Critical Hit Chance",
+        "+15 to all Attributes",
+        "Every Rage also grants 2 to 3 Added Physical Damage to Melee Attacks",
+        "Every Rage also grants 1% increased Damage Taken",
+        "Every Rage also grants 1 Life gained per enemy killed",
+        "Extra gore"
+      ],
+      "granted_skills": [],
+      "zh_tw": "深淵之喚",
+      "zh_cn": "深渊之唤"
+    },
+    {
+      "name": "Agnar",
+      "slug": "Agnar",
+      "base_type": "Vampiric Longsword",
+      "item_class": "Two Hand Sword",
+      "slot_category": "sword",
+      "req_level": 9,
+      "requirements": [
+        "Requires: Level 9, 14 Str, 11 Dex"
+      ],
+      "properties": [
+        "Physical Damage: 15-25",
+        "Critical Hit Chance: 10.01%",
+        "Attacks per Second: 1.25"
+      ],
+      "implicits": [
+        "Grants Skill: Level 19 Fangs of Agnar",
+        "Leeches 8.08% of Physical Damage as Life"
+      ],
+      "explicits": [
+        "Hits with this Weapon have 3 to 5 Added Cold Damage per Player Level",
+        "+5.01% to Critical Hit Chance",
+        "+10% to Critical Damage Bonus",
+        "Hits with this Weapon Penetrate 50% Cold Resistance against Frozen Enemies",
+        "62% increased Immobilisation Buildup",
+        "Life Leech recovers based on your Cold damage as well as Physical damage"
+      ],
+      "granted_skills": [
+        {
+          "name": "Fangs of Agnar",
+          "level": 19
+        }
+      ],
+      "zh_tw": "艾格納",
+      "zh_cn": "艾格纳"
+    },
+    {
+      "name": "Ako's Answer",
+      "slug": "Akos_Answer",
+      "base_type": "Barrier Quarterstaff",
+      "item_class": "Quarterstaff",
+      "slot_category": "staff",
+      "req_level": 37,
+      "requirements": [
+        "Requires: Level 37, 52 Dex, 22 Int"
+      ],
+      "properties": [
+        "Physical Damage: 92-154",
+        "Critical Hit Chance: 10.00%",
+        "Attacks per Second: 1.30"
+      ],
+      "implicits": [
+        "+15% to Block chance"
+      ],
+      "explicits": [
+        "149% increased Physical Damage",
+        "+1 to Level of all Melee Skills",
+        "50% increased Stun Buildup",
+        "Strike skills which create Bells are Ancestrally Boosted",
+        "Skills which create Bells have +2 to Limit",
+        "Bells you create are Immune to Elemental Ailments",
+        "Hits with this weapon do not count towards the number of Hits Bells take to destroy"
+      ],
+      "granted_skills": [],
+      "zh_tw": "艾寇的答案",
+      "zh_cn": "艾寇的答案"
+    },
+    {
+      "name": "Ashcaller",
+      "slug": "Ashcaller",
+      "base_type": "Searing Wand",
+      "item_class": "Wand",
+      "slot_category": "wand",
+      "req_level": 45,
+      "requirements": [
+        "Requires: Level 45, 80 Int"
+      ],
+      "properties": [],
+      "implicits": [
+        "Grants Skill: Level 14 Burning Effigy",
+        "Grants Skill: Level 14 Spirits of Ngamahu"
+      ],
+      "explicits": [
+        "Gain 50% of Damage as Extra Fire Damage",
+        "118% increased Fire Damage",
+        "The next 3 Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted",
+        "Ancestral Boost has 20% increased effect on your skills per summoned Spirit of Ngamahu",
+        "+1 to maximum Fire Infusions"
+      ],
+      "granted_skills": [
+        {
+          "name": "Burning Effigy",
+          "level": 14
+        },
+        {
+          "name": "Spirits of Ngamahu",
+          "level": 14
+        }
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Belmund's Bane",
+      "slug": "Belmunds_Bane",
+      "base_type": "Winged Dagger",
+      "item_class": "Dagger",
+      "slot_category": "dagger",
+      "req_level": 61,
+      "requirements": [
+        "Requires: Level 61, Dex 69, Int 49"
+      ],
+      "properties": [
+        "Physical Damage: 83-248",
+        "Critical Hit Chance: 21.51%",
+        "Attack per Second: 1.40"
+      ],
+      "implicits": [
+        "Grants Skill: Level 18 Batwing Brume",
+        "Projectile Attacks Chain an additional time"
+      ],
+      "explicits": [
+        "260% increased Physical Damage",
+        "+6.51% to Critical Hit Chance",
+        "Hits with this Weapon Impale 5 times",
+        "Extracting Impales causes you to recover 1% of Extracted damage as Life over 4 seconds",
+        "Targets you have Extracted Impale from cannot ever recover Life"
+      ],
+      "granted_skills": [
+        {
+          "name": "Batwing Brume",
+          "level": 18
+        }
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Benevolence",
+      "slug": "Benevolence",
+      "base_type": "Commander Sword",
+      "item_class": "One Hand Sword",
+      "slot_category": "sword",
+      "req_level": 54,
+      "requirements": [
+        "Requires: Level 54, 44 Str, 62 Dex"
+      ],
+      "properties": [
+        "Physical Damage: 40-54",
+        "Chaos Damage: 144-295",
+        "Critical Hit Chance: 15.74%",
+        "Attacks per Second: 1.45"
+      ],
+      "implicits": [
+        "Grants Skill: Level 20 Tear Through Reality",
+        "Rallies for 11% of Weapon Damage"
+      ],
+      "explicits": [
+        "+10.74% to Critical Hit Chance",
+        "Adds 144 to 295 Chaos damage",
+        "212% increased Magnitude of Ignite inflicted with this weapon",
+        "Chaos Incarnate"
+      ],
+      "granted_skills": [
+        {
+          "name": "Tear Through Reality",
+          "level": 20
+        }
+      ],
+      "zh_tw": "仁",
+      "zh_cn": "仁"
+    },
+    {
+      "name": "Elysium",
+      "slug": "Elysium",
+      "base_type": "Sickle Sword",
+      "item_class": "One Hand Sword",
+      "slot_category": "sword",
+      "req_level": 27,
+      "requirements": [
+        "Requires: Level 27, 24 Str, 33 Dex"
+      ],
+      "properties": [
+        "Physical Damage: 46-77",
+        "Critical Hit Chance: 7.00%",
+        "Attacks per Second: 1.60"
+      ],
+      "implicits": [
+        "Grants Skill: Level 20 Siege of Sands",
+        "25% increased Melee Strike Range with this weapon"
+      ],
+      "explicits": [
+        "Adds 29 to 41 Physical Damage",
+        "+239 to Accuracy Rating",
+        "14% increased Attack Speed",
+        "23% increased Area of Effect",
+        "Gain Sand-Ingrained after using a Skill from Ready Stance",
+        "Hits Break 102 Armour"
+      ],
+      "granted_skills": [
+        {
+          "name": "Siege of Sands",
+          "level": 20
+        }
+      ],
+      "zh_tw": "至福樂土",
+      "zh_cn": "至福乐土"
+    },
+    {
+      "name": "Fidelio",
+      "slug": "Fidelio",
+      "base_type": "Shaded Mask",
+      "item_class": "Helmet",
+      "slot_category": "helmet",
+      "req_level": 54,
+      "requirements": [
+        "Requires: Level 54, Dex 42, Int 42"
+      ],
+      "properties": [
+        "Evasion Rating: 296",
+        "Energy Shield: 93"
+      ],
+      "implicits": [
+        "Grants Skill: Level 18 Curtain Call"
+      ],
+      "explicits": [
+        "116% increased Evasion and Energy Shield",
+        "+17 to Dexterity and Intelligence",
+        "Chance to Deflect Hits is Lucky if Stealth has broken Recently",
+        "Surprise enemies in your Presence when you lose Stealth",
+        "Trigger Curtain Call when your Marks Activate"
+      ],
+      "granted_skills": [
+        {
+          "name": "Curtain Call",
+          "level": 18
+        }
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Hand of Weeping Black",
+      "slug": "Hand_of_Weeping_Black",
+      "base_type": "Rattling Sceptre",
+      "item_class": "Sceptre",
+      "slot_category": "sceptre",
+      "req_level": 26,
+      "requirements": [
+        "Requires: Level 26"
+      ],
+      "properties": [],
+      "implicits": [
+        "Grants Skill: Level 20 Skeletal Warrior Minion"
+      ],
+      "explicits": [
+        "Has No Spirit",
+        "Allies in your Presence deal 10 to 14 added Attack Physical Damage",
+        "Raise Zombie does not Consume a Corpse or Power Charge",
+        "Take Physical Damage equal to 20% of your maximum Life plus maximum Energy Shield when you Raise a Zombie",
+        "Raised Zombies are always empowered",
+        "Raised Zombies have infinite Duration"
+      ],
+      "granted_skills": [
+        {
+          "name": "Skeletal Warrior Minion",
+          "level": 20
+        }
+      ],
+      "zh_tw": "潸黯之手",
+      "zh_cn": "潸黯之手"
+    },
+    {
+      "name": "Hiltless",
+      "slug": "Hiltless",
+      "base_type": "Arced Blade",
+      "item_class": "Two Hand Sword",
+      "slot_category": "sword",
+      "req_level": 27,
+      "requirements": [
+        "Requires: Level 27, 33 Str, 24 Dex"
+      ],
+      "properties": [
+        "Physical Damage: 60-109",
+        "Critical Hit Chance: 5.00%",
+        "Attacks per Second: 1.46"
+      ],
+      "implicits": [],
+      "explicits": [
+        "99% increased Physical Damage",
+        "12% increased Attack Speed",
+        "You are Blood-Soaked",
+        "Skill that consume Blood-Soaked deal 4 to 8 Added Physical Damage per 10 Blood Loss you have",
+        "Take Physical Damage equal to 8% of your maximum Life when you use an Attack",
+        "Physical damage taken this way causes Blood Loss"
+      ],
+      "granted_skills": [],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Kaom's Roots",
+      "slug": "Kaoms_Roots",
+      "base_type": "Monument Greaves",
+      "item_class": "Boots",
+      "slot_category": "boots",
+      "req_level": 54,
+      "requirements": [
+        "Requires: Level 54, 72 Str"
+      ],
+      "properties": [
+        "Armour: 206"
+      ],
+      "implicits": [
+        "Grants Skill: Level 19 Mountain's Wake"
+      ],
+      "explicits": [
+        "+302 to maximum Life",
+        "Cannot be Knocked Back",
+        "Cannot be Light Stunned",
+        "Your speed is unaffected by Slows",
+        "Gain 1 Crushing Pressure every 0.25 seconds while stationary, up to a maximum of 10",
+        "Consume 1 Crushing Pressure to Trigger Mountain's Wake every 0.20 seconds while moving"
+      ],
+      "granted_skills": [
+        {
+          "name": "Mountain's Wake",
+          "level": 19
+        }
+      ],
+      "zh_tw": "岡姆的穩重之靴",
+      "zh_cn": "冈姆的稳重之靴"
+    },
+    {
+      "name": "Molten Tenet",
+      "slug": "Molten_Tenet",
+      "base_type": "Plate Belt",
+      "item_class": "Belts",
+      "slot_category": "belt",
+      "req_level": 24,
+      "requirements": [
+        "Requires: Level 24"
+      ],
+      "properties": [],
+      "implicits": [
+        "Has (1 - 3) Charm Slots",
+        "+(140 - 180) to Armour"
+      ],
+      "explicits": [
+        "Gain 10% of Physical Damage as Extra Fire Damage",
+        "+(10-20) to Strength",
+        "+(25-50)% to Fire Resistance",
+        "(25-50)% of Armour also applies to Fire Damage",
+        "Enemies in your Presence Gain 10% of their Physical Damage as Extra Fire Damage",
+        "10% of Fire Damage prevented Recouped as Life"
+      ],
+      "granted_skills": [],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Nightwalker",
+      "slug": "Nightwalker",
+      "base_type": "Frayed Shoes",
+      "item_class": "Boots",
+      "slot_category": "boots",
+      "req_level": 5,
+      "requirements": [
+        "Requires: Level 5"
+      ],
+      "properties": [
+        "Evasion Rating: 38",
+        "Energy Shield: 32"
+      ],
+      "implicits": [
+        "Grants Skill: Level 8 Shadowstep"
+      ],
+      "explicits": [
+        "10% increased Movement Speed",
+        "+23 to Evasion Rating",
+        "+22 to maximum Energy Shield",
+        "+2 to Shade Limit",
+        "10% increased Movement Speed while in Stealth"
+      ],
+      "granted_skills": [
+        {
+          "name": "Shadowstep",
+          "level": 8
+        }
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "Oro's Sacrifice",
+      "slug": "Oros_Sacrifice",
+      "base_type": "Twilight Longsword",
+      "item_class": "Two Hand Sword",
+      "slot_category": "sword",
+      "req_level": 54,
+      "requirements": [
+        "Requires: Level 54, 62 Str, 44 Dex"
+      ],
+      "properties": [
+        "Fire Damage: 248-384",
+        "Critical Hit Chance: 5.00%",
+        "Attacks per Second: 1.51"
+      ],
+      "implicits": [
+        "Grants Skill: Level 19 Infernal Step",
+        "Bejewelled"
+      ],
+      "explicits": [
+        "No Physical Damage",
+        "Adds 248 to 384 Fire Damage",
+        "21% increased Attack Speed",
+        "Hits with this Weapon always Ignite targets that are on Full Life",
+        "Gain 12% of Damage as Extra Fire Damage per Sacrificial Flame",
+        "Gain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame"
+      ],
+      "granted_skills": [
+        {
+          "name": "Infernal Step",
+          "level": 19
+        }
+      ],
+      "zh_tw": "歐羅的貢品",
+      "zh_cn": "欧罗的贡品"
+    },
+    {
+      "name": "Riptide",
+      "slug": "Riptide",
+      "base_type": "Seaglass Spear",
+      "item_class": "Spear",
+      "slot_category": "spear",
+      "req_level": 51,
+      "requirements": [
+        "Requires: Level 51, 29 Str, 71 Dex, 50 Int"
+      ],
+      "properties": [
+        "Physical Damage: 29-54",
+        "Cold Damage: 121-237",
+        "Critical Hit Chance: 13.38%",
+        "Attacks per Second: 1.55"
+      ],
+      "implicits": [
+        "Grants Skill: Spear Throw",
+        "Grants Skill: Level 19 Tasalio's Charge"
+      ],
+      "explicits": [
+        "Adds 121 to 237 Cold Damage",
+        "Gain 25% of Damage as Extra Cold Damage against Frozen targets",
+        "+5.88% to Critical Hit Chance",
+        "+26 to Dexterity",
+        "246% increased Freeze Buildup inflicted on Parried targets"
+      ],
+      "granted_skills": [
+        {
+          "name": "Spear Throw",
+          "level": null
+        },
+        {
+          "name": "Tasalio's Charge",
+          "level": 19
+        }
+      ],
+      "zh_tw": "毀浪",
+      "zh_cn": "毁浪"
+    },
+    {
+      "name": "Siegebreaker",
+      "slug": "Siegebreaker",
+      "base_type": "Ornate Belt",
+      "item_class": "Belt",
+      "slot_category": "belt",
+      "req_level": 50,
+      "requirements": [
+        "Requires: Level 50"
+      ],
+      "properties": [],
+      "implicits": [
+        "Grants Skill: Level 14 Bunkerbuster",
+        "Has (1-3) Charm Slot",
+        "(10-15)% reduced Charm Charges used"
+      ],
+      "explicits": [
+        "+84 to maximum Life",
+        "+28 to Strength",
+        "Minions have 25% increased maximum Life",
+        "Minions Regenerate 1.2% of maximum Life per second",
+        "-1.5 seconds to Minion Revival timer when you cast Bunkerbuster"
+      ],
+      "granted_skills": [
+        {
+          "name": "Bunkerbuster",
+          "level": 14
+        }
+      ],
+      "zh_tw": null,
+      "zh_cn": null
+    },
+    {
+      "name": "The Leviathan",
+      "slug": "The_Leviathan",
+      "base_type": "Chieftain Cuirass",
+      "item_class": "Body Armour",
+      "slot_category": "body",
+      "req_level": 50,
+      "requirements": [
+        "Requires: Level 50, 80 Str"
+      ],
+      "properties": [
+        "Armour: 1287"
+      ],
+      "implicits": [],
+      "explicits": [
+        "230% increased Armour",
+        "+30 to Spirit",
+        "+43% to Fire and Cold Resistances",
+        "Gain 1 Leviathan Scale every 4 seconds",
+        "Gain 3 Leviathan Scales for each Endurance Charge you consume",
+        "You have no Lightning Resistance"
+      ],
+      "granted_skills": [],
+      "zh_tw": "利維坦",
+      "zh_cn": "利维坦"
+    },
+    {
+      "name": "The Wanderer",
+      "slug": "The_Wanderer",
+      "base_type": "Leather Vest",
+      "item_class": "Body Armour",
+      "slot_category": "body",
+      "req_level": null,
+      "requirements": [],
+      "properties": [
+        "Evasion Rating: 30"
+      ],
+      "implicits": [],
+      "explicits": [
+        "+125 to Ailment Threshold",
+        "20% increased Experience gain",
+        "1% reduced Experience gained per 5 Player levels",
+        "Ignore all Movement Penalties from Armour",
+        "You cannot increase the Rarity of Items found",
+        "Wayfarer"
+      ],
+      "granted_skills": [],
+      "zh_tw": "漂泊旅者",
+      "zh_cn": "漂泊旅者"
+    },
+    {
+      "name": "The Watcher in the Dark",
+      "slug": "The_Watcher_in_the_Dark",
+      "base_type": "Rotwood Oar",
+      "item_class": "Staff",
+      "slot_category": "staff",
+      "req_level": 65,
+      "requirements": [
+        "Requires: Level 65, 114 Int"
+      ],
+      "properties": [],
+      "implicits": [
+        "Grants Skill: Level 19 Abyssal Pact",
+        "Grants Skill: Level 19 Lightless Stalker"
+      ],
+      "explicits": [
+        "+133 to Spirit",
+        "+1 to Level of all Minion Skills",
+        "18% reduced Cast Speed",
+        "Minions deal 112% increased Damage",
+        "Minions explode on death, dealing 11% of their maximum life as Physical Damage to enemies within 2 metres"
+      ],
+      "granted_skills": [
+        {
+          "name": "Abyssal Pact",
+          "level": 19
+        },
+        {
+          "name": "Lightless Stalker",
+          "level": 19
+        }
+      ],
+      "zh_tw": "黑暗中的看守者",
+      "zh_cn": "黑暗中的看守者"
+    },
+    {
+      "name": "Windripper",
+      "slug": "Windripper",
+      "base_type": "Greatbow",
+      "item_class": "Bow",
+      "slot_category": "bow",
+      "req_level": 54,
+      "requirements": [
+        "Requires: Level 54, 62 Str, 62 Dex"
+      ],
+      "properties": [
+        "Physical Damage: 74-156",
+        "Critical Hit Chance: 6.50%",
+        "Attacks per Second: 1.29"
+      ],
+      "implicits": [
+        "Grants Skill: Level 19 Perfect Squall"
+      ],
+      "explicits": [
+        "100% increased Physical Damage",
+        "Gain 30% of Damage as Extra Lightning Damage",
+        "Gain 30% of Damage as Extra Cold Damage",
+        "12% increased Attack Speed",
+        "Hits with this weapon Penetrate infinite Lightning Resistance of Shocked monsters",
+        "Hits with this weapon Penetrate infinite Cold Resistance of Chilled monsters",
+        "43% increased Magnitude of Non-Damaging Ailments you inflict"
+      ],
+      "granted_skills": [
+        {
+          "name": "Perfect Squall",
+          "level": 19
+        }
+      ],
+      "zh_tw": "裂風",
+      "zh_cn": "裂风"
+    }
+  ],
+  "crafting_items": [
+    {
+      "lever_id": "bloodvial_of_eldra",
+      "name": "Bloodvial of Eldra",
+      "slug": "Bloodvial_of_Eldra",
+      "category": "bloodmark",
+      "stack_size": 20,
+      "applies_to_rarities": "rare->replace_chosen_suffix_with_bloodmark",
+      "target_classes": [
+        "Body Armour",
+        "Helmet",
+        "Gloves",
+        "Boots",
+        "Shield",
+        "Tower Shield",
+        "Crest Shield",
+        "Targe",
+        "Buckler",
+        "Focus",
+        "Belt"
+      ],
+      "max_item_level": null,
+      "min_mod_level_floor": 65,
+      "omen_side_constraint": "suffix",
+      "description": "Applies a Bloodmark in place of a suffix modifier of your choice on a Rare Armour or Belt",
+      "zh_tw": "艾爾德拉的血瓶",
+      "zh_cn": "艾尔德拉的血瓶"
+    },
+    {
+      "lever_id": "bloodvial_of_komaki",
+      "name": "Bloodvial of Komaki",
+      "slug": "Bloodvial_of_Komaki",
+      "category": "bloodmark",
+      "stack_size": 20,
+      "applies_to_rarities": "rare->replace_chosen_suffix_with_bloodmark",
+      "target_classes": [
+        "Weapon",
+        "Quiver"
+      ],
+      "max_item_level": null,
+      "min_mod_level_floor": 65,
+      "omen_side_constraint": "suffix",
+      "description": "Applies a Bloodmark in place of a suffix modifier of your choice on a Rare Weapon or Quiver",
+      "zh_tw": "科馬凱的血瓶",
+      "zh_cn": "科马凯的血瓶"
+    },
+    {
+      "lever_id": "bloodvial_of_rithva",
+      "name": "Bloodvial of Rithva",
+      "slug": "Bloodvial_of_Rithva",
+      "category": "bloodmark",
+      "stack_size": 20,
+      "applies_to_rarities": "rare->replace_chosen_suffix_with_bloodmark",
+      "target_classes": [
+        "Amulet",
+        "Ring"
+      ],
+      "max_item_level": null,
+      "min_mod_level_floor": 65,
+      "omen_side_constraint": "suffix",
+      "description": "Applies a Bloodmark in place of a suffix modifier of your choice on a Rare Amulet or Ring",
+      "zh_tw": "瑞瑟瓦的血瓶",
+      "zh_cn": "瑞瑟瓦的血瓶"
+    },
+    {
+      "lever_id": "crimson_iron",
+      "name": "Crimson Iron",
+      "slug": "Crimson_Iron",
+      "category": "forgemark",
+      "stack_size": 20,
+      "applies_to_rarities": "rare->replace_chosen_mod_with_forgemark",
+      "target_classes": [
+        "Weapon",
+        "Quiver"
+      ],
+      "max_item_level": 64,
+      "min_mod_level_floor": null,
+      "omen_side_constraint": null,
+      "description": "Applies a Forgemark in place of a modifier of your choice on a Rare Weapon or Quiver",
+      "zh_tw": "腥紅鐵錠",
+      "zh_cn": "腥红铁锭"
+    },
+    {
+      "lever_id": "scarlet_hide",
+      "name": "Scarlet Hide",
+      "slug": "Scarlet_Hide",
+      "category": "forgemark",
+      "stack_size": 20,
+      "applies_to_rarities": "rare->replace_chosen_mod_with_forgemark",
+      "target_classes": [
+        "Body Armour",
+        "Helmet",
+        "Gloves",
+        "Boots",
+        "Shield",
+        "Tower Shield",
+        "Crest Shield",
+        "Targe",
+        "Buckler",
+        "Focus",
+        "Belt"
+      ],
+      "max_item_level": 64,
+      "min_mod_level_floor": null,
+      "omen_side_constraint": null,
+      "description": "Applies a Forgemark in place of a modifier of your choice on a Rare Armour or Belt",
+      "zh_tw": "鮮紅皮革",
+      "zh_cn": "鲜红皮革"
+    },
+    {
+      "lever_id": "vermilion_gold",
+      "name": "Vermilion Gold",
+      "slug": "Vermilion_Gold",
+      "category": "forgemark",
+      "stack_size": 20,
+      "applies_to_rarities": "rare->replace_chosen_mod_with_forgemark",
+      "target_classes": [
+        "Amulet",
+        "Ring"
+      ],
+      "max_item_level": 64,
+      "min_mod_level_floor": null,
+      "omen_side_constraint": null,
+      "description": "Applies a Forgemark in place of a modifier of your choice on a Rare Amulet or Ring",
+      "zh_tw": "朱紅金錠",
+      "zh_cn": "朱红金锭"
+    }
+  ],
+  "zh_labels": {
+    "skill": {
+      "Bloodied Blade": {
+        "zh_tw": "浴血之刃",
+        "zh_cn": "浴血之刃"
+      },
+      "Concussive Trap": {
+        "zh_tw": "震盪陷阱",
+        "zh_cn": "震荡陷阱"
+      },
+      "Cyclone": {
+        "zh_tw": "旋風斬",
+        "zh_cn": "旋风斩"
+      },
+      "Demon Magus": {
+        "zh_tw": "恶魔术士",
+        "zh_cn": "恶魔术士"
+      },
+      "Ethereal Knives": {
+        "zh_tw": "虛空匕首",
+        "zh_cn": "虚空匕首"
+      },
+      "Explosive Grenade": {
+        "zh_tw": "高爆榴弹",
+        "zh_cn": "高爆榴弹"
+      },
+      "Fan The Flames": {
+        "zh_tw": "煽风点火",
+        "zh_cn": "煽风点火"
+      },
+      "Freezing Trap": {
+        "zh_tw": "急凍陷阱",
+        "zh_cn": "急冻陷阱"
+      },
+      "From the Icy Brink": {
+        "zh_tw": "死凍邊緣",
+        "zh_cn": "死冻边缘"
+      },
+      "Haemorrhage": {
+        "zh_tw": "弒血連斬",
+        "zh_cn": "弑血连斩"
+      },
+      "Infernal Empowerment": {
+        "zh_tw": "煉獄強化",
+        "zh_cn": "炼狱强化"
+      },
+      "Living Lightning": {
+        "zh_tw": "活体闪电",
+        "zh_cn": "活体闪电"
+      },
+      "Null Trap": {
+        "zh_tw": "空無陷阱",
+        "zh_cn": "空无陷阱"
+      },
+      "Perforate": {
+        "zh_tw": "裂地刺穿",
+        "zh_cn": "裂地刺穿"
+      },
+      "Sand Scour": {
+        "zh_tw": "沙塵斬",
+        "zh_cn": "沙尘斩"
+      },
+      "Shroud": {
+        "zh_tw": "幽影",
+        "zh_cn": "幽影"
+      },
+      "Summon Infernal Hound": {
+        "zh_tw": "召唤炽焰猎犬",
+        "zh_cn": "召唤炽焰猎犬"
+      }
+    },
+    "unique": {
+      "Abyssus": {
+        "zh_tw": "深淵之喚",
+        "zh_cn": "深渊之唤"
+      },
+      "Agnar": {
+        "zh_tw": "艾格納",
+        "zh_cn": "艾格纳"
+      },
+      "Ako's Answer": {
+        "zh_tw": "艾寇的答案",
+        "zh_cn": "艾寇的答案"
+      },
+      "Benevolence": {
+        "zh_tw": "仁",
+        "zh_cn": "仁"
+      },
+      "Elysium": {
+        "zh_tw": "至福樂土",
+        "zh_cn": "至福乐土"
+      },
+      "Hand of Weeping Black": {
+        "zh_tw": "潸黯之手",
+        "zh_cn": "潸黯之手"
+      },
+      "Kaom's Roots": {
+        "zh_tw": "岡姆的穩重之靴",
+        "zh_cn": "冈姆的稳重之靴"
+      },
+      "Oro's Sacrifice": {
+        "zh_tw": "歐羅的貢品",
+        "zh_cn": "欧罗的贡品"
+      },
+      "Riptide": {
+        "zh_tw": "毀浪",
+        "zh_cn": "毁浪"
+      },
+      "The Leviathan": {
+        "zh_tw": "利維坦",
+        "zh_cn": "利维坦"
+      },
+      "The Wanderer": {
+        "zh_tw": "漂泊旅者",
+        "zh_cn": "漂泊旅者"
+      },
+      "The Watcher in the Dark": {
+        "zh_tw": "黑暗中的看守者",
+        "zh_cn": "黑暗中的看守者"
+      },
+      "Windripper": {
+        "zh_tw": "裂風",
+        "zh_cn": "裂风"
+      }
+    },
+    "currency": {
+      "Bloodvial of Eldra": {
+        "zh_tw": "艾爾德拉的血瓶",
+        "zh_cn": "艾尔德拉的血瓶"
+      },
+      "Bloodvial of Komaki": {
+        "zh_tw": "科馬凱的血瓶",
+        "zh_cn": "科马凯的血瓶"
+      },
+      "Bloodvial of Rithva": {
+        "zh_tw": "瑞瑟瓦的血瓶",
+        "zh_cn": "瑞瑟瓦的血瓶"
+      },
+      "Crimson Iron": {
+        "zh_tw": "腥紅鐵錠",
+        "zh_cn": "腥红铁锭"
+      },
+      "Scarlet Hide": {
+        "zh_tw": "鮮紅皮革",
+        "zh_cn": "鲜红皮革"
+      },
+      "Vermilion Gold": {
+        "zh_tw": "朱紅金錠",
+        "zh_cn": "朱红金锭"
+      }
+    }
+  }
+}

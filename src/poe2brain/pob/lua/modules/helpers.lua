@@ -378,8 +378,14 @@ return function(ctx)
 	local function loadEngineFromXML(xmlText, buildName)
 		local mainObj = ctx.mainObj
 		teardownActiveBuild()
+		if __mainObject__ then __mainObject__.promptMsg = nil end
 		mainObj:SetMode("BUILD", false, buildName or "Imported Build", xmlText)
 		runCallback("OnFrame")
+		if __mainObject__ and __mainObject__.promptMsg then
+			local errMsg = tostring(__mainObject__.promptMsg)
+			__mainObject__.promptMsg = nil
+			error(errMsg, 0)
+		end
 		closeAllPopups()
 		local build = mainObj.modes["BUILD"]
 		ctx.build = build
@@ -627,7 +633,8 @@ return function(ctx)
 		-- Check whether line 1 or line 2 is a known PoE2 base item
 		local baseIdx = nil
 		for i = 1, math.min(3, #lines) do
-			if ctx.build.data.itemBases[lines[i]] then
+			if (ctx.build.data.itemBasesByName and ctx.build.data.itemBasesByName[lines[i]])
+				or (ctx.build.data.itemBases and ctx.build.data.itemBases[lines[i]]) then
 				baseIdx = i
 				break
 			end

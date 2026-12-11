@@ -205,6 +205,8 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#0b0
 .mk.gem{color:#7ff0e4;background:#10332f;border:1px solid #1b6a65}.mk.gem::before{content:"◆"}
 .rnext{margin-top:8px;font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .rnext b{color:var(--text)}
+/* links on the dark boxes: the browser's default dark blue is unreadable there */
+.rupd a,.rpend a,.roff a,.pkwarn a,.dcbox a,.rlegend a,.help a,.extl a{color:#8cc4e8}.rupd a:visited,.rpend a:visited,.roff a:visited,.pkwarn a:visited,.dcbox a:visited,.rlegend a:visited,.help a:visited{color:#b9a6e8}
 .rupd{border:1px solid #2e6b4a;background:#10221a;color:#9be3b8;border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:12px}
 .rpend{border:1px solid #5a4e8a;background:#1a1730;color:#cfc4ff;border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:12px}
 .roff{border:1px solid #6b5a2e;background:#221b10;color:var(--warn);border-radius:6px;padding:4px 8px;margin-bottom:6px;font-size:12px}
@@ -994,7 +996,7 @@ let CLASSES = null;
 const ZH_CLASS = {Ranger:'遊俠',Huntress:'女獵人',Witch:'女巫',Sorceress:'女術者',Warrior:'戰士',Mercenary:'傭兵',Monk:'僧侶',Druid:'德魯伊',Shadow:'暗影刺客',Marauder:'野蠻人',Templar:'聖騎士',Duelist:'決鬥者',
   Deadeye:'銳眼',Pathfinder:'追獵者',Amazon:'亞馬遜','Spirit Walker':'魂靈行者',Ritualist:'儀式行者',Infernalist:'獄火師','Blood Mage':'血法師',Lich:'巫妖','Abyssal Lich':'深淵妖巫',
   Stormweaver:'風暴編織者',Chronomancer:'時空幻術師','Disciple of Varashta':'瓦拉什塔門徒',Titan:'泰坦',Warbringer:'戰爭使者','Smith of Kitava':'奇塔弗工匠',Tactician:'智勇軍師',
-  Witchhunter:'女巫獵人','Gemling Legionnaire':'古靈軍團','Martial Artist':'武聖',Invoker:'祈靈者','Acolyte of Chayula':'夏烏拉侍僧',Oracle:'天啟先知',Shaman:'狂徒薩滿'};
+  Witchhunter:'女巫獵人','Gemling Legionnaire':'古靈軍團','Martial Artist':'武聖',Invoker:'祈靈者','Acolyte of Chayula':'夏烏拉侍僧',Oracle:'天啟先知',Shaman:'狂徒薩滿',Knight:'斷罪驍騎','Master at Arms':'萬兵之主',Assassin:'刺客',Infiltrator:'潛伏者'};
 const zhc = n => ZH_CLASS[n] ? `${ZH_CLASS[n]}（${n}）` : n;
 function fillAsc() {
   const c = (CLASSES || []).find(x => x.name === $('#ncClass').value);
@@ -1265,6 +1267,7 @@ function gemRowH(grp) {
 function guideMetaBox(g) {
   const m = g.meta || {}, u = m.update;
   let h = '';
+  if (m.tier === 'RIP') h += `<div class="pkwarn">🪦 Maxroll 的 1.0 開荒強度榜把這個流派列為 <b>RIP</b>（被削到不建議拿來開荒）。建議先到「挑流派」換一個 1.0 的開荒流派。</div>`;
   if (u) {
     const d = u.diff || {};
     const gl = (xs, sign) => (xs || []).map(x => `<span class="badge ${sign === '+' ? 'new' : 'old'}" title="${esc(x.name)}">${sign}${esc(x.zh || x.name)}${x.support ? '<small>（輔助）</small>' : ''}</span>`).join('');
@@ -1427,7 +1430,7 @@ function renderPicker() {
     .filter(g => !PK.meta || (PK.meta === 'lv' ? g.metas.some(x => x === 'leveling' || x === 'league-starter') : g.metas.includes('endgame')))
     .filter(g => !q || g.title.toLowerCase().includes(q) || (g.skills || []).some(s => s.zh.includes(q) || s.en.toLowerCase().includes(q)));
   const newest = g => (String(g.patch).startsWith('1.') ? 1 : 0);
-  const trank = g => (g.tier ? 'SABCD'.indexOf(g.tier.tier) + 0 : 9);
+  const trank = g => (!g.tier ? 9 : g.tier.tier === 'RIP' ? 99 : 'SABCD'.indexOf(g.tier.tier));
   list.sort(PK.sort === 'new' ? (a, b) => b.updated - a.updated
     : (a, b) => newest(b) - newest(a) || (trank(a) - trank(b)) || (b.sticky - a.sticky) || (b.updated - a.updated));
   $('#pkWhen').textContent = P.fetched_at ? '清單更新：' + daysAgo(P.fetched_at) : '';
@@ -1463,7 +1466,7 @@ function renderPicker() {
     const isCur = P.target_source && P.target_source === g.url;
     const patch = g.patch ? `<span class="badge ${String(g.patch).startsWith('1.') ? 'new' : 'old'}" title="${esc(g.patch_name)}">${esc(g.patch)}${String(g.patch).startsWith('1.') ? '' : ' 舊版'}</span>` : '';
     return `<div class="pkcard ${isCur ? 'cur' : ''} ${g.sticky ? 'sticky' : ''}">
-      <div class="tags">${ascs.map(a => `<span class="badge asc">${esc(a.zh || a.en)}</span>`).join('')}${(g.meta_labels || []).map(x => `<span class="badge meta">${esc(x)}</span>`).join('')}${patch}${tierBadge(g.tier)}${g.sticky ? '<span class="badge pick">★ 編輯推薦</span>' : ''}${isCur ? '<span class="badge ok">✓ 目前目標</span>' : ''}</div>
+      <div class="tags">${ascs.map(a => `<span class="badge asc">${esc(a.zh || a.en)}</span>`).join('')}${(g.meta_labels || []).map(x => `<span class="badge meta">${esc(x)}</span>`).join('')}${patch}${guideTier(g.tier)}${g.sticky ? '<span class="badge pick">★ 編輯推薦</span>' : ''}${isCur ? '<span class="badge ok">✓ 目前目標</span>' : ''}</div>
       <div class="tt">${esc(g.title)}</div>
       ${(g.skills || []).length ? `<div class="sk">${g.skills.map(s => esc(s.zh) + ' <small class="muted">' + esc(s.en) + '</small>').join('、')}</div>` : ''}
       <div class="by">${esc(g.author)} · ${esc(daysAgo(g.updated))}更新 · Maxroll</div>
@@ -1478,9 +1481,10 @@ function renderPicker() {
       <span class="muted">${list.length} 個攻略</span></div>
     ${errs}${dc}${warn}<div class="pkgrid">${cards || '<div class="empty">這個職業／昇華目前沒有 Maxroll 攻略，可以看上面 poe.ninja 或 Mobalytics 的連結。</div>'}</div>`;
 }
-function tierBadge(t) {
+function guideTier(t) {
   if (!t) return '';
-  const TL = ((PICK || {}).tierlist || {}), mv = {oneUp: '↑', overOneUp: '↑↑', oneDown: '↓', overOneDown: '↓↓'}[t.move] || '';
+  const TL = ((PICK || {}).tierlist || {}), mv = {isUp1: '↑', isUp2: '↑↑', isDown1: '↓', isDown2: '↓↓', oneUp: '↑', overOneUp: '↑↑', oneDown: '↓', overOneDown: '↓↓'}[t.move] || '';
+  if (t.tier === 'RIP') return `<span class="badge old" title="Maxroll 開荒強度榜 ${esc(TL.patch || '')}（${esc(TL.modified || '')} 更新）把它列為 RIP：被削到不建議拿來開荒">${esc(TL.patch || '')} 不建議（RIP）</span>`;
   return `<span class="badge tier t${esc(t.tier)}" title="Maxroll 開荒強度榜 ${esc(TL.patch || '')}（${esc(TL.modified || '')} 更新）${t.new ? '，新上榜' : ''}${mv ? '，比上次' + (mv.includes('↑') ? '升' : '降') : ''}">開荒 ${esc(t.tier)}${mv}${t.new ? ' 新' : ''}</span>`;
 }
 async function pickGuide(i, btn) {
@@ -1580,15 +1584,14 @@ function renderRoute() {
     return;
   }
   const off = r.pending ? '' : r.off_route ? `<div class="roff">⚠ 你現在在「${esc(r.off_route)}」，不在路線附近；路線先停在原本的位置。走回路線上的區域就會自動接上，或用上方按鈕手動跳。</div>` : '';
-  const noGuide = r.no_guide ? `<div class="rpend">📍 ${esc(r.act_name)}目前只有<b>區域順序</b>，逐區攻略還沒出（1.0 新章節）。路線會照區域繼續跟著你走，「下一站」可以照著走；流亡鑑價補上攻略後，這裡會出現「套用新路線」。也可以先看<a href="https://devilcatpoe.com/starter/campaign-walkthrough" target="_blank" rel="noopener">惡魔貓的章節全攻略 ↗</a>。</div>` : '';
-  const steps = noGuide + r.steps.filter(st => (st.parts || []).some(x => (x.text || '').trim()) || (st.sub || []).length).map(st => `<div class="rstep ${st.warn ? 'warn' : ''} ${st.done ? 'done' : ''}">${st.tier ? `<button class="ck" data-rk="${st.key}" title="${st.done ? (st.auto ? esc(st.proof || '遊戲記錄顯示已經拿到') : '已經做了（點一下取消）') : '做完／拿到了就點一下，變灰色'}">${st.done ? '✓' : ''}</button>` : `<span class="ic">${st.warn ? '⚠' : '▸'}</span>`}<span class="tx">${st.tier ? `<span class="tier2 ${st.tier}" title="${esc(st.why)}">${TIERNAME[st.tier]}</span>` : ''}${st.warn && st.tier ? '⚠ ' : ''}${routeParts(st.parts)}${$('#routeSub').checked ? st.sub.map(x => `<span class="sub">${esc(x)}</span>`).join('') : ''}</span></div>`).join('');
+  const steps = r.steps.map(st => `<div class="rstep ${st.warn ? 'warn' : ''} ${st.done ? 'done' : ''}">${st.tier ? `<button class="ck" data-rk="${st.key}" title="${st.done ? (st.auto ? esc(st.proof || '遊戲記錄顯示已經拿到') : '已經做了（點一下取消）') : '做完／拿到了就點一下，變灰色'}">${st.done ? '✓' : ''}</button>` : `<span class="ic">${st.warn ? '⚠' : '▸'}</span>`}<span class="tx">${st.tier ? `<span class="tier2 ${st.tier}" title="${esc(st.why)}">${TIERNAME[st.tier]}</span>` : ''}${st.warn && st.tier ? '⚠ ' : ''}${routeParts(st.parts)}${$('#routeSub').checked ? st.sub.map(x => `<span class="sub">${esc(x)}</span>`).join('') : ''}</span></div>`).join('');
   const nx = r.next ? `<div class="rnext">下一站 ➜ <b>${esc(r.next.area)}</b>${r.next.act !== r.act ? `<span class="act lvchip">${esc(r.next.act_name)}</span>` : ''}${(r.next.marks || []).map(k => `<span class="mk ${k === 'warn' ? '' : k}" style="${k === 'warn' ? 'color:#ffb347' : ''}">${k === 'warn' ? '⚠ ' : ''}${MKNAME[k]}</span>`).join('')}</div>` : '<div class="rnext">這是路線的最後一區</div>';
   const pg = r.progress;
   const main = `<div class="rmain"><div class="zonehd"><span class="act">${esc(r.act_name)}</span><span class="zn">${esc(r.zone.name)}</span><span class="pg">本章第 ${pg.act_block}/${pg.act_blocks} 區</span>${lvl}${where}</div>
     <div class="prog" title="整條路線 ${pg.block}/${pg.blocks}"><i style="width:${Math.round(100 * pg.block / pg.blocks)}%"></i></div>${routeDataBox(r)}${off}${layoutTip(r.layout, (r.data || {}).layout_stale)}${steps}${nx}
     <div class="rlegend">圖例：<span class="tier2 must">必拿</span>永久獎勵 <span class="tier2 rec">推薦</span>物品寶石 <span class="tier2 skip">可略</span> <span class="mk passive">天賦點</span><span class="mk spirit">精魂</span><span class="mk gem">寶石</span><span style="color:#ffb347">⚠ 要特別注意</span><span title="${esc(`exile-appraiser ${r.source.ref || ''} (${(r.source.commit || '').slice(0, 7)})，MIT 授權；遊戲資料 ${(r.data || {}).game_version || '?'}${(r.data || {}).origin === 'downloaded' ? '；已下載新版' : '；內建版本'}`)}">路線：流亡鑑價繁中攻略 ${esc((r.data || {}).game_version || '')}${(r.data || {}).origin === 'downloaded' ? '（已更新）' : ''}</span> <a href="#" onclick="routeData('check');return false" title="檢查流亡鑑價有沒有新版路線">檢查路線更新</a></div></div>`;
   const ST = {done: '✓', here: '●', todo: '○', missed: '⚠'};
-  const rw = r.rewards.length ? r.rewards.map(x => `<div class="rwd ${x.state}" data-rk="${x.key}" title="${esc(x.why)}${x.proof ? '\n' + esc(x.proof) : ''}${x.state === 'missed' ? '\n已經走過這區但還沒勾：拿了就點一下；沒拿可以回頭補' : '\n點一下標記已拿／取消'}"><span class="st">${ST[x.state]}</span><span>${x.k === 'perm' ? `<span class="tier2 must">${esc(x.why.replace(/^永久：/, ''))}</span>` : `<span class="mk ${x.k}" style="font-size:11px">${MKNAME[x.k]}</span>`} <span class="an">${esc(x.area)}</span>${x.state === 'missed' ? ' <b style="color:var(--bad);font-size:11px">可能漏拿</b>' : ''}${x.auto ? '<span class="auto">遊戲記錄</span>' : ''}<br>${esc(x.text)}</span></div>`).join('') : '<div class="help">這一章沒有永久獎勵。</div>';
+  const rw = r.rewards.length ? r.rewards.map(x => `<div class="rwd ${x.state}" data-rk="${x.key}" title="${esc(x.why)}${x.proof ? '\n' + esc(x.proof) : ''}${x.state === 'missed' ? '\n已經走過這區但還沒勾：拿了就點一下；沒拿可以回頭補' : '\n點一下標記已拿／取消'}"><span class="st">${ST[x.state]}</span><span>${x.k === 'perm' ? `<span class="tier2 must">${esc(x.why.replace(/^永久：/, ''))}</span>` : `<span class="mk ${x.k}" style="font-size:11px">${MKNAME[x.k]}</span>`} <span class="an">${esc(x.area)}</span>${x.state === 'missed' ? ' <b style="color:var(--bad);font-size:11px">可能漏拿</b>' : ''}${x.auto ? '<span class="auto">遊戲記錄</span>' : ''}<br>${esc(x.text)}</span></div>`).join('') : `<div class="help">${r.act >= 5 ? '第 5、6 章的任務獎勵還沒有人整理，先不列。解任務時留意天賦點、精魂這類永久獎勵。' : '這一章沒有永久獎勵。'}</div>`;
   const doneN = r.rewards.filter(x => x.state === 'done').length;
   const q = r.quest_points;
   const qline = q && q.due ? `<div class="gainl" title="依遊戲記錄裡你點過的天賦推算：點了 ${q.spent} 點、Lv${q.level} 只給 ${Math.max(0, q.level - 1)} 點，多出來的就是任務給的（還沒點掉的點數看不到）">任務天賦點：推算已拿 <b>${q.quest}</b>／路線到這裡應有 ${q.due} 點${q.quest < q.due ? `　<span style="color:var(--warn)">少 ${q.due - q.quest} 點：可能有任務沒交，或點數還沒點</span>` : ' ✓'}</div>` : '';

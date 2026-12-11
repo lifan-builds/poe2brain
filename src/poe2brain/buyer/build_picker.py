@@ -80,6 +80,13 @@ def _patch_of(hit: dict[str, Any]) -> tuple[str, str]:
         m = re.search(r"(\d+)-(\d+)(?:-(\d+))?$", str(slug))
         if m:
             return ".".join(x for x in m.groups() if x), str(slug)
+    # Since 1.0 the patch is a "game version" instead of a tag:
+    # "conquerors-of-wraeclast-1-0" in the index, "Conquerors of Wraeclast 1.0" on a post.
+    tax = hit.get("taxonomies") or {}
+    for v in [*(tax.get("game_version") or []), *(tax.get("gameVersion") or [])]:
+        m = re.search(r"(\d+)[.-](\d+)(?:[.-](\d+))?$", str(v))
+        if m:
+            return ".".join(x for x in m.groups() if x), str(v)
     return "", ""
 
 
@@ -125,6 +132,13 @@ def _norm_url(u: str) -> str:
     return re.sub(r"[?#].*$", "", str(u or "")).rstrip("/").lower()
 
 
+def _move(v: Any) -> str:
+    """A tier list item's up/down mark: "isUp1", or {"value": "isUp1", "label": ...}."""
+    if isinstance(v, dict):
+        v = v.get("value")
+    return str(v or "none")
+
+
 def parse_maxroll_tierlist(html: str) -> dict[str, Any]:
     """Maxroll's league-starter tier list: guide url -> tier, plus which patch it's for.
 
@@ -150,7 +164,7 @@ def parse_maxroll_tierlist(html: str) -> dict[str, Any]:
             tiers[_norm_url(link)] = {
                 "tier": tier,
                 "new": bool(it.get("isNew")),
-                "move": str(it.get("tierIndicator") or "none"),  # oneUp / oneDown / ...
+                "move": _move(it.get("tierIndicator")),  # isUp1 / isDown2 / none
             }
     return {
         "tiers": tiers,

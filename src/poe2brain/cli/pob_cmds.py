@@ -258,6 +258,13 @@ def pob_compare_cmd(
             help="Run 5-domain counterfactual swaps (Items, Tree, Main Skill, Supports, Config).",
         ),
     ] = False,
+    target_checklist: Annotated[
+        bool,
+        typer.Option(
+            "--target-checklist",
+            help="Score guide-vs-character per-slot stat coverage, config diff, & single-slot ROI.",
+        ),
+    ] = False,
     json_output: JsonOpt = False,
     lang: BuildLangOpt = None,
 ) -> None:
@@ -269,6 +276,7 @@ def pob_compare_cmd(
             slot_b=slot_b,
             dewater=dewater,
             attribute=attribute,
+            target_checklist=target_checklist,
         )
 
     def _render(data: dict[str, Any]) -> None:
@@ -1229,7 +1237,12 @@ def pob_import_character_cmd(
 @pob_app.command("export")
 def pob_export_cmd(
     fmt: Annotated[
-        str, typer.Option("--format", "-f", help="Export format: code (eN...), xml, or ggg_json.")
+        str,
+        typer.Option(
+            "--format",
+            "-f",
+            help="Export format: code (eN...), xml, ggg_json, or ggg_build_pack.",
+        ),
     ] = "code",
     out_file: Annotated[
         Path | None, typer.Option("--out", "-o", help="Optional output file path.")
@@ -1237,11 +1250,14 @@ def pob_export_cmd(
     slot: Annotated[str, typer.Option("--slot", help="Named PoB2 build slot.")] = "main",
     json_output: JsonOpt = False,
 ) -> None:
-    """Export a PoB2 build slot as an eN... share code, raw XML, or official GGG .build JSON."""
+    """Export a PoB2 slot as eN... code, XML, GGG .build JSON, or Act 1->Endgame .build pack."""
 
     def _compute() -> dict[str, Any]:
-        if fmt not in ("code", "xml", "ggg_json"):
-            raise ValueError(f"Unsupported --format {fmt!r}; expected code, xml, or ggg_json.")
+        if fmt not in ("code", "xml", "ggg_json", "ggg_build_pack"):
+            raise ValueError(
+                f"Unsupported --format {fmt!r}; "
+                "expected code, xml, ggg_json, or ggg_build_pack."
+            )
         res = poe2_pob_export(slot=slot, fmt=fmt)  # type: ignore[arg-type]
         if res.get("ok") is False:
             raise RuntimeError(res["error"])

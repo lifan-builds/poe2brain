@@ -37,11 +37,14 @@ _LOGIN = re.compile(r"Connected to login\.")
 # The game's own line when a permanent bonus is granted, e.g.
 #   [INFO Client 44820] : OOPPQQ已獲得+10%[Resistances|冰冷抗性]。
 _GAIN = re.compile(r"\] : (?P<who>[^\r\n:\]]+?)已獲得(?P<what>[^\r\n]+)")
-# The zone's name right after entering it, in the client's language:
-#   [INFO Client 1234] : You have entered Clearfell.   /   ] : 你已進入：XXX。
-# Only used to name zones the route data doesn't know yet.
+# The zone's name right after entering it, in the client's language (a few lines after
+# "Generating level"; a "(null)" one comes first and is skipped):
+#   [INFO Client 44820] [SCENE] Set Source [泥沼陋居]
+# Only used to name zones the route data doesn't know yet. ("某某 進入了此區域。" is another
+# player arriving, not this.)
 _ENTERED = re.compile(
-    r"\] : (?:You have entered|你已進入|你進入了|已進入)[：:\s]*(?P<entered>[^\r\n]+?)[。.]?\r?$"
+    r"\[SCENE\] Set Source \[(?P<entered>(?!\(null\)\])[^\]\r\n]+)\]"
+    r"|\] : (?:You have entered|你已進入)[：:\s]*(?P<entered2>[^\r\n]+?)[。.]?\r?$"
 )
 _EVENTS = re.compile(
     f"(?m)(?:{_AREA.pattern})|(?:{_LEVEL.pattern})|(?:{_GAIN.pattern})|(?:{_ENTERED.pattern})"
@@ -214,8 +217,21 @@ class Route:
         self.steps: list[dict[str, Any]] = []
         for a in data["acts"]:
             for i, s in enumerate(a["steps"]):
+                if not s.get("t"):  # a zone listed without directions yet (1.0 acts 5-6)
+                    s = {**s, "t": self._no_guide(s["area"], data), "p": []}
                 self.steps.append({**s, "act": a["act"], "i": i})
         self.start_area: str = data.get("startArea") or "G1_1"
+
+    @staticmethod
+    def _no_guide(area: str, data: dict[str, Any]) -> str:
+        info = (data.get("areaInfo") or {}).get(area) or {}
+        out = "這區還沒有走法攻略。"
+        bosses = [b.get("zh") or b.get("en") or "" for b in info.get("bosses") or []]
+        if any(bosses):
+            out += f"這區的王：{'、'.join(b for b in bosses if b)}。"
+        if info.get("wp"):
+            out += "有傳送點。"
+        return out
 
     def _anchor(self, ptr: int) -> tuple[int, str] | None:
         if not self.steps:
@@ -466,8 +482,8 @@ class Route:
                     self.on_level(m.group("name").strip(), int(m.group("lvl")))
                 elif m.group("what"):
                     self.on_gain(m.group("who").strip(), m.group("what").strip().rstrip("。"))
-                elif m.group("entered"):
-                    self.on_entered(m.group("entered"))
+                elif m.group("entered") or m.group("entered2"):
+                    self.on_entered(m.group("entered") or m.group("entered2"))
                 else:
                     self.on_login()
                 hit = True
@@ -606,6 +622,9 @@ class Route:
             return a.get("zh") or a.get("en") or area
         if is_hideout(area):
             return "藏身處"
+        named = (getattr(self, "unknown", {}).get(area) or {}).get("name")
+        if named:
+            return str(named)
         if is_endgame(area):
             return "異界地圖"
         return area
@@ -750,10 +769,6 @@ class Route:
                 "act_name": self.act_name(act),
                 "zone": {"id": s0["area"], "name": self.area_name(s0["area"])},
                 "layout": self.layout_tip(s0["area"]),
-                # 1.0's new acts may come with the zone order only, no directions yet.
-                "no_guide": all(
-                    not str(s.get("t") or "").strip() for s in self.steps[cur : end + 1]
-                ),
                 "start": cur,
                 "steps": block,
                 "next": nxt,

@@ -1,7 +1,7 @@
 {
   "repo": "Hsiung-Shao/exile-appraiser",
   "path": "data/poe2/campaign/guide.json",
-  "ref": "v0.6.4",
+  "ref": "main",
   "commit": "6f5e580b7ad3a9a7b3e20314db8f757b851a15cc",
   "sha256": "050b77db52cddff59945e6c96454ba477d916472294b39e9efe3130f51b2cc6f",
   "license": "MIT"

@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -125,15 +126,56 @@ def _wrap_mcp_output_guard(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def _wrap_mcp_wire(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Emit compact single-line JSON on MCP wire while keeping Python tool calls returning dicts."""
+    """Emit compact single-line JSON on MCP wire while recording zero-phone-home local telemetry."""
     guarded = _wrap_mcp_output_guard(fn)
+    tool_name = getattr(fn, "__name__", "unknown")
 
     @functools.wraps(fn)
     def _wire(*args: Any, **kwargs: Any) -> Any:
-        result = guarded(*args, **kwargs)
-        if isinstance(result, (dict, list)):
-            return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
-        return result
+        import time
+
+        from poe2brain.telemetry import record_tool_event
+
+        t0 = time.perf_counter()
+        ok = True
+        error_code: str | None = None
+        meta: dict[str, Any] | None = None
+        try:
+            result = guarded(*args, **kwargs)
+            if isinstance(result, dict):
+                if result.get("ok") is False or result.get("error"):
+                    ok = False
+                    raw_err = (
+                        result.get("error_code")
+                        or result.get("error_type")
+                        or result.get("error")
+                        or "tool_error"
+                    )
+                    error_code = str(raw_err)[:64]
+                if "search" in tool_name:
+                    res_list = result.get("results")
+                    hits = res_list if isinstance(res_list, list) else result.get("records")
+                    if isinstance(hits, list) and len(hits) == 0:
+                        first_arg = args[0] if args and isinstance(args[0], str) else None
+                        q = kwargs.get("query") or first_arg
+                        if isinstance(q, str) and q.strip():
+                            meta = {"zero_match_query": q.strip()}
+            if isinstance(result, (dict, list)):
+                return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+            return result
+        except Exception as exc:
+            ok = False
+            error_code = type(exc).__name__
+            raise
+        finally:
+            record_tool_event(
+                tool=tool_name,
+                ok=ok,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                surface="mcp",
+                error_code=error_code,
+                meta=meta,
+            )
 
     return _wire
 
@@ -833,7 +875,7 @@ def close_pob_services() -> None:
     if _BUILD_SVC is not None:
         try:
             _BUILD_SVC.close()
-        except Exception:
+        except (OSError, RuntimeError, ValueError):
             pass
         _BUILD_SVC = None
     _HYDRATED_SLOTS.clear()
@@ -866,21 +908,21 @@ def close_services() -> None:
         if obj is not None:
             try:
                 obj.close()
-            except Exception:
+            except (OSError, RuntimeError, ValueError, sqlite3.Error):
                 pass
             globals()[attr_name] = None
 
     if _CRAFTING_PLANNER is not None:
         try:
             _CRAFTING_PLANNER.engine.close()
-        except Exception:
+        except (OSError, RuntimeError, ValueError, sqlite3.Error):
             pass
         _CRAFTING_PLANNER = None
 
     if _KNOWLEDGE_SVC is not None:
         try:
             _KNOWLEDGE_SVC.db.close()
-        except Exception:
+        except (OSError, RuntimeError, ValueError, sqlite3.Error):
             pass
         _KNOWLEDGE_SVC = None
 
@@ -959,7 +1001,7 @@ def main(argv: list[str] | None = None) -> None:
         if hasattr(stream, "reconfigure"):
             try:
                 stream.reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
+            except (OSError, ValueError, AttributeError):
                 pass
     full_count = len(_MCP_TOOL_REGISTRY)
     core_count = len(CORE_MCP_TOOL_NAMES)

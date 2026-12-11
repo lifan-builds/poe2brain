@@ -34,7 +34,8 @@ def test_blood_mage_sanguimancy_is_free_entry_0_points() -> None:
     assert by_name["Sanguimancy"].min_points == 0
     assert by_name["Sunder the Flesh"].is_free_entry is False
     assert by_name["Sunder the Flesh"].min_points == 2
-    assert by_name["Gore Spike"].min_points == 4
+    assert by_name["Crimson Power"].min_points == 4
+    assert by_name["Sanguine Tides"].min_points == 4
 
     gemling = MetaService().inspect_ascendancy("Gemling Legionnaire").ascendancies[0]
     assert all(not n.is_free_entry for n in gemling.notables)

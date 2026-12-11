@@ -247,7 +247,7 @@ def _try_ablate_slots_batch(
         return {}
     try:
         res = service.bridge.call("ablate_slots_batch", {"slot": slot, "scenarios": scenarios})
-    except Exception:
+    except (OSError, RuntimeError, ValueError):
         return None
     if not isinstance(res, Mapping) or res.get("fastCoW") is not True:
         return None
@@ -730,7 +730,7 @@ def _ablate_items(
                 finally:
                     try:
                         _restore_scratch(service, slot, tmp)
-                    except Exception:
+                    except (OSError, RuntimeError, ValueError):
                         pass
                 _record_item_ablation(it, after)
 
@@ -1055,7 +1055,7 @@ def _ablate_configs(
                 finally:
                     try:
                         _restore_scratch(service, slot, tmp)
-                    except Exception:
+                    except (OSError, RuntimeError, ValueError):
                         pass
                 _record_cfg_ablation(key, val, is_custom, after)
 
