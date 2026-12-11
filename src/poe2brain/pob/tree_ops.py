@@ -16,7 +16,13 @@ from pydantic import Field
 
 from poe2brain.config import POE2_PATCH
 from poe2brain.knowledge.db import GamedataDB
-from poe2brain.knowledge.tree import PassiveTree, try_load_passive_tree
+from poe2brain.knowledge.tree import (
+    PassiveTree,
+    TreeNode,
+    _bfs_shortest_paths,
+    _reconstruct_bfs_path,
+    try_load_passive_tree,
+)
 from poe2brain.models.builds import (
     GoldRespecEstimate,
     SkillWeaponSetBinding,
@@ -26,6 +32,7 @@ from poe2brain.models.builds import (
 from poe2brain.models.common import Poe2Model
 from poe2brain.pob.bridge import Pob2Bridge, Pob2BridgeError
 from poe2brain.pob.optimizer import PassiveNodeUpgrade
+from poe2brain.pob.spirit.optimizer import _stats_by_weapon_set
 from poe2brain.pob.stats import _to_build_stats
 
 if TYPE_CHECKING:
@@ -270,6 +277,69 @@ def load_passive_tree_graph(
         if loaded is not None:
             return loaded
     return try_load_passive_tree(tree_path)
+
+
+def _build_passives(
+    service: BuildService, slot: str, tree_path: Path | str | None
+) -> tuple[PassiveTree, set[int]]:
+    summary = service.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": False})
+    tree = summary["tree"]
+    graph = load_passive_tree_graph(tree_path, version=tree.get("treeVersion"))
+    if graph is None:
+        raise ValueError("PoB2 Passive TreeData is unavailable locally.")
+    allocated = set(map(int, tree["allocatedNodeIds"]))
+    active = int(summary["stats"].get("CalculatedWeaponSet", 1))
+    for ws in (1, 2, 3):
+        if ws != active:
+            allocated.difference_update(map(int, tree.get(f"weaponSet{ws}NodeIds", ())))
+    return graph, allocated
+
+
+def search_passive_tree(
+    service: BuildService,
+    query: str = "",
+    *,
+    slot: str = "main",
+    class_region: str | None = None,
+    reachable_within: int | None = None,
+    tree_path: Path | str | None = None,
+) -> list[TreeNode]:
+    """Search the build's tree, optionally limited to nearby unallocated passives."""
+    graph, allocated = _build_passives(service, slot, tree_path)
+    matches = graph.search(query, class_region=class_region)
+    if reachable_within is None:
+        return matches
+    distances = graph.reachable_within(allocated, reachable_within)
+    return sorted(
+        (n for n in matches if n.node_id in distances),
+        key=lambda n: (distances[n.node_id], n.node_id),
+    )
+
+
+def reachable_within(
+    service: BuildService,
+    max_steps: int,
+    *,
+    slot: str = "main",
+    tree_path: Path | str | None = None,
+) -> dict[int, int]:
+    """Return the shortest distances from this build's active allocation."""
+    graph, allocated = _build_passives(service, slot, tree_path)
+    return graph.reachable_within(allocated, max_steps)
+
+
+def path_to_node(
+    service: BuildService,
+    target_id: int,
+    *,
+    slot: str = "main",
+    tree_path: Path | str | None = None,
+) -> dict[str, list[int] | int | None]:
+    """Return the allocation order and point cost, distinguishing unreachable from owned."""
+    graph, allocated = _build_passives(service, slot, tree_path)
+    path = graph.path_to_node(allocated, target_id)
+    cost = None if path is None else sum(not graph.nodes[i].is_free_allocate for i in path)
+    return {"path_node_ids": path, "point_cost": cost}
 
 
 class PassiveWheelCandidate(Poe2Model):
@@ -1055,7 +1125,7 @@ def analyze_weapon_set_tree(
     *,
     tree_path: Path | str | None = None,
 ) -> WeaponSetTreeReport:
-    """Audit PoE2 Weapon Set 1 vs Weapon Set 2 passive split, skill bindings, and capacity."""
+    """Audit all available weapon sets, passive allocations, skill bindings and capacity."""
     summary = service.bridge.call(
         "get_build_summary",
         {
@@ -1188,18 +1258,25 @@ def analyze_weapon_set_tree(
         if b.weapon_set in ("Both", "All", "Set 1+2", "Set 1+3", "Set 2+3")
     ]
 
-    has_ws3 = int(weapon_swap.get("weaponSetCount") or 0) >= 3 or bool(
-        ws3_map or ws3_items or ws3_skills or ws3_reported
+    active_set = int(weapon_swap.get("activeSet") or stats.weapon_set or 1)
+    stats_by_set = _stats_by_weapon_set(active_set, summary["stats"], weapon_swap)
+    has_ws3 = (
+        3 in stats_by_set
+        or int(weapon_swap.get("weaponSetCount") or 0) >= 3
+        or bool(ws3_map or ws3_items or ws3_skills or ws3_reported)
     )
     ws1_unused = max(0, max_ws_points - ws1_points_used)
     ws2_unused = max(0, max_ws_points - ws2_points_used)
     ws3_unused = max(0, max_ws_points - ws3_points_used) if has_ws3 else 0
-    unused_capacity = max(
-        0, max_ws_points - max(ws1_points_used, ws2_points_used, ws3_points_used)
-    )
+    points = [ws1_points_used, ws2_points_used]
+    if has_ws3:
+        points.append(ws3_points_used)
+    most_used = max(points)
+    unused_capacity = max(0, max_ws_points - most_used)
 
-    alt_raw = weapon_swap.get("alternateStats")
-    if isinstance(alt_raw, Mapping) and alt_raw:
+    for ws, alt_raw in stats_by_set.items():
+        if ws == active_set:
+            continue
         alt_stats = _to_build_stats(
             alt_raw,
             character=summary.get("character"),
@@ -1208,45 +1285,42 @@ def analyze_weapon_set_tree(
         )
         if not alt_stats.attributes_met:
             warnings.append(
-                f"Alternate Weapon Set fails attribute requirements "
+                f"Alternate Weapon Set {ws} fails attribute requirements "
                 f"(Str {alt_stats.str_total}/{alt_stats.req_str}, "
                 f"Dex {alt_stats.dex_total}/{alt_stats.req_dex}, "
                 f"Int {alt_stats.int_total}/{alt_stats.req_int}) — swapping can disable gear/gems."
             )
         if alt_stats.spirit_calculated and alt_stats.spirit_unreserved < 0:
             warnings.append(
-                f"Alternate Weapon Set over-reserves Spirit ({alt_stats.spirit_unreserved:+d} "
-                "free) — unbind non-essential persistent buffs from Set 2."
+                f"Alternate Weapon Set {ws} over-reserves Spirit ({alt_stats.spirit_unreserved:+d} "
+                f"free) — unbind non-essential persistent buffs from Set {ws}."
             )
         if stats.total_ehp > 0:
             ehp_drop = (stats.total_ehp - alt_stats.total_ehp) / stats.total_ehp * 100.0
             if ehp_drop >= 20.0:
                 warnings.append(
-                    f"Swapping weapon sets drops TotalEHP by -{ehp_drop:.1f}% "
+                    f"Swapping to Weapon Set {ws} drops TotalEHP by {ehp_drop:.1f}% "
                     f"({stats.total_ehp:,.0f} -> {alt_stats.total_ehp:,.0f})."
                 )
 
     if unused_capacity > 0:
         warnings.append(
             f"{unused_capacity}/{max_ws_points} Weapon Set Passive Points are unused "
-            f"(this build supports up to {max_ws_points} independent WS1/WS2 passive points "
-            "with 0ms instant swaps)."
+            f"across all {len(points)} weapon sets."
         )
-    if ws1_points_used != ws2_points_used and (ws1_points_used > 0 or ws2_points_used > 0):
-        low_set = "Set 2" if ws2_points_used < ws1_points_used else "Set 1"
-        diff_pts = abs(ws1_points_used - ws2_points_used)
-        warnings.append(
-            f"Asymmetric Weapon Set allocation (WS1={ws1_points_used}, WS2={ws2_points_used}): "
-            f"{low_set} leaves {diff_pts} paired swap point(s) unspent."
+    if min(points) != most_used:
+        usage = ", ".join(f"WS{i}={used}" for i, used in enumerate(points, 1))
+        gaps = ", ".join(
+            f"Set {i} leaves {most_used - used} paired swap point(s) unspent"
+            for i, used in enumerate(points, 1)
+            if used < most_used
         )
-    if (
-        (ws1_points_used > 0 or ws2_points_used > 0 or ws2_items)
-        and not ws1_skills
-        and not ws2_skills
-    ):
+        warnings.append(f"Asymmetric Weapon Set allocation ({usage}): {gaps}.")
+    if (most_used or ws2_items or ws3_items) and not (ws1_skills or ws2_skills or ws3_skills):
+        other_sets = "Set 2 or Set 3" if has_ws3 else "Set 2"
         warnings.append(
-            "All active skills are currently bound to 'Both' — lock clear skills to Set 1 and "
-            "debuff/boss/mobility skills to Set 2 so PoE2 auto-swaps on cast."
+            "No skills are bound exclusively to one weapon set. Lock clear skills to Set 1 "
+            f"and debuff/boss/mobility skills to {other_sets} for automatic swaps."
         )
 
     roles = _classify_skill_roles(skill_bindings, stats.active_skills, stats.main_skill)
@@ -1351,7 +1425,7 @@ def analyze_weapon_set_tree(
         class_name=stats.class_name,
         ascendancy_name=stats.ascendancy_name,
         character_level=stats.level,
-        active_weapon_set=int(weapon_swap.get("activeSet") or stats.weapon_set or 1),
+        active_weapon_set=active_set,
         ws1_points_used=ws1_points_used,
         ws2_points_used=ws2_points_used,
         ws3_points_used=ws3_points_used,
@@ -1394,40 +1468,6 @@ def _parse_steiner_target_tokens(targets: Sequence[str | int] | str | None) -> l
                 seen.add(key)
                 tokens.append(cleaned)
     return tokens
-
-
-def _bfs_shortest_paths(
-    sources: set[int],
-    allowed: set[int],
-    adjacency: Mapping[int, frozenset[int]],
-) -> tuple[dict[int, int], dict[int, int | None]]:
-    dist: dict[int, int] = {}
-    parent: dict[int, int | None] = {}
-    q: deque[int] = deque()
-    for src in sorted(sources):
-        if src in allowed:
-            dist[src] = 0
-            parent[src] = None
-            q.append(src)
-    while q:
-        u = q.popleft()
-        du = dist[u]
-        for v in sorted(adjacency.get(u, ())):
-            if v in allowed and v not in dist:
-                dist[v] = du + 1
-                parent[v] = u
-                q.append(v)
-    return dist, parent
-
-
-def _reconstruct_bfs_path(target: int, parent: Mapping[int, int | None]) -> list[int]:
-    chain: list[int] = []
-    cur: int | None = target
-    while cur is not None:
-        chain.append(cur)
-        cur = parent.get(cur)
-    chain.reverse()
-    return chain
 
 
 def _prune_redundant_steiner_nodes(
@@ -1591,21 +1631,7 @@ def solve_steiner_tree(
     }
     alloc_set = raw_alloc - ascendancy_ids
 
-    # Build traversable main passive tree vertex set
-    allowed: set[int] = set(alloc_set)
-    for nid, node in tree_graph.nodes.items():
-        if nid in alloc_set:
-            continue
-        if (
-            node.is_ascendancy
-            or node.is_only_image
-            or node.is_mastery
-            or node.is_multiple_choice_option
-            or node.is_class_start
-        ):
-            continue
-        allowed.add(nid)
-
+    allowed = alloc_set.union(tree_graph.passive_ids)
     dist_root, parent_root = _bfs_shortest_paths(alloc_set, allowed, tree_graph.adjacency)
 
     # Index non-ascendancy nodes by lowercase name for fast resolution
@@ -1851,7 +1877,10 @@ __all__ = [
     "classify_skill_role",
     "classify_skill_roles",
     "load_passive_tree_graph",
+    "path_to_node",
     "prune_passive_nodes",
+    "reachable_within",
+    "search_passive_tree",
     "rank_passive_wheels",
     "run_tree_tool",
     "solve_steiner_tree",

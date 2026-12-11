@@ -1954,11 +1954,22 @@ def _probe_umbral_well_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
     )
     if ctx.has_native_1_0_data:
         has_cold = "DamageGainAsCold" in ctx.calc_perform_lua
+        if has_cold:
+            return [
+                (
+                    "PoB2 CalcPerform.lua [1.0 native]: Umbral Well Frost Mage Extra Cold "
+                    "& Cleric ES",
+                    has_hook and has_cold,
+                    "Expected 1.0 Umbral Well Frost Mage Extra Cold hook in CalcPerform.lua",
+                )
+            ]
         return [
             (
-                "PoB2 CalcPerform.lua [1.0 target]: Umbral Well Frost Mage Extra Cold & Cleric ES",
-                has_hook and has_cold,
-                "Expected 1.0 Umbral Well Frost Mage Extra Cold hook in CalcPerform.lua",
+                "PoB2 CalcPerform.lua (upstream PoB2 native 1.0 still has --todo 0.5 Umbral Well "
+                "table; 1.0 Frost Mage 10% Extra Cold & Cleric 15% ES patched via "
+                "patch_1_0_overlay): uncapped UmbralWell hook present",
+                has_hook,
+                "Expected upstream UmbralWell hook in CalcPerform.lua",
             )
         ]
     return [

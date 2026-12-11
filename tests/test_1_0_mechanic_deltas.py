@@ -156,9 +156,55 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     by_slug = {f["slug"]: f for f in raw_facts}
     assert len(by_slug) == len(raw_facts), "Duplicate slugs in mechanics_facts.json"
 
-    # All 86 cards (85 baseline + Conquerors Forgemarks/Bloodmarks) are promoted to 1.0.0 truth
-    assert len(raw_facts) == 86
-    assert "conquerors_forgemarks_and_bloodmarks" in by_slug
+    unpacked = {
+        "stealth_ambushing_high_alert_1_0": ("High Alert", "1250 ms", "0.5s", "30%", "Presence"),
+        "traps_detonation_limit_1_0": (
+            "Trap Limit",
+            "Detonation Time",
+            "0.4s",
+            "1.6 metres",
+            "Limit is 5",
+        ),
+        "duelist_stances_valour_parry_1_0": ("Valour", "20%", "40 Valour", "Darkness", "Targes"),
+        "runic_ward_influx_bindings_1_0": (
+            "Runic Ward",
+            "1 Life",
+            "5%",
+            "35%",
+            "40%",
+            "Shapeshifted",
+        ),
+        "shadowcloak_ruptured_bleeding_rearming_hazards_1_0": (
+            "Shadowcloak",
+            "-1",
+            "0.1s",
+            "8s",
+            "16s",
+            "4s",
+        ),
+    }
+    assert len(raw_facts) == 86 + len(unpacked)
+    for slug, terms in unpacked.items():
+        card = by_slug[slug]
+        assert card["changed_in_patch"] == "1.0.0"
+        assert "1.0.0.2 KeywordPopups" in card["source_ref"]
+        assert "dcfa74d121 Data/Misc.lua" in card["source_ref"]
+        for term in terms:
+            assert term in card["poe2_live_rule"], (slug, term)
+    marks = by_slug["conquerors_forgemarks_and_bloodmarks"]["poe2_live_rule"]
+    for term in ("no limit", "level 35", "level 50", "Acts 1–2", "1 Bloodmark", "Bloodforged"):
+        assert term in marks
+    classes = by_slug["classes_released_vs_1_0_upcoming"]["poe2_live_rule"]
+    for term in (
+        "Knight",
+        "Master at Arms",
+        "Assassin",
+        "Infiltrator",
+        "Abyssal Lich",
+        "Martial Artist",
+        "Spirit Walker",
+    ):
+        assert term in classes
     for card in raw_facts:
         assert card["patch_verified"] == "1.0.0", f"{card['slug']} not patch_verified=1.0.0"
         assert card.get("preliminary") is not True, f"{card['slug']} still marked preliminary"
@@ -180,12 +226,13 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     for slug in OVERLAY_MODELED_1_0_SLUGS:
         assert by_slug[slug]["pob2_calc_status"] == "modeled", slug
 
-    # Every 1.0-updated card is upgraded to official (preliminary=False + official PN URL)
+    # Client-only facts cite unpacked tables. Patch-note cards retain their official URL.
     delta_cards = [c for c in raw_facts if c.get("changed_in_patch") == "1.0.0"]
     assert len(delta_cards) >= 30
     for card in delta_cards:
         assert card["preliminary"] is False, f"{card['slug']} still marked preliminary"
-        assert OFFICIAL_1_0_PN_URL in card["source_ref"], f"{card['slug']} missing official URL"
+        if card["slug"] not in unpacked:
+            assert OFFICIAL_1_0_PN_URL in card["source_ref"], card["slug"]
 
     # Zero local/private paths and zero CN-leak preliminary banners anywhere
     all_text = json.dumps(raw_facts, ensure_ascii=False)
@@ -438,6 +485,8 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     # Verify explain_mechanic over a SQLite DB built from the updated mechanics_facts.json
     temp_db_path = _build_temp_mechanics_db(tmp_path, raw_facts)
     with GamedataDB(temp_db_path, auto_sync=False) as db:
+        for slug, (query, *_) in unpacked.items():
+            assert slug in {f.slug for f in explain_mechanic(db, query).facts}
         expl = explain_mechanic(db, "withered")
         assert expl.facts
         top = expl.facts[0]
@@ -916,14 +965,25 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
         rep_live = verify_mechanics(db)
         assert rep_live.conflict_count == 0
         if rep_live.pob2_available:
+            from poe2brain.pob.bridge import has_native_pob2_1_0_data
+
             by_slug = {c.slug: c for c in rep_live.cards}
-            assert by_slug["poison_impale_armour_break_freeze_pin_1_0"].pending_1_0_probes
-            assert any(
-                "BasePoisonDuration == 4" in p
-                for p in by_slug["poison_impale_armour_break_freeze_pin_1_0"].pending_1_0_probes
-            )
-            assert by_slug["ignite_flammability_system"].pending_1_0_probes
-            assert by_slug["charms_replace_utility_flasks"].pending_1_0_probes
+            if has_native_pob2_1_0_data():
+                # Native 1.0 PoB2 export verifies Poison/Bleed/Ignite/Impale directly
+                assert by_slug["poison_impale_armour_break_freeze_pin_1_0"].status == "verified"
+                assert by_slug["poison_impale_armour_break_freeze_pin_1_0"].pending_1_0_probes == []
+                assert by_slug["ignite_flammability_system"].status == "verified"
+                assert by_slug["ignite_flammability_system"].pending_1_0_probes == []
+            else:
+                assert by_slug["poison_impale_armour_break_freeze_pin_1_0"].pending_1_0_probes
+                assert any(
+                    "BasePoisonDuration == 4" in p
+                    for p in by_slug[
+                        "poison_impale_armour_break_freeze_pin_1_0"
+                    ].pending_1_0_probes
+                )
+                assert by_slug["ignite_flammability_system"].pending_1_0_probes
+                assert by_slug["charms_replace_utility_flasks"].pending_1_0_probes
             assert by_slug["classes_released_vs_1_0_upcoming"].status == "verified"
             assert by_slug["pain_attunement_and_1_0_keystones_rework"].status == "verified"
 

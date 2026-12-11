@@ -546,16 +546,29 @@ return function(ctx)
 		end
 	end
 
-	-- The 1.0 data export still ships CalcPerform's three-charm cap.
+	-- The 1.0 data export still ships CalcPerform's three-charm cap and legacy 0.5 Umbral Well buffs.
 	local threeCharmCap = false
+	local calcHasUmbralWell = false
+	local calcHasUmbralWellCold = false
 	for line in io.lines("Modules/CalcPerform.lua") do
 		if line:match('m_min%([^;]*"CharmLimit"[^;]*,%s*3%s*%)') then
 			threeCharmCap = true
 		end
+		if line:find('modDB:Flag(nil, "UmbralWell")', 1, true) then
+			calcHasUmbralWell = true
+		end
+		if line:find("DamageGainAsCold", 1, true) then
+			calcHasUmbralWellCold = true
+		end
 	end
+	local legacyUmbralWell = calcHasUmbralWell and not calcHasUmbralWellCold
 
 	local function useSixCharmSlots()
 		return hasNative10Data or isPatch10OverlayActive()
+	end
+
+	local function useUmbralWell10()
+		return legacyUmbralWell and (hasNative10Data or isPatch10OverlayActive())
 	end
 
 	-- Ensure Charm 4..6 slots exist on an ItemsTab instance (preserving orderedSlots order).
@@ -3410,6 +3423,9 @@ return function(ctx)
 				if actor == env.player and threeCharmCap and useSixCharmSlots() then
 					applyCharms10(env)
 				end
+				if actor == env.player and useUmbralWell10() then
+					applyUmbralWell10(env, calcsMod)
+				end
 				if actor == env.player and isPatch10OverlayActive(env and env.build) then
 					applyKeystones10(env)
 					applySorceryWardCap10(env)
@@ -3436,6 +3452,9 @@ return function(ctx)
 			function calcsMod.offence(env, actor, activeSkill)
 				local active = isPatch10OverlayActive(env and env.build)
 				if not active then
+					if actor == env.player and useUmbralWell10() then
+						applyUmbralWell10(env, calcsMod)
+					end
 					return origOffence(env, actor, activeSkill)
 				end
 				local pushed = pushAilmentConstants(true)

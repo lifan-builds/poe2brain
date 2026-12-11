@@ -176,6 +176,46 @@ def test_anti_hallucination_mechanics_explanations(service: KnowledgeService) ->
     assert any(f.slug == "keystone_chaos_inoculation" for f in ci.facts)
 
 
+def test_gem_lookup_reuses_live_name_and_alias_index(
+    service: KnowledgeService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from poe2brain.knowledge.inspectors import _gem_index
+
+    _gem_index.cache_clear()
+    queries = []
+    original = GamedataDB.query_all
+
+    def trace(db: GamedataDB, sql: str, *args: object) -> list[sqlite3.Row]:
+        if "from gems" in sql.lower():
+            queries.append(sql)
+        return original(db, sql, *args)
+
+    monkeypatch.setattr(GamedataDB, "query_all", trace)
+    spark = service.inspect_gem("Spark", levels=[1])
+    with GamedataDB(service.db.db_path) as db:
+        from poe2brain.knowledge.inspectors import inspect_gem
+
+        alias = inspect_gem(db, "sPaRkPlayer", levels=[20])
+        assert alias.id == spark.id
+        assert alias.recommended_supports == spark.recommended_supports
+        assert [s.gem_level for s in alias.level_scaling] == [20]
+        assert inspect_gem(db, "Pierce Support").name == "Pierce I"
+        assert inspect_gem(db, "Martial Tempo").name == "Rapid Attacks I"
+    assert len(queries) == 1
+
+
+def test_patch_only_unique_separates_patch_notes_from_item_mods(service: KnowledgeService) -> None:
+    unique = service.inspect_unique("Blue Tongue")
+    assert unique.patch_1_0_delta is not None and unique.patch_1_0_delta.summary
+    assert unique.explicits == unique.implicits == []
+    assert unique.base_type is unique.item_class is unique.slot_category is None
+    assert unique.drop_source is unique.req_level is unique.is_chanceable is None
+    assert unique.has_variants is unique.is_live_poe2 is None
+    renamed = service.inspect_unique("Pledge of Absolution")
+    assert renamed.patch_1_0_delta is not None
+    assert renamed.explicits and renamed.patch_1_0_delta.summary not in renamed.explicits
+
+
 def test_inspect_gem_kinds_tiers_and_lineage(service: KnowledgeService) -> None:
     spark = service.inspect_gem("Spark")
     assert isinstance(spark, GemSummary)

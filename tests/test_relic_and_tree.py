@@ -27,6 +27,7 @@ from poe2brain.knowledge.relic import (
     run_relic_tool,
     split_multi_item_clipboard,
 )
+from poe2brain.knowledge.tree import PassiveTree, load_passive_tree_from_sqlite
 from poe2brain.pob.service import BuildService
 from poe2brain.pob.tree_ops import (
     MAX_WEAPON_SET_POINTS,
@@ -35,9 +36,12 @@ from poe2brain.pob.tree_ops import (
     WeaponSetTreeReport,
     analyze_weapon_set_tree,
     load_passive_tree_graph,
+    path_to_node,
     prune_passive_nodes,
     rank_passive_wheels,
+    reachable_within,
     run_tree_tool,
+    search_passive_tree,
 )
 from poe2brain.pob.upgrades import estimate_poe2_gold_respec
 
@@ -1002,6 +1006,100 @@ def test_analyze_weapon_set_tree_and_run_tree_tool(tmp_path: Path) -> None:
     assert isinstance(ws_via_tool, WeaponSetTreeReport)
     with pytest.raises(ValueError, match="Unsupported tree tool mode"):
         run_tree_tool(svc, mode="unknown")  # type: ignore[arg-type]
+
+
+def test_live_tree_regions_cover_all_ten_classes_and_isolated_nodes() -> None:
+    graph = load_passive_tree_from_sqlite()
+    assert graph.tree_version == "1_0"
+    assert set(graph.class_regions) == {
+        i for i, node in graph.nodes.items() if not node.is_ascendancy
+    }
+    for name, info in graph.classes.items():
+        assert info.start_node_id is not None
+        assert name in graph.class_regions[info.start_node_id]
+        assert graph.search(class_region=name)
+    shadow = {n.node_id for n in graph.search(class_region="shadow")}
+    assert shadow == {n.node_id for n in graph.search(class_region="Monk")}
+    duelist = {n.node_id: n.name for n in graph.search(class_region="Duelist")}
+    mercenary = {n.node_id: n.name for n in graph.search(class_region="Mercenary")}
+    assert duelist.keys() == mercenary.keys()
+    assert duelist[59915] == "Attack Damage"
+    assert mercenary[59915] == "Projectile Damage"
+
+
+def test_tree_region_distance_ties_and_no_travel_through_other_starts() -> None:
+    graph = PassiveTree.from_raw_dict(
+        {
+            "nodes": {
+                "1": {"classesStart": ["Shadow", "Monk"], "out": [2]},
+                "2": {"name": "Attack", "out": [3]},
+                "3": {"name": "Attack", "out": [4]},
+                "4": {"name": "Attack", "out": [5]},
+                "5": {"classesStart": ["Duelist"], "out": [6]},
+                "6": {"name": "Attack"},
+            }
+        }
+    )
+    assert [n.node_id for n in graph.search("attack", class_region="Monk")] == [2, 3]
+    assert [n.node_id for n in graph.search("attack", class_region="Duelist")] == [4, 6]
+    assert graph.shortest_path_between_nodes(1, 4) == [1, 2, 3, 4]
+    assert graph.shortest_path_between_nodes(4, 1) == [4, 3, 2, 1]
+    assert graph.shortest_path_between_nodes(1, 6) is None
+    assert graph.reachable_within({1, 4}, 1) == {2: 1, 3: 1}
+    assert graph.reachable_within({1}, 0) == {}
+
+
+def test_build_path_and_region_search_use_active_passives(tmp_path: Path) -> None:
+    tree_file = _write_synthetic_tree_json(tmp_path / "tree.json")
+    raw = json.loads(tree_file.read_text())
+    raw["nodes"]["200"]["isFreeAllocate"] = True
+    tree_file.write_text(json.dumps(raw))
+    summary = _make_sample_summary()
+    summary["tree"]["allocatedNodeIds"].append(100)
+    summary["tree"]["weaponSet3NodeIds"] = [100]
+    svc = BuildService(bridge=FakeTreePobBridge(level=92, summary=summary))
+    assert reachable_within(svc, 1, tree_path=tree_file) == {100: 1, 200: 1, 300: 1}
+    hits = search_passive_tree(
+        svc, "lightning", class_region="Sorceress", reachable_within=1, tree_path=tree_file
+    )
+    assert [n.node_id for n in hits] == [100]
+    assert path_to_node(svc, 101, tree_path=tree_file) == {
+        "path_node_ids": [100, 101],
+        "point_cost": 2,
+    }
+    assert path_to_node(svc, 201, tree_path=tree_file) == {
+        "path_node_ids": [200, 201],
+        "point_cost": 1,
+    }
+    assert path_to_node(svc, 3, tree_path=tree_file) == {"path_node_ids": [], "point_cost": 0}
+    assert path_to_node(svc, 901, tree_path=tree_file) == {
+        "path_node_ids": None,
+        "point_cost": None,
+    }
+
+
+def test_weapon_set_audit_checks_each_alternate_once(tmp_path: Path) -> None:
+    tree_file = _write_synthetic_tree_json(tmp_path / "tree.json")
+    summary = _make_sample_summary()
+    swap = summary["weaponSwap"]
+    swap["weaponSetCount"] = 3
+    swap["weaponSet3Passives"] = 19
+    swap["alternateSets"] = [
+        {"set": 2, "stats": swap["alternateStats"]},
+        {"set": 3, "stats": {**swap["alternateStats"], "ReqDex": 80, "TotalEHP": 20000}},
+    ]
+    summary["skills"]["socketGroups"][3]["weaponSet"] = "Set 3"
+    svc = BuildService(bridge=FakeTreePobBridge(level=92, summary=summary))
+    report = analyze_weapon_set_tree(svc, tree_path=tree_file)
+    assert report.ws3_skills == ["Comet"]
+    assert report.ws3_unused_points == report.unused_weapon_set_capacity == 5
+    warnings = "\n".join(report.warnings)
+    for ws in (2, 3):
+        assert warnings.count(f"Set {ws} over-reserves Spirit") == 1
+        assert warnings.count(f"Set {ws} drops TotalEHP") == 1
+    assert "Set 3 fails attribute requirements" in warnings
+    assert "WS3=19" in warnings
+    assert "Set 2 leaves 11" in warnings
 
 
 def test_real_pob2_tree_json_loads_cleanly_if_installed() -> None:

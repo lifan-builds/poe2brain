@@ -25,6 +25,8 @@ from poe2brain.filters import (
     render_filter_preview_html,
     to_filter_class,
 )
+from poe2brain.filters.coop import extract_build_filter_context_from_xml
+from poe2brain.knowledge.tree import load_passive_tree_from_sqlite
 from poe2brain.models.filters import (
     BuildFilterContext,
     SoundPackStyle,
@@ -244,6 +246,48 @@ def test_native_filter_generator_all_strictnesses_and_unique_safety(
     # Shared multi-unique bases ("Silk Robe" / "Stellar Amulet") stay visible on uber_strict
     assert '"Silk Robe"' in res.filter_text
     assert '"Stellar Amulet"' in res.filter_text
+
+
+def test_live_class_and_ascendancy_filter_matrix() -> None:
+    shields = {"Tower Shields", "Crest Shields", "Targes"}
+    caster = {"Wands", "Sceptres", "Staves"}
+    matrix = {
+        "Warrior": (
+            {"Titan", "Warbringer", "Smith of Kitava"},
+            {"One Hand Maces", "Two Hand Maces"},
+            shields,
+        ),
+        "Ranger": ({"Deadeye", "Pathfinder"}, {"Bows"}, {"Quivers"}),
+        "Huntress": ({"Amazon", "Spirit Walker", "Ritualist"}, {"Spears"}, {"Bucklers"}),
+        "Mercenary": ({"Tactician", "Witchhunter", "Gemling Legionnaire"}, {"Crossbows"}, set()),
+        "Druid": ({"Oracle", "Shaman"}, {"Talismans", "Staves"}, set()),
+        "Witch": ({"Infernalist", "Blood Mage", "Lich", "Abyssal Lich"}, caster, {"Foci"}),
+        "Sorceress": (
+            {"Stormweaver", "Chronomancer", "Disciple of Varashta"},
+            caster,
+            {"Foci"},
+        ),
+        "Monk": ({"Martial Artist", "Invoker", "Acolyte of Chayula"}, {"Quarterstaves"}, set()),
+        "Duelist": ({"Knight", "Master at Arms"}, {"One Hand Swords", "Two Hand Swords"}, shields),
+        "Shadow": ({"Assassin", "Infiltrator"}, {"Daggers", "Traps"}, set()),
+    }
+    tree = load_passive_tree_from_sqlite()
+    assert len(tree.classes) == 10
+    assert len(tree.ascendancies) == 27
+    assert tree.classes.keys() == matrix.keys()
+    idx = get_filter_gamedata_index()
+    for name, (ascendancies, weapons, offhands) in matrix.items():
+        assert {asc.name for asc in tree.classes[name].ascendancies} == ascendancies
+        for asc in ascendancies:
+            ctx = extract_build_filter_context_from_xml(
+                f'<PathOfBuilding2><Build className="{name}" ascendClassName="{asc}" '
+                'level="86"/></PathOfBuilding2>',
+                index=idx,
+            )
+            assert (ctx.class_name, ctx.ascendancy_name) == (name, asc)
+            assert set(ctx.weapon_filter_classes) == weapons, asc
+            assert set(ctx.offhand_filter_classes) == offhands, asc
+            assert weapons | offhands <= idx.valid_filter_classes
 
 
 def test_pob2_build_aware_filter_generation(pob_daemon_socket: Path) -> None:

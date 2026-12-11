@@ -9,7 +9,10 @@ import json
 import math
 import re
 import sqlite3
+from collections import defaultdict
 from collections.abc import Sequence
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from pydantic import Field
@@ -143,10 +146,11 @@ class BaseItemInspection(BaseItemSummary):
 
 
 class UniqueInspection(UniqueSummary):
-    slot_category: str = ""
+    base_type: str | None = None
+    slot_category: str | None = None
     req_level: int | None = None
-    is_live_poe2: bool = True
-    has_variants: bool = False
+    is_live_poe2: bool | None = None
+    has_variants: bool | None = None
     patch_1_0_delta: Patch10Delta | None = None
 
 
@@ -206,6 +210,54 @@ def inspect_ascendancy(
         patch_1_0_delta=primary_delta,
         patch_1_0_deltas=deltas,
     )
+
+
+@lru_cache(maxsize=4)
+def _gem_index(path: Path, mtime_ns: int) -> tuple[
+    dict[str, list[sqlite3.Row]],
+    dict[str, str],
+    dict[str, str],
+    dict[str, list[str]],
+    dict[str, set[str]],
+    dict[tuple[bool, str], set[int]],
+    list[sqlite3.Row],
+]:
+    """Index each synced database once, including the joins used by gem inspection."""
+    with GamedataDB(path, auto_sync=False) as db:
+        rows = db.query_all("SELECT * FROM gems WHERE is_live_poe2 = 1")
+
+    by_name: dict[str, list[sqlite3.Row]] = defaultdict(list)
+    by_id: dict[str, str] = {}
+    by_stem: dict[str, str] = {}
+    tiers: dict[str, list[str]] = defaultdict(list)
+    recommended_by: dict[str, set[str]] = defaultdict(set)
+    tagged: dict[tuple[bool, str], set[int]] = defaultdict(set)
+    for i, row in enumerate(rows):
+        name = row["name"]
+        by_name[name.casefold()].append(row)
+        by_id[row["id"].casefold()] = name
+        support = row["gem_kind"] in ("support", "lineage_support")
+        for tag in json.loads(row["tags_json"]):
+            tagged[support, tag].add(i)
+        for sid in json.loads(row["recommended_supports_json"]):
+            recommended_by[sid.rsplit("/", 1)[-1]].add(name)
+
+    # Prefer the lowest support tier when several metadata IDs share a stem.
+    for row in sorted(rows, key=lambda r: (r["support_tier"] or 99, len(r["id"]))):
+        name = row["name"]
+        family = tiers[ROMAN_SUFFIX_RE.sub("", name)]
+        if name not in family:
+            family.append(name)
+        for identifier in (row["id"], *json.loads(row["alias_ids_json"])):
+            key = identifier.casefold()
+            by_id.setdefault(key, name)
+            tail = key.rsplit("/", 1)[-1]
+            if tail.startswith(("supportgem", "skillgem")):
+                stem = tail.removeprefix("supportgem").removeprefix("skillgem")
+                by_stem.setdefault(stem, name)
+                if tail.startswith("skillgem") and stem.endswith("support"):
+                    by_stem.setdefault(stem.removesuffix("support"), name)
+    return by_name, by_id, by_stem, tiers, recommended_by, tagged, rows
 
 
 def merge_gem_rows(
@@ -304,116 +356,37 @@ def merge_gem_rows(
     if gem_kind == "lineage_support":
         max_copies = 1
 
-    # Discover tiered I/II/III family variants (deduplicated)
-    base_stem = ROMAN_SUFFIX_RE.sub("", name)
-    variant_rows = db.query_all(
-        """
-        SELECT DISTINCT name, COALESCE(support_tier, 0) AS st
-        FROM gems
-        WHERE is_live_poe2 = 1 AND (name = ? OR name LIKE ?)
-        ORDER BY st ASC, name ASC
-        """,
-        (base_stem, f"{base_stem} %"),
+    _, by_id, _, tiers, recommended_by, tagged, live_rows = _gem_index(
+        db.db_path, db.db_path.stat().st_mtime_ns
     )
-    tier_variants = list(
-        dict.fromkeys(
-            str(vr["name"])
-            for vr in variant_rows
-            if ROMAN_SUFFIX_RE.sub("", str(vr["name"])) == base_stem
-        )
-    )
-
-    # Resolve recommended_supports metadata IDs -> live gem names
-    has_alias_col = "alias_ids_json" in row_keys
+    tier_variants = tiers.get(ROMAN_SUFFIX_RE.sub("", name), [])
     recommended_names: list[str] = []
     for sid in rec_support_ids:
-        alt_sid = (
-            sid.replace("/Gems/", "/Gem/") if "/Gems/" in sid else sid.replace("/Gem/", "/Gems/")
-        )
-        if has_alias_col:
-            srow = db.query_one(
-                "SELECT name FROM gems WHERE id = ? OR id = ? OR alias_ids_json LIKE ? LIMIT 1",
-                (sid, alt_sid, f'%"{sid}"%'),
-            )
-        else:
-            srow = db.query_one(
-                "SELECT name FROM gems WHERE id = ? OR id = ? LIMIT 1",
-                (sid, alt_sid),
-            )
-        if srow is not None:
-            sname = str(srow["name"])
-            if sname not in recommended_names:
-                recommended_names.append(sname)
+        key = sid.casefold()
+        alt = key.replace("/gems/", "/gem/") if "/gems/" in key else key.replace("/gem/", "/gems/")
+        sname = by_id.get(key) or by_id.get(alt)
+        if sname and sname not in recommended_names:
+            recommended_names.append(sname)
 
-    # Tag-compatible gems (supports for active/spirit/meta; skills for supports)
     gameplay_tags = [t for t in tags if t not in GEM_GENERIC_TAGS]
     compatible_gems: list[str] = []
-    if gem_kind in ("support", "lineage_support"):
-        gem_ids = [str(r["id"]) for r in candidates]
-        for gid in gem_ids[:2]:
-            short_tail = gid.split("/")[-1]
-            rec_by = db.query_all(
-                """
-                SELECT DISTINCT name FROM gems
-                WHERE is_live_poe2 = 1
-                  AND gem_kind IN ('active', 'spirit', 'meta')
-                  AND recommended_supports_json LIKE ?
-                ORDER BY name ASC LIMIT 10
-                """,
-                (f"%{short_tail}%",),
-            )
-            for rb in rec_by:
-                gname = str(rb["name"])
+    if is_support_gem:
+        for r in candidates[:2]:
+            tail = r["id"].rsplit("/", 1)[-1]
+            for gname in sorted(recommended_by.get(tail, ()))[:10]:
                 if gname not in compatible_gems:
                     compatible_gems.append(gname)
 
-        if len(compatible_gems) < 8 and gameplay_tags:
-            tag_clauses = " OR ".join("tags_json LIKE ?" for _ in gameplay_tags[:4])
-            tag_params = [f'%"{t}"%' for t in gameplay_tags[:4]]
-            tag_hits = db.query_all(
-                f"""
-                SELECT DISTINCT name, tags_json FROM gems
-                WHERE is_live_poe2 = 1
-                  AND gem_kind IN ('active', 'spirit', 'meta')
-                  AND ({tag_clauses})
-                LIMIT 30
-                """,
-                tag_params,
-            )
-            scored_compat: list[tuple[int, str]] = []
-            for th in tag_hits:
-                tset = set(json.loads(th["tags_json"]))
-                overlap = len(tset.intersection(gameplay_tags))
-                scored_compat.append((overlap, str(th["name"])))
-            scored_compat.sort(key=lambda x: (-x[0], x[1]))
-            for _ov, gname in scored_compat:
-                if gname not in compatible_gems:
-                    compatible_gems.append(gname)
-                if len(compatible_gems) >= 10:
-                    break
-    elif gameplay_tags:
-        tag_clauses = " OR ".join("tags_json LIKE ?" for _ in gameplay_tags[:4])
-        tag_params = [f'%"{t}"%' for t in gameplay_tags[:4]]
-        sup_hits = db.query_all(
-            f"""
-            SELECT DISTINCT name, gem_kind, support_tier, tags_json FROM gems
-            WHERE is_live_poe2 = 1
-              AND gem_kind IN ('support', 'lineage_support')
-              AND ({tag_clauses})
-            LIMIT 40
-            """,
-            tag_params,
-        )
-        scored_sups: list[tuple[int, int, str]] = []
-        for sh in sup_hits:
-            tset = set(json.loads(sh["tags_json"]))
-            overlap = len(tset.intersection(gameplay_tags))
-            tier_val = int(sh["support_tier"] or 1)
-            scored_sups.append((overlap, tier_val, str(sh["name"])))
-        scored_sups.sort(key=lambda x: (-x[0], -x[1], x[2]))
-        for _ov, _tv, sname in scored_sups:
-            if sname not in recommended_names and sname not in compatible_gems:
-                compatible_gems.append(sname)
+    if gameplay_tags and (not is_support_gem or len(compatible_gems) < 8):
+        hits = set().union(*(tagged.get((not is_support_gem, t), ()) for t in gameplay_tags[:4]))
+        scored = []
+        for i in sorted(hits)[: 30 if is_support_gem else 40]:
+            hit = live_rows[i]
+            overlap = len(set(json.loads(hit["tags_json"])).intersection(gameplay_tags))
+            scored.append((-overlap, -(hit["support_tier"] or 1), hit["name"]))
+        for _, _, gname in sorted(scored):
+            if gname not in recommended_names and gname not in compatible_gems:
+                compatible_gems.append(gname)
             if len(compatible_gems) >= 10:
                 break
 
@@ -625,113 +598,28 @@ def inspect_gem(
         raise LookupError("Gem query cannot be empty.")
 
     q_norm = q.replace("\u2019", "'")
-    gem_cols = {
-        str(r["name"])
-        for r in db.query_all("PRAGMA table_info(gems)")
-    }
-    has_alias_col = "alias_ids_json" in gem_cols
-
-    if has_alias_col:
-        by_id = db.query_all(
-            "SELECT * FROM gems "
-            "WHERE (lower(id) = lower(?) OR lower(alias_ids_json) LIKE lower(?)) "
-            "AND is_live_poe2 = 1",
-            (q_norm, f'%"{q_norm}"%'),
-        )
-    else:
-        by_id = db.query_all(
-            "SELECT * FROM gems WHERE lower(id) = lower(?) AND is_live_poe2 = 1",
-            (q_norm,),
-        )
-    if by_id:
-        siblings = db.query_all(
-            "SELECT * FROM gems WHERE name = ? AND is_live_poe2 = 1",
-            (by_id[0]["name"],),
-        )
-        res_from = orig_raw if orig_raw.lower() != str(by_id[0]["name"]).lower() else None
-        return merge_gem_rows(
-            db, siblings or by_id, resolved_from=res_from, levels=levels, quality=quality
-        )
-
+    path = db.ensure_db()
+    by_name, by_id, by_stem, *_ = _gem_index(path, path.stat().st_mtime_ns)
     stripped_sup = re.sub(r"\s+support$", "", q_norm, flags=re.IGNORECASE).strip()
-    for candidate in (q_norm, stripped_sup):
-        by_name = db.query_all(
-            "SELECT * FROM gems WHERE lower(name) = lower(?) AND is_live_poe2 = 1",
-            (candidate,),
-        )
-        if by_name:
-            resolved = orig_raw if orig_raw.lower() != str(by_name[0]["name"]).lower() else None
-            return merge_gem_rows(
-                db, by_name, resolved_from=resolved, levels=levels, quality=quality
-            )
+    target = by_id.get(q_norm.casefold(), q_norm)
+    tiered = (f"{stripped_sup} {n}" for n in ("I", "II", "III"))
+    for candidate in (target, stripped_sup, *tiered):
+        rows = by_name.get(candidate.casefold())
+        if rows:
+            resolved = orig_raw if orig_raw.casefold() != rows[0]["name"].casefold() else None
+            return merge_gem_rows(db, rows, resolved_from=resolved, levels=levels, quality=quality)
 
-    for roman in ("I", "II", "III"):
-        tiered_name = f"{stripped_sup} {roman}"
-        by_tier = db.query_all(
-            "SELECT * FROM gems WHERE lower(name) = lower(?) AND is_live_poe2 = 1",
-            (tiered_name,),
-        )
-        if by_tier:
-            return merge_gem_rows(db, by_tier, resolved_from=q, levels=levels, quality=quality)
-
-    # Internal metadata ID match for renamed 0.1 gems (e.g. "Persistence", "Martial Tempo")
     condensed = re.sub(r"[^A-Za-z0-9]", "", stripped_sup).lower()
-    if condensed:
-        if has_alias_col:
-            id_matches = db.query_all(
-                """
-                SELECT * FROM gems
-                WHERE is_live_poe2 = 1 AND (
-                    lower(id) LIKE ? OR lower(id) LIKE ? OR lower(id) LIKE ?
-                    OR lower(alias_ids_json) LIKE ? OR lower(alias_ids_json) LIKE ?
-                )
-                ORDER BY COALESCE(support_tier, 99) ASC, length(id) ASC
-                LIMIT 6
-                """,
-                (
-                    f"%/supportgem{condensed}",
-                    f"%/skillgem{condensed}",
-                    f"%/skillgem{condensed}support",
-                    f'%/supportgem{condensed}"%',
-                    f'%/skillgem{condensed}"%',
-                ),
-            )
-        else:
-            id_matches = db.query_all(
-                """
-                SELECT * FROM gems
-                WHERE is_live_poe2 = 1 AND (
-                    lower(id) LIKE ? OR lower(id) LIKE ? OR lower(id) LIKE ?
-                )
-                ORDER BY COALESCE(support_tier, 99) ASC, length(id) ASC
-                LIMIT 6
-                """,
-                (
-                    f"%/supportgem{condensed}",
-                    f"%/skillgem{condensed}",
-                    f"%/skillgem{condensed}support",
-                ),
-            )
-        if id_matches:
-            target_name = str(id_matches[0]["name"])
-            siblings = db.query_all(
-                "SELECT * FROM gems WHERE name = ? AND is_live_poe2 = 1",
-                (target_name,),
-            )
-            return merge_gem_rows(
-                db, siblings or id_matches, resolved_from=q, levels=levels, quality=quality
-            )
+    if condensed in by_stem:
+        rows = by_name[by_stem[condensed].casefold()]
+        return merge_gem_rows(db, rows, resolved_from=q, levels=levels, quality=quality)
 
-    # Patch 1.0.0 delta fallback for renamed, newly added, or removed gems absent from 0.5.5 SQLite
     delta_hit = lookup_1_0_delta(q_norm, entity_type="gem", db=db) or (
         lookup_1_0_delta(orig_raw, entity_type="gem", db=db) if orig_raw != q_norm else None
     )
     if delta_hit is not None:
         if delta_hit.renamed_from:
-            old_rows = db.query_all(
-                "SELECT * FROM gems WHERE lower(name) = lower(?) AND is_live_poe2 = 1",
-                (delta_hit.renamed_from,),
-            )
+            old_rows = by_name.get(delta_hit.renamed_from.casefold())
             if old_rows:
                 insp = merge_gem_rows(
                     db,
@@ -796,24 +684,10 @@ def inspect_gem(
             patch_1_0_delta=delta_hit,
         )
 
-    fuzzy = db.query_all(
-        """
-        SELECT * FROM gems
-        WHERE is_live_poe2 = 1 AND lower(name) LIKE lower(?)
-        ORDER BY length(name) ASC, name ASC
-        LIMIT 6
-        """,
-        (f"%{stripped_sup}%",),
-    )
+    needle = stripped_sup.casefold()
+    fuzzy = min((k for k in by_name if needle in k), key=lambda k: (len(k), k), default=None)
     if fuzzy:
-        target_name = str(fuzzy[0]["name"])
-        siblings = db.query_all(
-            "SELECT * FROM gems WHERE name = ? AND is_live_poe2 = 1",
-            (target_name,),
-        )
-        return merge_gem_rows(
-            db, siblings or fuzzy, resolved_from=q, levels=levels, quality=quality
-        )
+        return merge_gem_rows(db, by_name[fuzzy], resolved_from=q, levels=levels, quality=quality)
 
     raise LookupError(f"No live PoE2 {POE2_PATCH} gem found matching '{name_or_id}'.")
 
@@ -1313,7 +1187,6 @@ def inspect_unique(db: GamedataDB, name: str) -> UniqueInspection:
         """,
         (q_norm, q_norm),
     )
-    # Patch 1.0.0 unique fallback for renamed or brand-new 1.0 Uniques absent from 0.5.5 SQLite
     unique_delta_fallback: Patch10Delta | None = None
     if row is None:
         unique_delta_fallback = lookup_1_0_delta(q_norm, entity_type="unique", db=db) or (
@@ -1331,20 +1204,10 @@ def inspect_unique(db: GamedataDB, name: str) -> UniqueInspection:
                 """,
                 (unique_delta_fallback.renamed_from,),
             )
-        elif unique_delta_fallback is not None and unique_delta_fallback.change_type == "added":
+        if row is None and unique_delta_fallback is not None:
             return UniqueInspection(
                 id=unique_delta_fallback.id,
                 name=unique_delta_fallback.name,
-                base_type="PoE2 1.0.0 Unique (pending 1.0 client gamedata)",
-                item_class="Unique",
-                slot_category="unknown",
-                drop_source=f"PoE2 1.0.0 ({unique_delta_fallback.source_section})",
-                is_chanceable=None,
-                req_level=None,
-                implicits=[],
-                explicits=[unique_delta_fallback.summary, *unique_delta_fallback.details],
-                is_live_poe2=True,
-                has_variants=False,
                 patch_1_0_delta=unique_delta_fallback,
             )
 
@@ -1572,7 +1435,6 @@ def inspect_augment(db: GamedataDB, query: str, limit: int = 8) -> list[AugmentS
             if len(results) >= limit:
                 break
 
-    # Patch 1.0.0 augment fallback for renamed/new augments absent from 0.5.5 SQLite
     aug_delta = lookup_1_0_delta(q_norm, entity_type="augment", db=db) or (
         lookup_1_0_delta(raw_q, entity_type="augment", db=db) if raw_q != q_norm else None
     )

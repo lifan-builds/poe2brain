@@ -4,16 +4,18 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import re
 import sqlite3
 from collections import defaultdict, deque
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Set
+from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 from typing import Any
 
-from poe2brain.config import get_gamedata_db_path, get_pob2_paths
+from poe2brain.config import BUNDLED_DATA_DIR, get_gamedata_db_path, get_pob2_paths
 
 _GGG_TAG_BRACE_RE = re.compile(r"<[A-Za-z0-9_]+>\{([^}]*)\}")
 _GGG_LINK_RE = re.compile(r"\[([^\]|]+)\|([^\]]+)\]")
@@ -793,6 +795,86 @@ def _build_ascendancy_info(
     )
 
 
+def _bfs_shortest_paths(
+    sources: set[int],
+    allowed: Set[int],
+    adjacency: Mapping[int, frozenset[int]],
+    max_steps: int | None = None,
+) -> tuple[dict[int, int], dict[int, int | None]]:
+    dist: dict[int, int] = {}
+    parent: dict[int, int | None] = {}
+    q: deque[int] = deque()
+    for src in sorted(sources):
+        if src in allowed:
+            dist[src] = 0
+            parent[src] = None
+            q.append(src)
+    while q:
+        u = q.popleft()
+        du = dist[u]
+        if max_steps is not None and du >= max_steps:
+            break
+        for v in sorted(adjacency.get(u, ())):
+            if v in allowed and v not in dist:
+                dist[v] = du + 1
+                parent[v] = u
+                q.append(v)
+    return dist, parent
+
+
+def _reconstruct_bfs_path(target: int, parent: Mapping[int, int | None]) -> list[int]:
+    chain: list[int] = []
+    cur: int | None = target
+    while cur is not None:
+        chain.append(cur)
+        cur = parent.get(cur)
+    chain.reverse()
+    return chain
+
+
+@cache
+def _bundled_groups() -> list[dict[str, Any]]:
+    # SQLite preserves the 1_0 group IDs but omits their map coordinates.
+    with gzip.open(BUNDLED_DATA_DIR / "tree_1_0.lua.gz", "rt", encoding="utf-8") as src:
+        return parse_lua_table(src.read())["groups"]
+
+
+def _class_regions(
+    nodes: Mapping[int, TreeNode],
+    adjacency: Mapping[int, frozenset[int]],
+    starts: Mapping[str, int],
+    groups: Any,
+) -> dict[int, tuple[str, ...]]:
+    """Graph Voronoi cells. Shared starts share a cell, ties go to the lowest start ID."""
+    main = {i for i, node in nodes.items() if not node.is_ascendancy}
+    roots = set(starts.values())
+    _, parents = _bfs_shortest_paths(roots, main, adjacency)
+    regions = {i: tuple(c for c, start in starts.items() if start == i) for i in roots}
+    for i, parent in parents.items():
+        if parent is not None:
+            regions[i] = regions[parent]
+
+    # Anoint-only passives and quest rewards have positions but no route from a start.
+    if groups and roots:
+        coords = {
+            int(k): (g["x"], g["y"])
+            for k, g in (groups.items() if isinstance(groups, Mapping) else enumerate(groups, 1))
+        }
+        centres = {i: coords[nodes[i].group] for i in roots if nodes[i].group in coords}
+        for i in main.difference(regions):
+            group = nodes[i].group
+            if nodes[i].is_multiple_choice_option:
+                group = nodes[next(iter(adjacency[i]))].group
+            if group in coords and centres:
+                x, y = coords[group]
+                nearest = min(
+                    centres,
+                    key=lambda j: ((x - centres[j][0]) ** 2 + (y - centres[j][1]) ** 2, j),
+                )
+                regions[i] = regions[nearest]
+    return regions
+
+
 @dataclass(frozen=True, slots=True)
 class PassiveTree:
     """Single canonical version-agnostic PoE2 passive tree representation."""
@@ -808,6 +890,8 @@ class PassiveTree:
     keystones_by_id: Mapping[int, str]
     notables_by_id: Mapping[int, tuple[str, str, Mapping[str, str]]]
     _class_start_by_name: Mapping[str, int]
+    class_regions: Mapping[int, tuple[str, ...]]
+    passive_ids: frozenset[int]
     tree_source: str = ""
 
     @classmethod
@@ -1002,7 +1086,9 @@ class PassiveTree:
                         resolved_c = None
                     if resolved_c and resolved_c not in classes_start_list:
                         classes_start_list.append(resolved_c)
-            classes_start = tuple(classes_start_list)
+            classes_start = tuple(
+                c for c in classes_start_list if not released_classes or c in released_classes
+            )
             is_class_start = bool(
                 classes_start or csi is not None or raw_v.get("isClassStart")
             )
@@ -1273,8 +1359,67 @@ class PassiveTree:
             keystones_by_id=keystones_by_id,
             notables_by_id=notables_by_id,
             _class_start_by_name=class_start_by_name,
+            class_regions=_class_regions(nodes, adjacency, class_start_by_name, raw.get("groups")),
+            passive_ids=frozenset(
+                i
+                for i, node in nodes.items()
+                if not (
+                    node.is_class_start
+                    or node.is_ascendancy
+                    or node.is_only_image
+                    or node.is_mastery
+                    or node.is_multiple_choice_option
+                )
+            ),
             tree_source=tree_source,
         )
+
+    def search(self, query: str = "", *, class_region: str | None = None) -> list[TreeNode]:
+        """Match passive names or stats within an optional class start region."""
+        needle = query.strip().casefold()
+        region = class_region.strip().title() if class_region else None
+        matches = []
+        for i, node in self.nodes.items():
+            if i not in self.passive_ids:
+                continue
+            if region:
+                if region not in self.class_regions.get(i, ()):
+                    continue
+                # Shared starts can have different stats at the same graph vertex.
+                if variant := node.options.get(region):
+                    node = replace(node, name=variant["name"], stats=tuple(variant["stats"]))
+            if needle in node.name.casefold() or any(needle in s.casefold() for s in node.stats):
+                matches.append(node)
+        return matches
+
+    def _passive_paths(
+        self, allocated_ids: Iterable[int], max_steps: int | None = None
+    ) -> tuple[dict[int, int], dict[int, int | None]]:
+        sources = set(allocated_ids)
+        allowed = self.passive_ids.union(sources.intersection(self._class_start_by_name.values()))
+        return _bfs_shortest_paths(sources, allowed, self.adjacency, max_steps)
+
+    def shortest_path_between_nodes(self, start_id: int, end_id: int) -> list[int] | None:
+        """Return an inclusive shortest main-tree path, or None when disconnected."""
+        endpoints = {start_id, end_id}.intersection(self._class_start_by_name.values())
+        _, parents = _bfs_shortest_paths(
+            {start_id}, self.passive_ids.union(endpoints), self.adjacency
+        )
+        if end_id not in parents:
+            return None
+        return _reconstruct_bfs_path(end_id, parents)
+
+    def reachable_within(self, allocated_ids: Iterable[int], max_steps: int) -> dict[int, int]:
+        """Map unallocated passives to minimum steps from any allocated main-tree node."""
+        distances, _ = self._passive_paths(allocated_ids, max_steps)
+        return {i: d for i, d in distances.items() if d}
+
+    def path_to_node(self, allocated_ids: Iterable[int], target_id: int) -> list[int] | None:
+        """Return only the nodes to allocate, in order. An allocated target costs no steps."""
+        _, parents = self._passive_paths(allocated_ids)
+        if target_id not in parents:
+            return None
+        return _reconstruct_bfs_path(target_id, parents)[1:]
 
     def get_class(self, class_name: str) -> TreeClassInfo | None:
         return self.classes.get(class_name)
@@ -1747,7 +1892,10 @@ def load_passive_tree_from_sqlite(db_path: Path | str | None = None) -> PassiveT
             raise FileNotFoundError(f"SQLite DB {resolved} has empty passive_tree_classes table")
 
         raw_classes: list[dict[str, Any]] = []
+        start_classes: dict[int, list[str]] = defaultdict(list)
         for r in cls_rows:
+            if r["start_node_id"] is not None:
+                start_classes[int(r["start_node_id"])].append(str(r["name"]))
             raw_classes.append(
                 {
                     "integerId": int(r["class_id"]),
@@ -1787,8 +1935,8 @@ def load_passive_tree_from_sqlite(db_path: Path | str | None = None) -> PassiveT
             nid_int = int(nid_str)
             ntype = str(r["node_type"])
             is_class_start = bool(r["is_class_start"])
-            classes_start: list[str] = []
-            if is_class_start and r["class_name"]:
+            classes_start = start_classes.get(nid_int, [])
+            if is_class_start and not classes_start and r["class_name"]:
                 classes_start = [c.strip() for c in str(r["class_name"]).split(",") if c.strip()]
             raw_flavour = r["flavour_text"]
             flavour_list = [str(raw_flavour)] if raw_flavour else []
@@ -1820,7 +1968,11 @@ def load_passive_tree_from_sqlite(db_path: Path | str | None = None) -> PassiveT
         conn.close()
 
     tree = PassiveTree.from_raw_dict(
-        {"classes": raw_classes, "nodes": raw_nodes},
+        {
+            "classes": raw_classes,
+            "nodes": raw_nodes,
+            "groups": _bundled_groups() if tree_ver == "1_0" else None,
+        },
         tree_version=tree_ver,
         source_path=resolved,
         tree_source=tree_src,
