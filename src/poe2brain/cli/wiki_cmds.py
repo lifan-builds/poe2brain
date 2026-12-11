@@ -854,7 +854,7 @@ def wiki_ascendancy_cmd(
         str | None,
         typer.Option(
             "--diff-from",
-            help="Previous TreeData version (e.g. '0_4') for exact notable patch diffs.",
+            help="Previous TreeData version (e.g. '0_5') for exact notable patch diffs.",
         ),
     ] = None,
     json_output: JsonOpt = False,

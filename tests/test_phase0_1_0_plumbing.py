@@ -380,12 +380,26 @@ def test_fracturing_orb_pool_and_hypergraph_respect_1_0_desecrated_exclusion(
         q_fire = eng.resolve_target("Quivers", "Fire damage to Attacks", ilvl=82)
         q_warns = collect_1_0_crafting_pool_warnings(quiver_base, [q_fire])
         assert any("Quivers" in w and OFFICIAL_1_0_PATCH_NOTES_URL in w for w in q_warns)
+        from poe2brain.crafting.pool import AffixSide, TargetSpec
+
         wand_base = eng.resolve_base("Galvanic Wand")
         w_lvl = eng.resolve_target("Wands", "Level of all Lightning Spell Skills", ilvl=81)
-        w_warns = collect_1_0_crafting_pool_warnings(wand_base, [w_lvl])
+        # Live 1.0.0.2 SQLite natively places Wand +Level of Spell Skills in Prefix (no lag warn)
+        assert w_lvl.affix_side == AffixSide.PREFIX
+        # Synthetic pre-1.0 Suffix TargetSpec still emits the official 1.0 Prefix-move warning
+        w_lvl_legacy = TargetSpec(
+            label="+5 to Level of all Lightning Spell Skills",
+            affix_side=AffixSide.SUFFIX,
+            mod_type=w_lvl.mod_type,
+            family_id=w_lvl.family_id,
+            matching_mod_ids=frozenset({"GlobalLightningSpellGemsLevelWeapon5"}),
+            matching_entries=(),
+        )
+        w_warns = collect_1_0_crafting_pool_warnings(wand_base, [w_lvl_legacy])
         assert any("Prefix" in w and OFFICIAL_1_0_PATCH_NOTES_URL in w for w in w_warns)
 
-        # Profit scanner surfaces official 1.0 warnings on affected caster recipes under 1.0.0
+        # Profit scanner evaluates updated 1.0 Focus Prefix +1 recipe cleanly with zero stale-pool
+        # Suffix warnings on live 1.0.0.2 SQLite
         scanner = CraftProfitScanner(pool_engine=eng)
         focus_recipes = [
             r
@@ -398,10 +412,8 @@ def test_fracturing_orb_pool_and_hypergraph_respect_1_0_desecrated_exclusion(
             live_trade=False,
             n_sims=100,
         )
-        assert any(
-            "Prefix" in w and OFFICIAL_1_0_PATCH_NOTES_URL in w
-            for w in rep_10.evaluations[0].warnings
-        )
+        assert len(rep_10.evaluations) == 1
+        assert rep_10.evaluations[0].expected_cost_exalted > 0
 
         ev_10_ok = eng.evaluate_action(state_4n_1d, {prefixes[0].mod_id}, "Fracturing Orb")
         assert ev_10_ok.hit_probability == pytest.approx(0.25)
@@ -722,7 +734,7 @@ def test_pob_charm_slots_classes_and_shield_fallback(tmp_path: Path) -> None:
         assert _MAXROLL_V2_SLOT_MAP[f"charm{i}"] == f"Charm {i}"
         assert _SLOT_NAME_MAP[f"charm{i}"] == f"Charm {i}"
     assert _FALLBACK_ASCENDANCY_TO_CLASS["knight"] == ("Duelist", "Knight")
-    assert _FALLBACK_ASCENDANCY_TO_CLASS["masteratarms"] == ("Duelist", "Master-at-Arms")
+    assert _FALLBACK_ASCENDANCY_TO_CLASS["masteratarms"] == ("Duelist", "Master at Arms")
     assert _FALLBACK_ASCENDANCY_TO_CLASS["assassin"] == ("Shadow", "Assassin")
     assert _FALLBACK_ASCENDANCY_TO_CLASS["infiltrator"] == ("Shadow", "Infiltrator")
     assert _FALLBACK_CLASSES["duelist"] == "Duelist"
@@ -837,3 +849,318 @@ def test_cli_and_fast_paths_honor_live_patch_override_and_pob2_tree_lag(
     buckler_kws = next(kws for kws, cls in _KEYWORD_ITEM_CLASS_FALLBACKS if cls == "Buckler")
     assert "轻盾" in buckler_kws
     assert "圆盾" not in buckler_kws
+
+
+def test_doctor_and_status_report_native_1_0_tree_without_lag(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from poe2brain.setup import doctor as doctor_mod
+
+    monkeypatch.setenv("POE2BRAIN_PATCH", "1.0.0")
+    monkeypatch.delenv("POE2BRAIN_LIVE_PATCH", raising=False)
+    monkeypatch.setattr(updater, "detect_local_pob2_tree_version", lambda: "1_0")
+    monkeypatch.setattr(doctor_mod, "detect_local_pob2_tree_version", lambda: "1_0")
+
+    status = mcp_common.collect_engine_status()
+    assert status.patch == "1.0.0"
+    assert status.pob2_tree_version == "1_0"
+    assert status.pob2_tree_native_1_0 is True
+    assert all(n["code"] != "pob2_tree_lag" for n in mcp_common.collect_runtime_notices())
+
+    diag = doctor_mod.run_doctor(check_network=False, home=tmp_path)
+    assert diag["patch"] == "1.0.0"
+    assert diag["pob2_tree_version"] == "1_0"
+    assert diag["pob2_tree_native_1_0"] is True
+    assert all(i["code"] != "pob2_tree_lag" for i in diag["issues"])
+
+
+def test_offline_passive_tree_share_url_decoding() -> None:
+    import base64
+    import struct
+
+    from poe2brain.pob.guide_importers import (
+        GuideImportError,
+        decode_passive_tree_url,
+        import_guide_url,
+        is_passive_tree_share_url,
+    )
+
+    def _encode_tree_token(
+        *, class_int_id: int, asc_bits: int, node_ids: list[int], ver: int = 6
+    ) -> str:
+        buf = bytearray(struct.pack(">IBBB", ver, class_int_id, asc_bits, len(node_ids)))
+        for nid in node_ids:
+            buf.extend(struct.pack(">H", nid))
+        buf.append(0)  # cluster count
+        if ver >= 6:
+            buf.append(0)  # mastery count
+        return base64.urlsafe_b64encode(bytes(buf)).decode("ascii").rstrip("=")
+
+    # Duelist (integerId=3) / Master at Arms (asc=1) + Arcane Archery & Manifold Master
+    duelist_tok = _encode_tree_token(class_int_id=3, asc_bits=1, node_ids=[55208, 50042])
+    ggg_url = f"https://www.pathofexile.com/passive-skill-tree/{duelist_tok}"
+    assert is_passive_tree_share_url(ggg_url) is True
+    res = decode_passive_tree_url(ggg_url)
+    assert res.source_kind == "passive_tree_url"
+    assert 'className="Duelist"' in res.pob_xml
+    assert 'ascendClassName="Master at Arms"' in res.pob_xml
+    assert "55208" in res.pob_xml and "50042" in res.pob_xml
+
+    # PoE2DB URL for Shadow (integerId=4) / Infiltrator (asc=2) via import_guide_url (zero HTTP!)
+    shadow_tok = _encode_tree_token(class_int_id=4, asc_bits=2, node_ids=[15622])
+    poe2db_url = f"https://poe2db.tw/us/passive-skill-tree/{shadow_tok}"
+    assert is_passive_tree_share_url(poe2db_url) is True
+    res_infilt = import_guide_url(poe2db_url, http_client=None)  # type: ignore[arg-type]
+    assert 'className="Shadow"' in res_infilt.pob_xml
+    assert 'ascendClassName="Infiltrator"' in res_infilt.pob_xml
+    assert "15622" in res_infilt.pob_xml
+
+    # Witch (integerId=1) / Abyssal Lich (asc_id=4 encoded in ascendancy bits)
+    abyss_tok = _encode_tree_token(class_int_id=1, asc_bits=4, node_ids=[55208])
+    res_abyss = decode_passive_tree_url(f"https://pathofexile2.com/passive-skill-tree/{abyss_tok}")
+    assert 'className="Witch"' in res_abyss.pob_xml
+    assert 'ascendClassName="Abyssal Lich"' in res_abyss.pob_xml
+
+    # Truncated / bad version payload and unused PoE2 class integerId (5) rejected cleanly
+    bad_tok = base64.urlsafe_b64encode(b"\x00\x00\x00\x99\x01\x00").decode("ascii").rstrip("=")
+    with pytest.raises(GuideImportError):
+        decode_passive_tree_url(f"https://www.pathofexile.com/passive-skill-tree/{bad_tok}")
+    bad_cls_tok = _encode_tree_token(class_int_id=5, asc_bits=0, node_ids=[55208])
+    with pytest.raises(GuideImportError):
+        decode_passive_tree_url(f"https://www.pathofexile.com/passive-skill-tree/{bad_cls_tok}")
+
+    # v6 mastery pairs are parsed without corrupting node IDs
+    raw_v6 = bytearray(struct.pack(">IBBB", 6, 3, 1, 1))
+    raw_v6.extend(struct.pack(">H", 50042))
+    raw_v6.append(0)  # 0 clusters
+    raw_v6.append(1)  # 1 mastery pair (effect_id=1234, node_id=50042)
+    raw_v6.extend(struct.pack(">HH", 1234, 50042))
+    v6_tok = base64.urlsafe_b64encode(bytes(raw_v6)).decode("ascii").rstrip("=")
+    res_v6 = decode_passive_tree_url(f"https://www.pathofexile.com/passive-skill-tree/{v6_tok}")
+    assert any("1 mastery/variant" in n for n in res_v6.notes)
+
+
+def test_audit_37_and_41_precision_guards() -> None:
+    from poe2brain.knowledge.meta_catalog import _ASCENDANCY_PROFILES
+    from poe2brain.models.builds import BuildStats, weapon_sets_overlap
+    from poe2brain.pob.audit import _detect_resist_inversion_and_ignore_anti_synergies
+    from poe2brain.pob.hc_audit import _evaluate_hc_rip_risks
+    from poe2brain.pob.optimizer import _normalize_rune_equip_slot
+
+    # 1. Potent Exposure (effect support) must NOT false-positive as an Exposure applier
+    st = BuildStats(
+        class_name="Witch",
+        ascendancy_name="None",
+        level=90,
+        main_skill="Arc",
+        effective_dps=100000.0,
+        crit_chance=65.0,
+    )
+    findings_pe = _detect_resist_inversion_and_ignore_anti_synergies(
+        skills_info={
+            "socketGroups": [
+                {
+                    "enabled": True,
+                    "gems": [
+                        {"name": "Arc", "isSupport": False, "enabled": True},
+                        {"name": "Rakiata's Flow", "isSupport": True, "enabled": True},
+                        {"name": "Potent Exposure", "isSupport": True, "enabled": True},
+                    ],
+                }
+            ]
+        },
+        items=[],
+        tree_info={},
+        sust_stats=st,
+    )
+    assert all(code != "resist_inversion_exposure_curse_anti_synergy" for code, _ in findings_pe)
+
+    # 2. Invoker Sunder my Enemies... + Cold Pen STILL warns even with Leopold's Applause
+    #    (CalcOffence.lua:476 returns 0 BEFORE calcPenResist)
+    findings_sunder = _detect_resist_inversion_and_ignore_anti_synergies(
+        skills_info={
+            "socketGroups": [
+                {
+                    "enabled": True,
+                    "gems": [
+                        {"name": "Ice Strike", "isSupport": False, "enabled": True},
+                        {"name": "Cold Penetration", "isSupport": True, "enabled": True},
+                    ],
+                }
+            ]
+        },
+        items=[{"name": "Leopold's Applause", "raw": "Leopold's Applause\nGloves"}],
+        tree_info={
+            "ascendancyNodes": [
+                {
+                    "name": "Sunder my Enemies...",
+                    "stats": ["Critical Hits ignore Enemy Monster Elemental Resistances"],
+                }
+            ]
+        },
+        sust_stats=st,
+    )
+    assert any(code == "ignore_ele_res_penetration_dead_weight" for code, _ in findings_sunder)
+
+    # 3. Non-Witchhunter generic sharedAegis must NOT falsely trigger Sorcery Ward HC risk
+    non_wh = BuildStats(
+        class_name="Warrior",
+        ascendancy_name="Titan",
+        level=90,
+        life=4000.0,
+        fire_resist=75.0,
+        cold_resist=75.0,
+        lightning_resist=75.0,
+        chaos_resist=75.0,
+    )
+    risks, _, _ = _evaluate_hc_rip_risks(non_wh, raw_pob_stats={"sharedAegis": 1200.0})
+    assert all(r.risk_id != "sekhemas_ward_honour_1_0" for r in risks)
+
+    # 4. weapon_sets_overlap & Weapon 1/2 Set 3 rune slot normalization
+    assert weapon_sets_overlap("All", "Set 3") is True
+    assert weapon_sets_overlap("Set 1+3", "Set 3") is True
+    assert weapon_sets_overlap("Set 1+2", "Set 3") is False
+    assert _normalize_rune_equip_slot("Weapon 1 Set 3") == "Weapon 1 Set 3"
+    assert _normalize_rune_equip_slot("weapon 2 set 3") == "Weapon 2 Set 3"
+
+    # 5. Verified 1.0 meta_catalog fixes
+    assert "78 skill alt-quality" in _ASCENDANCY_PROFILES["Gemling Legionnaire"]["summary"]
+    assert "Unnamed Heartwood" in _ASCENDANCY_PROFILES["Oracle"]["summary"]
+    assert "25% more vs Open Weakness" in _ASCENDANCY_PROFILES["Amazon"]["summary"]
+    assert "1 free Weapon Mastery per Weapon Set" in (
+        _ASCENDANCY_PROFILES["The Master at Arms"]["summary"]
+    )
+    assert "100% reduced Critical Damage Bonus" in (
+        _ASCENDANCY_PROFILES["Smith of Kitava"]["summary"]
+    )
+
+    # 6. #2711 isMultipleChoiceVariant ascendancy nodes survive _to_build_stats, and
+    #    GuideBuildSpec/synthesize_pob2_xml serialize WeaponSet3 + VariantOverride
+    from poe2brain.pob.guide_importers import GuideBuildSpec, synthesize_pob2_xml
+    from poe2brain.pob.stats import _to_build_stats
+
+    st_var = _to_build_stats(
+        {},
+        tree={
+            "ascendancyNodes": [
+                {"name": "Traditions of Combat", "type": "Normal", "isMultipleChoiceVariant": True}
+            ]
+        },
+    )
+    assert "Traditions of Combat" in st_var.ascendancy_notables
+
+    xml_ws3 = synthesize_pob2_xml(
+        GuideBuildSpec(
+            title="Set3 Variant Test",
+            class_name="Duelist",
+            ascendancy_name="Master at Arms",
+            passive_node_ids=[50042],
+            weapon_set3_node_ids=[50042],
+            variant_overrides={34566: 12345},
+        )
+    )
+    assert 'weaponSet3Nodes="50042"' in xml_ws3
+    assert '<WeaponSet3 nodes="50042"/>' in xml_ws3
+    assert '<VariantOverride nodeId="34566" effectId="12345"/>' in xml_ws3
+
+
+def test_third_weapon_set_python_models_and_helpers() -> None:
+    from poe2brain.models.builds import SkillWeaponSetBinding, WeaponSwapAudit
+    from poe2brain.pob.spirit.optimizer import (
+        _matches_weapon_set,
+        _normalize_ws_label,
+        _weapon_sets_overlap,
+        _weapon_slots_for_set,
+    )
+    from poe2brain.pob.tree_ops import _extract_skill_weapon_set_bindings, analyze_weapon_set_tree
+
+    assert _weapon_slots_for_set(3) == frozenset({"Weapon 1 Set 3", "Weapon 2 Set 3"})
+    assert _normalize_ws_label("Set 3") == "Set 3"
+    assert _normalize_ws_label("Sets 1, 3") == "Set 1+3"
+    assert _normalize_ws_label("Sets 2, 3") == "Set 2+3"
+    assert _normalize_ws_label("All") == "All"
+    assert _matches_weapon_set("Set 3", 3) is True
+    assert _matches_weapon_set("Set 3", 1) is False
+    assert _matches_weapon_set("All", 3) is True
+    assert _weapon_sets_overlap("Set 1+3", "Set 3") is True
+    assert _weapon_sets_overlap("Set 1+2", "Set 3") is False
+
+    swap_audit = WeaponSwapAudit(
+        has_weapon_swap=True,
+        active_set=1,
+        alternate_set=3,
+        weapon_set1_passives=6,
+        weapon_set2_passives=6,
+        weapon_set3_passives=6,
+    )
+    assert swap_audit.weapon_set3_passives == 6
+
+    bindings = _extract_skill_weapon_set_bindings(
+        {
+            "socketGroups": [
+                {
+                    "index": 1,
+                    "mainActiveSkillName": "Arc",
+                    "weaponSet": "Set 3",
+                    "enabled": True,
+                },
+                {
+                    "index": 2,
+                    "mainActiveSkillName": "Blink",
+                    "weaponSet1": True,
+                    "weaponSet2": True,
+                    "weaponSet3": True,
+                    "enabled": True,
+                },
+            ]
+        }
+    )
+    assert bindings[0] == SkillWeaponSetBinding(
+        group_index=1, skill_name="Arc", weapon_set="Set 3"
+    )
+    assert bindings[1].weapon_set == "All"
+
+    class _FakeBridge:
+        def call(self, method: str, _params: dict[str, object]) -> dict[str, object]:
+            assert method == "get_build_summary"
+            return {
+                "character": {
+                    "className": "Duelist",
+                    "ascendClassName": "Master at Arms",
+                    "level": 90,
+                },
+                "stats": {"FullDPS": 100000.0, "TotalEHP": 20000.0, "CalculatedWeaponSet": 3},
+                "tree": {
+                    "weaponSet1NodeIds": [101],
+                    "weaponSet2NodeIds": [102],
+                    "weaponSet3NodeIds": [103, 104],
+                },
+                "items": [
+                    {"slot": "Weapon 1", "name": "Main Sword"},
+                    {"slot": "Weapon 1 Swap", "name": "Swap Bow"},
+                    {"slot": "Weapon 1 Set 3", "name": "Third Axe"},
+                ],
+                "skills": {
+                    "socketGroups": [
+                        {"index": 1, "mainActiveSkillName": "Cleave", "weaponSet": "Set 3"}
+                    ]
+                },
+                "weaponSwap": {
+                    "activeSet": 3,
+                    "weaponSet1Passives": 1,
+                    "weaponSet2Passives": 1,
+                    "weaponSet3Passives": 2,
+                },
+            }
+
+    class _FakeService:
+        bridge = _FakeBridge()
+
+    rep = analyze_weapon_set_tree(_FakeService(), slot="main")  # type: ignore[arg-type]
+    assert rep.active_weapon_set == 3
+    assert rep.ws3_points_used == 2
+    assert len(rep.ws3_nodes) == 2
+    assert rep.equipped_ws3_weapons == ["Weapon 1 Set 3: Third Axe"]
+    assert rep.ws3_skills == ["Cleave"]
+
+

@@ -1,6 +1,6 @@
 # PoE2 Trade, Economy, Tablets & Relics
 
-- **Currency:** Exalted=`1.0` (never Chaos); fetch via `poe2_currency_price` (never hardcode or default missing quotes to `0`). Anchor quotes/`buy_price_ex` to `recommended_market_value_exalted`/`securable_median_exalted` (never `min_exalted` when `fixer_warnings` fire) and show Gold `fee`. Use `poe2_parse_item`/`price_check`/`triage_dump` (`poe2 trade/econ/wiki --help`).
+- **Currency:** Exalted=`1.0` (never Chaos); fetch via `poe2_currency_price` (never hardcode or default missing quotes to `0`) and surface snapshot freshness (`fetched_at` & `data_age_seconds`). Anchor quotes/`buy_price_ex` to `recommended_market_value_exalted`/`securable_median_exalted` (never `min_exalted` when `fixer_warnings` fire) and show Gold `fee`. Use `poe2_parse_item`/`price_check`/`triage_dump` (`poe2 trade/econ/wiki --help`).
 
 ## Multi-Slot Budget Plans
 

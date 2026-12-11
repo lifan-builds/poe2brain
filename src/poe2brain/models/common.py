@@ -136,5 +136,7 @@ class EngineStatus(Poe2Model):
     pob2_src_dir: str | None = None
     pob2_commit: str | None = None
     pob2_commit_matches_pinned: bool | None = None
+    pob2_tree_version: str | None = None
+    pob2_tree_native_1_0: bool = False
     browser_impersonation: bool = False
     update: UpdateStatus | None = None

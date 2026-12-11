@@ -146,15 +146,15 @@ def _select_inspector_tree(
 
     pref_tuple = _parse_tree_ver_tuple(preferred_tree_version)
     if pref_tuple:
-        pob_exact = try_load_passive_tree(version=preferred_tree_version)
-        if pob_exact is not None:
-            return pob_exact
         sqlite_tree = try_load_passive_tree_from_sqlite(eff_db)
         if (
             sqlite_tree is not None
             and _parse_tree_ver_tuple(sqlite_tree.tree_version)[:2] == pref_tuple[:2]
         ):
             return sqlite_tree
+        pob_exact = try_load_passive_tree(version=preferred_tree_version)
+        if pob_exact is not None:
+            return pob_exact
         pob_latest = try_load_passive_tree()
         if pref_tuple[:2] >= (1, 0):
             return sqlite_tree or pob_latest
@@ -163,7 +163,7 @@ def _select_inspector_tree(
     pob_latest = try_load_passive_tree()
     sqlite_tree = try_load_passive_tree_from_sqlite(eff_db)
     if sqlite_tree is not None and pob_latest is not None:
-        if _parse_tree_ver_tuple(sqlite_tree.tree_version) > _parse_tree_ver_tuple(
+        if _parse_tree_ver_tuple(sqlite_tree.tree_version) >= _parse_tree_ver_tuple(
             pob_latest.tree_version
         ):
             return sqlite_tree

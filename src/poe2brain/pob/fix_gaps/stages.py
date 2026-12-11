@@ -302,17 +302,33 @@ def fix_build_gaps(
             item_title = str(it.get("name") or it.get("baseName") or s_name)
             if s_name in armour_slots:
                 cat = "armour"
-                effect_keys: tuple[str, ...] = (s_name, "Armour", "All")
+                effect_keys: tuple[str, ...] = (s_name, "Armour", "All", "All Equipment")
             elif s_name in weapon_slots:
                 if any(k in item_type for k in ("shield", "buckler", "targe")):
                     cat = "shield"
-                    effect_keys = ("Shield", "Armour", "All")
+                    effect_keys = (
+                        "Shield",
+                        "Shields",
+                        "Other Shields",
+                        "Parrying Shields",
+                        "Armour",
+                        "All",
+                        "All Equipment",
+                    )
                 elif "focus" in item_type:
                     cat = "focus"
-                    effect_keys = ("Focus", "Armour", "All")
+                    effect_keys = ("Focus", "Armour", "All", "All Equipment")
                 else:
                     cat = "weapon"
-                    effect_keys = ("Martial Weapon", "Wand or Staff", "All")
+                    effect_keys = (
+                        "Martial Weapon",
+                        "Wand or Staff",
+                        "Caster Weapon",
+                        "Martial Weapon, Wand or Staff",
+                        "Weapon",
+                        "All",
+                        "All Equipment",
+                    )
             else:
                 continue
 

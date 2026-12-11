@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
@@ -419,6 +420,33 @@ def _score_anoint_node(
     return total
 
 
+@lru_cache(maxsize=1)
+def _load_sqlite_anoint_recipes() -> tuple[dict[int, list[str]], dict[str, list[str]]]:
+    """Load bundled PoE2 1.0 Delirium anoint recipes from SQLite (`by_id`, `by_name_low`)."""
+    by_id: dict[int, list[str]] = {}
+    by_name: dict[str, list[str]] = {}
+    try:
+        from poe2brain.knowledge.db import GamedataDB
+
+        with GamedataDB(auto_sync=False) as db:
+            rows = db.query_all(
+                "SELECT node_id, name, emotion_1, emotion_2, emotion_3 FROM anoints"
+            )
+    except Exception:
+        return by_id, by_name
+    for r in rows:
+        recipe = [str(r[k]).strip() for k in ("emotion_1", "emotion_2", "emotion_3") if r[k]]
+        if not recipe:
+            continue
+        raw_nid = str(r["node_id"] or "").strip()
+        if raw_nid.isdigit():
+            by_id[int(raw_nid)] = recipe
+        nm = str(r["name"] or "").strip().lower()
+        if nm:
+            by_name.setdefault(nm, recipe)
+    return by_id, by_name
+
+
 def _rank_anoints_fast(
     service: BuildService,
     slot: str,
@@ -457,6 +485,37 @@ def _rank_anoints_fast(
     )
     raw_nodes = sn.get("nodes") or []
     if not raw_nodes:
+        # Upstream PoB2 TreeData/1_0/tree.lua omits Delirium `recipe` tables prior to .datc64
+        # export; hydrate unallocated non-ascendancy notables from bundled 1.0 SQLite `anoints`.
+        by_id, by_name = _load_sqlite_anoint_recipes()
+        if by_id or by_name:
+            sn_all = service.bridge.call(
+                "search_nodes",
+                {
+                    "slot": slot,
+                    "query": "",
+                    "nodeType": "Notable",
+                    "limit": 2000,
+                    "skipPaths": True,
+                    "anointableOnly": False,
+                },
+            )
+            hydrated: list[dict[str, Any]] = []
+            for nd in sn_all.get("nodes") or ():
+                if not isinstance(nd, Mapping):
+                    continue
+                if nd.get("allocated") or nd.get("ascendancyName"):
+                    continue
+                nid_val = nd.get("id")
+                nid_int = int(nid_val) if isinstance(nid_val, int) else None
+                nm_low = str(nd.get("name") or "").strip().lower()
+                recipe = (
+                    by_id.get(nid_int) if nid_int is not None else None
+                ) or by_name.get(nm_low)
+                if recipe:
+                    hydrated.append({**nd, "recipe": list(recipe)})
+            raw_nodes = hydrated
+    if not raw_nodes:
         return None
 
     # Exclude notables already granted via item enchant (`Allocates <Notable>`)
@@ -467,7 +526,14 @@ def _rank_anoints_fast(
         if not isinstance(it, Mapping):
             continue
         s_name = str(it.get("slot") or "")
-        if s_name in ("Weapon 1", "Weapon 2"):
+        if s_name in (
+            "Weapon 1",
+            "Weapon 2",
+            "Weapon 1 Swap",
+            "Weapon 2 Swap",
+            "Weapon 1 Set 3",
+            "Weapon 2 Set 3",
+        ):
             weapon_parts.append(str(it.get("type") or "").lower())
             weapon_parts.append(str(it.get("baseName") or "").lower())
         if s_name.startswith("Flask"):
@@ -1337,6 +1403,10 @@ _RUNE_EQUIP_SLOT_ALIASES: dict[str, str] = {
     "weapon1 swap": "Weapon 1 Swap",
     "weapon 2 swap": "Weapon 2 Swap",
     "weapon2 swap": "Weapon 2 Swap",
+    "weapon 1 set 3": "Weapon 1 Set 3",
+    "weapon1 set 3": "Weapon 1 Set 3",
+    "weapon 2 set 3": "Weapon 2 Set 3",
+    "weapon2 set 3": "Weapon 2 Set 3",
 }
 
 _ARMOUR_BASE_CANDIDATES: tuple[str, ...] = (
@@ -1417,6 +1487,8 @@ def _normalize_rune_equip_slot(equip_slot: str) -> str:
                 "Weapon 2",
                 "Weapon 1 Swap",
                 "Weapon 2 Swap",
+                "Weapon 1 Set 3",
+                "Weapon 2 Set 3",
             )
         )
         raise ValueError(f"Unsupported equip_slot {equip_slot!r}; expected one of: {valid}.")
@@ -1476,10 +1548,29 @@ class _RuneAugmentCatalog:
         fallback: str = "",
     ) -> tuple[str, bool]:
         eff_map, overwritable = self.lookup(aug_name)
+        aliases = {
+            "All": ("All", "All Equipment"),
+            "Shield": ("Shield", "Shields", "Other Shields", "Parrying Shields"),
+            "Wand or Staff": (
+                "Wand or Staff",
+                "Caster Weapon",
+                "Martial Weapon, Wand or Staff",
+                "Weapon",
+            ),
+            "Martial Weapon": ("Martial Weapon", "Martial Weapon, Wand or Staff", "Weapon"),
+            "Weapon": (
+                "Weapon",
+                "Martial Weapon",
+                "Wand or Staff",
+                "Caster Weapon",
+                "Martial Weapon, Wand or Staff",
+            ),
+        }
         for sk in slot_keys:
-            vals = eff_map.get(sk)
-            if vals:
-                return str(vals[0]), overwritable
+            for cand_key in aliases.get(sk, (sk,)):
+                vals = eff_map.get(cand_key)
+                if vals:
+                    return str(vals[0]), overwritable
         return fallback, overwritable
 
     def ele_resist_specs(self) -> list[tuple[str, str, float, str]]:
@@ -1536,7 +1627,12 @@ def optimize_rune_sockets(
 
     armour_slots = {"Body Armour", "Helmet", "Gloves", "Boots"}
     weapon_slots = {"Weapon 1", "Weapon 2"}
-    if target_equip_slot in ("Weapon 1 Swap", "Weapon 2 Swap"):
+    if target_equip_slot in (
+        "Weapon 1 Swap",
+        "Weapon 2 Swap",
+        "Weapon 1 Set 3",
+        "Weapon 2 Set 3",
+    ):
         weapon_slots = {*weapon_slots, target_equip_slot}
 
     with GamedataDB() as db:

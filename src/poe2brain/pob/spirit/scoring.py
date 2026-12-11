@@ -379,6 +379,22 @@ def _lookup_skill_mechanics(
     if cleaned.lower() == "projected mirage":
         probes.append("Mirage Archer")
 
+    def _row_result(
+        row: Any, fallback_name: str | None = None
+    ) -> tuple[str, int | None, list[str]]:
+        l20 = row["spirit_res_l20"]
+        l1 = row["spirit_res_l1"]
+        cost: int | None = None
+        if l20 is not None and int(l20) > 0:
+            cost = int(l20)
+        elif l1 is not None and int(l1) > 0:
+            cost = int(l1)
+        try:
+            stypes = [str(t) for t in json.loads(row["skill_types_json"] or "[]")]
+        except Exception:
+            stypes = []
+        return str(fallback_name or row["name"]), cost, stypes
+
     for probe in probes:
         rows = ks.db.query_all(
             """
@@ -392,15 +408,50 @@ def _lookup_skill_mechanics(
             (probe,),
         )
         if rows:
-            row = rows[0]
-            l20 = row["spirit_res_l20"]
-            l1 = row["spirit_res_l1"]
-            cost = int(l20) if (l20 is not None and int(l20) > 0) else int(l1)
+            return _row_result(rows[0])
+
+        # Direct-datc64 1.0+ SQLite stores internal skill_ids (e.g. SupportClarityPlayer)
+        # in skill_mechanics.name for supports; resolve via gems.alias_ids_json -> skill_id.
+        gem_row = ks.db.query_one(
+            """
+            SELECT name, id, alias_ids_json
+            FROM gems
+            WHERE lower(name) = lower(?)
+            ORDER BY is_live_poe2 DESC
+            LIMIT 1
+            """,
+            (probe,),
+        )
+        if gem_row is not None:
+            alias_ids: list[str] = []
             try:
-                stypes = [str(t) for t in json.loads(row["skill_types_json"] or "[]")]
+                raw_aliases = json.loads(gem_row["alias_ids_json"] or "[]")
+                alias_ids = [str(a) for a in raw_aliases if isinstance(a, str) and a]
             except Exception:
-                stypes = []
-            return str(row["name"]), cost, stypes
+                alias_ids = []
+            gem_id = str(gem_row["id"] or "")
+            if gem_id:
+                alias_ids.append(gem_id)
+                alias_ids.append(gem_id.rsplit("/", 1)[-1])
+            seen_ids = list(dict.fromkeys(alias_ids))
+            if seen_ids:
+                placeholders = ",".join("?" for _ in seen_ids)
+                sm_rows = ks.db.query_all(
+                    f"""
+                    SELECT name, spirit_res_l1, spirit_res_l20, skill_types_json
+                    FROM skill_mechanics
+                    WHERE skill_id IN ({placeholders})
+                    ORDER BY (
+                        COALESCE(spirit_res_l20, 0) > 0
+                        OR COALESCE(spirit_res_l1, 0) > 0
+                    ) DESC,
+                             COALESCE(spirit_res_l20, spirit_res_l1, 999999) ASC
+                    LIMIT 4
+                    """,
+                    tuple(seen_ids),
+                )
+                if sm_rows:
+                    return _row_result(sm_rows[0], fallback_name=str(gem_row["name"]))
 
     row_any = ks.db.query_one(
         """
@@ -412,11 +463,7 @@ def _lookup_skill_mechanics(
         (cleaned,),
     )
     if row_any is not None:
-        try:
-            stypes = [str(t) for t in json.loads(row_any["skill_types_json"] or "[]")]
-        except Exception:
-            stypes = []
-        return str(row_any["name"]), None, stypes
+        return _row_result(row_any)
     return cleaned, None, []
 
 

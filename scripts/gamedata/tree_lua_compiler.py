@@ -15,6 +15,7 @@ from __future__ import annotations
 import gzip
 import json
 import math
+import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -213,6 +214,31 @@ def compile_ggg_1_0_tree_table(raw_payload: Mapping[str, Any]) -> dict[str, Any]
             nd["isMultipleChoice"] = True
         if node.get("isMultipleChoiceOption"):
             nd["isMultipleChoiceOption"] = True
+        if node.get("isMultipleChoiceVariant"):
+            nd["isMultipleChoiceVariant"] = True
+            var_opts: list[dict[str, Any]] = []
+            for variant in node.get("variantEffects") or []:
+                if not isinstance(variant, Mapping) or variant.get("effect") is None:
+                    continue
+                eff_id = int(variant["effect"])
+                ov = raw_overrides.get(str(eff_id))
+                if isinstance(ov, list) and ov:
+                    ov = ov[0]
+                if not isinstance(ov, Mapping):
+                    continue
+                var_opts.append(
+                    {
+                        "effectId": eff_id,
+                        "name": _sanitise_stat(str(ov.get("name") or "")),
+                        "stats": [
+                            _sanitise_stat(s)
+                            for s in (ov.get("stats") or [])
+                            if str(s).strip()
+                        ],
+                    }
+                )
+            if var_opts:
+                nd["options"] = var_opts
         if node.get("isFree"):
             nd["isFreeAllocate"] = True
         if node.get("isBlighted"):
@@ -229,6 +255,15 @@ def compile_ggg_1_0_tree_table(raw_payload: Mapping[str, Any]) -> dict[str, Any]
         else:
             if node.get("isJewelSocket"):
                 nd["isJewelSocket"] = True
+                if (
+                    node.get("isBlighted")
+                    or "sinister jewel socket" in nd["name"].lower()
+                    or any(
+                        "sinister jewel socket" in _sanitise_stat(s).lower()
+                        for s in (node.get("stats") or [])
+                    )
+                ):
+                    nd["sinister"] = True
                 if node.get("isBlighted"):
                     nd["aliasPassiveSocket"] = str(node.get("id") or "")
                     nd["noRadius"] = True
@@ -544,14 +579,38 @@ def serialize_lua_value(val: Any) -> str:
     raise TypeError(f"Unsupported Lua serialization type: {type(val)!r}")
 
 
+def is_ggg_1_0_tree_export_payload(raw_payload: Mapping[str, Any]) -> bool:
+    """Return True when `raw_payload` matches official GGG `poe2-skilltree-export` JSON shape."""
+    groups = raw_payload.get("groups")
+    classes = raw_payload.get("classes")
+    nodes = raw_payload.get("nodes")
+    if not (isinstance(groups, Mapping) and groups):
+        return False
+    if not (isinstance(classes, list) and classes):
+        return False
+    if not (isinstance(nodes, Mapping) and nodes):
+        return False
+    return any(
+        k != "root" and isinstance(v, Mapping) and v.get("id") is not None
+        for k, v in nodes.items()
+    )
+
+
 def compile_ggg_1_0_tree_lua_gz(tree_json_path: Path, out_lua_gz_path: Path) -> dict[str, int]:
-    """Compile GGG 1.0.0 `data.json` into gzipped `data/tree_1_0.lua.gz`."""
+    """Compile GGG 1.0.0 `data.json` into gzipped `data/tree_1_0.lua.gz` atomically."""
     raw = json.loads(tree_json_path.read_text(encoding="utf-8"))
     tree_tbl = compile_ggg_1_0_tree_table(raw)
     lua_src = "return " + serialize_lua_value(tree_tbl) + "\n"
     out_lua_gz_path.parent.mkdir(parents=True, exist_ok=True)
-    with gzip.open(out_lua_gz_path, "wb", compresslevel=9) as gz:
-        gz.write(lua_src.encode("utf-8"))
+    tmp_path = out_lua_gz_path.with_name(f".{out_lua_gz_path.name}.{os.getpid()}.tmp")
+    try:
+        with gzip.open(tmp_path, "wb", compresslevel=9) as gz:
+            gz.write(lua_src.encode("utf-8"))
+        os.replace(tmp_path, out_lua_gz_path)
+    except BaseException:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
     return {
         "classes": len(tree_tbl["classes"]),
         "groups": len(tree_tbl["groups"]),

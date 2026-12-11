@@ -397,7 +397,7 @@ def test_derive_auto_craft_targets_unit_mocked_bow_and_boots() -> None:
     assert isinstance(rep_bow, AutoCraftPlanReport)
     assert isinstance(rep_bow.plan, CraftPlanResult)
     assert rep_bow.inferred_base == "Heavy Bow"
-    assert rep_bow.derived_targets == ["LocalColdDamage", "LocalBaseCriticalStrikeChance"]
+    assert rep_bow.derived_targets == ["LocalColdDamage", "LocalCriticalStrikeChance"]
     assert rep_bow.plan.expected_cost_exalted > 0
     assert len(rep_bow.plan.policy_steps) >= 1
     skipped_ms = next(w for w in rep_bow.weight_basis if w.stat_id == "MovementSpeed")
@@ -413,7 +413,7 @@ def test_derive_auto_craft_targets_unit_mocked_bow_and_boots() -> None:
         offline_prices=True,
         stat_weights={
             "SpellGemLevel": 25.0,  # uncraftable on Boots -> skipped cleanly!
-            "Spirit": 15.0,  # uncraftable on Boots -> skipped cleanly!
+            "CastSpeed": 15.0,  # uncraftable on Boots (Spirit is craftable via 1.0 Mystic Alloy!)
             "MovementSpeed": 10.0,
             "Life": 6.0,
             "ElementalResist": 4.0,

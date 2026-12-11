@@ -1007,7 +1007,7 @@ def test_analyze_weapon_set_tree_and_run_tree_tool(tmp_path: Path) -> None:
 def test_real_pob2_tree_json_loads_cleanly_if_installed() -> None:
     graph = load_passive_tree_graph()
     if graph is None:
-        pytest.skip("Local PoB2 0_5/tree.json not bootstrapped in this environment")
+        pytest.skip("Local PoB2 TreeData not bootstrapped in this environment")
     assert len(graph.nodes) > 3000
     assert sum(1 for v in graph.group_notables.values() if len(v) >= 2) > 100
     class_starts = [nid for nid, info in graph.nodes.items() if info.is_class_start]

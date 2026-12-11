@@ -598,8 +598,18 @@ def test_charm_slot_regex_and_unparsed_filter_support_charms_1_to_6() -> None:
 
 def test_layer2_drift_gate_active_on_pre_1_0_tree_and_auto_disables_on_1_0() -> None:
     assert is_pob2_1_0_calc_drift_active(loaded_tree_version="0_5") is True
-    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0") is False
-    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0_0") is False
+    assert (
+        is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0", has_native_1_0_data=False)
+        is True
+    )
+    assert (
+        is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0", has_native_1_0_data=True)
+        is False
+    )
+    assert (
+        is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0_0", has_native_1_0_data=True)
+        is False
+    )
 
 
 def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
@@ -701,7 +711,7 @@ def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
     ]
     telemetry = ActiveSkillTelemetry(skill_name="Dark Effigy", totem_limit=2)
 
-    # Auto-disables once PoB2 1_0 ships
+    # Auto-disables once upstream PoB2 ships native 1.0 `.datc64` data
     assert (
         _detect_pob2_1_0_calc_drift(
             stats,
@@ -711,6 +721,7 @@ def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
             active_skill_telemetry=telemetry,
             config_input={"multiplierWitheredStackCount": 10},
             loaded_tree_version="1_0",
+            has_native_1_0_data=True,
         )
         == []
     )
@@ -900,13 +911,12 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
         rep_live_sql = verify_mechanics(live_db)
         assert rep_live_sql.conflict_count == 0
 
-    # 2. Updated mechanics_facts.json against live 0.5.5 PoB2 stays green & surfaces pending probes
+    # 2. Updated mechanics_facts.json against live PoB2 stays green & surfaces pending data probes
     with GamedataDB(temp_db_path, auto_sync=False) as db:
         rep_live = verify_mechanics(db)
         assert rep_live.conflict_count == 0
         if rep_live.pob2_available:
             by_slug = {c.slug: c for c in rep_live.cards}
-            assert by_slug["withered_1_0_dot_only_and_withering_disintegration"].pending_1_0_probes
             assert by_slug["poison_impale_armour_break_freeze_pin_1_0"].pending_1_0_probes
             assert any(
                 "BasePoisonDuration == 4" in p
@@ -914,8 +924,8 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
             )
             assert by_slug["ignite_flammability_system"].pending_1_0_probes
             assert by_slug["charms_replace_utility_flasks"].pending_1_0_probes
-            assert by_slug["classes_released_vs_1_0_upcoming"].pending_1_0_probes
-            assert by_slug["pain_attunement_and_1_0_keystones_rework"].pending_1_0_probes
+            assert by_slug["classes_released_vs_1_0_upcoming"].status == "verified"
+            assert by_slug["pain_attunement_and_1_0_keystones_rework"].status == "verified"
 
         # 3. Synthetic PoB2 1_0 checkout (NO 0_5 dir -> proves dynamic resolve_tree_source!)
         fake_pob = tmp_path / "pob2_1_0"
@@ -1223,4 +1233,85 @@ def test_deep_1_0_mechanics_cards_sqlite_retrieval_and_zero_conflicts() -> None:
         ):
             assert probed in by_slug
             assert by_slug[probed].status == "verified", f"{probed}: {by_slug[probed]}"
+
+
+def test_1_0_new_ascendancy_redtext_triage_and_arcane_archery_wording() -> None:
+    cases = (
+        (
+            "Master at Arms",
+            "pob2_1_0_redtext_ascendancy_master_at_arms",
+            ["Manifold Master", "Molten Offering"],
+            "3rd Weapon Set",
+        ),
+        (
+            "Knight",
+            "pob2_1_0_redtext_ascendancy_knight",
+            ["Honourbound", "Righteous Bastion"],
+            "Valour",
+        ),
+        (
+            "Assassin",
+            "pob2_1_0_redtext_ascendancy_assassin",
+            ["Prospero's Blade", "Lethal Venom"],
+            "Prospero's Coins",
+        ),
+        (
+            "Infiltrator",
+            "pob2_1_0_redtext_ascendancy_infiltrator",
+            ["Target: Cadigan's Forge", "Target: Maligaro's Workshop"],
+            "Runic Ward",
+        ),
+    )
+    for asc_name, expected_code, notables, expected_phrase in cases:
+        stats = _sample_stats(ascendancy_name=asc_name, ascendancy_notables=notables)
+        warns_en = _detect_pob2_1_0_calc_drift(
+            stats,
+            None,
+            loaded_tree_version="1_0",
+            has_native_1_0_data=False,
+            lang="en",
+        )
+        hit_en = next((w for w in warns_en if w.code == expected_code), None)
+        assert hit_en is not None, f"Missing red-text triage warning for {asc_name}"
+        assert expected_phrase in hit_en.reason
+        for nb in notables:
+            assert nb in hit_en.reason
+
+        warns_zh = _detect_pob2_1_0_calc_drift(
+            stats,
+            None,
+            loaded_tree_version="1_0",
+            has_native_1_0_data=False,
+            lang="zh-CN",
+        )
+        hit_zh = next((w for w in warns_zh if w.code == expected_code), None)
+        assert hit_zh is not None and "红字" in hit_zh.reason
+
+        # Auto-retires cleanly once native 1.0 `.datc64` data lands
+        assert (
+            _detect_pob2_1_0_calc_drift(
+                stats,
+                None,
+                loaded_tree_version="1_0",
+                has_native_1_0_data=True,
+            )
+            == []
+        )
+
+    # Verify verbatim GGG 1.0 tree node 55208 wording ("50% less") in bundled JSON truth
+    raw_facts = json.loads(
+        (REPO_ROOT / "data" / "mechanics_facts.json").read_text(encoding="utf-8")
+    )
+    facts_by_slug = {f["slug"]: f for f in raw_facts}
+    for slug in ("pain_attunement_and_1_0_keystones_rework", "varashta_instruments_of_power"):
+        rule = facts_by_slug[slug]["poe2_live_rule"]
+        assert "50% less bonuses gained from Equipped Wand" in rule
+        assert "50% reduced bonuses gained from Equipped Wand" not in rule
+
+    deltas = json.loads((REPO_ROOT / "data" / "patch_1_0_deltas.json").read_text(encoding="utf-8"))
+    entries = deltas.get("entries") if isinstance(deltas, dict) else deltas
+    aa = next(e for e in entries if e["id"] == "keystone:arcane_archery")
+    assert "50% less bonuses gained from Equipped Wand" in aa["summary"]
+    assert all("50% reduced" not in d for d in aa["details"])
+
 

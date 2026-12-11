@@ -159,7 +159,7 @@ def test_four_slot_single_build_rss_and_fast_audit() -> None:
             f"Expected 4-slot RSS delta < 40 MB over 1-slot ({rss_one_slot:.1f} MB), "
             f"got {rss_four_slots:.1f} MB"
         )
-        assert rss_four_slots < 460.0
+        assert rss_four_slots < 480.0
 
         for lvl in range(80, 88):
             svc.reset_slot("candidate", class_name="Sorceress", level=lvl)

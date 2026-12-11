@@ -8,10 +8,12 @@ from typing import Literal
 
 from pydantic import Field
 
+from poe2brain.models.builds import WeaponSetLabel
 from poe2brain.models.common import Poe2Model
 
 SpiritObjective = Literal["balanced", "dps", "ehp"]
 SpiritRole = Literal["core", "dps", "ehp", "sustain", "utility"]
+WeaponSetNumber = Literal[1, 2, 3]
 
 
 def normalize_spirit_objective(objective: str) -> SpiritObjective:
@@ -45,13 +47,13 @@ class SpiritBreakdownEntry(Poe2Model):
     total_reserved: int = 0
     item_granted: bool = False
     no_reservation: bool = False
-    weapon_set: Literal["Set 1", "Set 2", "Both"] = "Both"
+    weapon_set: WeaponSetLabel = "Both"
     source_item_name: str | None = None
     support_adders: list[str] = Field(default_factory=list)
 
 
 class WeaponSetSpiritPool(Poe2Model):
-    weapon_set: Literal[1, 2]
+    weapon_set: WeaponSetNumber
     spirit_calculated: bool = False
     spirit_total: int = 0
     spirit_reserved: int = 0
@@ -74,7 +76,7 @@ class SpiritSkillReservation(Poe2Model):
     percent_reserved: float = 0.0
     support_flat_reserved: int = 0
     enabled: bool = True
-    weapon_set: Literal["Set 1", "Set 2", "Both"] = "Both"
+    weapon_set: WeaponSetLabel = "Both"
     active_in_weapon_set: bool = True
     support_adders: list[str] = Field(default_factory=list)
     source_item_name: str | None = None
@@ -99,7 +101,7 @@ class SpiritBreakpoint(Poe2Model):
 class SpiritOptimizationReport(Poe2Model):
     slot_name: str = "main"
     objective: SpiritObjective = "balanced"
-    active_weapon_set: Literal[1, 2] = 1
+    active_weapon_set: WeaponSetNumber = 1
     extra_spirit: int = 0
     capacity: int = 0
     ws2_populated: bool = False

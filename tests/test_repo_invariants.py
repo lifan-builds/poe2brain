@@ -128,3 +128,11 @@ def test_crafting_solvers_derive_currency_and_omen_behaviour_from_mechanics() ->
         and node.value.startswith(banned_prefixes)
     ]
     assert not offenders, "\n".join(offenders)
+
+
+def test_fast_common_fallbacks_stay_synced_with_config() -> None:
+    from poe2brain.cli import _fast_common
+    from poe2brain.config import POB2_PINNED_COMMIT
+
+    assert _fast_common._POB2_PINNED_COMMIT_FALLBACK == POB2_PINNED_COMMIT
+    assert _fast_common._DEFAULT_LEAGUE_FALLBACK == "Conquerors of Wraeclast"

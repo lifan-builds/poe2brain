@@ -193,7 +193,7 @@ def test_simulator_standard_preset_on_native_filter() -> None:
         "ilvl 82 Zealot Bow",
         "T15 Waystone",
         "Omen of Whittling",
-        "Greater Vision Rune",
+        "Greater Iron Rune",
         "Uncut Skill Gem Lv 20",
     }
     assert set(by_label) == expected_labels
@@ -207,7 +207,7 @@ def test_simulator_standard_preset_on_native_filter() -> None:
     assert by_label["Exalted Orb"].action == "Show"
     assert by_label["Omen of Whittling"].action == "Show"
     assert by_label["T15 Waystone"].action == "Show"
-    assert by_label["Greater Vision Rune"].action == "Show"
+    assert by_label["Greater Iron Rune"].action == "Show"
     assert by_label["Uncut Skill Gem Lv 20"].action == "Show"
     # Scroll of Wisdom is hidden in endgame semi_strict
     assert by_label["Scroll of Wisdom"].action == "Hide"

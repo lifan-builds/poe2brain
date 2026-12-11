@@ -10,6 +10,14 @@ return function(ctx)
 	local methods = ctx.methods
 	local safeNum = ctx.safeNum
 
+	-- Matches upstream SkillsTab.lua:317-321: omitted `set3` defaults to false when set1 or set2 is disabled.
+	local function isGroupSet3Enabled(g)
+		if type(g) ~= "table" then
+			return false
+		end
+		return g.set3 == true or (g.set3 == nil and g.set1 ~= false and g.set2 ~= false)
+	end
+
 	local function bindImportedGrantedSkills()
 		local build = ctx.build
 		local skills = build.skillsTab
@@ -37,7 +45,9 @@ return function(ctx)
 					local matched, isAmbiguous = nil, false
 					for _, source in ipairs(grants[gem.nameSpec]) do
 						if (not gem.skillId or gem.skillId == source.gemList[1].skillId) and (not group.slot or group.slot == source.slot)
-							and ((group.set1 ~= false and source.set1 ~= false) or (group.set2 ~= false and source.set2 ~= false)) then
+							and ((group.set1 ~= false and source.set1 ~= false)
+								or (group.set2 ~= false and source.set2 ~= false)
+								or (isGroupSet3Enabled(group) and isGroupSet3Enabled(source))) then
 							if matched then
 								isAmbiguous = true
 								break
@@ -157,14 +167,25 @@ return function(ctx)
 		local wsLabel = "Both"
 		if build and build.skillsTab and group and type(build.skillsTab.GetSocketGroupWeaponSetLabel) == "function" then
 			local okWs, lbl = pcall(build.skillsTab.GetSocketGroupWeaponSetLabel, build.skillsTab, group)
-			if okWs and (lbl == "Set 1" or lbl == "Set 2") then
+			if okWs and type(lbl) == "string" and lbl ~= "" then
 				wsLabel = lbl
 			end
 		elseif group then
-			if group.set1 == false and group.set2 ~= false then
-				wsLabel = "Set 2"
-			elseif group.set2 == false and group.set1 ~= false then
+			local s1 = group.set1 ~= false
+			local s2 = group.set2 ~= false
+			local s3 = isGroupSet3Enabled(group)
+			if s1 and not s2 and not s3 then
 				wsLabel = "Set 1"
+			elseif s2 and not s1 and not s3 then
+				wsLabel = "Set 2"
+			elseif s3 and not s1 and not s2 then
+				wsLabel = "Set 3"
+			elseif s1 and s2 and not s3 then
+				wsLabel = "Sets 1, 2"
+			elseif s1 and s3 and not s2 then
+				wsLabel = "Sets 1, 3"
+			elseif s2 and s3 and not s1 then
+				wsLabel = "Sets 2, 3"
 			end
 		end
 		return wsLabel
@@ -528,6 +549,7 @@ return function(ctx)
 				weaponSet = wsLabel,
 				weaponSet1 = group.set1 ~= false,
 				weaponSet2 = group.set2 ~= false,
+				weaponSet3 = isGroupSet3Enabled(group),
 				weaponSetLocked = wsLocked,
 				includeInFullDPS = group.includeInFullDPS == true,
 				isMainSkill = (build.mainSocketGroup == idx),
@@ -560,7 +582,7 @@ return function(ctx)
 			filledChakraSlots = filledChakra,
 			emptyChakraSlots = emptyChakra,
 			ambiguousGrantedSkills = meta.ambiguousGrantedSkills or {},
-			itemTabWeaponSet = build.itemsTab.activeItemSet.useSecondWeaponSet and 2 or 1,
+			itemTabWeaponSet = ctx.getActiveWeaponSet(build),
 			socketGroups = groups,
 			spiritReservations = extractSpiritReservations(),
 		}

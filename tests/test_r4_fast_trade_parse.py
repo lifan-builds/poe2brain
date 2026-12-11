@@ -264,16 +264,16 @@ def test_fast_trade_stale_bases_and_unrecognized_mods(
     assert "Hexer's Robe" in d1["stale_base_warnings"][0]
     assert d1["unrecognized_mods"] == ["Grants 999% increased Quantum Resonance on Tuesdays"]
 
-    # Retired SQLite base
+    # Retired SQLite base (Cruel-tier Elegant Plate has is_live_poe2=0 in 1.0.0.2)
     retired = (
-        "Item Class: Body Armours\nRarity: Rare\nOld Shell\nGolden Plate\n"
+        "Item Class: Body Armours\nRarity: Rare\nOld Shell\nElegant Plate\n"
         "--------\nItem Level: 80\n--------\n+80 to maximum Life\n"
     )
     rc2 = try_fast_trade(["trade", "parse", "-t", retired, "--json"])
     assert rc2 == 0
     d2 = json.loads(capsys.readouterr().out)
     assert len(d2["stale_base_warnings"]) == 1
-    assert "Golden Plate" in d2["stale_base_warnings"][0]
+    assert "Elegant Plate" in d2["stale_base_warnings"][0]
     assert d2["unrecognized_mods"] == []
 
     # Unrecognized equipment base

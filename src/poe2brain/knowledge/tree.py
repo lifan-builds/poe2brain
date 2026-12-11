@@ -1842,11 +1842,12 @@ def load_knowledge_passive_tree(
     *,
     db_path: Path | str | None = None,
 ) -> PassiveTree:
-    """Load newest `PassiveTree` for knowledge/meta queries (preferring 1.0 SQLite over 0.5 PoB2).
+    """Load newest `PassiveTree` for knowledge/meta queries (preferring 1.0 SQLite on ties).
 
     When `tree_path` is explicitly provided (e.g. `--diff-from 0_5` or test fixtures),
     always load that exact path. Otherwise, pick the newest tree version between local
-    PoB2 `TreeData` and bundled `poe2.sqlite` (preferring PoB2 on equal versions).
+    PoB2 `TreeData` and bundled `poe2.sqlite`, preferring bundled SQLite on equal versions
+    so official GGG 1.0 `variantEffects` choice options and granted-skill enrichments stay intact.
     """
     if tree_path is not None:
         return load_passive_tree(tree_path)
@@ -1854,7 +1855,7 @@ def load_knowledge_passive_tree(
     pob_tree = try_load_passive_tree()
     sqlite_tree = try_load_passive_tree_from_sqlite(db_path)
     if sqlite_tree is not None and pob_tree is not None:
-        if _version_sort_key(sqlite_tree.tree_version) > _version_sort_key(pob_tree.tree_version):
+        if _version_sort_key(sqlite_tree.tree_version) >= _version_sort_key(pob_tree.tree_version):
             return sqlite_tree
         return pob_tree
     if sqlite_tree is not None:

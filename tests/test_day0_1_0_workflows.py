@@ -443,10 +443,26 @@ def test_crafting_1_0_alloys_fracture_quality_sanctification_and_base_pools() ->
         assert b.poe2db_slug == slug, f"{query} resolved to {b.name} ({b.poe2db_slug})"
         assert len(eng.get_mod_tiers(b.poe2db_slug)) > 100
 
-    # Martial weapon local crit 1.0 warning
+    # Martial weapon local crit 1.0 migration: 1.0.0.2 natively uses % increased Critical Hit
+    # Chance (`LocalCriticalStrikeChance`), while synthetic legacy flat-crit specs still warn.
+    from poe2brain.crafting.pool import AffixSide, TargetSpec
+
     sword = eng.resolve_base("One Hand Sword")
-    crit_spec = eng.resolve_target(sword.poe2db_slug, "LocalBaseCriticalStrikeChance", 82)
-    warnings = collect_1_0_crafting_pool_warnings(sword, [crit_spec])
+    crit_spec = eng.resolve_target(sword.poe2db_slug, "LocalCriticalStrikeChance", 82)
+    assert crit_spec.matching_entries
+    assert all(
+        "increased critical hit chance" in e.stat_text.lower()
+        for e in crit_spec.matching_entries
+    )
+    legacy_flat_crit = TargetSpec(
+        label="+(4.0-5.0)% to Critical Hit Chance",
+        affix_side=AffixSide.SUFFIX,
+        mod_type="LocalBaseCriticalStrikeChance",
+        family_id="LocalBaseCriticalStrikeChance",
+        matching_mod_ids=frozenset({"LocalBaseCriticalStrikeChance1"}),
+        matching_entries=(),
+    )
+    warnings = collect_1_0_crafting_pool_warnings(sword, [legacy_flat_crit])
     assert any("increased Critical Hit Chance" in w for w in warnings)
 
     # Omen of Sinistral/Dextral Crystallisation works with Verisium Alloys + shorthand aliases
@@ -607,12 +623,32 @@ def test_king_in_the_mists_1_0_drop_table_excludes_beetlebite() -> None:
 
 
 def test_collect_1_0_crafting_pool_warnings_alloys_jewels_and_wand_bleed() -> None:
+    from poe2brain.crafting.pool import AffixSide, TargetSpec
+
     eng = ModPoolEngine()
 
-    # 1. Celestial Alloy on Martial Weapons (L2660) — warns on hybrid/AS, silent on unrelated Phys
+    def _legacy_spec(
+        mod_type: str, label: str, *, side: AffixSide = AffixSide.SUFFIX
+    ) -> TargetSpec:
+        return TargetSpec(
+            label=label,
+            affix_side=side,
+            mod_type=mod_type,
+            family_id=mod_type,
+            matching_mod_ids=frozenset({mod_type}),
+            matching_entries=(),
+        )
+
+    # 1. Celestial Alloy on Martial Weapons (L2660): 1.0.0.2 natively ships
+    # AlloyAccuracyCritChanceHybrid1 (Accuracy + 5-8% increased Crit Chance); synthetic legacy
+    # Attack Speed hybrid still triggers the 1.0 warning while unrelated Phys is silent.
     sword = eng.resolve_base("One Hand Sword")
-    celestial_spec = eng.resolve_target(sword.poe2db_slug, "AlloyAccuracyAttackSpeedHybrid1", 82)
-    cel_warns = collect_1_0_crafting_pool_warnings(sword, [celestial_spec])
+    celestial_live = eng.resolve_target(sword.poe2db_slug, "AlloyAccuracyCritChanceHybrid1", 82)
+    assert celestial_live.matching_entries
+    cel_legacy = _legacy_spec(
+        "AlloyAccuracyAttackSpeedHybrid", "Accuracy Rating; increased Attack Speed"
+    )
+    cel_warns = collect_1_0_crafting_pool_warnings(sword, [cel_legacy])
     assert any(
         "Celestial Alloy" in w and "5–8% increased Critical Hit Chance" in w for w in cel_warns
     )
@@ -632,14 +668,23 @@ def test_collect_1_0_crafting_pool_warnings_alloys_jewels_and_wand_bleed() -> No
         "Swift Alloy" not in w for w in collect_1_0_crafting_pool_warnings(belt, [life_spec])
     )
 
-    # 3. Purged Jewel mod pools (L2898–2938) vs kept generic Crit Damage / generic Attack Speed
+    # 3. Purged Jewel mod pools (L2898–2938): already purged from live 1.0.0.2 SQLite while
+    # generic Crit Damage / generic Attack Speed remain; synthetic legacy specs still warn.
     diamond = eng.resolve_base("Diamond")
     sapphire = eng.resolve_base("Sapphire")
+    for slug, purged_id in (
+        ("Sapphire", "JewelCriticalChance"),
+        ("Diamond", "JewelAttackCriticalDamage"),
+        ("Diamond", "JewelBleedingChance"),
+        ("Diamond", "JewelBowSpeed"),
+    ):
+        with pytest.raises(ValueError):
+            eng.resolve_target(slug, purged_id, 82)
 
     assert any(
         "Critical Hit Chance" in w
         for w in collect_1_0_crafting_pool_warnings(
-            sapphire, [eng.resolve_target("Sapphire", "JewelCriticalChance", 82)]
+            sapphire, [_legacy_spec("CriticalStrikeChance", "15% increased Critical Hit Chance")]
         )
     )
     assert any(
@@ -651,7 +696,13 @@ def test_collect_1_0_crafting_pool_warnings_alloys_jewels_and_wand_bleed() -> No
     assert any(
         "Weapon- and skill-type-specific Critical Damage" in w
         for w in collect_1_0_crafting_pool_warnings(
-            diamond, [eng.resolve_target("Diamond", "JewelAttackCriticalDamage", 82)]
+            diamond,
+            [
+                _legacy_spec(
+                    "AttackCriticalStrikeMultiplier",
+                    "15% increased Critical Damage Bonus for Attacks",
+                )
+            ],
         )
     )
     # Generic Critical Damage Bonus still rolls on all jewel types (L2900)
@@ -662,20 +713,18 @@ def test_collect_1_0_crafting_pool_warnings_alloys_jewels_and_wand_bleed() -> No
         == []
     )
 
-    for mod_id, label in (
-        ("JewelBleedingChance", "Bleeding on Hit"),
-        ("JewelPoisonChance", "Poison on Hit"),
-        ("JewelBlindonHit", "Blind on Hit"),
-        ("JewelDazeBuildup", "Daze on Hit"),
-        ("JewelIncisionChance", "Incision on Hit"),
+    for mtype, txt, label in (
+        ("BaseChanceToBleed", "10% chance to inflict Bleeding on Hit", "Bleeding on Hit"),
+        ("BaseChanceToPoison", "10% chance to Poison on Hit", "Poison on Hit"),
+        ("AttacksBlindOnHitChance", "10% chance to Blind Enemies on Hit", "Blind on Hit"),
+        ("DazeBuildup", "10% chance to Daze on Hit", "Daze on Hit"),
+        ("IncisionChance", "10% chance to inflict Incision on Hit", "Incision on Hit"),
     ):
-        j_warns = collect_1_0_crafting_pool_warnings(
-            diamond, [eng.resolve_target("Diamond", mod_id, 82)]
-        )
-        assert any(label in w for w in j_warns), f"{mod_id}: {j_warns}"
+        j_warns = collect_1_0_crafting_pool_warnings(diamond, [_legacy_spec(mtype, txt)])
+        assert any(label in w for w in j_warns), f"{mtype}: {j_warns}"
 
     bow_as_warns = collect_1_0_crafting_pool_warnings(
-        diamond, [eng.resolve_target("Diamond", "JewelBowSpeed", 82)]
+        diamond, [_legacy_spec("BowAttackSpeedForJewel", "6% increased Attack Speed with Bows")]
     )
     assert any("Weapon-specific Attack Speed" in w for w in bow_as_warns)
     # Generic Attack Speed still rolls on Jewels (L2934)

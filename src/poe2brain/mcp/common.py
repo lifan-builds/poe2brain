@@ -749,8 +749,9 @@ def collect_runtime_notices() -> list[dict[str, Any]]:
                 "code": "pob2_tree_lag",
                 "message": (
                     f"Local PoB2 engine tree ({loaded_tree}) lags behind PoE2 {effective_patch}; "
-                    "poe2brain's built-in Lua 1.0 overlay is active for core 1.0.0 rules until "
-                    "upstream PathOfBuilding-PoE2 ships TreeData/1_0."
+                    "poe2brain's built-in Lua 1.0 overlay is active — run "
+                    f"`{upd.upgrade_command}` (or `poe2 bootstrap pob2 --force`) to sync "
+                    "native TreeData/1_0."
                 ),
                 "loaded_tree_version": loaded_tree,
                 "live_patch": effective_patch,
@@ -807,11 +808,19 @@ def _safe_tool_call(
 def collect_engine_status() -> EngineStatus:
     from poe2brain.impersonate import impersonation_enabled
     from poe2brain.pob.bootstrap import is_pob2_commit_current, read_pob2_manifest_commit
-    from poe2brain.setup.updater import get_update_status
+    from poe2brain.setup.updater import (
+        detect_local_pob2_tree_version,
+        get_update_status,
+        parse_version_tuple,
+    )
 
     pob2 = get_pob2_paths()
     db_path = get_gamedata_db_path()
     realm = get_game_realm()
+    tree_ver = detect_local_pob2_tree_version()
+    tree_native_1_0 = bool(
+        tree_ver and parse_version_tuple(tree_ver.replace("_", "."))[:2] >= (1, 0)
+    )
     return EngineStatus(
         game_realm=realm,
         version=__version__,
@@ -831,6 +840,8 @@ def collect_engine_status() -> EngineStatus:
         pob2_src_dir=str(pob2.src_dir) if pob2.src_dir.is_dir() else None,
         pob2_commit=read_pob2_manifest_commit(pob2),
         pob2_commit_matches_pinned=is_pob2_commit_current(pob2),
+        pob2_tree_version=tree_ver,
+        pob2_tree_native_1_0=tree_native_1_0,
         browser_impersonation=impersonation_enabled(),
         update=get_update_status(),
     )

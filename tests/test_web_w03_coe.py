@@ -44,13 +44,13 @@ def test_w03a_list_mod_pool_zealot_bow_and_prismatic_ring_exact_counts() -> None
     assert bow["base_group_slug"] == "Bows"
     assert bow["ilvl"] == 82
     assert bow["total_prefix_weight"] == 44_755
-    assert bow["total_suffix_weight"] == 52_277
-    assert bow["total_weight"] == 97_032
+    assert bow["total_suffix_weight"] == 58_402
+    assert bow["total_weight"] == 103_157
     assert bow["prefix_family_count"] == 8
-    assert bow["suffix_family_count"] == 13
+    assert bow["suffix_family_count"] == 16
     assert bow["prefix_tier_count"] == 71
-    assert bow["suffix_tier_count"] == 69
-    assert bow["total_tier_count"] == 140
+    assert bow["suffix_tier_count"] == 73
+    assert bow["total_tier_count"] == 144
 
     # Verify per-tier fields & share percentages sum to ~100%
     pref_side_sum = sum(t["side_share_pct"] for f in bow["prefixes"] for t in f["tiers"])
@@ -112,7 +112,7 @@ def test_w03a_list_mod_pool_filters_preserve_true_pool_totals() -> None:
     assert t1_chaos["pool_share_pct"] == pytest.approx((250 / 156_605) * 100.0, abs=1e-4)
 
     bow_t2 = list_mod_pool("Zealot Bow", 82, min_tier=2)
-    assert bow_t2["total_weight"] == 97_032
+    assert bow_t2["total_weight"] == 103_157
     for fam in (*bow_t2["prefixes"], *bow_t2["suffixes"]):
         assert all(t["display_tier"] <= 2 for t in fam["tiers"])
 
@@ -182,7 +182,7 @@ def test_w03a_fast_craft_mods_zero_pydantic_and_exact_typer_parity(
     )
     res = json.loads(proc.stdout)
     assert res["heavy"] == []
-    assert res["tiers"] == 140
+    assert res["tiers"] == 144
 
 
 def test_w03b_mod_blocking_math_exact_weights_and_gain_pct(

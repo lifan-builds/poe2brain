@@ -271,7 +271,9 @@ _STAT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "merchant_choices",
-        re.compile(r"merchant\s+has\s+(?P<val>\d+(?:\.\d+)?)\s+additional\s+choices?", re.I),
+        re.compile(
+            r"merchant\s+has\s+(?:(?P<val>\d+(?:\.\d+)?)|an?)\s+additional\s+choices?", re.I
+        ),
     ),
     (
         "merchant_reduced_prices_pct",
@@ -312,7 +314,9 @@ _STAT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "extra_rooms_revealed",
-        re.compile(r"(?P<val>\d+(?:\.\d+)?)\s+additional\s+rooms?\s+are\s+revealed", re.I),
+        re.compile(
+            r"(?:(?P<val>\d+(?:\.\d+)?)|an?)\s+additional\s+rooms?\s+(?:are|is)\s+revealed", re.I
+        ),
     ),
 )
 
@@ -930,7 +934,8 @@ def _extract_stats_from_mod_lines(mod_lines: Sequence[str]) -> RelicStats:
             continue
         for key, pat in _STAT_PATTERNS:
             if m := pat.search(ln):
-                acc[key] = acc.get(key, 0.0) + float(m.group("val"))
+                raw_val = m.group("val")
+                acc[key] = acc.get(key, 0.0) + (float(raw_val) if raw_val is not None else 1.0)
                 break
     return RelicStats(**acc)
 

@@ -143,6 +143,11 @@ from gamedata.pob_parsers import (  # noqa: E402
     parse_verisium_crafts as parse_verisium_crafts,
 )
 from gamedata.schema import init_schema  # noqa: E402
+from gamedata.tree_lua_compiler import (  # noqa: E402
+    TREE_1_0_LUA_GZ_FILENAME,
+    compile_ggg_1_0_tree_lua_gz,
+    is_ggg_1_0_tree_export_payload,
+)
 from gamedata.tree_parsers import (  # noqa: E402
     discover_pob2_tree_data as discover_pob2_tree_data,
 )
@@ -158,6 +163,25 @@ from gamedata.tree_parsers import (  # noqa: E402
 from gamedata.tree_parsers import (  # noqa: E402
     resolve_passive_tree_source as resolve_passive_tree_source,
 )
+
+
+def _maybe_refresh_tree_1_0_lua_gz(
+    tree_json_path: Path | None,
+    tree_version: str,
+    bundled_dir: Path,
+) -> dict[str, int] | None:
+    """Refresh `bundled_dir/tree_1_0.lua.gz` when syncing from an official GGG 1.0 tree JSON."""
+    if tree_json_path is None or tree_json_path.suffix.lower() != ".json":
+        return None
+    if not tree_json_path.is_file():
+        return None
+    ver_nums = [int(n) for n in re.findall(r"\d+", str(tree_version or ""))]
+    if len(ver_nums) < 2 or (ver_nums[0], ver_nums[1]) < (1, 0):
+        return None
+    raw = json.loads(tree_json_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or not is_ggg_1_0_tree_export_payload(raw):
+        return None
+    return compile_ggg_1_0_tree_lua_gz(tree_json_path, bundled_dir / TREE_1_0_LUA_GZ_FILENAME)
 
 
 def build_database(
@@ -450,6 +474,11 @@ def build_database(
             tree_json=tree_json,
             bundled_dir=bundled_dir,
         )
+        tree_1_0_lua_gz_stats = _maybe_refresh_tree_1_0_lua_gz(
+            resolved_tree.path,
+            resolved_tree.tree_version,
+            bundled_dir,
+        )
         if passive_class_rows:
             cur.executemany(
                 "INSERT OR REPLACE INTO passive_tree_classes VALUES "
@@ -595,6 +624,9 @@ def build_database(
             "zh_item_modifiers_count": str(len(zh_mod_rows)),
             "fts_docs_count": str(len(fts_rows)),
         }
+        if tree_1_0_lua_gz_stats is not None:
+            counts["tree_1_0_lua_gz_nodes"] = str(tree_1_0_lua_gz_stats["nodes"])
+            counts["tree_1_0_lua_gz_bytes"] = str(tree_1_0_lua_gz_stats["gz_bytes"])
         cur.executemany("INSERT INTO meta VALUES (?, ?)", list(counts.items()))
 
         conn.commit()

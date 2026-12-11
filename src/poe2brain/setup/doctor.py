@@ -29,9 +29,11 @@ from poe2brain.setup.mcp_clients import detect_installed_clients, resolve_uv_exe
 from poe2brain.setup.updater import (
     CN_PYPI_INDEX_URL,
     CN_PYTHON_INSTALL_MIRROR,
+    detect_local_pob2_tree_version,
     detect_package_manager,
     format_upgrade_command,
     get_update_status,
+    parse_version_tuple,
 )
 
 
@@ -82,6 +84,10 @@ def run_doctor(
     pob_commit = read_pob2_manifest_commit(pob_paths)
     pob_commit_ok = is_pob2_commit_current(pob_paths)
     pob_slim = is_pob2_slim(pob_paths)
+    pob_tree_version = detect_local_pob2_tree_version()
+    pob_tree_native_1_0 = bool(
+        pob_tree_version and parse_version_tuple(pob_tree_version.replace("_", "."))[:2] >= (1, 0)
+    )
     realm = get_game_realm()
     upgrade_cmd = format_upgrade_command(root, realm=realm)
     uv_exe = resolve_uv_executable()
@@ -132,7 +138,22 @@ def run_doctor(
                     f"Headless PoB2 runtime commit ({(pob_commit or '')[:10]}) does not match "
                     "the engine's pinned PoB2 commit."
                 ),
-                "fix": "uv run poe2 bootstrap pob2",
+                "fix": "uv run poe2 bootstrap pob2 --force",
+            }
+        )
+    elif (
+        pob_tree_version
+        and parse_version_tuple(POE2_PATCH)[:2]
+        > parse_version_tuple(pob_tree_version.replace("_", "."))[:2]
+    ):
+        issues.append(
+            {
+                "code": "pob2_tree_lag",
+                "message": (
+                    f"Local PoB2 engine tree ({pob_tree_version}) lags behind PoE2 {POE2_PATCH} "
+                    "(poe2brain's Lua 1.0 overlay is active as fallback)."
+                ),
+                "fix": "uv run poe2 bootstrap pob2 --force",
             }
         )
 
@@ -190,6 +211,8 @@ def run_doctor(
         "pob2_runtime_ready": pob_paths.is_ready,
         "pob2_commit": pob_commit,
         "pob2_commit_matches_pinned": pob_commit_ok,
+        "pob2_tree_version": pob_tree_version,
+        "pob2_tree_native_1_0": pob_tree_native_1_0,
         "pob2_slim": pob_slim,
         "cache_dir": str(cache_dir),
         "cache_size_mb": round(_dir_size_bytes(cache_dir) / (1024 * 1024), 2),

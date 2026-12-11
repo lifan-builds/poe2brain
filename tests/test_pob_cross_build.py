@@ -42,7 +42,7 @@ def test_same_named_roll_changes_on_equipment_and_socketed_jewels(builds: BuildS
         if change.change_type != "unchanged"
     } == {"Ring 2": "modified", JEWEL_SLOT: "modified"}
     assert comparison.stat_deltas["life"] == 21
-    assert comparison.effective_dps_delta == pytest.approx(4862.13, abs=0.05)
+    assert comparison.effective_dps_delta == pytest.approx(4866.58, abs=0.05)
     reverse = builds.compare_slots("donor", "player")
     assert reverse.effective_dps_delta == -comparison.effective_dps_delta
     assert reverse.stat_deltas["life"] == -comparison.stat_deltas["life"]
@@ -58,14 +58,14 @@ def test_isolated_gear_and_passive_changes_explain_combined_result(builds: Build
     builds.clone_slot("player", "passive_only", activate=True)
     passive_only = builds.dealloc_passive_nodes([HONED_INSTINCTS], slot="passive_only")
     contributions = {p.kind: p.effective_dps_delta for p in combined.piece_attributions}
-    assert contributions["equipment_slot"] == pytest.approx(4862.13, abs=0.05)
+    assert contributions["equipment_slot"] == pytest.approx(4866.58, abs=0.05)
     assert contributions["passive_tree"] == pytest.approx(
         passive_only.effective_dps - before.effective_dps, abs=0.01
     )
     assert combined.interaction_effective_dps_delta == pytest.approx(
         combined.effective_dps_delta - sum(contributions.values()), abs=0.02
     )
-    assert combined.interaction_effective_dps_delta == pytest.approx(-216.83, abs=0.05)
+    assert combined.interaction_effective_dps_delta == pytest.approx(-216.95, abs=0.05)
     assert combined.rolled_back and builds.get_stats("player") == before
     assert builds.inspect_build("donor", include_item_raw=True) == donor
 

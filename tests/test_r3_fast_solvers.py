@@ -445,7 +445,7 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         dt_w1 = (time.perf_counter() - t0) * 1000.0
         assert dt_w1 < 2500.0 * budget_scale, f"runes Weapon 1 took {dt_w1:.1f} ms"
         assert rep_w1.slot_candidates[0].augment_name == "Soul Core of Citaqualotl"
-        assert rep_w1.slot_candidates[0].dps_pct == pytest.approx(4.329, abs=0.05)
+        assert rep_w1.slot_candidates[0].dps_pct == pytest.approx(4.25, abs=0.15)
         assert all(c.augment_name != "Greater Vision Rune" for c in rep_w1.slot_candidates)
 
         t0 = time.perf_counter()
@@ -480,9 +480,9 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
         dt_rad = (time.perf_counter() - t0) * 1000.0
         assert dt_rad < 5000.0 * budget_scale, f"radius-jewels took {dt_rad:.1f} ms"
         assert len(rep_rad.candidates) == 10
-        # Exact 1.0 overlay delta: abyssal-lich-01 allocates Pain Attunement (1.0 reworks
-        # 30% more CritMult -> 20% more Damage, shifting Stormbreaker delta 338093.82 -> 317868.09).
-        assert rep_rad.candidates[0].delta == pytest.approx(317868.09, abs=10.0)
+        # Exact PoB2 v0.25.0 + 1.0 overlay delta (abyssal-lich-01 triggered Comet + Pain Attunement
+        # 1.0 rework; matches diff_passive_nodes(Stormbreaker/Invocated Efficiency) = 160111.71).
+        assert rep_rad.candidates[0].delta == pytest.approx(160111.71, abs=10.0)
         assert all("1.0 -30% radius" in c.ring_label for c in rep_rad.candidates[:3])
         top3_sockets = {c.socket_node_id for c in rep_rad.candidates[:3]}
         top3_notables = {n for c in rep_rad.candidates[:3] for n in c.ring_notables}

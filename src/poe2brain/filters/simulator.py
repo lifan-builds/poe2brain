@@ -315,8 +315,8 @@ def get_preset_items(
             stack_size=1,
         ),
         SimulatedDropItem(
-            label="Greater Vision Rune",
-            base_type="Greater Vision Rune",
+            label="Greater Iron Rune",
+            base_type="Greater Iron Rune",
             item_class="Augment",
             rarity="Normal",
             item_level=area_level,

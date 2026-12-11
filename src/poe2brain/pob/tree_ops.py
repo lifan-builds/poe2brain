@@ -17,7 +17,12 @@ from pydantic import Field
 from poe2brain.config import POE2_PATCH
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.tree import PassiveTree, try_load_passive_tree
-from poe2brain.models.builds import GoldRespecEstimate, SkillWeaponSetBinding
+from poe2brain.models.builds import (
+    GoldRespecEstimate,
+    SkillWeaponSetBinding,
+    WeaponSetLabel,
+    normalize_weapon_set_label,
+)
 from poe2brain.models.common import Poe2Model
 from poe2brain.pob.bridge import Pob2Bridge, Pob2BridgeError
 from poe2brain.pob.optimizer import PassiveNodeUpgrade
@@ -178,24 +183,21 @@ def classify_skill_role(
             return "mobility"
         if (types & _PERSISTENT_SKILL_TYPES) or sm["has_spirit"]:
             return "persistent"
+        has_damage = bool({"Damage", "Hit", "Attack"} & types)
         if (
             (types & _UTILITY_SKILL_TYPES)
             or (
-                "Damage" not in types
-                and "Attack" not in types
+                not has_damage
                 and bool({"Buff", "Duration", "GainsStages", "DegenOnlySpellDamage"} & types)
             )
-            or ("DegenOnlySpellDamage" in types and "Damage" not in types)
+            or ("DegenOnlySpellDamage" in types and not has_damage)
         ):
             return "utility_setup"
         if (
             (types & _BOSS_BURST_SKILL_TYPES)
-            or ("Channel" in types and ("Attack" in types or "Damage" in types))
-            or (
-                sm["cooldown"] is not None
-                and sm["cooldown"] >= 4.0
-                and ("Damage" in types or "Attack" in types)
-            )
+            or ("Channel" in types and has_damage)
+            or (sm["cooldown"] is not None and sm["cooldown"] >= 4.0 and has_damage)
+            or (has_damage and sm["cast_time"] >= 1.5)
             or (
                 "base_skill_show_average_damage_instead_of_dps" in stats
                 and sm["cast_time"] >= 1.0
@@ -257,8 +259,16 @@ def classify_skill_roles(
 PassiveTreeGraph = PassiveTree
 
 
-def load_passive_tree_graph(tree_path: Path | str | None = None) -> PassiveTree | None:
-    """Load and mtime-cache the latest PoB2 `PassiveTree` undirected graph; `None` if absent."""
+def load_passive_tree_graph(
+    tree_path: Path | str | None = None,
+    *,
+    version: str | None = None,
+) -> PassiveTree | None:
+    """Load and mtime-cache the PoB2 `PassiveTree` graph matching `version` (or latest)."""
+    if version and tree_path is None:
+        loaded = try_load_passive_tree(version=version)
+        if loaded is not None:
+            return loaded
     return try_load_passive_tree(tree_path)
 
 
@@ -342,13 +352,13 @@ class WeaponSetNodeInfo(Poe2Model):
     node_id: int
     name: str
     node_type: str = "Normal"
-    weapon_set: Literal[1, 2]
+    weapon_set: Literal[1, 2, 3]
     stats: list[str] = Field(default_factory=list)
 
 
 class WeaponSetSplitRecommendation(Poe2Model):
     category: str
-    target_weapon_set: Literal["Set 1", "Set 2", "Both"]
+    target_weapon_set: WeaponSetLabel
     skills: list[str] = Field(default_factory=list)
     suggested_passive_focus: list[str] = Field(default_factory=list)
     rationale: str
@@ -363,17 +373,22 @@ class WeaponSetTreeReport(Poe2Model):
     active_weapon_set: int = 1
     ws1_points_used: int = 0
     ws2_points_used: int = 0
+    ws3_points_used: int = 0
     max_weapon_set_points: int = MAX_WEAPON_SET_POINTS
     unused_weapon_set_capacity: int = MAX_WEAPON_SET_POINTS
     ws1_unused_points: int = MAX_WEAPON_SET_POINTS
     ws2_unused_points: int = MAX_WEAPON_SET_POINTS
+    ws3_unused_points: int = MAX_WEAPON_SET_POINTS
     equipped_ws1_weapons: list[str] = Field(default_factory=list)
     equipped_ws2_weapons: list[str] = Field(default_factory=list)
+    equipped_ws3_weapons: list[str] = Field(default_factory=list)
     ws1_nodes: list[WeaponSetNodeInfo] = Field(default_factory=list)
     ws2_nodes: list[WeaponSetNodeInfo] = Field(default_factory=list)
+    ws3_nodes: list[WeaponSetNodeInfo] = Field(default_factory=list)
     skill_weapon_sets: list[SkillWeaponSetBinding] = Field(default_factory=list)
     ws1_skills: list[str] = Field(default_factory=list)
     ws2_skills: list[str] = Field(default_factory=list)
+    ws3_skills: list[str] = Field(default_factory=list)
     shared_skills: list[str] = Field(default_factory=list)
     recommendations: list[WeaponSetSplitRecommendation] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -715,7 +730,8 @@ def prune_passive_nodes(
     alloc_ids = list(
         dict.fromkeys(int(nid) for nid in (tree.get("allocatedNodeIds") or ()) if int(nid) < 65536)
     )
-    tree_graph = load_passive_tree_graph(tree_path)
+    tree_ver = str(tree.get("treeVersion") or "").strip() or None
+    tree_graph = load_passive_tree_graph(tree_path, version=tree_ver)
 
     meta_by_id: dict[int, dict[str, Any]] = {}
     ascendancy_ids: set[int] = set()
@@ -917,14 +933,31 @@ def _extract_skill_weapon_set_bindings(
             )
         if not active_nm:
             continue
-        ws_lbl = sg.get("weaponSet")
-        if ws_lbl not in ("Set 1", "Set 2", "Both"):
-            ws1_flag = sg.get("weaponSet1", True)
-            ws2_flag = sg.get("weaponSet2", True)
-            if ws1_flag and not ws2_flag:
+        raw_ws = sg.get("weaponSet")
+        if raw_ws is not None and str(raw_ws).strip():
+            ws_lbl: WeaponSetLabel = normalize_weapon_set_label(raw_ws)
+        else:
+            ws1_flag = bool(sg.get("weaponSet1", True))
+            ws2_flag = bool(sg.get("weaponSet2", True))
+            has_ws3 = "weaponSet3" in sg
+            ws3_flag = bool(sg.get("weaponSet3", False)) if has_ws3 else False
+            active_sets = [
+                n for n, flag in ((1, ws1_flag), (2, ws2_flag), (3, ws3_flag)) if flag
+            ]
+            if active_sets == [1]:
                 ws_lbl = "Set 1"
-            elif ws2_flag and not ws1_flag:
+            elif active_sets == [2]:
                 ws_lbl = "Set 2"
+            elif active_sets == [3]:
+                ws_lbl = "Set 3"
+            elif active_sets == [1, 3]:
+                ws_lbl = "Set 1+3"
+            elif active_sets == [2, 3]:
+                ws_lbl = "Set 2+3"
+            elif active_sets == [1, 2, 3]:
+                ws_lbl = "All"
+            elif active_sets == [1, 2] and has_ws3:
+                ws_lbl = "Set 1+2"
             else:
                 ws_lbl = "Both"
         bindings.append(
@@ -1042,14 +1075,16 @@ def analyze_weapon_set_tree(
     skills = summary.get("skills") or {}
     items = summary.get("items") or ()
     weapon_swap = summary.get("weaponSwap") or {}
-    tree_graph = load_passive_tree_graph(tree_path)
+    tree_ver = str(tree.get("treeVersion") or "").strip() or None
+    tree_graph = load_passive_tree_graph(tree_path, version=tree_ver)
 
     ws1_map: dict[int, WeaponSetNodeInfo] = {}
     ws2_map: dict[int, WeaponSetNodeInfo] = {}
+    ws3_map: dict[int, WeaponSetNodeInfo] = {}
 
     def _register_ws_node(
         nid: int,
-        ws_num: Literal[1, 2],
+        ws_num: Literal[1, 2, 3],
         name: str = "",
         ntype: str = "Normal",
         node_stats: Sequence[str] = (),
@@ -1069,8 +1104,10 @@ def analyze_weapon_set_tree(
         )
         if ws_num == 1:
             ws1_map[nid] = rec
-        else:
+        elif ws_num == 2:
             ws2_map[nid] = rec
+        else:
+            ws3_map[nid] = rec
 
     for bucket_key, default_type in (
         ("nodes", "Normal"),
@@ -1081,10 +1118,11 @@ def analyze_weapon_set_tree(
             if not isinstance(entry, Mapping) or entry.get("id") is None:
                 continue
             ws_val = int(entry.get("weaponSet") or 0)
-            if ws_val in (1, 2):
+            if ws_val in (1, 2, 3):
+                ws_lit: Literal[1, 2, 3] = 1 if ws_val == 1 else (2 if ws_val == 2 else 3)
                 _register_ws_node(
                     int(entry["id"]),
-                    1 if ws_val == 1 else 2,
+                    ws_lit,
                     name=str(entry.get("name") or ""),
                     ntype=str(entry.get("type") or default_type),
                     node_stats=[str(s) for s in (entry.get("stats") or ()) if s],
@@ -1096,9 +1134,13 @@ def analyze_weapon_set_tree(
     for nid in tree.get("weaponSet2NodeIds") or ():
         if int(nid) not in ws2_map:
             _register_ws_node(int(nid), 2)
+    for nid in tree.get("weaponSet3NodeIds") or ():
+        if int(nid) not in ws3_map:
+            _register_ws_node(int(nid), 3)
 
     ws1_items: list[str] = []
     ws2_items: list[str] = []
+    ws3_items: list[str] = []
     for it in items:
         if not isinstance(it, Mapping):
             continue
@@ -1108,20 +1150,24 @@ def analyze_weapon_set_tree(
             ws1_items.append(f"{eq_slot}: {label}")
         elif eq_slot in ("Weapon 1 Swap", "Weapon 2 Swap") and label:
             ws2_items.append(f"{eq_slot}: {label}")
+        elif eq_slot in ("Weapon 1 Set 3", "Weapon 2 Set 3") and label:
+            ws3_items.append(f"{eq_slot}: {label}")
 
     ws1_reported = int(weapon_swap.get("weaponSet1Passives") or tree.get("weaponSet1Passives") or 0)
     ws2_reported = int(weapon_swap.get("weaponSet2Passives") or tree.get("weaponSet2Passives") or 0)
+    ws3_reported = int(weapon_swap.get("weaponSet3Passives") or tree.get("weaponSet3Passives") or 0)
 
     skill_bindings = _extract_skill_weapon_set_bindings(skills)
 
     # Enrich from `audit_build` only if `weaponSwap` was absent on a build with swap weapons
     warnings: list[str] = []
-    if not weapon_swap and ws2_items:
+    if not weapon_swap and (ws2_items or ws3_items):
         try:
             audit = service.audit_build(slot=slot, apply_dewater=False)
             if audit.weapon_swap_audit is not None:
                 ws1_reported = max(ws1_reported, audit.weapon_swap_audit.weapon_set1_passives)
                 ws2_reported = max(ws2_reported, audit.weapon_swap_audit.weapon_set2_passives)
+                ws3_reported = max(ws3_reported, audit.weapon_swap_audit.weapon_set3_passives)
                 warnings.extend(audit.weapon_swap_audit.swap_warnings)
             if not skill_bindings and audit.skill_weapon_sets:
                 skill_bindings = list(audit.skill_weapon_sets)
@@ -1131,13 +1177,26 @@ def analyze_weapon_set_tree(
     max_ws_points = _resolve_max_weapon_set_points(service, slot, summary, tree_graph)
     ws1_points_used = max(ws1_reported, len(ws1_map))
     ws2_points_used = max(ws2_reported, len(ws2_map))
-    ws1_unused = max(0, max_ws_points - ws1_points_used)
-    ws2_unused = max(0, max_ws_points - ws2_points_used)
-    unused_capacity = max(0, max_ws_points - max(ws1_points_used, ws2_points_used))
+    ws3_points_used = max(ws3_reported, len(ws3_map))
 
     ws1_skills = [b.skill_name for b in skill_bindings if b.weapon_set == "Set 1"]
     ws2_skills = [b.skill_name for b in skill_bindings if b.weapon_set == "Set 2"]
-    shared_skills = [b.skill_name for b in skill_bindings if b.weapon_set == "Both"]
+    ws3_skills = [b.skill_name for b in skill_bindings if b.weapon_set == "Set 3"]
+    shared_skills = [
+        b.skill_name
+        for b in skill_bindings
+        if b.weapon_set in ("Both", "All", "Set 1+2", "Set 1+3", "Set 2+3")
+    ]
+
+    has_ws3 = int(weapon_swap.get("weaponSetCount") or 0) >= 3 or bool(
+        ws3_map or ws3_items or ws3_skills or ws3_reported
+    )
+    ws1_unused = max(0, max_ws_points - ws1_points_used)
+    ws2_unused = max(0, max_ws_points - ws2_points_used)
+    ws3_unused = max(0, max_ws_points - ws3_points_used) if has_ws3 else 0
+    unused_capacity = max(
+        0, max_ws_points - max(ws1_points_used, ws2_points_used, ws3_points_used)
+    )
 
     alt_raw = weapon_swap.get("alternateStats")
     if isinstance(alt_raw, Mapping) and alt_raw:
@@ -1295,17 +1354,22 @@ def analyze_weapon_set_tree(
         active_weapon_set=int(weapon_swap.get("activeSet") or stats.weapon_set or 1),
         ws1_points_used=ws1_points_used,
         ws2_points_used=ws2_points_used,
+        ws3_points_used=ws3_points_used,
         max_weapon_set_points=max_ws_points,
         unused_weapon_set_capacity=unused_capacity,
         ws1_unused_points=ws1_unused,
         ws2_unused_points=ws2_unused,
+        ws3_unused_points=ws3_unused,
         equipped_ws1_weapons=ws1_items,
         equipped_ws2_weapons=ws2_items,
+        equipped_ws3_weapons=ws3_items,
         ws1_nodes=sorted(ws1_map.values(), key=lambda x: x.node_id),
         ws2_nodes=sorted(ws2_map.values(), key=lambda x: x.node_id),
+        ws3_nodes=sorted(ws3_map.values(), key=lambda x: x.node_id),
         skill_weapon_sets=skill_bindings,
         ws1_skills=ws1_skills,
         ws2_skills=ws2_skills,
+        ws3_skills=ws3_skills,
         shared_skills=shared_skills,
         recommendations=recommendations,
         warnings=warnings,
@@ -1498,12 +1562,6 @@ def solve_steiner_tree(
             "(e.g. --targets 'Stand and Deliver,Tenfold Attacks')."
         )
 
-    tree_graph = load_passive_tree_graph(tree_path)
-    if tree_graph is None:
-        raise ValueError(
-            "PoB2 Passive TreeData is unavailable locally; run 'poe2 bootstrap pob2' first."
-        )
-
     summary = service.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": False})
     stats = _to_build_stats(
         summary.get("stats") or {},
@@ -1512,6 +1570,16 @@ def solve_steiner_tree(
         tree=summary.get("tree"),
     )
     tree_blk = summary.get("tree") or {}
+    tree_ver = str(tree_blk.get("treeVersion") or "").strip() or None
+    tree_graph = (
+        load_passive_tree_graph(tree_path, version=tree_ver)
+        if tree_ver
+        else load_passive_tree_graph(tree_path)
+    )
+    if tree_graph is None:
+        raise ValueError(
+            "PoB2 Passive TreeData is unavailable locally; run 'poe2 bootstrap pob2' first."
+        )
     raw_alloc = {
         int(nid) for nid in (tree_blk.get("allocatedNodeIds") or ()) if int(nid) < 65536
     }

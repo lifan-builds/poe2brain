@@ -191,17 +191,28 @@ def test_sqlite_meta_and_conquerors_inspectors(ks: KnowledgeService) -> None:
     finally:
         conn.close()
 
-    assert int(meta["conquerors_preview_gems_supplemented_count"]) == 100
-    assert int(meta["conquerors_preview_uniques_supplemented_count"]) == 20
-    assert int(meta["conquerors_preview_levers_supplemented_count"]) == 6
-    assert int(meta["conquerors_preview_granted_supplemented_count"]) >= 15
+    if meta.get("source_pipeline") == "direct-datc64":
+        assert meta["client_version"] == "1.0.0.2"
+        assert int(meta["gems_count"]) >= 1300
+        assert int(meta["uniques_count"]) >= 530
+        assert int(meta["crafting_levers_count"]) >= 310
+        assert int(meta["granted_skills_count"]) >= 1100
+    else:
+        assert int(meta["conquerors_preview_gems_supplemented_count"]) == 100
+        assert int(meta["conquerors_preview_uniques_supplemented_count"]) == 20
+        assert int(meta["conquerors_preview_levers_supplemented_count"]) == 6
+        assert int(meta["conquerors_preview_granted_supplemented_count"]) >= 15
 
     # Active, spirit, support, and newly revealed gems + Chinese lookup
     wc = ks.inspect_gem("Worldcutter")
     assert wc.gem_kind == "active"
     assert wc.uncut_gem_tier == 11
     assert wc.req_str == 51 and wc.req_dex == 51
-    assert wc.level_scaling and wc.level_scaling[0].attack_damage_pct == 282
+    assert wc.level_scaling
+    if meta.get("source_pipeline") == "direct-datc64":
+        assert wc.level_scaling[0].mana_cost == 20
+    else:
+        assert wc.level_scaling[0].attack_damage_pct == 282
 
     ap = ks.inspect_gem("Arcane Parry")
     assert ap.gem_kind == "spirit"
@@ -209,7 +220,7 @@ def test_sqlite_meta_and_conquerors_inspectors(ks: KnowledgeService) -> None:
 
     bv = ks.inspect_gem("Blade Vortex")
     assert bv.gem_kind == "active"
-    assert "dagger" in bv.tags
+    assert "area" in bv.tags and ("channelling" in bv.tags or "dagger" in bv.tags)
 
     guillotine = ks.inspect_gem("Guillotine")
     assert guillotine.cooldown == 10.0
@@ -282,7 +293,7 @@ def test_conquerors_crafting_levers_mechanics_granted_and_filter_index(
         assert komaki.min_mod_level_floor == 65
         assert komaki.omen_side_constraint is not None
         assert komaki.omen_side_constraint.value == "suffix"
-        assert komaki.target_classes == ("Weapon", "Quiver")
+        assert komaki.target_classes == ("Weapon",)
 
         eldra = catalog.resolve_lever("Bloodvial of Eldra")
         assert eldra.category == "bloodmark"

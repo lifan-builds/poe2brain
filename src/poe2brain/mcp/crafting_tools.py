@@ -130,9 +130,11 @@ def execute_craft_odds(
         if not targets:
             pool_name = (
                 "desecrated"
-                if (
-                    lv_entry is not None
-                    and any(b in lv_entry.name for b in ("Jawbone", "Rib", "Collarbone"))
+                if lv_entry is not None and (
+                    lv_entry.category == "bone"
+                    or any(
+                        b in lv_entry.name for b in ("Jawbone", "Rib", "Collarbone", "Cranium")
+                    )
                 )
                 else "normal"
             )

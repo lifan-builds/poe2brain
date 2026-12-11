@@ -357,6 +357,25 @@ def apply_upstream_updates(
 
     config_path.write_text(cfg_text, encoding="utf-8")
 
+    fast_common_path = repo_root / "src" / "poe2brain" / "cli" / "_fast_common.py"
+    if fast_common_path.is_file():
+        fc_text = fast_common_path.read_text(encoding="utf-8")
+        if pob_latest and report["upstreams"]["pob2"]["changed"]:
+            fc_text = re.sub(
+                r'_POB2_PINNED_COMMIT_FALLBACK\s*=\s*"[^"]+"',
+                f'_POB2_PINNED_COMMIT_FALLBACK = "{pob_latest}"',
+                fc_text,
+                count=1,
+            )
+        if apply_league and detected_lg and detected_lg != DEFAULT_LEAGUE:
+            fc_text = re.sub(
+                r'_DEFAULT_LEAGUE_FALLBACK\s*=\s*"[^"]+"',
+                f'_DEFAULT_LEAGUE_FALLBACK = "{detected_lg}"',
+                fc_text,
+                count=1,
+            )
+        fast_common_path.write_text(fc_text, encoding="utf-8")
+
     ee2_latest = str(report["upstreams"]["ee2"]["latest_sha"] or "").strip()
     ee2_manifest_path = repo_root / "data" / "ee2" / "ee2_manifest.json"
     if ee2_latest and report["upstreams"]["ee2"]["changed"] and ee2_manifest_path.is_file():

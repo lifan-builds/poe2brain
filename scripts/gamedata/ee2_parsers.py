@@ -822,7 +822,7 @@ def build_gem_rows(
     ee2_gem_entries: Sequence[Mapping[str, Any]] | None = None,
     stats_out: dict[str, int] | None = None,
 ) -> tuple[list[tuple], list[tuple[str, str, str, str, str]]]:
-    from gamedata.pob_parsers import compute_gem_stat_requirement
+    from .pob_parsers import compute_gem_stat_requirement
 
     # Index per-level requirements from skill_mechanics by lower(name)
     mech_levels_by_name: dict[str, dict[int, int]] = {}

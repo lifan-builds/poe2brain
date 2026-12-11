@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 _LARGE_PAYLOAD_THRESHOLD_BYTES = 16_384
 _DEFAULT_LEAGUE_FALLBACK = "Conquerors of Wraeclast"
-_POB2_PINNED_COMMIT_FALLBACK = "97b8e1d340ec2a498ac15818885033a1c6370236"
+_POB2_PINNED_COMMIT_FALLBACK = "9a094f80853e72e5ca4a71530363dd5ea478dcb0"
 _UPDATE_CHECK_TTL_SECONDS: float = 43200.0
 _UPDATE_FAILURE_BACKOFF_SECONDS: float = 1800.0
 _UPDATE_NOTIFY_SNOOZE_SECONDS: float = 86400.0
@@ -526,17 +526,19 @@ def _fast_attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any] | No
         and _parse_version_tuple_fast(effective_patch)[:2]
         > _parse_version_tuple_fast(loaded_tree.replace("_", "."))[:2]
     ):
+        upgrade_cmd = _fast_upgrade_command(realm)
         notices.append(
             {
                 "code": "pob2_tree_lag",
                 "message": (
                     f"Local PoB2 engine tree ({loaded_tree}) lags behind PoE2 {effective_patch}; "
-                    "poe2brain's built-in Lua 1.0 overlay is active for core 1.0.0 rules until "
-                    "upstream PathOfBuilding-PoE2 ships TreeData/1_0."
+                    "poe2brain's built-in Lua 1.0 overlay is active — run "
+                    f"`{upgrade_cmd}` (or `poe2 bootstrap pob2 --force`) to sync "
+                    "native TreeData/1_0."
                 ),
                 "loaded_tree_version": loaded_tree,
                 "live_patch": effective_patch,
-                "upgrade_command": _fast_upgrade_command(realm),
+                "upgrade_command": upgrade_cmd,
             }
         )
     if not notices:
@@ -819,6 +821,10 @@ def _fast_version_json(
         exp_low = expected_ref.lower()
         matches_pinned = act_low.startswith(exp_low) or exp_low.startswith(act_low)
 
+    tree_ver = _fast_local_pob2_tree_version()
+    tree_native_1_0 = bool(
+        tree_ver and _parse_version_tuple_fast(tree_ver.replace("_", "."))[:2] >= (1, 0)
+    )
     payload: dict[str, Any] = {
         "version": __version__,
         "attribution": ATTRIBUTION,
@@ -838,6 +844,8 @@ def _fast_version_json(
         "pob2_src_dir": src_dir if os.path.isdir(src_dir) else None,
         "pob2_commit": actual_commit,
         "pob2_commit_matches_pinned": matches_pinned,
+        "pob2_tree_version": tree_ver,
+        "pob2_tree_native_1_0": tree_native_1_0,
         "browser_impersonation": _fast_impersonation_enabled(),
         "update": update_dict,
     }

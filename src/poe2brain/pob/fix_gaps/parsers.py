@@ -123,6 +123,26 @@ _PASSIVE_QUERY_BY_KEY: dict[str, str] = {
 }
 
 
+_SLOT_KEY_ALIASES: dict[str, tuple[str, ...]] = {
+    "All": ("All", "All Equipment"),
+    "Shield": ("Shield", "Shields", "Other Shields", "Parrying Shields"),
+    "Wand or Staff": (
+        "Wand or Staff",
+        "Caster Weapon",
+        "Martial Weapon, Wand or Staff",
+        "Weapon",
+    ),
+    "Martial Weapon": ("Martial Weapon", "Martial Weapon, Wand or Staff", "Weapon"),
+    "Weapon": (
+        "Weapon",
+        "Martial Weapon",
+        "Wand or Staff",
+        "Caster Weapon",
+        "Martial Weapon, Wand or Staff",
+    ),
+}
+
+
 class AugmentSlotCatalog:
     """SQLite-backed augment slot effect & overwritability resolver shared by PoB2 solvers."""
 
@@ -153,9 +173,10 @@ class AugmentSlotCatalog:
     ) -> tuple[str, bool]:
         eff_map, overwritable = self.lookup(aug_name)
         for sk in slot_keys:
-            vals = eff_map.get(sk)
-            if vals:
-                return str(vals[0]), overwritable
+            for cand_key in _SLOT_KEY_ALIASES.get(sk, (sk,)):
+                vals = eff_map.get(cand_key)
+                if vals:
+                    return str(vals[0]), overwritable
         return fallback, overwritable
 
     def slot_effect(

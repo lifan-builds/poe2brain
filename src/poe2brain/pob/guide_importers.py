@@ -23,7 +23,7 @@ from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.tree import try_load_passive_tree
 from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml, is_non_primary_skill
 
-GuideSourceKind = Literal["mobalytics_guide", "maxroll_planner"]
+GuideSourceKind = Literal["mobalytics_guide", "maxroll_planner", "passive_tree_url"]
 
 MOBALYTICS_BUILD_URL_RE = re.compile(
     r"^https?://(?:www\.)?mobalytics\.gg/poe-2/(?:profile/[^/?#]+/)?builds/([^/?#]+)(?:/[^?#]*)?$",
@@ -35,6 +35,12 @@ MAXROLL_PLANNER_URL_RE = re.compile(
 )
 MAXROLL_GUIDE_URL_RE = re.compile(
     r"^https?://(?:www\.)?maxroll\.gg/poe2/build-guides/([^/?#]+)/?$",
+    re.IGNORECASE,
+)
+PASSIVE_TREE_URL_RE = re.compile(
+    r"^https?://(?:www\.)?(?:pathofexile2?\.com|poe2db\.tw)/"
+    r"(?:[a-z]{2}(?:-[a-z]{2})?/|poe2/)?"
+    r"(?:fullscreen-)?passive-skill-tree/(?:[^/?#]+/)*([A-Za-z0-9_=-]{8,})/?$",
     re.IGNORECASE,
 )
 
@@ -123,8 +129,8 @@ _FALLBACK_ASCENDANCY_TO_CLASS: dict[str, tuple[str, str]] = {
     "spiritwalker": ("Huntress", "Spirit Walker"),
     "knight": ("Duelist", "Knight"),
     "theknight": ("Duelist", "Knight"),
-    "masteratarms": ("Duelist", "Master-at-Arms"),
-    "themasteratarms": ("Duelist", "Master-at-Arms"),
+    "masteratarms": ("Duelist", "Master at Arms"),
+    "themasteratarms": ("Duelist", "Master at Arms"),
     "assassin": ("Shadow", "Assassin"),
     "theassassin": ("Shadow", "Assassin"),
     "infiltrator": ("Shadow", "Infiltrator"),
@@ -180,6 +186,10 @@ _FALLBACK_ASCENDANCY_INTERNAL_IDS: dict[str, tuple[str, str]] = {
     "monk1": ("Monk", "Martial Artist"),
     "monk2": ("Monk", "Invoker"),
     "monk3": ("Monk", "Acolyte of Chayula"),
+    "duelist1": ("Duelist", "Master at Arms"),
+    "duelist2": ("Duelist", "Knight"),
+    "shadow1": ("Shadow", "Assassin"),
+    "shadow2": ("Shadow", "Infiltrator"),
 }
 _MAXROLL_V2_SLOT_MAP: dict[str, str] = {
     "weapon": "Weapon 1",
@@ -320,6 +330,8 @@ class GuideBuildSpec:
     passive_node_ids: list[int] = field(default_factory=list)
     weapon_set1_node_ids: list[int] = field(default_factory=list)
     weapon_set2_node_ids: list[int] = field(default_factory=list)
+    weapon_set3_node_ids: list[int] = field(default_factory=list)
+    variant_overrides: dict[int, int] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
 
@@ -346,8 +358,15 @@ def encode_pob2_xml_to_code(xml_text: str) -> str:
 
 def match_guide_url(
     url: str,
-) -> tuple[Literal["mobalytics_guide", "maxroll_planner", "maxroll_guide"], str, str | None] | None:
-    """Return `(kind, slug_or_id, variant_hint)` for Mobalytics or Maxroll guide/planner URLs."""
+) -> (
+    tuple[
+        Literal["mobalytics_guide", "maxroll_planner", "maxroll_guide", "passive_tree_url"],
+        str,
+        str | None,
+    ]
+    | None
+):
+    """Return `(kind, slug_or_id, variant_hint)` for guide/planner or passive-tree share URLs."""
     raw = url.strip()
     if "://" not in raw:
         return None
@@ -371,7 +390,198 @@ def match_guide_url(
     m_guide = MAXROLL_GUIDE_URL_RE.match(clean_no_qs)
     if m_guide:
         return ("maxroll_guide", m_guide.group(1), variant_hint)
+    m_tree = PASSIVE_TREE_URL_RE.match(clean_no_qs)
+    if m_tree:
+        return ("passive_tree_url", m_tree.group(1), variant_hint)
     return None
+
+
+def is_passive_tree_share_url(url: str) -> bool:
+    """Return True for GGG (`pathofexile*.com`) or `poe2db.tw` passive-skill-tree share URLs."""
+    matched = match_guide_url(url)
+    return matched is not None and matched[0] == "passive_tree_url"
+
+
+def decode_passive_tree_url(
+    url: str,
+    *,
+    tree: Any = None,
+) -> GuideImportResult:
+    """Decode a GGG or PoE2DB passive-skill-tree share URL offline into PoB2 XML + code.
+
+    Matches PoB2 `PassiveSpec:DecodeURL` binary framing (big-endian v0-v6 header:
+    uint32 version, uint8 class integerId, uint8 ascendancy bits, uint8 node count +
+    uint16 node IDs, optional cluster nodes, optional mastery effects).
+    """
+    matched = match_guide_url(url)
+    if matched is None or matched[0] != "passive_tree_url":
+        raise GuideImportError(
+            f"Not a supported passive-skill-tree URL: {url!r}",
+            site="passive_tree",
+            url=url,
+            reason="unsupported_url",
+            hint=(
+                "Expected https://www.pathofexile.com/passive-skill-tree/<token> "
+                "or https://poe2db.tw/us/passive-skill-tree/<token>."
+            ),
+        )
+    token = matched[1]
+    padded = token + ("=" * ((4 - len(token) % 4) % 4))
+    try:
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+    except (ValueError, UnicodeEncodeError) as exc:
+        raise GuideImportError(
+            "Invalid base64 payload in passive-skill-tree URL.",
+            site="passive_tree",
+            url=url,
+            reason="invalid_tree_url",
+        ) from exc
+
+    if len(raw) < 6:
+        raise GuideImportError(
+            f"Passive tree link payload too short ({len(raw)} bytes).",
+            site="passive_tree",
+            url=url,
+            reason="invalid_tree_url",
+        )
+
+    ver = int.from_bytes(raw[0:4], "big")
+    if ver > 6:
+        raise GuideImportError(
+            f"Unsupported passive tree URL format version ({ver}).",
+            site="passive_tree",
+            url=url,
+            reason="invalid_tree_url",
+        )
+
+    class_id = raw[4]
+    ascendancy_bits = raw[5] if ver >= 4 else 0
+    ascend_id = ascendancy_bits & 0x03
+    secondary_ascend_id = (ascendancy_bits & 0x0C) >> 2
+
+    node_ids: list[int] = []
+    mastery_selections: dict[int, int] = {}
+    if ver >= 5:
+        if len(raw) < 7:
+            raise GuideImportError(
+                "Truncated passive tree URL (missing node count byte).",
+                site="passive_tree",
+                url=url,
+                reason="invalid_tree_url",
+            )
+        node_count = raw[6]
+        nodes_end = 7 + (node_count * 2)
+        if nodes_end > len(raw):
+            raise GuideImportError(
+                f"Truncated passive tree URL (expected {node_count} nodes, got {len(raw)} bytes).",
+                site="passive_tree",
+                url=url,
+                reason="invalid_tree_url",
+            )
+        for offset in range(7, nodes_end, 2):
+            node_ids.append(int.from_bytes(raw[offset : offset + 2], "big"))
+        pos = nodes_end
+        if pos < len(raw):
+            cluster_count = raw[pos]
+            cluster_end = pos + 1 + (cluster_count * 2)
+            if cluster_end <= len(raw):
+                for offset in range(pos + 1, cluster_end, 2):
+                    node_ids.append(int.from_bytes(raw[offset : offset + 2], "big") + 65536)
+                pos = cluster_end
+        if ver >= 6 and pos < len(raw):
+            mastery_count = raw[pos]
+            mastery_end = pos + 1 + (mastery_count * 4)
+            if mastery_end <= len(raw):
+                for offset in range(pos + 1, mastery_end, 4):
+                    effect_id = int.from_bytes(raw[offset : offset + 2], "big")
+                    mastery_node_id = int.from_bytes(raw[offset + 2 : offset + 4], "big")
+                    mastery_selections[mastery_node_id] = effect_id
+                pos = mastery_end
+    else:
+        start = 7 if ver >= 4 else 6
+        end = start + ((len(raw) - start) // 2) * 2
+        for offset in range(start, end, 2):
+            node_ids.append(int.from_bytes(raw[offset : offset + 2], "big"))
+
+    loaded_tree = tree if tree is not None else try_load_passive_tree()
+    class_name = "Witch"
+    ascendancy_name: str | None = None
+    matched_via_full_bits = False
+    if loaded_tree is not None and loaded_tree.classes:
+        matched_cls = next(
+            (ci for ci in loaded_tree.classes.values() if int(ci.class_id) == class_id),
+            None,
+        )
+        if matched_cls is None:
+            raise GuideImportError(
+                f"Unknown class ID ({class_id}) in passive-skill-tree URL.",
+                site="passive_tree",
+                url=url,
+                reason="invalid_tree_url",
+            )
+        class_name = matched_cls.name
+        if ascend_id > 0:
+            for ai in loaded_tree.ascendancies.values():
+                if ai.class_name == class_name and int(ai.ascendancy_id) == ascend_id:
+                    ascendancy_name = ai.name
+                    break
+        elif ascendancy_bits > 0:
+            # PoE2 4th ascendancy (e.g. Witch [4] Abyssal Lich) sets bit 2 (value 4).
+            for ai in loaded_tree.ascendancies.values():
+                if ai.class_name == class_name and int(ai.ascendancy_id) == ascendancy_bits:
+                    ascendancy_name = ai.name
+                    matched_via_full_bits = True
+                    break
+    else:
+        fallback_by_int_id = {
+            1: "Witch",
+            2: "Ranger",
+            3: "Duelist",
+            4: "Shadow",
+            6: "Warrior",
+            7: "Sorceress",
+            8: "Huntress",
+            9: "Mercenary",
+            10: "Monk",
+            11: "Druid",
+        }
+        if class_id not in fallback_by_int_id:
+            raise GuideImportError(
+                f"Unknown class ID ({class_id}) in passive-skill-tree URL.",
+                site="passive_tree",
+                url=url,
+                reason="invalid_tree_url",
+            )
+        class_name = fallback_by_int_id[class_id]
+
+    dedup_nodes = list(dict.fromkeys(node_ids))
+    build_name = f"{ascendancy_name or class_name} Passive Tree ({len(dedup_nodes)} nodes)"
+    spec = GuideBuildSpec(
+        title=build_name,
+        class_name=class_name,
+        ascendancy_name=ascendancy_name,
+        level=90,
+        passive_node_ids=dedup_nodes,
+    )
+    xml_txt = synthesize_pob2_xml(spec)
+    pob_code = encode_pob2_xml_to_code(xml_txt)
+    notes = [
+        f"Decoded passive-skill-tree URL offline (format v{ver}, {class_name}"
+        + (f" / {ascendancy_name}" if ascendancy_name else "")
+        + f", {len(dedup_nodes)} passive node(s))."
+    ]
+    if secondary_ascend_id > 0 and not matched_via_full_bits:
+        notes.append(f"Secondary ascendancy bitfield present (id={secondary_ascend_id}).")
+    if mastery_selections:
+        notes.append(f"Parsed {len(mastery_selections)} mastery/variant selection pair(s).")
+    return GuideImportResult(
+        source_kind="passive_tree_url",
+        resolved_url=url,
+        pob_xml=xml_txt,
+        pob_code=pob_code,
+        build_name=build_name,
+        notes=notes,
+    )
 
 
 def is_supported_guide_url(url: str) -> bool:
@@ -592,10 +802,10 @@ def _resolve_class_and_ascendancy(
     asc_idx = 0
     cls_internal = resolved_cls
     asc_internal = resolved_asc or ""
-    tree_ver: str | None = "0_5"
+    tree_ver: str | None = "1_0"
 
     if tree is not None:
-        tree_ver = tree.tree_version or "0_5"
+        tree_ver = tree.tree_version or "1_0"
         cls_info = tree.classes.get(resolved_cls)
         if cls_info is not None:
             cls_idx = int(cls_info.class_index)
@@ -716,7 +926,7 @@ def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
             fb_cls = next(iter(tree.classes), "Ranger")
         unmodeled_1_0.append(f"class:{cls_name} -> fallback:{fb_cls}")
         if asc_name:
-            unmodeled_1_0.append(f"ascendancy:{asc_name} -> unmodeled in {tree_ver or '0_5'}")
+            unmodeled_1_0.append(f"ascendancy:{asc_name} -> unmodeled in {tree_ver or '1_0'}")
         cls_name = fb_cls
         asc_name = None
         cls_info = tree.classes.get(cls_name)
@@ -819,10 +1029,12 @@ def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
     raw_unique_nodes = list(dict.fromkeys(int(n) for n in spec.passive_node_ids if int(n) > 0))
     raw_ws1_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set1_node_ids if int(n) > 0))
     raw_ws2_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set2_node_ids if int(n) > 0))
+    raw_ws3_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set3_node_ids if int(n) > 0))
     if tree is not None and tree.nodes:
         unique_nodes = [n for n in raw_unique_nodes if n in tree.nodes]
         ws1_nodes = [n for n in raw_ws1_nodes if n in tree.nodes]
         ws2_nodes = [n for n in raw_ws2_nodes if n in tree.nodes]
+        ws3_nodes = [n for n in raw_ws3_nodes if n in tree.nodes]
         dropped_n = len(raw_unique_nodes) - len(unique_nodes)
         if dropped_n > 0:
             unmodeled_1_0.append(f"unknown_passive_nodes:{dropped_n}")
@@ -830,9 +1042,16 @@ def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
         unique_nodes = raw_unique_nodes
         ws1_nodes = raw_ws1_nodes
         ws2_nodes = raw_ws2_nodes
+        ws3_nodes = raw_ws3_nodes
     nodes_attr = ",".join(str(n) for n in unique_nodes)
     ws1_attr = ",".join(str(n) for n in ws1_nodes)
     ws2_attr = ",".join(str(n) for n in ws2_nodes)
+    ws3_attr = ",".join(str(n) for n in ws3_nodes)
+    variant_overrides = {
+        int(nid): int(eid)
+        for nid, eid in (spec.variant_overrides or {}).items()
+        if int(nid) > 0 and int(eid) > 0
+    }
 
     xml_lines: list[str] = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -861,16 +1080,25 @@ def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
     xml_lines.append("  </Skills>")
     xml_lines.append('  <Tree activeSpec="1">')
     ver_attr = f"treeVersion={xml_quoteattr(tree_ver)} " if tree_ver else ""
+    ws3_spec_attr = f' weaponSet3Nodes="{ws3_attr}"' if ws3_nodes else ""
     xml_lines.append(
         f'    <Spec {ver_attr}classId="{cls_id}" ascendClassId="{asc_id}" '
         f"classInternalId={xml_quoteattr(cls_internal)} "
         f"ascendancyInternalId={xml_quoteattr(asc_internal)} "
-        f'nodes="{nodes_attr}" weaponSet1Nodes="{ws1_attr}" weaponSet2Nodes="{ws2_attr}">'
+        f'nodes="{nodes_attr}" weaponSet1Nodes="{ws1_attr}" weaponSet2Nodes="{ws2_attr}"'
+        f"{ws3_spec_attr}>"
     )
     if ws1_nodes:
         xml_lines.append(f'      <WeaponSet1 nodes="{ws1_attr}"/>')
     if ws2_nodes:
         xml_lines.append(f'      <WeaponSet2 nodes="{ws2_attr}"/>')
+    if ws3_nodes:
+        xml_lines.append(f'      <WeaponSet3 nodes="{ws3_attr}"/>')
+    if variant_overrides:
+        xml_lines.append("      <Overrides>")
+        for nid, eid in sorted(variant_overrides.items()):
+            xml_lines.append(f'        <VariantOverride nodeId="{nid}" effectId="{eid}"/>')
+        xml_lines.append("      </Overrides>")
     xml_lines.append("    </Spec>")
     xml_lines.append("  </Tree>")
     dedup_unmodeled = list(dict.fromkeys(unmodeled_1_0))
@@ -1660,6 +1888,8 @@ def _extract_build_spec_from_dict(
     passive_nodes: list[int] = []
     ws1_nodes: list[int] = []
     ws2_nodes: list[int] = []
+    ws3_nodes: list[int] = []
+    variant_overrides: dict[int, int] = {}
     raw_v2_passives = active_variant.get("passives")
     if isinstance(raw_v2_passives, Mapping) and isinstance(raw_v2_passives.get("variants"), list):
         passive_nodes, ws1_nodes, ws2_nodes = _replay_maxroll_passive_history(
@@ -1677,6 +1907,16 @@ def _extract_build_spec_from_dict(
                     ws2_nodes = _extract_int_nodes(
                         src.get("weaponSet2") or src.get("weaponSet2Nodes") or src.get("set2")
                     )
+                    ws3_nodes = _extract_int_nodes(
+                        src.get("weaponSet3") or src.get("weaponSet3Nodes") or src.get("set3")
+                    )
+                    raw_vo = src.get("variantOverrides") or src.get("variant_overrides")
+                    if isinstance(raw_vo, Mapping):
+                        for k, v in raw_vo.items():
+                            try:
+                                variant_overrides[int(k)] = int(v)
+                            except (TypeError, ValueError):
+                                continue
                 if passive_nodes:
                     break
 
@@ -1695,6 +1935,8 @@ def _extract_build_spec_from_dict(
         passive_node_ids=passive_nodes,
         weapon_set1_node_ids=ws1_nodes,
         weapon_set2_node_ids=ws2_nodes,
+        weapon_set3_node_ids=ws3_nodes,
+        variant_overrides=variant_overrides,
     )
 
 
@@ -2226,6 +2468,9 @@ def import_guide_url(
         )
 
     kind, slug_or_id, variant_hint = matched
+
+    if kind == "passive_tree_url":
+        return decode_passive_tree_url(url)
 
     if kind == "mobalytics_guide":
         try:

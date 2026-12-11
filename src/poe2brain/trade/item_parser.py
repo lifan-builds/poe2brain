@@ -533,9 +533,6 @@ def _detect_stale_base_warnings(
             f"'Expert '/'Advanced ' base prefixes after Patch 0.1.{suffix}"
         ]
 
-    if bundle.find_item(clean, namespace="ITEM") or bundle.find_item(clean):
-        return []
-
     exists_live, exists_retired = _lookup_base_item_status(low)
     if exists_live:
         return []
@@ -547,6 +544,8 @@ def _detect_stale_base_warnings(
         return [
             f"Retired/non-live base type {clean!r}: not an active PoE2 {POE2_PATCH} drop base."
         ]
+    if bundle.find_item(clean, namespace="ITEM") or bundle.find_item(clean):
+        return []
     if rarity in (ItemRarity.NORMAL, ItemRarity.MAGIC, ItemRarity.RARE) and (
         category in _EQUIPMENT_CATEGORIES
     ):

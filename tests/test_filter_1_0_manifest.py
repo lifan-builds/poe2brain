@@ -132,14 +132,21 @@ def test_sqlite_gamedata_and_metadata_id_integration(ks: KnowledgeService) -> No
     finally:
         conn.close()
 
-    assert int(meta["filter_1_0_shields_reclassified_count"]) == 47
-    assert int(meta["filter_1_0_bases_promoted_live_count"]) >= 60
-    assert int(meta["filter_1_0_bases_marked_removed_count"]) >= 85
-    assert int(meta["filter_1_0_bases_supplemented_count"]) >= 90
-    assert int(meta["filter_1_0_augments_supplemented_count"]) == 12
-    assert int(meta["filter_1_0_levers_supplemented_count"]) == 12
-    assert int(meta["filter_1_0_gems_metadata_linked_count"]) >= 60
-    assert int(meta["filter_1_0_gems_supplemented_count"]) >= 75
+    if meta.get("source_pipeline") == "direct-datc64":
+        assert meta["client_version"] == "1.0.0.2"
+        assert int(meta["base_items_count"]) >= 5000
+        assert int(meta["augments_count"]) >= 315
+        assert int(meta["crafting_levers_count"]) >= 315
+        assert int(meta["gems_count"]) >= 1300
+    else:
+        assert int(meta["filter_1_0_shields_reclassified_count"]) == 47
+        assert int(meta["filter_1_0_bases_promoted_live_count"]) >= 60
+        assert int(meta["filter_1_0_bases_marked_removed_count"]) >= 85
+        assert int(meta["filter_1_0_bases_supplemented_count"]) >= 90
+        assert int(meta["filter_1_0_augments_supplemented_count"]) == 12
+        assert int(meta["filter_1_0_levers_supplemented_count"]) == 12
+        assert int(meta["filter_1_0_gems_metadata_linked_count"]) >= 60
+        assert int(meta["filter_1_0_gems_supplemented_count"]) >= 75
 
     # Shield 3-way split in base_items
     assert ks.inspect_base_item("Splintered Tower Shield").item_class == "Tower Shield"
@@ -157,7 +164,7 @@ def test_sqlite_gamedata_and_metadata_id_integration(ks: KnowledgeService) -> No
         ("Jaw Trap", "Trap"),
         ("Scarlet Pendant", "Amulet"),
         ("Loaded Belt", "Belt"),
-        ("Sevira's First Signet", "PinnacleKeyStackable"),
+        ("Sevira's First Signet", "Pinnacle Key"),
         ("Prospero's Coin", "Coin"),
     ):
         b = ks.inspect_base_item(nm)
@@ -172,7 +179,7 @@ def test_sqlite_gamedata_and_metadata_id_integration(ks: KnowledgeService) -> No
         assert catalog.resolve_lever("Sovereign Iron").category == "forgemark"
         assert catalog.resolve_lever("Bloodvial of Sevira").category == "bloodmark"
         assert catalog.resolve_lever("Mark of Silas").category == "currency"
-        assert catalog.resolve_lever("Raw Bloodstone").category == "currency"
+        assert catalog.resolve_lever("Raw Bloodstone").category == "forgemark"
     finally:
         catalog.close()
 

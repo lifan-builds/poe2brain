@@ -279,8 +279,6 @@ def load_locale_catalog(db_path: Path | None = None) -> LocaleCatalog:
     # Build unambiguous zh-CN <-> zh-TW PoE2 glossary pairs and script char fallback tables.
     cn_to_tw_cands: dict[str, set[str]] = {}
     tw_to_cn_cands: dict[str, set[str]] = {}
-    s2t_chars: dict[str, set[str]] = {}
-    t2s_chars: dict[str, set[str]] = {}
 
     for cat in ordered_cats:
         cn_map = en_to_locale.get("zh-CN", {}).get(cat, {})
@@ -303,16 +301,31 @@ def load_locale_catalog(db_path: Path | None = None) -> LocaleCatalog:
             cn_to_tw_cands.setdefault(cn_u, set()).add(tw_u)
 
     # Character-level Simplified <-> Traditional fallback derived from SQLite zh-TW/zh-TW-s.
+    # Guard against misaligned regional translations of the same length (e.g. zh-TW "獲得藥劑充能"
+    # vs zh-CN "药剂充能获取"): skip zero-overlap pairs and require >=85% dominance over unchanged.
+    unchanged_counts: dict[str, int] = {}
+    s2t_counts: dict[str, dict[str, int]] = {}
+    t2s_counts: dict[str, dict[str, int]] = {}
     for (cat, en_nm, loc), tw_list in entity_variants.items():
         if loc != "zh-TW":
             continue
         tws_list = entity_variants.get((cat, en_nm, "zh-TW-s"), [])
         for tw_str, s_str in zip(tw_list, tws_list, strict=False):
-            if len(tw_str) == len(s_str):
-                for c_s, c_t in zip(s_str, tw_str, strict=False):
-                    if c_s != c_t:
-                        s2t_chars.setdefault(c_s, set()).add(c_t)
-                        t2s_chars.setdefault(c_t, set()).add(c_s)
+            if len(tw_str) != len(s_str) or not tw_str:
+                continue
+            matches = sum(1 for c_s, c_t in zip(s_str, tw_str, strict=False) if c_s == c_t)
+            if matches == 0 and len(tw_str) >= 3:
+                continue
+            for c_s, c_t in zip(s_str, tw_str, strict=False):
+                if c_s == c_t:
+                    unchanged_counts[c_s] = unchanged_counts.get(c_s, 0) + 1
+                else:
+                    s2t_counts.setdefault(c_s, {})[c_t] = (
+                        s2t_counts.setdefault(c_s, {}).get(c_t, 0) + 1
+                    )
+                    t2s_counts.setdefault(c_t, {})[c_s] = (
+                        t2s_counts.setdefault(c_t, {}).get(c_s, 0) + 1
+                    )
 
     zh_cn_to_zh_tw = {
         src: next(iter(dsts)) for src, dsts in cn_to_tw_cands.items() if len(dsts) == 1
@@ -320,12 +333,20 @@ def load_locale_catalog(db_path: Path | None = None) -> LocaleCatalog:
     zh_tw_to_zh_cn = {
         src: next(iter(dsts)) for src, dsts in tw_to_cn_cands.items() if len(dsts) == 1
     }
-    s2t_char_table = str.maketrans(
-        {c_s: next(iter(c_ts)) for c_s, c_ts in s2t_chars.items() if len(c_ts) == 1}
-    )
-    t2s_char_table = str.maketrans(
-        {c_t: next(iter(c_ss)) for c_t, c_ss in t2s_chars.items() if len(c_ss) == 1}
-    )
+    s2t_map: dict[str, str] = {}
+    for c_s, dst_counts in s2t_counts.items():
+        best_t, best_n = max(dst_counts.items(), key=lambda kv: kv[1])
+        total_n = sum(dst_counts.values()) + unchanged_counts.get(c_s, 0)
+        if best_n >= 2 and best_n / total_n >= 0.85:
+            s2t_map[c_s] = best_t
+    t2s_map: dict[str, str] = {}
+    for c_t, src_counts in t2s_counts.items():
+        best_s, best_n = max(src_counts.items(), key=lambda kv: kv[1])
+        total_n = sum(src_counts.values()) + unchanged_counts.get(c_t, 0)
+        if best_n >= 2 and best_n / total_n >= 0.85:
+            t2s_map[c_t] = best_s
+    s2t_char_table = str.maketrans(s2t_map)
+    t2s_char_table = str.maketrans(t2s_map)
 
     return LocaleCatalog(
         build_names=build_names,

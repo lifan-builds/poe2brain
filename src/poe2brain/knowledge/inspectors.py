@@ -736,7 +736,7 @@ def inspect_gem(
                 insp = merge_gem_rows(
                     db,
                     old_rows,
-                    resolved_from=f"{delta_hit.renamed_from} (0.5.5 name)",
+                    resolved_from=f"{delta_hit.renamed_from} (pre-1.0 name)",
                     levels=levels,
                     quality=quality,
                 )
@@ -791,7 +791,7 @@ def inspect_gem(
             resolved_from=orig_raw if orig_raw.lower() != delta_hit.name.lower() else None,
             warning=(
                 f"{badge}: '{delta_hit.name}' resolved from official PoE2 1.0.0 patch notes "
-                f"({delta_hit.source_url}; 0.5.5 gamedata status: {delta_hit.pob2_0_5_status})."
+                f"({delta_hit.source_url}; upstream PoB2 data status: {delta_hit.pob2_0_5_status})."
             ),
             patch_1_0_delta=delta_hit,
         )
@@ -1161,7 +1161,8 @@ def inspect_base_item(db: GamedataDB, name_or_slug: str, ilvl: int = 82) -> Base
             ilvl=ilvl,
             warning=(
                 f"PATCH 1.0.0 BASE RULE: {base_delta.summary} "
-                f"({base_delta.source_url}; 0.5.5 gamedata status: {base_delta.pob2_0_5_status})."
+                f"({base_delta.source_url}; "
+                f"upstream PoB2 data status: {base_delta.pob2_0_5_status})."
             ),
             patch_1_0_delta=base_delta,
         )

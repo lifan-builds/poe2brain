@@ -33,13 +33,13 @@ def test_gamedata_db_readonly_and_health(service: KnowledgeService) -> None:
     assert health.is_healthy is True
     assert health.patch == POE2_PATCH
     assert health.patch != "unknown"
-    assert health.client_version == "4.5.4.3"
+    assert health.client_version == "1.0.0.2"
     for table in GAMEDATA_TABLES:
         assert health.table_counts[table] > 0
 
     assert health.table_counts["mechanics_facts"] >= 49
     assert health.table_counts["keywords"] >= 700
-    assert health.table_counts["gems"] >= 1700
+    assert health.table_counts["gems"] >= 1300
     assert health.table_counts["uniques"] >= 400
     assert health.table_counts["base_items"] >= 4000
     assert health.table_counts["augments"] >= 300
@@ -234,7 +234,7 @@ def test_inspect_gem_kinds_tiers_and_lineage(service: KnowledgeService) -> None:
         assert all(str(r["gem_kind"]) != "lineage_support" for r in rows)
 
     # Live Kalguuran white supports & Lineage supports remain live and properly classified.
-    concussive = service.inspect_gem("Concussive Runes")
+    concussive = service.inspect_gem("Concussive Spells")
     assert concussive.gem_kind == "support"
     bhatair = service.inspect_gem("Bhatair's Vengeance")
     assert bhatair.gem_kind == "lineage_support"
@@ -248,11 +248,12 @@ def test_inspect_base_item_live_poe1_trap_and_expert_prefix(service: KnowledgeSe
     assert wand_82.found is True
     assert wand_82.is_live_poe2 is True
     assert wand_82.poe2db_slug == "Wands"
-    assert any("+5 to Level" in m.stat_text for m in wand_82.top_suffixes)
+    # PoE2 1.0 moved Wand +Level of Spell Skills from Suffix to Prefix (capped at +4, req ilvl 75)
+    assert any("+4 to Level" in m.stat_text for m in wand_82.top_prefixes)
     assert all(m.display_tier == 1 and m.required_level <= 82 for m in wand_82.top_prefixes)
 
-    wand_75 = service.inspect_base_item("Dueling Wand", ilvl=75)
-    assert not any("+5 to Level" in m.stat_text for m in wand_75.top_suffixes)
+    wand_60 = service.inspect_base_item("Dueling Wand", ilvl=60)
+    assert not any("+4 to Level" in m.stat_text for m in wand_60.top_prefixes)
 
     regalia = service.inspect_base_item("Vaal Regalia")
     assert regalia.found is False
@@ -335,7 +336,7 @@ def test_inspect_unique_and_augment_and_runeforge(service: KnowledgeService) -> 
     splinters = service.inspect_augment("Ancient Rune of Splinters", limit=3)
     assert splinters and splinters[0].name == "Ancient Rune of Splinters"
     assert splinters[0].is_ancient_augment is False
-    assert splinters[0].limit_id is None
+    assert splinters[0].limit_id != "AncientAugment"
 
     glory = service.explain_mechanic("荣耀")
     assert any(f.slug == "glory_mechanic_and_pob2_limits" for f in glory.facts)

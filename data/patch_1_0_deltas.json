@@ -223,9 +223,9 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Harmony Within adds 50% increased Cost Efficiency of Totem Skills; Forced Outcome Inevitable Crits penalized to 50% less Crit Damage Bonus per missed crit (was 30%); First Sting Poison chance 50% (was 30%) but 30% inc magnitude (was 80%).",
+      "summary": "Unnamed Heartwood (node 52374; patch-notes draft said Harmony Within) adds 50% increased Cost Efficiency of Totem Skills; Forced Outcome Inevitable Crits penalized to 50% less Crit Damage Bonus per missed crit (was 30%); First Sting Poison chance 50% (was 30%) but 30% inc magnitude (was 80%) against unpoisoned enemies.",
       "details": [
-        "The Harmony Within Ascendancy Passive Skill now also grants 50% increased Cost Efficiency of Skills used by Totems.",
+        "The Unnamed Heartwood Ascendancy Passive Skill (node 52374; noted as Harmony Within in the patch-notes draft) now grants 50% increased Cost Efficiency of Skills used by Totems.",
         "The Inevitable Critical Hits granted by the Forced Outcome Notable now have 50% less Critical Damage Bonus per missed Critical Hit (previously 30%).",
         "The First Sting Notable Passive Skill revealed by The Unseen Path now grants 50% chance to Poison against non-Poisoned enemies (previously 30%), and now grants 30% increased Magnitude of Poison you inflict on targets that are not poisoned (previously 80%)."
       ],
@@ -368,7 +368,7 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Shadow (Dex/Int) Ascendancy in 1.0.0: Lethal Venom (30% faster Poison, 20% expiry -> fixed 20s Necrotic Poison), Prospero's Blade (2 boss-dropped Coins), First Blood (Bloodstalker), Veil of Night/Elusive Shade (Deflect all hits in Stealth), Dark Fortune, Marked for Death.",
+      "summary": "New Shadow (Dex/Int) Ascendancy in 1.0.0: Lethal Venom (30% faster Poison, max 1 non-Necrotic Poison, 50% chance on expiry -> unscalable 16s Necrotic Poison), Prospero's Blade (2 boss-dropped Coins), First Blood (Bloodstalker: recover 15% Life when Prey is slain), Into the Shadows (mutually exclusive Veil of Night OR Elusive Shade), Dark Fortune, Marked for Death.",
       "details": [
         "New Shadow Ascendancy: The Assassin (introduced alongside 20+ Daggers, 20+ Traps, and 29 Shadow skills)."
       ],
@@ -424,7 +424,7 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Duelist (Str/Dex) Ascendancy in 1.0.0: Manifold Master (+1 Weapon Set = 3rd set, 1 free Weapon Mastery/set from 7 options, -20% weapon attr req, +6 weapon-set pts), Lessons in War (throw melee weapon as Fire/Cold/Lightning hazard + 30% thrown Ele dmg for all Attacks), Formative Years (gates BOTH Traditions of Combat & Defensive Styles -> Manifold+Formative+Traditions+Defensive = 8/8 pts, 0 left for Lessons in War), Traditions of Combat (Vaal -30% weapon attr req halving Giant's Blood 3.0x->1.5x; Maraketh; Karui +15% Life Cost as Phys + Mana Flask Guard), and Defensive Styles (0.5%/Rage hit stagger bypasses -30% Rage effect but needs 100 Rage for 50%, base 30 = 15% / Leech Overflow / periodic Deflect+Frenzy).",
+      "summary": "New Duelist (Str/Dex) Ascendancy in 1.0.0: Manifold Master (+1 Weapon Set = 3rd set, 1 free Weapon Mastery/set from 7 options, -20% weapon attr req, 6 passives become weapon-set pts), Lessons in War (throw melee weapon as Fire/Cold/Lightning hazard + 30% thrown Ele dmg for all Attacks), Formative Years (gates BOTH Traditions of Combat & Defensive Styles -> Manifold+Lessons+Formative+EITHER Traditions OR Defensive = 8/8 pts; taking BOTH Traditions+Defensive leaves 0 for Lessons), Traditions of Combat (Vaal -30% weapon attr req halving Giant's Blood 3.0x->1.5x; Maraketh; Karui +15% Life Cost as Phys + Mana Flask Guard), and Defensive Styles (0.5%/Rage hit stagger bypasses -30% Rage effect but needs 100 Rage for 50%, base 30 = 15% / Leech Overflow / periodic Deflect+Frenzy).",
       "details": [
         "New Duelist Ascendancy: The Master at Arms (revealed 10 Dec 2026).",
         "Manifold Master: Gain an additional Weapon Set (3rd set), select 1 free Weapon Mastery per Weapon Set (from 7 free masteries: Pinpoint [20% more Ignite dur, 20% CDR, 20% less MS penalty], Ruin [Strike Splash, 1 Glory on kill, Warcries empower +1 Attack], Conviction [20% Blood Loss leech on kill, Lucky Physical Hit Dmg, Final Strikes twice], Malice [Empowered Attacks Impale, Ambushing Hits 30% Corrupted Blood, +5 Max Darkness], Consideration [+15% Block, 10% inc Spirit, Fissures branch +1], Bombardment [20% extra Repeat, 50% extra Chain, +1 Max Poison], Determination [Intimidate on kill, +1s Parried, Vampiric Strike/6s]), 20% reduced Weapon Attribute Requirements, and 6 Passive Skill Points become Weapon Set Skill Points.",
@@ -1927,11 +1927,11 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Keystone (east of Ranger/Huntress): Equip a Wand while wielding a Bow, with 50% reduced bonuses gained from Equipped Wand.",
+      "summary": "New Keystone (east of Ranger/Huntress): Equip a Wand while wielding a Bow, with 50% less bonuses gained from Equipped Wand.",
       "details": [
         "Location: east of the Ranger/Huntress starting location.",
         "You can equip a Wand while wielding a Bow.",
-        "50% reduced bonuses gained from Equipped Wand."
+        "50% less bonuses gained from Equipped Wand."
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Passive Skill Tree Changes"

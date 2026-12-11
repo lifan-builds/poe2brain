@@ -43,11 +43,17 @@ def test_gem_inspection_exposes_description_and_gemling_alt_quality() -> None:
     fb = ks.inspect_gem("烈焰爆破")
     assert fb.name == "Flameblast"
     assert fb.description and "Channel" in fb.description
-    assert any("damaging_ailment_effect_per_stage" in s for s in fb.alt_quality_stats)
+    assert any(
+        "damaging_ailment_effect_per_stage" in s or "Damaging Ailments per Stage" in s
+        for s in fb.alt_quality_stats
+    )
 
     fw = ks.inspect_gem("冰墙")
     assert fw.name == "Frost Wall"
-    assert any("ice_crystal_maximum_life" in s for s in fw.alt_quality_stats)
+    assert any(
+        "ice_crystal_maximum_life" in s or "Ice Crystal Life" in s
+        for s in fw.alt_quality_stats
+    )
 
     verglas = ks.inspect_gem("冰凇")
     assert verglas.name == "Verglas"

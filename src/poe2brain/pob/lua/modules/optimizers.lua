@@ -254,11 +254,17 @@ return function(ctx)
 					end
 				end
 				local radiusAffectedIds = {}
+				local baseRadiusShrunk = false
 				if type(radList) == "table" then
 					for _, rad in pairs(radList) do
-						if type(rad.nodes) == "table" then
-							for rId, _ in pairs(rad.nodes) do
-								radiusAffectedIds[rId] = true
+						if type(rad) == "table" then
+							if rad._p10RadiusShrunk then
+								baseRadiusShrunk = true
+							end
+							if type(rad.nodes) == "table" then
+								for rId, _ in pairs(rad.nodes) do
+									radiusAffectedIds[rId] = true
+								end
 							end
 						end
 					end
@@ -274,6 +280,7 @@ return function(ctx)
 					baseLen = baseLen,
 					baseAllocIds = baseAllocIds,
 					baseInc = baseInc,
+					baseRadiusShrunk = baseRadiusShrunk,
 					radiusAffectedIds = radiusAffectedIds,
 					scratch = new("ModList"):ModList(),
 				}
@@ -283,6 +290,13 @@ return function(ctx)
 			local entry = cache[key]
 			if entry == nil then
 				return origBuildNodes(env, nodeList, finishJewels, includeKeystoneMods)
+			end
+			if entry.baseRadiusShrunk and type(radList) == "table" then
+				for i = 1, #radList do
+					if type(radList[i]) == "table" and not radList[i]._p10RadiusShrunk then
+						return origBuildNodes(env, nodeList, finishJewels, includeKeystoneMods)
+					end
+				end
 			end
 			local addedList = {}
 			for nd, _ in pairs(activeAddNodes) do
@@ -1834,6 +1848,7 @@ return function(ctx)
 							groupCount = 1,
 							set1 = true,
 							set2 = true,
+							set3 = true,
 							mainActiveSkill = 1,
 							mainActiveSkillCalcs = 1,
 							gemList = {
@@ -2122,6 +2137,59 @@ return function(ctx)
 		}
 	end
 
+	-- Pure defence/resource/attribute stats finalized in CalcPerform before calcs.triggers/calcs.offence
+	-- (CalcPerform.lua:3525-3581). Skipping triggers+offence for these stats avoids 6x nested trigger
+	-- initEnv/perform passes per candidate while keeping defence output bit-for-bit identical.
+	local DEFENCE_ONLY_RANK_STATS = {
+		TotalEHP = true,
+		Life = true,
+		LifeUnreserved = true,
+		LifeRegenRecovery = true,
+		EnergyShield = true,
+		EnergyShieldRecharge = true,
+		EnergyShieldRegenRecovery = true,
+		Mana = true,
+		ManaUnreserved = true,
+		ManaRegenRecovery = true,
+		Ward = true,
+		Armour = true,
+		PhysicalDamageReduction = true,
+		Evasion = true,
+		EvadeChance = true,
+		MeleeEvadeChance = true,
+		ProjectileEvadeChance = true,
+		SpellEvadeChance = true,
+		DeflectionRating = true,
+		DeflectChance = true,
+		DeflectEffect = true,
+		BlockChance = true,
+		EffectiveBlockChance = true,
+		SpellBlockChance = true,
+		EffectiveSpellBlockChance = true,
+		ProjectileBlockChance = true,
+		EffectiveProjectileBlockChance = true,
+		PhysicalMaximumHitTaken = true,
+		FireMaximumHitTaken = true,
+		ColdMaximumHitTaken = true,
+		LightningMaximumHitTaken = true,
+		ChaosMaximumHitTaken = true,
+		SecondMinimalMaximumHitTaken = true,
+		FireResist = true,
+		ColdResist = true,
+		LightningResist = true,
+		ChaosResist = true,
+		StunThreshold = true,
+		AilmentThreshold = true,
+		Spirit = true,
+		SpiritUnreserved = true,
+		Str = true,
+		Dex = true,
+		Int = true,
+		TotalAttr = true,
+		MovementSpeedMod = true,
+		EffectiveMovementSpeedMod = true,
+	}
+
 	methods.rank_passive_notables = function(params)
 		local slotName = ctx.normalizeSlotName(params, "slot")
 		ctx.ensureSlot(slotName, false)
@@ -2134,169 +2202,208 @@ return function(ctx)
 		local includeKeystones = (params and params.includeKeystones) == true
 		local sortBy = (params and params.sortBy) or "perPoint" -- "perPoint" | "total" | "anoint"
 
-		local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
-		local baseStats = ctx.extractStatsTable(baseOut)
-		if (statName == "FullDPS" or statName == "EffectiveDPS") and safeNum(baseStats.FullDPS, 0) <= 0 and safeNum(baseStats.EffectiveDPS, 0) > 0 then
-			statName = "EffectiveDPS"
+		local isDefenceOnly = (DEFENCE_ONLY_RANK_STATS[statName] == true)
+		local calcs = build.calcsTab.calcs
+		local nodeHook = installIncrementalNodeModCache(calcs)
+		local origTriggers = calcs.triggers
+		local origOffence = calcs.offence
+		if isDefenceOnly then
+			calcs.triggers = function() end
+			calcs.offence = function() end
 		end
-		local baseVal = safeNum(baseStats[statName], baseStats.EffectiveDPS)
-		local useFullDPS = (statName == "FullDPS") and (safeNum(baseStats.FullDPS, 0) > 0)
 
-		local t0 = os.clock()
-		local singleCache = {}
-		local candidates = {}
-		local fastAnointPrepass = (sortBy == "anoint" and useFullDPS)
-		local prepassStat = fastAnointPrepass and "CombinedDPS" or statName
-		local basePrepassVal = safeNum(baseStats[prepassStat], baseVal)
-		local isOffenceOnly = (
-			statName == "FullDPS"
-			or statName == "EffectiveDPS"
-			or statName == "CombinedDPS"
-			or statName == "TotalDPS"
-		)
-		local fastNodeFastSkillsOpts = {
-			requirementsItems = true,
-			requirementsGems = true,
-			skills = true,
-			skipEHP = isOffenceOnly,
-		}
-		local fastNodeRebuildSkillsOpts = {
-			requirementsItems = true,
-			requirementsGems = true,
-			skipEHP = isOffenceOnly,
-		}
-		local fastFullDpsOnlyOpts = {
-			requirementsItems = true,
-			requirementsGems = true,
-			skills = true,
-			skipEHP = true,
-			fullDPSOnly = true,
-		}
-		local grantedPassives = (build.calcsTab and build.calcsTab.mainEnv and build.calcsTab.mainEnv.grantedPassives) or {}
-		local loopCounter = 0
+		local function restoreHooks()
+			if isDefenceOnly then
+				calcs.triggers = origTriggers
+				calcs.offence = origOffence
+				if GlobalCache and GlobalCache.cachedData and GlobalCache.cachedData.CALCULATOR then
+					wipeTable(GlobalCache.cachedData.CALCULATOR)
+				end
+			end
+			nodeHook.restore()
+		end
 
-		for nodeId, node in pairs(build.spec.nodes or {}) do
-			loopCounter = loopCounter + 1
-			if loopCounter % 32 == 0 then checkParentAlive() end
-			local isTargetType = (node.type == "Notable") or (includeKeystones and node.type == "Keystone")
-			local canAnoint = (sortBy ~= "anoint") or (type(node.recipe) == "table" and #node.recipe > 0 and not grantedPassives[nodeId])
-			if isTargetType and canAnoint and not node.ascendancyName and not node.alloc and node.modKey and node.modKey ~= "" then
-				local dist = tonumber(node.pathDist) or 1000
-				if sortBy == "anoint" or dist <= maxPathDist then
-					if not singleCache[node.modKey] then
-						checkParentAlive()
-						local nOpts = node.grantedSkills and fastNodeRebuildSkillsOpts or fastNodeFastSkillsOpts
-						singleCache[node.modKey] = ctx.extractStatsTable(calcFunc({ addNodes = { [node] = true } }, not fastAnointPrepass and useFullDPS, nOpts))
-					end
-					local singleStats = singleCache[node.modKey]
-					local singleVal = safeNum(singleStats[prepassStat], singleStats.EffectiveDPS)
-					local singleDelta = singleVal - basePrepassVal
+		local okRun, runResult = pcall(function()
+			local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
+			local baseStats = ctx.extractStatsTable(baseOut)
+			if (statName == "FullDPS" or statName == "EffectiveDPS") and safeNum(baseStats.FullDPS, 0) <= 0 and safeNum(baseStats.EffectiveDPS, 0) > 0 then
+				statName = "EffectiveDPS"
+			end
+			local baseVal = safeNum(baseStats[statName], baseStats.EffectiveDPS)
+			local useFullDPS = (not isDefenceOnly) and (statName == "FullDPS") and (safeNum(baseStats.FullDPS, 0) > 0)
 
-					local fullPathDelta = singleDelta
-					local pathIds = {}
-					if singleDelta > 0.001 and sortBy ~= "anoint" and dist <= maxPathDist and node.path and #node.path > 0 then
-						local pathSet = {}
-						local pathHasGrantedSkill = false
-						for _, pNode in ipairs(node.path) do
-							if not pNode.alloc then
-								pathSet[pNode] = true
-								pathIds[#pathIds + 1] = pNode.id
-								if pNode.grantedSkills then pathHasGrantedSkill = true end
+			local t0 = os.clock()
+			local singleCache = {}
+			local candidates = {}
+			local fastAnointPrepass = (sortBy == "anoint" and useFullDPS)
+			local prepassStat = fastAnointPrepass and "CombinedDPS" or statName
+			local basePrepassVal = safeNum(baseStats[prepassStat], baseVal)
+			local isOffenceOnly = (
+				statName == "FullDPS"
+				or statName == "EffectiveDPS"
+				or statName == "CombinedDPS"
+				or statName == "TotalDPS"
+			)
+			local fastNodeFastSkillsOpts = {
+				requirementsItems = true,
+				requirementsGems = true,
+				skills = true,
+				skipEHP = isOffenceOnly,
+			}
+			local fastNodeRebuildSkillsOpts = {
+				requirementsItems = true,
+				requirementsGems = true,
+				skipEHP = isOffenceOnly,
+			}
+			local fastFullDpsOnlyOpts = {
+				requirementsItems = true,
+				requirementsGems = true,
+				skills = true,
+				skipEHP = true,
+				fullDPSOnly = true,
+			}
+			local grantedPassives = (build.calcsTab and build.calcsTab.mainEnv and build.calcsTab.mainEnv.grantedPassives) or {}
+			local loopCounter = 0
+
+			for nodeId, node in pairs(build.spec.nodes or {}) do
+				loopCounter = loopCounter + 1
+				if loopCounter % 32 == 0 then checkParentAlive() end
+				local isTargetType = (node.type == "Notable") or (includeKeystones and node.type == "Keystone")
+				local canAnoint = (sortBy ~= "anoint") or (type(node.recipe) == "table" and #node.recipe > 0 and not grantedPassives[nodeId])
+				if isTargetType and canAnoint and not node.ascendancyName and not node.alloc and node.modKey and node.modKey ~= "" then
+					local dist = tonumber(node.pathDist) or 1000
+					if sortBy == "anoint" or dist <= maxPathDist then
+						if not singleCache[node.modKey] then
+							checkParentAlive()
+							local nOpts = node.grantedSkills and fastNodeRebuildSkillsOpts or fastNodeFastSkillsOpts
+							local addSet = { [node] = true }
+							nodeHook.setActiveAddNodes(addSet)
+							local singleOut = calcFunc({ addNodes = addSet }, not fastAnointPrepass and useFullDPS, nOpts)
+							nodeHook.setActiveAddNodes(nil)
+							singleCache[node.modKey] = ctx.extractStatsTable(singleOut)
+						end
+						local singleStats = singleCache[node.modKey]
+						local singleVal = safeNum(singleStats[prepassStat], singleStats.EffectiveDPS)
+						local singleDelta = singleVal - basePrepassVal
+
+						local fullPathDelta = singleDelta
+						local pathIds = {}
+						if singleDelta > 0.001 and sortBy ~= "anoint" and dist <= maxPathDist and node.path and #node.path > 0 then
+							local pathSet = {}
+							local pathHasGrantedSkill = false
+							for _, pNode in ipairs(node.path) do
+								if not pNode.alloc then
+									pathSet[pNode] = true
+									pathIds[#pathIds + 1] = pNode.id
+									if pNode.grantedSkills then pathHasGrantedSkill = true end
+								end
+							end
+							if dist > 1 and next(pathSet) ~= nil then
+								checkParentAlive()
+								local pOpts = pathHasGrantedSkill and fastNodeRebuildSkillsOpts or fastNodeFastSkillsOpts
+								nodeHook.setActiveAddNodes(pathSet)
+								local pathOut = calcFunc({ addNodes = pathSet }, useFullDPS, pOpts)
+								nodeHook.setActiveAddNodes(nil)
+								local pathStats = ctx.extractStatsTable(pathOut)
+								fullPathDelta = safeNum(pathStats[statName], pathStats.EffectiveDPS) - baseVal
 							end
 						end
-						if dist > 1 and next(pathSet) ~= nil then
-							checkParentAlive()
-							local pOpts = pathHasGrantedSkill and fastNodeRebuildSkillsOpts or fastNodeFastSkillsOpts
-							local pathStats = ctx.extractStatsTable(calcFunc({ addNodes = pathSet }, useFullDPS, pOpts))
-							fullPathDelta = safeNum(pathStats[statName], pathStats.EffectiveDPS) - baseVal
+
+						local effectiveDist = (dist > 0 and dist < 1000) and dist or 1
+						local perPointDelta = (dist < 1000) and (fullPathDelta / effectiveDist) or 0
+
+						if singleDelta > 0.001 or fullPathDelta > 0.001 then
+							candidates[#candidates + 1] = {
+								_nodeRef = node,
+								nodeId = nodeId,
+								stringId = node.stringId or dkjson.null,
+								name = node.dn or "",
+								type = node.type or "Notable",
+								stats = node.sd or {},
+								recipe = node.recipe or {},
+								pathDist = dist < 1000 and dist or dkjson.null,
+								pathNodeIds = pathIds,
+								singleNodeDelta = singleDelta,
+								singleNodePct = basePrepassVal > 0 and (singleDelta / basePrepassVal * 100.0) or 0.0,
+								fullPathDelta = fullPathDelta,
+								fullPathPct = baseVal > 0 and (fullPathDelta / baseVal * 100.0) or 0.0,
+								perPointDelta = perPointDelta,
+								perPointPct = baseVal > 0 and (perPointDelta / baseVal * 100.0) or 0.0,
+							}
 						end
 					end
+				end
+			end
 
-					local effectiveDist = (dist > 0 and dist < 1000) and dist or 1
-					local perPointDelta = (dist < 1000) and (fullPathDelta / effectiveDist) or 0
-
-					if singleDelta > 0.001 or fullPathDelta > 0.001 then
-						candidates[#candidates + 1] = {
-							_nodeRef = node,
-							nodeId = nodeId,
-							stringId = node.stringId or dkjson.null,
-							name = node.dn or "",
-							type = node.type or "Notable",
-							stats = node.sd or {},
-							recipe = node.recipe or {},
-							pathDist = dist < 1000 and dist or dkjson.null,
-							pathNodeIds = pathIds,
-							singleNodeDelta = singleDelta,
-							singleNodePct = basePrepassVal > 0 and (singleDelta / basePrepassVal * 100.0) or 0.0,
-							fullPathDelta = fullPathDelta,
-							fullPathPct = baseVal > 0 and (fullPathDelta / baseVal * 100.0) or 0.0,
-							perPointDelta = perPointDelta,
-							perPointPct = baseVal > 0 and (perPointDelta / baseVal * 100.0) or 0.0,
-						}
+			-- Refine top anoint candidates with exact FullDPS multi-skill pass
+			if fastAnointPrepass and #candidates > 0 then
+				table.sort(candidates, function(a, b) return a.singleNodeDelta > b.singleNodeDelta end)
+				local refineLimit = math.min(#candidates, math.max(topN * 2, 16))
+				local refined = {}
+				local exactCache = {}
+				for i = 1, refineLimit do
+					checkParentAlive()
+					local c = candidates[i]
+					local nd = c._nodeRef
+					if not exactCache[nd.modKey] then
+						local rOpts = nd.grantedSkills and fastNodeRebuildSkillsOpts or fastFullDpsOnlyOpts
+						local addSet = { [nd] = true }
+						nodeHook.setActiveAddNodes(addSet)
+						local exOut = calcFunc({ addNodes = addSet }, true, rOpts)
+						nodeHook.setActiveAddNodes(nil)
+						exactCache[nd.modKey] = ctx.extractStatsTable(exOut)
+					end
+					local exVal = safeNum(exactCache[nd.modKey][statName], exactCache[nd.modKey].EffectiveDPS)
+					local exDelta = exVal - baseVal
+					c.singleNodeDelta = exDelta
+					c.singleNodePct = baseVal > 0 and (exDelta / baseVal * 100.0) or 0.0
+					c.fullPathDelta = exDelta
+					c.fullPathPct = c.singleNodePct
+					c._nodeRef = nil
+					if exDelta > 0.001 then
+						refined[#refined + 1] = c
 					end
 				end
+				candidates = refined
+			else
+				for _, c in ipairs(candidates) do c._nodeRef = nil end
 			end
-		end
+			singleCache, calcFunc, baseOut = nil, nil, nil
+			collectgarbage("collect")
 
-		-- Refine top anoint candidates with exact FullDPS multi-skill pass
-		if fastAnointPrepass and #candidates > 0 then
-			table.sort(candidates, function(a, b) return a.singleNodeDelta > b.singleNodeDelta end)
-			local refineLimit = math.min(#candidates, math.max(topN * 2, 16))
-			local refined = {}
-			local exactCache = {}
-			for i = 1, refineLimit do
-				checkParentAlive()
-				local c = candidates[i]
-				local nd = c._nodeRef
-				if not exactCache[nd.modKey] then
-					local rOpts = nd.grantedSkills and fastNodeRebuildSkillsOpts or fastFullDpsOnlyOpts
-					exactCache[nd.modKey] = ctx.extractStatsTable(calcFunc({ addNodes = { [nd] = true } }, true, rOpts))
+			table.sort(candidates, function(a, b)
+				if sortBy == "anoint" then
+					return a.singleNodeDelta > b.singleNodeDelta
+				elseif sortBy == "total" then
+					return a.fullPathDelta > b.fullPathDelta
 				end
-				local exVal = safeNum(exactCache[nd.modKey][statName], exactCache[nd.modKey].EffectiveDPS)
-				local exDelta = exVal - baseVal
-				c.singleNodeDelta = exDelta
-				c.singleNodePct = baseVal > 0 and (exDelta / baseVal * 100.0) or 0.0
-				c.fullPathDelta = exDelta
-				c.fullPathPct = c.singleNodePct
-				c._nodeRef = nil
-				if exDelta > 0.001 then
-					refined[#refined + 1] = c
+				if math.abs(a.perPointDelta - b.perPointDelta) > 1e-6 then
+					return a.perPointDelta > b.perPointDelta
 				end
-			end
-			candidates = refined
-		else
-			for _, c in ipairs(candidates) do c._nodeRef = nil end
-		end
-		singleCache, calcFunc, baseOut = nil, nil, nil
-		collectgarbage("collect")
-
-		table.sort(candidates, function(a, b)
-			if sortBy == "anoint" then
 				return a.singleNodeDelta > b.singleNodeDelta
-			elseif sortBy == "total" then
-				return a.fullPathDelta > b.fullPathDelta
+			end)
+
+			local top = {}
+			for i = 1, math.min(topN, #candidates) do
+				top[i] = candidates[i]
 			end
-			if math.abs(a.perPointDelta - b.perPointDelta) > 1e-6 then
-				return a.perPointDelta > b.perPointDelta
-			end
-			return a.singleNodeDelta > b.singleNodeDelta
+
+			return {
+				slot = slotName,
+				stat = statName,
+				baseValue = baseVal,
+				maxPathDist = maxPathDist,
+				sortBy = sortBy,
+				evaluatedCount = #candidates,
+				elapsedMs = (os.clock() - t0) * 1000.0,
+				notables = top,
+			}
 		end)
-
-		local top = {}
-		for i = 1, math.min(topN, #candidates) do
-			top[i] = candidates[i]
+		restoreHooks()
+		if not okRun then
+			error(runResult, 0)
 		end
-
-		return {
-			slot = slotName,
-			stat = statName,
-			baseValue = baseVal,
-			maxPathDist = maxPathDist,
-			sortBy = sortBy,
-			evaluatedCount = #candidates,
-			elapsedMs = (os.clock() - t0) * 1000.0,
-			notables = top,
-		}
+		return runResult
 	end
 
 	methods.alloc_nodes = function(params)

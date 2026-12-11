@@ -77,6 +77,9 @@ from poe2brain.crafting.pool_catalog import (
     _norm_key as _norm_key,
 )
 from poe2brain.crafting.pool_catalog import (
+    _split_stat_clauses as _split_stat_clauses,
+)
+from poe2brain.crafting.pool_catalog import (
     _strip_numbers_to_pattern as _strip_numbers_to_pattern,
 )
 from poe2brain.crafting.pool_catalog import (
@@ -550,8 +553,9 @@ class ActionTransitionKernel:
                 )
             raise ValueError(
                 f"{lever.name} cannot be applied to {state.base.name} "
-                f"({state.base.item_class}); Desecration Bones only apply to Equipment "
-                f"(Jawbone: Weapons/Quivers, Rib: Armour/Shields/Foci, Collarbone: Jewellery)."
+                f"({state.base.item_class}); Desecration Bones apply to Equipment & Jewels "
+                "(Jawbone: Weapons/Quivers, Rib: Armour/Shields/Foci, "
+                "Collarbone: Jewellery, Cranium: Jewels)."
             )
 
     def _rarity_hint_for_mismatch(self, spec: OperatorSpec, state: CraftingState) -> str:
@@ -1685,7 +1689,8 @@ class ModPoolEngine:
                 AffixSide.PREFIX,
                 AffixSide.SUFFIX,
             ) and entry.source_pool not in ("corrupted", "corruption_upgrade"):
-                pat = _strip_numbers_to_pattern(entry.stat_text)
+                norm_stat = "\n".join(_split_stat_clauses(entry.stat_text))
+                pat = _strip_numbers_to_pattern(norm_stat)
                 pattern_map.setdefault(pat, []).append(entry)
 
         catalyst_scalar = (

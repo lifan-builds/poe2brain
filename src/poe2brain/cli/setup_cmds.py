@@ -115,7 +115,12 @@ def version_cmd(json_output: JsonOpt = False) -> None:
     def _render(status: Any) -> None:
         from poe2brain.setup.updater import mark_update_notified
 
-        commit_tag = f" ({status.pob2_commit[:10]})" if status.pob2_commit else ""
+        meta_parts: list[str] = []
+        if status.pob2_commit:
+            meta_parts.append(status.pob2_commit[:10])
+        if status.pob2_tree_version:
+            meta_parts.append(f"tree {status.pob2_tree_version}")
+        commit_tag = f" ({', '.join(meta_parts)})" if meta_parts else ""
         if not status.pob2_runtime_ready:
             pob_label = "missing (run poe2 bootstrap pob2)"
         elif status.pob2_commit_matches_pinned is False:
@@ -471,12 +476,15 @@ def doctor_cmd(
         console.print(f"  Repo dir     : {d['repo_dir']}")
         console.print(f"  uv path      : {d['uv_path'] or '[red]missing[/red]'}")
         db_ok = "[green]ready[/green]" if d["gamedata_db_ready"] else "[red]missing[/red]"
+        tree_suffix = (
+            f" (tree {d['pob2_tree_version']})" if d.get("pob2_tree_version") else ""
+        )
         if not d["pob2_runtime_ready"]:
             pob_ok = "[red]missing[/red]"
         elif d.get("pob2_commit_matches_pinned") is False:
-            pob_ok = "[yellow]outdated[/yellow]"
+            pob_ok = f"[yellow]outdated{tree_suffix}[/yellow]"
         else:
-            pob_ok = "[green]ready[/green]"
+            pob_ok = f"[green]ready{tree_suffix}[/green]"
         console.print(f"  Gamedata DB  : {db_ok}")
         console.print(f"  PoB2 runtime : {pob_ok}")
         console.print(f"  Cache dir    : {d['cache_dir']} ({d['cache_size_mb']} MB)")

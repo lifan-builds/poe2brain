@@ -557,7 +557,7 @@ TABLET_REGEX_PRESET_SPECS: dict[str, _RegexPresetSpec] = {
             "TowerIncursionExtraPacksChance",
         ),
         description=(
-            "Fate of the Vaal Temple Tablet rolling: Vaal Beacon Crystal chance, "
+            "Vaal Temple Tablet rolling: Vaal Beacon Crystal chance, "
             "Beacon Unique Boss, Rare Beacon Chests, Beacon Pack Size, and Extra Packs."
         ),
     ),

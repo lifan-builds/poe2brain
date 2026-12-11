@@ -159,7 +159,7 @@ def test_solve_steiner_tree_with_mock_service_and_synthetic_tree() -> None:
     import poe2brain.pob.tree_ops as tree_ops
 
     orig_loader = tree_ops.load_passive_tree_graph
-    tree_ops.load_passive_tree_graph = lambda _p=None: tree  # type: ignore[assignment]
+    tree_ops.load_passive_tree_graph = lambda _p=None, **_kw: tree  # type: ignore[assignment]
     try:
         rep = solve_steiner_tree(_FakeService(), "Alpha Notable, Beta Notable", slot="main")  # type: ignore[arg-type]
     finally:

@@ -1131,6 +1131,7 @@ def test_economy_reliquary_key_disambiguation_troll_filter_and_lag_free_spread(
         http_client.close()
 
 
+@pytest.mark.live
 def test_live_economy_service_forbidden_rites(tmp_path: Path) -> None:
     with EconomyService(cache_dir=tmp_path) as econ:
         leagues = econ.list_leagues()
@@ -1187,6 +1188,7 @@ def test_live_economy_service_forbidden_rites(tmp_path: Path) -> None:
         assert len(opps) >= 3
 
 
+@pytest.mark.live
 def test_live_trade2_client_search_fetch_and_exchange(tmp_path: Path) -> None:
     with (
         EconomyService(cache_dir=tmp_path, ninja_exchange_types=("Currency",)) as econ,
@@ -1211,9 +1213,11 @@ def test_live_trade2_client_search_fetch_and_exchange(tmp_path: Path) -> None:
         assert isinstance(pc, PriceCheckResult)
         assert pc.total_matches > 0
         assert pc.query_id
+        from urllib.parse import quote
+
         assert (
             pc.trade_url
-            == f"https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites/{pc.query_id}"
+            == f"https://www.pathofexile.com/trade2/search/poe2/{quote(DEFAULT_LEAGUE)}/{pc.query_id}"
         )
         assert len(pc.listings) >= 1
         assert pc.estimated_exalted is not None and pc.estimated_exalted > 0

@@ -1092,14 +1092,29 @@ def scan_fragment_and_splinter_sets(
         """
     )
 
+    stack_entries: list[tuple[str, int, str]] = []
     for row in stack_rows:
         src_name = str(row["name"])
         props = json.loads(row["properties_json"])
         stack_size = int(props.get("stack_size") or 0)
         target_mid = str(props.get("full_stack_turns_into") or "")
         dst_name = id_to_name.get(target_mid, "")
-        if stack_size <= 0 or not dst_name:
-            continue
+        if stack_size > 0 and dst_name:
+            stack_entries.append((src_name, stack_size, dst_name))
+
+    if not stack_entries:
+        # Direct-datc64 1.0+ SQLite omits full_stack_turns_into from base_items.properties_json;
+        # keep only the 6 verified live PoE2 CurrencyItems stack combines.
+        stack_entries = [
+            ("Artificer's Shard", 10, "Artificer's Orb"),
+            ("Breach Splinter", 300, "Revelatory Wombgift"),
+            ("Chance Shard", 10, "Orb of Chance"),
+            ("Regal Shard", 10, "Regal Orb"),
+            ("Simulacrum Splinter", 300, "Simulacrum"),
+            ("Transmutation Shard", 10, "Orb of Transmutation"),
+        ]
+
+    for src_name, stack_size, dst_name in stack_entries:
 
         src_slug = resolve_entry_slug(src_name, resolved_snap)
         dst_slug = resolve_entry_slug(dst_name, resolved_snap)

@@ -150,7 +150,7 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
         "summary": (
             "Universal attribute/gem-quality/max-resist hyper-scaler (Adaptive Capability, "
             "Thaumaturgical Infusion, Implanted Gems, Advanced Thaumaturgy — 1.0.0 rebalances "
-            "68 skill alt-quality bonuses)."
+            "78 skill alt-quality bonuses)."
         ),
         "archetypes": [
             "Elemental Crit Spear / Quarterstaff (Dialla's Desire + Advanced Thaumaturgy)",
@@ -192,7 +192,7 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
         "summary": (
             "Foresight Druid with Inevitable Critical Hits (Forced Outcome — 1.0.0: 50% less "
             "Crit Dmg Bonus per missed crit), Unlucky enemy damage/crits, radius keystone "
-            "allocation, and 50% inc Totem Cost Efficiency (Harmony Within)."
+            "allocation, and 50% inc Totem Cost Efficiency (Unnamed Heartwood)."
         ),
         "archetypes": [
             "Forced Outcome High-Crit Spell / CoC Caster",
@@ -299,9 +299,10 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "Smith of Kitava": {
         "summary": (
-            "Customizes Normal Body Armour (+Max All Res via Forged in Flame, Crit Immunity, "
-            "Ailment Immunity) with 1.0.0 buffed Heat of the Forge (20–400% inc dmg Fire Spell "
-            "on Hit, 30% Energy qual) and Manifest Weapon (+50% more dmg)."
+            "Customizes Normal Body Armour (+Max All Res via Forged in Flame, 100% reduced "
+            "Critical Damage Bonus, Unaffected by Damaging Ailments) with 1.0.0 buffed Heat of "
+            "the Forge (20–400% inc dmg Fire Spell on Hit, 30% Energy qual) and Manifest Weapon "
+            "(+50% more dmg)."
         ),
         "archetypes": [
             "90% Max All-Res Forged in Flame Hardcore Tank",
@@ -341,7 +342,7 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     "Amazon": {
         "summary": (
             "Converts excess Accuracy into base Crit Chance, adds 25% of weapon Accuracy as "
-            "flat Phys, leeches Life from Elemental damage, and deals 50% more vs Open Weakness."
+            "flat Phys, leeches Life from Elemental damage, and deals 25% more vs Open Weakness."
         ),
         "archetypes": [
             "Accuracy-Stacking Crit Spear / Bow",
@@ -481,7 +482,8 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     "The Master at Arms": {
         "summary": (
             "PoE2 1.0.0 Duelist (Str/Dex) multi-weapon & Warband specialist: "
-            "Manifold Master (3rd Weapon Set + 7 free Weapon Masteries + 6 Weapon Set points), "
+            "Manifold Master (3rd Weapon Set + 1 free Weapon Mastery per Weapon Set from 7 "
+            "options + 6 Passive Skill Points become Weapon Set points), "
             "Lessons in War (Redblade / Mutewind / Brinerot Warband trees), Formative Years "
             "(Blackguard / Pit Fighter / Slumborn), Traditions of Combat (Karui / Vaal / "
             "Maraketh Artefacts), and Defensive Styles (Restraint / Abundance / Bait and Switch)."

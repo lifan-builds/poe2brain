@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-only
 -- Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 -- modules/item_patches.lua
--- PoB2 class patches (PassiveSpec attribute override, Item:ParseRaw rune/skill cleanup,
+-- PoB2 class patches (Item:ParseRaw rune/skill cleanup,
 -- Item:BuildModList zero-Spirit item-granted skill hook), Chakra rune normalization,
 -- build import/export (XML, share codes, GGG .build / character JSON), and equip/unequip.
 
@@ -11,25 +11,11 @@ return function(ctx)
 	local dkjson = ctx.dkjson
 	local methods = ctx.methods
 
-	-- A recursive copy of a ModStore proxy writes through its __newindex into the shared
-	-- tree. Attribute overrides only need their own node fields and mutable stat lines.
-	function common.classes.PassiveSpec:SwitchAttributeNode(nodeId, attributeIndex)
-		local base = self.tree.nodes[nodeId]
-		if base and base.isAttribute then
-			local override = copyTableSafe(base, true, true)
-			override.__index = override
-			self:ReplaceNode(override, base.options[attributeIndex])
-			override.sd = copyTable(override.sd, true)
-			self.tree:ProcessStats(override)
-			self.hashOverrides[nodeId] = override
-		end
-	end
-
 	-- Some character exporters count granted skill gems alongside socketed augments.
 	-- One unknown rune makes PoB infer rune effects from the already-scaled item text.
 	do
 		local parseRaw = common.classes.Item.ParseRaw
-		function common.classes.Item:ParseRaw(raw, rarity, highQuality)
+		function common.classes.Item:ParseRaw(raw, rarity, highQuality, ...)
 			local skillCount = 0
 			local hasUnknownAugment = false
 			raw = raw:gsub("\n[ \t]*Rune:[ \t]*([^\r\n]+)", function(value)
@@ -55,7 +41,7 @@ return function(ctx)
 					return #kept > 0 and "\nSockets: " .. table.concat(kept, " ") or ""
 				end)
 			end
-			parseRaw(self, raw, rarity, highQuality)
+			parseRaw(self, raw, rarity, highQuality, ...)
 			if hasUnknownAugment then
 				-- PoB and the game serialize rune lines with their socket effect already applied.
 				for _, line in ipairs(self.runeModLines) do
@@ -237,9 +223,17 @@ return function(ctx)
 			for _, p in ipairs(doc.passives) do
 				local sid = type(p) == "string" and p or (type(p) == "table" and p.id)
 				local wset = type(p) == "table" and tonumber(p.weapon_set) or nil
+				local variantEffectId = type(p) == "table" and tonumber(p.variant_effect_id or p.effect_id or p.effect) or nil
 				local nodeId = sid and (stringMap[sid] or stringMap[tostring(sid):lower()])
 				if nodeId and build.spec.nodes[nodeId] then
 					local node = build.spec.nodes[nodeId]
+					if node.isMultipleChoiceVariant and type(build.spec.SwitchVariantNode) == "function" then
+						local effId = variantEffectId or (node.options and node.options[1] and node.options[1].effectId)
+						if effId then
+							build.spec:SwitchVariantNode(nodeId, effId)
+							node = build.spec.nodes[nodeId]
+						end
+					end
 					node.alloc = true
 					if wset and wset > 0 then
 						node.allocMode = wset

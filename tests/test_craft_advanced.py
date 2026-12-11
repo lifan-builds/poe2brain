@@ -111,7 +111,7 @@ Attuned Wand
 --------
 Item Level: 82
 --------
-112% increased Spell Damage
+55% more Spell Damage
 +6 to Intelligence
 """
 
@@ -122,8 +122,8 @@ Attuned Wand
 --------
 Item Level: 82
 --------
-112% increased Spell Damage
-34% increased Cast Speed
+55% more Spell Damage
+26% increased Cast Speed
 """
 
 _BRICKED_6MOD_WAND = """Item Class: Wands
@@ -133,11 +133,11 @@ Attuned Wand
 --------
 Item Level: 82
 --------
-15% increased Spell Damage
+21% more Spell Damage
 +15 to maximum Mana
-12% increased Fire Damage
+Gain 14% of Damage as Extra Fire Damage
 +6 to Intelligence
-5% increased Cast Speed
+10% increased Cast Speed
 12% increased Mana Regeneration Rate
 """
 
@@ -148,7 +148,7 @@ Attuned Wand
 --------
 Item Level: 82
 --------
-112% increased Spell Damage
+55% more Spell Damage
 +6 to Intelligence (desecrated)
 """
 
@@ -159,7 +159,7 @@ Attuned Wand
 --------
 Item Level: 82
 --------
-112% increased Spell Damage
+55% more Spell Damage
 +6 to Intelligence
 12% increased Mana Regeneration Rate
 25% increased Flammability Magnitude
@@ -172,7 +172,7 @@ Attuned Wand
 --------
 Item Level: 82
 --------
-112% increased Spell Damage
+55% more Spell Damage
 +6 to Intelligence
 --------
 Corrupted
@@ -423,7 +423,7 @@ def test_find_craft_sweetspot_gemini_bow_exemption_and_unlock_validation(
     bow_phys = find_craft_sweetspot(
         engine,
         base="Gemini Bow",
-        target_mods=["T1 Physical Damage"],
+        target_mods=["T1 increased Physical Damage"],
         lever_name="Exalted Orb",
     )
     assert bow_phys.unlock_ilvl == 82
@@ -435,7 +435,7 @@ def test_find_craft_sweetspot_gemini_bow_exemption_and_unlock_validation(
         find_craft_sweetspot(
             engine,
             base="Gemini Bow",
-            target_mods=["T1 Physical Damage"],
+            target_mods=["T1 increased Physical Damage"],
             max_ilvl=70,
         )
 
@@ -517,14 +517,21 @@ Adds 75 to 115 Cold Damage
     )
     assert rep_t3.stop_loss_verdict == "continue"
     assert rep_t3.recommended_option is not None
-    assert rep_t3.recommended_option.lever_name == "Greater Essence of Seeking"
-    assert rep_t3.recommended_option.hit_probability == pytest.approx(1.0)
-    assert rep_t3.recommended_option.miss_cost_ex == pytest.approx(0.0)
-    assert rep_t3.recommended_option.expected_total_cost_ex == pytest.approx(3.5, abs=0.01)
+    # On 1.0.0.2's tighter Bow suffix pool, Greater Aug (0.25 Ex @ ~11% -> 3.37 Ex) and
+    # Greater Essence of Seeking (3.50 Ex @ 100%, 0 miss) both strictly beat basic Aug (~4.24 Ex).
+    assert rep_t3.recommended_option.lever_name in (
+        "Greater Essence of Seeking",
+        "Greater Orb of Augmentation",
+    )
+    seeking_t3 = next(o for o in rep_t3.options if o.lever_name == "Greater Essence of Seeking")
+    assert seeking_t3.hit_probability == pytest.approx(1.0)
+    assert seeking_t3.miss_cost_ex == pytest.approx(0.0)
+    assert seeking_t3.expected_total_cost_ex == pytest.approx(3.5, abs=0.01)
 
     aug_t3 = next(o for o in rep_t3.options if o.lever_name == "Orb of Augmentation")
     assert aug_t3.miss_cost_ex is not None and aug_t3.miss_cost_ex > 0.0
     assert aug_t3.expected_total_cost_ex is not None
+    assert seeking_t3.expected_total_cost_ex < aug_t3.expected_total_cost_ex
     assert rep_t3.recommended_option.expected_total_cost_ex < aug_t3.expected_total_cost_ex
 
     # 3. 1-mod Magic T1 Cold Gemini Bow -> unqualified CriticalStrikeChanceIncrease (defaults <=T1):

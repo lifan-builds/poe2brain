@@ -532,7 +532,7 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
         atlas_master="Doryani",
         atlas_master_nodes=(
             "Disengaged Safeties",
-            "Precursor Terraformer / Fate of the Vaal Temple cluster",
+            "Precursor Terraformer / Vaal Temple cluster",
         ),
         slots=(
             _SlotBlueprint(
@@ -567,7 +567,7 @@ _GOAL_BLUEPRINTS: dict[TabletGoal, _GoalPlanBlueprint] = {
         ),
         fallback_slugs=("Overseer_Tablet", "Breach_Tablet", "Abyss_Tablet", "Expedition_Tablet"),
         synergy_notes=(
-            "Vaal Beacons drop Lira Vaal Energised Crystals and feed Fate of the Vaal Temple "
+            "Vaal Beacons drop Lira Vaal Energised Crystals and feed Vaal Temple "
             "runs for Architect's Orbs, Ancient Infusers, and Orbs of Sacrifice.",
             "Pair with Irradiated (+1 Monster Level) and fast layouts to cycle Beacons rapidly.",
         ),

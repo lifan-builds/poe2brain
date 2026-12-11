@@ -31,7 +31,7 @@ Item Level: 82
 --------
 +10% to all Elemental Resistances (implicit)
 --------
-+105 to maximum Life
++125 to maximum Life
 +42% to Fire Resistance
 """
 
@@ -61,7 +61,7 @@ Item Level: 82
 --------
 +10% to all Elemental Resistances (implicit)
 --------
-+108 to maximum Life
++128 to maximum Life
 +43% to Fire Resistance
 +44% to Cold Resistance
 """

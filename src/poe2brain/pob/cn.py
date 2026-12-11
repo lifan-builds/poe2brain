@@ -38,7 +38,7 @@ from poe2brain.pob.poe2db_export import (
     unverified_item_resistances,
 )
 from poe2brain.pob.wegame import (
-    JEWEL_SLOTS_0_5,
+    DEFAULT_JEWEL_SLOTS,
     WEGAME_POE2_API_BASE,
     fetch_wegame_bundle,
     wegame_bundle_to_pob2_code,
@@ -422,7 +422,7 @@ def normalize_item_text_for_pob2(item_text: str) -> str:
 
 
 __all__ = [
-    "JEWEL_SLOTS_0_5",
+    "DEFAULT_JEWEL_SLOTS",
     "WEGAME_POE2_API_BASE",
     "_JEWEL_BASE_ZH_TO_EN",
     "_MAINLAND_UNIQUE_NAMES",

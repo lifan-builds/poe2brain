@@ -5,6 +5,7 @@ from __future__ import annotations
 import atexit
 import json
 import os
+import re
 import selectors
 import signal
 import socket
@@ -42,6 +43,66 @@ DEFAULT_REQUEST_TIMEOUT_SECONDS: float = 300.0 if os.name == "nt" else 120.0
 MAX_UNDO_HISTORY: int = 30
 MAX_SUMMARY_CACHE_ENTRIES: int = 8
 
+_MISC_INEVITABLE_CRIT_1_0_RE = re.compile(r"inevitableCritDamageBonusPerReroll\s*=\s*-50\b")
+_MISC_POISON_DUR_1_0_RE = re.compile(r'\["BasePoisonDuration"\]\s*=\s*4\b')
+_MISC_BLEED_DUR_1_0_RE = re.compile(r'\["BaseBleedingDuration"\]\s*=\s*8\b')
+_GEMS_1_0_MARKER_RE = re.compile(r'name\s*=\s*"(?:Shockburst Shards|Surprise Attack)"')
+_NATIVE_1_0_DATA_CACHE: dict[tuple[str, int, int, int, int], bool] = {}
+
+
+def has_native_pob2_1_0_data(pob2_src_dir: Path | None = None) -> bool:
+    """Return True only when cached PoB2 `src/Data/` ships native 1.0 `.datc64` exports.
+
+    Decoupled from `TreeData/1_0/tree.lua`: upstream PoB2 shipped the 1.0 passive tree
+    (`#2699`/`#2707`) ahead of the 1.0 `.datc64` gem/item/formula export. Formula, gem,
+    and item overlays remain active until `Data/Misc.lua` or `Data/Gems.lua` carries
+    actual 1.0 exported values.
+    """
+    src_dir = pob2_src_dir if pob2_src_dir is not None else get_pob2_paths().src_dir
+    data_dir = src_dir / "Data"
+    misc_path = data_dir / "Misc.lua"
+    gems_path = data_dir / "Gems.lua"
+    try:
+        misc_st = misc_path.stat() if misc_path.is_file() else None
+        gems_st = gems_path.stat() if gems_path.is_file() else None
+    except OSError:
+        return False
+    if misc_st is None and gems_st is None:
+        return False
+    cache_key = (
+        str(data_dir),
+        misc_st.st_mtime_ns if misc_st is not None else 0,
+        misc_st.st_size if misc_st is not None else 0,
+        gems_st.st_mtime_ns if gems_st is not None else 0,
+        gems_st.st_size if gems_st is not None else 0,
+    )
+    cached = _NATIVE_1_0_DATA_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    detected = False
+    if misc_st is not None:
+        try:
+            misc_text = misc_path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            misc_text = ""
+        if _MISC_INEVITABLE_CRIT_1_0_RE.search(misc_text) or (
+            _MISC_POISON_DUR_1_0_RE.search(misc_text) and _MISC_BLEED_DUR_1_0_RE.search(misc_text)
+        ):
+            detected = True
+    if not detected and gems_st is not None:
+        try:
+            gems_text = gems_path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            gems_text = ""
+        if _GEMS_1_0_MARKER_RE.search(gems_text):
+            detected = True
+
+    if len(_NATIVE_1_0_DATA_CACHE) >= 32:
+        _NATIVE_1_0_DATA_CACHE.clear()
+    _NATIVE_1_0_DATA_CACHE[cache_key] = detected
+    return detected
+
 
 def _normalize_patch_overlay_token(mode: str | bool | None) -> str:
     if mode is False:
@@ -58,29 +119,32 @@ def _normalize_patch_overlay_token(mode: str | bool | None) -> str:
     raise ValueError(f"Unsupported patch overlay mode {mode!r} (expected 'off', '1.0', or 'auto')")
 
 
-def resolve_default_patch_overlay(*, loaded_tree_version: str | None = None) -> str:
+def resolve_default_patch_overlay(
+    *,
+    loaded_tree_version: str | None = None,
+    has_native_1_0_data: bool | None = None,
+    pob2_src_dir: Path | None = None,
+) -> str:
     """Resolve the automatic PoB2 Lua patch overlay mode ('1.0' | 'off').
 
-    Defaults to '1.0' ON whenever loaded PoB2 TreeData is older than 1_0,
-    and auto-disables cleanly ('off') once upstream PoB2 ships TreeData/1_0.
+    Defaults to '1.0' ON until upstream PoB2 ships native 1.0 `.datc64` exports in
+    `src/Data/` (decoupled from `TreeData/1_0/tree.lua`).
     Set `POE2BRAIN_POB_PATCH_OVERLAY=off` (or call `set_patch_overlay("off")`) for A/B diffs.
     """
+    _ = loaded_tree_version
+    native_1_0 = (
+        bool(has_native_1_0_data)
+        if has_native_1_0_data is not None
+        else has_native_pob2_1_0_data(pob2_src_dir)
+    )
     raw_env = os.environ.get(POB_PATCH_OVERLAY_ENV_VAR)
     if raw_env is not None and raw_env.strip() != "":
         norm = _normalize_patch_overlay_token(raw_env)
         if norm != "auto":
-            if norm == "1.0" and loaded_tree_version:
-                head = str(loaded_tree_version).strip().split("_", 1)[0]
-                if head.isdigit() and int(head) >= 1:
-                    return "off"
+            if norm == "1.0" and native_1_0:
+                return "off"
             return norm
-    from poe2brain.pob.audit import is_pob2_1_0_calc_drift_active
-
-    return (
-        "1.0"
-        if is_pob2_1_0_calc_drift_active(loaded_tree_version=loaded_tree_version)
-        else "off"
-    )
+    return "off" if native_1_0 else "1.0"
 
 
 class SlotSummaryCache:
@@ -617,7 +681,7 @@ class Pob2Bridge:
             boot_overlay = (
                 self._explicit_patch_overlay
                 if self._explicit_patch_overlay in ("off", "1.0")
-                else resolve_default_patch_overlay()
+                else resolve_default_patch_overlay(pob2_src_dir=paths.src_dir)
             )
             env[POB_PATCH_OVERLAY_ENV_VAR] = boot_overlay
             self._synced_patch_overlay = boot_overlay
@@ -981,7 +1045,7 @@ class Pob2Bridge:
         norm = _normalize_patch_overlay_token(mode)
         if norm == "auto":
             self._explicit_patch_overlay = None
-            target = resolve_default_patch_overlay()
+            target = resolve_default_patch_overlay(pob2_src_dir=self.paths.src_dir)
         else:
             self._explicit_patch_overlay = norm
             target = norm
@@ -1003,7 +1067,10 @@ class Pob2Bridge:
         if self._explicit_patch_overlay in ("off", "1.0"):
             desired = self._explicit_patch_overlay
         else:
-            desired = resolve_default_patch_overlay(loaded_tree_version=loaded_tree_version)
+            desired = resolve_default_patch_overlay(
+                loaded_tree_version=loaded_tree_version,
+                pob2_src_dir=self.paths.src_dir,
+            )
         if self._synced_patch_overlay is None and not self.is_running:
             return desired
         if desired != self._synced_patch_overlay:

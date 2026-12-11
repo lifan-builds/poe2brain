@@ -173,8 +173,9 @@ def _attach_cli_runtime_notices(payload: dict[str, Any]) -> dict[str, Any]:
                 "code": "pob2_tree_lag",
                 "message": (
                     f"Local PoB2 engine tree ({loaded_tree}) lags behind PoE2 {effective_patch}; "
-                    "poe2brain's built-in Lua 1.0 overlay is active for core 1.0.0 rules until "
-                    "upstream PathOfBuilding-PoE2 ships TreeData/1_0."
+                    "poe2brain's built-in Lua 1.0 overlay is active — run "
+                    f"`{upd.upgrade_command}` (or `poe2 bootstrap pob2 --force`) to sync "
+                    "native TreeData/1_0."
                 ),
                 "loaded_tree_version": loaded_tree,
                 "live_patch": effective_patch,

@@ -46,8 +46,8 @@ def _default_jewel_slots() -> tuple[int, ...]:
     return tree.jewel_slots if tree is not None else ()
 
 
-# Backward-compatible export for `poe2brain.pob.cn`; dynamically derived from `PassiveTree`.
-JEWEL_SLOTS_0_5: tuple[int, ...] = _default_jewel_slots()
+# Default jewel slot IDs dynamically derived from `PassiveTree`.
+DEFAULT_JEWEL_SLOTS: tuple[int, ...] = _default_jewel_slots()
 
 
 def wegame_share_code(url_or_code: str) -> str | None:
@@ -270,7 +270,7 @@ def _resolve_class_and_ascendancy(
                 unmodeled_1_0.append(f"class:{canon_cls} -> fallback:{target_cls}")
                 if canon_asc:
                     unmodeled_1_0.append(
-                        f"ascendancy:{canon_asc} -> unmodeled in {tree.tree_version or '0_5'}"
+                        f"ascendancy:{canon_asc} -> unmodeled in {tree.tree_version or '1_0'}"
                     )
             return target_cls, ""
 
@@ -287,7 +287,7 @@ def _resolve_class_and_ascendancy(
         if unmodeled_1_0 is not None:
             unmodeled_1_0.append(f"class:{canon_cls} -> fallback:{fb_cls}")
             if canon_asc:
-                unmodeled_1_0.append(f"ascendancy:{canon_asc} -> unmodeled in 0_5")
+                unmodeled_1_0.append(f"ascendancy:{canon_asc} -> unmodeled in local PoB2 tree")
         return fb_cls, ""
     return "Witch", ""
 
@@ -812,7 +812,7 @@ def wegame_bundle_to_pob2_xml(
     asc_id = asc_info.ascendancy_id if asc_info is not None else 0
     asc_internal = (asc_info.internal_id or "") if asc_info is not None else ""
     tree_version = tree.tree_version if tree is not None else ""
-    jewel_slots = tree.jewel_slots if tree is not None else JEWEL_SLOTS_0_5
+    jewel_slots = tree.jewel_slots if tree is not None else DEFAULT_JEWEL_SLOTS
 
     tt = (
         ((bundle.get("talentTree") or {}).get("talent_tree") or {})
@@ -1422,7 +1422,7 @@ def wegame_bundle_to_pob2_xml(
             )
         if dedup_unmodeled:
             notes.append(
-                "包含 PoB2 0.5.5 暂未原生建模的 1.0 元素（已自动安全回退）："
+                "包含本地 PoB2 暂未原生建模的 1.0 元素（已自动安全回退）："
                 + "、".join(dedup_unmodeled)
             )
     return "\n".join(xml_lines), char_name

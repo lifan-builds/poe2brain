@@ -21,6 +21,8 @@ from poe2brain.models.builds import (
     UnmodeledMechanicWarning,
     VaalLimbAudit,
     WeaponSwapAudit,
+    normalize_weapon_set_label,
+    weapon_sets_overlap,
 )
 from poe2brain.pob.bridge import Pob2BridgeError
 from poe2brain.pob.hc_audit import _evaluate_hc_rip_risks, _to_zh_locale
@@ -33,6 +35,8 @@ except ImportError:  # pragma: no cover
     list_1_0_deltas_for_names = None  # type: ignore[assignment]
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from poe2brain.pob.service import BuildService
 
 
@@ -177,7 +181,6 @@ _ELE_EXPOSURE_SKILL_NEEDLES: tuple[str, ...] = (
     "cold exposure",
     "lightning exposure",
     "elemental exposure",
-    "exposure",
 )
 _ELE_RES_CURSE_NEEDLES: tuple[str, ...] = (
     "flammability",
@@ -364,7 +367,6 @@ def _detect_resist_inversion_and_ignore_anti_synergies(
     if (
         ignore_non_neg_sources
         and pen_sources
-        and not has_leopolds
         and float(sust_stats.crit_chance or 0.0) >= 40.0
     ):
         ign_lbl = ", ".join(ignore_non_neg_sources)
@@ -372,15 +374,16 @@ def _detect_resist_inversion_and_ignore_anti_synergies(
         if zh:
             msg = (
                 f"[反协同/注意] {ign_lbl} 在暴击时无视敌人非负元素抗性（当前暴击率 "
-                f"{sust_stats.crit_chance:.1f}%），且未装备 Leopold's Applause：对暴击命中而言 "
-                f"元素穿透（{pen_lbl}）无效（PoE2 穿透下限 0%），建议替换为暴击伤害/总增辅助。"
+                f"{sust_stats.crit_chance:.1f}%）：CalcOffence 会先直接返回 0% 抗性，"
+                f"元素穿透（{pen_lbl}）在暴击时完全无效（即使装备 Leopold's Applause 也不会"
+                "在忽略正抗后继续穿透至负抗），建议替换为暴击伤害/总增辅助。"
             )
         else:
             msg = (
                 f"[ANTI-SYNERGY] {ign_lbl} ignores non-negative enemy elemental resistances on "
-                f"Critical Hits (Crit Chance {sust_stats.crit_chance:.1f}%), making "
-                f"Elemental Penetration ({pen_lbl}) dead weight on crits without "
-                "Leopold's Applause (PoE2 penetration floor is 0%)."
+                f"Critical Hits (Crit Chance {sust_stats.crit_chance:.1f}%): CalcOffence returns "
+                f"0% resist before penetration is applied, making Elemental Penetration "
+                f"({pen_lbl}) dead weight on crits (even with Leopold's Applause)."
             )
         findings.append(("ignore_ele_res_penetration_dead_weight", msg))
 
@@ -1196,24 +1199,24 @@ _BELT_THREE_CHARMS_RE = re.compile(
 def is_pob2_1_0_calc_drift_active(
     *,
     loaded_tree_version: str | None = None,
+    has_native_1_0_data: bool | None = None,
+    pob2_src_dir: Path | None = None,
 ) -> bool:
-    """Return True while loaded PoB2 TreeData is older than 1_0.
+    """Return True until upstream PoB2 ships native 1.0 `.datc64` exports in `src/Data/`.
 
-    Active by default while upstream PoB2 ships TreeData/0_5, and auto-disables
-    cleanly as soon as upstream PoB2 TreeData/1_0 lands.
+    Decoupled from `TreeData/1_0/tree.lua` (upstream PoB2 `#2699`/`#2707` shipped the
+    1.0 passive tree ahead of 1.0 `.datc64` gems, items, uniques, and formulas).
     """
-    from poe2brain.knowledge.tree import discover_latest_tree_version
+    if has_native_1_0_data is not None:
+        return not bool(has_native_1_0_data)
+    from poe2brain.pob.bridge import has_native_pob2_1_0_data
     from poe2brain.setup.updater import parse_version_tuple
 
-    tree_ver = (loaded_tree_version or "").strip() or None
-    if not tree_ver:
-        try:
-            tree_ver = discover_latest_tree_version()
-        except FileNotFoundError:
-            tree_ver = None
-    if not tree_ver:
-        return True
-    return parse_version_tuple(tree_ver)[:2] < (1, 0)
+    if loaded_tree_version:
+        tree_ver = loaded_tree_version.strip()
+        if tree_ver and parse_version_tuple(tree_ver)[:2] < (1, 0):
+            return True
+    return not has_native_pob2_1_0_data(pob2_src_dir=pob2_src_dir)
 
 
 _TWO_HAND_MARTIAL_TYPES: frozenset[str] = frozenset(
@@ -1290,6 +1293,7 @@ def _detect_pob2_1_0_calc_drift(
     config_input: Mapping[str, Any] | None = None,
     quality_clamped_items: Sequence[Mapping[str, Any]] = (),
     loaded_tree_version: str | None = None,
+    has_native_1_0_data: bool | None = None,
     patch_overlay: str = "1.0",
     lang: str | None = None,
 ) -> list[UnmodeledMechanicWarning]:
@@ -1297,7 +1301,10 @@ def _detect_pob2_1_0_calc_drift(
     tree_ver = loaded_tree_version or (
         str(tree_info.get("treeVersion") or "").strip() if isinstance(tree_info, Mapping) else None
     )
-    if not is_pob2_1_0_calc_drift_active(loaded_tree_version=tree_ver):
+    if not is_pob2_1_0_calc_drift_active(
+        loaded_tree_version=tree_ver,
+        has_native_1_0_data=has_native_1_0_data,
+    ):
         return []
 
     overlay_active = str(patch_overlay or "off").strip().lower() == "1.0"
@@ -2468,8 +2475,8 @@ def _detect_pob2_1_0_calc_drift(
             "high",
             "Abyssal Lich rewrites ALL 8 Umbral Well soul bonuses in 1.0 (Frost Mages 35% max ES "
             "-> 10% Extra Cold, Storm Mages 25% Spell Dmg -> 20% Mana Regen, Reavers 6% Skill "
-            "Speed -> 20% Impale Mag, Clerics -> 15% max ES, Warriors -> 10% Block) — PoB2 0.5.5 "
-            "stats are invalid without the 1.0 overlay.",
+            "Speed -> 20% Impale Mag, Clerics -> 15% max ES, Warriors -> 10% increased Block "
+            "chance) — PoB2 0.5.5 stats are invalid without the 1.0 overlay.",
             "深渊巫妖在 1.0 重写了全部 8 项「暗影之井」灵魂加成（冰法 35% 护盾改为 10% 额外冰、"
             "电法法伤改为回蓝、收割者技能速度改为穿刺幅度、牧师 15% 护盾等），"
             "未开 1.0 叠加层时 PoB2 0.5.5 面板已失效。",
@@ -2618,6 +2625,153 @@ def _detect_pob2_1_0_calc_drift(
             asc_notes_en[asc_low],
             asc_notes_zh[asc_low],
         )
+    elif asc_low in ("master at arms", "master-at-arms", "knight", "assassin", "infiltrator"):
+        asc_key = "master_at_arms" if asc_low in ("master at arms", "master-at-arms") else asc_low
+        alloc_asc_names: list[str] = list(sust_stats.ascendancy_notables or ())
+        if isinstance(tree_info, Mapping):
+            for entry in tree_info.get("ascendancyNodes") or ():
+                nm = (
+                    str(entry.get("name") or "").strip()
+                    if isinstance(entry, Mapping)
+                    else str(entry).strip()
+                )
+                if nm and nm not in alloc_asc_names:
+                    alloc_asc_names.append(nm)
+        alloc_low_set = {nm.lower() for nm in alloc_asc_names}
+
+        redtext_triage: dict[str, tuple[tuple[str, ...], str, str]] = {
+            "master_at_arms": (
+                (
+                    "Manifold Master",
+                    "Molten Offering",
+                    "Mountain's Favour",
+                    "Tsoatha's Blessing",
+                    "Forged in Pain",
+                    "Heat Mirage",
+                    "Deadly Current",
+                    "Lightning Strikes",
+                    "The Storm Lord",
+                    "Avalanche",
+                    "Myriad Flurry",
+                    "One with Winter",
+                    "From the Ashes",
+                ),
+                (
+                    "Master at Arms (1.0 Duelist) has red-text notables not yet modeled in "
+                    "upstream PoB2 `.datc64` (PoB2 v0.25.0 natively models the 3rd Weapon Set "
+                    "from Manifold Master, while free Weapon Mastery choice passives, thrown-"
+                    "weapon 30% Fire/Cold/Lightning additions on Molten Offering / Mountain's "
+                    "Favour / Tsoatha's Blessing, and Warband Conduit/Tempest/Strike triggers "
+                    "remain unmodeled — simple stats like +15% Block, 10% Spirit, and 20% CDR "
+                    "parse normally)."
+                ),
+                (
+                    "武器大师（1.0 决斗者）包含上游 PoB2 `.datc64` 暂未建模的红字核心天赋"
+                    "（PoB2 v0.25.0 已原生支持 Manifold Master 第 3 武器组，但免费武器专精选择、"
+                    "投掷武器 30% 附加火/冰/电伤以及战帮导管/风暴/打击触发机制暂未建模——基础"
+                    "数值词缀如 +15% 格挡、10% 精魂、20% 冷却恢复可正常计算）。"
+                ),
+            ),
+            "knight": (
+                (
+                    "Honourbound",
+                    "Oathsworn",
+                    "Righteous Bastion",
+                    "Lead the Crusade",
+                    "Esteemed Mentor",
+                    "Glorious Entrance",
+                ),
+                (
+                    "Knight (1.0 Duelist) relies on new 1.0 skills and Valour/Guard mechanics "
+                    "absent from upstream PoB2 `.datc64`: Honourbound (Valour + Honourbound "
+                    "Blade), Esteemed Mentor (Summon Squire), Glorious Entrance (Liberator's "
+                    "Chariot), Oathsworn (Shrine buff on Honourbound), Righteous Bastion (Guard "
+                    "for 4s = 25% of Damage Blocked), and Lead the Crusade (3 Glory/2s) — sheet "
+                    "DPS/EHP omits those granted skills and Guard buffer."
+                ),
+                (
+                    "骑士（1.0 决斗者）依赖上游 PoB2 `.datc64` 未收录的 1.0 技能与勇武/护卫机制："
+                    "Honourbound（勇武与 Honourbound Blade）、Summon Squire、Liberator's Chariot、"
+                    "Oathsworn（圣坛增益）、Righteous Bastion（格挡伤害 25% 转 4 秒护卫）与 "
+                    "Lead the Crusade（每 2 秒 3 荣耀）——面板秒伤/有效生命未计入这些技能与护卫。"
+                ),
+            ),
+            "assassin": (
+                (
+                    "Prospero's Blade",
+                    "Lethal Venom",
+                    "Into the Shadows",
+                    "First Blood",
+                    "Marked for Death",
+                    "Dark Fortune",
+                    "Soul Collector",
+                    "Reaper's Touch",
+                ),
+                (
+                    "Assassin (1.0 Shadow) contains unmodeled 1.0 mechanics in upstream PoB2 "
+                    "`.datc64`: Prospero's Blade (Soul Contracts + up to 2 Prospero's Coins), "
+                    "granted skills (Into the Shadows, Bloodstalker, Assassin's Mark), Dark "
+                    "Fortune (3 Darkness/s + Shadowcloak), Soul Collector (Killstreak), and "
+                    "Lethal Venom (Poisons deal damage 30% faster; max 1 non-Necrotic Poison; "
+                    "50% chance on expiry to re-inflict as Necrotic Poison with unscalable 16s "
+                    "duration; Reaper's Touch 15% more vs Rare/Unique parses while its kill stacks "
+                    "are unmodeled)."
+                ),
+                (
+                    "刺客（1.0 暗影刺客）包含上游 PoB2 `.datc64` 暂未建模的 1.0 机制：Prospero's "
+                    "Blade（灵魂契约与最多 2 枚金币）、赐予技能（Into the Shadows / Bloodstalker / "
+                    "Assassin's Mark）、Dark Fortune（暗影斗篷）、Soul Collector（连杀层数）以及 "
+                    "Lethal Venom（中毒伤害加快 30% 且 50% 复发为 16 秒不可缩放死灵中毒；Reaper's "
+                    "Touch 对稀有/传奇 15% 总增可解析，击杀层数未建模）。"
+                ),
+            ),
+            "infiltrator": (
+                (
+                    "Target: Cadigan's Forge",
+                    "Target: Maligaro's Workshop",
+                    "Target: The Lord's Labyrinth",
+                    "Perfect Crime",
+                    "Stolen Sight",
+                    "Leave No Trace",
+                    "Expert Planning",
+                ),
+                (
+                    "Infiltrator (1.0 Shadow) has heist-target red-text notables not yet modeled "
+                    "in upstream PoB2 `.datc64`: Target: Cadigan's Forge (+1 max Runic Ward per "
+                    "5 Armour/Evasion & +2 per 5 ES on Body Armour + 100% Runic Ward Cost "
+                    "Efficiency & no Reservation on chosen skill), Target: Maligaro's Workshop "
+                    "(Spectral Impales + Chaos Extraction Neurotoxin), Target: The Lord's "
+                    "Labyrinth (Dart Traps on Hazard detonation), Perfect Crime (20% Hit damage "
+                    "taken by nearest Shade + Scapegoat), Stolen Sight, and Leave No Trace "
+                    "(Area Fire Detonators + 20% more detonated damage; Expert Planning 30% CDR "
+                    "parses while Non-Instant Cooldown Skills +1 Cooldown Use is unmodeled)."
+                ),
+                (
+                    "渗透者（1.0 暗影刺客）包含上游 PoB2 `.datc64` 暂未建模的劫盗目标红字天赋："
+                    "Target: Cadigan's Forge（胸甲每 5 护甲/闪避 +1、每 5 护盾 +2 最大符文结界，"
+                    "所选技能 100% 结界消耗效率且无保留）、Target: Maligaro's Workshop（幽灵穿刺"
+                    "与神经毒素）、Target: The Lord's Labyrinth（危险引爆触发飞镖陷阱）、Perfect "
+                    "Crime（20% 击中伤害由最近暗影分身承担 + Scapegoat）、Stolen Sight 与 Leave "
+                    "No Trace（非持续火焰范围引爆 +20% 总增；Expert Planning 30% 冷却恢复可解析，"
+                    "+1 冷却使用次数未建模）。"
+                ),
+            ),
+        }
+        tracked_notables, base_en, base_zh = redtext_triage[asc_key]
+        matched_notables = [nm for nm in tracked_notables if nm.lower() in alloc_low_set]
+        if matched_notables:
+            alloc_suffix_en = f" Allocated red-text notables: {', '.join(matched_notables)}."
+            alloc_suffix_zh = f" 当前已点红字核心天赋：{'、'.join(matched_notables)}。"
+        else:
+            alloc_suffix_en = ""
+            alloc_suffix_zh = ""
+        _emit(
+            f"pob2_1_0_redtext_ascendancy_{asc_key}",
+            f"{sust_stats.ascendancy_name} (1.0 Red-Text Triage)",
+            "info",
+            base_en + alloc_suffix_en,
+            base_zh + alloc_suffix_zh,
+        )
 
     return out
 
@@ -2644,6 +2798,7 @@ def _collect_build_1_0_entity_deltas(
     config_input: Mapping[str, Any] | None = None,
     unmodeled_1_0_elements: Sequence[str] = (),
     loaded_tree_version: str | None = None,
+    has_native_1_0_data: bool | None = None,
 ) -> list[dict[str, Any]]:
     """Collect concrete PoE2 1.0.0 patch-note deltas for all equipped/allocated build entities."""
     if list_1_0_deltas_for_names is None:
@@ -2651,7 +2806,10 @@ def _collect_build_1_0_entity_deltas(
     tree_ver = loaded_tree_version or (
         str(tree_info.get("treeVersion") or "").strip() if isinstance(tree_info, Mapping) else None
     )
-    if not is_pob2_1_0_calc_drift_active(loaded_tree_version=tree_ver):
+    if not is_pob2_1_0_calc_drift_active(
+        loaded_tree_version=tree_ver,
+        has_native_1_0_data=has_native_1_0_data,
+    ):
         return []
 
     unique_names: list[str] = []
@@ -3615,7 +3773,7 @@ def _detect_duplicate_item_granted_spirit_groups(
         matching_grants = grants_by_skill.get(low) or []
         for grant in matching_grants:
             ws_a, ws_b = row["weapon_set"], grant["weapon_set"]
-            if ws_a == "Both" or ws_b == "Both" or ws_a == ws_b:
+            if weapon_sets_overlap(ws_a, ws_b):
                 sig = (low, row["group_index"])
                 if sig not in seen_manual:
                     seen_manual.add(sig)
@@ -3654,7 +3812,9 @@ def _resolve_audit_ws2_flags(
         return ws2_pop, ws2_tree
 
     has_swap_weapon = any(
-        isinstance(it, Mapping) and str(it.get("slot") or "") in ("Weapon 1 Swap", "Weapon 2 Swap")
+        isinstance(it, Mapping)
+        and str(it.get("slot") or "")
+        in ("Weapon 1 Swap", "Weapon 2 Swap", "Weapon 1 Set 3", "Weapon 2 Set 3")
         for it in items
     )
     has_ws2_skill = False
@@ -3663,9 +3823,10 @@ def _resolve_audit_ws2_flags(
             if not isinstance(sg, Mapping) or not sg.get("enabled", True):
                 continue
             is_ws2_only = (
-                str(sg.get("weaponSet") or "") == "Set 2"
+                normalize_weapon_set_label(sg.get("weaponSet")) in ("Set 2", "Set 3", "Set 2+3")
                 or (sg.get("weaponSet1") is False and sg.get("weaponSet2", True) is not False)
-                or str(sg.get("slot") or "") in ("Weapon 1 Swap", "Weapon 2 Swap")
+                or str(sg.get("slot") or "")
+                in ("Weapon 1 Swap", "Weapon 2 Swap", "Weapon 1 Set 3", "Weapon 2 Set 3")
             )
             if not is_ws2_only:
                 continue
@@ -3676,7 +3837,10 @@ def _resolve_audit_ws2_flags(
             ):
                 has_ws2_skill = True
                 break
-    has_ws2_tree = int(ws_raw.get("weaponSet2Passives") or 0) > 0
+    has_ws2_tree = (
+        int(ws_raw.get("weaponSet2Passives") or 0) > 0
+        or int(ws_raw.get("weaponSet3Passives") or 0) > 0
+    )
     ws2_pop = has_swap_weapon or has_ws2_skill
     ws2_tree = (not ws2_pop) and has_ws2_tree
     return ws2_pop, ws2_tree
@@ -3898,12 +4062,11 @@ def audit_build(
                 None,
             )
         if active_nm:
-            ws_lbl = sg.get("weaponSet")
             skill_weapon_sets.append(
                 SkillWeaponSetBinding(
                     group_index=int(sg.get("index") or 0),
                     skill_name=str(active_nm),
-                    weapon_set=ws_lbl if ws_lbl in ("Set 1", "Set 2", "Both") else "Both",
+                    weapon_set=normalize_weapon_set_label(sg.get("weaponSet")),
                     weapon_set_locked=bool(sg.get("weaponSetLocked")),
                     slot=sg.get("slot") or None,
                     source_item_name=sg.get("sourceItemName") or None,
@@ -3920,13 +4083,12 @@ def audit_build(
     for sr in skills_info.get("spiritReservations") or []:
         if not isinstance(sr, Mapping) or not sr.get("skillName"):
             continue
-        ws_lbl = sr.get("weaponSet")
         spirit_reservations.append(
             SpiritReservationEntry(
                 group_index=int(sr.get("groupIndex") or 0),
                 skill_name=str(sr.get("skillName")),
                 enabled=bool(sr.get("enabled", True)),
-                weapon_set=ws_lbl if ws_lbl in ("Set 1", "Set 2", "Both") else "Both",
+                weapon_set=normalize_weapon_set_label(sr.get("weaponSet")),
                 active_in_weapon_set=bool(sr.get("activeInWeaponSet", True)),
                 base_flat=round(float(sr.get("baseFlat") or 0.0), 2),
                 base_percent=round(
@@ -3940,13 +4102,12 @@ def audit_build(
         for sb in spirit_breakdown_raw:
             if not isinstance(sb, Mapping) or not sb.get("label"):
                 continue
-            ws_lbl = sb.get("weaponSet")
             spirit_reservations.append(
                 SpiritReservationEntry(
                     group_index=int(sb.get("groupIndex") or 0),
                     skill_name=str(sb.get("label")),
                     enabled=True,
-                    weapon_set=ws_lbl if ws_lbl in ("Set 1", "Set 2", "Both") else "Both",
+                    weapon_set=normalize_weapon_set_label(sb.get("weaponSet")),
                     active_in_weapon_set=True,
                     base_flat=round(float(sb.get("flatReserved") or 0.0), 2),
                     base_percent=round(float(sb.get("percentReserved") or 0.0), 2),
@@ -4105,16 +4266,19 @@ def audit_build(
     ws2_populated, ws2_tree_configured = _resolve_audit_ws2_flags(
         sust_stats_raw, ws_raw, summary_items, skills_info
     )
+    _multi_ws_labels = ("Both", "All", "Set 1+2", "Set 1+3", "Set 2+3")
     has_both_generic_auras = any(
         isinstance(b, Mapping)
-        and str(b.get("weaponSet") or "Both") == "Both"
+        and normalize_weapon_set_label(b.get("weaponSet") or "Both") in _multi_ws_labels
         and (
             int(round(float(b.get("totalReserved") or 0))) > 0
             or float(b.get("percentReserved") or 0.0) > 0.0
         )
         for b in spirit_breakdown_raw
     ) or any(
-        sr.enabled and sr.weapon_set == "Both" and (sr.reserved > 0 or sr.base_percent > 0.0)
+        sr.enabled
+        and normalize_weapon_set_label(sr.weapon_set) in _multi_ws_labels
+        and (sr.reserved > 0 or sr.base_percent > 0.0)
         for sr in spirit_reservations
     )
     is_dual_ws_spirit_overlap = False
@@ -4417,6 +4581,7 @@ def audit_build(
             alternate_main_skill=alt_stats.main_skill,
             weapon_set1_passives=int(ws_raw.get("weaponSet1Passives") or 0),
             weapon_set2_passives=int(ws_raw.get("weaponSet2Passives") or 0),
+            weapon_set3_passives=int(ws_raw.get("weaponSet3Passives") or 0),
             alternate_full_dps=round(alt_stats.effective_dps, 2),
             alternate_total_ehp=round(alt_stats.total_ehp, 2),
             ehp_drop_pct=round(ehp_drop, 2),
@@ -4707,9 +4872,9 @@ def audit_build(
         if not any(w.startswith("unmodeled_1_0_elements:") for w in warnings):
             warnings.append(
                 _loc(
-                    "Build includes PoE2 1.0.0 element(s) outside PoB2 0.5.5 native data "
+                    "Build includes PoE2 1.0.0 element(s) outside upstream PoB2 native data "
                     f"({', '.join(unmodeled_1_0_elements[:8])}).",
-                    "构筑包含 PoB2 0.5.5 暂未原生建模的 1.0.0 元素"
+                    "构筑包含上游 PoB2 暂未原生建模的 1.0.0 元素"
                     f"（{'、'.join(unmodeled_1_0_elements[:8])}）。",
                 )
             )

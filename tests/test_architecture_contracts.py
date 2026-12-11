@@ -834,6 +834,7 @@ def test_pob_service_subpackages_and_lua_layout_contracts() -> None:
         "list_valid_supports",
         "estimate_gold_respec_cost",
         "compare_slots",
+        "compare_target_checklist",
         "set_config",
         "set_patch_overlay",
         "alloc_passive_nodes",
@@ -962,10 +963,10 @@ def test_pob_service_subpackages_and_lua_layout_contracts() -> None:
     assert fix_gaps_pkg._parse_stat_gains is fg_parsers._parse_stat_gains
     assert fix_gaps_pkg.fix_build_gaps is fg_stages.fix_build_gaps
 
-    # Modular Lua layout
+    # Modular Lua layout (includes self-retiring 1.0 tree overlay bootstrap)
     bridge_path = LUA_DIR / "pob2_bridge.lua"
     assert bridge_path.is_file()
-    assert len(bridge_path.read_text(encoding="utf-8").splitlines()) < 350
+    assert len(bridge_path.read_text(encoding="utf-8").splitlines()) < 450
     modules_dir = LUA_DIR / "modules"
     assert modules_dir.is_dir()
     for lua_mod in (

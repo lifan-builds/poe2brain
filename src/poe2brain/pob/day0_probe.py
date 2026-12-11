@@ -122,9 +122,30 @@ class Day0ProbeSuiteReport(Poe2Model):
     probes: list[AscendancyTemplateProbe] = Field(default_factory=list)
 
 
+_POB2_BASE_NAME_RE = re.compile(r'^\s*name\s*=\s*"([^"]+)"', re.M)
+
+
+def _load_pob2_known_base_names() -> frozenset[str]:
+    """Return base item names recognized by local PoB2 Data/Bases/*.lua (empty if unavailable)."""
+    from poe2brain.config import get_pob2_paths
+
+    bases_dir = get_pob2_paths().src_dir / "Data" / "Bases"
+    if not bases_dir.is_dir():
+        return frozenset()
+    names: set[str] = set()
+    for lua_file in bases_dir.glob("*.lua"):
+        try:
+            text = lua_file.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        names.update(_POB2_BASE_NAME_RE.findall(text))
+    return frozenset(names)
+
+
 def _pick_live_bases(db_path: Path | None = None) -> dict[str, str]:
     """Dynamically pick high-level live PoE2 base item names from SQLite."""
     target = db_path or get_gamedata_db_path()
+    pob2_names = _load_pob2_known_base_names()
     con = sqlite3.connect(f"file:{target}?mode=ro", uri=True)
     try:
         def pick(item_class: str, tag: str | None = None) -> str:
@@ -142,12 +163,15 @@ def _pick_live_bases(db_path: Path | None = None) -> dict[str, str]:
             ).fetchall()
             if not rows:
                 return item_class
+            preferred_rows = (
+                [r for r in rows if str(r[0]) in pob2_names] if pob2_names else rows
+            ) or rows
             if tag is not None:
-                for nm, tj in rows:
+                for nm, tj in preferred_rows:
                     tags = json.loads(tj or "[]")
                     if tag in tags:
                         return str(nm)
-            return str(rows[0][0])
+            return str(preferred_rows[0][0])
 
         def pick_first(classes: tuple[str, ...], tag: str | None = None) -> str:
             for item_class in classes:
@@ -177,7 +201,7 @@ def _pick_live_bases(db_path: Path | None = None) -> dict[str, str]:
             "arm_gloves": pick("Gloves", "str_armour"),
             "arm_boots": pick("Boots", "str_armour"),
             "bow": pick("Bow"),
-            "warstaff": pick("Warstaff"),
+            "warstaff": pick_first(("Quarterstaff", "Warstaff")),
             "mace1h": pick("One Hand Mace"),
             "shield": pick_first(("Tower Shield", "Crest Shield", "Targe", "Shield"), "str_armour"),
             "amulet": pick("Amulet"),

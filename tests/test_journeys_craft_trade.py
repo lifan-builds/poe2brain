@@ -151,10 +151,10 @@ Item Level: 82
 --------
 Grants Skill: Level 19 Galvanic Shards
 --------
-98% increased Spell Damage
-+175 to maximum Mana
-+5 to Level of all Lightning Spell Skills (fractured)
-31% increased Cast Speed
+54% more Spell Damage
++4 to Level of all Lightning Spell Skills (fractured)
+26% increased Cast Speed
+35% increased Critical Spell Damage Bonus
 --------
 Fractured Item
 """
@@ -296,7 +296,7 @@ def test_journey4_all_8_items_parse_and_build_exact_trade2_queries() -> None:
     assert p7.fractured is True
     assert q7["filters"]["misc_filters"]["filters"]["fractured_item"] == {"option": "true"}
     and_ids_7 = {f["id"]: f.get("value") for f in q7["stats"][0]["filters"]}
-    assert and_ids_7["fractured.stat_1545858329"] == {"min": 5}  # Never floored to 4!
+    assert and_ids_7["fractured.stat_1545858329"] == {"min": 4}  # Never floored to 3!
 
     p8 = parse_clipboard_item(J4_08_SOUL_CORE_STACK, bundle)
     q8 = build_item_trade_query(p8, bundle=bundle)["query"]
@@ -451,7 +451,7 @@ def test_journey5_mid_craft_rescue_whittling_100pct_snipes_life_brick() -> None:
                 ("IncreasedSpirit5", AffixSide.PREFIX, 1, 54, False),
                 ("IncreasedEnergyShield10", AffixSide.PREFIX, 1, 80, False),
                 ("IncreasedLife1", AffixSide.PREFIX, 9, 1, False),
-                ("GlobalSpellGemsLevel3", AffixSide.SUFFIX, 1, 75, True),
+                ("GlobalSpellGemsLevel3", AffixSide.SUFFIX, 2, 75, True),
                 ("ColdResist8", AffixSide.SUFFIX, 1, 82, False),
             ]
             assert state.prefix_count == 3 and state.suffix_count == 2

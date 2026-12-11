@@ -31,6 +31,13 @@ _REAL_RESOLVE_FILTER_INSTALL_DIR = filter_preview_mod.resolve_filter_install_dir
 _REAL_POE2_FILTER_DIR = _REAL_DETECT_POE2_FILTER_DIR().expanduser().resolve()
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "live: marks tests requiring live external network access",
+    )
+
+
 @pytest.fixture(autouse=True)
 def _guard_real_poe2_filter_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

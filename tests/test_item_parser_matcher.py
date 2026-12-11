@@ -852,6 +852,7 @@ def test_trade_advisor_routing_and_deduplication() -> None:
         http_client.close()
 
 
+@pytest.mark.live
 def test_live_trade_advisor_candidates_with_pob2_text() -> None:
     advisor = TradeAdvisor()
     res = advisor.find_trade_candidates(
@@ -866,7 +867,7 @@ def test_live_trade_advisor_candidates_with_pob2_text() -> None:
         limit=3,
     )
     assert res.total_matches > 0
-    assert res.trade_url and "Forbidden%20Rites" in res.trade_url
+    assert res.trade_url and "Conquerors%20of%20Wraeclast" in res.trade_url
     assert len(res.listings) > 0
     first = res.listings[0]
     assert first.is_instant_buyout is True

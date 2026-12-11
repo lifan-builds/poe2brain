@@ -223,6 +223,8 @@ return function(ctx)
 		["Weapon 2"] = "Hallowed Focus",
 		["Weapon 1 Swap"] = "Attuned Wand",
 		["Weapon 2 Swap"] = "Hallowed Focus",
+		["Weapon 1 Set 3"] = "Attuned Wand",
+		["Weapon 2 Set 3"] = "Hallowed Focus",
 		["Helmet"] = "Twig Circlet",
 		["Body Armour"] = "Hexer's Robe",
 		["Gloves"] = "Torn Gloves",
@@ -790,7 +792,66 @@ return function(ctx)
 		error("Could not auto-detect compatible slot for item base '" .. tostring(item.baseName) .. "'", 0)
 	end
 
+	local function getWeaponSetCount(build)
+		local itemsTab = build and build.itemsTab
+		if itemsTab and type(itemsTab.GetWeaponSetCount) == "function" then
+			local ok, cnt = pcall(itemsTab.GetWeaponSetCount, itemsTab)
+			if ok and type(cnt) == "number" and cnt >= 2 then
+				return cnt
+			end
+		end
+		return 2
+	end
+
+	local function getActiveWeaponSet(build)
+		local itemSet = build and build.itemsTab and build.itemsTab.activeItemSet
+		if type(itemSet) ~= "table" then
+			return 1
+		end
+		if type(itemSet.weaponSet) == "number" then
+			return itemSet.weaponSet
+		end
+		return itemSet.useSecondWeaponSet and 2 or 1
+	end
+
+	local function setActiveWeaponSet(build, weaponSet)
+		local itemSet = build and build.itemsTab and build.itemsTab.activeItemSet
+		if type(itemSet) ~= "table" then
+			return
+		end
+		local ws = tonumber(weaponSet) or 1
+		if type(itemSet.weaponSet) == "number" or (build.itemsTab and type(build.itemsTab.GetWeaponSetCount) == "function") then
+			itemSet.weaponSet = ws
+		else
+			itemSet.useSecondWeaponSet = (ws == 2)
+		end
+	end
+
+	local function slotWeaponSetNumber(slotName)
+		local s = tostring(slotName or "")
+		if s:match("^Weapon [12] Set 3") then
+			return 3
+		end
+		if s:match("^Weapon [12] Swap") then
+			return 2
+		end
+		if s == "Weapon 1" or s == "Weapon 2" or s:match("^Weapon [12] ") then
+			return 1
+		end
+		return nil
+	end
+
+	local function isInactiveWeaponSlot(slotName, activeSet)
+		local ws = slotWeaponSetNumber(slotName)
+		return ws ~= nil and ws ~= (tonumber(activeSet) or 1)
+	end
+
 	ctx.jsonObj = jsonObj
+	ctx.getWeaponSetCount = getWeaponSetCount
+	ctx.getActiveWeaponSet = getActiveWeaponSet
+	ctx.setActiveWeaponSet = setActiveWeaponSet
+	ctx.slotWeaponSetNumber = slotWeaponSetNumber
+	ctx.isInactiveWeaponSlot = isInactiveWeaponSlot
 	ctx.writeFrame = writeFrame
 	ctx.zlib = zlib
 	ctx.zlibVer = zlibVer

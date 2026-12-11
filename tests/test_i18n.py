@@ -51,8 +51,8 @@ def test_locale_catalog_is_cached_and_populated() -> None:
     assert isinstance(cat1, LocaleCatalog)
     assert cat1 is cat2
 
-    assert len(cat1.build_names["class"]) == 8
-    assert len(cat1.build_names["ascendancy"]) == 23
+    assert len(cat1.build_names["class"]) == 10
+    assert len(cat1.build_names["ascendancy"]) == 27
     assert len(cat1.item_modifier_templates) > 500
     assert len(cat1.uniques_by_name) > 400
     assert len(cat1.dds_to_bases) > 500
@@ -319,7 +319,7 @@ def test_sqlite_dds_file_and_art_leaf_resolution_without_slang_hotfix() -> None:
             db.query_one("SELECT COUNT(*) AS n FROM augments WHERE dds_file IS NOT NULL")["n"]
         )
     assert u_cnt >= 400
-    assert g_cnt >= 1500
+    assert g_cnt >= 1300
     assert a_cnt >= 300
 
     assert "uhtredslegacy" not in UNIQUE_ICON_LEAF_MAP

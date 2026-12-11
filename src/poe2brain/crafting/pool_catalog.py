@@ -687,8 +687,15 @@ def _norm_key(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.strip().lower()).strip("_")
 
 
+def _split_stat_clauses(stat_text: str) -> list[str]:
+    if not stat_text:
+        return []
+    return [c.strip() for c in re.split(r"[\r\n]+|\s*;\s*", stat_text) if c.strip()]
+
+
 def _extract_primary_roll_bounds(stat_text: str) -> tuple[float, float] | None:
-    first_line = stat_text.splitlines()[0] if stat_text else ""
+    clauses = _split_stat_clauses(stat_text)
+    first_line = clauses[0] if clauses else ""
     range_m = re.search(r"\(([+-]?\d+(?:\.\d+)?)\s*-\s*([+-]?\d+(?:\.\d+)?)\)", first_line)
     if range_m:
         a, b = abs(float(range_m.group(1))), abs(float(range_m.group(2)))
@@ -1376,7 +1383,9 @@ class PoolCatalog:
         # pattern (rejecting conditional variants like "while on Full Mana" or "further than 6m")
         # and its roll magnitude satisfies the target floor.
         if pool_filter is None:
-            top_line_pat = _strip_numbers_to_pattern(top.stat_text.splitlines()[0])
+            top_clauses = _split_stat_clauses(top.stat_text)
+            top_first = top_clauses[0] if top_clauses else top.stat_text
+            top_line_pat = _strip_numbers_to_pattern(top_first)
             chosen_bounds = [
                 b[0] for m in chosen if (b := _extract_primary_roll_bounds(m.stat_text)) is not None
             ]
@@ -1398,7 +1407,7 @@ class PoolCatalog:
                 matching_line = next(
                     (
                         ln
-                        for ln in cand.stat_text.splitlines()
+                        for ln in _split_stat_clauses(cand.stat_text)
                         if _strip_numbers_to_pattern(ln) == top_line_pat
                     ),
                     None,

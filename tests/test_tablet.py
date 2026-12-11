@@ -138,7 +138,7 @@ def test_inspect_all_8_tablets_sqlite_pools_exclude_corrupted_and_sum_to_100() -
     for slug in ALL_TABLET_SLUGS:
         report = inspect_tablet(slug)
         assert report.base_group_slug == slug
-        assert report.item_class == "TowerAugmentation"
+        assert report.item_class == "Tablet"
         assert report.max_prefixes == 2
         assert report.max_suffixes == 2
         assert report.default_uses == 10

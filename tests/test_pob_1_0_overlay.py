@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Generator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -22,7 +23,11 @@ from poe2brain.pob.audit import (
     _detect_pob2_1_0_calc_drift,
     is_pob2_1_0_calc_drift_active,
 )
-from poe2brain.pob.bridge import Pob2Bridge, resolve_default_patch_overlay
+from poe2brain.pob.bridge import (
+    Pob2Bridge,
+    has_native_pob2_1_0_data,
+    resolve_default_patch_overlay,
+)
 from poe2brain.pob.day0_probe import _template_items_and_skill
 from poe2brain.pob.fix_gaps.stages import fix_build_gaps
 from poe2brain.pob.guide_importers import _FALLBACK_ASCENDANCY_TO_CLASS
@@ -46,12 +51,14 @@ def _minimal_pob_xml(
     class_name: str = "Witch",
     ascendancy_name: str = "None",
     level: int = 80,
+    tree_version: str = "0_5",
+    weapon_set: int | None = None,
     skills: list[tuple[str, list[str]]] | None = None,
     items: list[tuple[int, str, str]] | None = None,
     config_inputs: dict[str, tuple[str, str]] | None = None,
     custom_mods: str = "",
 ) -> str:
-    """Build a minimal valid PoB2 `0_5` XML for live LuaJIT overlay verification."""
+    """Build a minimal valid PoB2 XML (`0_5` or `1_0`) for live LuaJIT overlay verification."""
     skill_blocks: list[str] = []
     for idx, (active_name, supports) in enumerate(skills or [("Arc", [])], start=1):
         gem_lines = [
@@ -87,18 +94,26 @@ def _minimal_pob_xml(
         )
         cfg_lines.append(f'      <Input name="customMods" string="{escaped}"/>')
 
-    class_ids: dict[str, tuple[int, int]] = {
+    class_ids_0_5: dict[str, tuple[int, int]] = {
         "Ranger": (1, 2),
         "Huntress": (2, 8),
         "Witch": (6, 1),
     }
-    cls_id, cls_int_id = class_ids.get(class_name, (6, 1))
+    class_ids_1_0: dict[str, tuple[int, int]] = {
+        "Witch": (1, 1),
+        "Ranger": (2, 2),
+        "Duelist": (3, 3),
+        "Shadow": (4, 4),
+    }
+    cls_map = class_ids_1_0 if tree_version == "1_0" else class_ids_0_5
+    cls_id, cls_int_id = cls_map.get(class_name, (1, 1) if tree_version == "1_0" else (6, 1))
+    ws_attr = f' weaponSet="{weapon_set}"' if weapon_set is not None else ""
     return (
         "<PathOfBuilding2>\n"
         f'  <Build level="{level}" targetVersion="0_1" className="{class_name}" '
         f'ascendClassName="{ascendancy_name}" mainSocketGroup="1"/>\n'
         '  <Tree activeSpec="1">\n'
-        f'    <Spec treeVersion="0_5" classId="{cls_id}" ascendClassId="0" '
+        f'    <Spec treeVersion="{tree_version}" classId="{cls_id}" ascendClassId="0" '
         f'classInternalId="{cls_int_id}" nodes=""/>\n'
         "  </Tree>\n"
         '  <Skills activeSkillSet="1">\n'
@@ -108,7 +123,7 @@ def _minimal_pob_xml(
         "  </Skills>\n"
         '  <Items activeItemSet="1">\n'
         + "\n".join(item_blocks)
-        + '\n    <ItemSet id="1">\n'
+        + f'\n    <ItemSet id="1"{ws_attr}>\n'
         + "\n".join(slot_blocks)
         + "\n    </ItemSet>\n"
         "  </Items>\n"
@@ -137,15 +152,45 @@ def live_bridge() -> Generator[Pob2Bridge, None, None]:
 
 def test_patch_overlay_defaults_on_for_pre_1_0_tree_and_auto_disables_on_tree_1_0(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     monkeypatch.delenv("POE2BRAIN_POB_PATCH_OVERLAY", raising=False)
+    assert has_native_pob2_1_0_data() is False
     assert is_pob2_1_0_calc_drift_active(loaded_tree_version="0_5") is True
     assert resolve_default_patch_overlay(loaded_tree_version="0_5") == "1.0"
 
-    # Auto-disables cleanly once upstream PoB2 ships TreeData/1_0
-    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0") is False
-    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0_0") is False
-    assert resolve_default_patch_overlay(loaded_tree_version="1_0") == "off"
+    # Decoupled retirement: TreeData/1_0 alone (PoB2 v0.25.0) keeps 1.0 formula/gem/item overlay ON
+    # while upstream Data/*.lua is still on 0.5.5 .datc64 exports.
+    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0") is True
+    assert resolve_default_patch_overlay(loaded_tree_version="1_0") == "1.0"
+
+    # Auto-retires cleanly ONLY once upstream PoB2 Data/*.lua actually ships 1.0 .datc64 exports
+    assert (
+        is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0", has_native_1_0_data=True)
+        is False
+    )
+    assert (
+        resolve_default_patch_overlay(loaded_tree_version="1_0", has_native_1_0_data=True)
+        == "off"
+    )
+
+    fake_src = tmp_path / "src"
+    (fake_src / "Data").mkdir(parents=True)
+    (fake_src / "Data" / "Misc.lua").write_text(
+        "data.inevitableCritDamageBonusPerReroll = -50\n", encoding="utf-8"
+    )
+    assert has_native_pob2_1_0_data(fake_src) is True
+    assert resolve_default_patch_overlay(loaded_tree_version="1_0", pob2_src_dir=fake_src) == "off"
+
+    fake_gems_src = tmp_path / "src_gems"
+    (fake_gems_src / "Data").mkdir(parents=True)
+    (fake_gems_src / "Data" / "Misc.lua").write_text(
+        "data.inevitableCritDamageBonusPerReroll = -30\n", encoding="utf-8"
+    )
+    (fake_gems_src / "Data" / "Gems.lua").write_text(
+        'name = "Shockburst Shards"\n', encoding="utf-8"
+    )
+    assert has_native_pob2_1_0_data(fake_gems_src) is True
 
     # Explicit env override still permits A/B diff mode
     monkeypatch.setenv("POE2BRAIN_POB_PATCH_OVERLAY", "off")
@@ -1336,7 +1381,7 @@ def test_day0_upgrades_guide_importers_and_fix_gaps_1_0() -> None:
     # guide_importers: Spirit Walker -> Huntress (fixed bug) + Duelist/Shadow aliases
     assert _FALLBACK_ASCENDANCY_TO_CLASS["spiritwalker"] == ("Huntress", "Spirit Walker")
     assert _FALLBACK_ASCENDANCY_TO_CLASS["theknight"] == ("Duelist", "Knight")
-    assert _FALLBACK_ASCENDANCY_TO_CLASS["themasteratarms"] == ("Duelist", "Master-at-Arms")
+    assert _FALLBACK_ASCENDANCY_TO_CLASS["themasteratarms"] == ("Duelist", "Master at Arms")
     assert _FALLBACK_ASCENDANCY_TO_CLASS["theassassin"] == ("Shadow", "Assassin")
     assert _FALLBACK_ASCENDANCY_TO_CLASS["theinfiltrator"] == ("Shadow", "Infiltrator")
 
@@ -1419,13 +1464,18 @@ def test_day0_upgrades_guide_importers_and_fix_gaps_1_0() -> None:
     )
 
 
-def _connected_path_to_keystone(target_node_id: int, class_name: str = "Witch") -> list[int]:
-    """Return a valid connected passive path from class start to `target_node_id` on 0_5 tree."""
+def _connected_path_to_keystone(
+    target_node_id: int,
+    class_name: str = "Witch",
+    *,
+    tree_version: str = "0_5",
+) -> list[int]:
+    """Return a valid connected passive path from class start to `target_node_id`."""
     from collections import deque
 
     from poe2brain.knowledge.tree import try_load_passive_tree
 
-    tree = try_load_passive_tree()
+    tree = try_load_passive_tree(version=tree_version)
     assert tree is not None
     start_id = tree.get_class(class_name).start_node_id  # type: ignore[union-attr]
     parent: dict[int, int | None] = {start_id: None}
@@ -1455,6 +1505,8 @@ def _minimal_pob_xml_with_nodes(
     class_name: str = "Witch",
     ascendancy_name: str = "None",
     level: int = 80,
+    tree_version: str = "0_5",
+    weapon_set: int | None = None,
     skills: list[tuple[str, list[str]]] | None = None,
     items: list[tuple[int, str, str]] | None = None,
     config_inputs: dict[str, tuple[str, str]] | None = None,
@@ -1464,6 +1516,8 @@ def _minimal_pob_xml_with_nodes(
         class_name=class_name,
         ascendancy_name=ascendancy_name,
         level=level,
+        tree_version=tree_version,
+        weapon_set=weapon_set,
         skills=skills,
         items=items,
         config_inputs=config_inputs,
@@ -1586,7 +1640,7 @@ def test_overlay_renamed_supports_skills_bases_and_rune_of_liberation(
     assert "Blind II" in g1_names
     assert "Ambush" in g1_names
     assert "Elemental Armament III" in g1_names
-    assert "Empowered Sparks I" in g1_names
+    assert "Empowered Sparks II" in g1_names
     assert "Brutality III" in g1_names
 
     g2_names = {g["name"] for g in groups[1]["gems"]}
@@ -2687,6 +2741,328 @@ def test_audit_1_0_deep_drift_and_anti_synergy_alerts() -> None:
         "pob2_1_0_drift_rake_bleed",
     ):
         assert banned not in safe_codes, f"Unexpected false-positive alert: {banned}"
+
+
+def test_v025_native_1_0_mechanics_decoupling_and_third_weapon_set_ab(
+    live_bridge: Pob2Bridge,
+) -> None:
+    """Verify PoB2 v0.25.0 native 1.0 tree/mechanics + decoupled overlay + #2684 weaponSet ABI."""
+    live_bridge.set_patch_overlay("1.0")
+    pong = live_bridge.ping()
+    assert pong["treeVersion"] == "1_0"
+    assert pong["hasNativeTree10"] is True
+    assert pong["hasNative10Data"] is False
+    assert pong["tree10OverlayActive"] is False
+    assert pong["patchOverlay"] == "1.0"
+
+    club = "Rarity: NORMAL\nWooden Club\nImplicits: 0\n"
+    bow = "Rarity: NORMAL\nCrude Bow\nImplicits: 0\n"
+    wand = (
+        "Rarity: RARE\n"
+        "Arcane Test Wand\n"
+        "Withered Wand\n"
+        "Implicits: 0\n"
+        "100% increased Spell Damage\n"
+    )
+
+    # 1. ES -> Stun/Ailment Threshold (#2704) + Indomitable Will redirect + cross-slot isolation
+    p_ew = _connected_path_to_keystone(3894, class_name="Witch", tree_version="1_0")
+    xml_ew = _minimal_pob_xml_with_nodes(
+        nodes=p_ew,
+        tree_version="1_0",
+        skills=[("Arc", [])],
+        custom_mods="+100 to maximum Energy Shield\n+3000 to maximum Mana",
+    )
+    xml_ew_iw = _minimal_pob_xml_with_nodes(
+        nodes=p_ew,
+        tree_version="1_0",
+        skills=[("Arc", [])],
+        custom_mods="+100 to maximum Energy Shield\n+3000 to maximum Mana\nIndomitable Will",
+    )
+    live_bridge.call("load_build_xml", {"slot": "v25_ew", "xml": xml_ew})
+    ew_before = live_bridge.call("get_build_summary", {"slot": "v25_ew"})["stats"]
+    live_bridge.call("load_build_xml", {"slot": "v25_ew_iw", "xml": xml_ew_iw})
+    ew_iw = live_bridge.call("get_build_summary", {"slot": "v25_ew_iw"})["stats"]
+    ew_after = live_bridge.call("get_build_summary", {"slot": "v25_ew"})["stats"]
+    assert ew_iw["StunThreshold"] > ew_before["StunThreshold"] + 900
+    assert ew_iw["AilmentThreshold"] > ew_before["AilmentThreshold"] + 900
+    assert ew_after["StunThreshold"] == pytest.approx(ew_before["StunThreshold"], abs=1e-6)
+    assert ew_after["AilmentThreshold"] == pytest.approx(ew_before["AilmentThreshold"], abs=1e-6)
+
+    # 2. Native #2705 Charge-consumed (Frenetic 40270), Flask-used (Potent Port 28195),
+    #    Martial Weapon (Spellblade 49984), and #2706 Combat-state (Buried Blades 9675)
+    p_sb = _connected_path_to_keystone(49984, class_name="Witch", tree_version="1_0")
+    live_bridge.call(
+        "load_build_xml",
+        {
+            "slot": "v25_sb_club",
+            "xml": _minimal_pob_xml_with_nodes(
+                nodes=p_sb, tree_version="1_0", items=[(1, "Weapon 1", club)]
+            ),
+        },
+    )
+    live_bridge.call(
+        "load_build_xml",
+        {
+            "slot": "v25_sb_wand",
+            "xml": _minimal_pob_xml_with_nodes(
+                nodes=p_sb,
+                tree_version="1_0",
+                items=[(1, "Weapon 1", "Rarity: NORMAL\nWithered Wand\nImplicits: 0\n")],
+            ),
+        },
+    )
+    sb_club_dps = live_bridge.call("get_build_summary", {"slot": "v25_sb_club"})["stats"][
+        "TotalDPS"
+    ]
+    sb_wand_dps = live_bridge.call("get_build_summary", {"slot": "v25_sb_wand"})["stats"][
+        "TotalDPS"
+    ]
+    assert sb_club_dps > sb_wand_dps * 1.25
+
+    p_pp = _connected_path_to_keystone(28195, class_name="Witch", tree_version="1_0")
+    live_bridge.call(
+        "load_build_xml",
+        {"slot": "v25_pp_no", "xml": _minimal_pob_xml_with_nodes(nodes=p_pp, tree_version="1_0")},
+    )
+    live_bridge.call(
+        "load_build_xml",
+        {
+            "slot": "v25_pp_yes",
+            "xml": _minimal_pob_xml_with_nodes(
+                nodes=p_pp,
+                tree_version="1_0",
+                config_inputs={"conditionUsingManaFlask": ("boolean", "true")},
+            ),
+        },
+    )
+    assert (
+        live_bridge.call("get_build_summary", {"slot": "v25_pp_yes"})["stats"]["TotalDPS"]
+        > live_bridge.call("get_build_summary", {"slot": "v25_pp_no"})["stats"]["TotalDPS"] * 1.15
+    )
+
+    p_bb = _connected_path_to_keystone(9675, class_name="Witch", tree_version="1_0")
+    live_bridge.call(
+        "load_build_xml",
+        {"slot": "v25_bb_no", "xml": _minimal_pob_xml_with_nodes(nodes=p_bb, tree_version="1_0")},
+    )
+    live_bridge.call(
+        "load_build_xml",
+        {
+            "slot": "v25_bb_yes",
+            "xml": _minimal_pob_xml_with_nodes(
+                nodes=p_bb,
+                tree_version="1_0",
+                config_inputs={"multiplierBuriedBladesInPresence": ("number", "1")},
+            ),
+        },
+    )
+    assert (
+        live_bridge.call("get_build_summary", {"slot": "v25_bb_yes"})["stats"]["TotalDPS"]
+        > live_bridge.call("get_build_summary", {"slot": "v25_bb_no"})["stats"]["TotalDPS"] * 1.05
+    )
+
+    # 3. Native #2698 Trarthan Ingenuity (33420): Grenade with Club ON vs OFF vs Wand
+    p_ti = _connected_path_to_keystone(33420, class_name="Witch", tree_version="1_0")
+    live_bridge.call(
+        "load_build_xml",
+        {
+            "slot": "v25_ti_off",
+            "xml": _minimal_pob_xml_with_nodes(
+                tree_version="1_0",
+                skills=[("Explosive Grenade", [])],
+                items=[(1, "Weapon 1", club)],
+            ),
+        },
+    )
+    live_bridge.call(
+        "load_build_xml",
+        {
+            "slot": "v25_ti_club",
+            "xml": _minimal_pob_xml_with_nodes(
+                nodes=p_ti,
+                tree_version="1_0",
+                skills=[("Explosive Grenade", [])],
+                items=[(1, "Weapon 1", club)],
+            ),
+        },
+    )
+    live_bridge.call(
+        "load_build_xml",
+        {
+            "slot": "v25_ti_wand",
+            "xml": _minimal_pob_xml_with_nodes(
+                nodes=p_ti,
+                tree_version="1_0",
+                skills=[("Explosive Grenade", [])],
+                items=[(1, "Weapon 1", wand)],
+            ),
+        },
+    )
+    assert live_bridge.call("get_build_summary", {"slot": "v25_ti_off"})["stats"]["FullDPS"] == 0
+    assert live_bridge.call("get_build_summary", {"slot": "v25_ti_club"})["stats"]["FullDPS"] > 0
+    assert live_bridge.call("get_build_summary", {"slot": "v25_ti_wand"})["stats"]["FullDPS"] == 0
+
+    # 4. Native #2703 Arcane Archery (55208): single 50% less scaling (ZERO double-apply!)
+    p_aa = _connected_path_to_keystone(55208, class_name="Witch", tree_version="1_0")
+    live_bridge.call(
+        "load_build_xml",
+        {
+            "slot": "v25_aa_nowand",
+            "xml": _minimal_pob_xml_with_nodes(
+                nodes=p_aa, tree_version="1_0", items=[(1, "Weapon 1", bow)]
+            ),
+        },
+    )
+    live_bridge.call(
+        "load_build_xml",
+        {
+            "slot": "v25_aa_wand",
+            "xml": _minimal_pob_xml_with_nodes(
+                nodes=p_aa,
+                tree_version="1_0",
+                items=[(1, "Weapon 1", bow), (2, "Weapon 2", wand)],
+            ),
+        },
+    )
+    aa_0 = live_bridge.call("get_build_summary", {"slot": "v25_aa_nowand"})["stats"]["TotalDPS"]
+    aa_w = live_bridge.call("get_build_summary", {"slot": "v25_aa_wand"})["stats"]["TotalDPS"]
+    # 100% inc Spell Damage wand halved once -> +50% inc (NOT +25% double-applied)
+    assert aa_w / aa_0 == pytest.approx(1.462, rel=0.05)
+
+    # 5. Native #2684 Third Weapon Set ABI (weaponSet=2 swap + Gain an additional Weapon Set)
+    live_bridge.call(
+        "load_build_xml",
+        {
+            "slot": "v25_ws2",
+            "xml": _minimal_pob_xml(
+                tree_version="1_0",
+                weapon_set=2,
+                items=[(1, "Weapon 1", club), (2, "Weapon 1 Swap", wand)],
+            ),
+        },
+    )
+    sm_ws2 = live_bridge.call("get_build_summary", {"slot": "v25_ws2", "includeWeaponSwap": True})
+    assert sm_ws2["skills"]["itemTabWeaponSet"] == 2
+    assert sm_ws2["skills"]["socketGroups"][0]["weaponSet3"] is True
+    assert sm_ws2["weaponSwap"]["activeSet"] == 2
+    assert sm_ws2["weaponSwap"]["alternateSet"] == 1
+    assert sm_ws2["weaponSwap"]["weaponSetCount"] == 2
+    assert sm_ws2["weaponSwap"]["weaponSet3Passives"] == 0
+    assert sm_ws2["stats"]["TotalDPS"] > sm_ws2["weaponSwap"]["alternateStats"]["TotalDPS"] * 1.8
+
+    live_bridge.call(
+        "load_build_xml",
+        {
+            "slot": "v25_ws3",
+            "xml": _minimal_pob_xml(
+                tree_version="1_0",
+                weapon_set=3,
+                items=[
+                    (1, "Weapon 1", club),
+                    (2, "Weapon 1 Swap", club),
+                    (3, "Weapon 1 Set 3", wand),
+                ],
+                custom_mods="Gain an additional Weapon Set",
+            ),
+        },
+    )
+    sm_ws3 = live_bridge.call("get_build_summary", {"slot": "v25_ws3", "includeWeaponSwap": True})
+    assert sm_ws3["skills"]["itemTabWeaponSet"] == 3
+    assert sm_ws3["weaponSwap"]["weaponSetCount"] == 3
+    assert sm_ws3["stats"]["TotalDPS"] > sm_ws3["weaponSwap"]["alternateStats"]["TotalDPS"] * 1.8
+    assert {entry["set"] for entry in sm_ws3["weaponSwap"]["alternateSets"]} == {1, 2}
+    assert "weaponSet1NodeIds" in sm_ws3["tree"]
+    assert "weaponSet2NodeIds" in sm_ws3["tree"]
+    assert "weaponSet3NodeIds" in sm_ws3["tree"]
+
+    # With activeSet=1 and 3 weapon sets unlocked, Set 3 is evaluated in alternateSets
+    live_bridge.call(
+        "load_build_xml",
+        {
+            "slot": "v25_ws1_with_ws3",
+            "xml": _minimal_pob_xml(
+                tree_version="1_0",
+                weapon_set=1,
+                items=[
+                    (1, "Weapon 1", club),
+                    (2, "Weapon 1 Set 3", wand),
+                ],
+                custom_mods="Gain an additional Weapon Set",
+            ),
+        },
+    )
+    sm_ws1_3 = live_bridge.call(
+        "get_build_summary", {"slot": "v25_ws1_with_ws3", "includeWeaponSwap": True}
+    )
+    assert sm_ws1_3["weaponSwap"]["activeSet"] == 1
+    assert sm_ws1_3["weaponSwap"]["alternateSet"] == 3
+    alt_by_set = {entry["set"]: entry["stats"] for entry in sm_ws1_3["weaponSwap"]["alternateSets"]}
+    assert 3 in alt_by_set
+    assert alt_by_set[3]["TotalDPS"] > sm_ws1_3["stats"]["TotalDPS"] * 1.8
+
+
+def test_rank_passive_notables_fast_env_and_defence_only_parity(
+    live_bridge: Pob2Bridge,
+) -> None:
+    """`rank_passive_notables` resets 1.0 flags on fastEnv reuse and matches exact TotalEHP."""
+    es_body = (
+        "Rarity: RARE\n"
+        "Regalia\n"
+        "Vile Robe\n"
+        "Implicits: 0\n"
+        "+250 to maximum Energy Shield\n"
+        "+80 to maximum Life\n"
+        "+40% to Fire Resistance\n"
+        "+40% to Cold Resistance\n"
+        "+40% to Lightning Resistance\n"
+    )
+    xml = _minimal_pob_xml_with_nodes(
+        nodes=[44871, 56216, 9485, 60685],
+        class_name="Witch",
+        tree_version="1_0",
+        skills=[("Arc", []), ("Cast on Critical", ["Comet"])],
+        items=[(1, "Body Armour", es_body)],
+        custom_mods="10% increased maximum Energy Shield\n"
+        "Pain Attunement\n"
+        "Deal 20% more Damage for 8 seconds when you are Hit by an Enemy when on Low Life",
+    )
+    live_bridge.set_patch_overlay("1.0")
+    live_bridge.call("load_build_xml", {"slot": "rank_ehp_10", "xml": xml})
+
+    ranked = live_bridge.call(
+        "rank_passive_notables",
+        {
+            "slot": "rank_ehp_10",
+            "stat": "TotalEHP",
+            "maxPathDist": 4,
+            "sortBy": "perPoint",
+            "topN": 5,
+        },
+    )
+    assert ranked["elapsedMs"] < 10_000
+    assert len(ranked["notables"]) > 0
+
+    # Cross-check top ranked notable against full exact what_if (no fastEnv / no defence-only skip)
+    top = ranked["notables"][0]
+    path_ids = top["pathNodeIds"] or [top["nodeId"]]
+    wf = BuildService(bridge=live_bridge).what_if(slot="rank_ehp_10", alloc_node_ids=path_ids)
+    assert top["fullPathDelta"] == pytest.approx(wf.total_ehp_delta, abs=0.05)
+
+    # Also verify offence ranking works cleanly after defence-only ranking restored calcs hooks
+    ranked_dps = live_bridge.call(
+        "rank_passive_notables",
+        {
+            "slot": "rank_ehp_10",
+            "stat": "EffectiveDPS",
+            "maxPathDist": 4,
+            "sortBy": "perPoint",
+            "topN": 5,
+        },
+    )
+    assert ranked_dps["baseValue"] > 0
+    assert len(ranked_dps["notables"]) > 0
+
 
 
 

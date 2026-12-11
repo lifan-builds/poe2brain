@@ -277,17 +277,19 @@ def _fast_attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any] | No
         and _parse_version_tuple(effective_patch)[:2]
         > _parse_version_tuple(loaded_tree.replace("_", "."))[:2]
     ):
+        upgrade_cmd = _fast_upgrade_command(realm)
         notices.append(
             {
                 "code": "pob2_tree_lag",
                 "message": (
                     f"Local PoB2 engine tree ({loaded_tree}) lags behind PoE2 {effective_patch}; "
-                    "poe2brain's built-in Lua 1.0 overlay is active for core 1.0.0 rules until "
-                    "upstream PathOfBuilding-PoE2 ships TreeData/1_0."
+                    "poe2brain's built-in Lua 1.0 overlay is active — run "
+                    f"`{upgrade_cmd}` (or `poe2 bootstrap pob2 --force`) to sync "
+                    "native TreeData/1_0."
                 ),
                 "loaded_tree_version": loaded_tree,
                 "live_patch": effective_patch,
-                "upgrade_command": _fast_upgrade_command(realm),
+                "upgrade_command": upgrade_cmd,
             }
         )
     if not notices:
@@ -2015,7 +2017,13 @@ def _exec_odds_canonical(
                     "desecrated"
                     if (
                         lv_entry is not None
-                        and any(b in lv_entry.name for b in ("Jawbone", "Rib", "Collarbone"))
+                        and (
+                            lv_entry.category == "bone"
+                            or any(
+                                b in lv_entry.name
+                                for b in ("Jawbone", "Rib", "Collarbone", "Cranium")
+                            )
+                        )
                     )
                     else "normal"
                 )

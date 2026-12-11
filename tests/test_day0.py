@@ -77,8 +77,10 @@ def test_day0_geared_pob2_probes_unlock_slots_inflation_and_subascendancy() -> N
     assert inf.baseline_dps > 1000.0
     assert inf.best_8pt_dps is not None and inf.best_8pt_dps.dps_mult > 1.5
     inf_by = {nd.notable_name: nd for nd in inf.notable_deltas}
-    assert inf_by["Grinning Immolation"].dps_mult == pytest.approx(1.309, abs=0.08)
-    assert "resource_replacement" in inf_by["Pyromantic Pact"].unmodeled_tags
+    assert "Grinning Immolation" not in inf_by  # Removed in PoE2 1.0.0
+    assert inf_by["Demonic Possession"].dps_mult == pytest.approx(1.43, abs=0.08)
+    assert inf_by["Pyromantic Pact"].dps_mult > 1.03
+    assert "granted_skill_payload" in inf_by["Vassal of K'Tash"].unmodeled_tags
 
     dv = probe_ascendancy_day0("Disciple of Varashta")
     dv_by = {nd.notable_name: nd for nd in dv.notable_deltas}
@@ -96,7 +98,8 @@ def test_day0_geared_pob2_probes_unlock_slots_inflation_and_subascendancy() -> N
 
     ch = probe_ascendancy_day0("Acolyte of Chayula")
     assert len(ch.inflation_warnings) >= 1
-    assert ch.hc_tail_risk is not None and ch.hc_tail_risk.zero_spirit_tax is True
+    # PoE2 1.0 removed Embrace the Darkness (0 Spirit) from Acolyte of Chayula
+    assert ch.hc_tail_risk is not None and ch.hc_tail_risk.zero_spirit_tax is False
 
     sw = probe_ascendancy_day0("Spirit Walker")
     assert sw.hc_tail_risk is not None and sw.hc_tail_risk.negative_passive_tax is False

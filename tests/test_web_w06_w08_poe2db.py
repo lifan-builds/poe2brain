@@ -216,8 +216,8 @@ def test_wiki_gem_unlocks_scaling_and_deduplication() -> None:
     ice_shot = _invoke_json("wiki", "gem", "Ice Shot")
     assert ice_shot["gem_kind"] == "active"
     assert ice_shot["support_tier"] is None
-    assert ice_shot["uncut_gem_tier"] == 9
-    assert ice_shot["required_level"] == 31
+    assert ice_shot["uncut_gem_tier"] == 5
+    assert ice_shot["required_level"] == 15
     assert ice_shot["req_dex"] == 57
     assert ice_shot["req_str"] == 0
     assert ice_shot["req_int"] == 0
@@ -225,24 +225,23 @@ def test_wiki_gem_unlocks_scaling_and_deduplication() -> None:
     assert len(ice_shot["quality_20_effects"]) >= 1
 
     levels_ice = {s["gem_level"]: s for s in ice_shot["level_scaling"]}
-    for lv in (1, 9, 10, 18, 20, 21):
+    for lv in (1, 5, 10, 18, 20, 21):
         assert lv in levels_ice
-    assert levels_ice[20]["attack_damage_pct"] > levels_ice[18]["attack_damage_pct"]
-    assert levels_ice[21]["attack_damage_pct"] > levels_ice[20]["attack_damage_pct"]
-    assert levels_ice[20]["req_dex"] > levels_ice[9]["req_dex"]
+    assert levels_ice[20]["mana_cost"] > levels_ice[18]["mana_cost"]
+    assert levels_ice[21]["mana_cost"] > levels_ice[20]["mana_cost"]
+    assert levels_ice[20]["req_dex"] > levels_ice[5]["req_dex"]
 
     comet = _invoke_json("wiki", "gem", "Comet", "--level", "1,18,20,21")
     assert comet["gem_kind"] == "active"
     assert comet["support_tier"] is None
     assert comet["uncut_gem_tier"] == 11
-    assert comet["required_level"] == 41
+    assert comet["required_level"] == 42
     assert comet["req_int"] == 74
     levels_comet = {s["gem_level"]: s for s in comet["level_scaling"]}
     assert set(levels_comet.keys()) == {1, 18, 20, 21}
-    assert levels_comet[18]["damage_type"] == "cold"
-    assert levels_comet[20]["damage_min"] > levels_comet[18]["damage_min"]
-    assert levels_comet[21]["damage_max"] > levels_comet[20]["damage_max"]
-    assert any("+10" in q for q in comet["quality_20_effects"])
+    assert levels_comet[20]["mana_cost"] > levels_comet[18]["mana_cost"]
+    assert levels_comet[21]["mana_cost"] > levels_comet[20]["mana_cost"]
+    assert any("10%" in q or "+10" in q for q in comet["quality_20_effects"])
 
     pierce = _invoke_json("wiki", "gem", "Pierce")
     assert pierce["gem_kind"] == "support"

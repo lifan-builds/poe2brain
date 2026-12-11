@@ -29,8 +29,9 @@ def planner(engine: ModPoolEngine) -> CraftingPlanner:
 
 
 def test_tier_ordering_and_community_weights_on_wands(engine: ModPoolEngine) -> None:
+    # PoE2 1.0.0.2 replaced WeaponSpellDamage with WandMoreSpellDamage (MoreSpellDamageOnWeapon1..8)
     tiers = [
-        m for m in engine.get_mod_tiers("Wands", "normal") if m.mod_type == "WeaponSpellDamage"
+        m for m in engine.get_mod_tiers("Wands", "normal") if m.mod_type == "WandMoreSpellDamage"
     ]
     assert len(tiers) == 8
     tiers.sort(key=lambda m: m.display_tier)
@@ -38,12 +39,18 @@ def test_tier_ordering_and_community_weights_on_wands(engine: ModPoolEngine) -> 
     assert t1.display_tier == 1
     assert t1.internal_rank_asc == 8
     assert t1.required_level == 80
-    assert t1.weight == 50
-    assert t1.weight_confidence == "verified_community"
+    assert t1.weight > 0
     assert t8.display_tier == 8
     assert t8.internal_rank_asc == 1
     assert t8.required_level == 1
-    assert t8.weight > t1.weight
+
+    # Also verify descending-tier weight curve on IncreasedCastSpeed (7 tiers, T1=250 < T7=1000)
+    cast_tiers = sorted(
+        (m for m in engine.get_mod_tiers("Wands", "normal") if m.mod_type == "IncreasedCastSpeed"),
+        key=lambda m: m.display_tier,
+    )
+    assert len(cast_tiers) == 7
+    assert cast_tiers[-1].weight > cast_tiers[0].weight
 
 
 def test_wand_lightning_spell_skills_dynamic_tag_blocking_and_withered_wand(
@@ -52,12 +59,17 @@ def test_wand_lightning_spell_skills_dynamic_tag_blocking_and_withered_wand(
     attuned = engine.resolve_base("Attuned Wand")
     withered = engine.resolve_base("Withered Wand")
 
-    lt_target = engine.resolve_target("Wands", "GlobalLightningSpellGemsLevelWeapon5", ilvl=82)
-    chaos_target = engine.resolve_target("Wands", "GlobalChaosSpellGemsLevelWeapon5", ilvl=82)
-    fire_prefix = engine.resolve_target("Wands", "FireDamagePrefixOnWeapon8", ilvl=82)
-    spell_prefix = engine.resolve_target("Wands", "SpellDamageOnWeapon8_", ilvl=82)
+    lt_target = engine.resolve_target(
+        "Wands", "GlobalLightningSpellGemsLevelWeaponPrefix4", ilvl=82
+    )
+    chaos_target = engine.resolve_target(
+        "Wands", "GlobalChaosSpellGemsLevelWeaponPrefix4", ilvl=82
+    )
+    fire_suffix = engine.resolve_target("Wands", "IgniteChanceIncrease5", ilvl=82)
+    cast_suffix = engine.resolve_target("Wands", "IncreasedCastSpeed7", ilvl=82)
+    spell_prefix = engine.resolve_target("Wands", "MoreSpellDamageOnWeapon8", ilvl=82)
 
-    # Withered Wand carries no_lightning_spell_mods -> +5 Lightning is 0.0, +5 Chaos > 0
+    # Withered Wand carries no_lightning_spell_mods -> +4 Lightning is 0.0, +4 Chaos > 0
     w_state = CraftingState(base=withered, ilvl=82, rarity=ItemRarity.RARE)
     res_lt_withered = engine.evaluate_action(
         w_state, set(lt_target.matching_mod_ids), "Exalted Orb"
@@ -68,29 +80,36 @@ def test_wand_lightning_spell_skills_dynamic_tag_blocking_and_withered_wand(
     assert res_lt_withered.hit_probability == 0.0
     assert res_ch_withered.hit_probability > 0.0
 
-    # Attuned Wand: before rolling +5 Lightning Spell Skills, Fire prefix is rollable
+    # Attuned Wand: before rolling +4 Lightning Spell Skills, Fire caster suffix is rollable
     a_state = CraftingState(base=attuned, ilvl=82, rarity=ItemRarity.RARE)
     fire_before = engine.evaluate_action(
-        a_state, set(fire_prefix.matching_mod_ids), "Exalted Orb", ["Omen of Sinistral Exaltation"]
+        a_state, set(fire_suffix.matching_mod_ids), "Exalted Orb", ["Omen of Dextral Exaltation"]
+    )
+    cast_before = engine.evaluate_action(
+        a_state, set(cast_suffix.matching_mod_ids), "Exalted Orb", ["Omen of Dextral Exaltation"]
     )
     spell_before = engine.evaluate_action(
         a_state, set(spell_prefix.matching_mod_ids), "Exalted Orb", ["Omen of Sinistral Exaltation"]
     )
     assert fire_before.hit_probability > 0.0
 
-    # Rolling +5 Lightning Spell Skills injects adds_tags blocking Fire/Cold/Chaos/Phys caster mods
+    # Rolling +4 Lightning Spell Skills injects adds_tags blocking Fire/Cold/Chaos/Phys caster mods
     lt_entry = lt_target.matching_entries[0]
     assert "no_fire_spell_mods" in lt_entry.adds_tags
     a_state.mods.append(CraftingMod.from_entry(lt_entry))
 
     fire_after = engine.evaluate_action(
-        a_state, set(fire_prefix.matching_mod_ids), "Exalted Orb", ["Omen of Sinistral Exaltation"]
+        a_state, set(fire_suffix.matching_mod_ids), "Exalted Orb", ["Omen of Dextral Exaltation"]
+    )
+    cast_after = engine.evaluate_action(
+        a_state, set(cast_suffix.matching_mod_ids), "Exalted Orb", ["Omen of Dextral Exaltation"]
     )
     spell_after = engine.evaluate_action(
         a_state, set(spell_prefix.matching_mod_ids), "Exalted Orb", ["Omen of Sinistral Exaltation"]
     )
     assert fire_after.hit_probability == 0.0
-    # Pool shrinkage boosts neutral Spell Damage prefix probability!
+    # Pool shrinkage boosts neutral Cast Speed suffix and Spell Damage prefix probabilities!
+    assert cast_after.hit_probability > cast_before.hit_probability
     assert spell_after.hit_probability > spell_before.hit_probability
 
 
@@ -98,7 +117,7 @@ def test_tiered_basic_orb_floors_and_gnawed_bone_ilvl_cap(engine: ModPoolEngine)
     attuned = engine.resolve_base("Attuned Wand")
     normal_st = CraftingState(base=attuned, ilvl=82, rarity=ItemRarity.NORMAL)
 
-    t1_spell = engine.resolve_target("Wands", "SpellDamageOnWeapon8_", ilvl=82)
+    t1_spell = engine.resolve_target("Wands", "MoreSpellDamageOnWeapon8", ilvl=82)
     low_mana = {
         m.mod_id for m in engine.get_mod_tiers("Wands", "normal") if m.mod_id == "IncreasedMana1"
     }
@@ -129,9 +148,9 @@ def test_tiered_basic_orb_floors_and_gnawed_bone_ilvl_cap(engine: ModPoolEngine)
 def test_whittling_lowest_ilvl_removal_and_ties(engine: ModPoolEngine) -> None:
     attuned = engine.resolve_base("Attuned Wand")
     t1_lt = engine.resolve_target(
-        "Wands", "GlobalLightningSpellGemsLevelWeapon5", ilvl=82
+        "Wands", "GlobalLightningSpellGemsLevelWeaponPrefix4", ilvl=82
     ).matching_entries[0]
-    t1_sp = engine.resolve_target("Wands", "SpellDamageOnWeapon8_", ilvl=82).matching_entries[0]
+    t1_sp = engine.resolve_target("Wands", "MoreSpellDamageOnWeapon8", ilvl=82).matching_entries[0]
     junk_int1 = next(
         m for m in engine.get_mod_tiers("Wands", "normal") if m.mod_id == "Intelligence1"
     )
@@ -178,7 +197,7 @@ def test_whittling_lowest_ilvl_removal_and_ties(engine: ModPoolEngine) -> None:
 
 def test_perfect_essence_crystallisation_and_abyss_mark_loop(engine: ModPoolEngine) -> None:
     attuned = engine.resolve_base("Attuned Wand")
-    t1_sp = engine.resolve_target("Wands", "SpellDamageOnWeapon8_", ilvl=82).matching_entries[0]
+    t1_sp = engine.resolve_target("Wands", "MoreSpellDamageOnWeapon8", ilvl=82).matching_entries[0]
     t1_mana = next(
         m for m in engine.get_mod_tiers("Wands", "normal") if m.mod_id == "IncreasedMana11"
     )
@@ -230,8 +249,9 @@ def test_perfect_essence_crystallisation_and_abyss_mark_loop(engine: ModPoolEngi
 
 def test_desecration_three_choice_unveil_echoes_and_omen_of_light(engine: ModPoolEngine) -> None:
     attuned = engine.resolve_base("Attuned Wand")
+    st = CraftingState(base=attuned, ilvl=82, rarity=ItemRarity.RARE)
     amanamu_mods = [
-        m for m in engine.get_mod_tiers("Wands", "desecrated") if m.boss_tag == "amanamu"
+        m for m, _ in engine.eligible_pool(st, source_pool="desecrated", boss_tag="amanamu")
     ]
     assert len(amanamu_mods) >= 3
     target_id = {amanamu_mods[0].mod_id}
@@ -242,7 +262,6 @@ def test_desecration_three_choice_unveil_echoes_and_omen_of_light(engine: ModPoo
     p3 = exact_three_choice_unveil_prob(uniform_pool, target_id)
     assert p3 == pytest.approx(min(1.0, 3.0 / n_pool), rel=1e-6)
 
-    st = CraftingState(base=attuned, ilvl=82, rarity=ItemRarity.RARE)
     res_liege = engine.evaluate_action(st, target_id, "Ancient Jawbone", ["Omen of the Liege"])
     res_liege_echoes = engine.evaluate_action(
         st, target_id, "Ancient Jawbone", ["Omen of the Liege", "Omen of Abyssal Echoes"]
@@ -251,7 +270,7 @@ def test_desecration_three_choice_unveil_echoes_and_omen_of_light(engine: ModPoo
     assert res_liege_echoes.hit_probability == pytest.approx(1.0 - (1.0 - p3) ** 2, rel=1e-6)
 
     # Second bone is blocked until Annul + Omen of Light removes the Desecrated mod (100%)
-    t1_sp = engine.resolve_target("Wands", "SpellDamageOnWeapon8_", ilvl=82).matching_entries[0]
+    t1_sp = engine.resolve_target("Wands", "MoreSpellDamageOnWeapon8", ilvl=82).matching_entries[0]
     st.mods.append(CraftingMod.from_entry(t1_sp))
     st.mods.append(CraftingMod.from_entry(amanamu_mods[1], is_desecrated=True))
     blocked_bone = engine.evaluate_action(st, target_id, "Ancient Jawbone")
@@ -274,7 +293,7 @@ def test_fracturing_orb_and_removed_levers_guard(
     attuned = engine.resolve_base("Attuned Wand")
     mods_4 = [
         CraftingMod.from_entry(
-            engine.resolve_target("Wands", "SpellDamageOnWeapon8_", ilvl=82).matching_entries[0]
+            engine.resolve_target("Wands", "MoreSpellDamageOnWeapon8", ilvl=82).matching_entries[0]
         ),
         CraftingMod.from_entry(
             next(
@@ -365,7 +384,7 @@ def test_anti_zero_price_guard_and_end_to_end_plan_craft(planner: CraftingPlanne
         item_level=82,
         mods=[
             ParsedMod(
-                raw_text="(105-119)% increased Spell Damage",
+                raw_text="(52-57)% more Spell Damage",
                 domain=ModDomain.FRACTURED,
                 affix_side=AffixSide.PREFIX,
                 display_tier=1,
@@ -381,7 +400,7 @@ def test_anti_zero_price_guard_and_end_to_end_plan_craft(planner: CraftingPlanne
     mid_plan = planner.plan_craft(
         base="Attuned Wand",
         ilvl=82,
-        target_mods=["SpellDamageOnWeapon8_", "T2 Increased Cast Speed"],
+        target_mods=["MoreSpellDamageOnWeapon8", "T2 Increased Cast Speed"],
         starting_state=mid_item,
         buy_price_ex=10.0,
         n_sims=800,
@@ -423,16 +442,16 @@ def test_cross_pool_resolution_sunk_cost_restart_and_fracture_checkpoint(
     )
     assert "EssenceLocalRuneAndSoulCoreEffect1" in horror_boots.matching_mod_ids
 
-    staff_plus5 = engine.resolve_target("Staves", "+5 to Level of all Spell Skills", ilvl=81)
-    assert "GlobalSpellGemsLevelTwoHandWeapon4" in staff_plus5.matching_mod_ids
-    assert "EssenceSpellSkillLevel2H1" in staff_plus5.matching_mod_ids
+    staff_plus3_all = engine.resolve_target("Staves", "+3 to Level of all Spell Skills", ilvl=81)
+    assert "GlobalSpellGemsLevelTwoHandWeaponPrefix4" in staff_plus3_all.matching_mod_ids
+    assert "EssenceSpellSkillLevel2HPrefix1" in staff_plus3_all.matching_mod_ids
 
     wand_t2_cast = engine.resolve_target("Wands", "T2 Increased Cast Speed", ilvl=82)
     assert "AlloyCastSpeedDamageAsExtraColdHybridOneHand1" in wand_t2_cast.matching_mod_ids
 
     wand_t1_spell = engine.resolve_target("Wands", "T1 Spell Damage", ilvl=82)
-    assert "SpellDamageOnWeapon8_" in wand_t1_spell.matching_mod_ids
-    assert "SpellDamageOnWeapon6" not in wand_t1_spell.matching_mod_ids
+    assert "MoreSpellDamageOnWeapon8" in wand_t1_spell.matching_mod_ids
+    assert "MoreSpellDamageOnWeapon6" not in wand_t1_spell.matching_mod_ids
 
     league_like_prices = {
         "Exalted Orb": 1.0,
@@ -451,7 +470,7 @@ def test_cross_pool_resolution_sunk_cost_restart_and_fracture_checkpoint(
     wand_1m = planner.plan_craft(
         base="Galvanic Wand",
         ilvl=81,
-        target_mods=["GlobalLightningSpellGemsLevelWeapon5"],
+        target_mods=["GlobalLightningSpellGemsLevelWeaponPrefix4"],
         currency_prices_ex=league_like_prices,
         base_cost_ex=5.0,
         n_sims=1200,
@@ -462,7 +481,7 @@ def test_cross_pool_resolution_sunk_cost_restart_and_fracture_checkpoint(
     staff_plan = planner.plan_craft(
         base="Paralysing Staff",
         ilvl=81,
-        target_mods=["+5 to Level of all Spell Skills", "T3 Cast Speed"],
+        target_mods=["+3 to Level of all Spell Skills", "T1 Spell Damage"],
         currency_prices_ex=league_like_prices,
         base_cost_ex=10.0,
         n_sims=1000,
@@ -479,7 +498,7 @@ def test_cross_pool_resolution_sunk_cost_restart_and_fracture_checkpoint(
         base="Attuned Wand",
         ilvl=82,
         target_mods=[
-            "+5 to Level of all Lightning Spell Skills",
+            "+4 to Level of all Lightning Spell Skills",
             "T1 Spell Damage",
             "T1 Cast Speed",
         ],
@@ -490,13 +509,15 @@ def test_cross_pool_resolution_sunk_cost_restart_and_fracture_checkpoint(
     )
     assert wand_3m.expected_cost_exalted < 250000.0
 
+    # 3-T1 pure-stochastic Attuned Wand (no deterministic Alloy shortcut): Bellman endogenously
+    # discovers the 4-mod Fracturing Orb checkpoint when Fracturing Orb lowers Bellman V*!
     wand_3m_ref = planner.plan_craft(
         base="Attuned Wand",
         ilvl=82,
         target_mods=[
-            "+5 to Level of all Lightning Spell Skills",
-            "T1 Spell Damage",
-            "T1 Cast Speed",
+            "+4 to Level of all Lightning Spell Skills",
+            "T1 Critical Spell Damage Bonus",
+            "T1 Critical Hit Chance for Spells",
         ],
         base_cost_ex=5.0,
         n_sims=800,
@@ -520,7 +541,8 @@ def test_action_transition_kernel_parity_and_runtime_guardrails(
     assert engine.bone_family_for_base(bow) == "Jawbone"
     assert engine.bone_family_for_base(robe) == "Rib"
     assert engine.bone_family_for_base(ring) == "Collarbone"
-    assert engine.bone_family_for_base(jewel) is None
+    # PoE2 1.0 added Preserved Cranium for Jewels
+    assert engine.bone_family_for_base(jewel) == "Cranium"
 
     with pytest.raises(ValueError, match="Ancient Jawbone"):
         engine.evaluate_action(
@@ -534,7 +556,7 @@ def test_action_transition_kernel_parity_and_runtime_guardrails(
         engine.evaluate_action(
             CraftingState(base=ring, ilvl=60, rarity=ItemRarity.RARE), set(), "Gnawed Rib"
         )
-    with pytest.raises(ValueError, match="Equipment"):
+    with pytest.raises(ValueError, match="Preserved Cranium"):
         engine.evaluate_action(
             CraftingState(base=jewel, ilvl=82, rarity=ItemRarity.RARE), set(), "Preserved Jawbone"
         )

@@ -408,6 +408,7 @@ def test_cli_and_mcp_general_regex_and_preset_discovery() -> None:
 
 
 def test_regex_presets_1_0_targes_and_official_warnings() -> None:
+    from poe2brain.knowledge.regex.catalog import resolve_item_classes
     from poe2brain.knowledge.regex.presets import ITEM_CLASS_SPECS
 
     for alias in ("targes", "targe", "round shields", "round shield", "圆盾"):
@@ -415,6 +416,22 @@ def test_regex_presets_1_0_targes_and_official_warnings() -> None:
     assert ITEM_CLASS_SPECS["tower shields"] == ("Tower Shields", ("Shields_str",))
     assert ITEM_CLASS_SPECS["crest shields"] == ("Crest Shields", ("Shields_str_int",))
     assert ITEM_CLASS_SPECS["traps"] == ("Traps", ("Traps",))
+    # Generic shield aliases span 1.0 split classes without emitting broken `class: shields`
+    for generic in ("shields", "shield", "盾牌"):
+        assert ITEM_CLASS_SPECS[generic] == (
+            "",
+            ("Shields_str", "Shields_str_dex", "Shields_str_int"),
+        )
+    # 1.0 Two-Hand Swords must not misclassify as One_Hand_Swords
+    for two_hand_sword in (
+        "Ancestral Sword",
+        "Bastard Sword",
+        "Ritual Sword",
+        "Chieftain Sword",
+        "Montante",
+    ):
+        _, slugs = resolve_item_classes(base_names=[two_hand_sword])
+        assert slugs == ["Two_Hand_Swords"], f"{two_hand_sword} resolved to {slugs}"
 
     assert "1.0" in REGEX_PRESETS["jewel_crit"].description
     assert "critical hit chance" not in REGEX_PRESETS["jewel_crit"].must_match

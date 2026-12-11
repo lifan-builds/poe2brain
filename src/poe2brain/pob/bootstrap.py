@@ -232,7 +232,7 @@ def _expected_tree_folder(patch: str = POE2_PATCH) -> str:
     parts = [p for p in patch.strip().split(".") if p.isdigit()]
     if len(parts) >= 2:
         return f"{parts[0]}_{parts[1]}"
-    return "0_5"
+    return "1_0"
 
 
 _OWN_GH_RELEASE_RE = f"{REPO_URL}/releases/download/"

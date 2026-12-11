@@ -552,9 +552,11 @@ class KnowledgeService:
                 SELECT row_id, base_group_slug, mod_type, affix_side, display_tier,
                        required_level, weight, stat_text
                 FROM mod_tiers
-                WHERE source_pool = 'normal' AND display_tier = 1 AND stat_text LIKE ?
-                ORDER BY required_level DESC, weight ASC
-                LIMIT 40
+                WHERE source_pool = 'normal'
+                  AND (display_tier = 1 OR stat_text LIKE '%to Level of all%')
+                  AND stat_text LIKE ?
+                ORDER BY required_level DESC, display_tier ASC, weight ASC
+                LIMIT 60
                 """,
                 (f"%+{plus_num}%",),
             )

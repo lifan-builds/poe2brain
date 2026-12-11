@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import gzip
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -17,9 +18,11 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import sync_gamedata  # noqa: E402
 from gamedata.tree_lua_compiler import (  # noqa: E402
     TREE_1_0_LUA_GZ_FILENAME,
     compile_ggg_1_0_tree_table,
+    is_ggg_1_0_tree_export_payload,
     serialize_lua_value,
 )
 
@@ -100,6 +103,19 @@ def _synthetic_ggg_1_0_payload() -> dict[str, Any]:
                 "isJewelSocket": True,
                 "out": [],
             },
+            "9002": {
+                "id": "voices_jewel_slot1",
+                "name": "[SinisterJewelSockets|Sinister] [Jewel] Socket",
+                "group": 1,
+                "orbit": 1,
+                "orbitIndex": 4,
+                "x": -82.0,
+                "y": 0.0,
+                "isJewelSocket": True,
+                "isBlighted": True,
+                "stats": [],
+                "out": [],
+            },
             "2000": {
                 "id": "AscendancyWitch3Start",
                 "name": "Lich",
@@ -147,6 +163,8 @@ def _synthetic_ggg_1_0_payload() -> dict[str, Any]:
                 "y": -82.0,
                 "ascendancyId": "Duelist1",
                 "isNotable": True,
+                "isMultipleChoiceVariant": True,
+                "variantEffects": [{"effect": 90002}],
                 "unlockConstraint": {"nodes": [19007, 19993, 20051], "ascendancy": "Duelist1"},
                 "stats": ["10% increased Attack Speed"],
                 "out": [],
@@ -159,6 +177,10 @@ def _synthetic_ggg_1_0_payload() -> dict[str, Any]:
             "90001": {
                 "name": "Umbral Well",
                 "stats": ["Skeletal Minions grant Umbral Souls"],
+            },
+            "90002": {
+                "name": "Redblade",
+                "stats": ["Grants Skill: Forge of the Molten One"],
             },
         },
     }
@@ -187,6 +209,15 @@ def test_tree_lua_compiler_schema_and_safety_invariants() -> None:
     # Missing unlockConstraint override IDs (19007/19993/20051) dropped cleanly
     assert "unlockConstraint" not in tbl["nodes"][3001]
 
+    # Sinister Jewel Socket & #2711 multiple-choice variant metadata emitted cleanly
+    assert tbl["nodes"][9002]["isJewelSocket"] is True
+    assert tbl["nodes"][9002]["sinister"] is True
+    assert tbl["nodes"][9002]["noRadius"] is True
+    assert tbl["nodes"][3001]["isMultipleChoiceVariant"] is True
+    assert tbl["nodes"][3001]["options"] == [
+        {"effectId": 90002, "name": "Redblade", "stats": ["Grants Skill: Forge of the Molten One"]}
+    ]
+
     # Exact GGG 1.0.0 orbit radii & headless assets present
     assert tbl["constants"]["orbitRadii"] == [0, 82, 164, 334, 488, 657, 839, 250, 1076, 1320]
     assert "CharacterLineConnectorNormal" in tbl["assets"]
@@ -196,6 +227,38 @@ def test_tree_lua_compiler_schema_and_safety_invariants() -> None:
     lua_src = "return " + serialize_lua_value(tbl)
     assert "Lessons in War" in lua_src
     assert 'replaceBy="Abyssal Lich"' in lua_src
+    assert "sinister=true" in lua_src
+    assert "isMultipleChoiceVariant=true" in lua_src
+    assert is_ggg_1_0_tree_export_payload(_synthetic_ggg_1_0_payload()) is True
+    assert is_ggg_1_0_tree_export_payload({"nodes": {"1": {"skill": 1}}}) is False
+
+
+def test_sync_gamedata_refreshes_tree_1_0_lua_gz_from_ggg_json(tmp_path: Path) -> None:
+    bundled = tmp_path / "bundled"
+    bundled.mkdir()
+    ggg_json = tmp_path / "tree_1_0.json"
+    ggg_json.write_text(json.dumps(_synthetic_ggg_1_0_payload()), encoding="utf-8")
+
+    # Skips pre-1.0 versions, non-.json sources, and minimal non-GGG synthetic payloads
+    assert sync_gamedata._maybe_refresh_tree_1_0_lua_gz(ggg_json, "0_5", bundled) is None
+    lua_file = tmp_path / "tree.lua"
+    lua_file.write_text("return {}", encoding="utf-8")
+    assert sync_gamedata._maybe_refresh_tree_1_0_lua_gz(lua_file, "1_0", bundled) is None
+    minimal_json = tmp_path / "minimal_1_0.json"
+    minimal_json.write_text(json.dumps({"nodes": {"100": {"skill": 100}}}), encoding="utf-8")
+    assert sync_gamedata._maybe_refresh_tree_1_0_lua_gz(minimal_json, "1_0", bundled) is None
+    assert not (bundled / TREE_1_0_LUA_GZ_FILENAME).exists()
+
+    # Compiles and atomically writes bundled tree_1_0.lua.gz for official GGG 1.0 JSON
+    stats = sync_gamedata._maybe_refresh_tree_1_0_lua_gz(ggg_json, "1_0", bundled)
+    assert stats is not None
+    assert stats["nodes"] == 8
+    out_gz = bundled / TREE_1_0_LUA_GZ_FILENAME
+    assert out_gz.is_file()
+    raw_lua = gzip.decompress(out_gz.read_bytes()).decode("utf-8")
+    assert raw_lua.startswith("return {")
+    assert "sinister=true" in raw_lua
+    assert "isMultipleChoiceVariant=true" in raw_lua
 
 
 def test_bundled_tree_1_0_lua_gz_exists_and_inflates() -> None:
@@ -213,6 +276,8 @@ def test_bundled_tree_1_0_lua_gz_exists_and_inflates() -> None:
         'name="Arcane Archery"',
     ):
         assert marker in raw
+    assert raw.count("sinister=true") == 6
+    assert raw.count("isMultipleChoiceVariant=true") == 15
 
 
 def test_live_pob2_tree_1_0_overlay_classes_keystones_and_self_retire(

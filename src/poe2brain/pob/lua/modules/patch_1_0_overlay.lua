@@ -5,8 +5,8 @@
 -- Official reference: https://pathofexile2.com/community/post/683
 --
 -- Strictly non-invasive: never mutates cached upstream PathOfBuilding-PoE2 files.
--- Default mode is "1.0" ON whenever loaded PoB2 treeVersion < 1_0; auto-disables cleanly
--- once upstream PoB2 ships TreeData/1_0 (set_patch_overlay("off") remains callable for A/B diffs).
+-- Default mode is "1.0" ON until upstream PoB2 ships native 1.0 `.datc64` exports in
+-- `src/Data/` (decoupled from `TreeData/1_0/tree.lua`; `set_patch_overlay("off")` remains callable for A/B diffs).
 
 return function(ctx)
 	local common = ctx.common
@@ -14,13 +14,14 @@ return function(ctx)
 	local methods = ctx.methods
 	local safeNum = ctx.safeNum
 
-	-- Save upstream 0.5.5 baseline ailment constants so OFF mode and cleanup always restore them.
+	-- Save upstream 0.5.5 baseline ailment & crit constants so OFF mode and cleanup always restore them.
 	local ORIG_AILMENT_CONSTANTS = {
 		PoisonDurationBase = data and data.misc and data.misc.PoisonDurationBase or 2,
 		BleedPercentBase = data and data.misc and data.misc.BleedPercentBase or 0.15,
 		BleedDurationBase = data and data.misc and data.misc.BleedDurationBase or 5,
 		IgniteDurationBase = data and data.misc and data.misc.IgniteDurationBase or 4,
 	}
+	local ORIG_INEVITABLE_CRIT_PER_REROLL = data and data.inevitableCritDamageBonusPerReroll
 
 	local OVERLAY_1_0_AILMENT_CONSTANTS = {
 		PoisonDurationBase = 4,     -- 2s -> 4s (official 1.0.0 PN)
@@ -334,35 +335,6 @@ return function(ctx)
 		ctx.patchOverlayRequested = (okEnv and initMode) or "1.0"
 	end
 
-	local function getTreeVersion(build)
-		local b = build or ctx.build
-		return (b and b.spec and b.spec.treeVersion) or latestTreeVersion or "0_5"
-	end
-
-	local function isTreeAtLeast10(build)
-		local tv = tostring(getTreeVersion(build) or "0_5")
-		local maj = tonumber(tv:match("^(%d+)_")) or 0
-		return maj >= 1
-	end
-
-	local function isNative10Engine(build)
-		if ctx.hasNativeTree10 then
-			return true
-		end
-		return isTreeAtLeast10(build) and not ctx.tree10OverlayActive
-	end
-
-	local function getEffectivePatchOverlay(build)
-		if isNative10Engine(build) then
-			return "off"
-		end
-		return ctx.patchOverlayRequested == "off" and "off" or "1.0"
-	end
-
-	local function isPatch10OverlayActive(build)
-		return getEffectivePatchOverlay(build) == "1.0"
-	end
-
 	local function hasGemNameInData(name)
 		if not name or not data or type(data.gems) ~= "table" then
 			return false
@@ -374,6 +346,42 @@ return function(ctx)
 			end
 		end
 		return false
+	end
+
+	-- Detect once at boot (before any overlay swaps) whether upstream PoB2 `src/Data/`
+	-- already ships native 1.0 `.datc64` exports (decoupled from `TreeData/1_0/tree.lua`).
+	local hasNative10Data = (
+		ORIG_INEVITABLE_CRIT_PER_REROLL == -50
+		or (ORIG_AILMENT_CONSTANTS.PoisonDurationBase == 4 and ORIG_AILMENT_CONSTANTS.BleedDurationBase == 8)
+		or hasGemNameInData("Shockburst Shards")
+		or hasGemNameInData("Surprise Attack")
+	)
+	ctx.hasNative10Data = hasNative10Data
+
+	local function getTreeVersion(build)
+		local b = build or ctx.build
+		return (b and b.spec and b.spec.treeVersion) or latestTreeVersion or "1_0"
+	end
+
+	local function isTreeAtLeast10(build)
+		local tv = tostring(getTreeVersion(build) or "0_5")
+		local maj = tonumber(tv:match("^(%d+)_")) or 0
+		return maj >= 1
+	end
+
+	local function isNative10Engine(_build)
+		return ctx.hasNative10Data == true
+	end
+
+	local function getEffectivePatchOverlay(build)
+		if isNative10Engine(build) then
+			return "off"
+		end
+		return ctx.patchOverlayRequested == "off" and "off" or "1.0"
+	end
+
+	local function isPatch10OverlayActive(build)
+		return getEffectivePatchOverlay(build) == "1.0"
 	end
 
 	-- Resolve a 1.0 renamed gem/support name to its 0.5.5 PoB2 gem name (or nil if not renamed).
@@ -555,6 +563,9 @@ return function(ctx)
 		if not itemsTab or type(itemsTab.slots) ~= "table" then
 			return false
 		end
+		if itemsTab.slots["Charm 4"] and itemsTab.slots["Charm 5"] and itemsTab.slots["Charm 6"] then
+			return false
+		end
 		local added = false
 		local charm3 = itemsTab.slots["Charm 3"]
 		if not charm3 then
@@ -634,6 +645,74 @@ return function(ctx)
 	end
 
 	-- 1.0 mod text parser wrapper (wraps modLib.parseMod ONLY when overlay is ON; never pollutes parseModCache).
+	local origParseMod = (type(modLib) == "table" and type(modLib.parseMod) == "function") and modLib.parseMod or nil
+
+	-- Forward-guards: detect if upstream PoB2 already merged PR #2703 (Arcane Archery) or #2701 (Withering Disintegration)
+	-- so overlay never double-halves Wand bonuses or double-applies Withered Chaos Hit damage taken.
+	local upstreamHandlesArcaneArcheryWand = false
+	local upstreamHandlesWitheringDisintegration = false
+	if origParseMod then
+		local lAA, exAA = origParseMod("50% less bonuses gained from Equipped Wand")
+		if type(lAA) == "table" and #lAA > 0 and not exAA then
+			upstreamHandlesArcaneArcheryWand = true
+		end
+		local lWD, exWD = origParseMod("Withered you inflict also increases Chaos Hit Damage Taken")
+		if type(lWD) == "table" and #lWD > 0 and not exWD then
+			upstreamHandlesWitheringDisintegration = true
+		end
+	end
+
+	local function firstUpper(s)
+		if type(s) ~= "string" or s == "" then
+			return ""
+		end
+		return s:sub(1, 1):upper() .. s:sub(2)
+	end
+
+	local function parseStandalone10Base(text)
+		if type(text) ~= "string" or text == "" then
+			return nil
+		end
+		local t = normKey(text)
+		local n = t:match("^([%d%.]+)%% increased amount leeched$")
+		if n then
+			local v = tonumber(n)
+			return {
+				makeMod("LifeLeechAmount", "INC", v, 0, 0),
+				makeMod("ManaLeechAmount", "INC", v, 0, 0),
+				makeMod("EnergyShieldLeechAmount", "INC", v, 0, 0),
+			}
+		end
+		n = t:match("^([%d%.]+)%% increased bleeding magnitude$")
+		if n then
+			return { makeMod("AilmentMagnitude", "INC", tonumber(n), 0, KeywordFlag.Bleed) }
+		end
+		n = t:match("^([%d%.]+)%% increased impale magnitude$")
+		if n then
+			return { makeMod("ImpaleEffect", "INC", tonumber(n), 0, 0) }
+		end
+		if origParseMod then
+			local list, extra = origParseMod(text)
+			if type(list) == "table" and #list > 0 and not extra then
+				return copyTable(list)
+			end
+		end
+		return nil
+	end
+
+	local function attachTagToModList(list, tag)
+		if type(list) ~= "table" or #list == 0 then
+			return nil
+		end
+		local out = copyTable(list)
+		for _, m in ipairs(out) do
+			if type(m) == "table" then
+				m[#m + 1] = copyTable(tag)
+			end
+		end
+		return out
+	end
+
 	local function parseOverlay10ModLine(rawLine)
 		if type(rawLine) ~= "string" or rawLine == "" then
 			return nil
@@ -643,8 +722,9 @@ return function(ctx)
 			return nil
 		end
 
+		local numStr
 		-- 1. Caster Weapons / Foci 1.0 wording gaps in PoB2 0.5.5 (% more / increased Physical or Elemental Spell Damage)
-		local numStr = low:match("^([%d%.]+)%% more physical spell damage$")
+		numStr = low:match("^([%d%.]+)%% more physical spell damage$")
 		if numStr then
 			return { makeMod("PhysicalDamage", "MORE", tonumber(numStr), ModFlag.Spell, 0) }
 		end
@@ -705,7 +785,10 @@ return function(ctx)
 			}
 		end
 
-		-- 4. 1.0 Unique & Augment lines not present in PoB2 0.5.5 ModParser
+		-- 4. 1.0 Unique, Augment & Socket lines not present in PoB2 0.5.5 ModParser
+		if low == "sinister jewel socket" then
+			return { makeMod("SinisterJewelSocket10", "FLAG", true, 0, 0) }
+		end
 		if low == "you count as on low life" then
 			return { makeMod("Condition:LowLife", "FLAG", true, 0, 0) }
 		end
@@ -727,7 +810,7 @@ return function(ctx)
 			return { makeMod("CharmLimit", "BASE", tonumber(numStr), 0, 0) }
 		end
 
-		-- 5. Reworked & 6 New 1.0 Keystones (keyword & verbatim text support for customMods / what_if / audit)
+		-- 5. Reworked & 6 New 1.0 Keystones (verbatim GGG 1.0.0 tree text + keyword support for customMods / what_if / audit)
 		if low == "pain attunement"
 			or low:find("^deal %d+%% more damage for %d+ seconds when you are hit by an enemy when on low life") then
 			return { makeMod("PainAttunement10", "FLAG", true, 0, 0) }
@@ -737,20 +820,41 @@ return function(ctx)
 		end
 		if low == "unwavering stance"
 			or low == "sprint bonus is halved"
-			or low == "hits you take while sprinting build up 35% heavy stun instead of heavily stunning" then
+			or low == "movement speed bonus from sprinting is halved"
+			or low == "hits you take while sprinting build up 35% heavy stun instead of heavily stunning"
+			or low == "hits taken while sprinting only cause 35% heavy stun buildup" then
 			return { makeMod("UnwaveringStance10", "FLAG", true, 0, 0) }
 		end
 		if low == "dance with death" then
 			return { makeMod("DanceWithDeath10", "FLAG", true, 0, 0) }
 		end
 		if low == "withering disintegration"
-			or low:find("withered you inflict also increases? chaos hit damage taken", 1) then
+			or (not upstreamHandlesWitheringDisintegration and low:find("withered you inflict also increases? chaos hit damage taken", 1)) then
 			return { makeMod("WitheringDisintegration", "FLAG", true, 0, 0) }
 		end
-		if low == "arcane archery"
-			or low == "50% reduced bonuses gained from equipped wand"
+		if not upstreamHandlesWitheringDisintegration and low == "you deal no damage over time" then
+			return { makeMod("Damage", "MORE", -100, ModFlag.Dot, 0) }
+		end
+		if low == "arcane archery" then
+			if upstreamHandlesArcaneArcheryWand then
+				-- Upstream v0.25.0 (#2703) natively scales Equipped Wand bonuses via EffectOfBonusesFromWand
+				-- on the real 1_0 tree node, while bare "Arcane Archery" in customMods is not yet in data.keystones.
+				return {
+					makeMod("ArcaneArchery10", "FLAG", true, 0, 0),
+					makeMod("ArcaneArchery", "FLAG", true, 0, 0),
+					makeMod("EffectOfBonusesFromWand", "MORE", -50, 0, 0),
+				}
+			end
+			return {
+				makeMod("ArcaneArchery10", "FLAG", true, 0, 0),
+				makeMod("ArcaneArchery", "FLAG", true, 0, 0),
+			}
+		end
+		if not upstreamHandlesArcaneArcheryWand and (
+			low == "50% reduced bonuses gained from equipped wand"
 			or low == "50% less bonuses gained from equipped wand"
-			or low == "you can equip a wand while wielding a bow" then
+			or low == "you can equip a wand while wielding a bow"
+		) then
 			return {
 				makeMod("ArcaneArchery10", "FLAG", true, 0, 0),
 				makeMod("ArcaneArchery", "FLAG", true, 0, 0),
@@ -761,16 +865,36 @@ return function(ctx)
 			or low:find("stun threshold and ailment threshold from energy shield instead apply to mana", 1, true) then
 			return { makeMod("IndomitableWill10", "FLAG", true, 0, 0) }
 		end
-		if low == "embrace the night" then
+		if low == "embrace the night"
+			or low == "if you would lose energy shield or life from taking damage, reserve that much nightguard instead if able" then
 			return { makeMod("EmbraceTheNight10", "FLAG", true, 0, 0) }
+		end
+		numStr = low:match("^base maximum nightguard is (%d+)$")
+		if numStr then
+			return {
+				makeMod("EmbraceTheNight10", "FLAG", true, 0, 0),
+				makeMod("NightguardBase", "BASE", tonumber(numStr), 0, 0),
+			}
+		end
+		numStr = low:match("^%+(%d+) to maximum nightguard per level$")
+		if numStr then
+			return { makeMod("NightguardPerLevel", "BASE", tonumber(numStr), 0, 0) }
+		end
+		numStr = low:match("^nightguard reservation lasts for (%d+) seconds?$")
+		if numStr then
+			return { makeMod("NightguardDuration", "BASE", tonumber(numStr), 0, 0) }
 		end
 		if low == "emergency aid"
 			or low == "your companions use your life flasks when reaching low life" then
 			return { makeMod("EmergencyAid10", "FLAG", true, 0, 0) }
 		end
-		if low == "trarthan ingenuity"
-			or low:find("grenade skills with any main hand martial weapon", 1, true) then
-			return { makeMod("TrarthanIngenuity10", "FLAG", true, 0, 0) }
+		-- Trarthan Ingenuity (#2698) first line is native in v0.25.0; keep second line cleanly parsed.
+		numStr = low:match("^grenade skills require consuming (%d+) mana flask charges?$")
+		if numStr then
+			return { makeMod("TrarthanIngenuityManaFlaskCost10", "BASE", tonumber(numStr), 0, 0) }
+		end
+		if low == "you cannot recover energy shield from regeneration" then
+			return { makeMod("NoEnergyShieldRegen", "FLAG", true, 0, 0) }
 		end
 		if low == "instruments of power" then
 			return {
@@ -782,23 +906,266 @@ return function(ctx)
 			return { makeMod("UnboundAvatar10", "FLAG", true, 0, 0) }
 		end
 
+		-- 6. High-impact 1.0 tree stat lines not yet in PoB2 v0.25.0 (#2704/#2705/#2706 already native upstream)
+		numStr = low:match("^([%d%.]+)%% increased impale magnitude$")
+		if numStr then
+			return { makeMod("ImpaleEffect", "INC", tonumber(numStr), 0, 0) }
+		end
+		numStr = low:match("^([%d%.]+)%% increased damage with ambushing skills$")
+		if numStr then
+			return { makeMod("Damage", "INC", tonumber(numStr), 0, 0, { type = "Condition", var = "AmbushingSkill" }) }
+		end
+		numStr = low:match("^([%d%.]+)%% increased critical damage bonus with ambushing skills$")
+		if numStr then
+			return { makeMod("CritMultiplier", "INC", tonumber(numStr), 0, 0, { type = "Condition", var = "AmbushingSkill" }) }
+		end
+		local asVal, asDiv, asLim = low:match("^([%d%.]+)%% increased attack speed per (%d+) dexterity, up to a maximum of (%d+)%%$")
+		if asVal and asDiv and asLim then
+			return { makeMod("Speed", "INC", tonumber(asVal), ModFlag.Attack, 0, { type = "PerStat", stat = "Dex", div = tonumber(asDiv), limit = tonumber(asLim), limitTotal = true }) }
+		end
+		local dotVal, dotDiv = low:match("^([%d%.]+)%% increased chaos damage over time per (%d+)%% capped chaos resistance$")
+		if dotVal and dotDiv then
+			return { makeMod("ChaosDamage", "INC", tonumber(dotVal), 0, KeywordFlag.ChaosDot, { type = "PerStat", stat = "ChaosResist", div = tonumber(dotDiv) }) }
+		end
+		numStr = low:match("^([%d%.]+)%% increased reservation efficiency of non%-minion skills$")
+		if numStr then
+			return { makeMod("ReservationEfficiency", "INC", tonumber(numStr), 0, 0, { type = "SkillType", skillType = SkillType.Minion, neg = true }) }
+		end
+		numStr = low:match("^%+([%d%.]+)%% to maximum elemental resistances while you have a totem$")
+		if numStr then
+			return { makeMod("ElementalResistMax", "BASE", tonumber(numStr), 0, 0, { type = "Condition", var = "HaveTotem" }) }
+		end
+		numStr = low:match("^([%d%.]+)%% increased mana cost efficiency of skills used by totems$")
+		if numStr then
+			return { makeMod("ManaCostEfficiency", "INC", tonumber(numStr), 0, 0, { type = "SkillType", skillType = SkillType.Totem }) }
+		end
+		numStr = low:match("^([%d%.]+)%% increased cost efficiency of skills used by totems$")
+		if numStr then
+			return { makeMod("CostEfficiency", "INC", tonumber(numStr), 0, 0, { type = "SkillType", skillType = SkillType.Totem }) }
+		end
+		numStr = low:match("^([%d%.]+)%% increased mana cost efficiency of channelling skills$")
+		if numStr then
+			return { makeMod("ManaCostEfficiency", "INC", tonumber(numStr), 0, 0, { type = "SkillType", skillType = SkillType.Channel }) }
+		end
+		local fzExtra, fzElem = low:match("^skills that have consumed a frenzy charge gain ([%d%.]+)%% of damage as extra (%a+) damage$")
+		if fzExtra and (fzElem == "fire" or fzElem == "cold" or fzElem == "lightning" or fzElem == "chaos" or fzElem == "physical") then
+			return { makeMod("DamageGainAs" .. firstUpper(fzElem), "BASE", tonumber(fzExtra), 0, 0, { type = "Multiplier", var = "RemovableFrenzyCharge", limit = 1 }) }
+		end
+
+		-- 7. Remaining 1.0 condition suffix delegators not yet in PoB2 v0.25.0 ModParser
+		local pfx = low:match("^(.-) while parrying$")
+		if pfx then
+			local parsed = parseStandalone10Base(pfx)
+			if parsed then
+				return attachTagToModList(parsed, { type = "Condition", var = "Parrying" })
+			end
+		end
+
+		pfx = low:match("^(.-) against targets that are on low life$")
+		if pfx then
+			local parsed = parseStandalone10Base(pfx)
+			if parsed then
+				return attachTagToModList(parsed, { type = "ActorCondition", actor = "enemy", var = "LowLife" })
+			end
+		end
+
 		return nil
 	end
 
 	do
-		if type(modLib) == "table" and type(modLib.parseMod) == "function" then
-			local origParseMod = modLib.parseMod
+		if type(modLib) == "table" and type(origParseMod) == "function" then
 			modLib.parseMod = function(line, isComb)
 				if isPatch10OverlayActive(ctx.build) then
 					local customList = parseOverlay10ModLine(line)
 					if customList then
-						return copyTable(customList, true), nil
+						return copyTable(customList), nil
 					end
 				end
 				return origParseMod(line, isComb)
 			end
 		end
 	end
+
+	-- 1.0 combat-state config options not yet present in upstream PoB2 v0.25.0 ConfigOptions.lua.
+	local OVERLAY_1_0_CONFIG_OPTIONS = {
+		{ var = "conditionAmbushingSkill", type = "check", label = "Are you using an Ambushing Skill?", cond = "AmbushingSkill" },
+		{ var = "conditionParrying", type = "check", label = "Are you Parrying?", cond = "Parrying" },
+	}
+	local OVERLAY_1_0_NEW_CONFIG_OPTIONS = {}
+	do
+		local metaMap = ctx.configMetaByVar or {}
+		for _, opt in ipairs(OVERLAY_1_0_CONFIG_OPTIONS) do
+			if not metaMap[opt.var] then
+				metaMap[opt.var] = {
+					var = opt.var,
+					section = "1.0 Combat State",
+					type = opt.type,
+					label = opt.label,
+				}
+				OVERLAY_1_0_NEW_CONFIG_OPTIONS[#OVERLAY_1_0_NEW_CONFIG_OPTIONS + 1] = opt
+			end
+		end
+		local cfgTabCls = common.classes.ConfigTab
+		if type(cfgTabCls) == "table" and type(cfgTabCls.BuildModList) == "function" and #OVERLAY_1_0_NEW_CONFIG_OPTIONS > 0 then
+			local origCfgBuildModList = cfgTabCls.BuildModList
+			function cfgTabCls:BuildModList(...)
+				local res = origCfgBuildModList(self, ...)
+				if isPatch10OverlayActive(self.build) and self.modList then
+					local activeSet = self.configSets and self.configSets[self.activeConfigSetId]
+					local input = (activeSet and activeSet.input) or self.input or {}
+					for _, opt in ipairs(OVERLAY_1_0_NEW_CONFIG_OPTIONS) do
+						local val = input[opt.var]
+						if opt.type == "check" and val then
+							self.modList:NewMod("Condition:" .. opt.cond, "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+							if opt.cond == "UsingLifeFlask" or opt.cond == "UsingManaFlask" then
+								self.modList:NewMod("Condition:UsingFlask", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+							end
+						elseif opt.type == "count" and type(val) == "number" and val > 0 then
+							self.modList:NewMod("Multiplier:" .. opt.mult, "BASE", val, "Config", { type = "Condition", var = "Combat" })
+						end
+					end
+				end
+				return res
+			end
+		end
+	end
+
+	-- Re-process already-loaded 1_0 PassiveTree nodes (boot-order sync + clean ON/OFF A/B round-trip)
+	-- and guarantee Sinister Jewel Socket flags + non-nil node.stats on every loaded tree.
+	local trackedOverlayTreeNodes = setmetatable({}, { __mode = "k" })
+
+	local function nodeLooksSinister(node)
+		if type(node) ~= "table" or not node.isJewelSocket then
+			return false
+		end
+		if node.sinister then
+			return true
+		end
+		local dnLow = normKey(node.dn or node.name or "")
+		if dnLow == "sinister jewel socket" then
+			return true
+		end
+		for _, line in ipairs(node.sd or node.stats or {}) do
+			if normKey(line) == "sinister jewel socket" then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function nodeHasOverlay10Lines(node)
+		if type(node) ~= "table" or type(node.sd) ~= "table" or #node.sd == 0 then
+			return false
+		end
+		for i, line in ipairs(node.sd) do
+			if parseOverlay10ModLine(line) ~= nil then
+				return true
+			end
+			if node.sd[i + 1] then
+				local comb = tostring(line) .. " " .. tostring(node.sd[i + 1])
+				if parseOverlay10ModLine(comb) ~= nil then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
+	local function syncTree10Nodes(tree, activeSpec)
+		if type(tree) ~= "table" or type(tree.nodes) ~= "table" or type(tree.ProcessStats) ~= "function" then
+			return
+		end
+		local tracked = trackedOverlayTreeNodes[tree]
+		if not tracked then
+			tracked = { nodes = {}, nodeIds = {}, switchNodes = {} }
+			for nid, node in pairs(tree.nodes) do
+				if type(nid) == "number" and type(node) == "table" then
+					if node.stats == nil then
+						node.stats = {}
+					end
+					if node.sd == nil then
+						node.sd = node.stats
+					end
+					if nodeLooksSinister(node) then
+						node.sinister = true
+					end
+					if nodeHasOverlay10Lines(node) then
+						tracked.nodes[#tracked.nodes + 1] = node
+						tracked.nodeIds[nid] = true
+					end
+					if (node.isSwitchable or node.isMultipleChoiceVariant) and type(node.options) == "table" then
+						for _, sw in pairs(node.options) do
+							if type(sw) == "table" then
+								if sw.stats == nil then
+									sw.stats = {}
+								end
+								if sw.sd == nil then
+									sw.sd = sw.stats
+								end
+								if nodeHasOverlay10Lines(sw) then
+									tracked.switchNodes[#tracked.switchNodes + 1] = sw
+									tracked.nodeIds[nid] = true
+								end
+							end
+						end
+					end
+				end
+			end
+			trackedOverlayTreeNodes[tree] = tracked
+		end
+		for _, node in ipairs(tracked.nodes) do
+			node.unknown = nil
+			node.extra = nil
+			tree:ProcessStats(node)
+		end
+		for _, sw in ipairs(tracked.switchNodes) do
+			sw.unknown = nil
+			sw.extra = nil
+			tree:ProcessStats(sw)
+		end
+		if type(activeSpec) == "table" and activeSpec.tree == tree then
+			for nid in pairs(tracked.nodeIds) do
+				local sn = activeSpec.nodes and activeSpec.nodes[nid]
+				if type(sn) == "table" then
+					sn.unknown = nil
+					sn.extra = nil
+					tree:ProcessStats(sn)
+				end
+				local an = activeSpec.allocNodes and activeSpec.allocNodes[nid]
+				if type(an) == "table" and an ~= sn then
+					an.unknown = nil
+					an.extra = nil
+					tree:ProcessStats(an)
+				end
+			end
+		end
+	end
+
+	local function syncAllLoadedTrees10(build)
+		local mainObj = ctx.mainObj
+		if not mainObj or type(mainObj.tree) ~= "table" then
+			return
+		end
+		local activeSpec = build and build.spec
+		for _, t in pairs(mainObj.tree) do
+			syncTree10Nodes(t, activeSpec)
+		end
+	end
+
+	-- Sync already-loaded trees immediately (TreeData/1_0 booted at pob2_bridge.lua:305)
+	-- and hook Main:LoadTree for any trees loaded lazily later.
+	if ctx.mainObj and type(ctx.mainObj.LoadTree) == "function" then
+		local origLoadTree = ctx.mainObj.LoadTree
+		function ctx.mainObj:LoadTree(treeVersion, ...)
+			local wasCached = self.tree and self.tree[treeVersion] ~= nil
+			local t = origLoadTree(self, treeVersion, ...)
+			if t and not wasCached then
+				syncTree10Nodes(t, nil)
+			end
+			return t
+		end
+	end
+	syncAllLoadedTrees10(ctx.build)
 
 	-- Helper: check whether a runeModLine is Fox Idol's own bonded modifier on Body Armour.
 	local foxIdolBodyBondedLines = {}
@@ -953,7 +1320,7 @@ return function(ctx)
 	do
 		local origParseRaw = common.classes.Item.ParseRaw
 		if type(origParseRaw) == "function" then
-			function common.classes.Item:ParseRaw(raw, rarity, highQuality)
+			function common.classes.Item:ParseRaw(raw, rarity, highQuality, ...)
 				self._p10BaseQuality = nil
 				self._p10QualityClamped = nil
 				self._p10ProxyBaseFrom = nil
@@ -969,12 +1336,12 @@ return function(ctx)
 					hasRuneOfLib = foundLib == true
 				end
 
-				origParseRaw(self, parseInput, rarity, highQuality)
+				origParseRaw(self, parseInput, rarity, highQuality, ...)
 
 				if overlayOn and not self.base and type(parseInput) == "string" then
 					local proxiedRaw, origBaseLabel, proxyBase, isExactRename = buildProxiedItemRaw10(parseInput)
 					if proxiedRaw then
-						origParseRaw(self, proxiedRaw, rarity, highQuality)
+						origParseRaw(self, proxiedRaw, rarity, highQuality, ...)
 						if self.base then
 							self._p10ProxyBaseFrom = origBaseLabel
 							if not isExactRename then
@@ -1576,7 +1943,7 @@ return function(ctx)
 					res = r
 				end
 				if overlayOn and type(res) == "table" and self.base then
-					if ctx._p10InitEnvArcaneArchery and self.base.type == "Wand" then
+					if ctx._p10InitEnvArcaneArchery and not upstreamHandlesArcaneArcheryWand and self.base.type == "Wand" then
 						return cloneAndScaleModList10(res, 0.5, "_p10ArcaneArcheryScaled")
 					end
 					if ctx._p10InitEnvFocusCustomFactor and self.base.type == "Focus" then
@@ -1588,7 +1955,7 @@ return function(ctx)
 		end
 	end
 
-	-- Scoped data.misc swap with nesting depth guard (zero leak on error or OFF mode).
+	-- Scoped data.misc & inevitableCritDamageBonusPerReroll swap with nesting depth guard (zero leak on error or OFF mode).
 	local miscDepth = 0
 	local function pushAilmentConstants(active)
 		if not active or not data or not data.misc then
@@ -1599,6 +1966,9 @@ return function(ctx)
 			data.misc.BleedPercentBase = OVERLAY_1_0_AILMENT_CONSTANTS.BleedPercentBase
 			data.misc.BleedDurationBase = OVERLAY_1_0_AILMENT_CONSTANTS.BleedDurationBase
 			data.misc.IgniteDurationBase = OVERLAY_1_0_AILMENT_CONSTANTS.IgniteDurationBase
+			if ORIG_INEVITABLE_CRIT_PER_REROLL ~= nil and ORIG_INEVITABLE_CRIT_PER_REROLL ~= -50 then
+				data.inevitableCritDamageBonusPerReroll = -50
+			end
 		end
 		miscDepth = miscDepth + 1
 		return true
@@ -1614,6 +1984,9 @@ return function(ctx)
 			data.misc.BleedPercentBase = ORIG_AILMENT_CONSTANTS.BleedPercentBase
 			data.misc.BleedDurationBase = ORIG_AILMENT_CONSTANTS.BleedDurationBase
 			data.misc.IgniteDurationBase = ORIG_AILMENT_CONSTANTS.IgniteDurationBase
+			if ORIG_INEVITABLE_CRIT_PER_REROLL ~= nil then
+				data.inevitableCritDamageBonusPerReroll = ORIG_INEVITABLE_CRIT_PER_REROLL
+			end
 		end
 	end
 
@@ -1652,12 +2025,25 @@ return function(ctx)
 		if flagName and playerDB and type(playerDB.Flag) == "function" and playerDB:Flag(nil, flagName) then
 			return true
 		end
-		for _, node in pairs(env.allocNodes or {}) do
-			if type(node) == "table" and type(node.dn) == "string" and node.dn:lower() == nodeNameLow then
-				return true
+		local allocNames = env._p10AllocNodeNamesLow
+		if allocNames == nil then
+			allocNames = {}
+			for _, node in pairs(env.allocNodes or {}) do
+				if type(node) == "table" and type(node.dn) == "string"
+					and (node.type ~= "Normal" or node.ascendancyName ~= nil) then
+					allocNames[node.dn:lower()] = true
+				end
 			end
+			env._p10AllocNodeNamesLow = allocNames
 		end
-		local customLow = getEnvCustomModsText(env):lower()
+		if allocNames[nodeNameLow] then
+			return true
+		end
+		local customLow = env._p10CustomLow
+		if customLow == nil then
+			customLow = getEnvCustomModsText(env):lower()
+			env._p10CustomLow = customLow
+		end
 		if customLow ~= "" then
 			if customLow:find(nodeNameLow, 1, true) then
 				return true
@@ -2015,21 +2401,23 @@ return function(ctx)
 			output.EmbraceTheNightActive = true
 		end
 
-		-- 5. New Keystone: Arcane Archery (post/683):
-		--    50% reduced bonuses gained from Equipped Wand (including socketed Augments & +Levels).
+		-- 5. New Keystone: Arcane Archery (verbatim GGG 1.0 tree id 55208):
+		--    50% less bonuses gained from Equipped Wand (including socketed Augments & +Levels).
+		--    Forward-guarded against double-halving once upstream PR #2703 merges.
 		if hasKeystone10(env, "arcane archery", "ArcaneArchery10", {
+			"50% less bonuses gained from equipped wand",
 			"50% reduced bonuses gained from equipped wand",
 			"you can equip a wand while wielding a bow",
 		}) then
 			local wandSources = {}
 			local itemList = env.player and env.player.itemList or {}
-			for _, slotName in ipairs({ "Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap" }) do
+			for _, slotName in ipairs({ "Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap", "Weapon 1 Set 3", "Weapon 2 Set 3" }) do
 				local it = itemList[slotName]
 				if type(it) == "table" and it.base and it.base.type == "Wand" and it.modSource then
 					wandSources[it.modSource] = true
 				end
 			end
-			if next(wandSources) ~= nil then
+			if not upstreamHandlesArcaneArcheryWand and next(wandSources) ~= nil then
 				local cur = playerDB
 				local visited = {}
 				while cur and not visited[cur] do
@@ -2054,19 +2442,19 @@ return function(ctx)
 			output.ArcaneArcheryActive = true
 		end
 
-		-- 6. New Keystone: Indomitable Will (post/683):
+		-- 6. New Keystone: Indomitable Will (post/683 & GGG 1.0 tree id 16498):
 		--    Modifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold
 		--    add a percentage of maximum Mana to your Stun or Ailment Threshold instead.
 		if hasKeystone10(env, "indomitable will", "IndomitableWill10", {
 			"energy shield to your stun or ailment threshold",
 		}) then
-			-- (a) Rewrite PercentStat EnergyShield -> Mana on StunThreshold / AilmentThreshold mods
+			-- (a) Rewrite PercentStat EnergyShield -> Mana on StunThreshold / AilmentThreshold / FreezeThreshold mods
 			local cur = playerDB
 			local visited = {}
 			while cur and not visited[cur] do
 				visited[cur] = true
 				if type(cur.mods) == "table" then
-					for _, statName in ipairs({ "StunThreshold", "AilmentThreshold" }) do
+					for _, statName in ipairs({ "StunThreshold", "AilmentThreshold", "FreezeThreshold" }) do
 						local bucket = cur.mods[statName]
 						if type(bucket) == "table" then
 							for i, m in ipairs(bucket) do
@@ -2079,7 +2467,7 @@ return function(ctx)
 										end
 									end
 									if needsRewrite then
-										local cloned = copyTable(m, true)
+										local cloned = copyTable(m)
 										for _, tag in ipairs(cloned) do
 											if type(tag) == "table" and tag.type == "PercentStat" and tag.stat == "EnergyShield" then
 												tag.stat = "Mana"
@@ -2179,7 +2567,7 @@ return function(ctx)
 					effects[1] = 5
 				end
 				for _, effect in ipairs(effects) do
-					if hasWD then
+					if hasWD and not upstreamHandlesWitheringDisintegration then
 						enemyDB:NewMod("ChaosDamageTaken", "INC", effect, "Withered", ModFlag.Hit, stackTag)
 					end
 					if hasBF then
@@ -2187,7 +2575,7 @@ return function(ctx)
 					end
 				end
 			end
-			if hasWD then
+			if hasWD and not upstreamHandlesWitheringDisintegration then
 				if playerDB then
 					playerDB:NewMod("Damage", "MORE", -100, "Withering Disintegration", ModFlag.Dot)
 				end
@@ -2352,6 +2740,7 @@ return function(ctx)
 			env.itemWarnings = env.itemWarnings or {}
 			env.itemWarnings.socketBoundTattooWarning = rejected
 		end
+		env._p10HasSocketBoundTattoo = (#rejected > 0)
 	end
 
 	-- Surface 50% quality cap warnings on env.itemWarnings when any equipped item exceeds 50% quality.
@@ -2377,6 +2766,7 @@ return function(ctx)
 	end
 
 	-- Radius jewel coordinate helper for 1.0 (-30% radius = 0.70x linear, 0.49x squared) without mutating TreeData.
+	local overlayRadiusNodesCache = setmetatable({}, { __mode = "k" })
 	local function getOverlayNodesInRadius(build, sockNode, radiusIndex)
 		if not sockNode or not radiusIndex then
 			return {}
@@ -2388,6 +2778,17 @@ return function(ctx)
 		if not radInfo or not sockNode.x or not sockNode.y then
 			return (sockNode.nodesInRadius and sockNode.nodesInRadius[radiusIndex]) or {}
 		end
+		local treeNodes = (build and build.spec and build.spec.nodes) or nil
+		if type(treeNodes) ~= "table" then
+			return {}
+		end
+		local byTree = overlayRadiusNodesCache[treeNodes]
+		if byTree then
+			local bySock = byTree[sockNode.id]
+			if bySock and bySock[radiusIndex] then
+				return bySock[radiusIndex]
+			end
+		end
 		local distMult = (data and data.gameConstants and data.gameConstants["PassiveTreeJewelDistanceMultiplier"]) or 1
 		local innerScaled = (radInfo.inner or 0) * 0.70 * distMult
 		local outerScaled = (radInfo.outer or 0) * 0.70 * distMult
@@ -2395,9 +2796,14 @@ return function(ctx)
 		local outerSq = outerScaled * outerScaled
 		local minX, maxX = sockNode.x - outerScaled, sockNode.x + outerScaled
 		local minY, maxY = sockNode.y - outerScaled, sockNode.y + outerScaled
+		-- For solid circles (inner == 0), 0.70x radius is a strict subset of sockNode.nodesInRadius[radiusIndex].
+		-- For annular rings (inner > 0), 0.70x inner can include nodes closer than the original inner ring,
+		-- so scan treeNodes once and memoize per (treeNodes, sockNode.id, radiusIndex).
+		local candidateNodes = (innerScaled <= 0 and sockNode.nodesInRadius and type(sockNode.nodesInRadius[radiusIndex]) == "table")
+			and sockNode.nodesInRadius[radiusIndex]
+			or treeNodes
 		local filtered = {}
-		local treeNodes = (build and build.spec and build.spec.nodes) or {}
-		for nid, node in pairs(treeNodes) do
+		for nid, node in pairs(candidateNodes) do
 			if type(nid) == "number" and type(node) == "table" and node.x and node.y and nid ~= sockNode.id
 				and node.x >= minX and node.x <= maxX and node.y >= minY and node.y <= maxY then
 				local isProxy = node.isProxy or (node.group and node.group.isProxy)
@@ -2411,6 +2817,16 @@ return function(ctx)
 				end
 			end
 		end
+		if not byTree then
+			byTree = {}
+			overlayRadiusNodesCache[treeNodes] = byTree
+		end
+		local bySock = byTree[sockNode.id]
+		if not bySock then
+			bySock = {}
+			byTree[sockNode.id] = bySock
+		end
+		bySock[radiusIndex] = filtered
 		return filtered
 	end
 
@@ -2547,6 +2963,20 @@ return function(ctx)
 		if not playerDB then
 			return
 		end
+		local hasExtraLifeReserved = false
+		local scan = playerDB
+		local seenScan = {}
+		while scan and not seenScan[scan] do
+			seenScan[scan] = true
+			if type(scan.mods) == "table" and type(scan.mods["ExtraLifeReserved"]) == "table" and #scan.mods["ExtraLifeReserved"] > 0 then
+				hasExtraLifeReserved = true
+				break
+			end
+			scan = scan.parent
+		end
+		if not hasExtraLifeReserved then
+			return
+		end
 		local beidatSources = {}
 		for src, v in pairs(BEIDAT_NODE_SOURCES_1_0) do
 			beidatSources[src] = v
@@ -2644,6 +3074,12 @@ return function(ctx)
 		if not build then
 			return nil
 		end
+		local customLow = getEnvCustomModsText({ build = build }):lower()
+		if customLow == ""
+			or (not customLow:find("instruments of power", 1, true)
+				and not customLow:find("50% reduced bonuses gained from equipped focus", 1, true)) then
+			return nil
+		end
 		-- Only supply customMods scaling when Instruments of Power is NOT already on the passive tree
 		-- (upstream CalcSetup.lua:1632 already scales Focus srcList for tree EffectOfBonusesFromFocus).
 		if build.spec and type(build.spec.allocNodes) == "table" then
@@ -2653,14 +3089,7 @@ return function(ctx)
 				end
 			end
 		end
-		local customLow = getEnvCustomModsText({ build = build }):lower()
-		if customLow ~= "" then
-			if customLow:find("instruments of power", 1, true)
-				or customLow:find("50% reduced bonuses gained from equipped focus", 1, true) then
-				return 0.5
-			end
-		end
-		return nil
+		return 0.5
 	end
 
 	-- Allow equipping a Wand in Weapon 2 alongside a Bow in Weapon 1 when Arcane Archery is active.
@@ -2673,10 +3102,11 @@ return function(ctx)
 					return true
 				end
 				if isPatch10OverlayActive(self.build)
-					and (slotName == "Weapon 2" or slotName == "Weapon 2 Swap")
+					and (slotName == "Weapon 2" or slotName == "Weapon 2 Swap" or slotName == "Weapon 2 Set 3")
 					and type(item) == "table" and item.type == "Wand" then
 					local targetSet = itemSet or self.activeItemSet
-					local w1Key = (slotName == "Weapon 2") and "Weapon 1" or "Weapon 1 Swap"
+					local w1Key = (slotName == "Weapon 2 Set 3") and "Weapon 1 Set 3"
+						or ((slotName == "Weapon 2 Swap") and "Weapon 1 Swap" or "Weapon 1")
 					local w1Sel = targetSet and targetSet[w1Key] and targetSet[w1Key].selItemId or 0
 					local w1 = self.items and self.items[w1Sel]
 					if w1 and w1.base and w1.base.type == "Bow" then
@@ -2916,7 +3346,7 @@ return function(ctx)
 				local prevAA = ctx._p10InitEnvArcaneArchery
 				local prevFocusCustom = ctx._p10InitEnvFocusCustomFactor
 				if active then
-					ctx._p10InitEnvArcaneArchery = buildHasArcaneArchery10(build)
+					ctx._p10InitEnvArcaneArchery = (not upstreamHandlesArcaneArcheryWand) and buildHasArcaneArchery10(build) or false
 					ctx._p10InitEnvFocusCustomFactor = getBuildCustomFocusFactor10(build)
 				else
 					ctx._p10InitEnvArcaneArchery = false
@@ -2928,10 +3358,32 @@ return function(ctx)
 				if not ok then
 					error(env, 0)
 				end
+				if env then
+					-- Reset per-pass overlay guards so reused fastEnv instances (CalcSetup wipeEnv)
+					-- re-apply 1.0 overlays on freshly wiped modDB/enemyDB tables.
+					env._p10CharmsApplied = nil
+					env._p10KeystonesApplied = nil
+					env._p10WitheredApplied = nil
+					env._p10ExposureApplied = nil
+					env._p10CritWeaknessPrepared = nil
+					env._p10CritWeaknessFlat = nil
+					env._p10SorceryWardApplied = nil
+					env._p10BeidatApplied = nil
+					env._p10PuritySupportResApplied = nil
+					env._p10UmbralWellApplied = nil
+					env._p10UnboundAvatarApplied = nil
+					env._p10AllocNodeNamesLow = nil
+					env._p10CustomLow = nil
+				end
 				if env and active then
+					local accelItems = specEnv and specEnv.accelerate and specEnv.accelerate.requirementsItems
 					shrinkRadiusJewels10(env)
-					stripSocketBoundTattoos10(env, build)
-					collectQualityCapWarnings10(env, build)
+					if not accelItems or env._p10HasSocketBoundTattoo ~= false then
+						stripSocketBoundTattoos10(env, build)
+					end
+					if not accelItems then
+						collectQualityCapWarnings10(env, build)
+					end
 				end
 				return env, cachedPlayerDB, cachedEnemyDB, cachedMinionDB
 			end
@@ -3008,10 +3460,12 @@ return function(ctx)
 					end
 				end
 
-				-- Self-retiring Oracle Forced Outcome 1.0 Inevitable Crits penalty (50% less Crit Damage Bonus per miss, was 30%).
+				-- Legacy fallback for pre-#2692 engines where data.inevitableCritDamageBonusPerReroll is absent
+				-- (on #2692/#2707+, pushAilmentConstants swaps data.inevitableCritDamageBonusPerReroll = -50 directly).
 				local origSkillNewMod = nil
 				local interceptedModList = nil
-				if actor == env.player and env.mode_effective and activeSkill and activeSkill.skillModList
+				if ORIG_INEVITABLE_CRIT_PER_REROLL == nil
+					and actor == env.player and env.mode_effective and activeSkill and activeSkill.skillModList
 					and hasForcedOutcome(env)
 					and activeSkill.skillModList:Flag(activeSkill.skillCfg, "InevitableCriticalHits") then
 					local sml = activeSkill.skillModList
@@ -3464,40 +3918,21 @@ return function(ctx)
 				if type(params) == "table" and type(params.xml) == "string" and params.xml ~= "" and not isNative10Engine(ctx.build) then
 					local doc = common.xml.ParseXML(params.xml)
 					if type(doc) == "table" and doc[1] and doc[1].elem == "PathOfBuilding2" then
-						-- Check if the incoming XML targets an available >=1.0 tree (e.g. bundled TreeData/1_0 overlay).
-						local targetTreeVersion = nil
-						for _, sec in ipairs(doc[1]) do
-							if type(sec) == "table" and sec.elem == "Tree" then
-								for _, sp in ipairs(sec) do
-									if type(sp) == "table" and sp.elem == "Spec" and type(sp.attrib) == "table" then
-										local tv = sp.attrib.treeVersion
-										if type(tv) == "string" and (tonumber(tv:match("^(%d+)_")) or 0) >= 1 and treeVersions and treeVersions[tv] then
-											targetTreeVersion = tv
-											break
-										end
-									end
-								end
-							end
-							if targetTreeVersion then break end
-						end
-
-						local modified = false
-						local fallbackClass = nil
-						local targetTree = (targetTreeVersion and ctx.mainObj and ctx.mainObj.LoadTree and ctx.mainObj:LoadTree(targetTreeVersion))
-							or (ctx.build and ctx.build.latestTree)
-
 						local function lookupAscInTree(t, name)
 							if not (t and type(t.ascendNameMap) == "table" and type(name) == "string" and name ~= "") then
+								return nil
+							end
+							local stripped = name:gsub("^[Tt][Hh][Ee]%s+", "")
+							local want = normKey(stripped)
+							if want == "" or want == "none" then
 								return nil
 							end
 							if t.ascendNameMap[name] then
 								return t.ascendNameMap[name]
 							end
-							local stripped = name:gsub("^[Tt][Hh][Ee]%s+", "")
 							if t.ascendNameMap[stripped] then
 								return t.ascendNameMap[stripped]
 							end
-							local want = normKey(stripped)
 							for k, v in pairs(t.ascendNameMap) do
 								if normKey(k) == want then
 									return v
@@ -3521,6 +3956,33 @@ return function(ctx)
 							end
 							return nil, nil
 						end
+
+						-- Resolve the exact tree version referenced by incoming XML (defaulting to latestTreeVersion).
+						local specTreeVersion = nil
+						for _, sec in ipairs(doc[1]) do
+							if type(sec) == "table" and sec.elem == "Tree" then
+								for _, sp in ipairs(sec) do
+									if type(sp) == "table" and sp.elem == "Spec" and type(sp.attrib) == "table" then
+										local tv = sp.attrib.treeVersion
+										if type(tv) == "string" and tv ~= "" and treeVersions and treeVersions[tv] then
+											specTreeVersion = tv
+											break
+										end
+									end
+								end
+							end
+							if specTreeVersion then break end
+						end
+						local effectiveTreeVersion = specTreeVersion or latestTreeVersion
+						local isTargetTree10 = type(effectiveTreeVersion) == "string"
+							and (tonumber(effectiveTreeVersion:match("^(%d+)_")) or 0) >= 1
+							and treeVersions and treeVersions[effectiveTreeVersion] ~= nil
+						local targetTreeVersion = isTargetTree10 and effectiveTreeVersion or nil
+
+						local modified = false
+						local fallbackClass = nil
+						local targetTree = (effectiveTreeVersion and ctx.mainObj and ctx.mainObj.LoadTree and ctx.mainObj:LoadTree(effectiveTreeVersion))
+							or (ctx.build and ctx.build.latestTree)
 
 						if targetTreeVersion and targetTree then
 							local resolvedClassId, resolvedAscId, resolvedClassName, resolvedAscName
@@ -3552,7 +4014,7 @@ return function(ctx)
 											appendUnique(pending.unmodeled, "ascendancy:" .. tostring(rawAsc) .. " -> unknown in " .. targetTreeVersion)
 											modified = true
 										end
-									else
+									elseif rawClass and rawClass ~= "" then
 										fallbackClass = "Mercenary"
 										appendUnique(pending.unmodeled, "class:" .. tostring(rawClass) .. " -> fallback:Mercenary")
 										sec.attrib.className = "Mercenary"
@@ -3683,22 +4145,54 @@ return function(ctx)
 						local modified = false
 						if type(charData.class) == "string" then
 							local rawClass = charData.class
-							local fb = resolveClass10Fallback(rawClass)
-							local knownInTree = tree and (
-								(tree.classNameMap and tree.classNameMap[rawClass] ~= nil)
-								or (tree.ascendNameMap and tree.ascendNameMap[rawClass] ~= nil)
-							)
-							if fb then
-								appendUnique(pending.unmodeled, "class:" .. rawClass .. " -> fallback:" .. fb.fallbackClass)
-								if fb.canonicalAsc then
-									appendUnique(pending.unmodeled, "ascendancy:" .. rawClass .. " -> unmodeled in 0.5.5")
+							local strippedClass = rawClass:gsub("^[Tt][Hh][Ee]%s+", "")
+							local want = normKey(strippedClass)
+							local nativeMatch = nil
+							if tree and want ~= "" and want ~= "none" then
+								if tree.classNameMap and tree.classNameMap[rawClass] ~= nil then
+									nativeMatch = rawClass
+								elseif tree.ascendNameMap and tree.ascendNameMap[rawClass] ~= nil then
+									nativeMatch = rawClass
+								elseif tree.ascendNameMap and tree.ascendNameMap[strippedClass] ~= nil then
+									nativeMatch = strippedClass
+								elseif tree.classNameMap and tree.classNameMap[strippedClass] ~= nil then
+									nativeMatch = strippedClass
+								else
+									for k in pairs(tree.ascendNameMap or {}) do
+										if normKey(k) == want then
+											nativeMatch = k
+											break
+										end
+									end
+									if not nativeMatch then
+										for k in pairs(tree.classNameMap or {}) do
+											if normKey(k) == want then
+												nativeMatch = k
+												break
+											end
+										end
+									end
 								end
-								charData.class = fb.fallbackClass
-								modified = true
-							elseif not knownInTree then
-								appendUnique(pending.unmodeled, "class:" .. rawClass .. " -> fallback:Mercenary")
-								charData.class = "Mercenary"
-								modified = true
+							end
+							if nativeMatch then
+								if nativeMatch ~= rawClass then
+									charData.class = nativeMatch
+									modified = true
+								end
+							else
+								local fb = resolveClass10Fallback(rawClass)
+								if fb then
+									appendUnique(pending.unmodeled, "class:" .. rawClass .. " -> fallback:" .. fb.fallbackClass)
+									if fb.canonicalAsc then
+										appendUnique(pending.unmodeled, "ascendancy:" .. rawClass .. " -> unmodeled in 0.5.5")
+									end
+									charData.class = fb.fallbackClass
+									modified = true
+								else
+									appendUnique(pending.unmodeled, "class:" .. rawClass .. " -> fallback:Mercenary")
+									charData.class = "Mercenary"
+									modified = true
+								end
 							end
 						end
 						-- Filter unknown 1.0 passive hashes & specialisations cleanly
@@ -3777,18 +4271,55 @@ return function(ctx)
 						doc = ctx.dkjson.decode(params.json)
 					end
 					if type(doc) == "table" then
-						local clonedDoc = copyTable(doc, true)
-						local clonedParams = copyTable(params, false)
+						local clonedDoc = copyTable(doc)
+						local clonedParams = copyTable(params, true)
 						local modified = false
-						local fb = resolveClass10Fallback(clonedDoc.ascendancy) or resolveClass10Fallback(clonedParams.className)
-						if fb then
-							if clonedDoc.ascendancy and clonedDoc.ascendancy ~= "" then
-								appendUnique(pending.unmodeled, "ascendancy:" .. tostring(clonedDoc.ascendancy) .. " -> unmodeled in 0.5.5")
-								clonedDoc.ascendancy = ""
+						local tree = ctx.build and ctx.build.latestTree
+						local function resolveNativeAscOrClass(rawName)
+							if not (tree and type(rawName) == "string" and rawName ~= "") then
+								return nil, nil
 							end
-							appendUnique(pending.unmodeled, "class:" .. tostring(clonedParams.className or fb.canonicalClass) .. " -> fallback:" .. fb.fallbackClass)
-							clonedParams.className = fb.fallbackClass
-							modified = true
+							local stripped = rawName:gsub("^[Tt][Hh][Ee]%s+", "")
+							local want = normKey(stripped)
+							if want == "" or want == "none" then
+								return nil, nil
+							end
+							for k, v in pairs(tree.ascendNameMap or {}) do
+								if normKey(k) == want then
+									return (v.class and v.class.name) or nil, (v.ascendClass and v.ascendClass.name) or k
+								end
+							end
+							for k in pairs(tree.classNameMap or {}) do
+								if normKey(k) == want then
+									return k, nil
+								end
+							end
+							return nil, nil
+						end
+						local nativeCls, nativeAsc = resolveNativeAscOrClass(clonedDoc.ascendancy)
+						if not nativeCls then
+							nativeCls, nativeAsc = resolveNativeAscOrClass(clonedParams.className)
+						end
+						if nativeCls then
+							if nativeAsc and clonedDoc.ascendancy ~= nativeAsc then
+								clonedDoc.ascendancy = nativeAsc
+								modified = true
+							end
+							if clonedParams.className and clonedParams.className ~= nativeCls then
+								clonedParams.className = nativeCls
+								modified = true
+							end
+						else
+							local fb = resolveClass10Fallback(clonedDoc.ascendancy) or resolveClass10Fallback(clonedParams.className)
+							if fb then
+								if clonedDoc.ascendancy and clonedDoc.ascendancy ~= "" then
+									appendUnique(pending.unmodeled, "ascendancy:" .. tostring(clonedDoc.ascendancy) .. " -> unmodeled in 0.5.5")
+									clonedDoc.ascendancy = ""
+								end
+								appendUnique(pending.unmodeled, "class:" .. tostring(clonedParams.className or fb.canonicalClass) .. " -> fallback:" .. fb.fallbackClass)
+								clonedParams.className = fb.fallbackClass
+								modified = true
+							end
 						end
 						if modified then
 							clonedParams.build = clonedDoc
@@ -3948,6 +4479,10 @@ return function(ctx)
 			if GlobalCache and GlobalCache.cachedData then
 				wipeGlobalCache()
 			end
+			syncAllLoadedTrees10(build)
+			if build and build.configTab and type(build.configTab.BuildModList) == "function" then
+				pcall(build.configTab.BuildModList, build.configTab)
+			end
 			rebuildOverlayAffectedItems(build)
 			if not (opts and opts.skipRefresh) and build then
 				ctx.refreshBuild()
@@ -3958,7 +4493,9 @@ return function(ctx)
 			effective = effective,
 			changed = changed,
 			treeVersion = getTreeVersion(build),
+			hasNative10Data = ctx.hasNative10Data == true,
 			autoDisabledByTree = isNative10Engine(build) and (requested == "1.0"),
+			autoDisabledByNativeData = isNative10Engine(build) and (requested == "1.0"),
 		}
 	end
 

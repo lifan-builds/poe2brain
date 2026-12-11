@@ -114,7 +114,12 @@ def _to_build_stats(
             dict.fromkeys(
                 n["name"]
                 for n in tree.get("ascendancyNodes", [])
-                if n.get("name") and (n.get("type") == "Notable" or n.get("isMultipleChoiceOption"))
+                if n.get("name")
+                and (
+                    n.get("type") == "Notable"
+                    or n.get("isMultipleChoiceOption")
+                    or n.get("isMultipleChoiceVariant")
+                )
             )
         )
         for ks in tree.get("keystones") or []:
@@ -272,8 +277,8 @@ def _to_build_stats(
     )
     if unmodeled_1_0:
         import_warnings.append(
-            "unmodeled_1_0_elements: Build contains PoE2 1.0.0 element(s) not natively modeled "
-            f"in PoB2 0.5.5 ({', '.join(unmodeled_1_0[:8])})."
+            "unmodeled_1_0_elements: Build contains PoE2 1.0.0 element(s) not yet natively modeled "
+            f"in upstream PoB2 data ({', '.join(unmodeled_1_0[:8])})."
         )
     raw_renamed_1_0 = (
         renamed_gems_1_0
@@ -283,7 +288,7 @@ def _to_build_stats(
     renamed_1_0 = list(dict.fromkeys(str(x).strip() for x in raw_renamed_1_0 if str(x).strip()))
     if renamed_1_0:
         import_warnings.append(
-            "renamed_1_0_gems: Mapped 1.0 renamed gem(s) to PoB2 0.5.5 equivalents "
+            "renamed_1_0_gems: Mapped 1.0 renamed gem(s) to upstream PoB2 legacy equivalents "
             f"({', '.join(renamed_1_0[:8])})."
         )
     clamped_items = [

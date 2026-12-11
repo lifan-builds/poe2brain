@@ -280,6 +280,63 @@ class HcRipRisk(Poe2Model):
     mitigation: str = ""
 
 
+WeaponSetLabel = Literal[
+    "Set 1",
+    "Set 2",
+    "Set 3",
+    "Set 1+2",
+    "Set 1+3",
+    "Set 2+3",
+    "Both",
+    "All",
+]
+
+_WS_LABEL_ALIASES: dict[str, WeaponSetLabel] = {
+    "set 1": "Set 1",
+    "set 2": "Set 2",
+    "set 3": "Set 3",
+    "set 1+2": "Set 1+2",
+    "sets 1, 2": "Set 1+2",
+    "set 1+3": "Set 1+3",
+    "sets 1, 3": "Set 1+3",
+    "set 2+3": "Set 2+3",
+    "sets 2, 3": "Set 2+3",
+    "both": "Both",
+    "all": "All",
+}
+
+
+_WS_LABEL_TO_SETS: dict[WeaponSetLabel, frozenset[int]] = {
+    "Set 1": frozenset({1}),
+    "Set 2": frozenset({2}),
+    "Set 3": frozenset({3}),
+    "Set 1+2": frozenset({1, 2}),
+    "Set 1+3": frozenset({1, 3}),
+    "Set 2+3": frozenset({2, 3}),
+    "Both": frozenset({1, 2}),
+    "All": frozenset({1, 2, 3}),
+}
+
+
+def normalize_weapon_set_label(raw: Any) -> WeaponSetLabel:
+    """Normalize PoB2 v0.25.0 weapon-set labels (e.g. 'Sets 1, 3' -> 'Set 1+3')."""
+    key = " ".join(str(raw or "").strip().lower().split())
+    return _WS_LABEL_ALIASES.get(key, "Both")
+
+
+def weapon_set_includes(ws_label: Any, target: int) -> bool:
+    """Return True if weapon-set label is active on weapon set `target` (1, 2, or 3)."""
+    canon = normalize_weapon_set_label(ws_label)
+    return target in _WS_LABEL_TO_SETS[canon]
+
+
+def weapon_sets_overlap(ws_a: Any, ws_b: Any) -> bool:
+    """Return True if two weapon-set labels share at least one active weapon set (1..3)."""
+    sets_a = _WS_LABEL_TO_SETS[normalize_weapon_set_label(ws_a)]
+    sets_b = _WS_LABEL_TO_SETS[normalize_weapon_set_label(ws_b)]
+    return bool(sets_a & sets_b)
+
+
 class WeaponSwapAudit(Poe2Model):
     has_weapon_swap: bool = False
     active_set: int = 1
@@ -288,6 +345,7 @@ class WeaponSwapAudit(Poe2Model):
     alternate_main_skill: str | None = None
     weapon_set1_passives: int = 0
     weapon_set2_passives: int = 0
+    weapon_set3_passives: int = 0
     alternate_full_dps: float = 0.0
     alternate_total_ehp: float = 0.0
     ehp_drop_pct: float = 0.0
@@ -310,7 +368,7 @@ class UnparsedModifier(Poe2Model):
 class SkillWeaponSetBinding(Poe2Model):
     group_index: int
     skill_name: str
-    weapon_set: Literal["Set 1", "Set 2", "Both"] = "Both"
+    weapon_set: WeaponSetLabel = "Both"
     weapon_set_locked: bool = False
     slot: str | None = None
     source_item_name: str | None = None
@@ -321,7 +379,7 @@ class SpiritReservationEntry(Poe2Model):
     group_index: int
     skill_name: str
     enabled: bool = True
-    weapon_set: Literal["Set 1", "Set 2", "Both"] = "Both"
+    weapon_set: WeaponSetLabel = "Both"
     active_in_weapon_set: bool = True
     base_flat: float = 0.0
     base_percent: float = 0.0

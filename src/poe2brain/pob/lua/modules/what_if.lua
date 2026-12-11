@@ -469,7 +469,8 @@ return function(ctx)
 		if not targetSlot or not targetSlot:match("^Weapon 1") then
 			return false
 		end
-		local offSlotName = (targetSlot == "Weapon 1 Swap") and "Weapon 2 Swap" or "Weapon 2"
+		local offSlotName = (targetSlot == "Weapon 1 Set 3") and "Weapon 2 Set 3"
+			or ((targetSlot == "Weapon 1 Swap") and "Weapon 2 Swap" or "Weapon 2")
 		local offCtrl = build.itemsTab and build.itemsTab.slots and build.itemsTab.slots[offSlotName]
 		if not offCtrl or (offCtrl.selItemId or 0) == 0 then
 			return false

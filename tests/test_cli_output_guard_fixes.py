@@ -305,7 +305,7 @@ Item Level: 82
     retired_armour = """Item Class: Body Armours
 Rarity: Rare
 Old Shell
-Golden Plate
+Elegant Plate
 --------
 Item Level: 80
 --------
@@ -313,7 +313,7 @@ Item Level: 80
 """
     p_ret = parse_clipboard_item(retired_armour)
     assert len(p_ret.stale_base_warnings) == 1
-    assert "Golden Plate" in p_ret.stale_base_warnings[0]
+    assert "Elegant Plate" in p_ret.stale_base_warnings[0]
     assert p_ret.unrecognized_mods == []
 
     # Valid live PoE2 item has zero false-positive warnings

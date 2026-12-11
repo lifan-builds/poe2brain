@@ -1561,7 +1561,7 @@ def pob_fix_gaps_cmd(
 def pob_spirit_cmd(
     slot: Annotated[str, typer.Option("--slot", help="Named PoB2 build slot.")] = "main",
     weapon_set: Annotated[
-        int | None, typer.Option("--weapon-set", help="Weapon set to optimize (1 or 2).")
+        int | None, typer.Option("--weapon-set", help="Weapon set to optimize (1, 2, or 3).")
     ] = None,
     extra_spirit: Annotated[
         int, typer.Option("--extra-spirit", help="Hypothetical extra Spirit headroom to simulate.")

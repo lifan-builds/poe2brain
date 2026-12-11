@@ -29,6 +29,7 @@ return function(ctx)
 			treeVersion = latestTreeVersion,
 			availableTreeVersions = availTrees,
 			hasNativeTree10 = ctx.hasNativeTree10 == true,
+			hasNative10Data = ctx.hasNative10Data == true,
 			tree10OverlayActive = ctx.tree10OverlayActive == true,
 			patchOverlay = (ctx.getEffectivePatchOverlay and ctx.getEffectivePatchOverlay(ctx.build)) or "off",
 			bootSeconds = ctx.bootSeconds,

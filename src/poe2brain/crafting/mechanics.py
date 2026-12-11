@@ -180,7 +180,7 @@ _UPGRADE_RE = re.compile(
 )
 _AUGMENT_RE = re.compile(
     r"^(?P<remove>removes a random modifi?er and )?augments an? (?P<rar>[a-z]+) item "
-    r"with a new (?P<how>random|guaranteed) (?P<frac>fractured )?modifier$"
+    r"with a new (?P<how>random|guaranteed) (?P<frac>fractured )?(?:crafted )?modifier$"
 )
 _REMOVE_RE = re.compile(r"^removes a random modifier from an item$")
 _FRACTURE_RE = re.compile(

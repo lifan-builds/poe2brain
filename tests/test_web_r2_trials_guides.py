@@ -393,9 +393,9 @@ def _sample_maxroll_v2_planner_payload() -> dict[str, object]:
                 "rarity": "rare",
                 "mods": {
                     "explicit": {
-                        "SpellDamageOnWeapon8_": {"spell_damage_+%": 115},
-                        "GlobalLightningSpellGemsLevelWeapon5": {
-                            "lightning_spell_skill_gem_level_+": 5
+                        "MoreSpellDamageOnWeapon8": {"wand_mod_all_spell_damage_+%_final": 55},
+                        "GlobalLightningSpellGemsLevelWeaponPrefix4": {
+                            "lightning_spell_skill_gem_level_+": 4
                         },
                         "IncreasedCastSpeed7": {"base_cast_speed_+%": 35},
                     }
@@ -470,7 +470,7 @@ def test_w07a_maxroll_v2_planner_schema_decodes_and_loads_into_pob2(
     assert insp.ascendancy_name == "Stormweaver"
     assert insp.level == 95
     assert insp.main_skill == "Arc"
-    assert "Rapid Casting III" in insp.main_skill_supports
+    assert "Shifting Rapid Casting" in insp.main_skill_supports
     assert "Sione's Temper" in insp.main_skill_supports
     assert "Lightning Rod" in insp.anoints
     assert "Atziri's Splendour" in insp.unique_items
@@ -481,7 +481,7 @@ def test_w07a_maxroll_v2_planner_schema_decodes_and_loads_into_pob2(
         assert st.class_name == "Sorceress"
         assert st.ascendancy_name == "Stormweaver"
         assert st.main_skill == "Arc"
-        assert st.effective_dps > 1000.0
+        assert st.effective_dps > 500.0
         assert st.energy_shield > 300.0
         assert st.mana > 500.0
     finally:

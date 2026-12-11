@@ -79,8 +79,10 @@ def _normalize_match_text(text: str) -> str:
     norm = _ROLL_RANGE_CAPTURE_RE.sub("#", text.strip().lower())
     norm = _NUMBER_RE.sub("#", norm)
     norm = norm.replace("+#", "#")
-    norm = re.sub(r"\bin your maps\b", "in map", norm)
-    norm = re.sub(r"\bin maps\b", "in map", norm)
+    norm = re.sub(r"^(?:area|map)\s+has\s+", "", norm)
+    norm = re.sub(r"^(?:area|map)\s+is\s+", "area is ", norm)
+    norm = re.sub(r"\bin\s+(?:your\s+maps?|this\s+area|maps?)\b", "", norm)
+    norm = re.sub(r"\bincreased\s+number\s+of\s+", "increased ", norm)
     norm = re.sub(r"\s+", " ", norm).strip()
     for plural, singular in _PLURAL_NORMALIZATIONS:
         norm = re.sub(rf"\b{plural}\b", singular, norm)
@@ -116,7 +118,7 @@ def _load_tablet_catalog(db: GamedataDB) -> dict[str, _TabletBaseRecord]:
         """
         SELECT name, item_class, poe2db_slug, drop_level, max_prefixes, max_suffixes, implicits_json
         FROM base_items
-        WHERE item_class = 'TowerAugmentation' AND is_live_poe2 = 1
+        WHERE item_class IN ('TowerAugmentation', 'Tablet') AND is_live_poe2 = 1
         ORDER BY poe2db_slug
         """
     )
@@ -210,8 +212,8 @@ def _load_tablet_catalog(db: GamedataDB) -> dict[str, _TabletBaseRecord]:
             zh_name=zh_by_en.get(name),
             item_class=str(br["item_class"]),
             drop_level=int(br["drop_level"]),
-            max_prefixes=int(br["max_prefixes"]),
-            max_suffixes=int(br["max_suffixes"]),
+            max_prefixes=min(2, int(br["max_prefixes"])),
+            max_suffixes=min(2, int(br["max_suffixes"])),
             implicit_effect=implicit_effect,
             default_uses=default_uses,
             prefixes=prefixes,

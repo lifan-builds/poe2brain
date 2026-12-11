@@ -129,7 +129,7 @@ def test_bridge_lifecycle_and_crash_recovery() -> None:
     with Pob2Bridge(use_daemon=False) as bridge:
         ping = bridge.ping()
         assert ping["ok"] is True
-        assert ping["treeVersion"] == "0_5"
+        assert ping["treeVersion"] == "1_0"
         assert bridge.is_running is True
 
         batch = bridge.call_batch(

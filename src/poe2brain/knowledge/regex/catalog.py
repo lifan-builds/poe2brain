@@ -454,10 +454,49 @@ def resolve_item_classes(
             slugs.append("Staves")
         elif "spear" in bl and "Spears" not in slugs:
             slugs.append("Spears")
-        elif any(k in bl for k in ("greatsword", "greatblade", "longsword")):
+        elif any(
+            k in bl
+            for k in (
+                "greatsword",
+                "greatblade",
+                "longsword",
+                "ancestral sword",
+                "bastard sword",
+                "ritual sword",
+                "chieftain sword",
+                "montante",
+                "claymore",
+                "flamberge",
+                "khanda",
+                "tyrant blade",
+                "covetous blade",
+                "cursed blade",
+                "primordial blade",
+                "arced blade",
+                "saw blade",
+                "lithe blade",
+            )
+        ):
             if "Two_Hand_Swords" not in slugs:
                 slugs.append("Two_Hand_Swords")
-        elif any(k in bl for k in ("sword", "cutlass", "messer", "rapier", "sabre")):
+        elif any(
+            k in bl
+            for k in (
+                "sword",
+                "cutlass",
+                "messer",
+                "rapier",
+                "sabre",
+                "scimitar",
+                "kopis",
+                "falchion",
+                "machete",
+                "temporal blade",
+                "dark blade",
+                "slaughter blade",
+                "treasured blade",
+            )
+        ):
             if "One_Hand_Swords" not in slugs:
                 slugs.append("One_Hand_Swords")
         elif any(k in bl for k in ("dagger", "dirk", "kris", "cinquedea", "stiletto")):

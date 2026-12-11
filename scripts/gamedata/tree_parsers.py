@@ -12,8 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from gamedata.ee2_parsers import _download_if_missing, clean_ggg_markup
 from poe2brain.knowledge.tree import parse_lua_table
+
+from .ee2_parsers import _download_if_missing, clean_ggg_markup
 
 _TREE_DIR_VERSION_RE = re.compile(r"^(\d+)_(\d+)(?:_(\d+))?$")
 _FILE_VERSION_RE = re.compile(r"(?:tree|passive[_-]?skill[_-]?tree)[_-]?(\d+)[._](\d+)", re.I)

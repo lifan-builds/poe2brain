@@ -1051,6 +1051,7 @@ def _load_mod_tier_index_for_slug(
     base_group_slug: str,
 ) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
     import json
+    import re
     import sqlite3
 
     ck = (db_path, base_group_slug)
@@ -1088,7 +1089,7 @@ def _load_mod_tier_index_for_slug(
             tags_list = [str(t) for t in json.loads(tags_raw or "[]") if t]
         except (ValueError, TypeError):
             tags_list = []
-        lines = [ln.strip() for ln in str(stat_text).splitlines() if ln.strip()]
+        lines = [ln.strip() for ln in re.split(r"[\r\n]+|\s*;\s*", str(stat_text)) if ln.strip()]
         if not lines:
             continue
         if len(lines) == 1:
@@ -1711,9 +1712,6 @@ def _detect_stale_base_warnings_fast(
             f"'Expert '/'Advanced ' base prefixes after Patch 0.1.{suffix}"
         ]
 
-    if index.has_item(clean, namespace="ITEM") or index.has_item(clean):
-        return []
-
     exists_live, exists_retired = _lookup_base_item_status_fast(low)
     if exists_live:
         return []
@@ -1725,6 +1723,8 @@ def _detect_stale_base_warnings_fast(
         return [
             f"Retired/non-live base type {clean!r}: not an active PoE2 {patch} drop base."
         ]
+    if index.has_item(clean, namespace="ITEM") or index.has_item(clean):
+        return []
     if rarity in ("normal", "magic", "rare") and category in _EQUIPMENT_CATEGORIES:
         return [
             f"Unrecognized or retired base type {clean!r}: not found in live "

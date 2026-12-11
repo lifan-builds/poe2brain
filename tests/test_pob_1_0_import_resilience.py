@@ -227,9 +227,10 @@ def test_ggg_character_json_and_build_json_import_resilience(live_bridge: Pob2Br
     svc = BuildService(bridge=live_bridge)
     stats = svc.import_ggg_character_json(json.dumps(char_payload), slot="ggg_shadow")
     assert stats.level == 85
-    assert stats.class_name == "Monk"
+    # On native PoB2 1_0 tree, "The Infiltrator" resolves natively to Shadow / Infiltrator
+    assert stats.class_name == "Shadow"
+    assert stats.ascendancy_name == "Infiltrator"
     joined = " | ".join(stats.unmodeled_1_0_elements)
-    assert "The Infiltrator" in joined
     assert "unknown_passive_nodes:4" in joined
 
     # GGG .build planner JSON with Duelist / The Master at Arms
@@ -247,8 +248,8 @@ def test_ggg_character_json_and_build_json_import_resilience(live_bridge: Pob2Br
     }
     p_stats = svc.load_build(json.dumps(planner_doc), slot="ggg_duelist", level=92)
     assert p_stats.level == 92
-    assert p_stats.class_name == "Mercenary"
-    assert any("The Master at Arms" in x for x in p_stats.unmodeled_1_0_elements)
+    assert p_stats.class_name == "Duelist"
+    assert p_stats.ascendancy_name == "Master at Arms"
 
 
 def test_wegame_and_guide_synthesizer_1_0_resilience_roundtrip(live_bridge: Pob2Bridge) -> None:
@@ -314,10 +315,12 @@ def test_wegame_and_guide_synthesizer_1_0_resilience_roundtrip(live_bridge: Pob2
     notes: list[str] = []
     wg_xml, char_name = wegame_bundle_to_pob2_xml(wegame_bundle, notes=notes)
     assert char_name == "DuelistCN"
-    assert 'className="Mercenary"' in wg_xml
-    assert "Galvanic Shards" in wg_xml
-    assert "Blind I" in wg_xml
-    assert "Ambush" in wg_xml
+    assert 'className="Duelist"' in wg_xml
+    assert "SkillGemGalvanicShards" in wg_xml and (
+        "Shockburst Shards" in wg_xml or "Galvanic Shards" in wg_xml
+    )
+    assert "SupportGemBlind" in wg_xml and ("Surprise Attack" in wg_xml or "Blind I" in wg_xml)
+    assert "SupportGemAmbush" in wg_xml and ("Find Weakness" in wg_xml or "Ambush" in wg_xml)
     assert "unknown_passive_nodes:2" in wg_xml
     assert "unknown_gem:Unseen 1.0 Blade Skill" in wg_xml
     assert any("1.0" in n for n in notes)
@@ -325,8 +328,13 @@ def test_wegame_and_guide_synthesizer_1_0_resilience_roundtrip(live_bridge: Pob2
     svc = BuildService(bridge=live_bridge)
     wg_stats = svc.load_build(wg_xml, slot="wg_duelist")
     assert wg_stats.level == 91
-    assert any("Duelist" in x for x in wg_stats.unmodeled_1_0_elements)
+    assert wg_stats.class_name == "Duelist"
     assert any("unknown_passive_nodes:2" in x for x in wg_stats.unmodeled_1_0_elements)
+    wg_summary = live_bridge.call("get_build_summary", {"slot": "wg_duelist"})
+    wg_gem_names = {g["name"] for g in wg_summary["skills"]["socketGroups"][0]["gems"]}
+    assert wg_gem_names & {"Galvanic Shards", "Shockburst Shards"}
+    assert wg_gem_names & {"Blind I", "Surprise Attack"}
+    assert wg_gem_names & {"Ambush", "Find Weakness"}
 
     # Guide synthesizer with Shadow / The Assassin + renamed support + unknown passive node
     guide_spec = GuideBuildSpec(
@@ -356,15 +364,24 @@ def test_wegame_and_guide_synthesizer_1_0_resilience_roundtrip(live_bridge: Pob2
         passive_node_ids=[55048, 9997771],
     )
     guide_xml = synthesize_pob2_xml(guide_spec)
-    assert 'className="Monk"' in guide_xml
-    assert "Mirage Archer" in guide_xml
-    assert "Blind I" in guide_xml
-    assert "Blind II" in guide_xml
+    assert 'className="Shadow"' in guide_xml
+    assert "SkillGemMirageArcher" in guide_xml and (
+        "Projected Mirage" in guide_xml or "Mirage Archer" in guide_xml
+    )
+    assert "SupportGemBlindTwo" in guide_xml and (
+        "Blinding Potency" in guide_xml or "Blind II" in guide_xml
+    )
     assert "unknown_passive_nodes:1" in guide_xml
 
     g_stats = svc.load_build(guide_xml, slot="guide_shadow")
-    assert g_stats.class_name == "Monk"
-    assert any("Shadow" in x for x in g_stats.unmodeled_1_0_elements)
+    assert g_stats.class_name == "Shadow"
+    assert g_stats.ascendancy_name == "Assassin"
+    assert any("unknown_passive_nodes:1" in x for x in g_stats.unmodeled_1_0_elements)
+    g_summary = live_bridge.call("get_build_summary", {"slot": "guide_shadow"})
+    g_gem_names = {g["name"] for g in g_summary["skills"]["socketGroups"][0]["gems"]}
+    assert g_gem_names & {"Mirage Archer", "Projected Mirage"}
+    assert g_gem_names & {"Blind I", "Surprise Attack"}
+    assert g_gem_names & {"Blind II", "Blinding Potency"}
 
 
 def test_audit_surfaces_per_build_1_0_entity_deltas_and_auto_disables_on_1_0_tree(
@@ -422,7 +439,7 @@ def test_audit_surfaces_per_build_1_0_entity_deltas_and_auto_disables_on_1_0_tre
         '  <Build level="90" targetVersion="0_1" className="Witch" '
         'ascendClassName="Blood Mage" mainSocketGroup="1"/>\n'
         '  <Tree activeSpec="1">\n'
-        '    <Spec treeVersion="0_5" classId="6" ascendClassId="2" classInternalId="1" '
+        '    <Spec treeVersion="1_0" classId="1" ascendClassId="2" classInternalId="1" '
         f'ascendancyInternalId="Witch2" nodes="{pa_nodes_csv}"/>\n'
         "  </Tree>\n"
         '  <Skills activeSkillSet="1">\n'
@@ -467,13 +484,19 @@ def test_audit_surfaces_per_build_1_0_entity_deltas_and_auto_disables_on_1_0_tre
     assert "Spark" in deltas_by_type.get("skill_gem", set())
     assert "Surprise Attack" in deltas_by_type.get("support_gem", set())
 
-    # Auto-disables cleanly once upstream PoB2 ships TreeData/1_0
-    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0") is False
+    # Stays active on TreeData/1_0 while upstream Data/*.lua is still 0.5.5,
+    # and auto-disables cleanly once upstream ships native 1.0 .datc64 exports.
+    assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0") is True
+    assert (
+        is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0", has_native_1_0_data=True)
+        is False
+    )
     assert (
         _collect_build_1_0_entity_deltas(
             sust_stats=audit.sustainable_pinnacle_stats,
             skills_block=None,
             loaded_tree_version="1_0",
+            has_native_1_0_data=True,
         )
         == []
     )

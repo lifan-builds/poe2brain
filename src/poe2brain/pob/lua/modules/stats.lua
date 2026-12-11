@@ -56,10 +56,12 @@ return function(ctx)
 		local hasSwapWeapon = false
 		local itemsTab = build.itemsTab
 		if type(itemsTab) == "table" and type(itemsTab.slots) == "table" then
-			local swap1 = itemsTab.slots["Weapon 1 Swap"]
-			local swap2 = itemsTab.slots["Weapon 2 Swap"]
-			if (swap1 and (swap1.selItemId or 0) ~= 0) or (swap2 and (swap2.selItemId or 0) ~= 0) then
-				hasSwapWeapon = true
+			for _, slotKey in ipairs({ "Weapon 1 Swap", "Weapon 2 Swap", "Weapon 1 Set 3", "Weapon 2 Set 3" }) do
+				local sl = itemsTab.slots[slotKey]
+				if sl and (sl.selItemId or 0) ~= 0 then
+					hasSwapWeapon = true
+					break
+				end
 			end
 		end
 
@@ -71,14 +73,19 @@ return function(ctx)
 					local isWs2Only = false
 					if type(skillsTab.GetSocketGroupWeaponSetLabel) == "function" then
 						local okLbl, wsLbl = pcall(skillsTab.GetSocketGroupWeaponSetLabel, skillsTab, grp)
-						if okLbl and wsLbl == "Set 2" then
+						if okLbl and (wsLbl == "Set 2" or wsLbl == "Set 3" or wsLbl == "Sets 2, 3") then
 							isWs2Only = true
 						end
 					end
-					if not isWs2Only and grp.set1 == false and grp.set2 ~= false then
+					if not isWs2Only and grp.set1 == false and (grp.set2 ~= false or grp.set3 == true) then
 						isWs2Only = true
 					end
-					if not isWs2Only and (grp.slot == "Weapon 1 Swap" or grp.slot == "Weapon 2 Swap") then
+					if not isWs2Only and (
+						grp.slot == "Weapon 1 Swap"
+						or grp.slot == "Weapon 2 Swap"
+						or grp.slot == "Weapon 1 Set 3"
+						or grp.slot == "Weapon 2 Set 3"
+					) then
 						isWs2Only = true
 					end
 					if isWs2Only then
@@ -110,14 +117,14 @@ return function(ctx)
 		local spec = build.spec
 		if type(spec) == "table" then
 			if type(spec.CountAllocNodes) == "function" then
-				local okCnt, _, _, _, _, _, c2 = pcall(function() return spec:CountAllocNodes() end)
-				if okCnt and (tonumber(c2) or 0) > 0 then
+				local okCnt, _, _, _, _, _, c2, c3 = pcall(function() return spec:CountAllocNodes() end)
+				if okCnt and ((tonumber(c2) or 0) > 0 or (tonumber(c3) or 0) > 0) then
 					hasWs2TreeOverrides = true
 				end
 			end
 			if not hasWs2TreeOverrides and type(spec.allocNodes) == "table" then
 				for _, node in pairs(spec.allocNodes) do
-					if type(node) == "table" and node.allocMode == 2 then
+					if type(node) == "table" and (node.allocMode == 2 or node.allocMode == 3) then
 						hasWs2TreeOverrides = true
 						break
 					end
@@ -282,6 +289,9 @@ return function(ctx)
 	local function extractTreeInfo()
 		local spec = ctx.build.spec
 		local allocIds = {}
+		local ws1Ids = {}
+		local ws2Ids = {}
+		local ws3Ids = {}
 		local notables = {}
 		local keystones = {}
 		local ascendancyNodes = {}
@@ -289,14 +299,28 @@ return function(ctx)
 			for nodeId, node in pairs(spec.allocNodes) do
 				if type(nodeId) == "number" then
 					allocIds[#allocIds + 1] = nodeId
+					local mode = node.allocMode or 0
+					if mode == 1 then
+						ws1Ids[#ws1Ids + 1] = nodeId
+					elseif mode == 2 then
+						ws2Ids[#ws2Ids + 1] = nodeId
+					elseif mode == 3 then
+						ws3Ids[#ws3Ids + 1] = nodeId
+					end
 					local entry = {
 						id = nodeId,
 						stringId = node.stringId or dkjson.null,
 						name = node.dn or "",
 						type = node.type or "Normal",
 						stats = node.sd or {},
-						weaponSet = node.allocMode or 0,
+						weaponSet = mode,
 					}
+					if node.isMultipleChoiceVariant then
+						entry.isMultipleChoiceVariant = true
+						if node.variantEffectId ~= nil then
+							entry.variantEffectId = node.variantEffectId
+						end
+					end
 					if node.ascendancyName then
 						entry.ascendancyName = node.ascendancyName
 						entry.isMultipleChoiceOption = node.isMultipleChoiceOption
@@ -310,6 +334,9 @@ return function(ctx)
 			end
 		end
 		table.sort(allocIds)
+		table.sort(ws1Ids)
+		table.sort(ws2Ids)
+		table.sort(ws3Ids)
 		table.sort(notables, function(a, b) return a.id < b.id end)
 		table.sort(keystones, function(a, b) return a.id < b.id end)
 		table.sort(ascendancyNodes, function(a, b) return a.id < b.id end)
@@ -317,6 +344,9 @@ return function(ctx)
 			treeVersion = spec and spec.treeVersion or latestTreeVersion,
 			allocatedCount = #allocIds,
 			allocatedNodeIds = allocIds,
+			weaponSet1NodeIds = ws1Ids,
+			weaponSet2NodeIds = ws2Ids,
+			weaponSet3NodeIds = ws3Ids,
 			notables = notables,
 			keystones = keystones,
 			ascendancyNodes = ascendancyNodes,
@@ -490,11 +520,11 @@ return function(ctx)
 			end
 		end
 
-		local activeSet = (build.itemsTab and build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.useSecondWeaponSet) and 2 or 1
+		local activeSet = ctx.getActiveWeaponSet(build)
 		local unparsedBondedSkillQual = 0
 		for _, slot in ipairs((build.itemsTab and build.itemsTab.orderedSlots) or {}) do
 			local sName = tostring(slot.slotName or "")
-			local inactiveWeapon = (activeSet == 1 and sName:find("Swap")) or (activeSet == 2 and (sName == "Weapon 1" or sName == "Weapon 2"))
+			local inactiveWeapon = ctx.isInactiveWeaponSlot(sName, activeSet)
 			if not inactiveWeapon and (slot.selItemId or 0) ~= 0 then
 				local item = build.itemsTab.items[slot.selItemId]
 				if item and item.raw then
@@ -613,10 +643,10 @@ return function(ctx)
 			end
 		end
 
-		local activeSet = (build.itemsTab and build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.useSecondWeaponSet) and 2 or 1
+		local activeSet = ctx.getActiveWeaponSet(build)
 		for _, slot in ipairs((build.itemsTab and build.itemsTab.orderedSlots) or {}) do
 			local sName = tostring(slot.slotName or "")
-			local inactiveWeapon = (activeSet == 1 and sName:find("Swap")) or (activeSet == 2 and (sName == "Weapon 1" or sName == "Weapon 2"))
+			local inactiveWeapon = ctx.isInactiveWeaponSlot(sName, activeSet)
 			if not inactiveWeapon and (slot.selItemId or 0) ~= 0 then
 				local item = build.itemsTab.items[slot.selItemId]
 				if item and item.raw then
@@ -800,43 +830,87 @@ return function(ctx)
 		if not activeItemSet or not curStats or not curStats.CalculatedWeaponSet then
 			return nil
 		end
-		local swap1 = curBuild.itemsTab.slots["Weapon 1 Swap"]
-		local swap2 = curBuild.itemsTab.slots["Weapon 2 Swap"]
-		local hasSwapItem = ((swap1 and (swap1.selItemId or 0) ~= 0) or (swap2 and (swap2.selItemId or 0) ~= 0))
-		local ws1Used, ws2Used = 0, 0
+		local hasSet2Item = false
+		for _, slotKey in ipairs({ "Weapon 1 Swap", "Weapon 2 Swap" }) do
+			local sl = curBuild.itemsTab.slots[slotKey]
+			if sl and (sl.selItemId or 0) ~= 0 then
+				hasSet2Item = true
+				break
+			end
+		end
+		local hasSet3Item = false
+		for _, slotKey in ipairs({ "Weapon 1 Set 3", "Weapon 2 Set 3" }) do
+			local sl = curBuild.itemsTab.slots[slotKey]
+			if sl and (sl.selItemId or 0) ~= 0 then
+				hasSet3Item = true
+				break
+			end
+		end
+		local hasSwapItem = hasSet2Item or hasSet3Item
+		local ws1Used, ws2Used, ws3Used = 0, 0, 0
 		if curBuild.spec and curBuild.spec.CountAllocNodes then
-			local okCnt, _, _, _, _, c1, c2 = pcall(function() return curBuild.spec:CountAllocNodes() end)
+			local okCnt, _, _, _, _, c1, c2, c3 = pcall(function() return curBuild.spec:CountAllocNodes() end)
 			if okCnt then
 				ws1Used = tonumber(c1) or 0
 				ws2Used = tonumber(c2) or 0
+				ws3Used = tonumber(c3) or 0
 			end
 		end
 		local ws2Pop, ws2Tree = computeWeaponSet2Flags(curBuild)
-		if not (hasSwapItem or ws2Pop or ws1Used > 0 or ws2Used > 0) then
+		if not (hasSwapItem or ws2Pop or ws1Used > 0 or ws2Used > 0 or ws3Used > 0) then
 			return nil
 		end
-		local origUseSecond = activeItemSet.useSecondWeaponSet == true
-		local okSwap, altStats = pcall(function()
-			activeItemSet.useSecondWeaponSet = curStats.CalculatedWeaponSet == 1
-			if curBuild.itemsTab.BuildModList then
-				curBuild.itemsTab:BuildModList()
+		local wsCount = ctx.getWeaponSetCount(curBuild)
+		local activeWs = curStats.CalculatedWeaponSet
+		local origWeaponSet = ctx.getActiveWeaponSet(curBuild)
+		local altBySet = {}
+		local alternateSets = {}
+		for candSet = 1, wsCount do
+			if candSet ~= activeWs then
+				local okSwap, candStats = pcall(function()
+					ctx.setActiveWeaponSet(curBuild, candSet)
+					if curBuild.itemsTab.BuildModList then
+						curBuild.itemsTab:BuildModList()
+					end
+					return evalCalculatorBuildStats()
+				end)
+				if okSwap and type(candStats) == "table" then
+					altBySet[candSet] = candStats
+					if candStats.CalculatedWeaponSet ~= activeWs then
+						alternateSets[#alternateSets + 1] = {
+							set = candSet,
+							stats = candStats,
+						}
+					end
+				end
 			end
-			return evalCalculatorBuildStats()
-		end)
-		activeItemSet.useSecondWeaponSet = origUseSecond
+		end
+		ctx.setActiveWeaponSet(curBuild, origWeaponSet)
 		if curBuild.itemsTab.BuildModList then
 			pcall(function() curBuild.itemsTab:BuildModList() end)
 		end
-		if okSwap and type(altStats) == "table" then
+		local targetAltSet = activeWs == 1 and 2 or 1
+		if activeWs == 1 and wsCount >= 3 and not hasSet2Item and ws2Used == 0 and (hasSet3Item or ws3Used > 0) then
+			targetAltSet = 3
+		end
+		local primaryAltStats = altBySet[targetAltSet]
+		if primaryAltStats == nil and #alternateSets > 0 then
+			targetAltSet = alternateSets[1].set
+			primaryAltStats = alternateSets[1].stats
+		end
+		if type(primaryAltStats) == "table" then
 			return {
 				hasWeaponSwap = true,
-				activeSet = curStats.CalculatedWeaponSet,
-				alternateSet = curStats.CalculatedWeaponSet == 1 and 2 or 1,
+				activeSet = activeWs,
+				alternateSet = targetAltSet,
+				weaponSetCount = wsCount,
 				weaponSet1Passives = ws1Used,
 				weaponSet2Passives = ws2Used,
+				weaponSet3Passives = ws3Used,
 				ws2Populated = ws2Pop,
 				ws2TreeConfigured = ws2Tree,
-				alternateStats = altStats.CalculatedWeaponSet ~= curStats.CalculatedWeaponSet and altStats or nil,
+				alternateStats = primaryAltStats.CalculatedWeaponSet ~= activeWs and primaryAltStats or nil,
+				alternateSets = alternateSets,
 			}
 		end
 		return nil
@@ -1033,10 +1107,10 @@ return function(ctx)
 		local hasConstantNonUniqueLifeFlaskMod = false
 		local hasNonUniqueLifeFlaskEquipped = false
 		local hasActiveConstantFlask = false
-		local activeSetForFlask = (build.itemsTab and build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.useSecondWeaponSet) and 2 or 1
+		local activeSetForFlask = ctx.getActiveWeaponSet(build)
 		for _, slotCtrl in ipairs((build.itemsTab and build.itemsTab.orderedSlots) or {}) do
 			local sName = tostring(slotCtrl.slotName or "")
-			local inactiveWep = (activeSetForFlask == 1 and sName:find("Swap")) or (activeSetForFlask == 2 and (sName == "Weapon 1" or sName == "Weapon 2"))
+			local inactiveWep = ctx.isInactiveWeaponSlot(sName, activeSetForFlask)
 			if not inactiveWep and (slotCtrl.selItemId or 0) ~= 0 then
 				local it = build.itemsTab.items[slotCtrl.selItemId]
 				if it then
@@ -1377,7 +1451,14 @@ return function(ctx)
 					if sg.enabled ~= false and sg.gemList then
 						local sSlot = tostring(sg.slot or "")
 						local setLbl = "Both"
-						if sSlot == "Weapon 1 Swap" or sSlot == "Weapon 2 Swap" or (sg.set1 == false and sg.set2 ~= false) then
+						if build.skillsTab and type(build.skillsTab.GetSocketGroupWeaponSetLabel) == "function" then
+							local okLbl, lbl = pcall(build.skillsTab.GetSocketGroupWeaponSetLabel, build.skillsTab, sg)
+							if okLbl and type(lbl) == "string" and lbl ~= "" then
+								setLbl = lbl
+							end
+						elseif sSlot == "Weapon 1 Set 3" or sSlot == "Weapon 2 Set 3" or (sg.set1 == false and sg.set2 == false and sg.set3 == true) then
+							setLbl = "Set 3"
+						elseif sSlot == "Weapon 1 Swap" or sSlot == "Weapon 2 Swap" or (sg.set1 == false and sg.set2 ~= false) then
 							setLbl = "Set 2"
 						elseif sSlot == "Weapon 1" or sSlot == "Weapon 2" or (sg.set2 == false and sg.set1 ~= false) then
 							setLbl = "Set 1"

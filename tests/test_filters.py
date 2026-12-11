@@ -47,7 +47,7 @@ def test_sqlite_item_class_translation_and_055_index() -> None:
     assert to_filter_class("PinnacleKey_OLD", idx) is None
 
     assert "Gold" in idx.basetype_to_classes
-    assert "Zarokh's Reliquary Key: Temporalis" in idx.live_poe2_basetypes
+    assert "Origin Cradle" in idx.live_poe2_basetypes
     assert "Origin Core" in idx.live_poe2_basetypes
 
     assert "Fist of Kalguur" not in idx.basetype_to_classes

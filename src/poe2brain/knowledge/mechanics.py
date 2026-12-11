@@ -807,6 +807,23 @@ class _ProbeContext:
             nums.append(0)
         return tuple(nums[:2]) >= (1, 0)
 
+    @property
+    def has_native_1_0_data(self) -> bool:
+        """True once upstream PoB2 ships 1.0 `.datc64`/formula data (not just TreeData/1_0)."""
+        if self.pob2_dir is not None:
+            from poe2brain.pob.bridge import has_native_pob2_1_0_data
+
+            if has_native_pob2_1_0_data(pob2_src_dir=self.pob2_dir / "src"):
+                return True
+        if self.misc_lua and (
+            self.has_lua_kv(self.misc_lua, "BasePoisonDuration", "4")
+            or self.has_lua_kv(self.misc_lua, "BaseIgniteDuration", "5")
+            or self.has_lua_kv(self.misc_lua, "ImpaleMaximumStacks", "20")
+            or self.has_lua_assign(self.misc_lua, "inevitableCritDamageBonusPerReroll", "-50")
+        ):
+            return True
+        return False
+
     def kw_text(self, kw_id: str) -> str:
         row = self.db.query_one("SELECT definition_clean FROM keywords WHERE id = ?", (kw_id,))
         return str(row["definition_clean"]) if row is not None else ""
@@ -1096,7 +1113,7 @@ def _probe_ailments(ctx: _ProbeContext) -> list[_ProbeCheck]:
 def _probe_ignite(ctx: _ProbeContext) -> list[_ProbeCheck]:
     if not ctx.misc_lua:
         return []
-    if ctx.is_tree_1_0_or_newer:
+    if ctx.has_native_1_0_data:
         return [
             (
                 "PoB2 Data/Misc.lua [1.0 target]: BaseIgniteDuration == 5 & "
@@ -1631,7 +1648,7 @@ def _probe_charms_and_slots(ctx: _ProbeContext) -> list[_ProbeCheck]:
             ctx.calc_perform_lua,
         )
         observed_cap = int(m.group(1)) if m else None
-        if ctx.is_tree_1_0_or_newer:
+        if ctx.has_native_1_0_data:
             ok = observed_cap == 6
             checks.append(
                 (
@@ -1657,8 +1674,8 @@ def _probe_charms_and_slots(ctx: _ProbeContext) -> list[_ProbeCheck]:
 def _probe_withered_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
     if not ctx.calc_perform_lua:
         return []
-    if ctx.is_tree_1_0_or_newer:
-        has_keystone = '"Withering Disintegration"' in ctx.tree_lua if ctx.tree_lua else True
+    checks: list[_ProbeCheck] = []
+    if ctx.has_native_1_0_data:
         w_pos = ctx.calc_perform_lua.find('"Withered"')
         w_slice = ctx.calc_perform_lua[w_pos : w_pos + 200] if w_pos >= 0 else ""
         has_dot_wither = bool(
@@ -1669,49 +1686,55 @@ def _probe_withered_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
             or "Dot" in w_slice
             or "DamageTakenOverTime" in w_slice
         )
-        return [
+        checks.append(
             (
                 "PoB2 CalcPerform.lua [1.0 target]: Withered applies DoT Damage Taken",
                 has_dot_wither,
-                "Withered in PoB2 1.0 CalcPerform.lua still looks like 0.5.5 ChaosDamageTaken",
-            ),
+                "Withered in PoB2 1.0 CalcPerform.lua still looks like pre-1.0 ChaosDamageTaken",
+            )
+        )
+    else:
+        is_pre_1_0_chaos = bool(
+            re.search(
+                r'enemyDB:NewMod\("ChaosDamageTaken",\s*"INC",\s*effect,\s*"Withered"',
+                ctx.calc_perform_lua,
+            )
+        )
+        is_1_0_dot = bool(
+            re.search(
+                r'enemyDB:NewMod\("DamageTaken(?:OverTime)?",\s*"INC",\s*effect,\s*"Withered"',
+                ctx.calc_perform_lua,
+            )
+        )
+        checks.append(
+            (
+                f"PoB2 CalcPerform.lua (upstream PoB2 {ctx.tree_version}; "
+                + (
+                    "1.0 DoT-only Withered already landed upstream"
+                    if is_1_0_dot
+                    else "1.0 DoT-only Withered simulated via patch_1_0_overlay"
+                )
+                + "): Withered upstream hook present",
+                is_pre_1_0_chaos or is_1_0_dot,
+                f"Expected upstream {ctx.tree_version} Withered hook in CalcPerform.lua",
+            )
+        )
+    if ctx.is_tree_1_0_or_newer:
+        has_keystone = '"Withering Disintegration"' in ctx.tree_lua if ctx.tree_lua else True
+        checks.append(
             (
                 f"PoB2 TreeData/{ctx.tree_version} [1.0 target]: Withering Disintegration present",
                 has_keystone,
                 f"Withering Disintegration keystone missing in TreeData/{ctx.tree_version}",
-            ),
-        ]
-    is_pre_1_0_chaos = bool(
-        re.search(
-            r'enemyDB:NewMod\("ChaosDamageTaken",\s*"INC",\s*effect,\s*"Withered"',
-            ctx.calc_perform_lua,
-        )
-    )
-    is_1_0_dot = bool(
-        re.search(
-            r'enemyDB:NewMod\("DamageTaken(?:OverTime)?",\s*"INC",\s*effect,\s*"Withered"',
-            ctx.calc_perform_lua,
-        )
-    )
-    return [
-        (
-            f"PoB2 CalcPerform.lua (upstream PoB2 {ctx.tree_version}; "
-            + (
-                "1.0 DoT-only Withered already landed upstream"
-                if is_1_0_dot
-                else "1.0 DoT-only Withered simulated via patch_1_0_overlay"
             )
-            + "): Withered upstream hook present",
-            is_pre_1_0_chaos or is_1_0_dot,
-            f"Expected upstream {ctx.tree_version} Withered hook in CalcPerform.lua",
         )
-    ]
+    return checks
 
 
 def _probe_critical_weakness_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
     if not ctx.config_options_lua:
         return []
-    if ctx.is_tree_1_0_or_newer:
+    if ctx.has_native_1_0_data:
         ok = bool(
             re.search(
                 r"enemyCriticalWeaknessStacks[\s\S]{0,400}(?:10\b|TotalCrit)",
@@ -1742,7 +1765,7 @@ def _probe_critical_weakness_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
 def _probe_poison_impale_armour_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
     checks: list[_ProbeCheck] = []
     if ctx.misc_lua:
-        if ctx.is_tree_1_0_or_newer:
+        if ctx.has_native_1_0_data:
             checks.append(
                 (
                     "PoB2 Data/Misc.lua [1.0 target]: BasePoisonDuration == 4",
@@ -1780,7 +1803,7 @@ def _probe_poison_impale_armour_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
             ctx.calc_perform_lua,
         )
         obs_arm = int(m_arm.group(1)) if m_arm else None
-        if ctx.is_tree_1_0_or_newer:
+        if ctx.has_native_1_0_data:
             checks.append(
                 (
                     "PoB2 CalcPerform.lua [1.0 target]: FullyBrokenArmour == 25%",
@@ -1830,103 +1853,111 @@ def _probe_keystones_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
 
 
 def _pending_1_0_probes_for_slug(ctx: _ProbeContext, slug: str) -> list[str]:
-    """Return official 1.0.0 upstream PoB2 Lua probes still pending TreeData/1_0."""
-    if not ctx.pob2_available or ctx.is_tree_1_0_or_newer:
+    """Return official 1.0.0 upstream PoB2 Lua probes still pending native 1.0 tree/data."""
+    if not ctx.pob2_available:
+        return []
+    if ctx.is_tree_1_0_or_newer and ctx.has_native_1_0_data:
         return []
     ver = ctx.tree_version
     pending: list[str] = []
-    if slug == "charms_replace_utility_flasks" and ctx.calc_perform_lua:
-        m = re.search(
-            r'm_min\([^;\n]*"CharmLimit"[^;\n]*,\s*(\d+)\s*\)',
-            ctx.calc_perform_lua,
-        )
-        if m and int(m.group(1)) != 6:
-            pending.append(
-                f"[1.0-target pending on PoB2 {ver}] MaxCharmSlots == 6 "
-                f"(current CalcPerform.lua cap = {m.group(1)}; official 1.0.0 PN)"
-            )
-    elif slug == "ignite_flammability_system" and ctx.misc_lua:
-        if not ctx.has_lua_kv(ctx.misc_lua, "BaseIgniteDuration", "5"):
-            pending.append(
-                f"[1.0-target pending on PoB2 {ver}] BaseIgniteDuration == 5 "
-                "(current Misc.lua == 4; official 1.0.0 PN)"
-            )
-    elif slug == "classes_released_vs_1_0_upcoming" and ctx.tree_lua:
-        missing = [
-            label
-            for label, variants in _ASCENDANCY_1_0_TREE_VARIANTS
-            if not _tree_has_any(ctx.tree_lua, variants)
-        ]
-        if missing:
-            pending.append(
-                f"[1.0-target pending on PoB2 {ver}] 10 playable classes & 27 Ascendancies "
-                f"(missing in tree {ver}: {', '.join(missing)})"
-            )
-    elif slug == "withered_1_0_dot_only_and_withering_disintegration":
-        if ctx.calc_perform_lua and re.search(
-            r'enemyDB:NewMod\("ChaosDamageTaken",\s*"INC",\s*effect,\s*"Withered"',
-            ctx.calc_perform_lua,
-        ):
-            pending.append(
-                f"[1.0-target pending on PoB2 {ver}] Withered == +5% DoT taken/stack "
-                "(current CalcPerform.lua still applies ChaosDamageTaken; official 1.0.0 PN)"
-            )
-        if ctx.tree_lua and '"Withering Disintegration"' not in ctx.tree_lua:
-            pending.append(
-                f"[1.0-target pending on PoB2 {ver}] Withering Disintegration not yet in tree {ver}"
-            )
-    elif slug == "critical_weakness_1_0_flat_total_crit" and ctx.config_options_lua:
-        if "defaultPlaceholderState = 20" in ctx.config_options_lua:
-            pending.append(
-                f"[1.0-target pending on PoB2 {ver}] Critical Weakness == +1% flat total max 10 "
-                "(ConfigOptions.lua still models +0.5% base crit max 20; official 1.0.0 PN)"
-            )
-    elif slug == "poison_impale_armour_break_freeze_pin_1_0":
-        if ctx.misc_lua and not ctx.has_lua_kv(ctx.misc_lua, "BasePoisonDuration", "4"):
-            pending.append(
-                f"[1.0-target pending on PoB2 {ver}] BasePoisonDuration == 4 "
-                "(current Misc.lua == 2; official 1.0.0 PN)"
-            )
-        if ctx.misc_lua and not ctx.has_lua_kv(ctx.misc_lua, "ImpaleMaximumStacks", "20"):
-            pending.append(
-                f"[1.0-target pending on PoB2 {ver}] ImpaleMaximumStacks == 20 "
-                "(current Misc.lua == 60; official 1.0.0 PN)"
-            )
-        if ctx.calc_perform_lua:
-            m_arm = re.search(
-                r'Condition:ArmourFullyBroken"\)\s*then\s*\n\s*local\s+effect\s*=\s*(\d+)',
+    if not ctx.has_native_1_0_data:
+        if slug == "charms_replace_utility_flasks" and ctx.calc_perform_lua:
+            m = re.search(
+                r'm_min\([^;\n]*"CharmLimit"[^;\n]*,\s*(\d+)\s*\)',
                 ctx.calc_perform_lua,
             )
-            if m_arm and int(m_arm.group(1)) != 25:
+            if m and int(m.group(1)) != 6:
                 pending.append(
-                    f"[1.0-target pending on PoB2 {ver}] FullyBrokenArmour == 25% "
-                    f"(current CalcPerform.lua == {m_arm.group(1)}%; official 1.0.0 PN)"
+                    f"[1.0-target pending on PoB2 {ver}] MaxCharmSlots == 6 "
+                    f"(current CalcPerform.lua cap = {m.group(1)}; official 1.0.0 PN)"
                 )
-    elif slug in (
-        "shield_split_dual_wield_radius_keystones_1_0",
-        "pain_attunement_and_1_0_keystones_rework",
-    ) and ctx.tree_lua:
-        missing_ks = [ks for ks in _NEW_1_0_KEYSTONES if f'"{ks}"' not in ctx.tree_lua]
-        if missing_ks:
-            pending.append(
-                f"[1.0-target pending on PoB2 {ver}] 1.0 keystones not yet in tree {ver}: "
-                f"{', '.join(missing_ks)} (official 1.0.0 PN)"
-            )
-    elif slug == "abyssal_lich_umbral_well" and ctx.calc_perform_lua:
-        if 'variantId == "SkeletalFrostMage"' in ctx.calc_perform_lua and (
-            '"EnergyShield", "INC"' in ctx.calc_perform_lua
+        elif slug == "ignite_flammability_system" and ctx.misc_lua:
+            if not ctx.has_lua_kv(ctx.misc_lua, "BaseIgniteDuration", "5"):
+                pending.append(
+                    f"[1.0-target pending on PoB2 {ver}] BaseIgniteDuration == 5 "
+                    "(current Misc.lua == 4; official 1.0.0 PN)"
+                )
+        elif slug == "withered_1_0_dot_only_and_withering_disintegration":
+            if ctx.calc_perform_lua and re.search(
+                r'enemyDB:NewMod\("ChaosDamageTaken",\s*"INC",\s*effect,\s*"Withered"',
+                ctx.calc_perform_lua,
+            ):
+                pending.append(
+                    f"[1.0-target pending on PoB2 {ver}] Withered == +5% DoT taken/stack "
+                    "(current CalcPerform.lua still applies ChaosDamageTaken; official 1.0.0 PN)"
+                )
+        elif slug == "critical_weakness_1_0_flat_total_crit" and ctx.config_options_lua:
+            if "defaultPlaceholderState = 20" in ctx.config_options_lua:
+                pending.append(
+                    f"[1.0-target pending on PoB2 {ver}] Critical Weakness == +1% flat total "
+                    "max 10 (ConfigOptions.lua still models +0.5% base crit max 20; official "
+                    "1.0.0 PN)"
+                )
+        elif slug == "poison_impale_armour_break_freeze_pin_1_0":
+            if ctx.misc_lua and not ctx.has_lua_kv(ctx.misc_lua, "BasePoisonDuration", "4"):
+                pending.append(
+                    f"[1.0-target pending on PoB2 {ver}] BasePoisonDuration == 4 "
+                    "(current Misc.lua == 2; official 1.0.0 PN)"
+                )
+            if ctx.misc_lua and not ctx.has_lua_kv(ctx.misc_lua, "ImpaleMaximumStacks", "20"):
+                pending.append(
+                    f"[1.0-target pending on PoB2 {ver}] ImpaleMaximumStacks == 20 "
+                    "(current Misc.lua == 60; official 1.0.0 PN)"
+                )
+            if ctx.calc_perform_lua:
+                m_arm = re.search(
+                    r'Condition:ArmourFullyBroken"\)\s*then\s*\n\s*local\s+effect\s*=\s*(\d+)',
+                    ctx.calc_perform_lua,
+                )
+                if m_arm and int(m_arm.group(1)) != 25:
+                    pending.append(
+                        f"[1.0-target pending on PoB2 {ver}] FullyBrokenArmour == 25% "
+                        f"(current CalcPerform.lua == {m_arm.group(1)}%; official 1.0.0 PN)"
+                    )
+        elif slug == "abyssal_lich_umbral_well" and ctx.calc_perform_lua:
+            if 'variantId == "SkeletalFrostMage"' in ctx.calc_perform_lua and (
+                '"EnergyShield", "INC"' in ctx.calc_perform_lua
+            ):
+                pending.append(
+                    f"[1.0-target pending on PoB2 {ver}] Umbral Well Frost Mage == 10% Extra Cold "
+                    "& Cleric == 15% ES (current CalcPerform.lua uses pre-1.0 bonuses; "
+                    "simulated via patch_1_0_overlay)"
+                )
+
+    if not ctx.is_tree_1_0_or_newer and ctx.tree_lua:
+        if slug == "classes_released_vs_1_0_upcoming":
+            missing = [
+                label
+                for label, variants in _ASCENDANCY_1_0_TREE_VARIANTS
+                if not _tree_has_any(ctx.tree_lua, variants)
+            ]
+            if missing:
+                pending.append(
+                    f"[1.0-target pending on PoB2 {ver}] 10 playable classes & 27 Ascendancies "
+                    f"(missing in tree {ver}: {', '.join(missing)})"
+                )
+        elif slug == "withered_1_0_dot_only_and_withering_disintegration":
+            if '"Withering Disintegration"' not in ctx.tree_lua:
+                pending.append(
+                    f"[1.0-target pending on PoB2 {ver}] Withering Disintegration not yet in "
+                    f"tree {ver}"
+                )
+        elif slug in (
+            "shield_split_dual_wield_radius_keystones_1_0",
+            "pain_attunement_and_1_0_keystones_rework",
         ):
-            pending.append(
-                f"[1.0-target pending on PoB2 {ver}] Umbral Well Frost Mage == 10% Extra Cold "
-                "& Cleric == 15% ES (current CalcPerform.lua uses 0.5.5 bonuses; "
-                "simulated via patch_1_0_overlay)"
-            )
-    elif slug == "varashta_instruments_of_power" and ctx.tree_lua:
-        if '"Arcane Archery"' not in ctx.tree_lua:
-            pending.append(
-                f"[1.0-target pending on PoB2 {ver}] Arcane Archery keystone not yet in tree "
-                f"{ver}; Focus & Wand augment halving simulated via patch_1_0_overlay"
-            )
+            missing_ks = [ks for ks in _NEW_1_0_KEYSTONES if f'"{ks}"' not in ctx.tree_lua]
+            if missing_ks:
+                pending.append(
+                    f"[1.0-target pending on PoB2 {ver}] 1.0 keystones not yet in tree {ver}: "
+                    f"{', '.join(missing_ks)} (official 1.0.0 PN)"
+                )
+        elif slug == "varashta_instruments_of_power":
+            if '"Arcane Archery"' not in ctx.tree_lua:
+                pending.append(
+                    f"[1.0-target pending on PoB2 {ver}] Arcane Archery keystone not yet in tree "
+                    f"{ver}; Focus & Wand augment halving simulated via patch_1_0_overlay"
+                )
     return pending
 
 
@@ -1938,7 +1969,7 @@ def _probe_umbral_well_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
         and '"SkeletalFrostMage"' in ctx.calc_perform_lua
         and '"SkeletalCleric"' in ctx.calc_perform_lua
     )
-    if ctx.is_tree_1_0_or_newer:
+    if ctx.has_native_1_0_data:
         has_cold = "DamageGainAsCold" in ctx.calc_perform_lua
         return [
             (

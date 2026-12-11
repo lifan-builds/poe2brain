@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from poe2brain.config import DEFAULT_LEAGUE
 from poe2brain.mcp import common as mcp_common
 from poe2brain.mcp.knowledge_tools import poe2_explain_mechanic, poe2_search_knowledge
 from poe2brain.mcp.trade_tools import poe2_currency_price, poe2_market_scan
@@ -52,7 +53,7 @@ def test_economy_freshness_metadata_from_real_snapshot_timestamp(
     clock = [1_765_400_000.0]
     svc = EconomyService(now_fn=lambda: clock[0], ttl_seconds=600.0)
     snap = _build_league_snapshot(
-        league="Fate of the Vaal",
+        league=DEFAULT_LEAGUE,
         fetched_at=1_765_400_000.0,
         scout_refs=[
             {"ApiId": "exalted", "RelativePrice": 1.0},
@@ -82,20 +83,20 @@ def test_economy_freshness_metadata_from_real_snapshot_timestamp(
         ninja_payloads={},
         ninja_item_payloads={},
     )
-    svc._snapshots["Fate of the Vaal"] = snap
+    svc._snapshots[DEFAULT_LEAGUE] = snap
 
     # Advance fake clock by 137 seconds -> data_age_seconds must be exact 137!
     clock[0] = 1_765_400_137.0
     monkeypatch.setattr(mcp_common, "get_economy_service", lambda: svc)
 
-    quote = poe2_currency_price("Divine Orb", league="Fate of the Vaal")
+    quote = poe2_currency_price("Divine Orb", league=DEFAULT_LEAGUE)
     assert quote["fetched_at"] == "2025-12-10T20:53:20Z"
     assert quote["data_age_seconds"] == 137
 
-    rates = poe2_currency_price("rates", league="Fate of the Vaal")
+    rates = poe2_currency_price("rates", league=DEFAULT_LEAGUE)
     assert rates["fetched_at"] == "2025-12-10T20:53:20Z"
     assert rates["data_age_seconds"] == 137
 
-    scan = poe2_market_scan(league="Fate of the Vaal", min_volume_divine=0.0, limit=5)
+    scan = poe2_market_scan(league=DEFAULT_LEAGUE, min_volume_divine=0.0, limit=5)
     assert scan["fetched_at"] == "2025-12-10T20:53:20Z"
     assert scan["data_age_seconds"] == 137

@@ -884,13 +884,17 @@ def _evaluate_hc_rip_risks(
         float(raw.get("sharedElementalAegis") or 0.0),
         float(raw.get("sharedAegis") or 0.0),
     )
+    asc_wh_low = str(sust_stats.ascendancy_name or "").strip().lower()
     has_sorcery_ward = (
         any(
             "sorcery ward" in n.lower() or "obsessive rituals" in n.lower()
             for n in sust_stats.ascendancy_notables
         )
         or any("sorcery ward" in s.lower() for s in sust_stats.active_skills)
-        or sorcery_aegis_val > 0.0
+        or (
+            sorcery_aegis_val > 0.0
+            and ("witchhunter" in asc_wh_low or "witch hunter" in asc_wh_low)
+        )
     )
     has_olroth = any(
         isinstance(it, Mapping)

@@ -398,7 +398,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
     ),
     _FarmingLoopSpec(
         id="boss_rush_vaaltemple",
-        name="Boss-Rushing, Citadel Fragments & Fate of the Vaal (Atziri Temple)",
+        name="Boss-Rushing, Citadel Fragments & Vaal Temple (Atziri Temple)",
         zh_name="极速冲王 + 堡垒碎片 + 瓦尔神庙（高单伤速刷门票）",
         category="bossing",
         stages=("early", "mid", "endgame"),
@@ -416,7 +416,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
         atlas_master="Doryani",
         atlas_master_nodes=(
             "Disengaged Safeties",
-            "Precursor Terraformer / Fate of the Vaal Temple cluster",
+            "Precursor Terraformer / Vaal Temple cluster",
         ),
         tablet_setup=(
             "Overseer / Irradiated + Temple Precursor Tablets (Vaal Beacons & "
@@ -438,7 +438,7 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
             "Fragments and Origin Cradle/Spark — in PoE2 1.0.0, 'increased Waystones "
             "found in Area' Tablet modifiers NO LONGER scale Boss Fragments "
             "(https://pathofexile2.com/community/post/683).",
-            "Target Fate of the Vaal Temple runs for top live Incursion/Vaal currencies.",
+            "Target Vaal Temple runs for top live Incursion/Vaal currencies.",
             "PoE2 1.0.0 Abyss note: Amanamu's Void Omens are now chance-based "
             "(was 100%) and all Abyssal Omens scale with item quantity at lower base "
             "drop rate.",

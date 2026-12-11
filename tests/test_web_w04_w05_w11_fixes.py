@@ -59,7 +59,7 @@ Item Level: 82
 Adds 35 to 60 Physical Damage
 Adds 78 to 118 Cold Damage
 +4 to Level of all Projectile Skills
-+4.80% to Critical Hit Chance
+38% increased Critical Hit Chance
 +24% to Critical Damage Bonus
 """
 
@@ -80,7 +80,7 @@ Item Level: 82
 Adds 26 to 45 Physical Damage
 Adds 72 to 110 Cold Damage
 +4 to Level of all Projectile Skills
-+4.45% to Critical Hit Chance
+35% increased Critical Hit Chance
 +23% to Critical Damage Bonus
 """
 
