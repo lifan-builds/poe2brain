@@ -750,6 +750,10 @@ class Route:
                 "act_name": self.act_name(act),
                 "zone": {"id": s0["area"], "name": self.area_name(s0["area"])},
                 "layout": self.layout_tip(s0["area"]),
+                # 1.0's new acts may come with the zone order only, no directions yet.
+                "no_guide": all(
+                    not str(s.get("t") or "").strip() for s in self.steps[cur : end + 1]
+                ),
                 "start": cur,
                 "steps": block,
                 "next": nxt,
