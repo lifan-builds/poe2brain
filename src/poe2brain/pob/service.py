@@ -550,7 +550,7 @@ class BuildService:
         self,
         slot: str = "main",
         *,
-        fmt: Literal["code", "xml", "ggg_json"] = "code",
+        fmt: Literal["code", "xml", "ggg_json", "ggg_build_pack"] = "code",
         name: str | None = None,
         author: str | None = None,
     ) -> str:
@@ -568,8 +568,32 @@ class BuildService:
                 params["author"] = author
             res = self.bridge.call("export_ggg_build", params)
             return str(res["json"])
+        if fmt == "ggg_build_pack":
+            import json
+
+            from poe2brain.knowledge.tree import load_passive_tree_from_sqlite
+            from poe2brain.pob.leveling_pack import build_ggg_milestone_pack
+
+            params_pack: dict[str, Any] = {"slot": slot}
+            if name is not None:
+                params_pack["name"] = name
+            if author is not None:
+                params_pack["author"] = author
+            res = self.bridge.call("export_ggg_build", params_pack)
+            base_doc = json.loads(str(res["json"]))
+            summary = self.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": False})
+            char = summary.get("character") if isinstance(summary.get("character"), Mapping) else {}
+            class_name = str(char.get("className") or "")
+            tree = None
+            try:
+                tree = load_passive_tree_from_sqlite()
+            except Exception:
+                tree = None
+            pack = build_ggg_milestone_pack(base_doc, class_name=class_name, tree=tree)
+            return json.dumps(pack, indent=2)
         raise ValueError(
-            f"Unsupported export format {fmt!r} (expected 'code', 'xml', or 'ggg_json')"
+            f"Unsupported export format {fmt!r} "
+            "(expected 'code', 'xml', 'ggg_json', or 'ggg_build_pack')"
         )
 
     def set_patch_overlay(
@@ -792,6 +816,18 @@ class BuildService:
         skills/supports, passives/keystones, and exact PoE2 Gold respec cost.
         """
         return _compare_slots(self, slot_a, slot_b, dewater=dewater)
+
+    def compare_target_checklist(
+        self,
+        slot_a: str,
+        slot_b: str,
+        *,
+        dewater: bool = False,
+    ) -> dict[str, Any]:
+        """Guide-vs-Character target stat coverage, hard warnings, config diff, & mutation ROI."""
+        from poe2brain.pob.upgrades import build_target_checklist
+
+        return build_target_checklist(self, slot_a, slot_b, dewater=dewater)
 
     def set_config(
         self,

@@ -17,12 +17,19 @@ return function(ctx)
 		local slotNames = {}
 		for k, _ in pairs(ctx.slots) do slotNames[#slotNames + 1] = k end
 		table.sort(slotNames)
+		local availTrees = {}
+		for _, tv in ipairs(treeVersionList or {}) do
+			availTrees[#availTrees + 1] = tv
+		end
 		return {
 			ok = true,
 			bridgeVersion = "0.1.0",
 			luajitVersion = jit and jit.version or _VERSION,
 			zlibVersion = ctx.zlibVer,
 			treeVersion = latestTreeVersion,
+			availableTreeVersions = availTrees,
+			hasNativeTree10 = ctx.hasNativeTree10 == true,
+			tree10OverlayActive = ctx.tree10OverlayActive == true,
 			patchOverlay = (ctx.getEffectivePatchOverlay and ctx.getEffectivePatchOverlay(ctx.build)) or "off",
 			bootSeconds = ctx.bootSeconds,
 			activeSlot = ctx.activeSlot,

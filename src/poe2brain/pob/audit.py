@@ -171,6 +171,222 @@ _UNMODELED_SKILL_RULES: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
 )
 
 
+_ELE_EXPOSURE_SKILL_NEEDLES: tuple[str, ...] = (
+    "frost bomb",
+    "fire exposure",
+    "cold exposure",
+    "lightning exposure",
+    "elemental exposure",
+    "exposure",
+)
+_ELE_RES_CURSE_NEEDLES: tuple[str, ...] = (
+    "flammability",
+    "conductivity",
+    "hypothermia",
+    "elemental weakness",
+)
+_ELE_PEN_SUPPORT_NEEDLES: tuple[str, ...] = (
+    "fire penetration",
+    "cold penetration",
+    "lightning penetration",
+    "elemental penetration",
+)
+_ELE_PEN_TEXT_RE = re.compile(
+    r"penetrates?\s+\d+%?\s*(?:enemy\s+)?(?:fire|cold|lightning|elemental)\s+resistance",
+    re.IGNORECASE,
+)
+
+
+def _detect_resist_inversion_and_ignore_anti_synergies(
+    *,
+    skills_info: Mapping[str, Any] | None,
+    items: Sequence[Mapping[str, Any]],
+    tree_info: Mapping[str, Any] | None,
+    sust_stats: BuildStats,
+    config_raw: Mapping[str, Any] | None = None,
+    lang: str | None = None,
+) -> list[tuple[str, str]]:
+    """Detect mathematically verified resistance-inversion & ignore-res anti-synergies.
+
+    Grounded directly in PoE2 / PoB2 CalcOffence.lua:471-480 & 4507-4533:
+    - Exposure & Elemental Curses apply BEFORE resistance inversion, reducing inverted gain
+      (or turning negative resist into POSITIVE enemy resistance!).
+    - Penetration cannot reduce resistance below 0% in PoE2 (without Leopold's Applause),
+      making Penetration dead weight on inverted hits (already < 0%) and on Crit hits that
+      ignore non-negative elemental resistances (Invoker Sunder my Enemies...).
+    """
+    zh = is_zh_language(lang)
+    findings: list[tuple[str, str]] = []
+
+    enabled_skills: list[str] = []
+    enabled_supports: list[str] = []
+    if isinstance(skills_info, Mapping):
+        for grp in skills_info.get("socketGroups") or ():
+            if not isinstance(grp, Mapping) or not grp.get("enabled", True):
+                continue
+            for gem in grp.get("gems") or ():
+                if not isinstance(gem, Mapping) or not gem.get("enabled", True):
+                    continue
+                gname = str(gem.get("name") or gem.get("nameSpec") or "").strip()
+                if not gname:
+                    continue
+                if gem.get("isSupport"):
+                    enabled_supports.append(gname)
+                else:
+                    enabled_skills.append(gname)
+
+    all_gems = enabled_skills + enabled_supports
+    all_gems_low = [g.lower() for g in all_gems]
+
+    item_names_low: list[str] = []
+    item_texts_low: list[str] = []
+    for it in items:
+        if not isinstance(it, Mapping):
+            continue
+        nm = str(it.get("name") or it.get("title") or "").strip().lower()
+        raw = str(it.get("raw") or it.get("rawText") or "").lower()
+        if nm:
+            item_names_low.append(nm)
+        if raw:
+            item_texts_low.append(raw)
+
+    node_names_low: list[str] = []
+    node_stats_low: list[str] = []
+    if isinstance(tree_info, Mapping):
+        for bucket_key in ("ascendancyNodes", "keystones", "notables"):
+            for nd in tree_info.get(bucket_key) or ():
+                if not isinstance(nd, Mapping):
+                    continue
+                nm = str(nd.get("name") or "").strip().lower()
+                if nm:
+                    node_names_low.append(nm)
+                for st in nd.get("stats") or ():
+                    node_stats_low.append(str(st).lower())
+
+    # 1. Identify active resistance inversion & ignore-non-negative-resist sources
+    inversion_sources: list[str] = []
+    if any("rakiata's flow" in g for g in all_gems_low):
+        inversion_sources.append("Rakiata's Flow")
+    if any("pandemonius" in nm for nm in item_names_low):
+        inversion_sources.append("The Pandemonius")
+    if any(
+        "resistance values as inverted" in txt or "resistances are inverted" in txt
+        for txt in (*item_texts_low, *node_stats_low)
+    ):
+        if not inversion_sources:
+            inversion_sources.append("Inverted Elemental Resistance mod")
+
+    ignore_non_neg_sources: list[str] = []
+    if any("sunder my enemies" in nm for nm in node_names_low) or any(
+        "critical hits ignore enemy monster elemental resistances" in st for st in node_stats_low
+    ):
+        ignore_non_neg_sources.append("Sunder my Enemies...")
+
+    if not inversion_sources and not ignore_non_neg_sources:
+        return findings
+
+    has_leopolds = any(
+        "leopold's applause" in nm or "leopolds applause" in nm for nm in item_names_low
+    )
+
+    # 2. Detect active Exposure & Elemental Resistance Curses
+    exposure_sources: list[str] = []
+    for g in all_gems:
+        gl = g.lower()
+        if any(nd in gl for nd in _ELE_EXPOSURE_SKILL_NEEDLES):
+            if g not in exposure_sources:
+                exposure_sources.append(g)
+    if isinstance(config_raw, Mapping):
+        for k, v in config_raw.items():
+            kl = str(k).lower()
+            if "exposure" in kl and v not in (False, None, 0, "", "None"):
+                label = f"Config:{k}"
+                if label not in exposure_sources:
+                    exposure_sources.append(label)
+
+    curse_sources: list[str] = []
+    for g in enabled_skills:
+        gl = g.lower()
+        if any(nd in gl for nd in _ELE_RES_CURSE_NEEDLES):
+            if g not in curse_sources:
+                curse_sources.append(g)
+
+    # 3. Detect Elemental Penetration investment
+    pen_sources: list[str] = []
+    for g in enabled_supports:
+        gl = g.lower()
+        if any(nd in gl for nd in _ELE_PEN_SUPPORT_NEEDLES):
+            if g not in pen_sources:
+                pen_sources.append(g)
+    if any(_ELE_PEN_TEXT_RE.search(txt) for txt in (*item_texts_low, *node_stats_low)):
+        pen_sources.append("Penetration mods on gear/tree")
+
+    # Emit verified conflicts
+    if inversion_sources and (exposure_sources or curse_sources):
+        inv_lbl = ", ".join(inversion_sources)
+        shred_lbl = ", ".join(exposure_sources + curse_sources)
+        if zh:
+            msg = (
+                f"[反协同/高危] {inv_lbl} 反转敌人元素抗性，但构筑同时携带抗性削减"
+                f"（{shred_lbl}）：曝露与元素诅咒会在反转前先降低敌人抗性"
+                "（50% 抗直接反转成 -50% 为 1.50x；先减 30% 曝露后变 +20% 再反转仅 -20% 为 1.20x，"
+                "亏 20% 总伤；降到 -15% 反转后变 +15% 正抗）。请移除曝露/减抗诅咒或移除反抗。"
+            )
+        else:
+            msg = (
+                f"[ANTI-SYNERGY/HIGH] {inv_lbl} inverts enemy elemental resistances, but the build "
+                f"also applies resistance shred ({shred_lbl}): Exposure and Elemental Curses lower "
+                "enemy resistance BEFORE inversion (e.g., +50% boss resist -> -50% = 1.50x dmg, "
+                "whereas -30% Exposure lowers it to +20% -> -20% = 1.20x [-20% DPS loss], and "
+                "pushing resist negative like -15% inverts into +15% POSITIVE resist!). "
+                "Drop Exposure/Ele Curses or swap out resistance inversion."
+            )
+        findings.append(("resist_inversion_exposure_curse_anti_synergy", msg))
+
+    if inversion_sources and pen_sources and not has_leopolds:
+        inv_lbl = ", ".join(inversion_sources)
+        pen_lbl = ", ".join(pen_sources)
+        if zh:
+            msg = (
+                f"[反协同/注意] {inv_lbl} 反转敌人正抗为负抗，但同时投入元素穿透（{pen_lbl}）"
+                "且未装备 Leopold's Applause：PoE2 穿透下限 0%（CalcOffence minPen=0），"
+                "对已反转成负抗的敌人穿透收益为 0%，建议改用纯增伤辅助/词缀。"
+            )
+        else:
+            msg = (
+                f"[ANTI-SYNERGY] {inv_lbl} already inverts positive enemy resistance below 0%, "
+                f"making Elemental Penetration ({pen_lbl}) dead weight without Leopold's Applause "
+                "(PoE2 penetration cannot reduce resistance below 0%). Replace Penetration with "
+                "a multiplicative damage support or stat."
+            )
+        findings.append(("resist_inversion_penetration_dead_weight", msg))
+
+    if (
+        ignore_non_neg_sources
+        and pen_sources
+        and not has_leopolds
+        and float(sust_stats.crit_chance or 0.0) >= 40.0
+    ):
+        ign_lbl = ", ".join(ignore_non_neg_sources)
+        pen_lbl = ", ".join(pen_sources)
+        if zh:
+            msg = (
+                f"[反协同/注意] {ign_lbl} 在暴击时无视敌人非负元素抗性（当前暴击率 "
+                f"{sust_stats.crit_chance:.1f}%），且未装备 Leopold's Applause：对暴击命中而言 "
+                f"元素穿透（{pen_lbl}）无效（PoE2 穿透下限 0%），建议替换为暴击伤害/总增辅助。"
+            )
+        else:
+            msg = (
+                f"[ANTI-SYNERGY] {ign_lbl} ignores non-negative enemy elemental resistances on "
+                f"Critical Hits (Crit Chance {sust_stats.crit_chance:.1f}%), making "
+                f"Elemental Penetration ({pen_lbl}) dead weight on crits without "
+                "Leopold's Applause (PoE2 penetration floor is 0%)."
+            )
+        findings.append(("ignore_ele_res_penetration_dead_weight", msg))
+
+    return findings
+
+
 def _detect_unmodeled_poe2_mechanics(
     sust_stats: BuildStats,
     skills_block: Mapping[str, Any] | None,
@@ -4023,6 +4239,19 @@ def audit_build(
         elif sp_warn.startswith("Inflated attack/cast speed"):
             warning_codes.append("unsustainable_speed_padding")
         warnings.append(f"[PADDING] {sp_warn}")
+
+    inv_anti_synergies = _detect_resist_inversion_and_ignore_anti_synergies(
+        skills_info=skills_info,
+        items=summary_items,
+        tree_info=tree_info,
+        sust_stats=sust_stats,
+        config_raw=res.get("config") if isinstance(res.get("config"), Mapping) else None,
+        lang=lang,
+    )
+    for anti_code, anti_msg in inv_anti_synergies:
+        if anti_code not in warning_codes:
+            warning_codes.append(anti_code)
+            warnings.append(anti_msg)
 
     if herbalism_gem and not has_reverie_life_flask:
         stripped_life_flasks = [

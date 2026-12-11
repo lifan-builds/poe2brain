@@ -646,7 +646,8 @@ def _resolve_gem_entry(
         gid = catalog.active_gems_by_en.get(low) or catalog.support_gems_by_en.get(low)
 
     resolved_name = en_name.removesuffix(" Support")
-    if not gid or (low == "elemental conflux" and is_sup):
+    is_synthetic_1_0_gid = bool(gid) and not str(gid).startswith("Metadata/")
+    if not gid or is_synthetic_1_0_gid or (low == "elemental conflux" and is_sup):
         rename_map = _get_1_0_gem_reverse_rename_map()
         mapped = rename_map.get(low)
         if mapped and (low != "elemental conflux" or is_sup):

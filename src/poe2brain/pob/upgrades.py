@@ -1428,3 +1428,278 @@ def find_live_slot_upgrades(
         candidates=ranked_candidates,
         warnings=report_warnings,
     )
+
+
+_TARGET_STAT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Life", re.compile(r"(?:to maximum life|% increased maximum life)", re.IGNORECASE)),
+    (
+        "Energy Shield",
+        re.compile(r"(?:to maximum energy shield|% increased.*energy shield)", re.IGNORECASE),
+    ),
+    ("Fire Resist", re.compile(r"to (?:fire|all elemental) resistance", re.IGNORECASE)),
+    ("Cold Resist", re.compile(r"to (?:cold|all elemental) resistance", re.IGNORECASE)),
+    ("Lightning Resist", re.compile(r"to (?:lightning|all elemental) resistance", re.IGNORECASE)),
+    ("Chaos Resist", re.compile(r"to chaos resistance", re.IGNORECASE)),
+    ("Spirit", re.compile(r"(?:to spirit|spirit)", re.IGNORECASE)),
+    ("Movement Speed", re.compile(r"increased movement speed", re.IGNORECASE)),
+    ("+Gem Level", re.compile(r"\+\d+\s+to level of .*skills", re.IGNORECASE)),
+    ("Crit Chance", re.compile(r"critical (?:hit|strike) chance", re.IGNORECASE)),
+    ("Crit Damage", re.compile(r"critical (?:damage bonus|strike multiplier)", re.IGNORECASE)),
+    ("Attack/Cast Speed", re.compile(r"increased (?:attack|cast|skill) speed", re.IGNORECASE)),
+    (
+        "Damage Scaling",
+        re.compile(
+            r"(?:increased|more|adds .* to .*) "
+            r"(?:spell|physical|elemental|fire|cold|lightning|chaos|attack) damage",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "Attributes",
+        re.compile(r"to (?:strength|dexterity|intelligence|all attributes)", re.IGNORECASE),
+    ),
+    (
+        "Armour/Evasion",
+        re.compile(
+            r"(?:to armour|to evasion rating|% increased (?:armour|evasion))",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+
+def _extract_item_stat_families(raw_text: str) -> list[str]:
+    """Extract normalized target stat families from a PoB2 item raw block."""
+    if not raw_text:
+        return []
+    # Skip header lines up to Implicits / separator so base names don't false-match
+    lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+    body_start = 0
+    for idx, ln in enumerate(lines):
+        if ln.startswith("Implicits:") or ln.startswith("--------"):
+            body_start = idx + 1
+    body = "\n".join(lines[body_start:]) if body_start < len(lines) else raw_text
+    found: list[str] = []
+    for label, pat in _TARGET_STAT_PATTERNS:
+        if pat.search(body):
+            found.append(label)
+    return found
+
+
+def build_target_checklist(
+    service: BuildService,
+    slot_a: str,
+    slot_b: str,
+    *,
+    dewater: bool = False,
+) -> dict[str, Any]:
+    """Build a Guide-vs-Character checklist comparing `slot_a` (current) against `slot_b` (target).
+
+    Surfaces:
+    - `hard_warnings` FIRST (uncapped resists, unmet attributes, negative Spirit on `slot_a`),
+    - `slot_stat_coverage` ("3/4 target stats" + missing stat families per slot),
+    - `config_diff` (side-by-side config option attribution between `slot_a` and `slot_b`),
+    - `mutation_roi` (ranked single-slot PoB2 DPS/EHP delta swapping `slot_b`'s item onto `slot_a`).
+    """
+    insp_a = service.inspect_build(slot_a, include_item_raw=True)
+    insp_b = service.inspect_build(slot_b, include_item_raw=True)
+    stats_a: BuildStats = insp_a["stats"]
+    stats_b: BuildStats = insp_b["stats"]
+    if dewater:
+        stats_a = service.audit_build(slot_a, apply_dewater=False).sustainable_pinnacle_stats
+        stats_b = service.audit_build(slot_b, apply_dewater=False).sustainable_pinnacle_stats
+
+    # 1. Hard warnings FIRST (current character defects before tuning DPS)
+    hard_warnings: list[dict[str, Any]] = []
+    for elem, cur_val, cap in (
+        ("Fire", stats_a.fire_resist, 75.0),
+        ("Cold", stats_a.cold_resist, 75.0),
+        ("Lightning", stats_a.lightning_resist, 75.0),
+    ):
+        if cur_val < cap:
+            hard_warnings.append(
+                {
+                    "severity": "critical",
+                    "code": f"uncapped_{elem.lower()}_res",
+                    "message": (
+                        f"{elem} Resistance is {cur_val:.0f}% "
+                        f"(missing {cap - cur_val:.0f}% to 75% cap)."
+                    ),
+                }
+            )
+    if stats_a.chaos_resist < 0.0:
+        hard_warnings.append(
+            {
+                "severity": "high",
+                "code": "negative_chaos_res",
+                "message": f"Chaos Resistance is {stats_a.chaos_resist:.0f}% (< 0%).",
+            }
+        )
+    if not stats_a.attributes_met:
+        hard_warnings.append(
+            {
+                "severity": "critical",
+                "code": "unmet_attributes",
+                "message": (
+                    f"Attribute requirements unmet on {slot_a} "
+                    f"(Str {stats_a.str_total}/{stats_a.req_str}, "
+                    f"Dex {stats_a.dex_total}/{stats_a.req_dex}, "
+                    f"Int {stats_a.int_total}/{stats_a.req_int})."
+                ),
+            }
+        )
+    if stats_a.spirit_calculated and stats_a.spirit_unreserved < 0:
+        hard_warnings.append(
+            {
+                "severity": "critical",
+                "code": "negative_spirit",
+                "message": f"Spirit over-reserved ({stats_a.spirit_unreserved:+d} unreserved).",
+            }
+        )
+
+    # 2. Per-slot target stat coverage
+    items_a = {
+        str(it["slot"]): it
+        for it in (insp_a.get("items") or ())
+        if isinstance(it, Mapping) and it.get("slot")
+    }
+    items_b = {
+        str(it["slot"]): it
+        for it in (insp_b.get("items") or ())
+        if isinstance(it, Mapping) and it.get("slot")
+    }
+    slot_stat_coverage: list[dict[str, Any]] = []
+    batch_candidates: list[dict[str, Any]] = []
+
+    for eq_slot, ib in items_b.items():
+        if eq_slot.startswith("Flask") or eq_slot.startswith("Charm"):
+            continue
+        raw_b = str(ib.get("raw") or "").strip()
+        ia = items_a.get(eq_slot)
+        raw_a = str(ia.get("raw") or "").strip() if ia else ""
+        target_fams = _extract_item_stat_families(raw_b)
+        cur_fams = set(_extract_item_stat_families(raw_a))
+        matched = [f for f in target_fams if f in cur_fams]
+        missing = [f for f in target_fams if f not in cur_fams]
+        name_a = str(ia.get("name") or ia.get("baseName") or "") if ia else None
+        name_b = str(ib.get("name") or ib.get("baseName") or "") or None
+        same_item = bool(ia and raw_a and raw_a == raw_b)
+        slot_stat_coverage.append(
+            {
+                "equipment_slot": eq_slot,
+                "current_item": name_a,
+                "target_item": name_b,
+                "matched_count": len(matched),
+                "target_count": len(target_fams),
+                "coverage": f"{len(matched)}/{len(target_fams)} target stats",
+                "matched_stats": matched,
+                "missing_stats": missing,
+                "same_item": same_item,
+            }
+        )
+        if raw_b and not same_item:
+            batch_candidates.append(
+                {
+                    "id": eq_slot,
+                    "label": f"{eq_slot}: {name_b or eq_slot}",
+                    "targetSlot": eq_slot,
+                    "itemText": raw_b,
+                }
+            )
+
+    # 3. Config diff attribution (which slot sets each active flag)
+    raw_cfg_a = insp_a.get("config") if isinstance(insp_a.get("config"), Mapping) else {}
+    raw_cfg_b = insp_b.get("config") if isinstance(insp_b.get("config"), Mapping) else {}
+    cfg_a = raw_cfg_a.get("input") if isinstance(raw_cfg_a.get("input"), Mapping) else raw_cfg_a
+    cfg_b = raw_cfg_b.get("input") if isinstance(raw_cfg_b.get("input"), Mapping) else raw_cfg_b
+    config_diff: list[dict[str, Any]] = []
+    for k in sorted(set(cfg_a.keys()) | set(cfg_b.keys())):
+        va = cfg_a.get(k)
+        vb = cfg_b.get(k)
+        if va != vb:
+            set_by = (
+                "both_differ"
+                if (va is not None and vb is not None)
+                else (slot_b if vb is not None else slot_a)
+            )
+            config_diff.append(
+                {
+                    "option": str(k),
+                    "slot_a_value": va,
+                    "slot_b_value": vb,
+                    "set_by": set_by,
+                }
+            )
+
+    # 4. Ranked single-slot mutation ROI (1 batched non-destructive Lua eval on slot_a)
+    mutation_roi: list[dict[str, Any]] = []
+    if batch_candidates:
+        try:
+            batch_res = service.bridge.call(
+                "diff_items_batch",
+                {
+                    "slot": slot_a,
+                    "items": batch_candidates,
+                    "sortBy": "FullDPS",
+                },
+            )
+            for row in batch_res.get("results") or ():
+                if not isinstance(row, Mapping) or not row.get("ok"):
+                    continue
+                eq_slot = str(row.get("id") or row.get("targetSlot") or "")
+                deltas = row.get("delta") if isinstance(row.get("delta"), Mapping) else {}
+                pcts = row.get("pctChange") if isinstance(row.get("pctChange"), Mapping) else {}
+                dps_d = float(
+                    deltas.get("FullDPS")
+                    or deltas.get("EffectiveDPS")
+                    or deltas.get("TotalDPS")
+                    or 0.0
+                )
+                dps_p = float(
+                    pcts.get("FullDPS")
+                    or pcts.get("EffectiveDPS")
+                    or pcts.get("TotalDPS")
+                    or 0.0
+                )
+                ehp_d = float(deltas.get("TotalEHP") or 0.0)
+                ehp_p = float(pcts.get("TotalEHP") or 0.0)
+                ia = items_a.get(eq_slot)
+                ib = items_b.get(eq_slot)
+                cur_nm = str(ia.get("name") or ia.get("baseName") or "") if ia else None
+                tgt_nm = str(ib.get("name") or ib.get("baseName") or "") if ib else None
+                mutation_roi.append(
+                    {
+                        "equipment_slot": eq_slot,
+                        "current_item": cur_nm,
+                        "target_item": tgt_nm,
+                        "dps_delta": round(dps_d, 2),
+                        "dps_delta_pct": round(dps_p, 2),
+                        "ehp_delta": round(ehp_d, 2),
+                        "ehp_delta_pct": round(ehp_p, 2),
+                        "warnings": list(row.get("warnings") or ()),
+                    }
+                )
+            mutation_roi.sort(
+                key=lambda r: (
+                    -float(r["dps_delta_pct"]),
+                    -float(r["ehp_delta_pct"]),
+                    r["equipment_slot"],
+                )
+            )
+            for idx, row in enumerate(mutation_roi, start=1):
+                row["rank"] = idx
+        except Exception:
+            mutation_roi = []
+
+    return {
+        "current_slot": slot_a,
+        "target_slot": slot_b,
+        "hard_warnings": hard_warnings,
+        "slot_stat_coverage": slot_stat_coverage,
+        "config_diff": config_diff,
+        "mutation_roi": mutation_roi,
+        "target_dps": round(stats_b.full_dps or stats_b.effective_dps, 2),
+        "current_dps": round(stats_a.full_dps or stats_a.effective_dps, 2),
+        "target_ehp": round(stats_b.total_ehp, 2),
+        "current_ehp": round(stats_a.total_ehp, 2),
+    }

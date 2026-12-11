@@ -65,6 +65,12 @@ from .pob_parsers import (
     parse_verisium_crafts,
 )
 from .schema import SCHEMA_DDL, init_schema
+from .tree_lua_compiler import (
+    TREE_1_0_LUA_GZ_FILENAME,
+    compile_ggg_1_0_tree_lua_gz,
+    compile_ggg_1_0_tree_table,
+    serialize_lua_value,
+)
 
 __all__ = [
     "CONQUERORS_PREVIEW_FILENAME",
@@ -78,6 +84,7 @@ __all__ = [
     "REPOE_BASE_URL",
     "REPOE_FILES",
     "SCHEMA_DDL",
+    "TREE_1_0_LUA_GZ_FILENAME",
     "_download_if_missing",
     "apply_filter_1_0_augments",
     "apply_filter_1_0_base_items",
@@ -95,6 +102,8 @@ __all__ = [
     "build_mod_tier_rows",
     "build_remnant_recipe_rows",
     "clean_ggg_markup",
+    "compile_ggg_1_0_tree_lua_gz",
+    "compile_ggg_1_0_tree_table",
     "enrich_and_supplement_granted_skills",
     "ensure_upstream_cache",
     "extract_ee2_icon_maps",
@@ -121,4 +130,5 @@ __all__ = [
     "parse_pob_uniques",
     "parse_pob_veiled_mods",
     "parse_verisium_crafts",
+    "serialize_lua_value",
 ]

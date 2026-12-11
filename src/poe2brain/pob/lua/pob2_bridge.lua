@@ -197,6 +197,61 @@ end
 -- Load zlib/deflate/inflate + core utilities before booting PoB2 headless.
 loadBridgeModule("helpers")
 
+-- Self-retiring TreeData/1_0 virtual overlay:
+-- If upstream PathOfBuilding-PoE2 already ships native TreeData/1_0/tree.lua, yield 100% with zero hooks.
+-- Otherwise serve bundled GGG 1.0.0 tree_1_0.lua.gz lazily on demand when a 1_0 build loads.
+do
+	local origIoOpen = io.open
+	local nativeHandle = origIoOpen("TreeData/1_0/tree.lua", "r")
+	if nativeHandle then
+		nativeHandle:close()
+		ctx.hasNativeTree10 = true
+		ctx.tree10OverlayActive = false
+	else
+		ctx.hasNativeTree10 = false
+		local overlayGzPath = os.getenv("POE2BRAIN_TREE_1_0_LUA_GZ")
+		local gzProbe = overlayGzPath and overlayGzPath ~= "" and origIoOpen(overlayGzPath, "rb") or nil
+		if gzProbe then
+			gzProbe:close()
+			ctx.tree10OverlayActive = true
+			local cachedTree10Lua = nil
+			io.open = function(path, mode)
+				if path == "TreeData/1_0/tree.lua" and (mode == nil or mode == "r" or mode == "rb") then
+					if not cachedTree10Lua then
+						local f = origIoOpen(overlayGzPath, "rb")
+						if not f then
+							return nil, "Failed to open bundled tree_1_0.lua.gz"
+						end
+						local rawGz = f:read("*a")
+						f:close()
+						cachedTree10Lua = ctx.realInflate(rawGz)
+					end
+					local consumed = false
+					return {
+						read = function(_, fmt)
+							if consumed then
+								return nil
+							end
+							if fmt == "*a" or fmt == "a" or fmt == nil then
+								consumed = true
+								return cachedTree10Lua
+							end
+							consumed = true
+							return cachedTree10Lua
+						end,
+						close = function()
+							return true
+						end,
+					}
+				end
+				return origIoOpen(path, mode)
+			end
+		else
+			ctx.tree10OverlayActive = false
+		end
+	end
+end
+
 -- Boot PathOfBuilding-PoE2 headless environment.
 -- Note: HeadlessWrapper.lua executes _SimpleGraphic.def.lua, which defines no-op Deflate/Inflate,
 -- so we pre-load _SimpleGraphic.def.lua, override Deflate/Inflate BEFORE Launch.lua runs OnInit,
@@ -241,7 +296,27 @@ local bootOk, bootErr = pcall(function()
 	dofile("Launch.lua")
 	__mainObject__.continuousIntegrationMode = false
 	runCallback("OnInit")
+	if ctx.tree10OverlayActive and type(treeVersions) == "table" and not treeVersions["1_0"] then
+		treeVersions["1_0"] = { display = "1_0", num = 1.0 }
+		if type(treeVersionList) == "table" then
+			treeVersionList[#treeVersionList + 1] = "1_0"
+		end
+	end
 	runCallback("OnFrame")
+	if ctx.tree10OverlayActive and type(data) == "table" and type(data.unarmedWeaponData) == "table" then
+		local baseCrit = (data.characterConstants and data.characterConstants["unarmed_base_critical_strike_chance"] or 500) / 100
+		if not data.unarmedWeaponData[3] then
+			-- Duelist (Str/Dex hybrid, matches Mercenary unarmed baseline until upstream PoB2 ships 1.0 Data.lua)
+			data.unarmedWeaponData[3] = { type = "None", AttackRate = 1.65, CritChance = baseCrit, PhysicalMin = 2, PhysicalMax = 6 }
+		end
+		if not data.unarmedWeaponData[4] then
+			-- Shadow (Dex/Int hybrid, matches Monk unarmed baseline until upstream PoB2 ships 1.0 Data.lua)
+			data.unarmedWeaponData[4] = { type = "None", AttackRate = 1.65, CritChance = baseCrit, PhysicalMin = 2, PhysicalMax = 5 }
+		end
+		if not data.unarmedWeaponData[5] then
+			data.unarmedWeaponData[5] = { type = "None", AttackRate = 1.65, CritChance = baseCrit, PhysicalMin = 2, PhysicalMax = 6 }
+		end
+	end
 	if __mainObject__.promptMsg then
 		error("PoB2 startup promptMsg: " .. tostring(__mainObject__.promptMsg), 0)
 	end
@@ -283,6 +358,17 @@ ctx.mainObj = mainObj
 ctx.build = mainObj.modes["BUILD"]
 ctx.data = data
 ctx.common = common
+if ctx.tree10OverlayActive and common and common.classes and common.classes.PassiveTreeView then
+	local origTreeViewDraw = common.classes.PassiveTreeView.Draw
+	if type(origTreeViewDraw) == "function" then
+		common.classes.PassiveTreeView.Draw = function(self, build, ...)
+			if build and build.spec and build.spec.treeVersion == "1_0" then
+				return
+			end
+			return origTreeViewDraw(self, build, ...)
+		end
+	end
+end
 ctx.base64 = require("base64")
 ctx.BuildExportPoE2 = require("Modules.BuildExportPoE2")
 ctx.tradeHelpers = LoadModule("Classes/TradeHelpers")
@@ -301,8 +387,10 @@ do
 				section = curSection,
 				type = opt.type,
 				label = cleanLabel,
+				tooltip = type(opt.tooltip) == "string" and opt.tooltip or nil,
 				defaultState = opt.defaultState,
 				defaultIndex = opt.defaultIndex,
+				defaultPlaceholderState = opt.defaultPlaceholderState,
 				list = opt.list,
 			}
 		end

@@ -345,8 +345,15 @@ return function(ctx)
 		return maj >= 1
 	end
 
+	local function isNative10Engine(build)
+		if ctx.hasNativeTree10 then
+			return true
+		end
+		return isTreeAtLeast10(build) and not ctx.tree10OverlayActive
+	end
+
 	local function getEffectivePatchOverlay(build)
-		if isTreeAtLeast10(build) then
+		if isNative10Engine(build) then
 			return "off"
 		end
 		return ctx.patchOverlayRequested == "off" and "off" or "1.0"
@@ -422,15 +429,28 @@ return function(ctx)
 		return best
 	end
 
+	local function hasItemBaseName(d, baseName)
+		if type(d) ~= "table" or type(baseName) ~= "string" or baseName == "" then
+			return false
+		end
+		if type(d.itemBasesByName) == "table" and d.itemBasesByName[baseName] ~= nil then
+			return true
+		end
+		if type(d.itemBases) == "table" and d.itemBases[baseName] ~= nil then
+			return true
+		end
+		return false
+	end
+
 	local function resolveProxyBase10(itemClass, baseCandidate)
 		if type(baseCandidate) == "string" and baseCandidate ~= "" then
 			local lowBase = normKey(baseCandidate)
-			if RENAMED_BASES_1_0_TO_0_5[lowBase] and data and data.itemBases and data.itemBases[RENAMED_BASES_1_0_TO_0_5[lowBase]] then
+			if RENAMED_BASES_1_0_TO_0_5[lowBase] and hasItemBaseName(data, RENAMED_BASES_1_0_TO_0_5[lowBase]) then
 				return RENAMED_BASES_1_0_TO_0_5[lowBase], true
 			end
 			for _, rule in ipairs(PROXY_BASE_SUFFIX_RULES) do
 				if lowBase:find(rule[1], 1, true) then
-					if data and data.itemBases and data.itemBases[rule[2]] then
+					if hasItemBaseName(data, rule[2]) then
 						return rule[2], false
 					end
 				end
@@ -439,7 +459,7 @@ return function(ctx)
 		if type(itemClass) == "string" and itemClass ~= "" then
 			local lowCls = normKey(itemClass)
 			local mapped = PROXY_BASE_BY_ITEM_CLASS[lowCls]
-			if mapped and data and data.itemBases and data.itemBases[mapped] then
+			if mapped and hasItemBaseName(data, mapped) then
 				return mapped, false
 			end
 		end
@@ -586,7 +606,7 @@ return function(ctx)
 			if type(origItemsTabNew) == "function" then
 				function itemsTabCls:New(...)
 					local res = origItemsTabNew(self, ...)
-					if ctx.patchOverlayRequested ~= "off" and not isTreeAtLeast10(self.build) then
+					if ctx.patchOverlayRequested ~= "off" and not isNative10Engine(self.build) then
 						ensureOverlayCharmSlots(self)
 					end
 					return res
@@ -595,7 +615,7 @@ return function(ctx)
 			local origCreateItemSet = itemsTabCls.CreateItemSet
 			if type(origCreateItemSet) == "function" then
 				function itemsTabCls:CreateItemSet(...)
-					if ctx.patchOverlayRequested ~= "off" and not isTreeAtLeast10(self.build) then
+					if ctx.patchOverlayRequested ~= "off" and not isNative10Engine(self.build) then
 						ensureOverlayCharmSlots(self)
 					end
 					return origCreateItemSet(self, ...)
@@ -604,7 +624,7 @@ return function(ctx)
 			local origItemsTabLoad = itemsTabCls.Load
 			if type(origItemsTabLoad) == "function" then
 				function itemsTabCls:Load(...)
-					if ctx.patchOverlayRequested ~= "off" and not isTreeAtLeast10(self.build) then
+					if ctx.patchOverlayRequested ~= "off" and not isNative10Engine(self.build) then
 						ensureOverlayCharmSlots(self)
 					end
 					return origItemsTabLoad(self, ...)
@@ -729,8 +749,12 @@ return function(ctx)
 		end
 		if low == "arcane archery"
 			or low == "50% reduced bonuses gained from equipped wand"
+			or low == "50% less bonuses gained from equipped wand"
 			or low == "you can equip a wand while wielding a bow" then
-			return { makeMod("ArcaneArchery10", "FLAG", true, 0, 0) }
+			return {
+				makeMod("ArcaneArchery10", "FLAG", true, 0, 0),
+				makeMod("ArcaneArchery", "FLAG", true, 0, 0),
+			}
 		end
 		if low == "indomitable will"
 			or low:find("energy shield to your stun or ailment threshold", 1, true)
@@ -1884,6 +1908,21 @@ return function(ctx)
 	end
 
 	-- Reworked & 6 New Keystones + Radiant Grief Light Radius -> Ignite Magnitude (exact post/683 numbers).
+	local function hasForcedOutcome(env)
+		local spec = env and env.spec
+		if type(spec) == "table" and type(spec.allocNodes) == "table" then
+			if spec.allocNodes[55135] then
+				return true
+			end
+			for _, nd in pairs(spec.allocNodes) do
+				if type(nd) == "table" and normKey(nd.dn or nd.name) == "forced outcome" then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
 	local function applyKeystones10(env)
 		if env._p10KeystonesApplied then
 			return
@@ -2104,17 +2143,48 @@ return function(ctx)
 			local removedEnemy = extractModsByPredicate(enemyDB, "ChaosDamageTaken", function(m)
 				return m and m.source == "Withered" and m.type == "INC"
 			end)
-			for _, entry in ipairs(removedEnemy) do
-				local m = entry.mod
-				local targetDB = entry.store or enemyDB
-				local effect = m.value
-				local stackTag = { type = "Multiplier", var = "WitheredStack", limit = 10 }
-				targetDB:NewMod("DamageTakenOverTime", "INC", effect, "Withered", stackTag)
-				if hasWD then
-					targetDB:NewMod("ChaosDamageTaken", "INC", effect, "Withered", ModFlag.Hit, stackTag)
+			local stackTag = { type = "Multiplier", var = "WitheredStack", limit = 10 }
+			if #removedEnemy > 0 then
+				for _, entry in ipairs(removedEnemy) do
+					local m = entry.mod
+					local targetDB = entry.store or enemyDB
+					local effect = m.value
+					targetDB:NewMod("DamageTakenOverTime", "INC", effect, "Withered", stackTag)
+					if hasWD then
+						targetDB:NewMod("ChaosDamageTaken", "INC", effect, "Withered", ModFlag.Hit, stackTag)
+					end
+					if hasBF then
+						targetDB:NewMod("FireDamageTaken", "INC", effect, "Withered", ModFlag.Hit, stackTag)
+					end
 				end
-				if hasBF then
-					targetDB:NewMod("FireDamageTaken", "INC", effect, "Withered", ModFlag.Hit, stackTag)
+			elseif hasWD or hasBF then
+				-- Upstream PoB2 (2026-12+) already puts Withered on DamageTakenOverTime directly;
+				-- mirror its Withered effect onto Chaos Hit (Withering Disintegration) / Fire Hit (Blackflame).
+				local cur = enemyDB
+				local visited = {}
+				local effects = {}
+				while cur and not visited[cur] do
+					visited[cur] = true
+					local bucket = cur.mods and cur.mods["DamageTakenOverTime"]
+					if type(bucket) == "table" then
+						for _, m in ipairs(bucket) do
+							if m and m.source == "Withered" and m.type == "INC" and type(m.value) == "number" then
+								effects[#effects + 1] = m.value
+							end
+						end
+					end
+					cur = cur.parent
+				end
+				if #effects == 0 and enemyDB:Sum("BASE", nil, "Multiplier:WitheredStack") > 0 then
+					effects[1] = 5
+				end
+				for _, effect in ipairs(effects) do
+					if hasWD then
+						enemyDB:NewMod("ChaosDamageTaken", "INC", effect, "Withered", ModFlag.Hit, stackTag)
+					end
+					if hasBF then
+						enemyDB:NewMod("FireDamageTaken", "INC", effect, "Withered", ModFlag.Hit, stackTag)
+					end
 				end
 			end
 			if hasWD then
@@ -2168,12 +2238,31 @@ return function(ctx)
 		end
 	end
 
+	local function isUpstreamCritWeaknessAlready10()
+		local meta = ctx.configMetaByVar and ctx.configMetaByVar["enemyCriticalWeaknessStacks"]
+		if type(meta) ~= "table" then
+			return false
+		end
+		if meta.defaultPlaceholderState == 10 then
+			return true
+		end
+		if type(meta.tooltip) == "string" and meta.tooltip:lower():find("total critical hit chance", 1, true) then
+			return true
+		end
+		return false
+	end
+
 	local function prepareCritWeakness10(env)
 		if env._p10CritWeaknessPrepared then
 			return
 		end
 		env._p10CritWeaknessPrepared = true
 		env._p10CritWeaknessFlat = 0
+
+		-- Self-retire when upstream PoB2 already implements 1.0 flat +1%/stack (cap 10) SelfCritChance.
+		if isUpstreamCritWeaknessAlready10() then
+			return
+		end
 
 		local enemyDB = env.enemyDB or (env.enemy and env.enemy.modDB)
 		if not enemyDB then
@@ -2919,7 +3008,51 @@ return function(ctx)
 					end
 				end
 
+				-- Self-retiring Oracle Forced Outcome 1.0 Inevitable Crits penalty (50% less Crit Damage Bonus per miss, was 30%).
+				local origSkillNewMod = nil
+				local interceptedModList = nil
+				if actor == env.player and env.mode_effective and activeSkill and activeSkill.skillModList
+					and hasForcedOutcome(env)
+					and activeSkill.skillModList:Flag(activeSkill.skillCfg, "InevitableCriticalHits") then
+					local sml = activeSkill.skillModList
+					origSkillNewMod = sml.NewMod
+					if type(origSkillNewMod) == "function" then
+						interceptedModList = sml
+						sml.NewMod = function(selfList, modName, modType, modVal, modSource, ...)
+							if modName == "CritMultiplier" and modType == "MORE" and modSource == "Tree:55135"
+								and type(modVal) == "number" and type(actor.output) == "table" then
+								local rawCrit = tonumber(actor.output.CritChance) or 0
+								if rawCrit > 0 and rawCrit < 100 then
+									local p = rawCrit / 100.0
+									local q = 1.0 - p
+									local m30 = p * (1.0 + 0.7 * q + 0.4 * q * q + 0.1 * q * q * q)
+									local m50 = p * (1.0 + 0.5 * q)
+									if selfList:Flag(activeSkill.skillCfg, "BifurcateCrit") then
+										local preBif = tonumber(actor.output.PreBifurcateCritChance) or 0
+										if preBif > 0 then
+											local bifFactor = 2.0 * preBif / rawCrit
+											m30 = m30 * bifFactor
+											m50 = m50 * bifFactor
+										end
+									end
+									local expected30 = math.floor((1.0 - m30) * -100.0 + 0.5)
+									local expected50 = math.floor((1.0 - m50) * -100.0 + 0.5)
+									-- Only adjust if upstream still emitted the old 30% roll-down value (auto-retires when PoB2 updates).
+									if math.abs(modVal - expected30) <= 1 and expected50 ~= modVal then
+										modVal = expected50
+									end
+								end
+							end
+							return origSkillNewMod(selfList, modName, modType, modVal, modSource, ...)
+						end
+					end
+				end
+
 				local ok, res = pcall(origOffence, env, actor, activeSkill)
+
+				if interceptedModList and origSkillNewMod then
+					interceptedModList.NewMod = origSkillNewMod
+				end
 
 				if injectedMod and enemyDB and enemyDB.mods and type(enemyDB.mods["SelfCritChance"]) == "table" then
 					local bucket = enemyDB.mods["SelfCritChance"]
@@ -3211,8 +3344,8 @@ return function(ctx)
 					local origBaseType = itemData.baseType
 					if isPatch10OverlayActive(self.build) and itemData.inventoryId ~= "Chakra" then
 						local lookupBase = tostring(itemData.typeLine or itemData.baseType or ""):gsub("^Synthesised ", "")
-						if lookupBase ~= "" and self.build and self.build.data and self.build.data.itemBases
-							and not self.build.data.itemBases[lookupBase] then
+						if lookupBase ~= "" and self.build and self.build.data
+							and not hasItemBaseName(self.build.data, lookupBase) then
 							local proxyBase, isExactRename = resolveProxyBase10(itemData.baseType, lookupBase)
 							if proxyBase then
 								itemData.typeLine = proxyBase
@@ -3328,40 +3461,170 @@ return function(ctx)
 				ctx._p10PendingImport = pending
 
 				local effectiveParams = params
-				if type(params) == "table" and type(params.xml) == "string" and params.xml ~= "" and not isTreeAtLeast10(ctx.build) then
+				if type(params) == "table" and type(params.xml) == "string" and params.xml ~= "" and not isNative10Engine(ctx.build) then
 					local doc = common.xml.ParseXML(params.xml)
 					if type(doc) == "table" and doc[1] and doc[1].elem == "PathOfBuilding2" then
+						-- Check if the incoming XML targets an available >=1.0 tree (e.g. bundled TreeData/1_0 overlay).
+						local targetTreeVersion = nil
+						for _, sec in ipairs(doc[1]) do
+							if type(sec) == "table" and sec.elem == "Tree" then
+								for _, sp in ipairs(sec) do
+									if type(sp) == "table" and sp.elem == "Spec" and type(sp.attrib) == "table" then
+										local tv = sp.attrib.treeVersion
+										if type(tv) == "string" and (tonumber(tv:match("^(%d+)_")) or 0) >= 1 and treeVersions and treeVersions[tv] then
+											targetTreeVersion = tv
+											break
+										end
+									end
+								end
+							end
+							if targetTreeVersion then break end
+						end
+
 						local modified = false
 						local fallbackClass = nil
-						local tree = ctx.build and ctx.build.latestTree
-						for _, sec in ipairs(doc[1]) do
-							if type(sec) == "table" and sec.elem == "Build" and type(sec.attrib) == "table" then
-								local rawClass = sec.attrib.className
-								local rawAsc = sec.attrib.ascendClassName
-								local fb = resolveClass10Fallback(rawAsc) or resolveClass10Fallback(rawClass)
-								if fb then
-									fallbackClass = fb.fallbackClass
-									appendUnique(pending.unmodeled, "class:" .. tostring(rawClass or fb.canonicalClass) .. " -> fallback:" .. fb.fallbackClass)
-									if rawAsc and rawAsc ~= "" and normKey(rawAsc) ~= "none" then
-										appendUnique(pending.unmodeled, "ascendancy:" .. tostring(rawAsc) .. " -> unmodeled in 0.5.5")
+						local targetTree = (targetTreeVersion and ctx.mainObj and ctx.mainObj.LoadTree and ctx.mainObj:LoadTree(targetTreeVersion))
+							or (ctx.build and ctx.build.latestTree)
+
+						local function lookupAscInTree(t, name)
+							if not (t and type(t.ascendNameMap) == "table" and type(name) == "string" and name ~= "") then
+								return nil
+							end
+							if t.ascendNameMap[name] then
+								return t.ascendNameMap[name]
+							end
+							local stripped = name:gsub("^[Tt][Hh][Ee]%s+", "")
+							if t.ascendNameMap[stripped] then
+								return t.ascendNameMap[stripped]
+							end
+							local want = normKey(stripped)
+							for k, v in pairs(t.ascendNameMap) do
+								if normKey(k) == want then
+									return v
+								end
+							end
+							return nil
+						end
+
+						local function lookupClassInTree(t, name)
+							if not (t and type(t.classNameMap) == "table" and type(name) == "string" and name ~= "") then
+								return nil
+							end
+							if t.classNameMap[name] ~= nil then
+								return t.classNameMap[name], name
+							end
+							local want = normKey(name)
+							for k, cid in pairs(t.classNameMap) do
+								if normKey(k) == want then
+									return cid, k
+								end
+							end
+							return nil, nil
+						end
+
+						if targetTreeVersion and targetTree then
+							local resolvedClassId, resolvedAscId, resolvedClassName, resolvedAscName
+							for _, sec in ipairs(doc[1]) do
+								if type(sec) == "table" and sec.elem == "Build" and type(sec.attrib) == "table" then
+									local rawClass = sec.attrib.className
+									local rawAsc = sec.attrib.ascendClassName
+									local ascEntry = lookupAscInTree(targetTree, rawAsc)
+									local cid, cname = lookupClassInTree(targetTree, rawClass)
+									if ascEntry then
+										resolvedClassId = ascEntry.classId
+										resolvedAscId = ascEntry.ascendClassId
+										resolvedClassName = ascEntry.class and ascEntry.class.name or cname
+										resolvedAscName = ascEntry.ascendClass and ascEntry.ascendClass.name or rawAsc
+										if resolvedClassName and sec.attrib.className ~= resolvedClassName then
+											sec.attrib.className = resolvedClassName
+											modified = true
+										end
+										if resolvedAscName and sec.attrib.ascendClassName ~= resolvedAscName then
+											sec.attrib.ascendClassName = resolvedAscName
+											modified = true
+										end
+									elseif cid ~= nil then
+										resolvedClassId = cid
+										resolvedClassName = cname
+										if rawAsc and rawAsc ~= "" and normKey(rawAsc) ~= "none" then
+											resolvedAscId = 0
+											sec.attrib.ascendClassName = "None"
+											appendUnique(pending.unmodeled, "ascendancy:" .. tostring(rawAsc) .. " -> unknown in " .. targetTreeVersion)
+											modified = true
+										end
+									else
+										fallbackClass = "Mercenary"
+										appendUnique(pending.unmodeled, "class:" .. tostring(rawClass) .. " -> fallback:Mercenary")
+										sec.attrib.className = "Mercenary"
+										sec.attrib.ascendClassName = "None"
+										modified = true
 									end
-									sec.attrib.className = fb.fallbackClass
-									sec.attrib.ascendClassName = "None"
-									modified = true
-								elseif rawClass and rawClass ~= "" and tree and tree.classNameMap and tree.classNameMap[rawClass] == nil then
-									fallbackClass = "Mercenary"
-									appendUnique(pending.unmodeled, "class:" .. tostring(rawClass) .. " -> fallback:Mercenary")
-									if rawAsc and rawAsc ~= "" and normKey(rawAsc) ~= "none" then
-										appendUnique(pending.unmodeled, "ascendancy:" .. tostring(rawAsc) .. " -> unmodeled in 0.5.5")
+								end
+							end
+							if resolvedClassId ~= nil and not fallbackClass then
+								for _, sec in ipairs(doc[1]) do
+									if type(sec) == "table" and sec.elem == "Tree" then
+										for _, sp in ipairs(sec) do
+											if type(sp) == "table" and sp.elem == "Spec" and type(sp.attrib) == "table" then
+												local curCid = tonumber(sp.attrib.classId)
+												if curCid ~= resolvedClassId then
+													sp.attrib.classId = tostring(resolvedClassId)
+													sp.attrib.classInternalId = nil
+													modified = true
+												end
+												if resolvedAscId ~= nil then
+													if tonumber(sp.attrib.ascendClassId) ~= resolvedAscId then
+														sp.attrib.ascendClassId = tostring(resolvedAscId)
+														modified = true
+													end
+													if sp.attrib.ascendancyInternalId and sp.attrib.ascendancyInternalId ~= "" then
+														local expectedInternal = targetTree.classes
+															and targetTree.classes[resolvedClassId]
+															and targetTree.classes[resolvedClassId].classes
+															and targetTree.classes[resolvedClassId].classes[resolvedAscId]
+															and targetTree.classes[resolvedClassId].classes[resolvedAscId].internalId
+														if sp.attrib.ascendancyInternalId ~= expectedInternal then
+															sp.attrib.ascendancyInternalId = nil
+															modified = true
+														end
+													end
+												end
+											end
+										end
 									end
-									sec.attrib.className = "Mercenary"
-									sec.attrib.ascendClassName = "None"
-									modified = true
+								end
+							end
+						else
+							local tree = targetTree
+							for _, sec in ipairs(doc[1]) do
+								if type(sec) == "table" and sec.elem == "Build" and type(sec.attrib) == "table" then
+									local rawClass = sec.attrib.className
+									local rawAsc = sec.attrib.ascendClassName
+									local fb = resolveClass10Fallback(rawAsc) or resolveClass10Fallback(rawClass)
+									if fb then
+										fallbackClass = fb.fallbackClass
+										appendUnique(pending.unmodeled, "class:" .. tostring(rawClass or fb.canonicalClass) .. " -> fallback:" .. fb.fallbackClass)
+										if rawAsc and rawAsc ~= "" and normKey(rawAsc) ~= "none" then
+											appendUnique(pending.unmodeled, "ascendancy:" .. tostring(rawAsc) .. " -> unmodeled in 0.5.5")
+										end
+										sec.attrib.className = fb.fallbackClass
+										sec.attrib.ascendClassName = "None"
+										modified = true
+									elseif rawClass and rawClass ~= "" and tree and tree.classNameMap and tree.classNameMap[rawClass] == nil then
+										fallbackClass = "Mercenary"
+										appendUnique(pending.unmodeled, "class:" .. tostring(rawClass) .. " -> fallback:Mercenary")
+										if rawAsc and rawAsc ~= "" and normKey(rawAsc) ~= "none" then
+											appendUnique(pending.unmodeled, "ascendancy:" .. tostring(rawAsc) .. " -> unmodeled in 0.5.5")
+										end
+										sec.attrib.className = "Mercenary"
+										sec.attrib.ascendClassName = "None"
+										modified = true
+									end
 								end
 							end
 						end
 						if fallbackClass then
-							local fbClassId = findTreeClassIdByName(tree, fallbackClass)
+							local fbClassId = findTreeClassIdByName(targetTree, fallbackClass)
 							for _, sec in ipairs(doc[1]) do
 								if type(sec) == "table" and sec.elem == "Tree" then
 									for _, sp in ipairs(sec) do
@@ -3412,7 +3675,7 @@ return function(ctx)
 				ctx._p10PendingImport = pending
 
 				local effectiveParams = params
-				if type(params) == "table" and type(params.characterJson) == "string" and params.characterJson ~= "" and not isTreeAtLeast10(ctx.build) then
+				if type(params) == "table" and type(params.characterJson) == "string" and params.characterJson ~= "" and not isNative10Engine(ctx.build) then
 					local decoded = ctx.dkjson.decode(params.characterJson)
 					if type(decoded) == "table" then
 						local charData = type(decoded.character) == "table" and decoded.character or decoded
@@ -3508,7 +3771,7 @@ return function(ctx)
 				ctx._p10PendingImport = pending
 
 				local effectiveParams = params
-				if type(params) == "table" and not isTreeAtLeast10(ctx.build) then
+				if type(params) == "table" and not isNative10Engine(ctx.build) then
 					local doc = params.build
 					if type(doc) ~= "table" and type(params.json) == "string" then
 						doc = ctx.dkjson.decode(params.json)
@@ -3695,7 +3958,7 @@ return function(ctx)
 			effective = effective,
 			changed = changed,
 			treeVersion = getTreeVersion(build),
-			autoDisabledByTree = isTreeAtLeast10(build) and (requested == "1.0"),
+			autoDisabledByTree = isNative10Engine(build) and (requested == "1.0"),
 		}
 	end
 

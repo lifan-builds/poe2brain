@@ -94,17 +94,24 @@ def test_xml_import_resilience_duelist_shadow_tree_1_0_and_unknown_nodes(
     svc = BuildService(bridge=live_bridge)
     stats = svc.load_build(xml_duelist, slot="res_duelist")
     assert stats.level == 90
-    assert stats.class_name == "Mercenary"
+    ping = live_bridge.ping()
+    has_tree_1_0 = bool(ping.get("tree10OverlayActive") or ping.get("hasNativeTree10"))
     joined = " | ".join(stats.unmodeled_1_0_elements)
-    assert "class:Duelist" in joined
-    assert "ascendancy:The Knight" in joined
-    assert "tree_version:1_0" in joined
+    if has_tree_1_0:
+        # Bundled/native TreeData/1_0 resolves Duelist & Knight while filtering bogus IDs.
+        assert stats.class_name == "Duelist"
+        assert stats.ascendancy_name == "Knight"
+    else:
+        assert stats.class_name == "Mercenary"
+        assert "class:Duelist" in joined
+        assert "ascendancy:The Knight" in joined
+        assert "tree_version:1_0" in joined
     assert "unknown_passive_nodes:3" in joined
     assert "unknown_jewel_sockets:1" in joined
     assert "unknown_gem:Brand New 1.0 Sword Slash" in joined
     assert any("unmodeled_1_0_elements:" in w for w in stats.import_warnings)
 
-    # Verify Shadow / The Assassin XML also loads cleanly with Monk fallback
+    # Verify Shadow / The Assassin XML also loads cleanly (natively on 1_0 or Monk fallback on 0_5)
     xml_shadow = (
         "<PathOfBuilding2>\n"
         '  <Build level="88" targetVersion="0_1" className="Shadow" '
@@ -145,14 +152,27 @@ def test_xml_import_resilience_duelist_shadow_tree_1_0_and_unknown_nodes(
         "</PathOfBuilding2>"
     )
     shadow_stats = svc.load_build(xml_shadow, slot="res_shadow")
-    assert shadow_stats.class_name == "Monk"
     shadow_joined = " | ".join(shadow_stats.unmodeled_1_0_elements)
-    assert "class:Shadow" in shadow_joined
-    assert "ascendancy:The Assassin" in shadow_joined
+    if has_tree_1_0:
+        assert shadow_stats.class_name == "Shadow"
+        assert shadow_stats.ascendancy_name == "Assassin"
+    else:
+        assert shadow_stats.class_name == "Monk"
+        assert "class:Shadow" in shadow_joined
+        assert "ascendancy:The Assassin" in shadow_joined
     assert "unknown_passive_nodes:2" in shadow_joined
     # Ensure XML slot persistence survives switching back to res_duelist
     duelist_again = svc.get_stats(slot="res_duelist")
-    assert any("class:Duelist" in x for x in duelist_again.unmodeled_1_0_elements)
+    assert any("unknown_passive_nodes:3" in x for x in duelist_again.unmodeled_1_0_elements)
+    if has_tree_1_0:
+        assert duelist_again.class_name == "Duelist"
+        # Also verify explicit 0_5 XML with 1.0 Duelist still falls back cleanly to Mercenary
+        xml_05_duelist = xml_duelist.replace('treeVersion="1_0"', 'treeVersion="0_5"')
+        fb_stats = svc.load_build(xml_05_duelist, slot="res_duelist_05")
+        assert fb_stats.class_name == "Mercenary"
+        assert any("class:Duelist" in x for x in fb_stats.unmodeled_1_0_elements)
+    else:
+        assert any("class:Duelist" in x for x in duelist_again.unmodeled_1_0_elements)
 
 
 def test_ggg_character_json_and_build_json_import_resilience(live_bridge: Pob2Bridge) -> None:

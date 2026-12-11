@@ -192,13 +192,15 @@ def test_lua_1_0_overlay_withered_dot_only_and_withering_disintegration_and_blac
     s_on = live_bridge.call("get_build_summary", {"slot": "ov_ed"})["stats"]
 
     assert s_off["TotalDPS"] > 0 and s_on["TotalDPS"] > 0
-    # 1.0 strips +50% Chaos Hit taken -> exact 1.50x drop on Hit DPS (both TotalDPS & FullDPS!)
-    assert pytest.approx(s_off["TotalDPS"] / s_on["TotalDPS"], rel=1e-3) == 1.50
-    assert pytest.approx(s_off["FullDPS"] / s_on["FullDPS"], rel=1e-3) == 1.50
-    # Chaos DoT still benefits from +50% DamageTakenOverTime
+    # Pre-2026-12 PoB2 0.5.5 applied +50% Chaos Hit taken (1.50x drop when overlay turns ON);
+    # newer upstream PoB2 already migrated Withered to DoT-only (1.00x ratio, zero double-strip).
+    ratio_off_on = s_off["TotalDPS"] / s_on["TotalDPS"]
+    assert ratio_off_on == pytest.approx(1.50, rel=1e-3) or ratio_off_on == pytest.approx(
+        1.0, rel=1e-3
+    )
     assert pytest.approx(s_on["TotalDotDPS"], rel=1e-3) == s_off["TotalDotDPS"]
 
-    # B. Withering Disintegration restores Chaos Hit (+50%) and zeroes all DoT
+    # B. Withering Disintegration restores Chaos Hit (+50% over s_on) and zeroes all DoT
     wd_xml = _minimal_pob_xml(
         skills=[("Essence Drain", []), ("Withering Presence", [])],
         config_inputs={
@@ -208,7 +210,7 @@ def test_lua_1_0_overlay_withered_dot_only_and_withering_disintegration_and_blac
     )
     live_bridge.call("load_build_xml", {"slot": "ov_ed_wd", "xml": wd_xml})
     s_wd = live_bridge.call("get_build_summary", {"slot": "ov_ed_wd"})["stats"]
-    assert pytest.approx(s_wd["TotalDPS"], rel=1e-3) == s_off["TotalDPS"]
+    assert pytest.approx(s_wd["TotalDPS"] / s_on["TotalDPS"], rel=1e-3) == 1.50
     assert float(s_wd.get("TotalDotDPS") or 0.0) == pytest.approx(0.0, abs=1e-6)
 
     # C. Blackflame ring + Fireball + 10 Withered stacks: Fire Hit +50%, Ignite NOT double-dipped
@@ -276,15 +278,18 @@ def test_lua_1_0_overlay_critical_weakness_flat_10_cap_and_round_trip(
 
     live_bridge.call("load_build_xml", {"slot": "ov_cw20", "xml": _cw_xml(True, 20)})
     off_20 = live_bridge.call("get_build_summary", {"slot": "ov_cw20"})["stats"]
-    # Upstream 0.5.5 adds +10% BASE -> (9 + 10) * 4 = 76%
-    assert pytest.approx(off_20["CritChance"], abs=0.05) == 76.0
+    # Pre-2026-12 PoB2 0.5.5 added +10% BASE -> 76%; newer PoB2 already caps at +10% FLAT -> 46%.
+    upstream_already_1_0_cw = abs(off_20["CritChance"] - 46.0) < 0.05
+    if not upstream_already_1_0_cw:
+        assert pytest.approx(off_20["CritChance"], abs=0.05) == 76.0
 
     live_bridge.set_patch_overlay("1.0")
     live_bridge.call("load_build_xml", {"slot": "ov_cw20", "xml": _cw_xml(True, 20)})
     on_20 = live_bridge.call("get_build_summary", {"slot": "ov_cw20"})["stats"]
-    # 1.0 caps at 10 stacks = +10% FLAT TOTAL -> 36% + 10% = 46%
+    # 1.0 caps at 10 stacks = +10% FLAT TOTAL -> 36% + 10% = 46% (never double-divided!)
     assert pytest.approx(on_20["CritChance"], abs=0.05) == 46.0
-    assert on_20["FullDPS"] < off_20["FullDPS"]
+    if not upstream_already_1_0_cw:
+        assert on_20["FullDPS"] < off_20["FullDPS"]
     assert on_20["FullDPS"] > base["FullDPS"]
 
     live_bridge.call("load_build_xml", {"slot": "ov_cw5", "xml": _cw_xml(True, 5)})
@@ -295,7 +300,7 @@ def test_lua_1_0_overlay_critical_weakness_flat_10_cap_and_round_trip(
     live_bridge.set_patch_overlay("off")
     live_bridge.call("load_build_xml", {"slot": "ov_cw20", "xml": _cw_xml(True, 20)})
     off_20_again = live_bridge.call("get_build_summary", {"slot": "ov_cw20"})["stats"]
-    assert pytest.approx(off_20_again["CritChance"], abs=0.05) == 76.0
+    assert pytest.approx(off_20_again["CritChance"], abs=0.05) == off_20["CritChance"]
     live_bridge.set_patch_overlay("1.0")
 
 

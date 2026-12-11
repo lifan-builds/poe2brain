@@ -277,6 +277,7 @@ def execute_pob_compare(
     slot_b: str = "main",
     dewater: bool = False,
     attribute: bool = False,
+    target_checklist: bool = False,
 ) -> dict[str, Any]:
     svc = common.get_build_service()
     common.ensure_pob_slot_loaded(svc, slot=slot_a, require_existing=True)
@@ -297,6 +298,10 @@ def execute_pob_compare(
             precomputed_b=dw_b,
         )
         out["attribution"] = attr.model_dump(mode="json")
+        if target_checklist:
+            out["target_checklist"] = svc.compare_target_checklist(
+                slot_a=slot_a, slot_b=slot_b, dewater=True
+            )
         return out
 
     comp = svc.compare_slots(slot_a=slot_a, slot_b=slot_b, dewater=dewater)
@@ -304,6 +309,10 @@ def execute_pob_compare(
     if attribute:
         attr = svc._attribute_compare_slots(slot_a=slot_a, slot_b=slot_b, dewater=dewater)
         out["attribution"] = attr.model_dump(mode="json")
+    if target_checklist:
+        out["target_checklist"] = svc.compare_target_checklist(
+            slot_a=slot_a, slot_b=slot_b, dewater=dewater
+        )
     return out
 
 
@@ -340,6 +349,7 @@ def poe2_pob_compare(
     slot_b: str = "main",
     dewater: bool = False,
     attribute: bool = False,
+    target_checklist: bool = False,
     lang: BuildLanguage | None = None,
 ) -> dict[str, Any]:
     """Compare two loaded PoB2 slots across DPS/EHP, gear, skills, passives, and Gold respec."""
@@ -349,6 +359,7 @@ def poe2_pob_compare(
             slot_b=slot_b,
             dewater=dewater,
             attribute=attribute,
+            target_checklist=target_checklist,
         ),
         lang=lang,
     )
@@ -765,9 +776,9 @@ def poe2_pob_import_character(
 @common._mcp_tool
 def poe2_pob_export(
     slot: str = "main",
-    fmt: Literal["code", "xml", "ggg_json"] = "code",
+    fmt: Literal["code", "xml", "ggg_json", "ggg_build_pack"] = "code",
 ) -> dict[str, Any]:
-    """Export a PoB2 build slot as an eN... share code, raw XML, or GGG .build JSON."""
+    """Export a PoB2 slot as eN... code, XML, GGG `.build` JSON, or Act1->Endgame `.build` pack."""
 
     def _run() -> dict[str, Any]:
         if fmt in ("xml", "code"):
