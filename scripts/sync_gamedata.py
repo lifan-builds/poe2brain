@@ -99,6 +99,13 @@ from gamedata.ee2_parsers import (  # noqa: E402
 from gamedata.ee2_parsers import (  # noqa: E402
     map_base_to_poe2db_slug as map_base_to_poe2db_slug,
 )
+from gamedata.filter_1_0_parsers import (  # noqa: E402
+    apply_filter_1_0_augments,
+    apply_filter_1_0_base_items,
+    apply_filter_1_0_crafting_levers,
+    apply_filter_1_0_gems,
+    load_filter_1_0_manifest,
+)
 from gamedata.pob_parsers import (  # noqa: E402
     parse_pob_anoints as parse_pob_anoints,
 )
@@ -180,6 +187,7 @@ def build_database(
     overrides = json.loads((bundled_dir / "weights_overrides.json").read_text(encoding="utf-8"))
     mechanics_facts = json.loads((bundled_dir / "mechanics_facts.json").read_text(encoding="utf-8"))
     conquerors_preview = load_conquerors_preview(bundled_dir)
+    filter_1_0_manifest = load_filter_1_0_manifest(bundled_dir)
 
     live_names, ee2_by_name = load_ee2_live_index(ee2_data_dir)
     ee2_icons = extract_ee2_icon_maps(ee2_data_dir)
@@ -262,6 +270,9 @@ def build_database(
                 "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 conq_mech_rows,
             )
+        gem_rows, f10_gem_fts, f10_gem_stats = apply_filter_1_0_gems(gem_rows, filter_1_0_manifest)
+        if f10_gem_fts:
+            gem_fts.extend(f10_gem_fts)
         fts_rows.extend(gem_fts)
         cur.executemany(
             "INSERT INTO gems VALUES "
@@ -325,6 +336,11 @@ def build_database(
         base_rows, base_fts = build_base_item_rows(
             base_items_raw, mods_raw, live_names, blacklist_names, removed_set
         )
+        base_rows, f10_base_fts, f10_base_stats = apply_filter_1_0_base_items(
+            base_rows, filter_1_0_manifest
+        )
+        if f10_base_fts:
+            base_fts.extend(f10_base_fts)
         fts_rows.extend(base_fts)
         cur.executemany(
             "INSERT INTO base_items VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", base_rows
@@ -339,6 +355,11 @@ def build_database(
             removed_set=removed_set,
             ee2_icons=ee2_icons.get("ITEM"),
         )
+        aug_rows, f10_aug_fts, f10_aug_supplemented = apply_filter_1_0_augments(
+            aug_rows, filter_1_0_manifest
+        )
+        if f10_aug_fts:
+            aug_fts.extend(f10_aug_fts)
         fts_rows.extend(aug_fts)
         cur.executemany(
             "INSERT INTO augments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", aug_rows
@@ -382,6 +403,11 @@ def build_database(
         if conq_lever_rows:
             lever_rows.extend(conq_lever_rows)
             lever_fts.extend(conq_lever_fts)
+        lever_rows, f10_lever_fts, f10_lever_supplemented = apply_filter_1_0_crafting_levers(
+            lever_rows, filter_1_0_manifest
+        )
+        if f10_lever_fts:
+            lever_fts.extend(f10_lever_fts)
         fts_rows.extend(lever_fts)
         cur.executemany(
             "INSERT INTO crafting_levers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -554,6 +580,14 @@ def build_database(
             "conquerors_preview_levers_supplemented_count": str(len(conq_lever_rows)),
             "conquerors_preview_granted_enriched_count": str(conq_granted_enriched),
             "conquerors_preview_granted_supplemented_count": str(conq_granted_supplemented),
+            "filter_1_0_shields_reclassified_count": str(f10_base_stats["shields_reclassified"]),
+            "filter_1_0_bases_promoted_live_count": str(f10_base_stats["bases_promoted_live"]),
+            "filter_1_0_bases_marked_removed_count": str(f10_base_stats["bases_marked_removed"]),
+            "filter_1_0_bases_supplemented_count": str(f10_base_stats["bases_supplemented"]),
+            "filter_1_0_augments_supplemented_count": str(f10_aug_supplemented),
+            "filter_1_0_levers_supplemented_count": str(f10_lever_supplemented),
+            "filter_1_0_gems_metadata_linked_count": str(f10_gem_stats["gems_metadata_linked"]),
+            "filter_1_0_gems_supplemented_count": str(f10_gem_stats["gems_supplemented"]),
             "spectres_count": str(len(spectre_rows)),
             "quest_rewards_count": str(len(quest_rows)),
             "zh_build_names_count": str(zh_build_names_cnt),

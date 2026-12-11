@@ -202,6 +202,29 @@ def _load_filter_metadata_json() -> dict:
     )
 
 
+def _load_filter_1_0_manifest_json() -> dict:
+    path = BUNDLED_DATA_DIR / "filter_1_0_manifest.json"
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+_FILTER_1_0_MANIFEST: dict = _load_filter_1_0_manifest_json()
+
+SHIELD_1_0_CLASS_MAP: dict[str, str] = {
+    name.strip().lower(): filter_cls
+    for filter_cls, names in (_FILTER_1_0_MANIFEST.get("shield_class_split") or {}).items()
+    for name in names
+    if str(name).strip()
+}
+
+REMOVED_1_0_ITEMS: frozenset[str] = frozenset(
+    str(name).strip()
+    for name in (_FILTER_1_0_MANIFEST.get("removed_items") or [])
+    if str(name).strip()
+)
+
 _SHIELD_SPLIT_CLASSES: tuple[str, ...] = ("Tower Shields", "Crest Shields", "Targes")
 
 _LIVE_1_0_ITEM_CLASSES: frozenset[str] = frozenset(
@@ -227,11 +250,15 @@ REMOVED_1_0_VISION_RUNES: frozenset[str] = frozenset(
 )
 
 RENAMED_1_0_BASETYPES: dict[str, str] = {
+    "ancient greatblade": "Chieftain Sword",
+    "legacy of a worthy foe": "Legacy of Eyes of the Runefather",
+    "rune of acrobatics": "Rune of Liberation",
     "sword spear": "Bladed Spear",
 }
 
 RENAMED_1_0_SUPPORT_GEMS: dict[str, str] = {
     "accelerated growth ii": "Malignant Growth",
+    "ambrosia": "Ambrosia I",
     "ambush": "Find Weakness",
     "ambush support": "Find Weakness",
     "ammo conservation iii": "Measured Ammo Conservation",
@@ -241,34 +268,70 @@ RENAMED_1_0_SUPPORT_GEMS: dict[str, str] = {
     "bidding iii": "Master's Will",
     "blind i": "Surprise Attack",
     "blind ii": "Blinding Potency",
+    "bounty i": "Bounty",
     "brutality iii": "Pure Brutality",
     "cold penetration": "Elemental Penetration",
     "crescendo iii": "Ancestral Crescendo",
+    "durability": "Durability I",
     "elemental armament iii": "Elemental Conflux",
     "empowered sparks i": "Charged Sparks",
     "empowered sparks ii": "Polar Sparks",
     "eternal flame iii": "Inferno",
+    "fan the flames": "Fan The Flames I",
     "fire penetration": "Elemental Penetration",
     "fire penetration i": "Elemental Penetration",
+    "flamepierce": "Innocence's Ambition",
+    "freezefork": "Sin's Lament",
     "fresh clip i": "Fresh Clip",
     "fresh clip ii": "Rapid Clip",
+    "galvanic shards": "Shockburst Shards",
     "inhibitor": "Charge Inhibitor",
+    "jagged ground i": "Jagged Ground",
     "jagged ground ii": "Tectonic Ground",
     "lighting penetration": "Elemental Penetration",
     "lightning penetration": "Elemental Penetration",
+    "living lightning": "Living Lightning I",
+    "mark for death": "Mark for Death I",
+    "mark of siphoning": "Mark of Siphoning I",
     "mirage archer": "Projected Mirage",
+    "nova projectiles i": "Nova Projectiles",
+    "nova projectiles ii": "Burst Nova",
     "overcharge": "Overamplification",
     "pin i": "Pin",
+    "practical magic i": "Practical Magic",
+    "profanity i": "Profanity",
     "profanity ii": "Pervasive Profanity",
+    "projectile acceleration i": "Projectile Acceleration",
     "projectile acceleration ii": "Phasing",
+    "projectile deceleration i": "Heavy Projectiles I",
+    "projectile deceleration ii": "Heavy Projectiles II",
     "rapid attacks iii": "Frantic Rapid Attacks",
+    "rapid casting iii": "Shifting Rapid Casting",
     "refraction iii": "Subjugation",
+    "remnant potency i": "Remnant Potency",
     "remnant potency ii": "Remnant Resonance",
+    "shock conduction": "Shock Conduction I",
+    "shockburst rounds": "Galvanic Rounds",
     "stun iii": "Relentless Stun",
     "swift affliction iii": "Acute Affliction",
     "thrill of the kill": "Thrill of the Kill I",
+    "upheaval i": "Upheaval",
     "upheaval ii": "Seismic Upheaval",
 }
+
+for _r_entry in _FILTER_1_0_MANIFEST.get("renamed_items") or []:
+    _r_old = str(_r_entry.get("old") or "").strip().lower()
+    _r_new = str(_r_entry.get("new") or "").strip()
+    if not _r_old or not _r_new:
+        continue
+    if _r_entry.get("kind") == "base_or_augment":
+        RENAMED_1_0_BASETYPES.setdefault(_r_old, _r_new)
+    else:
+        RENAMED_1_0_SUPPORT_GEMS.setdefault(_r_old, _r_new)
+
+_RENAMED_1_0_SKILL_GEM_TARGETS: frozenset[str] = frozenset(
+    {"Projected Mirage", "Shockburst Shards", "Galvanic Rounds"}
+)
 
 REMOVED_1_0_SUPPORT_GEMS: dict[str, str] = {
     "admixture": "can no longer be obtained in PoE2 1.0.0",
@@ -320,6 +383,9 @@ REMOVED_1_0_SUPPORT_GEMS: dict[str, str] = {
 
 def _classify_legacy_shield_classes(name: str, tags_json: str | None) -> tuple[str, ...]:
     """Map legacy SQLite `item_class == 'Shield'` bases to official PoE2 1.0.0 shield classes."""
+    exact_cls = SHIELD_1_0_CLASS_MAP.get(name.strip().lower())
+    if exact_cls:
+        return (exact_cls,)
     tags_low = (tags_json or "").lower()
     if "str_int_shield" in tags_low or "str_int_armour" in tags_low:
         return ("Crest Shields",)
@@ -424,10 +490,57 @@ def get_filter_gamedata_index(db_path: Path | None = None) -> FilterGamedataInde
                 live_bases.add(name)
 
         for new_gem in set(RENAMED_1_0_SUPPORT_GEMS.values()):
-            gem_cls = "Skill Gems" if new_gem == "Projected Mirage" else "Support Gems"
+            gem_cls = (
+                "Skill Gems" if new_gem in _RENAMED_1_0_SKILL_GEM_TARGETS else "Support Gems"
+            )
             basetype_classes.setdefault(new_gem, set()).add(gem_cls)
             basetype_drop.setdefault(new_gem, 1)
             live_bases.add(new_gem)
+
+        # Apply official GGG 1.0.0 Item Filter manifest (news/1420):
+        # 47 shield splits, 399 new items, 54 renames, and 92 removed items.
+        manifest_1_0 = _FILTER_1_0_MANIFEST
+        for shield_cls, shield_names in (manifest_1_0.get("shield_class_split") or {}).items():
+            if shield_cls not in valid_classes:
+                continue
+            for nm in shield_names:
+                clean = str(nm).strip()
+                if not clean:
+                    continue
+                basetype_classes[clean] = {shield_cls}
+                basetype_drop.setdefault(clean, 1)
+                live_bases.add(clean)
+
+        for filter_cls, item_names in (manifest_1_0.get("new_items_by_class") or {}).items():
+            if filter_cls not in valid_classes:
+                valid_classes.add(filter_cls)
+            for nm in item_names:
+                clean = str(nm).strip()
+                if not clean:
+                    continue
+                basetype_classes.setdefault(clean, set()).add(filter_cls)
+                basetype_drop.setdefault(clean, 1)
+                live_bases.add(clean)
+
+        for r_entry in manifest_1_0.get("renamed_items") or []:
+            old_nm = str(r_entry.get("old") or "").strip()
+            new_nm = str(r_entry.get("new") or "").strip()
+            if not old_nm or not new_nm:
+                continue
+            if r_entry.get("kind") == "base_or_augment":
+                fcls = str(r_entry.get("filter_class") or "").strip()
+                if fcls:
+                    basetype_classes.setdefault(new_nm, set()).add(fcls)
+                basetype_drop.setdefault(new_nm, basetype_drop.get(old_nm, 1))
+                live_bases.add(new_nm)
+                dormant_bases.add(old_nm)
+                basetype_classes.pop(old_nm, None)
+                live_bases.discard(old_nm)
+
+        for rem_nm in REMOVED_1_0_ITEMS:
+            dormant_bases.add(rem_nm)
+            basetype_classes.pop(rem_nm, None)
+            live_bases.discard(rem_nm)
 
         for name, is_live in con.execute("SELECT name, is_live_poe2 FROM augments"):
             if not name or name in dormant_bases:
