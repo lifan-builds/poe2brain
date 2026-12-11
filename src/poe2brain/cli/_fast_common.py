@@ -546,6 +546,43 @@ def _fast_attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any] | No
     return {**payload, "_runtime_notices": notices}
 
 
+def _build_block_summary(
+    *,
+    blocked_groups: list[str],
+    eval_dicts: list[dict[str, Any]],
+    unblocked_eval_dicts: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    primary = eval_dicts[0] if eval_dicts else {}
+    blocked_p = float(primary.get("hit_probability") or 0.0)
+    if not blocked_groups or not unblocked_eval_dicts:
+        return {
+            "blocked_groups": list(blocked_groups),
+            "blocked_weight": 0,
+            "unblocked_hit_probability": round(blocked_p, 6),
+            "blocked_hit_probability": round(blocked_p, 6),
+            "probability_gain_pct": 0.0,
+        }
+    primary_lid = primary.get("lever_id")
+    base_ev = next(
+        (e for e in unblocked_eval_dicts if e.get("lever_id") == primary_lid),
+        unblocked_eval_dicts[0],
+    )
+    unblocked_p = float(base_ev.get("hit_probability") or 0.0)
+    unblocked_w = int(base_ev.get("eligible_pool_weight") or 0)
+    blocked_w = int(primary.get("eligible_pool_weight") or 0)
+    removed_w = max(0, unblocked_w - blocked_w) if eval_dicts else 0
+    gain_pct = (
+        round(((blocked_p - unblocked_p) / unblocked_p) * 100.0, 2) if unblocked_p > 0.0 else 0.0
+    )
+    return {
+        "blocked_groups": list(blocked_groups),
+        "blocked_weight": removed_w,
+        "unblocked_hit_probability": round(unblocked_p, 6),
+        "blocked_hit_probability": round(blocked_p, 6),
+        "probability_gain_pct": gain_pct,
+    }
+
+
 def _emit_fast_json_raw(
     payload: Any,
     *,

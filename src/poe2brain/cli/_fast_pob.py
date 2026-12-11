@@ -18,6 +18,7 @@ from poe2brain.cli._fast_common import (
     _fast_slots_dir,
     _truthy_env,
 )
+from poe2brain.pob.slots import ARMOUR_SLOTS, EQUIPMENT_SLOTS, WEAPON_SLOTS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -773,53 +774,17 @@ def _fast_try_decode_share_code(raw: str) -> tuple[str | None, str | None]:
     return xml_text, None
 
 
-_FAST_CANONICAL_EQUIP_SLOTS: frozenset[str] = frozenset(
-    {
-        "Weapon 1",
-        "Weapon 2",
-        "Weapon 1 Swap",
-        "Weapon 2 Swap",
-        "Helmet",
-        "Body Armour",
-        "Gloves",
-        "Boots",
-        "Amulet",
-        "Ring 1",
-        "Ring 2",
-        "Ring 3",
-        "Belt",
-        "Charm 1",
-        "Charm 2",
-        "Charm 3",
-        "Flask 1",
-        "Flask 2",
-        "Arm 1",
-        "Arm 2",
-        "Leg 1",
-        "Leg 2",
-    }
+_FAST_CANONICAL_EQUIP_SLOTS = frozenset(
+    (*EQUIPMENT_SLOTS, "Ring 3", "Arm 1", "Arm 2", "Leg 1", "Leg 2")
 )
 
 _FAST_CANONICAL_EQUIP_SLOTS_LOWER: frozenset[str] = frozenset(
     s.lower() for s in _FAST_CANONICAL_EQUIP_SLOTS
 )
 
-_FAST_JEWEL_SOCKET_PARENTS: frozenset[str] = frozenset(
-    {
-        "Weapon 1",
-        "Weapon 2",
-        "Weapon 1 Swap",
-        "Weapon 2 Swap",
-        "Helmet",
-        "Gloves",
-        "Body Armour",
-        "Boots",
-        "Belt",
-        "Ring 1",
-        "Ring 2",
-        "Ring 3",
-    }
-)
+_FAST_JEWEL_SOCKET_PARENTS = frozenset(
+    slot for pair in WEAPON_SLOTS.values() for slot in pair
+).union(ARMOUR_SLOTS, ("Belt", "Ring 1", "Ring 2", "Ring 3"))
 
 _FAST_JEWEL_SOCKET_PARENTS_LOWER: frozenset[str] = frozenset(
     s.lower() for s in _FAST_JEWEL_SOCKET_PARENTS

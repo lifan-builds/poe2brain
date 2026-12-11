@@ -504,3 +504,42 @@ def test_daemon_socket_30_step_undo_redo_across_connections() -> None:
                 levels.append(svc2._undo_with_history("d_slot")["stats"].level)
             assert levels == [95, 96, 100, 99, 98, 97]
             assert svc2._redo_with_history("d_slot")["stats"].level == 98
+
+
+def test_spirit_text_distinguishes_uncalculated_and_zero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from poe2brain.cli import pob_cmds
+
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+    pools = [
+        {
+            "weapon_set": 1,
+            "spirit_calculated": True,
+            "spirit_reserved": 100,
+            "spirit_total": 100,
+            "spirit_unreserved": 0,
+        },
+        {
+            "weapon_set": 3,
+            "spirit_calculated": False,
+            "spirit_reserved": None,
+            "spirit_total": None,
+            "spirit_unreserved": None,
+        },
+    ]
+    report = {
+        "slot_name": "main",
+        "active_weapon_set": 3,
+        "capacity": None,
+        "reserved_after": None,
+        "unreserved_after": None,
+        "weapon_set_pools": pools,
+    }
+    monkeypatch.setattr(pob_cmds, "execute_pob_spirit", lambda **kwargs: report)
+    result = CliRunner().invoke(app, ["pob", "spirit", "--weapon-set", "3", "--lang", "en"])
+    assert result.exit_code == 0, result.output
+    assert "budget=N/A, reserved=N/A, free=N/A" in " ".join(result.stdout.split())
+    assert "WS1: 100/100 (+0 free)" in result.stdout
+    assert "WS3: N/A" in result.stdout
+    assert "None" not in result.stdout

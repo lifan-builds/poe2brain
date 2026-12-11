@@ -70,7 +70,11 @@ def isolated_cli_env(
         mcp_mod.close_services()
 
 
-def test_skill_readme_mcp_and_cli_1_to_1_parity() -> None:
+def test_skill_readme_mcp_and_cli_catalogs() -> None:
+    from typer import Context
+    from typer.core import TyperGroup
+    from typer.main import get_command
+
     from poe2brain.setup_tools import CORE_MCP_TOOL_NAMES
 
     skill_dir = REPO_ROOT / ".agents" / "skills" / "poe2brain"
@@ -92,6 +96,14 @@ def test_skill_readme_mcp_and_cli_1_to_1_parity() -> None:
     assert "CN_REALM.md" not in skill_text
     assert (REPO_ROOT / "docs" / "zh" / "CN_REALM.md").is_file()
 
+    assert f"{full_count} MCP tools" in skill_text
+    cli_count = sum(
+        len(cmd.list_commands(Context(cmd))) if isinstance(cmd, TyperGroup) else 1
+        for cmd in get_command(app).commands.values()
+    )
+    assert f"{cli_count} CLI commands" in skill_text
+    assert f"{cli_count} CLI commands" in readme_text
+    assert f"{cli_count} 个 CLI 命令" in readme_zh_text
     assert f"{full_count} MCP tools" in readme_text
     assert f"{core_count} core tools" in readme_text
     assert f"{full_count} 个" in readme_zh_text
@@ -2019,3 +2031,124 @@ def test_cli_translate_entity_and_srt(tmp_path: Path) -> None:
     written = out_srt.read_text(encoding="utf-8")
     assert "00:00:01,000 --> 00:00:03,000" in written
     assert "流亡黯道" in written or "神聖石" in written
+
+
+def test_fast_eval_item_canonical_slots(isolated_cli_env: dict[str, str]) -> None:
+    svc = mcp_mod.get_build_service()
+    svc.create_character("Ranger", level=80, slot="gear")
+    mcp_mod.save_pob_slot_snapshot(svc, "gear")
+    for equip_slot, base in (("Charm 6", "Stone Charm"), ("Weapon 1 Set 3", "Shortbow")):
+        item = f"Rarity: NORMAL\n{base}"
+        args = [
+            "pob",
+            "eval-item",
+            "--slot",
+            "gear",
+            "--equip-slot",
+            equip_slot,
+            "--item-text",
+            item,
+            "--json",
+        ]
+        proc = subprocess.run(
+            [sys.executable, "-S", "-m", "poe2brain.cli", *args],
+            env={**isolated_cli_env, "PYTHONPATH": str(REPO_ROOT / "src")},
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        fast = json.loads(proc.stdout)
+        assert fast["equipment_slot"] == equip_slot
+        mcp = mcp_mod.poe2_pob_eval_item(equip_slot=equip_slot, item_text=item, slot="gear")
+        assert fast["item_fit"] == mcp["item_fit"]
+
+
+def test_fast_craft_odds_blocking_matches_cli_and_mcp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("POE2BRAIN_LANG", "en")
+    args = [
+        "craft",
+        "odds",
+        "--base",
+        "Prismatic Ring",
+        "--target",
+        "T1 maximum Life",
+        "--block",
+        "Fire Resistance",
+        "--offline-prices",
+        "--json",
+    ]
+    proc = subprocess.run(
+        [sys.executable, "-S", "-m", "poe2brain.cli", *args],
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    fast = json.loads(proc.stdout)
+    regular = CliRunner().invoke(app, args)
+    assert regular.exit_code == 0, regular.stdout
+    mcp = mcp_mod.poe2_craft_odds(
+        base="Prismatic Ring",
+        target="T1 maximum Life",
+        block="Fire Resistance",
+        offline_prices=True,
+    )
+    assert fast["blocked_weight"] > 0
+    assert fast["probability_gain_pct"] > 0
+    fields = (
+        "blocked_groups",
+        "blocked_weight",
+        "unblocked_hit_probability",
+        "blocked_hit_probability",
+        "probability_gain_pct",
+        "evaluations",
+    )
+    for output in (json.loads(regular.stdout), mcp):
+        for key in fields:
+            assert fast[key] == output[key]
+
+
+def test_pob_tree_region_and_path_cli_mcp(isolated_cli_env: dict[str, str]) -> None:
+    svc = mcp_mod.get_build_service()
+    svc.create_character("Ranger", level=80, slot="region")
+    mcp_mod.save_pob_slot_snapshot(svc, "region")
+    nearby = mcp_mod.poe2_pob_tree(slot="region", class_region="Ranger", reachable_within=1)
+    assert nearby["matches"]
+    assert (
+        mcp_mod.poe2_pob_tree(slot="region", class_region="Warrior", reachable_within=1)["matches"]
+        == []
+    )
+    target = nearby["matches"][-1]
+    route = mcp_mod.poe2_pob_tree(
+        slot="region", class_region="Ranger", reachable_within=1, path_to=target["name"], top_n=1
+    )
+    assert route["path_node_ids"] == [target["node_id"]]
+    assert route["point_cost"] == 1
+    by_id = mcp_mod.poe2_pob_tree(slot="region", path_to=target["node_id"])
+    assert by_id["path_node_ids"] == route["path_node_ids"]
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "poe2brain.cli",
+            "pob",
+            "tree",
+            "--slot",
+            "region",
+            "--class-region",
+            "Ranger",
+            "--reachable-within",
+            "1",
+            "--path-to",
+            str(target["node_id"]),
+            "--json",
+        ],
+        env=isolated_cli_env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(proc.stdout) == route

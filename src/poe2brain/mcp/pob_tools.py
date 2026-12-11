@@ -900,7 +900,7 @@ def poe2_pob_spirit(
     apply: bool = False,
     lang: BuildLanguage | None = None,
 ) -> dict[str, Any]:
-    """Audit Weapon Set 1/2 Spirit pools and solve exact 0/1 knapsack Spirit reservations."""
+    """Audit Weapon Set 1/2/3 Spirit pools and solve exact 0/1 knapsack Spirit reservations."""
     return common._safe_tool_call(
         lambda: execute_pob_spirit(
             slot=slot,
@@ -918,18 +918,29 @@ def poe2_pob_spirit(
 
 def execute_pob_tree(
     *,
-    mode: Literal["rank-wheels", "prune", "weapon-set", "steiner"] = "rank-wheels",
+    mode: Literal["rank-wheels", "prune", "weapon-set", "steiner", "search"] = "rank-wheels",
     slot: str = "main",
     stat: str = "FullDPS",
     max_path_dist: int = 10,
     top_n: int = 8,
     max_evals: int = 25,
     targets: list[str] | str | None = None,
+    class_region: str | None = None,
+    reachable_within: int | None = None,
+    path_to: str | int | None = None,
 ) -> dict[str, Any]:
     from poe2brain.pob.tree_ops import run_tree_tool
 
     svc = common.get_build_service()
     common.ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
+    if mode == "search" or any(x is not None for x in (class_region, reachable_within, path_to)):
+        return svc._search_tree_nodes(
+            slot=slot,
+            class_region=class_region,
+            reachable_within=reachable_within,
+            path_to=path_to,
+            top_n=top_n,
+        )
     return run_tree_tool(
         svc,
         mode=mode,
@@ -944,7 +955,7 @@ def execute_pob_tree(
 
 @common._mcp_tool
 def poe2_pob_tree(
-    mode: Literal["rank-wheels", "prune", "weapon-set", "steiner"] = "rank-wheels",
+    mode: Literal["rank-wheels", "prune", "weapon-set", "steiner", "search"] = "rank-wheels",
     slot: str = "main",
     stat: str = "FullDPS",
     max_path_dist: int = 10,
@@ -952,8 +963,15 @@ def poe2_pob_tree(
     max_evals: int = 25,
     targets: list[str] | str | None = None,
     lang: BuildLanguage | None = None,
+    class_region: str | None = None,
+    reachable_within: int | None = None,
+    path_to: str | int | None = None,
 ) -> dict[str, Any]:
-    """Rank passive wheels, prune leaves, solve Steiner target paths, or analyze WS1/WS2 splits."""
+    """Rank wheels, prune leaves, solve Steiner paths, or analyze weapon sets.
+
+    Search by class_region (Voronoi) or reachable_within steps from active passives.
+    Use path_to with a node ID or exact name for allocation order and point cost.
+    """
     return common._safe_tool_call(
         lambda: execute_pob_tree(
             mode=mode,
@@ -963,6 +981,9 @@ def poe2_pob_tree(
             top_n=top_n,
             max_evals=max_evals,
             targets=targets,
+            class_region=class_region,
+            reachable_within=reachable_within,
+            path_to=path_to,
         ),
         lang=lang,
     )

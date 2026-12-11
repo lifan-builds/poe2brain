@@ -119,6 +119,7 @@ from poe2brain.pob.tree_ops import (
     PassiveWheelReport,
     SteinerTreeReport,
     WeaponSetTreeReport,
+    path_to_node,
 )
 from poe2brain.pob.tree_ops import (
     analyze_weapon_set_tree as _analyze_weapon_set_tree,
@@ -128,6 +129,9 @@ from poe2brain.pob.tree_ops import (
 )
 from poe2brain.pob.tree_ops import (
     rank_passive_wheels as _rank_passive_wheels,
+)
+from poe2brain.pob.tree_ops import (
+    search_passive_tree as _search_passive_region,
 )
 from poe2brain.pob.tree_ops import (
     solve_steiner_tree as _solve_steiner_tree,
@@ -1008,6 +1012,50 @@ class BuildService:
             budget_points=budget_points,
         )
 
+    def _search_tree_nodes(
+        self,
+        *,
+        slot: str = "main",
+        class_region: str | None = None,
+        reachable_within: int | None = None,
+        path_to: str | int | None = None,
+        top_n: int = 8,
+    ) -> dict[str, Any]:
+        """Search the active tree and resolve a path before limiting displayed matches."""
+        target = str(path_to).strip() if path_to is not None else ""
+        target_id = int(target) if target.isdecimal() else None
+        nodes = _search_passive_region(
+            self,
+            query=target if target_id is None else "",
+            slot=slot,
+            class_region=class_region,
+            reachable_within=reachable_within,
+        )
+        result: dict[str, Any] = {
+            "mode": "search",
+            "slot": slot,
+            "class_region": class_region,
+            "reachable_within": reachable_within,
+        }
+        if path_to is not None:
+            if target_id is not None:
+                nodes = [n for n in nodes if n.node_id == target_id]
+            else:
+                nodes = [n for n in nodes if n.name.casefold() == target.casefold()]
+            if not nodes:
+                raise ValueError(f"No passive matching {path_to!r} in this region and range.")
+            if len(nodes) > 1:
+                ids = ", ".join(str(n.node_id) for n in nodes)
+                raise ValueError(f"Multiple passives named {target!r}. Use a node ID from {ids}.")
+            result.update(path_to_node(self, nodes[0].node_id, slot=slot))
+
+        result["total_matches"] = len(nodes)
+        result["matches"] = [
+            {"node_id": n.node_id, "name": n.name, "node_type": n.node_type, "stats": list(n.stats)}
+            for n in nodes[:top_n]
+        ]
+        return result
+
     def diff_passive_nodes(
         self,
         *,
@@ -1347,7 +1395,7 @@ class BuildService:
         objective: SpiritObjective = "balanced",
         apply: bool = False,
     ) -> SpiritOptimizationReport:
-        """Audit Weapon Set 1/2 Spirit pools and solve exact 0/1 knapsack reservations."""
+        """Audit Weapon Set 1/2/3 Spirit pools and solve exact 0/1 knapsack reservations."""
         return _optimize_spirit_reservations(
             self,
             slot=slot,
@@ -1404,7 +1452,7 @@ class BuildService:
         *,
         tree_path: Path | str | None = None,
     ) -> WeaponSetTreeReport:
-        """Audit Weapon Set 1/2 passive split, skill bindings, and 24-point capacity."""
+        """Audit Weapon Set 1/2/3 passive split, skill bindings, and point capacity."""
         return _analyze_weapon_set_tree(
             self,
             slot=slot,

@@ -11,30 +11,27 @@ SQLite with zero Pydantic/config imports (<35 ms wall clock).
 from __future__ import annotations
 
 import os
-import sys
 from typing import Any, NamedTuple
 
-# Top-level imports are intentionally limited to `os`, `sys`, and `typing.Any`
-# (already loaded by Python startup).
-
-_LARGE_PAYLOAD_THRESHOLD_BYTES = 16_384
-_DEFAULT_LEAGUE_FALLBACK = "Conquerors of Wraeclast"
-_CN_PYPI_INDEX_URL = "https://mirrors.aliyun.com/pypi/simple/"
-
-_LANGUAGE_ALIASES: dict[str, str] = {
-    "en": "en",
-    "en-us": "en",
-    "us": "en",
-    "zh": "zh-CN",
-    "cn": "zh-CN",
-    "zh-cn": "zh-CN",
-    "zh_cn": "zh-CN",
-    "zh-hans": "zh-CN",
-    "tw": "zh-TW",
-    "zh-tw": "zh-TW",
-    "zh_tw": "zh-TW",
-    "zh-hant": "zh-TW",
-}
+from poe2brain.cli._fast_common import (
+    _build_block_summary,
+    _emit_fast_json_raw,
+    _extract_fast_controls_raw,
+    _fast_cache_dir,
+    _fast_default_league,
+    _fast_game_realm,
+    _fast_gamedata_db_path,
+    _fast_preferred_lang,
+)
+from poe2brain.cli._fast_common import (
+    _fast_attach_runtime_notices as _fast_attach_runtime_notices,
+)
+from poe2brain.cli._fast_common import (
+    _fast_local_pob2_tree_version as _fast_local_pob2_tree_version,
+)
+from poe2brain.cli._fast_common import (
+    _fast_patch as _fast_patch,
+)
 
 _REMOVED_LEVER_HINT = (
     "Use active PoE2 crafting levers: Greater/Perfect Basic Orbs, "
@@ -42,386 +39,6 @@ _REMOVED_LEVER_HINT = (
     "Perfect Essence or Verisium Alloy (Rare->Rare), Omen of Whittling, "
     "Fracturing Orb, or Ancient Bone Desecration + Omen of Light."
 )
-
-
-def _fast_repo_root() -> str:
-    # __file__ is <repo>/src/poe2brain/cli/_fast_craft.py -> parents[3] is <repo>
-    return os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-    )
-
-
-def _fast_bundled_data_dir() -> str:
-    pkg_dir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-    dev_dir = os.path.join(_fast_repo_root(), "data")
-    if os.path.isdir(dev_dir):
-        return dev_dir
-    return os.path.join(pkg_dir, "_data")
-
-
-def _fast_patch() -> str:
-    override = os.environ.get("POE2BRAIN_PATCH", "").strip()
-    if override:
-        return override
-    db_path = _fast_gamedata_db_path()
-    if os.path.isfile(db_path):
-        import sqlite3
-
-        try:
-            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-            try:
-                row = con.execute("SELECT value FROM meta WHERE key = 'patch'").fetchone()
-                if row and row[0]:
-                    return str(row[0]).strip()
-            finally:
-                con.close()
-        except (sqlite3.Error, OSError):
-            pass
-    return "unknown"
-
-
-def _fast_default_league() -> str:
-    return os.environ.get("POE2BRAIN_LEAGUE", _DEFAULT_LEAGUE_FALLBACK)
-
-
-def _fast_cache_dir() -> str:
-    override = os.environ.get("POE2BRAIN_CACHE_DIR")
-    if override:
-        return os.path.realpath(os.path.expanduser(override))
-    return os.path.realpath(os.path.join(os.path.expanduser("~"), ".cache", "poe2brain"))
-
-
-def _fast_game_realm() -> str | None:
-    path = os.path.join(_fast_cache_dir(), "realm")
-    try:
-        with open(path, encoding="utf-8") as fh:
-            val = fh.read().strip()
-        return val if val in ("international", "cn") else None
-    except OSError:
-        return None
-
-
-def _fast_preferred_lang() -> str:
-    env_lang = os.environ.get("POE2BRAIN_LANG", "").strip().lower()
-    if env_lang in _LANGUAGE_ALIASES:
-        return _LANGUAGE_ALIASES[env_lang]
-    path = os.path.join(_fast_cache_dir(), "lang")
-    try:
-        with open(path, encoding="utf-8") as fh:
-            raw = fh.read().strip().lower()
-        if raw in _LANGUAGE_ALIASES:
-            return _LANGUAGE_ALIASES[raw]
-    except OSError:
-        pass
-    if _fast_game_realm() == "cn":
-        return "zh-CN"
-    return "en"
-
-
-def _fast_gamedata_db_path() -> str:
-    data_dir = _fast_bundled_data_dir()
-    unversioned = os.path.join(data_dir, "poe2.sqlite")
-    if os.path.isfile(unversioned):
-        return unversioned
-    env_patch = os.environ.get("POE2BRAIN_PATCH", "").strip()
-    if env_patch:
-        exact = os.path.join(data_dir, f"poe2_{env_patch}.sqlite")
-        if os.path.isfile(exact):
-            return exact
-    try:
-        names = [
-            n
-            for n in os.listdir(data_dir)
-            if n.startswith("poe2_")
-            and n.endswith(".sqlite")
-            and os.path.isfile(os.path.join(data_dir, n))
-        ]
-    except OSError:
-        return unversioned
-    if not names:
-        return unversioned
-
-    def _ver_key(name: str) -> tuple[int, tuple[int, ...], str]:
-        mid = name[5:-7]
-        parts = mid.split(".")
-        if parts and all(p.isdigit() for p in parts):
-            return (1, tuple(int(p) for p in parts), name)
-        return (0, (), name)
-
-    names.sort(key=_ver_key, reverse=True)
-    return os.path.join(data_dir, names[0])
-
-
-def _parse_version_tuple(raw: str | None) -> tuple[int, ...]:
-    if not raw:
-        return (0, 0, 0)
-    nums: list[int] = []
-    cur = ""
-    for ch in raw:
-        if ch.isdigit():
-            cur += ch
-        elif cur:
-            nums.append(int(cur))
-            cur = ""
-    if cur:
-        nums.append(int(cur))
-    while len(nums) < 3:
-        nums.append(0)
-    return tuple(nums)
-
-
-def _fast_clean_patch(raw: Any) -> str | None:
-    s = str(raw or "").strip()
-    if s[:1] in {"v", "V"} and len(s) > 1 and s[1].isdigit():
-        s = s[1:]
-    if not s or "." not in s:
-        return None
-    parts = s.split(".")
-    return s if all(p.isdigit() for p in parts) else None
-
-
-def _fast_local_pob2_tree_version() -> str | None:
-    pob2_dir = os.environ.get("POE2BRAIN_POB2_DIR", "").strip()
-    root = os.path.expanduser(pob2_dir) if pob2_dir else os.path.join(_fast_cache_dir(), "pob2")
-    tree_root = os.path.join(root, "PathOfBuilding-PoE2", "src", "TreeData")
-    if not os.path.isdir(tree_root):
-        return None
-    try:
-        entries = os.listdir(tree_root)
-    except OSError:
-        return None
-    best_key: tuple[int, ...] | None = None
-    best_name: str | None = None
-    for name in entries:
-        parts = name.split("_")
-        if len(parts) < 2 or not all(p.isdigit() for p in parts):
-            continue
-        sub = os.path.join(tree_root, name)
-        if not (
-            os.path.isfile(os.path.join(sub, "tree.json"))
-            or os.path.isfile(os.path.join(sub, "tree.lua"))
-        ):
-            continue
-        key = tuple(int(p) for p in parts)
-        if best_key is None or key > best_key:
-            best_key = key
-            best_name = name
-    return best_name
-
-
-def _fast_upgrade_command(realm: str | None) -> str:
-    root = _fast_repo_root()
-    if os.path.exists(os.path.join(root, ".git")):
-        kind = "git"
-    elif os.path.isfile(os.path.join(root, "pyproject.toml")):
-        kind = "archive"
-    else:
-        kind = "package"
-    if kind == "package":
-        if realm == "cn":
-            return f"uvx --index-url {_CN_PYPI_INDEX_URL} --refresh poe2brain@latest status"
-        return "uvx --refresh poe2brain@latest status"
-    root_str = root.replace("\\", "/")
-    cn_flag = " --cn" if realm == "cn" else ""
-    return f'uv --directory "{root_str}" run poe2 update{cn_flag}'
-
-
-def _fast_attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any] | None:
-    """Attach runtime notices in pure stdlib, or return None to fall back to Typer."""
-    from poe2brain import __version__
-
-    local_patch = _fast_patch()
-    override = _fast_clean_patch(os.environ.get("POE2BRAIN_LIVE_PATCH"))
-    cached_live: str | None = None
-
-    cache_path = os.path.join(_fast_cache_dir(), "update_check.json")
-    if os.path.isfile(cache_path):
-        import json
-
-        try:
-            with open(cache_path, encoding="utf-8") as fh:
-                cached = json.load(fh)
-        except (OSError, ValueError):
-            cached = {}
-        if isinstance(cached, dict):
-            cached_live = _fast_clean_patch(cached.get("live_poe2_patch")) or _fast_clean_patch(
-                cached.get("latest_poe2_patch")
-            )
-            auto_to = str(cached.get("auto_updated_to") or "").strip()
-            if auto_to and _parse_version_tuple(auto_to) > _parse_version_tuple(__version__):
-                return None
-
-    live = override or cached_live
-    if live and _parse_version_tuple(live) > _parse_version_tuple(local_patch):
-        return None
-
-    notices: list[dict[str, Any]] = []
-    realm = _fast_game_realm()
-    if realm is None:
-        notices.append(
-            {
-                "code": "game_realm_unset",
-                "message": (
-                    "Game realm is unset. Ask whether the player plays 国服 (cn) or "
-                    "国际服 (international), then call poe2_init "
-                    "(or `poe2 init <cn|international>`)."
-                ),
-                "action": "poe2_init",
-            }
-        )
-    effective_patch = live or local_patch
-    loaded_tree = _fast_local_pob2_tree_version()
-    if (
-        loaded_tree
-        and effective_patch
-        and _parse_version_tuple(effective_patch)[:2]
-        > _parse_version_tuple(loaded_tree.replace("_", "."))[:2]
-    ):
-        upgrade_cmd = _fast_upgrade_command(realm)
-        notices.append(
-            {
-                "code": "pob2_tree_lag",
-                "message": (
-                    f"Local PoB2 engine tree ({loaded_tree}) lags behind PoE2 {effective_patch}; "
-                    "poe2brain's built-in Lua 1.0 overlay is active — run "
-                    f"`{upgrade_cmd}` (or `poe2 bootstrap pob2 --force`) to sync "
-                    "native TreeData/1_0."
-                ),
-                "loaded_tree_version": loaded_tree,
-                "live_patch": effective_patch,
-                "upgrade_command": upgrade_cmd,
-            }
-        )
-    if not notices:
-        return payload
-    return {**payload, "_runtime_notices": notices}
-
-
-def _extract_fast_controls(
-    args: list[str],
-) -> tuple[bool, bool, list[str], str | None, int | None, list[str]] | None:
-    """Extract universal output flags from anywhere in argv; return None to fall back."""
-    compact = False
-    full = False
-    fields_raw: list[str] = []
-    json_out: str | None = None
-    max_bytes: int | None = None
-    cleaned: list[str] = []
-
-    i = 0
-    n = len(args)
-    while i < n:
-        tok = args[i]
-        if tok in ("--", "--help", "-h", "--open-browser"):
-            return None
-        if tok == "--compact":
-            compact = True
-            i += 1
-            continue
-        if tok == "--full":
-            full = True
-            i += 1
-            continue
-        if tok == "--fields":
-            if i + 1 >= n:
-                return None
-            fields_raw.append(args[i + 1])
-            i += 2
-            continue
-        if tok.startswith("--fields="):
-            fields_raw.append(tok.split("=", 1)[1])
-            i += 1
-            continue
-        if tok == "--json-out":
-            if i + 1 >= n:
-                return None
-            json_out = args[i + 1]
-            i += 2
-            continue
-        if tok.startswith("--json-out="):
-            json_out = tok.split("=", 1)[1]
-            i += 1
-            continue
-        if tok == "--max-bytes":
-            if i + 1 >= n:
-                return None
-            try:
-                parsed = int(args[i + 1])
-            except ValueError:
-                return None
-            if parsed <= 0:
-                return None
-            max_bytes = parsed
-            i += 2
-            continue
-        if tok.startswith("--max-bytes="):
-            try:
-                parsed = int(tok.split("=", 1)[1])
-            except ValueError:
-                return None
-            if parsed <= 0:
-                return None
-            max_bytes = parsed
-            i += 1
-            continue
-        cleaned.append(tok)
-        i += 1
-
-    return compact, full, fields_raw, json_out, max_bytes, cleaned
-
-
-def _emit_fast_json(
-    payload: Any,
-    *,
-    compact: bool,
-    full: bool,
-    fields_raw: list[str],
-    json_out: str | None,
-    max_bytes: int | None,
-    include_runtime_notices: bool = True,
-) -> bool:
-    import json
-
-    if include_runtime_notices and isinstance(payload, dict):
-        attached = _fast_attach_runtime_notices(payload)
-        if attached is None:
-            return False
-        payload = attached
-
-    env_limit = "" if full else os.environ.get("POE2BRAIN_MAX_JSON_BYTES", "").strip()
-    needs_guard = bool(
-        compact or fields_raw or json_out is not None or max_bytes is not None or env_limit
-    )
-    if needs_guard:
-        from pathlib import Path
-
-        from poe2brain.output_guard import (
-            OutputControls,
-            parse_fields_spec,
-            serialize_json_payload,
-        )
-
-        controls = OutputControls(
-            compact=compact,
-            fields=parse_fields_spec(fields_raw),
-            json_out=Path(json_out) if json_out is not None else None,
-            max_bytes=max_bytes,
-            full=full,
-        )
-        serialized = serialize_json_payload(payload, controls)
-    else:
-        serialized = json.dumps(payload, ensure_ascii=False, indent=2)
-
-    sys.stdout.write(serialized + "\n")
-    sys.stdout.flush()
-    if not full and len(serialized.encode("utf-8")) > _LARGE_PAYLOAD_THRESHOLD_BYTES:
-        kb = len(serialized.encode("utf-8")) / 1024.0
-        sys.stderr.write(
-            f"[poe2-hint] JSON output is {kb:.1f} KB — "
-            "narrow with --fields, --compact, --json-out <file>, or pass --full to silence.\n"
-        )
-        sys.stderr.flush()
-    return True
 
 
 def _emit_domain_error(
@@ -471,7 +88,7 @@ def _emit_domain_error(
             "hint": "Verify input parameters against 'poe2 wiki' or SKILL.md.",
         }
     payload["error_code"] = classify_error_code(exc, error_type=err_type, message=msg)
-    _emit_fast_json(
+    _emit_fast_json_raw(
         payload,
         compact=compact,
         full=full,
@@ -630,14 +247,16 @@ def _sql_load_levers(conn: Any) -> list[dict[str, Any]]:
         FROM crafting_levers
         """
     ).fetchall()
-    from poe2brain.crafting.mechanics import parse_currency_text, parse_omen_rule
+    from poe2brain.crafting.mechanics import parse_currency_rule, parse_omen_rule
 
     out: list[dict[str, Any]] = []
     for r in rows:
         lever_text = _LeverText(str(r[0]), str(r[1]), str(r[2]), str(r[8]), str(r[9]))
         out.append(
             {
-                "rule": parse_currency_text(str(r[2]), str(r[8]), str(r[9])),
+                # Only orb rolls use the SQLite odds path. Marks and liquids need
+                # keyword constraints from the full gamedata loader.
+                "rule": parse_currency_rule(lever_text) if lever_text.category == "orb" else None,
                 "omen_rule": parse_omen_rule(lever_text),
                 "lever_id": str(r[0]),
                 "name": str(r[1]),
@@ -994,43 +613,6 @@ def _sql_single_draw_hit_prob(
         ((m["affix_side"], w, m["mod_id"] in target_mod_ids) for m, w in eligible),
         side_split=side_split,
     )
-
-
-def _sql_build_block_summary(
-    *,
-    blocked_groups: list[str],
-    eval_dicts: list[dict[str, Any]],
-    unblocked_eval_dicts: list[dict[str, Any]] | None,
-) -> dict[str, Any]:
-    primary = eval_dicts[0] if eval_dicts else {}
-    blocked_p = float(primary.get("hit_probability") or 0.0)
-    if not blocked_groups or not unblocked_eval_dicts:
-        return {
-            "blocked_groups": list(blocked_groups),
-            "blocked_weight": 0,
-            "unblocked_hit_probability": round(blocked_p, 6),
-            "blocked_hit_probability": round(blocked_p, 6),
-            "probability_gain_pct": 0.0,
-        }
-    primary_lid = primary.get("lever_id")
-    base_ev = next(
-        (e for e in unblocked_eval_dicts if e.get("lever_id") == primary_lid),
-        unblocked_eval_dicts[0],
-    )
-    unblocked_p = float(base_ev.get("hit_probability") or 0.0)
-    unblocked_w = int(base_ev.get("eligible_pool_weight") or 0)
-    blocked_w = int(primary.get("eligible_pool_weight") or 0)
-    removed_w = max(0, unblocked_w - blocked_w) if eval_dicts else 0
-    gain_pct = (
-        round(((blocked_p - unblocked_p) / unblocked_p) * 100.0, 2) if unblocked_p > 0.0 else 0.0
-    )
-    return {
-        "blocked_groups": list(blocked_groups),
-        "blocked_weight": removed_w,
-        "unblocked_hit_probability": round(unblocked_p, 6),
-        "blocked_hit_probability": round(blocked_p, 6),
-        "probability_gain_pct": gain_pct,
-    }
 
 
 def _sql_exact_three_choice_unveil_prob(
@@ -1730,7 +1312,7 @@ def _try_sql_odds(
         )
         eval_dicts = _eval_cand_list(blocked_fams, run_sim=simulate)
         primary = eval_dicts[0] if eval_dicts else {}
-        block_meta = _sql_build_block_summary(
+        block_meta = _build_block_summary(
             blocked_groups=blocked_groups,
             eval_dicts=eval_dicts,
             unblocked_eval_dicts=unblocked_eval_dicts,
@@ -1863,7 +1445,7 @@ def _handle_craft_mods(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
     except (ValueError, FileNotFoundError, LookupError, OSError, RuntimeError) as exc:
         return _emit_domain_error(exc, **ctrl_kw)
 
-    if not _emit_fast_json(payload, **ctrl_kw):
+    if not _emit_fast_json_raw(payload, **ctrl_kw):
         return None
     return 0
 
@@ -1945,7 +1527,7 @@ def _handle_craft_sweetspot(rest: list[str], ctrl_kw: dict[str, Any]) -> int | N
     except (ValueError, FileNotFoundError, LookupError, OSError, RuntimeError) as exc:
         return _emit_domain_error(exc, **ctrl_kw)
 
-    if not _emit_fast_json(payload, **ctrl_kw):
+    if not _emit_fast_json_raw(payload, **ctrl_kw):
         return None
     return 0
 
@@ -1967,6 +1549,7 @@ def _exec_odds_canonical(
     sim_seed: int = 42,
 ) -> dict[str, Any]:
     """Canonical `craft odds` execution directly against `crafting.*` (zero Typer)."""
+    from poe2brain.crafting.mechanics import OperatorKind
     from poe2brain.crafting.planner import CraftingPlanner, PriceBook
     from poe2brain.crafting.pool import (
         ModPoolEngine,
@@ -2073,7 +1656,7 @@ def _exec_odds_canonical(
                                 unblocked_evals.append(unb[0].model_dump(mode="json"))
                     eval_dicts = [e.model_dump(mode="json") for e in evals]
                     primary = eval_dicts[0] if eval_dicts else {}
-                    block_meta = _sql_build_block_summary(
+                    block_meta = _build_block_summary(
                         blocked_groups=blocked_groups,
                         eval_dicts=eval_dicts,
                         unblocked_eval_dicts=unblocked_evals or None,
@@ -2092,10 +1675,11 @@ def _exec_odds_canonical(
 
         if (
             lv_entry is not None
-            and "Fracturing" in lv_entry.name
+            and (spec := engine.kernel.operator_for(lv_entry)) is not None
+            and spec.kind == OperatorKind.FRACTURE
             and eff_targets
             and not item_text
-            and len(state.mods) >= 4
+            and len(state.mods) >= spec.rule.min_mods
         ):
             sp0 = engine.resolve_target(base_entry.poe2db_slug, eff_targets[0], ilvl)
             res_f = engine.evaluate_action(
@@ -2126,7 +1710,7 @@ def _exec_odds_canonical(
                 notes=res_f.notes,
             )
             dumped = ev_obj.model_dump(mode="json")
-            block_meta = _sql_build_block_summary(
+            block_meta = _build_block_summary(
                 blocked_groups=blocked_groups,
                 eval_dicts=[dumped],
                 unblocked_eval_dicts=[dumped] if blocked_fams else None,
@@ -2175,7 +1759,7 @@ def _exec_odds_canonical(
         )
         eval_dicts = [e.model_dump(mode="json") for e in evals]
         primary = eval_dicts[0] if eval_dicts else {}
-        block_meta = _sql_build_block_summary(
+        block_meta = _build_block_summary(
             blocked_groups=blocked_groups,
             eval_dicts=eval_dicts,
             unblocked_eval_dicts=unblocked_eval_dicts,
@@ -2336,7 +1920,7 @@ def _handle_craft_odds(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
     except (ValueError, FileNotFoundError, LookupError, OSError, RuntimeError) as exc:
         return _emit_domain_error(exc, **ctrl_kw)
 
-    if not _emit_fast_json(payload, **ctrl_kw):
+    if not _emit_fast_json_raw(payload, **ctrl_kw):
         return None
     return 0
 
@@ -2560,7 +2144,7 @@ def _handle_craft_plan(
     except (ValueError, FileNotFoundError, LookupError, OSError, RuntimeError) as exc:
         return _emit_domain_error(exc, **ctrl_kw)
 
-    if not _emit_fast_json(out, **ctrl_kw):
+    if not _emit_fast_json_raw(out, **ctrl_kw):
         return None
     return 0
 
@@ -2699,7 +2283,7 @@ def _handle_craft_next(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
     except (ValueError, FileNotFoundError, LookupError, OSError, RuntimeError) as exc:
         return _emit_domain_error(exc, **ctrl_kw)
 
-    if not _emit_fast_json(out, **ctrl_kw):
+    if not _emit_fast_json_raw(out, **ctrl_kw):
         return None
     return 0
 
@@ -2754,7 +2338,7 @@ def _handle_craft_omens(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
     except (ValueError, FileNotFoundError, LookupError, OSError, RuntimeError) as exc:
         return _emit_domain_error(exc, **ctrl_kw)
 
-    if not _emit_fast_json(out, **ctrl_kw):
+    if not _emit_fast_json_raw(out, **ctrl_kw):
         return None
     return 0
 
@@ -2855,7 +2439,7 @@ def _handle_craft_profit(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None
     except (ValueError, FileNotFoundError, LookupError, OSError, RuntimeError) as exc:
         return _emit_domain_error(exc, **ctrl_kw)
 
-    if not _emit_fast_json(out, **ctrl_kw):
+    if not _emit_fast_json_raw(out, **ctrl_kw):
         return None
     return 0
 
@@ -2869,7 +2453,7 @@ def try_fast_craft(argv: list[str]) -> int | None:
     if not argv:
         return None
 
-    parsed = _extract_fast_controls(argv)
+    parsed = _extract_fast_controls_raw(argv)
     if parsed is None:
         return None
     compact, full, fields_raw, json_out, max_bytes, cleaned = parsed

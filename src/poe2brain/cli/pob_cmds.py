@@ -388,6 +388,12 @@ def pob_hc_audit_cmd(
     _run_cli(json_output, _compute, _render, lang=lang)
 
 
+def _spirit_text(value: int | None, *, signed: bool = False) -> str:
+    if value is None:
+        return "N/A"
+    return f"{value:+d}" if signed else str(value)
+
+
 @pob_app.command("eval-item")
 def pob_eval_item_cmd(
     equip_slot: Annotated[
@@ -434,7 +440,7 @@ def pob_eval_item_cmd(
             f"({data['full_dps_pct']:+.1f}%) | "
             f"TotalEHP {data['total_ehp_before']:,.1f} -> {data['total_ehp_after']:,.1f} "
             f"({data['total_ehp_pct']:+.1f}%) | "
-            f"Spirit Δ={data['spirit_unreserved_delta']:+d}"
+            f"Spirit Δ={_spirit_text(data['spirit_unreserved_delta'], signed=True)}"
         )
 
     _run_cli(json_output, _compute, _render)
@@ -1081,7 +1087,9 @@ def pob_what_if_cmd(
     def _render(data: dict[str, Any]) -> None:
         base_st = data["baseline_stats"]
         after_st = data["after_stats"]
-        sp_delta = int(after_st["spirit_unreserved"]) - int(base_st["spirit_unreserved"])
+        before = base_st["spirit_unreserved"]
+        after = after_st["spirit_unreserved"]
+        sp_delta = after - before if before is not None and after is not None else None
         mode_tag = "NO-OP" if data.get("no_op") else ("applied" if data["applied"] else "preview")
         console.print(
             f"[bold cyan]PoB2 What-If Simulation[/bold cyan]  {data['slot']} ({mode_tag})"
@@ -1094,7 +1102,7 @@ def pob_what_if_cmd(
         console.print(
             f"  Total EHP  {base_st['total_ehp']:,.1f} -> "
             f"[bold]{after_st['total_ehp']:,.1f}[/bold] "
-            f"({data['total_ehp_pct']:+.2f}%) | Spirit Δ={sp_delta:+d}"
+            f"({data['total_ehp_pct']:+.2f}%) | Spirit Δ={_spirit_text(sp_delta, signed=True)}"
         )
         for attr in data.get("piece_attributions", []):
             console.print(
@@ -1593,7 +1601,7 @@ def pob_spirit_cmd(
     lang: BuildLangOpt = None,
     json_output: JsonOpt = False,
 ) -> None:
-    """Audit Weapon Set 1/2 Spirit pools and solve exact 0/1 knapsack Spirit reservations."""
+    """Audit Weapon Set 1/2/3 Spirit pools and solve exact 0/1 knapsack Spirit reservations."""
 
     def _compute() -> dict[str, Any]:
         norm = normalize_pob_objective(objective)
@@ -1613,17 +1621,24 @@ def pob_spirit_cmd(
         applied_tag = " [bold green](APPLIED)[/bold green]" if data.get("applied") else ""
         console.print(
             f"[bold cyan]PoB2 Spirit Optimizer ({data['slot_name']})[/bold cyan]{applied_tag} "
-            f"(WS{data['active_weapon_set']}, budget={data['capacity']}, "
-            f"reserved={data['reserved_after']}, free={data['unreserved_after']})"
+            f"(WS{data['active_weapon_set']}, budget={_spirit_text(data['capacity'])}, "
+            f"reserved={_spirit_text(data['reserved_after'])}, "
+            f"free={_spirit_text(data['unreserved_after'])})"
         )
         for chg in data.get("applied_changes") or []:
             console.print(f"  [green]Applied:[/green] {chg}")
         for pool in data.get("weapon_set_pools") or []:
+            if pool.get("spirit_calculated") is False:
+                console.print(f"  WS{pool['weapon_set']}: N/A")
+                continue
             ov = " [red]OVERFLOW[/red]" if pool.get("is_overflowing") else ""
             console.print(
-                f"  WS{pool['weapon_set']}: {pool['spirit_reserved']}/{pool['spirit_total']} "
-                f"({pool['spirit_unreserved']:+d} free){ov}"
+                f"  WS{pool['weapon_set']}: {_spirit_text(pool['spirit_reserved'])}/"
+                f"{_spirit_text(pool['spirit_total'])} "
+                f"({_spirit_text(pool['spirit_unreserved'], signed=True)} free){ov}"
             )
+        if data["capacity"] is None:
+            return
         selected = ", ".join(
             f"{s['skill_name']}({s['cost']})" for s in (data.get("selected_skills") or [])
         )
@@ -1690,7 +1705,7 @@ def pob_daemon_cmd(
 def pob_tree_cmd(
     mode: Annotated[
         str,
-        typer.Option("--mode", "-m", help="Mode: rank-wheels, prune, weapon-set, or steiner."),
+        typer.Option("--mode", "-m", help="rank-wheels, prune, weapon-set, steiner, or search."),
     ] = "rank-wheels",
     slot: Annotated[str, typer.Option("--slot", help="Named PoB2 build slot.")] = "main",
     stat: Annotated[
@@ -1699,7 +1714,7 @@ def pob_tree_cmd(
     max_dist: Annotated[
         int, typer.Option("--max-dist", help="Max path distance for rank-wheels mode.")
     ] = 10,
-    top: Annotated[int, typer.Option("--top", help="Top wheels or prune candidates.")] = 8,
+    top: Annotated[int, typer.Option("--top", help="Number of results.")] = 8,
     max_evals: Annotated[
         int, typer.Option("--max-evals", help="Max leaf evaluations in prune mode.")
     ] = 25,
@@ -1710,18 +1725,39 @@ def pob_tree_cmd(
             help="Comma-separated or repeatable target node names/IDs for --mode steiner.",
         ),
     ] = None,
+    class_region: Annotated[
+        str | None, typer.Option("--class-region", help="Class start for Voronoi search.")
+    ] = None,
+    reachable_within: Annotated[
+        int | None, typer.Option("--reachable-within", help="Unallocated nodes within N steps.")
+    ] = None,
+    path_to: Annotated[
+        str | None, typer.Option("--path-to", help="Show the path to a node ID or exact name.")
+    ] = None,
     lang: BuildLangOpt = None,
     json_output: JsonOpt = False,
 ) -> None:
-    """Rank passive wheels, prune leaves, solve Steiner target paths, or analyze WS1/WS2 splits."""
-    valid_modes = {"rank-wheels", "prune", "weapon-set", "steiner"}
+    """Search passives, rank wheels, prune leaves, solve Steiner paths, or analyze weapon sets."""
+    valid_modes = {"rank-wheels", "prune", "weapon-set", "steiner", "search"}
     clean_mode = mode.strip().lower()
     if clean_mode not in valid_modes:
         raise typer.BadParameter(
-            f"Unsupported --mode {mode!r}; expected rank-wheels, prune, weapon-set, or steiner."
+            f"Unsupported --mode {mode!r}. Choose from {sorted(valid_modes)}."
         )
 
     def _compute() -> dict[str, Any]:
+        if clean_mode == "search" or any(
+            x is not None for x in (class_region, reachable_within, path_to)
+        ):
+            svc = get_build_service()
+            ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
+            return svc._search_tree_nodes(
+                slot=slot,
+                class_region=class_region,
+                reachable_within=reachable_within,
+                path_to=path_to,
+                top_n=top,
+            )
         return execute_pob_tree(
             mode=clean_mode,  # type: ignore[arg-type]
             slot=slot,
@@ -1734,7 +1770,19 @@ def pob_tree_cmd(
 
     def _render(data: dict[str, Any]) -> None:
         slot_lbl = data.get("slot") or data.get("slot_name") or slot
-        if data.get("mode") == "steiner" or "added_nodes" in data:
+        if data.get("mode") == "search":
+            console.print(f"Passive search ({slot_lbl}) | {data['total_matches']} matches")
+            for node in data["matches"]:
+                stats = ", ".join(node["stats"])
+                console.print(f"  {node['name']} (id={node['node_id']})  {stats}", markup=False)
+            if "path_node_ids" in data:
+                path = data["path_node_ids"]
+                if path is None:
+                    console.print("  Unreachable")
+                else:
+                    route = " -> ".join(map(str, path)) or "already allocated"
+                    console.print(f"  Path ({data['point_cost']} pts)  {route}")
+        elif data.get("mode") == "steiner" or "added_nodes" in data:
             console.print(
                 f"[bold cyan]Steiner Passive Path ({slot_lbl})[/bold cyan] "
                 f"targets={', '.join(data.get('resolved_target_names') or [])} | "
@@ -1776,7 +1824,7 @@ def pob_tree_cmd(
             console.print(
                 f"[bold cyan]Weapon Set Tree Split ({slot_lbl})[/bold cyan] "
                 f"WS1={data.get('ws1_points_used', 0)} / WS2={data.get('ws2_points_used', 0)} "
-                f"(cap={data.get('max_weapon_set_points', 24)}, "
+                f"/ WS3={data['ws3_points_used']} (cap={data.get('max_weapon_set_points', 24)}, "
                 f"unused={data.get('unused_weapon_set_capacity', 0)})"
             )
             for rec in data.get("recommendations") or []:

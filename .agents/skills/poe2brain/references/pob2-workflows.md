@@ -1,6 +1,26 @@
-# Headless `PoB2` Workflows
+# Headless PoB2 workflows
 
-All DPS/EHP/Spirit/resistance/passive/swap numbers come from `poe2_pob_*` (`poe2 pob --help`); never estimate by hand.
+Use `poe2_pob_*` or `poe2 pob` for DPS, EHP, Spirit, resistances, passive paths and swap results. Keep uncalculated values null.
 
-- **Slots & Imports:** `main` (player), `ref` (baseline), `candidate` (experiments, or `poe2_pob_what_if`). Mutations use a per-slot undo/redo stack (`poe2_pob_undo`/`redo`). `poe2 pob load` / `ninja character` import `poe.ninja`, `pobb.in`, `poe2db.tw`, `mobalytics.gg`, `maxroll.gg`, offline GGG/PoE2DB `passive-skill-tree` URLs, and legacy `0_5` share codes for 1.0 migration; use `import_local`/`import_character` on off-ladder `404`s. Item tools accept EN or `zh-CN` text. Pass `skill_group` to `poe2_pob_audit` when known; request a full export if `unresolved_equipment_slots` is non-empty. On `BrowserVerificationRequired`, show `browser_url`, wait for pasted output, then resume.
-- **Audits, Comparisons & Exports:** Always audit first (`poe2 pob audit`; `hc_audit` for HC/Pinnacle): report `raw_stats` + `sustainable_pinnacle_stats` with top `stripped_flags`, `patchOverlay`, `unmodeled_mechanics` (including 1.0 Duelist/Shadow red-text triage, resist-inversion & ignore-res anti-synergies, Oracle `Forced Outcome` 50% Inevitable Crits), `spirit_reservations`, `unselected_quest_rewards`, Vaal limb risks, negative Life Regen, and `import_warnings`. Run zero-buy solvers (`fix_gaps`, `optimize_runes`, `spirit`, `tree`) before buying gear (`stat_weights` -> `find_upgrades`/`plan_upgrades`). Use `poe2_pob_compare(target_checklist=True)` (`--target-checklist`) for guide-vs-char stat coverage & single-slot ROI, `poe2_pob_export(fmt="ggg_build_pack")` (`--format ggg_build_pack`) for Act 1->Endgame `.build` packs, and `verify`/`ablate` for checks; for Day-0 (`blind=True`), keep `Power_SC`, `Adoption_SC`, `Adoption_HC`, `Adoption_HCSSF` separate.
+## Load a build
+
+Keep the player in `main`, the guide in `ref` and experiments in `candidate`. Use `poe2_pob_what_if` for previews and `poe2_pob_undo` or `poe2_pob_redo` for per-slot history.
+
+- Check `poe2 version --json` for native PoB2 1.0 (`#2725 1.0 Export`). Local patches cover six charm slots and Umbral Well.
+- Load share codes, XML, GGG builds and supported guide URLs with `poe2 pob load`. Offline GGG/PoE2DB passive tree URL imports preserve Warband choices for `Lessons in War`. Legacy `0_5` share codes support read-only migration.
+- For off-ladder 404s use `import_local` or `import_character`. On `BrowserVerificationRequired`, show `browser_url` and wait for pasted output. Request a full export if `unresolved_equipment_slots` is non-empty.
+
+## Audit before changing gear
+
+1. Pass `skill_group` to `poe2_pob_audit` when known. Compare `raw_stats` and `sustainable_pinnacle_stats`. Report major `stripped_flags`, `patchOverlay`, `unmodeled_mechanics`, `import_warnings`, unselected quest rewards, Vaal limb risks and negative Life Regen.
+2. Look for resistance inversion combined with ignored resistances, Oracle `Forced Outcome` and Duelist or Shadow red text. Check Stealth, Valour, Stance, Traps, Runic Ward and Shadowcloak against `poe2_explain_mechanic` and the audit.
+3. For Hardcore, pass pasted 1.0 Death Recap text to `poe2_pob_hc_audit(death_recap=...)` and inspect `death_recap_analysis`. Use `poe2 pob hc-audit` for the build-only check.
+4. Review `spirit_reservations` and each weapon set pool. Run `poe2 pob spirit --weapon-set 3 --json` for Weapon Set 3. A null budget or `N/A` means PoB2 did not calculate that pool.
+
+## Find passives and plan upgrades
+
+- Call `poe2_pob_tree(class_region="Ranger", reachable_within=3)` or `poe2 pob tree --class-region Ranger --reachable-within 3 --json`. This lists unallocated passives in the Ranger Voronoi region within three steps of the active allocation. Use `top_n` or `--top` to control the list size.
+- Supply a returned ID or exact name as `path_to` or `--path-to`. Use IDs for duplicate names. Read `path_node_ids` in allocation order and `point_cost` for the cost. Without a distance filter, an owned node returns an empty path and zero cost, and an unreachable node returns null for both. Use `--mode steiner --targets` for multiple targets.
+- Try `fix_gaps`, `optimize_runes`, `spirit` and `tree` before `stat_weights`, `find_upgrades` or `plan_upgrades`. Check synced rules for Forgemarks, Bloodmarks and Potent Liquid Contempt before pricing a craft.
+- Preview EN or zh-CN item text with `poe2_pob_eval_item` or `poe2 pob eval-item`. Slots include `Charm 4` through `Charm 6` and `Weapon 1 Set 3`. Report Item Fit (`item_fit.verdict`, `primary_driver`, mod tiers and roll ranges) alongside DPS, EHP and Spirit changes.
+- Compare guide coverage with `poe2_pob_compare(target_checklist=True)` (`--target-checklist`). Check changes with `verify` or `ablate`. Export five leveling milestones with `poe2_pob_export(fmt="ggg_build_pack")` (`--format ggg_build_pack`). For Day 0 (`blind=True`), keep `Power_SC`, `Adoption_SC`, `Adoption_HC` and `Adoption_HCSSF` separate.
