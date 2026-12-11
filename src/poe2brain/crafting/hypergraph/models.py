@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from poe2brain.crafting.mdp_solver import MdpAction, PriceBook
+from poe2brain.crafting.mechanics import CurrencyRule, fracture_excludes_desecrated
 from poe2brain.crafting.pool import (
     BaseItemEntry,
     CraftingState,
@@ -26,9 +27,22 @@ if TYPE_CHECKING:
 # (rarity_int, hit_mask, blocked_mask, p_cnt, s_cnt, desec_flag,
 #  jackpot_idx, has_fractured, locked_hit_mask, can_whittle_safely)
 # where rarity_int in {0: NORMAL, 1: MAGIC, 2: RARE},
-# desec_flag in {0: none, 1: desec_junk_p, 2: desec_junk_s, 3: desec_hit},
+# desec_flag in {0: none, 1: desec_junk_p, 2: desec_junk_s, 3 + i: desecrated atom i},
 # jackpot_idx in {-1: none, 0..J-1: highest-value active jackpot mod on item}.
 HyperState = tuple[int, int, int, int, int, int, int, bool, int, bool]
+
+_DESEC_TARGET = 3
+
+
+def _fracture_pool(state: HyperState, rule: CurrencyRule) -> tuple[int, int]:
+    """Return eligible target bits and the total number of fracture candidates."""
+    hits, count, desec = state[1], state[3] + state[4], state[5]
+    if desec and fracture_excludes_desecrated(rule):
+        count -= 1
+        if desec >= _DESEC_TARGET:
+            hits &= ~(1 << (desec - _DESEC_TARGET))
+    return hits, count
+
 
 _TERM_ID = 0
 _RESTART_ACTION = -1

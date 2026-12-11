@@ -12,6 +12,7 @@ from poe2brain.crafting import (
     RemovedLeverError,
     exact_three_choice_unveil_prob,
 )
+from poe2brain.crafting.mechanics import OperatorKind, parse_currency_rule, parse_currency_text
 from poe2brain.models.common import AffixSide
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem, ParsedMod
 
@@ -26,6 +27,117 @@ def engine() -> ModPoolEngine:
 @pytest.fixture(scope="module")
 def planner(engine: ModPoolEngine) -> CraftingPlanner:
     return CraftingPlanner(engine)
+
+
+@pytest.mark.parametrize(
+    ("name", "target", "allowed", "excluded"),
+    [
+        ("Potent Liquid Contempt", "Basic Jewel", "Ruby", "Time-Lost Ruby"),
+        ("Ancient Potent Liquid Contempt", "Time-Lost Jewel", "Time-Lost Ruby", "Ruby"),
+    ],
+)
+def test_synced_crafted_fractured_jewel_rules(
+    engine: ModPoolEngine, name: str, target: str, allowed: str, excluded: str
+) -> None:
+    lever = engine.resolve_lever(name)
+    rule = parse_currency_text(lever.category, lever.applies_to_rarities, lever.description)
+    assert rule is not None and rule.kind == OperatorKind.PERFECT_ESSENCE_OR_ALLOY
+    assert rule.from_rarities == (ItemRarity.RARE,) and rule.to_rarity == ItemRarity.RARE
+    assert rule.removes == rule.adds == 1
+    assert rule.guaranteed and rule.adds_fractured
+    assert rule.item_classes == (target,)
+    assert engine.lever_matches_base_class(engine.resolve_base(allowed), lever)
+    if target == "Basic Jewel":
+        assert rule.item_bases == ("Ruby", "Emerald", "Sapphire", "Diamond")
+    for invalid in (excluded, "Timeless Jewel", "Prismatic Ring"):
+        base = engine.resolve_base(invalid)
+        assert not engine.lever_matches_base_class(base, lever)
+        with pytest.raises(ValueError, match=target):
+            engine.evaluate_action(
+                CraftingState(base=base, ilvl=82, rarity=ItemRarity.RARE), set(), name
+            )
+    crafted = parse_currency_rule(engine.resolve_lever("Potent Liquid Melancholy"))
+    assert crafted is not None and not crafted.adds_fractured
+    breach = parse_currency_rule(engine.resolve_lever("Essence of the Breach"))
+    assert breach is not None and breach.adds_fractured and not breach.item_classes
+
+
+@pytest.mark.parametrize(
+    ("names", "classes"),
+    [
+        (
+            ("Crimson Iron", "Sanguine Iron", "Sovereign Iron", "Crimson Copper"),
+            ("Weapon", "Quiver"),
+        ),
+        (("Scarlet Hide", "Incurable Hide", "Undying Hide", "Crimson Leather"), ("Armour", "Belt")),
+        (("Vermilion Gold", "Auric Gold", "Eternal Gold", "Crimson Silver"), ("Amulet", "Ring")),
+    ],
+)
+def test_synced_forgemark_tiers(
+    engine: ModPoolEngine, names: tuple[str, ...], classes: tuple[str, ...]
+) -> None:
+    for name, floor, cap in zip(names, (1, 35, 50, 1), (64, None, None, 35), strict=True):
+        lever = engine.resolve_lever(name)
+        spec = engine.kernel.operator_for(lever)
+        assert spec is not None
+        rule = spec.rule
+        assert rule == parse_currency_text(
+            lever.category, lever.applies_to_rarities, lever.description
+        )
+        assert rule.kind == (
+            OperatorKind.UPGRADING_FORGEMARK if cap == 35 else OperatorKind.FORGEMARK
+        )
+        assert rule.from_rarities == (ItemRarity.RARE,)
+        assert rule.chooses_modifier and rule.removes == rule.adds == 1
+        assert rule.side is None and rule.max_per_item is None
+        assert rule.item_classes == classes
+        assert spec.min_mod_level == floor and spec.max_item_level == cap
+        if floor > 1:
+            assert rule.min_mod_level == floor
+        if cap == 35:
+            assert rule.max_ilvl == 35
+
+
+def test_synced_jewel_forgemark_and_upgrading_cap(engine: ModPoolEngine) -> None:
+    rule = parse_currency_rule(engine.resolve_lever("Raw Bloodstone"))
+    assert rule is not None and rule.kind == OperatorKind.FORGEMARK
+    assert rule.chooses_modifier and rule.removes == rule.adds == 1
+    assert rule.item_classes == ("Jewel",)
+    assert rule.from_rarities == (ItemRarity.RARE,)
+    assert rule.side is None and rule.max_per_item is None
+    upgrade = engine.resolve_lever("Crimson Silver")
+    state = CraftingState(
+        base=engine.resolve_base("Prismatic Ring"), ilvl=35, rarity=ItemRarity.RARE
+    )
+    engine.kernel.validate_preconditions(state, upgrade)
+    state.ilvl = 36
+    with pytest.raises(ValueError, match="max item level 35"):
+        engine.kernel.validate_preconditions(state, upgrade)
+
+
+@pytest.mark.parametrize(
+    ("name", "classes"),
+    [
+        ("Bloodvial of Komaki", ("Weapon",)),
+        ("Bloodvial of Eldra", ("Armour",)),
+        ("Bloodvial of Rithva", ("Amulet", "Ring")),
+        ("Bloodvial of Sevira", ("Amulet", "Belt")),
+    ],
+)
+def test_synced_bloodmark_replaces_one_chosen_suffix(
+    engine: ModPoolEngine, name: str, classes: tuple[str, ...]
+) -> None:
+    lever = engine.resolve_lever(name)
+    spec = engine.kernel.operator_for(lever)
+    assert spec is not None and spec.kind == OperatorKind.BLOODMARK
+    rule = spec.rule
+    assert rule == parse_currency_rule(lever)
+    assert rule.from_rarities == (ItemRarity.RARE,)
+    assert rule.chooses_modifier and rule.removes == rule.adds == 1
+    assert rule.side == AffixSide.SUFFIX
+    assert rule.max_per_item == 1
+    assert rule.item_classes == classes
+    assert spec.min_mod_level == 65
 
 
 def test_tier_ordering_and_community_weights_on_wands(engine: ModPoolEngine) -> None:

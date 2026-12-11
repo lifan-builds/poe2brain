@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -11,7 +13,9 @@ from typer.testing import CliRunner
 from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.crafting import (
+    CraftingMod,
     CraftingPlanner,
+    CraftingState,
     ModPoolEngine,
     RemovedLeverError,
     parse_flex_expression,
@@ -19,6 +23,9 @@ from poe2brain.crafting import (
     plan_craft_v2,
     recommend_craft_next,
 )
+from poe2brain.crafting.hypergraph import HypergraphSspSolver, HyperState
+from poe2brain.crafting.mdp_solver import PriceBook
+from poe2brain.models.items import ItemRarity
 
 HALF_CRAFTED_RING = """Item Class: Rings
 Rarity: Rare
@@ -77,6 +84,133 @@ def engine() -> ModPoolEngine:
 @pytest.fixture(scope="module")
 def planner(engine: ModPoolEngine) -> CraftingPlanner:
     return CraftingPlanner(engine)
+
+
+@pytest.mark.parametrize(
+    "desec_id",
+    ["AbyssModRingAmanamuSuffixLifeLeechAmount", "AbyssModRingAmuletAmanamuPrefixRemnantEffect"],
+)
+@pytest.mark.parametrize("target_indices", [(0, 4), (4, 0), (0, 4, 2)])
+def test_desecrated_target_fracture_and_removal_successors(
+    engine: ModPoolEngine, target_indices: tuple[int, ...], desec_id: str
+) -> None:
+    ring = engine.resolve_base("Prismatic Ring")
+    specs = [
+        engine.resolve_target("Rings", query, 82)
+        for query in (
+            "T1 maximum Life",
+            "T1 maximum Mana",
+            "T1 Fire Resistance",
+            "T1 Cold Resistance",
+            desec_id,
+        )
+    ]
+    state = CraftingState(
+        base=ring,
+        ilvl=82,
+        rarity=ItemRarity.RARE,
+        mods=[CraftingMod.from_entry(sp.matching_entries[0]) for sp in specs],
+    )
+    solver = HypergraphSspSolver(
+        engine,
+        ring,
+        82,
+        want_specs=[specs[i] for i in target_indices],
+        flex_raw_groups=(),
+        jackpots=(),
+        price_book=PriceBook.build(),
+        base_cost_ex=1.0,
+        can_restart=True,
+        use_fallback_prices=True,
+        init_state=state,
+    )
+    start = solver.abstract_state(state)
+    before = state.clone()
+    before.mods.pop()
+    bone = next(a for a in solver._actions_rare_bone if not a.omens)
+    revealed, _, _ = solver._expand_action(solver.abstract_state(before), bone)
+    assert dict(revealed)[start] > 0
+
+    fracture = solver._actions_rare_frac[0]
+    too_few = state.clone()
+    too_few.mods.pop(1)
+    assert solver._expand_action(solver.abstract_state(too_few), fracture) is None
+    outcomes, _, miss = solver._expand_action(start, fracture)
+    locks = {nxt[8]: prob for nxt, prob in outcomes}
+    assert miss == locks[0] == (5 - len(target_indices)) / 4
+    assert sum(locks.values()) == 1
+    for bit, idx in enumerate(target_indices):
+        mod = state.mods[idx]
+        direct = engine.evaluate_action(state, {mod.mod_id}, fracture.lever.name)
+        assert locks.get(1 << bit, 0) == direct.hit_probability == (0 if idx == 4 else 0.25)
+
+    # Protect each mod separately to obtain its exact removal probability from the kernel.
+    for annul in solver._actions_rare_annul:
+        omens = [om.name for om in annul.omens]
+        expected: dict[HyperState, float] = defaultdict(float)
+        for idx, mod in enumerate(state.mods):
+            direct = engine.evaluate_action(
+                state, set(), annul.lever.name, omens, protected_mod_ids={mod.mod_id}
+            )
+            if direct.collateral_remove_probability:
+                after = state.clone()
+                after.mods.pop(idx)
+                expected[solver.abstract_state(after)] += direct.collateral_remove_probability
+        removed, _, collateral = solver._expand_action(start, annul)
+        assert dict(removed) == pytest.approx(expected)
+        protected = {state.mods[i].mod_id for i in target_indices}
+        direct = engine.evaluate_action(
+            state, set(), annul.lever.name, omens, protected_mod_ids=protected
+        )
+        assert collateral == pytest.approx(direct.collateral_remove_probability)
+
+
+def test_desecrated_flex_target_moves_with_symmetry_and_lock(engine: ModPoolEngine) -> None:
+    ring = engine.resolve_base("Prismatic Ring")
+    life, mana, fire, cold, lightning = [
+        engine.resolve_target("Rings", f"T1 {query}", 82)
+        for query in (
+            "maximum Life",
+            "maximum Mana",
+            "Fire Resistance",
+            "Cold Resistance",
+            "Lightning Resistance",
+        )
+    ]
+    state = CraftingState(
+        base=ring,
+        ilvl=82,
+        rarity=ItemRarity.RARE,
+        mods=[CraftingMod.from_entry(sp.matching_entries[0]) for sp in (life, mana, fire, cold)],
+    )
+    state.mods.append(CraftingMod.from_entry(lightning.matching_entries[0], is_desecrated=True))
+    solver = HypergraphSspSolver(
+        engine,
+        ring,
+        82,
+        want_specs=[life],
+        flex_raw_groups=[(2, "res", [fire, lightning])],
+        jackpots=(),
+        price_book=PriceBook.build(),
+        base_cost_ex=1.0,
+        can_restart=True,
+        use_fallback_prices=True,
+        init_state=state,
+    )
+    assert solver._sym_classes == ((1, 2),)
+    start = solver.abstract_state(state)
+    locked = state.clone()
+    locked.mods[2] = replace(locked.mods[2], fractured=True)
+    outcomes, _, _ = solver._expand_action(start, solver._actions_rare_frac[0])
+    locked_state = solver.abstract_state(locked)
+    assert dict(outcomes)[locked_state] == 0.25
+    light = next(a for a in solver._actions_rare_annul if a.has_light)
+    for concrete, abstract in ((state, start), (locked, locked_state)):
+        after = concrete.clone()
+        after.mods.pop()
+        removed, _, collateral = solver._expand_action(abstract, light)
+        assert removed == [(solver.abstract_state(after), 1.0)]
+        assert collateral == 1.0
 
 
 def test_flex_and_jackpot_expression_parsing() -> None:

@@ -149,11 +149,11 @@ class OperatorSpec:
 
     @property
     def min_mod_level(self) -> int:
-        return self.lever.min_mod_level_floor or 1
+        return self.rule.min_mod_level or self.lever.min_mod_level_floor or 1
 
     @property
     def max_item_level(self) -> int | None:
-        return self.lever.max_item_level
+        return self.rule.max_ilvl or self.lever.max_item_level
 
     @property
     def compatible_omens(self) -> tuple[str, ...]:
@@ -473,7 +473,7 @@ class ActionTransitionKernel:
             if (r := parse_omen_rule(lv)) is not None and r.is_modeled
         ]
         for lv in self._catalog.list_levers(active_only=True):
-            rule = parse_currency_rule(lv)
+            rule = parse_currency_rule(lv, db_path=self._catalog.db_path)
             if rule is None:
                 continue
             spec = OperatorSpec(
@@ -535,15 +535,18 @@ class ActionTransitionKernel:
 
     def validate_preconditions(self, state: CraftingState, lever: LeverEntry) -> None:
         """Enforce ilvl caps and SQLite `target_classes` base-class guardrails identically."""
-        if lever.max_item_level is not None and state.ilvl > lever.max_item_level:
-            raise ValueError(
-                f"{lever.name} has max item level {lever.max_item_level}, got ilvl={state.ilvl}"
-            )
         spec = self.operator_for(lever)
-        is_desecration = spec is not None and spec.kind == OperatorKind.DESECRATION_BONE
-        if is_desecration and not self._catalog.lever_matches_base_class(
+        cap = spec.max_item_level if spec else lever.max_item_level
+        if cap is not None and state.ilvl > cap:
+            raise ValueError(f"{lever.name} has max item level {cap}, got ilvl={state.ilvl}")
+        if spec and spec.rule.item_classes and not self._engine.lever_matches_base_class(
             state.base, lever
         ):
+            if spec.kind != OperatorKind.DESECRATION_BONE:
+                raise ValueError(
+                    f"{lever.name} only applies to {', '.join(spec.rule.item_classes)}, "
+                    f"not {state.base.name}"
+                )
             match_bone = self._catalog.matching_bone_for_base(state.base, lever)
             if match_bone is not None:
                 raise ValueError(
@@ -1588,6 +1591,11 @@ class ModPoolEngine:
         return self._catalog.resolve_base(base_name_or_slug)
 
     def lever_matches_base_class(self, base: BaseItemEntry, lever: LeverEntry) -> bool:
+        spec = self.kernel.operator_for(lever)
+        if spec and spec.rule.item_bases:
+            return base.name in spec.rule.item_bases
+        if spec and "Time-Lost Jewel" in spec.rule.item_classes:
+            return base.item_class == "Jewel" and "radius_jewel" in base.tags
         return self._catalog.lever_matches_base_class(base, lever)
 
     def bone_family_for_base(self, base: BaseItemEntry) -> str | None:
@@ -1623,7 +1631,7 @@ class ModPoolEngine:
         accept; everything else starts on the most-crafted rarity it accepts. Removal and
         Fracture operators get neutral filler mods so their odds are meaningful.
         """
-        rule = parse_currency_rule(lever) if lever is not None else None
+        rule = parse_currency_rule(lever, db_path=self._catalog.db_path) if lever else None
         if lever is None:
             rarity = ItemRarity.NORMAL
         elif rule is None:

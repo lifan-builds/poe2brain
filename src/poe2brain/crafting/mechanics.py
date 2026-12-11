@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
 from typing import Protocol
 
 from poe2brain.models.enums import AffixSide, ItemRarity
@@ -32,6 +33,9 @@ class OperatorKind(StrEnum):
     REGULAR_ESSENCE = "regular_essence"
     PERFECT_ESSENCE_OR_ALLOY = "perfect_essence_or_alloy"
     FRACTURE = "fracture"
+    FORGEMARK = "forgemark"
+    UPGRADING_FORGEMARK = "upgrading_forgemark"
+    BLOODMARK = "bloodmark"
     DESECRATION_BONE = "desecration_bone"
 
 
@@ -76,6 +80,12 @@ class CurrencyRule:
     adds_fractured: bool = False
     unmodeled_outcomes: bool = False
     item_classes: tuple[str, ...] = ()
+    item_bases: tuple[str, ...] = ()
+    chooses_modifier: bool = False
+    side: AffixSide | None = None
+    min_mod_level: int | None = None
+    max_ilvl: int | None = None
+    max_per_item: int | None = None
 
     @property
     def rerolls_all(self) -> bool:
@@ -179,8 +189,15 @@ _UPGRADE_RE = re.compile(
     r"(?:,? (?P<verb>with|adding) (?P<n>\d+|a) (?P<what>guaranteed )?(?:random )?modifiers?)?$"
 )
 _AUGMENT_RE = re.compile(
-    r"^(?P<remove>removes a random modifi?er and )?augments an? (?P<rar>[a-z]+) item "
-    r"with a new (?P<how>random|guaranteed) (?P<frac>fractured )?(?:crafted )?modifier$"
+    r"^(?P<remove>removes a random modifi?er and )?augments an? (?P<rar>[a-z]+) "
+    r"(?P<what>item|basic jewel|time-lost jewel) with a new (?P<how>random|guaranteed) "
+    r"(?P<traits>fractured (?:crafted )?|crafted (?:fractured )?)?modifier$"
+)
+_MARK_RE = re.compile(
+    r"^appl(?:y|ies) an? (?:(?P<tier>greater|perfect|upgrading) )?"
+    r"(?P<mark>forgemark|bloodmark) (?:in place of|to) a (?:(?P<side>suffix|prefix) )?"
+    r"modifier of your choice on an? (?P<what>[a-z ]+)"
+    r"(?:, allowing you to upgrade the tier of the modifier at the reforging bench)?$"
 )
 _REMOVE_RE = re.compile(r"^removes a random modifier from an item$")
 _FRACTURE_RE = re.compile(
@@ -211,8 +228,34 @@ def _rarities_from_applies_to(applies_to: str) -> tuple[ItemRarity, ...]:
     return _rarities_from_words(applies_to.split("->", 1)[0].replace("|", " "))
 
 
+@lru_cache
+def _currency_constraints(
+    db_path: Path | None,
+) -> tuple[dict[str, str], dict[str, tuple[ItemRarity, ...]]]:
+    """Read linked keyword definitions and the rarity requirements of each mark type."""
+    from poe2brain.knowledge.db import GamedataDB
+
+    with GamedataDB(db_path, auto_sync=False) as db:
+        rows = db.query_all(
+            "SELECT id, definition_clean FROM keywords "
+            "WHERE id IN ('BasicJewel', 'Forgemark', 'UpgradingForgemark', 'Bloodmark')"
+        )
+        # The Jewel description specifies only the mark type and base class.
+        marks = db.query_all(
+            "SELECT DISTINCT category, applies_to_rarities FROM crafting_levers "
+            "WHERE category IN ('forgemark', 'bloodmark') AND applies_to_rarities LIKE '%->%'"
+        )
+    keywords = {row["id"]: _normalize(row["definition_clean"]) for row in rows}
+    rarities = {
+        row["category"]: _rarities_from_applies_to(row["applies_to_rarities"]) for row in marks
+    }
+    return keywords, rarities
+
+
 @lru_cache(maxsize=1024)
-def parse_currency_text(category: str, applies_to: str, description: str) -> CurrencyRule | None:
+def parse_currency_text(
+    category: str, applies_to: str, description: str, *, db_path: Path | None = None
+) -> CurrencyRule | None:
     text = _normalize(description)
     if not text or category == "omen":
         return None
@@ -242,6 +285,15 @@ def parse_currency_text(category: str, applies_to: str, description: str) -> Cur
             kind = OperatorKind.CHAOS
         else:
             kind = OperatorKind.AUGMENT if rar == ItemRarity.MAGIC else OperatorKind.EXALT
+        bases: tuple[str, ...] = ()
+        if m["what"] == "basic jewel":
+            keywords, _ = _currency_constraints(db_path)
+            definition = keywords["BasicJewel"]
+            plurals = definition.partition("basic jewels are ")[2]
+            bases = tuple(
+                re.sub(r"ies$", "y", name).removesuffix("s").title()
+                for name in re.split(r", | and ", plurals)
+            )
         return CurrencyRule(
             kind,
             (rar,),
@@ -249,7 +301,43 @@ def parse_currency_text(category: str, applies_to: str, description: str) -> Cur
             adds=1,
             removes=removes,
             guaranteed=guaranteed,
-            adds_fractured=bool(m["frac"]),
+            adds_fractured="fractured" in (m["traits"] or ""),
+            item_classes=() if m["what"] == "item" else (m["what"].title(),),
+            item_bases=bases,
+        )
+
+    if m := _MARK_RE.match(text):
+        keywords, mark_rarities = _currency_constraints(db_path)
+        kind = OperatorKind(m["mark"])
+        min_level = max_ilvl = max_per_item = None
+        if m["tier"] == "upgrading":
+            kind = OperatorKind.UPGRADING_FORGEMARK
+            cap = re.search(r"higher than item level (\d+)", keywords["UpgradingForgemark"])
+            if cap:
+                max_ilvl = int(cap[1])
+        elif m["tier"]:
+            floor = re.search(
+                rf"{m['tier']} forgemarks [^.]*minimum modifier level of (\d+)",
+                keywords["Forgemark"],
+            )
+            if floor:
+                min_level = int(floor[1])
+        elif kind == OperatorKind.BLOODMARK:
+            if "may only have a single bloodmark" in keywords["Bloodmark"]:
+                max_per_item = 1
+        return CurrencyRule(
+            kind,
+            mark_rarities[m["mark"]],
+            None,
+            adds=1,
+            removes=1,
+            chooses_modifier=True,
+            side=AffixSide(m["side"]) if m["side"] else None,
+            item_classes=tuple(w.removesuffix(" item").title() for w in m["what"].split(" or ")),
+            min_mod_level=min_level,
+            max_ilvl=max_ilvl,
+            max_per_item=max_per_item,
+            unmodeled_outcomes=True,
         )
 
     if _REMOVE_RE.match(text):
@@ -295,9 +383,11 @@ def parse_currency_text(category: str, applies_to: str, description: str) -> Cur
     return None
 
 
-def parse_currency_rule(lever: LeverLike) -> CurrencyRule | None:
+def parse_currency_rule(lever: LeverLike, *, db_path: Path | None = None) -> CurrencyRule | None:
     """Parse a crafting currency's effect from its in-game description (None = not an operator)."""
-    return parse_currency_text(lever.category, lever.applies_to_rarities, lever.description)
+    return parse_currency_text(
+        lever.category, lever.applies_to_rarities, lever.description, db_path=db_path
+    )
 
 
 OFFICIAL_1_0_PATCH_NOTES_URL = "https://pathofexile2.com/community/post/683"

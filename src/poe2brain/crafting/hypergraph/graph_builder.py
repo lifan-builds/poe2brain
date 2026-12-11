@@ -10,10 +10,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from poe2brain.crafting.hypergraph.models import (
+    _DESEC_TARGET,
     _TERM_ID,
     FlexGroupSpec,
     HyperState,
     JackpotSpec,
+    _fracture_pool,
     _HyperPoolBucket,
     _HyperTransition,
 )
@@ -250,7 +252,6 @@ class _GraphBuilderMixin:
         ] = {}
 
         # Precomputed bitmask LUTs for O(1) inner-loop lookups
-        self._k2: int = 2 * self.k
         self._use_lut: bool = self.k <= 12
         if self._use_lut:
             n_masks = 1 << self.k
@@ -366,7 +367,7 @@ class _GraphBuilderMixin:
         self._native_hg_cache: dict[tuple[int, int, int | None], Any] = {}
         # Exact symmetry quotient classes across flex atoms with identical transition distributions
         self._sym_classes: tuple[tuple[int, ...], ...] = self._detect_symmetry_classes()
-        self._canon_cache: dict[int, tuple[int, int, int]] = {}
+        self._canon_cache: dict[tuple[int, ...], tuple[int, int, int, int]] = {}
 
     def _detect_symmetry_classes(self) -> tuple[tuple[int, ...], ...]:
         """Group probabilistically isomorphic non-want flex atoms for lossless state compression."""
@@ -509,8 +510,8 @@ class _GraphBuilderMixin:
         return active
 
     def _canonicalize_masks(
-        self, hit_mask: int, blocked_mask: int, locked_hit_mask: int = 0
-    ) -> tuple[int, int, int]:
+        self, hit_mask: int, blocked_mask: int, locked_hit_mask: int, desec: int = 0
+    ) -> tuple[int, int, int, int]:
         """Clear irrelevant blocked bits and apply exact symmetry quotient over flex classes."""
         if not self._sym_classes:
             active = (
@@ -522,8 +523,9 @@ class _GraphBuilderMixin:
                 hit_mask,
                 blocked_mask & active & self.track_blocked_mask & ~hit_mask,
                 locked_hit_mask & hit_mask,
+                desec,
             )
-        ckey = (hit_mask << self._k2) | (blocked_mask << self.k) | locked_hit_mask
+        ckey = (hit_mask, blocked_mask, locked_hit_mask, desec)
         cached = self._canon_cache.get(ckey)
         if cached is not None:
             return cached
@@ -535,6 +537,8 @@ class _GraphBuilderMixin:
         h_out = hit_mask
         b_out = clean_blk
         l_out = clean_lock
+        # Pack locks first, then the Desecrated hit, then ordinary hits.
+        # Ordinary draws therefore never move an existing Desecrated hit.
         for cls_idxs in self._sym_classes:
             n_lock = 0
             n_hit = 0
@@ -556,6 +560,8 @@ class _GraphBuilderMixin:
                 h_out |= bit
                 l_out |= bit
                 pos += 1
+            if desec - _DESEC_TARGET in cls_idxs:
+                desec = _DESEC_TARGET + cls_idxs[pos]
             for _ in range(n_hit):
                 bit = 1 << cls_idxs[pos]
                 h_out |= bit
@@ -564,7 +570,7 @@ class _GraphBuilderMixin:
                 bit = 1 << cls_idxs[pos]
                 b_out |= bit
                 pos += 1
-        res = (h_out, b_out, l_out)
+        res = (h_out, b_out, l_out, desec)
         self._canon_cache[ckey] = res
         return res
 
@@ -652,16 +658,22 @@ class _GraphBuilderMixin:
         hit_mask = 0
         blocked_mask = 0
         locked_hit_mask = 0
+        desec_mod = next((m for m in state.mods if m.is_desecrated), None)
+        desec_flag = 0
+        if desec_mod:
+            desec_flag = 1 if desec_mod.affix_side == AffixSide.PREFIX else 2
         for i, sp in enumerate(self.atom_specs):
             if sp.is_satisfied_by(state):
                 hit_mask |= 1 << i
+                if desec_mod and desec_mod.mod_id in sp.matching_mod_ids:
+                    desec_flag = _DESEC_TARGET + i
                 if any(m.fractured and m.mod_id in sp.matching_mod_ids for m in state.mods):
                     locked_hit_mask |= 1 << i
             elif (self.track_blocked_mask & (1 << i)) and sp.is_family_blocked_by_junk(state):
                 blocked_mask |= 1 << i
 
-        hit_mask, blocked_mask, locked_hit_mask = self._canonicalize_masks(
-            hit_mask, blocked_mask, locked_hit_mask
+        hit_mask, blocked_mask, locked_hit_mask, desec_flag = self._canonicalize_masks(
+            hit_mask, blocked_mask, locked_hit_mask, desec_flag
         )
 
         # Highest-value active jackpot mod on item (jackpots are sorted desc by resale_ex)
@@ -672,19 +684,6 @@ class _GraphBuilderMixin:
                 break
 
         all_hit_ids = {mid for sp in self.atom_specs for mid in sp.matching_mod_ids}
-        if not state.has_desecrated:
-            desec_flag = 0
-        else:
-            junk_desec = [
-                m
-                for m in state.mods
-                if m.is_desecrated and not m.fractured and m.mod_id not in all_hit_ids
-            ]
-            if junk_desec:
-                desec_flag = 1 if junk_desec[0].affix_side == AffixSide.PREFIX else 2
-            else:
-                desec_flag = 3
-
         rarity_int = _RARITY_TO_INT.get(state.rarity, 2)
         min_junk_lvl = min(
             (
@@ -1140,7 +1139,7 @@ class _GraphBuilderMixin:
                         )
 
                     for a in self._actions_rare_annul:
-                        if a.has_light and desec not in (1, 2):
+                        if a.has_light and not desec:
                             continue
                         if not is_init_node and a.side_con is not None and not both_sides_present:
                             continue
@@ -1183,7 +1182,7 @@ class _GraphBuilderMixin:
                         ):
                             continue
                         _add_general_action(st, st_trs, rem_cache, a)
-                    if not has_frac and hit_mask != 0 and p_cnt + s_cnt >= 4:
+                    if not has_frac and hit_mask != 0:
                         if allow_fracture:
                             for a in self._actions_rare_frac:
                                 _add_general_action(st, st_trs, rem_cache, a)
@@ -1236,7 +1235,9 @@ class _GraphBuilderMixin:
         if not self.can_restart or not math.isfinite(r_val):
             return True
 
-        min_frac_cost = min(a.cost_ex for a in self._actions_rare_frac)
+        cheapest = min(self._actions_rare_frac, key=lambda a: a.cost_ex)
+        min_frac_cost = cheapest.cost_ex
+        rule = self.engine.kernel.operator_for(cheapest.lever).rule
         n_jp = self.n_jackpots
         max_eff_credit = min(max(self.jackpot_resales), 0.95 * r_val) if n_jp else 0.0
         min_sell_q = (r_val - max_eff_credit) if n_jp else r_val
@@ -1247,8 +1248,10 @@ class _GraphBuilderMixin:
             st = states[s]
             assert st is not None
             hm = st[1]
-            tot_m = st[3] + st[4]
-            n_hits = hm.bit_count()
+            eligible, tot_m = _fracture_pool(st, rule)
+            if not eligible or tot_m < rule.min_mods:
+                continue
+            n_hits = eligible.bit_count()
             p_miss = (tot_m - n_hits) / tot_m
             if min_frac_cost + p_miss * r_val < values_net[s] - 1e-6:
                 cand_states.append((s, hm, p_miss, n_hits / tot_m))

@@ -7,14 +7,15 @@ from __future__ import annotations
 from typing import Any
 
 from poe2brain.crafting.hypergraph.models import (
+    _DESEC_TARGET,
     HyperState,
+    _fracture_pool,
     _HyperPoolBucket,
     _HyperTransition,
 )
 from poe2brain.crafting.mdp_solver import MdpAction, compile_solver_actions
 from poe2brain.crafting.mechanics import (
     forced_mod_is_fractured,
-    fracture_excludes_desecrated,
     parse_currency_rule,
 )
 from poe2brain.crafting.pool import (
@@ -453,7 +454,7 @@ class _TransitionsMixin:
             ns = s_cnt if is_p else s_cnt + 1
 
             if hw > 0:
-                nhit, nblk, nlock = self._canonicalize_masks(
+                nhit, nblk, nlock, _ = self._canonicalize_masks(
                     hit_mask | bit, blocked_mask, locked_mask
                 )
                 ncw = self._canonicalize_whittle(
@@ -464,7 +465,7 @@ class _TransitionsMixin:
 
             if bw > 0:
                 if track_blk & bit:
-                    nhit2, nblk2, nlock2 = self._canonicalize_masks(
+                    nhit2, nblk2, nlock2, _ = self._canonicalize_masks(
                         hit_mask, blocked_mask | bit, locked_mask
                     )
                     cw_cand = (
@@ -685,79 +686,36 @@ class _TransitionsMixin:
             can_w,
         ) = state
 
-        # Omen of Light removes ONLY the desecrated modifier
+        # Omen of Light removes the Desecrated mod, even when it is a target.
         if has_light:
-            if desec == 0:
+            if not desec:
                 return [], 0.0, 0.0
-            if desec == 1:
-                if p_cnt <= 0:
-                    return [], 0.0, 0.0
-                ncw = self._canonicalize_whittle(
-                    rarity_int,
-                    hit_mask,
-                    blocked_mask,
-                    p_cnt - 1,
-                    s_cnt,
-                    has_frac,
-                    locked_mask,
-                    False,
+            is_hit = desec >= _DESEC_TARGET
+            if is_hit:
+                idx = desec - _DESEC_TARGET
+                is_p = self.spec_is_prefix[idx]
+                hit_mask, blocked_mask, locked_mask, _ = self._canonicalize_masks(
+                    hit_mask & ~(1 << idx), blocked_mask, locked_mask
                 )
-                return (
-                    [
-                        (
-                            (
-                                rarity_int,
-                                hit_mask,
-                                blocked_mask,
-                                p_cnt - 1,
-                                s_cnt,
-                                0,
-                                jp_idx,
-                                has_frac,
-                                locked_mask,
-                                ncw,
-                            ),
-                            1.0,
-                        )
-                    ],
-                    0.0,
-                    0.0,
-                )
-            if desec == 2:
-                if s_cnt <= 0:
-                    return [], 0.0, 0.0
-                ncw = self._canonicalize_whittle(
-                    rarity_int,
-                    hit_mask,
-                    blocked_mask,
-                    p_cnt,
-                    s_cnt - 1,
-                    has_frac,
-                    locked_mask,
-                    False,
-                )
-                return (
-                    [
-                        (
-                            (
-                                rarity_int,
-                                hit_mask,
-                                blocked_mask,
-                                p_cnt,
-                                s_cnt - 1,
-                                0,
-                                jp_idx,
-                                has_frac,
-                                locked_mask,
-                                ncw,
-                            ),
-                            1.0,
-                        )
-                    ],
-                    0.0,
-                    0.0,
-                )
-            return [], 0.0, 0.0
+            else:
+                is_p = desec == 1
+            np, ns = p_cnt - is_p, s_cnt - (not is_p)
+            ncw = self._canonicalize_whittle(
+                rarity_int, hit_mask, blocked_mask, np, ns, has_frac, locked_mask, is_hit and can_w
+            )
+            nxt = (
+                rarity_int,
+                hit_mask,
+                blocked_mask,
+                np,
+                ns,
+                0,
+                jp_idx,
+                has_frac,
+                locked_mask,
+                ncw,
+            )
+            return [(nxt, 1.0)], 0.0, float(is_hit)
 
         hit_p, hit_s, blk_p, blk_s = self._mask_side_counts(hit_mask, blocked_mask)
         frac_junk_p = self.fixed_frac_junk_p
@@ -813,7 +771,7 @@ class _TransitionsMixin:
                 out_w: dict[HyperState, float] = {}
                 inv = 1.0 / tot_w
                 for bi in blks_p:
-                    nhit_w, nblk_w, nlock_w = self._canonicalize_masks(
+                    nhit_w, nblk_w, nlock_w, _ = self._canonicalize_masks(
                         hit_mask, blocked_mask & ~(1 << bi), locked_mask
                     )
                     ncw = self._canonicalize_whittle(
@@ -833,7 +791,7 @@ class _TransitionsMixin:
                     )
                     out_w[st2] = out_w.get(st2, 0.0) + inv
                 for bi in blks_s:
-                    nhit_w, nblk_w, nlock_w = self._canonicalize_masks(
+                    nhit_w, nblk_w, nlock_w, _ = self._canonicalize_masks(
                         hit_mask, blocked_mask & ~(1 << bi), locked_mask
                     )
                     ncw = self._canonicalize_whittle(
@@ -934,18 +892,20 @@ class _TransitionsMixin:
         collat_prob = (len(rem_hits) + rem_imp) * inv
 
         for hi, is_p in rem_hits:
-            nhit, nblk, nlock = self._canonicalize_masks(
-                hit_mask & ~(1 << hi), blocked_mask, locked_mask
+            nhit, nblk, nlock, nd = self._canonicalize_masks(
+                hit_mask & ~(1 << hi),
+                blocked_mask,
+                locked_mask,
+                0 if desec == _DESEC_TARGET + hi else desec,
             )
             np = p_cnt - (1 if is_p else 0)
             ns = s_cnt - (0 if is_p else 1)
-            nd = 0 if (desec == 3 and nhit == 0) else desec
             ncw = self._canonicalize_whittle(rarity_int, nhit, nblk, np, ns, has_frac, nlock, can_w)
             st2 = (rarity_int, nhit, nblk, np, ns, nd, jp_idx, has_frac, nlock, ncw)
             out[st2] = out.get(st2, 0.0) + inv
 
         for bi, is_p in rem_blks:
-            nhit, nblk, nlock = self._canonicalize_masks(
+            nhit, nblk, nlock, _ = self._canonicalize_masks(
                 hit_mask, blocked_mask & ~(1 << bi), locked_mask
             )
             np = p_cnt - (1 if is_p else 0)
@@ -1227,7 +1187,9 @@ class _TransitionsMixin:
                 return None
             if not is_p and s_cnt >= self.max_s:
                 return None
-            nhit, nblk, nlock = self._canonicalize_masks(hit_mask | bit, blocked_mask, locked_mask)
+            nhit, nblk, nlock, _ = self._canonicalize_masks(
+                hit_mask | bit, blocked_mask, locked_mask
+            )
             np = p_cnt + (1 if is_p else 0)
             ns = s_cnt + (0 if is_p else 1)
             ncw = self._canonicalize_whittle(2, nhit, nblk, np, ns, has_frac, nlock, can_w)
@@ -1351,15 +1313,15 @@ class _TransitionsMixin:
                     continue
                 new_has_frac = st_rem[7] or lands_fractured
                 new_locked = (st_rem[8] | bit) if lands_fractured else st_rem[8]
-                nhit, nblk, nlock = self._canonicalize_masks(
-                    st_rem[1] | bit, st_rem[2], new_locked
+                nhit, nblk, nlock, nd = self._canonicalize_masks(
+                    st_rem[1] | bit, st_rem[2], new_locked, st_rem[5]
                 )
                 np = rp + (1 if is_p else 0)
                 ns = rs + (0 if is_p else 1)
                 ncw = self._canonicalize_whittle(
                     2, nhit, nblk, np, ns, new_has_frac, nlock, st_rem[9]
                 )
-                st2 = (2, nhit, nblk, np, ns, st_rem[5], st_rem[6], new_has_frac, nlock, ncw)
+                st2 = (2, nhit, nblk, np, ns, nd, st_rem[6], new_has_frac, nlock, ncw)
                 acc_p[st2] = acc_p.get(st2, 0.0) + p_rem
                 total_valid += p_rem
             if total_valid <= 0.0:
@@ -1369,33 +1331,24 @@ class _TransitionsMixin:
             return list(acc_p.items()), pen, col
 
         if kind == OperatorKind.FRACTURE:
-            rule = parse_currency_rule(act.lever)
-            min_mods = rule.min_mods if rule is not None and rule.min_mods > 0 else 4
-            excl_desec = fracture_excludes_desecrated(rule)
-            desec_cnt = 1 if (excl_desec and desec != 0) else 0
-            fracturable_mods = (p_cnt + s_cnt) - desec_cnt
-            if rarity_int != 2 or has_frac or fracturable_mods < min_mods or hit_mask == 0:
+            rule = self.engine.kernel.operator_for(act.lever).rule
+            eligible, fracturable_mods = _fracture_pool(state, rule)
+            if rarity_int != 2 or has_frac or fracturable_mods < rule.min_mods or not eligible:
                 return None
-            hit_indices = [i for i in range(self.k) if hit_mask & (1 << i)]
-            if excl_desec and desec == 3:
-                fracturable_hits = len(hit_indices) - 1
-                if fracturable_hits <= 0:
-                    return None
-                per_hit_prob = (fracturable_hits / len(hit_indices)) / fracturable_mods
-            else:
-                fracturable_hits = len(hit_indices)
-                per_hit_prob = 1.0 / fracturable_mods
+            per_hit_prob = 1.0 / fracturable_mods
             out_f: dict[HyperState, float] = {}
-            for hi in hit_indices:
-                nhit_f, nblk_f, nlock_f = self._canonicalize_masks(
-                    hit_mask, blocked_mask, locked_mask | (1 << hi)
+            for hi in range(self.k):
+                if not eligible & (1 << hi):
+                    continue
+                nhit_f, nblk_f, nlock_f, nd = self._canonicalize_masks(
+                    hit_mask, blocked_mask, locked_mask | (1 << hi), desec
                 )
                 ncw = self._canonicalize_whittle(
                     2, nhit_f, nblk_f, p_cnt, s_cnt, True, nlock_f, can_w
                 )
-                st2 = (2, nhit_f, nblk_f, p_cnt, s_cnt, desec, jp_idx, True, nlock_f, ncw)
+                st2 = (2, nhit_f, nblk_f, p_cnt, s_cnt, nd, jp_idx, True, nlock_f, ncw)
                 out_f[st2] = out_f.get(st2, 0.0) + per_hit_prob
-            miss_cnt = fracturable_mods - fracturable_hits
+            miss_cnt = fracturable_mods - eligible.bit_count()
             miss_prob = miss_cnt / fracturable_mods
             if miss_cnt > 0:
                 ncw = self._canonicalize_whittle(
@@ -1442,11 +1395,11 @@ class _TransitionsMixin:
                 np = p_cnt + (1 if is_p else 0)
                 ns = s_cnt + (0 if is_p else 1)
                 if active_mask & (1 << ti):
-                    nhit, nblk, nlock = self._canonicalize_masks(
-                        hit_mask | (1 << ti), blocked_mask, locked_mask
+                    nhit, nblk, nlock, nd = self._canonicalize_masks(
+                        hit_mask | (1 << ti), blocked_mask, locked_mask, _DESEC_TARGET + ti
                     )
                     ncw = self._canonicalize_whittle(2, nhit, nblk, np, ns, has_frac, nlock, can_w)
-                    st2 = (2, nhit, nblk, np, ns, 3, jp_idx, has_frac, nlock, ncw)
+                    st2 = (2, nhit, nblk, np, ns, nd, jp_idx, has_frac, nlock, ncw)
                 else:
                     nd = 1 if is_p else 2
                     ncw = self._canonicalize_whittle(
