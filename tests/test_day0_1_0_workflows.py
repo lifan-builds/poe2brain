@@ -740,3 +740,93 @@ def test_collect_1_0_crafting_pool_warnings_alloys_jewels_and_wand_bleed() -> No
     wand_bleed = eng.resolve_target(wand.poe2db_slug, "AbyssModWandUlamanPrefixBleedMagnitude", 82)
     wand_warns = collect_1_0_crafting_pool_warnings(wand, [wand_bleed])
     assert any("74–89% increased Damage Over Time" in w for w in wand_warns)
+
+
+def test_day0_valour_and_stealth_conflicts_use_enabled_skill_mechanics() -> None:
+    from poe2brain.pob.audit_synergies import _detect_resource_and_stealth_conflicts
+
+    stats = BuildStats(
+        active_skills=[
+            "Honourbound Blade",
+            "Maul",
+            "Eclipse",
+            "Duplicity",
+            "Purity of Fire",
+            "Skeletal Sniper",
+            "Skeletal Sniper Minion",
+            "Ancestral Warrior Totem",
+            "Blink",
+            "Fire Trap",
+        ]
+    )
+    findings = dict(_detect_resource_and_stealth_conflicts(stats, {}, {}, [], lambda en, zh: en))
+    assert "Rage / Darkness" in findings["valour_rage_darkness_conflict"]
+    assert "no Presence" in findings["stealth_presence_conflict"]
+    assert findings["stealth_minion_totem_conflict"].count("Skeletal Sniper") == 1
+    assert "Ancestral Warrior Totem" in findings["stealth_minion_totem_conflict"]
+    cooldown = findings["stealth_cooldown_conflict"]
+    assert "Blink" in cooldown and "Fire Trap" not in cooldown
+    assert "Traps regain one" in cooldown
+
+    trap = BuildStats(keystones=["Stealth", "Valour"], active_skills=["Fire Trap"])
+    skills = {
+        "socketGroups": [
+            {"enabled": False, "gems": [{"name": "Rage"}, {"name": "Blink"}]},
+            {
+                "gems": [
+                    {"name": "Darkness", "enabled": False},
+                    {"name": "Minion Pact", "isSupport": True},
+                ]
+            },
+        ]
+    }
+    assert not _detect_resource_and_stealth_conflicts(
+        trap, skills, {}, [{"raw": "Against the Darkness"}], lambda en, zh: en
+    )
+
+
+def test_day0_death_recap_mixed_hit_and_dot() -> None:
+    from poe2brain.pob.hc_audit import parse_death_recap_text
+
+    parsed = parse_death_recap_text(
+        "Damage source: Fire Lord\nPrevious hit: 250 Cold\n"
+        "Lethal hit: 1,234 Physical + 550 Lightning\n"
+        "Lethal DoT: Poison 47.5/s\nLethal: Corrupted Blood"
+    )
+    assert parsed["source"] == "Fire Lord"
+    assert parsed["lethal_types"] == ["physical", "lightning", "poison", "corrupted blood"]
+    assert [e["amount"] for e in parsed["events"]] == [250, 1234, 550, 47.5, None]
+    assert [e["kind"] for e in parsed["events"]] == ["hit", "hit", "hit", "dot", "stored"]
+    assert parse_death_recap_text("Bleeding, Chaos, Ignite, Fire")["lethal_types"] == [
+        "bleed",
+        "chaos",
+        "ignite",
+        "fire",
+    ]
+    assert parse_death_recap_text("Death Recap")["events"] == []
+    mixed = parse_death_recap_text(
+        "Source: Fire Lord | Lethal Hit: 6,000 damage (Physical); Non-lethal DoT: Chaos 25"
+    )
+    assert mixed["source"] == "Fire Lord" and mixed["lethal_types"] == ["physical"]
+    assert mixed["events"][0]["amount"] == 6000 and mixed["events"][0]["kind"] == "hit"
+
+
+def test_day0_campaign_act_six_note_and_milestones() -> None:
+    from poe2brain.models.builds import QuestRewardStatus
+    from poe2brain.pob.audit import _audit_permanent_campaign_quests
+    from poe2brain.pob.leveling_pack import DEFAULT_BUILD_MILESTONES
+
+    assert all("interlude" not in step.label.lower() for step in DEFAULT_BUILD_MILESTONES)
+    _, warnings = _audit_permanent_campaign_quests(
+        sust_stats=BuildStats(level=85, allocated_nodes=108),
+        char_info=None,
+        items=[],
+        unknown_resists=set(),
+        loc=lambda en, zh: en,
+        unselected_quests=[
+            QuestRewardStatus(
+                key="six", act="Act 6", area="Area", source="Boss", kind="fixed", reward="+10 Life"
+            )
+        ],
+    )
+    assert "Acts 5–6" in warnings[-1] and "Interludes" in warnings[-1]

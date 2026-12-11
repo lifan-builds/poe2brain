@@ -267,6 +267,8 @@ def test_native_trap_and_mine_limits(live_bridge: Pob2Bridge) -> None:
     stats = BuildService(bridge=live_bridge).get_stats(slot="limits")
     assert stats.active_trap_limit == 2
     assert stats.active_mine_limit == 3
+    raw = BuildService(bridge=live_bridge).audit_build(slot="limits").raw_stats
+    assert (raw.active_trap_limit, raw.active_mine_limit) == (2, 3)
 
 
 def test_audit_restores_skill_selections_after_calculation_errors(tmp_path: Path) -> None:
@@ -1609,10 +1611,13 @@ def _connected_path_to_keystone(
     """Return a valid connected passive path from class start to `target_node_id`."""
     from collections import deque
 
-    from poe2brain.knowledge.tree import try_load_passive_tree
+    from poe2brain.knowledge.tree import PassiveTree, parse_lua_table
 
-    tree = try_load_passive_tree(version=tree_version)
-    assert tree is not None
+    # Use the overlay runtime's Lua tree. The 0_5 JSON export has null group entries.
+    tree_path = get_pob2_paths().src_dir / "TreeData" / tree_version / "tree.lua"
+    tree = PassiveTree.from_raw_dict(
+        parse_lua_table(tree_path.read_text(encoding="utf-8")), tree_version=tree_version
+    )
     start_id = tree.get_class(class_name).start_node_id  # type: ignore[union-attr]
     parent: dict[int, int | None] = {start_id: None}
     q: deque[int] = deque([start_id])

@@ -113,9 +113,8 @@ def poe2_pob_eval_item(
     def _run() -> dict[str, Any]:
         svc = common.get_build_service()
         common.ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
-        pob_text = _normalize_pob2_item_text(item_text)
         diff = svc.diff_item(
-            pob_text,
+            item_text,
             target_slot=equip_slot,
             slot=slot,
             price_exalted=price_exalted,
@@ -324,14 +323,19 @@ def execute_pob_hc_audit(
     apply_dewater: bool = False,
     overcap_target: int = 30,
     lang: BuildLanguage | None = None,
+    death_recap: str | None = None,
 ) -> dict[str, Any]:
+    from poe2brain.pob.hc_audit import audit_hc_readiness
+
     svc = common.get_build_service()
     if source and source.strip():
         svc.load_build(source.strip(), slot=slot)
         common.save_pob_slot_snapshot(svc, slot)
     else:
         common.ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
-    report = svc.audit_hc_rip_risks(
+    report = audit_hc_readiness(
+        svc,
+        death_recap=death_recap,
         slot=slot,
         apply_dewater=apply_dewater,
         top_defensive_nodes=top_nodes,
@@ -373,13 +377,15 @@ def poe2_pob_hc_audit(
     apply_dewater: bool = False,
     overcap_target: int = 30,
     lang: BuildLanguage | None = None,
+    death_recap: str | None = None,
 ) -> dict[str, Any]:
-    """Audit Hardcore Pinnacle Boss one-shot Max Hits, Bleed/Poison ES bypass, & Gold respecs."""
+    """Audit Hardcore Max Hits, ES bypass and respecs. Paste Death Recap text for fixes."""
     return common._safe_tool_call(
         lambda: execute_pob_hc_audit(
             source=source,
             slot=slot,
             top_nodes=top_nodes,
+            death_recap=death_recap,
             apply_dewater=apply_dewater,
             overcap_target=overcap_target,
             lang=lang,

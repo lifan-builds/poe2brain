@@ -550,6 +550,8 @@ Implicits: 0
     single = build_service.diff_item(
         gg_wand, target_slot="Weapon 1", slot="main", price_exalted=25.0
     )
+    assert single.item_fit["mod_count"] == 5
+    assert single.item_fit["primary_driver"] == "DPS"
     assert single.full_dps_delta > 300.0
     assert single.dps_per_exalted is not None and single.dps_per_exalted > 10.0
 
@@ -1619,3 +1621,124 @@ def test_list_valid_supports_excludes_legacy_and_drop_disabled_gems(
         assert by_name["Bhatair's Vengeance"]["isLineage"] is True
     if "Zarokh's Revolt" in by_name:
         assert by_name["Zarokh's Revolt"]["isLineage"] is True
+
+
+def test_audit_checks_third_set_after_safe_primary_swap() -> None:
+    from unittest.mock import Mock
+
+    from poe2brain.pob.audit import audit_build
+
+    service = Mock()
+    service.bridge.request_timeout = 30
+    active = {
+        "CalculatedWeaponSet": 1,
+        "TotalEHP": 10000,
+        "FireResist": 75,
+        "SpiritCalculated": True,
+        "SpiritUnreserved": 20,
+        "ActiveTrapLimit": 2,
+    }
+    safe = {**active, "CalculatedWeaponSet": 2}
+    third = {
+        **active,
+        "TotalEHP": 5000,
+        "FireResist": 50,
+        "MissingFireResist": 25,
+        "SpiritUnreserved": -10,
+        "Str": 50,
+        "ReqStr": 70,
+    }
+    service.bridge.call.return_value = {
+        "items": [],
+        "rawStats": {"ActiveMineLimit": 3},
+        "sustainableStats": active,
+        "tree": {"treeVersion": "1_0", "notables": [{"name": "Valour"}, {"name": "Rage"}]},
+        "weaponSwap": {
+            "hasWeaponSwap": True,
+            "activeSet": 1,
+            "alternateSet": 2,
+            "alternateStats": safe,
+            "alternateSets": [
+                {"set": 3, "stats": third},
+                {"set": 2, "stats": safe},
+            ],
+        },
+    }
+    audit = audit_build(service)
+    assert audit.raw_stats.active_mine_limit == 3
+    assert audit.raw_stats.active_trap_limit is None
+    assert audit.sustainable_pinnacle_stats.active_trap_limit == 2
+    assert audit.sustainable_pinnacle_stats.active_mine_limit is None
+    assert "valour_rage_darkness_conflict" in audit.warning_codes
+    swap = audit.weapon_swap_audit
+    assert swap.alternate_set == 2 and swap.alternate_attributes_met
+    assert len(swap.swap_warnings) == 4
+    assert all("Weapon Set 3" in warning for warning in swap.swap_warnings)
+    assert "weapon_swap_trap" in audit.bottleneck_codes
+    payload = service.bridge.call.return_value
+    payload["weaponSwap"]["alternateSets"] = {"2": safe, "3": third}
+    payload["weaponSwap"]["ws2Populated"] = True
+    payload["skills"] = {
+        "spiritReservations": [{"skillName": "Blink", "weaponSet": "Set 1+2", "totalReserved": 60}]
+    }
+    assert "spirit_dual_weapon_set_overlap" not in audit_build(service).warning_codes
+    payload["skills"]["spiritReservations"][0]["weaponSet"] = "Set 1+3"
+    overlap = audit_build(service)
+    assert "spirit_dual_weapon_set_overlap" in overlap.warning_codes
+    assert any("overlap on alternate Weapon Set 3" in w for w in overlap.warnings)
+
+
+def test_hc_recap_prioritizes_lethal_damage_for_loaded_build(build_service: BuildService) -> None:
+    from poe2brain.pob.hc_audit import audit_hc_readiness
+
+    report = audit_hc_readiness(
+        build_service,
+        top_defensive_nodes=0,
+        death_recap="Killed by: Boss\nEarlier hit: Cold 50\nLethal hit: Fire 999,999\n"
+        "Lethal DoT: Poison 200\nLethal: Corrupted Blood",
+    )
+    analysis = report.death_recap_analysis
+    assert analysis["lethal_types"] == ["fire", "poison", "corrupted blood"]
+    fire, poison, blood = analysis["layers"]
+    assert fire["max_hit"] == report.max_hits["fire"]
+    assert fire["resistance"] == report.dewatered_audit.sustainable_pinnacle_stats.fire_resist
+    assert poison["max_hit"] is None and poison["charm_active"] is False
+    assert blood["kind"] == "stored"
+    fixes = " ".join(analysis["prioritized_fixes"])
+    assert "Fire Max Hit" in fixes and "Cold" not in fixes
+    assert "Corrupted Blood" in fixes and "Antidote" in fixes
+    assert audit_hc_readiness(build_service, top_defensive_nodes=0).death_recap_analysis is None
+
+
+def test_eval_item_fit_reports_sqlite_tiers_and_unknown_rolls() -> None:
+    from unittest.mock import Mock
+
+    from poe2brain.pob.upgrades import eval_item
+
+    service = Mock()
+    service.bridge.call.return_value = {
+        "before": {"EffectiveDPS": 100},
+        "after": {"EffectiveDPS": 110},
+        "pctChange": {"EffectiveDPS": 10, "TotalEHP": 3},
+    }
+    item = (
+        "Rarity: RARE\nThunder\nRuby Ring\nImplicits: 0\n"
+        "+95 to maximum Life\n+28% to Cold Resistance"
+    )
+    fit = eval_item(service, item).item_fit
+    assert fit["mod_count"] == 2
+    assert fit["prefix_count"] == fit["suffix_count"] == 1
+    assert fit["open_prefixes"] == fit["open_suffixes"] == 2
+    assert fit["verdict"] == "upgrade" and fit["primary_driver"] == "DPS"
+    life = fit["mods"][0]
+    assert life["display_tier"] is not None and life["roll_min"] <= 95 <= life["roll_max"]
+    bad_roll = eval_item(service, item.replace("95", "9999")).item_fit["mods"][0]
+    assert bad_roll["display_tier"] is None and bad_roll["roll_percentile"] is None
+    unknown = eval_item(service, item + "\n+10 to Unrecorded Stat").item_fit
+    assert unknown["mods"][-1]["display_tier"] is None
+    assert unknown["open_prefixes"] is None
+    service.bridge.call.return_value["pctChange"]["TotalEHP"] = -12
+    mixed = eval_item(service, item).item_fit
+    assert mixed["verdict"] == "sidegrade" and mixed["primary_driver"] == "EHP"
+    service.bridge.call.return_value["pctChange"]["EffectiveDPS"] = -5
+    assert eval_item(service, item).item_fit["verdict"] == "downgrade"

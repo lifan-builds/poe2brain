@@ -2,6 +2,7 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence, Set
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -1969,3 +1970,213 @@ def audit_hc_rip_risks(
         respec_gold_per_point=respec_unit,
         pinnacle_ready=dewatered.pinnacle_ready,
     )
+
+
+_RECAP_SOURCE = re.compile(
+    r"^(?:damage source|source|(?:you were )?(?:slain|killed) by)\b\s*[:=-]?\s*(.+)", re.I
+)
+_RECAP_TYPE = re.compile(
+    r"\b(physical|fire|cold|lightning|chaos|bleed(?:ing)?|corrupted blood|poison|ignite)\b",
+    re.I,
+)
+_RECAP_AMOUNT = r"\d+(?:,\d{3})*(?:\.\d+)?"
+_RECAP_LETHAL = re.compile(r"\b(?:lethal|fatal|killing|final|last hit)\b", re.I)
+_RECAP_EARLIER = re.compile(r"\b(?:previous|earlier|non[- ]?lethal)\b", re.I)
+_RECAP_DOT = re.compile(r"\b(?:dot|damage over time|per second)\b|/s\b", re.I)
+
+
+def parse_death_recap_text(text: str) -> dict[str, Any]:
+    """Read typed damage events from a pasted recap, preserving missing amounts."""
+    source = None
+    events: list[dict[str, Any]] = []
+    # An amount or a type may be on the next labelled line.
+    text = re.sub(
+        r"(?im)^(.*(?:hit|dot|damage over time|lethal|damage type).*?)\n"
+        r"\s*(?:damage type|amount|damage amount)\s*:\s*", r"\1 ", text
+    )
+    for line in re.split(r"(?i)[\n;|]|\s+[–—-]\s+(?=lethal|fatal|hit|dot|damage)", text):
+        line = line.strip()
+        if match := _RECAP_SOURCE.match(line):
+            source = match[1].strip()
+            continue
+        earlier = bool(_RECAP_EARLIER.search(line))
+        lethal = bool(_RECAP_LETHAL.search(line)) and not earlier
+        types = list(_RECAP_TYPE.finditer(line))
+        last = 0
+        for index, damage in enumerate(types):
+            kind = damage[0].lower().replace("bleeding", "bleed")
+            end = types[index + 1].start() if index + 1 < len(types) else len(line)
+            before = line[last : damage.start()]
+            after = line[damage.end() : end]
+            amount = re.search(rf"({_RECAP_AMOUNT})(?:\s+damage)?\s*\(?\s*$", before, re.I)
+            last = damage.end()
+            if not amount:
+                amount = re.match(
+                    rf"(?:\s+(?:hit|damage(?: over time)?|dot))?\s*[:=(\-]?\s*({_RECAP_AMOUNT})",
+                    after,
+                    re.I,
+                )
+                if amount:
+                    last += amount.end()
+            if kind == "corrupted blood":
+                mode = "stored"
+            elif kind in {"bleed", "poison", "ignite"} or _RECAP_DOT.search(line):
+                mode = "dot"
+            else:
+                mode = "hit"
+            events.append(
+                {
+                    "damage_type": kind,
+                    "kind": mode,
+                    "amount": float(amount[1].replace(",", "")) if amount else None,
+                    "lethal": False if earlier else (True if lethal else None),
+                }
+            )
+    explicit_lethal = any(event["lethal"] for event in events)
+    for event in events:
+        if event["lethal"] is None:
+            event["lethal"] = not explicit_lethal
+    return {
+        "source": source,
+        "events": events,
+        "lethal_types": _dedup_preserve([e["damage_type"] for e in events if e["lethal"]]),
+    }
+
+
+def audit_hc_readiness(
+    service: BuildService,
+    slot: str = "main",
+    *,
+    apply_dewater: bool = False,
+    top_defensive_nodes: int = 5,
+    overcap_target: int = 30,
+    lang: str | None = None,
+    death_recap: str | None = None,
+) -> HcRipAuditReport:
+    """Prioritize the loaded build's survival fixes using only pasted Death Recap text."""
+    report = service.audit_hc_rip_risks(
+        slot=slot,
+        apply_dewater=apply_dewater,
+        top_defensive_nodes=top_defensive_nodes,
+        overcap_target=overcap_target,
+        lang=lang,
+    )
+    if death_recap is None:
+        return report
+
+    recap = parse_death_recap_text(death_recap)
+    stats = report.dewatered_audit.sustainable_pinnacle_stats
+    zh = is_zh_language(lang)
+    fixes: list[tuple[int, str]] = []
+
+    def recommend(priority: int, en: str, cn: str) -> None:
+        fixes.append((priority, _to_zh_locale(cn, lang) if zh else en))
+
+    charms_disabled = any(
+        risk.risk_id == "pragmatism_1_0_passive_charms" for risk in report.rip_risks
+    )
+    layers = []
+    measured = stats.model_dump(exclude_unset=True)
+    for event in recap["events"]:
+        if not event["lethal"]:
+            continue
+        damage = event["damage_type"]
+        element = {"poison": "chaos", "ignite": "fire", "bleed": "physical"}.get(damage, damage)
+        label = element.title()
+        max_hit = report.max_hits.get(element) if event["kind"] == "hit" else None
+        resist = measured.get(f"{element}_resist")
+        regen = measured.get("life_regen")
+        cb_cap = stats.life * 0.5 if damage == "corrupted blood" and stats.life > 0 else None
+        charm = {"bleed": "Staunching", "poison": "Antidote", "ignite": "Dousing"}.get(damage)
+        covered = None
+        if charm:
+            covered = not charms_disabled and any(
+                charm.lower() in name.lower() for name in report.equipped_charms
+            )
+        layers.append(
+            {
+                **event,
+                "max_hit": max_hit or None,
+                "resistance": resist,
+                "charm_active": covered,
+                "life_regen": regen if event["kind"] != "hit" else None,
+                "corrupted_blood_cap": cb_cap,
+            }
+        )
+        if element == "chaos" and (report.has_chaos_inoculation or stats.chaos_immune):
+            recommend(
+                1, "Verify Chaos Inoculation was active at death.", "请核实死亡时异灵之体是否生效。"
+            )
+            continue
+        if resist is not None:
+            missing = measured.get(f"missing_{element}_resist")
+            cap = resist + missing if missing is not None else 75
+            if resist < cap:
+                recommend(
+                    1,
+                    f"Raise {label} Resistance from {resist:g}% to {cap:g}%.",
+                    f"将{_ZH_ELEM_NAMES[label]}抗性从 {resist:g}% 提升至 {cap:g}%。",
+                )
+        if damage == "corrupted blood":
+            recommend(
+                1,
+                "Clear stored Corrupted Blood with overflowing Life recovery before "
+                "the next Life loss. It can double that loss.",
+                "以溢出的生命回复清除腐化之血，防止后续生命损失翻倍。",
+            )
+        if event["kind"] == "hit" and not max_hit:
+            recommend(
+                2,
+                f"Verify the missing {label} Max Hit in PoB2.",
+                f"请在 PoB2 中核实缺失的 {label} 最大承伤。",
+            )
+        if max_hit:
+            amount = event["amount"]
+            if amount is not None and amount >= max_hit:
+                recommend(
+                    1,
+                    f"Raise {label} Max Hit above {amount:,.0f} "
+                    f"(currently {max_hit:,.0f}) with more mitigation or effective Life.",
+                    f"增加减伤或有效生命，将{label}最大承伤从 {max_hit:,.0f} "
+                    f"提高到 {amount:,.0f} 以上。",
+                )
+            else:
+                recommend(
+                    3,
+                    f"Check Life and mitigation uptime against the {label} Max Hit "
+                    f"of {max_hit:,.0f}.",
+                    f"核实生命与减伤能否维持 {label} 最大承伤 {max_hit:,.0f}。",
+                )
+        if charm and not covered:
+            if charms_disabled:
+                recommend(
+                    2,
+                    "Pragmatism prevents Charm triggers. Use another ailment defence.",
+                    "实用主义禁用护符触发，请另行补足异常状态防御。",
+                )
+            else:
+                recommend(
+                    2,
+                    f"Equip a {charm} Charm against {damage}.",
+                    f"装备 {charm} 护符应对 {damage}。",
+                )
+        if event["kind"] == "dot":
+            if regen is None:
+                recommend(
+                    2,
+                    f"Check sustained recovery against {damage}.",
+                    f"核实应对 {damage} 的持续回复。",
+                )
+            else:
+                recommend(
+                    2 if regen <= 0 else 3,
+                    f"Improve sustained recovery against {damage} (Life regeneration {regen:g}/s).",
+                    f"提高持续回复以应对 {damage}（每秒生命回复 {regen:g}）。",
+                )
+
+    recap["layers"] = layers
+    recap["prioritized_fixes"] = _dedup_preserve(
+        [message for _, message in sorted(fixes, key=lambda pair: pair[0])]
+    )
+    report.death_recap_analysis = recap
+    return report

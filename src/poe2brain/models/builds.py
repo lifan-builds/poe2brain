@@ -579,6 +579,7 @@ class TrialReadinessReport(Poe2Model):
 
 
 class HcRipAuditReport(Poe2Model):
+    death_recap_analysis: dict[str, Any] | None = None
     slot_name: str = "main"
     dewatered_audit: DewateredAudit
     max_hits: dict[str, float] = Field(default_factory=dict)
@@ -681,6 +682,7 @@ class ItemUpgradeDiff(Poe2Model):
     equipment_slot: str
     candidate_label: str | None = None
     candidate_item_text: str | None = None
+    item_fit: dict[str, Any] | None = None
     price_exalted: float | None = None
 
     full_dps_before: float = 0.0
@@ -714,6 +716,9 @@ class ItemUpgradeDiff(Poe2Model):
     dps_per_exalted: float | None = None
     ehp_per_exalted: float | None = None
     warnings: list[str] = Field(default_factory=list)
+
+
+ItemEvalReport = ItemUpgradeDiff
 
 
 class StatWeightEntry(Poe2Model):

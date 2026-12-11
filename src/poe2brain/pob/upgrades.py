@@ -15,6 +15,7 @@ from poe2brain.models.builds import (
     BuildStats,
     EquipmentSlotDiff,
     GoldRespecEstimate,
+    ItemEvalReport,
     ItemUpgradeDiff,
     SkillGroupDiff,
     SlotStatWeights,
@@ -26,6 +27,7 @@ from poe2brain.pob.bridge import Pob2BridgeError
 from poe2brain.pob.cn import normalize_item_text_for_pob2
 
 if TYPE_CHECKING:
+    from poe2brain.models.items import ParsedItem
     from poe2brain.pob.service import BuildService
 
 
@@ -940,7 +942,81 @@ def compare_slots(
     )
 
 
-def diff_item(
+def _parse_pob_item_mods(text: str) -> ParsedItem | None:
+    """Translate PoB's counted implicit block and inline domains to clipboard sections."""
+    from poe2brain.trade.item_parser import parse_clipboard_item
+
+    marker = re.search(r"(?m)^Implicits:\s*(\d+)\s*$", text)
+    if not marker:
+        return None
+    header = text[: marker.start()].splitlines()
+    sections = [line for line in header if ":" not in line or line.startswith("Rarity:")]
+    for line in header:
+        if line.startswith("Item Level:"):
+            sections.extend(["--------", line])
+    sections.extend(["--------", "{ Explicit Modifier }"])
+    for index, line in enumerate(text[marker.end() :].strip().splitlines()):
+        if line in {"Corrupted", "Twice Corrupted", "Sanctified", "Mirrored"}:
+            sections.extend(["--------", line])
+            continue
+        domain = "implicit" if index < int(marker[1]) else ""
+        if tag := re.match(r"^\{(implicit|enchant|rune|fractured|crafted|desecrated)\}", line):
+            domain = tag[1]
+            line = line[tag.end() :]
+        sections.append(f"{line} ({domain})" if domain else line)
+    return parse_clipboard_item("\n".join(sections))
+
+
+def _item_fit(diff: ItemUpgradeDiff, item: ParsedItem | None) -> dict[str, Any]:
+    """Mixed DPS/EHP changes are sidegrades. A broken requirement overrides gains."""
+    changes = {"DPS": diff.full_dps_pct, "EHP": diff.total_ehp_pct}
+    driver = max(changes, key=lambda key: abs(changes[key]))
+    low, high = min(changes.values()), max(changes.values())
+    if diff.is_brick or (high <= 0 and low < 0):
+        verdict = "downgrade"
+    elif low >= 0 and high > 0:
+        verdict = "upgrade"
+    else:
+        verdict = "sidegrade"
+
+    mods = []
+    known_sides = True
+    for mod in item.mods if item else ():
+        if mod.domain in {"explicit", "fractured", "crafted", "desecrated"} and not mod.affix_side:
+            known_sides = False
+        # The parser may select the nearest SQLite row even when no tier fits.
+        matches = len(mod.values) == len(mod.roll_ranges) and all(
+            bounds.min <= value <= bounds.max
+            for value, bounds in zip(mod.values, mod.roll_ranges, strict=True)
+        )
+        mods.append(
+            {
+                "text": mod.raw_text,
+                "affix_side": mod.affix_side,
+                "values": mod.values,
+                "display_tier": mod.display_tier if matches else None,
+                "roll_ranges": [r.model_dump() for r in mod.roll_ranges]
+                if matches and mod.roll_ranges
+                else None,
+                "roll_min": mod.roll_min if matches else None,
+                "roll_max": mod.roll_max if matches else None,
+                "roll_percentile": mod.roll_percentile if matches else None,
+            }
+        )
+    return {
+        "mod_count": len(mods) if item else None,
+        "prefix_count": item.prefix_count if item and known_sides else None,
+        "suffix_count": item.suffix_count if item and known_sides else None,
+        "open_prefixes": item.open_prefixes if item and known_sides else None,
+        "open_suffixes": item.open_suffixes if item and known_sides else None,
+        "mods": mods,
+        "verdict": verdict,
+        "primary_driver": driver if changes[driver] else None,
+        "driver_pct": changes[driver],
+    }
+
+
+def eval_item(
     service: BuildService,
     item_text: str,
     *,
@@ -948,15 +1024,27 @@ def diff_item(
     slot: str = "main",
     label: str | None = None,
     price_exalted: float | None = None,
-) -> ItemUpgradeDiff:
+) -> ItemEvalReport:
+    from poe2brain.trade.item_parser import parse_clipboard_item, parsed_item_to_pob2_text
+
     pob_item_text = normalize_item_text_for_pob2(item_text)
+    if "--------" in pob_item_text or pob_item_text.lstrip().startswith("Item Class:"):
+        parsed = parse_clipboard_item(pob_item_text)
+        pob_item_text = parsed_item_to_pob2_text(parsed)
+    else:
+        parsed = _parse_pob_item_mods(pob_item_text)
     params: dict[str, Any] = {"slot": slot, "itemText": pob_item_text}
     if target_slot is not None:
         params["targetSlot"] = target_slot
     if label is not None:
         params["label"] = label
     raw = service.bridge.call("diff_item", params)
-    return _to_item_upgrade_diff(raw, item_text=pob_item_text, price_exalted=price_exalted)
+    report = _to_item_upgrade_diff(raw, item_text=pob_item_text, price_exalted=price_exalted)
+    report.item_fit = _item_fit(report, parsed)
+    return report
+
+
+diff_item = eval_item
 
 
 def diff_items_batch(
