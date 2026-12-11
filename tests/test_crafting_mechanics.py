@@ -82,6 +82,13 @@ def test_currency_rule_details_and_non_operators(catalog: PoolCatalog) -> None:
     cranium = parse_currency_rule(catalog.resolve_lever("preserved_cranium"))
     assert cranium is not None and cranium.kind == OperatorKind.DESECRATION_BONE
     assert cranium.item_classes == ("Jewel",)
+    with pytest.raises(RemovedLeverError):
+        catalog.resolve_lever("preserved_vertebrae")
+    legacy_vertebrae = catalog.resolve_lever("preserved_vertebrae", allow_legacy=True)
+    assert legacy_vertebrae.is_active_drop_in_patch is False
+    assert all(
+        lv.lever_id != "preserved_vertebrae" for lv in catalog.list_levers(active_only=True)
+    )
     for lever_id in ("divine_orb", "vaal_orb", "orb_of_chance", "mirror_of_kalandra"):
         assert parse_currency_rule(catalog.resolve_lever(lever_id)) is None
 
@@ -140,6 +147,10 @@ def test_kernel_operator_table_is_derived_from_rules() -> None:
             "omen_of_greater_exaltation",
             "omen_of_catalysing_exaltation",
         }
+        bone_ids = {
+            sp.lever.lever_id for sp in kernel.operators_of_kind(OperatorKind.DESECRATION_BONE)
+        }
+        assert "preserved_vertebrae" not in bone_ids
         rib = next(
             sp
             for sp in kernel.operators_of_kind(OperatorKind.DESECRATION_BONE)

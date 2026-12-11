@@ -723,18 +723,20 @@
   },
   {
     "slug": "crafting_homogenising_and_recombinators_removed",
-    "title": "Omen of Homogenising Exaltation/Coronation (Removed 0.4) & Recombinators (Phased Out 0.5)",
+    "title": "Omen of Homogenising Exaltation/Coronation & Preserved Vertebrae (Removed 0.4) & Recombinators (Phased Out 0.5)",
     "category": "crafting",
     "tags": [
       "homogenising exaltation",
       "recombinator",
+      "preserved vertebrae",
+      "waystone desecration",
       "removed",
       "legacy",
       "omen"
     ],
-    "poe1_or_stale_trap": "Building crafting plans around 'Omen of Homogenising Exaltation' (0.1-0.3 meta) or 'Recombinators' (0.2-0.4 meta) in a live PoE2 league.",
-    "poe2_live_rule": "GGG removed Omen of Homogenising Exaltation and Omen of Homogenising Coronation from drop pools in Patch 0.4 because tag-matching Exalts made crafting too deterministic, and phased out Recombinators in Patch 0.5 alongside the Verisium Runeforging overhaul. Legacy copies still appear in Standard trade dictionaries, so active-league planners MUST exclude them by default.",
-    "formula_expr": "ActiveInLeague(HomogenisingOmens, Recombinator) = FALSE",
+    "poe1_or_stale_trap": "Building crafting plans around 'Omen of Homogenising Exaltation' (0.1-0.3 meta), 'Preserved Vertebrae' / Waystone Desecration (removed 0.4.0), or 'Recombinators' (0.2-0.4 meta) in a live PoE2 league.",
+    "poe2_live_rule": "GGG removed Omen of Homogenising Exaltation, Omen of Homogenising Coronation, and Preserved Vertebrae (disabling Waystone Desecration) from drop pools in Patch 0.4.0, and phased out Recombinators in Patch 0.5 alongside the Verisium Runeforging overhaul; none were restored in 1.0.0. Legacy copies still appear in Standard trade dictionaries, so active-league planners MUST exclude them by default.",
+    "formula_expr": "ActiveInLeague(HomogenisingOmens, PreservedVertebrae, Recombinator) = FALSE",
     "source_ref": "PoE2 Patch 0.4 & 0.5 Crafting Notes",
     "patch_verified": "1.0.0"
   },
@@ -777,7 +779,7 @@
       "omen of light"
     ],
     "poe1_or_stale_trap": "Confusing Desecration with PoE1 Aisling/Veiled Chaos Orbs, trying to use Gnawed Bones on ilvl 82 endgame bases, or thinking an item can hold multiple Desecrated mods naturally.",
-    "poe2_live_rule": "Abyssal Bones Desecrate a Rare item by slot: Jawbones (Weapon/Quiver), Ribs (Armour), Collarbones (Amulets/Rings/Belts). Bone tiers: Gnawed (ilvl <= 64 ONLY), Preserved (any ilvl, floor=1), Ancient (any ilvl, minimum modifier level = 40!). If 6 mods are full, Desecration removes 1 random mod first; items with a Desecrated mod cannot be Desecrated again (unless removed via Annul + Omen of Light, which removes Desecrated mods with 100% certainty!). Unveiling at the Well of Souls presents 3 choices without replacement (rerollable once via Omen of Abyssal Echoes); Omen of the Liege / Blackblooded / Sovereign guarantees Amanamu / Kurgal / Ulaman faction mods.",
+    "poe2_live_rule": "Abyssal Bones Desecrate a Rare item by slot: Jawbones (Weapon/Quiver), Ribs (Armour), Collarbones (Amulets/Rings/Belts), and Preserved Cranium (Jewels). Preserved Vertebrae (Waystone Desecration) was removed in Patch 0.4.0 and remains disabled in 1.0.0. Bone tiers: Gnawed (ilvl <= 64 ONLY), Preserved (any ilvl, floor=1), Ancient (any ilvl, minimum modifier level = 40!). If 6 mods are full, Desecration removes 1 random mod first; items with a Desecrated mod cannot be Desecrated again (unless removed via Annul + Omen of Light, which removes Desecrated mods with 100% certainty!). Unveiling at the Well of Souls presents 3 choices without replacement (rerollable once via Omen of Abyssal Echoes); Omen of the Liege / Blackblooded / Sovereign guarantees Amanamu / Kurgal / Ulaman faction mods.",
     "formula_expr": "HitProb_Well = 1 - P(3 misses w/o replacement); w/ Echoes = 1 - (1 - HitProb_Well)^2",
     "source_ref": "RePoE keywords.min.json[Abyssalify] & base_items.min.json[AbyssalBenchTicket*, Omen*]",
     "patch_verified": "1.0.0"
