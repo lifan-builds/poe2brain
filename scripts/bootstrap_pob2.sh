@@ -30,7 +30,7 @@ LUAJIT_COMMIT="2460b3ff93a1c955de3d62cfc825de7d68dc272e"
 LUAUTF8_TAG="0.1.6"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_POB2_COMMIT="$(python3 -c 'import pathlib, re, sys; m = re.search(r"POB2_PINNED_COMMIT:\s*str\s*=\s*\"([^\"]+)\"", pathlib.Path(sys.argv[1]).read_text("utf-8")); print(m.group(1) if m else "")' "${SCRIPT_DIR}/../src/poe2brain/config.py" 2>/dev/null || true)"
-POB2_PINNED_COMMIT="${POE2BRAIN_POB2_REF:-${DEFAULT_POB2_COMMIT:-dcfa74d121b8c4763270b2524bf000428176a774}}"
+POB2_PINNED_COMMIT="${POE2BRAIN_POB2_REF:-${DEFAULT_POB2_COMMIT:-c5f803d8959c3c5c460ccde14a41a2a21ce3d35b}}"
 POB2_UPSTREAM_URL="https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2.git"
 
 SEED_ROOT="${POE2BRAIN_OSS_SEED_DIR:-/tmp/poe2brain-oss}"

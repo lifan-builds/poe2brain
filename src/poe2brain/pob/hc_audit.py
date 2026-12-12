@@ -104,27 +104,16 @@ def _evaluate_hc_rip_risks(
         or (sust_stats.life == 1.0 and sust_stats.chaos_resist >= 100.0)
     )
 
-    charms: list[str] = []
-    has_bleed_charm = False
-    has_poison_charm = False
-    for it in items or ():
-        if not isinstance(it, Mapping):
-            continue
-        slot_nm = str(it.get("slot") or "")
-        if slot_nm.startswith("Charm"):
-            c_name = str(it.get("name") or "").strip()
-            c_base = str(it.get("baseName") or "").strip()
-            if c_name and c_base and c_base.lower() not in c_name.lower():
-                nm = f"{c_name} ({c_base})"
-            else:
-                nm = c_name or c_base
-            if nm:
-                charms.append(nm)
-            low_nm = nm.lower()
-            if "staunching" in low_nm or "bleed" in low_nm:
-                has_bleed_charm = True
-            if "antidote" in low_nm or "poison" in low_nm or "amethyst" in low_nm:
-                has_poison_charm = True
+    oasis = "Oasis" in sust_stats.keystones or bool(raw.get("Oasis"))
+    pragmatism = _find_pragmatism(items)
+    usable_slots = () if oasis else CHARM_SLOTS[: int(raw.get("CharmLimit", 0))]
+    charms = [
+        item.get("baseName") or item["name"]
+        for item in items or ()
+        if item.get("slot") in usable_slots and item.get("active")
+    ]
+    has_bleed_charm = "Staunching Charm" in charms
+    has_poison_charm = "Antidote Charm" in charms
 
     for res_name, (value, missing) in _elemental_resistances(sust_stats).items():
         if missing > 0 and res_name not in unknown_resists:
@@ -179,10 +168,11 @@ def _evaluate_hc_rip_risks(
                     ),
                     summary=_loc(
                         f"Capped elemental resistance overcap ({en_list}) is below the "
-                        f"+{eff_overcap_target}% target; Elemental Exposure (-{exp_pct}%) or curse "
-                        "penetration will uncap these resistances in combat.",
+                        f"+{eff_overcap_target}% target. Overcap buffers resistance reductions "
+                        f"from Exposure (-{exp_pct}%) and curses. Penetration applies separately "
+                        "to Hits after the cap.",
                         f"当前元素抗性溢出余量（{zh_list}）低于 +{eff_overcap_target}% 安全缓冲，"
-                        f"遭遇元素曝露（-{exp_pct}%）或诅咒减抗时会在实战中掉出满抗。",
+                        f"溢出可抵消元素曝露（-{exp_pct}%）或诅咒减抗。穿透在抗性封顶后单独作用于击中。",
                     ),
                     metric_value=round(min_ov, 1),
                     threshold_value=float(eff_overcap_target),
@@ -363,7 +353,6 @@ def _evaluate_hc_rip_risks(
             )
         )
 
-    pragmatism = _find_pragmatism(items)
     if (
         not has_ci
         and sust_stats.energy_shield >= 400.0
@@ -382,7 +371,10 @@ def _evaluate_hc_rip_risks(
         )
         charm_status = []
         charm_status_zh = []
-        if pragmatism is not None:
+        if oasis:
+            charm_status.append("Oasis disables Charms")
+            charm_status_zh.append("绿洲禁用护符")
+        elif pragmatism is not None:
             charm_status.append("Pragmatism disables active Charm triggers in 1.0")
             charm_status_zh.append("1.0 实用主义胸甲禁用主动护符触发")
         else:
@@ -392,6 +384,12 @@ def _evaluate_hc_rip_risks(
             if not has_poison_charm:
                 charm_status.append("no Antidote Charm")
                 charm_status_zh.append("缺少解毒护符")
+                if "Amethyst Charm" in charms:
+                    charm_status.append(
+                        "Amethyst grants Chaos Resistance after a Chaos Hit. "
+                        "Antidote grants Poison immunity"
+                    )
+                    charm_status_zh.append("紫晶护符仅在受到混沌击中后提供混沌抗性，无法免疫中毒")
         charm_note = f" ({', '.join(charm_status)})" if charm_status else " (Belt Charms present)"
         charm_note_zh = (
             f"（{'、'.join(charm_status_zh)}）" if charm_status_zh else "（已装备腰带护符）"
@@ -419,10 +417,9 @@ def _evaluate_hc_rip_risks(
                 threshold_value=2000.0,
                 mitigation=_loc(
                     "Allocate Chaos Inoculation (immune to BOTH Chaos Damage AND Bleeding) or "
-                    "stack >= 2,200 unreserved Life, 75% Chaos Res, and "
-                    "Staunching/Antidote Charms.",
+                    "stack >= 2,200 unreserved Life, 75% Chaos Res and Bleed/Poison immunity.",
                     "点出异灵之体（同时免疫混沌伤害与流血），或堆高未保留生命（>=2,200）、"
-                    "75% 混沌抗性并携带止血/解毒护符。",
+                    "75% 混沌抗性并补足流血和中毒免疫。",
                 ),
             )
         )
@@ -520,9 +517,9 @@ def _evaluate_hc_rip_risks(
                 metric_value=round(sust_stats.phys_max_hit, 1),
                 threshold_value=12000.0,
                 mitigation=_loc(
-                    "Increase raw ES/Life pool, Physical Taken as Elemental (Cloak of Flame / "
-                    "Helmet mods), or Deflection (40% hit mitigation).",
-                    "提高生命/护盾总量、增加物理伤害转为元素承受（烈焰之袍/头盔词缀）或偏斜几率。",
+                    "Increase Life, ES, Armour or Physical Taken as Elemental. Deflection "
+                    "and Block are probabilistic and cannot guarantee a larger Max Hit.",
+                    "提高生命、护盾、护甲或物理转元素承受。偏斜与格挡有概率失效，无法保证提高最大承伤。",
                 ),
             )
         )
@@ -703,8 +700,7 @@ def _evaluate_hc_rip_risks(
                 threshold_value=30.0,
                 mitigation=_loc(
                     "Maintain overflowing Life recovery (Life Regen, Leech, or Life Flask) "
-                    "to cleanse stored CB before taking follow-up hits, or equip a "
-                    "Staunching/Bleed Charm.",
+                    "to cleanse stored CB before taking follow-up hits.",
                     "保持溢出生命回复（自然回血/偷取/生命药剂）及时清除层数，并注意躲避后续重击。",
                 ),
             )
@@ -813,7 +809,7 @@ def _evaluate_hc_rip_risks(
                 ),
             )
         )
-    if pragmatism is not None:
+    if pragmatism is not None and not oasis:
         risks.append(
             HcRipRisk(
                 risk_id="pragmatism_1_0_passive_charms",
@@ -842,7 +838,7 @@ def _evaluate_hc_rip_risks(
                 ),
             )
         )
-    elif len(charms) <= 3:
+    elif not oasis and len(charms) <= 3:
         if not is_pre_1_0_tree:
             overlay_charm_en = ""
             overlay_charm_zh = ""
@@ -1138,8 +1134,8 @@ def evaluate_trial_readiness(
     if evasion_reliant:
         sek_avoid.append(
             _loc(
-                "You have no Evasion (collapses Evasion/Deflection Honour mitigation)",
-                "你没有闪避值（摧毁闪避/偏斜荣誉减伤）",
+                "You have no Evasion (loss of hit avoidance)",
+                "你没有闪避值（无法闪避击中）",
             )
         )
         sek_risks.append(
@@ -1155,11 +1151,9 @@ def evaluate_trial_readiness(
                     f"偏斜 {sust_stats.deflect_chance:.0f}%）",
                 ),
                 summary=_loc(
-                    "Evasion and Deflection supply this build's primary hit avoidance in "
-                    "Sekhema. Taking 'You have no Evasion' strips your Honour mitigation and "
-                    "turns every Floor 4 projectile or trap into full Honour damage.",
-                    "该构筑在丝克玛试炼中主要依靠闪避与偏斜避免荣誉损耗。"
-                    "拿到「你没有闪避值」后每次投射物或陷阱命中都将吃满荣誉伤害。",
+                    "Evasion avoids eligible Hits and Deflection can reduce Hit damage. "
+                    "Losing Evasion increases Honour risk. Neither guarantees survival.",
+                    "闪避可避开部分击中，偏斜有几率降低击中伤害。失去闪避会增加荣誉损失风险。",
                 ),
                 metric_value=round(sust_stats.evasion, 1),
                 threshold_value=3000.0,
@@ -1317,9 +1311,9 @@ def evaluate_trial_readiness(
             metric_value=phys_max_hit,
             threshold_value=6000.0,
             mitigation=_loc(
-                "Raise Life/ES pool, add Physical Taken as Elemental or Deflection, and cap "
+                "Raise Life/ES pool, add Physical Taken as Elemental, and cap "
                 "75% Honour Resistance on Relics.",
-                "提高生命/护盾池、补充物转元素或偏斜，并用圣物堆满 75% 荣誉抗性。",
+                "提高生命/护盾池、补充物转元素，并用圣物堆满 75% 荣誉抗性。",
             ),
         )
         sek_risks.append(sp_risk)
@@ -1531,9 +1525,9 @@ def evaluate_trial_readiness(
                 metric_value=phys_max_hit,
                 threshold_value=12000.0,
                 mitigation=_loc(
-                    "Increase raw Life/ES pool, Armour, Physical Taken as Elemental, or "
-                    "Deflection/Block to >= 12,000 Phys Max Hit.",
-                    "提升生命/护盾池、护甲、物转元素或偏斜/格挡，将物理最大承伤补足至 >= 12,000。",
+                    "Raise Life, ES, Armour or Physical Taken as Elemental to reach "
+                    ">= 12,000 Phys Max Hit even on an unblocked, undeflected Hit.",
+                    "提升生命/护盾池、护甲或物转元素，将物理最大承伤补足至 >= 12,000。",
                 ),
             )
         )
@@ -1648,9 +1642,9 @@ def evaluate_trial_readiness(
                 metric_value=round(sust_stats.life_unreserved, 1),
                 threshold_value=1800.0,
                 mitigation=_loc(
-                    "Allocate Chaos Inoculation or equip Staunching + Antidote Charms and "
+                    "Allocate Chaos Inoculation or secure Bleed and Poison immunity and "
                     "unreserve >= 2,000 Life.",
-                    "点出异灵之体，或携带止血+解毒护符并将未保留生命提升至 >= 2,000。",
+                    "点出异灵之体，或补足流血和中毒免疫并将未保留生命提升至 >= 2,000。",
                 ),
             )
         )
@@ -2079,18 +2073,12 @@ def audit_hc_readiness(
     def recommend(priority: int, en: str, cn: str) -> None:
         fixes.append((priority, _to_zh_locale(cn, lang) if zh else en))
 
-    charms_disabled = any(
-        risk.risk_id == "pragmatism_1_0_passive_charms" for risk in report.rip_risks
-    )
-    active_charms = set()
-    if report.equipped_charms and not charms_disabled:
-        summary = service.bridge.call("get_build_summary", {"slot": slot})
-        usable_slots = CHARM_SLOTS[: int(summary["stats"]["CharmLimit"])]
-        active_charms = {
-            item["baseName"]
-            for item in summary["items"]
-            if item["slot"] in usable_slots and item["active"]
-        }
+    disabled_by = None
+    if "Oasis" in stats.keystones:
+        disabled_by = "Oasis"
+    elif any(risk.risk_id == "pragmatism_1_0_passive_charms" for risk in report.rip_risks):
+        disabled_by = "Pragmatism"
+    active_charms = set() if disabled_by else set(report.equipped_charms)
     layers = []
     measured = stats.model_dump(exclude_unset=True)
     for event in recap["events"]:
@@ -2160,11 +2148,11 @@ def audit_hc_readiness(
                     f"核实生命与减伤能否维持 {label} 最大承伤 {max_hit:,.0f}。",
                 )
         if charm and not covered:
-            if charms_disabled:
+            if disabled_by:
                 recommend(
                     2,
-                    "Pragmatism prevents Charm triggers. Use another ailment defence.",
-                    "实用主义禁用护符触发，请另行补足异常状态防御。",
+                    f"{disabled_by} prevents Charm triggers. Use another ailment defence.",
+                    f"{disabled_by} 禁用护符触发，请另行补足异常状态防御。",
                 )
             else:
                 recommend(

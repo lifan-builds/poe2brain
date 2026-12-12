@@ -409,6 +409,7 @@ def _audit_weapon_swaps(
     warning_codes: list[str],
     warnings: list[str],
 ) -> WeaponSwapAudit | None:
+    active_set = int(ws_raw.get("activeSet") or sust_stats.weapon_set or 1)
     primary: WeaponSwapAudit | None = None
     for number, alt_stats in alternates.items():
         swap_warns: list[str] = []
@@ -475,7 +476,7 @@ def _audit_weapon_swaps(
             continue
         primary = WeaponSwapAudit(
             has_weapon_swap=True,
-            active_set=int(ws_raw.get("activeSet") or 1),
+            active_set=active_set,
             alternate_set=number,
             alternate_skill_group=alt_stats.calculated_skill_group,
             alternate_main_skill=alt_stats.main_skill,
@@ -499,4 +500,6 @@ def _audit_weapon_swaps(
             newly_uncapped_resists=newly_uncapped,
             swap_warnings=swap_warns,
         )
-    return primary
+    if primary is None:
+        return None
+    return primary.model_copy(update={"stats_by_set": {active_set: sust_stats, **alternates}})

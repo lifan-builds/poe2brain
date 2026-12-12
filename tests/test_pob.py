@@ -1072,9 +1072,8 @@ def test_rank_radius_jewels_controlled_metamorphosis_and_against_darkness(
     assert top.per_point_delta >= 0.0
 
     amazon = Path(__file__).resolve().parents[1] / "benchmarks/fixtures/amazon_ice_shot.xml"
-    build_service.load_build(amazon, slot="socket_oracle")
-    # Allocate a connected socket before testing a jewel swap at zero path cost.
-    baseline = build_service.alloc_passive_nodes([31683], slot="socket_oracle")
+    # The repaired 0_5 tree has five allocated sockets in this fixture.
+    baseline = build_service.load_build(amazon, slot="socket_oracle")
     atd_report = build_service.rank_radius_jewels(
         "Against the Darkness", slot="socket_oracle", max_path_dist=0, top_n=5
     )
@@ -1084,6 +1083,7 @@ def test_rank_radius_jewels_controlled_metamorphosis_and_against_darkness(
         for c in atd_report.candidates
     )
     leader = atd_report.candidates[0]
+    assert leader.socket_allocated and leader.socket_path_dist == 0
     raw_item = "\n".join(
         [
             "Rarity: UNIQUE",
@@ -1672,6 +1672,12 @@ def test_audit_checks_third_set_after_safe_primary_swap() -> None:
     assert "valour_rage_darkness_conflict" in audit.warning_codes
     swap = audit.weapon_swap_audit
     assert swap.alternate_set == 2 and swap.alternate_attributes_met
+    assert set(swap.stats_by_set) == {1, 2, 3}
+    assert swap.stats_by_set[2].spirit_unreserved == 20
+    assert swap.stats_by_set[3].spirit_unreserved == -10
+    assert swap.stats_by_set[3].total_ehp == 5000
+    assert not swap.stats_by_set[3].attributes_met
+    assert swap.stats_by_set[3].fire_resist == 50
     assert len(swap.swap_warnings) == 4
     assert all("Weapon Set 3" in warning for warning in swap.swap_warnings)
     assert "weapon_swap_trap" in audit.bottleneck_codes
@@ -1780,3 +1786,39 @@ def test_pob_metadata_preserves_mod_domain_and_tier(domain: str) -> None:
     assert tagged.mods[0].domain == domain
     assert tagged.prefix_count == plain.prefix_count == 1
     assert tagged.mods[0].display_tier == plain.mods[0].display_tier is not None
+
+
+def test_block_chances_and_hc_charm_coverage() -> None:
+    from poe2brain.pob.hc_audit import _evaluate_hc_rip_risks
+    from poe2brain.pob.stats import _to_build_stats
+
+    stats = _to_build_stats(
+        {"BlockChance": 41, "EffectiveBlockChance": 23, "EnergyShield": 1500, "Life": 1000}
+    )
+    assert (stats.block_chance, stats.effective_block_chance) == (41, 23)
+    items = [
+        {"slot": "Charm 1", "active": True, "baseName": "Amethyst Charm"},
+        {"slot": "Charm 2", "active": True, "baseName": "Antidote Charm"},
+        {"slot": "Charm 3", "active": False, "baseName": "Staunching Charm"},
+    ]
+
+    def check(limit: int) -> tuple[str, list[str]]:
+        risks, _, charms = _evaluate_hc_rip_risks(
+            stats,
+            items=items,
+            raw_pob_stats={"CharmLimit": limit, "FireResistOverCap": 10},
+            lang="en",
+        )
+        by_id = {risk.risk_id: risk for risk in risks}
+        assert "Penetration applies separately" in by_id["thin_resist_overcap"].summary
+        return by_id["bleed_poison_es_bypass"].summary, charms
+
+    summary, charms = check(1)
+    assert "no Antidote" in summary and "after a Chaos Hit" in summary
+    assert charms == ["Amethyst Charm"]
+    summary, charms = check(3)
+    assert "no Antidote" not in summary and "no Staunching" in summary
+    assert len(charms) == 2
+    stats.keystones.append("Oasis")
+    summary, charms = check(3)
+    assert "Oasis" in summary and charms == []

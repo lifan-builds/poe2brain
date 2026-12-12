@@ -363,6 +363,7 @@ class WeaponSwapAudit(Poe2Model):
     alternate_resists: dict[str, float] = Field(default_factory=dict)
     newly_uncapped_resists: list[str] = Field(default_factory=list)
     swap_warnings: list[str] = Field(default_factory=list)
+    stats_by_set: dict[int, dict[str, Any]] = Field(default_factory=dict)
 
 
 class UnparsedModifier(Poe2Model):

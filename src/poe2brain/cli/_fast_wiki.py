@@ -225,6 +225,7 @@ def _fast_wiki_mechanic(
             expanded_tokens.append(alts)
 
         fact_scores: dict[str, float] = {}
+        exact_tag_slugs: set[str] = set()
         for row in all_facts:
             slug = str(row["slug"])
             title = str(row["title"]).lower()
@@ -237,8 +238,11 @@ def _fast_wiki_mechanic(
             pts = 0.0
             if slug == low_raw.replace(" ", "_"):
                 pts += 70.0
-            if low_raw in title or any(low_raw == tg for tg in tags):
-                pts += 55.0
+            if low_raw in tags:
+                exact_tag_slugs.add(slug)
+                pts += 120.0
+            elif low_raw in title:
+                pts += 25.0
             header_groups = sum(1 for grp in expanded_tokens if any(a in header_hay for a in grp))
             matched_groups = sum(1 for grp in expanded_tokens if any(a in hay for a in grp))
             if expanded_tokens and header_groups == len(expanded_tokens):
@@ -270,11 +274,18 @@ def _fast_wiki_mechanic(
                 add_pts = max(1.0, -float(r["rscore"])) + weight
                 fact_scores[slug] = fact_scores.get(slug, 0.0) + add_pts
 
-        sorted_fact_slugs = sorted(fact_scores.keys(), key=lambda s: -fact_scores[s])
+        sorted_fact_slugs = sorted(
+            fact_scores,
+            key=lambda s: (
+                s != low_raw.replace(" ", "_"),
+                s not in exact_tag_slugs,
+                -fact_scores[s],
+            ),
+        )
         if len(sorted_fact_slugs) > 1:
             top_score = fact_scores[sorted_fact_slugs[0]]
             if top_score >= 65.0:
-                cutoff = top_score * 0.50
+                cutoff = top_score * (0.65 if sorted_fact_slugs[0] in exact_tag_slugs else 0.50)
                 pruned = [s for s in sorted_fact_slugs if fact_scores[s] >= cutoff]
                 sorted_fact_slugs = pruned or sorted_fact_slugs[:1]
         ranked_slugs = sorted_fact_slugs[:limit]

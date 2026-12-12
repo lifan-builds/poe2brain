@@ -13,7 +13,9 @@ from poe2brain.knowledge.db import GamedataDB
 from poe2brain.models.builds import (
     BuildStats,
     UnmodeledMechanicWarning,
+    weapon_set_includes,
 )
+from poe2brain.pob.slots import WEAPON_SETS, weapon_set_for_slot
 
 _CONDITIONAL_PADDING_SUPPORTS: tuple[tuple[str, str], ...] = (
     (
@@ -150,29 +152,23 @@ _UNMODELED_SKILL_RULES: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
 )
 
 
-_ELE_EXPOSURE_SKILL_NEEDLES: tuple[str, ...] = (
-    "frost bomb",
-    "fire exposure",
-    "cold exposure",
-    "lightning exposure",
-    "elemental exposure",
-)
-_ELE_RES_CURSE_NEEDLES: tuple[str, ...] = (
-    "flammability",
-    "conductivity",
-    "hypothermia",
-    "elemental weakness",
-)
-_ELE_PEN_SUPPORT_NEEDLES: tuple[str, ...] = (
-    "fire penetration",
-    "cold penetration",
-    "lightning penetration",
-    "elemental penetration",
-)
+_ELEMENTS = {"fire", "cold", "lightning"}
+_ELE_RES_CURSE_NEEDLES = {
+    "flammability": "fire",
+    "conductivity": "lightning",
+    "hypothermia": "cold",
+    "elemental weakness": "elemental",
+}
+_ELE_PEN_SUPPORT_NEEDLES = tuple(f"{element} penetration" for element in (*_ELEMENTS, "elemental"))
+_ELE_EXPOSURE_SKILL_NEEDLES = tuple(f"{element} exposure" for element in (*_ELEMENTS, "elemental"))
 _ELE_PEN_TEXT_RE = re.compile(
-    r"penetrates?\s+\d+%?\s*(?:enemy\s+)?(?:fire|cold|lightning|elemental)\s+resistance",
+    r"penetrates?\s+\d+%?\s*(?:enemy\s+)?(fire|cold|lightning|elemental)\s+resistance",
     re.IGNORECASE,
 )
+
+
+def _resist_elements(text: str) -> set[str]:
+    return {element for element in _ELEMENTS if element in text.lower()} or _ELEMENTS
 
 
 def _detect_resist_inversion_and_ignore_anti_synergies(
@@ -184,181 +180,143 @@ def _detect_resist_inversion_and_ignore_anti_synergies(
     config_raw: Mapping[str, Any] | None = None,
     lang: str | None = None,
 ) -> list[tuple[str, str]]:
-    """Detect mathematically verified resistance-inversion & ignore-res anti-synergies.
-
-    Grounded directly in PoE2 / PoB2 CalcOffence.lua:471-480 & 4507-4533:
-    - Exposure & Elemental Curses apply BEFORE resistance inversion, reducing inverted gain
-      (or turning negative resist into POSITIVE enemy resistance!).
-    - Penetration cannot reduce resistance below 0% in PoE2 (without Leopold's Applause),
-      making Penetration dead weight on inverted hits (already < 0%) and on Crit hits that
-      ignore non-negative elemental resistances (Invoker Sunder my Enemies...).
-    """
+    """Compare modifiers affecting the same elemental hit, before and after inversion."""
     zh = is_zh_language(lang)
-    findings: list[tuple[str, str]] = []
-
-    enabled_skills: list[str] = []
-    enabled_supports: list[str] = []
-    if isinstance(skills_info, Mapping):
-        for grp in skills_info.get("socketGroups") or ():
-            if not isinstance(grp, Mapping) or not grp.get("enabled", True):
+    findings: dict[str, str] = {}
+    config = (config_raw or {}).get("input", config_raw or {})
+    groups = [g for g in (skills_info or {}).get("socketGroups", ()) if g.get("enabled", True)]
+    nodes = [
+        node
+        for bucket in ("ascendancyNodes", "keystones", "notables")
+        for node in (tree_info or {}).get(bucket) or ()
+    ]
+    for number in WEAPON_SETS:
+        mods = []
+        leopolds = False
+        for item in items:
+            if weapon_set_for_slot(item.get("slot") or "") not in (None, number):
                 continue
-            for gem in grp.get("gems") or ():
-                if not isinstance(gem, Mapping) or not gem.get("enabled", True):
-                    continue
-                gname = str(gem.get("name") or gem.get("nameSpec") or "").strip()
-                if not gname:
-                    continue
+            name = (item.get("name") or item.get("title") or "").lower()
+            leopolds |= "leopold's applause" in name or "leopolds applause" in name
+            mods.extend((item.get("raw") or item.get("rawText") or "").lower().splitlines())
+        for node in nodes:
+            if weapon_set_includes(node.get("weaponSet") or "All", number):
+                mods.append(node.get("name", "").lower())
+                mods.extend(stat.lower() for stat in node.get("stats") or ())
+        ignore = sust_stats.crit_chance >= 40 and any(
+            "sunder my enemies" in m
+            or "critical hits ignore enemy monster elemental resistances" in m
+            for m in mods
+        )
+        inversion = set()
+        gear_pen = set()
+        for mod in mods:
+            if "empowered" in mod and config.get("conditionEmpowered") is False:
+                continue
+            if "resistance values as inverted" in mod or "resistances are inverted" in mod:
+                inversion.update(_resist_elements(mod))
+            for match in _ELE_PEN_TEXT_RE.finditer(mod):
+                gear_pen.update(_resist_elements(match[1]))
+
+        debuffs = {
+            f"Config:{key}": _resist_elements(key)
+            for key, value in config.items()
+            if key.lower().endswith("exposure") and value and value != "None"
+        }
+        bound_groups = [
+            group
+            for group in groups
+            if weapon_set_includes(group.get("weaponSet") or "All", number)
+            and group.get(f"weaponSet{number}", True)
+            and weapon_set_for_slot(group.get("slot") or "") in (None, number)
+        ]
+        # Curses affect the enemy across skills on the same set. Supports are local.
+        for group in bound_groups:
+            for gem in group.get("gems") or ():
+                name = gem.get("name") or gem.get("nameSpec") or ""
+                if (
+                    gem.get("enabled", True)
+                    and not gem.get("isSupport")
+                    and name.lower() in _ELE_RES_CURSE_NEEDLES
+                ):
+                    debuffs[name] = _resist_elements(_ELE_RES_CURSE_NEEDLES[name.lower()])
+        for group in bound_groups:
+            gems = [gem for gem in group.get("gems") or () if gem.get("enabled", True)]
+            supports = []
+            active = []
+            for gem in gems:
+                name = gem.get("name") or gem.get("nameSpec") or ""
                 if gem.get("isSupport"):
-                    enabled_supports.append(gname)
+                    supports.append(name)
                 else:
-                    enabled_skills.append(gname)
-
-    all_gems = enabled_skills + enabled_supports
-    all_gems_low = [g.lower() for g in all_gems]
-
-    item_names_low: list[str] = []
-    item_texts_low: list[str] = []
-    for it in items:
-        if not isinstance(it, Mapping):
-            continue
-        nm = str(it.get("name") or it.get("title") or "").strip().lower()
-        raw = str(it.get("raw") or it.get("rawText") or "").lower()
-        if nm:
-            item_names_low.append(nm)
-        if raw:
-            item_texts_low.append(raw)
-
-    node_names_low: list[str] = []
-    node_stats_low: list[str] = []
-    if isinstance(tree_info, Mapping):
-        for bucket_key in ("ascendancyNodes", "keystones", "notables"):
-            for nd in tree_info.get(bucket_key) or ():
-                if not isinstance(nd, Mapping):
-                    continue
-                nm = str(nd.get("name") or "").strip().lower()
-                if nm:
-                    node_names_low.append(nm)
-                for st in nd.get("stats") or ():
-                    node_stats_low.append(str(st).lower())
-
-    # 1. Identify active resistance inversion & ignore-non-negative-resist sources
-    inversion_sources: list[str] = []
-    if any("rakiata's flow" in g for g in all_gems_low):
-        inversion_sources.append("Rakiata's Flow")
-    if any("pandemonius" in nm for nm in item_names_low):
-        inversion_sources.append("The Pandemonius")
-    if any(
-        "resistance values as inverted" in txt or "resistances are inverted" in txt
-        for txt in (*item_texts_low, *node_stats_low)
-    ):
-        if not inversion_sources:
-            inversion_sources.append("Inverted Elemental Resistance mod")
-
-    ignore_non_neg_sources: list[str] = []
-    if any("sunder my enemies" in nm for nm in node_names_low) or any(
-        "critical hits ignore enemy monster elemental resistances" in st for st in node_stats_low
-    ):
-        ignore_non_neg_sources.append("Sunder my Enemies...")
-
-    if not inversion_sources and not ignore_non_neg_sources:
-        return findings
-
-    has_leopolds = any(
-        "leopold's applause" in nm or "leopolds applause" in nm for nm in item_names_low
-    )
-
-    # 2. Detect active Exposure & Elemental Resistance Curses
-    exposure_sources: list[str] = []
-    for g in all_gems:
-        gl = g.lower()
-        if any(nd in gl for nd in _ELE_EXPOSURE_SKILL_NEEDLES):
-            if g not in exposure_sources:
-                exposure_sources.append(g)
-    if isinstance(config_raw, Mapping):
-        for k, v in config_raw.items():
-            kl = str(k).lower()
-            if "exposure" in kl and v not in (False, None, 0, "", "None"):
-                label = f"Config:{k}"
-                if label not in exposure_sources:
-                    exposure_sources.append(label)
-
-    curse_sources: list[str] = []
-    for g in enabled_skills:
-        gl = g.lower()
-        if any(nd in gl for nd in _ELE_RES_CURSE_NEEDLES):
-            if g not in curse_sources:
-                curse_sources.append(g)
-
-    # 3. Detect Elemental Penetration investment
-    pen_sources: list[str] = []
-    for g in enabled_supports:
-        gl = g.lower()
-        if any(nd in gl for nd in _ELE_PEN_SUPPORT_NEEDLES):
-            if g not in pen_sources:
-                pen_sources.append(g)
-    if any(_ELE_PEN_TEXT_RE.search(txt) for txt in (*item_texts_low, *node_stats_low)):
-        pen_sources.append("Penetration mods on gear/tree")
-
-    # Emit verified conflicts
-    if inversion_sources and (exposure_sources or curse_sources):
-        inv_lbl = ", ".join(inversion_sources)
-        shred_lbl = ", ".join(exposure_sources + curse_sources)
-        if zh:
-            msg = (
-                f"[反协同/高危] {inv_lbl} 反转敌人元素抗性，但构筑同时携带抗性削减"
-                f"（{shred_lbl}）：曝露与元素诅咒会在反转前先降低敌人抗性"
-                "（50% 抗直接反转成 -50% 为 1.50x；先减 30% 曝露后变 +20% 再反转仅 -20% 为 1.20x，"
-                "亏 20% 总伤；降到 -15% 反转后变 +15% 正抗）。请移除曝露/减抗诅咒或移除反抗。"
+                    active.append(name)
+            empowered = group.get("empowered", config.get("conditionEmpowered"))
+            flow = (
+                any(name.lower() == "rakiata's flow" for name in supports)
+                and empowered is not False
             )
-        else:
-            msg = (
-                f"[ANTI-SYNERGY/HIGH] {inv_lbl} inverts enemy elemental resistances, but the build "
-                f"also applies resistance shred ({shred_lbl}): Exposure and Elemental Curses lower "
-                "enemy resistance BEFORE inversion (e.g., +50% boss resist -> -50% = 1.50x dmg, "
-                "whereas -30% Exposure lowers it to +20% -> -20% = 1.20x [-20% DPS loss], and "
-                "pushing resist negative like -15% inverts into +15% POSITIVE resist!). "
-                "Drop Exposure/Ele Curses or swap out resistance inversion."
-            )
-        findings.append(("resist_inversion_exposure_curse_anti_synergy", msg))
+            if not (flow or inversion or ignore):
+                continue
+            skill = group.get("mainActiveSkillName") or next(iter(active), None)
+            if not skill:
+                continue
+            tags = {
+                tag.lower()
+                for gem in gems
+                if not gem.get("isSupport")
+                for tag in gem.get("tags") or ()
+            }
+            if not tags:
+                tags = _skill_traits().get(skill.lower(), set())
+            damage = _ELEMENTS & tags
+            if not damage and tags & {"physical", "chaos"}:
+                continue
+            damage = damage or _ELEMENTS
+            inverted = damage if flow else damage & inversion
+            source = "Rakiata's Flow (Empowered Hits only)" if flow else "Resistance inversion"
+            scope = f"{skill} (Weapon Set {number})"
+            pen = {
+                name: _resist_elements(name)
+                for name in supports
+                if name.lower().startswith(_ELE_PEN_SUPPORT_NEEDLES)
+            }
+            if gear_pen:
+                pen["gear/tree"] = gear_pen
+            shred = dict(debuffs)
+            for name in active + supports:
+                if name.lower() == "frost bomb":
+                    shred[name] = {"cold"}
+                elif name.lower().startswith(_ELE_EXPOSURE_SKILL_NEEDLES):
+                    shred[name] = _resist_elements(name)
 
-    if inversion_sources and pen_sources and not has_leopolds:
-        inv_lbl = ", ".join(inversion_sources)
-        pen_lbl = ", ".join(pen_sources)
-        if zh:
-            msg = (
-                f"[反协同/注意] {inv_lbl} 反转敌人正抗为负抗，但同时投入元素穿透（{pen_lbl}）"
-                "且未装备 Leopold's Applause：PoE2 穿透下限 0%（CalcOffence minPen=0），"
-                "对已反转成负抗的敌人穿透收益为 0%，建议改用纯增伤辅助/词缀。"
-            )
-        else:
-            msg = (
-                f"[ANTI-SYNERGY] {inv_lbl} already inverts positive enemy resistance below 0%, "
-                f"making Elemental Penetration ({pen_lbl}) dead weight without Leopold's Applause "
-                "(PoE2 penetration cannot reduce resistance below 0%). Replace Penetration with "
-                "a multiplicative damage support or stat."
-            )
-        findings.append(("resist_inversion_penetration_dead_weight", msg))
-
-    if ignore_non_neg_sources and pen_sources and float(sust_stats.crit_chance or 0.0) >= 40.0:
-        ign_lbl = ", ".join(ignore_non_neg_sources)
-        pen_lbl = ", ".join(pen_sources)
-        if zh:
-            msg = (
-                f"[反协同/注意] {ign_lbl} 在暴击时无视敌人非负元素抗性（当前暴击率 "
-                f"{sust_stats.crit_chance:.1f}%）：CalcOffence 会先直接返回 0% 抗性，"
-                f"元素穿透（{pen_lbl}）在暴击时完全无效（即使装备 Leopold's Applause 也不会"
-                "在忽略正抗后继续穿透至负抗），建议替换为暴击伤害/总增辅助。"
-            )
-        else:
-            msg = (
-                f"[ANTI-SYNERGY] {ign_lbl} ignores non-negative enemy elemental resistances on "
-                f"Critical Hits (Crit Chance {sust_stats.crit_chance:.1f}%): CalcOffence returns "
-                f"0% resist before penetration is applied, making Elemental Penetration "
-                f"({pen_lbl}) dead weight on crits (even with Leopold's Applause)."
-            )
-        findings.append(("ignore_ele_res_penetration_dead_weight", msg))
-
-    return findings
+            reductions = ", ".join(name for name, types in shred.items() if types & inverted)
+            if reductions:
+                findings.setdefault(
+                    "resist_inversion_exposure_curse_anti_synergy",
+                    f"[反协同] {scope} 的 {reductions} 在 {source} 反转前降低抗性，可能降低伤害。"
+                    if zh
+                    else f"[ANTI-SYNERGY] {scope}: {reductions} lowers resistance before "
+                    f"{source}, reducing damage on inverted Hits.",
+                )
+            wasted = ", ".join(name for name, types in pen.items() if types & inverted)
+            if wasted and not leopolds:
+                findings.setdefault(
+                    "resist_inversion_penetration_dead_weight",
+                    f"[反协同] {scope} 的 {source} 将正抗反转为负抗时，{wasted} 无收益。"
+                    if zh
+                    else f"[ANTI-SYNERGY] {scope}: {wasted} cannot penetrate below 0% "
+                    f"when {source} inverts positive resistance without Leopold's Applause.",
+                )
+            ignored = ", ".join(name for name, types in pen.items() if types & damage)
+            if ignore and ignored and group.get("isMainSkill", True):
+                findings.setdefault(
+                    "ignore_ele_res_penetration_dead_weight",
+                    f"[反协同] {scope} 的 Sunder my Enemies... 暴击无视非负抗性，{ignored} 无收益。"
+                    if zh
+                    else f"[ANTI-SYNERGY] {scope}: Sunder my Enemies... ignores non-negative "
+                    f"elemental resistances on Critical Hits, bypassing {ignored}.",
+                )
+    return list(findings.items())
 
 
 def _detect_unmodeled_poe2_mechanics(
@@ -440,7 +398,8 @@ def _skill_traits() -> dict[str, set[str]]:
             }:
                 traits.setdefault(row["name"].lower(), set()).update(tags)
         for row in db.query_all(
-            "SELECT name, tags_json, description FROM gems WHERE gem_kind IN ('active', 'spirit')"
+            "SELECT name, tags_json, description FROM gems WHERE is_live_poe2 = 1 "
+            "AND gem_kind IN ('active', 'spirit')"
         ):
             tags = traits.setdefault(row["name"].lower(), set())
             tags.update(json.loads(row["tags_json"]))
@@ -519,9 +478,7 @@ def _detect_resource_and_stealth_conflicts(
         conflicts = []
         if "rage" in traits or re.search(r"\b(rage|rageforged)\b", text):
             conflicts.append("Rage")
-        if "darkness" in traits or re.search(
-            r"\b(darkness|dark fortune|embrace the night)\b", text
-        ):
+        if "darkness" in traits or re.search(r"\b(darkness|dark fortune)\b", text):
             conflicts.append("Darkness")
         if conflicts:
             resources = " / ".join(conflicts)
@@ -529,10 +486,11 @@ def _detect_resource_and_stealth_conflicts(
                 (
                     "valour_rage_darkness_conflict",
                     loc(
-                        f"Valour conflicts with {resources}. Gaining Valour cancels existing Rage "
-                        "and Darkness stacks and prevents gaining either. Choose one resource.",
-                        f"勇武（Valour）与 {resources} 冲突。获得勇武会清除已有的怒火和黑暗层数，"
-                        "并阻止获取两者，请调整资源来源。",
+                        f"Valour conflicts with {resources}. Gaining Valour instead removes an "
+                        "equal amount of existing Rage or Darkness. While you have Valour, "
+                        "you cannot gain either.",
+                        f"勇武（Valour）与 {resources} 冲突。获得勇武会移除等量的怒火或黑暗。"
+                        "持有勇武时无法获得怒火或黑暗。",
                     ),
                 )
             )

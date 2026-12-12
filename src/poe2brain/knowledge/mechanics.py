@@ -651,7 +651,7 @@ def explain_mechanic(
         pts = 0.0
         if slug == low_raw.replace(" ", "_"):
             pts += 70.0
-        if any(low_raw == tg for tg in tags):
+        if low_raw in tags:
             pts += 120.0
             exact_tag_slugs.add(slug)
         elif low_raw in title:
@@ -687,7 +687,10 @@ def explain_mechanic(
             add_pts = max(1.0, -float(r["rscore"])) + weight
             fact_scores[slug] = fact_scores.get(slug, 0.0) + add_pts
 
-    sorted_fact_slugs = sorted(fact_scores.keys(), key=lambda s: -fact_scores[s])
+    sorted_fact_slugs = sorted(
+        fact_scores,
+        key=lambda s: (s != low_raw.replace(" ", "_"), s not in exact_tag_slugs, -fact_scores[s]),
+    )
     # Prune weak prose-only tail noise when a strong title/tag hit exists
     if len(sorted_fact_slugs) > 1:
         top_slug = sorted_fact_slugs[0]
@@ -2065,7 +2068,69 @@ def _probe_elemental_infusions(ctx: _ProbeContext) -> list[_ProbeCheck]:
     ]
 
 
+def _probe_warband_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    if not ctx.is_tree_1_0_or_newer:
+        return []
+    return [
+        (
+            f"PoB2 Lessons in War: {name} ({effect})",
+            f"effectId={effect}," in ctx.tree_lua and f'name="{name}"' in ctx.tree_lua,
+            f"Missing {name} Warband choice {effect}",
+        )
+        for effect, name in ((19007, "Redblade"), (19993, "Mutewind"), (20051, "Brinerot"))
+    ]
+
+
+def _probe_guard_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    if not ctx.has_native_1_0_data:
+        return []
+    return [
+        (
+            "PoB2 CalcDefence.lua: Guard absorption and cap (#2733)",
+            'modDB:Max(nil, "GuardAbsorbLimit")' in ctx.calc_defence_lua
+            and "GuardMaximumBasedOnEnergyShield" in ctx.calc_defence_lua,
+            "Missing Guard limit or Energy Shield cap",
+        ),
+        (
+            "PoB2 CalcPerform.lua: Life and Mana Flask Guard (#2734)",
+            all(
+                f'addFlaskGuard("{resource}"' in ctx.calc_perform_lua
+                for resource in ("Life", "Mana")
+            ),
+            "Missing Life or Mana Flask Guard calculation",
+        ),
+    ]
+
+
+def _probe_decay_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
+    if not ctx.has_native_1_0_data:
+        return []
+    return [
+        (
+            "PoB2 CalcPerform.lua: Decay generation and consumption (#2727)",
+            "doDecay(env)" in ctx.calc_perform_lua
+            and "DecayInflictedPerSecond" in ctx.calc_perform_lua
+            and "output.DecayRemovedTotal" in ctx.calc_perform_lua,
+            "Missing native Decay calculation",
+        )
+    ]
+
+
 _MECHANIC_VERIFICATION_PROBES: dict[str, _ProbeFn] = {
+    "ascendancy_1_0_warband_knight_shadow_deep": _probe_warband_1_0,
+    "necrotic_poison_decay_opening_blows_exposure_1_0": _probe_decay_1_0,
+    "resistances_penetration_leech_ailments_crit_1_0": _probe_guard_1_0,
+    "keystones_recovery_survival_1_0": _probe_keyword_contains(
+        "Oasis", ("cannot use charms", "30% more"), "Oasis disables Charms and boosts Flasks"
+    ),
+    "keystones_damage_resources_minions_1_0": _probe_keyword_contains(
+        "ResoluteTechnique", ("doubled", "never deal critical hits"), "Double Accuracy without Crit"
+    ),
+    "ascendancy_1_0_lich_monk_huntress_deep": _probe_keyword_contains(
+        "MountainsTeachings",
+        ("15%", "40%", "50%"),
+        "Attack damage, Hit mitigation and Stun Threshold",
+    ),
     "abyssal_lich_umbral_well": _probe_umbral_well_1_0,
     "accuracy_distance_penalty": _probe_accuracy_falloff,
     "armour_and_shield_movement_speed_penalties": _probe_sprint_and_penalties,

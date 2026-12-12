@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 from typer.testing import CliRunner
 
@@ -183,12 +184,13 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
             "4s",
         ),
     }
-    assert len(raw_facts) == 86 + len(unpacked)
+    assert len(raw_facts) == 97
+    assert all(c.get("pob2_calc_status") != "stale_until_pob2_1_0" for c in raw_facts)
     for slug, terms in unpacked.items():
         card = by_slug[slug]
         assert card["changed_in_patch"] == "1.0.0"
         assert "1.0.0.2 KeywordPopups" in card["source_ref"]
-        assert "dcfa74d121 Data/Misc.lua" in card["source_ref"]
+        assert "c5f803d895 Data/Misc.lua" in card["source_ref"]
         for term in terms:
             assert term in card["poe2_live_rule"], (slug, term)
     marks = by_slug["conquerors_forgemarks_and_bloodmarks"]["poe2_live_rule"]
@@ -209,17 +211,20 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
         assert card["patch_verified"] == "1.0.0", f"{card['slug']} not patch_verified=1.0.0"
         assert card.get("preliminary") is not True, f"{card['slug']} still marked preliminary"
 
+    unmodeled = {
+        "totems_1_0_player_cost_and_shared_cooldowns",
+        "corrupted_blood_1_0_stored_life_loss_doubler",
+        "melee_movement_ancestral_fissures_1_0",
+        "companion_survivability_1_0",
+        "anti_synergy_traps_1_0",
+        "tactician_glory_and_opening_blows",
+    }
     for slug in DEDICATED_1_0_SLUGS:
         assert slug in by_slug, f"Missing 1.0 delta card: {slug}"
         card = by_slug[slug]
         assert card["changed_in_patch"] == "1.0.0"
         assert card["prior_rule_0_5"]
-        expected_status = (
-            "modeled" if slug in OVERLAY_MODELED_1_0_SLUGS else "stale_until_pob2_1_0"
-        )
-        assert card["pob2_calc_status"] == expected_status, (
-            f"{slug}: expected {expected_status!r}, got {card['pob2_calc_status']!r}"
-        )
+        assert card["pob2_calc_status"] == ("unmodeled" if slug in unmodeled else "modeled")
         assert card["preliminary"] is False
         assert OFFICIAL_1_0_PN_URL in card["source_ref"]
 
@@ -231,7 +236,7 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     assert len(delta_cards) >= 30
     for card in delta_cards:
         assert card["preliminary"] is False, f"{card['slug']} still marked preliminary"
-        if card["slug"] not in unpacked:
+        if "1.0.0.2 KeywordPopups" not in card["source_ref"]:
             assert OFFICIAL_1_0_PN_URL in card["source_ref"], card["slug"]
 
     # Zero local/private paths and zero CN-leak preliminary banners anywhere
@@ -535,7 +540,7 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     if payload["facts"][0].get("patch_verified") == "1.0.0":
         assert payload["facts"][0]["pob2_calc_status"] == "modeled"
     else:
-        assert payload["facts"][0]["pob2_calc_status"] in ("modeled", "stale_until_pob2_1_0")
+        assert payload["facts"][0]["pob2_calc_status"] in ("modeled", "unmodeled")
     assert payload["facts"][0]["prior_rule_0_5"]
 
 
@@ -1375,3 +1380,63 @@ def test_1_0_new_ascendancy_redtext_triage_and_arcane_archery_wording() -> None:
     assert all("50% reduced" not in d for d in aa["details"])
 
 
+def test_unpacked_rules_and_exact_topics_in_both_search_paths(tmp_path: Path) -> None:
+    from poe2brain.cli import _fast_wiki
+
+    facts = json.loads((REPO_ROOT / "data/mechanics_facts.json").read_text())
+    rules = {f["slug"]: f["poe2_live_rule"] for f in facts}
+    for slug in ("glory_mechanic_and_pob2_limits", "tactician_glory_and_opening_blows"):
+        for term in ("100 Glory", "100% of monster Power", "50% less", "0.5s", "15s", "2 Glory/s"):
+            assert term in rules[slug]
+    for slug, terms in {
+        "light_stun_vs_heavy_stun_mechanics": ("35%", "cannot Block, Deflect or Evade"),
+        "passive_block_cap_50_and_active_block": ("prevents Light Stun", "cannot Evade"),
+        "duelist_stances_valour_parry_1_0": ("off-hand", "parry_dagger", "parry_sword_twohand"),
+        "poison_impale_armour_break_freeze_pin_1_0": ("4s on players", "stores 5%"),
+        "necrotic_poison_decay_opening_blows_exposure_1_0": ("cannot spread", "#2727", "15% less"),
+        "ascendancy_1_0_witch_monk_sorc_shadow": ("Way of the Stonefist", "39595"),
+        "evasion_spells_and_acrobatics": ("1 Rage/s per 4 Rage spent Recently",),
+        "pain_attunement_and_1_0_keystones_rework": ("14226", "DNT"),
+        "keystones_damage_resources_minions_1_0": ("44017", "45202", "75 Spirit"),
+        "ascendancy_1_0_lich_monk_huntress_deep": ("33%", "60%", "Idolatry"),
+        "conquerors_factions_castles_troops_1_0": ("Varric", "Waystone", "Morukoa", "Aligned"),
+    }.items():
+        for term in terms:
+            assert term in rules[slug], (slug, term)
+    path = _build_temp_mechanics_db(tmp_path, facts)
+    expected = {
+        "Warband": "ascendancy_1_0_warband_knight_shadow_deep",
+        "Killstreak": "ascendancy_1_0_warband_knight_shadow_deep",
+        "Oasis": "keystones_recovery_survival_1_0",
+        "Vaal Pact": "keystones_recovery_survival_1_0",
+        "Penetration": "resistances_penetration_leech_ailments_crit_1_0",
+        "Guard": "resistances_penetration_leech_ailments_crit_1_0",
+    }
+    with (
+        GamedataDB(path) as db,
+        patch.object(_fast_wiki, "_fast_gamedata_db_path", return_value=str(path)),
+        patch.object(_fast_wiki, "_fast_preferred_lang", return_value="en"),
+    ):
+        for topic, slug in expected.items():
+            assert explain_mechanic(db, topic, limit=1).facts[0].slug == slug
+            out = tmp_path / f"{topic}.json"
+            assert (
+                _fast_wiki._fast_wiki_mechanic(
+                    [topic, "--limit", "1", "--json"],
+                    compact=False,
+                    full=False,
+                    fields_raw=[],
+                    json_out=str(out),
+                    max_bytes=None,
+                )
+                == 0
+            )
+            assert json.loads(out.read_text())["facts"][0]["slug"] == slug
+        report = verify_mechanics(db)
+        assert report.conflict_count == 0
+        assert report.checked_cards == len(facts) + 1
+        if report.pob2_available:
+            checks = {c.slug: c.checks_passed for c in report.cards}
+            assert checks[expected["Guard"]] == 2
+            assert checks[expected["Warband"]] == 3
+            assert checks["necrotic_poison_decay_opening_blows_exposure_1_0"] == 1

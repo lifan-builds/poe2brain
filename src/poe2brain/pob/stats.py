@@ -140,10 +140,11 @@ def _to_build_stats(
         )
         or 0.0
     )
+    block = float(stats_dict.get("block_chance", stats_dict.get("BlockChance", 0.0)))
     eff_block = float(
         stats_dict.get(
             "effective_block_chance",
-            stats_dict.get("EffectiveBlockChance", stats_dict.get("BlockChance", 0.0)),
+            stats_dict.get("EffectiveBlockChance", block),
         )
         or 0.0
     )
@@ -405,7 +406,7 @@ def _to_build_stats(
         "spirit_total": int(round(float(stats_dict.get("Spirit", 0) or 0))),
         "spirit_reserved": int(round(float(stats_dict.get("SpiritReserved", 0) or 0))),
         "spirit_unreserved": int(round(float(stats_dict.get("SpiritUnreserved", 0) or 0))),
-        "block_chance": eff_block,
+        "block_chance": block,
         "effective_block_chance": eff_block,
         "block_chance_max": block_max,
         "deflection_chance": deflect_val,

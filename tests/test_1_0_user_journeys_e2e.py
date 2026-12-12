@@ -64,7 +64,7 @@ def _private_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def pob(monkeypatch: pytest.MonkeyPatch, pob_daemon_socket: Path) -> BuildService:
     """Share the warm LuaJIT process across CLI and MCP, with private slot snapshots."""
     manifest = get_pob2_paths().root_dir / "manifest.json"
-    assert json.loads(manifest.read_text(encoding="utf-8"))["pob2_commit"].startswith("dcfa74d121")
+    assert json.loads(manifest.read_text(encoding="utf-8"))["pob2_commit"].startswith("c5f803d895")
     monkeypatch.setenv(POB_SOCKET_ENV_VAR, str(pob_daemon_socket))
     service = mcp.get_build_service()
     assert service.bridge.ping()["hasNative10Data"]
@@ -245,6 +245,12 @@ def test_journey_1_0_duelist_master_at_arms_three_weapon_sets_and_warband(
         3: 175,
     }
     assert report.capacity == 175
+    swap = pob.audit_build(slot=slot).weapon_swap_audit
+    assert {ws: stats.spirit_total for ws, stats in swap.stats_by_set.items()} == {
+        1: 110,
+        2: 140,
+        3: 175,
+    }
     mcp.save_pob_slot_snapshot(pob, slot)
     _check_cli_slot(slot, "Weapon 1 Set 3", "Withered Wand")
     _check_cli_slot(slot, "Weapon 2 Set 3", "Twig Focus")

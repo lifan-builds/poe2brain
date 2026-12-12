@@ -842,6 +842,9 @@ def test_day0_valour_only_conflicts_with_player_resources() -> None:
     code = "valour_rage_darkness_conflict"
     assert code not in conflicts("Skeletal Reaver")
     assert "Rage" in conflicts("Maul")[code]
+    assert "equal amount" in conflicts("Maul")[code]
+    stats = BuildStats(active_skills=["Honourbound"], keystones=["Embrace the Night"])
+    assert not _detect_resource_and_stealth_conflicts(stats, {}, {}, [], lambda en, zh: en)
     assert "Darkness" in conflicts("Grim Bargain")[code]
 
 
@@ -855,3 +858,38 @@ def test_day0_death_recap_labelled_continuations_and_mixed_segments() -> None:
         ("fire", "hit", 999999),
         ("poison", "dot", 50),
     ]
+
+
+def test_day0_inversion_only_matches_the_same_empowered_elemental_hit() -> None:
+    from poe2brain.pob.audit_synergies import _detect_resist_inversion_and_ignore_anti_synergies
+
+    flow = {"name": "Rakiata's Flow", "isSupport": True}
+    pen = {"name": "Elemental Penetration", "isSupport": True}
+    cold = {"name": "Cold Exposure", "isSupport": True}
+    arc = {"weaponSet": "Set 3", "gems": [{"name": "Arc"}, flow]}
+    other = {"weaponSet": "Set 3", "gems": [{"name": "Ice Strike"}, pen, cold]}
+    config = {"conditionEmpowered": True, "conditionEnemyColdExposure": True}
+    item = {"slot": "Weapon 1 Swap", "raw": "Damage Penetrates 10% Lightning Resistance"}
+
+    def findings() -> dict[str, str]:
+        return dict(
+            _detect_resist_inversion_and_ignore_anti_synergies(
+                skills_info={"socketGroups": [arc, other]},
+                items=[item],
+                tree_info={},
+                sust_stats=BuildStats(main_skill="Arc"),
+                config_raw={"input": config},
+            )
+        )
+
+    assert not findings()
+    arc["gems"].extend([cold, {"name": "Fire Penetration", "isSupport": True}])
+    assert not findings()
+    item["slot"] = "Weapon 1 Set 3"
+    warning = "resist_inversion_penetration_dead_weight"
+    assert "Weapon Set 3" in findings()[warning]
+    config["conditionEnemyLightningExposure"] = True
+    assert "resist_inversion_exposure_curse_anti_synergy" in findings()
+    arc["gems"].append(pen)
+    config["conditionEmpowered"] = False
+    assert not findings()
