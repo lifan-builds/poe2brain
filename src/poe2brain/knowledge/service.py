@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from poe2brain.config import DEFAULT_LEAGUE
+from poe2brain.i18n import resolve_community_alias
 from poe2brain.knowledge.db import GamedataDB, GamedataHealth
 from poe2brain.knowledge.inspectors import (
     AnointLookupResult as AnointLookupResult,
@@ -278,6 +279,31 @@ class KnowledgeService:
         require_text_for_socket_query(query, knowledge_lookup=True)
         orig_query = query.strip()
         doc_type_filter, subcat_filter = self._resolve_category_filter(category)
+        if alias := resolve_community_alias(orig_query):
+            matches = []
+            for entity in alias["entities"]:
+                kind, name = entity["kind"], entity["en"]
+                if doc_type_filter and kind != doc_type_filter:
+                    continue
+                if kind == "gem":
+                    row = self.db.query_one(
+                        "SELECT id FROM gems WHERE name = ? AND is_live_poe2 = 1", (name,)
+                    )
+                    if row is None:
+                        continue
+                    name = row["id"]
+                record = self._hydrate_record(kind, name, None)
+                if record is None:
+                    continue
+                if subcat_filter and subcat_filter not in (record.category, entity["category"]):
+                    continue
+                self._attach_localized_names(record)
+                self._attach_patch_1_0_delta(record)
+                record.metadata.update(community_alias=orig_query, archetype_note=alias["note"])
+                matches.append(record)
+                if len(matches) == limit:
+                    break
+            return matches
         localized = (
             resolve_entity(orig_query, category=doc_type_filter)
             if doc_type_filter and contains_cjk(orig_query)
@@ -736,6 +762,7 @@ class KnowledgeService:
             return
         cat_map: dict[str, tuple[str, ...]] = {
             "gem": ("skill",),
+            "granted_skill": ("skill",),
             "unique": ("unique",),
             "base_item": ("base_item",),
             "ascendancy": ("ascendancy",),
@@ -781,7 +808,7 @@ class KnowledgeService:
         self,
         doc_type: str,
         doc_id: str,
-        score: float,
+        score: float | None,
     ) -> KnowledgeRecord | None:
         if doc_type == "passive_node":
             row = self.db.query_one("SELECT * FROM passive_nodes WHERE node_id = ?", (doc_id,))
@@ -881,6 +908,20 @@ class KnowledgeService:
                 category=str(row["category"]),
                 score=score,
                 source_ref=f"GGG KeywordPopups[{row['id']}]",
+            )
+
+        if doc_type == "granted_skill":
+            row = self.db.query_one(
+                "SELECT skill_id, name, description FROM granted_skills WHERE name = ?", (doc_id,)
+            )
+            if row is None:
+                return None
+            return KnowledgeRecord(
+                id=row["skill_id"],
+                kind=doc_type,
+                title=row["name"],
+                summary=row["description"],
+                source_ref="granted_skills",
             )
 
         if doc_type == "gem":

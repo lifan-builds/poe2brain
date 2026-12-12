@@ -778,6 +778,7 @@ def compile_header_regex(
 
     if header_key == "item_rarity":
         if ultra_compact and (min_val or 0) >= 31:
+            rng = rng.replace(r"\d\d)\d", r"..)\d")
             return rf"y:..{rng}"
         if compact:
             return rf"ity:..{rng}"

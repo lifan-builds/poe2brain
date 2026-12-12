@@ -54,7 +54,7 @@ def register_translate_command(app: typer.Typer) -> None:
         json_output: JsonOpt = False,
     ) -> None:
         """Translate PoE2 entities, modifiers, prose, or .srt captions across en / zh-CN / zh-TW."""
-        from poe2brain.i18n import resolve_entity, translate_text
+        from poe2brain.i18n import resolve_community_alias, resolve_entity, translate_text
 
         if not text and file is None:
             raise typer.BadParameter("Provide either TEXT or --file.")
@@ -89,11 +89,13 @@ def register_translate_command(app: typer.Typer) -> None:
                     for loc in targets
                 }
                 if any(v is not None for v in entity_hits.values()):
+                    alias = resolve_community_alias(text, category)
                     return {
-                        "mode": "entity",
+                        "mode": "community_alias" if alias else "entity",
                         "query": text,
                         "category": category,
                         "translations": entity_hits,
+                        **(alias or {}),
                     }
 
             translations = {
@@ -116,5 +118,8 @@ def register_translate_command(app: typer.Typer) -> None:
                 return
             for loc, val in res["translations"].items():
                 console.print(f"[bold cyan]{loc}[/bold cyan]: {val or '(unresolved)'}")
+            if res["mode"] == "community_alias":
+                console.print(", ".join(f"{e['zh']} ({e['en']})" for e in res["entities"]))
+                console.print(res["note"])
 
         _run_cli(json_output, _exec, _render, suppress_update_notice=True)

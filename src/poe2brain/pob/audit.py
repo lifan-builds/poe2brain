@@ -31,7 +31,7 @@ from poe2brain.models.builds import (  # noqa: F401
 from poe2brain.pob.audit_campaign import (  # noqa: F401
     _audit_permanent_campaign_quests,
     _has_spirit_disabled_modifier,
-    _is_removed_interlude_quest,
+    _is_removed_qimah_quest,
     _load_permanent_campaign_quests,
 )
 from poe2brain.pob.audit_items import (  # noqa: F401
@@ -2704,7 +2704,7 @@ def audit_build(
             QuestRewardStatus.model_validate(raw_q)
             for raw_q in (res.get("unselectedQuestRewards") or [])
         )
-        if not _is_removed_interlude_quest(q)
+        if not _is_removed_qimah_quest(q)
     ]
     if sust_stats.level >= 65 and unselected_quests:
         warning_codes.append("unselected_quest_rewards")

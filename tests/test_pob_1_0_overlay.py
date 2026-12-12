@@ -1019,17 +1019,26 @@ def test_audit_1_0_new_drift_rules_and_overlay_modeled_severity() -> None:
     assert by_code_on["pob2_1_0_drift_ascendancy_blood_mage"].severity == "high"
 
 
-def test_audit_interlude_quests_removed_unconditionally() -> None:
+def test_audit_skips_qimah_but_keeps_lythara_spirit_quest() -> None:
     unselected = [
         QuestRewardStatus(
-            key="quest_interlude_spirit",
-            act="Interlude 3",
+            key="quest_qimah",
+            act="Interlude 2",
             area="Qimah",
-            source="Qimah Pillar",
+            source="Seven Pillars",
+            reward="+5% to all Elemental Resistances",
+            kind="fixed",
+            selected=False,
+        ),
+        QuestRewardStatus(
+            key="questInterlude 3Kriar VillageLythara",
+            act="Interlude 3",
+            area="Kriar Village",
+            source="Lythara",
             reward="+40 to Spirit",
             kind="fixed",
             selected=False,
-        )
+        ),
     ]
 
     def _en(en: str, _zh: str) -> str:
@@ -1043,8 +1052,8 @@ def test_audit_interlude_quests_removed_unconditionally() -> None:
         unknown_resists=set(),
         loc=_en,
     )
-    assert not any("qimah" in w.lower() or "lythara" in w.lower() for w in warns_10)
-    assert any("acts 5–6" in w.lower() for w in warns_10)
+    assert not any("qimah" in w.lower() for w in warns_10)
+    assert any("lythara" in w.lower() and "+40 to spirit" in w.lower() for w in warns_10)
 
 
 def test_hc_audit_1_0_exposure_brass_dome_pain_attunement_pragmatism_ward() -> None:

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from functools import cache
 from typing import Any, Literal
 
+from poe2brain.config import BUNDLED_DATA_DIR
 from poe2brain.i18n.catalog import LocaleCatalog, decode_icon_asset_path, get_locale_catalog
 from poe2brain.i18n.modifiers import contains_cjk, strip_inline_markup
 from poe2brain.i18n.slang import (
@@ -86,6 +87,27 @@ def _normalize_category(category: str | None) -> str | None:
         return None
     key = category.strip().lower()
     return _CATEGORY_ALIASES.get(key, key) if key else None
+
+
+@cache
+def _community_aliases() -> dict[str, dict[str, Any]]:
+    return json.loads((BUNDLED_DATA_DIR / "zh_community_aliases.json").read_text(encoding="utf-8"))
+
+
+def resolve_community_alias(text: str, category: str | None = None) -> dict[str, Any] | None:
+    alias = _community_aliases().get(text.strip())
+    if not alias:
+        return None
+    cat = _normalize_category(category)
+    names = get_locale_catalog().en_to_locale["zh-CN"]
+    entities = []
+    for kind, name in alias["entities"]:
+        group = "skill" if kind in ("gem", "granted_skill") else kind
+        if cat is None or cat == group:
+            entities.append(
+                {"kind": kind, "category": group, "en": name, "zh": names[group].get(name)}
+            )
+    return {"entities": entities, "note": alias["note"]} if entities else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -437,9 +459,14 @@ def resolve_entity(
         return None
 
     catalog = get_locale_catalog()
-    en_name = _resolve_to_english(
-        cleaned, category=cat, icon_url=icon_url, catalog=catalog, ilvl=ilvl
-    )
+    alias = resolve_community_alias(cleaned, cat)
+    if alias:
+        primary = alias["entities"][0]
+        cat, en_name = primary["category"], primary["en"]
+    else:
+        en_name = _resolve_to_english(
+            cleaned, category=cat, icon_url=icon_url, catalog=catalog, ilvl=ilvl
+        )
     if not en_name:
         return None
     if dst == "en":
@@ -496,6 +523,8 @@ def _glossary_buckets(
         if source_locale == "zh-CN":
             for k, v in MAINLAND_UNIQUE_NAMES.items():
                 raw_map.setdefault(k, v)
+            for term, alias in _community_aliases().items():
+                raw_map.setdefault(term, alias["entities"][0][1])
     elif source_locale == "en" and target_locale in {"zh-CN", "zh-TW"}:
         raw_map = {
             k: v
@@ -673,6 +702,8 @@ def translate_zh_query(text: str) -> str:
     if not text or not contains_cjk(text):
         return text
     stripped = text.strip()
+    if alias := _community_aliases().get(stripped):
+        return alias["entities"][0][1]
     exact = get_locale_catalog().canonical_zh_to_en.get(stripped)
     if exact:
         return exact

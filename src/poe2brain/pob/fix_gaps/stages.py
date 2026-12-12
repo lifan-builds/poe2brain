@@ -195,11 +195,7 @@ def fix_build_gaps(
         q = QuestRewardStatus.model_validate(raw_q)
         if q.selected:
             continue
-        if (
-            "interlude" in str(q.act or "").lower()
-            or "qimah" in str(q.area or "").lower()
-            or "qimah" in str(q.source or "").lower()
-        ):
+        if "qimah" in f"{q.area} {q.source}".lower():
             continue
         target_label = f"{q.act}: {q.area} ({q.source})"
         if q.kind == "fixed" and q.reward:

@@ -40,7 +40,7 @@ def _load_permanent_campaign_quests() -> dict[str, Any]:
         area = str(row["area"] or "").strip()
         src = str(row["source"] or "").strip()
         hay = f"{act_lbl} {area} {src}".lower()
-        if "interlude" in hay or "qimah" in hay:
+        if "qimah" in hay:
             continue
         stat_txt = str(row["stat_text"] or "").strip()
         q_pts = int(row["quest_points"] or 0)
@@ -77,9 +77,8 @@ def _load_permanent_campaign_quests() -> dict[str, Any]:
     }
 
 
-def _is_removed_interlude_quest(q: QuestRewardStatus) -> bool:
-    hay = f"{q.act} {q.area} {q.source}".lower()
-    return "interlude" in hay or "qimah" in hay
+def _is_removed_qimah_quest(q: QuestRewardStatus) -> bool:
+    return "qimah" in f"{q.act} {q.area} {q.source}".lower()
 
 
 def _has_spirit_disabled_modifier(
@@ -120,7 +119,7 @@ def _audit_permanent_campaign_quests(
     codes: list[str] = []
     warns: list[str] = []
 
-    effective_unselected = [q for q in unselected_quests if not _is_removed_interlude_quest(q)]
+    effective_unselected = [q for q in unselected_quests if not _is_removed_qimah_quest(q)]
     fixed_unselected = [q for q in effective_unselected if q.kind == "fixed"]
     choice_unselected = [q for q in effective_unselected if q.kind == "choice"]
 
@@ -154,8 +153,7 @@ def _audit_permanent_campaign_quests(
             spirit_q_rows = [
                 q
                 for q in catalog["spirit_quests"]
-                if "interlude" not in str(q.get("label") or "").lower()
-                and "qimah" not in str(q.get("label") or "").lower()
+                if "qimah" not in str(q.get("label") or "").lower()
             ]
             spirit_names = ", ".join(q["label"] for q in spirit_q_rows) or (
                 "Act 1 Freythorn: King In The Mists (+30 Spirit), "
@@ -165,12 +163,13 @@ def _audit_permanent_campaign_quests(
                 loc(
                     f"Total Spirit ({sust_stats.spirit_total}) is below the +{expected_spirit} "
                     f"permanent campaign baseline (short by {deficit}) — check permanent Spirit "
-                    f"quests: {spirit_names}, plus Acts 5–6 Spirit quests (Interludes were "
+                    f"quests: {spirit_names} (PoB2 still labels the Acts 5–6 +40 Spirit reward as "
+                    "Interlude 3 Kriar Village: Lythara; only the Qimah Seven Pillars bonus was "
                     "removed in 1.0.0).",
                     f"总精魂（{sust_stats.spirit_total}）低于剧情永久基准 "
                     f"+{expected_spirit}（差 {deficit}）——"
-                    f"请排查永久精魂任务：{spirit_names}，以及第 5–6 章精魂任务"
-                    "（1.0.0 已移除旧章节过渡任务）。",
+                    f"请排查永久精魂任务：{spirit_names}（PoB2 仍把第 5–6 章 +40 精魂标为"
+                    "间章 3 克里亚村：利萨拉；1.0.0 只移除了奇玛尔七灵柱奖励）。",
                 )
             )
 

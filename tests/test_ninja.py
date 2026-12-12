@@ -1009,3 +1009,97 @@ def test_live_refresh_clears_previous_audit_in_results_and_store(tmp_path: Path)
         entry = svc.search_builds("Forbidden Rites", refresh_live_top=1).builds[0]
         assert entry.level == 91 and entry.dewatered_dps is None
         assert svc.build_store.find_character("Player", "Hero")["dewatered_dps"] is None
+
+
+def test_low_sample_note_uses_league_slice_before_filtering(tmp_path: Path) -> None:
+    from poe2brain.config import DEFAULT_LEAGUE
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/build-index-state"):
+            league = {
+                "leagueName": DEFAULT_LEAGUE,
+                "total": 41000,
+                "statistics": [{"class": "Titan", "percentage": 12.25}],
+            }
+            return httpx.Response(200, json={"leagueBuilds": [league]})
+        assert request.url.path.endswith("/snapshot-versions")
+        return httpx.Response(200, json=[])
+
+    with NinjaBuildsService(
+        http_client=_make_mock_http_client(handler), cache_dir=tmp_path, auto_sync_index=False
+    ) as svc:
+        builds = [
+            {
+                "account": "Player",
+                "character": f"Hero{i}",
+                "league": DEFAULT_LEAGUE,
+                "ascendancy_name": "Titan" if i == 0 else "Deadeye",
+            }
+            for i in range(30)
+        ]
+        empty = svc.search_builds()
+        assert empty.corpus_total_builds == 0
+        assert empty.mode_ascendancy_share[0].share_pct == 12.25
+        svc.build_store.upsert_many(builds[:6])
+        report = svc.search_builds(ascendancy="Titan", limit=1)
+        assert report.corpus_total_builds == 6 and report.matched_builds == 1
+        assert any("Low sample" in n and "6 indexed" in n and "41,000" in n for n in report.notes)
+        assert report.snapshot.class_statistics[0].share_pct == 12.25
+        assert report.mode_ascendancy_share[0].share_pct == 12.25
+        assert report.top_ascendancies[0].share_pct == 100
+        svc.build_store.upsert_many(builds[6:])
+        report = svc.search_builds(ascendancy="Titan", limit=1)
+        assert report.matched_builds == 1
+        assert not any("Low sample" in n for n in report.notes)
+
+
+def test_live_refresh_without_snapshot_uses_requested_league(tmp_path: Path) -> None:
+    from poe2brain.models.ninja import NinjaSnapshotInfo, NinjaSnapshotStateReport
+    from poe2brain.ninja.fetchers import refresh_live_top_records
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["overview"] == "hc-conquerors-of-wraeclast"
+        return httpx.Response(200, text='<PathOfBuilding2><Build level="91"/></PathOfBuilding2>')
+
+    primary = NinjaSnapshotInfo(
+        league_name="HC Conquerors of Wraeclast",
+        league_url="conquerorsofwraeclasthc",
+        mode="hc_trade",
+    )
+    with NinjaBuildsService(http_client=_make_mock_http_client(handler), cache_dir=tmp_path) as svc:
+        notes = refresh_live_top_records(
+            svc,
+            [{"account": "Player", "character": "Hero"}],
+            snap_report=NinjaSnapshotStateReport(primary=primary),
+            refresh_live_top=1,
+        )
+        assert not notes
+
+
+def test_claim_fixed_campaign_quests_for_live_ninja_import() -> None:
+    from poe2brain.ninja.fetchers import _claim_fixed_campaign_quests
+
+    rewards = [
+        {"key": "a1", "act": "Act 1", "area": "Freythorn", "source": "King In The Mists",
+         "kind": "fixed", "selected": False, "reward": "+30 to Spirit"},
+        {"key": "i3", "act": "Interlude 3", "area": "Kriar Village", "source": "Lythara",
+         "kind": "fixed", "selected": False, "reward": "+40 to Spirit"},
+        {"key": "q", "act": "Interlude 2", "area": "Qimah", "source": "Seven Pillars",
+         "kind": "fixed", "selected": False, "reward": "+5% to all Elemental Resistances"},
+        {"key": "c", "act": "Act 3", "area": "Venom Crypts", "source": "Venom Draught",
+         "kind": "choice", "selected": False, "reward": None, "options": ["x", "y"]},
+    ]
+    calls: list[dict[str, object]] = []
+    summary = {"config": {"unselectedQuestRewards": rewards}}
+
+    class _Svc:
+        bridge = type("B", (), {"call": staticmethod(lambda *_a, **_k: summary)})()
+
+        def set_config(self, values: dict[str, object], *, slot: str) -> str:
+            calls.append(values)
+            return "stats"
+
+    notes: list[str] = []
+    assert _claim_fixed_campaign_quests(_Svc(), "main", notes) == "stats"
+    assert calls == [{"a1": True, "i3": True}]
+    assert "+40 to Spirit" in notes[0] and "Choice rewards" in notes[0]

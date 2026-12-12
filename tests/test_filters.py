@@ -328,6 +328,7 @@ def test_pob2_build_aware_filter_generation(pob_daemon_socket: Path) -> None:
     )
     assert res.validation.valid
     assert res.validation.error_count == 0
+    assert res.filter_name == "poe2brain_strict"
     assert "pob_top_weapons_ilvl81" in res.filter_text
     assert '"Quarterstaves"' in res.filter_text
     assert '"Ruby Charm"' in res.filter_text

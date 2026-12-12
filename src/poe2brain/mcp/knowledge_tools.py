@@ -670,7 +670,7 @@ def poe2_tablet_plan(
     preset: str | None = None,
     max_chars: int = 50,
 ) -> dict[str, Any]:
-    """Plan, inspect, or compile <=50-char stash regexes for PoE2 Precursor Tablets."""
+    """Plan, inspect, or compile stash regexes for PoE2 Precursor Tablets."""
     return common._safe_tool_call(
         lambda: execute_tablet_plan(
             mode=mode,
@@ -733,7 +733,7 @@ def poe2_relic_plan(
     relic: str | None = None,
     max_chars: int = 50,
 ) -> dict[str, Any]:
-    """Plan, exact-pack (2D altar grid), or inspect Trial of the Sekhemas Relics + <=50c regex."""
+    """Plan, pack, or inspect Trial of the Sekhemas Relics and compile a stash regex."""
     return common._safe_tool_call(
         lambda: execute_relic_plan(
             mode=mode,

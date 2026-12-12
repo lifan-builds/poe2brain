@@ -657,6 +657,14 @@ class NinjaBuildsService:
             force_refresh=force_refresh,
         )
         notes.extend(load_notes)
+        if league_matched and len(corpus) < 30:
+            live = primary_snap.total_characters
+            comparison = f" versus {live:,} live characters" if live else ""
+            notes.append(
+                f"Low sample size for {primary_snap.league_name} ({primary_snap.mode}): "
+                f"{len(corpus)} indexed builds{comparison}. "
+                "Local build rankings and distributions may not represent the league."
+            )
         if not league_matched and primary_snap.mode != "sc_trade":
             notes.append(
                 "Sanctioned boundary: poe.ninja's '/api/protected/' builds search API is "

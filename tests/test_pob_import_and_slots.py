@@ -76,20 +76,26 @@ def test_planner_item_fields_and_unresolved_slots(shared_pob_service: BuildServi
         "slot_x": 1,
         "additional_text": "Rarity: NORMAL\nUltimate Mana Flask",
     }
+    charm = {
+        "inventory_id": "Flask1",
+        "slot_x": 7,
+        "additional_text": "Rarity: NORMAL\nStone Charm",
+    }
     slot = "planner_test"
     for field in ("items", "inventory_slots"):
-        doc = {"name": "Planner round trip", field: [boots, flask]}
+        doc = {"name": "Planner round trip", field: [boots, flask, charm]}
         expected = shared_pob_service.load_build(json.dumps(doc), level=40, slot=slot)
         assert expected.unresolved_equipment_slots == []
         loaded = shared_pob_service.inspect_build(slot)
         assert {(i["slot"], i["baseName"]) for i in loaded["items"]} == {
             ("Boots", "Straw Sandals"),
             ("Flask 2", "Ultimate Mana Flask"),
+            ("Charm 6", "Stone Charm"),
         }
         for hint in (
             {"inventory_id": "Belt1", "additional_text": "Find a belt with more life"},
             {"inventory_id": "Ring1", "unique_name": "Kalandra's Touch"},
-            {**flask, "slot_x": 7},
+            {**charm, "slot_x": 8},
         ):
             partial = shared_pob_service.load_build(
                 json.dumps({**doc, field: [boots, hint]}), level=40, slot=slot
@@ -104,6 +110,8 @@ def test_planner_item_fields_and_unresolved_slots(shared_pob_service: BuildServi
             assert any(hint["inventory_id"] in w for w in audit.warnings)
 
         before_err = shared_pob_service.load_build(json.dumps(doc), level=40, slot=slot)
+        with pytest.raises(RuntimeError, match="cannot be equipped in Charm 6"):
+            shared_pob_service.load_build(json.dumps({field: [{**flask, "slot_x": 7}]}), slot=slot)
         with pytest.raises(RuntimeError, match="cannot be equipped in Weapon 2"):
             shared_pob_service.load_build(
                 json.dumps({**doc, field: [{**boots, "inventory_id": "Offhand1"}]}), slot=slot

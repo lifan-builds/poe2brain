@@ -9,7 +9,7 @@ on:
       league:
         description: "PoE2 league name (defaults to config DEFAULT_LEAGUE)"
         required: false
-        default: "Forbidden Rites"
+        default: ""
       force_reaudit:
         description: "Force headless PoB2 re-audit across all builds"
         required: false

@@ -1,0 +1,115 @@
+{
+  "冰喷": {
+    "entities": [
+      [
+        "gem",
+        "Permafrost Bolts"
+      ],
+      [
+        "gem",
+        "Fragmentation Rounds"
+      ]
+    ],
+    "note": "Crossbow build: Permafrost Bolts builds Freeze, then Fragmentation Rounds consumes it (1/2/3 consumes on normal-magic/rare/unique in 1.0)."
+  },
+  "电喷": {
+    "entities": [
+      [
+        "gem",
+        "Galvanic Rounds"
+      ],
+      [
+        "gem",
+        "Stormblast Bolts"
+      ]
+    ],
+    "note": "Lightning crossbow build that uses chaining beams to detonate charged bolts."
+  },
+  "地炼": {
+    "entities": [
+      [
+        "ascendancy",
+        "Gemling Legionnaire"
+      ],
+      [
+        "gem",
+        "Oil Grenade"
+      ],
+      [
+        "gem",
+        "Flameblast"
+      ],
+      [
+        "gem",
+        "Cast on Elemental Ailment"
+      ],
+      [
+        "gem",
+        "Virtuous Barrier"
+      ],
+      [
+        "gem",
+        "Tornado"
+      ]
+    ],
+    "note": "Gemling Legionnaire build using ground effects and Ignite to trigger socketed spells."
+  },
+  "冰射": {
+    "entities": [
+      [
+        "gem",
+        "Ice Shot"
+      ]
+    ],
+    "note": "Cold bow build that sprays ice shards on impact."
+  },
+  "电箭": {
+    "entities": [
+      [
+        "gem",
+        "Lightning Arrow"
+      ]
+    ],
+    "note": "Bow build that chains lightning beams from arrow impacts."
+  },
+  "毒雨": {
+    "entities": [
+      [
+        "granted_skill",
+        "Toxic Rain"
+      ]
+    ],
+    "note": "Chaos damage over time from spore pods. SQLite lists this as a granted skill and has no live skill gem."
+  },
+  "旋风": {
+    "entities": [
+      [
+        "gem",
+        "Cyclone"
+      ]
+    ],
+    "note": "Cyclone (旋风斩), the channelled spinning Strike. Twister is officially 旋龙."
+  },
+  "大锤": {
+    "entities": [
+      [
+        "gem",
+        "Hammer of the Gods"
+      ]
+    ],
+    "note": "Slam build that gains Glory from heavy stuns to call down a hammer."
+  },
+  "地震": {
+    "entities": [
+      [
+        "gem",
+        "Tremors"
+      ],
+      [
+        "gem",
+        "Earthquake"
+      ]
+    ],
+    "note": "Tremors is the aftershock support. Earthquake (震地) is the active slam that leaves Jagged Ground."
+  }
+}

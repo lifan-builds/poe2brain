@@ -2212,3 +2212,65 @@ def test_ladder_forwards_volume_and_live_books(monkeypatch, live_books) -> None:
     args = scanner.build_compounding_ladder.call_args.kwargs
     assert args["min_volume_divine"] == 3.5
     assert args["include_live_exchange"] is live_books
+
+
+@pytest.mark.parametrize(
+    ("term", "en", "zh"),
+    [
+        ("冰喷", "Permafrost Bolts", "永冻弩箭"),
+        ("电喷", "Galvanic Rounds", "电能弹药"),
+        ("地炼", "Gemling Legionnaire", "古灵使徒斗士"),
+        ("冰射", "Ice Shot", "冰霜射击"),
+        ("电箭", "Lightning Arrow", "闪电箭矢"),
+        ("毒雨", "Toxic Rain", "腐蚀毒雨"),
+        ("旋风", "Cyclone", "旋风斩"),
+        ("大锤", "Hammer of the Gods", "诸天之锤"),
+        ("地震", "Tremors", "地震"),
+    ],
+)
+def test_community_alias_translation_and_knowledge(term: str, en: str, zh: str) -> None:
+    from poe2brain.i18n import translate_zh_query
+
+    res = CliRunner().invoke(app, ["translate", term, "--to", "en,zh-CN", "--json"])
+    assert res.exit_code == 0, res.output
+    data = json.loads(res.stdout)
+    assert data["mode"] == "community_alias"
+    assert data["translations"] == {"en": en, "zh-CN": zh}
+    assert translate_zh_query(term) == en
+    hits = mcp_mod.poe2_search_knowledge(term)["results"]
+    assert hits[0]["title"] == en
+    assert len(hits) == len(data["entities"])
+    for hit, entity in zip(hits, data["entities"], strict=True):
+        assert hit["kind"] == entity["kind"]
+        assert hit["title"] == entity["en"]
+        assert hit["metadata"]["locales"]["zh-CN"] == entity["zh"]
+        assert hit["metadata"]["community_alias"] == term
+        assert hit["metadata"]["archetype_note"] == data["note"]
+
+
+def test_community_alias_batch_and_category_filters() -> None:
+    batch = mcp_mod.poe2_search_knowledge(queries=["电喷", "地炼", "毒雨"], limit=6)
+    lightning, ground, toxic = batch["queries"]
+    assert [r["title"] for r in lightning["results"]] == ["Galvanic Rounds", "Stormblast Bolts"]
+    assert [r["title"] for r in ground["results"]] == [
+        "Gemling Legionnaire",
+        "Oil Grenade",
+        "Flameblast",
+        "Cast on Elemental Ailment",
+        "Virtuous Barrier",
+        "Tornado",
+    ]
+    assert toxic["results"][0]["kind"] == "granted_skill"
+    assert mcp_mod.poe2_search_knowledge("毒雨", category="skill")["count"] == 1
+    assert mcp_mod.poe2_search_knowledge("毒雨", category="gem")["count"] == 0
+    gems = mcp_mod.poe2_search_knowledge("地炼", category="gem", limit=1)
+    assert [r["title"] for r in gems["results"]] == ["Oil Grenade"]
+    assert mcp_mod.poe2_search_knowledge("冰喷", category="unique")["count"] == 0
+
+
+def test_cli_tablet_plan_respects_regex_limit() -> None:
+    res = CliRunner().invoke(app, ["wiki", "tablet", "--max-chars", "80", "--json"])
+    assert res.exit_code == 0, res.output
+    plan = json.loads(res.stdout)
+    assert plan["stash_regex"]["max_chars"] == 80
+    assert all(slot["slot_regex"]["max_chars"] == 80 for slot in plan["slots"])

@@ -449,11 +449,9 @@ def refresh_live_top_records(
         return []
     notes: list[str] = []
     primary_snap = snap_report.primary
-    ov_slug = (
-        primary_snap.snapshot_name
-        or snap_report.modes["sc_trade"].snapshot_name
-        or "forbidden-rites"
-    )
+    ov_slug = primary_snap.snapshot_name or re.sub(
+        r"[^a-z0-9]+", "-", primary_snap.league_name.lower()
+    ).strip("-")
     n_refresh = min(refresh_live_top, len(top_records))
     for i in range(n_refresh):
         cand = top_records[i]
@@ -940,6 +938,36 @@ def resolve_multi_site_pob_url(
     return None
 
 
+_LIVE_CAMPAIGN_SOURCES = frozenset({"poeninja_live_pob", "poeninja_archived_corpus"})
+_CAMPAIGN_DONE_LEVEL = 65
+
+
+def _claim_fixed_campaign_quests(b_svc: Any, slot: str, notes: list[str]) -> Any:
+    """Enable fixed campaign quest rewards that poe.ninja exports leave unselected.
+
+    1.0 moved Interlude rewards into Acts 5-6; only the Qimah Seven Pillars bonus was removed.
+    """
+    from poe2brain.models.builds import QuestRewardStatus
+    from poe2brain.pob.audit_campaign import _is_removed_qimah_quest
+
+    summary = b_svc.bridge.call("get_build_summary", {"slot": slot})
+    raw = (summary.get("config") or {}).get("unselectedQuestRewards") or []
+    fixed = [
+        q
+        for q in (QuestRewardStatus.model_validate(r) for r in raw)
+        if q.kind == "fixed" and q.key and not _is_removed_qimah_quest(q)
+    ]
+    if not fixed:
+        return None
+    notes.append(
+        f"Enabled {len(fixed)} fixed campaign quest reward(s) the poe.ninja export left unselected "
+        f"(level >= {_CAMPAIGN_DONE_LEVEL} implies a finished campaign): "
+        + ", ".join(str(q.reward) for q in fixed)
+        + ". Choice rewards stay unselected because the export does not record them."
+    )
+    return b_svc.set_config({q.key: True for q in fixed}, slot=slot)
+
+
 def fetch_character(
     svc: Any,
     account_or_url: str,
@@ -1138,6 +1166,8 @@ def fetch_character(
         b_svc = svc._ensure_build_service()
         build_label = resolved_char or insp.ascendancy_name or insp.class_name
         pob_stats = b_svc.load_build(xml_text, slot=slot, name=build_label)
+        if source_kind in _LIVE_CAMPAIGN_SOURCES and (insp.level or 0) >= _CAMPAIGN_DONE_LEVEL:
+            pob_stats = _claim_fixed_campaign_quests(b_svc, slot, notes) or pob_stats
         loaded = True
         used_slot = slot
         if audit:

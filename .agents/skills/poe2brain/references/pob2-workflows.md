@@ -19,7 +19,7 @@ Keep the player in `main`, the guide in `ref` and experiments in `candidate`. Us
 
 ## Find passives and plan upgrades
 
-- Use `poe2_explain_mechanic` for PoE2 1.0.0.2 (97+ cards, 0 conflicts). Coverage includes all keystones, Warband choices and Conquerors factions, castles and troops.
+- Use `poe2_explain_mechanic` for PoE2 1.0.0.2 (100 cards, 0 conflicts). Coverage includes all keystones, Warband choices and Conquerors factions, castles and troops.
 - Check a support by exact name or ID with `poe2_pob_supports(check_support="Rapid Attacks I")` or `poe2 pob supports --check-support "Rapid Attacks I" --json`. Read `support_check.status` and `failed_requirement` for incompatibilities.
 - Call `poe2_pob_tree(class_region="Ranger", reachable_within=3)` or `poe2 pob tree --class-region Ranger --reachable-within 3 --json`. This lists unallocated passives in the Ranger Voronoi region within three steps of the active allocation. Use `top_n` or `--top` to control the list size.
 - Supply a returned ID or exact name as `path_to` or `--path-to`. Use IDs for duplicate names. Read `path_node_ids` in allocation order and `point_cost` for the cost. Without a distance filter, an owned node returns an empty path and zero cost, and an unreachable node returns null for both. Use `--mode steiner --targets` for multiple targets.

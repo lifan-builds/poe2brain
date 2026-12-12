@@ -249,7 +249,6 @@ def _build_spirit_gain_ways(
         if (not q.selected)
         and q.reward
         and "spirit" in q.reward.lower()
-        and "interlude" not in str(q.act or "").lower()
         and "qimah" not in f"{q.area or ''} {q.source or ''}".lower()
     ]
     if spirit_quests:
@@ -263,8 +262,7 @@ def _build_spirit_gain_ways(
         quest_rows = [
             r
             for r in quest_rows
-            if "interlude" not in str(r["act_label"] or "").lower()
-            and "qimah" not in f"{r['area'] or ''} {r['source'] or ''}".lower()
+            if "qimah" not in f"{r['area'] or ''} {r['source'] or ''}".lower()
         ]
         q_summary = ", ".join(
             f"{r['act_label']} {r['area']} ({r['stat_text']})" for r in quest_rows

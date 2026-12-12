@@ -28,6 +28,7 @@ from poe2brain.knowledge.mechanics import (  # noqa: E402
     touches_mechanics,
     verify_mechanics,
 )
+from poe2brain.knowledge.meta import MetaService  # noqa: E402
 from poe2brain.models.builds import ActiveSkillTelemetry, BuildStats, StrippedPobFlag  # noqa: E402
 from poe2brain.pob.audit import (  # noqa: E402
     _CHARM_SLOT_RE,
@@ -55,6 +56,9 @@ DEDICATED_1_0_SLUGS = (
     "uniques_1_0_major_reworks_and_spirit_nerfs",
     "spectres_tamed_beasts_minions_1_0",
     "crossbow_grenades_1_0_overhaul",
+    "freeze_consumption_and_fragmentation_rounds_1_0",
+    "freezing_trap_and_concussive_trap_1_0",
+    "gemling_ground_ignite_1_0",
     "melee_movement_ancestral_fissures_1_0",
     "abyssal_lich_umbral_well",
     "varashta_instruments_of_power",
@@ -184,7 +188,7 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
             "4s",
         ),
     }
-    assert len(raw_facts) == 97
+    assert len(raw_facts) == 100
     assert all(c.get("pob2_calc_status") != "stale_until_pob2_1_0" for c in raw_facts)
     for slug, terms in unpacked.items():
         card = by_slug[slug]
@@ -212,6 +216,10 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
         assert card.get("preliminary") is not True, f"{card['slug']} still marked preliminary"
 
     unmodeled = {
+        "crossbow_grenades_1_0_overhaul",
+        "freeze_consumption_and_fragmentation_rounds_1_0",
+        "freezing_trap_and_concussive_trap_1_0",
+        "gemling_ground_ignite_1_0",
         "totems_1_0_player_cost_and_shared_cooldowns",
         "corrupted_blood_1_0_stored_life_loss_doubler",
         "melee_movement_ancestral_fissures_1_0",
@@ -542,6 +550,140 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     else:
         assert payload["facts"][0]["pob2_calc_status"] in ("modeled", "unmodeled")
     assert payload["facts"][0]["prior_rule_0_5"]
+
+
+def test_day_one_combos_in_bundled_mechanics() -> None:
+    cards = {
+        card["slug"]: card
+        for card in json.loads((REPO_ROOT / "data/mechanics_facts.json").read_text())
+    }
+    cases = {
+        "freeze consumption": (
+            "freeze_consumption_and_fragmentation_rounds_1_0",
+            (1084, 1698, 1728, 1788, 1950, 2398),
+            (
+                "1 consumption on Normal and Magic",
+                "2 on Rare",
+                "3 on Unique",
+                "One with Winter adds +1",
+                "40% more Immobilisation buildup",
+                "100% more Reload speed",
+                "lost 50% more Hit Damage",
+                "before thaw",
+                "Snipe",
+                "Snap",
+                "Glacial Cascade",
+                "345%",
+                "Frostfire",
+                "25% more Ignite Damage plus 25% more per consumption",
+            ),
+        ),
+        "Freezing Trap": (
+            "freezing_trap_and_concussive_trap_1_0",
+            (146, 162, 1568),
+            (
+                "Concussive Trap",
+                "consumes Freeze",
+                "Expert Planning",
+                "+1 Cooldown Use",
+                "non-instant skills with cooldowns",
+                "30% increased Cooldown Recovery Rate",
+                "Leave No Trace",
+                "non-persistent Area Fire Skills",
+                "20% more Damage",
+                "Target: The Lord's Labyrinth triggers Dart Traps",
+                "when one of your Hazards detonates",
+                "Withering Disintegration",
+                "Chaos Hit Damage Taken",
+                "no Damage over Time",
+            ),
+        ),
+        "ground ignite": (
+            "gemling_ground_ignite_1_0",
+            (1198, 1248, 1334, 1760, 1902, 1998, 2360, 2994),
+            (
+                "Oil Grenade",
+                "10% more Magnitude of Damaging Ailments per Stage (down from 40%)",
+                "Tornado +1 to its limit (down from +2)",
+                "50% more Physical Damage",
+                "Fire, Cold and Lightning",
+                "Flameblast lost its cooldown",
+                "Cast on Elemental Ailment",
+                "Ailment Threshold",
+                "Encroaching Ground",
+                "10% more radius per second up to 50%",
+                "50% cap",
+                "Quality granted by Gemling Legionnaire is exempt",
+            ),
+        ),
+        "crossbow ammo": (
+            "crossbow_grenades_1_0_overhaul",
+            (1718, 1720, 1722, 1752, 1754),
+            ("quick barrage", "chain twice", "detonate Stormblast Bolts", "30% more Damage"),
+        ),
+        "crossbow implicits": (
+            "crossbow_reload_and_2h_scaling",
+            (2802, 2856, 3412),
+            (
+                "Rain Skills an additional Projectile",
+                "load an additional Bolt",
+                "Gemini from 0.8s to 1.1s",
+                "Runemastered Dyad from 0.75s to 0.5s",
+                "Existing items retain their old implicits",
+                "Count each increase once",
+            ),
+        ),
+    }
+    with GamedataDB(REPO_ROOT / "data/poe2.sqlite", auto_sync=False) as db:
+        for topic, (slug, lines, terms) in cases.items():
+            fact = explain_mechanic(db, topic, limit=1).facts[0]
+            assert fact.slug == slug
+            assert fact.poe2_live_rule == cards[slug]["poe2_live_rule"]
+            assert fact.source_ref == cards[slug]["source_ref"]
+            for line in lines:
+                assert f"L{line}" in fact.source_ref, (slug, line)
+            for term in terms:
+                assert term in fact.poe2_live_rule, (slug, term)
+        assert "gemling_ground_ignite_1_0" in {f.slug for f in explain_mechanic(db, "地炼").facts}
+    freeze = cards["freeze_consumption_and_fragmentation_rounds_1_0"]
+    assert "3D / (1 × 1.5D) = 2×" in freeze["formula_expr"]
+
+
+def test_day_one_ascendancy_archetypes(tmp_path: Path) -> None:
+    expected = {
+        "Tactician": ("Permafrost Bolts", "Fragmentation Rounds", "Supporting Fire"),
+        "Master at Arms": (
+            "One with Winter",
+            "freeze-shatter crossbow",
+            "Two-handed sword",
+            "Charged Slash",
+            "Cyclone",
+            "Bloodied Blade",
+        ),
+        "Infiltrator": ("Freezing Trap", "Concussive Trap", "Dart Traps"),
+        "Acolyte of Chayula": ("Freezing Trap", "Concussive Trap", "Weaving Cold"),
+        "Knight": ("Charged Slash", "sword and shield", "Glory"),
+        "Witchhunter": ("Permafrost Bolts", "Sorcery Ward"),
+        "Gemling Legionnaire": (
+            "Permafrost Bolts",
+            "reload speed",
+            "ground Ignite",
+            "Oil Grenade",
+            "Flameblast",
+            "Tornado",
+        ),
+        "Deadeye": ("Ice Shot", "Snipe", "repeated Freeze consumption"),
+        "Spirit Walker": ("Mighty Silverfist",),
+        "Warbringer": ("Shield Wall",),
+    }
+    with MetaService(cache_dir=tmp_path) as service:
+        for name, terms in expected.items():
+            detail = service.inspect_ascendancy(name).primary
+            assert detail is not None
+            for term in terms:
+                assert any(term in build for build in detail.meta_archetypes), (name, term)
+            if name == "Witchhunter":
+                assert "capped at 5,000" in detail.archetype_summary
 
 
 def test_layer1_mechanic_hint_terms_and_legacy_9_col_sqlite_compat(tmp_path: Path) -> None:

@@ -934,7 +934,7 @@ def test_audit_tracks_saved_skill_and_spirit_on_each_weapon_set(
     assert "unselected_quest_rewards" in audit.warning_codes
     assert len(audit.unselected_quest_rewards) >= 1
     assert all(
-        q.area != "Qimah" and "interlude" not in q.act.lower()
+        q.area != "Qimah"
         for q in audit.unselected_quest_rewards
     )
     assert "剧情永久奖励未勾选" in chinese

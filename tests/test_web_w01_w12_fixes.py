@@ -208,6 +208,9 @@ def test_w01a_t15_juiced_50char_never_rounds_tier_down_to_t10() -> None:
         assert evaluate_poe2_search_regex(res.regex, hi_pack).matched is True
         assert evaluate_poe2_search_regex(res.regex, hi_iir).matched is True
         assert evaluate_poe2_search_regex(res.regex, low_both).matched is False
+        for rarity in (9, 39, 40, 99, 100):
+            tooltip = hi_iir.replace("+110%", f"+{rarity}%")
+            assert evaluate_poe2_search_regex(res.regex, tooltip).matched == (rarity >= 40)
 
     # Opt-in es_ci hazards at 50 chars: still exact T15-T16, never rounded down, keeps hazards.
     res_haz = build_poe2_regex(

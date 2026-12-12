@@ -1294,11 +1294,11 @@ def wiki_tablet_cmd(
         Path | None, typer.Option("--file", help="Optional Tablet Ctrl+C file for inspect.")
     ] = None,
     max_chars: Annotated[
-        int, typer.Option("--max-chars", help="Maximum PoE2 Stash Search regex length (<= 50).")
+        int, typer.Option("--max-chars", help="Maximum PoE2 Stash Search regex length.")
     ] = 50,
     json_output: JsonOpt = False,
 ) -> None:
-    """Plan, inspect, or compile <=50-char stash regexes for PoE2 Precursor Tablets."""
+    """Plan, inspect, or compile stash regexes for PoE2 Precursor Tablets."""
 
     def _compute() -> dict[str, Any]:
         raw_tab = _read_item_input(file_path=file_path, text=item_text, allow_empty=True)
@@ -1407,11 +1407,11 @@ def wiki_relic_cmd(
         Path | None, typer.Option("--file", help="Multi-relic Ctrl+C file for pack mode.")
     ] = None,
     max_chars: Annotated[
-        int, typer.Option("--max-chars", help="Max PoE2 Stash Search regex length (<= 50).")
+        int, typer.Option("--max-chars", help="Max PoE2 Stash Search regex length.")
     ] = 50,
     json_output: JsonOpt = False,
 ) -> None:
-    """Plan, exact-pack (2D altar grid), or inspect Sekhema Relics + <=50c stash regex."""
+    """Plan, exact-pack (2D altar grid), or inspect Sekhema Relics and compile a stash regex."""
 
     def _compute() -> dict[str, Any]:
         raw_txt = _read_item_input(file_path=file_path, text=item_text, allow_empty=True)

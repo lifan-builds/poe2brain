@@ -68,6 +68,7 @@ def plan_tablets(
     slots: int = POE2_MAP_DEVICE_MAX_TABLET_SLOTS,
     budget: TabletBudget = "mid",
     avoid_mechanics: Sequence[str] | None = None,
+    max_chars: int = POE2_STASH_REGEX_MAX_CHARS,
     db_path: Path | None = None,
 ) -> TabletPlanReport:
     """Plan an optimal 1–3 slot PoE2 Map Device Precursor Tablet loadout from SQLite."""
@@ -181,7 +182,7 @@ def plan_tablets(
             [*target_prefixes, *target_suffixes],
             [*rec.prefixes, *rec.suffixes],
             negate=False,
-            max_chars=POE2_STASH_REGEX_MAX_CHARS,
+            max_chars=max_chars,
             usage_note=(
                 f"Slot {idx} ({rec.base_name}): paste into Stash Search while rolling target "
                 "prefixes & suffixes."
@@ -220,10 +221,10 @@ def plan_tablets(
         all_target_mods_ordered,
         planned_scope_mods,
         negate=False,
-        max_chars=POE2_STASH_REGEX_MAX_CHARS,
+        max_chars=max_chars,
         usage_note=(
             f"Combined {resolved_goal} ({budget}) Stash Search regex across your "
-            f"{effective_slots}-slot Map Device Tablet loadout (strictly <=50 chars)."
+            f"{effective_slots}-slot Map Device Tablet loadout (up to {max_chars} chars)."
         ),
     )
     if combined_rx.false_negatives > 0 or not combined_rx.within_client_limit:
@@ -239,10 +240,10 @@ def plan_tablets(
             core_mods,
             planned_scope_mods,
             negate=False,
-            max_chars=POE2_STASH_REGEX_MAX_CHARS,
+            max_chars=max_chars,
             usage_note=(
-                f"Core {resolved_goal} ({budget}) Stash Search regex fitting <=50 chars; "
-                "use each slot's `slot_regex` for full per-tablet rolling."
+                f"Core {resolved_goal} ({budget}) Stash regex (up to {max_chars} chars). "
+                "Use each slot's `slot_regex` for full per-tablet rolling."
             ),
             neutral_mod_ids=all_planned_ids,
         )
@@ -257,10 +258,10 @@ def plan_tablets(
                     trial,
                     planned_scope_mods,
                     negate=False,
-                    max_chars=POE2_STASH_REGEX_MAX_CHARS,
+                    max_chars=max_chars,
                     usage_note=(
-                        f"Core {resolved_goal} ({budget}) Stash Search regex fitting <=50 chars; "
-                        "use each slot's `slot_regex` for full per-tablet rolling."
+                        f"Core {resolved_goal} ({budget}) Stash regex (up to {max_chars} chars). "
+                        "Use each slot's `slot_regex` for full per-tablet rolling."
                     ),
                     neutral_mod_ids=all_planned_ids,
                 )
@@ -328,6 +329,7 @@ def run_tablet_tool(
             slots=slots,
             budget=budget,
             avoid_mechanics=_coerce_str_list(avoid_mechanics) or None,
+            max_chars=max_chars,
             db_path=db_path,
         )
     if mode == "inspect":

@@ -148,11 +148,15 @@ ASCENDANCY_SHORTHAND_ALIASES: dict[str, str] = {
 _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     "Gemling Legionnaire": {
         "summary": (
-            "Universal attribute/gem-quality/max-resist hyper-scaler (Adaptive Capability, "
-            "Thaumaturgical Infusion, Implanted Gems, Advanced Thaumaturgy — 1.0.0 rebalances "
-            "78 skill alt-quality bonuses)."
+            "Adaptive Capability lets your highest attribute meet gem requirements. "
+            "1.0.0 rebalances 78 skill alt-quality bonuses for Advanced Thaumaturgy. "
+            "At 20% quality, it gives Permafrost Bolts 100% more reload "
+            "speed. For a late pivot to ground Ignite, budget for Flameblast's 10% more "
+            "damaging ailment magnitude per stage and Tornado's +1 limit at that quality."
         ),
         "archetypes": [
+            "Permafrost Bolts crossbow with Advanced Thaumaturgy reload speed",
+            "Late ground Ignite pivot (地炼) with Oil Grenade + Flameblast + Tornado",
             "Elemental Crit Spear / Quarterstaff (Dialla's Desire + Advanced Thaumaturgy)",
             "Spark / Projectile Attribute Stacker",
             "Life/Mana & Max-Resist Stacker (Enhanced Effectiveness)",
@@ -204,13 +208,13 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "Spirit Walker": {
         "summary": (
-            "Azmerian spirit-channeling Huntress (Vivid Stampede, Primal Bounty [+5-8% Extra "
-            "Cold in 1.0.0], The Catha's Guidance, The Mórrigan's Balance) with 7 Unique Tamed "
-            "Beasts and 60% weapon-damage companion scaling."
+            "The Natural Order lets Tame Beast capture a Unique Beast. Mighty Silverfist "
+            "has 15% base Critical Hit chance when tamed and benefits from the 1.0 fix "
+            "to added Attack Damage for high-power Beasts."
         ),
         "archetypes": [
             "Vivid Stampede / Primal Bounty Projectile Huntress",
-            "The Natural Order Unique Tamed Beast + The Mórrigan's Balance",
+            "Mighty Silverfist companion with The Natural Order",
             "Azmeri Idol Reservation & Companion Stacker",
         ],
         "boss_bonus": 8.8,
@@ -218,10 +222,12 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "Deadeye": {
         "summary": (
-            "High-velocity projectile specialist with Tailwind (Gathering Winds), +1 Projectile "
-            "(Endless Munitions), Frenzy doubling, and Mirage Deadeye."
+            "Gathering Winds grants Tailwind on skill use. Build Freeze with Ice Shot, "
+            "then land direct Snipe hits with Perfect Timing to consume Freeze multiple "
+            "times on Rare and Unique enemies."
         ),
         "archetypes": [
+            "Ice Shot + Snipe bow with repeated Freeze consumption",
             "Lightning Arrow / Lightning Rod Bow Mapper",
             "Frenzy-Stacked Projectile Clearer",
             "Crossbow / Spear Far Shot Zoom",
@@ -381,13 +387,14 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "Tactician": {
         "summary": (
-            "50% less Spirit reservation on persistent buffs, +1 Attack-synced Totem with "
-            "30% more speed, Projectile Pin, and double max Glory storage (Whoever Pays Best, "
-            "1.0.0; multi-banner is now baseline)."
+            "Suppressing Fire grants 40% more Immobilisation buildup for Permafrost Bolts. "
+            "Switch to Fragmentation Rounds to shatter Frozen targets while the other ammo "
+            "reloads. Unleash Hell! grants Supporting Fire."
         ),
         "archetypes": [
-            "50% Buff Reservation Aura/Herald Stacker",
-            "Siege Ballista / Artillery Totem Mercenary",
+            "Permafrost Bolts + Fragmentation Rounds freeze-shatter crossbow",
+            "Supporting Fire artillery minions with Unleash Hell!",
+            "Siege Ballista / Artillery Ballista with Cannons, Ready!",
             "Double-Glory Multi-Banner & Pin-Lock Control",
         ],
         "boss_bonus": 8.2,
@@ -395,11 +402,13 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "Witchhunter": {
         "summary": (
-            "100 Weapon-Set Passive Points, Culling + Opening-Blows Decimating Strike, "
-            "Concentration up to 40% more damage, Sorcery Ward (1.0.0 cap: 5,000 Ele barrier), "
-            "and 100% Life corpse explosions."
+            "Use Permafrost Bolts to build Freeze while Witchbane breaks Concentration on hit. "
+            "Obsessive Rituals grants Sorcery Ward and halves Armour and Evasion Rating. "
+            "The barrier absorbs Elemental Hit damage up to 30% of Armour and Evasion "
+            "Rating, capped at 5,000."
         ),
         "archetypes": [
+            "Permafrost Bolts crossbow with Sorcery Ward",
             "Dual-Tree 100-Point Weapon-Swap Specialist",
             "Zealous Inquisition Mapping Blaster",
             "Concentration-Break Boss Hunter",
@@ -423,13 +432,14 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "Warbringer": {
         "summary": (
-            "Turtle Charm Block (1.0.0: 15% dmg from Blocked hits, 8% small Block nodes), "
-            "Wooden Wall (30% hit dmg to Totem), negative Armour Break (Imploding Impacts), "
-            "zero-CD Warcry explosions, and buffed Answered Call Ancestral Spirits."
+            "Shield Wall creates segments that Shield Charge, Slams or Warcries can "
+            "shatter. Turtle Charm raises maximum Block chance to 75% and lets 15% of "
+            "damage from Blocked Hits through."
         ),
         "archetypes": [
+            "Shield Wall + Shield Charge with Turtle Charm",
             "Turtle Charm (15% Blocked Dmg) + Svalinn Block Tank",
-            "Zero-Cooldown Corrupting Cry / Warcry Exploder",
+            "Corrupting Cry II with Warcaller's Bellow",
             "Answered Call + Wooden Wall Totem/Melee Bosser",
         ],
         "boss_bonus": 8.4,
@@ -437,11 +447,12 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "Acolyte of Chayula": {
         "summary": (
-            "Doubles Chaos Resistance (+10% max = 85%) + 20% Phys taken as Chaos (Chayula's "
-            "Gift, 1.0.0), 4-choice Unravelling (Chaos->Freeze/Ignite/Shock), Chaos Leech, "
-            "Order of the Keepers Companion & Shared Teachings (Volatility/Inner Turmoil removed)."
+            "Weaving Cold lets Chaos damage from hits contribute to Freeze buildup in "
+            "a trap variant. Chayula's Gift doubles Chaos Resistance and shifts 20% of "
+            "Physical damage taken to Chaos (Volatility/Inner Turmoil removed)."
         ),
         "archetypes": [
+            "Freezing Trap + Concussive Trap with Weaving Cold and added Chaos damage",
             "85% Chaos Res + 20% Phys-as-Chaos Quarterstaff / Bow",
             "4-Choice Unravelling Chaos Ailment Bridge",
             "Order of the Keepers Companion & Shared Teachings",
@@ -465,14 +476,12 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "The Knight": {
         "summary": (
-            "PoE2 1.0.0 Duelist (Str/Dex) Glory, Valour & Standard commander: "
-            "Honourbound (+4 Valour / Honourbound Blade), Oathsworn (20s Shrine on Honourbound), "
-            "Lead the Crusade (Crusade of Justice / Faith), Bannerlord (5 cultural Standards), "
-            "Glorious Entrance (Liberator's Chariot), Esteemed Mentor (Summon Squire), and "
-            "Righteous Bastion (Guard equal to 25% of Damage Blocked)."
+            "Pair Charged Slash with a sword and shield. Honourbound grants 4 Valour per "
+            "10 Glory consumed. Righteous Bastion grants Guard equal to 25% of damage "
+            "blocked for 4 seconds."
         ),
         "archetypes": [
-            "Honourbound + Lead the Crusade Glory/Valour Melee Duelist",
+            "Charged Slash sword and shield with Honourbound Glory and Valour",
             "Bannerlord + Esteemed Mentor Standard & Companion Duelist",
             "Righteous Bastion 1H Sword + Shield Block/Guard Tank",
         ],
@@ -481,14 +490,14 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "The Master at Arms": {
         "summary": (
-            "PoE2 1.0.0 Duelist (Str/Dex) multi-weapon & Warband specialist: "
-            "Manifold Master (3rd Weapon Set + 1 free Weapon Mastery per Weapon Set from 7 "
-            "options + 6 Passive Skill Points become Weapon Set points), "
-            "Lessons in War (Redblade / Mutewind / Brinerot Warband trees), Formative Years "
-            "(Blackguard / Pit Fighter / Slumborn), Traditions of Combat (Karui / Vaal / "
-            "Maraketh Artefacts), and Defensive Styles (Restraint / Abundance / Bait and Switch)."
+            "One with Winter lets you consume each Freeze you inflict one additional time. "
+            "That gives Fragmentation Rounds up to four shatters on a Unique enemy. "
+            "Manifold Master grants an additional Weapon Set and "
+            "1 free Weapon Mastery per Weapon Set."
         ),
         "archetypes": [
+            "One with Winter freeze-shatter crossbow with Permafrost Bolts + Fragmentation Rounds",
+            "Two-handed sword with Charged Slash / Cyclone / Bloodied Blade",
             "Manifold Master 3-Weapon-Set Martial Specialist",
             "Lessons in War Redblade / Mutewind / Brinerot Elemental Striker",
             "Traditions of Combat (Karui / Vaal / Maraketh) Weapon Hybrid",
@@ -515,15 +524,13 @@ _ASCENDANCY_PROFILES: dict[str, dict[str, Any]] = {
     },
     "The Infiltrator": {
         "summary": (
-            "PoE2 1.0.0 Shadow (Dex/Int) Heist, Trap, Shade & Runic Ward saboteur: "
-            "Target: Cadigan's Forge (Runic Ward + Leylines / Remnants / Conductive Runes / "
-            "Fragments Of The Past), Target: Maligaro's Workshop (Spectral Impales + Neurotoxin), "
-            "Target: The Lord's Labyrinth (Dart Traps on Hazard detonate), The Grand Heist "
-            "(Maligaro's Perfection / Izaro's Prototype / Cadigan's Masterwork), Perfect Crime "
-            "(Scapegoat 20% hit transfer), Leave No Trace (20% more Detonated), Expert Planning."
+            "Expert Planning gives non-instant skills with cooldowns an extra use and "
+            "grants 30% increased cooldown recovery rate. Leave No Trace turns non-persistent "
+            "Area Fire Skills into Detonators. Skills detonated by Detonators deal 20% more "
+            "damage. Target: The Lord's Labyrinth triggers Dart Traps on Hazard detonation."
         ),
         "archetypes": [
-            "Target: The Lord's Labyrinth + Leave No Trace Trap/Hazard Detonator",
+            "Freezing Trap + Concussive Trap detonation with Dart Traps",
             "Target: Cadigan's Forge Runic Ward + Perfect Crime Shade Tank",
             "Target: Maligaro's Workshop Spectral Impale + Neurotoxin Shadow",
         ],

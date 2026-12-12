@@ -291,7 +291,7 @@ class FilterGenerator:
     def generate(
         self,
         *,
-        filter_name: str = "poe2brain_forbidden_rites",
+        filter_name: str | None = None,
         strictness: StrictnessTier | str = StrictnessTier.SEMI_STRICT,
         theme: VisualThemeSpec | str = "forbidden_abyss",
         style_prompt: str | None = None,
@@ -311,6 +311,8 @@ class FilterGenerator:
         output_path: Path | None = None,
     ) -> FilterCompileResult:
         strict_tier = StrictnessTier(strictness) if isinstance(strictness, str) else strictness
+        if filter_name is None:
+            filter_name = f"poe2brain_{strict_tier.value}"
         policy = STRICTNESS_POLICIES[strict_tier]
 
         if isinstance(theme, VisualThemeSpec):
