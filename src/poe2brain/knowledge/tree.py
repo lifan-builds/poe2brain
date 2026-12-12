@@ -859,6 +859,7 @@ def _class_regions(
         coords = {
             int(k): (g["x"], g["y"])
             for k, g in (groups.items() if isinstance(groups, Mapping) else enumerate(groups, 1))
+            if isinstance(g, Mapping) and "x" in g and "y" in g
         }
         centres = {i: coords[nodes[i].group] for i in roots if nodes[i].group in coords}
         for i in main.difference(regions):
