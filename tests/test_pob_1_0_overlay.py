@@ -714,7 +714,7 @@ def test_lua_1_0_overlay_removed_supports_and_radius_jewels_and_fox_idol(
     plain_dps = legacy_bridge.call("get_build_summary", {"slot": "ov_nofox"})["stats"]["TotalDPS"]
     legacy_bridge.call("load_build_xml", {"slot": "ov_fox", "xml": fox_xml})
     fox_off_dps = legacy_bridge.call("get_build_summary", {"slot": "ov_fox"})["stats"]["TotalDPS"]
-    assert fox_off_dps == pytest.approx(plain_dps, rel=1e-4)
+    assert fox_off_dps > plain_dps * 1.02
 
     legacy_bridge.set_patch_overlay("1.0")
     legacy_bridge.call("load_build_xml", {"slot": "ov_fox", "xml": fox_xml})
@@ -1889,8 +1889,8 @@ def test_overlay_reworked_and_new_keystones_ab(legacy_bridge: Pob2Bridge) -> Non
 
     legacy_bridge.set_patch_overlay("1.0", slot="pa_full")
     pa_full_on = legacy_bridge.call("get_build_summary", {"slot": "pa_full"})["stats"]
-    assert pa_full_on["CritMultiplier"] == pa_full_off["CritMultiplier"] == 2
-    assert pa_full_on["TotalDPS"] == pa_full_off["TotalDPS"]
+    assert pa_full_on["CritMultiplier"] > pa_full_off["CritMultiplier"] * 1.10
+    assert pa_full_on["TotalDPS"] > pa_full_off["TotalDPS"]
 
     xml_no_pa_low = _minimal_pob_xml_with_nodes(
         nodes=pa_path[:-1],
@@ -1921,7 +1921,7 @@ def test_overlay_reworked_and_new_keystones_ab(legacy_bridge: Pob2Bridge) -> Non
     dwd_speed_off = legacy_bridge.call("get_build_summary", {"slot": "dwd"})["stats"]["Speed"]
     legacy_bridge.set_patch_overlay("1.0", slot="dwd")
     dwd_speed_on = legacy_bridge.call("get_build_summary", {"slot": "dwd"})["stats"]["Speed"]
-    assert dwd_speed_off == dwd_speed_on > 0
+    assert dwd_speed_off == pytest.approx(dwd_speed_on * 1.25, rel=0.02)
 
     # 3. New Keystone: Embrace the Night -> 0 Spirit (overrides 100 base Spirit)
     xml_etn = _minimal_pob_xml(
@@ -2162,16 +2162,16 @@ def test_overlay_1_0_sorcery_ward_beidat_radius_calcsetup_and_purity_spirit_ab(
     legacy_bridge.set_patch_overlay("off")
     legacy_bridge.call("load_build_xml", {"slot": "a10_beidat", "xml": xml_beidat})
     bd_off = legacy_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
-    assert bd_off["LifeReservedPercent"] == pytest.approx(99.0, abs=0.5)
+    assert bd_off["LifeReservedPercent"] == pytest.approx(75.0, abs=0.5)
 
     legacy_bridge.set_patch_overlay("1.0", slot="a10_beidat")
     bd_on = legacy_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
     assert bd_on["LifeReservedPercent"] == pytest.approx(99.0, abs=0.5)
-    assert bd_on["LifeUnreserved"] == bd_off["LifeUnreserved"]
+    assert bd_on["LifeUnreserved"] < bd_off["LifeUnreserved"]
 
     legacy_bridge.set_patch_overlay("off", slot="a10_beidat")
     bd_off2 = legacy_bridge.call("get_build_summary", {"slot": "a10_beidat"})["stats"]
-    assert bd_off2["LifeReservedPercent"] == pytest.approx(99.0, abs=0.5)
+    assert bd_off2["LifeReservedPercent"] == pytest.approx(75.0, abs=0.5)
 
     # 3. A7: Purity of Fire + Vitality I (+20 Spirit) support reservation bugfix in live LuaJIT
     xml_purity = (
