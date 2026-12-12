@@ -37,6 +37,7 @@ from poe2brain.models.builds import (
 )
 from poe2brain.models.common import Poe2Model
 from poe2brain.pob.bridge import Pob2BridgeError
+from poe2brain.pob.slots import WEAPON_SLOTS, weapon_set_for_slot, weapon_slots_for_set
 from poe2brain.pob.stats import _elemental_resistances, _to_build_stats
 
 if TYPE_CHECKING:
@@ -1626,14 +1627,9 @@ def optimize_rune_sockets(
     items = summary.get("items") or []
 
     armour_slots = {"Body Armour", "Helmet", "Gloves", "Boots"}
-    weapon_slots = {"Weapon 1", "Weapon 2"}
-    if target_equip_slot in (
-        "Weapon 1 Swap",
-        "Weapon 2 Swap",
-        "Weapon 1 Set 3",
-        "Weapon 2 Set 3",
-    ):
-        weapon_slots = {*weapon_slots, target_equip_slot}
+    target_set = weapon_set_for_slot(target_equip_slot) if target_equip_slot else None
+    weapon_set = target_set or stats.weapon_set or stats.item_tab_weapon_set or 1
+    weapon_slots = weapon_slots_for_set(weapon_set)
 
     with GamedataDB() as db:
         aug_catalog = _RuneAugmentCatalog(db)
@@ -1707,12 +1703,13 @@ def optimize_rune_sockets(
         # Default fallback socket budget if PoB2 item metadata had 0 explicit sockets listed
         # (full-build mode only; single-slot mode reports exact slot availability).
         if not slot_entries and not locked_notes and target_equip_slot is None:
+            main_hand = WEAPON_SLOTS[weapon_set][0]
             slot_entries = [
                 ("Body Armour", "Body Armour (2 sockets)", "armour", 2),
                 ("Helmet", "Helmet (1 socket)", "armour", 1),
                 ("Gloves", "Gloves (1 socket)", "armour", 1),
                 ("Boots", "Boots (1 socket)", "armour", 1),
-                ("Weapon 1", "Weapon 1 (2 sockets)", "weapon", 2),
+                (main_hand, f"{main_hand} (2 sockets)", "weapon", 2),
             ]
             armour_socks = 5
             weapon_socks = 2

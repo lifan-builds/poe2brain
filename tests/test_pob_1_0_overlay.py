@@ -3148,3 +3148,49 @@ def test_rank_passive_notables_fast_env_and_defence_only_parity(
 
 
 
+
+
+def test_charm_duplicates_across_upstream_limit(live_bridge: Pob2Bridge) -> None:
+    def fire_resist(names: tuple[str, ...]) -> float:
+        xml = _minimal_pob_xml(
+            tree_version="1_0",
+            items=[
+                (i, f"Charm {i}", f"Rarity: NORMAL\n{name} Charm\nImplicits: 0")
+                for i, name in enumerate(names, 1)
+            ],
+            custom_mods="+4 Charm Slots",
+            config_inputs={"conditionUsingCharm": ("boolean", "true")},
+        )
+        live_bridge.call("load_build_xml", {"slot": "duplicate_charms", "xml": xml})
+        return live_bridge.call("get_build_summary", {"slot": "duplicate_charms"})["stats"][
+            "FireResist"
+        ]
+
+    one = fire_resist(("Silver", "Golden", "Ruby"))
+    assert fire_resist(("Silver", "Golden", "Ruby", "Ruby")) == one
+    assert fire_resist(("Silver", "Ruby", "Ruby", "Golden")) == one
+
+
+def test_hc_charm_trigger_requires_active_usable_slot(live_bridge: Pob2Bridge) -> None:
+    from poe2brain.pob.hc_audit import audit_hc_readiness
+    from poe2brain.pob.service import BuildService
+
+    service = BuildService(bridge=live_bridge)
+    for limit, active, expected in [
+        (0, True, False),
+        (1, True, False),
+        (2, False, False),
+        (2, True, True),
+    ]:
+        xml = _minimal_pob_xml(
+            tree_version="1_0",
+            items=[(1, "Charm 2", "Rarity: NORMAL\nAntidote Charm\nImplicits: 0")],
+            custom_mods=f"+{limit} Charm Slots",
+        )
+        if not active:
+            xml = xml.replace('active="true"', 'active="false"')
+        service.load_build(xml, slot="hc_charms")
+        report = audit_hc_readiness(
+            service, slot="hc_charms", top_defensive_nodes=0, death_recap="Lethal: Poison 100/s"
+        )
+        assert report.death_recap_analysis["layers"][0]["charm_active"] is expected

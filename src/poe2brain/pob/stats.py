@@ -160,14 +160,12 @@ def _to_build_stats(
     )
 
     life_val = float(stats_dict.get("Life", stats_dict.get("life", 0.0)) or 0.0)
-    life_unres = float(
-        stats_dict.get("LifeUnreserved", stats_dict.get("life_unreserved", life_val)) or life_val
-    )
+    raw_life_unres = stats_dict.get("LifeUnreserved", stats_dict.get("life_unreserved"))
+    life_unres = life_val if raw_life_unres is None else float(raw_life_unres)
     es_val = float(stats_dict.get("EnergyShield", stats_dict.get("energy_shield", 0.0)) or 0.0)
     mana_val = float(stats_dict.get("Mana", stats_dict.get("mana", 0.0)) or 0.0)
-    mana_unres = float(
-        stats_dict.get("ManaUnreserved", stats_dict.get("mana_unreserved", mana_val)) or mana_val
-    )
+    raw_mana_unres = stats_dict.get("ManaUnreserved", stats_dict.get("mana_unreserved"))
+    mana_unres = mana_val if raw_mana_unres is None else float(raw_mana_unres)
     mana_regen = float(
         stats_dict.get("ManaRegenRecovery", stats_dict.get("mana_regen", 0.0)) or 0.0
     )

@@ -830,3 +830,28 @@ def test_day0_campaign_act_six_note_and_milestones() -> None:
         ],
     )
     assert "Acts 5–6" in warnings[-1] and "Interludes" in warnings[-1]
+
+
+def test_day0_valour_only_conflicts_with_player_resources() -> None:
+    from poe2brain.pob.audit_synergies import _detect_resource_and_stealth_conflicts
+
+    def conflicts(skill: str) -> dict[str, str]:
+        stats = BuildStats(active_skills=["Honourbound Blade", skill])
+        return dict(_detect_resource_and_stealth_conflicts(stats, {}, {}, [], lambda en, zh: en))
+
+    code = "valour_rage_darkness_conflict"
+    assert code not in conflicts("Skeletal Reaver")
+    assert "Rage" in conflicts("Maul")[code]
+    assert "Darkness" in conflicts("Grim Bargain")[code]
+
+
+def test_day0_death_recap_labelled_continuations_and_mixed_segments() -> None:
+    from poe2brain.pob.hc_audit import parse_death_recap_text
+
+    (event,) = parse_death_recap_text("Lethal hit:\nDamage type: Fire\nAmount: 6,000")["events"]
+    assert event == {"kind": "hit", "damage_type": "fire", "amount": 6000, "lethal": True}
+    mixed = parse_death_recap_text("Lethal hit: 999,999 Fire + Poison 50/s")
+    assert [(e["damage_type"], e["kind"], e["amount"]) for e in mixed["events"]] == [
+        ("fire", "hit", 999999),
+        ("poison", "dot", 50),
+    ]

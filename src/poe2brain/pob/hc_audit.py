@@ -19,6 +19,7 @@ from poe2brain.models.builds import (
     TrialVerdict,
     VaalLimbAudit,
 )
+from poe2brain.pob.slots import CHARM_SLOTS
 from poe2brain.pob.stats import _elemental_resistances, _spirit_reading
 from poe2brain.pob.upgrades import estimate_poe2_gold_respec
 
@@ -1989,49 +1990,55 @@ def parse_death_recap_text(text: str) -> dict[str, Any]:
     """Read typed damage events from a pasted recap, preserving missing amounts."""
     source = None
     events: list[dict[str, Any]] = []
-    # An amount or a type may be on the next labelled line.
-    text = re.sub(
-        r"(?im)^(.*(?:hit|dot|damage over time|lethal|damage type).*?)\n"
-        r"\s*(?:damage type|amount|damage amount)\s*:\s*", r"\1 ", text
-    )
-    for line in re.split(r"(?i)[\n;|]|\s+[–—-]\s+(?=lethal|fatal|hit|dot|damage)", text):
+    lines: list[str] = []
+    for line in text.splitlines():
+        continuation = re.match(r"\s*(?:damage type|amount|damage amount)\s*:\s*", line, re.I)
+        if continuation and lines and not _RECAP_SOURCE.match(lines[-1]):
+            lines[-1] += " " + line[continuation.end() :]
+        else:
+            lines.append(line.strip())
+    for line in re.split(
+        r"(?i)[\n;|]|\s+[–—-]\s+(?=lethal|fatal|hit|dot|damage)", "\n".join(lines)
+    ):
         line = line.strip()
         if match := _RECAP_SOURCE.match(line):
             source = match[1].strip()
             continue
         earlier = bool(_RECAP_EARLIER.search(line))
         lethal = bool(_RECAP_LETHAL.search(line)) and not earlier
-        types = list(_RECAP_TYPE.finditer(line))
-        last = 0
-        for index, damage in enumerate(types):
-            kind = damage[0].lower().replace("bleeding", "bleed")
-            end = types[index + 1].start() if index + 1 < len(types) else len(line)
-            before = line[last : damage.start()]
-            after = line[damage.end() : end]
-            amount = re.search(rf"({_RECAP_AMOUNT})(?:\s+damage)?\s*\(?\s*$", before, re.I)
-            last = damage.end()
-            if not amount:
-                amount = re.match(
-                    rf"(?:\s+(?:hit|damage(?: over time)?|dot))?\s*[:=(\-]?\s*({_RECAP_AMOUNT})",
-                    after,
-                    re.I,
+        for segment in re.split(r"\+|,(?!\d)", line):
+            types = list(_RECAP_TYPE.finditer(segment))
+            last = 0
+            for index, damage in enumerate(types):
+                kind = damage[0].lower().replace("bleeding", "bleed")
+                end = types[index + 1].start() if index + 1 < len(types) else len(segment)
+                before = segment[last : damage.start()]
+                after = segment[damage.end() : end]
+                amount = re.search(rf"({_RECAP_AMOUNT})(?:\s+damage)?\s*\(?\s*$", before, re.I)
+                last = damage.end()
+                if not amount:
+                    amount = re.match(
+                        r"(?:\s+(?:hit|damage(?: over time)?|dot))?"
+                        rf"\s*[:=(\-]?\s*({_RECAP_AMOUNT})",
+                        after,
+                        re.I,
+                    )
+                    if amount:
+                        last += amount.end()
+                if kind == "corrupted blood":
+                    mode = "stored"
+                elif kind in {"bleed", "poison", "ignite"} or _RECAP_DOT.search(segment):
+                    mode = "dot"
+                else:
+                    mode = "hit"
+                events.append(
+                    {
+                        "damage_type": kind,
+                        "kind": mode,
+                        "amount": float(amount[1].replace(",", "")) if amount else None,
+                        "lethal": False if earlier else (True if lethal else None),
+                    }
                 )
-                if amount:
-                    last += amount.end()
-            if kind == "corrupted blood":
-                mode = "stored"
-            elif kind in {"bleed", "poison", "ignite"} or _RECAP_DOT.search(line):
-                mode = "dot"
-            else:
-                mode = "hit"
-            events.append(
-                {
-                    "damage_type": kind,
-                    "kind": mode,
-                    "amount": float(amount[1].replace(",", "")) if amount else None,
-                    "lethal": False if earlier else (True if lethal else None),
-                }
-            )
     explicit_lethal = any(event["lethal"] for event in events)
     for event in events:
         if event["lethal"] is None:
@@ -2075,6 +2082,15 @@ def audit_hc_readiness(
     charms_disabled = any(
         risk.risk_id == "pragmatism_1_0_passive_charms" for risk in report.rip_risks
     )
+    active_charms = set()
+    if report.equipped_charms and not charms_disabled:
+        summary = service.bridge.call("get_build_summary", {"slot": slot})
+        usable_slots = CHARM_SLOTS[: int(summary["stats"]["CharmLimit"])]
+        active_charms = {
+            item["baseName"]
+            for item in summary["items"]
+            if item["slot"] in usable_slots and item["active"]
+        }
     layers = []
     measured = stats.model_dump(exclude_unset=True)
     for event in recap["events"]:
@@ -2088,11 +2104,7 @@ def audit_hc_readiness(
         regen = measured.get("life_regen")
         cb_cap = stats.life * 0.5 if damage == "corrupted blood" and stats.life > 0 else None
         charm = {"bleed": "Staunching", "poison": "Antidote", "ignite": "Dousing"}.get(damage)
-        covered = None
-        if charm:
-            covered = not charms_disabled and any(
-                charm.lower() in name.lower() for name in report.equipped_charms
-            )
+        covered = f"{charm} Charm" in active_charms if charm else None
         layers.append(
             {
                 **event,

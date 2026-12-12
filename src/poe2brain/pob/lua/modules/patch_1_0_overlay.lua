@@ -594,6 +594,7 @@ return function(ctx)
 		end
 		for n = 4, 6 do
 			local slotName = "Charm " .. tostring(n)
+			data.buildFileInventorySlotMap[slotName] = { id = "Flask1", slot_x = n + 1 }
 			local slot = itemsTab.slots[slotName]
 			if not slot then
 				slot = new("ItemSlotControl"):ItemSlotControl({ "TOPLEFT", prevSlot, "BOTTOMLEFT" }, 0, 2, itemsTab, slotName)
@@ -2162,7 +2163,7 @@ return function(ctx)
 		end
 	end
 
-	-- Helper: mirror upstream CalcPerform.lua mergeBuff / calcCharmMods for Charm slots 4..6.
+	-- Helper: mirror upstream CalcPerform.lua mergeBuff / calcCharmMods across all six slots.
 	local function mergeBuffList(src, destTable, destKey)
 		if not destTable[destKey] then
 			destTable[destKey] = new("ModList"):ModList()
@@ -2254,20 +2255,26 @@ return function(ctx)
 			return (a.id or 0) < (b.id or 0)
 		end)
 
-		local upstreamMerged = math.min(#orderedCharms, math.min(charmLimit, 3))
 		local totalMerged = math.min(#orderedCharms, charmLimit)
 		output.EmptyCharms = math.max(0, charmLimit - totalMerged)
 
-		if totalMerged <= upstreamMerged then
+		if totalMerged <= 3 then
 			return
 		end
+
+		-- Replace the upstream three-slot merge so duplicates share one strongest buff.
+		local mergedSources = {}
+		for idx = 1, 3 do
+			mergedSources[orderedCharms[idx].modSource] = true
+		end
+		removeAllModsMatching(modDB, function(mod) return mergedSources[mod.source] end)
 
 		local effectInc = modDB:Sum("INC", { actor = "player" }, "CharmEffect")
 		local effectIncMagic = modDB:Sum("INC", { actor = "player" }, "MagicCharmEffect")
 		local charmBuffs = {}
 		local charmConditions = {}
 
-		for idx = upstreamMerged + 1, totalMerged do
+		for idx = 1, totalMerged do
 			local item = orderedCharms[idx]
 			if item then
 				local charmEffectInc = effectInc + ((item.charmData and item.charmData.effectInc) or 0)
@@ -3988,23 +3995,26 @@ return function(ctx)
 							return nil, nil
 						end
 
-						-- Resolve the exact tree version referenced by incoming XML (defaulting to latestTreeVersion).
-						local specTreeVersion = nil
+						-- The Build header describes only the active spec, including its tree version.
+						local activeSpec
 						for _, sec in ipairs(doc[1]) do
 							if type(sec) == "table" and sec.elem == "Tree" then
+								local wanted = tonumber(sec.attrib.activeSpec) or 1
+								local index = 0
 								for _, sp in ipairs(sec) do
-									if type(sp) == "table" and sp.elem == "Spec" and type(sp.attrib) == "table" then
-										local tv = sp.attrib.treeVersion
-										if type(tv) == "string" and tv ~= "" and treeVersions and treeVersions[tv] then
-											specTreeVersion = tv
+									if type(sp) == "table" and sp.elem == "Spec" then
+										index = index + 1
+										if index == wanted then
+											activeSpec = sp.attrib
 											break
 										end
 									end
 								end
+								break
 							end
-							if specTreeVersion then break end
 						end
-						local effectiveTreeVersion = specTreeVersion or latestTreeVersion
+						local tv = activeSpec and activeSpec.treeVersion
+						local effectiveTreeVersion = tv and treeVersions[tv] and tv or latestTreeVersion
 						local isTargetTree10 = type(effectiveTreeVersion) == "string"
 							and (tonumber(effectiveTreeVersion:match("^(%d+)_")) or 0) >= 1
 							and treeVersions and treeVersions[effectiveTreeVersion] ~= nil
@@ -4054,35 +4064,27 @@ return function(ctx)
 									end
 								end
 							end
-							if resolvedClassId ~= nil and not fallbackClass then
-								for _, sec in ipairs(doc[1]) do
-									if type(sec) == "table" and sec.elem == "Tree" then
-										for _, sp in ipairs(sec) do
-											if type(sp) == "table" and sp.elem == "Spec" and type(sp.attrib) == "table" then
-												local curCid = tonumber(sp.attrib.classId)
-												if curCid ~= resolvedClassId then
-													sp.attrib.classId = tostring(resolvedClassId)
-													sp.attrib.classInternalId = nil
-													modified = true
-												end
-												if resolvedAscId ~= nil then
-													if tonumber(sp.attrib.ascendClassId) ~= resolvedAscId then
-														sp.attrib.ascendClassId = tostring(resolvedAscId)
-														modified = true
-													end
-													if sp.attrib.ascendancyInternalId and sp.attrib.ascendancyInternalId ~= "" then
-														local expectedInternal = targetTree.classes
-															and targetTree.classes[resolvedClassId]
-															and targetTree.classes[resolvedClassId].classes
-															and targetTree.classes[resolvedClassId].classes[resolvedAscId]
-															and targetTree.classes[resolvedClassId].classes[resolvedAscId].internalId
-														if sp.attrib.ascendancyInternalId ~= expectedInternal then
-															sp.attrib.ascendancyInternalId = nil
-															modified = true
-														end
-													end
-												end
-											end
+							if activeSpec and resolvedClassId ~= nil and not fallbackClass then
+								local curCid = tonumber(activeSpec.classId)
+								if curCid ~= resolvedClassId then
+									activeSpec.classId = tostring(resolvedClassId)
+									activeSpec.classInternalId = nil
+									modified = true
+								end
+								if resolvedAscId ~= nil then
+									if tonumber(activeSpec.ascendClassId) ~= resolvedAscId then
+										activeSpec.ascendClassId = tostring(resolvedAscId)
+										modified = true
+									end
+									if activeSpec.ascendancyInternalId and activeSpec.ascendancyInternalId ~= "" then
+										local expectedInternal = targetTree.classes
+											and targetTree.classes[resolvedClassId]
+											and targetTree.classes[resolvedClassId].classes
+											and targetTree.classes[resolvedClassId].classes[resolvedAscId]
+											and targetTree.classes[resolvedClassId].classes[resolvedAscId].internalId
+										if activeSpec.ascendancyInternalId ~= expectedInternal then
+											activeSpec.ascendancyInternalId = nil
+											modified = true
 										end
 									end
 								end
@@ -4116,23 +4118,15 @@ return function(ctx)
 								end
 							end
 						end
-						if fallbackClass then
+						if fallbackClass and activeSpec then
 							local fbClassId = findTreeClassIdByName(targetTree, fallbackClass)
-							for _, sec in ipairs(doc[1]) do
-								if type(sec) == "table" and sec.elem == "Tree" then
-									for _, sp in ipairs(sec) do
-										if type(sp) == "table" and sp.elem == "Spec" and type(sp.attrib) == "table" then
-											if fbClassId ~= nil then
-												sp.attrib.classId = tostring(fbClassId)
-											end
-											sp.attrib.classInternalId = nil
-											sp.attrib.ascendClassId = "0"
-											sp.attrib.ascendancyInternalId = nil
-											modified = true
-										end
-									end
-								end
+							if fbClassId ~= nil then
+								activeSpec.classId = tostring(fbClassId)
 							end
+							activeSpec.classInternalId = nil
+							activeSpec.ascendClassId = "0"
+							activeSpec.ascendancyInternalId = nil
+							modified = true
 						end
 						if modified then
 							local newXml = common.xml.ComposeXML(doc[1])

@@ -859,10 +859,10 @@ return function(ctx)
 			end
 		end
 		local ws2Pop, ws2Tree = computeWeaponSet2Flags(curBuild)
-		if not (hasSwapItem or ws2Pop or ws1Used > 0 or ws2Used > 0 or ws3Used > 0) then
+		local wsCount = ctx.getWeaponSetCount(curBuild)
+		if wsCount < 3 and not (hasSwapItem or ws2Pop or ws1Used > 0 or ws2Used > 0 or ws3Used > 0) then
 			return nil
 		end
-		local wsCount = ctx.getWeaponSetCount(curBuild)
 		local activeWs = curStats.CalculatedWeaponSet
 		local origWeaponSet = ctx.getActiveWeaponSet(curBuild)
 		local altBySet = {}

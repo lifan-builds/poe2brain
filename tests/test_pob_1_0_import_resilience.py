@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from collections.abc import Generator
 from typing import Any
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -659,3 +660,111 @@ def test_native_three_weapon_set_spirit_budgets(live_bridge: Pob2Bridge) -> None
     assert second.spirit_total - first.spirit_total == 30
     assert third.spirit_total - first.spirit_total == 65
     assert report.capacity == third.spirit_total
+
+
+@pytest.mark.parametrize("active", [1, 2])
+def test_build_header_only_reconciles_active_spec(live_bridge: Pob2Bridge, active: int) -> None:
+    specs = [(3, 2), (3, 1), (4, 0)]
+    header = "Knight" if active == 1 else "Master at Arms"
+    guide = GuideBuildSpec(title="Multi", class_name="Duelist", ascendancy_name=header)
+    root = ET.fromstring(synthesize_pob2_xml(guide))
+    tree = root.find("Tree")
+    tree.clear()
+    tree.set("activeSpec", str(active))
+    for index, (cid, asc) in enumerate(specs, 1):
+        ET.SubElement(
+            tree,
+            "Spec",
+            treeVersion="1_0",
+            classId=str(cid),
+            ascendClassId=str(0 if index == active else asc),
+            nodes="",
+        )
+    service = BuildService(bridge=live_bridge)
+    service.load_build(ET.tostring(root, encoding="unicode"), slot="multi_spec")
+    root = ET.fromstring(service.export_build("multi_spec", fmt="xml"))
+    assert [
+        (int(s.get("classId")), int(s.get("ascendClassId"))) for s in root.findall("Tree/Spec")
+    ] == specs
+
+
+@pytest.mark.parametrize(("effect", "name"), [(19993, "Mutewind"), (20051, "Brinerot")])
+def test_ggg_variant_choice_round_trip(live_bridge: Pob2Bridge, effect: int, name: str) -> None:
+    service = BuildService(bridge=live_bridge)
+    spec = GuideBuildSpec(
+        title=name,
+        class_name="Duelist",
+        ascendancy_name="Master at Arms",
+        passive_node_ids=[42459, 635],
+        variant_overrides={635: effect},
+    )
+    service.load_build(synthesize_pob2_xml(spec), slot="warband")
+    exported = service.export_build("warband", fmt="ggg_json")
+    assert [
+        p["variant_effect_id"] for p in json.loads(exported)["passives"] if "variant_effect_id" in p
+    ] == [effect]
+    service.load_build(exported, slot="warband_copy")
+    nodes = service.inspect_build("warband_copy")["tree"]["ascendancyNodes"]
+    assert next(n["name"] for n in nodes if n["id"] == 635) == name
+
+
+def test_unused_third_set_without_swap_equipment(live_bridge: Pob2Bridge) -> None:
+    service = BuildService(bridge=live_bridge)
+    spec = GuideBuildSpec(
+        title="Manifold Master",
+        class_name="Duelist",
+        ascendancy_name="Master at Arms",
+        passive_node_ids=[34463, 50042],
+    )
+    service.load_build(synthesize_pob2_xml(spec), slot="empty_swap")
+    report = service.optimize_spirit("empty_swap", weapon_set=3)
+    assert report.capacity == report.weapon_set_pools[0].spirit_total == 100
+    tree = service.analyze_weapon_set_tree("empty_swap")
+    assert tree.ws3_unused_points == tree.ws1_unused_points > 0
+
+
+def test_inactive_set_item_diff_and_spirit_apply(live_bridge: Pob2Bridge) -> None:
+    service = BuildService(bridge=live_bridge)
+    slot = "alternate_calc"
+    spec = GuideBuildSpec(
+        title="Alternate set",
+        class_name="Duelist",
+        ascendancy_name="Master at Arms",
+        passive_node_ids=[34463, 50042],
+        skill_groups=[
+            GuideSkillGroup(gems=[GuideGemSpec(name=name)]) for name in ("Spark", "Herald of Ice")
+        ],
+        items=[
+            GuideItemSpec(
+                slot="Weapon 1 Set 3",
+                name="Night Cry",
+                base_type="Withered Wand",
+                explicits=["+75 to Spirit"],
+            )
+        ],
+    )
+    root = ET.fromstring(synthesize_pob2_xml(spec))
+    root.find("Skills/SkillSet/Skill").set("includeInFullDPS", "true")
+    service.load_build(ET.tostring(root, encoding="unicode"), slot=slot)
+    candidate = {
+        "targetSlot": "Weapon 1 Set 3",
+        "itemText": "Rarity: RARE\nDawn\nWithered Wand\nImplicits: 0\n"
+        "+95 to Spirit\n100% increased Spell Damage",
+    }
+    single = live_bridge.call("diff_item", {"slot": slot, **candidate})
+    batch = live_bridge.call("diff_items_batch", {"slot": slot, "items": [candidate]})
+    for diff in (single, batch["results"][0]):
+        assert diff["before"]["Spirit"] == 175
+        assert diff["delta"]["Spirit"] == 20
+        assert diff["delta"]["TotalDPS"] > 0
+        assert diff["delta"]["FullDPS"] > 0
+    assert service.get_stats(slot).item_tab_weapon_set == 1
+
+    report = service.optimize_spirit(
+        slot, weapon_set=3, exclude_skills=["Herald of Ice"], apply=True
+    )
+    assert report.applied
+    assert "Herald of Ice" in {s.skill_name for s in report.dropped_skills}
+    assert not service.inspect_build(slot)["skills"]["socketGroups"][1]["enabled"]
+    assert report.pob_verified_unreserved_after == 175
+    assert service.get_stats(slot).spirit_unreserved == 100

@@ -1058,6 +1058,7 @@ def optimize_spirit_reservations(
             exclude_set -= overlap
 
         pool_items: list[SpiritSkillReservation] = []
+        excluded_equipped: list[SpiritSkillReservation] = []
         seen_lower: set[str] = set()
         other_set_only_lower: set[str] = set()
 
@@ -1067,6 +1068,8 @@ def optimize_spirit_reservations(
                 other_set_only_lower.add(low)
                 continue
             if low in exclude_set:
+                if row.enabled:
+                    excluded_equipped.append(row)
                 continue
             item_copy = row.model_copy(
                 update={
@@ -1196,6 +1199,7 @@ def optimize_spirit_reservations(
         unreserved_after = capacity - reserved_after
         total_value = round(sum(it.value_score for it in selected), 2)
 
+        dropped.extend(excluded_equipped)
         dropped_equipped = [it for it in dropped if it.is_equipped]
         added_candidates = [it for it in selected if not it.is_equipped]
 
@@ -1383,8 +1387,18 @@ def optimize_spirit_reservations(
                             applied = True
 
                 if applied:
-                    after_st = service.get_stats(slot=slot)
-                    pob_verified_unreserved_after = after_st.spirit_unreserved
+                    after = service.bridge.call(
+                        "get_build_summary", {"slot": slot, "includeWeaponSwap": True}
+                    )
+                    after_stats = after["stats"]
+                    by_set = _stats_by_weapon_set(
+                        after_stats["CalculatedWeaponSet"],
+                        after_stats,
+                        after.get("weaponSwap") or {},
+                    )
+                    verified = by_set.get(target_ws)
+                    if verified and verified.get("SpiritCalculated"):
+                        pob_verified_unreserved_after = round(verified["SpiritUnreserved"])
             else:
                 notes.append("--apply: equipped Spirit reservation gems already match solution.")
 

@@ -445,9 +445,14 @@ def _skill_traits() -> dict[str, set[str]]:
             tags = traits.setdefault(row["name"].lower(), set())
             tags.update(json.loads(row["tags_json"]))
             text = row["description"] or ""
-            if re.search(r"\bRage\b", text):
+            if "minion" not in tags and re.search(r"\bRage\b", text):
                 tags.add("rage")
-            if "gaining Darkness" in text:
+            if re.search(
+                r"\b(?:(?:gain(?:s|ing)?|(?:re)?generat(?:e[sd]?|ing)|grants?) "
+                r"(?:\d+ )?Darkness|Darkness (?:re)?generation)\b",
+                text,
+                re.I,
+            ):
                 tags.add("darkness")
             if "Valour" in text:
                 tags.add("valour")

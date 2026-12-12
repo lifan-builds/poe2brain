@@ -421,16 +421,25 @@ return function(ctx)
 				end
 			end
 		end
-		local okExp, jsonStr, exportErr = pcall(BuildExportPoE2.Export, build, metadata, selection)
-		local tbl = okExp and jsonStr and BuildExportPoE2.BuildTable(build, metadata, selection) or nil
+		local okExp, tbl = pcall(BuildExportPoE2.BuildTable, build, metadata, selection)
 		if skillSet and skillSet.socketGroupList then
 			for gIdx, origList in pairs(savedGemLists) do
 				skillSet.socketGroupList[gIdx].gemList = origList
 			end
 		end
 		if not okExp then
-			error("BuildExportPoE2 threw error: " .. tostring(jsonStr), 0)
+			error("BuildExportPoE2 threw error: " .. tostring(tbl), 0)
 		end
+		local variants = {}
+		for nodeId, override in pairs(build.spec.hashOverrides) do
+			if override.variantEffectId then
+				variants[build.spec.nodes[nodeId].stringId] = override.variantEffectId
+			end
+		end
+		for _, passive in ipairs(tbl.passives) do
+			passive.variant_effect_id = variants[passive.id]
+		end
+		local jsonStr, exportErr = dkjson.encode(tbl, { indent = true })
 		if not jsonStr then
 			error("BuildExportPoE2 failed: " .. tostring(exportErr), 0)
 		end

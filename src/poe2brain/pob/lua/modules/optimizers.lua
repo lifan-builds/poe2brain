@@ -655,10 +655,11 @@ return function(ctx)
 		return warnings
 	end
 
-	local function measureEquippedReplacement(slotName, item)
+	local function measureEquippedReplacement(slotName, item, weaponSet)
 		local saved, name = ctx.saveEngineToXML(), ctx.build.buildName
 		local ok, result = pcall(function()
 			local build = ctx.build
+			if weaponSet then ctx.setActiveWeaponSet(build, weaponSet) end
 			build.itemsTab:AddItem(item, true)
 			build.itemsTab.slots[slotName]:SetSelItemId(item.id)
 			ctx.refreshBuild()
@@ -710,27 +711,44 @@ return function(ctx)
 		local slotCtrl = build.itemsTab.slots[targetSlot]
 		local curItem = (slotCtrl and slotCtrl.selItemId and slotCtrl.selItemId ~= 0) and build.itemsTab.items[slotCtrl.selItemId] or nil
 
-		local calcFunc, baseOut, baseStats
-		if batchCtx then
+		-- The tooltip treats unlisted weapon types as two-handed, including one-handed sceptres.
+		local weaponType = data.weaponTypeInfo[item.type]
+		local losesOffhand = targetSlot:match("^Weapon 1") and item.base.tags.onehand and not (weaponType and weaponType.oneHand)
+		local equip = (slotCtrl.nodeId and curItem) or losesOffhand
+		local weaponSet = ctx.slotWeaponSetNumber(targetSlot)
+		local activeSet = ctx.getActiveWeaponSet(build)
+		local alternate = weaponSet and (weaponSet ~= activeSet or weaponSet ~= build.calcsTab.mainEnv.weaponSet)
+		local calcFunc, baseOut, baseStats, newOut
+		if alternate then
+			-- Full DPS resolves shared socket groups from the item tab, independently of the override.
+			ctx.setActiveWeaponSet(build, weaponSet)
+			local ok, err = pcall(function()
+				calcFunc = build.calcsTab:GetMiscCalculator()
+				baseOut = calcFunc({ weaponSet = weaponSet }, true)
+				if not equip then
+					newOut = calcFunc({ weaponSet = weaponSet, repSlotName = targetSlot, repItem = item }, true)
+				end
+			end)
+			ctx.setActiveWeaponSet(build, activeSet)
+			ctx.refreshBuild()
+			if not ok then error(err, 0) end
+			baseStats = ctx.extractStatsTable(baseOut)
+		elseif batchCtx then
 			baseOut = batchCtx.baseOut
 			baseStats = batchCtx.baseStats
 		else
 			calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
 			baseStats = ctx.extractStatsTable(baseOut)
 		end
-		local newOut
-		-- The tooltip treats unlisted weapon types as two-handed, including one-handed sceptres.
-		local weaponType = data.weaponTypeInfo[item.type]
-		local losesOffhand = targetSlot:match("^Weapon 1") and item.base.tags.onehand and not (weaponType and weaponType.oneHand)
-		if (slotCtrl.nodeId and curItem) or losesOffhand then
+		if equip then
 			if batchCtx and batchCtx.setNodeCacheEnabled then
 				batchCtx.setNodeCacheEnabled(false)
 			end
-			newOut = measureEquippedReplacement(targetSlot, item)
+			newOut = measureEquippedReplacement(targetSlot, item, weaponSet)
 			if batchCtx then
 				batchCtx.invalidated = true
 			end
-		elseif batchCtx then
+		elseif not alternate and batchCtx then
 			local affectsTree = (slotCtrl.nodeId ~= nil)
 				or itemMentionsAllocates(curItem)
 				or itemMentionsAllocates(item)
@@ -750,7 +768,7 @@ return function(ctx)
 			else
 				newOut = batchCtx.evalExact(ovr, false, true)
 			end
-		else
+		elseif not alternate then
 			newOut = calcFunc({ repSlotName = targetSlot, repItem = item }, true)
 		end
 		local comp = buildStatComparisonFromBefore(baseOut, baseStats, newOut)

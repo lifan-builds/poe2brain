@@ -960,8 +960,9 @@ def _parse_pob_item_mods(text: str) -> ParsedItem | None:
             sections.extend(["--------", line])
             continue
         domain = "implicit" if index < int(marker[1]) else ""
-        if tag := re.match(r"^\{(implicit|enchant|rune|fractured|crafted|desecrated)\}", line):
-            domain = tag[1]
+        while tag := re.match(r"^\{([^{}]+)\}\s*", line):
+            if tag[1] in {"implicit", "enchant", "rune", "fractured", "crafted", "desecrated"}:
+                domain = tag[1]
             line = line[tag.end() :]
         sections.append(f"{line} ({domain})" if domain else line)
     return parse_clipboard_item("\n".join(sections))

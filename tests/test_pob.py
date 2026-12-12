@@ -1742,3 +1742,41 @@ def test_eval_item_fit_reports_sqlite_tiers_and_unknown_rolls() -> None:
     assert mixed["verdict"] == "sidegrade" and mixed["primary_driver"] == "EHP"
     service.bridge.call.return_value["pctChange"]["EffectiveDPS"] = -5
     assert eval_item(service, item).item_fit["verdict"] == "downgrade"
+
+
+def test_undo_gem_links_preserves_previous_equip(build_service: BuildService) -> None:
+    slot = "undo_links"
+    build_service.create_character("Sorceress", level=85, slot=slot)
+    equipped = build_service.equip_item(BASELINE_CHEST, target_slot="Body Armour", slot=slot)
+    linked = build_service.set_gem_links(["Spark 20/20"], slot=slot)
+    assert "Spark" in linked.active_skills
+    restored = build_service.undo(slot)
+    assert "Spark" not in restored.active_skills
+    assert restored.spirit_total == equipped.spirit_total
+    assert build_service.inspect_build(slot)["items"][0]["title"] == "Glyph Wrap"
+
+
+def test_zero_unreserved_pools_are_not_missing() -> None:
+    from poe2brain.pob.stats import _to_build_stats
+
+    totals = {"Life": 900, "Mana": 600, "ManaCost": 10}
+    zero = _to_build_stats({**totals, "LifeUnreserved": 0, "ManaUnreserved": 0})
+    assert zero.life_unreserved == zero.mana_unreserved == 0
+    assert not zero.mana_payable
+    missing = _to_build_stats({**totals, "ManaUnreserved": None})
+    assert (missing.life_unreserved, missing.mana_unreserved) == (900, 600)
+    assert missing.mana_payable
+
+
+@pytest.mark.parametrize("domain", ["fractured", "crafted"])
+def test_pob_metadata_preserves_mod_domain_and_tier(domain: str) -> None:
+    from poe2brain.pob.upgrades import _parse_pob_item_mods
+
+    header = "Rarity: RARE\nThunder\nRuby Ring\nImplicits: 0\n"
+    plain = _parse_pob_item_mods(header + "+95 to maximum Life")
+    tagged = _parse_pob_item_mods(
+        header + "{tags:life}{prefix}{" + domain + "}{range:0.5}+95 to maximum Life"
+    )
+    assert tagged.mods[0].domain == domain
+    assert tagged.prefix_count == plain.prefix_count == 1
+    assert tagged.mods[0].display_tier == plain.mods[0].display_tier is not None

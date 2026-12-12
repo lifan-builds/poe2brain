@@ -1582,3 +1582,41 @@ def test_pob2_measured_spirit_scoring_and_sqlite_augment_catalog(
     assert "Blink" in by_name
     assert "PoB2-measured" not in by_name["Blink"].rationale
     assert by_name["Archmage"].value_score > by_name["Blink"].value_score
+
+
+def test_rune_optimizer_defaults_to_calculated_weapon_set() -> None:
+    service = _make_service(
+        FakePob2Bridge(
+            {
+                "stats": {"CalculatedWeaponSet": 3},
+                "skills": {"itemTabWeaponSet": 1},
+                "items": [
+                    {"slot": "Weapon 1", "type": "Wand", "runeSockets": 1},
+                    {"slot": "Weapon 1 Set 3", "type": "Wand", "runeSockets": 2},
+                ],
+            }
+        )
+    )
+    report = service.optimize_rune_sockets(offline_prices=True)
+    assert report.weapon_sockets == 2
+    assert {r.equipment_slot for r in report.recommendations} == {"Weapon 1 Set 3"}
+
+
+def test_steiner_roots_exclude_inactive_weapon_passives() -> None:
+    from unittest.mock import Mock
+
+    from poe2brain.pob.tree_ops import solve_steiner_tree
+
+    service = Mock()
+    service.bridge.call.return_value = {
+        "stats": {"CalculatedWeaponSet": 1},
+        "tree": {
+            "treeVersion": "1_0",
+            "allocatedNodeIds": [10364, 42857],
+            "weaponSet3NodeIds": [42857],
+        },
+    }
+    service.diff_passive_nodes.return_value = {}
+    report = solve_steiner_tree(service, [7576])
+    assert report.added_node_ids == [42857, 7576]
+    assert report.total_points_needed == 2

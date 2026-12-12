@@ -333,6 +333,15 @@ def test_journey_1_0_six_charm_slots_live_engine_and_fast_cli(pob: BuildService)
     for n in (4, 5, 6):
         _check_cli_slot(slot, f"Charm {n}", "Stone Charm")
 
+    planner = json.loads(pob.export_build(slot, fmt="ggg_json"))
+    pack = json.loads(pob.export_build(slot, fmt="ggg_build_pack"))
+    for doc in (planner, pack["milestones"][-1]["build"]):
+        pob.load_build(json.dumps(doc), slot="charm_copy")
+        items = pob.inspect_build("charm_copy")["items"]
+        assert {i["slot"]: i["baseName"] for i in items if i["type"] == "Charm"} == {
+            f"Charm {i}": f"{name} Charm" for i, name in enumerate(charms, 1)
+        }
+
 
 def test_journey_1_0_conquerors_crafting_forgemarks_bloodmarks_and_desecrated_fracture(
     wiki: KnowledgeService,

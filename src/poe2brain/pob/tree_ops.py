@@ -281,7 +281,7 @@ def load_passive_tree_graph(
 
 def _build_passives(
     service: BuildService, slot: str, tree_path: Path | str | None
-) -> tuple[PassiveTree, set[int]]:
+) -> tuple[PassiveTree, set[int], dict[str, Any]]:
     summary = service.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": False})
     tree = summary["tree"]
     graph = load_passive_tree_graph(tree_path, version=tree.get("treeVersion"))
@@ -292,7 +292,7 @@ def _build_passives(
     for ws in (1, 2, 3):
         if ws != active:
             allocated.difference_update(map(int, tree.get(f"weaponSet{ws}NodeIds", ())))
-    return graph, allocated
+    return graph, allocated, summary
 
 
 def search_passive_tree(
@@ -305,7 +305,7 @@ def search_passive_tree(
     tree_path: Path | str | None = None,
 ) -> list[TreeNode]:
     """Search the build's tree, optionally limited to nearby unallocated passives."""
-    graph, allocated = _build_passives(service, slot, tree_path)
+    graph, allocated, _ = _build_passives(service, slot, tree_path)
     matches = graph.search(query, class_region=class_region)
     if reachable_within is None:
         return matches
@@ -324,7 +324,7 @@ def reachable_within(
     tree_path: Path | str | None = None,
 ) -> dict[int, int]:
     """Return the shortest distances from this build's active allocation."""
-    graph, allocated = _build_passives(service, slot, tree_path)
+    graph, allocated, _ = _build_passives(service, slot, tree_path)
     return graph.reachable_within(allocated, max_steps)
 
 
@@ -336,7 +336,7 @@ def path_to_node(
     tree_path: Path | str | None = None,
 ) -> dict[str, list[int] | int | None]:
     """Return the allocation order and point cost, distinguishing unreachable from owned."""
-    graph, allocated = _build_passives(service, slot, tree_path)
+    graph, allocated, _ = _build_passives(service, slot, tree_path)
     path = graph.path_to_node(allocated, target_id)
     cost = None if path is None else sum(not graph.nodes[i].is_free_allocate for i in path)
     return {"path_node_ids": path, "point_cost": cost}
@@ -1602,27 +1602,14 @@ def solve_steiner_tree(
             "(e.g. --targets 'Stand and Deliver,Tenfold Attacks')."
         )
 
-    summary = service.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": False})
+    tree_graph, allocated, summary = _build_passives(service, slot, tree_path)
     stats = _to_build_stats(
         summary.get("stats") or {},
         character=summary.get("character"),
         skills=summary.get("skills"),
         tree=summary.get("tree"),
     )
-    tree_blk = summary.get("tree") or {}
-    tree_ver = str(tree_blk.get("treeVersion") or "").strip() or None
-    tree_graph = (
-        load_passive_tree_graph(tree_path, version=tree_ver)
-        if tree_ver
-        else load_passive_tree_graph(tree_path)
-    )
-    if tree_graph is None:
-        raise ValueError(
-            "PoB2 Passive TreeData is unavailable locally; run 'poe2 bootstrap pob2' first."
-        )
-    raw_alloc = {
-        int(nid) for nid in (tree_blk.get("allocatedNodeIds") or ()) if int(nid) < 65536
-    }
+    raw_alloc = {nid for nid in allocated if nid < 65536}
 
     ascendancy_ids = {
         nid

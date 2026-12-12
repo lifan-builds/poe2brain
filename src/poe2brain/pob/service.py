@@ -764,6 +764,7 @@ class BuildService:
             params["label"] = label
         if slot_name is not None:
             params["slotName"] = slot_name
+        self._push_undo_snapshot(slot)
         self.bridge.call("paste_socket_group", params)
         return self.get_stats(slot=slot)
 
