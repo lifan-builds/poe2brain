@@ -14,13 +14,14 @@ import tempfile
 import threading
 import time
 import weakref
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
 from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import get_cache_dir
+from poe2brain.pob.arguments import coerce_str_list, normalize_pob_objective, parse_config_kv_pairs
 from poe2brain.pob.bridge import (
     DEFAULT_REQUEST_TIMEOUT_SECONDS,
     MAX_SUMMARY_CACHE_ENTRIES,
@@ -30,6 +31,7 @@ from poe2brain.pob.bridge import (
     SlotHistoryStore,
     SlotSummaryCache,
 )
+from poe2brain.pob.operations import PobOperations
 
 POB_AUTO_DAEMON_ENV_VAR: str = "POE2BRAIN_POB_AUTO_DAEMON"
 DEFAULT_DAEMON_IDLE_SHUTDOWN_SECONDS: float = 300.0
@@ -211,61 +213,6 @@ def stop_background_daemon(socket_path: Path | None = None) -> dict[str, Any]:
     }
 
 
-def _daemon_coerce_str_list(val: Any, *, split_delimiters: bool = False) -> list[str]:
-    if val is None:
-        return []
-    if isinstance(val, str):
-        parts = [p.strip() for p in val.split(",")] if split_delimiters else [val.strip()]
-    else:
-        parts = []
-        for item in val:
-            s = str(item).strip()
-            if split_delimiters:
-                parts.extend(p.strip() for p in s.split(","))
-            else:
-                parts.append(s)
-    cleaned = [p for p in parts if p]
-    return list(dict.fromkeys(cleaned)) if split_delimiters else cleaned
-
-
-def _daemon_parse_config_kv_pairs(pairs: Any) -> dict[str, Any]:
-    if pairs is None:
-        return {}
-    if isinstance(pairs, Mapping):
-        return {str(k): v for k, v in pairs.items()}
-    items = [pairs] if isinstance(pairs, str) else list(pairs)
-    out: dict[str, Any] = {}
-    for pair in items:
-        if "=" not in pair:
-            raise ValueError(f"Expected key=value config override, got {pair!r}")
-        k, raw_v = pair.split("=", 1)
-        low_v = raw_v.strip().lower()
-        if low_v == "true":
-            out[k.strip()] = True
-        elif low_v == "false":
-            out[k.strip()] = False
-        else:
-            try:
-                out[k.strip()] = int(raw_v.strip()) if "." not in raw_v else float(raw_v.strip())
-            except ValueError:
-                out[k.strip()] = raw_v.strip()
-    return out
-
-
-def _daemon_normalize_pob_objective(objective: str) -> str:
-    norm = objective.strip().lower()
-    if norm in ("dps", "fulldps", "full_dps", "totaldps", "offence", "offense"):
-        return "FullDPS"
-    if norm in ("ehp", "totalehp", "total_ehp", "defence", "defense", "tank"):
-        return "TotalEHP"
-    if norm in ("balanced", "both", "hybrid"):
-        return "balanced"
-    raise ValueError(
-        f"Unsupported objective {objective!r} "
-        "(expected 'balanced', 'dps'/'FullDPS', or 'ehp'/'TotalEHP')."
-    )
-
-
 def _daemon_normalize_item_text(raw_text: str) -> str:
     from poe2brain.pob.cn import normalize_item_text_for_pob2 as normalize_cn_item_text
 
@@ -421,15 +368,6 @@ class _DaemonBridgeProxy(Pob2Bridge):
         res = self.call("ping")
         return dict(res) if isinstance(res, Mapping) else {"ok": False}
 
-    def call_batch(self, calls: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        payload_calls = [
-            {"method": str(c["method"]), "params": dict(c.get("params") or {})} for c in calls
-        ]
-        res = self.call("call_batch", {"calls": payload_calls})
-        if isinstance(res, Mapping) and isinstance(res.get("results"), list):
-            return list(res["results"])
-        return []
-
     def push_undo_snapshot(self, slot: str = "main", *, xml: str | None = None) -> dict[str, Any]:
         params: dict[str, Any] = {"slot": slot}
         if xml is not None:
@@ -455,20 +393,8 @@ class _DaemonBridgeProxy(Pob2Bridge):
         return None
 
 
-class _DaemonBuildService:
+class _DaemonBuildService(PobOperations):
     """Warm in-daemon BuildService facade reused across `cli_pob_exec` RPC calls."""
-
-    def __init__(self, bridge: _DaemonBridgeProxy) -> None:
-        self.bridge = bridge
-        self._full_svc: Any = None
-        self._scoped_dewatered_stats: dict[str, Any] | None = None
-
-    def _full(self) -> Any:
-        if self._full_svc is None:
-            from poe2brain.pob.service import BuildService
-
-            self._full_svc = BuildService(bridge=self.bridge, owns_bridge=False)
-        return self._full_svc
 
     def close(self) -> None:
         if self._full_svc is not None:
@@ -477,117 +403,6 @@ class _DaemonBuildService:
             except (OSError, RuntimeError):
                 pass
             self._full_svc = None
-
-    def get_stats(self, slot: str = "main") -> Any:
-        from poe2brain.pob.stats import _to_build_stats
-
-        summary = self.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": False})
-        return _to_build_stats(
-            summary.get("stats") or {},
-            character=summary.get("character"),
-            skills=summary.get("skills"),
-            tree=summary.get("tree"),
-            config=summary.get("config"),
-            items=summary.get("items"),
-        )
-
-    def inspect_build(
-        self, slot: str = "main", *, include_item_raw: bool = False
-    ) -> dict[str, Any]:
-        from poe2brain.pob.stats import _to_build_stats
-
-        raw = self.bridge.call(
-            "get_build_summary",
-            {"slot": slot, "includeItemRaw": include_item_raw},
-        )
-        typed_stats = _to_build_stats(
-            raw.get("stats") or {},
-            character=raw.get("character"),
-            skills=raw.get("skills"),
-            tree=raw.get("tree"),
-            config=raw.get("config"),
-            items=raw.get("items"),
-        )
-        return {
-            "slot": raw.get("slot", slot),
-            "rev": raw.get("rev", 1),
-            "character": raw.get("character") or {},
-            "stats": typed_stats,
-            "raw_pob_stats": raw.get("stats") or {},
-            "skills": raw.get("skills") or {},
-            "tree": raw.get("tree") or {},
-            "items": raw.get("items") or [],
-            "config": raw.get("config") or {},
-        }
-
-    def export_build(
-        self,
-        slot: str = "main",
-        *,
-        fmt: str = "code",
-        name: str | None = None,
-        author: str | None = None,
-    ) -> str:
-        if fmt == "xml":
-            return str(self.bridge.call("export_build_xml", {"slot": slot})["xml"])
-        if fmt == "code":
-            return str(self.bridge.call("export_build_code", {"slot": slot})["code"])
-        return str(self._full().export_build(slot=slot, fmt=fmt, name=name, author=author))
-
-    def diff_item(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.upgrades import diff_item as _diff_item
-
-        return _diff_item(self, *args, **kwargs)
-
-    def explain_calc(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.optimizer import explain_calc as _explain_calc
-
-        return _explain_calc(self, *args, **kwargs)
-
-    def optimize_rune_sockets(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.optimizer import optimize_rune_sockets as _opt_runes
-
-        return _opt_runes(self, *args, **kwargs)
-
-    def rank_radius_jewels(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.optimizer import rank_radius_jewels as _rank_rj
-
-        return _rank_rj(self, *args, **kwargs)
-
-    def rank_passive_upgrades(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.optimizer import rank_passive_upgrades as _rank_nodes
-
-        return _rank_nodes(self, *args, **kwargs)
-
-    def search_passive_tree(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.optimizer import search_passive_tree as _search_tree
-
-        return _search_tree(self, *args, **kwargs)
-
-    def diff_passive_nodes(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.optimizer import diff_passive_nodes as _diff_nodes
-
-        return _diff_nodes(self, *args, **kwargs)
-
-    def optimize_spirit(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.spirit.optimizer import optimize_spirit_reservations as _opt_spirit
-
-        return _opt_spirit(self, *args, **kwargs)
-
-    def ablate_build(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.ablate import ablate_build as _ablate
-
-        return _ablate(self, *args, **kwargs)
-
-    def what_if(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.what_if import what_if as _what_if
-
-        return _what_if(self, *args, **kwargs)
-
-    def _verify_expectation(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.what_if import verify_expectation as _verify
-
-        return _verify(self, *args, **kwargs)
 
     def _undo_with_history(self, slot: str = "main") -> dict[str, Any]:
         raw = self.bridge.undo_slot(slot)
@@ -612,9 +427,6 @@ class _DaemonBuildService:
             "max_depth": int(raw.get("maxDepth", 30)),
             "stats": self.get_stats(slot=slot),
         }
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._full(), name)
 
 
 class Pob2SocketDaemon:
@@ -1264,18 +1076,18 @@ class Pob2SocketDaemon:
                 slot=slot,
                 equip_items=resolved_equips or None,
                 edit_slot=args.get("edit_slot"),
-                add_mod_lines=_daemon_coerce_str_list(args.get("add_mod")) or None,
-                remove_mod_substrings=_daemon_coerce_str_list(args.get("remove_mod")) or None,
+                add_mod_lines=coerce_str_list(args.get("add_mod")) or None,
+                remove_mod_substrings=coerce_str_list(args.get("remove_mod")) or None,
                 set_quality=args.get("set_quality"),
                 alloc_node_ids=list(args["alloc_node"]) if args.get("alloc_node") else None,
                 dealloc_node_ids=(
                     list(args["dealloc_node"]) if args.get("dealloc_node") else None
                 ),
-                set_config=_daemon_parse_config_kv_pairs(args.get("config_kv")) or None,
+                set_config=parse_config_kv_pairs(args.get("config_kv")) or None,
                 level=args.get("level"),
                 borrow_from_slot=borrow_from,
                 borrow_slots=(
-                    _daemon_coerce_str_list(args.get("borrow_slot"), split_delimiters=True) or None
+                    coerce_str_list(args.get("borrow_slot"), split_delimiters=True) or None
                 ),
                 borrow_main_skill=bool(args.get("borrow_main_skill", False)),
                 include_scenario_matrix=bool(args.get("scenario_matrix", False)),
@@ -1301,21 +1113,21 @@ class Pob2SocketDaemon:
                 tolerance_pct=float(args.get("tolerance", 0.05)),
                 equip_items=resolved_equips or None,
                 edit_slot=args.get("edit_slot"),
-                add_mod_lines=_daemon_coerce_str_list(args.get("add_mod")) or None,
-                remove_mod_substrings=_daemon_coerce_str_list(args.get("remove_mod")) or None,
+                add_mod_lines=coerce_str_list(args.get("add_mod")) or None,
+                remove_mod_substrings=coerce_str_list(args.get("remove_mod")) or None,
                 set_quality=args.get("set_quality"),
                 alloc_node_ids=list(args["alloc_node"]) if args.get("alloc_node") else None,
                 dealloc_node_ids=(
                     list(args["dealloc_node"]) if args.get("dealloc_node") else None
                 ),
-                set_config=_daemon_parse_config_kv_pairs(args.get("config_kv")) or None,
+                set_config=parse_config_kv_pairs(args.get("config_kv")) or None,
                 level=args.get("level"),
             )
             return dict(report.model_dump(mode="json"))
 
         if command == "spirit":
             slot = str(args.get("slot") or "main")
-            norm = _daemon_normalize_pob_objective(str(args.get("objective") or "balanced"))
+            norm = normalize_pob_objective(str(args.get("objective") or "balanced"))
             obj = "dps" if norm == "FullDPS" else ("ehp" if norm == "TotalEHP" else "balanced")
             self._ensure_slot_loaded(slot, slots_dir, require_existing=True)
             apply_flag = bool(args.get("apply", False))
@@ -1324,13 +1136,13 @@ class Pob2SocketDaemon:
                 weapon_set=args.get("weapon_set"),
                 extra_spirit=int(args.get("extra_spirit", 0)),
                 include_skills=(
-                    _daemon_coerce_str_list(args.get("include"), split_delimiters=True) or None
+                    coerce_str_list(args.get("include"), split_delimiters=True) or None
                 ),
                 exclude_skills=(
-                    _daemon_coerce_str_list(args.get("exclude"), split_delimiters=True) or None
+                    coerce_str_list(args.get("exclude"), split_delimiters=True) or None
                 ),
                 candidate_skills=(
-                    _daemon_coerce_str_list(args.get("candidates"), split_delimiters=True) or None
+                    coerce_str_list(args.get("candidates"), split_delimiters=True) or None
                 ),
                 objective=obj,
                 apply=apply_flag,

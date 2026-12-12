@@ -1388,10 +1388,13 @@ class PoolCatalog:
         )
 
     def parse_state_from_item(self, item: ParsedItem) -> CraftingState:
-        base = self.resolve_base(item.base_type)
+        return self._parse_state_from_item(item, self.resolve_base(item.base_type))
+
+    def _parse_state_from_item(self, item: ParsedItem, base: BaseItemEntry) -> CraftingState:
         ilvl = item.item_level or max(base.drop_level, item.requirements.level, 82)
         all_tiers = self.get_mod_tiers(base.poe2db_slug)
 
+        normalize_clauses = item.base_type.isascii()
         pattern_map: dict[str, list[ModEntry]] = {}
         for entry in all_tiers:
             if entry.affix_side in (
@@ -1401,7 +1404,10 @@ class PoolCatalog:
                 "corrupted",
                 "corruption_upgrade",
             ):
-                pat = _strip_numbers_to_pattern(entry.stat_text)
+                stat = entry.stat_text
+                if normalize_clauses:
+                    stat = "\n".join(_split_stat_clauses(stat))
+                pat = _strip_numbers_to_pattern(stat)
                 pattern_map.setdefault(pat, []).append(entry)
 
         catalyst_scalar = (

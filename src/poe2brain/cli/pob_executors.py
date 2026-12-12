@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from poe2brain.config import get_pob_slot_snapshot_path
+from poe2brain.pob.arguments import coerce_str_list, normalize_pob_objective, parse_config_kv_pairs
+from poe2brain.pob.operations import PobOperations
 
 
 def _mcp() -> Any:
@@ -33,62 +35,8 @@ def _close_cli_pob_service() -> None:
     _CLI_HYDRATED_SLOTS.clear()
 
 
-class _LightPobService:
+class _LightPobService(PobOperations):
     """Lightweight CLI BuildService facade avoiding eager `mcp_server`/`BuildService` imports."""
-
-    def __init__(self, bridge: Any) -> None:
-        self.bridge = bridge
-        self._full_svc: Any = None
-        self._scoped_dewatered_stats: dict[str, Any] | None = None
-
-    def _full(self) -> Any:
-        if self._full_svc is None:
-            from poe2brain.pob.service import BuildService
-
-            self._full_svc = BuildService(bridge=self.bridge, owns_bridge=False)
-        return self._full_svc
-
-    def get_stats(self, slot: str = "main") -> Any:
-        from poe2brain.pob.stats import _to_build_stats
-
-        summary = self.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": False})
-        return _to_build_stats(
-            summary.get("stats") or {},
-            character=summary.get("character"),
-            skills=summary.get("skills"),
-            tree=summary.get("tree"),
-            config=summary.get("config"),
-            items=summary.get("items"),
-        )
-
-    def inspect_build(
-        self, slot: str = "main", *, include_item_raw: bool = False
-    ) -> dict[str, Any]:
-        from poe2brain.pob.stats import _to_build_stats
-
-        raw = self.bridge.call(
-            "get_build_summary",
-            {"slot": slot, "includeItemRaw": include_item_raw},
-        )
-        typed_stats = _to_build_stats(
-            raw.get("stats") or {},
-            character=raw.get("character"),
-            skills=raw.get("skills"),
-            tree=raw.get("tree"),
-            config=raw.get("config"),
-            items=raw.get("items"),
-        )
-        return {
-            "slot": raw.get("slot", slot),
-            "rev": raw.get("rev", 1),
-            "character": raw.get("character") or {},
-            "stats": typed_stats,
-            "raw_pob_stats": raw.get("stats") or {},
-            "skills": raw.get("skills") or {},
-            "tree": raw.get("tree") or {},
-            "items": raw.get("items") or [],
-            "config": raw.get("config") or {},
-        }
 
     def load_build(
         self,
@@ -134,79 +82,10 @@ class _LightPobService:
         self.bridge.call("load_build_xml", params)
         return self.get_stats(slot=slot)
 
-    def export_build(
-        self,
-        slot: str = "main",
-        *,
-        fmt: str = "code",
-        name: str | None = None,
-        author: str | None = None,
-    ) -> str:
-        if fmt == "xml":
-            return str(self.bridge.call("export_build_xml", {"slot": slot})["xml"])
-        if fmt == "code":
-            return str(self.bridge.call("export_build_code", {"slot": slot})["code"])
-        return str(self._full().export_build(slot=slot, fmt=fmt, name=name, author=author))
-
-    def diff_item(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.upgrades import diff_item as _diff_item
-
-        return _diff_item(self, *args, **kwargs)
-
-    def explain_calc(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.optimizer import explain_calc as _explain_calc
-
-        return _explain_calc(self, *args, **kwargs)
-
-    def optimize_rune_sockets(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.optimizer import optimize_rune_sockets as _opt_runes
-
-        return _opt_runes(self, *args, **kwargs)
-
     def rank_support_gems(self, *args: Any, **kwargs: Any) -> Any:
         from poe2brain.pob.optimizer import rank_support_gems as _rank_supports
 
         return _rank_supports(self, *args, **kwargs)
-
-    def rank_radius_jewels(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.optimizer import rank_radius_jewels as _rank_rj
-
-        return _rank_rj(self, *args, **kwargs)
-
-    def rank_passive_upgrades(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.optimizer import rank_passive_upgrades as _rank_nodes
-
-        return _rank_nodes(self, *args, **kwargs)
-
-    def search_passive_tree(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.optimizer import search_passive_tree as _search_tree
-
-        return _search_tree(self, *args, **kwargs)
-
-    def diff_passive_nodes(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.optimizer import diff_passive_nodes as _diff_nodes
-
-        return _diff_nodes(self, *args, **kwargs)
-
-    def optimize_spirit(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.spirit.optimizer import optimize_spirit_reservations as _opt_spirit
-
-        return _opt_spirit(self, *args, **kwargs)
-
-    def ablate_build(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.ablate import ablate_build as _ablate
-
-        return _ablate(self, *args, **kwargs)
-
-    def what_if(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.what_if import what_if as _what_if
-
-        return _what_if(self, *args, **kwargs)
-
-    def _verify_expectation(self, *args: Any, **kwargs: Any) -> Any:
-        from poe2brain.pob.what_if import verify_expectation as _verify
-
-        return _verify(self, *args, **kwargs)
 
     def _undo_with_history(self, slot: str = "main") -> dict[str, Any]:
         raw = (
@@ -239,9 +118,6 @@ class _LightPobService:
             "max_depth": int(raw.get("maxDepth", 30)),
             "stats": self.get_stats(slot=slot),
         }
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._full(), name)
 
 
 def _use_direct_cli_pob() -> bool:
@@ -361,67 +237,6 @@ def _normalize_pob2_item_text_full(raw_text: str) -> str:
     from poe2brain.pob.cn import normalize_item_text_for_pob2 as normalize_cn_item_text
 
     return normalize_item_text_for_pob2(normalize_cn_item_text(raw_text))
-
-
-def normalize_pob_objective(objective: str) -> Any:
-    if not _use_direct_cli_pob():
-        return _mcp().normalize_pob_objective(objective)
-    norm = objective.strip().lower()
-    if norm in ("dps", "fulldps", "full_dps", "totaldps", "offence", "offense"):
-        return "FullDPS"
-    if norm in ("ehp", "totalehp", "total_ehp", "defence", "defense", "tank"):
-        return "TotalEHP"
-    if norm in ("balanced", "both", "hybrid"):
-        return "balanced"
-    raise ValueError(
-        f"Unsupported objective {objective!r} "
-        "(expected 'balanced', 'dps'/'FullDPS', or 'ehp'/'TotalEHP')."
-    )
-
-
-def parse_config_kv_pairs(pairs: Any) -> dict[str, Any]:
-    if not _use_direct_cli_pob():
-        return dict(_mcp().parse_config_kv_pairs(pairs))
-    from collections.abc import Mapping
-
-    if pairs is None:
-        return {}
-    if isinstance(pairs, Mapping):
-        return {str(k): v for k, v in pairs.items()}
-    items = [pairs] if isinstance(pairs, str) else list(pairs)
-    out: dict[str, Any] = {}
-    for pair in items:
-        if "=" not in pair:
-            raise ValueError(f"Expected key=value config override, got {pair!r}")
-        k, raw_v = pair.split("=", 1)
-        low_v = raw_v.strip().lower()
-        if low_v == "true":
-            out[k.strip()] = True
-        elif low_v == "false":
-            out[k.strip()] = False
-        else:
-            try:
-                out[k.strip()] = int(raw_v.strip()) if "." not in raw_v else float(raw_v.strip())
-            except ValueError:
-                out[k.strip()] = raw_v.strip()
-    return out
-
-
-def _coerce_str_list_cli(val: Any, *, split_delimiters: bool = False) -> list[str]:
-    if val is None:
-        return []
-    if isinstance(val, str):
-        parts = [p.strip() for p in val.split(",")] if split_delimiters else [val.strip()]
-    else:
-        parts = []
-        for item in val:
-            s = str(item).strip()
-            if split_delimiters:
-                parts.extend(p.strip() for p in s.split(","))
-            else:
-                parts.append(s)
-    cleaned = [p for p in parts if p]
-    return list(dict.fromkeys(cleaned)) if split_delimiters else cleaned
 
 
 def _resolve_equip_items_arg(equip_items: Any) -> dict[str, str]:
@@ -773,9 +588,9 @@ def execute_pob_spirit(
         slot=slot,
         weapon_set=weapon_set,
         extra_spirit=extra_spirit,
-        include_skills=_coerce_str_list_cli(include_skills, split_delimiters=True) or None,
-        exclude_skills=_coerce_str_list_cli(exclude_skills, split_delimiters=True) or None,
-        candidate_skills=_coerce_str_list_cli(candidate_skills, split_delimiters=True) or None,
+        include_skills=coerce_str_list(include_skills, split_delimiters=True) or None,
+        exclude_skills=coerce_str_list(exclude_skills, split_delimiters=True) or None,
+        candidate_skills=coerce_str_list(candidate_skills, split_delimiters=True) or None,
         objective=obj,
         apply=apply,
     )
@@ -956,15 +771,15 @@ def execute_pob_what_if(
         slot=slot,
         equip_items=resolved_equips or None,
         edit_slot=edit_slot,
-        add_mod_lines=_coerce_str_list_cli(add_mod_lines) or None,
-        remove_mod_substrings=_coerce_str_list_cli(remove_mod_substrings) or None,
+        add_mod_lines=coerce_str_list(add_mod_lines) or None,
+        remove_mod_substrings=coerce_str_list(remove_mod_substrings) or None,
         set_quality=set_quality,
         alloc_node_ids=list(alloc_node_ids) if alloc_node_ids else None,
         dealloc_node_ids=list(dealloc_node_ids) if dealloc_node_ids else None,
         set_config=parse_config_kv_pairs(set_config) or None,
         level=level,
         borrow_from_slot=borrow_from_slot,
-        borrow_slots=_coerce_str_list_cli(borrow_slots, split_delimiters=True) or None,
+        borrow_slots=coerce_str_list(borrow_slots, split_delimiters=True) or None,
         borrow_main_skill=borrow_main_skill,
         include_scenario_matrix=include_scenario_matrix,
         apply=apply,
@@ -1040,8 +855,8 @@ def execute_pob_verify(
         tolerance_pct=tolerance_pct,
         equip_items=resolved_equips or None,
         edit_slot=edit_slot,
-        add_mod_lines=_coerce_str_list_cli(add_mod_lines) or None,
-        remove_mod_substrings=_coerce_str_list_cli(remove_mod_substrings) or None,
+        add_mod_lines=coerce_str_list(add_mod_lines) or None,
+        remove_mod_substrings=coerce_str_list(remove_mod_substrings) or None,
         set_quality=set_quality,
         alloc_node_ids=list(alloc_node_ids) if alloc_node_ids else None,
         dealloc_node_ids=list(dealloc_node_ids) if dealloc_node_ids else None,

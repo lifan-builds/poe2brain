@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal
+
+
+def normalize_pob_objective(objective: str) -> Literal["FullDPS", "TotalEHP", "balanced"]:
+    norm = objective.strip().lower()
+    if norm in ("dps", "fulldps", "full_dps", "totaldps", "offence", "offense"):
+        return "FullDPS"
+    if norm in ("ehp", "totalehp", "total_ehp", "defence", "defense", "tank"):
+        return "TotalEHP"
+    if norm in ("balanced", "both", "hybrid"):
+        return "balanced"
+    raise ValueError(
+        f"Unsupported objective {objective!r} "
+        "(expected 'balanced', 'dps'/'FullDPS', or 'ehp'/'TotalEHP')."
+    )
+
+
+def parse_config_kv_pairs(
+    pairs: Mapping[str, Any] | Sequence[str] | str | None,
+) -> dict[str, Any]:
+    if pairs is None:
+        return {}
+    if isinstance(pairs, Mapping):
+        return {str(k): v for k, v in pairs.items()}
+    items = [pairs] if isinstance(pairs, str) else pairs
+    out: dict[str, Any] = {}
+    for pair in items:
+        if "=" not in pair:
+            raise ValueError(f"Expected key=value config override, got {pair!r}")
+        key, value = pair.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        low_v = value.lower()
+        if low_v == "true":
+            out[key] = True
+        elif low_v == "false":
+            out[key] = False
+        else:
+            try:
+                out[key] = int(value) if "." not in value else float(value)
+            except ValueError:
+                out[key] = value
+    return out
+
+
+def coerce_str_list(
+    val: Sequence[str] | str | None, *, split_delimiters: bool = False
+) -> list[str]:
+    """Strip empty entries and preserve order, deduplicating comma-separated lists."""
+    if val is None:
+        return []
+    items = [val] if isinstance(val, str) else val
+    if split_delimiters:
+        parts = (part.strip() for item in items for part in str(item).split(","))
+        return list(dict.fromkeys(part for part in parts if part))
+    return [text for item in items if (text := str(item).strip())]

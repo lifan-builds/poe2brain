@@ -45,6 +45,7 @@ from poe2brain.models.common import (
 from poe2brain.models.common import (
     parse_unified_budget as parse_unified_budget,
 )
+from poe2brain.pob import arguments
 
 if TYPE_CHECKING:
     from poe2brain.crafting import (
@@ -488,17 +489,7 @@ def ensure_pob_slot_loaded(
 
 
 def normalize_pob_objective(objective: str) -> Literal["FullDPS", "TotalEHP", "balanced"]:
-    norm = objective.strip().lower()
-    if norm in ("dps", "fulldps", "full_dps", "totaldps", "offence", "offense"):
-        return "FullDPS"
-    if norm in ("ehp", "totalehp", "total_ehp", "defence", "defense", "tank"):
-        return "TotalEHP"
-    if norm in ("balanced", "both", "hybrid"):
-        return "balanced"
-    raise ValueError(
-        f"Unsupported objective {objective!r} "
-        "(expected 'balanced', 'dps'/'FullDPS', or 'ehp'/'TotalEHP')."
-    )
+    return arguments.normalize_pob_objective(objective)
 
 
 def normalize_item_text_for_pob2(raw_text: str) -> str:
@@ -514,7 +505,7 @@ def normalize_item_text_for_pob2(raw_text: str) -> str:
 
 
 def _coerce_str_list(val: Sequence[str] | str | None) -> list[str]:
-    return coerce_str_list(val, split_delimiters=False, dedupe=False)
+    return arguments.coerce_str_list(val)
 
 
 def _coerce_csv_or_list(val: Sequence[str] | str | None) -> list[str]:
@@ -552,27 +543,7 @@ def _parse_callouts_arg(
 def parse_config_kv_pairs(
     pairs: Mapping[str, Any] | Sequence[str] | str | None,
 ) -> dict[str, Any]:
-    if pairs is None:
-        return {}
-    if isinstance(pairs, Mapping):
-        return {str(k): v for k, v in pairs.items()}
-    items = [pairs] if isinstance(pairs, str) else list(pairs)
-    out: dict[str, Any] = {}
-    for pair in items:
-        if "=" not in pair:
-            raise ValueError(f"Expected key=value config override, got {pair!r}")
-        k, raw_v = pair.split("=", 1)
-        low_v = raw_v.strip().lower()
-        if low_v == "true":
-            out[k.strip()] = True
-        elif low_v == "false":
-            out[k.strip()] = False
-        else:
-            try:
-                out[k.strip()] = int(raw_v.strip()) if "." not in raw_v else float(raw_v.strip())
-            except ValueError:
-                out[k.strip()] = raw_v.strip()
-    return out
+    return arguments.parse_config_kv_pairs(pairs)
 
 
 def format_domain_error(

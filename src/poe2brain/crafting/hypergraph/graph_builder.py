@@ -24,6 +24,7 @@ from poe2brain.crafting.mdp_solver import (
     MdpAction,
     PriceBook,
     Whittle,
+    _HitMaskTagsMixin,
     _whittle_minimum,
 )
 from poe2brain.crafting.pool import (
@@ -38,7 +39,7 @@ from poe2brain.crafting.pool import (
 )
 
 
-class _GraphBuilderMixin:
+class _GraphBuilderMixin(_HitMaskTagsMixin):
     """Initialization, state canonicalization, and reachable hypergraph construction."""
 
     def __init__(
@@ -579,18 +580,6 @@ class _GraphBuilderMixin:
                 pos += 1
         res = (h_out, b_out, l_out, desec)
         self._canon_cache[ckey] = res
-        return res
-
-    def _no_tags_for_hit_mask(self, hit_mask: int) -> tuple[str, ...]:
-        cached = self._no_tags_cache.get(hit_mask)
-        if cached is not None:
-            return cached
-        tags = set(self.base_no_tags)
-        for i in range(self.k):
-            if hit_mask & (1 << i):
-                tags.update(self.spec_adds_no_tags[i])
-        res = tuple(sorted(tags))
-        self._no_tags_cache[hit_mask] = res
         return res
 
     def _mask_side_counts(self, hit_mask: int, blocked_mask: int) -> tuple[int, int, int, int]:

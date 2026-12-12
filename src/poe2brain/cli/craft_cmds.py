@@ -7,9 +7,9 @@ from typing import Annotated, Any, Literal
 
 import typer
 
-from poe2brain.cli._fast_common import _build_block_summary
 from poe2brain.cli.common import JsonOpt, _read_item_input, _run_cli, console
 from poe2brain.config import DEFAULT_LEAGUE, GameRealm, get_game_realm
+from poe2brain.crafting import odds
 from poe2brain.output_guard import get_output_controls
 from poe2brain.trade.price_snapshot import resolve_crafting_prices
 
@@ -72,251 +72,6 @@ def _exec_craft_mods(
         min_tier=min_tier,
         source_pool=source_pool,
     )
-
-
-def _exec_craft_odds(
-    *,
-    base: str,
-    ilvl: int = 82,
-    lever: str | None = None,
-    target: list[str] | str | None = None,
-    omen: list[str] | str | None = None,
-    block: list[str] | str | None = None,
-    side_split: bool = False,
-    simulate: int | None = None,
-    sim_seed: int = 42,
-    item_text: str | None = None,
-    protect_existing_targets: bool = True,
-    league: str = DEFAULT_LEAGUE,
-    offline_prices: bool = False,
-) -> dict[str, Any]:
-    from poe2brain.crafting.mechanics import OperatorKind
-    from poe2brain.crafting.pool import (
-        compute_confidence_tries,
-        simulate_odds_trials,
-    )
-
-    if simulate is not None and simulate < 1:
-        raise ValueError(f"--simulate must be >= 1, got {simulate}")
-
-    planner = _get_planner()
-    engine = planner.engine
-    omens = _coerce_str_list(omen)
-    targets = _coerce_str_list(target)
-    blocks = _coerce_str_list(block)
-
-    lv_entry = engine.resolve_lever(lever) if lever else None
-    omen_entries = [engine.resolve_lever(om) for om in omens]
-    base_entry = engine.resolve_base(base)
-
-    prices, pricing = resolve_crafting_prices(league, offline_only=offline_prices)
-    quote_league = None if get_game_realm() == GameRealm.CN else league
-
-    if item_text:
-        from poe2brain.trade.item_parser import parse_clipboard_item
-
-        parsed_item = parse_clipboard_item(item_text)
-        state = engine.parse_state_from_item(parsed_item)
-    else:
-        state = engine.synthetic_start_state(base_entry, ilvl, lv_entry, omen_entries, targets)
-
-    blocked_groups: list[str] = []
-    blocked_fams: frozenset[str] = frozenset()
-    if blocks:
-        blocked_groups, blocked_fams = engine.resolve_blocked_families(
-            base_entry.poe2db_slug, blocks, state.ilvl
-        )
-    eval_state = state.clone()
-    if blocked_fams:
-        eval_state.extra_blocked_families = eval_state.extra_blocked_families | blocked_fams
-
-    if not targets:
-        if lv_entry is not None and lv_entry.forced_mods:
-            forced = engine._lookup_forced_mod_entry(base_entry, lv_entry)
-            if forced is not None:
-                targets = [forced.mod_id]
-        if not targets:
-            pool_name = (
-                "desecrated"
-                if lv_entry is not None and (
-                    lv_entry.category == "bone"
-                    or any(
-                        b in lv_entry.name for b in ("Jawbone", "Rib", "Collarbone", "Cranium")
-                    )
-                )
-                else "normal"
-            )
-            t1_mods = [
-                m
-                for m in engine.get_mod_tiers(base_entry.poe2db_slug, pool_name)
-                if m.display_tier == 1 and m.required_level <= ilvl and m.weight > 0
-            ][:6]
-            if t1_mods:
-                evals = []
-                unblocked_evals = []
-                for m in t1_mods:
-                    step_evals = planner.evaluate_step(
-                        base_entry.name,
-                        ilvl,
-                        [m.mod_id],
-                        starting_state=eval_state,
-                        lever=lever,
-                        omens=omens or None,
-                        currency_prices_ex=prices,
-                        use_fallback_prices=True,
-                        protect_existing_targets=protect_existing_targets,
-                        side_split=side_split,
-                        simulate=simulate,
-                        sim_seed=sim_seed,
-                    )
-                    if step_evals:
-                        raw_note = step_evals[0].notes or ""
-                        note_str = (
-                            f"{m.stat_text} (T1, ilvl {m.required_level}); {raw_note}"
-                        ).strip("; ")
-                        ev = step_evals[0].model_copy(update={"notes": note_str})
-                        evals.append(ev)
-                    if blocked_fams and not unblocked_evals:
-                        unb = planner.evaluate_step(
-                            base_entry.name,
-                            ilvl,
-                            [m.mod_id],
-                            starting_state=state,
-                            lever=lever,
-                            omens=omens or None,
-                            currency_prices_ex=prices,
-                            use_fallback_prices=True,
-                            protect_existing_targets=protect_existing_targets,
-                            side_split=side_split,
-                        )
-                        if unb:
-                            unblocked_evals.append(unb[0].model_dump(mode="json"))
-                eval_dicts = [e.model_dump(mode="json") for e in evals]
-                primary = eval_dicts[0] if eval_dicts else {}
-                block_meta = _build_block_summary(
-                    blocked_groups=blocked_groups,
-                    eval_dicts=eval_dicts,
-                    unblocked_eval_dicts=unblocked_evals or None,
-                )
-                return {
-                    **primary,
-                    "base_type": base_entry.name,
-                    "ilvl": ilvl,
-                    "league": quote_league,
-                    **pricing,
-                    "assumed_rarity": state.rarity.value,
-                    "side_split": side_split,
-                    **block_meta,
-                    "evaluations": eval_dicts,
-                }
-
-    if (
-        lv_entry is not None
-        and (spec := engine.kernel.operator_for(lv_entry)) is not None
-        and spec.kind == OperatorKind.FRACTURE
-        and targets
-        and not item_text
-        and len(state.mods) >= spec.rule.min_mods
-    ):
-        from poe2brain.crafting.planner import PriceBook
-        from poe2brain.models.crafting import CraftActionEval
-
-        sp0 = engine.resolve_target(base_entry.poe2db_slug, targets[0], ilvl)
-        res_f = engine.evaluate_action(
-            eval_state, set(sp0.matching_mod_ids), lv_entry.name, omens or None
-        )
-        pb = PriceBook.build(prices, use_fallback_prices=True)
-        cost_f = pb.action_cost(res_f.lever, res_f.omens)
-        exp_att = (1.0 / res_f.hit_probability) if res_f.hit_probability > 0 else None
-        ci_f = compute_confidence_tries(res_f.hit_probability, cost_f)
-        sim_f = (
-            simulate_odds_trials(res_f.hit_probability, cost_f, simulate, seed=sim_seed)
-            if simulate is not None
-            else {}
-        )
-        ev_obj = CraftActionEval(
-            lever_id=res_f.lever.lever_id,
-            action_label=res_f.lever.name,
-            step_cost_exalted=round(cost_f, 4) if cost_f is not None else None,
-            hit_probability=round(res_f.hit_probability, 6),
-            expected_attempts_to_hit=round(exp_att, 3) if exp_att else None,
-            expected_cost_to_hit_exalted=(
-                round(cost_f * exp_att, 3) if (cost_f is not None and exp_att) else None
-            ),
-            **ci_f,
-            **sim_f,
-            eligible_pool_weight=res_f.eligible_pool_weight,
-            target_weight=res_f.target_weight,
-            notes=res_f.notes,
-        )
-        dumped = ev_obj.model_dump(mode="json")
-        block_meta = _build_block_summary(
-            blocked_groups=blocked_groups,
-            eval_dicts=[dumped],
-            unblocked_eval_dicts=[dumped] if blocked_fams else None,
-        )
-        return {
-            **dumped,
-            "base_type": base_entry.name,
-            "ilvl": ilvl,
-            "league": quote_league,
-            **pricing,
-            "assumed_rarity": state.rarity.value,
-            "side_split": side_split,
-            **block_meta,
-            "evaluations": [dumped],
-        }
-
-    unblocked_eval_dicts: list[dict[str, Any]] | None = None
-    if blocked_fams:
-        unb_evals = planner.evaluate_step(
-            base_entry.name,
-            ilvl,
-            targets,
-            starting_state=state,
-            lever=lever,
-            omens=omens or None,
-            currency_prices_ex=prices,
-            use_fallback_prices=True,
-            protect_existing_targets=protect_existing_targets,
-            side_split=side_split,
-        )
-        unblocked_eval_dicts = [e.model_dump(mode="json") for e in unb_evals]
-
-    evals = planner.evaluate_step(
-        base_entry.name,
-        ilvl,
-        targets,
-        starting_state=eval_state,
-        lever=lever,
-        omens=omens or None,
-        currency_prices_ex=prices,
-        use_fallback_prices=True,
-        protect_existing_targets=protect_existing_targets,
-        side_split=side_split,
-        simulate=simulate,
-        sim_seed=sim_seed,
-    )
-    eval_dicts = [e.model_dump(mode="json") for e in evals]
-    primary = eval_dicts[0] if eval_dicts else {}
-    block_meta = _build_block_summary(
-        blocked_groups=blocked_groups,
-        eval_dicts=eval_dicts,
-        unblocked_eval_dicts=unblocked_eval_dicts,
-    )
-    return {
-        **primary,
-        "base_type": base_entry.name,
-        "ilvl": ilvl,
-        "league": quote_league,
-        **pricing,
-        "assumed_rarity": state.rarity.value,
-        "protect_existing_targets": protect_existing_targets,
-        "side_split": side_split,
-        **block_meta,
-        "targets": targets,
-        "evaluations": eval_dicts,
-    }
 
 
 def _exec_craft_plan(
@@ -492,25 +247,6 @@ def _exec_craft_sweetspot(
         max_ilvl=max_ilvl,
     )
     return report.model_dump(mode="json")
-
-
-def _exec_craft_omens(
-    *,
-    league: str = DEFAULT_LEAGUE,
-    offline_prices: bool = False,
-    include_legacy: bool = True,
-) -> dict[str, Any]:
-    from poe2brain.crafting.auto_target import list_crafting_omens
-
-    report = list_crafting_omens(
-        league=league,
-        offline_prices=offline_prices,
-        include_legacy=include_legacy,
-    )
-    out = report.model_dump(mode="json")
-    if get_game_realm() == GameRealm.CN:
-        out["league"] = None
-    return out
 
 
 def _exec_scan_craft_profit(
@@ -709,7 +445,8 @@ def craft_odds_cmd(
 
     def _compute() -> dict[str, Any]:
         raw_item = _read_item_input(file_path=file_path, text=item_text, allow_empty=True)
-        return _exec_craft_odds(
+        return odds.execute_craft_odds(
+            get_planner=_get_planner,
             base=base,
             ilvl=ilvl,
             lever=lever,
@@ -1359,7 +1096,7 @@ def craft_omens_cmd(
     """List every PoE2 crafting Omen with modeled/unmodeled status, reason, and price."""
 
     def _compute() -> dict[str, Any]:
-        return _exec_craft_omens(
+        return odds.execute_craft_omens(
             league=league,
             offline_prices=offline_prices,
             include_legacy=include_legacy,

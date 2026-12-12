@@ -18,7 +18,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-DEFAULT_RETENTION_DAYS = 30
 _SENSITIVE_KEY_RE = re.compile(
     r"email|token|secret|password|cookie|poesessid|raw|xml|prompt", re.IGNORECASE
 )

@@ -16,6 +16,7 @@ from poe2brain.crafting.mdp_solver import (
     MdpAction,
     PriceBook,
     Whittle,
+    _PoolBucket,
 )
 from poe2brain.crafting.mdp_solver import (
     _fracture_pool as _fracture_pool,
@@ -23,9 +24,11 @@ from poe2brain.crafting.mdp_solver import (
 from poe2brain.crafting.pool import (
     BaseItemEntry,
     CraftingState,
-    ModEntry,
     ModPoolEngine,
     TargetSpec,
+)
+from poe2brain.crafting.pool import (
+    ModEntry as ModEntry,
 )
 from poe2brain.models.items import ItemRarity
 
@@ -70,34 +73,8 @@ class JackpotSpec:
 
 
 @dataclass(slots=True)
-class _HyperPoolBucket:
-    w_p: int
-    w_s: int
-    hit_w: tuple[int, ...]
-    blk_w: tuple[int, ...]
-    blk_lvls: tuple[tuple[tuple[int, int], ...], ...]
+class _HyperPoolBucket(_PoolBucket):
     jackpot_w: tuple[int, ...]
-    junk_p: int
-    junk_s: int
-    junk_p_lvls: tuple[tuple[int, int], ...]
-    junk_s_lvls: tuple[tuple[int, int], ...]
-    avg_junk_fam_w_p: float
-    avg_junk_fam_w_s: float
-    elig_p: tuple[tuple[ModEntry, int], ...]
-    elig_s: tuple[tuple[ModEntry, int], ...]
-
-    def low_junk_frac(self, is_prefix: bool, threshold_lvl: int) -> float:
-        tot = self.junk_p if is_prefix else self.junk_s
-        if tot <= 0:
-            return 0.0
-        lvls = self.junk_p_lvls if is_prefix else self.junk_s_lvls
-        acc = 0
-        for req_lvl, w in lvls:
-            if req_lvl < threshold_lvl:
-                acc += w
-            else:
-                break
-        return acc / tot
 
 
 @dataclass(slots=True)

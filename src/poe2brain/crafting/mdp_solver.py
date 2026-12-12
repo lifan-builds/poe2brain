@@ -611,7 +611,26 @@ class MdpSolution:
         return q_total, miss_ev, p_hit
 
 
-class CraftingMdpSolver:
+class _HitMaskTagsMixin:
+    k: int
+    base_no_tags: tuple[str, ...]
+    spec_adds_no_tags: tuple[tuple[str, ...], ...]
+    _no_tags_cache: dict[int, tuple[str, ...]]
+
+    def _no_tags_for_hit_mask(self, hit_mask: int) -> tuple[str, ...]:
+        cached = self._no_tags_cache.get(hit_mask)
+        if cached is not None:
+            return cached
+        tags = set(self.base_no_tags)
+        for i in range(self.k):
+            if hit_mask & (1 << i):
+                tags.update(self.spec_adds_no_tags[i])
+        res = tuple(sorted(tags))
+        self._no_tags_cache[hit_mask] = res
+        return res
+
+
+class CraftingMdpSolver(_HitMaskTagsMixin):
     """Exact Howard Policy Iteration Bellman MDP solver over compact PoE2 crafting states."""
 
     def __init__(
@@ -783,18 +802,6 @@ class CraftingMdpSolver:
         self._actions_rare_bone: list[MdpAction] = [
             a for a in self.actions if a.kind == OperatorKind.DESECRATION_BONE
         ]
-
-    def _no_tags_for_hit_mask(self, hit_mask: int) -> tuple[str, ...]:
-        cached = self._no_tags_cache.get(hit_mask)
-        if cached is not None:
-            return cached
-        tags = set(self.base_no_tags)
-        for i in range(self.k):
-            if hit_mask & (1 << i):
-                tags.update(self.spec_adds_no_tags[i])
-        res = tuple(sorted(tags))
-        self._no_tags_cache[hit_mask] = res
-        return res
 
     def _min_hit_req_lvl(self, hit_mask: int, locked_hit_mask: int) -> int:
         lvls = [
@@ -1682,12 +1689,8 @@ class CraftingMdpSolver:
             side_c: AffixSide | None, *, whit: bool = False, light: bool = False
         ) -> tuple[list[tuple[MdpState, float]], float]:
             if rem_cache is None:
-                return (
-                    self._remove_one_dist(state, side_constraint_dummy=None)
-                    if False
-                    else self._remove_one_dist(
-                        state, side_con=side_c, whittling=whit, only_desecrated=light
-                    )
+                return self._remove_one_dist(
+                    state, side_con=side_c, whittling=whit, only_desecrated=light
                 )
             ckey = (side_c, whit, light)
             got = rem_cache.get(ckey)

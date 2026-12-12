@@ -10,12 +10,10 @@ import typer
 
 from poe2brain.cli.common import (
     JsonOpt,
-    _choose_first_realm,
     _emit_json,
     _prompt_realm,
     _run_cli,
     console,
-    set_open_browser,
 )
 from poe2brain.config import (
     GameRealm,
@@ -70,43 +68,6 @@ def init_cmd(
         _emit_json(result)
     else:
         typer.echo(f"Game realm / 游戏服务器: {realm.value} (lang: {result['language']})")
-
-
-def _version_flag_callback(value: bool) -> None:
-    if value:
-        from poe2brain import ATTRIBUTION, LICENSE_SUMMARY, __version__
-
-        typer.echo(f"poe2brain {__version__}")
-        typer.echo(ATTRIBUTION)
-        typer.echo(f"License: {LICENSE_SUMMARY}")
-        raise typer.Exit()
-
-
-def _root_callback(
-    ctx: typer.Context,
-    version: Annotated[
-        bool,
-        typer.Option(
-            "--version",
-            "-V",
-            callback=_version_flag_callback,
-            is_eager=True,
-            help="Show version, attribution, and license notice and exit.",
-        ),
-    ] = False,
-    open_browser: Annotated[
-        bool,
-        typer.Option(
-            "--open-browser",
-            help="Open the verification URL in the system browser if Cloudflare challenges a call.",
-        ),
-    ] = False,
-) -> None:
-    """Path of Exile 2 intelligence engine for AI agents and power users."""
-    set_open_browser(open_browser)
-    if ctx.invoked_subcommand is None:
-        _choose_first_realm()
-        typer.echo(ctx.get_help())
 
 
 def version_cmd(json_output: JsonOpt = False) -> None:
