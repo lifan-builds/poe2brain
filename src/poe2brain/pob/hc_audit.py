@@ -2053,8 +2053,9 @@ def audit_hc_readiness(
     overcap_target: int = 30,
     lang: str | None = None,
     death_recap: str | None = None,
+    client_log: str | None = None,
 ) -> HcRipAuditReport:
-    """Prioritize the loaded build's survival fixes using only pasted Death Recap text."""
+    """Combine survival fixes with an optional log excerpt and the latest Death Recap."""
     report = service.audit_hc_rip_risks(
         slot=slot,
         apply_dewater=apply_dewater,
@@ -2062,10 +2063,21 @@ def audit_hc_readiness(
         overcap_target=overcap_target,
         lang=lang,
     )
+    if client_log is not None:
+        from poe2brain.pob.client_log import parse_client_log
+
+        report.session_summary = parse_client_log(client_log)
     if death_recap is None:
         return report
 
     recap = parse_death_recap_text(death_recap)
+    if report.session_summary and report.session_summary["deaths"]:
+        latest = report.session_summary["deaths"][-1]
+        latest["killer"] = recap["source"]
+        lethal = [event for event in recap["events"] if event["lethal"]]
+        if len(lethal) == 1:
+            latest["damage_type"] = lethal[0]["damage_type"]
+            latest["amount"] = lethal[0]["amount"]
     stats = report.dewatered_audit.sustainable_pinnacle_stats
     zh = is_zh_language(lang)
     fixes: list[tuple[int, str]] = []

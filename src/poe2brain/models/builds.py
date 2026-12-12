@@ -363,7 +363,7 @@ class WeaponSwapAudit(Poe2Model):
     alternate_resists: dict[str, float] = Field(default_factory=dict)
     newly_uncapped_resists: list[str] = Field(default_factory=list)
     swap_warnings: list[str] = Field(default_factory=list)
-    stats_by_set: dict[int, dict[str, Any]] = Field(default_factory=dict)
+    stats_by_set: dict[int, BuildStats | dict[str, Any]] = Field(default_factory=dict)
 
 
 class UnparsedModifier(Poe2Model):
@@ -422,7 +422,51 @@ class VaalLimbAudit(Poe2Model):
     summary: str = ""
 
 
+class DefenseAvoidance(Poe2Model):
+    evade_chance: float | None
+    block_chance: float | None
+    effective_block_chance: float | None
+    block_chance_max: float | None
+    deflect_chance: float | None
+    deflect_effect: float | None
+    deflection_note: str = "Deflection is probabilistic partial hit mitigation."
+
+
+class DefenseMitigation(Poe2Model):
+    armour: float | None
+    physical_damage_reduction: float | None
+    fire_resist: float | None
+    cold_resist: float | None
+    lightning_resist: float | None
+    chaos_resist: float | None
+    fire_resist_overcap: float | None
+    cold_resist_overcap: float | None
+    lightning_resist_overcap: float | None
+    chaos_resist_overcap: float | None
+    max_hits: dict[str, float | None]
+    runic_ward: float | None
+    sorcery_ward: float | None
+
+
+class DefenseRecovery(Poe2Model):
+    life_regen: float | None
+    es_regen: float | None
+    es_recharge: float | None
+    es_recharge_delay: float | None
+    life_leech_rate: float | None
+    active_charms: list[str] | None
+    charms_disabled_by: str | None
+    recovery_disabling_keystones: list[str]
+
+
+class DefenseLayersBreakdown(Poe2Model):
+    avoidance: DefenseAvoidance
+    mitigation: DefenseMitigation
+    recovery: DefenseRecovery
+
+
 class DewateredAudit(Poe2Model):
+    defense_layers: DefenseLayersBreakdown | None = None
     slot_name: str = "main"
     patch_overlay: str | None = None
     configured_boss: str | None = None
@@ -580,6 +624,7 @@ class TrialReadinessReport(Poe2Model):
 
 
 class HcRipAuditReport(Poe2Model):
+    session_summary: dict[str, Any] | None = None
     death_recap_analysis: dict[str, Any] | None = None
     slot_name: str = "main"
     dewatered_audit: DewateredAudit
@@ -813,6 +858,7 @@ class CurrentSupportImpact(Poe2Model):
 
 
 class SupportGemRankingReport(Poe2Model):
+    support_check: dict[str, Any] | None = None
     slot: str = "main"
     group_index: int = 1
     replace_gem_slot: int | None = None

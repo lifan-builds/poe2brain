@@ -324,6 +324,7 @@ def execute_pob_hc_audit(
     overcap_target: int = 30,
     lang: BuildLanguage | None = None,
     death_recap: str | None = None,
+    client_log: str | None = None,
 ) -> dict[str, Any]:
     from poe2brain.pob.hc_audit import audit_hc_readiness
 
@@ -336,6 +337,7 @@ def execute_pob_hc_audit(
     report = audit_hc_readiness(
         svc,
         death_recap=death_recap,
+        client_log=client_log,
         slot=slot,
         apply_dewater=apply_dewater,
         top_defensive_nodes=top_nodes,
@@ -378,14 +380,16 @@ def poe2_pob_hc_audit(
     overcap_target: int = 30,
     lang: BuildLanguage | None = None,
     death_recap: str | None = None,
+    client_log: str | None = None,
 ) -> dict[str, Any]:
-    """Audit Hardcore Max Hits, ES bypass and respecs. Paste Death Recap text for fixes."""
+    """Audit Hardcore Max Hits. Paste Client.txt and Death Recap text for deaths and fixes."""
     return common._safe_tool_call(
         lambda: execute_pob_hc_audit(
             source=source,
             slot=slot,
             top_nodes=top_nodes,
             death_recap=death_recap,
+            client_log=client_log,
             apply_dewater=apply_dewater,
             overcap_target=overcap_target,
             lang=lang,
@@ -424,6 +428,7 @@ def execute_pob_supports(
     include_lineage: bool = True,
     exclude_lineage_conflicts: bool = False,
     top_n: int = 15,
+    check_support: str | None = None,
 ) -> dict[str, Any]:
     svc = common.get_build_service()
     common.ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
@@ -437,6 +442,7 @@ def execute_pob_supports(
         max_tier=max_tier,
         include_lineage=include_lineage,
         exclude_lineage_conflicts=exclude_lineage_conflicts,
+        check_support=check_support,
         top_n=top_n,
     )
     return report.model_dump(mode="json")
@@ -557,8 +563,9 @@ def poe2_pob_supports(
     exclude_lineage_conflicts: bool = False,
     top_n: int = 15,
     lang: BuildLanguage | None = None,
+    check_support: str | None = None,
 ) -> dict[str, Any]:
-    """Rank compatible PoE2 Support Gems (Tier I-III + Lineage) with Mana/Spirit checks."""
+    """Rank supports with Mana/Spirit checks. Diagnose a support by exact name or ID."""
     return common._safe_tool_call(
         lambda: execute_pob_supports(
             slot=slot,
@@ -570,6 +577,7 @@ def poe2_pob_supports(
             max_tier=max_tier,
             include_lineage=include_lineage,
             exclude_lineage_conflicts=exclude_lineage_conflicts,
+            check_support=check_support,
             top_n=top_n,
         ),
         lang=lang,
@@ -782,9 +790,9 @@ def poe2_pob_import_character(
 @common._mcp_tool
 def poe2_pob_export(
     slot: str = "main",
-    fmt: Literal["code", "xml", "ggg_json", "ggg_build_pack"] = "code",
+    fmt: Literal["code", "xml", "ggg_json", "ggg_build_pack", "learning_html"] = "code",
 ) -> dict[str, Any]:
-    """Export a PoB2 slot as eN... code, XML, GGG `.build` JSON, or Act1->Endgame `.build` pack."""
+    """Export PoB2 code, XML, GGG JSON, leveling milestones or an offline learning_html guide."""
 
     def _run() -> dict[str, Any]:
         if fmt in ("xml", "code"):

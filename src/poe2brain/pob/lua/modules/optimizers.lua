@@ -862,6 +862,93 @@ return function(ctx)
 		return false
 	end
 
+	local function supportResult(name, status, requirement, fix)
+		return {
+			name = name, status = status, compatible = status == "compatible",
+			failed_requirement = requirement or dkjson.null, fix = fix or dkjson.null,
+		}
+	end
+
+	local function skillTypeExpression(types)
+		local names, expression = {}, {}
+		for name, id in pairs(SkillType) do names[id] = name end
+		for _, id in ipairs(types) do
+			if id == SkillType.NOT then
+				expression[#expression] = "not " .. expression[#expression]
+			elseif id == SkillType.AND or id == SkillType.OR then
+				local right = table.remove(expression)
+				local op = id == SkillType.AND and " and " or " or "
+				expression[#expression] = "(" .. expression[#expression] .. op .. right .. ")"
+			else
+				expression[#expression + 1] = names[id] or tostring(id)
+			end
+		end
+		return table.concat(expression, " or ")
+	end
+
+	local function isLineageGem(gd)
+		if not gd then
+			return false
+		end
+		return (gd.tags and gd.tags.lineage == true)
+			or (gd.grantedEffect and gd.grantedEffect.isLineage == true)
+			or false
+	end
+
+	local function isKalguuranSupport(gd)
+		return gd.grantedEffect.support and gd.Tier == 0 and gd.grantedEffect.color == 4
+			and not isLineageGem(gd)
+	end
+
+	local function checkSocketRequirements(build, group, replaceIdx, gd)
+		-- PoB2 CalcSetup counts support colours across enabled groups, separately from gear.
+		local count = 0
+		local colour = gd.grantedEffect.color
+		local kalguuran = isKalguuranSupport(gd)
+		for _, grp in ipairs(build.skillsTab.socketGroupList) do
+			if grp.enabled then
+				for i, gem in ipairs(grp.gemList) do
+					local other = gem.gemData
+					if gem.enabled and other and other.grantedEffect.support and not other.grantedEffect.hidden
+						and (grp ~= group or i ~= replaceIdx) and other.grantedEffect.color == colour
+						and (not kalguuran or isKalguuranSupport(other)) then
+						count = count + 1
+					end
+				end
+			end
+		end
+		if kalguuran then
+			-- GGG keyword KalguuranSupportGemLimit, by character level.
+			local limit = 0
+			for _, level in ipairs({1, 17, 33, 45, 65, 80}) do
+				if build.characterLevel >= level then limit = limit + 1 end
+			end
+			if count >= limit then
+				return supportResult(gd.name, "kalguuran_limit",
+					"Level " .. build.characterLevel .. " allows " .. limit .. " Kalguuran supports.",
+					"Replace an equipped Kalguuran support or choose a regular support.")
+			end
+		else
+			local attr = ({"Str", "Dex", "Int"})[colour]
+			local env = build.calcsTab.mainEnv
+			if attr and not env.modDB:Flag(nil, "IgnoreAttributeRequirements") then
+				local out = env.player.output
+				local have = out[attr]
+				if env.modDB:Flag(nil, "GemAttributeRequirementsSatisfiedByHighestAttribute") then
+					have = math.max(out.Str, out.Dex, out.Int)
+					attr = "highest attribute"
+				end
+				local need = (count + 1) * 5
+				if have < need then
+					return supportResult(gd.name, "attribute_deficit",
+						"Socketed supports require " .. need .. " " .. attr .. " (have " .. have .. ").",
+						"Gain " .. (need - have) .. " " .. attr .. " or replace a same-colour support.")
+				end
+			end
+		end
+		return supportResult(gd.name, "compatible")
+	end
+
 	methods.list_valid_supports = function(params)
 		local slotName = ctx.normalizeSlotName(params, "slot")
 		ctx.ensureSlot(slotName, false)
@@ -884,6 +971,8 @@ return function(ctx)
 					slot = slotName,
 					groupIndex = gIdx,
 					activeSkillName = activeSkillName,
+					supportCheck = params.checkSupport and supportResult(params.checkSupport, "unsupported_skill_type",
+						"No active skill in this group.", "Select a group with an enabled active skill."),
 					socketedGems = {},
 					currentSupportImpacts = {},
 					supports = {},
@@ -918,15 +1007,6 @@ return function(ctx)
 			local removed10Map = (excludeRemoved10 and ctx.REMOVED_SUPPORTS_1_0) or nil
 			local excludedRemoved10Count = 0
 			local warnings = {}
-
-			local function isLineageGem(gd)
-				if not gd then
-					return false
-				end
-				return (gd.tags and gd.tags.lineage == true)
-					or (gd.grantedEffect and gd.grantedEffect.isLineage == true)
-					or false
-			end
 
 			-- Scan ALL socket groups on character to enforce PoE2 Lineage Support max_copies_per_char = 1
 			local lineageElsewhereById = {}
@@ -993,13 +1073,73 @@ return function(ctx)
 				error("Support slot #" .. tostring(explicitGemSlot) .. " does not exist in socket group " .. tostring(gIdx) .. " (found " .. tostring(supportOrdinal) .. " supports)", 0)
 			end
 
+			local function lookupFamilyIdx(gd)
+				if not gd or not gd.gemFamily then return nil end
+				if type(gd.gemFamily) == "table" then
+					for _, fam in ipairs(gd.gemFamily) do
+						if equippedIdxByFamily[fam] then return equippedIdxByFamily[fam] end
+					end
+					return nil
+				end
+				return equippedIdxByFamily[gd.gemFamily]
+			end
+
+			local query = params.checkSupport and params.checkSupport:lower():match("^%s*(.-)%s*$")
+			local checkedGem, checkedUnavailable
+			local function diagnoseSupport()
+				local removed = ctx.REMOVED_SUPPORTS_1_0
+				local gd = checkedGem
+				if removed[query] or (gd and (removed[gd.name:lower()] or removed[gd.id:lower()])) then
+					return supportResult(params.checkSupport, "removed_in_1_0",
+						"This support was removed in 1.0.", "Use a current support from the ranking.")
+				end
+				if not gd or checkedUnavailable then
+					return supportResult(params.checkSupport, "not_found",
+						"No matching obtainable support.", "Use a current support name including tier, or its gem ID.")
+				end
+				local ge = gd.grantedEffect
+				if not calcLib.canGrantedEffectSupportActiveSkill(ge, activeSkill) then
+					local skill = activeSkill.summonSkill or activeSkill
+					if calcLib.doesTypeExpressionMatch(ge.excludeSkillTypes, skill.skillTypes) then
+						local excluded = skillTypeExpression(ge.excludeSkillTypes)
+						return supportResult(gd.name, "excluded_skill_type",
+							activeSkillName .. " matches the exclusion " .. excluded .. ".",
+							"Link to a skill outside that exclusion or choose a ranked support.")
+					end
+					local requirement = skillTypeExpression(ge.requireSkillTypes)
+					if activeSkill.activeEffect.grantedEffect.cannotBeSupported then
+						requirement = "a skill that accepts supports"
+					elseif ge.supportGemsOnly and not activeSkill.activeEffect.gemData then
+						requirement = "a socketed skill gem"
+					elseif ge.isTrigger and activeSkill.actor.enemy.player ~= activeSkill.actor then
+						requirement = "a player skill"
+					end
+					return supportResult(gd.name, "unsupported_skill_type",
+						activeSkillName .. " does not meet the requirement for " .. requirement .. ".",
+						"Link to a matching skill or select a ranked support for " .. activeSkillName .. ".")
+				end
+				local conflict = lookupFamilyIdx(gd) or equippedById[gd.id]
+				if conflict and conflict ~= resolvedReplaceIdx then
+					return supportResult(gd.name, "duplicate_family",
+						socketedGems[conflict].name .. " already occupies this support family.",
+						"Replace support slot " .. socketedGems[conflict].supportSlot .. " instead of adding another copy.")
+				end
+				local other = lineageElsewhereById[gd.id]
+				if other then
+					return supportResult(gd.name, "lineage_conflict",
+						"Only one copy per character. Already linked to " .. other .. ".",
+						"Remove it from " .. other .. " before linking it here.")
+				end
+				return checkSocketRequirements(build, group, resolvedReplaceIdx, gd)
+			end
+
 			local supports = {}
 			for gemId, gemData in pairs(build.data.gems or {}) do
 				local ge = gemData.grantedEffect
 				if ge and ge.support then
 					local isLineage = isLineageGem(gemData)
 					local sTier = tonumber(gemData.Tier) or 0
-					local isKalguuran = (not isLineage) and sTier == 0 and tonumber(ge.color) == 4
+					local isKalguuran = isKalguuranSupport(gemData)
 					local isUnavailable = (ge.legacy == true)
 						or (ge.hidden == true)
 						or (ge.fromItem == true)
@@ -1007,6 +1147,10 @@ return function(ctx)
 						or (sTier <= 0 and not isLineage and not isKalguuran)
 					local gemNameLow = tostring(gemData.name or gemId):lower()
 					local gemIdLow = tostring(gemId):lower()
+					if query and (query == gemNameLow or query == gemIdLow or query == (gemData.gameId or ""):lower())
+						and (not checkedGem or not isUnavailable) then
+						checkedGem, checkedUnavailable = gemData, isUnavailable
+					end
 					local excludedBy10 = removed10Map ~= nil and (removed10Map[gemNameLow] == true or removed10Map[gemIdLow] == true)
 					local excludedByCaller = excludeGemSet[gemNameLow] == true or excludeGemSet[gemIdLow] == true
 					if excludedBy10 then
@@ -1256,17 +1400,6 @@ return function(ctx)
 							.. "/5 support sockets filled (PoE2 6-link max); unreplaced candidates simulate "
 							.. "a hypothetical extra socket. Pass --replace-slot / --replace-gem or --best-swap "
 							.. "for legal 6-link replacements."
-					end
-
-					local function lookupFamilyIdx(gd)
-						if not gd or not gd.gemFamily then return nil end
-						if type(gd.gemFamily) == "table" then
-							for _, fam in ipairs(gd.gemFamily) do
-								if equippedIdxByFamily[fam] then return equippedIdxByFamily[fam] end
-							end
-							return nil
-						end
-						return equippedIdxByFamily[gd.gemFamily]
 					end
 
 					local function resolveTargetIdx(famIdx)
@@ -1590,6 +1723,7 @@ return function(ctx)
 				slot = slotName,
 				groupIndex = gIdx,
 				activeSkillName = activeSkillName,
+				supportCheck = query and diagnoseSupport(),
 				supportCountSocketed = supportOrdinal,
 				supportsFull = (supportOrdinal >= 5),
 				hypotheticalExtraSocket = (supportOrdinal >= 5 and resolvedReplaceIdx == nil),

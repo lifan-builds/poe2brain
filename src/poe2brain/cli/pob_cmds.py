@@ -347,6 +347,13 @@ def pob_hc_audit_cmd(
         int,
         typer.Option("--overcap", help="Minimum elemental resist overcap margin % to enforce."),
     ] = 30,
+    client_log: Annotated[
+        Path | None,
+        typer.Option("--client-log", exists=True, dir_okay=False, help="Read Client.txt once."),
+    ] = None,
+    death_recap: Annotated[
+        str | None, typer.Option("--death-recap", help="Pasted Death Recap for the latest death.")
+    ] = None,
     json_output: JsonOpt = False,
     lang: BuildLangOpt = None,
 ) -> None:
@@ -355,6 +362,10 @@ def pob_hc_audit_cmd(
     def _compute() -> dict[str, Any]:
         return execute_pob_hc_audit(
             source=source,
+            client_log=client_log.read_text(encoding="utf-8-sig", errors="replace")
+            if client_log
+            else None,
+            death_recap=death_recap,
             slot=slot,
             top_nodes=top_nodes,
             apply_dewater=apply_dewater,
@@ -374,6 +385,20 @@ def pob_hc_audit_cmd(
             f"(Phys={mh.get('physical', 0):,.0f} | Chaos={mh.get('chaos', 0):,.0f} | "
             f"Light={mh.get('lightning', 0):,.0f})"
         )
+        if session := data.get("session_summary"):
+            console.print(
+                f"Session {session['session_start']} – {session['session_end']} "
+                f"({session['observed_duration_seconds']} s) · {session['death_count']} deaths",
+                markup=False,
+            )
+            console.print("Recent zones — " + " → ".join(session["recent_zones"]), markup=False)
+            for death in session["deaths"]:
+                console.print(
+                    f"  {death['timestamp']} · {death['zone'] or 'Unknown zone'}", markup=False
+                )
+        if recap := data.get("death_recap_analysis"):
+            for fix in recap["prioritized_fixes"]:
+                console.print(f"Death Recap — {fix}", markup=False)
         for r in data.get("rip_risks", []):
             col = "red" if r["severity"] in ("critical", "high") else "yellow"
             console.print(
@@ -832,6 +857,9 @@ def pob_supports_cmd(
         bool,
         typer.Option("--lineage/--no-lineage", help="Include PoE2 Lineage Support Gems."),
     ] = True,
+    check_support: Annotated[
+        str | None, typer.Option("--check-support", help="Check a support gem by name or ID.")
+    ] = None,
     exclude_lineage_conflicts: Annotated[
         bool,
         typer.Option(
@@ -858,12 +886,17 @@ def pob_supports_cmd(
             max_tier=max_tier,
             include_lineage=include_lineage,
             exclude_lineage_conflicts=exclude_lineage_conflicts,
+            check_support=check_support,
             top_n=top,
         )
 
     def _render(data: dict[str, Any]) -> None:
         for w in data.get("warnings", []):
             console.print(f"[yellow]Warning:[/yellow] {w}")
+        if check := data.get("support_check"):
+            console.print(f"{check['name']} — {check['status']}", markup=False)
+            if not check["compatible"]:
+                console.print(f"{check['failed_requirement']} {check['fix']}", markup=False)
         cur_supps = ", ".join(data.get("current_supports", [])) or "none"
         table = Table(
             title=(
@@ -1249,7 +1282,7 @@ def pob_export_cmd(
         typer.Option(
             "--format",
             "-f",
-            help="Export format: code (eN...), xml, ggg_json, or ggg_build_pack.",
+            help="Export format: code (eN...), xml, ggg_json, ggg_build_pack, or learning_html.",
         ),
     ] = "code",
     out_file: Annotated[
@@ -1258,13 +1291,13 @@ def pob_export_cmd(
     slot: Annotated[str, typer.Option("--slot", help="Named PoB2 build slot.")] = "main",
     json_output: JsonOpt = False,
 ) -> None:
-    """Export a PoB2 slot as eN... code, XML, GGG .build JSON, or Act 1->Endgame .build pack."""
+    """Export PoB2 code, XML, GGG .build JSON, leveling milestones or an offline HTML guide."""
 
     def _compute() -> dict[str, Any]:
-        if fmt not in ("code", "xml", "ggg_json", "ggg_build_pack"):
+        if fmt not in ("code", "xml", "ggg_json", "ggg_build_pack", "learning_html"):
             raise ValueError(
                 f"Unsupported --format {fmt!r}; "
-                "expected code, xml, ggg_json, or ggg_build_pack."
+                "expected code, xml, ggg_json, ggg_build_pack, or learning_html."
             )
         res = poe2_pob_export(slot=slot, fmt=fmt)  # type: ignore[arg-type]
         if res.get("ok") is False:

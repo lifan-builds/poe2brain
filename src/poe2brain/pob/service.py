@@ -554,7 +554,7 @@ class BuildService:
         self,
         slot: str = "main",
         *,
-        fmt: Literal["code", "xml", "ggg_json", "ggg_build_pack"] = "code",
+        fmt: Literal["code", "xml", "ggg_json", "ggg_build_pack", "learning_html"] = "code",
         name: str | None = None,
         author: str | None = None,
     ) -> str:
@@ -572,7 +572,7 @@ class BuildService:
                 params["author"] = author
             res = self.bridge.call("export_ggg_build", params)
             return str(res["json"])
-        if fmt == "ggg_build_pack":
+        if fmt in ("ggg_build_pack", "learning_html"):
             import json
 
             from poe2brain.knowledge.tree import load_passive_tree_from_sqlite
@@ -585,7 +585,9 @@ class BuildService:
                 params_pack["author"] = author
             res = self.bridge.call("export_ggg_build", params_pack)
             base_doc = json.loads(str(res["json"]))
-            summary = self.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": False})
+            summary = self.bridge.call(
+                "get_build_summary", {"slot": slot, "includeItemRaw": fmt == "learning_html"}
+            )
             char = summary.get("character") if isinstance(summary.get("character"), Mapping) else {}
             class_name = str(char.get("className") or "")
             tree = None
@@ -594,10 +596,20 @@ class BuildService:
             except Exception:
                 tree = None
             pack = build_ggg_milestone_pack(base_doc, class_name=class_name, tree=tree)
+            if fmt == "learning_html":
+                from poe2brain.pob.learning_html import render_learning_html
+                from poe2brain.pob.upgrades import _item_fit, _parse_pob_item_mods
+
+                gear = []
+                for item in summary["items"]:
+                    parsed = _parse_pob_item_mods(item["raw"])
+                    fit = _item_fit(ItemUpgradeDiff(equipment_slot=item["slot"]), parsed)
+                    gear.append((item["slot"], item["name"], fit["mods"]))
+                return render_learning_html(self.audit_build(slot=slot), summary, gear, pack)
             return json.dumps(pack, indent=2)
         raise ValueError(
             f"Unsupported export format {fmt!r} "
-            "(expected 'code', 'xml', 'ggg_json', or 'ggg_build_pack')"
+            "(expected 'code', 'xml', 'ggg_json', 'ggg_build_pack', or 'learning_html')"
         )
 
     def set_patch_overlay(
@@ -1191,6 +1203,7 @@ class BuildService:
         include_lineage: bool = True,
         exclude_lineage_conflicts: bool = False,
         top_n: int = 15,
+        check_support: str | None = None,
     ) -> SupportGemRankingReport:
         """Rank every compatible PoE2 Support Gem (Tier I-III + Lineage) for `group_index`,
         returning DPS/EHP deltas alongside Mana sustain, Spirit reservation, and Lineage conflicts.
@@ -1206,6 +1219,7 @@ class BuildService:
             max_tier=max_tier,
             include_lineage=include_lineage,
             exclude_lineage_conflicts=exclude_lineage_conflicts,
+            check_support=check_support,
             top_n=top_n,
         )
 

@@ -622,11 +622,15 @@ def execute_pob_hc_audit(
     apply_dewater: bool = False,
     overcap_target: int = 30,
     lang: Any = None,
+    client_log: str | None = None,
+    death_recap: str | None = None,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
         return dict(
             _mcp().execute_pob_hc_audit(
                 source=source,
+                client_log=client_log,
+                death_recap=death_recap,
                 slot=slot,
                 top_nodes=top_nodes,
                 apply_dewater=apply_dewater,
@@ -640,7 +644,12 @@ def execute_pob_hc_audit(
         save_pob_slot_snapshot(svc, slot)
     else:
         ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
-    report = svc.audit_hc_rip_risks(
+    from poe2brain.pob.hc_audit import audit_hc_readiness
+
+    report = audit_hc_readiness(
+        svc,
+        client_log=client_log,
+        death_recap=death_recap,
         slot=slot,
         apply_dewater=apply_dewater,
         top_defensive_nodes=top_nodes,
@@ -787,6 +796,7 @@ def execute_pob_supports(
     include_lineage: bool = True,
     exclude_lineage_conflicts: bool = False,
     top_n: int = 15,
+    check_support: str | None = None,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
         return dict(
@@ -800,6 +810,7 @@ def execute_pob_supports(
                 max_tier=max_tier,
                 include_lineage=include_lineage,
                 exclude_lineage_conflicts=exclude_lineage_conflicts,
+                check_support=check_support,
                 top_n=top_n,
             )
         )
@@ -816,6 +827,7 @@ def execute_pob_supports(
             max_tier=max_tier,
             include_lineage=include_lineage,
             exclude_lineage_conflicts=exclude_lineage_conflicts,
+            check_support=check_support,
             top_n=top_n,
         ).model_dump(mode="json")
     )

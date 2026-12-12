@@ -12,6 +12,10 @@ from poe2brain.knowledge.db import GamedataDB as GamedataDB
 from poe2brain.models.builds import (  # noqa: F401
     ActiveSkillTelemetry,
     BuildStats,
+    DefenseAvoidance,
+    DefenseLayersBreakdown,
+    DefenseMitigation,
+    DefenseRecovery,
     DewateredAudit,
     QuestRewardStatus,
     SkillPartTelemetry,
@@ -77,7 +81,7 @@ from poe2brain.pob.audit_synergies import (  # noqa: F401
     _detect_unmodeled_poe2_mechanics,
 )
 from poe2brain.pob.bridge import Pob2BridgeError
-from poe2brain.pob.hc_audit import _evaluate_hc_rip_risks, _to_zh_locale
+from poe2brain.pob.hc_audit import _evaluate_hc_rip_risks, _find_pragmatism, _to_zh_locale
 from poe2brain.pob.poe2db_export import unverified_item_resistances
 from poe2brain.pob.stats import _elemental_resistances, _to_build_stats
 from poe2brain.pob.stats import _spirit_reading as _spirit_reading
@@ -2554,6 +2558,70 @@ def _collect_build_1_0_entity_deltas(
     return out
 
 
+def _defense_layers(
+    raw: Mapping[str, Any],
+    keystones: Sequence[str],
+    charms: list[str],
+    pragmatism: bool,
+    unknown_resists: set[str],
+) -> DefenseLayersBreakdown:
+    """Keep measured zeros and gaps distinct before BuildStats applies display defaults."""
+    disabling = [
+        name
+        for name, flag in (
+            ("Vaal Pact", "VaalPact"),
+            ("Zealot's Oath", "ZealotsOath"),
+            ("Chaos Inoculation", "ChaosInoculation"),
+            ("Oasis", "Oasis"),
+        )
+        if name in keystones or raw.get(flag)
+    ]
+    disabled_by = "Oasis" if "Oasis" in disabling else "Pragmatism" if pragmatism else None
+    active_charms = charms if raw.get("CharmLimit") is not None else None
+
+    def resist(element: str, suffix: str = "") -> float | None:
+        return None if element in unknown_resists else raw.get(element + "Resist" + suffix)
+
+    return DefenseLayersBreakdown(
+        avoidance=DefenseAvoidance(
+            evade_chance=raw.get("EvadeChance"),
+            block_chance=raw.get("BlockChance"),
+            effective_block_chance=raw.get("EffectiveBlockChance"),
+            block_chance_max=raw.get("BlockChanceMax"),
+            deflect_chance=raw.get("DeflectChance"),
+            deflect_effect=raw.get("DeflectEffect"),
+        ),
+        mitigation=DefenseMitigation(
+            armour=raw.get("Armour"),
+            physical_damage_reduction=raw.get("PhysicalDamageReduction"),
+            fire_resist=resist("Fire"),
+            cold_resist=resist("Cold"),
+            lightning_resist=resist("Lightning"),
+            chaos_resist=resist("Chaos"),
+            fire_resist_overcap=resist("Fire", "OverCap"),
+            cold_resist_overcap=resist("Cold", "OverCap"),
+            lightning_resist_overcap=resist("Lightning", "OverCap"),
+            chaos_resist_overcap=resist("Chaos", "OverCap"),
+            max_hits={
+                kind.lower(): raw.get(kind + "MaximumHitTaken")
+                for kind in ("Physical", "Fire", "Cold", "Lightning", "Chaos")
+            },
+            runic_ward=raw.get("Ward"),
+            sorcery_ward=raw.get("sharedElementalAegis"),
+        ),
+        recovery=DefenseRecovery(
+            life_regen=raw.get("LifeRegenRecovery"),
+            es_regen=raw.get("EnergyShieldRegenRecovery"),
+            es_recharge=raw.get("EnergyShieldRecharge"),
+            es_recharge_delay=raw.get("EnergyShieldRechargeDelay"),
+            life_leech_rate=raw.get("LifeLeechGainRate"),
+            active_charms=[] if disabled_by else active_charms,
+            charms_disabled_by=disabled_by,
+            recovery_disabling_keystones=disabling,
+        ),
+    )
+
+
 def audit_build(
     service: BuildService,
     slot: str = "main",
@@ -3006,7 +3074,7 @@ def audit_build(
         else None
     )
 
-    hc_risks, pinnacle_ready, _ = _evaluate_hc_rip_risks(
+    hc_risks, pinnacle_ready, charms = _evaluate_hc_rip_risks(
         sust_stats,
         raw_pob_stats=sust_stats_raw,
         items=drift_items,
@@ -3441,6 +3509,13 @@ def audit_build(
         audited_boss=res.get("auditedBoss"),
         raw_stats=raw_stats,
         sustainable_pinnacle_stats=sust_stats,
+        defense_layers=_defense_layers(
+            sust_stats_raw,
+            sust_stats.keystones,
+            charms,
+            _find_pragmatism(drift_items) is not None,
+            unknown_resists,
+        ),
         dps_inflation_pct=round(total_dps_inf, 2),
         ehp_inflation_pct=round(total_ehp_inf, 2),
         stripped_flags=stripped,
