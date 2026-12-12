@@ -19,7 +19,13 @@ from poe2brain.crafting.hypergraph.models import (
     _HyperPoolBucket,
     _HyperTransition,
 )
-from poe2brain.crafting.mdp_solver import _RARITY_TO_INT, MdpAction, PriceBook
+from poe2brain.crafting.mdp_solver import (
+    _RARITY_TO_INT,
+    MdpAction,
+    PriceBook,
+    Whittle,
+    _whittle_minimum,
+)
 from poe2brain.crafting.pool import (
     AffixSide,
     BaseItemEntry,
@@ -194,15 +200,12 @@ class _GraphBuilderMixin:
             for m in init_state.mods
             if m.fractured and m.mod_id not in all_atom_ids and m.affix_side == AffixSide.SUFFIX
         )
-        self.fixed_extra_fams: frozenset[str] = (
-            frozenset(
-                f
-                for m in init_state.mods
-                if m.fractured and m.mod_id not in all_atom_ids
-                for f in m.families
-            )
-            | frozenset(f for m in extra_protected_mods for f in m.families)
-            | init_state.extra_blocked_families
+        self.fractured_fams = frozenset(
+            f for m in init_state.mods if m.fractured and m.mod_id not in all_atom_ids
+            for f in m.families
+        )
+        self.fixed_extra_fams = init_state.extra_blocked_families | frozenset(
+            f for m in extra_protected_mods if not m.fractured for f in m.families
         )
         self.imp_prot_p = sum(
             1 for m in extra_protected_mods if not m.fractured and m.affix_side == AffixSide.PREFIX
@@ -210,13 +213,17 @@ class _GraphBuilderMixin:
         self.imp_prot_s = sum(
             1 for m in extra_protected_mods if not m.fractured and m.affix_side == AffixSide.SUFFIX
         )
-        self.imp_min_lvl = min((m.required_level for m in extra_protected_mods), default=999)
+        self.protected_ids = frozenset(m.mod_id for m in extra_protected_mods)
+        self.imp_min_lvl = min(
+            (m.required_level for m in extra_protected_mods if not m.fractured), default=999
+        )
         self.imp_penalty_ex = float(extra_protected_penalty_ex)
 
         base_no = {t for t in base.tags if t.startswith("no_")}
-        for m in init_state.mods:
-            if m.fractured and m.mod_id not in all_atom_ids:
-                base_no.update(t for t in m.adds_tags if t.startswith("no_"))
+        self.fractured_no_tags = frozenset(
+            t for m in init_state.mods if m.fractured and m.mod_id not in all_atom_ids
+            for t in m.adds_tags if t.startswith("no_")
+        )
         self.base_no_tags: tuple[str, ...] = tuple(sorted(base_no))
 
         # Track exact blocked_mask on want atoms always, and on flex atoms when total <= 4
@@ -243,7 +250,7 @@ class _GraphBuilderMixin:
         self._single_draw_cache: dict[tuple[Any, ...], list[tuple[HyperState, float]]] = {}
         self._single_draw_core_cache: dict[
             tuple[Any, ...],
-            list[tuple[int, int, int, int, int, int, bool, int, bool, float]],
+            list[tuple[int, int, int, int, int, int, bool, int, Whittle, float]],
         ] = {}
         self._alchemy_cache: dict[AffixSide | None, list[tuple[HyperState, float]]] = {}
         self._unveil_cache: dict[
@@ -631,8 +638,8 @@ class _GraphBuilderMixin:
         s_cnt: int,
         has_fractured: bool,
         locked_hit_mask: int,
-        can_whittle: bool,
-    ) -> bool:
+        can_whittle: Whittle,
+    ) -> Whittle:
         if rarity_int != 2 or not can_whittle:
             return False
         unfrac_hits = (hit_mask & ~locked_hit_mask).bit_count() + self.imp_prot_p + self.imp_prot_s
@@ -643,16 +650,16 @@ class _GraphBuilderMixin:
             hit_s = self._mask_s_cnt[hit_mask]
         else:
             hit_p, hit_s, _, _ = self._mask_side_counts(hit_mask, blocked_mask)
-        rem_nonhits = (p_cnt - hit_p - self.imp_prot_p - self.fixed_frac_junk_p) + (
-            s_cnt - hit_s - self.imp_prot_s - self.fixed_frac_junk_s
-        )
+        rem_nonhits = p_cnt + s_cnt - hit_p - hit_s - self.imp_prot_p - self.imp_prot_s
+        if has_fractured:
+            rem_nonhits -= self.fixed_frac_junk_p + self.fixed_frac_junk_s
         if (
             has_fractured
             and locked_hit_mask == 0
             and self.fixed_frac_junk_p + self.fixed_frac_junk_s == 0
         ):
             rem_nonhits -= 1
-        return rem_nonhits > 0
+        return can_whittle if rem_nonhits > 0 else False
 
     def abstract_state(self, state: CraftingState) -> HyperState:
         hit_mask = 0
@@ -683,45 +690,10 @@ class _GraphBuilderMixin:
                 jp_idx = j
                 break
 
-        all_hit_ids = {mid for sp in self.atom_specs for mid in sp.matching_mod_ids}
         rarity_int = _RARITY_TO_INT.get(state.rarity, 2)
-        min_junk_lvl = min(
-            (
-                m.required_level
-                for m in state.mods
-                if not m.fractured
-                and m.mod_id not in all_hit_ids
-                and (
-                    self.imp_prot_p + self.imp_prot_s == 0
-                    or not (m.display_tier <= 3 or m.is_desecrated)
-                )
-            ),
-            default=999,
-        )
-        min_hit_lvl = min(
-            (
-                m.required_level
-                for m in state.mods
-                if not m.fractured
-                and (
-                    m.mod_id in all_hit_ids
-                    or (
-                        self.imp_prot_p + self.imp_prot_s > 0
-                        and (m.display_tier <= 3 or m.is_desecrated)
-                    )
-                )
-            ),
-            default=999,
-        )
-        can_whittle = self._canonicalize_whittle(
-            rarity_int,
-            hit_mask,
-            blocked_mask,
-            state.prefix_count,
-            state.suffix_count,
-            state.has_fractured,
-            locked_hit_mask,
-            rarity_int == 2 and min_junk_lvl < min_hit_lvl and min_hit_lvl < 999,
+        can_whittle = _whittle_minimum(
+            state, self.atom_specs, blocked_mask, self.protected_ids,
+            self.jackpot_ids[jp_idx] if jp_idx >= 0 else frozenset(),
         )
         return (
             rarity_int,
@@ -1081,7 +1053,7 @@ class _GraphBuilderMixin:
                         else:
                             _add_direct_core(st, st_trs, a, 2, a.side_con, a.has_catalysing)
 
-                # Chaos (factored!), Annul, Perfect Essence, Fracture
+                # Chaos, Annul and Fracture
                 if is_init_node or not zero_hit_restartable:
                     both_sides_present = p_cnt > 0 and s_cnt > 0
                     for a in self._actions_rare_chaos:
@@ -1176,12 +1148,6 @@ class _GraphBuilderMixin:
                                     collateral_brick_prob=col,
                                 )
                             )
-                    for a in self._actions_rare_perf:
-                        if a.forced_target_idx is not None and not (
-                            active_mask & (1 << a.forced_target_idx)
-                        ):
-                            continue
-                        _add_general_action(st, st_trs, rem_cache, a)
                     if not has_frac and hit_mask != 0:
                         if allow_fracture:
                             for a in self._actions_rare_frac:
@@ -1189,7 +1155,15 @@ class _GraphBuilderMixin:
                         elif self._actions_rare_frac:
                             fracture_frontier.append(sid)
 
-                if desec == 0 and not has_frac and (has_open_p or has_open_s):
+                # A forced grant can be the first hit on a fresh rare.
+                for a in self._actions_rare_perf:
+                    if a.forced_target_idx is not None and not (
+                        active_mask & (1 << a.forced_target_idx)
+                    ):
+                        continue
+                    _add_general_action(st, st_trs, rem_cache, a)
+
+                if desec == 0 and (has_open_p or has_open_s):
                     both_open = has_open_p and has_open_s
                     for a in self._actions_rare_bone:
                         if not is_init_node:

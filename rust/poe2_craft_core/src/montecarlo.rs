@@ -80,6 +80,64 @@ pub struct RecipeSimResult {
     pub p95: f64,
 }
 
+/// Conditional failed Augmentations, using the same draws as Python's binomialvariate.
+/// Skip geometric gaps for sparse successes, otherwise use Hörmann's BTRS sampler.
+fn binomial(rng: &mut PyMt19937, n: usize, p: f64) -> usize {
+    if p == 0.0 || p == 1.0 {
+        return if p == 0.0 { 0 } else { n };
+    }
+    if n == 1 {
+        return usize::from(rng.random() < p);
+    }
+    if p > 0.5 {
+        return n - binomial(rng, n, 1.0 - p);
+    }
+    let mean = n as f64 * p;
+    let q = 1.0 - p;
+    if mean < 10.0 {
+        let log_q = q.log2();
+        let mut remaining = n;
+        for successes in 0.. {
+            let gap = (rng.random().log2() / log_q) as usize;
+            if gap >= remaining {
+                return successes;
+            }
+            remaining -= gap + 1;
+        }
+    }
+
+    let sigma = (mean * q).sqrt();
+    let width = 1.15 + 2.53 * sigma;
+    let tail = 0.0248 * width + 0.01 * p - 0.0873;
+    let mode = ((n + 1) as f64 * p) as usize;
+    loop {
+        let u = rng.random() - 0.5;
+        let d = 0.5 - u.abs();
+        let proposal = ((2.0 * tail / d + width) * u + (mean + 0.5)).floor();
+        if proposal < 0.0 || proposal > n as f64 {
+            continue;
+        }
+        let k = proposal as usize;
+        let v = rng.random();
+        if d >= 0.07 && v <= 0.92 - 4.2 / width {
+            return k;
+        }
+        // Evaluate P(k) / P(mode) by adjacent PMF ratios, avoiding large factorials.
+        let threshold = v * (2.83 + 5.1 / width) * sigma / (tail / (d * d) + width);
+        let mut ratio = 1.0;
+        for j in mode.min(k)..mode.max(k) {
+            let step = (n - j) as f64 * p / ((j + 1) as f64 * q);
+            ratio *= if k > mode { step } else { 1.0 / step };
+            if ratio < threshold {
+                break;
+            }
+        }
+        if ratio >= threshold {
+            return k;
+        }
+    }
+}
+
 /// Exact Monte Carlo kernel over compiled recipe stages matching `CraftProfitScanner._simulate_recipe`.
 ///
 /// Stage parameter layout by `stage_kinds[i]`:
@@ -143,13 +201,12 @@ pub fn simulate_recipe_stages(
                             let extra_misses =
                                 (u.ln() / (1.0 - p_comb).max(1e-12).ln()).floor();
                             bases_used += extra_misses;
-                            let mean_miss_orb = c1
-                                + if use_aug {
-                                    (p_open * (1.0 - prob2) / (1.0 - p_comb).max(1e-9)) * c2
-                                } else {
-                                    0.0
-                                };
-                            orb_spend += extra_misses * mean_miss_orb;
+                            orb_spend += extra_misses * c1;
+                            if use_aug {
+                                let p_aug_miss = p_open * (1.0 - prob2) / (1.0 - p_comb);
+                                orb_spend += binomial(&mut rng, extra_misses as usize, p_aug_miss)
+                                    as f64 * c2;
+                            }
                             let hit_via_aug_prob =
                                 if use_aug { (p_open * prob2) / p_comb } else { 0.0 };
                             orb_spend += c1 + if rng.random() < hit_via_aug_prob { c2 } else { 0.0 };

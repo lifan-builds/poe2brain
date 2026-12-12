@@ -901,22 +901,25 @@ class CraftProfitScanner:
                         stg.omens,
                         protected_mod_ids=protected_ids,
                     )
-                    p_s = max(0.05, ev_s.hit_probability) if ev_s.hit_probability > 0 else 1.0
+                    p_s = ev_s.hit_probability
+                    if p_s == 0:
+                        raise ValueError(
+                            f"Stage {idx} ({lv.name}) has 0.0% hit probability for {s_spec.label}."
+                        )
                     exec_steps.append(
                         RecipeExecutionStep(
                             step_index=idx,
                             stage_kind=stg.kind,
                             action=act_lbl,
-                            instruction=f"{stg.description} (T3+ hit={ev_s.hit_probability:.1%})",
+                            instruction=f"{stg.description} (hit={p_s:.1%})",
                             step_unit_cost_ex=round(cost, 3),
-                            step_hit_probability=round(p_s, 6),
-                            expected_stage_cost_ex=round(cost, 2),
-                            on_miss="keep_rolled_tier_or_whittle",
+                            step_hit_probability=p_s,
+                            expected_stage_cost_ex=round(cost / p_s, 2),
+                            on_miss="restart_on_fresh_base",
                         )
                     )
-                    if ev_s.matching_tiers:
-                        probe_state.mods.append(CraftingMod.from_entry(ev_s.matching_tiers[0]))
-                    compiled_stages.append({"kind": "fixed", "cost": cost})
+                    probe_state.mods.append(CraftingMod.from_entry(ev_s.matching_tiers[0]))
+                    compiled_stages.append({"kind": "slam", "cost": cost, "p": p_s})
 
             elif stg.kind == "chance_unique":
                 assert stg.lever is not None
@@ -993,7 +996,7 @@ class CraftProfitScanner:
                 s_p3.append(0.0)
                 s_p4.append(0.0)
                 s_p5.append(0.0)
-            elif ck == "fracture":
+            elif ck in ("fracture", "slam"):
                 s_kinds.append(3)
                 s_p0.append(float(cs["cost"]))
                 s_p1.append(float(cs["p"]))
@@ -1071,12 +1074,11 @@ class CraftProfitScanner:
                                 math.floor(math.log(u) / math.log(max(1e-12, 1.0 - p_comb)))
                             )
                             bases_used += extra_misses
-                            mean_miss_orb = cs["c1"] + (
-                                (p_open * (1.0 - p2) / max(1e-9, 1.0 - p_comb)) * cs["c2"]
-                                if use_aug
-                                else 0.0
-                            )
-                            orb_spend += extra_misses * mean_miss_orb
+                            orb_spend += extra_misses * cs["c1"]
+                            if use_aug:
+                                p_aug_miss = p_open * (1.0 - p2) / (1.0 - p_comb)
+                                failed_augs = rng.binomialvariate(extra_misses, p_aug_miss)
+                                orb_spend += failed_augs * cs["c2"]
                             hit_via_aug_prob = (p_open * p2) / p_comb if use_aug else 0.0
                             orb_spend += cs["c1"] + (
                                 cs["c2"] if rng.random() < hit_via_aug_prob else 0.0
@@ -1095,7 +1097,7 @@ class CraftProfitScanner:
                                     break
                     elif ck in ("fixed", "pad"):
                         orb_spend += cs["cost"]
-                    elif ck == "fracture":
+                    elif ck in ("fracture", "slam"):
                         orb_spend += cs["cost"]
                         if rng.random() >= cs["p"]:
                             restarted = True

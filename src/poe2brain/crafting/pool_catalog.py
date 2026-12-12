@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from poe2brain.cli._fast_craft import _CLASS_ALIAS_TO_EXACT_SLUG
 from poe2brain.config import get_gamedata_db_path
 from poe2brain.crafting.mechanics import (
     LEVER_ALIASES,
@@ -120,68 +121,6 @@ _LIVE_1_0_BASE_CLASSES: frozenset[str] = frozenset(
         "Crest Shield",
     }
 )
-
-_CLASS_ALIAS_TO_EXACT_SLUG: dict[str, str] = {
-    "tower shield": "Shields_str",
-    "tower shields": "Shields_str",
-    "crest shield": "Shields_str_int",
-    "crest shields": "Shields_str_int",
-    "targe": "Shields_str_dex",
-    "targes": "Shields_str_dex",
-    "round shield": "Shields_str_dex",
-    "round shields": "Shields_str_dex",
-    "buckler": "Bucklers",
-    "bucklers": "Bucklers",
-    "focus": "Foci",
-    "foci": "Foci",
-    "belt": "Belts",
-    "belts": "Belts",
-    "ring": "Rings",
-    "rings": "Rings",
-    "amulet": "Amulets",
-    "amulets": "Amulets",
-    "wand": "Wands",
-    "wands": "Wands",
-    "sceptre": "Sceptres",
-    "sceptres": "Sceptres",
-    "staff": "Staves",
-    "staves": "Staves",
-    "quarterstaff": "Quarterstaves",
-    "quarterstaves": "Quarterstaves",
-    "warstaff": "Quarterstaves",
-    "warstaves": "Quarterstaves",
-    "bow": "Bows",
-    "bows": "Bows",
-    "crossbow": "Crossbows",
-    "crossbows": "Crossbows",
-    "quiver": "Quivers",
-    "quivers": "Quivers",
-    "one hand mace": "One_Hand_Maces",
-    "one hand maces": "One_Hand_Maces",
-    "two hand mace": "Two_Hand_Maces",
-    "two hand maces": "Two_Hand_Maces",
-    "one hand sword": "One_Hand_Swords",
-    "one hand swords": "One_Hand_Swords",
-    "two hand sword": "Two_Hand_Swords",
-    "two hand swords": "Two_Hand_Swords",
-    "one hand axe": "One_Hand_Axes",
-    "one hand axes": "One_Hand_Axes",
-    "two hand axe": "Two_Hand_Axes",
-    "two hand axes": "Two_Hand_Axes",
-    "spear": "Spears",
-    "spears": "Spears",
-    "flail": "Flails",
-    "flails": "Flails",
-    "dagger": "Daggers",
-    "daggers": "Daggers",
-    "claw": "Claws",
-    "claws": "Claws",
-    "talisman": "Talismans",
-    "talismans": "Talismans",
-    "trap": "Traps",
-    "traps": "Traps",
-    "traptool": "Traps",
-}
 
 _MARTIAL_WEAPON_SLUGS: frozenset[str] = frozenset(
     {
@@ -1159,6 +1098,16 @@ class PoolCatalog:
             return list(all_mods)
         return [m for m in all_mods if m.source_pool == source_pool]
 
+    def forced_mod_entries(self, base: BaseItemEntry, lever: LeverEntry) -> list[ModEntry]:
+        """Resolve both deterministic grants and weighted currency-specific pools."""
+        if lever.forced_mods:
+            entry = self.lookup_forced_mod_entry(base, lever)
+            return [entry] if entry else []
+        return [
+            m for m in self.get_mod_tiers(base.poe2db_slug)
+            if m.currency_name == lever.name and m.weight > 0
+        ]
+
     def lookup_forced_mod_entry(self, base: BaseItemEntry, lever: LeverEntry) -> ModEntry | None:
         mod_id = lever.forced_mods.get(base.poe2db_slug) or lever.forced_mods.get(base.item_class)
         if mod_id is None:
@@ -1287,6 +1236,7 @@ class PoolCatalog:
                 for m in candidates
                 if m.source_pool == hit.source_pool
                 and m.mod_type == hit.mod_type
+                and m.affix_side == hit.affix_side
                 and m.display_tier <= hit.display_tier
                 and m.required_level <= ilvl
             ]
@@ -1360,6 +1310,10 @@ class PoolCatalog:
                 f"Target {query!r} on {base_slug!r} requires higher item level than ilvl={ilvl}"
             )
         ilvl_ok.sort(key=lambda m: m.display_tier)
+        if explicit_tier_given and max_tier is not None and ilvl_ok[0].display_tier > max_tier:
+            raise ValueError(
+                f"T{max_tier} {query!r} requires higher item level than ilvl={ilvl}"
+            )
         best_available_tier = ilvl_ok[0].display_tier
         effective_max_tier = (
             max(best_available_tier, max_tier) if max_tier is not None else ilvl_ok[-1].display_tier

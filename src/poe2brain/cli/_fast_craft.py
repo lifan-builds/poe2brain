@@ -33,6 +33,68 @@ from poe2brain.cli._fast_common import (
     _fast_patch as _fast_patch,
 )
 
+_CLASS_ALIAS_TO_EXACT_SLUG: dict[str, str] = {
+    "tower shield": "Shields_str",
+    "tower shields": "Shields_str",
+    "crest shield": "Shields_str_int",
+    "crest shields": "Shields_str_int",
+    "targe": "Shields_str_dex",
+    "targes": "Shields_str_dex",
+    "round shield": "Shields_str_dex",
+    "round shields": "Shields_str_dex",
+    "buckler": "Bucklers",
+    "bucklers": "Bucklers",
+    "focus": "Foci",
+    "foci": "Foci",
+    "belt": "Belts",
+    "belts": "Belts",
+    "ring": "Rings",
+    "rings": "Rings",
+    "amulet": "Amulets",
+    "amulets": "Amulets",
+    "wand": "Wands",
+    "wands": "Wands",
+    "sceptre": "Sceptres",
+    "sceptres": "Sceptres",
+    "staff": "Staves",
+    "staves": "Staves",
+    "quarterstaff": "Quarterstaves",
+    "quarterstaves": "Quarterstaves",
+    "warstaff": "Quarterstaves",
+    "warstaves": "Quarterstaves",
+    "bow": "Bows",
+    "bows": "Bows",
+    "crossbow": "Crossbows",
+    "crossbows": "Crossbows",
+    "quiver": "Quivers",
+    "quivers": "Quivers",
+    "one hand mace": "One_Hand_Maces",
+    "one hand maces": "One_Hand_Maces",
+    "two hand mace": "Two_Hand_Maces",
+    "two hand maces": "Two_Hand_Maces",
+    "one hand sword": "One_Hand_Swords",
+    "one hand swords": "One_Hand_Swords",
+    "two hand sword": "Two_Hand_Swords",
+    "two hand swords": "Two_Hand_Swords",
+    "one hand axe": "One_Hand_Axes",
+    "one hand axes": "One_Hand_Axes",
+    "two hand axe": "Two_Hand_Axes",
+    "two hand axes": "Two_Hand_Axes",
+    "spear": "Spears",
+    "spears": "Spears",
+    "flail": "Flails",
+    "flails": "Flails",
+    "dagger": "Daggers",
+    "daggers": "Daggers",
+    "claw": "Claws",
+    "claws": "Claws",
+    "talisman": "Talismans",
+    "talismans": "Talismans",
+    "trap": "Traps",
+    "traps": "Traps",
+    "traptool": "Traps",
+}
+
 _REMOVED_LEVER_HINT = (
     "Use active PoE2 crafting levers: Greater/Perfect Basic Orbs, "
     "Lesser/Normal/Greater Essences (Magic->Rare), Sinistral/Dextral Crystallisation + "
@@ -164,7 +226,7 @@ def _sql_resolve_base(conn: Any, base_str: str) -> dict[str, Any]:
             WHERE lower(poe2db_slug) = lower(?)
             ORDER BY is_live_poe2 DESC, drop_level DESC
             """,
-            (clean.replace(" ", "_"),),
+            (_CLASS_ALIAS_TO_EXACT_SLUG.get(clean.lower(), clean.replace(" ", "_")),),
         ).fetchall()
         if slug_rows:
             slug_rows.sort(
@@ -381,6 +443,7 @@ def _sql_resolve_target(
             for m in candidates
             if m["source_pool"] == hit["source_pool"]
             and m["mod_type"] == hit["mod_type"]
+            and m["affix_side"] == hit["affix_side"]
             and m["display_tier"] <= hit["display_tier"]
             and m["required_level"] <= ilvl
         ]
@@ -454,6 +517,10 @@ def _sql_resolve_target(
             f"Target {query!r} on {base_slug!r} requires higher item level than ilvl={ilvl}"
         )
     ilvl_ok.sort(key=lambda m: m["display_tier"])
+    if explicit_tier_given and max_tier is not None and ilvl_ok[0]["display_tier"] > max_tier:
+        raise ValueError(
+            f"T{max_tier} {query!r} requires higher item level than ilvl={ilvl}"
+        )
     best_avail = ilvl_ok[0]["display_tier"]
     eff_max_tier = (
         max(best_avail, max_tier) if max_tier is not None else ilvl_ok[-1]["display_tier"]

@@ -653,12 +653,22 @@ def _recommend_craft_next_v2(
     unmodifiable_reason: str | None = None
     if parsed_item.corrupted:
         unmodifiable_reason = "Item is Corrupted and cannot be modified further."
+    elif parsed_item.sanctified:
+        unmodifiable_reason = "Item is Sanctified and cannot be modified further."
     elif parsed_item.mirrored:
         unmodifiable_reason = "Item is Mirrored and cannot be modified further."
     else:
         unmodifiable_reason = _has_irreversible_fracture_block(
             state, [sp for sp in want_specs if not sp.is_satisfied_by(state)]
         )
+
+    # An unmodifiable item has no continuation. Price only the requested goals on a fresh base.
+    start = state
+    if unmodifiable_reason:
+        start = CraftingState(state.base, state.ilvl)
+        solver_want_specs = want_specs
+        extra_prot_mods = []
+        extra_prot_penalty = 0.0
 
     solver = HypergraphSspSolver(
         engine,
@@ -671,11 +681,11 @@ def _recommend_craft_next_v2(
         base_cost_ex=eff_base_cost,
         can_restart=True,
         use_fallback_prices=True,
-        init_state=state,
+        init_state=start,
         extra_protected_mods=extra_prot_mods,
         extra_protected_penalty_ex=extra_prot_penalty,
     )
-    defer_frac = bool(not state.has_fractured and solver._actions_rare_frac)
+    defer_frac = bool(not start.has_fractured and solver._actions_rare_frac)
     states, state_to_id, transitions, normal_id, init_id = solver.build_graph(
         include_normal_anchor=True,
         allow_fracture=not defer_frac,
@@ -697,16 +707,23 @@ def _recommend_craft_next_v2(
         opt_met = solver.evaluate_policy_exact(states, transitions, normal_id, opt_pol)
 
     restart_ev_ex = (
-        round(opt_met.restart_net_ex, 2) if math.isfinite(opt_met.restart_net_ex) else 0.0
+        round(opt_met.restart_net_ex, 2) if math.isfinite(opt_met.restart_net_ex) else None
     )
     sell_jp_ev: float | None = (
-        round(restart_ev_ex - hit_jackpots[0].resale_ex, 2) if hit_jackpots else None
+        round(restart_ev_ex - hit_jackpots[0].resale_ex, 2)
+        if hit_jackpots and restart_ev_ex is not None
+        else None
     )
 
     if unmodifiable_reason is not None:
         warnings.append(unmodifiable_reason)
-        if buy_price_ex is not None and buy_price_ex <= restart_ev_ex:
-            verdict: StopLossVerdict = "buy_finished"
+        if restart_ev_ex is None:
+            verdict: StopLossVerdict = (
+                "buy_finished" if buy_price_ex is not None else "sell_or_restart"
+            )
+            rationale = f"{unmodifiable_reason} Fresh craft EV unavailable."
+        elif buy_price_ex is not None and buy_price_ex <= restart_ev_ex:
+            verdict = "buy_finished"
             rationale = (
                 f"{unmodifiable_reason} Buying finished ({buy_price_ex:.1f} Ex) beats "
                 f"starting a fresh craft ({restart_ev_ex:.1f} Ex)."
@@ -742,7 +759,7 @@ def _recommend_craft_next_v2(
             options=[],
             recommended_option=None,
             stop_loss_verdict=verdict,
-            sell_jackpot_recommended=bool(hit_jackpots),
+            sell_jackpot_recommended=sell_jp_ev is not None,
             estimated_remaining_cost_ex=None,
             continue_ev_ex=None,
             restart_ev_ex=restart_ev_ex,
@@ -824,10 +841,12 @@ def _recommend_craft_next_v2(
         )
         if q_eval is not None and math.isfinite(q_eval[0]):
             q_total, miss_cost, _p_prog, p_jp = q_eval
-        else:
+        elif restart_ev_ex is not None:
             miss_cost = (1.0 - res.hit_probability) * restart_ev_ex
             q_total = step_cost + miss_cost
             p_jp = 0.0
+        else:
+            continue
 
         omen_str = " + ".join(o.name for o in res.omens) if res.omens else None
         action_label = f"{res.lever.name} + {omen_str}" if omen_str else res.lever.name
@@ -840,7 +859,9 @@ def _recommend_craft_next_v2(
             note_parts.append(f"collateral_risk={res.collateral_remove_probability:.1%}")
         if p_jp > 0.0:
             note_parts.append(f"jackpot_hit={p_jp:.2%}")
-        note_parts.append(f"E[total]={q_total:.2f} Ex (vs restart={restart_ev_ex:.2f} Ex)")
+        note_parts.append(f"E[total]={q_total:.2f} Ex")
+        if restart_ev_ex is not None:
+            note_parts.append(f"restart={restart_ev_ex:.2f} Ex")
 
         options.append(
             CraftNextOption(
@@ -877,18 +898,33 @@ def _recommend_craft_next_v2(
     recommended = ranked_options[0] if ranked_options else None
 
     if state.rarity == ItemRarity.NORMAL and not state.mods:
-        continue_ev_ex: float | None = round(max(0.0, restart_ev_ex - eff_base_cost), 2)
+        continue_ev_ex: float | None = (
+            round(max(0.0, restart_ev_ex - eff_base_cost), 2)
+            if restart_ev_ex is not None else None
+        )
     elif recommended is not None and recommended.expected_total_cost_ex is not None:
         continue_ev_ex = round(recommended.expected_total_cost_ex, 2)
     else:
         continue_ev_ex = None
 
     savings_vs_restart: float | None = (
-        round(restart_ev_ex - continue_ev_ex, 2) if continue_ev_ex is not None else None
+        round(restart_ev_ex - continue_ev_ex, 2)
+        if restart_ev_ex is not None and continue_ev_ex is not None else None
     )
     sell_jp_rec = False
 
-    if (
+    if restart_ev_ex is None:
+        rationale = "Fresh craft EV unavailable."
+        if buy_price_ex is not None and (continue_ev_ex is None or buy_price_ex < continue_ev_ex):
+            verdict = "buy_finished"
+            rationale += f" Buy finished at {buy_price_ex:.1f} Ex."
+        elif continue_ev_ex is not None:
+            verdict = "continue"
+            rationale += f" Continue for {continue_ev_ex:.1f} Ex."
+        else:
+            verdict = "sell_or_restart"
+            rationale += " No feasible continuation."
+    elif (
         sell_jp_ev is not None
         and hit_jackpots
         and (continue_ev_ex is None or sell_jp_ev < continue_ev_ex - 1e-6)
@@ -1106,6 +1142,8 @@ def recommend_craft_next(
     unmodifiable_reason: str | None = None
     if parsed_item.corrupted:
         unmodifiable_reason = "Item is Corrupted and cannot be modified further."
+    elif parsed_item.sanctified:
+        unmodifiable_reason = "Item is Sanctified and cannot be modified further."
     elif parsed_item.mirrored:
         unmodifiable_reason = "Item is Mirrored and cannot be modified further."
     else:

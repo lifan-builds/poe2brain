@@ -13,7 +13,12 @@ from poe2brain.crafting.hypergraph.models import (
     _HyperPoolBucket,
     _HyperTransition,
 )
-from poe2brain.crafting.mdp_solver import MdpAction, compile_solver_actions
+from poe2brain.crafting.mdp_solver import (
+    MdpAction,
+    Whittle,
+    _pooled_whittle,
+    compile_solver_actions,
+)
 from poe2brain.crafting.mechanics import (
     forced_mod_is_fractured,
     parse_currency_rule,
@@ -41,15 +46,19 @@ class _TransitionsMixin:
         boss_tag: str | None,
         floor: int,
         use_catalyst: bool,
+        fixed_fracture: bool,
     ) -> tuple[Any, ...]:
         """Pre-filter and pre-aggregate invariant pure-junk mods once per pool configuration."""
-        bkey = (no_tags, source_pool, boss_tag, floor, use_catalyst)
+        bkey = (no_tags, source_pool, boss_tag, floor, use_catalyst, fixed_fracture)
         cached = self._base_pool_cache.get(bkey)
         if cached is not None:
             return cached
 
         fixed_extra = self.fixed_extra_fams
         eff_tags = set(self.base.tags)
+        if fixed_fracture:
+            fixed_extra |= self.fractured_fams
+            eff_tags.update(self.fractured_no_tags)
         eff_tags.update(no_tags)
         eff_tags.add("default")
 
@@ -199,8 +208,18 @@ class _TransitionsMixin:
         boss_tag: str | None = None,
         floor: int = 1,
         use_catalyst: bool = False,
+        fixed_fracture: bool = False,
     ) -> _HyperPoolBucket:
-        key = (no_tags, occ_mask, jp_idx, source_pool, boss_tag, floor, use_catalyst)
+        key = (
+            no_tags,
+            occ_mask,
+            jp_idx,
+            source_pool,
+            boss_tag,
+            floor,
+            use_catalyst,
+            fixed_fracture,
+        )
         cached = self._pool_cache.get(key)
         if cached is not None:
             return cached
@@ -219,7 +238,9 @@ class _TransitionsMixin:
             base_elig_p,
             base_elig_s,
             spec_prepared,
-        ) = self._get_base_pool_table(no_tags, source_pool, boss_tag, floor, use_catalyst)
+        ) = self._get_base_pool_table(
+            no_tags, source_pool, boss_tag, floor, use_catalyst, fixed_fracture
+        )
 
         blocked_mask = occ_mask | ((1 << (self.k + jp_idx)) if jp_idx >= 0 else 0)
         if blocked_mask:
@@ -249,6 +270,7 @@ class _TransitionsMixin:
 
         hit_w = [0] * self.k
         blk_w = [0] * self.k
+        blk_lvls: list[list[tuple[int, int]]] = [[] for _ in range(self.k)]
         jp_w = [0] * self.n_jackpots
         w_p = base_wp
         w_s = base_ws
@@ -285,6 +307,7 @@ class _TransitionsMixin:
             blk_ti = open_fam_to_idx.get(mod.family_id)
             if blk_ti is not None:
                 blk_w[blk_ti] += w
+                blk_lvls[blk_ti].append((mod.required_level, w))
                 continue
 
             if jp_j >= 0 and jp_j != jp_idx:
@@ -332,6 +355,7 @@ class _TransitionsMixin:
             w_s=w_s,
             hit_w=tuple(hit_w),
             blk_w=tuple(blk_w),
+            blk_lvls=tuple(tuple(row) for row in blk_lvls),
             jackpot_w=tuple(jp_w),
             junk_p=junk_p,
             junk_s=junk_s,
@@ -354,7 +378,7 @@ class _TransitionsMixin:
         jp_idx: int,
         has_frac: bool,
         locked_mask: int,
-        can_w: bool,
+        can_w: Whittle,
         *,
         next_rarity_int: int,
         side_con: AffixSide | None,
@@ -362,7 +386,7 @@ class _TransitionsMixin:
         use_catalyst: bool = False,
         junk_subtract_p: float = 0.0,
         junk_subtract_s: float = 0.0,
-    ) -> list[tuple[int, int, int, int, int, int, bool, int, bool, float]]:
+    ) -> list[tuple[int, int, int, int, int, int, bool, int, Whittle, float]]:
         """Desecration-independent single-draw outcome distribution.
 
         Returns tuples `(next_rarity_int, nhit, nblk, np, ns, njp, has_frac, nlock, ncw, prob)`
@@ -406,6 +430,7 @@ class _TransitionsMixin:
             source_pool="normal",
             floor=floor,
             use_catalyst=use_catalyst,
+            fixed_fracture=has_frac and not locked_mask,
         )
         eff_jp = max(0.0, bucket.junk_p - junk_subtract_p) if open_p else 0.0
         eff_js = max(0.0, bucket.junk_s - junk_subtract_s) if open_s else 0.0
@@ -418,7 +443,7 @@ class _TransitionsMixin:
             return []
 
         inv_w = 1.0 / w_tot
-        dist: dict[tuple[int, int, int, int, int, int, bool, int, bool], float] = {}
+        dist: dict[tuple[int, int, int, int, int, int, bool, int, Whittle], float] = {}
 
         active_mask = self._active_target_mask(hit_mask)
         min_hit_lvl = self._min_hit_req_lvl(hit_mask, locked_mask)
@@ -718,8 +743,8 @@ class _TransitionsMixin:
             return [(nxt, 1.0)], 0.0, float(is_hit)
 
         hit_p, hit_s, blk_p, blk_s = self._mask_side_counts(hit_mask, blocked_mask)
-        frac_junk_p = self.fixed_frac_junk_p
-        frac_junk_s = self.fixed_frac_junk_s
+        frac_junk_p = self.fixed_frac_junk_p if has_frac and not locked_mask else 0
+        frac_junk_s = self.fixed_frac_junk_s if has_frac and not locked_mask else 0
         if has_frac and locked_mask == 0 and frac_junk_p + frac_junk_s == 0:
             if p_cnt - hit_p > 0:
                 frac_junk_p = 1
@@ -762,105 +787,19 @@ class _TransitionsMixin:
         junk_p = max(0, p_cnt - hit_p - blk_p - frac_junk_p - imp_p - jp_on_p)
         junk_s = max(0, s_cnt - hit_s - blk_s - frac_junk_s - imp_s - jp_on_s)
 
-        # Omen of Whittling targets the lowest-required-level unfractured modifier
-        if has_whittling and can_w:
-            cand_p = len(blks_p) + junk_p
-            cand_s = len(blks_s) + junk_s
-            tot_w = cand_p + cand_s
-            if tot_w > 0:
-                out_w: dict[HyperState, float] = {}
-                inv = 1.0 / tot_w
-                for bi in blks_p:
-                    nhit_w, nblk_w, nlock_w, _ = self._canonicalize_masks(
-                        hit_mask, blocked_mask & ~(1 << bi), locked_mask
-                    )
-                    ncw = self._canonicalize_whittle(
-                        rarity_int, nhit_w, nblk_w, p_cnt - 1, s_cnt, has_frac, nlock_w, False
-                    )
-                    st2 = (
-                        rarity_int,
-                        nhit_w,
-                        nblk_w,
-                        p_cnt - 1,
-                        s_cnt,
-                        desec,
-                        jp_idx,
-                        has_frac,
-                        nlock_w,
-                        ncw,
-                    )
-                    out_w[st2] = out_w.get(st2, 0.0) + inv
-                for bi in blks_s:
-                    nhit_w, nblk_w, nlock_w, _ = self._canonicalize_masks(
-                        hit_mask, blocked_mask & ~(1 << bi), locked_mask
-                    )
-                    ncw = self._canonicalize_whittle(
-                        rarity_int, nhit_w, nblk_w, p_cnt, s_cnt - 1, has_frac, nlock_w, False
-                    )
-                    st2 = (
-                        rarity_int,
-                        nhit_w,
-                        nblk_w,
-                        p_cnt,
-                        s_cnt - 1,
-                        desec,
-                        jp_idx,
-                        has_frac,
-                        nlock_w,
-                        ncw,
-                    )
-                    out_w[st2] = out_w.get(st2, 0.0) + inv
-                if junk_p > 0:
-                    nd = 0 if (desec == 1 and junk_p == 1) else desec
-                    ncw = self._canonicalize_whittle(
-                        rarity_int,
-                        hit_mask,
-                        blocked_mask,
-                        p_cnt - 1,
-                        s_cnt,
-                        has_frac,
-                        locked_mask,
-                        False,
-                    )
-                    st2 = (
-                        rarity_int,
-                        hit_mask,
-                        blocked_mask,
-                        p_cnt - 1,
-                        s_cnt,
-                        nd,
-                        jp_idx,
-                        has_frac,
-                        locked_mask,
-                        ncw,
-                    )
-                    out_w[st2] = out_w.get(st2, 0.0) + junk_p * inv
-                if junk_s > 0:
-                    nd = 0 if (desec == 2 and junk_s == 1) else desec
-                    ncw = self._canonicalize_whittle(
-                        rarity_int,
-                        hit_mask,
-                        blocked_mask,
-                        p_cnt,
-                        s_cnt - 1,
-                        has_frac,
-                        locked_mask,
-                        False,
-                    )
-                    st2 = (
-                        rarity_int,
-                        hit_mask,
-                        blocked_mask,
-                        p_cnt,
-                        s_cnt - 1,
-                        nd,
-                        jp_idx,
-                        has_frac,
-                        locked_mask,
-                        ncw,
-                    )
-                    out_w[st2] = out_w.get(st2, 0.0) + junk_s * inv
-                return list(out_w.items()), 0.0, 0.0
+        if has_whittling and can_w is not True:
+            ties = can_w or ()
+            level = ties[0][0] if ties else self._min_hit_req_lvl(hit_mask, locked_mask)
+            unfrac_hits_p = tuple(i for i in unfrac_hits_p if self.spec_hit_req_lvls[i] == level)
+            unfrac_hits_s = tuple(i for i in unfrac_hits_s if self.spec_hit_req_lvls[i] == level)
+            blks_p = tuple(i for i in blks_p if (level, "block", i) in ties)
+            blks_s = tuple(i for i in blks_s if (level, "block", i) in ties)
+            imp_p = min(imp_p, ties.count((level, "protected", 1)))
+            imp_s = min(imp_s, ties.count((level, "protected", 2)))
+            jp_on_p &= int((level, "jackpot", 1) in ties)
+            jp_on_s &= int((level, "jackpot", 2) in ties)
+            junk_p = min(junk_p, sum(k in ("junk", "desecrated") and j == 1 for _, k, j in ties))
+            junk_s = min(junk_s, sum(k in ("junk", "desecrated") and j == 2 for _, k, j in ties))
 
         # Side filtering (Sinistral -> PREFIX only, Dextral -> SUFFIX only)
         if side_con == AffixSide.PREFIX:
@@ -882,7 +821,20 @@ class _TransitionsMixin:
             rem_imp = imp_p + imp_s
             rem_junk_p, rem_junk_s = junk_p, junk_s
 
-        total_rem = len(rem_hits) + len(rem_blks) + len(rem_jp) + rem_imp + rem_junk_p + rem_junk_s
+        block_weights = dict.fromkeys((i for i, _ in rem_blks), 1.0)
+        if has_whittling and can_w is True:
+            rem_hits = rem_jp = []
+            rem_imp = 0
+            bucket = self._get_pool_bucket(
+                self._no_tags_for_hit_mask(hit_mask), hit_mask, jp_idx,
+                fixed_fracture=has_frac and not locked_mask,
+            )
+            block_weights, rem_junk_p, rem_junk_s = _pooled_whittle(
+                bucket, [i for i, _ in rem_blks], rem_junk_p, rem_junk_s,
+                self._min_hit_req_lvl(hit_mask, locked_mask),
+            )
+        total_rem = (len(rem_hits) + sum(block_weights.values()) + len(rem_jp)
+                     + rem_imp + rem_junk_p + rem_junk_s)
         if total_rem <= 0:
             return [], 0.0, 0.0
 
@@ -904,7 +856,8 @@ class _TransitionsMixin:
             st2 = (rarity_int, nhit, nblk, np, ns, nd, jp_idx, has_frac, nlock, ncw)
             out[st2] = out.get(st2, 0.0) + inv
 
-        for bi, is_p in rem_blks:
+        for bi, weight in block_weights.items():
+            is_p = self.spec_is_prefix[bi]
             nhit, nblk, nlock, _ = self._canonicalize_masks(
                 hit_mask, blocked_mask & ~(1 << bi), locked_mask
             )
@@ -912,7 +865,7 @@ class _TransitionsMixin:
             ns = s_cnt - (0 if is_p else 1)
             ncw = self._canonicalize_whittle(rarity_int, nhit, nblk, np, ns, has_frac, nlock, False)
             st2 = (rarity_int, nhit, nblk, np, ns, desec, jp_idx, has_frac, nlock, ncw)
-            out[st2] = out.get(st2, 0.0) + inv
+            out[st2] = out.get(st2, 0.0) + weight * inv
 
         for _j, is_p in rem_jp:
             np = p_cnt - (1 if is_p else 0)
@@ -985,43 +938,31 @@ class _TransitionsMixin:
                 )
                 out[st2] = out.get(st2, 0.0) + imp_s * inv
 
-        if rem_junk_p > 0:
-            nd = 0 if (desec == 1 and rem_junk_p == 1) else desec
-            ncw = self._canonicalize_whittle(
-                rarity_int, hit_mask, blocked_mask, p_cnt - 1, s_cnt, has_frac, locked_mask, False
-            )
-            st2 = (
-                rarity_int,
-                hit_mask,
-                blocked_mask,
-                p_cnt - 1,
-                s_cnt,
-                nd,
-                jp_idx,
-                has_frac,
-                locked_mask,
-                ncw,
-            )
-            out[st2] = out.get(st2, 0.0) + rem_junk_p * inv
-
-        if rem_junk_s > 0:
-            nd = 0 if (desec == 2 and rem_junk_s == 1) else desec
-            ncw = self._canonicalize_whittle(
-                rarity_int, hit_mask, blocked_mask, p_cnt, s_cnt - 1, has_frac, locked_mask, False
-            )
-            st2 = (
-                rarity_int,
-                hit_mask,
-                blocked_mask,
-                p_cnt,
-                s_cnt - 1,
-                nd,
-                jp_idx,
-                has_frac,
-                locked_mask,
-                ncw,
-            )
-            out[st2] = out.get(st2, 0.0) + rem_junk_s * inv
+        for side, weight in ((1, rem_junk_p), (2, rem_junk_s)):
+            if not weight:
+                continue
+            np, ns = p_cnt - (side == 1), s_cnt - (side == 2)
+            clear = 0.0
+            if desec == side:
+                if has_whittling and can_w is not True:
+                    clear = float((level, "desecrated", side) in ties)
+                else:
+                    clear = weight / (junk_p if side == 1 else junk_s)
+            for nd, mass in ((0, clear), (desec, weight - clear)):
+                if mass:
+                    st2 = (
+                        rarity_int,
+                        hit_mask,
+                        blocked_mask,
+                        np,
+                        ns,
+                        nd,
+                        jp_idx,
+                        has_frac,
+                        locked_mask,
+                        False,
+                    )
+                    out[st2] = out.get(st2, 0.0) + mass * inv
 
         return list(out.items()), extra_pen, collat_prob
 
@@ -1036,8 +977,19 @@ class _TransitionsMixin:
         boss_tag: str | None,
         floor: int,
         has_echoes: bool,
+        fixed_fracture: bool = False,
     ) -> tuple[float, list[tuple[int, float]], list[tuple[int, float]], float, float]:
-        key = (no_tags, occ_mask, jp_idx, open_p, open_s, boss_tag, floor, has_echoes)
+        key = (
+            no_tags,
+            occ_mask,
+            jp_idx,
+            open_p,
+            open_s,
+            boss_tag,
+            floor,
+            has_echoes,
+            fixed_fracture,
+        )
         cached = self._unveil_cache.get(key)
         if cached is not None:
             return cached
@@ -1049,6 +1001,7 @@ class _TransitionsMixin:
             source_pool="desecrated" if boss_tag is not None else "desecrated_combined",
             boss_tag=boss_tag,
             floor=floor,
+            fixed_fracture=fixed_fracture,
         )
         elig: list[tuple[ModEntry, int]] = []
         if open_p:
@@ -1098,13 +1051,14 @@ class _TransitionsMixin:
             ]
             all_jp_ids = {mid for j in active_jps for mid in self.jackpot_ids[j]}
             if all_jp_ids:
-                p_jp_raw = exact_three_choice_unveil_prob(elig, all_jp_ids)
-                p_jp_any = min(p_rem, (1.0 - (1.0 - p_jp_raw) ** 2) if has_echoes else p_jp_raw)
-                per_jp: list[tuple[int, float]] = []
-                for j in active_jps:
-                    pj = exact_three_choice_unveil_prob(elig, set(self.jackpot_ids[j]))
-                    if pj > 0.0:
-                        per_jp.append((j, pj))
+                def jackpot_only(ids: set[str]) -> float:
+                    union = exact_three_choice_unveil_prob(elig, all_t_ids | ids)
+                    if has_echoes:
+                        union = 1.0 - (1.0 - union) ** 2
+                    return max(0.0, union - p_any)
+
+                p_jp_any = jackpot_only(all_jp_ids)
+                per_jp = [(j, jackpot_only(set(self.jackpot_ids[j]))) for j in active_jps]
                 sum_jp = sum(p for _, p in per_jp)
                 if sum_jp > 0.0 and p_jp_any > 0.0:
                     jp_probs = [(j, p_jp_any * (pj / sum_jp)) for j, pj in per_jp]
@@ -1385,6 +1339,7 @@ class _TransitionsMixin:
                 boss_tag=act.boss_con,
                 floor=act.floor,
                 has_echoes=act.has_echoes,
+                fixed_fracture=has_frac and not locked_mask,
             )
             out_d: dict[HyperState, float] = {}
             active_mask = self._active_target_mask(hit_mask)

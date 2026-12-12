@@ -606,8 +606,8 @@ def test_r4_hypergraph_and_fast_clipboard_exact_r3_numerical_parity() -> None:
         assert conj.profiles["optimal_ev"].expected_clicks == 351.54
         assert conj.profiles["safe_steady"].expected_cost_ex == 411.72
         assert conj.profiles["safe_steady"].expected_clicks == 275.64
-        assert conj.profiles["low_click"].expected_cost_ex == 1273.25
-        assert conj.profiles["low_click"].expected_clicks == 74.22
+        assert conj.profiles["low_click"].expected_cost_ex == 1235.37
+        assert conj.profiles["low_click"].expected_clicks == 78.41
 
         flex = plan_craft_v2(
             eng,
@@ -621,11 +621,11 @@ def test_r4_hypergraph_and_fast_clipboard_exact_r3_numerical_parity() -> None:
             use_fallback_prices=True,
         )
         opt = flex.profiles["optimal_ev"]
-        assert opt.expected_cost_ex == 378.38
-        assert opt.gross_expected_cost_ex == 1654.64
-        assert opt.expected_jackpot_credit_ex == 1276.26
-        assert opt.expected_clicks == 1405.76
-        assert (opt.p50_ex, opt.p80_ex, opt.p95_ex) == (244.67, 726.68, 1406.74)
+        assert opt.expected_cost_ex == 378.42
+        assert opt.gross_expected_cost_ex == 1654.61
+        assert opt.expected_jackpot_credit_ex == 1276.19
+        assert opt.expected_clicks == 1405.73
+        assert (opt.p50_ex, opt.p80_ex, opt.p95_ex) == (244.68, 726.75, 1406.85)
         assert flex.profiles["low_click"].expected_cost_ex == 1104.53
         assert flex.profiles["low_click"].expected_clicks == 70.86
 
@@ -642,7 +642,20 @@ def test_r4_hypergraph_and_fast_clipboard_exact_r3_numerical_parity() -> None:
             offline_prices=True,
         )
         assert nxt.stop_loss_verdict == "continue"
-        assert nxt.continue_ev_ex == 352.78
-        assert nxt.restart_ev_ex == 378.38
+        assert nxt.continue_ev_ex == 352.83
+        assert nxt.restart_ev_ex == 378.42
         assert nxt.recommended_option is not None
         assert nxt.recommended_option.action_label == "Preserved Collarbone"
+
+
+def test_sql_targes_alias_and_unavailable_explicit_tier(capsys: pytest.CaptureFixture[str]) -> None:
+    rc, out, _ = _run_fast(["craft", "mods", "--base", "Targes", "--json"], capsys)
+    assert rc == 0
+    assert json.loads(out)["base_type"] == "Golden Targe"
+    rc, out, _ = _run_fast(
+        ["craft", "odds", "--base", "Gold Ring", "--target", "T1 Fire Resistance",
+         "--ilvl", "70", "--lever", "Exalted Orb", "--offline-prices", "--json"],
+        capsys,
+    )
+    assert rc != 0
+    assert "higher item level" in json.loads(out)["error"]

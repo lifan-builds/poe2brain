@@ -581,3 +581,102 @@ def test_cli_plan_v2_and_next_v2_strict_offline_isolation(
         "poe2_craft_sweetspot",
         "poe2_craft_omens",
     ]
+
+
+_AMANAMU_PREFIX = "AbyssModRingAmuletAmanamuPrefixRemnantEffect"
+
+
+def _ring_solvers(engine, targets, mods, *, fractured=(), jackpots=()):
+    from poe2brain.crafting.mdp_solver import CraftingMdpSolver
+
+    ring = engine.resolve_base("Gold Ring")
+    by_id = {m.mod_id: m for m in engine.get_mod_tiers("Rings")}
+    state = CraftingState(
+        ring, 82, ItemRarity.RARE,
+        [CraftingMod.from_entry(by_id[mid], fractured=mid in fractured) for mid in mods],
+    )
+    specs = [engine.resolve_target("Rings", target, 82) for target in targets]
+    args = dict(price_book=PriceBook.build(), base_cost_ex=1, can_restart=True,
+                use_fallback_prices=True, init_state=state)
+    mdp = CraftingMdpSolver(engine, ring, 82, specs, **args)
+    hyper = HypergraphSspSolver(engine, ring, 82, want_specs=specs, flex_raw_groups=(),
+                                jackpots=jackpots, **args)
+    return state, mdp, hyper
+
+
+def test_mdp_fracture_excludes_desecrated_target_from_threshold_and_draw(engine):
+    state, solver, _ = _ring_solvers(
+        engine, ["FireResist8", _AMANAMU_PREFIX],
+        [_AMANAMU_PREFIX, "FireResist8", "IncreasedLife1", "ColdResist1", "IncreasedMana1"],
+    )
+    fracture = solver._actions_rare_frac[0]
+    outcomes, _ = solver._expand_action(solver.abstract_state(state), fracture)
+    assert {s[7]: p for s, p in outcomes} == {0: 0.75, 1: 0.25}
+    state.mods.pop()
+    assert solver._expand_action(solver.abstract_state(state), fracture) is None
+
+
+def test_breach_first_hit_is_forced_and_locked(engine):
+    state, solver, _ = _ring_solvers(engine, ["EssenceBreach"], ["IncreasedLife1"])
+    action = next(a for a in solver._actions_rare_perf if not a.omens)
+    outcomes, _ = solver._expand_action(solver.abstract_state(state), action)
+    assert [(s[6], s[7], p) for s, p in outcomes] == [(True, 1, 1.0)]
+    plan = plan_craft_v2(engine, base="Gold Ring", want_mods=["EssenceBreach"], base_cost_ex=10)
+    assert plan.expected_cost_exalted == pytest.approx(75.17, abs=0.01)
+
+
+def test_bones_are_enumerated_after_fracture(engine):
+    _, _, solver = _ring_solvers(
+        engine, ["FireResist8", _AMANAMU_PREFIX], ["FireResist8"], fractured=["FireResist8"]
+    )
+    _, _, transitions, _, init = solver.build_graph()
+    bones = {a.action_idx for a in solver._actions_rare_bone}
+    assert any(t.action_idx in bones and dict(t.outcomes).get(0, 0) > 0 for t in transitions[init])
+
+
+@pytest.mark.parametrize("echoes", [False, True])
+def test_jackpot_is_disjoint_from_prioritized_unveil(engine, echoes):
+    from poe2brain.crafting.hypergraph import JackpotSpec
+
+    jp = engine.resolve_target("Rings", "AbyssModRingAmanamuSuffixLifeLeechAmount", 82)
+    _, _, solver = _ring_solvers(engine, [_AMANAMU_PREFIX], [], jackpots=[JackpotSpec(jp, 50)])
+    hit, _, jackpots, mp, ms = solver._desecrate_unveil_probs(
+        (), 0, -1, open_p=True, open_s=True, boss_tag="amanamu", floor=1, has_echoes=echoes
+    )
+    draws = 2 if echoes else 1
+    assert hit == pytest.approx(1 - (5 / 8) ** draws)
+    # Three choices from eight equal-weight families, six of which miss both.
+    assert dict(jackpots)[0] == pytest.approx((5 / 8) ** draws - (20 / 56) ** draws)
+    assert hit + dict(jackpots)[0] + mp + ms == pytest.approx(1)
+
+
+@pytest.mark.parametrize(
+    ("desec", "ordinary", "side"),
+    [(_AMANAMU_PREFIX, "IncreasedLife1", "prefix"),
+     ("AbyssModRingAmanamuSuffixLifeLeechAmount", "ColdResist1", "suffix")],
+)
+def test_annul_splits_ordinary_and_desecrated_junk(engine, desec, ordinary, side):
+    state, _, solver = _ring_solvers(engine, ["FireResist8"], [ordinary, desec])
+    action = next(a for a in solver._actions_rare_annul if a.side_con and a.side_con.value == side)
+    outcomes, _, _ = solver._expand_action(solver.abstract_state(state), action)
+    assert {bool(s[5]): p for s, p in outcomes} == {False: 0.5, True: 0.5}
+
+
+@pytest.mark.parametrize(
+    ("mods", "expected"),
+    [
+        (["IncreasedLife1", "ColdResist4"], {(0, 2, 0): 1}),
+        (["IncreasedLife1", "ColdResist1"], {(0, 2, 0): 0.5, (1, 1, 0): 0.5}),
+        (["IncreasedLife8", "ColdResist1"], {(1, 1, 0): 1}),
+        (["IncreasedLife1", "ColdResist4", "IncreasedMana1"],
+         {(1, 2, 0): 0.5, (1, 2, 2): 0.5}),
+    ],
+)
+def test_whittling_removes_only_minimum_level_ties(engine, mods, expected):
+    state, mdp, hyper = _ring_solvers(engine, ["FireResist8", "IncreasedMana12"],
+                                      ["FireResist8", *mods])
+    v1, _ = mdp._remove_one_dist(mdp.abstract_state(state), side_con=None, whittling=True)
+    v2, _, _ = hyper._removal_dist(hyper.abstract_state(state), side_con=None,
+                                   has_whittling=True, has_light=False)
+    for outcomes in (v1, v2):
+        assert {(s[3], s[4], s[2]): p for s, p in outcomes} == expected

@@ -804,3 +804,68 @@ def test_pool_engine_catalog_delegation_and_cache_aliasing() -> None:
         forced = eng._lookup_forced_mod_entry(base, lv)
         assert forced is not None
         assert forced.is_alloy is True
+
+
+def test_abyss_mark_requires_explicit_target(engine: ModPoolEngine) -> None:
+    ring = engine.resolve_base("Gold Ring")
+    mod = engine.get_mod_tiers("Rings", "normal")[0]
+    state = CraftingState(ring, 82, ItemRarity.RARE, [CraftingMod.from_entry(mod)])
+    miss = engine.evaluate_action(state, {"FireResist8"}, "Essence of the Abyss")
+    assert miss.hit_probability == miss.target_weight == 0
+    assert not miss.matching_tiers
+    hit = engine.evaluate_action(state, {"MarkOfTheAbyssalLord"}, "Essence of the Abyss")
+    assert hit.hit_probability == 1
+
+
+@pytest.mark.parametrize("side", ["Sinistral", "Dextral"])
+def test_annulment_omens_do_not_bias_exalt(engine: ModPoolEngine, side: str) -> None:
+    import random
+
+    state = CraftingState(engine.resolve_base("Gold Ring"), 82, ItemRarity.RARE)
+    ids = {"FireResist8"}
+    omens = [f"Omen of {side} Annulment"]
+    plain = engine.evaluate_action(state, ids, "Exalted Orb")
+    actual = engine.evaluate_action(state, ids, "Exalted Orb", omens)
+    assert actual.hit_probability == plain.hit_probability > 0
+    for seed in range(5):
+        assert engine.sample_transition(state, "Exalted Orb", omens, ids, random.Random(seed)) == (
+            engine.sample_transition(state, "Exalted Orb", [], ids, random.Random(seed))
+        )
+
+
+@pytest.mark.parametrize(
+    ("base", "name"),
+    [("Ruby", "Potent Liquid Contempt"), ("Time-Lost Ruby", "Ancient Potent Liquid Contempt")],
+)
+def test_weighted_fractured_liquid_outcomes(engine: ModPoolEngine, base: str, name: str) -> None:
+    import random
+
+    jewel = engine.resolve_base(base)
+    normal = engine.get_mod_tiers(jewel.poe2db_slug, "normal")
+    state = CraftingState(jewel, 82, ItemRarity.RARE, [CraftingMod.from_entry(normal[0])])
+    ids = {"CraftedJewelAdditionalPrefixAllowed", "CraftedJewelAdditionalSuffixAllowed"}
+    for mid in ids:
+        target = engine.resolve_target(jewel.poe2db_slug, mid, 82)
+        assert target.matching_mod_ids == {mid}
+        result = engine.evaluate_action(state, set(target.matching_mod_ids), name)
+        assert (result.target_weight, result.eligible_pool_weight) == (1000, 2000)
+        assert result.hit_probability == 0.5
+        assert [m.mod_id for m in result.matching_tiers] == [mid]
+    samples = [engine.sample_transition(state, name, [], ids, random.Random(i)) for i in range(20)]
+    assert {s.mods[0].mod_id for s in samples} == ids
+    assert all(s.mods[0].fractured for s in samples)
+    # Two locked prefixes leave only the suffix grant available after removing a suffix.
+    state.mods = [CraftingMod.from_entry(m, fractured=True) for m in normal[:2]]
+    suffix = next(m for m in normal if m.affix_side == AffixSide.SUFFIX)
+    state.mods.append(CraftingMod.from_entry(suffix))
+    result = engine.evaluate_action(state, {"CraftedJewelAdditionalPrefixAllowed"}, name)
+    assert result.hit_probability == 1
+    assert result.eligible_pool_weight == 1000
+    assert engine.sample_transition(state, name, [], ids, random.Random(1)).mods[-1].fractured
+
+
+def test_explicit_tier_above_item_level_is_unavailable(engine: ModPoolEngine) -> None:
+    for target in ("T1 Fire Resistance", {"query": "Fire Resistance", "tier": 1}):
+        with pytest.raises(ValueError, match="higher item level"):
+            engine.resolve_target("Rings", target, 70)
+    assert engine.resolve_target("Rings", "Fire Resistance", 70).max_display_tier == 3

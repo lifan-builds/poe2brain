@@ -2,6 +2,7 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -158,6 +159,10 @@ class OperatorSpec:
     @property
     def compatible_omens(self) -> tuple[str, ...]:
         return tuple(r.lever_id for r in self.omen_rules)
+
+    def omen_flags(self, omens: Sequence[LeverEntry]) -> OmenFlags:
+        ids = {om.lever_id for om in omens}
+        return OmenFlags.from_rules(r for r in self.omen_rules if r.lever_id in ids)
 
     @property
     def wipes_mods(self) -> bool:
@@ -522,6 +527,25 @@ class ActionTransitionKernel:
             return False
         return True
 
+    def _forced_pools_after_removal(
+        self, state: CraftingState, lever: LeverEntry, side: AffixSide | None
+    ) -> dict[int, list[tuple[ModEntry, int]]]:
+        entries = self._catalog.forced_mod_entries(state.base, lever)
+        pools = {}
+        for idx in self._engine._removable_indices(state, side_constraint=side):
+            sub = state.clone()
+            sub.mods.pop(idx)
+            pools[idx] = [
+                (mod, 1 if lever.forced_mods else mod.weight)
+                for mod in entries
+                if self.can_apply_forced_mod(sub, mod, ItemRarity.RARE)
+                and (lever.forced_mods or (
+                    mod.required_level <= sub.ilvl
+                    and self._engine._is_tag_eligible(mod, sub.effective_tags())
+                ))
+            ]
+        return pools
+
     @staticmethod
     def bone_needs_overwrite(state: CraftingState, side_con: AffixSide | None) -> bool:
         """Single source of truth for full-item / full-side Desecration overwrite checks."""
@@ -678,7 +702,7 @@ class ActionTransitionKernel:
                 lever, omen_entries, 0.0, 0.0, 0, 0, (), "Unsupported action state"
             )
 
-        flags = OmenFlags.from_levers(omen_entries)
+        flags = spec.omen_flags(omen_entries)
 
         if state.rarity not in spec.allowed_rarities:
             return PoolEvalResult(
@@ -933,47 +957,46 @@ class ActionTransitionKernel:
             )
 
         if spec.kind == OperatorKind.PERFECT_ESSENCE_OR_ALLOY:
-            forced = self._catalog.lookup_forced_mod_entry(state.base, lever)
-            if forced is None:
-                return PoolEvalResult(
-                    lever, omen_entries, 0.0, 0.0, 0, 0, (), "Not applicable to base"
-                )
-            rem = self._engine._removable_indices(state, side_constraint=flags.side_con)
-            if not rem:
+            pools = self._forced_pools_after_removal(state, lever, flags.side_con)
+            if not pools:
                 return PoolEvalResult(lever, omen_entries, 0.0, 0.0, 0, 0, (), "No removable mods")
+            if not any(pools.values()):
+                return PoolEvalResult(
+                    lever, omen_entries, 0.0, 0.0, 0, 0, (), "No eligible forced modifier"
+                )
 
-            valid_hits = 0
-            collat = 0
-            is_target_forced = (
-                forced.mod_id in target_mod_ids or forced.mod_id == MARK_OF_ABYSS_MOD_ID
-            )
-            for idx in rem:
+            # Removal is uniform. Normalize each conditional draw before combining branches.
+            totals = {i: sum(w for _, w in pool) for i, pool in pools.items()}
+            scale = math.lcm(*(w for w in totals.values() if w))
+            collat = hits = 0
+            matching = {}
+            for idx, pool in pools.items():
                 if state.mods[idx].mod_id in protected:
                     collat += 1
                     continue
-                sub = state.clone()
-                sub.mods.pop(idx)
-                if not self.can_apply_forced_mod(sub, forced, ItemRarity.RARE):
-                    continue
-                if is_target_forced:
-                    valid_hits += 1
-
-            p_hit = valid_hits / len(rem)
+                for mod, weight in pool:
+                    if mod.mod_id in target_mod_ids:
+                        hits += weight * (scale // totals[idx])
+                        matching[mod.mod_id] = mod
+            total = scale * len(pools)
+            if not lever.forced_mods and hits % len(pools) == 0:
+                hits //= len(pools)
+                total = scale
             side_label = flags.side_con.value if flags.side_con else "any"
-            note = f"Removes 1 ({side_label}) + forces {forced.stat_text}"
-            if forced_mod_is_fractured(spec.rule, forced.stat_text):
-                note = (
-                    f"{note} (granted modifier is Fractured in PoE2 1.0.0; "
-                    f"{OFFICIAL_1_0_PATCH_NOTES_URL})"
-                )
+            grants = {m.mod_id: m for pool in pools.values() for m, _ in pool}
+            note = f"Removes 1 ({side_label}) + forces " + " or ".join(
+                m.stat_text for m in grants.values()
+            )
+            if all(forced_mod_is_fractured(spec.rule, m.stat_text) for m in grants.values()):
+                note += f" (Fractured in PoE2 1.0.0; {OFFICIAL_1_0_PATCH_NOTES_URL})"
             return PoolEvalResult(
                 lever=lever,
                 omens=omen_entries,
-                hit_probability=p_hit if is_target_forced else 0.0,
-                collateral_remove_probability=collat / len(rem),
-                eligible_pool_weight=len(rem),
-                target_weight=valid_hits,
-                matching_tiers=(forced,) if valid_hits > 0 else (),
+                hit_probability=hits / total,
+                collateral_remove_probability=collat / len(pools),
+                eligible_pool_weight=total,
+                target_weight=hits,
+                matching_tiers=tuple(matching.values()),
                 notes=note,
             )
 
@@ -1142,7 +1165,7 @@ class ActionTransitionKernel:
         if spec is None or nxt.rarity not in spec.allowed_rarities:
             return nxt
 
-        flags = OmenFlags.from_levers(omen_entries)
+        flags = spec.omen_flags(omen_entries)
         floor = spec.min_mod_level
 
         if spec.kind == OperatorKind.TRANSMUTE:
@@ -1246,22 +1269,14 @@ class ActionTransitionKernel:
             return nxt
 
         if spec.kind == OperatorKind.PERFECT_ESSENCE_OR_ALLOY:
-            forced = self._catalog.lookup_forced_mod_entry(nxt.base, lever)
-            rem = self._engine._removable_indices(nxt, side_constraint=flags.side_con)
-            if forced is None or not rem:
+            pools = self._forced_pools_after_removal(nxt, lever, flags.side_con)
+            if not any(pools.values()):
                 return nxt
-            # Verify at least one removable mod allows forced mod to fit (matches evaluate_action)
-            can_any = False
-            for idx in rem:
-                probe = nxt.clone()
-                probe.mods.pop(idx)
-                if self.can_apply_forced_mod(probe, forced, ItemRarity.RARE):
-                    can_any = True
-                    break
-            if not can_any:
-                return nxt
-            nxt.mods.pop(rng.choice(rem))
-            if self.can_apply_forced_mod(nxt, forced, ItemRarity.RARE):
+            idx = rng.choice(list(pools))
+            nxt.mods.pop(idx)
+            pool = pools[idx]
+            forced = pool[0][0] if len(pool) == 1 else _weighted_pick(pool, rng)
+            if forced is not None:
                 nxt.mods.append(
                     CraftingMod.from_entry(
                         forced,
@@ -1440,10 +1455,11 @@ class ActionTransitionKernel:
         if state.rarity not in rule.from_rarities:
             return False
         if rule.guaranteed:
-            forced = self._catalog.lookup_forced_mod_entry(state.base, sp.lever)
-            if forced is None or forced.mod_id == MARK_OF_ABYSS_MOD_ID:
-                return False
-            if target_ids is not None and forced.mod_id not in target_ids:
+            if not any(
+                m.mod_id != MARK_OF_ABYSS_MOD_ID
+                and (target_ids is None or m.mod_id in target_ids)
+                for m in self._catalog.forced_mod_entries(state.base, sp.lever)
+            ):
                 return False
         if rule.removes and not state.mods:
             return False

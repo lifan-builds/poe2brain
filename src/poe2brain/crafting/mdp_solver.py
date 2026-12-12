@@ -6,12 +6,20 @@ import math
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, lru_cache
 from typing import Any
 
 from poe2brain.config import DEFAULT_LEAGUE, get_cache_dir
 from poe2brain.crafting._linalg import solve_multi_rhs_linear, tarjan_sccs_active
-from poe2brain.crafting.mechanics import OmenEffect, OmenFlags, OmenRule, omen_variants
+from poe2brain.crafting.mechanics import (
+    CurrencyRule,
+    OmenEffect,
+    OmenFlags,
+    OmenRule,
+    forced_mod_is_fractured,
+    fracture_excludes_desecrated,
+    omen_variants,
+)
 from poe2brain.crafting.pool import (
     MARK_OF_ABYSS_MOD_ID,
     AffixSide,
@@ -31,12 +39,98 @@ from poe2brain.crafting.pool import (
 from poe2brain.models.items import ItemRarity
 from poe2brain.trade.price_snapshot import PriceSnapshot, load_offline_price_snapshot
 
+# Concrete minima carry every tie as (required level, role, target index or side).
+# Aggregated draw states only know whether a roll fell below the protected level.
+Whittle = bool | tuple[tuple[int, str, int], ...]
+
+
+def _whittle_minimum(
+    state: CraftingState,
+    specs: Sequence[TargetSpec],
+    blocked_mask: int,
+    protected: frozenset[str],
+    jackpot_ids: frozenset[str] = frozenset(),
+) -> Whittle:
+    if state.rarity != ItemRarity.RARE:
+        return False
+    removable = [m for m in state.mods if not m.fractured]
+    level = min((m.required_level for m in removable), default=None)
+    ties = []
+    for m in removable:
+        if m.required_level != level:
+            continue
+        side = 1 if m.affix_side == AffixSide.PREFIX else 2
+        hit = next((i for i, sp in enumerate(specs) if m.mod_id in sp.matching_mod_ids), None)
+        block = next(
+            (
+                i
+                for i, sp in enumerate(specs)
+                if blocked_mask & (1 << i) and sp.family_id in m.families
+            ),
+            None,
+        )
+        if hit is not None:
+            ties.append((level, "hit", hit))
+        elif block is not None:
+            ties.append((level, "block", block))
+        elif m.mod_id in protected:
+            ties.append((level, "protected", side))
+        elif m.mod_id in jackpot_ids:
+            ties.append((level, "jackpot", side))
+        else:
+            ties.append((level, "desecrated" if m.is_desecrated else "junk", side))
+    # A minimum consisting solely of hits is already encoded by the hit and lock masks.
+    return tuple(sorted(ties)) if any(t[1] != "hit" for t in ties) else False
+
+
+@lru_cache(maxsize=4096)
+def _minimum_shares(
+    distributions: tuple[tuple[tuple[int, int], ...], ...], threshold: int,
+) -> tuple[float, ...]:
+    """Integrate tied minima for pooled rolls, conditional on a level below threshold."""
+    weights = [dict(d) for d in distributions]
+    above = [sum(d.values()) for d in weights]
+    shares = [0.0] * len(weights)
+    for level in sorted({lvl for d in weights for lvl in d if lvl < threshold}):
+        equal = [d.get(level, 0) for d in weights]
+        for i, w in enumerate(equal):
+            above[i] -= w
+        for i, w in enumerate(equal):
+            if not w:
+                continue
+            # Coefficient k counts outcomes with k other mods tied at this minimum.
+            counts = [w]
+            for j, other in enumerate(equal):
+                if i == j:
+                    continue
+                counts.append(0)
+                for k in range(len(counts) - 1, 0, -1):
+                    counts[k] = counts[k] * above[j] + counts[k - 1] * other
+                counts[0] *= above[j]
+            shares[i] += sum(c / k for k, c in enumerate(counts, 1))
+    total = sum(shares)
+    return tuple(p / total for p in shares) if total else ()
+
+
+def _pooled_whittle(
+    bucket: Any, blocks: Sequence[int], prefixes: int, suffixes: int, threshold: int,
+) -> tuple[dict[int, float], float, float]:
+    levels = (
+        tuple(bucket.blk_lvls[i] for i in blocks)
+        + (bucket.junk_p_lvls,) * prefixes
+        + (bucket.junk_s_lvls,) * suffixes
+    )
+    shares = _minimum_shares(levels, threshold)
+    end = len(blocks) + prefixes
+    return dict(zip(blocks, shares, strict=False)), sum(shares[len(blocks):end]), sum(shares[end:])
+
+
 # Abstract MDP state tuple:
 # (rarity_int, hit_mask, blocked_mask, P, S, has_desecrated, has_fractured,
-#  locked_hit_mask, can_whittle_safely, no_tags)
+#  locked_hit_mask, whittle_minimum, no_tags)
 # where rarity_int in {0: NORMAL, 1: MAGIC, 2: RARE}, and has_desecrated in
-# {0: none, 1: desecrated_junk_prefix, 2: desecrated_junk_suffix, 3: desecrated_hit}.
-MdpState = tuple[int, int, int, int, int, int, bool, int, bool, tuple[str, ...]]
+# {0: none, 1: desecrated_junk_prefix, 2: desecrated_junk_suffix, 3 + i: desecrated target i}.
+MdpState = tuple[int, int, int, int, int, int, bool, int, Whittle, tuple[str, ...]]
 
 _RARITY_TO_INT: dict[ItemRarity, int] = {
     ItemRarity.NORMAL: 0,
@@ -48,6 +142,19 @@ _INT_TO_RARITY: tuple[ItemRarity, ...] = (
     ItemRarity.MAGIC,
     ItemRarity.RARE,
 )
+
+_DESEC_TARGET = 3
+
+
+def _fracture_pool(state: tuple[int, ...] | MdpState, rule: CurrencyRule) -> tuple[int, int]:
+    """Return eligible target bits and the total number of fracture candidates."""
+    hits, count, desec = state[1], state[3] + state[4], state[5]
+    if desec and fracture_excludes_desecrated(rule):
+        count -= 1
+        if desec >= _DESEC_TARGET:
+            hits &= ~(1 << (desec - _DESEC_TARGET))
+    return hits, count
+
 
 _TERM_ID = 0
 _RESTART_ACTION = -1
@@ -305,6 +412,7 @@ class _PoolBucket:
     w_s: int
     hit_w: tuple[int, ...]
     blk_w: tuple[int, ...]
+    blk_lvls: tuple[tuple[tuple[int, int], ...], ...]
     junk_p: int
     junk_s: int
     junk_p_lvls: tuple[tuple[int, int], ...]
@@ -410,7 +518,7 @@ class MdpSolution:
         spec = self.solver.engine.kernel.operator_for(lever)
         if spec is None:
             return None
-        flags = OmenFlags.from_levers(omens)
+        flags = spec.omen_flags(omens)
         forced_mod: ModEntry | None = None
         forced_ti: int | None = None
         if spec.is_deterministic_forced:
@@ -596,7 +704,10 @@ class CraftingMdpSolver:
         self.imp_prot_s = sum(
             1 for m in extra_protected_mods if not m.fractured and m.affix_side == AffixSide.SUFFIX
         )
-        self.imp_min_lvl = min((m.required_level for m in extra_protected_mods), default=999)
+        self.protected_ids = frozenset(m.mod_id for m in extra_protected_mods)
+        self.imp_min_lvl = min(
+            (m.required_level for m in extra_protected_mods if not m.fractured), default=999
+        )
         self.imp_penalty_ex = extra_protected_penalty_ex
 
         base_no = {t for t in base.tags if t.startswith("no_")}
@@ -707,50 +818,16 @@ class CraftingMdpSolver:
             elif sp.is_family_blocked_by_junk(state):
                 blocked_mask |= 1 << i
 
-        all_hit_ids = {mid for sp in self.specs for mid in sp.matching_mod_ids}
-        if not state.has_desecrated:
-            desec_flag = 0
-        else:
-            junk_desec = [
-                m
-                for m in state.mods
-                if m.is_desecrated and not m.fractured and m.mod_id not in all_hit_ids
-            ]
-            if junk_desec:
-                desec_flag = 1 if junk_desec[0].affix_side == AffixSide.PREFIX else 2
-            else:
-                desec_flag = 3
+        desec_flag = 0
+        for mod in state.mods:
+            if mod.is_desecrated:
+                desec_flag = next(
+                    (_DESEC_TARGET + i for i, ids in enumerate(self.spec_ids) if mod.mod_id in ids),
+                    1 if mod.affix_side == AffixSide.PREFIX else 2,
+                )
 
         rarity_int = _RARITY_TO_INT.get(state.rarity, 2)
-        min_junk_lvl = min(
-            (
-                m.required_level
-                for m in state.mods
-                if not m.fractured
-                and m.mod_id not in all_hit_ids
-                and (
-                    self.imp_prot_p + self.imp_prot_s == 0
-                    or not (m.display_tier <= 3 or m.is_desecrated)
-                )
-            ),
-            default=999,
-        )
-        min_hit_lvl = min(
-            (
-                m.required_level
-                for m in state.mods
-                if not m.fractured
-                and (
-                    m.mod_id in all_hit_ids
-                    or (
-                        self.imp_prot_p + self.imp_prot_s > 0
-                        and (m.display_tier <= 3 or m.is_desecrated)
-                    )
-                )
-            ),
-            default=999,
-        )
-        can_whittle = rarity_int == 2 and min_junk_lvl < min_hit_lvl and min_hit_lvl < 999
+        can_whittle = _whittle_minimum(state, self.specs, blocked_mask, self.protected_ids)
         no_tags = self._no_tags_for_hit_mask(hit_mask)
         return (
             rarity_int,
@@ -774,8 +851,8 @@ class CraftingMdpSolver:
         s_cnt: int,
         has_fractured: bool,
         locked_hit_mask: int,
-        can_whittle: bool,
-    ) -> bool:
+        can_whittle: Whittle,
+    ) -> Whittle:
         if rarity_int != 2 or not can_whittle:
             return False
         unfrac_hits = (hit_mask & ~locked_hit_mask).bit_count() + self.imp_prot_p + self.imp_prot_s
@@ -791,7 +868,7 @@ class CraftingMdpSolver:
             and self.fixed_frac_junk_p + self.fixed_frac_junk_s == 0
         ):
             rem_nonhits -= 1
-        return rem_nonhits > 0
+        return can_whittle if rem_nonhits > 0 else False
 
     def _mask_side_counts(self, hit_mask: int, blocked_mask: int) -> tuple[int, int, int, int]:
         hp = hs = bp = bs = 0
@@ -879,6 +956,7 @@ class CraftingMdpSolver:
 
         hit_w = [0] * self.k
         blk_w = [0] * self.k
+        blk_lvls: list[list[tuple[int, int]]] = [[] for _ in range(self.k)]
         w_p = 0
         w_s = 0
         junk_p = 0
@@ -916,6 +994,7 @@ class CraftingMdpSolver:
             blk_ti = open_fam_to_idx.get(mod.family_id)
             if blk_ti is not None:
                 blk_w[blk_ti] += w
+                blk_lvls[blk_ti].append((mod.required_level, w))
                 continue
 
             if is_p:
@@ -935,6 +1014,7 @@ class CraftingMdpSolver:
             w_s=w_s,
             hit_w=tuple(hit_w),
             blk_w=tuple(blk_w),
+            blk_lvls=tuple(tuple(row) for row in blk_lvls),
             junk_p=junk_p,
             junk_s=junk_s,
             junk_p_lvls=tuple(sorted(jp_lvl_map.items())),
@@ -1365,21 +1445,26 @@ class CraftingMdpSolver:
         ri_p = self.imp_prot_p if side_con != AffixSide.SUFFIX else 0
         ri_s = self.imp_prot_s if side_con != AffixSide.PREFIX else 0
 
+        block_weights = dict.fromkeys(rem_blks, 1.0)
         if whittling:
-            n_nonhit = len(rem_blks) + rj_p + rj_s
-            n_unfrac_hit = len(rem_hits) + ri_p + ri_s
-            if n_unfrac_hit == 0 or (can_w and n_nonhit > 0):
-                # Safely targets lowest-ilvl junk/blocked mod (0% collateral!)
+            if can_w is True:
                 rem_hits = []
-                ri_p = 0
-                ri_s = 0
-            elif n_unfrac_hit > 0:
-                # Hit mod is <= lowest junk ilvl -> Whittling snipes a hit mod (100% collateral)
-                rem_blks = []
-                rj_p = 0
-                rj_s = 0
+                ri_p = ri_s = 0
+                bucket = self._get_pool_bucket(state[9], hit_mask)
+                block_weights, rj_p, rj_s = _pooled_whittle(
+                    bucket, rem_blks, rj_p, rj_s, self._min_hit_req_lvl(hit_mask, locked_mask)
+                )
+            else:
+                ties = can_w or ()
+                level = ties[0][0] if ties else self._min_hit_req_lvl(hit_mask, locked_mask)
+                rem_hits = [i for i in rem_hits if self.spec_hit_req_lvls[i] == level]
+                block_weights = {i: 1.0 for i in rem_blks if (level, "block", i) in ties}
+                ri_p = min(ri_p, ties.count((level, "protected", 1)))
+                ri_s = min(ri_s, ties.count((level, "protected", 2)))
+                rj_p = min(rj_p, sum(k in ("junk", "desecrated") and j == 1 for _, k, j in ties))
+                rj_s = min(rj_s, sum(k in ("junk", "desecrated") and j == 2 for _, k, j in ties))
 
-        n_rem = len(rem_hits) + len(rem_blks) + rj_p + rj_s + ri_p + ri_s
+        n_rem = len(rem_hits) + sum(block_weights.values()) + rj_p + rj_s + ri_p + ri_s
         if n_rem <= 0:
             return [], 0.0
 
@@ -1393,7 +1478,7 @@ class CraftingMdpSolver:
             np = p_cnt - (1 if self.spec_is_prefix[i] else 0)
             ns = s_cnt - (0 if self.spec_is_prefix[i] else 1)
             ntags = self._no_tags_for_hit_mask(nhit)
-            nd = 0 if (desec == 3 and nhit == 0) else desec
+            nd = 0 if desec == _DESEC_TARGET + i else desec
             ncw = self._canonicalize_whittle(
                 rarity_int, nhit, blocked_mask, np, ns, has_frac, locked_mask, can_w
             )
@@ -1406,7 +1491,10 @@ class CraftingMdpSolver:
         p_clear_desec_p = (1.0 / tot_p_nh_all) if (desec == 1 and tot_p_nh_all > 0) else 0.0
         p_clear_desec_s = (1.0 / tot_s_nh_all) if (desec == 2 and tot_s_nh_all > 0) else 0.0
 
-        for i in rem_blks:
+        if whittling and can_w is not True:
+            p_clear_desec_p = p_clear_desec_s = 0.0
+
+        for i, weight in block_weights.items():
             bit = 1 << i
             nblk = blocked_mask & ~bit
             is_p = self.spec_is_prefix[i]
@@ -1425,7 +1513,7 @@ class CraftingMdpSolver:
             )
             if p_clr > 0.0:
                 st_c = (rarity_int, hit_mask, nblk, np, ns, 0, has_frac, locked_mask, ncw, state[9])
-                out[st_c] = out.get(st_c, 0.0) + inv_n * p_clr
+                out[st_c] = out.get(st_c, 0.0) + weight * inv_n * p_clr
             if p_clr < 1.0:
                 st_k = (
                     rarity_int,
@@ -1439,7 +1527,7 @@ class CraftingMdpSolver:
                     ncw,
                     state[9],
                 )
-                out[st_k] = out.get(st_k, 0.0) + inv_n * (1.0 - p_clr)
+                out[st_k] = out.get(st_k, 0.0) + weight * inv_n * (1.0 - p_clr)
 
         for is_p, cnt in ((True, rj_p), (False, rj_s)):
             if cnt <= 0:
@@ -1447,6 +1535,8 @@ class CraftingMdpSolver:
             np = p_cnt - (1 if is_p else 0)
             ns = s_cnt - (0 if is_p else 1)
             p_clr = p_clear_desec_p if is_p else p_clear_desec_s
+            if whittling and can_w is not True:
+                p_clr = ties.count((level, "desecrated", 1 if is_p else 2)) / cnt
             ncw = self._canonicalize_whittle(
                 rarity_int,
                 hit_mask,
@@ -1739,6 +1829,8 @@ class CraftingMdpSolver:
             if not rem_dist and imp_prob <= 0.0:
                 return None
             is_p = act.forced_mod.affix_side == AffixSide.PREFIX
+            rule = self.engine.kernel.operator_for(act.lever).rule
+            lands_fractured = forced_mod_is_fractured(rule, act.forced_mod.stat_text)
             out_pe: dict[MdpState, float] = {}
             any_added = False
             for sub_st, pr in rem_dist:
@@ -1752,6 +1844,9 @@ class CraftingMdpSolver:
                     np = sp_c + (1 if is_p else 0)
                     ns = ss_c + (0 if is_p else 1)
                     nt = self._no_tags_for_hit_mask(nh)
+                    if lands_fractured:
+                        sf = True
+                        sl |= bit
                     ncw = self._canonicalize_whittle(sr, nh, sb, np, ns, sf, sl, scw)
                     nxt_st = (sr, nh, sb, np, ns, sd, sf, sl, ncw, nt)
                 else:
@@ -1792,17 +1887,16 @@ class CraftingMdpSolver:
             return list(out_ch.items()), imp_prob * self.imp_penalty_ex
 
         if act.kind == OperatorKind.FRACTURE:
-            if rarity_int != 2 or has_frac or (p_cnt + s_cnt) < 4:
+            rule = self.engine.kernel.operator_for(act.lever).rule
+            eligible, k_mods = _fracture_pool(state, rule)
+            if rarity_int != 2 or has_frac or k_mods < rule.min_mods or not eligible:
                 return None
-            if hit_mask == 0:
-                return None
-            k_mods = p_cnt + s_cnt
             inv_k = 1.0 / k_mods
             out_fr: dict[MdpState, float] = {}
             n_hits = 0
             for i in range(self.k):
                 bit = 1 << i
-                if hit_mask & bit:
+                if eligible & bit:
                     n_hits += 1
                     ncw = self._canonicalize_whittle(
                         2, hit_mask, blocked_mask, p_cnt, s_cnt, True, bit, can_w
@@ -1884,7 +1978,7 @@ class CraftingMdpSolver:
                     ns = ss_c + (0 if self.spec_is_prefix[ti] else 1)
                     nt = self._no_tags_for_hit_mask(nh)
                     ncw = self._canonicalize_whittle(sr, nh, sb, np, ns, sf, sl, scw)
-                    st_h: MdpState = (sr, nh, sb, np, ns, 3, sf, sl, ncw, nt)
+                    st_h: MdpState = (sr, nh, sb, np, ns, _DESEC_TARGET + ti, sf, sl, ncw, nt)
                     out_b[st_h] = out_b.get(st_h, 0.0) + pr * p_ti
                     used_p += p_ti
                 p_miss = max(0.0, 1.0 - used_p)
@@ -2289,7 +2383,7 @@ class CraftingMdpSolver:
                         for a in src_pe:
                             if is_init_node or a.cost_ex <= state_ub + 1e-9:
                                 cand_acts.append(a)
-                if not st[6] and p_c + s_c >= 4 and st[1] != 0:
+                if not st[6] and st[1] != 0:
                     for a in src_fr:
                         if is_init_node or a.cost_ex <= state_ub + 1e-9:
                             cand_acts.append(a)

@@ -583,3 +583,91 @@ def test_next_step_cold_import_and_spdx_header() -> None:
         "# Copyright (C) 2026 lifan-builds. poe2brain; "
         "Section 7 attribution terms in ATTRIBUTION.md."
     )
+
+
+_RING = """Item Class: Rings
+Rarity: Rare
+Foe Loop
+Gold Ring
+--------
+Item Level: 82
+--------
++12% to Fire Resistance
+"""
+
+
+@pytest.mark.parametrize("use_v2", [False, True])
+def test_sanctified_items_have_no_currency_steps(engine, planner, use_v2) -> None:
+    report = recommend_craft_next(
+        engine, planner, item_text=_RING + "--------\nSanctified\n",
+        target_mods=["FireResist8"], use_v2=use_v2, offline_prices=True,
+    )
+    assert not report.options and report.recommended_option is None
+    assert "Sanctified" in report.stop_loss_rationale
+
+
+def test_v2_restart_uses_clean_base_and_preserves_unavailable_cost(engine, planner, monkeypatch):
+    args = dict(target_mods=["FireResist8"], use_v2=True, offline_prices=True)
+    fresh = recommend_craft_next(engine, planner, item_text=_RING, **args)
+    for element in ("Fire", "Cold"):
+        item = _RING.replace("Fire Resistance", f"{element} Resistance (fractured)")
+        rep = recommend_craft_next(engine, planner, item_text=item, **args)
+        assert rep.restart_ev_ex == fresh.restart_ev_ex > 0
+    monkeypatch.delenv("POE2BRAIN_PRICE_SNAPSHOT")
+    monkeypatch.setattr("poe2brain.crafting.next_step._resolve_currency_prices",
+                        lambda *a, **kw: (None, {}, []))
+    from poe2brain.crafting import mdp_solver
+
+    monkeypatch.setattr(mdp_solver, "load_offline_price_snapshot", lambda *a: None)
+    rep = recommend_craft_next(
+        engine, planner, item_text=_RING.replace("Resistance", "Resistance (fractured)"), **args
+    )
+    assert rep.restart_ev_ex is rep.fresh_craft_cost_ex is None
+    assert rep.ev_savings_continuing_ex is None
+
+
+@pytest.mark.parametrize("native", [True, False])
+def test_recipe_slam_restarts_and_augmentation_costs_are_realizable(engine, monkeypatch, native):
+    from poe2brain.crafting import profit
+    from poe2brain.crafting.mdp_solver import PriceBook
+    from poe2brain.crafting.profit_specs import CraftStageSpec, default_curated_recipes
+
+    if native:
+        from poe2brain.crafting._linalg import has_native_craft_core
+        assert has_native_craft_core()
+    else:
+        monkeypatch.setattr(profit, "native_simulate_recipe_stages", lambda *args: None)
+    scanner = profit.CraftProfitScanner(pool_engine=engine)
+    prices = {"Orb of Transmutation": 1, "Orb of Augmentation": 2, "Exalted Orb": 1}
+    args = dict(
+        price_book=PriceBook.build(prices),
+        raw_prices_ex=prices,
+        unit_base_cost_ex=10,
+        league="",
+        n_sims=1,
+        seed=42,
+        include_planner_diagnostic=False,
+    )
+    stage = CraftStageSpec(kind="targeted_slam", description="Fire", lever="Exalted Orb",
+                           target_mod="FireResist8")
+    recipe = default_curated_recipes()[0].model_copy(update={
+        "base_type": "Gold Ring", "ilvl": 82, "starting_rarity": ItemRarity.RARE, "stages": [stage]
+    })
+    result = scanner._simulate_recipe(recipe, **args)
+    state = CraftingState(engine.resolve_base("Gold Ring"), 82, ItemRarity.RARE)
+    p = engine.evaluate_action(state, {"FireResist8"}, "Exalted Orb").hit_probability
+    assert result[6][0].step_hit_probability == p < 0.05
+    assert result[0] == result[1] > 1
+    assert result[2] == result[0] * 11
+    stage.target_mod = "EssenceBreach"
+    with pytest.raises(ValueError, match="0.0% hit probability"):
+        scanner._simulate_recipe(recipe, **args)
+
+    recipe.starting_rarity = ItemRarity.NORMAL
+    recipe.stages = [CraftStageSpec(kind="magic_opener", description="Fire",
+                     lever="Orb of Transmutation", secondary_lever="Orb of Augmentation",
+                     target_mod="FireResist8")]
+    bases, spend, total, *_ = scanner._simulate_recipe(recipe, **args)
+    assert bases == 39
+    assert (spend - bases) / 2 == 14
+    assert total == 457
