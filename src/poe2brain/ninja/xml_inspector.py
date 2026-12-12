@@ -53,6 +53,7 @@ WEAPON_ITEM_CLASSES: frozenset[str] = frozenset(
     {
         "Bow",
         "Buckler",
+        "Crest Shield",
         "Crossbow",
         "Dagger",
         "Flail",
@@ -67,6 +68,9 @@ WEAPON_ITEM_CLASSES: frozenset[str] = frozenset(
         "Spear",
         "Staff",
         "Talisman",
+        "Targe",
+        "Tower Shield",
+        "Trap",
         "Two Hand Axe",
         "Two Hand Mace",
         "Two Hand Sword",
@@ -152,13 +156,7 @@ def _select_inspector_tree(
             and _parse_tree_ver_tuple(sqlite_tree.tree_version)[:2] == pref_tuple[:2]
         ):
             return sqlite_tree
-        pob_exact = try_load_passive_tree(version=preferred_tree_version)
-        if pob_exact is not None:
-            return pob_exact
-        pob_latest = try_load_passive_tree()
-        if pref_tuple[:2] >= (1, 0):
-            return sqlite_tree or pob_latest
-        return pob_latest or sqlite_tree
+        return try_load_passive_tree(version=preferred_tree_version)
 
     pob_latest = try_load_passive_tree()
     sqlite_tree = try_load_passive_tree_from_sqlite(eff_db)
@@ -492,11 +490,10 @@ def inspect_pob2_xml_or_code(
     parsed_items_by_id: dict[
         str, tuple[str, str, str | None, str, int | None, list[str], str | None]
     ] = {}
-    use_second_weapon_set = False
+    weapon_set = "1"
     slot_to_item_id: list[tuple[str, str]] = []
 
     if items_el is not None:
-        use_second_weapon_set = (items_el.get("useSecondWeaponSet") or "").lower() == "true"
         active_set_id = items_el.get("activeItemSet") or "1"
         for it_el in items_el.findall("Item"):
             iid = it_el.get("id")
@@ -514,8 +511,10 @@ def inspect_pob2_xml_or_code(
             target_set = items_el.find("ItemSet")
 
         if target_set is not None:
-            if (target_set.get("useSecondWeaponSet") or "").lower() == "true":
-                use_second_weapon_set = True
+            legacy_swap = target_set.get("useSecondWeaponSet", items_el.get("useSecondWeaponSet"))
+            weapon_set = target_set.get("weaponSet") or items_el.get("weaponSet") or (
+                "2" if (legacy_swap or "").lower() == "true" else "1"
+            )
             for sl in target_set.findall("Slot"):
                 sname = sl.get("name") or ""
                 sid = sl.get("itemId") or "0"
@@ -554,25 +553,18 @@ def inspect_pob2_xml_or_code(
             unique_items.append(disp_name)
         if anoint and anoint not in anoints:
             anoints.append(anoint)
-        if slot_name in ("Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap") and item_class:
-            weapon_by_slot[slot_name] = item_class
+        if slot_name.startswith("Weapon ") and item_class in WEAPON_ITEM_CLASSES:
+            weapon_by_slot[slot_name.replace(" Swap", " Set 2")] = item_class
 
-    primary_slots = (
-        ("Weapon 1 Swap", "Weapon 2 Swap") if use_second_weapon_set else ("Weapon 1", "Weapon 2")
-    )
-    fallback_slots = (
-        ("Weapon 1", "Weapon 2") if use_second_weapon_set else ("Weapon 1 Swap", "Weapon 2 Swap")
-    )
     weapon_types: list[str] = []
-    for ws in primary_slots:
-        wcls = weapon_by_slot.get(ws)
-        if wcls and wcls in WEAPON_ITEM_CLASSES and wcls not in weapon_types:
-            weapon_types.append(wcls)
-    if not weapon_types:
-        for ws in fallback_slots:
-            wcls = weapon_by_slot.get(ws)
-            if wcls and wcls in WEAPON_ITEM_CLASSES and wcls not in weapon_types:
+    for set_id in dict.fromkeys((weapon_set, "1", "2")):
+        suffix = "" if set_id == "1" else f" Set {set_id}"
+        for hand in ("Weapon 1", "Weapon 2"):
+            wcls = weapon_by_slot.get(hand + suffix)
+            if wcls and wcls not in weapon_types:
                 weapon_types.append(wcls)
+        if weapon_types:
+            break
     if not weapon_types:
         weapon_types.append("Unarmed")
 
@@ -642,7 +634,8 @@ def inspect_pob2_xml_or_code(
         for g_idx, sk_el in enumerate(skill_elems, start=1):
             if (sk_el.get("source") or "") == "Explode":
                 continue
-            grp_enabled = (sk_el.get("enabled") or "true").lower() != "false"
+            if sk_el.get("enabled", "true").lower() == "false":
+                continue
             is_main_grp = g_idx == main_socket_group
             main_act_raw = sk_el.get("mainActiveSkill") or "1"
             main_act_idx = int(main_act_raw) if main_act_raw.isdigit() else 1
@@ -660,11 +653,11 @@ def inspect_pob2_xml_or_code(
                 if _is_support_gem(gem_el, cat):
                     if g_name not in grp_supports:
                         grp_supports.append(g_name)
-                    if grp_enabled and g_name not in support_gems:
+                    if g_name not in support_gems:
                         support_gems.append(g_name)
                 else:
                     grp_actives.append(g_name)
-                    if grp_enabled and g_name not in active_skills:
+                    if g_name not in active_skills:
                         active_skills.append(g_name)
 
             primary_active: str | None = None

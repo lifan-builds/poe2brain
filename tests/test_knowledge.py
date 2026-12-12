@@ -213,7 +213,10 @@ def test_patch_only_unique_separates_patch_notes_from_item_mods(service: Knowled
     assert unique.has_variants is unique.is_live_poe2 is None
     renamed = service.inspect_unique("Pledge of Absolution")
     assert renamed.patch_1_0_delta is not None
-    assert renamed.explicits and renamed.patch_1_0_delta.summary not in renamed.explicits
+    assert renamed.base_type == "Burnished Gauntlets"
+    assert renamed.explicits == []
+    assert renamed.patch_1_0_delta.renamed_from == "Aerisvane's Wings"
+    assert "Decimating Strike" in renamed.patch_1_0_delta.summary
 
 
 def test_inspect_gem_kinds_tiers_and_lineage(service: KnowledgeService) -> None:
@@ -527,3 +530,24 @@ def test_knowledge_service_surfaces_patch_1_0_deltas(service: KnowledgeService) 
     king_notes = " ".join(king_report.bosses[0].notes)
     assert "Ingenuity" in king_notes
     assert "Beetlebite" not in king_notes
+
+
+def test_inspect_exact_localized_names_by_category(service: KnowledgeService) -> None:
+    assert service.inspect_gem("瀆神").name == "Blasphemy"
+    assert service.inspect_augment("充能符文", limit=1)[0].name == "Charging Rune"
+
+
+@pytest.mark.parametrize(
+    "name, category, expected",
+    [("瀆神", "gem", "Blasphemy"), ("充能符文", "augment", "Charging Rune")],
+)
+def test_search_exact_localized_names_by_category(
+    service: KnowledgeService, name: str, category: str, expected: str
+) -> None:
+    assert [hit.title for hit in service.search(name, category, 1)] == [expected]
+
+
+def test_infusion_verification_obeys_limit(service: KnowledgeService) -> None:
+    report = service.verify_mechanics("infusion", limit=1)
+    assert report.checked_cards == 1
+    assert [card.slug for card in report.cards] == ["elemental_infusions"]

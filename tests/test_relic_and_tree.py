@@ -1139,3 +1139,33 @@ def test_classify_skill_roles_sqlite_backed_and_fallback() -> None:
         "mobility": ["Pounce", "Blink"],
         "persistent": ["Herald of Thunder", "Cast on Critical"],
     }
+
+
+def test_pack_relics_raising_cap_unlocks_already_packed_resistance() -> None:
+    report = pack_relics(
+        candidates=[
+            {"base": "Seal Relic", "honour_resistance": 40},
+            {"base": "Seal Relic", "honour_resistance": 40},
+            {"base": "Seal Relic", "max_honour_pct": 30},
+            {"base": "Seal Relic", "max_honour_res_bonus": 5},
+        ],
+        goal="balanced",
+        cols=6,
+        rows=1,
+    )
+    assert report.exact_optimal
+    assert report.objective_score == 424.0
+    assert report.totals.honour_resistance_capped == 80
+
+
+def test_class_region_does_not_route_through_mastery_art() -> None:
+    import gzip
+
+    from poe2brain.config import BUNDLED_DATA_DIR
+    from poe2brain.knowledge.tree import parse_lua_table
+
+    # SQLite omits image nodes. The bundled Lua graph keeps them.
+    with gzip.open(BUNDLED_DATA_DIR / "tree_1_0.lua.gz", "rt", encoding="utf-8") as src:
+        tree = PassiveTree.from_raw_dict(parse_lua_table(src.read()), tree_version="1_0")
+    assert tree.nodes[48290].is_only_image
+    assert set(tree.class_regions[49088]) == {"Shadow", "Monk"}

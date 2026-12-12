@@ -226,18 +226,6 @@ def canonical_item_modifier(line: str) -> str:
     if not contains_cjk(stripped_body):
         return tags + stripped_body
 
-    # Recursive prefixes: Bonded (`羁绊：`) and Time-Lost radius grants
-    for zh_prefix, en_prefix in (
-        ("羁绊：", "Bonded: "),
-        ("羁绊:", "Bonded: "),
-        ("范围内的核心天赋同时提供 ", "Notable Passive Skills in Radius also grant "),
-        ("范围内的小型天赋同时提供 ", "Small Passive Skills in Radius also grant "),
-    ):
-        if stripped_body.startswith(zh_prefix):
-            inner = canonical_item_modifier(stripped_body[len(zh_prefix) :].strip())
-            if not contains_cjk(inner):
-                return tags + en_prefix + inner
-
     text = re.sub(r"(?<=\d)-(?=\d)", " - ", stripped_body)
     templates = get_locale_catalog().item_modifier_templates
     if text in templates:
@@ -272,6 +260,18 @@ def canonical_item_modifier(line: str) -> str:
                         matches.add(_substitute_placeholders(template, tuple(values)))
         if len(matches) == 1:
             return tags + matches.pop()
+
+    # Recursive prefixes: Bonded (`羁绊：`) and Time-Lost radius grants
+    for zh_prefix, en_prefix in (
+        ("羁绊：", "Bonded: "),
+        ("羁绊:", "Bonded: "),
+        ("范围内的核心天赋同时提供 ", "Notable Passive Skills in Radius also grant "),
+        ("范围内的小型天赋同时提供 ", "Small Passive Skills in Radius also grant "),
+    ):
+        if stripped_body.startswith(zh_prefix):
+            inner = canonical_item_modifier(stripped_body[len(zh_prefix) :].strip())
+            if not contains_cjk(inner):
+                return tags + en_prefix + inner
 
     for pattern, builder in _CN_CLIENT_MOD_PATTERNS:
         m_pat = pattern.match(text)

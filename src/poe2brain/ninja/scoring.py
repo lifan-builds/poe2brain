@@ -14,6 +14,7 @@ from typing import Any, Literal
 from urllib.parse import quote
 
 from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH
+from poe2brain.i18n import get_locale_catalog
 from poe2brain.knowledge.meta import (
     ASCENDANCY_SHORTHAND_ALIASES,
     POE1_OR_UNRELEASED_TRAP_CLASSES,
@@ -908,21 +909,23 @@ def filter_and_rank_builds(
         if key_name:
             live_asc_share[_norm_token(key_name)] = round(float(st.share_pct), 2)
 
+    base_classes = get_locale_catalog().en_by_category_lower["class"]
+
+    def matches_class(term: str, base: str, ascendancy: str) -> bool:
+        norm = _norm_token(term)
+        if norm in base_classes:
+            return norm == _norm_token(base)
+        return matches_term_in_list(term, (base, ascendancy), asc_vocab)
+
     matched: list[dict[str, Any]] = []
     for raw_rec in corpus:
-        cls_candidates = [str(raw_rec.get("class_name") or "")]
-        if raw_rec.get("ascendancy_name"):
-            cls_candidates.append(str(raw_rec["ascendancy_name"]))
-        if query.cls_inc and not any(
-            matches_term_in_list(t, cls_candidates, asc_vocab) for t in query.cls_inc
-        ):
+        base = str(raw_rec.get("class_name") or "")
+        asc_val = str(raw_rec.get("ascendancy_name") or "")
+        if query.cls_inc and not any(matches_class(t, base, asc_val) for t in query.cls_inc):
             continue
-        if query.cls_exc and any(
-            matches_term_in_list(t, cls_candidates, asc_vocab) for t in query.cls_exc
-        ):
+        if any(matches_class(t, base, asc_val) for t in query.cls_exc):
             continue
 
-        asc_val = str(raw_rec.get("ascendancy_name") or "")
         if query.asc_inc and not any(
             matches_term_in_list(t, [asc_val], asc_vocab) for t in query.asc_inc
         ):

@@ -188,7 +188,12 @@ from poe2brain.knowledge.patch_deltas import (
     lookup_1_0_delta_by_id,
     search_1_0_deltas,
 )
-from poe2brain.knowledge.zh_aliases import require_text_for_socket_query, translate_zh_query
+from poe2brain.knowledge.zh_aliases import (
+    contains_cjk,
+    require_text_for_socket_query,
+    resolve_entity,
+    translate_zh_query,
+)
 from poe2brain.models.knowledge import KnowledgeRecord
 
 _PATCH_DELTA_CATEGORY_ALIASES: frozenset[str] = frozenset(
@@ -272,7 +277,13 @@ class KnowledgeService:
             return []
         require_text_for_socket_query(query, knowledge_lookup=True)
         orig_query = query.strip()
-        query = translate_zh_query(query)
+        doc_type_filter, subcat_filter = self._resolve_category_filter(category)
+        localized = (
+            resolve_entity(orig_query, category=doc_type_filter)
+            if doc_type_filter and contains_cjk(orig_query)
+            else None
+        )
+        query = localized or translate_zh_query(orig_query)
         q_raw = query.strip()
         if not q_raw:
             return []
@@ -286,7 +297,6 @@ class KnowledgeService:
         if not and_expr and not or_expr and not has_cjk:
             return []
 
-        doc_type_filter, subcat_filter = self._resolve_category_filter(category)
         mech_query = self._touches_mechanics(q_raw, tokens)
         q_norm = POSSESSIVE_RE.sub("", q_raw.replace("\u2019", "'")).strip().lower()
 
@@ -358,8 +368,8 @@ class KnowledgeService:
                         pts,
                     )
 
-        if re.search(r"[\u3400-\u9fff]", query):
-            cjk_q = query.strip()
+        if contains_cjk(orig_query):
+            cjk_q = orig_query
             if len(cjk_q) >= 3:
                 tri_safe = cjk_q.replace('"', "")
                 tri_rows = self.db.query_all(

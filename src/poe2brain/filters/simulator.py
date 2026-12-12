@@ -370,7 +370,7 @@ def drop_item_from_clipboard(
         ):
             if mod.affix_name:
                 explicit_mods.append(mod.affix_name)
-            if mod.raw_text:
+            elif mod.raw_text:
                 explicit_mods.append(mod.raw_text)
 
     raw_item = SimulatedDropItem(

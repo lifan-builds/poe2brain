@@ -358,3 +358,9 @@ def test_audit_third_weapon_set_and_charm_labels() -> None:
     }.items():
         assert i18n_resolver._AUDIT_SLOTS[slot] == label
         assert i18n_resolver._AUDIT_CONDITIONS[slot] == label
+
+
+def test_full_bonded_numeric_template_precedes_prefix_translation() -> None:
+    assert canonical_item_modifier("羁绊： 若你近期内造成过暴击，则符文结界回复速度提高 17%") == (
+        "Bonded: 17% increased Runic Ward Regeneration Rate if you've dealt a Critical Hit Recently"
+    )

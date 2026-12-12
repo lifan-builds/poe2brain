@@ -496,3 +496,23 @@ Adds 35 to 60 Physical Damage
     assert clip_payload["item"]["base_type"] == "Zealot Bow"
     assert clip_payload["item"]["item_level"] == 82
     assert clip_payload["item"]["sockets"] == 2
+
+
+def test_clipboard_affix_name_and_stat_count_as_one_explicit() -> None:
+    from poe2brain.filters.simulator import drop_item_from_clipboard
+
+    item = drop_item_from_clipboard("""Item Class: Bows
+Rarity: Rare
+Doom Wing
+Artillery Bow
+--------
+Item Level: 82
+--------
+{ Prefix Modifier "Merciless" (Tier: 1) }
+150% increased Physical Damage
+""")
+    assert item.explicit_mods == ["Merciless"]
+    result = simulate_drop(
+        'Hide\n\tHasExplicitMod >=2\nShow\n\tHasExplicitMod == "Merciless"', item
+    )
+    assert result.matched and result.action == "Show"

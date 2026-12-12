@@ -2190,8 +2190,8 @@ def verify_mechanics(
                 "combat",
             )
         )
-        if limit > 0:
-            target_rows = target_rows[:limit]
+    if limit > 0:
+        target_rows = target_rows[:limit]
 
     cards: list[MechanicVerificationItem] = []
     conflicts: list[MechanicVerificationItem] = []

@@ -235,7 +235,7 @@ def _record_to_params(
         int(rank_val) if isinstance(rank_val, int) else None,
         int(exp_val) if isinstance(exp_val, int) else None,
         str(rec.get("fetched_at") or "") or None,
-        str(rec.get("audit_patch") or POE2_PATCH),
+        rec.get("audit_patch") or (POE2_PATCH if rec.get("dewatered_dps") is not None else None),
         str(rec.get("source") or "build_index"),
         1 if rec.get("live_refreshed") else 0,
         str(rec.get("class_name") or "Unknown"),
@@ -280,7 +280,29 @@ def _record_to_params(
     )
 
 
-_UPSERT_SQL = """
+POB_AUDIT_FIELDS = (
+    "audit_patch",
+    "dewatered_dps",
+    "dps_inflation_pct",
+    "dewatered_ehp",
+    "phys_max_hit",
+    "chaos_max_hit",
+    "movement_speed_mod",
+    "movement_speed_while_using_skill",
+)
+
+_POB_CHANGED_SQL = """(
+    (excluded.pob_hash IS NOT NULL AND excluded.pob_hash IS NOT builds.pob_hash)
+    OR (excluded.pob_code IS NOT NULL AND builds.pob_code IS NOT NULL
+        AND excluded.pob_code != builds.pob_code)
+)"""
+_AUDIT_UPDATES_SQL = ",\n    ".join(
+    f"{field} = CASE WHEN {_POB_CHANGED_SQL} THEN excluded.{field} "
+    f"ELSE COALESCE(excluded.{field}, builds.{field}) END"
+    for field in POB_AUDIT_FIELDS
+)
+
+_UPSERT_SQL = f"""
 INSERT INTO builds (
     league_slug, mode, account_norm, character_norm,
     account, character, league, rank_within_ascendancy, experience,
@@ -310,13 +332,7 @@ ON CONFLICT(league_slug, mode, account_norm, character_norm) DO UPDATE SET
         builds.rank_within_ascendancy
     ),
     experience = COALESCE(excluded.experience, builds.experience),
-    fetched_at = CASE
-        WHEN excluded.fetched_at IS NOT NULL
-             AND (builds.fetched_at IS NULL OR excluded.fetched_at >= builds.fetched_at)
-        THEN excluded.fetched_at
-        ELSE builds.fetched_at
-    END,
-    audit_patch = COALESCE(excluded.audit_patch, builds.audit_patch),
+    fetched_at = excluded.fetched_at,
     source = excluded.source,
     live_refreshed = excluded.live_refreshed,
     class_name = excluded.class_name,
@@ -349,26 +365,19 @@ ON CONFLICT(league_slug, mode, account_norm, character_norm) DO UPDATE SET
     energy_shield = excluded.energy_shield,
     mana = excluded.mana,
     spirit = excluded.spirit,
-    dewatered_dps = COALESCE(excluded.dewatered_dps, builds.dewatered_dps),
-    dps_inflation_pct = COALESCE(excluded.dps_inflation_pct, builds.dps_inflation_pct),
-    dewatered_ehp = COALESCE(excluded.dewatered_ehp, builds.dewatered_ehp),
-    phys_max_hit = COALESCE(excluded.phys_max_hit, builds.phys_max_hit),
-    chaos_max_hit = COALESCE(excluded.chaos_max_hit, builds.chaos_max_hit),
+    {_AUDIT_UPDATES_SQL},
     chaos_immune = CASE
-        WHEN excluded.dewatered_dps IS NOT NULL THEN excluded.chaos_immune
+        WHEN {_POB_CHANGED_SQL} OR excluded.dewatered_dps IS NOT NULL THEN excluded.chaos_immune
         ELSE builds.chaos_immune
     END,
-    movement_speed_mod = COALESCE(excluded.movement_speed_mod, builds.movement_speed_mod),
-    movement_speed_while_using_skill = COALESCE(
-        excluded.movement_speed_while_using_skill,
-        builds.movement_speed_while_using_skill
-    ),
     ninja_url = CASE
         WHEN excluded.ninja_url != '' THEN excluded.ninja_url
         ELSE builds.ninja_url
     END,
     pob_hash = COALESCE(excluded.pob_hash, builds.pob_hash),
-    pob_code = COALESCE(excluded.pob_code, builds.pob_code)
+    pob_code = CASE WHEN {_POB_CHANGED_SQL} THEN excluded.pob_code
+                    ELSE COALESCE(excluded.pob_code, builds.pob_code) END
+WHERE builds.fetched_at IS NULL OR excluded.fetched_at >= builds.fetched_at
 """
 
 
@@ -501,25 +510,20 @@ class BuildStore:
         character: str,
         *,
         league_slug: str | None = None,
+        mode: str | None = None,
     ) -> dict[str, Any] | None:
-        acct_n = account.strip().lower()
-        char_n = character.strip().lower()
+        sql = "SELECT * FROM builds WHERE account_norm = ? AND character_norm = ?"
+        args = [account.strip().lower(), character.strip().lower()]
+        if league_slug is not None:
+            sql += " AND league_slug = ?"
+            args.append(league_slug)
+        if mode is not None:
+            sql += " AND mode = ?"
+            args.append(mode)
         with self._lock:
             conn = self._connect()
             try:
-                if league_slug is not None:
-                    row = conn.execute(
-                        "SELECT * FROM builds WHERE league_slug = ? AND account_norm = ? "
-                        "AND character_norm = ? ORDER BY fetched_at DESC LIMIT 1",
-                        (league_slug, acct_n, char_n),
-                    ).fetchone()
-                    if row:
-                        return _row_to_record(row)
-                row = conn.execute(
-                    "SELECT * FROM builds WHERE account_norm = ? AND character_norm = ? "
-                    "ORDER BY fetched_at DESC LIMIT 1",
-                    (acct_n, char_n),
-                ).fetchone()
+                row = conn.execute(sql + " ORDER BY fetched_at DESC LIMIT 1", args).fetchone()
                 return _row_to_record(row) if row else None
             finally:
                 conn.close()

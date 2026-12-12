@@ -843,12 +843,13 @@ def _class_regions(
     nodes: Mapping[int, TreeNode],
     adjacency: Mapping[int, frozenset[int]],
     starts: Mapping[str, int],
+    passive_ids: frozenset[int],
     groups: Any,
 ) -> dict[int, tuple[str, ...]]:
     """Graph Voronoi cells. Shared starts share a cell, ties go to the lowest start ID."""
     main = {i for i, node in nodes.items() if not node.is_ascendancy}
     roots = set(starts.values())
-    _, parents = _bfs_shortest_paths(roots, main, adjacency)
+    _, parents = _bfs_shortest_paths(roots, passive_ids | roots, adjacency)
     regions = {i: tuple(c for c, start in starts.items() if start == i) for i in roots}
     for i, parent in parents.items():
         if parent is not None:
@@ -1346,6 +1347,17 @@ class PassiveTree:
         if not jewel_slots:
             jewel_slots = tuple(sorted(nid for nid, n in nodes.items() if n.is_jewel_socket))
 
+        passive_ids = frozenset(
+            i
+            for i, node in nodes.items()
+            if not (
+                node.is_class_start
+                or node.is_ascendancy
+                or node.is_only_image
+                or node.is_mastery
+                or node.is_multiple_choice_option
+            )
+        )
         return cls(
             tree_version=tree_version,
             source_path=source_path,
@@ -1360,18 +1372,10 @@ class PassiveTree:
             keystones_by_id=keystones_by_id,
             notables_by_id=notables_by_id,
             _class_start_by_name=class_start_by_name,
-            class_regions=_class_regions(nodes, adjacency, class_start_by_name, raw.get("groups")),
-            passive_ids=frozenset(
-                i
-                for i, node in nodes.items()
-                if not (
-                    node.is_class_start
-                    or node.is_ascendancy
-                    or node.is_only_image
-                    or node.is_mastery
-                    or node.is_multiple_choice_option
-                )
+            class_regions=_class_regions(
+                nodes, adjacency, class_start_by_name, passive_ids, raw.get("groups")
             ),
+            passive_ids=passive_ids,
             tree_source=tree_source,
         )
 

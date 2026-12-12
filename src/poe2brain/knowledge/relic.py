@@ -1538,7 +1538,9 @@ def pack_relics(
         # Admissible upper bound for remaining completion
         max_possible_cap = _effective_cap(cur_max_hr_bonus + suf_max_hr_bonus[idx])
         cur_capped_hr = min(cur_hr, _effective_cap(cur_max_hr_bonus))
-        rem_hr_headroom = max(0.0, max_possible_cap - cur_capped_hr)
+        # Raising the cap can score resistance already packed, even with no HR left to add.
+        unlocked_hr = min(cur_hr, max_possible_cap) - cur_capped_hr
+        rem_hr_headroom = max(0.0, max_possible_cap - cur_hr)
 
         ub_non_hr = _fractional_upper_bound(suf_non_hr_sorted[idx], rem_cells)
         ub_hr = (
@@ -1547,7 +1549,7 @@ def pack_relics(
             else 0.0
         )
         ub_comb = _fractional_upper_bound(suf_comb_sorted[idx], rem_cells)
-        optimistic_gain = min(ub_non_hr + ub_hr, ub_comb)
+        optimistic_gain = unlocked_hr * hr_weight + min(ub_non_hr + ub_hr, ub_comb)
 
         if cur_obj + optimistic_gain <= best_obj + 1e-9:
             return

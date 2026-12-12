@@ -39,6 +39,7 @@ from poe2brain.knowledge.patch_deltas import (
 )
 from poe2brain.knowledge.zh_aliases import (
     contains_cjk,
+    resolve_entity,
     resolve_fuzzy_zh_candidates,
     translate_zh_query,
 )
@@ -584,7 +585,8 @@ def inspect_gem(
     quality: int = 20,
 ) -> GemInspection:
     orig_raw = name_or_id.strip()
-    q = translate_zh_query(orig_raw)
+    localized = resolve_entity(orig_raw, category="gem") if contains_cjk(orig_raw) else None
+    q = localized or translate_zh_query(orig_raw)
     if q == orig_raw and contains_cjk(orig_raw):
         skill_cands = resolve_fuzzy_zh_candidates(orig_raw, category="skill")
         if len(skill_cands) == 1:
@@ -1259,7 +1261,11 @@ def inspect_unique(db: GamedataDB, name: str) -> UniqueInspection:
         (base_type,),
     )
     item_class = str(base_row["item_class"]) if base_row is not None else slot_cat
-    explicits, has_variants_lines = _clean_unique_lines(json.loads(row["explicits_json"]))
+    # A renamed item's old base is known, but its reworked rolls aren't in this row.
+    stale_mods = unique_delta_fallback and unique_delta_fallback.pob2_0_5_status == "stale_in_0_5"
+    explicits, has_variants_lines = _clean_unique_lines(
+        [] if stale_mods else json.loads(row["explicits_json"])
+    )
     implicits = json.loads(row["implicits_json"])
     raw_src = str(row["drop_source"]) if ("drop_source" in cols and row["drop_source"]) else None
     has_variants_col = bool(row["has_variants"]) if "has_variants" in cols else False
@@ -1332,7 +1338,8 @@ def row_to_augment(row: sqlite3.Row, *, db: GamedataDB | None = None) -> Augment
 
 def inspect_augment(db: GamedataDB, query: str, limit: int = 8) -> list[AugmentSummary]:
     raw_q = query.strip()
-    q = translate_zh_query(raw_q)
+    localized = resolve_entity(raw_q, category="augment") if contains_cjk(raw_q) else None
+    q = localized or translate_zh_query(raw_q)
     if not q or limit <= 0:
         return []
 

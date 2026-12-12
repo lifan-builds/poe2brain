@@ -848,3 +848,49 @@ def test_themes_reexports_color_math_and_look_parsing() -> None:
         "sound_style": "voice_callout",
         "voice_language": "zh",
     }
+
+
+def test_strict_currency_only_hides_priced_items() -> None:
+    from poe2brain.filters.sections import STRICTNESS_POLICIES, bucket_fungible_economy_items
+
+    buckets, priced = bucket_fungible_economy_items(
+        get_filter_gamedata_index(),
+        {"Scroll of Wisdom": 0.01},
+        STRICTNESS_POLICIES[StrictnessTier.UBER_STRICT],
+        league="Standard",
+    )
+    assert priced == 1
+    assert buckets["hide"] == ["Scroll of Wisdom"]
+    assert {"Mirror of Kalandra", "Divine Orb"} <= set(buckets["c"])
+
+
+@pytest.mark.parametrize("operator", ["==", "!="])
+def test_explicit_mod_string_comparison_round_trip(operator: str) -> None:
+    from poe2brain.filters import parse_filter_text
+
+    text = f'Show\n\tHasExplicitMod {operator} "of War"'
+    assert parse_filter_text(text).render().strip() == text
+
+
+def test_healing_preserves_interleaved_import() -> None:
+    from poe2brain.filters import heal_filter_text
+
+    text = 'Show\n\tBaseType == "Divine Orb"\nImport "rest.filter" Optional\nHide\n'
+    healed = heal_filter_text(text).healed_text
+    position = healed.index('Import "rest.filter" Optional')
+    assert healed.index("Divine Orb") < position < healed.index("Hide")
+
+
+def test_mercenary_crossbow_shot_defaults() -> None:
+    ctx = extract_build_filter_context_from_xml(
+        '<PathOfBuilding2><Build className="Mercenary"/>'
+        '<Skills><Skill><Gem nameSpec="Crossbow Shot"/></Skill></Skills></PathOfBuilding2>'
+    )
+    assert ctx.weapon_filter_classes == ["Crossbows"]
+    assert ctx.offhand_filter_classes == []
+
+
+def test_lineage_spirit_and_meta_filter_classes() -> None:
+    classes = get_filter_gamedata_index().basetype_to_classes
+    assert classes["Oisín's Oath"] == {"Support Gems"}
+    assert classes["Blasphemy"] == classes["Arctic Armour"] == {"Skill Gems"}

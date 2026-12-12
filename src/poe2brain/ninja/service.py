@@ -314,11 +314,13 @@ class NinjaBuildsService:
         raw_list = list(payload.get("builds") or [])
         self._corpus_updated_at = str(payload.get("updated_at") or "") or None
 
-        by_ident: dict[tuple[str, str], dict[str, Any]] = {}
+        by_ident: dict[tuple[str, str, str, str], dict[str, Any]] = {}
         for rec in raw_list:
             ident = (
                 str(rec.get("account") or "").lower(),
                 str(rec.get("character") or "").lower(),
+                normalize_league_slug(str(rec.get("league") or DEFAULT_LEAGUE)),
+                str(rec.get("mode") or "sc_trade"),
             )
             if not ident[0] or not ident[1]:
                 continue
@@ -711,17 +713,23 @@ class NinjaBuildsService:
         )
 
     def _find_corpus_fallback(
-        self, account: str, character: str, *, league_slug: str | None = None
+        self, account: str, character: str, *, league: str, mode: str
     ) -> dict[str, Any] | None:
+        league_slug = normalize_league_slug(league)
         acct_low = _normalize_account_tag(account).lower()
         char_low = character.strip().lower()
         if self.corpus_path is None:
-            return self.build_store.find_character(acct_low, char_low, league_slug=league_slug)
+            return self.build_store.find_character(
+                acct_low, char_low, league_slug=league_slug, mode=mode
+            )
         _, corpus = self._ensure_corpus_loaded()
         for rec in corpus:
             if (
                 str(rec.get("account") or "").lower() == acct_low
                 and str(rec.get("character") or "").lower() == char_low
+                and rec.get("league")
+                and normalize_league_slug(rec["league"]) == league_slug
+                and rec.get("mode") == mode
             ):
                 return rec
         return None

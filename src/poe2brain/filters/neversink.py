@@ -890,7 +890,7 @@ def heal_filter_text(
         filter_dir=filter_dir,
         initial_fixes=initial_fixes,
     )
-    healed_text = parsed.render()
+    healed_text = parsed.render(preserve_import_order=True)
     post_report = validator.validate_text(healed_text, filter_dir=filter_dir)
 
     return FilterHealReport(

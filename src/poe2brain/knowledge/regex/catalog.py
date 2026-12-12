@@ -750,9 +750,9 @@ def compile_header_regex(
     if header_key == "tier":
         # Matches BOTH `Waystone (Tier 15)` (live PoE2 tooltip) AND `Waystone Tier: 15`
         if ultra_compact:
-            return rf"r:? {rng}"
+            return rf"r:? {rng}\b"
         if compact:
-            return rf"tier:? {rng}"
+            return rf"tier:? {rng}\b"
         return rf"waystone \(?tier:? {rng}\b"
 
     if header_key == "revives":

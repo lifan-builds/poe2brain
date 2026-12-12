@@ -120,6 +120,8 @@ def merge_build_filter_contexts(contexts: Sequence[BuildFilterContext]) -> Build
 
 def _infer_class_weapon_and_offhand_defaults(hint: str) -> tuple[list[str], list[str]]:
     low = hint.lower()
+    if "crossbow" in low:
+        return (["Crossbows"], [])
     if any(k in low for k in ("ranger", "deadeye", "pathfinder", "arrow", "bow")):
         return (["Bows"], ["Quivers"])
     if any(
@@ -143,7 +145,6 @@ def _infer_class_weapon_and_offhand_defaults(hint: str) -> tuple[list[str], list
             "witchhunter",
             "gemling",
             "tactician",
-            "crossbow",
             "grenade",
             "bolt",
         )

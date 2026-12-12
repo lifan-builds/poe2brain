@@ -7,6 +7,9 @@ from __future__ import annotations
 import json
 import sqlite3
 import sys
+from pathlib import Path
+
+import pytest
 
 from poe2brain.config import REPO_ROOT, get_gamedata_db_path
 from poe2brain.knowledge.meta import MetaService
@@ -452,3 +455,18 @@ def test_xml_inspector_routes_1_0_vs_0_5_tree_node_id_collisions() -> None:
     insp_0_5 = inspect_pob2_xml_or_code(xml_0_5)
     assert insp_0_5.tree_version == "0_5"
     assert "Gore Spike" in insp_0_5.ascendancy_notables
+
+
+def test_missing_historical_tree_leaves_reused_node_unresolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(tmp_path))
+    xml = (
+        '<PathOfBuilding2><Build className="Witch" ascendClassName="Infernalist"/>'
+        '<Tree><Spec treeVersion="0_5" nodes="13174"/></Tree></PathOfBuilding2>'
+    )
+    current = inspect_pob2_xml_or_code(xml.replace("0_5", "1_0"))
+    assert "Vassal of K'Tash" in current.ascendancy_notables
+    old = inspect_pob2_xml_or_code(xml)
+    assert old.tree_version == "0_5"
+    assert not old.ascendancy_notables and not old.keystones and not old.passive_notables

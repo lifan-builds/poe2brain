@@ -449,3 +449,14 @@ def test_regex_presets_1_0_targes_and_official_warnings() -> None:
         built = build_poe2_regex(preset=preset_name)
         assert built.within_client_limit is True
         assert built.regex
+
+
+@pytest.mark.parametrize("ultra", [False, True])
+def test_compact_max_tier_matches_complete_number(ultra: bool) -> None:
+    from poe2brain.knowledge.regex.catalog import compile_header_regex
+
+    pattern = compile_header_regex("tier", max_val=5, compact=True, ultra_compact=ultra)
+    assert re.search(pattern, "Waystone (Tier 5)", re.I)
+    assert re.search(pattern, "Waystone Tier: 1", re.I)
+    assert not re.search(pattern, "Waystone (Tier 15)", re.I)
+    assert not re.search(pattern, "Waystone Tier: 10", re.I)

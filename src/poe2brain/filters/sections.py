@@ -716,7 +716,8 @@ def bucket_fungible_economy_items(
             elif "Augment" in fcs:
                 ex_val = (2.5 if "Soul Core" in bt_name or "Greater" in bt_name else 0.8) * k
             else:
-                ex_val = 0.5 * k
+                tier_buckets["c"].append(bt_name)
+                continue
 
         if ex_val >= 350.0 * k:
             tier_buckets["s_plus"].append(bt_name)
@@ -730,7 +731,7 @@ def bucket_fungible_economy_items(
             is_ssf_league and bt_name in SSF_CORE_CURRENCIES
         ):
             tier_buckets["c"].append(bt_name)
-        elif ex_val >= min_ex:
+        elif ex_val >= min_ex or bt_name not in prices_ex:
             tier_buckets["d"].append(bt_name)
         else:
             tier_buckets["hide"].append(bt_name)

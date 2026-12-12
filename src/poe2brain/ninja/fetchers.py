@@ -27,7 +27,12 @@ from poe2brain.ninja.scoring import (
     _derive_mobility_and_chase,
     _norm_token,
 )
-from poe2brain.ninja.store import compute_pob_hash, normalize_league_slug, utc_now_iso
+from poe2brain.ninja.store import (
+    POB_AUDIT_FIELDS,
+    compute_pob_hash,
+    normalize_league_slug,
+    utc_now_iso,
+)
 from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml, inspect_pob2_xml_or_code
 from poe2brain.pob.cn import (
     cn_export_name,
@@ -464,6 +469,11 @@ def refresh_live_top_records(
                 force_refresh=force_refresh,
             )
             insp = inspect_pob2_xml_or_code(live_code)
+            live_hash = compute_pob_hash(live_code)
+            if live_hash != (cand.get("pob_hash") or compute_pob_hash(cand.get("pob_code"))):
+                for field in POB_AUDIT_FIELDS:
+                    cand.pop(field, None)
+                cand["chaos_immune"] = False
             cand.update(
                 {
                     "class_name": insp.class_name,
@@ -505,7 +515,7 @@ def refresh_live_top_records(
                     "mana": insp.mana,
                     "spirit": insp.spirit,
                     "fetched_at": utc_now_iso(),
-                    "pob_hash": compute_pob_hash(live_code),
+                    "pob_hash": live_hash,
                     "pob_code": live_code,
                     "source": "poeninja_live_pob",
                     "live_refreshed": True,
@@ -1077,14 +1087,16 @@ def fetch_character(
                         "(HTTP 404)."
                     )
         else:
-            fallback = svc._find_corpus_fallback(resolved_acct, resolved_char)
+            fallback = svc._find_corpus_fallback(
+                resolved_acct, resolved_char, league=disp_league, mode=p_snap.mode
+            )
             if fallback is not None and fallback.get("pob_code"):
                 pob_code = str(fallback["pob_code"])
                 source_kind = "poeninja_archived_corpus"
                 notes.append(
                     f"Live poe.ninja PoB endpoint returned HTTP 404 for "
                     f"{resolved_acct}/{resolved_char} (private, renamed, or off-ladder); "
-                    f"served archived {DEFAULT_LEAGUE} {POE2_PATCH} corpus snapshot."
+                    f"served archived {disp_league} corpus snapshot."
                 )
             else:
                 raise LookupError(
@@ -1146,7 +1158,6 @@ def fetch_character(
             "league": rec_league,
             "mode": rec_mode,
             "fetched_at": utc_now_iso(),
-            "audit_patch": POE2_PATCH,
             "source": source_kind,
             "live_refreshed": True,
             "class_name": insp.class_name,
@@ -1194,6 +1205,7 @@ def fetch_character(
             sus = dewatered_audit.sustainable_pinnacle_stats
             wt_record.update(
                 {
+                    "audit_patch": POE2_PATCH,
                     "dewatered_dps": round(float(sus.effective_dps), 2),
                     "dps_inflation_pct": round(float(dewatered_audit.dps_inflation_pct), 2),
                     "dewatered_ehp": round(float(sus.total_ehp), 2),

@@ -515,7 +515,7 @@ def test_character_url_routing_pacing_and_fallbacks(tmp_path: Path) -> None:
             assert res.source_kind == expected_kind
             assert res.pob_code == sample_code
 
-        archived = svc.fetch_character("1031-5196", "JOJOTENF")
+        archived = svc.fetch_character("1031-5196", "JOJOTENF", league="Forbidden Rites")
         assert archived.source_kind == "poeninja_archived_corpus"
         assert archived.ascendancy_name == "Amazon"
         assert archived.notes
@@ -862,3 +862,150 @@ def test_patch_1_0_skill_renames_score_and_match_cleanly() -> None:
     res_mirage = ninja_scoring.filter_and_rank_builds(corpus, q_mirage, primary_snap=snap)
     assert {r["character"] for r in res_mirage.matched} == {"Day0Shards", "LegacyShards"}
     assert all("auto_clear" in r["mobility_tags"] for r in res_mirage.matched)
+
+
+def test_build_store_older_snapshot_cannot_replace_newer_build(tmp_path: Path) -> None:
+    store = BuildStore(tmp_path / "builds.sqlite")
+    identity = {"account": "Player", "character": "Hero"}
+    newer = dict(identity, main_skill="Spark", fetched_at="2026-12-11T01:00:00Z", pob_code="new")
+    older = dict(identity, main_skill="Arc", fetched_at="2026-12-10T01:00:00Z", pob_code="old")
+    store.upsert_build(newer)
+    original = store.find_character("Player", "Hero")
+    store.upsert_many([older])
+    assert store.find_character("Player", "Hero") == original
+
+
+@pytest.mark.parametrize("changed", [{"pob_code": "new"}, {"pob_hash": "new-hash"}])
+def test_build_store_audit_belongs_to_one_pob(tmp_path: Path, changed: dict[str, str]) -> None:
+    store = BuildStore(tmp_path / "builds.sqlite")
+    identity = {"account": "Player", "character": "Hero"}
+    audit = {
+        "dewatered_dps": 900,
+        "dewatered_ehp": 1000,
+        "dps_inflation_pct": 10,
+        "phys_max_hit": 800,
+        "chaos_max_hit": 200,
+        "movement_speed_mod": 1.3,
+        "movement_speed_while_using_skill": 0.5,
+    }
+    store.upsert_build(dict(identity, pob_code="old", chaos_immune=True, **audit))
+    store.upsert_build(dict(identity, pob_code="old"))
+    assert store.find_character("Player", "Hero")["dewatered_dps"] == 900
+    store.upsert_build({**identity, **changed})
+    row = store.find_character("Player", "Hero")
+    assert all(row[field] is None for field in audit)
+    assert row["audit_patch"] is None and not row["chaos_immune"]
+    assert row["pob_code"] == changed.get("pob_code")
+
+
+@pytest.mark.parametrize("offline", [False, True])
+def test_character_404_requires_matching_league_and_mode(tmp_path: Path, offline: bool) -> None:
+    handler, _ = _mock_ninja_handler_factory("")
+    identity = {"account": "missing-0000", "character": "Hero", "pob_code": "<PathOfBuilding2/>"}
+    builds = [
+        dict(identity, league="Standard", mode="hc_trade"),
+        dict(identity, league="Conquerors of Wraeclast", mode="sc_trade"),
+    ]
+    corpus = tmp_path / "builds.json.gz" if offline else None
+    if corpus:
+        with gzip.open(corpus, "wt") as handle:
+            json.dump({"builds": builds}, handle)
+    with NinjaBuildsService(
+        http_client=_make_mock_http_client(handler),
+        cache_dir=tmp_path,
+        corpus_path=corpus,
+        min_uncached_char_interval_seconds=0,
+    ) as svc:
+        if not offline:
+            svc.build_store.upsert_many(builds)
+        with pytest.raises(LookupError, match="404"):
+            svc.fetch_character("missing-0000", "Hero", league="HC Conquerors of Wraeclast")
+        found = svc.fetch_character("missing-0000", "Hero", league="Conquerors of Wraeclast")
+        assert found.source_kind == "poeninja_archived_corpus"
+
+
+@pytest.mark.parametrize(
+    "items_attr, set_attr, slot",
+    [
+        ('weaponSet="2"', "", "Weapon 1 Set 2"),
+        ('weaponSet="1"', 'weaponSet="3"', "Weapon 1 Set 3"),
+        ("", 'useSecondWeaponSet="true"', "Weapon 1 Swap"),
+    ],
+)
+def test_inspector_selects_active_weapon_set(items_attr: str, set_attr: str, slot: str) -> None:
+    xml = f"""<PathOfBuilding2><Items {items_attr}>
+        <Item id="1">Rarity: NORMAL
+Artillery Bow</Item>
+        <Item id="2">Rarity: NORMAL
+Acrid Wand</Item>
+        <ItemSet id="1" {set_attr}>
+            <Slot name="Weapon 1" itemId="1"/><Slot name="{slot}" itemId="2"/>
+        </ItemSet></Items></PathOfBuilding2>"""
+    assert inspect_pob2_xml_or_code(xml).weapon_types == ["Wand"]
+
+
+@pytest.mark.parametrize(
+    "base, expected",
+    [
+        ("Amphora Trap", "Trap"),
+        ("Aureate Targe", "Targe"),
+        ("Aegis Buckler", "Buckler"),
+        ("Aged Tower Shield", "Tower Shield"),
+        ("Blacksteel Crest Shield", "Crest Shield"),
+    ],
+)
+def test_inspector_trap_and_split_shields(base: str, expected: str) -> None:
+    xml = (
+        f'<PathOfBuilding2><Items><Item id="1">Rarity: NORMAL\n{base}</Item>'
+        '<ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet></Items></PathOfBuilding2>'
+    )
+    assert inspect_pob2_xml_or_code(xml).weapon_types == [expected]
+
+
+def test_disabled_groups_cannot_select_main_skill_or_contribute_supports() -> None:
+    inspected = inspect_pob2_xml_or_code("""<PathOfBuilding2><Build mainSocketGroup="1"/>
+        <Skills>
+            <Skill enabled="false"><Gem nameSpec="Arc"/><Gem nameSpec="Pierce I"/></Skill>
+            <Skill><Gem nameSpec="Spark"/><Gem nameSpec="Rapid Attacks I"/></Skill>
+            <Skill enabled="false"><Gem nameSpec="Spark"/><Gem nameSpec="Pierce I"/></Skill>
+        </Skills></PathOfBuilding2>""")
+    assert inspected.main_skill == "Spark"
+    assert inspected.active_skills == ["Spark"]
+    assert inspected.main_skill_supports == inspected.support_gems == ["Rapid Attacks I"]
+    assert [group.index for group in inspected.skill_groups] == [2]
+
+
+@pytest.mark.parametrize("term, expected", [("Witch", "Witch"), ("!Witch", "Mercenary")])
+def test_canonical_class_filter_distinguishes_witchhunter(term: str, expected: str) -> None:
+    from poe2brain.models.ninja import NinjaSnapshotInfo
+    from poe2brain.ninja.scoring import filter_and_rank_builds, parse_search_query
+
+    result = filter_and_rank_builds(
+        [
+            {"class_name": "Mercenary", "ascendancy_name": "Witchhunter"},
+            {"class_name": "Witch", "ascendancy_name": "Infernalist"},
+        ],
+        parse_search_query(class_name=term),
+        primary_snap=NinjaSnapshotInfo(league_name="Standard", league_url="standard"),
+    )
+    assert [row["class_name"] for row in result.top_records] == [expected]
+
+
+def test_live_refresh_clears_previous_audit_in_results_and_store(tmp_path: Path) -> None:
+    xml = '<PathOfBuilding2><Build level="91"/></PathOfBuilding2>'
+    handler, _ = _mock_ninja_handler_factory(xml)
+    with NinjaBuildsService(
+        http_client=_make_mock_http_client(handler), cache_dir=tmp_path, auto_sync_index=False
+    ) as svc:
+        svc.build_store.upsert_build(
+            {
+                "account": "Player",
+                "character": "Hero",
+                "league": "Forbidden Rites",
+                "pob_code": '<PathOfBuilding2><Build level="90"/></PathOfBuilding2>',
+                "dewatered_dps": 900,
+            }
+        )
+        entry = svc.search_builds("Forbidden Rites", refresh_live_top=1).builds[0]
+        assert entry.level == 91 and entry.dewatered_dps is None
+        assert svc.build_store.find_character("Player", "Hero")["dewatered_dps"] is None

@@ -481,9 +481,9 @@ def get_filter_gamedata_index(db_path: Path | None = None) -> FilterGamedataInde
             if not name or name.startswith("[DNT]"):
                 continue
             s = basetype_classes.setdefault(name, set())
-            if gem_kind == "support":
+            if gem_kind in ("support", "lineage_support"):
                 s.add("Support Gems")
-            elif gem_kind == "active":
+            elif gem_kind in ("active", "spirit", "meta"):
                 s.add("Skill Gems")
             basetype_drop.setdefault(name, 1)
             if is_live:
@@ -638,24 +638,20 @@ class ParsedStatement:
     def render(self) -> str:
         if self.keyword == "Continue":
             base = "\tContinue"
-        elif self.keyword == "HasExplicitMod":
-            op_part = ""
-            vals = list(self.values)
-            qflags = list(self.quoted_flags)
-            if self.operator and vals and vals[0].isdigit():
-                op_part = f" {self.operator}{vals.pop(0)}"
-                qflags.pop(0)
-            formatted = [
-                f'"{v}"' if q or " " in v else v for v, q in zip(vals, qflags, strict=False)
-            ]
-            rhs = (" " + " ".join(formatted)) if formatted else ""
-            base = f"\tHasExplicitMod{op_part}{rhs}"
         else:
             op_str = f" {self.operator}" if self.operator else ""
             formatted = [
                 f'"{v}"' if q or " " in v else v
                 for v, q in zip(self.values, self.quoted_flags, strict=False)
             ]
+            # Count comparisons require an attached number, e.g. HasExplicitMod >=2.
+            if (
+                self.keyword == "HasExplicitMod"
+                and self.operator
+                and formatted
+                and formatted[0].isdigit()
+            ):
+                op_str += formatted.pop(0)
             rhs = (" " + " ".join(formatted)) if formatted else ""
             base = f"\t{self.keyword}{op_str}{rhs}"
         return f"{base} # {self.comment}" if self.comment else base
