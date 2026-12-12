@@ -204,7 +204,7 @@ def _merge_codex_toml_file(
     block = _format_codex_toml_block(entry)
     content = path.read_text(encoding="utf-8") if path.is_file() else ""
     if _CODEX_SECTION_RE.search(content):
-        updated = _CODEX_SECTION_RE.sub(block, content, count=1)
+        updated = _CODEX_SECTION_RE.sub(lambda _: block, content, count=1)
     else:
         sep = "\n" if content and not content.endswith("\n") else ""
         blank = "\n" if content.strip() else ""

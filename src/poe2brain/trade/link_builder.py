@@ -9,6 +9,7 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Literal
 from urllib.parse import quote
 
@@ -756,9 +757,7 @@ def _parse_price_bound(
     if unit_raw in ("c", "chaos"):
         return amt, "chaos"
     if unit_raw in ("e", "ex", "exalted"):
-        # Omit explicit currency option for Exalted so GGG compares Exalted Orb Equivalent
-        # across Divine and Exalted listings unless price_currency="exalted" is passed.
-        return amt, None
+        return amt, "exalted"
     if unit_raw in VALID_PRICE_CURRENCIES:
         return amt, unit_raw
     return amt, None
@@ -926,10 +925,18 @@ def _parse_stat_spec(item: Any, *, expect_weight: bool = False) -> _ParsedStatSp
         work = cm.group("left").strip()
         op = cm.group("op")
         val = float(cm.group("val"))
+        if op in (">", "<"):
+            fractional = work.lower() in {
+                "aps", "attacks per second", "reload time", "dps", "total dps",
+                "pdps", "physical dps", "edps", "elemental dps",
+            }
+            scale = 100 if fractional or not val.is_integer() else 1
+            ticks = Decimal(cm.group("val")) * scale
+            val = (math.floor(ticks) + 1 if op == ">" else math.ceil(ticks) - 1) / scale
         if op in (">=", ">"):
-            min_v = val if op == ">=" else (val + 1 if val.is_integer() else val)
+            min_v = val
         elif op in ("<=", "<"):
-            max_v = val if op == "<=" else (val - 1 if val.is_integer() else val)
+            max_v = val
         elif op in ("=", "=="):
             min_v = val
             max_v = val
@@ -1071,13 +1078,19 @@ def _set_range(
     min_v: float | int | None = None,
     max_v: float | int | None = None,
 ) -> None:
-    rng: dict[str, Any] = {}
+    if min_v is None and max_v is None:
+        return
+    filters = filters_block.setdefault(group, {"filters": {}})["filters"]
+    _intersect_bounds(filters.setdefault(key, {}), min_v, max_v)
+
+
+def _intersect_bounds(
+    bounds: dict[str, Any], min_v: float | None, max_v: float | None
+) -> None:
     if min_v is not None:
-        rng["min"] = min_v
+        bounds["min"] = max(bounds.get("min", min_v), min_v)
     if max_v is not None:
-        rng["max"] = max_v
-    if rng:
-        filters_block.setdefault(group, {"filters": {}})["filters"][key] = rng
+        bounds["max"] = min(bounds.get("max", max_v), max_v)
 
 
 def _set_option(filters_block: dict[str, Any], group: str, key: str, opt: str) -> None:
@@ -1507,7 +1520,11 @@ def build_trade_link(
     # Trade filters (price, gold fee, indexed, collapse, sale_type, seller)
     min_p_amt, min_p_cur = _parse_price_bound(min_price)
     max_p_amt, max_p_cur = _parse_price_bound(max_price)
-    eff_cur: str | None = None
+    if max_p_cur and min_p_cur and max_p_cur != min_p_cur:
+        raise ValueError(
+            f"Conflicting min_price currency ({min_p_cur}) and max_price currency ({max_p_cur})."
+        )
+    eff_cur = max_p_cur or min_p_cur
     if price_currency is not None:
         c_low = price_currency.strip().lower()
         c_alias = {"d": "divine", "div": "divine", "c": "chaos", "e": "exalted", "ex": "exalted"}
@@ -1517,13 +1534,9 @@ def build_trade_link(
                 f"Invalid price_currency {price_currency!r}; "
                 f"expected one of {sorted(VALID_PRICE_CURRENCIES)}"
             )
-    elif max_p_cur or min_p_cur:
-        eff_cur = max_p_cur or min_p_cur
-        if max_p_cur and min_p_cur and max_p_cur != min_p_cur:
-            raise ValueError(
-                f"Conflicting min_price currency ({min_p_cur}) and "
-                f"max_price currency ({max_p_cur})."
-            )
+    elif eff_cur == "exalted":
+        # Exalted-equivalent searches include Divine listings unless explicitly restricted.
+        eff_cur = None
     if min_p_amt is not None or max_p_amt is not None or eff_cur is not None:
         price_obj: dict[str, Any] = {}
         if eff_cur is not None:
@@ -1558,7 +1571,7 @@ def build_trade_link(
         }
 
     # Stat Groups Construction
-    and_filters: list[dict[str, Any]] = []
+    and_by_stat: dict[tuple[str, int | str | None], dict[str, Any]] = {}
     auto_count_groups: list[dict[str, Any]] = []
     explicit_groups: list[dict[str, Any]] = []
 
@@ -1698,7 +1711,15 @@ def build_trade_link(
             for tid in best.trade_ids
         ]
         if len(entries) == 1:
-            and_filters.append(entries[0])
+            entry = entries[0]
+            value = entry.get("value", {})
+            key = (entry["id"], value.get("option"))
+            if key in and_by_stat and value:
+                _intersect_bounds(
+                    and_by_stat[key].setdefault("value", {}), value.get("min"), value.get("max")
+                )
+            else:
+                and_by_stat.setdefault(key, entry)
         else:
             auto_count_groups.append({"type": "count", "value": {"min": 1}, "filters": entries})
         resolved_filters.append(
@@ -1894,6 +1915,7 @@ def build_trade_link(
                 "Hit Chance to local #% increased Critical Hit Chance."
             )
 
+    and_filters = list(and_by_stat.values())
     # Collapse ambiguous-ID count(min=1) groups first to respect GGG's <=3 stat-group cap
     cap_unauth_stat_groups(
         and_filters,

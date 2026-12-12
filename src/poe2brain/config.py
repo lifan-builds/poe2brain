@@ -62,7 +62,7 @@ def get_gamedata_patch(db_path: Path | None = None) -> str:
     target = db_path if db_path is not None else get_gamedata_db_path()
     if target.is_file():
         try:
-            con = sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)
+            con = sqlite3.connect(f"{target.resolve().as_uri()}?mode=ro", uri=True)
             try:
                 row = con.execute("SELECT value FROM meta WHERE key = 'patch'").fetchone()
                 if row and row[0]:
@@ -99,7 +99,6 @@ def normalize_league_name(league: str | None) -> str:
         return base
     if low in (
         "hc",
-        "hardcore",
         f"hc {base.lower()}",
         f"hardcore {base.lower()}",
         "专家",
@@ -122,7 +121,7 @@ def normalize_league_name(league: str | None) -> str:
         return f"HC SSF {base}"
     if low in ("standard", "永久", "永久服"):
         return "Standard"
-    if low in ("hardcore standard", "hc standard", "永久专家"):
+    if low in ("hardcore", "hardcore standard", "hc standard", "永久专家"):
         return "Hardcore"
     return raw
 CONTACT_EMAIL: str = "lifan.builds@gmail.com"

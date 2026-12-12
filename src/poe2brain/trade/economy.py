@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import difflib
 import os
+import statistics
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -262,6 +263,9 @@ class EconomyService:
 
         rates = self.get_reference_rates(league)
         for cand in _candidate_alias_slugs(currency):
+            if cand in ("divine", "chaos"):
+                unit = rates.divine_exalted if cand == "divine" else rates.chaos_exalted
+                return float(amount) * unit if unit and unit > 0 else None
             unit = rates.rates_in_exalted.get(cand)
             if unit is not None and unit > 0:
                 return float(amount) * unit
@@ -482,9 +486,9 @@ class EconomyService:
         anomalies: list[str] = []
         prices = crafting_prices_ex(snap, anomalies=anomalies)
         prices["Exalted Orb"] = 1.0
-        if snap.rates.divine_exalted > 0:
+        if snap.rates.divine_exalted:
             prices["Divine Orb"] = float(snap.rates.divine_exalted)
-        if snap.rates.chaos_exalted > 0:
+        if snap.rates.chaos_exalted:
             prices["Chaos Orb"] = float(snap.rates.chaos_exalted)
         return PriceSnapshot(
             prices, f"live_economy:{league}", snap.updated_at, notes=tuple(anomalies)
@@ -678,8 +682,8 @@ class EconomyService:
                 and entry.ninja_exalted is not None
                 and entry.scout_exalted > 0
                 and entry.ninja_exalted > 0
-                and scout_div_ex > 0
-                and ninja_div_ex > 0
+                and scout_div_ex
+                and ninja_div_ex
             ):
                 scout_in_div = entry.scout_exalted / scout_div_ex
                 ninja_in_div = entry.ninja_exalted / ninja_div_ex
@@ -726,8 +730,8 @@ class EconomyService:
 
             for uq in uniques:
                 qty = uq.quantity or 0
-                div_val = uq.divine or (uq.exalted / rates.divine_exalted)
-                if qty < 5 or div_val < 1.0:
+                div_val = uq.divine
+                if qty < 5 or div_val is None or div_val < 1.0:
                     continue
                 if uq.is_chanceable and div_val >= 2.0:
                     opportunities.append(
@@ -784,7 +788,7 @@ class EconomyService:
         *,
         league: str,
         div_ex: float,
-        chaos_ex: float,
+        chaos_ex: float | None,
     ) -> CurrencyQuote | None:
         """Fetch live Trade2 securable floor quote for non-Alva boss tickets (e.g. Djinn Barya)."""
         if item_name not in ("Djinn Barya", "Test of Time Barya"):
@@ -831,7 +835,7 @@ class EconomyService:
                     category="map.barya",
                     league=normalize_league_name(league),
                     exalted=round(float(floor_ex), 4),
-                    chaos=round(float(floor_ex) / chaos_ex, 4) if chaos_ex > 0 else None,
+                    chaos=round(float(floor_ex) / chaos_ex, 4) if chaos_ex else None,
                     divine=round(float(floor_ex) / div_ex, 4) if div_ex > 0 else None,
                     source="trade2_floor",
                 )
@@ -850,15 +854,16 @@ class EconomyService:
     ) -> dict[str, Any]:
         """Compare live PoE2 Pinnacle Boss & Trial entry costs against chase unique drops."""
         rates = self.get_reference_rates(league, force_refresh=force_refresh)
-        div_ex = float(rates.divine_exalted or 450.0)
-        chaos_ex = float(rates.chaos_exalted or 30.0)
+        div_ex = rates.divine_exalted
+        if not div_ex:
+            raise ValueError(f"Divine Orb rate is unavailable for {league!r}.")
         return calculate_boss_ev(
             league,
             divine_exalted=div_ex,
             get_price_fn=lambda name: self.get_price(name, league=league, force_refresh=False),
             encounter=encounter,
             trade_floor_price_fn=lambda name: self._lookup_trade2_ticket_floor(
-                name, league=league, div_ex=div_ex, chaos_ex=chaos_ex
+                name, league=league, div_ex=div_ex, chaos_ex=rates.chaos_exalted
             ),
         )
 
@@ -875,7 +880,7 @@ class EconomyService:
     ) -> dict[str, Any]:
         """Dynamically aggregate live priced items, liquidity, and 7d momentum by category."""
         snap = self._ensure_snapshot(league, force_refresh=force_refresh)
-        div_ex = max(1.0, float(snap.rates.divine_exalted or 450.0))
+        div_ex = snap.rates.divine_exalted
         cat_set = {c.strip().lower() for c in categories if c and c.strip()}
         toks = tuple(t.strip().lower() for t in (token_filter or ()) if t and t.strip())
         ent_toks = tuple(t.strip().lower() for t in (entry_tokens or ()) if t and t.strip())
@@ -900,7 +905,7 @@ class EconomyService:
                             "name": entry.name,
                             "category": entry.category,
                             "exalted": round(entry.quote.exalted, 2),
-                            "divine": round(entry.quote.exalted / div_ex, 3),
+                            "divine": round(entry.quote.exalted / div_ex, 3) if div_ex else None,
                             "volume_divine": (
                                 round(entry.volume_divine, 2)
                                 if entry.volume_divine is not None
@@ -938,10 +943,10 @@ class EconomyService:
 
         # Cap extreme non-exchange unique outliers (e.g. The Last Flame / 1-listing relics)
         # when computing median/p90 payout percentiles by sorting raw divine prices.
-        div_vals = sorted(e.quote.exalted / div_ex for e in pool if e.quote)
-        median_div = round(div_vals[len(div_vals) // 2], 3) if div_vals else 0.0
+        div_vals = sorted(e.quote.exalted / div_ex for e in pool if e.quote) if div_ex else []
+        median_div = round(statistics.median(div_vals), 3) if div_vals else None
         p90_idx = min(len(div_vals) - 1, int(len(div_vals) * 0.90)) if div_vals else 0
-        p90_div = round(div_vals[p90_idx], 3) if div_vals else 0.0
+        p90_div = round(div_vals[p90_idx], 3) if div_vals else None
 
         pool.sort(
             key=lambda e: (
@@ -956,7 +961,7 @@ class EconomyService:
                 "name": e.name,
                 "category": e.category,
                 "exalted": round(e.quote.exalted, 2),
-                "divine": round(e.quote.exalted / div_ex, 3),
+                "divine": round(e.quote.exalted / div_ex, 3) if div_ex else None,
                 "volume_divine": (
                     round(e.volume_divine, 2) if e.volume_divine is not None else None
                 ),
@@ -1051,17 +1056,17 @@ class EconomyService:
         *,
         force_refresh: bool = False,
     ) -> dict[str, Any]:
-        """Return real snapshot fetch timestamp (ISO-8601 UTC) and age in seconds."""
+        """Report local fetch time and the age of the underlying market sample."""
         snap = self._ensure_snapshot(league, force_refresh=force_refresh)
         now = self._now_fn()
-        age_sec = max(0, int(round(now - snap.fetched_at)))
+        age = now - datetime.fromisoformat(snap.updated_at).timestamp() if snap.updated_at else None
         return {
             "fetched_at": datetime.fromtimestamp(snap.fetched_at, UTC).strftime(
                 "%Y-%m-%dT%H:%M:%SZ"
             ),
-            "data_age_seconds": age_sec,
+            "data_age_seconds": max(0, round(age)) if age is not None else None,
             "ttl_seconds": int(self.ttl_seconds),
-            "stale": (now - snap.fetched_at) > self.ttl_seconds,
+            "stale": age > self.ttl_seconds if age is not None else None,
         }
 
     def _ensure_snapshot(self, league: str, *, force_refresh: bool = False) -> _LeagueSnapshot:

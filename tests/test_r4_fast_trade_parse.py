@@ -444,3 +444,14 @@ def test_fast_trade_cache_rebuild_and_zero_heavy_imports(tmp_path: Path) -> None
     assert len(payload["stale_base_warnings"]) == 1
     assert payload["unrecognized_mods"] == ["Grants 999% increased Quantum Resonance on Tuesdays"]
     assert idx_file.is_file() and idx_file.stat().st_size > 10_000
+
+
+def test_magic_base_in_fast_and_bundle_indexes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+    text = "Item Class: Spears\nRarity: Magic\nBladed Spear of the Bear"
+    fast = fast_parse_clipboard_item_dict(text)
+    parsed = parse_clipboard_item(text, bundle=get_default_bundle())
+    assert fast["base_type"] == parsed.base_type == "Bladed Spear"
+    assert fast["stale_base_warnings"] == parsed.stale_base_warnings == []

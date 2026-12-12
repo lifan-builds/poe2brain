@@ -559,3 +559,40 @@ def test_w07a_maxroll_guide_404_fallback_and_mobalytics_cf_handoff() -> None:
         assert "browser" in exc_cf.value.hint.lower()
     finally:
         client.close()
+
+
+def test_top_five_audit_budgets_every_finalist(shared_pob_service: BuildService) -> None:
+    from poe2brain.upgrade_auditor import (
+        _allocate_slot_budgets,
+        audit_build_upgrades,
+        get_example_build,
+    )
+
+    budgets = _allocate_slot_budgets(10, 6)
+    assert len(budgets) == 6 and min(budgets) > 0
+    report = audit_build_upgrades(
+        get_example_build("amazon").pob_code,
+        top_k=5,
+        budget_divine=10,
+        live_trade=False,
+        service=shared_pob_service,
+    )
+    assert 0 < len(report.top_upgrades) <= 5
+    assert report.estimated_spend_divine <= 10
+
+
+def test_audit_http_honors_configured_and_explicit_league() -> None:
+    from unittest.mock import Mock
+
+    from poe2brain.web_app import AuditWebEngine
+
+    audit = Mock()
+    audit.return_value.model_dump.return_value = {}
+    engine = AuditWebEngine(service=Mock(), audit_fn=audit, default_league="Standard")
+    for extra, expected in [({}, "Standard"), ({"league": "Hardcore"}, "Hardcore")]:
+        body = json.dumps({"pob_code": "sample", "include_card_html": False, **extra})
+        response = engine.handle_request(
+            "POST", "/api/audit", {"Content-Type": "application/json"}, body.encode()
+        )
+        assert response.status == 200
+        assert audit.call_args.kwargs["league"] == expected

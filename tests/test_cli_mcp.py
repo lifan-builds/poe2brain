@@ -2152,3 +2152,63 @@ def test_pob_tree_region_and_path_cli_mcp(isolated_cli_env: dict[str, str]) -> N
         check=True,
     )
     assert json.loads(proc.stdout) == route
+
+
+def test_cli_and_mcp_preserve_unpriced_currency(monkeypatch, tmp_path) -> None:
+    from poe2brain.config import DEFAULT_LEAGUE
+    from poe2brain.trade.economy import EconomyService, _build_league_snapshot
+
+    query = "Orb of Transmutation"
+    snap = _build_league_snapshot(
+        league=DEFAULT_LEAGUE,
+        fetched_at=100,
+        scout_refs=[],
+        scout_items=[
+            {"ApiId": "transmute", "Text": query},
+            {
+                "ApiId": "greater-orb-of-transmutation",
+                "Text": f"Greater {query}",
+                "CurrentPrice": 8,
+            },
+        ],
+        ninja_payloads={},
+    )
+    with EconomyService(cache_dir=tmp_path, now_fn=lambda: 100) as econ:
+        econ._snapshots[DEFAULT_LEAGUE] = snap
+        monkeypatch.setattr(mcp_mod, "get_economy_service", lambda: econ)
+        assert econ.get_price(query) is None
+        assert econ.search_prices(query)[0].exalted == 8
+        cli = CliRunner().invoke(app, ["econ", "price", query, "--json"])
+        assert cli.exit_code == 1
+        for result in (json.loads(cli.stdout), mcp_mod.poe2_currency_price(query)):
+            assert result["error_type"] == "KeyError"
+            assert query in result["error"]
+            assert "exalted" not in result
+
+
+def test_plan_exalted_budgets_and_unavailable_divine_rate(monkeypatch) -> None:
+    from unittest.mock import Mock
+
+    from poe2brain.mcp.trade_tools import _resolve_plan_budgets_exalted
+
+    econ = Mock()
+    econ.get_reference_rates.return_value.divine_exalted = None
+    monkeypatch.setattr(mcp_mod, "get_economy_service", lambda: econ)
+    assert _resolve_plan_budgets_exalted(["100 exalted", "50ex"], league="Standard") == [100, 50]
+    econ.get_reference_rates.assert_not_called()
+    with pytest.raises(ValueError, match="rate unavailable"):
+        _resolve_plan_budgets_exalted("2d", league="Standard")
+
+
+@pytest.mark.parametrize("live_books", [True, False])
+def test_ladder_forwards_volume_and_live_books(monkeypatch, live_books) -> None:
+    from unittest.mock import Mock
+
+    scanner = Mock()
+    monkeypatch.setattr(mcp_mod, "get_arbitrage_scanner", lambda: scanner)
+    mcp_mod.execute_scan_arbitrage(
+        starting_exalted=100, min_volume_divine=3.5, live_books=live_books
+    )
+    args = scanner.build_compounding_ladder.call_args.kwargs
+    assert args["min_volume_divine"] == 3.5
+    assert args["include_live_exchange"] is live_books

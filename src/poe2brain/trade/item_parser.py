@@ -831,8 +831,13 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
                     break
 
         if rarity == ItemRarity.MAGIC and identified:
+            from poe2brain.cli._fast_trade import _extract_magic_base_type
+
             name = line_a
-            base_type = bundle.extract_magic_base_type(cleaned_single) or cleaned_single
+            base_type = (
+                _extract_magic_base_type(cleaned_single, bundle.base_item_names_desc)
+                or cleaned_single
+            )
         elif rarity in (ItemRarity.GEM, ItemRarity.CURRENCY):
             if item_class and item_class.startswith("Uncut "):
                 base_type = re.sub(r"\s*\(Level\s+\d+\)$", "", cleaned_single)

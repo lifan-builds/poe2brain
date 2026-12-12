@@ -153,7 +153,7 @@ def resolve_crafting_price_snapshot(
 
     region = INTERNATIONAL_PROXY if get_game_realm() == GameRealm.CN else INTERNATIONAL
     snapshot: PriceSnapshot | None = None
-    if not offline_only and not os.environ.get(PRICE_SNAPSHOT_ENV):
+    if region == INTERNATIONAL and not offline_only and not os.environ.get(PRICE_SNAPSHOT_ENV):
         import httpx
 
         from poe2brain.mcp.common import get_economy_service

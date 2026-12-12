@@ -2,7 +2,6 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -89,26 +88,20 @@ def _resolve_plan_budgets_exalted(
     resolved: list[float] = []
     div_rate: float | None = None
     for item in raw_items:
-        if isinstance(item, str):
-            s = item.strip().lower()
-            if s.endswith(("d", "div", "divine")):
-                num_str = re.sub(r"(?:divine|div|d)$", "", s).strip()
-                amt = float(num_str)
-                if div_rate is None:
-                    rates = common.get_economy_service().get_reference_rates(league)
-                    if rates.divine_exalted <= 0:
-                        raise ValueError(
-                            f"Live Divine->Exalted rate unavailable in {league!r}; "
-                            "pass Exalted budgets directly."
-                        )
-                    div_rate = float(rates.divine_exalted)
-                resolved.append(round(amt * div_rate, 4))
-                continue
-            if s.endswith(("e", "ex", "exalted")):
-                s = re.sub(r"(?:exalted|ex|e)$", "", s).strip()
-            resolved.append(float(s))
-        else:
-            resolved.append(float(item))
+        parsed = common.parse_unified_budget(item)
+        if parsed is None:
+            raise ValueError("Budget ceiling cannot be empty.")
+        amt, unit = parsed
+        if unit == "div":
+            if div_rate is None:
+                div_rate = common.get_economy_service().get_reference_rates(league).divine_exalted
+                if div_rate is None or div_rate <= 0:
+                    raise ValueError(
+                        f"Live Divine->Exalted rate unavailable in {league!r}; "
+                        "pass Exalted budgets directly."
+                    )
+            amt = round(amt * div_rate, 4)
+        resolved.append(amt)
     return resolved
 
 
@@ -182,10 +175,7 @@ def poe2_currency_price(
             return out_rates
         quote = econ.get_price(query, league=league, category=category)
         if quote is None:
-            matches = econ.search_prices(query, league=league, category=category, limit=5)
-            if not matches:
-                raise KeyError(f"No market quote found for {query!r} in {league!r}.")
-            quote = matches[0]
+            raise KeyError(f"No market quote found for {query!r} in {league!r}.")
         out = quote.model_dump(mode="json")
         out["reference_rates"] = {
             "exalted": 1.0,
@@ -285,7 +275,7 @@ def execute_farming_strategy(
             amt, unit = parsed
             if unit == "div":
                 rates = econ.get_reference_rates(league, force_refresh=force_refresh)
-                if rates.divine_exalted <= 0:
+                if rates.divine_exalted is None or rates.divine_exalted <= 0:
                     raise ValueError(f"Divine Orb rate is unavailable for {league!r}.")
                 budget_ex = amt * float(rates.divine_exalted)
             else:
@@ -359,8 +349,9 @@ def execute_scan_arbitrage(
         if eff_start_ex is None and parsed_budget is not None:
             amt, unit = parsed_budget
             if unit == "div":
-                rates = scanner.economy.get_reference_rates(league)
-                div_ex = float(rates.divine_exalted) if rates.divine_exalted > 0 else 450.0
+                div_ex = scanner.economy.get_reference_rates(league).divine_exalted
+                if div_ex is None or div_ex <= 0:
+                    raise ValueError(f"Divine Orb rate is unavailable for {league!r}.")
                 eff_start_ex = amt * div_ex
             else:
                 eff_start_ex = amt
@@ -375,8 +366,8 @@ def execute_scan_arbitrage(
             gold_budget=eff_gold,
             target_divine=eff_target_div,
             league=league,
-            min_volume_divine=min(min_volume_divine, 0.8),
-            include_live_exchange=False,
+            min_volume_divine=min_volume_divine,
+            include_live_exchange=live_books,
             force_refresh=force_refresh,
         )
         return ladder.model_dump(mode="json")
@@ -387,8 +378,9 @@ def execute_scan_arbitrage(
         if unit == "div":
             eff_max_inv_div = amt
         else:
-            rates = scanner.economy.get_reference_rates(league)
-            div_ex = float(rates.divine_exalted) if rates.divine_exalted > 0 else 450.0
+            div_ex = scanner.economy.get_reference_rates(league).divine_exalted
+            if div_ex is None or div_ex <= 0:
+                raise ValueError(f"Divine Orb rate is unavailable for {league!r}.")
             eff_max_inv_div = round(amt / div_ex, 4)
 
     eff_max_gold = max_gold_per_cycle if max_gold_per_cycle is not None else gold
@@ -554,10 +546,12 @@ def execute_triage_dump(
     live_trade: bool = True,
     league: str = DEFAULT_LEAGUE,
 ) -> dict[str, Any]:
+    from poe2brain.trade.advisor import TradeAdvisor
     from poe2brain.trade.item_parser import split_multi_item_clipboard_dump
 
+    advisor = common.get_trade_advisor() if live_trade else TradeAdvisor()
     split_list = split_multi_item_clipboard_dump(items)
-    report = common.get_trade_advisor().triage_clipboard_dump(
+    report = advisor.triage_clipboard_dump(
         split_list,
         league=league,
         min_sell_exalted=min_exalted,

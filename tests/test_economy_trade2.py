@@ -1755,3 +1755,64 @@ def test_fuzzy_price_lookup_tolerates_typos_but_never_swaps_items(tmp_path: Path
         assert typo and typo[0].id == "exalted"
     finally:
         econ.close()
+
+
+def test_missing_reference_rates_stay_unpriced(tmp_path: Path) -> None:
+    from poe2brain.trade.economy_sources import (
+        _build_league_snapshot,
+        export_snapshot_dict,
+        load_snapshot_from_dict,
+    )
+
+    snap = _build_league_snapshot(
+        league=DEFAULT_LEAGUE, fetched_at=100, scout_refs=[], scout_items=[], ninja_payloads={}
+    )
+    restored = load_snapshot_from_dict(export_snapshot_dict(snap), fetched_at=100)
+    with EconomyService(cache_dir=tmp_path, now_fn=lambda: 100) as econ:
+        econ._snapshots[DEFAULT_LEAGUE] = restored
+        rates = econ.get_reference_rates()
+        assert rates.divine_exalted is rates.chaos_exalted is rates.chaos_per_divine is None
+        for currency in ("Divine Orb", "d", "Chaos Orb", "c"):
+            assert econ.convert_to_exalted(2, currency) is None
+        assert econ.convert_to_exalted(2, "ex") == 2
+        prices = econ.get_crafting_price_snapshot().prices_ex
+        assert prices["Exalted Orb"] == 1.0
+        assert "Divine Orb" not in prices and "Chaos Orb" not in prices
+        summary = econ.get_category_market_summary(["currency"])
+        assert summary["median_liquid_divine"] is None
+        assert summary["top_liquid_items"][0]["divine"] is None
+
+
+def test_sample_age_is_distinct_from_cache_expiration(tmp_path: Path) -> None:
+    from poe2brain.trade.economy_sources import _build_league_snapshot
+
+    snap = _build_league_snapshot(
+        league=DEFAULT_LEAGUE, fetched_at=3600, scout_refs=[], scout_items=[], ninja_payloads={}
+    )
+    snap.updated_at = "1970-01-01T00:00:00Z"
+    with EconomyService(cache_dir=tmp_path, now_fn=lambda: 3610, ttl_seconds=60) as econ:
+        econ._snapshots[DEFAULT_LEAGUE] = snap
+        info = econ.get_snapshot_freshness()
+        assert info["fetched_at"] == "1970-01-01T01:00:00Z"
+        assert info["data_age_seconds"] == 3610
+        assert info["stale"] is True
+        assert econ.get_reference_rates() is snap.rates
+
+
+def test_even_category_median_and_partial_reference_rates(tmp_path: Path) -> None:
+    from poe2brain.trade.economy_sources import _build_league_snapshot
+
+    snap = _build_league_snapshot(
+        league=DEFAULT_LEAGUE,
+        fetched_at=100,
+        scout_refs=[{"ApiId": "divine", "RelativePrice": 50}],
+        scout_items=[
+            {"Text": "First", "CategoryApiId": "runes", "CurrentPrice": 50},
+            {"Text": "Second", "CategoryApiId": "runes", "CurrentPrice": 150},
+        ],
+        ninja_payloads={},
+    )
+    with EconomyService(cache_dir=tmp_path, now_fn=lambda: 100) as econ:
+        econ._snapshots[DEFAULT_LEAGUE] = snap
+        assert snap.rates.chaos_exalted is snap.rates.chaos_per_divine is None
+        assert econ.get_category_market_summary(["runes"])["median_liquid_divine"] == 2.0

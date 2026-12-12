@@ -1112,7 +1112,7 @@ class AuditWebEngine:
             )
 
         # Allow `source` or `build` as ergonomic aliases if `pob_code` is omitted
-        normalized_dict = dict(raw_json)
+        normalized_dict = {"league": self.default_league, **raw_json}
         if "pob_code" not in normalized_dict:
             for alias_key in ("source", "build"):
                 if alias_key in normalized_dict:

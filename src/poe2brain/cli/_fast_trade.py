@@ -528,6 +528,44 @@ def _build_parse_index_db(data_dir: str, target_path: str | None) -> sqlite3.Con
     return mem_conn
 
 
+_LIVE_MAGIC_BASES: dict[str, list[str]] = {}
+
+
+def _extract_magic_base_type(magic_name: str, ee2_bases: list[str]) -> str | None:
+    """Match the longest whole base name across EE2 and the live gamedata catalog."""
+    from contextlib import closing
+
+    from poe2brain.cli._fast_common import _fast_gamedata_db_path
+
+    path = _fast_gamedata_db_path()
+    if path not in _LIVE_MAGIC_BASES:
+        with closing(_connect_sqlite_ro(path)) as db:
+            rows = db.execute(
+                "SELECT DISTINCT name FROM base_items WHERE is_live_poe2 = 1 "
+                "AND item_class NOT LIKE '%Currency' AND item_class NOT LIKE '%Gem' "
+                "ORDER BY length(name) DESC, name"
+            )
+            _LIVE_MAGIC_BASES[path] = [row[0] for row in rows]
+
+    cleaned = magic_name.removeprefix("Superior ").removeprefix("Exceptional ")
+    candidates = [cleaned]
+    if "Precursor Tablet" in cleaned:
+        candidates.append(cleaned.replace("Precursor Tablet", "Tablet"))
+    for probe in candidates:
+        padded = f" {probe} "
+        best = ""
+        for bases in (ee2_bases, _LIVE_MAGIC_BASES[path]):
+            for base in bases:
+                if len(base) <= len(best):
+                    break
+                if f" {base} " in padded:
+                    best = base
+                    break
+        if best:
+            return best
+    return None
+
+
 class EE2ParseIndex:
     """Lightweight SQLite-backed EE2 lookup index for fast clipboard item parsing."""
 
@@ -587,24 +625,7 @@ class EE2ParseIndex:
             ).fetchall()
             self._magic_bases_desc = [str(r[0]) for r in rows]
 
-        cleaned = magic_name
-        for prefix in ("Superior ", "Exceptional "):
-            if cleaned.startswith(prefix):
-                cleaned = cleaned[len(prefix) :]
-        candidates = [cleaned]
-        if "Precursor Tablet" in cleaned:
-            candidates.append(cleaned.replace("Precursor Tablet", "Tablet"))
-        for probe in candidates:
-            probe_len = len(probe)
-            for base in self._magic_bases_desc:
-                idx = probe.find(base)
-                if idx != -1:
-                    before_ok = idx == 0 or probe[idx - 1] == " "
-                    end = idx + len(base)
-                    after_ok = end == probe_len or probe[end] == " "
-                    if before_ok and after_ok:
-                        return base
-        return None
+        return _extract_magic_base_type(magic_name, self._magic_bases_desc)
 
     def match_mod_trade_ids(self, text: str, domain: str) -> list[str]:
         import json

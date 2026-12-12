@@ -1163,8 +1163,8 @@ def _allocate_slot_budgets(total_budget_divine: float, count: int) -> list[float
         b1 = round(total_budget_divine * 0.55, 2)
         b2 = round(min(total_budget_divine - b1, total_budget_divine * 0.38), 2)
         return [max(0.1, b1), max(0.1, b2)]
-    shares = (0.45, 0.30, 0.20, 0.15)
-    raw = [max(0.1, round(total_budget_divine * s, 2)) for s in shares[:count]]
+    shares = (0.45, 0.30, 0.20) + (0.15,) * (count - 3)
+    raw = [max(0.1, round(total_budget_divine * s, 2)) for s in shares]
     # Ensure top-3 sum never exceeds total_budget_divine
     top3_sum = sum(raw[:3])
     if top3_sum > total_budget_divine:
@@ -1530,8 +1530,7 @@ def audit_build_upgrades(
         slot_budgets = _allocate_slot_budgets(resolved_budget, len(finalist_slots))
         candidate_pool: list[UpgradeRecommendation] = []
 
-        for idx, eq_slot in enumerate(finalist_slots):
-            slot_cap_div = slot_budgets[idx]
+        for eq_slot, slot_cap_div in zip(finalist_slots, slot_budgets, strict=True):
             cur_it = items_by_slot.get(eq_slot)
             cur_base = _default_probe_base(eq_slot, baseline, items_by_slot)
             cur_base_zh = _zh_name("base_item", cur_base) or cur_base

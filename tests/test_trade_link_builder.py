@@ -405,3 +405,46 @@ def test_live_trade2_link_builder_end_to_end() -> None:
     # Live search_trade_stats helper sanity
     hits = search_trade_stats("open prefix", category="ring", limit=3)
     assert hits and hits[0].trade_ids == ["pseudo.pseudo_number_of_empty_prefix_mods"]
+
+
+def test_permanent_hardcore_survives_trade_url_normalization() -> None:
+    from poe2brain.config import DEFAULT_LEAGUE, normalize_league_name
+
+    league = normalize_league_name("hc standard")
+    assert normalize_league_name(league) == league == "Hardcore"
+    assert normalize_league_name("hc") == f"HC {DEFAULT_LEAGUE}"
+    link = build_trade_link(league="hc standard", live=False)
+    assert link.league == "Hardcore"
+    assert urlparse(link.prefilled_url).path.endswith("/Hardcore")
+
+
+def test_price_bounds_check_exalted_before_equivalent_search() -> None:
+    with pytest.raises(ValueError, match="Conflicting.*exalted.*divine"):
+        build_trade_link(min_price="100ex", max_price="2d", live=False)
+    link = build_trade_link(min_price="100ex", max_price="150ex", live=False)
+    price = link.trade2_query["query"]["filters"]["trade_filters"]["filters"]["price"]
+    assert price == {"min": 100, "max": 150}
+
+
+def test_intersect_repeated_property_and_stat_bounds() -> None:
+    link = build_trade_link(
+        min_dps=250,
+        stats=["dps>=300", "dps<=500", "dps>=280", "dps<=550", "life>=65", "life<=120"],
+        live=False,
+    )
+    query = link.trade2_query["query"]
+    assert query["filters"]["equipment_filters"]["filters"]["dps"] == {"min": 300, "max": 500}
+    assert [s["value"] for s in query["stats"][0]["filters"]] == [{"min": 65, "max": 120}]
+
+
+@pytest.mark.parametrize(
+    ("spec", "expected"),
+    [
+        ("aps>1", {"min": 1.01}),
+        ("aps>1.5", {"min": 1.51}),
+        ("attacks per second<1.5", {"max": 1.49}),
+    ],
+)
+def test_strict_aps_bounds(spec: str, expected: dict[str, float]) -> None:
+    link = build_trade_link(stats=[spec], live=False)
+    assert link.trade2_query["query"]["filters"]["equipment_filters"]["filters"]["aps"] == expected

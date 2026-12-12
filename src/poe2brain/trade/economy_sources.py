@@ -162,6 +162,7 @@ DIRECT_SLUG_ALIASES: dict[str, str] = {
     "exalt_greater": "greater-exalted-orb",
     "exalted_perfect": "perfect-exalted-orb",
     "exalt_perfect": "perfect-exalted-orb",
+    "d": "divine",
     "div": "divine",
     "divine-orb": "divine",
     "c": "chaos",
@@ -420,19 +421,19 @@ class ReferenceRates(Poe2Model):
     league: str = DEFAULT_LEAGUE
     base_currency: str = "exalted"
     exalted: float = 1.0
-    chaos_exalted: float
-    divine_exalted: float
-    chaos_per_divine: float
+    chaos_exalted: float | None = None
+    divine_exalted: float | None = None
+    chaos_per_divine: float | None = None
     ninja_divine_exalted: float | None = None
     ninja_chaos_per_divine: float | None = None
     rates_in_exalted: dict[str, float] = {}
 
     @property
-    def divine_in_exalted(self) -> float:
+    def divine_in_exalted(self) -> float | None:
         return self.divine_exalted
 
     @property
-    def chaos_in_exalted(self) -> float:
+    def chaos_in_exalted(self) -> float | None:
         return self.chaos_exalted
 
 
@@ -718,8 +719,8 @@ def parse_scout_uniques_by_category(
                 category=str(row.get("CategoryApiId") or category).lower(),
                 league=league,
                 exalted=price_ex,
-                chaos=(price_ex / rates.chaos_exalted) if rates.chaos_exalted > 0 else None,
-                divine=(price_ex / rates.divine_exalted) if rates.divine_exalted > 0 else None,
+                chaos=(price_ex / rates.chaos_exalted) if rates.chaos_exalted else None,
+                divine=(price_ex / rates.divine_exalted) if rates.divine_exalted else None,
                 volume_primary=None,
                 change_7d_pct=chg_7d,
                 source="poe2scout",
@@ -1137,7 +1138,7 @@ def sanitize_crafting_quotes(
             vol = val.volume_primary
             is_thin = vol is None or vol < MIN_TRUSTED_EXCHANGE_VOLUME_DIV
             floor_div = _thin_quote_floor_div(cid) if is_thin else None
-            if floor_div is not None and rates is not None and rates.divine_exalted > 0:
+            if floor_div is not None and rates is not None and rates.divine_exalted:
                 floor_ex = round(floor_div * rates.divine_exalted, 2)
                 if val.exalted < floor_ex:
                     _record(
@@ -1317,17 +1318,13 @@ def _build_league_snapshot(
     quoted_chaos = ref_map.get("chaos")
     if quoted_chaos is None and ninja_div_ex and ninja_chaos_per_div:
         quoted_chaos = ninja_div_ex / ninja_chaos_per_div
-    divine_ex = quoted_divine or 450.0
-    chaos_ex = quoted_chaos or max(1.0, divine_ex / 12.5)
-    chaos_per_div = divine_ex / chaos_ex if chaos_ex > 0 else 12.5
 
     rates = ReferenceRates(
         league=league,
         base_currency="exalted",
         exalted=1.0,
-        chaos_exalted=chaos_ex,
-        divine_exalted=divine_ex,
-        chaos_per_divine=chaos_per_div,
+        chaos_exalted=quoted_chaos,
+        divine_exalted=quoted_divine,
         ninja_divine_exalted=ninja_div_ex,
         ninja_chaos_per_divine=ninja_chaos_per_div,
         rates_in_exalted=dict(ref_map),
@@ -1615,7 +1612,7 @@ def _build_league_snapshot(
         if resolved_chaos is not None and resolved_chaos > 0:
             rates.chaos_exalted = resolved_chaos
             rates.rates_in_exalted["chaos"] = resolved_chaos
-    if rates.chaos_exalted > 0:
+    if rates.divine_exalted and rates.chaos_exalted:
         rates.chaos_per_divine = rates.divine_exalted / rates.chaos_exalted
 
     for cid, entry in entries_by_id.items():

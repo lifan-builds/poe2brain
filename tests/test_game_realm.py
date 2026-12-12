@@ -112,3 +112,29 @@ def test_cn_filter_install_and_reference_prices(tmp_path, monkeypatch):
     assert prices["league"] is None
     assert prices["price_region"] == "international_proxy_for_cn"
     assert prices["prices_as_of"]
+
+
+def test_cn_dump_triage_only_requires_international_for_live_prices(tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+    server.poe2_init(GameRealm.CN)
+    item = "Item Class: Spears\nRarity: Magic\nBladed Spear of the Bear"
+    offline = server.poe2_triage_dump(item, live_trade=False)
+    assert offline["entries"][0]["price_source"] == "heuristic_offline"
+    assert server.poe2_triage_dump(item, live_trade=True)["error_type"] == "RealmUnavailableError"
+
+
+def test_cn_crafting_uses_labelled_cached_prices(tmp_path, monkeypatch):
+    from poe2brain.trade.price_snapshot import resolve_crafting_price_snapshot
+
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("POE2BRAIN_PRICE_SNAPSHOT")
+    server.poe2_init(GameRealm.CN)
+    bundle = tmp_path / "http" / "market_bundle"
+    bundle.mkdir(parents=True)
+    manifest = {"manifest": {"slices": [{"league": "Standard", "sha256": "abc"}]}}
+    (bundle / "manifest_test.json").write_text(json.dumps(manifest))
+    (bundle / "slice_abc.json.gz").write_text('{"crafting_prices_ex":{"Chaos Orb": 4}}')
+    snap = resolve_crafting_price_snapshot("Standard")
+    assert snap.region == "international_proxy_for_cn"
+    assert snap.source == "cached_market_snapshot:Standard"
+    assert snap.prices_ex["Chaos Orb"] == 4

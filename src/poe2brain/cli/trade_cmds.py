@@ -100,10 +100,7 @@ def econ_price_cmd(
         rates = econ.get_reference_rates(league)
         quote = econ.get_price(query, league=league, category=category)
         if quote is None:
-            matches = econ.search_prices(query, league=league, category=category, limit=5)
-            if not matches:
-                raise KeyError(f"No quote found for {query!r} in {league!r}.")
-            quote = matches[0]
+            raise KeyError(f"No market quote found for {query!r} in {league!r}.")
         out = quote.model_dump(mode="json")
         out["reference_rates"] = {
             "exalted": 1.0,
@@ -142,11 +139,13 @@ def econ_rates_cmd(
 
     def _render(data: dict[str, Any]) -> None:
         r = data["rates"]
+        div = f"{r['divine_exalted']:.1f}" if r["divine_exalted"] is not None else "-"
+        chaos = f"{r['chaos_exalted']:.2f}" if r["chaos_exalted"] is not None else "-"
+        ratio = f"{r['chaos_per_divine']:.2f}" if r["chaos_per_divine"] is not None else "-"
         console.print(
             f"[bold cyan]{r['league']} Reference Rates[/bold cyan] (Base: Exalted = 1.0): "
-            f"1 Divine = [bold green]{r['divine_exalted']:.1f} Ex[/bold green] "
-            f"({r['chaos_per_divine']:.2f} Chaos) | "
-            f"1 Chaos = [bold]{r['chaos_exalted']:.2f} Ex[/bold]"
+            f"1 Divine = [bold green]{div} Ex[/bold green] "
+            f"({ratio} Chaos) | 1 Chaos = [bold]{chaos} Ex[/bold]"
         )
 
     _run_cli(json_output, _compute, _render)
