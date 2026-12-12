@@ -13,8 +13,6 @@ import zlib
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import unquote
-from xml.sax.saxutils import escape as xml_escape
-from xml.sax.saxutils import quoteattr as xml_quoteattr
 
 import httpx
 
@@ -33,6 +31,15 @@ from poe2brain.i18n import (
 )
 from poe2brain.i18n.resolver import apply_runic_prefix, get_jewel_radius_defaults
 from poe2brain.knowledge.tree import PassiveTree, try_load_passive_tree
+from poe2brain.pob.guide_xml import (
+    config_xml,
+    gem_xml,
+    items_xml,
+    passive_allocations,
+    serialize_pob2_xml,
+    skill_xml,
+    tree_xml,
+)
 from poe2brain.pob.slots import (
     CHARM_SLOTS,
     FLASK_SLOTS,
@@ -799,16 +806,7 @@ def wegame_bundle_to_pob2_xml(
         ws: [int(h) for h in specs.get(f"set{ws}") or [] if isinstance(h, (int, float))]
         for ws in WEAPON_SETS
     }
-    all_raw_nodes = list(dict.fromkeys(raw_hashes + [n for ids in set_nodes.values() for n in ids]))
-    if tree is not None and tree.nodes:
-        known_nodes = tree.nodes
-        all_tree_nodes = [n for n in all_raw_nodes if n in known_nodes]
-        set_nodes = {ws: [n for n in ids if n in known_nodes] for ws, ids in set_nodes.items()}
-        dropped_nodes = len(all_raw_nodes) - len(all_tree_nodes)
-        if dropped_nodes > 0:
-            unmodeled_1_0.append(f"unknown_passive_nodes:{dropped_nodes}")
-    else:
-        all_tree_nodes = all_raw_nodes
+    all_tree_nodes, set_nodes = passive_allocations(tree, raw_hashes, set_nodes, unmodeled_1_0)
 
     str_nodes: list[str] = []
     dex_nodes: list[str] = []
@@ -1211,20 +1209,17 @@ def wegame_bundle_to_pob2_xml(
             if not is_sup:
                 active_names_in_group.append(name_spec)
 
-            attrs = [
-                f"gemId={xml_quoteattr(gid)}",
-                f"nameSpec={xml_quoteattr(name_spec)}",
-                f'level="{b_lvl}"',
-                f'quality="{qual}"',
-                'enabled="true"',
-                'enableGlobal1="true"',
-            ]
-            if c_lvl != 0:
-                attrs.append(f'corruptLevel="{c_lvl}"')
-            if spec_id:
-                attrs.append(f"skillMinion={xml_quoteattr(spec_id)}")
-                attrs.append(f"skillMinionCalcs={xml_quoteattr(spec_id)}")
-            gem_xml_rows.append(f"        <Gem {' '.join(attrs)}/>")
+            gem_xml_rows.append(
+                gem_xml(
+                    name_spec,
+                    b_lvl,
+                    qual,
+                    gem_id=gid,
+                    enable_global=True,
+                    corrupt_level=c_lvl,
+                    minion=spec_id,
+                )
+            )
 
         if not gem_xml_rows:
             continue
@@ -1266,24 +1261,13 @@ def wegame_bundle_to_pob2_xml(
             best_group_score = g_score
             best_group_idx = cur_group_idx
 
-        skill_attrs = [
-            'enabled="true"',
-            f'mainActiveSkill="{main_active_idx}"',
-            f'mainActiveSkillCalcs="{main_active_idx}"',
-        ]
+        source = None
+        slot = None
         if matched_grant:
-            g_iid, g_slot, g_name = matched_grant
-            skill_attrs.append(f"source={xml_quoteattr(f'Item:{g_iid}:{g_name}')}")
-            skill_attrs.append(f"slot={xml_quoteattr(g_slot)}")
-            grant_set = weapon_set_for_slot(g_slot)
-            if grant_set:
-                skill_attrs.extend(
-                    f'set{ws}="{str(ws == grant_set).lower()}"' for ws in WEAPON_SETS
-                )
+            g_iid, slot, g_name = matched_grant
+            source = f"Item:{g_iid}:{g_name}"
         skill_groups_xml.append(
-            f"      <Skill {' '.join(skill_attrs)}>\n"
-            + "\n".join(gem_xml_rows)
-            + "\n      </Skill>"
+            skill_xml(gem_xml_rows, main_active=main_active_idx, source=source, slot=slot)
         )
 
     active_ws = 1
@@ -1293,91 +1277,32 @@ def wegame_bundle_to_pob2_xml(
     raw_quests = [str(q) for q in (tt.get("quest_stats") or []) if str(q).strip()]
     quest_inputs, broken_faces = _quest_config_inputs(raw_quests, catalog.quests)
 
-    xml_lines = [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        "<PathOfBuilding2>",
-        f'  <Build level="{level}" targetVersion="0_1" className={xml_quoteattr(class_name)} '
-        f"ascendClassName={xml_quoteattr(ascendancy)} characterName={xml_quoteattr(char_name)} "
-        f'mainSocketGroup="{best_group_idx}" characterLevelAutoMode="false">',
-    ]
-    for sid in spectre_ids:
-        xml_lines.append(f"    <Spectre id={xml_quoteattr(sid)}/>")
-    xml_lines.append("  </Build>")
-
-    xml_lines.append('  <Config activeConfigSet="1">')
-    xml_lines.append('    <ConfigSet id="1">')
-    for q_var, q_kind, q_val in quest_inputs:
-        if q_kind == "boolean":
-            xml_lines.append(f'      <Input name={xml_quoteattr(q_var)} boolean="{q_val}"/>')
-        else:
-            xml_lines.append(
-                f"      <Input name={xml_quoteattr(q_var)} string={xml_quoteattr(q_val)}/>"
-            )
     if custom_override_mods:
-        joined_custom = "\n".join(custom_override_mods)
-        xml_lines.append(f'      <Input name="customMods" string={xml_quoteattr(joined_custom)}/>')
-    if broken_faces is not None:
-        xml_lines.append(
-            f'      <Placeholder name="configBossFaceBroken" number="{broken_faces}"/>'
-        )
-    xml_lines.append("    </ConfigSet>")
-    xml_lines.append("  </Config>")
-
-    ws_bool = "true" if active_ws == 2 else "false"
-    xml_lines.append(
-        f'  <Items activeItemSet="1" weaponSet="{active_ws}" useSecondWeaponSet="{ws_bool}">'
+        quest_inputs.append(("customMods", "string", "\n".join(custom_override_mods)))
+    xml = serialize_pob2_xml(
+        level=level,
+        class_name=class_name,
+        ascendancy=ascendancy,
+        character_name=char_name,
+        main_group=best_group_idx,
+        spectres=spectre_ids,
+        config=config_xml(quest_inputs, broken_faces),
+        items=items_xml(item_records, slot_bindings, active_ws),
+        skills=skill_groups_xml,
+        tree=tree_xml(
+            version=tree_version,
+            class_id=cls_idx,
+            ascendancy_id=asc_id,
+            class_internal=str(cls_internal),
+            ascendancy_internal=asc_internal,
+            nodes=all_tree_nodes,
+            weapon_sets=set_nodes,
+            sockets=tree_socket_bindings,
+            attributes=(str_nodes, dex_nodes, int_nodes),
+        ),
+        unmodeled=unmodeled_1_0,
+        renamed_gems=renamed_gems_1_0,
     )
-    for iid, raw_txt in item_records:
-        xml_lines.append(f'    <Item id="{iid}">\n{xml_escape(raw_txt)}\n    </Item>')
-    xml_lines.append(f'    <ItemSet id="1" weaponSet="{active_ws}" useSecondWeaponSet="{ws_bool}">')
-    for s_nm, iid in slot_bindings:
-        xml_lines.append(f'      <Slot name={xml_quoteattr(s_nm)} itemId="{iid}"/>')
-    xml_lines.append("    </ItemSet>")
-    xml_lines.append("  </Items>")
-
-    xml_lines.append('  <Skills activeSkillSet="1">')
-    xml_lines.append('    <SkillSet id="1">')
-    xml_lines.extend(skill_groups_xml)
-    xml_lines.append("    </SkillSet>")
-    xml_lines.append("  </Skills>")
-
-    nodes_attr = ",".join(str(n) for n in all_tree_nodes)
-    set_attrs = {ws: ",".join(map(str, ids)) for ws, ids in set_nodes.items()}
-    set_xml = " ".join(f'weaponSet{ws}Nodes="{ids}"' for ws, ids in set_attrs.items())
-    xml_lines.append('  <Tree activeSpec="1">')
-    spec_ver_attr = f"treeVersion={xml_quoteattr(tree_version)} " if tree_version else ""
-    xml_lines.append(
-        f'    <Spec {spec_ver_attr}classId="{cls_idx}" ascendClassId="{asc_id}" '
-        f'classInternalId="{cls_internal}" ascendancyInternalId={xml_quoteattr(asc_internal)} '
-        f'nodes="{nodes_attr}" {set_xml}>'
-    )
-    for ws, ids in set_attrs.items():
-        if ids:
-            xml_lines.append(f'      <WeaponSet{ws} nodes="{ids}"/>')
-    if tree_socket_bindings:
-        xml_lines.append("      <Sockets>")
-        for nid, iid in tree_socket_bindings:
-            xml_lines.append(f'        <Socket nodeId="{nid}" itemId="{iid}"/>')
-        xml_lines.append("      </Sockets>")
-    if str_nodes or dex_nodes or int_nodes:
-        xml_lines.append("      <Overrides>")
-        xml_lines.append(
-            f'        <AttributeOverride strNodes="{",".join(str_nodes)}" '
-            f'dexNodes="{",".join(dex_nodes)}" intNodes="{",".join(int_nodes)}"/>'
-        )
-        xml_lines.append("      </Overrides>")
-    xml_lines.append("    </Spec>")
-    xml_lines.append("  </Tree>")
-    dedup_unmodeled = list(dict.fromkeys(unmodeled_1_0))
-    dedup_renamed = list(dict.fromkeys(renamed_gems_1_0))
-    if dedup_unmodeled or dedup_renamed:
-        meta_attrs: list[str] = []
-        if dedup_unmodeled:
-            meta_attrs.append(f"unmodeled10Elements={xml_quoteattr('|'.join(dedup_unmodeled))}")
-        if dedup_renamed:
-            meta_attrs.append(f"renamedGems10={xml_quoteattr('|'.join(dedup_renamed))}")
-        xml_lines.append(f"  <Poe2Brain {' '.join(meta_attrs)}/>")
-    xml_lines.append("</PathOfBuilding2>")
 
     if notes is not None:
         notes.append(
@@ -1388,12 +1313,12 @@ def wegame_bundle_to_pob2_xml(
             notes.append(
                 "以下装备底材未能精确匹配，基底隐式词缀可能不准确：" + "、".join(base_gaps)
             )
-        if dedup_unmodeled:
+        if unmodeled_1_0:
             notes.append(
                 "包含本地 PoB2 暂未原生建模的 1.0 元素（已自动安全回退）："
-                + "、".join(dedup_unmodeled)
+                + "、".join(dict.fromkeys(unmodeled_1_0))
             )
-    return "\n".join(xml_lines), char_name
+    return xml, char_name
 
 
 def wegame_bundle_to_pob2_code(

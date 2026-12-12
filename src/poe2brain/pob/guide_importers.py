@@ -4,17 +4,12 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import re
-import zlib
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Mapping
 from functools import lru_cache
-from typing import Any, Literal
-from urllib.parse import parse_qs, urlparse
-from xml.sax.saxutils import escape as xml_escape
-from xml.sax.saxutils import quoteattr as xml_quoteattr
+from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -22,29 +17,80 @@ from poe2brain.http import BrowserVerificationRequired, Poe2HttpClient
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.tree import try_load_passive_tree
 from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml, is_non_primary_skill
+from poe2brain.pob.guide_xml import (
+    _FALLBACK_ASCENDANCY_INTERNAL_IDS,
+    _FALLBACK_ASCENDANCY_TO_CLASS,
+    _FALLBACK_CLASSES,
+    _SLOT_NAME_MAP,
+    GuideBuildSpec,
+    GuideGemSpec,
+    GuideItemSpec,
+    GuideSkillGroup,
+    _format_pob2_item_text,
+    _get_1_0_gem_reverse_rename_map,
+    _load_gem_lookup,
+    _norm_key,
+    _normalize_slot_name,
+    _resolve_class_and_ascendancy,
+    encode_pob2_xml_to_code,
+    synthesize_pob2_xml,
+)
 from poe2brain.pob.slots import INVENTORY_SLOTS as _MAXROLL_V2_SLOT_MAP
-from poe2brain.pob.slots import SLOT_ALIASES as _SLOT_NAME_MAP
+from poe2brain.pob.tree_urls import (
+    MAXROLL_GUIDE_URL_RE,
+    MAXROLL_PLANNER_URL_RE,
+    MOBALYTICS_BUILD_URL_RE,
+    PASSIVE_TREE_URL_RE,
+    GuideImportError,
+    GuideImportResult,
+    GuideSourceKind,
+    _extract_int_nodes,
+    _replay_maxroll_passive_history,
+    _select_variant,
+    decode_passive_tree_url,
+    is_passive_tree_share_url,
+    is_supported_guide_url,
+    match_guide_url,
+)
 
-GuideSourceKind = Literal["mobalytics_guide", "maxroll_planner", "passive_tree_url"]
-
-MOBALYTICS_BUILD_URL_RE = re.compile(
-    r"^https?://(?:www\.)?mobalytics\.gg/poe-2/(?:profile/[^/?#]+/)?builds/([^/?#]+)(?:/[^?#]*)?$",
-    re.IGNORECASE,
-)
-MAXROLL_PLANNER_URL_RE = re.compile(
-    r"^https?://(?:www\.)?maxroll\.gg/poe2/planner/([A-Za-z0-9_-]+)/?$",
-    re.IGNORECASE,
-)
-MAXROLL_GUIDE_URL_RE = re.compile(
-    r"^https?://(?:www\.)?maxroll\.gg/poe2/build-guides/([^/?#]+)/?$",
-    re.IGNORECASE,
-)
-PASSIVE_TREE_URL_RE = re.compile(
-    r"^https?://(?:www\.)?(?:pathofexile2?\.com|poe2db\.tw)/"
-    r"(?:[a-z]{2}(?:-[a-z]{2})?/|poe2/)?"
-    r"(?:fullscreen-)?passive-skill-tree/(?:[^/?#]+/)*([A-Za-z0-9_=-]{8,})/?$",
-    re.IGNORECASE,
-)
+__all__ = [
+    "MAXROLL_GUIDE_URL_RE",
+    "MAXROLL_PLANNER_PROFILE_API",
+    "MAXROLL_PLANNER_URL_RE",
+    "MOBALYTICS_BUILD_URL_RE",
+    "PASSIVE_TREE_URL_RE",
+    "GuideBuildSpec",
+    "GuideGemSpec",
+    "GuideImportError",
+    "GuideImportResult",
+    "GuideItemSpec",
+    "GuideSkillGroup",
+    "GuideSourceKind",
+    "_FALLBACK_ASCENDANCY_INTERNAL_IDS",
+    "_FALLBACK_ASCENDANCY_TO_CLASS",
+    "_FALLBACK_CLASSES",
+    "_SLOT_NAME_MAP",
+    "_extract_int_nodes",
+    "_format_pob2_item_text",
+    "_get_1_0_gem_reverse_rename_map",
+    "_load_gem_lookup",
+    "_norm_key",
+    "_normalize_slot_name",
+    "_replay_maxroll_passive_history",
+    "_resolve_class_and_ascendancy",
+    "_select_variant",
+    "decode_pob2_code_to_xml",
+    "decode_passive_tree_url",
+    "encode_pob2_xml_to_code",
+    "import_guide_url",
+    "is_non_primary_skill",
+    "is_passive_tree_share_url",
+    "is_supported_guide_url",
+    "match_guide_url",
+    "parse_maxroll_planner_payload",
+    "parse_mobalytics_html_or_json",
+    "synthesize_pob2_xml",
+]
 
 MAXROLL_PLANNER_PROFILE_API = "https://planners.maxroll.gg/profiles/poe2"
 
@@ -103,445 +149,6 @@ _GATED_MARKERS: tuple[str, ...] = (
     "verify you are human",
     "enable javascript and cookies to continue",
 )
-
-# Canonical PoE2 class/ascendancy fallback mapping when passive tree JSON is unavailable.
-_FALLBACK_ASCENDANCY_TO_CLASS: dict[str, tuple[str, str]] = {
-    "titan": ("Warrior", "Titan"),
-    "warbringer": ("Warrior", "Warbringer"),
-    "smithofkitava": ("Warrior", "Smith of Kitava"),
-    "deadeye": ("Ranger", "Deadeye"),
-    "pathfinder": ("Ranger", "Pathfinder"),
-    "amazon": ("Huntress", "Amazon"),
-    "ritualist": ("Huntress", "Ritualist"),
-    "witchhunter": ("Mercenary", "Witchhunter"),
-    "gemlinglegionnaire": ("Mercenary", "Gemling Legionnaire"),
-    "tactician": ("Mercenary", "Tactician"),
-    "stormweaver": ("Sorceress", "Stormweaver"),
-    "chronomancer": ("Sorceress", "Chronomancer"),
-    "discipleofvarashta": ("Sorceress", "Disciple of Varashta"),
-    "bloodmage": ("Witch", "Blood Mage"),
-    "infernalist": ("Witch", "Infernalist"),
-    "lich": ("Witch", "Lich"),
-    "abyssallich": ("Witch", "Abyssal Lich"),
-    "invoker": ("Monk", "Invoker"),
-    "acolyteofchayula": ("Monk", "Acolyte of Chayula"),
-    "martialartist": ("Monk", "Martial Artist"),
-    "shaman": ("Druid", "Shaman"),
-    "oracle": ("Druid", "Oracle"),
-    "spiritwalker": ("Huntress", "Spirit Walker"),
-    "knight": ("Duelist", "Knight"),
-    "theknight": ("Duelist", "Knight"),
-    "masteratarms": ("Duelist", "Master at Arms"),
-    "themasteratarms": ("Duelist", "Master at Arms"),
-    "assassin": ("Shadow", "Assassin"),
-    "theassassin": ("Shadow", "Assassin"),
-    "infiltrator": ("Shadow", "Infiltrator"),
-    "theinfiltrator": ("Shadow", "Infiltrator"),
-}
-_FALLBACK_CLASSES: dict[str, str] = {
-    "warrior": "Warrior",
-    "ranger": "Ranger",
-    "huntress": "Huntress",
-    "mercenary": "Mercenary",
-    "sorceress": "Sorceress",
-    "witch": "Witch",
-    "monk": "Monk",
-    "druid": "Druid",
-    "duelist": "Duelist",
-    "shadow": "Shadow",
-    # PoE2 internal class codes used in Maxroll planner payloads
-    "strfoura": "Warrior",
-    "strfourb": "Warrior",
-    "strfour": "Warrior",
-    "dexfoura": "Ranger",
-    "dexfourb": "Huntress",
-    "intfoura": "Witch",
-    "intfourb": "Sorceress",
-    "strdexfoura": "Mercenary",
-    "strdexfourb": "Mercenary",
-    "strintfoura": "Druid",
-    "strintfourb": "Druid",
-    "dexintfoura": "Monk",
-    "dexintfourb": "Monk",
-}
-_FALLBACK_ASCENDANCY_INTERNAL_IDS: dict[str, tuple[str, str]] = {
-    "ranger1": ("Ranger", "Deadeye"),
-    "ranger3": ("Ranger", "Pathfinder"),
-    "huntress1": ("Huntress", "Amazon"),
-    "huntress2": ("Huntress", "Spirit Walker"),
-    "huntress3": ("Huntress", "Ritualist"),
-    "warrior1": ("Warrior", "Titan"),
-    "warrior2": ("Warrior", "Warbringer"),
-    "warrior3": ("Warrior", "Smith of Kitava"),
-    "mercenary1": ("Mercenary", "Tactician"),
-    "mercenary2": ("Mercenary", "Witchhunter"),
-    "mercenary3": ("Mercenary", "Gemling Legionnaire"),
-    "druid1": ("Druid", "Oracle"),
-    "druid2": ("Druid", "Shaman"),
-    "witch1": ("Witch", "Infernalist"),
-    "witch2": ("Witch", "Blood Mage"),
-    "witch3": ("Witch", "Lich"),
-    "witch3b": ("Witch", "Abyssal Lich"),
-    "sorceress1": ("Sorceress", "Stormweaver"),
-    "sorceress2": ("Sorceress", "Chronomancer"),
-    "sorceress3": ("Sorceress", "Disciple of Varashta"),
-    "monk1": ("Monk", "Martial Artist"),
-    "monk2": ("Monk", "Invoker"),
-    "monk3": ("Monk", "Acolyte of Chayula"),
-    "duelist1": ("Duelist", "Master at Arms"),
-    "duelist2": ("Duelist", "Knight"),
-    "shadow1": ("Shadow", "Assassin"),
-    "shadow2": ("Shadow", "Infiltrator"),
-}
-
-
-class GuideImportError(ValueError):
-    """Structured error raised when a third-party PoE2 guide/planner URL cannot be imported."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        site: str,
-        url: str,
-        reason: str,
-        hint: str = "",
-    ) -> None:
-        self.site = site
-        self.url = url
-        self.reason = reason
-        self.hint = hint
-        full_msg = f"[{site}:{reason}] {message}"
-        if hint:
-            full_msg = f"{full_msg} Hint: {hint}"
-        super().__init__(full_msg)
-
-
-@dataclass(slots=True)
-class GuideGemSpec:
-    name: str
-    is_support: bool = False
-    level: int = 20
-    quality: int = 0
-    enabled: bool = True
-
-
-@dataclass(slots=True)
-class GuideSkillGroup:
-    gems: list[GuideGemSpec] = field(default_factory=list)
-    label: str = ""
-    slot: str | None = None
-    enabled: bool = True
-    is_main: bool = False
-
-
-@dataclass(slots=True)
-class GuideItemSpec:
-    slot: str
-    name: str = ""
-    base_type: str = ""
-    rarity: str = "RARE"
-    item_level: int = 82
-    quality: int = 0
-    implicits: list[str] = field(default_factory=list)
-    explicits: list[str] = field(default_factory=list)
-    enchants: list[str] = field(default_factory=list)
-    runes: list[str] = field(default_factory=list)
-    anoint: str | None = None
-    raw_text: str | None = None
-
-
-@dataclass(slots=True)
-class GuideBuildSpec:
-    title: str
-    class_name: str
-    ascendancy_name: str | None = None
-    level: int = 90
-    skill_groups: list[GuideSkillGroup] = field(default_factory=list)
-    items: list[GuideItemSpec] = field(default_factory=list)
-    passive_node_ids: list[int] = field(default_factory=list)
-    weapon_set1_node_ids: list[int] = field(default_factory=list)
-    weapon_set2_node_ids: list[int] = field(default_factory=list)
-    weapon_set3_node_ids: list[int] = field(default_factory=list)
-    variant_overrides: dict[int, int] = field(default_factory=dict)
-    mastery_effects: dict[int, int] = field(default_factory=dict)
-    notes: list[str] = field(default_factory=list)
-
-
-@dataclass(slots=True)
-class GuideImportResult:
-    source_kind: GuideSourceKind
-    resolved_url: str
-    pob_xml: str
-    pob_code: str
-    build_name: str
-    notes: list[str] = field(default_factory=list)
-
-
-def _norm_key(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", value.strip().lower())
-
-
-def encode_pob2_xml_to_code(xml_text: str) -> str:
-    """Encode `<PathOfBuilding2>` XML into a URL-safe base64 zlib share code."""
-    return base64.urlsafe_b64encode(
-        zlib.compress(xml_text.encode("utf-8"), level=9)
-    ).decode("ascii")
-
-
-def match_guide_url(
-    url: str,
-) -> (
-    tuple[
-        Literal["mobalytics_guide", "maxroll_planner", "maxroll_guide", "passive_tree_url"],
-        str,
-        str | None,
-    ]
-    | None
-):
-    """Return `(kind, slug_or_id, variant_hint)` for guide/planner or passive-tree share URLs."""
-    raw = url.strip()
-    if "://" not in raw:
-        return None
-    parsed = urlparse(raw)
-    clean_no_qs = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
-    variant_hint: str | None = parsed.fragment.strip() or None
-    if not variant_hint and parsed.query:
-        qs = parse_qs(parsed.query)
-        for key in ("variant", "step", "profile", "tab"):
-            vals = qs.get(key)
-            if vals and vals[0].strip():
-                variant_hint = vals[0].strip()
-                break
-
-    m_moba = MOBALYTICS_BUILD_URL_RE.match(clean_no_qs)
-    if m_moba:
-        return ("mobalytics_guide", m_moba.group(1), variant_hint)
-    m_plan = MAXROLL_PLANNER_URL_RE.match(clean_no_qs)
-    if m_plan:
-        return ("maxroll_planner", m_plan.group(1), variant_hint)
-    m_guide = MAXROLL_GUIDE_URL_RE.match(clean_no_qs)
-    if m_guide:
-        return ("maxroll_guide", m_guide.group(1), variant_hint)
-    m_tree = PASSIVE_TREE_URL_RE.match(clean_no_qs)
-    if m_tree:
-        return ("passive_tree_url", m_tree.group(1), variant_hint)
-    return None
-
-
-def is_passive_tree_share_url(url: str) -> bool:
-    """Return True for GGG (`pathofexile*.com`) or `poe2db.tw` passive-skill-tree share URLs."""
-    matched = match_guide_url(url)
-    return matched is not None and matched[0] == "passive_tree_url"
-
-
-def decode_passive_tree_url(
-    url: str,
-    *,
-    tree: Any = None,
-) -> GuideImportResult:
-    """Decode a GGG or PoE2DB passive-skill-tree share URL offline into PoB2 XML + code.
-
-    Matches PoB2 `PassiveSpec:DecodeURL` binary framing (big-endian v0-v6 header:
-    uint32 version, uint8 class integerId, uint8 ascendancy bits, uint8 node count +
-    uint16 node IDs, optional cluster nodes, optional mastery effects).
-    """
-    matched = match_guide_url(url)
-    if matched is None or matched[0] != "passive_tree_url":
-        raise GuideImportError(
-            f"Not a supported passive-skill-tree URL: {url!r}",
-            site="passive_tree",
-            url=url,
-            reason="unsupported_url",
-            hint=(
-                "Expected https://www.pathofexile.com/passive-skill-tree/<token> "
-                "or https://poe2db.tw/us/passive-skill-tree/<token>."
-            ),
-        )
-    token = matched[1]
-    padded = token + ("=" * ((4 - len(token) % 4) % 4))
-    try:
-        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
-    except (ValueError, UnicodeEncodeError) as exc:
-        raise GuideImportError(
-            "Invalid base64 payload in passive-skill-tree URL.",
-            site="passive_tree",
-            url=url,
-            reason="invalid_tree_url",
-        ) from exc
-
-    if len(raw) < 6:
-        raise GuideImportError(
-            f"Passive tree link payload too short ({len(raw)} bytes).",
-            site="passive_tree",
-            url=url,
-            reason="invalid_tree_url",
-        )
-
-    ver = int.from_bytes(raw[0:4], "big")
-    if ver > 6:
-        raise GuideImportError(
-            f"Unsupported passive tree URL format version ({ver}).",
-            site="passive_tree",
-            url=url,
-            reason="invalid_tree_url",
-        )
-
-    class_id = raw[4]
-    ascendancy_bits = raw[5] if ver >= 4 else 0
-    ascend_id = ascendancy_bits & 0x03
-    secondary_ascend_id = (ascendancy_bits & 0x0C) >> 2
-
-    node_ids: list[int] = []
-    mastery_selections: dict[int, int] = {}
-    if ver >= 5:
-        if len(raw) < 7:
-            raise GuideImportError(
-                "Truncated passive tree URL (missing node count byte).",
-                site="passive_tree",
-                url=url,
-                reason="invalid_tree_url",
-            )
-        node_count = raw[6]
-        nodes_end = 7 + (node_count * 2)
-        if nodes_end > len(raw):
-            raise GuideImportError(
-                f"Truncated passive tree URL (expected {node_count} nodes, got {len(raw)} bytes).",
-                site="passive_tree",
-                url=url,
-                reason="invalid_tree_url",
-            )
-        for offset in range(7, nodes_end, 2):
-            node_ids.append(int.from_bytes(raw[offset : offset + 2], "big"))
-        pos = nodes_end
-        if pos < len(raw):
-            cluster_count = raw[pos]
-            cluster_end = pos + 1 + (cluster_count * 2)
-            if cluster_end <= len(raw):
-                for offset in range(pos + 1, cluster_end, 2):
-                    node_ids.append(int.from_bytes(raw[offset : offset + 2], "big") + 65536)
-                pos = cluster_end
-        if ver >= 6 and pos < len(raw):
-            mastery_count = raw[pos]
-            mastery_end = pos + 1 + (mastery_count * 4)
-            if mastery_end <= len(raw):
-                for offset in range(pos + 1, mastery_end, 4):
-                    effect_id = int.from_bytes(raw[offset : offset + 2], "big")
-                    mastery_node_id = int.from_bytes(raw[offset + 2 : offset + 4], "big")
-                    mastery_selections[mastery_node_id] = effect_id
-                pos = mastery_end
-    else:
-        start = 7 if ver >= 4 else 6
-        end = start + ((len(raw) - start) // 2) * 2
-        for offset in range(start, end, 2):
-            node_ids.append(int.from_bytes(raw[offset : offset + 2], "big"))
-
-    loaded_tree = tree if tree is not None else try_load_passive_tree()
-    class_name = "Witch"
-    ascendancy_name: str | None = None
-    matched_via_full_bits = False
-    if loaded_tree is not None and loaded_tree.classes:
-        matched_cls = next(
-            (ci for ci in loaded_tree.classes.values() if int(ci.class_id) == class_id),
-            None,
-        )
-        if matched_cls is None:
-            raise GuideImportError(
-                f"Unknown class ID ({class_id}) in passive-skill-tree URL.",
-                site="passive_tree",
-                url=url,
-                reason="invalid_tree_url",
-            )
-        class_name = matched_cls.name
-        if ascend_id > 0:
-            for ai in loaded_tree.ascendancies.values():
-                if ai.class_name == class_name and int(ai.ascendancy_id) == ascend_id:
-                    ascendancy_name = ai.name
-                    break
-        elif ascendancy_bits > 0:
-            # PoE2 4th ascendancy (e.g. Witch [4] Abyssal Lich) sets bit 2 (value 4).
-            for ai in loaded_tree.ascendancies.values():
-                if ai.class_name == class_name and int(ai.ascendancy_id) == ascendancy_bits:
-                    ascendancy_name = ai.name
-                    matched_via_full_bits = True
-                    break
-    else:
-        fallback_by_int_id = {
-            1: "Witch",
-            2: "Ranger",
-            3: "Duelist",
-            4: "Shadow",
-            6: "Warrior",
-            7: "Sorceress",
-            8: "Huntress",
-            9: "Mercenary",
-            10: "Monk",
-            11: "Druid",
-        }
-        if class_id not in fallback_by_int_id:
-            raise GuideImportError(
-                f"Unknown class ID ({class_id}) in passive-skill-tree URL.",
-                site="passive_tree",
-                url=url,
-                reason="invalid_tree_url",
-            )
-        class_name = fallback_by_int_id[class_id]
-
-    dedup_nodes = list(dict.fromkeys(node_ids))
-    build_name = f"{ascendancy_name or class_name} Passive Tree ({len(dedup_nodes)} nodes)"
-    spec = GuideBuildSpec(
-        title=build_name,
-        class_name=class_name,
-        ascendancy_name=ascendancy_name,
-        level=90,
-        passive_node_ids=dedup_nodes,
-        mastery_effects=mastery_selections,
-    )
-    xml_txt = synthesize_pob2_xml(spec)
-    pob_code = encode_pob2_xml_to_code(xml_txt)
-    notes = [
-        f"Decoded passive-skill-tree URL offline (format v{ver}, {class_name}"
-        + (f" / {ascendancy_name}" if ascendancy_name else "")
-        + f", {len(dedup_nodes)} passive node(s))."
-    ]
-    if secondary_ascend_id > 0 and not matched_via_full_bits:
-        notes.append(f"Secondary ascendancy bitfield present (id={secondary_ascend_id}).")
-    if mastery_selections:
-        notes.append(f"Parsed {len(mastery_selections)} mastery/variant selection pair(s).")
-    return GuideImportResult(
-        source_kind="passive_tree_url",
-        resolved_url=url,
-        pob_xml=xml_txt,
-        pob_code=pob_code,
-        build_name=build_name,
-        notes=notes,
-    )
-
-
-def is_supported_guide_url(url: str) -> bool:
-    return match_guide_url(url) is not None
-
-
-@lru_cache(maxsize=1)
-def _load_gem_lookup() -> dict[str, tuple[str, str]]:
-    """Return `{name_lower: (gem_id, gem_kind)}` from bundled SQLite gamedata."""
-    out: dict[str, tuple[str, str]] = {}
-    try:
-        with GamedataDB() as db:
-            rows = db.query_all("SELECT id, name, gem_kind FROM gems")
-    except (OSError, ValueError):
-        return out
-    for row in rows:
-        name = str(row["name"] or "").strip()
-        if not name:
-            continue
-        low = name.lower()
-        gid = str(row["id"] or "").strip()
-        kind = str(row["gem_kind"] or "active").strip().lower()
-        # Prefer primary `/Gems/` paths over legacy `/Gem/` rows when both exist.
-        if low not in out or ("/gems/" in gid.lower() and "/gems/" not in out[low][0].lower()):
-            out[low] = (gid, kind)
-    return out
 
 
 @lru_cache(maxsize=1)
@@ -678,393 +285,6 @@ def _load_unique_lookup() -> dict[str, tuple[str, list[str], list[str]]]:
     return out
 
 
-def _resolve_class_and_ascendancy(
-    raw_class: str | None,
-    raw_ascendancy: str | None,
-) -> tuple[str, str | None, int, int, str, str, str | None]:
-    """Resolve class, ascendancy, tree IDs, internal IDs, and tree version."""
-    tree = try_load_passive_tree()
-    cls_norm = _norm_key(re.sub(r"^The\s+", "", (raw_class or "").strip(), flags=re.I))
-    asc_norm = _norm_key(re.sub(r"^The\s+", "", (raw_ascendancy or "").strip(), flags=re.I))
-
-    resolved_cls: str | None = None
-    resolved_asc: str | None = None
-
-    if tree is not None:
-        if asc_norm:
-            for asc_name, asc_info in tree.ascendancies.items():
-                if (
-                    _norm_key(asc_name) == asc_norm
-                    or _norm_key(asc_info.internal_id or "") == asc_norm
-                ):
-                    resolved_cls = asc_info.class_name
-                    resolved_asc = asc_name
-                    break
-        if resolved_cls is None and cls_norm:
-            for asc_name, asc_info in tree.ascendancies.items():
-                if (
-                    _norm_key(asc_name) == cls_norm
-                    or _norm_key(asc_info.internal_id or "") == cls_norm
-                ):
-                    resolved_cls = asc_info.class_name
-                    resolved_asc = asc_name
-                    break
-        if resolved_cls is None and cls_norm:
-            for cls_name in tree.classes:
-                if _norm_key(cls_name) == cls_norm:
-                    resolved_cls = cls_name
-                    break
-
-    if resolved_cls is None:
-        if asc_norm in _FALLBACK_ASCENDANCY_TO_CLASS:
-            resolved_cls, resolved_asc = _FALLBACK_ASCENDANCY_TO_CLASS[asc_norm]
-        elif asc_norm in _FALLBACK_ASCENDANCY_INTERNAL_IDS:
-            resolved_cls, resolved_asc = _FALLBACK_ASCENDANCY_INTERNAL_IDS[asc_norm]
-        elif cls_norm in _FALLBACK_ASCENDANCY_TO_CLASS:
-            resolved_cls, resolved_asc = _FALLBACK_ASCENDANCY_TO_CLASS[cls_norm]
-        elif cls_norm in _FALLBACK_ASCENDANCY_INTERNAL_IDS:
-            resolved_cls, resolved_asc = _FALLBACK_ASCENDANCY_INTERNAL_IDS[cls_norm]
-        elif cls_norm in _FALLBACK_CLASSES:
-            resolved_cls = _FALLBACK_CLASSES[cls_norm]
-
-    if resolved_cls is None:
-        resolved_cls = (raw_class or "").strip() or "Ranger"
-    if resolved_asc is None and raw_ascendancy and raw_ascendancy.strip().lower() != "none":
-        resolved_asc = raw_ascendancy.strip()
-
-    cls_idx = 0
-    asc_idx = 0
-    cls_internal = resolved_cls
-    asc_internal = resolved_asc or ""
-    tree_ver: str | None = "1_0"
-
-    if tree is not None:
-        tree_ver = tree.tree_version or "1_0"
-        cls_info = tree.classes.get(resolved_cls)
-        if cls_info is not None:
-            cls_idx = int(cls_info.class_index)
-            cls_internal = str(cls_info.class_id)
-        if resolved_asc and resolved_asc in tree.ascendancies:
-            asc_info = tree.ascendancies[resolved_asc]
-            asc_idx = int(asc_info.ascendancy_id)
-            asc_internal = str(asc_info.internal_id or resolved_asc)
-
-    return resolved_cls, resolved_asc, cls_idx, asc_idx, cls_internal, asc_internal, tree_ver
-
-
-def _normalize_slot_name(raw_slot: str) -> str:
-    cleaned = raw_slot.strip()
-    if not cleaned:
-        return "Ring 1"
-    mapped = _SLOT_NAME_MAP.get(_norm_key(cleaned))
-    if mapped:
-        return mapped
-    return cleaned
-
-
-def _format_pob2_item_text(item: GuideItemSpec) -> str:
-    if item.raw_text and item.raw_text.strip():
-        return item.raw_text.strip()
-
-    rarity = (item.rarity or "RARE").strip().upper()
-    if rarity not in {"NORMAL", "MAGIC", "RARE", "UNIQUE", "RELIC"}:
-        rarity = "RARE"
-
-    title = item.name.strip()
-    base = item.base_type.strip()
-    if not base and title:
-        base = title
-    if not title and base:
-        title = base
-
-    lines: list[str] = [f"Rarity: {rarity}"]
-    if rarity in {"RARE", "UNIQUE", "RELIC"} and base:
-        if title and title.lower() != base.lower():
-            lines.append(title)
-            lines.append(base)
-        elif rarity == "RARE":
-            lines.append(f"Rare {base}")
-            lines.append(base)
-        else:
-            lines.append(base)
-    else:
-        lines.append(base or title or "Iron Ring")
-
-    lines.append(f"Item Level: {max(1, int(item.item_level or 82))}")
-    if item.quality > 0:
-        lines.append(f"Quality: {int(item.quality)}")
-    for rune in item.runes:
-        r_clean = str(rune).strip()
-        if r_clean:
-            lines.append(f"Rune: {r_clean}")
-
-    implicit_lines: list[str] = []
-    if item.anoint and item.anoint.strip():
-        anoint_txt = item.anoint.strip()
-        if not anoint_txt.lower().startswith("allocates "):
-            anoint_txt = f"Allocates {anoint_txt}"
-        implicit_lines.append(f"{{enchant}}{anoint_txt}")
-    for ench in item.enchants:
-        e_clean = str(ench).strip()
-        if e_clean:
-            implicit_lines.append(e_clean if e_clean.startswith("{") else f"{{enchant}}{e_clean}")
-    for imp in item.implicits:
-        i_clean = str(imp).strip()
-        if i_clean:
-            implicit_lines.append(i_clean)
-
-    lines.append(f"Implicits: {len(implicit_lines)}")
-    lines.extend(implicit_lines)
-    for exp in item.explicits:
-        x_clean = str(exp).strip()
-        if x_clean:
-            lines.append(x_clean)
-    return "\n".join(lines)
-
-
-def _get_1_0_gem_reverse_rename_map() -> dict[str, str]:
-    fallback = {
-        "shockburst shards": "Galvanic Shards",
-        "galvanic rounds": "Shockburst Rounds",
-        "projected mirage": "Mirage Archer",
-        "surprise attack": "Blind I",
-        "blinding potency": "Blind II",
-        "find weakness": "Ambush",
-    }
-    try:
-        from poe2brain.knowledge.patch_deltas import get_1_0_reverse_rename_map
-
-        loaded = get_1_0_reverse_rename_map("gem")
-        if loaded:
-            return loaded
-    except (ImportError, OSError, ValueError):
-        return fallback
-    return fallback
-
-
-def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
-    """Synthesize a valid `<PathOfBuilding2>` XML document from a normalized `GuideBuildSpec`."""
-    cls_name, asc_name, cls_id, asc_id, cls_internal, asc_internal, tree_ver = (
-        _resolve_class_and_ascendancy(spec.class_name, spec.ascendancy_name)
-    )
-    tree = try_load_passive_tree()
-    unmodeled_1_0: list[str] = []
-    renamed_gems_1_0: list[str] = []
-    if tree is not None and cls_name not in tree.classes:
-        fb_cls = (
-            "Mercenary"
-            if cls_name == "Duelist"
-            else ("Monk" if cls_name == "Shadow" else next(iter(tree.classes), "Ranger"))
-        )
-        if fb_cls not in tree.classes:
-            fb_cls = next(iter(tree.classes), "Ranger")
-        unmodeled_1_0.append(f"class:{cls_name} -> fallback:{fb_cls}")
-        if asc_name:
-            unmodeled_1_0.append(f"ascendancy:{asc_name} -> unmodeled in {tree_ver or '1_0'}")
-        cls_name = fb_cls
-        asc_name = None
-        cls_info = tree.classes.get(cls_name)
-        if cls_info is not None:
-            cls_id = int(cls_info.class_index)
-            cls_internal = str(cls_info.class_id)
-        asc_id = 0
-        asc_internal = ""
-
-    gem_lookup = _load_gem_lookup()
-    gem_rename_map = _get_1_0_gem_reverse_rename_map()
-    level = max(1, min(100, int(spec.level or 90)))
-    asc_attr = asc_name or "None"
-
-    # Build skill groups and choose primary mainSocketGroup.
-    skill_groups_xml: list[str] = []
-    best_group_idx = 1
-    best_group_score = -10_000
-
-    for grp in spec.skill_groups:
-        if not grp.gems:
-            continue
-        gem_rows: list[str] = []
-        active_names: list[str] = []
-        support_count = 0
-
-        for gem in grp.gems:
-            g_name = gem.name.strip()
-            if not g_name:
-                continue
-            low_key = g_name.replace("\u2019", "'").lower().removesuffix(" support").strip()
-            lookup = gem_lookup.get(g_name.lower()) or gem_lookup.get(low_key)
-            if (lookup is None or (low_key == "elemental conflux" and gem.is_support)) and (
-                low_key in gem_rename_map
-            ):
-                mapped = gem_rename_map[low_key]
-                if low_key != "elemental conflux" or gem.is_support:
-                    mapped_lookup = gem_lookup.get(mapped.lower())
-                    if mapped_lookup is None and mapped.lower() == "empowered sparks ii":
-                        mapped = "Empowered Sparks I"
-                        mapped_lookup = gem_lookup.get(mapped.lower())
-                    if mapped_lookup is not None:
-                        renamed_gems_1_0.append(f"{g_name} -> {mapped}")
-                        g_name = mapped
-                        lookup = mapped_lookup
-            gid, kind = lookup if lookup else ("", "")
-            is_sup = gem.is_support or ("support" in kind)
-            if is_sup:
-                support_count += 1
-            else:
-                active_names.append(g_name)
-
-            attrs = [
-                f"nameSpec={xml_quoteattr(g_name)}",
-                f'level="{max(1, min(40, int(gem.level or 20)))}"',
-                f'quality="{max(0, min(30, int(gem.quality or 0)))}"',
-                f'enabled="{"true" if gem.enabled else "false"}"',
-            ]
-            if gid:
-                attrs.append(f"gemId={xml_quoteattr(gid)}")
-            elif is_sup:
-                attrs.append(f"skillId={xml_quoteattr('Support' + _norm_key(g_name).title())}")
-            gem_rows.append(f"        <Gem {' '.join(attrs)}/>")
-
-        if not gem_rows:
-            continue
-
-        primary_active = active_names[0] if active_names else ""
-        is_primary = bool(primary_active and not is_non_primary_skill(primary_active))
-        score = (100 if grp.is_main else 0) + (50 if is_primary else 0) + support_count * 10
-        if score > best_group_score:
-            best_group_score = score
-            best_group_idx = len(skill_groups_xml) + 1
-
-        sk_attrs = [
-            f'enabled="{"true" if grp.enabled else "false"}"',
-            'mainActiveSkill="1"',
-            'mainActiveSkillCalcs="1"',
-        ]
-        if grp.label:
-            sk_attrs.append(f"label={xml_quoteattr(grp.label)}")
-        if grp.slot:
-            sk_attrs.append(f"slot={xml_quoteattr(_normalize_slot_name(grp.slot))}")
-        skill_groups_xml.append(
-            f"      <Skill {' '.join(sk_attrs)}>\n" + "\n".join(gem_rows) + "\n      </Skill>"
-        )
-
-    item_records: list[tuple[int, str]] = []
-    slot_bindings: list[tuple[str, int]] = []
-    seen_slots: set[str] = set()
-    for item in spec.items:
-        norm_slot = _normalize_slot_name(item.slot)
-        if norm_slot == "Ring 1" and "Ring 1" in seen_slots and "Ring 2" not in seen_slots:
-            norm_slot = "Ring 2"
-        seen_slots.add(norm_slot)
-        iid = len(item_records) + 1
-        item_records.append((iid, _format_pob2_item_text(item)))
-        slot_bindings.append((norm_slot, iid))
-
-    raw_ws1_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set1_node_ids if int(n) > 0))
-    raw_ws2_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set2_node_ids if int(n) > 0))
-    raw_ws3_nodes = list(dict.fromkeys(int(n) for n in spec.weapon_set3_node_ids if int(n) > 0))
-    raw_unique_nodes = list(
-        dict.fromkeys(
-            int(n)
-            for n in (*spec.passive_node_ids, *raw_ws1_nodes, *raw_ws2_nodes, *raw_ws3_nodes)
-            if int(n) > 0
-        )
-    )
-    if tree is not None and tree.nodes:
-        unique_nodes = [n for n in raw_unique_nodes if n in tree.nodes]
-        ws1_nodes = [n for n in raw_ws1_nodes if n in tree.nodes]
-        ws2_nodes = [n for n in raw_ws2_nodes if n in tree.nodes]
-        ws3_nodes = [n for n in raw_ws3_nodes if n in tree.nodes]
-        dropped_n = len(raw_unique_nodes) - len(unique_nodes)
-        if dropped_n > 0:
-            unmodeled_1_0.append(f"unknown_passive_nodes:{dropped_n}")
-    else:
-        unique_nodes = raw_unique_nodes
-        ws1_nodes = raw_ws1_nodes
-        ws2_nodes = raw_ws2_nodes
-        ws3_nodes = raw_ws3_nodes
-    nodes_attr = ",".join(str(n) for n in unique_nodes)
-    ws1_attr = ",".join(str(n) for n in ws1_nodes)
-    ws2_attr = ",".join(str(n) for n in ws2_nodes)
-    ws3_attr = ",".join(str(n) for n in ws3_nodes)
-    variant_overrides = {
-        int(nid): int(eid)
-        for nid, eid in (spec.variant_overrides or {}).items()
-        if int(nid) > 0 and int(eid) > 0
-    }
-
-    # GGG encodes variant selections in the URL's mastery pairs. PoB2 loads them
-    # separately, before allocating the passive hashes.
-    mastery_pairs = []
-    for nid, eid in sorted(spec.mastery_effects.items()):
-        node = tree.nodes.get(nid) if tree else None
-        if node and node.is_multiple_choice:
-            variant_overrides.setdefault(nid, eid)
-        else:
-            mastery_pairs.append(f"{{{nid},{eid}}}")
-    mastery_attr = f' masteryEffects="{",".join(mastery_pairs)}"' if mastery_pairs else ""
-
-    xml_lines: list[str] = [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        "<PathOfBuilding2>",
-        f'  <Build level="{level}" targetVersion="0_1" '
-        f"className={xml_quoteattr(cls_name)} "
-        f"ascendClassName={xml_quoteattr(asc_attr)} "
-        f"characterName={xml_quoteattr(spec.title or asc_name or cls_name)} "
-        f'mainSocketGroup="{best_group_idx}" characterLevelAutoMode="false"/>',
-        '  <Config activeConfigSet="1">',
-        '    <ConfigSet id="1"/>',
-        "  </Config>",
-        '  <Items activeItemSet="1" useSecondWeaponSet="false">',
-    ]
-    for iid, raw_txt in item_records:
-        xml_lines.append(f'    <Item id="{iid}">\n{xml_escape(raw_txt)}\n    </Item>')
-    xml_lines.append('    <ItemSet id="1" useSecondWeaponSet="false">')
-    for s_nm, iid in slot_bindings:
-        xml_lines.append(f'      <Slot name={xml_quoteattr(s_nm)} itemId="{iid}"/>')
-    xml_lines.append("    </ItemSet>")
-    xml_lines.append("  </Items>")
-    xml_lines.append('  <Skills activeSkillSet="1">')
-    xml_lines.append('    <SkillSet id="1">')
-    xml_lines.extend(skill_groups_xml)
-    xml_lines.append("    </SkillSet>")
-    xml_lines.append("  </Skills>")
-    xml_lines.append('  <Tree activeSpec="1">')
-    ver_attr = f"treeVersion={xml_quoteattr(tree_ver)} " if tree_ver else ""
-    ws3_spec_attr = f' weaponSet3Nodes="{ws3_attr}"' if ws3_nodes else ""
-    xml_lines.append(
-        f'    <Spec {ver_attr}classId="{cls_id}" ascendClassId="{asc_id}" '
-        f"classInternalId={xml_quoteattr(cls_internal)} "
-        f"ascendancyInternalId={xml_quoteattr(asc_internal)} "
-        f'nodes="{nodes_attr}" weaponSet1Nodes="{ws1_attr}" weaponSet2Nodes="{ws2_attr}"'
-        f"{ws3_spec_attr}{mastery_attr}>"
-    )
-    if ws1_nodes:
-        xml_lines.append(f'      <WeaponSet1 nodes="{ws1_attr}"/>')
-    if ws2_nodes:
-        xml_lines.append(f'      <WeaponSet2 nodes="{ws2_attr}"/>')
-    if ws3_nodes:
-        xml_lines.append(f'      <WeaponSet3 nodes="{ws3_attr}"/>')
-    if variant_overrides:
-        xml_lines.append("      <Overrides>")
-        for nid, eid in sorted(variant_overrides.items()):
-            xml_lines.append(f'        <VariantOverride nodeId="{nid}" effectId="{eid}"/>')
-        xml_lines.append("      </Overrides>")
-    xml_lines.append("    </Spec>")
-    xml_lines.append("  </Tree>")
-    dedup_unmodeled = list(dict.fromkeys(unmodeled_1_0))
-    dedup_renamed = list(dict.fromkeys(renamed_gems_1_0))
-    if dedup_unmodeled or dedup_renamed:
-        meta_attrs: list[str] = []
-        if dedup_unmodeled:
-            meta_attrs.append(f"unmodeled10Elements={xml_quoteattr('|'.join(dedup_unmodeled))}")
-        if dedup_renamed:
-            meta_attrs.append(f"renamedGems10={xml_quoteattr('|'.join(dedup_renamed))}")
-        xml_lines.append(f"  <Poe2Brain {' '.join(meta_attrs)}/>")
-    xml_lines.append("</PathOfBuilding2>")
-    return "\n".join(xml_lines)
-
-
 def _looks_gated_html(text: str) -> bool:
     low = text[:8000].lower()
     return any(marker in low for marker in _GATED_MARKERS)
@@ -1123,49 +343,6 @@ def _deref_apollo(obj: Any, apollo_cache: Mapping[str, Any], *, depth: int = 0) 
     if isinstance(obj, list):
         return [_deref_apollo(item, apollo_cache, depth=depth + 1) for item in obj]
     return obj
-
-
-def _extract_int_nodes(raw: Any) -> list[int]:
-    if raw is None:
-        return []
-    if isinstance(raw, str):
-        return [int(tok) for tok in re.findall(r"\d+", raw) if int(tok) > 0]
-    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
-        out: list[int] = []
-        for item in raw:
-            if isinstance(item, int) and item > 0:
-                out.append(item)
-            elif isinstance(item, str) and item.strip().isdigit():
-                val = int(item.strip())
-                if val > 0:
-                    out.append(val)
-            elif isinstance(item, Mapping):
-                for key in ("id", "nodeId", "hash", "skill"):
-                    val = item.get(key)
-                    if isinstance(val, int) and val > 0:
-                        out.append(val)
-                        break
-                    if isinstance(val, str) and val.strip().isdigit():
-                        iv = int(val.strip())
-                        if iv > 0:
-                            out.append(iv)
-                            break
-        return out
-    if isinstance(raw, Mapping):
-        for key in ("allocated", "allocatedNodes", "nodes", "nodeIds", "hashes", "passives"):
-            if key in raw:
-                found = _extract_int_nodes(raw[key])
-                if found:
-                    return found
-        # Mapping of nodeId -> bool/int
-        dict_nodes = [
-            int(k)
-            for k, v in raw.items()
-            if str(k).isdigit() and int(str(k)) > 0 and bool(v)
-        ]
-        if dict_nodes:
-            return dict_nodes
-    return []
 
 
 def _extract_skill_groups(raw: Any) -> list[GuideSkillGroup]:
@@ -1492,51 +669,6 @@ def _extract_maxroll_v2_skill_groups(
     return out
 
 
-def _replay_maxroll_passive_history(
-    raw_passives: Mapping[str, Any],
-    variant_hint: str | None = None,
-) -> tuple[list[int], list[int], list[int], list[int]]:
-    """Replay Maxroll PoE2 planner v2 `passives.variants[*].history` into node lists."""
-    variants = raw_passives.get("variants")
-    if not isinstance(variants, list) or not variants:
-        return [], [], [], []
-    dict_vars = [v for v in variants if isinstance(v, Mapping)]
-    if not dict_vars:
-        return [], [], [], []
-    chosen = _select_variant(dict_vars, variant_hint) if variant_hint else None
-    if chosen is None:
-        non_empty = [v for v in dict_vars if v.get("history")]
-        chosen = non_empty[-1] if non_empty else dict_vars[-1]
-
-    history = chosen.get("history")
-    if not isinstance(history, list):
-        return [], [], [], []
-
-    main_nodes: dict[int, None] = {}
-    sets: dict[int, dict[int, None]] = {1: {}, 2: {}, 3: {}}
-    allocations = (main_nodes, *sets.values())
-    for entry in history:
-        if isinstance(entry, int) and entry > 0:
-            main_nodes[entry] = None
-            continue
-        if not isinstance(entry, Mapping):
-            continue
-        target = sets.get(entry.get("set"), main_nodes)
-        for nid in _extract_int_nodes(entry.get("add")):
-            target[nid] = None
-        for nid in _extract_int_nodes(entry.get("remove")):
-            for nodes in allocations:
-                nodes.pop(nid, None)
-        single_id = entry.get("id")
-        if isinstance(single_id, int) and single_id > 0:
-            for nodes in allocations:
-                if nodes is not target:
-                    nodes.pop(single_id, None)
-            target[single_id] = None
-
-    return list(main_nodes), list(sets[1]), list(sets[2]), list(sets[3])
-
-
 def _extract_maxroll_v2_items(
     raw_equipment: Mapping[str, Any],
     items_catalog: Mapping[str, Any],
@@ -1673,55 +805,6 @@ def _extract_maxroll_v2_items(
             )
         )
     return items
-
-
-def _select_variant(variants: Sequence[Any], variant_hint: str | None) -> Mapping[str, Any] | None:
-    dict_variants = [v for v in variants if isinstance(v, Mapping)]
-    if not dict_variants:
-        return None
-    if variant_hint:
-        hint_clean = variant_hint.strip()
-        if hint_clean.isdigit():
-            idx = int(hint_clean)
-            if 1 <= idx <= len(dict_variants):
-                return dict_variants[idx - 1]
-            if 0 <= idx < len(dict_variants):
-                return dict_variants[idx]
-        hint_norm = _norm_key(hint_clean)
-        for v in dict_variants:
-            for key in ("id", "slug", "name", "title", "label"):
-                if _norm_key(str(v.get(key) or "")) == hint_norm:
-                    return v
-    # For Maxroll v2 multi-stage profiles (Campaign / Maps / Endgame / Min-Max), prefer Endgame.
-    is_maxroll_v2_profiles = len(dict_variants) > 1 and all(
-        isinstance(v.get("skills"), Mapping)
-        or isinstance(v.get("passives"), Mapping)
-        or isinstance(v.get("equipment"), Mapping)
-        for v in dict_variants
-    )
-    if is_maxroll_v2_profiles:
-        for v in dict_variants:
-            if "endgame" in str(v.get("name") or "").lower():
-                return v
-        return dict_variants[-1]
-    # Prefer the first variant that carries skills, items, or passive nodes.
-    for v in dict_variants:
-        if any(
-            v.get(k)
-            for k in (
-                "skills",
-                "skillGroups",
-                "gemGroups",
-                "equipment",
-                "gear",
-                "items",
-                "passiveTree",
-                "passives",
-                "nodes",
-            )
-        ):
-            return v
-    return dict_variants[0]
 
 
 def _extract_build_spec_from_dict(
