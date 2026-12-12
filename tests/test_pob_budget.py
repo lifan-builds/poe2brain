@@ -463,7 +463,7 @@ def test_budget_discovery_preserves_only_needed_resistances_on_one_query(
             assert targeted == [
                 {
                     "explicit.stat_124131830": 2,
-                    "explicit.stat_2974417149": 10,
+                    "explicit.stat_2891184298": 14,
                     "pseudo.pseudo_total_lightning_resistance": 14,
                     "pseudo.pseudo_total_chaos_resistance": 13,
                 }

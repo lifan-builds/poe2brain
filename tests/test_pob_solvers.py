@@ -738,6 +738,20 @@ def test_optimize_spirit_normal_headroom_provenance_support_adders_and_both_weap
     """
     summary = {
         "character": {"level": 85, "className": "Monk", "ascendancyName": "Invoker"},
+        "weaponSwap": {
+            "alternateSets": [
+                {
+                    "set": 2,
+                    "stats": {
+                        "CalculatedWeaponSet": 2,
+                        "SpiritCalculated": True,
+                        "Spirit": 160,
+                        "SpiritReserved": 100,  # Herald with Clarity (40) + Blink (60)
+                        "SpiritUnreserved": 60,
+                    },
+                }
+            ],
+        },
         "stats": {
             "CalculatedWeaponSet": 1,
             "SpiritCalculated": True,
@@ -867,6 +881,7 @@ def test_optimize_spirit_normal_headroom_provenance_support_adders_and_both_weap
     ws1, ws2 = report.weapon_set_pools[0], report.weapon_set_pools[1]
     assert ws1.weapon_set == 1 and ws1.spirit_total == 160 and ws1.spirit_reserved == 70
     assert ws1.spirit_unreserved == 90 and ws1.is_overflowing is False
+    assert ws2.spirit_calculated
     assert ws2.weapon_set == 2 and ws2.spirit_total == 160 and ws2.spirit_reserved == 100
     assert ws2.spirit_unreserved == 60 and "Blink" in ws2.active_skill_names
 
@@ -883,6 +898,14 @@ def test_optimize_spirit_normal_headroom_provenance_support_adders_and_both_weap
     assert report.next_breakpoint.additional_spirit_needed > 0
     assert any("Soul Core of Azcapa" in w for w in report.next_breakpoint.ways_to_gain)
     assert any("Carved Majesty" in w for w in report.next_breakpoint.ways_to_gain)
+
+    # A Set 2 skill alone cannot establish that set's Spirit capacity.
+    del bridge.slots["main"]["weaponSwap"]
+    missing = optimize_spirit_reservations(svc, slot="main", weapon_set=2)
+    assert missing.capacity is None
+    second = missing.weapon_set_pools[1]
+    assert not second.spirit_calculated
+    assert second.spirit_total is second.spirit_reserved is second.spirit_unreserved is None
 
 
 def test_optimize_spirit_overflow_resolution_locks_excludes_and_extra_spirit() -> None:

@@ -78,14 +78,14 @@ def test_day0_geared_pob2_probes_unlock_slots_inflation_and_subascendancy() -> N
     assert inf.best_8pt_dps is not None and inf.best_8pt_dps.dps_mult > 1.5
     inf_by = {nd.notable_name: nd for nd in inf.notable_deltas}
     assert "Grinning Immolation" not in inf_by  # Removed in PoE2 1.0.0
-    assert inf_by["Demonic Possession"].dps_mult == pytest.approx(1.43, abs=0.08)
+    assert inf_by["Demonic Possession"].dps_mult == pytest.approx(1.563, abs=0.005)
     assert inf_by["Pyromantic Pact"].dps_mult > 1.03
     assert "granted_skill_payload" in inf_by["Vassal of K'Tash"].unmodeled_tags
 
     dv = probe_ascendancy_day0("Disciple of Varashta")
     dv_by = {nd.notable_name: nd for nd in dv.notable_deltas}
-    # Native 1.0.0 Staff +4 vs Wand +3 Spell Prefix yields ~1.16x Staff+Focus gain
-    assert dv_by["Instruments of Power"].dps_mult > 1.12
+    # Native 1.0.0 Staff +4 vs Wand +3 Spell Prefix yields ~1.20x Staff+Focus gain
+    assert dv_by["Instruments of Power"].dps_mult == pytest.approx(1.204, abs=0.005)
     assert dv.best_8pt_ehp is not None and dv.best_8pt_ehp.ehp_mult > 1.35
 
     ma = probe_ascendancy_day0("Martial Artist")

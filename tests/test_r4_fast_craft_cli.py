@@ -11,7 +11,7 @@ import pytest
 from typer.testing import CliRunner
 
 from poe2brain.cli import app
-from poe2brain.cli._fast_craft import try_fast_craft
+from poe2brain.cli._fast_craft import _planning_engine, try_fast_craft
 from poe2brain.crafting.hypergraph import plan_craft_v2
 from poe2brain.crafting.next_step import _parse_clipboard_fast, recommend_craft_next
 from poe2brain.crafting.planner import CraftingPlanner
@@ -125,12 +125,7 @@ def test_fast_plan_v2_and_next_avoid_typer_and_builds_models(tmp_path: Path) -> 
     ring_file = tmp_path / "half_ring.txt"
     ring_file.write_text(HALF_CRAFTED_RING, encoding="utf-8")
 
-    argv_next = [
-        "craft",
-        "next",
-        "--file",
-        str(ring_file),
-        "--v2",
+    options = [
         "--want",
         "T2 maximum Life",
         "--flex",
@@ -142,22 +137,41 @@ def test_fast_plan_v2_and_next_avoid_typer_and_builds_models(tmp_path: Path) -> 
         "--offline-prices",
         "--json",
     ]
-    probe = (
-        "import io, json, sys\n"
-        "from contextlib import redirect_stdout\n"
-        "from poe2brain.cli._fast_craft import try_fast_craft\n"
-        "buf = io.StringIO()\n"
-        f"with redirect_stdout(buf):\n    rc = try_fast_craft({argv_next!r})\n"
-        "assert rc == 0, f'rc={rc}'\n"
-        "heavy = ['typer', 'click', 'rich', 'poe2brain.knowledge.db', "
-        "'poe2brain.knowledge.zh_aliases', "
-        "'poe2brain.trade.stat_matcher', 'poe2brain.models.builds']\n"
-        "print(json.dumps({'rc': rc, 'heavy': [m for m in heavy if m in sys.modules]}))\n"
-    )
-    proc = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
-    res = json.loads(proc.stdout)
-    assert res["rc"] == 0
-    assert res["heavy"] == []
+    for argv in (
+        ["craft", "next", "--file", str(ring_file), "--v2", *options],
+        ["craft", "plan-v2", "--base", "Prismatic Ring", "--ilvl", "82", *options],
+    ):
+        probe = (
+            "import io, json, sys\n"
+            "from contextlib import redirect_stdout\n"
+            "from poe2brain.cli._fast_craft import try_fast_craft\n"
+            "buf = io.StringIO()\n"
+            f"with redirect_stdout(buf):\n    rc = try_fast_craft({argv!r})\n"
+            "assert rc == 0, f'rc={rc}'\n"
+            "heavy = ['typer', 'click', 'rich', 'poe2brain.knowledge.db', "
+            "'poe2brain.knowledge.zh_aliases', "
+            "'poe2brain.trade.stat_matcher', 'poe2brain.models.builds']\n"
+            "print(json.dumps({'rc': rc, 'heavy': [m for m in heavy if m in sys.modules]}))\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", probe], capture_output=True, text=True, check=True
+        )
+        res = json.loads(proc.stdout)
+        assert res["rc"] == 0
+        assert res["heavy"] == []
+
+
+def test_fast_planning_actions_match_full_engine() -> None:
+    from poe2brain.crafting.pool import _FORWARD_KIND_ORDER, OperatorKind
+
+    with ModPoolEngine() as full, _planning_engine() as fast:
+        for kind in (*_FORWARD_KIND_ORDER, OperatorKind.ANNUL):
+            expected = [
+                op
+                for op in full.kernel.operators_of_kind(kind)
+                if not op.rule.guaranteed or op.lever.forced_mods
+            ]
+            assert fast.kernel.operators_of_kind(kind) == expected
 
 
 def _freeze_price_snapshot_now(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -376,7 +376,8 @@ def test_cli_and_mcp_trade_link_offline_and_discovery(
 @pytest.mark.live
 def test_live_trade2_link_builder_end_to_end() -> None:
     ring = build_trade_link(
-        preset="triple_flat_ring",
+        category="ring",
+        stats=["flat phys >= 1"],
         max_price="10d",
         live=True,
         fetch_sample=2,
@@ -387,7 +388,7 @@ def test_live_trade2_link_builder_end_to_end() -> None:
     assert "Conquerors%20of%20Wraeclast" in ring.trade_url
     assert len(ring.sample_listings) >= 1
     first_mods = " ".join(ring.sample_listings[0].mods).lower()
-    assert "damage to attacks" in first_mods
+    assert "physical damage to attacks" in first_mods
 
     # Live weighted query gracefully falls back to prefilled ?q= URL on unauth complexity cap
     weighted = build_trade_link(

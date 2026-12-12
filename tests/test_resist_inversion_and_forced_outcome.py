@@ -139,17 +139,15 @@ def test_live_oracle_forced_outcome_50_pct_penalty_and_inversion_audit() -> None
         bridge.set_patch_overlay("1.0", slot="fo_test")
         s_on = bridge.call("get_build_summary", {"slot": "fo_test"})["stats"]
 
-        # Both guarantee 100% CritChance via Inevitable Critical Hits,
-        # but 1.0 deepens missed-crit roll-down from 30% -> 50% less Crit Damage Bonus!
+        # Native PoB2 already applies the 50% roll-down. The overlay must not apply it twice.
         assert s_off["CritChance"] == pytest.approx(100.0, abs=0.1)
-        assert s_on["CritChance"] == pytest.approx(100.0, abs=0.1)
-        assert s_on["CritMultiplier"] < s_off["CritMultiplier"]
-        assert s_on["TotalDPS"] < s_off["TotalDPS"]
-        # At ~22.5% pre-inevitable crit: 30% roll-down gives ~-59% less, 50% gives ~-69% less
-        # -> exact CritMultiplier drop (1 + bonus*0.31) / (1 + bonus*0.41)
-        assert 0.78 <= (s_on["CritMultiplier"] / s_off["CritMultiplier"]) <= 0.96
+        assert s_on["CritChance"] == s_off["CritChance"]
+        assert s_off["CritMultiplier"] == pytest.approx(1.66, abs=0.005)
+        assert s_on["CritMultiplier"] == s_off["CritMultiplier"]
+        assert s_off["TotalDPS"] > 0
+        assert s_on["TotalDPS"] == pytest.approx(s_off["TotalDPS"])
 
-        # Live audit_build end-to-end detects Rakiata's Flow + Conductivity + Lightning Penetration
+        # Live audit_build detects Rakiata's Flow + Conductivity + Elemental Penetration.
         xml_inv = (
             "<PathOfBuilding2>"
             '<Build level="85" targetVersion="0_1" className="Witch" '
@@ -161,7 +159,7 @@ def test_live_oracle_forced_outcome_50_pct_penalty_and_inversion_audit() -> None
             '<Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">'
             '<Gem nameSpec="Arc" level="20" quality="0" enabled="true"/>'
             '<Gem nameSpec="Rakiata\'s Flow" level="20" quality="0" enabled="true"/>'
-            '<Gem nameSpec="Lightning Penetration" level="20" quality="0" enabled="true"/>'
+            '<Gem nameSpec="Elemental Penetration" level="20" quality="0" enabled="true"/>'
             "</Skill>"
             '<Skill enabled="true" mainActiveSkill="1">'
             '<Gem nameSpec="Conductivity" level="20" quality="0" enabled="true"/>'

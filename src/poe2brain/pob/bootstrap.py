@@ -1247,6 +1247,36 @@ def _apply_slim_after_verify(paths: Pob2RuntimePaths) -> dict[str, int]:
     return stats
 
 
+def _repair_legacy_tree(src_dir: Path, *, cn: bool, mirror: str | None) -> None:
+    """Restore v0.25.0 tree files when PoB2 #2725 put the 1.0 tree under 0_5."""
+    tree = src_dir / "TreeData" / "0_5"
+    lua = tree / "tree.lua"
+    if not lua.is_file():
+        return
+    content = lua.read_bytes()
+    if b"Master at Arms" not in content or b"Gore Spike" in content:
+        return
+
+    ref = "9a094f80853e72e5ca4a71530363dd5ea478dcb0"
+    base = f"https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/{ref}"
+    checksums = {
+        "tree.json": "90b866d0f76aff2c215da0384eb8c46f7cc2fd37c3663fea1e8b161c167a2a35",
+        "tree.lua": "59d7176895454322b0e3f8f7616425a09f787f1eb7da8e885c6cb0063165d89a",
+    }
+    with tempfile.TemporaryDirectory(dir=tree) as stage:
+        for name, digest in checksums.items():
+            _download_with_mirror_fallback(
+                f"{base}/src/TreeData/0_5/{name}",
+                Path(stage) / name,
+                cn=cn,
+                mirror=mirror,
+                expected_sha256=digest,
+            )
+        # Replace the Lua marker last so interrupted repairs remain detectable.
+        for name in checksums:
+            (Path(stage) / name).replace(tree / name)
+
+
 def bootstrap_pob2_runtime(
     *,
     pob2_dir: Path | None = None,
@@ -1263,21 +1293,14 @@ def bootstrap_pob2_runtime(
     eff_cn = (get_game_realm() == GameRealm.CN) if cn is None else bool(cn)
     paths = get_pob2_paths(pob2_dir)
     commit_match = is_pob2_commit_current(paths)
+    use_mirror = eff_cn or bool(mirror or os.environ.get("POE2BRAIN_GITHUB_MIRROR", "").strip())
     if not force and paths.is_ready and commit_match is not False:
-        if slim:
-            _apply_slim_after_verify(paths)
-        return paths
-
-    if os.name == "nt":
+        refreshed = paths
+    elif os.name == "nt":
         refreshed = _bootstrap_windows(
             paths, force=force, cn=eff_cn, mirror=mirror, pob2_app_dir=pob2_app_dir
         )
-        if slim:
-            _apply_slim_after_verify(refreshed)
-        return refreshed
-
-    use_mirror = eff_cn or bool(mirror or os.environ.get("POE2BRAIN_GITHUB_MIRROR", "").strip())
-    if BOOTSTRAP_SCRIPT_PATH.is_file() and not use_mirror:
+    elif BOOTSTRAP_SCRIPT_PATH.is_file() and not use_mirror:
         env = os.environ.copy()
         env["POE2BRAIN_POB2_DIR"] = str(paths.root_dir)
         env["POE2BRAIN_POB2_REF"] = expected_pob2_ref()
@@ -1299,13 +1322,11 @@ def bootstrap_pob2_runtime(
         if proc.returncode != 0 or not refreshed.is_ready:
             detail = (proc.stderr or proc.stdout or "").strip()[-800:]
             raise RuntimeError(f"bootstrap_pob2.sh failed (rc={proc.returncode}): {detail}")
-        if slim:
-            _apply_slim_after_verify(refreshed)
-        return refreshed
-
-    refreshed = _bootstrap_posix_python(
-        paths, force=force, timeout=timeout, cn=eff_cn, mirror=mirror
-    )
+    else:
+        refreshed = _bootstrap_posix_python(
+            paths, force=force, timeout=timeout, cn=eff_cn, mirror=mirror
+        )
+    _repair_legacy_tree(refreshed.src_dir, cn=eff_cn, mirror=mirror)
     if slim:
         _apply_slim_after_verify(refreshed)
     return refreshed

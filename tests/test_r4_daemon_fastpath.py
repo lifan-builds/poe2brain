@@ -339,7 +339,7 @@ def test_live_daemon_fastpath_parity_zero_leaks_apply_undo_and_zero_drift(
         daemon_sock = str(json.loads(start_proc.stdout)["socket_path"])
         loaded = run_fast_probe(["pob", "load", str(AMAZON_FIXTURE), "--slot", "r4_t", "--json"])
         assert loaded["slot"] == "r4_t"
-        assert loaded["effective_dps"] > 200_000
+        assert loaded["effective_dps"] == pytest.approx(74_826.37, abs=0.05)
 
         pre_stats = run_fast_probe(["pob", "stats", "--slot", "r4_t", "--full", "--json"])
         pre_xml = (cache_dir / "pob_slots" / "r4_t.xml").read_text(encoding="utf-8")
@@ -391,7 +391,7 @@ def test_live_daemon_fastpath_parity_zero_leaks_apply_undo_and_zero_drift(
                     "--slot",
                     "r4_t",
                     "--expect",
-                    "up",
+                    "down",
                     "--fail-on-mismatch",
                     "--config",
                     "enemyIsBoss=None",

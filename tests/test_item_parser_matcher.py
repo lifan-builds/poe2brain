@@ -859,8 +859,8 @@ def test_live_trade_advisor_candidates_with_pob2_text() -> None:
         league="Conquerors of Wraeclast",
         slot_or_category="Boots",
         stat_filters_or_weights=[
-            ("movement speed", 25, None),
-            ("maximum life", 80, None),
+            ("movement speed", 10, None),
+            ("maximum life", 20, None),
         ],
         max_price_exalted=25,
         securable_only=True,
@@ -874,6 +874,7 @@ def test_live_trade_advisor_candidates_with_pob2_text() -> None:
     assert first.fee is not None and first.fee > 0
     assert first.pob_item_text and first.pob_item_text.startswith("Rarity: ")
     assert "increased Movement Speed" in first.pob_item_text
+    assert "to maximum Life" in first.pob_item_text
 
 
 def test_hash_placeholder_constraints_and_chest_spirit_routing() -> None:

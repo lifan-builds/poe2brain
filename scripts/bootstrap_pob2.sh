@@ -138,6 +138,27 @@ swap_repo_dir() {
   fi
 }
 
+# PoB2 #2725 shipped the 1.0 tree in the 0.5 folder. Restore v0.25.0 for older builds.
+repair_legacy_tree() (
+  local tree file
+  tree="$(cd "${REPO_DIR}" && pwd)/src/TreeData/0_5"
+  local ref="9a094f80853e72e5ca4a71530363dd5ea478dcb0"
+  if grep -qF 'Master at Arms' "${tree}/tree.lua" && ! grep -qF 'Gore Spike' "${tree}/tree.lua"; then
+    local stage
+    stage="$(mktemp -d "${tree}/.repair.XXXXXX")"
+    trap 'rm -rf "${stage}"' EXIT
+    cd "${stage}"
+    for file in tree.json tree.lua; do
+      curl -fsSLO "https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/${ref}/src/TreeData/0_5/${file}"
+    done
+    shasum -a 256 -c <<'EOF'
+90b866d0f76aff2c215da0384eb8c46f7cc2fd37c3663fea1e8b161c167a2a35  tree.json
+59d7176895454322b0e3f8f7616425a09f787f1eb7da8e885c6cb0063165d89a  tree.lua
+EOF
+    mv tree.json tree.lua "${tree}/"
+  fi
+)
+
 EXISTING_COMMIT="$(git -C "${REPO_DIR}" rev-parse HEAD 2>/dev/null || true)"
 if [ "${FORCE}" -eq 0 ] && [ -f "${REPO_DIR}/src/HeadlessWrapper.lua" ] && [ "${EXISTING_COMMIT}" = "${POB2_PINNED_COMMIT}" ]; then
   echo "[bootstrap_pob2] Existing PathOfBuilding-PoE2 checkout verified at ${REPO_DIR} (${EXISTING_COMMIT:0:10})"
@@ -177,6 +198,7 @@ else
   rm -rf "${STAGE_PARENT}"
 fi
 
+repair_legacy_tree
 ln -sfn "PathOfBuilding-PoE2/src" "${POB2_DIR}/src"
 ln -sfn "PathOfBuilding-PoE2/runtime" "${POB2_DIR}/runtime"
 

@@ -988,6 +988,10 @@ return function(ctx)
 	do
 		if type(modLib) == "table" and type(origParseMod) == "function" then
 			modLib.parseMod = function(line, isComb)
+				-- Native 1.0 ModRunes adds "Other" to the Fox Idol line, but ModParser omits it.
+				if line == "Other Idols socketed in this item gain the benefits of their Bonded modifiers" then
+					return { makeMod("SocketedIdolsUseBondedModifiers", "FLAG", true, 0, 0) }, nil
+				end
 				if isPatch10OverlayActive(ctx.build) then
 					local customList = parseOverlay10ModLine(line)
 					if customList then
@@ -1924,7 +1928,7 @@ return function(ctx)
 		if type(origGetActive) == "function" then
 			function common.classes.Item:GetActiveModListForSlotNum(slotNum, canUseBonded)
 				local overlayOn = isPatch10OverlayActive(ctx.build)
-				local stripFox = overlayOn
+				local stripFox = (overlayOn or hasNative10Data)
 					and self.type == "Body Armour"
 					and not canUseBonded
 					and self.socketedIdolsUseBondedModifiers
@@ -3450,6 +3454,12 @@ return function(ctx)
 		local origOffence = calcsMod.offence
 		if type(origOffence) == "function" then
 			function calcsMod.offence(env, actor, activeSkill)
+				-- CalcOffence multiplies corpse life by one of these two values.
+				local skillData = activeSkill and activeSkill.skillData
+				if skillData and skillData.explodeCorpse and skillData.corpseExplosionLifeMultiplier == nil
+					and skillData.selfFireExplosionLifeMultiplier == nil then
+					skillData.corpseExplosionLifeMultiplier = 0
+				end
 				local active = isPatch10OverlayActive(env and env.build)
 				if not active then
 					if actor == env.player and useUmbralWell10() then

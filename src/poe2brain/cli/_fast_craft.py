@@ -1925,6 +1925,31 @@ def _handle_craft_odds(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
     return 0
 
 
+def _planning_engine() -> Any:
+    """Compile only actions available to the forward and recovery planners."""
+    from poe2brain.crafting.pool import ActionTransitionKernel, ModPoolEngine
+    from poe2brain.crafting.pool_catalog import PoolCatalog
+
+    # Marks require a user-selected modifier. Guaranteed crafts without a forced
+    # mod mapping cannot yield a planner transition. Neither needs keyword lookup.
+    catalog = PoolCatalog()
+    catalog._all_levers = [
+        lever
+        for lever in catalog.list_levers()
+        if lever.category in {"orb", "bone", "omen"} or lever.forced_mods
+    ]
+    engine = ModPoolEngine.__new__(ModPoolEngine)
+    engine._catalog = catalog
+    engine.db_path = catalog.db_path
+    engine._conn = catalog._conn
+    engine._levers_by_key = catalog._levers_by_key
+    engine._all_levers = catalog._all_levers
+    engine._mods_by_slug = catalog._mods_by_slug
+    engine._bases_cache = catalog._bases_cache
+    engine.kernel = ActionTransitionKernel(engine)
+    return engine
+
+
 def _handle_craft_plan(
     rest: list[str], ctrl_kw: dict[str, Any], *, force_v2: bool
 ) -> int | None:
@@ -2080,10 +2105,9 @@ def _handle_craft_plan(
                 "(or pass --auto-target-slot / auto_target_slot)."
             )
 
-        from poe2brain.crafting.pool import ModPoolEngine
         from poe2brain.trade.price_snapshot import resolve_crafting_prices
 
-        with ModPoolEngine() as engine:
+        with _planning_engine() as engine:
             prices, pricing = resolve_crafting_prices(
                 league, offline_only=offline_prices
             )
@@ -2260,9 +2284,8 @@ def _handle_craft_next(rest: list[str], ctrl_kw: dict[str, Any]) -> int | None:
         assert raw is not None
         from poe2brain.crafting.next_step import recommend_craft_next
         from poe2brain.crafting.planner import CraftingPlanner
-        from poe2brain.crafting.pool import ModPoolEngine
 
-        with ModPoolEngine() as engine:
+        with _planning_engine() as engine:
             planner = CraftingPlanner(engine)
             report = recommend_craft_next(
                 engine,

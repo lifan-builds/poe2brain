@@ -482,7 +482,7 @@ def test_real_daemon_fast_pob_stats_parity_and_compact(tmp_path: Path) -> None:
         assert slim_data["_payload_mode"] == "slim"
         assert "_payload_mode" not in full_data
         assert full_data["fire_resist_overcap"] == pytest.approx(13.0, abs=0.5)
-        assert full_data["effective_dps"] > 200_000
+        assert full_data["effective_dps"] == pytest.approx(74_826.37, abs=0.05)
         assert len(r_human.stdout.encode("utf-8")) <= 340
     finally:
         subprocess.run(

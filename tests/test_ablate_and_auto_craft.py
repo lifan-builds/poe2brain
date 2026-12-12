@@ -550,8 +550,8 @@ def test_real_pob2_ablate_all_modes_and_invariance(
     assert gem_rep.complete is True
     assert gem_rep.evaluated_candidates >= 3
     assert gem_rep.entries[0].kind == "gem"
-    assert "Rakiata's Flow" in gem_rep.entries[0].label
-    assert gem_rep.entries[0].dps_delta_pct < -30.0
+    assert gem_rep.entries[0].label == "Elemental Armament II (support on Ice Shot)"
+    assert gem_rep.entries[0].dps_delta_pct == pytest.approx(-18.08, abs=0.05)
     zero_gems = [e for e in gem_rep.entries if abs(e.dps_delta_pct) < 0.05]
     assert len(zero_gems) >= 1
     assert any("zero measured" in n.lower() for n in zero_gems[0].notes)

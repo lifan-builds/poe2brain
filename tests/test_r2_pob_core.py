@@ -13,12 +13,14 @@ import re
 import time
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 import pytest
 from typer.testing import CliRunner
 
 from poe2brain.cli import app
 from poe2brain.models.builds import BuildStats
+from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml
 from poe2brain.pob import bootstrap as pob_bootstrap
 from poe2brain.pob.audit import audit_build
 from poe2brain.pob.optimizer import optimize_rune_sockets
@@ -190,6 +192,30 @@ def test_s05_single_slot_rune_validation_and_empty_slot_unit() -> None:
     assert any("No item equipped in Gloves" in n for n in rep_missing.notes)
 
 
+def test_repair_overwritten_legacy_tree_uses_cn_mirror_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    tree = tmp_path / "TreeData" / "0_5"
+    tree.mkdir(parents=True)
+    lua = tree / "tree.lua"
+    lua.write_text("Master at Arms", encoding="utf-8")
+    downloads = []
+
+    def download(url: str, dest: Path, *, cn: bool, mirror: str, expected_sha256: str) -> None:
+        assert cn and mirror == "https://mirror.example"
+        ref = "9a094f80853e72e5ca4a71530363dd5ea478dcb0"
+        assert url.endswith(f"/{ref}/src/TreeData/0_5/{dest.name}")
+        assert len(expected_sha256) == 64
+        downloads.append(dest.name)
+        dest.write_text("Gore Spike", encoding="utf-8")
+
+    monkeypatch.setattr(pob_bootstrap, "_download_with_mirror_fallback", download)
+    for _ in range(2):
+        pob_bootstrap._repair_legacy_tree(tmp_path, cn=True, mirror="https://mirror.example")
+    assert downloads == ["tree.json", "tree.lua"]
+    assert lua.read_text() == (tree / "tree.json").read_text() == "Gore Spike"
+
+
 def test_s15_slim_pob2_tree_and_bootstrap_cli_on_tmp_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -295,11 +321,19 @@ def test_real_pob2_r2_overcaps_zh_label_zh_audit_and_single_slot_runes(
     slot_b = "r2_core_b"
     try:
         # 1. S02 Overcaps on Build A (+13/+5/+18) and Build B (+4/+11/+1)
+        # The legacy Cold Penetration support merged into Elemental Penetration in 1.0.
+        code = _load_fixture_code("ninja-2026-10-11-huntress-amazon-ice-shot-182e794cb5d9")
+        amazon = ET.fromstring(decode_pob2_code_to_xml(code))
+        support = amazon.find(".//Gem[@nameSpec='Cold Penetration']")
+        assert support is not None
+        support.set("nameSpec", "Elemental Penetration")
+        for key in ("gemId", "skillId", "variantId"):
+            del support.attrib[key]
         stats_a = shared_pob_service.load_build(
-            _load_fixture_code("ninja-2026-10-11-huntress-amazon-ice-shot-182e794cb5d9"),
-            slot=slot_a,
+            ET.tostring(amazon, encoding="unicode"), slot=slot_a
         )
         assert isinstance(stats_a, BuildStats)
+        assert not stats_a.unmodeled_1_0_elements
         assert stats_a.fire_resist_overcap == pytest.approx(13.0, abs=0.5)
         assert stats_a.cold_resist_overcap == pytest.approx(5.0, abs=0.5)
         assert stats_a.lightning_resist_overcap == pytest.approx(18.0, abs=0.5)

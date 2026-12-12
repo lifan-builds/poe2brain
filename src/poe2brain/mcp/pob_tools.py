@@ -967,10 +967,8 @@ def poe2_pob_tree(
     reachable_within: int | None = None,
     path_to: str | int | None = None,
 ) -> dict[str, Any]:
-    """Rank wheels, prune leaves, solve Steiner paths, or analyze weapon sets.
-
-    Search by class_region (Voronoi) or reachable_within steps from active passives.
-    Use path_to with a node ID or exact name for allocation order and point cost.
+    """Rank wheels, prune leaves, solve Steiner paths, analyze weapon sets or search passives.
+    Use path_to with a node ID or name for order and cost.
     """
     return common._safe_tool_call(
         lambda: execute_pob_tree(

@@ -144,7 +144,8 @@ Implicits: 1
             item = ET.fromstring(xml).findtext("Items/Item")
             assert item and "Sockets: S S S\n" in item and runes in item
             assert skill not in item
-            assert "{rune}210% increased Spell Damage" in item
+            # Two 60% Perfect Iron Runes with 200% increased effect.
+            assert "{rune}360% increased Spell Damage" in item
             reloaded_dps = shared_pob_service.load_build(xml, slot=slot).effective_dps
             assert reloaded_dps == expected.effective_dps
     unknown = character(

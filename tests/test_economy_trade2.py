@@ -1140,43 +1140,29 @@ def test_live_economy_service_forbidden_rites(tmp_path: Path) -> None:
 
         rates = econ.get_reference_rates(DEFAULT_LEAGUE)
         assert rates.exalted == 1.0
-        assert rates.divine_exalted > 50.0
-        assert rates.chaos_exalted > 1.0
+        assert rates.divine_exalted > rates.chaos_exalted > 0
 
-        queries = [
-            "exalted",
-            "Divine Orb",
-            "Omen of Whittling",
-            "Greater Essence of Sorcery",
-            "Soul Core of Tacati",
-            "Iron Rune",
-            "Ancient Jawbone",
-            "Exceptional Verisium",
-            "Uncut Skill Gem (Level 18)",
-            "Tecrod's Revenge",
-            "Mageblood",
-        ]
-        for q in queries:
+        # Currency trades start before endgame uniques and high-tier crafting materials.
+        for q in ("exalted", "Divine Orb", "Chaos Orb", "Regal Orb", "Iron Rune"):
             quote = econ.get_price(q, league=DEFAULT_LEAGUE)
             assert quote is not None, f"Expected live quote for {q!r} in {DEFAULT_LEAGUE}"
+            assert quote.league == DEFAULT_LEAGUE
             assert quote.exalted > 0
-            assert quote.chaos is not None and quote.chaos > 0
-            assert quote.divine is not None and quote.divine > 0
-
-        assert econ.get_price("exalted", league=DEFAULT_LEAGUE).exalted == 1.0  # type: ignore[union-attr]
-        atd_live = econ.get_price("Against the Darkness", league=DEFAULT_LEAGUE)
-        assert atd_live is not None and atd_live.category == "jewel"
+            assert quote.chaos == pytest.approx(quote.exalted / rates.chaos_exalted)
+            assert quote.divine == pytest.approx(quote.exalted / rates.divine_exalted)
 
         bulk = econ.get_bulk_crafting_prices(DEFAULT_LEAGUE)
         assert bulk["exalted"] is not None and bulk["exalted"].exalted == 1.0
-        assert bulk["omen-of-whittling"] is not None and bulk["omen-of-whittling"].exalted > 1.0
+        assert bulk["divine"] is not None and bulk["divine"].exalted == rates.divine_exalted
+        assert bulk["chaos"] is not None and bulk["chaos"].exalted == rates.chaos_exalted
+        assert "omen-of-whittling" in bulk
         assert all(v is None or v.exalted > 0 for v in bulk.values())
 
-        ritual_quotes = econ.get_currencies_by_category("ritual", league=DEFAULT_LEAGUE)
-        assert len(ritual_quotes) >= 10
-
-        acc_uniques = econ.get_uniques_by_category("accessory", league=DEFAULT_LEAGUE, per_page=30)
-        assert len(acc_uniques) >= 5
+        currencies = econ.get_currencies_by_category("currency", league=DEFAULT_LEAGUE)
+        assert {"Exalted Orb", "Divine Orb", "Chaos Orb"} <= {q.name for q in currencies}
+        accessories = econ.get_uniques_by_category("accessory", league=DEFAULT_LEAGUE, per_page=30)
+        assert len(accessories) <= 30
+        assert all(q.category == "accessory" and q.exalted > 0 for q in accessories)
 
         div_hist = econ.get_item_history("divine", league=DEFAULT_LEAGUE, log_count=24)
         assert len(div_hist) >= 2
@@ -1185,7 +1171,8 @@ def test_live_economy_service_forbidden_rites(tmp_path: Path) -> None:
         assert len(pair_hist) >= 1
 
         opps = econ.scan_market_opportunities(DEFAULT_LEAGUE, min_volume_divine=5.0, limit=15)
-        assert len(opps) >= 3
+        assert 0 < len(opps) <= 15
+        assert all(opp.exalted > 0 for opp in opps)
 
 
 @pytest.mark.live

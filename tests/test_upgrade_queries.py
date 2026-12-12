@@ -94,18 +94,18 @@ def test_physical_attack_weapon_searches_equipped_panel_dps_and_an_independent_a
     shared_pob_service.create_character("Warrior", "Titan", level=87, slot="uq_titan")
     shared_pob_service.equip_item(mace, target_slot="Weapon 1", slot="uq_titan")
     shared_pob_service.set_gem_links(
-        ["Earthshatter 19/20", "Brutality I 1/0", "Heft 1/0", "Heavy Swing 1/0"],
+        ["Earthshatter 19/20", "Pure Brutality 1/0", "Heft 1/0", "Heavy Swing 1/0"],
         slot="uq_titan",
         include_in_full_dps=False,
     )
     weights = shared_pob_service.compute_slot_trade_weights(
         "Weapon 1", build_slot="uq_titan", max_price_exalted=200
     )
-    assert weights.equipped_physical_dps == 504
+    assert weights.equipped_physical_dps == 468.13
     queries = dict(targeted_upgrade_queries(weights))
     assert set(queries) == {"physical_dps", "paired_affixes"}
     panel = queries["physical_dps"]["query"]
-    assert panel["filters"]["equipment_filters"]["filters"]["pdps"] == {"min": 504}
+    assert panel["filters"]["equipment_filters"]["filters"]["pdps"] == {"min": 468.1}
     assert panel["filters"]["type_filters"]["filters"]["category"] == {"option": "weapon.onemace"}
     assert panel["filters"]["trade_filters"]["filters"]["price"] == {"max": 200}
     assert not panel["stats"]
