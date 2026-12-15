@@ -1105,3 +1105,114 @@ def test_pr21_round2_coderabbit_regressions(
             ws1_skill_group=1,
             ws2_skill_group=2,
         )
+
+
+def test_dual_set_rejects_weapon_locked_groups_and_mismatched_calc_set() -> None:
+    """Reject weapon-slot-locked groups bound to the wrong set & verify CalculatedWeaponSet."""
+    from contextlib import contextmanager
+
+    from poe2brain.pob.tree_ops import build_single_weapon_dual_set_xml
+
+    locked_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" nodes="44605,10873"/>
+  </Tree>
+  <Items activeItemSet="1">
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill label="GemMain" set1="true" set2="true" set3="true"/>
+      <Skill label="W1Granted" source="Item:1:Crossbow" slot="Weapon 1"
+             set1="true" set2="false" set3="false"/>
+      <Skill label="SwapGranted" source="Item:1:Crossbow" slot="Weapon 1 Swap"
+             set1="false" set2="true" set3="false"/>
+      <Skill label="W1Default" source="Default Attack" slot="Weapon 1"
+             set1="true" set2="false" set3="false"/>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>"""
+
+    # Weapon 1-granted and Default Attack groups cannot be bound to Set II
+    with pytest.raises(ValueError, match="locked to Weapon Set 1"):
+        build_single_weapon_dual_set_xml(
+            locked_xml, ws1_node_ids=[44605], ws2_node_ids=[10873],
+            ws1_skill_group=1, ws2_skill_group=2,
+        )
+    with pytest.raises(ValueError, match="locked to Weapon Set 1"):
+        build_single_weapon_dual_set_xml(
+            locked_xml, ws1_node_ids=[44605], ws2_node_ids=[10873],
+            ws1_skill_group=1, ws2_skill_group=4,
+        )
+    # Weapon 1 Swap-granted group cannot be bound to Set I
+    with pytest.raises(ValueError, match="locked to Weapon Set 2"):
+        build_single_weapon_dual_set_xml(
+            locked_xml, ws1_node_ids=[44605], ws2_node_ids=[10873],
+            ws1_skill_group=3, ws2_skill_group=1,
+        )
+    # Matching slots (Weapon 1 -> Set I, Weapon 1 Swap -> Set II) succeed cleanly
+    ok_xml, locked_id = build_single_weapon_dual_set_xml(
+        locked_xml, ws1_node_ids=[44605], ws2_node_ids=[10873],
+        ws1_skill_group=2, ws2_skill_group=3, active_weapon_set=2,
+    )
+    assert locked_id == 1
+    assert 'mainSocketGroup="3"' in ok_xml
+
+    # Runtime CalculatedWeaponSet mismatch during Set II measurement raises
+    class _MismatchBridge:
+        def __init__(self) -> None:
+            self.loaded_xml = locked_xml
+
+        def call(self, method: str, params: dict) -> dict:
+            if method == "export_build_xml":
+                return {"xml": locked_xml}
+            if method == "load_build_xml":
+                self.loaded_xml = str(params["xml"])
+                return {"ok": True}
+            if method == "get_build_summary":
+                # Always report CalculatedWeaponSet=1 even when Set II was requested
+                return {
+                    "stats": {
+                        "EffectiveDPS": 1000.0,
+                        "CombinedDPS": 1000.0,
+                        "TotalEHP": 5000.0,
+                        "CalculatedWeaponSet": 1,
+                    },
+                    "character": {
+                        "className": "Mercenary",
+                        "ascendancyName": "Gemling Legionnaire",
+                        "level": 90,
+                    },
+                    "skills": {"mainSocketGroup": 1},
+                    "tree": {
+                        "treeVersion": "1_0",
+                        "weaponSet1NodeIds": [44605],
+                        "weaponSet2NodeIds": [10873],
+                    },
+                }
+            return {"ok": True}
+
+    class _MismatchService:
+        def __init__(self) -> None:
+            self.bridge = _MismatchBridge()
+
+        def list_slots(self) -> dict:
+            return {"activeSlot": "main"}
+
+        @contextmanager
+        def _scratch_slot(self, source_slot: str, **kwargs):
+            yield "__dual_ws_mismatch"
+
+    with pytest.raises(ValueError, match="Weapon Set 1 instead of expected Weapon Set 2"):
+        compare_single_weapon_dual_set(
+            _MismatchService(),  # type: ignore[arg-type]
+            slot="main",
+            ws1_node_ids=[44605],
+            ws2_node_ids=[10873],
+            ws1_skill_group=2,
+            ws2_skill_group=3,
+        )

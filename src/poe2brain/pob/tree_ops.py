@@ -1512,6 +1512,25 @@ def analyze_weapon_set_tree(
     )
 
 
+_WEAPON_SLOT_TO_SET: dict[str, int] = {
+    "Weapon 1": 1,
+    "Weapon 2": 1,
+    "Weapon 1 Swap": 2,
+    "Weapon 2 Swap": 2,
+    "Weapon 1 Set 3": 3,
+    "Weapon 2 Set 3": 3,
+}
+
+
+def _skill_group_locked_weapon_set(skill_el: Any) -> int | None:
+    """Return the weapon set forced by PoB2 `SkillsTab.lua` for item/default-attack groups."""
+    src = (skill_el.get("source") or "").strip()
+    slot_nm = (skill_el.get("slot") or "").strip()
+    if not slot_nm or not (src == "Default Attack" or src.startswith("Item:")):
+        return None
+    return _WEAPON_SLOT_TO_SET.get(slot_nm)
+
+
 def build_single_weapon_dual_set_xml(
     xml: str,
     *,
@@ -1661,6 +1680,12 @@ def build_single_weapon_dual_set_xml(
                 f"(valid: 1..{len(sk_nodes)})."
             )
         g1 = sk_nodes[ws1_idx - 1]
+        locked1 = _skill_group_locked_weapon_set(g1)
+        if locked1 is not None and locked1 != 1:
+            raise ValueError(
+                f"ws1_skill_group={ws1_idx} is granted by {g1.get('slot')!r} "
+                f"(locked to Weapon Set {locked1}) and cannot be bound to Weapon Set 1."
+            )
         g1.set("set1", "true")
         g1.set("set2", "false")
         g1.set("set3", "false")
@@ -1672,6 +1697,13 @@ def build_single_weapon_dual_set_xml(
                 f"(valid: 1..{len(sk_nodes)})."
             )
         g2 = sk_nodes[ws2_idx - 1]
+        locked2 = _skill_group_locked_weapon_set(g2)
+        if locked2 is not None and locked2 != 2:
+            raise ValueError(
+                f"ws2_skill_group={ws2_idx} is granted by {g2.get('slot')!r} "
+                f"(locked to Weapon Set {locked2}) and cannot be bound to Weapon Set 2; "
+                "select the corresponding Swap-slot skill group instead."
+            )
         g2.set("set1", "false")
         g2.set("set2", "true")
         g2.set("set3", "false")
@@ -1830,6 +1862,18 @@ def compare_single_weapon_dual_set(
                     f"passive node(s): {', '.join(missing_parts)}."
                 )
 
+        def _verify_calculated_weapon_set(
+            raw_stats: Mapping[str, Any],
+            expected_ws: Literal[1, 2],
+            skill_grp: int,
+        ) -> None:
+            calc_ws = raw_stats.get("CalculatedWeaponSet")
+            if calc_ws is not None and int(calc_ws) != expected_ws:
+                raise ValueError(
+                    f"PoB2 evaluated skill group {skill_grp} on Weapon Set {int(calc_ws)} "
+                    f"instead of expected Weapon Set {expected_ws}."
+                )
+
         xml_ws1, locked_w1_id = build_single_weapon_dual_set_xml(
             base_xml,
             ws1_node_ids=ws1_clean,
@@ -1847,6 +1891,7 @@ def compare_single_weapon_dual_set(
             _b1_summ, b1_raw, b1_st = _measure_xml_on_scratch(work_slot, base_xml, eff_ws1_grp)
             a1_summ, a1_raw, a1_st = _measure_xml_on_scratch(work_slot, xml_ws1, eff_ws1_grp)
             _verify_loaded_ws_allocations(a1_summ)
+            _verify_calculated_weapon_set(a1_raw, 1, eff_ws1_grp)
             ws1_cap = _resolve_max_weapon_set_points(service, work_slot, a1_summ, tree_graph)
 
             set1_metrics = SingleWeaponDualSetSkillMetrics(
@@ -1915,6 +1960,7 @@ def compare_single_weapon_dual_set(
                 _b2_summ, b2_raw, b2_st = _measure_xml_on_scratch(work_slot, base_xml, eff_ws2_grp)
                 a2_summ, a2_raw, a2_st = _measure_xml_on_scratch(work_slot, xml_ws2, eff_ws2_grp)
                 _verify_loaded_ws_allocations(a2_summ)
+                _verify_calculated_weapon_set(a2_raw, 2, eff_ws2_grp)
                 ws2_cap = _resolve_max_weapon_set_points(service, work_slot, a2_summ, tree_graph)
                 cd_b2 = (
                     round(float(b2_raw["Cooldown"]), 3)
