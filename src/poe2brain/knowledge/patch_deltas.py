@@ -810,9 +810,12 @@ def extract_added_unique_mods(
 
             if _BOTH_PREVIOUSLY_RE.search(clause_raw):
                 continue
-            # Drop trailing relative-clause skill prose ("which ...", ", allowing ...")
+            # Drop trailing non-restrictive prose (", which ...", ", allowing ...",
+            # "Skill which ...") while preserving restrictive modifier clauses
+            # like "Skills which leap into the air ...".
             clause_raw = re.split(
-                r",?\s+\b(?:which|allowing|causing|creating|making)\b",
+                r",\s+\b(?:which|allowing|causing|creating|making)\b"
+                r"|(?:(?<=\bSkill)|(?<=\bBuff))\s+\b(?:which|allowing|causing|creating|making)\b",
                 clause_raw,
                 maxsplit=1,
             )[0].strip()
@@ -832,6 +835,7 @@ def extract_added_unique_mods(
             if (
                 len(parts) == 1
                 and " and " in parts[0]
+                and not _PREVIOUSLY_CLAUSE_RE.search(parts[0])
                 and not re.search(
                     r"\b(?:armour|evasion|life|mana|fire|cold|lightning|flammability)\s+and\s+"
                     r"(?:evasion|energy\s+shield|mana|regen|cold|lightning|ignite)",

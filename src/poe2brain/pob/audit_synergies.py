@@ -256,7 +256,16 @@ def _detect_resist_inversion_and_ignore_anti_synergies(
                 continue
             name = (item.get("name") or item.get("title") or "").lower()
             leopolds |= "leopold's applause" in name or "leopolds applause" in name
-            mods.extend((item.get("raw") or item.get("rawText") or "").lower().splitlines())
+            if "activeModLines" in item:
+                active_lines = item.get("activeModLines")
+                if isinstance(active_lines, list):
+                    for line in active_lines:
+                        mods.extend(str(line).lower().splitlines())
+            else:
+                for line in (item.get("raw") or item.get("rawText") or "").splitlines():
+                    if "{disabled}" in line.lower():
+                        continue
+                    mods.append(line.lower())
         for node in nodes:
             if weapon_set_includes(node.get("weaponSet") or "All", number):
                 mods.append(node.get("name", "").lower())
@@ -566,13 +575,13 @@ def _lookup_combo_skill_metadata(
                 )
                 store["full_loaded"] = True
             else:
-                q_names = [orig for _low, orig in missing]
-                ph = ",".join("?" for _ in q_names)
+                q_low = [low for low, _orig in missing]
+                ph = ",".join("?" for _ in q_low)
                 if "gems" in tables:
                     for grow in db.query_all(
                         f"SELECT name, alt_quality_stats_json FROM gems "
-                        f"WHERE is_live_poe2 = 1 AND name IN ({ph}) COLLATE NOCASE",
-                        tuple(q_names),
+                        f"WHERE is_live_poe2 = 1 AND lower(name) IN ({ph})",
+                        tuple(q_low),
                     ):
                         gkey = str(grow["name"] or "").strip().lower()
                         if not gkey:
@@ -583,13 +592,13 @@ def _lookup_combo_skill_metadata(
                                 alt_q_by_name[gkey].append(s_entry)
                 sm_rows = db.query_all(
                     f"SELECT skill_id, name, skill_types_json, stat_sets_json "
-                    f"FROM skill_mechanics WHERE name IN ({ph}) COLLATE NOCASE",
-                    tuple(q_names),
+                    f"FROM skill_mechanics WHERE lower(name) IN ({ph})",
+                    tuple(q_low),
                 )
                 _parse_skill_mechanics_rows_into_entries(
                     sm_rows,
                     alt_q_by_name,
-                    [low for low, _ in missing],
+                    q_low,
                     entries,
                 )
 
@@ -935,15 +944,14 @@ def _skill_traits_for_names(
     cache = _skill_traits_cache_store(str(resolved_path.resolve()), st.st_mtime_ns)
     missing = [(low, orig) for low, orig in wanted if low not in cache]
     if missing:
-        q_names = [orig for _low, orig in missing]
-        ph = ",".join("?" for _ in q_names)
+        q_low = [low for low, _orig in missing]
+        ph = ",".join("?" for _ in q_low)
+        staged: dict[str, set[str]] = {low: set() for low in q_low}
         with GamedataDB(db_path=resolved_path, auto_sync=False) as db:
-            for low, _orig in missing:
-                cache.setdefault(low, set())
             for row in db.query_all(
                 f"SELECT name, skill_types_json, cooldown FROM skill_mechanics "
-                f"WHERE name IN ({ph}) COLLATE NOCASE",
-                tuple(q_names),
+                f"WHERE lower(name) IN ({ph})",
+                tuple(q_low),
             ):
                 tags = {tag.lower() for tag in json.loads(row["skill_types_json"])}
                 if row["cooldown"]:
@@ -957,13 +965,13 @@ def _skill_traits_for_names(
                     "throwstrap",
                     "tickscooldowninstealth",
                 }:
-                    cache.setdefault(str(row["name"]).lower(), set()).update(tags)
+                    staged.setdefault(str(row["name"]).lower(), set()).update(tags)
             for row in db.query_all(
                 f"SELECT name, tags_json, description FROM gems WHERE is_live_poe2 = 1 "
-                f"AND gem_kind IN ('active', 'spirit') AND name IN ({ph}) COLLATE NOCASE",
-                tuple(q_names),
+                f"AND gem_kind IN ('active', 'spirit') AND lower(name) IN ({ph})",
+                tuple(q_low),
             ):
-                tags = cache.setdefault(str(row["name"]).lower(), set())
+                tags = staged.setdefault(str(row["name"]).lower(), set())
                 tags.update(json.loads(row["tags_json"]))
                 text = row["description"] or ""
                 if "minion" not in tags and re.search(r"\bRage\b", text):
@@ -977,6 +985,8 @@ def _skill_traits_for_names(
                     tags.add("darkness")
                 if "Valour" in text:
                     tags.add("valour")
+        for low, tags in staged.items():
+            cache.setdefault(low, set()).update(tags)
     return {low: cache[low] for low, _orig in wanted if low in cache}
 
 

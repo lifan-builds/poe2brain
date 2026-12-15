@@ -334,6 +334,39 @@ def _mode_for_league_name(
     return "sc_trade"
 
 
+def compute_ascendancy_cohort_shares(
+    *,
+    asc_counts: Mapping[str, int],
+    sampled_total: int,
+    lv90_asc_counts: Mapping[str, int],
+    lv90_total: int,
+    asc_to_class: Mapping[str, str],
+) -> list[AscendancyShareEntry]:
+    """Compute all-character and level-90+ ascendancy shares using the same population rule.
+
+    Both denominators count every sampled character in their cohort (including unascended
+    characters), while numerators count only characters with named ascendancies. When no
+    level-90+ characters are present (`lv90_total <= 0`), `lv90_share_pct` stays `None`.
+    """
+    denom = max(1, int(sampled_total))
+    lv90_denom = int(lv90_total)
+    return [
+        AscendancyShareEntry(
+            ascendancy_name=asc,
+            class_name=asc_to_class[asc],
+            share_pct=round((cnt / denom) * 100.0, 2),
+            lv90_share_pct=(
+                round((lv90_asc_counts.get(asc, 0) / lv90_denom) * 100.0, 2)
+                if lv90_denom > 0
+                else None
+            ),
+            character_count=cnt,
+            trend=0,
+        )
+        for asc, cnt in sorted(asc_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+
+
 class MetaService:
     """PoE2 Class/Ascendancy Inspector & Live Ladder/Economy Meta Service."""
 
@@ -1080,27 +1113,19 @@ class MetaService:
 
         sampled = len(parsed_rows)
         total_chars = int(raw.get("total") or sampled)
-        lv90_rows = [r for r in parsed_rows if r.level >= 90 and r.ascendancy_name]
+        lv90_rows = [r for r in parsed_rows if r.level >= 90]
         lv90_counts: dict[str, int] = defaultdict(int)
         for r in lv90_rows:
-            lv90_counts[str(r.ascendancy_name)] += 1
-        lv90_denom = len(lv90_rows)
+            if r.ascendancy_name:
+                lv90_counts[str(r.ascendancy_name)] += 1
 
-        asc_shares = [
-            AscendancyShareEntry(
-                ascendancy_name=asc,
-                class_name=self._asc_to_class[asc],
-                share_pct=round((cnt / sampled) * 100.0, 2),
-                lv90_share_pct=(
-                    round((lv90_counts.get(asc, 0) / lv90_denom) * 100.0, 2)
-                    if lv90_denom > 0
-                    else None
-                ),
-                character_count=cnt,
-                trend=0,
-            )
-            for asc, cnt in sorted(asc_counts.items(), key=lambda kv: (-kv[1], kv[0]))
-        ]
+        asc_shares = compute_ascendancy_cohort_shares(
+            asc_counts=asc_counts,
+            sampled_total=sampled,
+            lv90_asc_counts=lv90_counts,
+            lv90_total=len(lv90_rows),
+            asc_to_class=self._asc_to_class,
+        )
         cls_shares = [
             ClassShareEntry(
                 class_name=cls_nm,

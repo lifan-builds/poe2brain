@@ -950,12 +950,11 @@ def audit_build(
             _loc(
                 f"Sheet DPS unreliable ({sk_summary}): PoB2 omits {len(unmodeled_combo_factors)} "
                 "unmodeled multi-fragment, DoT-acceleration, resource/heat, or ground-inheritance "
-                "multiplier(s) and can under-report real combo output by 10–100x — never discard "
-                "or rank this build by raw EffectiveDPS/FullDPS alone.",
+                "multiplier(s), so reported sheet DPS does not reflect full combo output — never "
+                "discard or rank this build by raw EffectiveDPS/FullDPS alone.",
                 f"面板秒伤不可靠（{sk_summary_zh}）：PoB2 未建模 {len(unmodeled_combo_factors)} "
-                "项碎片合并、加速持续伤、资源/热量翻倍或地面伤害继承乘区"
-                "（面板可能低报 10–100 倍），"
-                "切勿仅凭裸 EffectiveDPS/FullDPS 淘汰或排序该构筑。",
+                "项碎片合并、加速持续伤、资源/热量翻倍或地面伤害继承乘区，"
+                "报告面板无法反映完整联动输出，切勿仅凭裸 EffectiveDPS/FullDPS 淘汰或排序该构筑。",
             )
         )
     if drift_1_0_active:

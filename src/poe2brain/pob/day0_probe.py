@@ -201,7 +201,6 @@ def _pick_live_bases(db_path: Path | None = None) -> dict[str, str]:
             "arm_gloves": pick("Gloves", "str_armour"),
             "arm_boots": pick("Boots", "str_armour"),
             "bow": pick("Bow"),
-            "crossbow": pick("Crossbow"),
             "warstaff": pick_first(("Quarterstaff", "Warstaff")),
             "mace1h": pick("One Hand Mace"),
             "shield": pick_first(("Tower Shield", "Crest Shield", "Targe", "Shield"), "str_armour"),

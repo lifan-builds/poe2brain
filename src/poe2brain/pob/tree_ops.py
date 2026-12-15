@@ -1586,8 +1586,18 @@ def build_single_weapon_dual_set_xml(
                     "WeaponSet2",
                     {"nodes": ",".join(str(n) for n in ws2_clean)},
                 )
+            for ws3_child in list(spec_el.findall("WeaponSet3")):
+                kept_ws3 = [
+                    int(tok)
+                    for tok in (ws3_child.get("nodes") or "").split(",")
+                    if tok.strip().isdigit() and int(tok) not in remove_set
+                ]
+                if kept_ws3:
+                    ws3_child.set("nodes", ",".join(str(n) for n in kept_ws3))
+                else:
+                    spec_el.remove(ws3_child)
 
-    # 2. Mirror `Weapon 1` (and `Weapon 2` if present) onto Swap slots on active `<ItemSet>`
+    # 2. Mirror `Weapon 1` and `Weapon 2` (including empty offhand) onto Swap slots on `<ItemSet>`
     locked_w1_id: int | None = None
     items_el = root.find("Items")
     if items_el is not None:
@@ -1613,17 +1623,28 @@ def build_single_weapon_dual_set_xml(
                     )
                 else:
                     swap1.set("itemId", str(locked_w1_id))
+            else:
+                swap1 = slots_by_name.get("Weapon 1 Swap")
+                if swap1 is not None:
+                    swap1.set("itemId", "0")
             w2_sl = slots_by_name.get("Weapon 2")
+            swap2 = slots_by_name.get("Weapon 2 Swap")
             if w2_sl is not None and (w2_sl.get("itemId") or "0") != "0":
                 w2_id = str(w2_sl.get("itemId"))
-                swap2 = slots_by_name.get("Weapon 2 Swap")
                 if swap2 is None:
                     ET.SubElement(iset, "Slot", {"name": "Weapon 2 Swap", "itemId": w2_id})
                 else:
                     swap2.set("itemId", w2_id)
+            elif swap2 is not None:
+                swap2.set("itemId", "0")
+    if locked_w1_id is None:
+        raise ValueError(
+            "Single-weapon dual Weapon Set comparison requires an equipped Weapon 1 item."
+        )
 
     # 3. Bind skill groups exclusively to Set 1 / Set 2 and select active mainSocketGroup
     skills_el = root.find("Skills")
+    sk_nodes: list[Any] = []
     if skills_el is not None:
         active_sk_id = str(skills_el.get("activeSkillSet") or "1")
         skill_sets = skills_el.findall("SkillSet")
@@ -1632,14 +1653,28 @@ def build_single_weapon_dual_set_xml(
             skill_sets[0] if skill_sets else skills_el,
         )
         sk_nodes = sk_container.findall("Skill")
-        if ws1_skill_group is not None and 1 <= ws1_skill_group <= len(sk_nodes):
-            g1 = sk_nodes[ws1_skill_group - 1]
-            g1.set("set1", "true")
-            g1.set("set2", "false")
-        if ws2_skill_group is not None and 1 <= ws2_skill_group <= len(sk_nodes):
-            g2 = sk_nodes[ws2_skill_group - 1]
-            g2.set("set1", "false")
-            g2.set("set2", "true")
+    if ws1_skill_group is not None:
+        ws1_idx = int(ws1_skill_group)
+        if not (1 <= ws1_idx <= len(sk_nodes)):
+            raise ValueError(
+                f"ws1_skill_group={ws1_idx} is out of range for active skill set "
+                f"(valid: 1..{len(sk_nodes)})."
+            )
+        g1 = sk_nodes[ws1_idx - 1]
+        g1.set("set1", "true")
+        g1.set("set2", "false")
+        g1.set("set3", "false")
+    if ws2_skill_group is not None:
+        ws2_idx = int(ws2_skill_group)
+        if not (1 <= ws2_idx <= len(sk_nodes)):
+            raise ValueError(
+                f"ws2_skill_group={ws2_idx} is out of range for active skill set "
+                f"(valid: 1..{len(sk_nodes)})."
+            )
+        g2 = sk_nodes[ws2_idx - 1]
+        g2.set("set1", "false")
+        g2.set("set2", "true")
+        g2.set("set3", "false")
 
     build_el = root.find("Build")
     if build_el is not None:
@@ -1706,9 +1741,32 @@ def compare_single_weapon_dual_set(
         )
         tree_ver = str((base_summary.get("tree") or {}).get("treeVersion") or "").strip() or None
         tree_graph = load_passive_tree_graph(tree_path, version=tree_ver)
-        max_ws_points = _resolve_max_weapon_set_points(service, slot, base_summary, tree_graph)
 
-        eff_ws1_grp = int(ws1_skill_group or base_stats.calculated_skill_group or 1)
+        ws1_clean = list(dict.fromkeys(int(n) for n in ws1_node_ids))
+        ws2_clean = list(dict.fromkeys(int(n) for n in ws2_node_ids))
+        rem_clean = list(dict.fromkeys(int(n) for n in shared_remove_node_ids))
+        if tree_graph is not None:
+            unknown_parts: list[str] = []
+            unknown_ws1 = [n for n in ws1_clean if n not in tree_graph.nodes]
+            unknown_ws2 = [n for n in ws2_clean if n not in tree_graph.nodes]
+            unknown_rem = [n for n in rem_clean if n not in tree_graph.nodes]
+            if unknown_ws1:
+                unknown_parts.append(f"ws1={unknown_ws1}")
+            if unknown_ws2:
+                unknown_parts.append(f"ws2={unknown_ws2}")
+            if unknown_rem:
+                unknown_parts.append(f"remove={unknown_rem}")
+            if unknown_parts:
+                raise ValueError(
+                    f"Unknown passive node ID(s) for tree {tree_graph.tree_version}: "
+                    + ", ".join(unknown_parts)
+                )
+
+        eff_ws1_grp = (
+            int(ws1_skill_group)
+            if ws1_skill_group is not None
+            else int(base_stats.calculated_skill_group or 1)
+        )
         eff_ws2_grp = int(ws2_skill_group) if ws2_skill_group is not None else None
         if eff_ws2_grp is not None and eff_ws1_grp == eff_ws2_grp:
             raise ValueError(
@@ -1720,7 +1778,7 @@ def compare_single_weapon_dual_set(
             work_slot: str,
             xml_payload: str,
             skill_grp: int,
-        ) -> tuple[dict[str, Any], Any]:
+        ) -> tuple[dict[str, Any], dict[str, Any], Any]:
             service.bridge.call(
                 "load_build_xml",
                 {"slot": work_slot, "xml": xml_payload, "skillGroup": skill_grp},
@@ -1730,7 +1788,13 @@ def compare_single_weapon_dual_set(
                 {
                     "slot": work_slot,
                     "includeItemRaw": False,
-                    "fields": ["IgniteDPS", "CombinedDPS", "Cooldown", "AreaOfEffectMod"],
+                    "fields": [
+                        "PassivePointsToWeaponSetPoints",
+                        "IgniteDPS",
+                        "CombinedDPS",
+                        "Cooldown",
+                        "AreaOfEffectMod",
+                    ],
                 },
             )
             raw_s = dict(summ.get("stats") or {})
@@ -1740,22 +1804,50 @@ def compare_single_weapon_dual_set(
                 skills=summ.get("skills"),
                 tree=summ.get("tree"),
             )
-            return raw_s, parsed_s
+            return summ, raw_s, parsed_s
+
+        def _verify_loaded_ws_allocations(loaded_summ: Mapping[str, Any]) -> None:
+            loaded_tree = loaded_summ.get("tree")
+            if not isinstance(loaded_tree, Mapping) or (
+                "weaponSet1NodeIds" not in loaded_tree
+                and "weaponSet2NodeIds" not in loaded_tree
+            ):
+                return
+            raw_ws1 = loaded_tree.get("weaponSet1NodeIds")
+            raw_ws2 = loaded_tree.get("weaponSet2NodeIds")
+            loaded_ws1 = {int(n) for n in raw_ws1} if isinstance(raw_ws1, list) else set()
+            loaded_ws2 = {int(n) for n in raw_ws2} if isinstance(raw_ws2, list) else set()
+            missing_parts: list[str] = []
+            missing_ws1 = [n for n in ws1_clean if n not in loaded_ws1]
+            missing_ws2 = [n for n in ws2_clean if n not in loaded_ws2]
+            if missing_ws1:
+                missing_parts.append(f"ws1={missing_ws1}")
+            if missing_ws2:
+                missing_parts.append(f"ws2={missing_ws2}")
+            if missing_parts:
+                raise ValueError(
+                    "Loaded PoB2 candidate dropped or failed to allocate requested Weapon Set "
+                    f"passive node(s): {', '.join(missing_parts)}."
+                )
 
         xml_ws1, locked_w1_id = build_single_weapon_dual_set_xml(
             base_xml,
-            ws1_node_ids=ws1_node_ids,
-            ws2_node_ids=ws2_node_ids,
-            shared_remove_node_ids=shared_remove_node_ids,
+            ws1_node_ids=ws1_clean,
+            ws2_node_ids=ws2_clean,
+            shared_remove_node_ids=rem_clean,
             ws1_skill_group=eff_ws1_grp,
             ws2_skill_group=eff_ws2_grp,
             active_weapon_set=1,
         )
 
-        scratch_entered = True
+        ws1_cap = MAX_WEAPON_SET_POINTS
+        ws2_cap: int | None = None
         with service._scratch_slot(slot, prefix="dual_ws", restore_slot=active_slot) as work_slot:
-            b1_raw, b1_st = _measure_xml_on_scratch(work_slot, base_xml, eff_ws1_grp)
-            a1_raw, a1_st = _measure_xml_on_scratch(work_slot, xml_ws1, eff_ws1_grp)
+            scratch_entered = True
+            _b1_summ, b1_raw, b1_st = _measure_xml_on_scratch(work_slot, base_xml, eff_ws1_grp)
+            a1_summ, a1_raw, a1_st = _measure_xml_on_scratch(work_slot, xml_ws1, eff_ws1_grp)
+            _verify_loaded_ws_allocations(a1_summ)
+            ws1_cap = _resolve_max_weapon_set_points(service, work_slot, a1_summ, tree_graph)
 
             set1_metrics = SingleWeaponDualSetSkillMetrics(
                 weapon_set=1,
@@ -1813,15 +1905,17 @@ def compare_single_weapon_dual_set(
             if eff_ws2_grp is not None:
                 xml_ws2, _ = build_single_weapon_dual_set_xml(
                     base_xml,
-                    ws1_node_ids=ws1_node_ids,
-                    ws2_node_ids=ws2_node_ids,
-                    shared_remove_node_ids=shared_remove_node_ids,
+                    ws1_node_ids=ws1_clean,
+                    ws2_node_ids=ws2_clean,
+                    shared_remove_node_ids=rem_clean,
                     ws1_skill_group=eff_ws1_grp,
                     ws2_skill_group=eff_ws2_grp,
                     active_weapon_set=2,
                 )
-                b2_raw, b2_st = _measure_xml_on_scratch(work_slot, base_xml, eff_ws2_grp)
-                a2_raw, a2_st = _measure_xml_on_scratch(work_slot, xml_ws2, eff_ws2_grp)
+                _b2_summ, b2_raw, b2_st = _measure_xml_on_scratch(work_slot, base_xml, eff_ws2_grp)
+                a2_summ, a2_raw, a2_st = _measure_xml_on_scratch(work_slot, xml_ws2, eff_ws2_grp)
+                _verify_loaded_ws_allocations(a2_summ)
+                ws2_cap = _resolve_max_weapon_set_points(service, work_slot, a2_summ, tree_graph)
                 cd_b2 = (
                     round(float(b2_raw["Cooldown"]), 3)
                     if b2_raw.get("Cooldown") is not None
@@ -1879,7 +1973,7 @@ def compare_single_weapon_dual_set(
     finally:
         if not scratch_entered and active_slot != slot:
             try:
-                service.activate_slot(active_slot)
+                service.bridge.call("switch_slot", {"slot": active_slot, "createIfMissing": False})
             except Exception:
                 pass
 
@@ -1900,9 +1994,11 @@ def compare_single_weapon_dual_set(
             cnt += 1
         return cnt
 
-    ws1_pts = _count_paid(ws1_node_ids)
-    ws2_pts = _count_paid(ws2_node_ids)
-    within_budget = ws1_pts <= max_ws_points and ws2_pts <= max_ws_points
+    ws1_pts = _count_paid(ws1_clean)
+    ws2_pts = _count_paid(ws2_clean)
+    eff_ws2_cap = ws2_cap if ws2_cap is not None else ws1_cap
+    max_ws_points = min(ws1_cap, eff_ws2_cap)
+    within_budget = ws1_pts <= ws1_cap and ws2_pts <= eff_ws2_cap
     attrs_failed = (not set1_metrics.attributes_met_after) or (
         set2_metrics is not None and not set2_metrics.attributes_met_after
     )

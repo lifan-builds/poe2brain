@@ -363,7 +363,13 @@ def _build_synthetic_dilian_xml(*, shared_extra_nodes: list[int] | None = None) 
     all_nodes = list(dict.fromkeys([*trunk, *thaum_nodes, *(shared_extra_nodes or ())]))
     nodes_csv = ",".join(str(n) for n in all_nodes)
     bases = _pick_live_bases()
-    xbow_base = bases["crossbow"]
+    with GamedataDB() as db:
+        xbow_rows = db.query_all(
+            "SELECT name FROM base_items WHERE is_live_poe2 = 1 AND item_class = 'Crossbow' "
+            "AND name NOT LIKE 'Runeforged %' AND name NOT LIKE 'Runemastered %' "
+            "ORDER BY drop_level DESC, name ASC"
+        )
+    xbow_base = str(xbow_rows[0]["name"]) if xbow_rows else "Bombard Crossbow"
     amulet_base = bases["amulet"]
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -697,3 +703,405 @@ def test_p1_1_lv97_3422_dps_build_survives_ninja_sleeper_and_sc_trade_meta_climb
     templates = _auto_select_templates(gem_detail)
     assert all(skill_ovr != "Arc" for (_tpl, _bow, _norm, skill_ovr) in templates)
     assert templates[0][0] == "attack_eva_crit"
+
+
+def test_pr21_round2_coderabbit_regressions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression coverage for PR #21 Round-2 CodeRabbit findings across all modules."""
+    import importlib.util
+    import sqlite3
+    import xml.etree.ElementTree as ET
+    from contextlib import contextmanager
+
+    from poe2brain.knowledge.meta import compute_ascendancy_cohort_shares
+    from poe2brain.knowledge.patch_deltas import (
+        extract_added_unique_mods,
+        lookup_1_0_delta,
+    )
+    from poe2brain.models.builds import BuildStats
+    from poe2brain.pob.audit_synergies import (
+        _combo_skill_cache_store,
+        _detect_resist_inversion_and_ignore_anti_synergies,
+        _skill_traits_cache_store,
+        _skill_traits_for_names,
+        detect_unmodeled_combo_factors,
+    )
+    from poe2brain.pob.tree_ops import build_single_weapon_dual_set_xml
+
+    # 1. No unmeasured `10-100x` range claim in skill reference or audit warning
+    pob_ref = (REPO_ROOT / ".agents/skills/poe2brain/references/pob.md").read_text(encoding="utf-8")
+    audit_src = (REPO_ROOT / "src/poe2brain/pob/audit.py").read_text(encoding="utf-8")
+    for text in (pob_ref, audit_src):
+        assert "10–100" not in text
+        assert "10-100" not in text
+    assert "sheet_dps_unreliable" in pob_ref
+
+    # 2 & 3. Same lv90 denominator (including unascended) + published ladder bundle parity
+    ms = MetaService()
+    ms._ensure_tree_loaded()
+    shares_unasc = compute_ascendancy_cohort_shares(
+        asc_counts={"Witchhunter": 1},
+        sampled_total=2,
+        lv90_asc_counts={"Witchhunter": 1},
+        lv90_total=2,
+        asc_to_class=ms._asc_to_class,
+    )
+    assert shares_unasc[0].share_pct == 50.0
+    assert shares_unasc[0].lv90_share_pct == 50.0
+    rankings_same = ms._compute_ascendancy_rankings(
+        {
+            "sc_trade": LadderModeSnapshot(
+                league_name="Conquerors of Wraeclast",
+                mode="sc_trade",
+                source="ggg_oauth_ladder",
+                total_characters=2,
+                sampled_characters=2,
+                ascendancy_shares=shares_unasc,
+            )
+        }
+    )
+    wh_rank = next(r for r in rankings_same if r.ascendancy_name == "Witchhunter")
+    assert wh_rank.lv90_to_all_ratio == 1.0
+
+    script_path = REPO_ROOT / "scripts/sync_build_index.py"
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    try:
+        spec = importlib.util.spec_from_file_location("_sync_build_index_test", script_path)
+        assert spec is not None and spec.loader is not None
+        sbi_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sbi_mod)
+    finally:
+        sys.path.remove(str(REPO_ROOT / "scripts"))
+
+    # 12 rows so rows 11-12 fall outside truncated `xp_leaders[:10]`
+    ladder_rows = [
+        {"account": f"a{i}", "character": f"c{i}", "level": 95, "class_name": "Witchhunter"}
+        for i in range(10)
+    ] + [
+        {"account": "a11", "character": "c11", "level": 92, "class_name": "Mercenary"},
+        {"account": "a12", "character": "c12", "level": 80, "class_name": "Gemling Legionnaire"},
+    ]
+    bundle_dict = sbi_mod._summarize_ggg_mode_ladder(
+        ms,
+        league_name="Conquerors of Wraeclast",
+        mode_key="sc_trade",
+        rows=ladder_rows,
+        total_characters=12,
+    )
+    bundle_snap = LadderModeSnapshot.model_validate(bundle_dict)
+    by_asc = {e.ascendancy_name: e for e in bundle_snap.ascendancy_shares}
+    # 11 chars >= 90 (10 Witchhunter + 1 unascended Mercenary); 0 Gemling >= 90
+    assert by_asc["Witchhunter"].lv90_share_pct == round((10 / 11) * 100.0, 2)
+    assert by_asc["Gemling Legionnaire"].lv90_share_pct == 0.0
+    # When no lv90 characters exist, lv90_share_pct remains None
+    low_bundle = sbi_mod._summarize_ggg_mode_ladder(
+        ms,
+        league_name="Conquerors of Wraeclast",
+        mode_key="sc_trade",
+        rows=[{"account": "a1", "character": "c1", "level": 75, "class_name": "Witchhunter"}],
+        total_characters=1,
+    )
+    assert low_bundle["ascendancy_shares"][0]["lv90_share_pct"] is None
+
+    # 4 & 5. Restrictive "Skills which ..." preserved; compound historical adjustment skipped
+    surefooted = lookup_1_0_delta("Surefooted Sigil", entity_type="unique")
+    thunderstep = lookup_1_0_delta("Thunderstep", entity_type="unique")
+    sunsplinter = lookup_1_0_delta("Sunsplinter", entity_type="unique")
+    tidebreaker = lookup_1_0_delta("Tidebreaker", entity_type="unique")
+    assert extract_added_unique_mods(surefooted) == [
+        "Skills which leap into the air grant Agility when you land"
+    ]
+    ts_added = extract_added_unique_mods(thunderstep)
+    assert "Skills" not in ts_added
+    assert "Skills which Leap into the air Trigger Thunderous Impact when you land" in ts_added
+    assert extract_added_unique_mods(sunsplinter) == []
+    assert extract_added_unique_mods(tidebreaker) == ["Grants Skill: Anchor Drop"]
+    with GamedataDB() as db:
+        sf_row = db.query_one("SELECT explicits_json FROM uniques WHERE name = 'Surefooted Sigil'")
+        sp_row = db.query_one("SELECT explicits_json FROM uniques WHERE name = 'Sunsplinter'")
+        ts_row = db.query_one("SELECT explicits_json FROM uniques WHERE name = 'Thunderstep'")
+        assert sf_row is not None and "Skills" not in json.loads(sf_row["explicits_json"])
+        assert (
+            "Skills which leap into the air grant Agility when you land"
+            in json.loads(sf_row["explicits_json"])
+        )
+        assert sp_row is not None and not any(
+            "Cold/Fire/Lightning" in m for m in json.loads(sp_row["explicits_json"])
+        )
+        assert ts_row is not None and "Skills" not in json.loads(ts_row["explicits_json"])
+
+    # 6 & 7. Case-insensitive cold lookup & atomic trait cache on SQLite failure
+    _combo_skill_cache_store.cache_clear()
+    low_unrel, low_factors, _ = detect_unmodeled_combo_factors(["incendiary shot"])
+    canon_unrel, canon_factors, _ = detect_unmodeled_combo_factors(["Incendiary Shot"])
+    assert low_unrel is True and canon_unrel is True
+    assert low_factors == canon_factors
+
+    _skill_traits_cache_store.cache_clear()
+    low_traits = _skill_traits_for_names(["blink"])
+    assert "cooldown" in low_traits.get("blink", set())
+
+    _skill_traits_cache_store.cache_clear()
+    orig_query_all = GamedataDB.query_all
+    fail_once = {"done": False}
+
+    def _flaky_query_all(self: GamedataDB, sql: str, params: tuple = ()) -> list:
+        if not fail_once["done"] and "FROM skill_mechanics" in sql:
+            fail_once["done"] = True
+            raise sqlite3.OperationalError("database is locked")
+        return orig_query_all(self, sql, params)
+
+    monkeypatch.setattr(GamedataDB, "query_all", _flaky_query_all)
+    with pytest.raises(sqlite3.OperationalError):
+        _skill_traits_for_names(["Blink"])
+    # Retry after transient lock must reload traits rather than returning a poisoned empty set
+    recovered = _skill_traits_for_names(["Blink"])
+    assert "cooldown" in recovered.get("blink", set())
+
+    # 8. `_pick_live_bases` no longer runs dead crossbow lookup
+    assert "crossbow" not in _pick_live_bases()
+
+    # 9. Anti-synergy checks ignore disabled/inactive item modifiers
+    crit_stats = BuildStats(crit_chance=55.0)
+    skills_cold = {
+        "socketGroups": [
+            {
+                "enabled": True,
+                "isMainSkill": True,
+                "mainActiveSkillName": "Comet",
+                "gems": [{"name": "Comet", "enabled": True, "isSupport": False, "tags": ["cold"]}],
+            }
+        ]
+    }
+    tree_sunder = {
+        "ascendancyNodes": [
+            {
+                "name": "Sunder my Enemies...",
+                "weaponSet": "All",
+                "stats": ["Critical Hits ignore Enemy Monster Elemental Resistances"],
+            }
+        ]
+    }
+    disabled_item = {
+        "slot": "Ring 1",
+        "raw": "{disabled}Damage Penetrates 15% Cold Resistance",
+        "activeModLines": {},
+    }
+    enabled_item = {
+        "slot": "Ring 1",
+        "raw": "Damage Penetrates 15% Cold Resistance",
+        "activeModLines": ["Damage Penetrates 15% Cold Resistance"],
+    }
+    assert (
+        _detect_resist_inversion_and_ignore_anti_synergies(
+            skills_info=skills_cold,
+            items=[disabled_item],
+            tree_info=tree_sunder,
+            sust_stats=crit_stats,
+        )
+        == []
+    )
+    enabled_hits = _detect_resist_inversion_and_ignore_anti_synergies(
+        skills_info=skills_cold,
+        items=[enabled_item],
+        tree_info=tree_sunder,
+        sust_stats=crit_stats,
+    )
+    assert any(code == "ignore_ele_res_penetration_dead_weight" for code, _ in enabled_hits)
+
+    # 10, 11, 12, 14. `build_single_weapon_dual_set_xml` XML invariants
+    sample_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" nodes="10,20,30,40">
+      <WeaponSet3 nodes="20,40"/>
+    </Spec>
+  </Tree>
+  <Items activeItemSet="1">
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="0"/>
+      <Slot name="Weapon 2 Swap" itemId="9"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill label="Main" set1="true" set2="true" set3="true"/>
+      <Skill label="Setup" set1="true" set2="true" set3="true"/>
+      <Skill label="Aura" set1="true" set2="true" set3="true"/>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>"""
+    out_xml, locked_id = build_single_weapon_dual_set_xml(
+        sample_xml,
+        ws1_node_ids=[20],
+        ws2_node_ids=[30],
+        ws1_skill_group=1,
+        ws2_skill_group=2,
+        active_weapon_set=1,
+    )
+    assert locked_id == 1
+    out_root = ET.fromstring(out_xml)
+    spec_out = out_root.find("./Tree/Spec")
+    assert spec_out is not None
+    # Node 20 moved to WeaponSet1, stripped from WeaponSet3; node 40 preserved in WeaponSet3
+    assert spec_out.find("WeaponSet1").get("nodes") == "20"  # type: ignore[union-attr]
+    assert spec_out.find("WeaponSet3").get("nodes") == "40"  # type: ignore[union-attr]
+    # Empty Weapon 2 clears Weapon 2 Swap
+    swap2_el = out_root.find("./Items/ItemSet/Slot[@name='Weapon 2 Swap']")
+    assert swap2_el is not None and swap2_el.get("itemId") == "0"
+    # Selected groups have set3="false"; unselected group 3 untouched
+    sks = out_root.findall("./Skills/SkillSet/Skill")
+    assert (sks[0].get("set1"), sks[0].get("set2"), sks[0].get("set3")) == (
+        "true",
+        "false",
+        "false",
+    )
+    assert (sks[1].get("set1"), sks[1].get("set2"), sks[1].get("set3")) == (
+        "false",
+        "true",
+        "false",
+    )
+    assert sks[2].get("set3") == "true"
+
+    # Empty Weapon 1 rejected
+    no_w1_xml = sample_xml.replace(
+        '<Slot name="Weapon 1" itemId="1"/>', '<Slot name="Weapon 1" itemId="0"/>'
+    )
+    with pytest.raises(ValueError, match="equipped Weapon 1"):
+        build_single_weapon_dual_set_xml(no_w1_xml, ws1_node_ids=[20], ws2_node_ids=[30])
+    # Invalid skill group indices rejected (0 and out-of-range)
+    with pytest.raises(ValueError, match="ws1_skill_group=0"):
+        build_single_weapon_dual_set_xml(
+            sample_xml, ws1_node_ids=[20], ws2_node_ids=[30], ws1_skill_group=0
+        )
+    with pytest.raises(ValueError, match="ws2_skill_group=99"):
+        build_single_weapon_dual_set_xml(
+            sample_xml, ws1_node_ids=[20], ws2_node_ids=[30], ws1_skill_group=1, ws2_skill_group=99
+        )
+
+    # 13, 14, 15, 16, 17. `compare_single_weapon_dual_set` candidate cap, validation, and restore
+    class _StubBridge:
+        def __init__(
+            self, *, drop_ws1: bool = False, base_extra_ws: int = 20, cand_extra_ws: int = 0
+        ) -> None:
+            self.calls: list[tuple[str, dict]] = []
+            self.drop_ws1 = drop_ws1
+            self.base_extra_ws = base_extra_ws
+            self.cand_extra_ws = cand_extra_ws
+            self.loaded_xml: str = sample_xml
+
+        def call(self, method: str, params: dict) -> dict:
+            self.calls.append((method, dict(params)))
+            if method == "export_build_xml":
+                return {"xml": sample_xml}
+            if method == "load_build_xml":
+                self.loaded_xml = str(params["xml"])
+                return {"ok": True}
+            if method == "get_build_summary":
+                is_cand = "<WeaponSet1" in self.loaded_xml and params["slot"] != "candidate"
+                extra = self.cand_extra_ws if is_cand else self.base_extra_ws
+                return {
+                    "stats": {
+                        "EffectiveDPS": 1000.0,
+                        "CombinedDPS": 1000.0,
+                        "TotalEHP": 5000.0,
+                        "PassivePointsToWeaponSetPoints": extra,
+                    },
+                    "character": {
+                        "className": "Mercenary",
+                        "ascendancyName": "Witchhunter",
+                        "level": 90,
+                    },
+                    "skills": {"mainSocketGroup": 1},
+                    "tree": {
+                        "treeVersion": "1_0",
+                        "weaponSet1NodeIds": [] if self.drop_ws1 else [44605],
+                        "weaponSet2NodeIds": [10873],
+                    },
+                }
+            return {"ok": True}
+
+    class _StubService:
+        def __init__(self, bridge: _StubBridge, *, fail_clone: bool = False) -> None:
+            self.bridge = bridge
+            self.fail_clone = fail_clone
+
+        def list_slots(self) -> dict:
+            return {"activeSlot": "main"}
+
+        @contextmanager
+        def _scratch_slot(self, source_slot: str, **kwargs):
+            if self.fail_clone:
+                raise RuntimeError("clone_slot exploded")
+            yield "__dual_ws_test"
+
+    # Early validation failure (`ws1_skill_group=0`) restores `main` via `switch_slot`
+    b_early = _StubBridge()
+    svc_early = _StubService(b_early)
+    with pytest.raises(ValueError, match="ws1_skill_group=0"):
+        compare_single_weapon_dual_set(
+            svc_early,  # type: ignore[arg-type]
+            slot="candidate",
+            ws1_node_ids=[44605],
+            ws2_node_ids=[10873],
+            ws1_skill_group=0,
+        )
+    assert ("switch_slot", {"slot": "main", "createIfMissing": False}) in b_early.calls
+
+    # Unknown passive ID rejected before scratch & restores `main`
+    b_unk = _StubBridge()
+    svc_unk = _StubService(b_unk)
+    with pytest.raises(ValueError, match="Unknown passive node ID"):
+        compare_single_weapon_dual_set(
+            svc_unk,  # type: ignore[arg-type]
+            slot="candidate",
+            ws1_node_ids=[999999],
+            ws2_node_ids=[10873],
+            ws1_skill_group=1,
+            ws2_skill_group=2,
+        )
+    assert ("switch_slot", {"slot": "main", "createIfMissing": False}) in b_unk.calls
+
+    # Clone error inside `_scratch_slot` restores `main` (scratch_entered stays False)
+    b_clone = _StubBridge()
+    svc_clone = _StubService(b_clone, fail_clone=True)
+    with pytest.raises(RuntimeError, match="clone_slot exploded"):
+        compare_single_weapon_dual_set(
+            svc_clone,  # type: ignore[arg-type]
+            slot="candidate",
+            ws1_node_ids=[44605],
+            ws2_node_ids=[10873],
+            ws1_skill_group=1,
+            ws2_skill_group=2,
+        )
+    assert ("switch_slot", {"slot": "main", "createIfMissing": False}) in b_clone.calls
+
+    # Candidate drops Weapon Master bonus (base=44 -> candidate=24)
+    b_cap = _StubBridge(base_extra_ws=20, cand_extra_ws=0)
+    svc_cap = _StubService(b_cap)
+    cmp_cap = compare_single_weapon_dual_set(
+        svc_cap,  # type: ignore[arg-type]
+        slot="candidate",
+        ws1_node_ids=[44605],
+        ws2_node_ids=[10873],
+        ws1_skill_group=1,
+        ws2_skill_group=2,
+    )
+    assert cmp_cap.max_weapon_set_points == 24
+
+    # Loaded candidate dropping a requested node raises even without local tree_graph
+    b_drop = _StubBridge(drop_ws1=True)
+    svc_drop = _StubService(b_drop)
+    monkeypatch.setattr("poe2brain.pob.tree_ops.load_passive_tree_graph", lambda *_a, **_k: None)
+    with pytest.raises(ValueError, match="dropped or failed to allocate"):
+        compare_single_weapon_dual_set(
+            svc_drop,  # type: ignore[arg-type]
+            slot="candidate",
+            ws1_node_ids=[44605],
+            ws2_node_ids=[10873],
+            ws1_skill_group=1,
+            ws2_skill_group=2,
+        )

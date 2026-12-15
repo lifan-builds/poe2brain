@@ -46,7 +46,7 @@ from poe2brain.config import (
     USER_AGENT,
 )
 from poe2brain.http import Poe2HttpClient
-from poe2brain.knowledge.meta import MetaService
+from poe2brain.knowledge.meta import MetaService, compute_ascendancy_cohort_shares
 from poe2brain.ninja.service import (
     NinjaBuildsService,
     _derive_mobility_and_chase,
@@ -234,6 +234,8 @@ def _summarize_ggg_mode_ladder(
 ) -> dict[str, Any]:
     asc_counts: dict[str, int] = {}
     cls_counts: dict[str, int] = {}
+    lv90_asc_counts: dict[str, int] = {}
+    lv90_total = 0
     leaders: list[dict[str, Any]] = []
     lv100 = 0
     dead_cnt = 0
@@ -250,6 +252,10 @@ def _summarize_ggg_mode_ladder(
         levels.append(lvl)
         if lvl >= 100:
             lv100 += 1
+        if lvl >= 90:
+            lv90_total += 1
+            if asc_name:
+                lv90_asc_counts[asc_name] = lv90_asc_counts.get(asc_name, 0) + 1
         if row.get("dead"):
             dead_cnt += 1
         cls_counts[base_cls] = cls_counts.get(base_cls, 0) + 1
@@ -270,16 +276,17 @@ def _summarize_ggg_mode_ladder(
                 }
             )
 
-    sampled = max(1, sum(cls_counts.values()))
+    sampled_count = sum(cls_counts.values())
+    sampled = max(1, sampled_count)
     asc_shares = [
-        {
-            "ascendancy_name": asc,
-            "class_name": meta_svc._asc_to_class[asc],
-            "share_pct": round((cnt / sampled) * 100.0, 2),
-            "character_count": cnt,
-            "trend": 0,
-        }
-        for asc, cnt in sorted(asc_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        entry.model_dump()
+        for entry in compute_ascendancy_cohort_shares(
+            asc_counts=asc_counts,
+            sampled_total=sampled_count,
+            lv90_asc_counts=lv90_asc_counts,
+            lv90_total=lv90_total,
+            asc_to_class=meta_svc._asc_to_class,
+        )
     ]
     cls_shares = [
         {
