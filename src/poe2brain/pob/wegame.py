@@ -965,22 +965,6 @@ def _quest_config_inputs(
         tpl = re.sub(r"\s+", " ", tpl).strip()
         return tpl, val
 
-    def _deduct_available(lines: Sequence[str]) -> None:
-        """Deduct confirmed quest stats from `totals` without failing when omitted in 1.0."""
-        for ln in lines:
-            if not ln.strip():
-                continue
-            k, v = _stat_key_val(ln)
-            alt_k = k.removeprefix("+") if k.startswith("+") else f"+{k}"
-            rem = v
-            if totals.get(k, 0.0) > 0.0:
-                take = min(totals[k], rem)
-                totals[k] = max(0.0, totals[k] - take)
-                rem -= take
-            if rem > 1e-6 and totals.get(alt_k, 0.0) > 0.0:
-                take = min(totals[alt_k], rem)
-                totals[alt_k] = max(0.0, totals[alt_k] - take)
-
     totals: dict[str, float] = {}
     broken_faces: int | None = None
     for q_raw in raw_quest_stats:
@@ -990,59 +974,7 @@ def _quest_config_inputs(
         else:
             totals[key] = totals.get(key, 0.0) + val
 
-    # Pre-lock confirmed 1.0 fixed quest hashes and deduct their stat values from `totals`
-    # so hybrid `quest_stats` + `hashes` payloads cannot double-match identical-stat quests.
-    for q in quests:
-        if q.get("kind") == "permanent_stat" and str(q.get("var") or "") in confirmed:
-            _deduct_available([s.strip() for s in str(q.get("stat_text") or "").split(";")])
-
-    # Exact subset-sum decomposition for stacked additive permanent quests (e.g. Spirit quests
-    # across Acts 1–6 summed into one WeGame line) — derived from `catalog.quests`.
-    stacked_groups: dict[str, list[tuple[str, int]]] = {}
-    for q in quests:
-        if q.get("kind") != "permanent_stat" or str(q.get("var") or "") in confirmed:
-            continue
-        parts = [s.strip() for s in str(q.get("stat_text") or "").split(";") if s.strip()]
-        if len(parts) != 1:
-            continue
-        qk, qv = _stat_key_val(parts[0])
-        base_k = qk.removeprefix("+")
-        int_v = int(round(qv))
-        if int_v > 0 and abs(qv - int_v) < 1e-6:
-            stacked_groups.setdefault(base_k, []).append((str(q["var"]), int_v))
-
-    resolved_stacked_vars: set[str] = set()
-    for base_k, group_quests in stacked_groups.items():
-        if len(group_quests) < 2:
-            continue
-        total_avail = int(round(totals.get(base_k, 0.0) + totals.get(f"+{base_k}", 0.0)))
-        if total_avail <= 0:
-            continue
-        # DP over quest indices in campaign order: prefer fewer quests, then earlier acts on ties.
-        dp: dict[int, tuple[int, ...]] = {0: ()}
-        for q_idx, (_q_var, q_val) in enumerate(group_quests):
-            if q_val <= 0 or q_val > total_avail:
-                continue
-            updates: dict[int, tuple[int, ...]] = {}
-            for cur_sum, cur_pick in dp.items():
-                nxt_sum = cur_sum + q_val
-                if nxt_sum > total_avail:
-                    continue
-                cand = (*cur_pick, q_idx)
-                prev = dp.get(nxt_sum)
-                if prev is None or (len(cand), cand) < (len(prev), prev):
-                    prev_upd = updates.get(nxt_sum)
-                    if prev_upd is None or (len(cand), cand) < (len(prev_upd), prev_upd):
-                        updates[nxt_sum] = cand
-            dp.update(updates)
-        chosen_idxs = dp.get(total_avail)
-        if chosen_idxs:
-            for q_idx in chosen_idxs:
-                resolved_stacked_vars.add(group_quests[q_idx][0])
-            totals.pop(base_k, None)
-            totals.pop(f"+{base_k}", None)
-
-    def _consume(lines: list[str]) -> bool:
+    def _consume(lines: Sequence[str]) -> bool:
         req = [_stat_key_val(ln) for ln in lines if ln.strip()]
         if not req:
             return False
@@ -1058,6 +990,85 @@ def _quest_config_inputs(
                 alt_k = k.removeprefix("+") if k.startswith("+") else f"+{k}"
                 totals[alt_k] = max(0.0, totals.get(alt_k, 0.0) - v)
         return True
+
+    # Partition single-line integer permanent quests into stacked groups (e.g. Spirit quests
+    # across Acts 1-6 summed into one WeGame line) vs non-stacked fixed rewards.
+    stacked_all: dict[str, list[tuple[str, int]]] = {}
+    for q in quests:
+        if q.get("kind") != "permanent_stat":
+            continue
+        parts = [s.strip() for s in str(q.get("stat_text") or "").split(";") if s.strip()]
+        if len(parts) != 1:
+            continue
+        qk, qv = _stat_key_val(parts[0])
+        base_k = qk.removeprefix("+")
+        int_v = int(round(qv))
+        if int_v > 0 and abs(qv - int_v) < 1e-6:
+            stacked_all.setdefault(base_k, []).append((str(q["var"]), int_v))
+
+    stacked_var_set: set[str] = {
+        q_var
+        for group in stacked_all.values()
+        if len(group) >= 2
+        for q_var, _q_val in group
+    }
+
+    # For non-stacked confirmed fixed rewards (e.g. Act 1 +10% Cold Res), deduct ONLY when the
+    # full fixed amount is present in `totals` so un-echoed 1.0 hashes never wipe smaller choice
+    # rewards sharing the same normalized stat key (e.g. Act 4 Tattoo +5% Cold Res).
+    for q in quests:
+        var = str(q.get("var") or "")
+        if q.get("kind") == "permanent_stat" and var in confirmed and var not in stacked_var_set:
+            _consume([s.strip() for s in str(q.get("stat_text") or "").split(";")])
+
+    resolved_stacked_vars: set[str] = set()
+    for base_k, group_quests in stacked_all.items():
+        if len(group_quests) < 2:
+            continue
+        total_avail = int(round(totals.get(base_k, 0.0) + totals.get(f"+{base_k}", 0.0)))
+        if total_avail <= 0:
+            continue
+        confirmed_vals = [q_val for q_var, q_val in group_quests if q_var in confirmed]
+        unconfirmed_quests = [
+            (q_var, q_val) for q_var, q_val in group_quests if q_var not in confirmed
+        ]
+
+        # Reachable sums of confirmed quests that may have been echoed into `quest_stats`.
+        echoed_sums: set[int] = {0}
+        for c_val in confirmed_vals:
+            echoed_sums |= {s + c_val for s in echoed_sums if s + c_val <= total_avail}
+
+        # DP over unconfirmed quests in campaign order: prefer fewer quests, then earlier acts.
+        dp: dict[int, tuple[int, ...]] = {0: ()}
+        for q_idx, (_q_var, q_val) in enumerate(unconfirmed_quests):
+            if q_val <= 0 or q_val > total_avail:
+                continue
+            updates: dict[int, tuple[int, ...]] = {}
+            for cur_sum, cur_pick in dp.items():
+                nxt_sum = cur_sum + q_val
+                if nxt_sum > total_avail:
+                    continue
+                cand = (*cur_pick, q_idx)
+                prev = dp.get(nxt_sum)
+                if prev is None or (len(cand), cand) < (len(prev), prev):
+                    prev_upd = updates.get(nxt_sum)
+                    if prev_upd is None or (len(cand), cand) < (len(prev_upd), prev_upd):
+                        updates[nxt_sum] = cand
+            dp.update(updates)
+
+        # Attribute `total_avail` to echoed confirmed quests first (largest valid `echo_sum`)
+        # so hybrid `hashes` + `quest_stats` payloads cannot double-match identical-stat quests.
+        chosen_idxs: tuple[int, ...] | None = None
+        for echo_sum in sorted(echoed_sums, reverse=True):
+            rem = total_avail - echo_sum
+            if rem in dp:
+                chosen_idxs = dp[rem]
+                break
+        if chosen_idxs is not None:
+            for q_idx in chosen_idxs:
+                resolved_stacked_vars.add(unconfirmed_quests[q_idx][0])
+            totals.pop(base_k, None)
+            totals.pop(f"+{base_k}", None)
 
     def _match_override_option(ov_lines: Sequence[str], option_parts: Sequence[str]) -> bool:
         ov_bag: dict[str, float] = {}
@@ -1081,6 +1092,8 @@ def _quest_config_inputs(
         if q["kind"] == "permanent_stat":
             if var in confirmed or var in resolved_stacked_vars:
                 matched = True
+            elif var in stacked_var_set:
+                matched = False
             else:
                 matched = _consume([s.strip() for s in q["stat_text"].split(";")])
             inputs.append((var, "boolean", "true" if matched else "false"))
@@ -1092,7 +1105,7 @@ def _quest_config_inputs(
                     parts = [p.strip() for p in str(opt).split(";") if p.strip()]
                     if _match_override_option(ov_lines, parts):
                         chosen = "\n\t".join(parts)
-                        _deduct_available(parts)
+                        _consume(parts)
                         break
             if chosen is None:
                 for opt in q["options"]:

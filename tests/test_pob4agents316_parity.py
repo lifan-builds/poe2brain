@@ -171,6 +171,50 @@ def test_wegame_1_0_hybrid_quest_stats_and_hashes_no_double_match() -> None:
         "questAct 3Azak BogIgnagduk",
     }
 
+    # Un-echoed confirmed fixed hash (34570: Beira +10% Cold Res) + choice reward sharing the
+    # same normalized stat key in quest_stats (61559: Tasalio +5% Cold Res) -> Beira stays true
+    # AND does NOT wipe the 5% Cold Res belonging to Tasalio!
+    bundle_unechoed = _wegame_duelist_bundle(
+        hashes=[50986, 34570, 61559],
+        quest_stats=["+5% to Cold Resistance"],
+        skill_overrides={"61559": None},
+    )
+    notes_unechoed: list[str] = []
+    xml_unechoed, _ = wegame_bundle_to_pob2_xml(bundle_unechoed, notes=notes_unechoed)
+    bools_u, strings_u = _config_inputs_map(xml_unechoed)
+    assert bools_u.get("questAct 1ClearfellBeira") == "true"
+    assert (
+        strings_u.get("questAct 4Halls Of The DeadTasalio's Test")
+        == "+5% to Cold Resistance"
+    )
+    assert not any("Tattoo of Tasalio" in n for n in notes_unechoed)
+
+    # Hybrid echoed case: both Beira (+10% Cold Res) and Tasalio (+5% Cold Res) echoed in
+    # quest_stats (+15% total) -> Beira consumes 10% and Tasalio still matches +5%.
+    bundle_echoed = _wegame_duelist_bundle(
+        hashes=[50986, 34570, 61559],
+        quest_stats=["+15% to Cold Resistance"],
+        skill_overrides={"61559": None},
+    )
+    xml_echoed, _ = wegame_bundle_to_pob2_xml(bundle_echoed)
+    bools_e, strings_e = _config_inputs_map(xml_echoed)
+    assert bools_e.get("questAct 1ClearfellBeira") == "true"
+    assert (
+        strings_e.get("questAct 4Halls Of The DeadTasalio's Test")
+        == "+5% to Cold Resistance"
+    )
+
+    # Hybrid echoed fixed-only case: Beira (+10% Cold Res) echoed in quest_stats WITHOUT Tasalio
+    # -> Beira consumes 10% so Tasalio (+5%) is NOT falsely matched.
+    bundle_fixed_only = _wegame_duelist_bundle(
+        hashes=[50986, 34570],
+        quest_stats=["+10% to Cold Resistance"],
+    )
+    xml_fixed_only, _ = wegame_bundle_to_pob2_xml(bundle_fixed_only)
+    bools_f, strings_f = _config_inputs_map(xml_fixed_only)
+    assert bools_f.get("questAct 1ClearfellBeira") == "true"
+    assert "questAct 4Halls Of The DeadTasalio's Test" not in strings_f
+
 
 def test_wegame_1_0_choice_quest_non_null_skill_overrides_resolve() -> None:
     """Non-null choice skill_overrides merge stats + granted* into PoB2 choice Config inputs."""
@@ -455,8 +499,11 @@ def test_execute_pob_export_ws3_warning_and_side_effect_free_drop(
 # ---------------------------------------------------------------------------
 
 
-def test_unique_multi_desecrated_heart_of_the_well_accepted_cleanly() -> None:
+def test_unique_multi_desecrated_heart_of_the_well_accepted_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Heart of the Well (4 Desecrated mods) parses, imports, and triages with zero false errors."""
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
     heart_clipboard = (
         "Item Class: Jewels\n"
         "Rarity: Unique\n"
