@@ -314,7 +314,36 @@ Your Maps have 7% increased Pack Size
     assert ev3.prefix_count == 2
     assert ev3.overflow_mod_count == 0
     assert ev3.unclassified_mod_count == 0
+    assert len(ev3.matched_mods) == 2
     assert {m.mod_id for m in ev3.matched_mods} == {
+        "TowerAdditionalEssence1",
+        "TowerPackSizeIncrease1",
+    }
+
+    # Reversed 3-line Essence hybrid (both companions precede the guaranteed primary line)
+    hybrid_3line_reversed = """Item Class: Tablet
+Rarity: Rare
+Grim Tablet
+Breach Precursor Tablet
+--------
+10 uses remaining (implicit)
+Adds Breach to a Map (implicit)
+--------
+Item Level: 82
+--------
+Essences in your Maps have +20% chance to contain an additional Essence
+Your Maps have +10% chance to contain an additional Essence
+Your Maps contain an additional Essence
+Your Maps have 7% increased Pack Size
+"""
+    rep3_rev = inspect_tablet(item_text=hybrid_3line_reversed)
+    ev3_rev = rep3_rev.item_evaluation
+    assert ev3_rev is not None
+    assert ev3_rev.prefix_count == 2
+    assert ev3_rev.overflow_mod_count == 0
+    assert ev3_rev.unclassified_mod_count == 0
+    assert len(ev3_rev.matched_mods) == 2
+    assert {m.mod_id for m in ev3_rev.matched_mods} == {
         "TowerAdditionalEssence1",
         "TowerPackSizeIncrease1",
     }
@@ -431,6 +460,101 @@ def test_offline_passive_tree_search_5073_nodes_and_zero_or_noise(ks: KnowledgeS
 
     scepters_hits = ks.search_passive_tree("scepters", limit=20)
     assert any(h.name == "Lord of the Wilds" for h in scepters_hits.hits)
+
+
+def test_refresh_passive_unlock_constraints_preserves_1_0_nodes_against_0_5_tree(
+    tmp_path: Path,
+) -> None:
+    import sys
+
+    scripts_dir = str(REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from sync_gamedata import _refresh_passive_unlock_constraints
+
+    # Build a synthetic PoB2 TreeData/0_5 checkout that knows Oracle #13228 but lacks 1.0 #2024.
+    pob_src_dir = tmp_path / "pob_src"
+    pob_data_dir = pob_src_dir / "Data"
+    pob_data_dir.mkdir(parents=True)
+    tree_0_5 = pob_src_dir / "TreeData" / "0_5"
+    tree_0_5.mkdir(parents=True)
+    (tree_0_5 / "tree.lua").write_text(
+        """return {
+    nodes = {
+        [13228] = {
+            skill = 13228,
+            name = "Gain Maximum Power Charges on Gaining Power Charge",
+            unlockConstraint = { ascendancy = "Oracle", nodes = { [1] = 5571 } },
+        },
+    },
+}
+""",
+        encoding="utf-8",
+    )
+
+    # Seed an isolated SQLite passive_nodes table with pre-existing 1.0 constraint on #2024.
+    db_path = tmp_path / "test_unlock.sqlite"
+    with sqlite3.connect(db_path) as con:
+        con.execute(
+            """
+            CREATE TABLE passive_nodes (
+                node_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                unlock_constraint_json TEXT NOT NULL DEFAULT '{}'
+            )
+            """
+        )
+        con.executemany(
+            "INSERT INTO passive_nodes VALUES (?, ?, ?)",
+            [
+                ("2024", "Ambush Damage", '{"nodes": ["10451"]}'),
+                ("10451", "Teachings of the Brotherhood", "{}"),
+                ("13228", "Gain Maximum Power Charges on Gaining Power Charge", "{}"),
+            ],
+        )
+        # Empty bundled_dir forces fallback to 0_5 tree; #2024 MUST NOT be reset to "{}".
+        empty_bundled = tmp_path / "empty_bundled"
+        empty_bundled.mkdir()
+        updated = _refresh_passive_unlock_constraints(con.cursor(), empty_bundled, pob_data_dir)
+        assert updated == 1
+        row_2024 = con.execute(
+            "SELECT unlock_constraint_json FROM passive_nodes WHERE node_id = '2024'"
+        ).fetchone()
+        row_13228 = con.execute(
+            "SELECT unlock_constraint_json FROM passive_nodes WHERE node_id = '13228'"
+        ).fetchone()
+        assert json.loads(row_2024[0]) == {"nodes": ["10451"]}
+        assert json.loads(row_13228[0]) == {"ascendancy": "Oracle", "nodes": ["5571"]}
+
+        # When bundled_dir has a 1.0 tree, 1.0 precedence MUST win over an installed 0_5 tree.
+        con.execute("UPDATE passive_nodes SET unlock_constraint_json = '{}' WHERE node_id = '2024'")
+        bundled_1_0 = tmp_path / "bundled_1_0"
+        bundled_1_0.mkdir()
+        (bundled_1_0 / "tree_1_0.json").write_text(
+            json.dumps(
+                {
+                    "nodes": {
+                        "2024": {
+                            "skill": 2024,
+                            "name": "Ambush Damage",
+                            "unlockConstraint": {"nodes": [10451]},
+                        },
+                        "13228": {
+                            "skill": 13228,
+                            "name": "Gain Maximum Power Charges on Gaining Power Charge",
+                            "unlockConstraint": {"ascendancy": "Oracle", "nodes": [5571]},
+                        },
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        updated_1_0 = _refresh_passive_unlock_constraints(con.cursor(), bundled_1_0, pob_data_dir)
+        assert updated_1_0 == 2
+        row_2024_after = con.execute(
+            "SELECT unlock_constraint_json FROM passive_nodes WHERE node_id = '2024'"
+        ).fetchone()
+        assert json.loads(row_2024_after[0]) == {"nodes": ["10451"]}
 
 
 # ---------------------------------------------------------------------------

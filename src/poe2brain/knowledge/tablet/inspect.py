@@ -95,6 +95,17 @@ def _is_hybrid_companion_line(line: str, subject: str) -> bool:
     return _detect_hybrid_subject(line) == subject and bool(_HYBRID_COMPANION_RE.search(line))
 
 
+def _is_guaranteed_hybrid_primary(line: str, subject: str) -> bool:
+    """Return True for a guaranteed-addition primary line, never a chance/companion sub-line."""
+    if _detect_hybrid_subject(line) != subject:
+        return False
+    if _is_hybrid_companion_line(line, subject):
+        return False
+    if re.search(r"\bchance\s+to\b", line, re.I):
+        return False
+    return bool(_HYBRID_PRIMARY_RE.search(line))
+
+
 def _is_independent_pool_mod(
     entry: tuple[str, str, str | None, AffixSide | None, list[float]],
     primary_mod_id: str | None,
@@ -114,9 +125,10 @@ def _merge_hybrid_tablet_mods(
 ) -> list[tuple[str, str, str | None, AffixSide | None, list[float], str]]:
     """Merge 2-line and 3-line hybrid tablet mods into single logical affixes before matching.
 
-    Preserves lines that independently match separate `mod_tiers` pool entries so two
-    unrelated suffixes sharing an encounter subject (e.g. Expedition Sentries + Surpassing
-    Verisium Remnant) are never collapsed into one affix.
+    Scans up to a 3-line window sharing a subject to locate the guaranteed primary line first
+    (handling forward, mixed, and fully reversed 3-line clipboard orders), while preserving
+    lines that independently match separate `mod_tiers` pool entries (e.g. independent
+    Expedition suffixes).
     """
     merged: list[tuple[str, str, str | None, AffixSide | None, list[float], str]] = []
     n = len(explicit_mods)
@@ -142,58 +154,53 @@ def _merge_hybrid_tablet_mods(
         if direct_merged:
             continue
 
-        # 2. Primary guaranteed-encounter line followed by 1 or 2 hybrid companion sub-lines.
+        # 2. Scan up to a 3-line same-subject window for a guaranteed primary line and attach
+        #    adjacent non-independent companion lines (both preceding and trailing).
         subj_i = _detect_hybrid_subject(line_i)
-        if subj_i and _HYBRID_PRIMARY_RE.search(line_i):
-            primary_hit, _ = _match_tablet_explicit_mod(line_i, aname_i, aside_i, vals_i, pool)
-            primary_id = primary_hit.mod_id if primary_hit is not None else None
-            group = [explicit_mods[i]]
-            j = i + 1
-            while (
-                j < n
-                and len(group) < 3
-                and _is_hybrid_companion_line(explicit_mods[j][0], subj_i)
-                and not _is_independent_pool_mod(explicit_mods[j], primary_id, pool)
-            ):
-                group.append(explicit_mods[j])
-                j += 1
-            if len(group) > 1:
-                display = "\n".join(c[0] for c in group)
-                all_vals = []
-                for c in group:
-                    all_vals.extend(c[4])
-                merged.append((display, dom_i, aname_i, aside_i, all_vals, line_i))
-                i = j
-                continue
-
-        # 3. Companion line preceding primary line (handles reversed clipboard order).
-        if (
-            subj_i
-            and i + 1 < n
-            and _is_hybrid_companion_line(line_i, subj_i)
-            and _detect_hybrid_subject(explicit_mods[i + 1][0]) == subj_i
-            and _HYBRID_PRIMARY_RE.search(explicit_mods[i + 1][0])
+        if subj_i and (
+            _is_guaranteed_hybrid_primary(line_i, subj_i)
+            or _is_hybrid_companion_line(line_i, subj_i)
         ):
-            p_line, _p_dom, p_aname, p_aside, p_vals = explicit_mods[i + 1]
-            primary_hit, _ = _match_tablet_explicit_mod(p_line, p_aname, p_aside, p_vals, pool)
-            primary_id = primary_hit.mod_id if primary_hit is not None else None
-            if not _is_independent_pool_mod(explicit_mods[i], primary_id, pool):
-                group = [explicit_mods[i], explicit_mods[i + 1]]
-                j = i + 2
-                if (
-                    j < n
-                    and _is_hybrid_companion_line(explicit_mods[j][0], subj_i)
-                    and not _is_independent_pool_mod(explicit_mods[j], primary_id, pool)
-                ):
-                    group.append(explicit_mods[j])
-                    j += 1
-                display = "\n".join(c[0] for c in group)
-                all_vals = []
-                for c in group:
-                    all_vals.extend(c[4])
-                merged.append((display, dom_i, aname_i, aside_i, all_vals, p_line))
-                i = j
-                continue
+            win_end = min(n, i + 3)
+            primary_idx: int | None = None
+            for k in range(i, win_end):
+                lk = explicit_mods[k][0]
+                if _is_guaranteed_hybrid_primary(lk, subj_i):
+                    primary_idx = k
+                    break
+                if not _is_hybrid_companion_line(lk, subj_i):
+                    break
+
+            if primary_idx is not None:
+                p_line, p_dom, p_aname, p_aside, p_vals = explicit_mods[primary_idx]
+                primary_hit, _ = _match_tablet_explicit_mod(p_line, p_aname, p_aside, p_vals, pool)
+                primary_id = primary_hit.mod_id if primary_hit is not None else None
+
+                # Every preceding line [i .. primary_idx - 1] must be a non-independent companion.
+                preceding_ok = all(
+                    _is_hybrid_companion_line(explicit_mods[k][0], subj_i)
+                    and not _is_independent_pool_mod(explicit_mods[k], primary_id, pool)
+                    for k in range(i, primary_idx)
+                )
+                if preceding_ok:
+                    group = list(explicit_mods[i : primary_idx + 1])
+                    j = primary_idx + 1
+                    while (
+                        j < n
+                        and len(group) < 3
+                        and _is_hybrid_companion_line(explicit_mods[j][0], subj_i)
+                        and not _is_independent_pool_mod(explicit_mods[j], primary_id, pool)
+                    ):
+                        group.append(explicit_mods[j])
+                        j += 1
+                    if len(group) > 1:
+                        display = "\n".join(c[0] for c in group)
+                        all_vals = []
+                        for c in group:
+                            all_vals.extend(c[4])
+                        merged.append((display, p_dom, p_aname, p_aside, all_vals, p_line))
+                        i = j
+                        continue
 
         merged.append((line_i, dom_i, aname_i, aside_i, list(vals_i), line_i))
         i += 1

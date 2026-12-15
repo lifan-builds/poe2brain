@@ -885,24 +885,48 @@ def _refresh_passive_unlock_constraints(
     bundled_dir: Path,
     pob_data_dir: Path | None,
 ) -> int:
-    """Ensure passive_nodes.unlock_constraint_json exists and is populated from 1.0 tree data."""
+    """Ensure passive_nodes.unlock_constraint_json exists and is populated from 1.0 tree data.
+
+    Follows the repository 1.0-first / 0_5-fallback precedence (`tree_parsers.py:170-173`):
+    1. Installed PoB2 `TreeData/<ver>` when `ver >= 1_0`.
+    2. Bundled 1.0 tree (`tree_1_0.lua.gz` or standalone 1.0 tree JSON in `bundled_dir`).
+    3. Fallback to earlier installed PoB2 `TreeData/<ver>` (e.g. `0_5`) if no 1.0 source exists.
+
+    Never blanket-resets stored `unlock_constraint_json` values, preserving existing constraints
+    for nodes absent from the selected tree source.
+    """
     cols = {str(r[1]) for r in cur.execute("PRAGMA table_info(passive_nodes)").fetchall()}
     if "unlock_constraint_json" not in cols:
         cur.execute(
             "ALTER TABLE passive_nodes ADD COLUMN unlock_constraint_json TEXT NOT NULL DEFAULT '{}'"
         )
+    from gamedata.tree_parsers import (
+        _extract_unlock_constraint,
+        find_cached_standalone_tree_json,
+        load_tree_payload,
+    )
+
     tree_path: Path | None = None
+    pob_fallback: Path | None = None
     if pob_data_dir is not None:
-        _, _, candidate = discover_pob2_tree_data(pob_data_dir)
+        pob_ver_tuple, _, candidate = discover_pob2_tree_data(pob_data_dir)
         if candidate is not None and candidate.is_file():
-            tree_path = candidate
+            if pob_ver_tuple is not None and pob_ver_tuple >= (1, 0):
+                tree_path = candidate
+            else:
+                pob_fallback = candidate
     if tree_path is None:
         bundled_gz = bundled_dir / TREE_1_0_LUA_GZ_FILENAME
         if bundled_gz.is_file():
             tree_path = bundled_gz
+        else:
+            bundled_json = find_cached_standalone_tree_json(None, bundled_dir=bundled_dir)
+            if bundled_json is not None and bundled_json.is_file():
+                tree_path = bundled_json
+    if tree_path is None:
+        tree_path = pob_fallback
     if tree_path is None:
         return 0
-    from gamedata.tree_parsers import _extract_unlock_constraint, load_tree_payload
 
     payload = load_tree_payload(tree_path)
     raw_nodes = payload.get("nodes") if isinstance(payload, dict) else None
@@ -918,7 +942,6 @@ def _refresh_passive_unlock_constraints(
             if nid:
                 updates.append((json.dumps(uc, ensure_ascii=False), nid))
     if updates:
-        cur.execute("UPDATE passive_nodes SET unlock_constraint_json = '{}'")
         cur.executemany(
             "UPDATE passive_nodes SET unlock_constraint_json = ? WHERE node_id = ?",
             updates,
