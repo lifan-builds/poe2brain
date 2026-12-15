@@ -556,6 +556,39 @@ def test_refresh_passive_unlock_constraints_preserves_1_0_nodes_against_0_5_tree
         ).fetchone()
         assert json.loads(row_2024_after[0]) == {"nodes": ["10451"]}
 
+        # Bundled tree_1_0.lua.gz MUST decode cleanly via load_tree_payload and win over 0_5.
+        import gzip
+
+        con.execute("UPDATE passive_nodes SET unlock_constraint_json = '{}' WHERE node_id = '2024'")
+        bundled_lua_gz = tmp_path / "bundled_lua_gz"
+        bundled_lua_gz.mkdir()
+        lua_gz_path = bundled_lua_gz / "tree_1_0.lua.gz"
+        lua_gz_src = """return {
+    nodes = {
+        [2024] = {
+            skill = 2024,
+            name = "Ambush Damage",
+            unlockConstraint = { nodes = { [1] = 10451 } },
+        },
+        [13228] = {
+            skill = 13228,
+            name = "Gain Maximum Power Charges on Gaining Power Charge",
+            unlockConstraint = { ascendancy = "Oracle", nodes = { [1] = 5571 } },
+        },
+    },
+}
+"""
+        with gzip.open(lua_gz_path, "wt", encoding="utf-8") as gz_f:
+            gz_f.write(lua_gz_src)
+        updated_lua_gz = _refresh_passive_unlock_constraints(
+            con.cursor(), bundled_lua_gz, pob_data_dir
+        )
+        assert updated_lua_gz == 2
+        row_2024_gz = con.execute(
+            "SELECT unlock_constraint_json FROM passive_nodes WHERE node_id = '2024'"
+        ).fetchone()
+        assert json.loads(row_2024_gz[0]) == {"nodes": ["10451"]}
+
 
 # ---------------------------------------------------------------------------
 # 4. Deterministic Unique Slot Ranking (No LIMIT 60, Composite Keys, NaN Guard)

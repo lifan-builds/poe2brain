@@ -222,11 +222,14 @@ def resolve_passive_tree_source(
 
 
 def load_tree_payload(tree_path: Path) -> dict[str, Any]:
-    """Load a standalone GGG or PoB2 passive tree file (`.json`, `.json.gz`, or `.lua`)."""
+    """Load a standalone GGG or PoB2 passive tree file (`.json`, `.json.gz`, `.lua`, `.lua.gz`)."""
     suffixes = [s.lower() for s in tree_path.suffixes]
     if suffixes[-2:] == [".json", ".gz"]:
         with gzip.open(tree_path, "rt", encoding="utf-8", errors="replace") as gz:
             raw = json.loads(gz.read())
+    elif suffixes[-2:] == [".lua", ".gz"]:
+        with gzip.open(tree_path, "rt", encoding="utf-8", errors="replace") as gz:
+            raw = parse_lua_table(gz.read())
     elif tree_path.suffix.lower() == ".json":
         raw = json.loads(tree_path.read_text(encoding="utf-8", errors="replace"))
     elif tree_path.suffix.lower() == ".lua":
