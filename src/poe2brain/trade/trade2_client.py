@@ -139,6 +139,7 @@ def parse_structured_mods(item_obj: Mapping[str, Any]) -> list[ParsedMod]:
     """
     mod_sections: tuple[tuple[str, ModDomain], ...] = (
         ("enchantMods", ModDomain.ENCHANT),
+        ("corruptedMods", ModDomain.CORRUPTED),
         ("runeMods", ModDomain.RUNE),
         ("implicitMods", ModDomain.IMPLICIT),
         ("fracturedMods", ModDomain.FRACTURED),
@@ -254,11 +255,20 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
         strip_wiki_markup(str(item_obj.get("baseType") or item_obj.get("typeLine") or "")).strip()
         or "Unknown Base"
     )
-    rarity_raw = str(item_obj.get("rarity") or "Rare").strip()
-    try:
-        rarity = ItemRarity(rarity_raw.lower())
-    except ValueError:
-        rarity = ItemRarity.UNIQUE if rarity_raw.lower() == "uniquefoil" else ItemRarity.RARE
+    raw_rarity_val = item_obj.get("rarity")
+    rarity_raw = str(raw_rarity_val).strip() if raw_rarity_val is not None else ""
+    if not rarity_raw and item_obj.get("frameType") == 4:
+        rarity = ItemRarity.GEM
+    else:
+        try:
+            rarity = ItemRarity((rarity_raw or "Rare").lower())
+        except ValueError:
+            if item_obj.get("frameType") == 4:
+                rarity = ItemRarity.GEM
+            elif rarity_raw.lower() == "uniquefoil":
+                rarity = ItemRarity.UNIQUE
+            else:
+                rarity = ItemRarity.RARE
 
     ilvl = int(item_obj["ilvl"]) if isinstance(item_obj.get("ilvl"), (int, float)) else None
     identified = bool(item_obj.get("identified", True))
@@ -278,7 +288,17 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
         ParsedMod(raw_text=line, domain=ModDomain.SKILL, affix_side=AffixSide.SKILL)
         for line in skill_lines
     )
-    rune_sockets = extract_rune_sockets(item_obj)
+    raw_socks = item_obj.get("sockets")
+    if rarity == ItemRarity.GEM:
+        rune_sockets = 0
+        gem_sockets = (
+            len(raw_socks)
+            if isinstance(raw_socks, Sequence) and not isinstance(raw_socks, (str, bytes))
+            else None
+        )
+    else:
+        rune_sockets = extract_rune_sockets(item_obj)
+        gem_sockets = None
 
     pdps = _safe_float(ext.get("pdps"))
     edps = _safe_float(ext.get("edps"))
@@ -307,6 +327,7 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
         reload_time=props.get("reload_time"),
         rune_sockets=rune_sockets,
         gem_level=props.get("gem_level"),
+        gem_sockets=gem_sockets,
         requirements=reqs,
         corrupted=corrupted,
         sanctified=sanctified,
@@ -860,6 +881,7 @@ class Trade2Client:
         *,
         league: str = DEFAULT_LEAGUE,
         currency_rates: Mapping[str, float] | None = None,
+        allow_economy_lookup: bool = True,
     ) -> TradeListing | None:
         listing = raw_entry.get("listing")
         item_obj = raw_entry.get("item")
@@ -883,7 +905,7 @@ class Trade2Client:
             rates_map, _ = self._resolve_currency_rates(league)
 
         unit_ex = rates_map.get(currency)
-        if unit_ex is None and "divine" in rates_map:
+        if unit_ex is None and allow_economy_lookup and "divine" in rates_map:
             try:
                 unit_ex = self._economy.convert_to_exalted(1.0, currency, league=league)
             except (httpx.HTTPError, OSError):
@@ -903,7 +925,10 @@ class Trade2Client:
         )
 
         acct_obj = listing.get("account") if isinstance(listing.get("account"), Mapping) else {}
-        account_name = str(acct_obj.get("name") or "unknown")
+        account_name = str(acct_obj.get("name") or "unknown").strip() or "unknown"
+        disc = str(acct_obj.get("discriminator") or "").strip()
+        if disc and account_name != "unknown" and "#" not in account_name:
+            account_name = f"{account_name}#{disc}"
         online = acct_obj.get("online") is not None and acct_obj.get("online") is not False
 
         parsed_item = parse_fetch_item(item_obj)
@@ -928,6 +953,11 @@ class Trade2Client:
             indexed_at=str(listing.get("indexed")) if listing.get("indexed") else None,
             pob_item_text=pob_text,
             mod_lines=mod_lines,
+            rarity=parsed_item.rarity.value,
+            quality=parsed_item.quality if parsed_item.quality > 0 else None,
+            rune_sockets=parsed_item.rune_sockets if parsed_item.rune_sockets > 0 else None,
+            gem_level=parsed_item.gem_level,
+            gem_sockets=parsed_item.gem_sockets,
         )
 
     def parse_listings(

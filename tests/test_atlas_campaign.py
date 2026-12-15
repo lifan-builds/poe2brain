@@ -184,3 +184,31 @@ def test_tkinter_unavailable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     result = CliRunner().invoke(app, ["overlay", "--client-log", str(path)])
     assert result.exit_code == 1
     assert "requires tkinter" in result.output
+
+
+# PoE2 1.0 logs no "You have entered"; zone changes set the scene source, with
+# "Act N" and "(null)" placeholders during each loading transition and "(unknown)"
+# when the client starts.
+POE2_LOG = """2026/12/14 21:39:58 363168812 775ae813 [INFO Client 36916] [SCENE] Set Source [(null)]
+2026/12/14 21:39:58 363168812 775ae813 [INFO Client 36916] [SCENE] Set Source [(unknown)]
+2026/12/14 21:39:58 363168812 775ae813 [INFO Client 36916] [SCENE] Set Source [Clearfell Encampment]
+2026/12/14 22:11:38 365069000 775ae813 [INFO Client 36916] [SCENE] Set Source [Act 1]
+2026/12/14 22:11:43 365073359 775ae813 [INFO Client 36916] [SCENE] Set Source [(null)]
+2026/12/14 22:11:43 365073359 775ae813 [INFO Client 36916] [SCENE] Set Source [Hunting Grounds]
+2026/12/14 22:12:01 365091000 3ef23181 [INFO Client 36916] #P: [SCENE] Set Source [The Riverbank]
+"""
+
+
+def test_campaign_reads_poe2_scene_lines(tmp_path: Path) -> None:
+    assert [zone for _, zone in zone_entries(POE2_LOG.splitlines())] == [
+        "Clearfell Encampment",
+        "Hunting Grounds",
+    ]
+    with GamedataDB() as db:
+        areas = execute_campaign_route(db)["areas"]
+    state = campaign_state(areas, zone_entries(POE2_LOG.splitlines()))
+    assert state["current_zone"] == "Hunting Grounds"
+    assert state["current_area"]["name"] == "Hunting Grounds"
+    path = tmp_path / "Client.txt"
+    path.write_bytes(POE2_LOG.encode())
+    assert next(follow_campaign(path, areas))["current_zone"] == "Hunting Grounds"

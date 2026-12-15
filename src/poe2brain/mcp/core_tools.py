@@ -234,8 +234,11 @@ def poe2_trade_link(
     max_gem_sockets: int | None = None,
     gem_level: int | None = None,
     gem_sockets: int | None = None,
+    curate: bool = False,
+    top_k: int = 3,
+    shopping_list: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Trade2 stats=query:min[:max], weighted_stats=query:weight. Slot lists default offline."""
+    """Curate Top-K value picks (curate=true, top_k=3, shopping_list) or build Trade2 links."""
     from poe2brain.mcp.trade_tools import execute_trade_link
 
     return common._safe_tool_call(
@@ -344,6 +347,9 @@ def poe2_trade_link(
             search_stats=search_stats,
             search_domain=search_domain,
             search_limit=search_limit,
+            curate=curate,
+            top_k=top_k,
+            shopping_list=shopping_list,
         ),
         open_browser=open_browser or None,
     )

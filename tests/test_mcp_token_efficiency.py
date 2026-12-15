@@ -118,13 +118,13 @@ def test_mcp_list_tools_schema_compacted_and_within_token_budget() -> None:
 
     # Keep the historical json.dumps budget and check actual compact UTF-8 as well.
     wire_bytes = len(json.dumps(full_wire, ensure_ascii=False, separators=(",", ":")).encode())
-    assert wire_bytes <= 37_800
+    assert wire_bytes <= 38_200
     core_wire_bytes = len(json.dumps(core_wire, ensure_ascii=False, separators=(",", ":")).encode())
     assert core_wire_bytes <= 8_000
     assert core_wire_bytes <= 0.30 * wire_bytes
     full_bytes = len(json.dumps(full_wire))
     core_bytes = len(json.dumps(core_wire))
-    assert full_bytes < 41_500, f"Full tools/list wire JSON regressed to {full_bytes}B"
+    assert full_bytes < 41_900, f"Full tools/list wire JSON regressed to {full_bytes}B"
     assert core_bytes <= 8_000, f"Core tools/list wire JSON regressed to {core_bytes}B"
 
 

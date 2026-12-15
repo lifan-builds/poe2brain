@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from functools import cache
 from typing import Any, Literal
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import httpx
 from pydantic import Field
@@ -1469,12 +1469,65 @@ def _build_cn_filter_guide(
     return guide
 
 
+def is_valid_trade2_url(url: str) -> bool:
+    """Return True iff `url` targets an official HTTPS PoE2 Trade2 search/exchange route."""
+    if not isinstance(url, str) or not url.strip():
+        return False
+    try:
+        parsed = urlparse(url.strip())
+        if (
+            parsed.scheme != "https"
+            or parsed.username
+            or parsed.password
+            or parsed.port is not None
+        ):
+            return False
+        host = (parsed.hostname or "").lower()
+        path = parsed.path or ""
+    except ValueError:
+        return False
+    if ".." in path.split("/"):
+        return False
+    if host == "www.pathofexile.com":
+        return path.startswith(("/trade2/search/poe2", "/trade2/exchange/poe2"))
+    if host == "poe.game.qq.com":
+        return path == "/trade2" or path.startswith("/trade2/")
+    return False
+
+
+def resolve_trade_status(
+    status: str = "securable",
+    *,
+    buyout_only: bool | None = None,
+    securable: bool | None = None,
+    online: bool | None = None,
+) -> str:
+    """Resolve and validate the Trade2 listing status using canonical precedence."""
+    if online and (securable or buyout_only):
+        raise ValueError("Choose online or instant buyout, not both.")
+    if online:
+        resolved = "online"
+    elif securable or buyout_only:
+        resolved = "securable"
+    elif securable is False or buyout_only is False:
+        resolved = "available"
+    else:
+        resolved = status
+    status_norm = resolved.strip().lower()
+    if status_norm not in VALID_STATUS_OPTIONS:
+        raise ValueError(
+            f"Invalid status {resolved!r}; expected one of {sorted(VALID_STATUS_OPTIONS)}"
+        )
+    return status_norm
+
+
 def open_trade_links(urls: Sequence[str]) -> None:
-    """Open each generated search once, spacing browser requests on the shared IP."""
+    """Open each validated Trade2 URL once, spacing browser requests on the shared IP."""
     import time
     import webbrowser
 
-    for index, url in enumerate(dict.fromkeys(urls)):
+    valid_urls = [u.strip() for u in dict.fromkeys(urls) if is_valid_trade2_url(u)]
+    for index, url in enumerate(valid_urls):
         if index:
             time.sleep(TRADE_SEARCH_INTERVAL)
         webbrowser.open(url)
@@ -1611,19 +1664,9 @@ def build_trade_link(
     resolved_league = trade_league(league)
     realm_str = realm.value if realm is not None else "international"
 
-    if online and (securable or buyout_only):
-        raise ValueError("Choose online or instant buyout, not both.")
-    if online:
-        status = "online"
-    elif securable or buyout_only:
-        status = "securable"
-    elif securable is False or buyout_only is False:
-        status = "available"
-    status_norm = status.strip().lower()
-    if status_norm not in VALID_STATUS_OPTIONS:
-        raise ValueError(
-            f"Invalid status {status!r}; expected one of {sorted(VALID_STATUS_OPTIONS)}"
-        )
+    status_norm = resolve_trade_status(
+        status, buyout_only=buyout_only, securable=securable, online=online
+    )
 
     # Bulk Currency Exchange Mode
     if exchange_want is not None or exchange_have is not None:

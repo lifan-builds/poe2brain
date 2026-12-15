@@ -15,7 +15,21 @@ _RECORD = re.compile(
     r"(?:\d+\s+[0-9a-fA-F]+\s+)?\[([^\]]+)\]\s*:?\s*(.*)$"
 )
 _ZONE = re.compile(r"You have entered (.+?)\.?")
+# PoE2 logs no "You have entered"; each zone change sets the scene source instead.
+_SCENE = re.compile(r"\[SCENE\] Set Source \[(.+)\]")
+# Loading transitions and client startup set these placeholders between real zones.
+_SCENE_PLACEHOLDER = re.compile(r"\((?:null|unknown)\)|Act \d+")
 _DEATH = re.compile(r"You (?:(?:have )?died|(?:have been|were) (?:slain|killed)(?: by .+)?)[.!]?")
+# Byte prefilters for callers that scan raw lines before decoding them.
+ZONE_MARKERS = (b"You have entered ", b"[SCENE] Set Source [")
+
+
+def _zone(message: str) -> str | None:
+    if entered := _ZONE.fullmatch(message):
+        return entered[1]
+    if (scene := _SCENE.fullmatch(message)) and not _SCENE_PLACEHOLDER.fullmatch(scene[1]):
+        return scene[1]
+    return None
 
 
 def _records(lines: Iterable[str]) -> Iterator[tuple[datetime, str | None]]:
@@ -33,8 +47,8 @@ def _records(lines: Iterable[str]) -> Iterator[tuple[datetime, str | None]]:
 def zone_entries(lines: Iterable[str]) -> Iterator[tuple[datetime, str]]:
     """Yield timestamped system zone entries without retaining chat or other log data."""
     for timestamp, message in _records(lines):
-        if message and (entered := _ZONE.fullmatch(message)):
-            yield timestamp, entered[1]
+        if message and (zone := _zone(message)):
+            yield timestamp, zone
 
 
 def parse_client_log(text: str) -> dict[str, Any]:
@@ -47,8 +61,8 @@ def parse_client_log(text: str) -> dict[str, Any]:
         end = timestamp
         if not message:
             continue
-        if entered := _ZONE.fullmatch(message):
-            zones.append(entered[1])
+        if zone := _zone(message):
+            zones.append(zone)
         elif _DEATH.fullmatch(message):
             deaths.append(
                 {

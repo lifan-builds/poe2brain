@@ -17,7 +17,7 @@ from poe2brain.knowledge.campaign import (
     execute_campaign_status,
 )
 from poe2brain.knowledge.db import GamedataDB
-from poe2brain.pob.client_log import zone_entries
+from poe2brain.pob.client_log import ZONE_MARKERS, zone_entries
 
 campaign_app = typer.Typer(no_args_is_help=True)
 ClientLog = Annotated[
@@ -131,7 +131,7 @@ def follow_campaign(path: Path, areas: list[dict[str, Any]]) -> Iterator[dict[st
                 if not line.endswith(b"\n"):
                     break
                 offset += len(line)
-                if b"You have entered " in line:
+                if any(marker in line for marker in ZONE_MARKERS):
                     entries.extend(zone_entries([line.decode("utf-8-sig", errors="replace")]))
         if reset or len(entries) != before:
             state = campaign_state(areas, entries)

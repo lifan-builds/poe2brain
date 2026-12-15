@@ -90,6 +90,18 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "deduplicate_listings_by_account",
         "summarize_price_check",
     ),
+    "poe2brain.trade.value_picks": (
+        "CuratedMarketSummary",
+        "CuratedPickRole",
+        "CuratedShoppingListReport",
+        "CuratedValuePick",
+        "CuratedValuePicksReport",
+        "ShoppingListSlotResult",
+        "curate_from_live_upgrade_report",
+        "curate_shopping_list",
+        "curate_value_picks",
+        "search_and_curate_picks",
+    ),
 }
 
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {

@@ -1,0 +1,3717 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
+"""Automated Stat-per-Price Value Ranking & Top-K Curated Buy Picks for PoE2 Softcore Trade."""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import sqlite3
+import uuid
+from collections import Counter, defaultdict
+from collections.abc import Callable, Mapping, Sequence
+from copy import deepcopy
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import quote
+
+import httpx
+from pydantic import Field
+
+from poe2brain.config import (
+    DEFAULT_LEAGUE,
+    GGG_TRADE2_WEB_BASE_URL,
+    GameRealm,
+    get_cache_dir,
+    get_game_realm,
+    normalize_league_name,
+    trade_league,
+)
+from poe2brain.http import TradeRateLimited
+from poe2brain.models.builds import SlotStatWeights
+from poe2brain.models.common import Poe2Model
+from poe2brain.models.items import (
+    ItemRarity,
+    ItemRequirements,
+    ModDomain,
+    ParsedItem,
+    ParsedMod,
+)
+from poe2brain.models.trade import TradeListing
+from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
+from poe2brain.trade.item_parser import (
+    extract_socketed_rune_names,
+    parse_clipboard_item,
+    resolve_slot_or_category,
+    resolve_trade_category,
+)
+from poe2brain.trade.price_plan import (
+    _GEAR_FILLER_RE,
+    _GEAR_SECONDARY_RE,
+    _GEAR_TOP_DRIVER_RE,
+    _WEAPON_CLASSES_WITH_DPS,
+    score_item_mods,
+)
+from poe2brain.trade.price_snapshot import load_offline_price_snapshot
+from poe2brain.trade.ranking import eligible, frontier
+from poe2brain.trade.stat_matcher import (
+    DISCRETE_EXACT_MIN_RE,
+    match_item_trade_mods,
+    match_mod_line,
+    resolve_natural_stat,
+    validate_trade_budget,
+)
+from poe2brain.trade.trade2_client import (
+    TRADE2_MAX_FETCH_BATCH,
+    VALID_STATUS_OPTIONS,
+    Trade2Client,
+    format_mod_line_display,
+    format_parsed_item_for_pob2,
+    parse_fetch_item,
+)
+
+if TYPE_CHECKING:
+    from poe2brain.pob.service import BuildService
+    from poe2brain.pob.upgrades import LiveSlotUpgradeReport
+
+CuratedPickRole = Literal[
+    "best_overall_value",
+    "best_budget_pick",
+    "highest_roll_for_price",
+    "top_value_pick",
+]
+
+# Deterministic Softcore Trade fallback ratios used only when live economy, caller rates,
+# and local market snapshots are all unavailable.
+FALLBACK_CURRENCY_RATES_EX: dict[str, float] = {
+    "exalted": 1.0,
+    "divine": 100.0,
+    "chaos": 10.0,
+    "annul": 15.0,
+    "vaal": 1.0,
+    "alch": 0.5,
+    "regal": 0.25,
+    "gcp": 2.0,
+    "artificers": 0.5,
+    "bauble": 0.5,
+    "aug": 0.05,
+    "transmute": 0.02,
+    "chance": 0.5,
+    "mirror": 50000.0,
+}
+
+_RANGE_TOKEN_RE = re.compile(r"\((?P<lo>[+-]?\d+(?:\.\d+)?)\s*-\s*(?P<hi>[+-]?\d+(?:\.\d+)?)\)")
+_PLAIN_NUM_RE = re.compile(r"(?<!\d)[+-]?\d+(?:\.\d+)?")
+_WS_RE = re.compile(r"\s+")
+_STAT_SUFFIX_RE = re.compile(r"\.(stat_\d+(?:\|\d+)?)$")
+_DETRIMENTAL_REDUCED_SUBJECT_RE = re.compile(
+    r"(?:duration on you|effect of .+ on you|magnitude of .+ on you"
+    r"|curses? on you|chill on you|shock on you|ignite on you|bleeding on you|poison on you"
+    r"|mana cost|life cost|cost of skills|charges? used|attribute requirements?"
+    r"|reload time|damage taken|critical strike multiplier against you|enemy critical)",
+    re.I,
+)
+_PROPERTY_WEIGHT_ALIASES: dict[str, str] = {
+    "pdps": "pdps",
+    "physical dps": "pdps",
+    "edps": "edps",
+    "elemental dps": "edps",
+    "dps": "dps",
+    "total dps": "dps",
+    "aps": "aps",
+    "ar": "ar",
+    "total armour": "ar",
+    "ev": "ev",
+    "total evasion": "ev",
+    "es": "es",
+    "total energy shield": "es",
+    "ward": "ward",
+    "block": "block",
+    "block chance": "block",
+    "quality": "quality",
+    "rune sockets": "rune_sockets",
+    "sockets": "rune_sockets",
+    "gem level": "gem_level",
+    "gem sockets": "gem_sockets",
+}
+
+_VALID_TRADE_PRICE_OPTIONS: frozenset[str] = frozenset(
+    {
+        "exalted_divine",
+        "aug",
+        "transmute",
+        "exalted",
+        "regal",
+        "chaos",
+        "vaal",
+        "alch",
+        "divine",
+        "annul",
+        "mirror",
+    }
+)
+
+
+class CuratedValuePick(Poe2Model):
+    rank: int
+    pick_role: CuratedPickRole = "top_value_pick"
+    listing_id: str
+    item_name: str
+    base_type: str
+    label: str
+    rarity: str = "rare"
+    item_level: int | None = None
+    required_level: int | None = None
+    corrupted: bool = False
+    quality: int = 0
+    rune_sockets: int = 0
+    gem_level: int | None = None
+    gem_sockets: int | None = None
+    sale_type: str = "securable"
+    seller_account: str = "unknown"
+    account_name: str = "unknown"
+    price_amount: float
+    price_currency: str
+    price_ex: float
+    price_div: float | None = None
+    gold_fee: int | None = None
+    stat_score: float = Field(ge=0.0, le=100.0)
+    roll_percentile: float = Field(ge=0.0, le=100.0)
+    raw_weighted_sum: float | None = None
+    pob_gain_pct: float | None = None
+    pob_delta: float | None = None
+    ehp_gain_pct: float | None = None
+    gain_per_ex: float | None = None
+    comparable_median_ex: float | None = None
+    discount_vs_median_pct: float | None = None
+    value_score: float = Field(ge=0.0, le=100.0)
+    pareto_optimal: bool = False
+    standout_stats: list[str] = Field(default_factory=list)
+    why_best_value: str
+    # Account-pinned narrowed seller search URL (no listing ID; verify listing & rolls)
+    buy_url: str
+    top_off_applied: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+    top_off_cost_ex: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    effective_total_cost_ex: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    pob_item_text: str | None = None
+    mods: list[str] = Field(default_factory=list)
+
+
+class CuratedMarketSummary(Poe2Model):
+    league: str = DEFAULT_LEAGUE
+    total_market_matches: int | None = None
+    fetched_count: int = 0
+    eligible_count: int = 0
+    deduplicated_count: int = 0
+    skipped_unpriced_or_ineligible: int = 0
+    skipped_non_securable: int = 0
+    skipped_duplicate_seller_or_twin: int = 0
+    min_price_ex: float | None = None
+    median_price_ex: float | None = None
+    p75_price_ex: float | None = None
+    max_price_ex: float | None = None
+    median_price_div: float | None = None
+    divine_exalted: float | None = None
+    median_gold_fee: int | None = None
+    scoring_basis: str = "cohort_utility"
+    dual_pass: bool = False
+    passes_executed: int = 1
+    fixer_warnings: list[str] = Field(default_factory=list)
+
+
+class CuratedValuePicksReport(Poe2Model):
+    target_label: str
+    slot: str | None = None
+    category: str | None = None
+    unique_name: str | None = None
+    top_k: int = 3
+    fallback_search_url: str | None = None
+    retry_after_seconds: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    market_summary: CuratedMarketSummary
+    top_picks: list[CuratedValuePick] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ShoppingListSlotResult(Poe2Model):
+    slot: str
+    target_label: str
+    budget_ex: float | None = None
+    fallback_search_url: str | None = None
+    retry_after_seconds: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    market_summary: CuratedMarketSummary
+    top_picks: list[CuratedValuePick] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class CuratedShoppingListReport(Poe2Model):
+    league: str = DEFAULT_LEAGUE
+    top_k_per_slot: int = 3
+    total_slots: int = 0
+    estimated_best_bundle_ex: float | None = None
+    estimated_budget_bundle_ex: float | None = None
+    estimated_best_bundle_div: float | None = None
+    retry_after_seconds: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    slots: list[ShoppingListSlotResult] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class _UniqueRollSpec:
+    raw_line: str
+    canonical_template: str
+    inverted_template: str | None
+    lo: float
+    hi: float
+    polarity: int  # +1: higher is better; -1: lower is better
+    weight: float
+    domain: str
+
+
+@dataclass(slots=True)
+class _CandidateRecord:
+    listing: TradeListing
+    parsed: ParsedItem
+    raw_item: Mapping[str, Any] | None
+    raw_utility: float
+    raw_weighted_sum: float | None
+    intrinsic_roll_pct: float | None
+    standout_stats: list[str]
+    pinpoint_filters: list[dict[str, Any]]
+    twin_signature: tuple[Any, ...]
+    stat_score: float = 0.0
+    roll_percentile: float = 0.0
+    pob_gain_pct: float | None = None
+    pob_delta: float | None = None
+    ehp_gain_pct: float | None = None
+    gain_per_ex: float | None = None
+    is_pob_brick: bool = False
+    comparable_median_ex: float | None = None
+    discount_vs_median_pct: float | None = None
+    pareto_optimal: bool = False
+    value_score: float = 0.0
+    effective_cost_ex: float | None = None
+    top_off_applied: list[str] = field(default_factory=list)
+    top_off_cost_ex: float | None = None
+
+
+_KNOWN_SINGLE_TOKEN_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "weapon",
+        "armour",
+        "accessory",
+        "jewel",
+        "flask",
+        "map",
+        "gem",
+        "currency",
+        "card",
+        "sanctum",
+    }
+)
+
+
+def _resolve_known_trade_category(raw: str | None) -> str | None:
+    """Resolve `raw` to a Trade2 category only for explicit categories or known slots."""
+    if not raw or not raw.strip():
+        return None
+    s = raw.strip()
+    if "." in s and " " not in s:
+        return s.lower()
+    resolved = resolve_slot_or_category(s)
+    if resolved is None:
+        return None
+    if "." in resolved or resolved.lower() in _KNOWN_SINGLE_TOKEN_CATEGORIES:
+        return resolved.lower()
+    return None
+
+
+def _effective_cost_ex(rec: _CandidateRecord) -> float:
+    if rec.effective_cost_ex is not None and rec.effective_cost_ex > 0:
+        return rec.effective_cost_ex
+    return rec.listing.price_exalted
+
+
+def _matches_extra_query_bounds(
+    lst: TradeListing, parsed: ParsedItem, inner_q: Mapping[str, Any]
+) -> bool:
+    """Recheck additional caller filter bounds (`ilvl`, `account`, gem bounds) post-fetch."""
+    filters = inner_q.get("filters")
+    if not isinstance(filters, Mapping):
+        return True
+    type_f = (
+        filters.get("type_filters", {}).get("filters", {})
+        if isinstance(filters.get("type_filters"), Mapping)
+        else {}
+    )
+    ilvl_f = type_f.get("ilvl") if isinstance(type_f, Mapping) else None
+    if isinstance(ilvl_f, Mapping):
+        ilvl = lst.item_level if lst.item_level is not None else parsed.item_level
+        if ilvl is not None:
+            if isinstance(ilvl_f.get("min"), (int, float)) and ilvl < ilvl_f["min"]:
+                return False
+            if isinstance(ilvl_f.get("max"), (int, float)) and ilvl > ilvl_f["max"]:
+                return False
+    trade_f = (
+        filters.get("trade_filters", {}).get("filters", {})
+        if isinstance(filters.get("trade_filters"), Mapping)
+        else {}
+    )
+    acct_f = trade_f.get("account") if isinstance(trade_f, Mapping) else None
+    if isinstance(acct_f, Mapping) and acct_f.get("input"):
+        want_acct = str(acct_f["input"]).strip().lower()
+        if want_acct and lst.account_name.strip().lower() != want_acct:
+            return False
+    misc_f = (
+        filters.get("misc_filters", {}).get("filters", {})
+        if isinstance(filters.get("misc_filters"), Mapping)
+        else {}
+    )
+    if isinstance(misc_f, Mapping):
+        gl_f = misc_f.get("gem_level")
+        if isinstance(gl_f, Mapping) and parsed.gem_level is not None:
+            if isinstance(gl_f.get("min"), (int, float)) and parsed.gem_level < gl_f["min"]:
+                return False
+            if isinstance(gl_f.get("max"), (int, float)) and parsed.gem_level > gl_f["max"]:
+                return False
+        gs_f = misc_f.get("gem_sockets")
+        if isinstance(gs_f, Mapping) and parsed.gem_sockets is not None:
+            if isinstance(gs_f.get("min"), (int, float)) and parsed.gem_sockets < gs_f["min"]:
+                return False
+            if isinstance(gs_f.get("max"), (int, float)) and parsed.gem_sockets > gs_f["max"]:
+                return False
+    return True
+
+
+def _extract_weight_group_bounds(
+    base_query: Mapping[str, Any] | None,
+) -> list[tuple[dict[str, float], float | None, float | None]]:
+    """Extract `(stat_id_weights, min_bound, max_bound)` for bounded `weight` stat groups."""
+    if not isinstance(base_query, Mapping):
+        return []
+    inner = (
+        base_query.get("query") if isinstance(base_query.get("query"), Mapping) else base_query
+    )
+    if not isinstance(inner, Mapping):
+        return []
+    out: list[tuple[dict[str, float], float | None, float | None]] = []
+    for grp in inner.get("stats") or ():
+        if not isinstance(grp, Mapping) or grp.get("type") != "weight":
+            continue
+        val_map = grp.get("value")
+        if not isinstance(val_map, Mapping):
+            continue
+        lo_raw = val_map.get("min")
+        hi_raw = val_map.get("max")
+        lo = float(lo_raw) if isinstance(lo_raw, (int, float)) else None
+        hi = float(hi_raw) if isinstance(hi_raw, (int, float)) else None
+        if lo is None and hi is None:
+            continue
+        grp_weights: dict[str, float] = {}
+        for flt in grp.get("filters") or ():
+            if not isinstance(flt, Mapping):
+                continue
+            fid = str(flt.get("id") or "").strip()
+            fval = flt.get("value")
+            if fid and isinstance(fval, Mapping) and isinstance(fval.get("weight"), (int, float)):
+                grp_weights[fid] = float(fval["weight"])
+        if grp_weights:
+            out.append((grp_weights, lo, hi))
+    return out
+
+
+def _matches_weight_bounds(
+    parsed: ParsedItem,
+    raw_item: Mapping[str, Any] | None,
+    weight_bounds: Sequence[tuple[dict[str, float], float | None, float | None]],
+    bundle: EE2Bundle,
+) -> bool:
+    """Enforce `weight` stat-group min/max bounds post-fetch on both raw-entry and listing paths."""
+    if not weight_bounds:
+        return True
+    for grp_weights, lo, hi in weight_bounds:
+        score: float | None = None
+        if raw_item is not None:
+            from poe2brain.trade.ranking import _weighted_score
+
+            score = _weighted_score(raw_item, grp_weights)
+        if score is None:
+            w_sum, _, _ = _evaluate_weighted_item(parsed, grp_weights, {}, bundle)
+            score = w_sum
+        if lo is not None and score < lo:
+            return False
+        if hi is not None and score > hi:
+            return False
+    return True
+
+
+def _solve_distinct_assignment(
+    slot_pools: Sequence[Sequence[CuratedValuePick]],
+    *,
+    cost_fn: Callable[[CuratedValuePick], float],
+) -> list[CuratedValuePick] | None:
+    """Find a complete minimum-cost assignment of one pick per slot with distinct `listing_id`s.
+
+    Returns `None` if any slot has no picks or no complete distinct assignment exists.
+    Uses exact successive shortest augmenting paths on the slot-to-listing bipartite graph.
+    """
+    n_slots = len(slot_pools)
+    if n_slots == 0 or any(not pool for pool in slot_pools):
+        return None
+
+    listing_to_idx: dict[str, int] = {}
+    slot_edges: list[list[tuple[int, float, CuratedValuePick]]] = []
+    for s_idx, pool in enumerate(slot_pools):
+        best_for_lid: dict[int, tuple[float, CuratedValuePick]] = {}
+        for p_idx, pick in enumerate(pool):
+            key = pick.listing_id or f"__anon_{s_idx}_{p_idx}__"
+            l_idx = listing_to_idx.setdefault(key, len(listing_to_idx))
+            c_val = float(cost_fn(pick))
+            prev = best_for_lid.get(l_idx)
+            if prev is None or c_val < prev[0]:
+                best_for_lid[l_idx] = (c_val, pick)
+        slot_edges.append([(l_idx, c_val, p) for l_idx, (c_val, p) in best_for_lid.items()])
+
+    n_listings = len(listing_to_idx)
+    if n_listings < n_slots:
+        return None
+
+    src = 0
+    sink = 1 + n_slots + n_listings
+    n_nodes = sink + 1
+    # Adjacency list of [to, rev_idx, cap, cost, pick_or_None]
+    adj: list[list[list[Any]]] = [[] for _ in range(n_nodes)]
+
+    def _add_edge(
+        u: int, v: int, cap: int, cost: float, pick_ref: CuratedValuePick | None = None
+    ) -> None:
+        fwd = [v, len(adj[v]), cap, cost, pick_ref]
+        rev = [u, len(adj[u]), 0, -cost, None]
+        adj[u].append(fwd)
+        adj[v].append(rev)
+
+    for s_idx in range(n_slots):
+        s_node = 1 + s_idx
+        _add_edge(src, s_node, 1, 0.0)
+        for l_idx, cost, pick_ref in slot_edges[s_idx]:
+            l_node = 1 + n_slots + l_idx
+            _add_edge(s_node, l_node, 1, cost, pick_ref)
+
+    for l_idx in range(n_listings):
+        l_node = 1 + n_slots + l_idx
+        _add_edge(l_node, sink, 1, 0.0)
+
+    eps = 1e-12
+    for _ in range(n_slots):
+        dist = [math.inf] * n_nodes
+        parent_node = [-1] * n_nodes
+        parent_edge = [-1] * n_nodes
+        in_q = [False] * n_nodes
+        dist[src] = 0.0
+        queue = [src]
+        in_q[src] = True
+        head = 0
+        while head < len(queue):
+            u = queue[head]
+            head += 1
+            in_q[u] = False
+            du = dist[u]
+            for e_idx, edge in enumerate(adj[u]):
+                v, _, cap, cost, _ = edge
+                if cap > 0 and du + cost + eps < dist[v]:
+                    dist[v] = du + cost
+                    parent_node[v] = u
+                    parent_edge[v] = e_idx
+                    if not in_q[v]:
+                        queue.append(v)
+                        in_q[v] = True
+        if not math.isfinite(dist[sink]):
+            return None
+        cur = sink
+        while cur != src:
+            u = parent_node[cur]
+            e_idx = parent_edge[cur]
+            edge = adj[u][e_idx]
+            edge[2] -= 1
+            adj[cur][edge[1]][2] += 1
+            cur = u
+
+    assigned: list[CuratedValuePick] = []
+    for s_idx in range(n_slots):
+        s_node = 1 + s_idx
+        chosen: CuratedValuePick | None = None
+        for edge in adj[s_node]:
+            v, _, cap, _, pick_ref = edge
+            if pick_ref is not None and v >= 1 + n_slots and cap == 0:
+                chosen = pick_ref
+                break
+        if chosen is None:
+            return None
+        assigned.append(chosen)
+    return assigned
+
+
+def _min_distinct_bundle_cost(slot_results: Sequence[ShoppingListSlotResult]) -> float | None:
+    """Compute minimum total Exalted cost assigning each slot a distinct listing_id."""
+    assigned = _solve_distinct_assignment(
+        [s.top_picks for s in slot_results],
+        cost_fn=lambda p: float(p.price_ex),
+    )
+    if assigned is None:
+        return None
+    return round(sum(p.price_ex for p in assigned), 4)
+
+
+def _quantile(vals: Sequence[float], q: float) -> float | None:
+    if not vals:
+        return None
+    ordered = sorted(vals)
+    n = len(ordered)
+    if n == 1:
+        return round(ordered[0], 4)
+    pos = max(0.0, min(1.0, q)) * (n - 1)
+    lo = math.floor(pos)
+    hi = math.ceil(pos)
+    if lo == hi:
+        return round(ordered[lo], 4)
+    frac = pos - lo
+    return round(ordered[lo] * (1.0 - frac) + ordered[hi] * frac, 4)
+
+
+def _normalize_mod_template(line: str) -> str:
+    masked = _RANGE_TOKEN_RE.sub("#", line)
+    masked = _PLAIN_NUM_RE.sub("#", masked)
+    clean = _WS_RE.sub(" ", masked.strip().lower()).lstrip("+")
+    return clean
+
+
+def _line_importance_weight(line: str) -> float:
+    if DISCRETE_EXACT_MIN_RE.search(line):
+        return 2.5
+    if _GEAR_FILLER_RE.search(line):
+        return 0.2
+    if _GEAR_TOP_DRIVER_RE.search(line) or re.search(
+        r"(?:equipped ring|magnitude of|extra .+ damage|additional|reservation)",
+        line,
+        re.I,
+    ):
+        return 1.5
+    if _GEAR_SECONDARY_RE.search(line):
+        return 1.0
+    return 0.7
+
+
+def _load_unique_roll_specs(unique_name: str) -> tuple[str | None, list[_UniqueRollSpec]]:
+    from poe2brain.knowledge.db import GamedataDB
+
+    try:
+        with GamedataDB(auto_sync=False) as db:
+            row = db.query_one(
+                "SELECT slot_category, implicits_json, explicits_json FROM uniques "
+                "WHERE name = ? COLLATE NOCASE AND is_live_poe2 = 1",
+                (unique_name.strip(),),
+            )
+    except (OSError, RuntimeError, sqlite3.Error):
+        return None, []
+    if not row:
+        return None, []
+
+    category = resolve_slot_or_category(str(row["slot_category"]))
+    specs: list[_UniqueRollSpec] = []
+    for dom_name, raw_json in (
+        ("implicit", row["implicits_json"]),
+        ("explicit", row["explicits_json"]),
+    ):
+        lines = json.loads(raw_json) if raw_json else []
+        for raw_line in lines:
+            if not isinstance(raw_line, str):
+                continue
+            ranges = [(float(a), float(b)) for a, b in _RANGE_TOKEN_RE.findall(raw_line)]
+            if not ranges or not any(a != b for a, b in ranges):
+                continue
+            lo = sum(min(a, b) for a, b in ranges) / len(ranges)
+            hi = sum(max(a, b) for a, b in ranges) / len(ranges)
+            if hi <= lo:
+                continue
+            tmpl = _normalize_mod_template(raw_line)
+            inv_tmpl: str | None = None
+            polarity = 1
+            if re.search(r"\breduced\b", tmpl):
+                inv_tmpl = re.sub(r"\breduced\b", "increased", tmpl, count=1)
+                if not _DETRIMENTAL_REDUCED_SUBJECT_RE.search(raw_line):
+                    polarity = -1
+            elif re.search(r"\bless\b", tmpl):
+                inv_tmpl = re.sub(r"\bless\b", "more", tmpl, count=1)
+                if not _DETRIMENTAL_REDUCED_SUBJECT_RE.search(raw_line):
+                    polarity = -1
+            specs.append(
+                _UniqueRollSpec(
+                    raw_line=raw_line,
+                    canonical_template=tmpl,
+                    inverted_template=inv_tmpl,
+                    lo=lo,
+                    hi=hi,
+                    polarity=polarity,
+                    weight=_line_importance_weight(raw_line),
+                    domain=dom_name,
+                )
+            )
+    return category, specs
+
+
+def resolve_currency_rates_ex(
+    league: str = DEFAULT_LEAGUE,
+    *,
+    currency_rates: Mapping[str, float] | None = None,
+    divine_exalted: float | None = None,
+    trade2_client: Trade2Client | None = None,
+    allow_live: bool = False,
+) -> tuple[dict[str, float], float | None, str]:
+    """Resolve unified `{currency_slug: exalted_value}` rates + `divine_exalted` + source."""
+    rates: dict[str, float] = {"exalted": 1.0}
+    source = "fallback"
+
+    if allow_live and trade2_client is not None:
+        live_map, live_div = trade2_client._resolve_currency_rates(league)
+        for k, v in live_map.items():
+            if isinstance(v, (int, float)) and v > 0:
+                rates[str(k).strip().lower()] = float(v)
+        if live_div and live_div > 0:
+            rates["divine"] = float(live_div)
+        if len(rates) > 1:
+            source = "live_economy"
+
+    if len(rates) <= 1 and currency_rates is None:
+        snap = load_offline_price_snapshot(league, get_cache_dir())
+        if snap is not None:
+            if (div_snap := snap.prices_ex.get("Divine Orb")) and div_snap > 0:
+                rates["divine"] = float(div_snap)
+            if (chaos_snap := snap.prices_ex.get("Chaos Orb")) and chaos_snap > 0:
+                rates["chaos"] = float(chaos_snap)
+            if len(rates) > 1:
+                source = snap.source
+
+    if currency_rates:
+        for k, v in currency_rates.items():
+            if isinstance(v, (int, float)) and v > 0:
+                rates[str(k).strip().lower()] = float(v)
+        source = "supplied"
+
+    if divine_exalted is not None and divine_exalted > 0:
+        rates["divine"] = float(divine_exalted)
+        if source == "fallback":
+            source = "supplied"
+
+    div_rate = rates.get("divine")
+    # Fill remaining standard Trade2 currency slugs from deterministic Softcore fallback ratios
+    # without overwriting any live/snapshot/supplied rate.
+    for slug, fb_val in FALLBACK_CURRENCY_RATES_EX.items():
+        if slug == "divine" and currency_rates is not None and "divine" not in rates:
+            # Caller explicitly passed a rate table omitting divine -> keep price_div None
+            continue
+        rates.setdefault(slug, fb_val)
+    if div_rate is None and currency_rates is None:
+        div_rate = rates.get("divine")
+    return rates, div_rate, source
+
+
+def _resolve_stat_weights_map(
+    stat_weights: Mapping[str, float] | Sequence[Any] | SlotStatWeights | None,
+    *,
+    category: str | None,
+    base_query: Mapping[str, Any] | None,
+    bundle: EE2Bundle,
+) -> tuple[dict[str, float], dict[str, float], dict[str, str]]:
+    """Normalize explicit stat weights into `(trade_id_weights, prop_weights, id_labels)`."""
+    id_weights: dict[str, float] = {}
+    prop_weights: dict[str, float] = {}
+    labels: dict[str, str] = {}
+
+    raw_pairs: list[tuple[str, float, str | None]] = []
+    if isinstance(stat_weights, SlotStatWeights):
+        for entry in stat_weights.weights:
+            if entry.weight > 0 and math.isfinite(entry.weight):
+                raw_pairs.append((entry.stat_id, float(entry.weight), entry.stat_label))
+    elif isinstance(stat_weights, Mapping):
+        for k, v in stat_weights.items():
+            w = float(v)
+            if math.isfinite(w) and w != 0:
+                raw_pairs.append((str(k).strip(), w, None))
+    elif isinstance(stat_weights, Sequence) and not isinstance(stat_weights, (str, bytes)):
+        for item in stat_weights:
+            if hasattr(item, "stat_id") and hasattr(item, "weight"):
+                w = float(item.weight)
+                if math.isfinite(w) and w != 0:
+                    raw_pairs.append(
+                        (str(item.stat_id), w, getattr(item, "stat_label", None))
+                    )
+            elif isinstance(item, Mapping):
+                key = str(item.get("stat_id") or item.get("id") or item.get("stat") or "").strip()
+                w = float(item.get("weight", 0.0))
+                if key and math.isfinite(w) and w != 0:
+                    raw_pairs.append((key, w, item.get("label")))
+            elif isinstance(item, tuple) and len(item) >= 2:
+                w = float(item[1])
+                if math.isfinite(w) and w != 0:
+                    raw_pairs.append((str(item[0]).strip(), w, None))
+            elif isinstance(item, str) and item.strip():
+                txt = item.strip()
+                m = re.match(r"^(.+?)\s*[*:]\s*([+-]?\d+(?:\.\d+)?)\s*$", txt)
+                if m:
+                    raw_pairs.append((m.group(1).strip(), float(m.group(2)), None))
+                else:
+                    raw_pairs.append((txt, 1.0, None))
+
+    if not raw_pairs and base_query is not None:
+        q_inner = base_query.get("query") if "query" in base_query else base_query
+        if isinstance(q_inner, Mapping):
+            for grp in q_inner.get("stats") or []:
+                if isinstance(grp, Mapping) and grp.get("type") == "weight":
+                    for flt in grp.get("filters") or []:
+                        if isinstance(flt, Mapping) and flt.get("id"):
+                            w = float((flt.get("value") or {}).get("weight", 0.0))
+                            if w != 0:
+                                raw_pairs.append((str(flt["id"]), w, None))
+
+    official_labels = {tid: text for _, tid, text in bundle.official_stats_flat}
+    trade_cat = resolve_slot_or_category(category) if category else None
+
+    for raw_key, weight, explicit_lbl in raw_pairs:
+        low_key = _WS_RE.sub(" ", raw_key.lower().strip())
+        if low_key in _PROPERTY_WEIGHT_ALIASES:
+            pkey = _PROPERTY_WEIGHT_ALIASES[low_key]
+            prop_weights[pkey] = weight
+            labels[pkey] = explicit_lbl or raw_key
+            continue
+        if raw_key in official_labels or "." in raw_key and raw_key.split(".", 1)[0] in {
+            "explicit",
+            "implicit",
+            "pseudo",
+            "fractured",
+            "desecrated",
+            "rune",
+            "enchant",
+            "crafted",
+            "sanctum",
+            "skill",
+        }:
+            id_weights[raw_key] = weight
+            labels[raw_key] = explicit_lbl or official_labels.get(raw_key, raw_key)
+            continue
+
+        domain_hint: str | None = None
+        query_text = raw_key
+        if ":" in raw_key:
+            prefix, rest = raw_key.split(":", 1)
+            if prefix.strip().lower() in {
+                "explicit",
+                "implicit",
+                "pseudo",
+                "fractured",
+                "desecrated",
+                "rune",
+                "enchant",
+                "crafted",
+            }:
+                domain_hint = prefix.strip().lower()
+                query_text = rest.strip()
+
+        hits = resolve_natural_stat(
+            query_text,
+            domain=domain_hint or "any",
+            category=trade_cat,
+            bundle=bundle,
+            limit=3,
+        )
+        if not hits:
+            continue
+        best = hits[0]
+        if best.equipment_filter_key:
+            ekey = best.equipment_filter_key
+            prop_weights[ekey] = weight
+            labels[ekey] = explicit_lbl or best.ref
+        elif best.trade_ids:
+            tid = best.trade_ids[0]
+            if best.option_value is not None and "|" not in tid:
+                tid = f"{tid}|{best.option_value}"
+            id_weights[tid] = weight
+            labels[tid] = explicit_lbl or best.ref
+
+    return id_weights, prop_weights, labels
+
+
+def _mod_numeric_mean(mod: ParsedMod) -> float | None:
+    if not mod.values:
+        return None
+    if len(mod.values) >= 2 and "adds " in mod.raw_text.lower() and " to " in mod.raw_text.lower():
+        return (float(mod.values[0]) + float(mod.values[1])) / 2.0
+    return float(mod.values[0])
+
+
+def _evaluate_weighted_item(
+    parsed: ParsedItem,
+    id_weights: Mapping[str, float],
+    prop_weights: Mapping[str, float],
+    bundle: EE2Bundle,
+) -> tuple[float, list[tuple[float, str]], list[dict[str, Any]]]:
+    """Compute exact weighted sum across all mod domains, pseudo totals, and item properties."""
+    totals: dict[str, float] = defaultdict(float)
+    suffix_to_keys: dict[str, list[str]] = defaultdict(list)
+    for wid in id_weights:
+        if m := _STAT_SUFFIX_RE.search(wid):
+            suffix_to_keys[m.group(1)].append(wid)
+
+    pools = {
+        "# to maximum Life": "pseudo.pseudo_total_life",
+        "# to maximum Mana": "pseudo.pseudo_total_mana",
+        "# to maximum Energy Shield": "pseudo.pseudo_total_energy_shield",
+        "#% increased Movement Speed": "pseudo.pseudo_increased_movement_speed",
+    }
+    resistances: set[str] = set()
+    contrib_lines: list[tuple[float, str]] = []
+    pinpoints: list[tuple[float, dict[str, Any]]] = []
+
+    for mod in parsed.mods:
+        lookup_txt = re.sub(r"^bonded:\s*", "", mod.raw_text.strip(), flags=re.I)
+        stat = match_mod_line(lookup_txt, mod.domain, bundle=bundle)
+        val = (
+            stat.value
+            if (stat is not None and stat.value is not None)
+            else _mod_numeric_mean(mod)
+        )
+        if val is None and stat is not None and stat.option_value is not None:
+            val = 1.0
+        if val is None:
+            continue
+        candidate_ids = list(
+            dict.fromkeys([*(mod.trade_stat_ids or ()), *(stat.trade_ids if stat else ())])
+        )
+        matched_wkey: str | None = next((cid for cid in candidate_ids if cid in id_weights), None)
+        if matched_wkey is None:
+            for cid in candidate_ids:
+                sm = _STAT_SUFFIX_RE.search(cid)
+                if sm and sm.group(1) in suffix_to_keys:
+                    # Allow rune/enchant/fractured/implicit/desecrated/crafted equivalents
+                    candidates = [
+                        k
+                        for k in suffix_to_keys[sm.group(1)]
+                        if k.startswith("explicit.")
+                    ] or list(suffix_to_keys[sm.group(1)])
+                    if candidates:
+                        matched_wkey = candidates[0]
+                        break
+        if matched_wkey is not None:
+            totals[matched_wkey] += float(val)
+            w_contrib = float(val) * id_weights[matched_wkey]
+            contrib_lines.append((w_contrib, format_mod_line_display(mod)))
+            if (
+                candidate_ids
+                and float(val) > 0
+                and (stat is None or stat.option_value is None)
+            ):
+                lead_id = candidate_ids[0]
+                if "|" not in lead_id and not lead_id.startswith("rune."):
+                    pinpoints.append((w_contrib, {"id": lead_id, "value": {"min": val}}))
+
+        if stat is None:
+            continue
+        if pool := pools.get(stat.ref):
+            totals[pool] += float(val)
+            if pool in id_weights:
+                w_contrib = float(val) * id_weights[pool]
+                contrib_lines.append((w_contrib, format_mod_line_display(mod)))
+                pinpoints.append((w_contrib, {"id": pool, "value": {"min": val}}))
+
+        if stat.ref == "# to all Attributes":
+            attrs = ["Strength", "Dexterity", "Intelligence"]
+            totals["pseudo.pseudo_total_all_attributes"] += float(val)
+        elif re.fullmatch(
+            r"# to (?:Strength|Dexterity|Intelligence)"
+            r"(?: and (?:Strength|Dexterity|Intelligence))?",
+            stat.ref,
+        ):
+            attrs = stat.ref.removeprefix("# to ").split(" and ")
+        else:
+            attrs = []
+        for attr in attrs:
+            totals["pseudo.pseudo_total_attributes"] += float(val)
+            totals[f"pseudo.pseudo_total_{attr.lower()}"] += float(val)
+
+        if stat.ref == "#% to all Elemental Resistances":
+            elems = ["Fire", "Cold", "Lightning"]
+            totals["pseudo.pseudo_total_all_elemental_resistances"] += float(val)
+        elif re.fullmatch(
+            r"#% to (?:Fire|Cold|Lightning|Chaos)"
+            r"(?: and (?:Fire|Cold|Lightning|Chaos))? Resistances?",
+            stat.ref,
+        ):
+            elems = stat.ref.removeprefix("#% to ").rsplit(" ", 1)[0].split(" and ")
+        else:
+            elems = []
+        if elems:
+            res_pseudo_contrib = 0.0
+            for elem in elems:
+                resistances.add(elem)
+                totals["pseudo.pseudo_total_resistance"] += float(val)
+                elem_key = f"pseudo.pseudo_total_{elem.lower()}_resistance"
+                totals[elem_key] += float(val)
+                if elem_key in id_weights:
+                    res_pseudo_contrib += float(val) * id_weights[elem_key]
+                if "pseudo.pseudo_total_resistance" in id_weights:
+                    res_pseudo_contrib += float(val) * id_weights["pseudo.pseudo_total_resistance"]
+                if elem != "Chaos":
+                    totals["pseudo.pseudo_total_elemental_resistance"] += float(val)
+                    if "pseudo.pseudo_total_elemental_resistance" in id_weights:
+                        res_pseudo_contrib += (
+                            float(val) * id_weights["pseudo.pseudo_total_elemental_resistance"]
+                        )
+            if res_pseudo_contrib > 0:
+                contrib_lines.append((res_pseudo_contrib, format_mod_line_display(mod)))
+
+    if resistances:
+        totals["pseudo.pseudo_count_resistances"] = float(len(resistances))
+        totals["pseudo.pseudo_count_elemental_resistances"] = float(len(resistances - {"Chaos"}))
+
+    prop_values: dict[str, tuple[float | None, str]] = {
+        "pdps": (parsed.physical_dps, f"{parsed.physical_dps or 0:g} pDPS"),
+        "edps": (parsed.elemental_dps, f"{parsed.elemental_dps or 0:g} eDPS"),
+        "dps": (parsed.total_dps, f"{parsed.total_dps or 0:g} DPS"),
+        "aps": (parsed.attacks_per_second, f"{parsed.attacks_per_second or 0:g} APS"),
+        "ar": (float(parsed.armour) if parsed.armour else None, f"{parsed.armour} Armour"),
+        "ev": (float(parsed.evasion) if parsed.evasion else None, f"{parsed.evasion} Evasion"),
+        "es": (
+            float(parsed.energy_shield) if parsed.energy_shield else None,
+            f"{parsed.energy_shield} ES",
+        ),
+        "ward": (float(parsed.ward) if parsed.ward else None, f"{parsed.ward} Ward"),
+        "block": (parsed.block_chance, f"{parsed.block_chance or 0:g}% Block"),
+        "spirit": (float(parsed.spirit) if parsed.spirit else None, f"{parsed.spirit} Spirit"),
+        "quality": (float(parsed.quality) if parsed.quality > 0 else None, f"+{parsed.quality}% Q"),
+        "rune_sockets": (
+            float(parsed.rune_sockets) if parsed.rune_sockets > 0 else None,
+            f"{parsed.rune_sockets} Sockets",
+        ),
+        "gem_level": (
+            float(parsed.gem_level) if parsed.gem_level else None,
+            f"Lv{parsed.gem_level}",
+        ),
+        "gem_sockets": (
+            float(parsed.gem_sockets) if parsed.gem_sockets else None,
+            f"{parsed.gem_sockets}S",
+        ),
+    }
+
+    weighted_sum = sum(totals[k] * w for k, w in id_weights.items() if k in totals)
+    for pkey, pw in prop_weights.items():
+        pval, plabel = prop_values.get(pkey, (None, ""))
+        if pval is not None:
+            c = pval * pw
+            weighted_sum += c
+            contrib_lines.append((c, plabel))
+
+    contrib_lines.sort(key=lambda pair: pair[0], reverse=True)
+    dedup_lines: list[tuple[float, str]] = []
+    seen_txt: set[str] = set()
+    for sc, txt in contrib_lines:
+        if sc > 0 and txt not in seen_txt:
+            seen_txt.add(txt)
+            dedup_lines.append((sc, txt))
+
+    pinpoints.sort(key=lambda pair: pair[0], reverse=True)
+    top_pinpoints: list[dict[str, Any]] = []
+    seen_pids: set[str] = set()
+    for _, flt in pinpoints:
+        fid = flt["id"]
+        if fid not in seen_pids:
+            seen_pids.add(fid)
+            top_pinpoints.append(flt)
+        if len(top_pinpoints) >= 2:
+            break
+
+    return round(weighted_sum, 4), dedup_lines, top_pinpoints
+
+
+def _score_extra_item_layers(
+    parsed: ParsedItem,
+    raw_item: Mapping[str, Any] | None = None,
+) -> tuple[float, list[tuple[float, str]]]:
+    """Score non-explicit item layers: `runeMods`, `enchantMods`, `corruptedMods`, sockets, Q."""
+    extra_utility = 0.0
+    extra_highlights: list[tuple[float, str]] = []
+
+    if parsed.rune_sockets > 0 and parsed.rarity != ItemRarity.GEM:
+        sock_util = min(24.0, parsed.rune_sockets * 6.0)
+        extra_utility += sock_util
+        socketed_names: list[str] = []
+        if isinstance(raw_item, Mapping):
+            _, socketed_names = extract_socketed_rune_names(raw_item)
+        if socketed_names:
+            counts = Counter(socketed_names)
+            summary_bits = [
+                f"{name} x{cnt}" if cnt > 1 else name for name, cnt in counts.items()
+            ]
+            sock_lbl = f"{parsed.rune_sockets} Sockets ({', '.join(summary_bits)})"
+            extra_highlights.append((85.0, sock_lbl))
+        else:
+            extra_highlights.append((74.0, f"{parsed.rune_sockets} Sockets"))
+
+    if parsed.quality > 0 and parsed.rarity != ItemRarity.GEM:
+        extra_utility += min(12.0, (parsed.quality / 20.0) * 4.0)
+        if parsed.quality >= 20:
+            extra_highlights.append((52.0, f"+{parsed.quality}% Quality"))
+
+    # Aggregate runeMods by normalized template so split socket lines and summed lines score alike
+    rune_groups: dict[str, list[tuple[ParsedMod, str, float | None]]] = defaultdict(list)
+    for mod in parsed.mods:
+        if mod.domain == ModDomain.RUNE:
+            clean_txt = re.sub(r"^bonded:\s*", "", mod.raw_text.strip(), flags=re.I)
+            tmpl = _normalize_mod_template(clean_txt)
+            rune_groups[tmpl].append((mod, clean_txt, _mod_numeric_mean(mod)))
+
+    for entries in rune_groups.values():
+        first_mod, clean_txt, _ = entries[0]
+        num_vals = [v for _, _, v in entries if v is not None]
+        w = _line_importance_weight(clean_txt)
+        if num_vals:
+            summed_val = sum(num_vals)
+            if DISCRETE_EXACT_MIN_RE.search(clean_txt):
+                mag = 1.65
+            else:
+                mag = min(2.4, 0.75 + math.log1p(abs(summed_val)) / 3.2)
+            r_util = w * mag * 7.5
+            if len(entries) > 1:
+                sum_str = f"{summed_val:g}"
+                replaced = _PLAIN_NUM_RE.sub(
+                    f"+{sum_str}" if first_mod.raw_text.strip().startswith("+") else sum_str,
+                    first_mod.raw_text,
+                    count=1,
+                )
+                disp = f"{replaced} (rune)"
+            else:
+                disp = format_mod_line_display(first_mod)
+            extra_utility += r_util
+            extra_highlights.append((68.0 + r_util, disp))
+        else:
+            r_util = max(1.0, w) * 11.0
+            extra_utility += r_util
+            extra_highlights.append((72.0 + r_util, format_mod_line_display(first_mod)))
+
+    for mod in parsed.mods:
+        if mod.domain == ModDomain.ENCHANT:
+            if "allocates " in mod.raw_text.lower():
+                e_util = 16.0
+                extra_utility += e_util
+                extra_highlights.append((90.0, format_mod_line_display(mod)))
+            else:
+                w = max(0.9, _line_importance_weight(mod.raw_text))
+                e_util = w * 10.5
+                extra_utility += e_util
+                extra_highlights.append((82.0, format_mod_line_display(mod)))
+        elif mod.domain == ModDomain.CORRUPTED:
+            w = max(1.0, _line_importance_weight(mod.raw_text))
+            c_util = w * 11.5
+            extra_utility += c_util
+            extra_highlights.append((88.0, format_mod_line_display(mod)))
+
+    return round(extra_utility, 4), extra_highlights
+
+
+def _evaluate_unique_rolls(
+    parsed: ParsedItem,
+    specs: Sequence[_UniqueRollSpec],
+    bundle: EE2Bundle,
+    *,
+    raw_item: Mapping[str, Any] | None = None,
+) -> tuple[float | None, float, list[str], list[dict[str, Any]]]:
+    """Score a unique item against `poe2.sqlite` roll ranges PLUS sockets/runes/enchants."""
+    if not specs:
+        return None, 0.0, [], []
+
+    mod_by_tmpl: dict[str, list[tuple[ParsedMod, float, bool]]] = defaultdict(list)
+    for mod in parsed.mods:
+        if mod.domain in (ModDomain.RUNE, ModDomain.ENCHANT, ModDomain.CORRUPTED):
+            continue
+        val = _mod_numeric_mean(mod)
+        if val is None:
+            continue
+        tmpl = _normalize_mod_template(mod.raw_text)
+        mod_by_tmpl[tmpl].append((mod, val, False))
+
+    total_w = 0.0
+    weighted_pct_sum = 0.0
+    highlights: list[tuple[float, str]] = []
+    pinpoints: list[tuple[float, dict[str, Any]]] = []
+
+    for spec in specs:
+        hit_entry: tuple[ParsedMod, float, bool] | None = None
+        if spec.canonical_template in mod_by_tmpl and mod_by_tmpl[spec.canonical_template]:
+            hit_entry = mod_by_tmpl[spec.canonical_template][0]
+        elif spec.inverted_template and spec.inverted_template in mod_by_tmpl:
+            orig_mod, orig_val, _ = mod_by_tmpl[spec.inverted_template][0]
+            hit_entry = (orig_mod, -orig_val, True)
+
+        if hit_entry is None:
+            continue
+        mod, eff_val, was_inverted = hit_entry
+        span = spec.hi - spec.lo
+        if span <= 0:
+            continue
+        if spec.polarity >= 0:
+            frac = (eff_val - spec.lo) / span
+        else:
+            frac = (spec.hi - eff_val) / span
+        pct = max(0.0, min(100.0, frac * 100.0))
+        total_w += spec.weight
+        weighted_pct_sum += spec.weight * pct
+
+        lo_disp = f"{spec.lo:g}"
+        hi_disp = f"{spec.hi:g}"
+        highlights.append(
+            (
+                spec.weight * (0.5 + frac) * 65.0,
+                f"{mod.raw_text} [{lo_disp}-{hi_disp}, {pct:.0f}%]",
+            )
+        )
+        if not was_inverted and spec.polarity >= 0:
+            matched = match_mod_line(mod.raw_text, mod.domain, bundle=bundle)
+            if (
+                matched
+                and matched.trade_ids
+                and matched.value is not None
+                and matched.value > 0
+                and matched.option_value is None
+            ):
+                tid = matched.trade_ids[0]
+                if "|" not in tid:
+                    pinpoints.append(
+                        (spec.weight * frac, {"id": tid, "value": {"min": matched.value}})
+                    )
+
+    extra_util, extra_hl = _score_extra_item_layers(parsed, raw_item)
+    highlights.extend(extra_hl)
+
+    if total_w <= 0:
+        return None, 0.0, [h[1] for h in highlights[:4]], []
+
+    intrinsic_pct = round(max(0.0, min(100.0, weighted_pct_sum / total_w)), 2)
+    utility = round(intrinsic_pct + extra_util, 2)
+    highlights.sort(key=lambda pair: pair[0], reverse=True)
+    dedup_hl: list[str] = []
+    for _, txt in highlights:
+        if txt not in dedup_hl:
+            dedup_hl.append(txt)
+        if len(dedup_hl) >= 4:
+            break
+    pinpoints.sort(key=lambda pair: pair[0], reverse=True)
+    return (
+        intrinsic_pct,
+        utility,
+        dedup_hl,
+        [flt for _, flt in pinpoints[:2]],
+    )
+
+
+def _evaluate_general_item_utility(
+    parsed: ParsedItem,
+    *,
+    trade_category: str | None,
+    bundle: EE2Bundle,
+    cohort_stat_maxima: Mapping[str, float],
+    raw_item: Mapping[str, Any] | None = None,
+) -> tuple[float | None, float, list[str], list[dict[str, Any]]]:
+    """General data-driven utility scorer across all PoE2 mod layers and item classes."""
+    highlights: list[tuple[float, str]] = []
+    pinpoints: list[tuple[float, dict[str, Any]]] = []
+
+    if parsed.rarity == ItemRarity.GEM or (trade_category and trade_category.startswith("gem")):
+        lvl = parsed.gem_level or 1
+        socks = parsed.gem_sockets or 0
+        qual = parsed.quality or 0
+        lvl_score = min(50.0, max(0.0, (lvl - 14) / 7.0) * 42.0 + (8.0 if lvl >= 21 else 0.0))
+        sock_score = min(35.0, max(0, socks - 1) * 8.75)
+        qual_score = min(15.0, (qual / 23.0) * 15.0)
+        corrupt_adj = -4.0 if (parsed.corrupted and lvl < 21 and qual <= 20 and socks < 5) else 0.0
+        gem_pct = round(max(0.0, min(100.0, lvl_score + sock_score + qual_score + corrupt_adj)), 2)
+        parts: list[str] = [f"Lv{lvl}"]
+        if socks:
+            parts.append(f"{socks} Sockets")
+        if qual:
+            parts.append(f"+{qual}% Quality")
+        if parsed.corrupted:
+            parts.append("Corrupted")
+        return gem_pct, gem_pct, [" / ".join(parts)], []
+
+    # Panel contributions (weapons & defences) normalized against cohort maxima
+    panel_score = 0.0
+    if trade_category in _WEAPON_CLASSES_WITH_DPS and parsed.total_dps and parsed.total_dps > 0:
+        max_dps = max(cohort_stat_maxima.get("__panel_dps__", 0.0), parsed.total_dps)
+        max_pdps = max(cohort_stat_maxima.get("__panel_pdps__", 0.0), parsed.physical_dps or 0.0)
+        dps_ratio = parsed.total_dps / max_dps if max_dps > 0 else 0.0
+        pdps_ratio = (
+            (parsed.physical_dps / max_pdps)
+            if (
+                parsed.physical_dps
+                and max_pdps > 0
+                and parsed.physical_dps >= 0.6 * parsed.total_dps
+            )
+            else dps_ratio
+        )
+        panel_score += 55.0 * max(dps_ratio, pdps_ratio)
+        if parsed.physical_dps and parsed.physical_dps >= 0.6 * parsed.total_dps:
+            highlights.append((95.0, f"{parsed.physical_dps:.1f} pDPS"))
+        else:
+            highlights.append((95.0, f"{parsed.total_dps:.1f} DPS"))
+        if parsed.critical_hit_chance:
+            highlights.append((60.0, f"{parsed.critical_hit_chance:g}% Crit"))
+        if parsed.attacks_per_second:
+            highlights.append((58.0, f"{parsed.attacks_per_second:g} APS"))
+
+    for def_key, def_val, def_lbl in (
+        ("__panel_es__", parsed.energy_shield, "ES"),
+        ("__panel_ev__", parsed.evasion, "Evasion"),
+        ("__panel_ar__", parsed.armour, "Armour"),
+        ("__panel_ward__", parsed.ward, "Ward"),
+    ):
+        if def_val and def_val > 0:
+            dmax = max(cohort_stat_maxima.get(def_key, 0.0), float(def_val))
+            if dmax > 0:
+                panel_score += 22.0 * (float(def_val) / dmax)
+                highlights.append((72.0, f"{def_val} {def_lbl}"))
+
+    if parsed.spirit and parsed.spirit > 0:
+        smax = max(cohort_stat_maxima.get("__panel_spirit__", 0.0), float(parsed.spirit))
+        panel_score += 25.0 * (float(parsed.spirit) / smax)
+        highlights.append((88.0, f"{parsed.spirit} Spirit"))
+
+    # Match and tier-score affixes across implicit, explicit, fractured, desecrated, crafted
+    explicit_like = sum(
+        1
+        for m in parsed.mods
+        if m.domain
+        in (
+            ModDomain.EXPLICIT,
+            ModDomain.FRACTURED,
+            ModDomain.DESECRATED,
+            ModDomain.CRAFTED,
+        )
+    )
+    matched_pairs = match_item_trade_mods(
+        parsed,
+        trade_category=trade_category,
+        explicit_like_count=explicit_like,
+        collapse_to_explicit=False,
+        bundle=bundle,
+    )
+    extra_domains = (ModDomain.RUNE, ModDomain.ENCHANT, ModDomain.CORRUPTED)
+    core_pairs = [(m, st) for m, st in matched_pairs if m.domain not in extra_domains]
+    matched_mod_ids = {id(m) for m, _ in core_pairs}
+    scored_mods = score_item_mods(parsed, core_pairs, trade_category=trade_category)
+
+    mod_utility = 0.0
+    ranged_pct_sum = 0.0
+    ranged_w_sum = 0.0
+    tier_weights = {4: 2.2, 3: 1.8, 2: 1.2, 1: 0.7, 0: 0.15}
+
+    for sm in scored_mods:
+        tw = tier_weights.get(sm.tier, 0.5)
+        val = sm.matched.value if sm.matched.value is not None else _mod_numeric_mean(sm.mod)
+        fullness = 0.65
+        if sm.mod.roll_ranges and sm.mod.values:
+            lo = sum(r.min for r in sm.mod.roll_ranges) / len(sm.mod.roll_ranges)
+            hi = sum(r.max for r in sm.mod.roll_ranges) / len(sm.mod.roll_ranges)
+            v_mean = _mod_numeric_mean(sm.mod) or lo
+            fullness = 1.0 if hi <= lo else max(0.0, min(1.0, (v_mean - lo) / (hi - lo)))
+            ranged_pct_sum += tw * (fullness * 100.0)
+            ranged_w_sum += tw
+        elif val is not None and val > 0:
+            ref_max = cohort_stat_maxima.get(sm.matched.ref, abs(float(val)))
+            if ref_max > 0:
+                fullness = max(0.1, min(1.0, float(val) / ref_max))
+        elif val is None:
+            fullness = 0.8
+
+        contrib = tw * (0.35 + 0.65 * fullness) * 18.0
+        mod_utility += contrib
+        if sm.tier >= 1:
+            highlights.append((sm.score * (0.5 + 0.5 * fullness), format_mod_line_display(sm.mod)))
+            if (
+                sm.matched.trade_ids
+                and val is not None
+                and val > 0
+                and sm.matched.option_value is None
+            ):
+                tid = sm.matched.trade_ids[0]
+                if "|" not in tid and not tid.startswith("rune."):
+                    pinpoints.append((sm.score * fullness, {"id": tid, "value": {"min": val}}))
+
+    # Score any unmatched implicit/explicit/fractured/desecrated/crafted lines so zero layers drop
+    for mod in parsed.mods:
+        if id(mod) in matched_mod_ids or mod.domain in (*extra_domains, ModDomain.SKILL):
+            continue
+        w = _line_importance_weight(mod.raw_text)
+        dom_mult = 1.2 if mod.domain in (ModDomain.FRACTURED, ModDomain.DESECRATED) else 1.0
+        mod_utility += w * 14.0 * dom_mult
+        highlights.append((w * 48.0 * dom_mult, format_mod_line_display(mod)))
+
+    extra_util, extra_hl = _score_extra_item_layers(parsed, raw_item)
+    highlights.extend(extra_hl)
+    raw_utility = panel_score + mod_utility + extra_util
+    intrinsic_pct = round(ranged_pct_sum / ranged_w_sum, 2) if ranged_w_sum > 0 else None
+
+    highlights.sort(key=lambda pair: pair[0], reverse=True)
+    dedup_hl: list[str] = []
+    for _, txt in highlights:
+        if txt not in dedup_hl:
+            dedup_hl.append(txt)
+        if len(dedup_hl) >= 4:
+            break
+
+    pinpoints.sort(key=lambda pair: pair[0], reverse=True)
+    dedup_pins: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for _, flt in pinpoints:
+        if flt["id"] not in seen_ids:
+            seen_ids.add(flt["id"])
+            dedup_pins.append(flt)
+        if len(dedup_pins) >= 2:
+            break
+
+    return intrinsic_pct, round(raw_utility, 4), dedup_hl, dedup_pins
+
+
+def _build_narrowed_buy_url(
+    listing: TradeListing,
+    parsed: ParsedItem,
+    *,
+    league: str,
+    trade_category: str | None,
+    pinpoint_filters: Sequence[dict[str, Any]],
+    base_query: Mapping[str, Any] | None = None,
+    web_base_url: str = GGG_TRADE2_WEB_BASE_URL,
+) -> str:
+    """Construct an account-pinned `?q=` Trade2 narrowed seller search URL.
+
+    Trade2 URLs do not accept a listing ID and pin at most two stat minimums, so multiple
+    similar items from the same seller can match; verify the listing and rolls before buying.
+    """
+    _ = base_query
+    inner: dict[str, Any] = {
+        "status": {"option": "securable" if listing.is_instant_buyout else "available"},
+    }
+    if listing.item_name and parsed.rarity in (ItemRarity.UNIQUE, ItemRarity.RARE):
+        inner["name"] = listing.item_name
+    if listing.base_type and listing.base_type != "Unknown Base":
+        inner["type"] = listing.base_type
+
+    filters: dict[str, Any] = {}
+    inner["filters"] = filters
+
+    type_f: dict[str, Any] = {}
+    if trade_category:
+        type_f["category"] = {"option": trade_category}
+    ilvl = listing.item_level or parsed.item_level
+    if ilvl is not None and ilvl > 0:
+        type_f["ilvl"] = {"min": int(ilvl), "max": int(ilvl)}
+    if type_f:
+        filters["type_filters"] = {"filters": type_f}
+
+    if parsed.rune_sockets > 0 and parsed.rarity != ItemRarity.GEM:
+        filters["equipment_filters"] = {
+            "filters": {
+                "total_augment_sockets": {
+                    "min": parsed.rune_sockets,
+                    "max": parsed.rune_sockets,
+                }
+            }
+        }
+
+    trade_f: dict[str, Any] = {
+        "sale_type": {"option": "priced_with_info"},
+    }
+    acct = listing.account_name.strip()
+    if acct and acct.lower() != "unknown":
+        trade_f["account"] = {"input": acct}
+    curr = listing.price_currency.strip().lower()
+    if curr in _VALID_TRADE_PRICE_OPTIONS:
+        trade_f["price"] = {
+            "option": curr,
+            "min": listing.price_amount,
+            "max": listing.price_amount,
+        }
+    else:
+        trade_f["price"] = {"max": math.ceil(listing.price_exalted * 1.05)}
+    filters["trade_filters"] = {"filters": trade_f}
+
+    misc_f: dict[str, Any] = {
+        "corrupted": {"option": "true" if listing.corrupted else "false"},
+    }
+    if parsed.rarity == ItemRarity.GEM:
+        if parsed.gem_level:
+            misc_f["gem_level"] = {"min": parsed.gem_level}
+        if parsed.gem_sockets:
+            misc_f["gem_sockets"] = {"min": parsed.gem_sockets}
+        if parsed.quality > 0:
+            misc_f["quality"] = {"min": parsed.quality}
+    filters["misc_filters"] = {"filters": misc_f}
+
+    inner["stats"] = [{"type": "and", "filters": list(pinpoint_filters[:2])}]
+
+    payload = {"query": inner, "sort": {"price": "asc"}}
+    encoded_league = quote(normalize_league_name(league), safe="")
+    compact_q = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return f"{web_base_url.rstrip('/')}/{encoded_league}?q={quote(compact_q, safe='')}"
+
+
+_POB_TAG_TO_DOMAIN: dict[str, ModDomain] = {
+    "enchant": ModDomain.ENCHANT,
+    "rune": ModDomain.RUNE,
+    "implicit": ModDomain.IMPLICIT,
+    "fractured": ModDomain.FRACTURED,
+    "desecrated": ModDomain.DESECRATED,
+    "crafted": ModDomain.CRAFTED,
+    "corrupted": ModDomain.CORRUPTED,
+    "skill": ModDomain.SKILL,
+}
+_POB_PREFIX_TAG_RE = re.compile(r"^\{([a-z_]+)\}(.+)$", re.I)
+_MOD_LINE_SUFFIX_DOMAIN_RE = re.compile(
+    r"^(?P<txt>.+?)\s+\((?P<dom>enchant|rune|implicit|fractured|desecrated|crafted|corrupted|skill)\)$",
+    re.I,
+)
+
+
+def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedItem:
+    """Reconstruct `ParsedItem` faithfully from a `TradeListing` (`pob_item_text` + `mod_lines`)."""
+    txt = (lst.pob_item_text or "").strip()
+    if txt and "--------" in txt:
+        parsed_clip = parse_clipboard_item(txt, bundle=bundle)
+        if parsed_clip.gem_level is None and lst.gem_level is not None:
+            parsed_clip.gem_level = lst.gem_level
+        if parsed_clip.gem_sockets is None and lst.gem_sockets is not None:
+            parsed_clip.gem_sockets = lst.gem_sockets
+        return parsed_clip
+
+    rarity = ItemRarity.UNIQUE if lst.item_name and not txt else ItemRarity.RARE
+    if lst.rarity:
+        try:
+            rarity = ItemRarity(lst.rarity.strip().lower())
+        except ValueError:
+            pass
+    quality = int(lst.quality) if lst.quality is not None else 0
+    rune_sockets = int(lst.rune_sockets) if lst.rune_sockets is not None else 0
+    sanctified = False
+    mods: list[ParsedMod] = []
+
+    if txt:
+        lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+        implicits_idx: int | None = None
+        implicits_count = 0
+        for idx, line in enumerate(lines):
+            low = line.lower()
+            if low.startswith("rarity:"):
+                raw_r = line.split(":", 1)[1].strip().lower()
+                try:
+                    rarity = ItemRarity(raw_r)
+                except ValueError:
+                    rarity = ItemRarity.UNIQUE if "unique" in raw_r else ItemRarity.RARE
+            elif low.startswith("quality:"):
+                m = _PLAIN_NUM_RE.search(line)
+                if m:
+                    quality = int(abs(float(m.group(0))))
+            elif low.startswith("sockets:"):
+                spec = line.split(":", 1)[1].strip()
+                rune_sockets = len([tok for tok in spec.split() if tok])
+            elif low.startswith("implicits:"):
+                implicits_idx = idx
+                m = _PLAIN_NUM_RE.search(line)
+                implicits_count = int(float(m.group(0))) if m else 0
+                break
+
+        if implicits_idx is not None:
+            body = lines[implicits_idx + 1 :]
+            for offset, raw_mod in enumerate(body):
+                if raw_mod in ("Corrupted", "Sanctified", "Mirrored", "Unidentified"):
+                    if raw_mod == "Sanctified":
+                        sanctified = True
+                    continue
+                default_dom = (
+                    ModDomain.IMPLICIT if offset < implicits_count else ModDomain.EXPLICIT
+                )
+                clean_mod = raw_mod
+                tm = _POB_PREFIX_TAG_RE.match(raw_mod)
+                if tm:
+                    dom = _POB_TAG_TO_DOMAIN.get(tm.group(1).lower(), default_dom)
+                    clean_mod = tm.group(2).strip()
+                else:
+                    dom = default_dom
+                if clean_mod.lower().startswith("grants skill:"):
+                    dom = ModDomain.SKILL
+                mods.append(
+                    ParsedMod(
+                        raw_text=clean_mod,
+                        domain=dom,
+                        values=[float(v) for v in _PLAIN_NUM_RE.findall(clean_mod)],
+                        bonded=clean_mod.lower().startswith("bonded:"),
+                    )
+                )
+
+    if mods and lst.mod_lines:
+        # PoB2 text omits `{corrupted}` tags to stay compatible with Item.lua; restore
+        # `ModDomain.CORRUPTED` from `lst.mod_lines` so listing-only curation matches raw fetch.
+        corrupted_counts: Counter[str] = Counter()
+        for raw_line in lst.mod_lines:
+            sm = _MOD_LINE_SUFFIX_DOMAIN_RE.match(raw_line.strip())
+            if sm and sm.group("dom").lower() == "corrupted":
+                corrupted_counts[sm.group("txt").strip()] += 1
+        if corrupted_counts:
+            for mod in mods:
+                if mod.domain == ModDomain.EXPLICIT and corrupted_counts.get(mod.raw_text, 0) > 0:
+                    mod.domain = ModDomain.CORRUPTED
+                    corrupted_counts[mod.raw_text] -= 1
+
+    if not mods and lst.mod_lines:
+        for raw_line in lst.mod_lines:
+            sm = _MOD_LINE_SUFFIX_DOMAIN_RE.match(raw_line.strip())
+            if sm:
+                clean_mod = sm.group("txt").strip()
+                dom = _POB_TAG_TO_DOMAIN.get(sm.group("dom").lower(), ModDomain.EXPLICIT)
+            else:
+                clean_mod = raw_line.strip()
+                dom = ModDomain.EXPLICIT
+            if clean_mod:
+                mods.append(
+                    ParsedMod(
+                        raw_text=clean_mod,
+                        domain=dom,
+                        values=[float(v) for v in _PLAIN_NUM_RE.findall(clean_mod)],
+                        bonded=clean_mod.lower().startswith("bonded:"),
+                    )
+                )
+
+    resolved_gem_sockets: int | None = None
+    if rarity == ItemRarity.GEM:
+        if lst.gem_sockets is not None:
+            resolved_gem_sockets = int(lst.gem_sockets)
+        elif rune_sockets > 0:
+            resolved_gem_sockets = rune_sockets
+
+    return ParsedItem(
+        rarity=rarity,
+        name=lst.item_name,
+        base_type=lst.base_type,
+        item_level=lst.item_level,
+        identified=True,
+        quality=quality,
+        rune_sockets=rune_sockets if rarity != ItemRarity.GEM else 0,
+        gem_level=lst.gem_level if rarity == ItemRarity.GEM else None,
+        gem_sockets=resolved_gem_sockets,
+        requirements=ItemRequirements(level=lst.required_level or 0),
+        corrupted=lst.corrupted,
+        sanctified=sanctified,
+        fractured=any(m.domain == ModDomain.FRACTURED for m in mods),
+        mods=mods,
+    )
+
+
+def _twin_signature(listing: TradeListing, parsed: ParsedItem) -> tuple[Any, ...]:
+    source_lines = (
+        [f"{m.domain.value}:{m.raw_text}" for m in parsed.mods]
+        if parsed.mods
+        else list(listing.mod_lines)
+    )
+    norm_mods = tuple(
+        sorted(
+            re.sub(
+                r"[+-]?\d+(?:\.\d+)?",
+                lambda m: str(int(round(float(m.group(0)) / 2.0) * 2)),
+                line.lower().strip(),
+            )
+            for line in source_lines
+        )
+    )
+    return (
+        (listing.item_name or "").lower(),
+        listing.base_type.lower(),
+        listing.corrupted,
+        parsed.rune_sockets,
+        parsed.quality // 5,
+        parsed.gem_level,
+        parsed.gem_sockets,
+        norm_mods,
+    )
+
+
+def _evaluate_pob_deltas(
+    records: list[_CandidateRecord],
+    *,
+    build_xml: str | None,
+    build_service: BuildService | None,
+    build_slot: str | None,
+    equip_slot: str | None,
+    pob_objective: str,
+    pob_eval_fn: Callable[[Sequence[dict[str, Any]]], Mapping[str, Mapping[str, Any]]] | None,
+) -> bool:
+    """Populate `pob_gain_pct`, `pob_delta`, `ehp_gain_pct`, `gain_per_ex` when a build is given."""
+    if pob_eval_fn is None and not build_xml and build_service is None:
+        return False
+
+    items_payload: list[dict[str, Any]] = []
+    for rec in records:
+        txt = rec.listing.pob_item_text
+        if not txt:
+            continue
+        entry: dict[str, Any] = {"id": rec.listing.listing_id, "itemText": txt}
+        if equip_slot:
+            entry["targetSlot"] = equip_slot
+        items_payload.append(entry)
+    if not items_payload:
+        return False
+
+    results_by_id: dict[str, Mapping[str, Any]] = {}
+    if pob_eval_fn is not None:
+        results_by_id = dict(pob_eval_fn(items_payload))
+    elif build_service is not None:
+        slot_to_use = build_slot or "main"
+        temp_slot: str | None = None
+        if build_xml:
+            temp_slot = f"__value_picks_eval_{uuid.uuid4().hex[:12]}__"
+            slot_to_use = temp_slot
+        try:
+            if build_xml:
+                build_service.load_build(build_xml, slot=slot_to_use)
+            raw_batch = build_service.bridge.call(
+                "diff_items_batch", {"slot": slot_to_use, "items": items_payload}
+            )
+            for row in raw_batch.get("results") or []:
+                if isinstance(row, Mapping) and row.get("ok") and row.get("id"):
+                    results_by_id[str(row["id"])] = row
+        finally:
+            if temp_slot is not None:
+                try:
+                    build_service.delete_slot(temp_slot)
+                except (OSError, RuntimeError, ValueError):
+                    pass
+    elif build_xml:
+        from poe2brain.pob.bridge import Pob2Bridge
+        from poe2brain.pob.service import BuildService as _BuildService
+
+        with _BuildService(bridge=Pob2Bridge(use_daemon=False), owns_bridge=True) as temp_svc:
+            temp_svc.load_build(build_xml, slot="main")
+            raw_batch = temp_svc.bridge.call(
+                "diff_items_batch", {"slot": "main", "items": items_payload}
+            )
+            for row in raw_batch.get("results") or []:
+                if isinstance(row, Mapping) and row.get("ok") and row.get("id"):
+                    results_by_id[str(row["id"])] = row
+
+    if not results_by_id:
+        return False
+
+    obj_norm = pob_objective.strip().lower()
+    any_scored = False
+    for rec in records:
+        row = results_by_id.get(rec.listing.listing_id)
+        if not row:
+            continue
+        pct_map = row.get("pctChange") if isinstance(row.get("pctChange"), Mapping) else {}
+        delta_map = row.get("delta") if isinstance(row.get("delta"), Mapping) else {}
+        before_map = row.get("before") if isinstance(row.get("before"), Mapping) else {}
+        after_map = row.get("after") if isinstance(row.get("after"), Mapping) else {}
+        warns = [str(w) for w in (row.get("warnings") or ())]
+
+        dps_pct = _pick_first_float(pct_map, ("EffectiveDPS", "FullDPS", "TotalDPS"))
+        dps_delta = _pick_first_float(delta_map, ("EffectiveDPS", "FullDPS", "TotalDPS"))
+        ehp_pct = _pick_first_float(pct_map, ("TotalEHP",))
+        ehp_delta = _pick_first_float(delta_map, ("TotalEHP",))
+
+        if dps_pct is None and dps_delta is not None:
+            base_dps = _pick_first_float(before_map, ("EffectiveDPS", "FullDPS", "TotalDPS"))
+            if base_dps and base_dps > 0:
+                dps_pct = (dps_delta / base_dps) * 100.0
+        if ehp_pct is None and ehp_delta is not None:
+            base_ehp = _pick_first_float(before_map, ("TotalEHP",))
+            if base_ehp and base_ehp > 0:
+                ehp_pct = (ehp_delta / base_ehp) * 100.0
+
+        if obj_norm in ("totalehp", "ehp", "defence", "defense"):
+            gain_pct = ehp_pct
+            gain_delta = ehp_delta
+        elif obj_norm == "balanced":
+            if dps_pct is not None or ehp_pct is not None:
+                gain_pct = (dps_pct or 0.0) + 0.6 * (ehp_pct or 0.0)
+            else:
+                gain_pct = None
+            gain_delta = dps_delta
+        else:
+            gain_pct = dps_pct
+            gain_delta = dps_delta
+
+        is_brick = bool(row.get("is_brick")) or any(
+            w.startswith(("Unmet ", "Insufficient Spirit")) for w in warns
+        )
+        if not is_brick and before_map and after_map:
+            for elem in ("Fire", "Cold", "Lightning"):
+                b_res = before_map.get(f"{elem}Resist")
+                a_res = after_map.get(f"{elem}Resist")
+                if (
+                    isinstance(b_res, (int, float))
+                    and isinstance(a_res, (int, float))
+                    and b_res >= 75
+                    and a_res < 75
+                ):
+                    is_brick = True
+
+        rec.is_pob_brick = is_brick
+        top_steps = [str(s) for s in (row.get("top_off_applied") or ()) if s]
+        raw_top_cost = row.get("top_off_cost_exalted")
+        raw_eff_cost = row.get("effective_total_cost_exalted")
+        if top_steps:
+            rec.top_off_applied = top_steps
+            if isinstance(raw_top_cost, (int, float)) and math.isfinite(float(raw_top_cost)):
+                rec.top_off_cost_ex = round(float(raw_top_cost), 4)
+            if (
+                isinstance(raw_eff_cost, (int, float))
+                and math.isfinite(float(raw_eff_cost))
+                and float(raw_eff_cost) > 0
+            ):
+                rec.effective_cost_ex = round(float(raw_eff_cost), 4)
+            elif rec.top_off_cost_ex is not None:
+                rec.effective_cost_ex = round(
+                    rec.listing.price_exalted + max(0.0, rec.top_off_cost_ex), 4
+                )
+        elif (
+            isinstance(raw_eff_cost, (int, float))
+            and math.isfinite(float(raw_eff_cost))
+            and float(raw_eff_cost) > rec.listing.price_exalted
+        ):
+            rec.effective_cost_ex = round(float(raw_eff_cost), 4)
+
+        eff_cost = _effective_cost_ex(rec)
+        if gain_pct is not None:
+            rec.pob_gain_pct = round(float(gain_pct), 2)
+            rec.gain_per_ex = round(float(gain_pct) / eff_cost, 4)
+            any_scored = True
+        if gain_delta is not None:
+            rec.pob_delta = round(float(gain_delta), 2)
+        if ehp_pct is not None:
+            rec.ehp_gain_pct = round(float(ehp_pct), 2)
+
+    return any_scored
+
+
+def _pick_first_float(mapping: Mapping[str, Any], keys: Sequence[str]) -> float | None:
+    for k in keys:
+        v = mapping.get(k)
+        if isinstance(v, (int, float)) and math.isfinite(float(v)):
+            return float(v)
+    return None
+
+
+def _ordinal(val: float) -> str:
+    n = int(round(val))
+    if 11 <= (n % 100) <= 13:
+        return f"{n}th"
+    suffix = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def _format_why_best_value(
+    rec: _CandidateRecord,
+    *,
+    role: CuratedPickRole,
+    scoring_basis: str,
+) -> str:
+    role_prefix = {
+        "best_overall_value": "Best value",
+        "best_budget_pick": "Best budget pick",
+        "highest_roll_for_price": "Highest roll for price",
+        "top_value_pick": "Strong value",
+    }[role]
+
+    price_str = f"{rec.listing.price_exalted:g} Ex"
+    if rec.listing.price_currency != "exalted":
+        price_str = (
+            f"{rec.listing.price_amount:g} {rec.listing.price_currency} ({price_str})"
+        )
+    if rec.top_off_applied and rec.effective_cost_ex is not None:
+        price_str = (
+            f"{rec.effective_cost_ex:g} Ex all-in ({price_str} ask + "
+            f"{', '.join(rec.top_off_applied)})"
+        )
+
+    parts: list[str] = []
+    if rec.pob_gain_pct is not None and rec.gain_per_ex is not None:
+        ehp_bit = (
+            f", EHP {rec.ehp_gain_pct:+.1f}%"
+            if rec.ehp_gain_pct is not None and abs(rec.ehp_gain_pct) >= 0.1
+            else ""
+        )
+        parts.append(
+            f"PoB2 {rec.pob_gain_pct:+.1f}% ({rec.gain_per_ex:+.2f}%/Ex{ehp_bit})"
+        )
+    if scoring_basis == "unique_roll_range":
+        parts.append(f"{_ordinal(rec.roll_percentile)}-pct unique rolls")
+    elif rec.raw_weighted_sum is not None:
+        parts.append(
+            f"weighted sum {rec.raw_weighted_sum:g} ({_ordinal(rec.roll_percentile)}-pct)"
+        )
+    else:
+        parts.append(
+            f"stat score {rec.stat_score:.0f}/100 ({_ordinal(rec.roll_percentile)}-pct)"
+        )
+
+    standout = "; ".join(rec.standout_stats[:3])
+    if standout:
+        parts.append(f"[{standout}]")
+
+    med_clause = ""
+    if (
+        rec.comparable_median_ex is not None
+        and rec.discount_vs_median_pct is not None
+        and abs(rec.discount_vs_median_pct) >= 1.0
+    ):
+        if rec.discount_vs_median_pct > 0:
+            med_clause = (
+                f" — {rec.discount_vs_median_pct:.0f}% below "
+                f"{rec.comparable_median_ex:g} Ex comparable median"
+            )
+        else:
+            med_clause = (
+                f" — {abs(rec.discount_vs_median_pct):.0f}% above "
+                f"{rec.comparable_median_ex:g} Ex comparable median for top-end roll"
+            )
+    return f"{role_prefix}: {', '.join(parts)} at {price_str}{med_clause}."
+
+
+def curate_value_picks(
+    *,
+    raw_entries: Sequence[Mapping[str, Any]] | None = None,
+    listings: Sequence[TradeListing] | None = None,
+    league: str = DEFAULT_LEAGUE,
+    stat_weights: Mapping[str, float] | Sequence[Any] | SlotStatWeights | None = None,
+    unique_name: str | None = None,
+    category: str | None = None,
+    slot: str | None = None,
+    target_label: str | None = None,
+    securable_only: bool = True,
+    status: str | None = None,
+    max_price_exalted: float | None = None,
+    min_price_exalted: float | None = None,
+    corrupted: bool | Literal["yes", "no", "any"] | None = None,
+    max_level: int | None = None,
+    top_k: int = 3,
+    currency_rates: Mapping[str, float] | None = None,
+    divine_exalted: float | None = None,
+    fallback_search_url: str | None = None,
+    total_market_matches: int | None = None,
+    base_query: Mapping[str, Any] | None = None,
+    build_xml: str | None = None,
+    build_service: BuildService | None = None,
+    build_slot: str | None = None,
+    equip_slot: str | None = None,
+    pob_objective: str = "FullDPS",
+    pob_eval_fn: Callable[[Sequence[dict[str, Any]]], Mapping[str, Mapping[str, Any]]]
+    | None = None,
+    exclude_listing_ids: set[str] | None = None,
+    dual_pass: bool = False,
+    passes_executed: int = 1,
+    allow_live_rate_lookup: bool = False,
+    trade2_client: Trade2Client | None = None,
+    bundle: EE2Bundle | None = None,
+) -> CuratedValuePicksReport:
+    """Normalize, score, deduplicate, and curate Top-K stat-per-price value picks."""
+    if top_k < 1:
+        raise ValueError("top_k must be at least 1.")
+    validate_trade_budget(max_price_exalted)
+
+    require_online = False
+    if status is not None:
+        st_norm = status.strip().lower()
+        if st_norm not in VALID_STATUS_OPTIONS:
+            raise ValueError(
+                f"Invalid status {status!r}; expected one of {sorted(VALID_STATUS_OPTIONS)}"
+            )
+        if st_norm == "onlineleague":
+            raise ValueError(
+                "Cannot verify status='onlineleague' on offline/supplied listings; "
+                "use 'securable', 'online', 'available', or 'any'."
+            )
+        if st_norm == "securable":
+            securable_only = True
+        elif st_norm == "online":
+            securable_only = False
+            require_online = True
+        else:
+            securable_only = False
+
+    bundle = bundle or get_default_bundle()
+    norm_league = normalize_league_name(league)
+    rates_map, div_rate, _rate_source = resolve_currency_rates_ex(
+        norm_league,
+        currency_rates=currency_rates,
+        divine_exalted=divine_exalted,
+        trade2_client=trade2_client,
+        allow_live=trade2_client is not None and currency_rates is None and divine_exalted is None,
+    )
+
+    corrupt_filter: bool | None
+    if corrupted in (None, "any"):
+        corrupt_filter = None
+    elif corrupted in (True, "yes", "true"):
+        corrupt_filter = True
+    elif corrupted in (False, "no", "false"):
+        corrupt_filter = False
+    else:
+        raise ValueError(f"Unsupported corrupted filter {corrupted!r}")
+
+    raw_by_id: dict[str, Mapping[str, Any]] = {}
+    if raw_entries:
+        for entry in raw_entries:
+            if not isinstance(entry, Mapping):
+                continue
+            item_obj = entry.get("item") if isinstance(entry.get("item"), Mapping) else {}
+            lid = str(entry.get("id") or item_obj.get("id") or "")
+            if lid:
+                raw_by_id[lid] = entry
+
+    inner_elig_query: Mapping[str, Any] | None = None
+    if isinstance(base_query, Mapping):
+        cand_inner = (
+            base_query.get("query") if isinstance(base_query.get("query"), Mapping) else base_query
+        )
+        if (
+            isinstance(cand_inner, Mapping)
+            and isinstance(cand_inner.get("status"), Mapping)
+            and "option" in cand_inner["status"]
+        ):
+            inner_elig_query = cand_inner
+    weight_group_bounds = _extract_weight_group_bounds(base_query)
+
+    fetched_count = 0
+    skipped_unpriced = 0
+    skipped_non_securable = 0
+    eligible_pairs: list[tuple[TradeListing, ParsedItem, Mapping[str, Any] | None]] = []
+
+    if listings is not None:
+        fetched_count = len(listings)
+        for lst in listings:
+            if exclude_listing_ids and lst.listing_id in exclude_listing_ids:
+                continue
+            if lst.price_exalted <= 0 or lst.price_amount <= 0:
+                skipped_unpriced += 1
+                continue
+            if securable_only and not lst.is_instant_buyout:
+                skipped_non_securable += 1
+                continue
+            if require_online and not lst.online:
+                skipped_unpriced += 1
+                continue
+            if max_price_exalted is not None and lst.price_exalted > max_price_exalted:
+                skipped_unpriced += 1
+                continue
+            if min_price_exalted is not None and lst.price_exalted < min_price_exalted:
+                skipped_unpriced += 1
+                continue
+            if max_level is not None and lst.required_level and lst.required_level > max_level:
+                skipped_unpriced += 1
+                continue
+            if corrupt_filter is not None and lst.corrupted != corrupt_filter:
+                skipped_unpriced += 1
+                continue
+            if inner_elig_query is not None and not eligible(lst, inner_elig_query):
+                skipped_unpriced += 1
+                continue
+
+            raw_entry = raw_by_id.get(lst.listing_id)
+            raw_item = (
+                raw_entry.get("item")
+                if (raw_entry and isinstance(raw_entry.get("item"), Mapping))
+                else None
+            )
+            if raw_item is not None:
+                parsed = parse_fetch_item(raw_item)
+            else:
+                parsed = _parsed_item_from_listing(lst, bundle)
+            if inner_elig_query is not None and not _matches_extra_query_bounds(
+                lst, parsed, inner_elig_query
+            ):
+                skipped_unpriced += 1
+                continue
+            if weight_group_bounds and not _matches_weight_bounds(
+                parsed, raw_item, weight_group_bounds, bundle
+            ):
+                skipped_unpriced += 1
+                continue
+            eligible_pairs.append((lst, parsed, raw_item))
+    elif raw_entries is not None:
+        fetched_count = len(raw_entries)
+        parser_client = trade2_client or Trade2Client()
+        owns_parser = trade2_client is None
+        eff_allow_econ = bool(allow_live_rate_lookup and trade2_client is not None)
+        try:
+            for entry in raw_entries:
+                if not isinstance(entry, Mapping):
+                    skipped_unpriced += 1
+                    continue
+                parsed_lst = parser_client.parse_listing(
+                    entry,
+                    league=norm_league,
+                    currency_rates=rates_map,
+                    allow_economy_lookup=eff_allow_econ,
+                )
+                if parsed_lst is None or parsed_lst.price_exalted <= 0:
+                    skipped_unpriced += 1
+                    continue
+                if exclude_listing_ids and parsed_lst.listing_id in exclude_listing_ids:
+                    continue
+                if securable_only and not parsed_lst.is_instant_buyout:
+                    skipped_non_securable += 1
+                    continue
+                if require_online and not parsed_lst.online:
+                    skipped_unpriced += 1
+                    continue
+                if (
+                    max_price_exalted is not None
+                    and parsed_lst.price_exalted > max_price_exalted
+                ):
+                    skipped_unpriced += 1
+                    continue
+                if (
+                    min_price_exalted is not None
+                    and parsed_lst.price_exalted < min_price_exalted
+                ):
+                    skipped_unpriced += 1
+                    continue
+                if (
+                    max_level is not None
+                    and parsed_lst.required_level is not None
+                    and parsed_lst.required_level > max_level
+                ):
+                    skipped_unpriced += 1
+                    continue
+                if corrupt_filter is not None and parsed_lst.corrupted != corrupt_filter:
+                    skipped_unpriced += 1
+                    continue
+                if inner_elig_query is not None and not eligible(parsed_lst, inner_elig_query):
+                    skipped_unpriced += 1
+                    continue
+                item_obj = entry.get("item") if isinstance(entry.get("item"), Mapping) else {}
+                parsed_item = parse_fetch_item(item_obj)
+                if inner_elig_query is not None and not _matches_extra_query_bounds(
+                    parsed_lst, parsed_item, inner_elig_query
+                ):
+                    skipped_unpriced += 1
+                    continue
+                if weight_group_bounds and not _matches_weight_bounds(
+                    parsed_item, item_obj, weight_group_bounds, bundle
+                ):
+                    skipped_unpriced += 1
+                    continue
+                if not parsed_lst.pob_item_text:
+                    parsed_lst.pob_item_text = format_parsed_item_for_pob2(
+                        parsed_item, item_obj=item_obj
+                    )
+                eligible_pairs.append((parsed_lst, parsed_item, item_obj))
+        finally:
+            if owns_parser:
+                parser_client.close()
+
+    inferred_unique = unique_name
+    if not inferred_unique and eligible_pairs:
+        uniq_names = {
+            p.name
+            for _, p, _ in eligible_pairs
+            if p.rarity == ItemRarity.UNIQUE and p.name
+        }
+        if len(uniq_names) == 1:
+            inferred_unique = next(iter(uniq_names))
+
+    unique_cat: str | None = None
+    unique_specs: list[_UniqueRollSpec] = []
+    if inferred_unique:
+        unique_cat, unique_specs = _load_unique_roll_specs(inferred_unique)
+
+    trade_cat = (
+        _resolve_known_trade_category(category)
+        or _resolve_known_trade_category(slot)
+        or unique_cat
+        or (resolve_trade_category(eligible_pairs[0][1], bundle) if eligible_pairs else None)
+    )
+    resolved_label = (
+        target_label
+        or inferred_unique
+        or slot
+        or category
+        or (eligible_pairs[0][0].base_type if eligible_pairs else "Trade2 Picks")
+    )
+
+    warnings: list[str] = []
+    if not eligible_pairs:
+        if fetched_count > 0 and skipped_non_securable > 0:
+            warnings.append(
+                f"Skipped {skipped_non_securable} whisper-only listing(s); "
+                "pass securable_only=False to include non-instant-buyout asks."
+            )
+        elif fetched_count > 0:
+            warnings.append("No fetched listings passed price/eligibility filters.")
+        return CuratedValuePicksReport(
+            target_label=resolved_label,
+            slot=slot or equip_slot,
+            category=trade_cat,
+            unique_name=inferred_unique,
+            top_k=top_k,
+            fallback_search_url=fallback_search_url,
+            market_summary=CuratedMarketSummary(
+                league=norm_league,
+                total_market_matches=total_market_matches,
+                fetched_count=fetched_count,
+                eligible_count=0,
+                deduplicated_count=0,
+                skipped_unpriced_or_ineligible=skipped_unpriced,
+                skipped_non_securable=skipped_non_securable,
+                skipped_duplicate_seller_or_twin=0,
+                divine_exalted=div_rate,
+                scoring_basis="none",
+                dual_pass=dual_pass,
+                passes_executed=passes_executed,
+            ),
+            top_picks=[],
+            warnings=warnings,
+        )
+
+    id_weights, prop_weights, _weight_labels = _resolve_stat_weights_map(
+        stat_weights,
+        category=trade_cat,
+        base_query=base_query,
+        bundle=bundle,
+    )
+    has_explicit_weights = bool(id_weights or prop_weights)
+
+    # Pre-scan cohort maxima for general rare/weapon/jewel normalization
+    cohort_maxima: dict[str, float] = defaultdict(float)
+    for _, p_item, _ in eligible_pairs:
+        if p_item.total_dps:
+            cohort_maxima["__panel_dps__"] = max(cohort_maxima["__panel_dps__"], p_item.total_dps)
+        if p_item.physical_dps:
+            cohort_maxima["__panel_pdps__"] = max(
+                cohort_maxima["__panel_pdps__"], p_item.physical_dps
+            )
+        if p_item.energy_shield:
+            cohort_maxima["__panel_es__"] = max(
+                cohort_maxima["__panel_es__"], float(p_item.energy_shield)
+            )
+        if p_item.evasion:
+            cohort_maxima["__panel_ev__"] = max(
+                cohort_maxima["__panel_ev__"], float(p_item.evasion)
+            )
+        if p_item.armour:
+            cohort_maxima["__panel_ar__"] = max(
+                cohort_maxima["__panel_ar__"], float(p_item.armour)
+            )
+        if p_item.ward:
+            cohort_maxima["__panel_ward__"] = max(
+                cohort_maxima["__panel_ward__"], float(p_item.ward)
+            )
+        if p_item.spirit:
+            cohort_maxima["__panel_spirit__"] = max(
+                cohort_maxima["__panel_spirit__"], float(p_item.spirit)
+            )
+        for mod in p_item.mods:
+            st = match_mod_line(mod.raw_text, mod.domain, bundle=bundle)
+            v = st.value if (st and st.value is not None) else _mod_numeric_mean(mod)
+            if st and v is not None and v > 0:
+                cohort_maxima[st.ref] = max(cohort_maxima[st.ref], float(v))
+
+    scoring_basis = "cohort_utility"
+    records: list[_CandidateRecord] = []
+    for lst, p_item, raw_item in eligible_pairs:
+        raw_w_sum: float | None = None
+        intrinsic_pct: float | None = None
+        standouts: list[str] = []
+        pinpoints: list[dict[str, Any]] = []
+
+        if has_explicit_weights:
+            scoring_basis = "explicit_weights"
+            w_sum, contrib_lines, pinpoints = _evaluate_weighted_item(
+                p_item, id_weights, prop_weights, bundle
+            )
+            raw_w_sum = w_sum
+            extra_bonus = 0.0
+            base_scale = max(abs(w_sum), 10.0)
+            _, extra_hl = _score_extra_item_layers(p_item, raw_item)
+            if "rune_sockets" not in prop_weights and p_item.rune_sockets > 0:
+                extra_bonus += 0.03 * base_scale * min(4, p_item.rune_sockets)
+            if "quality" not in prop_weights and p_item.quality >= 20:
+                extra_bonus += 0.02 * base_scale
+            existing_txts = {txt for _, txt in contrib_lines}
+            extra_unweighted_hl: list[str] = []
+            for mod in p_item.mods:
+                if mod.domain in (ModDomain.ENCHANT, ModDomain.CORRUPTED, ModDomain.RUNE):
+                    disp = format_mod_line_display(mod)
+                    if disp not in existing_txts:
+                        extra_bonus += 0.08 * base_scale
+                        extra_unweighted_hl.append(disp)
+            for _, htxt in extra_hl:
+                if htxt not in existing_txts and htxt not in extra_unweighted_hl:
+                    extra_unweighted_hl.append(htxt)
+            raw_util = max(0.0, w_sum + extra_bonus)
+            merged_standouts = [txt for _, txt in contrib_lines[:3]]
+            for htxt in extra_unweighted_hl:
+                if len(merged_standouts) >= 4:
+                    break
+                if htxt not in merged_standouts:
+                    merged_standouts.append(htxt)
+            standouts = merged_standouts or list(lst.mod_lines[:3])
+            if unique_specs and p_item.rarity == ItemRarity.UNIQUE:
+                u_pct, _, _, _ = _evaluate_unique_rolls(
+                    p_item, unique_specs, bundle, raw_item=raw_item
+                )
+                intrinsic_pct = u_pct
+        elif unique_specs and p_item.rarity == ItemRarity.UNIQUE:
+            u_pct, u_util, u_hl, u_pins = _evaluate_unique_rolls(
+                p_item, unique_specs, bundle, raw_item=raw_item
+            )
+            if u_pct is not None:
+                scoring_basis = "unique_roll_range"
+                intrinsic_pct = u_pct
+                raw_util = u_util
+                standouts = u_hl or list(lst.mod_lines[:3])
+                pinpoints = u_pins
+            else:
+                intrinsic_pct, raw_util, standouts, pinpoints = _evaluate_general_item_utility(
+                    p_item,
+                    trade_category=trade_cat,
+                    bundle=bundle,
+                    cohort_stat_maxima=cohort_maxima,
+                    raw_item=raw_item,
+                )
+        else:
+            intrinsic_pct, raw_util, standouts, pinpoints = _evaluate_general_item_utility(
+                p_item,
+                trade_category=trade_cat,
+                bundle=bundle,
+                cohort_stat_maxima=cohort_maxima,
+                raw_item=raw_item,
+            )
+
+        records.append(
+            _CandidateRecord(
+                listing=lst,
+                parsed=p_item,
+                raw_item=raw_item,
+                raw_utility=raw_util,
+                raw_weighted_sum=raw_w_sum,
+                intrinsic_roll_pct=intrinsic_pct,
+                standout_stats=standouts or list(lst.mod_lines[:3]),
+                pinpoint_filters=pinpoints,
+                twin_signature=_twin_signature(lst, p_item),
+            )
+        )
+
+    # Normalize stat_score and roll_percentile to [0, 100]
+    max_util = max((r.raw_utility for r in records), default=0.0)
+    unique_denom = max(100.0, max_util)
+    sorted_utils = sorted(r.raw_utility for r in records)
+    n_rec = len(records)
+    for rec in records:
+        if scoring_basis == "unique_roll_range" and rec.intrinsic_roll_pct is not None:
+            rec.roll_percentile = round(max(0.0, min(100.0, rec.intrinsic_roll_pct)), 1)
+            rec.stat_score = round(
+                max(0.0, min(100.0, (rec.raw_utility / unique_denom) * 100.0)), 1
+            )
+        elif rec.parsed.rarity == ItemRarity.GEM and rec.intrinsic_roll_pct is not None:
+            rec.roll_percentile = round(max(0.0, min(100.0, rec.intrinsic_roll_pct)), 1)
+            rec.stat_score = rec.roll_percentile
+        else:
+            cardinal = (rec.raw_utility / max_util * 100.0) if max_util > 0 else 50.0
+            rec.stat_score = round(max(0.0, min(100.0, cardinal)), 1)
+            if rec.intrinsic_roll_pct is not None:
+                rec.roll_percentile = round(max(0.0, min(100.0, rec.intrinsic_roll_pct)), 1)
+            elif n_rec == 1:
+                rec.roll_percentile = rec.stat_score
+            else:
+                below = sum(1 for u in sorted_utils if u < rec.raw_utility)
+                equal = sum(1 for u in sorted_utils if u == rec.raw_utility)
+                emp_pct = ((below + 0.5 * (equal - 1)) / max(1, n_rec - 1)) * 100.0
+                rec.roll_percentile = round(
+                    max(0.0, min(100.0, 0.55 * cardinal + 0.45 * emp_pct)), 1
+                )
+
+    pob_active = _evaluate_pob_deltas(
+        records,
+        build_xml=build_xml,
+        build_service=build_service,
+        build_slot=build_slot,
+        equip_slot=equip_slot or slot,
+        pob_objective=pob_objective,
+        pob_eval_fn=pob_eval_fn,
+    )
+    if pob_active:
+        scoring_basis = (
+            f"pob2_and_{scoring_basis}" if scoring_basis != "cohort_utility" else "pob2_delta"
+        )
+
+    # Deduplicate seller stash-walls & dominated identical twins BEFORE median/value scoring
+    # so a single seller's 10 overpriced clones cannot skew the market median or monopolize Top-K.
+    max_pos_pob = max(
+        (r.pob_gain_pct for r in records if r.pob_gain_pct is not None and not r.is_pob_brick),
+        default=0.0,
+    )
+
+    def _quality_metric(rec: _CandidateRecord) -> float:
+        if pob_active:
+            if rec.is_pob_brick or rec.pob_gain_pct is None or rec.pob_gain_pct <= 0:
+                return max(0.0, rec.stat_score * 0.15)
+            pob_norm = (rec.pob_gain_pct / max_pos_pob * 100.0) if max_pos_pob > 0 else 0.0
+            return min(100.0, 0.78 * pob_norm + 0.22 * rec.stat_score)
+        return rec.stat_score
+
+    # Pre-rank per seller so each seller retains their strongest efficiency/quality listing
+    prelim_prices = [_effective_cost_ex(r) for r in records]
+    prelim_med = _quantile(prelim_prices, 0.50) or 10.0
+    anchor_p0 = max(2.0, 0.35 * prelim_med)
+
+    def _raw_efficiency(rec: _CandidateRecord) -> float:
+        q = _quality_metric(rec)
+        if q <= 0:
+            return 0.0
+        cost = _effective_cost_ex(rec)
+        if pob_active and not rec.is_pob_brick and (rec.pob_gain_pct or 0.0) > 0:
+            return (float(rec.pob_gain_pct) ** 1.15) / (cost + anchor_p0)
+        return (q**1.35) / (cost + anchor_p0)
+
+    records.sort(
+        key=lambda r: (
+            r.is_pob_brick,
+            -_raw_efficiency(r),
+            -_quality_metric(r),
+            _effective_cost_ex(r),
+            r.listing.listing_id,
+        )
+    )
+
+    deduped_records: list[_CandidateRecord] = []
+    seen_sellers: set[str] = set()
+    seller_dup_counts: dict[str, int] = defaultdict(int)
+    seen_twins: list[tuple[tuple[Any, ...], float, float]] = []
+    skipped_dups = 0
+
+    for rec in records:
+        acct_raw = rec.listing.account_name.strip()
+        acct_key = acct_raw.lower() if acct_raw and acct_raw.lower() != "unknown" else ""
+        if acct_key and acct_key in seen_sellers:
+            seller_dup_counts[acct_raw] += 1
+            skipped_dups += 1
+            continue
+        q_rec = _quality_metric(rec)
+        is_dominated_twin = any(
+            sig == rec.twin_signature
+            and prev_price <= rec.listing.price_exalted
+            and prev_q >= q_rec - 0.5
+            for sig, prev_price, prev_q in seen_twins
+        )
+        if is_dominated_twin:
+            skipped_dups += 1
+            continue
+        if acct_key:
+            seen_sellers.add(acct_key)
+        seen_twins.append((rec.twin_signature, rec.listing.price_exalted, q_rec))
+        deduped_records.append(rec)
+
+    fixer_warnings: list[str] = []
+    for seller, extra in sorted(seller_dup_counts.items(), key=lambda kv: kv[1], reverse=True):
+        if extra >= 2:
+            fixer_warnings.append(
+                f"Collapsed {extra} duplicate listings from seller '{seller}'."
+            )
+
+    dedup_prices = [r.listing.price_exalted for r in deduped_records]
+    batch_min_ex = _quantile(dedup_prices, 0.0)
+    batch_med_ex = _quantile(dedup_prices, 0.50)
+    batch_p75_ex = _quantile(dedup_prices, 0.75)
+    batch_max_ex = _quantile(dedup_prices, 1.0)
+    p0 = max(2.0, 0.35 * (batch_med_ex or 10.0))
+
+    fees = [
+        float(r.listing.fee)
+        for r in deduped_records
+        if r.listing.fee is not None and r.listing.fee >= 0
+    ]
+    med_fee_raw = _quantile(fees, 0.50)
+    med_gold_fee = int(round(med_fee_raw)) if med_fee_raw is not None else None
+
+    # Pareto frontier on (quality_metric, effective_cost_ex)
+    pareto_points = [
+        (r.listing.listing_id, round(_quality_metric(r), 3), _effective_cost_ex(r))
+        for r in deduped_records
+        if not r.is_pob_brick and _quality_metric(r) > 0
+    ]
+    pareto_ids = frontier(pareto_points) if pareto_points else set()
+
+    eff_by_id: dict[str, float] = {}
+    for rec in deduped_records:
+        q_i = _quality_metric(rec)
+        cost_i = _effective_cost_ex(rec)
+        rec.pareto_optimal = rec.listing.listing_id in pareto_ids
+        if q_i <= 0 or rec.is_pob_brick:
+            eff_by_id[rec.listing.listing_id] = 0.0
+        elif pob_active and (rec.pob_gain_pct or 0.0) > 0:
+            eff_by_id[rec.listing.listing_id] = (float(rec.pob_gain_pct) ** 1.15) / (cost_i + p0)
+        else:
+            eff_by_id[rec.listing.listing_id] = (q_i**1.35) / (cost_i + p0)
+
+        # Dominance-aware comparable-tier peers:
+        # similar quality (|Q_j - Q_i| <= 15), worse-yet-pricier (dominated by i),
+        # or better-and-cheaper (dominates i).
+        p_i = cost_i
+        peers = [
+            _effective_cost_ex(other)
+            for other in deduped_records
+            if abs(_quality_metric(other) - q_i) <= 15.0
+            or (_quality_metric(other) <= q_i and _effective_cost_ex(other) >= p_i)
+            or (_quality_metric(other) >= q_i and _effective_cost_ex(other) <= p_i)
+        ]
+        if len(peers) < 2 and len(deduped_records) >= 2:
+            nearest = sorted(
+                deduped_records,
+                key=lambda o: (abs(_quality_metric(o) - q_i), _effective_cost_ex(o)),
+            )[: min(3, len(deduped_records))]
+            peers = [_effective_cost_ex(o) for o in nearest]
+        comp_med = _quantile(peers, 0.50)
+        rec.comparable_median_ex = comp_med
+        if comp_med is not None and comp_med > 0:
+            rec.discount_vs_median_pct = round(((comp_med - p_i) / comp_med) * 100.0, 1)
+
+    max_eff = max(eff_by_id.values(), default=0.0)
+    for rec in deduped_records:
+        q_i = _quality_metric(rec)
+        eff_norm = (eff_by_id[rec.listing.listing_id] / max_eff * 100.0) if max_eff > 0 else 0.0
+        disc_pct = rec.discount_vs_median_pct or 0.0
+        disc_score = max(0.0, min(100.0, 50.0 + disc_pct))
+        pareto_bonus = 5.0 if (rec.pareto_optimal and q_i >= 25.0) else 0.0
+        raw_val_score = 0.52 * eff_norm + 0.28 * q_i + 0.15 * disc_score + pareto_bonus
+        if rec.is_pob_brick:
+            raw_val_score *= 0.2
+        rec.value_score = round(max(0.0, min(100.0, raw_val_score)), 2)
+
+    deduped_records.sort(
+        key=lambda r: (
+            r.is_pob_brick,
+            -r.value_score,
+            -_quality_metric(r),
+            _effective_cost_ex(r),
+            r.listing.listing_id,
+        )
+    )
+
+    # Balanced Top-K selection:
+    # #1 Best overall value, plus best budget pick (cheaper, >=55% of best quality & >=35 quality)
+    # and highest roll-for-price (stronger quality than #1) when available!
+    viable_pool = [r for r in deduped_records if not r.is_pob_brick]
+    if deduped_records and not viable_pool:
+        warnings.append(
+            f"All {len(deduped_records)} candidate listing(s) failed PoB2 build compatibility "
+            "checks (unmet attribute/Spirit requirements or broken elemental resistances); "
+            "no build-compatible picks returned."
+        )
+    if pob_active and any((r.pob_gain_pct or 0.0) > 0 for r in viable_pool):
+        viable_pool = [r for r in viable_pool if (r.pob_gain_pct or 0.0) > 0]
+
+    selected: list[tuple[CuratedPickRole, _CandidateRecord]] = []
+    used_ids: set[str] = set()
+
+    if viable_pool:
+        best_overall = viable_pool[0]
+        selected.append(("best_overall_value", best_overall))
+        used_ids.add(best_overall.listing.listing_id)
+        best_q = max(_quality_metric(r) for r in viable_pool)
+        q_slot1 = _quality_metric(best_overall)
+        p_slot1 = _effective_cost_ex(best_overall)
+
+        if top_k >= 2:
+            min_budget_q = max(35.0, 0.55 * best_q)
+            budget_candidates = [
+                r
+                for r in viable_pool
+                if r.listing.listing_id not in used_ids
+                and _effective_cost_ex(r) <= 0.80 * p_slot1
+                and _quality_metric(r) >= min_budget_q
+            ]
+            if budget_candidates:
+                budget_pick = max(
+                    budget_candidates,
+                    key=lambda r: (r.value_score, -_effective_cost_ex(r)),
+                )
+                selected.append(("best_budget_pick", budget_pick))
+                used_ids.add(budget_pick.listing.listing_id)
+
+        if len(selected) < top_k:
+            higher_roll_candidates = [
+                r
+                for r in viable_pool
+                if r.listing.listing_id not in used_ids and _quality_metric(r) > q_slot1 + 0.5
+            ]
+            if higher_roll_candidates:
+                high_pick = max(
+                    higher_roll_candidates,
+                    key=lambda r: (r.value_score, _quality_metric(r), -_effective_cost_ex(r)),
+                )
+                selected.append(("highest_roll_for_price", high_pick))
+                used_ids.add(high_pick.listing.listing_id)
+
+        for rec in viable_pool:
+            if len(selected) >= top_k:
+                break
+            if rec.listing.listing_id not in used_ids:
+                selected.append(("top_value_pick", rec))
+                used_ids.add(rec.listing.listing_id)
+
+    # Keep #1 best_overall_value first, order remaining picks by descending value_score
+    if len(selected) > 2:
+        selected = [
+            selected[0],
+            *sorted(
+                selected[1:],
+                key=lambda pair: (-pair[1].value_score, _effective_cost_ex(pair[1])),
+            ),
+        ]
+
+    def _to_div(ex_val: float | None) -> float | None:
+        if ex_val is None or div_rate is None or div_rate <= 0:
+            return None
+        return round(ex_val / div_rate, 4)
+
+    top_picks: list[CuratedValuePick] = []
+    for idx, (role, rec) in enumerate(selected[:top_k], start=1):
+        lst = rec.listing
+        p_item = rec.parsed
+        lbl = f"{lst.item_name or ''} {lst.base_type}".strip() or lst.base_type
+        buy_url = _build_narrowed_buy_url(
+            lst,
+            p_item,
+            league=norm_league,
+            trade_category=trade_cat,
+            pinpoint_filters=rec.pinpoint_filters,
+            base_query=base_query,
+        )
+        resolved_item_name = (lst.item_name or "").strip() or lst.base_type
+        mods_out = (
+            list(lst.mod_lines[:12])
+            if lst.mod_lines
+            else [format_mod_line_display(m) for m in p_item.mods[:12]]
+        )
+        top_picks.append(
+            CuratedValuePick(
+                rank=idx,
+                pick_role=role,
+                listing_id=lst.listing_id,
+                item_name=resolved_item_name,
+                base_type=lst.base_type,
+                label=lbl,
+                rarity=p_item.rarity.value,
+                item_level=lst.item_level or p_item.item_level,
+                required_level=lst.required_level or (p_item.requirements.level or None),
+                corrupted=lst.corrupted,
+                quality=p_item.quality,
+                rune_sockets=p_item.rune_sockets,
+                gem_level=p_item.gem_level,
+                gem_sockets=p_item.gem_sockets,
+                sale_type=lst.sale_type.value,
+                seller_account=lst.account_name,
+                account_name=lst.account_name,
+                price_amount=lst.price_amount,
+                price_currency=lst.price_currency,
+                price_ex=round(lst.price_exalted, 4),
+                price_div=_to_div(lst.price_exalted),
+                gold_fee=lst.fee,
+                stat_score=rec.stat_score,
+                roll_percentile=rec.roll_percentile,
+                raw_weighted_sum=rec.raw_weighted_sum,
+                pob_gain_pct=rec.pob_gain_pct,
+                pob_delta=rec.pob_delta,
+                ehp_gain_pct=rec.ehp_gain_pct,
+                gain_per_ex=rec.gain_per_ex,
+                comparable_median_ex=rec.comparable_median_ex,
+                discount_vs_median_pct=rec.discount_vs_median_pct,
+                value_score=rec.value_score,
+                pareto_optimal=rec.pareto_optimal,
+                standout_stats=rec.standout_stats,
+                why_best_value=_format_why_best_value(
+                    rec, role=role, scoring_basis=scoring_basis
+                ),
+                buy_url=buy_url,
+                top_off_applied=list(rec.top_off_applied),
+                top_off_cost_ex=rec.top_off_cost_ex,
+                effective_total_cost_ex=rec.effective_cost_ex,
+                pob_item_text=lst.pob_item_text,
+                mods=mods_out,
+            )
+        )
+
+    summary = CuratedMarketSummary(
+        league=norm_league,
+        total_market_matches=total_market_matches,
+        fetched_count=fetched_count,
+        eligible_count=len(eligible_pairs),
+        deduplicated_count=len(deduped_records),
+        skipped_unpriced_or_ineligible=skipped_unpriced,
+        skipped_non_securable=skipped_non_securable,
+        skipped_duplicate_seller_or_twin=skipped_dups,
+        min_price_ex=batch_min_ex,
+        median_price_ex=batch_med_ex,
+        p75_price_ex=batch_p75_ex,
+        max_price_ex=batch_max_ex,
+        median_price_div=_to_div(batch_med_ex),
+        divine_exalted=div_rate,
+        median_gold_fee=med_gold_fee,
+        scoring_basis=scoring_basis,
+        dual_pass=dual_pass,
+        passes_executed=passes_executed,
+        fixer_warnings=fixer_warnings,
+    )
+    return CuratedValuePicksReport(
+        target_label=resolved_label,
+        slot=slot or equip_slot,
+        category=trade_cat,
+        unique_name=inferred_unique,
+        top_k=top_k,
+        fallback_search_url=fallback_search_url,
+        market_summary=summary,
+        top_picks=top_picks,
+        warnings=warnings,
+    )
+
+
+def _build_stat_desc_pass(
+    cap_payload: Mapping[str, Any],
+    *,
+    unique_name: str | None,
+    category: str | None,
+    bundle: EE2Bundle | None = None,
+) -> tuple[dict[str, Any], dict[str, str]] | None:
+    """Build Pass-2 stat/weight/panel/sockets-descending query body WITHIN `price.max`."""
+    from poe2brain.trade.ranking import budget_sort, can_score_publicly, public_budget_body
+
+    bundle = bundle or get_default_bundle()
+    base = deepcopy(dict(cap_payload))
+
+    if can_score_publicly(base):
+        pub = public_budget_body(base)
+        psort = dict(pub.get("sort") or {})
+        if psort and psort != {"price": "asc"}:
+            return pub, psort
+
+    orig_sort = dict(base.get("sort") or {})
+    if orig_sort and "price" not in orig_sort:
+        return base, orig_sort
+
+    if unique_name:
+        u_cat, u_specs = _load_unique_roll_specs(unique_name)
+        category = category or u_cat
+        for sp in sorted(u_specs, key=lambda s: s.weight, reverse=True):
+            if sp.polarity < 0:
+                continue
+            st = match_mod_line(
+                _RANGE_TOKEN_RE.sub(str(int(round(sp.hi))), sp.raw_line),
+                ModDomain.IMPLICIT if sp.domain == "implicit" else ModDomain.EXPLICIT,
+                bundle=bundle,
+            )
+            if (
+                st
+                and st.trade_ids
+                and "|" not in st.trade_ids[0]
+                and st.option_value is None
+            ):
+                lead_tid = st.trade_ids[0]
+                alt = deepcopy(base)
+                groups = [
+                    g
+                    for g in (alt.get("query", {}).get("stats") or [])
+                    if isinstance(g, Mapping) and g.get("filters") and g.get("type") != "weight"
+                ]
+                if len(groups) < 3:
+                    groups.append({"type": "and", "filters": [{"id": lead_tid}]})
+                    alt.setdefault("query", {})["stats"] = groups
+                    sort_spec = {"stat." + lead_tid: "desc"}
+                    alt["sort"] = sort_spec
+                    return alt, sort_spec
+
+    trial = deepcopy(base)
+    q_inner = trial.setdefault("query", {})
+    q_inner.setdefault("filters", {})
+    q_inner.setdefault("stats", [])
+    bsort = budget_sort(q_inner, category=category, bundle=bundle)
+    trial["sort"] = bsort
+    if can_score_publicly(trial):
+        pub = public_budget_body(trial)
+        psort = dict(pub.get("sort") or {})
+        if psort and psort != {"price": "asc"}:
+            return pub, psort
+    elif bsort and bsort != {"price": "asc"}:
+        return trial, dict(bsort)
+
+    for grp in q_inner.get("stats") or []:
+        if isinstance(grp, Mapping) and grp.get("type") in ("and", "count"):
+            for flt in grp.get("filters") or []:
+                fid = str((flt or {}).get("id") or "")
+                fval = (flt or {}).get("value") or {}
+                if fid and "|" not in fid and "option" not in fval:
+                    sort_spec = {"stat." + fid: "desc"}
+                    alt = deepcopy(base)
+                    alt["sort"] = sort_spec
+                    return alt, sort_spec
+
+    # Fixed-roll unique or generic equipment fallback: discover pre-socketed bargains under cap
+    if unique_name or (category and category.startswith(("weapon", "armour"))):
+        alt = deepcopy(base)
+        eq_f = (
+            alt.setdefault("query", {})
+            .setdefault("filters", {})
+            .setdefault("equipment_filters", {"filters": {}})["filters"]
+        )
+        if "total_augment_sockets" not in eq_f:
+            eq_f["total_augment_sockets"] = {"min": 1}
+            alt["sort"] = {"price": "asc"}
+            return alt, {"price": "asc"}
+
+    alt = deepcopy(base)
+    alt["sort"] = {"ilvl": "desc"}
+    return alt, {"ilvl": "desc"}
+
+
+def search_and_curate_picks(
+    *,
+    league: str = DEFAULT_LEAGUE,
+    slot: str | None = None,
+    category: str | None = None,
+    base_type: str | None = None,
+    unique_name: str | None = None,
+    rarity: str | None = None,
+    preset: str | None = None,
+    stats: list[Any] | dict[str, Any] | str | None = None,
+    any_stats: list[Any] | str | None = None,
+    min_any_match: int | None = None,
+    weighted_stats: dict[str, float] | list[Any] | None = None,
+    min_weight: float | None = None,
+    max_weight: float | None = None,
+    exclude_stats: list[Any] | str | None = None,
+    min_price: float | int | str | None = None,
+    max_price: float | int | str | None = None,
+    price_currency: str | None = None,
+    max_gold_fee: int | None = None,
+    securable_only: bool = True,
+    status: str | None = None,
+    corrupted: bool | Literal["yes", "no", "any"] | None = None,
+    min_ilvl: int | None = None,
+    max_level: int | None = None,
+    min_quality: int | None = None,
+    min_dps: float | None = None,
+    min_pdps: float | None = None,
+    min_edps: float | None = None,
+    min_ar: int | None = None,
+    min_ev: int | None = None,
+    min_es: int | None = None,
+    min_spirit: int | None = None,
+    min_sockets: int | None = None,
+    gem_level: int | None = None,
+    min_gem_level: int | None = None,
+    gem_sockets: int | None = None,
+    min_gem_sockets: int | None = None,
+    from_build: str | None = None,
+    build_service: BuildService | None = None,
+    build_slot: str | None = None,
+    pob_objective: str = "FullDPS",
+    top_k: int = 3,
+    sample_limit: int = 20,
+    dual_pass: bool = True,
+    exclude_listing_ids: set[str] | None = None,
+    trade2_client: Trade2Client | None = None,
+    extra_link_kwargs: Mapping[str, Any] | None = None,
+) -> CuratedValuePicksReport:
+    """Dual-pass Trade2 search (`price: asc` + stat/weight/sockets-desc within cap) & Top-K."""
+    from poe2brain.trade.link_builder import build_trade_link
+    from poe2brain.trade.ranking import can_score_publicly, public_budget_body
+
+    if top_k < 1:
+        raise ValueError("top_k must be at least 1.")
+
+    resolved_league = trade_league(league)
+    eff_category = category or _resolve_known_trade_category(slot)
+    if status is not None:
+        resolved_status = status.strip().lower()
+        if resolved_status not in VALID_STATUS_OPTIONS:
+            raise ValueError(
+                f"Invalid status {status!r}; expected one of {sorted(VALID_STATUS_OPTIONS)}"
+            )
+        eff_securable_only = resolved_status == "securable"
+    else:
+        resolved_status = "securable" if securable_only else "available"
+        eff_securable_only = bool(securable_only)
+
+    link_res = build_trade_link(
+        preset=preset,
+        category=eff_category,
+        base_type=base_type,
+        unique_name=unique_name,
+        rarity=rarity,
+        stats=[stats] if isinstance(stats, str) else stats,
+        any_stats=[any_stats] if isinstance(any_stats, str) else any_stats,
+        min_any_match=min_any_match,
+        weighted_stats=weighted_stats,
+        min_weight=min_weight,
+        max_weight=max_weight,
+        exclude_stats=[exclude_stats] if isinstance(exclude_stats, str) else exclude_stats,
+        min_price=min_price,
+        max_price=max_price,
+        price_currency=price_currency,
+        max_gold_fee=max_gold_fee,
+        status=resolved_status,
+        corrupted=corrupted,
+        min_ilvl=min_ilvl,
+        max_level=max_level,
+        min_quality=min_quality,
+        min_dps=min_dps,
+        min_pdps=min_pdps,
+        min_edps=min_edps,
+        min_ar=min_ar,
+        min_ev=min_ev,
+        min_es=min_es,
+        min_spirit=min_spirit,
+        min_sockets=min_sockets,
+        gem_level=gem_level,
+        min_gem_level=min_gem_level,
+        gem_sockets=gem_sockets,
+        min_gem_sockets=min_gem_sockets,
+        from_build=from_build,
+        league=resolved_league,
+        live=False,
+        **(dict(extra_link_kwargs) if extra_link_kwargs else {}),
+    )
+
+    if get_game_realm() == GameRealm.CN:
+        return CuratedValuePicksReport(
+            target_label=unique_name or base_type or slot or eff_category or "CN Trade2",
+            slot=slot,
+            category=link_res.category,
+            unique_name=unique_name,
+            top_k=top_k,
+            fallback_search_url=link_res.trade_url,
+            market_summary=CuratedMarketSummary(
+                league=resolved_league,
+                scoring_basis="cn_offline_link",
+            ),
+            top_picks=[],
+            warnings=[
+                *link_res.warnings,
+                "CN realm requires browser login; open fallback_search_url and paste candidate "
+                "items into poe2 trade import-text for offline ranking.",
+            ],
+        )
+
+    payload = deepcopy(link_res.trade2_query)
+    owns_client = trade2_client is None
+    client = trade2_client or Trade2Client()
+    fallback_url = link_res.prefilled_url
+    warnings = list(link_res.warnings)
+    retry_after: int | None = None
+
+    try:
+        rates_map, div_rate = client._resolve_currency_rates(resolved_league)
+        effective_rates = {**FALLBACK_CURRENCY_RATES_EX, **rates_map}
+
+        price_f = (
+            payload.get("query", {})
+            .get("filters", {})
+            .get("trade_filters", {})
+            .get("filters", {})
+            .get("price", {})
+        )
+        has_caller_cap = isinstance(price_f.get("max"), (int, float))
+        max_ex_cap: float | None = None
+        if has_caller_cap:
+            p_opt = price_f.get("option")
+            if p_opt in (None, "exalted", "exalted_divine"):
+                max_ex_cap = float(price_f["max"])
+            elif p_opt in effective_rates:
+                max_ex_cap = round(float(price_f["max"]) * effective_rates[p_opt], 4)
+
+        cap = max(4, min(int(sample_limit), TRADE2_MAX_FETCH_BATCH * 3))
+        per_pass = max(2, (cap + 1) // 2) if dual_pass else cap
+
+        # Pass 1: price:asc floor / bargain discovery
+        pass1_body = (
+            public_budget_body(deepcopy(payload))
+            if can_score_publicly(payload)
+            else deepcopy(payload)
+        )
+        pass1_body["sort"] = {"price": "asc"}
+        pass1_resp = client.search(
+            pass1_body,
+            league=resolved_league,
+            status_option=resolved_status,
+            securable_only=eff_securable_only,
+            sort={"price": "asc"},
+        )
+        passes_executed = 1
+        dual_pass_active = False
+
+        if pass1_resp.trade_url:
+            fallback_url = (
+                link_res.prefilled_url
+                if can_score_publicly(payload)
+                else pass1_resp.trade_url
+            )
+
+        fetched_by_id: dict[str, Mapping[str, Any]] = {}
+        pass2_ids: list[str] = []
+        pass2_query_id: str | None = None
+
+        if dual_pass:
+            cap_payload = deepcopy(payload)
+            if not has_caller_cap:
+                prelim_ids = list(pass1_resp.result[:per_pass])
+                prelim_ex: list[float] = []
+                if prelim_ids:
+                    prelim_rows = client.fetch(
+                        prelim_ids,
+                        query_id=pass1_resp.id or None,
+                        max_items=len(prelim_ids),
+                        browser_url=pass1_resp.trade_url,
+                    )
+                    for idx_r, row in enumerate(prelim_rows):
+                        if not isinstance(row, Mapping):
+                            continue
+                        item_obj = row.get("item") if isinstance(row.get("item"), Mapping) else {}
+                        rid = str(
+                            row.get("id")
+                            or item_obj.get("id")
+                            or (prelim_ids[idx_r] if idx_r < len(prelim_ids) else "")
+                        )
+                        if rid:
+                            fetched_by_id[rid] = row
+                        plst = client.parse_listing(
+                            row, league=resolved_league, currency_rates=effective_rates
+                        )
+                        if plst is not None and plst.price_exalted > 0:
+                            prelim_ex.append(plst.price_exalted)
+                med_p = _quantile(prelim_ex, 0.50) or 10.0
+                min_p = min(prelim_ex) if prelim_ex else 5.0
+                derived_max_ex = float(max(10, math.ceil(max(med_p * 4.0, min_p * 6.0))))
+                trade_filters_map = (
+                    cap_payload.setdefault("query", {})
+                    .setdefault("filters", {})
+                    .setdefault("trade_filters", {"filters": {}})
+                    .setdefault("filters", {})
+                )
+                existing_price = dict(trade_filters_map.get("price") or {})
+                existing_opt = existing_price.get("option")
+                existing_min = existing_price.get("min")
+                if existing_opt and existing_opt not in ("exalted", "exalted_divine"):
+                    unit_rate = effective_rates.get(str(existing_opt).lower())
+                    if unit_rate and unit_rate > 0:
+                        converted_max = round(derived_max_ex / unit_rate, 4)
+                        if (
+                            isinstance(existing_min, (int, float))
+                            and converted_max < float(existing_min)
+                        ):
+                            converted_max = round(float(existing_min) * 4.0, 4)
+                        existing_price["max"] = converted_max
+                else:
+                    eff_max = derived_max_ex
+                    if isinstance(existing_min, (int, float)) and eff_max < float(existing_min):
+                        eff_max = round(float(existing_min) * 4.0, 4)
+                    existing_price["max"] = eff_max
+                trade_filters_map["price"] = existing_price
+
+            pass2_spec = _build_stat_desc_pass(
+                cap_payload,
+                unique_name=unique_name or link_res.unique_name,
+                category=link_res.category or eff_category,
+            )
+            if pass2_spec is not None:
+                pass2_body, pass2_sort = pass2_spec
+                try:
+                    pass2_resp = client.search(
+                        pass2_body,
+                        league=resolved_league,
+                        status_option=resolved_status,
+                        securable_only=eff_securable_only,
+                        sort=pass2_sort,
+                    )
+                    passes_executed += 1
+                    dual_pass_active = True
+                    pass2_ids = list(pass2_resp.result)
+                    pass2_query_id = pass2_resp.id or None
+                except TradeRateLimited as exc:
+                    retry_after = max(retry_after or 0, exc.retry_after)
+                    warnings.append(
+                        f"Pass 2 (stat-desc) search rate-limited (wait {exc.retry_after}s); "
+                        "returned Pass 1 (price: asc) results only — higher-roll listings may "
+                        "remain outside the sample."
+                    )
+                except httpx.HTTPError as exc:
+                    warnings.append(
+                        f"Pass 2 (stat-desc) search failed ({type(exc).__name__}); "
+                        "returned Pass 1 (price: asc) results only — higher-roll listings may "
+                        "remain outside the sample."
+                    )
+
+        # Union & deduplicate candidate IDs across Pass 1 (price:asc) and Pass 2 (stat-desc)
+        merged_ids: list[str] = []
+        seen_cids: set[str] = set()
+        for seq in (
+            pass1_resp.result[:per_pass],
+            pass2_ids[:per_pass],
+            pass2_ids[per_pass:],
+            pass1_resp.result[per_pass:],
+        ):
+            for cid in seq:
+                if cid and cid not in seen_cids:
+                    seen_cids.add(cid)
+                    merged_ids.append(cid)
+                if len(merged_ids) >= cap:
+                    break
+            if len(merged_ids) >= cap:
+                break
+
+        unfetched_ids = [cid for cid in merged_ids if cid not in fetched_by_id]
+        raw_rows: list[Mapping[str, Any]] = []
+        if not fetched_by_id:
+            raw_rows = (
+                client.fetch(
+                    unfetched_ids,
+                    query_id=pass2_query_id or pass1_resp.id or None,
+                    max_items=len(unfetched_ids),
+                    browser_url=pass1_resp.trade_url,
+                )
+                if unfetched_ids
+                else []
+            )
+        else:
+            if unfetched_ids:
+                try:
+                    extra_rows = client.fetch(
+                        unfetched_ids,
+                        query_id=pass2_query_id or pass1_resp.id or None,
+                        max_items=len(unfetched_ids),
+                        browser_url=pass1_resp.trade_url,
+                    )
+                    for idx_r, row in enumerate(extra_rows):
+                        if not isinstance(row, Mapping):
+                            continue
+                        item_obj = row.get("item") if isinstance(row.get("item"), Mapping) else {}
+                        rid = str(
+                            row.get("id")
+                            or item_obj.get("id")
+                            or (unfetched_ids[idx_r] if idx_r < len(unfetched_ids) else "")
+                        )
+                        if rid:
+                            fetched_by_id[rid] = row
+                except TradeRateLimited as exc:
+                    retry_after = max(retry_after or 0, exc.retry_after)
+                    warnings.append(
+                        f"Additional Trade2 fetch rate-limited (wait {exc.retry_after}s); "
+                        f"curated from {len(fetched_by_id)} already-fetched Pass 1 listing(s)."
+                    )
+                except httpx.HTTPError as exc:
+                    warnings.append(
+                        f"Additional Trade2 fetch failed ({type(exc).__name__}); "
+                        f"curated from {len(fetched_by_id)} already-fetched Pass 1 listing(s)."
+                    )
+            raw_rows = [fetched_by_id[cid] for cid in merged_ids if cid in fetched_by_id]
+
+        eff_weights: Any = weighted_stats
+        if eff_weights is None and link_res.build_context and link_res.build_context.get("weights"):
+            eff_weights = link_res.build_context["weights"]
+
+        equip_slot = slot or (
+            link_res.build_context.get("slot") if link_res.build_context else None
+        )
+        report = curate_value_picks(
+            raw_entries=raw_rows,
+            league=resolved_league,
+            stat_weights=eff_weights,
+            unique_name=unique_name or link_res.unique_name,
+            category=link_res.category or eff_category,
+            slot=slot,
+            target_label=unique_name or base_type or slot or link_res.category or "Trade2 Picks",
+            securable_only=eff_securable_only,
+            max_price_exalted=max_ex_cap,
+            corrupted=corrupted,
+            max_level=max_level,
+            top_k=top_k,
+            currency_rates=effective_rates,
+            divine_exalted=div_rate,
+            fallback_search_url=fallback_url,
+            total_market_matches=pass1_resp.total,
+            base_query=payload,
+            build_xml=from_build,
+            build_service=build_service,
+            build_slot=build_slot,
+            equip_slot=equip_slot,
+            pob_objective=pob_objective,
+            exclude_listing_ids=exclude_listing_ids,
+            dual_pass=dual_pass_active,
+            passes_executed=passes_executed,
+            allow_live_rate_lookup=True,
+            trade2_client=client,
+        )
+        if retry_after is not None:
+            report.retry_after_seconds = retry_after
+        for w in warnings:
+            if w not in report.warnings:
+                report.warnings.append(w)
+        return report
+    except TradeRateLimited as exc:
+        retry_after = max(retry_after or 0, exc.retry_after)
+        return CuratedValuePicksReport(
+            target_label=unique_name or base_type or slot or eff_category or "Trade2 Picks",
+            slot=slot,
+            category=link_res.category or eff_category,
+            unique_name=unique_name,
+            top_k=top_k,
+            fallback_search_url=fallback_url,
+            retry_after_seconds=retry_after,
+            market_summary=CuratedMarketSummary(
+                league=resolved_league,
+                scoring_basis="offline_fallback",
+            ),
+            top_picks=[],
+            warnings=[*warnings, str(exc)],
+        )
+    except httpx.HTTPError as exc:
+        return CuratedValuePicksReport(
+            target_label=unique_name or base_type or slot or eff_category or "Trade2 Picks",
+            slot=slot,
+            category=link_res.category or eff_category,
+            unique_name=unique_name,
+            top_k=top_k,
+            fallback_search_url=fallback_url,
+            retry_after_seconds=retry_after,
+            market_summary=CuratedMarketSummary(
+                league=resolved_league,
+                scoring_basis="offline_fallback",
+            ),
+            top_picks=[],
+            warnings=[*warnings, f"Live Trade2 fetch unavailable ({type(exc).__name__})."],
+        )
+    finally:
+        if owns_client:
+            client.close()
+
+
+_SPEC_EXTRA_LINK_KEYS: frozenset[str] = frozenset(
+    {
+        "sort",
+        "max_ilvl",
+        "max_quality",
+        "max_any_match",
+        "count_groups",
+        "max_dps",
+        "max_pdps",
+        "max_edps",
+        "min_aps",
+        "max_aps",
+        "min_crit",
+        "max_crit",
+        "max_reload_time",
+        "max_ar",
+        "max_ev",
+        "max_es",
+        "min_ward",
+        "min_block",
+        "max_block",
+        "max_spirit",
+        "max_rune_sockets",
+        "min_rune_sockets",
+        "max_sockets",
+        "min_empty_sockets",
+        "min_level",
+        "max_str",
+        "max_dex",
+        "max_int",
+        "min_map_tier",
+        "max_map_tier",
+        "min_revives",
+        "min_pack_size",
+        "min_map_bonus",
+        "min_map_iir",
+        "min_map_gold",
+        "min_map_exp",
+        "ultimatum_hint",
+        "max_gem_level",
+        "max_gem_sockets",
+        "min_area_level",
+        "min_stack_size",
+        "min_unidentified_tier",
+        "twice_corrupted",
+        "identified",
+        "fractured",
+        "desecrated",
+        "veiled",
+        "sanctified",
+        "mirrored",
+        "crafted",
+        "mutated",
+        "foreseeing",
+        "indexed",
+        "collapse_by_account",
+        "sale_type",
+        "seller_account",
+    }
+)
+
+
+def _resolve_price_bounds_exalted(
+    min_price: float | int | str | None,
+    max_price: float | int | str | None,
+    *,
+    price_currency: str | None,
+    rates_map: Mapping[str, float],
+) -> tuple[float | None, float | None, str | None]:
+    """Resolve `(min_ex, max_ex, shared_currency)` with link_builder's shared-currency rules.
+
+    Mixed bounds such as `min_price="2d", max_price=5` share `"divine"` (2–5 Divine).
+    Rejects conflicting currencies, inverted ranges, and unconvertible currencies.
+    """
+    from poe2brain.trade.link_builder import VALID_PRICE_CURRENCIES, _parse_price_bound
+
+    min_amt, min_cur = _parse_price_bound(min_price)
+    max_amt, max_cur = _parse_price_bound(max_price)
+    if min_cur and max_cur and min_cur != max_cur:
+        raise ValueError(
+            f"Conflicting min_price currency ({min_cur}) and max_price currency ({max_cur})."
+        )
+    eff_cur = max_cur or min_cur
+    if price_currency is not None:
+        c_low = str(price_currency).strip().lower()
+        c_alias = {"d": "divine", "div": "divine", "c": "chaos", "e": "exalted", "ex": "exalted"}
+        explicit = c_alias.get(c_low, c_low)
+        if explicit not in VALID_PRICE_CURRENCIES:
+            raise ValueError(
+                f"Invalid price_currency {price_currency!r}; "
+                f"expected one of {sorted(VALID_PRICE_CURRENCIES)}"
+            )
+        if eff_cur and eff_cur != explicit:
+            raise ValueError(
+                f"Conflicting price currency ({eff_cur}) and price_currency ({explicit})."
+            )
+        eff_cur = explicit
+
+    if min_amt is not None and max_amt is not None and min_amt > max_amt:
+        raise ValueError(f"min_price ({min_price!r}) cannot exceed max_price ({max_price!r}).")
+
+    if min_amt is None and max_amt is None:
+        return None, None, eff_cur
+
+    if eff_cur is None or eff_cur in ("exalted", "exalted_divine"):
+        unit_rate = 1.0
+    else:
+        found = rates_map.get(eff_cur)
+        if found is None or found <= 0:
+            raise ValueError(
+                f"Cannot convert price bound ({eff_cur!r}) to Exalted: "
+                "missing currency conversion rate."
+            )
+        unit_rate = float(found)
+
+    min_ex = round(min_amt * unit_rate, 4) if min_amt is not None else None
+    max_ex = round(max_amt * unit_rate, 4) if max_amt is not None else None
+    return min_ex, max_ex, eff_cur
+
+
+def curate_shopping_list(
+    shopping_list: Sequence[Mapping[str, Any]],
+    *,
+    league: str = DEFAULT_LEAGUE,
+    top_k: int = 3,
+    securable_only: bool = True,
+    status: str | None = None,
+    from_build: str | None = None,
+    build_service: BuildService | None = None,
+    build_slot: str | None = None,
+    pob_objective: str = "FullDPS",
+    currency_rates: Mapping[str, float] | None = None,
+    divine_exalted: float | None = None,
+    trade2_client: Trade2Client | None = None,
+) -> CuratedShoppingListReport:
+    """Evaluate a multi-slot Softcore Trade shopping list, curating Top-K picks per slot."""
+    if not shopping_list:
+        raise ValueError("Provide at least one slot/item entry in shopping_list.")
+    if top_k < 1:
+        raise ValueError("top_k must be at least 1.")
+
+    if status is not None:
+        default_status = status.strip().lower()
+        if default_status not in VALID_STATUS_OPTIONS:
+            raise ValueError(
+                f"Invalid status {status!r}; expected one of {sorted(VALID_STATUS_OPTIONS)}"
+            )
+        default_securable = default_status == "securable"
+    else:
+        default_status = "securable" if securable_only else "available"
+        default_securable = bool(securable_only)
+
+    norm_league = normalize_league_name(league)
+    rates_map, div_rate, _ = resolve_currency_rates_ex(
+        norm_league,
+        currency_rates=currency_rates,
+        divine_exalted=divine_exalted,
+        trade2_client=trade2_client,
+        allow_live=trade2_client is not None and currency_rates is None and divine_exalted is None,
+    )
+
+    slot_results: list[ShoppingListSlotResult] = []
+    slot_requested_top_k: list[int] = []
+    slot_candidate_pools: list[list[CuratedValuePick]] = []
+    report_warnings: list[str] = []
+    rate_limited_retry_after: int | None = None
+    n_total_slots = len(shopping_list)
+
+    for idx, raw_spec in enumerate(shopping_list, start=1):
+        if not isinstance(raw_spec, Mapping):
+            raise ValueError(f"shopping_list entry #{idx} must be an object/dict.")
+        spec = dict(raw_spec)
+        explicit_slot_raw = spec.get("slot") or spec.get("equip_slot")
+        explicit_slot = str(explicit_slot_raw).strip() if explicit_slot_raw else None
+        slot_name = str(
+            explicit_slot
+            or spec.get("unique_name")
+            or spec.get("unique")
+            or spec.get("base_type")
+            or spec.get("base")
+            or spec.get("category")
+            or f"Slot {idx}"
+        ).strip()
+        slot_top_k = int(spec.get("top_k", top_k))
+        if slot_top_k < 1:
+            raise ValueError(f"shopping_list entry #{idx} top_k must be at least 1.")
+        # Collect enough distinct candidates per slot so global distinct-listing assignment
+        # never loses a feasible bundle due to greedy per-slot reservation.
+        pool_top_k = max(slot_top_k, min(n_total_slots, 10))
+
+        if spec.get("status") is not None:
+            slot_status = str(spec["status"]).strip().lower()
+            if slot_status not in VALID_STATUS_OPTIONS:
+                raise ValueError(
+                    f"Invalid status {spec['status']!r}; "
+                    f"expected one of {sorted(VALID_STATUS_OPTIONS)}"
+                )
+            slot_sec = slot_status == "securable"
+        elif "securable_only" in spec and spec["securable_only"] is not None:
+            slot_sec = bool(spec["securable_only"])
+            slot_status = "securable" if slot_sec else "available"
+        else:
+            slot_status = default_status
+            slot_sec = default_securable
+
+        u_name = spec.get("unique_name") or spec.get("unique")
+        b_type = spec.get("base_type") or spec.get("base")
+        cat = spec.get("category") or _resolve_known_trade_category(explicit_slot)
+        weights = spec.get("weighted_stats") or spec.get("stat_weights") or spec.get("weights")
+        max_p = spec.get("max_price")
+        if max_p is None and spec.get("max_price_exalted") is not None:
+            max_p = float(spec["max_price_exalted"])
+        min_p = spec.get("min_price")
+
+        min_budget_ex, budget_ex, _shared_cur = _resolve_price_bounds_exalted(
+            min_p,
+            max_p,
+            price_currency=spec.get("price_currency"),
+            rates_map=rates_map,
+        )
+
+        slot_extra_kwargs: dict[str, Any] = {}
+        if isinstance(spec.get("extra_link_kwargs"), Mapping):
+            slot_extra_kwargs.update(spec["extra_link_kwargs"])
+        for extra_k in _SPEC_EXTRA_LINK_KEYS:
+            if extra_k in spec and spec[extra_k] is not None:
+                slot_extra_kwargs[extra_k] = spec[extra_k]
+
+        if "raw_entries" in spec or "listings" in spec:
+            sub = curate_value_picks(
+                raw_entries=spec.get("raw_entries"),
+                listings=spec.get("listings"),
+                league=norm_league,
+                stat_weights=weights,
+                unique_name=u_name,
+                category=cat,
+                slot=explicit_slot or slot_name,
+                target_label=spec.get("label") or u_name or b_type or slot_name,
+                securable_only=slot_sec,
+                status=slot_status,
+                max_price_exalted=budget_ex,
+                min_price_exalted=min_budget_ex,
+                corrupted=spec.get("corrupted"),
+                max_level=spec.get("max_level"),
+                top_k=pool_top_k,
+                currency_rates=rates_map,
+                divine_exalted=div_rate,
+                fallback_search_url=spec.get("fallback_search_url"),
+                base_query=spec.get("base_query"),
+                build_xml=spec.get("build_xml") or from_build,
+                build_service=build_service,
+                build_slot=spec.get("build_slot") or build_slot,
+                equip_slot=(
+                    spec.get("equip_slot")
+                    or (explicit_slot if _resolve_known_trade_category(explicit_slot) else None)
+                ),
+                pob_objective=spec.get("pob_objective") or pob_objective,
+                pob_eval_fn=spec.get("pob_eval_fn"),
+                allow_live_rate_lookup=False,
+                trade2_client=None,
+            )
+        elif rate_limited_retry_after is not None:
+            from poe2brain.trade.link_builder import build_trade_link
+
+            offline_link = build_trade_link(
+                preset=spec.get("preset"),
+                category=cat,
+                base_type=b_type,
+                unique_name=u_name,
+                rarity=spec.get("rarity"),
+                stats=[spec["stats"]] if isinstance(spec.get("stats"), str) else spec.get("stats"),
+                any_stats=(
+                    [spec["any_stats"]]
+                    if isinstance(spec.get("any_stats"), str)
+                    else spec.get("any_stats")
+                ),
+                min_any_match=spec.get("min_any_match"),
+                weighted_stats=weights,
+                min_weight=spec.get("min_weight"),
+                max_weight=spec.get("max_weight"),
+                exclude_stats=(
+                    [spec["exclude_stats"]]
+                    if isinstance(spec.get("exclude_stats"), str)
+                    else spec.get("exclude_stats")
+                ),
+                min_price=min_p,
+                max_price=max_p,
+                price_currency=spec.get("price_currency"),
+                max_gold_fee=spec.get("max_gold_fee"),
+                status=slot_status,
+                corrupted=spec.get("corrupted"),
+                min_ilvl=spec.get("min_ilvl"),
+                max_level=spec.get("max_level"),
+                min_quality=spec.get("min_quality"),
+                min_dps=spec.get("min_dps"),
+                min_pdps=spec.get("min_pdps"),
+                min_edps=spec.get("min_edps"),
+                min_ar=spec.get("min_ar"),
+                min_ev=spec.get("min_ev"),
+                min_es=spec.get("min_es"),
+                min_spirit=spec.get("min_spirit"),
+                min_sockets=spec.get("min_sockets"),
+                gem_level=spec.get("gem_level"),
+                min_gem_level=spec.get("min_gem_level"),
+                gem_sockets=spec.get("gem_sockets"),
+                min_gem_sockets=spec.get("min_gem_sockets"),
+                from_build=spec.get("from_build") or from_build,
+                league=norm_league,
+                live=False,
+                **slot_extra_kwargs,
+            )
+            sub = CuratedValuePicksReport(
+                target_label=spec.get("label") or u_name or b_type or slot_name,
+                slot=explicit_slot or slot_name,
+                category=offline_link.category or cat,
+                unique_name=u_name,
+                top_k=slot_top_k,
+                fallback_search_url=offline_link.prefilled_url,
+                retry_after_seconds=rate_limited_retry_after,
+                market_summary=CuratedMarketSummary(
+                    league=norm_league,
+                    scoring_basis="offline_fallback",
+                ),
+                top_picks=[],
+                warnings=[
+                    *offline_link.warnings,
+                    f"Skipped live Trade2 search due to active rate limit "
+                    f"(wait {rate_limited_retry_after}s before retrying or opening links).",
+                ],
+            )
+        else:
+            sub = search_and_curate_picks(
+                league=norm_league,
+                slot=explicit_slot,
+                category=cat,
+                base_type=b_type,
+                unique_name=u_name,
+                rarity=spec.get("rarity"),
+                preset=spec.get("preset"),
+                stats=spec.get("stats"),
+                any_stats=spec.get("any_stats"),
+                min_any_match=spec.get("min_any_match"),
+                weighted_stats=weights,
+                min_weight=spec.get("min_weight"),
+                max_weight=spec.get("max_weight"),
+                exclude_stats=spec.get("exclude_stats"),
+                min_price=min_p,
+                max_price=max_p,
+                price_currency=spec.get("price_currency"),
+                max_gold_fee=spec.get("max_gold_fee"),
+                securable_only=slot_sec,
+                status=slot_status,
+                corrupted=spec.get("corrupted"),
+                min_ilvl=spec.get("min_ilvl"),
+                max_level=spec.get("max_level"),
+                min_quality=spec.get("min_quality"),
+                min_dps=spec.get("min_dps"),
+                min_pdps=spec.get("min_pdps"),
+                min_edps=spec.get("min_edps"),
+                min_ar=spec.get("min_ar"),
+                min_ev=spec.get("min_ev"),
+                min_es=spec.get("min_es"),
+                min_spirit=spec.get("min_spirit"),
+                min_sockets=spec.get("min_sockets"),
+                gem_level=spec.get("gem_level"),
+                min_gem_level=spec.get("min_gem_level"),
+                gem_sockets=spec.get("gem_sockets"),
+                min_gem_sockets=spec.get("min_gem_sockets"),
+                from_build=spec.get("from_build") or from_build,
+                build_service=build_service,
+                build_slot=spec.get("build_slot") or build_slot,
+                pob_objective=spec.get("pob_objective") or pob_objective,
+                top_k=pool_top_k,
+                trade2_client=trade2_client,
+                extra_link_kwargs=slot_extra_kwargs or None,
+            )
+
+        if sub.retry_after_seconds:
+            rate_limited_retry_after = max(
+                rate_limited_retry_after or 0, int(sub.retry_after_seconds)
+            )
+
+        if not sub.top_picks:
+            report_warnings.append(f"No eligible curated picks found for {slot_name!r}.")
+
+        slot_requested_top_k.append(slot_top_k)
+        slot_candidate_pools.append(list(sub.top_picks))
+        slot_results.append(
+            ShoppingListSlotResult(
+                slot=slot_name,
+                target_label=sub.target_label,
+                budget_ex=budget_ex,
+                fallback_search_url=sub.fallback_search_url,
+                retry_after_seconds=sub.retry_after_seconds,
+                market_summary=sub.market_summary,
+                top_picks=list(sub.top_picks[:slot_top_k]),
+                warnings=sub.warnings,
+            )
+        )
+
+    # Select globally distinct leads across all slots before finalizing displayed top_picks
+    # and bundle totals, so a shared top listing never starves a single-option sibling slot.
+    assigned_best = _solve_distinct_assignment(
+        slot_candidate_pools,
+        cost_fn=lambda p: (100.0 - float(p.value_score)) + 1e-6 * float(p.price_ex),
+    )
+    best_ex: float | None = None
+    bud_ex: float | None = None
+    if assigned_best is not None:
+        for s_idx, (pool, req_k, lead_pick) in enumerate(
+            zip(slot_candidate_pools, slot_requested_top_k, assigned_best, strict=True)
+        ):
+            reordered = [lead_pick, *(p for p in pool if p is not lead_pick)][:req_k]
+            slot_results[s_idx].top_picks = [
+                p.model_copy(update={"rank": rank_idx})
+                for rank_idx, p in enumerate(reordered, start=1)
+            ]
+        best_ex = round(sum(p.price_ex for p in assigned_best), 4)
+        bud_ex = _min_distinct_bundle_cost(slot_results)
+    elif slot_results and all(slot_candidate_pools):
+        report_warnings.append(
+            "No complete distinct-listing bundle assignment exists across all shopping-list slots."
+        )
+
+    best_div = (
+        round(best_ex / div_rate, 4)
+        if (best_ex is not None and div_rate is not None and div_rate > 0)
+        else None
+    )
+
+    return CuratedShoppingListReport(
+        league=norm_league,
+        top_k_per_slot=top_k,
+        total_slots=len(slot_results),
+        estimated_best_bundle_ex=best_ex,
+        estimated_budget_bundle_ex=bud_ex,
+        estimated_best_bundle_div=best_div,
+        retry_after_seconds=rate_limited_retry_after,
+        slots=slot_results,
+        warnings=report_warnings,
+    )
+
+
+def curate_from_live_upgrade_report(
+    report: LiveSlotUpgradeReport,
+    *,
+    top_k: int = 3,
+    divine_exalted: float | None = None,
+) -> CuratedValuePicksReport:
+    """Curate Top-K best stat/PoB-gain-per-Ex picks from an evaluated `LiveSlotUpgradeReport`."""
+    candidates = list(report.candidates)
+    listings = [c.listing for c in candidates]
+    by_id: dict[str, dict[str, Any]] = {}
+    for cand in candidates:
+        diff = cand.upgrade_diff
+        top_steps = list(cand.top_off_applied)
+        top_cost = cand.top_off_cost_exalted
+        eff_cost = cand.effective_total_cost_exalted
+        if top_steps and eff_cost is None:
+            eff_cost = cand.listing.price_exalted + float(top_cost)
+        by_id[cand.listing.listing_id] = {
+            "id": cand.listing.listing_id,
+            "ok": True,
+            "is_brick": diff.is_brick,
+            "warnings": list(diff.warnings),
+            "top_off_applied": top_steps,
+            "top_off_cost_exalted": top_cost,
+            "effective_total_cost_exalted": eff_cost,
+            "pctChange": {
+                "EffectiveDPS": diff.full_dps_pct,
+                "FullDPS": diff.full_dps_pct,
+                "TotalDPS": diff.total_dps_pct,
+                "TotalEHP": diff.total_ehp_pct,
+            },
+            "delta": {
+                "EffectiveDPS": diff.full_dps_delta,
+                "FullDPS": diff.full_dps_delta,
+                "TotalEHP": diff.total_ehp_delta,
+            },
+        }
+
+    slot_weights = report.slot_weights
+    base_q = slot_weights.trade2_weighted_filter or None
+    return curate_value_picks(
+        listings=listings,
+        league=report.league,
+        stat_weights=slot_weights,
+        slot=report.equipment_slot,
+        target_label=report.equipment_slot or "Slot Upgrades",
+        securable_only=report.securable_only,
+        max_price_exalted=report.max_price_exalted,
+        top_k=top_k,
+        divine_exalted=divine_exalted,
+        fallback_search_url=report.trade_url,
+        total_market_matches=report.total_market_matches,
+        base_query=base_q,
+        equip_slot=report.equipment_slot,
+        pob_objective=report.metric,
+        pob_eval_fn=lambda _items: by_id,
+    )
+
+
+__all__ = [
+    "CuratedMarketSummary",
+    "CuratedPickRole",
+    "CuratedShoppingListReport",
+    "CuratedValuePick",
+    "CuratedValuePicksReport",
+    "FALLBACK_CURRENCY_RATES_EX",
+    "ShoppingListSlotResult",
+    "curate_from_live_upgrade_report",
+    "curate_shopping_list",
+    "curate_value_picks",
+    "resolve_currency_rates_ex",
+    "search_and_curate_picks",
+]
