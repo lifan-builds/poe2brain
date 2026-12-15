@@ -5,6 +5,7 @@ Check `poe2 version --json` for PoB2 v0.26.0 (`3d6df1a6`) with additional base a
 ## Load and compare
 
 1. Use direct `poe2_pob_audit(source=..., full=true)` for a code or URL. Use `poe2_pob_load` for explicit slot setup or a level override. Keep the player in `main`, the guide in `ref` and experiments in `candidate`. Confirm the damage skill from `skill_groups` and pass `skill_group`.
+   Planner URLs from `d2core.com/poe2/planner?bd=<id>[&var=N]` (暗黑核) load like Maxroll planners. Read their guide sections and pinned/author comments with `poe2_pob_notes(url=...)` before loading; it never starts PoB2.
 2. For off-ladder characters use `poe2_pob_import_local` or `poe2_pob_import_character`. On browser verification show `browser_url` and wait for pasted output. Resolve local conflicts with `poe2 pob import-local --reload source` or `--reload keep`. Check Warband choices after importing a passive URL.
 3. Compare slots or pasted guide text with `poe2_pob_compare`. For two slots read `swap_safety.refund_now` for current-level gold and check target Spirit and missing attributes. Check ambiguous matches and `target_checklist`. Keep adoption by league separate from measured gains.
 

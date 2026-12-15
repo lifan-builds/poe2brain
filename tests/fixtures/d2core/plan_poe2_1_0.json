@@ -1,0 +1,2374 @@
+{
+ "data": {
+  "_id": "Fx10",
+  "char": "Mercenary",
+  "title": "Fixture Gemling Crossbow (sanitized)",
+  "desc": "",
+  "description": "",
+  "game": "poe2",
+  "is_public": true,
+  "allow_comment": true,
+  "season": "poe2-conquerors",
+  "deleted": false,
+  "_createTime": 1797350558898,
+  "_updateTime": 1797362689121,
+  "ascendancy": "Gemling_Legionnaire",
+  "buildGuide": {
+   "mode": "professional",
+   "sections": [
+    {
+     "id": "overview",
+     "scope": "build",
+     "title": "构筑总览",
+     "type": "overview",
+     "content": "<h2>Core idea</h2><p>Balance <strong>Str</strong> &amp; <em>Dex</em> &gt; 10.<script>alert(\"x\")</script><style>p{color:red}</style></p><ul><li>Level with Mace Strike<ul><li>Swap at <a href=\"https://example.com/a(b)\">act 2</a></li></ul></li><li>Use <a href=\"javascript:alert(1)\">bad link</a></li></ul><ol><li>First</li><li>Second</li></ol><table><tr><th>Slot</th><th>Pick</th></tr><tr><td>Helm</td><td>The Bringer of Rain | Unique</td></tr></table><p><img src=\"https://cdn.example.com/x.png\" alt=\"tree\"><img src=\"data:image/png;base64,AAAA\"></p><blockquote><p>Quote line</p></blockquote>"
+    },
+    {
+     "id": "strengths",
+     "scope": "build",
+     "title": "优势与劣势",
+     "type": "strengths",
+     "content": ""
+    },
+    {
+     "id": "variantOverview",
+     "scope": "variant",
+     "title": "变体说明",
+     "type": "variantOverview"
+    },
+    {
+     "id": "equipment",
+     "scope": "variant",
+     "title": "装备",
+     "type": "equipment"
+    },
+    {
+     "id": "faq",
+     "scope": "build",
+     "title": "常见问题",
+     "type": "faq",
+     "content": "<p>Unclosed <b>bold<div>broken &lt;tags"
+    }
+   ]
+  },
+  "variants": [
+   {
+    "gear": {
+     "active": 0,
+     "items": {
+      "import-1": {
+       "base": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/FourTwoHandMace13",
+       "flags": 0,
+       "ilvl": 81,
+       "mods": [
+        {
+         "group": "unique",
+         "id": "UniqueLocalIncreasedPhysicalDamagePercent9",
+         "values": {
+          "local_physical_damage_+%": 350
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueLocalIncreasedAttackSpeed4",
+         "values": {
+          "local_attack_speed_+%": -10
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueAllResistances17",
+         "values": {
+          "base_resist_all_elements_%": 10
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueManaRegeneration29",
+         "values": {
+          "mana_regeneration_rate_+%": 50
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueShrineBuffAlternating1",
+         "values": {
+          "local_gain_shrine_buff_every_10_seconds": 1
+         }
+        }
+       ],
+       "name": "The Hammer of Faith",
+       "quality": 20,
+       "rarity": "unique",
+       "sockets": [
+        "Metadata/Items/SoulCores/SoulCoreSpeed",
+        "Metadata/Items/SoulCores/RuneEnhancePerfect"
+       ],
+       "unique": "FourUniqueTwoHandMace13",
+       "variant": 1
+      },
+      "import-10": {
+       "base": "Metadata/Items/Flasks/FourFlaskLife9",
+       "flags": 0,
+       "ilvl": 81,
+       "mods": [
+        {
+         "group": "explicit",
+         "id": "FlaskChargesUsed5",
+         "values": {
+          "local_charges_used_+%": -27
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FlaskIncreasedRecoveryAmount7",
+         "values": {
+          "local_flask_amount_to_recover_+%": 75
+         }
+        }
+       ],
+       "name": "Ultimate Life Flask",
+       "quality": 20,
+       "rarity": "magic",
+       "sockets": []
+      },
+      "import-11": {
+       "base": "Metadata/Items/Flasks/FourCharm7",
+       "flags": 0,
+       "ilvl": 80,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "CharmImplicitUseOnSlow1",
+         "values": {
+          "local_flask_use_on_affected_by_slow": 1
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueCharmOnslaughtDuringEffect1",
+         "values": {
+          "charm_gain_onslaught_during_effect": 1
+         }
+        }
+       ],
+       "name": "The Fall of the Axe",
+       "quality": 0,
+       "rarity": "unique",
+       "sockets": [],
+       "unique": "FourUniqueCharm7",
+       "variant": 0
+      },
+      "import-12": {
+       "base": "Metadata/Items/Flasks/FourCharm1",
+       "flags": 0,
+       "ilvl": 68,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "CharmImplicitUseOnFreeze1",
+         "values": {
+          "local_flask_use_on_affected_by_freeze": 1
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "CharmGainManaOnUse6",
+         "values": {
+          "charm_recover_X_mana_when_used": 164
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FlaskChargesUsed3__",
+         "values": {
+          "local_charges_used_+%": -21
+         }
+        }
+       ],
+       "name": "Thawing Charm",
+       "quality": 0,
+       "rarity": "magic",
+       "sockets": []
+      },
+      "import-13": {
+       "base": "Metadata/Items/Flasks/FourCharm3",
+       "flags": 0,
+       "ilvl": 81,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "CharmImplicitUseOnPoison1",
+         "values": {
+          "local_flask_use_on_affected_by_poison": 1
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueCharmRecoverLifeBasedOnManaFlask1",
+         "values": {
+          "charm_recover_life_equal_to_x%_of_mana_flask_recovery_amount": 48
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueCharmRecoverManaBasedOnLifeFlask1",
+         "values": {
+          "charm_recover_mana_equal_to_x%_of_life_flask_recovery_amount": 19
+         }
+        }
+       ],
+       "name": "Arakaali's Gift",
+       "quality": 0,
+       "rarity": "unique",
+       "sockets": [],
+       "unique": "FourUniqueCharm3",
+       "variant": 0
+      },
+      "import-14": {
+       "base": "Metadata/Items/Flasks/FourFlaskMana9",
+       "flags": 0,
+       "ilvl": 82,
+       "mods": [
+        {
+         "group": "explicit",
+         "id": "FlaskIncreasedRecoverySpeed6",
+         "values": {
+          "local_flask_recovery_speed_+%": 67
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FlaskExtraCharges6",
+         "values": {
+          "local_max_charges_+%": 70
+         }
+        }
+       ],
+       "name": "Ultimate Mana Flask",
+       "quality": 14,
+       "rarity": "magic",
+       "sockets": []
+      },
+      "import-15": {
+       "base": "Metadata/Items/Weapons/TwoHandWeapons/Crossbows/FourCrossbow7Endgame",
+       "flags": 512,
+       "ilvl": 80,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "CrossbowImplicitGrenadeProjectiles1",
+         "values": {
+          "grenade_skill_number_of_additional_projectiles": 1
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating7",
+         "values": {
+          "local_accuracy_rating": 163,
+          "local_physical_damage_+%": 68
+         }
+        },
+        {
+         "group": "fractured",
+         "id": "LifeLeechLocal4",
+         "values": {
+          "local_life_leech_from_physical_damage_permyriad": 852
+         }
+        },
+        {
+         "group": "fractured",
+         "id": "LocalIncreasedPhysicalDamagePercent7",
+         "values": {
+          "local_physical_damage_+%": 164
+         }
+        },
+        {
+         "group": "crafted",
+         "id": "EssenceAttackSkillLevel2H1",
+         "values": {
+          "attack_skill_gem_level_+": 3
+         }
+        },
+        {
+         "group": "crafted",
+         "id": "AlloyAilmentMagnitude1",
+         "values": {
+          "ailment_effect_+%": 21
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LocalAddedPhysicalDamageTwoHand5",
+         "importedDesecrated": true,
+         "values": {
+          "local_maximum_added_physical_damage": 34,
+          "local_minimum_added_physical_damage": 14
+         }
+        }
+       ],
+       "name": "Corruption Core",
+       "quality": 20,
+       "rarity": "rare",
+       "sockets": [
+        "Metadata/Items/SoulCores/SoulCoreIgnite",
+        "Metadata/Items/SoulCores/RuneWarpingAdditionalCraftedMod"
+       ]
+      },
+      "import-2": {
+       "base": "Metadata/Items/Armours/Shields/FourShieldStr9",
+       "flags": 1,
+       "ilvl": 80,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "ShieldImplicitDisplayRaiseShield1",
+         "values": {}
+        },
+        {
+         "group": "unique",
+         "id": "UniqueLocalRunicWard1",
+         "values": {
+          "local_ward": 60
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueLocalIncreasedPhysicalDamageReductionRatingPercent24",
+         "values": {
+          "local_physical_damage_reduction_rating_+%": 288
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueLuckyBlockChance1",
+         "values": {
+          "base_block_chance_luck": 1
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueBaseBlockDamageTaken3",
+         "values": {
+          "base_block_%_damage_taken": 0
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueGrantsCastOnBlock1",
+         "values": {}
+        }
+       ],
+       "name": "Svalinn",
+       "quality": 20,
+       "rarity": "unique",
+       "sockets": [
+        "Metadata/Items/SoulCores/TalismanOx",
+        "Metadata/Items/SoulCores/TalismanOx"
+       ],
+       "unique": "FourUniqueExpedition1",
+       "variant": 4
+      },
+      "import-3": {
+       "base": "Metadata/Items/Armours/Helmets/FourHelmetStrDex7VerisiumUnique1",
+       "flags": 0,
+       "ilvl": 66,
+       "mods": [
+        {
+         "group": "unique",
+         "id": "UniqueLocalIncreasedArmourAndEvasion27",
+         "values": {
+          "local_armour_and_evasion_+%": 795
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueIncreasedAccuracy1",
+         "values": {
+          "accuracy_rating": 250
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueCriticalStrikeChance15",
+         "values": {
+          "critical_strike_chance_+%": 100
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueLifeRegeneration16",
+         "values": {
+          "base_life_regeneration_rate_per_minute": 3111
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueDisableChestSlot1",
+         "values": {
+          "disable_chest_slot": 1
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueUseTwoHandedWeaponOneHand1",
+         "values": {
+          "can_wield_2h_axe_sword_mace_in_one_hand": 1
+         }
+        },
+        {
+         "group": "unique",
+         "id": "LocalItemBenefitSocketableAsIfBodyArmourUnique__1",
+         "values": {
+          "local_item_benefit_socketable_as_if_body_armour": 1
+         }
+        }
+       ],
+       "name": "The Bringer of Rain",
+       "quality": 20,
+       "rarity": "unique",
+       "sockets": [
+        "Metadata/Items/SoulCores/SoulCoreMaxLife",
+        "Metadata/Items/SoulCores/RuneOfTheAncients20",
+        "Metadata/Items/SoulCores/RuneLifePerfect",
+        "Metadata/Items/SoulCores/RuneSpecial10"
+       ],
+       "unique": "FourUniqueHelmetStrDex7",
+       "variant": 2
+      },
+      "import-4": {
+       "base": "Metadata/Items/Amulets/FourAmulet4",
+       "flags": 0,
+       "ilvl": 67,
+       "instilled": [
+        "bleed32"
+       ],
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "AmuletImplicitDexterity1",
+         "values": {
+          "additional_dexterity": 15
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueMaximumLifeIncrease6",
+         "values": {
+          "maximum_life_+%": 10
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueManaRegeneration13",
+         "values": {
+          "mana_regeneration_rate_+%": 38
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueStrength2",
+         "values": {
+          "additional_strength": 18
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueGainMissingLifeBeforeHit1",
+         "values": {
+          "missing_life_%_gained_as_life_before_hit": 28
+         }
+        }
+       ],
+       "name": "Defiance of Destiny",
+       "quality": 0,
+       "rarity": "unique",
+       "sockets": [],
+       "unique": "FourUniqueAmulet8",
+       "variant": 0
+      },
+      "import-5": {
+       "base": "Metadata/Items/Rings/FourRing5",
+       "flags": 0,
+       "ilvl": 81,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "RingImplicitLightningResistance1",
+         "values": {
+          "base_lightning_damage_resistance_%": 30
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "ItemFoundRarityIncreasePrefix3",
+         "values": {
+          "base_item_found_rarity_+%": 18
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "IncreasedLife4",
+         "values": {
+          "base_maximum_life": 45
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "Intelligence8",
+         "values": {
+          "additional_intelligence": 32
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FireResist4",
+         "values": {
+          "base_fire_damage_resistance_%": 22
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "IncreasedMana8",
+         "values": {
+          "base_maximum_mana": 102
+         }
+        },
+        {
+         "group": "crafted",
+         "id": "ChaosResist4",
+         "values": {
+          "base_chaos_damage_resistance_%": 18
+         }
+        }
+       ],
+       "name": "Miracle Turn",
+       "quality": 0,
+       "rarity": "rare",
+       "sockets": []
+      },
+      "import-6": {
+       "base": "Metadata/Items/Rings/FourRing6",
+       "flags": 0,
+       "ilvl": 82,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "RingImplicitChaosResistance1",
+         "values": {
+          "base_chaos_damage_resistance_%": 10
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "ItemFoundRarityIncreasePrefix3",
+         "values": {
+          "base_item_found_rarity_+%": 17
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LifeGainedFromEnemyDeath6",
+         "values": {
+          "base_life_gained_on_enemy_death": 45
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "IncreasedLife6",
+         "values": {
+          "base_maximum_life": 97
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FireResist7",
+         "values": {
+          "base_fire_damage_resistance_%": 38
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "ColdResist8",
+         "values": {
+          "base_cold_damage_resistance_%": 41
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "AbyssModRingAmuletKurgalPrefixSpellDamageWhileEnergyShieldFull",
+         "importedDesecrated": true,
+         "values": {
+          "spell_damage_+%_while_es_full": 20
+         }
+        }
+       ],
+       "name": "Foe Hold",
+       "quality": 0,
+       "rarity": "rare",
+       "sockets": []
+      },
+      "import-7": {
+       "base": "Metadata/Items/Armours/Gloves/FourGlovesStrDex3Endgame",
+       "flags": 0,
+       "ilvl": 83,
+       "mods": [
+        {
+         "group": "explicit",
+         "id": "LocalBaseArmourAndEvasionRating3",
+         "values": {
+          "local_base_evasion_rating": 54,
+          "local_base_physical_damage_reduction_rating": 54
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "ArmourAppliesToElementalDamage5",
+         "values": {
+          "armour_%_applies_to_fire_cold_lightning_damage": 42
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LocalIncreasedArmourAndEvasion7",
+         "values": {
+          "local_armour_and_evasion_+%": 93
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "ColdResist8",
+         "values": {
+          "base_cold_damage_resistance_%": 42
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LightningResist8",
+         "values": {
+          "base_lightning_damage_resistance_%": 44
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "IncreasedMana7",
+         "importedDesecrated": true,
+         "values": {
+          "base_maximum_mana": 82
+         }
+        }
+       ],
+       "name": "Brood Palm",
+       "quality": 20,
+       "rarity": "rare",
+       "sockets": [
+        "Metadata/Items/SoulCores/SoulCoreSpecial3"
+       ]
+      },
+      "import-8": {
+       "base": "Metadata/Items/Belts/FourBelt11",
+       "flags": 0,
+       "ilvl": 80,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "BeltImplicitFlaskPassiveChargeGain1",
+         "values": {
+          "generate_x_charges_for_any_flask_per_minute": 18
+         }
+        },
+        {
+         "group": "implicit",
+         "id": "BeltImplicitCharmSlots3",
+         "values": {
+          "local_charm_slots": 2
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "BeltFlaskChargeGeneration5",
+         "values": {
+          "generate_x_charges_for_any_flask_per_minute": 34
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "BeltReducedFlaskChargesUsed5",
+         "values": {
+          "flask_charges_used_+%": -20
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FireResist6",
+         "values": {
+          "base_fire_damage_resistance_%": 34
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LightningResist4",
+         "values": {
+          "base_lightning_damage_resistance_%": 21
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "IncreasedPhysicalDamageReductionRating8_",
+         "values": {
+          "base_physical_damage_reduction_rating": 257
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "IncreasedLife6",
+         "values": {
+          "base_maximum_life": 88
+         }
+        }
+       ],
+       "name": "Skull Girdle",
+       "quality": 0,
+       "rarity": "rare",
+       "sockets": []
+      },
+      "import-9": {
+       "base": "Metadata/Items/Armours/Boots/FourBootsStrDex3Endgame",
+       "flags": 513,
+       "ilvl": 80,
+       "mods": [
+        {
+         "group": "explicit",
+         "id": "MovementVelocity4",
+         "values": {
+          "base_movement_velocity_+%": 25
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LocalIncreasedArmourAndEvasion4",
+         "values": {
+          "local_armour_and_evasion_+%": 58
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FireResist4",
+         "values": {
+          "base_fire_damage_resistance_%": 25
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "ColdResist6",
+         "values": {
+          "base_cold_damage_resistance_%": 35
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LightningResist6",
+         "values": {
+          "base_lightning_damage_resistance_%": 34
+         }
+        },
+        {
+         "group": "fractured",
+         "id": "IncreasedLife8",
+         "values": {
+          "base_maximum_life": 138
+         }
+        }
+       ],
+       "name": "Nemesis Spark",
+       "quality": 20,
+       "rarity": "rare",
+       "sockets": [
+        "Metadata/Items/SoulCores/SoulCoreSpecial2"
+       ]
+      }
+     },
+     "releaseVersion": "1.0.0.3.3",
+     "schemaVersion": 1,
+     "sets": [
+      {
+       "id": "set-1",
+       "slots": {
+        "Amulet": "import-4",
+        "Belt": "import-8",
+        "Boots": "import-9",
+        "Charm1": "import-11",
+        "Charm2": "import-12",
+        "Charm3": "import-13",
+        "Flask1": "import-10",
+        "Flask2": "import-14",
+        "Gloves": "import-7",
+        "Helm": "import-3",
+        "Offhand": "import-2",
+        "Ring": "import-5",
+        "Ring2": "import-6",
+        "Weapon": "import-1",
+        "Weapon2": "import-15"
+       }
+      }
+     ]
+    },
+    "guideSections": [
+     {
+      "id": "variantOverview",
+      "content": "<p>Leveling variant: <b>crossbow</b> swap.</p>"
+     }
+    ],
+    "level": 93,
+    "passives": "{\"passive_tree\":{\"type\":\"passives\",\"version\":405,\"charClass\":\"StrDexFourb\",\"ascendancy\":\"Mercenary3\",\"active\":0,\"variants\":[{\"history\":[{\"add\":[{\"id\":55,\"set\":2},244,{\"id\":354,\"set\":1},364,1019,1773,2455,2814,2843,2847,3084,{\"id\":3109,\"set\":1},4525,{\"id\":6660,\"set\":2},7526,7716,8092,8493,{\"id\":8510,\"set\":2},8697,9020,9736,{\"id\":9737,\"set\":1},10998,11641,11786,{\"id\":11980,\"set\":1},{\"id\":12245,\"set\":2},{\"id\":12293,\"set\":2},{\"id\":13030,\"set\":2},13081,14205,{\"id\":14343,\"set\":2},14429,{\"id\":16484,\"set\":1},17702,{\"id\":17717,\"set\":2},{\"id\":17867,\"set\":1},18157,18923,19598,{\"id\":20397,\"set\":1},{\"id\":20504,\"set\":1},20952,{\"id\":21077,\"set\":1},21274,21438,{\"id\":21572,\"set\":2},21755,21762,{\"id\":22057,\"set\":1},23702,24367,{\"id\":24813,\"set\":1},24922,25619,25753,25990,{\"id\":26952,\"set\":2},{\"id\":27262,\"set\":2},28175,28304,28492,28876,29447,{\"id\":29514,\"set\":1},{\"id\":30143,\"set\":1},30905,30996,31626,31903,32932,32976,33420,{\"id\":33445,\"set\":1},33838,34201,34202,34882,35265,36044,{\"id\":36169,\"set\":1},36298,{\"id\":36325,\"set\":2},{\"id\":36522,\"set\":1},{\"id\":36808,\"set\":1},{\"id\":37092,\"set\":1},{\"id\":37244,\"set\":1},37258,37767,38779,38895,{\"id\":39050,\"set\":2},{\"id\":39884,\"set\":2},40918,41210,43461,43562,43578,{\"id\":44487,\"set\":2},44605,44836,45037,{\"id\":45137,\"set\":2},45248,{\"id\":48429,\"set\":1},48588,48635,{\"id\":49110,\"set\":2},49285,49657,50516,50986,51048,51213,51299,51561,52125,{\"id\":52274,\"set\":1},52746,{\"id\":52836,\"set\":1},54099,{\"id\":54148,\"set\":2},54282,{\"id\":54746,\"set\":2},{\"id\":55449,\"set\":2},55536,55582,55802,{\"id\":55817,\"set\":1},56608,{\"id\":56806,\"set\":1},56978,{\"id\":58713,\"set\":2},58814,59028,{\"id\":59661,\"set\":2},59915,60287,60735,61318,61976,{\"id\":62310,\"set\":2},62498,63445,63526,63731,{\"id\":64326,\"set\":2},64471,64747]}],\"attributes\":{\"2847\":2,\"7526\":0,\"8493\":1,\"16484\":0,\"17702\":1,\"18923\":2,\"20952\":1,\"21274\":1,\"21755\":0,\"21762\":0,\"24922\":0,\"28175\":1,\"28304\":0,\"31903\":0,\"34201\":2,\"35265\":0,\"37258\":0,\"48635\":1,\"49657\":1,\"51048\":1,\"51299\":0,\"51561\":0,\"52125\":0,\"54099\":0,\"54282\":1,\"55802\":0,\"56608\":1,\"56978\":2,\"58814\":0,\"60287\":0,\"61976\":0,\"62498\":0,\"63526\":1,\"64471\":0},\"masteries\":{},\"jewels\":{\"19598\":{\"base\":\"Metadata/Items/Jewels/JewelInt\",\"name\":\"Dragon Shine\",\"rarity\":\"rare\",\"ilvl\":60,\"quality\":0,\"flags\":0,\"mods\":[{\"id\":\"JewelIgniteEffect\",\"group\":\"explicit\",\"values\":{\"base_ignite_effect_+%\":11}},{\"id\":\"JewelAilmentEffect\",\"group\":\"explicit\",\"values\":{\"ailment_effect_+%\":12}},{\"id\":\"JewelEnergy\",\"group\":\"explicit\",\"values\":{\"energy_generated_+%\":7}}],\"sockets\":[]},\"36044\":{\"base\":\"Metadata/Items/Jewels/JewelRadiusStr\",\"name\":\"Oblivion Star\",\"rarity\":\"rare\",\"ilvl\":80,\"quality\":0,\"flags\":0,\"mods\":[{\"id\":\"JewelRadiusImplicit\",\"group\":\"implicit\",\"values\":{\"local_jewel_effect_base_radius\":1000}},{\"id\":\"JewelRadiusStunBuildup\",\"group\":\"explicit\",\"values\":{\"hit_damage_stun_multiplier_+%\":6}},{\"id\":\"JewelRadiusIgniteEffect\",\"group\":\"explicit\",\"values\":{\"base_ignite_effect_+%\":5}},{\"id\":\"JewelRadiusBlock\",\"group\":\"explicit\",\"values\":{\"block_chance_+%\":3}},{\"id\":\"JewelRadiusRagewhenHit\",\"group\":\"explicit\",\"values\":{\"gain_x_rage_when_hit\":2}}],\"sockets\":[]},\"60735\":{\"base\":\"Metadata/Items/Jewels/JewelInt\",\"name\":\"Sol Curio\",\"rarity\":\"rare\",\"ilvl\":68,\"quality\":0,\"flags\":0,\"mods\":[{\"id\":\"JewelManaRegeneration\",\"group\":\"explicit\",\"values\":{\"mana_regeneration_rate_+%\":10}},{\"id\":\"JewelIgniteEffect\",\"group\":\"explicit\",\"values\":{\"base_ignite_effect_+%\":11}},{\"id\":\"JewelAilmentEffect\",\"group\":\"explicit\",\"values\":{\"ailment_effect_+%\":11}},{\"id\":\"JewelHazardRearmChance\",\"group\":\"explicit\",\"values\":{\"hazard_rearm_surpassing_%_chance\":5}}],\"sockets\":[]}}}]}}",
+    "skill": {
+     "0_0": {
+      "key": "Metadata/Items/Gem/SkillGemPlayerDefault2HMace",
+      "level": 20,
+      "name": "Mace Strike",
+      "quality": 0,
+      "weaponSet": 1
+     },
+     "0_1": {
+      "key": "Metadata/Items/Gems/SupportGemRage",
+      "level": 1,
+      "name": "Rage I",
+      "quality": 0
+     },
+     "0_2": {
+      "key": "Metadata/Items/Gems/SupportGemPrimalArmament",
+      "level": 1,
+      "name": "Elemental Armament I",
+      "quality": 0
+     },
+     "0_3": {
+      "key": "Metadata/Items/Gems/SupportGemCloseCombatTwo",
+      "level": 1,
+      "name": "Close Combat II",
+      "quality": 0
+     },
+     "0_4": {
+      "key": "Metadata/Items/Gems/SupportGemMartialTempo",
+      "level": 1,
+      "name": "Rapid Attacks I",
+      "quality": 0
+     },
+     "0_5": {
+      "key": "Metadata/Items/Gem/SupportGemTacatisIre",
+      "level": 1,
+      "name": "Tacati's Ire",
+      "quality": 0
+     },
+     "10_0": {
+      "key": "Metadata/Items/Gem/SkillGemIncendiaryShot",
+      "level": 20,
+      "name": "燃烧射击",
+      "quality": 20,
+      "weaponSet": 2
+     },
+     "10_1": {
+      "key": "Metadata/Items/Gems/SupportGemIgnitionThree",
+      "level": 1,
+      "name": "点燃 III",
+      "quality": 0
+     },
+     "10_2": {
+      "key": "Metadata/Items/Gems/SupportGemSearingFlameThree",
+      "level": 1,
+      "name": "焚躯烈焰 III",
+      "quality": 0
+     },
+     "10_3": {
+      "key": "Metadata/Items/Gems/SupportGemPrimalArmamentTwo",
+      "level": 1,
+      "name": "元素军械 II",
+      "quality": 0
+     },
+     "10_4": {
+      "key": "Metadata/Items/Gems/SupportGemCloseCombatTwo",
+      "level": 1,
+      "name": "近战 II",
+      "quality": 0
+     },
+     "10_5": {
+      "key": "Metadata/Items/Gem/SupportGemSwiftAfflictionTwo",
+      "level": 1,
+      "name": "极速腐化 II",
+      "quality": 0
+     },
+     "11_0": {
+      "key": "Metadata/Items/Gems/SkillGemTornado",
+      "level": 11,
+      "name": "Tornado",
+      "quality": 15,
+      "weaponSet": 0
+     },
+     "11_1": {
+      "key": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo",
+      "level": 1,
+      "name": "Magnified Area II",
+      "quality": 0
+     },
+     "11_2": {
+      "key": "Metadata/Items/Gems/SupportGemPersistenceTwo",
+      "level": 1,
+      "name": "Prolonged Duration II",
+      "quality": 0
+     },
+     "11_3": {
+      "key": "Metadata/Items/Gem/SupportGemMorganasTempest",
+      "level": 1,
+      "name": "Morgana's Tempest",
+      "quality": 0
+     },
+     "11_4": {
+      "key": "Metadata/Items/Gems/SupportGemArcaneTempoTwo",
+      "level": 1,
+      "name": "Rapid Casting II",
+      "quality": 0
+     },
+     "12_0": {
+      "key": "Metadata/Items/Gem/SkillGemRapidShot",
+      "level": 14,
+      "name": "快速射击",
+      "quality": 0,
+      "weaponSet": 2
+     },
+     "12_1": {
+      "key": "Metadata/Items/Gems/SupportGemImmolate",
+      "level": 1,
+      "name": "焚祭",
+      "quality": 0
+     },
+     "12_2": {
+      "key": "Metadata/Items/Gems/SupportGemFireInfusion",
+      "level": 1,
+      "name": "火焰协调",
+      "quality": 0
+     },
+     "12_3": {
+      "key": "Metadata/Items/Gems/SupportGemMartialTempoTwo",
+      "level": 1,
+      "name": "快速攻击 II",
+      "quality": 0
+     },
+     "13_0": {
+      "key": "Metadata/Items/Gem/SkillGemAlchemistsBoon",
+      "level": 12,
+      "name": "Alchemist's Boon",
+      "quality": 20,
+      "weaponSet": 0
+     },
+     "13_1": {
+      "key": "Metadata/Items/Gems/SupportGemPrecision",
+      "level": 1,
+      "name": "Precision I",
+      "quality": 0
+     },
+     "1_0": {
+      "key": "Metadata/Items/Gem/SkillGemPlayerDefaultCrossbow",
+      "level": 20,
+      "name": "Crossbow Shot",
+      "quality": 0,
+      "weaponSet": 2
+     },
+     "1_1": {
+      "key": "Metadata/Items/Gems/SupportGemPin",
+      "level": 1,
+      "name": "Pin",
+      "quality": 0
+     },
+     "1_2": {
+      "key": "Metadata/Items/Gems/SupportGemScattershotTwo",
+      "level": 1,
+      "name": "Multishot II",
+      "quality": 0
+     },
+     "2_0": {
+      "key": "Metadata/Items/Gems/SkillGemAscendancyVirtuousBarrier",
+      "level": 20,
+      "name": "Virtuous Barrier",
+      "quality": 0,
+      "weaponSet": 0
+     },
+     "3_0": {
+      "key": "Metadata/Items/Gems/SkillGemCastOnBlock",
+      "level": 18,
+      "name": "Cast on Block",
+      "quality": 0,
+      "weaponSet": 1
+     },
+     "3_1": {
+      "key": "Metadata/Items/Gem/SkillGemElementalWeakness",
+      "level": 18,
+      "name": "Elemental Weakness",
+      "quality": 0
+     },
+     "3_2": {
+      "key": "Metadata/Items/Gems/SupportGemHeightenedCurse",
+      "level": 1,
+      "name": "Heightened Curse",
+      "quality": 0
+     },
+     "3_3": {
+      "key": "Metadata/Items/Gem/SupportGemCursedGround",
+      "level": 1,
+      "name": "Cursed Ground",
+      "quality": 0
+     },
+     "3_4": {
+      "key": "Metadata/Items/Gems/SupportGemFireMastery",
+      "level": 1,
+      "name": "Fire Mastery",
+      "quality": 0
+     },
+     "4_0": {
+      "key": "Metadata/Items/Gem/SkillGemShieldBlock",
+      "level": 20,
+      "name": "Raise Shield",
+      "quality": 0,
+      "weaponSet": 1
+     },
+     "4_1": {
+      "key": "Metadata/Items/Gems/SupportGemPrimalArmament",
+      "level": 1,
+      "name": "Elemental Armament I",
+      "quality": 0
+     },
+     "4_2": {
+      "key": "Metadata/Items/Gem/SupportGemVanguard",
+      "level": 1,
+      "name": "Vanguard I",
+      "quality": 0
+     },
+     "4_3": {
+      "key": "Metadata/Items/Gems/SupportGemRage",
+      "level": 1,
+      "name": "Rage I",
+      "quality": 0
+     },
+     "4_4": {
+      "key": "Metadata/Items/Gems/SupportGemMartialTempo",
+      "level": 1,
+      "name": "Rapid Attacks I",
+      "quality": 0
+     },
+     "4_5": {
+      "key": "Metadata/Items/Gems/SupportGemBullseye",
+      "level": 1,
+      "name": "Heightened Accuracy I",
+      "quality": 0
+     },
+     "5_0": {
+      "key": "Metadata/Items/Gems/SkillGemInfernalCry",
+      "level": 9,
+      "name": "Infernal Cry",
+      "quality": 0,
+      "weaponSet": 0
+     },
+     "5_1": {
+      "key": "Metadata/Items/Gem/SupportGemInhibitor",
+      "level": 1,
+      "name": "Charge Inhibitor",
+      "quality": 0
+     },
+     "5_2": {
+      "key": "Metadata/Items/Gems/SupportGemPin",
+      "level": 1,
+      "name": "Pin",
+      "quality": 0
+     },
+     "5_3": {
+      "key": "Metadata/Items/Gems/SupportGemLifetap",
+      "level": 1,
+      "name": "Lifetap",
+      "quality": 0
+     },
+     "5_4": {
+      "key": "Metadata/Items/Gems/SupportGemMobility",
+      "level": 1,
+      "name": "Mobility",
+      "quality": 0
+     },
+     "6_0": {
+      "key": "Metadata/Items/Gem/SkillGemEmergencyReload",
+      "level": 18,
+      "name": "紧急装填",
+      "quality": 20,
+      "weaponSet": 2
+     },
+     "6_1": {
+      "key": "Metadata/Items/Gems/SupportGemIngenuityTwo",
+      "level": 1,
+      "name": "冷却回复 II",
+      "quality": 0
+     },
+     "6_2": {
+      "key": "Metadata/Items/Gems/SupportGemInspirationTwo",
+      "level": 1,
+      "name": "效能 II",
+      "quality": 0
+     },
+     "7_0": {
+      "key": "Metadata/Items/Gem/SkillGemScrapCollector",
+      "level": 11,
+      "name": "Scrap Collector",
+      "quality": 20,
+      "weaponSet": 0
+     },
+     "7_1": {
+      "key": "Metadata/Items/Gem/SupportGemInterlude",
+      "level": 1,
+      "name": "Remnant Potency",
+      "quality": 0
+     },
+     "7_2": {
+      "key": "Metadata/Items/Gem/SupportGemDissipateTwo",
+      "level": 1,
+      "name": "Harmonic Remnants II",
+      "quality": 0
+     },
+     "7_3": {
+      "key": "Metadata/Items/Gems/SupportGemAdditionalRemnantTwo",
+      "level": 1,
+      "name": "Abundant Remnants II",
+      "quality": 0
+     },
+     "8_0": {
+      "key": "Metadata/Items/Gem/SkillGemWitheringPresence",
+      "level": 10,
+      "name": "Withering Presence",
+      "quality": 20,
+      "weaponSet": 0
+     },
+     "8_1": {
+      "key": "Metadata/Items/Gems/SupportGemPersistenceTwo",
+      "level": 1,
+      "name": "Prolonged Duration II",
+      "quality": 0
+     },
+     "9_0": {
+      "key": "Metadata/Items/Gem/SkillGemOilGrenade",
+      "level": 19,
+      "name": "黏油榴弹",
+      "quality": 20,
+      "weaponSet": 1
+     },
+     "9_1": {
+      "key": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo",
+      "level": 1,
+      "name": "范围扩大 II",
+      "quality": 0
+     },
+     "9_2": {
+      "key": "Metadata/Items/Gem/SupportGemUhtredsRite",
+      "level": 1,
+      "name": "乌崔德仪式",
+      "quality": 0
+     },
+     "9_3": {
+      "key": "Metadata/Items/Gem/SupportGemSuffuse",
+      "level": 1,
+      "name": "侵蚀地面",
+      "quality": 0
+     },
+     "9_4": {
+      "key": "Metadata/Items/Gem/SupportGemExpediteTwo",
+      "level": 1,
+      "name": "短暂引信 II",
+      "quality": 0
+     },
+     "9_5": {
+      "key": "Metadata/Items/Gems/SupportGemNovaProjectiles",
+      "level": 1,
+      "name": "新星投射物",
+      "quality": 0
+     }
+    },
+    "skillGroupOrder": [
+     0,
+     1,
+     3,
+     4,
+     9,
+     6,
+     10,
+     12,
+     5,
+     8,
+     7,
+     11,
+     13,
+     2
+    ],
+    "storyRewards": {},
+    "name": "Leveling"
+   },
+   {
+    "gear": {
+     "active": 0,
+     "items": {
+      "import-1": {
+       "base": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/FourTwoHandMace13",
+       "flags": 0,
+       "ilvl": 81,
+       "mods": [
+        {
+         "group": "unique",
+         "id": "UniqueLocalIncreasedPhysicalDamagePercent9",
+         "values": {
+          "local_physical_damage_+%": 350
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueLocalIncreasedAttackSpeed4",
+         "values": {
+          "local_attack_speed_+%": -10
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueAllResistances17",
+         "values": {
+          "base_resist_all_elements_%": 10
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueManaRegeneration29",
+         "values": {
+          "mana_regeneration_rate_+%": 50
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueShrineBuffAlternating1",
+         "values": {
+          "local_gain_shrine_buff_every_10_seconds": 1
+         }
+        }
+       ],
+       "name": "The Hammer of Faith",
+       "quality": 20,
+       "rarity": "unique",
+       "sockets": [
+        "Metadata/Items/SoulCores/SoulCoreSpeed",
+        "Metadata/Items/SoulCores/RuneEnhancePerfect"
+       ],
+       "unique": "FourUniqueTwoHandMace13",
+       "variant": 1
+      },
+      "import-10": {
+       "base": "Metadata/Items/Flasks/FourFlaskLife9",
+       "flags": 0,
+       "ilvl": 81,
+       "mods": [
+        {
+         "group": "explicit",
+         "id": "FlaskChargesUsed5",
+         "values": {
+          "local_charges_used_+%": -27
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FlaskIncreasedRecoveryAmount7",
+         "values": {
+          "local_flask_amount_to_recover_+%": 75
+         }
+        }
+       ],
+       "name": "Ultimate Life Flask",
+       "quality": 20,
+       "rarity": "magic",
+       "sockets": []
+      },
+      "import-11": {
+       "base": "Metadata/Items/Flasks/FourCharm7",
+       "flags": 0,
+       "ilvl": 80,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "CharmImplicitUseOnSlow1",
+         "values": {
+          "local_flask_use_on_affected_by_slow": 1
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueCharmOnslaughtDuringEffect1",
+         "values": {
+          "charm_gain_onslaught_during_effect": 1
+         }
+        }
+       ],
+       "name": "The Fall of the Axe",
+       "quality": 0,
+       "rarity": "unique",
+       "sockets": [],
+       "unique": "FourUniqueCharm7",
+       "variant": 0
+      },
+      "import-12": {
+       "base": "Metadata/Items/Flasks/FourCharm1",
+       "flags": 0,
+       "ilvl": 68,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "CharmImplicitUseOnFreeze1",
+         "values": {
+          "local_flask_use_on_affected_by_freeze": 1
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "CharmGainManaOnUse6",
+         "values": {
+          "charm_recover_X_mana_when_used": 164
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FlaskChargesUsed3__",
+         "values": {
+          "local_charges_used_+%": -21
+         }
+        }
+       ],
+       "name": "Thawing Charm",
+       "quality": 0,
+       "rarity": "magic",
+       "sockets": []
+      },
+      "import-13": {
+       "base": "Metadata/Items/Flasks/FourCharm3",
+       "flags": 0,
+       "ilvl": 81,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "CharmImplicitUseOnPoison1",
+         "values": {
+          "local_flask_use_on_affected_by_poison": 1
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueCharmRecoverLifeBasedOnManaFlask1",
+         "values": {
+          "charm_recover_life_equal_to_x%_of_mana_flask_recovery_amount": 48
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueCharmRecoverManaBasedOnLifeFlask1",
+         "values": {
+          "charm_recover_mana_equal_to_x%_of_life_flask_recovery_amount": 19
+         }
+        }
+       ],
+       "name": "Arakaali's Gift",
+       "quality": 0,
+       "rarity": "unique",
+       "sockets": [],
+       "unique": "FourUniqueCharm3",
+       "variant": 0
+      },
+      "import-14": {
+       "base": "Metadata/Items/Flasks/FourFlaskMana9",
+       "flags": 0,
+       "ilvl": 82,
+       "mods": [
+        {
+         "group": "explicit",
+         "id": "FlaskIncreasedRecoverySpeed6",
+         "values": {
+          "local_flask_recovery_speed_+%": 67
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FlaskExtraCharges6",
+         "values": {
+          "local_max_charges_+%": 70
+         }
+        }
+       ],
+       "name": "Ultimate Mana Flask",
+       "quality": 14,
+       "rarity": "magic",
+       "sockets": []
+      },
+      "import-15": {
+       "base": "Metadata/Items/Weapons/TwoHandWeapons/Crossbows/FourCrossbow7Endgame",
+       "flags": 512,
+       "ilvl": 80,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "CrossbowImplicitGrenadeProjectiles1",
+         "values": {
+          "grenade_skill_number_of_additional_projectiles": 1
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating7",
+         "values": {
+          "local_accuracy_rating": 163,
+          "local_physical_damage_+%": 68
+         }
+        },
+        {
+         "group": "fractured",
+         "id": "LifeLeechLocal4",
+         "values": {
+          "local_life_leech_from_physical_damage_permyriad": 852
+         }
+        },
+        {
+         "group": "fractured",
+         "id": "LocalIncreasedPhysicalDamagePercent7",
+         "values": {
+          "local_physical_damage_+%": 164
+         }
+        },
+        {
+         "group": "crafted",
+         "id": "EssenceAttackSkillLevel2H1",
+         "values": {
+          "attack_skill_gem_level_+": 3
+         }
+        },
+        {
+         "group": "crafted",
+         "id": "AlloyAilmentMagnitude1",
+         "values": {
+          "ailment_effect_+%": 21
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LocalAddedPhysicalDamageTwoHand5",
+         "importedDesecrated": true,
+         "values": {
+          "local_maximum_added_physical_damage": 34,
+          "local_minimum_added_physical_damage": 14
+         }
+        }
+       ],
+       "name": "Corruption Core",
+       "quality": 20,
+       "rarity": "rare",
+       "sockets": [
+        "Metadata/Items/SoulCores/SoulCoreIgnite",
+        "Metadata/Items/SoulCores/RuneWarpingAdditionalCraftedMod"
+       ]
+      },
+      "import-2": {
+       "base": "Metadata/Items/Armours/Shields/FourShieldStr9",
+       "flags": 1,
+       "ilvl": 80,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "ShieldImplicitDisplayRaiseShield1",
+         "values": {}
+        },
+        {
+         "group": "unique",
+         "id": "UniqueLocalRunicWard1",
+         "values": {
+          "local_ward": 60
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueLocalIncreasedPhysicalDamageReductionRatingPercent24",
+         "values": {
+          "local_physical_damage_reduction_rating_+%": 288
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueLuckyBlockChance1",
+         "values": {
+          "base_block_chance_luck": 1
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueBaseBlockDamageTaken3",
+         "values": {
+          "base_block_%_damage_taken": 0
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueGrantsCastOnBlock1",
+         "values": {}
+        }
+       ],
+       "name": "史瓦林",
+       "quality": 20,
+       "rarity": "unique",
+       "sockets": [
+        "Metadata/Items/SoulCores/TalismanOx",
+        "Metadata/Items/SoulCores/TalismanOx"
+       ],
+       "unique": "FourUniqueExpedition1",
+       "variant": 4
+      },
+      "import-3": {
+       "base": "Metadata/Items/Armours/Helmets/FourHelmetStrDex7VerisiumUnique1",
+       "flags": 0,
+       "ilvl": 66,
+       "mods": [
+        {
+         "group": "unique",
+         "id": "UniqueLocalIncreasedArmourAndEvasion27",
+         "values": {
+          "local_armour_and_evasion_+%": 795
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueIncreasedAccuracy1",
+         "values": {
+          "accuracy_rating": 250
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueCriticalStrikeChance15",
+         "values": {
+          "critical_strike_chance_+%": 100
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueLifeRegeneration16",
+         "values": {
+          "base_life_regeneration_rate_per_minute": 3111
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueDisableChestSlot1",
+         "values": {
+          "disable_chest_slot": 1
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueUseTwoHandedWeaponOneHand1",
+         "values": {
+          "can_wield_2h_axe_sword_mace_in_one_hand": 1
+         }
+        },
+        {
+         "group": "unique",
+         "id": "LocalItemBenefitSocketableAsIfBodyArmourUnique__1",
+         "values": {
+          "local_item_benefit_socketable_as_if_body_armour": 1
+         }
+        }
+       ],
+       "name": "The Bringer of Rain",
+       "quality": 20,
+       "rarity": "unique",
+       "sockets": [
+        "Metadata/Items/SoulCores/SoulCoreMaxLife",
+        "Metadata/Items/SoulCores/RuneOfTheAncients20",
+        "Metadata/Items/SoulCores/RuneLifePerfect",
+        "Metadata/Items/SoulCores/RuneSpecial10"
+       ],
+       "unique": "FourUniqueHelmetStrDex7",
+       "variant": 2
+      },
+      "import-4": {
+       "base": "Metadata/Items/Amulets/FourAmulet4",
+       "flags": 0,
+       "ilvl": 67,
+       "instilled": [
+        "bleed32"
+       ],
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "AmuletImplicitDexterity1",
+         "values": {
+          "additional_dexterity": 15
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueMaximumLifeIncrease6",
+         "values": {
+          "maximum_life_+%": 10
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueManaRegeneration13",
+         "values": {
+          "mana_regeneration_rate_+%": 38
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueStrength2",
+         "values": {
+          "additional_strength": 18
+         }
+        },
+        {
+         "group": "unique",
+         "id": "UniqueGainMissingLifeBeforeHit1",
+         "values": {
+          "missing_life_%_gained_as_life_before_hit": 28
+         }
+        }
+       ],
+       "name": "Defiance of Destiny",
+       "quality": 0,
+       "rarity": "unique",
+       "sockets": [],
+       "unique": "FourUniqueAmulet8",
+       "variant": 0
+      },
+      "import-5": {
+       "base": "Metadata/Items/Rings/FourRing5",
+       "flags": 0,
+       "ilvl": 81,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "RingImplicitLightningResistance1",
+         "values": {
+          "base_lightning_damage_resistance_%": 30
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "ItemFoundRarityIncreasePrefix3",
+         "values": {
+          "base_item_found_rarity_+%": 18
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "IncreasedLife4",
+         "values": {
+          "base_maximum_life": 45
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "Intelligence8",
+         "values": {
+          "additional_intelligence": 32
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FireResist4",
+         "values": {
+          "base_fire_damage_resistance_%": 22
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "IncreasedMana8",
+         "values": {
+          "base_maximum_mana": 102
+         }
+        },
+        {
+         "group": "crafted",
+         "id": "ChaosResist4",
+         "values": {
+          "base_chaos_damage_resistance_%": 18
+         }
+        }
+       ],
+       "name": "Miracle Turn",
+       "quality": 0,
+       "rarity": "rare",
+       "sockets": []
+      },
+      "import-6": {
+       "base": "Metadata/Items/Rings/FourRing6",
+       "flags": 0,
+       "ilvl": 82,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "RingImplicitChaosResistance1",
+         "values": {
+          "base_chaos_damage_resistance_%": 10
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "ItemFoundRarityIncreasePrefix3",
+         "values": {
+          "base_item_found_rarity_+%": 17
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LifeGainedFromEnemyDeath6",
+         "values": {
+          "base_life_gained_on_enemy_death": 45
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "IncreasedLife6",
+         "values": {
+          "base_maximum_life": 97
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FireResist7",
+         "values": {
+          "base_fire_damage_resistance_%": 38
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "ColdResist8",
+         "values": {
+          "base_cold_damage_resistance_%": 41
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "AbyssModRingAmuletKurgalPrefixSpellDamageWhileEnergyShieldFull",
+         "importedDesecrated": true,
+         "values": {
+          "spell_damage_+%_while_es_full": 20
+         }
+        }
+       ],
+       "name": "Foe Hold",
+       "quality": 0,
+       "rarity": "rare",
+       "sockets": []
+      },
+      "import-7": {
+       "base": "Metadata/Items/Armours/Gloves/FourGlovesStrDex3Endgame",
+       "flags": 0,
+       "ilvl": 83,
+       "mods": [
+        {
+         "group": "explicit",
+         "id": "LocalBaseArmourAndEvasionRating3",
+         "values": {
+          "local_base_evasion_rating": 54,
+          "local_base_physical_damage_reduction_rating": 54
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "ArmourAppliesToElementalDamage5",
+         "values": {
+          "armour_%_applies_to_fire_cold_lightning_damage": 42
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LocalIncreasedArmourAndEvasion7",
+         "values": {
+          "local_armour_and_evasion_+%": 93
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "ColdResist8",
+         "values": {
+          "base_cold_damage_resistance_%": 42
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LightningResist8",
+         "values": {
+          "base_lightning_damage_resistance_%": 44
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "IncreasedMana7",
+         "importedDesecrated": true,
+         "values": {
+          "base_maximum_mana": 82
+         }
+        },
+        {
+         "group": "desecrated",
+         "id": "AbyssModGenWeaponAmanamuSuffixSpiritReservationEfficiency",
+         "values": {
+          "base_spirit_reservation_efficiency_+%": 8
+         }
+        }
+       ],
+       "name": "Brood Palm",
+       "quality": 20,
+       "rarity": "rare",
+       "sockets": [
+        "Metadata/Items/SoulCores/SoulCoreSpecial3",
+        "Metadata/Items/SoulCores/NotARealCore"
+       ]
+      },
+      "import-8": {
+       "base": "Metadata/Items/Belts/FourBelt11",
+       "flags": 0,
+       "ilvl": 80,
+       "mods": [
+        {
+         "group": "implicit",
+         "id": "BeltImplicitFlaskPassiveChargeGain1",
+         "values": {
+          "generate_x_charges_for_any_flask_per_minute": 18
+         }
+        },
+        {
+         "group": "implicit",
+         "id": "BeltImplicitCharmSlots3",
+         "values": {
+          "local_charm_slots": 2
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "BeltFlaskChargeGeneration5",
+         "values": {
+          "generate_x_charges_for_any_flask_per_minute": 34
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "BeltReducedFlaskChargesUsed5",
+         "values": {
+          "flask_charges_used_+%": -20
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FireResist6",
+         "values": {
+          "base_fire_damage_resistance_%": 34
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LightningResist4",
+         "values": {
+          "base_lightning_damage_resistance_%": 21
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "IncreasedPhysicalDamageReductionRating8_",
+         "values": {
+          "base_physical_damage_reduction_rating": 257
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "IncreasedLife6",
+         "values": {
+          "base_maximum_life": 88
+         }
+        }
+       ],
+       "name": "Skull Girdle",
+       "quality": 0,
+       "rarity": "rare",
+       "sockets": []
+      },
+      "import-9": {
+       "base": "Metadata/Items/Armours/Boots/FourBootsStrDex3Endgame",
+       "flags": 513,
+       "ilvl": 80,
+       "mods": [
+        {
+         "group": "explicit",
+         "id": "MovementVelocity4",
+         "values": {
+          "base_movement_velocity_+%": 25
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LocalIncreasedArmourAndEvasion4",
+         "values": {
+          "local_armour_and_evasion_+%": 58
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "FireResist4",
+         "values": {
+          "base_fire_damage_resistance_%": 25
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "ColdResist6",
+         "values": {
+          "base_cold_damage_resistance_%": 35
+         }
+        },
+        {
+         "group": "explicit",
+         "id": "LightningResist6",
+         "values": {
+          "base_lightning_damage_resistance_%": 34
+         }
+        },
+        {
+         "group": "fractured",
+         "id": "IncreasedLife8",
+         "values": {
+          "base_maximum_life": 138
+         }
+        }
+       ],
+       "name": "Nemesis Spark",
+       "quality": 20,
+       "rarity": "rare",
+       "sockets": [
+        "Metadata/Items/SoulCores/SoulCoreSpecial2"
+       ]
+      }
+     },
+     "releaseVersion": "1.0.0.3.3",
+     "schemaVersion": 1,
+     "sets": [
+      {
+       "id": "set-1",
+       "slots": {
+        "Amulet": "import-4",
+        "Belt": "import-8",
+        "Boots": "import-9",
+        "Charm1": "import-11",
+        "Charm2": "import-12",
+        "Charm3": "import-13",
+        "Flask1": "import-10",
+        "Flask2": "import-14",
+        "Gloves": "import-7",
+        "Helm": "import-3",
+        "Offhand": "import-2",
+        "Ring": "import-5",
+        "Ring2": "import-6",
+        "Weapon": "import-1",
+        "Weapon2": "import-15"
+       }
+      }
+     ]
+    },
+    "guideSections": [
+     {
+      "id": "variantOverview",
+      "content": "<p>Endgame variant notes.</p>"
+     }
+    ],
+    "level": 95,
+    "passives": "{\"passive_tree\":{\"type\":\"passives\",\"version\":405,\"charClass\":\"StrDexFourb\",\"ascendancy\":\"Mercenary3\",\"active\":0,\"variants\":[{\"history\":[{\"add\":[{\"id\":55,\"set\":2},244,{\"id\":354,\"set\":1},364,1019,1773,2455,2814,2843,2847,3084,{\"id\":3109,\"set\":1},4525,{\"id\":6660,\"set\":2},7526,7716,8092,8493,{\"id\":8510,\"set\":2},8697,9020,9736,{\"id\":9737,\"set\":1},10998,11641,11786,{\"id\":11980,\"set\":1},{\"id\":12245,\"set\":2},{\"id\":12293,\"set\":2},{\"id\":13030,\"set\":2},13081,14205,{\"id\":14343,\"set\":2},14429,{\"id\":16484,\"set\":1},17702,{\"id\":17717,\"set\":2},{\"id\":17867,\"set\":1},18157,18923,19598,{\"id\":20397,\"set\":1},{\"id\":20504,\"set\":1},20952,{\"id\":21077,\"set\":1},21274,21438,{\"id\":21572,\"set\":2},21755,21762,{\"id\":22057,\"set\":1},23702,24367,{\"id\":24813,\"set\":1},24922,25619,25753,25990,{\"id\":26952,\"set\":2},{\"id\":27262,\"set\":2},28175,28304,28492,28876,29447,{\"id\":29514,\"set\":1},{\"id\":30143,\"set\":1},30905,30996,31626,31903,32932,32976,33420,{\"id\":33445,\"set\":1},33838,34201,34202,34882,35265,36044,{\"id\":36169,\"set\":1},36298,{\"id\":36325,\"set\":2},{\"id\":36522,\"set\":1},{\"id\":36808,\"set\":1},{\"id\":37092,\"set\":1},{\"id\":37244,\"set\":1},37258,37767,38779,38895,{\"id\":39050,\"set\":2},{\"id\":39884,\"set\":2},40918,41210,43461,43562,43578,{\"id\":44487,\"set\":2},44605,44836,45037,{\"id\":45137,\"set\":2},45248,{\"id\":48429,\"set\":1},48588,48635,{\"id\":49110,\"set\":2},49285,49657,50516,50986,51048,51213,51299,51561,52125,{\"id\":52274,\"set\":1},52746,{\"id\":52836,\"set\":1},54099,{\"id\":54148,\"set\":2},54282,{\"id\":54746,\"set\":2},{\"id\":55449,\"set\":2},55536,55582,55802,{\"id\":55817,\"set\":1},56608,{\"id\":56806,\"set\":1},56978,{\"id\":58713,\"set\":2},58814,59028,{\"id\":59661,\"set\":2},59915,60287,60735,61318,61976,{\"id\":62310,\"set\":2},62498,63445,63526,63731,{\"id\":64326,\"set\":2},64471,64747]}],\"attributes\":{\"2847\":2,\"7526\":0,\"8493\":1,\"16484\":0,\"17702\":1,\"18923\":2,\"20952\":1,\"21274\":1,\"21755\":0,\"21762\":0,\"24922\":0,\"28175\":1,\"28304\":0,\"31903\":0,\"34201\":2,\"35265\":0,\"37258\":0,\"48635\":1,\"49657\":1,\"51048\":1,\"51299\":0,\"51561\":0,\"52125\":0,\"54099\":0,\"54282\":1,\"55802\":0,\"56608\":1,\"56978\":2,\"58814\":0,\"60287\":0,\"61976\":0,\"62498\":0,\"63526\":1,\"64471\":0},\"masteries\":{},\"jewels\":{\"19598\":{\"base\":\"Metadata/Items/Jewels/JewelInt\",\"name\":\"Dragon Shine\",\"rarity\":\"rare\",\"ilvl\":60,\"quality\":0,\"flags\":0,\"mods\":[{\"id\":\"JewelIgniteEffect\",\"group\":\"explicit\",\"values\":{\"base_ignite_effect_+%\":11}},{\"id\":\"JewelAilmentEffect\",\"group\":\"explicit\",\"values\":{\"ailment_effect_+%\":12}},{\"id\":\"JewelEnergy\",\"group\":\"explicit\",\"values\":{\"energy_generated_+%\":7}}],\"sockets\":[]},\"36044\":{\"base\":\"Metadata/Items/Jewels/JewelRadiusStr\",\"name\":\"Oblivion Star\",\"rarity\":\"rare\",\"ilvl\":80,\"quality\":0,\"flags\":0,\"mods\":[{\"id\":\"JewelRadiusImplicit\",\"group\":\"implicit\",\"values\":{\"local_jewel_effect_base_radius\":1000}},{\"id\":\"JewelRadiusStunBuildup\",\"group\":\"explicit\",\"values\":{\"hit_damage_stun_multiplier_+%\":6}},{\"id\":\"JewelRadiusIgniteEffect\",\"group\":\"explicit\",\"values\":{\"base_ignite_effect_+%\":5}},{\"id\":\"JewelRadiusBlock\",\"group\":\"explicit\",\"values\":{\"block_chance_+%\":3}},{\"id\":\"JewelRadiusRagewhenHit\",\"group\":\"explicit\",\"values\":{\"gain_x_rage_when_hit\":2}}],\"sockets\":[]},\"60735\":{\"base\":\"Metadata/Items/Jewels/JewelInt\",\"name\":\"Sol Curio\",\"rarity\":\"rare\",\"ilvl\":68,\"quality\":0,\"flags\":0,\"mods\":[{\"id\":\"JewelManaRegeneration\",\"group\":\"explicit\",\"values\":{\"mana_regeneration_rate_+%\":10}},{\"id\":\"JewelIgniteEffect\",\"group\":\"explicit\",\"values\":{\"base_ignite_effect_+%\":11}},{\"id\":\"JewelAilmentEffect\",\"group\":\"explicit\",\"values\":{\"ailment_effect_+%\":11}},{\"id\":\"JewelHazardRearmChance\",\"group\":\"explicit\",\"values\":{\"hazard_rearm_surpassing_%_chance\":5}}],\"sockets\":[]}}}]}}",
+    "skill": {
+     "0_0": {
+      "key": "Metadata/Items/Gem/SkillGemPlayerDefault2HMace",
+      "level": 20,
+      "name": "Mace Strike",
+      "quality": 0,
+      "weaponSet": 1
+     },
+     "0_1": {
+      "key": "Metadata/Items/Gems/SupportGemRage",
+      "level": 1,
+      "name": "Rage I",
+      "quality": 0
+     },
+     "0_2": {
+      "key": "Metadata/Items/Gems/SupportGemPrimalArmament",
+      "level": 1,
+      "name": "Elemental Armament I",
+      "quality": 0
+     },
+     "0_3": {
+      "key": "Metadata/Items/Gems/SupportGemCloseCombatTwo",
+      "level": 1,
+      "name": "Close Combat II",
+      "quality": 0
+     },
+     "0_4": {
+      "key": "Metadata/Items/Gems/SupportGemMartialTempo",
+      "level": 1,
+      "name": "Rapid Attacks I",
+      "quality": 0
+     },
+     "0_5": {
+      "key": "Metadata/Items/Gem/SupportGemTacatisIre",
+      "level": 1,
+      "name": "Tacati's Ire",
+      "quality": 0
+     },
+     "10_0": {
+      "key": "Metadata/Items/Gem/SkillGemIncendiaryShot",
+      "level": 20,
+      "name": "燃烧射击",
+      "quality": 20,
+      "weaponSet": 2
+     },
+     "10_1": {
+      "key": "Metadata/Items/Gems/SupportGemIgnitionThree",
+      "level": 1,
+      "name": "点燃 III",
+      "quality": 0
+     },
+     "10_2": {
+      "key": "Metadata/Items/Gems/SupportGemSearingFlameThree",
+      "level": 1,
+      "name": "焚躯烈焰 III",
+      "quality": 0
+     },
+     "10_3": {
+      "key": "Metadata/Items/Gems/SupportGemPrimalArmamentTwo",
+      "level": 1,
+      "name": "元素军械 II",
+      "quality": 0
+     },
+     "10_4": {
+      "key": "Metadata/Items/Gems/SupportGemCloseCombatTwo",
+      "level": 1,
+      "name": "近战 II",
+      "quality": 0
+     },
+     "10_5": {
+      "key": "Metadata/Items/Gem/SupportGemSwiftAfflictionTwo",
+      "level": 1,
+      "name": "极速腐化 II",
+      "quality": 0
+     },
+     "11_0": {
+      "key": "Metadata/Items/Gems/SkillGemTornado",
+      "level": 11,
+      "name": "Tornado",
+      "quality": 15,
+      "weaponSet": 0
+     },
+     "11_1": {
+      "key": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo",
+      "level": 1,
+      "name": "Magnified Area II",
+      "quality": 0
+     },
+     "11_2": {
+      "key": "Metadata/Items/Gems/SupportGemPersistenceTwo",
+      "level": 1,
+      "name": "Prolonged Duration II",
+      "quality": 0
+     },
+     "11_3": {
+      "key": "Metadata/Items/Gem/SupportGemMorganasTempest",
+      "level": 1,
+      "name": "Morgana's Tempest",
+      "quality": 0
+     },
+     "11_4": {
+      "key": "Metadata/Items/Gems/SupportGemArcaneTempoTwo",
+      "level": 1,
+      "name": "Rapid Casting II",
+      "quality": 0
+     },
+     "12_0": {
+      "key": "Metadata/Items/Gem/SkillGemRapidShot",
+      "level": 14,
+      "name": "快速射击",
+      "quality": 0,
+      "weaponSet": 2
+     },
+     "12_1": {
+      "key": "Metadata/Items/Gems/SupportGemImmolate",
+      "level": 1,
+      "name": "焚祭",
+      "quality": 0
+     },
+     "12_2": {
+      "key": "Metadata/Items/Gems/SupportGemFireInfusion",
+      "level": 1,
+      "name": "火焰协调",
+      "quality": 0
+     },
+     "12_3": {
+      "key": "Metadata/Items/Gems/SupportGemMartialTempoTwo",
+      "level": 1,
+      "name": "快速攻击 II",
+      "quality": 0
+     },
+     "13_0": {
+      "key": "Metadata/Items/Gem/SkillGemAlchemistsBoon",
+      "level": 12,
+      "name": "Alchemist's Boon",
+      "quality": 20,
+      "weaponSet": 0
+     },
+     "13_1": {
+      "key": "Metadata/Items/Gems/SupportGemPrecision",
+      "level": 1,
+      "name": "Precision I",
+      "quality": 0
+     },
+     "1_0": {
+      "key": "Metadata/Items/Gem/SkillGemPlayerDefaultCrossbow",
+      "level": 20,
+      "name": "Crossbow Shot",
+      "quality": 0,
+      "weaponSet": 2
+     },
+     "1_1": {
+      "key": "Metadata/Items/Gems/SupportGemPin",
+      "level": 1,
+      "name": "Pin",
+      "quality": 0
+     },
+     "1_2": {
+      "key": "Metadata/Items/Gems/SupportGemScattershotTwo",
+      "level": 1,
+      "name": "Multishot II",
+      "quality": 0
+     },
+     "2_0": {
+      "key": "Metadata/Items/Gems/SkillGemAscendancyVirtuousBarrier",
+      "level": 20,
+      "name": "Virtuous Barrier",
+      "quality": 0,
+      "weaponSet": 0
+     },
+     "3_0": {
+      "key": "Metadata/Items/Gems/SkillGemCastOnBlock",
+      "level": 18,
+      "name": "Cast on Block",
+      "quality": 0,
+      "weaponSet": 1
+     },
+     "3_1": {
+      "key": "Metadata/Items/Gem/SkillGemElementalWeakness",
+      "level": 18,
+      "name": "Elemental Weakness",
+      "quality": 0
+     },
+     "3_2": {
+      "key": "Metadata/Items/Gems/SupportGemHeightenedCurse",
+      "level": 1,
+      "name": "Heightened Curse",
+      "quality": 0
+     },
+     "3_3": {
+      "key": "Metadata/Items/Gem/SupportGemCursedGround",
+      "level": 1,
+      "name": "Cursed Ground",
+      "quality": 0
+     },
+     "3_4": {
+      "key": "Metadata/Items/Gems/SupportGemFireMastery",
+      "level": 1,
+      "name": "Fire Mastery",
+      "quality": 0
+     },
+     "4_0": {
+      "key": "Metadata/Items/Gem/SkillGemShieldBlock",
+      "level": 20,
+      "name": "Raise Shield",
+      "quality": 0,
+      "weaponSet": 1
+     },
+     "4_1": {
+      "key": "Metadata/Items/Gems/SupportGemPrimalArmament",
+      "level": 1,
+      "name": "Elemental Armament I",
+      "quality": 0
+     },
+     "4_2": {
+      "key": "Metadata/Items/Gem/SupportGemVanguard",
+      "level": 1,
+      "name": "Vanguard I",
+      "quality": 0
+     },
+     "4_3": {
+      "key": "Metadata/Items/Gems/SupportGemRage",
+      "level": 1,
+      "name": "Rage I",
+      "quality": 0
+     },
+     "4_4": {
+      "key": "Metadata/Items/Gems/SupportGemMartialTempo",
+      "level": 1,
+      "name": "Rapid Attacks I",
+      "quality": 0
+     },
+     "4_5": {
+      "key": "Metadata/Items/Gems/SupportGemBullseye",
+      "level": 1,
+      "name": "Heightened Accuracy I",
+      "quality": 0
+     },
+     "5_0": {
+      "key": "Metadata/Items/Gems/SkillGemInfernalCry",
+      "level": 9,
+      "name": "Infernal Cry",
+      "quality": 0,
+      "weaponSet": 0
+     },
+     "5_1": {
+      "key": "Metadata/Items/Gem/SupportGemInhibitor",
+      "level": 1,
+      "name": "Charge Inhibitor",
+      "quality": 0
+     },
+     "5_2": {
+      "key": "Metadata/Items/Gems/SupportGemPin",
+      "level": 1,
+      "name": "Pin",
+      "quality": 0
+     },
+     "5_3": {
+      "key": "Metadata/Items/Gems/SupportGemLifetap",
+      "level": 1,
+      "name": "Lifetap",
+      "quality": 0
+     },
+     "5_4": {
+      "key": "Metadata/Items/Gems/SupportGemMobility",
+      "level": 1,
+      "name": "Mobility",
+      "quality": 0
+     },
+     "6_0": {
+      "key": "Metadata/Items/Gem/SkillGemEmergencyReload",
+      "level": 18,
+      "name": "紧急装填",
+      "quality": 20,
+      "weaponSet": 2
+     },
+     "6_1": {
+      "key": "Metadata/Items/Gems/SupportGemIngenuityTwo",
+      "level": 1,
+      "name": "冷却回复 II",
+      "quality": 0
+     },
+     "6_2": {
+      "key": "Metadata/Items/Gems/SupportGemInspirationTwo",
+      "level": 1,
+      "name": "效能 II",
+      "quality": 0
+     },
+     "7_0": {
+      "key": "Metadata/Items/Gem/SkillGemScrapCollector",
+      "level": 11,
+      "name": "Scrap Collector",
+      "quality": 20,
+      "weaponSet": 0
+     },
+     "7_1": {
+      "key": "Metadata/Items/Gem/SupportGemInterlude",
+      "level": 1,
+      "name": "Remnant Potency",
+      "quality": 0
+     },
+     "7_2": {
+      "key": "Metadata/Items/Gem/SupportGemDissipateTwo",
+      "level": 1,
+      "name": "Harmonic Remnants II",
+      "quality": 0
+     },
+     "7_3": {
+      "key": "Metadata/Items/Gems/SupportGemAdditionalRemnantTwo",
+      "level": 1,
+      "name": "Abundant Remnants II",
+      "quality": 0
+     },
+     "8_0": {
+      "key": "Metadata/Items/Gem/SkillGemWitheringPresence",
+      "level": 10,
+      "name": "Withering Presence",
+      "quality": 20,
+      "weaponSet": 0
+     },
+     "8_1": {
+      "key": "Metadata/Items/Gems/SupportGemPersistenceTwo",
+      "level": 1,
+      "name": "Prolonged Duration II",
+      "quality": 0
+     },
+     "9_0": {
+      "key": "Metadata/Items/Gem/SkillGemOilGrenade",
+      "level": 19,
+      "name": "黏油榴弹",
+      "quality": 20,
+      "weaponSet": 1
+     },
+     "9_1": {
+      "key": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo",
+      "level": 1,
+      "name": "范围扩大 II",
+      "quality": 0
+     },
+     "9_2": {
+      "key": "Metadata/Items/Gem/SupportGemUhtredsRite",
+      "level": 1,
+      "name": "乌崔德仪式",
+      "quality": 0
+     },
+     "9_3": {
+      "key": "Metadata/Items/Gem/SupportGemSuffuse",
+      "level": 1,
+      "name": "侵蚀地面",
+      "quality": 0
+     },
+     "9_4": {
+      "key": "Metadata/Items/Gem/SupportGemExpediteTwo",
+      "level": 1,
+      "name": "短暂引信 II",
+      "quality": 0
+     },
+     "9_5": {
+      "key": "Metadata/Items/Gems/SupportGemNovaProjectiles",
+      "level": 1,
+      "name": "新星投射物",
+      "quality": 0
+     }
+    },
+    "skillGroupOrder": [
+     0,
+     1,
+     3,
+     4,
+     9,
+     6,
+     10,
+     12,
+     5,
+     8,
+     7,
+     11,
+     13,
+     2
+    ],
+    "storyRewards": {},
+    "name": "Endgame"
+   }
+  ],
+  "owner": "fixture-owner-uid",
+  "owner_nick": "FixtureAuthor",
+  "comment_count": 3
+ }
+}

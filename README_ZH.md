@@ -7,7 +7,7 @@
 [![CI (Windows + macOS)](https://img.shields.io/github/actions/workflow/status/lifan-builds/poe2brain/ci.yml?branch=main&style=flat-square&label=CI%20Windows%20%2B%20macOS)](https://github.com/lifan-builds/poe2brain/actions/workflows/ci.yml)
 [![准确率基准](https://img.shields.io/badge/PoE2Bench-27.3%25%20%E2%86%92%20100%25-22c55e?style=flat-square)](#准确率实测接入-poe2brain-前后对比)
 [![游戏支持](https://img.shields.io/badge/游戏-流放之路2%20(PoE2)-d4a24c?style=flat-square)](https://github.com/lifan-builds/poe2brain)
-[![工具数](https://img.shields.io/badge/MCP%20%2B%20CLI-62%20个全功能工具-38bdf8?style=flat-square)](#完整工具与命令速查)
+[![工具数](https://img.shields.io/badge/MCP%20%2B%20CLI-63%20个全功能工具-38bdf8?style=flat-square)](#完整工具与命令速查)
 [![平台](https://img.shields.io/badge/支持系统-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square)](#windows--macos-3-分钟上手)
 [![免费开源](https://img.shields.io/badge/协议-GPL--3.0--only%20完全免费开源-e11d48?style=flat-square)](LICENSE)
 
@@ -35,7 +35,7 @@
 
 直接拿通用大模型问《流放之路 2》配装、做装或市集捡漏，90% 会翻车：AI 会用流放 1 的老黄历告诉你「75% 格挡上限」「改造石洗词缀」「用工艺台」「用已删除的同质化预兆」，甚至把 PoB 战神勾选的虚高面板当成真实伤害。
 
-**`poe2brain`** 是一套 **完全免费开源、跨平台（Windows 零编译）** 的 PoE2 专属智能引擎：同一套核心同时提供 **135 个 CLI 命令**（`poe2`）与 **62 个 MCP 工具**（`poe2brain-mcp`），把本地后台真跑的 **Path of Building 2**、离线同步的 PoE2 真值数据库、实时市集按 PoB2 权重找提升、做装期望求解器和防崩过滤器工坊直接交给你的 AI 助手。
+**`poe2brain`** 是一套 **完全免费开源、跨平台（Windows 零编译）** 的 PoE2 专属智能引擎：同一套核心同时提供 **136 个 CLI 命令**（`poe2`）与 **63 个 MCP 工具**（`poe2brain-mcp`），把本地后台真跑的 **Path of Building 2**、离线同步的 PoE2 真值数据库、实时市集按 PoB2 权重找提升、做装期望求解器和防崩过滤器工坊直接交给你的 AI 助手。
 
 | 玩家 / AI 常见痛点 | 直接问普通 AI / 手工查表 | 用 `poe2brain` (PoE2) |
 | :--- | :--- | :--- |
@@ -118,7 +118,7 @@ uv run poe2 ninja search --preset sleeper --limit 5
 ```mermaid
 flowchart TB
     A["玩家 & AI 助手<br/>Claude Code · Cursor · Antigravity · Codex · Cherry Studio"]
-    A -->|JSON 命令行| CLI["poe2 (135 个命令)"]
+    A -->|JSON 命令行| CLI["poe2 (136 个命令)"]
     A -->|MCP 协议| MCP["poe2brain-mcp (默认 6 个 / 全量 62 个)"]
     CLI --> CORE["Python 3.12+ 强类型核心引擎"]
     MCP --> CORE
@@ -217,7 +217,7 @@ uv run poe2 version --json
 
 运行 `poe2 setup-mcp` 后重启客户端。默认 `core` 提供状态、资料搜索、PoB2 体检、构筑搜索、Trade2 链接和 `poe2_module`。其余 56 个工具按需调用。例如向 `poe2_module` 传入 `{"action":"describe","module":"knowledge"}` 查看参数，再传 `{"action":"call","module":"knowledge","tool":"poe2_inspect_gem","args":{"name":"Spark"}}` 查询宝石。用 `{"action":"list"}` 查看所有模块。
 
-旧工作流需要直接调用全部 62 个工具时，运行 `poe2 setup-mcp --profile full`。手动启动时，`poe2brain-mcp --profile core|full` 优先于环境变量 `POE2BRAIN_MCP_PROFILE`。
+旧工作流需要直接调用全部 63 个工具时，运行 `poe2 setup-mcp --profile full`。手动启动时，`poe2brain-mcp --profile core|full` 优先于环境变量 `POE2BRAIN_MCP_PROFILE`。
 
 仓库已自带主流 AI 客户端配置，详细图文步骤见 **[docs/zh/AGENT_SETUP.md](docs/zh/AGENT_SETUP.md)**：
 
@@ -309,7 +309,7 @@ uv run poe2 filter restyle my_build.filter --base-only --look "暗黑金色" --o
 
 ## 完整工具与命令速查
 
-62 个 MCP 工具与 135 个 CLI 命令共用同一套引擎。CLI 还提供 `trade picks`、`filter simulate`、`craft mods`、`pob equip`、`pob slots` 和 `translate` 等本地工具。
+63 个 MCP 工具与 136 个 CLI 命令共用同一套引擎。CLI 还提供 `trade picks`、`filter simulate`、`craft mods`、`pob equip`、`pob slots` 和 `translate` 等本地工具。
 
 三种优化均在已载入存档的临时副本上预览，保留原存档。`max_evals`（`--max-evals`）包含基线、候选方案和复核次数。天赋点数预算按退点和加点之和计算，始终检查属性需求。
 
@@ -328,7 +328,7 @@ uv run poe2 filter restyle my_build.filter --base-only --look "暗黑金色" --o
 一台电脑运行 `poe2 pob slots sync --to ~/Dropbox/Builds`，另一台运行 `poe2 pob slots sync --from ~/Dropbox/Builds`。也可指定本地 Git 仓库并自行推送。仅同步存档、检查点和指南到 `PATH/poe2brain/`，存档版本按 SHA-256 保存为 XML 检查点。上次同步的共同哈希保存在用户配置目录下的 `poe2brain/slots_sync.json`。仅目标端有改动时跳过，两端改动冲突时保留两份并报告路径。选好版本后让两端内容一致再同步。同步不会传播删除操作，也不处理凭据。
 
 <details>
-<summary><strong>点击展开：全部 62 个 MCP 工具与 CLI 命令一览</strong></summary>
+<summary><strong>点击展开：全部 63 个 MCP 工具与 CLI 命令一览</strong></summary>
 
 | 模块 | 代表 MCP 工具 | 对应 CLI 命令 | 核心用途 |
 | :--- | :--- | :--- | :--- |
@@ -343,7 +343,7 @@ uv run poe2 filter restyle my_build.filter --base-only --look "暗黑金色" --o
 | **桌面悬浮窗** | 仅 CLI | `poe2 overlay --client-log PATH [--slot main]` | Tk 置顶窗口只读轮询 Client.txt，显示当前区域、后续目标和奖励。指定已加载的槽位即可显示 `poe2_pob_export(fmt="ggg_build_pack")` 的练级里程碑。 |
 | **请求限额** | `poe2_status(rate_limits=True)` | `poe2 econ rate-limits --json` | 按 GGG 主机和限流策略查看最近响应头中的剩余请求数及下次可用时间（UTC） |
 | **补丁记录** | `poe2_search_knowledge(patch_feed=True, since="2026-12-10")` | `poe2 wiki patches [--since YYYY-MM-DD] [关键词] --json` | 列出官方补丁和热修，或按实体名（如「急冻陷阱」）检索改动，返回日期及 GGG 原帖链接，含起始日 |
-| **无头 PoB2 (23)** | `poe2_pob_load/export/stats/audit/ablate/compare/hc_audit/eval_item/stat_weights/suggest_nodes/optimize_runes/calc_breakdown/supports/radius_jewels/what_if/verify/import_local/import_character/fix_gaps/spirit/tree/undo/redo` | `poe2 pob load/export/stats/audit/ablate/compare/hc-audit/eval-item/weights/nodes/runes/calc-breakdown/supports/radius-jewels/what-if/verify/import-local/import-character/fix-gaps/spirit/tree/undo/redo/daemon` | `poe2 pob compare --guide-text FILE`（UTF-8）或 `guide_text="使用冰霜射击"` 将中英文攻略与 `slot_a`（默认 `main`）核对，显示置信度并单列歧义行。原生 `1_0` 天赋树、离线 GGG/PoE2DB 天赋链接与旧 `0_5` 存档迁移、真实攻坚体检（抗性反转/无视抗性反协同、神谕必爆 50%）、`--target-checklist` 攻略对照 ROI、`--format ggg_build_pack` 剧情到终局 5 阶段开荒包、全量消融/验证与零成本配平 |
+| **无头 PoB2 (24)** | `poe2_pob_load/export/stats/audit/ablate/compare/hc_audit/eval_item/stat_weights/suggest_nodes/optimize_runes/calc_breakdown/supports/radius_jewels/what_if/verify/import_local/import_character/notes/fix_gaps/spirit/tree/undo/redo` | `poe2 pob load/export/stats/audit/ablate/compare/hc-audit/eval-item/weights/nodes/runes/calc-breakdown/supports/radius-jewels/what-if/verify/import-local/import-character/notes/fix-gaps/spirit/tree/undo/redo/daemon` | `poe2 pob compare --guide-text FILE`（UTF-8）或 `guide_text="使用冰霜射击"` 将中英文攻略与 `slot_a`（默认 `main`）核对，显示置信度并单列歧义行。原生 `1_0` 天赋树、离线 GGG/PoE2DB 天赋链接与旧 `0_5` 存档迁移、真实攻坚体检（抗性反转/无视抗性反协同、神谕必爆 50%）、`--target-checklist` 攻略对照 ROI、`--format ggg_build_pack` 剧情到终局 5 阶段开荒包、全量消融/验证与零成本配平 |
 | **版本指南** | `poe2_pob_export(fmt="guide", guide_name="Spark", notes="刷图")` | `poe2 guide save NAME [--slot main] [--notes TEXT] [--craft FILE]` | 保存新版本。MCP 用 `craft` 传入做装计划或练习记录对象。 |
 | **指南对比与分享** | `poe2_pob_export(fmt="guide", guide_name="Spark", revision=1, diff=2)` | `poe2 guide list [NAME]`、`show NAME [--rev A]`、`diff NAME [--rev A --rev B]`、`export NAME [--rev A] --out FILE` | 默认对比最近两版的技能、装备、天赋和属性。导出为新的 .html 或 .json 文件。MCP 的 `guide_action` 支持 `list`、`show`、`diff`、`html` 和 `save`。 |
 | **存档同步** | `poe2_pob_export(sync_to="~/Builds")`、`poe2_pob_import_local(sync_from="~/Builds")` | `poe2 pob slots sync --to PATH` 或 `--from PATH` | 与本地目录同步国服及国际服存档、XML/JSON 检查点和各版指南。 |

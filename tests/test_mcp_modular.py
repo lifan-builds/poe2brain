@@ -46,6 +46,7 @@ EXPECTED_MCP_TOOL_NAMES: list[str] = [
     "poe2_pob_what_if",
     "poe2_pob_import_local",
     "poe2_pob_import_character",
+    "poe2_pob_notes",
     "poe2_pob_export",
     "poe2_pob_fix_gaps",
     "poe2_pob_spirit",
@@ -96,7 +97,7 @@ EXPECTED_SUBMODULES: tuple[str, ...] = (
 def test_mcp_tool_registry_exact_count_and_names(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("POE2BRAIN_MCP_PROFILE", raising=False)
     registered_names = [fn.__name__ for fn in mcp_server._MCP_TOOL_REGISTRY]
-    assert len(registered_names) == 62
+    assert len(registered_names) == 63
     assert registered_names == EXPECTED_MCP_TOOL_NAMES
     assert mcp_server._MCP_TOOL_REGISTRY is common._MCP_TOOL_REGISTRY
 

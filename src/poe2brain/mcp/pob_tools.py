@@ -969,6 +969,15 @@ def poe2_pob_import_character(
     )
 
 
+def poe2_pob_notes(url: str, variant: int | None = None, comments: bool = True) -> dict[str, Any]:
+    """Read d2core guide notes and comments without PoB2."""
+    from poe2brain.pob.d2core import read_d2core_notes
+
+    return common._safe_tool_call(
+        lambda: read_d2core_notes(url, variant=variant, include_comments=comments)
+    )
+
+
 def execute_guide(
     action: str,
     name: str | None = None,
