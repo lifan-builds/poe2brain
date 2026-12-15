@@ -530,7 +530,7 @@ def setup_mcp_cmd(
             "--profile",
             envvar="POE2BRAIN_MCP_PROFILE",
             help=(
-                "MCP profile: 'full' (61 tools) or 'core' "
+                "MCP profile: 'full' (62 tools) or 'core' "
                 "(6 core tools including poe2_module)."
             ),
         ),

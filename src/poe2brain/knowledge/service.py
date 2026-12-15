@@ -1397,3 +1397,27 @@ class KnowledgeService:
 
     def search_runeforge(self, query: str, limit: int = 12) -> list[RuneforgeRecipeSummary]:
         return _search_runeforge_fn(self.db, query, limit=limit)
+
+    def scan_sleepers(
+        self,
+        *,
+        category: str = "all",
+        limit: int = 10,
+    ) -> Any:
+        from poe2brain.knowledge.sleeper_scanner import (
+            SleeperScanCategory,
+            scan_mechanical_sleepers,
+        )
+
+        norm_cat = category.strip().lower()
+        valid_cats: set[str] = {"all", "skills", "combos", "uniques"}
+        if norm_cat not in valid_cats:
+            raise ValueError(
+                f"Invalid sleeper category {category!r}; expected all, skills, combos, or uniques."
+            )
+        typed_cat: SleeperScanCategory = norm_cat  # type: ignore[assignment]
+        return scan_mechanical_sleepers(
+            db_path=self.db.db_path,
+            category=typed_cat,
+            limit=limit,
+        )

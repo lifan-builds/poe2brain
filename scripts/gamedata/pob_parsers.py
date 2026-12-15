@@ -396,12 +396,20 @@ def parse_pob_skills(skills_dir: Path) -> dict[str, dict]:
             aq_block = re.search(r"\baltQualityStats\s*=\s*\{(.*?)\n\t\},", body, re.S)
             cs_block = re.search(r"\bconstantStats\s*=\s*\{(.*?)\n\t\t\t\},", body, re.S)
             q_stats = (
-                [f"{s}: {v} per 1% quality" for s, v in stat_pair_re.findall(q_block.group(1))]
+                [
+                    f"{s}: {v} per 1% quality"
+                    for s, v in stat_pair_re.findall(q_block.group(1))
+                    if s != "dummy_stat_display_nothing"
+                ]
                 if q_block
                 else []
             )
             aq_stats = (
-                [f"{s}: {v} per 1% quality" for s, v in stat_pair_re.findall(aq_block.group(1))]
+                [
+                    f"{s}: {v} per 1% quality"
+                    for s, v in stat_pair_re.findall(aq_block.group(1))
+                    if s != "dummy_stat_display_nothing"
+                ]
                 if aq_block
                 else []
             )
@@ -437,7 +445,15 @@ def parse_pob_gems(gems_lua: Path) -> dict[str, dict]:
         name_m = re.search(r'name\s*=\s*"([^"]+)"', body)
         base_name = re.search(r'baseTypeName\s*=\s*"([^"]+)"', body)
         gtype_m = re.search(r'gemType\s*=\s*"([^"]+)"', body)
-        ge_m = re.search(r'grantedEffectId\s*=\s*"([^"]+)"', body)
+        ge_m = re.search(r'\bgrantedEffectId\s*=\s*"([^"]+)"', body)
+        add_ge_ids = list(
+            dict.fromkeys(
+                re.findall(
+                    r'\b(?:additionalGrantedEffectId\d*|secondaryGrantedEffectId)\s*=\s*"([^"]+)"',
+                    body,
+                )
+            )
+        )
         tier_m = re.search(r"\btier\s*=\s*(\d+)", body, re.IGNORECASE)
         tags_m = re.search(r"tags\s*=\s*\{([^}]*)\}", body)
         tag_list = re.findall(r"([a-zA-Z0-9_]+)\s*=\s*true", tags_m.group(1)) if tags_m else []
@@ -449,11 +465,55 @@ def parse_pob_gems(gems_lua: Path) -> dict[str, dict]:
             "base_type_name": base_name[1] if base_name else None,
             "gem_type": gtype_m.group(1) if gtype_m else "Unknown",
             "granted_effect_id": ge_m.group(1) if ge_m else None,
+            "additional_granted_effect_ids": add_ge_ids,
             "tier": int(tier_m.group(1)) if tier_m else None,
             "tags": tag_list,
             "req_weights": {"str": req_str, "dex": req_dex, "int": req_int},
         }
     return out
+
+
+def merge_gem_pob_quality_stats(
+    gem_entry: dict[str, Any],
+    pob_skills: dict[str, dict[str, Any]],
+    *,
+    primary_skill_id: str | None = None,
+    extra_skill_ids: list[str] | tuple[str, ...] = (),
+    is_support: bool = False,
+) -> tuple[list[str], list[str]]:
+    """Merge `qualityStats` and `altQualityStats` across primary + `additionalGrantedEffectId*`."""
+    ge_id = primary_skill_id or gem_entry.get("granted_effect_id")
+    ordered_ids: list[str] = []
+    for raw_id in (
+        ge_id,
+        *(gem_entry.get("additional_granted_effect_ids") or ()),
+        *extra_skill_ids,
+    ):
+        sid = str(raw_id or "").strip()
+        if sid and sid not in ordered_ids:
+            ordered_ids.append(sid)
+
+    q_stats: list[str] = []
+    aq_stats: list[str] = []
+    for sid in ordered_ids:
+        ps = pob_skills.get(sid)
+        if not ps:
+            continue
+        for qs in ps.get("quality_stats") or ():
+            if qs and "dummy_stat_display_nothing" not in qs and qs not in q_stats:
+                q_stats.append(str(qs))
+        for aqs in ps.get("alt_quality_stats") or ():
+            if aqs and "dummy_stat_display_nothing" not in aqs and aqs not in aq_stats:
+                aq_stats.append(str(aqs))
+
+    ps_primary = pob_skills.get(str(ge_id)) if ge_id else None
+    if ps_primary and not q_stats and is_support and ps_primary.get("constant_stats"):
+        q_stats = [
+            str(cs)
+            for cs in ps_primary["constant_stats"]
+            if cs and "dummy_stat_display_nothing" not in str(cs)
+        ]
+    return q_stats, aq_stats
 
 
 def parse_verisium_crafts(vc_lua: Path) -> list[tuple]:

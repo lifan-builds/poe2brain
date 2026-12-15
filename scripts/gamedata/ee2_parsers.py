@@ -900,11 +900,10 @@ def build_gem_rows(
             raw_tier = repoe_craft_lvl_int
 
         grants_skills = rg.get("grants_skills")
-        first_granted = (
-            grants_skills[0]
-            if isinstance(grants_skills, list) and grants_skills
-            else None
+        grants_skills_list = (
+            [str(x) for x in grants_skills if x] if isinstance(grants_skills, list) else []
         )
+        first_granted = grants_skills_list[0] if grants_skills_list else None
         ge_id = pg.get("granted_effect_id") or rg.get("granted_effect_id") or first_granted
         ps = pob_skills.get(str(ge_id)) if ge_id else None
 
@@ -991,10 +990,15 @@ def build_gem_rows(
             or clean_ggg_markup((bi_entry.get("properties") or {}).get("description") or "")
             or None
         )
-        q_stats = list((ps or {}).get("quality_stats") or [])
-        if ps and not q_stats and is_support and ps.get("constant_stats"):
-            q_stats = list(ps["constant_stats"])
-        aq_stats = list((ps or {}).get("alt_quality_stats") or [])
+        from gamedata.pob_parsers import merge_gem_pob_quality_stats
+
+        q_stats, aq_stats = merge_gem_pob_quality_stats(
+            pg,
+            pob_skills,
+            primary_skill_id=str(ge_id) if ge_id else None,
+            extra_skill_ids=grants_skills_list,
+            is_support=is_support,
+        )
 
         raw_dds = (
             ((bi_entry.get("visual_identity") or {}).get("dds_file"))

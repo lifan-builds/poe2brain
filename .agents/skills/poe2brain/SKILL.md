@@ -8,7 +8,7 @@ license: MIT
 
 Start with `poe2_status`. Honor `_runtime_notices` and relay upgrade and reload hints. If the realm is unset, ask 国服 or 国际服, then call `knowledge` → `poe2_init` with `realm` set to `cn` or `international`. Use `names_zh` for cn and skip international markets.
 
-Search data, wiki or campaign with `poe2_search_knowledge`. Audit a build with `poe2_pob_audit(source=...)`, find builds with `poe2_ninja_search`, and create links with `poe2_trade_link`. Keep missing values null. Stay out of game. No POESESSID, memory inspection or input automation.
+Search data, wiki or campaign with `poe2_search_knowledge`. Default to **Softcore Trade** unless HC or SSF is explicitly requested. Before pre-league or Day-0 starter verdicts, scan mechanical leverage & 2-skill combo sleepers via `knowledge` → `poe2_scan_sleepers` (`poe2 wiki sleepers --json`). Audit a build with `poe2_pob_audit(source=...)` (when `sheet_dps_unreliable` is `true`, never discard or rank by raw `EffectiveDPS`/`FullDPS` alone), find builds with `poe2_ninja_search`, and create links with `poe2_trade_link`. Keep missing values null. Stay out of game. No POESESSID, memory inspection or input automation.
 
 For other tools use `poe2_module(action="list")`, then `action="describe", module="pob"` for parameters. Try `poe2_module(action="call", module="pob", tool="poe2_pob_stats", args={"slot":"main"})`. In `full`, discover tools with MCP `tools/list` and call them directly. Read only the matching workflow.
 

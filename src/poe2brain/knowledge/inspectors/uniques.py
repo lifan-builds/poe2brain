@@ -16,7 +16,11 @@ from poe2brain.knowledge.mechanics import (
     extract_query_tokens,
     sanitize_fts5_query,
 )
-from poe2brain.knowledge.patch_deltas import Patch10Delta, lookup_1_0_delta
+from poe2brain.knowledge.patch_deltas import (
+    Patch10Delta,
+    lookup_1_0_delta,
+    merge_unique_1_0_delta_mods,
+)
 
 _UNIQUE_DROP_SOURCE_OVERRIDES: dict[str, tuple[str, bool, str | None]] = {
     "temporalis": (
@@ -231,6 +235,13 @@ def inspect_unique(db: GamedataDB, name: str) -> UniqueInspection:
     unique_delta = unique_delta_fallback or lookup_1_0_delta(
         str(row["name"]), entity_type="unique", db=db
     )
+    if not stale_mods and unique_delta is not None:
+        explicits = merge_unique_1_0_delta_mods(
+            resolved_name,
+            explicits,
+            delta=unique_delta,
+            db=db,
+        )
 
     return UniqueInspection(
         id=str(row["id"]),

@@ -34,6 +34,7 @@ TOOL_MODULES = {
     "poe2_regex": "knowledge",
     "poe2_tablet_plan": "knowledge",
     "poe2_relic_plan": "knowledge",
+    "poe2_scan_sleepers": "knowledge",
     "poe2_pob_load": "pob",
     "poe2_pob_stats": "pob",
     "poe2_pob_audit": "pob",

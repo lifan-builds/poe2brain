@@ -228,6 +228,43 @@ def _derive_mobility_and_chase(rec: Mapping[str, Any]) -> tuple[list[str], list[
     return sorted(tags), chase
 
 
+def _resolve_record_combo_unreliability(rec: Mapping[str, Any]) -> tuple[bool, list[str]]:
+    """Detect PoB2-unmodeled multi-hit / DoT-rate / ground-inheritance factors on a build record."""
+    explicit_flag = bool(rec.get("sheet_dps_unreliable"))
+    raw_factors = rec.get("unmodeled_combo_factors")
+    explicit_factors = (
+        [str(x) for x in raw_factors if str(x).strip()]
+        if isinstance(raw_factors, Sequence) and not isinstance(raw_factors, (str, bytes))
+        else []
+    )
+
+    skills: list[str] = []
+    if rec.get("main_skill"):
+        skills.append(str(rec["main_skill"]))
+    for sk in rec.get("active_skills") or ():
+        if sk:
+            skills.append(str(sk))
+
+    if not skills:
+        return (explicit_flag or bool(explicit_factors)), explicit_factors
+
+    from poe2brain.pob.audit_synergies import detect_unmodeled_combo_factors
+
+    asc_notables = " ".join(str(n) for n in (rec.get("ascendancy_notables") or ())).lower()
+    asc_name = str(rec.get("ascendancy_name") or "").strip().lower()
+    has_alt_q = (
+        "thaumaturgy" in asc_notables
+        or "quality" in asc_notables
+        or "gemling" in asc_name
+    )
+    dyn_flag, dyn_factors, _warns = detect_unmodeled_combo_factors(
+        skills,
+        has_alt_quality_ascendancy=has_alt_q,
+    )
+    merged_factors = list(dict.fromkeys([*explicit_factors, *dyn_factors]))
+    return (explicit_flag or dyn_flag or bool(merged_factors)), merged_factors
+
+
 def _compute_sleeper_score(
     rec: Mapping[str, Any],
     *,
@@ -235,6 +272,8 @@ def _compute_sleeper_score(
     corpus_skill_count: int,
     mobility_tags: Sequence[str],
     t0_chase_uniques: Sequence[str],
+    sheet_dps_unreliable: bool | None = None,
+    high_level_cutoff: int = 90,
 ) -> float:
     dew_dps = rec.get("dewatered_dps")
     real_dps = (
@@ -242,7 +281,16 @@ def _compute_sleeper_score(
         if (dew_dps is not None and float(dew_dps) > 0.0)
         else float(rec.get("effective_dps") or 0.0)
     )
+    is_unreliable = (
+        sheet_dps_unreliable
+        if sheet_dps_unreliable is not None
+        else _resolve_record_combo_unreliability(rec)[0]
+    )
+    lvl = int(rec.get("level") or 1)
     dps_term = math.log10(max(real_dps, 1.0))
+    if is_unreliable and lvl >= high_level_cutoff:
+        # Neutralize under-modeled PoB2 sheet-DPS penalty without fabricating top-end numbers.
+        dps_term = max(dps_term, math.log10(400_000.0))
     ms_raw = rec.get("movement_speed_mod")
     ms = float(ms_raw) if (ms_raw is not None and float(ms_raw) > 0.0) else 1.0
     skill_ms_raw = rec.get("movement_speed_while_using_skill")
@@ -439,6 +487,7 @@ def record_to_entry(
     default_league_url: str | None = None,
 ) -> NinjaBuildEntry:
     mob_tags, chase_uniques = _derive_mobility_and_chase(rec)
+    dps_unreliable, combo_factors = _resolve_record_combo_unreliability(rec)
     account = str(rec["account"])
     character = str(rec["character"])
     league = str(rec.get("league") or DEFAULT_LEAGUE)
@@ -506,6 +555,8 @@ def record_to_entry(
         ),
         mobility_tags=mob_tags,
         t0_chase_uniques=chase_uniques,
+        sheet_dps_unreliable=dps_unreliable,
+        unmodeled_combo_factors=combo_factors,
         sleeper_score=(
             float(rec["sleeper_score"]) if rec.get("sleeper_score") is not None else None
         ),
@@ -562,24 +613,28 @@ def passes_preset_gate(
     phys_mh: Any,
     chaos_mh: Any,
     chaos_imm: bool,
+    sheet_dps_unreliable: bool = False,
+    level: int = 1,
+    high_level_cutoff: int = 90,
 ) -> bool:
     if preset is None:
         return True
     fast_move = has_fast_mobility(ms_f, mob_tags)
+    exempt_sheet_dps = sheet_dps_unreliable and level >= high_level_cutoff
     if preset == "sleeper":
         if not has_class_or_asc_filter and asc_share is not None and asc_share >= 5.0:
             return False
-        if eff_min_dps is None and real_dps < 400_000.0:
+        if eff_min_dps is None and not exempt_sheet_dps and real_dps < 400_000.0:
             return False
         if eff_min_ehp is None and real_ehp < 15_000.0:
             return False
-        return fast_move
+        return fast_move or exempt_sheet_dps
     if preset == "zoom_mapper":
         if not fast_move:
             return False
-        return not (eff_min_dps is None and real_dps < 100_000.0)
+        return not (eff_min_dps is None and not exempt_sheet_dps and real_dps < 100_000.0)
     if preset == "league_start":
-        return not (eff_min_dps is None and real_dps < 25_000.0)
+        return not (eff_min_dps is None and not exempt_sheet_dps and real_dps < 25_000.0)
     if preset == "boss_killer":
         if eff_min_ehp is None and real_ehp < 22_000.0:
             return False
@@ -806,7 +861,7 @@ def parse_search_query(
     asc_exc = [resolve_ascendancy_alias(t) for t in asc_exc_raw]
 
     eff_sort = resolve_preset_sort(norm_preset, sort_by)
-    eff_ssf_first = ssf_viable_first or (norm_preset == "league_start")
+    eff_ssf_first = bool(ssf_viable_first)
 
     excl_terms = [translate_zh_query(u.strip()) for u in (exclude_uniques or ()) if u and u.strip()]
     excl_terms.extend(uniq_exc)
@@ -916,6 +971,13 @@ def filter_and_rank_builds(
         if norm in base_classes:
             return norm == _norm_token(base)
         return matches_term_in_list(term, (base, ascendancy), asc_vocab)
+
+    corpus_levels = sorted(int(r.get("level") or 1) for r in corpus)
+    if corpus_levels:
+        p90_idx = min(len(corpus_levels) - 1, int(len(corpus_levels) * 0.90))
+        high_level_cutoff = min(90, max(75, corpus_levels[p90_idx]))
+    else:
+        high_level_cutoff = 90
 
     matched: list[dict[str, Any]] = []
     for raw_rec in corpus:
@@ -1037,6 +1099,8 @@ def filter_and_rank_builds(
             continue
 
         mob_tags, chase_uniques = _derive_mobility_and_chase(raw_rec)
+        dps_unreliable, combo_factors = _resolve_record_combo_unreliability(raw_rec)
+        rec_level = int(raw_rec.get("level") or 1)
         asc_key = _norm_token(asc_val or str(raw_rec.get("class_name") or ""))
         asc_share = live_asc_share.get(asc_key)
         ms_val = raw_rec.get("movement_speed_mod")
@@ -1055,6 +1119,9 @@ def filter_and_rank_builds(
             phys_mh=raw_rec.get("phys_max_hit"),
             chaos_mh=raw_rec.get("chaos_max_hit"),
             chaos_imm=bool(raw_rec.get("chaos_immune", False)),
+            sheet_dps_unreliable=dps_unreliable,
+            level=rec_level,
+            high_level_cutoff=high_level_cutoff,
         ):
             continue
 
@@ -1069,6 +1136,8 @@ def filter_and_rank_builds(
             corpus_skill_count=c_skill_cnt,
             mobility_tags=mob_tags,
             t0_chase_uniques=chase_uniques,
+            sheet_dps_unreliable=dps_unreliable,
+            high_level_cutoff=high_level_cutoff,
         )
 
         enriched = dict(raw_rec)
@@ -1077,6 +1146,8 @@ def filter_and_rank_builds(
         enriched["corpus_skill_count"] = c_skill_cnt
         enriched["mobility_tags"] = mob_tags
         enriched["t0_chase_uniques"] = chase_uniques
+        enriched["sheet_dps_unreliable"] = dps_unreliable
+        enriched["unmodeled_combo_factors"] = combo_factors
         enriched["sleeper_score"] = s_score
         matched.append(enriched)
 

@@ -165,6 +165,18 @@ def execute_tablet_plan(*args: Any, **kwargs: Any) -> dict[str, Any]:
         )
     )
 
+
+def execute_scan_sleepers(
+    *,
+    category: str = "all",
+    limit: int = 10,
+) -> dict[str, Any]:
+    return dict(
+        get_knowledge_service()
+        .scan_sleepers(category=category, limit=limit)
+        .model_dump(mode="json")
+    )
+
 wiki_app = typer.Typer(
     help="Pillar 1: PoE2 game knowledge, mechanics, gems, bases, uniques, augments.",
     no_args_is_help=True,
@@ -1554,3 +1566,85 @@ def atlas_cmd(
         ),
         render,
     )
+
+
+@wiki_app.command("sleepers")
+def wiki_sleepers_cmd(
+    category: Annotated[
+        str,
+        typer.Option(
+            "--category",
+            "-c",
+            help="Filter sleeper scan: all, skills, combos, or uniques.",
+        ),
+    ] = "all",
+    limit: Annotated[
+        int,
+        typer.Option("--limit", "-n", help="Max sleeper candidates per section (1-50)."),
+    ] = 10,
+    json_output: JsonOpt = False,
+) -> None:
+    """Scan patch deltas and static gamedata for Softcore Trade mechanical leverage sleepers."""
+
+    def _compute() -> dict[str, Any]:
+        return execute_scan_sleepers(category=category, limit=limit)
+
+    def _render(data: dict[str, Any]) -> None:
+        if data.get("top_skills"):
+            tbl_sk = Table(title=f"PoE2 {data['patch']} Mechanical Skill Sleepers (SC Trade)")
+            tbl_sk.add_column("#", justify="right", style="cyan")
+            tbl_sk.add_column("Skill", style="bold")
+            tbl_sk.add_column("Score", justify="right", style="green")
+            tbl_sk.add_column("Unmodeled?", justify="center")
+            tbl_sk.add_column("Alt-Q Ascendancy")
+            tbl_sk.add_column("Partners & Signals")
+            for row in data["top_skills"]:
+                partners = ", ".join(row.get("synergy_partners") or [])
+                sigs = ", ".join((row.get("leverage_signals") or [])[:4])
+                combo_note = f"Partners: {partners} | {sigs}" if partners else sigs
+                tbl_sk.add_row(
+                    str(row["rank"]),
+                    str(row["name"]),
+                    f"{row['leverage_score']:.2f}",
+                    "Yes" if row.get("sheet_dps_unreliable") else "No",
+                    ", ".join(row.get("alt_quality_ascendancies") or []) or "—",
+                    combo_note[:88],
+                )
+            console.print(tbl_sk)
+
+        if data.get("top_combos"):
+            tbl_cb = Table(title=f"PoE2 {data['patch']} Multi-Skill Combo Sleepers (SC Trade)")
+            tbl_cb.add_column("#", justify="right", style="cyan")
+            tbl_cb.add_column("Combo", style="bold")
+            tbl_cb.add_column("Score", justify="right", style="green")
+            tbl_cb.add_column("Ascendancy")
+            tbl_cb.add_column("Mechanism")
+            for row in data["top_combos"]:
+                tbl_cb.add_row(
+                    str(row["rank"]),
+                    " + ".join(row.get("skills") or []),
+                    f"{row['combo_score']:.2f}",
+                    ", ".join(row.get("recommended_ascendancies") or []) or "Any",
+                    str(row.get("synergy_mechanism") or "")[:88],
+                )
+            console.print(tbl_cb)
+
+        if data.get("top_uniques"):
+            tbl_uq = Table(title=f"PoE2 {data['patch']} Unique Enabler Sleepers (SC Trade)")
+            tbl_uq.add_column("#", justify="right", style="cyan")
+            tbl_uq.add_column("Unique", style="bold magenta")
+            tbl_uq.add_column("Base / Slot")
+            tbl_uq.add_column("Score", justify="right", style="green")
+            tbl_uq.add_column("Signals & Key Mods")
+            for row in data["top_uniques"]:
+                mods = "; ".join((row.get("matched_mods") or [])[:2])
+                tbl_uq.add_row(
+                    str(row["rank"]),
+                    str(row["name"]),
+                    f"{row['base_type']} ({row['slot_category']})",
+                    f"{row['leverage_score']:.2f}",
+                    mods[:88],
+                )
+            console.print(tbl_uq)
+
+    _run_cli(json_output, _compute, _render)

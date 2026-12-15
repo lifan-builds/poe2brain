@@ -107,6 +107,9 @@ from gamedata.filter_1_0_parsers import (  # noqa: E402
     load_filter_1_0_manifest,
 )
 from gamedata.pob_parsers import (  # noqa: E402
+    merge_gem_pob_quality_stats as merge_gem_pob_quality_stats,
+)
+from gamedata.pob_parsers import (  # noqa: E402
     parse_pob_anoints as parse_pob_anoints,
 )
 from gamedata.pob_parsers import (  # noqa: E402
@@ -185,11 +188,14 @@ def _maybe_refresh_tree_1_0_lua_gz(
 
 
 def _refresh_unique_rolls(cur: sqlite3.Cursor, bundled_dir: Path) -> None:
-    """Apply verified 1.0 rolls to both the item inspector and full-text search."""
+    """Apply verified 1.0 rolls and additive patch-delta mods to uniques and full-text search."""
+    from poe2brain.knowledge.patch_deltas import load_1_0_deltas, merge_unique_1_0_delta_mods
+
     path = bundled_dir / "patch_1_0_deltas.json"
     if not path.is_file():
         return
-    for name, mods in json.loads(path.read_text(encoding="utf-8")).get("unique_rolls", {}).items():
+    unique_rolls = json.loads(path.read_text(encoding="utf-8")).get("unique_rolls", {})
+    for name, mods in unique_rolls.items():
         cur.execute(
             "UPDATE uniques SET explicits_json = ?, implicits_json = COALESCE(?, implicits_json) "
             "WHERE name = ?",
@@ -212,6 +218,101 @@ def _refresh_unique_rolls(cur: sqlite3.Cursor, bundled_dir: Path) -> None:
                 "UPDATE knowledge_fts SET body = ? WHERE doc_type = 'unique' AND doc_id = ?",
                 (body, uid),
             )
+
+    unique_roll_keys = {k.strip().lower() for k in unique_rolls}
+    for delta in load_1_0_deltas():
+        if (
+            delta.entity_type != "unique"
+            or delta.change_type == "removed"
+            or delta.renamed_from
+            or delta.name.strip().lower() in unique_roll_keys
+        ):
+            continue
+        rows = cur.execute(
+            "SELECT id, name, base_type, slot_category, implicits_json, explicits_json, "
+            "drop_source FROM uniques WHERE lower(name) = lower(?)",
+            (delta.name,),
+        ).fetchall()
+        for uid, uname, base, category, implicits_raw, explicits_raw, source in rows:
+            prev_exp = json.loads(explicits_raw or "[]")
+            merged_exp = merge_unique_1_0_delta_mods(uname, prev_exp, delta=delta)
+            if merged_exp != prev_exp:
+                cur.execute(
+                    "UPDATE uniques SET explicits_json = ? WHERE id = ?",
+                    (json.dumps(merged_exp, ensure_ascii=False), uid),
+                )
+                body = _unique_body(
+                    uname, base, category, json.loads(implicits_raw or "[]"), merged_exp, source
+                )
+                cur.execute(
+                    "UPDATE knowledge_fts SET body = ? WHERE doc_type = 'unique' AND doc_id = ?",
+                    (body, uid),
+                )
+
+
+def _refresh_direct_gem_quality_stats(cur: sqlite3.Cursor, pob_data_dir: Path | None) -> None:
+    """Backfill gem quality & alt-quality stats (including `additionalGrantedEffectId*`) on DB."""
+    if pob_data_dir is None or not (pob_data_dir / "Gems.lua").is_file():
+        return
+    pob_gems = parse_pob_gems(pob_data_dir / "Gems.lua")
+    pob_skills = parse_pob_skills(pob_data_dir / "Skills")
+    if not pob_gems or not pob_skills:
+        return
+
+    by_name_kind: dict[tuple[str, bool], list[dict[str, object]]] = {}
+    for _mid, pg in pob_gems.items():
+        is_sup = "support" in str(pg.get("gem_type") or "").lower()
+        by_name_kind.setdefault((str(pg["name"]).lower(), is_sup), []).append(pg)
+
+    rows = cur.execute(
+        "SELECT id, name, gem_kind, quality_stats_json, alt_quality_stats_json "
+        "FROM gems WHERE is_live_poe2 = 1"
+    ).fetchall()
+    for gid, gname, gkind, q_raw, aq_raw in rows:
+        q_cur = [x for x in json.loads(q_raw or "[]") if "dummy_stat_display_nothing" not in str(x)]
+        aq_cur = [
+            x for x in json.loads(aq_raw or "[]") if "dummy_stat_display_nothing" not in str(x)
+        ]
+        is_sup = str(gkind) in ("support", "lineage_support")
+        pg_cands = by_name_kind.get((str(gname).lower(), is_sup)) or []
+        if not pg_cands:
+            continue
+        q_pob: list[str] = []
+        aq_pob: list[str] = []
+        for pg in pg_cands:
+            qs, aqs = merge_gem_pob_quality_stats(pg, pob_skills, is_support=is_sup)
+            for item in qs:
+                if item not in q_pob:
+                    q_pob.append(item)
+            for item in aqs:
+                if item not in aq_pob:
+                    aq_pob.append(item)
+
+        new_q = q_cur if q_cur else q_pob
+        new_aq = aq_cur if aq_cur else aq_pob
+        if new_q != json.loads(q_raw or "[]") or new_aq != json.loads(aq_raw or "[]"):
+            cur.execute(
+                "UPDATE gems SET quality_stats_json = ?, alt_quality_stats_json = ? WHERE id = ?",
+                (
+                    json.dumps(new_q, ensure_ascii=False),
+                    json.dumps(new_aq, ensure_ascii=False),
+                    gid,
+                ),
+            )
+            if new_aq:
+                fts_row = cur.execute(
+                    "SELECT body FROM knowledge_fts WHERE doc_type = 'gem' AND doc_id = ?",
+                    (gid,),
+                ).fetchone()
+                if fts_row is not None:
+                    cur_body = str(fts_row[0] or "")
+                    aq_join = " ".join(new_aq)
+                    if aq_join not in cur_body:
+                        cur.execute(
+                            "UPDATE knowledge_fts SET body = ? "
+                            "WHERE doc_type = 'gem' AND doc_id = ?",
+                            (f"{cur_body} {aq_join}".strip(), gid),
+                        )
 
 
 def _unique_body(
@@ -801,6 +902,8 @@ def _refresh_localizations(cur: sqlite3.Cursor, bundled_dir: Path) -> None:
 def refresh_direct_datc64_bundled_tables(
     bundled_dir: Path,
     out_sqlite: Path,
+    *,
+    pob_data_dir: Path | None = None,
 ) -> dict[str, str]:
     """Refresh localizations, mechanics and patch deltas on the direct client database."""
     mechanics_facts = json.loads((bundled_dir / "mechanics_facts.json").read_text(encoding="utf-8"))
@@ -904,6 +1007,7 @@ def refresh_direct_datc64_bundled_tables(
         )
         cur.executemany("INSERT INTO knowledge_fts VALUES (?, ?, ?, ?, ?)", overlay_fts)
         _refresh_unique_rolls(cur, bundled_dir)
+        _refresh_direct_gem_quality_stats(cur, pob_data_dir)
 
         cur.execute(
             "DELETE FROM knowledge_cjk_fts WHERE doc_type IN "
@@ -963,7 +1067,11 @@ def main() -> None:
     args = parser.parse_args()
 
     if _is_direct_datc64_db(args.out):
-        counts = refresh_direct_datc64_bundled_tables(args.bundled_dir, args.out)
+        counts = refresh_direct_datc64_bundled_tables(
+            args.bundled_dir,
+            args.out,
+            pob_data_dir=args.pob_data_dir,
+        )
     else:
         repoe_dir, ee2_data_dir = ensure_upstream_cache(args.cache_dir)
         if args.tree_json is None:

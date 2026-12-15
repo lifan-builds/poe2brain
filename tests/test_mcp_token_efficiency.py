@@ -98,7 +98,7 @@ def test_mcp_list_tools_schema_compacted_and_within_token_budget() -> None:
         )
 
     full_wire, core_wire = asyncio.run(_collect())
-    assert len(full_wire) == 61
+    assert len(full_wire) == 62
     assert len(core_wire) == 6
 
     for tool_dict in full_wire + core_wire:
@@ -118,7 +118,7 @@ def test_mcp_list_tools_schema_compacted_and_within_token_budget() -> None:
 
     # Keep the historical json.dumps budget and check actual compact UTF-8 as well.
     wire_bytes = len(json.dumps(full_wire, ensure_ascii=False, separators=(",", ":")).encode())
-    assert wire_bytes <= 37_435
+    assert wire_bytes <= 37_800
     core_wire_bytes = len(json.dumps(core_wire, ensure_ascii=False, separators=(",", ":")).encode())
     assert core_wire_bytes <= 8_000
     assert core_wire_bytes <= 0.30 * wire_bytes

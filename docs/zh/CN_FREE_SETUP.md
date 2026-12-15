@@ -79,7 +79,7 @@ poe2brain 免费，PoB2 在本机计算。聊天调用的模型 API 按服务商
 ### 其他客户端一键写入（Cursor / Claude Code / Codex）
 
 ```powershell
-# Cursor（旧工作流需要全量 61 工具时指定 full）
+# Cursor（旧工作流需要全量 62 工具时指定 full）
 uv run poe2 setup-mcp --client cursor --profile full
 
 # Claude Code / Codex

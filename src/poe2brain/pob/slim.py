@@ -179,6 +179,7 @@ _AUDIT_OMIT_WHEN_EMPTY_KEYS: frozenset[str] = frozenset(
         "stripped_flags",
         "unparsed_modifiers",
         "unselected_quest_rewards",
+        "unmodeled_combo_factors",
         "hc_rip_risks",
         "bottlenecks",
         "bottleneck_codes",
@@ -891,6 +892,9 @@ def _slim_audit_dict(payload: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
                     omitted = True
                     continue
         if key == "weapon_swap_audit" and val is None:
+            omitted = True
+            continue
+        if key == "sheet_dps_unreliable" and val is False:
             omitted = True
             continue
         if key == "attribute_margins" and isinstance(val, Mapping):

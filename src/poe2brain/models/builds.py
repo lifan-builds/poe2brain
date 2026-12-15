@@ -492,6 +492,8 @@ class DewateredAudit(Poe2Model):
     active_skill_telemetry: ActiveSkillTelemetry | None = None
     buff_provenance: dict[str, list[str]] = Field(default_factory=dict)
     unmodeled_mechanics: list[UnmodeledMechanicWarning] = Field(default_factory=list)
+    sheet_dps_unreliable: bool = False
+    unmodeled_combo_factors: list[str] = Field(default_factory=list)
     unmodeled_1_0_elements: list[str] = Field(default_factory=list)
     patch_1_0_entity_deltas: list[dict[str, Any]] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)

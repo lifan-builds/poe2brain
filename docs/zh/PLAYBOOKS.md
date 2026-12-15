@@ -17,11 +17,19 @@
 
 ---
 
-## 工作流 1：挖掘冷门高伤高速黑马 BD → 找过渡快照
+## 工作流 1：赛前/开服黑马乘区扫描 → 软核交易天梯 `90+/All` 爬梯比与过渡快照
+
+> **软核交易（Softcore Trade）铁律**：赛前与 Day-0 必须**先跑机制乘区扫描器**（`poe2 wiki sleepers`），再与中文（B 站最新发布机制向 UP / NGA）+ 英文（Mobalytics / Reddit）双技能联动理论三角互证；开服后同时核对 `lv90_to_all_ratio`（`90+/All` 冲级倍增比）过滤“剧情人气陷阱”；遇到 `sheet_dps_unreliable: true` 的复合机制 BD（碎片合并、`more rapidly` 加速持续伤、资源/热量翻倍、地面 150% 武器伤继承），**严禁凭 PoB2 单技能裸面板淘汰**！
 
 ```bash
-# 1. 一键搜索冷门、高真实攻坚 DPS、高移速黑马 BD（自动排除天价永恒时刻）
+# 0. 【赛前 / Day-0 必跑】扫描补丁差分 × 解包 skill_mechanics × 异品质 × 瞬回溢出暗金黑马
+uv run poe2 wiki sleepers --limit 10 --json
+
+# 1. 搜索软核交易冷门高移速黑马 BD（自动豁免 90+ 级 sheet_dps_unreliable 复合机制 BD 的裸面板门槛）
 uv run poe2 ninja search --preset sleeper --limit 5
+
+# 1b. 核对软核交易天梯占比与 90+/All 冲级倍增比（lv90_to_all_ratio，剔除 HC/SSF 权重干扰）
+uv run poe2 wiki meta --json
 
 # 2. 自定义反向排除（逗号分隔，前缀 ! 表示排除）
 uv run poe2 ninja search \
@@ -40,11 +48,14 @@ uv run poe2 pob compare --slot-a early --slot-b main --dewater
 
 ---
 
-## 工作流 2：PoB2 真实面板体检 → 词缀溯源 → 辅助与范围珠宝优化
+## 工作流 2：PoB2 真实面板体检（含未建模复合乘区 & 单武器双套装拆树） → 词缀溯源 → 辅助与范围珠宝优化
 
 ```bash
-# 1. 剥离虚假战神配置，暴露真实巅峰 Boss DPS、移速、CI 状态与前 5 大瓶颈
+# 1. 剥离虚假战神配置，检查 sheet_dps_unreliable / unmodeled_combo_factors（防复合机制面板低报 10–100×）与前 5 大瓶颈
 uv run poe2 pob audit --slot main
+
+# 1b. 核对单武器锁双武器套装（Ⅰ 主输出 / Ⅱ 铺垫冷却范围，Weapon 1 Swap 锁同一把武器）的天赋点利用与切套安全性
+uv run poe2 pob tree --mode weapon-set --slot main --json
 
 # 2. 硬核 / 巅峰 Boss 生存审计（查一击线、流血中毒穿盾、护符与防御洗点）
 uv run poe2 pob hc-audit --slot main --top-nodes 5

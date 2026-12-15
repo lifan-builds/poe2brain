@@ -136,13 +136,19 @@ def test_ninja_search_presets_and_bang_negation(tmp_path: Path) -> None:
 
         ls = svc.search_builds("Forbidden Rites", preset="league_start", limit=10)
         assert ls.matched_builds > 0
-        counts = [len(b.unique_items) for b in ls.builds]
-        assert counts == sorted(counts)
         for b in ls.builds:
             assert not (
                 set(b.unique_items)
                 & {"Temporalis", "Mageblood", "Headhunter", "Kalandra's Touch", "Astramentis"}
             )
+        ls_ssf = svc.search_builds(
+            "Forbidden Rites",
+            preset="league_start",
+            ssf_viable_first=True,
+            limit=10,
+        )
+        counts = [len(b.unique_items) for b in ls_ssf.builds]
+        assert counts == sorted(counts)
     finally:
         svc.close()
 

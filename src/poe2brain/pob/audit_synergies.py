@@ -6,8 +6,10 @@ import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
+from poe2brain.config import get_gamedata_db_path
 from poe2brain.i18n.resolver import is_zh_language
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.models.builds import (
@@ -375,11 +377,356 @@ def _detect_resist_inversion_and_ignore_anti_synergies(
     return list(findings.items())
 
 
+_FRAGMENT_COUNT_LINE_RE = re.compile(
+    r"fires?\s+\d+\s+(?:fragments?|shards?|projectiles?|bolts?)\s+per\s+shot"
+    r"|fragments?\s+can\s+merge",
+    re.IGNORECASE,
+)
+_MORE_RAPIDLY_LINE_RE = re.compile(
+    r"(?:ignites?|poisons?|bleed(?:ing)?|ailments?|burns?|damage\s+over\s+time)\b"
+    r"[^\n;]*?\bdeal\s+damage\s+\d+%\s+more\s+rapidly\b",
+    re.IGNORECASE,
+)
+_FASTER_AILMENT_FINAL_STAT_RE = re.compile(
+    r"faster_(?:burn|ignite|poison|bleed|damaging_ailment)[a-z0-9_]*_%_final",
+    re.IGNORECASE,
+)
+_RESOURCE_CONSUME_MORE_LINE_RE = re.compile(
+    r"(?:consumes?\s+\d*\s*[a-z][a-z\s]*?\bto\s+gain\s+\d+%\s+more\b"
+    r"|\b\d+%\s+more\b[^\n;]*?\bper\s+[a-z]+\s+consumed\b)",
+    re.IGNORECASE,
+)
+_PER_FRAGMENT_MORE_LINE_RE = re.compile(
+    r"\b\d+%\s+more\b[^\n;]*?\bfor\s+each\s+(?:fragment|pellet|projectile|bolt|shard)\b",
+    re.IGNORECASE,
+)
+_RESOURCE_OR_PELLET_FINAL_STAT_RE = re.compile(
+    r"(?:_+%_final_if_[a-z0-9_]+_consumed|_+%_final_per_shotgun_pellet_hit)",
+    re.IGNORECASE,
+)
+_GROUND_INHERIT_LINE_RE = re.compile(
+    r"adds?\s+\d+%\s+of\s+this\s+(?:attack|skill|spell)'?s?\s+[^\n;]*?damage\b"
+    r"[^\n;]*?\bto\s+the\s+(?:ignite|burn|ground|chill|shock|poison|damage)",
+    re.IGNORECASE,
+)
+_GROUND_INHERIT_STAT_RE = re.compile(
+    r"_permyriad_to_add_as_unscalable_damage_to_",
+    re.IGNORECASE,
+)
+_ALT_QUALITY_PROJ_RE = re.compile(
+    r"(?:base_number_of_projectiles|number_of_additional_projectiles|"
+    r"additional\s+(?:projectiles?|fragments?))",
+    re.IGNORECASE,
+)
+_ALT_QUALITY_ASCENDANCY_TEXT_RE = re.compile(
+    r"(?:gem\s+quality\s+grants|secondary\s+quality|alternate\s+quality|advanced\s+thaumaturgy)",
+    re.IGNORECASE,
+)
+
+
+@lru_cache(maxsize=8)
+def _unmodeled_combo_skill_catalog(
+    resolved_db_path: str,
+    mtime_ns: int,
+) -> dict[str, dict[str, Any]]:
+    """Index PoB2-unmodeled multi-hit, DoT-acceleration, heat/fragment, and ground traits."""
+    _ = mtime_ns
+    catalog: dict[str, tuple[int, dict[str, Any]]] = {}
+    alt_q_by_name: dict[str, list[str]] = {}
+    with GamedataDB(db_path=resolved_db_path, auto_sync=False) as db:
+        tables = {
+            str(r["name"])
+            for r in db.query_all("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        if "gems" in tables:
+            for grow in db.query_all(
+                "SELECT name, alt_quality_stats_json FROM gems WHERE is_live_poe2 = 1"
+            ):
+                gkey = str(grow["name"] or "").strip().lower()
+                if not gkey:
+                    continue
+                for entry in json.loads(str(grow["alt_quality_stats_json"] or "[]")):
+                    s_entry = str(entry).strip()
+                    if s_entry and s_entry not in alt_q_by_name.setdefault(gkey, []):
+                        alt_q_by_name[gkey].append(s_entry)
+
+        if "skill_mechanics" not in tables:
+            return {}
+
+        for row in db.query_all(
+            "SELECT skill_id, name, skill_types_json, stat_sets_json FROM skill_mechanics"
+        ):
+            raw_name = str(row["name"] or "").strip()
+            if not raw_name:
+                continue
+            sid = str(row["skill_id"] or "")
+            if any(tok in sid for tok in ("Monster", "Minion", "Boss", "RogueExile", "Delirium")):
+                prio = 3
+            elif sid.endswith("Player") and "Ammo" not in sid:
+                prio = 0
+            elif sid.endswith("Player"):
+                prio = 1
+            else:
+                prio = 2
+
+            key = raw_name.lower()
+            prev = catalog.get(key)
+            if prev is not None and prev[0] < prio:
+                continue
+
+            types = {str(t) for t in json.loads(str(row["skill_types_json"] or "[]"))}
+            stat_sets = json.loads(str(row["stat_sets_json"] or "[]"))
+            stat_ids: list[str] = []
+            const_lines: list[str] = []
+            for st in stat_sets:
+                if not isinstance(st, Mapping):
+                    continue
+                for s_id in st.get("stats") or ():
+                    s_str = str(s_id).strip()
+                    if s_str and s_str not in stat_ids:
+                        stat_ids.append(s_str)
+                for c_ln in st.get("constant_stats") or ():
+                    clean_ln = " ".join(str(c_ln).split())
+                    if clean_ln and clean_ln not in const_lines:
+                        const_lines.append(clean_ln)
+
+            # Merge with equal-priority stat sets when a skill splits Ammo and Active rows
+            if prev is not None and prev[0] == prio:
+                types |= prev[1]["types"]
+                for s_id in prev[1]["stat_ids"]:
+                    if s_id not in stat_ids:
+                        stat_ids.append(s_id)
+                for c_ln in prev[1]["const_lines"]:
+                    if c_ln not in const_lines:
+                        const_lines.append(c_ln)
+
+            catalog[key] = (
+                prio,
+                {
+                    "name": raw_name,
+                    "types": types,
+                    "stat_ids": stat_ids,
+                    "const_lines": const_lines,
+                    "alt_quality_stats": alt_q_by_name.get(key, []),
+                },
+            )
+
+    return {k: meta for k, (_p, meta) in catalog.items()}
+
+
+def has_alt_quality_ascendancy_scaling(
+    sust_stats: BuildStats | None = None,
+    tree_info: Mapping[str, Any] | None = None,
+) -> bool:
+    """Detect alternate-quality ascendancy scaling purely from allocated node text."""
+    chunks: list[str] = []
+    if sust_stats is not None:
+        chunks.extend(sust_stats.ascendancy_notables)
+    if isinstance(tree_info, Mapping):
+        for node in tree_info.get("ascendancyNodes") or ():
+            if isinstance(node, Mapping):
+                chunks.append(str(node.get("name") or ""))
+                chunks.extend(str(s) for s in (node.get("stats") or ()))
+    return bool(_ALT_QUALITY_ASCENDANCY_TEXT_RE.search(" | ".join(chunks)))
+
+
+def detect_unmodeled_combo_factors(
+    skill_names: Sequence[str],
+    *,
+    db_path: Path | str | None = None,
+    has_alt_quality_ascendancy: bool = False,
+) -> tuple[bool, list[str], list[UnmodeledMechanicWarning]]:
+    """Inspect active skills against `skill_mechanics` for the 4 PoB2 zero-modeled multipliers.
+
+    Patterns detected dynamically (zero hardcoded skill-name whitelists):
+    1. `merged_fragment_shotgun` — `Merging` / `projectiles_can_shotgun` multi-fragment hits
+       where PoB2 computes only 1 fragment (plus alt-quality extra projectiles when present).
+    2. `dot_acceleration_more_rapidly` — `deal Damage N% more rapidly` / `faster_*_%_final`
+       multiplicative ailment tick-rate modifiers unmapped in PoB2 `SkillStatMap`.
+    3. `resource_or_fragment_more_scaling` — resource/heat-consumed `more` ailment/hit multipliers
+       and per-fragment/per-pellet `more` scaling unmapped in PoB2.
+    4. `ground_damage_inheritance` — ground surfaces adding `% of this Attack's/Skill's Damage`
+       to ailments (`CreatesGroundEffect` + damage inheritance), plus elemental ground absorption
+       (`InteractsWithElementalGround`) when paired with an elemental ground creator.
+    """
+    resolved_path = Path(db_path) if db_path is not None else get_gamedata_db_path()
+    try:
+        st = resolved_path.stat()
+    except OSError:
+        return False, [], []
+
+    catalog = _unmodeled_combo_skill_catalog(str(resolved_path.resolve()), st.st_mtime_ns)
+    if not catalog:
+        return False, [], []
+
+    dedup_skills: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    for raw_sk in skill_names:
+        clean = str(raw_sk or "").strip().lower()
+        if not clean or clean in seen_keys:
+            continue
+        meta = catalog.get(clean)
+        if meta is not None:
+            seen_keys.add(clean)
+            dedup_skills.append(meta)
+
+    factors: list[str] = []
+    warnings: list[UnmodeledMechanicWarning] = []
+    has_ele_ground_creator = any(
+        "CreatesGroundEffect" in m["types"]
+        and bool(m["types"] & {"Fire", "Cold", "Lightning"})
+        for m in dedup_skills
+    )
+
+    for meta in dedup_skills:
+        sk_name = str(meta["name"])
+        types: set[str] = meta["types"]
+        stat_ids: list[str] = meta["stat_ids"]
+        const_lines: list[str] = meta["const_lines"]
+        alt_q_stats: list[str] = meta["alt_quality_stats"]
+
+        # 1. Merged-fragment / shotgunning projectiles
+        frag_lines = [ln for ln in const_lines if _FRAGMENT_COUNT_LINE_RE.search(ln)]
+        if "Merging" in types or "projectiles_can_shotgun" in stat_ids or frag_lines:
+            detail_parts = list(frag_lines) or ["Merging / projectiles_can_shotgun"]
+            alt_proj = [a for a in alt_q_stats if _ALT_QUALITY_PROJ_RE.search(a)]
+            if alt_proj and has_alt_quality_ascendancy:
+                detail_parts.append(f"alt-quality extra projectiles ({'; '.join(alt_proj)})")
+            detail_str = "; ".join(detail_parts)
+            factors.append(
+                f"merged_fragment_shotgun:{sk_name}: {detail_str} "
+                "(PoB2 models single fragment only)"
+            )
+            warnings.append(
+                UnmodeledMechanicWarning(
+                    code="unmodeled_merged_fragment_shotgun",
+                    skill_or_item=sk_name,
+                    severity="high",
+                    reason=(
+                        f"PoB2 models a single projectile/fragment for {sk_name} ({detail_str}) "
+                        "and does not multiply merged shotgun hits into sheet EffectiveDPS."
+                    ),
+                )
+            )
+
+        # 2. Multiplicative ailment / DoT acceleration (`deal Damage X% more rapidly`)
+        rapid_lines = [ln for ln in const_lines if _MORE_RAPIDLY_LINE_RE.search(ln)]
+        rapid_stats = [s for s in stat_ids if _FASTER_AILMENT_FINAL_STAT_RE.search(s)]
+        if rapid_lines or rapid_stats:
+            detail_str = "; ".join(rapid_lines or rapid_stats)
+            factors.append(
+                f"dot_acceleration_more_rapidly:{sk_name}: {detail_str} (unmodeled in PoB2)"
+            )
+            warnings.append(
+                UnmodeledMechanicWarning(
+                    code="unmodeled_dot_more_rapidly",
+                    skill_or_item=sk_name,
+                    severity="high",
+                    reason=(
+                        f"PoB2 does not map multiplicative ailment rate acceleration on {sk_name} "
+                        f"({detail_str}) into Ignite/DoT DPS."
+                    ),
+                )
+            )
+
+        # 3. Resource/Heat-threshold doubling & per-fragment `more` scaling
+        res_frag_lines = [
+            ln
+            for ln in const_lines
+            if _RESOURCE_CONSUME_MORE_LINE_RE.search(ln) or _PER_FRAGMENT_MORE_LINE_RE.search(ln)
+        ]
+        res_frag_stats = [s for s in stat_ids if _RESOURCE_OR_PELLET_FINAL_STAT_RE.search(s)]
+        if res_frag_lines or res_frag_stats:
+            detail_str = "; ".join(res_frag_lines or res_frag_stats)
+            factors.append(
+                f"resource_or_fragment_more_scaling:{sk_name}: {detail_str} (unmodeled in PoB2)"
+            )
+            warnings.append(
+                UnmodeledMechanicWarning(
+                    code="unmodeled_heat_or_fragment_more",
+                    skill_or_item=sk_name,
+                    severity="high",
+                    reason=(
+                        f"PoB2 does not model resource-consumed or per-fragment More multipliers "
+                        f"on {sk_name} ({detail_str})."
+                    ),
+                )
+            )
+
+        # 4. Ground / surface weapon-damage inheritance & elemental ground absorption
+        ground_lines = [ln for ln in const_lines if _GROUND_INHERIT_LINE_RE.search(ln)]
+        ground_stats = [s for s in stat_ids if _GROUND_INHERIT_STAT_RE.search(s)]
+        if ("CreatesGroundEffect" in types and (ground_lines or ground_stats)) or ground_lines:
+            detail_str = "; ".join(ground_lines or ground_stats)
+            factors.append(
+                f"ground_damage_inheritance:{sk_name}: {detail_str} (unmodeled in PoB2)"
+            )
+            warnings.append(
+                UnmodeledMechanicWarning(
+                    code="unmodeled_ground_damage_inheritance",
+                    skill_or_item=sk_name,
+                    severity="high",
+                    reason=(
+                        f"PoB2 evaluates {sk_name} in isolation and does not add its ground "
+                        f"damage inheritance ({detail_str}) into igniting/triggering skill DPS."
+                    ),
+                )
+            )
+        elif "InteractsWithElementalGround" in types and has_ele_ground_creator:
+            factors.append(
+                f"ground_elemental_absorption:{sk_name}: InteractsWithElementalGround "
+                "paired with elemental ground skill (cross-skill ground transfer unmodeled in PoB2)"
+            )
+            warnings.append(
+                UnmodeledMechanicWarning(
+                    code="unmodeled_elemental_ground_absorption",
+                    skill_or_item=sk_name,
+                    severity="medium",
+                    reason=(
+                        f"PoB2 does not transfer allied elemental ground debuffs/ignites into "
+                        f"{sk_name} (InteractsWithElementalGround)."
+                    ),
+                )
+            )
+
+    return bool(factors), factors, warnings
+
+
+def _collect_enabled_active_skill_names(
+    sust_stats: BuildStats,
+    skills_block: Mapping[str, Any] | None,
+) -> list[str]:
+    names: list[str] = []
+    if sust_stats.main_skill:
+        names.append(sust_stats.main_skill)
+    names.extend(sust_stats.active_skills)
+    if isinstance(skills_block, Mapping):
+        for grp in skills_block.get("socketGroups") or []:
+            if not isinstance(grp, Mapping) or not grp.get("enabled", True):
+                continue
+            for key in ("mainActiveSkillName", "mainActiveSkill"):
+                val = str(grp.get(key) or "").strip()
+                if val:
+                    names.append(val)
+            for gem in grp.get("gems") or []:
+                if (
+                    isinstance(gem, Mapping)
+                    and gem.get("enabled", True)
+                    and not gem.get("isSupport")
+                ):
+                    gname = str(gem.get("name") or gem.get("nameSpec") or "").strip()
+                    if gname:
+                        names.append(gname)
+    return names
+
+
 def _detect_unmodeled_poe2_mechanics(
     sust_stats: BuildStats,
     skills_block: Mapping[str, Any] | None,
     *,
     has_headhunter: bool = False,
+    tree_info: Mapping[str, Any] | None = None,
+    db_path: Path | str | None = None,
 ) -> list[UnmodeledMechanicWarning]:
     """Flag PoE2 skills/items with known PoB2 simulation gaps."""
     observed: list[str] = []
@@ -434,6 +781,18 @@ def _detect_unmodeled_poe2_mechanics(
                 ),
             )
         )
+
+    active_skill_names = _collect_enabled_active_skill_names(sust_stats, skills_block)
+    _unreliable, _factors, dynamic_warnings = detect_unmodeled_combo_factors(
+        active_skill_names,
+        db_path=db_path,
+        has_alt_quality_ascendancy=has_alt_quality_ascendancy_scaling(sust_stats, tree_info),
+    )
+    for dw in dynamic_warnings:
+        dedup_key = f"{dw.code}:{dw.skill_or_item.lower()}"
+        if dedup_key not in seen_codes:
+            seen_codes.add(dedup_key)
+            out.append(dw)
     return out
 
 

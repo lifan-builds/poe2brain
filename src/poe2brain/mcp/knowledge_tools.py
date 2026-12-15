@@ -71,6 +71,10 @@ def _run_single_knowledge_search(
     if cat_norm in ("milestone", "milestones", "progression"):
         stage = query.strip().lower() or "all"
         return svc.inspect_milestones(stage=stage).model_dump(mode="json")
+    if cat_norm in ("sleeper", "sleepers"):
+        sub_cat = query.strip().lower()
+        eff_cat = sub_cat if sub_cat in ("all", "skills", "combos", "uniques") else "all"
+        return execute_scan_sleepers(category=eff_cat, limit=limit)
     records = svc.search(query, category=category, limit=limit)
     return {
         "query": query,
@@ -694,4 +698,26 @@ def poe2_relic_plan(
             relic=relic,
             max_chars=max_chars,
         )
+    )
+
+
+def execute_scan_sleepers(
+    *,
+    category: Literal["all", "skills", "combos", "uniques"] = "all",
+    limit: int = 10,
+) -> dict[str, Any]:
+    return (
+        common.get_knowledge_service()
+        .scan_sleepers(category=category, limit=limit)
+        .model_dump(mode="json")
+    )
+
+
+def poe2_scan_sleepers(
+    category: Literal["all", "skills", "combos", "uniques"] = "all",
+    limit: int = 10,
+) -> dict[str, Any]:
+    """Scan patch-delta and gamedata combo sleepers."""
+    return common._safe_tool_call(
+        lambda: execute_scan_sleepers(category=category, limit=limit)
     )

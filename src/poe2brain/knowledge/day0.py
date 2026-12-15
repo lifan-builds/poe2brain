@@ -18,6 +18,7 @@ from pydantic import Field
 
 from poe2brain.config import get_gamedata_db_path
 from poe2brain.knowledge.meta import AscendancyDetail, AscendancyNotable
+from poe2brain.knowledge.patch_deltas import lookup_1_0_delta, merge_unique_1_0_delta_mods
 from poe2brain.models.common import Poe2Model
 
 
@@ -59,6 +60,18 @@ class Day0MetaGemEntry(Poe2Model):
     description: str = ""
 
 
+class Day0ActiveSkillEntry(Poe2Model):
+    name: str
+    mana_cost_l20: int | None = None
+    cooldown: float | None = None
+    tags: list[str] = Field(default_factory=list)
+    skill_types: list[str] = Field(default_factory=list)
+    quality_stats: list[str] = Field(default_factory=list)
+    alt_quality_stats: list[str] = Field(default_factory=list)
+    constant_stats: list[str] = Field(default_factory=list)
+    description: str = ""
+
+
 class Day0UniqueEnablerEntry(Poe2Model):
     name: str
     base_type: str
@@ -68,6 +81,7 @@ class Day0UniqueEnablerEntry(Poe2Model):
 
 class Day0TriggerAndEnablerCatalog(Poe2Model):
     meta_and_spirit_gems: list[Day0MetaGemEntry] = Field(default_factory=list)
+    active_skills: list[Day0ActiveSkillEntry] = Field(default_factory=list)
     enabler_uniques: dict[str, list[Day0UniqueEnablerEntry]] = Field(default_factory=dict)
 
 
@@ -483,81 +497,165 @@ _UNIQUE_ENABLER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
             re.I,
         ),
     ),
+    (
+        "flask_instant_overflow_recovery",
+        re.compile(
+            r"(?:life\s+recovery\s+from\s+flasks\s+is\s+instant|"
+            r"recovery\s+from\s+flasks\s+is\s+instant|"
+            r"recovered\s+from\s+flasks\s+can\s+overflow|"
+            r"life\s+regeneration\s+can\s+overflow|"
+            r"can\s+overflow\s+maximum\s+(?:life|energy\s+shield)|"
+            r"applies?\s+.*life\s+flask\s+constantly)",
+            re.I,
+        ),
+    ),
 ]
 
 
 def build_day0_trigger_and_enabler_catalog(
     db_path: Path | None = None,
 ) -> Day0TriggerAndEnablerCatalog:
-    """Extract blind Meta/Spirit gems and stat-grouped enabler uniques from SQLite."""
+    """Extract blind Meta/Spirit gems, active skills, and enabler uniques from SQLite."""
+    from poe2brain.knowledge.db import GamedataDB
+
     path = db_path or get_gamedata_db_path()
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
     try:
-        # Join skill_mechanics when present for spirit/mana reservation metadata
         tables = {
             r[0]
             for r in con.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'"
             ).fetchall()
         }
+        sm_by_name: dict[str, tuple[int, dict[str, object]]] = {}
         if "skill_mechanics" in tables:
-            gem_rows = con.execute(
-                """
-                SELECT g.name, g.gem_kind,
-                       sm.spirit_res_l20 AS spirit_reservation_l20, sm.mana_cost_l20,
-                       g.tags_json, g.alt_quality_stats_json, g.description
-                FROM gems g
-                LEFT JOIN skill_mechanics sm ON LOWER(sm.name) = LOWER(g.name)
-                WHERE g.is_live_poe2 = 1
-                  AND (
-                      (sm.spirit_res_l20 IS NOT NULL AND sm.spirit_res_l20 > 0)
-                      OR LOWER(g.gem_kind) LIKE '%meta%'
-                      OR LOWER(g.gem_kind) LIKE '%spirit%'
-                      OR g.name LIKE 'Cast on %'
-                      OR LOWER(g.tags_json) LIKE '%meta%'
-                      OR LOWER(g.tags_json) LIKE '%persistent%'
-                  )
-                ORDER BY g.name
-                """
-            ).fetchall()
-        else:
-            gem_rows = con.execute(
-                """
-                SELECT name, gem_kind, NULL AS spirit_reservation_l20, NULL AS mana_cost_l20,
-                       tags_json, alt_quality_stats_json, description
-                FROM gems
-                WHERE is_live_poe2 = 1
-                  AND (
-                      LOWER(gem_kind) LIKE '%meta%'
-                      OR LOWER(gem_kind) LIKE '%spirit%'
-                      OR name LIKE 'Cast on %'
-                      OR LOWER(tags_json) LIKE '%meta%'
-                      OR LOWER(tags_json) LIKE '%persistent%'
-                  )
-                ORDER BY name
-                """
-            ).fetchall()
+            for sr in con.execute(
+                "SELECT skill_id, name, spirit_res_l20, mana_cost_l20, cooldown, "
+                "skill_types_json, stat_sets_json FROM skill_mechanics"
+            ).fetchall():
+                sname = str(sr["name"] or "").strip()
+                if not sname:
+                    continue
+                sid = str(sr["skill_id"] or "")
+                if any(
+                    tok in sid for tok in ("Monster", "Minion", "Boss", "RogueExile", "Delirium")
+                ):
+                    prio = 3
+                elif sid.endswith("Player") and "Ammo" not in sid:
+                    prio = 0
+                elif sid.endswith("Player"):
+                    prio = 1
+                else:
+                    prio = 2
+                skey = sname.lower()
+                prev = sm_by_name.get(skey)
+                if prev is not None and prev[0] < prio:
+                    continue
+                stypes = [str(t) for t in json.loads(sr["skill_types_json"] or "[]")]
+                cstats: list[str] = []
+                for sset in json.loads(sr["stat_sets_json"] or "[]"):
+                    if isinstance(sset, dict):
+                        for cln in sset.get("constant_stats") or ():
+                            clean_c = " ".join(str(cln).split())
+                            if clean_c and clean_c not in cstats:
+                                cstats.append(clean_c)
+                if prev is not None and prev[0] == prio:
+                    prev_meta = prev[1]
+                    for pt in prev_meta["skill_types"]:  # type: ignore[union-attr]
+                        if pt not in stypes:
+                            stypes.append(str(pt))
+                    for pc in prev_meta["constant_stats"]:  # type: ignore[union-attr]
+                        if pc not in cstats:
+                            cstats.append(str(pc))
+                sm_by_name[skey] = (
+                    prio,
+                    {
+                        "spirit_res_l20": sr["spirit_reservation_l20"]
+                        if "spirit_reservation_l20" in sr.keys()
+                        else sr["spirit_res_l20"],
+                        "mana_cost_l20": sr["mana_cost_l20"],
+                        "cooldown": sr["cooldown"],
+                        "skill_types": stypes,
+                        "constant_stats": cstats,
+                    },
+                )
+
+        gem_rows = con.execute(
+            """
+            SELECT name, gem_kind, tags_json, quality_stats_json,
+                   alt_quality_stats_json, description
+            FROM gems
+            WHERE is_live_poe2 = 1
+              AND LOWER(gem_kind) NOT IN ('support', 'lineage_support')
+            ORDER BY name
+            """
+        ).fetchall()
 
         meta_gems: list[Day0MetaGemEntry] = []
-        seen_gems: set[str] = set()
+        active_skills: list[Day0ActiveSkillEntry] = []
+        seen_meta: set[str] = set()
+        seen_active: set[str] = set()
         for r in gem_rows:
             nm = str(r["name"] or "").strip()
-            if not nm or nm.lower() in seen_gems:
+            if not nm:
                 continue
-            seen_gems.add(nm.lower())
-            tags = json.loads(r["tags_json"] or "[]")
-            altq = json.loads(r["alt_quality_stats_json"] or "[]")
-            meta_gems.append(
-                Day0MetaGemEntry(
-                    name=nm,
-                    spirit_reservation_l20=r["spirit_reservation_l20"],
-                    mana_cost_l20=r["mana_cost_l20"],
-                    tags=[str(t) for t in tags],
-                    alt_quality_stats=[str(a) for a in altq],
-                    description=str(r["description"] or "").strip(),
-                )
+            low_nm = nm.lower()
+            gkind = str(r["gem_kind"] or "").lower()
+            tags = [str(t) for t in json.loads(r["tags_json"] or "[]")]
+            tags_low = {t.lower() for t in tags}
+            q_stats = [str(q) for q in json.loads(r["quality_stats_json"] or "[]")]
+            altq = [str(a) for a in json.loads(r["alt_quality_stats_json"] or "[]")]
+            desc = str(r["description"] or "").strip()
+            sm_meta = sm_by_name.get(low_nm, (9, {}))[1]
+            sp_l20 = sm_meta.get("spirit_res_l20")
+            mana_l20 = sm_meta.get("mana_cost_l20")
+            cd_val = sm_meta.get("cooldown")
+            stypes = list(sm_meta.get("skill_types") or [])  # type: ignore[arg-type]
+            cstats = list(sm_meta.get("constant_stats") or [])  # type: ignore[arg-type]
+
+            is_meta_or_spirit = (
+                (isinstance(sp_l20, int) and sp_l20 > 0)
+                or "meta" in gkind
+                or "spirit" in gkind
+                or nm.startswith("Cast on ")
+                or "meta" in tags_low
+                or "persistent" in tags_low
             )
+            if is_meta_or_spirit:
+                if low_nm not in seen_meta:
+                    seen_meta.add(low_nm)
+                    meta_gems.append(
+                        Day0MetaGemEntry(
+                            name=nm,
+                            spirit_reservation_l20=int(sp_l20)
+                            if isinstance(sp_l20, (int, float))
+                            else None,
+                            mana_cost_l20=int(mana_l20)
+                            if isinstance(mana_l20, (int, float))
+                            else None,
+                            tags=tags,
+                            alt_quality_stats=altq,
+                            description=desc,
+                        )
+                    )
+            elif low_nm not in seen_active:
+                seen_active.add(low_nm)
+                active_skills.append(
+                    Day0ActiveSkillEntry(
+                        name=nm,
+                        mana_cost_l20=int(mana_l20)
+                        if isinstance(mana_l20, (int, float))
+                        else None,
+                        cooldown=float(cd_val) if isinstance(cd_val, (int, float)) else None,
+                        tags=tags,
+                        skill_types=[str(x) for x in stypes],
+                        quality_stats=q_stats,
+                        alt_quality_stats=altq,
+                        constant_stats=[str(x) for x in cstats],
+                        description=desc,
+                    )
+                )
 
         enablers: dict[str, list[Day0UniqueEnablerEntry]] = {
             cat: [] for cat, _ in _UNIQUE_ENABLER_PATTERNS
@@ -570,30 +668,41 @@ def build_day0_trigger_and_enabler_catalog(
             ORDER BY name
             """
         ).fetchall()
-        for r in u_rows:
-            nm = str(r["name"] or "").strip()
-            bt = str(r["base_type"] or "").strip()
-            mods = [
-                str(m).strip()
-                for m in (
-                    json.loads(r["implicits_json"] or "[]")
-                    + json.loads(r["explicits_json"] or "[]")
+        with GamedataDB(db_path=path, auto_sync=False) as gdb:
+            for r in u_rows:
+                nm = str(r["name"] or "").strip()
+                bt = str(r["base_type"] or "").strip()
+                raw_implicits = [
+                    str(m).strip()
+                    for m in json.loads(r["implicits_json"] or "[]")
+                    if str(m).strip()
+                ]
+                raw_explicits = [
+                    str(m).strip()
+                    for m in json.loads(r["explicits_json"] or "[]")
+                    if str(m).strip()
+                ]
+                delta = lookup_1_0_delta(nm, entity_type="unique", db=gdb)
+                merged_explicits = (
+                    merge_unique_1_0_delta_mods(nm, raw_explicits, delta=delta, db=gdb)
+                    if delta is not None
+                    else raw_explicits
                 )
-                if str(m).strip()
-            ]
-            for cat, pat in _UNIQUE_ENABLER_PATTERNS:
-                hits = [m for m in mods if pat.search(m)]
-                if hits:
-                    enablers[cat].append(
-                        Day0UniqueEnablerEntry(
-                            name=nm,
-                            base_type=bt,
-                            category=cat,
-                            matched_mods=hits[:5],
+                mods = raw_implicits + merged_explicits
+                for cat, pat in _UNIQUE_ENABLER_PATTERNS:
+                    hits = [m for m in mods if pat.search(m)]
+                    if hits:
+                        enablers[cat].append(
+                            Day0UniqueEnablerEntry(
+                                name=nm,
+                                base_type=bt,
+                                category=cat,
+                                matched_mods=hits[:5],
+                            )
                         )
-                    )
         return Day0TriggerAndEnablerCatalog(
             meta_and_spirit_gems=meta_gems,
+            active_skills=active_skills,
             enabler_uniques=enablers,
         )
     finally:

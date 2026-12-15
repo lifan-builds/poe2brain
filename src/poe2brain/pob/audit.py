@@ -84,10 +84,13 @@ from poe2brain.pob.audit_synergies import (  # noqa: F401
     _ELE_PEN_TEXT_RE,
     _ELE_RES_CURSE_NEEDLES,
     _UNMODELED_SKILL_RULES,
+    _collect_enabled_active_skill_names,
     _detect_conditional_support_padding,
     _detect_resist_inversion_and_ignore_anti_synergies,
     _detect_resource_and_stealth_conflicts,
     _detect_unmodeled_poe2_mechanics,
+    detect_unmodeled_combo_factors,
+    has_alt_quality_ascendancy_scaling,
 )
 from poe2brain.pob.bridge import Pob2BridgeError
 from poe2brain.pob.hc_audit import _evaluate_hc_rip_risks, _find_pragmatism, _to_zh_locale
@@ -920,11 +923,37 @@ def audit_build(
             )
         )
 
+    active_combo_skills = _collect_enabled_active_skill_names(sust_stats, skills_info)
+    sheet_dps_unreliable, unmodeled_combo_factors, combo_warnings = detect_unmodeled_combo_factors(
+        active_combo_skills,
+        has_alt_quality_ascendancy=has_alt_quality_ascendancy_scaling(sust_stats, tree_info),
+    )
+
     unmodeled_mechanics = _detect_unmodeled_poe2_mechanics(
         sust_stats,
         skills_info,
         has_headhunter=bool(res.get("hasHeadhunter")),
+        tree_info=tree_info,
     )
+    if sheet_dps_unreliable and "sheet_dps_unreliable" not in warning_codes:
+        warning_codes.append("sheet_dps_unreliable")
+        factor_skills = list(
+            dict.fromkeys(cw.skill_or_item for cw in combo_warnings if cw.skill_or_item)
+        )
+        sk_summary = ", ".join(factor_skills)
+        sk_summary_zh = "、".join(factor_skills)
+        warnings.append(
+            _loc(
+                f"Sheet DPS unreliable ({sk_summary}): PoB2 omits {len(unmodeled_combo_factors)} "
+                "unmodeled multi-fragment, DoT-acceleration, resource/heat, or ground-inheritance "
+                "multiplier(s) and can under-report real combo output by 10–100x — never discard "
+                "or rank this build by raw EffectiveDPS/FullDPS alone.",
+                f"面板秒伤不可靠（{sk_summary_zh}）：PoB2 未建模 {len(unmodeled_combo_factors)} "
+                "项碎片合并、加速持续伤、资源/热量翻倍或地面伤害继承乘区"
+                "（面板可能低报 10–100 倍），"
+                "切勿仅凭裸 EffectiveDPS/FullDPS 淘汰或排序该构筑。",
+            )
+        )
     if drift_1_0_active:
         unmodeled_mechanics.extend(
             _detect_pob2_1_0_calc_drift(
@@ -1067,6 +1096,8 @@ def audit_build(
         active_skill_telemetry=active_skill_telemetry,
         buff_provenance=buff_provenance,
         unmodeled_mechanics=unmodeled_mechanics,
+        sheet_dps_unreliable=sheet_dps_unreliable,
+        unmodeled_combo_factors=unmodeled_combo_factors,
         unmodeled_1_0_elements=unmodeled_1_0_elements,
         patch_1_0_entity_deltas=patch_1_0_entity_deltas,
         warnings=warnings,

@@ -1,0 +1,571 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
+"""Frozen PoE2 1.0 pre-league Softcore Trade sleeper & combo-blind-spot regression gate.
+
+Strictly offline, zero live ladder data, zero hardcoded skill-name whitelists:
+1. Static 1.0 pre-league mechanical sleeper scanner Top-10 surfaces `Incendiary Shot`
+   + `Oil Grenade` (linked to `Gemling Legionnaire` alt-quality) and `Belly of the Beast`.
+2. `pob_parsers.py` extracts `additionalGrantedEffectId*` crossbow ammo fire-effect
+   quality & alt-quality stats (`base_number_of_projectiles`), and `inspect_unique` /
+   `day0` merge `patch_1_0_deltas` added unique mods (`Life Recovered from Flasks can Overflow`)
+   even on pre-sync SQLite fixtures.
+3. `audit_build` flags `sheet_dps_unreliable=True` with all 4 concrete
+   `unmodeled_combo_factors` while keeping `EffectiveDPS` 100% faithful to upstream PoB2.
+4. `ninja/scoring.py` preserves a Lv 97 `3,422` sheet-DPS combo build under `sleeper`
+   and `league_start` presets (without forcing SSF unique-count penalties on SC Trade),
+   `meta.py` removes the 42% HC+SSF weight and elevates `90+/All` climbers,
+   `tree_ops.py` quantifies single-weapon locked dual Weapon Set I/II gains, and
+   `day0_probe.py` no longer hardcodes `Gemling Legionnaire` to `Arc`.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from poe2brain import mcp_server
+from poe2brain.cli import app
+from poe2brain.knowledge.day0 import build_day0_trigger_and_enabler_catalog
+from poe2brain.knowledge.db import GamedataDB
+from poe2brain.knowledge.inspectors.uniques import inspect_unique
+from poe2brain.knowledge.meta import AscendancyShareEntry, LadderModeSnapshot, MetaService
+from poe2brain.knowledge.patch_deltas import Patch10Delta
+from poe2brain.knowledge.service import KnowledgeService
+from poe2brain.knowledge.sleeper_scanner import scan_mechanical_sleepers
+from poe2brain.models.ninja import NinjaClassStatistic, NinjaSnapshotInfo
+from poe2brain.ninja.scoring import filter_and_rank_builds, parse_search_query
+from poe2brain.pob.day0_probe import _auto_select_templates, _pick_live_bases
+from poe2brain.pob.service import BuildService
+from poe2brain.pob.slim import project_pob_audit
+from poe2brain.pob.tree_ops import compare_single_weapon_dual_set
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = str(REPO_ROOT / "scripts")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
+
+def test_p1_1_static_1_0_sleeper_scanner_top10_hits_dilian_and_belly() -> None:
+    """Zero ladder data: static 1.0 gamedata + patch deltas surface Dilian combo & Belly."""
+    report = scan_mechanical_sleepers(limit=10)
+    assert report.target_mode == "sc_trade"
+    assert "Gemling Legionnaire" in report.alt_quality_ascendancies
+
+    top10_skill_names = [s.name for s in report.top_skills]
+    assert len(top10_skill_names) == 10
+    assert "Incendiary Shot" in top10_skill_names
+    assert "Oil Grenade" in top10_skill_names
+
+    by_skill = {s.name: s for s in report.top_skills}
+    inc = by_skill["Incendiary Shot"]
+    oil = by_skill["Oil Grenade"]
+    assert inc.sheet_dps_unreliable is True
+    assert oil.sheet_dps_unreliable is True
+    assert "Gemling Legionnaire" in inc.alt_quality_ascendancies
+    assert "Gemling Legionnaire" in oil.alt_quality_ascendancies
+    assert "Oil Grenade" in inc.synergy_partners
+    assert "Incendiary Shot" in oil.synergy_partners
+    assert "patch_faster_to_more_rapidly" in inc.leverage_signals
+    assert "patch_increased_to_more" in inc.leverage_signals
+    assert "alt_quality_extra_projectiles" in inc.leverage_signals
+
+    assert report.top_combos, "Expected multi-skill ground/ailment combo candidates"
+    top_combo_sets = [frozenset(c.skills) for c in report.top_combos[:5]]
+    assert frozenset({"Incendiary Shot", "Oil Grenade"}) in top_combo_sets
+    dilian_combo = next(
+        c for c in report.top_combos if frozenset(c.skills) == {"Incendiary Shot", "Oil Grenade"}
+    )
+    assert "Gemling Legionnaire" in dilian_combo.recommended_ascendancies
+    assert dilian_combo.sheet_dps_unreliable is True
+
+    top10_unique_names = [u.name for u in report.top_uniques]
+    assert len(top10_unique_names) == 10
+    assert "Belly of the Beast" in top10_unique_names
+    belly = next(u for u in report.top_uniques if u.name == "Belly of the Beast")
+    assert "flask_instant_overflow_recovery" in belly.enabler_categories
+    assert any("Overflow" in m for m in belly.matched_mods)
+
+    # CLI (`poe2 wiki sleepers --json`) and MCP (`poe2_scan_sleepers`) parity
+    runner = CliRunner()
+    cli_res = runner.invoke(app, ["wiki", "sleepers", "--limit", "10", "--json"])
+    assert cli_res.exit_code == 0, cli_res.output
+    cli_data = json.loads(cli_res.stdout)
+    assert "Incendiary Shot" in {s["name"] for s in cli_data["top_skills"]}
+    assert "Oil Grenade" in {s["name"] for s in cli_data["top_skills"]}
+    assert "Belly of the Beast" in {u["name"] for u in cli_data["top_uniques"]}
+
+    mcp_data = mcp_server.poe2_scan_sleepers(category="all", limit=10)
+    assert "Incendiary Shot" in {s["name"] for s in mcp_data["top_skills"]}
+    assert "Belly of the Beast" in {u["name"] for u in mcp_data["top_uniques"]}
+
+
+def test_p0_2_crossbow_ammo_alt_quality_extraction_and_stale_unique_delta_merge(
+    tmp_path: Path,
+) -> None:
+    """Verify `additionalGrantedEffectId*` quality merge and dynamic unique delta mod sync."""
+    from gamedata.pob_parsers import (
+        merge_gem_pob_quality_stats,
+        parse_pob_gems,
+        parse_pob_skills,
+    )
+
+    gems_lua = tmp_path / "Gems.lua"
+    skills_dir = tmp_path / "Skills"
+    skills_dir.mkdir()
+    gems_lua.write_text(
+        """return {
+\t["Metadata/Items/Gems/SkillGemIncendiaryShot"] = {
+\t\tname = "Incendiary Shot",
+\t\tbaseTypeName = "Load Incendiary Shot",
+\t\tgemType = "Attack",
+\t\tgrantedEffectId = "IncendiaryShotAmmoPlayer",
+\t\tadditionalGrantedEffectId1 = "IncendiaryShotPlayer",
+\t\ttags = { strength = true, dexterity = true, attack = true, fire = true, merging = true },
+\t\treqStr = 50,
+\t\treqDex = 50,
+\t\treqInt = 0,
+\t\tTier = 3,
+\t},
+}
+""",
+        encoding="utf-8",
+    )
+    (skills_dir / "act_str.lua").write_text(
+        """skills["IncendiaryShotAmmoPlayer"] = {
+\tname = "Load Incendiary Shot",
+\tqualityStats = {
+\t\t{ "dummy_stat_display_nothing", 0.001, { } },
+\t},
+\taltQualityStats = {
+\t},
+}
+skills["IncendiaryShotPlayer"] = {
+\tname = "Incendiary Shot",
+\thidden = true,
+\tqualityStats = {
+\t\t{ "ignite_duration_+%_per_shotgun_pellet_hit", 0.75, { } },
+\t},
+\taltQualityStats = {
+\t\t{ "base_number_of_projectiles", 0.2, { } },
+\t},
+}
+""",
+        encoding="utf-8",
+    )
+    parsed_gems = parse_pob_gems(gems_lua)
+    parsed_skills = parse_pob_skills(skills_dir)
+    gem_entry = parsed_gems["Metadata/Items/Gems/SkillGemIncendiaryShot"]
+    assert gem_entry["additional_granted_effect_ids"] == ["IncendiaryShotPlayer"]
+    q_stats, aq_stats = merge_gem_pob_quality_stats(gem_entry, parsed_skills)
+    assert q_stats == ["ignite_duration_+%_per_shotgun_pellet_hit: 0.75 per 1% quality"]
+    assert aq_stats == ["base_number_of_projectiles: 0.2 per 1% quality"]
+
+    # Bundled SQLite check
+    ks = KnowledgeService()
+    inc_gem = ks.inspect_gem("Incendiary Shot")
+    assert any("base_number_of_projectiles" in a for a in inc_gem.alt_quality_stats)
+    belly_live = ks.inspect_unique("Belly of the Beast")
+    assert "Life Recovered from Flasks can Overflow" in belly_live.explicits
+
+    day0_cat = build_day0_trigger_and_enabler_catalog()
+    active_names = {s.name for s in day0_cat.active_skills}
+    assert {"Incendiary Shot", "Oil Grenade"} <= active_names
+    overflow_uniques = {
+        u.name for u in day0_cat.enabler_uniques["flask_instant_overflow_recovery"]
+    }
+    assert "Belly of the Beast" in overflow_uniques
+
+    # Frozen pre-sync SQLite fixture WITHOUT Overflow in `uniques.explicits_json`:
+    # `inspect_unique` and `scan_mechanical_sleepers` must still merge `patch_1_0_deltas` cleanly.
+    stale_db = tmp_path / "stale_pre_1_0.sqlite"
+    con = sqlite3.connect(stale_db)
+    try:
+        con.executescript(
+            """
+            CREATE TABLE uniques (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                base_type TEXT NOT NULL,
+                slot_category TEXT NOT NULL,
+                req_level INTEGER,
+                implicits_json TEXT NOT NULL,
+                explicits_json TEXT NOT NULL,
+                is_live_poe2 INTEGER NOT NULL,
+                drop_source TEXT,
+                has_variants INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE base_items (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                item_class TEXT NOT NULL,
+                is_live_poe2 INTEGER NOT NULL
+            );
+            CREATE TABLE gems (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                gem_kind TEXT NOT NULL,
+                req_str INTEGER DEFAULT 0,
+                req_dex INTEGER DEFAULT 0,
+                req_int INTEGER DEFAULT 0,
+                tags_json TEXT NOT NULL,
+                quality_stats_json TEXT NOT NULL,
+                alt_quality_stats_json TEXT NOT NULL,
+                description TEXT,
+                is_live_poe2 INTEGER NOT NULL
+            );
+            """
+        )
+        con.execute(
+            "INSERT INTO base_items VALUES ('b1', 'Explorer Armour', 'Body Armour', 1)"
+        )
+        con.execute(
+            "INSERT INTO uniques VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "u_belly",
+                "Belly of the Beast",
+                "Explorer Armour",
+                "body armour",
+                32,
+                "[]",
+                json.dumps(
+                    [
+                        "(100-150)% increased Armour and Evasion",
+                        "+(100-150) to maximum Life",
+                        "Life Recovery from Flasks is instant",
+                    ]
+                ),
+                1,
+                None,
+                0,
+            ),
+        )
+        con.commit()
+    finally:
+        con.close()
+
+    with GamedataDB(stale_db, auto_sync=False) as gdb:
+        insp_stale = inspect_unique(gdb, "Belly of the Beast")
+    assert "Life Recovery from Flasks is instant" in insp_stale.explicits
+    assert "Life Recovered from Flasks can Overflow" in insp_stale.explicits
+
+    frozen_delta = Patch10Delta(
+        id="unique:belly_of_the_beast",
+        entity_type="unique",
+        name="Belly of the Beast",
+        change_type="buffed",
+        summary=(
+            "Now also provides Life Recovered from Flasks can Overflow. "
+            "Existing items will be unaffected by this change."
+        ),
+        details=[
+            "Now also provides Life Recovered from Flasks can Overflow. "
+            "Existing items will be unaffected by this change."
+        ],
+        pob2_0_5_status="stale_in_0_5",
+        source_section="Unique Items",
+    )
+    stale_scan = scan_mechanical_sleepers(
+        db_path=stale_db,
+        deltas=[frozen_delta],
+        category="uniques",
+        limit=5,
+    )
+    assert stale_scan.top_uniques[0].name == "Belly of the Beast"
+    assert "Life Recovered from Flasks can Overflow" in stale_scan.top_uniques[0].matched_mods
+
+
+def _build_synthetic_dilian_xml(*, shared_extra_nodes: list[int] | None = None) -> str:
+    ms = MetaService()
+    tree = ms.get_tree()
+    asc = tree.get_ascendancy("Gemling Legionnaire")
+    assert asc is not None
+    paths = tree.all_shortest_paths("Gemling Legionnaire")
+    thaum_nodes = paths.get("Advanced Thaumaturgy", [[]])[0]
+    trunk = [*tree.connected_small_nodes("Mercenary", count=16), 44605]
+    all_nodes = list(dict.fromkeys([*trunk, *thaum_nodes, *(shared_extra_nodes or ())]))
+    nodes_csv = ",".join(str(n) for n in all_nodes)
+    bases = _pick_live_bases()
+    xbow_base = bases["crossbow"]
+    amulet_base = bases["amulet"]
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        "<PathOfBuilding2>\n"
+        '  <Build level="94" targetVersion="0_1" className="Mercenary" '
+        'ascendClassName="Gemling Legionnaire" mainSocketGroup="1" '
+        'characterLevelAutoMode="false"/>\n'
+        '  <Tree activeSpec="1">\n'
+        f'    <Spec treeVersion="1_0" classId="{asc.class_index}" '
+        f'ascendClassId="{asc.ascendancy_id}" classInternalId="{asc.class_internal_id}" '
+        f'ascendancyInternalId="{asc.internal_id}" nodes="{nodes_csv}"/>\n'
+        "  </Tree>\n"
+        f"""  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+Dilian Siege Crossbow
+{xbow_base}
+Implicits: 0
+Adds 45 to 95 Physical Damage
+Adds 65 to 130 Fire Damage
+135% increased Physical Damage
++3 to Level of all Projectile Skills
+    </Item>
+    <Item id="2">
+Rarity: UNIQUE
+Belly of the Beast
+Explorer Armour
+Implicits: 0
+140% increased Armour and Evasion
++145 to maximum Life
++135 to Stun Threshold
+Life Recovery from Flasks is instant
+Life Recovered from Flasks can Overflow
+    </Item>
+    <Item id="3">
+Rarity: RARE
+Dilian Amulet
+{amulet_base}
+Implicits: 0
++120 to Strength
++120 to Dexterity
++120 to Intelligence
++95 to maximum Life
+    </Item>
+    <ItemSet id="1" title="Default">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Body Armour" itemId="2"/>
+      <Slot name="Amulet" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" includeInFullDPS="true">
+        <Gem nameSpec="Incendiary Shot" level="20" quality="20" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" includeInFullDPS="true">
+        <Gem nameSpec="Oil Grenade" level="20" quality="20" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" includeInFullDPS="false">
+        <Gem nameSpec="Tornado" level="20" quality="20" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1">
+      <Input name="enemyIsBoss" string="Pinnacle"/>
+    </ConfigSet>
+  </Config>
+</PathOfBuilding2>"""
+    )
+
+
+def test_p0_1_and_p0_4_audit_unreliable_flag_and_single_weapon_dual_set_gain() -> None:
+    """Verify `audit_build` flags all 4 unmodeled patterns and dual-set primitive measures gains."""
+    svc = BuildService()
+    try:
+        # Include 2 fire nodes (290, 143) and 2 grenade CDR nodes (354, 17026);
+        # baseline puts only shared trunk on single tree, dual-set splits WS1 fire vs WS2 CDR.
+        base_xml = _build_synthetic_dilian_xml()
+        loaded_stats = svc.load_build(base_xml, slot="dilian_reg")
+
+        audit = svc.audit_build(slot="dilian_reg")
+        assert audit.sheet_dps_unreliable is True
+        assert "sheet_dps_unreliable" in audit.warning_codes
+        factor_prefixes = {f.split(":", 1)[0] for f in audit.unmodeled_combo_factors}
+        assert {
+            "merged_fragment_shotgun",
+            "dot_acceleration_more_rapidly",
+            "resource_or_fragment_more_scaling",
+            "ground_damage_inheritance",
+        } <= factor_prefixes
+        assert any("alt-quality extra projectiles" in f for f in audit.unmodeled_combo_factors)
+        # HARD RULE 3: EffectiveDPS remains 100% faithful to upstream PoB2 (no heuristic mult)
+        assert audit.sustainable_pinnacle_stats.effective_dps == pytest.approx(
+            loaded_stats.effective_dps, rel=1e-4
+        )
+
+        # Slim projection keeps `sheet_dps_unreliable` and `unmodeled_combo_factors` when active
+        slim = project_pob_audit(audit.model_dump(mode="json"), full=False)
+        assert slim["sheet_dps_unreliable"] is True
+        assert len(slim["unmodeled_combo_factors"]) >= 4
+
+        # Single-weapon dual Weapon Set I (projectile/ignite branch: 8092, 59028, 41210)
+        # vs Weapon Set II (cooldown + AoE branch: 57039, 11037, 14572), both connected to 44605.
+        import xml.etree.ElementTree as ET
+
+        dual_cmp = compare_single_weapon_dual_set(
+            svc,
+            slot="dilian_reg",
+            ws1_node_ids=[8092, 59028, 41210],
+            ws2_node_ids=[57039, 11037, 14572],
+            ws1_skill_group=1,
+            ws2_skill_group=2,
+        )
+        assert dual_cmp.locked_weapon_item_id == 1
+        parsed_dual = ET.fromstring(dual_cmp.dual_set_xml)
+        swap_slots = [
+            sl
+            for sl in parsed_dual.findall("./Items/ItemSet/Slot")
+            if sl.get("name") == "Weapon 1 Swap"
+        ]
+        assert len(swap_slots) == 1 and swap_slots[0].get("itemId") == "1"
+        assert dual_cmp.within_point_budget is True
+        assert dual_cmp.swap_attributes_safe is True
+        assert dual_cmp.set1_metrics.combined_dps_after > dual_cmp.set1_metrics.combined_dps_before
+        assert dual_cmp.set1_metrics.ignite_dps_after > dual_cmp.set1_metrics.ignite_dps_before
+        assert dual_cmp.set2_metrics is not None
+        assert dual_cmp.set2_metrics.cooldown_before is not None
+        assert dual_cmp.set2_metrics.cooldown_after is not None
+        assert dual_cmp.set2_metrics.cooldown_after < dual_cmp.set2_metrics.cooldown_before
+        assert dual_cmp.set2_metrics.cooldown_delta is not None
+        assert dual_cmp.set2_metrics.cooldown_delta < 0.0
+    finally:
+        svc.close()
+
+
+def test_p1_1_lv97_3422_dps_build_survives_ninja_sleeper_and_sc_trade_meta_climb() -> None:
+    """Lv 97 3,422 sheet-DPS Dilian build is preserved by `sleeper` & `league_start` presets."""
+    snap = NinjaSnapshotInfo(
+        league_name="Conquerors of Wraeclast",
+        league_url="conquerorsofwraeclast",
+        mode="sc_trade",
+        total_characters=60000,
+        class_statistics=[
+            NinjaClassStatistic(
+                class_name="Mercenary",
+                ascendancy_name="Gemling Legionnaire",
+                share_pct=1.88,
+                character_count=1128,
+            ),
+            NinjaClassStatistic(
+                class_name="Ranger",
+                ascendancy_name="Deadeye",
+                share_pct=18.5,
+                character_count=11100,
+            ),
+        ],
+    )
+    lv97_dilian = {
+        "account": "FrozenPreLeague#1001",
+        "character": "DilianLv97",
+        "league": "Conquerors of Wraeclast",
+        "mode": "sc_trade",
+        "class_name": "Mercenary",
+        "ascendancy_name": "Gemling Legionnaire",
+        "level": 97,
+        "main_skill": "Incendiary Shot",
+        "active_skills": ["Incendiary Shot", "Oil Grenade", "Tornado", "Wind Dancer"],
+        "support_gems": ["Elemental Armament II", "Ignite III"],
+        "unique_items": ["Belly of the Beast"],
+        "weapon_types": ["Crossbow"],
+        "keystones": [],
+        "ascendancy_notables": ["Advanced Thaumaturgy"],
+        "effective_dps": 3422.0,
+        "dewatered_dps": 3422.0,
+        "total_ehp": 24500.0,
+        "dewatered_ehp": 24500.0,
+        "life": 3250.0,
+        "movement_speed_mod": 1.32,
+        "movement_speed_while_using_skill": 0.75,
+    }
+    low_lvl_bait = {
+        **lv97_dilian,
+        "character": "LowLevelLowDps",
+        "level": 71,
+        "main_skill": "Heavy Strike",
+        "active_skills": ["Heavy Strike"],
+        "effective_dps": 3422.0,
+        "dewatered_dps": 3422.0,
+    }
+
+    q_sleeper = parse_search_query(preset="sleeper")
+    ranked_sleeper = filter_and_rank_builds(
+        [lv97_dilian, low_lvl_bait],
+        q_sleeper,
+        primary_snap=snap,
+    )
+    matched_chars = [r["character"] for r in ranked_sleeper.top_records]
+    assert "DilianLv97" in matched_chars
+    assert "LowLevelLowDps" not in matched_chars
+
+    dilian_rec = ranked_sleeper.top_records[0]
+    assert dilian_rec["effective_dps"] == 3422.0
+    assert dilian_rec["sheet_dps_unreliable"] is True
+    assert len(dilian_rec["unmodeled_combo_factors"]) >= 4
+    assert dilian_rec["sleeper_score"] > 0.0
+
+    # Softcore Trade `league_start` does NOT force `eff_ssf_first=True` (no Belly unique penalty)
+    q_starter = parse_search_query(preset="league_start")
+    assert q_starter.eff_ssf_first is False
+    ranked_starter = filter_and_rank_builds([lv97_dilian], q_starter, primary_snap=snap)
+    assert len(ranked_starter.top_records) == 1
+    assert ranked_starter.top_records[0]["character"] == "DilianLv97"
+
+    # Softcore Trade MetaService composite: 0% HC/SSF weight + 90+/All climb ratio
+    ms = MetaService()
+    sc_snap = LadderModeSnapshot(
+        league_name="Conquerors of Wraeclast",
+        mode="sc_trade",
+        source="poeninja_build_index",
+        total_characters=60000,
+        sampled_characters=60000,
+        ascendancy_shares=[
+            AscendancyShareEntry(
+                ascendancy_name="Master at Arms",
+                class_name="Duelist",
+                share_pct=17.0,
+                lv90_share_pct=4.0,
+                character_count=10200,
+            ),
+            AscendancyShareEntry(
+                ascendancy_name="Gemling Legionnaire",
+                class_name="Mercenary",
+                share_pct=1.88,
+                lv90_share_pct=18.76,
+                character_count=1128,
+            ),
+        ],
+    )
+    hc_heavy = LadderModeSnapshot(
+        league_name="HC Conquerors of Wraeclast",
+        mode="hc_trade",
+        hardcore=True,
+        source="poeninja_build_index",
+        ascendancy_shares=[
+            AscendancyShareEntry(
+                ascendancy_name="Master at Arms",
+                class_name="Duelist",
+                share_pct=35.0,
+                character_count=3500,
+            )
+        ],
+    )
+    rankings_no_hc = ms._compute_ascendancy_rankings({"sc_trade": sc_snap})
+    rankings_with_hc = ms._compute_ascendancy_rankings(
+        {"sc_trade": sc_snap, "hc_trade": hc_heavy}
+    )
+    by_asc_no_hc = {r.ascendancy_name: r for r in rankings_no_hc}
+    by_asc_with_hc = {r.ascendancy_name: r for r in rankings_with_hc}
+
+    # 0% HC weight pollution in Softcore Trade composite_score
+    assert (
+        by_asc_no_hc["Master at Arms"].composite_score
+        == by_asc_with_hc["Master at Arms"].composite_score
+    )
+    # 1.88% -> 18.76% (90+/All ~ 9.98x) late-blooming climber beats 17% -> 4% campaign trap
+    gem_rank = by_asc_with_hc["Gemling Legionnaire"]
+    maa_rank = by_asc_with_hc["Master at Arms"]
+    assert gem_rank.lv90_to_all_ratio == pytest.approx(9.98, abs=0.05)
+    assert maa_rank.lv90_to_all_ratio == pytest.approx(0.24, abs=0.02)
+    assert gem_rank.composite_score > maa_rank.composite_score
+
+    # Day-0 probe no longer hardcodes Gemling (`has_alt_q`) to `Arc`
+    gem_detail = ms.inspect_ascendancy("Gemling Legionnaire", blind=True).primary
+    assert gem_detail is not None
+    templates = _auto_select_templates(gem_detail)
+    assert all(skill_ovr != "Arc" for (_tpl, _bow, _norm, skill_ovr) in templates)
+    assert templates[0][0] == "attack_eva_crit"
