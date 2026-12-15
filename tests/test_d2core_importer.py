@@ -181,6 +181,27 @@ def test_variant_selection_and_zh_unique_and_augment_gaps() -> None:
     assert any("NotARealCore" in n for n in res.notes)
 
 
+def test_skill_groups_keep_planner_weapon_set() -> None:
+    from poe2brain.pob.guide_xml import skill_xml
+
+    groups = d2core_plan_to_spec(_plan()).spec.skill_groups
+    by_skill = {g.gems[0].name: g.weapon_set for g in groups}
+    assert by_skill["Mace Strike"] == 1
+    assert by_skill["Incendiary Shot"] == 2
+    assert by_skill["Tornado"] is None
+    xml, _name, _notes = d2core_plan_to_pob2_xml(_plan())
+    rows = {s.find("Gem").get("nameSpec"): s.attrib for s in ET.fromstring(xml).iter("Skill")}
+    assert (rows["Mace Strike"]["set1"], rows["Mace Strike"]["set2"]) == ("true", "false")
+    assert rows["Mace Strike"]["set3"] == "false"
+    assert (rows["Incendiary Shot"]["set1"], rows["Incendiary Shot"]["set2"]) == ("false", "true")
+    assert not {"set1", "set2", "set3"} & set(rows["Tornado"])
+    gem = '        <Gem nameSpec="Arc"/>'
+    assert "set" not in skill_xml([gem]).split(">", 1)[0].replace("Skill", "")
+    assert 'set3="true"' in skill_xml([gem], weapon_set=3)
+    granted = skill_xml([gem], slot="Weapon 1 Swap", source="Item:1", weapon_set=None)
+    assert 'set2="true"' in granted and 'set1="false"' in granted
+
+
 def test_weapon_set_history_replay_handles_nested_add_and_remove() -> None:
     history = [
         {"add": [1, {"id": 2, "set": 1}, {"id": 3, "set": 2}]},
@@ -249,6 +270,23 @@ def test_html_to_markdown_is_linear_on_pathological_input(payload: str) -> None:
     start = time.perf_counter()
     html_to_markdown(payload)
     assert time.perf_counter() - start < 3.0
+
+
+def test_html_to_markdown_bounds_nesting_links_and_output() -> None:
+    nested = "<ul>" * 20_000 + "<li>x</li>" * 20_000 + "</ul>" * 20_000
+    quotes = "<blockquote>" * 20_000 + "<p>q</p>" * 20_000
+    links = "<a href='https://x.example/'>" * 10_000 + "t" + "</a>" * 10_000
+    wide = "<p>" + "word " * 100_000 + "</p>" + "<p>tail</p>" * 20_000
+    for payload in (nested, quotes, links, wide):
+        start = time.perf_counter()
+        md = html_to_markdown(payload)
+        assert time.perf_counter() - start < 3.0
+        assert len(md) <= d2core.MAX_MARKDOWN_CHARS + 64
+        widths = [len(line) - len(line.lstrip(" >")) for line in md.splitlines()]
+        assert md and max(widths) <= 4 * d2core.MAX_NEST_DEPTH
+    assert html_to_markdown(nested).splitlines()[0].strip() == "- x"
+    assert html_to_markdown(wide).endswith("… (truncated)")
+    assert html_to_markdown(links).count("](https://x.example/)") <= d2core.MAX_LINK_DEPTH
 
 
 def test_safe_markdown_url_rejects_non_http_and_escapes_parens() -> None:

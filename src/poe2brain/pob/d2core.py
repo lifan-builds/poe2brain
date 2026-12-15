@@ -64,6 +64,9 @@ APP_ACCESS_KEY_ENV = "POE2BRAIN_D2CORE_APP_ACCESS_KEY"
 APP_ACCESS_KEY_ID_ENV = "POE2BRAIN_D2CORE_APP_ACCESS_KEY_ID"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_HTML_CHARS = 512 * 1024
+MAX_MARKDOWN_CHARS = 256 * 1024
+MAX_NEST_DEPTH = 8
+MAX_LINK_DEPTH = 4
 MAX_COMMENT_CHARS = 4000
 MAX_NOTES_XML_CHARS = 8192
 _HOSTS = frozenset({"d2core.com", "www.d2core.com"})
@@ -466,7 +469,9 @@ def _skill_groups(skill_map: Mapping[str, Any], order: Sequence[Any]) -> list[Gu
                     )
                 )
         if gems:
-            out.append(GuideSkillGroup(gems=gems))
+            # Planner weaponSet: 1-3 pins the group to that set; 0 or absent means all sets.
+            ws = next((e["weaponSet"] for e in groups[g].values() if "weaponSet" in e), None)
+            out.append(GuideSkillGroup(gems=gems, weapon_set=ws if ws in (1, 2, 3) else None))
     return out
 
 
@@ -685,10 +690,18 @@ def safe_markdown_url(raw: str | None) -> str | None:
 
 
 class _MarkdownRenderer:
-    """Single-pass, regex-free HTML -> Markdown writer (output grows linearly with input)."""
+    """Single-pass, regex-free HTML -> Markdown writer.
+
+    Indentation and quote prefixes stop growing at `MAX_NEST_DEPTH`, link nesting stops at
+    `MAX_LINK_DEPTH`, and rendered text stops at `MAX_MARKDOWN_CHARS`.
+    """
 
     def __init__(self) -> None:
         self.lines: list[str] = []
+        self.truncated = False
+        self._size = 0
+        self._pending = 0
+        self._link_overflow = 0
         self._buf: list[str] = []
         self._skip = 0
         self._lists: list[list[int]] = []
@@ -701,27 +714,40 @@ class _MarkdownRenderer:
         self._cell: list[str] | None = None
         self._rows_in_table = 0
 
+    def _emit(self, *lines: str) -> None:
+        for line in lines:
+            if self._size + len(line) >= MAX_MARKDOWN_CHARS:
+                self.truncated = True
+                return
+            self._size += len(line) + 1
+            self.lines.append(line)
+
     def _emit_blank(self) -> None:
         if self.lines and self.lines[-1] != "":
-            self.lines.append("")
+            self._emit("")
 
     def _flush(self) -> None:
         text = "".join(self._buf)
         self._buf = []
+        self._pending = 0
         text = text if self._pre else " ".join(text.split())
         if not text.strip():
             return
-        depth = max(len(self._lists) - 1, 0)
+        nest = min(len(self._lists), MAX_NEST_DEPTH)
         if self._item_marker is not None:
-            prefix = "  " * depth + self._item_marker
+            prefix = "  " * max(nest - 1, 0) + self._item_marker
             self._item_marker = None
         else:
-            prefix = "  " * len(self._lists) if self._lists else ""
-        quote_prefix = "> " * self._quote
+            prefix = "  " * nest
+        quote_prefix = "> " * min(self._quote, MAX_NEST_DEPTH)
         for line in text.split("\n") if self._pre else (text,):
-            self.lines.append(f"{quote_prefix}{prefix}{line}".rstrip())
+            self._emit(f"{quote_prefix}{prefix}{line}".rstrip())
 
     def _write(self, text: str) -> None:
+        if self._size + self._pending + len(text) >= MAX_MARKDOWN_CHARS:
+            self.truncated = True
+            return
+        self._pending += len(text)
         if self._cell is not None:
             self._cell.append(text)
         else:
@@ -748,7 +774,7 @@ class _MarkdownRenderer:
         elif tag == "hr":
             self._flush()
             self._emit_blank()
-            self.lines.extend(("---", ""))
+            self._emit("---", "")
         elif tag in {"ul", "ol"}:
             self._flush()
             if not self._lists:
@@ -768,15 +794,18 @@ class _MarkdownRenderer:
             self._quote += 1
         elif tag == "pre":
             self._flush()
-            self.lines.append("```")
+            self._emit("```")
             self._pre += 1
         elif tag == "code" and not self._pre:
             self._write("`")
         elif tag in _INLINE_MARKS:
             self._write(_INLINE_MARKS[tag])
         elif tag == "a":
-            target = self._cell if self._cell is not None else self._buf
-            self._links.append((safe_markdown_url(attr.get("href")), len(target)))
+            if len(self._links) >= MAX_LINK_DEPTH:
+                self._link_overflow += 1
+            else:
+                target = self._cell if self._cell is not None else self._buf
+                self._links.append((safe_markdown_url(attr.get("href")), len(target)))
         elif tag == "img":
             src = safe_markdown_url(attr.get("src"))
             if src:
@@ -820,16 +849,18 @@ class _MarkdownRenderer:
         elif tag == "pre" and self._pre:
             self._flush()
             self._pre -= 1
-            self.lines.extend(("```", ""))
+            self._emit("```", "")
         elif tag == "code" and not self._pre:
             self._write("`")
         elif tag in _INLINE_MARKS:
             self._write(_INLINE_MARKS[tag])
+        elif tag == "a" and self._link_overflow:
+            self._link_overflow -= 1
         elif tag == "a" and self._links:
             href, start = self._links.pop()
             target = self._cell if self._cell is not None else self._buf
-            text = " ".join("".join(target[start:]).split())
             if href and start <= len(target):
+                text = " ".join("".join(target[start:]).split())
                 del target[start:]
                 target.append(f"[{text.replace(']', '')}]({href})" if text else f"<{href}>")
         elif tag in {"td", "th"} and self._cell is not None and self._row is not None:
@@ -840,9 +871,9 @@ class _MarkdownRenderer:
                 self._row.append(" ".join("".join(self._cell).split()).replace("|", "\\|"))
                 self._cell = None
             if self._row:
-                self.lines.append("| " + " | ".join(self._row) + " |")
+                self._emit("| " + " | ".join(self._row) + " |")
                 if self._rows_in_table == 0:
-                    self.lines.append("|" + " --- |" * len(self._row))
+                    self._emit("|" + " --- |" * len(self._row))
                 self._rows_in_table += 1
             self._row = None
         elif tag == "table" and self._table:
@@ -857,10 +888,12 @@ class _MarkdownRenderer:
 
     def finish(self) -> str:
         if self._row:
-            self.lines.append("| " + " | ".join(self._row) + " |")
+            self._emit("| " + " | ".join(self._row) + " |")
         self._flush()
         while self.lines and self.lines[-1] == "":
             self.lines.pop()
+        if self.truncated:
+            self.lines.append("… (truncated)")
         return "\n".join(self.lines)
 
 
