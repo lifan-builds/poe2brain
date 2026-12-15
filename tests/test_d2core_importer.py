@@ -289,6 +289,16 @@ def test_html_to_markdown_bounds_nesting_links_and_output() -> None:
     assert html_to_markdown(links).count("](https://x.example/)") <= d2core.MAX_LINK_DEPTH
 
 
+def test_emitted_table_rows_release_their_budget() -> None:
+    row = "<tr><td>" + "a" * 100_000 + "</td></tr>"
+    md = html_to_markdown("<table>" + row + row.replace("a", "b") + "</table>")
+    assert not md.endswith("(truncated)")
+    assert md.count("| " + "a" * 100_000 + " |") == 1
+    assert md.count("| " + "b" * 100_000 + " |") == 1
+    unclosed = html_to_markdown("<table><tr><td>" + "c" * 100_000 + "<tr><td>tail</td></tr>")
+    assert "| tail |" in unclosed
+
+
 def test_safe_markdown_url_rejects_non_http_and_escapes_parens() -> None:
     assert safe_markdown_url("javascript:alert(1)") is None
     assert safe_markdown_url("data:text/html,x") is None

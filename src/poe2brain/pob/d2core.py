@@ -701,6 +701,7 @@ class _MarkdownRenderer:
         self.truncated = False
         self._size = 0
         self._pending = 0
+        self._row_pending = 0
         self._link_overflow = 0
         self._buf: list[str] = []
         self._skip = 0
@@ -722,6 +723,12 @@ class _MarkdownRenderer:
             self._size += len(line) + 1
             self.lines.append(line)
 
+    def _release_row(self) -> None:
+        """Stop counting the current row's cell text as pending once it is emitted or dropped."""
+        self._pending -= self._row_pending
+        self._row_pending = 0
+        self._row = self._cell = None
+
     def _emit_blank(self) -> None:
         if self.lines and self.lines[-1] != "":
             self._emit("")
@@ -729,7 +736,7 @@ class _MarkdownRenderer:
     def _flush(self) -> None:
         text = "".join(self._buf)
         self._buf = []
-        self._pending = 0
+        self._pending = self._row_pending
         text = text if self._pre else " ".join(text.split())
         if not text.strip():
             return
@@ -749,6 +756,7 @@ class _MarkdownRenderer:
             return
         self._pending += len(text)
         if self._cell is not None:
+            self._row_pending += len(text)
             self._cell.append(text)
         else:
             self._buf.append(text)
@@ -818,6 +826,7 @@ class _MarkdownRenderer:
                 self._emit_blank()
                 self._rows_in_table = 0
         elif tag == "tr" and self._table == 1:
+            self._release_row()
             self._row = []
         elif tag in {"td", "th"} and self._table == 1 and self._row is not None:
             self._cell = []
@@ -875,11 +884,11 @@ class _MarkdownRenderer:
                 if self._rows_in_table == 0:
                     self._emit("|" + " --- |" * len(self._row))
                 self._rows_in_table += 1
-            self._row = None
+            self._release_row()
         elif tag == "table" and self._table:
             self._table -= 1
             if self._table == 0:
-                self._row = self._cell = None
+                self._release_row()
                 self._emit_blank()
 
     def handle_data(self, data: str) -> None:
@@ -889,6 +898,7 @@ class _MarkdownRenderer:
     def finish(self) -> str:
         if self._row:
             self._emit("| " + " | ".join(self._row) + " |")
+            self._release_row()
         self._flush()
         while self.lines and self.lines[-1] == "":
             self.lines.pop()
