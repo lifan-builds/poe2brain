@@ -1252,10 +1252,26 @@ def analyze_weapon_set_tree(
         except (OSError, RuntimeError, ValueError):
             pass
 
+    def _counted_ws_nodes(ws_map: Mapping[int, WeaponSetNodeInfo]) -> int:
+        if tree_graph is None:
+            return len(ws_map)
+        count = 0
+        for nid in ws_map:
+            info = tree_graph.nodes.get(nid)
+            if info is not None and (
+                info.is_free_allocate
+                or info.is_class_start
+                or info.is_ascendancy_start
+                or info.ascendancy_name is not None
+            ):
+                continue
+            count += 1
+        return count
+
     max_ws_points = _resolve_max_weapon_set_points(service, slot, summary, tree_graph)
-    ws1_points_used = max(ws1_reported, len(ws1_map))
-    ws2_points_used = max(ws2_reported, len(ws2_map))
-    ws3_points_used = max(ws3_reported, len(ws3_map))
+    ws1_points_used = max(ws1_reported, _counted_ws_nodes(ws1_map))
+    ws2_points_used = max(ws2_reported, _counted_ws_nodes(ws2_map))
+    ws3_points_used = max(ws3_reported, _counted_ws_nodes(ws3_map))
 
     ws1_skills = [b.skill_name for b in skill_bindings if b.weapon_set == "Set 1"]
     ws2_skills = [b.skill_name for b in skill_bindings if b.weapon_set == "Set 2"]

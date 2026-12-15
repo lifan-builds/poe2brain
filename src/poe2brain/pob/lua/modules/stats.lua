@@ -50,6 +50,14 @@ return function(ctx)
 		"EffectiveLootRarityMod",
 	}
 
+	local function isCountableWeaponSetNode(node)
+		return type(node) == "table"
+			and node.type ~= "ClassStart"
+			and node.type ~= "AscendClassStart"
+			and not node.isFreeAllocate
+			and not node.ascendancyName
+	end
+
 	local function computeWeaponSet2Flags(build)
 		if type(build) ~= "table" then
 			return false, false
@@ -125,7 +133,7 @@ return function(ctx)
 			end
 			if not hasWs2TreeOverrides and type(spec.allocNodes) == "table" then
 				for _, node in pairs(spec.allocNodes) do
-					if type(node) == "table" and (node.allocMode == 2 or node.allocMode == 3) then
+					if isCountableWeaponSetNode(node) and (node.allocMode == 2 or node.allocMode == 3) then
 						hasWs2TreeOverrides = true
 						break
 					end
@@ -268,10 +276,19 @@ return function(ctx)
 	local function extractCharacterInfo()
 		local build = ctx.build
 		local spec = build.spec
-		local usedPoints, ascUsedPoints = 0, 0
+		local usedPoints, ascUsedPoints, ws1Used, ws2Used, ws3Used = 0, 0, 0, 0, 0
 		if spec and spec.CountAllocNodes then
-			usedPoints, ascUsedPoints = spec:CountAllocNodes()
+			local rawUsed, rawAsc, _, _, c1, c2, c3 = spec:CountAllocNodes()
+			usedPoints = tonumber(rawUsed) or 0
+			ascUsedPoints = tonumber(rawAsc) or 0
+			ws1Used = tonumber(c1) or 0
+			ws2Used = tonumber(c2) or 0
+			ws3Used = tonumber(c3) or 0
 		end
+		-- Mirror PoB2 Build.lua EstimatePlayerProgress(): weapon-set passives share one pool,
+		-- so only the largest set costs net passive points.
+		local wsShared = (ws1Used + ws2Used + ws3Used) - math.max(ws1Used, ws2Used, ws3Used)
+		local netPassivePointsUsed = math.max(0, usedPoints - wsShared)
 		local lvl = math.max(1, math.min(100, math.floor(tonumber(build.characterLevel) or 1)))
 		local respecTbl = (data and data.goldRespecPrices) or (build.data and build.data.goldRespecPrices) or {}
 		local goldPerPt = tonumber(respecTbl[lvl]) or 0
@@ -283,8 +300,8 @@ return function(ctx)
 			ascendClassId = spec and spec.curAscendClassId or 0,
 			ascendancyName = spec and spec.curAscendClassName or "None",
 			treeVersion = spec and spec.treeVersion or latestTreeVersion,
-			passivePointsUsed = usedPoints or 0,
-			ascendancyPointsUsed = ascUsedPoints or 0,
+			passivePointsUsed = netPassivePointsUsed,
+			ascendancyPointsUsed = ascUsedPoints,
 			goldRespecPerPoint = goldPerPt,
 			ascendancyRespecPerPoint = goldPerPt * 5,
 		}
@@ -303,8 +320,9 @@ return function(ctx)
 			for nodeId, node in pairs(spec.allocNodes) do
 				if type(nodeId) == "number" then
 					allocIds[#allocIds + 1] = nodeId
-					-- Exclusions used by the pinned PoB2 TreeTab refund tooltip.
+					-- Exclusions used by the pinned PoB2 TreeTab refund tooltip + free Master at Arms nodes.
 					if nodeId >= 65536 or node.type == "ClassStart" or node.type == "AscendClassStart"
+						or node.isFreeAllocate
 						or (spec.tree.clusterNodeMap[node.dn] and not node.isKeystone and not node.isJewelSocket) then
 						freeIds[#freeIds + 1] = nodeId
 					end

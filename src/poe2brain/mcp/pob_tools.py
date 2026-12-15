@@ -996,6 +996,7 @@ def poe2_pob_export(
     fmt: Literal[
         "code", "xml", "ggg_json", "ggg_build_pack", "leveling_order", "learning_html", "guide"
     ] = "code",
+    drop_weapon_set: int | None = None,
     guide_name: str | None = None,
     guide_action: Literal["save", "list", "show", "diff", "html"] | None = None,
     revision: int | None = None,
@@ -1004,7 +1005,7 @@ def poe2_pob_export(
     craft: dict[str, Any] | None = None,
     sync_to: str | None = None,
 ) -> dict[str, Any]:
-    """Export, sync or diff guide revisions."""
+    """Export, sync or diff guides."""
 
     def _run() -> dict[str, Any]:
         if sync_to is not None:
@@ -1024,7 +1025,9 @@ def poe2_pob_export(
                 notes=notes,
                 craft=craft,
             )
-        return execute_pob_export(common.get_build_service(), slot, fmt)
+        return execute_pob_export(
+            common.get_build_service(), slot, fmt, drop_weapon_set=drop_weapon_set
+        )
 
     return common._safe_tool_call(_run)
 
@@ -1213,7 +1216,7 @@ def poe2_pob_tree(
     min_life: int | None = None,
     cap_resists: bool = False,
 ) -> dict[str, Any]:
-    """Rank or route passives. Respec by CombinedDPS or TotalEHP."""
+    """Rank or route passives; respec by DPS/EHP."""
     return common._safe_tool_call(
         lambda: execute_pob_tree(
             mode=mode,

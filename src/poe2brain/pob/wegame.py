@@ -10,8 +10,9 @@ import json
 import re
 import time
 import zlib
-from collections.abc import Iterator, Mapping
-from typing import Any
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
 from urllib.parse import unquote
 
 import httpx
@@ -706,11 +707,254 @@ def _resolve_gem_entry(
     return gid, resolved_name, is_sup, None
 
 
+@dataclass(frozen=True, slots=True)
+class _WeGameQuestPassive:
+    hash_id: int
+    kind: Literal["fixed", "choice"]
+    passive_id: str
+    name: str
+    config_var: str
+    options_hint: str = ""
+
+
+# PoE2 1.0 hidden campaign quest reward passive hashes emitted in WeGame `GetTalentTree.hashes`
+# (absent from `TreeData/1_0/tree.lua`; 9 fixed rewards were removed from `quest_stats[]`).
+_WEGAME_QUEST_PASSIVES: tuple[_WeGameQuestPassive, ...] = (
+    _WeGameQuestPassive(
+        34570,
+        "fixed",
+        "QuestFlagRewardPassiveCroneDropUsed",
+        "Head of the Winter Wolf",
+        "questAct 1ClearfellBeira",
+    ),
+    _WeGameQuestPassive(
+        46213,
+        "fixed",
+        "QuestFlagRewardPassiveSpiritDraught1Used",
+        "Gembloom Skull",
+        "questAct 1FreythornKing In The Mists",
+    ),
+    _WeGameQuestPassive(
+        17386,
+        "fixed",
+        "QuestFlagRewardPassiveManorGargoyleUsed",
+        "Candlemass' Essence",
+        "questAct 1Ogham ManorCandlemass",
+    ),
+    _WeGameQuestPassive(
+        49308,
+        "fixed",
+        "QuestFlagRewardPassiveKinarhaShrineActivated",
+        "Sisters of Garukhan",
+        "questAct 2Spires of DesharSisters of Garukhan Shrine",
+    ),
+    _WeGameQuestPassive(
+        14354,
+        "fixed",
+        "QuestFlagRewardPassiveSpiritDraught2Used",
+        "Gemrot Skull",
+        "questAct 3Azak BogIgnagduk",
+    ),
+    _WeGameQuestPassive(
+        49123,
+        "fixed",
+        "QuestFlagRewardPassiveSoulCoreConsumableUsed",
+        "The Flame Core",
+        "questAct 3Jiquani's MachinariumBlackjaw",
+    ),
+    _WeGameQuestPassive(
+        9654,
+        "fixed",
+        "QuestFlagRewardPassiveNavaliCorpseActivated",
+        "Eye of Hinekora",
+        "questAct 4Eye of HinekoraSilent Hall",
+    ),
+    _WeGameQuestPassive(
+        48343,
+        "fixed",
+        "QuestFlagRewardPassiveWaterWheelVial-TitansHeadUsed",
+        "Mysterious Vial",
+        "questInterlude 2Khari CrossingMolten Shrine",
+    ),
+    _WeGameQuestPassive(
+        55625,
+        "fixed",
+        "QuestFlagRewardPassiveGemcrustSkullUsed",
+        "Gemcrust Skull",
+        "questInterlude 3Kriar VillageLythara",
+    ),
+    _WeGameQuestPassive(
+        22820,
+        "choice",
+        "QuestFlagRewardPassiveMedallion",
+        "Clan Relics",
+        "questAct 2Valley of the TitansMedallion",
+        "+1 Charm Slot + 30% Charm Charges / Duration",
+    ),
+    _WeGameQuestPassive(
+        52660,
+        "choice",
+        "QuestFlagRewardPassiveSnakeLadyPotion_",
+        "Venom Draught",
+        "questAct 3Venom CryptsVenom Draught",
+        "25% Stun Threshold / 30% Ailment Threshold / 25% Mana Regen",
+    ),
+    _WeGameQuestPassive(
+        61963,
+        "choice",
+        "QuestFlagRewardPassiveAct4Totem",
+        "Karui Lesson",
+        "questAct 4Eye of HinekoraTribal Medicine",
+        "30% Global Defences / Armour-to-Ele + Deflection + ES Recharge",
+    ),
+    _WeGameQuestPassive(
+        30762,
+        "choice",
+        "QuestFlagRewardPassiveTattoo1_",
+        "Tattoo of Tawhoa",
+        "questAct 4Halls Of The DeadTawhoa's Test",
+        "+5 Dex / +5% Lightning Res",
+    ),
+    _WeGameQuestPassive(
+        61559,
+        "choice",
+        "QuestFlagRewardPassiveTattoo2",
+        "Tattoo of Tasalio",
+        "questAct 4Halls Of The DeadTasalio's Test",
+        "+5 Int / +5% Cold Res",
+    ),
+    _WeGameQuestPassive(
+        7855,
+        "choice",
+        "QuestFlagRewardPassiveTattoo3",
+        "Tattoo of Ngamahu",
+        "questAct 4Halls Of The DeadNgamahu's Test",
+        "+5 Str / +5% Fire Res",
+    ),
+    _WeGameQuestPassive(
+        64768,
+        "choice",
+        "QuestFlagRewardPassiveJusticeScaleActive",
+        "Goddess of Justice",
+        "questAct 4Abandoned PrisonGoddess of Justice",
+        "30% Life / Mana Flask Recovery",
+    ),
+)
+
+_WEGAME_QUEST_PASSIVES_BY_HASH: dict[int, _WeGameQuestPassive] = {
+    entry.hash_id: entry for entry in _WEGAME_QUEST_PASSIVES
+}
+
+
+def _extract_override_stat_lines(override: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """Extract translated English lines and untranslated CJK lines from a quest `skill_override`."""
+    translated: list[str] = []
+    untranslated: list[str] = []
+    seen_low: set[str] = set()
+
+    for raw_st in override.get("stats") or []:
+        text = strip_inline_markup(str(raw_st)).strip()
+        if not text:
+            continue
+        en = canonical_item_modifier(text).strip()
+        if not en:
+            continue
+        if contains_cjk(en):
+            untranslated.append(en)
+        elif en.lower() not in seen_low:
+            seen_low.add(en.lower())
+            translated.append(en)
+
+    for attr_field, attr_name in (
+        ("grantedStrength", "Strength"),
+        ("grantedDexterity", "Dexterity"),
+        ("grantedIntelligence", "Intelligence"),
+    ):
+        raw_val = override.get(attr_field)
+        if isinstance(raw_val, (int, float)) and raw_val > 0:
+            val_int = int(round(raw_val))
+            line = f"+{val_int} to {attr_name}"
+            if not any(attr_name.lower() in existing for existing in seen_low):
+                seen_low.add(line.lower())
+                translated.append(line)
+
+    return translated, untranslated
+
+
+def _extract_wegame_quest_passives(
+    raw_hashes: Sequence[int],
+    set_nodes: Mapping[int, Sequence[int]],
+    raw_skill_overrides: Mapping[Any, Any] | None,
+) -> tuple[
+    list[int],
+    dict[int, list[int]],
+    set[str],
+    dict[str, list[str]],
+    list[_WeGameQuestPassive],
+    list[str],
+]:
+    """Strip PoE2 1.0 hidden campaign quest hashes from WeGame tree payloads and extract rewards."""
+    overrides = raw_skill_overrides if isinstance(raw_skill_overrides, Mapping) else {}
+    confirmed_fixed_vars: set[str] = set()
+    choice_override_stats: dict[str, list[str]] = {}
+    present_choice_quests: list[_WeGameQuestPassive] = []
+    seen_choice_hashes: set[int] = set()
+    untranslated_choice_lines: list[str] = []
+
+    def _record_quest(entry: _WeGameQuestPassive) -> None:
+        if entry.kind == "fixed":
+            confirmed_fixed_vars.add(entry.config_var)
+            return
+        if entry.hash_id in seen_choice_hashes:
+            return
+        seen_choice_hashes.add(entry.hash_id)
+        present_choice_quests.append(entry)
+        ov = overrides.get(str(entry.hash_id))
+        if not isinstance(ov, Mapping):
+            ov = overrides.get(entry.hash_id)
+        if isinstance(ov, Mapping):
+            tr_lines, bad_lines = _extract_override_stat_lines(ov)
+            if tr_lines:
+                choice_override_stats[entry.config_var] = tr_lines
+            untranslated_choice_lines.extend(bad_lines)
+
+    filtered_hashes: list[int] = []
+    for h in raw_hashes:
+        if quest := _WEGAME_QUEST_PASSIVES_BY_HASH.get(h):
+            _record_quest(quest)
+        else:
+            filtered_hashes.append(h)
+
+    filtered_sets: dict[int, list[int]] = {}
+    for ws, ids in set_nodes.items():
+        kept: list[int] = []
+        for h in ids:
+            if quest := _WEGAME_QUEST_PASSIVES_BY_HASH.get(h):
+                _record_quest(quest)
+            else:
+                kept.append(h)
+        filtered_sets[ws] = kept
+
+    return (
+        filtered_hashes,
+        filtered_sets,
+        confirmed_fixed_vars,
+        choice_override_stats,
+        present_choice_quests,
+        untranslated_choice_lines,
+    )
+
+
 def _quest_config_inputs(
     raw_quest_stats: list[str],
     quests: list[dict[str, Any]],
+    *,
+    confirmed_vars: set[str] | None = None,
+    choice_override_stats: Mapping[str, Sequence[str]] | None = None,
 ) -> tuple[list[tuple[str, str, str]], int | None]:
-    """Match WeGame `quest_stats` into PoB2 `<Config>` inputs and `configBossFaceBroken`."""
+    """Match WeGame `quest_stats` and 1.0 quest hashes into PoB2 `<Config>` inputs."""
+    confirmed = set(confirmed_vars) if confirmed_vars else set()
+    choice_overrides = choice_override_stats or {}
 
     def _stat_key_val(line: str) -> tuple[str, float]:
         clean = strip_inline_markup(line).strip()
@@ -721,6 +965,22 @@ def _quest_config_inputs(
         tpl = re.sub(r"\s+", " ", tpl).strip()
         return tpl, val
 
+    def _deduct_available(lines: Sequence[str]) -> None:
+        """Deduct confirmed quest stats from `totals` without failing when omitted in 1.0."""
+        for ln in lines:
+            if not ln.strip():
+                continue
+            k, v = _stat_key_val(ln)
+            alt_k = k.removeprefix("+") if k.startswith("+") else f"+{k}"
+            rem = v
+            if totals.get(k, 0.0) > 0.0:
+                take = min(totals[k], rem)
+                totals[k] = max(0.0, totals[k] - take)
+                rem -= take
+            if rem > 1e-6 and totals.get(alt_k, 0.0) > 0.0:
+                take = min(totals[alt_k], rem)
+                totals[alt_k] = max(0.0, totals[alt_k] - take)
+
     totals: dict[str, float] = {}
     broken_faces: int | None = None
     for q_raw in raw_quest_stats:
@@ -730,11 +990,17 @@ def _quest_config_inputs(
         else:
             totals[key] = totals.get(key, 0.0) + val
 
+    # Pre-lock confirmed 1.0 fixed quest hashes and deduct their stat values from `totals`
+    # so hybrid `quest_stats` + `hashes` payloads cannot double-match identical-stat quests.
+    for q in quests:
+        if q.get("kind") == "permanent_stat" and str(q.get("var") or "") in confirmed:
+            _deduct_available([s.strip() for s in str(q.get("stat_text") or "").split(";")])
+
     # Exact subset-sum decomposition for stacked additive permanent quests (e.g. Spirit quests
     # across Acts 1–6 summed into one WeGame line) — derived from `catalog.quests`.
     stacked_groups: dict[str, list[tuple[str, int]]] = {}
     for q in quests:
-        if q.get("kind") != "permanent_stat":
+        if q.get("kind") != "permanent_stat" or str(q.get("var") or "") in confirmed:
             continue
         parts = [s.strip() for s in str(q.get("stat_text") or "").split(";") if s.strip()]
         if len(parts) != 1:
@@ -793,22 +1059,47 @@ def _quest_config_inputs(
                 totals[alt_k] = max(0.0, totals.get(alt_k, 0.0) - v)
         return True
 
+    def _match_override_option(ov_lines: Sequence[str], option_parts: Sequence[str]) -> bool:
+        ov_bag: dict[str, float] = {}
+        for ln in ov_lines:
+            if not ln.strip():
+                continue
+            ok, ov_val = _stat_key_val(ln)
+            base_ok = ok.removeprefix("+")
+            ov_bag[base_ok] = ov_bag.get(base_ok, 0.0) + ov_val
+        req = [_stat_key_val(p) for p in option_parts if p.strip()]
+        if not req:
+            return False
+        for k, v in req:
+            if ov_bag.get(k.removeprefix("+"), 0.0) + 1e-6 < v:
+                return False
+        return True
+
     inputs: list[tuple[str, str, str]] = []
     for q in quests:
         var = q["var"]
         if q["kind"] == "permanent_stat":
-            if var in resolved_stacked_vars:
+            if var in confirmed or var in resolved_stacked_vars:
                 matched = True
             else:
                 matched = _consume([s.strip() for s in q["stat_text"].split(";")])
             inputs.append((var, "boolean", "true" if matched else "false"))
         elif q["kind"] == "choice":
             chosen: str | None = None
-            for opt in q["options"]:
-                parts = [p.strip() for p in str(opt).split(";") if p.strip()]
-                if _consume(parts):
-                    chosen = "\n\t".join(parts)
-                    break
+            ov_lines = choice_overrides.get(var)
+            if ov_lines:
+                for opt in q["options"]:
+                    parts = [p.strip() for p in str(opt).split(";") if p.strip()]
+                    if _match_override_option(ov_lines, parts):
+                        chosen = "\n\t".join(parts)
+                        _deduct_available(parts)
+                        break
+            if chosen is None:
+                for opt in q["options"]:
+                    parts = [p.strip() for p in str(opt).split(";") if p.strip()]
+                    if _consume(parts):
+                        chosen = "\n\t".join(parts)
+                        break
             if chosen:
                 inputs.append((var, "string", chosen))
     return inputs, broken_faces
@@ -855,17 +1146,30 @@ def wegame_bundle_to_pob2_xml(
         ws: [int(h) for h in specs.get(f"set{ws}") or [] if isinstance(h, (int, float))]
         for ws in WEAPON_SETS
     }
-    all_tree_nodes, set_nodes = passive_allocations(tree, raw_hashes, set_nodes, unmodeled_1_0)
+    raw_skill_overrides = (
+        tt.get("skill_overrides") if isinstance(tt.get("skill_overrides"), Mapping) else {}
+    )
+    (
+        tree_hashes,
+        set_nodes,
+        confirmed_quest_vars,
+        choice_override_stats,
+        present_choice_quests,
+        untranslated_choice_overrides,
+    ) = _extract_wegame_quest_passives(raw_hashes, set_nodes, raw_skill_overrides)
+    all_tree_nodes, set_nodes = passive_allocations(tree, tree_hashes, set_nodes, unmodeled_1_0)
 
     str_nodes: list[str] = []
     dex_nodes: list[str] = []
     int_nodes: list[str] = []
     custom_override_mods: list[str] = []
-    for raw_nid, ov in (tt.get("skill_overrides") or {}).items():
+    for raw_nid, ov in raw_skill_overrides.items():
         if not isinstance(ov, Mapping):
             continue
         nid_str = str(raw_nid).strip()
         if not nid_str.isdigit():
+            continue
+        if int(nid_str) in _WEGAME_QUEST_PASSIVES_BY_HASH:
             continue
         if tree is not None and tree.nodes and int(nid_str) not in tree.nodes:
             continue
@@ -1329,7 +1633,21 @@ def wegame_bundle_to_pob2_xml(
         active_ws = max(WEAPON_SETS, key=weapon_spirit.__getitem__)
 
     raw_quests = [str(q) for q in (tt.get("quest_stats") or []) if str(q).strip()]
-    quest_inputs, broken_faces = _quest_config_inputs(raw_quests, catalog.quests)
+    quest_inputs, broken_faces = _quest_config_inputs(
+        raw_quests,
+        catalog.quests,
+        confirmed_vars=confirmed_quest_vars,
+        choice_override_stats=choice_override_stats,
+    )
+    resolved_choice_vars = {var for var, typ, _val in quest_inputs if typ == "string"}
+    for var, ov_lines in choice_override_stats.items():
+        if var not in resolved_choice_vars:
+            custom_override_mods.extend(ov_lines)
+    unresolved_choice_quests = [
+        q
+        for q in present_choice_quests
+        if q.config_var not in resolved_choice_vars and q.config_var not in choice_override_stats
+    ]
 
     if custom_override_mods:
         quest_inputs.append(("customMods", "string", "\n".join(custom_override_mods)))
@@ -1338,6 +1656,16 @@ def wegame_bundle_to_pob2_xml(
         author_notes.extend(_note_text(line) for line in bundle["notes"].splitlines())
     if unresolved_links:
         author_notes.extend(("WeGame 未完整导入的技能连接", *unresolved_links))
+    if unresolved_choice_quests:
+        labels = ", ".join(q.name for q in unresolved_choice_quests)
+        author_notes.append(
+            f"WeGame 未返回以下剧情多选奖励的具体选项（请在 PoB2 配置页核对）：{labels}"
+        )
+    if untranslated_choice_overrides:
+        author_notes.append(
+            "WeGame 剧情多选奖励存在未翻译词缀（请核对配置页）："
+            + " / ".join(dict.fromkeys(untranslated_choice_overrides))
+        )
     text = "\n".join(author_notes)
     xml = serialize_pob2_xml(
         level=level,
@@ -1380,6 +1708,17 @@ def wegame_bundle_to_pob2_xml(
             notes.append(
                 "包含本地 PoB2 暂未原生建模的 1.0 元素（已自动安全回退）："
                 + "、".join(dict.fromkeys(unmodeled_1_0))
+            )
+        if unresolved_choice_quests:
+            labels = "、".join(q.name for q in unresolved_choice_quests)
+            notes.append(
+                "WeGame 未返回以下剧情多选奖励的具体选择"
+                f"（未自动猜测，请在 PoB2 Config 页核对）：{labels}。"
+            )
+        if untranslated_choice_overrides:
+            notes.append(
+                "以下剧情多选奖励词缀未能自动翻译，请在 PoB2 Config 页核对："
+                + "、".join(dict.fromkeys(untranslated_choice_overrides))
             )
     return xml, char_name
 

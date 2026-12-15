@@ -1732,6 +1732,16 @@ def pob_export_cmd(
     out_file: Annotated[
         Path | None, typer.Option("--out", "-o", help="Optional output file path.")
     ] = None,
+    drop_weapon_set: Annotated[
+        int | None,
+        typer.Option(
+            "--drop-weapon-set",
+            help=(
+                "Strip Weapon Set 1, 2, or 3 from code/xml export without mutating the slot "
+                "(e.g. 3 for PoE2DB)."
+            ),
+        ),
+    ] = None,
     slot: Annotated[str, typer.Option("--slot", help="Named PoB2 build slot.")] = "main",
     json_output: JsonOpt = False,
 ) -> None:
@@ -1748,7 +1758,9 @@ def pob_export_cmd(
                 "expected code, xml, ggg_json (alias: ggg_build/build), ggg_build_pack, "
                 "leveling_order, learning_html."
             )
-        res = execute_pob_export(get_build_service(), slot, norm_fmt)
+        res = execute_pob_export(
+            get_build_service(), slot, norm_fmt, drop_weapon_set=drop_weapon_set
+        )
         if out_file is not None:
             out_file.parent.mkdir(parents=True, exist_ok=True)
             out_file.write_text(res["exported"], encoding="utf-8")
@@ -1756,6 +1768,8 @@ def pob_export_cmd(
         return res
 
     def _render(data: dict[str, Any]) -> None:
+        for warn in data.get("warnings") or ():
+            typer.echo(f"Warning: {warn}", err=True)
         if data.get("out_file"):
             console.print(f"Exported [{data['slot']}] ({data['format']}) -> {data['out_file']}")
         else:

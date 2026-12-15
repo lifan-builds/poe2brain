@@ -70,6 +70,58 @@ return function(ctx)
 		end
 	end
 
+	-- Self-retiring PassiveSpecClass:CountAllocNodes fix:
+	-- Upstream PoB2 counts allocMode 1|2|3 outside the ClassStart/AscendClassStart/isFreeAllocate
+	-- and non-ascendancy guard, inflating Weapon Set budgets on Master at Arms free Weapon Mastery
+	-- nodes and distorting net passive totals. Retires automatically once upstream fixes CountAllocNodes.
+	do
+		local specCls = common and common.classes and common.classes.PassiveSpec
+		if specCls and type(specCls.CountAllocNodes) == "function" then
+			local probe = {
+				allocNodes = {
+					[1] = { type = "Notable", isFreeAllocate = true, allocMode = 1 },
+					[2] = { type = "Notable", ascendancyName = "Master at Arms", allocMode = 2 },
+					[3] = { type = "ClassStart", allocMode = 3 },
+				},
+				tree = {},
+			}
+			local okProbe, _, _, _, _, pWs1, pWs2, pWs3 = pcall(specCls.CountAllocNodes, probe)
+			if okProbe and ((tonumber(pWs1) or 0) > 0 or (tonumber(pWs2) or 0) > 0 or (tonumber(pWs3) or 0) > 0) then
+				function specCls:CountAllocNodes()
+					local used, ascUsed, secondaryAscUsed, sockets = 0, 0, 0, 0
+					local weaponSet1Used, weaponSet2Used, weaponSet3Used = 0, 0, 0
+					local secMap = self.tree and self.tree.secondaryAscendNameMap
+					for _, node in pairs(self.allocNodes or {}) do
+						if node.type ~= "ClassStart" and node.type ~= "AscendClassStart" and not node.isFreeAllocate then
+							if node.ascendancyName then
+								if not node.isMultipleChoiceOption then
+									if secMap and secMap[node.ascendancyName] then
+										secondaryAscUsed = secondaryAscUsed + 1
+									else
+										ascUsed = ascUsed + 1
+									end
+								end
+							else
+								used = used + 1
+								if node.allocMode == 1 then
+									weaponSet1Used = weaponSet1Used + 1
+								elseif node.allocMode == 2 then
+									weaponSet2Used = weaponSet2Used + 1
+								elseif node.allocMode == 3 then
+									weaponSet3Used = weaponSet3Used + 1
+								end
+							end
+							if node.type == "Socket" then
+								sockets = sockets + 1
+							end
+						end
+					end
+					return used, ascUsed, secondaryAscUsed, sockets, weaponSet1Used, weaponSet2Used, weaponSet3Used
+				end
+			end
+		end
+	end
+
 	-- Some character exporters retain the rune item IDs but omit the Chakra coordinates.
 	-- Recover native RuneSlots when every legal placement gives the same modifiers; otherwise
 	-- preserve the character import and surface the unplaced Chakra runes for confirmation.
