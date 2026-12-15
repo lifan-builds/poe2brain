@@ -636,7 +636,7 @@ def parse_pob_skill_mechanics(skills_dir: Path) -> list[tuple]:
     lvl_re = re.compile(r"\[(\d+)\]\s*=\s*\{([^\n]+)\}")
     st_re = re.compile(r"SkillType\.([A-Za-z0-9_]+)")
     set_re = re.compile(
-        r"\[\d+\]\s*=\s*\{\s*label\s*=\s*\"([^\"]+)\"(.*?)(?=\n\t\t\[\d+\]\s*=\s*\{|\n\t\},)",
+        r"\[\d+\]\s*=\s*\{\s*label\s*=\s*\"([^\"]+)\"(.*?)(?=\n\t\t\[\d+\]\s*=\s*\{|\n\t\},?)",
         re.S,
     )
     for lua_file in sorted(skills_dir.glob("*.lua")):
@@ -675,15 +675,24 @@ def parse_pob_skill_mechanics(skills_dir: Path) -> list[tuple]:
 
             stat_sets = []
             primary_ss_levels: dict[int, dict[str, Any]] = {}
+            const_pair_re = re.compile(r'\{\s*"([^"]+)"\s*,\s*([+-]?[0-9.]+)\s*\}')
             for ss_idx, (label, sbody) in enumerate(set_re.findall(body)):
                 be_m = re.search(r"baseEffectiveness\s*=\s*([0-9.]+)", sbody)
                 stats_m = re.search(r"\n\t\t\tstats\s*=\s*\{(.*?)\n\t\t\t\},", sbody, re.S)
                 stat_keys = re.findall(r'"([^"]+)"', stats_m.group(1)) if stats_m else []
+                cstats_m = re.search(r"\n\t\t\tconstantStats\s*=\s*\{(.*?)\n\t\t\t\},", sbody, re.S)
+                const_stats: list[str] = []
+                if cstats_m:
+                    for c_id, c_val in const_pair_re.findall(cstats_m.group(1)):
+                        f_val = float(c_val)
+                        v_str = str(int(f_val)) if f_val.is_integer() else f"{f_val:g}"
+                        const_stats.append(f"{c_id}: {v_str}")
                 stat_sets.append(
                     {
                         "label": label,
                         "base_effectiveness": round(float(be_m.group(1)), 4) if be_m else None,
-                        "stats": stat_keys[:10],
+                        "stats": stat_keys,
+                        "constant_stats": const_stats,
                     }
                 )
                 if ss_idx == 0 and stat_keys:

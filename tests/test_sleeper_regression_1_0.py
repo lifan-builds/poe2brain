@@ -30,6 +30,7 @@ from typer.testing import CliRunner
 
 from poe2brain import mcp_server
 from poe2brain.cli import app
+from poe2brain.config import get_pob2_paths
 from poe2brain.knowledge.day0 import build_day0_trigger_and_enabler_catalog
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.inspectors.uniques import inspect_unique
@@ -39,10 +40,16 @@ from poe2brain.knowledge.service import KnowledgeService
 from poe2brain.knowledge.sleeper_scanner import scan_mechanical_sleepers
 from poe2brain.models.ninja import NinjaClassStatistic, NinjaSnapshotInfo
 from poe2brain.ninja.scoring import filter_and_rank_builds, parse_search_query
+from poe2brain.pob.audit_synergies import detect_unmodeled_combo_factors
+from poe2brain.pob.bridge import Pob2Bridge
 from poe2brain.pob.day0_probe import _auto_select_templates, _pick_live_bases
 from poe2brain.pob.service import BuildService
 from poe2brain.pob.slim import project_pob_audit
-from poe2brain.pob.tree_ops import compare_single_weapon_dual_set
+from poe2brain.pob.tree_ops import (
+    SingleWeaponDualSetComparison,
+    compare_single_weapon_dual_set,
+    run_tree_tool,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = str(REPO_ROOT / "scripts")
@@ -278,6 +285,72 @@ skills["IncendiaryShotPlayer"] = {
     assert stale_scan.top_uniques[0].name == "Belly of the Beast"
     assert "Life Recovered from Flasks can Overflow" in stale_scan.top_uniques[0].matched_mods
 
+    # Verify bundled unique rows and playable gem mechanics after sync fixes
+    with GamedataDB(auto_sync=False) as live_db:
+        bof = inspect_unique(live_db, "Birth of Fury")
+        assert "Grants Skill: Flamewalker" in bof.explicits
+        assert not any("Drop Ignited Ground while moving" in m for m in bof.explicits)
+        cadiro = inspect_unique(live_db, "Cadiro's Gambit")
+        assert not any("60% increased Damage" in m for m in cadiro.explicits)
+
+    day0_cat = build_day0_trigger_and_enabler_catalog()
+    hoa = next((g for g in day0_cat.meta_and_spirit_gems if g.name == "Herald of Ash"), None)
+    assert hoa is not None and hoa.spirit_reservation_l20 == 30
+    ftrap = next((g for g in day0_cat.active_skills if g.name == "Fire Trap"), None)
+    assert ftrap is not None and ftrap.mana_cost_l20 == 51 and ftrap.cooldown == 6.0
+
+    # Verify bundled vs PoB-rebuilt `parse_pob_skill_mechanics` factor parity
+    from gamedata.pob_parsers import parse_pob_skill_mechanics
+
+    pob_paths = get_pob2_paths()
+    if (pob_paths.src_dir / "Data" / "Skills").is_dir():
+        rebuilt_rows = [
+            r
+            for r in parse_pob_skill_mechanics(pob_paths.src_dir / "Data" / "Skills")
+            if r[1] in ("Incendiary Shot", "Oil Grenade")
+        ]
+        assert rebuilt_rows
+        rebuilt_db = tmp_path / "rebuilt_sm.sqlite"
+        rcon = sqlite3.connect(rebuilt_db)
+        try:
+            rcon.execute(
+                """
+                CREATE TABLE skill_mechanics (
+                    skill_id TEXT PRIMARY KEY,
+                    name TEXT,
+                    cast_time REAL,
+                    crit_chance REAL,
+                    cooldown REAL,
+                    spirit_res_l1 REAL,
+                    spirit_res_l20 REAL,
+                    mana_cost_l1 REAL,
+                    mana_cost_l20 REAL,
+                    skill_types_json TEXT,
+                    stat_sets_json TEXT,
+                    level_scaling_json TEXT
+                )
+                """
+            )
+            rcon.executemany(
+                "INSERT INTO skill_mechanics VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                rebuilt_rows,
+            )
+            rcon.commit()
+        finally:
+            rcon.close()
+        rebuilt_flag, rebuilt_factors, _ = detect_unmodeled_combo_factors(
+            ["Incendiary Shot", "Oil Grenade"],
+            db_path=rebuilt_db,
+        )
+        assert rebuilt_flag is True
+        rebuilt_prefixes = {f.split(":", 1)[0] for f in rebuilt_factors}
+        assert {
+            "merged_fragment_shotgun",
+            "dot_acceleration_more_rapidly",
+            "resource_or_fragment_more_scaling",
+            "ground_damage_inheritance",
+        } <= rebuilt_prefixes
+
 
 def _build_synthetic_dilian_xml(*, shared_extra_nodes: list[int] | None = None) -> str:
     ms = MetaService()
@@ -363,12 +436,27 @@ Implicits: 0
     )
 
 
-def test_p0_1_and_p0_4_audit_unreliable_flag_and_single_weapon_dual_set_gain() -> None:
+def test_p0_1_and_p0_4_audit_unreliable_flag_and_single_weapon_dual_set_gain(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Verify `audit_build` flags all 4 unmodeled patterns and dual-set primitive measures gains."""
-    svc = BuildService()
+    preprovisioned_paths = get_pob2_paths()
+    if not preprovisioned_paths.is_ready:
+        pytest.skip("Headless PoB2 runtime not pre-provisioned")
+
+    isolated_cache = tmp_path / "isolated_cache"
+    isolated_cache.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(isolated_cache))
+
+    bridge = Pob2Bridge(
+        pob2_dir=preprovisioned_paths.root_dir,
+        use_daemon=False,
+        auto_bootstrap=False,
+        idle_timeout_seconds=0.0,
+    )
+    svc = BuildService(bridge=bridge, owns_bridge=True)
     try:
-        # Include 2 fire nodes (290, 143) and 2 grenade CDR nodes (354, 17026);
-        # baseline puts only shared trunk on single tree, dual-set splits WS1 fire vs WS2 CDR.
         base_xml = _build_synthetic_dilian_xml()
         loaded_stats = svc.load_build(base_xml, slot="dilian_reg")
 
@@ -423,6 +511,48 @@ def test_p0_1_and_p0_4_audit_unreliable_flag_and_single_weapon_dual_set_gain() -
         assert dual_cmp.set2_metrics.cooldown_after < dual_cmp.set2_metrics.cooldown_before
         assert dual_cmp.set2_metrics.cooldown_delta is not None
         assert dual_cmp.set2_metrics.cooldown_delta < 0.0
+
+        # Unified `run_tree_tool(mode="weapon-set", targets=...)` route
+        via_tree_tool = run_tree_tool(
+            svc,
+            mode="weapon-set",
+            slot="dilian_reg",
+            targets=["ws1:8092,59028,41210", "ws2:57039,11037,14572", "sg1:1", "sg2:2"],
+        )
+        assert isinstance(via_tree_tool, SingleWeaponDualSetComparison)
+        assert via_tree_tool.set1_metrics.combined_dps_after == pytest.approx(
+            dual_cmp.set1_metrics.combined_dps_after
+        )
+
+        # Validation guards: overlapping set passives, equal skill groups, unverified Set II
+        with pytest.raises(ValueError, match="both Weapon Set I and II"):
+            compare_single_weapon_dual_set(
+                svc,
+                slot="dilian_reg",
+                ws1_node_ids=[8092],
+                ws2_node_ids=[8092],
+                ws1_skill_group=1,
+                ws2_skill_group=2,
+            )
+        with pytest.raises(ValueError, match="distinct socket groups"):
+            compare_single_weapon_dual_set(
+                svc,
+                slot="dilian_reg",
+                ws1_node_ids=[8092],
+                ws2_node_ids=[57039],
+                ws1_skill_group=1,
+                ws2_skill_group=1,
+            )
+        unverified_set2 = compare_single_weapon_dual_set(
+            svc,
+            slot="dilian_reg",
+            ws1_node_ids=[8092, 59028, 41210],
+            ws2_node_ids=[57039, 11037, 14572],
+            ws1_skill_group=1,
+            ws2_skill_group=None,
+        )
+        assert unverified_set2.set2_metrics is None
+        assert unverified_set2.swap_attributes_safe is False
     finally:
         svc.close()
 
@@ -476,8 +606,6 @@ def test_p1_1_lv97_3422_dps_build_survives_ninja_sleeper_and_sc_trade_meta_climb
         **lv97_dilian,
         "character": "LowLevelLowDps",
         "level": 71,
-        "main_skill": "Heavy Strike",
-        "active_skills": ["Heavy Strike"],
         "effective_dps": 3422.0,
         "dewatered_dps": 3422.0,
     }

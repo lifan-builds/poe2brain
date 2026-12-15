@@ -1655,7 +1655,8 @@ return function(ctx)
 		local totalDpsInflationPct = sustDps > 0 and ((rawEffDps - sustDps) / sustDps * 100.0) or 0.0
 		local totalEhpInflationPct = sustEhp > 0 and ((rawEhp - sustEhp) / sustEhp * 100.0) or 0.0
 
-		local _, unselectedQuestRewards = extractQuestRewardsInfo()
+		local configInfo = extractConfigInfo()
+		local unselectedQuestRewards = configInfo.unselectedQuestRewards
 
 		return {
 			slot = slotName,
@@ -1664,7 +1665,8 @@ return function(ctx)
 			character = extractCharacterInfo(),
 			skills = ctx.extractSkillsInfo(),
 			tree = extractTreeInfo(),
-			items = extractItemsInfo(false),
+			items = extractItemsInfo(true),
+			config = configInfo,
 			unselectedQuestRewards = unselectedQuestRewards,
 			rawStats = rawStats,
 			configuredBoss = origInput.enemyIsBoss or "None",

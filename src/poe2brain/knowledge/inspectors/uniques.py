@@ -235,7 +235,7 @@ def inspect_unique(db: GamedataDB, name: str) -> UniqueInspection:
     unique_delta = unique_delta_fallback or lookup_1_0_delta(
         str(row["name"]), entity_type="unique", db=db
     )
-    if not stale_mods and unique_delta is not None:
+    if unique_delta is not None:
         explicits = merge_unique_1_0_delta_mods(
             resolved_name,
             explicits,

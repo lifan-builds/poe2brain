@@ -220,7 +220,7 @@ def _refresh_unique_rolls(cur: sqlite3.Cursor, bundled_dir: Path) -> None:
             )
 
     unique_roll_keys = {k.strip().lower() for k in unique_rolls}
-    for delta in load_1_0_deltas():
+    for delta in load_1_0_deltas(deltas_path=path):
         if (
             delta.entity_type != "unique"
             or delta.change_type == "removed"
@@ -235,7 +235,12 @@ def _refresh_unique_rolls(cur: sqlite3.Cursor, bundled_dir: Path) -> None:
         ).fetchall()
         for uid, uname, base, category, implicits_raw, explicits_raw, source in rows:
             prev_exp = json.loads(explicits_raw or "[]")
-            merged_exp = merge_unique_1_0_delta_mods(uname, prev_exp, delta=delta)
+            merged_exp = merge_unique_1_0_delta_mods(
+                uname,
+                prev_exp,
+                delta=delta,
+                unique_rolls=unique_rolls,
+            )
             if merged_exp != prev_exp:
                 cur.execute(
                     "UPDATE uniques SET explicits_json = ? WHERE id = ?",
@@ -250,46 +255,106 @@ def _refresh_unique_rolls(cur: sqlite3.Cursor, bundled_dir: Path) -> None:
                 )
 
 
+def _quality_stat_key(entry: str) -> str:
+    clean = str(entry).strip().lower()
+    for sep in (":", "@"):
+        if sep in clean:
+            return clean.split(sep, 1)[0].strip()
+    return " ".join(clean.split())
+
+
+def _is_raw_stat_id_entry(entry: str) -> bool:
+    head = str(entry).split(":", 1)[0].split("@", 1)[0].strip()
+    return bool(head) and ("_" in head or "+%" in head or "-%" in head) and " " not in head
+
+
+def _merge_quality_stat_lists(
+    cur_list: list[str],
+    full_pob_list: list[str],
+    primary_pob_list: list[str] | None = None,
+) -> list[str]:
+    if not cur_list:
+        return list(full_pob_list)
+    if not full_pob_list:
+        return list(cur_list)
+    out = list(cur_list)
+    seen_keys = {_quality_stat_key(x) for x in out}
+    cur_all_raw = all(_is_raw_stat_id_entry(x) for x in cur_list)
+    primary_keys = (
+        {_quality_stat_key(x) for x in primary_pob_list}
+        if (primary_pob_list is not None and not cur_all_raw)
+        else set()
+    )
+    for item in full_pob_list:
+        k = _quality_stat_key(item)
+        if not k or k in seen_keys or k in primary_keys:
+            continue
+        seen_keys.add(k)
+        out.append(item)
+    return out
+
+
+def _direct_gem_fts_body(
+    gname: str,
+    gkind: str,
+    tags: list[str],
+    description: str | None,
+    alt_quality_stats: list[str],
+) -> str:
+    tags_str = ",".join(str(t) for t in tags)
+    tail = " ".join(x for x in (str(description or "").strip(), " ".join(alt_quality_stats)) if x)
+    if tail:
+        return f"{gname} ({gkind}, tags={tags_str}): {tail}"
+    return f"{gname} ({gkind}, tags={tags_str}):"
+
+
 def _refresh_direct_gem_quality_stats(cur: sqlite3.Cursor, pob_data_dir: Path | None) -> None:
     """Backfill gem quality & alt-quality stats (including `additionalGrantedEffectId*`) on DB."""
-    if pob_data_dir is None or not (pob_data_dir / "Gems.lua").is_file():
-        return
-    pob_gems = parse_pob_gems(pob_data_dir / "Gems.lua")
-    pob_skills = parse_pob_skills(pob_data_dir / "Skills")
-    if not pob_gems or not pob_skills:
-        return
-
     by_name_kind: dict[tuple[str, bool], list[dict[str, object]]] = {}
-    for _mid, pg in pob_gems.items():
-        is_sup = "support" in str(pg.get("gem_type") or "").lower()
-        by_name_kind.setdefault((str(pg["name"]).lower(), is_sup), []).append(pg)
+    pob_skills: dict[str, dict[str, object]] = {}
+    if pob_data_dir is not None and (pob_data_dir / "Gems.lua").is_file():
+        pob_gems = parse_pob_gems(pob_data_dir / "Gems.lua")
+        pob_skills = parse_pob_skills(pob_data_dir / "Skills")
+        for _mid, pg in pob_gems.items():
+            is_sup = "support" in str(pg.get("gem_type") or "").lower()
+            by_name_kind.setdefault((str(pg["name"]).lower(), is_sup), []).append(pg)
 
     rows = cur.execute(
-        "SELECT id, name, gem_kind, quality_stats_json, alt_quality_stats_json "
+        "SELECT id, name, gem_kind, tags_json, description, "
+        "quality_stats_json, alt_quality_stats_json "
         "FROM gems WHERE is_live_poe2 = 1"
     ).fetchall()
-    for gid, gname, gkind, q_raw, aq_raw in rows:
+    for gid, gname, gkind, tags_raw, gdesc, q_raw, aq_raw in rows:
         q_cur = [x for x in json.loads(q_raw or "[]") if "dummy_stat_display_nothing" not in str(x)]
         aq_cur = [
             x for x in json.loads(aq_raw or "[]") if "dummy_stat_display_nothing" not in str(x)
         ]
         is_sup = str(gkind) in ("support", "lineage_support")
         pg_cands = by_name_kind.get((str(gname).lower(), is_sup)) or []
-        if not pg_cands:
-            continue
         q_pob: list[str] = []
         aq_pob: list[str] = []
-        for pg in pg_cands:
-            qs, aqs = merge_gem_pob_quality_stats(pg, pob_skills, is_support=is_sup)
-            for item in qs:
-                if item not in q_pob:
-                    q_pob.append(item)
-            for item in aqs:
-                if item not in aq_pob:
-                    aq_pob.append(item)
+        q_prim: list[str] = []
+        aq_prim: list[str] = []
+        if pg_cands and pob_skills:
+            for pg in pg_cands:
+                qs, aqs = merge_gem_pob_quality_stats(pg, pob_skills, is_support=is_sup)
+                for item in qs:
+                    if item not in q_pob:
+                        q_pob.append(item)
+                for item in aqs:
+                    if item not in aq_pob:
+                        aq_pob.append(item)
+                prim_pg = {**pg, "additional_granted_effect_ids": []}
+                pqs, paqs = merge_gem_pob_quality_stats(prim_pg, pob_skills, is_support=is_sup)
+                for item in pqs:
+                    if item not in q_prim:
+                        q_prim.append(item)
+                for item in paqs:
+                    if item not in aq_prim:
+                        aq_prim.append(item)
 
-        new_q = q_cur if q_cur else q_pob
-        new_aq = aq_cur if aq_cur else aq_pob
+        new_q = _merge_quality_stat_lists(q_cur, q_pob, q_prim)
+        new_aq = _merge_quality_stat_lists(aq_cur, aq_pob, aq_prim)
         if new_q != json.loads(q_raw or "[]") or new_aq != json.loads(aq_raw or "[]"):
             cur.execute(
                 "UPDATE gems SET quality_stats_json = ?, alt_quality_stats_json = ? WHERE id = ?",
@@ -299,20 +364,23 @@ def _refresh_direct_gem_quality_stats(cur: sqlite3.Cursor, pob_data_dir: Path | 
                     gid,
                 ),
             )
-            if new_aq:
-                fts_row = cur.execute(
-                    "SELECT body FROM knowledge_fts WHERE doc_type = 'gem' AND doc_id = ?",
-                    (gid,),
-                ).fetchone()
-                if fts_row is not None:
-                    cur_body = str(fts_row[0] or "")
-                    aq_join = " ".join(new_aq)
-                    if aq_join not in cur_body:
-                        cur.execute(
-                            "UPDATE knowledge_fts SET body = ? "
-                            "WHERE doc_type = 'gem' AND doc_id = ?",
-                            (f"{cur_body} {aq_join}".strip(), gid),
-                        )
+
+        expected_body = _direct_gem_fts_body(
+            str(gname),
+            str(gkind),
+            [str(t) for t in json.loads(tags_raw or "[]")],
+            str(gdesc) if gdesc is not None else None,
+            new_aq,
+        )
+        fts_row = cur.execute(
+            "SELECT body FROM knowledge_fts WHERE doc_type = 'gem' AND doc_id = ?",
+            (gid,),
+        ).fetchone()
+        if fts_row is not None and str(fts_row[0] or "") != expected_body:
+            cur.execute(
+                "UPDATE knowledge_fts SET body = ? WHERE doc_type = 'gem' AND doc_id = ?",
+                (expected_body, gid),
+            )
 
 
 def _unique_body(

@@ -396,7 +396,10 @@ def audit_build(
     )
     if drift_1_0_active and (
         not drift_config
-        or not any(isinstance(it, Mapping) and it.get("raw") for it in summary_items)
+        or (
+            bool(summary_items)
+            and not any(isinstance(it, Mapping) and it.get("raw") for it in summary_items)
+        )
     ):
         try:
             full_summary = service.bridge.call(
@@ -934,6 +937,7 @@ def audit_build(
         skills_info,
         has_headhunter=bool(res.get("hasHeadhunter")),
         tree_info=tree_info,
+        precomputed_combo_warnings=combo_warnings,
     )
     if sheet_dps_unreliable and "sheet_dps_unreliable" not in warning_codes:
         warning_codes.append("sheet_dps_unreliable")

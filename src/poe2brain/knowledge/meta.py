@@ -1080,12 +1080,22 @@ class MetaService:
 
         sampled = len(parsed_rows)
         total_chars = int(raw.get("total") or sampled)
+        lv90_rows = [r for r in parsed_rows if r.level >= 90 and r.ascendancy_name]
+        lv90_counts: dict[str, int] = defaultdict(int)
+        for r in lv90_rows:
+            lv90_counts[str(r.ascendancy_name)] += 1
+        lv90_denom = len(lv90_rows)
 
         asc_shares = [
             AscendancyShareEntry(
                 ascendancy_name=asc,
                 class_name=self._asc_to_class[asc],
                 share_pct=round((cnt / sampled) * 100.0, 2),
+                lv90_share_pct=(
+                    round((lv90_counts.get(asc, 0) / lv90_denom) * 100.0, 2)
+                    if lv90_denom > 0
+                    else None
+                ),
                 character_count=cnt,
                 trend=0,
             )
@@ -1338,28 +1348,27 @@ class MetaService:
         ssf_map = _share_lookup("ssf")
         hcssf_map = _share_lookup("hc_ssf")
 
-        # Resolve Softcore Trade 90+ share % when provided explicitly, attached to
-        # `sc_trade` snapshot entries, or derivable from top-ladder XP leaders.
+        # Resolve Softcore Trade 90+ share % when provided explicitly or computed on
+        # full-population `sc_trade` snapshot entries (never from truncated 10-row `xp_leaders`).
         resolved_lv90: dict[str, float] = (
             {str(k): float(v) for k, v in lv90_shares.items()} if lv90_shares else {}
         )
+        lv90_complete = bool(
+            lv90_shares
+            and all(asc in resolved_lv90 for asc in self._asc_details_by_name)
+        )
         sc_snap = mode_map.get("sc_trade")
         if sc_snap is not None and not resolved_lv90:
-            for entry in sc_snap.ascendancy_shares:
-                if entry.lv90_share_pct is not None:
-                    resolved_lv90[entry.ascendancy_name] = float(entry.lv90_share_pct)
-            if not resolved_lv90 and sc_snap.xp_leaders:
-                lv90_leaders = [
-                    r for r in sc_snap.xp_leaders if r.level >= 90 and r.ascendancy_name
-                ]
-                if len(lv90_leaders) >= 10:
-                    counts_90: dict[str, int] = defaultdict(int)
-                    for r in lv90_leaders:
-                        counts_90[str(r.ascendancy_name)] += 1
-                    denom_90 = float(len(lv90_leaders))
-                    resolved_lv90 = {
-                        asc: round((cnt / denom_90) * 100.0, 2) for asc, cnt in counts_90.items()
-                    }
+            entries_with_lv90 = [
+                entry
+                for entry in sc_snap.ascendancy_shares
+                if entry.lv90_share_pct is not None
+            ]
+            if entries_with_lv90:
+                for entry in entries_with_lv90:
+                    resolved_lv90[entry.ascendancy_name] = float(entry.lv90_share_pct)  # type: ignore[arg-type]
+                if len(entries_with_lv90) == len(sc_snap.ascendancy_shares):
+                    lv90_complete = True
 
         scored_entries: list[tuple[float, str, dict[str, Any]]] = []
         for asc_name, detail in self._asc_details_by_name.items():
@@ -1367,7 +1376,12 @@ class MetaService:
             hc_pct = hc_map.get(asc_name, 0.0)
             ssf_pct = ssf_map.get(asc_name, 0.0)
             hcssf_pct = hcssf_map.get(asc_name, 0.0)
-            sc_lv90_pct = resolved_lv90.get(asc_name) if resolved_lv90 else None
+            if resolved_lv90:
+                sc_lv90_pct = resolved_lv90.get(
+                    asc_name, 0.0 if lv90_complete else None
+                )
+            else:
+                sc_lv90_pct = None
             lv90_ratio = (
                 round(sc_lv90_pct / max(sc_pct, 0.25), 2)
                 if (sc_lv90_pct is not None and (sc_pct > 0.0 or sc_lv90_pct > 0.0))

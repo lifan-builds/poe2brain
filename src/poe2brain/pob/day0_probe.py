@@ -490,15 +490,8 @@ def _build_probe_xml(
     skill_name: str,
     items: list[tuple[int, str, str]],
     enable_rune_slots: bool = False,
-    ws1_node_ids: list[int] | None = None,
-    ws2_node_ids: list[int] | None = None,
-    secondary_skill_name: str | None = None,
-    lock_single_weapon_swap: bool = False,
 ) -> str:
-    ws1_list = list(dict.fromkeys(ws1_node_ids or ()))
-    ws2_list = list(dict.fromkeys(ws2_node_ids or ()))
-    full_node_list = list(dict.fromkeys([*node_ids, *ws1_list, *ws2_list]))
-    nodes_attr = ",".join(str(n) for n in full_node_list)
+    nodes_attr = ",".join(str(n) for n in dict.fromkeys(node_ids))
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         "<PathOfBuilding2>",
@@ -506,39 +499,17 @@ def _build_probe_xml(
         f"ascendClassName={xml_quoteattr(ascendancy_name)} mainSocketGroup=\"1\" "
         'characterLevelAutoMode="false"/>',
         '  <Tree activeSpec="1">',
+        f'    <Spec treeVersion={xml_quoteattr(tree_version)} classId="{class_id}" '
+        f'ascendClassId="{ascend_class_id}" classInternalId="{class_internal_id}" '
+        f'ascendancyInternalId={xml_quoteattr(ascend_internal_id)} nodes="{nodes_attr}"/>',
+        "  </Tree>",
+        '  <Items activeItemSet="1">',
     ]
-    if ws1_list or ws2_list:
-        lines.append(
-            f'    <Spec treeVersion={xml_quoteattr(tree_version)} classId="{class_id}" '
-            f'ascendClassId="{ascend_class_id}" classInternalId="{class_internal_id}" '
-            f'ascendancyInternalId={xml_quoteattr(ascend_internal_id)} nodes="{nodes_attr}">'
-        )
-        if ws1_list:
-            ws1_attr = ",".join(str(n) for n in ws1_list)
-            lines.append(f'      <WeaponSet1 nodes="{ws1_attr}"/>')
-        if ws2_list:
-            ws2_attr = ",".join(str(n) for n in ws2_list)
-            lines.append(f'      <WeaponSet2 nodes="{ws2_attr}"/>')
-        lines.append("    </Spec>")
-    else:
-        lines.append(
-            f'    <Spec treeVersion={xml_quoteattr(tree_version)} classId="{class_id}" '
-            f'ascendClassId="{ascend_class_id}" classInternalId="{class_internal_id}" '
-            f'ascendancyInternalId={xml_quoteattr(ascend_internal_id)} nodes="{nodes_attr}"/>'
-        )
-    lines.extend(
-        [
-            "  </Tree>",
-            '  <Items activeItemSet="1">',
-        ]
-    )
     for iid, _slot, raw_txt in items:
         lines.append(f'    <Item id="{iid}">\n{xml_escape(raw_txt)}\n    </Item>')
     lines.append('    <ItemSet id="1" title="Default">')
     for iid, slot_name, _raw in items:
         lines.append(f'      <Slot name={xml_quoteattr(slot_name)} itemId="{iid}"/>')
-        if lock_single_weapon_swap and slot_name == "Weapon 1":
-            lines.append(f'      <Slot name="Weapon 1 Swap" itemId="{iid}"/>')
     if enable_rune_slots:
         for rs in (
             "Helmet Rune #1",
@@ -552,18 +523,10 @@ def _build_probe_xml(
     lines.append("  </Items>")
     lines.append("  <Skills activeSkillSet=\"1\">")
     lines.append('    <SkillSet id="1">')
-    set1_attrs = ' set1="true" set2="false"' if secondary_skill_name else ""
-    lines.append(f'      <Skill enabled="true" includeInFullDPS="true"{set1_attrs}>')
+    lines.append('      <Skill enabled="true" includeInFullDPS="true">')
     gem_attr = xml_quoteattr(skill_name)
     lines.append(f'        <Gem nameSpec={gem_attr} level="20" quality="20" enabled="true"/>')
     lines.append("      </Skill>")
-    if secondary_skill_name:
-        sec_attr = xml_quoteattr(secondary_skill_name)
-        lines.append(
-            '      <Skill enabled="true" includeInFullDPS="true" set1="false" set2="true">'
-        )
-        lines.append(f'        <Gem nameSpec={sec_attr} level="20" quality="20" enabled="true"/>')
-        lines.append("      </Skill>")
     lines.append("    </SkillSet>")
     lines.append("  </Skills>")
     lines.append('  <Config activeConfigSet="1">')
@@ -676,8 +639,13 @@ def probe_ascendancy_day0(
     auto_choices = _auto_select_templates(detail)
     tpl_kind, use_bow, normal_chest, skill_ovr = auto_choices[0]
     if template_override != "auto":
-        tpl_kind = template_override
-        skill_ovr = None
+        matched_choice = next((c for c in auto_choices if c[0] == template_override), None)
+        if matched_choice is not None:
+            tpl_kind, use_bow, normal_chest, skill_ovr = matched_choice
+        else:
+            tpl_kind = template_override
+            use_bow = False
+            skill_ovr = None
 
     asc_info = active_tree.get_ascendancy(detail.name)
     if asc_info is None:

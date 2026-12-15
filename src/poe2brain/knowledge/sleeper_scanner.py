@@ -20,7 +20,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from poe2brain.config import POE2_PATCH, get_gamedata_db_path
+from poe2brain.config import POE2_PATCH, get_gamedata_db_path, get_gamedata_patch
 from poe2brain.knowledge.day0 import _UNIQUE_ENABLER_PATTERNS
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.inspectors.uniques import _resolve_unique_drop_meta
@@ -54,6 +54,7 @@ _RESOURCE_COST_CUT_RE = re.compile(
 )
 _COOLDOWN_CUT_RE = re.compile(
     r"(?:no\s+longer\s+has\s+a\s+cooldown|"
+    r"cooldown(?:\s+time)?\s+has\s+been\s+removed|"
     r"cooldown(?:\s+time)?\s+is\s+now\s+(\d+(?:\.\d+)?)\s*s(?:econds?)?\s*"
     r"\((?:previously|was)\s+(\d+(?:\.\d+)?))",
     re.IGNORECASE,
@@ -69,12 +70,17 @@ _ALT_Q_EXPOSURE_PEN_RE = re.compile(
     re.IGNORECASE,
 )
 _ALT_Q_MORE_MULT_RE = re.compile(
-    r"(?:\b\d+(?:\.\d+)?%\s+more\b|_+%_final\b)",
+    r"(?:\b\d+(?:\.\d+)?%\s+more\b|_\+%_final\b)",
     re.IGNORECASE,
 )
 _GROUND_INHERIT_RE = re.compile(
     r"adds?\s+(\d+)%\s+of\s+this\s+(?:attack|skill|spell)'?s?\s+([a-z]+)\s+damage\b"
     r"[^\n;]*?\bto\s+the\s+(ignite|burn|chill|shock|poison|ground)",
+    re.IGNORECASE,
+)
+_GROUND_INHERIT_PERMYRIAD_RE = re.compile(
+    r"_([a-z]+)_damage_permyriad_to_add_as_unscalable_damage_to_[a-z0-9_]*?"
+    r"(ignite|burn|chill|shock|poison|ground):\s*(\d+)",
     re.IGNORECASE,
 )
 _ELEMENTS: frozenset[str] = frozenset({"fire", "cold", "lightning", "chaos", "physical"})
@@ -326,6 +332,13 @@ def scan_mechanical_sleepers(
         ground_primers: list[dict[str, object]] = []
         ground_absorbers: list[dict[str, object]] = []
 
+        # Warm the combo-factor metadata cache in a single bulk pass for this DB.
+        detect_unmodeled_combo_factors(
+            [str(g["name"]) for g in merged_gems.values()],
+            db_path=resolved_db,
+            has_alt_quality_ascendancy=bool(alt_q_ascendancies),
+        )
+
         for low, ginfo in merged_gems.items():
             nm = str(ginfo["name"])
             delta = skill_deltas_by_name.get(low)
@@ -375,14 +388,23 @@ def scan_mechanical_sleepers(
                                 seen_res_cuts.add(sig_k)
                                 score += 2.0
                                 signals.append(sig_k)
+                seen_cd_cuts: set[str] = set()
                 for m_cd in _COOLDOWN_CUT_RE.finditer(delta_blob):
                     if m_cd.group(1) is None:
-                        score += 3.5
-                        signals.append("patch_cooldown_removed")
-                        has_mult_upgrade = True
+                        if "removed" not in seen_cd_cuts:
+                            seen_cd_cuts.add("removed")
+                            score += 3.5
+                            signals.append("patch_cooldown_removed")
+                            has_mult_upgrade = True
                     else:
                         new_cd, old_cd = float(m_cd.group(1)), float(m_cd.group(2))
-                        if old_cd > 0 and (old_cd - new_cd) / old_cd >= 0.30:
+                        cd_key = f"{new_cd:g}->{old_cd:g}"
+                        if (
+                            old_cd > 0
+                            and (old_cd - new_cd) / old_cd >= 0.30
+                            and cd_key not in seen_cd_cuts
+                        ):
+                            seen_cd_cuts.add(cd_key)
                             score += 2.5
                             signals.append("patch_cooldown_reduced")
                 if delta.change_type == "nerfed" and not has_mult_upgrade:
@@ -404,6 +426,11 @@ def scan_mechanical_sleepers(
                 if gm:
                     ground_inherit_pct = max(ground_inherit_pct, int(gm.group(1)))
                     ground_ailment = gm.group(3).lower()
+                else:
+                    pm = _GROUND_INHERIT_PERMYRIAD_RE.search(cln)
+                    if pm:
+                        ground_inherit_pct = max(ground_inherit_pct, int(pm.group(3)) // 100)
+                        ground_ailment = pm.group(2).lower()
 
             for cf in combo_factors:
                 if cf.startswith("merged_fragment_shotgun:"):
@@ -458,6 +485,7 @@ def scan_mechanical_sleepers(
                 "types": types,
                 "tags_low": tags_low,
                 "const_lines": const_lines,
+                "description": str(ginfo["description"]),
                 "is_crossbow": is_crossbow,
                 "ground_inherit_pct": ground_inherit_pct,
                 "ground_ailment": ground_ailment,
@@ -468,13 +496,60 @@ def scan_mechanical_sleepers(
             if "InteractsWithElementalGround" in types:
                 ground_absorbers.append(rec)
 
+        def _can_drive_primer_ailment(
+            cand_rec: dict[str, object],
+            ailment: str,
+        ) -> tuple[bool, str]:
+            c_const_txt = " ".join(cand_rec["const_lines"]).lower()  # type: ignore[arg-type]
+            c_desc_txt = str(cand_rec.get("description") or "").lower()
+            c_altq_txt = " ".join(cand_rec["alt_q_stats"]).lower()  # type: ignore[arg-type]
+            c_types_set: set[str] = cand_rec["types"]  # type: ignore[assignment]
+            full_txt = f"{c_const_txt} {c_desc_txt}"
+            ail = ailment.lower()
+            if re.search(rf"\bcannot\s+(?:inflict\s+)?{re.escape(ail)}\b", full_txt):
+                return False, ""
+            if ail in ("ignite", "burn", "chill", "shock") and (
+                "cannot inflict elemental ailments" in full_txt
+            ):
+                return False, ""
+            if ail in ("ignite", "burn", "poison", "bleed") and (
+                "cannot inflict damaging ailments" in full_txt
+            ):
+                return False, ""
+            if "deals no damage" in full_txt:
+                return False, ""
+
+            combined = f"{full_txt} {c_altq_txt}"
+            if ail in ("ignite", "burn"):
+                if "Detonator" in c_types_set:
+                    return True, "detonates"
+                if "CreatesGroundEffect" in c_types_set and "Fire" in c_types_set:
+                    return True, "ignites"
+                if re.search(
+                    r"\b(?:igniting|ignites\s+(?:enemies|targets|you\s+inflict)|"
+                    r"chance\s+to\s+ignite|flammability|more\s+ignite|"
+                    r"ignite\s+(?:duration|magnitude)|faster_burn|ignite_effect)\b",
+                    combined,
+                ):
+                    return True, "ignites"
+                return False, ""
+
+            if re.search(
+                rf"\b(?:{re.escape(ail)}ing|{re.escape(ail)}s\s+(?:enemies|targets|you\s+inflict)|"
+                rf"chance\s+to\s+(?:inflict\s+)?{re.escape(ail)}|more\s+{re.escape(ail)}|"
+                rf"{re.escape(ail)}\s+(?:duration|magnitude))\b",
+                combined,
+            ):
+                return True, "triggers"
+            return False, ""
+
         # 2. Cross-skill 2-skill combo pairing & reciprocity bonus
         combo_candidates: list[SkillComboSleeperCandidate] = []
         for primer in ground_primers:
             p_elems: set[str] = primer["elements"]  # type: ignore[assignment]
             p_ailment = str(primer["ground_ailment"] or "ignite")
             p_name = str(primer["name"])
-            compatible_triggers: list[tuple[float, dict[str, object]]] = []
+            compatible_triggers: list[tuple[float, dict[str, object], str]] = []
             for cand in raw_skill_records.values():
                 if cand["low"] == primer["low"]:
                     continue
@@ -483,34 +558,22 @@ def scan_mechanical_sleepers(
                 c_elems: set[str] = cand["elements"]  # type: ignore[assignment]
                 if p_elems and not (p_elems & c_elems):
                     continue
-                c_const = " ".join(cand["const_lines"]).lower()  # type: ignore[arg-type]
-                c_altq = " ".join(cand["alt_q_stats"]).lower()  # type: ignore[arg-type]
-                c_types: set[str] = cand["types"]  # type: ignore[assignment]
-                has_ailment_driver = (
-                    p_ailment in c_const
-                    or "damaging ailments" in c_altq
-                    or "Detonator" in c_types
-                    or any(
-                        s.startswith("unmodeled_dot_more_rapidly")
-                        or s.startswith("unmodeled_resource_or_fragment_more")
-                        for s in cand["signals"]  # type: ignore[union-attr]
-                    )
-                )
-                if not has_ailment_driver or float(cand["base_score"]) <= 0.0:  # type: ignore[arg-type]
+                can_drive, verb = _can_drive_primer_ailment(cand, p_ailment)
+                if not can_drive or float(cand["base_score"]) <= 0.0:  # type: ignore[arg-type]
                     continue
                 same_weapon_bonus = 3.0 if (primer["is_crossbow"] and cand["is_crossbow"]) else 0.0
                 pair_fit = float(cand["base_score"]) + same_weapon_bonus  # type: ignore[arg-type]
-                compatible_triggers.append((pair_fit, cand))
+                compatible_triggers.append((pair_fit, cand, verb))
 
             compatible_triggers.sort(key=lambda item: (-item[0], str(item[1]["name"])))
             if compatible_triggers:
-                best_fit, best_trig = compatible_triggers[0]
+                best_fit, best_trig, _best_verb = compatible_triggers[0]
                 reciprocity = min(5.0, round(0.25 * best_fit, 2))
                 primer["score"] = float(primer["score"]) + reciprocity  # type: ignore[arg-type]
                 if f"combo_trigger:{best_trig['name']}" not in primer["signals"]:  # type: ignore[operator]
                     primer["signals"].append(f"combo_trigger:{best_trig['name']}")  # type: ignore[union-attr]
 
-                for pair_fit, trig in compatible_triggers[:3]:
+                for pair_fit, trig, verb in compatible_triggers[:3]:
                     t_name = str(trig["name"])
                     if t_name not in primer["partners"]:  # type: ignore[operator]
                         primer["partners"].append(t_name)  # type: ignore[union-attr]
@@ -554,7 +617,7 @@ def scan_mechanical_sleepers(
                             combo_score=round(float(primer["base_score"]) + pair_fit, 2),  # type: ignore[arg-type]
                             sheet_dps_unreliable=True,
                             synergy_mechanism=(
-                                f"{t_name} ignites/triggers {p_name} ground surface "
+                                f"{t_name} {verb} {p_name} ground surface "
                                 f"(+{primer['ground_inherit_pct']}% weapon damage inheritance "
                                 "unmodeled in PoB2 single-skill FullDPS)."
                             ),
@@ -733,7 +796,7 @@ def scan_mechanical_sleepers(
         ]
 
         return MechanicalSleeperReport(
-            patch=POE2_PATCH,
+            patch=get_gamedata_patch(resolved_db),
             target_mode="sc_trade",
             category=category,
             alt_quality_ascendancies=alt_q_ascendancies,

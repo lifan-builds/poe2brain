@@ -1417,7 +1417,7 @@ class KnowledgeService:
             )
         typed_cat: SleeperScanCategory = norm_cat  # type: ignore[assignment]
         return scan_mechanical_sleepers(
-            db_path=self.db.db_path,
+            db_path=self.db.ensure_db(),
             category=typed_cat,
             limit=limit,
         )

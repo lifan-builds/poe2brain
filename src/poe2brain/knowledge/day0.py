@@ -529,10 +529,11 @@ def build_day0_trigger_and_enabler_catalog(
             ).fetchall()
         }
         sm_by_name: dict[str, tuple[int, dict[str, object]]] = {}
+        sm_by_id: dict[str, dict[str, object]] = {}
         if "skill_mechanics" in tables:
             for sr in con.execute(
                 "SELECT skill_id, name, spirit_res_l20, mana_cost_l20, cooldown, "
-                "skill_types_json, stat_sets_json FROM skill_mechanics"
+                "skill_types_json, stat_sets_json FROM skill_mechanics ORDER BY skill_id"
             ).fetchall():
                 sname = str(sr["name"] or "").strip()
                 if not sname:
@@ -542,16 +543,16 @@ def build_day0_trigger_and_enabler_catalog(
                     tok in sid for tok in ("Monster", "Minion", "Boss", "RogueExile", "Delirium")
                 ):
                     prio = 3
-                elif sid.endswith("Player") and "Ammo" not in sid:
+                elif (
+                    sid.endswith("Player")
+                    and "Ammo" not in sid
+                    and not sid.startswith("Unique")
+                ):
                     prio = 0
-                elif sid.endswith("Player"):
+                elif sid.endswith("Player") and not sid.startswith("Unique"):
                     prio = 1
                 else:
                     prio = 2
-                skey = sname.lower()
-                prev = sm_by_name.get(skey)
-                if prev is not None and prev[0] < prio:
-                    continue
                 stypes = [str(t) for t in json.loads(sr["skill_types_json"] or "[]")]
                 cstats: list[str] = []
                 for sset in json.loads(sr["stat_sets_json"] or "[]"):
@@ -560,6 +561,23 @@ def build_day0_trigger_and_enabler_catalog(
                             clean_c = " ".join(str(cln).split())
                             if clean_c and clean_c not in cstats:
                                 cstats.append(clean_c)
+                row_meta: dict[str, object] = {
+                    "spirit_res_l20": sr["spirit_res_l20"],
+                    "mana_cost_l20": sr["mana_cost_l20"],
+                    "cooldown": sr["cooldown"],
+                    "skill_types": list(stypes),
+                    "constant_stats": list(cstats),
+                }
+                if sid:
+                    sm_by_id[sid] = row_meta
+
+                skey = sname.lower()
+                prev = sm_by_name.get(skey)
+                if prev is not None and prev[0] < prio:
+                    continue
+                sp_val = sr["spirit_res_l20"]
+                mn_val = sr["mana_cost_l20"]
+                cd_val_row = sr["cooldown"]
                 if prev is not None and prev[0] == prio:
                     prev_meta = prev[1]
                     for pt in prev_meta["skill_types"]:  # type: ignore[union-attr]
@@ -568,27 +586,47 @@ def build_day0_trigger_and_enabler_catalog(
                     for pc in prev_meta["constant_stats"]:  # type: ignore[union-attr]
                         if pc not in cstats:
                             cstats.append(str(pc))
+                    if prev_meta.get("spirit_res_l20") is not None:
+                        sp_val = prev_meta["spirit_res_l20"]
+                    if prev_meta.get("mana_cost_l20") is not None:
+                        mn_val = prev_meta["mana_cost_l20"]
+                    if prev_meta.get("cooldown") is not None:
+                        cd_val_row = prev_meta["cooldown"]
                 sm_by_name[skey] = (
                     prio,
                     {
-                        "spirit_res_l20": sr["spirit_reservation_l20"]
-                        if "spirit_reservation_l20" in sr.keys()
-                        else sr["spirit_res_l20"],
-                        "mana_cost_l20": sr["mana_cost_l20"],
-                        "cooldown": sr["cooldown"],
+                        "spirit_res_l20": sp_val,
+                        "mana_cost_l20": mn_val,
+                        "cooldown": cd_val_row,
                         "skill_types": stypes,
                         "constant_stats": cstats,
                     },
                 )
 
+        gem_cols = {
+            str(c[1]) for c in con.execute("PRAGMA table_info(gems)").fetchall()
+        }
+        has_id_col = "id" in gem_cols
+        has_alias_col = "alias_ids_json" in gem_cols
+        if has_id_col and has_alias_col:
+            extra_sel = ", id, alias_ids_json"
+        elif has_id_col:
+            extra_sel = ", id, '[]' AS alias_ids_json"
+        else:
+            extra_sel = ", '' AS id, '[]' AS alias_ids_json"
+        order_expr = (
+            "CASE WHEN id LIKE '%UniqueSkillGem%' THEN 1 ELSE 0 END, name"
+            if has_id_col
+            else "name"
+        )
         gem_rows = con.execute(
-            """
+            f"""
             SELECT name, gem_kind, tags_json, quality_stats_json,
-                   alt_quality_stats_json, description
+                   alt_quality_stats_json, description{extra_sel}
             FROM gems
             WHERE is_live_poe2 = 1
               AND LOWER(gem_kind) NOT IN ('support', 'lineage_support')
-            ORDER BY name
+            ORDER BY {order_expr}
             """
         ).fetchall()
 
@@ -607,7 +645,50 @@ def build_day0_trigger_and_enabler_catalog(
             q_stats = [str(q) for q in json.loads(r["quality_stats_json"] or "[]")]
             altq = [str(a) for a in json.loads(r["alt_quality_stats_json"] or "[]")]
             desc = str(r["description"] or "").strip()
-            sm_meta = sm_by_name.get(low_nm, (9, {}))[1]
+            by_name_meta = sm_by_name.get(low_nm, (9, {}))[1]
+            own_meta: dict[str, object] | None = None
+            for aid in json.loads(r["alias_ids_json"] or "[]"):
+                aid_str = str(aid or "").strip()
+                if not aid_str:
+                    continue
+                if aid_str in sm_by_id:
+                    own_meta = sm_by_id[aid_str]
+                    break
+                if aid_str.endswith("AmmoPlayer"):
+                    act_id = aid_str.replace("AmmoPlayer", "Player")
+                    if act_id in sm_by_id:
+                        own_meta = sm_by_id[act_id]
+                        break
+            if own_meta is not None:
+                merged_types = list(own_meta.get("skill_types") or [])  # type: ignore[arg-type]
+                for bt in by_name_meta.get("skill_types") or ():  # type: ignore[union-attr]
+                    if bt not in merged_types:
+                        merged_types.append(bt)
+                merged_cstats = list(own_meta.get("constant_stats") or [])  # type: ignore[arg-type]
+                for bc in by_name_meta.get("constant_stats") or ():  # type: ignore[union-attr]
+                    if bc not in merged_cstats:
+                        merged_cstats.append(bc)
+                sm_meta: dict[str, object] = {
+                    "spirit_res_l20": (
+                        own_meta["spirit_res_l20"]
+                        if own_meta.get("spirit_res_l20") is not None
+                        else by_name_meta.get("spirit_res_l20")
+                    ),
+                    "mana_cost_l20": (
+                        own_meta["mana_cost_l20"]
+                        if own_meta.get("mana_cost_l20") is not None
+                        else by_name_meta.get("mana_cost_l20")
+                    ),
+                    "cooldown": (
+                        own_meta["cooldown"]
+                        if own_meta.get("cooldown") is not None
+                        else by_name_meta.get("cooldown")
+                    ),
+                    "skill_types": merged_types,
+                    "constant_stats": merged_cstats,
+                }
+            else:
+                sm_meta = by_name_meta
             sp_l20 = sm_meta.get("spirit_res_l20")
             mana_l20 = sm_meta.get("mana_cost_l20")
             cd_val = sm_meta.get("cooldown")

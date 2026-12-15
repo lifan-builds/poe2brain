@@ -51,8 +51,8 @@ uv run poe2 pob compare --slot-a early --slot-b main --dewater
 ## 工作流 2：PoB2 真实面板体检（含未建模复合乘区 & 单武器双套装拆树） → 词缀溯源 → 辅助与范围珠宝优化
 
 ```bash
-# 1. 剥离虚假战神配置，检查 sheet_dps_unreliable / unmodeled_combo_factors（防复合机制面板低报 10–100×）与前 5 大瓶颈
-uv run poe2 pob audit --slot main
+# 1. 剥离虚假战神配置，输出完整 JSON 检查 sheet_dps_unreliable / unmodeled_combo_factors（防复合机制面板低报 10–100×）与前 5 大瓶颈
+uv run poe2 pob audit --slot main --json --full
 
 # 1b. 核对单武器锁双武器套装（Ⅰ 主输出 / Ⅱ 铺垫冷却范围，Weapon 1 Swap 锁同一把武器）的天赋点利用与切套安全性
 uv run poe2 pob tree --mode weapon-set --slot main --json

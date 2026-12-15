@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -325,7 +325,7 @@ def _detect_resist_inversion_and_ignore_anti_synergies(
                 for tag in gem.get("tags") or ()
             }
             if not tags:
-                tags = _skill_traits().get(skill.lower(), set())
+                tags = _skill_traits_for_names([skill]).get(skill.lower(), set())
             damage = _ELEMENTS & tags
             if not damage and tags & {"physical", "chaos"}:
                 continue
@@ -401,7 +401,7 @@ _PER_FRAGMENT_MORE_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 _RESOURCE_OR_PELLET_FINAL_STAT_RE = re.compile(
-    r"(?:_+%_final_if_[a-z0-9_]+_consumed|_+%_final_per_shotgun_pellet_hit)",
+    r"(?:_\+%_final_if_[a-z0-9_]+_consumed|_\+%_final_per_shotgun_pellet_hit)",
     re.IGNORECASE,
 )
 _GROUND_INHERIT_LINE_RE = re.compile(
@@ -422,96 +422,182 @@ _ALT_QUALITY_ASCENDANCY_TEXT_RE = re.compile(
     r"(?:gem\s+quality\s+grants|secondary\s+quality|alternate\s+quality|advanced\s+thaumaturgy)",
     re.IGNORECASE,
 )
+_CONST_STAT_KV_RE = re.compile(
+    r"^([a-z0-9_+%-]+):\s*([+-]?\d+(?:\.\d+)?)$",
+    re.IGNORECASE,
+)
 
 
 @lru_cache(maxsize=8)
-def _unmodeled_combo_skill_catalog(
+def _combo_skill_cache_store(
     resolved_db_path: str,
     mtime_ns: int,
-) -> dict[str, dict[str, Any]]:
-    """Index PoB2-unmodeled multi-hit, DoT-acceleration, heat/fragment, and ground traits."""
+) -> dict[str, Any]:
     _ = mtime_ns
-    catalog: dict[str, tuple[int, dict[str, Any]]] = {}
-    alt_q_by_name: dict[str, list[str]] = {}
-    with GamedataDB(db_path=resolved_db_path, auto_sync=False) as db:
-        tables = {
-            str(r["name"])
-            for r in db.query_all("SELECT name FROM sqlite_master WHERE type = 'table'")
-        }
-        if "gems" in tables:
-            for grow in db.query_all(
-                "SELECT name, alt_quality_stats_json FROM gems WHERE is_live_poe2 = 1"
-            ):
-                gkey = str(grow["name"] or "").strip().lower()
-                if not gkey:
-                    continue
-                for entry in json.loads(str(grow["alt_quality_stats_json"] or "[]")):
-                    s_entry = str(entry).strip()
-                    if s_entry and s_entry not in alt_q_by_name.setdefault(gkey, []):
-                        alt_q_by_name[gkey].append(s_entry)
+    return {
+        "db_path": resolved_db_path,
+        "full_loaded": False,
+        "entries": {},
+    }
 
-        if "skill_mechanics" not in tables:
-            return {}
 
-        for row in db.query_all(
-            "SELECT skill_id, name, skill_types_json, stat_sets_json FROM skill_mechanics"
-        ):
-            raw_name = str(row["name"] or "").strip()
-            if not raw_name:
+def _parse_skill_mechanics_rows_into_entries(
+    sm_rows: Sequence[Mapping[str, Any]],
+    alt_q_by_name: Mapping[str, list[str]],
+    target_keys: Iterable[str],
+    entries: dict[str, dict[str, Any] | None],
+) -> None:
+    grouped: dict[str, tuple[int, dict[str, Any]]] = {}
+    for row in sm_rows:
+        raw_name = str(row["name"] or "").strip()
+        if not raw_name:
+            continue
+        sid = str(row["skill_id"] or "")
+        if any(tok in sid for tok in ("Monster", "Minion", "Boss", "RogueExile", "Delirium")):
+            prio = 3
+        elif sid.endswith("Player") and "Ammo" not in sid and not sid.startswith("Unique"):
+            prio = 0
+        elif sid.endswith("Player") and not sid.startswith("Unique"):
+            prio = 1
+        else:
+            prio = 2
+
+        key = raw_name.lower()
+        prev = grouped.get(key)
+        if prev is not None and prev[0] < prio:
+            continue
+
+        types = {str(t) for t in json.loads(str(row["skill_types_json"] or "[]"))}
+        stat_sets = json.loads(str(row["stat_sets_json"] or "[]"))
+        stat_ids: list[str] = []
+        const_lines: list[str] = []
+        for st in stat_sets:
+            if not isinstance(st, Mapping):
                 continue
-            sid = str(row["skill_id"] or "")
-            if any(tok in sid for tok in ("Monster", "Minion", "Boss", "RogueExile", "Delirium")):
-                prio = 3
-            elif sid.endswith("Player") and "Ammo" not in sid:
-                prio = 0
-            elif sid.endswith("Player"):
-                prio = 1
+            for s_id in st.get("stats") or ():
+                s_str = str(s_id).strip()
+                if s_str and s_str not in stat_ids:
+                    stat_ids.append(s_str)
+            for c_ln in st.get("constant_stats") or ():
+                clean_ln = " ".join(str(c_ln).split())
+                if not clean_ln:
+                    continue
+                if clean_ln not in const_lines:
+                    const_lines.append(clean_ln)
+                m_kv = _CONST_STAT_KV_RE.match(clean_ln)
+                if m_kv:
+                    kv_id = m_kv.group(1).strip()
+                    if kv_id and kv_id not in stat_ids:
+                        stat_ids.append(kv_id)
+
+        if prev is not None and prev[0] == prio:
+            types |= prev[1]["types"]
+            for s_id in prev[1]["stat_ids"]:
+                if s_id not in stat_ids:
+                    stat_ids.append(s_id)
+            for c_ln in prev[1]["const_lines"]:
+                if c_ln not in const_lines:
+                    const_lines.append(c_ln)
+
+        grouped[key] = (
+            prio,
+            {
+                "name": raw_name,
+                "types": types,
+                "stat_ids": stat_ids,
+                "const_lines": const_lines,
+                "alt_quality_stats": list(alt_q_by_name.get(key, [])),
+            },
+        )
+
+    for k, (_p, meta) in grouped.items():
+        entries[k] = meta
+    for tk in target_keys:
+        entries.setdefault(tk, None)
+
+
+def _lookup_combo_skill_metadata(
+    resolved_db_path: str,
+    mtime_ns: int,
+    raw_names: Sequence[str],
+) -> dict[str, dict[str, Any]]:
+    store = _combo_skill_cache_store(resolved_db_path, mtime_ns)
+    entries: dict[str, dict[str, Any] | None] = store["entries"]
+    wanted_pairs: list[tuple[str, str]] = []
+    seen_low: set[str] = set()
+    for nm in raw_names:
+        clean = str(nm or "").strip()
+        low = clean.lower()
+        if clean and low not in seen_low:
+            seen_low.add(low)
+            wanted_pairs.append((low, clean))
+
+    missing = [(low, orig) for low, orig in wanted_pairs if low not in entries]
+    if missing and not store["full_loaded"]:
+        with GamedataDB(db_path=resolved_db_path, auto_sync=False) as db:
+            tables = {
+                str(r["name"])
+                for r in db.query_all("SELECT name FROM sqlite_master WHERE type = 'table'")
+            }
+            if "skill_mechanics" not in tables:
+                store["full_loaded"] = True
+                return {}
+            alt_q_by_name: dict[str, list[str]] = {}
+            if len(missing) > 48:
+                if "gems" in tables:
+                    for grow in db.query_all(
+                        "SELECT name, alt_quality_stats_json FROM gems WHERE is_live_poe2 = 1"
+                    ):
+                        gkey = str(grow["name"] or "").strip().lower()
+                        if not gkey:
+                            continue
+                        for entry in json.loads(str(grow["alt_quality_stats_json"] or "[]")):
+                            s_entry = str(entry).strip()
+                            if s_entry and s_entry not in alt_q_by_name.setdefault(gkey, []):
+                                alt_q_by_name[gkey].append(s_entry)
+                sm_rows = db.query_all(
+                    "SELECT skill_id, name, skill_types_json, stat_sets_json FROM skill_mechanics"
+                )
+                _parse_skill_mechanics_rows_into_entries(
+                    sm_rows,
+                    alt_q_by_name,
+                    [low for low, _ in missing],
+                    entries,
+                )
+                store["full_loaded"] = True
             else:
-                prio = 2
+                q_names = [orig for _low, orig in missing]
+                ph = ",".join("?" for _ in q_names)
+                if "gems" in tables:
+                    for grow in db.query_all(
+                        f"SELECT name, alt_quality_stats_json FROM gems "
+                        f"WHERE is_live_poe2 = 1 AND name IN ({ph}) COLLATE NOCASE",
+                        tuple(q_names),
+                    ):
+                        gkey = str(grow["name"] or "").strip().lower()
+                        if not gkey:
+                            continue
+                        for entry in json.loads(str(grow["alt_quality_stats_json"] or "[]")):
+                            s_entry = str(entry).strip()
+                            if s_entry and s_entry not in alt_q_by_name.setdefault(gkey, []):
+                                alt_q_by_name[gkey].append(s_entry)
+                sm_rows = db.query_all(
+                    f"SELECT skill_id, name, skill_types_json, stat_sets_json "
+                    f"FROM skill_mechanics WHERE name IN ({ph}) COLLATE NOCASE",
+                    tuple(q_names),
+                )
+                _parse_skill_mechanics_rows_into_entries(
+                    sm_rows,
+                    alt_q_by_name,
+                    [low for low, _ in missing],
+                    entries,
+                )
 
-            key = raw_name.lower()
-            prev = catalog.get(key)
-            if prev is not None and prev[0] < prio:
-                continue
-
-            types = {str(t) for t in json.loads(str(row["skill_types_json"] or "[]"))}
-            stat_sets = json.loads(str(row["stat_sets_json"] or "[]"))
-            stat_ids: list[str] = []
-            const_lines: list[str] = []
-            for st in stat_sets:
-                if not isinstance(st, Mapping):
-                    continue
-                for s_id in st.get("stats") or ():
-                    s_str = str(s_id).strip()
-                    if s_str and s_str not in stat_ids:
-                        stat_ids.append(s_str)
-                for c_ln in st.get("constant_stats") or ():
-                    clean_ln = " ".join(str(c_ln).split())
-                    if clean_ln and clean_ln not in const_lines:
-                        const_lines.append(clean_ln)
-
-            # Merge with equal-priority stat sets when a skill splits Ammo and Active rows
-            if prev is not None and prev[0] == prio:
-                types |= prev[1]["types"]
-                for s_id in prev[1]["stat_ids"]:
-                    if s_id not in stat_ids:
-                        stat_ids.append(s_id)
-                for c_ln in prev[1]["const_lines"]:
-                    if c_ln not in const_lines:
-                        const_lines.append(c_ln)
-
-            catalog[key] = (
-                prio,
-                {
-                    "name": raw_name,
-                    "types": types,
-                    "stat_ids": stat_ids,
-                    "const_lines": const_lines,
-                    "alt_quality_stats": alt_q_by_name.get(key, []),
-                },
-            )
-
-    return {k: meta for k, (_p, meta) in catalog.items()}
+    return {
+        low: entries[low]  # type: ignore[misc]
+        for low, _orig in wanted_pairs
+        if entries.get(low) is not None
+    }
 
 
 def has_alt_quality_ascendancy_scaling(
@@ -549,13 +635,19 @@ def detect_unmodeled_combo_factors(
        to ailments (`CreatesGroundEffect` + damage inheritance), plus elemental ground absorption
        (`InteractsWithElementalGround`) when paired with an elemental ground creator.
     """
+    if not skill_names:
+        return False, [], []
     resolved_path = Path(db_path) if db_path is not None else get_gamedata_db_path()
     try:
         st = resolved_path.stat()
     except OSError:
         return False, [], []
 
-    catalog = _unmodeled_combo_skill_catalog(str(resolved_path.resolve()), st.st_mtime_ns)
+    catalog = _lookup_combo_skill_metadata(
+        str(resolved_path.resolve()),
+        st.st_mtime_ns,
+        skill_names,
+    )
     if not catalog:
         return False, [], []
 
@@ -587,6 +679,16 @@ def detect_unmodeled_combo_factors(
 
         # 1. Merged-fragment / shotgunning projectiles
         frag_lines = [ln for ln in const_lines if _FRAGMENT_COUNT_LINE_RE.search(ln)]
+        if not frag_lines and ("Merging" in types or "projectiles_can_shotgun" in stat_ids):
+            for ln in const_lines:
+                m_kv = _CONST_STAT_KV_RE.match(ln)
+                if (
+                    m_kv
+                    and m_kv.group(1).lower()
+                    in ("base_number_of_projectiles", "number_of_additional_projectiles")
+                    and float(m_kv.group(2)) >= 2.0
+                ):
+                    frag_lines.append(ln)
         if "Merging" in types or "projectiles_can_shotgun" in stat_ids or frag_lines:
             detail_parts = list(frag_lines) or ["Merging / projectiles_can_shotgun"]
             alt_proj = [a for a in alt_q_stats if _ALT_QUALITY_PROJ_RE.search(a)]
@@ -727,6 +829,7 @@ def _detect_unmodeled_poe2_mechanics(
     has_headhunter: bool = False,
     tree_info: Mapping[str, Any] | None = None,
     db_path: Path | str | None = None,
+    precomputed_combo_warnings: Sequence[UnmodeledMechanicWarning] | None = None,
 ) -> list[UnmodeledMechanicWarning]:
     """Flag PoE2 skills/items with known PoB2 simulation gaps."""
     observed: list[str] = []
@@ -782,12 +885,15 @@ def _detect_unmodeled_poe2_mechanics(
             )
         )
 
-    active_skill_names = _collect_enabled_active_skill_names(sust_stats, skills_block)
-    _unreliable, _factors, dynamic_warnings = detect_unmodeled_combo_factors(
-        active_skill_names,
-        db_path=db_path,
-        has_alt_quality_ascendancy=has_alt_quality_ascendancy_scaling(sust_stats, tree_info),
-    )
+    if precomputed_combo_warnings is not None:
+        dynamic_warnings = list(precomputed_combo_warnings)
+    else:
+        active_skill_names = _collect_enabled_active_skill_names(sust_stats, skills_block)
+        _unreliable, _factors, dynamic_warnings = detect_unmodeled_combo_factors(
+            active_skill_names,
+            db_path=db_path,
+            has_alt_quality_ascendancy=has_alt_quality_ascendancy_scaling(sust_stats, tree_info),
+        )
     for dw in dynamic_warnings:
         dedup_key = f"{dw.code}:{dw.skill_or_item.lower()}"
         if dedup_key not in seen_codes:
@@ -796,44 +902,82 @@ def _detect_unmodeled_poe2_mechanics(
     return out
 
 
-@lru_cache(maxsize=1)
-def _skill_traits() -> dict[str, set[str]]:
-    """Combine active gem tags with PoB skill types, including item-granted skills."""
-    traits: dict[str, set[str]] = {}
-    with GamedataDB() as db:
-        for row in db.query_all("SELECT name, skill_types_json, cooldown FROM skill_mechanics"):
-            tags = {tag.lower() for tag in json.loads(row["skill_types_json"])}
-            if row["cooldown"]:
-                tags.add("cooldown")
-            if tags & {
-                "grantsstealth",
-                "cooldown",
-                "affectspresence",
-                "createsminion",
-                "summonstotem",
-                "throwstrap",
-                "tickscooldowninstealth",
-            }:
-                traits.setdefault(row["name"].lower(), set()).update(tags)
-        for row in db.query_all(
-            "SELECT name, tags_json, description FROM gems WHERE is_live_poe2 = 1 "
-            "AND gem_kind IN ('active', 'spirit')"
-        ):
-            tags = traits.setdefault(row["name"].lower(), set())
-            tags.update(json.loads(row["tags_json"]))
-            text = row["description"] or ""
-            if "minion" not in tags and re.search(r"\bRage\b", text):
-                tags.add("rage")
-            if re.search(
-                r"\b(?:(?:gain(?:s|ing)?|(?:re)?generat(?:e[sd]?|ing)|grants?) "
-                r"(?:\d+ )?Darkness|Darkness (?:re)?generation)\b",
-                text,
-                re.I,
+@lru_cache(maxsize=8)
+def _skill_traits_cache_store(
+    resolved_db_path: str,
+    mtime_ns: int,
+) -> dict[str, set[str]]:
+    _ = (resolved_db_path, mtime_ns)
+    return {}
+
+
+def _skill_traits_for_names(
+    names: Iterable[str],
+    db_path: Path | str | None = None,
+) -> dict[str, set[str]]:
+    """Lazily resolve active gem tags + PoB skill types per skill (cached by DB path + mtime)."""
+    wanted: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for raw in names:
+        clean = str(raw or "").strip()
+        low = clean.lower()
+        if clean and low not in seen:
+            seen.add(low)
+            wanted.append((low, clean))
+    if not wanted:
+        return {}
+
+    resolved_path = Path(db_path) if db_path is not None else get_gamedata_db_path()
+    try:
+        st = resolved_path.stat()
+    except OSError:
+        return {}
+    cache = _skill_traits_cache_store(str(resolved_path.resolve()), st.st_mtime_ns)
+    missing = [(low, orig) for low, orig in wanted if low not in cache]
+    if missing:
+        q_names = [orig for _low, orig in missing]
+        ph = ",".join("?" for _ in q_names)
+        with GamedataDB(db_path=resolved_path, auto_sync=False) as db:
+            for low, _orig in missing:
+                cache.setdefault(low, set())
+            for row in db.query_all(
+                f"SELECT name, skill_types_json, cooldown FROM skill_mechanics "
+                f"WHERE name IN ({ph}) COLLATE NOCASE",
+                tuple(q_names),
             ):
-                tags.add("darkness")
-            if "Valour" in text:
-                tags.add("valour")
-    return traits
+                tags = {tag.lower() for tag in json.loads(row["skill_types_json"])}
+                if row["cooldown"]:
+                    tags.add("cooldown")
+                if tags & {
+                    "grantsstealth",
+                    "cooldown",
+                    "affectspresence",
+                    "createsminion",
+                    "summonstotem",
+                    "throwstrap",
+                    "tickscooldowninstealth",
+                }:
+                    cache.setdefault(str(row["name"]).lower(), set()).update(tags)
+            for row in db.query_all(
+                f"SELECT name, tags_json, description FROM gems WHERE is_live_poe2 = 1 "
+                f"AND gem_kind IN ('active', 'spirit') AND name IN ({ph}) COLLATE NOCASE",
+                tuple(q_names),
+            ):
+                tags = cache.setdefault(str(row["name"]).lower(), set())
+                tags.update(json.loads(row["tags_json"]))
+                text = row["description"] or ""
+                if "minion" not in tags and re.search(r"\bRage\b", text):
+                    tags.add("rage")
+                if re.search(
+                    r"\b(?:(?:gain(?:s|ing)?|(?:re)?generat(?:e[sd]?|ing)|grants?) "
+                    r"(?:\d+ )?Darkness|Darkness (?:re)?generation)\b",
+                    text,
+                    re.I,
+                ):
+                    tags.add("darkness")
+                if "Valour" in text:
+                    tags.add("valour")
+    return {low: cache[low] for low, _orig in wanted if low in cache}
 
 
 @lru_cache(maxsize=1)
@@ -885,7 +1029,7 @@ def _detect_resource_and_stealth_conflicts(
             if gem.get("cooldown"):
                 tags.add("cooldown")
 
-    catalog = _skill_traits()
+    catalog = _skill_traits_for_names(active.keys())
     for name, tags in active.items():
         tags.update(catalog.get(name.lower(), ()))
     text = "\n".join([*evidence, *active]).lower()
