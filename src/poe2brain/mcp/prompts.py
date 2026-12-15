@@ -58,8 +58,10 @@ def register_prompts(server: FastMCP, profile: str) -> None:
             "is missing. For cn request the cap and priced item offers. "
             "Measure each candidate with poe2_pob_eval_item using item_text and price_exalted. "
             "Run poe2_plan_upgrades with the Exalted cap in budgets and either "
-            "offers or equip_slots. Present only the Top 2-3 curated stat-per-Ex picks "
-            "(exact rolls, price_ex, why_best_value, buy_url) and flag defensive losses."
+            "offers or equip_slots. When poe2_find_upgrades returns top_picks, present only the "
+            "Top 2-3 curated stat-per-Ex picks (exact rolls, price_ex, why_best_value, "
+            "account-pinned seller-search buy_url) and flag defensive losses; for cn offline "
+            "plans present the measured gain, supplied price, and defensive trade-offs."
         )
 
     @server.prompt()

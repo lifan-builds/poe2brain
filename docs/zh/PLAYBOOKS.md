@@ -66,9 +66,9 @@ uv run poe2 pob what-if --slot main --borrow-from ref --borrow-slot "Weapon 1" -
 
 ## 工作流 3：属性性价比精选直买 (Top-K Picks)、预算内 PoB2 找提升 & 四倍仓一键分拣
 
-> **铁律（严禁甩原始列表 / 单看最低价 / 泛泛链接）：** 所有装备、暗金（如兽腹 / 火花之花）、珠宝、首饰、技能与辅助宝石的购买推荐，**必须精选 Top 2–3 件属性性价比最高的直买一口价挂单**，并严格遵守两条市集铁律：
-> 1. **单件精准直买链接 (`buy_url`)：** 每条精选必须展示 `item_name`、卖家账号 `seller_account`、精确词缀与分位、统一崇高/神圣价格、同档中位价折扣（及 PoB2 每崇高提升率），且 `buy_url` 必须锁定 `trade_filters.filters.account.input = seller_account`（配合精确名称/基底、`securable` 直买状态、一口价、`ilvl` 与孔数），点击后**只打开这唯一 1 件挂单**直接点 `前往藏身处 (Travel to Hideout)` 购买；另附 1 条阈值兜底搜索链接 `fallback_search_url` 防售罄。
-> 2. **双路采集 (`price: asc` + `price.max` 内属性降序) 与全词缀层评分：** 绝不只看 `price: asc` 首页的 2C 零孔白板垃圾！必须在 `price.max` 预算上限内同时合并「最低价」与「高词缀 / 加权和 / 带孔降序」两路候选并去重，且完整解析评分 PoE2 **全部词缀层**——包括已镶嵌符文/魂核 `runeMods`（如兽腹自带双孔 `+111 最大生命` 或奥尔杜尔遗产符文）、项链预涂油 `enchantMods`、瓦尔腐化词缀、`implicitMods`、`desecratedMods`（亵渎）、`fracturedMods`（分裂）、孔数 `sockets` 与品质 `quality`。
+> **铁律（严禁甩原始列表 / 单看最低价 / 泛泛链接）：** 国际服购买装备、暗金（如兽腹 / 火花之花）、珠宝、首饰、技能与辅助宝石时，**必须精选 Top 2–3 件属性性价比最高的挂单**，并严格遵守两条市集铁律（国服因市集需登录会返回 `top_picks=[]` 与 `fallback_search_url`，请改为复制装备文本走离线 `poe2 trade import-text` / `poe2_plan_upgrades` 排序并明确提示缺少直达购买链接）：
+> 1. **卖家锁定缩小搜索链接 (`buy_url`)：** 每条精选必须展示 `item_name`、卖家账号 `seller_account`、精确词缀与分位、统一崇高/神圣价格、同档中位价折扣（及 PoB2 每崇高提升率），且 `buy_url` 锁定 `trade_filters.filters.account.input = seller_account`（配合精确名称/基底、挂单状态、一口价、`ilvl`、孔数及至多两条关键词缀下限），另附 1 条更宽的阈值兜底搜索链接 `fallback_search_url` 防售罄。由于 Trade2 URL 不包含挂单 ID，同一卖家的多件同价相似装备仍可能同时命中，购买前请务必核对具体挂单与词缀数值。
+> 2. **双路采集 (`price: asc` + `price.max` 内属性降序) 与全词缀层评分：** 绝不只看 `price: asc` 首页的 2C 零孔白板垃圾！在 `price.max` 预算上限内尝试同时合并「最低价」与「高词缀 / 加权和 / 带孔降序」两路候选并去重（若第二路请求报错或触发限流，工具会输出告警及 `retry_after_seconds` 并仅返回第一路结果，此时高数值挂单可能未被采样），且完整解析评分 PoE2 **全部词缀层**——包括已镶嵌符文/魂核 `runeMods`（如兽腹自带双孔 `+111 最大生命` 或奥尔杜尔遗产符文）、项链预涂油 `enchantMods`、瓦尔腐化词缀、`implicitMods`、`desecratedMods`（亵渎）、`fracturedMods`（分裂）、孔数 `sockets` 与品质 `quality`。
 
 ```bash
 # 0. 属性性价比精选直买（默认 --top-k 3，自动去重同卖家刷屏、识别暗金 SQLite 词缀区间与同档中位价折扣）

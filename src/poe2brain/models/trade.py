@@ -67,6 +67,11 @@ class TradeListing(ListingRanking):
     indexed_at: str | None = None
     pob_item_text: str | None = None
     mod_lines: list[str] = Field(default_factory=list)
+    rarity: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    quality: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    rune_sockets: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    gem_level: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    gem_sockets: int | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def _infer_sale_type(self) -> TradeListing:

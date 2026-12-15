@@ -73,7 +73,7 @@ def _render_curated_picks(data: dict[str, Any], *, title_prefix: str = "Curated 
             markup=False,
         )
         console.print(f"     {pick['why_best_value']}", markup=False)
-        console.print(f"     1-item Buy: {pick['buy_url']}", markup=False, soft_wrap=True)
+        console.print(f"     Seller Search (Buy): {pick['buy_url']}", markup=False, soft_wrap=True)
     fb_url = data.get("fallback_search_url") or data.get("trade_url")
     if fb_url:
         console.print(f"  Fallback search: {fb_url}", markup=False, soft_wrap=True)
@@ -988,7 +988,7 @@ def trade_upgrades_cmd(
             normalize_craft_topoff=normalize_topoff,
             include_unfinished=include_unfinished,
             limit=limit,
-            curate=True,
+            curate=curate,
             top_k=top_k,
             league=league,
         )

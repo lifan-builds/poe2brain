@@ -1081,36 +1081,56 @@ def execute_trade_link(
 ) -> dict[str, Any]:
     from poe2brain.trade.link_builder import (
         build_trade_link,
+        is_valid_trade2_url,
         list_trade_presets,
+        resolve_trade_status,
         search_trade_stats,
     )
 
-    eff_securable = (
-        True
-        if (buyout_only or securable)
-        else (False if online else (status.strip().lower() == "securable"))
+    resolved_status = resolve_trade_status(
+        status, buyout_only=buyout_only, securable=securable, online=online
     )
+    eff_securable = resolved_status == "securable"
+
     if shopping_list is not None:
         from poe2brain.trade.value_picks import curate_shopping_list
+
+        if live is False and any(
+            isinstance(entry, dict) and "raw_entries" not in entry and "listings" not in entry
+            for entry in shopping_list
+        ):
+            raise ValueError(
+                "Cannot run live shopping-list curation with live=False / --offline; "
+                "supply raw_entries/listings per slot or omit --offline."
+            )
 
         shop_rep = curate_shopping_list(
             shopping_list,
             league=league,
             top_k=top_k,
             securable_only=eff_securable,
+            status=resolved_status,
             from_build=from_build,
             trade2_client=(
-                common.get_trade2_client() if get_game_realm() != GameRealm.CN else None
+                common.get_trade2_client()
+                if live is not False and get_game_realm() != GameRealm.CN
+                else None
             ),
         )
-        if open_browser:
+        if open_browser and not shop_rep.retry_after_seconds:
             from poe2brain.trade.link_builder import open_trade_links
 
-            urls = [
+            candidate_urls = [
                 (s.top_picks[0].buy_url if s.top_picks else s.fallback_search_url)
                 for s in shop_rep.slots
             ]
-            open_trade_links([u for u in urls if u])
+            safe_urls = [u for u in candidate_urls if u and is_valid_trade2_url(u)]
+            if any(u and not is_valid_trade2_url(u) for u in candidate_urls):
+                shop_rep.warnings.append(
+                    "Skipped opening one or more non-Trade2 fallback URLs."
+                )
+            if safe_urls:
+                open_trade_links(safe_urls)
         return shop_rep.model_dump(mode="json")
 
     categories = category if isinstance(category, list) else [category]
@@ -1120,7 +1140,75 @@ def execute_trade_link(
     if multi and (list_presets or search_stats or exchange_want):
         raise ValueError("Multiple categories are for item searches only")
     if curate and not list_presets and search_stats is None and not exchange_want:
+        if live is False:
+            raise ValueError(
+                "Cannot combine curate=True with live=False / --offline; omit --offline to "
+                "fetch and curate live picks, or omit --curate for an offline Trade2 search link."
+            )
         from poe2brain.trade.value_picks import curate_shopping_list, search_and_curate_picks
+
+        curated_extra_link_kwargs: dict[str, Any] = {
+            k: v
+            for k, v in {
+                "sort": sort,
+                "max_ilvl": max_ilvl,
+                "max_quality": max_quality,
+                "max_any_match": max_any_match,
+                "count_groups": count_groups,
+                "max_dps": max_dps,
+                "max_pdps": max_pdps,
+                "max_edps": max_edps,
+                "min_aps": min_aps,
+                "max_aps": max_aps,
+                "min_crit": min_crit,
+                "max_crit": max_crit,
+                "max_reload_time": max_reload_time,
+                "max_ar": max_ar,
+                "max_ev": max_ev,
+                "max_es": max_es,
+                "min_ward": min_ward,
+                "min_block": min_block,
+                "max_block": max_block,
+                "max_spirit": max_spirit,
+                "max_rune_sockets": max_rune_sockets,
+                "min_rune_sockets": min_rune_sockets,
+                "max_sockets": max_sockets,
+                "min_empty_sockets": min_empty_sockets,
+                "min_level": min_level,
+                "max_str": max_str,
+                "max_dex": max_dex,
+                "max_int": max_int,
+                "min_map_tier": min_map_tier,
+                "max_map_tier": max_map_tier,
+                "min_revives": min_revives,
+                "min_pack_size": min_pack_size,
+                "min_map_bonus": min_map_bonus,
+                "min_map_iir": min_map_iir,
+                "min_map_gold": min_map_gold,
+                "min_map_exp": min_map_exp,
+                "ultimatum_hint": ultimatum_hint,
+                "max_gem_level": max_gem_level,
+                "max_gem_sockets": max_gem_sockets,
+                "min_area_level": min_area_level,
+                "min_stack_size": min_stack_size,
+                "min_unidentified_tier": min_unidentified_tier,
+                "twice_corrupted": twice_corrupted,
+                "identified": identified,
+                "fractured": fractured,
+                "desecrated": desecrated,
+                "veiled": veiled,
+                "sanctified": sanctified,
+                "mirrored": mirrored,
+                "crafted": crafted,
+                "mutated": mutated,
+                "foreseeing": foreseeing,
+                "indexed": indexed,
+                "collapse_by_account": collapse_by_account or None,
+                "sale_type": sale_type,
+                "seller_account": seller_account,
+            }.items()
+            if v is not None
+        }
 
         t_client = common.get_trade2_client() if get_game_realm() != GameRealm.CN else None
         if multi:
@@ -1143,6 +1231,7 @@ def execute_trade_link(
                     "max_price": max_price,
                     "price_currency": price_currency,
                     "max_gold_fee": max_gold_fee,
+                    "status": resolved_status,
                     "corrupted": corrupted,
                     "min_ilvl": min_ilvl,
                     "max_level": max_level,
@@ -1155,6 +1244,11 @@ def execute_trade_link(
                     "min_es": min_es,
                     "min_spirit": min_spirit,
                     "min_sockets": min_sockets,
+                    "gem_level": gem_level,
+                    "min_gem_level": min_gem_level,
+                    "gem_sockets": gem_sockets,
+                    "min_gem_sockets": min_gem_sockets,
+                    "extra_link_kwargs": curated_extra_link_kwargs or None,
                 }
                 for cat in categories
             ]
@@ -1163,17 +1257,20 @@ def execute_trade_link(
                 league=league,
                 top_k=top_k,
                 securable_only=eff_securable,
+                status=resolved_status,
                 from_build=from_build,
                 trade2_client=t_client,
             )
-            if open_browser:
+            if open_browser and not shop_rep.retry_after_seconds:
                 from poe2brain.trade.link_builder import open_trade_links
 
                 urls = [
                     (s.top_picks[0].buy_url if s.top_picks else s.fallback_search_url)
                     for s in shop_rep.slots
                 ]
-                open_trade_links([u for u in urls if u])
+                safe_urls = [u for u in urls if u and is_valid_trade2_url(u)]
+                if safe_urls:
+                    open_trade_links(safe_urls)
             return shop_rep.model_dump(mode="json")
 
         picks_rep = search_and_curate_picks(
@@ -1195,6 +1292,7 @@ def execute_trade_link(
             price_currency=price_currency,
             max_gold_fee=max_gold_fee,
             securable_only=eff_securable,
+            status=resolved_status,
             corrupted=corrupted,
             min_ilvl=min_ilvl,
             max_level=max_level,
@@ -1214,8 +1312,9 @@ def execute_trade_link(
             from_build=from_build,
             top_k=top_k,
             trade2_client=t_client,
+            extra_link_kwargs=curated_extra_link_kwargs or None,
         )
-        if open_browser:
+        if open_browser and not picks_rep.retry_after_seconds:
             from poe2brain.trade.link_builder import open_trade_links
 
             target_url = (
@@ -1223,7 +1322,7 @@ def execute_trade_link(
                 if picks_rep.top_picks
                 else picks_rep.fallback_search_url
             )
-            if target_url:
+            if target_url and is_valid_trade2_url(target_url):
                 open_trade_links([target_url])
         out_curated = picks_rep.model_dump(mode="json")
         out_curated["trade_url"] = picks_rep.fallback_search_url

@@ -255,16 +255,20 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
         strip_wiki_markup(str(item_obj.get("baseType") or item_obj.get("typeLine") or "")).strip()
         or "Unknown Base"
     )
-    rarity_raw = str(item_obj.get("rarity") or "Rare").strip()
-    try:
-        rarity = ItemRarity(rarity_raw.lower())
-    except ValueError:
-        if item_obj.get("frameType") == 4:
-            rarity = ItemRarity.GEM
-        elif rarity_raw.lower() == "uniquefoil":
-            rarity = ItemRarity.UNIQUE
-        else:
-            rarity = ItemRarity.RARE
+    raw_rarity_val = item_obj.get("rarity")
+    rarity_raw = str(raw_rarity_val).strip() if raw_rarity_val is not None else ""
+    if not rarity_raw and item_obj.get("frameType") == 4:
+        rarity = ItemRarity.GEM
+    else:
+        try:
+            rarity = ItemRarity((rarity_raw or "Rare").lower())
+        except ValueError:
+            if item_obj.get("frameType") == 4:
+                rarity = ItemRarity.GEM
+            elif rarity_raw.lower() == "uniquefoil":
+                rarity = ItemRarity.UNIQUE
+            else:
+                rarity = ItemRarity.RARE
 
     ilvl = int(item_obj["ilvl"]) if isinstance(item_obj.get("ilvl"), (int, float)) else None
     identified = bool(item_obj.get("identified", True))
@@ -948,6 +952,11 @@ class Trade2Client:
             indexed_at=str(listing.get("indexed")) if listing.get("indexed") else None,
             pob_item_text=pob_text,
             mod_lines=mod_lines,
+            rarity=parsed_item.rarity.value,
+            quality=parsed_item.quality if parsed_item.quality > 0 else None,
+            rune_sockets=parsed_item.rune_sockets if parsed_item.rune_sockets > 0 else None,
+            gem_level=parsed_item.gem_level,
+            gem_sockets=parsed_item.gem_sockets,
         )
 
     def parse_listings(

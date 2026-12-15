@@ -7,10 +7,12 @@ from __future__ import annotations
 import json
 import math
 import re
+import sqlite3
+import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
@@ -26,6 +28,7 @@ from poe2brain.config import (
     normalize_league_name,
     trade_league,
 )
+from poe2brain.http import TradeRateLimited
 from poe2brain.models.builds import SlotStatWeights
 from poe2brain.models.common import Poe2Model
 from poe2brain.models.items import (
@@ -51,7 +54,7 @@ from poe2brain.trade.price_plan import (
     score_item_mods,
 )
 from poe2brain.trade.price_snapshot import load_offline_price_snapshot
-from poe2brain.trade.ranking import frontier
+from poe2brain.trade.ranking import eligible, frontier
 from poe2brain.trade.stat_matcher import (
     DISCRETE_EXACT_MIN_RE,
     match_item_trade_mods,
@@ -61,6 +64,7 @@ from poe2brain.trade.stat_matcher import (
 )
 from poe2brain.trade.trade2_client import (
     TRADE2_MAX_FETCH_BATCH,
+    VALID_STATUS_OPTIONS,
     Trade2Client,
     format_mod_line_display,
     format_parsed_item_for_pob2,
@@ -184,7 +188,11 @@ class CuratedValuePick(Poe2Model):
     pareto_optimal: bool = False
     standout_stats: list[str] = Field(default_factory=list)
     why_best_value: str
+    # Account-pinned narrowed seller search URL (no listing ID; verify listing & rolls)
     buy_url: str
+    top_off_applied: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+    top_off_cost_ex: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    effective_total_cost_ex: float | None = Field(default=None, exclude_if=lambda v: v is None)
     pob_item_text: str | None = None
     mods: list[str] = Field(default_factory=list)
 
@@ -218,6 +226,7 @@ class CuratedValuePicksReport(Poe2Model):
     unique_name: str | None = None
     top_k: int = 3
     fallback_search_url: str | None = None
+    retry_after_seconds: int | None = Field(default=None, exclude_if=lambda v: v is None)
     market_summary: CuratedMarketSummary
     top_picks: list[CuratedValuePick] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -228,6 +237,7 @@ class ShoppingListSlotResult(Poe2Model):
     target_label: str
     budget_ex: float | None = None
     fallback_search_url: str | None = None
+    retry_after_seconds: int | None = Field(default=None, exclude_if=lambda v: v is None)
     market_summary: CuratedMarketSummary
     top_picks: list[CuratedValuePick] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -240,6 +250,7 @@ class CuratedShoppingListReport(Poe2Model):
     estimated_best_bundle_ex: float | None = None
     estimated_budget_bundle_ex: float | None = None
     estimated_best_bundle_div: float | None = None
+    retry_after_seconds: int | None = Field(default=None, exclude_if=lambda v: v is None)
     slots: list[ShoppingListSlotResult] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
@@ -278,6 +289,186 @@ class _CandidateRecord:
     discount_vs_median_pct: float | None = None
     pareto_optimal: bool = False
     value_score: float = 0.0
+    effective_cost_ex: float | None = None
+    top_off_applied: list[str] = field(default_factory=list)
+    top_off_cost_ex: float | None = None
+
+
+_KNOWN_SINGLE_TOKEN_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "weapon",
+        "armour",
+        "accessory",
+        "jewel",
+        "flask",
+        "map",
+        "gem",
+        "currency",
+        "card",
+        "sanctum",
+    }
+)
+
+
+def _resolve_known_trade_category(raw: str | None) -> str | None:
+    """Resolve `raw` to a Trade2 category only for explicit categories or known slots."""
+    if not raw or not raw.strip():
+        return None
+    s = raw.strip()
+    if "." in s and " " not in s:
+        return s.lower()
+    resolved = resolve_slot_or_category(s)
+    if resolved is None:
+        return None
+    if "." in resolved or resolved.lower() in _KNOWN_SINGLE_TOKEN_CATEGORIES:
+        return resolved.lower()
+    return None
+
+
+def _effective_cost_ex(rec: _CandidateRecord) -> float:
+    if rec.effective_cost_ex is not None and rec.effective_cost_ex > 0:
+        return rec.effective_cost_ex
+    return rec.listing.price_exalted
+
+
+def _matches_extra_query_bounds(
+    lst: TradeListing, parsed: ParsedItem, inner_q: Mapping[str, Any]
+) -> bool:
+    """Recheck additional caller filter bounds (`ilvl`, `account`, gem bounds) post-fetch."""
+    filters = inner_q.get("filters")
+    if not isinstance(filters, Mapping):
+        return True
+    type_f = (
+        filters.get("type_filters", {}).get("filters", {})
+        if isinstance(filters.get("type_filters"), Mapping)
+        else {}
+    )
+    ilvl_f = type_f.get("ilvl") if isinstance(type_f, Mapping) else None
+    if isinstance(ilvl_f, Mapping):
+        ilvl = lst.item_level if lst.item_level is not None else parsed.item_level
+        if ilvl is not None:
+            if isinstance(ilvl_f.get("min"), (int, float)) and ilvl < ilvl_f["min"]:
+                return False
+            if isinstance(ilvl_f.get("max"), (int, float)) and ilvl > ilvl_f["max"]:
+                return False
+    trade_f = (
+        filters.get("trade_filters", {}).get("filters", {})
+        if isinstance(filters.get("trade_filters"), Mapping)
+        else {}
+    )
+    acct_f = trade_f.get("account") if isinstance(trade_f, Mapping) else None
+    if isinstance(acct_f, Mapping) and acct_f.get("input"):
+        want_acct = str(acct_f["input"]).strip().lower()
+        if want_acct and lst.account_name.strip().lower() != want_acct:
+            return False
+    misc_f = (
+        filters.get("misc_filters", {}).get("filters", {})
+        if isinstance(filters.get("misc_filters"), Mapping)
+        else {}
+    )
+    if isinstance(misc_f, Mapping):
+        gl_f = misc_f.get("gem_level")
+        if isinstance(gl_f, Mapping) and parsed.gem_level is not None:
+            if isinstance(gl_f.get("min"), (int, float)) and parsed.gem_level < gl_f["min"]:
+                return False
+            if isinstance(gl_f.get("max"), (int, float)) and parsed.gem_level > gl_f["max"]:
+                return False
+        gs_f = misc_f.get("gem_sockets")
+        if isinstance(gs_f, Mapping) and parsed.gem_sockets is not None:
+            if isinstance(gs_f.get("min"), (int, float)) and parsed.gem_sockets < gs_f["min"]:
+                return False
+            if isinstance(gs_f.get("max"), (int, float)) and parsed.gem_sockets > gs_f["max"]:
+                return False
+    return True
+
+
+def _min_distinct_bundle_cost(slot_results: Sequence[ShoppingListSlotResult]) -> float | None:
+    """Compute minimum total Exalted cost assigning each slot a distinct listing_id.
+
+    Returns `None` if any slot has no picks or no complete distinct assignment exists.
+    Uses exact successive shortest augmenting paths on the slot-to-listing bipartite graph.
+    """
+    n_slots = len(slot_results)
+    if n_slots == 0 or any(not s.top_picks for s in slot_results):
+        return None
+
+    listing_to_idx: dict[str, int] = {}
+    slot_edges: list[list[tuple[int, float]]] = []
+    for s_idx, slot_res in enumerate(slot_results):
+        best_for_lid: dict[int, float] = {}
+        for p_idx, pick in enumerate(slot_res.top_picks):
+            key = pick.listing_id or f"__anon_{s_idx}_{p_idx}__"
+            l_idx = listing_to_idx.setdefault(key, len(listing_to_idx))
+            prev = best_for_lid.get(l_idx)
+            if prev is None or pick.price_ex < prev:
+                best_for_lid[l_idx] = float(pick.price_ex)
+        slot_edges.append(list(best_for_lid.items()))
+
+    n_listings = len(listing_to_idx)
+    if n_listings < n_slots:
+        return None
+
+    src = 0
+    sink = 1 + n_slots + n_listings
+    n_nodes = sink + 1
+    # Adjacency list of [to, rev_idx, cap, cost]
+    adj: list[list[list[Any]]] = [[] for _ in range(n_nodes)]
+
+    def _add_edge(u: int, v: int, cap: int, cost: float) -> None:
+        fwd = [v, len(adj[v]), cap, cost]
+        rev = [u, len(adj[u]), 0, -cost]
+        adj[u].append(fwd)
+        adj[v].append(rev)
+
+    for s_idx in range(n_slots):
+        s_node = 1 + s_idx
+        _add_edge(src, s_node, 1, 0.0)
+        for l_idx, cost in slot_edges[s_idx]:
+            l_node = 1 + n_slots + l_idx
+            _add_edge(s_node, l_node, 1, cost)
+
+    for l_idx in range(n_listings):
+        l_node = 1 + n_slots + l_idx
+        _add_edge(l_node, sink, 1, 0.0)
+
+    total_cost = 0.0
+    eps = 1e-12
+    for _ in range(n_slots):
+        dist = [math.inf] * n_nodes
+        parent_node = [-1] * n_nodes
+        parent_edge = [-1] * n_nodes
+        in_q = [False] * n_nodes
+        dist[src] = 0.0
+        queue = [src]
+        in_q[src] = True
+        head = 0
+        while head < len(queue):
+            u = queue[head]
+            head += 1
+            in_q[u] = False
+            du = dist[u]
+            for e_idx, edge in enumerate(adj[u]):
+                v, _, cap, cost = edge
+                if cap > 0 and du + cost + eps < dist[v]:
+                    dist[v] = du + cost
+                    parent_node[v] = u
+                    parent_edge[v] = e_idx
+                    if not in_q[v]:
+                        queue.append(v)
+                        in_q[v] = True
+        if not math.isfinite(dist[sink]):
+            return None
+        total_cost += dist[sink]
+        cur = sink
+        while cur != src:
+            u = parent_node[cur]
+            e_idx = parent_edge[cur]
+            edge = adj[u][e_idx]
+            edge[2] -= 1
+            adj[cur][edge[1]][2] += 1
+            cur = u
+
+    return round(total_cost, 4)
 
 
 def _quantile(vals: Sequence[float], q: float) -> float | None:
@@ -329,7 +520,7 @@ def _load_unique_roll_specs(unique_name: str) -> tuple[str | None, list[_UniqueR
                 "WHERE name = ? COLLATE NOCASE AND is_live_poe2 = 1",
                 (unique_name.strip(),),
             )
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError, sqlite3.Error):
         return None, []
     if not row:
         return None, []
@@ -1107,7 +1298,11 @@ def _build_narrowed_buy_url(
     base_query: Mapping[str, Any] | None = None,
     web_base_url: str = GGG_TRADE2_WEB_BASE_URL,
 ) -> str:
-    """Construct an exact 1-item account-pinned `?q=` Trade2 direct-buy URL ready for buyout."""
+    """Construct an account-pinned `?q=` Trade2 narrowed seller search URL.
+
+    Trade2 URLs do not accept a listing ID and pin at most two stat minimums, so multiple
+    similar items from the same seller can match; verify the listing and rolls before buying.
+    """
     _ = base_query
     inner: dict[str, Any] = {
         "status": {"option": "securable" if listing.is_instant_buyout else "available"},
@@ -1197,11 +1392,21 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
     """Reconstruct `ParsedItem` faithfully from a `TradeListing` (`pob_item_text` + `mod_lines`)."""
     txt = (lst.pob_item_text or "").strip()
     if txt and "--------" in txt:
-        return parse_clipboard_item(txt, bundle=bundle)
+        parsed_clip = parse_clipboard_item(txt, bundle=bundle)
+        if parsed_clip.gem_level is None and lst.gem_level is not None:
+            parsed_clip.gem_level = lst.gem_level
+        if parsed_clip.gem_sockets is None and lst.gem_sockets is not None:
+            parsed_clip.gem_sockets = lst.gem_sockets
+        return parsed_clip
 
     rarity = ItemRarity.UNIQUE if lst.item_name and not txt else ItemRarity.RARE
-    quality = 0
-    rune_sockets = 0
+    if lst.rarity:
+        try:
+            rarity = ItemRarity(lst.rarity.strip().lower())
+        except ValueError:
+            pass
+    quality = int(lst.quality) if lst.quality is not None else 0
+    rune_sockets = int(lst.rune_sockets) if lst.rune_sockets is not None else 0
     sanctified = False
     mods: list[ParsedMod] = []
 
@@ -1258,6 +1463,20 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
                     )
                 )
 
+    if mods and lst.mod_lines:
+        # PoB2 text omits `{corrupted}` tags to stay compatible with Item.lua; restore
+        # `ModDomain.CORRUPTED` from `lst.mod_lines` so listing-only curation matches raw fetch.
+        corrupted_counts: Counter[str] = Counter()
+        for raw_line in lst.mod_lines:
+            sm = _MOD_LINE_SUFFIX_DOMAIN_RE.match(raw_line.strip())
+            if sm and sm.group("dom").lower() == "corrupted":
+                corrupted_counts[sm.group("txt").strip()] += 1
+        if corrupted_counts:
+            for mod in mods:
+                if mod.domain == ModDomain.EXPLICIT and corrupted_counts.get(mod.raw_text, 0) > 0:
+                    mod.domain = ModDomain.CORRUPTED
+                    corrupted_counts[mod.raw_text] -= 1
+
     if not mods and lst.mod_lines:
         for raw_line in lst.mod_lines:
             sm = _MOD_LINE_SUFFIX_DOMAIN_RE.match(raw_line.strip())
@@ -1277,6 +1496,13 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
                     )
                 )
 
+    resolved_gem_sockets: int | None = None
+    if rarity == ItemRarity.GEM:
+        if lst.gem_sockets is not None:
+            resolved_gem_sockets = int(lst.gem_sockets)
+        elif rune_sockets > 0:
+            resolved_gem_sockets = rune_sockets
+
     return ParsedItem(
         rarity=rarity,
         name=lst.item_name,
@@ -1285,7 +1511,8 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
         identified=True,
         quality=quality,
         rune_sockets=rune_sockets if rarity != ItemRarity.GEM else 0,
-        gem_sockets=rune_sockets if rarity == ItemRarity.GEM and rune_sockets > 0 else None,
+        gem_level=lst.gem_level if rarity == ItemRarity.GEM else None,
+        gem_sockets=resolved_gem_sockets,
         requirements=ItemRequirements(level=lst.required_level or 0),
         corrupted=lst.corrupted,
         sanctified=sanctified,
@@ -1353,10 +1580,13 @@ def _evaluate_pob_deltas(
         results_by_id = dict(pob_eval_fn(items_payload))
     elif build_service is not None:
         slot_to_use = build_slot or "main"
+        temp_slot: str | None = None
         if build_xml:
-            slot_to_use = "__value_picks_eval__"
-            build_service.load_build(build_xml, slot=slot_to_use)
+            temp_slot = f"__value_picks_eval_{uuid.uuid4().hex[:12]}__"
+            slot_to_use = temp_slot
         try:
+            if build_xml:
+                build_service.load_build(build_xml, slot=slot_to_use)
             raw_batch = build_service.bridge.call(
                 "diff_items_batch", {"slot": slot_to_use, "items": items_payload}
             )
@@ -1364,9 +1594,9 @@ def _evaluate_pob_deltas(
                 if isinstance(row, Mapping) and row.get("ok") and row.get("id"):
                     results_by_id[str(row["id"])] = row
         finally:
-            if build_xml:
+            if temp_slot is not None:
                 try:
-                    build_service.delete_slot("__value_picks_eval__")
+                    build_service.delete_slot(temp_slot)
                 except Exception:
                     pass
     elif build_xml:
@@ -1440,9 +1670,34 @@ def _evaluate_pob_deltas(
                     is_brick = True
 
         rec.is_pob_brick = is_brick
+        top_steps = [str(s) for s in (row.get("top_off_applied") or ()) if s]
+        raw_top_cost = row.get("top_off_cost_exalted")
+        raw_eff_cost = row.get("effective_total_cost_exalted")
+        if top_steps:
+            rec.top_off_applied = top_steps
+            if isinstance(raw_top_cost, (int, float)) and math.isfinite(float(raw_top_cost)):
+                rec.top_off_cost_ex = round(float(raw_top_cost), 4)
+            if (
+                isinstance(raw_eff_cost, (int, float))
+                and math.isfinite(float(raw_eff_cost))
+                and float(raw_eff_cost) > 0
+            ):
+                rec.effective_cost_ex = round(float(raw_eff_cost), 4)
+            elif rec.top_off_cost_ex is not None:
+                rec.effective_cost_ex = round(
+                    rec.listing.price_exalted + max(0.0, rec.top_off_cost_ex), 4
+                )
+        elif (
+            isinstance(raw_eff_cost, (int, float))
+            and math.isfinite(float(raw_eff_cost))
+            and float(raw_eff_cost) > rec.listing.price_exalted
+        ):
+            rec.effective_cost_ex = round(float(raw_eff_cost), 4)
+
+        eff_cost = _effective_cost_ex(rec)
         if gain_pct is not None:
             rec.pob_gain_pct = round(float(gain_pct), 2)
-            rec.gain_per_ex = round(float(gain_pct) / rec.listing.price_exalted, 4)
+            rec.gain_per_ex = round(float(gain_pct) / eff_cost, 4)
             any_scored = True
         if gain_delta is not None:
             rec.pob_delta = round(float(gain_delta), 2)
@@ -1485,6 +1740,11 @@ def _format_why_best_value(
     if rec.listing.price_currency != "exalted":
         price_str = (
             f"{rec.listing.price_amount:g} {rec.listing.price_currency} ({price_str})"
+        )
+    if rec.top_off_applied and rec.effective_cost_ex is not None:
+        price_str = (
+            f"{rec.effective_cost_ex:g} Ex all-in ({price_str} ask + "
+            f"{', '.join(rec.top_off_applied)})"
         )
 
     parts: list[str] = []
@@ -1600,6 +1860,18 @@ def curate_value_picks(
             if lid:
                 raw_by_id[lid] = entry
 
+    inner_elig_query: Mapping[str, Any] | None = None
+    if isinstance(base_query, Mapping):
+        cand_inner = (
+            base_query.get("query") if isinstance(base_query.get("query"), Mapping) else base_query
+        )
+        if (
+            isinstance(cand_inner, Mapping)
+            and isinstance(cand_inner.get("status"), Mapping)
+            and "option" in cand_inner["status"]
+        ):
+            inner_elig_query = cand_inner
+
     fetched_count = 0
     skipped_unpriced = 0
     skipped_non_securable = 0
@@ -1628,6 +1900,9 @@ def curate_value_picks(
             if corrupt_filter is not None and lst.corrupted != corrupt_filter:
                 skipped_unpriced += 1
                 continue
+            if inner_elig_query is not None and not eligible(lst, inner_elig_query):
+                skipped_unpriced += 1
+                continue
 
             raw_entry = raw_by_id.get(lst.listing_id)
             raw_item = (
@@ -1639,6 +1914,11 @@ def curate_value_picks(
                 parsed = parse_fetch_item(raw_item)
             else:
                 parsed = _parsed_item_from_listing(lst, bundle)
+            if inner_elig_query is not None and not _matches_extra_query_bounds(
+                lst, parsed, inner_elig_query
+            ):
+                skipped_unpriced += 1
+                continue
             eligible_pairs.append((lst, parsed, raw_item))
     elif raw_entries is not None:
         fetched_count = len(raw_entries)
@@ -1682,8 +1962,16 @@ def curate_value_picks(
                 if corrupt_filter is not None and parsed_lst.corrupted != corrupt_filter:
                     skipped_unpriced += 1
                     continue
+                if inner_elig_query is not None and not eligible(parsed_lst, inner_elig_query):
+                    skipped_unpriced += 1
+                    continue
                 item_obj = entry.get("item") if isinstance(entry.get("item"), Mapping) else {}
                 parsed_item = parse_fetch_item(item_obj)
+                if inner_elig_query is not None and not _matches_extra_query_bounds(
+                    parsed_lst, parsed_item, inner_elig_query
+                ):
+                    skipped_unpriced += 1
+                    continue
                 if not parsed_lst.pob_item_text:
                     parsed_lst.pob_item_text = format_parsed_item_for_pob2(
                         parsed_item, item_obj=item_obj
@@ -1709,7 +1997,8 @@ def curate_value_picks(
         unique_cat, unique_specs = _load_unique_roll_specs(inferred_unique)
 
     trade_cat = (
-        resolve_slot_or_category(category or slot)
+        _resolve_known_trade_category(category)
+        or _resolve_known_trade_category(slot)
         or unique_cat
         or (resolve_trade_category(eligible_pairs[0][1], bundle) if eligible_pairs else None)
     )
@@ -1943,7 +2232,7 @@ def curate_value_picks(
         return rec.stat_score
 
     # Pre-rank per seller so each seller retains their strongest efficiency/quality listing
-    prelim_prices = [r.listing.price_exalted for r in records]
+    prelim_prices = [_effective_cost_ex(r) for r in records]
     prelim_med = _quantile(prelim_prices, 0.50) or 10.0
     anchor_p0 = max(2.0, 0.35 * prelim_med)
 
@@ -1951,16 +2240,17 @@ def curate_value_picks(
         q = _quality_metric(rec)
         if q <= 0:
             return 0.0
+        cost = _effective_cost_ex(rec)
         if pob_active and not rec.is_pob_brick and (rec.pob_gain_pct or 0.0) > 0:
-            return (float(rec.pob_gain_pct) ** 1.15) / (rec.listing.price_exalted + anchor_p0)
-        return (q**1.35) / (rec.listing.price_exalted + anchor_p0)
+            return (float(rec.pob_gain_pct) ** 1.15) / (cost + anchor_p0)
+        return (q**1.35) / (cost + anchor_p0)
 
     records.sort(
         key=lambda r: (
             r.is_pob_brick,
             -_raw_efficiency(r),
             -_quality_metric(r),
-            r.listing.price_exalted,
+            _effective_cost_ex(r),
             r.listing.listing_id,
         )
     )
@@ -2015,9 +2305,9 @@ def curate_value_picks(
     med_fee_raw = _quantile(fees, 0.50)
     med_gold_fee = int(round(med_fee_raw)) if med_fee_raw is not None else None
 
-    # Pareto frontier on (quality_metric, price_ex)
+    # Pareto frontier on (quality_metric, effective_cost_ex)
     pareto_points = [
-        (r.listing.listing_id, round(_quality_metric(r), 3), r.listing.price_exalted)
+        (r.listing.listing_id, round(_quality_metric(r), 3), _effective_cost_ex(r))
         for r in deduped_records
         if not r.is_pob_brick and _quality_metric(r) > 0
     ]
@@ -2026,35 +2316,32 @@ def curate_value_picks(
     eff_by_id: dict[str, float] = {}
     for rec in deduped_records:
         q_i = _quality_metric(rec)
+        cost_i = _effective_cost_ex(rec)
         rec.pareto_optimal = rec.listing.listing_id in pareto_ids
         if q_i <= 0 or rec.is_pob_brick:
             eff_by_id[rec.listing.listing_id] = 0.0
         elif pob_active and (rec.pob_gain_pct or 0.0) > 0:
-            eff_by_id[rec.listing.listing_id] = (float(rec.pob_gain_pct) ** 1.15) / (
-                rec.listing.price_exalted + p0
-            )
+            eff_by_id[rec.listing.listing_id] = (float(rec.pob_gain_pct) ** 1.15) / (cost_i + p0)
         else:
-            eff_by_id[rec.listing.listing_id] = (q_i**1.35) / (
-                rec.listing.price_exalted + p0
-            )
+            eff_by_id[rec.listing.listing_id] = (q_i**1.35) / (cost_i + p0)
 
         # Dominance-aware comparable-tier peers:
         # similar quality (|Q_j - Q_i| <= 15), worse-yet-pricier (dominated by i),
         # or better-and-cheaper (dominates i).
-        p_i = rec.listing.price_exalted
+        p_i = cost_i
         peers = [
-            other.listing.price_exalted
+            _effective_cost_ex(other)
             for other in deduped_records
             if abs(_quality_metric(other) - q_i) <= 15.0
-            or (_quality_metric(other) <= q_i and other.listing.price_exalted >= p_i)
-            or (_quality_metric(other) >= q_i and other.listing.price_exalted <= p_i)
+            or (_quality_metric(other) <= q_i and _effective_cost_ex(other) >= p_i)
+            or (_quality_metric(other) >= q_i and _effective_cost_ex(other) <= p_i)
         ]
         if len(peers) < 2 and len(deduped_records) >= 2:
             nearest = sorted(
                 deduped_records,
-                key=lambda o: (abs(_quality_metric(o) - q_i), o.listing.price_exalted),
+                key=lambda o: (abs(_quality_metric(o) - q_i), _effective_cost_ex(o)),
             )[: min(3, len(deduped_records))]
-            peers = [o.listing.price_exalted for o in nearest]
+            peers = [_effective_cost_ex(o) for o in nearest]
         comp_med = _quantile(peers, 0.50)
         rec.comparable_median_ex = comp_med
         if comp_med is not None and comp_med > 0:
@@ -2077,7 +2364,7 @@ def curate_value_picks(
             r.is_pob_brick,
             -r.value_score,
             -_quality_metric(r),
-            r.listing.price_exalted,
+            _effective_cost_ex(r),
             r.listing.listing_id,
         )
     )
@@ -2085,7 +2372,13 @@ def curate_value_picks(
     # Balanced Top-K selection:
     # #1 Best overall value, plus best budget pick (cheaper, >=55% of best quality & >=35 quality)
     # and highest roll-for-price (stronger quality than #1) when available!
-    viable_pool = [r for r in deduped_records if not r.is_pob_brick] or deduped_records
+    viable_pool = [r for r in deduped_records if not r.is_pob_brick]
+    if deduped_records and not viable_pool:
+        warnings.append(
+            f"All {len(deduped_records)} candidate listing(s) failed PoB2 build compatibility "
+            "checks (unmet attribute/Spirit requirements or broken elemental resistances); "
+            "no build-compatible picks returned."
+        )
     if pob_active and any((r.pob_gain_pct or 0.0) > 0 for r in viable_pool):
         viable_pool = [r for r in viable_pool if (r.pob_gain_pct or 0.0) > 0]
 
@@ -2098,7 +2391,7 @@ def curate_value_picks(
         used_ids.add(best_overall.listing.listing_id)
         best_q = max(_quality_metric(r) for r in viable_pool)
         q_slot1 = _quality_metric(best_overall)
-        p_slot1 = best_overall.listing.price_exalted
+        p_slot1 = _effective_cost_ex(best_overall)
 
         if top_k >= 2:
             min_budget_q = max(35.0, 0.55 * best_q)
@@ -2106,13 +2399,13 @@ def curate_value_picks(
                 r
                 for r in viable_pool
                 if r.listing.listing_id not in used_ids
-                and r.listing.price_exalted <= 0.80 * p_slot1
+                and _effective_cost_ex(r) <= 0.80 * p_slot1
                 and _quality_metric(r) >= min_budget_q
             ]
             if budget_candidates:
                 budget_pick = max(
                     budget_candidates,
-                    key=lambda r: (r.value_score, -r.listing.price_exalted),
+                    key=lambda r: (r.value_score, -_effective_cost_ex(r)),
                 )
                 selected.append(("best_budget_pick", budget_pick))
                 used_ids.add(budget_pick.listing.listing_id)
@@ -2126,7 +2419,7 @@ def curate_value_picks(
             if higher_roll_candidates:
                 high_pick = max(
                     higher_roll_candidates,
-                    key=lambda r: (r.value_score, _quality_metric(r), -r.listing.price_exalted),
+                    key=lambda r: (r.value_score, _quality_metric(r), -_effective_cost_ex(r)),
                 )
                 selected.append(("highest_roll_for_price", high_pick))
                 used_ids.add(high_pick.listing.listing_id)
@@ -2144,7 +2437,7 @@ def curate_value_picks(
             selected[0],
             *sorted(
                 selected[1:],
-                key=lambda pair: (-pair[1].value_score, pair[1].listing.price_exalted),
+                key=lambda pair: (-pair[1].value_score, _effective_cost_ex(pair[1])),
             ),
         ]
 
@@ -2212,6 +2505,9 @@ def curate_value_picks(
                     rec, role=role, scoring_basis=scoring_basis
                 ),
                 buy_url=buy_url,
+                top_off_applied=list(rec.top_off_applied),
+                top_off_cost_ex=rec.top_off_cost_ex,
+                effective_total_cost_ex=rec.effective_cost_ex,
                 pob_item_text=lst.pob_item_text,
                 mods=mods_out,
             )
@@ -2369,6 +2665,7 @@ def search_and_curate_picks(
     price_currency: str | None = None,
     max_gold_fee: int | None = None,
     securable_only: bool = True,
+    status: str | None = None,
     corrupted: bool | Literal["yes", "no", "any"] | None = None,
     min_ilvl: int | None = None,
     max_level: int | None = None,
@@ -2404,8 +2701,17 @@ def search_and_curate_picks(
         raise ValueError("top_k must be at least 1.")
 
     resolved_league = trade_league(league)
-    eff_category = category or resolve_slot_or_category(slot)
-    status = "securable" if securable_only else "available"
+    eff_category = category or _resolve_known_trade_category(slot)
+    if status is not None:
+        resolved_status = status.strip().lower()
+        if resolved_status not in VALID_STATUS_OPTIONS:
+            raise ValueError(
+                f"Invalid status {status!r}; expected one of {sorted(VALID_STATUS_OPTIONS)}"
+            )
+        eff_securable_only = resolved_status == "securable"
+    else:
+        resolved_status = "securable" if securable_only else "available"
+        eff_securable_only = bool(securable_only)
 
     link_res = build_trade_link(
         preset=preset,
@@ -2424,7 +2730,7 @@ def search_and_curate_picks(
         max_price=max_price,
         price_currency=price_currency,
         max_gold_fee=max_gold_fee,
-        status=status,
+        status=resolved_status,
         corrupted=corrupted,
         min_ilvl=min_ilvl,
         max_level=max_level,
@@ -2472,6 +2778,7 @@ def search_and_curate_picks(
     client = trade2_client or Trade2Client()
     fallback_url = link_res.prefilled_url
     warnings = list(link_res.warnings)
+    retry_after: int | None = None
 
     try:
         rates_map, div_rate = client._resolve_currency_rates(resolved_league)
@@ -2506,8 +2813,8 @@ def search_and_curate_picks(
         pass1_resp = client.search(
             pass1_body,
             league=resolved_league,
-            status_option=status,
-            securable_only=securable_only,
+            status_option=resolved_status,
+            securable_only=eff_securable_only,
             sort={"price": "asc"},
         )
         passes_executed = 1
@@ -2555,11 +2862,31 @@ def search_and_curate_picks(
                 med_p = _quantile(prelim_ex, 0.50) or 10.0
                 min_p = min(prelim_ex) if prelim_ex else 5.0
                 derived_max_ex = float(max(10, math.ceil(max(med_p * 4.0, min_p * 6.0))))
-                (
+                trade_filters_map = (
                     cap_payload.setdefault("query", {})
                     .setdefault("filters", {})
-                    .setdefault("trade_filters", {"filters": {}})["filters"]["price"]
-                ) = {"max": derived_max_ex}
+                    .setdefault("trade_filters", {"filters": {}})
+                    .setdefault("filters", {})
+                )
+                existing_price = dict(trade_filters_map.get("price") or {})
+                existing_opt = existing_price.get("option")
+                existing_min = existing_price.get("min")
+                if existing_opt and existing_opt not in ("exalted", "exalted_divine"):
+                    unit_rate = effective_rates.get(str(existing_opt).lower())
+                    if unit_rate and unit_rate > 0:
+                        converted_max = round(derived_max_ex / unit_rate, 4)
+                        if (
+                            isinstance(existing_min, (int, float))
+                            and converted_max < float(existing_min)
+                        ):
+                            converted_max = round(float(existing_min) * 4.0, 4)
+                        existing_price["max"] = converted_max
+                else:
+                    eff_max = derived_max_ex
+                    if isinstance(existing_min, (int, float)) and eff_max < float(existing_min):
+                        eff_max = round(float(existing_min) * 4.0, 4)
+                    existing_price["max"] = eff_max
+                trade_filters_map["price"] = existing_price
 
             pass2_spec = _build_stat_desc_pass(
                 cap_payload,
@@ -2572,16 +2899,27 @@ def search_and_curate_picks(
                     pass2_resp = client.search(
                         pass2_body,
                         league=resolved_league,
-                        status_option=status,
-                        securable_only=securable_only,
+                        status_option=resolved_status,
+                        securable_only=eff_securable_only,
                         sort=pass2_sort,
                     )
                     passes_executed += 1
                     dual_pass_active = True
                     pass2_ids = list(pass2_resp.result)
                     pass2_query_id = pass2_resp.id or None
-                except httpx.HTTPError:
-                    pass
+                except TradeRateLimited as exc:
+                    retry_after = max(retry_after or 0, exc.retry_after)
+                    warnings.append(
+                        f"Pass 2 (stat-desc) search rate-limited (wait {exc.retry_after}s); "
+                        "returned Pass 1 (price: asc) results only — higher-roll listings may "
+                        "remain outside the sample."
+                    )
+                except httpx.HTTPError as exc:
+                    warnings.append(
+                        f"Pass 2 (stat-desc) search failed ({type(exc).__name__}); "
+                        "returned Pass 1 (price: asc) results only — higher-roll listings may "
+                        "remain outside the sample."
+                    )
 
         # Union & deduplicate candidate IDs across Pass 1 (price:asc) and Pass 2 (stat-desc)
         merged_ids: list[str] = []
@@ -2650,7 +2988,7 @@ def search_and_curate_picks(
             category=link_res.category or eff_category,
             slot=slot,
             target_label=unique_name or base_type or slot or link_res.category or "Trade2 Picks",
-            securable_only=securable_only,
+            securable_only=eff_securable_only,
             max_price_exalted=max_ex_cap,
             corrupted=corrupted,
             max_level=max_level,
@@ -2670,10 +3008,29 @@ def search_and_curate_picks(
             passes_executed=passes_executed,
             trade2_client=client,
         )
+        if retry_after is not None:
+            report.retry_after_seconds = retry_after
         for w in warnings:
             if w not in report.warnings:
                 report.warnings.append(w)
         return report
+    except TradeRateLimited as exc:
+        retry_after = max(retry_after or 0, exc.retry_after)
+        return CuratedValuePicksReport(
+            target_label=unique_name or base_type or slot or eff_category or "Trade2 Picks",
+            slot=slot,
+            category=link_res.category or eff_category,
+            unique_name=unique_name,
+            top_k=top_k,
+            fallback_search_url=fallback_url,
+            retry_after_seconds=retry_after,
+            market_summary=CuratedMarketSummary(
+                league=resolved_league,
+                scoring_basis="offline_fallback",
+            ),
+            top_picks=[],
+            warnings=[*warnings, str(exc)],
+        )
     except httpx.HTTPError as exc:
         return CuratedValuePicksReport(
             target_label=unique_name or base_type or slot or eff_category or "Trade2 Picks",
@@ -2682,6 +3039,7 @@ def search_and_curate_picks(
             unique_name=unique_name,
             top_k=top_k,
             fallback_search_url=fallback_url,
+            retry_after_seconds=retry_after,
             market_summary=CuratedMarketSummary(
                 league=resolved_league,
                 scoring_basis="offline_fallback",
@@ -2694,12 +3052,118 @@ def search_and_curate_picks(
             client.close()
 
 
+_SPEC_EXTRA_LINK_KEYS: frozenset[str] = frozenset(
+    {
+        "sort",
+        "max_ilvl",
+        "max_quality",
+        "max_any_match",
+        "count_groups",
+        "max_dps",
+        "max_pdps",
+        "max_edps",
+        "min_aps",
+        "max_aps",
+        "min_crit",
+        "max_crit",
+        "max_reload_time",
+        "max_ar",
+        "max_ev",
+        "max_es",
+        "min_ward",
+        "min_block",
+        "max_block",
+        "max_spirit",
+        "max_rune_sockets",
+        "min_rune_sockets",
+        "max_sockets",
+        "min_empty_sockets",
+        "min_level",
+        "max_str",
+        "max_dex",
+        "max_int",
+        "min_map_tier",
+        "max_map_tier",
+        "min_revives",
+        "min_pack_size",
+        "min_map_bonus",
+        "min_map_iir",
+        "min_map_gold",
+        "min_map_exp",
+        "ultimatum_hint",
+        "max_gem_level",
+        "max_gem_sockets",
+        "min_area_level",
+        "min_stack_size",
+        "min_unidentified_tier",
+        "twice_corrupted",
+        "identified",
+        "fractured",
+        "desecrated",
+        "veiled",
+        "sanctified",
+        "mirrored",
+        "crafted",
+        "mutated",
+        "foreseeing",
+        "indexed",
+        "collapse_by_account",
+        "sale_type",
+        "seller_account",
+    }
+)
+
+
+def _parse_price_bound_exalted(
+    raw_price: float | int | str | None,
+    *,
+    price_currency: str | None,
+    rates_map: Mapping[str, float],
+) -> float | None:
+    """Parse a price bound with link_builder's parser and convert to Exalted.
+
+    Rejects unparseable caps, conflicting currencies, or currencies without a known rate.
+    """
+    if raw_price is None:
+        return None
+    from poe2brain.trade.link_builder import VALID_PRICE_CURRENCIES, _parse_price_bound
+
+    amt, explicit_cur = _parse_price_bound(raw_price)
+    if amt is None:
+        return None
+    eff_cur = explicit_cur
+    if price_currency is not None:
+        c_low = str(price_currency).strip().lower()
+        c_alias = {"d": "divine", "div": "divine", "c": "chaos", "e": "exalted", "ex": "exalted"}
+        explicit = c_alias.get(c_low, c_low)
+        if explicit not in VALID_PRICE_CURRENCIES:
+            raise ValueError(
+                f"Invalid price_currency {price_currency!r}; "
+                f"expected one of {sorted(VALID_PRICE_CURRENCIES)}"
+            )
+        if eff_cur and eff_cur != explicit:
+            raise ValueError(
+                f"Conflicting price currency ({eff_cur}) and price_currency ({explicit})."
+            )
+        eff_cur = explicit
+    if eff_cur is None or eff_cur in ("exalted", "exalted_divine"):
+        return amt
+    unit_rate = rates_map.get(eff_cur)
+    if unit_rate is None or unit_rate <= 0:
+        raise ValueError(
+            f"Cannot convert price cap {raw_price!r} ({eff_cur!r}) to Exalted: "
+            "missing currency conversion rate."
+        )
+    return round(amt * unit_rate, 4)
+
+
 def curate_shopping_list(
     shopping_list: Sequence[Mapping[str, Any]],
     *,
     league: str = DEFAULT_LEAGUE,
     top_k: int = 3,
     securable_only: bool = True,
+    status: str | None = None,
     from_build: str | None = None,
     build_service: BuildService | None = None,
     build_slot: str | None = None,
@@ -2714,6 +3178,17 @@ def curate_shopping_list(
     if top_k < 1:
         raise ValueError("top_k must be at least 1.")
 
+    if status is not None:
+        default_status = status.strip().lower()
+        if default_status not in VALID_STATUS_OPTIONS:
+            raise ValueError(
+                f"Invalid status {status!r}; expected one of {sorted(VALID_STATUS_OPTIONS)}"
+            )
+        default_securable = default_status == "securable"
+    else:
+        default_status = "securable" if securable_only else "available"
+        default_securable = bool(securable_only)
+
     norm_league = normalize_league_name(league)
     rates_map, div_rate, _ = resolve_currency_rates_ex(
         norm_league,
@@ -2725,18 +3200,17 @@ def curate_shopping_list(
 
     slot_results: list[ShoppingListSlotResult] = []
     claimed_lead_listing_ids: set[str] = set()
-    best_sum = 0.0
-    budget_sum = 0.0
-    priced_slots = 0
     report_warnings: list[str] = []
+    rate_limited_retry_after: int | None = None
 
     for idx, raw_spec in enumerate(shopping_list, start=1):
         if not isinstance(raw_spec, Mapping):
             raise ValueError(f"shopping_list entry #{idx} must be an object/dict.")
         spec = dict(raw_spec)
+        explicit_slot_raw = spec.get("slot") or spec.get("equip_slot")
+        explicit_slot = str(explicit_slot_raw).strip() if explicit_slot_raw else None
         slot_name = str(
-            spec.get("slot")
-            or spec.get("equip_slot")
+            explicit_slot
             or spec.get("unique_name")
             or spec.get("unique")
             or spec.get("base_type")
@@ -2745,27 +3219,45 @@ def curate_shopping_list(
             or f"Slot {idx}"
         ).strip()
         slot_top_k = int(spec.get("top_k", top_k))
-        slot_sec = bool(spec.get("securable_only", securable_only))
+        if spec.get("status") is not None:
+            slot_status = str(spec["status"]).strip().lower()
+            if slot_status not in VALID_STATUS_OPTIONS:
+                raise ValueError(
+                    f"Invalid status {spec['status']!r}; "
+                    f"expected one of {sorted(VALID_STATUS_OPTIONS)}"
+                )
+            slot_sec = slot_status == "securable"
+        elif "securable_only" in spec and spec["securable_only"] is not None:
+            slot_sec = bool(spec["securable_only"])
+            slot_status = "securable" if slot_sec else "available"
+        else:
+            slot_status = default_status
+            slot_sec = default_securable
+
         u_name = spec.get("unique_name") or spec.get("unique")
         b_type = spec.get("base_type") or spec.get("base")
-        cat = spec.get("category") or resolve_slot_or_category(slot_name)
+        cat = spec.get("category") or _resolve_known_trade_category(explicit_slot)
         weights = spec.get("weighted_stats") or spec.get("stat_weights") or spec.get("weights")
         max_p = spec.get("max_price")
         if max_p is None and spec.get("max_price_exalted") is not None:
             max_p = float(spec["max_price_exalted"])
+        min_p = spec.get("min_price")
 
-        budget_ex: float | None = None
-        if isinstance(max_p, (int, float)):
-            budget_ex = float(max_p)
-        elif isinstance(max_p, str) and max_p.strip():
-            m = re.match(r"^\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)?\s*$", max_p)
-            if m:
-                amt = float(m.group(1))
-                unit = (m.group(2) or "exalted").lower()
-                if unit in ("d", "div", "divine") and div_rate:
-                    budget_ex = round(amt * div_rate, 4)
-                elif unit in ("e", "ex", "exalt", "exalted"):
-                    budget_ex = amt
+        budget_ex = _parse_price_bound_exalted(
+            max_p, price_currency=spec.get("price_currency"), rates_map=rates_map
+        )
+        min_budget_ex = _parse_price_bound_exalted(
+            min_p, price_currency=spec.get("price_currency"), rates_map=rates_map
+        )
+        if budget_ex is not None and min_budget_ex is not None and min_budget_ex > budget_ex:
+            raise ValueError(f"min_price ({min_p!r}) cannot exceed max_price ({max_p!r}).")
+
+        slot_extra_kwargs: dict[str, Any] = {}
+        if isinstance(spec.get("extra_link_kwargs"), Mapping):
+            slot_extra_kwargs.update(spec["extra_link_kwargs"])
+        for extra_k in _SPEC_EXTRA_LINK_KEYS:
+            if extra_k in spec and spec[extra_k] is not None:
+                slot_extra_kwargs[extra_k] = spec[extra_k]
 
         if "raw_entries" in spec or "listings" in spec:
             sub = curate_value_picks(
@@ -2775,10 +3267,11 @@ def curate_shopping_list(
                 stat_weights=weights,
                 unique_name=u_name,
                 category=cat,
-                slot=slot_name,
+                slot=explicit_slot or slot_name,
                 target_label=spec.get("label") or u_name or b_type or slot_name,
                 securable_only=slot_sec,
                 max_price_exalted=budget_ex,
+                min_price_exalted=min_budget_ex,
                 corrupted=spec.get("corrupted"),
                 max_level=spec.get("max_level"),
                 top_k=slot_top_k,
@@ -2791,17 +3284,86 @@ def curate_shopping_list(
                 build_slot=spec.get("build_slot") or build_slot,
                 equip_slot=(
                     spec.get("equip_slot")
-                    or (slot_name if resolve_slot_or_category(slot_name) else None)
+                    or (explicit_slot if _resolve_known_trade_category(explicit_slot) else None)
                 ),
                 pob_objective=spec.get("pob_objective") or pob_objective,
                 pob_eval_fn=spec.get("pob_eval_fn"),
                 exclude_listing_ids=claimed_lead_listing_ids,
                 trade2_client=trade2_client,
             )
+        elif rate_limited_retry_after is not None:
+            from poe2brain.trade.link_builder import build_trade_link
+
+            offline_link = build_trade_link(
+                preset=spec.get("preset"),
+                category=cat,
+                base_type=b_type,
+                unique_name=u_name,
+                rarity=spec.get("rarity"),
+                stats=[spec["stats"]] if isinstance(spec.get("stats"), str) else spec.get("stats"),
+                any_stats=(
+                    [spec["any_stats"]]
+                    if isinstance(spec.get("any_stats"), str)
+                    else spec.get("any_stats")
+                ),
+                min_any_match=spec.get("min_any_match"),
+                weighted_stats=weights,
+                min_weight=spec.get("min_weight"),
+                max_weight=spec.get("max_weight"),
+                exclude_stats=(
+                    [spec["exclude_stats"]]
+                    if isinstance(spec.get("exclude_stats"), str)
+                    else spec.get("exclude_stats")
+                ),
+                min_price=min_p,
+                max_price=max_p,
+                price_currency=spec.get("price_currency"),
+                max_gold_fee=spec.get("max_gold_fee"),
+                status=slot_status,
+                corrupted=spec.get("corrupted"),
+                min_ilvl=spec.get("min_ilvl"),
+                max_level=spec.get("max_level"),
+                min_quality=spec.get("min_quality"),
+                min_dps=spec.get("min_dps"),
+                min_pdps=spec.get("min_pdps"),
+                min_edps=spec.get("min_edps"),
+                min_ar=spec.get("min_ar"),
+                min_ev=spec.get("min_ev"),
+                min_es=spec.get("min_es"),
+                min_spirit=spec.get("min_spirit"),
+                min_sockets=spec.get("min_sockets"),
+                gem_level=spec.get("gem_level"),
+                min_gem_level=spec.get("min_gem_level"),
+                gem_sockets=spec.get("gem_sockets"),
+                min_gem_sockets=spec.get("min_gem_sockets"),
+                from_build=spec.get("from_build") or from_build,
+                league=norm_league,
+                live=False,
+                **slot_extra_kwargs,
+            )
+            sub = CuratedValuePicksReport(
+                target_label=spec.get("label") or u_name or b_type or slot_name,
+                slot=explicit_slot or slot_name,
+                category=offline_link.category or cat,
+                unique_name=u_name,
+                top_k=slot_top_k,
+                fallback_search_url=offline_link.prefilled_url,
+                retry_after_seconds=rate_limited_retry_after,
+                market_summary=CuratedMarketSummary(
+                    league=norm_league,
+                    scoring_basis="offline_fallback",
+                ),
+                top_picks=[],
+                warnings=[
+                    *offline_link.warnings,
+                    f"Skipped live Trade2 search due to active rate limit "
+                    f"(wait {rate_limited_retry_after}s before retrying or opening links).",
+                ],
+            )
         else:
             sub = search_and_curate_picks(
                 league=norm_league,
-                slot=slot_name,
+                slot=explicit_slot,
                 category=cat,
                 base_type=b_type,
                 unique_name=u_name,
@@ -2814,11 +3376,12 @@ def curate_shopping_list(
                 min_weight=spec.get("min_weight"),
                 max_weight=spec.get("max_weight"),
                 exclude_stats=spec.get("exclude_stats"),
-                min_price=spec.get("min_price"),
+                min_price=min_p,
                 max_price=max_p,
                 price_currency=spec.get("price_currency"),
                 max_gold_fee=spec.get("max_gold_fee"),
                 securable_only=slot_sec,
+                status=slot_status,
                 corrupted=spec.get("corrupted"),
                 min_ilvl=spec.get("min_ilvl"),
                 max_level=spec.get("max_level"),
@@ -2842,13 +3405,16 @@ def curate_shopping_list(
                 top_k=slot_top_k,
                 exclude_listing_ids=claimed_lead_listing_ids,
                 trade2_client=trade2_client,
+                extra_link_kwargs=slot_extra_kwargs or None,
+            )
+
+        if sub.retry_after_seconds:
+            rate_limited_retry_after = max(
+                rate_limited_retry_after or 0, int(sub.retry_after_seconds)
             )
 
         if sub.top_picks:
             claimed_lead_listing_ids.add(sub.top_picks[0].listing_id)
-            best_sum += sub.top_picks[0].price_ex
-            budget_sum += min(p.price_ex for p in sub.top_picks)
-            priced_slots += 1
         else:
             report_warnings.append(f"No eligible curated picks found for {slot_name!r}.")
 
@@ -2858,14 +3424,21 @@ def curate_shopping_list(
                 target_label=sub.target_label,
                 budget_ex=budget_ex,
                 fallback_search_url=sub.fallback_search_url,
+                retry_after_seconds=sub.retry_after_seconds,
                 market_summary=sub.market_summary,
                 top_picks=sub.top_picks,
                 warnings=sub.warnings,
             )
         )
 
-    best_ex = round(best_sum, 4) if priced_slots > 0 else None
-    bud_ex = round(budget_sum, 4) if priced_slots > 0 else None
+    bud_ex = _min_distinct_bundle_cost(slot_results)
+    best_ex: float | None = None
+    if slot_results and all(s.top_picks for s in slot_results):
+        lead_ids = [s.top_picks[0].listing_id for s in slot_results if s.top_picks[0].listing_id]
+        if len(lead_ids) == len(set(lead_ids)):
+            best_ex = round(sum(s.top_picks[0].price_ex for s in slot_results), 4)
+        else:
+            best_ex = bud_ex
     best_div = (
         round(best_ex / div_rate, 4)
         if (best_ex is not None and div_rate is not None and div_rate > 0)
@@ -2879,6 +3452,7 @@ def curate_shopping_list(
         estimated_best_bundle_ex=best_ex,
         estimated_budget_bundle_ex=bud_ex,
         estimated_best_bundle_div=best_div,
+        retry_after_seconds=rate_limited_retry_after,
         slots=slot_results,
         warnings=report_warnings,
     )
@@ -2896,11 +3470,19 @@ def curate_from_live_upgrade_report(
     by_id: dict[str, dict[str, Any]] = {}
     for cand in candidates:
         diff = cand.upgrade_diff
+        top_steps = list(getattr(cand, "top_off_applied", None) or ())
+        top_cost = getattr(cand, "top_off_cost_exalted", None)
+        eff_cost = getattr(cand, "effective_total_cost_exalted", None)
+        if top_steps and eff_cost is None:
+            eff_cost = cand.listing.price_exalted + float(top_cost or 0.0)
         by_id[cand.listing.listing_id] = {
             "id": cand.listing.listing_id,
             "ok": True,
             "is_brick": diff.is_brick,
             "warnings": list(diff.warnings),
+            "top_off_applied": top_steps,
+            "top_off_cost_exalted": top_cost,
+            "effective_total_cost_exalted": eff_cost,
             "pctChange": {
                 "EffectiveDPS": diff.full_dps_pct,
                 "FullDPS": diff.full_dps_pct,
