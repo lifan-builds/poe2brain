@@ -2124,10 +2124,10 @@ def test_shopping_list_unique_category_offline_caps_and_distinct_bundle(
 
 def test_curate_from_live_upgrade_report_uses_all_in_topoff_cost() -> None:
     """When `top_off_applied` adds craft cost, `gain_per_ex` divides by all-in cost, not ask."""
-    from types import SimpleNamespace
-
+    from poe2brain.models.builds import ItemUpgradeDiff, SlotStatWeights
     from poe2brain.models.common import SaleType
     from poe2brain.models.trade import TradeListing
+    from poe2brain.pob.upgrades import LiveSlotUpgradeReport, LiveUpgradeCandidate
     from poe2brain.trade.value_picks import curate_from_live_upgrade_report
 
     listing_35 = TradeListing(
@@ -2147,9 +2147,12 @@ def test_curate_from_live_upgrade_report_uses_all_in_topoff_cost() -> None:
         ),
         mod_lines=["95% increased Spell Damage"],
     )
-    cand = SimpleNamespace(
+    cand = LiveUpgradeCandidate(
+        rank=1,
         listing=listing_35,
-        upgrade_diff=SimpleNamespace(
+        trade_url="https://www.pathofexile.com/trade2/search/poe2/Standard/w1",
+        upgrade_diff=ItemUpgradeDiff(
+            equipment_slot="Weapon 1",
             is_brick=False,
             warnings=[],
             full_dps_pct=20.0,
@@ -2162,7 +2165,7 @@ def test_curate_from_live_upgrade_report_uses_all_in_topoff_cost() -> None:
         top_off_cost_exalted=5.0,
         effective_total_cost_exalted=40.0,
     )
-    fake_report = SimpleNamespace(
+    report = LiveSlotUpgradeReport(
         league="Standard",
         equipment_slot="Weapon 1",
         metric="FullDPS",
@@ -2170,10 +2173,10 @@ def test_curate_from_live_upgrade_report_uses_all_in_topoff_cost() -> None:
         max_price_exalted=50.0,
         trade_url="https://www.pathofexile.com/trade2/search/poe2/Standard/w1",
         total_market_matches=1,
-        slot_weights=None,
+        slot_weights=SlotStatWeights(equipment_slot="Weapon 1"),
         candidates=[cand],
     )
-    curated = curate_from_live_upgrade_report(fake_report, top_k=3, divine_exalted=100.0)
+    curated = curate_from_live_upgrade_report(report, top_k=3, divine_exalted=100.0)
     assert len(curated.top_picks) == 1
     pick = curated.top_picks[0]
     assert pick.price_ex == pytest.approx(35.0)
@@ -2183,3 +2186,399 @@ def test_curate_from_live_upgrade_report_uses_all_in_topoff_cost() -> None:
     # 20% / 40 Ex = 0.50%/Ex (not 20% / 35 Ex = 0.5714%/Ex)
     assert pick.gain_per_ex == pytest.approx(0.5)
     assert "40 Ex all-in" in pick.why_best_value
+
+
+def test_list_presets_and_search_stats_skip_status_validation() -> None:
+    """Preset listing and stat lookup ignore conflicting listing-status flags."""
+    from poe2brain.mcp.trade_tools import execute_trade_link
+
+    presets_out = execute_trade_link(list_presets=True, online=True, securable=True)
+    assert presets_out["count"] > 0
+
+    stats_out = execute_trade_link(search_stats="life", online=True, securable=True)
+    assert stats_out["count"] > 0
+
+
+def test_malformed_fallback_url_skipped_without_aborting_valid_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Malformed authority/port URLs are treated as invalid without skipping valid slots."""
+    import webbrowser
+
+    from poe2brain.mcp.trade_tools import execute_trade_link
+
+    opened: list[str] = []
+    monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url) or True)
+
+    valid_url = "https://www.pathofexile.com/trade2/search/poe2/Standard/good1"
+    out = execute_trade_link(
+        shopping_list=[
+            {
+                "slot": "Boots",
+                "listings": [],
+                "fallback_search_url": (
+                    "https://www.pathofexile.com:notaport/trade2/search/poe2/Standard/bad"
+                ),
+            },
+            {
+                "slot": "Ring 1",
+                "listings": [],
+                "fallback_search_url": valid_url,
+            },
+        ],
+        open_browser=True,
+        live=False,
+    )
+    assert opened == [valid_url]
+    assert any("non-Trade2" in w for w in out["warnings"])
+
+
+def test_gem_empty_socket_list_fails_min_gem_sockets_and_five_socket_passes(
+    tmp_path: Path,
+) -> None:
+    """`sockets=[]` on a gem parses as 0 sockets (not None) and fails `min_gem_sockets=5`."""
+    from poe2brain.trade.link_builder import build_trade_link
+    from poe2brain.trade.trade2_client import parse_fetch_item
+
+    fixed_rates = {"exalted": 1.0, "chaos": 10.0, "divine": 100.0}
+    zero_sock_raw = _raw_listing(
+        "gem_zero_socks",
+        price=10.0,
+        seller="ZeroSock",
+        rarity="Gem",
+        name=None,
+        base_type="Spark",
+        properties=[{"name": "Level", "values": [["20", 0]]}],
+        sockets=[],
+    )
+    five_sock_raw = _raw_listing(
+        "gem_five_socks",
+        price=25.0,
+        seller="FiveSock",
+        rarity="Gem",
+        name=None,
+        base_type="Spark",
+        properties=[{"name": "Level", "values": [["20", 0]]}],
+        sockets=[{"group": 0}] * 5,
+    )
+    assert parse_fetch_item(zero_sock_raw["item"]).gem_sockets == 0
+    assert parse_fetch_item(five_sock_raw["item"]).gem_sockets == 5
+
+    link_q = build_trade_link(
+        category="gem.activegem", min_gem_sockets=5, live=False
+    ).trade2_query
+
+    # Raw-entry path
+    rep_raw = curate_value_picks(
+        raw_entries=[zero_sock_raw, five_sock_raw],
+        category="gem.activegem",
+        base_query=link_q,
+        currency_rates=fixed_rates,
+    )
+    assert [p.listing_id for p in rep_raw.top_picks] == ["gem_five_socks"]
+
+    # Listing-only path
+    client = Trade2Client(cache_dir=tmp_path / "client")
+    zero_lst = client.parse_listing(zero_sock_raw, league="Standard", currency_rates=fixed_rates)
+    five_lst = client.parse_listing(five_sock_raw, league="Standard", currency_rates=fixed_rates)
+    assert zero_lst is not None and zero_lst.gem_sockets == 0
+    assert five_lst is not None and five_lst.gem_sockets == 5
+
+    rep_lst = curate_value_picks(
+        listings=[zero_lst, five_lst],
+        category="gem.activegem",
+        base_query=link_q,
+        currency_rates=fixed_rates,
+    )
+    assert [p.listing_id for p in rep_lst.top_picks] == ["gem_five_socks"]
+
+
+def test_weighted_sum_bounds_enforced_post_fetch_raw_and_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`max_weight=100` rejects a +150 Life ring on both raw-entry and listing-only paths."""
+    from poe2brain.trade.link_builder import build_trade_link
+
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    set_game_realm(GameRealm.INTERNATIONAL)
+    fixed_rates = {"exalted": 1.0, "divine": 100.0}
+
+    over_life = _raw_listing(
+        "ring_150_life",
+        price=10.0,
+        seller="OverLife",
+        rarity="Rare",
+        name="Titan Band",
+        base_type="Ruby Ring",
+        explicit_mods=["+150 to maximum Life"],
+    )
+    ok_life = _raw_listing(
+        "ring_80_life",
+        price=12.0,
+        seller="OkLife",
+        rarity="Rare",
+        name="Modest Band",
+        base_type="Ruby Ring",
+        explicit_mods=["+80 to maximum Life"],
+    )
+
+    client = Trade2Client(cache_dir=tmp_path / "client")
+    monkeypatch.setattr(client, "_resolve_currency_rates", lambda _lg: (fixed_rates, 100.0))
+    monkeypatch.setattr(
+        client,
+        "search",
+        lambda *_a, **_kw: TradeSearchResponse(
+            id="q_wb",
+            result=["ring_150_life", "ring_80_life"],
+            total=2,
+            league="Standard",
+            trade_url="https://www.pathofexile.com/trade2/search/poe2/Standard/q_wb",
+        ),
+    )
+    monkeypatch.setattr(
+        client, "fetch", lambda ids, **_kw: [over_life, ok_life] if ids else []
+    )
+
+    rep_live = search_and_curate_picks(
+        category="ring",
+        weighted_stats={"life": 1.0},
+        max_weight=100.0,
+        max_price="30ex",
+        trade2_client=client,
+    )
+    assert [p.listing_id for p in rep_live.top_picks] == ["ring_80_life"]
+
+    # Listing-only path with the same bounded base_query
+    q_payload = build_trade_link(
+        category="ring",
+        weighted_stats={"life": 1.0},
+        max_weight=100.0,
+        max_price="30ex",
+        live=False,
+    ).trade2_query
+    lst_over = client.parse_listing(over_life, league="Standard", currency_rates=fixed_rates)
+    lst_ok = client.parse_listing(ok_life, league="Standard", currency_rates=fixed_rates)
+    assert lst_over is not None and lst_ok is not None
+    rep_lst = curate_value_picks(
+        listings=[lst_over, lst_ok],
+        category="ring",
+        stat_weights={"life": 1.0},
+        base_query=q_payload,
+        currency_rates=fixed_rates,
+    )
+    assert [p.listing_id for p in rep_lst.top_picks] == ["ring_80_life"]
+
+
+def test_pass1_fetched_rows_retained_when_tail_fetch_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When Pass 2 and tail fetch fail after Pass 1 already prefetched rows, curate those rows."""
+    from poe2brain.http import TradeRateLimited
+
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    set_game_realm(GameRealm.INTERNATIONAL)
+
+    row_1 = _raw_listing(
+        "p1_a", price=10.0, seller="S1", explicit_mods=["+90 to maximum Life"]
+    )
+    row_2 = _raw_listing(
+        "p1_b", price=15.0, seller="S2", explicit_mods=["+95 to maximum Life"]
+    )
+
+    client = Trade2Client(cache_dir=tmp_path / "client")
+    monkeypatch.setattr(client, "_resolve_currency_rates", lambda _lg: ({"exalted": 1.0}, 100.0))
+
+    search_n = 0
+
+    def _search_fn(*_a: Any, **_kw: Any) -> TradeSearchResponse:
+        nonlocal search_n
+        search_n += 1
+        if search_n == 2:
+            raise TradeRateLimited(30.0)
+        return TradeSearchResponse(
+            id="q_p1_keep",
+            result=["p1_a", "p1_b", "p1_c", "p1_d"],
+            total=4,
+            league="Standard",
+            trade_url="https://www.pathofexile.com/trade2/search/poe2/Standard/q_p1_keep",
+        )
+
+    fetch_n = 0
+
+    def _fetch_fn(ids: list[str], **_kw: Any) -> list[dict[str, Any]]:
+        nonlocal fetch_n
+        fetch_n += 1
+        if fetch_n == 1:
+            return [row_1, row_2]
+        raise TradeRateLimited(45.0)
+
+    monkeypatch.setattr(client, "search", _search_fn)
+    monkeypatch.setattr(client, "fetch", _fetch_fn)
+
+    rep = search_and_curate_picks(
+        category="ring",
+        weighted_stats={"life": 1.0},
+        sample_limit=4,
+        top_k=2,
+        trade2_client=client,
+    )
+    assert len(rep.top_picks) == 2
+    assert {p.listing_id for p in rep.top_picks} == {"p1_a", "p1_b"}
+    assert rep.retry_after_seconds == 45
+    assert any("already-fetched Pass 1" in w for w in rep.warnings)
+
+
+def test_offline_shopping_list_status_online_and_onlineleague_rejection(
+    tmp_path: Path,
+) -> None:
+    """Offline `status='online'` filters offline sellers; `onlineleague` is rejected offline."""
+    fixed_rates = {"exalted": 1.0, "divine": 100.0}
+    offline_row = _raw_listing(
+        "seller_offline",
+        price=5.0,
+        seller="OfflineGuy",
+        fee=None,
+        whisper="@OfflineGuy hi",
+        explicit_mods=["+110 to maximum Life"],
+    )
+    offline_row["listing"]["account"]["online"] = None
+    online_row = _raw_listing(
+        "seller_online",
+        price=15.0,
+        seller="OnlineGuy",
+        fee=None,
+        whisper="@OnlineGuy hi",
+        explicit_mods=["+85 to maximum Life"],
+    )
+
+    # Raw-entry path
+    shop_raw = curate_shopping_list(
+        [{"slot": "Ring 1", "status": "online", "raw_entries": [offline_row, online_row]}],
+        currency_rates=fixed_rates,
+    )
+    assert [p.listing_id for p in shop_raw.slots[0].top_picks] == ["seller_online"]
+
+    # Listing-only path
+    client = Trade2Client(cache_dir=tmp_path / "client")
+    lst_off = client.parse_listing(offline_row, league="Standard", currency_rates=fixed_rates)
+    lst_on = client.parse_listing(online_row, league="Standard", currency_rates=fixed_rates)
+    assert lst_off is not None and lst_off.online is False
+    assert lst_on is not None and lst_on.online is True
+    shop_lst = curate_shopping_list(
+        [{"slot": "Ring 1", "status": "online", "listings": [lst_off, lst_on]}],
+        currency_rates=fixed_rates,
+    )
+    assert [p.listing_id for p in shop_lst.slots[0].top_picks] == ["seller_online"]
+
+    # Unverifiable `onlineleague` status must raise on offline supplied data
+    with pytest.raises(ValueError, match="onlineleague"):
+        curate_shopping_list(
+            [{"slot": "Ring 1", "status": "onlineleague", "raw_entries": [online_row]}],
+            currency_rates=fixed_rates,
+        )
+
+
+def test_shopping_list_mixed_currency_bounds_and_offline_raw_entries_no_economy_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`min_price='2d', max_price=5` shares Divine; offline raw_entries never hit EconomyService."""
+    from poe2brain.mcp.trade_tools import execute_trade_link
+    from poe2brain.trade.economy import EconomyService
+
+    def _forbid_convert(*_a: Any, **_kw: Any) -> float:
+        raise AssertionError("EconomyService.convert_to_exalted must not run during offline parse")
+
+    monkeypatch.setattr(EconomyService, "convert_to_exalted", _forbid_convert)
+
+    fixed_rates = {"exalted": 1.0, "divine": 100.0}
+    wisdom_row = _raw_listing(
+        "wisdom_priced",
+        price=10.0,
+        currency="wisdom",
+        seller="WisdomGuy",
+        explicit_mods=["+100 to maximum Life"],
+    )
+    div3_row = _raw_listing(
+        "div_3",
+        price=3.0,
+        currency="divine",
+        seller="DivGuy",
+        explicit_mods=["+90 to maximum Life"],
+    )
+    div1_row = _raw_listing(
+        "div_1",
+        price=1.0,
+        currency="divine",
+        seller="CheapGuy",
+        explicit_mods=["+90 to maximum Life"],
+    )
+
+    shop = curate_shopping_list(
+        [
+            {
+                "slot": "Ring 1",
+                "min_price": "2d",
+                "max_price": 5,
+                "raw_entries": [wisdom_row, div1_row, div3_row],
+            }
+        ],
+        currency_rates=fixed_rates,
+    )
+    assert shop.slots[0].budget_ex == pytest.approx(500.0)
+    assert [p.listing_id for p in shop.slots[0].top_picks] == ["div_3"]
+
+    # Also verify via execute_trade_link(shopping_list=..., live=False)
+    out = execute_trade_link(
+        shopping_list=[
+            {
+                "slot": "Ring 1",
+                "min_price": "2d",
+                "max_price": 5,
+                "raw_entries": [wisdom_row, div3_row],
+            }
+        ],
+        live=False,
+    )
+    assert [p["listing_id"] for p in out["slots"][0]["top_picks"]] == ["div_3"]
+
+
+def test_shopping_list_global_distinct_assignment_preserves_single_option_sibling() -> None:
+    """Ring 1 ranks [A(20), B(10)] and Ring 2 has only [A(20)] -> Ring 1=B, Ring 2=A (30 Ex)."""
+    fixed_rates = {"exalted": 1.0, "divine": 100.0}
+    ring_a = _raw_listing(
+        "ring_A",
+        price=20.0,
+        seller="SellerA",
+        explicit_mods=[
+            "+120 to maximum Life",
+            "+48% to Fire Resistance",
+            "+45% to Cold Resistance",
+        ],
+    )
+    ring_b = _raw_listing(
+        "ring_B",
+        price=10.0,
+        seller="SellerB",
+        explicit_mods=["+75 to maximum Life", "+30% to Fire Resistance"],
+    )
+
+    shop = curate_shopping_list(
+        [
+            {
+                "slot": "Ring 1",
+                "weighted_stats": {"life": 2.0, "total res": 2.0},
+                "raw_entries": [ring_a, ring_b],
+            },
+            {
+                "slot": "Ring 2",
+                "weighted_stats": {"life": 2.0, "total res": 2.0},
+                "raw_entries": [ring_a],
+            },
+        ],
+        top_k=2,
+        currency_rates=fixed_rates,
+    )
+    assert shop.slots[0].top_picks[0].listing_id == "ring_B"
+    assert shop.slots[1].top_picks[0].listing_id == "ring_A"
+    assert shop.estimated_best_bundle_ex == pytest.approx(30.0)
+    assert shop.estimated_budget_bundle_ex == pytest.approx(30.0)

@@ -293,8 +293,8 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
         rune_sockets = 0
         gem_sockets = (
             len(raw_socks)
-            if isinstance(raw_socks, Sequence) and len(raw_socks) > 0
-            else props.get("gem_sockets")
+            if isinstance(raw_socks, Sequence) and not isinstance(raw_socks, (str, bytes))
+            else None
         )
     else:
         rune_sockets = extract_rune_sockets(item_obj)
@@ -881,6 +881,7 @@ class Trade2Client:
         *,
         league: str = DEFAULT_LEAGUE,
         currency_rates: Mapping[str, float] | None = None,
+        allow_economy_lookup: bool = True,
     ) -> TradeListing | None:
         listing = raw_entry.get("listing")
         item_obj = raw_entry.get("item")
@@ -904,7 +905,7 @@ class Trade2Client:
             rates_map, _ = self._resolve_currency_rates(league)
 
         unit_ex = rates_map.get(currency)
-        if unit_ex is None and "divine" in rates_map:
+        if unit_ex is None and allow_economy_lookup and "divine" in rates_map:
             try:
                 unit_ex = self._economy.convert_to_exalted(1.0, currency, league=league)
             except (httpx.HTTPError, OSError):

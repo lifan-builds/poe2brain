@@ -1087,13 +1087,13 @@ def execute_trade_link(
         search_trade_stats,
     )
 
-    resolved_status = resolve_trade_status(
-        status, buyout_only=buyout_only, securable=securable, online=online
-    )
-    eff_securable = resolved_status == "securable"
-
     if shopping_list is not None:
         from poe2brain.trade.value_picks import curate_shopping_list
+
+        resolved_status = resolve_trade_status(
+            status, buyout_only=buyout_only, securable=securable, online=online
+        )
+        eff_securable = resolved_status == "securable"
 
         if live is False and any(
             isinstance(entry, dict) and "raw_entries" not in entry and "listings" not in entry
@@ -1140,6 +1140,10 @@ def execute_trade_link(
     if multi and (list_presets or search_stats or exchange_want):
         raise ValueError("Multiple categories are for item searches only")
     if curate and not list_presets and search_stats is None and not exchange_want:
+        resolved_status = resolve_trade_status(
+            status, buyout_only=buyout_only, securable=securable, online=online
+        )
+        eff_securable = resolved_status == "securable"
         if live is False:
             raise ValueError(
                 "Cannot combine curate=True with live=False / --offline; omit --offline to "

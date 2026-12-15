@@ -1473,11 +1473,19 @@ def is_valid_trade2_url(url: str) -> bool:
     """Return True iff `url` targets an official HTTPS PoE2 Trade2 search/exchange route."""
     if not isinstance(url, str) or not url.strip():
         return False
-    parsed = urlparse(url.strip())
-    if parsed.scheme != "https" or parsed.username or parsed.password or parsed.port is not None:
+    try:
+        parsed = urlparse(url.strip())
+        if (
+            parsed.scheme != "https"
+            or parsed.username
+            or parsed.password
+            or parsed.port is not None
+        ):
+            return False
+        host = (parsed.hostname or "").lower()
+        path = parsed.path or ""
+    except ValueError:
         return False
-    host = (parsed.hostname or "").lower()
-    path = parsed.path or ""
     if ".." in path.split("/"):
         return False
     if host == "www.pathofexile.com":
