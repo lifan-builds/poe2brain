@@ -563,8 +563,9 @@ def inspect_gem(
         u_name = str(u_primary["name"])
         u_delta = lookup_1_0_delta(u_name, entity_type="gem", db=db)
         warn_msg = (
-            f"[1.0已移除/不可获取] '{u_name}' was removed or is unobtainable in PoE2 {POE2_PATCH} "
-            "(filtered by default; pass --include-unobtainable to inspect historical entry)."
+            f"[1.0已移除/不可获取] REMOVED IN PATCH {POE2_PATCH}: '{u_name}' was removed or is "
+            f"unobtainable in PoE2 {POE2_PATCH} (filtered by default; pass --include-unobtainable "
+            "to inspect historical entry)."
         )
         stat_lines = [warn_msg]
         if u_delta is not None and u_delta.summary:

@@ -932,6 +932,63 @@ return function(ctx)
 	ctx.minElementalMaxHit = minElementalMaxHit
 	ctx.actorDpsStat = actorDpsStat
 	ctx.stripPobColorCodes = stripPobColorCodes
+	local function indexUniqueTemplates(uniquesTable)
+		-- Index PoB's raw templates deterministically by canonical sorted (title, baseName)
+		-- composite key so same-name uniques on different bases never overwrite each other
+		-- in Lua hash order, while preserving a deterministic single-key title fallback.
+		ctx.uniqueText = {}
+		ctx.uniqueTextByComposite = {}
+		if type(uniquesTable) ~= "table" then
+			return
+		end
+		local collectedUniques = {}
+		for _, group in pairs(uniquesTable) do
+			if type(group) == "table" then
+				for _, raw in pairs(group) do
+					if type(raw) == "string" then
+						local title, baseName = nil, nil
+						for line in raw:gmatch("[^\r\n]+") do
+							local trimmed = line:match("^%s*(.-)%s*$")
+							if trimmed ~= "" then
+								if not title then
+									title = trimmed
+								else
+									baseName = trimmed
+									break
+								end
+							end
+						end
+						if title then
+							collectedUniques[#collectedUniques + 1] = {
+								title = title,
+								baseName = baseName or "",
+								raw = raw,
+							}
+						end
+					end
+				end
+			end
+		end
+		table.sort(collectedUniques, function(a, b)
+			if a.title ~= b.title then return a.title < b.title end
+			if a.baseName ~= b.baseName then return a.baseName < b.baseName end
+			return a.raw < b.raw
+		end)
+		for _, entry in ipairs(collectedUniques) do
+			local compKey = entry.title .. "|" .. entry.baseName
+			if ctx.uniqueTextByComposite[compKey] == nil then
+				ctx.uniqueTextByComposite[compKey] = entry.raw
+			end
+			if entry.baseName ~= "" and ctx.uniqueText[compKey] == nil then
+				ctx.uniqueText[compKey] = entry.raw
+			end
+			if ctx.uniqueText[entry.title] == nil then
+				ctx.uniqueText[entry.title] = entry.raw
+			end
+		end
+	end
+
+	ctx.indexUniqueTemplates = indexUniqueTemplates
 	ctx.padBase64 = padBase64
 	ctx.getTradeStatTextMap = getTradeStatTextMap
 	ctx.DEFAULT_SLOT_BASES = DEFAULT_SLOT_BASES

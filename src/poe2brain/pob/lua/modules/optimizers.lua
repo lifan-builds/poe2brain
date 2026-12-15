@@ -1129,9 +1129,12 @@ return function(ctx)
 					end
 				end
 			end
-			-- Always enforce REMOVED_SUPPORTS_1_0 unless caller explicitly opts in (`includeRemoved10 = true`),
-			-- even on native PoB2 v0.26.0+ where overlayActive is false.
-			local excludeRemoved10 = not (params and params.includeRemoved10 == true)
+			-- Enforce REMOVED_SUPPORTS_1_0 on native PoB2 v0.26.0+ OR active 1.0 overlay
+			-- (respecting explicit overlay="off" on legacy 0.5 PoB2), unless caller opts in.
+			local isNativePatch10 = (ctx.hasNative10Data == true)
+			local includeUnobtainable = (params and params.includeUnobtainable == true)
+				or (params and params.includeRemoved10 == true)
+			local excludeRemoved10 = (overlayActive or isNativePatch10) and not includeUnobtainable
 			local removed10Map = (excludeRemoved10 and ctx.REMOVED_SUPPORTS_1_0) or nil
 			local excludedRemoved10Count = 0
 			local warnings = {}
@@ -1283,11 +1286,13 @@ return function(ctx)
 					local isLineage = isLineageGem(gemData)
 					local sTier = tonumber(gemData.Tier) or 0
 					local isKalguuran = isKalguuranSupport(gemData)
-					local isUnavailable = (ge.legacy == true)
-						or (ge.hidden == true)
+					local isUnavailable = (ge.hidden == true)
 						or (ge.fromItem == true)
 						or (ge.fromTree == true)
-						or (sTier <= 0 and not isLineage and not isKalguuran)
+						or (
+							not includeUnobtainable
+							and ((ge.legacy == true) or (sTier <= 0 and not isLineage and not isKalguuran))
+						)
 					local gemNameLow = tostring(gemData.name or gemId):lower()
 					local gemIdLow = tostring(gemId):lower()
 					if matches

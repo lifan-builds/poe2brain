@@ -126,13 +126,41 @@ def test_inspect_gem_and_search_include_unobtainable_flag(ks: KnowledgeService) 
     )
     assert any(r["title"] == "Alignment I" for r in mcp_search_inc["results"])
 
+    # Possessive gem names & trailing "Support" suffix work in both default warning & opt-in search
+    assert any(
+        item["name"] == "Catha's Brilliance"
+        for item in ks.find_filtered_unobtainable_gems("Catha's Brilliance", category="gem")
+    )
+    catha_hits = ks.search("Catha's Brilliance", category="gem", include_unobtainable=True)
+    assert any(r.title == "Catha's Brilliance" for r in catha_hits)
+
+    assert any(
+        item["name"] == "Alignment I"
+        for item in ks.find_filtered_unobtainable_gems("Alignment I Support", category="gem")
+    )
+    align_sup_hits = ks.search("Alignment I Support", category="gem", include_unobtainable=True)
+    assert any(r.title == "Alignment I" for r in align_sup_hits)
+
+    # Live canonical gems with inactive metadata alias rows (e.g. Spark) must NOT trigger warnings
+    assert ks.find_filtered_unobtainable_gems("Spark", category="gem") == []
+    mcp_spark = mcp_server.poe2_search_knowledge("Spark", category="gem")
+    assert not mcp_spark.get("filtered_unobtainable")
+
 
 def test_lua_removed_supports_enforced_without_overlay_gate() -> None:
     lua_src = (REPO_ROOT / "src/poe2brain/pob/lua/modules/optimizers.lua").read_text(
         encoding="utf-8"
     )
-    assert "local excludeRemoved10 = not (params and params.includeRemoved10 == true)" in lua_src
-    assert "overlayActive and not (params and params.includeRemoved10 == true)" not in lua_src
+    assert (
+        "local excludeRemoved10 = (overlayActive or isNativePatch10) and not includeUnobtainable"
+        in lua_src
+    )
+    bridge_lines = (
+        (REPO_ROOT / "src/poe2brain/pob/lua/pob2_bridge.lua")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
+    assert len(bridge_lines) < 450
 
 
 # ---------------------------------------------------------------------------
@@ -149,6 +177,12 @@ def test_mechanics_denoising_stopwords_and_nonsense(ks: KnowledgeService) -> Non
         assert expl.keywords == [], (
             f"Expected 0 keywords for {noise_q!r}, got {[k.term for k in expl.keywords]}"
         )
+
+    # Formula-only indexed token (WhiteBaseFarm) still matches the IIR card
+    formula_expl = ks.explain_mechanic("WhiteBaseFarm")
+    assert any(
+        f.slug == "item_rarity_diminishing_returns_and_negative_mf" for f in formula_expl.facts
+    )
 
 
 def test_mechanics_1_0_cn_aliases_and_cards(ks: KnowledgeService) -> None:
@@ -309,6 +343,30 @@ Completely Unrecognized Corrupted Mystery Line
     assert any("overflow" in w.lower() for w in ev_ov.warnings)
     assert any("could not be classified" in w.lower() for w in ev_ov.warnings)
 
+    # Independent Expedition suffixes sharing subject must stay separate (2 suffixes, 0 open)
+    expedition_dual_suffix = """Item Class: Tablet
+Rarity: Rare
+Ancient Tablet
+Expedition Precursor Tablet
+--------
+10 uses remaining (implicit)
+Adds Expedition to a Map (implicit)
+--------
+Item Level: 82
+--------
+Expeditions contain 1 Additional Verisium Sentries in Map
+Expeditions have +30% Surpassing chance to contain an additional Verisium Remnant
+"""
+    rep_exp = inspect_tablet(item_text=expedition_dual_suffix)
+    ev_exp = rep_exp.item_evaluation
+    assert ev_exp is not None
+    assert ev_exp.suffix_count == 2
+    assert ev_exp.open_suffix_slots == 0
+    assert {m.mod_id for m in ev_exp.matched_mods} == {
+        "TowerExpeditionAdditionalSentinels",
+        "TowerExpeditionChanceForVerisiumRemnant",
+    }
+
 
 # ---------------------------------------------------------------------------
 # 3B. Full 5,073-Node Offline Passive Tree Search (`poe2 wiki tree`)
@@ -356,6 +414,23 @@ def test_offline_passive_tree_search_5073_nodes_and_zero_or_noise(ks: KnowledgeS
     mcp_tree = mcp_server.poe2_search_knowledge("maximum Power Charges", category="tree", limit=10)
     assert mcp_tree["total_nodes_scanned"] >= 5073
     assert any(h["node_id"] == "13228" for h in mcp_tree["hits"])
+
+    # Non-Oracle unlock prerequisites (#2024 Ambush Damage -> #10451 Teachings of the Brotherhood)
+    n2024 = ks.search_passive_tree("#2024", limit=5)
+    assert n2024.count == 1
+    assert n2024.hits[0].unlock_constraint == "Requires: Teachings of the Brotherhood (#10451)"
+
+    # Plural -ses ("curses") & spelling-synonym inflections ("defenses", "scepters")
+    curses_dur = ks.search_passive_tree("curses duration", limit=10)
+    curse_dur = ks.search_passive_tree("curse duration", limit=10)
+    assert curses_dur.matched_count > 0
+    assert {h.node_id for h in curses_dur.hits} == {h.node_id for h in curse_dur.hits}
+
+    defenses_hits = ks.search_passive_tree("greatest defenses", limit=10)
+    assert any(h.name == "Greatest Defence" for h in defenses_hits.hits)
+
+    scepters_hits = ks.search_passive_tree("scepters", limit=20)
+    assert any(h.name == "Lord of the Wilds" for h in scepters_hits.hits)
 
 
 # ---------------------------------------------------------------------------
@@ -468,11 +543,40 @@ def test_pob2_bridge_removed_supports_and_composite_unique_keys() -> None:
         svc.create_character("Ranger", level=80)
         svc.set_gem_links(["Lightning Arrow"], label="Main", set_main=True)
 
-        # Direct list_valid_supports excludes 1.0-removed supports by default even on native PoB2
+        # Direct list_valid_supports excludes 1.0-removed & legacy Tier-0 supports by default
         supports = svc.list_valid_supports(slot="main", rank_by_dps=False)
         names_low = {str(s.get("name", "")).lower() for s in supports}
-        for removed in ("alignment i", "alignment ii", "catha's brilliance", "brutus' brain"):
+        for removed in (
+            "alignment i",
+            "alignment ii",
+            "catha's brilliance",
+            "brutus' brain",
+            "murderous intent",
+        ):
             assert removed not in names_low, f"{removed} leaked into list_valid_supports"
+
+        # Opting into include_unobtainable=True returns historical removed & legacy Tier-0 supports
+        unobt_supports = svc.list_valid_supports(
+            slot="main", rank_by_dps=False, include_unobtainable=True
+        )
+        unobt_names_low = {str(s.get("name", "")).lower() for s in unobt_supports}
+        assert "alignment i" in unobt_names_low
+
+        # Murderous Intent (legacy=true, Tier=0, requires EmpowersOtherSkill) on Infernal Cry:
+        # excluded by default, returned when include_unobtainable=True.
+        svc.set_gem_links(["Infernal Cry"], label="Warcry", set_main=True)
+        warcry_default = {
+            str(s.get("name", "")).lower()
+            for s in svc.list_valid_supports(slot="main", rank_by_dps=False)
+        }
+        assert "murderous intent" not in warcry_default
+        warcry_unobt = {
+            str(s.get("name", "")).lower()
+            for s in svc.list_valid_supports(
+                slot="main", rank_by_dps=False, include_unobtainable=True
+            )
+        }
+        assert "murderous intent" in warcry_unobt
 
         # Composite (name, baseType) lookup resolves distinct Grand Spectrum jewels
         eval_res = svc.bridge.call(

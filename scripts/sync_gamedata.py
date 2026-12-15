@@ -670,7 +670,7 @@ def build_database(
         if passive_node_rows:
             cur.executemany(
                 "INSERT OR REPLACE INTO passive_nodes VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 passive_node_rows,
             )
         fts_rows.extend(passive_fts_rows)
@@ -878,6 +878,52 @@ def _is_direct_datc64_db(db_path: Path) -> bool:
             return bool(row and row[0] == "direct-datc64")
     except sqlite3.Error:
         return False
+
+
+def _refresh_passive_unlock_constraints(
+    cur: sqlite3.Cursor,
+    bundled_dir: Path,
+    pob_data_dir: Path | None,
+) -> int:
+    """Ensure passive_nodes.unlock_constraint_json exists and is populated from 1.0 tree data."""
+    cols = {str(r[1]) for r in cur.execute("PRAGMA table_info(passive_nodes)").fetchall()}
+    if "unlock_constraint_json" not in cols:
+        cur.execute(
+            "ALTER TABLE passive_nodes ADD COLUMN unlock_constraint_json TEXT NOT NULL DEFAULT '{}'"
+        )
+    tree_path: Path | None = None
+    if pob_data_dir is not None:
+        _, _, candidate = discover_pob2_tree_data(pob_data_dir)
+        if candidate is not None and candidate.is_file():
+            tree_path = candidate
+    if tree_path is None:
+        bundled_gz = bundled_dir / TREE_1_0_LUA_GZ_FILENAME
+        if bundled_gz.is_file():
+            tree_path = bundled_gz
+    if tree_path is None:
+        return 0
+    from gamedata.tree_parsers import _extract_unlock_constraint, load_tree_payload
+
+    payload = load_tree_payload(tree_path)
+    raw_nodes = payload.get("nodes") if isinstance(payload, dict) else None
+    if not isinstance(raw_nodes, dict):
+        return 0
+    updates: list[tuple[str, str]] = []
+    for raw_id, nd in raw_nodes.items():
+        if not isinstance(nd, dict):
+            continue
+        uc = _extract_unlock_constraint(nd)
+        if uc:
+            nid = str(nd.get("skill") or raw_id).strip()
+            if nid:
+                updates.append((json.dumps(uc, ensure_ascii=False), nid))
+    if updates:
+        cur.execute("UPDATE passive_nodes SET unlock_constraint_json = '{}'")
+        cur.executemany(
+            "UPDATE passive_nodes SET unlock_constraint_json = ? WHERE node_id = ?",
+            updates,
+        )
+    return len(updates)
 
 
 def _enforce_removed_gems_inactive(cur: sqlite3.Cursor) -> int:
@@ -1147,6 +1193,7 @@ def refresh_direct_datc64_bundled_tables(
         cur.executemany("INSERT INTO knowledge_fts VALUES (?, ?, ?, ?, ?)", overlay_fts)
         _refresh_unique_rolls(cur, bundled_dir)
         _refresh_direct_gem_quality_stats(cur, pob_data_dir)
+        _refresh_passive_unlock_constraints(cur, bundled_dir, pob_data_dir)
 
         cur.execute(
             "DELETE FROM knowledge_cjk_fts WHERE doc_type IN "

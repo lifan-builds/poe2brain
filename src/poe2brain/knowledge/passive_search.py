@@ -137,10 +137,29 @@ def _derive_unlock_constraint(
     is_ascendancy: bool,
     class_name: str | None,
     ascendancy_name: str | None,
+    unlock_meta: dict[str, object] | None = None,
+    name_by_id: dict[str, str] | None = None,
 ) -> str | None:
     sid = (string_id or "").strip().lower()
-    if sid.startswith("oracle_"):
+    meta = unlock_meta or {}
+    uc_asc = str(meta.get("ascendancy") or "").strip()
+    raw_req_nodes = meta.get("nodes")
+    req_ids = (
+        [str(x).strip() for x in raw_req_nodes if x is not None and str(x).strip()]
+        if isinstance(raw_req_nodes, list)
+        else []
+    )
+    if uc_asc == "Oracle" or sid.startswith("oracle_"):
         return "Oracle (The Unseen Path)"
+    if req_ids:
+        lookup = name_by_id or {}
+        req_labels = [
+            f"{lookup[rid]} (#{rid})" if lookup.get(rid) else f"#{rid}" for rid in req_ids
+        ]
+        prefix = f"{uc_asc} — " if uc_asc else ""
+        return f"{prefix}Requires: {', '.join(req_labels)}"
+    if uc_asc:
+        return uc_asc
     if node_type == "ascendancy_override" and ascendancy_name:
         return f"{ascendancy_name} Ascendancy override"
     if is_ascendancy and ascendancy_name:
@@ -153,15 +172,20 @@ def _derive_unlock_constraint(
 @lru_cache(maxsize=4)
 def _load_passive_node_index(path: Path, mtime_ns: int) -> tuple[_IndexedPassiveNode, ...]:
     with GamedataDB(path, auto_sync=False) as db:
+        cols = {str(r["name"]) for r in db.query_all("PRAGMA table_info(passive_nodes)")}
+        has_uc = "unlock_constraint_json" in cols
+        uc_col = ", unlock_constraint_json" if has_uc else ""
         rows = db.query_all(
-            """
+            f"""
             SELECT node_id, string_id, name, node_type, is_keystone, is_notable,
                    is_ascendancy, class_name, ascendancy_name, stats_json, recipe_json,
-                   tree_version
+                   tree_version{uc_col}
             FROM passive_nodes
             ORDER BY CAST(node_id AS INTEGER), node_id
             """
         )
+
+    name_by_id = {str(r["node_id"]): str(r["name"] or "") for r in rows}
 
     indexed: list[_IndexedPassiveNode] = []
     for row in rows:
@@ -182,6 +206,8 @@ def _load_passive_node_index(path: Path, mtime_ns: int) -> tuple[_IndexedPassive
         stats = tuple(_WS_RE.sub(" ", str(s)).strip() for s in raw_stats if str(s).strip())
         recipe = tuple(str(x) for x in json.loads(str(row["recipe_json"] or "[]")) if str(x))
         tree_ver = str(row["tree_version"] or "")
+        unlock_meta_raw = json.loads(str(row["unlock_constraint_json"] or "{}")) if has_uc else {}
+        unlock_meta = unlock_meta_raw if isinstance(unlock_meta_raw, dict) else {}
 
         badge = _derive_badge(
             node_type,
@@ -195,6 +221,8 @@ def _load_passive_node_index(path: Path, mtime_ns: int) -> tuple[_IndexedPassive
             is_ascendancy=is_asc,
             class_name=cls_name,
             ascendancy_name=asc_name,
+            unlock_meta=unlock_meta,
+            name_by_id=name_by_id,
         )
         norm_name = _normalize_phrase_singular(name)
         norm_stats = tuple(_normalize_phrase_singular(s) for s in stats)

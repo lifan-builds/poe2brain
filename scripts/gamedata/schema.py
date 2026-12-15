@@ -295,7 +295,8 @@ CREATE TABLE passive_nodes (
     tree_source TEXT NOT NULL,
     is_free_allocate INTEGER NOT NULL DEFAULT 0,
     is_multiple_choice INTEGER NOT NULL DEFAULT 0,
-    options_json TEXT NOT NULL DEFAULT '{}'
+    options_json TEXT NOT NULL DEFAULT '{}',
+    unlock_constraint_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX idx_passive_nodes_name ON passive_nodes(lower(name));
 CREATE INDEX idx_passive_nodes_type ON passive_nodes(node_type);

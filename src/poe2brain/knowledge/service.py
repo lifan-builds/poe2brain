@@ -558,17 +558,37 @@ class KnowledgeService:
                     _record_hit(dtype, str(r["id"]), t_str, str(r["category"]), base_pts + bonus)
 
             if include_unobtainable and doc_type_filter in (None, "gem"):
-                for r in self.db.query_all(
-                    "SELECT id, name AS title, gem_kind AS category FROM gems "
-                    "WHERE is_live_poe2 = 0 AND name LIKE ? LIMIT 12",
-                    (like_sub,),
-                ):
-                    t_str = str(r["title"])
-                    t_low = POSSESSIVE_RE.sub("", t_str).lower()
-                    bonus = (
-                        45.0 if t_low == q_norm else (26.0 if t_low.startswith(q_norm) else 15.0)
-                    )
-                    _record_hit("gem", str(r["id"]), t_str, str(r["category"]), 8.0 + bonus)
+                gem_probes = self._gem_literal_probes(q_raw)
+                for probe in gem_probes:
+                    for r in self.db.query_all(
+                        """
+                        SELECT id, name AS title, gem_kind AS category
+                        FROM gems
+                        WHERE is_live_poe2 = 0
+                          AND lower(name) NOT IN (
+                              SELECT lower(name) FROM gems WHERE is_live_poe2 = 1
+                          )
+                          AND (
+                              lower(name) LIKE ?
+                              OR replace(replace(lower(name), '''s ', ' '), ''' ', ' ') LIKE ?
+                          )
+                        LIMIT 12
+                        """,
+                        (f"%{probe}%", f"%{probe}%"),
+                    ):
+                        t_str = str(r["title"])
+                        t_lit = t_str.replace("\u2019", "'").lower()
+                        t_low = POSSESSIVE_RE.sub("", t_lit)
+                        bonus = (
+                            45.0
+                            if (t_lit == probe or t_low == probe)
+                            else (
+                                26.0
+                                if (t_lit.startswith(probe) or t_low.startswith(probe))
+                                else 15.0
+                            )
+                        )
+                        _record_hit("gem", str(r["id"]), t_str, str(r["category"]), 8.0 + bonus)
 
         if doc_type_filter in (None, "runeforge_recipe"):
             rf_noise = {"alloy", "remnant", "recipe"}
@@ -779,6 +799,18 @@ class KnowledgeService:
 
         return records
 
+    @staticmethod
+    def _gem_literal_probes(q_raw: str) -> tuple[str, ...]:
+        """Build literal & depossessed gem probes without trailing 'Support' suffix."""
+        literal = q_raw.replace("\u2019", "'").strip().lower()
+        lit_stripped = re.sub(r"\s+support$", "", literal, flags=re.IGNORECASE).strip()
+        depossessed = POSSESSIVE_RE.sub("", lit_stripped).strip()
+        probes: list[str] = []
+        for cand in (lit_stripped, depossessed):
+            if len(cand) >= 2 and cand not in probes:
+                probes.append(cand)
+        return tuple(probes)
+
     def find_filtered_unobtainable_gems(
         self,
         query: str,
@@ -794,43 +826,52 @@ class KnowledgeService:
         if not orig_query:
             return []
         q_raw = translate_query(self.db, orig_query, "gem").strip()
-        q_norm = POSSESSIVE_RE.sub("", q_raw.replace("\u2019", "'")).strip().lower()
-        stripped = re.sub(r"\s+support$", "", q_norm, flags=re.IGNORECASE).strip()
-        if len(stripped) < 2:
+        probes = self._gem_literal_probes(q_raw)
+        if not probes:
             return []
-        rows = self.db.query_all(
-            """
-            SELECT id, name, gem_kind, support_tier
-            FROM gems
-            WHERE is_live_poe2 = 0
-              AND (lower(name) = ? OR lower(name) LIKE ?)
-            ORDER BY CASE WHEN lower(name) = ? THEN 0 WHEN lower(name) LIKE ? THEN 1 ELSE 2 END,
-                     length(name), name
-            LIMIT ?
-            """,
-            (stripped, f"%{stripped}%", stripped, f"{stripped}%", limit * 2),
-        )
         seen: set[str] = set()
         out: list[dict[str, Any]] = []
-        for r in rows:
-            nm = str(r["name"])
-            if subcat_filter and str(r["gem_kind"]).lower() != subcat_filter:
-                continue
-            key = nm.casefold()
-            if key in seen:
-                continue
-            seen.add(key)
-            out.append(
-                {
-                    "id": str(r["id"]),
-                    "name": nm,
-                    "gem_kind": str(r["gem_kind"]),
-                    "obtainable": False,
-                    "reason": "[1.0已移除/不可获取]",
-                }
+        for probe in probes:
+            rows = self.db.query_all(
+                """
+                SELECT id, name, gem_kind, support_tier
+                FROM gems
+                WHERE is_live_poe2 = 0
+                  AND lower(name) NOT IN (SELECT lower(name) FROM gems WHERE is_live_poe2 = 1)
+                  AND (
+                      lower(name) = ?
+                      OR lower(name) LIKE ?
+                      OR replace(replace(lower(name), '''s ', ' '), ''' ', ' ') LIKE ?
+                  )
+                ORDER BY CASE
+                    WHEN lower(name) = ? THEN 0
+                    WHEN lower(name) LIKE ? THEN 1
+                    ELSE 2
+                END,
+                length(name), name
+                LIMIT ?
+                """,
+                (probe, f"%{probe}%", f"%{probe}%", probe, f"{probe}%", limit * 2),
             )
-            if len(out) >= limit:
-                break
+            for r in rows:
+                nm = str(r["name"])
+                if subcat_filter and str(r["gem_kind"]).lower() != subcat_filter:
+                    continue
+                key = nm.casefold()
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append(
+                    {
+                        "id": str(r["id"]),
+                        "name": nm,
+                        "gem_kind": str(r["gem_kind"]),
+                        "obtainable": False,
+                        "reason": "[1.0已移除/不可获取]",
+                    }
+                )
+                if len(out) >= limit:
+                    return out
         return out
 
     def _lookup_locales(self, en_name: str, categories: tuple[str, ...]) -> dict[str, str]:

@@ -725,29 +725,41 @@ def _word_tokens(text: str) -> set[str]:
     return set(_ASCII_WORD_RE.findall(text.lower()))
 
 
+def _inflect_ascii_word(word: str) -> set[str]:
+    out = {word}
+    if not (word.isascii() and word.isalpha()):
+        return out
+    if word.endswith("ies") and len(word) > 4:
+        out.add(word[:-3] + "y")
+    elif word.endswith(("ses", "xes", "zes", "ches", "shes")) and len(word) > 4:
+        out.add(word[:-2])
+        out.add(word[:-1])
+    elif word.endswith("es") and len(word) > 3:
+        out.add(word[:-2])
+        out.add(word[:-1])
+    elif word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+        out.add(word[:-1])
+    else:
+        out.add(word + "s")
+        if word.endswith(("s", "x", "z", "ch", "sh")):
+            out.add(word + "es")
+        elif word.endswith("y") and len(word) > 2 and word[-2] not in "aeiou":
+            out.add(word[:-1] + "ies")
+    return out
+
+
 def _token_variants(tok: str) -> set[str]:
     """Build exact word + singular/plural + spelling-synonym variants (no blind prefix slicing)."""
     low = tok.lower()
-    alts = {low}
-    syn = SPELLING_SYNONYMS.get(low)
-    if syn:
-        alts.add(syn)
-    if low.isascii() and low.isalpha():
-        if low.endswith("ies") and len(low) > 4:
-            alts.add(low[:-3] + "y")
-        elif low.endswith(("ses", "xes", "zes", "ches", "shes")) and len(low) > 4:
-            alts.add(low[:-2])
-        elif low.endswith("es") and len(low) > 3:
-            alts.add(low[:-2])
-            alts.add(low[:-1])
-        elif low.endswith("s") and not low.endswith("ss") and len(low) > 3:
-            alts.add(low[:-1])
-        else:
-            alts.add(low + "s")
-            if low.endswith(("s", "x", "z", "ch", "sh")):
-                alts.add(low + "es")
-            elif low.endswith("y") and len(low) > 2 and low[-2] not in "aeiou":
-                alts.add(low[:-1] + "ies")
+    base_forms = _inflect_ascii_word(low)
+    syn_seeds: set[str] = set()
+    for form in base_forms:
+        syn = SPELLING_SYNONYMS.get(form)
+        if syn:
+            syn_seeds.add(syn)
+    alts = set(base_forms)
+    for syn in syn_seeds:
+        alts.update(_inflect_ascii_word(syn))
     return alts
 
 
@@ -802,8 +814,11 @@ def explain_mechanic(
         tags = [str(x).lower() for x in json.loads(row["tags_json"])]
         row_keys = set(row.keys())
         prior_0_5 = str(row["prior_rule_0_5"] or "") if "prior_rule_0_5" in row_keys else ""
+        formula_txt = str(row["formula_expr"] or "") if "formula_expr" in row_keys else ""
         header_hay = f"{slug.replace('_', ' ')} {slug} {title} {' '.join(tags)}".lower()
-        body_hay = f"{row['poe2_live_rule']} {row['poe1_or_stale_trap']} {prior_0_5}".lower()
+        body_hay = (
+            f"{row['poe2_live_rule']} {row['poe1_or_stale_trap']} {prior_0_5} {formula_txt}"
+        ).lower()
         hay = f"{header_hay} {body_hay}"
         header_words = _word_tokens(header_hay)
         all_words = header_words | _word_tokens(body_hay)

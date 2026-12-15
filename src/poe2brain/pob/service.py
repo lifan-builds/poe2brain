@@ -888,6 +888,7 @@ class BuildService:
         }
         if include_unobtainable:
             params["includeRemoved10"] = True
+            params["includeUnobtainable"] = True
         else:
             params["excludeGems"] = sorted(_POB2_1_0_REMOVED_SUPPORTS)
         if group_index is not None:
