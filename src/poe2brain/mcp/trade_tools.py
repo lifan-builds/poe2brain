@@ -127,6 +127,8 @@ def execute_find_upgrades(
     normalize_craft_topoff: bool = True,
     include_unfinished: bool = False,
     limit: int = 10,
+    curate: bool = True,
+    top_k: int = 3,
     league: str = DEFAULT_LEAGUE,
 ) -> dict[str, Any]:
     require_live_market(
@@ -156,12 +158,22 @@ def execute_find_upgrades(
             min_spirit=min_spirit,
             stat_filters=stat_filters,
             securable_only=securable_only,
-            candidate_limit=limit,
+            candidate_limit=max(limit, top_k * 4) if curate else limit,
             sort=sort,
             normalize_craft_topoff=normalize_craft_topoff,
             include_unfinished=include_unfinished,
         )
-        return report.model_dump(mode="json")
+        out = report.model_dump(mode="json")
+        if len(out.get("candidates") or ()) > limit:
+            out["candidates"] = out["candidates"][:limit]
+        if curate:
+            from poe2brain.trade.value_picks import curate_from_live_upgrade_report
+
+            curated = curate_from_live_upgrade_report(report, top_k=top_k)
+            out["top_picks"] = [p.model_dump(mode="json") for p in curated.top_picks]
+            out["market_summary"] = curated.market_summary.model_dump(mode="json")
+            out["fallback_search_url"] = curated.fallback_search_url
+        return out
 
     target = None
     if include_unfinished:
@@ -184,10 +196,36 @@ def execute_find_upgrades(
         max_price_exalted=max_exalted,
         min_spirit=min_spirit if min_spirit > 0 else None,
         securable_only=securable_only,
-        limit=limit,
+        limit=max(limit, top_k * 4) if curate else limit,
         sort=sort,
     )
     out = pc_res.model_dump(mode="json")
+    if len(out.get("listings") or ()) > limit:
+        out["listings"] = out["listings"][:limit]
+    if curate:
+        from poe2brain.trade.value_picks import curate_value_picks
+
+        curated = curate_value_picks(
+            listings=pc_res.listings,
+            league=league,
+            slot=equip_slot,
+            category=equip_slot,
+            target_label=equip_slot,
+            securable_only=securable_only,
+            max_price_exalted=max_exalted,
+            top_k=top_k,
+            divine_exalted=(
+                round(pc_res.estimated_exalted / pc_res.estimated_divine, 4)
+                if pc_res.estimated_exalted and pc_res.estimated_divine
+                else None
+            ),
+            fallback_search_url=pc_res.trade_url,
+            total_market_matches=pc_res.total_matches,
+            base_query=target,
+        )
+        out["top_picks"] = [p.model_dump(mode="json") for p in curated.top_picks]
+        out["market_summary"] = curated.market_summary.model_dump(mode="json")
+        out["fallback_search_url"] = curated.fallback_search_url
     if target is not None:
         from poe2brain.trade.upgrade_queries import compare_unfinished_upgrades
 
@@ -808,9 +846,11 @@ def poe2_find_upgrades(
     normalize_craft_topoff: bool = True,
     include_unfinished: bool = False,
     stat_filters: list[str] | None = None,
+    curate: bool = True,
+    top_k: int = 3,
     open_browser: bool = False,
 ) -> dict[str, Any]:
-    """Rank gains, rolls or value per Ex."""
+    """Curate Top-K best value-per-Ex slot upgrades (top_picks) via PoB2 or roll scoring."""
     return common._safe_tool_call(
         lambda: execute_find_upgrades(
             equip_slot=equip_slot,
@@ -826,6 +866,8 @@ def poe2_find_upgrades(
             normalize_craft_topoff=normalize_craft_topoff,
             include_unfinished=include_unfinished,
             limit=limit,
+            curate=curate,
+            top_k=top_k,
             league=league,
         ),
         open_browser=open_browser or None,
@@ -1033,6 +1075,9 @@ def execute_trade_link(
     search_stats: str | None = None,
     search_domain: str = "explicit",
     search_limit: int = 10,
+    curate: bool = False,
+    top_k: int = 3,
+    shopping_list: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     from poe2brain.trade.link_builder import (
         build_trade_link,
@@ -1040,12 +1085,150 @@ def execute_trade_link(
         search_trade_stats,
     )
 
+    eff_securable = (
+        True
+        if (buyout_only or securable)
+        else (False if online else (status.strip().lower() == "securable"))
+    )
+    if shopping_list is not None:
+        from poe2brain.trade.value_picks import curate_shopping_list
+
+        shop_rep = curate_shopping_list(
+            shopping_list,
+            league=league,
+            top_k=top_k,
+            securable_only=eff_securable,
+            from_build=from_build,
+            trade2_client=(
+                common.get_trade2_client() if get_game_realm() != GameRealm.CN else None
+            ),
+        )
+        if open_browser:
+            from poe2brain.trade.link_builder import open_trade_links
+
+            urls = [
+                (s.top_picks[0].buy_url if s.top_picks else s.fallback_search_url)
+                for s in shop_rep.slots
+            ]
+            open_trade_links([u for u in urls if u])
+        return shop_rep.model_dump(mode="json")
+
     categories = category if isinstance(category, list) else [category]
     if not categories:
         raise ValueError("Provide at least one category")
     multi = len(categories) > 1
     if multi and (list_presets or search_stats or exchange_want):
         raise ValueError("Multiple categories are for item searches only")
+    if curate and not list_presets and search_stats is None and not exchange_want:
+        from poe2brain.trade.value_picks import curate_shopping_list, search_and_curate_picks
+
+        t_client = common.get_trade2_client() if get_game_realm() != GameRealm.CN else None
+        if multi:
+            specs = [
+                {
+                    "slot": str(cat),
+                    "category": cat,
+                    "preset": preset,
+                    "base_type": base_type,
+                    "unique_name": unique_name,
+                    "rarity": rarity,
+                    "stats": stats,
+                    "any_stats": any_stats,
+                    "min_any_match": min_any_match,
+                    "weighted_stats": weighted_stats,
+                    "min_weight": min_weight,
+                    "max_weight": max_weight,
+                    "exclude_stats": exclude_stats,
+                    "min_price": min_price,
+                    "max_price": max_price,
+                    "price_currency": price_currency,
+                    "max_gold_fee": max_gold_fee,
+                    "corrupted": corrupted,
+                    "min_ilvl": min_ilvl,
+                    "max_level": max_level,
+                    "min_quality": min_quality,
+                    "min_dps": min_dps,
+                    "min_pdps": min_pdps,
+                    "min_edps": min_edps,
+                    "min_ar": min_ar,
+                    "min_ev": min_ev,
+                    "min_es": min_es,
+                    "min_spirit": min_spirit,
+                    "min_sockets": min_sockets,
+                }
+                for cat in categories
+            ]
+            shop_rep = curate_shopping_list(
+                specs,
+                league=league,
+                top_k=top_k,
+                securable_only=eff_securable,
+                from_build=from_build,
+                trade2_client=t_client,
+            )
+            if open_browser:
+                from poe2brain.trade.link_builder import open_trade_links
+
+                urls = [
+                    (s.top_picks[0].buy_url if s.top_picks else s.fallback_search_url)
+                    for s in shop_rep.slots
+                ]
+                open_trade_links([u for u in urls if u])
+            return shop_rep.model_dump(mode="json")
+
+        picks_rep = search_and_curate_picks(
+            league=league,
+            category=categories[0],
+            base_type=base_type,
+            unique_name=unique_name,
+            rarity=rarity,
+            preset=preset,
+            stats=stats,
+            any_stats=any_stats,
+            min_any_match=min_any_match,
+            weighted_stats=weighted_stats,
+            min_weight=min_weight,
+            max_weight=max_weight,
+            exclude_stats=exclude_stats,
+            min_price=min_price,
+            max_price=max_price,
+            price_currency=price_currency,
+            max_gold_fee=max_gold_fee,
+            securable_only=eff_securable,
+            corrupted=corrupted,
+            min_ilvl=min_ilvl,
+            max_level=max_level,
+            min_quality=min_quality,
+            min_dps=min_dps,
+            min_pdps=min_pdps,
+            min_edps=min_edps,
+            min_ar=min_ar,
+            min_ev=min_ev,
+            min_es=min_es,
+            min_spirit=min_spirit,
+            min_sockets=min_sockets,
+            gem_level=gem_level,
+            min_gem_level=min_gem_level,
+            gem_sockets=gem_sockets,
+            min_gem_sockets=min_gem_sockets,
+            from_build=from_build,
+            top_k=top_k,
+            trade2_client=t_client,
+        )
+        if open_browser:
+            from poe2brain.trade.link_builder import open_trade_links
+
+            target_url = (
+                picks_rep.top_picks[0].buy_url
+                if picks_rep.top_picks
+                else picks_rep.fallback_search_url
+            )
+            if target_url:
+                open_trade_links([target_url])
+        out_curated = picks_rep.model_dump(mode="json")
+        out_curated["trade_url"] = picks_rep.fallback_search_url
+        out_curated["league"] = picks_rep.market_summary.league
+        return out_curated
     if live is None:
         live = not multi or fetch_sample > 0
 

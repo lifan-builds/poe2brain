@@ -9,6 +9,13 @@ Keep each Copy Item rarity header and append its optional price (`~price 2 divin
 - Quote via `poe2_currency_price`. Exalted = 1.0. Keep missing quotes null. Include league, source, `fetched_at` and `data_age_seconds`. Report Gold separately. Use `history=true` for a time series and `poe2_market_scan` for movers or replay. Check `poe2_status(rate_limits=true)` before large batches.
 - Use `poe2_farming_strategy`, `poe2_boss_ev` and `poe2_scan_arbitrage` for farming, entry costs and exchange spreads. Check stock on each leg and report Gold efficiency. Distinguish expected returns from guaranteed proceeds.
 
+## Curated Top-K Value Picks (Mandatory Buying Rule)
+
+Whenever recommending items to buy (uniques, weapons, armour, jewels, rings, belts, amulets, or skill/support gems), **never dump raw listing tables, `price: asc`-only floor junk, or generic multi-item search URLs**. Always curate and present ONLY the **Top 2–3 best stat-per-price concrete listings**:
+- Use `poe2_trade_link(..., curate=true, top_k=3)` (or `shopping_list=[...]` for multi-slot shopping lists) or `poe2_find_upgrades(..., curate=true, top_k=3)` / CLI `poe2 trade picks`.
+- **Dual-pass discovery & ALL mod layers:** `curate=true` / `poe2 trade picks` automatically collects a deduplicated union of `price: asc` AND stat/weight/sockets-descending candidates **within `price.max`** (so 3C–5C high-roll or pre-socketed bargains are never buried behind 2C floor junk) and scores **all PoE2 item mod layers** — `runeMods` (pre-socketed runes/soul cores), `enchantMods` (pre-anoints), `corruptedMods`, `implicitMods`, `desecratedMods`, `fracturedMods`, `craftedMods`, `sockets`, and `quality`.
+- **Exact 1-item direct `buy_url`:** For every curated pick (`top_picks`), present `item_name`, `seller_account`, exact standout rolls & `roll_percentile`, unified price (`price_ex` / `price_div`), PoB2 `pob_gain_pct` & `gain_per_ex` (when a build is loaded), `why_best_value` (`discount_vs_median_pct`), and its 1-item account-pinned `buy_url` (`trade_filters.filters.account.input = seller_account` + exact name/type, `status: securable`, price, `ilvl`, sockets — opening **only that 1 listing** ready for `Travel to Hideout`), plus one threshold `fallback_search_url` in case that listing sells out.
+
 ## Shopping links and shared IP limits
 
 Prepare links offline when the player just needs searches. For several slots use

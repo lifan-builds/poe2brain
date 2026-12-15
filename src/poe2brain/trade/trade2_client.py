@@ -139,6 +139,7 @@ def parse_structured_mods(item_obj: Mapping[str, Any]) -> list[ParsedMod]:
     """
     mod_sections: tuple[tuple[str, ModDomain], ...] = (
         ("enchantMods", ModDomain.ENCHANT),
+        ("corruptedMods", ModDomain.CORRUPTED),
         ("runeMods", ModDomain.RUNE),
         ("implicitMods", ModDomain.IMPLICIT),
         ("fracturedMods", ModDomain.FRACTURED),
@@ -258,7 +259,12 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
     try:
         rarity = ItemRarity(rarity_raw.lower())
     except ValueError:
-        rarity = ItemRarity.UNIQUE if rarity_raw.lower() == "uniquefoil" else ItemRarity.RARE
+        if item_obj.get("frameType") == 4:
+            rarity = ItemRarity.GEM
+        elif rarity_raw.lower() == "uniquefoil":
+            rarity = ItemRarity.UNIQUE
+        else:
+            rarity = ItemRarity.RARE
 
     ilvl = int(item_obj["ilvl"]) if isinstance(item_obj.get("ilvl"), (int, float)) else None
     identified = bool(item_obj.get("identified", True))
@@ -278,7 +284,17 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
         ParsedMod(raw_text=line, domain=ModDomain.SKILL, affix_side=AffixSide.SKILL)
         for line in skill_lines
     )
-    rune_sockets = extract_rune_sockets(item_obj)
+    raw_socks = item_obj.get("sockets")
+    if rarity == ItemRarity.GEM:
+        rune_sockets = 0
+        gem_sockets = (
+            len(raw_socks)
+            if isinstance(raw_socks, Sequence) and len(raw_socks) > 0
+            else props.get("gem_sockets")
+        )
+    else:
+        rune_sockets = extract_rune_sockets(item_obj)
+        gem_sockets = None
 
     pdps = _safe_float(ext.get("pdps"))
     edps = _safe_float(ext.get("edps"))
@@ -307,6 +323,7 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
         reload_time=props.get("reload_time"),
         rune_sockets=rune_sockets,
         gem_level=props.get("gem_level"),
+        gem_sockets=gem_sockets,
         requirements=reqs,
         corrupted=corrupted,
         sanctified=sanctified,
@@ -903,7 +920,10 @@ class Trade2Client:
         )
 
         acct_obj = listing.get("account") if isinstance(listing.get("account"), Mapping) else {}
-        account_name = str(acct_obj.get("name") or "unknown")
+        account_name = str(acct_obj.get("name") or "unknown").strip() or "unknown"
+        disc = str(acct_obj.get("discriminator") or "").strip()
+        if disc and account_name != "unknown" and "#" not in account_name:
+            account_name = f"{account_name}#{disc}"
         online = acct_obj.get("online") is not None and acct_obj.get("online") is not False
 
         parsed_item = parse_fetch_item(item_obj)

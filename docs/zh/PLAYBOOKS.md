@@ -64,15 +64,25 @@ uv run poe2 pob what-if --slot main --borrow-from ref --borrow-slot "Weapon 1" -
 
 ---
 
-## 工作流 3：预算内市集按 PoB2 权重找提升 & 四倍仓一键分拣
+## 工作流 3：属性性价比精选直买 (Top-K Picks)、预算内 PoB2 找提升 & 四倍仓一键分拣
+
+> **铁律（严禁甩原始列表 / 单看最低价 / 泛泛链接）：** 所有装备、暗金（如兽腹 / 火花之花）、珠宝、首饰、技能与辅助宝石的购买推荐，**必须精选 Top 2–3 件属性性价比最高的直买一口价挂单**，并严格遵守两条市集铁律：
+> 1. **单件精准直买链接 (`buy_url`)：** 每条精选必须展示 `item_name`、卖家账号 `seller_account`、精确词缀与分位、统一崇高/神圣价格、同档中位价折扣（及 PoB2 每崇高提升率），且 `buy_url` 必须锁定 `trade_filters.filters.account.input = seller_account`（配合精确名称/基底、`securable` 直买状态、一口价、`ilvl` 与孔数），点击后**只打开这唯一 1 件挂单**直接点 `前往藏身处 (Travel to Hideout)` 购买；另附 1 条阈值兜底搜索链接 `fallback_search_url` 防售罄。
+> 2. **双路采集 (`price: asc` + `price.max` 内属性降序) 与全词缀层评分：** 绝不只看 `price: asc` 首页的 2C 零孔白板垃圾！必须在 `price.max` 预算上限内同时合并「最低价」与「高词缀 / 加权和 / 带孔降序」两路候选并去重，且完整解析评分 PoE2 **全部词缀层**——包括已镶嵌符文/魂核 `runeMods`（如兽腹自带双孔 `+111 最大生命` 或奥尔杜尔遗产符文）、项链预涂油 `enchantMods`、瓦尔腐化词缀、`implicitMods`、`desecratedMods`（亵渎）、`fracturedMods`（分裂）、孔数 `sockets` 与品质 `quality`。
 
 ```bash
+# 0. 属性性价比精选直买（默认 --top-k 3，自动去重同卖家刷屏、识别暗金 SQLite 词缀区间与同档中位价折扣）
+uv run poe2 trade picks --unique "Belly of the Beast" --max-price 50ex --top-k 3
+uv run poe2 trade picks -c ring -s "life >= 70" -w "total res:2" -w "life:1" --max-price 30ex
+uv run poe2 trade picks --shopping-list shopping.json --top-k 3
+
 # 1. 自动按 PoB2 真实边际权重搜市集，自动给未腐化装备补满 20% 品质 + 孔位 + 高级符文
-#    再按真实总成本与 DPS/EHP 性价比排序
+#    加 --curate 直接输出 Top 3 最高性价比直买推荐
 uv run poe2 trade upgrades \
   --equip-slot "Weapon 1" \
   --max-exalted 50 \
-  --slot main
+  --slot main \
+  --curate --top-k 3
 
 # 2. 单件装备 Ctrl+C 实时估价（结合全服行情并标记压价异常号）
 uv run poe2 trade check --file item.txt

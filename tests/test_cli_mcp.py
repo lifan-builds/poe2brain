@@ -174,6 +174,7 @@ def test_skill_readme_mcp_and_cli_catalogs() -> None:
         ["pob", "verify", "--help"],
         ["pob", "daemon", "--help"],
         ["trade", "link", "--help"],
+        ["trade", "picks", "--help"],
         ["craft", "next", "--help"],
         ["craft", "sweetspot", "--help"],
         ["craft", "omens", "--help"],
