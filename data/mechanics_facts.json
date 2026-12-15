@@ -1133,7 +1133,7 @@
   },
   {
     "slug": "item_rarity_diminishing_returns_and_negative_mf",
-    "title": "Player Item Rarity (IIR) 100–125% Sweet Spot, Area Rarity Multiplier & Negative-Rarity Farming",
+    "title": "Player Item Rarity (IIR) Sweet Spot [community empirical estimate], Area Rarity Multiplier & Negative-Rarity Farming",
     "category": "atlas",
     "tags": [
       "item rarity",
@@ -1146,8 +1146,8 @@
       "farming"
     ],
     "poe1_or_stale_trap": "Assuming PoE1's rule that Item Rarity ignores currency drops, stacking 300%+ IIR at the cost of clear speed on Day 1, or ignoring Negative Rarity for white crafting bases.",
-    "poe2_live_rule": "In PoE2, Player Item Rarity (IIR) upgrades both equipment AND currency drop tiers and multiplies with Area/Map Rarity, but suffers steep diminishing returns past ~125–150%. Target ~100–125% Player IIR once clear speed and resists are locked (Day 1 prioritizes Atlas speed over IIR). Conversely, Negative Player IIR (<0%, e.g. negative-rarity Ventor's Gamble) suppresses Normal->Magic/Rare upgrades to flood ilvl 82 / Exceptional (21%+ quality / 3-socket) white crafting bases. Conquerors of Wraeclast global faction sieges over 100+ castles also grant regional rarity/special-map bonuses, while Tablet Waystone Quantity does not multiply Crisis/Origin Boss Fragment drops (Waystone mods only).",
-    "formula_expr": "SweetSpot(PlayerIIR) = 100%..125%; DiminishingPlateau > 150%; WhiteBaseFarm < 0%",
+    "poe2_live_rule": "Official PoE2 rules: Player Item Rarity (IIR) upgrades both equipment AND currency drop tiers and multiplies with Area/Map Rarity; Negative Player IIR (<0%, e.g. negative-rarity Ventor's Gamble) suppresses Normal->Magic/Rare upgrades to produce more ilvl 82 / Exceptional white crafting bases; Conquerors of Wraeclast global faction sieges grant regional rarity bonuses, while Tablet Waystone Quantity does not multiply Crisis/Origin Boss Fragment drops (Waystone mods only). [community empirical estimate] / [社区经验估计]: GGG does not publish the exact diminishing-returns formula, and community mapping tests place practical diminishing returns past ~125–150% Player IIR with a common mapping sweet spot around ~100–125% once clear speed and resistances are locked (Day 1 prioritizes Atlas speed over IIR).",
+    "formula_expr": "Official: PlayerIIR applies to Gear + Currency & multiplies AreaRarity; WhiteBaseFarm < 0% | [community empirical estimate] SweetSpot ~= 100%..125%, Plateau > 150%",
     "source_ref": "PoB2 CalcPerform.lua EffectiveLootRarityMod & PoE2 Mapping Economy; Official GGG PoE2 1.0.0 Patch Notes (https://pathofexile2.com/community/post/683)",
     "patch_verified": "1.0.0",
     "changed_in_patch": "1.0.0",
@@ -1222,6 +1222,7 @@
       "runic ward",
       "djinn barya",
       "relic",
+      "relic quantity",
       "zarokh",
       "rattlecage",
       "ascendancy"
@@ -3127,6 +3128,33 @@
     "patch_verified": "1.0.0",
     "changed_in_patch": "1.0.0",
     "prior_rule_0_5": "Trap weapons did not exist in 0.5.5; Resistance Fluxes lacked duplicate-type guardrails; Prospero's Coins did not exist.",
+    "pob2_calc_status": "modeled",
+    "preliminary": false
+  },
+  {
+    "slug": "maximum_charges_1_0_tree_cap",
+    "title": "1.0 Maximum Power, Frenzy & Endurance Charges (Base 3 + Passive Tree Cap +1 = 4)",
+    "category": "combat",
+    "tags": [
+      "maximum charges",
+      "maximum power charges",
+      "maximum frenzy charges",
+      "maximum endurance charges",
+      "power charges",
+      "frenzy charges",
+      "endurance charges",
+      "overflowing power",
+      "fervour",
+      "endurance",
+      "charges"
+    ],
+    "poe1_or_stale_trap": "Assuming the PoE2 passive tree still grants +2 Maximum Power / Frenzy / Endurance Charges (5 total from tree alone) or assuming Charges grant PoE1 inherent crit/speed/phys-DR buffs without spending them.",
+    "poe2_live_rule": "Every character has a base maximum of 3 Power Charges, 3 Frenzy Charges, and 3 Endurance Charges. In PoE2 1.0.0, the passive tree cap from standard notables was reduced from +2 to +1 per charge type: Overflowing Power (node 65204) grants +1 to Maximum Power Charges, Fervour (node 21537) grants +1 to Maximum Frenzy Charges, and Endurance (node 5663) grants +1 to Maximum Endurance Charges — yielding 3 base + 1 tree = 4 Maximum Charges without gear, unique items, or ascendancy sources. Remember that PoE2 Charges carry no inherent passive stat buffs on their own and exist to be consumed by skills/supports unless modified by specific items or passives.",
+    "formula_expr": "MaxCharges(Base + StandardTree, 1.0.0) = 3 + 1 = 4 (Overflowing Power / Fervour / Endurance each grant +1)",
+    "source_ref": "GGG 1.0.0.2 SQLite passive_nodes [65204 Overflowing Power, 21537 Fervour, 5663 Endurance] | Official GGG PoE2 1.0.0 Patch Notes (https://pathofexile2.com/community/post/683)",
+    "patch_verified": "1.0.0",
+    "changed_in_patch": "1.0.0",
+    "prior_rule_0_5": "Pre-1.0 passive tree granted up to +2 Maximum Power / Frenzy / Endurance Charges from standard notables (3 + 2 = 5 from tree).",
     "pob2_calc_status": "modeled",
     "preliminary": false
   }

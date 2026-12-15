@@ -21,9 +21,15 @@ from poe2brain.knowledge.tablet.data import (
 )
 from poe2brain.knowledge.tablet.models import TabletGoal, TabletModOption, _TabletBaseRecord
 
-_USES_REMAINING_RE = re.compile(r"(?P<uses>\d+)(?:\(\d+-\d+\))?\s+uses remaining", re.I)
+_USES_REMAINING_RE = re.compile(
+    r"(?:(?P<uses>\d+)(?:\(\d+-\d+\))?\s+uses remaining"
+    r"|(?:剩余|剩餘)\s*(?P<zh_uses>\d+)\s*次使用(?:次数|次數))",
+    re.I,
+)
 _TABLET_IMPLICIT_LINE_RE = re.compile(
     r"^(?:\d+(?:\(\d+-\d+\))?\s+uses remaining"
+    r"|(?:剩余|剩餘)\s*\d+\s*次使用(?:次数|次數)"
+    r"|(?:为|為)一张地[图圖]添加.+"
     r"|Adds .+ to a Map"
     r"|Empowers the Map Boss of a Map"
     r"|Maps contain an? .+ Encounter)$",
@@ -79,10 +85,12 @@ def _normalize_match_text(text: str) -> str:
     norm = _ROLL_RANGE_CAPTURE_RE.sub("#", text.strip().lower())
     norm = _NUMBER_RE.sub("#", norm)
     norm = norm.replace("+#", "#")
-    norm = re.sub(r"^(?:area|map)\s+has\s+", "", norm)
-    norm = re.sub(r"^(?:area|map)\s+is\s+", "area is ", norm)
-    norm = re.sub(r"\bin\s+(?:your\s+maps?|this\s+area|maps?)\b", "", norm)
+    norm = re.sub(r"^(?:your\s+maps?|maps?|areas?)\s+contain(?:s)?\s+", "area contains ", norm)
+    norm = re.sub(r"^(?:your\s+maps?|maps?|areas?)\s+(?:has|have)\s+", "", norm)
+    norm = re.sub(r"^(?:your\s+maps?|maps?|areas?)\s+(?:is|are)\s+", "area is ", norm)
+    norm = re.sub(r"\bin\s+(?:affected\s+maps?|your\s+maps?|this\s+area|areas?|maps?)\b", "", norm)
     norm = re.sub(r"\bincreased\s+number\s+of\s+", "increased ", norm)
+    norm = re.sub(r"\ban?\s+additional\b", "# additional", norm)
     norm = re.sub(r"\s+", " ", norm).strip()
     for plural, singular in _PLURAL_NORMALIZATIONS:
         norm = re.sub(rf"\b{plural}\b", singular, norm)
@@ -267,12 +275,23 @@ def resolve_tablet_slug(query: str, catalog: dict[str, _TabletBaseRecord] | None
                 return slug
 
     for alias, slug in sorted(TABLET_ALIASES.items(), key=lambda kv: len(kv[0]), reverse=True):
-        if alias in ("precursor tablet", "generic", "generic tablet"):
+        if alias in (
+            "precursor tablet",
+            "generic",
+            "generic tablet",
+            "先驱石板",
+            "先驅石板",
+            "通用碑牌",
+        ):
             continue
         if alias in base_norm or alias.replace(" ", "") in compact:
             return slug
 
-    if "precursor tablet" in base_norm or base_norm == "tablet":
+    if (
+        "precursor tablet" in base_norm
+        or base_norm == "tablet"
+        or any(tok in compact for tok in ("先驱石板", "先驅石板", "通用碑牌"))
+    ):
         return "Irradiated_Tablet"
 
     valid = ", ".join(s.replace("_", " ") for s in ALL_TABLET_SLUGS)

@@ -301,6 +301,53 @@ def trade_item_labels(http: Poe2HttpClient) -> dict[str, dict[str, str]]:
     }
 
 
+_SINGULAR_TO_PLURAL_NOUNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bRare Chest$", re.I), "Rare Chests"),
+    (re.compile(r"\bMagic Chest$", re.I), "Magic Chests"),
+    (re.compile(r"\bEssence$", re.I), "Essences"),
+    (re.compile(r"\bShrine$", re.I), "Shrines"),
+    (re.compile(r"\bStrongbox$", re.I), "Strongboxes"),
+    (re.compile(r"\bRogue Exile$", re.I), "Rogue Exiles"),
+    (re.compile(r"\bAzmeri Spirit$", re.I), "Azmeri Spirits"),
+    (re.compile(r"\bSummoning Circle$", re.I), "Summoning Circles"),
+    (re.compile(r"\bAbyss$", re.I), "Abysses"),
+    (re.compile(r"\bBreach$", re.I), "Breaches"),
+    (re.compile(r"\bRare Monster$", re.I), "Rare Monsters"),
+)
+
+
+def generalize_singular_plural_modifiers(templates: dict[str, str]) -> dict[str, str]:
+    """Derive `# 个额外的` / `# 個額外的` plural templates from singular CN/TW templates."""
+    out = dict(templates)
+    for zh, en in list(templates.items()):
+        if "#" in zh or "#" in en:
+            continue
+        for zh_sing, zh_pl in (
+            ("一个额外的", "# 个额外的"),
+            ("一個額外的", "# 個額外的"),
+            ("1个额外的", "# 个额外的"),
+            ("1個額外的", "# 個額外的"),
+            ("1 个额外的", "# 个额外的"),
+            ("1 個額外的", "# 個額外的"),
+        ):
+            if zh_sing not in zh:
+                continue
+            en_pl = re.sub(r"\ban?\s+additional\b", "# additional", en, count=1, flags=re.I)
+            if en_pl == en:
+                en_pl = re.sub(r"\b1\s+additional\b", "# additional", en, count=1, flags=re.I)
+            if en_pl == en or en_pl.count("#") != 1:
+                continue
+            for pat, repl in _SINGULAR_TO_PLURAL_NOUNS:
+                en_pl = pat.sub(repl, en_pl)
+            zh_gen = zh.replace(zh_sing, zh_pl, 1)
+            zh_spaced = re.sub(r"(?<=[\u3400-\u9fff])#", " #", zh_gen)
+            zh_compact = zh_gen.replace("# 个", "#个").replace("# 個", "#個")
+            out.setdefault(zh_spaced, en_pl)
+            out.setdefault(zh_gen, en_pl)
+            out.setdefault(zh_compact, en_pl)
+    return out
+
+
 def trade_modifier_templates(
     http: Poe2HttpClient,
 ) -> tuple[dict[str, str], list[list[str]]]:
@@ -588,8 +635,35 @@ def sync_all() -> None:
                 if zh_tw and _CJK_RE.search(zh_tw):
                     _add_alias(cat, en_nm, "zh-TW", zh_tw)
 
-    entity_aliases.sort()
     seed_path = BUNDLED_DATA_DIR / "zh_localization.json.gz"
+    if seed_path.is_file():
+        with gzip.open(seed_path, "rt", encoding="utf-8") as prev_gz:
+            prev_doc = json.load(prev_gz)
+        for cat, prev_map in (prev_doc.get("build_names") or {}).items():
+            if cat in data and isinstance(prev_map, dict):
+                for en_nm, zh_nm in prev_map.items():
+                    if en_nm and zh_nm and _CJK_RE.search(str(zh_nm)):
+                        data[cat].setdefault(str(en_nm), str(zh_nm))
+        for row in prev_doc.get("entity_aliases") or []:
+            if (
+                isinstance(row, list)
+                and len(row) == 4
+                and row[0] != "trade_stat"
+                and _CJK_RE.search(str(row[3]))
+            ):
+                _add_alias(str(row[0]), str(row[1]), str(row[2]), str(row[3]))
+        for prev_zh, prev_en in (prev_doc.get("item_modifiers") or {}).items():
+            if (
+                prev_zh
+                and prev_en
+                and _CJK_RE.search(str(prev_zh))
+                and "DNT" not in str(prev_zh)
+                and "DNT" not in str(prev_en)
+            ):
+                templates.setdefault(str(prev_zh), str(prev_en))
+
+    templates = generalize_singular_plural_modifiers(templates)
+    entity_aliases.sort()
     with (
         gzip.GzipFile(seed_path, "wb", mtime=0) as raw,
         io.TextIOWrapper(raw, encoding="utf-8") as gz,

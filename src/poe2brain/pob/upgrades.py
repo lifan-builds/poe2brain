@@ -2,6 +2,7 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
@@ -353,8 +354,7 @@ def _to_item_upgrade_diff(
     if spirit_unreserved_after is not None:
         if spirit_unreserved_before is not None:
             breaks_spirit = (spirit_unreserved_after < 0) and (
-                spirit_unreserved_before >= 0
-                or spirit_unreserved_after < spirit_unreserved_before
+                spirit_unreserved_before >= 0 or spirit_unreserved_after < spirit_unreserved_before
             )
         else:
             breaks_spirit = spirit_unreserved_after < 0
@@ -403,9 +403,7 @@ def _to_item_upgrade_diff(
             b_def = 0
         if a_def > 0 and (b_def == 0 or a_def > b_def):
             breaks_attrs = True
-            if not any(
-                "unmet " in w.lower() and attr_label.lower() in w.lower() for w in warnings
-            ):
+            if not any("unmet " in w.lower() and attr_label.lower() in w.lower() for w in warnings):
                 warnings.append(
                     f"Unmet build {attr_label} requirement after swap "
                     f"({a_req_i} required, {a_have_i} available)"
@@ -729,16 +727,12 @@ def compare_slots(
     eff_a = stats_a.full_dps if stats_a.full_dps > 0 else stats_a.effective_dps
     eff_b = stats_b.full_dps if stats_b.full_dps > 0 else stats_b.effective_dps
     eff_delta = round(eff_b - eff_a, 2)
-    eff_pct = (
-        round((eff_delta / eff_a) * 100.0, 2) if eff_a > 0 else (100.0 if eff_b > 0 else 0.0)
-    )
+    eff_pct = round((eff_delta / eff_a) * 100.0, 2) if eff_a > 0 else (100.0 if eff_b > 0 else 0.0)
 
     ehp_a = stats_a.total_ehp
     ehp_b = stats_b.total_ehp
     ehp_delta = round(ehp_b - ehp_a, 2)
-    ehp_pct = (
-        round((ehp_delta / ehp_a) * 100.0, 2) if ehp_a > 0 else (100.0 if ehp_b > 0 else 0.0)
-    )
+    ehp_pct = round((ehp_delta / ehp_a) * 100.0, 2) if ehp_a > 0 else (100.0 if ehp_b > 0 else 0.0)
 
     stat_deltas = {
         "life": round(stats_b.life - stats_a.life, 2),
@@ -762,14 +756,10 @@ def compare_slots(
     }
 
     items_a = {
-        str(it["slot"]): it
-        for it in insp_a["items"]
-        if isinstance(it, Mapping) and it.get("slot")
+        str(it["slot"]): it for it in insp_a["items"] if isinstance(it, Mapping) and it.get("slot")
     }
     items_b = {
-        str(it["slot"]): it
-        for it in insp_b["items"]
-        if isinstance(it, Mapping) and it.get("slot")
+        str(it["slot"]): it for it in insp_b["items"] if isinstance(it, Mapping) and it.get("slot")
     }
     all_eq_slots = list(dict.fromkeys([*items_a.keys(), *items_b.keys()]))
 
@@ -951,12 +941,8 @@ def compare_slots(
     asc_names_a = {nm for nm in asc_map_a.values() if nm}
     asc_names_b = {nm for nm in asc_map_b.values() if nm}
 
-    alloc_ids_a = {
-        int(nid) for nid in (tree_a.get("allocatedNodeIds") or []) if int(nid) < 65536
-    }
-    alloc_ids_b = {
-        int(nid) for nid in (tree_b.get("allocatedNodeIds") or []) if int(nid) < 65536
-    }
+    alloc_ids_a = {int(nid) for nid in (tree_a.get("allocatedNodeIds") or []) if int(nid) < 65536}
+    alloc_ids_b = {int(nid) for nid in (tree_b.get("allocatedNodeIds") or []) if int(nid) < 65536}
     removed_ids = alloc_ids_a - alloc_ids_b - set(tree_a.get("nonRefundableNodeIds") or [])
     added_ids = alloc_ids_b - alloc_ids_a - set(tree_b.get("nonRefundableNodeIds") or [])
     refunded_asc = len(removed_ids & set(asc_map_a.keys()))
@@ -1161,6 +1147,16 @@ def _resist_caps(stats: Mapping[str, Any]) -> dict[str, float | None]:
     }
 
 
+def _finite_float(val: Any) -> float | None:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
 def execute_rank_uniques(
     service: BuildService,
     *,
@@ -1181,7 +1177,7 @@ def execute_rank_uniques(
         candidates = db.query_all(
             "SELECT name, base_type FROM uniques WHERE is_live_poe2 = 1 "
             f"AND slot_category IN ({placeholders}) "
-            "ORDER BY slot_category IN ('shield','quiver','focii') DESC, name LIMIT 60",
+            "ORDER BY slot_category IN ('shield','quiver','focii') DESC, name ASC, base_type ASC",
             categories,
         )
     fields = [
@@ -1190,37 +1186,51 @@ def execute_rank_uniques(
         *_ATTRIBUTES,
         *("Req" + key for key in _ATTRIBUTES),
     ]
+    candidate_specs = [
+        {
+            "name": str(row["name"]),
+            "baseType": str(row["base_type"] or ""),
+            "key": f"{row['name']}|{row['base_type'] or ''}",
+        }
+        for row in candidates
+    ]
     batch = service.bridge.call(
         "eval_uniques",
         {
             "slot": slot,
             "targetSlot": equipment,
             "fields": fields,
-            "names": [row["name"] for row in candidates],
+            "candidates": candidate_specs,
+            "names": [spec["name"] for spec in candidate_specs],
         },
     )
     before = batch["before"]
     before_caps = _resist_caps(before)
     ranked, unmodeled = [], []
-    for candidate in candidates:
+    results_map = batch["results"]
+    for candidate, spec in zip(candidates, candidate_specs, strict=True):
         row = dict(candidate)
-        result = batch["results"][row["name"]]
+        result = results_map.get(spec["key"]) or results_map.get(spec["name"])
+        if result is None:
+            unmodeled.append({**row, "delta": None, "reason": "missing_result"})
+            continue
         if "error" in result:
             unmodeled.append({**row, "delta": None, "reason": result["error"]})
             continue
         after = result["after"]
         caps = _resist_caps(after)
-        delta = {
-            key: after[key] - before[key]
-            if before[key] is not None and after[key] is not None
-            else None
-            for key in _RANK_METRICS
-        }
+        delta: dict[str, float | None] = {}
+        for key in _RANK_METRICS:
+            b_val = _finite_float(before.get(key))
+            a_val = _finite_float(after.get(key))
+            diff = (a_val - b_val) if (b_val is not None and a_val is not None) else None
+            delta[key] = diff if (diff is not None and math.isfinite(diff)) else None
         for key, cap in caps.items():
             base_cap = before_caps[key]
-            delta[key + "Max"] = (
-                cap - base_cap if cap is not None and base_cap is not None else None
-            )
+            c_val = _finite_float(cap)
+            bc_val = _finite_float(base_cap)
+            c_diff = (c_val - bc_val) if (c_val is not None and bc_val is not None) else None
+            delta[key + "Max"] = c_diff if (c_diff is not None and math.isfinite(c_diff)) else None
         row.update(
             delta=delta,
             resist_caps=caps,
@@ -1232,11 +1242,23 @@ def execute_rank_uniques(
                 and after["Req" + attr] > after[attr]
             },
         )
-        if delta[metric] is None:
+        metric_val = _finite_float(delta.get(metric))
+        if metric_val is None:
             unmodeled.append({**row, "reason": "missing_metric"})
         else:
             ranked.append(row)
-    ranked.sort(key=lambda row: row["delta"][metric], reverse=True)
+
+    def _rank_sort_key(row: Mapping[str, Any]) -> tuple[float, float, str, str]:
+        d_metric = _finite_float(row["delta"].get(metric))
+        d_ehp = _finite_float(row["delta"].get("TotalEHP"))
+        return (
+            -(d_metric if d_metric is not None else float("-inf")),
+            -(d_ehp if d_ehp is not None else float("-inf")),
+            str(row.get("name") or ""),
+            str(row.get("base_type") or ""),
+        )
+
+    ranked.sort(key=_rank_sort_key)
     return {
         "slot": slot,
         "equipment_slot": equipment,
@@ -1271,10 +1293,7 @@ def diff_items_batch(
             texts_by_idx[idx] = item_txt
         else:
             raw_txt = str(
-                entry.get("itemText")
-                or entry.get("item_text")
-                or entry.get("pob_item_text")
-                or ""
+                entry.get("itemText") or entry.get("item_text") or entry.get("pob_item_text") or ""
             )
             item_txt = normalize_item_text_for_pob2(raw_txt)
             req = {
@@ -1343,9 +1362,7 @@ def compute_slot_trade_weights(
             {"stat": "TotalEHP", "weightMult": 0.6},
         ]
     else:
-        raise ValueError(
-            f"Unsupported metric {metric!r} (expected FullDPS, TotalEHP, balanced)"
-        )
+        raise ValueError(f"Unsupported metric {metric!r} (expected FullDPS, TotalEHP, balanced)")
 
     params: dict[str, Any] = {
         "slot": build_slot,
@@ -1701,9 +1718,7 @@ def find_live_slot_upgrades(
             top_txt, materials, material_cost = topoff_meta_by_id[lid]
             all_in = round(base_price + material_cost, 4)
             if max_price_exalted is None or all_in <= max_price_exalted:
-                top_diff = _to_item_upgrade_diff(
-                    top_res, item_text=top_txt, price_exalted=all_in
-                )
+                top_diff = _to_item_upgrade_diff(top_res, item_text=top_txt, price_exalted=all_in)
                 top_gain = objective_gain(top_diff)
                 top_score = top_gain / all_in if sort_by_value else top_gain
                 if (
@@ -1924,8 +1939,10 @@ def build_target_checklist(
         present = {
             "gem": {
                 gem["name"]
-                for group in insp_a["skills"]["socketGroups"] if group["enabled"]
-                for gem in group["gems"] if gem["enabled"]
+                for group in insp_a["skills"]["socketGroups"]
+                if group["enabled"]
+                for gem in group["gems"]
+                if gem["enabled"]
             },
             "unique": {
                 _clean_item_title(item) for item in insp_a["items"] if item["rarity"] == "UNIQUE"
@@ -2053,10 +2070,7 @@ def build_target_checklist(
                     or 0.0
                 )
                 dps_p = float(
-                    pcts.get("FullDPS")
-                    or pcts.get("EffectiveDPS")
-                    or pcts.get("TotalDPS")
-                    or 0.0
+                    pcts.get("FullDPS") or pcts.get("EffectiveDPS") or pcts.get("TotalDPS") or 0.0
                 )
                 ehp_d = float(deltas.get("TotalEHP") or 0.0)
                 ehp_p = float(pcts.get("TotalEHP") or 0.0)

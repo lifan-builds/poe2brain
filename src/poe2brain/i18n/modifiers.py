@@ -303,6 +303,29 @@ def canonical_item_modifier(line: str) -> str:
         if len(matches) == 1:
             return tags + matches.pop()
 
+    # Singular-to-plural numeric fallback for CN/TW templates that only ship singular `一个额外的`
+    # (e.g. `地图包含 2 个额外的稀有宝箱` -> matches `地图包含一个额外的稀有宝箱`).
+    m_extra = re.search(r"(\d+)\s*([个個][额外額外]{2}的)", text)
+    if m_extra:
+        num_str, unit = m_extra.group(1), m_extra.group(2)
+        singular_key = (
+            text[: m_extra.start()]
+            + ("一个额外的" if unit.startswith("个") else "一個額外的")
+            + text[m_extra.end() :]
+        )
+        singular_en = templates.get(singular_key) or templates.get("".join(singular_key.split()))
+        if singular_en:
+            plural_en = re.sub(
+                r"\ban?\s+additional\b",
+                f"{num_str} additional",
+                singular_en,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+            if plural_en == singular_en:
+                plural_en = re.sub(r"\b1\b", num_str, singular_en, count=1)
+            return tags + plural_en
+
     # Recursive prefixes: Bonded (`羁绊：`) and Time-Lost radius grants
     for zh_prefix, en_prefix in (
         ("羁绊：", "Bonded: "),
@@ -446,8 +469,26 @@ def normalize_zh_item_clipboard(raw_text: str) -> str:
         if in_header and (tier := re.fullmatch(r"引路石[（(]\s*(?:阶级\s*)?(\d+)\s*阶?[）)]", s)):
             out_lines.append(f"Waystone (Tier {tier[1]})")
             continue
-        if uses := re.fullmatch(r"剩余\s*(\d+)\s*次使用次数", s):
-            out_lines.append(f"{uses[1]} uses remaining")
+        suffix = ""
+        s_body = s
+        if not in_header:
+            if marker := re.search(r"\s*[（(]([^（）()]+)[）)]$", s_body):
+                raw_dom = marker[1].strip()
+                domain = _CN_DOMAINS.get(raw_dom) or (
+                    raw_dom.lower()
+                    if raw_dom.lower()
+                    in ("implicit", "fractured", "desecrated", "rune", "enchant", "crafted")
+                    else None
+                )
+                if domain:
+                    suffix = f" ({domain})"
+                    s_body = s_body[: marker.start()].strip()
+        if uses := re.fullmatch(
+            r"(?:剩余|剩餘)\s*(\d+)\s*次使用(?:次数|次數)|(?:剩余|剩餘)使用(?:次数|次數)\s*[:：]\s*(\d+)",
+            s_body,
+        ):
+            use_num = uses[1] or uses[2]
+            out_lines.append(f"{use_num} uses remaining{suffix}")
             continue
         if s == "--------":
             in_header = False
@@ -524,12 +565,6 @@ def normalize_zh_item_clipboard(raw_text: str) -> str:
         if in_header:
             out_lines.append(line)
             continue
-        suffix = ""
-        if marker := re.search(r"\s*[（(]([^（）()]+)[）)]$", s):
-            domain = _CN_DOMAINS.get(marker[1])
-            if domain:
-                suffix = f" ({domain})"
-                s = s[: marker.start()]
-        out_lines.append(canonical_item_modifier(s) + suffix)
+        out_lines.append(canonical_item_modifier(s_body) + suffix)
 
     return "\n".join(out_lines)

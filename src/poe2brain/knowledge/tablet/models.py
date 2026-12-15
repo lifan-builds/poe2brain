@@ -78,8 +78,11 @@ class TabletClipboardEvaluation(Poe2Model):
     max_suffixes_for_rarity: int = 2
     open_prefix_slots: int = 0
     open_suffix_slots: int = 0
+    overflow_mod_count: int = 0
+    unclassified_mod_count: int = 0
     matched_mods: list[MatchedTabletMod] = Field(default_factory=list)
     unmatched_explicit_lines: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
     score: float
     verdict: TabletVerdict
     verdict_reasons: list[str] = Field(default_factory=list)

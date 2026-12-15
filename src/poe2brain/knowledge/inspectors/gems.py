@@ -82,7 +82,9 @@ def inspect_ascendancy(
 
 
 @lru_cache(maxsize=4)
-def _gem_index(path: Path, mtime_ns: int) -> tuple[
+def _gem_index(
+    path: Path, mtime_ns: int
+) -> tuple[
     dict[str, list[sqlite3.Row]],
     dict[str, str],
     dict[str, str],
@@ -129,6 +131,40 @@ def _gem_index(path: Path, mtime_ns: int) -> tuple[
     return by_name, by_id, by_stem, tiers, recommended_by, tagged, rows
 
 
+@lru_cache(maxsize=4)
+def _unobtainable_gem_index(
+    path: Path, mtime_ns: int
+) -> tuple[
+    dict[str, list[sqlite3.Row]],
+    dict[str, str],
+    dict[str, str],
+]:
+    """Index non-live / 1.0-removed gems on demand (only queried after a live lookup miss)."""
+    with GamedataDB(path, auto_sync=False) as db:
+        rows = db.query_all("SELECT * FROM gems WHERE is_live_poe2 = 0")
+
+    by_name: dict[str, list[sqlite3.Row]] = defaultdict(list)
+    by_id: dict[str, str] = {}
+    by_stem: dict[str, str] = {}
+    for row in rows:
+        name = row["name"]
+        by_name[name.casefold()].append(row)
+        by_id[row["id"].casefold()] = name
+
+    for row in sorted(rows, key=lambda r: (r["support_tier"] or 99, len(r["id"]))):
+        name = row["name"]
+        for identifier in (row["id"], *json.loads(row["alias_ids_json"])):
+            key = identifier.casefold()
+            by_id.setdefault(key, name)
+            tail = key.rsplit("/", 1)[-1]
+            if tail.startswith(("supportgem", "skillgem")):
+                stem = tail.removeprefix("supportgem").removeprefix("skillgem")
+                by_stem.setdefault(stem, name)
+                if tail.startswith("skillgem") and stem.endswith("support"):
+                    by_stem.setdefault(stem.removesuffix("support"), name)
+    return by_name, by_id, by_stem
+
+
 def merge_gem_rows(
     db: GamedataDB,
     rows: list[sqlite3.Row],
@@ -136,6 +172,7 @@ def merge_gem_rows(
     resolved_from: str | None = None,
     levels: Sequence[int] | None = None,
     quality: int = 20,
+    obtainable: bool = True,
 ) -> GemInspection:
     non_unique = [
         r for r in rows if "Unique" not in str(r["id"]) and not str(r["id"]).endswith("SandPlayer")
@@ -396,9 +433,20 @@ def merge_gem_rows(
                 req_int = _compute_gem_stat_req(required_level, w_int, is_support=is_support_gem)
 
     delta = lookup_1_0_delta(name, entity_type="gem", db=db)
-    if delta is not None and warning is None:
+    if not obtainable:
+        unobt_warn = (
+            f"[1.0已移除/不可获取] HISTORICAL/UNOBTAINABLE IN PATCH {POE2_PATCH}: '{name}' can no "
+            f"longer be obtained in live PoE2 {POE2_PATCH} (shown via --include-unobtainable)."
+        )
+        warning = unobt_warn if warning is None else f"{unobt_warn} {warning}"
+        if unobt_warn not in stat_lines:
+            stat_lines.append(unobt_warn)
+    elif delta is not None and warning is None:
         if delta.change_type == "removed":
-            warning = f"REMOVED IN PATCH 1.0.0: '{name}' can no longer be obtained in PoE2 1.0.0."
+            warning = (
+                f"[1.0已移除/不可获取] REMOVED IN PATCH 1.0.0: '{name}' can no longer be "
+                "obtained in PoE2 1.0.0."
+            )
         elif delta.change_type == "renamed" and delta.name.lower() != name.lower():
             warning = (
                 f"RENAMED IN PATCH 1.0.0: '{name}' was renamed to '{delta.name}' in PoE2 1.0.0."
@@ -441,6 +489,8 @@ def merge_gem_rows(
         compatible_gems=compatible_gems[:10],
         resolved_from=resolved_from,
         warning=warning,
+        obtainable=obtainable,
+        filtered_unobtainable=False,
         patch_1_0_delta=delta,
     )
 
@@ -451,6 +501,7 @@ def inspect_gem(
     *,
     levels: Sequence[int] | None = None,
     quality: int = 20,
+    include_unobtainable: bool = False,
 ) -> GemInspection:
     orig_raw = name_or_id.strip()
     q = translate_query(db, orig_raw, "gem")
@@ -468,10 +519,11 @@ def inspect_gem(
 
     q_norm = q.replace("\u2019", "'")
     path = db.ensure_db()
-    by_name, by_id, by_stem, *_ = _gem_index(path, path.stat().st_mtime_ns)
+    mtime_ns = path.stat().st_mtime_ns
+    by_name, by_id, by_stem, *_ = _gem_index(path, mtime_ns)
     stripped_sup = re.sub(r"\s+support$", "", q_norm, flags=re.IGNORECASE).strip()
     target = by_id.get(q_norm.casefold(), q_norm)
-    tiered = (f"{stripped_sup} {n}" for n in ("I", "II", "III"))
+    tiered = tuple(f"{stripped_sup} {n}" for n in ("I", "II", "III"))
     for candidate in (target, stripped_sup, *tiered):
         rows = by_name.get(candidate.casefold())
         if rows:
@@ -482,6 +534,58 @@ def inspect_gem(
     if condensed in by_stem:
         rows = by_name[by_stem[condensed].casefold()]
         return merge_gem_rows(db, rows, resolved_from=q, levels=levels, quality=quality)
+
+    # Check non-live / 1.0-removed gems before raising LookupError so callers get a clear
+    # [1.0已移除/不可获取] filtered summary by default or the full historical record with
+    # include_unobtainable=True.
+    u_by_name, u_by_id, u_by_stem = _unobtainable_gem_index(path, mtime_ns)
+    u_target = u_by_id.get(q_norm.casefold(), q_norm)
+    u_rows: list[sqlite3.Row] | None = None
+    for candidate in (u_target, stripped_sup, *tiered):
+        hit_rows = u_by_name.get(candidate.casefold())
+        if hit_rows:
+            u_rows = hit_rows
+            break
+    if u_rows is None and condensed in u_by_stem:
+        u_rows = u_by_name[u_by_stem[condensed].casefold()]
+    if u_rows is not None:
+        resolved = orig_raw if orig_raw.casefold() != u_rows[0]["name"].casefold() else None
+        if include_unobtainable:
+            return merge_gem_rows(
+                db,
+                u_rows,
+                resolved_from=resolved,
+                levels=levels,
+                quality=quality,
+                obtainable=False,
+            )
+        u_primary = u_rows[0]
+        u_name = str(u_primary["name"])
+        u_delta = lookup_1_0_delta(u_name, entity_type="gem", db=db)
+        warn_msg = (
+            f"[1.0已移除/不可获取] '{u_name}' was removed or is unobtainable in PoE2 {POE2_PATCH} "
+            "(filtered by default; pass --include-unobtainable to inspect historical entry)."
+        )
+        stat_lines = [warn_msg]
+        if u_delta is not None and u_delta.summary:
+            stat_lines.append(u_delta.summary)
+        return GemInspection(
+            id=str(u_primary["id"]),
+            name=u_name,
+            gem_kind=str(u_primary["gem_kind"]),
+            description=warn_msg,
+            tags=list(json.loads(u_primary["tags_json"] or "[]")),
+            stat_lines=stat_lines,
+            copy_limit_rule=(
+                f"Unobtainable in PoE2 {POE2_PATCH} "
+                "(retained in SQLite only for legacy build import)."
+            ),
+            resolved_from=resolved,
+            warning=warn_msg,
+            obtainable=False,
+            filtered_unobtainable=True,
+            patch_1_0_delta=u_delta,
+        )
 
     delta_hit = lookup_1_0_delta(q_norm, entity_type="gem", db=db) or (
         lookup_1_0_delta(orig_raw, entity_type="gem", db=db) if orig_raw != q_norm else None
@@ -510,9 +614,7 @@ def inspect_gem(
         is_support_delta = delta_hit.entity_type == "support_gem"
         is_lineage_delta = is_support_delta and "lineage support" in delta_hit.summary.lower()
         synth_kind = (
-            "lineage_support"
-            if is_lineage_delta
-            else ("support" if is_support_delta else "active")
+            "lineage_support" if is_lineage_delta else ("support" if is_support_delta else "active")
         )
         copy_rule = (
             "Lineage Support (drop-only endgame): strict max 1 copy per character."
@@ -523,14 +625,11 @@ def inspect_gem(
                 else "Active Skill Gem (Patch 1.0.0)."
             )
         )
+        is_removed_delta = delta_hit.change_type == "removed"
         badge = (
-            "REMOVED IN PATCH 1.0.0"
-            if delta_hit.change_type == "removed"
-            else (
-                "NEW IN PATCH 1.0.0"
-                if delta_hit.change_type == "added"
-                else "PATCH 1.0.0 DELTA"
-            )
+            "[1.0已移除/不可获取] REMOVED IN PATCH 1.0.0"
+            if is_removed_delta
+            else ("NEW IN PATCH 1.0.0" if delta_hit.change_type == "added" else "PATCH 1.0.0 DELTA")
         )
         return GemInspection(
             id=delta_hit.id,
@@ -550,6 +649,8 @@ def inspect_gem(
                 f"{badge}: '{delta_hit.name}' resolved from official PoE2 1.0.0 patch notes "
                 f"({delta_hit.source_url}; upstream PoB2 data status: {delta_hit.pob2_0_5_status})."
             ),
+            obtainable=not is_removed_delta,
+            filtered_unobtainable=is_removed_delta and not include_unobtainable,
             patch_1_0_delta=delta_hit,
         )
 

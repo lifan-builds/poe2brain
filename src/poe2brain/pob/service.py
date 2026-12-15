@@ -877,12 +877,19 @@ class BuildService:
         include_lineage: bool = True,
         rank_by_dps: bool = False,
         top_n: int | None = None,
+        include_unobtainable: bool = False,
     ) -> list[dict[str, Any]]:
+        from poe2brain.pob.audit_patch_rules import _POB2_1_0_REMOVED_SUPPORTS
+
         params: dict[str, Any] = {
             "slot": slot,
             "includeLineage": include_lineage,
             "rankByDps": rank_by_dps,
         }
+        if include_unobtainable:
+            params["includeRemoved10"] = True
+        else:
+            params["excludeGems"] = sorted(_POB2_1_0_REMOVED_SUPPORTS)
         if group_index is not None:
             params["groupIndex"] = int(group_index)
         if tier is not None:

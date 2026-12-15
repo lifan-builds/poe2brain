@@ -47,6 +47,7 @@ def poe2_search_knowledge(
     act: int | None = None,
     client_log: str | None = None,
     class_name: str | None = None,
+    include_unobtainable: bool = False,
 ) -> dict[str, Any]:
     """Search data (≤12 queries), wiki, patches or campaign."""
 
@@ -60,7 +61,12 @@ def poe2_search_knowledge(
             from poe2brain.knowledge.patch_feed import execute_patch_feed
 
             return execute_patch_feed(term, since=since, limit=count)
-        return _run_single_knowledge_search(term, category=category, limit=count)
+        return _run_single_knowledge_search(
+            term,
+            category=category,
+            limit=count,
+            include_unobtainable=include_unobtainable,
+        )
 
     def _run() -> dict[str, Any]:
         if source == "wiki":

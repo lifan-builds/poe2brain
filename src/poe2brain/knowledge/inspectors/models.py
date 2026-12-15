@@ -37,6 +37,8 @@ class GemInspection(GemSummary):
     compatible_gems: list[str] = Field(default_factory=list)
     resolved_from: str | None = None
     warning: str | None = None
+    obtainable: bool = True
+    filtered_unobtainable: bool = False
     patch_1_0_delta: Patch10Delta | None = None
 
 

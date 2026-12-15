@@ -750,8 +750,17 @@ return function(ctx)
 		local calc, base = ctx.build.calcsTab:GetMiscCalculator()
 		if weaponSet then base = calc({ weaponSet = weaponSet }, false) end
 		local results = {}
-		local function evaluate(name)
-			local raw = ctx.uniqueText[name]
+		local function lookupUniqueRaw(name, baseType)
+			if type(baseType) == "string" and baseType ~= "" then
+				local compKey = name .. "|" .. baseType
+				local compositeHit = (ctx.uniqueTextByComposite and ctx.uniqueTextByComposite[compKey])
+					or (ctx.uniqueText and ctx.uniqueText[compKey])
+				if compositeHit then return compositeHit end
+			end
+			return ctx.uniqueText and ctx.uniqueText[name] or nil
+		end
+		local function evaluate(name, baseType)
+			local raw = lookupUniqueRaw(name, baseType)
 			if not raw then return { error = "missing_template" } end
 			local item = new("Item"):Item(raw, "UNIQUE", true)
 			if not item.base then return { error = "unknown_base" } end
@@ -761,10 +770,22 @@ return function(ctx)
 			local out = calc({ repSlotName = target, repItem = item, weaponSet = weaponSet }, false)
 			return { after = selectedStats(out, params.fields) }
 		end
-		for _, name in ipairs(params.names) do
+		local items = params.candidates or params.names or {}
+		for _, entry in ipairs(items) do
 			checkParentAlive()
-			local ok, row = pcall(evaluate, name)
-			results[name] = ok and row or { error = "calculation_failed" }
+			local name, baseType, resKey
+			if type(entry) == "table" then
+				name = tostring(entry.name or "")
+				baseType = type(entry.baseType) == "string" and entry.baseType or nil
+				resKey = (type(entry.key) == "string" and entry.key ~= "") and entry.key
+					or (baseType and (name .. "|" .. baseType) or name)
+			else
+				name = tostring(entry or "")
+				baseType = nil
+				resKey = name
+			end
+			local ok, row = pcall(evaluate, name, baseType)
+			results[resKey] = ok and row or { error = "calculation_failed" }
 		end
 		return { before = selectedStats(base, params.fields), results = results }
 	end
@@ -1108,7 +1129,9 @@ return function(ctx)
 					end
 				end
 			end
-			local excludeRemoved10 = overlayActive and not (params and params.includeRemoved10 == true)
+			-- Always enforce REMOVED_SUPPORTS_1_0 unless caller explicitly opts in (`includeRemoved10 = true`),
+			-- even on native PoB2 v0.26.0+ where overlayActive is false.
+			local excludeRemoved10 = not (params and params.includeRemoved10 == true)
 			local removed10Map = (excludeRemoved10 and ctx.REMOVED_SUPPORTS_1_0) or nil
 			local excludedRemoved10Count = 0
 			local warnings = {}

@@ -123,9 +123,7 @@ def execute_regex(*args: Any, **kwargs: Any) -> dict[str, Any]:
         "archetypes",
     ):
         if csv_key in kw:
-            kw[csv_key] = (
-                coerce_str_list(kw[csv_key], split_delimiters=True, dedupe=True) or None
-            )
+            kw[csv_key] = coerce_str_list(kw[csv_key], split_delimiters=True, dedupe=True) or None
     test_items = kw.pop("test_items", None)
     if isinstance(test_items, str):
         kw["test_items"] = [test_items.strip()] if test_items.strip() else None
@@ -146,9 +144,7 @@ def execute_relic_plan(*args: Any, **kwargs: Any) -> dict[str, Any]:
     from poe2brain.knowledge.relic import run_relic_tool
 
     return dict(
-        run_relic_tool(**kwargs, db_path=get_knowledge_service().db.db_path).model_dump(
-            mode="json"
-        )
+        run_relic_tool(**kwargs, db_path=get_knowledge_service().db.db_path).model_dump(mode="json")
     )
 
 
@@ -176,6 +172,7 @@ def execute_scan_sleepers(
         .scan_sleepers(category=category, limit=limit)
         .model_dump(mode="json")
     )
+
 
 wiki_app = typer.Typer(
     help="Pillar 1: PoE2 game knowledge, mechanics, gems, bases, uniques, augments.",
@@ -212,18 +209,41 @@ def wiki_search_cmd(
         ),
     ] = None,
     limit: Annotated[int, typer.Option("--limit", "-n", help="Max results to return.")] = 12,
+    include_unobtainable: Annotated[
+        bool,
+        typer.Option(
+            "--include-unobtainable",
+            help="Include 1.0-removed / unobtainable historical gems in search results.",
+        ),
+    ] = False,
     json_output: JsonOpt = False,
 ) -> None:
     """FTS5 + exact search across PoE2 mechanics, keywords, gems, uniques, bases, and levers."""
 
     def _compute() -> dict[str, Any]:
-        records = get_knowledge_service().search(query, category=category, limit=limit)
-        return {
+        svc = get_knowledge_service()
+        records = svc.search(
+            query,
+            category=category,
+            limit=limit,
+            include_unobtainable=include_unobtainable,
+        )
+        payload: dict[str, Any] = {
             "query": query,
             "category": category,
             "count": len(records),
             "results": [r.model_dump(mode="json") for r in records],
         }
+        if not include_unobtainable:
+            filtered = svc.find_filtered_unobtainable_gems(query, category=category)
+            if filtered:
+                names = ", ".join(item["name"] for item in filtered[:5])
+                payload["filtered_unobtainable"] = filtered
+                payload["warning"] = (
+                    f"[1.0已移除/不可获取] Filtered {len(filtered)} unobtainable gem(s): "
+                    f"{names} (pass --include-unobtainable to include historical entries)."
+                )
+        return payload
 
     def _render(data: dict[str, Any]) -> None:
         table = Table(title=f"PoE2 Knowledge Search: {query!r} ({data['count']} hits)")
@@ -233,6 +253,72 @@ def wiki_search_cmd(
         for row in data["results"]:
             table.add_row(str(row["kind"]), str(row["title"]), str(row["summary"])[:120])
         console.print(table)
+        if data.get("warning"):
+            console.print(f"[yellow]{data['warning']}[/yellow]")
+
+    _run_cli(json_output, _compute, _render)
+
+
+@wiki_app.command("tree")
+def wiki_tree_cmd(
+    query: Annotated[
+        str,
+        typer.Argument(
+            help="Passive node name, stat text, or numeric node ID across all 5,073 nodes."
+        ),
+    ],
+    node_type: Annotated[
+        str | None,
+        typer.Option(
+            "--type",
+            "-t",
+            help="Optional node type filter (keystone, notable, small/passive, ascendancy, jewel).",
+        ),
+    ] = None,
+    ascendancy: Annotated[
+        str | None,
+        typer.Option(
+            "--ascendancy",
+            "-a",
+            help="Optional ascendancy or unlock filter (e.g. Oracle, Blood Mage, Assassin).",
+        ),
+    ] = None,
+    limit: Annotated[int, typer.Option("--limit", "-n", help="Max matching nodes to return.")] = 20,
+    json_output: JsonOpt = False,
+) -> None:
+    """Search all offline PoE2 1.0 passive tree nodes (including small and Oracle unlock nodes)."""
+
+    def _compute() -> dict[str, Any]:
+        return (
+            get_knowledge_service()
+            .search_passive_tree(
+                query,
+                node_type=node_type,
+                ascendancy=ascendancy,
+                limit=limit,
+            )
+            .model_dump(mode="json")
+        )
+
+    def _render(data: dict[str, Any]) -> None:
+        console.print(
+            f"[bold cyan]PoE2 {data.get('patch')} Passive Tree Search:[/bold cyan] "
+            f"{data.get('query')!r} ({data.get('count', 0)}/{data.get('matched_count', 0)} matched "
+            f"across {data.get('total_nodes_scanned', 0):,} nodes)"
+        )
+        if not data.get("hits"):
+            console.print("  No matching passive tree nodes.")
+            return
+        for hit in data["hits"]:
+            console.print(
+                f"\n[bold]{hit['badge']}[/bold] {hit['name']} [dim](#{hit['node_id']})[/dim]"
+            )
+            for stat in hit.get("stats") or []:
+                console.print(f"  • {stat}")
+            if hit.get("unlock_constraint"):
+                console.print(f"  [yellow]Unlock:[/yellow] {hit['unlock_constraint']}")
+            if hit.get("recipe"):
+                console.print(f"  [dim]Anoint: {', '.join(hit['recipe'])}[/dim]")
 
     _run_cli(json_output, _compute, _render)
 
@@ -330,9 +416,7 @@ def wiki_mechanic_cmd(
 def wiki_companion_cmd(
     query: Annotated[
         str | None,
-        typer.Argument(
-            help="Optional companion/spectre name, spawn area, tag, or skill filter."
-        ),
+        typer.Argument(help="Optional companion/spectre name, spawn area, tag, or skill filter."),
     ] = None,
     tameable: Annotated[
         bool,
@@ -418,8 +502,7 @@ def wiki_gem_cmd(
             "--level",
             "-l",
             help=(
-                "Optional comma-separated gem levels to inspect "
-                "(default: 1,10,18,20,21 + unlock)."
+                "Optional comma-separated gem levels to inspect (default: 1,10,18,20,21 + unlock)."
             ),
         ),
     ] = None,
@@ -431,6 +514,13 @@ def wiki_gem_cmd(
             help="Gem quality % for computed quality bonus (default 20).",
         ),
     ] = 20,
+    include_unobtainable: Annotated[
+        bool,
+        typer.Option(
+            "--include-unobtainable",
+            help="Return full historical details for 1.0-removed / unobtainable gems.",
+        ),
+    ] = False,
     json_output: JsonOpt = False,
 ) -> None:
     """Inspect a PoE2 gem, unlock reqs, per-level scaling, quality, and support variants."""
@@ -451,7 +541,12 @@ def wiki_gem_cmd(
                     ) from exc
         return (
             get_knowledge_service()
-            .inspect_gem(name, levels=parsed_levels, quality=quality)
+            .inspect_gem(
+                name,
+                levels=parsed_levels,
+                quality=quality,
+                include_unobtainable=include_unobtainable,
+            )
             .model_dump(mode="json")
         )
 
@@ -464,11 +559,7 @@ def wiki_gem_cmd(
         tier_str = (
             f"Support Tier {data['support_tier']}"
             if data.get("support_tier")
-            else (
-                f"Uncut Tier {data['uncut_gem_tier']}"
-                if data.get("uncut_gem_tier")
-                else "—"
-            )
+            else (f"Uncut Tier {data['uncut_gem_tier']}" if data.get("uncut_gem_tier") else "—")
         )
         console.print(
             f"[bold cyan]{data['name']}[/bold cyan] [{data['gem_kind']}] ({tier_str}, {limit_str})"
@@ -718,8 +809,8 @@ def wiki_catalysts_cmd(
     """List all PoE2 Breach Catalysts with boosted mod tags, 20% quality cap, and usage rules."""
 
     def _compute() -> dict[str, Any]:
-        return get_knowledge_service().inspect_catalysts(query, target=target).model_dump(
-            mode="json"
+        return (
+            get_knowledge_service().inspect_catalysts(query, target=target).model_dump(mode="json")
         )
 
     def _render(data: dict[str, Any]) -> None:
@@ -1174,9 +1265,7 @@ def wiki_regex_cmd(
     ] = None,
     slot: Annotated[
         str | None,
-        typer.Option(
-            "--slot", help="Loaded PoB2 slot for vendor needs or Waystone hazards."
-        ),
+        typer.Option("--slot", help="Loaded PoB2 slot for vendor needs or Waystone hazards."),
     ] = None,
     from_build: Annotated[
         bool, typer.Option("--from-build", help="Rank vendor mods for the loaded build (50 chars).")
