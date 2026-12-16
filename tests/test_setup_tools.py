@@ -152,6 +152,7 @@ def test_build_entry_and_doctor_smoke(tmp_path: Path) -> None:
 def test_update_check_feature_snooze_and_patch_outdated_alert(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    monkeypatch.setattr("poe2brain.setup.updater.__version__", "0.8.0")
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.delenv("POE2BRAIN_NO_UPDATE_CHECK", raising=False)
     monkeypatch.delenv("NO_UPDATE_NOTIFIER", raising=False)
