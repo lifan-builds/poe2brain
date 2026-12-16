@@ -1,0 +1,591 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
+"""Offline tests for Trade2 Phase 2: pins, filters, joint cart, equip order, jewels, sockets."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+from unittest.mock import MagicMock, Mock
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from typer.testing import CliRunner
+
+from poe2brain import mcp_server
+from poe2brain.cli import app
+from poe2brain.http import TradeRateLimited
+from poe2brain.trade import value_picks as vp
+from poe2brain.trade.cart import CartSlot, pob_cart_session, solve_joint_cart
+from poe2brain.trade.socketables import (
+    augment_effect_for,
+    augment_slot_tokens,
+    load_augment_catalog,
+    open_socket_count,
+    recommend_socketables,
+)
+from poe2brain.trade.stat_matcher import match_mod_line
+from poe2brain.trade.trade2_client import Trade2Client, TradeSearchResponse
+from poe2brain.trade.value_picks import (
+    _classify_jewel_mod,
+    _term_pattern,
+    curate_shopping_list,
+    curate_value_picks,
+    verify_pinned_buy_links,
+)
+
+RATES = {"exalted": 1.0, "divine": 196.0, "chaos": 6.35}
+
+
+def _raw(
+    lid: str,
+    *,
+    price: float,
+    currency: str = "exalted",
+    name: str = "Storm Circle",
+    base_type: str = "Sapphire Ring",
+    mods: Sequence[str] = (),
+    req_level: int = 60,
+    seller: str | None = None,
+    sockets: int = 0,
+) -> dict[str, Any]:
+    item: dict[str, Any] = {
+        "id": lid,
+        "rarity": "Rare",
+        "name": name,
+        "baseType": base_type,
+        "typeLine": base_type,
+        "ilvl": 80,
+        "identified": True,
+        "corrupted": False,
+        "requirements": [{"name": "Level", "values": [[str(req_level), 0]]}],
+        "explicitMods": list(mods),
+    }
+    if sockets:
+        item["sockets"] = [{"group": 0, "type": "rune"} for _ in range(sockets)]
+    return {
+        "id": lid,
+        "item": item,
+        "listing": {
+            "account": {"name": seller or f"seller_{lid}", "online": {}},
+            "price": {"type": "~price", "amount": price, "currency": currency},
+            "fee": 100,
+        },
+    }
+
+
+def _client() -> Trade2Client:
+    client = Trade2Client(http_client=Mock(), economy=Mock())
+    client._resolve_currency_rates = Mock(return_value=(dict(RATES), RATES["divine"]))
+    return client
+
+
+# --- 1. Shopping-list currency provenance (CodeRabbit 4939914126) -----------------------------
+
+
+def test_shopping_list_keeps_fallback_currency_provenance(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(vp, "load_offline_price_snapshot", lambda *_a, **_k: None)
+    monkeypatch.setattr(vp, "_probe_exchange_rate_ex", lambda *_a, **_k: None)
+    spec = [
+        {
+            "slot": "Ring 1",
+            "raw_entries": [
+                _raw("chaos_ring", price=1, currency="chaos", mods=["+80 to maximum Life"])
+            ],
+        }
+    ]
+
+    mixed = _client()
+    mixed._resolve_currency_rates = Mock(return_value=({"exalted": 1.0, "divine": 196.0}, 196.0))
+    rep = curate_shopping_list(spec, trade2_client=mixed)
+    slot_warns = " ".join(rep.slots[0].warnings)
+    assert "fallback currency rate(s) for chaos=10 Ex" in slot_warns
+    assert not any("Live economy" in w for w in rep.warnings)
+
+    complete = curate_shopping_list(spec, trade2_client=_client())
+    assert not any("fallback" in w for w in complete.slots[0].warnings)
+    assert complete.slots[0].top_picks[0].price_ex == pytest.approx(6.35)
+
+
+# --- 2. Verified pinned_match_count == 1 buy links ------------------------------------------
+
+
+def _fake_market_search(market: Mapping[str, Mapping[str, Any]], calls: list[dict[str, Any]]):
+    def _search(body: Mapping[str, Any], **_kw: Any) -> TradeSearchResponse:
+        calls.append(json.loads(json.dumps(body)))
+        q = body["query"]
+        stat_filters = [f for g in q.get("stats") or () for f in g["filters"]]
+        lvl = (q.get("filters", {}).get("req_filters", {}).get("filters", {}) or {}).get("lvl")
+        hits = []
+        for lid, item in market.items():
+            ok = all(
+                f["id"] in item["stats"]
+                and item["stats"][f["id"]] >= f["value"].get("min", -1e9)
+                and item["stats"][f["id"]] <= f["value"].get("max", 1e9)
+                for f in stat_filters
+            )
+            if lvl is not None:
+                ok = ok and lvl["min"] <= item["lvl"] <= lvl["max"]
+            if ok:
+                hits.append(lid)
+        return TradeSearchResponse(id="q", trade_url="https://x/q", total=len(hits), result=hits)
+
+    return _search
+
+
+def test_verify_pins_tightens_until_single_match_and_stops_on_rate_limit() -> None:
+    mods = ["+80 to maximum Life", "+30% to Fire Resistance", "+25% to Cold Resistance"]
+    life, fire, cold = (match_mod_line(m, "explicit").trade_ids[0] for m in mods)
+    market = {
+        "target": {"stats": {life: 80, fire: 30, cold: 25}, "lvl": 65},
+        "twin_lvl": {"stats": {life: 80, fire: 30, cold: 25}, "lvl": 70},
+        "twin_cold": {"stats": {life: 80, fire: 30, cold: 20}, "lvl": 65},
+    }
+    calls: list[dict[str, Any]] = []
+    client = _client()
+    client.search = Mock(side_effect=_fake_market_search(market, calls))
+
+    rep = curate_value_picks(
+        raw_entries=[_raw("target", price=5, mods=mods, req_level=65, seller="Twin#1")],
+        category="accessory.ring",
+        currency_rates=RATES,
+        trade2_client=client,
+        verify_pins=True,
+        top_k=1,
+    )
+    pick = rep.top_picks[0]
+    assert pick.pin_verified is True
+    assert pick.pinned_match_count == 1
+    assert len(calls) >= 2
+    final_q = json.loads(parse_qs(urlparse(pick.buy_url).query)["q"][0])["query"]
+    assert final_q["filters"]["trade_filters"]["filters"]["account"] == {"input": "Twin#1"}
+    exact_ids = {f["id"] for f in final_q["stats"][0]["filters"] if "max" in f["value"]}
+    assert cold in exact_ids or final_q["filters"]["req_filters"]["filters"]["lvl"]["max"] == 65
+
+    limited = _client()
+    limited.search = Mock(side_effect=TradeRateLimited(30))
+    unpinned = pick.model_copy(update={"pin_verified": None, "pinned_match_count": None})
+    out, warns = verify_pinned_buy_links([unpinned], trade2_client=limited)
+    assert out[0].pin_verified is None and out[0].buy_url == pick.buy_url
+    assert "TradeRateLimited" in warns[0]
+
+
+# --- 4. Required level, strict cross-currency cap, anti-brick filters -----------------------
+
+
+def test_max_req_level_strict_chaos_cap_and_mod_base_filters() -> None:
+    entries = [
+        _raw("ok_1c", price=1, currency="chaos", mods=["Adds 17 to 27 Fire damage to Attacks"]),
+        _raw("over_2c", price=2, currency="chaos", mods=["Adds 20 to 30 Fire damage to Attacks"]),
+        _raw("lv70", price=3, req_level=70, mods=["Adds 18 to 28 Fire damage to Attacks"]),
+        _raw(
+            "thorns",
+            price=3,
+            mods=["Adds 18 to 28 Fire damage to Attacks", "12 to 20 Thorns damage"],
+        ),
+        _raw("no_offense", price=3, mods=["+80 to maximum Life"]),
+        _raw(
+            "bad_base",
+            price=3,
+            base_type="Iron Ring",
+            mods=["Adds 19 to 29 Fire damage to Attacks"],
+        ),
+    ]
+    rep = curate_value_picks(
+        raw_entries=entries,
+        category="accessory.ring",
+        currency_rates=RATES,
+        max_price_exalted=10,
+        max_level=65,
+        exclude_mods=["Thorns"],
+        exclude_bases=["Iron Ring"],
+        require_any_stat=["Adds # to # Fire damage to Attacks"],
+        top_k=5,
+    )
+    assert [p.listing_id for p in rep.top_picks] == ["ok_1c"]
+    assert any("2 chaos = 12.7 Ex" in w for w in rep.warnings)
+
+    stale = _client().parse_listing(
+        _raw("stale_2c", price=2, currency="chaos"), currency_rates={"exalted": 1.0, "chaos": 5.0}
+    )
+    assert stale is not None and stale.price_exalted == pytest.approx(10.0)
+    rep_listings = curate_value_picks(
+        listings=[stale], category="accessory.ring", currency_rates=RATES, max_price_exalted=10
+    )
+    assert rep_listings.top_picks == []
+    assert any("2 chaos = 12.7 Ex" in w for w in rep_listings.warnings)
+
+    pat = _term_pattern(["Fire", "+#% to Cold Resistance"])
+    assert pat is not None
+    assert pat.search("Adds 3 to 5 Fire damage") and pat.search("+25% to Cold Resistance")
+    assert not pat.search("Bonfire Aura") and not pat.search("Firestorm")
+
+
+# --- 6. Word-boundary jewel classification & zero-dead-mods ---------------------------------
+
+
+def test_word_boundary_jewel_dead_mods_flag_and_zero_dead_mode() -> None:
+    assert _classify_jewel_mod("12% increased Ignite Magnitude").elements == {"fire"}
+    assert _classify_jewel_mod("+20% to Lightning Resistance").elements == frozenset()
+    assert _classify_jewel_mod("8% increased Elemental Damage").elements == frozenset()
+    assert _classify_jewel_mod("Bonfire Ward Charges").elements == frozenset()
+
+    archetype = {"combat_family": "attack", "weapon_classes": ["crossbow"], "damage_type": "Fire"}
+    clean = _raw(
+        "clean_emerald",
+        price=6,
+        base_type="Emerald",
+        mods=[
+            "10% increased Damage with Crossbows",
+            "8% increased Elemental Damage",
+            "+12% to Lightning Resistance",
+        ],
+    )
+    dirty = _raw(
+        "dirty_emerald",
+        price=1,
+        base_type="Emerald",
+        mods=[
+            "10% increased Damage with Crossbows",
+            "36% increased Lightning Damage",
+            "12% increased Spell Damage",
+        ],
+    )
+    flagged = curate_value_picks(
+        raw_entries=[clean, dirty],
+        category="jewel",
+        build_archetype=archetype,
+        currency_rates=RATES,
+        top_k=2,
+    )
+    by_id = {p.listing_id: p for p in flagged.top_picks}
+    assert by_id["clean_emerald"].dead_mods == []
+    assert by_id["dirty_emerald"].dead_mods == [
+        "36% increased Lightning Damage",
+        "12% increased Spell Damage",
+    ]
+    assert "dead_mods" not in by_id["clean_emerald"].model_dump(mode="json")
+
+    strict = curate_value_picks(
+        raw_entries=[clean, dirty],
+        category="jewel",
+        build_archetype=archetype,
+        currency_rates=RATES,
+        zero_dead_mods=True,
+        top_k=2,
+    )
+    assert [p.listing_id for p in strict.top_picks] == ["clean_emerald"]
+    assert any("zero_dead_mods" in w for w in strict.warnings)
+
+
+# --- 3/5/7. Joint cart, equip-order hazards, socketables ------------------------------------
+
+BASE_STATS = {
+    "FireResist": 60.0,
+    "ColdResist": 76.0,
+    "LightningResist": 76.0,
+    "Str": 100.0,
+    "ReqStr": 90.0,
+    "Dex": 50.0,
+    "ReqDex": 0.0,
+    "Int": 30.0,
+    "ReqInt": 0.0,
+    "SpiritUnreserved": 10.0,
+    "EffectiveDPS": 1000.0,
+    "TotalEHP": 5000.0,
+}
+CONTRIB: dict[str, dict[str, float]] = {
+    "Alpha Loop": {"EffectiveDPS": 300.0},
+    "Beta Loop": {"FireResist": 20.0, "EffectiveDPS": 100.0},
+    "Gamma Charm": {"Str": 50.0, "TotalEHP": 200.0},
+    "Delta Bolt": {"EffectiveDPS": 500.0, "ReqStr!": 140.0},
+}
+RUNE_DPS = {
+    "Greater Iron Rune": 100.0,
+    "Greater Desert Rune": 60.0,
+    "Soul Core of Citaqualotl": 200.0,
+}
+
+
+def _stats_for(texts: Sequence[str]) -> dict[str, float]:
+    stats = dict(BASE_STATS)
+    for text in texts:
+        for name, delta in CONTRIB.items():
+            if name in text:
+                for key, val in delta.items():
+                    if key.endswith("!"):
+                        stats[key[:-1]] = max(stats[key[:-1]], val)
+                    else:
+                        stats[key] += val
+        for rune in re.findall(r"^Rune: (.+)$", text, re.M):
+            stats["EffectiveDPS"] += RUNE_DPS.get(rune, 0.0)
+    return stats
+
+
+class FakeCartEvaluator:
+    def __init__(self) -> None:
+        self.measured: list[list[str]] = []
+
+    def measure(self, items: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
+        self.measured.append([it["slot"] for it in items])
+        return {
+            "stats": _stats_for([it["itemText"] for it in items]),
+            "character": {"level": 65},
+        }
+
+    def diff_batch(self, items: Sequence[Mapping[str, Any]]) -> Mapping[str, Mapping[str, Any]]:
+        return {it["id"]: {"ok": True, "after": _stats_for([it["itemText"]])} for it in items}
+
+
+def _pob_rank(gains: Mapping[str, float]):
+    return lambda items: {
+        it["id"]: {"id": it["id"], "ok": True, "pctChange": {"EffectiveDPS": gains[it["id"]]}}
+        for it in items
+    }
+
+
+def test_joint_cart_swaps_for_res_cap_plans_equip_order_and_socketables() -> None:
+    shopping = [
+        {
+            "slot": "Ring 1",
+            "raw_entries": [
+                _raw("ring_dps", price=4, name="Alpha Loop", mods=["+10 to Dexterity"]),
+                _raw("ring_res", price=5, name="Beta Loop", mods=["+20% to Fire Resistance"]),
+            ],
+            "pob_eval_fn": _pob_rank({"ring_dps": 30.0, "ring_res": 10.0}),
+        },
+        {
+            "slot": "Amulet",
+            "raw_entries": [
+                _raw(
+                    "amu_str",
+                    price=3,
+                    name="Gamma Charm",
+                    base_type="Gold Amulet",
+                    mods=["+50 to Strength"],
+                ),
+            ],
+            "pob_eval_fn": _pob_rank({"amu_str": 5.0}),
+        },
+        {
+            "slot": "Weapon 1",
+            "category": "weapon.crossbow",
+            "raw_entries": [
+                _raw(
+                    "xbow",
+                    price=9,
+                    name="Delta Bolt",
+                    base_type="Dedalian Crossbow",
+                    mods=["Adds 10 to 20 Physical Damage"],
+                    sockets=2,
+                ),
+            ],
+            "pob_eval_fn": _pob_rank({"xbow": 50.0}),
+        },
+    ]
+    prices = {
+        "Greater Iron Rune": 9.96,
+        "Greater Desert Rune": 1.08,
+        "Soul Core of Citaqualotl": 12.99,
+    }
+    evaluator = FakeCartEvaluator()
+    rep = curate_shopping_list(
+        shopping,
+        currency_rates=RATES,
+        joint_cart=True,
+        socket_budget_ex=10.0,
+        cart_evaluator=evaluator,
+        socket_price_fn=prices.get,
+    )
+    cart = rep.joint_cart
+    assert cart is not None and cart.feasible
+    assert {c.slot: c.listing_id for c in cart.choices} == {
+        "Ring 1": "ring_res",
+        "Amulet": "amu_str",
+        "Weapon 1": "xbow",
+    }
+    assert cart.swaps and cart.swaps[0].startswith("Ring 1: #1 Alpha Loop")
+    assert cart.resistances["fire"] == pytest.approx(80.0)
+    assert cart.dps_gain_pct == pytest.approx(60.0)
+    assert rep.slots[0].top_picks[0].listing_id == "ring_res"
+    assert rep.estimated_best_bundle_ex == pytest.approx(17.0)
+    assert cart.equip_order.index("Amulet") < cart.equip_order.index("Weapon 1")
+    assert rep.equip_order_warnings == [
+        "Equip Gamma Charm Gold Amulet (Amulet) before Delta Bolt Dedalian Crossbow "
+        "(Weapon 1): alone it leaves Strength requirement short by 40."
+    ]
+
+    (sock,) = rep.socketables
+    assert sock.equip_slot == "Weapon 1" and sock.open_sockets == 2
+    assert [o.name for o in sock.options[:2]] == ["Greater Iron Rune", "Greater Desert Rune"]
+    iron = sock.options[0]
+    assert iron.sockets_filled == 2 and iron.total_cost_ex == pytest.approx(19.92)
+    assert iron.dps_gain_pct == pytest.approx(200.0 / 1500.0 * 100.0, abs=0.01)
+    assert "Citaqualotl" not in {o.name for o in sock.options}
+    assert sock.skipped_over_budget >= 1 and sock.skipped_unpriced > 0
+
+
+def test_joint_cart_skips_unequippable_slots_and_reports_infeasible() -> None:
+    class Rejecting(FakeCartEvaluator):
+        def measure(self, items: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
+            if any(it["slot"] == "Jewel 1" for it in items):
+                return {"rejection": "incompatible_slot"}
+            return super().measure(items)
+
+    def pick(lid: str, name: str) -> vp.CuratedValuePick:
+        return vp.CuratedValuePick(
+            rank=1,
+            listing_id=lid,
+            item_name=name,
+            base_type="Ring",
+            label=name,
+            price_amount=1,
+            price_currency="exalted",
+            price_ex=1,
+            stat_score=50,
+            roll_percentile=50,
+            value_score=50,
+            why_best_value="x",
+            buy_url="u",
+            pob_item_text=f"Rarity: RARE\n{name}\nRing",
+        )
+
+    report, warns, chosen = solve_joint_cart(
+        [
+            CartSlot("Ring 1", "Ring 1", [pick("a", "Alpha Loop")]),
+            CartSlot("Jewel", "Jewel 1", [pick("j", "Jewel Thing")]),
+        ],
+        Rejecting(),
+    )
+    assert chosen[1] is None and report.skipped_slots[0].startswith("Jewel")
+    assert not report.feasible and "Fire Resistance 15% under cap" in report.violations
+    assert warns == []
+
+
+def test_pob_cart_session_always_deletes_scratch_slot() -> None:
+    svc = MagicMock()
+    svc.measure_item_combination.side_effect = RuntimeError("boom")
+    with pytest.raises(RuntimeError), pob_cart_session(build_service=svc, build_xml="<xml/>") as ev:
+        ev.measure([])
+    scratch = svc.load_build.call_args.kwargs["slot"]
+    assert scratch.startswith("__joint_cart_")
+    svc.delete_slot.assert_called_once_with(scratch)
+
+
+def test_socketable_catalog_tokens_and_open_sockets_from_sqlite() -> None:
+    catalog = {a.name: a for a in load_augment_catalog()}
+    xbow = augment_slot_tokens("weapon.crossbow")
+    assert {"crossbow", "martial weapon", "weapon"} <= xbow
+    assert "18% increased Physical Damage" in augment_effect_for(
+        catalog["Greater Iron Rune"].slot_effects, xbow
+    )
+    assert "+18% to Fire Resistance" in augment_effect_for(
+        catalog["Greater Desert Rune"].slot_effects, augment_slot_tokens("armour.chest")
+    )
+    assert open_socket_count("Rarity: RARE\nX\nY\nSockets: S S\nRune: Iron Rune") == 1
+    assert (
+        recommend_socketables(
+            [{"slot": "Helmet", "equip_slot": "Helmet", "item_text": "Rarity: RARE\nX\nY"}],
+            evaluator=FakeCartEvaluator(),
+            max_unit_price_ex=10,
+            price_fn=lambda _n: 1.0,
+        )
+        == []
+    )
+
+
+# --- CLI / execute_trade_link forwarding (no MCP schema growth) -----------------------------
+
+
+def test_cli_and_execute_trade_link_forward_phase2_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    from poe2brain.mcp import trade_tools
+
+    real_execute = trade_tools.execute_trade_link
+    captured: dict[str, Any] = {}
+    monkeypatch.setattr(
+        mcp_server, "execute_trade_link", lambda **kw: captured.update(kw) or {"top_picks": []}
+    )
+    res = CliRunner().invoke(
+        app,
+        [
+            "trade",
+            "picks",
+            "-c",
+            "armour.chest",
+            "--max-req-level",
+            "65",
+            "--exclude-mods",
+            "Thorns",
+            "--exclude-bases",
+            "Iron Ring",
+            "--require-any-stat",
+            "Fire damage to Attacks",
+            "--zero-dead-mods",
+            "--verify-pins",
+            "--joint-cart",
+            "--socket-budget",
+            "10",
+            "--json",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    assert captured["max_level"] == 65
+    assert captured["exclude_mods"] == ["Thorns"]
+    assert captured["exclude_bases"] == ["Iron Ring"]
+    assert captured["require_any_stat"] == ["Fire damage to Attacks"]
+    assert captured["zero_dead_mods"] and captured["verify_pins"] and captured["joint_cart"]
+    assert captured["socket_budget_ex"] == 10.0
+
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(
+        vp,
+        "curate_shopping_list",
+        lambda specs, **kw: seen.update(kw) or vp.CuratedShoppingListReport(),
+    )
+    real_execute(
+        shopping_list=[{"slot": "Ring 1", "raw_entries": []}],
+        live=False,
+        exclude_mods=["Thorns"],
+        joint_cart=True,
+        socket_budget_ex=5.0,
+    )
+    assert seen["exclude_mods"] == ["Thorns"] and seen["joint_cart"] is True
+    assert seen["socket_budget_ex"] == 5.0 and seen["verify_pins"] is False
+
+
+def test_joint_cart_real_pob2_scratch_slot_round_trip(shared_pob_service: Any) -> None:
+    """Real PoB2: joint cart measures the combined rings in a scratch slot that is removed."""
+    shared_pob_service.create_character("Sorceress", "Stormweaver", level=80, slot="p2_cart")
+    shared_pob_service.set_gem_links(["Spark 20/20"], set_main=True, slot="p2_cart")
+    build_xml = shared_pob_service.export_build(slot="p2_cart", fmt="xml")
+    rep = curate_shopping_list(
+        [
+            {
+                "slot": "Ring 1",
+                "raw_entries": [
+                    _raw("r1", price=5, mods=["72% increased Lightning Damage"]),
+                    _raw("r1b", price=6, mods=["+40% to Fire Resistance"]),
+                ],
+            },
+            {
+                "slot": "Ring 2",
+                "raw_entries": [_raw("r2", price=4, mods=["+45% to Cold Resistance"])],
+            },
+        ],
+        from_build=build_xml,
+        build_service=shared_pob_service,
+        currency_rates=RATES,
+        joint_cart=True,
+    )
+    cart = rep.joint_cart
+    assert cart is not None and cart.evaluations >= 4
+    assert {c.slot for c in cart.choices} == {"Ring 1", "Ring 2"}
+    assert set(cart.resistances) == {"fire", "cold", "lightning"}
+    # The ungeared Sorceress is uncapped, so the solver trades the DPS ring for fire res.
+    assert {c.slot: c.listing_id for c in cart.choices}["Ring 1"] == "r1b"
+    assert not cart.feasible and any(v.startswith("Fire Resistance") for v in cart.violations)
+    assert rep.slots[0].top_picks[0].listing_id == "r1b"
+    slots = json.dumps(shared_pob_service.list_slots())
+    assert "__joint_cart_" not in slots

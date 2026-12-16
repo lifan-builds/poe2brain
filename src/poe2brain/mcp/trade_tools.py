@@ -1082,6 +1082,13 @@ def execute_trade_link(
     slot: str | None = None,
     pob_objective: str | None = None,
     shopping_list: list[dict[str, Any]] | None = None,
+    exclude_mods: list[str] | None = None,
+    exclude_bases: list[str] | None = None,
+    require_any_stat: list[str] | None = None,
+    zero_dead_mods: bool = False,
+    verify_pins: bool = False,
+    joint_cart: bool = False,
+    socket_budget_ex: float | None = None,
 ) -> dict[str, Any]:
     from poe2brain.trade.link_builder import (
         build_trade_link,
@@ -1091,6 +1098,13 @@ def execute_trade_link(
         search_trade_stats,
     )
 
+    phase2_kwargs: dict[str, Any] = {
+        "exclude_mods": exclude_mods,
+        "exclude_bases": exclude_bases,
+        "require_any_stat": require_any_stat,
+        "zero_dead_mods": zero_dead_mods,
+        "verify_pins": verify_pins,
+    }
     if shopping_list is not None:
         from poe2brain.trade.value_picks import curate_shopping_list
 
@@ -1121,6 +1135,9 @@ def execute_trade_link(
                 if live is not False and get_game_realm() != GameRealm.CN
                 else None
             ),
+            **phase2_kwargs,
+            joint_cart=joint_cart,
+            socket_budget_ex=socket_budget_ex,
         )
         if open_browser and not shop_rep.retry_after_seconds:
             from poe2brain.trade.link_builder import open_trade_links
@@ -1270,6 +1287,9 @@ def execute_trade_link(
                 from_build=from_build,
                 pob_objective=pob_objective,
                 trade2_client=t_client,
+                **phase2_kwargs,
+                joint_cart=joint_cart,
+                socket_budget_ex=socket_budget_ex,
             )
             if open_browser and not shop_rep.retry_after_seconds:
                 from poe2brain.trade.link_builder import open_trade_links
@@ -1325,6 +1345,7 @@ def execute_trade_link(
             top_k=top_k,
             trade2_client=t_client,
             extra_link_kwargs=curated_extra_link_kwargs or None,
+            **phase2_kwargs,
         )
         if open_browser and not picks_rep.retry_after_seconds:
             from poe2brain.trade.link_builder import open_trade_links

@@ -833,6 +833,7 @@ def test_pob_service_subpackages_and_lua_layout_contracts() -> None:
         "create_character",
         "equip_item",
         "unequip_item",
+        "measure_item_combination",
         "set_gem_links",
         "list_valid_supports",
         "estimate_gold_respec_cost",

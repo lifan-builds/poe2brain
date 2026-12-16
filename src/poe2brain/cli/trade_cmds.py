@@ -34,6 +34,30 @@ def _render_curated_picks(data: dict[str, Any], *, title_prefix: str = "Curated 
         )
         for slot_entry in data["slots"]:
             _render_curated_picks(slot_entry, title_prefix=f"Slot: {slot_entry['slot']}")
+        if cart := data.get("joint_cart"):
+            res_s = "/".join(f"{v:.0f}" for v in cart.get("resistances", {}).values())
+            console.print(
+                f"[bold cyan]Joint cart[/bold cyan] {'OK' if cart['feasible'] else 'NOT OK'} | "
+                f"{cart['total_price_ex']:g} Ex | res {res_s or '?'} | "
+                f"DPS {cart.get('dps_gain_pct') or 0:+.1f}% "
+                f"EHP {cart.get('ehp_gain_pct') or 0:+.1f}%"
+            )
+            for line in [*cart.get("swaps", []), *cart.get("violations", [])]:
+                console.print(f"  {line}", markup=False)
+            if cart.get("equip_order"):
+                console.print(f"  Equip order: {' -> '.join(cart['equip_order'])}", markup=False)
+        for w in data.get("equip_order_warnings", []):
+            console.print(f"  [yellow]Equip order:[/yellow] {w}")
+        for rec in data.get("socketables", []):
+            opts = "; ".join(
+                f"{o['name']} x{o['sockets_filled']} {o['total_cost_ex']:g} Ex "
+                f"(DPS {o.get('dps_gain_pct') or 0:+.1f}%, EHP {o.get('ehp_gain_pct') or 0:+.1f}%)"
+                for o in rec["options"]
+            )
+            console.print(
+                f"  Sockets {rec['item_label']} ({rec['open_sockets']} open): {opts or 'none'}",
+                markup=False,
+            )
         for w in data.get("warnings", []):
             console.print(f"  [yellow]Warning:[/yellow] {w}")
         return
@@ -73,6 +97,14 @@ def _render_curated_picks(data: dict[str, Any], *, title_prefix: str = "Curated 
             markup=False,
         )
         console.print(f"     {pick['why_best_value']}", markup=False)
+        if pick.get("pin_verified") is not None:
+            pin_state = "verified" if pick["pin_verified"] else "unverified"
+            console.print(
+                f"     Pin {pin_state}: {pick.get('pinned_match_count')} Trade2 match(es)",
+                markup=False,
+            )
+        if pick.get("dead_mods"):
+            console.print(f"     Dead mods: {'; '.join(pick['dead_mods'])}", markup=False)
         console.print(f"     Seller Search (Buy): {pick['buy_url']}", markup=False, soft_wrap=True)
     fb_url = data.get("fallback_search_url") or data.get("trade_url")
     if fb_url:
@@ -1968,7 +2000,10 @@ def trade_picks_cmd(
     ] = None,
     min_ilvl: Annotated[int | None, typer.Option("--min-ilvl", help="Minimum item level.")] = None,
     max_level: Annotated[
-        int | None, typer.Option("--max-level", help="Maximum required character level.")
+        int | None,
+        typer.Option(
+            "--max-req-level", "--max-level", help="Reject items above this required level."
+        ),
     ] = None,
     gem_level: Annotated[int | None, typer.Option("--gem-level", help="Exact gem level.")] = None,
     min_gem_level: Annotated[
@@ -1993,6 +2028,46 @@ def trade_picks_cmd(
             help="Instant Buyout listings only by default.",
         ),
     ] = True,
+    exclude_mods: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--exclude-mods", help="Reject items with this whole-word mod text, e.g. 'Thorns'."
+        ),
+    ] = None,
+    exclude_bases: Annotated[
+        list[str] | None, typer.Option("--exclude-bases", help="Reject this base type.")
+    ] = None,
+    require_any_stat: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--require-any-stat",
+            help="Keep only items with at least one matching mod ('#' = any number).",
+        ),
+    ] = None,
+    zero_dead_mods: Annotated[
+        bool,
+        typer.Option("--zero-dead-mods", help="Drop rare jewels with off-archetype mods."),
+    ] = False,
+    verify_pins: Annotated[
+        bool,
+        typer.Option(
+            "--verify-pins", help="Tighten buy links until Trade2 shows exactly one match."
+        ),
+    ] = False,
+    joint_cart: Annotated[
+        bool,
+        typer.Option(
+            "--joint-cart",
+            help="Multi-slot: check the full cart in PoB2 (75% res, attributes, Spirit).",
+        ),
+    ] = False,
+    socket_budget: Annotated[
+        float | None,
+        typer.Option(
+            "--socket-budget",
+            help="Multi-slot: rank Runes/Soul Cores for open sockets at <= this Ex per unit.",
+        ),
+    ] = None,
     top_k: Annotated[
         int,
         typer.Option("--top-k", "-k", min=1, max=10, help="Curated Top-K picks to return."),
@@ -2058,6 +2133,13 @@ def trade_picks_cmd(
                 status="securable" if securable_only else "available",
                 open_browser=open_browser,
                 league=league,
+                exclude_mods=list(exclude_mods) if exclude_mods else None,
+                exclude_bases=list(exclude_bases) if exclude_bases else None,
+                require_any_stat=list(require_any_stat) if require_any_stat else None,
+                zero_dead_mods=zero_dead_mods,
+                verify_pins=verify_pins,
+                joint_cart=joint_cart,
+                socket_budget_ex=socket_budget,
             )
         )
 

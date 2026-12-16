@@ -11,10 +11,12 @@ import sqlite3
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import quote
+from functools import partial
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from urllib.parse import parse_qs, quote, urlparse
 
 import httpx
 from pydantic import Field
@@ -39,6 +41,13 @@ from poe2brain.models.items import (
     ParsedMod,
 )
 from poe2brain.models.trade import TradeListing
+from poe2brain.trade.cart import (
+    CartEvaluator,
+    CartSlot,
+    JointCartReport,
+    pob_cart_session,
+    solve_joint_cart,
+)
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import (
     extract_socketed_rune_names,
@@ -55,6 +64,11 @@ from poe2brain.trade.price_plan import (
 )
 from poe2brain.trade.price_snapshot import load_offline_price_snapshot
 from poe2brain.trade.ranking import eligible, frontier
+from poe2brain.trade.socketables import (
+    SocketableRecommendation,
+    economy_price_fn,
+    recommend_socketables,
+)
 from poe2brain.trade.stat_matcher import (
     DISCRETE_EXACT_MIN_RE,
     match_item_trade_mods,
@@ -203,6 +217,9 @@ class CuratedValuePick(Poe2Model):
     energy_shield: int | None = Field(default=None, exclude_if=lambda v: v is None)
     pob_item_text: str | None = None
     mods: list[str] = Field(default_factory=list)
+    dead_mods: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+    pinned_match_count: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    pin_verified: bool | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class CuratedMarketSummary(Poe2Model):
@@ -263,6 +280,11 @@ class CuratedShoppingListReport(Poe2Model):
     estimated_best_bundle_div: float | None = None
     retry_after_seconds: int | None = Field(default=None, exclude_if=lambda v: v is None)
     slots: list[ShoppingListSlotResult] = Field(default_factory=list)
+    joint_cart: JointCartReport | None = Field(default=None, exclude_if=lambda v: v is None)
+    equip_order_warnings: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+    socketables: list[SocketableRecommendation] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -396,6 +418,51 @@ def _effective_cost_ex(rec: _CandidateRecord) -> float:
     if rec.effective_cost_ex is not None and rec.effective_cost_ex > 0:
         return rec.effective_cost_ex
     return rec.listing.price_exalted
+
+
+_TERM_NUM_RE = r"[+-]?\d+(?:\.\d+)?"
+
+
+def _term_pattern(terms: Sequence[str] | str | None) -> re.Pattern[str] | None:
+    """Compile a case-insensitive whole-word alternation; `#` in a term matches any number."""
+    if isinstance(terms, str):
+        terms = [terms]
+    alts = [
+        re.escape(t.strip()).replace(r"\#", _TERM_NUM_RE) for t in terms or () if t and t.strip()
+    ]
+    return re.compile(r"(?<!\w)(?:" + "|".join(alts) + r")(?!\w)", re.I) if alts else None
+
+
+def _strict_cap_price_ex(
+    lst: TradeListing, rates_map: Mapping[str, float], fallback_slugs: frozenset[str]
+) -> float:
+    """Exalted-equivalent price for cap checks, never below the resolved live-rate conversion."""
+    cur = lst.price_currency.strip().lower()
+    unit = rates_map.get(cur)
+    if unit is None or cur in fallback_slugs:
+        return lst.price_exalted
+    return max(lst.price_exalted, round(lst.price_amount * unit, 4))
+
+
+def _listing_filter_rejects(
+    lst: TradeListing,
+    parsed: ParsedItem,
+    *,
+    max_level: int | None,
+    exclude_bases_re: re.Pattern[str] | None,
+    exclude_mods_re: re.Pattern[str] | None,
+    require_any_re: re.Pattern[str] | None,
+) -> bool:
+    """Apply required-level, excluded base/mod, and mandatory any-stat filters to a listing."""
+    req_lvl = lst.required_level or parsed.requirements.level
+    if max_level is not None and req_lvl and req_lvl > max_level:
+        return True
+    if exclude_bases_re is not None and exclude_bases_re.search(lst.base_type or parsed.base_type):
+        return True
+    lines = [*(m.raw_text for m in parsed.mods), *lst.mod_lines]
+    if exclude_mods_re is not None and any(exclude_mods_re.search(ln) for ln in lines):
+        return True
+    return require_any_re is not None and not any(require_any_re.search(ln) for ln in lines)
 
 
 def _matches_extra_query_bounds(
@@ -1069,6 +1136,19 @@ _JEWEL_DEF_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("energy_shield", re.compile(r"\benergy shield\b", re.I)),
     ("block", re.compile(r"\bblock chance\b", re.I)),
 )
+_JEWEL_ELEMENT_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("fire", re.compile(r"\bfire\b|\bignit(?:e|es|ed)\b|\bburning\b", re.I)),
+    ("cold", re.compile(r"\bcold\b|\bchill(?:s|ed)?\b|\bfreez(?:e|es)\b|\bfrozen\b", re.I)),
+    ("lightning", re.compile(r"\blightning\b|\bshock(?:s|ed)?\b|\belectrocut(?:e|es|ed)\b", re.I)),
+    ("chaos", re.compile(r"\bchaos\b|\bpoison(?:s|ed)?\b", re.I)),
+)
+_JEWEL_NON_OFFENCE_RE = re.compile(r"\bresistances?\b|\btaken\b|\bon you\b|\bagainst you\b", re.I)
+_JEWEL_OFFENCE_RE = re.compile(
+    r"\b(?:damage|speed|poison(?:s|ed)?|bleed(?:ing)?|ignit(?:e|es|ed)|penetrat(?:e|es|ion)"
+    r"|magnitude)\b",
+    re.I,
+)
+_JEWEL_ELEMENT_DAMAGE_TYPES: frozenset[str] = frozenset({"fire", "cold", "lightning", "chaos"})
 _JEWEL_ATTACK_WEAPONS: frozenset[str] = frozenset(
     {
         "bow",
@@ -1086,8 +1166,32 @@ _JEWEL_ATTACK_WEAPONS: frozenset[str] = frozenset(
 )
 
 
-def _classify_jewel_mod(text: str) -> tuple[str | None, str | None, bool, str | None]:
-    """Classify a rare jewel line into `(combat_family, weapon_class, is_crit, defence_family)`."""
+class _JewelModClass(NamedTuple):
+    family: str | None
+    weapon: str | None
+    crit: bool
+    defence: str | None
+    elements: frozenset[str]
+
+
+@dataclass(slots=True)
+class _JewelProfile:
+    families: set[str] = field(default_factory=set)
+    weapons: set[str] = field(default_factory=set)
+    defences: set[str] = field(default_factory=set)
+    elements: set[str] = field(default_factory=set)
+    allow_crit: bool = False
+    has_offence: bool = False
+
+    @property
+    def constrained(self) -> bool:
+        return bool(
+            self.families or self.weapons or self.defences or self.elements or self.has_offence
+        )
+
+
+def _classify_jewel_mod(text: str) -> _JewelModClass:
+    """Classify a rare jewel line by whole-word tokens (family, weapon, crit, defence, elements)."""
     weapon_cls: str | None = None
     for wname, pat in _JEWEL_WEAPON_RES:
         if pat.search(text):
@@ -1104,14 +1208,66 @@ def _classify_jewel_mod(text: str) -> tuple[str | None, str | None, bool, str | 
     elif weapon_cls in ("wand", "staff", "focus"):
         combat_family = "spell"
 
-    is_crit = bool(_JEWEL_CRIT_RE.search(text))
-    def_family: str | None = None
-    for dname, dpat in _JEWEL_DEF_RES:
-        if dpat.search(text):
-            def_family = dname
-            break
+    def_family = next((dname for dname, dpat in _JEWEL_DEF_RES if dpat.search(text)), None)
+    elements = (
+        frozenset()
+        if _JEWEL_NON_OFFENCE_RE.search(text)
+        else frozenset(name for name, pat in _JEWEL_ELEMENT_RES if pat.search(text))
+    )
+    return _JewelModClass(
+        combat_family, weapon_cls, bool(_JEWEL_CRIT_RE.search(text)), def_family, elements
+    )
 
-    return combat_family, weapon_cls, is_crit, def_family
+
+def _jewel_profile(
+    archetype: Mapping[str, Any] | None,
+    id_weights: Mapping[str, float],
+    weight_labels: Mapping[str, str],
+) -> _JewelProfile:
+    """Build the allowed jewel-mod profile from a build archetype and positive stat weights."""
+    prof = _JewelProfile()
+    if isinstance(archetype, Mapping):
+        fam = archetype.get("combat_family")
+        if fam in ("attack", "spell", "minion"):
+            prof.families.add(str(fam))
+            prof.has_offence = True
+        prof.weapons.update(str(w) for w in archetype.get("weapon_classes") or ())
+        dmg_type = str(archetype.get("damage_type") or "").strip().lower()
+        if dmg_type in _JEWEL_ELEMENT_DAMAGE_TYPES:
+            prof.elements.add(dmg_type)
+        prof.allow_crit = archetype.get("uses_crit") is True
+
+    for key, w in id_weights.items():
+        if w <= 0:
+            continue
+        lbl = weight_labels.get(key, key)
+        cls = _classify_jewel_mod(lbl)
+        if cls.family:
+            prof.families.add(cls.family)
+            prof.has_offence = True
+        if cls.weapon:
+            prof.weapons.add(cls.weapon)
+        if cls.defence:
+            prof.defences.add(cls.defence)
+        prof.elements |= cls.elements
+        prof.allow_crit = prof.allow_crit or cls.crit
+        prof.has_offence = prof.has_offence or bool(_JEWEL_OFFENCE_RE.search(lbl))
+
+    if "bow" in prof.weapons:
+        prof.weapons.add("quiver")
+    if isinstance(archetype, Mapping) and archetype.get("uses_crit") is False:
+        prof.allow_crit = False
+    return prof
+
+
+def _jewel_mod_is_off(cls: _JewelModClass, prof: _JewelProfile) -> bool:
+    return (
+        (cls.family is not None and bool(prof.families) and cls.family not in prof.families)
+        or (cls.weapon is not None and bool(prof.weapons) and cls.weapon not in prof.weapons)
+        or (cls.crit and prof.has_offence and not prof.allow_crit)
+        or (cls.defence is not None and bool(prof.defences) and cls.defence not in prof.defences)
+        or (bool(cls.elements) and bool(prof.elements) and cls.elements.isdisjoint(prof.elements))
+    )
 
 
 def _rare_jewel_weighted_multiplier(
@@ -1120,86 +1276,83 @@ def _rare_jewel_weighted_multiplier(
     id_weights: Mapping[str, float],
     weight_labels: Mapping[str, str],
     archetype: Mapping[str, Any] | None = None,
-) -> tuple[float, int, int]:
-    """Compute `(multiplier, live_count, off_archetype_count)` for weighted rare jewels."""
+) -> tuple[float, int, list[str]]:
+    """Compute `(multiplier, live_count, dead_mod_lines)` for weighted rare jewels."""
     core_mods = [m for m in parsed.mods if m.domain in _JEWEL_CORE_DOMAINS]
     if not core_mods:
-        return 1.0, 0, 0
+        return 1.0, 0, []
 
-    allowed_families: set[str] = set()
-    allowed_weapons: set[str] = set()
-    allowed_defences: set[str] = set()
-    allow_crit = False
-    has_offensive_target = False
-
-    if isinstance(archetype, Mapping):
-        fam = archetype.get("combat_family")
-        if fam in ("attack", "spell", "minion"):
-            allowed_families.add(str(fam))
-            has_offensive_target = True
-        for w in archetype.get("weapon_classes") or ():
-            allowed_weapons.add(str(w))
-            if w == "bow":
-                allowed_weapons.add("quiver")
-        if archetype.get("uses_crit") is True:
-            allow_crit = True
-
-    for key, w in id_weights.items():
-        if w <= 0:
-            continue
-        lbl = weight_labels.get(key, key)
-        cf, wc, is_crit, df = _classify_jewel_mod(lbl)
-        if cf:
-            allowed_families.add(cf)
-            has_offensive_target = True
-        if wc:
-            allowed_weapons.add(wc)
-            if wc == "bow":
-                allowed_weapons.add("quiver")
-        if is_crit:
-            allow_crit = True
-        if df:
-            allowed_defences.add(df)
-        if re.search(r"damage|speed|poison|bleed|ignite|penetration|magnitude", lbl, re.I):
-            has_offensive_target = True
-
-    if isinstance(archetype, Mapping) and archetype.get("uses_crit") is False:
-        allow_crit = False
-
+    prof = _jewel_profile(archetype, id_weights, weight_labels)
     live_count = 0
-    off_count = 0
+    dead: list[str] = []
     unmatched_neutral = 0
     for mod in core_mods:
         if id(mod) in matched_mod_ids:
             live_count += 1
-            continue
-        cf, wc, is_crit, df = _classify_jewel_mod(mod.raw_text)
-        is_off = False
-        if cf and allowed_families and cf not in allowed_families:
-            is_off = True
-        if wc and allowed_weapons and wc not in allowed_weapons:
-            is_off = True
-        if is_crit and has_offensive_target and not allow_crit:
-            is_off = True
-        if df and allowed_defences and df not in allowed_defences:
-            is_off = True
-        if is_off:
-            off_count += 1
+        elif _jewel_mod_is_off(_classify_jewel_mod(mod.raw_text), prof):
+            dead.append(mod.raw_text)
         else:
             unmatched_neutral += 1
 
-    if live_count == 0 and (off_count > 0 or unmatched_neutral > 0):
-        return 0.05, 0, off_count
+    if live_count == 0 and (dead or unmatched_neutral > 0):
+        return 0.05, 0, dead
 
-    mult = max(0.20, 1.0 - 0.22 * off_count - 0.08 * unmatched_neutral)
-    if live_count >= 3 and off_count == 0:
+    mult = max(0.20, 1.0 - 0.22 * len(dead) - 0.08 * unmatched_neutral)
+    if live_count >= 3 and not dead:
         mult *= 1.0 + 0.05 * (live_count - 2)
-    return round(mult, 4), live_count, off_count
+    return round(mult, 4), live_count, dead
 
 
 _COMPATIBLE_WEAPON_PAIRS: frozenset[frozenset[str]] = frozenset(
     {frozenset({"bow", "quiver"})}
 )
+
+
+def _coherent_jewel_targets(
+    classified: Sequence[_JewelModClass],
+) -> set[tuple[str | None, str | None]]:
+    """Enumerate `(family, weapon)` targets without mixing incompatible weapon lines."""
+    families = {c.family for c in classified if c.family is not None}
+    candidates: set[tuple[str | None, str | None]] = set()
+    for fam in families:
+        fam_weapons = {
+            c.weapon
+            for c in classified
+            if c.weapon is not None and (c.family == fam or c.family is None)
+        }
+        if fam_weapons:
+            candidates.update((fam, w) for w in fam_weapons)
+        else:
+            candidates.add((fam, None))
+    candidates.update((None, c.weapon) for c in classified if c.family is None and c.weapon)
+    return candidates
+
+
+def _coherent_jewel_ok(cls: _JewelModClass, target: tuple[str | None, str | None]) -> bool:
+    target_cf, target_wc = target
+    cf_ok = cls.family is None or target_cf is None or cls.family == target_cf
+    wc_ok = cls.weapon is None or (
+        target_wc is not None
+        and (
+            cls.weapon == target_wc
+            or frozenset({cls.weapon, target_wc}) in _COMPATIBLE_WEAPON_PAIRS
+        )
+    )
+    return cf_ok and wc_ok
+
+
+def _archetype_jewel_profile(archetype: Mapping[str, Any]) -> _JewelProfile:
+    prof = _jewel_profile(archetype, {}, {})
+    prof.allow_crit = archetype.get("uses_crit") is not False
+    return prof
+
+
+def _has_archetype_family(archetype: Mapping[str, Any] | None) -> bool:
+    return isinstance(archetype, Mapping) and archetype.get("combat_family") in (
+        "attack",
+        "spell",
+        "minion",
+    )
 
 
 def _rare_jewel_coherent_utility(
@@ -1211,69 +1364,57 @@ def _rare_jewel_coherent_utility(
         return 0.0
     classified = [(_classify_jewel_mod(mod.raw_text), contrib) for mod, contrib in mod_entries]
 
-    if isinstance(archetype, Mapping) and archetype.get("combat_family") in (
-        "attack",
-        "spell",
-        "minion",
-    ):
-        target_cf = str(archetype["combat_family"])
-        target_weapons = set(str(w) for w in (archetype.get("weapon_classes") or ()))
-        if "bow" in target_weapons:
-            target_weapons.add("quiver")
-        allow_crit = archetype.get("uses_crit") is not False
-        live_sum = 0.0
-        dead_cnt = 0
-        for (cf, wc, is_crit, _df), contrib in classified:
-            off = (
-                (cf is not None and cf != target_cf)
-                or (wc is not None and bool(target_weapons) and wc not in target_weapons)
-                or (is_crit and not allow_crit)
-            )
-            if off:
-                dead_cnt += 1
-            else:
-                live_sum += contrib
+    if isinstance(archetype, Mapping) and _has_archetype_family(archetype):
+        prof = _archetype_jewel_profile(archetype)
+        live_sum = sum(c for cls, c in classified if not _jewel_mod_is_off(cls, prof))
+        dead_cnt = sum(1 for cls, _ in classified if _jewel_mod_is_off(cls, prof))
         return live_sum * max(0.20, 1.0 - 0.22 * dead_cnt)
 
-    # Enumerate concrete weapon targets whenever weapon-restricted lines exist so a generic
-    # `(cf, None)` candidate can never combine incompatible weapons (e.g. bow + crossbow).
-    families = {cf for (cf, _wc, _ic, _df), _ in classified if cf is not None}
-    candidates: set[tuple[str | None, str | None]] = set()
-    for fam in families:
-        fam_weapons = {
-            wc
-            for (m_cf, wc, _ic, _df), _ in classified
-            if wc is not None and (m_cf == fam or m_cf is None)
-        }
-        if fam_weapons:
-            for w in fam_weapons:
-                candidates.add((fam, w))
-        else:
-            candidates.add((fam, None))
-    for (cf, wc, _ic, _df), _ in classified:
-        if cf is None and wc is not None:
-            candidates.add((None, wc))
+    candidates = _coherent_jewel_targets([cls for cls, _ in classified])
     if not candidates:
         return sum(c for _, c in classified)
 
     best_score = 0.0
-    for target_cf, target_wc in candidates:
-        compat_sum = 0.0
-        dead_cnt = 0
-        for (cf, wc, _is_crit, _df), contrib in classified:
-            cf_ok = cf is None or target_cf is None or cf == target_cf
-            wc_ok = wc is None or (
-                target_wc is not None
-                and (wc == target_wc or frozenset({wc, target_wc}) in _COMPATIBLE_WEAPON_PAIRS)
-            )
-            if cf_ok and wc_ok:
-                compat_sum += contrib
-            else:
-                dead_cnt += 1
-        score = compat_sum * max(0.25, 1.0 - 0.20 * dead_cnt)
-        if score > best_score:
-            best_score = score
+    for target in candidates:
+        compat_sum = sum(c for cls, c in classified if _coherent_jewel_ok(cls, target))
+        dead_cnt = sum(1 for cls, _ in classified if not _coherent_jewel_ok(cls, target))
+        best_score = max(best_score, compat_sum * max(0.25, 1.0 - 0.20 * dead_cnt))
     return best_score
+
+
+def _rare_jewel_dead_mods(
+    parsed: ParsedItem,
+    archetype: Mapping[str, Any] | None,
+    id_weights: Mapping[str, float],
+    weight_labels: Mapping[str, str],
+    matched_mod_ids: set[int] | frozenset[int] = frozenset(),
+) -> list[str]:
+    """Return off-archetype (dead) rare jewel lines; falls back to the best coherent subset."""
+    core = [m for m in parsed.mods if m.domain in _JEWEL_CORE_DOMAINS]
+    classified = [_classify_jewel_mod(m.raw_text) for m in core]
+    prof = (
+        _archetype_jewel_profile(archetype)
+        if not id_weights and isinstance(archetype, Mapping) and _has_archetype_family(archetype)
+        else _jewel_profile(archetype, id_weights, weight_labels)
+    )
+    if prof.constrained:
+        return [
+            m.raw_text
+            for m, cls in zip(core, classified, strict=True)
+            if id(m) not in matched_mod_ids and _jewel_mod_is_off(cls, prof)
+        ]
+    targets = _coherent_jewel_targets(classified)
+    if not targets:
+        return []
+    best = max(
+        sorted(targets, key=repr),
+        key=lambda t: sum(1 for cls in classified if _coherent_jewel_ok(cls, t)),
+    )
+    return [
+        m.raw_text
+        for m, cls in zip(core, classified, strict=True)
+        if not _coherent_jewel_ok(cls, best)
+    ]
 
 
 def _evaluate_weighted_item(
@@ -1918,11 +2059,133 @@ def _build_narrowed_buy_url(
     filters["misc_filters"] = {"filters": misc_f}
 
     inner["stats"] = [{"type": "and", "filters": list(pinpoint_filters[:2])}]
+    return _trade2_query_url(
+        {"query": inner, "sort": {"price": "asc"}}, league=league, web_base_url=web_base_url
+    )
 
-    payload = {"query": inner, "sort": {"price": "asc"}}
+
+def _trade2_query_url(
+    payload: Mapping[str, Any], *, league: str, web_base_url: str = GGG_TRADE2_WEB_BASE_URL
+) -> str:
     encoded_league = quote(normalize_league_name(league), safe="")
     compact_q = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     return f"{web_base_url.rstrip('/')}/{encoded_league}?q={quote(compact_q, safe='')}"
+
+
+def _add_exact_stat_pin(stat_id: str, value: float, payload: dict[str, Any]) -> None:
+    payload["query"]["stats"][0]["filters"].append(
+        {"id": stat_id, "value": {"min": value, "max": value}}
+    )
+
+
+def _set_exact_filter(group: str, key: str, value: float, payload: dict[str, Any]) -> None:
+    filters = payload["query"].setdefault("filters", {})
+    filters.setdefault(group, {"filters": {}}).setdefault("filters", {})[key] = {
+        "min": value,
+        "max": value,
+    }
+
+
+def _pin_tighteners(
+    pick: CuratedValuePick, payload: Mapping[str, Any], bundle: EE2Bundle
+) -> list[Callable[[dict[str, Any]], None]]:
+    """Ordered distinguishing filters: unpinned exact stat rolls, defences, quality, req level."""
+    pinned = {f.get("id") for g in payload["query"].get("stats") or () for f in g["filters"]}
+    out: list[Callable[[dict[str, Any]], None]] = []
+    for line in pick.mods:
+        m = _MOD_LINE_SUFFIX_DOMAIN_RE.match(line)
+        text, dom = (m.group("txt"), m.group("dom")) if m else (line, "explicit")
+        if dom in ("rune", "skill"):
+            continue
+        st = match_mod_line(text, dom, bundle=bundle)
+        if st is None or st.value is None or st.option_value is not None or not st.trade_ids:
+            continue
+        tid = st.trade_ids[0]
+        if "|" in tid or tid in pinned:
+            continue
+        pinned.add(tid)
+        out.append(partial(_add_exact_stat_pin, tid, st.value))
+    for key, val in (("ar", pick.armour), ("ev", pick.evasion), ("es", pick.energy_shield)):
+        if val:
+            out.append(partial(_set_exact_filter, "equipment_filters", key, val))
+    if pick.quality:
+        out.append(partial(_set_exact_filter, "misc_filters", "quality", pick.quality))
+    if pick.required_level:
+        out.append(partial(_set_exact_filter, "req_filters", "lvl", pick.required_level))
+    return out
+
+
+def verify_pinned_buy_link(
+    pick: CuratedValuePick,
+    *,
+    trade2_client: Trade2Client,
+    league: str = DEFAULT_LEAGUE,
+    bundle: EE2Bundle | None = None,
+    max_rounds: int = 4,
+) -> CuratedValuePick:
+    """Tighten an account-pinned buy link until Trade2 proves `pinned_match_count == 1`.
+
+    Each round adds one distinguishing filter and keeps it only while the target listing
+    still matches; `pin_verified` is True only when the single result is the pick itself.
+    """
+    payload = json.loads(parse_qs(urlparse(pick.buy_url).query)["q"][0])
+    status = (payload["query"].get("status") or {}).get("option", "securable")
+
+    def _search(body: Mapping[str, Any]) -> tuple[int, list[str]]:
+        resp = trade2_client.search(
+            body, league=league, status_option=status, sort={"price": "asc"}
+        )
+        return resp.total, list(resp.result)
+
+    total, ids = _search(payload)
+    if pick.listing_id in ids:
+        rounds = 0
+        for tighten in _pin_tighteners(pick, payload, bundle or get_default_bundle()):
+            if total <= 1 or rounds >= max_rounds:
+                break
+            cand = deepcopy(payload)
+            tighten(cand)
+            c_total, c_ids = _search(cand)
+            rounds += 1
+            if c_total >= 1 and pick.listing_id in c_ids:
+                payload, total, ids = cand, c_total, c_ids
+    return pick.model_copy(
+        update={
+            "buy_url": _trade2_query_url(payload, league=league),
+            "pinned_match_count": total,
+            "pin_verified": total == 1 and ids[:1] == [pick.listing_id],
+        }
+    )
+
+
+def verify_pinned_buy_links(
+    picks: Sequence[CuratedValuePick],
+    *,
+    trade2_client: Trade2Client,
+    league: str = DEFAULT_LEAGUE,
+    bundle: EE2Bundle | None = None,
+    max_rounds: int = 4,
+) -> tuple[list[CuratedValuePick], list[str]]:
+    """Verify each pick's buy link; stops cleanly (leaving the rest unverified) on Trade2 errors."""
+    out: list[CuratedValuePick] = []
+    for idx, pick in enumerate(picks):
+        try:
+            out.append(
+                verify_pinned_buy_link(
+                    pick,
+                    trade2_client=trade2_client,
+                    league=league,
+                    bundle=bundle,
+                    max_rounds=max_rounds,
+                )
+            )
+        except (TradeRateLimited, httpx.HTTPError) as exc:
+            out.extend(picks[idx:])
+            return out, [
+                f"Buy-link pin verification stopped ({type(exc).__name__}); "
+                f"{len(picks) - idx} pick(s) left unverified."
+            ]
+    return out, []
 
 
 _POB_TAG_TO_DOMAIN: dict[str, ModDomain] = {
@@ -2543,8 +2806,19 @@ def curate_value_picks(
     fallback_currency_slugs: frozenset[str] | None = None,
     trade2_client: Trade2Client | None = None,
     bundle: EE2Bundle | None = None,
+    exclude_mods: Sequence[str] | str | None = None,
+    exclude_bases: Sequence[str] | str | None = None,
+    require_any_stat: Sequence[str] | str | None = None,
+    zero_dead_mods: bool = False,
+    verify_pins: bool = False,
 ) -> CuratedValuePicksReport:
-    """Normalize, score, deduplicate, and curate Top-K stat-per-price value picks."""
+    """Normalize, score, deduplicate, and curate Top-K stat-per-price value picks.
+
+    `max_price_exalted` is enforced on the live-rate Exalted equivalent (a 2 Chaos listing at
+    6.35 Ex/Chaos fails a 10 Ex cap). `exclude_mods`/`exclude_bases`/`require_any_stat` are
+    whole-word terms (`#` matches any number); `zero_dead_mods` drops rare jewels carrying
+    off-archetype lines; `verify_pins` tightens buy links until Trade2 proves a single match.
+    """
     if top_k < 1:
         raise ValueError("top_k must be at least 1.")
     validate_trade_budget(max_price_exalted)
@@ -2626,6 +2900,23 @@ def curate_value_picks(
         ):
             inner_elig_query = cand_inner
     weight_group_bounds = _extract_weight_group_bounds(base_query)
+    filter_kwargs: dict[str, Any] = {
+        "max_level": max_level,
+        "exclude_bases_re": _term_pattern(exclude_bases),
+        "exclude_mods_re": _term_pattern(exclude_mods),
+        "require_any_re": _term_pattern(require_any_stat),
+    }
+    over_cap_examples: list[str] = []
+
+    def _over_cap(lst: TradeListing) -> bool:
+        if max_price_exalted is None:
+            return False
+        cap_ex = _strict_cap_price_ex(lst, rates_map, eff_fallback_slugs)
+        if cap_ex <= max_price_exalted:
+            return False
+        if lst.price_currency.strip().lower() != "exalted":
+            over_cap_examples.append(f"{lst.price_amount:g} {lst.price_currency} = {cap_ex:g} Ex")
+        return True
 
     fetched_count = 0
     skipped_unpriced = 0
@@ -2646,13 +2937,10 @@ def curate_value_picks(
             if require_online and not lst.online:
                 skipped_unpriced += 1
                 continue
-            if max_price_exalted is not None and lst.price_exalted > max_price_exalted:
+            if _over_cap(lst):
                 skipped_unpriced += 1
                 continue
             if min_price_exalted is not None and lst.price_exalted < min_price_exalted:
-                skipped_unpriced += 1
-                continue
-            if max_level is not None and lst.required_level and lst.required_level > max_level:
                 skipped_unpriced += 1
                 continue
             if corrupt_filter is not None and lst.corrupted != corrupt_filter:
@@ -2672,6 +2960,9 @@ def curate_value_picks(
                 parsed = parse_fetch_item(raw_item)
             else:
                 parsed = _parsed_item_from_listing(lst, bundle)
+            if _listing_filter_rejects(lst, parsed, **filter_kwargs):
+                skipped_unpriced += 1
+                continue
             if inner_elig_query is not None and not _matches_extra_query_bounds(
                 lst, parsed, inner_elig_query
             ):
@@ -2710,22 +3001,12 @@ def curate_value_picks(
                 if require_online and not parsed_lst.online:
                     skipped_unpriced += 1
                     continue
-                if (
-                    max_price_exalted is not None
-                    and parsed_lst.price_exalted > max_price_exalted
-                ):
+                if _over_cap(parsed_lst):
                     skipped_unpriced += 1
                     continue
                 if (
                     min_price_exalted is not None
                     and parsed_lst.price_exalted < min_price_exalted
-                ):
-                    skipped_unpriced += 1
-                    continue
-                if (
-                    max_level is not None
-                    and parsed_lst.required_level is not None
-                    and parsed_lst.required_level > max_level
                 ):
                     skipped_unpriced += 1
                     continue
@@ -2737,6 +3018,9 @@ def curate_value_picks(
                     continue
                 item_obj = entry.get("item") if isinstance(entry.get("item"), Mapping) else {}
                 parsed_item = parse_fetch_item(item_obj)
+                if _listing_filter_rejects(parsed_lst, parsed_item, **filter_kwargs):
+                    skipped_unpriced += 1
+                    continue
                 if inner_elig_query is not None and not _matches_extra_query_bounds(
                     parsed_lst, parsed_item, inner_elig_query
                 ):
@@ -2785,9 +3069,52 @@ def curate_value_picks(
         or (eligible_pairs[0][0].base_type if eligible_pairs else "Trade2 Picks")
     )
 
+    id_weights, prop_weights, weight_labels = _resolve_stat_weights_map(
+        stat_weights,
+        category=trade_cat,
+        base_query=base_query,
+        bundle=bundle,
+    )
+    has_explicit_weights = bool(id_weights or prop_weights)
+    from poe2brain.trade.ranking import default_slot_stat_weights
+
+    is_auto_default_jewel_weights = (
+        trade_cat == "jewel"
+        and stat_weights is None
+        and build_archetype is None
+        and not prop_weights
+        and bool(id_weights)
+        and id_weights == default_slot_stat_weights("jewel")
+    )
+
     warnings: list[str] = []
     if currency_rate_warning is not None:
         warnings.append(currency_rate_warning)
+    if over_cap_examples:
+        warnings.append(
+            f"Rejected {len(over_cap_examples)} listing(s) above the {max_price_exalted:g} Ex cap "
+            f"after live currency conversion (e.g. {over_cap_examples[0]})."
+        )
+
+    dead_by_id: dict[str, list[str]] = {}
+    if trade_cat == "jewel":
+        dead_weights = id_weights if not is_auto_default_jewel_weights else {}
+        kept_pairs: list[tuple[TradeListing, ParsedItem, Mapping[str, Any] | None]] = []
+        for pair in eligible_pairs:
+            if pair[1].rarity != ItemRarity.UNIQUE:
+                dead = _rare_jewel_dead_mods(pair[1], build_archetype, dead_weights, weight_labels)
+                if dead and zero_dead_mods:
+                    continue
+                dead_by_id[pair[0].listing_id] = dead
+            kept_pairs.append(pair)
+        if len(kept_pairs) < len(eligible_pairs):
+            warnings.append(
+                f"Excluded {len(eligible_pairs) - len(kept_pairs)} rare jewel(s) carrying "
+                "dead/off-archetype mods (zero_dead_mods)."
+            )
+            skipped_unpriced += len(eligible_pairs) - len(kept_pairs)
+            eligible_pairs = kept_pairs
+
     if not eligible_pairs:
         if fetched_count > 0 and skipped_non_securable > 0:
             warnings.append(
@@ -2836,24 +3163,6 @@ def curate_value_picks(
                 norm_league, used_fb, rates_map
             )
             warnings.append(currency_rate_warning)
-
-    id_weights, prop_weights, weight_labels = _resolve_stat_weights_map(
-        stat_weights,
-        category=trade_cat,
-        base_query=base_query,
-        bundle=bundle,
-    )
-    has_explicit_weights = bool(id_weights or prop_weights)
-    from poe2brain.trade.ranking import default_slot_stat_weights
-
-    is_auto_default_jewel_weights = (
-        trade_cat == "jewel"
-        and stat_weights is None
-        and build_archetype is None
-        and not prop_weights
-        and bool(id_weights)
-        and id_weights == default_slot_stat_weights("jewel")
-    )
 
     # Pre-scan cohort maxima for general rare/weapon/jewel normalization
     cohort_maxima: dict[str, float] = defaultdict(float)
@@ -2941,7 +3250,7 @@ def curate_value_picks(
                     raw_w_sum = round(coherent_w, 4)
                     raw_util = round(max(0.0, coherent_w + extra_bonus), 4)
                 else:
-                    j_mult, _live_cnt, _off_cnt = _rare_jewel_weighted_multiplier(
+                    j_mult, _live_cnt, _dead_lines = _rare_jewel_weighted_multiplier(
                         p_item,
                         matched_w_ids,
                         id_weights,
@@ -3356,8 +3665,14 @@ def curate_value_picks(
                 energy_shield=p_item.energy_shield,
                 pob_item_text=lst.pob_item_text,
                 mods=mods_out,
+                dead_mods=dead_by_id.get(lst.listing_id, []),
             )
         )
+    if verify_pins and trade2_client is not None:
+        top_picks, pin_warnings = verify_pinned_buy_links(
+            top_picks, trade2_client=trade2_client, league=norm_league, bundle=bundle
+        )
+        warnings.extend(pin_warnings)
 
     summary = CuratedMarketSummary(
         league=norm_league,
@@ -3541,6 +3856,11 @@ def search_and_curate_picks(
     exclude_listing_ids: set[str] | None = None,
     trade2_client: Trade2Client | None = None,
     extra_link_kwargs: Mapping[str, Any] | None = None,
+    exclude_mods: Sequence[str] | str | None = None,
+    exclude_bases: Sequence[str] | str | None = None,
+    require_any_stat: Sequence[str] | str | None = None,
+    zero_dead_mods: bool = False,
+    verify_pins: bool = False,
 ) -> CuratedValuePicksReport:
     """Dual-pass Trade2 search (`price: asc` + stat/weight/sockets-desc within cap) & Top-K."""
     from poe2brain.trade.link_builder import build_trade_link
@@ -3892,6 +4212,11 @@ def search_and_curate_picks(
             currency_rate_source=rate_source,
             fallback_currency_slugs=fallback_slugs,
             trade2_client=client,
+            exclude_mods=exclude_mods,
+            exclude_bases=exclude_bases,
+            require_any_stat=require_any_stat,
+            zero_dead_mods=zero_dead_mods,
+            verify_pins=verify_pins,
         )
         if retry_after is not None:
             report.retry_after_seconds = retry_after
@@ -4071,8 +4396,23 @@ def curate_shopping_list(
     currency_rates: Mapping[str, float] | None = None,
     divine_exalted: float | None = None,
     trade2_client: Trade2Client | None = None,
+    exclude_mods: Sequence[str] | str | None = None,
+    exclude_bases: Sequence[str] | str | None = None,
+    require_any_stat: Sequence[str] | str | None = None,
+    zero_dead_mods: bool = False,
+    verify_pins: bool = False,
+    joint_cart: bool = False,
+    socket_budget_ex: float | None = None,
+    cart_evaluator: CartEvaluator | None = None,
+    socket_price_fn: Callable[[str], float | None] | None = None,
 ) -> CuratedShoppingListReport:
-    """Evaluate a multi-slot Softcore Trade shopping list, curating Top-K picks per slot."""
+    """Evaluate a multi-slot Softcore Trade shopping list, curating Top-K picks per slot.
+
+    Filter kwargs are defaults for specs that omit them. `joint_cart` equips every slot's
+    lead together in a scratch PoB2 slot (swapping to #2/#3 picks until res/attributes/Spirit
+    hold) and plans a safe equip order; `socket_budget_ex` ranks Runes / Soul Cores for open
+    sockets (per-unit cap); `verify_pins` proves each displayed buy link matches one listing.
+    """
     if not shopping_list:
         raise ValueError("Provide at least one slot/item entry in shopping_list.")
     if top_k < 1:
@@ -4090,7 +4430,7 @@ def curate_shopping_list(
         default_securable = bool(securable_only)
 
     norm_league = normalize_league_name(league)
-    rates_map, div_rate, rate_source = resolve_currency_rates_ex(
+    rates_map, div_rate, rate_source, fallback_slugs = _resolve_currency_rates_with_provenance(
         norm_league,
         currency_rates=currency_rates,
         divine_exalted=divine_exalted,
@@ -4101,6 +4441,8 @@ def curate_shopping_list(
     slot_results: list[ShoppingListSlotResult] = []
     slot_requested_top_k: list[int] = []
     slot_candidate_pools: list[list[CuratedValuePick]] = []
+    slot_equip_slots: list[str | None] = []
+    slot_categories: list[str | None] = []
     report_warnings: list[str] = []
     if rate_source == "fallback":
         report_warnings.append(_format_fallback_currency_warning(norm_league, rates_map))
@@ -4153,6 +4495,20 @@ def curate_shopping_list(
             max_p = float(spec["max_price_exalted"])
         min_p = spec.get("min_price")
 
+        slot_filters: dict[str, Any] = {
+            "exclude_mods": spec.get("exclude_mods", exclude_mods),
+            "exclude_bases": spec.get("exclude_bases", exclude_bases),
+            "require_any_stat": spec.get("require_any_stat", require_any_stat),
+            "zero_dead_mods": bool(spec.get("zero_dead_mods", zero_dead_mods)),
+        }
+        slot_max_level = spec.get("max_level", spec.get("max_req_level"))
+        slot_equip = (
+            _normalize_pob_equip_slot(spec.get("equip_slot"))
+            or _normalize_pob_equip_slot(explicit_slot)
+            or spec.get("equip_slot")
+            or (explicit_slot if _resolve_known_trade_category(explicit_slot) else None)
+        )
+
         min_budget_ex, budget_ex, _shared_cur = _resolve_price_bounds_exalted(
             min_p,
             max_p,
@@ -4182,7 +4538,7 @@ def curate_shopping_list(
                 max_price_exalted=budget_ex,
                 min_price_exalted=min_budget_ex,
                 corrupted=spec.get("corrupted"),
-                max_level=spec.get("max_level"),
+                max_level=slot_max_level,
                 top_k=pool_top_k,
                 currency_rates=rates_map,
                 divine_exalted=div_rate,
@@ -4191,17 +4547,14 @@ def curate_shopping_list(
                 build_xml=spec.get("build_xml") or from_build,
                 build_service=build_service,
                 build_slot=spec.get("build_slot") or build_slot,
-                equip_slot=(
-                    _normalize_pob_equip_slot(spec.get("equip_slot"))
-                    or _normalize_pob_equip_slot(explicit_slot)
-                    or spec.get("equip_slot")
-                    or (explicit_slot if _resolve_known_trade_category(explicit_slot) else None)
-                ),
+                equip_slot=slot_equip,
                 pob_objective=spec.get("pob_objective") or pob_objective,
                 pob_eval_fn=spec.get("pob_eval_fn"),
                 allow_live_rate_lookup=False,
                 currency_rate_source=rate_source,
+                fallback_currency_slugs=fallback_slugs,
                 trade2_client=None,
+                **slot_filters,
             )
         elif rate_limited_retry_after is not None:
             from poe2brain.trade.link_builder import build_trade_link
@@ -4235,7 +4588,7 @@ def curate_shopping_list(
                 status=slot_status,
                 corrupted=spec.get("corrupted"),
                 min_ilvl=spec.get("min_ilvl"),
-                max_level=spec.get("max_level"),
+                max_level=slot_max_level,
                 min_quality=spec.get("min_quality"),
                 min_dps=spec.get("min_dps"),
                 min_pdps=spec.get("min_pdps"),
@@ -4297,7 +4650,7 @@ def curate_shopping_list(
                 status=slot_status,
                 corrupted=spec.get("corrupted"),
                 min_ilvl=spec.get("min_ilvl"),
-                max_level=spec.get("max_level"),
+                max_level=slot_max_level,
                 min_quality=spec.get("min_quality"),
                 min_dps=spec.get("min_dps"),
                 min_pdps=spec.get("min_pdps"),
@@ -4318,6 +4671,7 @@ def curate_shopping_list(
                 top_k=pool_top_k,
                 trade2_client=trade2_client,
                 extra_link_kwargs=slot_extra_kwargs or None,
+                **slot_filters,
             )
 
         if sub.retry_after_seconds:
@@ -4330,6 +4684,8 @@ def curate_shopping_list(
 
         slot_requested_top_k.append(slot_top_k)
         slot_candidate_pools.append(list(sub.top_picks))
+        slot_equip_slots.append(slot_equip)
+        slot_categories.append(sub.category)
         slot_results.append(
             ShoppingListSlotResult(
                 slot=slot_name,
@@ -4367,6 +4723,94 @@ def curate_shopping_list(
             "No complete distinct-listing bundle assignment exists across all shopping-list slots."
         )
 
+    joint_report: JointCartReport | None = None
+    equip_warnings: list[str] = []
+    socket_recs: list[SocketableRecommendation] = []
+    if (joint_cart or socket_budget_ex is not None) and not (
+        cart_evaluator is not None or from_build or build_service is not None
+    ):
+        report_warnings.append(
+            "Joint cart / socketable PoB2 simulation needs from_build or a build_service; skipped."
+        )
+    elif joint_cart or socket_budget_ex is not None:
+        with ExitStack() as stack:
+            evaluator = cart_evaluator or stack.enter_context(
+                pob_cart_session(
+                    build_service=build_service,
+                    build_xml=from_build,
+                    build_slot=build_slot or "main",
+                )
+            )
+            cart_picks: list[CuratedValuePick | None] = [
+                res.top_picks[0] if res.top_picks else None for res in slot_results
+            ]
+            if joint_cart:
+                cart_idx = [
+                    i
+                    for i, (eq, pick) in enumerate(zip(slot_equip_slots, cart_picks, strict=True))
+                    if eq and pick is not None and not eq.endswith(" Swap")
+                ]
+                joint_report, equip_warnings, chosen = solve_joint_cart(
+                    [
+                        CartSlot(
+                            slot=slot_results[i].slot,
+                            equip_slot=str(slot_equip_slots[i]),
+                            picks=[
+                                slot_results[i].top_picks[0],
+                                *(
+                                    p
+                                    for p in slot_candidate_pools[i]
+                                    if p.listing_id != slot_results[i].top_picks[0].listing_id
+                                ),
+                            ],
+                        )
+                        for i in cart_idx
+                    ],
+                    evaluator,
+                )
+                joint_report.skipped_slots.extend(
+                    res.slot
+                    for i, res in enumerate(slot_results)
+                    if i not in cart_idx and res.top_picks
+                )
+                for i, pick in zip(cart_idx, chosen, strict=True):
+                    if pick is None or pick is slot_results[i].top_picks[0]:
+                        continue
+                    pool = [pick, *(p for p in slot_candidate_pools[i] if p is not pick)]
+                    slot_results[i].top_picks = [
+                        p.model_copy(update={"rank": r})
+                        for r, p in enumerate(pool[: slot_requested_top_k[i]], start=1)
+                    ]
+                    cart_picks[i] = slot_results[i].top_picks[0]
+                if all(cart_picks):
+                    best_ex = round(sum(p.price_ex for p in cart_picks if p is not None), 4)
+            if socket_budget_ex is not None:
+                char_level = (evaluator.measure([]).get("character") or {}).get("level")
+                socket_recs = recommend_socketables(
+                    [
+                        {
+                            "slot": slot_results[i].slot,
+                            "equip_slot": slot_equip_slots[i],
+                            "label": pick.label,
+                            "item_text": pick.pob_item_text,
+                            "trade_category": slot_categories[i],
+                        }
+                        for i, pick in enumerate(cart_picks)
+                        if pick is not None and pick.pob_item_text and slot_equip_slots[i]
+                    ],
+                    evaluator=evaluator,
+                    max_unit_price_ex=float(socket_budget_ex),
+                    price_fn=socket_price_fn or economy_price_fn(norm_league),
+                    character_level=char_level if isinstance(char_level, int) else None,
+                )
+
+    if verify_pins and trade2_client is not None:
+        for res in slot_results:
+            res.top_picks, pin_warnings = verify_pinned_buy_links(
+                res.top_picks, trade2_client=trade2_client, league=norm_league
+            )
+            res.warnings.extend(pin_warnings)
+
     best_div = (
         round(best_ex / div_rate, 4)
         if (best_ex is not None and div_rate is not None and div_rate > 0)
@@ -4382,6 +4826,9 @@ def curate_shopping_list(
         estimated_best_bundle_div=best_div,
         retry_after_seconds=rate_limited_retry_after,
         slots=slot_results,
+        joint_cart=joint_report,
+        equip_order_warnings=equip_warnings,
+        socketables=socket_recs,
         warnings=report_warnings,
     )
 
@@ -4460,4 +4907,6 @@ __all__ = [
     "resolve_currency_rates_ex",
     "resolve_pob_objective",
     "search_and_curate_picks",
+    "verify_pinned_buy_link",
+    "verify_pinned_buy_links",
 ]
