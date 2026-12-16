@@ -429,23 +429,35 @@ def _apply_poe2db_overlays(
     }
 
 
-def refresh_poe2db_overlays(db_path: Path, bundled_dir: Path) -> None:
-    """Re-fetch verbatim PoE2DB pages and rewrite the tracked overlay JSON files."""
+def refresh_poe2db_overlays(bundled_dir: Path) -> None:
+    """Re-fetch verbatim PoE2DB pages and rewrite the tracked overlay JSON files.
+
+    Unique names and the campaign act map come from the tracked bundled `poe2.sqlite`
+    (the 1.0 client database), never from `--out`, which may be new or RePoE-built.
+    """
     from contextlib import closing
 
     previous = load_overlay(bundled_dir, UNIQUE_MODS_OVERLAY)
-    with closing(sqlite3.connect(db_path)) as conn:
+    with closing(sqlite3.connect(bundled_dir / "poe2.sqlite")) as conn:
         cur = conn.cursor()
         names = set(blank_live_unique_names(cur)) | set((previous or {}).get("uniques", {}))
-        act_by_area = {
-            str(n): int(a) for n, a in cur.execute("SELECT name, act FROM campaign_areas")
-        }
+        has_areas = cur.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'campaign_areas'"
+        ).fetchone()
+        act_by_area = (
+            {str(n): int(a) for n, a in cur.execute("SELECT name, act FROM campaign_areas")}
+            if has_areas
+            else {}
+        )
     write_overlay(
         bundled_dir,
         UNIQUE_MODS_OVERLAY,
         build_unique_mods_overlay(names, previous=previous),
     )
     act5 = [n for n, a in act_by_area.items() if a == 5]
+    if not act5:
+        print("No Act 5 campaign_areas in bundled DB; kept spectre overlay.", file=sys.stderr)
+        return
     write_overlay(bundled_dir, SPECTRES_OVERLAY, build_spectres_overlay(act5, act_by_area))
 
 
@@ -865,6 +877,9 @@ def build_database(
             "fts_docs_count": str(len(fts_rows)),
         }
         counts.update(overlay_meta)
+        counts["fts_docs_count"] = str(
+            cur.execute("SELECT COUNT(*) FROM knowledge_fts").fetchone()[0]
+        )
         if tree_1_0_lua_gz_stats is not None:
             counts["tree_1_0_lua_gz_nodes"] = str(tree_1_0_lua_gz_stats["nodes"])
             counts["tree_1_0_lua_gz_bytes"] = str(tree_1_0_lua_gz_stats["gz_bytes"])
@@ -1422,7 +1437,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.refresh_poe2db_overlays:
-        refresh_poe2db_overlays(args.out, args.bundled_dir)
+        refresh_poe2db_overlays(args.bundled_dir)
 
     if _is_direct_datc64_db(args.out):
         counts = refresh_direct_datc64_bundled_tables(

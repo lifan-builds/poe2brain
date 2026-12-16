@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import sys
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,10 +19,12 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import sync_gamedata  # noqa: E402
 from gamedata.poe2db_overlays import (  # noqa: E402
     SPECTRES_OVERLAY,
     UNIQUE_MODS_OVERLAY,
     apply_unique_mods_overlay,
+    build_unique_mods_overlay,
     parse_spectre_varieties,
     parse_unique_popup,
 )
@@ -227,3 +231,74 @@ def test_apply_unique_overlay_fills_blank_rows_and_is_idempotent() -> None:
     assert rows == {"Test Edge": "Arced Blade|27", "Kept": "Ring|5"}
     assert cur.execute("SELECT COUNT(*) FROM unique_mod_sources").fetchone()[0] == 1
     assert "Physical Damage" in cur.execute("SELECT body FROM knowledge_fts").fetchone()[0]
+
+
+def test_refresh_keeps_previous_entry_when_popup_is_missing() -> None:
+    entry = {"source_url": "https://poe2db.tw/us/Test_Edge", "explicits": ["+1 to Strength"]}
+    previous = {"uniques": {"Test Edge": entry}}
+    page = "<html><body>maintenance</body></html>"
+    overlay = build_unique_mods_overlay(["Test Edge"], lambda _slug: page, previous=previous)
+    assert overlay["uniques"]["Test Edge"] == entry
+    with pytest.raises(ValueError, match="No UniquePopup titled 'New Item'"):
+        build_unique_mods_overlay(["New Item"], lambda _slug: page, previous=previous)
+    documented = build_unique_mods_overlay(
+        ["Test Edge"], lambda _slug: _UNIQUE_HTML.replace("explicitMod", "x"), previous=previous
+    )
+    assert documented["uniques"]["Test Edge"]["explicits"] == []
+
+
+def test_apply_replaces_unknown_base_placeholder_only() -> None:
+    db = sqlite3.connect(":memory:")
+    cur = db.cursor()
+    cur.execute(
+        "CREATE TABLE uniques (id TEXT PRIMARY KEY, name TEXT, base_type TEXT, "
+        "slot_category TEXT, req_level INTEGER, implicits_json TEXT, explicits_json TEXT, "
+        "is_live_poe2 INTEGER, drop_source TEXT)"
+    )
+    cur.execute(
+        "CREATE VIRTUAL TABLE knowledge_fts USING fts5(doc_type, doc_id, title, category, body)"
+    )
+    cur.executemany(
+        "INSERT INTO uniques VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            ("sword:Test Edge:Unknown Base", "Test Edge", "Unknown Base", "sword", None, "[]",
+             "[]", 1, None),
+            ("sword:Kept Base:Shortsword", "Kept Base", "Shortsword", "sword", None, "[]", "[]",
+             1, None),
+        ],
+    )
+    entry = {
+        "source_url": "https://poe2db.tw/us/Test_Edge",
+        **parse_unique_popup(_UNIQUE_HTML, "Test Edge"),
+    }
+    overlay = {"uniques": {"Test Edge": entry, "Kept Base": entry}}
+    assert apply_unique_mods_overlay(cur, overlay, lambda *a: repr(a)) == 2
+    assert dict(cur.execute("SELECT name, base_type FROM uniques")) == {
+        "Test Edge": "Arced Blade",
+        "Kept Base": "Shortsword",
+    }
+
+
+def test_refresh_reads_bundled_db_and_tolerates_missing_campaign_areas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with sqlite3.connect(tmp_path / "poe2.sqlite") as conn:
+        conn.execute(
+            "CREATE TABLE uniques (name TEXT, explicits_json TEXT, is_live_poe2 INTEGER)"
+        )
+        conn.execute("INSERT INTO uniques VALUES ('Blank One', '[]', 1)")
+    seen: dict[str, Any] = {}
+
+    def _fake_uniques(names: Any, previous: Any = None) -> dict[str, Any]:
+        seen["names"] = sorted(names)
+        return {"uniques": {}}
+
+    def _no_spectres(*_: Any) -> dict[str, Any]:
+        raise AssertionError("spectre overlay must not be rebuilt without campaign_areas")
+
+    monkeypatch.setattr(sync_gamedata, "build_unique_mods_overlay", _fake_uniques)
+    monkeypatch.setattr(sync_gamedata, "build_spectres_overlay", _no_spectres)
+    sync_gamedata.refresh_poe2db_overlays(tmp_path)
+    assert seen["names"] == ["Blank One"]
+    assert (tmp_path / UNIQUE_MODS_OVERLAY).is_file()
+    assert not (tmp_path / SPECTRES_OVERLAY).exists()

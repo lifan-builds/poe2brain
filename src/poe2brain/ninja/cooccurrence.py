@@ -30,6 +30,9 @@ ENTITY_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("support", ("support_gems", "supports")),
     ("keystone", ("keystones",)),
 )
+_KIND_ALIASES: dict[str, str] = {
+    alias: kind for kind, keys in ENTITY_FIELDS for alias in (kind, *keys)
+}
 _IDENTITY_COLUMNS = frozenset({"name", "account", "level", "class", "ascendancy"})
 _TM_LABEL_RE = re.compile(r"^(hour|day|week|month)-\d+$", re.IGNORECASE)
 
@@ -44,8 +47,13 @@ def record_entities(record: Mapping[str, Any]) -> frozenset[Entity]:
             values = record.get(key) or ()
             out.update((kind, str(v).strip()) for v in values if str(v).strip())
     for kind, value in (record.get("entities") or {}).items():
-        out.update((kind, str(v)) for v in value)
+        out.update((_KIND_ALIASES.get(kind.lower(), kind), str(v)) for v in value)
     return frozenset(out)
+
+
+def _identity(record: Mapping[str, Any]) -> tuple[str, str] | None:
+    account, character = record.get("account"), record.get("character")
+    return (str(account).casefold(), str(character).casefold()) if account and character else None
 
 
 def _ascendancy(record: Mapping[str, Any]) -> str:
@@ -93,22 +101,27 @@ def find_anomalies(
     min_lift: float = 12.0,
     limit: int = 25,
     previous: Sequence[Mapping[str, Any]] | None = None,
+    compare_interval_hours: float | None = None,
 ) -> dict[str, Any]:
     """Rank rare-but-tightly-coupled entity pairs among characters at or above `min_level`.
 
     `lift = P(A,B) / (P(A) * P(B))`, `pmi = log2(lift)`, `share_pct = count / N * 100`.
-    `velocity_24h` is the percent change of the pair's share versus `previous` (a prior
-    snapshot of the same population), or `None` without a usable prior share.
+    `share_change_pct` compares the pair's share within the matched panel: sampled characters
+    whose `(account, character)` also appears in `previous`. `velocity_24h` repeats it only
+    when `compare_interval_hours` is exactly 24; otherwise it is `None`.
     """
     sample = filter_records(records, min_level=min_level, ascendancy=ascendancy)
     n = len(sample)
     singles, pair_levels = _pair_counts(sample, min_count)
-    prev_n = prev_pairs = None
+    panel_n = None
+    panel_now: dict[tuple[Entity, Entity], int] = {}
+    panel_prev: dict[tuple[Entity, Entity], int] = {}
     if previous is not None:
-        prev_sample = filter_records(previous, min_level=min_level, ascendancy=ascendancy)
-        prev_n = len(prev_sample)
-        _, prev_levels = _pair_counts(prev_sample, 1)
-        prev_pairs = {pair: len(lv) for pair, lv in prev_levels.items()}
+        prev_by_id = {key: r for r in previous if (key := _identity(r))}
+        panel = [(r, prev_by_id[key]) for r in sample if (key := _identity(r)) in prev_by_id]
+        panel_n = len(panel)
+        panel_now = {p: len(lv) for p, lv in _pair_counts([c for c, _ in panel], 1)[1].items()}
+        panel_prev = {p: len(lv) for p, lv in _pair_counts([o for _, o in panel], 1)[1].items()}
 
     rows: list[dict[str, Any]] = []
     for (a, b), levels in pair_levels.items():
@@ -117,10 +130,12 @@ def find_anomalies(
         lift = count * n / (singles[a] * singles[b])
         if count < min_count or share_pct > max_share or lift < min_lift:
             continue
-        prev_count = prev_pairs.get((a, b), 0) if prev_pairs is not None else None
-        velocity = None
-        if prev_count and prev_n:
-            velocity = round((share_pct / (100.0 * prev_count / prev_n) - 1.0) * 100.0, 1)
+        prev_count = panel_prev.get((a, b), 0) if panel_n else None
+        change = (
+            round((panel_now.get((a, b), 0) / prev_count - 1.0) * 100.0, 1)
+            if prev_count
+            else None
+        )
         rows.append(
             {
                 "kind_a": a[0],
@@ -135,7 +150,8 @@ def find_anomalies(
                 "lift": round(lift, 2),
                 "pmi": round(math.log2(lift), 3),
                 "previous_count": prev_count,
-                "velocity_24h": velocity,
+                "share_change_pct": change,
+                "velocity_24h": change if compare_interval_hours == 24.0 else None,
             }
         )
     rows.sort(key=lambda r: (-r["lift"], -r["count"], r["entity_a"], r["entity_b"]))
@@ -151,7 +167,8 @@ def find_anomalies(
     return {
         "sample_size": n,
         "total_records": len(records),
-        "previous_sample_size": prev_n,
+        "previous_sample_size": panel_n,
+        "compare_interval_hours": compare_interval_hours,
         "entities_considered": sum(1 for c in singles.values() if c >= min_count),
         "small_sample": bool(needed is not None and n < needed),
         "filters": {
@@ -180,7 +197,7 @@ def _search_result_records(path: Path) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     for row in result.roster:
         entities = {
-            col: [val]
+            _KIND_ALIASES.get(col.lower(), col): [val]
             for col, val in row.items()
             if col not in _IDENTITY_COLUMNS and isinstance(val, str) and val
         }
@@ -241,6 +258,8 @@ def timemachine_records(
         insp = inspect_pob2_xml_or_code(code)
         out.append(
             {
+                "account": rec["account"],
+                "character": rec["character"],
                 "ascendancy_name": insp.ascendancy_name or insp.class_name,
                 "level": insp.level,
                 "unique_items": insp.unique_items,
@@ -249,7 +268,11 @@ def timemachine_records(
                 "keystones": insp.keystones,
             }
         )
-    notes = [f"{missing} characters had no {label} Time Machine export."] if missing else []
+    notes = (
+        [f"{missing} characters had no {label} Time Machine export; excluded from the panel."]
+        if missing
+        else []
+    )
     return out, notes
 
 
@@ -307,7 +330,7 @@ def run_anomaly_radar(
     input_path: Path | None = None,
 ) -> dict[str, Any]:
     """Load records (BuildStore or `input_path`), rank anomalies, and cache the summary."""
-    from poe2brain.ninja.fetchers import _league_family_specs
+    from poe2brain.ninja.fetchers import _league_family_specs, _time_machine_age_hours
 
     notes: list[str] = []
     ladder_total: int | None = None
@@ -327,6 +350,7 @@ def run_anomaly_radar(
         source = "build_store"
 
     previous: list[dict[str, Any]] | None = None
+    interval_hours: float | None = None
     if compare_snapshot:
         snap_path = Path(compare_snapshot).expanduser()
         if snap_path.is_file():
@@ -336,6 +360,7 @@ def run_anomaly_radar(
             previous, tm_notes = timemachine_records(
                 svc, current, overview_slug=overview_slug, label=compare_snapshot.lower()
             )
+            interval_hours = _time_machine_age_hours(compare_snapshot)
             notes.extend(tm_notes)
         else:
             raise ValueError(
@@ -352,6 +377,7 @@ def run_anomaly_radar(
         min_lift=min_lift,
         limit=limit,
         previous=previous,
+        compare_interval_hours=interval_hours,
     )
     if ladder_total and len(records) < ladder_total:
         notes.append(

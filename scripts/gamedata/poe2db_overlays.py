@@ -32,6 +32,8 @@ POE2DB_US_BASE_URL = "https://poe2db.tw/us/"
 UNIQUE_MODS_OVERLAY = Path("overlays") / "unique_mods_1_0.json"
 SPECTRES_OVERLAY = Path("overlays") / "spectres_1_0.json"
 UNIQUE_MOD_SOURCE = "poe2db_overlay"
+# Upstream fallbacks (`:1_0_dat` direct-client rows, EE2/RePoE and preview `Unknown Base`).
+PLACEHOLDER_BASES = frozenset({"Unknown Base"})
 UNIQUE_MOD_SOURCES_DDL = (
     "CREATE TABLE IF NOT EXISTS unique_mod_sources ("
     "unique_id TEXT PRIMARY KEY, mod_source TEXT NOT NULL, source_url TEXT NOT NULL)"
@@ -129,17 +131,17 @@ def build_unique_mods_overlay(
     *,
     previous: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    prev_notes = {k: v.get("note") for k, v in ((previous or {}).get("uniques") or {}).items()}
+    prev_entries = (previous or {}).get("uniques") or {}
+    prev_notes = {k: v.get("note") for k, v in prev_entries.items()}
     uniques: dict[str, Any] = {}
     for name in sorted(set(names)):
         slug = poe2db_slug(name)
-        parsed = parse_unique_popup(fetch(slug), name) or {
-            "base_type": None,
-            "req_level": None,
-            "implicits": [],
-            "explicits": [],
-            "granted_skills": [],
-        }
+        parsed = parse_unique_popup(fetch(slug), name)
+        if parsed is None:
+            if name not in prev_entries:
+                raise ValueError(f"No UniquePopup titled {name!r} on {POE2DB_US_BASE_URL}{slug}")
+            uniques[name] = prev_entries[name]
+            continue
         entry = {"source_url": POE2DB_US_BASE_URL + slug, **parsed}
         if not parsed["explicits"]:
             entry["note"] = prev_notes.get(name) or "PoE2DB publishes no explicit modifiers."
@@ -274,7 +276,9 @@ def apply_unique_mods_overlay(
                 continue
             implicits = entry["implicits"] or json.loads(implicits_raw or "[]")
             explicits = entry["explicits"]
-            placeholder_base = uid.endswith(":1_0_dat") and entry["base_type"]
+            placeholder_base = (
+                uid.endswith(":1_0_dat") or base in PLACEHOLDER_BASES
+            ) and entry["base_type"]
             base_type = entry["base_type"] if placeholder_base else base
             cur.execute(
                 "UPDATE uniques SET base_type = ?, req_level = ?, implicits_json = ?, "

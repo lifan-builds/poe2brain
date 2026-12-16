@@ -725,7 +725,8 @@ def ninja_anomalies_cmd(
         str | None,
         typer.Option(
             "--compare-snapshot",
-            help="Time Machine label (e.g. day-1) or prior records file for velocity_24h.",
+            help="Time Machine label (day-1 gives velocity_24h) or prior records file "
+            "(share_change_pct over characters matched by account and name).",
         ),
     ] = None,
     input_path: Annotated[
@@ -766,11 +767,15 @@ def ninja_anomalies_cmd(
             + f" | source={data['source']}"
         )
         if data["anomalies"]:
+            hours = data.get("compare_interval_hours")
+            change_col = (
+                "Vel 24h" if hours == 24.0 else f"Δ share ({hours:g}h)" if hours else "Δ share"
+            )
             table = _rich_table(
-                "Entity A", "Entity B", "Count", "Share%", "Med Lv", "Lift", "PMI", "Vel 24h"
+                "Entity A", "Entity B", "Count", "Share%", "Med Lv", "Lift", "PMI", change_col
             )
             for r in data["anomalies"]:
-                vel = r["velocity_24h"]
+                vel = r["share_change_pct"]
                 table.add_row(
                     f"{r['entity_a']} [dim]({r['kind_a']})[/dim]",
                     f"{r['entity_b']} [dim]({r['kind_b']})[/dim]",

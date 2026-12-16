@@ -62,10 +62,22 @@ def _ladder(
 ) -> list[dict[str, Any]]:
     """`len(pair_levels)` characters use both A and B; `filler` use only common gear."""
     pair = [
-        _char(level=lv, uniques=("The Thaumic Draw",), skills=("Lightning Arrow",))
-        for lv in pair_levels
+        _char(level=lv, uniques=("The Thaumic Draw",), skills=("Lightning Arrow",), name=f"p{i}")
+        for i, lv in enumerate(pair_levels)
     ]
-    return pair + [_char(uniques=("Tabula Rasa",), skills=("Spark",)) for _ in range(filler)]
+    return pair + [
+        _char(uniques=("Tabula Rasa",), skills=("Spark",), name=f"f{i}") for i in range(filler)
+    ]
+
+
+def _earlier(current: list[dict[str, Any]], keep_pair: int) -> list[dict[str, Any]]:
+    """Same characters; only the first `keep_pair` pair users had the pair back then."""
+    out = []
+    for rec in current:
+        if rec["character"].startswith("p") and int(rec["character"][1:]) >= keep_pair:
+            rec = {**rec, "unique_items": ["Tabula Rasa"], "active_skills": ["Spark"]}
+        out.append(rec)
+    return out
 
 
 def test_record_entities_tags_kinds() -> None:
@@ -127,18 +139,44 @@ def test_common_pairs_are_not_anomalies_and_ranking_is_deterministic() -> None:
     assert report == find_anomalies(records, min_count=4, max_share=20.0, min_lift=1.0, limit=5)
 
 
-def test_velocity_24h_against_previous_snapshot() -> None:
+@pytest.mark.parametrize(
+    ("hours", "velocity"), [(24.0, 100.0), (168.0, None), (6.0, None), (None, None)]
+)
+def test_velocity_24h_only_for_verified_24h_interval(hours: float | None, velocity: Any) -> None:
     current = _ladder()
-    previous = _ladder(pair_levels=(90, 91), filler=38)
-    [row] = find_anomalies(
-        current, min_count=4, max_share=20.0, min_lift=5.0, previous=previous
-    )["anomalies"]
-    assert row["previous_count"] == 2
-    assert row["velocity_24h"] == 100.0
+    report = find_anomalies(
+        current, min_count=4, max_share=20.0, min_lift=5.0,
+        previous=_earlier(current, 2), compare_interval_hours=hours,
+    )
+    [row] = report["anomalies"]
+    assert (row["previous_count"], row["share_change_pct"]) == (2, 100.0)
+    assert row["velocity_24h"] == velocity
+    assert (report["previous_sample_size"], report["compare_interval_hours"]) == (40, hours)
     [new] = find_anomalies(
-        current, min_count=4, max_share=20.0, min_lift=5.0, previous=_ladder((), 40)
+        current, min_count=4, max_share=20.0, min_lift=5.0,
+        previous=_earlier(current, 0), compare_interval_hours=24.0,
     )["anomalies"]
-    assert (new["previous_count"], new["velocity_24h"]) == (0, None)
+    assert (new["previous_count"], new["share_change_pct"], new["velocity_24h"]) == (0, None, None)
+
+
+def test_change_uses_only_characters_matched_in_both_snapshots() -> None:
+    current = _ladder()
+    only_two = [r for r in current if r["character"] in ("p0", "p1")]
+    report = find_anomalies(
+        current, min_count=4, max_share=20.0, min_lift=5.0, previous=only_two,
+        compare_interval_hours=24.0,
+    )
+    [row] = report["anomalies"]
+    assert report["previous_sample_size"] == 2
+    assert (row["previous_count"], row["share_change_pct"], row["velocity_24h"]) == (2, 0.0, 0.0)
+    anonymous = [{k: v for k, v in r.items() if k != "character"} for r in _earlier(current, 2)]
+    report = find_anomalies(
+        current, min_count=4, max_share=20.0, min_lift=5.0, previous=anonymous,
+        compare_interval_hours=24.0,
+    )
+    assert report["previous_sample_size"] == 0
+    assert report["anomalies"][0]["previous_count"] is None
+    assert report["anomalies"][0]["velocity_24h"] is None
 
 
 def test_edge_cases_empty_and_single_entity_characters() -> None:
@@ -201,7 +239,34 @@ def test_load_records_from_saved_search_result_protobuf(tmp_path: Path) -> None:
         ("One", "Deadeye", 92),
         ("Two", "Titan", 89),
     ]
-    assert record_entities(recs[0]) == {("uniques", "Widowhail")}
+    assert record_entities(recs[0]) == {("unique", "Widowhail")}
+
+
+def test_protobuf_and_json_kinds_match_for_comparisons(tmp_path: Path) -> None:
+    dict_hash = "cd" * 16
+    blob = (
+        encode_varint(1 << 3) + encode_varint(2)
+        + _pb_field(6, _pb_field(1, b"items") + _pb_field(2, dict_hash.encode()))
+        + _pb_column("name", strs=["One", "Two"])
+        + _pb_column("account", strs=["a", "b"])
+        + _pb_column("class", strs=["Deadeye", "Deadeye"])
+        + _pb_column("level", ints=[92, 90])
+        + _pb_column("uniques", ints=[0, 0], dict_id="items")
+        + _pb_column("skills", strs=["Ice Shot", "Ice Shot"])
+    )
+    (tmp_path / "now.pb").write_bytes(blob)
+    (tmp_path / dict_hash).write_bytes(encode_ndic_dictionary(["Widowhail"]))
+    current = load_records_file(tmp_path / "now.pb")
+    previous = [
+        {"account": acc, "character": name, "level": 90, "unique_items": ["Widowhail"],
+         "active_skills": ["Ice Shot"]}
+        for acc, name in (("a", "One"), ("b", "Two"))
+    ]
+    [row] = find_anomalies(
+        current, min_count=1, max_share=100.0, min_lift=0.0, previous=previous
+    )["anomalies"]
+    assert (row["kind_a"], row["kind_b"]) == ("skill", "unique")
+    assert (row["previous_count"], row["share_change_pct"]) == (2, 0.0)
 
 
 def test_cache_anomalies_writes_runtime_summary_table(_isolated_cache: Path) -> None:
@@ -235,7 +300,7 @@ def test_run_anomaly_radar_build_store_and_timemachine(monkeypatch: pytest.Monke
 
     def _fake_tm(svc: Any, records: Any, *, overview_slug: str, label: str) -> Any:
         calls.update(n=len(records), slug=overview_slug, label=label)
-        return _ladder(pair_levels=(90, 91), filler=38), ["2 characters had no export."]
+        return _earlier(list(records), 2), []
 
     monkeypatch.setattr(cooccurrence, "timemachine_records", _fake_tm)
     report = run_anomaly_radar(
@@ -250,7 +315,17 @@ def test_run_anomaly_radar_build_store_and_timemachine(monkeypatch: pytest.Monke
     assert report["source"] == "build_store"
     assert report["ladder_total_characters"] == 1000
     assert report["anomalies"][0]["velocity_24h"] == 100.0
+    assert report["compare_interval_hours"] == 24.0
     assert any("40 of 1,000 live ladder characters" in n for n in report["notes"])
+    week = run_anomaly_radar(
+        _StubService(_ladder()), league="Conquerors of Wraeclast", min_count=4,
+        max_share=20.0, min_lift=5.0, compare_snapshot="week-1",
+    )
+    assert week["compare_interval_hours"] == 168.0
+    assert (week["anomalies"][0]["share_change_pct"], week["anomalies"][0]["velocity_24h"]) == (
+        100.0,
+        None,
+    )
     with pytest.raises(ValueError, match="compare-snapshot"):
         run_anomaly_radar(_StubService([]), league="x", compare_snapshot="yesterday")
 
@@ -264,7 +339,7 @@ def _write_input(tmp_path: Path) -> Path:
 def test_cli_json_output(tmp_path: Path) -> None:
     path = _write_input(tmp_path)
     prev = tmp_path / "prev.ndjson"
-    prev.write_text("\n".join(json.dumps(r) for r in _ladder((90, 91), 38)))
+    prev.write_text("\n".join(json.dumps(r) for r in _earlier(_ladder(), 2)))
     args = ["ninja", "anomalies", "--input", str(path), "--min-count", "4", "--max-share",
             "20", "--min-lift", "5", "--compare-snapshot", str(prev), "--json"]
     res = CliRunner().invoke(app, args)
@@ -273,7 +348,8 @@ def test_cli_json_output(tmp_path: Path) -> None:
     assert data["source"] == "input_file" and data["sample_size"] == 40
     assert data["filters"]["min_level"] == 88
     [row] = data["anomalies"]
-    assert (row["entity_b"], row["lift"], row["velocity_24h"]) == ("The Thaumic Draw", 10.0, 100.0)
+    assert (row["entity_b"], row["lift"]) == ("The Thaumic Draw", 10.0)
+    assert (row["share_change_pct"], row["velocity_24h"]) == (100.0, None)
     assert json.loads(CliRunner().invoke(app, args).output)["anomalies"] == data["anomalies"]
 
 
@@ -291,11 +367,21 @@ def test_cli_table_rendering(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert res.exit_code == 0, res.output
     assert "Co-occurrence Anomalies" in res.output
     assert "The Thaumic Draw" in res.output and "10.0" in res.output
+    prev = tmp_path / "prev.json"
+    prev.write_text(json.dumps(_earlier(_ladder(), 2)))
+    cmp_res = CliRunner().invoke(
+        app,
+        ["ninja", "anomalies", "--input", str(path), "--min-count", "4", "--max-share", "20",
+         "--min-lift", "5", "--compare-snapshot", str(prev)],
+    )
+    assert "Δ share" in cmp_res.output and "Vel 24h" not in cmp_res.output
+    assert "+100.0%" in cmp_res.output
     empty = CliRunner().invoke(app, ["ninja", "anomalies", "--input", str(path)])
     assert "No pairs passed the filters." in empty.output
     assert "Small sample" in empty.output
 
 
+@pytest.mark.live
 @pytest.mark.skipif(not LIVE_ENABLED, reason="set POE2_LIVE_TESTS=1 for live poe.ninja smoke")
 def test_live_anomalies_smoke_build_store(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POE2_REALM", "international")
