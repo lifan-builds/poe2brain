@@ -14,7 +14,6 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.http import TradeRateLimited
 from poe2brain.trade import value_picks as vp
@@ -505,7 +504,7 @@ def test_cli_and_execute_trade_link_forward_phase2_flags(monkeypatch: pytest.Mon
     real_execute = trade_tools.execute_trade_link
     captured: dict[str, Any] = {}
     monkeypatch.setattr(
-        mcp_server, "execute_trade_link", lambda **kw: captured.update(kw) or {"top_picks": []}
+        trade_tools, "execute_trade_link", lambda **kw: captured.update(kw) or {"top_picks": []}
     )
     res = CliRunner().invoke(
         app,
