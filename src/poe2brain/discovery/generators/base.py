@@ -51,11 +51,12 @@ def feeders(ctx: Context, core: tuple[str, ...], k: int = 4) -> list[str]:
     picked feeder rank after every distinct role.
     """
     score: dict[str, float] = {}
-    for (a, b), lks in ctx.links.items():
-        if b not in core or a in core:
-            continue
-        for lk in lks:
-            score[a] = score.get(a, 0.0) + (lk.weight if lk.kind != "co" else 0.25 * lk.weight)
+    for b in core:
+        for a in ctx.incoming[b]:
+            if a in core:
+                continue
+            for lk in ctx.links[a, b]:
+                score[a] = score.get(a, 0.0) + (lk.weight if lk.kind != "co" else 0.25 * lk.weight)
     out: list[str] = []
     alternates: list[str] = []
     for e, _ in sorted(score.items(), key=lambda x: (-x[1], x[0])):
@@ -63,6 +64,8 @@ def feeders(ctx: Context, core: tuple[str, ...], k: int = 4) -> list[str]:
             continue
         # one representative per role first; look-alikes of picked feeders fill remaining slots
         (alternates if any(ctx.lookalike(e, c) for c in out) else out).append(e)
+        if len(out) >= k:
+            break
     return [*out, *alternates][:k]
 
 

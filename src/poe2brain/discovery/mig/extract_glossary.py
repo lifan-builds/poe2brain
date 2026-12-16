@@ -11,6 +11,7 @@ rules as entity text. Any entity whose text mentions the glossary term inherits 
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from collections.abc import Callable
 
 from poe2brain.discovery.mig.extract_text import entity_lines, extract_line
@@ -35,28 +36,41 @@ def fact_rule_edges(
     ]
 
 
-def _mentions(term: str, lines: list[str]) -> str | None:
-    pat = re.compile(rf"(?<![\w']){re.escape(term)}(?:s|ed|d)?(?![\w'])", re.IGNORECASE)
-    return next((ln for ln in lines if pat.search(ln)), None)
+def _mentions(entities: list[dict], terms: set[str], mask: Callable[[str], str]) -> dict:
+    """Index the first original line per term and entity, including overlapping terms."""
+    by_word: dict[str, list[tuple[str, re.Pattern]]] = defaultdict(list)
+    for term in terms:
+        pattern = re.compile(rf"(?<![\w']){re.escape(term)}(?:s|ed|d)?(?![\w'])", re.I)
+        first = re.match(r"\w+", term)
+        word = first[0].lower() if first else ""
+        for suffix in ("", "s", "ed", "d") if word == term.lower() else ("",):
+            by_word[word + suffix].append((term, pattern))
+    hits: dict[str, dict[str, str]] = defaultdict(dict)
+    for ent in entities:
+        for raw in entity_lines(ent):
+            masked = mask(raw)
+            words = set(re.findall(r"(?<![\w'])\w+", masked.lower()))
+            for word in words | {""}:  # Non-word initial terms still need an exact check.
+                for term, pattern in by_word.get(word, ()):
+                    if pattern.search(masked):
+                        hits[term].setdefault(ent["eid"], raw)
+    return hits
 
 
 def extract_glossary(snapshot: dict, mask: Callable[[str], str] = _identity) -> list[MigEdge]:
     out: list[MigEdge] = []
-    for fact in snapshot.get("mechanics_facts", []):
-        if fact["fact_class"] != "glossary":
-            continue
+    facts = [f for f in snapshot.get("mechanics_facts", []) if f["fact_class"] == "glossary"]
+    if not facts:
+        return out
+    hits = _mentions(snapshot["entities"], {f["term"] for f in facts}, mask)
+    for fact in facts:
         rules = fact_rule_edges(fact, fact["fid"], "keyword_glossary", mask)
         out.extend(rules)
-        for ent in snapshot["entities"]:
-            raw = entity_lines(ent)
-            hit = _mentions(fact["term"], [mask(ln) for ln in raw])
-            if hit is None:
-                continue
-            line = raw[[mask(ln) for ln in raw].index(hit)]
+        for eid, line in hits[fact["term"]].items():
             out.append(
                 MigEdge(
                     fact["fid"],
-                    ent["eid"],
+                    eid,
                     "enables",
                     "keyword_glossary",
                     (fact["statement"], line),
@@ -65,7 +79,7 @@ def extract_glossary(snapshot: dict, mask: Callable[[str], str] = _identity) -> 
                 )
             )
             for r in rules:
-                src, dst = (ent["eid"], r.dst) if r.src == fact["fid"] else (r.src, ent["eid"])
+                src, dst = (eid, r.dst) if r.src == fact["fid"] else (r.src, eid)
                 out.append(
                     MigEdge(
                         src,

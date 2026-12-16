@@ -80,9 +80,9 @@ def bench(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict]:
 def test_engine_meets_recall_and_noise_gates_on_12_sealed_cases(bench: tuple[Path, dict]) -> None:
     out, res = bench
     assert res["n"] == 12 and res["SpoilerHits"] == 0
-    assert res["Recall@20"] >= 0.75, res
-    assert res["BlindRecall@20"] >= 0.75, res
-    assert res["Noise@20"] is not None and res["Noise@20"] <= 0.25, res
+    assert res["Recall@20"] >= 0.854, res
+    assert res["BlindRecall@20"] >= 0.812, res
+    assert res["Noise@20"] == 0.0, res
     # Official explanation needs exact agreement on GT quantity names; the MIG vocabulary is
     # generic, so this is a regression floor, not the PR-4 >= 2.0 gate (see PR notes).
     assert res["MeanExplanation(0-3)"] >= 1.0
@@ -322,6 +322,226 @@ def test_never_ignite_pruner_and_loop_gain_gate() -> None:
     assert all(c.growth != "polynomial" or c.loop_gain is not None for c in cands)
 
 
+def test_dense_search_bounds_and_retains_specific_paths() -> None:
+    from poe2brain.discovery.generators import m3_cycles, m4_unmodeled
+    from poe2brain.discovery.generators.context import MAX_NEIGHBORS, Link
+
+    snap = _snap(
+        [{"eid": f"E{i:02d}", "name": f"N{i}", "text": ["Fires 5 Projectiles"]} for i in range(64)]
+    )
+    ctx = build_context(snap, build_mig(snap, use_pob2=False))
+    sig = Signals(ctx)
+    for a in ctx.eids:
+        for b in ctx.eids:
+            if a == b:
+                continue
+            edges = (sig(a)["projectile_mult"], sig(b)["projectile_mult"])
+            ctx.links[a, b] = [Link(a, b, "res:common", 4, edges)]
+    assert not m3_cycles.generate(ctx, sig)
+    assert not m4_unmodeled.generate(ctx, sig)
+
+    # Give each source many rare edges with ties. Both searches should prefer
+    # the strong ring, even when the input dictionary is traversed backwards.
+    for i, a in enumerate(ctx.eids):
+        for j, b in enumerate(ctx.eids):
+            if a == b:
+                continue
+            weight = 3 if (j - i) % 4 in (1, 3) and i // 4 == j // 4 else 1
+            ctx.links[a, b].append(Link(a, b, f"q:{b}", weight, ctx.links[a, b][0].edges))
+    adj = ctx.strong_neighbors()
+    assert all(len(row) == MAX_NEIGHBORS for row in adj.values())
+    ctx.links = dict(reversed(ctx.links.items()))
+    assert ctx.strong_neighbors() == adj
+    cycles = m3_cycles.generate(ctx, sig)
+    paths = m4_unmodeled.generate(ctx, sig)
+    assert len(cycles) <= len(ctx.eids) * m3_cycles.MAX_EXPANSIONS
+    assert len(paths) <= len(ctx.eids) * MAX_NEIGHBORS * (1 + m4_unmodeled.MAX_CONTINUATIONS)
+    assert any(c.core == ("E00", "E01", "E02", "E03") for c in cycles)
+    assert any(c.core == ("E00", "E01", "E02") for c in paths)
+
+
+@pytest.mark.parametrize(
+    ("items", "allowed"),
+    [
+        (["Bow", "Quiver"], True),
+        (["Quiver"], False),
+        (["Crossbow", "Quiver"], False),
+        (["One Hand Sword", "Quiver"], False),
+        (["Crossbow", "Dagger"], False),
+        (["Dagger", "Dagger", "Dagger"], False),
+        (["Wand", "Sceptre"], True),
+        (["Two Hand Mace", "Shield"], False),
+        (["One Hand Mace", "Shield"], True),
+        (["Ring", "Ring"], True),
+        (["Helmet", "Helmet"], False),
+    ],
+)
+def test_slot_legality_uses_metadata_across_renames(items: list[str], allowed: bool) -> None:
+    from benchmarks.discovery.evaluator.zero_hardcoding_audit import rename_snapshot
+
+    from poe2brain.discovery.generators.legality import Legality
+
+    snap = _snap(
+        [
+            {"eid": f"E{i}", "name": f"Item{i}", "item_class": item, "text": []}
+            for i, item in enumerate(items)
+        ]
+    )
+    ids = tuple(e["eid"] for e in snap["entities"])
+    for case in (snap, rename_snapshot(snap)):
+        assert Legality(case).allows(ids) is allowed
+
+
+def test_weapon_sets_and_trigger_links_are_explicit() -> None:
+    from poe2brain.discovery.generators.legality import Legality
+
+    snap = _snap(
+        [
+            {"eid": "E1", "weapon_type": "Sword", "two_handed": True, "offhand_compat": ["Focus"]},
+            {"eid": "E2", "slot": "focus"},
+            {"eid": "E3", "class_or_slot": "crossbow:Any Base"},
+            {"eid": "E4", "kind": "active_skill", "skill_types": ["Bow"]},
+            {"eid": "E5", "kind": "active_skill"},
+            {"eid": "E6", "kind": "active_skill"},
+            {"eid": "E7", "kind": "spirit_or_meta", "skill_types": ["Meta"]},
+            {"eid": "E8", "kind": "active_skill", "skill_types": ["Grenade"]},
+            {"eid": "E9", "kind": "active_skill", "skill_types": ["Shapeshift"]},
+            {"eid": "E10", "kind": "active_skill", "skill_types": ["UsableWhileShapeshifted"]},
+        ]
+    )
+    rules = Legality(snap)
+    assert rules.allows(("E1", "E2"))
+    assert not rules.allows(("E3", "E4"))
+    assert rules.allows(("E3", "E4"), cross_set=True)
+    assert not rules.allows(("E4", "E8"))
+    assert not rules.allows(("E4", "E5", "E6"))
+    assert rules.allows(("E4", "E5", "E6", "E7"))
+    assert not rules.allows(("E5", "E9"))
+    assert rules.allows(("E9", "E10"))
+    snap["constraints"] = {"weapon_sets": {"count": 1}}
+    assert not Legality(snap).allows(("E3", "E4"), cross_set=True)
+
+
+def test_only_explicit_m2_chain_can_split_weapon_classes() -> None:
+    snap = _snap(
+        [
+            {"eid": "E1", "name": "Alpha", "item_class": "Bow", "text": ["Gain 1 Life"]},
+            {
+                "eid": "E2",
+                "name": "Beta",
+                "item_class": "Dagger",
+                "text": ["5% more Damage per Life"],
+            },
+        ]
+    )
+
+    def paired() -> list:
+        return [h for h in discover(snap, use_pob2=False)["hypotheses"] if len(h["core_eids"]) == 2]
+
+    assert paired() == []
+    snap["entities"][1]["text"].append("Keep the modifiers from this Weapon Set")
+    (chain,) = paired()
+    assert "M2.cross_set_snapshot" in chain["mechanism_tags"]
+    assert any(e["type"] == "persists_across_weapon_swap" for e in chain["causal_chain"])
+
+
+def test_zero_cap_cannot_sum_conflicting_equipment() -> None:
+    snap = _snap(
+        [
+            {"eid": "E1", "name": "Alpha", "text": ["Maximum Ember is equal to your Maximum Mana"]},
+            {
+                "eid": "E2",
+                "name": "Beta",
+                "item_class": "Belt",
+                "text": ["60% reduced maximum Mana"],
+            },
+            {
+                "eid": "E3",
+                "name": "Gamma",
+                "item_class": "Belt",
+                "text": ["40% reduced maximum Mana"],
+            },
+        ]
+    )
+    assert not any(
+        h["growth_class"] == "resource_free" for h in discover(snap, use_pob2=False)["hypotheses"]
+    )
+
+
+def test_legality_applies_to_core_and_combined_supports() -> None:
+    snap = _snap(
+        [
+            {"eid": "E1", "name": "Alpha", "item_class": "Crossbow", "text": ["Consumes 5 Rage"]},
+            {"eid": "E2", "name": "Beta", "item_class": "Dagger", "text": ["Gain 1 Rage"]},
+            {"eid": "E3", "name": "Gamma", "item_class": "Ring", "text": ["Gain 2 Rage"]},
+        ]
+    )
+    doc = discover(snap, use_pob2=False)
+    assert any(h["core_eids"] == ["E1", "E3"] for h in doc["hypotheses"])
+    for h in doc["hypotheses"]:
+        assert not {"E1", "E2"} <= set(h["core_eids"] + h["support_eids"])
+
+
+def test_live_skill_restrictions_match_alias_ids_and_intersect(tmp_path, monkeypatch) -> None:
+    from poe2brain.discovery import snapshot
+    from poe2brain.discovery.generators.legality import Legality
+
+    src = _checkout(tmp_path)
+    (src / "Data/Skills/act_test.lua").write_text(
+        'skills["MoltenForgeFallPlayer"] = {\n'
+        '  weaponTypes = { ["One Hand Mace"] = true, ["Two Hand Mace"] = true, },\n}\n'
+        'skills["AncestralCryPlayer"] = { weaponTypes = { ["Two Hand Mace"] = true, } }\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(snapshot, "find_pob2_src", lambda: src)
+    snap = snapshot.build_live_snapshot(DB)
+    by_name = {e["name"]: e for e in snap["entities"]}
+    first = by_name["Molten Forge"]
+    second = by_name["Ancestral Cry"]
+    assert first["weapon_types"] == ["One Hand Mace", "Two Hand Mace"]
+    snap = _snap(
+        [
+            first,
+            second,
+            {"eid": "E1", "item_class": "One Hand Mace"},
+            {"eid": "E2", "item_class": "Two Hand Mace"},
+            {"eid": "E3", "item_class": "Two Hand Sword"},
+            {"eid": "E4", "item_class": "Shield"},
+        ]
+    )
+    rules = Legality(snap)
+    assert rules.allows((first["eid"], "E1"))
+    assert not rules.allows((first["eid"], "E3"))
+    pair = (first["eid"], second["eid"])
+    assert rules.allows((*pair, "E2"))
+    assert not rules.allows((*pair, "E1"))
+    assert not rules.allows((*pair, "E4"))
+
+
+def test_private_pools_and_self_ignites_do_not_link_to_enemy_effects() -> None:
+    snap = _snap(
+        [
+            {
+                "eid": "E1",
+                "name": "Alpha",
+                "text": ["Always Ignite enemies", "Gain 1 Energy"],
+                "skill_types": ["GeneratesEnergy"],
+            },
+            {
+                "eid": "E2",
+                "name": "Beta",
+                "text": ["Used when you become Ignited", "Gain 1 Charge"],
+                "tags": ["charm"],
+            },
+            {"eid": "E3", "name": "Gamma", "text": ["Consumes 1 Energy", "Consumes 1 Charge"]},
+        ]
+    )
+    ctx = build_context(snap, build_mig(snap, use_pob2=False))
+    assert ("E1", "E2") not in ctx.links
+    assert ("E1", "E3") not in ctx.links
+    assert ("E2", "E3") not in ctx.links
+
+
 def test_zero_cap_boundary_requires_summed_reductions(tmp_path: Path) -> None:
     def run(reductions: list[int]) -> dict:
         ents = [
@@ -415,6 +635,44 @@ def test_discover_cli_run_and_structural(bench: tuple[Path, dict]) -> None:
     res = runner.invoke(app, ["discover", "structural", "--json"])
     assert res.exit_code == 0, res.output
     assert set(json.loads(res.stdout)) >= {"quality_breakpoints", "curse_count_scaler"}
+
+
+def test_discover_live_snapshot_and_cli() -> None:
+    from poe2brain.cli import app
+    from poe2brain.discovery.generators.legality import Legality
+    from poe2brain.discovery.snapshot import build_live_snapshot
+
+    snap = build_live_snapshot(DB)
+    schema = REPO_ROOT / "benchmarks/discovery/schemas/snapshot_schema.json"
+    jsonschema.validate(snap, json.loads(schema.read_text("utf-8")))
+    assert snap["universe"]["mode"] == "full_materialized"
+    by_id = {e["eid"]: e for e in snap["entities"]}
+    assert len(by_id) == snap["universe"]["entity_count"] >= 2000
+    facts = snap["mechanics_facts"]
+    assert len({f["fid"] for f in facts}) == len(facts) >= 900
+    by_name = {e["name"]: e for e in by_id.values()}
+    for name, joined in (
+        ("Grasp of Undeath", "nearby Minion to deal"),
+        ("Viper's Pledge", "on Hit equal to"),
+        ("The Flame of Hope", "other Enemies that stay"),
+    ):
+        assert any(joined in line for line in by_name[name]["text"])
+    runner = CliRunner()
+    res = runner.invoke(app, ["discover", "run", "--live", "--top-k", "25", "--json"])
+    assert res.exit_code == 0, res.output
+    doc = json.loads(res.stdout)
+    jsonschema.validate(doc, SCHEMA)
+    assert doc["snapshot_id"] == snap["snapshot_id"]
+    assert len(doc["hypotheses"]) == 25
+    rules = Legality(snap)
+    for h in doc["hypotheses"]:
+        ids = (*h["core_eids"], *h["support_eids"])
+        assert rules.allows(ids, cross_set="M2.cross_set_snapshot" in h["mechanism_tags"])
+        assert all(doc["entity_names"][eid] == by_id[eid]["name"] for eid in ids)
+    for args in ([], ["--live", "snapshot.json"]):
+        result = runner.invoke(app, ["discover", "run", *args])
+        assert result.exit_code == 2
+        assert "exactly one" in result.output
 
 
 # --- PR #31 review round 1 regressions ------------------------------------------------------

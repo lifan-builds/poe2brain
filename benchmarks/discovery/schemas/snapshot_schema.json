@@ -234,6 +234,19 @@
             "null"
           ]
         },
+        "item_class": { "type": "string" },
+        "slot": { "type": "string" },
+        "weapon_type": { "type": "string" },
+        "weapon_types": {
+          "type": "array",
+          "description": "Alternative weapon classes accepted by the active skill.",
+          "items": { "type": "string" }
+        },
+        "two_handed": { "type": "boolean" },
+        "offhand_compat": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "tags": {
           "type": "array",
           "items": {

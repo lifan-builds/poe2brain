@@ -13,6 +13,7 @@ from __future__ import annotations
 from poe2brain.discovery.generators.base import Candidate, Signals, link_edges
 from poe2brain.discovery.generators.context import Context
 
+MAX_CONTINUATIONS = 3
 M4_SIGNALS = frozenset(
     {
         "pob2_nil",
@@ -33,17 +34,32 @@ def _m4(sig: Signals, eid: str) -> set[str]:
 
 def generate(ctx: Context, sig: Signals) -> list[Candidate]:
     out: list[Candidate] = []
+    adj = ctx.strong_neighbors()
+    targets = {
+        b: [c for c in neighbors if _m4(sig, c)][:MAX_CONTINUATIONS] for b, neighbors in adj.items()
+    }
     for (a, b), lks in ctx.links.items():
+        if b not in adj.get(a, ()):
+            continue
         ma, mb = _m4(sig, a), _m4(sig, b)
         if not (ma or mb):
             continue
         gain = 1.0
-        for e in link_edges(ctx, a, b):
+        forward = link_edges(ctx, a, b)
+        for e in forward:
             if e.gain and e.gain > 1:
                 gain *= e.gain
         core = tuple(sorted((a, b)))
+        # A scaler applied to the exact quantity the next entity reads is
+        # stronger evidence for a product than two independently anomalous skills.
+        scaling = sum(
+            lk.weight
+            for lk in lks
+            if lk.kind == "flow" and lk.edges[0].type == "scales_per_stack_or_projectile"
+        )
         score = (
             1.0
+            + scaling
             + sum(lk.weight for lk in lks)
             + 0.6 * len(ma | mb)
             + 0.7 * (sig.lev(a) + sig.lev(b))
@@ -55,13 +71,13 @@ def generate(ctx: Context, sig: Signals) -> list[Candidate]:
                 score * (1.0 + 0.1 * min(gain, 10.0)),
                 tags=sig.tags(core),
                 edges=[sig(x)[s] for x in core for s in sorted(_m4(sig, x))]
-                + link_edges(ctx, a, b)
+                + forward
                 + link_edges(ctx, b, a),
                 loop_gain=gain if gain > 1 else None,
             )
         )
-        for c in ctx.eids:
-            if c in (a, b) or (b, c) not in ctx.links or not _m4(sig, c):
+        for c in targets.get(b, ()):
+            if c == a:
                 continue
             path = (a, b, c)
             out.append(
@@ -70,7 +86,7 @@ def generate(ctx: Context, sig: Signals) -> list[Candidate]:
                     tuple(sorted(path)),
                     0.8 * (score + ctx.link_weight(b, c) + 0.7 * sig.lev(c)),
                     tags=sig.tags(path),
-                    edges=link_edges(ctx, a, b) + link_edges(ctx, b, c),
+                    edges=forward + link_edges(ctx, b, c),
                 )
             )
     return out

@@ -17,6 +17,11 @@
     "snapshot_id": {
       "type": "string"
     },
+    "entity_names": {
+      "type": "object",
+      "description": "Display names for live results without a separate snapshot file.",
+      "additionalProperties": { "type": "string" }
+    },
     "engine": {
       "type": "object",
       "required": [

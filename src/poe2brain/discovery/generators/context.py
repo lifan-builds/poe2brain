@@ -10,13 +10,17 @@ from __future__ import annotations
 
 import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from poe2brain.discovery.mig.extract_text import restriction_condition
 from poe2brain.discovery.mig.graph import MechanicGraph, MigEdge
 
 ABSTRACT = ("q:", "ev:", "res:")
+# Above this fanout an event is too common for two listeners to imply a connection.
+MAX_LISTENERS = 24
+MAX_FANOUT = 16
+MAX_NEIGHBORS = 8
 # Abstract supertypes. Generic and specific quantities interact (a writer of the supertype feeds
 # readers of any subtype; a subtype writer feeds readers of the supertype), but sibling subtypes
 # never match through their shared parent.
@@ -105,6 +109,10 @@ class Link:
     edges: tuple[MigEdge, ...]
     kind: str = "flow"  # "flow" | "co" (co-listeners) | "direct"
 
+    @property
+    def directed(self) -> bool:
+        return self.kind != "co" and self.weight > 0
+
 
 @dataclass
 class Context:
@@ -121,12 +129,28 @@ class Context:
     idf: dict[str, float] = field(default_factory=dict)
     links: dict[tuple[str, str], list[Link]] = field(default_factory=dict)
     blocked: dict[str, set[str]] = field(default_factory=dict)
+    incident: dict[str, list[MigEdge]] = field(default_factory=lambda: defaultdict(list))
+    incoming: dict[str, list[str]] = field(default_factory=lambda: defaultdict(list))
 
     def entity_edges(self, eid: str) -> list[MigEdge]:
-        return self.graph.touching(eid)
+        return self.incident[eid]
 
     def link_weight(self, a: str, b: str) -> float:
         return sum(lk.weight for lk in self.links.get((a, b), []))
+
+    def strong_neighbors(self, min_weight: float = 0.6) -> dict[str, list[str]]:
+        """Specific directed flows for path search. A resource join repeats its flow."""
+        fanout = Counter(
+            (a, lk.node) for (a, _), links in self.links.items() for lk in links if lk.directed
+        )
+        ranked = defaultdict(list)
+        for (a, b), links in self.links.items():
+            weight = sum(
+                lk.weight for lk in links if lk.directed and fanout[a, lk.node] <= MAX_FANOUT
+            )
+            if weight and weight >= min_weight:
+                ranked[a].append((-weight, b))
+        return {a: [b for _, b in sorted(row)[:MAX_NEIGHBORS]] for a, row in ranked.items()}
 
     def port_nodes(self, eid: str) -> frozenset[str]:
         return frozenset(f"{p.role}:{p.node}" for p in (*self.writes[eid], *self.reads[eid]))
@@ -237,10 +261,12 @@ def build_context(snapshot: dict, graph: MechanicGraph) -> Context:
         fact_by_statement={f["statement"]: f["fid"] for f in facts},
     )
     eidset = set(ctx.eids)
-    for e in graph.edges:
+    edges = graph.edges
+    for e in edges:
         for eid in (e.src, e.dst):
             if eid not in eidset:
                 continue
+            ctx.incident[eid].append(e)
             rn = _role(e, eid)
             if rn is None:
                 ctx.props[eid].append(e)
@@ -259,8 +285,25 @@ def build_context(snapshot: dict, graph: MechanicGraph) -> Context:
         if neg:
             ctx.blocked[eid] = neg
             ctx.writes[eid] = [p for p in ctx.writes[eid] if not neg & _tokens(p.node)]
+    # A ubiquitous glossary definition describes a general rule. Merely mentioning
+    # its term doesn't make every such entity a producer (e.g. every charge spender).
+    inherited = Counter(
+        p.node
+        for ports in ctx.writes.values()
+        for p in ports
+        if p.edge.extractor == "keyword_glossary"
+    )
     touch: dict[str, set[str]] = defaultdict(set)
-    for eid in ctx.eids:
+    for ent in ents:
+        eid = ent["eid"]
+        ctx.writes[eid] = [
+            p
+            for p in ctx.writes[eid]
+            if not (p.edge.extractor == "keyword_glossary" and inherited[p.node] > MAX_FANOUT)
+            # Private pools cannot feed other skills' resource costs.
+            and not (p.node == "res:energy" and "GeneratesEnergy" in ctx.skill_types[eid])
+            and not (p.node == "res:charge" and "charm" in ent.get("tags", []))
+        ]
         for p in (*ctx.writes[eid], *ctx.reads[eid]):
             touch[p.node].add(eid)
     n = max(len(ctx.eids), 1)
@@ -269,8 +312,11 @@ def build_context(snapshot: dict, graph: MechanicGraph) -> Context:
     for eid in ctx.eids:
         for p in ctx.reads[eid]:
             readers[p.node].append((eid, p))
+    # Prefer a grounding line over an abstract skill-type match on the same port.
+    for rs in readers.values():
+        rs.sort(key=lambda pair: pair[1].edge.extractor == "skill_types_rpn")
     for a in ctx.eids:
-        for wp in ctx.writes[a]:
+        for wp in sorted(ctx.writes[a], key=lambda p: p.edge.extractor == "skill_types_rpn"):
             for b, rp in readers.get(wp.node, []):
                 if a == b:
                     continue
@@ -278,9 +324,12 @@ def build_context(snapshot: dict, graph: MechanicGraph) -> Context:
                 lks = ctx.links.setdefault(key, [])
                 if any(lk.node == wp.node for lk in lks):
                     continue
-                lks.append(Link(a, b, wp.node, ctx.idf[wp.node], (wp.edge, rp.edge)))
+                weight = ctx.idf[wp.node]
+                if "skill_types_rpn" in (wp.edge.extractor, rp.edge.extractor):
+                    weight *= min(wp.edge.confidence, rp.edge.confidence)
+                lks.append(Link(a, b, wp.node, weight, (wp.edge, rp.edge)))
     for node, rs in readers.items():
-        if not node.startswith("ev:"):
+        if not node.startswith("ev:") or len({eid for eid, _ in rs}) > MAX_LISTENERS:
             continue
         # co-listeners: effects reacting to the same event compose on every occurrence
         for a, ap in rs:
@@ -290,7 +339,7 @@ def build_context(snapshot: dict, graph: MechanicGraph) -> Context:
                 lks = ctx.links.setdefault((a, b), [])
                 if not any(lk.node == node for lk in lks):
                     lks.append(Link(a, b, node, 0.5 * ctx.idf[node], (ap.edge, bp.edge), kind="co"))
-    for e in graph.edges:
+    for e in edges:
         if e.src in eidset and e.dst in eidset and e.src != e.dst:
             # resource link (consumer -> producer) and enables (enabler -> enabled)
             a, b = (e.dst, e.src) if e.type == "consumes_resource" else (e.src, e.dst)
@@ -300,5 +349,10 @@ def build_context(snapshot: dict, graph: MechanicGraph) -> Context:
             lks = ctx.links.setdefault((a, b), [])
             node = f"direct:{e.type}"
             if not any(lk.node == node for lk in lks):
-                lks.append(Link(a, b, node, 1.0, (e,), kind="direct"))
+                # Resource joins cite both endpoints of an existing flow. Keep the
+                # evidence without counting the same quantity twice in the ranking.
+                weight = 0.0 if res else 1.0
+                lks.append(Link(a, b, node, weight, (e,), kind="direct"))
+    for a, b in ctx.links:
+        ctx.incoming[b].append(a)
     return ctx

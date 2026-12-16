@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import cache
 
 from poe2brain.discovery.mig.graph import MigEdge
 
@@ -132,7 +133,7 @@ def _r(
     **kw: object,
 ) -> TextRule:
     fn = dst if callable(dst) else (lambda _m, d=dst: d)
-    return TextRule(rule_id, edge_type, re.compile(pattern, re.IGNORECASE), fn, **kw)  # type: ignore[arg-type]
+    return TextRule(rule_id, edge_type, re.compile(pattern), fn, **kw)  # type: ignore[arg-type]
 
 
 def _pct(group: int, sign: float = 1.0) -> Callable[[re.Match[str]], float | None]:
@@ -341,7 +342,12 @@ RULES: tuple[TextRule, ...] = (
         r"(?:(?:you|an|one|of|your|a|the|enemies|enemy|by)\s+){0,4}"
         r"(?:[a-z]+ ){0,2}?(killed|kill|death|dies|use|reaching|reach|hitting|hit|expir\w*|impact|"
         r"ignited|consum\w*|block\w*)\b",
-        lambda m: _event(m.group(1)),
+        # Inflicting an ailment on an enemy cannot fire a self-ailment trigger.
+        lambda m: (
+            "ev:self_ignite"
+            if m.group(1) == "ignited" and re.search(r"\byou (?:are|become) ignited$", m[0])
+            else _event(m.group(1))
+        ),
         inbound=True,
     ),
     _r(
@@ -479,14 +485,18 @@ def extract_line(
     """Apply every template rule to one (name-masked) line; `src` is the owning eid/fid."""
     out: list[MigEdge] = []
     ev = tuple(dict.fromkeys(evidence)) or (line,)
+    # The templates use lowercase grammar. Fold once for all rules, keeping the citation intact.
+    line = line.lower()
     for rule in RULES:
-        for m in rule.pattern.finditer(line):
+        m = rule.pattern.search(line)
+        while m:
             cond = (
                 restriction_condition(line[: m.start()], line[m.end() :])
                 if rule.skip_hypothetical
                 else None
             )
             if cond is False:
+                m = rule.pattern.search(line, m.end())
                 continue
             dst = rule.dst(m)
             a, b = (dst, src) if rule.inbound else (src, dst)
@@ -530,8 +540,13 @@ def name_masker(snapshot: dict) -> Callable[[str], str]:
     )
     if not names:
         return lambda line: line
-    pattern = re.compile(r"(?<![\w'])(?:" + "|".join(map(re.escape, names)) + r")(?![\w'])")
-    return lambda line: pattern.sub(ENTITY_PLACEHOLDER, line)
+    # Factor the common prefixes so each word tries only names with the same initial.
+    groups: dict[str, list[str]] = {}
+    for name in names:
+        groups.setdefault(name[0], []).append(re.escape(name[1:]))
+    choices = "|".join(re.escape(c) + "(?:" + "|".join(rest) + ")" for c, rest in groups.items())
+    pattern = re.compile(r"(?<![\w'])(?:" + choices + r")(?![\w'])")
+    return cache(lambda line: pattern.sub(ENTITY_PLACEHOLDER, line))
 
 
 def extract_entity_text(

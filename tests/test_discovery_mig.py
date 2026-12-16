@@ -20,6 +20,7 @@ from benchmarks.discovery.evaluator.zero_hardcoding_audit import rename_snapshot
 from benchmarks.discovery.snapshot_builder import build_benchmark  # noqa: E402
 
 from poe2brain.discovery.mig import EDGE_TYPES, MechanicGraph, MigEdge, build_mig  # noqa: E402
+from poe2brain.discovery.mig.extract_glossary import extract_glossary  # noqa: E402
 from poe2brain.discovery.mig.extract_statid import statid_edges  # noqa: E402
 from poe2brain.discovery.mig.extract_text import extract_line  # noqa: E402
 from poe2brain.discovery.mig.extract_types import extract_entity_types  # noqa: E402
@@ -40,6 +41,32 @@ def _isolated_parse_coverage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 MIG_SCHEMA = json.loads(
     (REPO_ROOT / "benchmarks/discovery/schemas/mig_edge_schema.json").read_text(encoding="utf-8")
 )
+
+
+def test_glossary_masks_each_line_once_and_keeps_first_verbatim_match() -> None:
+    raw = ["Pyre's staff", "Embers and Cold Sparks", "A second Ember"]
+    facts = [
+        {"fid": f"F{i}", "term": term, "statement": "Gain 1 Rage", "fact_class": "glossary"}
+        for i, term in enumerate(["Ember", "Cold Spark", "Spark", "Pyre", "Staff", "Em"])
+    ]
+    calls = []
+
+    def mask(line: str) -> str:
+        calls.append(line)
+        return line.replace("Pyre", "Ember")
+
+    ent = {"eid": "E1", "text": raw[:1], "quality_text": raw[1:2], "alt_quality_text": raw[2:]}
+    edges = extract_glossary({"entities": [ent], "mechanics_facts": facts}, mask)
+    assert [ln for ln in calls if ln in raw] == raw
+    assert [(e.src, e.evidence[-1]) for e in edges if e.type == "enables"] == [
+        ("F0", raw[1]),
+        ("F1", raw[1]),
+        ("F2", raw[1]),
+        ("F4", raw[0]),
+    ]
+    assert [e.evidence for e in edges if e.src == "E1"] == [
+        ("Gain 1 Rage", line) for line in (raw[1], raw[1], raw[1], raw[0])
+    ]
 
 
 @pytest.fixture(scope="module")

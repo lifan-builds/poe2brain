@@ -138,8 +138,12 @@ def entity_signals(ctx: Context, eid: str) -> dict[str, MigEdge]:
             out[sig] = e
         if e.type in CHANCE_EDGE_TYPES and any(CHANCE_RE.search(ln) for ln in e.evidence):
             out.setdefault("chance", e)
+    corpus = ctx.corpus[eid]
     for e in edges:
-        lines = [ln for ln in e.evidence if line_key(ln) in ctx.corpus.get(eid, set())]
+        # Resource joins repeat both original edges for every producer/consumer pair.
+        if (e.condition or "").startswith("resource_link:"):
+            continue
+        lines = [ln for ln in e.evidence if line_key(ln) in corpus]
         if not lines:
             continue
         if any(percent_max_life_debuff(ln) for ln in lines):

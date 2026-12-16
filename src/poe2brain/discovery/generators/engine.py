@@ -16,6 +16,7 @@ from poe2brain.discovery.generators import (
 )
 from poe2brain.discovery.generators.base import Candidate, Signals, feeders, render_chain
 from poe2brain.discovery.generators.context import build_context
+from poe2brain.discovery.generators.legality import Legality
 from poe2brain.discovery.mig.build import build_mig
 
 GENERATORS = (
@@ -83,20 +84,34 @@ def discover(
     graph = build_mig(snapshot, pob2_src=pob2_src, use_pob2=use_pob2)
     ctx = build_context(snapshot, graph)
     sig = Signals(ctx)
-    cands = [c for _name, gen in GENERATORS for c in gen(ctx, sig)]
+    legality = Legality(snapshot)
+    cands = [
+        c
+        for _name, gen in GENERATORS
+        for c in gen(ctx, sig)
+        if legality.allows(c.core, cross_set=c.generator == "m2_cross_set")
+        # A zero-cap proof relies on the summed reductions, including its supports.
+        and (c.generator != "m5_zero_cap" or legality.allows((*c.core, *c.support)))
+    ]
     _penalize_lookalikes(ctx, cands)
     hyps: list[dict] = []
     for c in _rank(_merge(cands), k * 2):
+        support = []
+        swap = "m2_cross_set" in c.generator.split("+")
+        for s in dict.fromkeys([*c.support, *feeders(ctx, c.core, 6)]):
+            if s not in c.core and legality.allows((*c.core, *support, s), cross_set=swap):
+                support.append(s)
+                if len(support) == 8:
+                    break
+        excluded = set(c.support).difference(support)
+        c.edges = [e for e in c.edges if e.src not in excluded and e.dst not in excluded]
         chain = render_chain(ctx, c)
         if not chain:
             continue
-        support = [
-            s for s in dict.fromkeys([*c.support, *feeders(ctx, c.core, 6)]) if s not in c.core
-        ]
         hyp = {
             "rank": len(hyps) + 1,
             "core_eids": sorted(c.core),
-            "support_eids": support[:8],
+            "support_eids": support,
             "mechanism_tags": sorted(c.tags) or ["M0.structural_signal"],
             "growth_class": c.growth,
             "causal_chain": chain,
