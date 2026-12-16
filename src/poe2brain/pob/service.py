@@ -1191,6 +1191,7 @@ class BuildService:
         slot: str = "main",
         include_path: bool = False,
         include_dependents: bool = False,
+        extra_fields: Sequence[str] | None = None,
     ) -> dict[str, Any]:
         return _diff_passive_nodes(
             self,
@@ -1199,6 +1200,7 @@ class BuildService:
             slot=slot,
             include_path=include_path,
             include_dependents=include_dependents,
+            extra_fields=extra_fields,
         )
 
     def slot_resistance_floors(self, target_slot: str, *, build_slot: str) -> dict[str, int]:

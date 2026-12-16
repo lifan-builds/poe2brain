@@ -916,19 +916,18 @@ def diff_passive_nodes(
     slot: str = "main",
     include_path: bool = False,
     include_dependents: bool = False,
+    extra_fields: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    return dict(
-        service.bridge.call(
-            "diff_passive_nodes",
-            {
-                "slot": slot,
-                "addNodeIds": [int(n) for n in (add_node_ids or [])],
-                "removeNodeIds": [int(n) for n in (remove_node_ids or [])],
-                "includePath": include_path,
-                "includeDependents": include_dependents,
-            },
-        )
-    )
+    payload: dict[str, Any] = {
+        "slot": slot,
+        "addNodeIds": [int(n) for n in (add_node_ids or [])],
+        "removeNodeIds": [int(n) for n in (remove_node_ids or [])],
+        "includePath": include_path,
+        "includeDependents": include_dependents,
+    }
+    if extra_fields:
+        payload["extraFields"] = [str(f) for f in extra_fields if f]
+    return dict(service.bridge.call("diff_passive_nodes", payload))
 
 
 def explain_calc(

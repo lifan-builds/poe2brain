@@ -468,6 +468,7 @@ def test_ninja_heatmap_cli_xml_dir_build_store_json_and_markdown(
         )
     loaded = load_pob2_xml_corpus(
         build_store=store,
+        league="Conquerors of Wraeclast",
         ascendancy="Pathfinder",
         skill="Oil Grenade",
         min_level=95,
@@ -482,6 +483,8 @@ def test_ninja_heatmap_cli_xml_dir_build_store_json_and_markdown(
         [
             "ninja",
             "heatmap",
+            "--league",
+            "Conquerors of Wraeclast",
             "--ascendancy",
             "Pathfinder",
             "--skill",
@@ -556,6 +559,7 @@ def test_corpus_limit_counts_usable_builds_only(tmp_path: Path) -> None:
 
     xml_dir = tmp_path / "mixed"
     xml_dir.mkdir()
+    (xml_dir / "00_binary.xml").write_bytes(b"\xff\xfe\x00\x80invalid_utf8")
     (xml_dir / "00_corrupt.xml").write_text("<PathOfBuilding2><Broken", encoding="utf-8")
     (xml_dir / "01_wrong_root.xml").write_text("<NotPoB/>", encoding="utf-8")
     (xml_dir / "02_valid.xml").write_text(valid_xml, encoding="utf-8")
@@ -589,12 +593,17 @@ def test_corpus_limit_counts_usable_builds_only(tmp_path: Path) -> None:
             "pob_code": encode_pob2_xml_to_code(valid_xml),
         }
     )
-    loaded_store = load_pob2_xml_corpus(build_store=store, ascendancy="Pathfinder", limit=1)
+    loaded_store = load_pob2_xml_corpus(
+        build_store=store,
+        league="Conquerors of Wraeclast",
+        ascendancy="Pathfinder",
+        limit=1,
+    )
     assert len(loaded_store) == 1
 
 
 def test_duplicate_skill_group_ranks_by_eligible_supports() -> None:
-    """Removed 1.0 supports are excluded before ranking duplicate copies of the same skill."""
+    """Removed 1.0 supports are excluded before ranking duplicate copies on corpus & compare."""
     xml = _make_sample_xml(
         shared_nodes=[50459, 1583],
         skills=[
@@ -602,85 +611,107 @@ def test_duplicate_skill_group_ranks_by_eligible_supports() -> None:
             ("Oil Grenade", ["Elemental Focus"]),
         ],
     )
-    pop = build_skill_population([xml], exclude_removed_1_0=True)
-    oil = next(s for s in pop.skills if s.skill_name == "Oil Grenade")
-    assert [s.name for s in oil.supports] == ["Elemental Focus"]
-    assert {"Fire Penetration", "Volatility"} <= set(pop.excluded_removed_1_0_gems)
-
-
-def test_audit_traps_live_pob2_supports_and_slot_isolation(
-    build_service: BuildService,
-) -> None:
-    """Live PoB2 support A/B uses valid add_support GemEdit, reads deltas, and isolates slots."""
-    # Pre-populate both 'main' and '_heatmap_trap_audit' to confirm neither is clobbered
-    sentinel_xml = _make_sample_xml(
-        class_name="Sorceress",
-        asc_name="Stormweaver",
-        shared_nodes=[54447],
-        skills=[("Spark", [])],
-    )
-    build_service.load_build(sentinel_xml, slot="_heatmap_trap_audit")
-    build_service.load_build(sentinel_xml, slot="main")
-
-    corpus = _sample_corpus()
-    compare = _make_sample_xml(
+    corpus_xml = _make_sample_xml(
         shared_nodes=[50459, 1583],
-        # Two copies of Incendiary Shot: Group 1 (main) is missing Fire Attunement,
-        # Group 2 already has Fire Attunement — audit must select and simulate Group 1.
-        skills=[
-            ("Incendiary Shot", ["Swift Affliction II"]),
-            ("Incendiary Shot", ["Fire Attunement"]),
-        ],
-        extra_items=[
-            (
-                "Weapon 1",
-                "Rarity: RARE\nTest Bow\nDyad Crossbow\nImplicits: 0\n"
-                "100% increased Physical Damage\n+50 to all Attributes",
-            ),
-        ],
+        skills=[("Oil Grenade", ["Elemental Focus", "Nova Projectiles"])],
     )
-    passive_hm = build_passive_heatmap(corpus, compare_xml=compare)
-    skill_pop = build_skill_population(corpus, compare_xml=compare)
+    pop = build_skill_population([xml, corpus_xml], compare_xml=xml, exclude_removed_1_0=True)
+    oil = next(s for s in pop.skills if s.skill_name == "Oil Grenade")
+    assert "Elemental Focus" in [s.name for s in oil.supports]
+    assert {"Fire Penetration", "Volatility"} <= set(pop.excluded_removed_1_0_gems)
+    oil_diff = next(d for d in pop.per_skill_support_diffs if d.skill_name == "Oil Grenade")
+    assert oil_diff.current_supports == ["Elemental Focus"]
 
-    audit = audit_heatmap_traps(
-        compare,
-        passive_hm,
-        skill_population=skill_pop,
-        min_adoption_pct=40.0,
-        max_passives=0,
-        max_supports=2,
-        service=build_service,
-    )
-    assert audit.evaluated_count >= 1
-    assert audit.notes == []
-    fire_att = next(i for i in audit.items if i.kind == "support" and i.name == "Fire Attunement")
-    assert fire_att.skill_name == "Incendiary Shot"
-    assert fire_att.dps_delta_pct is not None and fire_att.dps_delta_pct > 0.0
-    assert fire_att.verdict == "confirmed_upgrade"
 
-    # Verify slot isolation: 'main' is still active, '_heatmap_trap_audit' intact, no scratch leak
-    slots_info = build_service.list_slots()
-    assert slots_info["activeSlot"] == "main"
-    slot_names = {s["slot"] for s in slots_info["slots"]}
-    assert "_heatmap_trap_audit" in slot_names
-    assert not any(name.startswith("__heatmap_trap_") for name in slot_names)
-    assert build_service.get_stats("_heatmap_trap_audit").class_name == "Sorceress"
+def test_audit_traps_live_pob2_supports_and_slot_isolation() -> None:
+    """Live PoB2 support A/B uses a private bridge, isolates slots, and tags DPS scope."""
+    from poe2brain.pob.bridge import Pob2Bridge
+
+    private_bridge = Pob2Bridge()
+    private_svc = BuildService(bridge=private_bridge, owns_bridge=True)
+    try:
+        # Pre-populate both 'main' and '_heatmap_trap_audit' to confirm neither is clobbered
+        sentinel_xml = _make_sample_xml(
+            class_name="Sorceress",
+            asc_name="Stormweaver",
+            shared_nodes=[54447],
+            skills=[("Spark", [])],
+        )
+        private_svc.load_build(sentinel_xml, slot="_heatmap_trap_audit")
+        private_svc.load_build(sentinel_xml, slot="main")
+
+        corpus = _sample_corpus()
+        compare = _make_sample_xml(
+            shared_nodes=[50459, 1583],
+            # Two copies of Incendiary Shot: Group 1 (main) is missing Fire Attunement,
+            # Group 2 already has Fire Attunement — audit must select and simulate Group 1.
+            # Group 3 is secondary non-FullDPS Oil Grenade to verify secondary-skill scoping.
+            skills=[
+                ("Incendiary Shot", ["Swift Affliction II"]),
+                ("Incendiary Shot", ["Fire Attunement"]),
+                ("Oil Grenade", ["Elemental Focus"]),
+            ],
+            extra_items=[
+                (
+                    "Weapon 1",
+                    "Rarity: RARE\nTest Bow\nDyad Crossbow\nImplicits: 0\n"
+                    "100% increased Physical Damage\n+50 to all Attributes",
+                ),
+            ],
+        )
+        passive_hm = build_passive_heatmap(corpus, compare_xml=compare)
+        skill_pop = build_skill_population(corpus, compare_xml=compare)
+
+        audit = audit_heatmap_traps(
+            compare,
+            passive_hm,
+            skill_population=skill_pop,
+            min_adoption_pct=40.0,
+            max_passives=0,
+            max_supports=4,
+            service=private_svc,
+        )
+        assert audit.evaluated_count >= 2
+        assert audit.notes == []
+        fire_att = next(
+            i for i in audit.items if i.kind == "support" and i.name == "Fire Attunement"
+        )
+        assert fire_att.skill_name == "Incendiary Shot"
+        assert fire_att.dps_delta_pct is not None and fire_att.dps_delta_pct > 0.0
+        assert fire_att.verdict == "confirmed_upgrade"
+        assert "[measured on build EffectiveDPS]" in fire_att.reason
+
+        # Secondary non-FullDPS Oil Grenade support should measure on Oil Grenade (group #3)
+        oil_items = [i for i in audit.items if i.skill_name == "Oil Grenade"]
+        assert oil_items
+        assert all("[measured on Oil Grenade (group #3)]" in i.reason for i in oil_items)
+
+        # Verify slot isolation: 'main' is still active, '_heatmap_trap_audit' intact, no leak
+        slots_info = private_svc.list_slots()
+        assert slots_info["activeSlot"] == "main"
+        slot_names = {s["slot"] for s in slots_info["slots"]}
+        assert "_heatmap_trap_audit" in slot_names
+        assert not any(name.startswith("__heatmap_trap_") for name in slot_names)
+        assert private_svc.get_stats("_heatmap_trap_audit").class_name == "Sorceress"
+    finally:
+        private_svc.close()
 
 
 def test_audit_traps_uses_effective_dps_and_cleans_up_on_baseline_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Passive comparison prefers EffectiveDPS (minion fallback, 0.0 valid) and cleans owned svc."""
+    """Verify EffectiveDPS, AreaOfEffectMod extra_fields, shared-bridge cleanup, and errors."""
     from unittest.mock import MagicMock
 
     corpus = _sample_corpus()
     compare = _make_sample_xml(shared_nodes=[50459, 1583], skills=[("Oil Grenade", [])])
     passive_hm = build_passive_heatmap(corpus, compare_xml=compare)
 
-    # 1) EffectiveDPS with zero player DPS (minion build) + zero-after preservation
+    # 1) EffectiveDPS + zero-after preservation + AreaOfEffectMod extra_fields utility upgrade
     fake_svc = MagicMock()
-    fake_svc.list_slots.return_value = {"activeSlot": "main"}
+    fake_svc.list_slots.return_value = {"activeSlot": "main", "slots": [{"slot": "main"}]}
     fake_svc.load_build.return_value = MagicMock(effective_dps=1000.0, total_ehp=5000.0)
+    seen_extra_fields: list[Any] = []
     calls = iter(
         [
             {
@@ -711,14 +742,43 @@ def test_audit_traps_uses_effective_dps_and_cleans_up_on_baseline_error(
                     "TotalEHP": 5000.0,
                 },
             },
+            {
+                "before": {
+                    "EffectiveDPS": 1000.0,
+                    "TotalEHP": 5000.0,
+                    "AreaOfEffectMod": 1.0,
+                },
+                "after": {
+                    "EffectiveDPS": 1000.0,
+                    "TotalEHP": 5000.0,
+                    "AreaOfEffectMod": 1.25,
+                },
+            },
         ]
     )
-    fake_svc.diff_passive_nodes.side_effect = lambda **_: next(calls)
+
+    def _diff_stub(**kwargs: Any) -> dict[str, Any]:
+        seen_extra_fields.append(kwargs.get("extra_fields"))
+        return next(calls)
+
+    fake_svc.diff_passive_nodes.side_effect = _diff_stub
+    # Simulate scratch slot appearing after load_build so cleanup confirms presence before delete
+    created_name: list[str] = []
+
+    def _fake_load(_xml: str, *, slot: str, **_kw: Any) -> Any:
+        created_name.append(slot)
+        fake_svc.list_slots.return_value = {
+            "activeSlot": slot,
+            "slots": [{"slot": "main"}, {"slot": slot}],
+        }
+        return MagicMock(effective_dps=1000.0, total_ehp=5000.0)
+
+    fake_svc.load_build.side_effect = _fake_load
     audit = audit_heatmap_traps(
         compare,
         passive_hm,
         min_adoption_pct=40.0,
-        max_passives=2,
+        max_passives=3,
         max_supports=0,
         service=fake_svc,
     )
@@ -726,18 +786,48 @@ def test_audit_traps_uses_effective_dps_and_cleans_up_on_baseline_error(
     assert audit.items[0].verdict == "confirmed_upgrade"
     assert audit.items[1].dps_delta_pct == -100.0
     assert audit.items[1].verdict == "trap_warning"
-    fake_svc.delete_slot.assert_called_once()
+    assert audit.items[2].utility_deltas["aoe_delta_pct"] == 25.0
+    assert audit.items[2].verdict == "confirmed_upgrade"
+    assert seen_extra_fields == [["AreaOfEffectMod"]] * 3
+    fake_svc.delete_slot.assert_called_once_with(created_name[0])
     fake_svc.close.assert_not_called()
 
-    # 2) Owned BuildService closes even when baseline load_build raises
+    # 2) Owned BuildService STILL restores active slot & deletes scratch slot BEFORE close()
+    owned_events: list[str] = []
     owned_svc = MagicMock()
-    owned_svc.load_build.side_effect = RuntimeError("baseline boom")
+    owned_slot_holder: list[str] = []
+    owned_svc.list_slots.side_effect = lambda: {
+        "activeSlot": owned_slot_holder[0] if owned_slot_holder else "main",
+        "slots": [{"slot": "main"}]
+        + ([{"slot": owned_slot_holder[0]}] if owned_slot_holder else []),
+    }
+
+    def _owned_load(_xml: str, *, slot: str, **_kw: Any) -> Any:
+        owned_slot_holder.append(slot)
+        raise RuntimeError("baseline boom")
+
+    owned_svc.load_build.side_effect = _owned_load
+    owned_svc.bridge.call.side_effect = lambda m, p: owned_events.append(f"{m}:{p['slot']}")
+    owned_svc.delete_slot.side_effect = lambda s: owned_events.append(f"delete:{s}")
+    owned_svc.close.side_effect = lambda: owned_events.append("close")
     monkeypatch.setattr("poe2brain.pob.service.BuildService", lambda: owned_svc)
     with pytest.raises(RuntimeError, match="baseline boom"):
         audit_heatmap_traps(compare, passive_hm, max_passives=1, max_supports=0)
-    owned_svc.close.assert_called_once()
+    assert owned_events == [
+        "switch_slot:main",
+        f"delete:{owned_slot_holder[0]}",
+        "close",
+    ]
 
-    # 3) Negative limits raise ValueError
+    # 3) list_slots() failure aborts cleanly before load_build without deleting any user slot
+    broken_svc = MagicMock()
+    broken_svc.list_slots.side_effect = RuntimeError("bridge offline")
+    with pytest.raises(RuntimeError, match="bridge offline"):
+        audit_heatmap_traps(compare, passive_hm, max_passives=1, max_supports=0, service=broken_svc)
+    broken_svc.load_build.assert_not_called()
+    broken_svc.delete_slot.assert_not_called()
+
+    # 4) Negative limits raise ValueError
     with pytest.raises(ValueError, match="max_passives"):
         audit_heatmap_traps(compare, passive_hm, max_passives=-1)
 
@@ -746,7 +836,7 @@ def test_cli_verify_limit_notes_and_offline_update_suppression(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """CLI rejects negative --verify-limit, renders failure notes, and suppresses update checks."""
+    """CLI rejects negative --verify-limit, renders notes/empty status, and stays offline."""
     corpus = _sample_corpus()
     xml_dir = tmp_path / "xmls"
     xml_dir.mkdir()
@@ -765,22 +855,24 @@ def test_cli_verify_limit_notes_and_offline_update_suppression(
     )
     assert neg.exit_code != 0
 
-    # 2) Suppress update notice for --xml-dir offline workflow
-    seen_suppress: list[bool] = []
+    # 2) Suppress update notice AND realm prompt for --xml-dir offline workflow
+    seen_flags: list[tuple[bool, bool]] = []
     import poe2brain.cli.ninja_cmds as ninja_cmds_mod
 
     orig_run_cli = ninja_cmds_mod._run_cli
 
     def _spy_run_cli(*args: Any, **kwargs: Any) -> Any:
-        seen_suppress.append(bool(kwargs.get("suppress_update_notice")))
+        seen_flags.append(
+            (bool(kwargs.get("suppress_update_notice")), bool(kwargs.get("prompt_realm", True)))
+        )
         return orig_run_cli(*args, **kwargs)
 
     monkeypatch.setattr(ninja_cmds_mod, "_run_cli", _spy_run_cli)
     res_off = runner.invoke(app, ["ninja", "heatmap", "--xml-dir", str(xml_dir), "--json"])
     assert res_off.exit_code == 0, res_off.output
-    assert seen_suppress == [True]
+    assert seen_flags == [(True, False)]
 
-    # 3) Verification notes render in BOTH terminal and Markdown even when items is empty
+    # 3) Verification notes AND empty-candidates status render in terminal & Markdown
     from poe2brain.ninja.heatmap import HeatmapTrapAuditReport
 
     failed_audit = HeatmapTrapAuditReport(
@@ -791,6 +883,11 @@ def test_cli_verify_limit_notes_and_offline_update_suppression(
     md = render_heatmap_markdown(build_passive_heatmap(corpus), trap_audit=failed_audit)
     assert "## PoB2 A/B Consensus Trap Audit" in md
     assert "Skipped passive Engineered Blaze (2814): simulated error" in md
+
+    empty_audit = HeatmapTrapAuditReport(evaluated_count=0, items=[], notes=[])
+    md_empty = render_heatmap_markdown(build_passive_heatmap(corpus), trap_audit=empty_audit)
+    assert "## PoB2 A/B Consensus Trap Audit" in md_empty
+    assert "No eligible candidates" in md_empty
 
     monkeypatch.setattr(
         "poe2brain.ninja.heatmap.audit_heatmap_traps",
@@ -811,3 +908,22 @@ def test_cli_verify_limit_notes_and_offline_update_suppression(
     )
     assert res_term.exit_code == 0, res_term.output
     assert "Skipped passive Engineered Blaze (2814): simulated error" in res_term.output
+
+    monkeypatch.setattr(
+        "poe2brain.ninja.heatmap.audit_heatmap_traps",
+        lambda *a, **kw: empty_audit,
+    )
+    res_empty = runner.invoke(
+        app,
+        [
+            "ninja",
+            "heatmap",
+            "--xml-dir",
+            str(xml_dir),
+            "--compare",
+            str(compare_file),
+            "--verify-pob",
+        ],
+    )
+    assert res_empty.exit_code == 0, res_empty.output
+    assert "No eligible candidates" in res_empty.output

@@ -670,7 +670,17 @@ def ninja_heatmap_cmd(
                 console.print(
                     "[yellow]PoB2 A/B Consensus Trap Audit: 0 candidates succeeded.[/yellow]"
                 )
+            else:
+                console.print(
+                    "[dim]PoB2 A/B Consensus Trap Audit: No eligible candidates.[/dim]"
+                )
             for note in trap_notes:
                 console.print(f"  [yellow]Verification Note:[/yellow] {note}")
 
-    _run_cli(json_output, _compute, _render, suppress_update_notice=(xml_dir is not None))
+    _run_cli(
+        json_output,
+        _compute,
+        _render,
+        suppress_update_notice=(xml_dir is not None),
+        prompt_realm=(xml_dir is None),
+    )

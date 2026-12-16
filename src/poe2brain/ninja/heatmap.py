@@ -885,7 +885,10 @@ def load_pob2_xml_corpus(
         for p in files:
             if cap is not None and len(corpus) >= cap:
                 break
-            content = p.read_text(encoding="utf-8").strip()
+            try:
+                content = p.read_text(encoding="utf-8").strip()
+            except (UnicodeDecodeError, OSError):
+                continue
             xml_text = _try_decode_valid_pob2_xml(content)
             if xml_text is not None:
                 corpus.append(xml_text)
@@ -1304,10 +1307,17 @@ def build_skill_population(
         cur_parsed = _parse_pob2_xml_for_heatmap(cur_xml_str, gd)
         slot_check = validate_xml_skill_slots(cur_xml_str, db_path=db_path)
         cur_kept, _ = _filter_effective_skill_groups(cur_parsed.skill_groups)
+        cur_best_by_skill: dict[str, tuple[list[str], int]] = {}
         for g in cur_kept:
-            prev_s = cur_skill_supports.get(g.active_skill)
-            if prev_s is None or len(g.supports) > len(prev_s):
-                cur_skill_supports[g.active_skill] = list(g.supports)
+            elig_count = sum(
+                1
+                for sup in g.supports
+                if not (exclude_removed_1_0 and _is_removed_1_0_support(sup, gd))
+            )
+            prev_entry = cur_best_by_skill.get(g.active_skill)
+            if prev_entry is None or elig_count > prev_entry[1]:
+                cur_best_by_skill[g.active_skill] = (list(g.supports), elig_count)
+        cur_skill_supports = {sk: pair[0] for sk, pair in cur_best_by_skill.items()}
 
     entries: list[SkillPopulationEntry] = []
     entry_by_skill: dict[str, SkillPopulationEntry] = {}
@@ -1538,9 +1548,9 @@ def _select_canonical_xml_groups(
 
 def _select_canonical_pob_groups(
     socket_groups: Sequence[Mapping[str, Any]],
-) -> tuple[dict[str, tuple[int, set[str]]], str | None]:
+) -> tuple[dict[str, tuple[int, set[str], bool, bool]], str | None]:
     """Select one canonical enabled PoB2 skill group per active skill (case-insensitive key)."""
-    best: dict[str, tuple[tuple[bool, int, int], int, set[str], str]] = {}
+    best: dict[str, tuple[tuple[bool, int, int], int, set[str], str, bool, bool]] = {}
     main_skill: str | None = None
     for grp in socket_groups:
         if grp.get("enabled") is False:
@@ -1564,14 +1574,15 @@ def _select_canonical_pob_groups(
             if gm.get("isSupport") and gm.get("enabled", True) is not False and gm.get("name")
         }
         is_main = bool(grp.get("isMainSkill"))
+        include_in_full_dps = bool(grp.get("includeInFullDPS"))
         if is_main:
             main_skill = active_name
         rank = (is_main, len(supports), -g_idx)
         key = active_name.lower()
         prev = best.get(key)
         if prev is None or rank > prev[0]:
-            best[key] = (rank, g_idx, supports, active_name)
-    return {k: (v[1], v[2]) for k, v in best.items()}, main_skill
+            best[key] = (rank, g_idx, supports, active_name, is_main, include_in_full_dps)
+    return {k: (v[1], v[2], v[4], v[5]) for k, v in best.items()}, main_skill
 
 
 def audit_heatmap_traps(
@@ -1617,12 +1628,13 @@ def audit_heatmap_traps(
     eff_service = service
     scratch_slot = f"__heatmap_trap_{uuid.uuid4().hex[:8]}"
     prior_active_slot: str | None = None
-    created_scratch_slot = False
+    reserved_scratch_slot = False
     items: list[TrapAuditCandidate] = []
 
     use_pob_evaluators = passive_evaluator is None and support_evaluator is None
-    selected_pob_groups: dict[str, tuple[int, set[str]]] = {}
+    selected_pob_groups: dict[str, tuple[int, set[str], bool, bool]] = {}
     pob_main_skill: str | None = None
+    focused_skill_group: int | None = None
 
     try:
         if use_pob_evaluators:
@@ -1631,17 +1643,25 @@ def audit_heatmap_traps(
 
                 eff_service = _BuildService()
                 owns_service = True
-            else:
-                try:
-                    slot_info = eff_service.list_slots()
-                    raw_active = slot_info.get("activeSlot")
-                    if isinstance(raw_active, str) and raw_active:
-                        prior_active_slot = raw_active
-                except Exception:
-                    prior_active_slot = None
 
+            # Require a valid list_slots() active-slot read before importing into a shared bridge.
+            slot_info = eff_service.list_slots()
+            if not isinstance(slot_info, Mapping):
+                raise RuntimeError("Failed to inspect PoB2 slots before running trap audit")
+            raw_active = slot_info.get("activeSlot")
+            if isinstance(raw_active, str) and raw_active:
+                prior_active_slot = raw_active
+            existing_slots = {
+                str(entry["slot"])
+                for entry in (slot_info.get("slots") or [])
+                if isinstance(entry, Mapping) and entry.get("slot")
+            }
+            while scratch_slot in existing_slots:
+                scratch_slot = f"__heatmap_trap_{uuid.uuid4().hex[:8]}"
+
+            # Register scratch-slot cleanup BEFORE load_build so partial imports still clean up.
+            reserved_scratch_slot = True
             base_stats = eff_service.load_build(xml_str, slot=scratch_slot)
-            created_scratch_slot = True
             baseline_dps = round(float(base_stats.effective_dps or 0.0), 2)
             baseline_ehp = round(float(base_stats.total_ehp or 0.0), 2)
 
@@ -1656,6 +1676,7 @@ def audit_heatmap_traps(
                     add_node_ids=[node_id],
                     slot=scratch_slot,
                     include_path=False,
+                    extra_fields=["AreaOfEffectMod"],
                 )
                 before = diff.get("before") if isinstance(diff.get("before"), Mapping) else {}
                 after = diff.get("after") if isinstance(diff.get("after"), Mapping) else {}
@@ -1674,18 +1695,17 @@ def audit_heatmap_traps(
                     else b_ehp
                 )
                 util: dict[str, float] = {}
-                b_ev = float(before.get("Evasion") or 0.0)
-                a_ev = float(after.get("Evasion") or b_ev)
-                if b_ev > 0 and abs(a_ev - b_ev) > 1e-6:
-                    util["evasion_delta_pct"] = _extract_pct_delta(b_ev, a_ev)
-                b_ms = float(before.get("EffectiveMovementSpeedMod") or 0.0)
-                a_ms = float(after.get("EffectiveMovementSpeedMod") or b_ms)
-                if b_ms > 0 and abs(a_ms - b_ms) > 1e-6:
-                    util["movement_speed_delta_pct"] = _extract_pct_delta(b_ms, a_ms)
-                b_aoe = float(before.get("AreaOfEffectMod") or 0.0)
-                a_aoe = float(after.get("AreaOfEffectMod") or b_aoe)
-                if b_aoe > 0 and abs(a_aoe - b_aoe) > 1e-6:
-                    util["aoe_delta_pct"] = _extract_pct_delta(b_aoe, a_aoe)
+                for raw_key, out_key in (
+                    ("Evasion", "evasion_delta_pct"),
+                    ("EffectiveMovementSpeedMod", "movement_speed_delta_pct"),
+                    ("AreaOfEffectMod", "aoe_delta_pct"),
+                ):
+                    b_raw = before.get(raw_key)
+                    a_raw = after.get(raw_key)
+                    if b_raw is not None and a_raw is not None:
+                        b_val, a_val = float(b_raw), float(a_raw)
+                        if b_val > 0.0 and abs(a_val - b_val) > 1e-6:
+                            util[out_key] = _extract_pct_delta(b_val, a_val)
                 return {
                     "dps_delta": round(a_dps - b_dps, 2),
                     "dps_delta_pct": _extract_pct_delta(b_dps, a_dps),
@@ -1700,11 +1720,12 @@ def audit_heatmap_traps(
                 *,
                 group_index: int | None = None,
             ) -> Mapping[str, Any]:
+                nonlocal focused_skill_group
                 assert eff_service is not None
-                g_idx = group_index
-                if g_idx is None:
-                    matched = selected_pob_groups.get(skill_name.lower())
-                    g_idx = matched[0] if matched is not None else None
+                matched = selected_pob_groups.get(skill_name.lower())
+                g_idx = group_index if group_index is not None else (
+                    matched[0] if matched is not None else None
+                )
                 if g_idx is None:
                     return {
                         "dps_delta": 0.0,
@@ -1712,6 +1733,30 @@ def audit_heatmap_traps(
                         "ehp_delta": 0.0,
                         "ehp_delta_pct": 0.0,
                     }
+                is_main = matched[2] if matched is not None else True
+                in_full_dps = matched[3] if matched is not None else False
+                if is_main or in_full_dps:
+                    if focused_skill_group is not None:
+                        eff_service.load_build(xml_str, slot=scratch_slot)
+                        focused_skill_group = None
+                    scope_note = "measured on build EffectiveDPS"
+                else:
+                    if focused_skill_group != g_idx:
+                        try:
+                            eff_service.load_build(
+                                xml_str, slot=scratch_slot, skill_group=g_idx
+                            )
+                            focused_skill_group = g_idx
+                            scope_note = f"measured on {skill_name} (group #{g_idx})"
+                        except Exception:
+                            if focused_skill_group is not None:
+                                eff_service.load_build(xml_str, slot=scratch_slot)
+                                focused_skill_group = None
+                            scope_note = (
+                                "measured on aggregate build EffectiveDPS (non-FullDPS skill)"
+                            )
+                    else:
+                        scope_note = f"measured on {skill_name} (group #{g_idx})"
                 from poe2brain.models.builds import GemEdit
 
                 report = eff_service.what_if(
@@ -1730,6 +1775,7 @@ def audit_heatmap_traps(
                     "ehp_delta": round(float(report.total_ehp_delta), 2),
                     "ehp_delta_pct": round(float(report.total_ehp_pct), 2),
                     "utility_deltas": {},
+                    "scope_note": scope_note,
                 }
 
             passive_evaluator = _pob_passive_eval
@@ -1763,7 +1809,7 @@ def audit_heatmap_traps(
                     ),
                 )
                 for sk_entry in ordered_skills:
-                    g_idx, cur_sups = selected_pob_groups[sk_entry.skill_name.lower()]
+                    g_idx, cur_sups, _, _ = selected_pob_groups[sk_entry.skill_name.lower()]
                     cur_sups_low = {s.lower() for s in cur_sups}
                     for sup in sk_entry.supports:
                         if sup.pct >= min_adoption_pct and sup.name.lower() not in cur_sups_low:
@@ -1848,6 +1894,9 @@ def audit_heatmap_traps(
                     ehp_delta_pct=ehp_p,
                     utility_deltas=util,
                 )
+                scope_note = str(ev.get("scope_note") or "").strip()
+                if scope_note:
+                    reason = f"{reason} [{scope_note}]"
                 items.append(
                     TrapAuditCandidate(
                         kind="support",
@@ -1865,9 +1914,7 @@ def audit_heatmap_traps(
                 )
     finally:
         if eff_service is not None:
-            if owns_service:
-                eff_service.close()
-            elif created_scratch_slot:
+            if reserved_scratch_slot:
                 try:
                     if prior_active_slot and prior_active_slot != scratch_slot:
                         eff_service.bridge.call(
@@ -1877,9 +1924,24 @@ def audit_heatmap_traps(
                 except Exception:
                     pass
                 try:
-                    eff_service.delete_slot(scratch_slot)
+                    post_info = eff_service.list_slots()
+                    post_entries = (
+                        post_info.get("slots") if isinstance(post_info, Mapping) else None
+                    )
+                    if isinstance(post_entries, list):
+                        present = {
+                            str(e["slot"])
+                            for e in post_entries
+                            if isinstance(e, Mapping) and e.get("slot")
+                        }
+                        if scratch_slot in present:
+                            eff_service.delete_slot(scratch_slot)
+                    else:
+                        eff_service.delete_slot(scratch_slot)
                 except Exception:
                     pass
+            if owns_service:
+                eff_service.close()
 
     return HeatmapTrapAuditReport(
         min_adoption_pct=min_adoption_pct,
@@ -2033,7 +2095,7 @@ def render_heatmap_markdown(
             )
             lines.append("")
 
-    if trap_audit is not None and (trap_audit.items or trap_audit.notes):
+    if trap_audit is not None:
         lines.append("## PoB2 A/B Consensus Trap Audit")
         if trap_audit.items:
             lines.extend(
@@ -2050,6 +2112,9 @@ def render_heatmap_markdown(
                     f"| `{item.kind}` | {label} | {item.adoption_pct:.1f}% | {dps_s} | {ehp_s} | "
                     f"**{item.verdict}** | {item.reason} |"
                 )
+            lines.append("")
+        elif not trap_audit.notes:
+            lines.append("- No eligible candidates.")
             lines.append("")
         if trap_audit.notes:
             lines.append("### Verification Notes")

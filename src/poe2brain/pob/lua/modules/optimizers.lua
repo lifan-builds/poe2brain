@@ -74,8 +74,8 @@ return function(ctx)
 		return ordered
 	end
 
-	local function buildStatComparisonFromBefore(baseOut, before, newOut)
-		local after = ctx.extractStatsTable(newOut)
+	local function buildStatComparisonFromBefore(baseOut, before, newOut, extraFields)
+		local after = ctx.extractStatsTable(newOut, extraFields)
 
 		local function pct(beforeVal, afterVal)
 			if beforeVal <= 0 then
@@ -119,8 +119,8 @@ return function(ctx)
 		}
 	end
 
-	local function buildStatComparison(baseOut, newOut)
-		return buildStatComparisonFromBefore(baseOut, ctx.extractStatsTable(baseOut), newOut)
+	local function buildStatComparison(baseOut, newOut, extraFields)
+		return buildStatComparisonFromBefore(baseOut, ctx.extractStatsTable(baseOut, extraFields), newOut, extraFields)
 	end
 
 	local function extractScalarStat(out, statName)
@@ -2554,7 +2554,7 @@ return function(ctx)
 		if next(remSet) ~= nil then calcParams.removeNodes = remSet end
 
 		local newOut = calcFunc(calcParams, true)
-		local comp = buildStatComparison(baseOut, newOut)
+		local comp = buildStatComparison(baseOut, newOut, params and params.extraFields)
 		return {
 			slot = slotName,
 			addedNodes = addedDetails,
