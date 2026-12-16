@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Verify required legal files, SPDX GPL-3.0-only headers, and manifest version alignment."""
+"""Verify legal files, licenses, and manifest alignment."""
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -26,9 +27,8 @@ REQUIRED_LEGAL_FILES = (
     "Dockerfile",
 )
 
-EXPECTED_SPDX = "SPDX-License-Identifier: GPL-3.0-only"
 HEADER = [
-    f"# {EXPECTED_SPDX}",
+    "# SPDX-License-Identifier: GPL-3.0-only",
     "# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.",
 ]
 
@@ -38,17 +38,12 @@ def has_legal_header(path: Path) -> bool:
         return [source.readline().rstrip("\n") for _ in HEADER] == HEADER
 
 
-def _tracked_source_py_files() -> list[Path]:
-    result = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "ls-files", "src/", "poe2brain/"],
-        capture_output=True,
-        text=True,
-        check=True,
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--strict", action="store_true", help="Require SPDX and Section 7 headers for release."
     )
-    return [REPO_ROOT / line for line in result.stdout.splitlines() if line.endswith(".py")]
-
-
-def main() -> int:
+    args = parser.parse_args(argv)
     errors: list[str] = []
 
     for rel in REQUIRED_LEGAL_FILES:
@@ -90,13 +85,15 @@ def main() -> int:
         if marker not in (REPO_ROOT / "README.md").read_text(encoding="utf-8"):
             errors.append(f"README.md missing {marker!r}")
 
-    tracked_src = _tracked_source_py_files()
-    if not tracked_src:
-        errors.append("No tracked Python source files found under src/ or poe2brain/")
-    for path in tracked_src:
-        if not has_legal_header(path):
-            rel = path.relative_to(REPO_ROOT).as_posix()
-            errors.append(f"Expected canonical SPDX and Section 7 header on lines 1-2: {rel}")
+    if args.strict:
+        tracked_src = subprocess.check_output(
+            ["git", "ls-files", "--", "src/*.py", "poe2brain/*.py"], cwd=REPO_ROOT, text=True
+        ).splitlines()
+        if not tracked_src:
+            errors.append("No tracked Python source files found under src/ or poe2brain/")
+        for rel in tracked_src:
+            if not has_legal_header(REPO_ROOT / rel):
+                errors.append(f"Expected canonical SPDX and Section 7 header on lines 1-2: {rel}")
 
     if errors:
         for err in errors:
@@ -105,9 +102,10 @@ def main() -> int:
 
     print(
         f"Legal check passed: {len(REQUIRED_LEGAL_FILES)} required files present, "
-        f"{len(tracked_src)} tracked source Python files verified ({EXPECTED_SPDX}), "
         f"pyproject.toml and server.json aligned at {py_ver}."
     )
+    if args.strict:
+        print(f"Verified SPDX and Section 7 headers in {len(tracked_src)} tracked Python files.")
     return 0
 
 

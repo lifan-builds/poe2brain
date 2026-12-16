@@ -30,10 +30,11 @@ jobs:
           enable-cache: true
           python-version: "3.12"
 
-      - name: Verify tag matches __version__, pyproject.toml, and plugin manifests
+      - name: Verify legal files, source headers, and release version alignment
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          uv run --no-project python scripts/check_legal.py --strict
           uv run --no-project python - <<'PY'
           import json, os, pathlib, re, tomllib
           tag = os.environ["RELEASE_TAG"].removeprefix("v")

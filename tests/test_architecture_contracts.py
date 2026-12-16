@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Unified architecture, cold-import, AST acyclicity, SPDX, and facade contract tests."""
+"""Unified architecture, cold-import, AST acyclicity, and facade contract tests."""
 
 from __future__ import annotations
 
@@ -259,22 +259,6 @@ def test_leaf_modules_have_no_back_imports() -> None:
         imports = _imported_module_names(SRC_DIR / rel_path)
         for bad in forbidden:
             assert bad not in imports, f"{rel_path} must not import {bad}"
-
-
-def test_all_source_modules_carry_spdx_header() -> None:
-    """Every Python module under `src/poe2brain/` carries GPL-3.0-only SPDX & copyright."""
-    expected_l1 = "# SPDX-License-Identifier: GPL-3.0-only"
-    expected_l2 = (
-        "# Copyright (C) 2026 lifan-builds. poe2brain; "
-        "Section 7 attribution terms in ATTRIBUTION.md."
-    )
-    failures: list[str] = []
-    for py_file in sorted(SRC_DIR.rglob("*.py")):
-        lines = py_file.read_text(encoding="utf-8").splitlines()
-        rel = py_file.relative_to(SRC_DIR)
-        if len(lines) < 2 or lines[0] != expected_l1 or lines[1] != expected_l2:
-            failures.append(str(rel))
-    assert failures == [], f"Missing canonical SPDX header in: {failures}"
 
 
 def test_crafting_package_and_submodule_contracts() -> None:

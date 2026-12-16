@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -565,7 +564,7 @@ Adds 75 to 115 Cold Damage
     assert any("Greater Essence of Seeking" in w and "T3" in w for w in bow_t1_plan.warnings)
 
 
-def test_next_step_cold_import_and_spdx_header() -> None:
+def test_next_step_cold_import() -> None:
     proc = subprocess.run(
         [sys.executable, "-c", "import poe2brain.crafting.next_step"],
         capture_output=True,
@@ -573,16 +572,6 @@ def test_next_step_cold_import_and_spdx_header() -> None:
         check=False,
     )
     assert proc.returncode == 0, f"Cold import failed: {proc.stderr}"
-
-    next_step_path = (
-        Path(__file__).resolve().parent.parent / "src" / "poe2brain" / "crafting" / "next_step.py"
-    )
-    lines = next_step_path.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == "# SPDX-License-Identifier: GPL-3.0-only"
-    assert lines[1] == (
-        "# Copyright (C) 2026 lifan-builds. poe2brain; "
-        "Section 7 attribution terms in ATTRIBUTION.md."
-    )
 
 
 _RING = """Item Class: Rings

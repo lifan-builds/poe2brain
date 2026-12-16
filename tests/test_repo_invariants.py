@@ -138,11 +138,15 @@ def test_fast_common_fallbacks_stay_synced_with_config() -> None:
     assert _fast_common._DEFAULT_LEAGUE_FALLBACK == "Conquerors of Wraeclast"
 
 
-def test_legal_header_requires_both_canonical_lines_at_start(tmp_path: Path) -> None:
+def test_only_strict_legal_check_requires_both_header_lines(tmp_path: Path, monkeypatch) -> None:
     from runpy import run_path
 
-    has_header = run_path(str(REPO_ROOT / "scripts/check_legal.py"))["has_legal_header"]
+    main = run_path(str(REPO_ROOT / "scripts/check_legal.py"))["main"]
     source = tmp_path / "example.py"
+    monkeypatch.setattr(subprocess, "check_output", lambda *args, **kwargs: f"{source}\n")
+    source.write_text("pass\n", encoding="utf-8")
+    assert main([]) == 0
+
     spdx = "# SPDX-License-Identifier: GPL-3.0-only"
     notice = (
         "# Copyright (C) 2026 lifan-builds. poe2brain; "
@@ -157,9 +161,9 @@ def test_legal_header_requires_both_canonical_lines_at_start(tmp_path: Path) -> 
         f"{spdx}\n# See ATTRIBUTION.md",
     ):
         source.write_text(text, encoding="utf-8")
-        assert not has_header(source)
+        assert main(["--strict"]) == 1
     source.write_bytes(f"{spdx}\r\n{notice}\r\npass\r\n".encode())
-    assert has_header(source)
+    assert main(["--strict"]) == 0
 
 
 def test_uniques_table_is_consistent_with_patch_1_0_unique_deltas() -> None:
