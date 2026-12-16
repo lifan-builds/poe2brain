@@ -3676,3 +3676,96 @@ def test_coderabbit_round1_ranking_jewel_coherence_dps_parity_and_partial_snapsh
     assert rep_part_fb.market_summary.currency_rate_source == "fallback"
     assert rep_part_fb.market_summary.currency_rate_warning is not None
     assert any("fell back to default currency ratios" in w for w in rep_part_fb.warnings)
+
+
+def test_parsed_item_from_listing_empty_pob_text_preserves_dps_and_mod_lines() -> None:
+    """Empty `pob_item_text` must not raise UnboundLocalError and preserves DPS and `mod_lines`."""
+    from poe2brain.models.common import SaleType
+    from poe2brain.models.items import ModDomain
+    from poe2brain.models.trade import TradeListing
+    from poe2brain.trade.ee2_bundle import get_default_bundle
+    from poe2brain.trade.value_picks import _parsed_item_from_listing
+
+    lst = TradeListing(
+        listing_id="empty_txt_xbow",
+        item_name="Storm Repeater",
+        base_type="Dyad Crossbow",
+        price_amount=25.0,
+        price_currency="exalted",
+        price_exalted=25.0,
+        sale_type=SaleType.SECURABLE,
+        fee=120,
+        account_name="EmptyTextSeller",
+        physical_dps=240.0,
+        elemental_dps=160.0,
+        pob_item_text="",
+        mod_lines=[
+            "+30% to Fire Resistance (implicit)",
+            "Adds 40 to 90 Lightning Damage",
+        ],
+    )
+    parsed = _parsed_item_from_listing(lst, get_default_bundle())
+    assert parsed.physical_dps == pytest.approx(240.0)
+    assert parsed.elemental_dps == pytest.approx(160.0)
+    assert parsed.total_dps == pytest.approx(400.0)
+    assert [(m.domain, m.raw_text) for m in parsed.mods] == [
+        (ModDomain.IMPLICIT, "+30% to Fire Resistance"),
+        (ModDomain.EXPLICIT, "Adds 40 to 90 Lightning Damage"),
+    ]
+
+    rep = curate_value_picks(
+        listings=[lst],
+        category="weapon.crossbow",
+        stat_weights={"dps": 1.0},
+        currency_rates={"exalted": 1.0, "divine": 100.0},
+    )
+    assert rep.top_picks[0].listing_id == "empty_txt_xbow"
+    assert rep.top_picks[0].total_dps == pytest.approx(400.0)
+    assert rep.top_picks[0].raw_weighted_sum == pytest.approx(400.0)
+
+
+def test_parsed_item_from_listing_pob_text_implicits_and_explicits_parsed() -> None:
+    """PoB2 `pob_item_text` with `Implicits: 1` parses implicit and post-Implicits explicits."""
+    from poe2brain.models.common import SaleType
+    from poe2brain.models.items import ModDomain
+    from poe2brain.models.trade import TradeListing
+    from poe2brain.trade.ee2_bundle import get_default_bundle
+    from poe2brain.trade.value_picks import _parsed_item_from_listing
+
+    lst = TradeListing(
+        listing_id="pob_txt_ring",
+        item_name="Viper Loop",
+        base_type="Sapphire Ring",
+        price_amount=18.0,
+        price_currency="exalted",
+        price_exalted=18.0,
+        sale_type=SaleType.SECURABLE,
+        fee=100,
+        account_name="PobTextSeller",
+        pob_item_text=(
+            "Rarity: RARE\n"
+            "Viper Loop\n"
+            "Sapphire Ring\n"
+            "Implicits: 1\n"
+            "+28% to Cold Resistance\n"
+            "+95 to maximum Life\n"
+            "+42% to Fire Resistance\n"
+        ),
+        mod_lines=[],
+    )
+    parsed = _parsed_item_from_listing(lst, get_default_bundle())
+    assert [(m.domain, m.raw_text) for m in parsed.mods] == [
+        (ModDomain.IMPLICIT, "+28% to Cold Resistance"),
+        (ModDomain.EXPLICIT, "+95 to maximum Life"),
+        (ModDomain.EXPLICIT, "+42% to Fire Resistance"),
+    ]
+
+    rep = curate_value_picks(
+        listings=[lst],
+        category="accessory.ring",
+        stat_weights={"total life": 1.0, "total res": 2.0},
+        currency_rates={"exalted": 1.0, "divine": 100.0},
+    )
+    assert rep.top_picks[0].listing_id == "pob_txt_ring"
+    # 95*1 + (28+42)*2 = 235
+    assert rep.top_picks[0].raw_weighted_sum == pytest.approx(235.0)

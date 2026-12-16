@@ -2107,8 +2107,6 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
             chaos_dps=chaos_dps,
             has_damage_props=has_dmg_props,
         )
-    else:
-        tdps_v = derive_complete_total_dps(pdps_v, edps_v, tdps_v)
 
         if implicits_idx is not None:
             body = lines[implicits_idx + 1 :]
@@ -2137,6 +2135,8 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
                         bonded=clean_mod.lower().startswith("bonded:"),
                     )
                 )
+    else:
+        tdps_v = derive_complete_total_dps(pdps_v, edps_v, tdps_v)
 
     if mods and lst.mod_lines:
         # PoB2 text omits `{corrupted}` tags to stay compatible with Item.lua; restore
