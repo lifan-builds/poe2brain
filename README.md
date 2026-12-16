@@ -39,7 +39,7 @@
 
 General-purpose LLMs constantly hallucinate **Path of Exile 1** mechanics onto **Path of Exile 2** — quoting `75%` Block caps, Scouring Orbs, Crafting Bench mods, removed Homogenising Omens, or fake PoB-warrior DPS inflated by unsustainable flasks and 100% Shock.
 
-**`poe2brain`** replaces guesswork with a single typed Python 3.12+ engine exposing **63 MCP tools** (`poe2brain-mcp`) and **144 CLI commands** (`poe2 ... --json`) backed by live headless **PathOfBuilding-PoE2**, a synced offline PoE2 SQLite + FTS5 database, official `trade2` pricing, exact crafting probability solvers, and a self-validating loot filter studio.
+**`poe2brain`** replaces guesswork with a single typed Python 3.12+ engine exposing **63 MCP tools** (`poe2brain-mcp`) and **145 CLI commands** (`poe2 ... --json`) backed by live headless **PathOfBuilding-PoE2**, a synced offline PoE2 SQLite + FTS5 database, official `trade2` pricing, exact crafting probability solvers, and a self-validating loot filter studio.
 
 | Problem Players & AI Agents Hit | Generic LLM / Ad-Hoc Scripts | `poe2brain` (PoE2) |
 | :--- | :--- | :--- |
@@ -337,7 +337,7 @@ Queries accept exact names in all six languages. When Japanese and Chinese share
 
 ## MCP Tool & CLI Command Reference
 
-The **63 MCP tools** and **144 CLI commands** share the same engine. The CLI adds local utilities including `trade picks`, `ninja heatmap`, `filter simulate`, `craft mods`, `pob equip`, `pob slots`, `ninja anomalies` and `translate`. Use `--compact`, `--fields <dot.paths>`, `--json-out <file>`, `--max-bytes <N>` or `--full` with `--json`.
+The **63 MCP tools** and **145 CLI commands** share the same engine. The CLI adds local utilities including `trade picks`, `ninja heatmap`, `filter simulate`, `craft mods`, `pob equip`, `pob slots`, `ninja anomalies` and `translate`. Use `--compact`, `--fields <dot.paths>`, `--json-out <file>`, `--max-bytes <N>` or `--full` with `--json`.
 
 The three optimization previews use a scratch copy of the loaded slot. `max_evals` (`--max-evals`) counts the baseline, candidate builds and verification. A point budget counts refunds plus additions. Attribute requirements always apply. Use `cap_resists` for PoB's elemental caps and `min_life` for a Life floor.
 
@@ -380,6 +380,7 @@ Run `poe2 pob slots sync --to ~/Dropbox/Builds` on one machine and `poe2 pob slo
 | **Slot sync** | `poe2_pob_export(sync_to="~/Builds")`, `poe2_pob_import_local(sync_from="~/Builds")` | `poe2 pob slots sync --to PATH` or `--from PATH` | Transfer both realms’ slots, XML/JSON checkpoints and guide revisions to or from a local folder. |
 | **PoB2** | `poe2_pob_stats` | `poe2 pob stats [--slot main] --json` | Extract `FullDPS`, `TotalEHP`, `Life`, `ES`, `Mana`, `Spirit`, resists, `chaos_immune`, Max Hits, `movement_speed_mod`, `attack_cast_speed`, crit, `Block`, `Deflection`, `Evasion`, `Armour`. |
 | **PoB2** | `poe2_pob_audit` | `poe2 pob audit [<code_url_or_file>] [--slot main] [--full] --json` | Compare raw and sustainable Pinnacle stats and review `bottlenecks`. Use `full=True` or `--full` for `defense_layers`, split into Avoidance, Mitigation and Recovery. |
+| **PoB2** | CLI only | `poe2 pob eval-xml <xml_path_or_code> [--audit] --json` | Evaluate a PoB2 XML file or share code in a temporary slot. You can also pass the code with `--code CODE` in place of the positional argument. Returns DPS, EHP, resistances, attributes and Spirit (`null` when unavailable). Add `--audit` for sustainable DPS and warnings about unreliable sheet values. |
 | **PoB2** | `poe2_pob_compare` | `poe2 pob compare [--slot-a early] [--slot-b main] [--dewater] [--target-checklist] [--guide-text FILE] --json` | Pass `guide_text="Use Ice Shot"` or a UTF-8 file to check English and Chinese names against `slot_a` (default `main` for prose). Review confidence and `ambiguous_lines`. Compare two PoB2 slots across DPS/EHP, gear/uniques, skills, passives, and Gold respec, or run `target_checklist=True` (`--target-checklist`) for guide-vs-character per-slot stat coverage, config diff, and single-slot ROI. |
 | **PoB2** | `poe2_pob_hc_audit` | `poe2 pob hc-audit [<code_url_or_file>] [--slot main] [--top-nodes 5] [--client-log PATH] [--character NAME] [--death-recap TEXT] --json` | Audit Max Hits, ES bypass, charms and defensive respecs. Read-only `Client.txt` analysis reports session duration, zones and deaths. PoE2 1.0 logs your death as `<name> has been slain.`, like a party member's, so pass `--character` (`character_name`) to count it. Pass pasted text to `poe2_pob_hc_audit(client_log=..., character_name=..., death_recap=...)` to add Death Recap details to the latest death. |
 | **PoB2** | `poe2_pob_hc_audit(boss="Xesht")` | `poe2 pob boss-check Xesht [--slot main] --json` | Compare named pinnacle or map boss attacks with sustainable max hits. `boss_check` separates HC slam targets and PoB what-if paths ranked by point cost from actual hits. Unverified damage, life, survival and kill time stay null. |

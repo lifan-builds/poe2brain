@@ -315,6 +315,33 @@ class BuildService:
         return dict(self.bridge.call("delete_slot", {"slot": slot}))
 
     @contextmanager
+    def ephemeral_slot(self, prefix: str = "ephemeral") -> Iterator[str]:
+        """Reserve a unique empty scratch slot; on exit delete it and re-activate the prior slot."""
+        info = self.list_slots()
+        existing = {str(entry.get("slot")) for entry in info.get("slots") or ()}
+        scratch = f"__{prefix}_{uuid.uuid4().hex[:8]}"
+        while scratch in existing:
+            scratch = f"__{prefix}_{uuid.uuid4().hex[:8]}"
+        with self._reserved_slot(scratch, restore_slot=info.get("activeSlot")):
+            yield scratch
+
+    @contextmanager
+    def _reserved_slot(self, scratch: str, *, restore_slot: str | None) -> Iterator[None]:
+        try:
+            yield
+        finally:
+            try:
+                if restore_slot and restore_slot != scratch:
+                    self.bridge.call(
+                        "switch_slot", {"slot": restore_slot, "createIfMissing": False}
+                    )
+            finally:
+                try:
+                    self.bridge.call("delete_slot", {"slot": scratch})
+                except (Pob2BridgeError, OSError, RuntimeError, ValueError):
+                    pass
+
+    @contextmanager
     def _scratch_slot(
         self,
         source_slot: str,
@@ -326,21 +353,10 @@ class BuildService:
         """Clone `source_slot` into an isolated scratch slot and always clean it up on exit."""
         scratch = f"__{prefix}_{uuid.uuid4().hex[:8]}"
         self.clone_slot(source_slot, scratch, activate=False)
-        try:
+        with self._reserved_slot(scratch, restore_slot=restore_slot):
             if dewater:
                 self.audit_build(slot=scratch, apply_dewater=True)
             yield scratch
-        finally:
-            try:
-                if restore_slot is not None:
-                    self.bridge.call(
-                        "switch_slot", {"slot": restore_slot, "createIfMissing": False}
-                    )
-            finally:
-                try:
-                    self.bridge.call("delete_slot", {"slot": scratch})
-                except (Pob2BridgeError, OSError, RuntimeError, ValueError):
-                    pass
 
     def _push_undo_snapshot(self, slot: str = "main") -> dict[str, Any] | None:
         if slot.startswith("__") or not hasattr(self.bridge, "push_undo_snapshot"):

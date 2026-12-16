@@ -423,7 +423,7 @@ def ninja_heatmap_cmd(
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     mode: Annotated[
         str,
-        typer.Option("--mode", help="BuildStore mode: sc_trade, hc_trade, sc_ssf, hc_ssf."),
+        typer.Option("--mode", help="BuildStore mode: sc_trade, hc_trade, ssf, hc_ssf."),
     ] = "sc_trade",
     ascendancy: Annotated[
         str | None,
@@ -505,6 +505,7 @@ def ninja_heatmap_cmd(
             raise ValueError("--verify-pob requires --compare <my_build.xml>.")
 
         store = None if xml_dir is not None else BuildStore(get_build_store_path())
+        diagnostics: list[Any] = []
         corpus = load_pob2_xml_corpus(
             xml_dir=xml_dir,
             build_store=store,
@@ -514,6 +515,7 @@ def ninja_heatmap_cmd(
             skill=skill,
             min_level=min_level,
             limit=limit,
+            diagnostics=diagnostics,
         )
         passive_report = build_passive_heatmap(
             corpus,
@@ -545,6 +547,10 @@ def ninja_heatmap_cmd(
             "source": str(xml_dir) if xml_dir is not None else "build_store",
             "passive_heatmap": passive_report.model_dump(mode="json"),
             "skill_population": skill_report.model_dump(mode="json"),
+            "diagnostics": [
+                d.model_dump(mode="json")
+                for d in (*diagnostics, *passive_report.diagnostics, *skill_report.diagnostics)
+            ],
         }
         if trap_report is not None:
             payload["trap_audit"] = trap_report.model_dump(mode="json")
@@ -554,6 +560,8 @@ def ninja_heatmap_cmd(
                 skill_report,
                 trap_report,
                 top_k=top_k,
+            ) + "".join(
+                f"\n> **{d['code']}**: {d['message']}\n" for d in payload["diagnostics"]
             )
         return payload
 
@@ -564,6 +572,8 @@ def ninja_heatmap_cmd(
         ph = data["passive_heatmap"]
         sp = data["skill_population"]
         n = int(data.get("sample_size") or 0)
+        for diag in data.get("diagnostics") or []:
+            console.print(f"[yellow]{diag['code']}:[/yellow] {diag['message']}")
         if n == 0:
             console.print("[yellow]No PoB2 XML builds matched the heatmap filter.[/yellow]")
             return

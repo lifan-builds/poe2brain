@@ -89,6 +89,7 @@ from poe2brain.pob.audit_synergies import (  # noqa: F401
     _detect_resist_inversion_and_ignore_anti_synergies,
     _detect_resource_and_stealth_conflicts,
     _detect_unmodeled_poe2_mechanics,
+    detect_1_0_blindspots,
     detect_unmodeled_combo_factors,
     has_alt_quality_ascendancy_scaling,
 )
@@ -195,15 +196,8 @@ def audit_build(
             )
             res = service.bridge.call("audit_build", params, timeout=timeout_s)
         else:
-            active_slot = slot
-            try:
-                active_slot = str(service.list_slots().get("activeSlot") or slot)
-            except Exception:
-                active_slot = slot
-            with service._scratch_slot(
-                slot, prefix="audit_sg", restore_slot=active_slot
-            ) as work_slot:
-                exported = service.bridge.call("export_build_xml", {"slot": work_slot})
+            with service.ephemeral_slot("audit_sg") as work_slot:
+                exported = service.bridge.call("export_build_xml", {"slot": slot})
                 service.bridge.call(
                     "load_build_xml",
                     {"slot": work_slot, "xml": exported["xml"], "skillGroup": sg_int},
@@ -558,7 +552,9 @@ def audit_build(
             f"if {top_alt['skillName']} is your primary damage skill."
         )
 
-    support_padding_flags = _detect_conditional_support_padding(skills_info, sust_stats)
+    support_padding_flags = _detect_conditional_support_padding(
+        skills_info, sust_stats, items=drift_items, tree_info=tree_info
+    )
     for sp_warn in support_padding_flags:
         if sp_warn.startswith("Conditional support"):
             warning_codes.append("conditional_support_padding")
@@ -957,6 +953,13 @@ def audit_build(
                 "报告面板无法反映完整联动输出，切勿仅凭裸 EffectiveDPS/FullDPS 淘汰或排序该构筑。",
             )
         )
+    blindspots, blindspot_unreliable = detect_1_0_blindspots(
+        sust_stats, skills_info, drift_items, tree_info
+    )
+    unmodeled_mechanics.extend(blindspots)
+    if blindspot_unreliable:
+        sheet_dps_unreliable = True
+        warning_codes.append("sheet_dps_unreliable")
     if drift_1_0_active:
         unmodeled_mechanics.extend(
             _detect_pob2_1_0_calc_drift(
@@ -1068,10 +1071,11 @@ def audit_build(
     for um in unmodeled_mechanics:
         if um.code not in warning_codes:
             warning_codes.append(um.code)
+            tag = "[CRITICAL] " if um.severity == "critical" else ""
             warnings.append(
                 _loc(
-                    f"Unmodeled PoB2 mechanic ({um.skill_or_item}): {um.reason}",
-                    f"PoB2 未建模机制（{um.skill_or_item}）：{um.reason}",
+                    f"{tag}Unmodeled PoB2 mechanic ({um.skill_or_item}): {um.reason}",
+                    f"{tag}PoB2 未建模机制（{um.skill_or_item}）：{um.reason}",
                 )
             )
 

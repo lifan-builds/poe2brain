@@ -818,6 +818,7 @@ def test_pob_service_subpackages_and_lua_layout_contracts() -> None:
     expected_methods = {
         "close",
         "list_slots",
+        "ephemeral_slot",
         "switch_slot",
         "clone_slot",
         "reset_slot",

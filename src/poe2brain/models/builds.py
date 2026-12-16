@@ -417,7 +417,7 @@ class QuestRewardStatus(Poe2Model):
 class UnmodeledMechanicWarning(Poe2Model):
     code: str
     skill_or_item: str
-    severity: Literal["high", "medium", "info"] = "medium"
+    severity: Literal["critical", "high", "medium", "info"] = "medium"
     reason: str
 
 

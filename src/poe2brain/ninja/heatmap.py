@@ -284,6 +284,14 @@ class VariantChoiceAdoption(Poe2Model):
     pct: float
 
 
+class NinjaIntegrityDiagnostic(Poe2Model):
+    code: Literal["export_incomplete", "filter_ignored"]
+    message: str
+    counts: dict[str, int] = Field(default_factory=dict)
+    filter: str | None = None
+    value: str | None = None
+
+
 class HeatmapCoverageSummary(Poe2Model):
     top_n: int
     matched_count: int
@@ -326,6 +334,7 @@ class PassiveHeatmapReport(Poe2Model):
     missing_high_consensus: list[PassiveNodeAdoption] = Field(default_factory=list)
     low_adoption_bloat: list[PassiveNodeAdoption] = Field(default_factory=list)
     coverage: HeatmapCoverageSummary | None = None
+    diagnostics: list[NinjaIntegrityDiagnostic] = Field(default_factory=list)
 
 
 class SupportGemAdoption(Poe2Model):
@@ -379,6 +388,7 @@ class SkillPopulationReport(Poe2Model):
     low_adoption_skills: list[SkillPopulationEntry] = Field(default_factory=list)
     per_skill_support_diffs: list[SkillSupportDiff] = Field(default_factory=list)
     skill_slot_check: SkillSlotCheck | None = None
+    diagnostics: list[NinjaIntegrityDiagnostic] = Field(default_factory=list)
 
 
 class TrapAuditCandidate(Poe2Model):
@@ -873,18 +883,26 @@ def load_pob2_xml_corpus(
     skill: str | None = None,
     min_level: int = 1,
     limit: int | None = None,
+    diagnostics: list[NinjaIntegrityDiagnostic] | None = None,
 ) -> list[str]:
-    """Load usable PoB2 XML strings from an explicit sequence, local directory, or BuildStore."""
+    """Load usable PoB2 XML strings from an explicit sequence, local directory, or BuildStore.
+
+    Pass `diagnostics` to collect `export_incomplete` (skipped exports) and `filter_ignored`
+    (filters that cannot apply to the chosen source) entries instead of dropping them silently.
+    """
     corpus: list[str] = []
     cap = limit if (limit is not None and limit > 0) else None
     empty_gd = _HeatmapGamedata()
+    skipped: Counter[str] = Counter()
 
     if xml_texts:
         for raw in xml_texts:
             if cap is not None and len(corpus) >= cap:
                 break
             xml_text = _try_decode_valid_pob2_xml(raw, gd=empty_gd)
-            if xml_text is not None:
+            if xml_text is None:
+                skipped["decode_failed"] += 1
+            else:
                 corpus.append(xml_text)
 
     if xml_dir is not None and (cap is None or len(corpus) < cap):
@@ -902,12 +920,16 @@ def load_pob2_xml_corpus(
             try:
                 content = p.read_text(encoding="utf-8").strip()
             except UnicodeDecodeError:
+                skipped["unreadable"] += 1
                 continue
             except OSError as exc:
                 raise OSError(f"Failed to read PoB2 corpus file {p}: {exc}") from exc
             xml_text = _try_decode_valid_pob2_xml(content, gd=empty_gd)
-            if xml_text is not None:
+            if xml_text is None:
+                skipped["decode_failed"] += 1
+            else:
                 corpus.append(xml_text)
+    offline_count = len(corpus)
 
     if build_store is not None and (cap is None or len(corpus) < cap):
         lslug = normalize_league_slug(league)
@@ -929,6 +951,7 @@ def load_pob2_xml_corpus(
                 if skill_low != main_sk and skill_low not in act_sk:
                     continue
             if not rec.get("pob_code"):
+                skipped["missing_pob_code"] += 1
                 continue
             filtered.append(rec)
         # Prefer highest level then highest effective DPS for deterministic sampling
@@ -940,10 +963,128 @@ def load_pob2_xml_corpus(
             if cap is not None and len(corpus) >= cap:
                 break
             xml_text = _try_decode_valid_pob2_xml(str(rec["pob_code"]), gd=empty_gd)
-            if xml_text is not None:
+            if xml_text is None:
+                skipped["decode_failed"] += 1
+            else:
                 corpus.append(xml_text)
 
+    if diagnostics is not None:
+        if skipped:
+            detail = ", ".join(f"{n} {reason.replace('_', ' ')}" for reason, n in skipped.items())
+            diagnostics.append(
+                NinjaIntegrityDiagnostic(
+                    code="export_incomplete",
+                    message=f"Skipped {sum(skipped.values())} unusable PoB2 export(s) ({detail}); "
+                    f"adoption percentages use the {len(corpus)} loaded build(s) only.",
+                    counts={"loaded": len(corpus), **skipped},
+                )
+            )
+        diagnostics.extend(
+            _ignored_corpus_filters(
+                offline_count=offline_count if (xml_texts or xml_dir is not None) else None,
+                has_store=build_store is not None,
+                league=league,
+                mode=mode,
+                ascendancy=ascendancy,
+                skill=skill,
+                min_level=min_level,
+            )
+        )
     return corpus
+
+
+_BUILD_STORE_MODES = ("sc_trade", "hc_trade", "ssf", "hc_ssf")
+
+
+def _ignored_corpus_filters(
+    *,
+    offline_count: int | None,
+    has_store: bool,
+    league: str,
+    mode: str,
+    ascendancy: str | None,
+    skill: str | None,
+    min_level: int,
+) -> list[NinjaIntegrityDiagnostic]:
+    out: list[NinjaIntegrityDiagnostic] = []
+    if has_store and mode not in _BUILD_STORE_MODES:
+        out.append(
+            NinjaIntegrityDiagnostic(
+                code="filter_ignored",
+                filter="mode",
+                value=mode,
+                message=f"mode {mode!r} is not a BuildStore mode "
+                f"({', '.join(_BUILD_STORE_MODES)}); no BuildStore rows can match it.",
+            )
+        )
+    if offline_count is None:
+        return out
+    store_only: dict[str, Any] = {
+        "ascendancy": ascendancy,
+        "skill": skill,
+        "min_level": min_level if min_level > 1 else None,
+    }
+    if not has_store:
+        store_only["league"] = league if league != DEFAULT_LEAGUE else None
+        store_only["mode"] = mode if mode != "sc_trade" else None
+    for key, value in store_only.items():
+        if value:
+            out.append(
+                NinjaIntegrityDiagnostic(
+                    code="filter_ignored",
+                    filter=key,
+                    value=str(value),
+                    counts={"unfiltered_offline_builds": offline_count},
+                    message=f"{key}={value!r} only filters BuildStore rows; "
+                    f"{offline_count} offline XML build(s) were included unfiltered.",
+                )
+            )
+    return out
+
+
+def _parse_heatmap_corpus(
+    xml_corpus: Sequence[str],
+    gd: _HeatmapGamedata,
+    *,
+    require: Literal["passives", "skills"],
+) -> tuple[list[_ParsedXmlBuild], list[NinjaIntegrityDiagnostic]]:
+    """Parse builds, excluding truncated exports from the adoption denominator."""
+    parsed: list[_ParsedXmlBuild] = []
+    counts: Counter[str] = Counter()
+    for raw in xml_corpus:
+        try:
+            build = _parse_pob2_xml_for_heatmap(raw, gd)
+        except ValueError:
+            counts["parse_failed"] += 1
+            continue
+        if not build.equipped_item_texts:
+            counts["missing_items"] += 1
+        has_data = (
+            bool(build.all_nodes)
+            if require == "passives"
+            else bool(_filter_effective_skill_groups(build.skill_groups)[0])
+        )
+        if not has_data:
+            counts[f"missing_{require}"] += 1
+            continue
+        parsed.append(build)
+    if not counts:
+        return parsed, []
+    excluded = len(xml_corpus) - len(parsed)
+    detail = ", ".join(f"{n} {reason.replace('_', ' ')}" for reason, n in counts.items())
+    message = (
+        f"{excluded} of {len(xml_corpus)} export(s) excluded from {require} percentages "
+        f"({detail})."
+        if excluded
+        else f"Incomplete exports kept in {require} percentages ({detail})."
+    )
+    return parsed, [
+        NinjaIntegrityDiagnostic(
+            code="export_incomplete",
+            message=message,
+            counts={"total": len(xml_corpus), "used": len(parsed), **counts},
+        )
+    ]
 
 
 def _resolve_compare_xml(compare: str | Path | None) -> str | None:
@@ -977,12 +1118,7 @@ def build_passive_heatmap(
 ) -> PassiveHeatmapReport:
     """Aggregate passive node, weapon-set split, jewel socket, ascendancy, and anoint consensus."""
     gd = _load_heatmap_gamedata(db_path)
-    parsed_builds: list[_ParsedXmlBuild] = []
-    for raw in xml_corpus:
-        try:
-            parsed_builds.append(_parse_pob2_xml_for_heatmap(raw, gd))
-        except ValueError:
-            continue
+    parsed_builds, diagnostics = _parse_heatmap_corpus(xml_corpus, gd, require="passives")
 
     n = len(parsed_builds)
     if n == 0:
@@ -990,6 +1126,7 @@ def build_passive_heatmap(
             sample_size=0,
             min_consensus_pct=min_pct,
             max_bloat_pct=max_bloat_pct,
+            diagnostics=diagnostics,
         )
 
     total_counts: Counter[int] = Counter()
@@ -1246,6 +1383,7 @@ def build_passive_heatmap(
         missing_high_consensus=missing_high_consensus,
         low_adoption_bloat=low_adoption_bloat,
         coverage=coverage,
+        diagnostics=diagnostics,
     )
 
 
@@ -1267,18 +1405,14 @@ def build_skill_population(
 ) -> SkillPopulationReport:
     """Aggregate active/spirit skill adoption, support gem rates, and Top-K consensus link sets."""
     gd = _load_heatmap_gamedata(db_path)
-    parsed_builds: list[_ParsedXmlBuild] = []
-    for raw in xml_corpus:
-        try:
-            parsed_builds.append(_parse_pob2_xml_for_heatmap(raw, gd))
-        except ValueError:
-            continue
+    parsed_builds, diagnostics = _parse_heatmap_corpus(xml_corpus, gd, require="skills")
 
     n = len(parsed_builds)
     if n == 0:
         return SkillPopulationReport(
             sample_size=0,
             exclude_removed_1_0=exclude_removed_1_0,
+            diagnostics=diagnostics,
         )
 
     skill_build_counts: Counter[str] = Counter()
@@ -1438,6 +1572,7 @@ def build_skill_population(
         low_adoption_skills=low_skills,
         per_skill_support_diffs=support_diffs,
         skill_slot_check=slot_check,
+        diagnostics=diagnostics,
     )
 
 

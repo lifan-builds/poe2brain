@@ -62,9 +62,130 @@ _CONDITIONAL_PADDING_SUPPORTS: tuple[tuple[str, str], ...] = (
 )
 
 
+_SELF_LOW_LIFE_UNIQUES = ("atziri's communion", "coward's legacy")
+_LOW_LIFE_THRESHOLD_RE = re.compile(
+    r"(?:considered|count(?:s|ed)?\s+as)\s+(?:being\s+)?on\s+low\s+life\s+while\s+at\s+"
+    r"(\d+)%\s+of\s+maximum\s+life",
+    re.IGNORECASE,
+)
+_PERMANENT_LOW_LIFE_RE = re.compile(
+    r"cannot\s+recover\s+life\s+to\s+above\s+low\s+life"
+    r"|\b(?:always|permanently)\s+(?:considered\s+)?on\s+low\s+life\b",
+    re.IGNORECASE,
+)
+
+
+def _item_label(item: Mapping[str, Any]) -> str:
+    return str(item.get("title") or item.get("name") or "").strip()
+
+
+def _item_mod_lines(item: Mapping[str, Any]) -> list[str]:
+    active = item.get("activeModLines")
+    if isinstance(active, list):
+        return [ln for line in active for ln in str(line).splitlines()]
+    raw = str(item.get("raw") or item.get("rawText") or "")
+    return [ln for ln in raw.splitlines() if "{disabled}" not in ln.lower()]
+
+
+def _tree_node_texts(tree_info: Mapping[str, Any] | None) -> list[str]:
+    texts: list[str] = []
+    for bucket in ("ascendancyNodes", "keystones", "notables"):
+        for node in (tree_info or {}).get(bucket) or ():
+            if isinstance(node, Mapping):
+                texts.append(str(node.get("name") or ""))
+                texts.extend(str(stat) for stat in node.get("stats") or ())
+    return texts
+
+
+def _player_low_life_source(
+    sust_stats: BuildStats,
+    items: Sequence[Mapping[str, Any]],
+    tree_info: Mapping[str, Any] | None,
+) -> str | None:
+    """Return the evidence that keeps the player on Low Life, or None."""
+    threshold = 35.0
+    texts = _tree_node_texts(tree_info)
+    for item in items:
+        label = _item_label(item)
+        if label.lower().startswith(_SELF_LOW_LIFE_UNIQUES):
+            return label
+        texts.extend(_item_mod_lines(item))
+    for text in texts:
+        if _PERMANENT_LOW_LIFE_RE.search(text):
+            return text.strip()
+        if m := _LOW_LIFE_THRESHOLD_RE.search(text):
+            threshold = max(threshold, float(m[1]))
+    if sust_stats.life > 0 and sust_stats.life_unreserved <= sust_stats.life * threshold / 100:
+        pct = sust_stats.life_unreserved * 100 / sust_stats.life
+        return f"Life reservation ({pct:.0f}% of maximum Life unreserved)"
+    return None
+
+
+def _execute_padding_note(
+    gem_name: str,
+    sust_stats: BuildStats,
+    items: Sequence[Mapping[str, Any]],
+    tree_info: Mapping[str, Any] | None,
+    db_path: Path | str | None,
+) -> str | None:
+    """Execute I/II only scale against Low-Life enemies; 1.0 Execute III also while you are."""
+    entry = _live_gem_catalog([gem_name], db_path).get(gem_name.lower(), {}).get("support", {})
+    if "while you are on low life" not in entry.get("description", "").lower():
+        return dict(_CONDITIONAL_PADDING_SUPPORTS)["execute"]
+    if _player_low_life_source(sust_stats, items, tree_info):
+        return None
+    return (
+        f"{gem_name} deals More damage against Low-Life enemies and while you are on Low Life, "
+        "but no sustained self-Low-Life source (Atziri's Communion, Coward's Legacy, Low Life "
+        "threshold mods, or Life reservation) was found — check true sustained DPS."
+    )
+
+
+@lru_cache(maxsize=8)
+def _live_gem_cache_store(
+    resolved_db_path: str, mtime_ns: int
+) -> dict[str, dict[str, dict[str, str]]]:
+    _ = (resolved_db_path, mtime_ns)
+    return {}
+
+
+def _live_gem_catalog(
+    names: Iterable[str],
+    db_path: Path | str | None = None,
+) -> dict[str, dict[str, dict[str, str]]]:
+    """Map lowercase gem name -> gem_kind -> live `description`/`color` (cached by DB mtime)."""
+    wanted = {str(n or "").strip().lower() for n in names} - {""}
+    resolved_path = Path(db_path) if db_path is not None else get_gamedata_db_path()
+    try:
+        st = resolved_path.stat()
+    except OSError:
+        return {}
+    cache = _live_gem_cache_store(str(resolved_path.resolve()), st.st_mtime_ns)
+    missing = sorted(wanted - cache.keys())
+    if missing:
+        for low in missing:
+            cache[low] = {}
+        ph = ",".join("?" for _ in missing)
+        with GamedataDB(db_path=resolved_path, auto_sync=False) as db:
+            for row in db.query_all(
+                f"SELECT name, gem_kind, color, description FROM gems "
+                f"WHERE is_live_poe2 = 1 AND lower(name) IN ({ph})",
+                tuple(missing),
+            ):
+                cache[str(row["name"]).lower()][str(row["gem_kind"])] = {
+                    "description": str(row["description"] or ""),
+                    "color": str(row["color"] or "").lower(),
+                }
+    return {low: cache[low] for low in wanted if cache.get(low)}
+
+
 def _detect_conditional_support_padding(
     skills_block: Mapping[str, Any] | None,
     sust_stats: BuildStats,
+    *,
+    items: Sequence[Mapping[str, Any]] = (),
+    tree_info: Mapping[str, Any] | None = None,
+    db_path: Path | str | None = None,
 ) -> list[str]:
     """Flag conditional burst/bait support gems and unsustainable attack/cast speed padding."""
     flags: list[str] = []
@@ -87,7 +208,12 @@ def _detect_conditional_support_padding(
                 for prefix, note in _CONDITIONAL_PADDING_SUPPORTS:
                     if low.startswith(prefix) and prefix not in seen_keys:
                         seen_keys.add(prefix)
-                        flags.append(f"Conditional support padding ({raw_name}): {note}")
+                        if prefix == "execute":
+                            note = _execute_padding_note(
+                                raw_name, sust_stats, items, tree_info, db_path
+                            )
+                        if note:
+                            flags.append(f"Conditional support padding ({raw_name}): {note}")
                         break
 
     if (
@@ -225,6 +351,14 @@ _ELE_PEN_TEXT_RE = re.compile(
 )
 
 
+def _group_on_weapon_set(group: Mapping[str, Any], number: int) -> bool:
+    return (
+        weapon_set_includes(group.get("weaponSet") or "All", number)
+        and bool(group.get(f"weaponSet{number}", True))
+        and weapon_set_for_slot(group.get("slot") or "") in (None, number)
+    )
+
+
 def _resist_elements(text: str) -> set[str]:
     return {element for element in _ELEMENTS if element in text.lower()} or _ELEMENTS
 
@@ -256,16 +390,7 @@ def _detect_resist_inversion_and_ignore_anti_synergies(
                 continue
             name = (item.get("name") or item.get("title") or "").lower()
             leopolds |= "leopold's applause" in name or "leopolds applause" in name
-            if "activeModLines" in item:
-                active_lines = item.get("activeModLines")
-                if isinstance(active_lines, list):
-                    for line in active_lines:
-                        mods.extend(str(line).lower().splitlines())
-            else:
-                for line in (item.get("raw") or item.get("rawText") or "").splitlines():
-                    if "{disabled}" in line.lower():
-                        continue
-                    mods.append(line.lower())
+            mods.extend(line.lower() for line in _item_mod_lines(item))
         for node in nodes:
             if weapon_set_includes(node.get("weaponSet") or "All", number):
                 mods.append(node.get("name", "").lower())
@@ -290,13 +415,7 @@ def _detect_resist_inversion_and_ignore_anti_synergies(
             for key, value in config.items()
             if key.lower().endswith("exposure") and value and value != "None"
         }
-        bound_groups = [
-            group
-            for group in groups
-            if weapon_set_includes(group.get("weaponSet") or "All", number)
-            and group.get(f"weaponSet{number}", True)
-            and weapon_set_for_slot(group.get("slot") or "") in (None, number)
-        ]
+        bound_groups = [group for group in groups if _group_on_weapon_set(group, number)]
         # Curses affect the enemy across skills on the same set. Supports are local.
         for group in bound_groups:
             for gem in group.get("gems") or ():
@@ -1122,3 +1241,265 @@ def _detect_resource_and_stealth_conflicts(
             )
         )
     return findings
+
+
+_BLINDSPOT_COMBO_RULES: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
+    (
+        "unmodeled_scrap_ordnance_cd_bypass",
+        ("cluster grenade", "scrap collector", "second wind iii"),
+        "high",
+        "Scrap Collector Ordnance grants extra Grenade cooldown uses and Second Wind III recovers "
+        "Life every time the skill goes on cooldown; PoB2 evaluates Cluster Grenade on its raw "
+        "cooldown, so real throw rate and per-cast Life recovery exceed the sheet.",
+    ),
+    (
+        "unmodeled_defiance_on_block",
+        ("defiance of destiny", "svalinn"),
+        "medium",
+        "Defiance of Destiny recovers missing Life before each enemy Hit while Svalinn makes "
+        "Block Lucky and shrinks Blocked damage; PoB2 does not turn this pre-hit recovery on "
+        "Blocked Hits into EHP, so bare Life/EHP understates sustained tankiness.",
+    ),
+    (
+        "unmodeled_greentusk_living_lightning_frenzy",
+        ("greentusk", "living lightning"),
+        "medium",
+        "Greentusk with Living Lightning generates Frenzy Charges automatically at range; PoB2 "
+        "does not model this generation, so strict boss checks must not zero Frenzy uptime.",
+    ),
+    (
+        "unmodeled_double_ailment_discharge",
+        ("blueflame bracers", "elemental discharge"),
+        "medium",
+        "Blueflame Bracers convert Fire to Cold before Gain-as-extra effects and let Cold build "
+        "Ignite; PoB2 does not model Elemental Discharge consuming those Ignites (or a second "
+        "Discharge source), so conversion order and double Discharge damage are missing.",
+    ),
+)
+_SHOTGUN_TEXT_RE = re.compile(r"\bmultiple\b[^.]*?\bcan\s+hit\s+the\s+same\s+target", re.I)
+_SELF_BLIND_REVERSED = "the effect of blind on you is reversed"
+_BLIND_EFFECT_RE = re.compile(r"increased\s+(?:effect\s+of\s+blind|blind\s+effect)", re.I)
+_RAW_ITEM_FLAG_LINES = {"corrupted", "mirrored", "unidentified", "sanctified"}
+_RGB = ("r", "g", "b")
+_BLINDSPOT_UNRELIABLE_CODES = {
+    "unmodeled_missing_1_0_unique_mods",
+    "unmodeled_scrap_ordnance_cd_bypass",
+    "unmodeled_shotgun_multi_hit",
+}
+
+
+def _pob_explicit_lines(raw: str) -> list[str] | None:
+    """Explicit lines PoB2 parsed (after `Implicits: N`), or None when raw has no marker."""
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    for idx, line in enumerate(lines):
+        if m := re.fullmatch(r"implicits:\s*(\d+)", line, re.I):
+            tail = lines[idx + 1 + int(m[1]) :]
+            return [ln for ln in tail if ln.lower() not in _RAW_ITEM_FLAG_LINES]
+    return None
+
+
+def _uniques_without_explicits(names: Iterable[str], db_path: Path | str | None) -> set[str]:
+    wanted = sorted({n.lower() for n in names if n})
+    resolved_path = Path(db_path) if db_path is not None else get_gamedata_db_path()
+    if not wanted or not resolved_path.is_file():
+        return set()
+    ph = ",".join("?" for _ in wanted)
+    with GamedataDB(db_path=resolved_path, auto_sync=False) as db:
+        rows = db.query_all(
+            f"SELECT name, explicits_json FROM uniques WHERE is_live_poe2 = 1 "
+            f"AND lower(name) IN ({ph})",
+            tuple(wanted),
+        )
+    return {str(r["name"]).lower() for r in rows if not json.loads(r["explicits_json"] or "[]")}
+
+
+def _allocated_passive_texts(
+    tree_info: Mapping[str, Any] | None, db_path: Path | str | None
+) -> list[str]:
+    """Allocated notable/keystone text plus small passives (exported only as node IDs)."""
+    texts = _tree_node_texts(tree_info)
+    ids = sorted({int(n) for n in (tree_info or {}).get("allocatedNodeIds") or ()})
+    resolved_path = Path(db_path) if db_path is not None else get_gamedata_db_path()
+    if ids and resolved_path.is_file():
+        version = str((tree_info or {}).get("treeVersion") or "1_0")
+        ph = ",".join("?" for _ in ids)
+        with GamedataDB(db_path=resolved_path, auto_sync=False) as db:
+            for row in db.query_all(
+                f"SELECT stats_json FROM passive_nodes WHERE tree_version = ? "
+                f"AND node_id IN ({ph})",
+                (version, *ids),
+            ):
+                texts.extend(str(s) for s in json.loads(row["stats_json"] or "[]"))
+    return texts
+
+
+def _gem_studded_imbalance(
+    groups: Sequence[Mapping[str, Any]],
+    db_path: Path | str | None,
+) -> UnmodeledMechanicWarning | None:
+    """Compare the most numerous Support Gem colour(s) active on Weapon Set I vs II."""
+    support_names = [
+        str(gem.get("name") or "")
+        for group in groups
+        for gem in group.get("gems") or ()
+        if gem.get("enabled", True) and gem.get("isSupport")
+    ]
+    catalog = _live_gem_catalog(support_names, db_path)
+    counts: dict[int, dict[str, int]] = {}
+    for number in (1, 2):
+        tally = dict.fromkeys(_RGB, 0)
+        for group in groups:
+            if not _group_on_weapon_set(group, number):
+                continue
+            for gem in group.get("gems") or ():
+                if not (gem.get("enabled", True) and gem.get("isSupport")):
+                    continue
+                name = str(gem.get("name") or "").lower()
+                color = catalog.get(name, {}).get("support", {}).get("color")
+                if color in tally:
+                    tally[color] += 1
+        counts[number] = tally
+
+    def dominant(tally: Mapping[str, int]) -> set[str]:
+        top = max(tally.values())
+        return {c for c in _RGB if top and tally[c] == top}
+
+    dom1, dom2 = dominant(counts[1]), dominant(counts[2])
+    if dom1 == dom2:
+        return None
+
+    def fmt(number: int, dom: set[str]) -> str:
+        tally = counts[number]
+        colours = "/".join(c.upper() for c in _RGB if c in dom) or "none"
+        return f"R/G/B {tally['r']}/{tally['g']}/{tally['b']} (most numerous: {colours})"
+
+    return UnmodeledMechanicWarning(
+        code="gem_studded_weapon_swap_imbalance",
+        skill_or_item="Gem Studded",
+        severity="critical",
+        reason=(
+            "Gem Studded grants its bonus for each most numerous Support Gem colour, but Weapon "
+            f"Set I has {fmt(1, dom1)} while Weapon Set II has {fmt(2, dom2)} — swapping weapon "
+            "sets changes which Gem Studded bonuses are active."
+        ),
+    )
+
+
+def detect_1_0_blindspots(
+    sust_stats: BuildStats,
+    skills_block: Mapping[str, Any] | None,
+    items: Sequence[Mapping[str, Any]],
+    tree_info: Mapping[str, Any] | None,
+    *,
+    db_path: Path | str | None = None,
+) -> tuple[list[UnmodeledMechanicWarning], bool]:
+    """PoE2 1.0 mechanics PoB2 mis-models; returns `(warnings, sheet_dps_unreliable)`."""
+    skills = skills_block if isinstance(skills_block, Mapping) else {}
+    groups = [
+        g
+        for g in skills.get("socketGroups") or ()
+        if isinstance(g, Mapping) and g.get("enabled", True)
+    ]
+    gem_names = [
+        str(gem.get("name") or gem.get("nameSpec") or "").strip()
+        for g in groups
+        for gem in g.get("gems") or ()
+        if isinstance(gem, Mapping) and gem.get("enabled", True)
+    ]
+    gem_names.extend(
+        str(r.get("skillName") or "")
+        for r in skills.get("spiritReservations") or ()
+        if isinstance(r, Mapping) and r.get("enabled", True)
+    )
+    item_labels = [_item_label(item) for item in items]
+    named = [(label.lower(), label) for label in (*gem_names, *item_labels) if label]
+    out: list[UnmodeledMechanicWarning] = []
+
+    item_lines = [line.lower() for item in items for line in _item_mod_lines(item)]
+    passive_texts = _allocated_passive_texts(tree_info, db_path)
+    blind_reversed = any(_SELF_BLIND_REVERSED in line for line in item_lines) or any(
+        low.startswith("decree of acuity") for low, _ in named
+    )
+    blind_sources = [t for t in (*item_lines, *passive_texts) if _BLIND_EFFECT_RE.search(t)]
+    if blind_reversed and blind_sources:
+        out.append(
+            UnmodeledMechanicWarning(
+                code="pob2_self_blind_effect_unmodeled",
+                skill_or_item="Decree of Acuity",
+                severity="high",
+                reason=(
+                    "PoB2 ModParser.lua:2441 maps 'increased Blind Effect' only to EnemyModifier, "
+                    f"so with Blind reversed on you the {len(blind_sources)} Blind Effect "
+                    "modifier(s) never scale your own reversed Blind — actual Evasion/Accuracy "
+                    "gain is under-modeled."
+                ),
+            )
+        )
+
+    missing_uniques: list[str] = []
+    fallback: list[str] = []
+    for item, label in zip(items, item_labels, strict=True):
+        if str(item.get("rarity") or "").upper() not in {"UNIQUE", "RELIC"} or not label:
+            continue
+        explicits = _pob_explicit_lines(str(item.get("raw") or ""))
+        if explicits is None:
+            fallback.append(label)
+        elif not explicits:
+            missing_uniques.append(label)
+    empty_in_data = _uniques_without_explicits(fallback, db_path)
+    missing_uniques.extend(label for label in fallback if label.lower() in empty_in_data)
+    for label in dict.fromkeys(missing_uniques):
+        out.append(
+            UnmodeledMechanicWarning(
+                code="unmodeled_missing_1_0_unique_mods",
+                skill_or_item=label,
+                severity="high",
+                reason=(
+                    f"{label} has no explicit modifiers in PoB2 unique data, so PoB2 calculates it "
+                    "as a 0-mod item — sheet DPS/EHP omit its 1.0 modifiers and are unreliable."
+                ),
+            )
+        )
+
+    for code, needles, severity, reason in _BLINDSPOT_COMBO_RULES:
+        hits = [next((orig for low, orig in named if low.startswith(nd)), "") for nd in needles]
+        if all(hits):
+            out.append(
+                UnmodeledMechanicWarning(
+                    code=code,
+                    skill_or_item=" + ".join(hits),
+                    severity=severity,  # type: ignore[arg-type]
+                    reason=reason,
+                )
+            )
+
+    actives = [
+        str(gem.get("name") or "")
+        for g in groups
+        for gem in g.get("gems") or ()
+        if gem.get("enabled", True) and not gem.get("isSupport")
+    ]
+    catalog = _live_gem_catalog(actives, db_path)
+    for name in dict.fromkeys(actives):
+        text = catalog.get(name.lower(), {}).get("active", {}).get("description", "")
+        if m := _SHOTGUN_TEXT_RE.search(text):
+            out.append(
+                UnmodeledMechanicWarning(
+                    code="unmodeled_shotgun_multi_hit",
+                    skill_or_item=name,
+                    severity="high",
+                    reason=(
+                        f"{name} gem text: '{m[0]}'. PoB2 counts one hit per target, so "
+                        "overlapping hits multiply real single-target DPS beyond the sheet."
+                    ),
+                )
+            )
+
+    allocated = {
+        str(x).lower()
+        for x in (*sust_stats.notables, *sust_stats.keystones, *sust_stats.ascendancy_notables)
+    } | {text.lower() for text in _tree_node_texts(tree_info)}
+    if "gem studded" in allocated and (imbalance := _gem_studded_imbalance(groups, db_path)):
+        out.append(imbalance)
+
+    return out, any(w.code in _BLINDSPOT_UNRELIABLE_CODES for w in out)

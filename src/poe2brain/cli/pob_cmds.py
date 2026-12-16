@@ -235,6 +235,68 @@ def pob_audit_cmd(
     _run_cli(json_output, _compute, _render, lang=lang, full_output=full)
 
 
+@pob_app.command("eval-xml")
+def pob_eval_xml_cmd(
+    source: Annotated[
+        str | None,
+        typer.Argument(help="PoB2 .xml file path or raw PoB2 share code (auto-detected)."),
+    ] = None,
+    code: Annotated[
+        str | None, typer.Option("--code", help="Raw PoB2 share code or XML text.")
+    ] = None,
+    audit: Annotated[
+        bool,
+        typer.Option("--audit", help="Include dewatering audit synergy and blindspot findings."),
+    ] = False,
+    json_output: JsonOpt = False,
+    lang: BuildLangOpt = None,
+) -> None:
+    """One-shot evaluation in an ephemeral PoB2 slot; saved slots stay untouched."""
+
+    def _compute() -> dict[str, Any]:
+        from poe2brain.pob.eval_xml import evaluate_build_xml, resolve_eval_source
+
+        text, kind, path = resolve_eval_source(source, code)
+        out = evaluate_build_xml(get_build_service(), text, audit=audit, lang=lang)
+        return {"source_kind": kind, "source_path": path, **out}
+
+    def _render(data: dict[str, Any]) -> None:
+        dps, ehp, res, attrs = data["dps"], data["ehp"], data["resistances"], data["attributes"]
+        cls = " / ".join(filter(None, (data["class_name"], data["ascendancy_name"])))
+        console.print(
+            f"[bold cyan]PoB2 eval-xml[/bold cyan] ({data['source_kind']}) — "
+            f"Lv{data['level']} {cls} | {data['main_skill'] or '-'}"
+        )
+        console.print(
+            f"  Effective DPS {dps['effective_dps']:,.1f} | TotalEHP {ehp['total_ehp']:,.1f} | "
+            f"Life {ehp['life']:,.0f} | ES {ehp['energy_shield']:,.0f}",
+            markup=False,
+        )
+        console.print(
+            f"  Res F/C/L/Ch {res['fire']:.0f}/{res['cold']:.0f}/{res['lightning']:.0f}/"
+            f"{res['chaos']:.0f} | Str/Dex/Int {attrs['str']}/{attrs['dex']}/{attrs['int']}",
+            markup=False,
+        )
+        spirit = data["spirit"]
+        console.print(
+            "  Spirit "
+            + (f"{spirit['unreserved']}/{spirit['total']}" if spirit else "not calculated"),
+            markup=False,
+        )
+        aud = data.get("audit")
+        if aud:
+            console.print(
+                f"  Sustainable DPS {aud['sustainable_effective_dps']:,.1f} "
+                f"(inflation {aud['dps_inflation_pct']:+.1f}%)"
+                + (" | sheet DPS unreliable" if aud["sheet_dps_unreliable"] else ""),
+                markup=False,
+            )
+            for w in aud["warnings"]:
+                console.print(f"  [yellow]Warning:[/yellow] {w}")
+
+    _run_cli(json_output, _compute, _render, lang=lang)
+
+
 @pob_app.command("compare")
 def pob_compare_cmd(
     slot_a: Annotated[
