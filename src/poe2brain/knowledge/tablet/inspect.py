@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
 from poe2brain.config import POE2_PATCH
+from poe2brain.i18n.modifiers import contains_cjk, normalize_zh_item_clipboard
 from poe2brain.knowledge.tablet.catalog import (
     _ROLL_RANGE_CAPTURE_RE,
     _TABLET_IMPLICIT_LINE_RE,
@@ -33,11 +35,176 @@ def _extract_uses_remaining(parsed: ParsedItem, raw_text: str) -> int | None:
     for m in parsed.mods:
         hit = _USES_REMAINING_RE.search(m.raw_text)
         if hit:
-            return int(hit.group("uses"))
+            val = hit.group("uses") or hit.group("zh_uses")
+            if val is not None:
+                return int(val)
     hit_raw = _USES_REMAINING_RE.search(raw_text)
     if hit_raw:
-        return int(hit_raw.group("uses"))
+        val = hit_raw.group("uses") or hit_raw.group("zh_uses")
+        if val is not None:
+            return int(val)
     return None
+
+
+# Hybrid multi-line tablet encounters: a single tablet affix (e.g. TowerAdditionalEssence1)
+# renders 2 or 3 consecutive lines on the item clipboard (guaranteed addition + `+% chance`
+# / companion encounter bonus lines for the same subject).
+_HYBRID_SUBJECT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("essence", re.compile(r"\bessences?\b", re.I)),
+    ("shrine", re.compile(r"\bshrines?\b", re.I)),
+    ("strongbox", re.compile(r"\bstrongbox(?:es)?\b", re.I)),
+    ("rogue_exile", re.compile(r"\brogue\s+exiles?\b", re.I)),
+    ("azmeri_spirit", re.compile(r"\bazmeri\s+(?:spirits?|wisps?)\b", re.I)),
+    ("summoning_circle", re.compile(r"\bsummoning\s+circles?\b", re.I)),
+    ("rare_chest", re.compile(r"\brare\s+chests?\b", re.I)),
+    ("abyss", re.compile(r"\babyss(?:es|al)?\b", re.I)),
+    ("breach", re.compile(r"\bbreach(?:es)?\b", re.I)),
+    ("ritual", re.compile(r"\britual\s+altars?\b", re.I)),
+    ("delirium", re.compile(r"\bdelirium\b", re.I)),
+    ("expedition", re.compile(r"\bexpeditions?\b", re.I)),
+)
+_HYBRID_PRIMARY_RE = re.compile(
+    r"(?:contain(?:s)?\s+(?:an?|#|\d+)\s+additional|inhabited\s+by\s+(?:an?|#|\d+)\s+additional"
+    r"|contain(?:s)?\s+a\s+summoning\s+circle)",
+    re.I,
+)
+_HYBRID_COMPANION_RE = re.compile(
+    r"(?:\+\d+(?:\.\d+)?%\s*(?:surpassing\s+)?chance\s+to\s+(?:contain|be\s+inhabited\s+by|spawn|have)"
+    r"|\badditional\s+chance\s+to\s+contain"
+    r"|\bchance\s+to\s+contain\s+(?:an?|#|\d+)\s+additional\b"
+    r"|\bessences?\s+in\s+(?:your\s+maps?|areas?)\s+(?:have|contain|are)\b"
+    r"|\bshrines?\s+in\s+(?:your\s+maps?|areas?)\s+(?:have|grant|are)\b"
+    r"|\bstrongbox(?:es)?\s+in\s+(?:your\s+maps?|areas?)\s+(?:have|are|contain)\b"
+    r"|\brogue\s+exiles?\s+in\s+(?:your\s+maps?|areas?)\s+(?:have|are|drop)\b"
+    r"|\bazmeri\s+spirits?\s+in\s+(?:your\s+maps?|areas?)\s+(?:have|are)\b)",
+    re.I,
+)
+
+
+def _detect_hybrid_subject(line: str) -> str | None:
+    for subject, pat in _HYBRID_SUBJECT_PATTERNS:
+        if pat.search(line):
+            return subject
+    return None
+
+
+def _is_hybrid_companion_line(line: str, subject: str) -> bool:
+    # Standalone suffix pools use "increased chance to contain", never "+X% chance to contain".
+    if re.search(r"\bincreased\s+chance\s+to\s+contain\b", line, re.I):
+        return False
+    return _detect_hybrid_subject(line) == subject and bool(_HYBRID_COMPANION_RE.search(line))
+
+
+def _is_guaranteed_hybrid_primary(line: str, subject: str) -> bool:
+    """Return True for a guaranteed-addition primary line, never a chance/companion sub-line."""
+    if _detect_hybrid_subject(line) != subject:
+        return False
+    if _is_hybrid_companion_line(line, subject):
+        return False
+    if re.search(r"\bchance\s+to\b", line, re.I):
+        return False
+    return bool(_HYBRID_PRIMARY_RE.search(line))
+
+
+def _is_independent_pool_mod(
+    entry: tuple[str, str, str | None, AffixSide | None, list[float]],
+    primary_mod_id: str | None,
+    pool: Sequence[TabletModOption],
+) -> bool:
+    """Return True if `entry` independently matches a distinct mod_tiers pool option."""
+    line, _dom, aname, aside, vals = entry
+    hit, _ = _match_tablet_explicit_mod(line, aname, aside, vals, pool)
+    if hit is None:
+        return False
+    return primary_mod_id is None or hit.mod_id != primary_mod_id
+
+
+def _merge_hybrid_tablet_mods(
+    explicit_mods: list[tuple[str, str, str | None, AffixSide | None, list[float]]],
+    pool: Sequence[TabletModOption],
+) -> list[tuple[str, str, str | None, AffixSide | None, list[float], str]]:
+    """Merge 2-line and 3-line hybrid tablet mods into single logical affixes before matching.
+
+    Scans up to a 3-line window sharing a subject to locate the guaranteed primary line first
+    (handling forward, mixed, and fully reversed 3-line clipboard orders), while preserving
+    lines that independently match separate `mod_tiers` pool entries (e.g. independent
+    Expedition suffixes).
+    """
+    merged: list[tuple[str, str, str | None, AffixSide | None, list[float], str]] = []
+    n = len(explicit_mods)
+    i = 0
+    while i < n:
+        line_i, dom_i, aname_i, aside_i, vals_i = explicit_mods[i]
+
+        # 1. Check direct 3-line or 2-line combined match against pool stat_text first.
+        direct_merged = False
+        for span in (3, 2):
+            if i + span <= n:
+                chunk = explicit_mods[i : i + span]
+                joined = "\n".join(c[0] for c in chunk)
+                norm_joined = _normalize_match_text(joined)
+                if any(_normalize_match_text(opt.stat_text) == norm_joined for opt in pool):
+                    all_vals: list[float] = []
+                    for c in chunk:
+                        all_vals.extend(c[4])
+                    merged.append((joined, dom_i, aname_i, aside_i, all_vals, joined))
+                    i += span
+                    direct_merged = True
+                    break
+        if direct_merged:
+            continue
+
+        # 2. Scan up to a 3-line same-subject window for a guaranteed primary line and attach
+        #    adjacent non-independent companion lines (both preceding and trailing).
+        subj_i = _detect_hybrid_subject(line_i)
+        if subj_i and (
+            _is_guaranteed_hybrid_primary(line_i, subj_i)
+            or _is_hybrid_companion_line(line_i, subj_i)
+        ):
+            win_end = min(n, i + 3)
+            primary_idx: int | None = None
+            for k in range(i, win_end):
+                lk = explicit_mods[k][0]
+                if _is_guaranteed_hybrid_primary(lk, subj_i):
+                    primary_idx = k
+                    break
+                if not _is_hybrid_companion_line(lk, subj_i):
+                    break
+
+            if primary_idx is not None:
+                p_line, p_dom, p_aname, p_aside, p_vals = explicit_mods[primary_idx]
+                primary_hit, _ = _match_tablet_explicit_mod(p_line, p_aname, p_aside, p_vals, pool)
+                primary_id = primary_hit.mod_id if primary_hit is not None else None
+
+                # Every preceding line [i .. primary_idx - 1] must be a non-independent companion.
+                preceding_ok = all(
+                    _is_hybrid_companion_line(explicit_mods[k][0], subj_i)
+                    and not _is_independent_pool_mod(explicit_mods[k], primary_id, pool)
+                    for k in range(i, primary_idx)
+                )
+                if preceding_ok:
+                    group = list(explicit_mods[i : primary_idx + 1])
+                    j = primary_idx + 1
+                    while (
+                        j < n
+                        and len(group) < 3
+                        and _is_hybrid_companion_line(explicit_mods[j][0], subj_i)
+                        and not _is_independent_pool_mod(explicit_mods[j], primary_id, pool)
+                    ):
+                        group.append(explicit_mods[j])
+                        j += 1
+                    if len(group) > 1:
+                        display = "\n".join(c[0] for c in group)
+                        all_vals = []
+                        for c in group:
+                            all_vals.extend(c[4])
+                        merged.append((display, p_dom, p_aname, p_aside, all_vals, p_line))
+                        i = j
+                        continue
+
+        merged.append((line_i, dom_i, aname_i, aside_i, list(vals_i), line_i))
+        i += 1
+    return merged
 
 
 def _compute_roll_quality(raw_values: Sequence[float], template_text: str) -> float | None:
@@ -96,6 +263,7 @@ def _score_and_evaluate_clipboard(
     implicit_lines: list[str] = []
     matched_mods: list[MatchedTabletMod] = []
     unmatched_explicit: list[str] = []
+    explicit_raw: list[tuple[str, str, str | None, AffixSide | None, list[float]]] = []
 
     for mod in parsed.mods:
         line = mod.raw_text.strip()
@@ -105,19 +273,30 @@ def _score_and_evaluate_clipboard(
             if line not in implicit_lines:
                 implicit_lines.append(line)
             continue
+        explicit_raw.append(
+            (line, mod.domain.value, mod.affix_name, mod.affix_side, list(mod.values))
+        )
 
+    for (
+        display_line,
+        domain_val,
+        affix_name,
+        affix_side,
+        mod_vals,
+        match_line,
+    ) in _merge_hybrid_tablet_mods(explicit_raw, full_pool):
         hit, roll_q = _match_tablet_explicit_mod(
-            line,
-            mod.affix_name,
-            mod.affix_side,
-            mod.values,
+            match_line,
+            affix_name,
+            affix_side,
+            mod_vals,
             full_pool,
         )
         if hit is not None:
             matched_mods.append(
                 MatchedTabletMod(
-                    raw_text=line,
-                    domain=mod.domain.value,
+                    raw_text=display_line,
+                    domain=domain_val,
                     matched=True,
                     mod_id=hit.mod_id,
                     affix_side=hit.affix_side,
@@ -129,23 +308,24 @@ def _score_and_evaluate_clipboard(
                 )
             )
         else:
-            unmatched_explicit.append(line)
+            unmatched_explicit.append(display_line)
             matched_mods.append(
                 MatchedTabletMod(
-                    raw_text=line,
-                    domain=mod.domain.value,
+                    raw_text=display_line,
+                    domain=domain_val,
                     matched=False,
                     affix_side=(
-                        mod.affix_side.value
-                        if mod.affix_side in (AffixSide.PREFIX, AffixSide.SUFFIX)
+                        affix_side.value
+                        if affix_side in (AffixSide.PREFIX, AffixSide.SUFFIX)
                         else None
                     ),
-                    affix_name=mod.affix_name,
+                    affix_name=affix_name,
                 )
             )
 
     prefix_count = sum(1 for m in matched_mods if m.affix_side == "prefix")
     suffix_count = sum(1 for m in matched_mods if m.affix_side == "suffix")
+    unclassified_mod_count = sum(1 for m in matched_mods if m.affix_side is None)
 
     if parsed.rarity == ItemRarity.NORMAL:
         max_p, max_s = 0, 0
@@ -153,6 +333,10 @@ def _score_and_evaluate_clipboard(
         max_p, max_s = 1, 1
     else:
         max_p, max_s = rec.max_prefixes, rec.max_suffixes
+
+    side_overflow = max(0, prefix_count - max_p) + max(0, suffix_count - max_s)
+    total_overflow = max(0, len(matched_mods) - (max_p + max_s))
+    overflow_mod_count = max(side_overflow, total_overflow)
 
     open_p = max(0, max_p - prefix_count)
     open_s = max(0, max_s - suffix_count)
@@ -291,6 +475,26 @@ def _score_and_evaluate_clipboard(
                 "Full 2P+2S Rare ready for the personal Map Device (up to 3 Tablets per map)."
             )
 
+    warnings: list[str] = []
+    if overflow_mod_count > 0:
+        overflow_warn = (
+            f"Affix slot overflow detected: {prefix_count}P+{suffix_count}S "
+            f"({len(matched_mods)} explicit mod(s)) exceeds {parsed.rarity.value.title()} "
+            f"cap of {max_p}P+{max_s}S by {overflow_mod_count} mod(s) "
+            "(check for corrupted extra mods or unmerged multi-line hybrid phrasing)."
+        )
+        warnings.append(overflow_warn)
+        action_hints.append(overflow_warn)
+
+    if unclassified_mod_count > 0:
+        unclass_warn = (
+            f"{unclassified_mod_count} explicit mod(s) could not be classified as prefix/suffix "
+            f"against {rec.slug} SQLite mod_tiers — open slot counts may overestimate free slots."
+        )
+        warnings.append(unclass_warn)
+        if not unmatched_explicit:
+            action_hints.append(unclass_warn)
+
     if unmatched_explicit:
         action_hints.append(
             f"{len(unmatched_explicit)} explicit line(s) did not match {rec.slug} SQLite "
@@ -312,8 +516,11 @@ def _score_and_evaluate_clipboard(
         max_suffixes_for_rarity=max_s,
         open_prefix_slots=open_p,
         open_suffix_slots=open_s,
+        overflow_mod_count=overflow_mod_count,
+        unclassified_mod_count=unclassified_mod_count,
         matched_mods=matched_mods,
         unmatched_explicit_lines=unmatched_explicit,
+        warnings=warnings,
         score=score,
         verdict=verdict,
         verdict_reasons=verdict_reasons,
@@ -335,13 +542,25 @@ def inspect_tablet(
 
     parsed: ParsedItem | None = None
     parsed_slug: str | None = None
+    effective_item_text = item_text or ""
     if item_text and item_text.strip():
-        parsed = parse_clipboard_item(item_text)
-        header_lines = [
-            ln.strip()
-            for ln in item_text.split("--------", 1)[0].splitlines()
-            if ln.strip() and not ln.strip().lower().startswith(("item class:", "rarity:"))
-        ]
+        effective_item_text = (
+            normalize_zh_item_clipboard(item_text) if contains_cjk(item_text) else item_text
+        )
+        parsed = parse_clipboard_item(effective_item_text)
+        header_lines: list[str] = []
+        for src_text in (effective_item_text, item_text):
+            for ln in src_text.split("--------", 1)[0].splitlines():
+                s = ln.strip()
+                compact_key = re.sub(r"\s+", "", s.replace("：", ":", 1).split(":", 1)[0])
+                if (
+                    s
+                    and not s.lower().startswith(("item class:", "rarity:"))
+                    and compact_key
+                    not in ("物品类别", "物品類別", "物品种类", "物品種類", "稀有度")
+                    and s not in header_lines
+                ):
+                    header_lines.append(s)
         probe_candidates = [parsed.base_type, parsed.name or "", *header_lines]
         for cand in probe_candidates:
             if not cand:
@@ -371,7 +590,7 @@ def inspect_tablet(
     evaluation = (
         _score_and_evaluate_clipboard(
             parsed,
-            item_text or "",
+            effective_item_text,
             rec,
             requested_mismatch_note=mismatch_note,
         )

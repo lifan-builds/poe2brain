@@ -375,14 +375,8 @@ if mainObj.rareDB then
 	mainObj.rareDB.loading = nil
 end
 if data then
-	-- Keep PoB's raw templates, including generated uniques, without building GUI items.
-	ctx.uniqueText = {}
-	for _, group in pairs(data.uniques) do
-		for _, raw in pairs(group) do
-			local title = raw:match("^%s*([^\r\n]+)")
-			ctx.uniqueText[title] = raw
-		end
-	end
+	-- Keep PoB's raw templates deterministically indexed by (title, baseName) without GUI items.
+	ctx.indexUniqueTemplates(data.uniques)
 	data.uniques = {}
 	data.rares = {}
 end

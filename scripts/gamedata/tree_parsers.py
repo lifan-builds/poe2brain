@@ -7,7 +7,7 @@ from __future__ import annotations
 import gzip
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -222,11 +222,14 @@ def resolve_passive_tree_source(
 
 
 def load_tree_payload(tree_path: Path) -> dict[str, Any]:
-    """Load a standalone GGG or PoB2 passive tree file (`.json`, `.json.gz`, or `.lua`)."""
+    """Load a standalone GGG or PoB2 passive tree file (`.json`, `.json.gz`, `.lua`, `.lua.gz`)."""
     suffixes = [s.lower() for s in tree_path.suffixes]
     if suffixes[-2:] == [".json", ".gz"]:
         with gzip.open(tree_path, "rt", encoding="utf-8", errors="replace") as gz:
             raw = json.loads(gz.read())
+    elif suffixes[-2:] == [".lua", ".gz"]:
+        with gzip.open(tree_path, "rt", encoding="utf-8", errors="replace") as gz:
+            raw = parse_lua_table(gz.read())
     elif tree_path.suffix.lower() == ".json":
         raw = json.loads(tree_path.read_text(encoding="utf-8", errors="replace"))
     elif tree_path.suffix.lower() == ".lua":
@@ -449,10 +452,9 @@ def _build_class_context(tree_payload: Mapping[str, Any]) -> _ParsedClassContext
                     base_node = nodes_map.get(str(base_nid))
                     if isinstance(base_node, Mapping):
                         b_aid = str(base_node.get("ascendancyId") or "").strip()
-                        b_aname = (
-                            str(base_node.get("ascendancyName") or "").strip()
-                            or asc_id_to_name.get(b_aid, "")
-                        )
+                        b_aname = str(
+                            base_node.get("ascendancyName") or ""
+                        ).strip() or asc_id_to_name.get(b_aid, "")
                         if b_aname and b_aname != aname:
                             target_asc_names.add(b_aname)
                     ov = _resolve_skill_override(so_map, ov_nid)
@@ -528,6 +530,22 @@ def _build_class_context(tree_payload: Mapping[str, Any]) -> _ParsedClassContext
         asc_override_notables=asc_override_notables,
         class_specs=class_specs,
     )
+
+
+def _extract_unlock_constraint(node: Mapping[str, Any]) -> dict[str, Any]:
+    raw_uc = node.get("unlockConstraint")
+    if not isinstance(raw_uc, Mapping):
+        return {}
+    out: dict[str, Any] = {}
+    asc = str(raw_uc.get("ascendancy") or "").strip()
+    if asc:
+        out["ascendancy"] = asc
+    raw_nodes = raw_uc.get("nodes")
+    if isinstance(raw_nodes, Sequence) and not isinstance(raw_nodes, (str, bytes)):
+        req_ids = [str(x).strip() for x in raw_nodes if x is not None and str(x).strip()]
+        if req_ids:
+            out["nodes"] = req_ids
+    return out
 
 
 def _merge_node_options(
@@ -777,9 +795,7 @@ def parse_passive_tree_bundle(
                     classes_start.append(resolved_c)
 
         is_class_start = (
-            1
-            if (classes_start or class_start_idx is not None or node.get("isClassStart"))
-            else 0
+            1 if (classes_start or class_start_idx is not None or node.get("isClassStart")) else 0
         )
 
         class_name: str | None = None
@@ -884,6 +900,7 @@ def parse_passive_tree_bundle(
                 is_free_alloc,
                 is_multiple_choice,
                 json.dumps(merged_options, ensure_ascii=False),
+                json.dumps(_extract_unlock_constraint(node), ensure_ascii=False),
             )
         )
 
@@ -961,6 +978,7 @@ def parse_passive_tree_bundle(
                 0,
                 0,
                 "{}",
+                "{}",
             )
         )
         owner_bits = [x for x in (p_cls, p_asc) if x]
@@ -1012,6 +1030,7 @@ def parse_passive_tree_bundle(
                 tree_source,
                 0,
                 0,
+                "{}",
                 "{}",
             )
         )

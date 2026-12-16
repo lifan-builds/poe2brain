@@ -70,7 +70,7 @@ def test_rank_body_armour_limit_and_requirements(ranger: BuildService) -> None:
     report = execute_rank_uniques(
         ranger, slot="main", rank_uniques_slot="Body Armour", metric="TotalEHP", limit=5
     )
-    assert report["candidate_count"] == 60
+    assert report["candidate_count"] >= 77
     rows = report["ranked"]
     assert len(rows) == 5
     gains = [row["delta"]["TotalEHP"] for row in rows]

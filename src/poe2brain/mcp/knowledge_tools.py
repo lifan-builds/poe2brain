@@ -49,6 +49,7 @@ def _run_single_knowledge_search(
     *,
     category: str | None,
     limit: int,
+    include_unobtainable: bool = False,
 ) -> dict[str, Any]:
     cat_norm = category.strip().lower() if category else ""
     svc = common.get_knowledge_service()
@@ -75,13 +76,30 @@ def _run_single_knowledge_search(
         sub_cat = query.strip().lower()
         eff_cat = sub_cat if sub_cat in ("all", "skills", "combos", "uniques") else "all"
         return execute_scan_sleepers(category=eff_cat, limit=limit)
-    records = svc.search(query, category=category, limit=limit)
-    return {
+    if cat_norm in ("tree", "passive_tree", "passives_all"):
+        return svc.search_passive_tree(query, limit=limit).model_dump(mode="json")
+    records = svc.search(
+        query,
+        category=category,
+        limit=limit,
+        include_unobtainable=include_unobtainable,
+    )
+    payload: dict[str, Any] = {
         "query": query,
         "category": category,
         "count": len(records),
         "results": [r.model_dump(mode="json") for r in records],
     }
+    if not include_unobtainable:
+        filtered = svc.find_filtered_unobtainable_gems(query, category=category)
+        if filtered:
+            names = ", ".join(item["name"] for item in filtered[:5])
+            payload["filtered_unobtainable"] = filtered
+            payload["warning"] = (
+                f"[1.0已移除/不可获取] Filtered {len(filtered)} unobtainable gem(s): "
+                f"{names} (pass include_unobtainable=True to include historical entries)."
+            )
+    return payload
 
 
 def execute_explain_mechanic(
@@ -171,10 +189,14 @@ def execute_inspect_companion(
     )
 
 
-def poe2_inspect_gem(name: str) -> dict[str, Any]:
+def poe2_inspect_gem(name: str, include_unobtainable: bool = False) -> dict[str, Any]:
     """Gem stats and variants."""
     return common._safe_tool_call(
-        lambda: common.get_knowledge_service().inspect_gem(name).model_dump(mode="json")
+        lambda: (
+            common.get_knowledge_service()
+            .inspect_gem(name, include_unobtainable=include_unobtainable)
+            .model_dump(mode="json")
+        )
     )
 
 
@@ -718,6 +740,4 @@ def poe2_scan_sleepers(
     limit: int = 10,
 ) -> dict[str, Any]:
     """Scan patch-delta and gamedata combo sleepers."""
-    return common._safe_tool_call(
-        lambda: execute_scan_sleepers(category=category, limit=limit)
-    )
+    return common._safe_tool_call(lambda: execute_scan_sleepers(category=category, limit=limit))

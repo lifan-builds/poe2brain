@@ -750,8 +750,17 @@ return function(ctx)
 		local calc, base = ctx.build.calcsTab:GetMiscCalculator()
 		if weaponSet then base = calc({ weaponSet = weaponSet }, false) end
 		local results = {}
-		local function evaluate(name)
-			local raw = ctx.uniqueText[name]
+		local function lookupUniqueRaw(name, baseType)
+			if type(baseType) == "string" and baseType ~= "" then
+				local compKey = name .. "|" .. baseType
+				local compositeHit = (ctx.uniqueTextByComposite and ctx.uniqueTextByComposite[compKey])
+					or (ctx.uniqueText and ctx.uniqueText[compKey])
+				if compositeHit then return compositeHit end
+			end
+			return ctx.uniqueText and ctx.uniqueText[name] or nil
+		end
+		local function evaluate(name, baseType)
+			local raw = lookupUniqueRaw(name, baseType)
 			if not raw then return { error = "missing_template" } end
 			local item = new("Item"):Item(raw, "UNIQUE", true)
 			if not item.base then return { error = "unknown_base" } end
@@ -761,10 +770,22 @@ return function(ctx)
 			local out = calc({ repSlotName = target, repItem = item, weaponSet = weaponSet }, false)
 			return { after = selectedStats(out, params.fields) }
 		end
-		for _, name in ipairs(params.names) do
+		local items = params.candidates or params.names or {}
+		for _, entry in ipairs(items) do
 			checkParentAlive()
-			local ok, row = pcall(evaluate, name)
-			results[name] = ok and row or { error = "calculation_failed" }
+			local name, baseType, resKey
+			if type(entry) == "table" then
+				name = tostring(entry.name or "")
+				baseType = type(entry.baseType) == "string" and entry.baseType or nil
+				resKey = (type(entry.key) == "string" and entry.key ~= "") and entry.key
+					or (baseType and (name .. "|" .. baseType) or name)
+			else
+				name = tostring(entry or "")
+				baseType = nil
+				resKey = name
+			end
+			local ok, row = pcall(evaluate, name, baseType)
+			results[resKey] = ok and row or { error = "calculation_failed" }
 		end
 		return { before = selectedStats(base, params.fields), results = results }
 	end
@@ -1108,7 +1129,12 @@ return function(ctx)
 					end
 				end
 			end
-			local excludeRemoved10 = overlayActive and not (params and params.includeRemoved10 == true)
+			-- Enforce REMOVED_SUPPORTS_1_0 on native PoB2 v0.26.0+ OR active 1.0 overlay
+			-- (respecting explicit overlay="off" on legacy 0.5 PoB2), unless caller opts in.
+			local isNativePatch10 = (ctx.hasNative10Data == true)
+			local includeUnobtainable = (params and params.includeUnobtainable == true)
+				or (params and params.includeRemoved10 == true)
+			local excludeRemoved10 = (overlayActive or isNativePatch10) and not includeUnobtainable
 			local removed10Map = (excludeRemoved10 and ctx.REMOVED_SUPPORTS_1_0) or nil
 			local excludedRemoved10Count = 0
 			local warnings = {}
@@ -1260,11 +1286,13 @@ return function(ctx)
 					local isLineage = isLineageGem(gemData)
 					local sTier = tonumber(gemData.Tier) or 0
 					local isKalguuran = isKalguuranSupport(gemData)
-					local isUnavailable = (ge.legacy == true)
-						or (ge.hidden == true)
+					local isUnavailable = (ge.hidden == true)
 						or (ge.fromItem == true)
 						or (ge.fromTree == true)
-						or (sTier <= 0 and not isLineage and not isKalguuran)
+						or (
+							not includeUnobtainable
+							and ((ge.legacy == true) or (sTier <= 0 and not isLineage and not isKalguuran))
+						)
 					local gemNameLow = tostring(gemData.name or gemId):lower()
 					local gemIdLow = tostring(gemId):lower()
 					if matches

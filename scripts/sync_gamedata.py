@@ -465,8 +465,7 @@ def build_database(
 
         skill_mech_rows = parse_pob_skill_mechanics(pob_data_dir / "Skills")
         cur.executemany(
-            "INSERT OR REPLACE INTO skill_mechanics VALUES "
-            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO skill_mechanics VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             skill_mech_rows,
         )
 
@@ -486,9 +485,7 @@ def build_database(
             ee2_gem_entries=ee2_gem_entries,
             stats_out=gem_stats,
         )
-        existing_live_gem_names = {
-            str(r[1]).strip().lower() for r in gem_rows if int(r[17]) == 1
-        }
+        existing_live_gem_names = {str(r[1]).strip().lower() for r in gem_rows if int(r[17]) == 1}
         existing_skill_mech_names = {str(r[1]).strip().lower() for r in skill_mech_rows}
         conq_gem_rows, conq_mech_rows, conq_gem_fts = build_conquerors_gem_rows(
             conquerors_preview,
@@ -644,9 +641,7 @@ def build_database(
             "INSERT OR REPLACE INTO entity_names VALUES (?, ?, ?, ?)", entity_alias_rows
         )
         if ee2_aliases:
-            cur.executemany(
-                "INSERT OR REPLACE INTO entity_names VALUES (?, ?, ?, ?)", ee2_aliases
-            )
+            cur.executemany("INSERT OR REPLACE INTO entity_names VALUES (?, ?, ?, ?)", ee2_aliases)
         cur.executemany("INSERT OR REPLACE INTO zh_item_modifiers VALUES (?, ?)", zh_mod_rows)
 
         (
@@ -669,14 +664,13 @@ def build_database(
         )
         if passive_class_rows:
             cur.executemany(
-                "INSERT OR REPLACE INTO passive_tree_classes VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO passive_tree_classes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 passive_class_rows,
             )
         if passive_node_rows:
             cur.executemany(
                 "INSERT OR REPLACE INTO passive_nodes VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 passive_node_rows,
             )
         fts_rows.extend(passive_fts_rows)
@@ -692,8 +686,7 @@ def build_database(
         )
         if delta_rows:
             cur.executemany(
-                "INSERT OR REPLACE INTO patch_1_0_deltas VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO patch_1_0_deltas VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 delta_rows,
             )
         fts_rows.extend(delta_fts_rows)
@@ -759,6 +752,7 @@ def build_database(
                 zh_terms.update(delta_cjk_by_id[did])
             cjk_fts_rows.append((dt, did, title, " ".join(sorted(zh_terms)), cat))
         cur.executemany("INSERT INTO knowledge_cjk_fts VALUES (?, ?, ?, ?, ?)", cjk_fts_rows)
+        _enforce_removed_gems_inactive(cur)
 
         zh_build_names_cnt = int(cur.execute("SELECT COUNT(*) FROM zh_build_names").fetchone()[0])
         entity_names_cnt = int(cur.execute("SELECT COUNT(*) FROM entity_names").fetchone()[0])
@@ -880,12 +874,149 @@ def _is_direct_datc64_db(db_path: Path) -> bool:
         return False
     try:
         with sqlite3.connect(db_path) as conn:
-            row = conn.execute(
-                "SELECT value FROM meta WHERE key = 'source_pipeline'"
-            ).fetchone()
+            row = conn.execute("SELECT value FROM meta WHERE key = 'source_pipeline'").fetchone()
             return bool(row and row[0] == "direct-datc64")
     except sqlite3.Error:
         return False
+
+
+def _refresh_passive_unlock_constraints(
+    cur: sqlite3.Cursor,
+    bundled_dir: Path,
+    pob_data_dir: Path | None,
+) -> int:
+    """Ensure passive_nodes.unlock_constraint_json exists and is populated from 1.0 tree data.
+
+    Follows the repository 1.0-first / 0_5-fallback precedence (`tree_parsers.py:170-173`):
+    1. Installed PoB2 `TreeData/<ver>` when `ver >= 1_0`.
+    2. Bundled 1.0 tree (`tree_1_0.lua.gz` or standalone 1.0 tree JSON in `bundled_dir`).
+    3. Fallback to earlier installed PoB2 `TreeData/<ver>` (e.g. `0_5`) if no 1.0 source exists.
+
+    Never blanket-resets stored `unlock_constraint_json` values, preserving existing constraints
+    for nodes absent from the selected tree source.
+    """
+    cols = {str(r[1]) for r in cur.execute("PRAGMA table_info(passive_nodes)").fetchall()}
+    if "unlock_constraint_json" not in cols:
+        cur.execute(
+            "ALTER TABLE passive_nodes ADD COLUMN unlock_constraint_json TEXT NOT NULL DEFAULT '{}'"
+        )
+    from gamedata.tree_parsers import (
+        _extract_unlock_constraint,
+        find_cached_standalone_tree_json,
+        load_tree_payload,
+    )
+
+    tree_path: Path | None = None
+    pob_fallback: Path | None = None
+    if pob_data_dir is not None:
+        pob_ver_tuple, _, candidate = discover_pob2_tree_data(pob_data_dir)
+        if candidate is not None and candidate.is_file():
+            if pob_ver_tuple is not None and pob_ver_tuple >= (1, 0):
+                tree_path = candidate
+            else:
+                pob_fallback = candidate
+    if tree_path is None:
+        bundled_gz = bundled_dir / TREE_1_0_LUA_GZ_FILENAME
+        if bundled_gz.is_file():
+            tree_path = bundled_gz
+        else:
+            bundled_json = find_cached_standalone_tree_json(None, bundled_dir=bundled_dir)
+            if bundled_json is not None and bundled_json.is_file():
+                tree_path = bundled_json
+    if tree_path is None:
+        tree_path = pob_fallback
+    if tree_path is None:
+        return 0
+
+    payload = load_tree_payload(tree_path)
+    raw_nodes = payload.get("nodes") if isinstance(payload, dict) else None
+    if not isinstance(raw_nodes, dict):
+        return 0
+    updates: list[tuple[str, str]] = []
+    for raw_id, nd in raw_nodes.items():
+        if not isinstance(nd, dict):
+            continue
+        uc = _extract_unlock_constraint(nd)
+        if uc:
+            nid = str(nd.get("skill") or raw_id).strip()
+            if nid:
+                updates.append((json.dumps(uc, ensure_ascii=False), nid))
+    if updates:
+        cur.executemany(
+            "UPDATE passive_nodes SET unlock_constraint_json = ? WHERE node_id = ?",
+            updates,
+        )
+    return len(updates)
+
+
+def _enforce_removed_gems_inactive(cur: sqlite3.Cursor) -> int:
+    """Deterministically mark 1.0-removed and Tier-0 legacy supports non-live without deleting rows.
+
+    Preserves every row in `gems` for 100% legacy build import compatibility (`guide_importers.py`),
+    while pruning non-live gem entries from FTS tables so default wiki search never recommends them.
+    """
+    cur.execute(
+        """
+        UPDATE gems
+        SET is_live_poe2 = 0
+        WHERE is_live_poe2 = 1
+          AND (
+              lower(name) IN (
+                  SELECT lower(name)
+                  FROM patch_1_0_deltas
+                  WHERE change_type = 'removed'
+                    AND entity_type IN ('gem', 'skill_gem', 'support_gem')
+              )
+              OR (
+                  gem_kind = 'support'
+                  AND support_tier = 0
+                  AND lower(tags_json) NOT LIKE '%lineage%'
+                  AND lower(tags_json) NOT LIKE '%kalguur%'
+                  AND lower(id) NOT LIKE '%kalguur%'
+                  AND lower(name) NOT LIKE '%kalguur%'
+              )
+          )
+        """
+    )
+    deactivated = max(0, cur.rowcount)
+    cur.execute(
+        """
+        UPDATE base_items
+        SET is_live_poe2 = 0
+        WHERE is_live_poe2 = 1
+          AND item_class LIKE '%Gem'
+          AND (
+              id IN (SELECT id FROM gems WHERE is_live_poe2 = 0)
+              OR lower(name) IN (
+                  SELECT lower(name)
+                  FROM patch_1_0_deltas
+                  WHERE change_type = 'removed'
+                    AND entity_type IN ('gem', 'skill_gem', 'support_gem')
+              )
+          )
+        """
+    )
+    cur.execute(
+        """
+        DELETE FROM knowledge_fts
+        WHERE (doc_type = 'gem' AND doc_id IN (SELECT id FROM gems WHERE is_live_poe2 = 0))
+           OR (
+               doc_type = 'base_item'
+               AND doc_id IN (SELECT id FROM base_items WHERE is_live_poe2 = 0)
+           )
+        """
+    )
+    cur.execute(
+        """
+        DELETE FROM knowledge_cjk_fts
+        WHERE (doc_type = 'gem' AND doc_id IN (SELECT id FROM gems WHERE is_live_poe2 = 0))
+           OR (
+               doc_type = 'base_item'
+               AND doc_id IN (SELECT id FROM base_items WHERE is_live_poe2 = 0)
+           )
+        """
+    )
+    return deactivated
 
 
 def _quest_fts(rows: list[tuple]) -> list[tuple]:
@@ -940,6 +1071,15 @@ def _refresh_localizations(cur: sqlite3.Cursor, bundled_dir: Path) -> None:
     # Keep existing client phrasings where Trade2 uses the same text for a
     # different context (e.g. a quest's "+1 Charm Slot" vs a belt implicit).
     cur.executemany("INSERT OR IGNORE INTO zh_item_modifiers VALUES (?, ?)", modifiers)
+    from sync_build_names_zh import generalize_singular_plural_modifiers
+
+    existing_mods = dict(
+        cur.execute("SELECT zh_template, en_template FROM zh_item_modifiers").fetchall()
+    )
+    expanded_mods = generalize_singular_plural_modifiers(existing_mods)
+    new_mods = [(zh, en) for zh, en in expanded_mods.items() if zh not in existing_mods]
+    if new_mods:
+        cur.executemany("INSERT OR IGNORE INTO zh_item_modifiers VALUES (?, ?)", new_mods)
     cur.executemany(
         "INSERT OR REPLACE INTO zh_build_names VALUES (?, ?, ?)",
         (row for row in names if row[0] in {"currency", "unique", "base_item", "skill"}),
@@ -1076,6 +1216,7 @@ def refresh_direct_datc64_bundled_tables(
         cur.executemany("INSERT INTO knowledge_fts VALUES (?, ?, ?, ?, ?)", overlay_fts)
         _refresh_unique_rolls(cur, bundled_dir)
         _refresh_direct_gem_quality_stats(cur, pob_data_dir)
+        _refresh_passive_unlock_constraints(cur, bundled_dir, pob_data_dir)
 
         cur.execute(
             "DELETE FROM knowledge_cjk_fts WHERE doc_type IN "
@@ -1094,6 +1235,7 @@ def refresh_direct_datc64_bundled_tables(
                 zh_terms.update(delta_cjk_by_id[did])
             cjk_fts_rows.append((dt, did, title, " ".join(sorted(zh_terms)), cat))
         cur.executemany("INSERT INTO knowledge_cjk_fts VALUES (?, ?, ?, ?, ?)", cjk_fts_rows)
+        _enforce_removed_gems_inactive(cur)
 
         fts_total = int(cur.execute("SELECT COUNT(*) FROM knowledge_fts").fetchone()[0])
         for meta_key, meta_val in (
