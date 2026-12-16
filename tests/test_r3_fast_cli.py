@@ -40,7 +40,7 @@ def test_stdlib_fast_path_loads_zero_heavy_deps(tmp_path: Path) -> None:
     cache_dir.mkdir()
     (cache_dir / "realm").write_text("international\n", encoding="utf-8")
 
-    forbidden = ["typer", "click", "rich", "pydantic", "httpx", "poe2brain.mcp_server"]
+    forbidden = ["typer", "click", "rich", "pydantic", "httpx", "poe2brain.mcp"]
     env = {
         **os.environ,
         "POE2BRAIN_CACHE_DIR": str(cache_dir),

@@ -23,12 +23,6 @@ ninja_app = typer.Typer(
 )
 
 
-def _mcp() -> Any:
-    from poe2brain import mcp_server
-
-    return mcp_server
-
-
 def _rich_table(*args: Any, **kwargs: Any) -> Any:
     from rich.table import Table
 
@@ -47,7 +41,9 @@ def ninja_sync_cmd(
     """Sync the local runtime SQLite BuildStore from the rolling build-index release."""
 
     def _compute() -> dict[str, Any]:
-        return dict(_mcp().execute_ninja_sync(league=league, force_refresh=force))
+        from poe2brain.mcp import ninja_tools
+
+        return dict(ninja_tools.execute_ninja_sync(league=league, force_refresh=force))
 
     def _render(data: dict[str, Any]) -> None:
         console.print(
@@ -74,7 +70,9 @@ def ninja_snapshots_cmd(
     """Show live poe.ninja PoE2 build-index-state & snapshot-versions across SC/HC/SSF/HCSSF."""
 
     def _compute() -> dict[str, Any]:
-        return dict(_mcp().execute_ninja_snapshots(league=league, force_refresh=refresh))
+        from poe2brain.mcp import ninja_tools
+
+        return dict(ninja_tools.execute_ninja_snapshots(league=league, force_refresh=refresh))
 
     def _render(data: dict[str, Any]) -> None:
         table = _rich_table(
@@ -184,8 +182,10 @@ def ninja_search_cmd(
     """Search PoE2 Conquerors of Wraeclast poe.ninja builds with presets, !negation, and metrics."""
 
     def _compute() -> dict[str, Any]:
+        from poe2brain.mcp import ninja_tools
+
         return dict(
-            _mcp().execute_ninja_search(
+            ninja_tools.execute_ninja_search(
                 league=league,
                 preset=preset,
                 class_name=class_name,
@@ -316,8 +316,10 @@ def ninja_character_cmd(
     """Import a live poe.ninja character, probe time-machine timeline, or load/audit in PoB2."""
 
     def _compute() -> dict[str, Any]:
+        from poe2brain.mcp import ninja_tools
+
         return dict(
-            _mcp().execute_ninja_character(
+            ninja_tools.execute_ninja_character(
                 account_or_url=account_or_url,
                 character=name,
                 league=league,

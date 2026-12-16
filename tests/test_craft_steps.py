@@ -9,13 +9,13 @@ from unittest.mock import Mock
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.config import get_pob2_dir
 from poe2brain.crafting.orb_value import _branches, _select, _summary, execute_orb_value
 from poe2brain.crafting.pool import ModPoolEngine
 from poe2brain.crafting.practice import execute_practice
 from poe2brain.crafting.steps import resolve_step, rolled_state
+from poe2brain.mcp import common, crafting_tools, pob_tools
 from poe2brain.pob import BuildService, Pob2Bridge
 from poe2brain.trade.item_parser import parse_clipboard_item
 
@@ -73,11 +73,11 @@ def test_practice_cli_mcp_persist_replay_and_reject_illegal_step(tmp_path: Path)
     assert not any(g["family"] == "IncreasedLife" for g in start["pool"])
     assert sum(g["weight"] for g in start["pool"]) == start["pool_weight"]
     omen = "Omen of Dextral Exaltation"
-    step = mcp_server.poe2_craft_next(session="lab", apply="Exalted Orb", omen=omen)
+    step = crafting_tools.poe2_craft_next(session="lab", apply="Exalted Orb", omen=omen)
     assert step["mods"][1]["side"] == "suffix"
     assert step["history"][1]["omens"] == [omen]
     assert step["pool_weight"] < start["pool_weight"]
-    bad = mcp_server.poe2_craft_next(session="lab", apply="Orb of Transmutation")
+    bad = crafting_tools.poe2_craft_next(session="lab", apply="Orb of Transmutation")
     assert bad["error_type"] == "ValueError"
     cli = runner.invoke(app, [*args, "show", "lab", "--json"])
     assert json.loads(cli.stdout)["history"] == step["history"]
@@ -85,8 +85,8 @@ def test_practice_cli_mcp_persist_replay_and_reject_illegal_step(tmp_path: Path)
     assert json.loads(cli.stdout)["mods"] == start["mods"]
     cli = runner.invoke(app, [*args, "apply", "lab", "Exalted Orb", "--omen", omen, "--json"])
     assert json.loads(cli.stdout)["mods"] == step["mods"]
-    assert mcp_server.poe2_craft_next(session="lab", undo=True)["step"] == 0
-    assert mcp_server.poe2_craft_next(session="../lab")["error_type"] == "ValueError"
+    assert crafting_tools.poe2_craft_next(session="lab", undo=True)["step"] == 0
+    assert crafting_tools.poe2_craft_next(session="../lab")["error_type"] == "ValueError"
 
 
 def test_practice_normal_to_rare_and_family_exclusion() -> None:
@@ -179,11 +179,11 @@ def test_real_pob_orb_cli_mcp_against_pasted_item_without_mutation(monkeypatch) 
     with BuildService(bridge=Pob2Bridge(use_daemon=False), owns_bridge=True) as service:
         service.create_character("Sorceress", "Stormweaver", level=85, slot="orb")
         service.set_gem_links(["Spark 20/20"], slot="orb", include_in_full_dps=True, set_main=True)
-        monkeypatch.setattr(mcp_server, "get_build_service", lambda: service)
-        path = mcp_server.save_pob_slot_snapshot(service, "orb")
+        monkeypatch.setattr(common, "get_build_service", lambda: service)
+        path = common.save_pob_slot_snapshot(service, "orb")
         original = path.read_bytes()
         xml = service.export_build(slot="orb", fmt="xml")
-        report = mcp_server.poe2_pob_eval_item(
+        report = pob_tools.poe2_pob_eval_item(
             slot="orb", equip_slot="Ring 1", item_text=RING, orb="Orb of Annulment"
         )
         assert report["baseline"]["dps"] > 0

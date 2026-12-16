@@ -9,10 +9,10 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.config import get_pob2_dir, get_pob_slot_snapshot_path
 from poe2brain.http import Poe2HttpClient
+from poe2brain.mcp import common
 from poe2brain.pob import BuildService, Pob2Bridge
 from poe2brain.pob.oauth import GggOAuthClient, GggOAuthError, OAuthTokenSet
 
@@ -144,7 +144,7 @@ def test_cli_imports_account_gear_and_preserves_slot_on_native_failure(
     with BuildService(
         bridge=Pob2Bridge(pob2_dir=pob2_dir, use_daemon=False), owns_bridge=True
     ) as svc:
-        monkeypatch.setattr(mcp_server, "get_build_service", lambda: svc)
+        monkeypatch.setattr(common, "get_build_service", lambda: svc)
         args = ["pob", "import-character", "Éclat", "--slot", "account", "--json"]
         runner = CliRunner()
         result = runner.invoke(app, args)

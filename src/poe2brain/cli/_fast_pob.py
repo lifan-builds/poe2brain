@@ -1102,7 +1102,7 @@ def _fast_daemon_cli_pob_exec(
     fail_on_verify_mismatch: bool = False,
 ) -> int | None:
     """Execute a high-level `poe2 pob <command>` RPC directly inside the warm PoB2 daemon."""
-    if "poe2brain.mcp_server" in sys.modules or os.name == "nt":
+    if "poe2brain.mcp" in sys.modules or os.name == "nt":
         return None
     for key in ("slot", "borrow_from"):
         if args.get(key) and os.path.isfile(

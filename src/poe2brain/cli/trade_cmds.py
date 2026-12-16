@@ -111,34 +111,40 @@ def parsed_item_to_pob2_text(*args: Any, **kwargs: Any) -> Any:
     return _impl(*args, **kwargs)
 
 
-def _mcp() -> Any:
-    from poe2brain import mcp_server
-
-    return mcp_server
-
-
 def execute_find_upgrades(*args: Any, **kwargs: Any) -> dict[str, Any]:
-    return dict(_mcp().execute_find_upgrades(*args, **kwargs))
+    from poe2brain.mcp import trade_tools
+
+    return dict(trade_tools.execute_find_upgrades(*args, **kwargs))
 
 
 def execute_plan_upgrades(*args: Any, **kwargs: Any) -> dict[str, Any]:
-    return dict(_mcp().execute_plan_upgrades(*args, **kwargs))
+    from poe2brain.mcp import trade_tools
+
+    return dict(trade_tools.execute_plan_upgrades(*args, **kwargs))
 
 
 def execute_scan_arbitrage(*args: Any, **kwargs: Any) -> dict[str, Any]:
-    return dict(_mcp().execute_scan_arbitrage(*args, **kwargs))
+    from poe2brain.mcp import trade_tools
+
+    return dict(trade_tools.execute_scan_arbitrage(*args, **kwargs))
 
 
 def execute_triage_dump(*args: Any, **kwargs: Any) -> dict[str, Any]:
-    return dict(_mcp().execute_triage_dump(*args, **kwargs))
+    from poe2brain.mcp import trade_tools
+
+    return dict(trade_tools.execute_triage_dump(*args, **kwargs))
 
 
 def get_economy_service() -> Any:
-    return _mcp().get_economy_service()
+    from poe2brain.mcp import common
+
+    return common.get_economy_service()
 
 
 def get_trade_advisor() -> Any:
-    return _mcp().get_trade_advisor()
+    from poe2brain.mcp import common
+
+    return common.get_trade_advisor()
 
 econ_app = typer.Typer(
     help="Pillar 3a: Live PoE2 currency & unique economy (Exalted = 1.0).",
@@ -335,6 +341,7 @@ def econ_replay_cmd(
     json_output: JsonOpt = False,
 ) -> None:
     """Compare an item or rank movers from the first or specified day to the latest sample."""
+    from poe2brain.mcp.trade_tools import execute_market_replay
 
     def _render(data: dict[str, Any]) -> None:
         table = Table(title=f"{data['league']} — market replay (UTC)")
@@ -356,7 +363,7 @@ def econ_replay_cmd(
 
     _run_cli(
         json_output,
-        lambda: _mcp().execute_market_replay(item=item, since=since, league=league),
+        lambda: execute_market_replay(item=item, since=since, league=league),
         _render,
     )
 
@@ -468,7 +475,7 @@ def econ_farming_cmd(
     """Rank PoE2 league-start & Atlas farming loops with live prices & optional PoB2 fit."""
 
     def _compute() -> dict[str, Any]:
-        from poe2brain.mcp_server import execute_farming_strategy
+        from poe2brain.mcp.trade_tools import execute_farming_strategy
 
         return execute_farming_strategy(
             stage=stage,
@@ -1673,7 +1680,7 @@ def trade_link_cmd(
     def _compute() -> dict[str, Any]:
         import json as _json
 
-        from poe2brain.mcp_server import execute_trade_link
+        from poe2brain.mcp.trade_tools import execute_trade_link
 
         parsed_cg: list[dict[str, Any]] | None = None
         if count_group:
@@ -2001,7 +2008,7 @@ def trade_picks_cmd(
     def _compute() -> dict[str, Any]:
         import json as _json
 
-        from poe2brain.mcp_server import execute_trade_link
+        from poe2brain.mcp.trade_tools import execute_trade_link
 
         if uncorrupted and corrupted is not None:
             raise ValueError("Choose --uncorrupted or --corrupted.")

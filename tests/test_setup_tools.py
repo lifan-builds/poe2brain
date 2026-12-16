@@ -18,7 +18,7 @@ from typer.testing import CliRunner
 
 from poe2brain.cli import app
 from poe2brain.config import POB2_PINNED_COMMIT, GameRealm, get_pob2_paths, set_game_realm
-from poe2brain.mcp_server import _MCP_TOOL_REGISTRY, get_mcp_server
+from poe2brain.mcp.common import full_registry, get_mcp_server
 from poe2brain.pob.bootstrap import (
     _candidate_github_urls,
     is_pob2_commit_current,
@@ -37,7 +37,7 @@ from poe2brain.setup_tools import (
 
 
 def test_core_mcp_profile_tool_subset_is_valid() -> None:
-    registered_names = {fn.__name__ for fn in _MCP_TOOL_REGISTRY}
+    registered_names = {fn.__name__ for fn in full_registry()}
     assert CORE_MCP_TOOL_NAMES - {"poe2_module"} <= registered_names
 
     full_server = get_mcp_server("full")

@@ -10,9 +10,9 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.config import get_pob2_dir
+from poe2brain.mcp import common, pob_tools
 from poe2brain.pob import BuildService, Pob2Bridge
 from poe2brain.pob.optimization import _gaps, _links, _tree_search, execute_optimization
 from poe2brain.pob.tree_ops import _build_passives
@@ -201,25 +201,25 @@ def test_cli_mcp_previews_and_limits(spark: BuildService, monkeypatch, tmp_path:
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
     monkeypatch.setenv("POE2BRAIN_NO_UPDATE_CHECK", "1")
     monkeypatch.setenv("POE2BRAIN_NO_AUTO_UPDATE", "1")
-    monkeypatch.setattr(mcp_server, "get_build_service", lambda: spark)
-    snapshot = mcp_server.save_pob_slot_snapshot(spark, "main")
+    monkeypatch.setattr(common, "get_build_service", lambda: spark)
+    snapshot = common.save_pob_slot_snapshot(spark, "main")
     original = snapshot.read_bytes()
     cases = [
         (
             ["respec", "--cap-resists", "--min-life", "9999"],
-            mcp_server.poe2_pob_tree,
+            pob_tools.poe2_pob_tree,
             dict(mode="respec", cap_resists=True, min_life=9999),
             "improved",
         ),
         (
             ["supports", "--optimize", "--sockets", "3"],
-            mcp_server.poe2_pob_supports,
+            pob_tools.poe2_pob_supports,
             dict(optimize=True, sockets=3),
             "best",
         ),
         (
             ["optimize", "--goal", "ehp"],
-            mcp_server.poe2_pob_what_if,
+            pob_tools.poe2_pob_what_if,
             dict(optimize_goal="ehp"),
             "after",
         ),
@@ -234,6 +234,6 @@ def test_cli_mcp_previews_and_limits(spark: BuildService, monkeypatch, tmp_path:
         if key == "improved":
             assert set(out[key]["unmet_constraints"]) == {"Life", "Fire", "Cold", "Lightning"}
     assert (
-        mcp_server.poe2_pob_what_if(optimize_goal="dps", apply=True)["error_type"] == "ValueError"
+        pob_tools.poe2_pob_what_if(optimize_goal="dps", apply=True)["error_type"] == "ValueError"
     )
     assert snapshot.read_bytes() == original

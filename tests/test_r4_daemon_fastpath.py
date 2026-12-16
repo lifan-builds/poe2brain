@@ -42,7 +42,7 @@ FORBIDDEN_HEAVY_MODULES = [
     "rich",
     "pydantic",
     "httpx",
-    "poe2brain.mcp_server",
+    "poe2brain.mcp",
 ]
 
 

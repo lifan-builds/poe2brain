@@ -30,8 +30,8 @@ os.environ.setdefault(
 import poe2brain.filters as filters_pkg
 import poe2brain.filters.preview as filter_preview_mod
 import poe2brain.mcp.filter_tools as filter_tools_mod
-from poe2brain import mcp_server as mcp_mod
 from poe2brain.config import CN_FILTER_DIR_HELP, GameRealm, get_game_realm, get_pob2_dir
+from poe2brain.mcp import common
 from poe2brain.pob import BuildService, Pob2Bridge, Pob2SocketDaemon
 from poe2brain.pob.bridge import _close_live_bridges, close_default_pob2_bridge
 from poe2brain.pob.daemon import _close_live_daemons
@@ -168,7 +168,7 @@ def _reap_all_pob2_processes_at_session_end() -> Iterator[None]:
     try:
         yield
     finally:
-        mcp_mod.close_services()
+        common.close_services()
         _close_default_build_service()
         close_default_pob2_bridge()
         _close_live_daemons()

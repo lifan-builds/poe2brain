@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.crafting import (
     CraftingMod,
@@ -25,6 +24,7 @@ from poe2brain.crafting import (
 )
 from poe2brain.crafting.hypergraph import HypergraphSspSolver, HyperState
 from poe2brain.crafting.mdp_solver import PriceBook
+from poe2brain.mcp import common, crafting_tools
 from poe2brain.models.items import ItemRarity
 
 HALF_CRAFTED_RING = """Item Class: Rings
@@ -460,11 +460,11 @@ def test_craft_profit_slim_default_and_full_mode_cli_and_mcp() -> None:
     assert "top_overall" in full_data
 
     # MCP slim default vs full=True
-    mcp_slim = mcp_server.poe2_scan_craft_profit(offline_prices=True, sims=300)
+    mcp_slim = crafting_tools.poe2_scan_craft_profit(offline_prices=True, sims=300)
     assert mcp_slim["_payload_mode"] == "slim"
     assert len(json.dumps(mcp_slim).encode("utf-8")) < 15_000
 
-    mcp_full = mcp_server.poe2_scan_craft_profit(offline_prices=True, sims=300, full=True)
+    mcp_full = crafting_tools.poe2_scan_craft_profit(offline_prices=True, sims=300, full=True)
     assert mcp_full["_payload_mode"] == "full"
     assert "execution_steps" in mcp_full["evaluations"][0]
 
@@ -572,7 +572,7 @@ def test_cli_plan_v2_and_next_v2_strict_offline_isolation(
     assert n_data["price_source"].startswith("pinned_snapshot:") and n_data["prices_as_of"]
 
     # 4. All 6 crafting MCP tools are registered cleanly (no duplicate crafting tools added)
-    craft_tools = [fn.__name__ for fn in mcp_server._MCP_TOOL_REGISTRY if "craft" in fn.__name__]
+    craft_tools = [fn.__name__ for fn in common.full_registry() if "craft" in fn.__name__]
     assert craft_tools == [
         "poe2_craft_odds",
         "poe2_craft_plan",

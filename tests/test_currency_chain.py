@@ -10,8 +10,8 @@ from unittest.mock import Mock
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
+from poe2brain.mcp import common, trade_tools
 from poe2brain.trade.arbitrage import estimate_leg_gold
 from poe2brain.trade.economy import ReferenceRates, _LeagueSnapshot
 from poe2brain.trade.trade2_client import ExchangeOffer, TradeExchangeResponse
@@ -54,13 +54,13 @@ def scanner(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Mock:
         return TradeExchangeResponse(id="test", offers=[outlier, offer], league=league)
 
     scan.trade2.exchange.side_effect = exchange
-    monkeypatch.setattr(mcp_server, "get_arbitrage_scanner", lambda: scan)
+    monkeypatch.setattr(common, "get_arbitrage_scanner", lambda: scan)
     return scan
 
 
 def test_chain_cli_and_mcp_directed_rates_gold_and_snapshot(scanner: Mock) -> None:
     chain = ["Exalted", "Divine Orb", "Chaos", "ex"]
-    report = mcp_server.poe2_scan_arbitrage(
+    report = trade_tools.poe2_scan_arbitrage(
         chain=chain, league="Lab", budget="1d", gold=100, force_refresh=True
     )
     scanner.economy._ensure_snapshot.assert_called_once_with("Lab", force_refresh=True)
@@ -82,7 +82,7 @@ def test_chain_cli_and_mcp_directed_rates_gold_and_snapshot(scanner: Mock) -> No
 
 
 def test_repeated_leg_reuses_quote_and_open_chain_marks_to_snapshot(scanner: Mock) -> None:
-    report = mcp_server.poe2_scan_arbitrage(chain=["ex", "div", "ex", "div"], budget=100)
+    report = trade_tools.poe2_scan_arbitrage(chain=["ex", "div", "ex", "div"], budget=100)
     assert scanner.trade2.exchange.call_count == 2
     assert report["legs"][0]["fetched_at"] == report["legs"][2]["fetched_at"]
     assert report["net_profit_exalted"] == -5
@@ -92,14 +92,14 @@ def test_repeated_leg_reuses_quote_and_open_chain_marks_to_snapshot(scanner: Moc
 def test_missing_book_and_snapshot_prices_are_gaps(scanner: Mock) -> None:
     scanner.trade2.exchange.side_effect = None
     scanner.trade2.exchange.return_value = TradeExchangeResponse(id="empty")
-    report = mcp_server.poe2_scan_arbitrage(chain=["ex", "div", "c"])
+    report = trade_tools.poe2_scan_arbitrage(chain=["ex", "div", "c"])
     assert report["legs"][0]["rate"] is report["legs"][1]["spent"] is None
     assert report["net_profit_exalted"] is report["gold_cost"] is None
     scanner.trade2.exchange.reset_mock()
-    report = mcp_server.poe2_scan_arbitrage(chain=["div", "c", "ex"], live_books=False)
+    report = trade_tools.poe2_scan_arbitrage(chain=["div", "c", "ex"], live_books=False)
     assert report["legs"][0]["fetched_at"] == report["fetched_at"]
     assert report["net_profit_exalted"] == 0
-    gap = mcp_server.poe2_scan_arbitrage(chain=["div", "unknown"], live_books=False)
+    gap = trade_tools.poe2_scan_arbitrage(chain=["div", "unknown"], live_books=False)
     assert gap["legs"][0]["rate"] is gap["net_profit_exalted"] is None
     scanner.trade2.exchange.assert_not_called()
-    assert mcp_server.poe2_scan_arbitrage(chain=["ex"])["error_type"] == "ValueError"
+    assert trade_tools.poe2_scan_arbitrage(chain=["ex"])["error_type"] == "ValueError"

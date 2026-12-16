@@ -20,7 +20,7 @@ from poe2brain.knowledge.regex import (
     get_mod_catalog,
     validate_poe2_regex_syntax,
 )
-from poe2brain.mcp_server import poe2_regex
+from poe2brain.mcp.knowledge_tools import poe2_regex
 
 GOOD_BOOTS_TOOLTIP = """Item Class: Boots
 Rarity: Rare

@@ -365,7 +365,7 @@ def test_p2_1_lazy_cli_imports_and_compact_fields_projection(
         "poe2brain.cli.setup_cmds",
         "poe2brain.cli.translate_cmds",
         "poe2brain.cli.web_cmds",
-        "poe2brain.mcp_server",
+        "poe2brain.mcp",
     ]
     probe = (
         "import json, sys, poe2brain.cli; "
@@ -379,7 +379,7 @@ def test_p2_1_lazy_cli_imports_and_compact_fields_projection(
     )
     assert json.loads(proc.stdout) == []
 
-    # Running version --json should not import mcp_server or other subcommand modules
+    # Running version --json should not import the MCP package or other subcommand modules
     probe_ver = (
         "import json, sys; "
         "from typer.testing import CliRunner; "

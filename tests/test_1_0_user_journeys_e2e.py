@@ -14,7 +14,6 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from poe2brain import mcp_server as mcp
 from poe2brain.config import POB2_PINNED_COMMIT, get_pob2_paths
 from poe2brain.crafting import CraftingMod, CraftingState, ModPoolEngine
 from poe2brain.crafting.hypergraph import HypergraphSspSolver
@@ -25,6 +24,7 @@ from poe2brain.filters.generator import FilterGenerator
 from poe2brain.i18n import resolve_entity
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.service import KnowledgeService
+from poe2brain.mcp import common, pob_tools
 from poe2brain.models.common import AffixSide
 from poe2brain.models.items import ItemRarity
 from poe2brain.ninja.xml_inspector import inspect_pob2_xml_or_code
@@ -66,7 +66,7 @@ def pob(monkeypatch: pytest.MonkeyPatch, pob_daemon_socket: Path) -> BuildServic
     manifest = get_pob2_paths().root_dir / "manifest.json"
     assert json.loads(manifest.read_text(encoding="utf-8"))["pob2_commit"] == POB2_PINNED_COMMIT
     monkeypatch.setenv(POB_SOCKET_ENV_VAR, str(pob_daemon_socket))
-    service = mcp.get_build_service()
+    service = common.get_build_service()
     assert service.bridge.ping()["hasNative10Data"]
     return service
 
@@ -164,12 +164,12 @@ def test_journey_1_0_shadow_assassin_stealth_necrotic_poison_and_voronoi(
         audit.warning_codes
     )
 
-    mcp.save_pob_slot_snapshot(pob, slot)
-    nearby = mcp.poe2_pob_tree(slot=slot, class_region="Shadow", reachable_within=3, top_n=20)
+    common.save_pob_slot_snapshot(pob, slot)
+    nearby = pob_tools.poe2_pob_tree(slot=slot, class_region="Shadow", reachable_within=3, top_n=20)
     assert 7576 in {node["node_id"] for node in nearby["matches"]}
-    distant = mcp.poe2_pob_tree(slot=slot, class_region="Duelist", reachable_within=3)
+    distant = pob_tools.poe2_pob_tree(slot=slot, class_region="Duelist", reachable_within=3)
     assert distant["matches"] == []
-    route = mcp.poe2_pob_tree(slot=slot, class_region="Shadow", path_to=7576)
+    route = pob_tools.poe2_pob_tree(slot=slot, class_region="Shadow", path_to=7576)
     assert route["path_node_ids"] == [10364, 42857, 7576]
     assert route["point_cost"] == 3
 
@@ -250,7 +250,7 @@ def test_journey_1_0_duelist_master_at_arms_three_weapon_sets_and_warband(
         2: 140,
         3: 175,
     }
-    mcp.save_pob_slot_snapshot(pob, slot)
+    common.save_pob_slot_snapshot(pob, slot)
     _check_cli_slot(slot, "Weapon 1 Set 3", "Withered Wand")
     _check_cli_slot(slot, "Weapon 2 Set 3", "Twig Focus")
 
@@ -334,7 +334,7 @@ def test_journey_1_0_six_charm_slots_live_engine_and_fast_cli(pob: BuildService)
     stats = summary["stats"]
     assert stats["LightningResist"] == stats["ColdResist"] == stats["FireResist"] == -25
     assert stats["ChaosResist"] == 18
-    mcp.save_pob_slot_snapshot(pob, slot)
+    common.save_pob_slot_snapshot(pob, slot)
     for n in (4, 5, 6):
         _check_cli_slot(slot, f"Charm {n}", "Stone Charm")
 
@@ -427,8 +427,8 @@ def _check_fracture_odds(engine: ModPoolEngine) -> None:
 def test_journey_1_0_death_recap_hc_audit_and_item_fit_grading(pob: BuildService) -> None:
     slot = "journey_survival"
     pob.create_character("Ranger", level=85, slot=slot)
-    mcp.save_pob_slot_snapshot(pob, slot)
-    audit = mcp.poe2_pob_hc_audit(
+    common.save_pob_slot_snapshot(pob, slot)
+    audit = pob_tools.poe2_pob_hc_audit(
         slot=slot,
         top_nodes=1,
         lang="en",
@@ -448,7 +448,7 @@ def test_journey_1_0_death_recap_hc_audit_and_item_fit_grading(pob: BuildService
     assert "Physical Max Hit" in fixes and "Chaos Resistance" in fixes
     assert "Corrupted Blood" in fixes and "overflowing Life" in fixes
 
-    result = mcp.poe2_pob_eval_item(
+    result = pob_tools.poe2_pob_eval_item(
         slot=slot,
         equip_slot="Ring 1",
         item_text=(

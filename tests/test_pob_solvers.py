@@ -1439,10 +1439,10 @@ def test_spirit_knapsack_fast_path_db_close_cli_objectives_and_real_ws2(
 
     from typer.testing import CliRunner
 
-    from poe2brain import mcp_server as mcp_mod
     from poe2brain.cli import app
     from poe2brain.config import get_pob2_paths
     from poe2brain.knowledge.db import GamedataDB
+    from poe2brain.mcp import common
     from poe2brain.pob.bridge import POB_SOCKET_ENV_VAR
 
     prime_items = [
@@ -1517,7 +1517,7 @@ Implicits: 0
     monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(get_pob2_paths().root_dir))
     monkeypatch.setenv("POE2BRAIN_NO_UPDATE_CHECK", "1")
     monkeypatch.setenv(POB_SOCKET_ENV_VAR, str(pob_daemon_socket))
-    mcp_mod.close_services()
+    common.close_services()
 
     xml_file = tmp_path / "spirit_cli.xml"
     xml_file.write_text(ws2_xml, encoding="utf-8")

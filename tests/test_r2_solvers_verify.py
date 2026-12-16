@@ -12,8 +12,8 @@ from unittest.mock import MagicMock
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
+from poe2brain.mcp import common, pob_tools
 from poe2brain.models.builds import BuildStats, ItemUpgradeDiff, RuneOptimizationReport
 from poe2brain.pob.ablate import ablate_build
 from poe2brain.pob.bridge import SlotSummaryCache
@@ -369,8 +369,8 @@ def test_verify_expectation_directions_tolerance_and_cli_exit_codes(
     item_file = tmp_path / "downgrade_ring.txt"
     item_file.write_text("Rarity: Rare\nBad Ring\nRuby Ring\n", encoding="utf-8")
 
-    monkeypatch.setattr(mcp_server, "get_build_service", lambda: svc)
-    monkeypatch.setattr(mcp_server, "ensure_pob_slot_loaded", lambda *a, **kw: True)
+    monkeypatch.setattr(common, "get_build_service", lambda: svc)
+    monkeypatch.setattr(common, "ensure_pob_slot_loaded", lambda *a, **kw: True)
     # Attach _verify_expectation to fake service
     svc._verify_expectation = lambda **kw: verify_expectation(svc, **kw)  # type: ignore[attr-defined]
 
@@ -622,11 +622,11 @@ def test_runes_equip_slot_wiring_service_mcp_and_cli(
     assert rep.slot_name == "main"
     assert captured[-1]["equip_slot"] == "Weapon 1"
 
-    monkeypatch.setattr(mcp_server, "get_build_service", lambda: svc)
+    monkeypatch.setattr(common, "get_build_service", lambda: svc)
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
-    mcp_server.save_pob_slot_snapshot(svc, "main", xml="<PathOfBuilding2/>")
+    common.save_pob_slot_snapshot(svc, "main", xml="<PathOfBuilding2/>")
 
-    mcp_res = mcp_server.poe2_pob_optimize_runes(
+    mcp_res = pob_tools.poe2_pob_optimize_runes(
         slot="main", offline_prices=True, equip_slot="Body Armour"
     )
     assert mcp_res["slot_name"] == "main"

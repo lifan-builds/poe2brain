@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from poe2brain import mcp_server as mcp
 from poe2brain.knowledge.meta import MetaService
 from poe2brain.knowledge.service import KnowledgeService
 from poe2brain.knowledge.zh_aliases import build_names_zh, translate_zh_query
+from poe2brain.mcp import pob_tools
 from poe2brain.ninja.service import _NINJA_PROFILE_URL_RE, _POE2DB_POB_RE, NinjaBuildsService
 from poe2brain.pob import BuildService
 
@@ -80,7 +80,7 @@ def test_profile_and_localized_poe2db_urls_and_wegame_handoff(
     )
 
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
-    resp = mcp.poe2_pob_import_character("https://www.wegame.com.cn/helper/poe2/")
+    resp = pob_tools.poe2_pob_import_character("https://www.wegame.com.cn/helper/poe2/")
     assert resp["ok"] is False
     assert "poe2db.tw/cn/account" in resp["error"]
     assert "OAuth" not in resp["error"]

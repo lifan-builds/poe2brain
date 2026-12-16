@@ -246,11 +246,11 @@ def test_fast_clipboard_parser_rare_and_magic_fallback(
     assert rep.continue_ev_ex < rep.restart_ev_ex
 
 
-def test_craft_cmds_lazy_imports_exclude_mcp_server_and_rich_table() -> None:
-    """Importing craft_cmds must not eagerly import mcp_server, rich.table, or httpx."""
+def test_craft_cmds_lazy_imports_exclude_mcp_and_rich_table() -> None:
+    """Importing craft_cmds must not eagerly import the MCP package, rich.table, or httpx."""
     probe = (
         "import json, sys, poe2brain.cli.craft_cmds; "
-        "heavy = ['poe2brain.mcp_server', 'poe2brain.mcp.common', 'rich.table', 'httpx']; "
+        "heavy = ['poe2brain.mcp', 'poe2brain.mcp.common', 'rich.table', 'httpx']; "
         "print(json.dumps([m for m in heavy if m in sys.modules]))"
     )
     proc = subprocess.run(
@@ -262,7 +262,7 @@ def test_craft_cmds_lazy_imports_exclude_mcp_server_and_rich_table() -> None:
     assert json.loads(proc.stdout) == []
 
 
-def test_cli_craft_commands_offline_isolation_without_mcp_server(
+def test_cli_craft_commands_offline_isolation_without_mcp(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """All core craft CLI subcommands succeed offline without calling EconomyService."""

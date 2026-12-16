@@ -10,9 +10,9 @@ from unittest.mock import Mock
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app, pob_cmds
 from poe2brain.config import get_pob2_dir
+from poe2brain.mcp import common, pob_tools
 from poe2brain.pob import BuildService, Pob2Bridge
 from poe2brain.pob.gear_score import execute_gear_score
 
@@ -107,11 +107,11 @@ def test_gear_score_cli_and_mcp(
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
     monkeypatch.setenv("POE2BRAIN_NO_UPDATE_CHECK", "1")
     monkeypatch.setenv("POE2BRAIN_NO_AUTO_UPDATE", "1")
-    monkeypatch.setattr(mcp_server, "get_build_service", lambda: ranger)
+    monkeypatch.setattr(common, "get_build_service", lambda: ranger)
     monkeypatch.setattr(pob_cmds, "get_build_service", lambda: ranger)
-    snapshot = mcp_server.save_pob_slot_snapshot(ranger, "gear")
+    snapshot = common.save_pob_slot_snapshot(ranger, "gear")
     original = snapshot.read_bytes()
-    result = mcp_server.poe2_pob_eval_item(slot="gear", gear_score=True, equip_slot="chest")
+    result = pob_tools.poe2_pob_eval_item(slot="gear", gear_score=True, equip_slot="chest")
     assert [item["equipment_slot"] for item in result["items"]] == ["Body Armour"]
     args = ["pob", "eval-item", "--gear-score", "--slot", "gear", "--equip-slot", "Body Armour"]
     runner = CliRunner()
@@ -122,7 +122,7 @@ def test_gear_score_cli_and_mcp(
     assert human.exit_code == 0 and "Weakest" in human.stdout
     assert runner.invoke(app, [*args, "--item-text", RING]).exit_code != 0
     for options in ({"rank_uniques_slot": "Helmet"}, {"item_text": RING}, {"equip_slot": "Belt"}):
-        error = mcp_server.poe2_pob_eval_item(slot="gear", gear_score=True, **options)
+        error = pob_tools.poe2_pob_eval_item(slot="gear", gear_score=True, **options)
         assert error["error_type"] == "ValueError"
     assert snapshot.read_bytes() == original
 

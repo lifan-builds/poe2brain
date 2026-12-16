@@ -34,7 +34,8 @@ from poe2brain.http import (
     get_cached_json,
     parse_rate_limit_headers,
 )
-from poe2brain.mcp_server import mcp, poe2_status
+from poe2brain.mcp import mcp
+from poe2brain.mcp.core_tools import poe2_status
 from poe2brain.models import (
     AffixSide,
     BaseItemSummary,

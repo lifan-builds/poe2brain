@@ -16,9 +16,17 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from typer.testing import CliRunner
 
-import poe2brain.mcp_server as mcp_mod
 from poe2brain.cli import app
 from poe2brain.config import REPO_ROOT, get_pob2_paths
+from poe2brain.mcp import (
+    common,
+    core_tools,
+    crafting_tools,
+    filter_tools,
+    knowledge_tools,
+    pob_tools,
+    trade_tools,
+)
 from poe2brain.pob.bridge import POB_SOCKET_ENV_VAR
 
 SAMPLE_RARE_WAND_CTRL_C = """Item Class: Wands
@@ -58,7 +66,7 @@ def isolated_cli_env(
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(cache_dir))
     monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(real_pob2))
     monkeypatch.setenv(POB_SOCKET_ENV_VAR, str(pob_daemon_socket))
-    mcp_mod.close_services()
+    common.close_services()
 
     env = os.environ.copy()
     env["POE2BRAIN_CACHE_DIR"] = str(cache_dir)
@@ -67,7 +75,7 @@ def isolated_cli_env(
     try:
         yield env
     finally:
-        mcp_mod.close_services()
+        common.close_services()
 
 
 def test_skill_readme_mcp_and_cli_catalogs() -> None:
@@ -85,8 +93,8 @@ def test_skill_readme_mcp_and_cli_catalogs() -> None:
     cn_free_setup_zh = (REPO_ROOT / "docs" / "zh" / "CN_FREE_SETUP.md").read_text(encoding="utf-8")
 
     readme_tools = set(re.findall(r"\|\s*`?(poe2_[a-z0-9_]+)`?\s*\|", readme_text))
-    registered_tools = {t.name for t in mcp_mod.get_mcp_server("full")._tool_manager.list_tools()}
-    full_count = len(mcp_mod._MCP_TOOL_REGISTRY)
+    registered_tools = {t.name for t in common.get_mcp_server("full")._tool_manager.list_tools()}
+    full_count = len(common.full_registry())
     core_count = len(CORE_MCP_TOOL_NAMES)
     assert len(registered_tools) == full_count >= 55
     assert readme_tools == registered_tools
@@ -120,7 +128,7 @@ def test_skill_readme_mcp_and_cli_catalogs() -> None:
     assert "48 工具" not in cn_free_setup_zh
 
     mcp_help = subprocess.run(
-        [sys.executable, "-m", "poe2brain.mcp_server", "--help"],
+        ["poe2brain-mcp", "--help"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -205,11 +213,11 @@ async def test_budget_plan_live_cli_and_supplied_stdio(
     from poe2brain.http import Poe2HttpClient
     from poe2brain.trade import Trade2Client
 
-    svc = mcp_mod.get_build_service()
+    svc = common.get_build_service()
     svc.create_character("Sorceress", "Stormweaver", level=80, slot="budget")
     svc.set_gem_links(["Spark 20/20"], set_main=True, slot="budget")
-    mcp_mod.save_pob_slot_snapshot(svc, "budget")
-    build_xml = mcp_mod.get_pob_slot_snapshot_path("budget").read_text(encoding="utf-8")
+    common.save_pob_slot_snapshot(svc, "budget")
+    build_xml = common.get_pob_slot_snapshot_path("budget").read_text(encoding="utf-8")
     searches = []
     fetches = []
 
@@ -264,7 +272,7 @@ async def test_budget_plan_live_cli_and_supplied_stdio(
     with closing(Poe2HttpClient(sync_transport=httpx.MockTransport(market))) as http:
         trade = Trade2Client(http_client=http)
         monkeypatch.setattr(trade, "_resolve_currency_rates", lambda _: ({"chaos": 10.0}, None))
-        monkeypatch.setattr(mcp_mod, "get_trade2_client", lambda: trade)
+        monkeypatch.setattr(common, "get_trade2_client", lambda: trade)
         runner = CliRunner()
         cmd = ["trade", "plan", "--slot", "budget", "--budget", "50", "--budget", "1", "--json"]
         live = runner.invoke(app, [*cmd, "--equip-slot", "Ring 1"])
@@ -293,9 +301,9 @@ async def test_budget_plan_live_cli_and_supplied_stdio(
         assert runner.invoke(app, ["init", "cn", "--json"]).exit_code == 0
         blocked = runner.invoke(app, [*cmd, "--equip-slot", "Ring 1"])
         assert blocked.exit_code != 0 and "--offers" in json.loads(blocked.stdout)["hint"]
-        svc = mcp_mod.get_build_service()
+        svc = common.get_build_service()
         svc.load_build(build_xml, slot="budget")
-        mcp_mod.save_pob_slot_snapshot(svc, "budget")
+        common.save_pob_slot_snapshot(svc, "budget")
         saved = runner.invoke(app, [*cmd, "--offers", str(replay)])
         assert saved.exit_code == 0, saved.output
         assert json.loads(saved.stdout)["plans"] == report["plans"]
@@ -317,8 +325,8 @@ async def test_budget_plan_live_cli_and_supplied_stdio(
         )
     )
     params = StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "poe2brain.mcp_server", "--profile", "full"],
+        command="poe2brain-mcp",
+        args=["--profile", "full"],
         env=isolated_cli_env,
     )
     async with stdio_client(params) as streams, ClientSession(*streams) as session:
@@ -337,7 +345,7 @@ async def test_budget_plan_live_cli_and_supplied_stdio(
 
 
 def test_mature_filter_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    adapter = mcp_mod.get_neversink_adapter()
+    adapter = common.get_neversink_adapter()
     upstream = (
         'Show\n\tBaseType == "Divine Orb" "Fist of Kalguur"\n'
         "\tSetTextColor 11 22 33\n\tPlayAlertSound 4 173\n"
@@ -380,10 +388,12 @@ def test_mature_filter_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     )
     assert run_inc.exit_code == 0, run_inc.stdout
     assert json.loads(run_inc.stdout)["filter_text"] == written
-    branch = mcp_mod.poe2_filter_restyle(source=str(out), base_only=True)
+    branch = filter_tools.poe2_filter_restyle(source=str(out), base_only=True)
     assert branch["filter_text"] == written
     source = branch["filter_text"] + 'Import "addon.filter" Optional\nHide\n\tBaseType == "Gold"\n'
-    recolored = mcp_mod.poe2_filter_restyle(source=source, base_only=True, theme="cyberpunk_neon")
+    recolored = filter_tools.poe2_filter_restyle(
+        source=source, base_only=True, theme="cyberpunk_neon"
+    )
     assert "SetTextColor 11 22 33" not in recolored["filter_text"]
     assert "PlayAlertSound 4 173" in recolored["filter_text"]
     assert (
@@ -391,7 +401,7 @@ def test_mature_filter_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         < recolored["filter_text"].index('Import "addon.filter" Optional')
         < recolored["filter_text"].index('BaseType == "Gold"')
     )
-    unsupported = mcp_mod.poe2_filter_restyle(
+    unsupported = filter_tools.poe2_filter_restyle(
         source='Show\n\tBaseType == "神圣石"\n', base_only=True, out_path=str(out)
     )
     assert not unsupported["ok"]
@@ -819,10 +829,10 @@ def test_cli_meta_and_arbitrage_commands_mocked(
     arb_scanner = ArbitrageScanner(
         economy=econ,
         trade2=t2,
-        db=mcp_mod.get_knowledge_service().db,
+        db=common.get_knowledge_service().db,
     )
-    monkeypatch.setattr(mcp_mod, "_META_SVC", meta_svc)
-    monkeypatch.setattr(mcp_mod, "_ARBITRAGE_SCANNER", arb_scanner)
+    monkeypatch.setattr(common, "_META_SVC", meta_svc)
+    monkeypatch.setattr(common, "_ARBITRAGE_SCANNER", arb_scanner)
 
     runner = CliRunner()
     meta_res = runner.invoke(app, ["wiki", "meta", "--no-economy", "--json"])
@@ -1062,11 +1072,11 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
     n_svc = NinjaBuildsService(
         http_client=n_http,
         corpus_path=Path(__file__).parent / "fixtures" / "sample_builds.json.gz",
-        build_service=mcp_mod.get_build_service(),
+        build_service=common.get_build_service(),
         cache_dir=tmp_path / "ninja_http_mock",
         min_uncached_char_interval_seconds=0.0,
     )
-    monkeypatch.setattr(mcp_mod, "_NINJA_SVC", n_svc)
+    monkeypatch.setattr(common, "_NINJA_SVC", n_svc)
 
     runner = CliRunner()
 
@@ -1314,9 +1324,9 @@ def test_cli_ninja_and_filter_commands_and_structured_errors(
         )
     )
     monkeypatch.setattr(
-        mcp_mod,
+        common,
         "_NEVERSINK_ADAPTER",
-        NeverSinkAdapter(generator=mcp_mod.get_filter_generator(), http_client=ns_http),
+        NeverSinkAdapter(generator=common.get_filter_generator(), http_client=ns_http),
     )
     restyle_remote = runner.invoke(
         app,
@@ -1543,8 +1553,8 @@ def test_cross_process_ninja_character_to_pob_and_filter_generate(
 
 async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_path: Path) -> None:
     params = StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "poe2brain.mcp_server", "--profile", "full"],
+        command="poe2brain-mcp",
+        args=["--profile", "full"],
         cwd=str(REPO_ROOT),
         env=isolated_cli_env,
     )
@@ -1967,14 +1977,14 @@ def test_pob_audit_skill_group_and_cn_auto_lang_e2e(
     from poe2brain.config import GameRealm
 
     monkeypatch.delenv("POE2BRAIN_LANG", raising=False)
-    svc = mcp_mod.get_build_service()
+    svc = common.get_build_service()
     svc.create_character("Sorceress", "Stormweaver", level=85, slot="sg_test")
     svc.set_gem_links(["Spark 20/20"], set_main=True, slot="sg_test")
     svc.set_gem_links(["Arc 20/20"], set_main=False, slot="sg_test")
-    mcp_mod.save_pob_slot_snapshot(svc, "sg_test")
+    common.save_pob_slot_snapshot(svc, "sg_test")
 
-    mcp_mod.poe2_init(GameRealm.INTERNATIONAL)
-    audit_arc = mcp_mod.poe2_pob_audit(slot="sg_test", skill_group=2)
+    knowledge_tools.poe2_init(GameRealm.INTERNATIONAL)
+    audit_arc = core_tools.poe2_pob_audit(slot="sg_test", skill_group=2)
     assert audit_arc["sustainable_pinnacle_stats"]["calculated_skill_group"] == 2
     assert audit_arc["sustainable_pinnacle_stats"]["main_skill"] == "Arc"
     assert all(
@@ -1982,7 +1992,7 @@ def test_pob_audit_skill_group_and_cn_auto_lang_e2e(
         for n in (audit_arc.get("_runtime_notices") or ())
     )
 
-    still_spark = mcp_mod.poe2_pob_stats(slot="sg_test")
+    still_spark = pob_tools.poe2_pob_stats(slot="sg_test")
     assert still_spark["main_skill"] == "Spark"
     assert "names_zh" not in still_spark
 
@@ -1995,13 +2005,13 @@ def test_pob_audit_skill_group_and_cn_auto_lang_e2e(
     assert cli_arc_json["sustainable_pinnacle_stats"]["calculated_skill_group"] == 2
     assert cli_arc_json["sustainable_pinnacle_stats"]["main_skill"] == "Arc"
 
-    mcp_mod.poe2_init(GameRealm.CN)
-    svc = mcp_mod.get_build_service()
+    knowledge_tools.poe2_init(GameRealm.CN)
+    svc = common.get_build_service()
     svc.create_character("Sorceress", "Stormweaver", level=85, slot="cn_lang")
     svc.set_gem_links(["Spark 20/20"], set_main=True, slot="cn_lang")
-    mcp_mod.save_pob_slot_snapshot(svc, "cn_lang")
+    common.save_pob_slot_snapshot(svc, "cn_lang")
 
-    cn_stats = mcp_mod.poe2_pob_stats(slot="cn_lang")
+    cn_stats = pob_tools.poe2_pob_stats(slot="cn_lang")
     assert cn_stats["names_zh"]["skill"]["Spark"] == "电球"
     assert cn_stats["names_zh"]["ascendancy"]["Stormweaver"] == "风暴编织者"
     assert all(
@@ -2053,9 +2063,9 @@ def test_cli_translate_entity_and_srt(tmp_path: Path) -> None:
 
 
 def test_fast_eval_item_canonical_slots(isolated_cli_env: dict[str, str]) -> None:
-    svc = mcp_mod.get_build_service()
+    svc = common.get_build_service()
     svc.create_character("Ranger", level=80, slot="gear")
-    mcp_mod.save_pob_slot_snapshot(svc, "gear")
+    common.save_pob_slot_snapshot(svc, "gear")
     # Windows uses the Typer CLI because the daemon fast path requires AF_UNIX.
     python_flags = [] if os.name == "nt" else ["-S"]
     for equip_slot, base in (("Charm 6", "Stone Charm"), ("Weapon 1 Set 3", "Shortbow")):
@@ -2080,7 +2090,7 @@ def test_fast_eval_item_canonical_slots(isolated_cli_env: dict[str, str]) -> Non
         assert proc.returncode == 0, proc.stdout + proc.stderr
         fast = json.loads(proc.stdout)
         assert fast["equipment_slot"] == equip_slot
-        mcp = mcp_mod.poe2_pob_eval_item(equip_slot=equip_slot, item_text=item, slot="gear")
+        mcp = pob_tools.poe2_pob_eval_item(equip_slot=equip_slot, item_text=item, slot="gear")
         assert fast["item_fit"] == mcp["item_fit"]
 
 
@@ -2111,7 +2121,7 @@ def test_fast_craft_odds_blocking_matches_cli_and_mcp(
     fast = json.loads(proc.stdout)
     regular = CliRunner().invoke(app, args)
     assert regular.exit_code == 0, regular.stdout
-    mcp = mcp_mod.poe2_craft_odds(
+    mcp = crafting_tools.poe2_craft_odds(
         base="Prismatic Ring",
         target="T1 maximum Life",
         block="Fire Resistance",
@@ -2133,22 +2143,20 @@ def test_fast_craft_odds_blocking_matches_cli_and_mcp(
 
 
 def test_pob_tree_region_and_path_cli_mcp(isolated_cli_env: dict[str, str]) -> None:
-    svc = mcp_mod.get_build_service()
+    svc = common.get_build_service()
     svc.create_character("Ranger", level=80, slot="region")
-    mcp_mod.save_pob_slot_snapshot(svc, "region")
-    nearby = mcp_mod.poe2_pob_tree(slot="region", class_region="Ranger", reachable_within=1)
+    common.save_pob_slot_snapshot(svc, "region")
+    nearby = pob_tools.poe2_pob_tree(slot="region", class_region="Ranger", reachable_within=1)
     assert nearby["matches"]
-    assert (
-        mcp_mod.poe2_pob_tree(slot="region", class_region="Warrior", reachable_within=1)["matches"]
-        == []
-    )
+    distant = pob_tools.poe2_pob_tree(slot="region", class_region="Warrior", reachable_within=1)
+    assert distant["matches"] == []
     target = nearby["matches"][-1]
-    route = mcp_mod.poe2_pob_tree(
+    route = pob_tools.poe2_pob_tree(
         slot="region", class_region="Ranger", reachable_within=1, path_to=target["name"], top_n=1
     )
     assert route["path_node_ids"] == [target["node_id"]]
     assert route["point_cost"] == 1
-    by_id = mcp_mod.poe2_pob_tree(slot="region", path_to=target["node_id"])
+    by_id = pob_tools.poe2_pob_tree(slot="region", path_to=target["node_id"])
     assert by_id["path_node_ids"] == route["path_node_ids"]
     proc = subprocess.run(
         [
@@ -2196,12 +2204,12 @@ def test_cli_and_mcp_preserve_unpriced_currency(monkeypatch, tmp_path) -> None:
     )
     with EconomyService(cache_dir=tmp_path, now_fn=lambda: 100) as econ:
         econ._snapshots[DEFAULT_LEAGUE] = snap
-        monkeypatch.setattr(mcp_mod, "get_economy_service", lambda: econ)
+        monkeypatch.setattr(common, "get_economy_service", lambda: econ)
         assert econ.get_price(query) is None
         assert econ.search_prices(query)[0].exalted == 8
         cli = CliRunner().invoke(app, ["econ", "price", query, "--json"])
         assert cli.exit_code == 1
-        for result in (json.loads(cli.stdout), mcp_mod.poe2_currency_price(query)):
+        for result in (json.loads(cli.stdout), trade_tools.poe2_currency_price(query)):
             assert result["error_type"] == "KeyError"
             assert query in result["error"]
             assert "exalted" not in result
@@ -2214,7 +2222,7 @@ def test_plan_exalted_budgets_and_unavailable_divine_rate(monkeypatch) -> None:
 
     econ = Mock()
     econ.get_reference_rates.return_value.divine_exalted = None
-    monkeypatch.setattr(mcp_mod, "get_economy_service", lambda: econ)
+    monkeypatch.setattr(common, "get_economy_service", lambda: econ)
     assert _resolve_plan_budgets_exalted(["100 exalted", "50ex"], league="Standard") == [100, 50]
     econ.get_reference_rates.assert_not_called()
     with pytest.raises(ValueError, match="rate unavailable"):
@@ -2226,8 +2234,8 @@ def test_ladder_forwards_volume_and_live_books(monkeypatch, live_books) -> None:
     from unittest.mock import Mock
 
     scanner = Mock()
-    monkeypatch.setattr(mcp_mod, "get_arbitrage_scanner", lambda: scanner)
-    mcp_mod.execute_scan_arbitrage(
+    monkeypatch.setattr(common, "get_arbitrage_scanner", lambda: scanner)
+    trade_tools.execute_scan_arbitrage(
         starting_exalted=100, min_volume_divine=3.5, live_books=live_books
     )
     args = scanner.build_compounding_ladder.call_args.kwargs
@@ -2258,7 +2266,7 @@ def test_community_alias_translation_and_knowledge(term: str, en: str, zh: str) 
     assert data["mode"] == "community_alias"
     assert data["translations"] == {"en": en, "zh-CN": zh}
     assert translate_zh_query(term) == en
-    hits = mcp_mod.poe2_search_knowledge(term)["results"]
+    hits = core_tools.poe2_search_knowledge(term)["results"]
     assert hits[0]["title"] == en
     assert len(hits) == len(data["entities"])
     for hit, entity in zip(hits, data["entities"], strict=True):
@@ -2270,7 +2278,7 @@ def test_community_alias_translation_and_knowledge(term: str, en: str, zh: str) 
 
 
 def test_community_alias_batch_and_category_filters() -> None:
-    batch = mcp_mod.poe2_search_knowledge(queries=["电喷", "地炼", "毒雨"], limit=6)
+    batch = core_tools.poe2_search_knowledge(queries=["电喷", "地炼", "毒雨"], limit=6)
     lightning, ground, toxic = batch["queries"]
     assert [r["title"] for r in lightning["results"]] == ["Galvanic Rounds", "Stormblast Bolts"]
     assert [r["title"] for r in ground["results"]] == [
@@ -2282,11 +2290,11 @@ def test_community_alias_batch_and_category_filters() -> None:
         "Tornado",
     ]
     assert toxic["results"][0]["kind"] == "granted_skill"
-    assert mcp_mod.poe2_search_knowledge("毒雨", category="skill")["count"] == 1
-    assert mcp_mod.poe2_search_knowledge("毒雨", category="gem")["count"] == 0
-    gems = mcp_mod.poe2_search_knowledge("地炼", category="gem", limit=1)
+    assert core_tools.poe2_search_knowledge("毒雨", category="skill")["count"] == 1
+    assert core_tools.poe2_search_knowledge("毒雨", category="gem")["count"] == 0
+    gems = core_tools.poe2_search_knowledge("地炼", category="gem", limit=1)
     assert [r["title"] for r in gems["results"]] == ["Oil Grenade"]
-    assert mcp_mod.poe2_search_knowledge("冰喷", category="unique")["count"] == 0
+    assert core_tools.poe2_search_knowledge("冰喷", category="unique")["count"] == 0
 
 
 def test_cli_tablet_plan_respects_regex_limit() -> None:

@@ -11,9 +11,9 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.config import GameRealm
+from poe2brain.mcp import core_tools, knowledge_tools
 from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
 from poe2brain.trade import build_search
 from poe2brain.trade.ee2_bundle import get_default_bundle
@@ -25,7 +25,7 @@ from poe2brain.trade.stat_matcher import STAT_ID_RE
 @pytest.fixture(autouse=True)
 def international(tmp_path, monkeypatch):
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
-    mcp_server.poe2_init(GameRealm.INTERNATIONAL)
+    knowledge_tools.poe2_init(GameRealm.INTERNATIONAL)
 
 
 def cli(*args):
@@ -74,7 +74,7 @@ def test_dedicated_filters_all_surfaces():
     result = build_trade_link(**args, live=False).trade2_query
     assert result["query"]["filters"] == expected
     assert cli("search", *flags)["trade2_query"] == result
-    assert mcp_server.poe2_trade_link(**args, live=False)["trade2_query"] == result
+    assert core_tools.poe2_trade_link(**args, live=False)["trade2_query"] == result
 
 
 @pytest.mark.parametrize(
@@ -158,7 +158,7 @@ def test_all_four_groups_keep_exact_link_and_hard_public_constraints():
     assert public["query"]["stats"] == groups[1:]
     assert public["sort"] == {"stat.explicit.stat_3299347043": "desc"}
     assert body == original
-    mcp = mcp_server.poe2_trade_link(
+    mcp = core_tools.poe2_trade_link(
         category="ring",
         stats="explicit:life:55:130",
         weighted_stats=["total res:2.5", "mana:-0.5"],
@@ -324,7 +324,7 @@ def test_build_weights_measure_damage_and_fill_real_deficits(monkeypatch):
     assert "pseudo.pseudo_total_chaos_resistance" not in weights
     assert weights["explicit.stat_3981240776"] > 0
     stats["MainHitDamageType"] = "Physical"
-    bow = mcp_server.poe2_trade_link(category="bow", from_build="export", live=False, max_price=40)
+    bow = core_tools.poe2_trade_link(category="bow", from_build="export", live=False, max_price=40)
     assert bow["trade2_query"]["query"]["filters"]["equipment_filters"]["filters"]["pdps"] == {
         "min": 311
     }
@@ -336,7 +336,7 @@ def test_exact_gem_fields_and_conflicting_range():
     result = cli("search", "--category", "gem", "--gem-level", "19", "--gem-sockets", "5")
     expected = {"gem_level": {"min": 19, "max": 19}, "gem_sockets": {"min": 5, "max": 5}}
     assert result["trade2_query"]["query"]["filters"]["misc_filters"]["filters"] == expected
-    mcp = mcp_server.poe2_trade_link(category="gem", gem_level=19, gem_sockets=5, live=False)
+    mcp = core_tools.poe2_trade_link(category="gem", gem_level=19, gem_sockets=5, live=False)
     assert mcp["trade2_query"] == result["trade2_query"]
     with pytest.raises(ValueError, match="exceeds"):
         build_trade_link(gem_level=19, max_gem_level=17, live=False)

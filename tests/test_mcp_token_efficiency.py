@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from poe2brain import mcp_server
+from poe2brain.mcp import core_tools, knowledge_tools
 from poe2brain.mcp.common import _compact_mcp_tool_schema, get_mcp_server
 
 
@@ -127,11 +127,11 @@ def test_mcp_call_tool_returns_compact_json_and_preserves_python_dict_and_valida
     from poe2brain.config import POE2_PATCH
 
     # 1. Direct Python tool calls still return plain dict (required by web/cloudrun/server.py)
-    direct_status = mcp_server.poe2_status()
+    direct_status = core_tools.poe2_status()
     assert isinstance(direct_status, dict)
     assert direct_status["patch"] == POE2_PATCH
 
-    direct_regex = mcp_server.poe2_regex(preset="t15_safe_xp")
+    direct_regex = knowledge_tools.poe2_regex(preset="t15_safe_xp")
     assert isinstance(direct_regex, dict)
     assert direct_regex.get("regex")
 

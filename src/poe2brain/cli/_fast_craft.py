@@ -2066,7 +2066,7 @@ def _handle_craft_plan(
             v2 = True
             i += 1
         elif tok == "--auto-target-slot" or tok.startswith("--auto-target-slot="):
-            # Delegate PoB2 auto-target-slot workflow to Typer / mcp_server
+            # Delegate PoB2 auto-target-slot workflow to Typer / MCP
             return None
         elif tok == "--base" or tok.startswith("--base="):
             val, i = _take_opt_value(rest, i, tok)

@@ -15,11 +15,10 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.config import DEFAULT_LEAGUE, REPO_ROOT
 from poe2brain.http import Poe2HttpClient
-from poe2brain.mcp import common
+from poe2brain.mcp import common, trade_tools
 from poe2brain.trade.advisor import TradeAdvisor
 from poe2brain.trade.economy import EconomyService
 from poe2brain.trade.economy_sources import _build_league_snapshot
@@ -77,11 +76,11 @@ def test_stash_prices_and_quantities_across_cli_and_mcp(tmp_path, monkeypatch):
         monkeypatch.setattr(common, "_TRADE_ADVISOR", TradeAdvisor(economy=econ))
         econ._snapshots[DEFAULT_LEAGUE] = snapshot(DEFAULT_LEAGUE, 10, 60)
         items = [currency("Divine Orb", 2), currency("Divine Orb", 1), currency("Chaos Orb", 2)]
-        plain = mcp_server.poe2_triage_dump(items=items)
+        plain = trade_tools.poe2_triage_dump(items=items)
         assert "stash" not in plain
         assert cli("trade", "stash", "history")["history"] == []
         assert not (tmp_path / "stash.sqlite").exists()
-        first = mcp_server.poe2_triage_dump(items, track=True)["stash"]
+        first = trade_tools.poe2_triage_dump(items, track=True)["stash"]
         assert first["diff"] is None
         assert first["fetched_at"] == "1970-01-01T00:01:00Z"
         assert first["total_exalted"] == 34
@@ -107,13 +106,13 @@ def test_stash_prices_and_quantities_across_cli_and_mcp(tmp_path, monkeypatch):
         assert cli("trade", "stash", "diff")["diff"] == diff
 
         zh_divine = "物品类别: 可堆叠通货\n稀 有 度: 通货\n神圣石\n--------\n堆叠数量: 3/20"
-        preview = mcp_server.poe2_triage_dump([zh_divine, items[-1]], compare_to="previous")[
+        preview = trade_tools.poe2_triage_dump([zh_divine, items[-1]], compare_to="previous")[
             "stash"
         ]
         assert preview["quantity"] == 5
         assert not preview["tracked"]
         assert preview["diff"]["delta_exalted"] == -10
-        third = mcp_server.poe2_triage_dump(items, track=True, compare_to=first["timestamp"])[
+        third = trade_tools.poe2_triage_dump(items, track=True, compare_to=first["timestamp"])[
             "stash"
         ]
         assert third["diff"]["quantity_effect_exalted"] == 0
@@ -124,7 +123,7 @@ def test_stash_prices_and_quantities_across_cli_and_mcp(tmp_path, monkeypatch):
         )
         assert cli("trade", "stash", "history", "--league", "HC")["history"] == []
         with pytest.raises(ValueError, match="timestamp"):
-            mcp_server.execute_triage_dump(items=items, track=True, compare_to="invalid")
+            trade_tools.execute_triage_dump(items=items, track=True, compare_to="invalid")
         history = cli("trade", "stash", "history")["history"]
         assert [r["total_exalted"] for r in history] == [34, 50, 40]
 
@@ -136,7 +135,7 @@ def test_stash_offline_gaps_and_gear_identity(tmp_path):
     first = cli("trade", "stash", "track", "--file", str(path), "--no-live-trade")
     assert first["total_exalted"] is first["fetched_at"] is None
     assert first["unpriced_quantity"] == 1
-    result = mcp_server.poe2_triage_dump(gear.replace("+10", "+11"), track=True, live_trade=False)
+    result = trade_tools.poe2_triage_dump(gear.replace("+10", "+11"), track=True, live_trade=False)
     assert result["total_estimated_exalted"] is None
     diff = result["stash"]["diff"]
     assert diff["delta_exalted"] is diff["quantity_effect_exalted"] is None
@@ -196,14 +195,14 @@ def test_market_release_to_replay(tmp_path, monkeypatch):
         assert result["items"][0]["exalted"] == 9
         assert result["items"][0]["change_pct"] == -25
         assert cli("econ", "replay")["items"][0] == result["items"][0]
-        replay = mcp_server.poe2_market_scan(since="2026-01-01", date="2026-01-03", limit=1)
+        replay = trade_tools.poe2_market_scan(since="2026-01-01", date="2026-01-03", limit=1)
         assert replay["items"] == result["items"]
         assert replay["since_updated_at"] == "2026-01-01T18:00:00Z"
-        day = mcp_server.poe2_market_scan(item="div", date="2026-01-01", league="HC")
+        day = trade_tools.poe2_market_scan(item="div", date="2026-01-01", league="HC")
         assert day["items"][0]["exalted"] == 50
-        gap = mcp_server.poe2_market_scan(item="Divine Orb", since="2026-01-02")
+        gap = trade_tools.poe2_market_scan(item="Divine Orb", since="2026-01-02")
         assert gap["since_updated_at"] is gap["items"][0]["change_pct"] is None
-        missing = mcp_server.poe2_market_scan(item="Unique 0")["items"][0]
+        missing = trade_tools.poe2_market_scan(item="Unique 0")["items"][0]
         assert missing["since_exalted"] is missing["exalted"] is None
         assert calls == ["/market-data/manifest.json", "/market-data/economy_archive.json.gz"]
 

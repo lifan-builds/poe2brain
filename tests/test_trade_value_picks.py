@@ -14,10 +14,9 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.config import GameRealm, set_game_realm
-from poe2brain.mcp import common
+from poe2brain.mcp import common, core_tools, trade_tools
 from poe2brain.mcp.common import get_mcp_server
 from poe2brain.trade.trade2_client import Trade2Client, TradeSearchResponse
 from poe2brain.trade.value_picks import (
@@ -907,7 +906,7 @@ def test_cli_and_mcp_curated_picks_contracts(
     assert json.loads(cli_search.stdout)["top_picks"][0]["listing_id"] == "ff_best"
 
     # 5. MCP `poe2_trade_link(curate=True)` & `poe2_find_upgrades(no_pob=True, curate=True)`
-    mcp_res = mcp_server.poe2_trade_link(unique_name="Fireflower", curate=True, top_k=2)
+    mcp_res = core_tools.poe2_trade_link(unique_name="Fireflower", curate=True, top_k=2)
     assert len(mcp_res["top_picks"]) == 2
     assert mcp_res["top_picks"][0]["listing_id"] == "ff_best"
     assert mcp_res["fallback_search_url"]
@@ -947,7 +946,7 @@ def test_cli_and_mcp_curated_picks_contracts(
     monkeypatch.setattr(
         common, "get_trade_advisor", lambda: TradeAdvisor(trade2=rare_amulet_client)
     )
-    upg_res = mcp_server.poe2_find_upgrades(
+    upg_res = trade_tools.poe2_find_upgrades(
         equip_slot="Amulet", max_exalted=70.0, no_pob=True, curate=True, top_k=2
     )
     assert len(upg_res["top_picks"]) == 2
@@ -2709,7 +2708,7 @@ def test_default_pob_objective_balanced_for_armour_and_cli_mcp_flag_forwarding(
     assert cli_data["market_summary"]["pob_objective"] == "TotalEHP"
     assert cli_data["top_picks"][0]["listing_id"] == "high_ev_ehp_chest"
 
-    mcp_res = mcp_server.poe2_trade_link(
+    mcp_res = core_tools.poe2_trade_link(
         curate=True,
         category="armour.chest",
         slot="Body Armour",

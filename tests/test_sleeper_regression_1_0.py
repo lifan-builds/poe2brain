@@ -29,7 +29,6 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.config import get_pob2_paths
 from poe2brain.knowledge.day0 import build_day0_trigger_and_enabler_catalog
@@ -39,6 +38,7 @@ from poe2brain.knowledge.meta import AscendancyShareEntry, LadderModeSnapshot, M
 from poe2brain.knowledge.patch_deltas import Patch10Delta
 from poe2brain.knowledge.service import KnowledgeService
 from poe2brain.knowledge.sleeper_scanner import scan_mechanical_sleepers
+from poe2brain.mcp import knowledge_tools
 from poe2brain.models.ninja import NinjaClassStatistic, NinjaSnapshotInfo
 from poe2brain.ninja.scoring import filter_and_rank_builds, parse_search_query
 from poe2brain.pob.audit_synergies import detect_unmodeled_combo_factors
@@ -81,7 +81,7 @@ def test_p1_1_static_1_0_sleeper_scanner_top10_surfaces_belly() -> None:
     assert [s["name"] for s in cli_data["top_skills"]] == [s.name for s in report.top_skills]
     assert "Belly of the Beast" in {u["name"] for u in cli_data["top_uniques"]}
 
-    mcp_data = mcp_server.poe2_scan_sleepers(category="all", limit=10)
+    mcp_data = knowledge_tools.poe2_scan_sleepers(category="all", limit=10)
     assert [s["name"] for s in mcp_data["top_skills"]] == [s.name for s in report.top_skills]
     assert "Belly of the Beast" in {u["name"] for u in mcp_data["top_uniques"]}
 

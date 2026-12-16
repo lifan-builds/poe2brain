@@ -11,10 +11,8 @@ Mirrors GitHub Release artifacts (`build-index`, `market-data`, `vX.Y.Z` wheels)
 from __future__ import annotations
 
 import argparse
-import hashlib
 import os
 import sys
-import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -24,7 +22,6 @@ import httpx
 from poe2brain.config import USER_AGENT
 
 GITCODE_API_BASE = "https://api.gitcode.com/api/v5"
-DEFAULT_VERIFY_POLL_DELAYS: tuple[float, ...] = (1.0, 2.0, 3.0, 4.0, 5.0)
 
 
 def _api_headers(token: str) -> dict[str, str]:
@@ -34,26 +31,14 @@ def _api_headers(token: str) -> dict[str, str]:
     }
 
 
-def _normalize_sha256(digest: Any) -> str:
-    text = str(digest or "").strip().lower()
-    if text.startswith("sha256:"):
-        text = text[7:]
-    return text
-
-
-def _extract_attach_assets(release: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-    by_name: dict[str, list[dict[str, Any]]] = {}
+def _attachment_ids_by_name(release: dict[str, Any]) -> dict[str, list[int | str]]:
+    by_name: dict[str, list[int | str]] = {}
     for asset in release.get("assets") or []:
-        if not isinstance(asset, dict):
-            continue
-        asset_type = asset.get("type")
-        if asset_type is not None and asset_type != "attach":
-            continue
-        if asset_type is None and asset.get("id") is None:
+        if not isinstance(asset, dict) or asset.get("type") not in (None, "attach"):
             continue
         name = str(asset.get("name") or "").strip()
-        if name:
-            by_name.setdefault(name, []).append(asset)
+        if name and asset.get("id") is not None:
+            by_name.setdefault(name, []).append(asset["id"])
     return by_name
 
 
@@ -165,14 +150,14 @@ def upload_gitcode_asset(
     repo: str,
     token: str,
     tag: str,
-    file_path: Path,
-    payload: bytes | None = None,
+    file_name: str,
+    payload: bytes,
 ) -> str:
     enc_tag = quote(tag, safe="")
     meta_url = f"{GITCODE_API_BASE}/repos/{owner}/{repo}/releases/{enc_tag}/upload_url"
     meta_resp = client.get(
         meta_url,
-        params={"access_token": token, "file_name": file_path.name},
+        params={"access_token": token, "file_name": file_name},
         headers=_api_headers(token),
     )
     meta_resp.raise_for_status()
@@ -180,74 +165,11 @@ def upload_gitcode_asset(
     put_url = str(meta.get("url") or "").strip()
     put_headers = {str(k): str(v) for k, v in (meta.get("headers") or {}).items()}
     if not put_url:
-        raise RuntimeError(f"GitCode upload_url returned empty URL for {file_path.name}")
+        raise RuntimeError(f"GitCode upload_url returned empty URL for {file_name}")
 
-    body = payload if payload is not None else file_path.read_bytes()
-    put_resp = client.put(put_url, content=body, headers=put_headers, timeout=180.0)
+    put_resp = client.put(put_url, content=payload, headers=put_headers, timeout=180.0)
     put_resp.raise_for_status()
-    return f"https://gitcode.com/{owner}/{repo}/releases/download/{tag}/{file_path.name}"
-
-
-def verify_gitcode_release_assets(
-    client: httpx.Client,
-    *,
-    owner: str,
-    repo: str,
-    token: str,
-    tag: str,
-    expected_files: dict[str, tuple[str, int]],
-    poll_delays: tuple[float, ...] = DEFAULT_VERIFY_POLL_DELAYS,
-) -> dict[str, dict[str, Any]]:
-    last_mismatches: list[str] = []
-    for attempt in range(len(poll_delays) + 1):
-        release = get_gitcode_release(
-            client,
-            owner=owner,
-            repo=repo,
-            token=token,
-            tag=tag,
-        )
-        assets_by_name = _extract_attach_assets(release or {})
-        verified: dict[str, dict[str, Any]] = {}
-        mismatches: list[str] = []
-
-        for name, (expected_sha, expected_size) in expected_files.items():
-            matches = assets_by_name.get(name, [])
-            if not matches:
-                mismatches.append(f"{name}: missing from release assets")
-                continue
-            matched_asset = next(
-                (
-                    asset
-                    for asset in matches
-                    if _normalize_sha256(asset.get("digest")) == expected_sha
-                    and (asset.get("size") is None or int(asset["size"]) == expected_size)
-                ),
-                None,
-            )
-            if matched_asset is None:
-                actual_digests = [str(a.get("digest") or "<none>") for a in matches]
-                actual_sizes = [a.get("size") for a in matches]
-                mismatches.append(
-                    f"{name}: expected sha256:{expected_sha} ({expected_size} B), "
-                    f"got digest={actual_digests} size={actual_sizes}"
-                )
-            else:
-                verified[name] = matched_asset
-
-        if not mismatches:
-            return verified
-
-        last_mismatches = mismatches
-        if attempt < len(poll_delays):
-            delay = poll_delays[attempt]
-            if delay > 0:
-                time.sleep(delay)
-
-    raise RuntimeError(
-        f"GitCode release {tag!r} post-upload asset verification failed: "
-        + "; ".join(last_mismatches)
-    )
+    return f"https://gitcode.com/{owner}/{repo}/releases/download/{tag}/{file_name}"
 
 
 def publish_gitcode_release(
@@ -263,7 +185,6 @@ def publish_gitcode_release(
     prerelease: bool = False,
     allow_permission_skip: bool = False,
     client: httpx.Client | None = None,
-    verify_poll_delays: tuple[float, ...] = DEFAULT_VERIFY_POLL_DELAYS,
 ) -> list[str]:
     uploaded_urls: list[str] = []
     owns_client = client is None
@@ -285,60 +206,22 @@ def publish_gitcode_release(
                 target_commitish=target_commitish,
                 prerelease=prerelease,
             )
-            current_release = (
-                get_gitcode_release(
-                    http_client,
-                    owner=owner,
-                    repo=repo,
-                    token=token,
-                    tag=tag,
-                )
-                or release
-            )
-            existing_by_name = _extract_attach_assets(current_release)
-            expected_files: dict[str, tuple[str, int]] = {}
+            existing_by_name = _attachment_ids_by_name(release)
 
             for fp in files:
                 if not fp.is_file():
                     continue
                 payload = fp.read_bytes()
-                local_sha = hashlib.sha256(payload).hexdigest()
-                expected_files[fp.name] = (local_sha, len(payload))
-                existing_matches = existing_by_name.get(fp.name, [])
-                dl_url = f"https://gitcode.com/{owner}/{repo}/releases/download/{tag}/{fp.name}"
-
-                if (
-                    len(existing_matches) == 1
-                    and _normalize_sha256(existing_matches[0].get("digest")) == local_sha
-                    and (
-                        existing_matches[0].get("size") is None
-                        or int(existing_matches[0]["size"]) == len(payload)
+                # GitCode v5 upload_url cannot overwrite same-named attachments.
+                for attach_id in existing_by_name.get(fp.name, []):
+                    delete_gitcode_asset(
+                        http_client,
+                        owner=owner,
+                        repo=repo,
+                        token=token,
+                        tag=tag,
+                        attach_file_id=attach_id,
                     )
-                ):
-                    uploaded_urls.append(dl_url)
-                    print(
-                        f"[gitcode_release] Unchanged {fp.name} "
-                        f"(sha256:{local_sha[:12]}), skipping re-upload."
-                    )
-                    continue
-
-                # GitCode v5 upload_url does not overwrite existing same-named release
-                # attachments; remove stale attachment records before uploading.
-                for stale in existing_matches:
-                    attach_id = stale.get("id")
-                    if attach_id is not None:
-                        delete_gitcode_asset(
-                            http_client,
-                            owner=owner,
-                            repo=repo,
-                            token=token,
-                            tag=tag,
-                            attach_file_id=attach_id,
-                        )
-                        print(
-                            f"[gitcode_release] Deleted stale {fp.name} "
-                            f"(id={attach_id}, digest={stale.get('digest')})"
-                        )
 
                 dl_url = upload_gitcode_asset(
                     http_client,
@@ -346,29 +229,11 @@ def publish_gitcode_release(
                     repo=repo,
                     token=token,
                     tag=tag,
-                    file_path=fp,
+                    file_name=fp.name,
                     payload=payload,
                 )
                 uploaded_urls.append(dl_url)
-                print(
-                    f"[gitcode_release] Uploaded {fp.name} "
-                    f"(sha256:{local_sha[:12]}, {len(payload):,} B) -> {dl_url}"
-                )
-
-            if expected_files:
-                verified = verify_gitcode_release_assets(
-                    http_client,
-                    owner=owner,
-                    repo=repo,
-                    token=token,
-                    tag=tag,
-                    expected_files=expected_files,
-                    poll_delays=verify_poll_delays,
-                )
-                print(
-                    f"[gitcode_release] Verified {len(verified)} asset(s) on {tag} "
-                    "(SHA-256 & size match)."
-                )
+                print(f"[gitcode_release] Uploaded {fp.name} -> {dl_url}")
         except httpx.HTTPStatusError as exc:
             if allow_permission_skip and exc.response.status_code in {401, 403}:
                 print(

@@ -230,7 +230,7 @@ def test_tcp_loopback_daemon_transport_works_cross_platform(tmp_path: Path) -> N
 def test_gpl_attribution_in_cli_version_and_mcp() -> None:
     from poe2brain import ATTRIBUTION, LICENSE_SPDX
     from poe2brain.config import REPO_ROOT
-    from poe2brain.mcp_server import mcp
+    from poe2brain.mcp import mcp
 
     runner = CliRunner()
     res_flag = runner.invoke(app, ["--version"])

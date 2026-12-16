@@ -13,12 +13,12 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.i18n.resolver import translate_query
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.service import KnowledgeService
 from poe2brain.knowledge.tablet.inspect import inspect_tablet
+from poe2brain.mcp import core_tools, knowledge_tools
 from poe2brain.pob.upgrades import execute_rank_uniques
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -112,16 +112,16 @@ def test_inspect_gem_and_search_include_unobtainable_flag(ks: KnowledgeService) 
     assert gem_data["obtainable"] is False
     assert gem_data["filtered_unobtainable"] is False
 
-    mcp_default = mcp_server.poe2_inspect_gem("Unerring Power")
+    mcp_default = knowledge_tools.poe2_inspect_gem("Unerring Power")
     assert mcp_default["obtainable"] is False
     assert mcp_default["filtered_unobtainable"] is True
-    mcp_hist = mcp_server.poe2_inspect_gem("Unerring Power", include_unobtainable=True)
+    mcp_hist = knowledge_tools.poe2_inspect_gem("Unerring Power", include_unobtainable=True)
     assert mcp_hist["obtainable"] is False
     assert mcp_hist["filtered_unobtainable"] is False
 
-    mcp_search_def = mcp_server.poe2_search_knowledge("Alignment", category="gem")
+    mcp_search_def = core_tools.poe2_search_knowledge("Alignment", category="gem")
     assert mcp_search_def.get("filtered_unobtainable")
-    mcp_search_inc = mcp_server.poe2_search_knowledge(
+    mcp_search_inc = core_tools.poe2_search_knowledge(
         "Alignment", category="gem", include_unobtainable=True
     )
     assert any(r["title"] == "Alignment I" for r in mcp_search_inc["results"])
@@ -143,7 +143,7 @@ def test_inspect_gem_and_search_include_unobtainable_flag(ks: KnowledgeService) 
 
     # Live canonical gems with inactive metadata alias rows (e.g. Spark) must NOT trigger warnings
     assert ks.find_filtered_unobtainable_gems("Spark", category="gem") == []
-    mcp_spark = mcp_server.poe2_search_knowledge("Spark", category="gem")
+    mcp_spark = core_tools.poe2_search_knowledge("Spark", category="gem")
     assert not mcp_spark.get("filtered_unobtainable")
 
 
@@ -440,7 +440,7 @@ def test_offline_passive_tree_search_5073_nodes_and_zero_or_noise(ks: KnowledgeS
     assert parsed["hits"][0]["node_id"] == "13228"
 
     # MCP category="tree" routes to full offline passive search
-    mcp_tree = mcp_server.poe2_search_knowledge("maximum Power Charges", category="tree", limit=10)
+    mcp_tree = core_tools.poe2_search_knowledge("maximum Power Charges", category="tree", limit=10)
     assert mcp_tree["total_nodes_scanned"] >= 5073
     assert any(h["node_id"] == "13228" for h in mcp_tree["hits"])
 

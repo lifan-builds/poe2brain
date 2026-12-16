@@ -13,8 +13,8 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from poe2brain import mcp_server
 from poe2brain.config import get_pob2_dir
+from poe2brain.mcp import common
 from poe2brain.mcp.common import get_mcp_server
 from poe2brain.models.builds import BuildStats, UnparsedModifier, WeaponSwapAudit
 from poe2brain.pob import BuildService
@@ -102,10 +102,10 @@ def pob(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pob_daemon_socket: Path
     monkeypatch.setenv("POE2BRAIN_NO_UPDATE_CHECK", "1")
     monkeypatch.setenv("POE2BRAIN_NO_AUTO_UPDATE", "1")
     monkeypatch.setenv(POB_SOCKET_ENV_VAR, str(pob_daemon_socket))
-    service = mcp_server.get_build_service()
+    service = common.get_build_service()
     assert service.bridge.ping()["hasNative10Data"]
     service.load_build(_build(), slot=SLOT)
-    mcp_server.save_pob_slot_snapshot(service, SLOT)
+    common.save_pob_slot_snapshot(service, SLOT)
     return service
 
 

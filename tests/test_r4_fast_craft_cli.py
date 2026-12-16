@@ -53,7 +53,7 @@ def test_fast_craft_module_has_zero_heavy_top_level_imports() -> None:
         "import json, sys, poe2brain.cli._fast_craft; "
         "heavy = ["
         "'typer', 'click', 'rich', 'pydantic', 'httpx', "
-        "'poe2brain.config', 'poe2brain.mcp_server', 'poe2brain.crafting.pool'"
+        "'poe2brain.config', 'poe2brain.mcp', 'poe2brain.crafting.pool'"
         "]; "
         "print(json.dumps([m for m in heavy if m in sys.modules]))"
     )

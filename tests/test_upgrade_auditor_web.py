@@ -425,8 +425,8 @@ def test_cli_audit_card_and_web_validation(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    from poe2brain import mcp_server as mcp_mod
     from poe2brain.config import get_pob2_paths
+    from poe2brain.mcp import common
     from poe2brain.pob.bridge import POB_SOCKET_ENV_VAR
 
     cache_dir = tmp_path / "cache"
@@ -434,7 +434,7 @@ def test_cli_audit_card_and_web_validation(
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(cache_dir))
     monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(get_pob2_paths().root_dir))
     monkeypatch.setenv(POB_SOCKET_ENV_VAR, str(pob_daemon_socket))
-    mcp_mod.close_services()
+    common.close_services()
 
     runner = CliRunner()
     out_card = tmp_path / "amazon_10d.html"

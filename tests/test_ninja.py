@@ -654,8 +654,8 @@ def test_character_challenge_returns_player_page(
 ) -> None:
     from typer.testing import CliRunner
 
-    from poe2brain import mcp_server
     from poe2brain.cli import app
+    from poe2brain.mcp import common, ninja_tools
 
     normal, _ = _mock_ninja_handler_factory("")
     requests = []
@@ -669,14 +669,14 @@ def test_character_challenge_returns_player_page(
     url = "https://poe.ninja/poe2/builds/forbiddenrites/character/acct-1234/TestChar?timemachine=day-2"
     client = _make_mock_http_client(upstream)
     with NinjaBuildsService(http_client=client, cache_dir=tmp_path) as svc:
-        monkeypatch.setattr(mcp_server, "get_ninja_service", lambda: svc)
+        monkeypatch.setattr(common, "get_ninja_service", lambda: svc)
         result = CliRunner().invoke(app, ["ninja", "character", url, "--json"])
         assert result.exit_code == 1
         error = json.loads(result.stdout)
         assert error["error_type"] == "BrowserVerificationRequired"
         assert error["browser_url"] == url
         assert "poe2 pob load" in error["hint"]
-        assert mcp_server.poe2_ninja_character(account_or_url=url) == error
+        assert ninja_tools.poe2_ninja_character(account_or_url=url) == error
         assert len(requests) == 2
 
 

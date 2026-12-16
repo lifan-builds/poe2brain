@@ -17,11 +17,9 @@ from poe2brain.cli import app
 from poe2brain.crafting.profit import CraftProfitScanner
 from poe2brain.filters.themes import parse_look_intent
 from poe2brain.http import Poe2HttpClient
-from poe2brain.mcp_server import (
-    execute_filter_generate,
-    execute_scan_arbitrage,
-    parse_unified_budget,
-)
+from poe2brain.mcp.common import parse_unified_budget
+from poe2brain.mcp.filter_tools import execute_filter_generate
+from poe2brain.mcp.trade_tools import execute_scan_arbitrage
 from poe2brain.ninja import NinjaBuildsService
 from poe2brain.pob.service import BuildService
 
@@ -267,7 +265,7 @@ def test_unified_arbitrage_budget_and_gold_flags(monkeypatch: pytest.MonkeyPatch
             captured["ladder"] = kwargs
             return _DummyModel({"mode": "ladder", **kwargs})
 
-    monkeypatch.setattr("poe2brain.mcp_server.get_arbitrage_scanner", lambda: _FakeScanner())
+    monkeypatch.setattr("poe2brain.mcp.common.get_arbitrage_scanner", lambda: _FakeScanner())
 
     res_scan = execute_scan_arbitrage(budget="5d", gold=50_000, live_books=False)
     assert res_scan["mode"] == "scan"
@@ -307,7 +305,7 @@ def test_cli_ninja_search_preset_sleeper_json(
         corpus_path=SAMPLE_FIXTURE_PATH,
         cache_dir=tmp_path,
     )
-    monkeypatch.setattr("poe2brain.mcp_server.get_ninja_service", lambda: svc)
+    monkeypatch.setattr("poe2brain.mcp.common.get_ninja_service", lambda: svc)
     try:
         res = runner.invoke(
             app,

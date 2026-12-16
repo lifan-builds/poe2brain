@@ -12,7 +12,7 @@ from rich.table import Table
 from poe2brain.cli.common import BuildLangOpt, JsonOpt, _run_cli, console
 from poe2brain.config import DEFAULT_LEAGUE, get_preferred_language
 from poe2brain.i18n.resolver import is_zh_language
-from poe2brain.mcp_server import ensure_pob_slot_loaded, get_build_service
+from poe2brain.mcp.common import ensure_pob_slot_loaded, get_build_service
 from poe2brain.upgrade_auditor import (
     UpgradeAuditReport,
     audit_build_upgrades,

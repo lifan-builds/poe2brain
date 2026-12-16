@@ -14,17 +14,14 @@ import pytest
 from poe2brain.crafting.profit import CraftProfitScanner
 from poe2brain.knowledge.regex import build_poe2_regex
 from poe2brain.knowledge.service import KnowledgeService
-from poe2brain.mcp_server import (
-    poe2_craft_odds,
-    poe2_regex,
-    split_multi_item_clipboard_dump,
-)
+from poe2brain.mcp.crafting_tools import poe2_craft_odds
+from poe2brain.mcp.knowledge_tools import poe2_regex
 from poe2brain.models.items import ItemRarity
 from poe2brain.models.trade import CurrencyQuote
 from poe2brain.pob.service import BuildService
 from poe2brain.trade.advisor import TradeAdvisor
 from poe2brain.trade.economy import EconomyService
-from poe2brain.trade.item_parser import parse_clipboard_item
+from poe2brain.trade.item_parser import parse_clipboard_item, split_multi_item_clipboard_dump
 
 CORPUS_PATH = Path(__file__).resolve().parent / "fixtures/sample_builds.json.gz"
 
@@ -348,7 +345,7 @@ def test_bilibili_untested_journeys_fuzzy_zh_10slot_budget_totem_swap_hc_and_non
 
     from poe2brain.config import normalize_league_name
     from poe2brain.knowledge import KnowledgeService, MetaService
-    from poe2brain.mcp_server import execute_plan_upgrades
+    from poe2brain.mcp.trade_tools import execute_plan_upgrades
     from poe2brain.pob.budget import BudgetOffer
     from poe2brain.pob.local_sync import candidate_local_pob2_build_dirs
 
@@ -404,11 +401,11 @@ def test_bilibili_untested_journeys_fuzzy_zh_10slot_budget_totem_swap_hc_and_non
         divine_exalted = 10.0
 
     monkeypatch.setattr(
-        "poe2brain.mcp_server.get_economy_service",
+        "poe2brain.mcp.common.get_economy_service",
         lambda: type("E", (), {"get_reference_rates": lambda self, lg=None: _FakeRates()})(),
     )
-    monkeypatch.setattr("poe2brain.mcp_server.get_build_service", lambda: shared_pob_service)
-    monkeypatch.setattr("poe2brain.mcp_server.ensure_pob_slot_loaded", lambda *a, **kw: None)
+    monkeypatch.setattr("poe2brain.mcp.common.get_build_service", lambda: shared_pob_service)
+    monkeypatch.setattr("poe2brain.mcp.common.ensure_pob_slot_loaded", lambda *a, **kw: None)
 
     ten_slots = [
         (

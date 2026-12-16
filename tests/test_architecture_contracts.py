@@ -100,13 +100,13 @@ _COLD_IMPORT_LEAF_FIRST = (
     "poe2brain.trade",
     # Setup / MCP / CLI
     "poe2brain.setup",
-    "poe2brain.mcp_server",
+    "poe2brain.mcp",
     "poe2brain.cli",
 )
 
 _COLD_IMPORT_REVERSE = (
     "poe2brain.cli",
-    "poe2brain.mcp_server",
+    "poe2brain.mcp",
     "poe2brain.pob.service",
     "poe2brain.pob.fix_gaps.parsers",
     "poe2brain.pob.spirit.knapsack",

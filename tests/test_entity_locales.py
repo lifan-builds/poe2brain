@@ -9,12 +9,11 @@ from unittest.mock import Mock
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server as mcp
 from poe2brain.cli import app
 from poe2brain.cli._fast_common import _fast_preferred_lang
 from poe2brain.config import GameRealm, get_preferred_language
 from poe2brain.i18n import resolve_entity
-from poe2brain.mcp import common
+from poe2brain.mcp import common, core_tools, knowledge_tools, pob_tools, trade_tools
 from poe2brain.trade.ee2_bundle import get_default_bundle
 from poe2brain.trade.item_parser import parse_clipboard_item
 
@@ -30,7 +29,7 @@ def isolated_locale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
     monkeypatch.setenv("POE2BRAIN_NO_UPDATE_CHECK", "1")
     monkeypatch.delenv("POE2BRAIN_LANG", raising=False)
-    mcp.poe2_init(GameRealm.INTERNATIONAL)
+    knowledge_tools.poe2_init(GameRealm.INTERNATIONAL)
 
 
 @pytest.mark.parametrize("lang,gem,unique,base,keystone", NAMES)
@@ -49,40 +48,40 @@ def test_official_names_round_trip_and_query(
 
     # Input recognition is independent of the selected output language.
     assert get_preferred_language() == "en"
-    batch = mcp.poe2_search_knowledge(queries=[x[2] for x in entities], limit=1)
+    batch = core_tools.poe2_search_knowledge(queries=[x[2] for x in entities], limit=1)
     assert [q["results"][0]["title"] for q in batch["queries"]] == [x[1] for x in entities]
     assert "names_i18n" not in batch
-    assert mcp.poe2_inspect_gem(gem)["name"] == "Spark"
-    assert mcp.poe2_inspect_unique(unique)["name"] == "Astramentis"
-    assert mcp.poe2_inspect_base(base)["name"] == "Stellar Amulet"
-    english = mcp.poe2_explain_mechanic("Chaos Inoculation")
+    assert knowledge_tools.poe2_inspect_gem(gem)["name"] == "Spark"
+    assert knowledge_tools.poe2_inspect_unique(unique)["name"] == "Astramentis"
+    assert knowledge_tools.poe2_inspect_base(base)["name"] == "Stellar Amulet"
+    english = knowledge_tools.poe2_explain_mechanic("Chaos Inoculation")
 
-    mcp.poe2_init(GameRealm.INTERNATIONAL, lang=lang)
-    card = mcp.poe2_explain_mechanic(keystone)
+    knowledge_tools.poe2_init(GameRealm.INTERNATIONAL, lang=lang)
+    card = knowledge_tools.poe2_explain_mechanic(keystone)
     assert card["topic"] == card["entity"]["name"] == "Chaos Inoculation"
     assert card["facts"] == english["facts"]
     assert card["names_i18n"]["keystone"]["Chaos Inoculation"] == keystone
     assert "English" in card["language_notice"]
-    assert mcp.poe2_inspect_gem("Spark")["names_i18n"]["gem"]["Spark"] == gem
-    item = mcp.poe2_inspect_unique(unique)
+    assert knowledge_tools.poe2_inspect_gem("Spark")["names_i18n"]["gem"]["Spark"] == gem
+    item = knowledge_tools.poe2_inspect_unique(unique)
     assert item["names_i18n"]["unique"]["Astramentis"] == unique
     assert item["names_i18n"]["base_item"]["Stellar Amulet"] == base
     assert "names_zh" not in item
-    search = mcp.poe2_search_knowledge(keystone, category="keystone", limit=1)
+    search = core_tools.poe2_search_knowledge(keystone, category="keystone", limit=1)
     assert search["names_i18n"]["keystone"]["Chaos Inoculation"] == keystone
 
 
 @pytest.mark.parametrize("gem,unique,base", [row[1:4] for row in NAMES])
 def test_trade_nameplates(gem: str, unique: str, base: str) -> None:
     text = f"Rarity: Unique\n{unique}\n{base}\n--------\nItem Level: 82"
-    parsed = mcp.poe2_parse_item(text)
+    parsed = trade_tools.poe2_parse_item(text)
     assert parsed["name"] == "Astramentis"
     assert parsed["base_type"] == "Stellar Amulet"
     assert "Astramentis\nStellar Amulet" in parsed["pob_item_text"]
     item = parse_clipboard_item(text, bundle=get_default_bundle())
     assert (item.name, item.base_type) == ("Astramentis", "Stellar Amulet")
-    assert mcp.poe2_parse_item(f"Rarity: Gem\n{gem}")["name"] == "Spark"
-    rare = mcp.poe2_parse_item(f"Rarity: Rare\n{unique}\n{base}")
+    assert trade_tools.poe2_parse_item(f"Rarity: Gem\n{gem}")["name"] == "Spark"
+    rare = trade_tools.poe2_parse_item(f"Rarity: Rare\n{unique}\n{base}")
     assert (rare["name"], rare["base_type"]) == (unique, "Stellar Amulet")
 
 
@@ -93,20 +92,20 @@ def test_language_switch_and_cli_rendering(monkeypatch: pytest.MonkeyPatch) -> N
         assert result.exit_code == 0, result.output
         assert lang in json.loads(result.stdout)["supported"]
         assert get_preferred_language() == _fast_preferred_lang() == lang
-        assert mcp.poe2_inspect_gem("Spark")["names_locale"] == lang
+        assert knowledge_tools.poe2_inspect_gem("Spark")["names_locale"] == lang
         display = runner.invoke(app, ["wiki", "gem", "Spark"])
         assert display.exit_code == 0, display.output
         assert gem in display.stdout and "English" in display.stdout
     monkeypatch.setenv("POE2BRAIN_LANG", "en")
     assert get_preferred_language() == _fast_preferred_lang() == "en"
-    assert "names_i18n" not in mcp.poe2_inspect_gem("Искра")
+    assert "names_i18n" not in knowledge_tools.poe2_inspect_gem("Искра")
     translation = runner.invoke(app, ["translate", "Spark", "--to", "ru,ko,ja", "--json"])
     assert json.loads(translation.stdout)["translations"] == {r[0]: r[1] for r in NAMES}
     assert resolve_entity("Unknown Entity", target_locale="ru") is None
 
 
 async def test_mcp_lang_override_and_typed_names(monkeypatch: pytest.MonkeyPatch) -> None:
-    mcp.poe2_init(GameRealm.INTERNATIONAL, lang="ko")
+    knowledge_tools.poe2_init(GameRealm.INTERNATIONAL, lang="ko")
     service = Mock()
     stats = {
         "character_name": "Spark",
@@ -125,15 +124,15 @@ async def test_mcp_lang_override_and_typed_names(monkeypatch: pytest.MonkeyPatch
     assert report["names_i18n"]["skill"] == {"Spark": "スパーク", "Fireball": "ファイヤーボール"}
     assert report["names_i18n"]["keystone"]["Chaos Inoculation"] == NAMES[2][-1]
     assert get_preferred_language() == "ko"
-    zh = mcp.poe2_pob_stats(lang="zh-CN")
+    zh = pob_tools.poe2_pob_stats(lang="zh-CN")
     assert zh["names_zh"]["skill"]["Spark"] == "电球"
     assert "names_i18n" not in zh
 
 
 def test_shared_han_label_respects_language_preference() -> None:
-    mcp.poe2_init(GameRealm.INTERNATIONAL, lang="zh-TW")
+    knowledge_tools.poe2_init(GameRealm.INTERNATIONAL, lang="zh-TW")
     assert resolve_entity("切除", category="gem") == "Excise"
-    mcp.poe2_init(GameRealm.INTERNATIONAL, lang="ja")
+    knowledge_tools.poe2_init(GameRealm.INTERNATIONAL, lang="ja")
     assert resolve_entity("切除", category="gem") == "Excision"
-    assert mcp.poe2_inspect_gem("切除")["name"] == "Excision"
-    assert mcp.poe2_inspect_unique("贖罪")["name"] == "Redemption"
+    assert knowledge_tools.poe2_inspect_gem("切除")["name"] == "Excision"
+    assert knowledge_tools.poe2_inspect_unique("贖罪")["name"] == "Redemption"

@@ -14,13 +14,13 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server as mcp_mod
 from poe2brain.cli import app
 from poe2brain.config import REPO_ROOT, get_pob2_paths
 from poe2brain.filters import (
     extract_build_filter_context,
     extract_build_filter_context_from_xml,
 )
+from poe2brain.mcp import common
 from poe2brain.ninja import NinjaBuildsService, decode_pob2_code_to_xml
 from poe2brain.pob import (
     BuildService,
@@ -101,13 +101,13 @@ def _load_sample_corpus_builds(count: int = 4) -> list[dict[str, object]]:
 
 def test_singleton_bridge_reuse_across_services(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("POE2BRAIN_POB_SOCKET", raising=False)
-    mcp_mod.close_services()
+    common.close_services()
     close_default_pob2_bridge()
     try:
         b_default = get_default_pob2_bridge()
         svc_default = get_default_build_service()
         svc_direct = BuildService()
-        svc_mcp = mcp_mod.get_build_service()
+        svc_mcp = common.get_build_service()
         ninja = NinjaBuildsService()
         try:
             svc_ninja = ninja._ensure_build_service()
@@ -126,7 +126,7 @@ def test_singleton_bridge_reuse_across_services(monkeypatch: pytest.MonkeyPatch)
         finally:
             ninja.close()
     finally:
-        mcp_mod.close_services()
+        common.close_services()
         close_default_pob2_bridge()
 
 
@@ -298,7 +298,7 @@ def test_zero_luajit_xml_fast_path_for_filter_generation(
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(cache_dir))
     monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(real_pob2))
     monkeypatch.delenv("POE2BRAIN_POB_SOCKET", raising=False)
-    mcp_mod.close_services()
+    common.close_services()
     close_default_pob2_bridge()
 
     def _forbid_luajit_boot(self: Pob2Bridge) -> None:

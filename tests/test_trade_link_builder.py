@@ -10,10 +10,10 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.config import CN_MARKET_URL, GameRealm, normalize_league_name
 from poe2brain.http import GGGRateLimiter, Poe2HttpClient
+from poe2brain.mcp import core_tools, knowledge_tools
 from poe2brain.trade.link_builder import (
     TRADE_LINK_PRESETS,
     build_trade_link,
@@ -278,7 +278,7 @@ def test_cn_realm_returns_cn_guide_without_international_http(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
-    mcp_server.poe2_init(GameRealm.CN)
+    knowledge_tools.poe2_init(GameRealm.CN)
 
     def _boom(_request: httpx.Request) -> httpx.Response:
         raise AssertionError("CN realm must never POST to international Trade2 API")
@@ -306,7 +306,7 @@ def test_cli_and_mcp_trade_link_offline_and_discovery(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
-    mcp_server.poe2_init(GameRealm.INTERNATIONAL)
+    knowledge_tools.poe2_init(GameRealm.INTERNATIONAL)
     runner = CliRunner()
 
     presets_cli = runner.invoke(app, ["trade", "link", "--list-presets", "--json"])
@@ -355,13 +355,13 @@ def test_cli_and_mcp_trade_link_offline_and_discovery(
     assert rich_cli.exit_code == 0, rich_cli.output
     assert "https://www.pathofexile.com/trade2/search/poe2/" in rich_cli.stdout
 
-    mcp_presets = mcp_server.poe2_trade_link(list_presets=True)
+    mcp_presets = core_tools.poe2_trade_link(list_presets=True)
     assert mcp_presets["count"] >= 14
 
-    mcp_stats = mcp_server.poe2_trade_link(search_stats="flat cold", category="ring")
+    mcp_stats = core_tools.poe2_trade_link(search_stats="flat cold", category="ring")
     assert mcp_stats["stats"][0]["trade_ids"] == ["explicit.stat_4067062424"]
 
-    mcp_link = mcp_server.poe2_trade_link(
+    mcp_link = core_tools.poe2_trade_link(
         preset="triple_flat_ring",
         base_type="Breach Ring",
         max_price="10d",
@@ -453,7 +453,7 @@ def test_strict_aps_bounds(spec: str, expected: dict[str, float]) -> None:
 
 def test_localized_cn_trade2_guide(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
-    mcp_server.poe2_init(GameRealm.CN)
+    knowledge_tools.poe2_init(GameRealm.CN)
     res = build_trade_link(
         unique_name="无根之源",
         base_type="宝钻",
@@ -488,7 +488,7 @@ def test_multi_slot_defaults_offline_and_opens_staggered(monkeypatch):
     assert all("?q=" in url for url in urls)
     assert events == [urls[0], 3, urls[1]]
     events.clear()
-    result = mcp_server.poe2_trade_link(
+    result = core_tools.poe2_trade_link(
         category=["bow", "ring"], max_price="2ex", open_browser=True
     )
     assert [link["trade_url"] for link in result["links"]] == urls

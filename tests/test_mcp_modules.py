@@ -21,7 +21,7 @@ from poe2brain.setup.mcp_clients import CORE_MCP_TOOL_NAMES
 def test_startup_and_directory_are_lazy(tmp_path):
     probe = """
 import asyncio, sys
-from poe2brain.mcp_server import get_mcp_server
+from poe2brain.mcp import get_mcp_server
 from poe2brain.mcp.catalog import MODULE_TOOLS
 
 server = get_mcp_server("core")
@@ -53,8 +53,8 @@ assert domains & sys.modules.keys() == {
 )
 async def test_stdio_profile_precedence(tmp_path, env, flags, count):
     params = StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "poe2brain.mcp_server", *flags],
+        command="poe2brain-mcp",
+        args=flags,
         env={
             "HOME": str(tmp_path),
             "POE2BRAIN_CACHE_DIR": str(tmp_path / "cache"),

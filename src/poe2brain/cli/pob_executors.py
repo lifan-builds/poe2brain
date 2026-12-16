@@ -10,13 +10,6 @@ from poe2brain.pob.arguments import coerce_str_list, normalize_pob_objective, pa
 from poe2brain.pob.operations import PobOperations
 from poe2brain.pob.slot_state import _HYDRATED_SLOTS, ensure_pob_slot_loaded, save_pob_slot_snapshot
 
-
-def _mcp() -> Any:
-    from poe2brain import mcp_server
-
-    return mcp_server
-
-
 _CLI_LIGHT_SVC: Any = None
 
 
@@ -34,7 +27,7 @@ def _close_cli_pob_service() -> None:
 
 
 class _LightPobService(PobOperations):
-    """Lightweight CLI BuildService facade avoiding eager `mcp_server`/`BuildService` imports."""
+    """Lightweight CLI BuildService facade avoiding eager `MCP`/`BuildService` imports."""
 
     def load_build(
         self,
@@ -123,12 +116,14 @@ class _LightPobService(PobOperations):
 
 
 def _use_direct_cli_pob() -> bool:
-    return "poe2brain.mcp_server" not in sys.modules
+    return "poe2brain.mcp" not in sys.modules
 
 
 def get_build_service() -> Any:
     if not _use_direct_cli_pob():
-        return _mcp().get_build_service()
+        from poe2brain.mcp import common
+
+        return common.get_build_service()
     global _CLI_LIGHT_SVC
     from poe2brain.pob.bridge import get_default_pob2_bridge
 
@@ -140,7 +135,9 @@ def get_build_service() -> Any:
 
 def normalize_item_text_for_pob2(raw_text: str) -> str:
     if not _use_direct_cli_pob():
-        return str(_mcp().normalize_item_text_for_pob2(raw_text))
+        from poe2brain.mcp import common
+
+        return str(common.normalize_item_text_for_pob2(raw_text))
     stripped = raw_text.strip().replace("\r\n", "\n")
     if not stripped:
         raise ValueError("Item text cannot be empty.")
@@ -189,8 +186,10 @@ def execute_pob_ablate(
     pairs: int = 0,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
+        from poe2brain.mcp import pob_tools
+
         return dict(
-            _mcp().execute_pob_ablate(
+            pob_tools.execute_pob_ablate(
                 slot=slot,
                 kind=kind,
                 top_k=top_k,
@@ -221,8 +220,10 @@ def execute_pob_calc_breakdown(
     max_mods: int = 40,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
+        from poe2brain.mcp import pob_tools
+
         return dict(
-            _mcp().execute_pob_calc_breakdown(
+            pob_tools.execute_pob_calc_breakdown(
                 query=query, slot=slot, skill_group=skill_group, max_mods=max_mods
             )
         )
@@ -245,8 +246,10 @@ def execute_pob_compare(
     guide_text: str | None = None,
 ) -> dict[str, Any]:
     if guide_text is not None or not _use_direct_cli_pob():
+        from poe2brain.mcp import pob_tools
+
         return dict(
-            _mcp().execute_pob_compare(
+            pob_tools.execute_pob_compare(
                 slot_a=slot_a,
                 slot_b=slot_b,
                 dewater=dewater,
@@ -303,8 +306,10 @@ def execute_pob_fix_gaps(
     apply: bool = False,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
+        from poe2brain.mcp import pob_tools
+
         return dict(
-            _mcp().execute_pob_fix_gaps(
+            pob_tools.execute_pob_fix_gaps(
                 slot=slot,
                 target_ele_resist=target_ele_resist,
                 target_chaos_resist=target_chaos_resist,
@@ -343,8 +348,10 @@ def execute_pob_hc_audit(
     character_name: str | None = None,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
+        from poe2brain.mcp import pob_tools
+
         return dict(
-            _mcp().execute_pob_hc_audit(
+            pob_tools.execute_pob_hc_audit(
                 source=source,
                 client_log=client_log,
                 death_recap=death_recap,
@@ -381,7 +388,9 @@ def execute_pob_hc_audit(
 
 
 def execute_pob_import_character(*args: Any, **kwargs: Any) -> dict[str, Any]:
-    return dict(_mcp().execute_pob_import_character(*args, **kwargs))
+    from poe2brain.mcp import pob_tools
+
+    return dict(pob_tools.execute_pob_import_character(*args, **kwargs))
 
 
 def execute_pob_radius_jewels(
@@ -393,8 +402,10 @@ def execute_pob_radius_jewels(
     top_n: int = 10,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
+        from poe2brain.mcp import pob_tools
+
         return dict(
-            _mcp().execute_pob_radius_jewels(
+            pob_tools.execute_pob_radius_jewels(
                 jewel_name=jewel_name,
                 slot=slot,
                 stat=stat,
@@ -417,7 +428,9 @@ def execute_pob_radius_jewels(
 
 def execute_pob_redo(*, slot: str = "main") -> dict[str, Any]:
     if not _use_direct_cli_pob():
-        return dict(_mcp().execute_pob_redo(slot=slot))
+        from poe2brain.mcp import pob_tools
+
+        return dict(pob_tools.execute_pob_redo(slot=slot))
     svc = get_build_service()
     ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
     res = svc._redo_with_history(slot=slot)
@@ -439,8 +452,10 @@ def execute_pob_spirit(
     apply: bool = False,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
+        from poe2brain.mcp import pob_tools
+
         return dict(
-            _mcp().execute_pob_spirit(
+            pob_tools.execute_pob_spirit(
                 slot=slot,
                 weapon_set=weapon_set,
                 extra_spirit=extra_spirit,
@@ -486,8 +501,10 @@ def execute_pob_supports(
     check_only: bool = False,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
+        from poe2brain.mcp import pob_tools
+
         return dict(
-            _mcp().execute_pob_supports(
+            pob_tools.execute_pob_supports(
                 slot=slot,
                 group_index=group_index,
                 replace_gem_slot=replace_gem_slot,
@@ -533,8 +550,10 @@ def execute_pob_tree(
     targets: Any = None,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
+        from poe2brain.mcp import pob_tools
+
         return dict(
-            _mcp().execute_pob_tree(
+            pob_tools.execute_pob_tree(
                 mode=mode,
                 slot=slot,
                 stat=stat,
@@ -564,7 +583,9 @@ def execute_pob_tree(
 
 def execute_pob_undo(*, slot: str = "main") -> dict[str, Any]:
     if not _use_direct_cli_pob():
-        return dict(_mcp().execute_pob_undo(slot=slot))
+        from poe2brain.mcp import pob_tools
+
+        return dict(pob_tools.execute_pob_undo(slot=slot))
     svc = get_build_service()
     ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
     res = svc._undo_with_history(slot=slot)
@@ -618,8 +639,10 @@ def execute_pob_what_if(
         merged_equips = resolved_single
 
     if not _use_direct_cli_pob():
+        from poe2brain.mcp import pob_tools
+
         return dict(
-            _mcp().execute_pob_what_if(
+            pob_tools.execute_pob_what_if(
                 slot=slot,
                 equip_items=merged_equips,
                 edit_slot=edit_slot,
@@ -686,8 +709,10 @@ def execute_pob_verify(
     level: int | None = None,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
+        from poe2brain.mcp import pob_tools
+
         return dict(
-            _mcp().execute_pob_verify(
+            pob_tools.execute_pob_verify(
                 expect=expect,
                 metric=metric,
                 slot=slot,

@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server as mcp
 from poe2brain.cli import app
 from poe2brain.config import REPO_ROOT, get_pob2_paths
 from poe2brain.knowledge.zh_aliases import chinese_build_report, translate_zh_query
+from poe2brain.mcp import core_tools, pob_tools, trade_tools
 from poe2brain.ninja.xml_inspector import inspect_pob2_xml_or_code
 from poe2brain.pob.bridge import POB_SOCKET_ENV_VAR
 from poe2brain.trade.advisor import _should_route_to_economy
@@ -61,7 +61,7 @@ def test_chinese_build_report_through_pob_cli_and_mcp(
     assert loaded.exit_code == 0, loaded.output
     english = json.loads(loaded.output)
     assert english["main_skill"] == "Ice Shot" and "names_zh" not in english
-    zh = mcp.poe2_pob_stats(slot=slot, lang="zh")
+    zh = pob_tools.poe2_pob_stats(slot=slot, lang="zh")
     assert zh["main_skill"] == "Ice Shot"
     assert zh["names_zh"]["skill"]["Ice Shot"] == "冰霜射击"
     assert zh["names_zh"]["ascendancy"]["Amazon"] == "亚马逊"
@@ -81,16 +81,16 @@ def test_socket_nickname_requests_clipboard_before_market_access(
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
     (tmp_path / "realm").write_text("cn")
     for response in (
-        mcp.poe2_search_knowledge("六孔音叉"),
-        mcp.poe2_price_check("音叉 6 孔"),
-        mcp.poe2_currency_price("6孔音叉"),
+        core_tools.poe2_search_knowledge("六孔音叉"),
+        trade_tools.poe2_price_check("音叉 6 孔"),
+        trade_tools.poe2_currency_price("6孔音叉"),
     ):
         assert response["item_name"] == "音叉"
         assert response["socket_count"] == 6 and "Ctrl+C" in response["error"]
         assert "estimated_exalted" not in response
-    other = mcp.poe2_currency_price("四孔没见过的俗称")
+    other = trade_tools.poe2_currency_price("四孔没见过的俗称")
     assert (other["socket_count"], other["item_name"]) == (4, "没见过的俗称")
-    assert mcp.poe2_search_knowledge("六孔猎首")["results"][0]["title"] == "Headhunter"
+    assert core_tools.poe2_search_knowledge("六孔猎首")["results"][0]["title"] == "Headhunter"
 
 
 def test_clipboard_prices_compare_equipment_with_the_same_number_of_sockets():

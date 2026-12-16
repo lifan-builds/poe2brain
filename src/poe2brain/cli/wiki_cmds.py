@@ -26,12 +26,6 @@ def Table(*args: Any, **kwargs: Any) -> Any:
     return _RichTable(*args, **kwargs)
 
 
-def _mcp() -> Any:
-    from poe2brain import mcp_server
-
-    return mcp_server
-
-
 def get_knowledge_service() -> Any:
     global _LOCAL_KNOWLEDGE_SVC
     if _LOCAL_KNOWLEDGE_SVC is None:
@@ -73,42 +67,44 @@ def execute_inspect_companion(**kwargs: Any) -> dict[str, Any]:
 def execute_inspect_ascendancy(*args: Any, **kwargs: Any) -> dict[str, Any]:
     import sys
 
-    if "poe2brain.mcp_server" in sys.modules:
-        return dict(_mcp().execute_inspect_ascendancy(*args, **kwargs))
+    if "poe2brain.mcp" in sys.modules or kwargs.get("blind") or kwargs.get("diff_from"):
+        from poe2brain.mcp import knowledge_tools
+
+        return dict(knowledge_tools.execute_inspect_ascendancy(*args, **kwargs))
     name_or_class = kwargs.get("name_or_class")
-    class_filter = kwargs.get("class_filter")
-    blind = bool(kwargs.get("blind", False))
-    diff_from = kwargs.get("diff_from")
-    if name_or_class and not blind and not diff_from:
+    if name_or_class:
         return dict(
             get_knowledge_service().inspect_ascendancy(name_or_class).model_dump(mode="json")
         )
-    if not name_or_class and not blind and not diff_from:
-        svc = get_knowledge_service()
-        classes = svc.list_classes()
-        ascendancies = svc.list_ascendancies(class_name=class_filter)
-        from poe2brain.config import POE2_PATCH
+    from poe2brain.config import POE2_PATCH
 
-        return {
-            "patch": POE2_PATCH,
-            "class_filter": class_filter,
-            "class_count": len(classes),
-            "ascendancy_count": len(ascendancies),
-            "classes": [c.model_dump(mode="json") for c in classes],
-            "ascendancies": [a.model_dump(mode="json") for a in ascendancies],
-        }
-    return dict(_mcp().execute_inspect_ascendancy(*args, **kwargs))
+    class_filter = kwargs.get("class_filter")
+    svc = get_knowledge_service()
+    classes = svc.list_classes()
+    ascendancies = svc.list_ascendancies(class_name=class_filter)
+    return {
+        "patch": POE2_PATCH,
+        "class_filter": class_filter,
+        "class_count": len(classes),
+        "ascendancy_count": len(ascendancies),
+        "classes": [c.model_dump(mode="json") for c in classes],
+        "ascendancies": [a.model_dump(mode="json") for a in ascendancies],
+    }
 
 
 def execute_meta_ladder(*args: Any, **kwargs: Any) -> dict[str, Any]:
-    return dict(_mcp().execute_meta_ladder(*args, **kwargs))
+    from poe2brain.mcp import knowledge_tools
+
+    return dict(knowledge_tools.execute_meta_ladder(*args, **kwargs))
 
 
 def execute_regex(*args: Any, **kwargs: Any) -> dict[str, Any]:
     import sys
 
-    if "poe2brain.mcp_server" in sys.modules or kwargs.get("slot") or kwargs.get("from_build"):
-        return dict(_mcp().execute_regex(*args, **kwargs))
+    if "poe2brain.mcp" in sys.modules or kwargs.get("slot") or kwargs.get("from_build"):
+        from poe2brain.mcp import knowledge_tools
+
+        return dict(knowledge_tools.execute_regex(*args, **kwargs))
     from poe2brain.knowledge.regex.builder import build_poe2_regex
     from poe2brain.models.common import coerce_str_list
 
@@ -139,8 +135,10 @@ def execute_regex(*args: Any, **kwargs: Any) -> dict[str, Any]:
 def execute_relic_plan(*args: Any, **kwargs: Any) -> dict[str, Any]:
     import sys
 
-    if "poe2brain.mcp_server" in sys.modules:
-        return dict(_mcp().execute_relic_plan(*args, **kwargs))
+    if "poe2brain.mcp" in sys.modules:
+        from poe2brain.mcp import knowledge_tools
+
+        return dict(knowledge_tools.execute_relic_plan(*args, **kwargs))
     from poe2brain.knowledge.relic import run_relic_tool
 
     return dict(
@@ -151,8 +149,10 @@ def execute_relic_plan(*args: Any, **kwargs: Any) -> dict[str, Any]:
 def execute_tablet_plan(*args: Any, **kwargs: Any) -> dict[str, Any]:
     import sys
 
-    if "poe2brain.mcp_server" in sys.modules:
-        return dict(_mcp().execute_tablet_plan(*args, **kwargs))
+    if "poe2brain.mcp" in sys.modules:
+        from poe2brain.mcp import knowledge_tools
+
+        return dict(knowledge_tools.execute_tablet_plan(*args, **kwargs))
     from poe2brain.knowledge.tablet import run_tablet_tool
 
     return dict(

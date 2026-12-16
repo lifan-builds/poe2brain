@@ -12,9 +12,9 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.knowledge.service import KnowledgeService
+from poe2brain.mcp import core_tools, knowledge_tools
 from poe2brain.pob import BuildService
 from poe2brain.pob.budget import BudgetOffer, plan_budget_upgrades
 from poe2brain.pob.optimizer import (
@@ -107,7 +107,7 @@ def test_wiki_mechanic_verify_cli_and_mcp() -> None:
         for c in data_inf["cards"]
     )
 
-    mcp_res = mcp_server.poe2_explain_mechanic(verify=True)
+    mcp_res = knowledge_tools.poe2_explain_mechanic(verify=True)
     assert mcp_res["conflict_count"] == 0
     assert mcp_res["verified_count"] >= 25
     assert mcp_res["checked_cards"] >= 50
@@ -156,11 +156,11 @@ def test_wiki_companion_query_tameable_cli_and_mcp(
     assert all(c["is_tameable_beast"] for c in cli_data["companions"])
 
     # MCP facade execute_inspect_companion + poe2_search_knowledge category routing
-    exec_data = mcp_server.execute_inspect_companion(query="Beetle", tameable=True, limit=5)
+    exec_data = knowledge_tools.execute_inspect_companion(query="Beetle", tameable=True, limit=5)
     assert exec_data["count"] >= 1
     assert all(c["is_tameable_beast"] for c in exec_data["companions"])
 
-    mcp_search = mcp_server.poe2_search_knowledge("Beetle", category="tameable", limit=5)
+    mcp_search = core_tools.poe2_search_knowledge("Beetle", category="tameable", limit=5)
     assert mcp_search["count"] >= 1
     assert all(c["is_tameable_beast"] for c in mcp_search["companions"])
 

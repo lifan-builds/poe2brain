@@ -12,9 +12,9 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.http import GGGRateLimiter, Poe2HttpClient
+from poe2brain.mcp import common, core_tools
 from poe2brain.models.ninja import NinjaSnapshotInfo
 from poe2brain.ninja.fetchers import assert_not_protected_url
 from poe2brain.ninja.scoring import (
@@ -298,10 +298,10 @@ def test_cli_and_mcp_ninja_search_expose_new_fields(
             cache_dir=tmp_path / "cache",
             auto_sync_index=False,
         ) as svc:
-            monkeypatch.setattr(mcp_server, "get_ninja_service", lambda: svc)
+            monkeypatch.setattr(common, "get_ninja_service", lambda: svc)
 
             # MCP payload
-            mcp_res = mcp_server.poe2_ninja_search(
+            mcp_res = core_tools.poe2_ninja_search(
                 league="HC Forbidden Rites", ascendancy="Titan"
             )
             assert mcp_res["mode"] == "hc_trade"

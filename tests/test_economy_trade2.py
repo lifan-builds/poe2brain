@@ -1287,7 +1287,7 @@ async def test_html_cloudflare_challenge_detected_and_stale_cache_preserved(
 
     from poe2brain.cli import app
     from poe2brain.http import BrowserVerificationRequired, aget_cached_json, get_cached_json
-    from poe2brain.mcp_server import format_domain_error
+    from poe2brain.mcp.common import format_domain_error
 
     html_challenge = (
         "<!doctype html><html><head><title>Just a moment...</title></head>"

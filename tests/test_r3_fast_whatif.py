@@ -17,9 +17,9 @@ from unittest.mock import MagicMock
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.config import REPO_ROOT, get_pob2_dir
+from poe2brain.mcp import common
 from poe2brain.mcp.common import get_mcp_server
 from poe2brain.models.builds import BuildStats, GemEdit
 from poe2brain.pob.ablate import ablate_build
@@ -218,8 +218,8 @@ def test_gem_edits_cli_preview_mcp_apply_and_history(
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
     monkeypatch.setenv("POE2BRAIN_NO_UPDATE_CHECK", "1")
     monkeypatch.setenv("POE2BRAIN_NO_AUTO_UPDATE", "1")
-    monkeypatch.setattr(mcp_server, "get_build_service", lambda: svc)
-    snapshot = mcp_server.save_pob_slot_snapshot(svc, slot)
+    monkeypatch.setattr(common, "get_build_service", lambda: svc)
+    snapshot = common.save_pob_slot_snapshot(svc, slot)
     xml = snapshot.read_text(encoding="utf-8")
     edits: list[GemEdit] = [
         {"skill_group": group, "gem": "Ice Shot", "op": "set", "level": 19, "quality": 0},

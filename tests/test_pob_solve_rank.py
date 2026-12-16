@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from poe2brain import mcp_server
 from poe2brain.cli import app
 from poe2brain.config import get_pob2_dir
+from poe2brain.mcp import common, pob_tools
 from poe2brain.pob import BuildService, Pob2Bridge
 from poe2brain.pob.upgrades import execute_rank_uniques
 from poe2brain.pob.what_if import execute_solve_for
@@ -100,15 +100,15 @@ def test_cli_and_mcp_modes(
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
     monkeypatch.setenv("POE2BRAIN_NO_UPDATE_CHECK", "1")
     monkeypatch.setenv("POE2BRAIN_NO_AUTO_UPDATE", "1")
-    monkeypatch.setattr(mcp_server, "get_build_service", lambda: ranger)
-    snapshot = mcp_server.save_pob_slot_snapshot(ranger, "main")
+    monkeypatch.setattr(common, "get_build_service", lambda: ranger)
+    snapshot = common.save_pob_slot_snapshot(ranger, "main")
     original = snapshot.read_bytes()
     runner = CliRunner()
     target = f"Life={ranger.get_stats().life + 25}"
     template = "+# to maximum Life"
-    solved = mcp_server.poe2_pob_what_if(solve_for=template, target=target)
+    solved = pob_tools.poe2_pob_what_if(solve_for=template, target=target)
     assert solved["after_stats"]["Life"] >= solved["threshold"]
-    rejected = mcp_server.poe2_pob_what_if(solve_for=template, target=target, apply=True)
+    rejected = pob_tools.poe2_pob_what_if(solve_for=template, target=target, apply=True)
     assert rejected["error_type"] == "ValueError"
     cli = runner.invoke(
         app, ["pob", "what-if", "--solve-for", template, "--target", target, "--json"]
@@ -116,7 +116,7 @@ def test_cli_and_mcp_modes(
     assert cli.exit_code == 0, cli.output
     assert json.loads(cli.stdout)["value_needed"] == solved["value_needed"]
 
-    ranked = mcp_server.poe2_pob_eval_item(rank_uniques_slot="Ring 2", limit=60)
+    ranked = pob_tools.poe2_pob_eval_item(rank_uniques_slot="Ring 2", limit=60)
     rows = ranked["ranked"]
     assert rows[0]["delta"]["CombinedDPS"] > 0
     ring = next(row for row in rows if row["name"] == "Andvarius")
