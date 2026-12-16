@@ -491,7 +491,7 @@ def _validate_gem_edits(edits: Sequence[GemEdit]) -> list[GemEdit]:
         fields = edit.keys() - {"skill_group", "gem", "op"}
         if edit["op"] == "set":
             if not fields or "support" in fields:
-                raise ValueError("set requires level, quality or enabled")
+                raise ValueError("set requires level, quality, enabled or a weapon set binding")
         elif edit["op"] == "replace_support":
             if fields != {"support"}:
                 raise ValueError("replace_support requires the new support name in support")
@@ -509,6 +509,8 @@ def what_if(
     add_mod_lines: Sequence[str] | None = None,
     remove_mod_substrings: Sequence[str] | None = None,
     set_quality: int | None = None,
+    main_skill_group: int | None = None,
+    main_active_skill: int | None = None,
     gem_edits: Sequence[GemEdit] | None = None,
     alloc_node_ids: Sequence[int] | None = None,
     dealloc_node_ids: Sequence[int] | None = None,
@@ -550,7 +552,8 @@ def what_if(
         eff_level = int(eff_level)
 
     edits = _validate_gem_edits(gem_edits) if gem_edits else []
-    if not edits and not apply and not borrow_from_slot and not include_scenario_matrix:
+    switch_skill = main_skill_group is not None or main_active_skill is not None
+    if not (edits or switch_skill or apply or borrow_from_slot or include_scenario_matrix):
         fast_report = _try_simulate_what_if_fast(
             service,
             slot=slot,
@@ -784,17 +787,32 @@ def what_if(
                 )
             )
 
-        if edits:
-            # Edits can depend on earlier removals or swaps. Probe them as one ordered change.
+        if edits or switch_skill:
+            # A selected active can depend on earlier edits in this group.
             all_pieces_noop = False
-            label = ", ".join(f"{e['skill_group']}:{e['gem']}" for e in edits)
+            labels = [f"{e['skill_group']}:{e['gem']}" for e in edits]
+            if switch_skill:
+                labels.append(
+                    f"Main group {main_skill_group or 'current'}, "
+                    f"active {main_active_skill or 'default'}"
+                )
+
+            def edit_skills(target: str) -> None:
+                if edits:
+                    service.bridge.call("edit_gems", {"slot": target, "edits": edits})
+                if switch_skill:
+                    params: dict[str, Any] = {"slot": target}
+                    if main_skill_group is not None:
+                        params["group"] = main_skill_group
+                    if main_active_skill is not None:
+                        params["active"] = main_active_skill
+                    service.bridge.call("select_main_skill", params)
+
             pieces.append(
                 (
-                    label,
-                    "gem_edits",
-                    lambda target: service.bridge.call(
-                        "edit_gems", {"slot": target, "edits": edits}
-                    ),
+                    ", ".join(labels),
+                    "main_skill_group" if switch_skill else "gem_edits",
+                    edit_skills,
                 )
             )
 

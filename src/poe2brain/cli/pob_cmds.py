@@ -203,6 +203,10 @@ def pob_audit_cmd(
         sus_s = data["sustainable_pinnacle_stats"]
         eff_lang = lang if lang is not None else get_preferred_language()
         console.print(_display_pob_selection(sus_s, eff_lang), markup=False)
+        for row in data.get("affinities", ()):
+            console.print(
+                f"{row['name']} — {row['tag']} {row['count']}/{row['required_count']}", markup=False
+            )
         if is_zh_language(eff_lang):
             typer.echo(format_audit_zh(data, locale=_normalize_locale(eff_lang)))
             return
@@ -1611,6 +1615,12 @@ def pob_what_if_cmd(
         int | None,
         typer.Option("--set-quality", help="Override Quality % on --edit-slot."),
     ] = None,
+    main_skill_group: Annotated[
+        int | None, typer.Option("--main-skill-group", min=1, help="1-based main skill group.")
+    ] = None,
+    main_active_skill: Annotated[
+        int | None, typer.Option("--main-active-skill", min=1, help="1-based active within group.")
+    ] = None,
     gem_edit: Annotated[
         list[str] | None,
         typer.Option(
@@ -1618,7 +1628,7 @@ def pob_what_if_cmd(
             help=(
                 'Repeatable JSON, e.g. {"skill_group": 1, "gem": "Spark", "op": "set", '
                 '"level": 20}. '
-                "Use set (level, quality, enabled), add_support, replace_support "
+                "Use set (level, quality, enabled, set1/set2/set3), add_support, replace_support "
                 "(new name in support), or remove. Groups are 1-based."
             ),
         ),
@@ -1680,6 +1690,8 @@ def pob_what_if_cmd(
             add_mod_lines=add_mod,
             remove_mod_substrings=remove_mod,
             set_quality=set_quality,
+            main_skill_group=main_skill_group,
+            main_active_skill=main_active_skill,
             gem_edits=[json.loads(edit) for edit in gem_edit] if gem_edit else None,
             alloc_node_ids=alloc_node,
             dealloc_node_ids=dealloc_node,

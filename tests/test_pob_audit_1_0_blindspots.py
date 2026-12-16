@@ -607,3 +607,21 @@ def test_audit_build_surfaces_blindspots_and_critical_tag(set_count: int) -> Non
     assert any(
         w.startswith("[CRITICAL] Unmodeled PoB2 mechanic (Gem Studded)") for w in audit.warnings
     )
+
+
+@pytest.mark.parametrize("es", [1, 399, 400])
+def test_small_es_does_not_mask_low_chaos_mitigation(es):
+    from poe2brain.pob.hc_audit import _evaluate_hc_rip_risks
+
+    stats = BuildStats(
+        level=90,
+        life=3000,
+        life_unreserved=3000,
+        energy_shield=es,
+        chaos_resist=10,
+        chaos_max_hit=3500,
+    )
+    risks, *_ = _evaluate_hc_rip_risks(stats)
+    codes = {r.risk_id for r in risks}
+    assert ("chaos_2x_es_vulnerability" in codes) == (es >= 400)
+    assert ("low_chaos_mitigation" in codes) == (es < 400)

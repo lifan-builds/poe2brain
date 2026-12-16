@@ -593,17 +593,24 @@ return function(ctx)
 		}
 	end
 
-	local function selectImportedSkillGroup(index)
+	local function selectImportedSkillGroup(index, active)
 		local build = ctx.build
 		local group = build.skillsTab.socketGroupList[index]
 		if not group or group.enabled == false or not group.displaySkillList or #group.displaySkillList == 0 then
 			error("Choose an enabled skill group from skill_groups (requested " .. tostring(index) .. ")", 0)
 		end
+		if active then
+			if not group.displaySkillList[active] then
+				error("Unknown active skill " .. active .. " in group " .. index, 0)
+			end
+			group.mainActiveSkill = active
+			group.mainActiveSkillCalcs = active
+		end
 		local saved = build.savers.Poe2Brain
 		ctx.rememberSourceSkillGroup(saved and saved.sourceSocketGroup or build.mainSocketGroup, true)
 		build.mainSocketGroup = index
 		ctx.refreshBuild()
-		if (ctx.extractStatsTable().EffectiveDPS or 0) <= 0 and #group.displaySkillList > 1 then
+		if not active and (ctx.extractStatsTable().EffectiveDPS or 0) <= 0 and #group.displaySkillList > 1 then
 			local origMainActive = group.mainActiveSkill or 1
 			local bestSub, bestSubDps = origMainActive, 0
 			for subIdx = 1, #group.displaySkillList do
@@ -782,6 +789,18 @@ return function(ctx)
 				local gem = gems[index]
 				if edit.enabled and not gem.enabled and supportSlot then
 					checkedSupport(slot, edit.skill_group, gem.gemData.id, supportSlot)
+				end
+				if edit.set1 ~= nil or edit.set2 ~= nil or edit.set3 ~= nil then
+					if skills:IsSocketGroupWeaponSetLocked(group) then
+						error("Weapon set is locked for skill group " .. edit.skill_group, 0)
+					end
+					group.set3 = isGroupSet3Enabled(group)
+					for _, key in ipairs({ "set1", "set2", "set3" }) do
+						if edit[key] ~= nil then group[key] = edit[key] end
+					end
+					if group.set1 == false and group.set2 == false and not group.set3 then
+						error("Select a weapon set for skill group " .. edit.skill_group, 0)
+					end
 				end
 				if edit.level then gem.level = edit.level end
 				if edit.quality then gem.quality = edit.quality end

@@ -233,6 +233,25 @@ def test_ablate_node_orphan_graph_and_path_contribution(monkeypatch: pytest.Monk
         },
     )
 
+    def batch(method, params):
+        assert method == "ablate_slots_batch"
+        assert [s["removeNodeIds"] for s in params["scenarios"]] == [[5], [2, 3, 4], [4], [6]]
+        return {
+            "fastCoW": True,
+            "results": [
+                {"id": "node:5", "fallbackRequired": True},
+                *[
+                    {
+                        "id": sc["id"],
+                        "ok": True,
+                        "stats": svc.node_diffs.pop(tuple(sc["removeNodeIds"]))["after"],
+                    }
+                    for sc in params["scenarios"][1:]
+                ],
+            ],
+        }
+
+    monkeypatch.setattr(svc.bridge, "call", batch)
     rep = ablate_build(svc, "main", kind="node", top_k=10)
     assert isinstance(rep, BuildAblationReport)
     assert rep.complete is True
@@ -633,3 +652,34 @@ def test_real_pob2_derive_auto_craft_targets(
     assert len(boots_plan.derived_targets) == 2
     assert boots_plan.plan.expected_cost_exalted > 0.0
     assert len(boots_plan.plan.policy_steps) >= 1
+
+
+@pytest.mark.parametrize("ws", [1, 2, 3])
+def test_ablate_active_weapons(ws: int) -> None:
+    from poe2brain.pob.slots import WEAPON_SLOTS
+
+    svc = _FakeBuildService(
+        base_stats=BuildStats(weapon_set=ws),
+        items=[{"slot": s} for pair in WEAPON_SLOTS.values() for s in pair],
+    )
+    rep = ablate_build(svc, "main", kind="item")
+    assert {e.target_id for e in rep.entries} == {f"item:{s}" for s in WEAPON_SLOTS[ws]}
+
+
+def test_batch_nodes_match_serial(amazon_service, monkeypatch):
+    from unittest.mock import Mock
+
+    svc, _ = amazon_service
+    serial_diff = Mock(wraps=svc.diff_passive_nodes)
+    monkeypatch.setattr(svc, "diff_passive_nodes", serial_diff)
+    batch = ablate_build(svc, "main", kind="node", top_k=10, max_candidates_per_kind=10)
+    assert batch.complete and len(batch.entries) == 10
+    assert serial_diff.call_count < 10
+    serial_diff.reset_mock()
+    monkeypatch.setattr(
+        "poe2brain.pob.ablate._try_ablate_slots_batch",
+        lambda service, slot, scenarios: {s["id"]: (None, True, None) for s in scenarios},
+    )
+    serial = ablate_build(svc, "main", kind="node", top_k=10, max_candidates_per_kind=10)
+    assert serial_diff.call_count == 10
+    assert batch.entries == serial.entries

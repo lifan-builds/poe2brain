@@ -208,10 +208,7 @@ def parse_rate_limit_headers(headers: Mapping[str, str]) -> list[RateLimitWindow
     rules_raw = lower.get("x-rate-limit-rules", "")
     rules = [r.strip() for r in rules_raw.split(",") if r.strip()]
     if not rules:
-        if "x-rate-limit-ip" in lower or "x-rate-limit-ip-state" in lower:
-            rules = ["Ip"]
-        else:
-            return []
+        rules = ["Ip", "Account"]
 
     windows: list[RateLimitWindow] = []
     for rule in rules:

@@ -901,9 +901,14 @@ def test_version_stamped_skill_and_plugin_auto_sync(
         '{"name": "poe2brain", "version": "new"}\n', encoding="utf-8"
     )
 
-    # Fake home with ONLY ~/.agents/skills/poe2brain and ~/.gemini/config/plugins/poe2brain
-    # already installed (~/.claude/skills/poe2brain is NOT installed and must NOT be created!)
     fake_home = tmp_path / "home"
+    extra_skills = [
+        fake_home / host / "skills" / "poe2brain" / "SKILL.md"
+        for host in (".codex", ".config/opencode", ".cursor")
+    ]
+    for skill in extra_skills:
+        skill.parent.mkdir(parents=True)
+        skill.write_text("# Old Skill")
     agents_skill = fake_home / ".agents" / "skills" / "poe2brain" / "SKILL.md"
     agents_skill.parent.mkdir(parents=True)
     agents_skill.write_text("# Old Skill\n", encoding="utf-8")
@@ -924,6 +929,7 @@ def test_version_stamped_skill_and_plugin_auto_sync(
     synced = maybe_sync_installed_setup_on_version_change(
         repo_dir=src_root, home=fake_home, allow_in_tests=True
     )
+    assert all(skill.read_text() == "# Fresh Skill vNEW\n" for skill in extra_skills)
     assert str(agents_skill) in synced
     assert str(gemini_plugin) in synced
     assert agents_skill.read_text(encoding="utf-8") == "# Fresh Skill vNEW\n"

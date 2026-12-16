@@ -897,6 +897,9 @@ def wiki_unique_cmd(
             console.print(f"  [dim]{imp}[/dim]")
         for exp in data.get("explicits", []):
             console.print(f"  • {exp}")
+        for row in data.get("affinities", ()):
+            console.print(f"  {row['name_en']} ({row['required_count']} × {row['tag']})")
+            console.print(row["effect_text"], markup=False)
 
     _run_cli(json_output, _compute, _render)
 

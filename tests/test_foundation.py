@@ -1078,3 +1078,10 @@ def test_pob2_additional_attack_time_pin() -> None:
         skill = skills.split(f'name = "{name}"', 1)[1].split("\n}", 1)[0]
         assert f"additionalAttackTime = {seconds}," in skill
     assert "additionalAttackTime" in (paths.src_dir / "Modules/CalcOffence.lua").read_text()
+
+
+def test_rate_limit_account_without_rules() -> None:
+    headers = {"X-Rate-Limit-Account": "2:10:60", "X-Rate-Limit-Account-State": "2:10:0"}
+    assert parse_rate_limit_headers(headers)[0].is_exhausted
+    headers["X-Rate-Limit-Ip"] = "4:10:60"
+    assert [w.rule for w in parse_rate_limit_headers(headers)] == ["Ip", "Account"]

@@ -176,6 +176,7 @@ _AUDIT_DUPLICATED_BULK_KEYS: frozenset[str] = frozenset(
 
 _AUDIT_OMIT_WHEN_EMPTY_KEYS: frozenset[str] = frozenset(
     {
+        "affinities",
         "stripped_flags",
         "unparsed_modifiers",
         "unselected_quest_rewards",

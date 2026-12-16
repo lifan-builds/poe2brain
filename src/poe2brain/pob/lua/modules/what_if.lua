@@ -119,6 +119,13 @@ return function(ctx)
 		return { ok = true, activeSlot = ctx.activeSlot }
 	end
 
+	methods.select_main_skill = function(params)
+		local entry = ctx.ensureSlot(ctx.normalizeSlotName(params, "slot"), false)
+		ctx.selectImportedSkillGroup(params.group or ctx.build.mainSocketGroup, params.active)
+		ctx.finalizeSlotMutation(entry)
+		return { ok = true }
+	end
+
 	methods.switch_slot = function(params)
 		if not params or not params.slot then
 			error("params.slot is required", 0)
@@ -514,6 +521,11 @@ return function(ctx)
 		end
 		local cleaned = rawStr:gsub("Unique ID:%s*[0-9a-fA-F]+", "Unique ID: <id>")
 		return cleaned:match("^%s*(.-)%s*$")
+	end
+
+	local function nodeNeedsMainMode(node)
+		return (node.grantedSkills and #node.grantedSkills > 0)
+			or node.dn == "Giant's Blood" or node.dn == "Instruments of Power" or node.dn == "Lord of the Wilds"
 	end
 
 	local function captureFastCowState(build, opts)
@@ -1115,14 +1127,14 @@ return function(ctx)
 				if not node then
 					error("Unknown passive nodeId " .. tostring(rawId), 0)
 				end
-				if node.grantedSkills or node.dn == "Giant's Blood" or node.dn == "Instruments of Power" or node.dn == "Lord of the Wilds" then
+				if nodeNeedsMainMode(node) then
 					return { fastCoW = false, fallbackRequired = true, reason = "tree_keystone_requires_main_mode" }
 				end
 			end
 			for _, rawId in ipairs(deallocNodeIds or {}) do
 				local nid = tonumber(rawId)
 				local node = nid and build.spec.nodes[nid]
-				if node and (node.grantedSkills or node.dn == "Giant's Blood" or node.dn == "Instruments of Power" or node.dn == "Lord of the Wilds") then
+				if node and nodeNeedsMainMode(node) then
 					return { fastCoW = false, fallbackRequired = true, reason = "tree_keystone_requires_main_mode" }
 				end
 			end
@@ -1506,10 +1518,13 @@ return function(ctx)
 					end
 				end
 
+				if sc.includeDependents then
+					fallbackReason = "tree_needs_dependent_nodes"
+				end
 				if not fallbackReason and #removeNodeIds > 0 then
 					for _, rawId in ipairs(removeNodeIds) do
 						local node = build.spec and build.spec.nodes and build.spec.nodes[tonumber(rawId)]
-						if node and (node.grantedSkills or node.dn == "Giant's Blood" or node.dn == "Instruments of Power" or node.dn == "Lord of the Wilds") then
+						if node and nodeNeedsMainMode(node) then
 							fallbackReason = "tree_keystone_requires_main_mode"
 							break
 						end

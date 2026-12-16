@@ -1427,8 +1427,13 @@ return function(ctx)
 
 					local baseOut = override and (capturedBaseEnv and capturedBaseEnv.player and capturedBaseEnv.player.output or calcFunc(override, false)) or calcBase
 					local baseStats = ctx.extractStatsTable(baseOut)
-					local useFull = (override == nil) and (safeNum(baseStats.FullDPS, 0) > 0)
-					local baseDps = useFull and safeNum(baseStats.FullDPS, 0) or safeNum(baseStats.EffectiveDPS, 0)
+					local useFull = (override == nil) and (group.includeInFullDPS == true) and (safeNum(baseStats.FullDPS, 0) > 0)
+					-- EffectiveDPS includes other groups' FullDPS even when this group is excluded.
+					local function rankingDps(stats)
+						if useFull then return safeNum(stats.FullDPS, 0) end
+						return math.max(stats.PlayerSkillDPS, stats.MinionSkillDPS or 0)
+					end
+					local baseDps = rankingDps(baseStats)
 					baseDpsOut = baseDps
 					baseManaCost = safeNum(baseStats.ManaCost, 0)
 					baseSpiritUnres = safeNum(baseStats.SpiritUnreserved, 0)
@@ -1466,7 +1471,7 @@ return function(ctx)
 					local function matchesBaseSnapshot(out)
 						if not out then return false end
 						local pStats = ctx.extractStatsTable(out)
-						local pDps = useFull and safeNum(pStats.FullDPS, 0) or safeNum(pStats.EffectiveDPS, 0)
+						local pDps = rankingDps(pStats)
 						local dpsTol = math.max(1e-2, math.abs(baseDps) * 1e-6)
 						return math.abs(pDps - baseDps) <= dpsTol
 							and math.abs(safeNum(pStats.ManaCost, 0) - baseManaCost) <= 1e-2
@@ -1538,7 +1543,7 @@ return function(ctx)
 									group.displayGemList = savedDisplayGemList
 									if okRem and remOut then
 										local remStats = ctx.extractStatsTable(remOut)
-										local remDps = useFull and safeNum(remStats.FullDPS, 0) or safeNum(remStats.EffectiveDPS, 0)
+										local remDps = rankingDps(remStats)
 										local dpsLossPct = baseDps > 0 and ((remDps - baseDps) / baseDps * 100.0) or 0.0
 										local dpsContribPct = remDps > 0 and ((baseDps - remDps) / remDps * 100.0) or (baseDps > 0 and 100.0 or 0.0)
 										local impRow = {
@@ -1606,7 +1611,7 @@ return function(ctx)
 
 					local function populateCandidateFromOutput(entry, out, replacedName)
 						local afterStats = ctx.extractStatsTable(out)
-						local newDps = useFull and safeNum(afterStats.FullDPS, 0) or safeNum(afterStats.EffectiveDPS, 0)
+						local newDps = rankingDps(afterStats)
 						local delta = newDps - baseDps
 						local mCost = safeNum(afterStats.ManaCost, 0)
 						local mPerSec = safeNum(afterStats.ManaPerSecondCost, 0)

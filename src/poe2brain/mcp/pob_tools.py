@@ -576,6 +576,8 @@ def execute_pob_what_if(
     add_mod_lines: Sequence[str] | str | None = None,
     remove_mod_substrings: Sequence[str] | str | None = None,
     set_quality: int | None = None,
+    main_skill_group: int | None = None,
+    main_active_skill: int | None = None,
     gem_edits: Sequence[GemEdit] | None = None,
     alloc_node_ids: Sequence[int] | None = None,
     dealloc_node_ids: Sequence[int] | None = None,
@@ -614,6 +616,8 @@ def execute_pob_what_if(
 
         if (
             equip_items
+            or main_skill_group is not None
+            or main_active_skill is not None
             or gem_edits
             or edit_slot
             or add_mod_lines
@@ -666,6 +670,8 @@ def execute_pob_what_if(
         add_mod_lines=common._coerce_str_list(add_mod_lines) or None,
         remove_mod_substrings=common._coerce_str_list(remove_mod_substrings) or None,
         set_quality=set_quality,
+        main_skill_group=main_skill_group,
+        main_active_skill=main_active_skill,
         gem_edits=gem_edits,
         alloc_node_ids=list(alloc_node_ids) if alloc_node_ids else None,
         dealloc_node_ids=list(dealloc_node_ids) if dealloc_node_ids else None,
@@ -783,6 +789,8 @@ def poe2_pob_what_if(
     apply: bool = False,
     solve_for: str | None = None,
     target: str | None = None,
+    main_skill_group: int | None = None,
+    main_active_skill: int | None = None,
     gem_edits: list[GemEdit] | None = None,
     optimize_goal: Literal["dps", "ehp"] | None = None,
     points: int = 4,
@@ -806,6 +814,8 @@ def poe2_pob_what_if(
             add_mod_lines=add_mod_lines,
             remove_mod_substrings=remove_mod_substrings,
             set_quality=set_quality,
+            main_skill_group=main_skill_group,
+            main_active_skill=main_active_skill,
             gem_edits=gem_edits,
             alloc_node_ids=alloc_node_ids,
             dealloc_node_ids=dealloc_node_ids,

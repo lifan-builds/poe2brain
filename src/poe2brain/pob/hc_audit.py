@@ -356,9 +356,10 @@ def _evaluate_hc_rip_risks(
             )
         )
 
+    significant_es = sust_stats.energy_shield >= 400.0
     if (
         not has_ci
-        and sust_stats.energy_shield >= 400.0
+        and significant_es
         and (
             sust_stats.energy_shield > sust_stats.life_unreserved
             or sust_stats.life_unreserved < 2000.0
@@ -428,7 +429,7 @@ def _evaluate_hc_rip_risks(
         )
 
     if not has_ci and "Chaos" not in unknown_resists:
-        if sust_stats.energy_shield > 0 and (
+        if significant_es and (
             sust_stats.chaos_resist < 75.0 or sust_stats.chaos_max_hit < 12000.0
         ):
             c_sev: Literal["critical", "high"] = (

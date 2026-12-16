@@ -76,6 +76,9 @@ _ZH_PROP_KEY_MAP: dict[str, str] = {
     "符文": "Rune",
     "护盾": "Energy Shield",
     "護盾": "Energy Shield",
+    "符文结界": "Runic Ward",
+    "符文結界": "Runic Ward",
+    "符文保護": "Runic Ward",
     "结界": "Ward",
     "結界": "Ward",
 }
@@ -102,6 +105,7 @@ _POB_STRUCTURAL_PREFIXES: tuple[str, ...] = (
     "evasion rating:",
     "energy shield:",
     "ward:",
+    "runic ward:",
     "spirit:",
     "physical damage:",
     "elemental damage:",

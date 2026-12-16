@@ -994,3 +994,27 @@ def test_resistance_flux_rules_and_breach_ring_warning(engine: ModPoolEngine) ->
     breach_warns = collect_1_0_crafting_pool_warnings(breach_ring, [max_q])
     assert any("50%" in w and "Breach Ring" in w for w in breach_warns)
     assert collect_1_0_crafting_pool_warnings(ring, [max_q]) == []
+
+
+def test_omen_of_putrefaction_corrupted_six_desecrated_mods():
+    from poe2brain.trade.item_parser import parse_clipboard_item
+
+    raw = """Rarity: Rare
+Doom Grip
+Iron Ring
+--------
+Item Level: 82
+--------
++70 to maximum Life (desecrated)
++60 to maximum Mana (desecrated)
+Adds 1 to 2 Fire Damage to Attacks (desecrated)
++20% to Cold Resistance (desecrated)
++18% to Fire Resistance (desecrated)
++19% to Lightning Resistance (desecrated)
+--------
+Corrupted"""
+    parsed = parse_clipboard_item(raw)
+    assert parsed.corrupted and not parsed.veiled_desecrated
+    assert (parsed.prefix_count, parsed.suffix_count) == (3, 3)
+    assert (parsed.open_prefixes, parsed.open_suffixes) == (0, 0)
+    assert [m.domain for m in parsed.mods] == [ModDomain.DESECRATED] * 6

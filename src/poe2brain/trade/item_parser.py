@@ -787,6 +787,9 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
     fractured = False
     mirrored = False
     veiled_desecrated = False
+    from poe2brain.knowledge.affinities import granted_affinity
+
+    affinities = []
     granted_skills: list[str] = []
     mods: list[ParsedMod] = []
     unrecognized_mods: list[str] = []
@@ -829,6 +832,9 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
         )
         matched = match_mod_line(clean_text, domain=match_dom, bundle=bundle)
         tids = list(matched.trade_ids) if matched else []
+        if match_dom == "explicit" and (affinity := granted_affinity(clean_text)):
+            affinities.append(affinity)
+            tids = [affinity["trade_stat_id"]]
         if (
             not tids
             and eff_domain in _UNRECOGNIZED_CHECK_DOMAINS
@@ -1034,6 +1040,7 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
 
         if (
             not seen_item_level
+            and granted_affinity(first) is None
             and area_level is None
             and category not in ("Jewel", "Abyss Jewel", "Relic")
             and not match_mod_line(sec[0], domain="explicit", bundle=bundle)
@@ -1059,6 +1066,7 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
                 probe_hash not in bundle.stat_by_match_str
                 and sec[0] not in bundle.stat_by_match_str
                 and not sec[0].startswith("Grants Skill:")
+                and granted_affinity(first) is None
             ):
                 continue
 
@@ -1186,6 +1194,7 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
         mirrored=mirrored,
         veiled_desecrated=veiled_desecrated,
         granted_skills=granted_skills,
+        affinities=affinities,
         mods=mods,
         stale_base_warnings=stale_base_warnings,
         unrecognized_mods=unrecognized_mods,

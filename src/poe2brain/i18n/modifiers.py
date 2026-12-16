@@ -256,6 +256,12 @@ def canonical_item_modifier(line: str) -> str:
     tags = _TAGS_RE.match(line)[0]  # type: ignore[index]
     raw_body = " ".join(line[len(tags) :].split())
 
+    if raw_body.endswith("Affinity"):
+        from poe2brain.knowledge.affinities import granted_affinity
+
+        if affinity := granted_affinity(raw_body):
+            return tags + "Grants " + affinity["name_en"]
+
     special = _translate_special_cn_line(raw_body)
     if special:
         return tags + special
@@ -404,6 +410,8 @@ _CN_PROPERTIES = {
     "暴击几率": "Critical Hit Chance",
     "装填时间": "Reload Time",
     "符文结界": "Runic Ward",
+    "符文結界": "Runic Ward",
+    "符文保護": "Runic Ward",
     "格挡几率": "Block chance",
     "区域等级": "Area Level",
     "引路石阶级": "Waystone Tier",

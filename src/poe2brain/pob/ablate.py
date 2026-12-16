@@ -16,6 +16,7 @@ from poe2brain.knowledge.tree import PassiveTree, load_passive_tree
 from poe2brain.models.builds import BuildStats
 from poe2brain.models.common import Poe2Model
 from poe2brain.pob.bridge import Pob2BridgeError
+from poe2brain.pob.slots import WEAPON_SLOTS, weapon_set_for_slot
 from poe2brain.pob.stats import _to_build_stats
 
 if TYPE_CHECKING:
@@ -43,10 +44,7 @@ _ITEM_FOOTER_FLAGS: frozenset[str] = frozenset(
 )
 
 _CORE_GEAR_SLOT_ORDER: dict[str, int] = {
-    "Weapon 1": 0,
-    "Weapon 1 Swap": 0,
-    "Weapon 2": 1,
-    "Weapon 2 Swap": 1,
+    **{slot: i for pair in WEAPON_SLOTS.values() for i, slot in enumerate(pair)},
     "Body Armour": 2,
     "Helmet": 3,
     "Gloves": 4,
@@ -629,9 +627,7 @@ def _ablate_items(
         eq_slot = str(it.get("slot") or "").strip()
         if not eq_slot:
             continue
-        if active_ws == 1 and eq_slot in ("Weapon 1 Swap", "Weapon 2 Swap"):
-            continue
-        if active_ws == 2 and eq_slot in ("Weapon 1", "Weapon 2"):
+        if weapon_set_for_slot(eq_slot) not in (None, active_ws):
             continue
         if eq_slot.startswith(("Flask", "Charm")):
             if not it.get("active"):
@@ -838,50 +834,46 @@ def _ablate_nodes(
     items: list[AblationItem] = []
     skipped: list[str] = []
 
-    for nid in selected_ids:
+    removals = {nid: [nid, *sorted(orphans_by_id.get(nid, ()))] for nid in selected_ids}
+    scenarios = [
+        {"id": f"node:{nid}", "removeNodeIds": ids, "includeDependents": not use_tree_graph}
+        for nid, ids in removals.items()
+    ]
+    batch = _try_ablate_slots_batch(service, slot, scenarios) or {}
+    for nid, remove_ids in removals.items():
         prio, name, ntype = raw_candidates[nid]
         target_id = f"node:{nid}"
-        try:
-            if use_tree_graph:
-                orphaned_set = orphans_by_id.get(nid, set())
-                remove_ids = [nid, *sorted(orphaned_set)]
+        after, fallback, error = batch.get(target_id, (None, False, "missing batch result"))
+        orphaned_count = len(remove_ids) - 1
+        dps_before, ehp_before = base_stats.effective_dps, base_stats.total_ehp
+        if fallback:
+            try:
                 diff = service.diff_passive_nodes(
-                    remove_node_ids=remove_ids,
-                    slot=slot,
-                    include_dependents=False,
+                    remove_node_ids=remove_ids, slot=slot, include_dependents=not use_tree_graph
                 )
-                orphaned_count = len(orphaned_set)
-            else:
-                diff = service.diff_passive_nodes(
-                    remove_node_ids=[nid],
-                    slot=slot,
-                    include_dependents=True,
-                )
-                removed_nodes = diff.get("removedNodes") or ()
-                orphaned_count = max(0, len(removed_nodes) - 1)
-        except Exception as exc:
-            skipped.append(f"{target_id}:{name} ({exc})")
+            except Exception as exc:
+                skipped.append(f"{target_id}:{name} ({exc})")
+                continue
+            if not use_tree_graph:
+                orphaned_count = max(0, len(diff.get("removedNodes") or ()) - 1)
+            before_map, after_map = diff["before"], diff["after"]
+            dps_keys = ("EffectiveDPS", "FullDPS", "CombinedDPS", "TotalDPS")
+            dps_before = _extract_stat_float(before_map, *dps_keys) or dps_before
+            dps_after = _extract_stat_float(after_map, *dps_keys)
+            ehp_before = _extract_stat_float(before_map, "TotalEHP") or ehp_before
+            ehp_after = _extract_stat_float(after_map, "TotalEHP")
+            sp_diff = _extract_stat_float(after_map, "Spirit", "SpiritUnreserved") - (
+                _extract_stat_float(before_map, "Spirit", "SpiritUnreserved")
+            )
+        elif after is not None:
+            dps_after, ehp_after = after.effective_dps, after.total_ehp
+            sp_diff = after.spirit_total - base_stats.spirit_total
+        else:
+            skipped.append(f"{target_id}:{name} ({error})")
             continue
-
-        before_map = diff.get("before") or {}
-        after_map = diff.get("after") or {}
-        dps_before = _extract_stat_float(
-            before_map, "EffectiveDPS", "FullDPS", "CombinedDPS", "TotalDPS"
-        )
-        if dps_before <= 0.0 and base_stats.effective_dps > 0.0:
-            dps_before = base_stats.effective_dps
-        dps_after = _extract_stat_float(
-            after_map, "EffectiveDPS", "FullDPS", "CombinedDPS", "TotalDPS"
-        )
-        ehp_before = _extract_stat_float(before_map, "TotalEHP") or base_stats.total_ehp
-        ehp_after = _extract_stat_float(after_map, "TotalEHP")
 
         dps_pct = _pct_delta(dps_before, dps_after)
         ehp_pct = _pct_delta(ehp_before, ehp_after)
-
-        sp_before = _extract_stat_float(before_map, "Spirit", "SpiritUnreserved")
-        sp_after = _extract_stat_float(after_map, "Spirit", "SpiritUnreserved")
-        sp_diff = sp_after - sp_before
         spirit_delta = round(sp_diff, 2) if abs(sp_diff) > 1e-9 else None
 
         is_path = orphaned_count > 0

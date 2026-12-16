@@ -1862,6 +1862,9 @@ def fast_parse_clipboard_item_dict(
     fractured = False
     mirrored = False
     veiled_desecrated = False
+    from poe2brain.knowledge.affinities import granted_affinity
+
+    affinities = []
     granted_skills: list[str] = []
     mods: list[dict[str, Any]] = []
     unrecognized_mods: list[str] = []
@@ -1911,6 +1914,9 @@ def fast_parse_clipboard_item_dict(
 
         match_dom = "sanctum" if category == "Relic" and eff_domain == "explicit" else eff_domain
         tids = index.match_mod_trade_ids(clean_text, match_dom)
+        if match_dom == "explicit" and (affinity := granted_affinity(clean_text)):
+            affinities.append(affinity)
+            tids = [affinity["trade_stat_id"]]
         if (
             not tids
             and eff_domain in _UNRECOGNIZED_CHECK_DOMAINS
@@ -2121,6 +2127,7 @@ def fast_parse_clipboard_item_dict(
 
         if (
             not seen_item_level
+            and granted_affinity(first) is None
             and area_level is None
             and category not in ("Jewel", "Abyss Jewel", "Relic")
             and not index.match_mod_trade_ids(sec[0], "explicit")
@@ -2146,6 +2153,7 @@ def fast_parse_clipboard_item_dict(
                 not index.has_exact_stat(probe_hash)
                 and not index.has_exact_stat(sec[0])
                 and not sec[0].startswith("Grants Skill:")
+                and granted_affinity(first) is None
             ):
                 continue
 
@@ -2282,6 +2290,7 @@ def fast_parse_clipboard_item_dict(
         "mirrored": mirrored,
         "veiled_desecrated": veiled_desecrated,
         "granted_skills": granted_skills,
+        "affinities": affinities,
         "mods": mods,
         "prefix_count": None,
         "suffix_count": None,

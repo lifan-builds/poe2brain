@@ -8,6 +8,7 @@ import json
 
 from poe2brain.config import POE2_PATCH
 from poe2brain.i18n.resolver import translate_query
+from poe2brain.knowledge.affinities import SOVEREIGN, affinity_catalog, granted_affinity
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.inspectors.models import UniqueInspection
 from poe2brain.knowledge.mechanics import (
@@ -115,7 +116,8 @@ def _resolve_unique_drop_meta(
 
 
 def inspect_unique(db: GamedataDB, name: str) -> UniqueInspection:
-    q = translate_query(db, name.strip(), "unique")
+    rolls = [a for line in name.splitlines() if (a := granted_affinity(line))]
+    q = SOVEREIGN if rolls else translate_query(db, name.strip(), "unique")
     if not q:
         raise LookupError("Unique item name cannot be empty.")
 
@@ -246,6 +248,8 @@ def inspect_unique(db: GamedataDB, name: str) -> UniqueInspection:
     return UniqueInspection(
         id=str(row["id"]),
         name=resolved_name,
+        affinities=rolls
+        or (list(affinity_catalog().values()) if resolved_name == SOVEREIGN else []),
         base_type=base_type,
         item_class=item_class,
         slot_category=slot_cat,

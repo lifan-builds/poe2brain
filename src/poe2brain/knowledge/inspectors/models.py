@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import Field
 
+from poe2brain.knowledge.affinities import Affinity
 from poe2brain.knowledge.meta import AscendancyInspection
 from poe2brain.knowledge.patch_deltas import Patch10Delta
 from poe2brain.models.common import Poe2Model
@@ -68,6 +69,7 @@ class BaseItemInspection(BaseItemSummary):
 
 
 class UniqueInspection(UniqueSummary):
+    affinities: list[Affinity] = Field(default_factory=list)
     base_type: str | None = None
     slot_category: str | None = None
     req_level: int | None = None

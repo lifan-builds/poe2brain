@@ -474,6 +474,19 @@ class DefenseLayersBreakdown(Poe2Model):
     recovery: DefenseRecovery
 
 
+class AffinityProgress(Poe2Model):
+    name: str
+    tag: str
+    required_count: int
+    count: int
+    matching_slots: list[str]
+    shortfall: int
+    unlocked: bool
+    active_effects: list[str]
+    conflicts: dict[str, str]
+    unverified_slots: list[str]
+
+
 class DewateredAudit(Poe2Model):
     defense_layers: DefenseLayersBreakdown | None = None
     slot_name: str = "main"
@@ -492,6 +505,7 @@ class DewateredAudit(Poe2Model):
     active_skill_telemetry: ActiveSkillTelemetry | None = None
     buff_provenance: dict[str, list[str]] = Field(default_factory=dict)
     unmodeled_mechanics: list[UnmodeledMechanicWarning] = Field(default_factory=list)
+    affinities: list[AffinityProgress] = Field(default_factory=list)
     sheet_dps_unreliable: bool = False
     unmodeled_combo_factors: list[str] = Field(default_factory=list)
     unmodeled_1_0_elements: list[str] = Field(default_factory=list)
@@ -951,6 +965,9 @@ class GemEdit(TypedDict):
     level: NotRequired[Annotated[int, Field(ge=1)]]
     quality: NotRequired[Annotated[int, Field(ge=0, le=99)]]
     enabled: NotRequired[bool]
+    set1: NotRequired[bool]
+    set2: NotRequired[bool]
+    set3: NotRequired[bool]
     support: NotRequired[Annotated[str, Field(min_length=1)]]
 
 

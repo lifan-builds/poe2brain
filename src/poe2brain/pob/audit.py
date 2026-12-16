@@ -7,6 +7,7 @@ from functools import lru_cache as lru_cache
 from typing import TYPE_CHECKING, Any
 
 from poe2brain.i18n.resolver import is_zh_language
+from poe2brain.knowledge.affinities import SOVEREIGN
 from poe2brain.knowledge.db import GamedataDB as GamedataDB
 from poe2brain.models.builds import (  # noqa: F401
     ActiveSkillTelemetry,
@@ -89,6 +90,7 @@ from poe2brain.pob.audit_synergies import (  # noqa: F401
     _detect_resist_inversion_and_ignore_anti_synergies,
     _detect_resource_and_stealth_conflicts,
     _detect_unmodeled_poe2_mechanics,
+    audit_affinities,
     detect_1_0_blindspots,
     detect_unmodeled_combo_factors,
     has_alt_quality_ascendancy_scaling,
@@ -267,12 +269,15 @@ def audit_build(
     )
     herbalism_gem = _find_equipped_herbalism(skills_info)
 
+    sovereign = None
     non_unique_life_flask_slots: set[str] = set()
     any_life_flask_slots: set[str] = set()
     for it in summary_items:
         if not isinstance(it, Mapping):
             continue
         slot_nm = str(it.get("slot") or "")
+        if slot_nm.startswith("Jewel ") and it.get("title") == SOVEREIGN:
+            sovereign = it
         if not slot_nm.startswith("Flask"):
             continue
         comb = f"{it.get('name') or ''} {it.get('baseName') or ''}".lower()
@@ -1083,7 +1088,17 @@ def audit_build(
                 )
             )
 
+    affinities = audit_affinities(sovereign, summary_items, sust_stats, skills_info, tree_info)
+    for progress in affinities:
+        if progress.conflicts:
+            warning_codes.append("affinity_conflict")
+            warnings.extend(
+                f"{progress.name} / {source} — {reason}"
+                for source, reason in progress.conflicts.items()
+            )
+
     return DewateredAudit(
+        affinities=affinities,
         slot_name=slot,
         patch_overlay=str(res.get("patchOverlay") or ("1.0" if drift_1_0_active else "off")),
         configured_boss=res.get("configuredBoss"),

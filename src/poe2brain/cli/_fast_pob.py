@@ -1403,7 +1403,12 @@ def _fast_pob_daemon_command(
                 "--item-file": "item_file",
                 "--item-text": "item_text",
             },
-            int_flags={"--set-quality": "set_quality", "--level": "level"},
+            int_flags={
+                "--set-quality": "set_quality",
+                "--level": "level",
+                "--main-skill-group": "main_skill_group",
+                "--main-active-skill": "main_active_skill",
+            },
             list_str_flags={
                 "--equip": "equip",
                 "--gem-edit": "gem_edit",

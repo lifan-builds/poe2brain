@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 
+from poe2brain.knowledge.affinities import Affinity
 from poe2brain.models.common import AffixSide, Poe2Model, StatRollRange
 from poe2brain.models.enums import ItemRarity as ItemRarity
 
@@ -114,6 +115,7 @@ class ParsedItem(Poe2Model):
     veiled_desecrated: bool = False
 
     granted_skills: list[str] = Field(default_factory=list)
+    affinities: list[Affinity] = Field(default_factory=list)
     mods: list[ParsedMod] = Field(default_factory=list)
     prefix_count: int | None = None
     suffix_count: int | None = None

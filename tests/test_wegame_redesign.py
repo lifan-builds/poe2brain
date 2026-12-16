@@ -431,3 +431,102 @@ def test_wegame_error_and_timeout_limits(status, code, timeout, delays) -> None:
         wegame._post_wegame_json(http, "GetSkills", {})
     assert [call.args[0] for call in sleep.call_args_list] == delays
     assert len(calls) == len(delays) + 1
+
+
+@pytest.mark.parametrize("prop", ["符文结界", "符文結界", "符文保護"])
+def test_runic_ward_headers(prop):
+    from poe2brain.pob.cn import normalize_item_text_for_pob2
+    from poe2brain.trade.item_parser import parse_clipboard_item
+
+    raw = (
+        f"Rarity: Rare\nMagic Hat\nIron Crown\n--------\n{prop}：254\n--------\n+20 to maximum Life"
+    )
+    item = parse_clipboard_item(raw)
+    assert item.ward == 254
+    assert [m.raw_text for m in item.mods] == ["+20 to maximum Life"]
+    assert prop not in normalize_item_text_for_pob2(raw)
+    assert "Runic Ward: 254" in normalize_item_text_for_pob2(
+        f"Rarity: NORMAL\nIron Crown\n{prop}: 254"
+    )
+
+
+def test_weapon_trigger_uses_engine_effect_with_supports():
+    from poe2brain.pob.service import BuildService
+
+    bundle = {
+        "equipments": {
+            "equipments": [
+                {
+                    "inventoryId": "Weapon3",
+                    "baseType": "Wand",
+                    "implicitMods": ["Grants Skill: Crater"],
+                    "grantedSkills": [{"values": [["等级 20 陨坑"]]}],
+                }
+            ]
+        },
+        "skills": {
+            "skills": [
+                {
+                    "baseType": "陨坑",
+                    "socketedItems": [{"baseType": "Rapid Attacks II", "support": True}],
+                }
+            ]
+        },
+    }
+    xml, _ = wegame_bundle_to_pob2_xml(bundle)
+    assert "Grants Skill:" not in xml
+    group = ET.fromstring(xml).find(".//Skill")
+    assert not group.get("source") and not group.get("slot") and group.get("set3") == "true"
+    active = group.find("Gem")
+    assert active.get("skillId") == "TriggeredCraterFromEnduranceChargePlayer"
+    assert "gemId" not in active.attrib
+    with closing(BuildService(owns_bridge=True)) as svc:
+        stats = svc.load_build(xml, slot="trigger")
+        assert not any("Crater" in warning for warning in stats.unmodeled_1_0_elements)
+        skill = svc.inspect_build("trigger")["skills"]["socketGroups"][0]
+        assert skill["mainActiveSkillName"] == "Crater"
+        assert skill["gems"][0]["skillId"] == active.get("skillId")
+        assert skill["gems"][1]["name"] == "Rapid Attacks II"
+        assert skill["gems"][1]["isSupport"]
+
+
+def test_triggered_client_label_and_support_do_not_collide():
+    skills = [
+        {"baseType": "Bone Shrapnel", "inventoryId": "Weapon"},
+        {"baseType": "Spark", "socketedItems": [{"baseType": "Crater", "support": True}]},
+    ]
+    xml, _ = wegame_bundle_to_pob2_xml({"skills": {"skills": skills}})
+    trigger, spark, support = ET.fromstring(xml).findall(".//Gem")
+    assert trigger.get("skillId") == "TriggeredBoneShrapnelOnPinPlayer"
+    assert spark.get("gemId").endswith("SkillGemSpark")
+    assert support.get("gemId").endswith("SupportGemCrater")
+
+
+def test_switchable_ascendancy_link_identity():
+    def group(name, ws, support):
+        return {
+            "baseType": name,
+            "weaponSet": ws,
+            "socketedItems": [{"baseType": support, "support": True}],
+        }
+
+    groups = [
+        group("大漠之沙", 1, "Rapid Attacks II"),
+        group("Sand of the Dunes", 1, "Rapid Attacks II"),
+        group("大漠之沙", 3, "Rapid Attacks II"),
+        group("大漠之沙", 1, "Elemental Penetration"),
+    ]
+    xml, _ = wegame_bundle_to_pob2_xml(
+        {
+            "roleInfo": {"role": {"class_name": "万兵之主"}},
+            "talentTree": {"talent_tree": {"hashes": [30726]}},
+            "skills": {"skills": groups},
+        }
+    )
+    skills = ET.fromstring(xml).findall(".//Skill")
+    assert [s.get("set3") for s in skills] == ["false", "true", "false"]
+    assert [s.findall("Gem")[1].get("nameSpec") for s in skills] == [
+        "Rapid Attacks II",
+        "Rapid Attacks II",
+        "Elemental Penetration",
+    ]

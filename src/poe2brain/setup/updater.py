@@ -38,6 +38,7 @@ from poe2brain.config import (
 )
 from poe2brain.models.common import UpdateStatus
 from poe2brain.setup.mcp_clients import _posix_path_str, resolve_uv_executable
+from poe2brain.setup.skill_installer import SUPPORTED_SKILL_HOSTS, resolve_host_skill_dir
 
 CN_PYPI_INDEX_URL = "https://mirrors.aliyun.com/pypi/simple/"
 CN_PYPI_FALLBACK_URL = "https://pypi.tuna.tsinghua.edu.cn/simple"
@@ -1303,10 +1304,8 @@ def maybe_sync_installed_setup_on_version_change(
     if src_skill_dir is not None:
         src_skill_md = src_skill_dir / "SKILL.md"
         src_refs_dir = src_skill_dir / "references"
-        for target_skill_dir in (
-            user_home / ".agents" / "skills" / "poe2brain",
-            user_home / ".claude" / "skills" / "poe2brain",
-        ):
+        for host in SUPPORTED_SKILL_HOSTS:
+            target_skill_dir = resolve_host_skill_dir(host, home_dir=user_home)
             target_skill_md = target_skill_dir / "SKILL.md"
             if not target_skill_md.is_file():
                 continue

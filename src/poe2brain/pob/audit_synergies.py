@@ -11,13 +11,21 @@ from typing import Any
 
 from poe2brain.config import get_gamedata_db_path
 from poe2brain.i18n.resolver import is_zh_language
+from poe2brain.knowledge.affinities import granted_affinity
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.models.builds import (
+    AffinityProgress,
     BuildStats,
     UnmodeledMechanicWarning,
     weapon_set_includes,
 )
-from poe2brain.pob.slots import WEAPON_SETS, weapon_set_for_slot
+from poe2brain.pob.slots import (
+    ARMOUR_SLOTS,
+    JEWELLERY_SLOTS,
+    WEAPON_SETS,
+    WEAPON_SLOTS,
+    weapon_set_for_slot,
+)
 
 _CONDITIONAL_PADDING_SUPPORTS: tuple[tuple[str, str], ...] = (
     (
@@ -1540,3 +1548,131 @@ def detect_1_0_blindspots(
             out.append(imbalance)
 
     return out, any(w.code in _BLINDSPOT_UNRELIABLE_CODES for w in out)
+
+
+_AFFINITY_ROLL = re.compile(r"[+-]?(?:\(-?\d+(?:\.\d+)?\s*-\s*-?\d+(?:\.\d+)?\)|\d+(?:\.\d+)?)")
+
+
+def _modifier_key(line: str) -> str:
+    return _AFFINITY_ROLL.sub("#", re.sub(r"^(?:\{[^}]+\})+", "", line).strip().lower())
+
+
+@lru_cache(maxsize=1)
+def _modifier_tags(db_path: Path) -> dict[str, set[str]]:
+    """Match rolled PoB text to synced modifier tags. Keep only unambiguous tags."""
+    index: dict[str, set[str]] = {}
+    with GamedataDB(db_path, auto_sync=False) as db:
+        for text, raw in db.query_all("SELECT DISTINCT stat_text, mod_tags_json FROM mod_tiers"):
+            tags = set(json.loads(raw))
+            for line in text.splitlines():
+                key = _modifier_key(line)
+                if key in index:
+                    index[key].intersection_update(tags)
+                else:
+                    index[key] = tags.copy()
+    return index
+
+
+def audit_affinities(
+    jewel: Mapping[str, Any] | None,
+    items: Sequence[Mapping[str, Any]],
+    stats: BuildStats,
+    skills: Mapping[str, Any],
+    tree: Mapping[str, Any] | None,
+) -> list[AffinityProgress]:
+    """The existing equipment pass supplies the socketed jewel or None."""
+    if not jewel:
+        return []
+    ws = stats.weapon_set or stats.item_tab_weapon_set or 1
+    if jewel.get("slot"):
+        socket = int(jewel["slot"].removeprefix("Jewel "))
+        if not tree or socket not in tree.get("allocatedJewelSocketIds", ()):
+            return []
+        if any(socket in tree.get(f"weaponSet{i}NodeIds", ()) for i in WEAPON_SETS if i != ws):
+            return []
+    rolls = [a for line in _item_mod_lines(jewel) if (a := granted_affinity(line))]
+    if not rolls:
+        return []
+
+    gear = {*ARMOUR_SLOTS, *JEWELLERY_SLOTS, *WEAPON_SLOTS[ws]}
+    sources = set(stats.keystones)
+    for bucket in ("keystones", "ascendancyNodes"):
+        for node in (tree or {}).get(bucket, ()):
+            if node.get("weaponSet") in (None, 0, ws):
+                sources.add(node["name"])
+            else:
+                sources.discard(node["name"])
+    for group in skills.get("socketGroups", ()):
+        if group.get("enabled", True) and _group_on_weapon_set(group, ws):
+            sources.update(
+                gem["name"]
+                for gem in group.get("gems", ())
+                if gem.get("enabled", True) and gem.get("isSupport")
+            )
+
+    tag_index = _modifier_tags(get_gamedata_db_path())
+    by_slot: dict[str, set[str]] = {}
+    unknown: set[str] = set()
+    for item in items:
+        slot = item.get("slot")
+        if slot not in gear:
+            continue
+        sources.add(_item_label(item))
+        tags = by_slot.setdefault(slot, set())
+        tags.update(str(t).lower().replace(" ", "_") for t in item.get("modTags", ()))
+        for line in _item_mod_lines(item):
+            matched = tag_index.get(_modifier_key(line))
+            if matched is None:
+                unknown.add(slot)
+            else:
+                tags.update(matched)
+
+    progress = []
+    for roll in rolls:
+        tag = roll["tag"].lower().replace(" ", "_")
+        slots = sorted(slot for slot, tags in by_slot.items() if tag in tags)
+        effects = roll["effect_text"].splitlines()[: len(slots)]
+        active = " ".join(effects).lower()
+        conflicts = {}
+        if "ignore enemy" in active and "resistance" in active:
+            if "Rakiata's Flow" in sources:
+                conflicts["Rakiata's Flow"] = (
+                    "Ignoring resistance bypasses inversion on supported hits."
+                )
+            if "Original Sin" in sources:
+                conflicts["Original Sin"] = "Converted chaos damage bypasses elemental resistance."
+        if (
+            "Original Sin" in sources
+            and "chaos resistance of enemies in your presence is 0" in active
+        ):
+            conflicts["Original Sin"] = "Both effects set nearby enemy chaos resistance to zero."
+        if "Primal Hunger" in sources and "rage" in active:
+            conflicts["Primal Hunger"] = (
+                "Rage has no inherent effect. Maximum Rage conditions still apply."
+            )
+        if "Chaos Inoculation" in sources and any(
+            not line.startswith(
+                ("Minions ", "Companions ", "Allies ", "Chaos Resistance of Enemies")
+            )
+            and ("maximum life" in line.lower() or "chaos resistance" in line.lower())
+            for line in effects
+        ):
+            conflicts["Chaos Inoculation"] = (
+                "Life is fixed at one and chaos damage cannot hurt you."
+            )
+        shortfall = max(0, roll["required_count"] - len(slots))
+        progress.append(
+            AffinityProgress(
+                name=roll["name_en"],
+                tag=roll["tag"],
+                count=len(slots),
+                matching_slots=slots,
+                required_count=roll["required_count"],
+                shortfall=shortfall,
+                unlocked=not shortfall,
+                active_effects=effects,
+                conflicts=conflicts,
+                unverified_slots=sorted(unknown.difference(slots)),
+            )
+        )
+    return progress

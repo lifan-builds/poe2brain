@@ -204,6 +204,9 @@ def test_skill_readme_mcp_and_cli_catalogs() -> None:
     ):
         sub_res = runner.invoke(app, sub_args)
         assert sub_res.exit_code == 0, f"Failed --help for {sub_args}: {sub_res.stdout}"
+        if sub_args[1] == "what-if":
+            plain = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", sub_res.stdout)
+            assert "--main-skill-group" in plain and "--main-active-skill" in plain
 
 
 async def test_budget_plan_live_cli_and_supplied_stdio(

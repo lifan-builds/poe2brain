@@ -12,6 +12,7 @@ import time
 import zlib
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cache
 from typing import Any, Literal
 from urllib.parse import unquote
 
@@ -31,6 +32,7 @@ from poe2brain.i18n import (
     strip_inline_markup,
 )
 from poe2brain.i18n.resolver import apply_runic_prefix, get_jewel_radius_defaults
+from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.tree import PassiveTree, try_load_passive_tree
 from poe2brain.pob.guide_xml import (
     config_xml,
@@ -468,6 +470,48 @@ def _is_granted_skill_socket(si: Mapping[str, Any], catalog: LocaleCatalog | Non
     return not _is_socketed_jewel(si)
 
 
+@cache
+def _triggered_skills() -> dict[str, str]:
+    """Engine effects without a socketable PoB gem, including 1.0 client-only gem IDs."""
+    with GamedataDB() as db:
+        rows = db.query_all(
+            """
+            SELECT s.name, g.name, s.skill_id
+            FROM skill_effect_types s
+            LEFT JOIN gems g ON g.id = 'Metadata/Items/Gems/SkillGem'
+                || substr(s.skill_id, 1, length(s.skill_id) - length('Player'))
+            WHERE s.skill_id LIKE 'Triggered%Player' AND NOT s.is_support
+              AND NOT EXISTS (SELECT 1 FROM gem_granted_effects e WHERE e.skill_id = s.skill_id)
+            """
+        )
+    return {
+        name.lower(): skill_id
+        for effect, client, skill_id in rows
+        for name in (effect, client)
+        if name
+    }
+
+
+@cache
+def _option_grants() -> dict[int, set[str]]:
+    with GamedataDB() as db:
+        rows = db.query_all(
+            "SELECT node_id, options_json FROM passive_nodes "
+            "WHERE is_ascendancy AND is_multiple_choice AND options_json LIKE '%Grants Skill:%'"
+        )
+    grants: dict[int, set[str]] = {}
+    for parent, options in rows:
+        for option in json.loads(options).values():
+            names = {
+                line.removeprefix("Grants Skill: ").casefold()
+                for line in option["stats"]
+                if line.startswith("Grants Skill: ")
+            }
+            grants.setdefault(int(parent), set()).update(names)
+            grants[int(option["id"])] = names
+    return grants
+
+
 def _parse_wegame_granted_skills(
     raw_eq: Mapping[str, Any],
     catalog: LocaleCatalog,
@@ -702,6 +746,8 @@ def _resolve_gem_entry(
                     renamed_gems_1_0.append(f"{resolved_name} -> {mapped}")
                 return mapped_gid, mapped, is_sup, None
 
+    if not gid and not is_sup:
+        gid = _triggered_skills().get(low)
     if not gid:
         return None
     return gid, resolved_name, is_sup, None
@@ -1208,6 +1254,7 @@ def wegame_bundle_to_pob2_xml(
     used_charms: set[str] = set()
     weapon_spirit = dict.fromkeys(WEAPON_SETS, 0)
     shared_spirit = 0
+    triggers = _triggered_skills()
     granted_skill_sources: dict[str, list[tuple[int, str, str, int | None]]] = {}
 
     base_gaps: list[str] = []
@@ -1283,7 +1330,9 @@ def wegame_bundle_to_pob2_xml(
                 defence_headers.append(f"Evasion: {n_val}")
             elif pname in {"能量护盾", "Energy Shield"} and n_val > 0:
                 defence_headers.append(f"Energy Shield: {n_val}")
-            elif pname in {"符文结界", "结界", "Runic Ward", "Ward"} and n_val > 0:
+            elif pname in {"符文结界", "符文結界", "符文保護", "Runic Ward"} and n_val > 0:
+                defence_headers.append(f"Runic Ward: {n_val}")
+            elif pname in {"结界", "結界", "Ward"} and n_val > 0:
                 defence_headers.append(f"Ward: {n_val}")
             elif (pname in {"精魂", "Spirit"} or prop.get("type") == 25) and n_val > 0:
                 spirit_prop = n_val
@@ -1336,11 +1385,18 @@ def wegame_bundle_to_pob2_xml(
 
         rune_mod_lines = _extract_mod_lines(raw_eq.get("runeMods"), prefix_tag="{enchant}{rune}")
         enchant_lines = _extract_mod_lines(raw_eq.get("enchantMods"), prefix_tag="{enchant}")
-        implicit_lines = _extract_mod_lines(raw_eq.get("implicitMods"))
+        implicit_lines = [
+            line
+            for line in _extract_mod_lines(raw_eq.get("implicitMods"))
+            if not (
+                line.startswith("Grants Skill: ")
+                and re.sub(r"^Grants Skill: (?:Level \d+ )?", "", line).lower() in triggers
+            )
+        ]
         eq_granted_skills = _parse_wegame_granted_skills(raw_eq, catalog)
         existing_lower = {ln.lower() for ln in implicit_lines}
         for _en_sk, _lvl, grant_line in eq_granted_skills:
-            if grant_line.lower() not in existing_lower:
+            if _en_sk.lower() not in triggers and grant_line.lower() not in existing_lower:
                 implicit_lines.append(grant_line)
                 existing_lower.add(grant_line.lower())
         all_implicits = [*rune_mod_lines, *enchant_lines, *implicit_lines]
@@ -1512,6 +1568,9 @@ def wegame_bundle_to_pob2_xml(
     spectre_ids: list[str] = []
     skill_groups_xml: list[str] = []
     seen_bare_actives: set[str] = set()
+    option_grants = _option_grants()
+    option_names = {name for nid in all_tree_nodes for name in option_grants.get(nid, ())}
+    seen_options: set[tuple[Any, ...]] = set()
     best_group_idx = 1
     best_group_score = -10_000
     demanded_spirit = 0
@@ -1533,7 +1592,8 @@ def wegame_bundle_to_pob2_xml(
             if unrec or sub_raw:
                 unresolved_links[_skill_link_note(group)] = None
             continue
-        is_item_granted = raw_sk.get("inventoryId") is None
+        trigger = None if primary[2] else triggers.get(primary[1].lower())
+        is_item_granted = raw_sk.get("inventoryId") is None or trigger is not None
         matched_grant: tuple[int, str, str] | None = None
         if is_item_granted:
             primary_b_lvl, _, _, _ = _extract_gem_level_quality_reservation(
@@ -1547,10 +1607,17 @@ def wegame_bundle_to_pob2_xml(
                 )
                 g_iid, g_slot, g_name, _ = cands.pop(pick_i)
                 matched_grant = (g_iid, g_slot, g_name)
-        if not sub_raw and not matched_grant and primary[0] in seen_bare_actives:
-            continue
-        if not sub_raw and not matched_grant:
+        option = not matched_grant and primary[1].casefold() in option_names
+        if not sub_raw and not matched_grant and not option:
+            if primary[0] in seen_bare_actives:
+                continue
             seen_bare_actives.add(primary[0])
+
+        weapon_set = weapon_set_for_slot(matched_grant[1]) if matched_grant else None
+        if option:
+            raw_set = str(raw_sk.get("weaponSet") or raw_sk.get("weapon_set") or "")
+            weapon_set = int(raw_set) if raw_set in ("1", "2", "3") else None
+        links: list[tuple[str, int, int, int]] = []
 
         gem_xml_rows: list[str] = []
         active_names_in_group: list[str] = []
@@ -1579,13 +1646,17 @@ def wegame_bundle_to_pob2_xml(
             if not is_sup:
                 active_names_in_group.append(name_spec)
 
+            if option and g_pos:
+                links.append((gid, b_lvl, c_lvl, qual))
+            effect = None if is_sup else triggers.get(name_spec.lower())
             gem_xml_rows.append(
                 gem_xml(
                     name_spec,
                     b_lvl,
                     qual,
-                    gem_id=gid,
-                    enable_global=True,
+                    gem_id="" if effect else gid,
+                    skill_id=effect or "",
+                    enable_global=not effect,
                     corrupt_level=c_lvl,
                     minion=spec_id,
                     note=_gem_note(g_obj),
@@ -1594,6 +1665,17 @@ def wegame_bundle_to_pob2_xml(
 
         if incomplete:
             unresolved_links[_skill_link_note(group)] = None
+
+        if option and not incomplete:
+            key = (
+                primary[0],
+                weapon_set,
+                raw_sk.get("slot") or raw_sk.get("inventoryId"),
+                tuple(sorted(links)),
+            )
+            if key in seen_options:
+                continue
+            seen_options.add(key)
 
         # Pick best active skill index within this socket group (e.g. Comet inside Meta trigger)
         main_active_idx = 1
@@ -1634,11 +1716,17 @@ def wegame_bundle_to_pob2_xml(
 
         source = None
         slot = None
-        if matched_grant:
+        if matched_grant and not trigger:
             g_iid, slot, g_name = matched_grant
             source = f"Item:{g_iid}:{g_name}"
         skill_groups_xml.append(
-            skill_xml(gem_xml_rows, main_active=main_active_idx, source=source, slot=slot)
+            skill_xml(
+                gem_xml_rows,
+                main_active=main_active_idx,
+                source=source,
+                slot=slot,
+                weapon_set=weapon_set,
+            )
         )
 
     active_ws = 1
