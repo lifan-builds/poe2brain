@@ -186,13 +186,17 @@ def find_anomalies(
 
 def _search_result_records(path: Path) -> list[dict[str, Any]]:
     blob = path.read_bytes()
-    refs = decode_search_result(blob).dictionaries
-    dictionaries = {
-        ref.id: decode_ndic_dictionary(cand.read_bytes())
-        for ref in refs
-        for cand in (path.parent / ref.hash, path.parent / f"{ref.hash}.ndic")
-        if cand.is_file()
-    }
+    dictionaries: dict[str, list[str]] = {}
+    for ref in decode_search_result(blob).dictionaries:
+        found = [
+            c for c in (path.parent / ref.hash, path.parent / f"{ref.hash}.ndic") if c.is_file()
+        ]
+        if not found:
+            raise FileNotFoundError(
+                f"SearchResult references NDIC dictionary {ref.id!r}; save "
+                f"/api/lookup/poe2/builds/dictionary/{ref.hash} as {path.parent / ref.hash}"
+            )
+        dictionaries[ref.id] = decode_ndic_dictionary(found[0].read_bytes())
     result = decode_search_result(blob, dictionaries)
     records: list[dict[str, Any]] = []
     for row in result.roster:
@@ -225,7 +229,10 @@ def load_records_file(path: Path) -> list[dict[str, Any]]:
         return [json.loads(line) for line in text.splitlines() if line.strip()]
     if isinstance(payload, list):
         return payload
-    return list(payload.get("builds") or payload.get("records") or [payload])
+    for key in ("builds", "records"):
+        if key in payload:
+            return list(payload[key])
+    return [payload]
 
 
 def timemachine_records(

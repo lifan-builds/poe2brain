@@ -205,6 +205,15 @@ def test_load_records_file_formats(tmp_path: Path) -> None:
     assert load_records_file(tmp_path / "d.ndjson") == recs[:1]
 
 
+@pytest.mark.parametrize("key", ["builds", "records"])
+def test_load_records_file_keeps_empty_wrapped_collections(tmp_path: Path, key: str) -> None:
+    path = tmp_path / "empty.json"
+    path.write_text(json.dumps({key: []}))
+    assert load_records_file(path) == []
+    report = find_anomalies(load_records_file(path), min_level=0, min_count=1, max_share=100)
+    assert (report["total_records"], report["sample_size"]) == (0, 0)
+
+
 def _pb_field(no: int, payload: bytes) -> bytes:
     return encode_varint((no << 3) | 2) + encode_varint(len(payload)) + payload
 
@@ -240,6 +249,23 @@ def test_load_records_from_saved_search_result_protobuf(tmp_path: Path) -> None:
         ("Two", "Titan", 89),
     ]
     assert record_entities(recs[0]) == {("unique", "Widowhail")}
+
+
+def test_missing_ndic_dictionary_is_rejected(tmp_path: Path) -> None:
+    dict_hash = "ef" * 16
+    blob = (
+        encode_varint(1 << 3) + encode_varint(1)
+        + _pb_field(6, _pb_field(1, b"items") + _pb_field(2, dict_hash.encode()))
+        + _pb_column("name", strs=["One"])
+        + _pb_column("account", strs=["a"])
+        + _pb_column("level", ints=[92])
+        + _pb_column("uniques", ints=[0], dict_id="items")
+    )
+    (tmp_path / "now.pb").write_bytes(blob)
+    with pytest.raises(FileNotFoundError, match=dict_hash):
+        load_records_file(tmp_path / "now.pb")
+    (tmp_path / f"{dict_hash}.ndic").write_bytes(encode_ndic_dictionary(["Widowhail"]))
+    assert record_entities(load_records_file(tmp_path / "now.pb")[0]) == {("unique", "Widowhail")}
 
 
 def test_protobuf_and_json_kinds_match_for_comparisons(tmp_path: Path) -> None:

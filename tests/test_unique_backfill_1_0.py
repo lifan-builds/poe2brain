@@ -24,6 +24,7 @@ from gamedata.poe2db_overlays import (  # noqa: E402
     SPECTRES_OVERLAY,
     UNIQUE_MODS_OVERLAY,
     apply_unique_mods_overlay,
+    build_spectres_overlay,
     build_unique_mods_overlay,
     parse_spectre_varieties,
     parse_unique_popup,
@@ -302,3 +303,37 @@ def test_refresh_reads_bundled_db_and_tolerates_missing_campaign_areas(
     assert seen["names"] == ["Blank One"]
     assert (tmp_path / UNIQUE_MODS_OVERLAY).is_file()
     assert not (tmp_path / SPECTRES_OVERLAY).exists()
+
+
+def test_spectre_refresh_rejects_unparseable_crawl_and_keeps_overlay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    maintenance = "<html><body>PoE2DB is under maintenance</body></html>"
+    with pytest.raises(ValueError, match="No monster links"):
+        build_spectres_overlay(["Slums of Theopolis"], {}, lambda _slug: maintenance)
+    area = '<a class="MonsterVarieties" href="/us/Slumborn_Urchin">Slumborn Urchin</a>'
+    pages = {"Slums_of_Theopolis": area, "Slumborn_Urchin": maintenance}
+    with pytest.raises(ValueError, match="No MonsterVarieties"):
+        build_spectres_overlay(["Slums of Theopolis"], {}, pages.__getitem__)
+    pages["Slumborn_Urchin"] = _MONSTER_HTML
+    overlay = build_spectres_overlay(
+        ["Slums of Theopolis"], {"Slums of Theopolis": 5}, pages.__getitem__
+    )
+    assert list(overlay["spectres"]) == ["Metadata/Monsters/Urchins/SlumsUrchin"]
+
+    with sqlite3.connect(tmp_path / "poe2.sqlite") as conn:
+        conn.execute("CREATE TABLE uniques (name TEXT, explicits_json TEXT, is_live_poe2 INT)")
+        conn.execute("CREATE TABLE campaign_areas (name TEXT, act INT)")
+        conn.execute("INSERT INTO campaign_areas VALUES ('Slums of Theopolis', 5)")
+    tracked = tmp_path / SPECTRES_OVERLAY
+    tracked.parent.mkdir(parents=True)
+    tracked.write_text('{"spectres": {"kept": {}}}')
+    monkeypatch.setattr(sync_gamedata, "build_unique_mods_overlay", lambda *a, **k: {})
+
+    def _maintenance_crawl(act5: Any, acts: Any) -> Any:
+        return build_spectres_overlay(act5, acts, lambda _slug: maintenance)
+
+    monkeypatch.setattr(sync_gamedata, "build_spectres_overlay", _maintenance_crawl)
+    with pytest.raises(ValueError, match="No monster links"):
+        sync_gamedata.refresh_poe2db_overlays(tmp_path)
+    assert tracked.read_text() == '{"spectres": {"kept": {}}}'

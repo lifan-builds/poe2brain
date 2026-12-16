@@ -219,9 +219,14 @@ def build_spectres_overlay(
         page = fetch(poe2db_slug(area))
         for href in _MONSTER_TABLE_RE.findall(page):
             monster_slugs.setdefault(href.removeprefix("/us/"), None)
+    if not monster_slugs:
+        raise ValueError("No monster links on PoE2DB Act 5 area pages; kept the spectre overlay.")
     spectres: dict[str, Any] = {}
     for slug in sorted(monster_slugs):
-        for row in parse_spectre_varieties(fetch(slug), act_by_area):
+        page = fetch(slug)
+        if not _TAB_RE.search(page):
+            raise ValueError(f"No MonsterVarieties on {POE2DB_US_BASE_URL}{slug}; kept overlay.")
+        for row in parse_spectre_varieties(page, act_by_area):
             if act5_locs.intersection(row["spawn_locations"]):
                 spectres.setdefault(row["id"], {"source_url": POE2DB_US_BASE_URL + slug, **row})
     return {
