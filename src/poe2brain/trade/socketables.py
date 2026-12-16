@@ -156,8 +156,12 @@ def _with_runes(item_text: str, runes: Sequence[str]) -> str:
 
 
 def economy_price_fn(league: str = DEFAULT_LEAGUE) -> Callable[[str], float | None]:
-    """Cached live/snapshot economy quote in Exalted (None when unpriced)."""
-    from poe2brain.trade.economy import EconomyService
+    """Cached live/snapshot economy quote in Exalted.
+
+    A quote counts only when it is for exactly the requested augment (fuzzy matches such as
+    Greater Iron Rune for Iron Rune are rejected); otherwise the price is None, never 0.0.
+    """
+    from poe2brain.trade.economy import EconomyService, normalize_market_slug
 
     econ = EconomyService()
     cache: dict[str, float | None] = {}
@@ -168,7 +172,11 @@ def economy_price_fn(league: str = DEFAULT_LEAGUE) -> Callable[[str], float | No
                 quote = econ.get_price(name, league=league)
             except (httpx.HTTPError, OSError):
                 quote = None
-            cache[name] = float(quote.exalted) if quote is not None else None
+            exact = quote is not None and normalize_market_slug(name) in {
+                normalize_market_slug(quote.name),
+                normalize_market_slug(quote.id),
+            }
+            cache[name] = float(quote.exalted) if exact else None
         return cache[name]
 
     return _price
@@ -191,6 +199,8 @@ def recommend_socketables(
     Each socketed variant is diffed against the same item with empty sockets, so weapon
     runes (e.g. Iron vs Desert vs penetration cores) compare on real DPS deltas.
     """
+    if not math.isfinite(max_unit_price_ex) or max_unit_price_ex < 0:
+        raise ValueError(f"max_unit_price_ex must be finite and >= 0: {max_unit_price_ex!r}")
     catalog = load_augment_catalog() if catalog is None else catalog
     recs: list[SocketableRecommendation] = []
     for item in items:

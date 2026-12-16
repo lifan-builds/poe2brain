@@ -463,8 +463,22 @@ def test_joint_cart_skips_unequippable_slots_and_reports_infeasible() -> None:
     assert warns == []
 
 
-def test_pob_cart_session_always_deletes_scratch_slot() -> None:
+def FakeSlotService(active: str = "main") -> MagicMock:  # noqa: N802
+    """BuildService double whose slot list tracks loads, clones, and deletions."""
     svc = MagicMock()
+    svc.slots = {"main": True, active: True}
+    svc.list_slots.side_effect = lambda: {
+        "activeSlot": active,
+        "slots": [{"slot": name} for name in svc.slots],
+    }
+    svc.load_build.side_effect = lambda _src, slot: svc.slots.setdefault(slot, True)
+    svc.clone_slot.side_effect = lambda _src, slot, **_kw: svc.slots.setdefault(slot, True)
+    svc.delete_slot.side_effect = lambda slot: svc.slots.pop(slot)
+    return svc
+
+
+def test_pob_cart_session_always_deletes_scratch_slot() -> None:
+    svc = FakeSlotService()
     svc.measure_item_combination.side_effect = RuntimeError("boom")
     with pytest.raises(RuntimeError), pob_cart_session(build_service=svc, build_xml="<xml/>") as ev:
         ev.measure([])
@@ -723,13 +737,12 @@ def test_equip_order_omitted_when_no_safe_prefix_exists() -> None:
     )
     assert report.feasible and report.equip_order == []
     assert len(warns) == 1 and warns[0].startswith(
-        "No fully safe equip order: after Ring One (Ring 1), every next pick breaks"
+        "No safe equip order exists: after Ring One (Ring 1), every next pick fails a check"
     )
 
 
 def test_pob_cart_session_restores_previously_active_slot() -> None:
-    svc = MagicMock()
-    svc.list_slots.return_value = {"activeSlot": "mapping"}
+    svc = FakeSlotService(active="mapping")
     svc.measure_item_combination.side_effect = RuntimeError("boom")
     with pytest.raises(RuntimeError), pob_cart_session(build_service=svc, build_xml="<x/>") as ev:
         ev.measure([])
@@ -849,7 +862,11 @@ def test_pin_verification_requires_exact_results_and_keeps_rate_limit_delay(
     assert any("pin verification skipped" in w for w in offline.warnings)
 
 
-def test_live_shopping_owns_client_for_pin_verification(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_live_shopping_owns_client_for_pin_verification(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    monkeypatch.setenv("POE2_REALM", "international")
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
     row = _raw("live_ring", price=3, mods=["+80 to maximum Life"])
     client = _client()
     client.search = Mock(
@@ -859,7 +876,6 @@ def test_live_shopping_owns_client_for_pin_verification(monkeypatch: pytest.Monk
     )
     client.fetch = Mock(side_effect=lambda ids, **_kw: [row for i in ids if i == "live_ring"])
     monkeypatch.setattr(vp, "Trade2Client", lambda: client)
-    monkeypatch.setattr(vp, "get_game_realm", lambda: None)
     rep = curate_shopping_list([{"slot": "Ring 1", "category": "accessory.ring"}], verify_pins=True)
     pick = rep.slots[0].top_picks[0]
     assert pick.listing_id == "live_ring" and pick.pin_verified is True
@@ -1127,3 +1143,250 @@ def test_cn_upgrade_links_carry_pob2_weighted_filters(
     audit_url = _build_prefilled_trade_url("Conquerors of Wraeclast", weighted)
     assert audit_url != CN_MARKET_URL
     assert life_id in json.dumps(_cn_link_query(audit_url))
+
+
+# --- CodeRabbit round 2 regressions ---------------------------------------------------------
+
+
+def test_cart_session_skips_vanished_restore_and_reports_unconfirmed_cleanup() -> None:
+    gone = FakeSlotService(active="mapping")
+    with pob_cart_session(build_service=gone, build_xml="<x/>") as ev:
+        del gone.slots["mapping"]
+    assert ev.cleanup_warning is None
+    assert not any(c.args[0] == "switch_slot" for c in gone.bridge.call.call_args_list)
+
+    foreign = FakeSlotService(active="__joint_cart_other__")
+    with pob_cart_session(build_service=foreign, build_xml="<x/>"):
+        pass
+    assert not any(c.args[0] == "switch_slot" for c in foreign.bridge.call.call_args_list)
+
+    stuck = FakeSlotService()
+    stuck.delete_slot.side_effect = OSError("socket closed")
+    with pob_cart_session(build_service=stuck, build_xml="<x/>") as ev:
+        pass
+    assert ev.cleanup_warning is not None and "cleanup unconfirmed" in ev.cleanup_warning
+
+    vanished = FakeSlotService()
+
+    def _raise_after_pop(slot: str) -> None:
+        vanished.slots.pop(slot)
+        raise OSError("late reply lost")
+
+    vanished.delete_slot.side_effect = _raise_after_pop
+    with pob_cart_session(build_service=vanished, build_xml="<x/>") as ev:
+        pass
+    assert ev.cleanup_warning is None
+
+    failing = FakeSlotService()
+    failing.delete_slot.side_effect = OSError("socket closed")
+    failing.measure_item_combination.side_effect = RuntimeError("simulation failed")
+    with pytest.raises(RuntimeError, match="simulation failed") as exc_info:
+        with pob_cart_session(build_service=failing, build_xml="<x/>") as ev:
+            ev.measure([])
+    assert any("cleanup unconfirmed" in note for note in exc_info.value.__notes__)
+
+
+def test_joint_cart_prefers_fully_measured_carts_over_unknown_stats() -> None:
+    class PartialEvaluator(DeltaEvaluator):
+        def measure(self, items: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
+            res = dict(super().measure(items))
+            if any("Blind Loop" in it["itemText"] for it in items):
+                res["stats"] = {k: v for k, v in res["stats"].items() if k != "LightningResist"}
+            return res
+
+    lead, alt = _cv_pick("blind", "Blind Loop"), _cv_pick("seen", "Seen Loop", price=3)
+    rep, _, chosen = solve_joint_cart(
+        [CartSlot("Ring 1", "Ring 1", [lead, alt])], PartialEvaluator(_base(), {})
+    )
+    assert rep.status == "feasible" and chosen == [alt]
+
+    short = {"Blind Loop": {"FireResist": -10.0}, "Seen Loop": {"FireResist": -10.0}}
+    unknown, _, _ = solve_joint_cart(
+        [CartSlot("Ring 1", "Ring 1", [lead, alt])], PartialEvaluator(_base(), short)
+    )
+    assert unknown.status == "unmeasured"
+
+
+def test_equip_order_backtracks_and_never_certifies_unmeasured_steps() -> None:
+    contrib = {
+        "Alpha Band": {"FireResist": -5.0},
+        "Beta Band": {"FireResist": -5.0, "ColdResist": 5.0},
+        "Gamma Charm": {"FireResist": 5.0, "ColdResist": -10.0},
+    }
+    slots = [
+        CartSlot("Ring 1", "Ring 1", [_cv_pick("a", "Alpha Band")]),
+        CartSlot("Ring 2", "Ring 2", [_cv_pick("b", "Beta Band")]),
+        CartSlot("Amulet", "Amulet", [_cv_pick("c", "Gamma Charm")]),
+    ]
+    report, warns, _ = solve_joint_cart(slots, DeltaEvaluator(_base(80, 80), contrib))
+    assert report.feasible and report.equip_order == ["Ring 2", "Amulet", "Ring 1"]
+    assert not any(w.startswith("No safe") for w in warns)
+
+    class SingletonGap(DeltaEvaluator):
+        def measure(self, items: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
+            res = dict(super().measure(items))
+            if len(items) == 1:
+                res["stats"] = {k: v for k, v in res["stats"].items() if k != "LightningResist"}
+            return res
+
+    gap_report, gap_warns, _ = solve_joint_cart(slots[:2], SingletonGap(_base(80, 80), {}))
+    assert gap_report.feasible and gap_report.equip_order == []
+    assert gap_warns[0].startswith("No equip order could be verified")
+    assert "unmeasured LightningResist" in gap_warns[0]
+
+
+def test_socket_quotes_must_match_identity_and_budget_must_be_finite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from poe2brain.trade import economy
+    from poe2brain.trade.socketables import economy_price_fn
+
+    quotes = {
+        "Iron Rune": SimpleNamespace(id="greater-iron-rune", name="Greater Iron Rune", exalted=9.9),
+        "Greater Iron Rune": SimpleNamespace(
+            id="greater-iron-rune", name="Greater Iron Rune", exalted=9.9
+        ),
+    }
+
+    class FakeEconomy:
+        def get_price(self, name: str, league: str) -> Any:
+            return quotes.get(name)
+
+    monkeypatch.setattr(economy, "EconomyService", FakeEconomy)
+    price = economy_price_fn("Standard")
+    assert price("Iron Rune") is None
+    assert price("Greater Iron Rune") == 9.9
+    assert price("Unknown Rune") is None
+
+    item = {"slot": "W", "equip_slot": "Weapon 1", "item_text": "A\nB\nSockets: S"}
+    for bad in (float("nan"), float("inf"), -1.0):
+        with pytest.raises(ValueError, match="finite"):
+            recommend_socketables(
+                [item], evaluator=FakeCartEvaluator(), max_unit_price_ex=bad, price_fn=price
+            )
+    zero = recommend_socketables(
+        [{**item, "trade_category": "weapon.crossbow"}],
+        evaluator=FakeCartEvaluator(),
+        max_unit_price_ex=0,
+        price_fn=lambda _n: 1.0,
+    )
+    assert zero[0].options == [] and zero[0].skipped_over_budget > 0
+
+
+def test_shopping_category_only_cart_only_slots_and_reserved_leads() -> None:
+    bow = {
+        "category": "bow",
+        "raw_entries": [
+            _raw(
+                "bw", price=4, name="Gale Song", base_type="Recurve Bow", mods=["+10 to Dexterity"]
+            )
+        ],
+        "pob_eval_fn": _pob_rank({"bw": 20.0}),
+    }
+    brick_row = {
+        "ok": True,
+        "pctChange": {"EffectiveDPS": 40.0},
+        "before": {"FireResist": 75.0},
+        "after": {"FireResist": 65.0},
+    }
+    ring_only_brick = {
+        "slot": "Ring 1",
+        "raw_entries": [_raw("r1_brick", price=3, name="Brick Loop", mods=["+12 to Dexterity"])],
+        "pob_eval_fn": lambda items: {it["id"]: {"id": it["id"], **brick_row} for it in items},
+    }
+    patch_ring = {
+        "slot": "Ring 2",
+        "raw_entries": [_raw("r2", price=2, name="Patch Loop", mods=["+10% to Fire Resistance"])],
+        "pob_eval_fn": _pob_rank({"r2": 5.0}),
+    }
+    contrib = {
+        "Brick Loop": {"FireResist": -10.0, "EffectiveDPS": 400.0},
+        "Patch Loop": {"FireResist": 10.0},
+    }
+    standalone = curate_shopping_list([ring_only_brick], currency_rates=RATES)
+    assert standalone.slots[0].top_picks == []
+
+    rep = curate_shopping_list(
+        [bow, ring_only_brick, patch_ring],
+        currency_rates=RATES,
+        joint_cart=True,
+        cart_evaluator=DeltaEvaluator(_base(), contrib),
+    )
+    cart = rep.joint_cart
+    assert cart is not None and cart.feasible
+    by_slot = {c.slot: (c.equip_slot, c.listing_id) for c in cart.choices}
+    assert by_slot["bow"] == ("Weapon 1", "bw")
+    assert by_slot["Ring 1"] == ("Ring 1", "r1_brick")
+    assert rep.slots[1].top_picks[0].listing_id == "r1_brick"
+    assert rep.estimated_best_bundle_ex == pytest.approx(9.0)
+
+    a = _raw("A", price=2, name="Alpha Loop", mods=["+10 to Dexterity"])
+    b = _raw("B", price=5, name="Beta Loop", mods=["+20% to Fire Resistance"])
+    reserved = curate_shopping_list(
+        [
+            {"slot": "Ring 1", "raw_entries": [a, b], "pob_eval_fn": _pob_rank({"A": 9, "B": 1})},
+            {"slot": "Ring", "raw_entries": [b], "pob_eval_fn": _pob_rank({"B": 1})},
+        ],
+        currency_rates=RATES,
+        joint_cart=True,
+        cart_evaluator=DeltaEvaluator(_base(fire=65), {"Beta Loop": {"FireResist": 20.0}}),
+    )
+    assert reserved.joint_cart is not None
+    assert [c.listing_id for c in reserved.joint_cart.choices] == ["A"]
+    assert reserved.slots[0].top_picks[0].listing_id == "A"
+    assert reserved.slots[1].top_picks[0].listing_id == "B"
+    assert reserved.estimated_best_bundle_ex == pytest.approx(7.0)
+
+
+def test_shopping_list_default_level_cap_and_cn_weight_fallbacks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    from poe2brain.config import RealmUnavailableError, get_pob_slot_snapshot_path
+    from poe2brain.mcp import common, trade_tools
+    from poe2brain.models.builds import SlotStatWeights
+    from poe2brain.pob.bridge import Pob2BridgeError
+
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(
+        vp,
+        "curate_shopping_list",
+        lambda specs, **kw: seen.update(specs=specs) or vp.CuratedShoppingListReport(),
+    )
+    trade_tools.execute_trade_link(
+        shopping_list=[
+            {"slot": "Ring 1", "raw_entries": []},
+            {"slot": "Ring 2", "raw_entries": [], "max_req_level": 70},
+            {"slot": "Amulet", "raw_entries": [], "max_level": None},
+        ],
+        live=False,
+        max_level=65,
+    )
+    assert [s.get("max_level") for s in seen["specs"]] == [65, None, None]
+    assert seen["specs"][1]["max_req_level"] == 70
+
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("POE2_REALM", "cn")
+    snap = get_pob_slot_snapshot_path("main")
+    snap.parent.mkdir(parents=True, exist_ok=True)
+    snap.write_text("<PathOfBuilding/>", encoding="utf-8")
+    svc = MagicMock()
+    svc.compute_slot_trade_weights.return_value = SlotStatWeights(equipment_slot="Helmet")
+    monkeypatch.setattr(common, "get_build_service", lambda: svc)
+    monkeypatch.setattr(common, "ensure_pob_slot_loaded", lambda *_a, **_k: True)
+
+    with pytest.raises(RealmUnavailableError):
+        trade_tools.execute_plan_upgrades(
+            budgets=["10"], equip_slots=["Helmet"], objective="defence"
+        )
+    assert svc.compute_slot_trade_weights.call_args.kwargs["metric"] == "TotalEHP"
+
+    svc.compute_slot_trade_weights.side_effect = Pob2BridgeError("daemon down")
+    for call in (
+        lambda: trade_tools.execute_find_upgrades(equip_slot="Helmet"),
+        lambda: trade_tools.execute_plan_upgrades(budgets=["10"], equip_slots=["Helmet"]),
+    ):
+        with pytest.raises(RealmUnavailableError) as exc_info:
+            call()
+        assert (exc_info.value.trade_url or "").startswith("https://poe.game.qq.com/trade2/")

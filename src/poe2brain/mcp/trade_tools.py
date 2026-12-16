@@ -129,7 +129,10 @@ def _cn_build_slot_weights(
     build_source: str | None = None,
     objective: str | None = None,
 ) -> dict[str, float] | None:
-    """PoB2 slot trade weights for CN browser links when a build is (or gets) loaded."""
+    """PoB2 slot trade weights for CN browser links when a build is (or gets) loaded.
+
+    PoB2 availability failures return None so callers still hand back the unweighted link.
+    """
     if get_game_realm() != GameRealm.CN or not equip_slot:
         return None
     from poe2brain.config import get_pob_slot_snapshot_path
@@ -142,17 +145,22 @@ def _cn_build_slot_weights(
         or (workbench is not None and workbench[1] == slot)
     ):
         return None
-    svc = common.get_build_service()
-    if build_source:
-        svc.load_build(build_source, slot=slot)
-        common.save_pob_slot_snapshot(svc, slot, new_build=True)
-    else:
-        common.ensure_pob_slot_loaded(svc, slot=slot)
-    sw = svc.compute_slot_trade_weights(
-        equip_slot,
-        build_slot=slot,
-        metric=resolve_pob_objective(objective, slot=equip_slot),
-    )
+    from poe2brain.pob.bridge import Pob2BridgeError
+
+    try:
+        svc = common.get_build_service()
+        if build_source:
+            svc.load_build(build_source, slot=slot)
+            common.save_pob_slot_snapshot(svc, slot, new_build=True)
+        else:
+            common.ensure_pob_slot_loaded(svc, slot=slot)
+        sw = svc.compute_slot_trade_weights(
+            equip_slot,
+            build_slot=slot,
+            metric=resolve_pob_objective(objective, slot=equip_slot),
+        )
+    except (Pob2BridgeError, ConnectionError, TimeoutError):
+        return None
     return {w.stat_id: w.weight for w in sw.weights if w.weight > 0} or None
 
 
@@ -346,7 +354,7 @@ def execute_plan_upgrades(
             league,
             equip_slot=first_slot,
             planning=True,
-            weights=_cn_build_slot_weights(first_slot, slot=slot),
+            weights=_cn_build_slot_weights(first_slot, slot=slot, objective=objective),
         )
     ex_budgets = (
         _resolve_plan_budgets_exalted(budgets, league=league) if budgets is not None else []
@@ -1162,6 +1170,17 @@ def execute_trade_link(
     }
     if shopping_list is not None:
         from poe2brain.trade.value_picks import curate_shopping_list
+
+        if max_level is not None:
+            # CLI/tool-level cap is the default; explicit per-entry caps stay authoritative.
+            shopping_list = [
+                {**entry, "max_level": max_level}
+                if isinstance(entry, dict)
+                and "max_level" not in entry
+                and "max_req_level" not in entry
+                else entry
+                for entry in shopping_list
+            ]
 
         resolved_status = resolve_trade_status(
             status, buyout_only=buyout_only, securable=securable, online=online

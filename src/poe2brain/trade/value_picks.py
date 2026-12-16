@@ -715,15 +715,14 @@ def _solve_distinct_assignment(
 
 
 def _joint_alternatives(
-    lead: CuratedValuePick,
     pool: Sequence[CuratedValuePick],
     cart_candidates: Sequence[CuratedValuePick],
     *,
     max_viable: int = 3,
     max_cart_only: int = 2,
 ) -> list[CuratedValuePick]:
-    """Lead + next standalone picks + picks that only work as part of the cart (distinct IDs)."""
-    out: list[CuratedValuePick] = [lead]
+    """Lead-first standalone picks + picks that only work as part of the cart (distinct IDs)."""
+    out: list[CuratedValuePick] = []
     for p in pool:
         if len(out) >= max_viable:
             break
@@ -4674,7 +4673,9 @@ def curate_shopping_list(
             _normalize_pob_equip_slot(spec.get("equip_slot"))
             or _normalize_pob_equip_slot(explicit_slot)
             or spec.get("equip_slot")
-            or _pob_slot_for_category(_resolve_known_trade_category(explicit_slot) or cat)
+            or _pob_slot_for_category(
+                _resolve_known_trade_category(explicit_slot) or _resolve_known_trade_category(cat)
+            )
         )
 
         min_budget_ex, budget_ex, _shared_cur = _resolve_price_bounds_exalted(
@@ -4919,7 +4920,7 @@ def curate_shopping_list(
                 cart_idx: list[int] = []
                 not_simulated: list[str] = []
                 for i, (eq, pick) in enumerate(zip(slot_equip_slots, cart_picks, strict=True)):
-                    if pick is None:
+                    if pick is None and not slot_cart_candidates[i]:
                         continue
                     if not eq:
                         not_simulated.append(
@@ -4941,18 +4942,24 @@ def curate_shopping_list(
                             slot=slot_results[i].slot,
                             equip_slot=str(slot_equip_slots[i]),
                             picks=_joint_alternatives(
-                                slot_results[i].top_picks[0],
-                                slot_candidate_pools[i],
+                                [*slot_results[i].top_picks[:1], *slot_candidate_pools[i]],
                                 slot_cart_candidates[i],
                             ),
                         )
                         for i in cart_idx
                     ],
                     evaluator,
+                    reserved_ids=frozenset(
+                        p.listing_id
+                        for k, p in enumerate(cart_picks)
+                        if p is not None and k not in cart_idx
+                    ),
                 )
                 joint_report.skipped_slots.extend(not_simulated)
+                promoted = False
                 for i, pick in zip(cart_idx, chosen, strict=True):
-                    if pick is None or pick.listing_id == slot_results[i].top_picks[0].listing_id:
+                    lead = cart_picks[i]
+                    if pick is None or (lead is not None and pick.listing_id == lead.listing_id):
                         continue
                     pool = [
                         pick,
@@ -4963,13 +4970,12 @@ def curate_shopping_list(
                         for r, p in enumerate(pool[: slot_requested_top_k[i]], start=1)
                     ]
                     cart_picks[i] = slot_results[i].top_picks[0]
+                    promoted = True
                 cart_ids = [p.listing_id for p in cart_picks if p is not None]
-                if (
-                    assigned_best is not None
-                    and len(cart_ids) == len(cart_picks)
-                    and len(set(cart_ids)) == len(cart_ids)
-                ):
+                if len(cart_ids) == len(cart_picks) and len(set(cart_ids)) == len(cart_ids):
                     best_ex = round(sum(p.price_ex for p in cart_picks if p is not None), 4)
+                elif promoted:
+                    best_ex = None
             if socket_budget_ex is not None:
                 char_level = (evaluator.measure([]).get("character") or {}).get("level")
                 socket_recs = recommend_socketables(
@@ -4989,6 +4995,8 @@ def curate_shopping_list(
                     price_fn=socket_price_fn or economy_price_fn(norm_league),
                     character_level=char_level if isinstance(char_level, int) else None,
                 )
+        if cleanup_warning := getattr(evaluator, "cleanup_warning", None):
+            report_warnings.append(cleanup_warning)
 
     if verify_pins and trade2_client is None:
         report_warnings.append(

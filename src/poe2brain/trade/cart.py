@@ -8,7 +8,7 @@ import itertools
 import math
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
@@ -85,6 +85,7 @@ class _PobCartSession:
     def __init__(self, service: BuildService, slot: str) -> None:
         self._service = service
         self._slot = slot
+        self.cleanup_warning: str | None = None
 
     def measure(self, items: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
         return self._service.measure_item_combination(items, slot=self._slot)
@@ -107,9 +108,12 @@ def pob_cart_session(
     build_xml: str | None = None,
     build_slot: str = "main",
 ) -> Iterator[CartEvaluator]:
-    """Yield a PoB2 cart evaluator bound to an isolated scratch slot that is always deleted.
+    """Yield a PoB2 cart evaluator bound to an isolated scratch slot that is always released.
 
-    On a shared service the previously active slot is re-selected afterwards, even on errors.
+    On a shared service the previously active slot is re-selected afterwards when it still
+    exists (another session's scratch is never recorded). An unconfirmed scratch deletion is
+    reported via the session's `cleanup_warning` (or as a note on an in-flight error) instead
+    of discarding a completed evaluation.
     """
     if build_service is None:
         from poe2brain.pob.bridge import Pob2Bridge
@@ -119,26 +123,51 @@ def pob_cart_session(
             with pob_cart_session(build_service=svc, build_xml=build_xml) as session:
                 yield session
         return
-    prev_active = build_service.list_slots().get("activeSlot")
-    if build_xml is None:
-        with build_service._scratch_slot(
-            build_slot, prefix="joint_cart", restore_slot=prev_active
-        ) as scratch:
-            yield _PobCartSession(build_service, scratch)
-        return
+    active = build_service.list_slots().get("activeSlot")
+    restore = active if isinstance(active, str) and not active.startswith("__") else None
     scratch = f"__joint_cart_{uuid.uuid4().hex[:12]}__"
+    session = _PobCartSession(build_service, scratch)
     try:
-        build_service.load_build(build_xml, slot=scratch)
-        yield _PobCartSession(build_service, scratch)
-    finally:
+        if build_xml is None:
+            build_service.clone_slot(build_slot, scratch, activate=False)
+        else:
+            build_service.load_build(build_xml, slot=scratch)
+        yield session
+    except BaseException as err:
+        if note := _release_scratch(build_service, scratch, restore):
+            err.add_note(note)
+        raise
+    session.cleanup_warning = _release_scratch(build_service, scratch, restore)
+
+
+def _slot_names(service: BuildService) -> set[str]:
+    return {
+        str(entry.get("slot"))
+        for entry in service.list_slots().get("slots") or ()
+        if isinstance(entry, Mapping)
+    }
+
+
+def _release_scratch(service: BuildService, scratch: str, restore: str | None) -> str | None:
+    """Restore the prior active slot (if it still exists) and delete the scratch slot.
+
+    Returns None once the scratch is confirmed absent, else a warning describing the
+    unconfirmed cleanup.
+    """
+    try:
+        names = _slot_names(service)
+        if restore and restore in names:
+            service.bridge.call("switch_slot", {"slot": restore, "createIfMissing": False})
+        if scratch in names:
+            service.delete_slot(scratch)
+        return None
+    except (OSError, RuntimeError, ValueError) as exc:
         try:
-            if prev_active:
-                build_service.bridge.call(
-                    "switch_slot", {"slot": prev_active, "createIfMissing": False}
-                )
-        finally:
-            with suppress(OSError, RuntimeError, ValueError):
-                build_service.delete_slot(scratch)
+            if scratch not in _slot_names(service):
+                return None
+        except (OSError, RuntimeError, ValueError):
+            pass
+        return f"Joint-cart scratch slot {scratch} may remain in PoB2 (cleanup unconfirmed: {exc})."
 
 
 def _num(mapping: Mapping[str, Any], key: str) -> float | None:
@@ -212,14 +241,17 @@ def solve_joint_cart(
     evaluator: CartEvaluator,
     *,
     max_evaluations: int = 120,
+    reserved_ids: frozenset[str] = frozenset(),
 ) -> tuple[JointCartReport, list[str], list[CuratedValuePick | None]]:
     """Equip one pick per slot together in PoB2 so the joint cart caps 75/75/75 elemental
     resistances, meets attributes, and keeps Spirit unreserved, using distinct listings only.
 
     Small carts are searched exhaustively (so `infeasible` is proven); larger carts use a
     bounded single- then pair-swap local search and report `not_found` when it stalls or the
-    evaluation budget runs out. Returns the report, equip-order warnings, and the chosen pick
-    per input slot (`None` for slots PoB2 cannot place).
+    evaluation budget runs out. Unknown constraint stats rank after measured results and never
+    count as met. `reserved_ids` are listings already committed elsewhere (never reused).
+    Returns the report, equip-order warnings, and the chosen pick per input slot (`None` for
+    slots PoB2 cannot place).
     """
     memo: dict[tuple[str, ...], Mapping[str, Any]] = {}
 
@@ -241,7 +273,9 @@ def solve_joint_cart(
         viable = [
             p
             for p in cs.picks
-            if p.pob_item_text and not evaluate([(cs.equip_slot, p)]).get("rejection")
+            if p.pob_item_text
+            and p.listing_id not in reserved_ids
+            and not evaluate([(cs.equip_slot, p)]).get("rejection")
         ]
         if viable:
             alts.append(viable)
@@ -256,11 +290,19 @@ def solve_joint_cart(
         ids = [alts[i][c].listing_id for i, c in enumerate(choice)]
         return len(set(ids)) == len(ids)
 
-    def rank_key(choice: Sequence[int]) -> tuple[float, float, float]:
+    def rank_key(choice: Sequence[int]) -> tuple[float, int, float, float]:
         res = evaluate(entries(choice))
         dps, ehp = cart_gain(res.get("stats") or {}, base_stats)
         price = sum(alts[i][c].price_ex for i, c in enumerate(choice))
-        return sum(cart_deficits(res).values()), -_balanced(dps, ehp), price
+        return (
+            sum(cart_deficits(res).values()),
+            len(cart_unmeasured(res)),
+            -_balanced(dps, ehp),
+            price,
+        )
+
+    def solved(key: tuple[float, int, float, float]) -> bool:
+        return key[0] <= 0 and key[1] == 0
 
     choice = _first_distinct(alts)
     exhaustive = False
@@ -278,21 +320,20 @@ def solve_joint_cart(
             [None] * len(slots),
         )
     cur_key = rank_key(choice)
-    if cur_key[0] > 0 and math.prod(len(a) for a in alts) <= max_evaluations:
+    any_unmeasured = False
+    if not solved(cur_key) and math.prod(len(a) for a in alts) <= max_evaluations:
         exhaustive = True
-        choice = min(
-            (
-                c
-                for c in itertools.product(*(range(len(a)) for a in alts))
-                if distinct(c)
-            ),
-            key=rank_key,
-        )
+        combos = [
+            c for c in itertools.product(*(range(len(a)) for a in alts)) if distinct(c)
+        ]
+        keys = {c: rank_key(c) for c in combos}
+        any_unmeasured = any(k[1] > 0 for k in keys.values())
+        choice = min(combos, key=keys.__getitem__)
     else:
-        while cur_key[0] > 0 and len(memo) < max_evaluations:
+        while not solved(cur_key) and len(memo) < max_evaluations:
             moved = False
             for moves in (_single_moves, _pair_moves):
-                best: tuple[tuple[float, float, float], tuple[int, ...]] | None = None
+                best: tuple[tuple[float, int, float, float], tuple[int, ...]] | None = None
                 for cand in moves(choice, alts):
                     if len(memo) >= max_evaluations:
                         break
@@ -318,10 +359,10 @@ def solve_joint_cart(
         status = "empty"
     elif not deficits and not unmeasured:
         status = "feasible"
-    elif not deficits:
-        status = "unmeasured"
+    elif exhaustive:
+        status = "unmeasured" if any_unmeasured else "infeasible"
     else:
-        status = "infeasible" if exhaustive else "not_found"
+        status = "unmeasured" if not deficits else "not_found"
     base_deficits = cart_deficits(baseline)
     order, equip_warnings = _plan_equip_order(
         [(slots[active[i]].slot, eq, p) for i, (eq, p) in enumerate(chosen)],
@@ -415,58 +456,93 @@ def _plan_equip_order(
     evaluate: Callable[[Sequence[tuple[str, CuratedValuePick]]], Mapping[str, Any]],
     *,
     allowed: Mapping[str, float],
+    max_checks: int = 64,
 ) -> tuple[list[str], list[str]]:
-    """Safe equip order (every prefix checked in PoB2) plus hazard warnings.
+    """Safe equip order (every prefix measured and checked in PoB2) plus hazard warnings.
 
     A hazard is any attribute/resistance/Spirit shortfall beyond what both the current build
     and the full cart already carry, e.g. equipping a high-Strength crossbow before the
-    Strength ring that supports it. When no order keeps every step safe, the order is omitted
-    and the last safe prefix is reported instead.
+    Strength ring that supports it. A prefix with unmeasured constraint stats is never
+    certified. Prefixes are searched depth-first (PoB2 state depends only on the equipped
+    set) within `max_checks` distinct sets; without a safe order the order is omitted and
+    the report says whether the search was complete or bounded.
     """
 
-    def new_issues(idxs: Sequence[int]) -> dict[str, float]:
-        res = evaluate([(chosen[i][1], chosen[i][2]) for i in idxs])
-        return {
+    def check(idxs: Sequence[int]) -> tuple[dict[str, float], list[str]]:
+        res = evaluate([(chosen[i][1], chosen[i][2]) for i in sorted(idxs)])
+        issues = {
             k: v for k, v in cart_deficits(res).items() if v > allowed.get(k, 0.0) + 1e-6
         }
+        return issues, cart_unmeasured(res)
 
     def name(i: int) -> str:
         return f"{chosen[i][2].label} ({chosen[i][0]})"
 
-    order: list[int] = []
-    remaining = list(range(len(chosen)))
-    while remaining:
-        nxt = next((i for i in remaining if not new_issues([*order, i])), None)
-        if nxt is None:
-            break
-        order.append(nxt)
-        remaining.remove(nxt)
+    n = len(chosen)
+    dead: set[frozenset[int]] = set()
+    checked: set[frozenset[int]] = set()
+    deepest: list[int] = []
+    bounded = unverified = False
 
-    warnings: list[str] = []
-    for pos, i in enumerate(order):
-        issues = new_issues([i])
-        if not issues:
-            continue
-        issue_txt = ", ".join(_issue_text(k, v) for k, v in issues.items())
-        providers = [j for j in order[:pos] if not new_issues([j, i])] or order[:pos]
-        warnings.append(
-            f"Equip {', '.join(name(j) for j in providers)} before {name(i)}: "
-            f"alone it leaves {issue_txt}."
-        )
-    if not remaining:
+    def dfs(order: list[int]) -> list[int] | None:
+        nonlocal deepest, bounded, unverified
+        if len(order) == n:
+            return order
+        if len(order) > len(deepest):
+            deepest = list(order)
+        for i in range(n):
+            nxt = frozenset([*order, i])
+            if i in order or nxt in dead:
+                continue
+            if nxt not in checked:
+                if len(checked) >= max_checks:
+                    bounded = True
+                    continue
+                checked.add(nxt)
+            issues, unknown = check(list(nxt))
+            unverified = unverified or (bool(unknown) and not issues)
+            if not issues and not unknown and (found := dfs([*order, i])) is not None:
+                return found
+            dead.add(nxt)
+        return None
+
+    order = dfs([])
+    if order is not None:
+        warnings: list[str] = []
+        for pos, i in enumerate(order):
+            issues, _ = check([i])
+            if not issues:
+                continue
+            issue_txt = ", ".join(_issue_text(k, v) for k, v in issues.items())
+            providers = [j for j in order[:pos] if not check([j, i])[0]] or order[:pos]
+            warnings.append(
+                f"Equip {', '.join(name(j) for j in providers)} before {name(i)}: "
+                f"alone it leaves {issue_txt}."
+            )
         return [chosen[i][0] for i in order], warnings
 
-    blocked = "; ".join(
-        f"{name(i)} leaves "
-        + ", ".join(_issue_text(k, v) for k, v in new_issues([*order, i]).items())
-        for i in remaining
-    )
-    prefix = ", ".join(name(i) for i in order) or "nothing"
-    warnings.append(
-        f"No fully safe equip order: after {prefix}, every next pick breaks a requirement "
-        f"({blocked}); equip the remaining picks back-to-back."
-    )
-    return [], warnings
+    blocked: list[str] = []
+    for i in (i for i in range(n) if i not in deepest):
+        issues, unknown = check([*deepest, i])
+        parts = [_issue_text(k, v) for k, v in issues.items()]
+        if unknown:
+            parts.append(f"unmeasured {', '.join(unknown)}")
+        blocked.append(f"{name(i)}: {', '.join(parts) or 'not checked'}")
+    prefix = ", ".join(name(i) for i in deepest) or "nothing"
+    if bounded:
+        return [], [
+            f"Bounded equip-order search ({max_checks} PoB2 checks) found no safe order; after "
+            f"{prefix}: {'; '.join(blocked)}. Verify the order manually."
+        ]
+    if unverified:
+        return [], [
+            f"No equip order could be verified: PoB2 left some steps unmeasured; after "
+            f"{prefix}: {'; '.join(blocked)}. Verify the order manually."
+        ]
+    return [], [
+        f"No safe equip order exists: after {prefix}, every next pick fails a check "
+        f"({'; '.join(blocked)}); equip the remaining picks back-to-back."
+    ]
 
 
 __all__ = [
