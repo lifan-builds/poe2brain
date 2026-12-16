@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import os
+import shutil
+import tempfile
 import zlib
 from collections.abc import Iterator
 from pathlib import Path
@@ -29,11 +31,21 @@ import poe2brain.filters as filters_pkg
 import poe2brain.filters.preview as filter_preview_mod
 import poe2brain.mcp.filter_tools as filter_tools_mod
 from poe2brain import mcp_server as mcp_mod
-from poe2brain.config import CN_FILTER_DIR_HELP, GameRealm, get_game_realm
+from poe2brain.config import CN_FILTER_DIR_HELP, GameRealm, get_game_realm, get_pob2_dir
 from poe2brain.pob import BuildService, Pob2Bridge, Pob2SocketDaemon
 from poe2brain.pob.bridge import _close_live_bridges, close_default_pob2_bridge
 from poe2brain.pob.daemon import _close_live_daemons
 from poe2brain.pob.service import _close_default_build_service
+
+# Isolate mutable per-worker cache state under pytest-xdist while sharing the
+# bootstrapped PoB2 runtime (read-only during tests).
+_XDIST_CACHE_DIR: Path | None = None
+if os.environ.get("PYTEST_XDIST_WORKER") and not os.environ.get("POE2BRAIN_CACHE_DIR"):
+    os.environ.setdefault("POE2BRAIN_POB2_DIR", str(get_pob2_dir()))
+    _XDIST_CACHE_DIR = Path(
+        tempfile.mkdtemp(prefix=f"poe2brain-{os.environ['PYTEST_XDIST_WORKER']}-")
+    )
+    os.environ["POE2BRAIN_CACHE_DIR"] = str(_XDIST_CACHE_DIR)
 
 _REAL_DETECT_POE2_FILTER_DIR = filter_preview_mod.detect_poe2_filter_dir
 _REAL_RESOLVE_FILTER_INSTALL_DIR = filter_preview_mod.resolve_filter_install_dir
@@ -160,3 +172,5 @@ def _reap_all_pob2_processes_at_session_end() -> Iterator[None]:
         close_default_pob2_bridge()
         _close_live_daemons()
         _close_live_bridges()
+        if _XDIST_CACHE_DIR is not None:
+            shutil.rmtree(_XDIST_CACHE_DIR, ignore_errors=True)

@@ -30,6 +30,7 @@ from poe2brain.setup.doctor import run_doctor
 
 def test_doctor_does_not_prompt_realm_or_force_cn_fix(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("POE2BRAIN_POB2_DIR", raising=False)
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(cli.sys.stderr, "isatty", lambda: True)
 

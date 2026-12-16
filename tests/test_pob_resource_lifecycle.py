@@ -145,7 +145,10 @@ def test_four_slot_single_build_rss_and_fast_audit() -> None:
         t0 = time.perf_counter()
         audit = svc.audit_build(slot="main")
         audit_sec = time.perf_counter() - t0
-        assert audit_sec < 4.0, f"Expected audit_build < 4.0s, took {audit_sec:.2f}s"
+        audit_budget_sec = 8.0 if os.environ.get("CI") else 4.0
+        assert audit_sec < audit_budget_sec, (
+            f"Expected audit_build < {audit_budget_sec:g}s, took {audit_sec:.2f}s"
+        )
         assert audit.sustainable_pinnacle_stats.level >= 1
 
         svc.load_build(str(sample[1]["pob_code"]), slot="early")

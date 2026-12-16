@@ -6,7 +6,104 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
+  fast-gate:
+    name: ubuntu-latest (Fast Gate)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Lint with ruff
+        run: uv run ruff check .
+
+      - name: Verify legal files, SPDX headers, and manifest alignment
+        run: uv run python scripts/check_legal.py
+
+      - name: Check packaged CLI and client setup outside the checkout
+        run: |
+          uv build --wheel
+          uv run python scripts/check_distribution.py
+
+      - name: Run fast contract, MCP wire-budget, and pure-Python unit tests
+        run: |
+          uv run pytest -n auto --dist loadfile -q -k "not test_live_" \
+            tests/test_mcp_token_efficiency.py \
+            tests/test_architecture_contracts.py \
+            tests/test_repo_invariants.py \
+            tests/test_1_0_readiness.py \
+            tests/test_actions_pipelines.py \
+            tests/test_arbitrage.py \
+            tests/test_atlas_campaign.py \
+            tests/test_batch_grounding_and_freshness.py \
+            tests/test_benchmark.py \
+            tests/test_browser_impersonation.py \
+            tests/test_client_log_poe2.py \
+            tests/test_cn_trade2_issues.py \
+            tests/test_conquerors_1_0_preview.py \
+            tests/test_craft_advanced.py \
+            tests/test_craft_hypergraph_v2.py \
+            tests/test_craft_profit.py \
+            tests/test_crafting.py \
+            tests/test_crafting_mechanics.py \
+            tests/test_currency_chain.py \
+            tests/test_day0_1_0_workflows.py \
+            tests/test_discovery_benchmark.py \
+            tests/test_discovery_mig.py \
+            tests/test_economy_trade2.py \
+            tests/test_farming_and_presets.py \
+            tests/test_filter_1_0_manifest.py \
+            tests/test_filter_pricing.py \
+            tests/test_game_realm.py \
+            tests/test_i18n.py \
+            tests/test_item_parser_matcher.py \
+            tests/test_journeys_craft_trade.py \
+            tests/test_knowledge.py \
+            tests/test_market_patch_feed.py \
+            tests/test_mcp_modular.py \
+            tests/test_mcp_modules.py \
+            tests/test_mcp_prompts.py \
+            tests/test_output_guard.py \
+            tests/test_patch_1_0_deltas.py \
+            tests/test_price_plan.py \
+            tests/test_price_snapshot.py \
+            tests/test_r3_fast_craft.py \
+            tests/test_r4_fast_craft_cli.py \
+            tests/test_r4_fast_trade_parse.py \
+            tests/test_regex_engine.py \
+            tests/test_seasonal_crafting.py \
+            tests/test_setup.py \
+            tests/test_setup_skill_and_mcpb.py \
+            tests/test_slim_json_and_slots.py \
+            tests/test_sync_gamedata_decoupled.py \
+            tests/test_tablet.py \
+            tests/test_telemetry.py \
+            tests/test_trade_history.py \
+            tests/test_trade_link_builder.py \
+            tests/test_trade_ranking.py \
+            tests/test_web_r2_ninja.py \
+            tests/test_web_r2_trade_ev.py \
+            tests/test_web_w01_w12_fixes.py \
+            tests/test_web_w02_filter_sim.py \
+            tests/test_web_w03_coe.py \
+            tests/test_web_w04_w05_w11_fixes.py \
+            tests/test_web_w06_w08_poe2db.py \
+            tests/test_windows_no_window.py
+
   test:
     name: ${{ matrix.os }} (Python 3.12)
     runs-on: ${{ matrix.os }}
@@ -55,15 +152,49 @@ jobs:
             throw 'Scoop and Homebrew wheel checksum mismatch'
           }
 
+      - name: Resolve PoB2 runtime cache key
+        id: pob2-cache-key
+        shell: bash
+        run: uv run python -c 'import os; from pathlib import Path; from poe2brain.config import LUAJIT_COMMIT, LUAUTF8_VERSION, POB2_PINNED_COMMIT; Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8", newline="\n").write(f"pin={POB2_PINNED_COMMIT[:12]}-{LUAJIT_COMMIT[:10]}-{LUAUTF8_VERSION}\n")'
+
+      - name: Cache headless PathOfBuilding-PoE2 runtime
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/poe2brain/pob2
+          key: pob2-${{ runner.os }}-${{ runner.arch }}-${{ steps.pob2-cache-key.outputs.pin }}-${{ hashFiles('scripts/bootstrap_pob2.sh') }}
+          restore-keys: |
+            pob2-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Bootstrap headless PathOfBuilding-PoE2 runtime
         run: uv run poe2 bootstrap pob2 --json
 
+      - name: Cache native Rust crafting core
+        id: craft-core-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/poe2_craft_core/target
+          key: craft-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/poe2_craft_core/Cargo.toml', 'rust/poe2_craft_core/Cargo.lock', 'rust/poe2_craft_core/src/**') }}
+          restore-keys: |
+            craft-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/poe2_craft_core/Cargo.lock') }}-
+            craft-core-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Build native Rust crafting core
+        if: steps.craft-core-cache.outputs.cache-hit != 'true'
         shell: bash
         run: bash scripts/build_craft_core.sh
+
+      - name: Verify native Rust crafting core
+        run: uv run python -c "from poe2brain.crafting._linalg import has_native_craft_core; assert has_native_craft_core(), 'native poe2_craft_core failed to load'"
 
       - name: Verify poe2 version readiness
         run: uv run poe2 version --json
 
-      - name: Run offline unit & PoB2 integration tests
-        run: uv run pytest -v -k "not test_live_"
+      - name: Run offline unit & PoB2 integration tests (parallel)
+        run: uv run pytest -n auto --dist loadfile -v -k "not test_live_" --ignore=tests/test_pob_resource_lifecycle.py --ignore=tests/test_r2_pob_core.py --ignore=tests/test_wiki_verify_and_speed.py
+
+      - name: Run PoB2 resource lifecycle & timing tests (serial)
+        run: uv run pytest -v -k "not test_live_" tests/test_pob_resource_lifecycle.py tests/test_r2_pob_core.py tests/test_wiki_verify_and_speed.py
