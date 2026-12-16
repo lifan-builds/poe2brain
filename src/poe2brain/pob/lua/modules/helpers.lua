@@ -602,6 +602,45 @@ return function(ctx)
 		return lvl, qual
 	end
 
+	local function parseAdditionalTextWeaponSets(text, explicitWeaponSet)
+		if explicitWeaponSet ~= nil then
+			local wsNum = tonumber(explicitWeaponSet)
+			if wsNum == 1 then
+				return true, false, false
+			elseif wsNum == 2 then
+				return false, true, false
+			elseif wsNum == 3 then
+				return false, false, true
+			end
+		end
+		if type(text) ~= "string" or text == "" then
+			return nil, nil, nil
+		end
+		local low = text:lower()
+		-- Check compound labels before single-set labels (e.g. "Weapon Set I / II")
+		local multi = low:match("weapon%s+sets?%s+([123i/%s,&]+)")
+		if multi then
+			local s1, s2, s3 = false, false, false
+			local tokens = multi:gsub("[/,&]+", " ")
+			for tok in tokens:gmatch("%S+") do
+				if tok == "iii" or tok == "3" then
+					s3 = true
+				elseif tok == "ii" or tok == "2" then
+					s2 = true
+				elseif tok == "i" or tok == "1" then
+					s1 = true
+				end
+			end
+			if s1 or s2 or s3 then
+				return s1, s2, s3
+			end
+		end
+		if low:match("|%s*both%s*$") or low:match("^%s*both%s*$") then
+			return true, true, nil
+		end
+		return nil, nil, nil
+	end
+
 	local function reconstructItemRawFromBuildNote(noteText)
 		if type(noteText) ~= "string" or noteText == "" then
 			return nil
@@ -1014,6 +1053,7 @@ return function(ctx)
 	ctx.buildStringIdMap = buildStringIdMap
 	ctx.findGemDataByIdentifier = findGemDataByIdentifier
 	ctx.parseAdditionalTextLevelQuality = parseAdditionalTextLevelQuality
+	ctx.parseAdditionalTextWeaponSets = parseAdditionalTextWeaponSets
 	ctx.reconstructItemRawFromBuildNote = reconstructItemRawFromBuildNote
 	ctx.applyCharacterOptions = applyCharacterOptions
 	ctx.replaceSlotBuild = replaceSlotBuild

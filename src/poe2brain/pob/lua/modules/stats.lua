@@ -317,6 +317,7 @@ return function(ctx)
 		local notables = {}
 		local keystones = {}
 		local ascendancyNodes = {}
+		local variantOverrides = {}
 		if spec and spec.allocNodes then
 			for nodeId, node in pairs(spec.allocNodes) do
 				if type(nodeId) == "number" then
@@ -350,10 +351,18 @@ return function(ctx)
 						stats = node.sd or {},
 						weaponSet = mode,
 					}
-					if node.isMultipleChoiceVariant then
+					local hashOv = spec.hashOverrides and spec.hashOverrides[nodeId]
+					local effId = node.variantEffectId or (hashOv and hashOv.variantEffectId)
+					if node.isMultipleChoiceVariant or effId ~= nil then
 						entry.isMultipleChoiceVariant = true
-						if node.variantEffectId ~= nil then
-							entry.variantEffectId = node.variantEffectId
+						if effId ~= nil then
+							entry.variantEffectId = effId
+							variantOverrides[#variantOverrides + 1] = {
+								nodeId = nodeId,
+								effectId = effId,
+								name = node.dn or "",
+								stringId = node.stringId or dkjson.null,
+							}
 						end
 					end
 					if node.ascendancyName then
@@ -378,6 +387,7 @@ return function(ctx)
 		table.sort(notables, function(a, b) return a.id < b.id end)
 		table.sort(keystones, function(a, b) return a.id < b.id end)
 		table.sort(ascendancyNodes, function(a, b) return a.id < b.id end)
+		table.sort(variantOverrides, function(a, b) return a.nodeId < b.nodeId end)
 		return {
 			treeVersion = spec and spec.treeVersion or latestTreeVersion,
 			allocatedCount = #allocIds,
@@ -391,6 +401,7 @@ return function(ctx)
 			notables = notables,
 			keystones = keystones,
 			ascendancyNodes = ascendancyNodes,
+			variantOverrides = variantOverrides,
 		}
 	end
 

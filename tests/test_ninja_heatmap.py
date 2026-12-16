@@ -1,0 +1,504 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
+"""Offline tests for poe.ninja passive heatmap, skill population, trap detector, and CLI."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+from poe2brain.cli import app
+from poe2brain.ninja.heatmap import (
+    audit_heatmap_traps,
+    build_passive_heatmap,
+    build_skill_population,
+    classify_ab_verdict,
+    load_pob2_xml_corpus,
+    render_heatmap_markdown,
+    validate_xml_skill_slots,
+)
+from poe2brain.ninja.store import BuildStore
+from poe2brain.pob.guide_xml import encode_pob2_xml_to_code
+from poe2brain.pob.service import BuildService
+
+
+def _make_sample_xml(
+    *,
+    class_name: str = "Ranger",
+    asc_name: str = "Pathfinder",
+    level: int = 95,
+    shared_nodes: list[int],
+    ws1_nodes: list[int] | None = None,
+    ws2_nodes: list[int] | None = None,
+    sockets: dict[int, str] | None = None,
+    variant_overrides: dict[int, int] | None = None,
+    anoint: str | None = None,
+    skills: list[tuple[str, list[str]]] | None = None,
+    extra_items: list[tuple[str, str]] | None = None,
+) -> str:
+    ws1 = ws1_nodes or []
+    ws2 = ws2_nodes or []
+    all_nodes = sorted(set(shared_nodes) | set(ws1) | set(ws2))
+    nodes_csv = ",".join(str(n) for n in all_nodes)
+    ws_tags = ""
+    if ws1:
+        ws_tags += f'<WeaponSet1 nodes="{",".join(str(n) for n in ws1)}"/>'
+    if ws2:
+        ws_tags += f'<WeaponSet2 nodes="{",".join(str(n) for n in ws2)}"/>'
+
+    items_xml: list[str] = []
+    slots_xml: list[str] = []
+    sockets_xml: list[str] = []
+    next_id = 1
+    if anoint:
+        items_xml.append(
+            f'<Item id="{next_id}">\nRarity: RARE\nSolar Locket\nGold Amulet\n'
+            f"Implicits: 1\n{{enchant}}Allocates {anoint}\n+50 to maximum Life\n</Item>"
+        )
+        slots_xml.append(f'<Slot name="Amulet" itemId="{next_id}"/>')
+        next_id += 1
+    for slot_name, raw_item in extra_items or []:
+        items_xml.append(f'<Item id="{next_id}">\n{raw_item}\n</Item>')
+        slots_xml.append(f'<Slot name="{slot_name}" itemId="{next_id}"/>')
+        next_id += 1
+    for sock_nid, jewel_raw in (sockets or {}).items():
+        items_xml.append(f'<Item id="{next_id}">\n{jewel_raw}\n</Item>')
+        sockets_xml.append(f'<Socket nodeId="{sock_nid}" itemId="{next_id}"/>')
+        next_id += 1
+
+    overrides_xml = ""
+    if variant_overrides:
+        ov_tags = "".join(
+            f'<VariantOverride nodeId="{nid}" effectId="{eid}"/>'
+            for nid, eid in variant_overrides.items()
+        )
+        overrides_xml = f"<Overrides>{ov_tags}</Overrides>"
+
+    skill_tags = []
+    for active, sups in skills or []:
+        gem_tags = [f'<Gem nameSpec="{active}" level="20" quality="20"/>']
+        for sup in sups:
+            gem_tags.append(f'<Gem nameSpec="{sup}" level="1"/>')
+        skill_tags.append(f'<Skill enabled="true" label="{active}">{"".join(gem_tags)}</Skill>')
+
+    return (
+        f'<PathOfBuilding2><Build level="{level}" targetVersion="0_1" '
+        f'className="{class_name}" ascendClassName="{asc_name}" mainSocketGroup="1"/>'
+        f'<Tree activeSpec="1"><Spec treeVersion="1_0" nodes="{nodes_csv}">'
+        f"{ws_tags}<Sockets>{''.join(sockets_xml)}</Sockets>{overrides_xml}"
+        f"</Spec></Tree>"
+        f'<Skills activeSkillSet="1"><SkillSet id="1">{"".join(skill_tags)}</SkillSet></Skills>'
+        f'<Items activeItemSet="1">{"".join(items_xml)}'
+        f'<ItemSet id="1">{"".join(slots_xml)}</ItemSet></Items>'
+        f"</PathOfBuilding2>"
+    )
+
+
+def _sample_corpus() -> list[str]:
+    # Real PoE2 1.0 passive node IDs from poe2.sqlite:
+    # 50459=RANGER, 1583=Pathfinder, 16433=Path Seeker (57253=Path of the Warrior),
+    # 41619=Enduring Elixirs, 2814=Engineered Blaze, 44605=Remorseless, 35987=Blur,
+    # 14343=Deterioration, 20397=Authority, 17303=Utility Ordnance,
+    # 28492=Iron Reflexes (Keystone), 19598=Jewel Socket
+    emerald = "Rarity: RARE\nViper Eye\nEmerald\nImplicits: 0\n10% increased Attack Damage"
+    ruby = "Rarity: RARE\nBlood Shard\nRuby\nImplicits: 0\n10% increased Fire Damage"
+    builds: list[str] = []
+    for i in range(5):
+        shared = [50459, 1583, 16433, 41619, 2814, 44605, 19598]
+        if i < 4:
+            shared.append(35987)  # Blur 80%
+        if i < 2:
+            shared.append(28492)  # Iron Reflexes 40%
+        ws1 = [14343]  # Deterioration 100% WS1
+        ws2 = [20397] + ([17303] if i < 3 else [])  # Authority 100% WS2, Utility Ordnance 60% WS2
+        oil_sups = ["Elemental Focus", "Nova Projectiles", "Magnified Area II"]
+        if i < 4:
+            oil_sups.append("Short Fuse II")
+        if i == 0:
+            # Include a 1.0-removed support to verify exclude_removed_1_0 filtering
+            oil_sups.append("Fire Penetration")
+        inc_sups = ["Swift Affliction II", "Fire Attunement"] + (
+            ["Rageforged II"] if i < 3 else ["Close Combat II"]
+        )
+        skills = [
+            ("Oil Grenade", oil_sups),
+            ("Incendiary Shot", inc_sups),
+            ("Withering Presence", ["Clarity I"]),
+        ]
+        if i < 3:
+            skills.append(("Tornado", ["Slow Potency"]))
+        builds.append(
+            _make_sample_xml(
+                level=93 + i,
+                shared_nodes=shared,
+                ws1_nodes=ws1,
+                ws2_nodes=ws2,
+                sockets={19598: emerald if i < 3 else ruby},
+                variant_overrides={16433: 57253},
+                anoint="Flamekeeper" if i < 4 else "Immolation",
+                skills=skills,
+            )
+        )
+    return builds
+
+
+def test_passive_heatmap_shared_ws1_ws2_jewels_anoints_and_compare_diff() -> None:
+    corpus = _sample_corpus()
+    # Compare build: missing Blur (35987, 80%) and Remorseless (44605, 100%),
+    # has low-adoption bloat Heavy Drinker (15617, 0%)!
+    compare = _make_sample_xml(
+        shared_nodes=[50459, 1583, 16433, 41619, 2814, 15617, 19598],
+        ws1_nodes=[14343],
+        ws2_nodes=[20397],
+        anoint="Flamekeeper",
+        skills=[("Oil Grenade", ["Elemental Focus"])],
+    )
+
+    report = build_passive_heatmap(corpus, compare_xml=compare, min_pct=40.0, max_bloat_pct=15.0)
+    assert report.sample_size == 5
+
+    # Shared vs WS1 vs WS2 split verification
+    assert report.nodes[2814].name == "Engineered Blaze"
+    assert report.nodes[2814].pct == 100.0
+    assert report.nodes[2814].dominant_role == "shared"
+    assert report.nodes[14343].name == "Deterioration"
+    assert report.nodes[14343].ws1_pct == 100.0
+    assert report.nodes[14343].dominant_role == "weapon_set_1"
+    assert report.nodes[20397].name == "Authority"
+    assert report.nodes[20397].ws2_pct == 100.0
+    assert report.nodes[20397].dominant_role == "weapon_set_2"
+
+    # Keystones, Ascendancy, Jewel Sockets, Anoints, Variant Overrides
+    assert any(k.node_id == 28492 and k.pct == 40.0 for k in report.keystones)
+    assert any(a.node_id == 41619 and a.pct == 100.0 for a in report.ascendancy_nodes)
+    assert report.jewel_sockets[0].node_id == 19598
+    assert report.jewel_sockets[0].pct == 100.0
+    assert report.jewel_sockets[0].top_jewels[0]["jewel"] == "Rare Emerald"
+    assert report.anoints[0].name == "Flamekeeper"
+    assert report.anoints[0].pct == 80.0
+    assert report.anoints[0].in_current_build is True
+    assert report.variant_choices[0].node_id == 16433
+    assert report.variant_choices[0].effect_id == 57253
+
+    # Compare diff: Missing high-consensus & Low-adoption bloat & Coverage score
+    missing_ids = {m.node_id for m in report.missing_high_consensus}
+    assert {35987, 44605, 17303, 28492} <= missing_ids
+    bloat_ids = {b.node_id for b in report.low_adoption_bloat}
+    assert 15617 in bloat_ids
+    assert report.coverage is not None
+    assert 0.0 < report.coverage.coverage_pct < 100.0
+    assert 0.0 < report.coverage.weighted_coverage_pct < 100.0
+
+
+def test_skill_population_removed_1_0_filter_and_slot_overflow() -> None:
+    corpus = _sample_corpus()
+    # Compare build has 10 socketed skills (overflow over 9!) + empty default weapon attack
+    ten_skills = [
+        ("Oil Grenade", ["Elemental Focus", "Deliberation"]),
+        ("Incendiary Shot", ["Swift Affliction II"]),
+        ("Withering Presence", ["Clarity I"]),
+        ("Rapid Shot", []),
+        ("Scrap Collector", []),
+        ("Berserk", []),
+        ("Elemental Weakness", []),
+        ("Wind Dancer", []),
+        ("Alchemist's Boon", []),
+        ("Emergency Reload", []),
+    ]
+    compare = _make_sample_xml(
+        shared_nodes=[50459, 1583],
+        skills=ten_skills,
+    )
+    # Inject an empty default weapon attack to confirm offline stripping matches .build export
+    compare = compare.replace(
+        "</SkillSet>",
+        '<Skill enabled="true"><Gem nameSpec="Crossbow Shot" '
+        'gemId="Metadata/Items/Gem/SkillGemPlayerDefaultCrossbow" level="20"/></Skill></SkillSet>',
+    )
+
+    pop = build_skill_population(corpus, compare_xml=compare, exclude_removed_1_0=True)
+    assert pop.sample_size == 5
+    assert "Fire Penetration" in pop.excluded_removed_1_0_gems
+    oil = next(s for s in pop.skills if s.skill_name == "Oil Grenade")
+    assert oil.pct == 100.0
+    assert all(sup.name != "Fire Penetration" for sup in oil.supports)
+    assert oil.top_link_sets
+
+    # Verify compare diffs
+    assert any(s.skill_name == "Tornado" for s in pop.missing_consensus_skills)
+    assert any(s.skill_name == "Emergency Reload" for s in pop.low_adoption_skills)
+    oil_diff = next(d for d in pop.per_skill_support_diffs if d.skill_name == "Oil Grenade")
+    assert any(s.name == "Nova Projectiles" for s in oil_diff.missing_consensus_supports)
+    assert any(s.name == "Deliberation" for s in oil_diff.low_adoption_supports)
+
+    # Verify offline skill-slot cap check
+    assert pop.skill_slot_check is not None
+    assert pop.skill_slot_check.slots_used == 10
+    assert pop.skill_slot_check.slot_budget == 9
+    assert pop.skill_slot_check.overflow == 1
+    assert pop.skill_slot_check.warning is not None
+    assert len(pop.skill_slot_check.stripped_default_weapon_attacks) == 1
+
+    # Verify Gemling (+3) and Unset Ring (+1) offline slot budget
+    unset_ring_xml = _make_sample_xml(
+        shared_nodes=[50459, 1583],
+        skills=ten_skills,
+        extra_items=[
+            (
+                "Ring 1",
+                "Rarity: RARE\nBand\nUnset Ring\nImplicits: 1\nGrants 1 additional Skill Slot",
+            )
+        ],
+    )
+    check_unset = validate_xml_skill_slots(unset_ring_xml)
+    assert check_unset.slot_budget == 10
+    assert check_unset.overflow == 0
+
+    gemling_xml = _make_sample_xml(
+        class_name="Mercenary",
+        asc_name="Gemling Legionnaire",
+        shared_nodes=[50986, 57819],
+        skills=ten_skills,
+    )
+    check_gemling = validate_xml_skill_slots(gemling_xml)
+    assert check_gemling.slot_budget == 12
+    assert check_gemling.overflow == 0
+
+    # Verify include_removed_1_0=False retains Fire Penetration
+    pop_with_removed = build_skill_population(corpus, exclude_removed_1_0=False)
+    oil_all = next(s for s in pop_with_removed.skills if s.skill_name == "Oil Grenade")
+    assert any(sup.name == "Fire Penetration" and sup.is_removed_1_0 for sup in oil_all.supports)
+
+
+def test_audit_heatmap_traps_classification_and_real_traps() -> None:
+    """Verify trap detector catches Utility Ordnance, Iron Reflexes, Short Fuse II, and upgrades."""
+    corpus = _sample_corpus()
+    compare = _make_sample_xml(
+        shared_nodes=[50459, 1583, 16433, 41619],
+        skills=[("Oil Grenade", ["Elemental Focus"])],
+    )
+    passive_hm = build_passive_heatmap(corpus, compare_xml=compare)
+    skill_pop = build_skill_population(corpus, compare_xml=compare)
+
+    passive_results: dict[int, dict[str, Any]] = {
+        2814: {
+            "dps_delta": 0.0,
+            "dps_delta_pct": 0.0,
+            "ehp_delta": 0.0,
+            "ehp_delta_pct": 0.0,
+            "utility_deltas": {"aoe_delta_pct": 26.85},
+        },
+        44605: {
+            "dps_delta": 1400.0,
+            "dps_delta_pct": 3.52,
+            "ehp_delta": 120.0,
+            "ehp_delta_pct": 0.43,
+        },
+        17303: {
+            "dps_delta": -7400.0,
+            "dps_delta_pct": -18.73,
+            "ehp_delta": 0.0,
+            "ehp_delta_pct": 0.0,
+            "utility_deltas": {"cooldown_delta": -0.222},
+        },
+        28492: {
+            "dps_delta": 0.0,
+            "dps_delta_pct": 0.0,
+            "ehp_delta": -14000.0,
+            "ehp_delta_pct": -52.23,
+        },
+        35987: {"dps_delta": 0.0, "dps_delta_pct": 0.0, "ehp_delta": 1500.0, "ehp_delta_pct": 5.38},
+    }
+    support_results: dict[tuple[str, str], dict[str, Any]] = {
+        ("Oil Grenade", "Short Fuse II"): {
+            "dps_delta": -12500.0,
+            "dps_delta_pct": -31.8,
+            "ehp_delta": 0.0,
+            "ehp_delta_pct": 0.0,
+        },
+        ("Oil Grenade", "Nova Projectiles"): {
+            "dps_delta": 3200.0,
+            "dps_delta_pct": 8.0,
+            "ehp_delta": -1500.0,
+            "ehp_delta_pct": -4.0,
+        },
+    }
+
+    audit = audit_heatmap_traps(
+        compare,
+        passive_hm,
+        skill_population=skill_pop,
+        min_adoption_pct=20.0,
+        passive_evaluator=lambda nid: passive_results.get(
+            nid, {"dps_delta": 0.0, "dps_delta_pct": 0.0, "ehp_delta": 0.0, "ehp_delta_pct": 0.0}
+        ),
+        support_evaluator=lambda sk, sup: support_results.get(
+            (sk, sup),
+            {"dps_delta": 0.0, "dps_delta_pct": 0.0, "ehp_delta": 0.0, "ehp_delta_pct": 0.0},
+        ),
+    )
+
+    verdicts = {(i.kind, i.name): i.verdict for i in audit.items}
+    assert verdicts[("passive", "Engineered Blaze")] == "confirmed_upgrade"
+    assert verdicts[("passive", "Remorseless")] == "confirmed_upgrade"
+    assert verdicts[("passive", "Blur")] == "confirmed_upgrade"
+    assert verdicts[("passive", "Utility Ordnance")] == "trap_warning"
+    assert verdicts[("passive", "Iron Reflexes")] == "trap_warning"
+    assert verdicts[("support", "Short Fuse II")] == "trap_warning"
+    assert verdicts[("support", "Nova Projectiles")] == "tradeoff"
+
+    # Also test direct classifier edge cases
+    v_tr, _ = classify_ab_verdict(dps_delta_pct=6.0, ehp_delta_pct=-6.0)
+    assert v_tr == "tradeoff"
+    v_up, _ = classify_ab_verdict(dps_delta_pct=4.5, ehp_delta_pct=0.0)
+    assert v_up == "confirmed_upgrade"
+
+
+def test_audit_heatmap_traps_live_headless_pob2(build_service: BuildService) -> None:
+    """Run real headless PoB2 A/B trap audit on a Ranger build (offline)."""
+    corpus = _sample_corpus()
+    compare = _make_sample_xml(
+        shared_nodes=[50459, 1583],
+        skills=[("Incendiary Shot", ["Swift Affliction II"])],
+        extra_items=[
+            (
+                "Weapon 1",
+                "Rarity: RARE\nTest Bow\nDyad Crossbow\nImplicits: 0\n"
+                "100% increased Physical Damage",
+            ),
+            (
+                "Body Armour",
+                "Rarity: RARE\nEvasion Vest\nSleek Jacket\nImplicits: 0\n"
+                "+500 to Evasion Rating\n+100 to maximum Life",
+            ),
+        ],
+    )
+    passive_hm = build_passive_heatmap(corpus, compare_xml=compare)
+    audit = audit_heatmap_traps(
+        compare,
+        passive_hm,
+        min_adoption_pct=40.0,
+        max_passives=4,
+        max_supports=0,
+        service=build_service,
+    )
+    assert audit.evaluated_count >= 1
+    assert audit.baseline_dps is not None and audit.baseline_dps > 0
+    assert all(i.verdict in {"confirmed_upgrade", "tradeoff", "trap_warning"} for i in audit.items)
+
+
+def test_ninja_heatmap_cli_xml_dir_build_store_json_and_markdown(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CLI poe2 ninja heatmap works offline with --xml-dir, BuildStore, --compare, and --json."""
+    corpus = _sample_corpus()
+    xml_dir = tmp_path / "xmls"
+    xml_dir.mkdir()
+    for idx, xml in enumerate(corpus):
+        (xml_dir / f"build_{idx:02d}.xml").write_text(xml, encoding="utf-8")
+
+    compare_file = tmp_path / "my_build.xml"
+    compare_file.write_text(
+        _make_sample_xml(
+            shared_nodes=[50459, 1583, 16433, 41619, 2814, 15617],
+            skills=[("Oil Grenade", ["Elemental Focus"])],
+        ),
+        encoding="utf-8",
+    )
+
+    runner = CliRunner()
+    res_json = runner.invoke(
+        app,
+        [
+            "ninja",
+            "heatmap",
+            "--xml-dir",
+            str(xml_dir),
+            "--compare",
+            str(compare_file),
+            "--json",
+        ],
+    )
+    assert res_json.exit_code == 0, res_json.output
+    payload = json.loads(res_json.stdout)
+    assert payload["sample_size"] == 5
+    assert payload["passive_heatmap"]["top_notables"]
+    assert payload["passive_heatmap"]["missing_high_consensus"]
+    assert payload["skill_population"]["skills"][0]["skill_name"] == "Oil Grenade"
+
+    res_md = runner.invoke(
+        app,
+        [
+            "ninja",
+            "heatmap",
+            "--xml-dir",
+            str(xml_dir),
+            "--compare",
+            str(compare_file),
+            "--markdown",
+        ],
+    )
+    assert res_md.exit_code == 0, res_md.output
+    assert "# poe.ninja Passive & Skill Heatmap (n=5)" in res_md.stdout
+    assert "Engineered Blaze" in res_md.stdout
+    assert "Oil Grenade" in res_md.stdout
+
+    # Also verify BuildStore offline querying via --ascendancy / --skill / --min-level
+    cache_dir = tmp_path / "cache"
+    store = BuildStore(cache_dir / "builds.sqlite")
+    for idx, xml in enumerate(corpus):
+        store.upsert_build(
+            {
+                "account": f"acct{idx}",
+                "character": f"char{idx}",
+                "league": "Conquerors of Wraeclast",
+                "class_name": "Ranger",
+                "ascendancy_name": "Pathfinder",
+                "level": 93 + idx,
+                "main_skill": "Oil Grenade",
+                "active_skills": ["Oil Grenade", "Incendiary Shot"],
+                "effective_dps": 50000.0 + idx * 1000.0,
+                "pob_code": encode_pob2_xml_to_code(xml),
+            }
+        )
+    loaded = load_pob2_xml_corpus(
+        build_store=store,
+        ascendancy="Pathfinder",
+        skill="Oil Grenade",
+        min_level=95,
+        limit=10,
+    )
+    assert len(loaded) == 3
+
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(cache_dir))
+    res_store = runner.invoke(
+        app,
+        [
+            "ninja",
+            "heatmap",
+            "--ascendancy",
+            "Pathfinder",
+            "--skill",
+            "Oil Grenade",
+            "--min-level",
+            "95",
+            "--json",
+        ],
+    )
+    assert res_store.exit_code == 0, res_store.output
+    store_payload = json.loads(res_store.stdout)
+    assert store_payload["sample_size"] == 3
+    assert store_payload["source"] == "build_store"
+
+    # Markdown renderer smoke test directly
+    md_text = render_heatmap_markdown(
+        build_passive_heatmap(corpus),
+        build_skill_population(corpus),
+    )
+    assert "## Top Notables" in md_text
+    assert "## Skill & Support Gem Population" in md_text

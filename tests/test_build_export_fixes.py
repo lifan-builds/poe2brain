@@ -1,0 +1,342 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
+"""Offline tests for .build exporter/importer fixes: VariantOverride, slot cap, WS labels."""
+
+from __future__ import annotations
+
+import json
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+
+from poe2brain.pob.build_state import execute_pob_export
+from poe2brain.pob.service import BuildService
+from poe2brain.pob.slot_state import save_pob_slot_snapshot
+
+
+def _make_crossbow_items_xml() -> str:
+    return """
+<Items activeItemSet="1">
+  <Item id="1">
+Rarity: RARE
+Viper Fang
+Dyad Crossbow
+Implicits: 0
+100% increased Physical Damage
+  </Item>
+  <Item id="2">
+Rarity: RARE
+Brimstone Bore
+Bombard Crossbow
+Implicits: 0
+100% increased Physical Damage
+  </Item>
+  <ItemSet id="1" weaponSet="1">
+    <Slot name="Weapon 1" itemId="1"/>
+    <Slot name="Weapon 1 Swap" itemId="2"/>
+  </ItemSet>
+</Items>"""
+
+
+def test_variant_override_pathfinder_path_seeker_roundtrip(build_service: BuildService) -> None:
+    """Pathfinder Path Seeker (16433 -> 57253 Path of the Warrior) round-trips cleanly."""
+    service = build_service
+    xml = """<PathOfBuilding2>
+<Build level="94" targetVersion="0_1" className="Ranger"
+       ascendClassName="Pathfinder" mainSocketGroup="1"/>
+<Tree activeSpec="1">
+  <Spec treeVersion="1_0" classId="3" ascendClassId="3" classInternalId="4"
+        ascendancyInternalId="Ranger3" nodes="50459,1583,16,41619,12183,16433,36676">
+    <Overrides>
+      <VariantOverride nodeId="16433" effectId="57253"/>
+    </Overrides>
+  </Spec>
+</Tree>
+<Skills activeSkillSet="1">
+  <SkillSet id="1">
+    <Skill enabled="true" label="Incendiary Shot">
+      <Gem nameSpec="Incendiary Shot" level="20" quality="20"/>
+    </Skill>
+  </SkillSet>
+</Skills>
+</PathOfBuilding2>"""
+
+    service.load_build(xml, slot="pf_var")
+    insp = service.inspect_build("pf_var")
+    overrides = insp["tree"]["variantOverrides"]
+    assert overrides == [
+        {
+            "nodeId": 16433,
+            "effectId": 57253,
+            "name": "Path of the Warrior",
+            "stringId": "AscendancyRanger3Notable8_Choice_",
+        }
+    ]
+    asc_node = next(n for n in insp["tree"]["ascendancyNodes"] if n["id"] == 16433)
+    assert asc_node["name"] == "Path of the Warrior"
+    assert asc_node["variantEffectId"] == 57253
+
+    exported = service.export_build("pf_var", fmt="ggg_json")
+    doc = json.loads(exported)
+    assert service.last_export_diagnostics is not None
+    assert service.last_export_diagnostics["variantOverridesExported"] == 1
+    choice = next(p for p in doc["passives"] if p["id"] == "AscendancyRanger3Notable8_Choice_")
+    assert choice["variant_effect_id"] == 57253
+
+    # Round-trip WITH explicit className="Ranger" — must NOT wipe Pathfinder or VariantOverride!
+    service.bridge.call(
+        "load_ggg_build",
+        {"slot": "pf_var_rt", "json": exported, "className": "Ranger", "level": 94},
+    )
+    rt_stats = service.get_stats("pf_var_rt")
+    assert rt_stats.class_name == "Ranger"
+    assert rt_stats.ascendancy_name == "Pathfinder"
+
+    rt_xml = service.export_build("pf_var_rt", fmt="xml")
+    rt_root = ET.fromstring(rt_xml)
+    vo_list = [el.attrib for el in rt_root.findall(".//Overrides/VariantOverride")]
+    assert {"nodeId": "16433", "effectId": "57253"} in vo_list
+
+
+def test_variant_override_top_level_map_import(build_service: BuildService) -> None:
+    """External .build docs supplying top-level variant_overrides restore exact VariantOverride."""
+    service = build_service
+    doc = {
+        "name": "Top-level override",
+        "ascendancy": "Ranger3",
+        "passives": [
+            {"id": "ranger596", "weapon_set": 0},
+            {"id": "AscendancyRanger3Start", "weapon_set": 0},
+            {"id": "AscendancyRanger3Small8", "weapon_set": 0},
+            {"id": "AscendancyRanger3Notable8_Choice_", "weapon_set": 0},
+        ],
+        "variant_overrides": {"16433": 57253},
+        "skills": [{"id": "Incendiary Shot", "additional_text": "Level 20"}],
+    }
+    service.load_build(json.dumps(doc), slot="pf_top_vo", level=90)
+    rt_xml = service.export_build("pf_top_vo", fmt="xml")
+    vo_list = [el.attrib for el in ET.fromstring(rt_xml).findall(".//Overrides/VariantOverride")]
+    assert {"nodeId": "16433", "effectId": "57253"} in vo_list
+
+
+def test_default_weapon_attack_dedup_and_supported_preservation(
+    build_service: BuildService,
+) -> None:
+    """Strip empty default weapon attacks on .build export while preserving supported ones."""
+    service = build_service
+    xml = f"""<PathOfBuilding2>
+<Build level="94" targetVersion="0_1" className="Ranger"
+       ascendClassName="Pathfinder" mainSocketGroup="1"/>
+<Skills activeSkillSet="1">
+  <SkillSet id="1">
+    <Skill enabled="true" set1="true" set2="false" label="Incendiary Shot">
+      <Gem nameSpec="Incendiary Shot" level="20" quality="20"/>
+    </Skill>
+    <Skill enabled="true" set1="false" set2="true" label="Oil Grenade">
+      <Gem nameSpec="Oil Grenade" level="20" quality="20"/>
+    </Skill>
+  </SkillSet>
+</Skills>
+{_make_crossbow_items_xml()}
+</PathOfBuilding2>"""
+
+    service.load_build(xml, slot="pf_xbow")
+    ggg = service.export_build("pf_xbow", fmt="ggg_json")
+    doc = json.loads(ggg)
+    skill_ids = [s["id"] for s in doc["skills"]]
+    assert not any("SkillGemPlayerDefault" in sid for sid in skill_ids)
+    assert len(doc["skills"]) == 2
+    assert service.last_export_diagnostics is not None
+    assert len(service.last_export_diagnostics["strippedDefaultWeaponAttacks"]) == 2
+
+    # Round-trip restores weapon attacks cleanly from equipped Crossbows
+    service.load_build(ggg, slot="pf_xbow_rt", level=94)
+    rt_skills = service.get_stats("pf_xbow_rt").skill_groups
+    assert "Crossbow Shot" in rt_skills.values()
+
+    # Now verify a SUPPORTED default weapon attack IS preserved in .build skills[]
+    xml_supported_default = """<PathOfBuilding2>
+<Build level="80" targetVersion="0_1" className="Ranger"
+       ascendClassName="Deadeye" mainSocketGroup="2"/>
+<Skills activeSkillSet="1">
+  <SkillSet id="1">
+    <Skill enabled="true" label="Supported Bow Shot">
+      <Gem nameSpec="Bow Shot" gemId="Metadata/Items/Gem/SkillGemPlayerDefaultBow" level="20"/>
+      <Gem nameSpec="Rapid Attacks I" level="1"/>
+    </Skill>
+    <Skill enabled="true" label="Lightning Arrow">
+      <Gem nameSpec="Lightning Arrow" level="20"/>
+    </Skill>
+  </SkillSet>
+</Skills>
+</PathOfBuilding2>"""
+    service.load_build(xml_supported_default, slot="bow_sup")
+    doc_sup = json.loads(service.export_build("bow_sup", fmt="ggg_json"))
+    sup_ids = [s["id"] for s in doc_sup["skills"]]
+    assert any("SkillGemPlayerDefaultBow" in sid for sid in sup_ids)
+
+
+def test_skill_slot_cap_guard_standard_gemling_and_unset_rings(
+    build_service: BuildService,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Enforce 9-slot budget warning, +3 Gemling Integrated Efficiency, +1 per Unset Ring."""
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    service = build_service
+
+    eleven_skills = [
+        "Incendiary Shot",
+        "Oil Grenade",
+        "Tornado",
+        "Rapid Shot",
+        "Withering Presence",
+        "Scrap Collector",
+        "Berserk",
+        "Elemental Weakness",
+        "Wind Dancer",
+        "Alchemist's Boon",
+        "Emergency Reload",
+    ]
+
+    def _build_xml(
+        *,
+        skills: list[str],
+        class_name: str = "Ranger",
+        asc_name: str = "Pathfinder",
+        nodes: str = "50459,1583",
+        unset_rings: int = 0,
+    ) -> str:
+        sk_xml = "\n".join(
+            f'<Skill enabled="true" label="{s}"><Gem nameSpec="{s}" level="20"/></Skill>'
+            for s in skills
+        )
+        items_block = ""
+        if unset_rings > 0:
+            item_tags = []
+            slot_tags = []
+            for idx in range(1, unset_rings + 1):
+                item_tags.append(
+                    f'<Item id="{idx}">\nRarity: RARE\nTest Band {idx}\nUnset Ring\n'
+                    "Implicits: 1\nGrants 1 additional Skill Slot\n+40 to maximum Life\n</Item>"
+                )
+                slot_tags.append(f'<Slot name="Ring {idx}" itemId="{idx}"/>')
+            items_block = (
+                f'<Items activeItemSet="1">{"".join(item_tags)}'
+                f'<ItemSet id="1">{"".join(slot_tags)}</ItemSet></Items>'
+            )
+        return (
+            f'<PathOfBuilding2><Build level="90" targetVersion="0_1" '
+            f'className="{class_name}" ascendClassName="{asc_name}" mainSocketGroup="1"/>'
+            f'<Tree activeSpec="1"><Spec treeVersion="1_0" nodes="{nodes}"/></Tree>'
+            f'<Skills activeSkillSet="1"><SkillSet id="1">{sk_xml}</SkillSet></Skills>'
+            f"{items_block}</PathOfBuilding2>"
+        )
+
+    # 1) 9 socketed skills on standard Pathfinder -> OK (0 overflow, 0 warnings)
+    service.load_build(_build_xml(skills=eleven_skills[:9]), slot="cap_9")
+    service.export_build("cap_9", fmt="ggg_json")
+    assert service.last_export_warnings == []
+    assert service.last_export_diagnostics is not None
+    assert service.last_export_diagnostics["skillSlotsUsed"] == 9
+    assert service.last_export_diagnostics["skillSlotBudget"] == 9
+    assert service.last_export_diagnostics["skillSlotOverflow"] == 0
+
+    # 2) 11 socketed skills on standard Pathfinder -> OVERFLOW (+2 over 9 cap)
+    service.load_build(_build_xml(skills=eleven_skills), slot="cap_11")
+    save_pob_slot_snapshot(service, "cap_11")
+    res_11 = execute_pob_export(service, "cap_11", "ggg_json")
+    assert res_11.get("warnings"), "Expected skill-slot overflow warning"
+    assert "11" in res_11["warnings"][0] and "9" in res_11["warnings"][0]
+    assert res_11["diagnostics"]["skillSlotsUsed"] == 11
+    assert res_11["diagnostics"]["skillSlotBudget"] == 9
+    assert res_11["diagnostics"]["skillSlotOverflow"] == 2
+
+    # 3) 11 socketed skills with 2 Unset Rings equipped -> budget 11 -> OK!
+    service.load_build(_build_xml(skills=eleven_skills, unset_rings=2), slot="cap_unset2")
+    service.export_build("cap_unset2", fmt="ggg_json")
+    assert service.last_export_warnings == []
+    assert service.last_export_diagnostics is not None
+    assert service.last_export_diagnostics["skillSlotBudget"] == 11
+    assert service.last_export_diagnostics["budgetBreakdown"]["equippedItems"] == 2
+
+    # 4) Gemling Legionnaire with Integrated Efficiency (57819) -> budget 12 -> 11 skills OK!
+    service.load_build(
+        _build_xml(
+            skills=eleven_skills,
+            class_name="Mercenary",
+            asc_name="Gemling Legionnaire",
+            nodes="50986,55536,3084,30996,18146,57819",
+        ),
+        slot="cap_gemling",
+    )
+    service.export_build("cap_gemling", fmt="ggg_json")
+    assert service.last_export_warnings == []
+    assert service.last_export_diagnostics is not None
+    assert service.last_export_diagnostics["skillSlotBudget"] == 12
+    assert service.last_export_diagnostics["budgetBreakdown"]["ascendancyPassives"] == 3
+
+
+def test_weapon_set_labels_in_additional_text_and_roundtrip(build_service: BuildService) -> None:
+    """Dual weapon sets emit | Weapon Set I / II / Both labels and round-trip cleanly."""
+    service = build_service
+    xml = f"""<PathOfBuilding2>
+<Build level="94" targetVersion="0_1" className="Ranger"
+       ascendClassName="Pathfinder" mainSocketGroup="1"/>
+<Skills activeSkillSet="1">
+  <SkillSet id="1">
+    <Skill enabled="true" set1="true" set2="false" label="Incendiary Shot">
+      <Gem nameSpec="Incendiary Shot" level="20" quality="20"/>
+      <Gem nameSpec="Swift Affliction II" level="1"/>
+    </Skill>
+    <Skill enabled="true" set1="false" set2="true" label="Oil Grenade">
+      <Gem nameSpec="Oil Grenade" level="20" quality="20"/>
+      <Gem nameSpec="Elemental Focus" level="1"/>
+    </Skill>
+    <Skill enabled="true" set1="true" set2="true" label="Tornado">
+      <Gem nameSpec="Tornado" level="19" quality="15"/>
+    </Skill>
+  </SkillSet>
+</Skills>
+{_make_crossbow_items_xml()}
+</PathOfBuilding2>"""
+
+    service.load_build(xml, slot="ws_labels")
+    ggg = service.export_build("ws_labels", fmt="ggg_json")
+    doc = json.loads(ggg)
+    by_id = {s["id"]: s for s in doc["skills"]}
+    assert (
+        by_id["Metadata/Items/Gem/SkillGemIncendiaryShot"]["additional_text"]
+        == "Level 20, 20% Quality | Weapon Set I"
+    )
+    assert (
+        by_id["Metadata/Items/Gem/SkillGemOilGrenade"]["additional_text"]
+        == "Level 20, 20% Quality | Weapon Set II"
+    )
+    assert (
+        by_id["Metadata/Items/Gems/SkillGemTornado"]["additional_text"]
+        == "Level 19, 15% Quality | Both"
+    )
+
+    # Full .build -> PoB2 XML round-trip preserves level, quality, set1/set2, zero unresolvedSkills
+    res = service.bridge.call("load_ggg_build", {"slot": "ws_labels_rt", "json": ggg, "level": 94})
+    assert not res.get("unresolvedSkills")
+    rt_xml = service.export_build("ws_labels_rt", fmt="xml")
+    root = ET.fromstring(rt_xml)
+    by_label = {sk.get("label"): sk for sk in root.findall(".//SkillSet/Skill") if sk.get("label")}
+
+    inc = by_label["Incendiary Shot"]
+    assert (inc.get("set1"), inc.get("set2")) == ("true", "false")
+    inc_gem = inc.find("Gem")
+    assert inc_gem is not None and (inc_gem.get("level"), inc_gem.get("quality")) == ("20", "20")
+
+    oil = by_label["Oil Grenade"]
+    assert (oil.get("set1"), oil.get("set2")) == ("false", "true")
+    oil_gem = oil.find("Gem")
+    assert oil_gem is not None and (oil_gem.get("level"), oil_gem.get("quality")) == ("20", "20")
+
+    tor = by_label["Tornado"]
+    assert (tor.get("set1"), tor.get("set2")) == ("true", "true")
+    tor_gem = tor.find("Gem")
+    assert tor_gem is not None and (tor_gem.get("level"), tor_gem.get("quality")) == ("19", "15")

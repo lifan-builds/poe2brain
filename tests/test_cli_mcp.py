@@ -187,6 +187,7 @@ def test_skill_readme_mcp_and_cli_catalogs() -> None:
         ["ninja", "snapshots", "--help"],
         ["ninja", "search", "--help"],
         ["ninja", "character", "--help"],
+        ["ninja", "heatmap", "--help"],
         ["filter", "presets", "--help"],
         ["filter", "generate", "--help"],
         ["filter", "restyle", "--help"],

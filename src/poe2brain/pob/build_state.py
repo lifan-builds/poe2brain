@@ -184,6 +184,7 @@ def execute_pob_export(
     dropped_info: dict[str, Any] | None = None
     warnings: list[str] = []
 
+    diagnostics: dict[str, Any] | None = None
     if fmt in ("xml", "code"):
         if snapshot.is_file():
             if snapshot.with_suffix(".source.json").is_file():
@@ -206,12 +207,18 @@ def execute_pob_export(
     else:
         ensure_pob_slot_loaded(svc, slot)
         exported = svc.export_build(slot=slot, fmt=fmt)
+        warnings.extend(getattr(svc, "last_export_warnings", None) or ())
+        diag = getattr(svc, "last_export_diagnostics", None)
+        if isinstance(diag, dict):
+            diagnostics = dict(diag)
 
     result: dict[str, Any] = {"slot": slot, "format": fmt, "exported": exported}
     if dropped_info is not None:
         result["dropped_weapon_set"] = dropped_info
     if warnings:
         result["warnings"] = warnings
+    if diagnostics is not None:
+        result["diagnostics"] = diagnostics
     return result
 
 

@@ -253,6 +253,8 @@ class BuildService:
         )
         self._scoped_dewatered_stats: dict[str, BuildStats] | None = None
         self._in_live_slot_upgrades: bool = False
+        self.last_export_warnings: list[str] = []
+        self.last_export_diagnostics: dict[str, Any] | None = None
 
     def close(self) -> None:
         if self._owns_bridge:
@@ -645,9 +647,13 @@ class BuildService:
         author: str | None = None,
     ) -> str:
         if fmt == "code":
+            self.last_export_warnings = []
+            self.last_export_diagnostics = None
             res = self.bridge.call("export_build_code", {"slot": slot})
             return str(res["code"])
         if fmt == "xml":
+            self.last_export_warnings = []
+            self.last_export_diagnostics = None
             res = self.bridge.call("export_build_xml", {"slot": slot})
             return str(res["xml"])
         if fmt in ("ggg_json", "ggg_build", "build", ".build"):
@@ -657,12 +663,19 @@ class BuildService:
             if author is not None:
                 params["author"] = author
             res = self.bridge.call("export_ggg_build", params)
+            self.last_export_warnings = [
+                str(w) for w in (res.get("warnings") or []) if w
+            ]
+            diag = res.get("diagnostics")
+            self.last_export_diagnostics = dict(diag) if isinstance(diag, Mapping) else None
             return str(res["json"])
         if fmt == "leveling_order":
             import json
 
             from poe2brain.pob.leveling_pack import build_leveling_order
 
+            self.last_export_warnings = []
+            self.last_export_diagnostics = None
             return json.dumps(build_leveling_order(self, slot), indent=2)
         if fmt in ("ggg_build_pack", "learning_html"):
             import json
@@ -676,6 +689,11 @@ class BuildService:
             if author is not None:
                 params_pack["author"] = author
             res = self.bridge.call("export_ggg_build", params_pack)
+            self.last_export_warnings = [
+                str(w) for w in (res.get("warnings") or []) if w
+            ]
+            diag = res.get("diagnostics")
+            self.last_export_diagnostics = dict(diag) if isinstance(diag, Mapping) else None
             base_doc = json.loads(str(res["json"]))
             summary = self.bridge.call(
                 "get_build_summary", {"slot": slot, "includeItemRaw": fmt == "learning_html"}
