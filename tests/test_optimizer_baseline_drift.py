@@ -143,7 +143,7 @@ def test_cross_optimizer_sequence_preserves_baseline_without_mutation_leak(
         assert after_stats[key] == pytest.approx(val, rel=1e-6, abs=1e-3), f"Drift in {key}"
 
 
-def test_support_deltas_exclude_other_groups_full_dps():
+def test_support_deltas_exclude_other_groups_full_dps(private_pob_service):
     from xml.etree import ElementTree as ET
 
     from poe2brain.pob.wegame import wegame_bundle_to_pob2_xml
@@ -160,22 +160,22 @@ def test_support_deltas_exclude_other_groups_full_dps():
         }
     )
     root = ET.fromstring(xml)
-    with BuildService(owns_bridge=True) as svc:
-        deltas = []
-        for flag in ("false", "true"):
-            root.findall(".//Skill")[1].set("includeInFullDPS", flag)
-            stats = svc.load_build(ET.tostring(root, encoding="unicode"), skill_group=1)
-            assert (stats.full_dps > 0) == (flag == "true")
-            result = svc.bridge.call(
-                "list_valid_supports",
-                {
-                    "slot": "main",
-                    "groupIndex": 1,
-                    "rankByDps": True,
-                    "topN": 3,
-                },
-            )
-            assert result["baselineVerified"]
-            assert result["baseDps"] == pytest.approx(stats.combined_dps)
-            deltas.append([(r["name"], r["dpsDelta"]) for r in result["supports"]])
-        assert deltas[0] == deltas[1]
+    svc = private_pob_service
+    deltas = []
+    for flag in ("false", "true"):
+        root.findall(".//Skill")[1].set("includeInFullDPS", flag)
+        stats = svc.load_build(ET.tostring(root, encoding="unicode"), skill_group=1)
+        assert (stats.full_dps > 0) == (flag == "true")
+        result = svc.bridge.call(
+            "list_valid_supports",
+            {
+                "slot": "main",
+                "groupIndex": 1,
+                "rankByDps": True,
+                "topN": 3,
+            },
+        )
+        assert result["baselineVerified"]
+        assert result["baseDps"] == pytest.approx(stats.combined_dps)
+        deltas.append([(r["name"], r["dpsDelta"]) for r in result["supports"]])
+    assert deltas[0] == deltas[1]

@@ -669,6 +669,7 @@ def audit_build(
         elif risk.severity in ("critical", "high") and risk.risk_id in (
             "bleed_poison_es_bypass",
             "chaos_2x_es_vulnerability",
+            "low_chaos_mitigation",
             "low_pinnacle_phys_max_hit",
             "unmet_attribute_requirements",
             "unpayable_mana_cost",

@@ -926,9 +926,19 @@ def test_version_stamped_skill_and_plugin_auto_sync(
         == []
     )
 
+    # A failed reference copy must not prevent other hosts from syncing or suppress retry.
+    blocked_refs = extra_skills[0].parent / "references"
+    blocked_refs.write_text("temporarily not a directory")
     synced = maybe_sync_installed_setup_on_version_change(
         repo_dir=src_root, home=fake_home, allow_in_tests=True
     )
+    assert not (tmp_path / "cache" / "update_check.json").exists()
+    blocked_refs.unlink()
+    retried = maybe_sync_installed_setup_on_version_change(
+        repo_dir=src_root, home=fake_home, allow_in_tests=True
+    )
+    assert retried == [str(blocked_refs / "pob2.md")]
+    assert (blocked_refs / "pob2.md").read_text() == "# Fresh Ref\n"
     assert all(skill.read_text() == "# Fresh Skill vNEW\n" for skill in extra_skills)
     assert str(agents_skill) in synced
     assert str(gemini_plugin) in synced

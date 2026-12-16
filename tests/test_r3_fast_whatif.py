@@ -576,3 +576,38 @@ def test_select_main_and_set3_preview_apply(live_r3_service, tmp_path, monkeypat
     assert snapshot.read_text() == svc.export_build(slot, fmt="xml") != before
     assert svc.undo(slot) == original
     svc.delete_slot(slot)
+
+
+def test_borrowed_active_replays_with_links_for_attribution(private_pob_service):
+    from poe2brain.pob.wegame import wegame_bundle_to_pob2_xml
+
+    svc = private_pob_service
+
+    def load(slot, skill):
+        xml, _ = wegame_bundle_to_pob2_xml(
+            {
+                "roleInfo": {"role": {"class_name": "Sorceress"}},
+                "skills": {"skills": [{"inventoryId": "Skill", **skill}]},
+            }
+        )
+        return svc.load_build(xml.replace('mainActiveSkill="2"', 'mainActiveSkill="1"'), slot=slot)
+
+    recipient = load("recipient", {"baseType": "Spark"})
+    load("donor", {"baseType": "Cast on Critical", "socketedItems": [{"baseType": "Arc"}]})
+    donor_links = svc.inspect_build("donor")["skills"]["socketGroups"]
+    changes = {
+        "slot": "recipient",
+        "borrow_from_slot": "donor",
+        "borrow_main_skill": True,
+        "main_active_skill": 2,
+        "gem_edits": [{"skill_group": 1, "gem": "Arc", "op": "set", "level": 19}],
+        "level": 89,
+    }
+    preview = svc.what_if(**changes)
+    assert preview.after_stats.main_skill == "Arc"
+    assert sorted(p.kind for p in preview.piece_attributions) == ["config", "main_skill_group"]
+    assert svc.get_stats("recipient") == recipient
+    applied = svc.what_if(**changes, apply=True)
+    assert applied.applied and applied.after_stats == preview.after_stats
+    assert svc.inspect_build("donor")["skills"]["socketGroups"] == donor_links
+    assert svc.inspect_build("recipient")["skills"]["socketGroups"][0]["gems"][1]["level"] == 19

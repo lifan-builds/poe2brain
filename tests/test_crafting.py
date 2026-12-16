@@ -996,7 +996,9 @@ def test_resistance_flux_rules_and_breach_ring_warning(engine: ModPoolEngine) ->
     assert collect_1_0_crafting_pool_warnings(ring, [max_q]) == []
 
 
-def test_omen_of_putrefaction_corrupted_six_desecrated_mods():
+def test_omen_of_putrefaction_corrupted_six_desecrated_mods(tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+
     from poe2brain.trade.item_parser import parse_clipboard_item
 
     raw = """Rarity: Rare

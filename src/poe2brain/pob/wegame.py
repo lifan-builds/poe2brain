@@ -335,6 +335,8 @@ def _infer_base_from_item_class(
     raw_eq: Mapping[str, Any], raw_base_zh: str, catalog: LocaleCatalog
 ) -> str | None:
     """Pick the class-default base when the zh base name is unknown but its class is evident."""
+    if base := catalog.default_base_by_class.get(raw_base_zh):
+        return base
     if raw_base_zh.strip().lower() == "bladed spear":
         return "Sword Spear"
     prop_txt = " ".join(
@@ -470,23 +472,33 @@ def _is_granted_skill_socket(si: Mapping[str, Any], catalog: LocaleCatalog | Non
     return not _is_socketed_jewel(si)
 
 
+@dataclass(frozen=True, slots=True)
+class _TriggeredSkill:
+    name: str
+    skill_id: str
+    item_skill_id: str
+
+
 @cache
-def _triggered_skills() -> dict[str, str]:
+def _triggered_skills() -> dict[str, _TriggeredSkill]:
     """Engine effects without a socketable PoB gem, including 1.0 client-only gem IDs."""
     with GamedataDB() as db:
         rows = db.query_all(
             """
-            SELECT s.name, g.name, s.skill_id
+            SELECT s.name, g.name, s.skill_id, a.skill_id
             FROM skill_effect_types s
             LEFT JOIN gems g ON g.id = 'Metadata/Items/Gems/SkillGem'
                 || substr(s.skill_id, 1, length(s.skill_id) - length('Player'))
+            LEFT JOIN gem_granted_effects a ON a.gem_name = s.name
+                AND a.effect_order = 0 AND NOT a.is_support_gem
             WHERE s.skill_id LIKE 'Triggered%Player' AND NOT s.is_support
               AND NOT EXISTS (SELECT 1 FROM gem_granted_effects e WHERE e.skill_id = s.skill_id)
             """
         )
     return {
-        name.lower(): skill_id
-        for effect, client, skill_id in rows
+        # A real active with the same name (Ice Fragments) wins for item grants.
+        name.lower(): _TriggeredSkill(effect, skill_id, active or skill_id)
+        for effect, client, skill_id, active in rows
         for name in (effect, client)
         if name
     }
@@ -546,12 +558,10 @@ def _parse_wegame_granted_skills(
         if not en_skill:
             continue
         en_skill = en_skill.removesuffix(" Support").strip()
-        line = (
-            f"Grants Skill: Level {lvl} {en_skill}"
-            if lvl is not None
-            else f"Grants Skill: {en_skill}"
-        )
-        out.append((en_skill, lvl, line))
+        trigger = _triggered_skills().get(en_skill.lower())
+        name = trigger.name if trigger else en_skill
+        line = f"Grants Skill: Level {lvl} {name}" if lvl is not None else f"Grants Skill: {name}"
+        out.append((name, lvl, line))
     return out
 
 
@@ -746,8 +756,8 @@ def _resolve_gem_entry(
                     renamed_gems_1_0.append(f"{resolved_name} -> {mapped}")
                 return mapped_gid, mapped, is_sup, None
 
-    if not gid and not is_sup:
-        gid = _triggered_skills().get(low)
+    if not gid and not is_sup and (trigger := _triggered_skills().get(low)):
+        gid = trigger.skill_id
     if not gid:
         return None
     return gid, resolved_name, is_sup, None
@@ -1385,20 +1395,17 @@ def wegame_bundle_to_pob2_xml(
 
         rune_mod_lines = _extract_mod_lines(raw_eq.get("runeMods"), prefix_tag="{enchant}{rune}")
         enchant_lines = _extract_mod_lines(raw_eq.get("enchantMods"), prefix_tag="{enchant}")
-        implicit_lines = [
-            line
-            for line in _extract_mod_lines(raw_eq.get("implicitMods"))
-            if not (
-                line.startswith("Grants Skill: ")
-                and re.sub(r"^Grants Skill: (?:Level \d+ )?", "", line).lower() in triggers
-            )
-        ]
         eq_granted_skills = _parse_wegame_granted_skills(raw_eq, catalog)
-        existing_lower = {ln.lower() for ln in implicit_lines}
-        for _en_sk, _lvl, grant_line in eq_granted_skills:
-            if _en_sk.lower() not in triggers and grant_line.lower() not in existing_lower:
-                implicit_lines.append(grant_line)
-                existing_lower.add(grant_line.lower())
+        # The structured entry has the level. Drop only duplicate text for the same grant.
+        structured = {name.lower() for name, _, _ in eq_granted_skills}
+        implicit_lines = []
+        for line in _extract_mod_lines(raw_eq.get("implicitMods")):
+            if structured and (match := re.fullmatch(r"Grants Skill: (?:Level \d+ )?(.+)", line)):
+                key = match[1].lower()
+                if (triggers[key].name.lower() if key in triggers else key) in structured:
+                    continue
+            implicit_lines.append(line)
+        implicit_lines.extend(dict.fromkeys(line for _, _, line in eq_granted_skills))
         all_implicits = [*rune_mod_lines, *enchant_lines, *implicit_lines]
 
         explicit_lines = [
@@ -1573,6 +1580,7 @@ def wegame_bundle_to_pob2_xml(
     seen_options: set[tuple[Any, ...]] = set()
     best_group_idx = 1
     best_group_score = -10_000
+    main_grant_set = None
     demanded_spirit = 0
 
     raw_skills = (bundle.get("skills") or {}).get("skills") or []
@@ -1599,7 +1607,8 @@ def wegame_bundle_to_pob2_xml(
             primary_b_lvl, _, _, _ = _extract_gem_level_quality_reservation(
                 raw_sk.get("properties")
             )
-            cands = granted_skill_sources.get(primary[1].lower())
+            grant_name = trigger.name if trigger else primary[1]
+            cands = granted_skill_sources.get(grant_name.lower())
             if cands:
                 pick_i = next(
                     (i for i, (_, _, _, gl) in enumerate(cands) if gl == primary_b_lvl),
@@ -1649,13 +1658,17 @@ def wegame_bundle_to_pob2_xml(
             if option and g_pos:
                 links.append((gid, b_lvl, c_lvl, qual))
             effect = None if is_sup else triggers.get(name_spec.lower())
+            skill_id = ""
+            if effect:
+                name_spec = effect.name
+                skill_id = effect.item_skill_id if g_pos == 0 and matched_grant else effect.skill_id
             gem_xml_rows.append(
                 gem_xml(
                     name_spec,
                     b_lvl,
                     qual,
                     gem_id="" if effect else gid,
-                    skill_id=effect or "",
+                    skill_id=skill_id,
                     enable_global=not effect,
                     corrupt_level=c_lvl,
                     minion=spec_id,
@@ -1713,10 +1726,11 @@ def wegame_bundle_to_pob2_xml(
         if g_score > best_group_score:
             best_group_score = g_score
             best_group_idx = cur_group_idx
+            main_grant_set = weapon_set if matched_grant else None
 
         source = None
         slot = None
-        if matched_grant and not trigger:
+        if matched_grant:
             g_iid, slot, g_name = matched_grant
             source = f"Item:{g_iid}:{g_name}"
         skill_groups_xml.append(
@@ -1729,8 +1743,8 @@ def wegame_bundle_to_pob2_xml(
             )
         )
 
-    active_ws = 1
-    if demanded_spirit > 100 + shared_spirit + weapon_spirit[1]:
+    active_ws = main_grant_set or 1
+    if not main_grant_set and demanded_spirit > 100 + shared_spirit + weapon_spirit[1]:
         active_ws = max(WEAPON_SETS, key=weapon_spirit.__getitem__)
 
     raw_quests = [str(q) for q in (tt.get("quest_stats") or []) if str(q).strip()]

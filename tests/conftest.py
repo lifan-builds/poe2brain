@@ -30,7 +30,13 @@ os.environ.setdefault(
 import poe2brain.filters as filters_pkg
 import poe2brain.filters.preview as filter_preview_mod
 import poe2brain.mcp.filter_tools as filter_tools_mod
-from poe2brain.config import CN_FILTER_DIR_HELP, GameRealm, get_game_realm, get_pob2_dir
+from poe2brain.config import (
+    CN_FILTER_DIR_HELP,
+    GameRealm,
+    get_game_realm,
+    get_pob2_dir,
+    get_pob2_paths,
+)
 from poe2brain.mcp import common
 from poe2brain.pob import BuildService, Pob2Bridge, Pob2SocketDaemon
 from poe2brain.pob.bridge import _close_live_bridges, close_default_pob2_bridge
@@ -139,6 +145,20 @@ def unclaimed_campaign_code() -> str:
         <Config activeConfigSet="1"><ConfigSet id="1">{inputs}</ConfigSet></Config>
     </PathOfBuilding2>"""
     return base64.urlsafe_b64encode(zlib.compress(xml.encode())).decode()
+
+
+@pytest.fixture
+def private_pob_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[BuildService]:
+    """Run against an already prepared local engine, independent of any shared daemon."""
+    paths = get_pob2_paths()
+    if not paths.is_ready or not (paths.src_dir / "Data" / "Gems.lua").is_file():
+        pytest.skip("Prepared local PoB2 runtime not present")
+    monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(paths.root_dir))
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    with BuildService(
+        bridge=Pob2Bridge(use_daemon=False, auto_bootstrap=False), owns_bridge=True
+    ) as svc:
+        yield svc
 
 
 @pytest.fixture(scope="session")

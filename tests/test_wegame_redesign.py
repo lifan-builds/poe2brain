@@ -434,7 +434,9 @@ def test_wegame_error_and_timeout_limits(status, code, timeout, delays) -> None:
 
 
 @pytest.mark.parametrize("prop", ["符文结界", "符文結界", "符文保護"])
-def test_runic_ward_headers(prop):
+def test_runic_ward_headers(prop, tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+
     from poe2brain.pob.cn import normalize_item_text_for_pob2
     from poe2brain.trade.item_parser import parse_clipboard_item
 
@@ -450,44 +452,80 @@ def test_runic_ward_headers(prop):
     )
 
 
-def test_weapon_trigger_uses_engine_effect_with_supports():
-    from poe2brain.pob.service import BuildService
-
+def _weapon_trigger_xml(label, implicit):
     bundle = {
         "equipments": {
             "equipments": [
                 {
                     "inventoryId": "Weapon3",
                     "baseType": "Wand",
-                    "implicitMods": ["Grants Skill: Crater"],
-                    "grantedSkills": [{"values": [["等级 20 陨坑"]]}],
+                    "implicitMods": [f"Grants Skill: {implicit}"],
+                    "grantedSkills": [{"values": [[f"等级 20 {label}"]]}],
                 }
             ]
         },
         "skills": {
             "skills": [
                 {
-                    "baseType": "陨坑",
+                    "baseType": label,
                     "socketedItems": [{"baseType": "Rapid Attacks II", "support": True}],
                 }
             ]
         },
     }
-    xml, _ = wegame_bundle_to_pob2_xml(bundle)
-    assert "Grants Skill:" not in xml
+    return wegame_bundle_to_pob2_xml(bundle)[0]
+
+
+@pytest.mark.parametrize(
+    "label, name, skill_id",
+    [
+        ("Bone Shrapnel", "Bone Shrapnel Explosion", "TriggeredBoneShrapnelOnPinPlayer"),
+        ("Ice Fragments", "Ice Fragments", "IceFragmentsPlayer"),
+    ],
+)
+def test_item_grant_uses_engine_name_and_prefers_native_active(label, name, skill_id):
+    xml = _weapon_trigger_xml(label, label)
+    assert xml.count("Grants Skill:") == 1 and f"Grants Skill: Level 20 {name}" in xml
+    active = ET.fromstring(xml).find(".//Skill/Gem")
+    assert active.get("nameSpec") == name and active.get("skillId") == skill_id
+
+
+def test_weapon_trigger_uses_engine_effect_with_supports(private_pob_service):
+    xml = _weapon_trigger_xml("陨坑", "Crater")
+    assert xml.count("Grants Skill:") == 1 and "Grants Skill: Level 20 Crater" in xml
     group = ET.fromstring(xml).find(".//Skill")
-    assert not group.get("source") and not group.get("slot") and group.get("set3") == "true"
+    assert group.get("source") == "Item:1:Withered Wand"
+    assert group.get("slot") == "Weapon 1 Set 3" and group.get("set3") == "true"
     active = group.find("Gem")
     assert active.get("skillId") == "TriggeredCraterFromEnduranceChargePlayer"
     assert "gemId" not in active.attrib
-    with closing(BuildService(owns_bridge=True)) as svc:
-        stats = svc.load_build(xml, slot="trigger")
-        assert not any("Crater" in warning for warning in stats.unmodeled_1_0_elements)
-        skill = svc.inspect_build("trigger")["skills"]["socketGroups"][0]
-        assert skill["mainActiveSkillName"] == "Crater"
-        assert skill["gems"][0]["skillId"] == active.get("skillId")
-        assert skill["gems"][1]["name"] == "Rapid Attacks II"
-        assert skill["gems"][1]["isSupport"]
+    svc = private_pob_service
+    stats = svc.load_build(xml, slot="trigger")
+    assert stats.weapon_set == 3
+    assert not any("Crater" in warning for warning in stats.unmodeled_1_0_elements)
+    assert not any("Unknown gem" in warning for warning in stats.import_warnings)
+    skill = svc.inspect_build("trigger")["skills"]["socketGroups"][0]
+    assert skill["sourceItemName"] == "Withered Wand"
+    assert skill["slot"] == "Weapon 1 Set 3"
+    assert skill["mainActiveSkillName"] == "Crater"
+    assert skill["gems"][0]["skillId"] == active.get("skillId")
+    assert skill["gems"][1]["name"] == "Rapid Attacks II"
+    assert skill["gems"][1]["isSupport"]
+    batch = svc.bridge.call(
+        "ablate_slots_batch",
+        {"slot": "trigger", "scenarios": [{"id": "weapon", "unequipSlots": [skill["slot"]]}]},
+    )
+    assert batch["results"][0]["reason"] == "main_skill_item_grant"
+    saved = svc.export_build(slot="trigger", fmt="xml")
+    svc.unequip_item(skill["slot"], slot="trigger")
+    assert not svc.inspect_build("trigger")["skills"]["socketGroups"]
+    svc.load_build(saved, slot="trigger")
+    restored = svc.inspect_build("trigger")["skills"]["socketGroups"][0]
+    assert restored["gems"] == skill["gems"]
+    svc.equip_item(
+        "Rarity: NORMAL\nWithered Wand\nImplicits: 0", target_slot=skill["slot"], slot="trigger"
+    )
+    assert not svc.inspect_build("trigger")["skills"]["socketGroups"]
 
 
 def test_triggered_client_label_and_support_do_not_collide():

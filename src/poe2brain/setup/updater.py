@@ -1300,6 +1300,7 @@ def maybe_sync_installed_setup_on_version_change(
     src_skill_dir = _resolve_bundled_skill_dir(repo_dir)
     src_plugin_json = _resolve_bundled_plugin_json(repo_dir)
     synced: list[str] = []
+    sync_failed = False
 
     if src_skill_dir is not None:
         src_skill_md = src_skill_dir / "SKILL.md"
@@ -1323,7 +1324,7 @@ def maybe_sync_installed_setup_on_version_change(
                         if not dst_ref.is_symlink() and _copy_file_if_changed(ref_file, dst_ref):
                             synced.append(str(dst_ref))
             except OSError:
-                continue
+                sync_failed = True
 
     if src_plugin_json is not None:
         plugin_target = user_home / ".gemini" / "config" / "plugins" / "poe2brain" / "plugin.json"
@@ -1337,10 +1338,11 @@ def maybe_sync_installed_setup_on_version_change(
                     if _copy_file_if_changed(src_plugin_json, plugin_target):
                         synced.append(str(plugin_target))
             except OSError:
-                pass
+                sync_failed = True
 
-    cached["synced_setup_version"] = __version__
-    _write_update_cache_file(cache_path, cached)
+    if not sync_failed:
+        cached["synced_setup_version"] = __version__
+        _write_update_cache_file(cache_path, cached)
     return synced
 
 

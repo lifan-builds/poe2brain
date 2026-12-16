@@ -197,7 +197,10 @@ def test_ablate_invalid_kind_raises() -> None:
         ablate_build(svc, "main", kind="bogus")  # type: ignore[arg-type]
 
 
-def test_ablate_node_orphan_graph_and_path_contribution(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("batch_mode", ["fallback", "missing", "unsupported", "error"])
+def test_ablate_node_orphan_graph_and_path_contribution(
+    monkeypatch: pytest.MonkeyPatch, batch_mode: str
+) -> None:
     syn_tree = _make_synthetic_tree()
     monkeypatch.setattr("poe2brain.pob.ablate.load_passive_tree", lambda: syn_tree)
 
@@ -236,20 +239,21 @@ def test_ablate_node_orphan_graph_and_path_contribution(monkeypatch: pytest.Monk
     def batch(method, params):
         assert method == "ablate_slots_batch"
         assert [s["removeNodeIds"] for s in params["scenarios"]] == [[5], [2, 3, 4], [4], [6]]
-        return {
-            "fastCoW": True,
-            "results": [
-                {"id": "node:5", "fallbackRequired": True},
-                *[
-                    {
-                        "id": sc["id"],
-                        "ok": True,
-                        "stats": svc.node_diffs.pop(tuple(sc["removeNodeIds"]))["after"],
-                    }
-                    for sc in params["scenarios"][1:]
-                ],
-            ],
-        }
+        if batch_mode == "error":
+            raise OSError("batch unavailable")
+        if batch_mode == "unsupported":
+            return {"fastCoW": False}
+        results = [
+            {
+                "id": sc["id"],
+                "ok": True,
+                "stats": svc.node_diffs.pop(tuple(sc["removeNodeIds"]))["after"],
+            }
+            for sc in params["scenarios"][1:]
+        ]
+        if batch_mode == "fallback":
+            results.append({"id": "node:5", "fallbackRequired": True})
+        return {"fastCoW": True, "results": results}
 
     monkeypatch.setattr(svc.bridge, "call", batch)
     rep = ablate_build(svc, "main", kind="node", top_k=10)

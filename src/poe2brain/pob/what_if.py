@@ -640,18 +640,6 @@ def what_if(
                     warnings.append(
                         f"Reference slot {borrow_from_slot!r} has no item in {name!r}."
                     )
-            if borrow_main_skill:
-                all_pieces_noop = False
-                pieces.append(
-                    (
-                        f"{borrow_from_slot}:Main Skill Links",
-                        "main_skill_group",
-                        lambda target: service.bridge.call(
-                            "copy_main_skill_from_slot",
-                            {"source": borrow_from_slot, "target": target},
-                        ),
-                    )
-                )
 
         if edit_slot:
             orig_edit_item = next(
@@ -787,10 +775,12 @@ def what_if(
                 )
             )
 
-        if edits or switch_skill:
-            # A selected active can depend on earlier edits in this group.
+        copy_skill = borrow_from_slot and borrow_main_skill
+        if copy_skill or edits or switch_skill:
+            # Replay dependent skill changes together on each baseline attribution probe.
             all_pieces_noop = False
-            labels = [f"{e['skill_group']}:{e['gem']}" for e in edits]
+            labels = [f"{borrow_from_slot}:Main Skill Links"] if copy_skill else []
+            labels.extend(f"{e['skill_group']}:{e['gem']}" for e in edits)
             if switch_skill:
                 labels.append(
                     f"Main group {main_skill_group or 'current'}, "
@@ -798,6 +788,11 @@ def what_if(
                 )
 
             def edit_skills(target: str) -> None:
+                if copy_skill:
+                    service.bridge.call(
+                        "copy_main_skill_from_slot",
+                        {"source": borrow_from_slot, "target": target},
+                    )
                 if edits:
                     service.bridge.call("edit_gems", {"slot": target, "edits": edits})
                 if switch_skill:
@@ -811,7 +806,7 @@ def what_if(
             pieces.append(
                 (
                     ", ".join(labels),
-                    "main_skill_group" if switch_skill else "gem_edits",
+                    "main_skill_group" if copy_skill or switch_skill else "gem_edits",
                     edit_skills,
                 )
             )

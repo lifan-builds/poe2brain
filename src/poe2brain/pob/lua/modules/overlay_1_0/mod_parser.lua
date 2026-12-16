@@ -9,6 +9,35 @@ return function(ctx, core, parseOverlay10ModLine)
 	local isPatch10OverlayActive = core.isPatch10OverlayActive
 	local origParseMod = core.origParseMod
 
+	-- Native grant parsing can select a same-name support (Crater) or miss a hidden
+	-- effect entirely. Exclude both primary and secondary effects of socketable gems.
+	local itemTriggers = {}
+	if core.hasNative10Data then
+		local gemEffects = {}
+		for _, gem in pairs(ctx.data.gems) do
+			gemEffects[gem.grantedEffectId] = true
+			for _, effect in ipairs(gem.additionalGrantedEffects or {}) do
+				gemEffects[effect.id] = true
+			end
+		end
+		for id, effect in pairs(ctx.data.skills) do
+			if id:match("^Triggered.+Player$") and not gemEffects[id] and not effect.support then
+				itemTriggers[effect.name] = id
+			end
+		end
+	end
+
+	local function parseTriggeredGrant(line, native)
+		local level, name = line:match("^Grants Skill: Level (%d+) (.+)$")
+		local id = itemTriggers[name or line:match("^Grants Skill: (.+)$")]
+		if not id then return end
+		-- Preserve real native actives like Ice Fragments.
+		if native and native.name == "ExtraSkill" and not ctx.data.skills[native.value.skillId].support then
+			return
+		end
+		return { makeMod("ExtraSkill", "LIST", { skillId = id, level = tonumber(level) or 1 }) }
+	end
+
 	-- Minimal self-retiring 1.0 mod-line fallback for native 1.0 data (zero dependency on legacy_mods.lua).
 	-- Runs ONLY after origParseMod fails to parse a line cleanly, so upstream ModParser always wins first.
 	local function parseNative10GapLine(line)
@@ -92,6 +121,10 @@ return function(ctx, core, parseOverlay10ModLine)
 					end
 				end
 				local list, extra = origParseMod(line, isComb)
+				if core.hasNative10Data and line:sub(1, 14) == "Grants Skill: " then
+					local grant = parseTriggeredGrant(line, list and list[1])
+					if grant then return grant, nil end
+				end
 				if core.hasNative10Data and (not list or #list == 0 or extra ~= nil) then
 					local gapList = parseNative10GapLine(line)
 					if gapList then

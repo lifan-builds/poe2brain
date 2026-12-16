@@ -843,7 +843,7 @@ def _ablate_nodes(
     for nid, remove_ids in removals.items():
         prio, name, ntype = raw_candidates[nid]
         target_id = f"node:{nid}"
-        after, fallback, error = batch.get(target_id, (None, False, "missing batch result"))
+        after, fallback, error = batch.get(target_id, (None, True, None))
         orphaned_count = len(remove_ids) - 1
         dps_before, ehp_before = base_stats.effective_dps, base_stats.total_ehp
         if fallback:

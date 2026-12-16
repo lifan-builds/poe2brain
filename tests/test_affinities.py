@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from contextlib import closing
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -16,7 +15,6 @@ from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.inspectors.uniques import inspect_unique
 from poe2brain.models.builds import BuildStats
 from poe2brain.pob.audit_synergies import audit_affinities
-from poe2brain.pob.service import BuildService
 from poe2brain.pob.slots import WEAPON_SLOTS
 from poe2brain.trade.ee2_bundle import get_default_bundle
 from poe2brain.trade.item_parser import parse_clipboard_item
@@ -44,7 +42,8 @@ def test_catalog_matches_official_options():
 @pytest.mark.parametrize(
     "name,verb", [(SOVEREIGN, "Grants "), ("苍白王谕", "获得 "), ("蒼白君主的號令", "賦予")]
 )
-def test_inspect_affinities_and_parse_item(name, verb):
+def test_inspect_affinities_and_parse_item(name, verb, tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
     text = f"Rarity: Unique\n{name}\nDiamond\n--------\n{verb}Greater Agility Affinity"
     with GamedataDB() as db:
         assert len(inspect_unique(db, name).affinities) == 97
@@ -138,7 +137,7 @@ def test_chaos_inoculation_does_not_disable_minion_life_or_resists():
     assert len(row.active_effects) == 4 and not row.conflicts
 
 
-def test_socketed_sovereign_in_real_audit():
+def test_socketed_sovereign_in_real_audit(private_pob_service):
     root = ET.parse(REPO_ROOT / "benchmarks/fixtures/amazon_ice_shot.xml").getroot()
     root.find('Items/Item[@id="2"]').text = f"""Rarity: UNIQUE
 {SOVEREIGN}
@@ -147,10 +146,10 @@ Implicits: 0
 Grants Lesser Molten Affinity
 Grants Moderate Hunger Affinity
 Grants Greater Glacial Affinity"""
-    with closing(BuildService(owns_bridge=True)) as svc:
-        svc.load_build(ET.tostring(root, encoding="unicode"), slot="sovereign")
-        rows = svc.audit_build(slot="sovereign").affinities
-        assert [row.tag for row in rows] == ["Fire", "Life", "Cold"]
-        assert rows[0].unlocked and rows[1].shortfall > 0
-        svc.unequip_item("Jewel 32763", slot="sovereign")
-        assert not svc.audit_build(slot="sovereign").affinities
+    svc = private_pob_service
+    svc.load_build(ET.tostring(root, encoding="unicode"), slot="sovereign")
+    rows = svc.audit_build(slot="sovereign").affinities
+    assert [row.tag for row in rows] == ["Fire", "Life", "Cold"]
+    assert rows[0].unlocked and rows[1].shortfall > 0
+    svc.unequip_item("Jewel 32763", slot="sovereign")
+    assert not svc.audit_build(slot="sovereign").affinities
