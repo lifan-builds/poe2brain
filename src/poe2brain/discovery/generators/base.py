@@ -22,6 +22,7 @@ class Candidate:
     growth: str = "polynomial"
     loop_gain: float | None = None
     uncertainty: list[str] = field(default_factory=list)
+    required_support: tuple[str, ...] = ()
 
 
 class Signals:

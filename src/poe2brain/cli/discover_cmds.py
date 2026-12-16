@@ -69,7 +69,7 @@ def run_cmd(
                 markup=False,
             )
 
-    _run_cli(json_output, _compute, _render, prompt_realm=False)
+    _run_cli(json_output, _compute, _render, prompt_realm=False, include_runtime_notices=False)
 
 
 @discover_app.command("structural")

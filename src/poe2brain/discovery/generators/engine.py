@@ -36,7 +36,7 @@ def _penalize_lookalikes(ctx, cands: list[Candidate]) -> None:
             c.score *= 0.5
 
 
-def _merge(cands: list[Candidate]) -> list[Candidate]:
+def _merge(cands: list[Candidate], legality: Legality) -> list[Candidate]:
     by_core: dict[frozenset[str], Candidate] = {}
     for c in cands:
         key = frozenset(c.core)
@@ -45,6 +45,12 @@ def _merge(cands: list[Candidate]) -> list[Candidate]:
             by_core[key] = c
             continue
         best, other = (c, prev) if c.score > prev.score else (prev, c)
+        if other.required_support:
+            required = tuple(dict.fromkeys((*best.required_support, *other.required_support)))
+            if best.required_support and not legality.allows((*best.core, *required)):
+                by_core[key] = best
+                continue
+            best.required_support = required
         best.score += 0.25 * other.score
         best.tags |= other.tags
         best.edges += other.edges
@@ -89,21 +95,22 @@ def discover(
         c
         for _name, gen in GENERATORS
         for c in gen(ctx, sig)
-        if legality.allows(c.core, cross_set=c.generator == "m2_cross_set")
-        # A zero-cap proof relies on the summed reductions, including its supports.
-        and (c.generator != "m5_zero_cap" or legality.allows((*c.core, *c.support)))
+        if legality.allows((*c.core, *c.required_support), cross_set=c.generator == "m2_cross_set")
     ]
     _penalize_lookalikes(ctx, cands)
     hyps: list[dict] = []
-    for c in _rank(_merge(cands), k * 2):
-        support = []
+    for c in _rank(_merge(cands, legality), k * 2):
+        # Reducers may require one another (e.g. Quiver + Bow). Add optional feeders last.
+        support = list(c.required_support)
         swap = "m2_cross_set" in c.generator.split("+")
         for s in dict.fromkeys([*c.support, *feeders(ctx, c.core, 6)]):
-            if s not in c.core and legality.allows((*c.core, *support, s), cross_set=swap):
+            if len(support) >= 8:
+                break
+            if s in c.core or s in support:
+                continue
+            if legality.allows((*c.core, *support, s), cross_set=swap):
                 support.append(s)
-                if len(support) == 8:
-                    break
-        excluded = set(c.support).difference(support)
+        excluded = set(c.support).difference(c.core, support)
         c.edges = [e for e in c.edges if e.src not in excluded and e.dst not in excluded]
         chain = render_chain(ctx, c)
         if not chain:

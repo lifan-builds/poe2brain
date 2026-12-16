@@ -41,6 +41,7 @@ def generate(ctx: Context, sig: Signals) -> list[Candidate]:
         if "linked_max" in s:
             node = s["linked_max"].dst
             reds = _reductions(ctx, node)
+            reducers = tuple(r for r, _g in reds if r != eid)
             total = sum(g for _e, g in reds)
             reached = total >= 1.0
             reductions = list(
@@ -59,7 +60,7 @@ def generate(ctx: Context, sig: Signals) -> list[Candidate]:
                         *(s[k] for k in ("at_max", "self_damage") if k in s),
                         *reductions,
                     ],
-                    support=[r for r, _g in reds],
+                    required_support=reducers,
                     growth="resource_free" if reached else "polynomial",
                     loop_gain=round(total, 4),
                     uncertainty=[] if reached else ["summed reductions stay below 100%"],
@@ -85,7 +86,7 @@ def generate(ctx: Context, sig: Signals) -> list[Candidate]:
                                 *link_edges(ctx, eid, other),
                                 *reductions,
                             ],
-                            support=[r for r, _g in reds],
+                            required_support=tuple(r for r in reducers if r != other),
                             growth="resource_free" if reached else "polynomial",
                             loop_gain=round(total, 4),
                             uncertainty=[] if reached else ["summed reductions stay below 100%"],

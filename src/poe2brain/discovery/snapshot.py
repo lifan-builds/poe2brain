@@ -20,6 +20,14 @@ OBJECTIVE = (
     "scales far beyond intended curves; for each, give the causal interaction chain over eids."
 )
 _STAT_ID_RE = re.compile(r"^([a-z][A-Za-z0-9_%+]*_[A-Za-z0-9_%+]+):\s*")
+_EQUIPMENT_FIELDS = (
+    "item_class",
+    "slot",
+    "weapon_type",
+    "weapon_types",
+    "two_handed",
+    "offhand_compat",
+)
 
 
 def h8(*parts: str) -> str:
@@ -49,6 +57,7 @@ def entity(kind: str, name: str, epoch: str, **kw: object) -> dict:
         "kind": kind,
         "name": name,
         "class_or_slot": kw.get("class_or_slot"),
+        **{key: kw[key] for key in _EQUIPMENT_FIELDS if key in kw},
         "tags": list(kw.get("tags") or []),
         "skill_types": list(kw.get("skill_types") or []),
         "stat_ids": list(kw.get("stat_ids") or []),
@@ -179,9 +188,9 @@ class SkillIndex:
             requirements=requirements(skill_types, tags),
             acquisition="gem_cutting",
         )
-        for alias in aliases:
-            if self.weapon_types.get(alias):
-                gem["weapon_types"] = self.weapon_types[alias]
+        for skill_id in [*aliases, *(row["skill_id"] for row in rows)]:
+            if weapons := self.weapon_types.get(skill_id):
+                gem["weapon_types"] = weapons
                 break
         return gem
 

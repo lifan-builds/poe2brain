@@ -72,37 +72,33 @@ def _one_set(
     # A sceptre can occupy the main hand when the other hand holds a shield or focus.
     if not weapons and "sceptre" in offhands and offhands & {"shield", "focus"}:
         offhands.remove("sceptre")
+        weapons.add("sceptre")
+        mains.extend(i for i in offs if i.kind == "sceptre")
         offs = [i for i in offs if i.kind != "sceptre"]
     if len(weapons) > 1 or len(offhands) > 1 or len(offs) > 1 or len(mains) + len(offs) > 2:
         return False
     weapon = next(iter(weapons), None)
-    if choices:
-        options = set.intersection(*choices)
-        if weapon:
-            options = {(k, two) for k, two in options if k == weapon}
-        if mains:
-            options &= {(weapon, mains[0].two_handed)}
-        if not options:
-            return False
-        if not weapon and offhands:
-            if "quiver" in offhands:
-                return ("bow", True) in options
-            return any(not two for _, two in options)
-    if melee and weapon in {"crossbow", "bow", "trap", "wand", "staff"}:
-        return False
-    if len(mains) == 2:
-        return not offhands and weapon in _DUAL and not any(i.two_handed for i in mains)
-    if not offhands:
-        return True
-    off = next(iter(offhands))
-    if off == "quiver" and weapon != "bow":
-        return False
-    if offs and offs[0].compatible is not None and weapon not in offs[0].compatible:
-        return False
-    if mains and mains[0].compatible is not None:
-        return off in mains[0].compatible
     two = mains[0].two_handed if mains else weapon in _TWO_HAND
-    return not two or (weapon == "bow" and off == "quiver")
+    options = set.intersection(*choices) if choices else {(weapon, two)}
+    off = next(iter(offhands), None)
+    for kind, two_handed in options:
+        if (weapon and kind != weapon) or (mains and two_handed != two):
+            continue
+        if melee and kind in {"crossbow", "bow", "trap", "wand", "staff"}:
+            continue
+        if len(mains) == 2:
+            return not off and kind in _DUAL and not any(i.two_handed for i in mains)
+        if not off:
+            return True
+        if off == "quiver" and kind != "bow":
+            continue
+        if offs and offs[0].compatible is not None and kind not in offs[0].compatible:
+            continue
+        if mains and mains[0].compatible is not None:
+            return off in mains[0].compatible
+        if not two_handed or (kind == "bow" and off == "quiver"):
+            return True
+    return False
 
 
 class Legality:
@@ -171,13 +167,7 @@ class Legality:
             return False
         items = [self.gear[e] for e in eids if e in self.gear]
         slots = Counter(i.kind for i in items)
-        if (
-            slots["ring"] > 2
-            or slots["sceptre"] > 1
-            or any(slots[k] > 1 for k in slots if k in _SINGLE)
-        ):
-            return False
-        if sum(slots[k] for k in slots if k in _MAIN) > 2:
+        if slots["ring"] > 2 or any(slots[k] > 1 for k in slots if k in _SINGLE):
             return False
 
         def fits(group):

@@ -7,7 +7,9 @@ coverage, structural detectors, support-gem sleepers, supplemental mechanics fac
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import jsonschema
@@ -422,6 +424,66 @@ def test_weapon_sets_and_trigger_links_are_explicit() -> None:
     assert not Legality(snap).allows(("E3", "E4"), cross_set=True)
 
 
+def test_sceptre_occupies_main_hand_beside_shield() -> None:
+    from poe2brain.discovery.generators.legality import Legality
+
+    rules = Legality(
+        _snap(
+            [
+                {"eid": "E1", "item_class": "Sceptre"},
+                {"eid": "E2", "item_class": "Shield"},
+                {"eid": "E3", "kind": "active_skill", "weapon_types": ["Wand"]},
+            ]
+        )
+    )
+    assert rules.allows(("E1", "E2"))
+    assert rules.allows(("E1", "E3"))
+    assert not rules.allows(("E1", "E2", "E3"))
+
+
+@pytest.mark.parametrize(
+    ("offhand", "weapons", "compatible"),
+    [
+        ("Shield", ["One Handed Axe", "Two Handed Mace"], "axe"),
+        ("Quiver", ["Bow", "Crossbow"], "bow"),
+    ],
+)
+def test_alternative_weapons_obey_offhand_compatibility(offhand, weapons, compatible) -> None:
+    from poe2brain.discovery.generators.legality import Legality
+
+    snap = _snap(
+        [
+            {"eid": "E1", "item_class": offhand, "offhand_compat": ["wand"]},
+            {"eid": "E2", "kind": "active_skill", "weapon_types": weapons},
+        ]
+    )
+    assert not Legality(snap).allows(("E1", "E2"))
+    snap["entities"][0]["offhand_compat"].append(compatible)
+    assert Legality(snap).allows(("E1", "E2"))
+
+
+@pytest.mark.parametrize(
+    ("items", "can_swap"),
+    [
+        (["Sceptre"] * 2, True),
+        (["Sceptre"] * 3, False),
+        (["Dagger"] * 3, True),
+        (["Dagger"] * 4, True),
+        (["Dagger"] * 5, False),
+        (["Ring"] * 3, False),
+        (["Body Armour"] * 2, False),
+    ],
+)
+def test_only_hand_limits_are_per_weapon_set(items, can_swap) -> None:
+    from poe2brain.discovery.generators.legality import Legality
+
+    snap = _snap([{"eid": f"E{i}", "item_class": item} for i, item in enumerate(items)])
+    ids = tuple(e["eid"] for e in snap["entities"])
+    rules = Legality(snap)
+    assert not rules.allows(ids)
+    assert rules.allows(ids, cross_set=True) is can_swap
+
+
 def test_only_explicit_m2_chain_can_split_weapon_classes() -> None:
     snap = _snap(
         [
@@ -443,6 +505,42 @@ def test_only_explicit_m2_chain_can_split_weapon_classes() -> None:
     (chain,) = paired()
     assert "M2.cross_set_snapshot" in chain["mechanism_tags"]
     assert any(e["type"] == "persists_across_weapon_swap" for e in chain["causal_chain"])
+
+
+@pytest.mark.parametrize("item", [{"item_class": "Belt"}, {"kind": "keystone"}])
+def test_zero_cap_core_can_supply_its_own_reduction(item) -> None:
+    lines = ["Maximum Ember is equal to your Maximum Mana", "100% reduced maximum Mana"]
+    snap = _snap([{"eid": "E1", "name": "Alpha", "text": lines, **item}])
+    (hyp,) = discover(snap, use_pob2=False)["hypotheses"]
+    assert hyp["core_eids"] == ["E1"] and hyp["support_eids"] == []
+    assert hyp["growth_class"] == "resource_free"
+    assert {line for e in hyp["causal_chain"] for line in e["evidence_lines"]} == set(lines)
+
+
+def test_zero_cap_keeps_interdependent_reducers_together() -> None:
+    snap = _snap(
+        [
+            {"eid": "E1", "name": "Alpha", "text": ["Maximum Ember is equal to your Maximum Mana"]},
+            {
+                "eid": "E2",
+                "name": "Beta",
+                "item_class": "Quiver",
+                "text": ["60% reduced maximum Mana"],
+            },
+            {
+                "eid": "E3",
+                "name": "Gamma",
+                "item_class": "Bow",
+                "text": ["40% reduced maximum Mana"],
+            },
+        ]
+    )
+    doc = discover(snap, use_pob2=False)
+    hyp = next(h for h in doc["hypotheses"] if h["core_eids"] == ["E1"])
+    assert hyp["growth_class"] == "resource_free"
+    assert set(hyp["support_eids"]) == {"E2", "E3"}
+    cited = {line for e in hyp["causal_chain"] for line in e["evidence_lines"]}
+    assert {"60% reduced maximum Mana", "40% reduced maximum Mana"} <= cited
 
 
 def test_zero_cap_cannot_sum_conflicting_equipment() -> None:
@@ -480,6 +578,46 @@ def test_legality_applies_to_core_and_combined_supports() -> None:
     assert any(h["core_eids"] == ["E1", "E3"] for h in doc["hypotheses"])
     for h in doc["hypotheses"]:
         assert not {"E1", "E2"} <= set(h["core_eids"] + h["support_eids"])
+
+
+def test_define_override_preserves_equipment_metadata() -> None:
+    from benchmarks.discovery.snapshot_builder import apply_entity_override
+
+    from poe2brain.discovery.generators.legality import Legality
+
+    equipment = {
+        "item_class": "Two Hand Sword",
+        "slot": "main hand",
+        "weapon_type": "Sword",
+        "two_handed": True,
+    }
+    base = {"name": "Alpha", "kind": "unique", "class_or_slot": "sword:Alpha", **equipment}
+    sword = apply_entity_override(base, {"op": "define", "entity": {"text": []}}, "test")
+    assert equipment.items() <= sword.items()
+    rules = Legality(_snap([sword, {"eid": "E1", "item_class": "Shield"}]))
+    assert not rules.allows((sword["eid"], "E1"))
+    changes = {"two_handed": False, "offhand_compat": ["Shield"]}
+    one_hand = apply_entity_override(base, {"op": "define", "entity": changes}, "test")
+    assert one_hand["two_handed"] is False and one_hand["offhand_compat"] == ["Shield"]
+    skill = {"kind": "active_skill", "name": "Beta", "weapon_types": ["One Hand Sword"]}
+    defined = apply_entity_override(None, {"op": "define", "entity": skill}, "test")
+    assert defined["weapon_types"] == skill["weapon_types"]
+
+
+def test_resolved_skill_supplies_weapon_restrictions_without_aliases(tmp_path: Path) -> None:
+    from poe2brain.discovery.snapshot import SkillIndex
+
+    src = _checkout(tmp_path)
+    (src / "Data/Skills/act_test.lua").write_text(
+        'skills["MoltenForgeFallPlayer"] = { weaponTypes = { ["Two Hand Mace"] = true } }',
+        encoding="utf-8",
+    )
+    with closing(sqlite3.connect(f"{DB.as_uri()}?mode=ro", uri=True)) as con:
+        con.row_factory = sqlite3.Row
+        index = SkillIndex(con, src)
+        gem = dict(con.execute("SELECT * FROM gems WHERE name='Molten Forge'").fetchone())
+    gem["alias_ids_json"] = "[]"
+    assert index.gem(gem, "test")["weapon_types"] == ["Two Hand Mace"]
 
 
 def test_live_skill_restrictions_match_alias_ids_and_intersect(tmp_path, monkeypatch) -> None:
@@ -622,7 +760,16 @@ def test_blood_fever_overlay_fact_is_served_without_touching_sqlite() -> None:
 # --- CLI ------------------------------------------------------------------------------------
 
 
-def test_discover_cli_run_and_structural(bench: tuple[Path, dict]) -> None:
+@pytest.fixture
+def unset_realm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from poe2brain.config import get_pob2_dir
+
+    monkeypatch.delenv("POE2_REALM", raising=False)
+    monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(get_pob2_dir()))
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+
+
+def test_discover_cli_run_and_structural(bench: tuple[Path, dict], unset_realm) -> None:
     from poe2brain.cli import app
 
     out, _ = bench
@@ -631,13 +778,14 @@ def test_discover_cli_run_and_structural(bench: tuple[Path, dict]) -> None:
     res = runner.invoke(app, ["discover", "run", str(f), "--top-k", "5", "--json"])
     assert res.exit_code == 0, res.output
     doc = json.loads(res.stdout)
+    jsonschema.validate(doc, SCHEMA)
     assert doc["schema_version"] == "discovery-hypotheses/1" and len(doc["hypotheses"]) <= 5
     res = runner.invoke(app, ["discover", "structural", "--json"])
     assert res.exit_code == 0, res.output
     assert set(json.loads(res.stdout)) >= {"quality_breakpoints", "curse_count_scaler"}
 
 
-def test_discover_live_snapshot_and_cli() -> None:
+def test_discover_live_snapshot_and_cli(unset_realm) -> None:
     from poe2brain.cli import app
     from poe2brain.discovery.generators.legality import Legality
     from poe2brain.discovery.snapshot import build_live_snapshot
