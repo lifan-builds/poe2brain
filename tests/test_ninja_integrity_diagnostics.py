@@ -202,10 +202,17 @@ def test_cli_heatmap_independent_samples(
     (tmp_path / "build.xml").write_text(xml, encoding="utf-8")
     res = CliRunner().invoke(app, ["ninja", "heatmap", "--xml-dir", str(tmp_path)])
     assert res.exit_code == 0, res.output
-    assert ("Avg pts=" in res.stdout) is passives
-    assert ("Oil Grenade" in res.stdout) is skills
-    assert ("Skill & Support Population (n=1)" in res.stdout) is skills
-    assert ("No PoB2 XML builds matched" in res.stdout) is (not passives and not skills)
+    stdout = " ".join(res.stdout.split())
+    assert ("Avg pts=" in stdout) is passives
+    assert ("Skill & Support Population (n=1)" in stdout) is skills
+    assert ("No PoB2 XML builds matched" in stdout) is (not passives and not skills)
+
+    # Rich can wrap the skill name across rows, with other columns in between.
+    border = "│" if "│" in res.stdout else "|"
+    first_column = " ".join(
+        line.split(border)[1].strip() for line in res.stdout.splitlines() if line.startswith(border)
+    )
+    assert ("Oil Grenade" in first_column) is skills
 
 
 def test_cli_heatmap_surfaces_diagnostics(tmp_path: Path) -> None:
@@ -234,5 +241,6 @@ def test_cli_heatmap_surfaces_diagnostics(tmp_path: Path) -> None:
 
     res_term = runner.invoke(app, ["ninja", "heatmap", "--xml-dir", str(xml_dir)])
     assert res_term.exit_code == 0, res_term.output
-    assert "export_incomplete:" in res_term.stdout
-    assert "Skill & Support Population (n=2)" in res_term.stdout
+    stdout = " ".join(res_term.stdout.split())
+    assert "export_incomplete:" in stdout
+    assert "Skill & Support Population (n=2)" in stdout
