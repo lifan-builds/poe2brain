@@ -43,14 +43,22 @@ def generate(ctx: Context, sig: Signals) -> list[Candidate]:
             reds = _reductions(ctx, node)
             total = sum(g for _e, g in reds)
             reached = total >= 1.0
+            reductions = list(
+                {
+                    p.edge.key: p.edge for r, _g in reds for p in ctx.writes[r] if p.node == node
+                }.values()
+            )
             out.append(
                 Candidate(
                     "m5_zero_cap",
                     (eid,),
                     (4.0 if reached else 1.5) + sig.lev(eid),
                     tags=sig.tags((eid,)) | {"M5.zero_cap_boundary"},
-                    edges=[s["linked_max"], *(s[k] for k in ("at_max", "self_damage") if k in s)]
-                    + [p.edge for r, _g in reds for p in ctx.writes[r] if p.node == node],
+                    edges=[
+                        s["linked_max"],
+                        *(s[k] for k in ("at_max", "self_damage") if k in s),
+                        *reductions,
+                    ],
                     support=[r for r, _g in reds],
                     growth="resource_free" if reached else "polynomial",
                     loop_gain=round(total, 4),
@@ -70,7 +78,13 @@ def generate(ctx: Context, sig: Signals) -> list[Candidate]:
                             + sig.lev(other),
                             tags=sig.tags(core)
                             | {"M5.zero_cap_boundary", "M3.self_damage_trigger_loop"},
-                            edges=[s["self_damage"], *link_edges(ctx, eid, other)],
+                            # zero-cap prerequisites (linked maximum + reductions) explain the pair
+                            edges=[
+                                s["linked_max"],
+                                s["self_damage"],
+                                *link_edges(ctx, eid, other),
+                                *reductions,
+                            ],
                             support=[r for r, _g in reds],
                             growth="resource_free" if reached else "polynomial",
                             loop_gain=round(total, 4),

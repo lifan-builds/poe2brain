@@ -79,6 +79,18 @@ def count_quality_breakpoints(lines: list[str], base: float = 1.0) -> list[dict]
     return hits
 
 
+def quality_projectiles_added(lines: list[str], quality: int = 20) -> int:
+    """Integer projectiles added at `quality` by projectile-count `per 1% quality` stats."""
+    return max(
+        (
+            next(b["added"] for b in h["breakpoints"] if b["quality"] == quality)
+            for h in count_quality_breakpoints(lines)
+            if _PROJECTILE_COUNT_STAT_RE.search(h["stat_id"])
+        ),
+        default=0,
+    )
+
+
 def percent_max_life_debuff(line: str) -> dict | None:
     m = PCT_MAX_LIFE_RE.search(line)
     if not m:
@@ -167,11 +179,10 @@ def scan_sqlite(db_path: Path) -> dict[str, list[dict]]:
             bps = count_quality_breakpoints([str(x) for x in q_lines])
             if bps:
                 out["quality_breakpoints"].append({"name": g["name"], "hits": bps})
-            proj = [b for b in bps if _PROJECTILE_COUNT_STAT_RE.search(b["stat_id"])]
             spread = unmodeled_spread_projectiles(
                 types.get(str(g["name"]), []),
                 [str(g["description"] or ""), *map(str, q_lines)],
-                quality_added=max((b["breakpoints"][0]["added"] for b in proj), default=0),
+                quality_added=quality_projectiles_added([str(x) for x in q_lines]),
             )
             if spread:
                 out["unmodeled_spread_projectiles"].append({"name": g["name"], **spread})

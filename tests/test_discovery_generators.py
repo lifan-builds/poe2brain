@@ -843,3 +843,134 @@ def test_empty_coverage_and_corrupt_cache_fall_back(tmp_path: Path) -> None:
     assert load_parse_coverage(cov) == {}
     spots = load_blindspots(src, coverage_path=cov)
     assert spots.coverage == {} and spots.mod_status("Hits inflict Mystery for 3 seconds") == "nil"
+
+
+# --- PR #31 review round 3 regressions ------------------------------------------------------
+
+
+def test_parse_coverage_uses_windows_dll_host_without_luajit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+    from types import SimpleNamespace
+
+    import poe2brain.discovery.mig.pob2_blindspot as blindspot
+
+    runtime = tmp_path / "PathOfBuilding-PoE2" / "runtime"
+    runtime.mkdir(parents=True)
+    fake_paths = SimpleNamespace(
+        uses_windows_dll_host=True,
+        runtime_dir=runtime,
+        bin_dir=tmp_path / "bin",
+        luajit_bin=tmp_path / "bin" / "luajit.exe",  # absent: DLL-only install
+    )
+    monkeypatch.setattr(blindspot, "get_pob2_paths", lambda: fake_paths)
+    seen: dict = {}
+
+    def fake_run(cmd: list[str], **kw: object) -> subprocess.CompletedProcess:
+        seen.update(cmd=cmd, env=kw["env"], cwd=kw["cwd"])
+        inp, out = Path(cmd[-2]), Path(cmd[-1])
+        rows = inp.read_text("utf-8").splitlines()
+        out.write_text("".join(f"nil\t{r}\n" for r in rows), encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(blindspot.subprocess, "run", fake_run)
+    src = _checkout(tmp_path)
+    assert blindspot._luajit_parse(["Line A", "Line B"], src) == ["nil", "nil"]
+    assert seen["cmd"][:4] == [
+        sys.executable,
+        "-m",
+        "poe2brain.pob.win_luajit",
+        str(blindspot.PARSE_LUA),
+    ]
+    assert str(fake_paths.luajit_bin) not in seen["cmd"]
+    assert seen["env"]["POB2_RUNTIME_DIR"] == str(runtime)
+    assert seen["env"]["LUA_CPATH"].startswith(f"{runtime}\\?.dll;")
+    assert seen["cwd"] == src
+    lua = blindspot.PARSE_LUA.read_text("utf-8")
+    assert "arg and { arg[1], arg[2] }" in lua  # win_luajit populates `arg`, not `...`
+
+
+def test_restriction_pruning_is_scoped_to_each_clause() -> None:
+    _, ctx = _ctx(
+        [
+            {
+                "eid": "E1",
+                "name": "Alpha",
+                "text": [
+                    "Always Freeze enemies",
+                    "Always Ignite enemies",
+                    "Cannot Ignite; cannot Freeze if you have Rage",
+                ],
+            }
+        ]
+    )
+    assert ctx.blocked["E1"] == {"ignite"}
+    nodes = {p.node for p in ctx.writes["E1"]}
+    assert "res:freeze" in nodes and "res:ignite" not in nodes
+
+
+def test_resource_free_pair_chain_cites_zero_cap_prerequisites() -> None:
+    doc = discover(
+        _snap(
+            [
+                {
+                    "eid": "E0",
+                    "name": "Pact",
+                    "text": [
+                        "Maximum Ember is equal to your Maximum Mana",
+                        "When you reach maximum Ember, take Fire Damage equal to 100% of your "
+                        "maximum Life",
+                    ],
+                },
+                {
+                    "eid": "E1",
+                    "name": "Shell",
+                    "text": ["When Hit, gain 1 Energy for each 5 Life lost"],
+                },
+                {"eid": "E2", "name": "Ring", "text": ["100% reduced maximum Mana"]},
+                *(
+                    {"eid": f"EZ{i}", "name": f"Z{i}", "text": [f"{i}% increased Armour"]}
+                    for i in range(4)
+                ),
+            ]
+        ),
+        use_pob2=False,
+    )
+    pair = next(h for h in doc["hypotheses"] if h["core_eids"] == ["E0", "E1"])
+    assert pair["growth_class"] == "resource_free"
+    cited = {ln for e in pair["causal_chain"] for ln in e["evidence_lines"]}
+    assert "Maximum Ember is equal to your Maximum Mana" in cited
+    assert "100% reduced maximum Mana" in cited
+    assert any(e["src"] == "E2" for e in pair["causal_chain"])
+
+
+def test_snapshot_quality_projectiles_match_sqlite_spread_detector() -> None:
+    from poe2brain.discovery.generators.structural import quality_projectiles_added
+
+    assert quality_projectiles_added(["base_number_of_projectiles: 0.1 per 1% quality"]) == 2
+    assert quality_projectiles_added(["number_of_chains: 0.1 per 1% quality"]) == 0
+    snap = _snap(
+        [
+            {
+                "eid": "E1",
+                "name": "Alpha",
+                "kind": "active_skill",
+                "skill_types": ["Projectile"],
+                "text": ["Fire a charged bolt"],
+                "alt_quality_text": ["base_number_of_projectiles: 0.1 per 1% quality"],
+            },
+            {
+                "eid": "E2",
+                "name": "Beta",
+                "kind": "active_skill",
+                "skill_types": ["Projectile"],
+                "text": ["Fire a charged bolt"],
+                "alt_quality_text": ["number_of_chains: 0.1 per 1% quality"],
+            },
+        ]
+    )
+    ctx = build_context(snap, build_mig(snap, use_pob2=False))
+    sig = Signals(ctx)
+    assert "spread_projectiles" in sig("E1")
+    assert "spread_projectiles" not in sig("E2")

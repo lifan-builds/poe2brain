@@ -10,6 +10,7 @@ from poe2brain.discovery.generators.context import Context, line_key
 from poe2brain.discovery.generators.structural import (
     curse_count_scaler,
     percent_max_life_debuff,
+    quality_projectiles_added,
     unmodeled_spread_projectiles,
 )
 from poe2brain.discovery.mig.graph import MigEdge
@@ -145,9 +146,18 @@ def entity_signals(ctx: Context, eid: str) -> dict[str, MigEdge]:
             out.setdefault("percent_max_life_debuff", e)
         if curse_count_scaler(lines):
             out.setdefault("curse_count_scaler", e)
-        if e.type == "scales_per_stack_or_projectile" and unmodeled_spread_projectiles(
-            ctx.skill_types.get(eid, []), lines, e.gain
-        ):
+        if e.type != "scales_per_stack_or_projectile":
+            continue
+        types = ctx.skill_types.get(eid, [])
+        if e.dst == "q:quality_breakpoint":
+            # per-quality rate -> Q20 integer projectiles added on top of the entity's base count
+            added = quality_projectiles_added(lines)
+            hit = added > 0 and unmodeled_spread_projectiles(
+                types, sorted(ctx.corpus.get(eid, set())), quality_added=added
+            )
+        else:
+            hit = unmodeled_spread_projectiles(types, lines, e.gain)
+        if hit:
             out.setdefault("spread_projectiles", e)
     scaling = {"per_stage", "compound", "per_resource", "copies", "stores", "magnitude_amp"}
     capped = any(e.type == "caps_or_clamps" and (e.bound or "") in _HARD_BOUNDS for e in edges)

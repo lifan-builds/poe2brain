@@ -13,6 +13,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from poe2brain.discovery.mig.extract_text import restriction_condition
 from poe2brain.discovery.mig.graph import MechanicGraph, MigEdge
 
 ABSTRACT = ("q:", "ev:", "res:")
@@ -50,6 +51,7 @@ PROPERTY_NODES = frozenset(
         "q:quality_breakpoint",
     }
 )
+_CLAUSE_RE = re.compile(r"[^.;]+")
 _NEGATED_RE = re.compile(r"\bcannot (?:inflict |apply |build up |be |deal )?([a-z]+)", re.I)
 
 
@@ -191,15 +193,21 @@ def chain_edge(edge: MigEdge, ctx: Context, owner: str | None = None) -> dict | 
 
 
 def negated_concepts(edges: list[MigEdge]) -> set[str]:
-    """Unconditional `cannot X` restrictions of an entity (never_ignite-style pruner input)."""
+    """Unconditional `cannot X` restrictions of an entity (never_ignite-style pruner input).
+
+    Each `cannot X` clause is judged on its own (`;`/`.` delimited), so a conditional clause
+    sharing a line with an unconditional one ("Cannot Ignite; cannot Freeze if you have Rage")
+    only blocks the unconditional concept. Evidence lines stay whole for citations.
+    """
     out: set[str] = set()
     for e in edges:
         if e.type != "caps_or_clamps" or e.bound != "cannot":
             continue
-        if (e.condition or "").startswith("conditional:"):
-            continue
         for ln in e.evidence:
-            out.update(m.group(1).lower().rstrip("s") for m in _NEGATED_RE.finditer(ln))
+            for clause in _CLAUSE_RE.findall(ln):
+                for m in _NEGATED_RE.finditer(clause):
+                    if restriction_condition(clause[: m.start()], clause[m.end() :]) is None:
+                        out.add(m.group(1).lower().rstrip("s"))
     return out
 
 

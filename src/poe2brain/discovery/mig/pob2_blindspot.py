@@ -22,6 +22,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -29,7 +30,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from poe2brain._subprocess import windows_no_window_kwargs
-from poe2brain.config import get_cache_dir, get_pob2_paths
+from poe2brain.config import Pob2RuntimePaths, get_cache_dir, get_pob2_paths
 from poe2brain.discovery.mig.extract_statid import statid_edges
 from poe2brain.discovery.mig.extract_text import entity_lines
 from poe2brain.discovery.mig.graph import MigEdge
@@ -232,17 +233,36 @@ def sqlite_mod_lines(db_path: Path) -> list[str]:
     return sorted(ln for ln in lines if ln and "\n" not in ln)
 
 
-def _luajit_parse(lines: list[str], src: Path) -> list[str]:
-    paths = get_pob2_paths()
+def _lua_runtime(
+    src: Path, paths: Pob2RuntimePaths | None = None
+) -> tuple[list[str], dict[str, str]]:
+    """Command prefix + env for the platform's Lua runtime (LuaJIT binary or Windows DLL host).
+
+    Mirrors `Pob2Bridge`: DLL-only Windows installs run `lua51.dll` through
+    `poe2brain.pob.win_luajit`, with the runtime and bin directories on the C module path.
+    """
+    paths = paths or get_pob2_paths()
     env = os.environ.copy()
     lua_dir = src.parent / "runtime" / "lua"
-    env["LUA_PATH"] = f"{lua_dir}/?.lua;{lua_dir}/?/init.lua;;"
-    env["LUA_CPATH"] = f"{paths.bin_dir}/?.so;;"
+    env["LUA_PATH"] = f"{lua_dir / '?.lua'};{lua_dir / '?' / 'init.lua'};;"
+    if paths.uses_windows_dll_host:
+        env["LUA_CPATH"] = f"{paths.runtime_dir}\\?.dll;{paths.bin_dir}\\?.dll;;"
+        env["POB2_RUNTIME_DIR"] = str(paths.runtime_dir)
+        return [sys.executable, "-m", "poe2brain.pob.win_luajit"], env
+    if os.name == "nt":
+        env["LUA_CPATH"] = f"{paths.runtime_dir}\\?.dll;{paths.bin_dir}\\?.dll;;"
+    else:
+        env["LUA_CPATH"] = f"{paths.bin_dir}/?.so;;"
+    return [str(paths.luajit_bin)], env
+
+
+def _luajit_parse(lines: list[str], src: Path) -> list[str]:
+    cmd, env = _lua_runtime(src)
     with tempfile.TemporaryDirectory() as td:
         inp, out = Path(td) / "in.txt", Path(td) / "out.tsv"
         inp.write_text("".join(f"{ln}\n" for ln in lines), encoding="utf-8")
         subprocess.run(
-            [str(paths.luajit_bin), str(PARSE_LUA), str(inp), str(out)],
+            [*cmd, str(PARSE_LUA), str(inp), str(out)],
             cwd=src,
             env=env,
             capture_output=True,
