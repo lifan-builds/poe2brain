@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -381,7 +382,8 @@ def test_local_http_server_end_to_end_roundtrip(shared_pob_service: BuildService
     base_url = f"http://{host}:{port}"
 
     try:
-        with httpx.Client(trust_env=False, timeout=30.0) as client:
+        timeout_sec = 90.0 if os.environ.get("CI") else 30.0
+        with httpx.Client(trust_env=False, timeout=timeout_sec) as client:
             health = client.get(f"{base_url}/api/health")
             assert health.status_code == 200 and health.json()["ok"] is True
 

@@ -194,7 +194,7 @@ jobs:
         run: uv run poe2 version --json
 
       - name: Run offline unit & PoB2 integration tests (parallel)
-        run: uv run pytest -n auto --dist loadfile -v -k "not test_live_" --ignore=tests/test_pob_resource_lifecycle.py --ignore=tests/test_r2_pob_core.py --ignore=tests/test_wiki_verify_and_speed.py
+        run: uv run pytest -n ${{ runner.os == 'macOS' && '2' || 'auto' }} --dist loadfile -v -k "not test_live_" --ignore=tests/test_pob_resource_lifecycle.py --ignore=tests/test_r2_pob_core.py --ignore=tests/test_upgrade_auditor_web.py --ignore=tests/test_wiki_verify_and_speed.py
 
-      - name: Run PoB2 resource lifecycle & timing tests (serial)
-        run: uv run pytest -v -k "not test_live_" tests/test_pob_resource_lifecycle.py tests/test_r2_pob_core.py tests/test_wiki_verify_and_speed.py
+      - name: Run PoB2 resource lifecycle, HTTP & timing tests (serial)
+        run: uv run pytest -v -k "not test_live_" tests/test_pob_resource_lifecycle.py tests/test_r2_pob_core.py tests/test_upgrade_auditor_web.py tests/test_wiki_verify_and_speed.py
