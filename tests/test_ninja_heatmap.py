@@ -983,9 +983,28 @@ def test_cli_verify_limit_notes_and_offline_update_suppression(
         ],
     )
     assert res_scoped.exit_code == 0, res_scoped.output
-    assert "Short Fuse II" in res_scoped.output
-    assert "Oil Grenade" in res_scoped.output
-    assert "group #3" in res_scoped.output
+    # Reconstruct each column of the trap-audit Rich table so assertions stay
+    # independent of 80-column CI line wrapping while still verifying zero truncation.
+    audit_section = res_scoped.output.split("PoB2 A/B Consensus Trap Audit", 1)[1]
+    border = "│" if "│" in audit_section else "|"
+    data_rows = [
+        [cell.strip() for cell in stripped[1:-1].split(border)]
+        for line in audit_section.splitlines()
+        if (stripped := line.strip()).startswith(border) and stripped.endswith(border)
+    ]
+    assert data_rows, f"Expected rendered trap-audit rows:\n{audit_section}"
+    col_compact = [
+        "".join(
+            "".join(part.split())
+            for row in data_rows
+            if col_idx < len(row) and (part := row[col_idx])
+        )
+        for col_idx in range(len(data_rows[0]))
+    ]
+    assert "ShortFuseII(OilGrenade)" in col_compact[1]
+    assert "trap_warning" in col_compact[5]
+    assert "OilGrenade(group#3)" in col_compact[6]
+    assert all("…" not in text and "..." not in text for text in col_compact)
 
 
 def test_round3_unicode_digits_oserror_focus_restore_and_cleanup_edge_cases(
