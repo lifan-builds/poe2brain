@@ -178,6 +178,7 @@ def execute_find_upgrades(
     no_pob: bool = False,
     sort: str | None = None,
     normalize_craft_topoff: bool = True,
+    include_semi_finished: bool = False,
     include_unfinished: bool = False,
     limit: int = 10,
     curate: bool = True,
@@ -223,6 +224,7 @@ def execute_find_upgrades(
             candidate_limit=max(limit, top_k * 4) if curate else limit,
             sort=sort,
             normalize_craft_topoff=normalize_craft_topoff,
+            include_semi_finished=include_semi_finished,
             include_unfinished=include_unfinished,
         )
         out = report.model_dump(mode="json")
@@ -238,7 +240,7 @@ def execute_find_upgrades(
         return out
 
     target = None
-    if include_unfinished:
+    if include_unfinished or include_semi_finished:
         from poe2brain.trade.stat_matcher import build_natural_trade_query
 
         if not stat_filters:
@@ -300,7 +302,10 @@ def execute_find_upgrades(
             securable_only=securable_only,
             max_price=max_exalted,
             level=None,
+            include_semi_finished=include_semi_finished,
         )
+        if include_semi_finished:
+            out["craft_vs_buy"] = out["unfinished"]["craft_vs_buy"]
     out["mode"] = "trade_only"
     out["equipment_slot"] = equip_slot
     return out
@@ -910,6 +915,7 @@ def poe2_find_upgrades(
     no_pob: bool = False,
     sort: str | None = None,
     normalize_craft_topoff: bool = True,
+    include_semi_finished: bool = False,
     include_unfinished: bool = False,
     stat_filters: list[str] | None = None,
     curate: bool = True,
@@ -930,6 +936,7 @@ def poe2_find_upgrades(
             no_pob=no_pob,
             sort=sort,
             normalize_craft_topoff=normalize_craft_topoff,
+            include_semi_finished=include_semi_finished,
             include_unfinished=include_unfinished,
             limit=limit,
             curate=curate,
@@ -1119,6 +1126,14 @@ def execute_trade_link(
     twice_corrupted: bool | None = None,
     identified: bool | None = None,
     fractured: bool | None = None,
+    empty_prefix: bool = False,
+    empty_suffix: bool = False,
+    prefix_count: str | None = None,
+    suffix_count: str | None = None,
+    undesecrated: bool = False,
+    unsanctified: bool = False,
+    semi_finished_preset: str | None = None,
+    include_semi_finished: bool = False,
     desecrated: bool | None = None,
     veiled: bool | None = None,
     sanctified: bool | None = None,
@@ -1162,7 +1177,10 @@ def execute_trade_link(
         search_trade_stats,
     )
 
+    if include_semi_finished:
+        curate = True
     phase2_kwargs: dict[str, Any] = {
+        "include_semi_finished": include_semi_finished,
         "exclude_mods": exclude_mods,
         "exclude_bases": exclude_bases,
         "require_any_stat": require_any_stat,
@@ -1296,6 +1314,13 @@ def execute_trade_link(
                 "twice_corrupted": twice_corrupted,
                 "identified": identified,
                 "fractured": fractured,
+                "empty_prefix": empty_prefix,
+                "empty_suffix": empty_suffix,
+                "prefix_count": prefix_count,
+                "suffix_count": suffix_count,
+                "undesecrated": undesecrated,
+                "unsanctified": unsanctified,
+                "semi_finished_preset": semi_finished_preset,
                 "desecrated": desecrated,
                 "veiled": veiled,
                 "sanctified": sanctified,
@@ -1551,6 +1576,13 @@ def execute_trade_link(
             twice_corrupted=twice_corrupted,
             identified=identified,
             fractured=fractured,
+            empty_prefix=empty_prefix,
+            empty_suffix=empty_suffix,
+            prefix_count=prefix_count,
+            suffix_count=suffix_count,
+            undesecrated=undesecrated,
+            unsanctified=unsanctified,
+            semi_finished_preset=semi_finished_preset,
             desecrated=desecrated,
             veiled=veiled,
             sanctified=sanctified,

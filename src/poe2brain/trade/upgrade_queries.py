@@ -2,15 +2,14 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Iterator
 from copy import deepcopy
-from itertools import groupby
-from operator import itemgetter
 from typing import Any
 
 from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
-from poe2brain.models.trade import TradeListing
+from poe2brain.models.trade import CraftVsBuyVerdict, TradeListing
 from poe2brain.trade.link_builder import SORT_PRESETS, build_weighted_sum_trade_query
 from poe2brain.trade.ranking import budget_sort, price_filter, search_budget
 from poe2brain.trade.trade2_client import TRADE2_MAX_FETCH_BATCH, Trade2Client, TradeSearchResponse
@@ -216,18 +215,40 @@ def search_upgrade_listings(
 def _open_affix_queries(
     payload: dict[str, Any],
     labels: dict[str, str],
+    *,
+    include_semi_finished: bool = True,
+    currency_rates: dict[str, float] | None = None,
 ) -> Iterator[tuple[dict[str, Any], str, dict[str, float], str, set[str]]]:
     """Replace exactly one explicit requirement, keeping other groups and price limits."""
     from poe2brain.crafting.auto_target import _normalize_pattern
     from poe2brain.knowledge.regex.catalog import get_mod_catalog
-    from poe2brain.trade.link_builder import _TRADE_CAT_TO_MOD_SLUGS
-    from poe2brain.trade.stat_matcher import build_natural_trade_query
+    from poe2brain.trade.link_builder import (
+        _TRADE_CAT_TO_MOD_SLUGS,
+        affix_filter,
+        exalted_price_bounds,
+        semi_finished_filters,
+    )
 
     # A complete item's scoring group must not require the affix we intend to craft.
     payload = deepcopy(payload)
     query = payload["query"]
+    price = price_filter(query)
+    if "option" in price:
+        if currency_rates is None:
+            from poe2brain.trade.value_picks import resolve_currency_rates_ex
+
+            currency_rates, _, _ = resolve_currency_rates_ex()
+        exalted_price_bounds(price, currency_rates)
     query["stats"] = [g for g in query["stats"] if g["type"] != "weight"]
-    category = query["filters"]["type_filters"]["filters"]["category"]["option"]
+    category = (
+        query["filters"]
+        .get("type_filters", {})
+        .get("filters", {})
+        .get("category", {})
+        .get("option")
+    )
+    if not category:
+        return
     prefixes = tuple(
         slug
         for key, slugs in _TRADE_CAT_TO_MOD_SLUGS.items()
@@ -235,12 +256,15 @@ def _open_affix_queries(
         for slug in slugs
     )
     catalog = get_mod_catalog()
-    sides: dict[str, set[str]] = {}
+
+    pools: dict[str, dict[str, set[str]]] = {}
     for slug in catalog.all_slugs:
         if slug.startswith(prefixes):
             for row in catalog.by_slug[slug]:
-                if row.source_pool in ("normal", "essence"):
-                    sides.setdefault(_normalize_pattern(row.stat_text), set()).add(row.affix_side)
+                source = "perfect_essence" if row.is_alloy else row.source_pool
+                if source in ("normal", "essence", "perfect_essence", "desecrated"):
+                    pattern = _normalize_pattern(row.stat_text)
+                    pools.setdefault(pattern, {}).setdefault(row.affix_side, set()).add(source)
 
     for index, group in enumerate(query["stats"]):
         alternative = (
@@ -250,36 +274,96 @@ def _open_affix_queries(
             continue
         for pos, target in enumerate(group["filters"]):
             tid = target["id"]
-            if not tid.startswith("explicit.") or tid not in labels:
+            if not tid.startswith(("explicit.", "desecrated.")) or tid not in labels:
                 continue
             label = labels[tid]
-            matches = sides.get(_normalize_pattern(label), set())
-            if len(matches) != 1:
+            matches = pools.get(_normalize_pattern(label), {})
+            if not include_semi_finished and len(matches) != 1:
                 continue
-            side = next(iter(matches))
-            empty = build_natural_trade_query(
-                category=category, stat_constraints=[f"empty {side} >= 1"]
-            )["query"]["stats"][0]["filters"][0]
-            body = deepcopy(payload)
-            relaxed = body["query"]
-            if alternative:
-                relaxed["stats"][index] = {"type": "and", "filters": [empty]}
-                missing = [{"id": f["id"]} for f in group["filters"]]
-            else:
-                relaxed["stats"][index]["filters"][pos] = empty
-                missing = [{"id": tid}]
-            retained = {
-                _normalize_pattern(labels.get(f["id"], f["id"]))
-                for g in relaxed["stats"]
-                for f in g["filters"]
-                if f != empty
-            }
-            if len(relaxed["stats"]) < 3:
-                relaxed["stats"].append({"type": "not", "filters": missing})
-            misc = relaxed["filters"].setdefault("misc_filters", {"filters": {}})
-            misc["filters"]["corrupted"] = {"option": "false"}
-            body["sort"] = {"price": "asc"}
-            yield body, label, target.get("value", {}), side, retained
+            for side, sources in matches.items():
+                opposite = "suffix" if side == "prefix" else "prefix"
+                body = deepcopy(payload)
+                relaxed = body["query"]
+                if alternative:
+                    relaxed["stats"][index] = {"type": "and", "filters": []}
+                    missing = [{"id": f["id"]} for f in group["filters"]]
+                else:
+                    relaxed["stats"][index]["filters"].pop(pos)
+                    missing = [{"id": tid}]
+                retained = {
+                    _normalize_pattern(labels.get(f["id"], f["id"]))
+                    for g in relaxed["stats"]
+                    if g["type"] != "not"
+                    for f in g["filters"]
+                }
+                semi_finished_filters(relaxed["filters"])
+                body["sort"] = {"price": "asc"}
+                variants = []
+                if not include_semi_finished:
+                    if len(relaxed["stats"]) < 3:
+                        relaxed["stats"].append({"type": "not", "filters": missing})
+                    variants.append((None, [affix_filter(side)]))
+                else:
+                    if "normal" in sources:
+                        variants.append(("rare", [affix_filter(side)]))
+                    if "essence" in sources:
+                        variants.append(
+                            (
+                                "magic",
+                                [affix_filter("prefix", "1..1"), affix_filter("suffix", "1..1")],
+                            )
+                        )
+                    if "perfect_essence" in sources:
+                        variants.append(("rare", [affix_filter(side, "1..1")]))
+                        variants.append(
+                            ("rare", [affix_filter(opposite, "1..1"), affix_filter(side)])
+                        )
+                        if category == "weapon.crossbow" and side == "suffix":
+                            variants.append(
+                                (
+                                    "rare",
+                                    [
+                                        affix_filter("prefix", "3..3"),
+                                        affix_filter("suffix", "1..3"),
+                                    ],
+                                )
+                            )
+                    if "desecrated" in sources:
+                        variants.append(
+                            ("rare", [affix_filter(side), affix_filter(opposite, "3..3")])
+                        )
+                    if side == "suffix" and label.lower().endswith(" resistance"):
+                        variants.append(("rare", [affix_filter("suffix", "1..3")]))
+                for rarity, slots in variants:
+                    variant = deepcopy(body)
+                    q = variant["query"]
+                    if rarity:
+                        q["filters"]["type_filters"]["filters"]["rarity"] = {"option": rarity}
+                    q["stats"][index]["filters"].extend(slots)
+                    yield variant, label, target.get("value", {}), side, retained
+
+
+def _verdict(floor: float | None, rows: list[dict[str, Any]]) -> CraftVsBuyVerdict:
+    best = next((r for r in rows if r["expected_total_exalted"] is not None), None)
+    if not best:
+        return CraftVsBuyVerdict(finished_floor_ex=floor)
+    plan = best["options"][0]
+    total = best["expected_total_exalted"]
+    savings = floor - total if floor is not None else None
+    return CraftVsBuyVerdict(
+        finished_floor_ex=floor,
+        best_semi_base_ex=best["listing_exalted"],
+        craft_material_ex=plan["craft_material_ex"],
+        success_prob=plan["hit_probability"],
+        expected_total_ex=total,
+        savings_ex=savings,
+        savings_ratio=savings / floor if floor else None,
+        verdict=("CRAFT" if savings > 0 else "BUY_FINISHED") if savings is not None else None,
+        listing_id=best["listing_id"],
+        trade_url=best["trade_url"],
+        lever=plan["lever"],
+        omens=plan["omens"],
+    )
 
 
 def compare_unfinished_upgrades(
@@ -292,9 +376,12 @@ def compare_unfinished_upgrades(
     securable_only: bool,
     max_price: float | None,
     level: int | None,
+    include_semi_finished: bool = False,
+    currency_rates: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     from poe2brain.crafting.mdp_solver import PriceBook
     from poe2brain.crafting.pool import ModPoolEngine
+    from poe2brain.crafting.synthesize import synthesize_expected_item
     from poe2brain.trade.ee2_bundle import get_default_bundle
     from poe2brain.trade.finishing import finishing_options
     from poe2brain.trade.price_snapshot import resolve_crafting_prices
@@ -305,15 +392,28 @@ def compare_unfinished_upgrades(
     complete = sorted(complete_listings, key=lambda row: row.price_exalted)
     benchmark = complete[0].price_exalted if complete else None
     labels = {tid: text for _, tid, text in get_default_bundle().official_stats_flat}
-    variants = list(_open_affix_queries(payload, labels))
+    variants = list(
+        _open_affix_queries(
+            payload,
+            labels,
+            include_semi_finished=include_semi_finished,
+            currency_rates=currency_rates,
+        )
+    )
     prices, meta = resolve_crafting_prices(league) if variants else (None, {})
     book = PriceBook.build({**(prices or {}), "Exalted Orb": 1.0}, use_fallback_prices=False)
     comparisons = []
+    seen = set()
     searches = []
+    # Different target families can relax to the same search, even when the
+    # variants for a single target are interleaved. Fetch each listing once.
+    grouped = {}
+    for variant in variants:
+        grouped.setdefault(json.dumps(variant[0], sort_keys=True), []).append(variant)
+    fetched = {}
     with ModPoolEngine() as engine:
-        # Equivalent level affixes on the same side share a single search and fetch.
-        for body, targets in groupby(variants, key=itemgetter(0)):
-            alternatives = list(targets)
+        for alternatives in grouped.values():
+            body = alternatives[0][0]
             page = trade.search(
                 body, league=league, securable_only=securable_only, sort={"price": "asc"}
             )
@@ -330,12 +430,21 @@ def compare_unfinished_upgrades(
             sample = [lid for lid in page.result if lid not in ids][:TRADE2_MAX_FETCH_BATCH]
             if not sample:
                 continue
-            raw = trade.fetch(sample, browser_url=page.trade_url)
-            items = {entry["id"]: entry["item"] for entry in raw}
-            for listing in trade.parse_listings(raw, league=league):
+            missing = [lid for lid in sample if lid not in fetched]
+            if missing:
+                raw = trade.fetch(missing, browser_url=page.trade_url)
+                items = {entry["id"]: entry["item"] for entry in raw}
+                for listing in trade.parse_listings(
+                    raw, league=league, currency_rates=currency_rates
+                ):
+                    lid = listing.listing_id
+                    fetched[lid] = listing, parse_fetch_item(items[lid])
+            for lid in sample:
+                if lid not in fetched:
+                    continue
+                listing, item = fetched[lid]
                 if (
-                    listing.listing_id not in sample
-                    or listing.price_exalted <= 0
+                    listing.price_exalted <= 0
                     or (securable_only and not listing.is_instant_buyout)
                     or (max_price is not None and listing.price_exalted > max_price)
                     or (
@@ -345,13 +454,30 @@ def compare_unfinished_upgrades(
                     )
                 ):
                     continue
-                item = parse_fetch_item(items[listing.listing_id])
                 for _, label, bounds, side, retained in alternatives:
+                    key = (lid, label, side, tuple(sorted(bounds.items())), frozenset(retained))
+                    if key in seen:
+                        continue
+                    seen.add(key)
                     options, reason = finishing_options(
-                        engine, book, item, label, bounds, side, retained
+                        engine,
+                        book,
+                        item,
+                        label,
+                        bounds,
+                        side,
+                        retained,
+                        base_price=listing.price_exalted,
+                        semi_finished=include_semi_finished,
                     )
                     cost = options[0]["expected_finish_exalted"] if options else None
-                    total = listing.price_exalted + cost if cost is not None else None
+                    total = options[0]["expected_total_ex"] if options else None
+                    if options and cost is None:
+                        reason = (
+                            "Missing material price"
+                            if include_semi_finished
+                            else "Missing essence price"
+                        )
                     comparisons.append(
                         {
                             "listing_id": listing.listing_id,
@@ -362,9 +488,17 @@ def compare_unfinished_upgrades(
                             "open_side": side,
                             "listing_exalted": listing.price_exalted,
                             "options": options,
-                            "reason": reason
-                            if not options or cost is not None
-                            else "Missing essence price",
+                            **(
+                                {
+                                    "listing": listing.model_dump(mode="json"),
+                                    "expected_item_text": synthesize_expected_item(
+                                        item, options[0]
+                                    ),
+                                }
+                                if include_semi_finished and cost is not None
+                                else {}
+                            ),
+                            "reason": reason,
                             "expected_finish_exalted": cost,
                             "expected_total_exalted": total,
                             "savings_exalted": benchmark - total
@@ -387,6 +521,14 @@ def compare_unfinished_upgrades(
         "searches": searches,
         "comparisons": comparisons,
         **meta,
-        "cost_basis": "Ask plus currency per hit (unit price / hit probability). "
-        "A miss can consume the slot. Replacement bases and recovery are excluded.",
+        **(
+            {
+                "craft_vs_buy": _verdict(benchmark, comparisons).model_dump(mode="json"),
+                "divine_exalted": book.divine_rate_ex,
+            }
+            if include_semi_finished
+            else {}
+        ),
+        "cost_basis": "Expected cost = (base ask + materials) / success probability. "
+        "Each miss consumes a replacement base.",
     }

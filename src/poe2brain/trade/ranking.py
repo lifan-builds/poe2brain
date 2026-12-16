@@ -140,6 +140,11 @@ def budget_sort(
     if price_filter(query).get("max") is None:
         return {"price": "asc"}
     groups = query.setdefault("stats", [])
+    if any(
+        f["id"].startswith("pseudo.pseudo_number_of_") and f["id"].endswith("_mods")
+        for group in groups for f in group["filters"]
+    ):
+        return {"price": "asc"}
     for index, group in enumerate(groups):
         if group["type"] == "weight" and group["filters"]:
             return {f"statgroup.{index}": "desc"}

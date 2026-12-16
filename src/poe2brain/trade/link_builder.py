@@ -1533,6 +1533,34 @@ def open_trade_links(urls: Sequence[str]) -> None:
         webbrowser.open(url)
 
 
+def affix_filter(side: str, count: str | None = None) -> dict[str, Any]:
+    if count is None:
+        return {"id": f"pseudo.pseudo_number_of_empty_{side}_mods", "value": {"min": 1}}
+    match = re.fullmatch(r"([0-3]?)\.\.([0-3]?)", count.strip())
+    if not match or not any(match.groups()):
+        raise ValueError(f"Use min..max for {side}_count, e.g. 1..1")
+    bounds = {k: int(v) for k, v in zip(("min", "max"), match.groups(), strict=True) if v}
+    _validate_range(bounds.get("min"), bounds.get("max"), side)
+    return {"id": f"pseudo.pseudo_number_of_{side}_mods", "value": bounds}
+
+
+def semi_finished_filters(filters: dict[str, Any]) -> None:
+    for key in ("corrupted", "desecrated", "sanctified"):
+        _set_tri_bool(filters, "misc_filters", key, False)
+    filters.get("trade_filters", {}).get("filters", {}).pop("account", None)
+
+
+def exalted_price_bounds(price: dict[str, Any], rates: Mapping[str, float]) -> None:
+    currency = price.pop("option", None)
+    if currency in (None, "exalted", "exalted_divine"):
+        return
+    if currency not in rates:
+        raise ValueError(f"Missing {currency} exchange rate. Supply an Exalted price.")
+    for key in ("min", "max"):
+        if key in price:
+            price[key] = round(price[key] * rates[currency], 4)
+
+
 def build_trade_link(
     *,
     # Preset & League / Mode
@@ -1611,6 +1639,13 @@ def build_trade_link(
     min_map_exp: int | None = None,
     ultimatum_hint: str | None = None,
     # Misc / Craft-state filters
+    empty_prefix: bool = False,
+    empty_suffix: bool = False,
+    prefix_count: str | None = None,
+    suffix_count: str | None = None,
+    undesecrated: bool = False,
+    unsanctified: bool = False,
+    semi_finished_preset: str | None = None,
     min_gem_level: int | None = None,
     max_gem_level: int | None = None,
     min_gem_sockets: int | None = None,
@@ -1776,6 +1811,31 @@ def build_trade_link(
             cn_market_url=CN_MARKET_URL if is_cn else None,
             cn_filter_guide=cn_guide,
         )
+
+    if semi_finished_preset:
+        if semi_finished_preset == "magic_essence":
+            rarity = "magic"
+            prefix_count = suffix_count = "1..1"
+        elif semi_finished_preset == "exact1_alloy":
+            rarity = "rare"
+            if not suffix_count:
+                prefix_count = "1..1"
+        elif semi_finished_preset == "open_desecrate":
+            rarity = "rare"
+            if empty_prefix:
+                suffix_count = "3..3"
+            else:
+                prefix_count, empty_suffix = "3..3", True
+        elif semi_finished_preset == "3pref_battle":
+            rarity = "rare"
+            category = category or "weapon.crossbow"
+            prefix_count, suffix_count = "3..3", suffix_count or "1..3"
+        else:
+            raise ValueError(f"Unknown semi-finished preset {semi_finished_preset!r}")
+    if undesecrated:
+        desecrated = False
+    if unsanctified:
+        sanctified = False
 
     # Apply Preset (Composable with Caller Overrides)
     resolved_preset_name: str | None = None
@@ -2368,6 +2428,40 @@ def build_trade_link(
             )
 
     and_filters = list(and_by_stat.values())
+    for side, empty, count in (
+        ("prefix", empty_prefix, prefix_count),
+        ("suffix", empty_suffix, suffix_count),
+    ):
+        if empty:
+            and_filters.append(affix_filter(side))
+        if count is not None:
+            and_filters.append(affix_filter(side, count))
+    has_slots = any(
+        f["id"].startswith("pseudo.pseudo_number_of_") and f["id"].endswith("_mods")
+        for group in [*explicit_groups, *auto_count_groups, {"filters": and_filters}]
+        for f in group["filters"]
+    )
+    if has_slots:
+        semi_finished_filters(filters_block)
+        if seller_account:
+            warnings.append("Semi-finished searches omit the seller account.")
+        if any(g["type"] == "weight" for g in explicit_groups):
+            explicit_groups = [g for g in explicit_groups if g["type"] != "weight"]
+            resolved_filters = [f for f in resolved_filters if f.group_type != "weight"]
+            warnings.append("Anonymous affix-count searches omit weighted preferences.")
+            if sort == "weight_desc" or (isinstance(sort, Mapping) and "statgroup.0" in sort):
+                sort = "price_asc"
+        price = filters_block.get("trade_filters", {}).get("filters", {}).get("price", {})
+        if price.get("option"):
+            from poe2brain.trade.value_picks import _resolve_currency_rates_with_provenance
+
+            rates, _, _, fallback = _resolve_currency_rates_with_provenance(
+                resolved_league, trade2_client=trade2_client, allow_live=live and not is_cn
+            )
+            currency = price["option"]
+            if currency in fallback:
+                warnings.append(f"Using fallback rate of {rates[currency]:g} Ex per {currency}.")
+            exalted_price_bounds(price, rates)
     for entry in and_filters:
         bounds = entry.get("value", {})
         _validate_range(bounds.get("min"), bounds.get("max"), entry["id"])

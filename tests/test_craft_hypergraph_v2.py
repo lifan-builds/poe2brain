@@ -577,6 +577,7 @@ def test_cli_plan_v2_and_next_v2_strict_offline_isolation(
         "poe2_craft_odds",
         "poe2_craft_plan",
         "poe2_scan_craft_profit",
+        "poe2_craft_semi_plan",
         "poe2_craft_next",
         "poe2_craft_sweetspot",
         "poe2_craft_omens",

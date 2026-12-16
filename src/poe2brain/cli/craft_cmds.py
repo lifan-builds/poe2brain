@@ -1018,6 +1018,24 @@ def craft_sweetspot_cmd(
     _run_cli(json_output, _compute, _render)
 
 
+@craft_app.command("semi-recipes")
+def craft_semi_recipes_cmd(
+    slot: Annotated[str, typer.Option("--slot", help="Equipment slot or exact base name.")],
+    ilvl: Annotated[int, typer.Option("--ilvl", min=1)] = 82,
+    json_output: JsonOpt = False,
+) -> None:
+    """List active Magic and Rare finishing recipes for this base."""
+    from poe2brain.trade.finishing import semi_recipes
+
+    def render(data: dict[str, Any]) -> None:
+        for row in data["recipes"]:
+            console.print(row["rarity"], row["lever"], row["grant"] or row["kind"])
+            for omen in (*row["side_omens"].values(), *row["boss_omens"].values()):
+                console.print(f"  {omen}")
+
+    _run_cli(json_output, lambda: semi_recipes(_get_engine(), slot, ilvl), render)
+
+
 @craft_app.command("omens")
 def craft_omens_cmd(
     league: Annotated[

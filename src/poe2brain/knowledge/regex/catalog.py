@@ -151,6 +151,7 @@ class ModTierRow:
     rendered_hi: str
     primary_lo: int | None
     primary_hi: int | None
+    is_alloy: bool = False
 
 
 @dataclass(frozen=True)
@@ -280,10 +281,19 @@ def get_mod_catalog(db: GamedataDB | None = None) -> ModCatalog:
         rows = conn_db.query_all(
             """
             SELECT base_group_slug, source_pool, mod_id, mod_type, affix_side,
-                   affix_name, display_tier, required_level, stat_text
+                   affix_name, display_tier, required_level, stat_text, is_alloy
             FROM mod_tiers
             WHERE stat_text != ''
-              AND source_pool IN ('normal', 'desecrated', 'corrupted', 'essence')
+              AND (
+                  (is_alloy = 0 AND source_pool IN (
+                      'normal', 'desecrated', 'corrupted', 'essence', 'perfect_essence'
+                  ))
+                  OR (is_alloy = 1 AND (currency_name, base_group_slug, mod_id) IN (
+                      SELECT lever.name, grant_map.key, grant_map.value
+                      FROM crafting_levers lever, json_each(lever.forced_mods_json) grant_map
+                      WHERE lever.category = 'alloy' AND lever.is_active_drop_in_patch = 1
+                  ))
+              )
             ORDER BY base_group_slug, mod_type, display_tier, row_id
             """
         )
@@ -314,6 +324,7 @@ def get_mod_catalog(db: GamedataDB | None = None) -> ModCatalog:
             rendered_hi=hi_s,
             primary_lo=p_lo,
             primary_hi=p_hi,
+            is_alloy=bool(row["is_alloy"]),
         )
         by_slug.setdefault(rec.base_group_slug, []).append(rec)
 

@@ -98,6 +98,7 @@ def test_skill_readme_mcp_and_cli_catalogs() -> None:
     core_count = len(CORE_MCP_TOOL_NAMES)
     assert len(registered_tools) == full_count >= 55
     assert readme_tools == registered_tools
+    assert "poe2_craft_semi_plan" in registered_tools
     assert len(skill_text.encode("utf-8")) <= 2500, "Keep SKILL.md slim (<=2.5 KB)"
     assert not list((skill_dir / "references").glob("mechanics-*.md"))
     assert "mechanics-" not in skill_text
@@ -186,6 +187,7 @@ def test_skill_readme_mcp_and_cli_catalogs() -> None:
         ["craft", "next", "--help"],
         ["craft", "sweetspot", "--help"],
         ["craft", "omens", "--help"],
+        ["craft", "semi-recipes", "--help"],
         ["trade", "triage", "--help"],
         ["trade", "stash", "track", "--help"],
         ["trade", "stash", "history", "--help"],
@@ -1567,7 +1569,7 @@ async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_
             await session.initialize()
             tools_resp = await session.list_tools()
             names = {t.name for t in tools_resp.tools}
-            assert len(names) == 63
+            assert len(names) == 64
             assert {
                 "poe2_status",
                 "poe2_farming_strategy",
@@ -1590,6 +1592,7 @@ async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_
                 "poe2_pob_ablate",
                 "poe2_pob_undo",
                 "poe2_pob_redo",
+                "poe2_craft_semi_plan",
                 "poe2_craft_next",
                 "poe2_craft_sweetspot",
                 "poe2_craft_omens",

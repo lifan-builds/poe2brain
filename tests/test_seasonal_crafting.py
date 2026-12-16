@@ -234,7 +234,7 @@ def test_cli_practice_and_lazy_craft_module(engine, monkeypatch, tmp_path):
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["mods"][1]["pending_mark"] == "auric_gold"
     desc = json.loads(asyncio.run(poe2_module(action="describe", module="craft")))
-    assert len(desc["tools"]) == 6
+    assert len(desc["tools"]) == 7
     tool = next(t for t in desc["tools"] if t["name"] == "poe2_craft_plan")
     assert "exploit_mode" in tool["inputSchema"]["properties"]
     with pytest.raises(ValueError, match="Whittling"):

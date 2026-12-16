@@ -49,6 +49,21 @@ class ListingRanking(Poe2Model):
     best_value: bool | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
+class CraftVsBuyVerdict(Poe2Model):
+    finished_floor_ex: float | None
+    best_semi_base_ex: float | None = None
+    craft_material_ex: float | None = None
+    success_prob: float | None = None
+    expected_total_ex: float | None = None
+    savings_ex: float | None = None
+    savings_ratio: float | None = None
+    verdict: Literal["CRAFT", "BUY_FINISHED"] | None = None
+    listing_id: str | None = None
+    trade_url: str | None = None
+    lever: str | None = None
+    omens: list[str] = Field(default_factory=list)
+
+
 class TradeListing(ListingRanking):
     listing_id: str
     item_name: str | None = None

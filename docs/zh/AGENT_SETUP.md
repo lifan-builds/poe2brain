@@ -39,7 +39,7 @@ claude mcp add poe2brain -- uv --directory /ABSOLUTE/PATH/TO/poe2brain run poe2b
 
 ### Cursor
 1. 打开 **Settings → Tools & MCP → Add new global MCP server**（或编辑 `~/.cursor/mcp.json`）。
-2. 粘贴以下配置并保存，刷新工具列表看到 6 个工具即成功。要直接显示 **63 个 `poe2_*` 工具**，在参数末尾加上 `"--profile", "full"`：
+2. 粘贴以下配置并保存，刷新工具列表看到 6 个工具即成功。要直接显示 **64 个 `poe2_*` 工具**，在参数末尾加上 `"--profile", "full"`：
 
 ```json
 {
@@ -53,7 +53,7 @@ claude mcp add poe2brain -- uv --directory /ABSOLUTE/PATH/TO/poe2brain run poe2b
 ```
 
 ### Antigravity
-仓库自带完整的 `plugin.json`、`.agents/mcp_config.json` 与 `.agents/skills/poe2brain/SKILL.md`，直接在 Antigravity 打开 `poe2brain` 工作区或安装为本地插件即可使用全部 63 个工具。默认展示 6 个入口，其他工具按需调用。
+仓库自带完整的 `plugin.json`、`.agents/mcp_config.json` 与 `.agents/skills/poe2brain/SKILL.md`，直接在 Antigravity 打开 `poe2brain` 工作区或安装为本地插件即可使用全部 64 个工具。默认展示 6 个入口，其他工具按需调用。
 
 ### Cherry Studio / Cline / 通用 MCP 客户端
 - **类型 (Type):** `STDIO`

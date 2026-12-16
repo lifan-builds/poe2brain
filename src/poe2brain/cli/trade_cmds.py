@@ -84,6 +84,16 @@ def _render_curated_picks(data: dict[str, Any], *, title_prefix: str = "Curated 
         f"(sampled {ms.get('fetched_count', 0)}, {ms.get('deduplicated_count', 0)} distinct"
         f"{med_s}{dp_s})"
     )
+    if deal := data.get("craft_vs_buy"):
+        console.print(
+            f"  {deal['verdict'] or 'Insufficient quotes'} | "
+            f"finished {deal['finished_floor_ex']} Ex | "
+            f"expected craft {deal['expected_total_ex']} Ex | "
+            f"savings {deal['savings_ex']} Ex"
+        )
+        if deal.get("lever"):
+            console.print("  " + " + ".join([*deal["omens"], deal["lever"]]))
+            console.print(f"  {deal['trade_url']}", markup=False)
     picks = data.get("top_picks") or []
     if not picks:
         console.print("  No eligible curated picks matched.")
@@ -1000,6 +1010,12 @@ def trade_upgrades_cmd(
         bool,
         typer.Option("--no-pob", help="Rank capped trade candidates by their rolls without PoB2."),
     ] = False,
+    include_semi_finished: Annotated[
+        bool,
+        typer.Option(
+            "--include-semi-finished", help="Compare finished asks with expected crafting costs."
+        ),
+    ] = False,
     include_unfinished: Annotated[
         bool, typer.Option("--include-unfinished", help="Compare open affixes plus crafting cost.")
     ] = False,
@@ -1041,6 +1057,7 @@ def trade_upgrades_cmd(
             no_pob=no_pob,
             sort=sort,
             normalize_craft_topoff=normalize_topoff,
+            include_semi_finished=include_semi_finished,
             include_unfinished=include_unfinished,
             limit=limit,
             curate=curate,
@@ -1069,6 +1086,9 @@ def trade_upgrades_cmd(
                 fee_s = f", Gold fee={lst['fee']}" if lst.get("fee") is not None else ""
                 item_lbl = f"{lst.get('item_name') or ''} {lst['base_type']}".strip()
                 topoff_s = ""
+                if plan := cand.get("finishing_plan"):
+                    steps = " + ".join([*plan["omens"], plan["lever"]])
+                    topoff_s = f" | {steps} @ {plan['expected_total_ex']:.2f} Ex expected"
                 if cand.get("top_off_applied"):
                     all_in = cand.get("effective_total_cost_exalted")
                     steps = ", ".join(cand["top_off_applied"])
@@ -1608,6 +1628,29 @@ def trade_link_cmd(
     fractured: Annotated[
         bool | None, typer.Option("--fractured/--no-fractured", help="Filter by fractured state.")
     ] = None,
+    empty_prefix: Annotated[bool, typer.Option("--empty-prefix")] = False,
+    empty_suffix: Annotated[bool, typer.Option("--empty-suffix")] = False,
+    prefix_count: Annotated[
+        str | None, typer.Option("--prefix-count", help="Affix count, e.g. 1..1.")
+    ] = None,
+    suffix_count: Annotated[
+        str | None, typer.Option("--suffix-count", help="Affix count, e.g. 1..1.")
+    ] = None,
+    undesecrated: Annotated[bool, typer.Option("--undesecrated")] = False,
+    unsanctified: Annotated[bool, typer.Option("--unsanctified")] = False,
+    semi_finished_preset: Annotated[
+        str | None,
+        typer.Option(
+            "--semi-finished-preset",
+            help="magic_essence, exact1_alloy, open_desecrate or 3pref_battle.",
+        ),
+    ] = None,
+    include_semi_finished: Annotated[
+        bool,
+        typer.Option(
+            "--include-semi-finished", help="Compare finished asks with expected crafting costs."
+        ),
+    ] = False,
     desecrated: Annotated[
         bool | None,
         typer.Option("--desecrated/--no-desecrated", help="Filter by desecrated state."),
@@ -1817,6 +1860,14 @@ def trade_link_cmd(
             corrupted=False if uncorrupted else corrupted,
             identified=identified,
             fractured=fractured,
+            empty_prefix=empty_prefix,
+            empty_suffix=empty_suffix,
+            prefix_count=prefix_count,
+            suffix_count=suffix_count,
+            undesecrated=undesecrated,
+            unsanctified=unsanctified,
+            semi_finished_preset=semi_finished_preset,
+            include_semi_finished=include_semi_finished,
             desecrated=desecrated,
             sanctified=sanctified,
             mirrored=mirrored,
@@ -1926,6 +1977,12 @@ def trade_link_cmd(
 
 @trade_app.command("picks")
 def trade_picks_cmd(
+    include_semi_finished: Annotated[
+        bool,
+        typer.Option(
+            "--include-semi-finished", help="Compare finished asks with expected crafting costs."
+        ),
+    ] = False,
     shopping_list: Annotated[
         Path | None,
         typer.Option(
@@ -1991,7 +2048,8 @@ def trade_picks_cmd(
         str | None, typer.Option("--min-price", help="Minimum price (e.g. '5', '1d').")
     ] = None,
     max_price: Annotated[
-        str | None, typer.Option("--max-price", help="Maximum price cap (e.g. '50ex', '2d').")
+        str | None,
+        typer.Option("--max-price", "--budget", help="Maximum price cap (e.g. '50ex', '2d')."),
     ] = None,
     min_dps: Annotated[float | None, typer.Option("--min-dps", help="Minimum total DPS.")] = None,
     min_pdps: Annotated[
@@ -2027,9 +2085,7 @@ def trade_picks_cmd(
     min_gem_sockets: Annotated[
         int | None, typer.Option("--min-gem-sockets", help="Minimum gem support sockets.")
     ] = None,
-    corrupted: Annotated[
-        str | None, typer.Option("--corrupted", help="yes, no, or any.")
-    ] = None,
+    corrupted: Annotated[str | None, typer.Option("--corrupted", help="yes, no, or any.")] = None,
     uncorrupted: Annotated[
         bool, typer.Option("--uncorrupted", help="Only uncorrupted items.")
     ] = False,
@@ -2108,6 +2164,7 @@ def trade_picks_cmd(
 
         return dict(
             execute_trade_link(
+                include_semi_finished=include_semi_finished,
                 shopping_list=parsed_list,
                 curate=True,
                 top_k=top_k,

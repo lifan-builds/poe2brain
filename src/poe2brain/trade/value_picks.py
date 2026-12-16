@@ -40,7 +40,7 @@ from poe2brain.models.items import (
     ParsedItem,
     ParsedMod,
 )
-from poe2brain.models.trade import TradeListing
+from poe2brain.models.trade import CraftVsBuyVerdict, TradeListing
 from poe2brain.trade.cart import (
     CartEvaluator,
     CartSlot,
@@ -169,6 +169,7 @@ _VALID_TRADE_PRICE_OPTIONS: frozenset[str] = frozenset(
 
 
 class CuratedValuePick(Poe2Model):
+    finishing_plan: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     rank: int
     pick_role: CuratedPickRole = "top_value_pick"
     listing_id: str
@@ -249,6 +250,7 @@ class CuratedMarketSummary(Poe2Model):
 
 
 class CuratedValuePicksReport(Poe2Model):
+    craft_vs_buy: CraftVsBuyVerdict | None = Field(default=None, exclude_if=lambda v: v is None)
     target_label: str
     slot: str | None = None
     category: str | None = None
@@ -265,6 +267,7 @@ class CuratedValuePicksReport(Poe2Model):
 
 
 class ShoppingListSlotResult(Poe2Model):
+    craft_vs_buy: CraftVsBuyVerdict | None = Field(default=None, exclude_if=lambda v: v is None)
     slot: str
     target_label: str
     budget_ex: float | None = None
@@ -3960,6 +3963,7 @@ def _build_stat_desc_pass(
 
 def search_and_curate_picks(
     *,
+    include_semi_finished: bool = False,
     league: str = DEFAULT_LEAGUE,
     slot: str | None = None,
     equip_slot: str | None = None,
@@ -4040,6 +4044,15 @@ def search_and_curate_picks(
         resolved_status = "securable" if securable_only else "available"
         eff_securable_only = bool(securable_only)
 
+    if include_semi_finished and not (stats or any_stats or unique_name or preset):
+        # A finished floor needs a concrete roll. Never benchmark a crafted item
+        # against the cheapest unrestricted base in the category.
+        if _resolve_known_trade_category(eff_category) == "weapon.crossbow":
+            stats = ["to Level of all Attack Skills:3"]
+        elif (_resolve_known_trade_category(eff_category) or "").startswith(
+            ("armour.", "accessory.")
+        ):
+            stats = ["explicit.stat_3299347043:100"]
     link_res = build_trade_link(
         preset=preset,
         category=eff_category,
@@ -4126,6 +4139,14 @@ def search_and_curate_picks(
             .get("filters", {})
             .get("price", {})
         )
+        if include_semi_finished:
+            from poe2brain.trade.link_builder import build_prefilled_trade_url, exalted_price_bounds
+
+            exalted_price_bounds(price_f, effective_rates)
+            payload["query"]["filters"].get("trade_filters", {}).get("filters", {}).pop(
+                "account", None
+            )
+            fallback_url = build_prefilled_trade_url(resolved_league, payload)
         has_caller_cap = isinstance(price_f.get("max"), (int, float))
         max_ex_cap: float | None = None
         if has_caller_cap:
@@ -4156,11 +4177,8 @@ def search_and_curate_picks(
         dual_pass_active = False
 
         if pass1_resp.trade_url:
-            fallback_url = (
-                link_res.prefilled_url
-                if can_score_publicly(payload)
-                else pass1_resp.trade_url
-            )
+            if not can_score_publicly(payload):
+                fallback_url = pass1_resp.trade_url
 
         fetched_by_id: dict[str, Mapping[str, Any]] = {}
         pass2_ids: list[str] = []
@@ -4376,6 +4394,38 @@ def search_and_curate_picks(
             verify_pins=verify_pins and retry_after is None,
             include_cart_candidates=include_cart_candidates,
         )
+        if include_semi_finished and retry_after is None and report.retry_after_seconds is None:
+            from poe2brain.trade.upgrade_queries import compare_unfinished_upgrades
+
+            floor = report.market_summary.min_price_ex
+            complete = [
+                row
+                for row in client.parse_listings(
+                    raw_rows, league=resolved_league, currency_rates=effective_rates
+                )
+                if floor is not None and row.price_exalted >= floor
+            ]
+            try:
+                comparison = compare_unfinished_upgrades(
+                    client,
+                    ("requested_affixes", payload),
+                    fallback_url,
+                    complete,
+                    league=resolved_league,
+                    securable_only=eff_securable_only,
+                    max_price=max_ex_cap,
+                    level=max_level,
+                    include_semi_finished=True,
+                    currency_rates=effective_rates,
+                )
+                report.craft_vs_buy = CraftVsBuyVerdict.model_validate(comparison["craft_vs_buy"])
+                if comparison["reason"]:
+                    warnings.append(comparison["reason"])
+            except TradeRateLimited as exc:
+                retry_after = exc.retry_after
+                warnings.append(f"Semi-finished search rate limited. Wait {retry_after}s.")
+            except httpx.HTTPError as exc:
+                warnings.append(f"Semi-finished search failed ({type(exc).__name__}).")
         if retry_after is not None:
             report.retry_after_seconds = retry_after
             if verify_pins:
@@ -4545,6 +4595,7 @@ def _resolve_price_bounds_exalted(
 def curate_shopping_list(
     shopping_list: Sequence[Mapping[str, Any]],
     *,
+    include_semi_finished: bool = False,
     league: str = DEFAULT_LEAGUE,
     top_k: int = 3,
     securable_only: bool = True,
@@ -4804,6 +4855,7 @@ def curate_shopping_list(
             )
         else:
             sub = search_and_curate_picks(
+                include_semi_finished=spec.get("include_semi_finished", include_semi_finished),
                 league=norm_league,
                 slot=explicit_slot,
                 equip_slot=slot_equip,
@@ -4869,6 +4921,7 @@ def curate_shopping_list(
             ShoppingListSlotResult(
                 slot=slot_name,
                 target_label=sub.target_label,
+                craft_vs_buy=sub.craft_vs_buy,
                 budget_ex=budget_ex,
                 fallback_search_url=sub.fallback_search_url,
                 retry_after_seconds=sub.retry_after_seconds,
@@ -5071,6 +5124,9 @@ def curate_from_live_upgrade_report(
         diff = cand.upgrade_diff
         top_steps = list(cand.top_off_applied)
         top_cost = cand.top_off_cost_exalted
+        if cand.finishing_plan:
+            top_steps = [*cand.finishing_plan["omens"], cand.finishing_plan["lever"]]
+            top_cost = cand.finishing_plan["expected_finish_exalted"]
         eff_cost = cand.effective_total_cost_exalted
         if top_steps and eff_cost is None:
             eff_cost = cand.listing.price_exalted + float(top_cost)
@@ -5097,7 +5153,7 @@ def curate_from_live_upgrade_report(
 
     slot_weights = report.slot_weights
     base_q = slot_weights.trade2_weighted_filter or None
-    return curate_value_picks(
+    curated = curate_value_picks(
         listings=listings,
         league=report.league,
         stat_weights=slot_weights,
@@ -5114,6 +5170,11 @@ def curate_from_live_upgrade_report(
         pob_objective=report.metric,
         pob_eval_fn=lambda _items: by_id,
     )
+    curated.craft_vs_buy = report.craft_vs_buy
+    plans = {c.listing.listing_id: c.finishing_plan for c in candidates if c.finishing_plan}
+    for pick in curated.top_picks:
+        pick.finishing_plan = plans.get(pick.listing_id)
+    return curated
 
 
 __all__ = [

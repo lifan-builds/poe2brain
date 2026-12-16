@@ -1,0 +1,568 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
+"""Offline Trade2 fixtures, synced 1.0 pools and native PoB2 swaps."""
+
+import json
+from unittest.mock import Mock
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from typer.testing import CliRunner
+
+from poe2brain.cli import app
+from poe2brain.crafting.mdp_solver import PriceBook
+from poe2brain.crafting.pool import ModPoolEngine
+from poe2brain.crafting.synthesize import synthesize_expected_item
+from poe2brain.mcp import common
+from poe2brain.mcp.core_tools import poe2_trade_link
+from poe2brain.mcp.crafting_tools import poe2_craft_semi_plan
+from poe2brain.mcp.trade_tools import poe2_find_upgrades
+from poe2brain.models.builds import SlotStatWeights
+from poe2brain.pob import BuildService, Pob2Bridge
+from poe2brain.trade.ee2_bundle import get_default_bundle
+from poe2brain.trade.finishing import evaluate_finishing_plan, semi_recipes
+from poe2brain.trade.link_builder import build_trade_link
+from poe2brain.trade.stat_matcher import build_natural_trade_query
+from poe2brain.trade.trade2_client import Trade2Client, TradeSearchResponse, parse_fetch_item
+from poe2brain.trade.upgrade_queries import _open_affix_queries
+
+PREFIXES = [
+    "100% increased Physical Damage",
+    "Adds 12 to 20 Fire Damage",
+    "Adds 5 to 23 Lightning Damage",
+]
+LEFT = "Omen of Sinistral Crystallisation"
+RIGHT = "Omen of Dextral Crystallisation"
+BATTLE = "Perfect Essence of Battle"
+GREATER = "Greater Essence of Insulation"
+PRICES = {
+    LEFT: 2,
+    RIGHT: 3,
+    BATTLE: 5,
+    "Sovereign Alloy": 7,
+    "Swift Alloy": 6,
+    "Mystic Alloy": 12,
+    "Preserved Jawbone": 1,
+    "Omen of the Liege": 2,
+    "Omen of Dextral Necromancy": 4,
+    GREATER: 2,
+    "Divine Orb": 100,
+}
+BOOK = PriceBook.build(PRICES, use_fallback_prices=False)
+
+
+@pytest.fixture(scope="module")
+def engine():
+    with ModPoolEngine() as engine:
+        yield engine
+
+
+def item(base, *mods, **extra):
+    return parse_fetch_item(dict(baseType=base, ilvl=82, explicitMods=list(mods), **extra))
+
+
+def test_full_prefix_crossbow_dextral_perfect_battle(engine):
+    bow = item("Siege Crossbow", *PREFIXES, "+20 to Dexterity")
+    target = {"label": "# to Level of all Attack Skills", "bounds": {"min": 3}, "base_price": 4}
+    plan = evaluate_finishing_plan(engine, BOOK, bow, target)
+    assert plan["lever"] == BATTLE and plan["omens"] == [RIGHT]
+    assert plan["success_prob"] == 1 and plan["base_replacement_cost"] == 0
+    assert plan["expected_total_ex"] == 12
+    text = synthesize_expected_item(bow, plan)
+    assert "+3 to Level of all Attack Skills" in text and "Dexterity" not in text
+    assert all(m in text for m in PREFIXES)
+
+
+def test_full_suffix_fracture_exact_removal_denominator_and_brick_ev(engine):
+    bow = item(
+        "Siege Crossbow",
+        *PREFIXES,
+        "+20 to Dexterity",
+        "10% increased Attack Speed",
+        fracturedMods=["+22 to Strength"],
+    )
+    target = {
+        "lever": BATTLE,
+        "removal_side": "suffix",
+        "base_price": 20,
+        "retained": ["#% increased attack speed"],
+    }
+    plan = evaluate_finishing_plan(engine, BOOK, bow, target)
+    assert plan["n_removable"] == 2 and plan["success_prob"] == 0.5
+    assert plan["collateral_remove_probability"] == 0.5
+    assert plan["base_replacement_cost"] == 10
+    assert plan["expected_total_ex"] == (20 + 8) / 0.5
+    text = synthesize_expected_item(bow, plan)
+    assert "{fractured}+22 to Strength" in text and "10% increased Attack Speed" in text
+    assert "Dexterity" not in text
+    target["retained"].append("# to dexterity")
+    assert evaluate_finishing_plan(engine, BOOK, bow, target) is None
+
+
+@pytest.mark.parametrize(
+    ("base", "lever", "expected"),
+    [
+        ("Heavy Belt", "Sovereign Alloy", "25% increased Explicit Resistance Modifier magnitudes"),
+        ("Gold Ring", "Swift Alloy", "8% increased Attack Speed"),
+        ("Drakeskin Boots", "Mystic Alloy", "to Spirit"),
+        ("Gold Ring", "Sovereign Alloy", "25% increased Explicit Resistance Modifier magnitudes"),
+    ],
+)
+def test_exact_one_prefix_replacement(engine, base, lever, expected):
+    source = item(
+        base,
+        "+20 to maximum Life",
+        "+40% to Fire Resistance",
+        "+35% to Cold Resistance",
+        implicitMods=["+20% to Lightning Resistance"],
+    )
+    plan = evaluate_finishing_plan(engine, BOOK, source, {"lever": lever, "removal_side": "prefix"})
+    assert plan["success_prob"] == 1 and plan["omens"] == [LEFT]
+    text = synthesize_expected_item(source, plan)
+    assert expected in text and "maximum Life" not in text
+    if lever == "Sovereign Alloy":
+        assert "+50% to Fire Resistance" in text and "+43% to Cold Resistance" in text
+        assert "+20% to Lightning Resistance" in text
+    assert "+40% to Fire Resistance" in [m.raw_text for m in source.mods]
+
+
+def test_aggregate_resistance_floor_keeps_all_three_suffixes(engine):
+    ring = item(
+        "Gold Ring",
+        "+20 to maximum Life",
+        "+40% to Fire Resistance",
+        "+35% to Cold Resistance",
+        "+34% to Lightning Resistance",
+    )
+    plan = evaluate_finishing_plan(
+        engine, BOOK, ring, {"lever": "Sovereign Alloy", "retained": ["+#% total Resistance"]}
+    )
+    assert plan["success_prob"] == 1 and plan["omens"] == [LEFT]
+    text = synthesize_expected_item(ring, plan)
+    assert "+42% to Lightning Resistance" in text
+    assert "+50% to Fire Resistance" in text and "+43% to Cold Resistance" in text
+
+
+def test_swift_alloy_ignores_removed_belt_grant_even_with_an_open_suffix(engine):
+    belt = item("Heavy Belt", "+20 to maximum Life", "+40% to Fire Resistance")
+    assert any(m.currency_name == "Swift Alloy" for m in engine.get_mod_tiers("Belts"))
+    assert "Belts" not in engine.resolve_lever("Swift Alloy").forced_mods
+    assert "Swift Alloy" not in {r["lever"] for r in semi_recipes(engine, "belt", 80)["recipes"]}
+    assert evaluate_finishing_plan(engine, BOOK, belt, {"lever": "Swift Alloy"}) is None
+    query = build_trade_link(
+        category="belt", stats=["explicit.stat_731781020"], live=False
+    ).trade2_query
+    labels = {k: v for _, k, v in get_default_bundle().official_stats_flat}
+    variants = list(_open_affix_queries(query, labels))
+    assert variants and all(side == "prefix" for _, _, _, side, _ in variants)
+    assert "empty_prefix_mods" in str(variants) and "suffix_mods" not in str(variants)
+
+
+def test_swift_needs_room_for_grant_after_removing_prefix(engine):
+    ring = item(
+        "Gold Ring",
+        "+20 to maximum Life",
+        "+40% to Fire Resistance",
+        "+35% to Cold Resistance",
+        "+34% to Lightning Resistance",
+    )
+    assert (
+        evaluate_finishing_plan(
+            engine, BOOK, ring, {"lever": "Swift Alloy", "removal_side": "prefix"}
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("full", [True, False])
+def test_liege_jawbone_omits_unneeded_necromancy(engine, full):
+    bow = item("Siege Crossbow", *(PREFIXES if full else PREFIXES[:2]))
+    target = {"label": "Grenades have #% chance to activate a second time"}
+    plan = evaluate_finishing_plan(engine, BOOK, bow, target)
+    assert plan["lever"] == "Preserved Jawbone"
+    assert plan["omens"] == ["Omen of the Liege"] + ([] if full else ["Omen of Dextral Necromancy"])
+    assert plan["craft_material_ex"] == (3 if full else 7)
+    assert "{desecrated}Grenades have 20% chance" in synthesize_expected_item(bow, plan)
+
+
+@pytest.mark.parametrize(
+    ("label", "boss"),
+    [
+        ("Attacks Chain an additional time", "Omen of the Sovereign"),
+        ("#% increased Reload speed", "Omen of the Blackblooded"),
+    ],
+)
+def test_boss_only_selects_matching_pool(engine, label, boss):
+    bow = item("Siege Crossbow", *PREFIXES)
+    plan = evaluate_finishing_plan(engine, BOOK, bow, {"label": label})
+    assert plan["omens"] == [boss]
+    assert plan["expected_total_ex"] is None
+
+
+def test_full_suffix_collarbone_needs_only_boss_omen(engine):
+    ring = item(
+        "Gold Ring",
+        "+40% to Fire Resistance",
+        "+35% to Cold Resistance",
+        "+34% to Lightning Resistance",
+    )
+    target = {"label": "#% increased Spell Damage while on Full Energy Shield"}
+    plan = evaluate_finishing_plan(engine, BOOK, ring, target)
+    assert plan["lever"] == "Preserved Collarbone"
+    assert plan["omens"] == ["Omen of the Blackblooded"]
+    assert "{desecrated}20% increased Spell Damage" in synthesize_expected_item(ring, plan)
+
+
+def test_rib_obeys_synced_armour_restriction(engine):
+    gloves = item("Linen Wraps", "+20 to Dexterity")
+    plan = evaluate_finishing_plan(
+        engine, BOOK, gloves, {"label": "#% increased Magnitude of Ailments you inflict"}
+    )
+    assert plan["lever"] == "Preserved Rib" and plan["omens"] == ["Omen of Dextral Necromancy"]
+    assert "{desecrated}15% increased Magnitude" in synthesize_expected_item(gloves, plan)
+
+
+def test_magic_two_mod_upgrade_keeps_both_and_rolls_within_target(engine):
+    boots = item(
+        "Drakeskin Boots", "30% increased Movement Speed", "+35% to Cold Resistance", rarity="Magic"
+    )
+    target = {"label": "#% to Fire Resistance", "bounds": {"min": 34}, "base_price": 6}
+    plan = evaluate_finishing_plan(engine, BOOK, boots, target)
+    assert plan["lever"] == GREATER and plan["steps"][0]["remove_indices"] == []
+    forced = evaluate_finishing_plan(engine, BOOK, boots, {"lever": GREATER})
+    assert forced["success_prob"] == 1 and forced["lever"] == GREATER
+    assert plan["success_prob"] == pytest.approx(2 / 5)
+    assert plan["expected_total_ex"] == pytest.approx(20)
+    text = synthesize_expected_item(boots, plan)
+    assert text.startswith("Rarity: RARE") and "+35% to Cold Resistance" in text
+    assert "30% increased Movement Speed" in text and "+34% to Fire Resistance" in text
+
+
+@pytest.mark.parametrize(
+    ("lever", "dest"),
+    [
+        ("Blazing Flux", "Fire"),
+        ("Crackling Flux", "Lightning"),
+        ("Void Flux", "Chaos"),
+        ("Chilling Flux", "Cold"),
+    ],
+)
+def test_flux_converts_surplus_same_tier_and_respects_protection(engine, lever, dest):
+    source = "Cold" if dest != "Cold" else "Fire"
+    ring = item("Gold Ring", f"+42% to {source} Resistance")
+    target = {"lever": lever, "label": f"#% to {dest} Resistance"}
+    plan = evaluate_finishing_plan(engine, BOOK, ring, target)
+    assert plan["success_prob"] == 1
+    text = synthesize_expected_item(ring, plan)
+    assert f"to {dest} Resistance" in text and f"to {source} Resistance" not in text
+    target["retained"] = [f"#% to {source.lower()} resistance"]
+    assert evaluate_finishing_plan(engine, BOOK, ring, target) is None
+
+
+def test_flux_counts_each_eligible_source_and_preserves_requested_fire(engine):
+    ring = item("Gold Ring", "+42% to Fire Resistance", "+35% to Cold Resistance")
+    target = {"lever": "Void Flux"}
+    assert evaluate_finishing_plan(engine, BOOK, ring, target)["success_prob"] == 1
+    target["retained"] = ["+#% total Fire Resistance"]
+    plan = evaluate_finishing_plan(engine, BOOK, ring, target)
+    assert plan["success_prob"] == plan["collateral_remove_probability"] == 0.5
+    text = synthesize_expected_item(ring, plan)
+    assert "+42% to Fire Resistance" in text and "Cold Resistance" not in text
+
+
+def test_removed_omens_never_recommended_or_priced(engine):
+    recipes = semi_recipes(engine, "belt", 80)
+    assert any(r["lever"] == "Sovereign Alloy" for r in recipes["recipes"])
+    for name in [
+        "Omen of Homogenising Exaltation",
+        "Omen of Homogenising Coronation",
+        "Omen of Recombination",
+    ]:
+        assert name not in json.dumps(recipes)
+        assert not engine.resolve_lever(name, allow_legacy=True).is_active_drop_in_patch
+        assert (
+            evaluate_finishing_plan(
+                engine, BOOK, item("Heavy Belt", "+20 to maximum Life"), {"lever": name}
+            )
+            is None
+        )
+
+
+def assert_anonymous(body):
+    query = body["query"]
+    assert all(g["type"] in ("and", "count") for g in query["stats"])
+    assert len(query["stats"]) <= 3
+    misc = query["filters"]["misc_filters"]["filters"]
+    assert all(misc[k] == {"option": "false"} for k in ("corrupted", "desecrated", "sanctified"))
+    trade = query["filters"]["trade_filters"]["filters"]
+    assert "account" not in trade and "option" not in trade["price"]
+    assert trade["price"]["max"] > 2
+    assert "statgroup.0" not in body["sort"]
+
+
+@pytest.mark.parametrize(
+    ("preset", "side", "value"),
+    [
+        ("magic_essence", "suffix", {"min": 1, "max": 1}),
+        ("exact1_alloy", "prefix", {"min": 1, "max": 1}),
+        ("open_desecrate", "empty_suffix", {"min": 1}),
+        ("3pref_battle", "prefix", {"min": 3, "max": 3}),
+    ],
+)
+def test_anonymous_presets_guard_weight_and_option_in_serialized_url(preset, side, value):
+    link = build_trade_link(
+        category="crossbow",
+        semi_finished_preset=preset,
+        seller_account="abc",
+        weighted_stats={"life": 2},
+        max_price="2d",
+        live=False,
+    )
+    body = json.loads(parse_qs(urlparse(link.prefilled_url).query)["q"][0])
+    assert body == link.trade2_query
+    assert_anonymous(body)
+    assert {"id": f"pseudo.pseudo_number_of_{side}_mods", "value": value} in body["query"]["stats"][
+        0
+    ]["filters"]
+
+
+def test_cli_mcp_slot_parity_and_invalid_range():
+    result = CliRunner().invoke(
+        app,
+        [
+            "trade",
+            "link",
+            "-c",
+            "ring",
+            "--empty-prefix",
+            "--suffix-count",
+            "1..1",
+            "--undesecrated",
+            "--unsanctified",
+            "--max-price",
+            "50ex",
+            "--offline",
+            "--json",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    body = json.loads(result.stdout)["trade2_query"]
+    tool = poe2_trade_link(
+        category="ring",
+        empty_prefix=True,
+        suffix_count="1..1",
+        undesecrated=True,
+        unsanctified=True,
+        max_price="50ex",
+        live=False,
+    )
+    assert body == tool["trade2_query"]
+    assert_anonymous(body)
+    with pytest.raises(ValueError):
+        build_trade_link(category="ring", prefix_count="2..1", live=False)
+
+
+def test_cli_mcp_recipe_parity():
+    result = CliRunner().invoke(
+        app, ["craft", "semi-recipes", "--slot", "belt", "--ilvl", "80", "--json"]
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["recipes"] == poe2_craft_semi_plan("belt", 80)["recipes"]
+
+
+@pytest.mark.parametrize(
+    ("category", "stat", "required"),
+    [
+        ("boots", "fire resistance:30", "magic"),
+        ("belt", "explicit.stat_731781020", "empty_prefix_mods"),
+        ("ring", "explicit.stat_1972391381", "prefix_mods"),
+        ("crossbow", "explicit.stat_538981065", "empty_suffix_mods"),
+    ],
+)
+def test_derived_bases_preserve_floors_and_public_constraints(category, stat, required):
+    query = build_trade_link(
+        category=category, stats=[stat], max_price="2d", seller_account="abc", live=False
+    ).trade2_query
+    labels = {k: v for _, k, v in get_default_bundle().official_stats_flat}
+    variants = list(_open_affix_queries(query, labels, currency_rates={"divine": 122}))
+    assert variants and required in str(variants)
+    for body, *_ in variants:
+        assert_anonymous(body)
+        assert body["query"]["filters"]["trade_filters"]["filters"]["price"] == {"max": 244}
+
+
+def test_multiplier_effects_in_native_pob(engine, shared_pob_service):
+    svc = shared_pob_service
+    svc.create_character("Sorceress", "Stormweaver", level=85, slot="semi")
+    svc.set_gem_links(["Spark 1/0"], slot="semi")
+    swaps = []
+    for base, slot, mods, lever, side in [
+        ("Linen Wraps", "Gloves", ["+23 to Dexterity"], "Essence of Horror", "suffix"),
+        (
+            "Gold Ring",
+            "Ring 1",
+            ["+45 to maximum Life", "+40% to Fire Resistance"],
+            "Sovereign Alloy",
+            "prefix",
+        ),
+    ]:
+        parsed = item(base, *mods, sockets=[{"type": "rune"}], runeMods=["+10% to Cold Resistance"])
+        plan = evaluate_finishing_plan(engine, BOOK, parsed, {"lever": lever, "removal_side": side})
+        swaps.append(
+            {"targetSlot": slot, "id": slot, "itemText": synthesize_expected_item(parsed, plan)}
+        )
+    results = svc.bridge.call("diff_items_batch", {"slot": "semi", "items": swaps})["results"]
+    assert results[0]["delta"]["ColdResist"] == 16
+    assert results[1]["delta"]["ColdResist"] == 10 and results[1]["delta"]["FireResist"] == 50
+
+
+@pytest.fixture
+def offers(monkeypatch):
+    trade = Trade2Client(http_client=Mock(), economy=Mock())
+    trade._resolve_currency_rates = Mock(
+        return_value=({"exalted": 1, "divine": 100, "chaos": 2}, 100)
+    )
+    monkeypatch.setattr(common, "get_trade2_client", lambda: trade)
+    monkeypatch.setattr(
+        "poe2brain.trade.price_snapshot.resolve_crafting_prices",
+        lambda league: (PRICES, {"price_source": "fixture"}),
+    )
+    rows = {}
+    queries = []
+
+    def search(body, **kwargs):
+        queries.append(body)
+        q = body["query"]
+        types = q["filters"]["type_filters"]["filters"]
+        is_bow = types["category"]["option"] == "weapon.crossbow"
+        semi = "pseudo_number_of_" in str(q["stats"])
+        magic = types.get("rarity", {}).get("option") == "magic"
+        if semi:
+            assert_anonymous(body)
+        lid = "base" if semi else "finished"
+        if is_bow:
+            base = "Siege Crossbow"
+            mods = PREFIXES + (
+                ["+20 to Dexterity"] if semi else ["+3 to Level of all Attack Skills"]
+            )
+        else:
+            if semi and not magic:
+                return TradeSearchResponse(id="none", trade_url="trade/none", total=0, result=[])
+            base = "Straw Sandals"
+            mods = ["30% increased Movement Speed", "+35% to Cold Resistance"]
+            if not semi:
+                mods.append("+33% to Fire Resistance")
+        rows[lid] = {
+            "id": lid,
+            "item": {
+                "baseType": base,
+                "name": "Storm March",
+                "explicitMods": mods,
+                "ilvl": 82,
+                "rarity": "Magic" if magic else "Rare",
+            },
+            "listing": {
+                "price": {"amount": 4 if semi else 30, "currency": "exalted"},
+                "fee": 100,
+                "account": {"name": lid, "online": {}},
+            },
+        }
+        return TradeSearchResponse(id=lid, trade_url=f"trade/{lid}", total=1, result=[lid])
+
+    trade.search = search
+    trade.fetch = lambda ids, **kw: [rows[lid] for lid in ids]
+    return trade, queries
+
+
+def test_picks_budget_floor_cli_and_mcp(offers):
+    _, queries = offers
+    result = CliRunner().invoke(
+        app,
+        [
+            "trade",
+            "picks",
+            "--slot",
+            "crossbow",
+            "--include-semi-finished",
+            "--budget",
+            "2d",
+            "--json",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    deal = json.loads(result.stdout)["craft_vs_buy"]
+    assert deal["verdict"] == "CRAFT"
+    assert deal["finished_floor_ex"] == 30 and deal["expected_total_ex"] == 12
+    assert deal["best_semi_base_ex"] == 4 and deal["craft_material_ex"] == 8
+    assert deal["savings_ex"] == 18 and deal["savings_ratio"] == 0.6 and deal["success_prob"] == 1
+    assert all(
+        q["query"]["filters"]["trade_filters"]["filters"]["price"] == {"max": 200} for q in queries
+    )
+    data = poe2_trade_link(slot="crossbow", max_price="2d", include_semi_finished=True)
+    assert data["craft_vs_buy"] == deal
+
+
+def test_more_expensive_craft_loses_to_finished_floor(offers, monkeypatch):
+    monkeypatch.setattr(
+        "poe2brain.trade.price_snapshot.resolve_crafting_prices",
+        lambda league: ({**PRICES, BATTLE: 40}, {}),
+    )
+    data = poe2_trade_link(slot="crossbow", max_price="2d", include_semi_finished=True)
+    deal = data["craft_vs_buy"]
+    assert deal["verdict"] == "BUY_FINISHED" and deal["savings_ex"] == -17
+
+
+def test_native_upgrades_rank_expected_magic_item_alongside_finished(offers, monkeypatch):
+    trade, _ = offers
+    with BuildService(
+        bridge=Pob2Bridge(use_daemon=False), owns_bridge=True, trade_client=trade
+    ) as svc:
+        monkeypatch.setattr(common, "get_build_service", lambda: svc)
+        monkeypatch.setattr(common, "ensure_pob_slot_loaded", lambda *a, **kw: True)
+        svc.create_character("Sorceress", "Stormweaver", level=85)
+        svc.set_gem_links(["Spark 1/0"])
+        monkeypatch.setattr(
+            svc,
+            "compute_slot_trade_weights",
+            lambda *a, **kw: SlotStatWeights(
+                equipment_slot="Boots",
+                trade2_weighted_filter=build_natural_trade_query(
+                    category="armour.boots", max_price_exalted=50
+                ),
+            ),
+        )
+        result = poe2_find_upgrades(
+            "Boots",
+            stat_filters=["fire resistance >= 30"],
+            normalize_craft_topoff=False,
+            include_semi_finished=True,
+            objective="TotalEHP",
+        )
+        assert result["craft_vs_buy"]["expected_total_ex"] == 6
+        crafted, finished = result["candidates"]
+        assert crafted["finishing_plan"]["lever"] == GREATER
+        assert result["top_picks"][0]["finishing_plan"] == crafted["finishing_plan"]
+        assert crafted["listing"]["price_exalted"] == 4
+        assert crafted["effective_total_cost_exalted"] == 6
+        assert "+33% to Fire Resistance" in crafted["upgrade_diff"]["candidate_item_text"]
+        assert crafted["ehp_gain_per_divine"] > finished["ehp_gain_per_divine"]
+        assert crafted["dps_gain_per_divine"] == pytest.approx(
+            crafted["upgrade_diff"]["full_dps_delta"] * 100 / 6
+        )
+
+
+def test_two_step_plan_limits_and_expected_consumption(engine):
+    boots = item(
+        "Drakeskin Boots", "30% increased Movement Speed", "+35% to Cold Resistance", rarity="Magic"
+    )
+    target = {
+        "label": "#% to Fire Resistance",
+        "bounds": {"min": 34},
+        "base_price": 5,
+        "then": {"lever": "Mystic Alloy", "removal_side": "prefix"},
+    }
+    assert evaluate_finishing_plan(engine, BOOK, boots, target, max_steps=1) is None
+    plan = evaluate_finishing_plan(engine, BOOK, boots, target)
+    assert plan["expected_total_ex"] == pytest.approx((5 + 2 + 0.4 * 14) / 0.4)
+    text = synthesize_expected_item(boots, plan)
+    assert "to Spirit" in text and "to Fire Resistance" in text and "Movement Speed" not in text

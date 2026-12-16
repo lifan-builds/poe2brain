@@ -25,7 +25,7 @@ from poe2brain.models.builds import (
     SwapSafety,
 )
 from poe2brain.models.common import Poe2Model
-from poe2brain.models.trade import TradeListing
+from poe2brain.models.trade import CraftVsBuyVerdict, TradeListing
 from poe2brain.pob.bridge import Pob2BridgeError
 from poe2brain.pob.slots import EQUIPMENT_SLOTS, normalize_slot_name
 
@@ -178,6 +178,9 @@ def estimate_poe2_gold_respec(
 
 class LiveUpgradeCandidate(Poe2Model):
     rank: int
+    finishing_plan: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
+    dps_gain_per_divine: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    ehp_gain_per_divine: float | None = Field(default=None, exclude_if=lambda v: v is None)
     pareto_optimal: bool = False
     best_value: bool = False
     listing: TradeListing
@@ -208,6 +211,7 @@ class LiveSlotUpgradeReport(Poe2Model):
     best_under_cap_id: str | None = None
     best_value_id: str | None = None
     candidates: list[LiveUpgradeCandidate] = Field(default_factory=list)
+    craft_vs_buy: CraftVsBuyVerdict | None = Field(default=None, exclude_if=lambda v: v is None)
     unfinished: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
     warnings: list[str] = Field(default_factory=list)
 
@@ -1477,6 +1481,7 @@ def find_live_slot_upgrades(
     sort: str | None = None,
     normalize_craft_topoff: bool = True,
     include_unfinished: bool = False,
+    include_semi_finished: bool = False,
     pob_lock: Any | None = None,
 ) -> LiveSlotUpgradeReport:
     from poe2brain.trade.ranking import frontier
@@ -1575,6 +1580,8 @@ def find_live_slot_upgrades(
             constrained.append((strategy, body))
         queries = constrained
 
+    if include_semi_finished:
+        include_unfinished = sort_by_value = True
     if include_unfinished and stat_filters and required_stats:
         from copy import deepcopy
 
@@ -1604,6 +1611,9 @@ def find_live_slot_upgrades(
         and (item.required_level is None or item.required_level <= level)
     ]
     unfinished = None
+    craft_by_id = {}
+    verdict = None
+    divine_rate = None
     if include_unfinished:
         unfinished = compare_unfinished_upgrades(
             service._trade_client,
@@ -1614,7 +1624,19 @@ def find_live_slot_upgrades(
             securable_only=securable_only,
             max_price=max_price_exalted,
             level=level,
+            include_semi_finished=include_semi_finished,
         )
+        if include_semi_finished:
+            verdict = CraftVsBuyVerdict.model_validate(unfinished["craft_vs_buy"])
+            divine_rate = unfinished["divine_exalted"]
+            for row in unfinished["comparisons"]:
+                if not row.get("expected_item_text") or row["within_budget"] is False:
+                    continue
+                craft_by_id.setdefault(row["listing_id"], row)
+            listings = [lst for lst in listings if lst.listing_id not in craft_by_id]
+            for lid, row in craft_by_id.items():
+                listings.append(TradeListing.model_validate(row["listing"]))
+                url_by_id[lid] = row["trade_url"]
     if not listings:
         return LiveSlotUpgradeReport(
             league=league,
@@ -1629,6 +1651,7 @@ def find_live_slot_upgrades(
             total_market_matches=market.total,
             slot_weights=slot_weights,
             candidates=[],
+            craft_vs_buy=verdict,
             unfinished=unfinished,
             warnings=report_warnings,
         )
@@ -1643,7 +1666,8 @@ def find_live_slot_upgrades(
         lid = lst.listing_id or f"cand_{idx}"
         listings_by_id[lid] = lst
         cand_label = f"{lst.item_name + ' ' if lst.item_name else ''}{lst.base_type}".strip()
-        raw_txt = lst.pob_item_text or ""
+        craft = craft_by_id.get(lid)
+        raw_txt = craft["expected_item_text"] if craft else lst.pob_item_text or ""
         batch_inputs.append(
             {
                 "id": lid,
@@ -1652,7 +1676,7 @@ def find_live_slot_upgrades(
                 "itemText": raw_txt,
             }
         )
-        if not normalize_craft_topoff:
+        if craft or not normalize_craft_topoff:
             continue
         top_txt, top_applied, materials = _synthesize_topoff_pob_item_text(
             raw_txt,
@@ -1706,9 +1730,12 @@ def find_live_slot_upgrades(
         raw_res = results_by_id.get(lid)
         if raw_res is None:
             continue
-        base_price = lst.price_exalted
+        craft = craft_by_id.get(lid)
+        base_price = craft["expected_total_exalted"] if craft else lst.price_exalted
         raw_diff = _to_item_upgrade_diff(
-            raw_res, item_text=lst.pob_item_text, price_exalted=base_price
+            raw_res,
+            item_text=craft["expected_item_text"] if craft else lst.pob_item_text,
+            price_exalted=base_price,
         )
         diff_model = raw_diff
         raw_gain = objective_gain(raw_diff)
@@ -1744,6 +1771,17 @@ def find_live_slot_upgrades(
                 LiveUpgradeCandidate(
                     rank=0,
                     listing=lst,
+                    finishing_plan=craft["options"][0] if craft else None,
+                    dps_gain_per_divine=(
+                        diff_model.full_dps_delta * divine_rate / effective_price_ex
+                        if divine_rate
+                        else None
+                    ),
+                    ehp_gain_per_divine=(
+                        diff_model.total_ehp_delta * divine_rate / effective_price_ex
+                        if divine_rate
+                        else None
+                    ),
                     trade_url=url_by_id[lid],
                     upgrade_diff=diff_model,
                     raw_full_dps_delta=round(raw_diff.full_dps_delta, 2),
@@ -1800,6 +1838,7 @@ def find_live_slot_upgrades(
         total_market_matches=market.total,
         slot_weights=slot_weights,
         candidates=ranked_candidates,
+        craft_vs_buy=verdict,
         best_under_cap_id=best[0] if best else None,
         best_value_id=value[0] if value else None,
         unfinished=unfinished,

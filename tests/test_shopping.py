@@ -266,11 +266,11 @@ def test_trade_comparisons_cli_and_mcp_on_direct_pob(monkeypatch):
             prefix, suffix = report["comparisons"]
             assert prefix["open_side"] == "prefix"
             assert prefix["options"][0]["hit_probability"] == 0.5
-            assert prefix["expected_finish_exalted"] == 4
-            assert prefix["expected_total_exalted"] == 7
-            assert prefix["savings_exalted"] == 41
+            assert prefix["expected_finish_exalted"] == 7
+            assert prefix["expected_total_exalted"] == 10
+            assert prefix["savings_exalted"] == 38
             assert suffix["expected_total_exalted"] == pytest.approx(
-                5 + 1 / suffix["options"][0]["hit_probability"]
+                (5 + 1) / suffix["options"][0]["hit_probability"]
             )
 
 

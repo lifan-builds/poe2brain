@@ -98,7 +98,7 @@ def test_mcp_list_tools_schema_compaction_and_core_budget() -> None:
         )
 
     full_wire, core_wire = asyncio.run(_collect())
-    assert len(full_wire) == 63
+    assert len(full_wire) == 64
     assert len(core_wire) == 6
 
     for tool_dict in full_wire + core_wire:

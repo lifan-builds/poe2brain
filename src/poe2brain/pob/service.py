@@ -1309,6 +1309,7 @@ class BuildService:
         sort: str | None = None,
         normalize_craft_topoff: bool = True,
         include_unfinished: bool = False,
+        include_semi_finished: bool = False,
         pob_lock: Any | None = None,
     ) -> LiveSlotUpgradeReport:
         prev_flag = self._in_live_slot_upgrades
@@ -1329,6 +1330,7 @@ class BuildService:
                 sort_by_value=sort_by_value,
                 sort=sort,
                 normalize_craft_topoff=normalize_craft_topoff,
+                include_semi_finished=include_semi_finished,
                 include_unfinished=include_unfinished,
                 pob_lock=pob_lock,
             )

@@ -525,6 +525,34 @@ def execute_craft_omens(
     )
 
 
+def poe2_craft_semi_plan(
+    slot: str,
+    ilvl: int = 82,
+    item_text: str | None = None,
+    target_spec: dict[str, Any] | None = None,
+    prices_ex: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """List active recipes or price a pasted item with label, bounds, retained and base_price."""
+    from poe2brain.crafting.mdp_solver import PriceBook
+    from poe2brain.crafting.synthesize import synthesize_expected_item
+    from poe2brain.trade.finishing import evaluate_finishing_plan, semi_recipes
+    from poe2brain.trade.item_parser import parse_clipboard_item
+
+    def compute() -> dict[str, Any]:
+        engine = common.get_crafting_planner().engine
+        if not item_text:
+            return semi_recipes(engine, slot, ilvl)
+        if not target_spec:
+            raise ValueError("Provide target_spec for a pasted item.")
+        item = parse_clipboard_item(item_text)
+        plan = evaluate_finishing_plan(
+            engine, PriceBook.build(prices_ex, use_fallback_prices=False), item, target_spec
+        )
+        return {"plan": plan, "item_text": synthesize_expected_item(item, plan) if plan else None}
+
+    return common._safe_tool_call(compute)
+
+
 def poe2_craft_omens(
     league: str = DEFAULT_LEAGUE,
     offline_prices: bool = False,

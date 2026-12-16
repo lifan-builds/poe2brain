@@ -73,6 +73,7 @@ TOOL_MODULES = {
     "poe2_craft_odds": "crafting",
     "poe2_craft_plan": "crafting",
     "poe2_scan_craft_profit": "crafting",
+    "poe2_craft_semi_plan": "crafting",
     "poe2_craft_next": "crafting",
     "poe2_craft_sweetspot": "crafting",
     "poe2_craft_omens": "crafting",
