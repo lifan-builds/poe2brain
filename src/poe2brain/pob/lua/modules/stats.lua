@@ -599,26 +599,14 @@ return function(ctx)
 		end
 
 		local activeSet = ctx.getActiveWeaponSet(build)
-		local unparsedBondedSkillQual = 0
 		for _, slot in ipairs((build.itemsTab and build.itemsTab.orderedSlots) or {}) do
 			local sName = tostring(slot.slotName or "")
 			local inactiveWeapon = ctx.isInactiveWeaponSlot(sName, activeSet)
 			if not inactiveWeapon and (slot.selItemId or 0) ~= 0 then
 				local item = build.itemsTab.items[slot.selItemId]
 				if item and item.raw then
-					local rawStr = tostring(item.raw)
-					local unlocksIdolBonded = rawStr:lower():find("idols socketed in this item gain the benefits of their bonded modifiers", 1, true) ~= nil
-					local skipFoxBodySelfBonded = (sName == "Body Armour")
-						and (ctx.isPatch10OverlayActive and ctx.isPatch10OverlayActive(build))
-						and rawStr:lower():find("fox idol", 1, true) ~= nil
-					for ln in rawStr:gmatch("[^\r\n]+") do
+					for ln in tostring(item.raw):gmatch("[^\r\n]+") do
 						accumulateLine(ln)
-						if unlocksIdolBonded and not skipFoxBodySelfBonded then
-							local bq = ln:lower():match("bonded:%s*%+(%d+)%%%s+to quality of all skills")
-							if bq then
-								unparsedBondedSkillQual = unparsedBondedSkillQual + (tonumber(bq) or 0)
-							end
-						end
 					end
 				end
 			end
@@ -635,7 +623,7 @@ return function(ctx)
 			if not actSkill or not actSkill.activeEffect then return 0 end
 			local bonus = 0
 			local ge = actSkill.activeEffect.grantedEffect
-			local qual = safeNum(actSkill.activeEffect.quality, 0) + unparsedBondedSkillQual
+			local qual = safeNum(actSkill.activeEffect.quality, 0)
 			if ge then
 				for _, qrow in ipairs(ge.qualityStats or {}) do
 					if qrow[1] == "charge_skip_consume_chance_%" or (kindLow ~= "" and qrow[1] == ("base_" .. kindLow .. "_charge_skip_consume_chance_%")) then

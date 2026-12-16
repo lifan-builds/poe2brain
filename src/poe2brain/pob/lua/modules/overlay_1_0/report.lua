@@ -71,7 +71,7 @@ return function(ctx, core, items)
 	end
 
 	-- Rebuild items whose parsed state depends on 1.0 overlay (quality > 50, reworked uniques,
-	-- Targes, Body Armour with Fox Idol, Rune of Liberation, Melancholy Jewels).
+	-- Targes, Rune of Liberation, Melancholy Jewels).
 	local function rebuildOverlayAffectedItems(build)
 		if not build or not build.itemsTab or type(build.itemsTab.items) ~= "table" then
 			return
@@ -79,7 +79,6 @@ return function(ctx, core, items)
 		for _, item in pairs(build.itemsTab.items) do
 			if type(item) == "table" and item.base then
 				local isTarge = item.base.tags and item.base.tags.str_dex_shield == true
-				local isBody = item.type == "Body Armour"
 				local isTimeLostJewel = item.type == "Jewel" and type(item.raw) == "string" and item.raw:lower():find("upgrades radius to very large", 1, true) ~= nil
 				local isUnique = item.rarity == "UNIQUE" or item.rarity == "RELIC"
 				local isHighQuality = (item._p10BaseQuality ~= nil and item._p10BaseQuality > 50)
@@ -88,9 +87,7 @@ return function(ctx, core, items)
 				local hasLibRune = item._p10HasRuneOfLiberation == true
 					or itemHasRune(item, "Rune of Liberation")
 					or itemHasRune(item, "Rune of Acrobatics")
-				if isTarge or isBody or isTimeLostJewel or isUnique or isHighQuality or hasLibRune then
-					item._p10BondedCacheKey = nil
-					item.activeBondedState = nil
+				if isTarge or isTimeLostJewel or isUnique or isHighQuality or hasLibRune then
 					if isTimeLostJewel and item.ParseRaw and item.raw then
 						pcall(item.ParseRaw, item, item.raw)
 					elseif item.BuildModList then

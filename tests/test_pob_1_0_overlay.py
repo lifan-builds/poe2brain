@@ -108,6 +108,7 @@ def _minimal_pob_xml(
         "Ranger": (2, 2),
         "Duelist": (3, 3),
         "Shadow": (4, 4),
+        "Druid": (10, 11),
     }
     cls_map = class_ids_1_0 if tree_version == "1_0" else class_ids_0_5
     cls_id, cls_int_id = cls_map.get(class_name, (1, 1) if tree_version == "1_0" else (6, 1))
@@ -705,40 +706,26 @@ def test_lua_1_0_overlay_removed_supports_and_radius_jewels_and_fox_idol(
     assert pytest.approx(float(mel_on["radiusScale"]), abs=1e-4) == 0.7
     assert mel_on["jewelName"] == "Ancient Potent Liquid Melancholy"
 
-    # C. Native rune data already omits the Fox Idol Body Armour quality bonus.
-    fox_xml = _minimal_pob_xml(
-        skills=[("Lightning Conduit", [])],
-        items=[
-            (
-                1,
-                "Body Armour",
-                "Rarity: RARE\nFox Chest\nHexer's Robe\nSockets: S S\n"
-                "Rune: Fox Idol\nImplicits: 0\n+50 to maximum Energy Shield\n",
-            )
-        ],
-    )
-    nofox_xml = _minimal_pob_xml(
-        skills=[("Lightning Conduit", [])],
-        items=[
-            (
-                1,
-                "Body Armour",
-                "Rarity: RARE\nPlain Chest\nHexer's Robe\nSockets: S S\n"
-                "Implicits: 0\n+50 to maximum Energy Shield\n",
-            )
-        ],
-    )
-    legacy_bridge.set_patch_overlay("off")
-    legacy_bridge.call("load_build_xml", {"slot": "ov_nofox", "xml": nofox_xml})
-    plain_dps = legacy_bridge.call("get_build_summary", {"slot": "ov_nofox"})["stats"]["TotalDPS"]
-    legacy_bridge.call("load_build_xml", {"slot": "ov_fox", "xml": fox_xml})
-    fox_off_dps = legacy_bridge.call("get_build_summary", {"slot": "ov_fox"})["stats"]["TotalDPS"]
-    assert fox_off_dps > plain_dps * 1.02
+    # C. The legacy fixture still uses PoB2 #2827's Item.lua and ModParser.lua.
+    def idol_stats(*idols: str) -> dict[str, Any]:
+        runes = "".join(f"Rune: {idol}\n" for idol in idols)
+        chest = f"Rarity: RARE\nFox Chest\nHexer's Robe\nSockets: S S\n{runes}Implicits: 0\n"
+        xml = _minimal_pob_xml(
+            skills=[("Lightning Conduit", [])], items=[(1, "Body Armour", chest)]
+        )
+        legacy_bridge.call("load_build_xml", {"slot": "ov_fox", "xml": xml})
+        return legacy_bridge.call("get_build_summary", {"slot": "ov_fox"})["stats"]
 
-    legacy_bridge.set_patch_overlay("1.0")
-    legacy_bridge.call("load_build_xml", {"slot": "ov_fox", "xml": fox_xml})
-    fox_on_dps = legacy_bridge.call("get_build_summary", {"slot": "ov_fox"})["stats"]["TotalDPS"]
-    assert pytest.approx(fox_on_dps, rel=1e-4) == plain_dps
+    for mode in ("off", "1.0"):
+        legacy_bridge.set_patch_overlay(mode)
+        plain = idol_stats()
+        fox = idol_stats("Fox Idol")
+        hawk = idol_stats("Hawk Idol")
+        both = idol_stats("Fox Idol", "Hawk Idol")
+        assert plain["TotalDPS"] > 0
+        assert fox["TotalDPS"] == both["TotalDPS"] == plain["TotalDPS"]
+        assert hawk["ColdResist"] == plain["ColdResist"]
+        assert both["ColdResist"] == plain["ColdResist"] + 12
 
     # D. A socket-bound rune imported as a Chakra item must be reported as unplaced.
     tattoo_xml = (
@@ -778,6 +765,34 @@ def test_lua_1_0_overlay_removed_supports_and_radius_jewels_and_fox_idol(
     assert '"Crystallised Immunities"' in opt_lua
     assert '"Crystal Immunities"' in opt_lua
     legacy_bridge.set_patch_overlay("1.0")
+
+
+def test_fox_idol_bonded_quality_in_charge_audit(live_bridge: Pob2Bridge) -> None:
+    # Exported rune text lists +5% even when inactive. With Wisdom of the Maji,
+    # Barrage's alternate quality gives floor(5 * 0.5) = 2% charge retention.
+    chest = (
+        "Rarity: RARE\nFox Chest\nHexer's Robe\nSockets: S\nRune: Fox Idol\nImplicits: 2\n"
+        "{enchant}{rune}Bonded: +5% to Quality of all Skills\n"
+        "{enchant}{rune}Other Idols socketed in this item gain the benefits "
+        "of their Bonded modifiers\n"
+    )
+    for maji, retention, suspect in ((False, 98, True), (True, 98, False), (True, 97, True)):
+        xml = _minimal_pob_xml_with_nodes(
+            tree_version="1_0",
+            class_name="Druid",
+            ascendancy_name="Shaman",
+            nodes=[35535, 33824, 42253] if maji else [35535],
+            skills=[("Barrage", [])],
+            items=[
+                (1, "Body Armour", chest + f"{retention}% chance to not remove Charges\n"),
+                (2, "Weapon 1", "Rarity: RARE\nTest Bow\nShortbow\nImplicits: 0\n"),
+            ],
+            custom_mods="Gem Quality grants Socketed Skills an additional effect",
+            config_inputs={"useFrenzyCharges": ("boolean", "true")},
+        ).replace('ascendClassId="0"', 'ascendClassId="2"')
+        live_bridge.call("load_build_xml", {"slot": "fox_audit", "xml": xml})
+        audit = live_bridge.call("audit_build", {"slot": "fox_audit"})
+        assert ("useFrenzyCharges" in {c["key"] for c in audit["culprits"]}) is suspect
 
 
 def test_lua_1_0_overlay_tier2_ailments_and_exposure_and_what_if_scope(

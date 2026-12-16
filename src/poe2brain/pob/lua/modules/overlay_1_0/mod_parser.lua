@@ -85,10 +85,6 @@ return function(ctx, core, parseOverlay10ModLine)
 	do
 		if type(modLib) == "table" and type(origParseMod) == "function" then
 			modLib.parseMod = function(line, isComb)
-				-- Native 1.0 ModRunes adds "Other" to the Fox Idol line, but ModParser omits it.
-				if line == "Other Idols socketed in this item gain the benefits of their Bonded modifiers" then
-					return { makeMod("SocketedIdolsUseBondedModifiers", "FLAG", true, 0, 0) }, nil
-				end
 				if isPatch10OverlayActive(ctx.build) and parseOverlay10ModLine then
 					local customList = parseOverlay10ModLine(line)
 					if customList then

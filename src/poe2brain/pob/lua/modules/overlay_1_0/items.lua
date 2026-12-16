@@ -4,35 +4,16 @@
 
 return function(ctx, catalog, core)
 	local common = ctx.common
-	local data = ctx.data
 	local RENAMED_BASES_1_0_TO_0_5 = catalog.RENAMED_BASES_1_0_TO_0_5
 	local RENAMED_RUNES_1_0_TO_0_5 = catalog.RENAMED_RUNES_1_0_TO_0_5
 	local normKey = core.normKey
 	local recordPendingUnmodeled = core.recordPendingUnmodeled
-	local hasNative10Data = core.hasNative10Data
 	local isPatch10OverlayActive = core.isPatch10OverlayActive
 	local useQualityCap50 = core.useQualityCap50
 	local useUniqueFixes10 = core.useUniqueFixes10
 	local useFocusArmourScale10 = core.useFocusArmourScale10
 	local resolveProxyBase10 = core.resolveProxyBase10
 	local upstreamHandlesArcaneArcheryWand = core.upstreamHandlesArcaneArcheryWand
-
-	-- Helper: check whether a runeModLine is Fox Idol's own bonded modifier on Body Armour.
-	local foxIdolBodyBondedLines = {}
-	do
-		local foxEntry = data and data.itemMods and data.itemMods.Runes and data.itemMods.Runes["Fox Idol"]
-		local bodyEntry = foxEntry and foxEntry["body armour"]
-		if bodyEntry and type(bodyEntry.bonded) == "table" then
-			for _, ln in ipairs(bodyEntry.bonded) do
-				if type(ln) == "string" then
-					foxIdolBodyBondedLines[ln:lower()] = true
-					foxIdolBodyBondedLines[("bonded: " .. ln):lower()] = true
-				end
-			end
-		end
-		foxIdolBodyBondedLines["+5% to quality of all skills"] = true
-		foxIdolBodyBondedLines["bonded: +5% to quality of all skills"] = true
-	end
 
 	local function itemHasRune(item, targetName)
 		if not item or type(item.runes) ~= "table" then
@@ -43,20 +24,6 @@ return function(ctx, catalog, core)
 			if normKey(rn) == wantLow then
 				return true
 			end
-		end
-		return false
-	end
-
-	local function isFoxIdolSelfBondedLine(modLine)
-		if not modLine or not modLine.bonded then
-			return false
-		end
-		local low = tostring(modLine.line or ""):lower():match("^%s*(.-)%s*$")
-		if foxIdolBodyBondedLines[low] then
-			return true
-		end
-		if low:find("to quality of all skills", 1, true) then
-			return true
 		end
 		return false
 	end
@@ -755,47 +722,13 @@ return function(ctx, catalog, core)
 		return out
 	end
 
-	-- Hook Item:GetActiveModListForSlotNum to:
-	--   1. Strip Fox Idol's self-bonded modifier on Body Armour (1.0)
-	--   2. Apply 50% halving to Equipped Wand (including socketed Augments & +Levels) under Arcane Archery
-	--   3. Apply 50% halving to Equipped Focus (including socketed Augments) when Instruments of Power
-	--      is supplied via customMods (outside tree nodesModsList)
+	-- Scale equipped Wands for Arcane Archery and Foci for custom Instruments of Power.
 	do
 		local origGetActive = common.classes.Item.GetActiveModListForSlotNum
 		if type(origGetActive) == "function" then
 			function common.classes.Item:GetActiveModListForSlotNum(slotNum, canUseBonded)
 				local overlayOn = isPatch10OverlayActive(ctx.build)
-				local stripFox = (overlayOn or hasNative10Data)
-					and self.type == "Body Armour"
-					and not canUseBonded
-					and self.socketedIdolsUseBondedModifiers
-					and itemHasRune(self, "Fox Idol")
-				local wantedStateKey = (canUseBonded and "all" or self.socketedIdolsUseBondedModifiers and "idol" or "none")
-					.. (stripFox and ":p10_nofox" or "")
-				if self._p10BondedCacheKey ~= wantedStateKey then
-					self.activeBondedState = nil
-					self._p10BondedCacheKey = wantedStateKey
-				end
-				local res
-				if not stripFox then
-					res = origGetActive(self, slotNum, canUseBonded)
-				else
-					local savedLists = {}
-					for idx, modLine in ipairs(self.runeModLines or {}) do
-						if isFoxIdolSelfBondedLine(modLine) and modLine.bondedModList then
-							savedLists[idx] = modLine.bondedModList
-							modLine.bondedModList = nil
-						end
-					end
-					local ok, r = pcall(origGetActive, self, slotNum, canUseBonded)
-					for idx, origList in pairs(savedLists) do
-						self.runeModLines[idx].bondedModList = origList
-					end
-					if not ok then
-						error(r, 0)
-					end
-					res = r
-				end
+				local res = origGetActive(self, slotNum, canUseBonded)
 				if type(res) == "table" and self.base then
 					if overlayOn and ctx._p10InitEnvArcaneArchery and not upstreamHandlesArcaneArcheryWand and self.base.type == "Wand" then
 						return cloneAndScaleModList10(res, 0.5, "_p10ArcaneArcheryScaled")

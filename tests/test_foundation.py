@@ -18,6 +18,7 @@ from poe2brain.cli import app
 from poe2brain.config import (
     BUNDLED_DATA_DIR,
     DEFAULT_LEAGUE,
+    POB2_PINNED_COMMIT,
     POE2_PATCH,
     REPO_ROOT,
     USER_AGENT,
@@ -1066,12 +1067,12 @@ def test_sync_gamedata_build_database_synthetic_roundtrip(tmp_path: Path) -> Non
 
 
 def test_pob2_additional_attack_time_pin() -> None:
-    from poe2brain.config import POB2_PINNED_COMMIT, get_pob2_paths
+    from poe2brain.pob.bootstrap import read_pob2_manifest_commit
 
     paths = get_pob2_paths()
     if not paths.src_dir.is_dir():
         pytest.skip("Native PoB2 runtime unavailable")
-    assert POB2_PINNED_COMMIT == "3d6df1a6600976d50131baa5698e606f31e51db5"
+    assert read_pob2_manifest_commit(paths) == POB2_PINNED_COMMIT
     skills = (paths.src_dir / "Data/Skills/act_str.lua").read_text()
     for name, seconds in (("Bloodied Blade", 0.5), ("Sand Scour", 0.25)):
         skill = skills.split(f'name = "{name}"', 1)[1].split("\n}", 1)[0]
