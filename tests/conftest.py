@@ -41,7 +41,8 @@ from poe2brain.pob.service import _close_default_build_service
 # bootstrapped PoB2 runtime (read-only during tests).
 _XDIST_CACHE_DIR: Path | None = None
 if os.environ.get("PYTEST_XDIST_WORKER") and not os.environ.get("POE2BRAIN_CACHE_DIR"):
-    os.environ.setdefault("POE2BRAIN_POB2_DIR", str(get_pob2_dir()))
+    if not os.environ.get("POE2BRAIN_POB2_DIR"):
+        os.environ["POE2BRAIN_POB2_DIR"] = str(get_pob2_dir())
     _XDIST_CACHE_DIR = Path(
         tempfile.mkdtemp(prefix=f"poe2brain-{os.environ['PYTEST_XDIST_WORKER']}-")
     )
