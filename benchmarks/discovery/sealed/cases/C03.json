@@ -57,8 +57,7 @@
   ],
   "required_mechanism_tags": [
    "M3.minion_revive_feedback",
-   "M5.chance_sum_to_certainty",
-   "M3.flask_charge_loop"
+   "M5.chance_sum_to_certainty"
   ],
   "growth_class": "unbounded_counter",
   "live_status": "unverified",

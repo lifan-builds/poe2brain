@@ -123,7 +123,7 @@ def oracle_hypotheses(snapshot: dict, gt: dict) -> list[dict]:
     chain = []
     for e in gt["causal_graph"]["edges"]:
         s, d = ref[e["src"]], ref[e["dst"]]
-        ev = next((ln[:24] for r in (s, d) for ln in text.get(r, [])), None)
+        ev = next((ln for r in (s, d) for ln in text.get(r, [])), None)
         chain.append({"src": s, "dst": d, "type": e["type"], "evidence_lines": [ev] if ev else []})
     return [
         {
@@ -143,7 +143,7 @@ def run_all(out_dir: Path, db_path: Path = DEFAULT_DB) -> dict:
 
     out_dir = Path(out_dir)
     build_benchmark(out_dir, db_path)
-    report = scan_mechanical_sleepers(limit=20).model_dump(mode="json")
+    report = scan_mechanical_sleepers(db_path=db_path, limit=20).model_dump(mode="json")
     runs = {
         "baseline": {
             "name": "poe2brain.sleeper_scanner (projected)",

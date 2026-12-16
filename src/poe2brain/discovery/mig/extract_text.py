@@ -93,6 +93,10 @@ class TextRule:
     gain: Callable[[re.Match[str]], float | None] | None = None
     bound: Callable[[re.Match[str]], str | None] | None = None
     condition: str | None = None
+    skip_hypothetical: bool = False
+
+
+_HYPOTHETICAL_RE = re.compile(r"\b(?:unless|if|except|whether)\b[^.;,]*$", re.IGNORECASE)
 
 
 def _r(
@@ -357,6 +361,7 @@ RULES: tuple[TextRule, ...] = (
         r"can only)\b",
         "q:cap",
         bound=lambda m: _slug(re.sub(r"\d+", "n", m.group(1))),
+        skip_hypothetical=True,
     ),
     # persists_across_weapon_swap
     _r(
@@ -390,6 +395,8 @@ def extract_line(
     ev = tuple(dict.fromkeys(evidence)) or (line,)
     for rule in RULES:
         for m in rule.pattern.finditer(line):
+            if rule.skip_hypothetical and _HYPOTHETICAL_RE.search(line[: m.start()]):
+                continue
             dst = rule.dst(m)
             a, b = (dst, src) if rule.inbound else (src, dst)
             out.append(

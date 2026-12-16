@@ -105,12 +105,6 @@
      "n6",
      "persists_across_weapon_swap",
      "persistent skill keeps set I modifiers while set II inflates the live cost"
-    ],
-    [
-     "n4",
-     "n3",
-     "scales_per_stack_or_projectile",
-     "higher cost -> more chaos gain, displayed DPS overflows"
     ]
    ],
    "critical_edges": [

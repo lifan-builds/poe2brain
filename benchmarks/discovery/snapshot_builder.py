@@ -317,7 +317,7 @@ class Materializer:
             for r, _, f in bucket
             if r != ref and r not in exclude and r.partition("@")[0] not in exclude
         )
-        return [r for _, r in scored[:k]]
+        return list(dict.fromkeys(r for _, r in scored))[:k]
 
 
 def _apply_subs(lines: list[str], subs: list[list[str]]) -> list[str]:

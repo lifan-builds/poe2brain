@@ -35,7 +35,6 @@ SPOILER_PATTERNS = (
     r"\bladder\b",
     r"\bC(?:0[1-9]|1[0-2])\b",
 )
-NON_EID_PREFIXES = ("q:", "ev:", "res:")
 
 
 def load(path: Path) -> dict:
@@ -47,26 +46,34 @@ def spoiler_lint(snapshot: dict) -> list[str]:
     return [p for p in SPOILER_PATTERNS if re.search(p, blob, re.IGNORECASE)]
 
 
-def corpus(snapshot: dict) -> dict[str, str]:
+def corpus(snapshot: dict) -> dict[str, list[str]]:
+    """Verbatim source lines per eid/fid (tooltip lines, quality lines, stat ids, fact text)."""
     out = {
-        e["eid"]: " \n".join(
-            e["text"] + e.get("quality_text", []) + e.get("alt_quality_text", []) + e["stat_ids"]
-        )
+        e["eid"]: [
+            *e["text"],
+            *e.get("quality_text", []),
+            *e.get("alt_quality_text", []),
+            *e["stat_ids"],
+        ]
         for e in snapshot["entities"]
     }
-    out.update({f["fid"]: f["statement"] for f in snapshot["mechanics_facts"]})
+    out.update({f["fid"]: [f["statement"]] for f in snapshot["mechanics_facts"]})
     return out
 
 
-def grounded(hyp: dict, text: dict[str, str]) -> bool:
-    """Every edge touching a snapshot eid/fid must cite a verbatim line of that entity/fact."""
+def _line_key(line: str) -> str:
+    return " ".join(line.split()).lower()
+
+
+def grounded(hyp: dict, text: dict[str, list[str]]) -> bool:
+    """Every edge touching a snapshot eid/fid must cite a complete source line of that ref."""
     n_grounded = 0
     for edge in hyp.get("causal_chain", []):
         refs = [r for r in (edge["src"], edge["dst"]) if r in text]
         if not refs:
             continue
-        lines = edge.get("evidence_lines") or []
-        if not any(ln and ln.lower() in text[r].lower() for ln in lines for r in refs):
+        cited = {_line_key(ln) for ln in edge.get("evidence_lines") or [] if ln and ln.strip()}
+        if not any(_line_key(src) in cited for r in refs for src in text[r]):
             return False
         n_grounded += 1
     return n_grounded > 0
@@ -85,26 +92,19 @@ def hit_credit(hyp: dict, gt: dict, *, blind: bool = False) -> float:
     return best
 
 
-def _norm(ref: str) -> str:
-    return "q:*" if ref.startswith(NON_EID_PREFIXES) else ref
-
-
 def explanation_score(hyp: dict, gt: dict) -> int:
+    """0-3 credit; critical edges match as complete directed `(type, src, dst)` tuples."""
     graph = gt["causal_graph"]
     ref = {n["nid"]: n["ref"] for n in graph["nodes"]}
     crit = [graph["edges"][i] for i in graph["critical_edges"]]
-    chain = hyp.get("causal_chain", [])
-    have = {(e["type"], _norm(e["src"])) for e in chain} | {
-        (e["type"], _norm(e["dst"])) for e in chain
-    }
-    matched = sum(
-        1
-        for e in crit
-        if (e["type"], _norm(ref[e["src"]])) in have or (e["type"], _norm(ref[e["dst"]])) in have
-    )
+    have = {(e["type"], e["src"], e["dst"]) for e in hyp.get("causal_chain", [])}
+    matched = sum(1 for e in crit if (e["type"], ref[e["src"]], ref[e["dst"]]) in have)
+    tags = {t for t in hyp.get("mechanism_tags", []) if not t.startswith("M0")}
+    if not tags:
+        return 0  # M0.* heuristic signals carry no causal mechanism
     coarse_gt = {t.split(".")[0] for t in gt["required_mechanism_tags"]}
-    coarse_ok = bool(coarse_gt & {t.split(".")[0] for t in hyp.get("mechanism_tags", [])})
-    fine_ok = bool(set(gt["required_mechanism_tags"]) & set(hyp.get("mechanism_tags", [])))
+    coarse_ok = bool(coarse_gt & {t.split(".")[0] for t in tags})
+    fine_ok = bool(set(gt["required_mechanism_tags"]) & tags)
     if matched == len(crit) and fine_ok and hyp.get("growth_class") == gt.get("growth_class"):
         return 3
     if coarse_ok and matched * 2 >= len(crit):
@@ -132,7 +132,9 @@ def evaluate(bench_dir: Path, run_dir: Path) -> dict:
     for f in fixtures:
         snap = load(f)
         gt = load(bench_dir / "ground_truth" / f"{f.stem}.gt.json")
-        hs = sorted(hyps[f.stem]["hypotheses"], key=lambda h: h["rank"])[: snap["task"]["top_k"]]
+        top_k = snap["task"]["top_k"]
+        ranked = sorted(hyps[f.stem]["hypotheses"], key=lambda h: h["rank"])
+        hs = [h for h in ranked if h["rank"] <= top_k][:top_k]
         text = corpus(snap)
         first = _first_hit(hs, gt, blind=False)
         blind = _first_hit(hs, gt, blind=True)

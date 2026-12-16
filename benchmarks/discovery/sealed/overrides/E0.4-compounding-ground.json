@@ -7,7 +7,7 @@
    "ref": "gem:Incinerate",
    "op": "append_text",
    "text": [
-    "Ignites from a single use of this Skill Compound if not from Ignited Ground"
+    "Ignites from a single use of this Skill Compound"
    ]
   }
  ],

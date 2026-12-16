@@ -223,3 +223,21 @@ def test_real_pob2_checkout_flags_known_unmodeled_entities(cases: list[tuple[dic
         "Explosive Shot",
         "Atmospheric Mana",
     } <= flagged
+
+
+def test_hypothetical_exception_is_not_a_cap() -> None:
+    def caps(line: str) -> list[MigEdge]:
+        return [e for e in extract_line("E1", line, "stat_template") if e.type == "caps_or_clamps"]
+
+    assert not caps("Explosions are Hits for Ignite unless the source states it cannot Ignite.")
+    assert [e.bound for e in caps("Explosive Shot cannot Ignite")] == ["cannot"]
+    assert [e.bound for e in caps("Cannot Ignite")] == ["cannot"]
+
+
+def test_audit_detects_embedded_six_and_seven_character_names(tmp_path: Path) -> None:
+    from benchmarks.discovery.evaluator.zero_hardcoding_audit import scan_file
+
+    src = tmp_path / "x.py"
+    src.write_text('A = "Barrage supported"\nB = "Spirit pool"\n', encoding="utf-8")
+    hits = scan_file(src, {"barrage"})
+    assert [h["line"] for h in hits] == [1]

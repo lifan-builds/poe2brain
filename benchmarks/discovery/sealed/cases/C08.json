@@ -98,7 +98,7 @@
      "n2",
      "n3",
      "consumes_resource",
-     "each use removes 100% of a nearby minion's life"
+     "each use removes Life equal to 100% of YOUR maximum Life from a nearby minion that has at least that much Life"
     ],
     [
      "n4",
@@ -116,7 +116,7 @@
      "n3",
      "n4",
      "triggers_on_event",
-     "drained minions die"
+     "conditional: a minion dies once repeated drains reduce its Life to 0"
     ]
    ],
    "critical_edges": [

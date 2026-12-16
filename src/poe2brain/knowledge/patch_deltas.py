@@ -866,7 +866,11 @@ def extract_added_unique_mods(
     return added
 
 
-_REROLL_PREV_RE = re.compile(r"\(\s*(?:previously|was|were)\s+([^()]*)\)", re.IGNORECASE)
+_REROLL_PREV_RE = re.compile(
+    r"\(\s*(both\s+)?(previously|was|were)\s+(both\s+)?([^()]*)\)", re.IGNORECASE
+)
+_REROLL_CLAUSE_CUT_RE = re.compile(r"(?:\.\s+|;\s*|,\s*|\)\s*)")
+_REROLL_AND_SPLIT_RE = re.compile(r"\s+and\s+(?=[+-]?\(?\d)")
 _REROLL_BOUNDARY_RE = re.compile(
     r"(?:\.\s+|;\s*|,\s*|\)\s*|\s+and\s+(?=[+-]?\(?\d))"
 )
@@ -946,13 +950,18 @@ def extract_rerolled_unique_mods(
         for m in _REROLL_PREV_RE.finditer(line):
             head = line[last : m.start()]
             last = m.end()
-            if re.match(r"\(\s*(?:both|were)\b", m.group(0), re.IGNORECASE):
+            if m.group(2).lower() == "were":
                 continue
-            cuts = [b.end() for b in _REROLL_BOUNDARY_RE.finditer(head)]
-            clause = _REROLL_LEAD_RE.sub("", head[cuts[-1] if cuts else 0 :].strip()).strip()
-            prev = m.group(1).strip()
-            if clause and _note_values(clause) and _note_values(prev):
-                out.append((clause, prev))
+            shared = bool(m.group(1) or m.group(3))
+            cut_re = _REROLL_CLAUSE_CUT_RE if shared else _REROLL_BOUNDARY_RE
+            cuts = [b.end() for b in cut_re.finditer(head)]
+            segment = head[cuts[-1] if cuts else 0 :].strip()
+            parts = _REROLL_AND_SPLIT_RE.split(segment) if shared else [segment]
+            prev = m.group(4).strip()
+            for part in parts:
+                clause = _REROLL_LEAD_RE.sub("", part.strip()).strip()
+                if clause and _note_values(clause) and _note_values(prev):
+                    out.append((clause, prev))
     return out
 
 
@@ -1024,15 +1033,37 @@ def rollback_unique_1_0_rerolls(
     """Inverse of the 1.0 reroll merge: restore `(previously ...)` values for pre-1.0 epochs."""
     pairs: list[tuple[str, str]] = []
     for clause, prev in extract_rerolled_unique_mods(delta, unique_rolls=unique_rolls):
-        old_vals = _note_values(prev)
-        if len(old_vals) != len(_note_values(clause)):
+        old_vals, n_new = _note_values(prev), len(_note_values(clause))
+        if len(old_vals) > n_new:
             continue
-        it = iter(old_vals)
-        rev = _NOTE_VALUE_RE.sub(
-            lambda m, it=it: _fmt_note_value(next(it), m["sign"] == "+"), clause
-        )
-        pairs.append((rev, clause))
+        k = _rollback_offset(clause, prev, len(old_vals), n_new)
+        pos = iter(range(n_new))
+
+        def restore(m: re.Match[str], pos=pos, k=k, old_vals=old_vals) -> str:
+            j = next(pos)
+            if k <= j < k + len(old_vals):
+                return _fmt_note_value(old_vals[j - k], m["sign"] == "+")
+            return m.group(0)
+
+        pairs.append((_NOTE_VALUE_RE.sub(restore, clause), clause))
     return _apply_unique_rerolls(list(explicits), pairs)
+
+
+def _rollback_offset(clause: str, prev: str, n_old: int, n_new: int) -> int:
+    """Position of the abbreviated `(previously ...)` values inside the current clause.
+
+    `(previously 3%)` replaces the first value; `(previously every 2-3 times ...)` replaces the
+    value preceded by the same word ("every") in the current clause.
+    """
+    first = _NOTE_VALUE_RE.search(prev)
+    lead = re.findall(r"[a-z]+", prev[: first.start()].lower()) if first else []
+    if lead:
+        for k, vm in enumerate(_NOTE_VALUE_RE.finditer(clause)):
+            if k + n_old <= n_new and re.findall(r"[a-z]+", clause[: vm.start()].lower())[-1:] == [
+                lead[-1]
+            ]:
+                return k
+    return 0
 
 
 def merge_unique_1_0_delta_mods(

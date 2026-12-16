@@ -25,8 +25,34 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DB = REPO_ROOT / "data" / "poe2.sqlite"
 DEFAULT_SCAN_ROOT = REPO_ROOT / "src" / "poe2brain" / "discovery"
+# Core stat / resource / ailment vocabulary that also happens to be an entity name.
 GENERIC_WORDS = frozenset(
-    {"life", "mana", "energy shield", "strength", "intelligence", "dexterity", "armour", "evasion"}
+    {
+        "life",
+        "mana",
+        "energy shield",
+        "strength",
+        "intelligence",
+        "dexterity",
+        "armour",
+        "evasion",
+        "accuracy",
+        "attributes",
+        "spirit",
+        "freeze",
+        "flammability",
+        "knockback",
+        "impale",
+        "pinned",
+        "phasing",
+        "skill speed",
+        "fire damage",
+        "chaos damage",
+        "physical damage",
+        "life leech",
+        "mana leech",
+        "runic ward",
+    }
 )
 _NO_RENAME_KEYS = frozenset(
     {
@@ -69,9 +95,7 @@ def scan_file(path: Path, names: set[str]) -> list[dict]:
         if len(low) < 6:
             continue
         found = [
-            n
-            for n in names
-            if n == low or (len(n) >= 8 and re.search(rf"(?<![\w']){re.escape(n)}(?![\w'])", low))
+            n for n in names if n == low or re.search(rf"(?<![\w']){re.escape(n)}(?![\w'])", low)
         ]
         if found:
             hits.append(

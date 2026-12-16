@@ -199,6 +199,41 @@ def test_uniques_table_is_consistent_with_patch_1_0_unique_deltas() -> None:
     assert "(200-300)% increased Flammability Magnitude" in fair_mods
     assert "(75-100)% increased Ignite Magnitude" in fair_mods
     assert not any(m.startswith(("(30-50)%", "(10-20)%")) for m in fair_mods)
+    (hinekora,) = con.execute(
+        "SELECT explicits_json FROM uniques WHERE name = ?", ("Hinekora's Sight",)
+    ).fetchone()
+    assert {"+(500-1000) to Accuracy Rating", "+(500-1000) to Evasion Rating"} <= set(
+        json.loads(hinekora)
+    ), "'(both previously 300-600)' must reroll both modifiers"
+
+
+def test_unique_reroll_rollback_restores_abbreviated_previous_values() -> None:
+    from poe2brain.knowledge.patch_deltas import (
+        extract_rerolled_unique_mods,
+        load_1_0_deltas,
+        rollback_unique_1_0_rerolls,
+    )
+
+    deltas_path = REPO_ROOT / "data" / "patch_1_0_deltas.json"
+    deltas = {d.name: d for d in load_1_0_deltas(deltas_path=deltas_path)}
+    assert extract_rerolled_unique_mods(deltas["Hinekora's Sight"]) == [
+        ("+500-1000 Accuracy rating", "300-600"),
+        ("+500-1000 Evasion Rating", "300-600"),
+    ]
+    rathpith = rollback_unique_1_0_rerolls(
+        [
+            "Non-Channelling Spells have 1% increased Critical Hit Chance per 100 maximum Life",
+            "Non-Channelling Spells deal 7% increased Damage per 100 maximum Life",
+        ],
+        deltas["Rathpith Globe"],
+    )
+    assert rathpith == [
+        "Non-Channelling Spells have 3% increased Critical Hit Chance per 100 maximum Life",
+        "Non-Channelling Spells deal 6% increased Damage per 100 maximum Life",
+    ]
+    assert rollback_unique_1_0_rerolls(
+        ["Gain 1 Explosive Rhythm every (1-2) times you use a Grenade Skill"], deltas["Redemption"]
+    ) == ["Gain 1 Explosive Rhythm every (2-3) times you use a Grenade Skill"]
 
 
 def test_mechanics_facts_cover_1_0_hotfixes_and_match_sqlite_and_glossary() -> None:

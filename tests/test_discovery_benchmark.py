@@ -190,3 +190,110 @@ def test_contaminated_tuple_is_backed_by_held_out_regression_marker() -> None:
     c02 = json.loads((SEALED / "cases" / "C02.json").read_text(encoding="utf-8"))
     tainted = [t for t in c02["ground_truth"]["target_tuples"] if t.get("contaminated")]
     assert [sorted(t["core"]) for t in tainted] == [["gem:Incendiary Shot", "gem:Oil Grenade"]]
+
+
+def _case_files(out: Path, case_ref: str) -> tuple[dict, dict]:
+    idx = json.loads((out / "ground_truth" / "INDEX.json").read_text(encoding="utf-8"))
+    sid = next(s for s, v in idx.items() if v["case_ref"] == case_ref)
+    return (
+        json.loads((out / "fixtures" / f"{sid}.json").read_text(encoding="utf-8")),
+        json.loads((out / "ground_truth" / f"{sid}.gt.json").read_text(encoding="utf-8")),
+    )
+
+
+def test_explanation_requires_directed_critical_edges_and_non_m0_tags(
+    bench: tuple[Path, dict],
+) -> None:
+    out, _ = bench
+    snap, gt = _case_files(out, "C01")
+    (oracle,) = runners.oracle_hypotheses(snap, gt)
+    assert score.explanation_score(oracle, gt) == 3
+    reversed_chain = dict(
+        oracle,
+        causal_chain=[dict(e, src=e["dst"], dst=e["src"]) for e in oracle["causal_chain"]],
+    )
+    assert score.explanation_score(reversed_chain, gt) < 3
+    renamed_qty = dict(
+        oracle,
+        causal_chain=[
+            dict(e, src="q:other" if e["src"].startswith("q:") else e["src"])
+            for e in oracle["causal_chain"]
+        ],
+    )
+    assert score.explanation_score(renamed_qty, gt) < 3
+    assert score.explanation_score(dict(oracle, mechanism_tags=["M0.patch_delta_only"]), gt) == 0
+
+
+def test_grounding_needs_complete_source_lines(bench: tuple[Path, dict]) -> None:
+    out, _ = bench
+    snap, gt = _case_files(out, "C01")
+    text = score.corpus(snap)
+    eid = gt["target_tuples"][0]["core_eids"][0]
+    line = next(ln for ln in text[eid] if "Spectral Fire" in ln)
+    hyp = {"causal_chain": [{"src": eid, "dst": "q:x", "type": "enables", "evidence_lines": ["a"]}]}
+    assert not score.grounded(hyp, text)
+    hyp["causal_chain"][0]["evidence_lines"] = [line[:24]]
+    assert not score.grounded(hyp, text)
+    hyp["causal_chain"][0]["evidence_lines"] = [f"  {line.upper()} "]
+    assert score.grounded(hyp, text)
+
+
+def test_recall_cutoff_uses_reported_rank(bench: tuple[Path, dict], tmp_path: Path) -> None:
+    out, _ = bench
+    snap, gt = _case_files(out, "C01")
+    (oracle,) = runners.oracle_hypotheses(snap, gt)
+    run = tmp_path / "run"
+    run.mkdir()
+    for rank, expect in ((21, 0.0), (20, 1.0)):
+        doc = {
+            "schema_version": "discovery-hypotheses/1",
+            "snapshot_id": snap["snapshot_id"],
+            "engine": {"name": "t", "git_rev": "t", "detector_set": []},
+            "hypotheses": [dict(oracle, rank=rank)],
+        }
+        (run / f"{snap['snapshot_id']}.json").write_text(json.dumps(doc), encoding="utf-8")
+        row = next(r for r in score.evaluate(out, run)["rows"] if r["case"] == "C01")
+        assert row["recall@20"] == expect and row["recall@5"] == 0.0
+
+
+def test_runner_scans_the_selected_database(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import poe2brain.knowledge.sleeper_scanner as sleeper
+
+    seen: dict = {}
+
+    class _Report:
+        def model_dump(self, mode: str) -> dict:
+            return {"top_combos": [], "top_skills": [], "top_uniques": []}
+
+    def fake_scan(**kwargs: object) -> _Report:
+        seen.update(kwargs)
+        return _Report()
+
+    monkeypatch.setattr(runners, "build_benchmark", lambda out, db: {})
+    monkeypatch.setattr(sleeper, "scan_mechanical_sleepers", fake_scan)
+    custom = tmp_path / "custom.sqlite"
+    runners.run_all(tmp_path / "out", custom)
+    assert seen == {"db_path": custom, "limit": 20}
+
+
+def test_review_fixes_in_sealed_cases_and_overrides(bench: tuple[Path, dict]) -> None:
+    out, _ = bench
+    c03 = json.loads((SEALED / "cases" / "C03.json").read_text(encoding="utf-8"))
+    assert "M3.flask_charge_loop" not in c03["ground_truth"]["required_mechanism_tags"]
+    c11 = json.loads((SEALED / "cases" / "C11.json").read_text(encoding="utf-8"))
+    pairs = {(s, d) for s, d, *_ in c11["ground_truth"]["causal_graph"]["edges"]}
+    assert ("n3", "n4") in pairs and ("n4", "n3") not in pairs
+    c08 = json.loads((SEALED / "cases" / "C08.json").read_text(encoding="utf-8"))
+    assert "YOUR maximum Life" in c08["ground_truth"]["causal_graph"]["edges"][1][3]
+    snap, _gt = _case_files(out, "C10")
+    incinerate = next(e for e in snap["entities"] if e["name"] == "Incinerate")
+    assert "Ignites from a single use of this Skill Compound" in incinerate["text"]
+    assert not any("not from Ignited Ground" in t for t in incinerate["text"])
+
+
+def test_distractors_are_distinct_refs() -> None:
+    mat = snapshot_builder.Materializer(snapshot_builder.DEFAULT_DB)
+    refs = mat.distractor_refs("passive:Advanced Thaumaturgy@Gemling Legionnaire", 4, set())
+    assert len(refs) == len(set(refs)) == 4
