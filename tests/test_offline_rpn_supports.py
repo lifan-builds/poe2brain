@@ -5,12 +5,17 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+import sys
 import unicodedata
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from poe2brain.cli import app
+from poe2brain.config import REPO_ROOT, get_pob2_paths
+from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.service import KnowledgeService
 from poe2brain.knowledge.support_matcher import (
     SkillEffectSpec,
@@ -18,6 +23,8 @@ from poe2brain.knowledge.support_matcher import (
     diagnose_support_for_effect,
     evaluate_skill_type_rpn,
     format_skill_type_expression,
+    match_skills_for_support,
+    match_supports_for_skill,
     resolve_effective_skill_types,
 )
 from poe2brain.pob import BuildService, Pob2Bridge
@@ -205,6 +212,31 @@ def test_two_pass_fixed_point_add_skill_types_is_order_independent() -> None:
     eff_ba = resolve_effective_skill_types(base_skill, [sup_b, sup_a])
     assert eff_ab == eff_ba == frozenset({"Spell", "Hit", "Duration", "Cooldown"})
 
+    # Mutually-invalidating linked supports must also be deterministic & permutation-invariant
+    mut_a = SkillEffectSpec(
+        skill_id="MutA",
+        name="Mut A",
+        is_support=True,
+        skill_types=frozenset(),
+        minion_skill_types=frozenset(),
+        require_skill_types=("Spell",),
+        exclude_skill_types=("TagB",),
+        add_skill_types=("TagA",),
+    )
+    mut_b = SkillEffectSpec(
+        skill_id="MutB",
+        name="Mut B",
+        is_support=True,
+        skill_types=frozenset(),
+        minion_skill_types=frozenset(),
+        require_skill_types=("Spell",),
+        exclude_skill_types=("TagA",),
+        add_skill_types=("TagB",),
+    )
+    assert resolve_effective_skill_types(base_skill, [mut_a, mut_b]) == (
+        resolve_effective_skill_types(base_skill, [mut_b, mut_a])
+    ) == frozenset({"Spell", "Hit", "TagA", "TagB"})
+
 
 def test_offline_sub_skill_part_filtering_and_1_0_removed_filter() -> None:
     svc = KnowledgeService()
@@ -314,10 +346,181 @@ def test_reverse_support_lookup_en_zh_and_cli_endpoints() -> None:
     assert pob_by_data["support_name"] == "Controlled Destruction"
     assert any(s["name"] == "Spark" for s in pob_by_data["skills"])
 
+    # CLI validation: reject blank --by and conflicting mode flags
+    assert runner.invoke(app, ["pob", "supports", "--by", "   "]).exit_code != 0
+    assert (
+        runner.invoke(app, ["pob", "supports", "--by", "Rapid Attacks I", "--optimize"]).exit_code
+        != 0
+    )
+    assert (
+        runner.invoke(app, ["pob", "supports", "--by", "Rapid Attacks I", "--top", "5"]).exit_code
+        != 0
+    )
+    assert (
+        runner.invoke(app, ["wiki", "supports", "--by", "Rapid Attacks I", "--part", "1"]).exit_code
+        != 0
+    )
+    assert (
+        runner.invoke(
+            app, ["wiki", "supports", "--by", "Rapid Attacks I", "--no-lineage"]
+        ).exit_code
+        != 0
+    )
+    # Forward human output shows Status column when --include-unobtainable is active
+    res_unobt_table = runner.invoke(
+        app,
+        ["wiki", "supports", "Shockwave Totem", "--include-unobtainable", "--limit", "500"],
+    )
+    assert res_unobt_table.exit_code == 0, res_unobt_table.output
+    assert "Status" in res_unobt_table.output
+    assert "unobtainable" in res_unobt_table.output
+
+
+def test_missing_rpn_rule_gap_limits_and_unobtainable_with_support() -> None:
+    svc = KnowledgeService()
+
+    # Known gem in `gems` catalog without an RPN rule row reports explicit gap (not "Unknown")
+    with pytest.raises(LookupError, match="no offline RPN rule row"):
+        svc.match_skills_for_support("Break Posture")
+    with pytest.raises(LookupError, match="Unknown support gem"):
+        svc.match_skills_for_support("DefinitelyNotARealPoE2Gem999")
+
+    # limit=0 returns 0 rows (not unlimited); negative limit raises ValueError
+    zero_fwd = svc.match_supports_for_skill("Spark", limit=0)
+    assert zero_fwd.count == 0
+    assert zero_fwd.supports == []
+    assert zero_fwd.total_compatible > 100
+
+    zero_rev = svc.match_skills_for_support("Controlled Destruction", limit=0)
+    assert zero_rev.count == 0
+    assert zero_rev.skills == []
+    assert zero_rev.total_compatible > 20
+
+    with pytest.raises(ValueError, match="limit must be >= 0"):
+        svc.match_supports_for_skill("Spark", limit=-1)
+    with pytest.raises(ValueError, match="limit must be >= 0"):
+        svc.match_skills_for_support("Controlled Destruction", limit=-2)
+
+    # Unobtainable --with-support rejected by default, allowed with include_unobtainable=True
+    with pytest.raises(ValueError, match="unobtainable"):
+        svc.match_supports_for_skill("Spark", with_supports=["Alignment I"])
+    opt_in = svc.match_supports_for_skill(
+        "Spark", with_supports=["Alignment I"], include_unobtainable=True
+    )
+    assert opt_in.with_supports == ["Alignment I"]
+
+
+def test_i18n_fallback_when_entity_names_i18n_table_absent(tmp_path: Path) -> None:
+    """Freshly synced DBs with `entity_names` but without `entity_names_i18n` must resolve
+    Chinese aliases without raising sqlite3.OperationalError."""
+    scripts_dir = str(REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from gamedata.schema import ensure_rpn_support_tables
+
+    db_path = tmp_path / "no_i18n_table.sqlite"
+    con = sqlite3.connect(db_path)
+    cur = con.cursor()
+    cur.executescript(
+        """
+        CREATE TABLE gems (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            gem_kind TEXT NOT NULL,
+            alias_ids_json TEXT NOT NULL DEFAULT '[]',
+            is_live_poe2 INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE TABLE entity_names (
+            category TEXT NOT NULL,
+            en_name TEXT NOT NULL,
+            locale TEXT NOT NULL,
+            zh_name TEXT NOT NULL,
+            PRIMARY KEY (category, en_name, locale, zh_name)
+        );
+        """
+    )
+    ensure_rpn_support_tables(cur)
+    cur.execute(
+        "INSERT INTO gems VALUES ('Metadata/Items/Gems/SkillGemSpark', 'Spark', 'active', '[]', 1)"
+    )
+    cur.execute(
+        "INSERT INTO gems VALUES "
+        "('Metadata/Items/Gems/SupportGemCD', 'Controlled Destruction', 'support', '[]', 1)"
+    )
+    cur.execute(
+        "INSERT INTO entity_names VALUES ('skill', 'Spark', 'zh-CN', '电球测试别名')"
+    )
+    cur.execute(
+        "INSERT INTO entity_names VALUES "
+        "('skill', 'Controlled Destruction', 'zh-CN', '精确破坏测试别名')"
+    )
+    cur.execute(
+        "INSERT INTO skill_effect_types VALUES "
+        "('SparkPlayer', 'Spark', 0, '[\"Spell\",\"Hit\"]', '[]', '[]', '[]', '[]', "
+        "0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 3)"
+    )
+    cur.execute(
+        "INSERT INTO skill_effect_types VALUES "
+        "('SupportCDPlayer', 'Controlled Destruction', 1, '[]', '[]', "
+        "'[\"Hit\",\"Spell\",\"AND\"]', '[]', '[]', 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 3)"
+    )
+    cur.execute(
+        "INSERT INTO gem_granted_effects VALUES "
+        "('Metadata/Items/Gems/SkillGemSpark', 'Metadata/Items/Gems/SkillGemSpark', "
+        "'Spark', 0, 'SparkPlayer', 0, NULL, '[]', 0, 0, 1)"
+    )
+    cur.execute(
+        "INSERT INTO gem_granted_effects VALUES "
+        "('Metadata/Items/Gems/SupportGemCD', 'Metadata/Items/Gems/SupportGemCD', "
+        "'Controlled Destruction', 0, 'SupportCDPlayer', 1, 1, '[\"Controlled Destruction\"]', "
+        "0, 0, 1)"
+    )
+    con.commit()
+    con.close()
+
+    with GamedataDB(db_path, auto_sync=False) as db:
+        fwd = match_supports_for_skill(db, "电球测试别名")
+        assert fwd.skill_name == "Spark"
+        assert [s.name for s in fwd.supports] == ["Controlled Destruction"]
+
+        rev = match_skills_for_support(db, "精确破坏测试别名")
+        assert rev.support_name == "Controlled Destruction"
+        assert [s.name for s in rev.skills] == ["Spark"]
+
+
+def test_sync_rpn_refresh_preserves_retained_counts_when_pob_missing(tmp_path: Path) -> None:
+    """Missing PoB2 Lua inputs during refresh must return retained counts, never false zeroes."""
+    scripts_dir = str(REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from gamedata.schema import ensure_rpn_support_tables
+    from sync_gamedata import _refresh_skill_support_rpn_tables
+
+    con = sqlite3.connect(":memory:")
+    cur = con.cursor()
+    ensure_rpn_support_tables(cur)
+    cur.execute(
+        "INSERT INTO skill_effect_types VALUES "
+        "('SparkPlayer', 'Spark', 0, '[\"Spell\"]', '[]', '[]', '[]', '[]', "
+        "0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 3)"
+    )
+    cur.execute(
+        "INSERT INTO gem_granted_effects VALUES "
+        "('Metadata/Items/Gems/SkillGemSpark', 'Metadata/Items/Gems/SkillGemSpark', "
+        "'Spark', 0, 'SparkPlayer', 0, NULL, '[]', 0, 0, 1)"
+    )
+    eff_cnt, ge_cnt = _refresh_skill_support_rpn_tables(cur, tmp_path / "missing_pob")
+    assert (eff_cnt, ge_cnt) == (1, 1)
+    con.close()
+
 
 def test_offline_rpn_exact_parity_with_live_pob2() -> None:
     """Offline Python RPN matcher must match live PoB2 `list_valid_supports` 1:1 on single-part
     and multi-part sub-skill gems."""
+    paths = get_pob2_paths()
+    if not (paths.luajit_bin.is_file() and (paths.src_dir / "Data" / "Gems.lua").is_file()):
+        pytest.skip("Prepared local PoB2 runtime not present; skipping live parity cross-check.")
+
     svc_k = KnowledgeService()
     cases = (
         ("Spark", "Sorceress"),
@@ -326,7 +529,9 @@ def test_offline_rpn_exact_parity_with_live_pob2() -> None:
         ("Infernal Cry", "Warrior"),
         ("Shockburst Shards", "Mercenary"),
     )
-    with BuildService(bridge=Pob2Bridge(use_daemon=False), owns_bridge=True) as pob_svc:
+    with BuildService(
+        bridge=Pob2Bridge(use_daemon=False, auto_bootstrap=False), owns_bridge=True
+    ) as pob_svc:
         for skill_name, cls_name in cases:
             pob_svc.create_character(cls_name, level=90)
             pob_svc.set_gem_links([f"{skill_name} 1/0"])

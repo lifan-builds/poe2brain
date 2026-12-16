@@ -275,32 +275,34 @@ def resolve_effective_skill_types(
 ) -> frozenset[str]:
     """Two-pass fixed-point expansion of `effect.skill_types` with `addSkillTypes` from supports.
 
-    Order-independent: repeatedly checks previously rejected supports whenever a compatible
-    support adds new skill types until a fixed point is reached.
+    Uses synchronous wave evaluation against each pass's type snapshot so the result is
+    strictly deterministic and permutation-invariant (even when two linked supports mutually
+    exclude each other's added types), while preserving multi-pass retry when support A adds
+    a skill type required by support B.
     """
     if not existing_supports:
         return effect.skill_types
     effective = set(effect.skill_types)
     remaining = list(existing_supports)
     while remaining:
+        snapshot = frozenset(effective)
+        accepted_additions: set[str] = set()
         next_remaining: list[SkillEffectSpec] = []
-        progressed = False
         for sup in remaining:
             if can_support_effect(
                 sup,
                 effect,
-                extra_skill_types=effective,
+                extra_skill_types=snapshot,
                 is_gem=is_gem,
                 is_player_actor=is_player_actor,
             ):
                 if sup.add_skill_types:
-                    before = len(effective)
-                    effective.update(sup.add_skill_types)
-                    if len(effective) > before:
-                        progressed = True
+                    accepted_additions.update(sup.add_skill_types)
             else:
                 next_remaining.append(sup)
-        if not progressed:
+        before = len(effective)
+        effective.update(accepted_additions)
+        if len(effective) == before:
             break
         remaining = next_remaining
     return frozenset(effective)
@@ -351,6 +353,8 @@ class _SupportMatcherIndex:
     support_gems: tuple[GemEffectRecord, ...]
     active_by_key: dict[str, GemEffectRecord]
     support_by_key: dict[str, GemEffectRecord]
+    known_active_by_key: dict[str, tuple[str, str]]
+    known_support_by_key: dict[str, tuple[str, str]]
 
 
 @lru_cache(maxsize=4)
@@ -362,22 +366,66 @@ def _load_index(path: Path, mtime_ns: int) -> _SupportMatcherIndex:
             for r in db.query_all("SELECT name FROM sqlite_master WHERE type='table'")
         }
         if not {"skill_effect_types", "gem_granted_effects"} <= tables:
-            return _SupportMatcherIndex(False, (), (), {}, {})
+            return _SupportMatcherIndex(False, (), (), {}, {}, {}, {})
 
         eff_rows = db.query_all("SELECT * FROM skill_effect_types")
         ge_rows = db.query_all(
             "SELECT * FROM gem_granted_effects ORDER BY gem_id ASC, effect_order ASC"
         )
-        alias_rows = db.query_all("SELECT id, alias_ids_json FROM gems")
+        gem_catalog_rows = (
+            db.query_all("SELECT id, name, gem_kind, alias_ids_json, is_live_poe2 FROM gems")
+            if "gems" in tables
+            else []
+        )
 
     aliases_by_gem_id: dict[str, list[str]] = {}
-    for row in alias_rows:
+    known_active_by_key: dict[str, tuple[str, str]] = {}
+    known_support_by_key: dict[str, tuple[str, str]] = {}
+    known_active_live: dict[str, bool] = {}
+    known_support_live: dict[str, bool] = {}
+
+    def _index_known_gem(
+        target: dict[str, tuple[str, str]],
+        live_map: dict[str, bool],
+        gem_id: str,
+        gem_name: str,
+        aliases: list[str],
+        is_live: bool,
+    ) -> None:
+        def _put_known(key: str) -> None:
+            if not key:
+                return
+            if key not in target or (is_live and not live_map.get(key, False)):
+                target[key] = (gem_name, gem_id)
+                live_map[key] = is_live
+
+        folded = _fold_text(gem_name)
+        _put_known(folded)
+        _put_known(_NON_ALNUM_RE.sub("", folded))
+        for ident in (gem_id, *aliases):
+            low = ident.casefold()
+            _put_known(low)
+            tail = low.rsplit("/", 1)[-1]
+            if tail.startswith(("supportgem", "skillgem")):
+                stem = tail.removeprefix("supportgem").removeprefix("skillgem")
+                _put_known(stem)
+                if tail.startswith("skillgem") and stem.endswith("support"):
+                    _put_known(stem.removesuffix("support"))
+
+    for row in gem_catalog_rows:
+        gid = str(row["id"])
+        gname = str(row["name"])
+        gkind = str(row["gem_kind"])
+        is_live = bool(row["is_live_poe2"])
         try:
-            aliases_by_gem_id[str(row["id"])] = [
-                str(a) for a in json.loads(row["alias_ids_json"] or "[]")
-            ]
+            aliases = [str(a) for a in json.loads(row["alias_ids_json"] or "[]")]
         except (TypeError, ValueError):
-            aliases_by_gem_id[str(row["id"])] = []
+            aliases = []
+        aliases_by_gem_id[gid] = aliases
+        if gkind in ("support", "lineage_support"):
+            _index_known_gem(known_support_by_key, known_support_live, gid, gname, aliases, is_live)
+        else:
+            _index_known_gem(known_active_by_key, known_active_live, gid, gname, aliases, is_live)
 
     effects_by_id: dict[str, SkillEffectSpec] = {}
     for row in eff_rows:
@@ -475,6 +523,8 @@ def _load_index(path: Path, mtime_ns: int) -> _SupportMatcherIndex:
         support_gems=tuple(support_gems),
         active_by_key=_build_lookup(active_gems),
         support_by_key=_build_lookup(support_gems),
+        known_active_by_key=known_active_by_key,
+        known_support_by_key=known_support_by_key,
     )
 
 
@@ -489,6 +539,7 @@ def _resolve_gem_record(
     raw_query: str,
     lookup: dict[str, GemEffectRecord],
     *,
+    known_lookup: dict[str, tuple[str, str]] | None = None,
     kind_label: str,
 ) -> tuple[GemEffectRecord, str | None]:
     orig_raw = raw_query.strip()
@@ -530,6 +581,16 @@ def _resolve_gem_record(
             )
             return hit, resolved_from
 
+    if known_lookup is not None:
+        for key in candidates:
+            known_hit = known_lookup.get(key)
+            if known_hit is not None:
+                k_name, k_id = known_hit
+                raise LookupError(
+                    f"{kind_label} gem {k_name!r} ({k_id}) exists in the PoE2 gem catalog, "
+                    "but has no offline RPN rule row in gem_granted_effects/skill_effect_types."
+                )
+
     raise LookupError(f"Unknown {kind_label.lower()} gem {orig_raw!r} in offline PoE2 RPN catalog.")
 
 
@@ -555,8 +616,15 @@ def match_supports_for_skill(
             "Offline RPN support tables missing in gamedata SQLite; run scripts/sync_gamedata.py."
         )
 
+    if limit is not None and limit < 0:
+        raise ValueError(f"limit must be >= 0 (or None for unlimited); got {limit}.")
+
     skill_rec, resolved_from = _resolve_gem_record(
-        db, skill_query, idx.active_by_key, kind_label="Active skill"
+        db,
+        skill_query,
+        idx.active_by_key,
+        known_lookup=idx.known_active_by_key,
+        kind_label="Active skill",
     )
     parts = skill_rec.active_parts
     num_parts = len(parts)
@@ -583,7 +651,19 @@ def match_supports_for_skill(
     for raw_sup in with_supports or ():
         if not str(raw_sup).strip():
             continue
-        sup_rec, _ = _resolve_gem_record(db, str(raw_sup), idx.support_by_key, kind_label="Support")
+        sup_rec, _ = _resolve_gem_record(
+            db,
+            str(raw_sup),
+            idx.support_by_key,
+            known_lookup=idx.known_support_by_key,
+            kind_label="Support",
+        )
+        if not sup_rec.is_live_poe2 and not include_unobtainable:
+            raise ValueError(
+                f"[1.0已移除/不可获取] Linked support '{sup_rec.gem_name}' is unobtainable in "
+                f"PoE2 {POE2_PATCH} (pass --include-unobtainable to allow unobtainable "
+                "--with-support gems)."
+            )
         if sup_rec.primary_support is not None:
             extra_support_specs.append(sup_rec.primary_support)
             resolved_with_names.append(sup_rec.gem_name)
@@ -679,7 +759,7 @@ def match_supports_for_skill(
         )
     )
     total_compatible = len(matches)
-    if limit is not None and limit > 0:
+    if limit is not None:
         matches = matches[:limit]
 
     warning: str | None = None
@@ -724,8 +804,15 @@ def match_skills_for_support(
             "Offline RPN support tables missing in gamedata SQLite; run scripts/sync_gamedata.py."
         )
 
+    if limit is not None and limit < 0:
+        raise ValueError(f"limit must be >= 0 (or None for unlimited); got {limit}.")
+
     sup_rec, resolved_from = _resolve_gem_record(
-        db, support_query, idx.support_by_key, kind_label="Support"
+        db,
+        support_query,
+        idx.support_by_key,
+        known_lookup=idx.known_support_by_key,
+        kind_label="Support",
     )
     sup_eff = sup_rec.primary_support
     assert sup_eff is not None
@@ -791,7 +878,7 @@ def match_skills_for_support(
         key=lambda m: (0 if m.obtainable else 1, m.name.casefold(), m.gem_id)
     )
     total_compatible = len(skill_matches)
-    if limit is not None and limit > 0:
+    if limit is not None:
         skill_matches = skill_matches[:limit]
 
     warning: str | None = None

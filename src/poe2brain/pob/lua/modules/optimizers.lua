@@ -1894,10 +1894,15 @@ return function(ctx)
 						baselineDrift[#baselineDrift + 1] = "displayGemList_drift"
 						group.displayGemList = savedDisplayGemList
 					end
+					local hasUnrestoredDrift = false
 					local okPostBase, postBaseOut = pcall(calcFunc, optOverride, useFull, fastOpts)
 					if not (okPostBase and matchesBaseSnapshot(postBaseOut)) then
 						baselineVerified = false
+						hasUnrestoredDrift = true
 						baselineDrift[#baselineDrift + 1] = "baseline_stats_drift"
+					end
+					if hasUnrestoredDrift then
+						baselineDrift._hasUnrestored = true
 					end
 				end)
 
@@ -1909,8 +1914,12 @@ return function(ctx)
 					calcs.buildModListForNodeList = origBuildNodes
 				end
 				if not baselineVerified then
-					warnings[#warnings + 1] = "Optimizer baseline drift detected and restored: "
-						.. table.concat(baselineDrift, ", ")
+					local hasUnrestored = baselineDrift._hasUnrestored == true
+					baselineDrift._hasUnrestored = nil
+					local driftPrefix = hasUnrestored
+						and "Optimizer baseline drift detected: "
+						or "Optimizer baseline drift detected and restored: "
+					warnings[#warnings + 1] = driftPrefix .. table.concat(baselineDrift, ", ")
 				end
 				for _, entry in ipairs(supports) do
 					entry._gemData = nil

@@ -151,7 +151,7 @@ from gamedata.pob_parsers import (  # noqa: E402
 from gamedata.pob_parsers import (  # noqa: E402
     parse_verisium_crafts as parse_verisium_crafts,
 )
-from gamedata.schema import init_schema  # noqa: E402
+from gamedata.schema import ensure_rpn_support_tables, init_schema  # noqa: E402
 from gamedata.tree_lua_compiler import (  # noqa: E402
     TREE_1_0_LUA_GZ_FILENAME,
     compile_ggg_1_0_tree_lua_gz,
@@ -759,11 +759,13 @@ def build_database(
             cjk_fts_rows.append((dt, did, title, " ".join(sorted(zh_terms)), cat))
         cur.executemany("INSERT INTO knowledge_cjk_fts VALUES (?, ?, ?, ?, ?)", cjk_fts_rows)
         _enforce_removed_gems_inactive(cur)
-        eff_cnt, ge_cnt = _refresh_skill_support_rpn_tables(cur, pob_data_dir)
+        target_patch = os.environ.get("POE2BRAIN_PATCH", "").strip() or SYNC_PATCH
+        eff_cnt, ge_cnt = _refresh_skill_support_rpn_tables(
+            cur, pob_data_dir, target_patch=target_patch
+        )
 
         zh_build_names_cnt = int(cur.execute("SELECT COUNT(*) FROM zh_build_names").fetchone()[0])
         entity_names_cnt = int(cur.execute("SELECT COUNT(*) FROM entity_names").fetchone()[0])
-        target_patch = os.environ.get("POE2BRAIN_PATCH", "").strip() or SYNC_PATCH
         counts = {
             "patch": target_patch,
             "client_version": "4.5.4.3",
@@ -1029,65 +1031,28 @@ def _enforce_removed_gems_inactive(cur: sqlite3.Cursor) -> int:
 
 
 def _refresh_skill_support_rpn_tables(
-    cur: sqlite3.Cursor, pob_data_dir: Path | None
+    cur: sqlite3.Cursor,
+    pob_data_dir: Path | None,
+    *,
+    target_patch: str = SYNC_PATCH,
 ) -> tuple[int, int]:
-    """Populate `skill_effect_types` and `gem_granted_effects` from PoB2 Lua data."""
-    cur.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS skill_effect_types (
-            skill_id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            is_support INTEGER NOT NULL DEFAULT 0,
-            skill_types_json TEXT NOT NULL DEFAULT '[]',
-            minion_skill_types_json TEXT NOT NULL DEFAULT '[]',
-            require_skill_types_json TEXT NOT NULL DEFAULT '[]',
-            exclude_skill_types_json TEXT NOT NULL DEFAULT '[]',
-            add_skill_types_json TEXT NOT NULL DEFAULT '[]',
-            cannot_be_supported INTEGER NOT NULL DEFAULT 0,
-            ignore_minion_types INTEGER NOT NULL DEFAULT 0,
-            support_gems_only INTEGER NOT NULL DEFAULT 0,
-            is_trigger INTEGER NOT NULL DEFAULT 0,
-            hide_from_sidebar INTEGER NOT NULL DEFAULT 0,
-            has_stat_sets INTEGER NOT NULL DEFAULT 1,
-            is_lineage INTEGER NOT NULL DEFAULT 0,
-            is_legacy INTEGER NOT NULL DEFAULT 0,
-            is_hidden INTEGER NOT NULL DEFAULT 0,
-            from_item INTEGER NOT NULL DEFAULT 0,
-            from_tree INTEGER NOT NULL DEFAULT 0,
-            color INTEGER
-        );
-        CREATE INDEX IF NOT EXISTS idx_skill_effect_types_support
-            ON skill_effect_types(is_support);
-        CREATE INDEX IF NOT EXISTS idx_skill_effect_types_name
-            ON skill_effect_types(lower(name));
+    """Populate `skill_effect_types` and `gem_granted_effects` from PoB2 Lua data.
 
-        CREATE TABLE IF NOT EXISTS gem_granted_effects (
-            gem_id TEXT NOT NULL,
-            pob_gem_id TEXT NOT NULL,
-            gem_name TEXT NOT NULL,
-            effect_order INTEGER NOT NULL,
-            skill_id TEXT NOT NULL,
-            is_support_gem INTEGER NOT NULL DEFAULT 0,
-            support_tier INTEGER,
-            gem_families_json TEXT NOT NULL DEFAULT '[]',
-            is_lineage INTEGER NOT NULL DEFAULT 0,
-            is_kalguuran INTEGER NOT NULL DEFAULT 0,
-            is_live_poe2 INTEGER NOT NULL DEFAULT 1,
-            PRIMARY KEY (gem_id, effect_order, skill_id)
-        );
-        CREATE INDEX IF NOT EXISTS idx_gem_granted_effects_name
-            ON gem_granted_effects(lower(gem_name));
-        CREATE INDEX IF NOT EXISTS idx_gem_granted_effects_skill
-            ON gem_granted_effects(skill_id);
-        CREATE INDEX IF NOT EXISTS idx_gem_granted_effects_support
-            ON gem_granted_effects(is_support_gem, is_live_poe2);
-        """
-    )
+    When PoB2 Lua inputs are absent, preserves any existing synced rows and returns their
+    retained counts so `meta` is never overwritten with false zeroes.
+    """
+    ensure_rpn_support_tables(cur)
     if pob_data_dir is None or not (pob_data_dir / "Gems.lua").is_file():
-        return (0, 0)
+        return (
+            int(cur.execute("SELECT COUNT(*) FROM skill_effect_types").fetchone()[0]),
+            int(cur.execute("SELECT COUNT(*) FROM gem_granted_effects").fetchone()[0]),
+        )
     skills_dir = pob_data_dir / "Skills"
     if not skills_dir.is_dir():
-        return (0, 0)
+        return (
+            int(cur.execute("SELECT COUNT(*) FROM skill_effect_types").fetchone()[0]),
+            int(cur.execute("SELECT COUNT(*) FROM gem_granted_effects").fetchone()[0]),
+        )
 
     effect_rows = parse_pob_skill_effect_types(skills_dir)
     pob_gems = parse_pob_gems(pob_data_dir / "Gems.lua")
@@ -1096,19 +1061,21 @@ def _refresh_skill_support_rpn_tables(
     ).fetchall()
     ge_rows = build_gem_granted_effect_rows(pob_gems, effect_rows, sqlite_gems)
 
-    from poe2brain.pob.audit_patch_rules import _POB2_1_0_REMOVED_SUPPORTS
+    removed_low: set[str] = set()
+    if str(target_patch).strip().startswith("1.0"):
+        from poe2brain.pob.audit_patch_rules import _POB2_1_0_REMOVED_SUPPORTS
 
-    removed_low = {name.strip().lower() for name in _POB2_1_0_REMOVED_SUPPORTS}
-    for (rem_name,) in cur.execute(
-        "SELECT name FROM patch_1_0_deltas "
-        "WHERE change_type = 'removed' AND entity_type IN ('gem', 'skill_gem', 'support_gem')"
-    ).fetchall():
-        if rem_name:
-            removed_low.add(str(rem_name).strip().lower())
+        removed_low.update(name.strip().lower() for name in _POB2_1_0_REMOVED_SUPPORTS)
+        for (rem_name,) in cur.execute(
+            "SELECT name FROM patch_1_0_deltas "
+            "WHERE change_type = 'removed' AND entity_type IN ('gem', 'skill_gem', 'support_gem')"
+        ).fetchall():
+            if rem_name:
+                removed_low.add(str(rem_name).strip().lower())
     filtered_ge_rows: list[tuple] = []
     for row in ge_rows:
         gem_name_low = str(row[2]).strip().lower()
-        if gem_name_low in removed_low and row[10] == 1:
+        if removed_low and gem_name_low in removed_low and row[10] == 1:
             row = (*row[:10], 0)
         filtered_ge_rows.append(row)
 
@@ -1343,7 +1310,15 @@ def refresh_direct_datc64_bundled_tables(
             cjk_fts_rows.append((dt, did, title, " ".join(sorted(zh_terms)), cat))
         cur.executemany("INSERT INTO knowledge_cjk_fts VALUES (?, ?, ?, ?, ?)", cjk_fts_rows)
         _enforce_removed_gems_inactive(cur)
-        eff_cnt, ge_cnt = _refresh_skill_support_rpn_tables(cur, pob_data_dir)
+        meta_patch_row = cur.execute("SELECT value FROM meta WHERE key = 'patch'").fetchone()
+        direct_patch = (
+            str(meta_patch_row[0]).strip()
+            if meta_patch_row and meta_patch_row[0]
+            else SYNC_PATCH
+        )
+        eff_cnt, ge_cnt = _refresh_skill_support_rpn_tables(
+            cur, pob_data_dir, target_patch=direct_patch
+        )
 
         fts_total = int(cur.execute("SELECT COUNT(*) FROM knowledge_fts").fetchone()[0])
         for meta_key, meta_val in (

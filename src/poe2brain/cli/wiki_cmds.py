@@ -614,6 +614,7 @@ def wiki_gem_cmd(
 
 @wiki_app.command("supports")
 def wiki_supports_cmd(
+    ctx: typer.Context,
     skill: Annotated[
         str | None,
         typer.Argument(
@@ -676,12 +677,36 @@ def wiki_supports_cmd(
     json_output: JsonOpt = False,
 ) -> None:
     """Offline PoE2 RPN sub-skill exact support compatibility matcher and --by reverse lookup."""
+    if by_support is not None and not by_support.strip():
+        raise typer.BadParameter("--by requires a non-empty support gem name.")
+    if skill is not None and not skill.strip():
+        raise typer.BadParameter("SKILL cannot be blank.")
     has_skill = bool(skill and skill.strip())
     has_by = bool(by_support and by_support.strip())
     if has_skill and has_by:
         raise typer.BadParameter("Pass either a SKILL argument or --by SUPPORT, not both.")
     if not has_skill and not has_by:
         raise typer.BadParameter("Provide a SKILL name or --by <support> for reverse lookup.")
+    if has_by:
+        forward_only_flags = (
+            ("part", "--part"),
+            ("only_part", "--only-part"),
+            ("exclude_part", "--exclude-part"),
+            ("with_support", "--with-support"),
+            ("tier", "--tier"),
+            ("max_tier", "--max-tier"),
+            ("include_lineage", "--lineage/--no-lineage"),
+        )
+        conflicts = [
+            flag
+            for param_name, flag in forward_only_flags
+            if getattr(ctx.get_parameter_source(param_name), "name", None) == "COMMANDLINE"
+        ]
+        if conflicts:
+            raise typer.BadParameter(
+                f"Cannot combine --by reverse mode with forward-only flag(s): "
+                f"{', '.join(conflicts)}."
+            )
 
     def _compute() -> dict[str, Any]:
         svc = get_knowledge_service()
@@ -776,12 +801,18 @@ def wiki_supports_cmd(
             console.print(f"  Part #{p['part_index']} [bold]{p['name']}[/bold]: {types_str}")
         if data.get("warning"):
             console.print(f"  [yellow]Warning:[/yellow] {data['warning']}")
+        supports = data.get("supports") or []
+        show_status = bool(data.get("include_unobtainable")) or any(
+            not row.get("obtainable", True) for row in supports
+        )
         tbl = Table(title=f"Compatible Supports for {data['skill_name']}")
         tbl.add_column("Support Gem", style="bold cyan")
         tbl.add_column("Tier", justify="right")
         tbl.add_column("Parts")
         tbl.add_column("Family")
-        for row in data.get("supports") or []:
+        if show_status:
+            tbl.add_column("Status")
+        for row in supports:
             t_lbl = (
                 "Lineage"
                 if row.get("is_lineage")
@@ -793,7 +824,11 @@ def wiki_supports_cmd(
             )
             p_lbl = ", ".join(f"#{i}" for i in (row.get("matched_parts") or []))
             fam_lbl = ", ".join(row.get("gem_families") or []) or "—"
-            tbl.add_row(str(row["name"]), t_lbl, p_lbl, fam_lbl)
+            if show_status:
+                status_lbl = "live" if row.get("obtainable", True) else "unobtainable"
+                tbl.add_row(str(row["name"]), t_lbl, p_lbl, fam_lbl, status_lbl)
+            else:
+                tbl.add_row(str(row["name"]), t_lbl, p_lbl, fam_lbl)
         console.print(tbl)
 
     _run_cli(json_output, _compute, _render)

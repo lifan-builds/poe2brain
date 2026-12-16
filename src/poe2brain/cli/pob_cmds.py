@@ -1133,6 +1133,7 @@ def pob_optimize_cmd(
 
 @pob_app.command("supports")
 def pob_supports_cmd(
+    ctx: typer.Context,
     swaps: Annotated[
         list[str] | None,
         typer.Option("--swap", help="Clear vs Pinnacle main links. Repeat Old=New up to twice."),
@@ -1212,9 +1213,40 @@ def pob_supports_cmd(
     lang: BuildLangOpt = None,
 ) -> None:
     """Rank compatible PoE2 Support Gems (Tier I-III + Lineage) with Mana/Spirit checks."""
+    if by_support is not None:
+        if not by_support.strip():
+            raise typer.BadParameter("--by requires a non-empty support gem name.")
+
+        live_only_flags = (
+            ("swaps", "--swap"),
+            ("optimize", "--optimize"),
+            ("sockets", "--sockets"),
+            ("max_evals", "--max-evals"),
+            ("slot", "--slot"),
+            ("group_index", "--group"),
+            ("replace_gem_slot", "--replace-slot"),
+            ("replace_gem", "--replace-gem"),
+            ("best_swap", "--best-swap"),
+            ("dewater", "--dewater"),
+            ("max_tier", "--max-tier"),
+            ("include_lineage", "--lineage/--no-lineage"),
+            ("check_support", "--check-support"),
+            ("check_only", "--check-only"),
+            ("exclude_lineage_conflicts", "--exclude-conflicts"),
+            ("top", "--top"),
+        )
+        conflicts = [
+            flag
+            for param_name, flag in live_only_flags
+            if getattr(ctx.get_parameter_source(param_name), "name", None) == "COMMANDLINE"
+        ]
+        if conflicts:
+            raise typer.BadParameter(
+                f"Cannot combine --by with live PoB2 flag(s): {', '.join(conflicts)}."
+            )
 
     def _compute() -> dict[str, Any]:
-        if by_support and by_support.strip():
+        if by_support is not None:
             from poe2brain.knowledge.service import KnowledgeService
 
             return (

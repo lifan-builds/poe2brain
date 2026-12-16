@@ -8,7 +8,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from poe2brain.config import REPO_ROOT
+from poe2brain.config import REPO_ROOT, get_pob2_paths
 from poe2brain.pob import BuildService, Pob2Bridge
 
 LUA_DIR = REPO_ROOT / "src" / "poe2brain" / "pob" / "lua"
@@ -24,6 +24,7 @@ def test_pob2_bridge_line_budget_and_optimizer_drift_guard_present() -> None:
     assert "baselineDrift = baselineDrift" in opt_src
     assert "baseline_stats_drift" in opt_src
     assert "calc_hook_not_restored" in opt_src
+    assert '"Optimizer baseline drift detected: "' in opt_src
     # CoW directOffence must never alias origEOut directly into baseEnv.enemy.output
     assert "baseEnv.enemy.output = shallowCopyTable(origEOutCopy)" in opt_src
     assert "(cEDB == origEMDB) and origEOut" not in opt_src
@@ -31,7 +32,12 @@ def test_pob2_bridge_line_budget_and_optimizer_drift_guard_present() -> None:
 
 @pytest.fixture(scope="module")
 def spark_build() -> Iterator[BuildService]:
-    with BuildService(bridge=Pob2Bridge(use_daemon=False), owns_bridge=True) as svc:
+    paths = get_pob2_paths()
+    if not (paths.luajit_bin.is_file() and (paths.src_dir / "Data" / "Gems.lua").is_file()):
+        pytest.skip("Prepared local PoB2 runtime not present; skipping live drift check.")
+    with BuildService(
+        bridge=Pob2Bridge(use_daemon=False, auto_bootstrap=False), owns_bridge=True
+    ) as svc:
         svc.create_character("Sorceress", level=90)
         svc.set_gem_links(["Spark 20/20", "Controlled Destruction 20/0"])
         svc.set_config(
