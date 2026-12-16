@@ -2875,6 +2875,15 @@ return function(ctx)
 			error("Unknown equipment slot '" .. targetSlot .. "'", 0)
 		end
 
+		local targetWeaponSet = ctx.slotWeaponSetNumber(targetSlot)
+		local origWeaponSet = ctx.getActiveWeaponSet(build)
+		local switchedWeaponSet = false
+		if targetWeaponSet and targetWeaponSet ~= origWeaponSet then
+			ctx.setActiveWeaponSet(build, targetWeaponSet)
+			ctx.refreshBuild()
+			switchedWeaponSet = true
+		end
+
 		local mainOut = build.calcsTab and build.calcsTab.mainOutput
 		local hasFullDps = safeNum(mainOut and mainOut.FullDPS, 0) > 0
 		local getStat = data.powerStatList.GetFromOutput
@@ -2990,6 +2999,17 @@ return function(ctx)
 			ctx.closeAllPopups()
 		end
 
+		local equipped = build.itemsTab.items[origSelItemId]
+		local weapon = equipped and equipped.base.weapon and equipped.weaponData[slotCtrl.slotNum]
+		local eqPhysDps = weapon and weapon.PhysicalDPS
+		local eqEleDps = weapon and weapon.ElementalDPS
+		local eqTotalDps = weapon and weapon.TotalDPS
+
+		if switchedWeaponSet then
+			ctx.setActiveWeaponSet(build, origWeaponSet)
+			ctx.refreshBuild()
+		end
+
 		if not okRun then
 			qg = nil
 			collectgarbage("collect")
@@ -3034,14 +3054,14 @@ return function(ctx)
 			query = capturedQuery,
 			sort = { ["statgroup.0"] = "desc" },
 		} or dkjson.null
-		local equipped = build.itemsTab.items[origSelItemId]
-		local weapon = equipped and equipped.base.weapon and equipped.weaponData[slotCtrl.slotNum]
 
 		return {
 			slot = slotName,
 			targetSlot = targetSlot,
 			itemCategory = itemCategoryStr,
-			equippedPhysicalDps = weapon and weapon.PhysicalDPS,
+			equippedPhysicalDps = eqPhysDps,
+			equippedElementalDps = eqEleDps,
+			equippedTotalDps = eqTotalDps,
 			totalWeightedMods = totalWeightedMods,
 			elapsedMs = (os.clock() - t0) * 1000.0,
 			warning = capturedErr or dkjson.null,

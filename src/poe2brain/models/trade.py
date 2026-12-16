@@ -72,6 +72,17 @@ class TradeListing(ListingRanking):
     rune_sockets: int | None = Field(default=None, exclude_if=lambda v: v is None)
     gem_level: int | None = Field(default=None, exclude_if=lambda v: v is None)
     gem_sockets: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    physical_dps: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    elemental_dps: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    total_dps: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    attacks_per_second: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    critical_hit_chance: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    armour: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    evasion: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    energy_shield: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    ward: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    block_chance: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    spirit: int | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def _infer_sale_type(self) -> TradeListing:

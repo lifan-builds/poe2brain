@@ -923,11 +923,15 @@ def trade_upgrades_cmd(
         typer.Option("--build", help="Optional PoB2 code/URL/file to load into --slot first."),
     ] = None,
     objective: Annotated[
-        str,
+        str | None,
         typer.Option(
-            "--objective", help="PoB2 ranking objective: FullDPS/dps, TotalEHP/ehp, or balanced."
+            "--objective",
+            help=(
+                "PoB2 ranking objective: FullDPS/dps, TotalEHP/ehp, or balanced "
+                "(auto-balanced for armour/jewellery)."
+            ),
         ),
-    ] = "FullDPS",
+    ] = None,
     stat: Annotated[
         list[str] | None,
         typer.Option(
@@ -1915,6 +1919,23 @@ def trade_picks_cmd(
         str | None,
         typer.Option("--from-build", "--build", help="Optional PoB2 build XML/code/path."),
     ] = None,
+    slot: Annotated[
+        str | None,
+        typer.Option(
+            "--slot",
+            help="Target PoB2 equip slot (e.g. 'Body Armour', 'Weapon 1 Swap', 'Ring 1').",
+        ),
+    ] = None,
+    pob_objective: Annotated[
+        str | None,
+        typer.Option(
+            "--pob-objective",
+            help=(
+                "PoB2 objective: 'balanced', 'FullDPS', or 'TotalEHP' "
+                "(auto-balanced for armour/hybrid)."
+            ),
+        ),
+    ] = None,
     min_price: Annotated[
         str | None, typer.Option("--min-price", help="Minimum price (e.g. '5', '1d').")
     ] = None,
@@ -2007,6 +2028,8 @@ def trade_picks_cmd(
                 weighted_stats=list(weight) if weight else None,
                 exclude_stats=list(exclude) if exclude else None,
                 from_build=from_build,
+                slot=slot,
+                pob_objective=pob_objective,
                 min_price=min_price,
                 max_price=max_price,
                 min_dps=min_dps,

@@ -1548,6 +1548,7 @@ def build_trade_link(
     fetch_sample: int = 0,
     # Item identity & type filters
     category: str | None = None,
+    slot: str | None = None,
     base_type: str | None = None,
     unique_name: str | None = None,
     rarity: str | None = None,
@@ -1836,7 +1837,7 @@ def build_trade_link(
         preset_any_stats = list(p_spec.any_stats)
         preset_min_any = p_spec.min_any_match
 
-    trade_cat = resolve_slot_or_category(category)
+    trade_cat = resolve_slot_or_category(category) or resolve_slot_or_category(slot)
     stat_cat = trade_cat or _infer_category_from_item(
         base_type=base_type, unique_name=unique_name, bundle=bundle
     )
@@ -1844,7 +1845,7 @@ def build_trade_link(
     if from_build is not None:
         from poe2brain.trade.build_search import build_preferences
 
-        build_context = build_preferences(from_build, stat_cat, bundle)
+        build_context = build_preferences(from_build, stat_cat, bundle, slot=slot or category)
         custom = (
             list(weighted_stats.items())
             if isinstance(weighted_stats, Mapping)
@@ -1862,7 +1863,11 @@ def build_trade_link(
         if min_spirit is None:
             min_spirit = build_context["min_spirit"]
         if min_pdps is None:
-            min_pdps = build_context["min_pdps"]
+            min_pdps = build_context.get("min_pdps")
+        if min_edps is None:
+            min_edps = build_context.get("min_edps")
+        if min_dps is None:
+            min_dps = build_context.get("min_dps")
 
     soft_resists = (
         resolved_preset_name == "tri_res_life"

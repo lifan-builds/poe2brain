@@ -958,6 +958,17 @@ class Trade2Client:
             rune_sockets=parsed_item.rune_sockets if parsed_item.rune_sockets > 0 else None,
             gem_level=parsed_item.gem_level,
             gem_sockets=parsed_item.gem_sockets,
+            physical_dps=parsed_item.physical_dps,
+            elemental_dps=parsed_item.elemental_dps,
+            total_dps=parsed_item.total_dps,
+            attacks_per_second=parsed_item.attacks_per_second,
+            critical_hit_chance=parsed_item.critical_hit_chance,
+            armour=parsed_item.armour,
+            evasion=parsed_item.evasion,
+            energy_shield=parsed_item.energy_shield,
+            ward=parsed_item.ward,
+            block_chance=parsed_item.block_chance,
+            spirit=parsed_item.spirit,
         )
 
     def parse_listings(

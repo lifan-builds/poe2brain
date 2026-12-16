@@ -242,6 +242,8 @@ def poe2_trade_link(
     gem_sockets: int | None = None,
     curate: bool = False,
     top_k: int = 3,
+    slot: str | None = None,
+    pob_objective: str | None = None,
     shopping_list: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Curate Top-K value picks (curate=true, top_k=3, shopping_list) or build Trade2 links."""
@@ -355,6 +357,8 @@ def poe2_trade_link(
             search_limit=search_limit,
             curate=curate,
             top_k=top_k,
+            slot=slot,
+            pob_objective=pob_objective,
             shopping_list=shopping_list,
         ),
         open_browser=open_browser or None,

@@ -120,7 +120,7 @@ def execute_find_upgrades(
     securable_only: bool = True,
     slot: str = "main",
     build_source: str | None = None,
-    objective: str = "FullDPS",
+    objective: str | None = None,
     stat_filters: list[str] | None = None,
     no_pob: bool = False,
     sort: str | None = None,
@@ -148,7 +148,9 @@ def execute_find_upgrades(
     )
 
     if has_build:
-        metric = common.normalize_pob_objective(objective)
+        from poe2brain.trade.value_picks import resolve_pob_objective
+
+        metric = resolve_pob_objective(objective, slot=equip_slot)
         report: LiveSlotUpgradeReport = svc.find_live_slot_upgrades(
             equip_slot,
             build_slot=slot,
@@ -838,7 +840,7 @@ def poe2_find_upgrades(
     securable_only: bool = True,
     slot: str = "main",
     build_source: str | None = None,
-    objective: str = "FullDPS",
+    objective: str | None = None,
     league: str = DEFAULT_LEAGUE,
     limit: int = 10,
     no_pob: bool = False,
@@ -1077,6 +1079,8 @@ def execute_trade_link(
     search_limit: int = 10,
     curate: bool = False,
     top_k: int = 3,
+    slot: str | None = None,
+    pob_objective: str | None = None,
     shopping_list: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     from poe2brain.trade.link_builder import (
@@ -1111,6 +1115,7 @@ def execute_trade_link(
             securable_only=eff_securable,
             status=resolved_status,
             from_build=from_build,
+            pob_objective=pob_objective,
             trade2_client=(
                 common.get_trade2_client()
                 if live is not False and get_game_realm() != GameRealm.CN
@@ -1263,6 +1268,7 @@ def execute_trade_link(
                 securable_only=eff_securable,
                 status=resolved_status,
                 from_build=from_build,
+                pob_objective=pob_objective,
                 trade2_client=t_client,
             )
             if open_browser and not shop_rep.retry_after_seconds:
@@ -1279,6 +1285,7 @@ def execute_trade_link(
 
         picks_rep = search_and_curate_picks(
             league=league,
+            slot=slot,
             category=categories[0],
             base_type=base_type,
             unique_name=unique_name,
@@ -1314,6 +1321,7 @@ def execute_trade_link(
             gem_sockets=gem_sockets,
             min_gem_sockets=min_gem_sockets,
             from_build=from_build,
+            pob_objective=pob_objective,
             top_k=top_k,
             trade2_client=t_client,
             extra_link_kwargs=curated_extra_link_kwargs or None,
@@ -1376,6 +1384,7 @@ def execute_trade_link(
             live=live,
             fetch_sample=fetch_sample,
             category=item_category,
+            slot=slot,
             base_type=base_type,
             unique_name=unique_name,
             rarity=rarity,

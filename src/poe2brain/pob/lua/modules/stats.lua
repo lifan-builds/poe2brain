@@ -310,6 +310,7 @@ return function(ctx)
 	local function extractTreeInfo()
 		local spec = ctx.build.spec
 		local allocIds, alternateStarts, freeIds = {}, {}, {}
+		local jewelSocketIds = {}
 		local ws1Ids = {}
 		local ws2Ids = {}
 		local ws3Ids = {}
@@ -325,6 +326,9 @@ return function(ctx)
 						or node.isFreeAllocate
 						or (spec.tree.clusterNodeMap[node.dn] and not node.isKeystone and not node.isJewelSocket) then
 						freeIds[#freeIds + 1] = nodeId
+					end
+					if node.isJewelSocket then
+						jewelSocketIds[#jewelSocketIds + 1] = nodeId
 					end
 					local jewel = spec:GetJewel(spec.jewels[nodeId])
 					local class = jewel and jewel.jewelData.alternateClassStart
@@ -365,6 +369,7 @@ return function(ctx)
 			end
 		end
 		table.sort(allocIds)
+		table.sort(jewelSocketIds)
 		table.sort(freeIds)
 		table.sort(alternateStarts)
 		table.sort(ws1Ids)
@@ -377,6 +382,7 @@ return function(ctx)
 			treeVersion = spec and spec.treeVersion or latestTreeVersion,
 			allocatedCount = #allocIds,
 			allocatedNodeIds = allocIds,
+			allocatedJewelSocketIds = jewelSocketIds,
 			nonRefundableNodeIds = freeIds,
 			alternateClassStartNodeIds = alternateStarts,
 			weaponSet1NodeIds = ws1Ids,

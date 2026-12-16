@@ -807,6 +807,8 @@ class SlotStatWeights(Poe2Model):
     equipment_slot: str
     objective: str = "balanced"
     equipped_physical_dps: float | None = None
+    equipped_elemental_dps: float | None = None
+    equipped_total_dps: float | None = None
     weights: list[StatWeightEntry] = Field(default_factory=list)
     trade2_weighted_filter: dict[str, Any] = Field(default_factory=dict)
 

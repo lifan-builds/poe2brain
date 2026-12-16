@@ -194,6 +194,12 @@ class CuratedValuePick(Poe2Model):
     top_off_applied: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
     top_off_cost_ex: float | None = Field(default=None, exclude_if=lambda v: v is None)
     effective_total_cost_ex: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    physical_dps: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    elemental_dps: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    total_dps: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    armour: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    evasion: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    energy_shield: int | None = Field(default=None, exclude_if=lambda v: v is None)
     pob_item_text: str | None = None
     mods: list[str] = Field(default_factory=list)
 
@@ -215,6 +221,9 @@ class CuratedMarketSummary(Poe2Model):
     divine_exalted: float | None = None
     median_gold_fee: int | None = None
     scoring_basis: str = "cohort_utility"
+    pob_objective: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    currency_rate_source: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    currency_rate_warning: str | None = Field(default=None, exclude_if=lambda v: v is None)
     dual_pass: bool = False
     passes_executed: int = 1
     fixer_warnings: list[str] = Field(default_factory=list)
@@ -309,6 +318,62 @@ _KNOWN_SINGLE_TOKEN_CATEGORIES: frozenset[str] = frozenset(
         "sanctum",
     }
 )
+
+
+_JEWEL_SLOT_RE = re.compile(r"^jewel\s+(\d+)$", re.I)
+
+
+def _normalize_pob_equip_slot(raw: str | None) -> str | None:
+    """Return canonical PoB2 equipment/jewel slot name (incl. Weapon 1/2 Swap), else None."""
+    if not raw or not raw.strip():
+        return None
+    from poe2brain.pob.slots import EQUIPMENT_SLOTS, normalize_slot_name
+
+    norm = normalize_slot_name(raw)
+    if norm in EQUIPMENT_SLOTS:
+        return norm
+    jm = _JEWEL_SLOT_RE.fullmatch(norm)
+    if jm:
+        return f"Jewel {jm.group(1)}"
+    return None
+
+
+def default_pob_objective(
+    *,
+    category: str | None = None,
+    slot: str | None = None,
+) -> Literal["FullDPS", "balanced"]:
+    """Default PoB2 objective: 'FullDPS' for primary weapons, 'balanced' for armour/hybrid slots."""
+    trade_cat = _resolve_known_trade_category(category) or _resolve_known_trade_category(slot)
+    if trade_cat:
+        if trade_cat == "weapon" or trade_cat.startswith("weapon."):
+            return "FullDPS"
+        if trade_cat.startswith(("armour", "accessory", "flask")) or trade_cat == "jewel":
+            return "balanced"
+    norm_slot = _normalize_pob_equip_slot(slot)
+    if norm_slot:
+        if norm_slot in ("Weapon 1", "Weapon 1 Swap", "Weapon 1 Set 3"):
+            return "FullDPS"
+        return "balanced"
+    return "balanced"
+
+
+def resolve_pob_objective(
+    pob_objective: str | None,
+    *,
+    category: str | None = None,
+    slot: str | None = None,
+) -> Literal["FullDPS", "TotalEHP", "balanced"]:
+    """Resolve explicit objective overrides or pick the slot-appropriate default."""
+    if (
+        pob_objective is None
+        or not pob_objective.strip()
+        or pob_objective.strip().lower() == "auto"
+    ):
+        return default_pob_objective(category=category, slot=slot)
+    from poe2brain.pob.arguments import normalize_pob_objective
+
+    return normalize_pob_objective(pob_objective)
 
 
 def _resolve_known_trade_category(raw: str | None) -> str | None:
@@ -659,6 +724,67 @@ def _load_unique_roll_specs(unique_name: str) -> tuple[str | None, list[_UniqueR
     return category, specs
 
 
+_SNAPSHOT_CURRENCY_NAME_TO_SLUG: tuple[tuple[str, str], ...] = (
+    ("Divine Orb", "divine"),
+    ("Chaos Orb", "chaos"),
+    ("Orb of Annulment", "annul"),
+    ("Vaal Orb", "vaal"),
+    ("Orb of Alchemy", "alch"),
+    ("Regal Orb", "regal"),
+    ("Gemcutter's Prism", "gcp"),
+    ("Artificer's Orb", "artificers"),
+    ("Mirror of Kalandra", "mirror"),
+)
+
+
+def _probe_exchange_rate_ex(
+    trade2_client: Trade2Client,
+    want_slug: str,
+    *,
+    league: str,
+) -> float | None:
+    """Query `/api/trade2/exchange` for `want_slug` priced in Exalted Orbs."""
+    exchange_fn = getattr(trade2_client, "exchange", None)
+    if not callable(exchange_fn):
+        return None
+    try:
+        resp = exchange_fn(have="exalted", want=want_slug, league=league)
+    except (httpx.HTTPError, OSError, TradeRateLimited, ValueError, TypeError, AttributeError):
+        return None
+    offers = getattr(resp, "offers", None)
+    if not isinstance(offers, Sequence) or isinstance(offers, (str, bytes)):
+        return None
+    ratios: list[float] = []
+    for off in offers[:12]:
+        have_c = getattr(off, "have_currency", None)
+        want_c = getattr(off, "want_currency", None)
+        ratio = getattr(off, "have_per_want", None)
+        if (
+            isinstance(have_c, str)
+            and isinstance(want_c, str)
+            and have_c.strip().lower() == "exalted"
+            and want_c.strip().lower() == want_slug
+            and isinstance(ratio, (int, float))
+            and not isinstance(ratio, bool)
+            and math.isfinite(float(ratio))
+            and float(ratio) > 0
+        ):
+            ratios.append(float(ratio))
+    if not ratios:
+        return None
+    return _quantile(ratios, 0.50)
+
+
+def _format_fallback_currency_warning(league: str, rates: Mapping[str, float]) -> str:
+    div_v = rates.get("divine", FALLBACK_CURRENCY_RATES_EX["divine"])
+    chaos_v = rates.get("chaos", FALLBACK_CURRENCY_RATES_EX["chaos"])
+    return (
+        f"Live economy, cached snapshot, and Trade2 exchange rates were unavailable for "
+        f"'{league}'; fell back to default currency ratios "
+        f"(1 Divine = {div_v:g} Ex, 1 Chaos = {chaos_v:g} Ex)."
+    )
+
+
 def resolve_currency_rates_ex(
     league: str = DEFAULT_LEAGUE,
     *,
@@ -684,12 +810,21 @@ def resolve_currency_rates_ex(
     if len(rates) <= 1 and currency_rates is None:
         snap = load_offline_price_snapshot(league, get_cache_dir())
         if snap is not None:
-            if (div_snap := snap.prices_ex.get("Divine Orb")) and div_snap > 0:
-                rates["divine"] = float(div_snap)
-            if (chaos_snap := snap.prices_ex.get("Chaos Orb")) and chaos_snap > 0:
-                rates["chaos"] = float(chaos_snap)
+            for item_name, slug in _SNAPSHOT_CURRENCY_NAME_TO_SLUG:
+                snap_val = snap.prices_ex.get(item_name) or snap.prices_ex.get(slug)
+                if isinstance(snap_val, (int, float)) and snap_val > 0:
+                    rates[slug] = float(snap_val)
             if len(rates) > 1:
                 source = snap.source
+
+    if len(rates) <= 1 and allow_live and trade2_client is not None and currency_rates is None:
+        div_ex = _probe_exchange_rate_ex(trade2_client, "divine", league=league)
+        if div_ex is not None and div_ex > 0:
+            rates["divine"] = div_ex
+            chaos_ex = _probe_exchange_rate_ex(trade2_client, "chaos", league=league)
+            if chaos_ex is not None and chaos_ex > 0:
+                rates["chaos"] = chaos_ex
+            source = "trade2_exchange"
 
     if currency_rates:
         for k, v in currency_rates.items():
@@ -704,7 +839,7 @@ def resolve_currency_rates_ex(
 
     div_rate = rates.get("divine")
     # Fill remaining standard Trade2 currency slugs from deterministic Softcore fallback ratios
-    # without overwriting any live/snapshot/supplied rate.
+    # without overwriting any live/snapshot/exchange/supplied rate.
     for slug, fb_val in FALLBACK_CURRENCY_RATES_EX.items():
         if slug == "divine" and currency_rates is not None and "divine" not in rates:
             # Caller explicitly passed a rate table omitting divine -> keep price_div None
@@ -848,11 +983,233 @@ def _mod_numeric_mean(mod: ParsedMod) -> float | None:
     return float(mod.values[0])
 
 
+_JEWEL_CORE_DOMAINS: frozenset[ModDomain] = frozenset(
+    {ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED, ModDomain.CRAFTED}
+)
+_JEWEL_WEAPON_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("crossbow", re.compile(r"\bcrossbows?\b|\breload speed\b", re.I)),
+    ("quarterstaff", re.compile(r"\bquarterstaves?\b|\bquarterstaff\b|\bwarstaves?\b", re.I)),
+    ("bow", re.compile(r"\bbows?\b", re.I)),
+    ("quiver", re.compile(r"\bquivers?\b", re.I)),
+    ("spear", re.compile(r"\bspears?\b", re.I)),
+    ("mace", re.compile(r"\bmaces?\b", re.I)),
+    ("sword", re.compile(r"\bswords?\b", re.I)),
+    ("axe", re.compile(r"\baxes?\b", re.I)),
+    ("claw", re.compile(r"\bclaws?\b", re.I)),
+    ("dagger", re.compile(r"\bdaggers?\b", re.I)),
+    ("flail", re.compile(r"\bflails?\b", re.I)),
+    ("wand", re.compile(r"\bwands?\b", re.I)),
+    ("staff", re.compile(r"\bstaves?\b|\bstaff\b", re.I)),
+    ("sceptre", re.compile(r"\bsceptres?\b", re.I)),
+    ("shield", re.compile(r"\bshields?\b", re.I)),
+    ("focus", re.compile(r"\bfocus(?:es)?\b|\bfoci\b", re.I)),
+    ("totem", re.compile(r"\btotems?\b", re.I)),
+    ("trap", re.compile(r"\btraps?\b", re.I)),
+)
+_JEWEL_MINION_RE = re.compile(r"\bminions?\b|\bundead\b|\bcompanions?\b|\bspectres?\b", re.I)
+_JEWEL_SPELL_RE = re.compile(r"\bspells?\b|\bcast speed\b|\bcurses?\b", re.I)
+_JEWEL_ATTACK_RE = re.compile(
+    r"\battacks?\b|\bmelee\b|\baccuracy\b|\breload speed\b|\bweapon\b|\bbleed(?:ing)?\b", re.I
+)
+_JEWEL_CRIT_RE = re.compile(r"\bcritical\b", re.I)
+_JEWEL_DEF_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("armour", re.compile(r"\barmour\b", re.I)),
+    ("evasion", re.compile(r"\bevasion\b", re.I)),
+    ("energy_shield", re.compile(r"\benergy shield\b", re.I)),
+    ("block", re.compile(r"\bblock chance\b", re.I)),
+)
+_JEWEL_ATTACK_WEAPONS: frozenset[str] = frozenset(
+    {
+        "bow",
+        "crossbow",
+        "quarterstaff",
+        "quiver",
+        "spear",
+        "mace",
+        "sword",
+        "axe",
+        "claw",
+        "dagger",
+        "flail",
+    }
+)
+
+
+def _classify_jewel_mod(text: str) -> tuple[str | None, str | None, bool, str | None]:
+    """Classify a rare jewel line into `(combat_family, weapon_class, is_crit, defence_family)`."""
+    weapon_cls: str | None = None
+    for wname, pat in _JEWEL_WEAPON_RES:
+        if pat.search(text):
+            weapon_cls = wname
+            break
+
+    combat_family: str | None = None
+    if _JEWEL_MINION_RE.search(text):
+        combat_family = "minion"
+    elif _JEWEL_SPELL_RE.search(text) and not _JEWEL_ATTACK_RE.search(text):
+        combat_family = "spell"
+    elif _JEWEL_ATTACK_RE.search(text) or weapon_cls in _JEWEL_ATTACK_WEAPONS:
+        combat_family = "attack"
+    elif weapon_cls in ("wand", "staff", "focus"):
+        combat_family = "spell"
+
+    is_crit = bool(_JEWEL_CRIT_RE.search(text))
+    def_family: str | None = None
+    for dname, dpat in _JEWEL_DEF_RES:
+        if dpat.search(text):
+            def_family = dname
+            break
+
+    return combat_family, weapon_cls, is_crit, def_family
+
+
+def _rare_jewel_weighted_multiplier(
+    parsed: ParsedItem,
+    matched_mod_ids: set[int],
+    id_weights: Mapping[str, float],
+    weight_labels: Mapping[str, str],
+    archetype: Mapping[str, Any] | None = None,
+) -> tuple[float, int, int]:
+    """Compute `(multiplier, live_count, off_archetype_count)` for weighted rare jewels."""
+    core_mods = [m for m in parsed.mods if m.domain in _JEWEL_CORE_DOMAINS]
+    if not core_mods:
+        return 1.0, 0, 0
+
+    allowed_families: set[str] = set()
+    allowed_weapons: set[str] = set()
+    allowed_defences: set[str] = set()
+    allow_crit = False
+    has_offensive_target = False
+
+    if isinstance(archetype, Mapping):
+        fam = archetype.get("combat_family")
+        if fam in ("attack", "spell", "minion"):
+            allowed_families.add(str(fam))
+            has_offensive_target = True
+        for w in archetype.get("weapon_classes") or ():
+            allowed_weapons.add(str(w))
+            if w == "bow":
+                allowed_weapons.add("quiver")
+        if archetype.get("uses_crit") is True:
+            allow_crit = True
+
+    for key, w in id_weights.items():
+        if w <= 0:
+            continue
+        lbl = weight_labels.get(key, key)
+        cf, wc, is_crit, df = _classify_jewel_mod(lbl)
+        if cf:
+            allowed_families.add(cf)
+            has_offensive_target = True
+        if wc:
+            allowed_weapons.add(wc)
+            if wc == "bow":
+                allowed_weapons.add("quiver")
+        if is_crit:
+            allow_crit = True
+        if df:
+            allowed_defences.add(df)
+        if re.search(r"damage|speed|poison|bleed|ignite|penetration|magnitude", lbl, re.I):
+            has_offensive_target = True
+
+    if isinstance(archetype, Mapping) and archetype.get("uses_crit") is False:
+        allow_crit = False
+
+    live_count = 0
+    off_count = 0
+    unmatched_neutral = 0
+    for mod in core_mods:
+        if id(mod) in matched_mod_ids:
+            live_count += 1
+            continue
+        cf, wc, is_crit, df = _classify_jewel_mod(mod.raw_text)
+        is_off = False
+        if cf and allowed_families and cf not in allowed_families:
+            is_off = True
+        if wc and allowed_weapons and wc not in allowed_weapons:
+            is_off = True
+        if is_crit and has_offensive_target and not allow_crit:
+            is_off = True
+        if df and allowed_defences and df not in allowed_defences:
+            is_off = True
+        if is_off:
+            off_count += 1
+        else:
+            unmatched_neutral += 1
+
+    if live_count == 0 and (off_count > 0 or unmatched_neutral > 0):
+        return 0.05, 0, off_count
+
+    mult = max(0.20, 1.0 - 0.22 * off_count - 0.08 * unmatched_neutral)
+    if live_count >= 3 and off_count == 0:
+        mult *= 1.0 + 0.05 * (live_count - 2)
+    return round(mult, 4), live_count, off_count
+
+
+def _rare_jewel_coherent_utility(
+    mod_entries: Sequence[tuple[ParsedMod, float]],
+    archetype: Mapping[str, Any] | None = None,
+) -> float:
+    """Score a rare jewel by its best coherent build subset, penalizing contradictory/dead lines."""
+    if not mod_entries:
+        return 0.0
+    classified = [(_classify_jewel_mod(mod.raw_text), contrib) for mod, contrib in mod_entries]
+
+    if isinstance(archetype, Mapping) and archetype.get("combat_family") in (
+        "attack",
+        "spell",
+        "minion",
+    ):
+        target_cf = str(archetype["combat_family"])
+        target_weapons = set(str(w) for w in (archetype.get("weapon_classes") or ()))
+        if "bow" in target_weapons:
+            target_weapons.add("quiver")
+        allow_crit = archetype.get("uses_crit") is not False
+        live_sum = 0.0
+        dead_cnt = 0
+        for (cf, wc, is_crit, _df), contrib in classified:
+            off = (
+                (cf is not None and cf != target_cf)
+                or (wc is not None and bool(target_weapons) and wc not in target_weapons)
+                or (is_crit and not allow_crit)
+            )
+            if off:
+                dead_cnt += 1
+            else:
+                live_sum += contrib
+        return live_sum * max(0.20, 1.0 - 0.22 * dead_cnt)
+
+    candidates: set[tuple[str | None, str | None]] = set()
+    for (cf, wc, _is_crit, _df), _ in classified:
+        if cf is not None or wc is not None:
+            candidates.add((cf, wc))
+    if not candidates:
+        return sum(c for _, c in classified)
+
+    best_score = 0.0
+    for target_cf, target_wc in candidates:
+        compat_sum = 0.0
+        dead_cnt = 0
+        for (cf, wc, _is_crit, _df), contrib in classified:
+            cf_ok = cf is None or target_cf is None or cf == target_cf
+            wc_ok = wc is None or target_wc is None or wc == target_wc
+            if cf_ok and wc_ok:
+                compat_sum += contrib
+            else:
+                dead_cnt += 1
+        score = compat_sum * max(0.25, 1.0 - 0.20 * dead_cnt)
+        if score > best_score:
+            best_score = score
+    return best_score
+
+
 def _evaluate_weighted_item(
     parsed: ParsedItem,
     id_weights: Mapping[str, float],
     prop_weights: Mapping[str, float],
     bundle: EE2Bundle,
+    *,
+    matched_mod_ids_out: set[int] | None = None,
 ) -> tuple[float, list[tuple[float, str]], list[dict[str, Any]]]:
     """Compute exact weighted sum across all mod domains, pseudo totals, and item properties."""
     totals: dict[str, float] = defaultdict(float)
@@ -903,6 +1260,8 @@ def _evaluate_weighted_item(
         if matched_wkey is not None:
             totals[matched_wkey] += float(val)
             w_contrib = float(val) * id_weights[matched_wkey]
+            if matched_mod_ids_out is not None and w_contrib > 0:
+                matched_mod_ids_out.add(id(mod))
             contrib_lines.append((w_contrib, format_mod_line_display(mod)))
             if (
                 candidate_ids
@@ -919,6 +1278,8 @@ def _evaluate_weighted_item(
             totals[pool] += float(val)
             if pool in id_weights:
                 w_contrib = float(val) * id_weights[pool]
+                if matched_mod_ids_out is not None and w_contrib > 0:
+                    matched_mod_ids_out.add(id(mod))
                 contrib_lines.append((w_contrib, format_mod_line_display(mod)))
                 pinpoints.append((w_contrib, {"id": pool, "value": {"min": val}}))
 
@@ -966,6 +1327,8 @@ def _evaluate_weighted_item(
                             float(val) * id_weights["pseudo.pseudo_total_elemental_resistance"]
                         )
             if res_pseudo_contrib > 0:
+                if matched_mod_ids_out is not None:
+                    matched_mod_ids_out.add(id(mod))
                 contrib_lines.append((res_pseudo_contrib, format_mod_line_display(mod)))
 
     if resistances:
@@ -1218,6 +1581,7 @@ def _evaluate_general_item_utility(
     bundle: EE2Bundle,
     cohort_stat_maxima: Mapping[str, float],
     raw_item: Mapping[str, Any] | None = None,
+    build_archetype: Mapping[str, Any] | None = None,
 ) -> tuple[float | None, float, list[str], list[dict[str, Any]]]:
     """General data-driven utility scorer across all PoE2 mod layers and item classes."""
     highlights: list[tuple[float, str]] = []
@@ -1266,6 +1630,11 @@ def _evaluate_general_item_utility(
         if parsed.attacks_per_second:
             highlights.append((58.0, f"{parsed.attacks_per_second:g} APS"))
 
+    def_panel_pts = (
+        42.0
+        if trade_category in ("armour.chest", "armour.shield", "armour.buckler", "armour.focus")
+        else 24.0
+    )
     for def_key, def_val, def_lbl in (
         ("__panel_es__", parsed.energy_shield, "ES"),
         ("__panel_ev__", parsed.evasion, "Evasion"),
@@ -1275,7 +1644,7 @@ def _evaluate_general_item_utility(
         if def_val and def_val > 0:
             dmax = max(cohort_stat_maxima.get(def_key, 0.0), float(def_val))
             if dmax > 0:
-                panel_score += 22.0 * (float(def_val) / dmax)
+                panel_score += def_panel_pts * (float(def_val) / dmax)
                 highlights.append((72.0, f"{def_val} {def_lbl}"))
 
     if parsed.spirit and parsed.spirit > 0:
@@ -1308,6 +1677,8 @@ def _evaluate_general_item_utility(
     scored_mods = score_item_mods(parsed, core_pairs, trade_category=trade_category)
 
     mod_utility = 0.0
+    jewel_mod_contribs: list[tuple[ParsedMod, float]] = []
+    is_non_unique_jewel = trade_category == "jewel" and parsed.rarity != ItemRarity.UNIQUE
     ranged_pct_sum = 0.0
     ranged_w_sum = 0.0
     tier_weights = {4: 2.2, 3: 1.8, 2: 1.2, 1: 0.7, 0: 0.15}
@@ -1331,7 +1702,10 @@ def _evaluate_general_item_utility(
             fullness = 0.8
 
         contrib = tw * (0.35 + 0.65 * fullness) * 18.0
-        mod_utility += contrib
+        if is_non_unique_jewel and sm.mod.domain in _JEWEL_CORE_DOMAINS:
+            jewel_mod_contribs.append((sm.mod, contrib))
+        else:
+            mod_utility += contrib
         if sm.tier >= 1:
             highlights.append((sm.score * (0.5 + 0.5 * fullness), format_mod_line_display(sm.mod)))
             if (
@@ -1350,8 +1724,15 @@ def _evaluate_general_item_utility(
             continue
         w = _line_importance_weight(mod.raw_text)
         dom_mult = 1.2 if mod.domain in (ModDomain.FRACTURED, ModDomain.DESECRATED) else 1.0
-        mod_utility += w * 14.0 * dom_mult
+        u_contrib = w * 14.0 * dom_mult
+        if is_non_unique_jewel and mod.domain in _JEWEL_CORE_DOMAINS:
+            jewel_mod_contribs.append((mod, u_contrib))
+        else:
+            mod_utility += u_contrib
         highlights.append((w * 48.0 * dom_mult, format_mod_line_display(mod)))
+
+    if is_non_unique_jewel and jewel_mod_contribs:
+        mod_utility += _rare_jewel_coherent_utility(jewel_mod_contribs, build_archetype)
 
     extra_util, extra_hl = _score_extra_item_layers(parsed, raw_item)
     highlights.extend(extra_hl)
@@ -1479,6 +1860,39 @@ _MOD_LINE_SUFFIX_DOMAIN_RE = re.compile(
 )
 
 
+_DMG_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)")
+
+
+def _apply_listing_panel_fields(parsed: ParsedItem, lst: TradeListing) -> None:
+    """Backfill any missing panel DPS/defence fields on `parsed` from `TradeListing`."""
+    if parsed.physical_dps is None and lst.physical_dps is not None:
+        parsed.physical_dps = lst.physical_dps
+    if parsed.elemental_dps is None and lst.elemental_dps is not None:
+        parsed.elemental_dps = lst.elemental_dps
+    if parsed.total_dps is None and lst.total_dps is not None:
+        parsed.total_dps = lst.total_dps
+    if parsed.total_dps is None and (
+        parsed.physical_dps is not None or parsed.elemental_dps is not None
+    ):
+        parsed.total_dps = round((parsed.physical_dps or 0.0) + (parsed.elemental_dps or 0.0), 2)
+    if parsed.attacks_per_second is None and lst.attacks_per_second is not None:
+        parsed.attacks_per_second = lst.attacks_per_second
+    if parsed.critical_hit_chance is None and lst.critical_hit_chance is not None:
+        parsed.critical_hit_chance = lst.critical_hit_chance
+    if parsed.armour is None and lst.armour is not None:
+        parsed.armour = lst.armour
+    if parsed.evasion is None and lst.evasion is not None:
+        parsed.evasion = lst.evasion
+    if parsed.energy_shield is None and lst.energy_shield is not None:
+        parsed.energy_shield = lst.energy_shield
+    if parsed.ward is None and lst.ward is not None:
+        parsed.ward = lst.ward
+    if parsed.block_chance is None and lst.block_chance is not None:
+        parsed.block_chance = lst.block_chance
+    if parsed.spirit is None and lst.spirit is not None:
+        parsed.spirit = lst.spirit
+
+
 def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedItem:
     """Reconstruct `ParsedItem` faithfully from a `TradeListing` (`pob_item_text` + `mod_lines`)."""
     txt = (lst.pob_item_text or "").strip()
@@ -1488,6 +1902,7 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
             parsed_clip.gem_level = lst.gem_level
         if parsed_clip.gem_sockets is None and lst.gem_sockets is not None:
             parsed_clip.gem_sockets = lst.gem_sockets
+        _apply_listing_panel_fields(parsed_clip, lst)
         return parsed_clip
 
     rarity = ItemRarity.UNIQUE if lst.item_name and not txt else ItemRarity.RARE
@@ -1500,6 +1915,20 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
     rune_sockets = int(lst.rune_sockets) if lst.rune_sockets is not None else 0
     sanctified = False
     mods: list[ParsedMod] = []
+
+    armour_v: int | None = lst.armour
+    evasion_v: int | None = lst.evasion
+    es_v: int | None = lst.energy_shield
+    ward_v: int | None = lst.ward
+    block_v: float | None = lst.block_chance
+    spirit_v: int | None = lst.spirit
+    aps_v: float | None = lst.attacks_per_second
+    crit_v: float | None = lst.critical_hit_chance
+    pdps_v: float | None = lst.physical_dps
+    edps_v: float | None = lst.elemental_dps
+    tdps_v: float | None = lst.total_dps
+    phys_avg: float | None = None
+    ele_avg: float | None = None
 
     if txt:
         lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
@@ -1520,11 +1949,64 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
             elif low.startswith("sockets:"):
                 spec = line.split(":", 1)[1].strip()
                 rune_sockets = len([tok for tok in spec.split() if tok])
+            elif low.startswith("armour:") and armour_v is None:
+                if m := _PLAIN_NUM_RE.search(line):
+                    armour_v = int(float(m.group(0)))
+            elif (
+                low.startswith(("evasion:", "evasion rating:")) and evasion_v is None
+            ):
+                if m := _PLAIN_NUM_RE.search(line):
+                    evasion_v = int(float(m.group(0)))
+            elif low.startswith("energy shield:") and es_v is None:
+                if m := _PLAIN_NUM_RE.search(line):
+                    es_v = int(float(m.group(0)))
+            elif low.startswith("ward:") and ward_v is None:
+                if m := _PLAIN_NUM_RE.search(line):
+                    ward_v = int(float(m.group(0)))
+            elif low.startswith(("block chance:", "chance to block:")) and block_v is None:
+                if m := _PLAIN_NUM_RE.search(line):
+                    block_v = float(m.group(0))
+            elif low.startswith("spirit:") and spirit_v is None:
+                if m := _PLAIN_NUM_RE.search(line):
+                    spirit_v = int(float(m.group(0)))
+            elif low.startswith("attacks per second:") and aps_v is None:
+                if m := _PLAIN_NUM_RE.search(line):
+                    aps_v = float(m.group(0))
+            elif low.startswith("critical hit chance:") and crit_v is None:
+                if m := _PLAIN_NUM_RE.search(line):
+                    crit_v = float(m.group(0))
+            elif low.startswith("physical dps:") and pdps_v is None:
+                if m := _PLAIN_NUM_RE.search(line):
+                    pdps_v = float(m.group(0))
+            elif low.startswith("elemental dps:") and edps_v is None:
+                if m := _PLAIN_NUM_RE.search(line):
+                    edps_v = float(m.group(0))
+            elif low.startswith(("total dps:", "dps:")) and tdps_v is None:
+                if m := _PLAIN_NUM_RE.search(line):
+                    tdps_v = float(m.group(0))
+            elif low.startswith("physical damage:"):
+                ranges = _DMG_RANGE_RE.findall(line)
+                if ranges:
+                    phys_avg = sum((float(a) + float(b)) / 2.0 for a, b in ranges)
+            elif low.startswith(
+                ("elemental damage:", "fire damage:", "cold damage:", "lightning damage:")
+            ):
+                ranges = _DMG_RANGE_RE.findall(line)
+                if ranges:
+                    ele_avg = (ele_avg or 0.0) + sum((float(a) + float(b)) / 2.0 for a, b in ranges)
             elif low.startswith("implicits:"):
                 implicits_idx = idx
                 m = _PLAIN_NUM_RE.search(line)
                 implicits_count = int(float(m.group(0))) if m else 0
                 break
+
+        if aps_v and aps_v > 0:
+            if pdps_v is None and phys_avg is not None:
+                pdps_v = round(phys_avg * aps_v, 2)
+            if edps_v is None and ele_avg is not None:
+                edps_v = round(ele_avg * aps_v, 2)
+        if tdps_v is None and (pdps_v is not None or edps_v is not None):
+            tdps_v = round((pdps_v or 0.0) + (edps_v or 0.0), 2)
 
         if implicits_idx is not None:
             body = lines[implicits_idx + 1 :]
@@ -1601,6 +2083,17 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
         item_level=lst.item_level,
         identified=True,
         quality=quality,
+        spirit=spirit_v,
+        armour=armour_v,
+        evasion=evasion_v,
+        energy_shield=es_v,
+        ward=ward_v,
+        block_chance=block_v,
+        physical_dps=pdps_v,
+        elemental_dps=edps_v,
+        total_dps=tdps_v,
+        attacks_per_second=aps_v,
+        critical_hit_chance=crit_v,
         rune_sockets=rune_sockets if rarity != ItemRarity.GEM else 0,
         gem_level=lst.gem_level if rarity == ItemRarity.GEM else None,
         gem_sockets=resolved_gem_sockets,
@@ -1654,17 +2147,43 @@ def _evaluate_pob_deltas(
     if pob_eval_fn is None and not build_xml and build_service is None:
         return False
 
+    resolved_equip_slot = _normalize_pob_equip_slot(equip_slot) or equip_slot
+    needs_jewel_socket = bool(
+        (resolved_equip_slot and resolved_equip_slot.strip().lower() in ("jewel", "jewels"))
+        or (
+            not resolved_equip_slot
+            and records
+            and _resolve_known_trade_category(records[0].parsed.item_class) == "jewel"
+        )
+    )
+    if needs_jewel_socket:
+        resolved_equip_slot = None
+
     items_payload: list[dict[str, Any]] = []
     for rec in records:
         txt = rec.listing.pob_item_text
         if not txt:
             continue
         entry: dict[str, Any] = {"id": rec.listing.listing_id, "itemText": txt}
-        if equip_slot:
-            entry["targetSlot"] = equip_slot
+        if resolved_equip_slot:
+            entry["targetSlot"] = resolved_equip_slot
         items_payload.append(entry)
     if not items_payload:
         return False
+
+    def _bind_jewel_slot_if_needed(svc: BuildService, slot_name: str) -> None:
+        if not needs_jewel_socket:
+            return
+        from poe2brain.trade.build_search import _find_allocated_jewel_slot
+
+        try:
+            summary = svc.inspect_build(slot=slot_name)
+        except (OSError, RuntimeError, ValueError):
+            return
+        j_slot = _find_allocated_jewel_slot(summary)
+        if j_slot:
+            for item_entry in items_payload:
+                item_entry["targetSlot"] = j_slot
 
     results_by_id: dict[str, Mapping[str, Any]] = {}
     if pob_eval_fn is not None:
@@ -1678,6 +2197,7 @@ def _evaluate_pob_deltas(
         try:
             if build_xml:
                 build_service.load_build(build_xml, slot=slot_to_use)
+            _bind_jewel_slot_if_needed(build_service, slot_to_use)
             raw_batch = build_service.bridge.call(
                 "diff_items_batch", {"slot": slot_to_use, "items": items_payload}
             )
@@ -1696,6 +2216,7 @@ def _evaluate_pob_deltas(
 
         with _BuildService(bridge=Pob2Bridge(use_daemon=False), owns_bridge=True) as temp_svc:
             temp_svc.load_build(build_xml, slot="main")
+            _bind_jewel_slot_if_needed(temp_svc, "main")
             raw_batch = temp_svc.bridge.call(
                 "diff_items_batch", {"slot": "main", "items": items_payload}
             )
@@ -1740,7 +2261,7 @@ def _evaluate_pob_deltas(
                 gain_pct = (dps_pct or 0.0) + 0.6 * (ehp_pct or 0.0)
             else:
                 gain_pct = None
-            gain_delta = dps_delta
+            gain_delta = dps_delta if dps_delta is not None else ehp_delta
         else:
             gain_pct = dps_pct
             gain_delta = dps_delta
@@ -1908,13 +2429,15 @@ def curate_value_picks(
     build_service: BuildService | None = None,
     build_slot: str | None = None,
     equip_slot: str | None = None,
-    pob_objective: str = "FullDPS",
+    pob_objective: str | None = None,
     pob_eval_fn: Callable[[Sequence[dict[str, Any]]], Mapping[str, Mapping[str, Any]]]
     | None = None,
+    build_archetype: Mapping[str, Any] | None = None,
     exclude_listing_ids: set[str] | None = None,
     dual_pass: bool = False,
     passes_executed: int = 1,
     allow_live_rate_lookup: bool = False,
+    currency_rate_source: str | None = None,
     trade2_client: Trade2Client | None = None,
     bundle: EE2Bundle | None = None,
 ) -> CuratedValuePicksReport:
@@ -1945,12 +2468,18 @@ def curate_value_picks(
 
     bundle = bundle or get_default_bundle()
     norm_league = normalize_league_name(league)
-    rates_map, div_rate, _rate_source = resolve_currency_rates_ex(
+    rates_map, div_rate, resolved_rate_source = resolve_currency_rates_ex(
         norm_league,
         currency_rates=currency_rates,
         divine_exalted=divine_exalted,
         trade2_client=trade2_client,
         allow_live=trade2_client is not None and currency_rates is None and divine_exalted is None,
+    )
+    eff_rate_source = currency_rate_source or resolved_rate_source
+    currency_rate_warning = (
+        _format_fallback_currency_warning(norm_league, rates_map)
+        if eff_rate_source == "fallback"
+        else None
     )
 
     corrupt_filter: bool | None
@@ -2145,6 +2674,8 @@ def curate_value_picks(
     )
 
     warnings: list[str] = []
+    if currency_rate_warning is not None:
+        warnings.append(currency_rate_warning)
     if not eligible_pairs:
         if fetched_count > 0 and skipped_non_securable > 0:
             warnings.append(
@@ -2171,6 +2702,8 @@ def curate_value_picks(
                 skipped_duplicate_seller_or_twin=0,
                 divine_exalted=div_rate,
                 scoring_basis="none",
+                currency_rate_source=eff_rate_source,
+                currency_rate_warning=currency_rate_warning,
                 dual_pass=dual_pass,
                 passes_executed=passes_executed,
             ),
@@ -2178,7 +2711,7 @@ def curate_value_picks(
             warnings=warnings,
         )
 
-    id_weights, prop_weights, _weight_labels = _resolve_stat_weights_map(
+    id_weights, prop_weights, weight_labels = _resolve_stat_weights_map(
         stat_weights,
         category=trade_cat,
         base_query=base_query,
@@ -2231,8 +2764,13 @@ def curate_value_picks(
 
         if has_explicit_weights:
             scoring_basis = "explicit_weights"
+            matched_w_ids: set[int] = set()
             w_sum, contrib_lines, pinpoints = _evaluate_weighted_item(
-                p_item, id_weights, prop_weights, bundle
+                p_item,
+                id_weights,
+                prop_weights,
+                bundle,
+                matched_mod_ids_out=matched_w_ids,
             )
             raw_w_sum = w_sum
             extra_bonus = 0.0
@@ -2254,6 +2792,15 @@ def curate_value_picks(
                 if htxt not in existing_txts and htxt not in extra_unweighted_hl:
                     extra_unweighted_hl.append(htxt)
             raw_util = max(0.0, w_sum + extra_bonus)
+            if trade_cat == "jewel" and p_item.rarity != ItemRarity.UNIQUE:
+                j_mult, _live_cnt, _off_cnt = _rare_jewel_weighted_multiplier(
+                    p_item,
+                    matched_w_ids,
+                    id_weights,
+                    weight_labels,
+                    build_archetype,
+                )
+                raw_util = round(raw_util * j_mult, 4)
             merged_standouts = [txt for _, txt in contrib_lines[:3]]
             for htxt in extra_unweighted_hl:
                 if len(merged_standouts) >= 4:
@@ -2283,6 +2830,7 @@ def curate_value_picks(
                     bundle=bundle,
                     cohort_stat_maxima=cohort_maxima,
                     raw_item=raw_item,
+                    build_archetype=build_archetype,
                 )
         else:
             intrinsic_pct, raw_util, standouts, pinpoints = _evaluate_general_item_utility(
@@ -2291,6 +2839,7 @@ def curate_value_picks(
                 bundle=bundle,
                 cohort_stat_maxima=cohort_maxima,
                 raw_item=raw_item,
+                build_archetype=build_archetype,
             )
 
         records.append(
@@ -2336,13 +2885,22 @@ def curate_value_picks(
                     max(0.0, min(100.0, 0.55 * cardinal + 0.45 * emp_pct)), 1
                 )
 
+    effective_pob_objective = resolve_pob_objective(
+        pob_objective, category=trade_cat, slot=equip_slot or slot
+    )
+    resolved_target_slot = (
+        _normalize_pob_equip_slot(equip_slot)
+        or _normalize_pob_equip_slot(slot)
+        or equip_slot
+        or slot
+    )
     pob_active = _evaluate_pob_deltas(
         records,
         build_xml=build_xml,
         build_service=build_service,
         build_slot=build_slot,
-        equip_slot=equip_slot or slot,
-        pob_objective=pob_objective,
+        equip_slot=resolved_target_slot,
+        pob_objective=effective_pob_objective,
         pob_eval_fn=pob_eval_fn,
     )
     if pob_active:
@@ -2642,6 +3200,12 @@ def curate_value_picks(
                 top_off_applied=list(rec.top_off_applied),
                 top_off_cost_ex=rec.top_off_cost_ex,
                 effective_total_cost_ex=rec.effective_cost_ex,
+                physical_dps=p_item.physical_dps,
+                elemental_dps=p_item.elemental_dps,
+                total_dps=p_item.total_dps,
+                armour=p_item.armour,
+                evasion=p_item.evasion,
+                energy_shield=p_item.energy_shield,
                 pob_item_text=lst.pob_item_text,
                 mods=mods_out,
             )
@@ -2664,6 +3228,9 @@ def curate_value_picks(
         divine_exalted=div_rate,
         median_gold_fee=med_gold_fee,
         scoring_basis=scoring_basis,
+        pob_objective=effective_pob_objective if pob_active else None,
+        currency_rate_source=eff_rate_source,
+        currency_rate_warning=currency_rate_warning,
         dual_pass=dual_pass,
         passes_executed=passes_executed,
         fixer_warnings=fixer_warnings,
@@ -2819,7 +3386,7 @@ def search_and_curate_picks(
     from_build: str | None = None,
     build_service: BuildService | None = None,
     build_slot: str | None = None,
-    pob_objective: str = "FullDPS",
+    pob_objective: str | None = None,
     top_k: int = 3,
     sample_limit: int = 20,
     dual_pass: bool = True,
@@ -2835,7 +3402,10 @@ def search_and_curate_picks(
         raise ValueError("top_k must be at least 1.")
 
     resolved_league = trade_league(league)
-    eff_category = category or _resolve_known_trade_category(slot)
+    eff_slot = slot or (_normalize_pob_equip_slot(category) if category else None)
+    eff_category = category or _resolve_known_trade_category(eff_slot)
+    if eff_slot and category and _normalize_pob_equip_slot(category) == eff_slot:
+        eff_category = _resolve_known_trade_category(eff_slot)
     if status is not None:
         resolved_status = status.strip().lower()
         if resolved_status not in VALID_STATUS_OPTIONS:
@@ -2850,6 +3420,7 @@ def search_and_curate_picks(
     link_res = build_trade_link(
         preset=preset,
         category=eff_category,
+        slot=eff_slot,
         base_type=base_type,
         unique_name=unique_name,
         rarity=rarity,
@@ -2915,8 +3486,13 @@ def search_and_curate_picks(
     retry_after: int | None = None
 
     try:
-        rates_map, div_rate = client._resolve_currency_rates(resolved_league)
-        effective_rates = {**FALLBACK_CURRENCY_RATES_EX, **rates_map}
+        effective_rates, div_rate, rate_source = resolve_currency_rates_ex(
+            resolved_league,
+            trade2_client=client,
+            allow_live=True,
+        )
+        if rate_source == "fallback":
+            warnings.append(_format_fallback_currency_warning(resolved_league, effective_rates))
 
         price_f = (
             payload.get("query", {})
@@ -3122,9 +3698,16 @@ def search_and_curate_picks(
         eff_weights: Any = weighted_stats
         if eff_weights is None and link_res.build_context and link_res.build_context.get("weights"):
             eff_weights = link_res.build_context["weights"]
+        build_archetype = (
+            link_res.build_context.get("archetype")
+            if isinstance(link_res.build_context, Mapping)
+            else None
+        )
 
-        equip_slot = slot or (
-            link_res.build_context.get("slot") if link_res.build_context else None
+        equip_slot = (
+            _normalize_pob_equip_slot(eff_slot)
+            or (link_res.build_context.get("slot") if link_res.build_context else None)
+            or eff_slot
         )
         report = curate_value_picks(
             raw_entries=raw_rows,
@@ -3132,8 +3715,10 @@ def search_and_curate_picks(
             stat_weights=eff_weights,
             unique_name=unique_name or link_res.unique_name,
             category=link_res.category or eff_category,
-            slot=slot,
-            target_label=unique_name or base_type or slot or link_res.category or "Trade2 Picks",
+            slot=eff_slot,
+            target_label=(
+                unique_name or base_type or eff_slot or link_res.category or "Trade2 Picks"
+            ),
             securable_only=eff_securable_only,
             max_price_exalted=max_ex_cap,
             corrupted=corrupted,
@@ -3149,10 +3734,12 @@ def search_and_curate_picks(
             build_slot=build_slot,
             equip_slot=equip_slot,
             pob_objective=pob_objective,
+            build_archetype=build_archetype,
             exclude_listing_ids=exclude_listing_ids,
             dual_pass=dual_pass_active,
             passes_executed=passes_executed,
             allow_live_rate_lookup=True,
+            currency_rate_source=rate_source,
             trade2_client=client,
         )
         if retry_after is not None:
@@ -3329,7 +3916,7 @@ def curate_shopping_list(
     from_build: str | None = None,
     build_service: BuildService | None = None,
     build_slot: str | None = None,
-    pob_objective: str = "FullDPS",
+    pob_objective: str | None = None,
     currency_rates: Mapping[str, float] | None = None,
     divine_exalted: float | None = None,
     trade2_client: Trade2Client | None = None,
@@ -3352,7 +3939,7 @@ def curate_shopping_list(
         default_securable = bool(securable_only)
 
     norm_league = normalize_league_name(league)
-    rates_map, div_rate, _ = resolve_currency_rates_ex(
+    rates_map, div_rate, rate_source = resolve_currency_rates_ex(
         norm_league,
         currency_rates=currency_rates,
         divine_exalted=divine_exalted,
@@ -3364,6 +3951,8 @@ def curate_shopping_list(
     slot_requested_top_k: list[int] = []
     slot_candidate_pools: list[list[CuratedValuePick]] = []
     report_warnings: list[str] = []
+    if rate_source == "fallback":
+        report_warnings.append(_format_fallback_currency_warning(norm_league, rates_map))
     rate_limited_retry_after: int | None = None
     n_total_slots = len(shopping_list)
 
@@ -3452,12 +4041,15 @@ def curate_shopping_list(
                 build_service=build_service,
                 build_slot=spec.get("build_slot") or build_slot,
                 equip_slot=(
-                    spec.get("equip_slot")
+                    _normalize_pob_equip_slot(spec.get("equip_slot"))
+                    or _normalize_pob_equip_slot(explicit_slot)
+                    or spec.get("equip_slot")
                     or (explicit_slot if _resolve_known_trade_category(explicit_slot) else None)
                 ),
                 pob_objective=spec.get("pob_objective") or pob_objective,
                 pob_eval_fn=spec.get("pob_eval_fn"),
                 allow_live_rate_lookup=False,
+                currency_rate_source=rate_source,
                 trade2_client=None,
             )
         elif rate_limited_retry_after is not None:
@@ -3466,6 +4058,7 @@ def curate_shopping_list(
             offline_link = build_trade_link(
                 preset=spec.get("preset"),
                 category=cat,
+                slot=explicit_slot,
                 base_type=b_type,
                 unique_name=u_name,
                 rarity=spec.get("rarity"),
@@ -3712,6 +4305,8 @@ __all__ = [
     "curate_from_live_upgrade_report",
     "curate_shopping_list",
     "curate_value_picks",
+    "default_pob_objective",
     "resolve_currency_rates_ex",
+    "resolve_pob_objective",
     "search_and_curate_picks",
 ]

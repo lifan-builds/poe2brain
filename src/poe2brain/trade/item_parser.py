@@ -88,6 +88,16 @@ EE2_CATEGORY_TO_TRADE: dict[str, str] = {
 SLOT_ALIASES_TO_TRADE: dict[str, str] = {
     "weapon 1": "weapon",
     "weapon 2": "armour",
+    "weapon 1 swap": "weapon",
+    "weapon 2 swap": "armour",
+    "weapon swap 1": "weapon",
+    "weapon swap 2": "armour",
+    "weapon 1 set 2": "weapon",
+    "weapon 2 set 2": "armour",
+    "weapon 1 set 3": "weapon",
+    "weapon 2 set 3": "armour",
+    "mainhand swap": "weapon",
+    "offhand swap": "armour",
     "weapon": "weapon",
     "weapons": "weapon",
     "one hand melee": "weapon.onemelee",
@@ -491,6 +501,8 @@ def resolve_slot_or_category(slot_or_category: str | None) -> str | None:
     low = raw.lower()
     if low in SLOT_ALIASES_TO_TRADE:
         return SLOT_ALIASES_TO_TRADE[low]
+    if re.fullmatch(r"jewel\s+\d+", low):
+        return "jewel"
     if not raw.isascii():
         from poe2brain.i18n.slang import ZH_ITEM_CLASS_MAP
 

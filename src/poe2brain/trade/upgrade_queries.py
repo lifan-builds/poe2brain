@@ -47,6 +47,10 @@ def slot_power_sort(
     category = filters["type_filters"]["filters"]["category"]["option"]
     groups = query["stats"]
     if metric != "TotalEHP":
+        equipment = filters.get("equipment_filters", {}).get("filters", {})
+        for key in ("edps", "dps", "pdps"):
+            if "min" in equipment.get(key, {}):
+                return {key: "desc"}
         if category in ("weapon.bow", "weapon.crossbow"):
             return {"pdps": "desc"}
         if (
