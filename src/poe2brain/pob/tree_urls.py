@@ -43,7 +43,7 @@ PASSIVE_TREE_URL_RE = re.compile(
 )
 # Any d2core.com planner path routes to the d2core importer, which rejects non-PoE2 games.
 D2CORE_PLANNER_URL_RE = re.compile(
-    r"^https?://(?:www\.)?d2core\.com/(?:[a-z0-9]+/)?planner/?$",
+    r"^https?://(?:www\.)?d2core\.com/(?:[a-z0-9]+/)?planner/*$",
     re.IGNORECASE,
 )
 

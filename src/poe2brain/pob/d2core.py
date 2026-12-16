@@ -89,6 +89,56 @@ class D2coreRef:
         return f"{D2CORE_ORIGIN}/poe2/planner?bd={self.build_id}{suffix}"
 
 
+_STRING_TERMINATED_ESC = frozenset("]P_^X")
+
+
+def strip_terminal_controls(text: str) -> str:
+    """Drop ANSI CSI/OSC/DCS sequences and C0/C1 controls except newline and tab.
+
+    One forward pass; an unterminated string sequence (e.g. OSC 52) drops the remainder.
+    """
+    out: list[str] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        ch = text[i]
+        code = ord(ch)
+        if ch in "\n\t" or (32 <= code < 127) or code > 159:
+            out.append(ch)
+            i += 1
+            continue
+        if code == 0x1B and i + 1 < n:
+            intro = text[i + 1]
+            i += 2
+            if intro == "[":
+                code = 0x9B
+            elif intro in _STRING_TERMINATED_ESC:
+                code = 0x9D
+            else:
+                continue
+        else:
+            i += 1
+        if code == 0x9B:
+            while i < n and 0x20 <= ord(text[i]) <= 0x3F:
+                i += 1
+            i += 1 if i < n and 0x40 <= ord(text[i]) <= 0x7E else 0
+        elif code in (0x90, 0x98, 0x9D, 0x9E, 0x9F):
+            while i < n and text[i] not in "\x07\x9c" and not text.startswith("\x1b\\", i):
+                i += 1
+            i += 2 if text.startswith("\x1b\\", i) else 1
+    return "".join(out)
+
+
+def _clean_strings(value: Any) -> Any:
+    if isinstance(value, str):
+        return strip_terminal_controls(value)
+    if isinstance(value, list):
+        return [_clean_strings(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _clean_strings(v) for k, v in value.items()}
+    return value
+
+
 def _reject(url: str, reason: str, message: str, hint: str = "") -> GuideImportError:
     return GuideImportError(message, site="d2core", url=url, reason=reason, hint=hint)
 
@@ -356,7 +406,7 @@ def _item_spec(
     if raw_base and not base_hit:
         gaps.append(f"base:{raw_base}")
     rarity = str(item.get("rarity") or "rare").strip().upper()
-    name = str(item.get("name") or "").strip()
+    name = strip_terminal_controls(str(item.get("name") or "")).strip()
     if rarity == "UNIQUE":
         name = _resolve_unique_name(name, base_name, lookups)
     if not base_name and not name:
@@ -549,7 +599,8 @@ def d2core_plan_to_spec(
                 jewels.append((int(nid), jewel))
 
     skill_map = var.get("skill") if isinstance(var.get("skill"), Mapping) else {}
-    title = str(plan.get("title") or "").strip() or f"d2core {plan.get('_id')}"
+    title = strip_terminal_controls(str(plan.get("title") or "")).strip()
+    title = title or f"d2core {plan.get('_id')}"
     variants = [v for v in plan.get("variants") or () if isinstance(v, Mapping)]
     if len(variants) > 1:
         title = f"{title} ({_variant_name(var, index)})"
@@ -1008,7 +1059,7 @@ def html_to_markdown(html: str | None) -> str:
         return ""
     renderer = _MarkdownRenderer()
     _tokenize(html[:MAX_HTML_CHARS], renderer)
-    return renderer.finish()
+    return strip_terminal_controls(renderer.finish())
 
 
 def _iso(ms: Any) -> str | None:
@@ -1019,7 +1070,8 @@ def _iso(ms: Any) -> str | None:
 
 
 def _plain_comment(text: Any) -> str:
-    lines = (" ".join(line.split()) for line in str(text or "").splitlines())
+    clean = strip_terminal_controls(str(text or ""))
+    lines = (" ".join(line.split()) for line in clean.splitlines())
     joined = "\n".join(line for line in lines if line)
     return joined if len(joined) <= MAX_COMMENT_CHARS else joined[: MAX_COMMENT_CHARS - 1] + "…"
 
@@ -1139,6 +1191,7 @@ def build_d2core_notes(
         total = total if isinstance(total, int) else comments.get("total")
         notes["comment_total"] = total if isinstance(total, int) else None
         notes["comments_truncated"] = bool(comments.get("hasNextPage"))
+    notes = _clean_strings(notes)
     notes["markdown"] = _render_notes_markdown(notes)
     return notes
 

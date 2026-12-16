@@ -72,6 +72,7 @@ def _client(
         (URL, ("Fx10", None)),
         ("http://d2core.com/poe2/planner/?bd=26nr&var=2", ("26nr", 2)),
         ("https://www.d2core.com/poe2/planner?bd=1C6Z&var=1&from=share", ("1C6Z", 1)),
+        ("https://d2core.com/poe2/planner//?bd=x9", ("x9", None)),
     ],
 )
 def test_parse_accepts_poe2_planner_urls(url: str, expected: tuple[str, int | None]) -> None:
@@ -297,6 +298,44 @@ def test_emitted_table_rows_release_their_budget() -> None:
     assert md.count("| " + "b" * 100_000 + " |") == 1
     unclosed = html_to_markdown("<table><tr><td>" + "c" * 100_000 + "<tr><td>tail</td></tr>")
     assert "| tail |" in unclosed
+
+
+def test_terminal_escape_sequences_never_reach_output() -> None:
+    osc52 = "\x1b]52;c;ZWNobyBwd25lZA==\x07"
+    osc_st = "\x1b]8;;https://evil.example\x1b\\"
+    csi = "\x1b[2J\x1b[31;1m"
+    payloads = (
+        osc52,
+        osc_st,
+        csi,
+        "\x9b31m",
+        "\x9d0;title\x9c",
+        "\x07\x08\r\x7f",
+        "&#27;&#155;&#x9d;",
+    )
+    plan = _plan()
+    plan["title"] = "Safe" + osc52 + "Title" + csi
+    plan["owner_nick"] = "Au" + osc_st + "thor"
+    plan["buildGuide"]["sections"][0]["content"] = "<p>Body" + "".join(payloads) + "</p>"
+    comments = _comments()
+    comments["data"][0]["content"] = "Hi" + osc52 + csi + "\nthere"
+    notes = build_d2core_notes(plan, comments)
+    dumped = json.dumps(notes, ensure_ascii=False)
+    for text in (notes["markdown"], dumped):
+        assert not any(ord(ch) < 32 and ch not in "\n\t" for ch in text)
+        assert not any(0x7F <= ord(ch) <= 0x9F for ch in text)
+        assert "52;c" not in text and "ZWNob" not in text and "evil.example" not in text
+        assert "[2J" not in text and "31;1m" not in text and "0;title" not in text
+    assert notes["title"] == "SafeTitle" and notes["author"] == "Author"
+    assert notes["sections"][0]["markdown"].startswith("Body")
+    assert "- PlayerA: Hi\n  there" in notes["markdown"]
+    xml, name, _notes = d2core_plan_to_pob2_xml(plan)
+    assert "\x1b" not in xml and name.startswith("SafeTitle")
+    ET.fromstring(xml)
+    assert d2core.strip_terminal_controls("a\x1b]52;never-terminated") == "a"
+    assert (
+        d2core.strip_terminal_controls("tab\tok\nline \u00e9\u4e2d") == "tab\tok\nline \u00e9\u4e2d"
+    )
 
 
 def test_safe_markdown_url_rejects_non_http_and_escapes_parens() -> None:
