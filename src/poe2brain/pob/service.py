@@ -861,8 +861,12 @@ class BuildService:
         """Equip `[{slot, itemText}]` together in one PoB2 refresh and restore `slot` afterwards.
 
         Returns `{stats, character, ...}` for the combined loadout, or `{rejection}` when an
-        item cannot be equipped (level requirement, incompatible or inactive slot).
+        item cannot be equipped (level requirement, incompatible or inactive slot) or two items
+        target the same slot (`duplicate_slot`; PoB2 would silently keep only the last one).
         """
+        targets = [it["slot"] for it in items]
+        if len(set(targets)) != len(targets):
+            return {"rejection": "duplicate_slot"}
         return dict(
             self.bridge.call(
                 "measure_budget_combination",

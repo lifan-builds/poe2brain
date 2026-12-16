@@ -220,6 +220,7 @@ class CuratedValuePick(Poe2Model):
     dead_mods: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
     pinned_match_count: int | None = Field(default=None, exclude_if=lambda v: v is None)
     pin_verified: bool | None = Field(default=None, exclude_if=lambda v: v is None)
+    standalone_compatible: bool = Field(default=True, exclude_if=lambda v: v)
 
 
 class CuratedMarketSummary(Poe2Model):
@@ -257,6 +258,9 @@ class CuratedValuePicksReport(Poe2Model):
     retry_after_seconds: int | None = Field(default=None, exclude_if=lambda v: v is None)
     market_summary: CuratedMarketSummary
     top_picks: list[CuratedValuePick] = Field(default_factory=list)
+    cart_candidates: list[CuratedValuePick] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -359,6 +363,32 @@ def _normalize_pob_equip_slot(raw: str | None) -> str | None:
     if jm:
         return f"Jewel {jm.group(1)}"
     return None
+
+
+_CATEGORY_POB_SLOT: dict[str, str] = {
+    "armour.helmet": "Helmet",
+    "armour.chest": "Body Armour",
+    "armour.gloves": "Gloves",
+    "armour.boots": "Boots",
+    "armour.shield": "Weapon 2",
+    "armour.buckler": "Weapon 2",
+    "armour.focus": "Weapon 2",
+    "armour.quiver": "Weapon 2",
+    "accessory.amulet": "Amulet",
+    "accessory.belt": "Belt",
+}
+
+
+def _pob_slot_for_category(category: str | None) -> str | None:
+    """Unambiguous PoB2 slot for a Trade2 category (`weapon.bow` -> `Weapon 1`).
+
+    Returns None for rings, jewels, and flasks, which need an explicit slot.
+    """
+    if not category:
+        return None
+    if category.startswith("weapon."):
+        return "Weapon 1"
+    return _CATEGORY_POB_SLOT.get(category)
 
 
 def default_pob_objective(
@@ -682,6 +712,25 @@ def _solve_distinct_assignment(
             return None
         assigned.append(chosen)
     return assigned
+
+
+def _joint_alternatives(
+    lead: CuratedValuePick,
+    pool: Sequence[CuratedValuePick],
+    cart_candidates: Sequence[CuratedValuePick],
+    *,
+    max_viable: int = 3,
+    max_cart_only: int = 2,
+) -> list[CuratedValuePick]:
+    """Lead + next standalone picks + picks that only work as part of the cart (distinct IDs)."""
+    out: list[CuratedValuePick] = [lead]
+    for p in pool:
+        if len(out) >= max_viable:
+            break
+        if p.listing_id not in {q.listing_id for q in out}:
+            out.append(p)
+    extra = [p for p in cart_candidates if p.listing_id not in {q.listing_id for q in out}]
+    return [*out, *extra[:max_cart_only]]
 
 
 def _min_distinct_bundle_cost(slot_results: Sequence[ShoppingListSlotResult]) -> float | None:
@@ -2126,34 +2175,35 @@ def verify_pinned_buy_link(
     """Tighten an account-pinned buy link until Trade2 proves `pinned_match_count == 1`.
 
     Each round adds one distinguishing filter and keeps it only while the target listing
-    still matches; `pin_verified` is True only when the single result is the pick itself.
+    still matches. `pin_verified` is True only for an exact (non-`inexact`) single result
+    that is the pick itself.
     """
     payload = json.loads(parse_qs(urlparse(pick.buy_url).query)["q"][0])
     status = (payload["query"].get("status") or {}).get("option", "securable")
 
-    def _search(body: Mapping[str, Any]) -> tuple[int, list[str]]:
+    def _search(body: Mapping[str, Any]) -> tuple[int, list[str], bool]:
         resp = trade2_client.search(
             body, league=league, status_option=status, sort={"price": "asc"}
         )
-        return resp.total, list(resp.result)
+        return resp.total, list(resp.result), bool(resp.inexact)
 
-    total, ids = _search(payload)
+    total, ids, inexact = _search(payload)
     if pick.listing_id in ids:
         rounds = 0
         for tighten in _pin_tighteners(pick, payload, bundle or get_default_bundle()):
-            if total <= 1 or rounds >= max_rounds:
+            if (total <= 1 and not inexact) or rounds >= max_rounds:
                 break
             cand = deepcopy(payload)
             tighten(cand)
-            c_total, c_ids = _search(cand)
+            c_total, c_ids, c_inexact = _search(cand)
             rounds += 1
             if c_total >= 1 and pick.listing_id in c_ids:
-                payload, total, ids = cand, c_total, c_ids
+                payload, total, ids, inexact = cand, c_total, c_ids, c_inexact
     return pick.model_copy(
         update={
             "buy_url": _trade2_query_url(payload, league=league),
             "pinned_match_count": total,
-            "pin_verified": total == 1 and ids[:1] == [pick.listing_id],
+            "pin_verified": not inexact and total == 1 and ids == [pick.listing_id],
         }
     )
 
@@ -2165,8 +2215,13 @@ def verify_pinned_buy_links(
     league: str = DEFAULT_LEAGUE,
     bundle: EE2Bundle | None = None,
     max_rounds: int = 4,
-) -> tuple[list[CuratedValuePick], list[str]]:
-    """Verify each pick's buy link; stops cleanly (leaving the rest unverified) on Trade2 errors."""
+) -> tuple[list[CuratedValuePick], list[str], int | None]:
+    """Verify each pick's buy link.
+
+    Returns `(picks, warnings, retry_after_seconds)`. On a Trade2 error the remaining picks
+    are returned unverified; a rate limit also yields its delay so callers stop all further
+    verification and keep links closed until it expires.
+    """
     out: list[CuratedValuePick] = []
     for idx, pick in enumerate(picks):
         try:
@@ -2179,13 +2234,17 @@ def verify_pinned_buy_links(
                     max_rounds=max_rounds,
                 )
             )
-        except (TradeRateLimited, httpx.HTTPError) as exc:
+        except httpx.HTTPError as exc:
             out.extend(picks[idx:])
-            return out, [
-                f"Buy-link pin verification stopped ({type(exc).__name__}); "
-                f"{len(picks) - idx} pick(s) left unverified."
-            ]
-    return out, []
+            return (
+                out,
+                [
+                    f"Buy-link pin verification stopped ({type(exc).__name__}); "
+                    f"{len(picks) - idx} pick(s) left unverified."
+                ],
+                exc.retry_after if isinstance(exc, TradeRateLimited) else None,
+            )
+    return out, [], None
 
 
 _POB_TAG_TO_DOMAIN: dict[str, ModDomain] = {
@@ -2811,6 +2870,7 @@ def curate_value_picks(
     require_any_stat: Sequence[str] | str | None = None,
     zero_dead_mods: bool = False,
     verify_pins: bool = False,
+    include_cart_candidates: bool = False,
 ) -> CuratedValuePicksReport:
     """Normalize, score, deduplicate, and curate Top-K stat-per-price value picks.
 
@@ -2818,6 +2878,8 @@ def curate_value_picks(
     6.35 Ex/Chaos fails a 10 Ex cap). `exclude_mods`/`exclude_bases`/`require_any_stat` are
     whole-word terms (`#` matches any number); `zero_dead_mods` drops rare jewels carrying
     off-archetype lines; `verify_pins` tightens buy links until Trade2 proves a single match.
+    `include_cart_candidates` also returns PoB2-incompatible-alone picks (e.g. a ring that
+    uncaps Fire Resistance by itself) as `cart_candidates` for joint-cart solving only.
     """
     if top_k < 1:
         raise ValueError("top_k must be at least 1.")
@@ -3102,7 +3164,19 @@ def curate_value_picks(
         kept_pairs: list[tuple[TradeListing, ParsedItem, Mapping[str, Any] | None]] = []
         for pair in eligible_pairs:
             if pair[1].rarity != ItemRarity.UNIQUE:
-                dead = _rare_jewel_dead_mods(pair[1], build_archetype, dead_weights, weight_labels)
+                # Positively weighted matched mods count as live, exactly as in weighted scoring.
+                weighted_ids: set[int] = set()
+                if dead_weights:
+                    _evaluate_weighted_item(
+                        pair[1],
+                        id_weights,
+                        prop_weights,
+                        bundle,
+                        matched_mod_ids_out=weighted_ids,
+                    )
+                dead = _rare_jewel_dead_mods(
+                    pair[1], build_archetype, dead_weights, weight_labels, weighted_ids
+                )
                 if dead and zero_dead_mods:
                     continue
                 dead_by_id[pair[0].listing_id] = dead
@@ -3595,8 +3669,9 @@ def curate_value_picks(
             return None
         return round(ex_val / div_rate, 4)
 
-    top_picks: list[CuratedValuePick] = []
-    for idx, (role, rec) in enumerate(selected[:top_k], start=1):
+    def _make_pick(
+        idx: int, role: CuratedPickRole, rec: _CandidateRecord, *, standalone: bool = True
+    ) -> CuratedValuePick:
         lst = rec.listing
         p_item = rec.parsed
         lbl = f"{lst.item_name or ''} {lst.base_type}".strip() or lst.base_type
@@ -3614,62 +3689,80 @@ def curate_value_picks(
             if lst.mod_lines
             else [format_mod_line_display(m) for m in p_item.mods[:12]]
         )
-        top_picks.append(
-            CuratedValuePick(
-                rank=idx,
-                pick_role=role,
-                listing_id=lst.listing_id,
-                item_name=resolved_item_name,
-                base_type=lst.base_type,
-                label=lbl,
-                rarity=p_item.rarity.value,
-                item_level=lst.item_level or p_item.item_level,
-                required_level=lst.required_level or (p_item.requirements.level or None),
-                corrupted=lst.corrupted,
-                quality=p_item.quality,
-                rune_sockets=p_item.rune_sockets,
-                gem_level=p_item.gem_level,
-                gem_sockets=p_item.gem_sockets,
-                sale_type=lst.sale_type.value,
-                seller_account=lst.account_name,
-                account_name=lst.account_name,
-                price_amount=lst.price_amount,
-                price_currency=lst.price_currency,
-                price_ex=round(lst.price_exalted, 4),
-                price_div=_to_div(lst.price_exalted),
-                gold_fee=lst.fee,
-                stat_score=rec.stat_score,
-                roll_percentile=rec.roll_percentile,
-                raw_weighted_sum=rec.raw_weighted_sum,
-                pob_gain_pct=rec.pob_gain_pct,
-                pob_delta=rec.pob_delta,
-                ehp_gain_pct=rec.ehp_gain_pct,
-                gain_per_ex=rec.gain_per_ex,
-                comparable_median_ex=rec.comparable_median_ex,
-                discount_vs_median_pct=rec.discount_vs_median_pct,
-                value_score=rec.value_score,
-                pareto_optimal=rec.pareto_optimal,
-                standout_stats=rec.standout_stats,
-                why_best_value=_format_why_best_value(
-                    rec, role=role, scoring_basis=scoring_basis
-                ),
-                buy_url=buy_url,
-                top_off_applied=list(rec.top_off_applied),
-                top_off_cost_ex=rec.top_off_cost_ex,
-                effective_total_cost_ex=rec.effective_cost_ex,
-                physical_dps=p_item.physical_dps,
-                elemental_dps=p_item.elemental_dps,
-                total_dps=p_item.total_dps,
-                armour=p_item.armour,
-                evasion=p_item.evasion,
-                energy_shield=p_item.energy_shield,
-                pob_item_text=lst.pob_item_text,
-                mods=mods_out,
-                dead_mods=dead_by_id.get(lst.listing_id, []),
-            )
+        return CuratedValuePick(
+            rank=idx,
+            pick_role=role,
+            listing_id=lst.listing_id,
+            item_name=resolved_item_name,
+            base_type=lst.base_type,
+            label=lbl,
+            rarity=p_item.rarity.value,
+            item_level=lst.item_level or p_item.item_level,
+            required_level=lst.required_level or (p_item.requirements.level or None),
+            corrupted=lst.corrupted,
+            quality=p_item.quality,
+            rune_sockets=p_item.rune_sockets,
+            gem_level=p_item.gem_level,
+            gem_sockets=p_item.gem_sockets,
+            sale_type=lst.sale_type.value,
+            seller_account=lst.account_name,
+            account_name=lst.account_name,
+            price_amount=lst.price_amount,
+            price_currency=lst.price_currency,
+            price_ex=round(lst.price_exalted, 4),
+            price_div=_to_div(lst.price_exalted),
+            gold_fee=lst.fee,
+            stat_score=rec.stat_score,
+            roll_percentile=rec.roll_percentile,
+            raw_weighted_sum=rec.raw_weighted_sum,
+            pob_gain_pct=rec.pob_gain_pct,
+            pob_delta=rec.pob_delta,
+            ehp_gain_pct=rec.ehp_gain_pct,
+            gain_per_ex=rec.gain_per_ex,
+            comparable_median_ex=rec.comparable_median_ex,
+            discount_vs_median_pct=rec.discount_vs_median_pct,
+            value_score=rec.value_score,
+            pareto_optimal=rec.pareto_optimal,
+            standout_stats=rec.standout_stats,
+            why_best_value=_format_why_best_value(
+                rec, role=role, scoring_basis=scoring_basis
+            ),
+            buy_url=buy_url,
+            top_off_applied=list(rec.top_off_applied),
+            top_off_cost_ex=rec.top_off_cost_ex,
+            effective_total_cost_ex=rec.effective_cost_ex,
+            physical_dps=p_item.physical_dps,
+            elemental_dps=p_item.elemental_dps,
+            total_dps=p_item.total_dps,
+            armour=p_item.armour,
+            evasion=p_item.evasion,
+            energy_shield=p_item.energy_shield,
+            pob_item_text=lst.pob_item_text,
+            mods=mods_out,
+            dead_mods=dead_by_id.get(lst.listing_id, []),
+            standalone_compatible=standalone,
         )
+
+    top_picks = [
+        _make_pick(idx, role, rec) for idx, (role, rec) in enumerate(selected[:top_k], start=1)
+    ]
+    cart_candidates = (
+        [
+            _make_pick(idx, "top_value_pick", rec, standalone=False)
+            for idx, rec in enumerate(
+                sorted(
+                    (r for r in deduped_records if r.is_pob_brick and (r.pob_gain_pct or 0) > 0),
+                    key=lambda r: (-(r.pob_gain_pct or 0.0), _effective_cost_ex(r)),
+                )[:top_k],
+                start=1,
+            )
+        ]
+        if include_cart_candidates
+        else []
+    )
+    pin_retry_after: int | None = None
     if verify_pins and trade2_client is not None:
-        top_picks, pin_warnings = verify_pinned_buy_links(
+        top_picks, pin_warnings, pin_retry_after = verify_pinned_buy_links(
             top_picks, trade2_client=trade2_client, league=norm_league, bundle=bundle
         )
         warnings.extend(pin_warnings)
@@ -3705,8 +3798,10 @@ def curate_value_picks(
         unique_name=inferred_unique,
         top_k=top_k,
         fallback_search_url=fallback_search_url,
+        retry_after_seconds=pin_retry_after,
         market_summary=summary,
         top_picks=top_picks,
+        cart_candidates=cart_candidates,
         warnings=warnings,
     )
 
@@ -3861,6 +3956,7 @@ def search_and_curate_picks(
     require_any_stat: Sequence[str] | str | None = None,
     zero_dead_mods: bool = False,
     verify_pins: bool = False,
+    include_cart_candidates: bool = False,
 ) -> CuratedValuePicksReport:
     """Dual-pass Trade2 search (`price: asc` + stat/weight/sockets-desc within cap) & Top-K."""
     from poe2brain.trade.link_builder import build_trade_link
@@ -4217,9 +4313,10 @@ def search_and_curate_picks(
             require_any_stat=require_any_stat,
             zero_dead_mods=zero_dead_mods,
             verify_pins=verify_pins,
+            include_cart_candidates=include_cart_candidates,
         )
         if retry_after is not None:
-            report.retry_after_seconds = retry_after
+            report.retry_after_seconds = max(report.retry_after_seconds or 0, retry_after)
         for w in warnings:
             if w not in report.warnings:
                 report.warnings.append(w)
@@ -4412,7 +4509,19 @@ def curate_shopping_list(
     lead together in a scratch PoB2 slot (swapping to #2/#3 picks until res/attributes/Spirit
     hold) and plans a safe equip order; `socket_budget_ex` ranks Runes / Soul Cores for open
     sockets (per-unit cap); `verify_pins` proves each displayed buy link matches one listing.
+    Live shopping without an injected client owns one Trade2 client for searches and pins.
     """
+    if (
+        trade2_client is None
+        and get_game_realm() != GameRealm.CN
+        and any(
+            isinstance(spec, Mapping) and "raw_entries" not in spec and "listings" not in spec
+            for spec in shopping_list
+        )
+    ):
+        call_args = dict(locals())
+        with Trade2Client() as owned_client:
+            return curate_shopping_list(**{**call_args, "trade2_client": owned_client})
     if not shopping_list:
         raise ValueError("Provide at least one slot/item entry in shopping_list.")
     if top_k < 1:
@@ -4443,6 +4552,7 @@ def curate_shopping_list(
     slot_candidate_pools: list[list[CuratedValuePick]] = []
     slot_equip_slots: list[str | None] = []
     slot_categories: list[str | None] = []
+    slot_cart_candidates: list[list[CuratedValuePick]] = []
     report_warnings: list[str] = []
     if rate_source == "fallback":
         report_warnings.append(_format_fallback_currency_warning(norm_league, rates_map))
@@ -4506,7 +4616,7 @@ def curate_shopping_list(
             _normalize_pob_equip_slot(spec.get("equip_slot"))
             or _normalize_pob_equip_slot(explicit_slot)
             or spec.get("equip_slot")
-            or (explicit_slot if _resolve_known_trade_category(explicit_slot) else None)
+            or _pob_slot_for_category(_resolve_known_trade_category(explicit_slot) or cat)
         )
 
         min_budget_ex, budget_ex, _shared_cur = _resolve_price_bounds_exalted(
@@ -4554,6 +4664,7 @@ def curate_shopping_list(
                 currency_rate_source=rate_source,
                 fallback_currency_slugs=fallback_slugs,
                 trade2_client=None,
+                include_cart_candidates=joint_cart,
                 **slot_filters,
             )
         elif rate_limited_retry_after is not None:
@@ -4671,6 +4782,7 @@ def curate_shopping_list(
                 top_k=pool_top_k,
                 trade2_client=trade2_client,
                 extra_link_kwargs=slot_extra_kwargs or None,
+                include_cart_candidates=joint_cart,
                 **slot_filters,
             )
 
@@ -4686,6 +4798,7 @@ def curate_shopping_list(
         slot_candidate_pools.append(list(sub.top_picks))
         slot_equip_slots.append(slot_equip)
         slot_categories.append(sub.category)
+        slot_cart_candidates.append(list(sub.cart_candidates))
         slot_results.append(
             ShoppingListSlotResult(
                 slot=slot_name,
@@ -4745,44 +4858,59 @@ def curate_shopping_list(
                 res.top_picks[0] if res.top_picks else None for res in slot_results
             ]
             if joint_cart:
-                cart_idx = [
-                    i
-                    for i, (eq, pick) in enumerate(zip(slot_equip_slots, cart_picks, strict=True))
-                    if eq and pick is not None and not eq.endswith(" Swap")
-                ]
+                cart_idx: list[int] = []
+                not_simulated: list[str] = []
+                for i, (eq, pick) in enumerate(zip(slot_equip_slots, cart_picks, strict=True)):
+                    if pick is None:
+                        continue
+                    if not eq:
+                        not_simulated.append(
+                            f"{slot_results[i].slot} (ambiguous PoB2 slot; pass slot or "
+                            "equip_slot, e.g. 'Ring 2')"
+                        )
+                    elif eq.endswith(" Swap"):
+                        not_simulated.append(f"{slot_results[i].slot} ({eq}: inactive set)")
+                    elif any(slot_equip_slots[j] == eq for j in cart_idx):
+                        not_simulated.append(
+                            f"{slot_results[i].slot} (duplicate PoB2 target {eq}; pass a "
+                            "distinct equip_slot)"
+                        )
+                    else:
+                        cart_idx.append(i)
                 joint_report, equip_warnings, chosen = solve_joint_cart(
                     [
                         CartSlot(
                             slot=slot_results[i].slot,
                             equip_slot=str(slot_equip_slots[i]),
-                            picks=[
+                            picks=_joint_alternatives(
                                 slot_results[i].top_picks[0],
-                                *(
-                                    p
-                                    for p in slot_candidate_pools[i]
-                                    if p.listing_id != slot_results[i].top_picks[0].listing_id
-                                ),
-                            ],
+                                slot_candidate_pools[i],
+                                slot_cart_candidates[i],
+                            ),
                         )
                         for i in cart_idx
                     ],
                     evaluator,
                 )
-                joint_report.skipped_slots.extend(
-                    res.slot
-                    for i, res in enumerate(slot_results)
-                    if i not in cart_idx and res.top_picks
-                )
+                joint_report.skipped_slots.extend(not_simulated)
                 for i, pick in zip(cart_idx, chosen, strict=True):
-                    if pick is None or pick is slot_results[i].top_picks[0]:
+                    if pick is None or pick.listing_id == slot_results[i].top_picks[0].listing_id:
                         continue
-                    pool = [pick, *(p for p in slot_candidate_pools[i] if p is not pick)]
+                    pool = [
+                        pick,
+                        *(p for p in slot_candidate_pools[i] if p.listing_id != pick.listing_id),
+                    ]
                     slot_results[i].top_picks = [
                         p.model_copy(update={"rank": r})
                         for r, p in enumerate(pool[: slot_requested_top_k[i]], start=1)
                     ]
                     cart_picks[i] = slot_results[i].top_picks[0]
-                if all(cart_picks):
+                cart_ids = [p.listing_id for p in cart_picks if p is not None]
+                if (
+                    assigned_best is not None
+                    and len(cart_ids) == len(cart_picks)
+                    and len(set(cart_ids)) == len(cart_ids)
+                ):
                     best_ex = round(sum(p.price_ex for p in cart_picks if p is not None), 4)
             if socket_budget_ex is not None:
                 char_level = (evaluator.measure([]).get("character") or {}).get("level")
@@ -4804,12 +4932,29 @@ def curate_shopping_list(
                     character_level=char_level if isinstance(char_level, int) else None,
                 )
 
-    if verify_pins and trade2_client is not None:
-        for res in slot_results:
-            res.top_picks, pin_warnings = verify_pinned_buy_links(
+    if verify_pins and trade2_client is None:
+        report_warnings.append(
+            "Buy-link pin verification skipped: offline shopping list has no Trade2 client."
+        )
+    elif verify_pins and rate_limited_retry_after is not None:
+        report_warnings.append(
+            f"Buy-link pin verification skipped: Trade2 rate limit active "
+            f"(wait {rate_limited_retry_after}s)."
+        )
+    elif verify_pins and trade2_client is not None:
+        for s_idx, res in enumerate(slot_results):
+            res.top_picks, pin_warnings, pin_retry = verify_pinned_buy_links(
                 res.top_picks, trade2_client=trade2_client, league=norm_league
             )
             res.warnings.extend(pin_warnings)
+            if pin_retry is not None:
+                res.retry_after_seconds = max(res.retry_after_seconds or 0, pin_retry)
+                rate_limited_retry_after = max(rate_limited_retry_after or 0, pin_retry)
+                report_warnings.append(
+                    f"Buy-link pin verification rate-limited (wait {pin_retry}s); "
+                    f"{len(slot_results) - s_idx - 1} later slot(s) left unverified."
+                )
+                break
 
     best_div = (
         round(best_ex / div_rate, 4)

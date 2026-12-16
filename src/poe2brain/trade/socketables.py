@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -43,6 +44,8 @@ class SocketableRecommendation(Poe2Model):
     options: list[SocketableOption] = Field(default_factory=list)
     skipped_over_budget: int = 0
     skipped_unpriced: int = 0
+    skipped_failed: int = Field(default=0, exclude_if=lambda v: not v)
+    simulation_error: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,24 +122,36 @@ def augment_effect_for(
     return best[1] if best else None
 
 
+_EMPTY_RUNE = "Rune: None"
+
+
 def open_socket_count(item_text: str) -> int:
-    """Count empty augment sockets on PoB2 item text (`Sockets:` minus `Rune:` lines)."""
+    """Count empty augment sockets: `Sockets:` minus installed `Rune:` lines (`None` is empty)."""
     sockets = runes = 0
     for line in item_text.splitlines():
         stripped = line.strip()
         if stripped.startswith("Sockets:"):
             sockets = len(stripped.split(":", 1)[1].split())
-        elif stripped.startswith("Rune:"):
+        elif stripped.startswith("Rune:") and stripped != _EMPTY_RUNE:
             runes += 1
     return max(0, sockets - runes)
 
 
 def _with_runes(item_text: str, runes: Sequence[str]) -> str:
+    """Fill `Rune: None` positions in place, then append after the last socket/rune line."""
+    queue = list(runes)
     out: list[str] = []
+    insert_at: int | None = None
     for line in item_text.splitlines():
-        out.append(line)
-        if line.strip().startswith("Sockets:"):
-            out.extend(f"Rune: {r}" for r in runes)
+        stripped = line.strip()
+        if stripped == _EMPTY_RUNE and queue:
+            out.append(f"Rune: {queue.pop(0)}")
+        else:
+            out.append(line)
+        if stripped.startswith(("Sockets:", "Rune:")):
+            insert_at = len(out)
+    if queue and insert_at is not None:
+        out[insert_at:insert_at] = [f"Rune: {r}" for r in queue]
     return "\n".join(out)
 
 
@@ -153,9 +168,7 @@ def economy_price_fn(league: str = DEFAULT_LEAGUE) -> Callable[[str], float | No
                 quote = econ.get_price(name, league=league)
             except (httpx.HTTPError, OSError):
                 quote = None
-            cache[name] = (
-                round(float(quote.exalted), 2) if quote is not None and quote.exalted > 0 else None
-            )
+            cache[name] = float(quote.exalted) if quote is not None else None
         return cache[name]
 
     return _price
@@ -195,7 +208,7 @@ def recommend_socketables(
             if not effect:
                 continue
             unit = price_fn(aug.name)
-            if unit is None:
+            if unit is None or not math.isfinite(unit) or unit <= 0:
                 unpriced += 1
             elif unit > max_unit_price_ex:
                 over += 1
@@ -221,11 +234,20 @@ def recommend_socketables(
             else {}
         )
         base_after = (rows.get("__empty__") or {}).get("after") or {}
+        sim_error = (
+            "PoB2 rejected the empty-socket baseline; socket gains were not simulated."
+            if cands and not base_after
+            else None
+        )
         options: list[SocketableOption] = []
-        for aug, effect, unit, fill in cands:
+        failed = 0
+        for aug, effect, unit, fill in cands if not sim_error else ():
             after = (rows.get(aug.name) or {}).get("after") or {}
-            dps, ehp = cart_gain(after, base_after) if after and base_after else (None, None)
-            total = round(unit * fill, 2)
+            if not after:
+                failed += 1
+                continue
+            dps, ehp = cart_gain(after, base_after)
+            total = unit * fill
             gain = None if dps is None and ehp is None else (dps or 0.0) + EHP_WEIGHT * (ehp or 0.0)
             options.append(
                 SocketableOption(
@@ -242,6 +264,7 @@ def recommend_socketables(
             )
         options.sort(
             key=lambda o: (
+                o.dps_gain_pct is None and o.ehp_gain_pct is None,
                 -((o.dps_gain_pct or 0.0) + EHP_WEIGHT * (o.ehp_gain_pct or 0.0)),
                 o.total_cost_ex,
                 o.name,
@@ -257,6 +280,8 @@ def recommend_socketables(
                 options=options[:top_k],
                 skipped_over_budget=over,
                 skipped_unpriced=unpriced,
+                skipped_failed=failed,
+                simulation_error=sim_error,
             )
         )
     return recs

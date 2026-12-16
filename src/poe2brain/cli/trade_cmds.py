@@ -19,6 +19,10 @@ def _ranking_text(row: dict[str, Any]) -> str:
     return f" | Score {row['attribute_score']:g} ({row['score_per_exalted']:g}/Ex){value}"
 
 
+def _pct_text(val: float | None) -> str:
+    return "N/A" if val is None else f"{val:+.1f}%"
+
+
 def _render_curated_picks(data: dict[str, Any], *, title_prefix: str = "Curated Buy Picks") -> None:
     if "slots" in data:
         best_b = data.get("estimated_best_bundle_ex")
@@ -36,13 +40,20 @@ def _render_curated_picks(data: dict[str, Any], *, title_prefix: str = "Curated 
             _render_curated_picks(slot_entry, title_prefix=f"Slot: {slot_entry['slot']}")
         if cart := data.get("joint_cart"):
             res_s = "/".join(f"{v:.0f}" for v in cart.get("resistances", {}).values())
+            skipped = cart.get("skipped_slots") or []
+            verdict = "OK" if cart["feasible"] else cart["status"].replace("_", " ").upper()
+            scope = " for evaluated slots only" if skipped else ""
             console.print(
-                f"[bold cyan]Joint cart[/bold cyan] {'OK' if cart['feasible'] else 'NOT OK'} | "
+                f"[bold cyan]Joint cart[/bold cyan] {verdict}{scope} | "
                 f"{cart['total_price_ex']:g} Ex | res {res_s or '?'} | "
-                f"DPS {cart.get('dps_gain_pct') or 0:+.1f}% "
-                f"EHP {cart.get('ehp_gain_pct') or 0:+.1f}%"
+                f"DPS {_pct_text(cart.get('dps_gain_pct'))} "
+                f"EHP {_pct_text(cart.get('ehp_gain_pct'))}",
+                markup=False,
             )
-            for line in [*cart.get("swaps", []), *cart.get("violations", [])]:
+            if skipped:
+                console.print(f"  Not simulated: {'; '.join(skipped)}", markup=False)
+            unmeasured = [f"{k} unmeasured" for k in cart.get("unmeasured", [])]
+            for line in [*cart.get("swaps", []), *cart.get("violations", []), *unmeasured]:
                 console.print(f"  {line}", markup=False)
             if cart.get("equip_order"):
                 console.print(f"  Equip order: {' -> '.join(cart['equip_order'])}", markup=False)
@@ -51,11 +62,12 @@ def _render_curated_picks(data: dict[str, Any], *, title_prefix: str = "Curated 
         for rec in data.get("socketables", []):
             opts = "; ".join(
                 f"{o['name']} x{o['sockets_filled']} {o['total_cost_ex']:g} Ex "
-                f"(DPS {o.get('dps_gain_pct') or 0:+.1f}%, EHP {o.get('ehp_gain_pct') or 0:+.1f}%)"
+                f"(DPS {_pct_text(o.get('dps_gain_pct'))}, EHP {_pct_text(o.get('ehp_gain_pct'))})"
                 for o in rec["options"]
             )
             console.print(
-                f"  Sockets {rec['item_label']} ({rec['open_sockets']} open): {opts or 'none'}",
+                f"  Sockets {rec['item_label']} ({rec['open_sockets']} open): "
+                f"{rec.get('simulation_error') or opts or 'none'}",
                 markup=False,
             )
         for w in data.get("warnings", []):
