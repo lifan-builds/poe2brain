@@ -1,0 +1,1205 @@
+{
+  "schema_version": 1,
+  "patch": "1.0.0",
+  "source": "poe2db.tw/us UniquePopup",
+  "fetched_at": "2026-12-16",
+  "uniques": {
+    "Aegis Aurora": {
+      "source_url": "https://poe2db.tw/us/Aegis_Aurora",
+      "base_type": "Deified Crest Shield",
+      "req_level": 61,
+      "implicits": [
+        "Grants Skill: Raise Shield"
+      ],
+      "explicits": [
+        "(200-300)% increased Armour and Energy Shield",
+        "+5% to Maximum Cold Resistance",
+        "+(15-25)% to all Elemental Resistances",
+        "Recover Energy Shield equal to 2% of Armour over 4 seconds when you Block"
+      ],
+      "granted_skills": [
+        {
+          "name": "Raise Shield",
+          "level": null
+        }
+      ]
+    },
+    "Ancestral Arbalest": {
+      "source_url": "https://poe2db.tw/us/Ancestral_Arbalest",
+      "base_type": "Piercing Crossbow",
+      "req_level": 50,
+      "implicits": [
+        "Bolts Pierce 1 additional targets"
+      ],
+      "explicits": [
+        "(75-110)% increased Physical Damage",
+        "+(30-50) to Spirit",
+        "(25-50)% increased Totem Life",
+        "Hits with this weapon have (1-2) to (3-4) Added Physical Damage per 10 Spirit",
+        "100% increased Reservation Efficiency of Totem Skills",
+        "Place up to your Totem Limit when placing a Ballista Totem",
+        "Ancestral Bond"
+      ],
+      "granted_skills": []
+    },
+    "Belmund's Bandolier": {
+      "source_url": "https://poe2db.tw/us/Belmunds_Bandolier",
+      "base_type": "Loaded Belt",
+      "req_level": 65,
+      "implicits": [
+        "Has (1-3) Charm Slots",
+        "Grenade Skills have +1 Cooldown Uses",
+        "Ammunition Skills load (100-150)% increased number of Bolts"
+      ],
+      "explicits": [
+        "+(15-25) to Strength and Dexterity",
+        "+(200-300) to Armour and Evasion Rating",
+        "25% chance when you Reload an empty clip for that Crossbow skill to not expend Ammunition for 4 seconds",
+        "(50-75)% increased Crossbow Reload speed"
+      ],
+      "granted_skills": []
+    },
+    "Bluetongue": {
+      "source_url": "https://poe2db.tw/us/Bluetongue",
+      "base_type": "Shortsword",
+      "req_level": 1,
+      "implicits": [
+        "Grants Skill: Parry"
+      ],
+      "explicits": [
+        "Adds (6-8) to (10-12) Physical Damage",
+        "+10% to Critical Hit Chance",
+        "10% increased Attack Speed",
+        "Insufficient Mana doesn't prevent your Sword Skills",
+        "100% increased Damage while on Low Mana"
+      ],
+      "granted_skills": [
+        {
+          "name": "Parry",
+          "level": null
+        }
+      ]
+    },
+    "Bonemeld": {
+      "source_url": "https://poe2db.tw/us/Bonemeld",
+      "base_type": "Gold Amulet",
+      "req_level": 45,
+      "implicits": [
+        "(12-20)% increased Rarity of Items found"
+      ],
+      "explicits": [
+        "+(1-2) to Level of all Minion Skills",
+        "+(10-15) to all Attributes",
+        "+1% Chance to Block per Undead Minion",
+        "Minions Revive (30-50)% slower",
+        "+50 to Armour per Undead Minion"
+      ],
+      "granted_skills": []
+    },
+    "Clear Skies": {
+      "source_url": "https://poe2db.tw/us/Clear_Skies",
+      "base_type": "Delirium Tablet",
+      "req_level": null,
+      "implicits": [
+        "Adds a Mirror of Delirium to a Map",
+        "10 uses remaining"
+      ],
+      "explicits": [
+        "Delirium Fog in your Maps never dissipates",
+        "Delirium Fog in Map applies (-10-10)% reduced Deliriousness to Players"
+      ],
+      "granted_skills": []
+    },
+    "Cradle of Blood": {
+      "source_url": "https://poe2db.tw/us/Cradle_of_Blood",
+      "base_type": "Anemic Flask",
+      "req_level": 60,
+      "implicits": [],
+      "explicits": [
+        "No Mana Recovery",
+        "Gains (2-5) Charges when you use a skill per 1% of maximum Life in that Skill's Upfront Cost",
+        "(200-400)% increased maximum Charges",
+        "Requires no charge to use",
+        "Consumes all charges when used to grant Bloodwell for (8-12) seconds"
+      ],
+      "granted_skills": []
+    },
+    "Cruel Hegemony": {
+      "source_url": "https://poe2db.tw/us/Cruel_Hegemony",
+      "base_type": "Overseer Tablet",
+      "req_level": null,
+      "implicits": [
+        "Empowers the Map Boss of a Map",
+        "10 uses remaining"
+      ],
+      "explicits": [
+        "Map Bosses have 1 additional Modifiers"
+      ],
+      "granted_skills": []
+    },
+    "Daresso's Defiance": {
+      "source_url": "https://poe2db.tw/us/Daressos_Defiance",
+      "base_type": "Gladiator Armour",
+      "req_level": 58,
+      "implicits": [
+        "Generate 1 Glory when Hit by an Enemy"
+      ],
+      "explicits": [
+        "(120-160)% increased Armour and Evasion",
+        "+(10-20) to Strength and Dexterity",
+        "Gain 1 Daresso's Dance whenever you Consume a Frenzy Charge",
+        "Lose 1 Daresso's Dance when you take damage from a Hit",
+        "+5% of Armour also applies to Elemental Damage per 5% Chance to Deflect that Hit"
+      ],
+      "granted_skills": []
+    },
+    "Death's Hand": {
+      "source_url": "https://poe2db.tw/us/Deaths_Hand",
+      "base_type": "Clasped Sceptre",
+      "req_level": 36,
+      "implicits": [
+        "Grants Skill: Heart of Ice"
+      ],
+      "explicits": [
+        "(30-50)% increased Spirit",
+        "Minions have (15-30)% reduced maximum Life",
+        "Gain Unholy Might for 10 seconds when your Minions Revive",
+        "Your Minions Gain Unholy Might for 10 seconds when they Revive",
+        "Minions Revive (15-25)% faster",
+        "All Damage dealt by Minions Contributes to Freeze Buildup"
+      ],
+      "granted_skills": [
+        {
+          "name": "Heart of Ice",
+          "level": null
+        }
+      ]
+    },
+    "Demigod's Virtue": {
+      "source_url": "https://poe2db.tw/us/Demigods_Virtue",
+      "base_type": "Golden Visage",
+      "req_level": 1,
+      "implicits": [],
+      "explicits": [
+        "25% increased Rarity of Items found",
+        "Virtuous"
+      ],
+      "granted_skills": []
+    },
+    "Dreadroar": {
+      "source_url": "https://poe2db.tw/us/Dreadroar",
+      "base_type": "Bloodstone Amulet",
+      "req_level": 42,
+      "implicits": [
+        "Grants Skill: Level 11 Maul",
+        "+(30-40) to maximum Life"
+      ],
+      "explicits": [
+        "Adds (8-13) to (17-22) Physical Damage to Attacks",
+        "(30-40)% increased Armour",
+        "+(60-80) to maximum Life",
+        "(30-40)% increased Stun Buildup",
+        "Lose all Rage when you use a Warcry to empower 1 additional Attack per 15 Rage Lost",
+        "Recover 1% of maximum Life per maximum Rage over 4 seconds when you Warcry while at maximum Rage",
+        "Feral"
+      ],
+      "granted_skills": [
+        {
+          "name": "Maul",
+          "level": 11
+        }
+      ]
+    },
+    "Dreamer's Benediction": {
+      "source_url": "https://poe2db.tw/us/Dreamers_Benediction",
+      "base_type": "Spiral Wraps",
+      "req_level": 55,
+      "implicits": [
+        "Grants Skill: Level 13 Chayula's Grasp"
+      ],
+      "explicits": [
+        "+(40-70) to Evasion Rating",
+        "+(60-100) to maximum Energy Shield",
+        "100% increased Attribute Requirements",
+        "(10-15)% increased Cast Speed",
+        "(40-60)% increased Mana Cost Efficiency of Curses",
+        "Curse Skills have (30-50)% increased Skill Effect Duration"
+      ],
+      "granted_skills": [
+        {
+          "name": "Chayula's Grasp",
+          "level": 13
+        }
+      ]
+    },
+    "Duskblight": {
+      "source_url": "https://poe2db.tw/us/Duskblight",
+      "base_type": "Bold Sabatons",
+      "req_level": 61,
+      "implicits": [
+        "Grants Skill: Level 14 Impurity"
+      ],
+      "explicits": [
+        "(20-25)% increased Movement Speed",
+        "(120-150)% increased Armour and Evasion",
+        "(20-30)% increased Light Radius",
+        "+(40-50)% of Armour also applies to Chaos Damage",
+        "(40-50)% of Evasion Rating also grants Chaos Damage reduction",
+        "Grants Skill: Impurity"
+      ],
+      "granted_skills": [
+        {
+          "name": "Impurity",
+          "level": 14
+        },
+        {
+          "name": "Impurity",
+          "level": null
+        }
+      ]
+    },
+    "Echo of Kalandra": {
+      "source_url": "https://poe2db.tw/us/Echo_of_Kalandra",
+      "base_type": null,
+      "req_level": null,
+      "implicits": [
+        "Grants Skill: Reflection"
+      ],
+      "explicits": [],
+      "granted_skills": [
+        {
+          "name": "Reflection",
+          "level": null
+        }
+      ],
+      "note": "New in 1.0 (previously Iter Exilium). PoE2DB shows only 'Grants Skill: Reflection' and no base type; its 11-entry modifier list is a pool, not a fixed explicit set. Trade2 returned zero Conquerors of Wraeclast listings (any status) on 2026-12-16."
+    },
+    "Edge of Confluence": {
+      "source_url": "https://poe2db.tw/us/Edge_of_Confluence",
+      "base_type": "Arced Blade",
+      "req_level": 27,
+      "implicits": [],
+      "explicits": [
+        "(80-120)% increased Physical Damage",
+        "(10-20)% increased Attack Speed",
+        "Hits from your Sand Disks inflict 1 Wind Blades",
+        "Hits which inflict Wind Blades on Unique targets inflict +1 Wind Blades",
+        "Gain Sand-Ingrained after inflicting a total of 50 Wind Blades"
+      ],
+      "granted_skills": []
+    },
+    "Ervig's Cane": {
+      "source_url": "https://poe2db.tw/us/Ervigs_Cane",
+      "base_type": "Druidic Staff",
+      "req_level": 11,
+      "implicits": [
+        "Grants Skill: Crushing Earth",
+        "Grants Skill: Level 4 Fungal Terrain"
+      ],
+      "explicits": [
+        "+20 Strength Requirement",
+        "(49-61)% more Spell Physical Damage",
+        "(70-100)% increased Stun Buildup",
+        "(5-10)% increased Cast Speed",
+        "(10-20)% increased Area of Effect",
+        "Cannot be Light Stunned while Channeling",
+        "Enemies you Heavy Stun are permanently Crushed",
+        "Enemies you Hinder are Dazed"
+      ],
+      "granted_skills": [
+        {
+          "name": "Crushing Earth",
+          "level": null
+        },
+        {
+          "name": "Fungal Terrain",
+          "level": 4
+        }
+      ]
+    },
+    "Fellflight": {
+      "source_url": "https://poe2db.tw/us/Fellflight",
+      "base_type": "Stellar Amulet",
+      "req_level": 42,
+      "implicits": [
+        "Grants Skill: Level 11 Rend",
+        "+(5-7) to all Attributes"
+      ],
+      "explicits": [
+        "Adds (5-8) to (11-15) Fire damage to Attacks",
+        "Adds 1 to (17-21) Lightning damage to Attacks",
+        "(30-40)% increased Flammability Magnitude",
+        "(20-30)% increased chance to Shock",
+        "Gain a Power Charge every 3 seconds while Sprinting",
+        "Gain 2 Rage per second while Sprinting",
+        "Feral"
+      ],
+      "granted_skills": [
+        {
+          "name": "Rend",
+          "level": 11
+        }
+      ]
+    },
+    "Forgotten By Time": {
+      "source_url": "https://poe2db.tw/us/Forgotten_By_Time",
+      "base_type": "Expedition Tablet",
+      "req_level": null,
+      "implicits": [
+        "Adds a Kalguuran Expedition to a Map",
+        "10 uses remaining"
+      ],
+      "explicits": [
+        "Expedition Monsters in your Maps spawn with half of their Life missing",
+        "Runic Monsters in your Maps are Duplicated"
+      ],
+      "granted_skills": []
+    },
+    "Freedom of Faith": {
+      "source_url": "https://poe2db.tw/us/Freedom_of_Faith",
+      "base_type": "Ritual Tablet",
+      "req_level": null,
+      "implicits": [
+        "Adds Ritual Altars to a Map",
+        "10 uses remaining"
+      ],
+      "explicits": [
+        "Favours at Ritual Altars in Area costs (10-15)% increased Tribute",
+        "Can Reroll Favours at Ritual Altars in your Maps twice as many times"
+      ],
+      "granted_skills": []
+    },
+    "Gatecrasher": {
+      "source_url": "https://poe2db.tw/us/Gatecrasher",
+      "base_type": "Sturdy Crossbow",
+      "req_level": 10,
+      "implicits": [],
+      "explicits": [],
+      "granted_skills": [],
+      "note": "PoE2DB's UniquePopup shows the Sturdy Crossbow base with zero explicit modifier lines; the page only documents its Runeforging result. Trade2 returned zero Conquerors of Wraeclast listings (any status) on 2026-12-16."
+    },
+    "Grasp of Undeath": {
+      "source_url": "https://poe2db.tw/us/Grasp_of_Undeath",
+      "base_type": "Galvanic Wand",
+      "req_level": 25,
+      "implicits": [
+        "Grants Skill: Mana Drain",
+        "Grants Skill: Level 7 Raise Husk"
+      ],
+      "explicits": [
+        "+2 to Level of all Spell Skills",
+        "15% increased Cast Speed",
+        "Minions have 50% reduced maximum Life",
+        "Spells you cast remove 100% of your maximum Life from a nearby",
+        "Minion to deal (40-60)% more Damage",
+        "Trigger Raise Husk if a Minion is killed this way"
+      ],
+      "granted_skills": [
+        {
+          "name": "Mana Drain",
+          "level": null
+        },
+        {
+          "name": "Raise Husk",
+          "level": 7
+        }
+      ]
+    },
+    "Graveturn Bell": {
+      "source_url": "https://poe2db.tw/us/Graveturn_Bell",
+      "base_type": null,
+      "req_level": null,
+      "implicits": [],
+      "explicits": [],
+      "granted_skills": [],
+      "note": "New in 1.0 (previously Dead Ringer). PoE2DB publishes no base type or modifiers. Trade2 returned zero Conquerors of Wraeclast listings (any status) on 2026-12-16."
+    },
+    "Greentusk": {
+      "source_url": "https://poe2db.tw/us/Greentusk",
+      "base_type": "Sanctuary Sword",
+      "req_level": 10,
+      "implicits": [
+        "Grants Skill: Parry",
+        "Parried Debuff lasts for an additional +1 second"
+      ],
+      "explicits": [
+        "Adds (8-12) to (14-20) Physical Damage",
+        "(10-15)% increased Attack Speed",
+        "+(10-20) to Dexterity",
+        "Engage applies Parried on Hit while in Off-hand",
+        "Hits do not remove the Parried Debuff while in your Main Hand",
+        "All Hits count as Consuming the Parried Debuff while in your Main Hand"
+      ],
+      "granted_skills": [
+        {
+          "name": "Parry",
+          "level": null
+        }
+      ]
+    },
+    "Hinekora's Will": {
+      "source_url": "https://poe2db.tw/us/Hinekoras_Will",
+      "base_type": "Stellar Amulet",
+      "req_level": 44,
+      "implicits": [
+        "Grants Skill: Level 11 Future-Past",
+        "+(5-7) to all Attributes"
+      ],
+      "explicits": [
+        "+1 to Level of all Spell Skills",
+        "(20-30)% of Damage taken Recouped as Life",
+        "(20-30)% of Damage taken Recouped as Mana",
+        "Skills have 33% chance to not expend their Cooldowns when used",
+        "33% chance for Recouped Life or Mana to have 1000% increased Recoup Speed"
+      ],
+      "granted_skills": [
+        {
+          "name": "Future-Past",
+          "level": 11
+        }
+      ]
+    },
+    "Makoto": {
+      "source_url": "https://poe2db.tw/us/Makoto",
+      "base_type": "Cursed Blade",
+      "req_level": 65,
+      "implicits": [
+        "Grants Skill: Level 15 Perfect Draw",
+        "(10-20)% increased Parried Debuff Magnitude"
+      ],
+      "explicits": [
+        "(300-350)% increased Physical Damage",
+        "(13-23)% increased Attack Speed",
+        "Take 100 Chaos Damage per second per Entropic Wasting while not on Low Life",
+        "Gain 1 Entropic Wasting every 1 seconds if you haven't Perfectly Timed a Skill Recently",
+        "Lose all Entropic Wasting when you Perfectly Time a Skill",
+        "Sword Skills Convert 73% of Physical Damage to Chaos Damage"
+      ],
+      "granted_skills": [
+        {
+          "name": "Perfect Draw",
+          "level": 15
+        }
+      ]
+    },
+    "Mastered Domain": {
+      "source_url": "https://poe2db.tw/us/Mastered_Domain",
+      "base_type": "Irradiated Tablet",
+      "req_level": null,
+      "implicits": [
+        "Adds Irradiated to a Map",
+        "1 uses remaining"
+      ],
+      "explicits": [
+        "Map also counts as a Water Map"
+      ],
+      "granted_skills": []
+    },
+    "Nighthowl": {
+      "source_url": "https://poe2db.tw/us/Nighthowl",
+      "base_type": "Lunar Amulet",
+      "req_level": 42,
+      "implicits": [
+        "Grants Skill: Level 11 Shred",
+        "+(20-30) to maximum Energy Shield"
+      ],
+      "explicits": [
+        "Adds (8-13) to (19-25) Cold damage to Attacks",
+        "+(40-60) to maximum Life",
+        "+(30-42)% to Cold Resistance",
+        "Hits that Freeze targets always inflict Bleeding",
+        "Every Rage also Grants 2% increased Freeze Buildup",
+        "10% increased Movement Speed while Sprinting",
+        "Feral"
+      ],
+      "granted_skills": [
+        {
+          "name": "Shred",
+          "level": 11
+        }
+      ]
+    },
+    "Pale Sovereign's Demand": {
+      "source_url": "https://poe2db.tw/us/Pale_Sovereigns_Demand",
+      "base_type": "Diamond",
+      "req_level": null,
+      "implicits": [],
+      "explicits": [
+        "Grants a random Lesser Affinity",
+        "Grants a random Moderate Affinity",
+        "Grants (0-1) random Greater Affinity"
+      ],
+      "granted_skills": []
+    },
+    "Penance": {
+      "source_url": "https://poe2db.tw/us/Penance",
+      "base_type": "Conscripted Instrument",
+      "req_level": 65,
+      "implicits": [
+        "Grants Skill: Graven Stakes"
+      ],
+      "explicits": [
+        "(250-300)% increased Physical Damage",
+        "(30-50)% increased Projectile Speed",
+        "(20-30)% reduced Attack Speed",
+        "You can apply +(10-15) Maximum Impales on targets",
+        "Inactive Ammunition Skills Overload a bolt every second",
+        "Enemies killed with this Weapon explode, dealing 1% of their maximum Life as Physical Damage per Impale on them to targets within 2 metres"
+      ],
+      "granted_skills": [
+        {
+          "name": "Graven Stakes",
+          "level": null
+        }
+      ]
+    },
+    "Redbeak": {
+      "source_url": "https://poe2db.tw/us/Redbeak",
+      "base_type": "Shortsword",
+      "req_level": 1,
+      "implicits": [
+        "Grants Skill: Parry"
+      ],
+      "explicits": [
+        "Adds (13-16) to (21-24) Physical Damage",
+        "+5% to Critical Hit Chance",
+        "10% increased Attack Speed",
+        "You count as on Low Life if you reached Low Life in the past 20 seconds",
+        "100% increased Damage while on Low Life"
+      ],
+      "granted_skills": [
+        {
+          "name": "Parry",
+          "level": null
+        }
+      ]
+    },
+    "Reins of the Lord": {
+      "source_url": "https://poe2db.tw/us/Reins_of_the_Lord",
+      "base_type": "Scarlet Pendant",
+      "req_level": 60,
+      "implicits": [
+        "(15-25)% of Skill Mana Costs Converted to Life Costs"
+      ],
+      "explicits": [
+        "(25-50)% increased Armour",
+        "+(175-225) to maximum Life",
+        "(20-30)% increased Magnitude of Bleeding you inflict",
+        "Losing Life causes you to gain that much Corrupted Blood",
+        "(25-100)% reduced additional Life Loss from Corrupted Blood",
+        "When Corrupted Blood reaches half your maximum Life, remove it to gain Petrified Blood"
+      ],
+      "granted_skills": []
+    },
+    "Requiem": {
+      "source_url": "https://poe2db.tw/us/Requiem",
+      "base_type": null,
+      "req_level": null,
+      "implicits": [],
+      "explicits": [],
+      "granted_skills": [],
+      "note": "New in 1.0. PoE2DB publishes no base type or item modifiers, only the related Requiem crossbow skill gem. Trade2 returned zero Conquerors of Wraeclast listings (any status) on 2026-12-16."
+    },
+    "Sable Edge": {
+      "source_url": "https://poe2db.tw/us/Sable_Edge",
+      "base_type": "Covetous Blade",
+      "req_level": 65,
+      "implicits": [
+        "Grants Skill: Level 15 Feasting Blade",
+        "Leeches (15-20)% of Physical Damage as Life"
+      ],
+      "explicits": [
+        "(250-350)% increased Physical Damage",
+        "+(2-3) to Level of all Melee Skills",
+        "+(20-30) to Strength and Dexterity",
+        "Bleeding you inflict deals damage 100% faster",
+        "25% increased Attack Speed while Leeching",
+        "Life Leech effects are not removed when Unreserved Life is Filled"
+      ],
+      "granted_skills": [
+        {
+          "name": "Feasting Blade",
+          "level": 15
+        }
+      ]
+    },
+    "Screamcatcher": {
+      "source_url": "https://poe2db.tw/us/Screamcatcher",
+      "base_type": "Roaring Staff",
+      "req_level": 49,
+      "implicits": [
+        "Grants Skill: Unleash",
+        "Grants Skill: Level 12 Eternal Screams"
+      ],
+      "explicits": [
+        "(83-97)% more Spell Damage",
+        "+30 to Intelligence",
+        "+3 to Level of all Physical Spell Skills",
+        "Debuffs you inflict have (20-30)% increased Slow Magnitude",
+        "Deal no Elemental Damage",
+        "Enemies Pinned by you are Pacified",
+        "50% increased Pin Buildup",
+        "Trigger Eternal Screams when you Pin a target"
+      ],
+      "granted_skills": [
+        {
+          "name": "Unleash",
+          "level": null
+        },
+        {
+          "name": "Eternal Screams",
+          "level": 12
+        }
+      ]
+    },
+    "Season of the Hunt": {
+      "source_url": "https://poe2db.tw/us/Season_of_the_Hunt",
+      "base_type": "Overseer Tablet",
+      "req_level": null,
+      "implicits": [
+        "Empowers the Map Boss of a Map",
+        "10 uses remaining"
+      ],
+      "explicits": [
+        "Map Bosses are Hunted by Azmeri Spirits"
+      ],
+      "granted_skills": []
+    },
+    "Seske's Spoon": {
+      "source_url": "https://poe2db.tw/us/Seskes_Spoon",
+      "base_type": "Crone Knife",
+      "req_level": 5,
+      "implicits": [],
+      "explicits": [
+        "Adds (6-9) to (11-16) Physical Damage",
+        "+8% to Critical Hit Chance",
+        "100% increased Critical Hit chance with Ambushing Skills",
+        "Hits Daze enemies that are on full life",
+        "Recover (22-33) Mana when you Kill an Enemy with a Critical Hit"
+      ],
+      "granted_skills": []
+    },
+    "Seven-League Step": {
+      "source_url": "https://poe2db.tw/us/Seven-League_Step",
+      "base_type": "Featherweight Boots",
+      "req_level": 1,
+      "implicits": [],
+      "explicits": [
+        "40% increased Movement Speed"
+      ],
+      "granted_skills": []
+    },
+    "Shattered Moon": {
+      "source_url": "https://poe2db.tw/us/Shattered_Moon",
+      "base_type": "Frigid Wand",
+      "req_level": 45,
+      "implicits": [
+        "Grants Skill: Arohongui's Bloodmoon",
+        "Grants Skill: Level 11 Bloodmoon Crystals"
+      ],
+      "explicits": [
+        "Trigger Blood Moon Crystals on Hitting a Bleeding and Frozen target",
+        "(51-63)% more Spell Cold Damage",
+        "(25-50)% chance to inflict Bleeding on Critical Hit with Spells",
+        "Cold Damage also Contributes to Bleeding Magnitude",
+        "Aggravate Bleeding on targets you Freeze"
+      ],
+      "granted_skills": [
+        {
+          "name": "Arohongui's Bloodmoon",
+          "level": null
+        },
+        {
+          "name": "Bloodmoon Crystals",
+          "level": 11
+        }
+      ]
+    },
+    "Shiversting": {
+      "source_url": "https://poe2db.tw/us/Shiversting",
+      "base_type": "Bastard Sword",
+      "req_level": 5,
+      "implicits": [
+        "Grants Skill: Level 2 Arctic Cyclone"
+      ],
+      "explicits": [
+        "(60-90)% increased Physical Damage",
+        "Adds (15-20) to (30-40) Cold Damage",
+        "Leeches (8-10)% of Physical Damage as Mana",
+        "50% increased Freeze Buildup",
+        "Cannot be Frozen"
+      ],
+      "granted_skills": [
+        {
+          "name": "Arctic Cyclone",
+          "level": 2
+        }
+      ]
+    },
+    "Silver Wolves Heirloom": {
+      "source_url": "https://poe2db.tw/us/Silver_Wolves_Heirloom",
+      "base_type": null,
+      "req_level": null,
+      "implicits": [],
+      "explicits": [],
+      "granted_skills": [],
+      "note": "New in 1.0 (previously Domhan's Despair). PoE2DB lists a 297-entry random UniqueDomhanAberration modifier pool and no fixed explicit lines. Trade2 returned zero Conquerors of Wraeclast listings (any status) on 2026-12-16."
+    },
+    "Solerai's Radiance": {
+      "source_url": "https://poe2db.tw/us/Solerais_Radiance",
+      "base_type": "Plate Belt",
+      "req_level": 45,
+      "implicits": [
+        "Grants Skill: Level 11 Blazing Glare",
+        "Has (1-3) Charm Slots",
+        "+(140-180) to Armour"
+      ],
+      "explicits": [
+        "+(30-50)% to Fire Resistance",
+        "(10-20)% increased Light Radius",
+        "Ignites you inflict on Blinded targets deal Damage (80-100)% faster",
+        "Targets Blinded by you cannot inflict Damaging Ailments"
+      ],
+      "granted_skills": [
+        {
+          "name": "Blazing Glare",
+          "level": 11
+        }
+      ]
+    },
+    "Sorrowshroud": {
+      "source_url": "https://poe2db.tw/us/Sorrowshroud",
+      "base_type": "Ascetic Garb",
+      "req_level": 51,
+      "implicits": [],
+      "explicits": [
+        "(180-240)% increased Evasion and Energy Shield",
+        "+(20-30) to Dexterity",
+        "(30-50)% increased Critical Hit chance with Ambushing Skills",
+        "Shades cannot be damaged by enemies while you have no Equipped Helmet",
+        "Shade duration is infinite"
+      ],
+      "granted_skills": []
+    },
+    "Spinehail": {
+      "source_url": "https://poe2db.tw/us/Spinehail",
+      "base_type": "Penetrating Quiver",
+      "req_level": 55,
+      "implicits": [
+        "+100% Surpassing chance to Pierce a target"
+      ],
+      "explicits": [
+        "Minions Revive (60-80)% faster",
+        "(40-60)% increased Reservation Efficiency of Minion Skills",
+        "Bow Attacks Sacrifice a random Reviving Minion to fire (2-3) additional Arrows",
+        "Bow Attacks that Sacrifice a Minion are Pinning",
+        "Bow Attacks that Sacrifice a Minion Gain (30-40)% of Damage as Extra Physical Damage"
+      ],
+      "granted_skills": []
+    },
+    "Stalwart Ode": {
+      "source_url": "https://poe2db.tw/us/Stalwart_Ode",
+      "base_type": "Laminate Buckler",
+      "req_level": 45,
+      "implicits": [
+        "Grants Skill: Parry"
+      ],
+      "explicits": [
+        "+(80-120) to maximum Energy Shield",
+        "(80-120)% increased Evasion Rating",
+        "+(10-15)% to all Elemental Resistances",
+        "Prevent +(5-10)% of Damage from Deflected Hits while you have a Magic Barrier",
+        "Gain 1 Magic Barrier when you inflict Parried"
+      ],
+      "granted_skills": [
+        {
+          "name": "Parry",
+          "level": null
+        }
+      ]
+    },
+    "The Burden of Leadership": {
+      "source_url": "https://poe2db.tw/us/The_Burden_of_Leadership",
+      "base_type": "Tapestry Relic",
+      "req_level": null,
+      "implicits": [],
+      "explicits": [
+        "Zarokh, the Temporal drops Sekhema's Resolve",
+        "Rooms are unknown on the Trial Map",
+        "This item is destroyed when applied to a Trial"
+      ],
+      "granted_skills": []
+    },
+    "The Celestial Brace": {
+      "source_url": "https://poe2db.tw/us/The_Celestial_Brace",
+      "base_type": "Destroyer Mitts",
+      "req_level": 61,
+      "implicits": [],
+      "explicits": [
+        "(140-200)% increased Armour",
+        "Adds (12-16) to (24-30) Physical Damage to Attacks",
+        "(10-15)% increased Block chance",
+        "Gain Fortified when you Block a Hit while your Shield is Raised",
+        "Your Armour cannot be Broken"
+      ],
+      "granted_skills": []
+    },
+    "The Changing Seasons": {
+      "source_url": "https://poe2db.tw/us/The_Changing_Seasons",
+      "base_type": "Seal Relic",
+      "req_level": null,
+      "implicits": [],
+      "explicits": [
+        "Zarokh, the Temporal drops Sandstorm Visage",
+        "Cannot restore Honour",
+        "This item is destroyed when applied to a Trial"
+      ],
+      "granted_skills": []
+    },
+    "The Dancing Dervish": {
+      "source_url": "https://poe2db.tw/us/The_Dancing_Dervish",
+      "base_type": "Scimitar",
+      "req_level": 16,
+      "implicits": [
+        "Grants Skill: Parry"
+      ],
+      "explicits": [
+        "Triggers Level 15 Manifest Dancing Dervishes on Rampage",
+        "Cannot be used while Manifested",
+        "Manifested Dancing Dervishes die when Rampage ends",
+        "Melee Hits count as Rampage Kills",
+        "Rampage"
+      ],
+      "granted_skills": [
+        {
+          "name": "Parry",
+          "level": null
+        }
+      ]
+    },
+    "The Desperate Alliance": {
+      "source_url": "https://poe2db.tw/us/The_Desperate_Alliance",
+      "base_type": "Vase Relic",
+      "req_level": null,
+      "implicits": [],
+      "explicits": [
+        "Zarokh, the Temporal drops Against the Darkness",
+        "Zarokh, the Temporal deals 100% more Damage",
+        "Zarokh, the Temporal takes 75% less Damage",
+        "This item is destroyed when applied to a Trial"
+      ],
+      "granted_skills": []
+    },
+    "The Flame of Hope": {
+      "source_url": "https://poe2db.tw/us/The_Flame_of_Hope",
+      "base_type": "Tribal Bow",
+      "req_level": 50,
+      "implicits": [
+        "Grants Skill: Level 12 Blazing Vortex",
+        "Targets can be affected by +1 of your Poisons at the same time"
+      ],
+      "explicits": [
+        "Adds (152-195) to (449-517) Fire Damage",
+        "(13-18)% increased Attack Speed",
+        "Ignites inflicted with this Weapon Spread to other",
+        "Enemies that stay within 2 metres for 0.5 seconds",
+        "Modifiers which make Ignite deal damage faster also affect how quickly it Spreads",
+        "Ignites you inflict deal Damage (50-100)% faster",
+        "Avatar of Fire"
+      ],
+      "granted_skills": [
+        {
+          "name": "Blazing Vortex",
+          "level": 12
+        }
+      ]
+    },
+    "The Grand Project": {
+      "source_url": "https://poe2db.tw/us/The_Grand_Project",
+      "base_type": "Irradiated Tablet",
+      "req_level": null,
+      "implicits": [
+        "Adds Irradiated to a Map",
+        "1 uses remaining"
+      ],
+      "explicits": [
+        "Can only be applied to Precursor Tower Maps",
+        "Completing the Tower makes all nearby Maps accessible"
+      ],
+      "granted_skills": []
+    },
+    "The Hallowed Monarch": {
+      "source_url": "https://poe2db.tw/us/The_Hallowed_Monarch",
+      "base_type": "Lavish Crown",
+      "req_level": 54,
+      "implicits": [
+        "Grants Skill: Level 13 Holyflame Link"
+      ],
+      "explicits": [
+        "(150-200)% increased Armour and Energy Shield",
+        "+(10-15) to all Attributes",
+        "+(10-15)% to all Elemental Resistances",
+        "50% increased Light Radius",
+        "On Killing a Rare monster, a random Linked Minion gains its Modifiers for 60 seconds"
+      ],
+      "granted_skills": [
+        {
+          "name": "Holyflame Link",
+          "level": 13
+        }
+      ]
+    },
+    "The Honoured Dead": {
+      "source_url": "https://poe2db.tw/us/The_Honoured_Dead",
+      "base_type": "Closed Helm",
+      "req_level": 45,
+      "implicits": [],
+      "explicits": [
+        "10% increased Movement Speed",
+        "(100-150)% increased Armour and Evasion",
+        "+(115-155) to maximum Life",
+        "+(11-17)% to Chaos Resistance",
+        "Targets you Fully Armour Break count as on Full Life",
+        "Critical Hits Break (500-750) Armour"
+      ],
+      "granted_skills": []
+    },
+    "The Last Flame": {
+      "source_url": "https://poe2db.tw/us/The_Last_Flame",
+      "base_type": "Incense Relic",
+      "req_level": null,
+      "implicits": [],
+      "explicits": [
+        "Zarokh, the Temporal drops Temporalis",
+        "Damage taken cannot be Absorbed",
+        "Maximum Honour is 1",
+        "Cannot be used with Trials below level 80",
+        "This item is destroyed when applied to a Trial"
+      ],
+      "granted_skills": []
+    },
+    "The Master's Reach": {
+      "source_url": "https://poe2db.tw/us/The_Masters_Reach",
+      "base_type": "Tethering Bands",
+      "req_level": 65,
+      "implicits": [
+        "Grants Skill: Level 15 Untether"
+      ],
+      "explicits": [
+        "(200-300)% increased Armour and Energy Shield",
+        "+(75-125) to maximum Life",
+        "+(15-25) to Intelligence",
+        "Reveal Weaknesses against Rare and Unique enemies",
+        "Eat a Soul when you Hit an enemy with an Open Weakness",
+        "(80-100)% of damage taken from enemies with an Open Weakness Recouped as Life"
+      ],
+      "granted_skills": [
+        {
+          "name": "Untether",
+          "level": 15
+        }
+      ]
+    },
+    "The Peacemaker's Draught": {
+      "source_url": "https://poe2db.tw/us/The_Peacemakers_Draught",
+      "base_type": "Amphora Relic",
+      "req_level": null,
+      "implicits": [],
+      "explicits": [
+        "Zarokh, the Temporal drops 1 additional Baryas",
+        "Your Armour, Evasion and Energy Shield are zero",
+        "This item is destroyed when applied to a Trial"
+      ],
+      "granted_skills": []
+    },
+    "The Remembered Tales": {
+      "source_url": "https://poe2db.tw/us/The_Remembered_Tales",
+      "base_type": "Coffer Relic",
+      "req_level": null,
+      "implicits": [],
+      "explicits": [
+        "Zarokh, the Temporal drops Blessed Bonds",
+        "Cannot have Boons",
+        "This item is destroyed when applied to a Trial"
+      ],
+      "granted_skills": []
+    },
+    "The Sands of Time": {
+      "source_url": "https://poe2db.tw/us/The_Sands_of_Time",
+      "base_type": "Chronal Sceptre",
+      "req_level": 58,
+      "implicits": [
+        "Grants Skill: Transience",
+        "Grants Skill: Level 14 Suspend in Time"
+      ],
+      "explicits": [
+        "70% reduced Spirit",
+        "(4-6)% increased Cast Speed for each different Non-Instant Spell you've Cast Recently",
+        "(3-4)% increased Mana Regeneration Rate per 10 Reserved Spirit",
+        "10% increased Spell Damage per 10 Unreserved Spirit",
+        "Trigger Suspend in Time on casting a Spell"
+      ],
+      "granted_skills": [
+        {
+          "name": "Transience",
+          "level": null
+        },
+        {
+          "name": "Suspend in Time",
+          "level": 14
+        }
+      ]
+    },
+    "The Thaumic Draw": {
+      "source_url": "https://poe2db.tw/us/The_Thaumic_Draw",
+      "base_type": "Volant Quiver",
+      "req_level": 60,
+      "implicits": [
+        "Grants Skill: Level 14 Archmage",
+        "Grants Skill: Level 14 Mana Tempest",
+        "(20-30)% increased Arrow Speed"
+      ],
+      "explicits": [
+        "+(150-250) to maximum Mana",
+        "(10-16)% increased Attack Speed",
+        "Leeches (8-10)% of Physical Damage as Mana",
+        "(80-100)% increased Mana Recovery from Flasks",
+        "Benefits granted by Archmage also apply to Attacks",
+        "Mana Leech recovers based on Lightning Damage as well as Physical Damage",
+        "Benefits granted by Mana Tempest also apply to Attacks"
+      ],
+      "granted_skills": [
+        {
+          "name": "Archmage",
+          "level": 14
+        },
+        {
+          "name": "Mana Tempest",
+          "level": 14
+        }
+      ]
+    },
+    "Torchoak Step": {
+      "source_url": "https://poe2db.tw/us/Torchoak_Step",
+      "base_type": "Reefsteel Greaves",
+      "req_level": 45,
+      "implicits": [],
+      "explicits": [
+        "(15-20)% increased Movement Speed",
+        "(60-80)% increased Armour",
+        "+(15-25)% to Fire Resistance",
+        "(20-30)% increased Totem Placement speed",
+        "Totems gain Fire Thorns damage equal to (80-100)% of their maximum Life",
+        "Your Totems Ignite Enemies within a radius of 2 metres as though dealing Base Fire Damage equal to (160-200)% of their maximum Life"
+      ],
+      "granted_skills": []
+    },
+    "Unforeseen Consequences": {
+      "source_url": "https://poe2db.tw/us/Unforeseen_Consequences",
+      "base_type": "Abyss Tablet",
+      "req_level": null,
+      "implicits": [
+        "Adds Abysses to a Map",
+        "1 uses remaining"
+      ],
+      "explicits": [
+        "Map contains (14-18) additional Abysses",
+        "Map is overrun by the Abyssal"
+      ],
+      "granted_skills": []
+    },
+    "Vile Communion": {
+      "source_url": "https://poe2db.tw/us/Vile_Communion",
+      "base_type": "Lapis Amulet",
+      "req_level": 53,
+      "implicits": [
+        "+(10-15) to Intelligence"
+      ],
+      "explicits": [
+        "+1 to Level of all Chaos Spell Skills",
+        "Mana Flasks gain 0.5 charges per Second",
+        "When you cast a Spell, set a Mana Flask with greater than 50% of maximum Charges remaining to 50%",
+        "That Spell deals 2% more Chaos Damage over Time per Flask Charge removed this way",
+        "Consume all Power Charges every 8 seconds to cause Mana Flasks to gain 20 Flask Charges per Power Charge Consumed"
+      ],
+      "granted_skills": []
+    },
+    "Viper's Pledge": {
+      "source_url": "https://poe2db.tw/us/Vipers_Pledge",
+      "base_type": "Bloodletting Dagger",
+      "req_level": 39,
+      "implicits": [
+        "Grants Skill: Level 10 Blood Sacrifice",
+        "Ambushing Hits with this Weapon inflict Corrupted Blood on",
+        "Hit equal to (21-37)% of Damage dealt"
+      ],
+      "explicits": [
+        "(120-140)% increased Physical Damage",
+        "(30-60)% increased Presence Area of Effect",
+        "+(3-6)% to Critical Hit Chance",
+        "Regenerate 0.33 Life per second per 10 Corrupted Blood removed by your Hits Recently",
+        "50% chance to inflict Bleeding on Hit",
+        "Projectiles from Dagger Skills can Chain from any number of Bleeding targets"
+      ],
+      "granted_skills": [
+        {
+          "name": "Blood Sacrifice",
+          "level": 10
+        }
+      ]
+    },
+    "Visions of Paradise": {
+      "source_url": "https://poe2db.tw/us/Visions_of_Paradise",
+      "base_type": "Irradiated Tablet",
+      "req_level": null,
+      "implicits": [
+        "Adds Irradiated to a Map",
+        "1 uses remaining"
+      ],
+      "explicits": [
+        "If Map was not previously Irradiated, completing Map adds Irradiation instead"
+      ],
+      "granted_skills": []
+    },
+    "Winter's Bite": {
+      "source_url": "https://poe2db.tw/us/Winters_Bite",
+      "base_type": "Glass Shank",
+      "req_level": 1,
+      "implicits": [],
+      "explicits": [
+        "No Physical Damage",
+        "Adds (8-10) to (15-18) Cold Damage",
+        "Hits with this Weapon Impale Frozen Enemies 5 times",
+        "Treat Cold Damage as though it was Physical for determining Impale Magnitude",
+        "Freezes targets with Opening Blows",
+        "(40-50)% less Freeze Duration on Enemies"
+      ],
+      "granted_skills": []
+    },
+    "Wraeclast Besieged": {
+      "source_url": "https://poe2db.tw/us/Wraeclast_Besieged",
+      "base_type": "Breach Tablet",
+      "req_level": null,
+      "implicits": [
+        "Adds an Otherworldy Breach to a Map",
+        "10 uses remaining"
+      ],
+      "explicits": [
+        "Breach Hives in Map have (2-5) additional waves of Hiveborn Monsters",
+        "Breaches in Map have (20--10)% reduced Pack Size",
+        "Unstable Breaches in Map take 120 additional seconds to collapse after timer is filled",
+        "Unstable Breaches in Map spawn (2-5) additional Rare Monsters when Stabilised"
+      ],
+      "granted_skills": []
+    },
+    "Zalatl's Ire": {
+      "source_url": "https://poe2db.tw/us/Zalatls_Ire",
+      "base_type": null,
+      "req_level": null,
+      "implicits": [],
+      "explicits": [],
+      "granted_skills": [],
+      "note": "New in 1.0 (Talisman art). PoE2DB publishes no base type or modifiers. Trade2 returned zero Conquerors of Wraeclast listings (any status) on 2026-12-16."
+    }
+  }
+}

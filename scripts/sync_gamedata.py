@@ -151,6 +151,17 @@ from gamedata.pob_parsers import (  # noqa: E402
 from gamedata.pob_parsers import (  # noqa: E402
     parse_verisium_crafts as parse_verisium_crafts,
 )
+from gamedata.poe2db_overlays import (  # noqa: E402
+    SPECTRES_OVERLAY,
+    UNIQUE_MODS_OVERLAY,
+    apply_spectres_overlay,
+    apply_unique_mods_overlay,
+    blank_live_unique_names,
+    build_spectres_overlay,
+    build_unique_mods_overlay,
+    load_overlay,
+    write_overlay,
+)
 from gamedata.schema import ensure_rpn_support_tables, init_schema  # noqa: E402
 from gamedata.tree_lua_compiler import (  # noqa: E402
     TREE_1_0_LUA_GZ_FILENAME,
@@ -399,6 +410,43 @@ def _unique_body(
 ) -> str:
     suffix = f" | Source: {source}" if source else ""
     return f"{name} ({base}, {category}): {'; '.join(implicits)} | {'; '.join(explicits)}{suffix}"
+
+
+def _apply_poe2db_overlays(
+    cur: sqlite3.Cursor, bundled_dir: Path, zh_by_en_lower: dict[str, set[str]]
+) -> dict[str, str]:
+    """Apply tracked PoE2DB 1.0 overlays (blank live uniques, Act 5 spectres) offline."""
+    uniques_applied = apply_unique_mods_overlay(
+        cur, load_overlay(bundled_dir, UNIQUE_MODS_OVERLAY), _unique_body
+    )
+    spectres_overlay = load_overlay(bundled_dir, SPECTRES_OVERLAY)
+    apply_spectres_overlay(cur, spectres_overlay, zh_by_en_lower)
+    return {
+        "unique_mods_overlay_count": str(uniques_applied),
+        "uniques_blank_live_count": str(len(blank_live_unique_names(cur))),
+        "spectres_act5_overlay_count": str(len((spectres_overlay or {}).get("spectres", {}))),
+        "spectres_count": str(cur.execute("SELECT COUNT(*) FROM spectres").fetchone()[0]),
+    }
+
+
+def refresh_poe2db_overlays(db_path: Path, bundled_dir: Path) -> None:
+    """Re-fetch verbatim PoE2DB pages and rewrite the tracked overlay JSON files."""
+    from contextlib import closing
+
+    previous = load_overlay(bundled_dir, UNIQUE_MODS_OVERLAY)
+    with closing(sqlite3.connect(db_path)) as conn:
+        cur = conn.cursor()
+        names = set(blank_live_unique_names(cur)) | set((previous or {}).get("uniques", {}))
+        act_by_area = {
+            str(n): int(a) for n, a in cur.execute("SELECT name, act FROM campaign_areas")
+        }
+    write_overlay(
+        bundled_dir,
+        UNIQUE_MODS_OVERLAY,
+        build_unique_mods_overlay(names, previous=previous),
+    )
+    act5 = [n for n, a in act_by_area.items() if a == 5]
+    write_overlay(bundled_dir, SPECTRES_OVERLAY, build_spectres_overlay(act5, act_by_area))
 
 
 def build_database(
@@ -749,6 +797,7 @@ def build_database(
 
         cur.executemany("INSERT INTO knowledge_fts VALUES (?, ?, ?, ?, ?)", fts_rows)
         _refresh_unique_rolls(cur, bundled_dir)
+        overlay_meta = _apply_poe2db_overlays(cur, bundled_dir, zh_by_en_lower)
         cjk_fts_rows: list[tuple[str, str, str, str, str]] = []
         for dt, did, title, cat, _body in fts_rows:
             if dt == "mod_tier":
@@ -815,6 +864,7 @@ def build_database(
             "zh_item_modifiers_count": str(len(zh_mod_rows)),
             "fts_docs_count": str(len(fts_rows)),
         }
+        counts.update(overlay_meta)
         if tree_1_0_lua_gz_stats is not None:
             counts["tree_1_0_lua_gz_nodes"] = str(tree_1_0_lua_gz_stats["nodes"])
             counts["tree_1_0_lua_gz_bytes"] = str(tree_1_0_lua_gz_stats["gz_bytes"])
@@ -1289,6 +1339,7 @@ def refresh_direct_datc64_bundled_tables(
         )
         cur.executemany("INSERT INTO knowledge_fts VALUES (?, ?, ?, ?, ?)", overlay_fts)
         _refresh_unique_rolls(cur, bundled_dir)
+        overlay_meta = _apply_poe2db_overlays(cur, bundled_dir, zh_by_en_lower)
         _refresh_direct_gem_quality_stats(cur, pob_data_dir)
         _refresh_passive_unlock_constraints(cur, bundled_dir, pob_data_dir)
 
@@ -1328,6 +1379,7 @@ def refresh_direct_datc64_bundled_tables(
             ("quest_rewards_count", str(len(quests))),
             ("skill_effect_types_count", str(eff_cnt)),
             ("gem_granted_effects_count", str(ge_cnt)),
+            *overlay_meta.items(),
         ):
             cur.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (meta_key, meta_val))
 
@@ -1359,7 +1411,18 @@ def main() -> None:
         ),
     )
     parser.add_argument("--out", type=Path, default=get_target_gamedata_db_path())
+    parser.add_argument(
+        "--refresh-poe2db-overlays",
+        action="store_true",
+        help=(
+            "Re-fetch poe2db.tw pages for blank live uniques and Act 5 spectres and rewrite "
+            "data/overlays/*.json before syncing (network). Regular syncs apply them offline."
+        ),
+    )
     args = parser.parse_args()
+
+    if args.refresh_poe2db_overlays:
+        refresh_poe2db_overlays(args.out, args.bundled_dir)
 
     if _is_direct_datc64_db(args.out):
         counts = refresh_direct_datc64_bundled_tables(

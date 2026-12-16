@@ -1,0 +1,4566 @@
+{
+  "schema_version": 1,
+  "patch": "1.0.0",
+  "source": "poe2db.tw/us MonsterVarieties (Act 5 campaign areas)",
+  "fetched_at": "2026-12-16",
+  "spectres": {
+    "Metadata/Monsters/BaneSapling/BaneSaplingGardens__": {
+      "source_url": "https://poe2db.tw/us/Bane_Sapling",
+      "id": "Metadata/Monsters/BaneSapling/BaneSaplingGardens__",
+      "name": "Bane Sapling",
+      "monster_category": "Beast",
+      "spectre_spirit": 59,
+      "companion_spirit_pct": 33.3,
+      "life_mult": 1.25,
+      "damage_mult": 1.25,
+      "attack_time": 1.755,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Gardens of Cecilia (Act 5)"
+      ],
+      "monster_tags": [
+        "allows_additional_projectiles",
+        "allows_inc_aoe",
+        "beast",
+        "Beast_onhit_audio",
+        "insect",
+        "monster_applies_poison",
+        "monster_summons_adds",
+        "not_int",
+        "not_str",
+        "physical_affinity",
+        "ranged",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "SSMBaneSaplingAntRing",
+        "MMSBaneSapling",
+        "GSBaneSaplingMortarImpact",
+        "GTBaneSaplingAntRing",
+        "GSBaneSaplingMortarImpactWall"
+      ]
+    },
+    "Metadata/Monsters/BansheeRemake/Screecher": {
+      "source_url": "https://poe2db.tw/us/Wailing_Widow",
+      "id": "Metadata/Monsters/BansheeRemake/Screecher",
+      "name": "Wailing Widow",
+      "monster_category": "Demon",
+      "spectre_spirit": 71,
+      "companion_spirit_pct": 37.8,
+      "life_mult": 1.6,
+      "damage_mult": 1.92,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Slums of Theopolis (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "humanoid",
+        "medium_movement",
+        "not_dex",
+        "not_str",
+        "red_blood",
+        "Sword1H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GSScreecherScreech",
+        "GTScreecherScreech"
+      ]
+    },
+    "Metadata/Monsters/BarrelHermitSpider/BarrelHermitSpider": {
+      "source_url": "https://poe2db.tw/us/Cask_Crawler",
+      "id": "Metadata/Monsters/BarrelHermitSpider/BarrelHermitSpider",
+      "name": "Cask Crawler",
+      "monster_category": "Beast",
+      "spectre_spirit": 67,
+      "companion_spirit_pct": 36.6,
+      "life_mult": 1.5,
+      "damage_mult": 1.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Undercroft (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "medium_movement",
+        "not_dex",
+        "not_int",
+        "spider",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPSBarrelHermitSpiderProj"
+      ]
+    },
+    "Metadata/Monsters/BrinerotHumanCrossbow/Oriath/OriathPirateGhoulCrossbow": {
+      "source_url": "https://poe2db.tw/us/Decrepit_Harpooner",
+      "id": "Metadata/Monsters/BrinerotHumanCrossbow/Oriath/OriathPirateGhoulCrossbow",
+      "name": "Decrepit Harpooner",
+      "monster_category": "Undead",
+      "spectre_spirit": 60,
+      "companion_spirit_pct": 34.2,
+      "life_mult": 1.3,
+      "damage_mult": 1.3,
+      "attack_time": 1.0,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Oriath Harbour (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_additional_projectiles",
+        "Arrow_onhit_audio",
+        "human",
+        "humanoid",
+        "physical_affinity",
+        "ranged",
+        "undead",
+        "very_slow_movement",
+        "zombie"
+      ],
+      "skills": [
+        "MPWOriathPirateGhoulCrossbowBasicShot",
+        "MPWOriathPirateGhoulCrossbowRapidShot",
+        "EAAOriathPirateGhoulCrossbowRapidShot"
+      ]
+    },
+    "Metadata/Monsters/BrinerotShifters/Oriath/OriathPirateGhoulSpear_": {
+      "source_url": "https://poe2db.tw/us/Decrepit_Corsair",
+      "id": "Metadata/Monsters/BrinerotShifters/Oriath/OriathPirateGhoulSpear_",
+      "name": "Decrepit Corsair",
+      "monster_category": "Undead",
+      "spectre_spirit": 57,
+      "companion_spirit_pct": 32.7,
+      "life_mult": 1.2,
+      "damage_mult": 1.2,
+      "attack_time": 1.0,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Oriath Harbour (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_inc_aoe",
+        "human",
+        "humanoid",
+        "medium_movement",
+        "melee",
+        "physical_affinity",
+        "SpearMetal_onhit_audio",
+        "undead",
+        "zombie"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MASExtraAttackDistance20"
+      ]
+    },
+    "Metadata/Monsters/BrinerotShifters/Oriath/OriathPirateGhoulSword_": {
+      "source_url": "https://poe2db.tw/us/Decrepit_Corsair",
+      "id": "Metadata/Monsters/BrinerotShifters/Oriath/OriathPirateGhoulSword_",
+      "name": "Decrepit Corsair",
+      "monster_category": "Undead",
+      "spectre_spirit": 57,
+      "companion_spirit_pct": 32.7,
+      "life_mult": 1.2,
+      "damage_mult": 1.2,
+      "attack_time": 1.0,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Oriath Harbour (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_inc_aoe",
+        "human",
+        "humanoid",
+        "medium_movement",
+        "melee",
+        "physical_affinity",
+        "Sword1H_onhit_audio",
+        "undead",
+        "zombie"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MAASOriathPirateCleave"
+      ]
+    },
+    "Metadata/Monsters/CactusMonster/CactusMonster": {
+      "source_url": "https://poe2db.tw/us/Parasitic_Cacti",
+      "id": "Metadata/Monsters/CactusMonster/CactusMonster",
+      "name": "Parasitic Cacti",
+      "monster_category": "Beast",
+      "spectre_spirit": 44,
+      "companion_spirit_pct": 27.6,
+      "life_mult": 0.85,
+      "damage_mult": 0.85,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Gardens of Cecilia (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "Stab1HMetal_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GPACactusSpikeShots",
+        "MPWCactusSpikeShots",
+        "GTCactusMonsterProjFront",
+        "GTCactusMonsterProjLeft",
+        "GTCactusMonsterProjRight"
+      ]
+    },
+    "Metadata/Monsters/CarnivorousPlantEater/CarnivorousPlantEater_": {
+      "source_url": "https://poe2db.tw/us/Carnivorous_Thorns",
+      "id": "Metadata/Monsters/CarnivorousPlantEater/CarnivorousPlantEater_",
+      "name": "Carnivorous Thorns",
+      "monster_category": "Beast",
+      "spectre_spirit": 103,
+      "companion_spirit_pct": 48.6,
+      "life_mult": 2.65,
+      "damage_mult": 2.65,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Gardens of Cecilia (Act 5)",
+        "The Ziggurat Refuge",
+        "Heretical Temple"
+      ],
+      "monster_tags": [
+        "beast",
+        "not_dex",
+        "not_int",
+        "Stab1HMetal_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "EASCarnivorousPlantPath",
+        "EASCarnivorousPlantSummonVines",
+        "CarnivorousPlantOrbProjectileFire"
+      ]
+    },
+    "Metadata/Monsters/CasterIncense/IncenseCaster": {
+      "source_url": "https://poe2db.tw/us/Fleshbound_Pair",
+      "id": "Metadata/Monsters/CasterIncense/IncenseCaster",
+      "name": "Fleshbound Pair",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 84,
+      "companion_spirit_pct": 42.3,
+      "life_mult": 2.0,
+      "damage_mult": 2.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Den of Pleasure (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "FlailMetal_onhit_audio",
+        "human",
+        "humanoid",
+        "not_dex",
+        "not_str",
+        "red_blood",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedFire",
+        "MPSIncenseCasterFireball",
+        "GSIncenseCasterIncenseWave",
+        "GAIncenseCasterSlam",
+        "EASIncenseCasterBurst"
+      ]
+    },
+    "Metadata/Monsters/CaveDweller/CaveDwellerUndercroft": {
+      "source_url": "https://poe2db.tw/us/Tombshrieker",
+      "id": "Metadata/Monsters/CaveDweller/CaveDwellerUndercroft",
+      "name": "Tombshrieker",
+      "monster_category": "Beast",
+      "spectre_spirit": 62,
+      "companion_spirit_pct": 34.8,
+      "life_mult": 1.35,
+      "damage_mult": 1.35,
+      "attack_time": 1.005,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Undercroft (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_inc_aoe",
+        "beast",
+        "Beast_onhit_audio",
+        "mammal_beast",
+        "medium_movement",
+        "melee",
+        "physical_affinity",
+        "red_blood"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GSUndercroftCaveDwellerSonicPulse",
+        "CaveDwellerUndercroftEyeOfWinter"
+      ]
+    },
+    "Metadata/Monsters/CerberusCreature/CerberusCreature": {
+      "source_url": "https://poe2db.tw/us/Ravenous_Cerberus",
+      "id": "Metadata/Monsters/CerberusCreature/CerberusCreature",
+      "name": "Ravenous Cerberus",
+      "monster_category": "Beast",
+      "spectre_spirit": 77,
+      "companion_spirit_pct": 40.2,
+      "life_mult": 1.8,
+      "damage_mult": 1.8,
+      "attack_time": 1.605,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Grand Arena (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "Beast_onhit_audio",
+        "mammal_beast",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "CerberusCreatureMeleeCombo",
+        "GACerberusDoubleHowl",
+        "GACerberusCreatureLeapDamage",
+        "EASCerberusDash"
+      ]
+    },
+    "Metadata/Monsters/ChimeraCreature/ChimeraCreature": {
+      "source_url": "https://poe2db.tw/us/Chained_Chimera",
+      "id": "Metadata/Monsters/ChimeraCreature/ChimeraCreature",
+      "name": "Chained Chimera",
+      "monster_category": "Beast",
+      "spectre_spirit": 108,
+      "companion_spirit_pct": 50.1,
+      "life_mult": 2.8,
+      "damage_mult": 2.52,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Grand Arena (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "gladiator",
+        "red_blood",
+        "slow_movement",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPSChimeraCreatureFlakCannon",
+        "MPSChimeraCreatureTailExplosion",
+        "GSChimeraCreatureFlameLeapCone",
+        "GSChimeraCreatureFlakCannonExplosion",
+        "GAChimeraDownwardFlamebreath",
+        "GSChimeraDownwardFlamebreathNova",
+        "GSChimeraCreatureTailExplosion",
+        "GSChimeraCreatureTailExplosionImpact",
+        "GSChimeraCreatureTailExplosionImpactTerrain",
+        "GSChimeraCreatureGasExplode",
+        "DTTChimeraCreatureFlameLeap",
+        "TriggerIgniteOilGroundChimeraCreature"
+      ]
+    },
+    "Metadata/Monsters/CockroachMan/CockroachMan": {
+      "source_url": "https://poe2db.tw/us/Ghastly_Imitator",
+      "id": "Metadata/Monsters/CockroachMan/CockroachMan",
+      "name": "Ghastly Imitator",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 84,
+      "companion_spirit_pct": 42.3,
+      "life_mult": 2.0,
+      "damage_mult": 1.6,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Cisterns (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "humanoid",
+        "insect",
+        "medium_movement",
+        "Sword1H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "MASExtraAttackDistance6",
+        "TCCockroachManCharge",
+        "GSCockroachManBugRelease"
+      ]
+    },
+    "Metadata/Monsters/CreepingHuman/CreepingHuman": {
+      "source_url": "https://poe2db.tw/us/Bloated_Maw",
+      "id": "Metadata/Monsters/CreepingHuman/CreepingHuman",
+      "name": "Bloated Maw",
+      "monster_category": "Beast",
+      "spectre_spirit": 67,
+      "companion_spirit_pct": 36.6,
+      "life_mult": 1.5,
+      "damage_mult": 1.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Cisterns (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "slow_movement",
+        "Sword1H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPWCreepingHumanVomit",
+        "CGECreepingHumanVomit",
+        "GTCreepingHumanVomit"
+      ]
+    },
+    "Metadata/Monsters/DemonFemaleRangeRemake/DemonicSpikeThrower": {
+      "source_url": "https://poe2db.tw/us/Bound_Flayed",
+      "id": "Metadata/Monsters/DemonFemaleRangeRemake/DemonicSpikeThrower",
+      "name": "Bound Flayed",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 60,
+      "companion_spirit_pct": 34.2,
+      "life_mult": 1.3,
+      "damage_mult": 1.3,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Den of Pleasure (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "human",
+        "humanoid",
+        "red_blood",
+        "Slice1HMetal_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPWDemonFemaleRemakeSpike",
+        "GSDemonicSpikerBarrage"
+      ]
+    },
+    "Metadata/Monsters/DemonSpiders/BlackStrider": {
+      "source_url": "https://poe2db.tw/us/Black_Strider",
+      "id": "Metadata/Monsters/DemonSpiders/BlackStrider",
+      "name": "Black Strider",
+      "monster_category": "Beast",
+      "spectre_spirit": 84,
+      "companion_spirit_pct": 42.3,
+      "life_mult": 2.0,
+      "damage_mult": 2.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Titan Grotto (Act 2)",
+        "Deshar (Act 2)",
+        "The Undercroft (Act 5)",
+        "The Ziggurat Refuge",
+        "The Patriarch Halls",
+        "The Matriarch Halls",
+        "Western Gateway",
+        "Ancient Gateway",
+        "Eastern Gateway"
+      ],
+      "monster_tags": [
+        "allows_inc_aoe",
+        "beast",
+        "fast_movement",
+        "melee",
+        "physical_affinity",
+        "spider",
+        "Stab1HMetal_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "MPWBlackStriderWebProjectile",
+        "BlackStriderWebProjectile",
+        "BlackStriderMassMortar",
+        "GABlackStriderWebMortarImpact",
+        "GTBlackStriderMassMortar"
+      ]
+    },
+    "Metadata/Monsters/DemonSpiders/MeleeSpiderRed": {
+      "source_url": "https://poe2db.tw/us/Soot_Weaver",
+      "id": "Metadata/Monsters/DemonSpiders/MeleeSpiderRed",
+      "name": "Soot Weaver",
+      "monster_category": "Beast",
+      "spectre_spirit": 46,
+      "companion_spirit_pct": 28.2,
+      "life_mult": 0.9,
+      "damage_mult": 0.9,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Undercroft (Act 5)"
+      ],
+      "monster_tags": [
+        "allows_additional_projectiles",
+        "beast",
+        "melee",
+        "monster_applies_poison",
+        "physical_affinity",
+        "slow_movement",
+        "spider",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MeleeSpiderWebAttach",
+        "MeleeSpiderViperStrike"
+      ]
+    },
+    "Metadata/Monsters/DemonSpiders/SpiderSabreNoEmerge": {
+      "source_url": "https://poe2db.tw/us/Cinder_Spider",
+      "id": "Metadata/Monsters/DemonSpiders/SpiderSabreNoEmerge",
+      "name": "Cinder Spider",
+      "monster_category": "Beast",
+      "spectre_spirit": 46,
+      "companion_spirit_pct": 28.2,
+      "life_mult": 0.9,
+      "damage_mult": 0.9,
+      "attack_time": 1.065,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Undercroft (Act 5)"
+      ],
+      "monster_tags": [
+        "beast",
+        "cannot_be_monolith",
+        "melee",
+        "physical_affinity",
+        "spider",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GAHarvestSabreSpiderDualStrike",
+        "EAAHarvestSpiderLacerate",
+        "GASabreSpiderLacerateRight",
+        "GASabreSpiderLacerateLeft",
+        "EGSabreSpiderEmerge",
+        "DTTSabreSpiderLeap",
+        "GASabreSpiderLeap"
+      ]
+    },
+    "Metadata/Monsters/Dominatrix/Dominatrix": {
+      "source_url": "https://poe2db.tw/us/Twisted_Mistress",
+      "id": "Metadata/Monsters/Dominatrix/Dominatrix",
+      "name": "Twisted Mistress",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 67,
+      "companion_spirit_pct": 36.6,
+      "life_mult": 1.5,
+      "damage_mult": 1.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Den of Pleasure (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "human",
+        "humanoid",
+        "red_blood",
+        "Slice1HMetal_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MeleeAtAnimationSpeedComboTEMP"
+      ]
+    },
+    "Metadata/Monsters/FallenGods/FallenGodsBloater_": {
+      "source_url": "https://poe2db.tw/us/Forgotten_Mauler",
+      "id": "Metadata/Monsters/FallenGods/FallenGodsBloater_",
+      "name": "Forgotten Mauler",
+      "monster_category": "Demon",
+      "spectre_spirit": 99,
+      "companion_spirit_pct": 47.4,
+      "life_mult": 2.5,
+      "damage_mult": 2.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Eternal Pantheon (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "Beast_onhit_audio",
+        "demon",
+        "not_dex",
+        "not_int",
+        "slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GAFallenGodHexblastSlam",
+        "GAFallenGodHexblastSlamChaos",
+        "EASFallenGodBlasphamy"
+      ]
+    },
+    "Metadata/Monsters/FallenGods/FallenGodsClubHand_": {
+      "source_url": "https://poe2db.tw/us/Forgotten_Brutaliser",
+      "id": "Metadata/Monsters/FallenGods/FallenGodsClubHand_",
+      "name": "Forgotten Brutaliser",
+      "monster_category": "Demon",
+      "spectre_spirit": 76,
+      "companion_spirit_pct": 39.6,
+      "life_mult": 1.75,
+      "damage_mult": 1.75,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Eternal Pantheon (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "medium_movement",
+        "MonsterBlunt_onhit_audio",
+        "not_dex",
+        "not_int",
+        "red_blood"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GAFallenGodGrowthSlam"
+      ]
+    },
+    "Metadata/Monsters/FallenGods/FallenGodsCrawler": {
+      "source_url": "https://poe2db.tw/us/Forgotten_Crawler",
+      "id": "Metadata/Monsters/FallenGods/FallenGodsCrawler",
+      "name": "Forgotten Crawler",
+      "monster_category": "Demon",
+      "spectre_spirit": 46,
+      "companion_spirit_pct": 28.2,
+      "life_mult": 0.9,
+      "damage_mult": 0.9,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Eternal Pantheon (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "fast_movement",
+        "lightning_affinity",
+        "melee",
+        "not_int",
+        "not_str",
+        "ranged",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "very_fast_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MASExtraAttackDistance12",
+        "MPSFallenCrawlerFireProjectile"
+      ]
+    },
+    "Metadata/Monsters/FallenGods/FallenGodsSplit": {
+      "source_url": "https://poe2db.tw/us/Forgotten_Cloven",
+      "id": "Metadata/Monsters/FallenGods/FallenGodsSplit",
+      "name": "Forgotten Cloven",
+      "monster_category": "Demon",
+      "spectre_spirit": 67,
+      "companion_spirit_pct": 36.6,
+      "life_mult": 1.5,
+      "damage_mult": 1.43,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Eternal Pantheon (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "fast_movement",
+        "MonsterStab_onhit_audio",
+        "red_blood"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MeleeAtAnimationSpeedComboTEMP2",
+        "EASFallenGodSplitLeft",
+        "EASFallenGodSplitRight"
+      ]
+    },
+    "Metadata/Monsters/FallenGods/FallenGodsStalker": {
+      "source_url": "https://poe2db.tw/us/Forgotten_Stalker",
+      "id": "Metadata/Monsters/FallenGods/FallenGodsStalker",
+      "name": "Forgotten Stalker",
+      "monster_category": "Demon",
+      "spectre_spirit": 53,
+      "companion_spirit_pct": 31.2,
+      "life_mult": 1.1,
+      "damage_mult": 1.1,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Eternal Pantheon (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "fast_movement",
+        "melee",
+        "not_int",
+        "not_str",
+        "physical_affinity",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "very_fast_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "GAFallenStalkerFlicker",
+        "EASFallenStalkerShadowClone",
+        "EASGenericMonsterTaunt"
+      ]
+    },
+    "Metadata/Monsters/FallenGods/FallenHooks": {
+      "source_url": "https://poe2db.tw/us/Forgotten_Satyr",
+      "id": "Metadata/Monsters/FallenGods/FallenHooks",
+      "name": "Forgotten Satyr",
+      "monster_category": "Demon",
+      "spectre_spirit": 55,
+      "companion_spirit_pct": 32.1,
+      "life_mult": 1.15,
+      "damage_mult": 1.15,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Eternal Pantheon (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "fast_movement",
+        "humanoid",
+        "melee",
+        "not_int",
+        "not_str",
+        "physical_affinity",
+        "red_blood",
+        "skeleton",
+        "Slice1HMetal_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MeleeAtAnimationSpeedComboTEMP2",
+        "GAFallenHookDash",
+        "DTTFallenHookDash"
+      ]
+    },
+    "Metadata/Monsters/FallenGods/FallenLunarisMonster": {
+      "source_url": "https://poe2db.tw/us/Forgotten_Eviscerator",
+      "id": "Metadata/Monsters/FallenGods/FallenLunarisMonster",
+      "name": "Forgotten Eviscerator",
+      "monster_category": "Demon",
+      "spectre_spirit": 99,
+      "companion_spirit_pct": 47.4,
+      "life_mult": 2.5,
+      "damage_mult": 2.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Eternal Pantheon (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "fast_movement",
+        "not_dex",
+        "red_blood",
+        "Stab1HMetal_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "CGEFallenFireBeam",
+        "GAFallenLunarisWalk",
+        "SGLFallenFireGroundLaser"
+      ]
+    },
+    "Metadata/Monsters/FallenGods/FallenSolarisMonster": {
+      "source_url": "https://poe2db.tw/us/Forgotten_Medusine",
+      "id": "Metadata/Monsters/FallenGods/FallenSolarisMonster",
+      "name": "Forgotten Medusine",
+      "monster_category": "Demon",
+      "spectre_spirit": 62,
+      "companion_spirit_pct": 34.8,
+      "life_mult": 1.35,
+      "damage_mult": 1.35,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Eternal Pantheon (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "SpearMetal_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPSSolarisMonsterVomit",
+        "GSFallenSolarisVomitImpact"
+      ]
+    },
+    "Metadata/Monsters/FallenGods/FallenStag": {
+      "source_url": "https://poe2db.tw/us/Forgotten_Stag",
+      "id": "Metadata/Monsters/FallenGods/FallenStag",
+      "name": "Forgotten Stag",
+      "monster_category": "Demon",
+      "spectre_spirit": 91,
+      "companion_spirit_pct": 45.0,
+      "life_mult": 2.25,
+      "damage_mult": 2.25,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Eternal Pantheon (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "Beast_onhit_audio",
+        "demon",
+        "fast_movement",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "skeleton"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "TCFallenStag",
+        "GAFallenGodStagChargeImpact",
+        "GAFallenStagTentacles"
+      ]
+    },
+    "Metadata/Monsters/GimpDogman/GimpDogman": {
+      "source_url": "https://poe2db.tw/us/Subservant",
+      "id": "Metadata/Monsters/GimpDogman/GimpDogman",
+      "name": "Subservant",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 50,
+      "companion_spirit_pct": 30.0,
+      "life_mult": 1.0,
+      "damage_mult": 1.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Den of Pleasure (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "human",
+        "humanoid",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "DATTGimpDogmanLeapSlam"
+      ]
+    },
+    "Metadata/Monsters/GinsengBabies/GinsengBabyMedium": {
+      "source_url": "https://poe2db.tw/us/Rootmaw_Cutting",
+      "id": "Metadata/Monsters/GinsengBabies/GinsengBabyMedium",
+      "name": "Rootmaw Cutting",
+      "monster_category": "Beast",
+      "spectre_spirit": 46,
+      "companion_spirit_pct": 28.2,
+      "life_mult": 0.9,
+      "damage_mult": 0.9,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Gardens of Cecilia (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MeleeAtAnimationSpeedComboTEMP2",
+        "MPWGinsengSpine",
+        "MPWGinsengPod",
+        "WalkEmergeGinseng",
+        "GTGinsengSpine"
+      ]
+    },
+    "Metadata/Monsters/GinsengBabies/GinsengBabySmall": {
+      "source_url": "https://poe2db.tw/us/Rootmaw_Bulb",
+      "id": "Metadata/Monsters/GinsengBabies/GinsengBabySmall",
+      "name": "Rootmaw Bulb",
+      "monster_category": "Beast",
+      "spectre_spirit": 36,
+      "companion_spirit_pct": 24.0,
+      "life_mult": 0.65,
+      "damage_mult": 0.65,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Gardens of Cecilia (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "medium_movement",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "WalkEmergeGinseng"
+      ]
+    },
+    "Metadata/Monsters/GinsengWhipPapa/GinsengWhipPapa": {
+      "source_url": "https://poe2db.tw/us/Rootmaw_Mangler",
+      "id": "Metadata/Monsters/GinsengWhipPapa/GinsengWhipPapa",
+      "name": "Rootmaw Mangler",
+      "monster_category": "Beast",
+      "spectre_spirit": 79,
+      "companion_spirit_pct": 40.8,
+      "life_mult": 2.22,
+      "damage_mult": 1.85,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Gardens of Cecilia (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "Mace2HWood_onhit_audio",
+        "medium_movement",
+        "not_dex",
+        "not_int"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "WalkEmergeGinseng",
+        "GinsengTurnAttack"
+      ]
+    },
+    "Metadata/Monsters/GladiatorPitbullRemake/GladiatorPitbull": {
+      "source_url": "https://poe2db.tw/us/Pit_Hound",
+      "id": "Metadata/Monsters/GladiatorPitbullRemake/GladiatorPitbull",
+      "name": "Pit Hound",
+      "monster_category": "Beast",
+      "spectre_spirit": 60,
+      "companion_spirit_pct": 34.2,
+      "life_mult": 1.3,
+      "damage_mult": 1.3,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Grand Arena (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "fast_movement",
+        "gladiator",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "zombie"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "TCGladiatorPitbull",
+        "GAGladiatorPitbullComboSlam",
+        "GAGladiatorPitbullLungeSlam",
+        "GAPitbullDashDamage",
+        "EASGladiatorPitbullSandToss",
+        "EGGladiatorPitbullSandToss",
+        "GladiatorPitbullHeadbutt",
+        "GladiatorPitbullComboAttack",
+        "GAGladiatorPitbullSandToss"
+      ]
+    },
+    "Metadata/Monsters/GladiatorPitbullRemake/GladiatorPitbullArmour": {
+      "source_url": "https://poe2db.tw/us/Pit_Hound",
+      "id": "Metadata/Monsters/GladiatorPitbullRemake/GladiatorPitbullArmour",
+      "name": "Pit Hound",
+      "monster_category": "Beast",
+      "spectre_spirit": 60,
+      "companion_spirit_pct": 34.2,
+      "life_mult": 1.3,
+      "damage_mult": 1.3,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Grand Arena (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "fast_movement",
+        "gladiator",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "Slice1HMetal_onhit_audio",
+        "zombie"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "TCGladiatorPitbull",
+        "GAGladiatorPitbullComboSlam",
+        "GAGladiatorPitbullLungeSlam",
+        "GAPitbullDashDamage",
+        "EASGladiatorPitbullSandToss",
+        "EGGladiatorPitbullSandToss",
+        "GladiatorPitbullHeadbutt",
+        "GladiatorPitbullComboAttack",
+        "GAGladiatorPitbullSandToss"
+      ]
+    },
+    "Metadata/Monsters/GladiatorsUndead/GladiatorUndead01/GladiatorHorn__": {
+      "source_url": "https://poe2db.tw/us/Flamehorn_Gladiator",
+      "id": "Metadata/Monsters/GladiatorsUndead/GladiatorUndead01/GladiatorHorn__",
+      "name": "Flamehorn Gladiator",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 50,
+      "companion_spirit_pct": 30.0,
+      "life_mult": 1.0,
+      "damage_mult": 1.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Grand Arena (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "gladiator",
+        "humanoid",
+        "medium_movement",
+        "not_int",
+        "StaffWood_onhit_audio",
+        "zombie"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MAASUndeadGladiatorFireHorn",
+        "GSGladiatorFireHorn",
+        "EASGladiatorHornBlow",
+        "EGGladiatorFireBuffAllies"
+      ]
+    },
+    "Metadata/Monsters/GladiatorsUndead/GladiatorUndead02/GladiatorBolos_": {
+      "source_url": "https://poe2db.tw/us/Faceless_Gladiator",
+      "id": "Metadata/Monsters/GladiatorsUndead/GladiatorUndead02/GladiatorBolos_",
+      "name": "Faceless Gladiator",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 50,
+      "companion_spirit_pct": 30.0,
+      "life_mult": 1.0,
+      "damage_mult": 1.05,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Grand Arena (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "FlailMetal_onhit_audio",
+        "gladiator",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "slow_movement",
+        "zombie"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPWGladiatorBoloThrowDagger"
+      ]
+    },
+    "Metadata/Monsters/GladiatorsUndead/GladiatorUndead03/GladiatorSpear": {
+      "source_url": "https://poe2db.tw/us/Faceless_Gladiator",
+      "id": "Metadata/Monsters/GladiatorsUndead/GladiatorUndead03/GladiatorSpear",
+      "name": "Faceless Gladiator",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 50,
+      "companion_spirit_pct": 30.0,
+      "life_mult": 1.0,
+      "damage_mult": 1.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Grand Arena (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "gladiator",
+        "humanoid",
+        "medium_movement",
+        "not_int",
+        "SpearMetal_onhit_audio",
+        "zombie"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "MASExtraAttackDistance9"
+      ]
+    },
+    "Metadata/Monsters/GoatmanGladiators/GoatmanGladiator1HMace": {
+      "source_url": "https://poe2db.tw/us/Bleating_Crusher",
+      "id": "Metadata/Monsters/GoatmanGladiators/GoatmanGladiator1HMace",
+      "name": "Bleating Crusher",
+      "monster_category": "Beast",
+      "spectre_spirit": 55,
+      "companion_spirit_pct": 32.1,
+      "life_mult": 1.15,
+      "damage_mult": 1.09,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Grand Arena (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "fast_movement",
+        "gladiator",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "Sword1H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GAGoatmanGladiatorLeapSlam",
+        "DATTGoatmanGladiatorLeapSlam"
+      ]
+    },
+    "Metadata/Monsters/GoatmanGladiators/GoatmanGladiator2HMace": {
+      "source_url": "https://poe2db.tw/us/Bleating_Smasher",
+      "id": "Metadata/Monsters/GoatmanGladiators/GoatmanGladiator2HMace",
+      "name": "Bleating Smasher",
+      "monster_category": "Beast",
+      "spectre_spirit": 55,
+      "companion_spirit_pct": 32.1,
+      "life_mult": 1.15,
+      "damage_mult": 1.27,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Grand Arena (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "fast_movement",
+        "gladiator",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "Sword1H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MASExtraAttackDistance12",
+        "GAGoatmanGladiatorLeapSlam",
+        "DATTGoatmanGladiatorLeapSlam"
+      ]
+    },
+    "Metadata/Monsters/GoatmanGladiators/GoatmanGladiatorCleaver": {
+      "source_url": "https://poe2db.tw/us/Bleating_Butcher",
+      "id": "Metadata/Monsters/GoatmanGladiators/GoatmanGladiatorCleaver",
+      "name": "Bleating Butcher",
+      "monster_category": "Beast",
+      "spectre_spirit": 55,
+      "companion_spirit_pct": 32.1,
+      "life_mult": 1.15,
+      "damage_mult": 1.09,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Grand Arena (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "fast_movement",
+        "gladiator",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "Sword1H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MeleeAtAnimationSpeedComboTEMP",
+        "GAGoatmanGladiatorLeapSlam",
+        "DATTGoatmanGladiatorLeapSlam"
+      ]
+    },
+    "Metadata/Monsters/GoatmanGladiators/GoatmanGladiatorFlail__": {
+      "source_url": "https://poe2db.tw/us/Bleating_Gladiator",
+      "id": "Metadata/Monsters/GoatmanGladiators/GoatmanGladiatorFlail__",
+      "name": "Bleating Gladiator",
+      "monster_category": "Beast",
+      "spectre_spirit": 55,
+      "companion_spirit_pct": 32.1,
+      "life_mult": 1.15,
+      "damage_mult": 1.27,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Grand Arena (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "fast_movement",
+        "gladiator",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "Sword1H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GAGoatmanGladiatorLeapSlam",
+        "DATTGoatmanGladiatorLeapSlam"
+      ]
+    },
+    "Metadata/Monsters/Hags/CreepyHag": {
+      "source_url": "https://poe2db.tw/us/Scorned_Wraith",
+      "id": "Metadata/Monsters/Hags/CreepyHag",
+      "name": "Scorned Wraith",
+      "monster_category": "Undead",
+      "spectre_spirit": 91,
+      "companion_spirit_pct": 45.0,
+      "life_mult": 2.25,
+      "damage_mult": 2.25,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Slums of Theopolis (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "ghost",
+        "not_dex",
+        "not_str",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "undead",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPSCreepyHagProjectile",
+        "GSCreepyHagProjectileChannel",
+        "GSCreepyHagCurse",
+        "EASCreepyHagTeleport"
+      ]
+    },
+    "Metadata/Monsters/KitavaCultistZombies/KitavaCultistZombie01": {
+      "source_url": "https://poe2db.tw/us/Scion_of_Kitava",
+      "id": "Metadata/Monsters/KitavaCultistZombies/KitavaCultistZombie01",
+      "name": "Scion of Kitava",
+      "monster_category": "Demon",
+      "spectre_spirit": 62,
+      "companion_spirit_pct": 34.8,
+      "life_mult": 1.35,
+      "damage_mult": 1.55,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Fallen Estates (Act 5)"
+      ],
+      "monster_tags": [
+        "cultist",
+        "demon",
+        "fast_movement",
+        "human",
+        "humanoid",
+        "not_int",
+        "not_str",
+        "red_blood",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "MeleeAtAnimationSpeedComboTEMP2"
+      ]
+    },
+    "Metadata/Monsters/KitavaCultistZombies/KitavaCultistZombie02": {
+      "source_url": "https://poe2db.tw/us/Malcontent_of_Kitava",
+      "id": "Metadata/Monsters/KitavaCultistZombies/KitavaCultistZombie02",
+      "name": "Malcontent of Kitava",
+      "monster_category": "Demon",
+      "spectre_spirit": 62,
+      "companion_spirit_pct": 34.8,
+      "life_mult": 1.35,
+      "damage_mult": 1.55,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Fallen Estates (Act 5)"
+      ],
+      "monster_tags": [
+        "cultist",
+        "demon",
+        "human",
+        "humanoid",
+        "not_int",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "very_fast_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed"
+      ]
+    },
+    "Metadata/Monsters/KitavaCultistZombies/KitavaCultistZombie03OneHandSword": {
+      "source_url": "https://poe2db.tw/us/Derelict_of_Kitava",
+      "id": "Metadata/Monsters/KitavaCultistZombies/KitavaCultistZombie03OneHandSword",
+      "name": "Derelict of Kitava",
+      "monster_category": "Demon",
+      "spectre_spirit": 53,
+      "companion_spirit_pct": 31.2,
+      "life_mult": 1.1,
+      "damage_mult": 1.1,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Fallen Estates (Act 5)"
+      ],
+      "monster_tags": [
+        "cultist",
+        "demon",
+        "human",
+        "humanoid",
+        "red_blood",
+        "Sword1H_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed"
+      ]
+    },
+    "Metadata/Monsters/KitavaCultistZombies/KitavaCultistZombie03TwoHandAxe": {
+      "source_url": "https://poe2db.tw/us/Derelict_of_Kitava",
+      "id": "Metadata/Monsters/KitavaCultistZombies/KitavaCultistZombie03TwoHandAxe",
+      "name": "Derelict of Kitava",
+      "monster_category": "Demon",
+      "spectre_spirit": 53,
+      "companion_spirit_pct": 31.2,
+      "life_mult": 1.1,
+      "damage_mult": 1.1,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Fallen Estates (Act 5)"
+      ],
+      "monster_tags": [
+        "Axe2HMetal_onhit_audio",
+        "cultist",
+        "demon",
+        "human",
+        "humanoid",
+        "red_blood",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed"
+      ]
+    },
+    "Metadata/Monsters/KitavaCultistZombies/KitavaCultistZombie03Unarmed": {
+      "source_url": "https://poe2db.tw/us/Derelict_of_Kitava",
+      "id": "Metadata/Monsters/KitavaCultistZombies/KitavaCultistZombie03Unarmed",
+      "name": "Derelict of Kitava",
+      "monster_category": "Demon",
+      "spectre_spirit": 53,
+      "companion_spirit_pct": 31.2,
+      "life_mult": 1.1,
+      "damage_mult": 1.1,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Fallen Estates (Act 5)"
+      ],
+      "monster_tags": [
+        "cultist",
+        "demon",
+        "human",
+        "humanoid",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed"
+      ]
+    },
+    "Metadata/Monsters/MamaMonster/Mama": {
+      "source_url": "https://poe2db.tw/us/Callous_Mother",
+      "id": "Metadata/Monsters/MamaMonster/Mama",
+      "name": "Callous Mother",
+      "monster_category": "Undead",
+      "spectre_spirit": 67,
+      "companion_spirit_pct": 36.6,
+      "life_mult": 1.5,
+      "damage_mult": 1.5,
+      "attack_time": 1.695,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Slums of Theopolis (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "Beast_onhit_audio",
+        "humanoid",
+        "medium_movement",
+        "red_blood",
+        "undead"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedFire",
+        "MPWOverheadBabyToss",
+        "MPWBabyBowling",
+        "GAMamaBabyBurst",
+        "GAMamaBabyBurstThrown",
+        "GAMamaBabySlam"
+      ]
+    },
+    "Metadata/Monsters/MamaMonster/MamaBaby": {
+      "source_url": "https://poe2db.tw/us/Malevolent_Newborn",
+      "id": "Metadata/Monsters/MamaMonster/MamaBaby",
+      "name": "Malevolent Newborn",
+      "monster_category": "Undead",
+      "spectre_spirit": 20,
+      "companion_spirit_pct": 16.2,
+      "life_mult": 0.3,
+      "damage_mult": 0.3,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Slums of Theopolis (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "humanoid",
+        "medium_movement",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "undead"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GSMamaBabyExplode"
+      ]
+    },
+    "Metadata/Monsters/MantisRat/MantisRatSewer": {
+      "source_url": "https://poe2db.tw/us/Mantis_Rat",
+      "id": "Metadata/Monsters/MantisRat/MantisRatSewer",
+      "name": "Mantis Rat",
+      "monster_category": "Beast",
+      "spectre_spirit": 50,
+      "companion_spirit_pct": 30.0,
+      "life_mult": 1.0,
+      "damage_mult": 1.0,
+      "attack_time": 1.335,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Valley of the Titans (Act 2)",
+        "The Cisterns (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "insect",
+        "medium_movement",
+        "MonsterStab_onhit_audio",
+        "not_int",
+        "not_str"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GAMantisRatDualStrike",
+        "DTTMantisRatLeap"
+      ]
+    },
+    "Metadata/Monsters/MantisRat/MantisRatUndercroft": {
+      "source_url": "https://poe2db.tw/us/Mantis_Rat",
+      "id": "Metadata/Monsters/MantisRat/MantisRatUndercroft",
+      "name": "Mantis Rat",
+      "monster_category": "Beast",
+      "spectre_spirit": 50,
+      "companion_spirit_pct": 30.0,
+      "life_mult": 1.0,
+      "damage_mult": 1.0,
+      "attack_time": 1.335,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Undercroft (Act 5)"
+      ],
+      "monster_tags": [
+        "beast",
+        "insect",
+        "medium_movement",
+        "MonsterStab_onhit_audio",
+        "not_int",
+        "not_str"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GAMantisRatDualStrike",
+        "DTTMantisRatLeap"
+      ]
+    },
+    "Metadata/Monsters/MundaneMagi/BagLady": {
+      "source_url": "https://poe2db.tw/us/Spiteful_Porter",
+      "id": "Metadata/Monsters/MundaneMagi/BagLady",
+      "name": "Spiteful Porter",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 84,
+      "companion_spirit_pct": 42.3,
+      "life_mult": 2.0,
+      "damage_mult": 2.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Slums of Theopolis (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "human",
+        "humanoid",
+        "MonsterBlunt_onhit_audio",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "CGEBagLadyCausticGround",
+        "GABagLadySlamChaos",
+        "GABagLadySlamPhysical"
+      ]
+    },
+    "Metadata/Monsters/MushroomFungus/MushroomFungus": {
+      "source_url": "https://poe2db.tw/us/Parasitic_Monstrosity",
+      "id": "Metadata/Monsters/MushroomFungus/MushroomFungus",
+      "name": "Parasitic Monstrosity",
+      "monster_category": "Beast",
+      "spectre_spirit": 99,
+      "companion_spirit_pct": 47.4,
+      "life_mult": 2.5,
+      "damage_mult": 2.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Gardens of Cecilia (Act 5)",
+        "The Ziggurat Refuge",
+        "Heretical Temple"
+      ],
+      "monster_tags": [
+        "beast",
+        "Mace2HWood_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "GSFungusMushroomSporeThrowerDamageLightning",
+        "GAFungusMushroomSlamLightning",
+        "EASFungusMushroomSporeThrowerLightning",
+        "GTMushroomFungusVolatileLightning",
+        "MPSFungusMushroomSporeThrowerLightning"
+      ]
+    },
+    "Metadata/Monsters/NavalZombieHarbourTeam": {
+      "source_url": "https://poe2db.tw/us/Restless_Mariner",
+      "id": "Metadata/Monsters/NavalZombieHarbourTeam",
+      "name": "Restless Mariner",
+      "monster_category": "Undead",
+      "spectre_spirit": 50,
+      "companion_spirit_pct": 30.0,
+      "life_mult": 1.0,
+      "damage_mult": 1.2,
+      "attack_time": 1.755,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Oriath Harbour (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "bones",
+        "humanoid",
+        "melee",
+        "physical_affinity",
+        "skeleton",
+        "Sword1H_onhit_audio",
+        "undead",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed"
+      ]
+    },
+    "Metadata/Monsters/OrgeMinotaurBoss/GladiatorMinotaur": {
+      "source_url": "https://poe2db.tw/us/Rageful_Minotaur",
+      "id": "Metadata/Monsters/OrgeMinotaurBoss/GladiatorMinotaur",
+      "name": "Rageful Minotaur",
+      "monster_category": "Beast",
+      "spectre_spirit": 84,
+      "companion_spirit_pct": 42.3,
+      "life_mult": 2.0,
+      "damage_mult": 2.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Grand Arena (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "gladiator",
+        "human",
+        "humanoid",
+        "Mace2HMetal_onhit_audio",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MeleeAtAnimationSpeedComboTEMP",
+        "EAAGladiatorMinotaurTearEarth",
+        "GAGladiatorMinotaurTearEarthOne",
+        "GAGladiatorMinotaurTearEarthTwo",
+        "GAGladiatorMinotaurTearEarthCircle",
+        "GAGladiatorMinotaurLeapSlam",
+        "DTTMinotaurGladiatorLeapSlam"
+      ]
+    },
+    "Metadata/Monsters/Pirates/Oriath/PirateCannon": {
+      "source_url": "https://poe2db.tw/us/Rotting_Cannoneer",
+      "id": "Metadata/Monsters/Pirates/Oriath/PirateCannon",
+      "name": "Rotting Cannoneer",
+      "monster_category": "Undead",
+      "spectre_spirit": 67,
+      "companion_spirit_pct": 36.6,
+      "life_mult": 1.5,
+      "damage_mult": 1.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Oriath Harbour (Act 5)"
+      ],
+      "monster_tags": [
+        "allows_additional_projectiles",
+        "allows_inc_aoe",
+        "fire_affinity",
+        "humanoid",
+        "physical_affinity",
+        "ranged",
+        "skeleton",
+        "Unarmed_onhit_audio",
+        "undead",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPWPirateCannonball",
+        "GAPirateCannonballImpact"
+      ]
+    },
+    "Metadata/Monsters/PlagueNymph/PlagueNymphSewer": {
+      "source_url": "https://poe2db.tw/us/Plague_Nymph",
+      "id": "Metadata/Monsters/PlagueNymph/PlagueNymphSewer",
+      "name": "Plague Nymph",
+      "monster_category": "Beast",
+      "spectre_spirit": 57,
+      "companion_spirit_pct": 32.7,
+      "life_mult": 1.2,
+      "damage_mult": 1.2,
+      "attack_time": 1.005,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Cisterns (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_additional_projectiles",
+        "allows_inc_aoe",
+        "beast",
+        "insect",
+        "melee",
+        "MonsterStab_onhit_audio",
+        "not_int",
+        "not_str",
+        "physical_affinity",
+        "ranged",
+        "slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPSPlagueNymphRailGunIce",
+        "GSPlagueNymphLaserIce"
+      ]
+    },
+    "Metadata/Monsters/PlantWormMonster/PlantWormMedium": {
+      "source_url": "https://poe2db.tw/us/Overgrown_Grub",
+      "id": "Metadata/Monsters/PlantWormMonster/PlantWormMedium",
+      "name": "Overgrown Grub",
+      "monster_category": "Demon",
+      "spectre_spirit": 53,
+      "companion_spirit_pct": 31.2,
+      "life_mult": 1.1,
+      "damage_mult": 1.1,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Gardens of Cecilia (Act 5)",
+        "The Ziggurat Refuge",
+        "Heretical Temple"
+      ],
+      "monster_tags": [
+        "demon",
+        "red_blood",
+        "Slice1HMetal_onhit_audio",
+        "slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GSPlantWormBouncingFire"
+      ]
+    },
+    "Metadata/Monsters/PlantWormMonster/PlantWormSmall": {
+      "source_url": "https://poe2db.tw/us/Overgrown_Grub",
+      "id": "Metadata/Monsters/PlantWormMonster/PlantWormSmall",
+      "name": "Overgrown Grub",
+      "monster_category": "Demon",
+      "spectre_spirit": 38,
+      "companion_spirit_pct": 24.9,
+      "life_mult": 0.7,
+      "damage_mult": 0.7,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Gardens of Cecilia (Act 5)",
+        "The Ziggurat Refuge",
+        "Heretical Temple"
+      ],
+      "monster_tags": [
+        "demon",
+        "red_blood",
+        "Slice1HMetal_onhit_audio",
+        "slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed"
+      ]
+    },
+    "Metadata/Monsters/PrimordialMonsters/PrimordialHound": {
+      "source_url": "https://poe2db.tw/us/Spore_Hound",
+      "id": "Metadata/Monsters/PrimordialMonsters/PrimordialHound",
+      "name": "Spore Hound",
+      "monster_category": "Beast",
+      "spectre_spirit": 51,
+      "companion_spirit_pct": 30.6,
+      "life_mult": 1.05,
+      "damage_mult": 1.05,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Blighted Crypt (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "fast_movement",
+        "not_int",
+        "not_str",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "GSPrimordialHoundNova",
+        "EASPrimordialHoundChargeUp"
+      ]
+    },
+    "Metadata/Monsters/PrimordialMonsters/PrimordialMonster3": {
+      "source_url": "https://poe2db.tw/us/Primordial_Shrieker",
+      "id": "Metadata/Monsters/PrimordialMonsters/PrimordialMonster3",
+      "name": "Primordial Shrieker",
+      "monster_category": "Beast",
+      "spectre_spirit": 62,
+      "companion_spirit_pct": 34.8,
+      "life_mult": 1.35,
+      "damage_mult": 1.35,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Blighted Crypt (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "fast_movement",
+        "not_int",
+        "not_str",
+        "Slice1HMetal_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GSPrimordialBatScreech",
+        "GAPrimordialMonster3Leap",
+        "DTTPrimordialBeast3LeapAttack"
+      ]
+    },
+    "Metadata/Monsters/PrimordialMonsters/PrimordialMothMonster": {
+      "source_url": "https://poe2db.tw/us/Blightmother",
+      "id": "Metadata/Monsters/PrimordialMonsters/PrimordialMothMonster",
+      "name": "Blightmother",
+      "monster_category": "Beast",
+      "spectre_spirit": 76,
+      "companion_spirit_pct": 39.6,
+      "life_mult": 1.75,
+      "damage_mult": 1.75,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Blighted Crypt (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "insect",
+        "not_dex",
+        "Slice1HMetal_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "SSMPrimordialMothFirefly"
+      ]
+    },
+    "Metadata/Monsters/QueenOfFilth/QueenofFilfthMonster": {
+      "source_url": "https://poe2db.tw/us/Flesh-eating_Slumlord",
+      "id": "Metadata/Monsters/QueenOfFilth/QueenofFilfthMonster",
+      "name": "Flesh-eating Slumlord",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 105,
+      "companion_spirit_pct": 49.2,
+      "life_mult": 2.7,
+      "damage_mult": 2.43,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Slums of Theopolis (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "humanoid",
+        "Mace2HWood_onhit_audio",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GASlumsFilfthMonsterSlam",
+        "GASlumsFilfthMonsterSlamMinor",
+        "EAASlumsFilfthMonsterDoubleSlam",
+        "EAASlumsFilfthMonsterRollSlam",
+        "EAASlumsFilfthMonsterOverheadSlam",
+        "MAASSlumsFilthCombo"
+      ]
+    },
+    "Metadata/Monsters/RabidFeralDogMonster/RabidDog": {
+      "source_url": "https://poe2db.tw/us/Mangy_Dog",
+      "id": "Metadata/Monsters/RabidFeralDogMonster/RabidDog",
+      "name": "Mangy Dog",
+      "monster_category": "Beast",
+      "spectre_spirit": 50,
+      "companion_spirit_pct": 30.0,
+      "life_mult": 1.0,
+      "damage_mult": 1.3,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Ogham Farmlands (Act 1)",
+        "Slums of Theopolis (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "mammal_beast",
+        "melee",
+        "not_int",
+        "not_str",
+        "physical_affinity",
+        "red_blood",
+        "Snap_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed"
+      ]
+    },
+    "Metadata/Monsters/RamGiant/Oriath/OriathPirateBehemoth_": {
+      "source_url": "https://poe2db.tw/us/Decrepit_Roustabout",
+      "id": "Metadata/Monsters/RamGiant/Oriath/OriathPirateBehemoth_",
+      "name": "Decrepit Roustabout",
+      "monster_category": "Undead",
+      "spectre_spirit": 99,
+      "companion_spirit_pct": 47.4,
+      "life_mult": 2.5,
+      "damage_mult": 2.5,
+      "attack_time": 1.0,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Oriath Harbour (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_inc_aoe",
+        "giant",
+        "human",
+        "humanoid",
+        "large_model",
+        "melee",
+        "MonsterBlunt_onhit_audio",
+        "not_dex",
+        "not_int",
+        "physical_affinity",
+        "undead",
+        "very_slow_movement",
+        "zombie"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GAPirateBehemothSlam"
+      ]
+    },
+    "Metadata/Monsters/RootSerpent/RootSerpent": {
+      "source_url": "https://poe2db.tw/us/Slithering_Roots",
+      "id": "Metadata/Monsters/RootSerpent/RootSerpent",
+      "name": "Slithering Roots",
+      "monster_category": "Construct",
+      "spectre_spirit": 67,
+      "companion_spirit_pct": 36.6,
+      "life_mult": 1.5,
+      "damage_mult": 1.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Gardens of Cecilia (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "construct",
+        "earth_elemental",
+        "Mace2HWood_onhit_audio",
+        "mud_blood",
+        "not_dex",
+        "not_int",
+        "slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "EASLeftTurn180",
+        "RootSerpentForwardSlam",
+        "RootSerpentButtSlam"
+      ]
+    },
+    "Metadata/Monsters/RootedGuys/Cocoons2/Cocoons2__legs_inherit": {
+      "source_url": "https://poe2db.tw/us/Infested_Cadaver",
+      "id": "Metadata/Monsters/RootedGuys/Cocoons2/Cocoons2__legs_inherit",
+      "name": "Infested Cadaver",
+      "monster_category": "Beast",
+      "spectre_spirit": 71,
+      "companion_spirit_pct": 37.8,
+      "life_mult": 1.6,
+      "damage_mult": 1.6,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Hallowed Tombs (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "humanoid",
+        "not_dex",
+        "slow_movement",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "CGECocoonSporeRelease",
+        "GSCocoonTendrilImpact",
+        "EASCocoonSporeRelease",
+        "TBCocoonLightningTendrils",
+        "GTCocoonCasterTendrils"
+      ]
+    },
+    "Metadata/Monsters/RootedGuys/Cocoons3/Cocoons3": {
+      "source_url": "https://poe2db.tw/us/Blighted_Corpsepincer",
+      "id": "Metadata/Monsters/RootedGuys/Cocoons3/Cocoons3",
+      "name": "Blighted Corpsepincer",
+      "monster_category": "Beast",
+      "spectre_spirit": 90,
+      "companion_spirit_pct": 44.4,
+      "life_mult": 2.2,
+      "damage_mult": 2.2,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Blighted Crypt (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "insect",
+        "medium_movement",
+        "not_dex",
+        "Slice1HMetal_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPSCocoonLightningMortarCharged",
+        "MPSCocoonLightningMortar",
+        "GSCocoonMortarImpact",
+        "GSCocoonMortarImpactAir",
+        "EASCocoonLightingCharge",
+        "TBCocoonLightningBeam"
+      ]
+    },
+    "Metadata/Monsters/RootedGuys/RootedGuy01/RootedGuy1Emerge": {
+      "source_url": "https://poe2db.tw/us/Blightstalker",
+      "id": "Metadata/Monsters/RootedGuys/RootedGuy01/RootedGuy1Emerge",
+      "name": "Blightstalker",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 50,
+      "companion_spirit_pct": 30.0,
+      "life_mult": 1.0,
+      "damage_mult": 1.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Hallowed Tombs (Act 5)"
+      ],
+      "monster_tags": [
+        "cannot_be_monolith",
+        "humanoid",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "CGERootedSporeLightning",
+        "CGERootedSporeLightningStun",
+        "EASRootedStartSpores"
+      ]
+    },
+    "Metadata/Monsters/RootedGuys/RootedGuy01/RootedGuy1____": {
+      "source_url": "https://poe2db.tw/us/Blightstalker",
+      "id": "Metadata/Monsters/RootedGuys/RootedGuy01/RootedGuy1____",
+      "name": "Blightstalker",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 50,
+      "companion_spirit_pct": 30.0,
+      "life_mult": 1.0,
+      "damage_mult": 1.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Hallowed Tombs (Act 5)",
+        "Blighted Crypt (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "humanoid",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "CGERootedSporeLightning",
+        "CGERootedSporeLightningStun",
+        "EASRootedStartSpores"
+      ]
+    },
+    "Metadata/Monsters/RootedGuys/RootedGuy02/RootedGuy2_": {
+      "source_url": "https://poe2db.tw/us/Ambling_Rootlet",
+      "id": "Metadata/Monsters/RootedGuys/RootedGuy02/RootedGuy2_",
+      "name": "Ambling Rootlet",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 50,
+      "companion_spirit_pct": 30.0,
+      "life_mult": 1.0,
+      "damage_mult": 1.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Hallowed Tombs (Act 5)",
+        "Blighted Crypt (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "humanoid",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GSRootedRootCascade",
+        "GARootedScytheCleave",
+        "GARootedWhip",
+        "GTRootedRootCascade"
+      ]
+    },
+    "Metadata/Monsters/RootedGuys/RootedGuy03/RootedGuy3": {
+      "source_url": "https://poe2db.tw/us/Sporebearer",
+      "id": "Metadata/Monsters/RootedGuys/RootedGuy03/RootedGuy3",
+      "name": "Sporebearer",
+      "monster_category": "Beast",
+      "spectre_spirit": 72,
+      "companion_spirit_pct": 38.4,
+      "life_mult": 1.65,
+      "damage_mult": 1.65,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Hallowed Tombs (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "humanoid",
+        "insect",
+        "not_dex",
+        "not_int",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPSRootedHeadSpike",
+        "GSRootedHeadPop",
+        "GTRootedGuyHeadExplode"
+      ]
+    },
+    "Metadata/Monsters/RootedGuys/RootedGuy04/RootedGuy4": {
+      "source_url": "https://poe2db.tw/us/Fungal_Reaver",
+      "id": "Metadata/Monsters/RootedGuys/RootedGuy04/RootedGuy4",
+      "name": "Fungal Reaver",
+      "monster_category": "Beast",
+      "spectre_spirit": 99,
+      "companion_spirit_pct": 47.4,
+      "life_mult": 2.5,
+      "damage_mult": 2.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Hallowed Tombs (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "humanoid",
+        "insect",
+        "not_dex",
+        "not_int",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GPSRootedGuy4Proj",
+        "GSRootedSporeProjectileImpact",
+        "GSRootedGuy4SporeProjectileCreateExplosion",
+        "SORootedSporeProjectileOrigin",
+        "GTRootedSporeProjectilePlacement"
+      ]
+    },
+    "Metadata/Monsters/RootedGuys/RootedGuy05/RootedGuy5": {
+      "source_url": "https://poe2db.tw/us/Mycelium_Crawler",
+      "id": "Metadata/Monsters/RootedGuys/RootedGuy05/RootedGuy5",
+      "name": "Mycelium Crawler",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 76,
+      "companion_spirit_pct": 39.6,
+      "life_mult": 1.75,
+      "damage_mult": 1.75,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Hallowed Tombs (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "humanoid",
+        "medium_movement",
+        "not_dex",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "SSMRootedRootPrison",
+        "MPSRootedHeadProjectile",
+        "MPSRootedRootProjectile",
+        "RootedGrowingGround",
+        "GSRootedHeadProjectileImpact",
+        "GSRootedGuyFissureDamage",
+        "GSRootedGuyPodDamage",
+        "MDRootedGuyFissure",
+        "TBRootedRevive",
+        "EGRootedRevive",
+        "EGRootedReviveDeath",
+        "GTRootedRootPrisonLeft",
+        "GTRootedRootPrisonRight",
+        "GTRootedGuyPods",
+        "RSMRootedGuyRevive"
+      ]
+    },
+    "Metadata/Monsters/SewerMonsterOpossum/SewerOpossum": {
+      "source_url": "https://poe2db.tw/us/Giant_Opossum",
+      "id": "Metadata/Monsters/SewerMonsterOpossum/SewerOpossum",
+      "name": "Giant Opossum",
+      "monster_category": "Beast",
+      "spectre_spirit": 77,
+      "companion_spirit_pct": 40.2,
+      "life_mult": 1.8,
+      "damage_mult": 1.8,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Cisterns (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "fast_movement",
+        "Slice1HMetal_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed"
+      ]
+    },
+    "Metadata/Monsters/SewersMonsterCockroach/SewerCockroach": {
+      "source_url": "https://poe2db.tw/us/Giant_Cockroach",
+      "id": "Metadata/Monsters/SewersMonsterCockroach/SewerCockroach",
+      "name": "Giant Cockroach",
+      "monster_category": "Monster",
+      "spectre_spirit": 38,
+      "companion_spirit_pct": 24.9,
+      "life_mult": 0.7,
+      "damage_mult": 0.7,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Cisterns (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "fast_movement",
+        "insect",
+        "not_int",
+        "not_str",
+        "Slice1HMetal_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedChaos",
+        "WalkEmergeSewerCockroach"
+      ]
+    },
+    "Metadata/Monsters/SkeletonProwler/HairySlumsProwler": {
+      "source_url": "https://poe2db.tw/us/Malformed_Streetcrawler",
+      "id": "Metadata/Monsters/SkeletonProwler/HairySlumsProwler",
+      "name": "Malformed Streetcrawler",
+      "monster_category": "Undead",
+      "spectre_spirit": 59,
+      "companion_spirit_pct": 33.3,
+      "life_mult": 1.25,
+      "damage_mult": 1.25,
+      "attack_time": 1.32,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Slums of Theopolis (Act 5)"
+      ],
+      "monster_tags": [
+        "bones",
+        "fast_movement",
+        "melee",
+        "physical_affinity",
+        "skeleton",
+        "Unarmed_onhit_audio",
+        "undead"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed"
+      ]
+    },
+    "Metadata/Monsters/SkeletonProwler/HairySlumsProwlerHarbourTeam": {
+      "source_url": "https://poe2db.tw/us/Malformed_Streetcrawler",
+      "id": "Metadata/Monsters/SkeletonProwler/HairySlumsProwlerHarbourTeam",
+      "name": "Malformed Streetcrawler",
+      "monster_category": "Undead",
+      "spectre_spirit": 59,
+      "companion_spirit_pct": 33.3,
+      "life_mult": 1.25,
+      "damage_mult": 1.25,
+      "attack_time": 1.32,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Oriath Harbour (Act 5)"
+      ],
+      "monster_tags": [
+        "bones",
+        "fast_movement",
+        "melee",
+        "physical_affinity",
+        "skeleton",
+        "Unarmed_onhit_audio",
+        "undead"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed"
+      ]
+    },
+    "Metadata/Monsters/SlaveRider/Male/SlaveRiderMale": {
+      "source_url": "https://poe2db.tw/us/Flesh_Servant",
+      "id": "Metadata/Monsters/SlaveRider/Male/SlaveRiderMale",
+      "name": "Flesh Servant",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 79,
+      "companion_spirit_pct": 40.8,
+      "life_mult": 1.85,
+      "damage_mult": 1.85,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Den of Pleasure (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "human",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MAASSlaveRiderMaleStab"
+      ]
+    },
+    "Metadata/Monsters/SoulGemMonster/SoulGemlingHost": {
+      "source_url": "https://poe2db.tw/us/Gemling_Host",
+      "id": "Metadata/Monsters/SoulGemMonster/SoulGemlingHost",
+      "name": "Gemling Host",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 67,
+      "companion_spirit_pct": 36.6,
+      "life_mult": 0.38,
+      "damage_mult": 1.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Estate of the High Templar (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "human",
+        "humanoid",
+        "not_dex",
+        "not_str",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed"
+      ]
+    },
+    "Metadata/Monsters/Stalker/StalkerHarbourTeam": {
+      "source_url": "https://poe2db.tw/us/Hungering_Stalker",
+      "id": "Metadata/Monsters/Stalker/StalkerHarbourTeam",
+      "name": "Hungering Stalker",
+      "monster_category": "Demon",
+      "spectre_spirit": 42,
+      "companion_spirit_pct": 26.7,
+      "life_mult": 0.8,
+      "damage_mult": 0.8,
+      "attack_time": 1.005,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Oriath Harbour (Act 5)"
+      ],
+      "monster_tags": [
+        "demon",
+        "fast_movement",
+        "humanoid",
+        "mammal_beast",
+        "not_int",
+        "not_str",
+        "red_blood",
+        "Slice1HMetal_onhit_audio",
+        "very_fast_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "TauntStalker",
+        "MeleeStalkerDoubleStrike"
+      ]
+    },
+    "Metadata/Monsters/TheLieutenantBrute/LieutenantBruteIndoor_": {
+      "source_url": "https://poe2db.tw/us/Gemling_Lieutenant",
+      "id": "Metadata/Monsters/TheLieutenantBrute/LieutenantBruteIndoor_",
+      "name": "Gemling Lieutenant",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 91,
+      "companion_spirit_pct": 45.0,
+      "life_mult": 2.25,
+      "damage_mult": 2.25,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Fallen Estates (Act 5)",
+        "Estate of the High Templar (Act 5)",
+        "Garrisoned Estate",
+        "Heretical Temple"
+      ],
+      "monster_tags": [
+        "human",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "slow_movement",
+        "Sword1H_onhit_audio",
+        "templar"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "TCLieutenantBruteCharge",
+        "LieutenantBruteShieldCrushIndoorMain",
+        "LieutenantBruteShieldCrushIndoorSecondaryLeft",
+        "LieutenantBruteShieldCrushIndoorSecondaryRight",
+        "GALieutenantBruteIndoorShieldCrushLong",
+        "GALieutenantBruteIndoorSunder",
+        "EASLieutenantBruteShieldCrushIndoorMain",
+        "GTLieutenantBruteChargeSlam"
+      ]
+    },
+    "Metadata/Monsters/TheLieutenantBrute/LieutenantBrute_": {
+      "source_url": "https://poe2db.tw/us/Gemling_Lieutenant",
+      "id": "Metadata/Monsters/TheLieutenantBrute/LieutenantBrute_",
+      "name": "Gemling Lieutenant",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 91,
+      "companion_spirit_pct": 45.0,
+      "life_mult": 2.25,
+      "damage_mult": 2.25,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Fallen Estates (Act 5)",
+        "The Ziggurat Refuge",
+        "Garrisoned Estate"
+      ],
+      "monster_tags": [
+        "human",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "slow_movement",
+        "Sword1H_onhit_audio",
+        "templar"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "TCLieutenantBruteCharge",
+        "LieutenantBruteShieldCrushMain",
+        "LieutenantBruteShieldCrushSecondaryLeft",
+        "LieutenantBruteShieldCrushSecondaryRight",
+        "GALieutenantBruteShieldCrushLong",
+        "GALieutenantBruteSunder",
+        "EASLieutenantBruteShieldCrushMain",
+        "GTLieutenantBruteChargeSlam"
+      ]
+    },
+    "Metadata/Monsters/TheLieutenantMage/TheLieutenantMage_": {
+      "source_url": "https://poe2db.tw/us/Gemling_Mage",
+      "id": "Metadata/Monsters/TheLieutenantMage/TheLieutenantMage_",
+      "name": "Gemling Mage",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 91,
+      "companion_spirit_pct": 45.0,
+      "life_mult": 2.25,
+      "damage_mult": 2.25,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Estate of the High Templar (Act 5)",
+        "The Ziggurat Refuge",
+        "Garrisoned Estate",
+        "Heretical Temple"
+      ],
+      "monster_tags": [
+        "cultist",
+        "human",
+        "humanoid",
+        "not_dex",
+        "not_str",
+        "red_blood",
+        "StaffMetal_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "VoidMageElementalWeakness",
+        "MPSVoidMageFrostbolt",
+        "GSVoidMageLightningSlam",
+        "GSLieutenantMageFireStorm",
+        "EASVoidMageArmageddonBrand",
+        "GSVoidMageArmageddonBrandTrigger",
+        "GTLieutenantMageFireStorm",
+        "VoidMageSoulRend"
+      ]
+    },
+    "Metadata/Monsters/TheScientist1/Scientist1_": {
+      "source_url": "https://poe2db.tw/us/Gemling_Alchemist",
+      "id": "Metadata/Monsters/TheScientist1/Scientist1_",
+      "name": "Gemling Alchemist",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 74,
+      "companion_spirit_pct": 39.0,
+      "life_mult": 1.7,
+      "damage_mult": 1.7,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Estate of the High Templar (Act 5)",
+        "The Ziggurat Refuge",
+        "Garrisoned Estate",
+        "Heretical Temple"
+      ],
+      "monster_tags": [
+        "human",
+        "humanoid",
+        "medium_movement",
+        "not_dex",
+        "not_str",
+        "red_blood",
+        "templar",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPSScientist1FlaskProj",
+        "GSScientist1LightningNova",
+        "Scientist1Spark",
+        "SSMScientist1OrbOfStorms"
+      ]
+    },
+    "Metadata/Monsters/TheScientist2/Scientist2_": {
+      "source_url": "https://poe2db.tw/us/Gemling_Militant",
+      "id": "Metadata/Monsters/TheScientist2/Scientist2_",
+      "name": "Gemling Militant",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 64,
+      "companion_spirit_pct": 35.4,
+      "life_mult": 1.4,
+      "damage_mult": 1.4,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Fallen Estates (Act 5)",
+        "Estate of the High Templar (Act 5)",
+        "The Ziggurat Refuge",
+        "Garrisoned Estate",
+        "Heretical Temple"
+      ],
+      "monster_tags": [
+        "fast_movement",
+        "human",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "Sword1H_onhit_audio",
+        "templar"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "GAGemlingSwordsmanCleave",
+        "GAGemlingSwordsmanCleave2",
+        "GAGemlingSwordsmanPuncture",
+        "GAGemlingSwordsmanSwordSlash"
+      ]
+    },
+    "Metadata/Monsters/TheScientist4/Scientist4_": {
+      "source_url": "https://poe2db.tw/us/Gemling_Sniper",
+      "id": "Metadata/Monsters/TheScientist4/Scientist4_",
+      "name": "Gemling Sniper",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 74,
+      "companion_spirit_pct": 39.0,
+      "life_mult": 1.7,
+      "damage_mult": 1.7,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Fallen Estates (Act 5)",
+        "Estate of the High Templar (Act 5)",
+        "The Ziggurat Refuge",
+        "Garrisoned Estate",
+        "Heretical Temple"
+      ],
+      "monster_tags": [
+        "Arrow_onhit_audio",
+        "fast_movement",
+        "human",
+        "humanoid",
+        "not_int",
+        "not_str",
+        "red_blood",
+        "templar"
+      ],
+      "skills": [
+        "MPWScientist4IceShot",
+        "SSMScientist4IceWall",
+        "MPWScientist4Snipe",
+        "GAScientist4IceWallShatter",
+        "GAScientist4IceShotShards",
+        "GAScientist4IceShotShardsWall",
+        "EGScientist4WallExplode",
+        "GTScientist4IceWall",
+        "GTScientist4IceWallLinear",
+        "EDSScientist4IceWall"
+      ]
+    },
+    "Metadata/Monsters/TheScientists3/Scientist3_": {
+      "source_url": "https://poe2db.tw/us/Gemling_Pikeman",
+      "id": "Metadata/Monsters/TheScientists3/Scientist3_",
+      "name": "Gemling Pikeman",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 64,
+      "companion_spirit_pct": 35.4,
+      "life_mult": 1.4,
+      "damage_mult": 1.4,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Fallen Estates (Act 5)",
+        "Estate of the High Templar (Act 5)",
+        "The Ziggurat Refuge",
+        "Garrisoned Estate",
+        "Heretical Temple"
+      ],
+      "monster_tags": [
+        "fast_movement",
+        "human",
+        "humanoid",
+        "not_int",
+        "not_str",
+        "red_blood",
+        "SpearMetal_onhit_audio",
+        "templar"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedCold",
+        "MeleeAtAnimationSpeedColdCombo35",
+        "MPWScientist3IceSpear",
+        "GAScientist3Dash",
+        "GSScientist3LightningSpearNova",
+        "DTTScientist3Engage",
+        "DTTScientist3Disengage"
+      ]
+    },
+    "Metadata/Monsters/TheScientists5/Scientist5_": {
+      "source_url": "https://poe2db.tw/us/Gemling_Shieldbearer",
+      "id": "Metadata/Monsters/TheScientists5/Scientist5_",
+      "name": "Gemling Shieldbearer",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 74,
+      "companion_spirit_pct": 39.0,
+      "life_mult": 1.7,
+      "damage_mult": 1.7,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Fallen Estates (Act 5)",
+        "Estate of the High Templar (Act 5)",
+        "The Ziggurat Refuge",
+        "Garrisoned Estate",
+        "Heretical Temple"
+      ],
+      "monster_tags": [
+        "human",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "Sword1H_onhit_audio",
+        "templar",
+        "very_fast_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GSScientist5ShieldBurst",
+        "GAScientist5SwordBurst",
+        "EASScientist5ShieldBuff"
+      ]
+    },
+    "Metadata/Monsters/TongueCaster/TongueCaster": {
+      "source_url": "https://poe2db.tw/us/Flesh_Scrapers",
+      "id": "Metadata/Monsters/TongueCaster/TongueCaster",
+      "name": "Flesh Scrapers",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 93,
+      "companion_spirit_pct": 45.3,
+      "life_mult": 2.3,
+      "damage_mult": 2.3,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Den of Pleasure (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "human",
+        "humanoid",
+        "not_dex",
+        "not_str",
+        "red_blood",
+        "Slice1HMetal_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPSTongueCasterProj",
+        "GSTongueCasterCrossSlashBlood",
+        "GSTongueCasterCrossSlashLightning"
+      ]
+    },
+    "Metadata/Monsters/TumourMonsters/Spiders/BabyBabyTumourSpider": {
+      "source_url": "https://poe2db.tw/us/Slab-clotted_Crawler",
+      "id": "Metadata/Monsters/TumourMonsters/Spiders/BabyBabyTumourSpider",
+      "name": "Slab-clotted Crawler",
+      "monster_category": "Demon",
+      "spectre_spirit": 44,
+      "companion_spirit_pct": 27.6,
+      "life_mult": 0.85,
+      "damage_mult": 0.85,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Plaza of Patrons (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "medium_movement",
+        "MonsterStab_onhit_audio",
+        "mud_blood",
+        "not_int",
+        "not_str",
+        "spider"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "TumourSpiderGooAttach",
+        "GSBabyTumourSpiderDeathExplode"
+      ]
+    },
+    "Metadata/Monsters/TumourMonsters/Spiders/BabyTumourSpider": {
+      "source_url": "https://poe2db.tw/us/Slab-clotted_Crawler",
+      "id": "Metadata/Monsters/TumourMonsters/Spiders/BabyTumourSpider",
+      "name": "Slab-clotted Crawler",
+      "monster_category": "Demon",
+      "spectre_spirit": 53,
+      "companion_spirit_pct": 31.2,
+      "life_mult": 1.1,
+      "damage_mult": 1.1,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Plaza of Patrons (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "medium_movement",
+        "MonsterStab_onhit_audio",
+        "mud_blood",
+        "spider"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "TumourSpiderGooAttach"
+      ]
+    },
+    "Metadata/Monsters/TumourMonsters/Spiders/TumourSpider": {
+      "source_url": "https://poe2db.tw/us/Congealed_Crawler",
+      "id": "Metadata/Monsters/TumourMonsters/Spiders/TumourSpider",
+      "name": "Congealed Crawler",
+      "monster_category": "Demon",
+      "spectre_spirit": 64,
+      "companion_spirit_pct": 35.4,
+      "life_mult": 1.4,
+      "damage_mult": 1.4,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Plaza of Patrons (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "medium_movement",
+        "mud_blood",
+        "not_dex",
+        "not_int",
+        "Slice1HMetal_onhit_audio",
+        "spider"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "DTTTumourSpiderLeap",
+        "GATumourSpiderLeapImpact"
+      ]
+    },
+    "Metadata/Monsters/TumourMonsters/Statue07/TumourStatue7Monster": {
+      "source_url": "https://poe2db.tw/us/Putrescence",
+      "id": "Metadata/Monsters/TumourMonsters/Statue07/TumourStatue7Monster",
+      "name": "Putrescence",
+      "monster_category": "Demon",
+      "spectre_spirit": 113,
+      "companion_spirit_pct": 51.9,
+      "life_mult": 3.0,
+      "damage_mult": 3.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Plaza of Patrons (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "MonsterStab_onhit_audio",
+        "mud_blood",
+        "not_dex",
+        "not_int",
+        "slow_movement",
+        "undead"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPWTumourStatueRailgun"
+      ]
+    },
+    "Metadata/Monsters/TumourMonsters/StatueSnake/TumourSnakeStatue": {
+      "source_url": "https://poe2db.tw/us/Stone_Lamia",
+      "id": "Metadata/Monsters/TumourMonsters/StatueSnake/TumourSnakeStatue",
+      "name": "Stone Lamia",
+      "monster_category": "Demon",
+      "spectre_spirit": 71,
+      "companion_spirit_pct": 37.8,
+      "life_mult": 1.6,
+      "damage_mult": 1.6,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Plaza of Patrons (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "humanoid",
+        "medium_movement",
+        "mud_blood",
+        "not_dex",
+        "not_int",
+        "Sword1H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MeleeAtAnimationSpeed3",
+        "GATumourSnakeSlam",
+        "GATumourSnakeStatueStabLance"
+      ]
+    },
+    "Metadata/Monsters/TumourMonsters/TumourStatue1": {
+      "source_url": "https://poe2db.tw/us/Corrupted_Mutilator",
+      "id": "Metadata/Monsters/TumourMonsters/TumourStatue1",
+      "name": "Corrupted Mutilator",
+      "monster_category": "Demon",
+      "spectre_spirit": 50,
+      "companion_spirit_pct": 30.0,
+      "life_mult": 1.0,
+      "damage_mult": 1.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Plaza of Patrons (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "humanoid",
+        "mud_blood",
+        "not_dex",
+        "not_int",
+        "Stab1HMetal_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP"
+      ]
+    },
+    "Metadata/Monsters/TumourMonsters/TumourStatue2": {
+      "source_url": "https://poe2db.tw/us/Thrashing_Facsimile",
+      "id": "Metadata/Monsters/TumourMonsters/TumourStatue2",
+      "name": "Thrashing Facsimile",
+      "monster_category": "Demon",
+      "spectre_spirit": 55,
+      "companion_spirit_pct": 32.1,
+      "life_mult": 1.15,
+      "damage_mult": 1.15,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Plaza of Patrons (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "humanoid",
+        "mud_blood",
+        "not_int",
+        "slow_movement",
+        "Sword1H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "MASTumourStatue2Flurry"
+      ]
+    },
+    "Metadata/Monsters/TumourMonsters/TumourStatue3_": {
+      "source_url": "https://poe2db.tw/us/Distended_Quarry",
+      "id": "Metadata/Monsters/TumourMonsters/TumourStatue3_",
+      "name": "Distended Quarry",
+      "monster_category": "Demon",
+      "spectre_spirit": 57,
+      "companion_spirit_pct": 32.7,
+      "life_mult": 1.2,
+      "damage_mult": 1.2,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Plaza of Patrons (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "demon",
+        "humanoid",
+        "mud_blood",
+        "not_dex",
+        "not_int",
+        "Stab1HMetal_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MASTumourStatue3Puncture"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrder/TwilightOrderCaster/TwilightOrderMessenger": {
+      "source_url": "https://poe2db.tw/us/Twilight_Dogmatist",
+      "id": "Metadata/Monsters/TwilightOrder/TwilightOrderCaster/TwilightOrderMessenger",
+      "name": "Twilight Dogmatist",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 99,
+      "companion_spirit_pct": 47.4,
+      "life_mult": 2.5,
+      "damage_mult": 2.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Noble Terraces (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "cultist",
+        "human",
+        "humanoid",
+        "Mace2HMetal_onhit_audio",
+        "not_dex",
+        "red_blood",
+        "templar",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GSMessengerStaffSlam",
+        "MDMessengerBirdStorm",
+        "SGLTwilightOrderMessengerLaser"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderBellBearer/TwilightOrderBellBearer": {
+      "source_url": "https://poe2db.tw/us/Tortured_Heretic",
+      "id": "Metadata/Monsters/TwilightOrderBellBearer/TwilightOrderBellBearer",
+      "name": "Tortured Heretic",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 79,
+      "companion_spirit_pct": 40.8,
+      "life_mult": 1.85,
+      "damage_mult": 1.85,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Noble Terraces (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GABellBearerRingYourBell"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderCleric/TwilightOrderCleric": {
+      "source_url": "https://poe2db.tw/us/Twilight_Order_Priest",
+      "id": "Metadata/Monsters/TwilightOrderCleric/TwilightOrderCleric",
+      "name": "Twilight Order Priest",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 67,
+      "companion_spirit_pct": 36.6,
+      "life_mult": 1.5,
+      "damage_mult": 1.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Arastas (Act 4)",
+        "Cradle of the Nine (Act 5)",
+        "The Procession Hall (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_additional_projectiles",
+        "allows_inc_aoe",
+        "cultist",
+        "human",
+        "humanoid",
+        "not_dex",
+        "not_str",
+        "physical_affinity",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MPSTwilightClericProjectile",
+        "EDSTwilightClericDelayedBlast",
+        "EDSTwilightClericDelayedBlastCorrupted",
+        "SOTwilightOrderClericBubbleBarrier"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderCultists/TwilightOrderJudge_": {
+      "source_url": "https://poe2db.tw/us/Twilight_Order_Scholar",
+      "id": "Metadata/Monsters/TwilightOrderCultists/TwilightOrderJudge_",
+      "name": "Twilight Order Scholar",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 67,
+      "companion_spirit_pct": 36.6,
+      "life_mult": 1.5,
+      "damage_mult": 1.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Cradle of the Nine (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_additional_projectiles",
+        "allows_inc_aoe",
+        "cultist",
+        "human",
+        "humanoid",
+        "medium_movement",
+        "not_dex",
+        "not_str",
+        "physical_affinity",
+        "red_blood",
+        "StaffMetal_onhit_audio",
+        "uses_suicide_explode"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "TwilightOrderJudgeCorruptedLightningWarp",
+        "GSTwilightOrderJudgeHolyHammer",
+        "GSTwilightOrderJudgeLightningWarp"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderCultists/TwilightOrderRuneTracer": {
+      "source_url": "https://poe2db.tw/us/Twilight_Order_Attendant",
+      "id": "Metadata/Monsters/TwilightOrderCultists/TwilightOrderRuneTracer",
+      "name": "Twilight Order Attendant",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 67,
+      "companion_spirit_pct": 36.6,
+      "life_mult": 1.5,
+      "damage_mult": 1.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Cradle of the Nine (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_additional_projectiles",
+        "allows_inc_aoe",
+        "cultist",
+        "human",
+        "humanoid",
+        "medium_movement",
+        "not_dex",
+        "not_str",
+        "physical_affinity",
+        "red_blood",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "GTTwilightRuneTracerRune",
+        "MPSTwilightRuneTracerLightningProj",
+        "GSTwilightRuneTracerFlameWave",
+        "GSTwilightRuneTracerRuneExplode",
+        "SOTwilightOrderRuneTracerHolyRune"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderExcavationOverseer/TwilightOrderOverseerDomes": {
+      "source_url": "https://poe2db.tw/us/Twilight_Overseer",
+      "id": "Metadata/Monsters/TwilightOrderExcavationOverseer/TwilightOrderOverseerDomes",
+      "name": "Twilight Overseer",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 66,
+      "companion_spirit_pct": 36.0,
+      "life_mult": 1.45,
+      "damage_mult": 1.45,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Procession Hall (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "cultist",
+        "fast_movement",
+        "human",
+        "humanoid",
+        "not_dex",
+        "not_str",
+        "red_blood",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GSTwilightOverseerDomesStaffBlast",
+        "GSTwilightOverseerHolyFireRain",
+        "EASTwilightOverseerHolyFireRain"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderExecratus/ExecratusAlchemist": {
+      "source_url": "https://poe2db.tw/us/Execratus_Poisoner",
+      "id": "Metadata/Monsters/TwilightOrderExecratus/ExecratusAlchemist",
+      "name": "Execratus Poisoner",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 84,
+      "companion_spirit_pct": 42.3,
+      "life_mult": 2.0,
+      "damage_mult": 2.0,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Procession Hall (Act 5)",
+        "Square of the Saviour (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "cultist",
+        "human",
+        "humanoid",
+        "medium_movement",
+        "not_dex",
+        "not_str",
+        "red_blood",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MPSExecratusAlchemistFlask1",
+        "MPSExecratusAlchemistFlask2",
+        "CGEExecratusAlchemistGround1",
+        "CGEExecratusAlchemistGround2"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderExecratus/ExecratusExecutioner": {
+      "source_url": "https://poe2db.tw/us/Execratus_Executioner",
+      "id": "Metadata/Monsters/TwilightOrderExecratus/ExecratusExecutioner",
+      "name": "Execratus Executioner",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 99,
+      "companion_spirit_pct": 47.4,
+      "life_mult": 2.5,
+      "damage_mult": 2.5,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Procession Hall (Act 5)",
+        "The Ziggurat Refuge",
+        "Twilight Watchtower"
+      ],
+      "monster_tags": [
+        "fast_movement",
+        "human",
+        "humanoid",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "Sword1H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "ExecratusExecutionerMeleeCombo",
+        "MASExtraAttackDistance6",
+        "MASExtraAttackDistance12",
+        "MASExecratusCleave",
+        "MPSExecratusExecutionerHolyBlast",
+        "GAExecratusExecutionerDashSlam",
+        "DTTExecratusExecutionerDash",
+        "DTTExecratusExecutionerDash2"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderExecratus/ExecratusSpearwoman/ExecratusSpear": {
+      "source_url": "https://poe2db.tw/us/Execratus_Poleaxe",
+      "id": "Metadata/Monsters/TwilightOrderExecratus/ExecratusSpearwoman/ExecratusSpear",
+      "name": "Execratus Poleaxe",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 72,
+      "companion_spirit_pct": 38.4,
+      "life_mult": 1.65,
+      "damage_mult": 1.65,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Noble Terraces (Act 5)",
+        "Square of the Saviour (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "cultist",
+        "human",
+        "humanoid",
+        "medium_movement",
+        "MonsterStab_onhit_audio",
+        "not_int",
+        "not_str",
+        "red_blood",
+        "templar"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GAExecratusSpearLeapSlamImpact",
+        "DATTExecratusSpearLeapSlam"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderAssassin": {
+      "source_url": "https://poe2db.tw/us/Twilight_Order_Assassin",
+      "id": "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderAssassin",
+      "name": "Twilight Order Assassin",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 55,
+      "companion_spirit_pct": 32.1,
+      "life_mult": 1.15,
+      "damage_mult": 1.27,
+      "attack_time": 2.25,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Procession Hall (Act 5)",
+        "Noble Terraces (Act 5)",
+        "Square of the Saviour (Act 5)",
+        "The Ziggurat Refuge",
+        "Twilight Watchtower"
+      ],
+      "monster_tags": [
+        "fast_movement",
+        "human",
+        "humanoid",
+        "not_int",
+        "not_str",
+        "red_blood",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "GATwilightAssassinReave",
+        "GATwilightAssassinTeleport",
+        "TwilightDodgeLeft",
+        "TwilightDodgeRight",
+        "TwilightDodgeBack",
+        "TwilightTeleport",
+        "MPWTwilightShurikenSpin",
+        "MPWTwilightShurikenStraight",
+        "GATwilightOrderAssassinCloneDamage",
+        "GATwilightOrderAssassinCloneAttack"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderAssassinPatrolWET": {
+      "source_url": "https://poe2db.tw/us/Twilight_Order_Assassin",
+      "id": "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderAssassinPatrolWET",
+      "name": "Twilight Order Assassin",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 55,
+      "companion_spirit_pct": 32.1,
+      "life_mult": 1.15,
+      "damage_mult": 1.27,
+      "attack_time": 2.25,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Oriath Harbour (Act 5)"
+      ],
+      "monster_tags": [
+        "cannot_be_monolith",
+        "fast_movement",
+        "human",
+        "humanoid",
+        "not_int",
+        "not_str",
+        "red_blood",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "GATwilightAssassinReave",
+        "GATwilightAssassinTeleport",
+        "TwilightDodgeLeft",
+        "TwilightDodgeRight",
+        "TwilightDodgeBack",
+        "TwilightTeleport",
+        "MPWTwilightShurikenSpin",
+        "MPWTwilightShurikenStraight"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderOfficerCradle": {
+      "source_url": "https://poe2db.tw/us/Twilight_Order_Officer",
+      "id": "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderOfficerCradle",
+      "name": "Twilight Order Officer",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 71,
+      "companion_spirit_pct": 37.8,
+      "life_mult": 1.6,
+      "damage_mult": 1.6,
+      "attack_time": 1.755,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Square of the Saviour (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_inc_aoe",
+        "cold_affinity",
+        "fast_movement",
+        "human",
+        "humanoid",
+        "melee",
+        "not_dex",
+        "not_int",
+        "physical_affinity",
+        "red_blood",
+        "Sword2H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GATwilightOfficerSmite",
+        "GATwilightOfficerSmiteSpectre",
+        "GATwilightOfficerFrozenLegionTriggered",
+        "EASTwilightOfficerFrozenLegion",
+        "EGTwilightOrderOfficerSmiteAura",
+        "EGTwilightOrderOfficerWarcry"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderOfficerPatrolWET": {
+      "source_url": "https://poe2db.tw/us/Twilight_Order_Officer",
+      "id": "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderOfficerPatrolWET",
+      "name": "Twilight Order Officer",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 71,
+      "companion_spirit_pct": 37.8,
+      "life_mult": 1.6,
+      "damage_mult": 1.6,
+      "attack_time": 1.755,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Oriath Harbour (Act 5)"
+      ],
+      "monster_tags": [
+        "allows_inc_aoe",
+        "cannot_be_monolith",
+        "cold_affinity",
+        "fast_movement",
+        "human",
+        "humanoid",
+        "melee",
+        "not_dex",
+        "not_int",
+        "physical_affinity",
+        "red_blood",
+        "Sword2H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "GATwilightOfficerSmite",
+        "GATwilightOfficerSmiteSpectre",
+        "GATwilightOfficerFrozenLegionTriggered",
+        "EASTwilightOfficerFrozenLegion",
+        "EGTwilightOrderOfficerSmiteAura",
+        "EGTwilightOrderOfficerWarcry"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderSoldier": {
+      "source_url": "https://poe2db.tw/us/Twilight_Order_Soldier",
+      "id": "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderSoldier",
+      "name": "Twilight Order Soldier",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 53,
+      "companion_spirit_pct": 31.2,
+      "life_mult": 1.1,
+      "damage_mult": 1.1,
+      "attack_time": 1.755,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Arastas (Act 4)",
+        "The Excavation (Act 4)",
+        "Square of the Saviour (Act 5)",
+        "The Ziggurat Refuge",
+        "Enslavement Quarry",
+        "Twilight Watchtower"
+      ],
+      "monster_tags": [
+        "allows_inc_aoe",
+        "cold_affinity",
+        "human",
+        "humanoid",
+        "medium_movement",
+        "melee",
+        "not_dex",
+        "not_int",
+        "physical_affinity",
+        "red_blood",
+        "Sword1H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "TCTwilghtOrderSoldierCharge",
+        "GATwilightOrderSoldierChargeImpact",
+        "GATwilightSoldierStab",
+        "GATwilightSoldierPierceTrigger"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderSoldierPatrolWET": {
+      "source_url": "https://poe2db.tw/us/Twilight_Order_Soldier",
+      "id": "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderSoldierPatrolWET",
+      "name": "Twilight Order Soldier",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 53,
+      "companion_spirit_pct": 31.2,
+      "life_mult": 1.1,
+      "damage_mult": 1.1,
+      "attack_time": 1.755,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Oriath Harbour (Act 5)"
+      ],
+      "monster_tags": [
+        "allows_inc_aoe",
+        "cannot_be_monolith",
+        "cold_affinity",
+        "human",
+        "humanoid",
+        "medium_movement",
+        "melee",
+        "not_dex",
+        "not_int",
+        "physical_affinity",
+        "red_blood",
+        "Sword1H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "EASPatrolEndTurn",
+        "GATwilightSoldierStab",
+        "GATwilightSoldierPierceTrigger"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderTorchSoldierPatrolWET": {
+      "source_url": "https://poe2db.tw/us/Twilight_Order_Soldier",
+      "id": "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderTorchSoldierPatrolWET",
+      "name": "Twilight Order Soldier",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 53,
+      "companion_spirit_pct": 31.2,
+      "life_mult": 1.1,
+      "damage_mult": 1.1,
+      "attack_time": 1.755,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Oriath Harbour (Act 5)"
+      ],
+      "monster_tags": [
+        "cannot_be_monolith",
+        "human",
+        "humanoid",
+        "medium_movement",
+        "not_dex",
+        "not_int",
+        "red_blood",
+        "Sword2H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MeleeAtAnimationSpeedFireTorch"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderSorceror/TwilightOrderSorcerer": {
+      "source_url": "https://poe2db.tw/us/Twilight_Order_Oathsworn",
+      "id": "Metadata/Monsters/TwilightOrderSorceror/TwilightOrderSorcerer",
+      "name": "Twilight Order Oathsworn",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 57,
+      "companion_spirit_pct": 32.7,
+      "life_mult": 1.2,
+      "damage_mult": 1.2,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Arastas (Act 4)",
+        "The Excavation (Act 4)",
+        "Cradle of the Nine (Act 5)",
+        "Square of the Saviour (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_additional_projectiles",
+        "allows_inc_aoe",
+        "cultist",
+        "human",
+        "humanoid",
+        "Mace2HWood_onhit_audio",
+        "not_dex",
+        "not_str",
+        "physical_affinity",
+        "red_blood",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPSTwilightSorcerorFireball",
+        "EGTwilightSorcerorCleanse",
+        "TwilightSorcerorFireLaser"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderStigmata/TwilightOrderStigmataArcher_": {
+      "source_url": "https://poe2db.tw/us/Faithful_Archer",
+      "id": "Metadata/Monsters/TwilightOrderStigmata/TwilightOrderStigmataArcher_",
+      "name": "Faithful Archer",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 53,
+      "companion_spirit_pct": 31.2,
+      "life_mult": 1.1,
+      "damage_mult": 1.16,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Arastas (Act 4)",
+        "The Excavation (Act 4)",
+        "Noble Terraces (Act 5)",
+        "Square of the Saviour (Act 5)",
+        "The Ziggurat Refuge",
+        "Twilight Watchtower"
+      ],
+      "monster_tags": [
+        "allows_additional_projectiles",
+        "human",
+        "humanoid",
+        "karui",
+        "medium_movement",
+        "not_int",
+        "not_str",
+        "physical_affinity",
+        "ranged",
+        "red_blood",
+        "Unarmed_onhit_audio"
+      ],
+      "skills": [
+        "SOTwilightStigmataArcherRainArrow",
+        "MPWTwilightStigmataArcherBasicArrow",
+        "GTTwilightStigmataArcherRainArrow",
+        "GATwilightStigmataArcherRainArrowExplode"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderStigmata/TwilightOrderStigmataAxe_": {
+      "source_url": "https://poe2db.tw/us/Righteous_Axewielder",
+      "id": "Metadata/Monsters/TwilightOrderStigmata/TwilightOrderStigmataAxe_",
+      "name": "Righteous Axewielder",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 55,
+      "companion_spirit_pct": 32.1,
+      "life_mult": 1.15,
+      "damage_mult": 1.15,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Arastas (Act 4)",
+        "The Excavation (Act 4)",
+        "Cradle of the Nine (Act 5)",
+        "The Procession Hall (Act 5)",
+        "Square of the Saviour (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_inc_aoe",
+        "cultist",
+        "fast_movement",
+        "human",
+        "humanoid",
+        "karui",
+        "melee",
+        "not_dex",
+        "not_int",
+        "physical_affinity",
+        "red_blood",
+        "Sword2H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MASExtraAttackDistance6",
+        "GSTwilightOrderConvertRighteousFireExplosion"
+      ]
+    },
+    "Metadata/Monsters/TwilightOrderStigmata/TwilightOrderStigmataMace_": {
+      "source_url": "https://poe2db.tw/us/Faithful_Warrior",
+      "id": "Metadata/Monsters/TwilightOrderStigmata/TwilightOrderStigmataMace_",
+      "name": "Faithful Warrior",
+      "monster_category": "Humanoid",
+      "spectre_spirit": 55,
+      "companion_spirit_pct": 32.1,
+      "life_mult": 1.15,
+      "damage_mult": 1.15,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Arastas (Act 4)",
+        "The Excavation (Act 4)",
+        "Cradle of the Nine (Act 5)",
+        "The Procession Hall (Act 5)",
+        "Noble Terraces (Act 5)",
+        "Square of the Saviour (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "allows_inc_aoe",
+        "cultist",
+        "fast_movement",
+        "human",
+        "humanoid",
+        "karui",
+        "Mace2HMetal_onhit_audio",
+        "melee",
+        "not_dex",
+        "not_int",
+        "physical_affinity",
+        "red_blood"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MASExtraAttackDistance4",
+        "GATwilightKaruiEarthquakeAftershock",
+        "GATwilightKaruiEarthquakeImpact",
+        "SOTwilightKaruiEarthquake"
+      ]
+    },
+    "Metadata/Monsters/Urchins/SlumsUrchin": {
+      "source_url": "https://poe2db.tw/us/Slumborn_Urchin",
+      "id": "Metadata/Monsters/Urchins/SlumsUrchin",
+      "name": "Slumborn Urchin",
+      "monster_category": "Undead",
+      "spectre_spirit": 36,
+      "companion_spirit_pct": 24.0,
+      "life_mult": 0.65,
+      "damage_mult": 0.72,
+      "attack_time": 1.32,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "Slums of Theopolis (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "fast_movement",
+        "humanoid",
+        "not_int",
+        "not_str",
+        "red_blood",
+        "Unarmed_onhit_audio",
+        "undead",
+        "zombie"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeedComboTEMP",
+        "DTTUrchinKid",
+        "UrchinLeapGeometryAttack"
+      ]
+    },
+    "Metadata/Monsters/WingedCreature/WingedCreatureUndercroft": {
+      "source_url": "https://poe2db.tw/us/Winged_Horror",
+      "id": "Metadata/Monsters/WingedCreature/WingedCreatureUndercroft",
+      "name": "Winged Horror",
+      "monster_category": "Beast",
+      "spectre_spirit": 62,
+      "companion_spirit_pct": 34.8,
+      "life_mult": 1.35,
+      "damage_mult": 1.35,
+      "attack_time": 1.005,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Undercroft (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "beast",
+        "flying",
+        "medium_movement",
+        "physical_affinity",
+        "ranged",
+        "red_blood",
+        "Sword2H_onhit_audio"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MPSWingedCreatureUndercroftFrostbolt",
+        "GSWingedCreatureUndercroftFrostboltExplosion"
+      ]
+    },
+    "Metadata/Monsters/WormsKing/WormsKing_": {
+      "source_url": "https://poe2db.tw/us/Worm-King",
+      "id": "Metadata/Monsters/WormsKing/WormsKing_",
+      "name": "Worm-King",
+      "monster_category": "Monster",
+      "spectre_spirit": 105,
+      "companion_spirit_pct": 49.2,
+      "life_mult": 2.7,
+      "damage_mult": 2.3,
+      "attack_time": 1.5,
+      "move_speed": 0,
+      "resists": {
+        "fire": 0,
+        "cold": 0,
+        "lightning": 0,
+        "chaos": 0
+      },
+      "spawn_locations": [
+        "The Cisterns (Act 5)",
+        "The Ziggurat Refuge"
+      ],
+      "monster_tags": [
+        "insect",
+        "Unarmed_onhit_audio",
+        "very_slow_movement"
+      ],
+      "skills": [
+        "MeleeAtAnimationSpeed",
+        "MeleeAtAnimationSpeedComboTEMP",
+        "CGEWormsMaggotPool",
+        "MPSWormsMaggotSpray",
+        "GSWormsMaggotSprayImpact"
+      ]
+    }
+  }
+}

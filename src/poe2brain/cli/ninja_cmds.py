@@ -702,3 +702,89 @@ def ninja_heatmap_cmd(
         suppress_update_notice=(xml_dir is not None),
         prompt_realm=(xml_dir is None),
     )
+
+
+@ninja_app.command("anomalies")
+def ninja_anomalies_cmd(
+    league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
+    ascendancy: Annotated[
+        str | None, typer.Option("--ascendancy", help="Only characters of this ascendancy.")
+    ] = None,
+    min_level: Annotated[int, typer.Option("--min-level", help="Minimum character level.")] = 88,
+    max_share: Annotated[
+        float, typer.Option("--max-share", help="Maximum pair share of the sample, percent.")
+    ] = 0.5,
+    min_count: Annotated[
+        int, typer.Option("--min-count", help="Minimum characters using both entities.")
+    ] = 15,
+    min_lift: Annotated[
+        float, typer.Option("--min-lift", help="Minimum lift P(A,B) / (P(A) * P(B)).")
+    ] = 12.0,
+    limit: Annotated[int, typer.Option("--limit", help="Maximum pairs returned.")] = 25,
+    compare_snapshot: Annotated[
+        str | None,
+        typer.Option(
+            "--compare-snapshot",
+            help="Time Machine label (e.g. day-1) or prior records file for velocity_24h.",
+        ),
+    ] = None,
+    input_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--input",
+            help="Records file (JSON/NDJSON, or saved poe.ninja SearchResult protobuf) "
+            "instead of the local BuildStore.",
+        ),
+    ] = None,
+    json_output: JsonOpt = False,
+) -> None:
+    """Rank rare, tightly coupled unique/skill/support/keystone pairs by PMI and lift."""
+
+    def _compute() -> dict[str, Any]:
+        from poe2brain.mcp.common import get_ninja_service
+        from poe2brain.ninja.cooccurrence import run_anomaly_radar
+
+        return run_anomaly_radar(
+            None if input_path is not None else get_ninja_service(),
+            league=league,
+            ascendancy=ascendancy,
+            min_level=min_level,
+            max_share=max_share,
+            min_count=min_count,
+            min_lift=min_lift,
+            limit=limit,
+            compare_snapshot=compare_snapshot,
+            input_path=input_path,
+        )
+
+    def _render(data: dict[str, Any]) -> None:
+        total = data.get("ladder_total_characters")
+        console.print(
+            f"[bold cyan]Co-occurrence Anomalies[/bold cyan] — {data['league']} | "
+            f"sample={data['sample_size']} (Lv{data['filters']['min_level']}+)"
+            + (f" of {total:,} ladder characters" if total else "")
+            + f" | source={data['source']}"
+        )
+        if data["anomalies"]:
+            table = _rich_table(
+                "Entity A", "Entity B", "Count", "Share%", "Med Lv", "Lift", "PMI", "Vel 24h"
+            )
+            for r in data["anomalies"]:
+                vel = r["velocity_24h"]
+                table.add_row(
+                    f"{r['entity_a']} [dim]({r['kind_a']})[/dim]",
+                    f"{r['entity_b']} [dim]({r['kind_b']})[/dim]",
+                    str(r["count"]),
+                    f"{r['share_pct']:.3f}",
+                    f"{r['median_level']:g}",
+                    f"{r['lift']:.1f}",
+                    f"{r['pmi']:.2f}",
+                    "-" if vel is None else f"{vel:+.1f}%",
+                )
+            console.print(table)
+        else:
+            console.print("  No pairs passed the filters.")
+        for note in data.get("notes") or []:
+            console.print(f"  [yellow]Note:[/yellow] {note}")
+
+    _run_cli(json_output, _compute, _render)
