@@ -105,7 +105,6 @@ _SUPPORT_KINDS: frozenset[str] = frozenset({"support", "lineage_support"})
 _SUPPORT_SIGNAL_RULES: tuple[tuple[str, float, re.Pattern[str]], ...] = tuple(
     (sig, w, re.compile(p, re.IGNORECASE))
     for sig, w, p in (
-        ("support_trigger_enabler", 3.0, r"\btrigger(?:s|ing|ed)?\b"),
         (
             "support_repeat_multicast",
             2.5,
@@ -128,9 +127,30 @@ _SUPPORT_SIGNAL_RULES: tuple[tuple[str, float, re.Pattern[str]], ...] = tuple(
 )
 
 
+_TRIGGER_WORD_RE = re.compile(r"\btrigger(?:s|ing|ed)?\b", re.IGNORECASE)
+# Clauses that mention triggering without granting it: restrictions and eligibility text.
+_TRIGGER_NON_GRANT_RE = re.compile(
+    r"\b(?:cannot|can't|can not|unable to|does not|do not)\b[^.;]*\btrigger|"
+    r"\b(?:use|cast) or trigger\b|\btrigger(?:ed)? yourself\b|"
+    r"\b(?:which|that) trigger(?:s)? other\b|\bsupports? [\w ]*\btriggered skills\b|"
+    r"\btriggered by\b",
+    re.IGNORECASE,
+)
+
+
+def _grants_trigger(text: str) -> bool:
+    """True when some clause grants a trigger ("causing them to trigger ...", "Triggering ...")."""
+    return any(
+        _TRIGGER_WORD_RE.search(clause) and not _TRIGGER_NON_GRANT_RE.search(clause)
+        for clause in re.split(r"[.;,]", text)
+    )
+
+
 def _score_support(text: str, *, lineage: bool) -> tuple[float, list[str]]:
     """Support / lineage-support leverage from generic rule-rewrite grammar (no name lists)."""
     hits = [(sig, w) for sig, w, pat in _SUPPORT_SIGNAL_RULES if pat.search(text)]
+    if _grants_trigger(text):
+        hits.insert(0, ("support_trigger_enabler", 3.0))
     score = sum(w for _sig, w in hits)
     signals = [sig for sig, _w in hits]
     if hits and lineage:

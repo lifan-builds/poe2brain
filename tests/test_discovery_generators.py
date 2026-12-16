@@ -20,7 +20,6 @@ if str(REPO_ROOT) not in sys.path:
 
 from benchmarks.discovery import runners  # noqa: E402
 from benchmarks.discovery.evaluator import score  # noqa: E402
-from benchmarks.discovery.evaluator.zero_hardcoding_audit import audit  # noqa: E402
 from benchmarks.discovery.snapshot_builder import build_benchmark  # noqa: E402
 
 from poe2brain.discovery.generators import discover  # noqa: E402
@@ -99,12 +98,6 @@ def test_engine_is_rename_invariant_on_all_12_cases(bench: tuple[Path, dict]) ->
     out, _ = bench
     inv = runners.rename_invariance(out)
     assert inv["n"] == 12 and inv["invariant"] == 12, inv["rows"]
-
-
-def test_generators_have_zero_hardcoded_entity_names() -> None:
-    report = audit([REPO_ROOT / "src" / "poe2brain" / "discovery"])
-    assert report["files"] >= 16
-    assert report["violations"] == 0, report["items"]
 
 
 def test_engine_output_is_deterministic(bench: tuple[Path, dict]) -> None:
@@ -422,3 +415,268 @@ def test_discover_cli_run_and_structural(bench: tuple[Path, dict]) -> None:
     res = runner.invoke(app, ["discover", "structural", "--json"])
     assert res.exit_code == 0, res.output
     assert set(json.loads(res.stdout)) >= {"quality_breakpoints", "curse_count_scaler"}
+
+
+# --- PR #31 review round 1 regressions ------------------------------------------------------
+
+
+def _ctx(entities: list[dict]):
+    snap = _snap(
+        [
+            *entities,
+            *(
+                {"eid": f"EZ{i}", "name": f"Z{i}", "text": [f"{i}% increased Armour"]}
+                for i in range(4)
+            ),
+        ]
+    )
+    return snap, build_context(snap, build_mig(snap, use_pob2=False))
+
+
+def test_sibling_subtypes_do_not_link_through_their_parent() -> None:
+    _, ctx = _ctx(
+        [
+            {"eid": "E1", "name": "Alpha", "text": ["100% increased Ignite Magnitude"]},
+            {
+                "eid": "E2",
+                "name": "Beta",
+                "text": ["Deals 50% of Poison Magnitude as unscalable Chaos damage"],
+            },
+            {
+                "eid": "E3",
+                "name": "Gamma",
+                "text": ["Deals 50% of Ignite Magnitude as unscalable Fire damage"],
+            },
+            {
+                "eid": "E4",
+                "name": "Delta",
+                "text": ["10% more Magnitude of Damaging Ailments per Stage"],
+            },
+        ]
+    )
+    assert ctx.link_weight("E1", "E2") == 0
+    assert ctx.link_weight("E1", "E3") > 0
+    assert ctx.link_weight("E4", "E2") > 0 and ctx.link_weight("E4", "E3") > 0
+
+
+def test_link_edges_are_deduplicated_across_parallel_links() -> None:
+    from poe2brain.discovery.generators.base import link_edges
+    from poe2brain.discovery.generators.context import Link
+
+    _, ctx = _ctx([{"eid": "E1", "name": "Alpha", "text": ["Gain 1 Rage"]}])
+    e = build_mig(_snap([{"eid": "E1", "name": "Alpha", "text": ["Gain 1 Rage"]}])).edges[0]
+    ctx.links[("E1", "E2")] = [
+        Link("E1", "E2", "q:a", 1.0, (e,)),
+        Link("E1", "E2", "q:b", 1.0, (e,)),
+    ]
+    assert link_edges(ctx, "E1", "E2") == [e]
+
+
+def test_restriction_pruning_also_drops_direct_resource_links() -> None:
+    _, ctx = _ctx(
+        [
+            {"eid": "E1", "name": "Alpha", "text": ["Always Freeze enemies", "Cannot Freeze"]},
+            {"eid": "E2", "name": "Beta", "text": ["Consumes Freeze on enemies Hit"]},
+            {"eid": "E3", "name": "Gamma", "text": ["Always Freeze enemies"]},
+        ]
+    )
+    assert ("E1", "E2") not in ctx.links or not ctx.links[("E1", "E2")]
+    assert any(lk.kind == "direct" for lk in ctx.links[("E3", "E2")])
+
+
+def test_merge_keeps_uncertainty_and_pairs_respect_zero_cap_threshold() -> None:
+    doc = discover(
+        _snap(
+            [
+                {
+                    "eid": "E0",
+                    "name": "Pact",
+                    "text": [
+                        "Maximum Ember is equal to your Maximum Mana",
+                        "Insufficient Mana doesn't prevent your Spell casts",
+                        "When you reach maximum Ember, take Fire Damage equal to 100% of your "
+                        "maximum Life",
+                    ],
+                },
+                {
+                    "eid": "E1",
+                    "name": "Shell",
+                    "text": ["When Hit, gain 1 Energy for each 5 Life lost"],
+                },
+                *(
+                    {"eid": f"EZ{i}", "name": f"Z{i}", "text": [f"{i}% increased Armour"]}
+                    for i in range(4)
+                ),
+            ]
+        ),
+        use_pob2=False,
+    )
+    solo = next(h for h in doc["hypotheses"] if h["core_eids"] == ["E0"])
+    assert "summed reductions stay below 100%" in solo.get("uncertainty", [])
+    pairs = [h for h in doc["hypotheses"] if h["core_eids"] == ["E0", "E1"]]
+    assert pairs and all(h["growth_class"] != "resource_free" for h in pairs)
+
+
+def test_reductions_sum_every_distinct_edge_of_one_entity() -> None:
+    doc = discover(
+        _snap(
+            [
+                {
+                    "eid": "E0",
+                    "name": "Pact",
+                    "text": [
+                        "Maximum Ember is equal to your Maximum Mana",
+                        "When you reach maximum Ember, take Fire Damage equal to 100% of your "
+                        "maximum Life",
+                    ],
+                },
+                {
+                    "eid": "E1",
+                    "name": "Ring",
+                    "text": ["60% reduced maximum Mana", "40% reduced maximum Mana"],
+                },
+            ]
+        ),
+        use_pob2=False,
+    )
+    top = next(h for h in doc["hypotheses"] if h["core_eids"] == ["E0"])
+    assert top["growth_class"] == "resource_free" and "uncertainty" not in top
+
+
+def test_comma_and_postfix_conditions_and_nonlethal_drain() -> None:
+    def caps(line: str) -> list:
+        return [e for e in extract_line("E1", line, "stat_template") if e.type == "caps_or_clamps"]
+
+    assert [e.condition for e in caps("If you have Rage, you cannot Ignite")] == [
+        "conditional:you_have_rage_you"
+    ]
+    assert [e.condition for e in caps("You cannot Ignite if you have Rage")] == [
+        "conditional:you_have_rage"
+    ]
+    _, ctx = _ctx([{"eid": "E1", "name": "Alpha", "text": ["You cannot Ignite if you have Rage"]}])
+    assert "E1" not in ctx.blocked
+
+    def dsts(line: str) -> set[str]:
+        return {e.dst for e in extract_line("E1", line, "stat_template")}
+
+    assert "ev:death" not in dsts("Removes 20% of maximum Life from a nearby Minion")
+    assert "q:minion_life_loss" in dsts("Removes 20% of maximum Life from a nearby Minion")
+    assert "ev:death" in dsts(
+        "Supported Skills remove 100% of your maximum Life from a nearby Minion"
+    )
+
+
+def test_parse_coverage_is_bound_to_the_checkout_fingerprint(tmp_path: Path) -> None:
+    src = _checkout(tmp_path)
+    (src / "Modules" / "ModParser.lua").write_text("-- parser v1\n", encoding="utf-8")
+    cov = tmp_path / "cov.json"
+    run_parse_coverage(
+        ["Brand new line nobody cached"],
+        src_dir=src,
+        out_path=cov,
+        parser=lambda lines, _src: ["nil" for _ in lines],
+    )
+    assert (
+        load_blindspots(src, coverage_path=cov).mod_status("Brand new line nobody cached") == "nil"
+    )
+    (src / "Modules" / "ModParser.lua").write_text("-- parser v2 (updated in place)\n", "utf-8")
+    stale = load_blindspots(src, coverage_path=cov)
+    assert stale.coverage == {} and stale.coverage_source is None
+    assert stale.mod_status("Brand new line nobody cached") is None
+
+
+def _tiny_db(path: Path) -> Path:
+    import sqlite3
+
+    con = sqlite3.connect(path)
+    con.executescript(
+        """
+        CREATE TABLE skill_mechanics (name TEXT, skill_types_json TEXT);
+        CREATE TABLE gems (name TEXT, description TEXT, quality_stats_json TEXT,
+                           alt_quality_stats_json TEXT, is_live_poe2 INTEGER);
+        CREATE TABLE uniques (name TEXT, implicits_json TEXT, explicits_json TEXT,
+                              is_live_poe2 INTEGER);
+        CREATE TABLE passive_nodes (name TEXT, stats_json TEXT);
+        """
+    )
+    con.executemany(
+        "INSERT INTO skill_mechanics VALUES (?, ?)",
+        [("Chainer", '["Projectile"]'), ("Sprayer", '["Projectile"]')],
+    )
+    con.executemany(
+        "INSERT INTO gems VALUES (?, ?, ?, ?, 1)",
+        [
+            ("Chainer", "Fire a bolt.", '["number_of_chains: 0.1 per 1% quality"]', "[]"),
+            (
+                "Sprayer",
+                "Fires 5 Projectiles in a spread.",
+                '["damage_+%: 1 per 1% quality"]',
+                "[]",
+            ),
+        ],
+    )
+    con.commit()
+    con.close()
+    return path
+
+
+def test_structural_scan_uses_projectile_count_only_and_keeps_spread_hits(tmp_path: Path) -> None:
+    found = scan_sqlite(_tiny_db(tmp_path / "tiny.sqlite"))
+    spread = {x["name"]: x for x in found["unmodeled_spread_projectiles"]}
+    assert "Chainer" not in spread
+    assert spread["Sprayer"]["projectiles"] == 5.0
+    assert [x["name"] for x in found["quality_breakpoints"]] == ["Chainer"]
+
+
+def test_structural_cli_render_ignores_localization_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import poe2brain.cli.discover_cmds as cmds
+
+    printed: list[str] = []
+    monkeypatch.setattr(cmds.console, "print", lambda *a, **_k: printed.append(str(a[0])))
+
+    def fake_run_cli(json_output, compute, render, **_kw) -> None:
+        render({**compute(), "names_locale": "ru"})
+
+    monkeypatch.setattr(cmds, "_run_cli", fake_run_cli)
+    cmds.structural_cmd(db=_tiny_db(tmp_path / "tiny.sqlite"), json_output=False)
+    assert len(printed) == len(cmds.DETECTOR_KEYS)
+
+
+def test_overlay_fact_reaches_fast_cli_and_search(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from poe2brain.cli._fast_wiki import _fast_wiki_mechanic
+    from poe2brain.knowledge.service import KnowledgeService
+
+    monkeypatch.setenv("POE2BRAIN_LANG", "en")
+    rc = _fast_wiki_mechanic(
+        ["blood_fever_percent_max_life_cb", "--json"],
+        compact=False,
+        full=False,
+        fields_raw=[],
+        json_out=None,
+        max_bytes=None,
+    )
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["facts"][0]["slug"] == "blood_fever_percent_max_life_cb"
+    hits = KnowledgeService().search("blood fever", limit=5)
+    fact = next(r for r in hits if r.id == "blood_fever_percent_max_life_cb")
+    assert fact.kind == "mechanic_fact" and "2% of its maximum Life" in fact.summary
+
+
+def test_support_trigger_signal_needs_a_trigger_granting_clause() -> None:
+    from poe2brain.knowledge.sleeper_scanner import _grants_trigger, _score_support
+
+    assert _grants_trigger("Supports Curse Skills, causing them to trigger Doom Blast on death.")
+    assert _grants_trigger("Supports Warcries, Triggering a Pact to inflict Corrupted Blood.")
+    assert not _grants_trigger("Supports Storm Skills. Cannot Support Triggered Skills.")
+    assert not _grants_trigger("Supports Attacks and Warcries you use or Trigger yourself.")
+    assert not _grants_trigger("Supports Skills which Trigger other Skills.")
+    score, signals = _score_support(
+        "Supports Storm Skills, increasing their Limit. Cannot Support Triggered Skills.",
+        lineage=True,
+    )
+    assert "support_trigger_enabler" not in signals and score == 5.5

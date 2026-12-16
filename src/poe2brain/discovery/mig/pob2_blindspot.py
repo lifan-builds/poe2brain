@@ -16,6 +16,7 @@ Without a PoB2 checkout the scanner degrades to no edges and reports `available=
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -140,16 +141,44 @@ def _load(src_dir: str, mtime_ns: int) -> Pob2Blindspots:
     )
 
 
+@lru_cache(maxsize=8)
+def _fingerprint(src_dir: str, stamp: tuple[int, ...]) -> str:
+    _ = stamp
+    h = hashlib.sha256()
+    for rel in ("Modules/ModParser.lua", "Data/ModCache.lua"):
+        path = Path(src_dir) / rel
+        h.update(rel.encode())
+        h.update(path.read_bytes() if path.is_file() else b"")
+    return h.hexdigest()
+
+
+def checkout_fingerprint(src: Path) -> str:
+    """Content fingerprint of the PoB2 parser + ModCache that a parseMod coverage run used."""
+    stamp = tuple(
+        x
+        for rel in ("Modules/ModParser.lua", "Data/ModCache.lua")
+        for st in [(src / rel).stat() if (src / rel).is_file() else None]
+        for x in ((st.st_mtime_ns, st.st_size) if st else (0, 0))
+    )
+    return _fingerprint(str(src.resolve()), stamp)
+
+
 def default_coverage_path() -> Path:
     return get_cache_dir() / COVERAGE_FILE
 
 
-def load_parse_coverage(path: Path | None = None) -> dict[str, str]:
-    """Normalized line -> status from a cached `parseMod` run; a clean parse wins ties."""
+def load_parse_coverage(path: Path | None = None, fingerprint: str | None = None) -> dict[str, str]:
+    """Normalized line -> status from a cached `parseMod` run; a clean parse wins ties.
+
+    With `fingerprint`, coverage produced by a different PoB2 parser/ModCache is rejected.
+    """
     path = Path(path) if path is not None else default_coverage_path()
     if not path.is_file():
         return {}
-    raw = json.loads(path.read_text(encoding="utf-8")).get("lines", {})
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if fingerprint is not None and doc.get("pob2_fingerprint") != fingerprint:
+        return {}
+    raw = doc.get("lines", {})
     out: dict[str, str] = {}
     for line, status in raw.items():
         norm = normalize_mod(line)
@@ -167,7 +196,7 @@ def load_blindspots(
     modcache = src / "Data" / "ModCache.lua"
     base = _load(str(src.resolve()), modcache.stat().st_mtime_ns)
     cov_path = Path(coverage_path) if coverage_path is not None else default_coverage_path()
-    coverage = load_parse_coverage(cov_path)
+    coverage = load_parse_coverage(cov_path, checkout_fingerprint(src))
     if not coverage:
         return base
     return Pob2Blindspots(
@@ -238,6 +267,7 @@ def run_parse_coverage(
     doc = {
         "schema_version": "pob2-parse-coverage/1",
         "pob2_src": str(src),
+        "pob2_fingerprint": checkout_fingerprint(src),
         "lines": dict(zip(todo, statuses, strict=True)),
     }
     path = Path(out_path) if out_path is not None else default_coverage_path()

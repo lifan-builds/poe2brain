@@ -176,7 +176,7 @@ from poe2brain.knowledge.mechanics import (
 from poe2brain.knowledge.mechanics import (
     verify_mechanics as _verify_mechanics_fn,
 )
-from poe2brain.knowledge.mechanics_overlay import overlay_fact
+from poe2brain.knowledge.mechanics_overlay import overlay_fact, overlay_fact_rows
 from poe2brain.knowledge.meta import (
     AscendancyInspection,
     AscendancySummary,
@@ -557,6 +557,21 @@ class KnowledgeService:
                     existing = scored.get(key)
                     base_pts = existing[0] if existing else 8.0
                     _record_hit(dtype, str(r["id"]), t_str, str(r["category"]), base_pts + bonus)
+            if doc_type_filter in (None, "mechanic_fact"):
+                # Supplemental facts not yet in SQLite; database rows stay authoritative.
+                db_slugs = (
+                    str(r["slug"]) for r in self.db.query_all("SELECT slug FROM mechanics_facts")
+                )
+                for fact in overlay_fact_rows(db_slugs):
+                    slug, title = str(fact["slug"]), str(fact["title"])
+                    tags = [str(t).lower() for t in json.loads(str(fact["tags_json"]))]
+                    if q_norm in (slug, slug.replace("_", " ")) or q_norm in tags:
+                        bonus = 45.0
+                    elif q_norm in title.lower() or any(q_norm in t for t in tags):
+                        bonus = 26.0
+                    else:
+                        continue
+                    _record_hit("mechanic_fact", slug, title, str(fact["category"]), 8.0 + bonus)
 
             if include_unobtainable and doc_type_filter in (None, "gem"):
                 gem_probes = self._gem_literal_probes(q_raw)

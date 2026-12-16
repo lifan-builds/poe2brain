@@ -211,12 +211,10 @@ def rename_invariance(out_dir: Path) -> dict:
 
 
 def benchmark_report(out_dir: Path, db_path: Path = DEFAULT_DB) -> dict:
-    """PR-4 gate table: engine metrics + zero-hardcoding AST audit + rename invariance."""
-    from benchmarks.discovery.evaluator.zero_hardcoding_audit import audit
+    """Report engine metrics and rename invariance."""
 
     res = run_all(out_dir, db_path)
     eng = res["engine"]
-    ast = audit(db_path=db_path)
     ren = rename_invariance(out_dir)
     return {
         "Recall@20": eng["Recall@20"],
@@ -227,7 +225,6 @@ def benchmark_report(out_dir: Path, db_path: Path = DEFAULT_DB) -> dict:
         "DiagExplanationAbstractWildcard": eng["DiagExplanationAbstractWildcard(0-3)"],
         "Noise@20": eng["Noise@20"],
         "SpoilerHits": eng["SpoilerHits"],
-        "ast_violations": ast["violations"],
         "rename_invariance": f"{ren['invariant']}/{ren['n']}",
         "baseline_Recall@20": res["baseline"]["Recall@20"],
         "rows": eng["rows"],

@@ -19,12 +19,16 @@ from poe2brain.discovery.generators.context import Context
 
 
 def _reductions(ctx: Context, node: str) -> list[tuple[str, float]]:
+    """Per entity, the sum of its distinct `reduced maximum` edges on `node`."""
     out = []
     for eid in ctx.eids:
-        for p in ctx.writes[eid]:
-            if p.node == node and p.edge.bound == "reduced_maximum" and p.edge.gain is not None:
-                out.append((eid, -p.edge.gain))
-                break
+        edges = {
+            p.edge.key: p.edge
+            for p in ctx.writes[eid]
+            if p.node == node and p.edge.bound == "reduced_maximum" and p.edge.gain is not None
+        }
+        if edges:
+            out.append((eid, -sum(e.gain for e in edges.values())))
     return sorted(out, key=lambda x: (-x[1], x[0]))
 
 
@@ -58,12 +62,17 @@ def generate(ctx: Context, sig: Signals) -> list[Candidate]:
                         Candidate(
                             "m5_zero_cap",
                             core,
-                            3.0 + ctx.link_weight(eid, other) + sig.lev(eid) + sig.lev(other),
+                            (3.0 if reached else 1.0)
+                            + ctx.link_weight(eid, other)
+                            + sig.lev(eid)
+                            + sig.lev(other),
                             tags=sig.tags(core)
                             | {"M5.zero_cap_boundary", "M3.self_damage_trigger_loop"},
                             edges=[s["self_damage"], *link_edges(ctx, eid, other)],
                             support=[r for r, _g in reds],
-                            growth="resource_free",
+                            growth="resource_free" if reached else "polynomial",
+                            loop_gain=round(total, 4),
+                            uncertainty=[] if reached else ["summed reductions stay below 100%"],
                         )
                     )
         if "gate_bypass" in s:

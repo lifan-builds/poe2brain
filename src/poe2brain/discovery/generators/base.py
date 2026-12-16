@@ -46,8 +46,9 @@ class Signals:
 def feeders(ctx: Context, core: tuple[str, ...], k: int = 4) -> list[str]:
     """Non-core entities linked into the core (amplifiers, enablers, co-triggered effects).
 
-    Directed flow and direct links rank before co-listener links; look-alikes of a core member
-    are skipped (they are alternatives, not parts of the same composition).
+    Directed flow and direct links rank before co-listener links. Look-alikes of a core member
+    are skipped (alternatives, not parts of the same composition); look-alikes of an already
+    picked feeder rank after every distinct role.
     """
     score: dict[str, float] = {}
     for (a, b), lks in ctx.links.items():
@@ -55,13 +56,20 @@ def feeders(ctx: Context, core: tuple[str, ...], k: int = 4) -> list[str]:
             continue
         for lk in lks:
             score[a] = score.get(a, 0.0) + (lk.weight if lk.kind != "co" else 0.25 * lk.weight)
-    ranked = sorted(score.items(), key=lambda x: (-x[1], x[0]))
-    out = [e for e, _ in ranked if not any(ctx.lookalike(e, c) for c in core)]
-    return out[:k]
+    out: list[str] = []
+    alternates: list[str] = []
+    for e, _ in sorted(score.items(), key=lambda x: (-x[1], x[0])):
+        if any(ctx.lookalike(e, c) for c in core):
+            continue
+        # one representative per role first; look-alikes of picked feeders fill remaining slots
+        (alternates if any(ctx.lookalike(e, c) for c in out) else out).append(e)
+    return [*out, *alternates][:k]
 
 
 def link_edges(ctx: Context, a: str, b: str) -> list[MigEdge]:
-    return [e for lk in ctx.links.get((a, b), []) for e in lk.edges]
+    """Distinct causal edges behind all links from `a` to `b` (each `MigEdge.key` once)."""
+    edges = {e.key: e for lk in ctx.links.get((a, b), []) for e in lk.edges}
+    return list(edges.values())
 
 
 def render_chain(ctx: Context, cand: Candidate, limit: int = 10) -> list[dict]:

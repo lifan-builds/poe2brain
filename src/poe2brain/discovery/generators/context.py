@@ -16,7 +16,9 @@ from dataclasses import dataclass, field
 from poe2brain.discovery.mig.graph import MechanicGraph, MigEdge
 
 ABSTRACT = ("q:", "ev:", "res:")
-# Abstract supertypes: a writer of the supertype feeds readers of any subtype and vice versa.
+# Abstract supertypes. Generic and specific quantities interact (a writer of the supertype feeds
+# readers of any subtype; a subtype writer feeds readers of the supertype), but sibling subtypes
+# never match through their shared parent.
 SUPERTYPES: dict[str, tuple[str, ...]] = {
     "q:ailment_magnitude": (
         "q:ignite_magnitude",
@@ -58,11 +60,18 @@ def _tokens(node: str) -> set[str]:
 _AILMENT_STATES = ("freeze", "ignite", "shock", "chill", "poison", "bleed")
 
 
-def _family(node: str) -> set[str]:
+def _equivalents(node: str) -> set[str]:
+    """Same concept under another node kind (an ailment state is both a resource and an event)."""
     out = {node}
     head, _, name = node.partition(":")
     if name in _AILMENT_STATES and head in ("res", "ev"):
         out.add(("ev:" if head == "res" else "res:") + name)
+    return out
+
+
+def _write_matches(node: str) -> set[str]:
+    """Reader nodes a writer of `node` feeds: itself, its supertype or its subtypes."""
+    out = _equivalents(node)
     for sup, subs in SUPERTYPES.items():
         if node == sup:
             out.update(subs)
@@ -233,9 +242,10 @@ def build_context(snapshot: dict, graph: MechanicGraph) -> Context:
                 ctx.props[eid].append(e)
                 continue
             nodes = reads_of_per(node) if node.startswith("q:per_") and role == "read" else {node}
+            expand = _write_matches if role == "write" else _equivalents
             for n in nodes:
-                for fam in _family(n):
-                    (ctx.writes if role == "write" else ctx.reads)[eid].append(Port(fam, e, role))
+                for key in expand(n):
+                    (ctx.writes if role == "write" else ctx.reads)[eid].append(Port(key, e, role))
     for eid in ctx.eids:
         neg = negated_concepts(ctx.props[eid] + [p.edge for p in ctx.writes[eid]])
         if neg:
@@ -276,6 +286,9 @@ def build_context(snapshot: dict, graph: MechanicGraph) -> Context:
         if e.src in eidset and e.dst in eidset and e.src != e.dst:
             # resource link (consumer -> producer) and enables (enabler -> enabled)
             a, b = (e.dst, e.src) if e.type == "consumes_resource" else (e.src, e.dst)
+            res = (e.condition or "").partition("resource_link:")[2]
+            if res and not any(p.node == res for p in ctx.writes[a]):
+                continue  # the producer's write of this resource was pruned by a restriction
             lks = ctx.links.setdefault((a, b), [])
             node = f"direct:{e.type}"
             if not any(lk.node == node for lk in lks):

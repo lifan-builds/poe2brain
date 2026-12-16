@@ -217,6 +217,9 @@ def _fast_wiki_mechanic(
         if conn.execute(entity_sql, (low_raw,)).fetchone():
             return None
         all_facts = conn.execute("SELECT * FROM mechanics_facts").fetchall()
+        from poe2brain.knowledge.mechanics_overlay import overlay_fact_rows
+
+        all_facts = [*all_facts, *overlay_fact_rows(str(r["slug"]) for r in all_facts)]
         tokens = [
             t.lower()
             for t in _fast_extract_query_tokens(expanded_topic)

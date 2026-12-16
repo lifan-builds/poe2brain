@@ -19,6 +19,7 @@ DEFAULT_QUALITIES: tuple[int, ...] = (20, 26, 30, 41, 46)
 _PER_QUALITY_RE = re.compile(
     r"^\s*([a-z][a-z0-9_%+]*)\s*:\s*([+-]?\d+(?:\.\d+)?)\s+per\s+1%\s+quality\s*$", re.I
 )
+_PROJECTILE_COUNT_STAT_RE = re.compile(r"number_of_(?:additional_)?projectiles", re.I)
 _COUNT_STAT_RE = re.compile(r"number_of|maximum|limit|additional|_count|chains|pierce", re.I)
 PCT_MAX_LIFE_RE = re.compile(
     r"(\d+(?:\.\d+)?)% of (?:their|its|the target's) maximum life as ([a-z ]+?) per second", re.I
@@ -157,12 +158,13 @@ def scan_sqlite(db_path: Path) -> dict[str, list[dict]]:
             bps = count_quality_breakpoints([str(x) for x in q_lines])
             if bps:
                 out["quality_breakpoints"].append({"name": g["name"], "hits": bps})
+            proj = [b for b in bps if _PROJECTILE_COUNT_STAT_RE.search(b["stat_id"])]
             spread = unmodeled_spread_projectiles(
                 types.get(str(g["name"]), []),
                 [str(g["description"] or ""), *map(str, q_lines)],
-                1.0 + max((b["breakpoints"][0]["added"] for b in bps), default=0),
+                1.0 + max(b["breakpoints"][0]["added"] for b in proj) if proj else None,
             )
-            if spread and bps:
+            if spread:
                 out["unmodeled_spread_projectiles"].append({"name": g["name"], **spread})
         rows = [
             (

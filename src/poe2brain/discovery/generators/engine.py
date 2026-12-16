@@ -48,6 +48,7 @@ def _merge(cands: list[Candidate]) -> list[Candidate]:
         best.tags |= other.tags
         best.edges += other.edges
         best.support = list(dict.fromkeys([*best.support, *other.support]))
+        best.uncertainty = list(dict.fromkeys([*best.uncertainty, *other.uncertainty]))
         best.generator = "+".join(sorted({*best.generator.split("+"), *other.generator.split("+")}))
         by_core[key] = best
     return list(by_core.values())

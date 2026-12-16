@@ -10,6 +10,13 @@ import typer
 
 from poe2brain.cli.common import JsonOpt, _run_cli, console
 
+DETECTOR_KEYS = (
+    "quality_breakpoints",
+    "percent_max_life_debuff",
+    "curse_count_scaler",
+    "unmodeled_spread_projectiles",
+)
+
 discover_app = typer.Typer(
     help="Phase 2 mechanic discovery: MIG + M1-M5 generators, structural detectors, PoB2 gaps.",
     no_args_is_help=True,
@@ -61,7 +68,8 @@ def structural_cmd(
         return scan_sqlite(db or get_gamedata_db_path())
 
     def _render(data: dict[str, Any]) -> None:
-        for key, rows in data.items():
+        for key in DETECTOR_KEYS:
+            rows = data.get(key, [])
             console.print(
                 f"[bold]{key}[/bold] ({len(rows)}): " + ", ".join(r["name"] for r in rows)
             )

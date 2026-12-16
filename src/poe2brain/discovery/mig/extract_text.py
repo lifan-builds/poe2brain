@@ -97,25 +97,30 @@ class TextRule:
 
 
 _EXCEPTION_RE = re.compile(r"\b(?:unless|except|whether)\b[^.;,]*$", re.IGNORECASE)
-_CONDITION_RE = re.compile(r"\bif\b([^.;,]*)$", re.IGNORECASE)
+_CONDITION_RE = re.compile(r"\bif\b([^.;]*)$", re.IGNORECASE)
+_POSTFIX_CONDITION_RE = re.compile(r"^[^.;]*?\b(if|unless|while)\b([^.;]*)", re.IGNORECASE)
 _REPORTED_RE = re.compile(r"\b(?:states?|stated|specif\w*|says?|would|could)\b", re.IGNORECASE)
 _RANGE = r"\(?(?:\d+(?:\.\d+)?-)?(\d+(?:\.\d+)?)\)?"
 
 
-def restriction_condition(prefix: str) -> str | None | bool:
+def restriction_condition(prefix: str, suffix: str = "") -> str | None | bool:
     """`False` for a hypothetical exception, `None` if unconditional, else the condition slug.
 
-    "unless the source states it cannot Ignite" is an exception; "If you have Rage you cannot
-    Ignite" is a restriction that holds under a condition.
+    "unless the source states it cannot Ignite" is an exception; "If you have Rage[,] you cannot
+    Ignite" and "You cannot Ignite if you have Rage" are restrictions that hold under a condition.
     """
     if _EXCEPTION_RE.search(prefix):
         return False
     cond = _CONDITION_RE.search(prefix)
-    if cond is None:
+    if cond is not None:
+        if _REPORTED_RE.search(cond.group(1)):
+            return False
+        return "conditional:" + (_slug(cond.group(1))[:48] or "unspecified")
+    post = _POSTFIX_CONDITION_RE.search(suffix)
+    if post is None:
         return None
-    if _REPORTED_RE.search(cond.group(1)):
-        return False
-    return "conditional:" + (_slug(cond.group(1))[:48] or "unspecified")
+    head = "" if post.group(1).lower() == "if" else f"{post.group(1).lower()}_"
+    return "conditional:" + ((head + _slug(post.group(2)))[:48] or "unspecified")
 
 
 def _r(
@@ -356,7 +361,8 @@ RULES: tuple[TextRule, ...] = (
         "minion_life_drain",
         "triggers_on_event",
         r"\bremoves? (\d+)% of [^.]*\blife from (?:a |an |one )?(?:nearby )?minion",
-        "ev:death",
+        # Only a full-pool drain is lethal; partial Life removal is a nonlethal Life loss.
+        lambda m: "ev:death" if (_num(m.group(1)) or 0) >= 100 else "q:minion_life_loss",
         gain=_pct(1),
     ),
     _r(
@@ -474,7 +480,11 @@ def extract_line(
     ev = tuple(dict.fromkeys(evidence)) or (line,)
     for rule in RULES:
         for m in rule.pattern.finditer(line):
-            cond = restriction_condition(line[: m.start()]) if rule.skip_hypothetical else None
+            cond = (
+                restriction_condition(line[: m.start()], line[m.end() :])
+                if rule.skip_hypothetical
+                else None
+            )
             if cond is False:
                 continue
             dst = rule.dst(m)
