@@ -66,6 +66,7 @@ from poe2brain.trade.trade2_client import (
     TRADE2_MAX_FETCH_BATCH,
     VALID_STATUS_OPTIONS,
     Trade2Client,
+    derive_complete_total_dps,
     format_mod_line_display,
     format_parsed_item_for_pob2,
     parse_fetch_item,
@@ -785,6 +786,102 @@ def _format_fallback_currency_warning(league: str, rates: Mapping[str, float]) -
     )
 
 
+def _format_partial_fallback_currency_warning(
+    league: str,
+    used_fallback_slugs: Sequence[str],
+    rates: Mapping[str, float],
+) -> str:
+    bits = ", ".join(
+        f"{slug}={rates.get(slug, FALLBACK_CURRENCY_RATES_EX.get(slug, 0.0)):g} Ex"
+        for slug in sorted(set(used_fallback_slugs))
+    )
+    return (
+        f"Used default fallback currency rate(s) for {bits} in '{league}' "
+        "because live/snapshot/exchange rates did not include them."
+    )
+
+
+def _resolve_currency_rates_with_provenance(
+    league: str = DEFAULT_LEAGUE,
+    *,
+    currency_rates: Mapping[str, float] | None = None,
+    divine_exalted: float | None = None,
+    trade2_client: Trade2Client | None = None,
+    allow_live: bool = False,
+) -> tuple[dict[str, float], float | None, str, frozenset[str]]:
+    """Resolve `{slug: ex}` rates, `divine_exalted`, primary source, and fallback-filled slugs."""
+    rates: dict[str, float] = {"exalted": 1.0}
+    slug_source: dict[str, str] = {"exalted": "base"}
+
+    if allow_live and trade2_client is not None:
+        live_map, live_div = trade2_client._resolve_currency_rates(league)
+        for k, v in live_map.items():
+            if isinstance(v, (int, float)) and v > 0:
+                slug = str(k).strip().lower()
+                rates[slug] = float(v)
+                slug_source[slug] = "live_economy"
+        if live_div and live_div > 0:
+            rates["divine"] = float(live_div)
+            slug_source["divine"] = "live_economy"
+
+    if currency_rates is None and ("divine" not in rates or "chaos" not in rates):
+        snap = load_offline_price_snapshot(league, get_cache_dir())
+        if snap is not None:
+            for item_name, slug in _SNAPSHOT_CURRENCY_NAME_TO_SLUG:
+                if slug in rates:
+                    continue
+                snap_val = snap.prices_ex.get(item_name) or snap.prices_ex.get(slug)
+                if isinstance(snap_val, (int, float)) and snap_val > 0:
+                    rates[slug] = float(snap_val)
+                    slug_source[slug] = snap.source
+
+    if allow_live and trade2_client is not None and currency_rates is None:
+        if "divine" not in rates:
+            div_ex = _probe_exchange_rate_ex(trade2_client, "divine", league=league)
+            if div_ex is not None and div_ex > 0:
+                rates["divine"] = div_ex
+                slug_source["divine"] = "trade2_exchange"
+        if "chaos" not in rates:
+            chaos_ex = _probe_exchange_rate_ex(trade2_client, "chaos", league=league)
+            if chaos_ex is not None and chaos_ex > 0:
+                rates["chaos"] = chaos_ex
+                slug_source["chaos"] = "trade2_exchange"
+
+    if currency_rates:
+        for k, v in currency_rates.items():
+            if isinstance(v, (int, float)) and v > 0:
+                slug = str(k).strip().lower()
+                rates[slug] = float(v)
+                slug_source[slug] = "supplied"
+
+    if divine_exalted is not None and divine_exalted > 0:
+        rates["divine"] = float(divine_exalted)
+        slug_source.setdefault("divine", "supplied")
+
+    div_rate = rates.get("divine")
+    fallback_slugs: set[str] = set()
+    # Fill remaining standard Trade2 currency slugs from deterministic Softcore fallback ratios
+    # without overwriting any live/snapshot/exchange/supplied rate.
+    for slug, fb_val in FALLBACK_CURRENCY_RATES_EX.items():
+        if slug == "divine" and currency_rates is not None and "divine" not in rates:
+            # Caller explicitly passed a rate table omitting divine -> keep price_div None
+            continue
+        if slug not in rates:
+            rates[slug] = fb_val
+            fallback_slugs.add(slug)
+
+    if currency_rates is not None:
+        source = "supplied"
+    elif "divine" in slug_source:
+        source = slug_source["divine"]
+    else:
+        source = "fallback"
+
+    if div_rate is None and currency_rates is None:
+        div_rate = rates.get("divine")
+    return rates, div_rate, source, frozenset(fallback_slugs)
+
+
 def resolve_currency_rates_ex(
     league: str = DEFAULT_LEAGUE,
     *,
@@ -794,59 +891,13 @@ def resolve_currency_rates_ex(
     allow_live: bool = False,
 ) -> tuple[dict[str, float], float | None, str]:
     """Resolve unified `{currency_slug: exalted_value}` rates + `divine_exalted` + source."""
-    rates: dict[str, float] = {"exalted": 1.0}
-    source = "fallback"
-
-    if allow_live and trade2_client is not None:
-        live_map, live_div = trade2_client._resolve_currency_rates(league)
-        for k, v in live_map.items():
-            if isinstance(v, (int, float)) and v > 0:
-                rates[str(k).strip().lower()] = float(v)
-        if live_div and live_div > 0:
-            rates["divine"] = float(live_div)
-        if len(rates) > 1:
-            source = "live_economy"
-
-    if len(rates) <= 1 and currency_rates is None:
-        snap = load_offline_price_snapshot(league, get_cache_dir())
-        if snap is not None:
-            for item_name, slug in _SNAPSHOT_CURRENCY_NAME_TO_SLUG:
-                snap_val = snap.prices_ex.get(item_name) or snap.prices_ex.get(slug)
-                if isinstance(snap_val, (int, float)) and snap_val > 0:
-                    rates[slug] = float(snap_val)
-            if len(rates) > 1:
-                source = snap.source
-
-    if len(rates) <= 1 and allow_live and trade2_client is not None and currency_rates is None:
-        div_ex = _probe_exchange_rate_ex(trade2_client, "divine", league=league)
-        if div_ex is not None and div_ex > 0:
-            rates["divine"] = div_ex
-            chaos_ex = _probe_exchange_rate_ex(trade2_client, "chaos", league=league)
-            if chaos_ex is not None and chaos_ex > 0:
-                rates["chaos"] = chaos_ex
-            source = "trade2_exchange"
-
-    if currency_rates:
-        for k, v in currency_rates.items():
-            if isinstance(v, (int, float)) and v > 0:
-                rates[str(k).strip().lower()] = float(v)
-        source = "supplied"
-
-    if divine_exalted is not None and divine_exalted > 0:
-        rates["divine"] = float(divine_exalted)
-        if source == "fallback":
-            source = "supplied"
-
-    div_rate = rates.get("divine")
-    # Fill remaining standard Trade2 currency slugs from deterministic Softcore fallback ratios
-    # without overwriting any live/snapshot/exchange/supplied rate.
-    for slug, fb_val in FALLBACK_CURRENCY_RATES_EX.items():
-        if slug == "divine" and currency_rates is not None and "divine" not in rates:
-            # Caller explicitly passed a rate table omitting divine -> keep price_div None
-            continue
-        rates.setdefault(slug, fb_val)
-    if div_rate is None and currency_rates is None:
-        div_rate = rates.get("divine")
+    rates, div_rate, source, _ = _resolve_currency_rates_with_provenance(
+        league,
+        currency_rates=currency_rates,
+        divine_exalted=divine_exalted,
+        trade2_client=trade2_client,
+        allow_live=allow_live,
+    )
     return rates, div_rate, source
 
 
@@ -1146,6 +1197,11 @@ def _rare_jewel_weighted_multiplier(
     return round(mult, 4), live_count, off_count
 
 
+_COMPATIBLE_WEAPON_PAIRS: frozenset[frozenset[str]] = frozenset(
+    {frozenset({"bow", "quiver"})}
+)
+
+
 def _rare_jewel_coherent_utility(
     mod_entries: Sequence[tuple[ParsedMod, float]],
     archetype: Mapping[str, Any] | None = None,
@@ -1179,10 +1235,24 @@ def _rare_jewel_coherent_utility(
                 live_sum += contrib
         return live_sum * max(0.20, 1.0 - 0.22 * dead_cnt)
 
+    # Enumerate concrete weapon targets whenever weapon-restricted lines exist so a generic
+    # `(cf, None)` candidate can never combine incompatible weapons (e.g. bow + crossbow).
+    families = {cf for (cf, _wc, _ic, _df), _ in classified if cf is not None}
     candidates: set[tuple[str | None, str | None]] = set()
-    for (cf, wc, _is_crit, _df), _ in classified:
-        if cf is not None or wc is not None:
-            candidates.add((cf, wc))
+    for fam in families:
+        fam_weapons = {
+            wc
+            for (m_cf, wc, _ic, _df), _ in classified
+            if wc is not None and (m_cf == fam or m_cf is None)
+        }
+        if fam_weapons:
+            for w in fam_weapons:
+                candidates.add((fam, w))
+        else:
+            candidates.add((fam, None))
+    for (cf, wc, _ic, _df), _ in classified:
+        if cf is None and wc is not None:
+            candidates.add((None, wc))
     if not candidates:
         return sum(c for _, c in classified)
 
@@ -1192,7 +1262,10 @@ def _rare_jewel_coherent_utility(
         dead_cnt = 0
         for (cf, wc, _is_crit, _df), contrib in classified:
             cf_ok = cf is None or target_cf is None or cf == target_cf
-            wc_ok = wc is None or target_wc is None or wc == target_wc
+            wc_ok = wc is None or (
+                target_wc is not None
+                and (wc == target_wc or frozenset({wc, target_wc}) in _COMPATIBLE_WEAPON_PAIRS)
+            )
             if cf_ok and wc_ok:
                 compat_sum += contrib
             else:
@@ -1210,6 +1283,7 @@ def _evaluate_weighted_item(
     bundle: EE2Bundle,
     *,
     matched_mod_ids_out: set[int] | None = None,
+    mod_contribs_out: dict[int, float] | None = None,
 ) -> tuple[float, list[tuple[float, str]], list[dict[str, Any]]]:
     """Compute exact weighted sum across all mod domains, pseudo totals, and item properties."""
     totals: dict[str, float] = defaultdict(float)
@@ -1262,6 +1336,8 @@ def _evaluate_weighted_item(
             w_contrib = float(val) * id_weights[matched_wkey]
             if matched_mod_ids_out is not None and w_contrib > 0:
                 matched_mod_ids_out.add(id(mod))
+            if mod_contribs_out is not None:
+                mod_contribs_out[id(mod)] = mod_contribs_out.get(id(mod), 0.0) + w_contrib
             contrib_lines.append((w_contrib, format_mod_line_display(mod)))
             if (
                 candidate_ids
@@ -1280,6 +1356,8 @@ def _evaluate_weighted_item(
                 w_contrib = float(val) * id_weights[pool]
                 if matched_mod_ids_out is not None and w_contrib > 0:
                     matched_mod_ids_out.add(id(mod))
+                if mod_contribs_out is not None:
+                    mod_contribs_out[id(mod)] = mod_contribs_out.get(id(mod), 0.0) + w_contrib
                 contrib_lines.append((w_contrib, format_mod_line_display(mod)))
                 pinpoints.append((w_contrib, {"id": pool, "value": {"min": val}}))
 
@@ -1329,6 +1407,10 @@ def _evaluate_weighted_item(
             if res_pseudo_contrib > 0:
                 if matched_mod_ids_out is not None:
                     matched_mod_ids_out.add(id(mod))
+                if mod_contribs_out is not None:
+                    mod_contribs_out[id(mod)] = (
+                        mod_contribs_out.get(id(mod), 0.0) + res_pseudo_contrib
+                    )
                 contrib_lines.append((res_pseudo_contrib, format_mod_line_display(mod)))
 
     if resistances:
@@ -1871,10 +1953,9 @@ def _apply_listing_panel_fields(parsed: ParsedItem, lst: TradeListing) -> None:
         parsed.elemental_dps = lst.elemental_dps
     if parsed.total_dps is None and lst.total_dps is not None:
         parsed.total_dps = lst.total_dps
-    if parsed.total_dps is None and (
-        parsed.physical_dps is not None or parsed.elemental_dps is not None
-    ):
-        parsed.total_dps = round((parsed.physical_dps or 0.0) + (parsed.elemental_dps or 0.0), 2)
+    parsed.total_dps = derive_complete_total_dps(
+        parsed.physical_dps, parsed.elemental_dps, parsed.total_dps
+    )
     if parsed.attacks_per_second is None and lst.attacks_per_second is not None:
         parsed.attacks_per_second = lst.attacks_per_second
     if parsed.critical_hit_chance is None and lst.critical_hit_chance is not None:
@@ -1929,6 +2010,7 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
     tdps_v: float | None = lst.total_dps
     phys_avg: float | None = None
     ele_avg: float | None = None
+    chaos_avg: float | None = None
 
     if txt:
         lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
@@ -1994,19 +2076,39 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
                 ranges = _DMG_RANGE_RE.findall(line)
                 if ranges:
                     ele_avg = (ele_avg or 0.0) + sum((float(a) + float(b)) / 2.0 for a, b in ranges)
+            elif low.startswith("chaos damage:"):
+                ranges = _DMG_RANGE_RE.findall(line)
+                if ranges:
+                    chaos_avg = (chaos_avg or 0.0) + sum(
+                        (float(a) + float(b)) / 2.0 for a, b in ranges
+                    )
             elif low.startswith("implicits:"):
                 implicits_idx = idx
                 m = _PLAIN_NUM_RE.search(line)
                 implicits_count = int(float(m.group(0))) if m else 0
                 break
 
-        if aps_v and aps_v > 0:
+        has_dmg_props = bool(
+            aps_v and aps_v > 0 and any(v is not None for v in (phys_avg, ele_avg, chaos_avg))
+        )
+        chaos_dps: float | None = None
+        if has_dmg_props:
+            assert aps_v is not None
             if pdps_v is None and phys_avg is not None:
                 pdps_v = round(phys_avg * aps_v, 2)
             if edps_v is None and ele_avg is not None:
                 edps_v = round(ele_avg * aps_v, 2)
-        if tdps_v is None and (pdps_v is not None or edps_v is not None):
-            tdps_v = round((pdps_v or 0.0) + (edps_v or 0.0), 2)
+            if chaos_avg is not None:
+                chaos_dps = round(chaos_avg * aps_v, 2)
+        tdps_v = derive_complete_total_dps(
+            pdps_v,
+            edps_v,
+            tdps_v,
+            chaos_dps=chaos_dps,
+            has_damage_props=has_dmg_props,
+        )
+    else:
+        tdps_v = derive_complete_total_dps(pdps_v, edps_v, tdps_v)
 
         if implicits_idx is not None:
             body = lines[implicits_idx + 1 :]
@@ -2438,6 +2540,7 @@ def curate_value_picks(
     passes_executed: int = 1,
     allow_live_rate_lookup: bool = False,
     currency_rate_source: str | None = None,
+    fallback_currency_slugs: frozenset[str] | None = None,
     trade2_client: Trade2Client | None = None,
     bundle: EE2Bundle | None = None,
 ) -> CuratedValuePicksReport:
@@ -2468,14 +2571,23 @@ def curate_value_picks(
 
     bundle = bundle or get_default_bundle()
     norm_league = normalize_league_name(league)
-    rates_map, div_rate, resolved_rate_source = resolve_currency_rates_ex(
-        norm_league,
-        currency_rates=currency_rates,
-        divine_exalted=divine_exalted,
-        trade2_client=trade2_client,
-        allow_live=trade2_client is not None and currency_rates is None and divine_exalted is None,
+    rates_map, div_rate, resolved_rate_source, resolved_fallback_slugs = (
+        _resolve_currency_rates_with_provenance(
+            norm_league,
+            currency_rates=currency_rates,
+            divine_exalted=divine_exalted,
+            trade2_client=trade2_client,
+            allow_live=(
+                trade2_client is not None and currency_rates is None and divine_exalted is None
+            ),
+        )
     )
     eff_rate_source = currency_rate_source or resolved_rate_source
+    eff_fallback_slugs = (
+        fallback_currency_slugs
+        if fallback_currency_slugs is not None
+        else resolved_fallback_slugs
+    )
     currency_rate_warning = (
         _format_fallback_currency_warning(norm_league, rates_map)
         if eff_rate_source == "fallback"
@@ -2711,6 +2823,20 @@ def curate_value_picks(
             warnings=warnings,
         )
 
+    if currency_rate_warning is None and eff_fallback_slugs:
+        used_fb = sorted(
+            {
+                lst.price_currency.strip().lower()
+                for lst, _, _ in eligible_pairs
+                if lst.price_currency.strip().lower() in eff_fallback_slugs
+            }
+        )
+        if used_fb:
+            currency_rate_warning = _format_partial_fallback_currency_warning(
+                norm_league, used_fb, rates_map
+            )
+            warnings.append(currency_rate_warning)
+
     id_weights, prop_weights, weight_labels = _resolve_stat_weights_map(
         stat_weights,
         category=trade_cat,
@@ -2718,6 +2844,16 @@ def curate_value_picks(
         bundle=bundle,
     )
     has_explicit_weights = bool(id_weights or prop_weights)
+    from poe2brain.trade.ranking import default_slot_stat_weights
+
+    is_auto_default_jewel_weights = (
+        trade_cat == "jewel"
+        and stat_weights is None
+        and build_archetype is None
+        and not prop_weights
+        and bool(id_weights)
+        and id_weights == default_slot_stat_weights("jewel")
+    )
 
     # Pre-scan cohort maxima for general rare/weapon/jewel normalization
     cohort_maxima: dict[str, float] = defaultdict(float)
@@ -2765,12 +2901,14 @@ def curate_value_picks(
         if has_explicit_weights:
             scoring_basis = "explicit_weights"
             matched_w_ids: set[int] = set()
+            mod_contribs: dict[int, float] = {}
             w_sum, contrib_lines, pinpoints = _evaluate_weighted_item(
                 p_item,
                 id_weights,
                 prop_weights,
                 bundle,
                 matched_mod_ids_out=matched_w_ids,
+                mod_contribs_out=mod_contribs,
             )
             raw_w_sum = w_sum
             extra_bonus = 0.0
@@ -2793,14 +2931,24 @@ def curate_value_picks(
                     extra_unweighted_hl.append(htxt)
             raw_util = max(0.0, w_sum + extra_bonus)
             if trade_cat == "jewel" and p_item.rarity != ItemRarity.UNIQUE:
-                j_mult, _live_cnt, _off_cnt = _rare_jewel_weighted_multiplier(
-                    p_item,
-                    matched_w_ids,
-                    id_weights,
-                    weight_labels,
-                    build_archetype,
-                )
-                raw_util = round(raw_util * j_mult, 4)
+                if is_auto_default_jewel_weights:
+                    core_contribs = [
+                        (mod, mod_contribs.get(id(mod), 0.0))
+                        for mod in p_item.mods
+                        if mod.domain in _JEWEL_CORE_DOMAINS
+                    ]
+                    coherent_w = _rare_jewel_coherent_utility(core_contribs, None)
+                    raw_w_sum = round(coherent_w, 4)
+                    raw_util = round(max(0.0, coherent_w + extra_bonus), 4)
+                else:
+                    j_mult, _live_cnt, _off_cnt = _rare_jewel_weighted_multiplier(
+                        p_item,
+                        matched_w_ids,
+                        id_weights,
+                        weight_labels,
+                        build_archetype,
+                    )
+                    raw_util = round(raw_util * j_mult, 4)
             merged_standouts = [txt for _, txt in contrib_lines[:3]]
             for htxt in extra_unweighted_hl:
                 if len(merged_standouts) >= 4:
@@ -3486,10 +3634,12 @@ def search_and_curate_picks(
     retry_after: int | None = None
 
     try:
-        effective_rates, div_rate, rate_source = resolve_currency_rates_ex(
-            resolved_league,
-            trade2_client=client,
-            allow_live=True,
+        effective_rates, div_rate, rate_source, fallback_slugs = (
+            _resolve_currency_rates_with_provenance(
+                resolved_league,
+                trade2_client=client,
+                allow_live=True,
+            )
         )
         if rate_source == "fallback":
             warnings.append(_format_fallback_currency_warning(resolved_league, effective_rates))
@@ -3740,6 +3890,7 @@ def search_and_curate_picks(
             passes_executed=passes_executed,
             allow_live_rate_lookup=True,
             currency_rate_source=rate_source,
+            fallback_currency_slugs=fallback_slugs,
             trade2_client=client,
         )
         if retry_after is not None:

@@ -303,6 +303,30 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
     pdps = _safe_float(ext.get("pdps"))
     edps = _safe_float(ext.get("edps"))
     dps = _safe_float(ext.get("dps"))
+    aps = props.get("aps")
+    phys_avg = props.get("phys_avg")
+    ele_avg = props.get("ele_avg")
+    chaos_avg = props.get("chaos_avg")
+    has_dmg_props = (
+        aps is not None
+        and aps > 0
+        and any(v is not None for v in (phys_avg, ele_avg, chaos_avg))
+    )
+    chaos_dps: float | None = None
+    if has_dmg_props:
+        if pdps is None and phys_avg is not None:
+            pdps = round(phys_avg * aps, 2)
+        if edps is None and ele_avg is not None:
+            edps = round(ele_avg * aps, 2)
+        if chaos_avg is not None:
+            chaos_dps = round(chaos_avg * aps, 2)
+    dps = derive_complete_total_dps(
+        pdps,
+        edps,
+        dps,
+        chaos_dps=chaos_dps,
+        has_damage_props=has_dmg_props,
+    )
 
     return ParsedItem(
         item_class=props.get("item_class"),
@@ -1148,6 +1172,48 @@ def _parse_requirements(raw_reqs: Any) -> ItemRequirements:
     )
 
 
+_PROP_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)")
+
+
+def derive_complete_total_dps(
+    physical_dps: float | None,
+    elemental_dps: float | None,
+    total_dps: float | None,
+    *,
+    chaos_dps: float | None = None,
+    has_damage_props: bool = False,
+) -> float | None:
+    """Return total DPS only when explicitly present or established by complete components."""
+    if total_dps is not None:
+        return total_dps
+    if has_damage_props and any(v is not None for v in (physical_dps, elemental_dps, chaos_dps)):
+        return round((physical_dps or 0.0) + (elemental_dps or 0.0) + (chaos_dps or 0.0), 2)
+    if physical_dps is not None and elemental_dps is not None:
+        return round(physical_dps + elemental_dps + (chaos_dps or 0.0), 2)
+    return None
+
+
+def _extract_prop_damage_avg(prop: Mapping[str, Any]) -> float | None:
+    """Sum average `(lo + hi) / 2` across all range tokens in a Trade2 damage property."""
+    vals = prop.get("values")
+    if not isinstance(vals, Sequence) or isinstance(vals, (str, bytes)):
+        return None
+    total_avg = 0.0
+    found = False
+    for entry in vals:
+        raw = (
+            entry[0]
+            if isinstance(entry, Sequence) and not isinstance(entry, (str, bytes)) and entry
+            else entry
+        )
+        if not isinstance(raw, str):
+            continue
+        for lo_s, hi_s in _PROP_RANGE_RE.findall(raw):
+            total_avg += (float(lo_s) + float(hi_s)) / 2.0
+            found = True
+    return total_avg if found else None
+
+
 def _parse_properties(raw_props: Any) -> dict[str, Any]:
     out: dict[str, Any] = {}
     if not isinstance(raw_props, Sequence):
@@ -1160,6 +1226,22 @@ def _parse_properties(raw_props: Any) -> dict[str, Any]:
         vals = prop.get("values")
         if idx == 0 and isinstance(vals, Sequence) and len(vals) == 0 and name_clean:
             out["item_class"] = name_clean
+            continue
+
+        if name_low == "physical damage":
+            avg = _extract_prop_damage_avg(prop)
+            if avg is not None:
+                out["phys_avg"] = avg
+            continue
+        if name_low in ("elemental damage", "fire damage", "cold damage", "lightning damage"):
+            avg = _extract_prop_damage_avg(prop)
+            if avg is not None:
+                out["ele_avg"] = out.get("ele_avg", 0.0) + avg
+            continue
+        if name_low == "chaos damage":
+            avg = _extract_prop_damage_avg(prop)
+            if avg is not None:
+                out["chaos_avg"] = out.get("chaos_avg", 0.0) + avg
             continue
 
         num = _extract_first_prop_number(prop)

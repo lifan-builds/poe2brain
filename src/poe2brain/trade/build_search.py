@@ -15,6 +15,7 @@ from poe2brain.pob.slots import (
     EQUIPMENT_SLOTS,
     JEWELLERY_SLOTS,
     normalize_slot_name,
+    weapon_set_for_slot,
 )
 from poe2brain.trade.ee2_bundle import EE2Bundle
 from poe2brain.trade.item_parser import resolve_slot_or_category
@@ -73,21 +74,66 @@ def _find_allocated_jewel_slot(summary: Mapping[str, Any]) -> str | None:
     return None
 
 
+def _is_inactive_target_weapon_set(
+    summary: Mapping[str, Any], target_weapon_set: int | None
+) -> bool:
+    """Return True when `summary['items']` shows `target_weapon_set` is not the active set."""
+    if target_weapon_set is None:
+        return False
+    items = summary.get("items")
+    if not isinstance(items, list):
+        return False
+    saw_other_active = False
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        slot_name = str(item.get("slot") or "")
+        item_ws = weapon_set_for_slot(slot_name)
+        if item_ws is None:
+            continue
+        active_flag = item.get("active")
+        if item_ws == target_weapon_set and active_flag is False:
+            return True
+        if item_ws != target_weapon_set and active_flag is True:
+            saw_other_active = True
+    return saw_other_active
+
+
 def _infer_build_archetype(
     raw: Mapping[str, Any],
     summary: Mapping[str, Any],
     weight_labels: list[str],
+    *,
+    target_weapon_set: int | None = None,
+    damage_type: str | None = None,
 ) -> dict[str, Any]:
     """Summarize build combat family, weapon classes, damage type, and crit profile."""
     weapon_classes: list[str] = []
     items = summary.get("items")
     if isinstance(items, list):
-        for item in items:
-            if not isinstance(item, Mapping):
-                continue
-            slot_name = str(item.get("slot") or "")
-            if not slot_name.startswith("Weapon "):
-                continue
+        weapon_items = [
+            item
+            for item in items
+            if isinstance(item, Mapping) and str(item.get("slot") or "").startswith("Weapon ")
+        ]
+        if target_weapon_set is not None:
+            scoped_weapons = [
+                item
+                for item in weapon_items
+                if weapon_set_for_slot(str(item.get("slot") or "")) == target_weapon_set
+            ]
+        else:
+            any_explicit_active = any(item.get("active") is True for item in weapon_items)
+            scoped_weapons = [
+                item
+                for item in weapon_items
+                if (
+                    item.get("active") is True
+                    if any_explicit_active
+                    else item.get("active") is not False
+                )
+            ]
+        for item in scoped_weapons:
             blob = f"{item.get('type') or ''} {item.get('baseName') or ''}".lower()
             for needle, canonical in _WEAPON_TYPE_KEYWORDS:
                 if needle in blob and canonical not in weapon_classes:
@@ -125,7 +171,7 @@ def _infer_build_archetype(
 
     return {
         "combat_family": combat_family,
-        "damage_type": raw.get("MainHitDamageType"),
+        "damage_type": damage_type if damage_type is not None else raw.get("MainHitDamageType"),
         "weapon_classes": weapon_classes,
         "uses_crit": uses_crit,
     }
@@ -285,7 +331,28 @@ def build_preferences(
             if len(weights) >= 10:
                 break
 
-    archetype = _infer_build_archetype(raw, summary, measured_labels)
+    target_ws = weapon_set_for_slot(resolved_slot) if resolved_slot else None
+    if measured is not None and measured.main_hit_damage_type:
+        dmg_type: str | None = measured.main_hit_damage_type
+    elif _is_inactive_target_weapon_set(summary, target_ws) and measured is not None:
+        eq_p = measured.equipped_physical_dps or 0.0
+        eq_e = measured.equipped_elemental_dps or 0.0
+        if eq_e > eq_p:
+            dmg_type = "Elemental"
+        elif eq_p > eq_e:
+            dmg_type = "Physical"
+        else:
+            dmg_type = None
+    else:
+        dmg_type = raw.get("MainHitDamageType")
+
+    archetype = _infer_build_archetype(
+        raw,
+        summary,
+        measured_labels,
+        target_weapon_set=target_ws,
+        damage_type=dmg_type,
+    )
     if not weights and is_jewel:
         weights = _fallback_jewel_weights(raw, archetype, known)
     if not weights:
@@ -306,7 +373,6 @@ def build_preferences(
             or (category.startswith("weapon.") and category not in _CASTER_WEAPON_CATEGORIES)
         )
     )
-    dmg_type = raw.get("MainHitDamageType")
     min_pdps: float | None = None
     min_edps: float | None = None
     min_dps: float | None = None

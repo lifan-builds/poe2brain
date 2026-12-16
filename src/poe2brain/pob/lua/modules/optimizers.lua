@@ -3004,6 +3004,26 @@ return function(ctx)
 		local eqPhysDps = weapon and weapon.PhysicalDPS
 		local eqEleDps = weapon and weapon.ElementalDPS
 		local eqTotalDps = weapon and weapon.TotalDPS
+		local targetMainHitDamageType = nil
+		do
+			local envPlayer = build.calcsTab and build.calcsTab.mainEnv and build.calcsTab.mainEnv.player
+			local outNow = envPlayer and envPlayer.output
+			if outNow then
+				local curStats = ctx.extractStatsTable(outNow)
+				local act = curStats.EffectiveDPSSource == "minion" and outNow.Minion or outNow
+				local hit = act and (act.MainHand or act)
+				local bestAvg = 0
+				if hit then
+					for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+						local avg = hit[kind .. "HitAverage"]
+						if avg and avg > bestAvg then
+							bestAvg = avg
+							targetMainHitDamageType = kind
+						end
+					end
+				end
+			end
+		end
 
 		if switchedWeaponSet then
 			ctx.setActiveWeaponSet(build, origWeaponSet)
@@ -3062,6 +3082,7 @@ return function(ctx)
 			equippedPhysicalDps = eqPhysDps,
 			equippedElementalDps = eqEleDps,
 			equippedTotalDps = eqTotalDps,
+			mainHitDamageType = targetMainHitDamageType,
 			totalWeightedMods = totalWeightedMods,
 			elapsedMs = (os.clock() - t0) * 1000.0,
 			warning = capturedErr or dkjson.null,

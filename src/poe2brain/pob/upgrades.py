@@ -1454,6 +1454,7 @@ def compute_slot_trade_weights(
         equipped_physical_dps=res.get("equippedPhysicalDps"),
         equipped_elemental_dps=res.get("equippedElementalDps"),
         equipped_total_dps=res.get("equippedTotalDps"),
+        main_hit_damage_type=res.get("mainHitDamageType"),
         weights=entries,
         trade2_weighted_filter=unauth_trade2_payload,
     )

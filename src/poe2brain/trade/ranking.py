@@ -225,7 +225,11 @@ def budget_sort(
             floor = 1
     groups[:] = [g for g in groups if g["filters"]]
     if len(groups) >= 3:
-        return {"stat." + next(iter(weights)): "desc"}
+        present = {f["id"] for g in groups for f in g["filters"] if f.get("id")}
+        sort_id = next((tid for tid in weights if tid in present), None)
+        if sort_id is None:
+            return {"price": "asc"}
+        return {"stat." + sort_id: "desc"}
     # For generic gear a single decent roll can qualify. A unique needs only its variable stat.
     groups.insert(
         0,
