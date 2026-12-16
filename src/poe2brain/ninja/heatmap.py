@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 import uuid
@@ -39,6 +40,7 @@ PassiveKind = Literal[
 DominantRole = Literal["shared", "weapon_set_1", "weapon_set_2", "weapon_set_3"]
 TrapVerdict = Literal["confirmed_upgrade", "tradeoff", "trap_warning"]
 
+_logger = logging.getLogger(__name__)
 _ANOINT_RE = re.compile(r"^(?:\{enchant\})?Allocates\s+(.+)$", re.IGNORECASE)
 _JEWEL_ALLOC_RE = re.compile(r"^\d+\s+.*sockets?$", re.IGNORECASE)
 _ADDITIONAL_SKILL_SLOT_RE = re.compile(
@@ -442,13 +444,22 @@ class _ParsedXmlBuild:
     equipped_item_texts: list[str]
 
 
+def _is_ascii_digits(raw: str) -> bool:
+    return bool(raw) and raw.isascii() and raw.isdigit()
+
+
+def _parse_ascii_int(raw: Any, default: int = 1) -> int:
+    s = str(raw or "").strip()
+    return int(s) if _is_ascii_digits(s) else default
+
+
 def _parse_node_csv(raw: str | None) -> set[int]:
     if not raw:
         return set()
     out: set[int] = set()
     for tok in raw.split(","):
         s = tok.strip()
-        if s.isdigit():
+        if _is_ascii_digits(s):
             out.add(int(s))
     return out
 
@@ -556,21 +567,21 @@ def _parse_pob2_xml_for_heatmap(code_or_xml: str, gd: _HeatmapGamedata) -> _Pars
     raw_asc = (build_el.get("ascendClassName") if build_el is not None else None) or ""
     ascendancy_name = raw_asc if (raw_asc and raw_asc != "None") else None
     level_raw = (build_el.get("level") if build_el is not None else None) or "1"
-    level = int(level_raw) if str(level_raw).isdigit() else 1
+    level = _parse_ascii_int(level_raw, default=1)
     main_group_raw = (
         (build_el.get("mainSocketGroup") or build_el.get("mainSkillIndex") or "1")
         if build_el is not None
         else "1"
     )
-    main_group_idx = int(main_group_raw) if str(main_group_raw).isdigit() else 1
+    main_group_idx = _parse_ascii_int(main_group_raw, default=1)
 
     # Active Spec
     spec_el: ET.Element | None = None
     tree_el = root.find("Tree")
     if tree_el is not None:
         specs = tree_el.findall("Spec")
-        active_spec = tree_el.get("activeSpec") or "1"
-        idx = max(0, int(active_spec) - 1) if active_spec.isdigit() else 0
+        active_spec = (tree_el.get("activeSpec") or "1").strip()
+        idx = max(0, _parse_ascii_int(active_spec, default=1) - 1)
         if specs:
             spec_el = specs[idx] if idx < len(specs) else specs[0]
 
@@ -596,7 +607,7 @@ def _parse_pob2_xml_for_heatmap(code_or_xml: str, gd: _HeatmapGamedata) -> _Pars
             for sock in sockets_el.findall("Socket"):
                 nid_s = (sock.get("nodeId") or "").strip()
                 iid_s = (sock.get("itemId") or "0").strip()
-                if nid_s.isdigit() and iid_s != "0":
+                if _is_ascii_digits(nid_s) and iid_s != "0":
                     socket_item_ids[int(nid_s)] = iid_s
 
         overrides_el = spec_el.find("Overrides")
@@ -604,7 +615,7 @@ def _parse_pob2_xml_for_heatmap(code_or_xml: str, gd: _HeatmapGamedata) -> _Pars
             for ov in overrides_el.findall("VariantOverride"):
                 nid_s = (ov.get("nodeId") or "").strip()
                 eid_s = (ov.get("effectId") or "").strip()
-                if nid_s.isdigit() and eid_s.isdigit():
+                if _is_ascii_digits(nid_s) and _is_ascii_digits(eid_s):
                     variant_overrides[int(nid_s)] = int(eid_s)
 
     shared_nodes = all_nodes - ws1_nodes - ws2_nodes - ws3_nodes
@@ -675,7 +686,7 @@ def _parse_pob2_xml_for_heatmap(code_or_xml: str, gd: _HeatmapGamedata) -> _Pars
             if (sk_el.get("enabled") or "true").lower() == "false":
                 continue
             main_act_raw = sk_el.get("mainActiveSkill") or "1"
-            main_act_idx = int(main_act_raw) if main_act_raw.isdigit() else 1
+            main_act_idx = _parse_ascii_int(main_act_raw, default=1)
             actives: list[tuple[str, str, bool]] = []
             supports: list[str] = []
             for gem_el in sk_el.findall("Gem"):
@@ -834,17 +845,19 @@ def validate_xml_skill_slots(
 # ---------------------------------------------------------------------------
 
 
-def _try_decode_valid_pob2_xml(raw: str) -> str | None:
-    """Decode raw PoB2 XML or share code and verify it parses as `<PathOfBuilding2>`."""
+def _try_decode_valid_pob2_xml(
+    raw: str,
+    *,
+    gd: _HeatmapGamedata | None = None,
+) -> str | None:
+    """Decode raw PoB2 XML or share code and verify it parses cleanly into a build record."""
     trimmed = str(raw or "").strip()
     if not trimmed:
         return None
     try:
         xml_text = decode_pob2_code_to_xml(trimmed)
-        root = ET.fromstring(xml_text)
+        _parse_pob2_xml_for_heatmap(xml_text, gd if gd is not None else _HeatmapGamedata())
     except (ValueError, ET.ParseError):
-        return None
-    if root.tag != "PathOfBuilding2":
         return None
     return xml_text
 
@@ -864,12 +877,13 @@ def load_pob2_xml_corpus(
     """Load usable PoB2 XML strings from an explicit sequence, local directory, or BuildStore."""
     corpus: list[str] = []
     cap = limit if (limit is not None and limit > 0) else None
+    empty_gd = _HeatmapGamedata()
 
     if xml_texts:
         for raw in xml_texts:
             if cap is not None and len(corpus) >= cap:
                 break
-            xml_text = _try_decode_valid_pob2_xml(raw)
+            xml_text = _try_decode_valid_pob2_xml(raw, gd=empty_gd)
             if xml_text is not None:
                 corpus.append(xml_text)
 
@@ -887,9 +901,11 @@ def load_pob2_xml_corpus(
                 break
             try:
                 content = p.read_text(encoding="utf-8").strip()
-            except (UnicodeDecodeError, OSError):
+            except UnicodeDecodeError:
                 continue
-            xml_text = _try_decode_valid_pob2_xml(content)
+            except OSError as exc:
+                raise OSError(f"Failed to read PoB2 corpus file {p}: {exc}") from exc
+            xml_text = _try_decode_valid_pob2_xml(content, gd=empty_gd)
             if xml_text is not None:
                 corpus.append(xml_text)
 
@@ -923,7 +939,7 @@ def load_pob2_xml_corpus(
         for rec in filtered:
             if cap is not None and len(corpus) >= cap:
                 break
-            xml_text = _try_decode_valid_pob2_xml(str(rec["pob_code"]))
+            xml_text = _try_decode_valid_pob2_xml(str(rec["pob_code"]), gd=empty_gd)
             if xml_text is not None:
                 corpus.append(xml_text)
 
@@ -1509,6 +1525,29 @@ def _extract_pct_delta(before: float, after: float) -> float:
     return round((after - before) * 100.0 / before, 2)
 
 
+def _selected_skill_dps(stats: Any) -> float:
+    """Return the selected skill group's own DPS (player/minion), ignoring other FullDPS groups."""
+    p = getattr(stats, "player_skill_dps", None)
+    m = getattr(stats, "minion_skill_dps", None)
+    if p is not None or m is not None:
+        return max(float(p or 0.0), float(m or 0.0))
+    comb = getattr(stats, "combined_dps", None)
+    if comb is not None and float(comb) > 0.0:
+        return float(comb)
+    tot = getattr(stats, "total_dps", None)
+    if tot is not None:
+        return float(tot)
+    return float(getattr(stats, "effective_dps", 0.0) or 0.0)
+
+
+def _is_slot_absent_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return any(
+        tok in msg
+        for tok in ("unknown slot", "not found", "does not exist", "already absent", "no such slot")
+    )
+
+
 def _extract_effective_dps(stats_map: Mapping[str, Any], fallback: float = 0.0) -> float:
     """Prefer PoB2's EffectiveDPS (including Minion fallback), preserving 0.0 as valid."""
     eff = stats_map.get("EffectiveDPS")
@@ -1735,11 +1774,18 @@ def audit_heatmap_traps(
                     }
                 is_main = matched[2] if matched is not None else True
                 in_full_dps = matched[3] if matched is not None else False
-                if is_main or in_full_dps:
+                measure_selected_skill = False
+                if in_full_dps:
                     if focused_skill_group is not None:
                         eff_service.load_build(xml_str, slot=scratch_slot)
                         focused_skill_group = None
                     scope_note = "measured on build EffectiveDPS"
+                elif is_main:
+                    if focused_skill_group is not None:
+                        eff_service.load_build(xml_str, slot=scratch_slot)
+                        focused_skill_group = None
+                    measure_selected_skill = True
+                    scope_note = f"measured on {skill_name} (group #{g_idx})"
                 else:
                     if focused_skill_group != g_idx:
                         try:
@@ -1747,15 +1793,24 @@ def audit_heatmap_traps(
                                 xml_str, slot=scratch_slot, skill_group=g_idx
                             )
                             focused_skill_group = g_idx
+                            measure_selected_skill = True
                             scope_note = f"measured on {skill_name} (group #{g_idx})"
-                        except Exception:
-                            if focused_skill_group is not None:
+                        except Exception as focus_exc:
+                            # Always re-establish unfocused baseline before aggregate fallback.
+                            try:
                                 eff_service.load_build(xml_str, slot=scratch_slot)
                                 focused_skill_group = None
+                            except Exception as restore_exc:
+                                raise RuntimeError(
+                                    f"Focus failed ({focus_exc}) and baseline restore failed "
+                                    f"({restore_exc})"
+                                ) from restore_exc
+                            measure_selected_skill = False
                             scope_note = (
                                 "measured on aggregate build EffectiveDPS (non-FullDPS skill)"
                             )
                     else:
+                        measure_selected_skill = True
                         scope_note = f"measured on {skill_name} (group #{g_idx})"
                 from poe2brain.models.builds import GemEdit
 
@@ -1769,9 +1824,21 @@ def audit_heatmap_traps(
                         )
                     ],
                 )
+                if (
+                    measure_selected_skill
+                    and getattr(report, "baseline_stats", None) is not None
+                    and getattr(report, "after_stats", None) is not None
+                ):
+                    b_sk = _selected_skill_dps(report.baseline_stats)
+                    a_sk = _selected_skill_dps(report.after_stats)
+                    dps_delta = round(a_sk - b_sk, 2)
+                    dps_delta_pct = _extract_pct_delta(b_sk, a_sk)
+                else:
+                    dps_delta = round(float(report.effective_dps_delta), 2)
+                    dps_delta_pct = round(float(report.effective_dps_pct), 2)
                 return {
-                    "dps_delta": round(float(report.effective_dps_delta), 2),
-                    "dps_delta_pct": round(float(report.effective_dps_pct), 2),
+                    "dps_delta": dps_delta,
+                    "dps_delta_pct": dps_delta_pct,
                     "ehp_delta": round(float(report.total_ehp_delta), 2),
                     "ehp_delta_pct": round(float(report.total_ehp_pct), 2),
                     "utility_deltas": {},
@@ -1923,6 +1990,7 @@ def audit_heatmap_traps(
                         )
                 except Exception:
                     pass
+                should_delete = True
                 try:
                     post_info = eff_service.list_slots()
                     post_entries = (
@@ -1934,12 +2002,22 @@ def audit_heatmap_traps(
                             for e in post_entries
                             if isinstance(e, Mapping) and e.get("slot")
                         }
-                        if scratch_slot in present:
-                            eff_service.delete_slot(scratch_slot)
-                    else:
-                        eff_service.delete_slot(scratch_slot)
+                        should_delete = scratch_slot in present
                 except Exception:
-                    pass
+                    should_delete = True
+                if should_delete:
+                    try:
+                        eff_service.delete_slot(scratch_slot)
+                    except Exception as del_exc:
+                        if not _is_slot_absent_error(del_exc):
+                            _logger.warning(
+                                "Failed to clean up trap audit scratch slot %s: %s",
+                                scratch_slot,
+                                del_exc,
+                            )
+                            notes.append(
+                                f"Cleanup warning for scratch slot {scratch_slot}: {del_exc}"
+                            )
             if owns_service:
                 eff_service.close()
 

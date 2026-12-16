@@ -641,11 +641,12 @@ def ninja_heatmap_cmd(
             if trap_items:
                 ttbl = _rich_table(title="PoB2 A/B Consensus Trap Audit")
                 ttbl.add_column("Kind")
-                ttbl.add_column("Candidate", style="bold")
+                ttbl.add_column("Candidate", style="bold", overflow="fold")
                 ttbl.add_column("Adoption", justify="right")
                 ttbl.add_column("DPS Δ", justify="right")
                 ttbl.add_column("EHP Δ", justify="right")
-                ttbl.add_column("Verdict")
+                ttbl.add_column("Verdict", overflow="fold")
+                ttbl.add_column("Scope", overflow="fold")
                 for it in trap_items:
                     dps_s = (
                         f"{it['dps_delta_pct']:+.1f}%"
@@ -657,13 +658,26 @@ def ninja_heatmap_cmd(
                         if it.get("ehp_delta_pct") is not None
                         else "-"
                     )
+                    cand_label = (
+                        f"{it['name']} ({it['skill_name']})"
+                        if it.get("skill_name")
+                        else str(it["name"])
+                    )
+                    raw_reason = str(it.get("reason") or "")
+                    if "[measured on " in raw_reason and raw_reason.endswith("]"):
+                        scope_s = raw_reason.rsplit("[measured on ", 1)[1][:-1]
+                    elif it.get("kind") == "passive":
+                        scope_s = "build EffectiveDPS"
+                    else:
+                        scope_s = raw_reason or "-"
                     ttbl.add_row(
                         str(it["kind"]),
-                        str(it["name"]),
+                        cand_label,
                         f"{it['adoption_pct']:.1f}%",
                         dps_s,
                         ehp_s,
                         str(it["verdict"]),
+                        scope_s,
                     )
                 console.print(ttbl)
             elif trap_notes:

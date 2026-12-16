@@ -624,10 +624,12 @@ def test_duplicate_skill_group_ranks_by_eligible_supports() -> None:
 
 
 def test_audit_traps_live_pob2_supports_and_slot_isolation() -> None:
-    """Live PoB2 support A/B uses a private bridge, isolates slots, and tags DPS scope."""
+    """Live PoB2 support A/B uses auto_bootstrap=False private bridge and isolates FullDPS."""
     from poe2brain.pob.bridge import Pob2Bridge
 
-    private_bridge = Pob2Bridge()
+    private_bridge = Pob2Bridge(auto_bootstrap=False)
+    if not private_bridge.paths.is_ready:
+        pytest.skip("PoB2 runtime not bootstrapped")
     private_svc = BuildService(bridge=private_bridge, owns_bridge=True)
     try:
         # Pre-populate both 'main' and '_heatmap_trap_audit' to confirm neither is clobbered
@@ -643,9 +645,9 @@ def test_audit_traps_live_pob2_supports_and_slot_isolation() -> None:
         corpus = _sample_corpus()
         compare = _make_sample_xml(
             shared_nodes=[50459, 1583],
-            # Two copies of Incendiary Shot: Group 1 (main) is missing Fire Attunement,
+            # Two copies of Incendiary Shot: Group 1 (main, FullDPS) is missing Fire Attunement,
             # Group 2 already has Fire Attunement — audit must select and simulate Group 1.
-            # Group 3 is secondary non-FullDPS Oil Grenade to verify secondary-skill scoping.
+            # Group 3 is non-FullDPS Oil Grenade: must measure Oil Grenade's own DPS, NOT Group 1!
             skills=[
                 ("Incendiary Shot", ["Swift Affliction II"]),
                 ("Incendiary Shot", ["Fire Attunement"]),
@@ -659,6 +661,12 @@ def test_audit_traps_live_pob2_supports_and_slot_isolation() -> None:
                 ),
             ],
         )
+        # Mark ONLY Group 1 (Incendiary Shot) as includeInFullDPS="true" so FullDPS != Oil Grenade
+        compare = compare.replace(
+            '<Skill enabled="true" label="Incendiary Shot">',
+            '<Skill enabled="true" includeInFullDPS="true" label="Incendiary Shot">',
+            1,
+        )
         passive_hm = build_passive_heatmap(corpus, compare_xml=compare)
         skill_pop = build_skill_population(corpus, compare_xml=compare)
 
@@ -668,7 +676,7 @@ def test_audit_traps_live_pob2_supports_and_slot_isolation() -> None:
             skill_population=skill_pop,
             min_adoption_pct=40.0,
             max_passives=0,
-            max_supports=4,
+            max_supports=6,
             service=private_svc,
         )
         assert audit.evaluated_count >= 2
@@ -681,10 +689,17 @@ def test_audit_traps_live_pob2_supports_and_slot_isolation() -> None:
         assert fire_att.verdict == "confirmed_upgrade"
         assert "[measured on build EffectiveDPS]" in fire_att.reason
 
-        # Secondary non-FullDPS Oil Grenade support should measure on Oil Grenade (group #3)
+        # Secondary non-FullDPS Oil Grenade must measure its own DPS, catching Short Fuse II trap!
         oil_items = [i for i in audit.items if i.skill_name == "Oil Grenade"]
         assert oil_items
         assert all("[measured on Oil Grenade (group #3)]" in i.reason for i in oil_items)
+        short_fuse = next(
+            (i for i in oil_items if i.name == "Short Fuse II"),
+            None,
+        )
+        assert short_fuse is not None
+        assert short_fuse.dps_delta_pct is not None and short_fuse.dps_delta_pct < -5.0
+        assert short_fuse.verdict == "trap_warning"
 
         # Verify slot isolation: 'main' is still active, '_heatmap_trap_audit' intact, no leak
         slots_info = private_svc.list_slots()
@@ -927,3 +942,196 @@ def test_cli_verify_limit_notes_and_offline_update_suppression(
     )
     assert res_empty.exit_code == 0, res_empty.output
     assert "No eligible candidates" in res_empty.output
+
+    # 4) Terminal audit table renders support target skill and scope/reason
+    from poe2brain.ninja.heatmap import TrapAuditCandidate
+
+    scoped_audit = HeatmapTrapAuditReport(
+        evaluated_count=1,
+        items=[
+            TrapAuditCandidate(
+                kind="support",
+                name="Short Fuse II",
+                skill_name="Oil Grenade",
+                adoption_pct=80.0,
+                dps_delta=-5000.0,
+                dps_delta_pct=-31.8,
+                ehp_delta=0.0,
+                ehp_delta_pct=0.0,
+                verdict="trap_warning",
+                reason=(
+                    "Net negative primary impact (DPS -31.8%). "
+                    "[measured on Oil Grenade (group #3)]"
+                ),
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        "poe2brain.ninja.heatmap.audit_heatmap_traps",
+        lambda *a, **kw: scoped_audit,
+    )
+    res_scoped = runner.invoke(
+        app,
+        [
+            "ninja",
+            "heatmap",
+            "--xml-dir",
+            str(xml_dir),
+            "--compare",
+            str(compare_file),
+            "--verify-pob",
+        ],
+    )
+    assert res_scoped.exit_code == 0, res_scoped.output
+    assert "Short Fuse II" in res_scoped.output
+    assert "Oil Grenade" in res_scoped.output
+    assert "group #3" in res_scoped.output
+
+
+def test_round3_unicode_digits_oserror_focus_restore_and_cleanup_edge_cases(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cover Round-3 edge cases: ASCII digits, OSError surface, focus restore, delete_slot."""
+    from unittest.mock import MagicMock
+
+    # 1) Unicode superscript digit in level/nodes does not crash parsing
+    unicode_xml = (
+        '<PathOfBuilding2><Build level="²" mainSocketGroup="²" className="Ranger"/>'
+        '<Tree activeSpec="²"><Spec nodes="50459,²"/></Tree>'
+        '<Skills activeSkillSet="1"><SkillSet id="1">'
+        '<Skill enabled="true" mainActiveSkill="²"><Gem nameSpec="Oil Grenade"/></Skill>'
+        "</SkillSet></Skills></PathOfBuilding2>"
+    )
+    loaded_u = load_pob2_xml_corpus(xml_texts=[unicode_xml], limit=1)
+    assert len(loaded_u) == 1
+    hm_u = build_passive_heatmap(loaded_u)
+    assert hm_u.sample_size == 1
+
+    # 2) Filesystem OSError in xml_dir surfaces with offending file path (not silently skipped)
+    err_dir = tmp_path / "err_dir"
+    err_dir.mkdir()
+    bad_file = err_dir / "01_unreadable.xml"
+    bad_file.write_text("<PathOfBuilding2/>", encoding="utf-8")
+    orig_read_text = Path.read_text
+
+    def _boom_read(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == bad_file:
+            raise PermissionError("permission denied")
+        return orig_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _boom_read)
+    with pytest.raises(OSError, match="01_unreadable.xml"):
+        load_pob2_xml_corpus(xml_dir=err_dir, limit=1)
+    monkeypatch.undo()
+
+    # 3) Focused non-FullDPS support uses selected-skill DPS even when build FullDPS is unchanged
+    corpus = _sample_corpus()
+    compare = _make_sample_xml(
+        shared_nodes=[50459, 1583],
+        skills=[("Incendiary Shot", ["Swift Affliction II"]), ("Oil Grenade", ["Elemental Focus"])],
+    )
+    passive_hm = build_passive_heatmap(corpus, compare_xml=compare)
+    skill_pop = build_skill_population(corpus, compare_xml=compare)
+
+    svc = MagicMock()
+    svc.list_slots.return_value = {"activeSlot": "main", "slots": [{"slot": "main"}]}
+    svc.load_build.return_value = MagicMock(effective_dps=50000.0, total_ehp=10000.0)
+    svc.inspect_build.return_value = {
+        "skills": {
+            "socketGroups": [
+                {
+                    "index": 1,
+                    "enabled": True,
+                    "isMainSkill": True,
+                    "includeInFullDPS": True,
+                    "mainActiveSkillName": "Incendiary Shot",
+                    "gems": [{"name": "Incendiary Shot", "isSupport": False}],
+                },
+                {
+                    "index": 2,
+                    "enabled": True,
+                    "isMainSkill": False,
+                    "includeInFullDPS": False,
+                    "mainActiveSkillName": "Oil Grenade",
+                    "gems": [{"name": "Oil Grenade", "isSupport": False}],
+                },
+            ]
+        }
+    }
+    # Build-wide FullDPS stays 50000 (effective_dps_delta=0), but Oil Grenade drops 10000 -> 6820!
+    svc.what_if.return_value = MagicMock(
+        effective_dps_delta=0.0,
+        effective_dps_pct=0.0,
+        total_ehp_delta=0.0,
+        total_ehp_pct=0.0,
+        baseline_stats=MagicMock(
+            player_skill_dps=10000.0, minion_skill_dps=None, effective_dps=50000.0
+        ),
+        after_stats=MagicMock(
+            player_skill_dps=6820.0, minion_skill_dps=None, effective_dps=50000.0
+        ),
+    )
+    audit = audit_heatmap_traps(
+        compare,
+        passive_hm,
+        skill_population=skill_pop,
+        min_adoption_pct=80.0,
+        max_passives=0,
+        max_supports=4,
+        service=svc,
+    )
+    oil_evals = [i for i in audit.items if i.skill_name == "Oil Grenade"]
+    assert oil_evals
+    assert oil_evals[0].dps_delta_pct == -31.8
+    assert oil_evals[0].verdict == "trap_warning"
+
+    # 4) Failed focus load ALWAYS re-establishes baseline even when focused_skill_group was None;
+    #    if restore fails, candidate is skipped with a note (no what_if call).
+    focus_calls: list[Any] = []
+    svc_fail = MagicMock()
+    svc_fail.list_slots.side_effect = [
+        {"activeSlot": "main", "slots": [{"slot": "main"}]},
+        RuntimeError("list_slots failed during cleanup"),
+    ]
+    svc_fail.inspect_build.return_value = {
+        "skills": {
+            "socketGroups": [
+                {
+                    "index": 2,
+                    "enabled": True,
+                    "isMainSkill": False,
+                    "includeInFullDPS": False,
+                    "mainActiveSkillName": "Oil Grenade",
+                    "gems": [{"name": "Oil Grenade", "isSupport": False}],
+                },
+            ]
+        }
+    }
+
+    def _load_fail(_xml: str, *, slot: str, skill_group: int | None = None, **_kw: Any) -> Any:
+        focus_calls.append(skill_group)
+        if len(focus_calls) == 1:
+            return MagicMock(effective_dps=1000.0, total_ehp=5000.0)
+        if skill_group is not None:
+            raise RuntimeError("cannot focus buff")
+        raise RuntimeError("restore boom")
+
+    svc_fail.load_build.side_effect = _load_fail
+    # Also verify delete_slot is still attempted when cleanup list_slots() fails, and non-absent
+    # delete errors append a cleanup warning note!
+    svc_fail.delete_slot.side_effect = RuntimeError("disk io error")
+    audit_fail = audit_heatmap_traps(
+        compare,
+        passive_hm,
+        skill_population=skill_pop,
+        min_adoption_pct=80.0,
+        max_passives=0,
+        max_supports=1,
+        service=svc_fail,
+    )
+    assert focus_calls == [None, 2, None]
+    svc_fail.what_if.assert_not_called()
+    svc_fail.delete_slot.assert_called_once()
+    assert any("baseline restore failed" in n for n in audit_fail.notes)
+    assert any("Cleanup warning for scratch slot" in n for n in audit_fail.notes)
