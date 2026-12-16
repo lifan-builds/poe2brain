@@ -29,6 +29,14 @@ from poe2brain.discovery.mig.pob2_blindspot import (  # noqa: E402
     load_blindspots,
 )
 
+
+@pytest.fixture(autouse=True)
+def _isolated_parse_coverage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import poe2brain.discovery.mig.pob2_blindspot as blindspot
+
+    monkeypatch.setattr(blindspot, "default_coverage_path", lambda: tmp_path / "coverage.json")
+
+
 MIG_SCHEMA = json.loads(
     (REPO_ROOT / "benchmarks/discovery/schemas/mig_edge_schema.json").read_text(encoding="utf-8")
 )
@@ -114,10 +122,14 @@ def test_text_templates_emit_typed_edges_with_gain_and_bound() -> None:
         "Damage to the Ignite"
     )["inherits_weapon_or_hit"]
     assert (inherit.dst, inherit.gain) == ("q:ignite_magnitude", 1.5)
-    per = kinds("10% more Magnitude of Damaging Ailments per Stage")[
-        "scales_per_stack_or_projectile"
-    ]
-    assert per.dst == "q:per_stage"
+    per = {
+        e.dst
+        for e in extract_line(
+            "E1", "10% more Magnitude of Damaging Ailments per Stage", "stat_template"
+        )
+        if e.type == "scales_per_stack_or_projectile"
+    }
+    assert per == {"q:per_stage", "q:ailment_magnitude"}
     cap = kinds("25% reduced maximum Mana")["caps_or_clamps"]
     assert (cap.dst, cap.gain, cap.bound) == ("q:max_mana", -0.25, "reduced_maximum")
     conv = kinds("Deals 50% of Ignite Magnitude as unscalable Fire damage")[

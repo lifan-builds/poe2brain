@@ -176,6 +176,7 @@ from poe2brain.knowledge.mechanics import (
 from poe2brain.knowledge.mechanics import (
     verify_mechanics as _verify_mechanics_fn,
 )
+from poe2brain.knowledge.mechanics_overlay import overlay_fact
 from poe2brain.knowledge.meta import (
     AscendancyInspection,
     AscendancySummary,
@@ -1010,7 +1011,9 @@ class KnowledgeService:
             )
 
         if doc_type == "mechanic_fact":
-            row = self.db.query_one("SELECT * FROM mechanics_facts WHERE slug = ?", (doc_id,))
+            row = self.db.query_one(
+                "SELECT * FROM mechanics_facts WHERE slug = ?", (doc_id,)
+            ) or overlay_fact(doc_id)
             if row is None:
                 return None
             formula = f" | Formula: {row['formula_expr']}" if row["formula_expr"] else ""

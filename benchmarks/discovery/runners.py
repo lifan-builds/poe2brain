@@ -6,6 +6,8 @@
   1.0 SQLite + patch deltas) projected onto each fixture by entity name. Lenient upper bound: the
   scanner's combo/skill/unique Top-20 lists keep their own ranks. Non-E1.0 fixtures get nothing
   because the scanner cannot ingest historical rule snapshots.
+- `engine`: the Phase 2 discovery engine (`poe2brain.discovery.generators.discover`): Layer 1
+  MIG + M1-M5 generators over each spoiler-free fixture only.
 - `oracle`: hypotheses rebuilt from the sealed ground truth (evaluator self-check: 1.0 / 3.0 / 0.0).
 
     uv run python -m benchmarks.discovery.runners --out <dir>
@@ -138,7 +140,14 @@ def oracle_hypotheses(snapshot: dict, gt: dict) -> list[dict]:
     ]
 
 
+def engine_hypotheses(snapshot: dict) -> list[dict]:
+    from poe2brain.discovery.generators import discover
+
+    return discover(snapshot)["hypotheses"]
+
+
 def run_all(out_dir: Path, db_path: Path = DEFAULT_DB) -> dict:
+    from poe2brain.discovery.generators.engine import ENGINE_NAME, GENERATORS
     from poe2brain.knowledge.sleeper_scanner import scan_mechanical_sleepers
 
     out_dir = Path(out_dir)
@@ -150,6 +159,11 @@ def run_all(out_dir: Path, db_path: Path = DEFAULT_DB) -> dict:
             "git_rev": "HEAD",
             "detector_set": ["sleeper_scanner", "audit_synergies.detect_unmodeled_combo_factors"],
         },
+        "engine": {
+            "name": ENGINE_NAME,
+            "git_rev": "HEAD",
+            "detector_set": [name for name, _gen in GENERATORS],
+        },
         "oracle": {"name": "oracle", "git_rev": "n/a", "detector_set": []},
     }
     for run in runs:
@@ -159,7 +173,9 @@ def run_all(out_dir: Path, db_path: Path = DEFAULT_DB) -> dict:
         snap = json.loads(f.read_text(encoding="utf-8"))
         doc = _doc(snap, runs["baseline"], baseline_hypotheses(snap, report))
         (out_dir / "hypotheses" / "baseline" / f.name).write_text(json.dumps(doc, indent=1))
-    # Oracle reads the sealed answer key on purpose; baseline files above are already final.
+        doc = _doc(snap, runs["engine"], engine_hypotheses(snap))
+        (out_dir / "hypotheses" / "engine" / f.name).write_text(json.dumps(doc, indent=1))
+    # Oracle reads the sealed answer key on purpose; baseline/engine files above are final.
     for f in fixtures:
         snap = json.loads(f.read_text(encoding="utf-8"))
         gt = json.loads((out_dir / "ground_truth" / f"{f.stem}.gt.json").read_text("utf-8"))
@@ -168,11 +184,66 @@ def run_all(out_dir: Path, db_path: Path = DEFAULT_DB) -> dict:
     return {run: evaluate(out_dir, out_dir / "hypotheses" / run) for run in runs}
 
 
+def rename_invariance(out_dir: Path) -> dict:
+    """Engine Top-K under random-token renames: eid-level hypotheses must be identical."""
+    from benchmarks.discovery.evaluator.zero_hardcoding_audit import rename_snapshot
+
+    rows = []
+    for seed, f in enumerate(sorted((Path(out_dir) / "fixtures").glob("SNAP-*.json"))):
+        snap = json.loads(f.read_text(encoding="utf-8"))
+        a = engine_hypotheses(snap)
+        b = engine_hypotheses(rename_snapshot(snap, seed=seed))
+
+        def key(hs: list[dict]) -> list[tuple]:
+            return [
+                (h["rank"], tuple(h["core_eids"]), tuple(h.get("support_eids", []))) for h in hs
+            ]
+
+        ea = {e for h in a for e in h["core_eids"]}
+        eb = {e for h in b for e in h["core_eids"]}
+        jac = len(ea & eb) / len(ea | eb) if ea | eb else 1.0
+        rows.append({"snapshot": f.stem, "identical": key(a) == key(b), "jaccard": round(jac, 4)})
+    return {
+        "invariant": sum(1 for r in rows if r["identical"] and r["jaccard"] >= 0.9),
+        "n": len(rows),
+        "rows": rows,
+    }
+
+
+def benchmark_report(out_dir: Path, db_path: Path = DEFAULT_DB) -> dict:
+    """PR-4 gate table: engine metrics + zero-hardcoding AST audit + rename invariance."""
+    from benchmarks.discovery.evaluator.zero_hardcoding_audit import audit
+
+    res = run_all(out_dir, db_path)
+    eng = res["engine"]
+    ast = audit(db_path=db_path)
+    ren = rename_invariance(out_dir)
+    return {
+        "Recall@20": eng["Recall@20"],
+        "BlindRecall@20": eng["BlindRecall@20"],
+        "Recall@5": eng["Recall@5"],
+        "MRR": eng["MRR"],
+        "Explanation": eng["MeanExplanation(0-3)"],
+        "DiagExplanationAbstractWildcard": eng["DiagExplanationAbstractWildcard(0-3)"],
+        "Noise@20": eng["Noise@20"],
+        "SpoilerHits": eng["SpoilerHits"],
+        "ast_violations": ast["violations"],
+        "rename_invariance": f"{ren['invariant']}/{ren['n']}",
+        "baseline_Recall@20": res["baseline"]["Recall@20"],
+        "rows": eng["rows"],
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
+    parser.add_argument("--report", action="store_true", help="PR-4 gate table for the engine")
     args = parser.parse_args()
+    if args.report:
+        rep = benchmark_report(args.out, args.db)
+        print(json.dumps({k: v for k, v in rep.items() if k != "rows"}, indent=1))
+        return
     res = run_all(args.out, args.db)
     for run, summary in res.items():
         print(run, json.dumps({k: v for k, v in summary.items() if k != "rows"}))

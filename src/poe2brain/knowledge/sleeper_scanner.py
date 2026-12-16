@@ -100,6 +100,43 @@ _KEYSTONE_OR_SKILL_GRANT_RE = re.compile(
     r"Ignore\s+Strength\s+requirements\b)",
     re.IGNORECASE,
 )
+_SUPPORT_KINDS: frozenset[str] = frozenset({"support", "lineage_support"})
+# Generic support-gem rule rewrites: (signal, weight, pattern over description + stat lines).
+_SUPPORT_SIGNAL_RULES: tuple[tuple[str, float, re.Pattern[str]], ...] = tuple(
+    (sig, w, re.compile(p, re.IGNORECASE))
+    for sig, w, p in (
+        ("support_trigger_enabler", 3.0, r"\btrigger(?:s|ing|ed)?\b"),
+        (
+            "support_repeat_multicast",
+            2.5,
+            r"\b(?:echo(?:es)?|repeat(?:s|ing)?|cascade|seal(?:s|ing)?)\b",
+        ),
+        (
+            "support_limit_bypass",
+            3.5,
+            r"\bignore (?:the )?(?:usual )?[\w ]*?limit\b|\bincreas\w* (?:their|its) limit\b",
+        ),
+        ("support_level_scaling", 2.5, r"\bmany additional levels\b|\bincreasing the level\b"),
+        (
+            "support_rule_rewrite",
+            3.0,
+            r"\bas inverted\b|\bcontribute to\b|\binstead of\b|\binstead\b",
+        ),
+        ("support_ground_creation", 2.0, r"\bcreate (?:an? )?areas?\b|\bground\b|\bfissures?\b"),
+        ("support_mark_enabler", 1.5, r"\bmark(?:s|ed)?\b"),
+    )
+)
+
+
+def _score_support(text: str, *, lineage: bool) -> tuple[float, list[str]]:
+    """Support / lineage-support leverage from generic rule-rewrite grammar (no name lists)."""
+    hits = [(sig, w) for sig, w, pat in _SUPPORT_SIGNAL_RULES if pat.search(text)]
+    score = sum(w for _sig, w in hits)
+    signals = [sig for sig, _w in hits]
+    if hits and lineage:
+        score += 2.0
+        signals.append("lineage_support_unique_rule")
+    return score, signals
 
 
 class SkillSleeperCandidate(Poe2Model):
@@ -284,14 +321,13 @@ def scan_mechanical_sleepers(
         alt_q_ascendancies = _discover_alt_quality_ascendancies(con, tables, resolved_db)
         sm_map = _load_best_skill_mechanics(con, tables)
 
-        # 1. Collect and score live non-support skills
+        # 1. Collect and score live skills, supports and lineage supports
         gem_rows = con.execute(
             """
             SELECT name, gem_kind, req_str, req_dex, req_int,
                    tags_json, quality_stats_json, alt_quality_stats_json, description
             FROM gems
             WHERE is_live_poe2 = 1
-              AND LOWER(gem_kind) NOT IN ('support', 'lineage_support')
             ORDER BY name
             """
         ).fetchall()
@@ -465,6 +501,16 @@ def scan_mechanical_sleepers(
                 signals.append("alt_quality_more_multiplier")
                 has_alt_q_leverage = True
 
+            kind_low = str(ginfo["gem_kind"]).lower()
+            is_support = kind_low in _SUPPORT_KINDS
+            if is_support:
+                sup_score, sup_signals = _score_support(
+                    " ".join([str(ginfo["description"]), *const_lines]),
+                    lineage=kind_low == "lineage_support",
+                )
+                score += sup_score
+                signals.extend(sup_signals)
+
             is_crossbow = (
                 "CrossbowSkill" in types or "ammunition" in tags_low or "grenade" in tags_low
             )
@@ -489,8 +535,11 @@ def scan_mechanical_sleepers(
                 "is_crossbow": is_crossbow,
                 "ground_inherit_pct": ground_inherit_pct,
                 "ground_ailment": ground_ailment,
+                "is_support": is_support,
             }
             raw_skill_records[low] = rec
+            if is_support:
+                continue
             if ground_inherit_pct > 0 and "CreatesGroundEffect" in types:
                 ground_primers.append(rec)
             if "InteractsWithElementalGround" in types:
@@ -553,7 +602,7 @@ def scan_mechanical_sleepers(
             for cand in raw_skill_records.values():
                 if cand["low"] == primer["low"]:
                     continue
-                if cand["ground_inherit_pct"]:
+                if cand["ground_inherit_pct"] or cand["is_support"]:
                     continue
                 c_elems: set[str] = cand["elements"]  # type: ignore[assignment]
                 if p_elems and not (p_elems & c_elems):

@@ -29,6 +29,8 @@ Pull requests back to this repository are welcome.
 uv run ruff check . && uv run python scripts/check_legal.py && uv run pytest -v && uv run poe2 version --json
 ```
 
+Discovery engine gates (Recall@20, Explanation, Noise@20, AST name audit, rename invariance): `uv run python -m benchmarks.discovery.runners --out /tmp/disc --report`.
+
 ## Release verification
 
 - Install the built wheel in a clean environment. Run `poe2 version --json` and `poe2 doctor --json` outside the checkout.

@@ -80,6 +80,12 @@ _COLD_IMPORT_LEAF_FIRST = (
     "poe2brain.discovery.mig.pob2_blindspot",
     "poe2brain.discovery.mig.build",
     "poe2brain.discovery.mig",
+    "poe2brain.discovery.generators.context",
+    "poe2brain.discovery.generators.structural",
+    "poe2brain.discovery.generators.signals",
+    "poe2brain.discovery.generators.base",
+    "poe2brain.discovery.generators.engine",
+    "poe2brain.discovery.generators",
     "poe2brain.discovery",
     # PoB
     "poe2brain.pob.bridge",
@@ -118,6 +124,7 @@ _COLD_IMPORT_REVERSE = (
     "poe2brain.ninja",
     "poe2brain.filters",
     "poe2brain.discovery.mig",
+    "poe2brain.discovery.generators",
 )
 
 

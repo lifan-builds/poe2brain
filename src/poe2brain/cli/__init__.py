@@ -660,6 +660,12 @@ def _build_typer_app() -> Any:
             "Start with 'restyle semi_strict' for a NeverSink-based filter (base-only by default).",
         ),
         (
+            "discover",
+            "poe2brain.cli.discover_cmds",
+            "discover_app",
+            "Phase 2 mechanic discovery: MIG, M1-M5 generators, structural detectors.",
+        ),
+        (
             "auth",
             "poe2brain.cli.setup_cmds",
             "auth_app",

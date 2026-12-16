@@ -17,6 +17,7 @@ from pydantic import Field
 from poe2brain.config import POE2_PATCH, get_pob2_dir
 from poe2brain.i18n.resolver import translate_query
 from poe2brain.knowledge.db import GamedataDB
+from poe2brain.knowledge.mechanics_overlay import overlay_fact_rows
 from poe2brain.models.common import Poe2Model
 from poe2brain.models.knowledge import (
     MechanicFact,
@@ -788,6 +789,7 @@ def explain_mechanic(
     expanded_topic = TOPIC_ABBREVIATIONS.get(low_raw, q_raw)
 
     all_facts = db.query_all("SELECT * FROM mechanics_facts")
+    all_facts = [*all_facts, *overlay_fact_rows(str(r["slug"]) for r in all_facts)]
     tokens = [
         t.lower() for t in extract_query_tokens(expanded_topic) if t.lower() not in FTS_STOPWORDS
     ]
@@ -804,7 +806,7 @@ def explain_mechanic(
     n_tokens = len(expanded_tokens)
     required_groups = n_tokens if n_tokens <= 2 else (n_tokens // 2) + 1
 
-    fact_by_slug: dict[str, sqlite3.Row] = {}
+    fact_by_slug: dict[str, sqlite3.Row | dict] = {}
     fact_words_by_slug: dict[str, tuple[set[str], str]] = {}
 
     for row in all_facts:

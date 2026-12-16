@@ -154,7 +154,7 @@ def test_hypotheses_are_sealed_before_ground_truth_is_mounted(
 
 def test_baseline_and_oracle_scores(bench: tuple[Path, dict]) -> None:
     out, res = bench
-    for run in ("baseline", "oracle"):
+    for run in ("baseline", "engine", "oracle"):
         for doc in _load_dir(out / "hypotheses" / run, "SNAP-*.json").values():
             jsonschema.validate(doc, _schema("hypothesis_schema.json"))
     oracle = res["oracle"]

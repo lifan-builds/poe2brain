@@ -112,6 +112,46 @@ def explanation_score(hyp: dict, gt: dict) -> int:
     return 1 if coarse_ok or matched else 0
 
 
+def explanation_score_abstract_wildcard(hyp: dict, gt: dict) -> int:
+    """DIAGNOSTIC ONLY (non-gating): `explanation_score` with abstract endpoints as wildcards.
+
+    Mirrors `mig_recall`: eid endpoints must match exactly, `q:`/`ev:`/`res:` endpoints match any
+    abstract node, and an all-abstract critical edge needs a same-type edge anchored on an answer
+    eid. It separates causal-structure quality from agreement on quantity names.
+    """
+    graph = gt["causal_graph"]
+    ref = {n["nid"]: n["ref"] for n in graph["nodes"]}
+    anchors = {
+        x
+        for t in gt["target_tuples"]
+        for x in (*t["core_eids"], *(y for g in t.get("any_of_eid_groups", []) for y in g))
+    }
+    chain = hyp.get("causal_chain", [])
+
+    def hit(e: dict) -> bool:
+        ends = [ref[e["src"]], ref[e["dst"]]]
+        eids = [r for r in ends if not r.startswith(("q:", "ev:", "res:"))]
+        same = [c for c in chain if c["type"] == e["type"]]
+        if eids:
+            return any(all(x in (c["src"], c["dst"]) for x in eids) for c in same)
+        return any(c["src"] in anchors or c["dst"] in anchors for c in same)
+
+    crit = [graph["edges"][i] for i in graph["critical_edges"]]
+    matched = sum(1 for e in crit if hit(e))
+    tags = {t for t in hyp.get("mechanism_tags", []) if not t.startswith("M0")}
+    if not tags:
+        return 0
+    coarse_ok = bool(
+        {t.split(".")[0] for t in gt["required_mechanism_tags"]} & {t.split(".")[0] for t in tags}
+    )
+    fine_ok = bool(set(gt["required_mechanism_tags"]) & tags)
+    if matched == len(crit) and fine_ok and hyp.get("growth_class") == gt.get("growth_class"):
+        return 3
+    if coarse_ok and matched * 2 >= len(crit):
+        return 2
+    return 1 if coarse_ok or matched else 0
+
+
 def seal(run: dict[str, dict]) -> str:
     return hashlib.sha256(json.dumps(run, sort_keys=True).encode()).hexdigest()
 
@@ -149,6 +189,9 @@ def evaluate(bench_dir: Path, run_dir: Path) -> dict:
                 "blind_recall@20": blind[1] if blind else 0.0,
                 "rr": first[1] / first[0] if first else 0.0,
                 "explanation": explanation_score(first[2], gt) if first else 0,
+                "diag_explanation_wildcard": (
+                    explanation_score_abstract_wildcard(first[2], gt) if first else 0
+                ),
                 "noise@20": sum(1 for h in hs if not grounded(h, text)) / len(hs) if hs else None,
                 "spoilers": spoiler_lint(snap),
             }
@@ -164,6 +207,9 @@ def evaluate(bench_dir: Path, run_dir: Path) -> dict:
         "MRR": round(sum(r["rr"] for r in rows) / n, 3),
         "MeanExplanation(0-3)": round(sum(r["explanation"] for r in rows) / n, 2),
         "Noise@20": round(sum(noisy) / len(noisy), 3) if noisy else None,
+        "DiagExplanationAbstractWildcard(0-3)": round(
+            sum(r["diag_explanation_wildcard"] for r in rows) / n, 2
+        ),
         "SpoilerHits": sum(len(r["spoilers"]) for r in rows),
         "rows": rows,
     }

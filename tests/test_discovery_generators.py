@@ -1,0 +1,424 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
+"""PR-3 + PR-4 gates: Layer 2 M1-M5 generators (`poe2brain.discovery.generators`) and the
+blind-spot upgrades they rely on (conditional restrictions, per-skill statMap, runtime parseMod
+coverage, structural detectors, support-gem sleepers, supplemental mechanics facts)."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import jsonschema
+import pytest
+from typer.testing import CliRunner
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from benchmarks.discovery import runners  # noqa: E402
+from benchmarks.discovery.evaluator import score  # noqa: E402
+from benchmarks.discovery.evaluator.zero_hardcoding_audit import audit  # noqa: E402
+from benchmarks.discovery.snapshot_builder import build_benchmark  # noqa: E402
+
+from poe2brain.discovery.generators import discover  # noqa: E402
+from poe2brain.discovery.generators.base import Signals  # noqa: E402
+from poe2brain.discovery.generators.context import build_context  # noqa: E402
+from poe2brain.discovery.generators.m3_cycles import generate as m3_generate  # noqa: E402
+from poe2brain.discovery.generators.structural import (  # noqa: E402
+    count_quality_breakpoints,
+    curse_count_scaler,
+    percent_max_life_debuff,
+    quality_breakpoints,
+    scan_sqlite,
+    stored_debuff_bonus,
+    unmodeled_spread_projectiles,
+)
+from poe2brain.discovery.mig import build_mig  # noqa: E402
+from poe2brain.discovery.mig.extract_text import extract_line  # noqa: E402
+from poe2brain.discovery.mig.pob2_blindspot import (  # noqa: E402
+    blindspot_edges,
+    load_blindspots,
+    load_parse_coverage,
+    run_parse_coverage,
+    skill_statmap_keys,
+)
+
+SCHEMA = json.loads(
+    (REPO_ROOT / "benchmarks/discovery/schemas/hypothesis_schema.json").read_text("utf-8")
+)
+DB = REPO_ROOT / "data" / "poe2.sqlite"
+
+
+@pytest.fixture(autouse=True)
+def _isolated_parse_coverage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import poe2brain.discovery.mig.pob2_blindspot as blindspot
+
+    monkeypatch.setattr(blindspot, "default_coverage_path", lambda: tmp_path / "coverage.json")
+
+
+@pytest.fixture(scope="module")
+def bench(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict]:
+    out = tmp_path_factory.mktemp("gen_bench")
+    import poe2brain.discovery.mig.pob2_blindspot as blindspot
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(blindspot, "default_coverage_path", lambda: out / "coverage.json")
+        build_benchmark(out)
+        run = out / "hypotheses" / "engine"
+        run.mkdir(parents=True)
+        for f in sorted((out / "fixtures").glob("SNAP-*.json")):
+            doc = discover(json.loads(f.read_text("utf-8")))
+            (run / f.name).write_text(json.dumps(doc), encoding="utf-8")
+        return out, score.evaluate(out, run)
+
+
+# --- PR-4 benchmark gates -------------------------------------------------------------------
+
+
+def test_engine_meets_recall_and_noise_gates_on_12_sealed_cases(bench: tuple[Path, dict]) -> None:
+    out, res = bench
+    assert res["n"] == 12 and res["SpoilerHits"] == 0
+    assert res["Recall@20"] >= 0.75, res
+    assert res["BlindRecall@20"] >= 0.75, res
+    assert res["Noise@20"] is not None and res["Noise@20"] <= 0.25, res
+    # Official explanation needs exact agreement on GT quantity names; the MIG vocabulary is
+    # generic, so this is a regression floor, not the PR-4 >= 2.0 gate (see PR notes).
+    assert res["MeanExplanation(0-3)"] >= 1.0
+    assert res["DiagExplanationAbstractWildcard(0-3)"] >= res["MeanExplanation(0-3)"]
+    for f in sorted((out / "hypotheses" / "engine").glob("SNAP-*.json")):
+        doc = json.loads(f.read_text("utf-8"))
+        jsonschema.validate(doc, SCHEMA)
+        assert 0 < len(doc["hypotheses"]) <= 20
+        assert [h["rank"] for h in doc["hypotheses"]] == list(range(1, len(doc["hypotheses"]) + 1))
+
+
+def test_engine_is_rename_invariant_on_all_12_cases(bench: tuple[Path, dict]) -> None:
+    out, _ = bench
+    inv = runners.rename_invariance(out)
+    assert inv["n"] == 12 and inv["invariant"] == 12, inv["rows"]
+
+
+def test_generators_have_zero_hardcoded_entity_names() -> None:
+    report = audit([REPO_ROOT / "src" / "poe2brain" / "discovery"])
+    assert report["files"] >= 16
+    assert report["violations"] == 0, report["items"]
+
+
+def test_engine_output_is_deterministic(bench: tuple[Path, dict]) -> None:
+    out, _ = bench
+    f = sorted((out / "fixtures").glob("SNAP-*.json"))[0]
+    snap = json.loads(f.read_text("utf-8"))
+    assert discover(snap) == discover(snap)
+
+
+# --- 4939700979: conditional restrictions vs hypothetical exceptions ------------------------
+
+
+def test_conditional_restriction_keeps_cap_edge_with_condition() -> None:
+    def caps(line: str) -> list:
+        return [e for e in extract_line("E1", line, "stat_template") if e.type == "caps_or_clamps"]
+
+    (cap,) = caps("If you have Rage you cannot Ignite")
+    assert cap.bound == "cannot"
+    assert cap.condition == "conditional:you_have_rage_you"
+    assert not caps("Explosions are Hits for Ignite unless the source states it cannot Ignite.")
+    assert not caps("Hits Ignite if the skill states it cannot Ignite")
+    assert [e.condition for e in caps("Cannot Ignite")] == ["hard_caps"]
+
+
+# --- G-03 / G-04: PoB2 blind-spot coverage --------------------------------------------------
+
+
+def _checkout(tmp_path: Path) -> Path:
+    src = tmp_path / "src"
+    (src / "Data" / "Skills").mkdir(parents=True)
+    (src / "Modules").mkdir()
+    (src / "Data" / "ModCache.lua").write_text(
+        'c["Hits inflict Mystery for 8 seconds"]={nil,"Hits inflict Mystery for 8 seconds"}\n'
+        'c["40% increased Widget"]={nil,"40% increased Widget"}\n'
+        'c["10% increased Widget"]={{[1]={name="Widget",type="INC",value=10}},nil}\n',
+        encoding="utf-8",
+    )
+    (src / "Data" / "SkillStatMap.lua").write_text('["mapped_damage_per_stage"] = {\n}', "utf-8")
+    (src / "Data" / "Skills" / "sup_x.lua").write_text(
+        'skills["SupportX"] = {\n\tstatMap = {\n\t\t["support_x_ignite_effect_+%_final"] = {\n'
+        '\t\t\tmod("AilmentMagnitude", "MORE", nil),\n\t\t},\n\t},\n\tbaseFlags = {\n\t},\n}\n',
+        encoding="utf-8",
+    )
+    return src
+
+
+def test_per_skill_statmap_blocks_count_as_handled(tmp_path: Path) -> None:
+    src = _checkout(tmp_path)
+    text = (src / "Data" / "Skills" / "sup_x.lua").read_text("utf-8")
+    assert skill_statmap_keys(text) == {"support_x_ignite_effect_+%_final"}
+    spots = load_blindspots(src)
+    assert "support_x_ignite_effect_+%_final" in spots.handled_stat_ids
+    snap = {
+        "entities": [
+            {
+                "eid": "E1",
+                "name": "Alpha",
+                "text": [],
+                "stat_ids": [
+                    "support_x_ignite_effect_+%_final",
+                    "unmapped_damage_per_stage",
+                ],
+            }
+        ]
+    }
+    assert [e.evidence[0] for e in blindspot_edges(snap, spots)] == ["unmapped_damage_per_stage"]
+
+
+def test_runtime_parse_coverage_overrides_modcache(tmp_path: Path) -> None:
+    src = _checkout(tmp_path)
+    spots = load_blindspots(src, coverage_path=tmp_path / "none.json")
+    assert spots.mod_status("40% increased Widget") is None  # parsed elsewhere in the cache
+    assert spots.mod_status("Hits inflict Mystery for 3 seconds") == "nil"
+    calls: list[list[str]] = []
+
+    def fake_parser(lines: list[str], src_dir: Path) -> list[str]:
+        calls.append(lines)
+        return ["ok" if "Mystery" in ln else "nil" for ln in lines]
+
+    cov = tmp_path / "cov.json"
+    lines = ["Hits inflict Mystery for 8 seconds", "Brand new line nobody cached"]
+    summary = run_parse_coverage(lines, src_dir=src, out_path=cov, parser=fake_parser)
+    assert summary["counts"] == {"nil": 1, "ok": 1} and calls == [sorted(lines)]
+    assert load_parse_coverage(cov)["brand new line nobody cached"] == "nil"
+    spots = load_blindspots(src, coverage_path=cov)
+    assert spots.coverage_source == str(cov)
+    assert spots.mod_status("Hits inflict Mystery for 3 seconds") is None
+    assert spots.mod_status("Brand new line nobody cached") == "nil"
+    snap = {
+        "entities": [
+            {"eid": "E1", "name": "Alpha", "text": ["Brand new line nobody cached"], "stat_ids": []}
+        ]
+    }
+    (edge,) = blindspot_edges(snap, spots)
+    assert (edge.extractor, edge.condition) == ("pob2_modcache_nil", "nil")
+    missing = run_parse_coverage(lines, src_dir=tmp_path / "nope", parser=fake_parser)
+    assert missing["available"] is False
+
+
+def _real_runtime() -> bool:
+    from poe2brain.config import get_pob2_paths
+    from poe2brain.discovery.mig.pob2_blindspot import find_pob2_src
+
+    return find_pob2_src() is not None and get_pob2_paths().luajit_bin.is_file()
+
+
+@pytest.mark.skipif(not _real_runtime(), reason="PoB2 checkout + LuaJIT not mounted")
+def test_real_parsemod_coverage_runs_headless(tmp_path: Path) -> None:
+    lines = ["Attack Hits inflict Spectral Fire for 8 seconds", "10% increased Damage"]
+    summary = run_parse_coverage(lines, out_path=tmp_path / "cov.json")
+    assert summary["available"] and summary["lines"] == 2
+    cov = json.loads((tmp_path / "cov.json").read_text("utf-8"))["lines"]
+    assert cov == {lines[0]: "nil", lines[1]: "ok"}
+
+
+# --- G-16 structural detectors (generic fixtures) -------------------------------------------
+
+
+def test_quality_breakpoints_floor_count_stats() -> None:
+    bps = quality_breakpoints(0.1)
+    assert [b["added"] for b in bps] == [2, 2, 3, 4, 4]
+    assert [b["relative_gain"] for b in bps] == [3.0, 3.0, 4.0, 5.0, 5.0]
+    assert bps[1]["next_breakpoint_quality"] == 30
+    hits = count_quality_breakpoints(
+        ["base_number_of_projectiles: 0.1 per 1% quality", "damage_+%: 2 per 1% quality"]
+    )
+    assert [h["stat_id"] for h in hits] == ["base_number_of_projectiles"]
+
+
+def test_percent_max_life_debuff_and_stored_bonus() -> None:
+    hit = percent_max_life_debuff(
+        "Your Mire applies Rot on enemies, causing them to gain 3% of their maximum Life as "
+        "Frostbite per second"
+    )
+    assert hit == {"percent_per_second": 3.0, "debuff": "Frostbite"}
+    assert stored_debuff_bonus(10_000, 100_000, 2.0, 5.0) == 10_000
+    assert stored_debuff_bonus(50_000, 100_000, 2.0, 5.0) == pytest.approx(10_000)
+    assert stored_debuff_bonus(90_000, 100_000, 2.0, 60.0) == pytest.approx(50_000)
+
+
+def test_curse_count_scaler_and_spread_projectiles() -> None:
+    flags = curse_count_scaler(
+        [
+            "Curses you inflict ignore Curse limit",
+            "Gain 20% of Damage as Extra Fire per Curse on target",
+        ]
+    )
+    assert flags == {
+        "per_curse": True,
+        "ignores_curse_limit": True,
+        "infinite_duration": False,
+        "unbounded": True,
+    }
+    assert curse_count_scaler(["10% increased Curse Duration"]) is None
+    assert unmodeled_spread_projectiles(["Projectile"], ["Fires 5 Projectiles in a spread"]) == {
+        "projectiles": 5.0,
+        "spread_wording": True,
+        "sheet_dps_upper_multiplier": 5.0,
+    }
+    assert (
+        unmodeled_spread_projectiles(["Projectile", "Barrageable"], ["Fires 5 Projectiles"]) is None
+    )
+
+
+def test_structural_detectors_over_live_sqlite() -> None:
+    found = scan_sqlite(DB)
+    pb = next(x for x in found["quality_breakpoints"] if x["name"] == "Plasma Blast")
+    assert [b["added"] for b in pb["hits"][0]["breakpoints"]] == [2, 2, 3, 4, 4]
+    assert "Plasma Blast" in {x["name"] for x in found["unmodeled_spread_projectiles"]}
+    assert "Sanguinic Corruption" in {x["name"] for x in found["percent_max_life_debuff"]}
+    coil = next(x for x in found["curse_count_scaler"] if x["name"] == "Liminal Coil")
+    assert coil["ignores_curse_limit"] is True
+
+
+def _snap(entities: list[dict], facts: list[dict] | None = None) -> dict:
+    ents = [
+        {
+            "kind": "unique",
+            "tags": [],
+            "skill_types": [],
+            "stat_ids": [],
+            "quality_text": [],
+            "alt_quality_text": [],
+            **e,
+        }
+        for e in entities
+    ]
+    return {"snapshot_id": "SNAP-TEST", "entities": ents, "mechanics_facts": facts or []}
+
+
+def test_never_ignite_pruner_and_loop_gain_gate() -> None:
+    snap = _snap(
+        [
+            {"eid": "E1", "name": "Alpha", "text": ["(75-100)% increased Ignite Magnitude"]},
+            {
+                "eid": "E2",
+                "name": "Beta",
+                "text": [
+                    "Deals 50% of Ignite Magnitude as unscalable Fire damage",
+                    "Cannot Ignite",
+                ],
+            },
+        ]
+    )
+    ctx = build_context(snap, build_mig(snap, use_pob2=False))
+    assert "ignite" in ctx.blocked["E2"]
+    assert not any("ignite" in p.node for p in ctx.writes["E2"])
+    assert ctx.link_weight("E1", "E2") > 0 and ctx.link_weight("E2", "E1") == 0
+    loop = _snap(
+        [
+            {"eid": "E1", "name": "Alpha", "text": ["Gain 1 Rage when you Consume a Corpse"]},
+            {"eid": "E2", "name": "Beta", "text": ["Consumes 5 Rage to create a Corpse"]},
+            *(
+                {"eid": f"E{i}", "name": f"D{i}", "text": [f"{i}% increased Armour"]}
+                for i in range(3, 7)
+            ),
+        ]
+    )
+    lctx = build_context(loop, build_mig(loop, use_pob2=False))
+    cands = m3_generate(lctx, Signals(lctx))
+    assert any(set(c.core) == {"E1", "E2"} for c in cands)
+    assert all(c.growth != "polynomial" or c.loop_gain is not None for c in cands)
+
+
+def test_zero_cap_boundary_requires_summed_reductions(tmp_path: Path) -> None:
+    def run(reductions: list[int]) -> dict:
+        ents = [
+            {
+                "eid": "E0",
+                "name": "Pact",
+                "kind": "ascendancy_node",
+                "text": [
+                    "Maximum Ember is equal to your Maximum Mana",
+                    "When you reach maximum Ember, take Fire Damage equal to 100% of your "
+                    "maximum Life",
+                ],
+            }
+        ]
+        ents += [
+            {"eid": f"E{i + 1}", "name": f"R{i}", "text": [f"{r}% reduced maximum Mana"]}
+            for i, r in enumerate(reductions)
+        ]
+        return discover(_snap(ents), use_pob2=False)
+
+    full = run([40, 35, 30])
+    top = next(h for h in full["hypotheses"] if h["core_eids"] == ["E0"])
+    assert "M5.zero_cap_boundary" in top["mechanism_tags"]
+    assert top["growth_class"] == "resource_free"
+    assert set(top["support_eids"]) >= {"E1", "E2", "E3"}
+    short = run([20, 10])
+    weak = next(h for h in short["hypotheses"] if h["core_eids"] == ["E0"])
+    assert weak["growth_class"] != "resource_free"
+    assert "summed reductions stay below 100%" in weak.get("uncertainty", [])
+
+
+def test_hypotheses_are_grounded_by_complete_source_lines(bench: tuple[Path, dict]) -> None:
+    out, _ = bench
+    for f in sorted((out / "fixtures").glob("SNAP-*.json")):
+        snap = json.loads(f.read_text("utf-8"))
+        text = score.corpus(snap)
+        doc = json.loads((out / "hypotheses" / "engine" / f.name).read_text("utf-8"))
+        assert all(score.grounded(h, text) for h in doc["hypotheses"]), f.name
+
+
+# --- G-17 support / lineage-support sleepers -----------------------------------------------
+
+
+def test_sleeper_scanner_scores_support_and_lineage_gems() -> None:
+    from poe2brain.knowledge.sleeper_scanner import scan_mechanical_sleepers
+
+    report = scan_mechanical_sleepers(limit=40)
+    kinds = {s.gem_kind for s in report.top_skills}
+    assert "lineage_support" in kinds
+    sup = [s for s in report.top_skills if s.gem_kind in ("support", "lineage_support")]
+    assert all(any(x.startswith(("support_", "patch_")) for x in s.leverage_signals) for s in sup)
+    support_names = {s.name for s in sup}
+    assert not any(set(c.skills) & support_names for c in report.top_combos)
+
+
+# --- G-07 supplemental Blood Fever mechanics fact ------------------------------------------
+
+
+def test_blood_fever_overlay_fact_is_served_without_touching_sqlite() -> None:
+    from poe2brain.knowledge.db import GamedataDB
+    from poe2brain.knowledge.mechanics import explain_mechanic
+    from poe2brain.knowledge.mechanics_overlay import overlay_fact_rows
+
+    rows = overlay_fact_rows([])
+    assert [r["slug"] for r in rows] == ["blood_fever_percent_max_life_cb"]
+    assert overlay_fact_rows(["blood_fever_percent_max_life_cb"]) == []
+    fact = rows[0]
+    assert "2% of its maximum Life per second" in str(fact["poe2_live_rule"])
+    assert "prevents Damage over time from removing Corrupted Blood" in str(fact["poe2_live_rule"])
+    exp = explain_mechanic(GamedataDB(auto_sync=False), "blood fever")
+    assert exp.facts and exp.facts[0].slug == "blood_fever_percent_max_life_cb"
+    assert percent_max_life_debuff(
+        "Your Blood Ground applies Blood Fever on enemies, causing them to gain 2% of their "
+        "maximum Life as Corrupted Blood per second"
+    ) == {"percent_per_second": 2.0, "debuff": "Corrupted Blood"}
+
+
+# --- CLI ------------------------------------------------------------------------------------
+
+
+def test_discover_cli_run_and_structural(bench: tuple[Path, dict]) -> None:
+    from poe2brain.cli import app
+
+    out, _ = bench
+    f = sorted((out / "fixtures").glob("SNAP-*.json"))[0]
+    runner = CliRunner()
+    res = runner.invoke(app, ["discover", "run", str(f), "--top-k", "5", "--json"])
+    assert res.exit_code == 0, res.output
+    doc = json.loads(res.stdout)
+    assert doc["schema_version"] == "discovery-hypotheses/1" and len(doc["hypotheses"]) <= 5
+    res = runner.invoke(app, ["discover", "structural", "--json"])
+    assert res.exit_code == 0, res.output
+    assert set(json.loads(res.stdout)) >= {"quality_breakpoints", "curse_count_scaler"}

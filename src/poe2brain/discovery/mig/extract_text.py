@@ -26,7 +26,6 @@ _PER_SUBJECTS = (
     ("mana spent", "mana_spent"),
     ("stage", "stage"),
     ("stack", "stack"),
-    ("time", "occurrence"),
     ("charge", "charge"),
     ("pierce", "pierce"),
     ("fragment", "fragment"),
@@ -38,6 +37,7 @@ _PER_SUBJECTS = (
     ("energy shield", "energy_shield"),
     ("mana", "mana"),
     ("life", "life"),
+    ("time", "occurrence"),
 )
 _EVENTS = (
     ("killed", "kill"),
@@ -96,7 +96,26 @@ class TextRule:
     skip_hypothetical: bool = False
 
 
-_HYPOTHETICAL_RE = re.compile(r"\b(?:unless|if|except|whether)\b[^.;,]*$", re.IGNORECASE)
+_EXCEPTION_RE = re.compile(r"\b(?:unless|except|whether)\b[^.;,]*$", re.IGNORECASE)
+_CONDITION_RE = re.compile(r"\bif\b([^.;,]*)$", re.IGNORECASE)
+_REPORTED_RE = re.compile(r"\b(?:states?|stated|specif\w*|says?|would|could)\b", re.IGNORECASE)
+_RANGE = r"\(?(?:\d+(?:\.\d+)?-)?(\d+(?:\.\d+)?)\)?"
+
+
+def restriction_condition(prefix: str) -> str | None | bool:
+    """`False` for a hypothetical exception, `None` if unconditional, else the condition slug.
+
+    "unless the source states it cannot Ignite" is an exception; "If you have Rage you cannot
+    Ignite" is a restriction that holds under a condition.
+    """
+    if _EXCEPTION_RE.search(prefix):
+        return False
+    cond = _CONDITION_RE.search(prefix)
+    if cond is None:
+        return None
+    if _REPORTED_RE.search(cond.group(1)):
+        return False
+    return "conditional:" + (_slug(cond.group(1))[:48] or "unspecified")
 
 
 def _r(
@@ -159,7 +178,14 @@ RULES: tuple[TextRule, ...] = (
     _r(
         "cost_conversion",
         "modifies_tag_or_conversion",
-        r"\b(?:mana|life) costs? (?:are )?converted to (?:life|mana)",
+        r"\b(?:mana|life) costs? (?:are )?converted to (life|mana)",
+        lambda m: f"q:{_slug(m.group(1))}_cost",
+    ),
+    _r(
+        "cost_modifier",
+        "scales_per_stack_or_projectile",
+        r"\b(?:increased|reduced|more|less) (?:mana |life )?costs? of skills\b|"
+        r"\b(?:increased|reduced|more|less) skill (?:mana |life )?costs?\b",
         "q:skill_cost",
     ),
     _r(
@@ -175,7 +201,7 @@ RULES: tuple[TextRule, ...] = (
         "per_subject",
         "scales_per_stack_or_projectile",
         r"\b(?:per|for each|for every) (?:\d+(?:\.\d+)? )?(?:total )?"
-        r"((?!second\b)[a-z]+(?: [a-z]+)?)",
+        r"((?!second\b)[a-z]+(?: [a-z]+){0,3})",
         lambda m: _per(m.group(1)),
     ),
     _r(
@@ -187,6 +213,31 @@ RULES: tuple[TextRule, ...] = (
         gain=lambda m: _num(m.group(1) or m.group(2)),
     ),
     _r(
+        "magnitude_amp",
+        "scales_per_stack_or_projectile",
+        rf"\b(?:increased|more) (?:magnitude of ({_AILMENTS})|({_AILMENTS}) magnitude)",
+        lambda m: (
+            "q:"
+            + _slug(m.group(1) or m.group(2)).replace("damaging_ailments", "ailment").rstrip("s")
+            + "_magnitude"
+        ),
+    ),
+    _r(
+        "per_quality_count",
+        "scales_per_stack_or_projectile",
+        r"^\s*[a-z][a-z0-9_%+]*(?:number_of|maximum|limit|additional|_count|chains|pierce)"
+        r"[a-z0-9_%+]*\s*:\s*(\d+(?:\.\d+)?) per 1% quality\s*$",
+        "q:quality_breakpoint",
+        gain=_count(1),
+    ),
+    _r(
+        "pierce_source",
+        "scales_per_stack_or_projectile",
+        r"\bchance to pierce\b|\bpierces? (?:an additional|all|\d+)\b|"
+        r"\bcount as having pierced\b|\binherit its pierce count\b",
+        "q:pierce",
+    ),
+    _r(
         "compound",
         "scales_per_stack_or_projectile",
         r"\bcompound|\bmultiplying (?:its|their) magnitude by",
@@ -196,7 +247,7 @@ RULES: tuple[TextRule, ...] = (
     _r(
         "consumes",
         "consumes_resource",
-        rf"\bconsum(?:e|es|ing)s? (?:the |an? |all |up to \d+ (?:additional )?)?"
+        rf"\bconsum(?:e|es|ing)s? (?:the |an? |all |\d+ |up to \d+ (?:additional )?)?"
         rf"(?:[a-z']+ ){{0,3}}?"
         rf"({_RESOURCES})\b",
         lambda m: _res(m.group(1)),
@@ -257,6 +308,19 @@ RULES: tuple[TextRule, ...] = (
     ),
     _r("revive", "produces_resource", r"\brevive", "res:minion"),
     _r(
+        "ailment_apply",
+        "produces_resource",
+        r"\b(freeze|chill|shock|ignite|poison|bleed)(?:ing)? buildup\b|"
+        r"\b(?:chance to|always) (freeze|chill|shock|ignite|poison|bleed)\b|"
+        r"\b(freez|chill|shock|ignit|poison)(?:es|s|ing) enemies\b",
+        lambda m: _res(
+            {"freez": "freeze", "ignit": "ignite"}.get(
+                (m.group(1) or m.group(2) or m.group(3)).lower(),
+                (m.group(1) or m.group(2) or m.group(3)).lower(),
+            )
+        ),
+    ),
+    _r(
         "creates",
         "produces_resource",
         r"\bcreat(?:e|es|ing) (?:an? )?(?:\w+ ){0,2}?"
@@ -267,7 +331,8 @@ RULES: tuple[TextRule, ...] = (
     _r(
         "when_event",
         "triggers_on_event",
-        r"\b(?:when|whenever|upon|on) (?:(?:you|an|one|of|your|a|the|enemies|enemy|by)\s+){0,4}"
+        r"\b(?:when|whenever|upon|on|once) "
+        r"(?:(?:you|an|one|of|your|a|the|enemies|enemy|by)\s+){0,4}"
         r"(?:[a-z]+ ){0,2}?(killed|kill|death|dies|use|reaching|reach|hitting|hit|expir\w*|impact|"
         r"ignited|consum\w*|block\w*)\b",
         lambda m: _event(m.group(1)),
@@ -286,6 +351,20 @@ RULES: tuple[TextRule, ...] = (
         r"\benem(?:y|ies) killed\b|\bon kill\b|\boverkill",
         "ev:kill",
         inbound=True,
+    ),
+    _r(
+        "minion_life_drain",
+        "triggers_on_event",
+        r"\bremoves? (\d+)% of [^.]*\blife from (?:a |an |one )?(?:nearby )?minion",
+        "ev:death",
+        gain=_pct(1),
+    ),
+    _r(
+        "self_damage",
+        "triggers_on_event",
+        r"\btake (?:[a-z]+ )?damage equal to\b",
+        "ev:hit",
+        condition="self_damage",
     ),
     _r(
         "triggers_skill",
@@ -327,14 +406,14 @@ RULES: tuple[TextRule, ...] = (
     _r(
         "max_equals",
         "caps_or_clamps",
-        r"\bmaximum [a-z ]+ is equal to your maximum (?:life|mana|energy shield)",
-        "q:linked_maximum",
+        r"\bmaximum [a-z ]+ is equal to your maximum (life|mana|energy shield)",
+        lambda m: "q:max_" + _slug(m.group(1)),
         bound=lambda m: "linked_maximum",
     ),
     _r(
         "reduced_maximum",
         "caps_or_clamps",
-        r"(\d+(?:\.\d+)?)%\)? reduced maximum (life|mana|energy shield)",
+        rf"{_RANGE}% reduced maximum (life|mana|energy shield)",
         lambda m: "q:max_" + _slug(m.group(2)),
         gain=_pct(1, -1.0),
         bound=lambda m: "reduced_maximum",
@@ -395,7 +474,8 @@ def extract_line(
     ev = tuple(dict.fromkeys(evidence)) or (line,)
     for rule in RULES:
         for m in rule.pattern.finditer(line):
-            if rule.skip_hypothetical and _HYPOTHETICAL_RE.search(line[: m.start()]):
+            cond = restriction_condition(line[: m.start()]) if rule.skip_hypothetical else None
+            if cond is False:
                 continue
             dst = rule.dst(m)
             a, b = (dst, src) if rule.inbound else (src, dst)
@@ -408,7 +488,7 @@ def extract_line(
                     ev,
                     gain=rule.gain(m) if rule.gain else None,
                     bound=rule.bound(m) if rule.bound else None,
-                    condition=rule.condition or rule.rule_id,
+                    condition=cond or rule.condition or rule.rule_id,
                     confidence=0.7,
                 )
             )
