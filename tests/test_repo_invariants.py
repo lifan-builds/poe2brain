@@ -160,3 +160,74 @@ def test_legal_header_requires_both_canonical_lines_at_start(tmp_path: Path) -> 
         assert not has_header(source)
     source.write_bytes(f"{spdx}\r\n{notice}\r\npass\r\n".encode())
     assert has_header(source)
+
+
+def test_uniques_table_is_consistent_with_patch_1_0_unique_deltas() -> None:
+    """Bundled `uniques` rows must already carry every parsed 1.0 unique delta.
+
+    Re-applying `merge_unique_1_0_delta_mods` (rerolls, additions, removals, verified rolls)
+    to the shipped rows must be a no-op; any difference is a stale row that
+    `scripts/sync_gamedata.py` failed to refresh.
+    """
+    import sqlite3
+
+    from poe2brain.knowledge.patch_deltas import load_1_0_deltas, merge_unique_1_0_delta_mods
+
+    deltas_path = REPO_ROOT / "data" / "patch_1_0_deltas.json"
+    con = sqlite3.connect(f"file:{REPO_ROOT / 'data' / 'poe2.sqlite'}?mode=ro", uri=True)
+    stale: list[str] = []
+    checked = 0
+    for delta in load_1_0_deltas(deltas_path=deltas_path):
+        if delta.entity_type != "unique" or delta.change_type == "removed" or delta.renamed_from:
+            continue
+        for name, raw in con.execute(
+            "SELECT name, explicits_json FROM uniques WHERE lower(name) = lower(?)", (delta.name,)
+        ):
+            checked += 1
+            shipped = json.loads(raw)
+            merged = merge_unique_1_0_delta_mods(name, shipped, delta=delta)
+            if merged != shipped:
+                diff = sorted(set(shipped) ^ set(merged))
+                stale.append(f"{name}: {diff}")
+    assert checked > 100
+    assert not stale, "Stale uniques rows vs patch_1_0_deltas:\n" + "\n".join(stale)
+
+    (fair,) = con.execute(
+        "SELECT explicits_json FROM uniques WHERE name = ?", ("Fairgraves' Curse",)
+    ).fetchone()
+    fair_mods = json.loads(fair)
+    assert "(200-300)% increased Flammability Magnitude" in fair_mods
+    assert "(75-100)% increased Ignite Magnitude" in fair_mods
+    assert not any(m.startswith(("(30-50)%", "(10-20)%")) for m in fair_mods)
+
+
+def test_mechanics_facts_cover_1_0_hotfixes_and_match_sqlite_and_glossary() -> None:
+    import sqlite3
+
+    facts = json.loads((REPO_ROOT / "data" / "mechanics_facts.json").read_text(encoding="utf-8"))
+    con = sqlite3.connect(f"file:{REPO_ROOT / 'data' / 'poe2.sqlite'}?mode=ro", uri=True)
+    shipped = {slug: rule for slug, rule in con.execute(
+        "SELECT slug, poe2_live_rule FROM mechanics_facts"
+    )}
+    assert shipped == {f["slug"]: f["poe2_live_rule"] for f in facts}
+
+    corpus = " ".join(f["poe2_live_rule"] + " " + f["source_ref"] for f in facts)
+    for post in ("post/6360", "post/7232", "post/8442"):
+        assert post in corpus, f"mechanics_facts missing official hotfix source {post}"
+    for needle in (
+        "Fragmentation Rounds could cause more Freeze consumption explosions than intended",
+        "Returning Projectiles copied from Blazing Vortex or Tornado Shot Tornados now deal no "
+        "damage",
+        "Forge Hammer's fissure aftershocks",
+        "Viper's Bite now has its Mana cost",
+    ):
+        assert needle in corpus
+
+    (withered,) = con.execute(
+        "SELECT definition_clean FROM keywords WHERE term = 'Withered'"
+    ).fetchone()
+    assert "5% increased Damage Over Time Taken" in withered and "10 times" in withered
+    wither_fact = next(f for f in facts if f["slug"].startswith("withered_1_0"))
+    assert "5% increased Damage over Time Taken per stack (max 10 = +50%" in (
+        wither_fact["poe2_live_rule"]
+    )

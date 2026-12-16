@@ -45,6 +45,11 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "live: marks tests requiring live external network access",
     )
+    config.addinivalue_line(
+        "markers",
+        "discovery_held_out: hindsight regression pins excluded from the blind discovery "
+        "benchmark (benchmarks/discovery flags the matching ground-truth tuple as contaminated)",
+    )
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

@@ -1,0 +1,54 @@
+{
+ "schema_version": "discovery-epoch-override/1",
+ "override_id": "E0.4-compounding-ground",
+ "rules_epoch": "E0.4",
+ "entities": [
+  {
+   "ref": "gem:Incinerate",
+   "op": "append_text",
+   "text": [
+    "Ignites from a single use of this Skill Compound if not from Ignited Ground"
+   ]
+  }
+ ],
+ "glossary": [
+  {
+   "term": "Compounding Ignite",
+   "subs": [
+    [
+     ", or when applied by Oil Ground that has been Ignited",
+     ""
+    ]
+   ]
+  }
+ ],
+ "engine_behavior": [
+  {
+   "term": "Ignited ground attribution",
+   "statement": "Ignites inflicted by an Ignited ground surface are attributed to the Skill use whose Ignite ignited that surface.",
+   "applies_to": [
+    "gem:Oil Grenade",
+    "gem:Incinerate",
+    "gem:Flame Wall",
+    "gem:Living Bomb"
+   ]
+  }
+ ],
+ "provenance": [
+  {
+   "kind": "sqlite_row",
+   "ref": "keywords Compounding Ignite 1.0 clause 'or when applied by Oil Ground that has been Ignited' removed for E0.4",
+   "date": "",
+   "note": ""
+  },
+  {
+   "kind": "bilibili_video",
+   "ref": "BV1uEiRBxE7q",
+   "date": "2026-01-08",
+   "note": "0.4 Incinerate compounding line"
+  }
+ ],
+ "notes": [
+  "0.4 Incinerate compounding line reconstructed from creator footage."
+ ]
+}

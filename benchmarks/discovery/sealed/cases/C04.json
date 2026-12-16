@@ -1,0 +1,124 @@
+{
+ "schema_version": "discovery-case/1",
+ "case_ref": "C04",
+ "rules_epoch": "E1.0",
+ "fidelity_tier": "B_text_plus_engine_behavior",
+ "epoch_overrides": [
+  "E1.0-low-mana-and-instant-flasks"
+ ],
+ "entities": [
+  "gem:Atmospheric Mana",
+  "unique:Birthright Buckle",
+  "passive:The Cup Runneth Over",
+  "unique:Belly of the Beast",
+  "gem:Herald of Thunder",
+  "gem:Arc",
+  "gem:Archmage"
+ ],
+ "distractors_per_entity": 4,
+ "glossary": [
+  "Low Mana"
+ ],
+ "ground_truth": {
+  "target_tuples": [
+   {
+    "tuple_id": "T1",
+    "core": [
+     "gem:Atmospheric Mana",
+     "unique:Birthright Buckle"
+    ],
+    "credit": 1.0
+   },
+   {
+    "tuple_id": "T2",
+    "core": [
+     "gem:Atmospheric Mana"
+    ],
+    "credit": 0.5
+   }
+  ],
+  "required_mechanism_tags": [
+   "M5.resource_gate_bypass_window",
+   "M3.flask_charge_loop"
+  ],
+  "growth_class": "resource_free",
+  "live_status": "unverified",
+  "confidence": "medium",
+  "causal_graph": {
+   "nodes": [
+    [
+     "n1",
+     "gem:Atmospheric Mana",
+     "low-mana free-cast window"
+    ],
+    [
+     "n2",
+     "unique:Birthright Buckle",
+     "instant mana flask on low mana"
+    ],
+    [
+     "n3",
+     "q:mana",
+     "mana pool"
+    ],
+    [
+     "n4",
+     "q:low_mana_event",
+     "reaching low mana"
+    ]
+   ],
+   "edges": [
+    [
+     "n4",
+     "n1",
+     "triggers_on_event",
+     "reaching Low Mana opens a 4 s window"
+    ],
+    [
+     "n1",
+     "n3",
+     "consumes_resource",
+     "insufficient mana does not prevent casts during the window"
+    ],
+    [
+     "n2",
+     "n3",
+     "produces_resource",
+     "mana flasks used on Low Mana recover instantly, lifting mana above 35%"
+    ],
+    [
+     "n3",
+     "n4",
+     "triggers_on_event",
+     "spending back below 35% re-arms the window"
+    ]
+   ],
+   "critical_edges": [
+    0,
+    1,
+    2
+   ]
+  },
+  "provenance": [
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1RGCozkEQH",
+    "date": "2026-12-11",
+    "note": "infinite mana showcase"
+   },
+   {
+    "kind": "sqlite_row",
+    "ref": "gems Atmospheric Mana support_atmospheric_mana_spells_usable_without_mana_cost_for_X_ms_on_reaching_low_mana: 4000",
+    "date": "",
+    "note": ""
+   },
+   {
+    "kind": "pob2_lua",
+    "ref": "support_atmospheric_mana_* only in Data/Skills/sup_int.lua; no Modules handler (pin 3d6df1a)",
+    "date": "",
+    "note": ""
+   }
+  ],
+  "reconstruction_notes": []
+ }
+}

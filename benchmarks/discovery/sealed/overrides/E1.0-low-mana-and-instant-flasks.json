@@ -1,0 +1,29 @@
+{
+ "schema_version": "discovery-epoch-override/1",
+ "override_id": "E1.0-low-mana-and-instant-flasks",
+ "rules_epoch": "E1.0",
+ "entities": [],
+ "glossary": [],
+ "engine_behavior": [
+  {
+   "term": "Low Mana re-entry",
+   "statement": "Effects that respond to reaching Low Mana occur each time Mana falls to the Low Mana threshold after having been above it.",
+   "applies_to": [
+    "gem:Atmospheric Mana",
+    "unique:Birthright Buckle",
+    "passive:The Cup Runneth Over"
+   ]
+  },
+  {
+   "term": "Instant flask recovery",
+   "statement": "Flask Recovery applied Instantly is granted in full when the Flask is used, before your next Skill use.",
+   "applies_to": [
+    "unique:Birthright Buckle",
+    "unique:Belly of the Beast",
+    "passive:The Cup Runneth Over"
+   ]
+  }
+ ],
+ "provenance": [],
+ "notes": []
+}

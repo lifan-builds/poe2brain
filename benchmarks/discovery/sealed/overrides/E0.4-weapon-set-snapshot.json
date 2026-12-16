@@ -1,0 +1,32 @@
+{
+ "schema_version": "discovery-epoch-override/1",
+ "override_id": "E0.4-weapon-set-snapshot",
+ "rules_epoch": "E0.4",
+ "entities": [],
+ "glossary": [],
+ "engine_behavior": [
+  {
+   "term": "Weapon-set snapshot",
+   "statement": "Persistent, Totem and Duration Skills keep the passive and item modifiers of the weapon set they were used from, while values computed from a Skill's cost are read when each Hit occurs.",
+   "applies_to": [
+    "gem:Orb of Storms",
+    "gem:Spell Totem",
+    "unique:The Burden of Shadows",
+    "unique:Indigon"
+   ]
+  },
+  {
+   "term": "Converted cost increases",
+   "statement": "Modifiers to the Cost of Skills apply to costs that have been converted to another resource.",
+   "applies_to": [
+    "unique:Indigon",
+    "unique:The Burden of Shadows",
+    "gem:Arc"
+   ]
+  }
+ ],
+ "provenance": [],
+ "notes": [
+  "Cross-set snapshot rule reconstructed from creator demonstration; unverified."
+ ]
+}

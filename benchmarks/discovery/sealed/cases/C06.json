@@ -1,0 +1,128 @@
+{
+ "schema_version": "discovery-case/1",
+ "case_ref": "C06",
+ "rules_epoch": "E1.0",
+ "fidelity_tier": "A_text_only",
+ "epoch_overrides": [],
+ "entities": [
+  "gem:Fragmentation Rounds",
+  "gem:Permafrost Bolts",
+  "gem:Ice Shards",
+  "gem:Glacial Bolt",
+  "gem:Freezing Salvo",
+  "gem:Frost Bomb",
+  "gem:Hailstorm Rounds",
+  "gem:Armour Piercing Rounds",
+  "gem:High Velocity Rounds"
+ ],
+ "distractors_per_entity": 4,
+ "glossary": [
+  "Freeze",
+  "Merging"
+ ],
+ "ground_truth": {
+  "target_tuples": [
+   {
+    "tuple_id": "T1",
+    "core": [
+     "gem:Fragmentation Rounds"
+    ],
+    "credit": 1.0,
+    "any_of": [
+     [
+      "gem:Permafrost Bolts",
+      "gem:Ice Shards",
+      "gem:Glacial Bolt",
+      "gem:Freezing Salvo",
+      "gem:Frost Bomb",
+      "gem:Hailstorm Rounds"
+     ]
+    ]
+   }
+  ],
+  "required_mechanism_tags": [
+   "M3.consume_cap_bypass",
+   "M4.merged_projectile_multiplicity"
+  ],
+  "growth_class": "polynomial",
+  "live_status": "patched",
+  "confidence": "medium",
+  "causal_graph": {
+   "nodes": [
+    [
+     "n1",
+     "gem:Fragmentation Rounds",
+     "10 fragments/shot, pierce"
+    ],
+    [
+     "n2",
+     "q:freeze",
+     "freeze on target"
+    ],
+    [
+     "n3",
+     "q:consume_event",
+     "freeze-consumption explosion"
+    ],
+    [
+     "n4",
+     "q:fragment_hits",
+     "per-fragment hit events"
+    ]
+   ],
+   "edges": [
+    [
+     "n1",
+     "n4",
+     "scales_per_stack_or_projectile",
+     "10+ fragments, piercing, merging"
+    ],
+    [
+     "n4",
+     "n3",
+     "consumes_resource",
+     "each qualifying hit may consume freeze; text states no per-shot cap"
+    ],
+    [
+     "n2",
+     "n3",
+     "caps_or_clamps",
+     "freeze consumable +1 (rare) / +2 (unique) extra times -> more explosions"
+    ],
+    [
+     "n3",
+     "n2",
+     "triggers_on_event",
+     "secondary explosions are cold; may re-freeze (text forbids re-consume)"
+    ]
+   ],
+   "critical_edges": [
+    1,
+    2
+   ]
+  },
+  "provenance": [
+   {
+    "kind": "ggg_hotfix",
+    "ref": "1.0.0 Hotfix 9 (https://pathofexile2.com/community/post/7232): Fragmentation Rounds could cause more Freeze consumption explosions than intended",
+    "date": "2026-12-14",
+    "note": "repeated in 1.0.0b"
+   },
+   {
+    "kind": "sqlite_row",
+    "ref": "skill_mechanics FragmentationRoundsPlayer / keywords Freeze",
+    "date": "",
+    "note": ""
+   },
+   {
+    "kind": "reconstruction",
+    "ref": "exact pre-fix multiplicity unpublished; creator attribution unverified",
+    "date": "",
+    "note": ""
+   }
+  ],
+  "reconstruction_notes": [
+   "Tier A: no engine-behavior fact is supplied; the engine must flag the uncapped per-fragment consume itself."
+  ]
+ }
+}

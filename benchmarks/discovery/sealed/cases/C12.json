@@ -1,0 +1,162 @@
+{
+ "schema_version": "discovery-case/1",
+ "case_ref": "C12",
+ "rules_epoch": "E0.1",
+ "fidelity_tier": "B_text_plus_engine_behavior",
+ "epoch_overrides": [
+  "E0.1-infernal-flame-and-invocation"
+ ],
+ "entities": [
+  "passive:Pyromantic Pact@Infernalist",
+  "gem:Barrier Invocation",
+  "unique:Innsmouth",
+  "unique:Lochtonial Caress",
+  "passive:Melding",
+  "passive:Vulgar Methods",
+  "passive:Brute Strength",
+  "unique:Sacrosanctum",
+  "gem:Comet",
+  "gem:Cast on Ignite"
+ ],
+ "distractors_per_entity": 4,
+ "glossary": [
+  "Low Mana"
+ ],
+ "ground_truth": {
+  "target_tuples": [
+   {
+    "tuple_id": "T1",
+    "core": [
+     "passive:Pyromantic Pact@Infernalist"
+    ],
+    "credit": 1.0,
+    "any_of": [
+     [
+      "unique:Innsmouth",
+      "unique:Lochtonial Caress"
+     ],
+     [
+      "passive:Melding",
+      "passive:Vulgar Methods",
+      "passive:Brute Strength"
+     ]
+    ]
+   },
+   {
+    "tuple_id": "T2",
+    "core": [
+     "passive:Pyromantic Pact@Infernalist",
+     "gem:Barrier Invocation"
+    ],
+    "credit": 1.0
+   }
+  ],
+  "required_mechanism_tags": [
+   "M5.zero_cap_boundary",
+   "M3.self_damage_trigger_loop"
+  ],
+  "growth_class": "resource_free",
+  "live_status": "patched",
+  "confidence": "high",
+  "causal_graph": {
+   "nodes": [
+    [
+     "n1",
+     "passive:Pyromantic Pact@Infernalist",
+     "mana->flame"
+    ],
+    [
+     "n2",
+     "q:max_mana",
+     "max mana -> 0"
+    ],
+    [
+     "n3",
+     "q:max_flame",
+     "max flame = max mana"
+    ],
+    [
+     "n4",
+     "q:self_hit",
+     "self fire hit at max flame"
+    ],
+    [
+     "n5",
+     "gem:Barrier Invocation",
+     "energy from ES loss"
+    ],
+    [
+     "n6",
+     "q:spell_casts",
+     "triggered spells"
+    ]
+   ],
+   "edges": [
+    [
+     "n2",
+     "n3",
+     "caps_or_clamps",
+     "max flame inherits max mana = 0"
+    ],
+    [
+     "n3",
+     "n4",
+     "caps_or_clamps",
+     "maximum never reached -> no self damage -> unlimited casting"
+    ],
+    [
+     "n6",
+     "n3",
+     "produces_resource",
+     "casts grant flame (T2 path, nonzero max)"
+    ],
+    [
+     "n4",
+     "n5",
+     "produces_resource",
+     "self hit to ES grants energy (1 per 5 ES lost)"
+    ],
+    [
+     "n5",
+     "n6",
+     "triggers_on_event",
+     "invocation triggers spells which grant flame -> loop"
+    ]
+   ],
+   "critical_edges": [
+    0,
+    1,
+    4
+   ]
+  },
+  "provenance": [
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1CjPoeAE42",
+    "date": "2025-02-03",
+    "note": "zero-mana infinite casting"
+   },
+   {
+    "kind": "bilibili_video",
+    "ref": "BV198NLeKEDY",
+    "date": "2025-02-08",
+    "note": "zero-mana ignite variant"
+   },
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1C26oYuELG",
+    "date": "2025-01-01",
+    "note": "self-feeding barrier invocation"
+   },
+   {
+    "kind": "ggg_patch_note",
+    "ref": "0.2.0 (forum 3740562): at least 1 maximum Infernal Flame even with 100% reduced maximum Mana; Barrier Invocation only builds energy from enemy hits, 1 per 10 ES",
+    "date": "2025-04-03",
+    "note": ""
+   }
+  ],
+  "reconstruction_notes": [
+   "Reduced-mana notables and uniques are 1.0 database rows (0.1 magnitudes differ)."
+  ]
+ }
+}

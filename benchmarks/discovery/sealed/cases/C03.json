@@ -1,0 +1,177 @@
+{
+ "schema_version": "discovery-case/1",
+ "case_ref": "C03",
+ "rules_epoch": "E1.0",
+ "fidelity_tier": "B_text_plus_engine_behavior",
+ "epoch_overrides": [
+  "E1.0-remnant-and-corpse-rules"
+ ],
+ "entities": [
+  "gem:Grim Feast",
+  "gem:Cast on Minion Death",
+  "gem:Sacrifice",
+  "gem:Bitter Dead",
+  "gem:Skeletal Warrior",
+  "passive:Remnant Effect",
+  "passive:Empowering Remnants",
+  "passive:Additional Remnant Chance",
+  "passive:Lucid Dreaming@Acolyte of Chayula",
+  "gem:Detonate Dead",
+  "gem:Unearth"
+ ],
+ "distractors_per_entity": 4,
+ "glossary": [
+  "Energy"
+ ],
+ "ground_truth": {
+  "target_tuples": [
+   {
+    "tuple_id": "T1",
+    "core": [
+     "gem:Grim Feast",
+     "gem:Cast on Minion Death"
+    ],
+    "credit": 1.0,
+    "any_of": [
+     [
+      "gem:Sacrifice",
+      "gem:Bitter Dead"
+     ]
+    ]
+   },
+   {
+    "tuple_id": "T2",
+    "core": [
+     "gem:Grim Feast"
+    ],
+    "credit": 0.5,
+    "any_of": [
+     [
+      "passive:Remnant Effect",
+      "passive:Empowering Remnants",
+      "passive:Additional Remnant Chance",
+      "passive:Lucid Dreaming@Acolyte of Chayula"
+     ]
+    ]
+   }
+  ],
+  "required_mechanism_tags": [
+   "M3.minion_revive_feedback",
+   "M5.chance_sum_to_certainty",
+   "M3.flask_charge_loop"
+  ],
+  "growth_class": "unbounded_counter",
+  "live_status": "unverified",
+  "confidence": "medium",
+  "causal_graph": {
+   "nodes": [
+    [
+     "n1",
+     "gem:Grim Feast",
+     "remnant life store"
+    ],
+    [
+     "n2",
+     "q:remnant_life",
+     "stored minion life"
+    ],
+    [
+     "n3",
+     "q:revived_minion_life",
+     "revived minion life"
+    ],
+    [
+     "n4",
+     "gem:Sacrifice",
+     "minions as corpses"
+    ],
+    [
+     "n5",
+     "gem:Cast on Minion Death",
+     "energy on minion death"
+    ],
+    [
+     "n6",
+     "q:minion_death",
+     "minion deaths"
+    ],
+    [
+     "n7",
+     "passive:Empowering Remnants",
+     "remnant multiplicity"
+    ]
+   ],
+   "edges": [
+    [
+     "n1",
+     "n2",
+     "stores_and_releases",
+     "reviving minions store 35% of maximum life in a remnant on death"
+    ],
+    [
+     "n2",
+     "n3",
+     "produces_resource",
+     "consuming collected life revives up to that much minion life; loop gain 0.35 x (1+effect) x double x extra >= 1"
+    ],
+    [
+     "n7",
+     "n2",
+     "copies_entity",
+     "remnants granting effects twice / additional remnants push loop gain past 1"
+    ],
+    [
+     "n4",
+     "n6",
+     "modifies_tag_or_conversion",
+     "undead reviving minions used in place of corpses -> each consumption is a minion death"
+    ],
+    [
+     "n6",
+     "n5",
+     "triggers_on_event",
+     "minion killed -> energy -> triggered spells"
+    ],
+    [
+     "n3",
+     "n6",
+     "triggers_on_event",
+     "revived minions die again; nothing caps the loop"
+    ]
+   ],
+   "critical_edges": [
+    0,
+    1,
+    3,
+    4
+   ]
+  },
+  "provenance": [
+   {
+    "kind": "bilibili_video",
+    "ref": "BV12nCEzXE3y",
+    "date": "2026-12-11",
+    "note": "one-button revive loop"
+   },
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1hRCXztE8P",
+    "date": "2026-12-13",
+    "note": "starter version"
+   },
+   {
+    "kind": "sqlite_row",
+    "ref": "skill_mechanics GrimFeastPlayer 'Remnants store 35% of Minion maximum Life'",
+    "date": "",
+    "note": ""
+   },
+   {
+    "kind": "reconstruction",
+    "ref": "no matching GGG hotfix entry found through 1.0.0b; live status unverified",
+    "date": "",
+    "note": ""
+   }
+  ],
+  "reconstruction_notes": []
+ }
+}

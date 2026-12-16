@@ -1,0 +1,31 @@
+{
+ "schema_version": "discovery-epoch-override/1",
+ "override_id": "E0.5-use-release-and-swap",
+ "rules_epoch": "E0.5",
+ "entities": [],
+ "glossary": [],
+ "engine_behavior": [
+  {
+   "term": "Use versus release",
+   "statement": "A Skill is used when its input is pressed; effects that occur on use resolve at that moment, even if a Channelling Skill releases nothing.",
+   "applies_to": [
+    "gem:Resonating Shield",
+    "gem:Minion Pact I",
+    "gem:Flameblast"
+   ]
+  },
+  {
+   "term": "Weapon-set minion binding",
+   "statement": "Persistent Minion Skills bound to a weapon set unsummon their Minions when you swap away from that set and resummon them when you swap back.",
+   "applies_to": [
+    "gem:Skeletal Warrior",
+    "gem:Raise Zombie",
+    "gem:Summon Infernal Hound"
+   ]
+  }
+ ],
+ "provenance": [],
+ "notes": [
+  "Use/release timing and swap resummon rules reconstructed from creator demonstration."
+ ]
+}

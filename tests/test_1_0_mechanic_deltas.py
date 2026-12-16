@@ -188,7 +188,7 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
             "4s",
         ),
     }
-    assert len(raw_facts) == 119
+    assert len(raw_facts) == 120
     assert all(c.get("pob2_calc_status") != "stale_until_pob2_1_0" for c in raw_facts)
     trap_flux = by_slug["crafting_trap_weapons_and_fluxes_1_0"]
     assert trap_flux["changed_in_patch"] == "1.0.0"

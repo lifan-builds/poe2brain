@@ -70,6 +70,16 @@ _COLD_IMPORT_LEAF_FIRST = (
     "poe2brain.ninja.scoring",
     "poe2brain.ninja.service",
     "poe2brain.ninja",
+    # Discovery engine (Layer 1 MIG)
+    "poe2brain.discovery.mig.graph",
+    "poe2brain.discovery.mig.extract_text",
+    "poe2brain.discovery.mig.extract_statid",
+    "poe2brain.discovery.mig.extract_types",
+    "poe2brain.discovery.mig.extract_glossary",
+    "poe2brain.discovery.mig.pob2_blindspot",
+    "poe2brain.discovery.mig.build",
+    "poe2brain.discovery.mig",
+    "poe2brain.discovery",
     # PoB
     "poe2brain.pob.bridge",
     "poe2brain.pob.spirit.models",
@@ -106,6 +116,7 @@ _COLD_IMPORT_REVERSE = (
     "poe2brain.trade.arbitrage",
     "poe2brain.ninja",
     "poe2brain.filters",
+    "poe2brain.discovery.mig",
 )
 
 

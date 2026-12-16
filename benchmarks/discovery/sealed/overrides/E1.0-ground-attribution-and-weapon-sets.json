@@ -1,0 +1,33 @@
+{
+ "schema_version": "discovery-epoch-override/1",
+ "override_id": "E1.0-ground-attribution-and-weapon-sets",
+ "rules_epoch": "E1.0",
+ "entities": [],
+ "glossary": [],
+ "engine_behavior": [
+  {
+   "term": "Ground-surface ignite attribution",
+   "statement": "Ignited Ground created by igniting a ground surface inflicts Ignites whose Magnitude is computed from the igniting source plus any damage the surface itself adds; such Ignites are attributed to the skill that created the surface.",
+   "applies_to": [
+    "gem:Oil Grenade",
+    "gem:Incinerate",
+    "gem:Flame Wall",
+    "gem:Living Bomb"
+   ]
+  },
+  {
+   "term": "Weapon-set passive split",
+   "statement": "Each weapon set has its own allocated weapon-set passive points; a skill bound to a weapon set uses that set's passives when used.",
+   "applies_to": [
+    "gem:Oil Grenade",
+    "gem:Flameblast",
+    "gem:Explosive Shot",
+    "gem:Incendiary Shot"
+   ]
+  }
+ ],
+ "provenance": [],
+ "notes": [
+  "Neutral 1.0 engine rules; no entity text overridden."
+ ]
+}

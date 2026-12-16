@@ -1,0 +1,150 @@
+{
+ "schema_version": "discovery-case/1",
+ "case_ref": "C09",
+ "rules_epoch": "E0.3",
+ "fidelity_tier": "B_text_plus_engine_behavior",
+ "epoch_overrides": [
+  "E0.3-overkill-scaling"
+ ],
+ "entities": [
+  "unique:Trampletoe",
+  "passive:Inspiring Ally",
+  "passive:Warlord Leader",
+  "passive:Bounty Hunter",
+  "passive:Culling Strike Threshold",
+  "gem:Plague Bearer",
+  "gem:Herald of Ash",
+  "gem:Detonate Dead",
+  "gem:Explosive Grenade"
+ ],
+ "distractors_per_entity": 4,
+ "glossary": [
+  "Overkill",
+  "Culling Strike",
+  "Ignite"
+ ],
+ "ground_truth": {
+  "target_tuples": [
+   {
+    "tuple_id": "T1",
+    "core": [
+     "unique:Trampletoe"
+    ],
+    "credit": 1.0,
+    "any_of": [
+     [
+      "passive:Inspiring Ally",
+      "passive:Warlord Leader"
+     ],
+     [
+      "passive:Bounty Hunter",
+      "passive:Culling Strike Threshold"
+     ]
+    ]
+   },
+   {
+    "tuple_id": "T2",
+    "core": [
+     "unique:Trampletoe",
+     "gem:Plague Bearer"
+    ],
+    "credit": 0.75
+   }
+  ],
+  "required_mechanism_tags": [
+   "M3.overkill_chain_exponential",
+   "M1.double_dip_damage_modifiers"
+  ],
+  "growth_class": "geometric_per_cycle",
+  "live_status": "patched",
+  "confidence": "high",
+  "causal_graph": {
+   "nodes": [
+    [
+     "n1",
+     "unique:Trampletoe",
+     "30% overkill splash"
+    ],
+    [
+     "n2",
+     "q:global_inc_extra",
+     "inc damage & gain-as-extra"
+    ],
+    [
+     "n3",
+     "q:overkill",
+     "overkill damage"
+    ],
+    [
+     "n4",
+     "q:chain_kills",
+     "chained kills"
+    ],
+    [
+     "n5",
+     "passive:Bounty Hunter",
+     "culling threshold"
+    ]
+   ],
+   "edges": [
+    [
+     "n3",
+     "n1",
+     "triggers_on_event",
+     "kill -> 30% of overkill to enemies within 2m"
+    ],
+    [
+     "n2",
+     "n1",
+     "modifies_tag_or_conversion",
+     "pre-fix: the splash is re-scaled by your damage modifiers (30% -> ~3x)"
+    ],
+    [
+     "n1",
+     "n4",
+     "triggers_on_event",
+     "splash kills -> new overkill -> repeat; 3^n"
+    ],
+    [
+     "n5",
+     "n3",
+     "enables",
+     "culling before damage -> the whole hit is overkill"
+    ]
+   ],
+   "critical_edges": [
+    1,
+    2
+   ]
+  },
+  "provenance": [
+   {
+    "kind": "bilibili_video",
+    "ref": "BV12qnEzaEH1",
+    "date": "2025-09-27",
+    "note": "overkill doubling chain"
+   },
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1brnoz5Eeb",
+    "date": "2025-09-28",
+    "note": "100-damage boss kill"
+   },
+   {
+    "kind": "ggg_patch_note",
+    "ref": "1.0.0: Trampletoe overkill damage no longer scales with your damage modifiers",
+    "date": "2026-12-08",
+    "note": ""
+   },
+   {
+    "kind": "pob2_lua",
+    "ref": "Data/ModCache.lua Trampletoe overkill line misparsed as Damage BASE 30 (pin 3d6df1a)",
+    "date": "",
+    "note": ""
+   }
+  ],
+  "reconstruction_notes": [
+   "Trampletoe values are rolled back from patch_1_0_deltas '(previously ...)' clauses; other texts are 1.0 database rows."
+  ]
+ }
+}

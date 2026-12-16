@@ -1,0 +1,118 @@
+{
+ "schema_version": "discovery-case/1",
+ "case_ref": "C10",
+ "rules_epoch": "E0.4",
+ "fidelity_tier": "B_text_plus_engine_behavior",
+ "epoch_overrides": [
+  "E0.4-compounding-ground"
+ ],
+ "entities": [
+  "gem:Incinerate",
+  "gem:Oil Grenade",
+  "gem:Flame Wall",
+  "gem:Flameblast",
+  "gem:Fireball",
+  "gem:Living Bomb"
+ ],
+ "distractors_per_entity": 4,
+ "glossary": [
+  "Compounding Ignite",
+  "Ignited Ground",
+  "Ignite"
+ ],
+ "ground_truth": {
+  "target_tuples": [
+   {
+    "tuple_id": "T1",
+    "core": [
+     "gem:Incinerate",
+     "gem:Oil Grenade"
+    ],
+    "credit": 1.0
+   }
+  ],
+  "required_mechanism_tags": [
+   "M1.attribution_leakage",
+   "M4.ground_surface_weapon_inheritance",
+   "M3.unbounded_stack"
+  ],
+  "growth_class": "unbounded_counter",
+  "live_status": "patched",
+  "confidence": "medium",
+  "causal_graph": {
+   "nodes": [
+    [
+     "n1",
+     "gem:Incinerate",
+     "compounding channel"
+    ],
+    [
+     "n2",
+     "gem:Oil Grenade",
+     "oil ground"
+    ],
+    [
+     "n3",
+     "q:ignite_magnitude",
+     "ignite magnitude"
+    ],
+    [
+     "n4",
+     "q:ignited_ground",
+     "ignited ground"
+    ],
+    [
+     "n5",
+     "q:compound_stacks",
+     "compound count"
+    ]
+   ],
+   "edges": [
+    [
+     "n1",
+     "n5",
+     "scales_per_stack_or_projectile",
+     "ignites from one use compound, multiplying magnitude by the count"
+    ],
+    [
+     "n2",
+     "n4",
+     "inherits_weapon_or_hit",
+     "+150% of the attack's fire damage added to the ground ignite"
+    ],
+    [
+     "n4",
+     "n1",
+     "modifies_tag_or_conversion",
+     "ground ignite attributed to the same skill use -> it compounds too"
+    ],
+    [
+     "n5",
+     "n3",
+     "scales_per_stack_or_projectile",
+     "every oil grenade adds a stack and base damage"
+    ]
+   ],
+   "critical_edges": [
+    0,
+    1,
+    2
+   ]
+  },
+  "provenance": [
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1uEiRBxE7q",
+    "date": "2026-01-08",
+    "note": "0.4 compounding ground loop"
+   },
+   {
+    "kind": "sqlite_row",
+    "ref": "keywords Compounding Ignite (1.0 text forbids Oil Ground compounding)",
+    "date": "",
+    "note": ""
+   }
+  ],
+  "reconstruction_notes": []
+ }
+}

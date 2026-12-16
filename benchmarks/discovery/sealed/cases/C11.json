@@ -1,0 +1,147 @@
+{
+ "schema_version": "discovery-case/1",
+ "case_ref": "C11",
+ "rules_epoch": "E0.4",
+ "fidelity_tier": "B_text_plus_engine_behavior",
+ "epoch_overrides": [
+  "E0.4-weapon-set-snapshot"
+ ],
+ "entities": [
+  "unique:The Burden of Shadows",
+  "unique:Indigon",
+  "gem:Orb of Storms",
+  "gem:Spell Totem",
+  "gem:Arc",
+  "gem:Lightning Warp"
+ ],
+ "distractors_per_entity": 4,
+ "glossary": [],
+ "ground_truth": {
+  "target_tuples": [
+   {
+    "tuple_id": "T1",
+    "core": [
+     "unique:The Burden of Shadows",
+     "unique:Indigon"
+    ],
+    "credit": 1.0
+   },
+   {
+    "tuple_id": "T2",
+    "core": [
+     "unique:The Burden of Shadows"
+    ],
+    "credit": 0.5,
+    "any_of": [
+     [
+      "gem:Orb of Storms",
+      "gem:Spell Totem"
+     ]
+    ]
+   }
+  ],
+  "required_mechanism_tags": [
+   "M2.cross_set_snapshot",
+   "M3.cost_scaling_feedback",
+   "M5.recovery_rule_exemption"
+  ],
+  "growth_class": "unbounded_counter",
+  "live_status": "unverified",
+  "confidence": "medium",
+  "causal_graph": {
+   "nodes": [
+    [
+     "n1",
+     "unique:The Burden of Shadows",
+     "mana->life cost, chaos per life cost"
+    ],
+    [
+     "n2",
+     "unique:Indigon",
+     "cost per mana spent"
+    ],
+    [
+     "n3",
+     "q:life_cost",
+     "skill life cost"
+    ],
+    [
+     "n4",
+     "q:chaos_gain",
+     "gain as chaos"
+    ],
+    [
+     "n5",
+     "gem:Orb of Storms",
+     "persistent skill"
+    ],
+    [
+     "n6",
+     "q:weapon_set_snapshot",
+     "set I snapshot"
+    ]
+   ],
+   "edges": [
+    [
+     "n1",
+     "n3",
+     "modifies_tag_or_conversion",
+     "skill mana costs converted to life costs"
+    ],
+    [
+     "n3",
+     "n4",
+     "scales_per_stack_or_projectile",
+     "1% of damage as chaos per 3 life cost"
+    ],
+    [
+     "n2",
+     "n3",
+     "scales_per_stack_or_projectile",
+     "5-10% increased cost per 200 mana spent recently"
+    ],
+    [
+     "n5",
+     "n6",
+     "persists_across_weapon_swap",
+     "persistent skill keeps set I modifiers while set II inflates the live cost"
+    ],
+    [
+     "n4",
+     "n3",
+     "scales_per_stack_or_projectile",
+     "higher cost -> more chaos gain, displayed DPS overflows"
+    ]
+   ],
+   "critical_edges": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  "provenance": [
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1bYqZBiEV7",
+    "date": "2025-12-19",
+    "note": "cross weapon-set snapshot"
+   },
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1zTBTBLEHJ",
+    "date": "2025-12-23",
+    "note": "negative sheet DPS"
+   },
+   {
+    "kind": "reconstruction",
+    "ref": "no GGG fix text located -> unverified",
+    "date": "",
+    "note": ""
+   }
+  ],
+  "reconstruction_notes": [
+   "0.4 gem texts are read from the 1.0 database (epoch mismatch disclosed)."
+  ]
+ }
+}

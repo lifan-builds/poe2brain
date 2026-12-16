@@ -1,0 +1,47 @@
+{
+ "schema_version": "discovery-epoch-override/1",
+ "override_id": "E0.5-mirror-copies",
+ "rules_epoch": "E0.5",
+ "entities": [
+  {
+   "ref": "skill:Mirror of Refraction",
+   "op": "drop_stat_ids",
+   "stat_ids": [
+    "returning_projectiles_cannot_trigger_mirror_nova"
+   ]
+  }
+ ],
+ "glossary": [],
+ "engine_behavior": [
+  {
+   "term": "Ice Crystal piercing",
+   "statement": "Projectiles that pass through Ice Crystals count as having Pierced them.",
+   "applies_to": [
+    "gem:Frost Wall",
+    "gem:Ice Shot",
+    "unique:Drillneck"
+   ]
+  },
+  {
+   "term": "Copied projectile state",
+   "statement": "Projectiles created from another Projectile inherit its Pierce count and Return behaviour.",
+   "applies_to": [
+    "skill:Mirror of Refraction",
+    "unique:Drillneck",
+    "gem:Ice Shot",
+    "gem:Tornado Shot"
+   ]
+  }
+ ],
+ "provenance": [
+  {
+   "kind": "ggg_patch_note",
+   "ref": "1.0.0: Mirror of Refraction can no longer create additional Projectiles from shattering Mirrors",
+   "date": "2026-12-08",
+   "note": "1.0 stat returning_projectiles_cannot_trigger_mirror_nova removed for E0.5"
+  }
+ ],
+ "notes": [
+  "Copied-projectile inheritance reconstructed from creator demonstration."
+ ]
+}

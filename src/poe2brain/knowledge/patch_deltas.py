@@ -866,6 +866,175 @@ def extract_added_unique_mods(
     return added
 
 
+_REROLL_PREV_RE = re.compile(r"\(\s*(?:previously|was|were)\s+([^()]*)\)", re.IGNORECASE)
+_REROLL_BOUNDARY_RE = re.compile(
+    r"(?:\.\s+|;\s*|,\s*|\)\s*|\s+and\s+(?=[+-]?\(?\d))"
+)
+_REROLL_LEAD_RE = re.compile(
+    r"^(?:and\s+)?(?:(?:it|they|this\s+\w+|these\s+\w+|in\s+addition\s+it)\s+)?(?:also\s+)?"
+    r"(?:now\s+)?(?:also\s+)?(?:grants?|has|have|provides?)?\s*",
+    re.IGNORECASE,
+)
+_DB_VALUE_RE = re.compile(
+    r"(?P<sign>[+-])?(?:\((?P<lo>\d+(?:\.\d+)?)-(?P<hi>\d+(?:\.\d+)?)\)|(?P<one>\d+(?:\.\d+)?))"
+)
+_NOTE_VALUE_RE = re.compile(
+    r"(?<![\w.])(?P<sign>[+-])?(?P<lo>\d+(?:\.\d+)?)"
+    r"(?:\s*(?:-|\bto\b)\s*(?P<hisign>[+-])?(?P<hi>\d+(?:\.\d+)?))?"
+)
+_REROLL_STOPWORDS = frozenset(
+    {"now", "has", "have", "grant", "grants", "provide", "provides", "also", "the", "and", "with",
+     "its", "are", "for", "you", "your"}
+)
+_REROLL_MIN_COVERAGE = 0.8
+
+
+def _note_values(text: str) -> list[tuple[float, float]]:
+    out: list[tuple[float, float]] = []
+    for m in _NOTE_VALUE_RE.finditer(text):
+        lo = float(m["lo"]) * (-1 if m["sign"] == "-" else 1)
+        hi_sign = m["hisign"] or (m["sign"] if m["sign"] == "-" else "")
+        hi = float(m["hi"]) * (-1 if hi_sign == "-" else 1) if m["hi"] else lo
+        out.append((lo, hi))
+    return out
+
+
+def _db_values(line: str) -> list[tuple[float, float, re.Match[str]]]:
+    out: list[tuple[float, float, re.Match[str]]] = []
+    for m in _DB_VALUE_RE.finditer(line):
+        k = -1 if m["sign"] == "-" else 1
+        lo, hi = (m["lo"], m["hi"]) if m["lo"] else (m["one"], m["one"])
+        out.append((float(lo) * k, float(hi) * k, m))
+    return out
+
+
+def _fmt_num(v: float) -> str:
+    return f"{v:g}"
+
+
+def _fmt_db_value(lo: float, hi: float, sign_hint: str | None) -> str:
+    neg = lo < 0 and hi < 0
+    sign = "-" if neg else ("+" if sign_hint else "")
+    a, b = (abs(lo), abs(hi)) if neg else (lo, hi)
+    body = _fmt_num(a) if a == b else f"({_fmt_num(a)}-{_fmt_num(b)})"
+    return sign + body
+
+
+def _reroll_tokens(text: str) -> set[str]:
+    words = re.findall(r"[a-z]+", text.lower())
+    return {w for w in words if len(w) >= 3 and w not in _REROLL_STOPWORDS}
+
+
+def extract_rerolled_unique_mods(
+    delta: Patch10Delta | None,
+    *,
+    unique_rolls: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
+) -> list[tuple[str, str]]:
+    """Extract `(new clause, previous clause)` value rerolls (`Now has X (previously Y)`)."""
+    if (
+        delta is None
+        or delta.entity_type != "unique"
+        or delta.change_type == "removed"
+        or delta.renamed_from
+        or _norm_key(delta.name) in _resolve_unique_rolls_map(unique_rolls)
+    ):
+        return []
+    out: list[tuple[str, str]] = []
+    for raw_line in delta.details:
+        line = _EXISTING_ITEMS_PAREN_RE.sub("", raw_line.strip())
+        last = 0
+        for m in _REROLL_PREV_RE.finditer(line):
+            head = line[last : m.start()]
+            last = m.end()
+            if re.match(r"\(\s*(?:both|were)\b", m.group(0), re.IGNORECASE):
+                continue
+            cuts = [b.end() for b in _REROLL_BOUNDARY_RE.finditer(head)]
+            clause = _REROLL_LEAD_RE.sub("", head[cuts[-1] if cuts else 0 :].strip()).strip()
+            prev = m.group(1).strip()
+            if clause and _note_values(clause) and _note_values(prev):
+                out.append((clause, prev))
+    return out
+
+
+def _swap_db_values(
+    line: str, got: list[tuple[float, float, re.Match[str]]], values: list[tuple[float, float]]
+) -> str:
+    parts, pos = [], 0
+    for (_lo, _hi, gm), value in zip(got, values, strict=True):
+        parts.append(line[pos : gm.start()])
+        parts.append(_fmt_db_value(*value, gm["sign"] is not None))
+        pos = gm.end()
+    parts.append(line[pos:])
+    return "".join(parts)
+
+
+def _apply_unique_rerolls(explicits: list[str], rerolls: Sequence[tuple[str, str]]) -> list[str]:
+    merged = list(explicits)
+    for clause, prev in rerolls:
+        new_vals, old_vals = _note_values(clause), _note_values(prev)
+        prev_has_text = bool(_reroll_tokens(_NOTE_VALUE_RE.sub(" ", prev)))
+        want = _reroll_tokens(clause)
+        best: list[tuple[float, int, str]] = []
+        for idx, existing in enumerate(merged):
+            got = _db_values(existing)
+            if prev_has_text and _norm_mod_signature(existing) == _norm_mod_signature(prev):
+                if len(got) == len(new_vals) and _reroll_tokens(existing) == want:
+                    rewritten = _swap_db_values(existing, got, new_vals)
+                else:
+                    vals = iter(new_vals)
+                    rewritten = _NOTE_VALUE_RE.sub(
+                        lambda nm, it=vals: _fmt_db_value(*next(it), nm["sign"] == "+"), clause
+                    )
+                best.append((2.0, idx, rewritten))
+                continue
+            if len(got) != len(new_vals) or len(old_vals) > len(new_vals) or not want:
+                continue
+            coverage = len(want & _reroll_tokens(existing)) / len(want)
+            if coverage < _REROLL_MIN_COVERAGE:
+                continue
+            span = len(old_vals)
+            for k in range(len(new_vals) - span + 1):
+                cur = [(lo, hi) for lo, hi, _ in got]
+                if cur[k : k + span] != old_vals or (
+                    cur[:k] + cur[k + span :] != new_vals[:k] + new_vals[k + span :]
+                ):
+                    continue
+                best.append((coverage, idx, _swap_db_values(existing, got, new_vals)))
+                break
+        best.sort(key=lambda t: -t[0])
+        if best and (len(best) == 1 or best[0][0] > best[1][0]):
+            merged[best[0][1]] = best[0][2]
+    return merged
+
+
+def _fmt_note_value(value: tuple[float, float], plus: bool) -> str:
+    lo, hi = value
+    sign = "+" if plus and lo >= 0 else ""
+    if lo == hi:
+        return f"{sign}{_fmt_num(lo)}"
+    return f"{_fmt_num(lo)} to {_fmt_num(hi)}" if lo < 0 else f"{sign}{_fmt_num(lo)}-{_fmt_num(hi)}"
+
+
+def rollback_unique_1_0_rerolls(
+    explicits: Sequence[str],
+    delta: Patch10Delta | None,
+    *,
+    unique_rolls: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
+) -> list[str]:
+    """Inverse of the 1.0 reroll merge: restore `(previously ...)` values for pre-1.0 epochs."""
+    pairs: list[tuple[str, str]] = []
+    for clause, prev in extract_rerolled_unique_mods(delta, unique_rolls=unique_rolls):
+        old_vals = _note_values(prev)
+        if len(old_vals) != len(_note_values(clause)):
+            continue
+        it = iter(old_vals)
+        rev = _NOTE_VALUE_RE.sub(
+            lambda m, it=it: _fmt_note_value(next(it), m["sign"] == "+"), clause
+        )
+        pairs.append((rev, clause))
+    return _apply_unique_rerolls(list(explicits), pairs)
+
+
 def merge_unique_1_0_delta_mods(
     name: str,
     explicits: Sequence[str],
@@ -885,6 +1054,9 @@ def merge_unique_1_0_delta_mods(
     )
     removed = extract_removed_unique_mods(resolved_delta, unique_rolls=rolls_map)
     extra = extract_added_unique_mods(resolved_delta, unique_rolls=rolls_map)
+    explicits = _apply_unique_rerolls(
+        list(explicits), extract_rerolled_unique_mods(resolved_delta, unique_rolls=rolls_map)
+    )
     if not removed and not extra:
         return list(explicits)
 

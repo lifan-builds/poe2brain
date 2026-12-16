@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:poe2brain:discovery:mig_edge_schema",
+  "title": "Layer-1 Mechanic Interaction Graph (MIG) typed edge",
+  "description": "Edges are extracted ONLY by generic parsers (stat-description templates, stat_id tokenizers, skill_types RPN, keyword glossary, engine-behavior facts, PoB2 ModCache nil-parse / SkillStatMap gap detection). No entity-name literals in extractors.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "src",
+    "dst",
+    "type",
+    "extractor",
+    "evidence"
+  ],
+  "properties": {
+    "src": {
+      "type": "string",
+      "description": "eid | fid | q:<quantity> | ev:<event> | res:<resource>"
+    },
+    "dst": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "produces_resource",
+        "consumes_resource",
+        "triggers_on_event",
+        "inherits_weapon_or_hit",
+        "modifies_tag_or_conversion",
+        "persists_across_weapon_swap",
+        "bypasses_pob2_stat_id",
+        "scales_per_stack_or_projectile",
+        "stores_and_releases",
+        "copies_entity",
+        "caps_or_clamps",
+        "enables"
+      ]
+    },
+    "gain": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Multiplicative gain along the edge if numerically extractable (e.g. 1.5 for 150% inheritance, 10 for fragments)."
+    },
+    "bound": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Explicit cap parsed from text (cooldown, maximum, limit, 'cannot') or null = UNBOUNDED (key anomaly signal)."
+    },
+    "condition": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "extractor": {
+      "type": "string",
+      "enum": [
+        "stat_template",
+        "stat_id_token",
+        "skill_types_rpn",
+        "keyword_glossary",
+        "pob2_modcache_nil",
+        "pob2_statmap_missing",
+        "engine_behavior_fact"
+      ]
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      },
+      "description": "Verbatim source lines."
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  }
+}

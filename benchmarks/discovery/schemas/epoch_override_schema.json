@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:poe2brain:discovery:epoch_override_schema",
+  "title": "poe2brain Blind Rediscovery — Historical-Epoch Override (GT-side only)",
+  "description": "Structured rules that turn read-only 1.0 SQLite rows into an earlier (or pre-hotfix) rules epoch. Lives only under sealed/overrides/. The builder applies ops so overridden entities are shape-identical to DB rows; provenance and notes are copied into the sealed ground truth and NEVER into the snapshot. Unique numeric rollbacks come from patch_1_0_deltas '(previously ...)' clauses automatically for every pre-1.0 epoch.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "override_id",
+    "rules_epoch",
+    "entities",
+    "glossary",
+    "engine_behavior",
+    "provenance",
+    "notes"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "discovery-epoch-override/1"
+    },
+    "override_id": {
+      "type": "string",
+      "pattern": "^E[01]\\.[0-9]-[a-z0-9-]+$"
+    },
+    "rules_epoch": {
+      "enum": [
+        "E0.1",
+        "E0.2",
+        "E0.3",
+        "E0.4",
+        "E0.5",
+        "E1.0"
+      ]
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ref",
+              "op",
+              "entity"
+            ],
+            "properties": {
+              "ref": {
+                "type": "string",
+                "pattern": "^(gem|unique|passive|skill|override):.+$"
+              },
+              "op": {
+                "const": "define"
+              },
+              "entity": {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ref",
+              "op",
+              "subs"
+            ],
+            "properties": {
+              "ref": {
+                "type": "string",
+                "pattern": "^(gem|unique|passive|skill|override):.+$"
+              },
+              "op": {
+                "const": "substitute"
+              },
+              "subs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ref",
+              "op",
+              "text"
+            ],
+            "properties": {
+              "ref": {
+                "type": "string",
+                "pattern": "^(gem|unique|passive|skill|override):.+$"
+              },
+              "op": {
+                "const": "append_text"
+              },
+              "text": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ref",
+              "op",
+              "stat_ids"
+            ],
+            "properties": {
+              "ref": {
+                "type": "string",
+                "pattern": "^(gem|unique|passive|skill|override):.+$"
+              },
+              "op": {
+                "const": "drop_stat_ids"
+              },
+              "stat_ids": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "glossary": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "term",
+          "subs"
+        ],
+        "properties": {
+          "term": {
+            "type": "string"
+          },
+          "subs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "engine_behavior": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "term",
+          "statement",
+          "applies_to"
+        ],
+        "properties": {
+          "term": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string"
+          },
+          "applies_to": {
+            "type": "array",
+            "minItems": 3,
+            "items": {
+              "type": "string",
+              "pattern": "^(gem|unique|passive|skill|override):.+$"
+            }
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "ref"
+        ]
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

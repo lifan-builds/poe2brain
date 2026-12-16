@@ -3,8 +3,9 @@
 """Frozen PoE2 1.0 pre-league Softcore Trade sleeper & combo-blind-spot regression gate.
 
 Strictly offline, zero live ladder data, zero hardcoded skill-name whitelists:
-1. Static 1.0 pre-league mechanical sleeper scanner Top-10 surfaces `Incendiary Shot`
-   + `Oil Grenade` (linked to `Gemling Legionnaire` alt-quality) and `Belly of the Beast`.
+1. Static 1.0 pre-league mechanical sleeper scanner Top-10 surfaces `Belly of the Beast`; the
+   hindsight `Incendiary Shot` + `Oil Grenade` combo pin is isolated under the
+   `discovery_held_out` marker so the blind discovery benchmark has zero leakage.
 2. `pob_parsers.py` extracts `additionalGrantedEffectId*` crossbow ammo fire-effect
    quality & alt-quality stats (`base_number_of_projectiles`), and `inspect_unique` /
    `day0` merge `patch_1_0_deltas` added unique mods (`Life Recovered from Flasks can Overflow`)
@@ -57,14 +58,44 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 
-def test_p1_1_static_1_0_sleeper_scanner_top10_hits_dilian_and_belly() -> None:
-    """Zero ladder data: static 1.0 gamedata + patch deltas surface Dilian combo & Belly."""
+def test_p1_1_static_1_0_sleeper_scanner_top10_surfaces_belly() -> None:
+    """Zero ladder data: static 1.0 gamedata + patch deltas surface Belly of the Beast."""
     report = scan_mechanical_sleepers(limit=10)
     assert report.target_mode == "sc_trade"
     assert "Gemling Legionnaire" in report.alt_quality_ascendancies
+    assert len(report.top_skills) == 10
+    assert report.top_combos, "Expected multi-skill ground/ailment combo candidates"
 
+    top10_unique_names = [u.name for u in report.top_uniques]
+    assert len(top10_unique_names) == 10
+    assert "Belly of the Beast" in top10_unique_names
+    belly = next(u for u in report.top_uniques if u.name == "Belly of the Beast")
+    assert "flask_instant_overflow_recovery" in belly.enabler_categories
+    assert any("Overflow" in m for m in belly.matched_mods)
+
+    # CLI (`poe2 wiki sleepers --json`) and MCP (`poe2_scan_sleepers`) parity
+    runner = CliRunner()
+    cli_res = runner.invoke(app, ["wiki", "sleepers", "--limit", "10", "--json"])
+    assert cli_res.exit_code == 0, cli_res.output
+    cli_data = json.loads(cli_res.stdout)
+    assert [s["name"] for s in cli_data["top_skills"]] == [s.name for s in report.top_skills]
+    assert "Belly of the Beast" in {u["name"] for u in cli_data["top_uniques"]}
+
+    mcp_data = mcp_server.poe2_scan_sleepers(category="all", limit=10)
+    assert [s["name"] for s in mcp_data["top_skills"]] == [s.name for s in report.top_skills]
+    assert "Belly of the Beast" in {u["name"] for u in mcp_data["top_uniques"]}
+
+
+@pytest.mark.discovery_held_out
+def test_p1_1_held_out_incendiary_shot_oil_grenade_combo_regression() -> None:
+    """HINDSIGHT REGRESSION (held out of the blind discovery benchmark).
+
+    This pins a combo that was known before the scanner was tuned, so it must never count as a
+    blind rediscovery. `benchmarks/discovery` flags the matching ground-truth tuple as
+    `contaminated` and reports `BlindRecall@20` without it.
+    """
+    report = scan_mechanical_sleepers(limit=10)
     top10_skill_names = [s.name for s in report.top_skills]
-    assert len(top10_skill_names) == 10
     assert "Incendiary Shot" in top10_skill_names
     assert "Oil Grenade" in top10_skill_names
 
@@ -81,34 +112,13 @@ def test_p1_1_static_1_0_sleeper_scanner_top10_hits_dilian_and_belly() -> None:
     assert "patch_increased_to_more" in inc.leverage_signals
     assert "alt_quality_extra_projectiles" in inc.leverage_signals
 
-    assert report.top_combos, "Expected multi-skill ground/ailment combo candidates"
     top_combo_sets = [frozenset(c.skills) for c in report.top_combos[:5]]
     assert frozenset({"Incendiary Shot", "Oil Grenade"}) in top_combo_sets
-    dilian_combo = next(
+    combo = next(
         c for c in report.top_combos if frozenset(c.skills) == {"Incendiary Shot", "Oil Grenade"}
     )
-    assert "Gemling Legionnaire" in dilian_combo.recommended_ascendancies
-    assert dilian_combo.sheet_dps_unreliable is True
-
-    top10_unique_names = [u.name for u in report.top_uniques]
-    assert len(top10_unique_names) == 10
-    assert "Belly of the Beast" in top10_unique_names
-    belly = next(u for u in report.top_uniques if u.name == "Belly of the Beast")
-    assert "flask_instant_overflow_recovery" in belly.enabler_categories
-    assert any("Overflow" in m for m in belly.matched_mods)
-
-    # CLI (`poe2 wiki sleepers --json`) and MCP (`poe2_scan_sleepers`) parity
-    runner = CliRunner()
-    cli_res = runner.invoke(app, ["wiki", "sleepers", "--limit", "10", "--json"])
-    assert cli_res.exit_code == 0, cli_res.output
-    cli_data = json.loads(cli_res.stdout)
-    assert "Incendiary Shot" in {s["name"] for s in cli_data["top_skills"]}
-    assert "Oil Grenade" in {s["name"] for s in cli_data["top_skills"]}
-    assert "Belly of the Beast" in {u["name"] for u in cli_data["top_uniques"]}
-
-    mcp_data = mcp_server.poe2_scan_sleepers(category="all", limit=10)
-    assert "Incendiary Shot" in {s["name"] for s in mcp_data["top_skills"]}
-    assert "Belly of the Beast" in {u["name"] for u in mcp_data["top_uniques"]}
+    assert "Gemling Legionnaire" in combo.recommended_ascendancies
+    assert combo.sheet_dps_unreliable is True
 
 
 def test_p0_2_crossbow_ammo_alt_quality_extraction_and_stale_unique_delta_merge(

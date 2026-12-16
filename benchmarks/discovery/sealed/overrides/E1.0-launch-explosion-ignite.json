@@ -1,0 +1,40 @@
+{
+ "schema_version": "discovery-epoch-override/1",
+ "override_id": "E1.0-launch-explosion-ignite",
+ "rules_epoch": "E1.0",
+ "entities": [],
+ "glossary": [],
+ "engine_behavior": [
+  {
+   "term": "Explosion damage events and ailments",
+   "statement": "Explosions that deal Fire damage (including stored-damage explosions and grenade or oil detonations) are Hits for the purpose of inflicting Ignite unless the source states it cannot Ignite.",
+   "applies_to": [
+    "unique:Fairgraves' Curse",
+    "gem:Explosive Grenade",
+    "gem:Living Bomb",
+    "gem:Oil Grenade"
+   ]
+  },
+  {
+   "term": "Ground-surface ignite attribution",
+   "statement": "Ignited Ground created by igniting a ground surface inflicts Ignites whose Magnitude is computed from the igniting source plus any damage the surface itself adds; such Ignites are attributed to the skill that created the surface.",
+   "applies_to": [
+    "gem:Oil Grenade",
+    "gem:Incinerate",
+    "gem:Flame Wall",
+    "gem:Living Bomb"
+   ]
+  }
+ ],
+ "provenance": [
+  {
+   "kind": "ggg_hotfix",
+   "ref": "1.0.0 Hotfix 4 (https://pathofexile2.com/community/post/2895)",
+   "date": "2026-12-12",
+   "note": "launch behavior restored for the snapshot"
+  }
+ ],
+ "notes": [
+  "Explosion-as-Hit fact reconstructed from the Hotfix 4 wording 'could Ignite'; stated uniformly over 4 entities."
+ ]
+}

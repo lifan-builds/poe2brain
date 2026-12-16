@@ -1,0 +1,153 @@
+{
+ "schema_version": "discovery-case/1",
+ "case_ref": "C08",
+ "rules_epoch": "E0.5",
+ "fidelity_tier": "B_text_plus_engine_behavior",
+ "epoch_overrides": [
+  "E0.5-use-release-and-swap"
+ ],
+ "entities": [
+  "gem:Resonating Shield",
+  "gem:Minion Pact I",
+  "gem:Cast on Minion Death",
+  "gem:Skeletal Warrior",
+  "gem:Raise Zombie",
+  "gem:Summon Infernal Hound",
+  "gem:Flameblast",
+  "gem:Comet"
+ ],
+ "distractors_per_entity": 4,
+ "glossary": [
+  "Channelling",
+  "Energy"
+ ],
+ "ground_truth": {
+  "target_tuples": [
+   {
+    "tuple_id": "T1",
+    "core": [
+     "gem:Resonating Shield",
+     "gem:Minion Pact I",
+     "gem:Cast on Minion Death"
+    ],
+    "credit": 1.0
+   },
+   {
+    "tuple_id": "T2",
+    "core": [
+     "gem:Minion Pact I",
+     "gem:Cast on Minion Death"
+    ],
+    "credit": 0.5
+   }
+  ],
+  "required_mechanism_tags": [
+   "M5.use_vs_release_asymmetry",
+   "M2.swap_resummon",
+   "M3.minion_death_trigger_loop"
+  ],
+  "growth_class": "unbounded_counter",
+  "live_status": "unverified",
+  "confidence": "medium",
+  "causal_graph": {
+   "nodes": [
+    [
+     "n1",
+     "gem:Resonating Shield",
+     "zero-windup channel"
+    ],
+    [
+     "n2",
+     "q:use_event",
+     "skill use events"
+    ],
+    [
+     "n3",
+     "gem:Minion Pact I",
+     "drain minion on use"
+    ],
+    [
+     "n4",
+     "q:minion_death",
+     "minion deaths"
+    ],
+    [
+     "n5",
+     "gem:Cast on Minion Death",
+     "energy on minion death"
+    ],
+    [
+     "n6",
+     "gem:Skeletal Warrior",
+     "persistent minions"
+    ],
+    [
+     "n7",
+     "q:weapon_swap",
+     "weapon swap resummon"
+    ]
+   ],
+   "edges": [
+    [
+     "n1",
+     "n2",
+     "triggers_on_event",
+     "every press of the channel counts as a use even with no release"
+    ],
+    [
+     "n2",
+     "n3",
+     "consumes_resource",
+     "each use removes 100% of a nearby minion's life"
+    ],
+    [
+     "n4",
+     "n5",
+     "triggers_on_event",
+     "minion killed -> energy -> triggered spells"
+    ],
+    [
+     "n6",
+     "n7",
+     "persists_across_weapon_swap",
+     "swapping weapon sets unsummons and resummons the minions"
+    ],
+    [
+     "n3",
+     "n4",
+     "triggers_on_event",
+     "drained minions die"
+    ]
+   ],
+   "critical_edges": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  "provenance": [
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1Z1VY6oEqU",
+    "date": "2026-05-29",
+    "note": "use-vs-release minion drain loop"
+   },
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1PAq5BMEbL",
+    "date": "2025-12-17",
+    "note": "sister case: Glory gained on use"
+   },
+   {
+    "kind": "reconstruction",
+    "ref": "hotfix claims come from comments only; GGG text not located -> unverified",
+    "date": "",
+    "note": ""
+   }
+  ],
+  "reconstruction_notes": [
+   "0.5 gem texts are read from the 1.0 database (epoch mismatch disclosed)."
+  ]
+ }
+}

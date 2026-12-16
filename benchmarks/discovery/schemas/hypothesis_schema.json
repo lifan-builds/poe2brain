@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:poe2brain:discovery:hypothesis_schema",
+  "title": "poe2brain Discovery Engine Output — Ranked Hypotheses",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "snapshot_id",
+    "engine",
+    "hypotheses"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "discovery-hypotheses/1"
+    },
+    "snapshot_id": {
+      "type": "string"
+    },
+    "engine": {
+      "type": "object",
+      "required": [
+        "name",
+        "git_rev",
+        "detector_set"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "git_rev": {
+          "type": "string"
+        },
+        "detector_set": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "seed": {
+          "type": "integer"
+        }
+      }
+    },
+    "frozen_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Filled by the harness when hypotheses are sealed, before ground truth is mounted."
+    },
+    "hypotheses": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rank",
+          "core_eids",
+          "mechanism_tags",
+          "causal_chain",
+          "score"
+        ],
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "core_eids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "support_eids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mechanism_tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^M[0-5](\\.[a-z_]+)?$"
+            },
+            "description": "M1-M5 taxonomy; M0.* = heuristic signal with no causal mechanism (scores 0 for explanation)."
+          },
+          "growth_class": {
+            "type": "string"
+          },
+          "causal_chain": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "src",
+                "dst",
+                "type"
+              ],
+              "properties": {
+                "src": {
+                  "type": "string"
+                },
+                "dst": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "evidence_lines": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "score": {
+            "type": "number"
+          },
+          "uncertainty": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Under-specified rule interactions the engine could not resolve from text (tier A)."
+          },
+          "verification_protocol": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "expected_signal": {
+                "type": "string"
+              },
+              "falsifier": {
+                "type": "string"
+              },
+              "budget": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

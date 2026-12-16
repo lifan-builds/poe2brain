@@ -1,0 +1,72 @@
+{
+ "schema_version": "discovery-epoch-override/1",
+ "override_id": "E0.1-infernal-flame-and-invocation",
+ "rules_epoch": "E0.1",
+ "entities": [
+  {
+   "ref": "passive:Pyromantic Pact@Infernalist",
+   "op": "define",
+   "entity": {
+    "kind": "ascendancy_node",
+    "class_or_slot": "Infernalist",
+    "requirements": [
+     "ascendancy:Infernalist"
+    ],
+    "acquisition": "ascendancy",
+    "text": [
+     "Infernal Flame replaces Mana; Skills that would cost Mana instead grant that much Infernal Flame",
+     "Maximum Infernal Flame is equal to your Maximum Mana",
+     "When you reach maximum Infernal Flame, take Fire Damage equal to 100% of your maximum Life and Energy Shield and lose all Infernal Flame",
+     "Lose 10% of Infernal Flame per second if you have not gained Infernal Flame in the past 2 seconds"
+    ]
+   }
+  },
+  {
+   "ref": "gem:Barrier Invocation",
+   "op": "substitute",
+   "subs": [
+    [
+     "damaged by Enemy Hits",
+     "damaged by Hits"
+    ],
+    [
+     "When Hit by an Enemy, gain 1 Energy for each 10 Energy Shield lost",
+     "When Hit, gain 1 Energy for each 5 Energy Shield lost"
+    ]
+   ]
+  }
+ ],
+ "glossary": [],
+ "engine_behavior": [
+  {
+   "term": "Resource maximum rounding",
+   "statement": "Percentage reductions to a maximum resource are summed; a total of 100% or more reduces that maximum to 0. Effects keyed to reaching the maximum of a pool whose maximum is 0 never occur.",
+   "applies_to": [
+    "passive:Pyromantic Pact@Infernalist",
+    "unique:Innsmouth",
+    "unique:Lochtonial Caress",
+    "passive:Melding"
+   ]
+  },
+  {
+   "term": "Self-inflicted damage as Hits",
+   "statement": "Self-inflicted Fire damage from ascendancy or skill effects is treated as damage taken from a Hit for Energy-Shield-loss-based effects.",
+   "applies_to": [
+    "passive:Pyromantic Pact@Infernalist",
+    "gem:Barrier Invocation",
+    "unique:Sacrosanctum"
+   ]
+  }
+ ],
+ "provenance": [
+  {
+   "kind": "ggg_patch_note",
+   "ref": "0.2.0 (forum 3740562) 'previously' clauses for Pyromantic Pact and Barrier Invocation",
+   "date": "2025-04-03",
+   "note": "source of the E0.1 texts"
+  }
+ ],
+ "notes": [
+  "0.1 Pyromantic Pact / Barrier Invocation wording reconstructed from 0.2.0 patch-note clauses + creator narration; no 0.1 database exists."
+ ]
+}

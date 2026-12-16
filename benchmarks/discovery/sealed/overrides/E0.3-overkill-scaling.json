@@ -1,0 +1,39 @@
+{
+ "schema_version": "discovery-epoch-override/1",
+ "override_id": "E0.3-overkill-scaling",
+ "rules_epoch": "E0.3",
+ "entities": [],
+ "glossary": [],
+ "engine_behavior": [
+  {
+   "term": "On-kill secondary damage scaling",
+   "statement": "Damage dealt by on-kill secondary effects of items and skills is damage you deal and is modified by your damage modifiers, including increased Damage and Gain % of Damage as Extra.",
+   "applies_to": [
+    "unique:Trampletoe",
+    "gem:Herald of Ash",
+    "gem:Detonate Dead",
+    "gem:Explosive Grenade"
+   ]
+  },
+  {
+   "term": "Culling ordering",
+   "statement": "Culling Strike checks occur before Hit damage is applied; damage of a culling Hit beyond remaining life counts as Overkill.",
+   "applies_to": [
+    "passive:Bounty Hunter",
+    "passive:Culling Strike Threshold",
+    "unique:Trampletoe"
+   ]
+  }
+ ],
+ "provenance": [
+  {
+   "kind": "ggg_patch_note",
+   "ref": "1.0.0: Trampletoe overkill no longer scales with your damage modifiers",
+   "date": "2026-12-08",
+   "note": "pre-1.0 scaling stated as a uniform engine fact"
+  }
+ ],
+ "notes": [
+  "Pre-1.0 overkill scaling stated as a uniform engine fact over 4 on-kill sources."
+ ]
+}

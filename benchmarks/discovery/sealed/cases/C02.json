@@ -1,0 +1,169 @@
+{
+ "schema_version": "discovery-case/1",
+ "case_ref": "C02",
+ "rules_epoch": "E1.0",
+ "fidelity_tier": "B_text_plus_engine_behavior",
+ "epoch_overrides": [
+  "E1.0-ground-attribution-and-weapon-sets"
+ ],
+ "entities": [
+  "gem:Flameblast",
+  "gem:Oil Grenade",
+  "passive:Advanced Thaumaturgy@Gemling Legionnaire",
+  "gem:Explosive Shot",
+  "gem:Incendiary Shot",
+  "gem:Incinerate",
+  "gem:Flame Wall",
+  "gem:Living Bomb",
+  "gem:Cast on Ignite"
+ ],
+ "distractors_per_entity": 4,
+ "glossary": [
+  "Ignite",
+  "Ignited Ground",
+  "Merging",
+  "Compounding Ignite"
+ ],
+ "ground_truth": {
+  "target_tuples": [
+   {
+    "tuple_id": "T1",
+    "core": [
+     "gem:Flameblast",
+     "gem:Oil Grenade",
+     "passive:Advanced Thaumaturgy@Gemling Legionnaire"
+    ],
+    "credit": 1.0
+   },
+   {
+    "tuple_id": "T2",
+    "core": [
+     "gem:Incendiary Shot",
+     "gem:Oil Grenade"
+    ],
+    "credit": 0.5,
+    "contaminated": true
+   }
+  ],
+  "required_mechanism_tags": [
+   "M4.ground_surface_weapon_inheritance",
+   "M1.per_stage_ailment_magnitude",
+   "M2.weapon_set_passive_split"
+  ],
+  "growth_class": "polynomial",
+  "live_status": "nerfed_live",
+  "confidence": "high",
+  "causal_graph": {
+   "nodes": [
+    [
+     "n1",
+     "gem:Flameblast",
+     "staged channel"
+    ],
+    [
+     "n2",
+     "passive:Advanced Thaumaturgy@Gemling Legionnaire",
+     "alt-quality unlock"
+    ],
+    [
+     "n3",
+     "q:ignite_magnitude",
+     "ignite magnitude"
+    ],
+    [
+     "n4",
+     "gem:Oil Grenade",
+     "oil ground"
+    ],
+    [
+     "n5",
+     "q:ignited_ground",
+     "ignited ground carrying ignite"
+    ],
+    [
+     "n6",
+     "gem:Explosive Shot",
+     "detonator"
+    ]
+   ],
+   "edges": [
+    [
+     "n2",
+     "n1",
+     "enables",
+     "alt-quality 'more Magnitude of Damaging Ailments per Stage'"
+    ],
+    [
+     "n1",
+     "n3",
+     "scales_per_stack_or_projectile",
+     "x(1+0.10*stages) more ailment magnitude (1.0 value)"
+    ],
+    [
+     "n3",
+     "n5",
+     "inherits_weapon_or_hit",
+     "oil ground ignited by the enemy ignite carries that ignite"
+    ],
+    [
+     "n4",
+     "n5",
+     "inherits_weapon_or_hit",
+     "+150% of Oil Grenade fire damage added as unscalable damage to the ignite"
+    ],
+    [
+     "n5",
+     "n3",
+     "bypasses_pob2_stat_id",
+     "PoB2 evaluates skills in isolation; ground transfer unmodeled"
+    ],
+    [
+     "n6",
+     "n3",
+     "modifies_tag_or_conversion",
+     "secondary explosion deals 50% of ignite magnitude as a hit"
+    ]
+   ],
+   "critical_edges": [
+    1,
+    2,
+    3
+   ]
+  },
+  "provenance": [
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1FPUczgEsn",
+    "date": "2026-12-14",
+    "note": "1.0 bounty showcase"
+   },
+   {
+    "kind": "bilibili_video",
+    "ref": "BV15r766EETQ",
+    "date": "2026-06-05",
+    "note": "0.5 version: 40%/stage, dual weapon-set passive split"
+   },
+   {
+    "kind": "ggg_hotfix",
+    "ref": "0.5.2 Hotfix 1: Flameblast 20% more ailment magnitude per stage (previously 40%)",
+    "date": "2026-06-12",
+    "note": ""
+   },
+   {
+    "kind": "ggg_patch_note",
+    "ref": "1.0.0: Flameblast 10% per stage; cooldown removed",
+    "date": "2026-12-08",
+    "note": ""
+   },
+   {
+    "kind": "sqlite_row",
+    "ref": "skill_mechanics OilGrenadePlayer 'Once Ignited, Oil Ground adds 150% ...'",
+    "date": "",
+    "note": ""
+   }
+  ],
+  "reconstruction_notes": [
+   "T2 is asserted by tests/test_sleeper_regression_1_0.py (pytest marker discovery_held_out); scored as contaminated."
+  ]
+ }
+}

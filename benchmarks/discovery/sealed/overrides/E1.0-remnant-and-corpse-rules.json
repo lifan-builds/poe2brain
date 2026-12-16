@@ -1,0 +1,33 @@
+{
+ "schema_version": "discovery-epoch-override/1",
+ "override_id": "E1.0-remnant-and-corpse-rules",
+ "rules_epoch": "E1.0",
+ "entities": [],
+ "glossary": [],
+ "engine_behavior": [
+  {
+   "term": "Remnant effect scaling",
+   "statement": "Increases to the effect of Remnants you create also increase the amount of Life a stored Remnant holds, and Remnants that grant their effects twice store that amount twice.",
+   "applies_to": [
+    "gem:Grim Feast",
+    "passive:Remnant Effect",
+    "passive:Empowering Remnants",
+    "passive:Lucid Dreaming@Acolyte of Chayula"
+   ]
+  },
+  {
+   "term": "Minions used as Corpses",
+   "statement": "Minions consumed in place of Corpses are Killed, counting as Minion deaths for effects that respond to Minions dying.",
+   "applies_to": [
+    "gem:Sacrifice",
+    "gem:Cast on Minion Death",
+    "gem:Bitter Dead",
+    "gem:Detonate Dead"
+   ]
+  }
+ ],
+ "provenance": [],
+ "notes": [
+  "Remnant-effect and corpse-consumption rules reconstructed from creator demonstration; unverified by GGG text."
+ ]
+}

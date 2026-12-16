@@ -1,0 +1,166 @@
+{
+ "schema_version": "discovery-case/1",
+ "case_ref": "C01",
+ "rules_epoch": "E1.0",
+ "fidelity_tier": "B_text_plus_engine_behavior",
+ "epoch_overrides": [
+  "E1.0-launch-explosion-ignite"
+ ],
+ "entities": [
+  "unique:Fairgraves' Curse",
+  "gem:Oil Grenade",
+  "gem:Phantasmal Arrow",
+  "gem:Explosive Shot",
+  "gem:Incendiary Shot",
+  "gem:Living Bomb",
+  "gem:Explosive Grenade",
+  "gem:Flame Wall",
+  "gem:Incinerate"
+ ],
+ "distractors_per_entity": 4,
+ "glossary": [
+  "Spectral Fire",
+  "Ignite",
+  "Ignited Ground",
+  "Compounding Ignite"
+ ],
+ "ground_truth": {
+  "target_tuples": [
+   {
+    "tuple_id": "T1",
+    "core": [
+     "unique:Fairgraves' Curse",
+     "gem:Oil Grenade"
+    ],
+    "credit": 1.0
+   },
+   {
+    "tuple_id": "T2",
+    "core": [
+     "unique:Fairgraves' Curse"
+    ],
+    "credit": 0.5
+   }
+  ],
+  "required_mechanism_tags": [
+   "M3.stored_damage_feedback",
+   "M4.ground_surface_weapon_inheritance",
+   "M5.unique_rule_override"
+  ],
+  "growth_class": "geometric_per_cycle",
+  "live_status": "patched",
+  "confidence": "high",
+  "causal_graph": {
+   "nodes": [
+    [
+     "n1",
+     "unique:Fairgraves' Curse",
+     "applies Spectral Fire 8s"
+    ],
+    [
+     "n2",
+     "q:ignite_magnitude",
+     "ignite magnitude"
+    ],
+    [
+     "n3",
+     "q:spectral_store",
+     "stored ignite damage"
+    ],
+    [
+     "n4",
+     "q:explosion",
+     "stored-damage explosion"
+    ],
+    [
+     "n5",
+     "gem:Oil Grenade",
+     "oil ground"
+    ],
+    [
+     "n6",
+     "q:ignited_ground",
+     "ignited ground"
+    ]
+   ],
+   "edges": [
+    [
+     "n2",
+     "n3",
+     "stores_and_releases",
+     "ignite damage is absorbed instead of dealt (8s x 20%/s base = 160% of hit)"
+    ],
+    [
+     "n3",
+     "n4",
+     "stores_and_releases",
+     "on expiry explode for all absorbed damage, no damage modifiers"
+    ],
+    [
+     "n4",
+     "n2",
+     "triggers_on_event",
+     "pre-fix: the explosion could Ignite -> new ignite from a much larger hit"
+    ],
+    [
+     "n1",
+     "n3",
+     "produces_resource",
+     "re-applying Spectral Fire stores the bigger ignite next cycle"
+    ],
+    [
+     "n2",
+     "n6",
+     "inherits_weapon_or_hit",
+     "Oil Ground turns the grown ignite into ignited ground for clear"
+    ],
+    [
+     "n4",
+     "n6",
+     "bypasses_pob2_stat_id",
+     "PoB2 ModCache parses 'Attack Hits inflict Spectral Fire' to nil"
+    ]
+   ],
+   "critical_edges": [
+    0,
+    1,
+    2
+   ]
+  },
+  "provenance": [
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1JgC7zrEdD",
+    "date": "2026-12-11",
+    "note": "per-cycle x7.2 stored-damage loop demonstration"
+   },
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1kpCtzVEUe",
+    "date": "2026-12-11",
+    "note": "companion guide, title marks the hotfix"
+   },
+   {
+    "kind": "ggg_hotfix",
+    "ref": "1.0.0 Hotfix 4 (https://pathofexile2.com/community/post/2895): Spectral Fire from Fairgraves' Curse could Ignite",
+    "date": "2026-12-12",
+    "note": ""
+   },
+   {
+    "kind": "sqlite_row",
+    "ref": "uniques Fairgraves' Curse (1.0 rolls after PR-0 refresh) / keywords Spectral Fire",
+    "date": "",
+    "note": ""
+   },
+   {
+    "kind": "pob2_lua",
+    "ref": "Data/ModCache.lua 'Attack Hits inflict Spectral Fire for 8 seconds' -> nil (pin 3d6df1a)",
+    "date": "",
+    "note": ""
+   }
+  ],
+  "reconstruction_notes": [
+   "Fairgraves' Curse is read from the refreshed 1.0 uniques row; no entity text is reconstructed."
+  ]
+ }
+}

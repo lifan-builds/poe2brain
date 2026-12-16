@@ -1,0 +1,375 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:poe2brain:discovery:snapshot_schema",
+  "title": "poe2brain Blind Rediscovery — Spoiler-Free Game-Rules Snapshot",
+  "description": "Model INPUT for the blind rediscovery benchmark. Freezes only raw game rules (as they behaved at snapshot time, with any later-fixed bug assumed LIVE). Must contain ZERO build names, ZERO creator names/hints, ZERO ladder/poe.ninja data, ZERO patch-note hindsight, and must NOT mark which entities were reconstructed or overridden. Provenance of reconstructions lives only in the separate ground_truth file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "snapshot_id",
+    "rules_context",
+    "fidelity_tier",
+    "task",
+    "universe",
+    "entities",
+    "mechanics_facts",
+    "constraints"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "discovery-snapshot/1"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^SNAP-[A-Z0-9]{4}-[A-Z0-9]{4}$",
+      "description": "Opaque random id. Must not encode patch, build, creator, or mechanism."
+    },
+    "rules_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "game",
+        "rules_epoch",
+        "league_mode"
+      ],
+      "properties": {
+        "game": {
+          "const": "poe2"
+        },
+        "rules_epoch": {
+          "type": "string",
+          "enum": [
+            "E0.1",
+            "E0.2",
+            "E0.3",
+            "E0.4",
+            "E0.5",
+            "E1.0"
+          ],
+          "description": "Coarse content epoch only. Never a hotfix number (a hotfix id leaks that something was fixed)."
+        },
+        "league_mode": {
+          "const": "softcore_trade"
+        },
+        "client_build_hint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional base data build (e.g. 1.0.0.2) used to materialize the universe; never a post-fix build."
+        }
+      }
+    },
+    "fidelity_tier": {
+      "type": "string",
+      "enum": [
+        "A_text_only",
+        "B_text_plus_engine_behavior"
+      ],
+      "description": "A = tooltip/stat text + tags only (engine must flag under-specified interactions itself). B = A plus neutral engine-behavior facts (e.g. which damage events can inflict ailments), phrased uniformly for many entities so that no single fact singles out the answer."
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "objective",
+        "top_k",
+        "output_schema"
+      ],
+      "properties": {
+        "objective": {
+          "type": "string",
+          "description": "Fixed generic text, identical across all fixtures (e.g. 'Rank the Top-K Softcore Trade character combinations whose damage, sustain, or clear scales far beyond intended curves; explain the causal interaction chain.')."
+        },
+        "top_k": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 50,
+          "default": 20
+        },
+        "output_schema": {
+          "const": "discovery-hypotheses/1"
+        }
+      }
+    },
+    "universe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "entity_count"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "full_materialized",
+            "slice_with_distractors"
+          ],
+          "description": "full_materialized = entire gem/unique/passive/keyword universe of the epoch (the real benchmark). slice_with_distractors = curated subset for unit tests/examples; must still contain >= 4 distractors per answer entity drawn by tag similarity."
+        },
+        "entity_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "base_db_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Content-addressed reference of the materialized SQLite (sha256 of snapshot db), never a patch-note URL."
+        }
+      }
+    },
+    "entities": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/entity"
+      }
+    },
+    "mechanics_facts": {
+      "type": "array",
+      "description": "Keyword/glossary definitions valid in this epoch (e.g. Ignite, Freeze, Overkill). Tier B adds engine-behavior facts in the same neutral form.",
+      "items": {
+        "$ref": "#/$defs/fact"
+      }
+    },
+    "constraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "weapon_sets",
+        "support_compatibility",
+        "limits"
+      ],
+      "properties": {
+        "weapon_sets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "count",
+            "per_set_passive_points",
+            "skill_weapon_binding"
+          ],
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3
+            },
+            "per_set_passive_points": {
+              "type": "boolean"
+            },
+            "skill_weapon_binding": {
+              "type": "boolean",
+              "description": "Skills can be bound to a specific weapon set, auto-swapping on use."
+            }
+          }
+        },
+        "support_compatibility": {
+          "type": "string",
+          "enum": [
+            "skill_types_rpn",
+            "tag_intersection"
+          ],
+          "description": "How supports attach to skills (PoB2-style RPN over skill_types)."
+        },
+        "limits": {
+          "type": "object",
+          "description": "Global engine caps known in this epoch (e.g. displayed DoT cap, server action-rate limit). Neutral, applies to all builds.",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eid",
+        "kind",
+        "name",
+        "tags",
+        "text"
+      ],
+      "properties": {
+        "eid": {
+          "type": "string",
+          "pattern": "^E[0-9A-F]{8}$",
+          "description": "Opaque stable id = first 8 hex of sha1(kind|name|epoch). Engines must key on eid, never on name."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "active_skill",
+            "support",
+            "lineage_support",
+            "spirit_or_meta",
+            "unique",
+            "ascendancy_node",
+            "keystone",
+            "passive_notable",
+            "rune_or_core",
+            "base_item",
+            "modifier_family",
+            "flask_or_charm"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "Raw in-game name. The perturbation harness replaces this (and every textual reference to it) with a random token; discovery must be invariant."
+        },
+        "class_or_slot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "skill_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "stat_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Raw GGG stat ids (e.g. *_permyriad_to_add_as_unscalable_damage_to_*)."
+        },
+        "text": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Tooltip/stat-description lines exactly as in this epoch (description, constant stats, explicit mods)."
+        },
+        "quality_text": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "alt_quality_text": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Effects unlocked by any 'gem quality grants an additional effect' rule."
+        },
+        "numbers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cooldown_s": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "mana_cost_l20": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "spirit_l20": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cast_time_s": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "req_level": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        },
+        "requirements": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Weapon/slot/class requirements, e.g. 'weapon:crossbow', 'ascendancy:<name>'."
+        },
+        "acquisition": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "global_drop",
+            "boss_drop",
+            "vendor_or_quest",
+            "crafted",
+            "gem_cutting",
+            "ascendancy",
+            "tree",
+            null
+          ]
+        }
+      }
+    },
+    "fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fid",
+        "term",
+        "statement",
+        "fact_class"
+      ],
+      "properties": {
+        "fid": {
+          "type": "string",
+          "pattern": "^F[0-9A-F]{8}$"
+        },
+        "term": {
+          "type": "string"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "fact_class": {
+          "type": "string",
+          "enum": [
+            "glossary",
+            "engine_behavior",
+            "global_cap"
+          ]
+        },
+        "applies_to_eids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional; when present, MUST list >= 3 eids so the fact does not single out one entity."
+        }
+      }
+    }
+  }
+}

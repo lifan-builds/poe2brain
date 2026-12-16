@@ -1,0 +1,149 @@
+{
+ "schema_version": "discovery-case/1",
+ "case_ref": "C07",
+ "rules_epoch": "E0.5",
+ "fidelity_tier": "B_text_plus_engine_behavior",
+ "epoch_overrides": [
+  "E0.5-mirror-copies"
+ ],
+ "entities": [
+  "skill:Mirror of Refraction",
+  "unique:Atziri's Rule",
+  "unique:Drillneck",
+  "unique:Widowhail",
+  "gem:Ice Shot",
+  "gem:Frost Wall",
+  "gem:Tornado Shot",
+  "gem:Lightning Arrow"
+ ],
+ "distractors_per_entity": 4,
+ "glossary": [
+  "Pierce"
+ ],
+ "ground_truth": {
+  "target_tuples": [
+   {
+    "tuple_id": "T1",
+    "core": [
+     "unique:Drillneck",
+     "skill:Mirror of Refraction"
+    ],
+    "credit": 1.0,
+    "any_of": [
+     [
+      "gem:Ice Shot",
+      "gem:Tornado Shot",
+      "gem:Lightning Arrow"
+     ]
+    ]
+   },
+   {
+    "tuple_id": "T2",
+    "core": [
+     "unique:Drillneck",
+     "gem:Frost Wall"
+    ],
+    "credit": 0.5
+   }
+  ],
+  "required_mechanism_tags": [
+   "M3.copy_inherits_counter",
+   "M4.unmodeled_stat"
+  ],
+  "growth_class": "unbounded_counter",
+  "live_status": "patched",
+  "confidence": "medium",
+  "causal_graph": {
+   "nodes": [
+    [
+     "n1",
+     "gem:Ice Shot",
+     "projectile source"
+    ],
+    [
+     "n2",
+     "unique:Drillneck",
+     "per-pierce scaling + return"
+    ],
+    [
+     "n3",
+     "q:pierce_count",
+     "pierce counter"
+    ],
+    [
+     "n4",
+     "skill:Mirror of Refraction",
+     "mirror copies"
+    ],
+    [
+     "n5",
+     "q:projectile_copies",
+     "copied projectiles"
+    ],
+    [
+     "n6",
+     "gem:Frost Wall",
+     "ice crystals"
+    ]
+   ],
+   "edges": [
+    [
+     "n6",
+     "n3",
+     "modifies_tag_or_conversion",
+     "ice crystals count as pierce targets"
+    ],
+    [
+     "n2",
+     "n3",
+     "scales_per_stack_or_projectile",
+     "damage and crit chance per time pierced"
+    ],
+    [
+     "n4",
+     "n5",
+     "copies_entity",
+     "projectiles which shatter mirrors are copied 7 times"
+    ],
+    [
+     "n5",
+     "n3",
+     "copies_entity",
+     "copies inherit the pierce count; returning copies shatter mirrors again"
+    ],
+    [
+     "n2",
+     "n5",
+     "triggers_on_event",
+     "projectiles return after piercing and re-hit mirrors"
+    ]
+   ],
+   "critical_edges": [
+    1,
+    2,
+    3
+   ]
+  },
+  "provenance": [
+   {
+    "kind": "bilibili_video",
+    "ref": "BV1xnji6pEnf",
+    "date": "2026-06-19",
+    "note": "0.5 self-propagating pierce counter"
+   },
+   {
+    "kind": "ggg_patch_note",
+    "ref": "1.0.0: The Mirror of Refraction skill can no longer create additional Projectiles from shattering Mirrors",
+    "date": "2026-12-08",
+    "note": ""
+   },
+   {
+    "kind": "pob2_lua",
+    "ref": "Data/ModCache.lua 'Attack Projectiles Return if they Pierced ...' -> nil (pin 3d6df1a)",
+    "date": "",
+    "note": ""
+   }
+  ],
+  "reconstruction_notes": []
+ }
+}

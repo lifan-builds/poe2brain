@@ -1,0 +1,148 @@
+{
+ "schema_version": "discovery-case/1",
+ "case_ref": "C05",
+ "rules_epoch": "E1.0",
+ "fidelity_tier": "B_text_plus_engine_behavior",
+ "epoch_overrides": [
+  "E1.0-ignite-magnitude-readers"
+ ],
+ "entities": [
+  "gem:Explosive Shot",
+  "gem:Oil Grenade",
+  "gem:Flameblast",
+  "unique:Fairgraves' Curse",
+  "gem:Incendiary Shot",
+  "gem:Explosive Grenade",
+  "passive:Advanced Thaumaturgy@Gemling Legionnaire"
+ ],
+ "distractors_per_entity": 4,
+ "glossary": [
+  "Ignite",
+  "Ignited Ground"
+ ],
+ "ground_truth": {
+  "target_tuples": [
+   {
+    "tuple_id": "T1",
+    "core": [
+     "gem:Explosive Shot"
+    ],
+    "credit": 1.0,
+    "any_of": [
+     [
+      "gem:Flameblast",
+      "unique:Fairgraves' Curse"
+     ]
+    ]
+   },
+   {
+    "tuple_id": "T2",
+    "core": [
+     "gem:Explosive Shot",
+     "gem:Oil Grenade"
+    ],
+    "credit": 0.5
+   }
+  ],
+  "required_mechanism_tags": [
+   "M4.detonation_of_ailment",
+   "M1.dot_to_hit_conversion"
+  ],
+  "growth_class": "polynomial",
+  "live_status": "live",
+  "confidence": "medium",
+  "causal_graph": {
+   "nodes": [
+    [
+     "n1",
+     "gem:Explosive Shot",
+     "detonator"
+    ],
+    [
+     "n2",
+     "q:ignite_magnitude",
+     "ignite magnitude"
+    ],
+    [
+     "n3",
+     "q:secondary_explosion",
+     "secondary explosion hit"
+    ],
+    [
+     "n4",
+     "gem:Oil Grenade",
+     "grenade"
+    ],
+    [
+     "n5",
+     "gem:Flameblast",
+     "ignite amplifier"
+    ]
+   ],
+   "edges": [
+    [
+     "n2",
+     "n3",
+     "modifies_tag_or_conversion",
+     "50% of ignite magnitude dealt as an unscalable fire hit (DoT -> Hit)"
+    ],
+    [
+     "n1",
+     "n3",
+     "triggers_on_event",
+     "hitting an ignited enemy triggers the secondary explosion"
+    ],
+    [
+     "n5",
+     "n2",
+     "scales_per_stack_or_projectile",
+     "per-stage ailment magnitude amplifies the ignite being converted"
+    ],
+    [
+     "n1",
+     "n4",
+     "consumes_resource",
+     "the explosion detonates grenades in its area"
+    ],
+    [
+     "n3",
+     "n2",
+     "bypasses_pob2_stat_id",
+     "explosive_shot_do_secondary_explode_on_hitting_ignited_enemy unmapped in PoB2"
+    ]
+   ],
+   "critical_edges": [
+    0,
+    1,
+    3
+   ]
+  },
+  "provenance": [
+   {
+    "kind": "ggg_patch_note",
+    "ref": "1.0.0: Explosive Shot now causes an explosion when hitting Ignited enemies; can no longer Ignite",
+    "date": "2026-12-08",
+    "note": ""
+   },
+   {
+    "kind": "sqlite_row",
+    "ref": "skill_mechanics ExplosiveShotPlayer 'Deals 50% of Ignite Magnitude as unscalable Fire damage'",
+    "date": "",
+    "note": ""
+   },
+   {
+    "kind": "pob2_lua",
+    "ref": "Data/Skills/act_str.lua only; no SkillStatMap entry (pin 3d6df1a)",
+    "date": "",
+    "note": ""
+   },
+   {
+    "kind": "reconstruction",
+    "ref": "creator attribution unverified",
+    "date": "",
+    "note": ""
+   }
+  ],
+  "reconstruction_notes": []
+ }
+}

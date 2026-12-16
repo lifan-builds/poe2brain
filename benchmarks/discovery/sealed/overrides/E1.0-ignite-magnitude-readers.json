@@ -1,0 +1,21 @@
+{
+ "schema_version": "discovery-epoch-override/1",
+ "override_id": "E1.0-ignite-magnitude-readers",
+ "rules_epoch": "E1.0",
+ "entities": [],
+ "glossary": [],
+ "engine_behavior": [
+  {
+   "term": "Ignite magnitude readers",
+   "statement": "Effects that deal a percentage of an Ignite's Magnitude read the Ignite's final Magnitude, including every more and increased Ignite Magnitude modifier that applied to it.",
+   "applies_to": [
+    "gem:Explosive Shot",
+    "gem:Flameblast",
+    "unique:Fairgraves' Curse",
+    "gem:Incendiary Shot"
+   ]
+  }
+ ],
+ "provenance": [],
+ "notes": []
+}
