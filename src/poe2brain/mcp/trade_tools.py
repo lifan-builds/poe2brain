@@ -852,7 +852,7 @@ def poe2_find_upgrades(
     top_k: int = 3,
     open_browser: bool = False,
 ) -> dict[str, Any]:
-    """Curate Top-K best value-per-Ex slot upgrades (top_picks) via PoB2 or roll scoring."""
+    """Curate Top-K slot upgrades via PoB2 or roll scoring."""
     return common._safe_tool_call(
         lambda: execute_find_upgrades(
             equip_slot=equip_slot,

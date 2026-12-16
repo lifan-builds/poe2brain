@@ -246,7 +246,7 @@ def poe2_trade_link(
     pob_objective: str | None = None,
     shopping_list: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Curate Top-K value picks (curate=true, top_k=3, shopping_list) or build Trade2 links."""
+    """Curate Top-K value picks or build Trade2 links."""
     from poe2brain.mcp.trade_tools import execute_trade_link
 
     return common._safe_tool_call(
