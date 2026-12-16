@@ -4,10 +4,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from poe2brain.models.builds import BuildStats, DewateredAudit
+from poe2brain.pob.local_sync import build_input_file
 
 
 def resolve_eval_source(source: str | None, code: str | None) -> tuple[str, str, str | None]:
@@ -17,8 +17,7 @@ def resolve_eval_source(source: str | None, code: str | None) -> tuple[str, str,
     if code:
         return code.strip(), "code", None
     raw = str(source).strip()
-    path = Path(raw).expanduser()
-    if "\n" not in raw and len(raw) < 1024 and path.is_file():
+    if (path := build_input_file(raw)) is not None:
         return path.read_text(encoding="utf-8"), "xml_file", str(path.resolve())
     if raw.lower().endswith(".xml"):
         raise FileNotFoundError(f"PoB2 XML file not found: {raw}")

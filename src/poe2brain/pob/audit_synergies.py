@@ -69,8 +69,7 @@ _LOW_LIFE_THRESHOLD_RE = re.compile(
     re.IGNORECASE,
 )
 _PERMANENT_LOW_LIFE_RE = re.compile(
-    r"cannot\s+recover\s+life\s+to\s+above\s+low\s+life"
-    r"|\b(?:always|permanently)\s+(?:considered\s+)?on\s+low\s+life\b",
+    r"\b(?:always|permanently)\s+(?:considered\s+)?on\s+low\s+life\b",
     re.IGNORECASE,
 )
 
@@ -115,7 +114,11 @@ def _player_low_life_source(
             return text.strip()
         if m := _LOW_LIFE_THRESHOLD_RE.search(text):
             threshold = max(threshold, float(m[1]))
-    if sust_stats.life > 0 and sust_stats.life_unreserved <= sust_stats.life * threshold / 100:
+    if (
+        "life_unreserved" in sust_stats.model_fields_set
+        and sust_stats.life > 0
+        and sust_stats.life_unreserved <= sust_stats.life * threshold / 100
+    ):
         pct = sust_stats.life_unreserved * 100 / sust_stats.life
         return f"Life reservation ({pct:.0f}% of maximum Life unreserved)"
     return None
@@ -163,8 +166,7 @@ def _live_gem_catalog(
     cache = _live_gem_cache_store(str(resolved_path.resolve()), st.st_mtime_ns)
     missing = sorted(wanted - cache.keys())
     if missing:
-        for low in missing:
-            cache[low] = {}
+        staged: dict[str, dict[str, dict[str, str]]] = {low: {} for low in missing}
         ph = ",".join("?" for _ in missing)
         with GamedataDB(db_path=resolved_path, auto_sync=False) as db:
             for row in db.query_all(
@@ -172,10 +174,11 @@ def _live_gem_catalog(
                 f"WHERE is_live_poe2 = 1 AND lower(name) IN ({ph})",
                 tuple(missing),
             ):
-                cache[str(row["name"]).lower()][str(row["gem_kind"])] = {
+                staged[str(row["name"]).lower()][str(row["gem_kind"])] = {
                     "description": str(row["description"] or ""),
                     "color": str(row["color"] or "").lower(),
                 }
+        cache.update(staged)
     return {low: cache[low] for low in wanted if cache.get(low)}
 
 
@@ -1243,10 +1246,14 @@ def _detect_resource_and_stealth_conflicts(
     return findings
 
 
-_BLINDSPOT_COMBO_RULES: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
+_BLINDSPOT_COMBO_RULES: tuple[tuple[str, tuple[tuple[str, str], ...], str, str], ...] = (
     (
         "unmodeled_scrap_ordnance_cd_bypass",
-        ("cluster grenade", "scrap collector", "second wind iii"),
+        (
+            ("active", "cluster grenade"),
+            ("reservation", "scrap collector"),
+            ("support", "second wind iii"),
+        ),
         "high",
         "Scrap Collector Ordnance grants extra Grenade cooldown uses and Second Wind III recovers "
         "Life every time the skill goes on cooldown; PoB2 evaluates Cluster Grenade on its raw "
@@ -1254,7 +1261,7 @@ _BLINDSPOT_COMBO_RULES: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
     ),
     (
         "unmodeled_defiance_on_block",
-        ("defiance of destiny", "svalinn"),
+        (("item", "defiance of destiny"), ("item", "svalinn")),
         "medium",
         "Defiance of Destiny recovers missing Life before each enemy Hit while Svalinn makes "
         "Block Lucky and shrinks Blocked damage; PoB2 does not turn this pre-hit recovery on "
@@ -1262,14 +1269,14 @@ _BLINDSPOT_COMBO_RULES: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
     ),
     (
         "unmodeled_greentusk_living_lightning_frenzy",
-        ("greentusk", "living lightning"),
+        (("item", "greentusk"), ("support", "living lightning")),
         "medium",
         "Greentusk with Living Lightning generates Frenzy Charges automatically at range; PoB2 "
         "does not model this generation, so strict boss checks must not zero Frenzy uptime.",
     ),
     (
         "unmodeled_double_ailment_discharge",
-        ("blueflame bracers", "elemental discharge"),
+        (("item", "blueflame bracers"), ("support", "elemental discharge")),
         "medium",
         "Blueflame Bracers convert Fire to Cold before Gain-as-extra effects and let Cold build "
         "Ignite; PoB2 does not model Elemental Discharge consuming those Ignites (or a second "
@@ -1286,6 +1293,10 @@ _BLINDSPOT_UNRELIABLE_CODES = {
     "unmodeled_scrap_ordnance_cd_bypass",
     "unmodeled_shotgun_multi_hit",
 }
+
+
+def _first_label(labels: Iterable[str], prefix: str) -> str:
+    return next((label for label in labels if label.lower().startswith(prefix)), "")
 
 
 def _pob_explicit_lines(raw: str) -> list[str] | None:
@@ -1335,9 +1346,10 @@ def _allocated_passive_texts(
 
 def _gem_studded_imbalance(
     groups: Sequence[Mapping[str, Any]],
+    weapon_sets: Sequence[int],
     db_path: Path | str | None,
 ) -> UnmodeledMechanicWarning | None:
-    """Compare the most numerous Support Gem colour(s) active on Weapon Set I vs II."""
+    """Compare the most numerous Support Gem colour(s) active on each configured weapon set."""
     support_names = [
         str(gem.get("name") or "")
         for group in groups
@@ -1346,7 +1358,7 @@ def _gem_studded_imbalance(
     ]
     catalog = _live_gem_catalog(support_names, db_path)
     counts: dict[int, dict[str, int]] = {}
-    for number in (1, 2):
+    for number in weapon_sets:
         tally = dict.fromkeys(_RGB, 0)
         for group in groups:
             if not _group_on_weapon_set(group, number):
@@ -1360,27 +1372,29 @@ def _gem_studded_imbalance(
                     tally[color] += 1
         counts[number] = tally
 
-    def dominant(tally: Mapping[str, int]) -> set[str]:
+    def dominant(tally: Mapping[str, int]) -> tuple[str, ...]:
         top = max(tally.values())
-        return {c for c in _RGB if top and tally[c] == top}
+        return tuple(c.upper() for c in _RGB if top and tally[c] == top)
 
-    dom1, dom2 = dominant(counts[1]), dominant(counts[2])
-    if dom1 == dom2:
+    colours = {number: dominant(tally) for number, tally in counts.items()}
+    if len(set(colours.values())) == 1:
         return None
 
-    def fmt(number: int, dom: set[str]) -> str:
+    def fmt(number: int) -> str:
         tally = counts[number]
-        colours = "/".join(c.upper() for c in _RGB if c in dom) or "none"
-        return f"R/G/B {tally['r']}/{tally['g']}/{tally['b']} (most numerous: {colours})"
+        return (
+            f"Weapon Set {'I' * number} has R/G/B {tally['r']}/{tally['g']}/{tally['b']} "
+            f"(most numerous: {'/'.join(colours[number]) or 'none'})"
+        )
 
     return UnmodeledMechanicWarning(
         code="gem_studded_weapon_swap_imbalance",
         skill_or_item="Gem Studded",
         severity="critical",
         reason=(
-            "Gem Studded grants its bonus for each most numerous Support Gem colour, but Weapon "
-            f"Set I has {fmt(1, dom1)} while Weapon Set II has {fmt(2, dom2)} — swapping weapon "
-            "sets changes which Gem Studded bonuses are active."
+            "Gem Studded grants its bonus for each most numerous Support Gem colour, but "
+            f"{' while '.join(fmt(n) for n in counts)} — swapping weapon sets changes which "
+            "Gem Studded bonuses are active."
         ),
     )
 
@@ -1391,6 +1405,7 @@ def detect_1_0_blindspots(
     items: Sequence[Mapping[str, Any]],
     tree_info: Mapping[str, Any] | None,
     *,
+    weapon_set_count: int | None = None,
     db_path: Path | str | None = None,
 ) -> tuple[list[UnmodeledMechanicWarning], bool]:
     """PoE2 1.0 mechanics PoB2 mis-models; returns `(warnings, sheet_dps_unreliable)`."""
@@ -1400,25 +1415,13 @@ def detect_1_0_blindspots(
         for g in skills.get("socketGroups") or ()
         if isinstance(g, Mapping) and g.get("enabled", True)
     ]
-    gem_names = [
-        str(gem.get("name") or gem.get("nameSpec") or "").strip()
-        for g in groups
-        for gem in g.get("gems") or ()
-        if isinstance(gem, Mapping) and gem.get("enabled", True)
-    ]
-    gem_names.extend(
-        str(r.get("skillName") or "")
-        for r in skills.get("spiritReservations") or ()
-        if isinstance(r, Mapping) and r.get("enabled", True)
-    )
     item_labels = [_item_label(item) for item in items]
-    named = [(label.lower(), label) for label in (*gem_names, *item_labels) if label]
     out: list[UnmodeledMechanicWarning] = []
 
     item_lines = [line.lower() for item in items for line in _item_mod_lines(item)]
     passive_texts = _allocated_passive_texts(tree_info, db_path)
-    blind_reversed = any(_SELF_BLIND_REVERSED in line for line in item_lines) or any(
-        low.startswith("decree of acuity") for low, _ in named
+    blind_reversed = any(_SELF_BLIND_REVERSED in line for line in item_lines) or _first_label(
+        item_labels, "decree of acuity"
     )
     blind_sources = [t for t in (*item_lines, *passive_texts) if _BLIND_EFFECT_RE.search(t)]
     if blind_reversed and blind_sources:
@@ -1461,9 +1464,32 @@ def detect_1_0_blindspots(
             )
         )
 
-    for code, needles, severity, reason in _BLINDSPOT_COMBO_RULES:
-        hits = [next((orig for low, orig in named if low.startswith(nd)), "") for nd in needles]
-        if all(hits):
+    reservations = [
+        str(r.get("skillName") or "")
+        for r in skills.get("spiritReservations") or ()
+        if isinstance(r, Mapping) and r.get("enabled", True)
+    ]
+    # Items and reservations apply globally. Active and support gems must share a socket group.
+    sockets: list[dict[str, list[str]]] = []
+    for group in groups or [{}]:  # Item-only combos also apply to builds without skills.
+        labels: dict[str, list[str]] = {
+            "item": item_labels,
+            "reservation": reservations,
+            "active": [],
+            "support": [],
+        }
+        for gem in group.get("gems") or ():
+            if not isinstance(gem, Mapping) or not gem.get("enabled", True):
+                continue
+            name = str(gem.get("name") or gem.get("nameSpec") or "").strip()
+            labels["support" if gem.get("isSupport") else "active"].append(name)
+        sockets.append(labels)
+
+    for code, requirements, severity, reason in _BLINDSPOT_COMBO_RULES:
+        for labels in sockets:
+            hits = [_first_label(labels[kind], prefix) for kind, prefix in requirements]
+            if not all(hits):
+                continue
             out.append(
                 UnmodeledMechanicWarning(
                     code=code,
@@ -1472,13 +1498,9 @@ def detect_1_0_blindspots(
                     reason=reason,
                 )
             )
+            break
 
-    actives = [
-        str(gem.get("name") or "")
-        for g in groups
-        for gem in g.get("gems") or ()
-        if gem.get("enabled", True) and not gem.get("isSupport")
-    ]
+    actives = [name for labels in sockets for name in labels["active"]]
     catalog = _live_gem_catalog(actives, db_path)
     for name in dict.fromkeys(actives):
         text = catalog.get(name.lower(), {}).get("active", {}).get("description", "")
@@ -1499,7 +1521,21 @@ def detect_1_0_blindspots(
         str(x).lower()
         for x in (*sust_stats.notables, *sust_stats.keystones, *sust_stats.ascendancy_notables)
     } | {text.lower() for text in _tree_node_texts(tree_info)}
-    if "gem studded" in allocated and (imbalance := _gem_studded_imbalance(groups, db_path)):
-        out.append(imbalance)
+    if "gem studded" in allocated:
+        if weapon_set_count is None:
+            # Shared groups can have set3 enabled even on builds with only two sets.
+            has_third = (
+                sust_stats.weapon_set == 3
+                or bool((tree_info or {}).get("weaponSet3NodeIds"))
+                or any(weapon_set_for_slot(item.get("slot") or "") == 3 for item in items)
+                or any(
+                    _group_on_weapon_set(g, 3)
+                    and not (_group_on_weapon_set(g, 1) and _group_on_weapon_set(g, 2))
+                    for g in groups
+                )
+            )
+            weapon_set_count = 3 if has_third else 2
+        if imbalance := _gem_studded_imbalance(groups, WEAPON_SETS[:weapon_set_count], db_path):
+            out.append(imbalance)
 
     return out, any(w.code in _BLINDSPOT_UNRELIABLE_CODES for w in out)

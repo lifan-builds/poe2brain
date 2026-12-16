@@ -1023,10 +1023,9 @@ def _ignored_corpus_filters(
         "ascendancy": ascendancy,
         "skill": skill,
         "min_level": min_level if min_level > 1 else None,
+        "league": league if league != DEFAULT_LEAGUE else None,
+        "mode": mode if mode != "sc_trade" else None,
     }
-    if not has_store:
-        store_only["league"] = league if league != DEFAULT_LEAGUE else None
-        store_only["mode"] = mode if mode != "sc_trade" else None
     for key, value in store_only.items():
         if value:
             out.append(

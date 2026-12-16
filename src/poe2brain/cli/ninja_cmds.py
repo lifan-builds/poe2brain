@@ -571,18 +571,20 @@ def ninja_heatmap_cmd(
             return
         ph = data["passive_heatmap"]
         sp = data["skill_population"]
-        n = int(data.get("sample_size") or 0)
+        n = ph["sample_size"]
+        skill_n = sp["sample_size"]
         for diag in data.get("diagnostics") or []:
             console.print(f"[yellow]{diag['code']}:[/yellow] {diag['message']}")
-        if n == 0:
+        if n == 0 and skill_n == 0:
             console.print("[yellow]No PoB2 XML builds matched the heatmap filter.[/yellow]")
             return
 
-        console.print(
-            f"[bold cyan]poe.ninja Heatmap[/bold cyan] (n={n} | src={data['source']}) — "
-            f"Avg pts={ph['points_avg']} (Shared={ph['shared_points_avg']}, "
-            f"WS1={ph['ws1_points_avg']}, WS2={ph['ws2_points_avg']})"
-        )
+        if n:
+            console.print(
+                f"[bold cyan]poe.ninja Heatmap[/bold cyan] (n={n} | src={data['source']}) — "
+                f"Avg pts={ph['points_avg']} (Shared={ph['shared_points_avg']}, "
+                f"WS1={ph['ws1_points_avg']}, WS2={ph['ws2_points_avg']})"
+            )
         if ph.get("coverage"):
             cov = ph["coverage"]
             console.print(
@@ -616,7 +618,7 @@ def ninja_heatmap_cmd(
 
         skills = sp.get("skills") or []
         if skills:
-            stbl = _rich_table(title=f"Skill & Support Population (n={n})")
+            stbl = _rich_table(title=f"Skill & Support Population (n={skill_n})")
             stbl.add_column("Skill", style="bold cyan")
             stbl.add_column("Kind")
             stbl.add_column("Adoption", justify="right", style="green")

@@ -8,9 +8,11 @@ import json
 import sqlite3
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
+from poe2brain.knowledge.db import GamedataDB
 from poe2brain.models.builds import BuildStats
 from poe2brain.pob.audit import audit_build
 from poe2brain.pob.audit_synergies import (
@@ -154,19 +156,6 @@ def test_execute_iii_without_self_low_life_source_gets_specific_note(gamedata_db
             ],
             BuildStats(life=1000, life_unreserved=700),
         ),
-        (
-            [
-                {
-                    "slot": "Belt",
-                    "rarity": "UNIQUE",
-                    "title": "Cat O' Nine Tails",
-                    "activeModLines": [
-                        "Life Recovery other than Flasks cannot Recover Life to above Low Life"
-                    ],
-                }
-            ],
-            BuildStats(life=1000, life_unreserved=1000),
-        ),
     ],
 )
 def test_execute_iii_false_positive_suppressed_when_player_sits_on_low_life(
@@ -181,6 +170,32 @@ def test_execute_iii_false_positive_suppressed_when_player_sits_on_low_life(
         )
         == []
     )
+
+
+@pytest.mark.parametrize(
+    ("stats", "warn"),
+    [
+        (BuildStats(life=1000), True),
+        (BuildStats(life=1000, life_unreserved=1000), True),
+        (BuildStats(life=1000, life_unreserved=351), True),
+        (BuildStats(life=1000, life_unreserved=350), False),
+    ],
+)
+def test_execute_iii_recovery_limit_alone_does_not_establish_low_life(
+    gamedata_db: Path, stats: BuildStats, warn: bool
+) -> None:
+    belt = _unique(
+        "Cat O' Nine Tails",
+        "Life Recovery other than Flasks cannot Recover Life to above Low Life",
+        slot="Belt",
+    )
+    flags = _detect_conditional_support_padding(
+        _skills(_gem("Spark"), _gem("Execute III", support=True)),
+        stats,
+        items=[belt],
+        db_path=gamedata_db,
+    )
+    assert bool(flags) is warn
 
 
 def test_execute_iii_reservation_below_threshold_still_flags(gamedata_db: Path) -> None:
@@ -320,6 +335,46 @@ def test_named_combo_blindspots_require_every_part(gamedata_db: Path) -> None:
     assert partial == []
     assert partial_unreliable is False
 
+    items_only, _ = detect_1_0_blindspots(BuildStats(), None, items, {}, db_path=gamedata_db)
+    assert _codes(items_only) == ["unmodeled_defiance_on_block"]
+
+
+def test_grenade_combo_requires_linked_enabled_support(gamedata_db: Path) -> None:
+    skills = _skills(_gem("Cluster Grenade"))
+    skills["spiritReservations"] = [{"skillName": "Scrap Collector", "enabled": True}]
+    skills["socketGroups"].append(
+        {"index": 2, "gems": [_gem("Spark"), _gem("Second Wind III", support=True)]}
+    )
+    support = _gem("Second Wind III", support=True)
+    support["enabled"] = False
+    skills["socketGroups"][0]["gems"].append(support)
+    assert detect_1_0_blindspots(BuildStats(), skills, [], {}, db_path=gamedata_db) == ([], False)
+
+    support["enabled"] = True
+    warnings, unreliable = detect_1_0_blindspots(
+        BuildStats(), skills, [], {}, db_path=gamedata_db
+    )
+    assert _codes(warnings) == ["unmodeled_scrap_ordnance_cd_bypass"]
+    assert unreliable
+    skills["spiritReservations"][0]["enabled"] = False
+    assert detect_1_0_blindspots(BuildStats(), skills, [], {}, db_path=gamedata_db) == ([], False)
+
+
+def test_live_gem_catalog_retries_after_query_error_and_caches_misses(gamedata_db: Path) -> None:
+    names = ["Execute III", "Unknown Gem"]
+    with (
+        patch.object(GamedataDB, "query_all", side_effect=sqlite3.OperationalError("locked")),
+        pytest.raises(sqlite3.OperationalError, match="locked"),
+    ):
+        _live_gem_catalog(names, gamedata_db)
+
+    result = _live_gem_catalog(names, gamedata_db)
+    assert set(result) == {"execute iii"}
+    assert result["execute iii"]["support"]["color"] == "r"
+    with patch.object(GamedataDB, "query_all") as query:
+        assert _live_gem_catalog(names, gamedata_db) == result
+        query.assert_not_called()
+
 
 def test_shotgun_multi_hit_detected_from_verbatim_gem_text(gamedata_db: Path) -> None:
     warnings, unreliable = detect_1_0_blindspots(
@@ -402,6 +457,30 @@ def test_gem_studded_weapon_swap_imbalance_is_critical(gamedata_db: Path) -> Non
     assert _codes(via_tree) == ["gem_studded_weapon_swap_imbalance"]
 
 
+@pytest.mark.parametrize(
+    "binding",
+    [
+        {"weaponSet": "Set 3"},
+        {"weaponSet1": False, "weaponSet2": False, "weaponSet3": True},
+        {"slot": "Weapon 1 Set 3"},
+    ],
+)
+def test_gem_studded_checks_configured_third_set(
+    gamedata_db: Path, binding: dict[str, Any]
+) -> None:
+    stats = BuildStats(ascendancy_notables=["Gem Studded"])
+    skills = _gem_studded_skills(["Heft"])
+    gem = _gem("Arcane Surge", support=True)
+    skills["socketGroups"].append({"index": 4, "gems": [_gem("Spark"), gem], **binding})
+    warnings, _ = detect_1_0_blindspots(stats, skills, [], {}, db_path=gamedata_db)
+    (warning,) = warnings
+    assert warning.code == "gem_studded_weapon_swap_imbalance"
+    assert "Weapon Set III has R/G/B 1/1/2 (most numerous: B)" in warning.reason
+
+    gem["name"] = "Heft"
+    assert detect_1_0_blindspots(stats, skills, [], {}, db_path=gamedata_db) == ([], False)
+
+
 def test_bundled_gamedata_backs_text_driven_detectors() -> None:
     catalog = _live_gem_catalog(["Execute III", "Execute II", "Whirling Blades", "Gem Studded"])
     assert "while you are on low life" in catalog["execute iii"]["support"]["description"].lower()
@@ -426,7 +505,8 @@ class _AuditBridge:
         raise AssertionError(f"Unexpected RPC {method}")
 
 
-def test_audit_build_surfaces_blindspots_and_critical_tag() -> None:
+@pytest.mark.parametrize("set_count", [2, 3])
+def test_audit_build_surfaces_blindspots_and_critical_tag(set_count: int) -> None:
     stats = {"Life": 1000, "LifeUnreserved": 1000, "FullDPS": 1000.0, "TotalEHP": 5000.0}
     groups = _gem_studded_skills(["Arcane Surge"])["socketGroups"]
     groups[0]["isMainSkill"] = True
@@ -440,6 +520,7 @@ def test_audit_build_surfaces_blindspots_and_critical_tag() -> None:
         "rawStats": stats,
         "sustainableStats": stats,
         "skills": {"socketGroups": groups},
+        "weaponSwap": {"weaponSetCount": set_count},
         "tree": {
             "treeVersion": "1_0",
             "allocatedNodeIds": [],
@@ -457,6 +538,8 @@ def test_audit_build_surfaces_blindspots_and_critical_tag() -> None:
     )
     codes = _codes(audit.unmodeled_mechanics)
     assert "gem_studded_weapon_swap_imbalance" in codes
+    studded = next(w for w in audit.unmodeled_mechanics if w.skill_or_item == "Gem Studded")
+    assert ("Weapon Set III" in studded.reason) is (set_count == 3)
     assert "unmodeled_missing_1_0_unique_mods" in codes
     assert audit.sheet_dps_unreliable is True
     assert "sheet_dps_unreliable" in audit.warning_codes

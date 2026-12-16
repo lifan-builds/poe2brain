@@ -954,7 +954,11 @@ def audit_build(
             )
         )
     blindspots, blindspot_unreliable = detect_1_0_blindspots(
-        sust_stats, skills_info, drift_items, tree_info
+        sust_stats,
+        skills_info,
+        drift_items,
+        tree_info,
+        weapon_set_count=ws_raw.get("weaponSetCount"),
     )
     unmodeled_mechanics.extend(blindspots)
     if blindspot_unreliable:

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from poe2brain.cli import app
@@ -158,6 +159,55 @@ def test_loader_store_diagnostics(tmp_path: Path) -> None:
     )
 
 
+def test_mixed_corpus_only_filters_store_rows(tmp_path: Path) -> None:
+    store = BuildStore(tmp_path / "builds.sqlite")
+    for name, league, mode in (
+        ("match", "Standard", "hc_trade"),
+        ("other_mode", "Standard", "sc_trade"),
+        ("other_league", "Conquerors of Wraeclast", "hc_trade"),
+    ):
+        store.upsert_build(
+            {
+                "account": name,
+                "character": name,
+                "league": league,
+                "mode": mode,
+                "level": 90,
+                "pob_code": encode_pob2_xml_to_code(_FULL),
+            }
+        )
+    diagnostics: list[NinjaIntegrityDiagnostic] = []
+    corpus = load_pob2_xml_corpus(
+        xml_texts=[_NO_PASSIVES],
+        build_store=store,
+        league="Standard",
+        mode="hc_trade",
+        diagnostics=diagnostics,
+    )
+    assert corpus == [_NO_PASSIVES, _FULL]
+    assert {(d.filter, d.value) for d in diagnostics if d.code == "filter_ignored"} == {
+        ("league", "Standard"),
+        ("mode", "hc_trade"),
+    }
+    assert all(d.counts == {"unfiltered_offline_builds": 1} for d in diagnostics)
+
+
+@pytest.mark.parametrize(
+    ("xml", "passives", "skills"),
+    [(_NO_PASSIVES, False, True), (_NO_SKILLS, True, False), (_xml([], []), False, False)],
+)
+def test_cli_heatmap_independent_samples(
+    tmp_path: Path, xml: str, passives: bool, skills: bool
+) -> None:
+    (tmp_path / "build.xml").write_text(xml, encoding="utf-8")
+    res = CliRunner().invoke(app, ["ninja", "heatmap", "--xml-dir", str(tmp_path)])
+    assert res.exit_code == 0, res.output
+    assert ("Avg pts=" in res.stdout) is passives
+    assert ("Oil Grenade" in res.stdout) is skills
+    assert ("Skill & Support Population (n=1)" in res.stdout) is skills
+    assert ("No PoB2 XML builds matched" in res.stdout) is (not passives and not skills)
+
+
 def test_cli_heatmap_surfaces_diagnostics(tmp_path: Path) -> None:
     xml_dir = tmp_path / "xmls"
     xml_dir.mkdir()
@@ -185,3 +235,4 @@ def test_cli_heatmap_surfaces_diagnostics(tmp_path: Path) -> None:
     res_term = runner.invoke(app, ["ninja", "heatmap", "--xml-dir", str(xml_dir)])
     assert res_term.exit_code == 0, res_term.output
     assert "export_incomplete:" in res_term.stdout
+    assert "Skill & Support Population (n=2)" in res_term.stdout

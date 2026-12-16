@@ -52,15 +52,14 @@ class _LightPobService(PobOperations):
         else:
             if not raw_str:
                 raise ValueError("Build source cannot be empty")
-            cand = Path(raw_str).expanduser()
-            if "\n" not in raw_str and len(raw_str) < 512 and cand.is_file():
+            from poe2brain.pob.local_sync import build_input_file, looks_like_build_file_path
+
+            if (cand := build_input_file(raw_str)) is not None:
                 text = cand.read_text(encoding="utf-8")
                 inferred_name = inferred_name or cand.stem
+            elif looks_like_build_file_path(raw_str):
+                raise FileNotFoundError(f"Build file not found: {raw_str}")
             else:
-                from poe2brain.pob.local_sync import looks_like_build_file_path
-
-                if looks_like_build_file_path(raw_str):
-                    raise FileNotFoundError(f"Build file not found: {raw_str}")
                 text = raw_str
         stripped = text.strip()
         if stripped.startswith("{"):

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import base64
+import errno
 import gzip
 import json
 import zlib
@@ -15,6 +16,7 @@ import pytest
 from typer.testing import CliRunner
 
 from poe2brain.cli import app
+from poe2brain.cli.pob_executors import _LightPobService
 from poe2brain.models.builds import BuildStats, DewateredAudit, UnmodeledMechanicWarning
 from poe2brain.pob.eval_xml import evaluate_build_xml, resolve_eval_source
 from poe2brain.pob.service import BuildService
@@ -207,6 +209,36 @@ def test_resolve_eval_source_variants(tmp_path: Path) -> None:
         resolve_eval_source(None, None)
     with pytest.raises(ValueError, match="exactly one"):
         resolve_eval_source(str(xml_file), code)
+
+
+@pytest.mark.parametrize("notes_size", [40, 200])
+def test_single_line_build_inputs_survive_filesystem_limits(
+    monkeypatch: pytest.MonkeyPatch, notes_size: int
+) -> None:
+    notes = " ".join(map(str, range(notes_size)))
+    xml = (
+        '<PathOfBuilding2><Build level="90" targetVersion="0_1" mainSocketGroup="1"/>'
+        '<Skills><SkillSet id="1"><Skill enabled="true">'
+        '<Gem nameSpec="Spark" level="20" quality="0" enabled="true"/>'
+        f"</Skill></SkillSet></Skills><Notes>{notes}</Notes></PathOfBuilding2>"
+    )
+    code = _share_code(xml)
+    assert 256 <= len(code) < 1024
+    is_file = Path.is_file
+
+    def probe(path: Path) -> bool:
+        assert not str(path).startswith("<"), "raw XML must bypass filesystem probes"
+        if str(path) == code:
+            raise OSError(errno.ENAMETOOLONG, "File name too long")
+        return is_file(path)
+
+    monkeypatch.setattr(Path, "is_file", probe)
+    bridge = _SlotBridge()
+    service = _LightPobService(bridge)  # type: ignore[arg-type]
+    for source, kind in ((code, "code"), (xml, "xml")):
+        assert resolve_eval_source(source, None) == (source, kind, None)
+        service.load_build(source)
+        assert bridge.slots["main"] == xml
 
 
 def test_cli_eval_xml_json_uses_ephemeral_slot(
