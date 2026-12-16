@@ -315,7 +315,7 @@ uv run poe2 filter restyle my_build.filter --base-only --look "暗黑金色" --o
 
 三种优化均在已载入存档的临时副本上预览，保留原存档。`max_evals`（`--max-evals`）包含基线、候选方案和复核次数。天赋点数预算按退点和加点之和计算，始终检查属性需求。
 
-- PoB2 固定在 v0.26.0（`bad4982d1e`），支持陷阱制作、暗金盾牌技能和 Nightguard。本地补丁避免重复计算六个护符槽的效果，并更新了 Umbral Well 的 1.0 效果。
+- PoB2 固定在 v0.26.0（`732031fad4`），支持陷阱制作、暗金盾牌技能和 Nightguard。本地补丁避免重复计算六个护符槽的效果，并更新了 Umbral Well 的 1.0 效果。
 - 1.0.0.2 的 118 张机制卡片涵盖全部基石天赋、Warband 选项和征服者的阵营、城堡与兵种，校验结果为 0 冲突。导入天赋树链接时会保留 `Lessons in War` 的 Warband 选择。
 - 用 `poe2_pob_export(fmt="learning_html")` 或 `poe2 pob export --format learning_html --out guide.html` 导出单文件交互式 BD 学习指南，离线查看技能、装备、防御和练级路线。
 - 用 `poe2_pob_audit(full=True)` 或 `poe2 pob audit --full --json` 查看 `defense_layers` 的三层防御分析，包括规避（Avoidance）、减伤（Mitigation）和恢复（Recovery）。

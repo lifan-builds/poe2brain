@@ -156,7 +156,7 @@ DEFAULT_MARKET_SNAPSHOT_MANIFEST_URL: str = (
 
 LUAJIT_COMMIT: str = "2460b3ff93a1c955de3d62cfc825de7d68dc272e"
 LUAUTF8_VERSION: str = "0.1.6"
-POB2_PINNED_COMMIT: str = "bad4982d1ea62cfdaab8c7ddc50628cd16ce2f81"
+POB2_PINNED_COMMIT: str = "732031fad4a21147c6f15c3d18cb553a32c1d537"
 
 
 @dataclass(frozen=True, slots=True)
