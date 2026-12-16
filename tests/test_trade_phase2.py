@@ -1019,3 +1019,112 @@ def test_cli_render_scopes_verdict_and_shows_na_gains(capsys: pytest.CaptureFixt
     out = capsys.readouterr().out
     assert "OK for evaluated slots only" in out and "Not simulated: bow" in out
     assert "DPS N/A EHP +0.0%" in out and "(DPS N/A, EHP +0.0%)" in out
+
+
+# --- Bilibili report (BV1LjCSzoEvr): broken Rare buy links & affix-free CN upgrade links ------
+
+
+def _buy_query(pick: vp.CuratedValuePick) -> dict[str, Any]:
+    return json.loads(parse_qs(urlparse(pick.buy_url).query)["q"][0])["query"]
+
+
+def test_rare_buy_url_never_sends_name_or_priced_with_info_and_pins_pseudo_hits() -> None:
+    fire, cold, strength = (
+        match_mod_line(m, "explicit").trade_ids[0]
+        for m in ("+30% to Fire Resistance", "+25% to Cold Resistance", "+20 to Strength")
+    )
+    rare = _raw(
+        "res_ring",
+        price=4,
+        name="Doom Coil",
+        mods=["+30% to Fire Resistance", "+25% to Cold Resistance", "+20 to Strength"],
+    )
+    res_pick = curate_value_picks(
+        raw_entries=[rare],
+        category="accessory.ring",
+        stat_weights={"pseudo.pseudo_total_elemental_resistance": 1.0},
+        currency_rates=RATES,
+    ).top_picks[0]
+    q = _buy_query(res_pick)
+    assert "name" not in q and q["type"] == "Sapphire Ring"
+    assert "sale_type" not in q["filters"]["trade_filters"]["filters"]
+    pins = {f["id"]: f["value"]["min"] for f in q["stats"][0]["filters"]}
+    assert pins == {fire: 30.0, cold: 25.0}
+
+    attr_pick = curate_value_picks(
+        raw_entries=[rare],
+        category="accessory.ring",
+        stat_weights={"pseudo.pseudo_total_strength": 1.0},
+        currency_rates=RATES,
+    ).top_picks[0]
+    attr_pins = {f["id"]: f["value"]["min"] for f in _buy_query(attr_pick)["stats"][0]["filters"]}
+    assert attr_pins == {strength: 20.0}
+
+    panel_pick = curate_value_picks(
+        raw_entries=[rare],
+        category="accessory.ring",
+        stat_weights={"ev": 1.0},
+        currency_rates=RATES,
+    ).top_picks[0]
+    fallback_ids = {f["id"] for f in _buy_query(panel_pick)["stats"][0]["filters"]}
+    assert len(fallback_ids) == 2 and fallback_ids <= {fire, cold, strength}
+
+    unique = _raw(
+        "uniq", price=4, name="Andvarius", base_type="Gold Ring", mods=["+20 to Strength"]
+    )
+    unique["item"]["rarity"] = "Unique"
+    u_pick = curate_value_picks(raw_entries=[unique], currency_rates=RATES).top_picks[0]
+    assert _buy_query(u_pick)["name"] == "Andvarius"
+
+
+def _cn_link_query(url: str) -> dict[str, Any]:
+    assert url.startswith("https://poe.game.qq.com/trade2/search/poe2/")
+    return json.loads(parse_qs(urlparse(url).query)["q"][0])["query"]
+
+
+def test_cn_upgrade_links_carry_pob2_weighted_filters(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    from poe2brain.config import CN_MARKET_URL, RealmUnavailableError
+    from poe2brain.mcp import common, trade_tools
+    from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
+    from poe2brain.upgrade_auditor import _build_prefilled_trade_url
+
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("POE2_REALM", "cn")
+    life_id = match_mod_line("+80 to maximum Life", "explicit").trade_ids[0]
+    svc = MagicMock()
+    svc.compute_slot_trade_weights.return_value = SlotStatWeights(
+        equipment_slot="Body Armour",
+        weights=[StatWeightEntry(stat_id=life_id, stat_label="# to maximum Life", weight=2.0)],
+    )
+    monkeypatch.setattr(common, "get_build_service", lambda: svc)
+    monkeypatch.setattr(common, "save_pob_slot_snapshot", lambda *_a, **_k: None)
+
+    with pytest.raises(RealmUnavailableError) as exc_info:
+        trade_tools.execute_find_upgrades(
+            equip_slot="Body Armour", build_source="<PathOfBuilding/>"
+        )
+    svc.load_build.assert_called_once_with("<PathOfBuilding/>", slot="main")
+    q = _cn_link_query(exc_info.value.trade_url or "")
+    stat_ids = {f["id"] for g in q["stats"] for f in g["filters"]}
+    assert life_id in stat_ids
+    assert "PoB2" in exc_info.value.hint
+
+    svc.reset_mock()
+    with pytest.raises(RealmUnavailableError) as plain:
+        trade_tools.execute_find_upgrades(equip_slot="Body Armour", slot="no_build_here")
+    svc.compute_slot_trade_weights.assert_not_called()
+    assert life_id not in json.dumps(_cn_link_query(plain.value.trade_url or ""))
+
+    weighted = {
+        "query": {
+            "status": {"option": "securable"},
+            "stats": [{"type": "weight", "filters": [{"id": life_id, "value": {"weight": 2}}]}],
+            "filters": {"type_filters": {"filters": {"category": {"option": "armour.chest"}}}},
+        },
+        "sort": {"price": "asc"},
+    }
+    audit_url = _build_prefilled_trade_url("Conquerors of Wraeclast", weighted)
+    assert audit_url != CN_MARKET_URL
+    assert life_id in json.dumps(_cn_link_query(audit_url))

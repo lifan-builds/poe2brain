@@ -1540,6 +1540,11 @@ def _evaluate_weighted_item(
 
         if stat is None:
             continue
+        affix_pin = (
+            _affix_pin_id(candidate_ids)
+            if float(val) > 0 and stat.option_value is None
+            else None
+        )
         if pool := pools.get(stat.ref):
             totals[pool] += float(val)
             if pool in id_weights:
@@ -1562,9 +1567,24 @@ def _evaluate_weighted_item(
             attrs = stat.ref.removeprefix("# to ").split(" and ")
         else:
             attrs = []
+        attr_contrib = 0.0
+        if stat.ref == "# to all Attributes":
+            attr_contrib += float(val) * id_weights.get("pseudo.pseudo_total_all_attributes", 0.0)
         for attr in attrs:
             totals["pseudo.pseudo_total_attributes"] += float(val)
             totals[f"pseudo.pseudo_total_{attr.lower()}"] += float(val)
+            attr_contrib += float(val) * (
+                id_weights.get("pseudo.pseudo_total_attributes", 0.0)
+                + id_weights.get(f"pseudo.pseudo_total_{attr.lower()}", 0.0)
+            )
+        if attr_contrib > 0:
+            if matched_mod_ids_out is not None:
+                matched_mod_ids_out.add(id(mod))
+            if mod_contribs_out is not None:
+                mod_contribs_out[id(mod)] = mod_contribs_out.get(id(mod), 0.0) + attr_contrib
+            contrib_lines.append((attr_contrib, format_mod_line_display(mod)))
+            if affix_pin:
+                pinpoints.append((attr_contrib, {"id": affix_pin, "value": {"min": val}}))
 
         if stat.ref == "#% to all Elemental Resistances":
             elems = ["Fire", "Cold", "Lightning"]
@@ -1602,6 +1622,10 @@ def _evaluate_weighted_item(
                         mod_contribs_out.get(id(mod), 0.0) + res_pseudo_contrib
                     )
                 contrib_lines.append((res_pseudo_contrib, format_mod_line_display(mod)))
+                if affix_pin:
+                    pinpoints.append(
+                        (res_pseudo_contrib, {"id": affix_pin, "value": {"min": val}})
+                    )
 
     if resistances:
         totals["pseudo.pseudo_count_resistances"] = float(len(resistances))
@@ -2041,17 +2065,21 @@ def _build_narrowed_buy_url(
     pinpoint_filters: Sequence[dict[str, Any]],
     base_query: Mapping[str, Any] | None = None,
     web_base_url: str = GGG_TRADE2_WEB_BASE_URL,
+    bundle: EE2Bundle | None = None,
 ) -> str:
     """Construct an account-pinned `?q=` Trade2 narrowed seller search URL.
 
     Trade2 URLs do not accept a listing ID and pin at most two stat minimums, so multiple
     similar items from the same seller can match; verify the listing and rolls before buying.
+    Without scoring pins, the item's strongest numeric affixes are pinned instead.
     """
     _ = base_query
     inner: dict[str, Any] = {
         "status": {"option": "securable" if listing.is_instant_buyout else "available"},
     }
-    if listing.item_name and parsed.rarity in (ItemRarity.UNIQUE, ItemRarity.RARE):
+    # Trade2 resolves `name` only for uniques; procedural rare names fail with HTTP 400
+    # "Unknown item name".
+    if listing.item_name and parsed.rarity == ItemRarity.UNIQUE:
         inner["name"] = listing.item_name
     if listing.base_type and listing.base_type != "Unknown Base":
         inner["type"] = listing.base_type
@@ -2078,9 +2106,7 @@ def _build_narrowed_buy_url(
             }
         }
 
-    trade_f: dict[str, Any] = {
-        "sale_type": {"option": "priced_with_info"},
-    }
+    trade_f: dict[str, Any] = {}
     acct = listing.account_name.strip()
     if acct and acct.lower() != "unknown":
         trade_f["account"] = {"input": acct}
@@ -2107,10 +2133,41 @@ def _build_narrowed_buy_url(
             misc_f["quality"] = {"min": parsed.quality}
     filters["misc_filters"] = {"filters": misc_f}
 
-    inner["stats"] = [{"type": "and", "filters": list(pinpoint_filters[:2])}]
+    pins = list(pinpoint_filters[:2]) or _fallback_affix_pins(parsed, bundle)
+    inner["stats"] = [{"type": "and", "filters": pins}]
     return _trade2_query_url(
         {"query": inner, "sort": {"price": "asc"}}, league=league, web_base_url=web_base_url
     )
+
+
+_PIN_AFFIX_PREFIXES = ("explicit.", "implicit.", "fractured.", "desecrated.", "crafted.")
+
+
+def _affix_pin_id(trade_ids: Sequence[str]) -> str | None:
+    return next(
+        (t for t in trade_ids if t.startswith(_PIN_AFFIX_PREFIXES) and "|" not in t), None
+    )
+
+
+def _fallback_affix_pins(
+    parsed: ParsedItem, bundle: EE2Bundle | None, *, limit: int = 2
+) -> list[dict[str, Any]]:
+    """Top numeric explicit/implicit affixes resolved to Trade2 stat IDs (`min` = own roll)."""
+    ranked: list[tuple[float, str, float]] = []
+    seen: set[str] = set()
+    for mod in parsed.mods:
+        if mod.domain not in (*_JEWEL_CORE_DOMAINS, ModDomain.IMPLICIT):
+            continue
+        st = match_mod_line(mod.raw_text, mod.domain, bundle=bundle)
+        if st is None or st.value is None or st.value <= 0 or st.option_value is not None:
+            continue
+        tid = _affix_pin_id([*(mod.trade_stat_ids or ()), *st.trade_ids])
+        if tid is None or tid in seen:
+            continue
+        seen.add(tid)
+        ranked.append((_line_importance_weight(mod.raw_text), tid, float(st.value)))
+    ranked.sort(key=lambda r: -r[0])
+    return [{"id": tid, "value": {"min": val}} for _, tid, val in ranked[:limit]]
 
 
 def _trade2_query_url(
@@ -3682,6 +3739,7 @@ def curate_value_picks(
             trade_category=trade_cat,
             pinpoint_filters=rec.pinpoint_filters,
             base_query=base_query,
+            bundle=bundle,
         )
         resolved_item_name = (lst.item_name or "").strip() or lst.base_type
         mods_out = (

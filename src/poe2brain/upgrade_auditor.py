@@ -1113,9 +1113,14 @@ def _decorate_trade2_query_with_budget(
 def _build_prefilled_trade_url(league: str, trade2_query: Mapping[str, Any]) -> str:
     from poe2brain.trade.link_builder import build_prefilled_trade_url
 
-    if get_game_realm() == GameRealm.CN:
-        return CN_MARKET_URL
-    return build_prefilled_trade_url(league, trade2_query)
+    # CN links keep the PoB2-weighted filters; fall back to the market home only for filters
+    # the Tencent market does not support.
+    try:
+        return build_prefilled_trade_url(league, trade2_query)
+    except ValueError:
+        if get_game_realm() == GameRealm.CN:
+            return CN_MARKET_URL
+        raise
 
 
 def _format_trade_filter_hints(

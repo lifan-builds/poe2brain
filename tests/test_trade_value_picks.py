@@ -1039,7 +1039,7 @@ def test_exact_one_item_account_pinned_buy_url_and_seller_discriminator() -> Non
     assert q_inner["type"] == "Explorer Armour"
     tf = q_inner["filters"]["trade_filters"]["filters"]
     assert tf["account"] == {"input": "Fire_ice38#0153"}
-    assert tf["sale_type"] == {"option": "priced_with_info"}
+    assert "sale_type" not in tf
     assert tf["price"] == {"option": "chaos", "min": 3.0, "max": 3.0}
     assert q_inner["filters"]["type_filters"]["filters"]["ilvl"] == {"min": 78, "max": 78}
     assert q_inner["filters"]["equipment_filters"]["filters"]["total_augment_sockets"] == {
@@ -1048,7 +1048,7 @@ def test_exact_one_item_account_pinned_buy_url_and_seller_discriminator() -> Non
     }
     assert q_inner["filters"]["misc_filters"]["filters"]["corrupted"] == {"option": "false"}
 
-    # Rare items also pin exact `name` + `account.input`; Gems populate non-null `item_name`
+    # Rare items pin `account.input` but never the procedural `name` (Trade2 HTTP 400)
     fixed_rates = {"exalted": 1.0, "chaos": 10.0, "divine": 100.0}
     rare_pick = curate_value_picks(
         raw_entries=[rare_ring_row], currency_rates=fixed_rates
@@ -1056,7 +1056,7 @@ def test_exact_one_item_account_pinned_buy_url_and_seller_discriminator() -> Non
     rare_q = json.loads(parse_qs(urlparse(rare_pick.buy_url).query)["q"][0])["query"]
     assert rare_pick.item_name == "Viper Finger"
     assert rare_pick.seller_account == "RingCrafter#9911"
-    assert rare_q["name"] == "Viper Finger"
+    assert "name" not in rare_q
     assert rare_q["filters"]["trade_filters"]["filters"]["account"] == {
         "input": "RingCrafter#9911"
     }
