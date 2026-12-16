@@ -340,6 +340,7 @@ def execute_pob_hc_audit(
     lang: Any = None,
     client_log: str | None = None,
     death_recap: str | None = None,
+    character_name: str | None = None,
 ) -> dict[str, Any]:
     if not _use_direct_cli_pob():
         return dict(
@@ -347,6 +348,7 @@ def execute_pob_hc_audit(
                 source=source,
                 client_log=client_log,
                 death_recap=death_recap,
+                character_name=character_name,
                 slot=slot,
                 top_nodes=top_nodes,
                 apply_dewater=apply_dewater,
@@ -366,6 +368,7 @@ def execute_pob_hc_audit(
         svc,
         client_log=client_log,
         death_recap=death_recap,
+        character_name=character_name,
         slot=slot,
         apply_dewater=apply_dewater,
         top_defensive_nodes=top_nodes,

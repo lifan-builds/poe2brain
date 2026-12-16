@@ -1553,7 +1553,7 @@ async def test_mcp_server_stdio_roundtrip(isolated_cli_env: dict[str, str], tmp_
             await session.initialize()
             tools_resp = await session.list_tools()
             names = {t.name for t in tools_resp.tools}
-            assert len(names) == 62
+            assert len(names) == 63
             assert {
                 "poe2_status",
                 "poe2_farming_strategy",

@@ -2057,6 +2057,7 @@ def audit_hc_readiness(
     lang: str | None = None,
     death_recap: str | None = None,
     client_log: str | None = None,
+    character_name: str | None = None,
 ) -> HcRipAuditReport:
     """Combine survival fixes with an optional log excerpt and the latest Death Recap."""
     report = service.audit_hc_rip_risks(
@@ -2069,7 +2070,7 @@ def audit_hc_readiness(
     if client_log is not None:
         from poe2brain.pob.client_log import parse_client_log
 
-        report.session_summary = parse_client_log(client_log)
+        report.session_summary = parse_client_log(client_log, character_name=character_name)
     if death_recap is None:
         return report
 

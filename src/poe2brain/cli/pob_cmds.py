@@ -498,6 +498,10 @@ def pob_hc_audit_cmd(
     death_recap: Annotated[
         str | None, typer.Option("--death-recap", help="Pasted Death Recap for the latest death.")
     ] = None,
+    character: Annotated[
+        str | None,
+        typer.Option("--character", help="Count '<name> has been slain.' lines as your deaths."),
+    ] = None,
     json_output: JsonOpt = False,
     lang: BuildLangOpt = None,
 ) -> None:
@@ -510,6 +514,7 @@ def pob_hc_audit_cmd(
             if client_log
             else None,
             death_recap=death_recap,
+            character_name=character,
             slot=slot,
             top_nodes=top_nodes,
             apply_dewater=apply_dewater,
@@ -1717,6 +1722,27 @@ def pob_import_character_cmd(
         )
 
     _run_cli(json_output, _compute, _render, lang=lang)
+
+
+@pob_app.command("notes")
+def pob_notes_cmd(
+    url: Annotated[str, typer.Argument(help="d2core.com/poe2/planner?bd=<id>[&var=N] URL.")],
+    var: Annotated[
+        int | None, typer.Option("--var", help="1-based planner variant (overrides &var=).")
+    ] = None,
+    no_comments: Annotated[
+        bool, typer.Option("--no-comments", help="Skip pinned/author comments.")
+    ] = False,
+    json_output: JsonOpt = False,
+) -> None:
+    """Read d2core guide notes and comments as Markdown without starting PoB2."""
+    from poe2brain.pob.d2core import read_d2core_notes
+
+    _run_cli(
+        json_output,
+        lambda: read_d2core_notes(url, variant=var, include_comments=not no_comments),
+        lambda d: typer.echo(d["markdown"]),
+    )
 
 
 @pob_app.command("export")

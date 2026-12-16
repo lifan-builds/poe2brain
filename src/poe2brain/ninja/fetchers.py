@@ -90,6 +90,7 @@ ShareSourceKind = Literal[
     "maxroll_pob",
     "maxroll_planner",
     "mobalytics_guide",
+    "d2core_planner",
     "pobbin_pob",
     "pastebin_pob",
     "poeninja_archived_corpus",

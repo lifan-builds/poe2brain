@@ -128,6 +128,7 @@ class GuideSkillGroup:
     slot: str | None = None
     enabled: bool = True
     is_main: bool = False
+    weapon_set: int | None = None
 
 
 @dataclass(slots=True)
@@ -426,7 +427,9 @@ def skill_xml(
     label: str = "",
     slot: str | None = None,
     source: str | None = None,
+    weapon_set: int | None = None,
 ) -> str:
+    """Render a socket group; `weapon_set` pins a non-item group to one set (None = all)."""
     attrs = [
         f'enabled="{str(enabled).lower()}"',
         f'mainActiveSkill="{main_active}"',
@@ -439,7 +442,9 @@ def skill_xml(
     if slot:
         attrs.append(f"slot={xml_quoteattr(slot)}")
         if source and (grant_set := weapon_set_for_slot(slot)):
-            attrs.extend(f'set{ws}="{str(ws == grant_set).lower()}"' for ws in WEAPON_SETS)
+            weapon_set = grant_set
+    if weapon_set in WEAPON_SETS:
+        attrs.extend(f'set{ws}="{str(ws == weapon_set).lower()}"' for ws in WEAPON_SETS)
     return "\n".join([f"      <Skill {' '.join(attrs)}>", *gems, "      </Skill>"])
 
 
@@ -688,6 +693,7 @@ def synthesize_pob2_xml(spec: GuideBuildSpec) -> str:
                 enabled=grp.enabled,
                 label=grp.label,
                 slot=_normalize_slot_name(grp.slot) if grp.slot else None,
+                weapon_set=grp.weapon_set,
             )
         )
 

@@ -43,6 +43,12 @@ LOG = """2026/12/10 23:59:51 123 1a [INFO Client 1] Connecting to instance
 2026/12/11 00:00:04 [INFO Client 1] Disconnecting
 """
 RECAP = "Damage source: Vaal Brute\nPrevious hit: 90 Fire\nLethal hit: 4,320 Physical"
+# PoE2 1.0 names the player in its own death line, exactly like a party member's death.
+POE2_LOG = """\
+2026/12/11 19:10:03 95240200 775ae813 [INFO Client 28680] [SCENE] Set Source [The Grelwood]
+2026/12/11 19:14:31 95240953 3ef23181 [INFO Client 28680] : ExampleWitch has been slain.
+2026/12/11 19:14:35 95240960 3ef23181 [INFO Client 28680] : PartyFriend has been slain.
+"""
 
 
 def _build(support: str = "Rapid Casting I", level: int = 90) -> str:
@@ -292,6 +298,37 @@ def test_log_cli_mcp_and_recap(pob: BuildService, tmp_path: Path) -> None:
     assert last["damage_type"] == "physical" and last["zone"] == "The Trial of Chaos"
     assert "Whisper" not in str(cli)
     assert _mcp("hc_audit", top_nodes=0)["session_summary"] is None
+
+
+def test_character_name_attributes_named_deaths(pob: BuildService, tmp_path: Path) -> None:
+    named = parse_client_log(LOG, character_name="OtherPlayer")
+    assert [death["timestamp"] for death in named["deaths"]] == [
+        "2026-12-10T23:59:55",
+        "2026-12-10T23:59:56",
+        "2026-12-11T00:00:03",
+    ]
+    path = tmp_path / "Client.txt"
+    path.write_text(POE2_LOG, encoding="utf-8")
+    anonymous = _cli(
+        "hc-audit", "--client-log", str(path), "--death-recap", RECAP, "--top-nodes", "0"
+    )
+    assert anonymous["session_summary"]["deaths"] == []
+    report = _mcp("hc_audit", client_log=POE2_LOG, character_name="ExampleWitch", top_nodes=0)
+    assert report["session_summary"] == parse_client_log(POE2_LOG, character_name="ExampleWitch")
+    cli = _cli(
+        "hc-audit",
+        "--client-log",
+        str(path),
+        "--character",
+        "ExampleWitch",
+        "--death-recap",
+        RECAP,
+        "--top-nodes",
+        "0",
+    )
+    (death,) = cli["session_summary"]["deaths"]
+    assert death["zone"] == "The Grelwood" and death["killer"] == "Vaal Brute"
+    assert death["amount"] == 4320 and death["damage_type"] == "physical"
 
 
 def test_native_support_rejections_and_swaps(pob: BuildService) -> None:

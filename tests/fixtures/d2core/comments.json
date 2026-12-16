@@ -1,0 +1,56 @@
+{
+ "data": [
+  {
+   "_id": "c1",
+   "topic_id": "Fx10",
+   "topic_type": "build",
+   "content": "Regular question about spirit?",
+   "from_uid": "fixture-user-a",
+   "from_nick": "PlayerA",
+   "likeCount": 2,
+   "deleted": false,
+   "top": 0,
+   "_createTime": 1797341730279,
+   "replyList": [
+    {
+     "_id": "r1",
+     "comment_id": "c1",
+     "content": "Use the idol in the shield.",
+     "from_uid": "fixture-owner-uid",
+     "from_nick": "FixtureAuthor",
+     "deleted": false,
+     "top": 0,
+     "_createTime": 1797341830279
+    }
+   ]
+  },
+  {
+   "_id": "c2",
+   "topic_id": "Fx10",
+   "topic_type": "build",
+   "content": "Pinned: patch 1.0.1 changes\nsee variant 2",
+   "from_uid": "fixture-owner-uid",
+   "from_nick": "FixtureAuthor",
+   "likeCount": 9,
+   "deleted": false,
+   "top": 1,
+   "_createTime": 1797331730279,
+   "replyList": []
+  },
+  {
+   "_id": "c3",
+   "topic_id": "Fx10",
+   "topic_type": "build",
+   "content": "deleted",
+   "from_uid": "fixture-user-b",
+   "from_nick": "PlayerB",
+   "deleted": true,
+   "top": 0,
+   "_createTime": 1797321730279
+  }
+ ],
+ "total": 3,
+ "pageIndex": 1,
+ "pageSize": 20,
+ "hasNextPage": false
+}

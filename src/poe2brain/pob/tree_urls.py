@@ -19,7 +19,9 @@ from poe2brain.pob.guide_xml import (
     synthesize_pob2_xml,
 )
 
-GuideSourceKind = Literal["mobalytics_guide", "maxroll_planner", "passive_tree_url"]
+GuideSourceKind = Literal[
+    "mobalytics_guide", "maxroll_planner", "passive_tree_url", "d2core_planner"
+]
 
 MOBALYTICS_BUILD_URL_RE = re.compile(
     r"^https?://(?:www\.)?mobalytics\.gg/poe-2/(?:profile/[^/?#]+/)?builds/([^/?#]+)(?:/[^?#]*)?$",
@@ -37,6 +39,11 @@ PASSIVE_TREE_URL_RE = re.compile(
     r"^https?://(?:www\.)?(?:pathofexile2?\.com|poe2db\.tw)/"
     r"(?:[a-z]{2}(?:-[a-z]{2})?/|poe2/)?"
     r"(?:fullscreen-)?passive-skill-tree/(?:[^/?#]+/)*([A-Za-z0-9_=-]{8,})/?$",
+    re.IGNORECASE,
+)
+# Any d2core.com planner path routes to the d2core importer, which rejects non-PoE2 games.
+D2CORE_PLANNER_URL_RE = re.compile(
+    r"^https?://(?:www\.)?d2core\.com/(?:[a-z0-9]+/)?planner/*$",
     re.IGNORECASE,
 )
 
@@ -77,7 +84,13 @@ def match_guide_url(
     url: str,
 ) -> (
     tuple[
-        Literal["mobalytics_guide", "maxroll_planner", "maxroll_guide", "passive_tree_url"],
+        Literal[
+            "mobalytics_guide",
+            "maxroll_planner",
+            "maxroll_guide",
+            "passive_tree_url",
+            "d2core_planner",
+        ],
         str,
         str | None,
     ]
@@ -89,6 +102,9 @@ def match_guide_url(
         return None
     parsed = urlparse(raw)
     clean_no_qs = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
+    if D2CORE_PLANNER_URL_RE.match(clean_no_qs):
+        qs = parse_qs(parsed.query)
+        return ("d2core_planner", (qs.get("bd") or [""])[0], (qs.get("var") or [None])[0])
     variant_hint: str | None = parsed.fragment.strip() or None
     if not variant_hint and parsed.query:
         qs = parse_qs(parsed.query)

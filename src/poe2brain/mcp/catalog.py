@@ -50,6 +50,7 @@ TOOL_MODULES = {
     "poe2_pob_what_if": "pob",
     "poe2_pob_import_local": "pob",
     "poe2_pob_import_character": "pob",
+    "poe2_pob_notes": "pob",
     "poe2_pob_export": "pob",
     "poe2_pob_fix_gaps": "pob",
     "poe2_pob_spirit": "pob",

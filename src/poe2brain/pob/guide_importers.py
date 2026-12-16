@@ -38,6 +38,7 @@ from poe2brain.pob.guide_xml import (
 )
 from poe2brain.pob.slots import INVENTORY_SLOTS as _MAXROLL_V2_SLOT_MAP
 from poe2brain.pob.tree_urls import (
+    D2CORE_PLANNER_URL_RE,
     MAXROLL_GUIDE_URL_RE,
     MAXROLL_PLANNER_URL_RE,
     MOBALYTICS_BUILD_URL_RE,
@@ -55,6 +56,7 @@ from poe2brain.pob.tree_urls import (
 )
 
 __all__ = [
+    "D2CORE_PLANNER_URL_RE",
     "MAXROLL_GUIDE_URL_RE",
     "MAXROLL_PLANNER_PROFILE_API",
     "MAXROLL_PLANNER_URL_RE",
@@ -1486,10 +1488,16 @@ def import_guide_url(
             url=url,
             reason="unsupported_url",
             hint="Supported guide/planner URLs: mobalytics.gg/poe-2/builds/<slug>, "
-            "maxroll.gg/poe2/planner/<id>, maxroll.gg/poe2/build-guides/<slug>.",
+            "maxroll.gg/poe2/planner/<id>, maxroll.gg/poe2/build-guides/<slug>, "
+            "d2core.com/poe2/planner?bd=<id>.",
         )
 
     kind, slug_or_id, variant_hint = matched
+
+    if kind == "d2core_planner":
+        from poe2brain.pob.d2core import import_d2core_planner
+
+        return import_d2core_planner(url, http_client=http_client)
 
     if kind == "passive_tree_url":
         return decode_passive_tree_url(url)

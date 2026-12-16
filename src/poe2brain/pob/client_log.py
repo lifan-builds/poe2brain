@@ -51,8 +51,14 @@ def zone_entries(lines: Iterable[str]) -> Iterator[tuple[datetime, str]]:
             yield timestamp, zone
 
 
-def parse_client_log(text: str) -> dict[str, Any]:
-    """Use the observed time span. Only whole system messages can change zone or death state."""
+def parse_client_log(text: str, character_name: str | None = None) -> dict[str, Any]:
+    """Use the observed time span. Only whole system messages can change zone or death state.
+
+    PoE2 1.0 logs the player's own death as ``<name> has been slain.``, the same line a party
+    member's death produces, so named deaths only count for an explicit ``character_name``.
+    """
+    name = (character_name or "").strip()
+    own_death = f"{name} has been slain." if name else None
     start = end = None
     zones: deque[str] = deque(maxlen=10)
     deaths = []
@@ -63,7 +69,7 @@ def parse_client_log(text: str) -> dict[str, Any]:
             continue
         if zone := _zone(message):
             zones.append(zone)
-        elif _DEATH.fullmatch(message):
+        elif _DEATH.fullmatch(message) or message == own_death:
             deaths.append(
                 {
                     "timestamp": timestamp.isoformat(),

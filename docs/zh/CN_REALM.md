@@ -20,6 +20,17 @@ uv run poe2 pob audit --lang zh --json
 
 国际服和国服都可以用中文读档。在 MCP 调用中传 `lang="zh"`，结果的 `names_zh` 提供本次读档用到的中英文实体名。词表使用本赛季编年史的中英文实体链接、腾讯和国际服交易属性 ID，以及固定版本的 Exiled Exchange 2 数据。未知实体保留原名。[词表生成与更新](../../scripts/sync_build_names_zh.py) · [上游许可](../../data/ee2/LICENSE.Exiled-Exchange-2)
 
+## 暗黑核（d2core.com）构筑
+
+`https://www.d2core.com/poe2/planner?bd=<编号>`（可带 `&var=N` 选择第 N 个变体）可直接传给 `poe2 pob load` / `poe2 pob audit`，装备、魂核与符文、技能、双武器组天赋、珠宝和属性点选择会合成 PoB2 存档。只想看攻略正文、变体说明与置顶/作者评论时，用 `poe2 pob notes`（MCP：`poe2_pob_notes`），不会启动 PoB2：
+
+```sh
+uv run poe2 pob notes "https://www.d2core.com/poe2/planner?bd=<编号>" --var 1
+uv run poe2 pob audit "https://www.d2core.com/poe2/planner?bd=<编号>" --lang zh --json
+```
+
+每次只读取一个链接对应的公开构筑与第一页评论，不批量抓取。
+
 ## 从现有过滤器开始
 
 优先沿用你当前满意的 `.filter` 和配套音效。第一次使用可从 **NeverSink 的 PoE2 半严格版**开始。另存为自己的文件，再针对要保留的底材、想听的音效或隐藏规则逐项修改。国服中文名可用于解释规则；文件中的 `BaseType`、`Class` 保留底稿使用的内部名称。[NeverSink PoE2](https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2) · [国服过滤器作者的格式说明](https://github.com/panyanyu/Poe2FilterEditor)
