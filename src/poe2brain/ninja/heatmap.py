@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import uuid
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
@@ -215,8 +216,8 @@ def _load_heatmap_gamedata(db_path: Path | None = None) -> _HeatmapGamedata:
                     gd.gem_live_by_name[name_low] = bool(prev or live_flag)
         finally:
             conn.close()
+        _GAMEDATA_CACHE[cache_key] = gd
 
-    _GAMEDATA_CACHE[cache_key] = gd
     return gd
 
 
@@ -412,6 +413,7 @@ class HeatmapTrapAuditReport(Poe2Model):
 
 @dataclass(slots=True)
 class _ParsedXmlSkillGroup:
+    group_index: int
     active_skill: str
     active_gem_id: str
     gem_kind: str
@@ -449,6 +451,26 @@ def _parse_node_csv(raw: str | None) -> set[int]:
         if s.isdigit():
             out.add(int(s))
     return out
+
+
+def _extract_item_base_name(raw_text: str) -> str:
+    """Parse PoB2 item header lines and return the item base type name."""
+    lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    idx = 1 if lines[0].upper().startswith("RARITY:") else 0
+    headers: list[str] = []
+    while idx < len(lines) and len(headers) < 2:
+        ln = lines[idx]
+        if any(ln.startswith(p) for p in _ITEM_META_PREFIXES):
+            break
+        headers.append(ln)
+        idx += 1
+    if len(headers) >= 2:
+        return headers[1]
+    if len(headers) == 1:
+        return headers[0]
+    return ""
 
 
 def _extract_item_summary_label(raw_text: str) -> str:
@@ -678,6 +700,7 @@ def _parse_pob2_xml_for_heatmap(code_or_xml: str, gd: _HeatmapGamedata) -> _Pars
             is_default = _DEFAULT_WEAPON_GEM_TOKEN in act_id.lower()
             skill_groups.append(
                 _ParsedXmlSkillGroup(
+                    group_index=g_idx,
                     active_skill=act_name,
                     active_gem_id=act_id,
                     gem_kind=_resolve_active_gem_kind(act_name, act_id, gd),
@@ -774,7 +797,7 @@ def validate_xml_skill_slots(
             elif not has_augmented_flesh and "allocates augmented flesh" in line.lower():
                 item_bonus += 2
                 has_augmented_flesh = True
-        if not matched_item and "unset ring" in raw.lower():
+        if not matched_item and _extract_item_base_name(raw).lower() == "unset ring":
             item_bonus += 1
 
     socketed = [
@@ -811,6 +834,21 @@ def validate_xml_skill_slots(
 # ---------------------------------------------------------------------------
 
 
+def _try_decode_valid_pob2_xml(raw: str) -> str | None:
+    """Decode raw PoB2 XML or share code and verify it parses as `<PathOfBuilding2>`."""
+    trimmed = str(raw or "").strip()
+    if not trimmed:
+        return None
+    try:
+        xml_text = decode_pob2_code_to_xml(trimmed)
+        root = ET.fromstring(xml_text)
+    except (ValueError, ET.ParseError):
+        return None
+    if root.tag != "PathOfBuilding2":
+        return None
+    return xml_text
+
+
 def load_pob2_xml_corpus(
     *,
     xml_texts: Sequence[str] | None = None,
@@ -823,17 +861,19 @@ def load_pob2_xml_corpus(
     min_level: int = 1,
     limit: int | None = None,
 ) -> list[str]:
-    """Load PoB2 XML strings from an explicit sequence, local directory, or BuildStore."""
+    """Load usable PoB2 XML strings from an explicit sequence, local directory, or BuildStore."""
     corpus: list[str] = []
+    cap = limit if (limit is not None and limit > 0) else None
 
     if xml_texts:
         for raw in xml_texts:
-            trimmed = str(raw or "").strip()
-            if not trimmed:
-                continue
-            corpus.append(decode_pob2_code_to_xml(trimmed))
+            if cap is not None and len(corpus) >= cap:
+                break
+            xml_text = _try_decode_valid_pob2_xml(raw)
+            if xml_text is not None:
+                corpus.append(xml_text)
 
-    if xml_dir is not None:
+    if xml_dir is not None and (cap is None or len(corpus) < cap):
         dir_path = Path(xml_dir)
         if not dir_path.is_dir():
             raise FileNotFoundError(f"XML directory not found: {dir_path}")
@@ -843,15 +883,14 @@ def load_pob2_xml_corpus(
             if p.is_file() and p.suffix.lower() in {".xml", ".txt", ".pob"}
         )
         for p in files:
+            if cap is not None and len(corpus) >= cap:
+                break
             content = p.read_text(encoding="utf-8").strip()
-            if not content:
-                continue
-            try:
-                corpus.append(decode_pob2_code_to_xml(content))
-            except ValueError:
-                continue
+            xml_text = _try_decode_valid_pob2_xml(content)
+            if xml_text is not None:
+                corpus.append(xml_text)
 
-    if build_store is not None:
+    if build_store is not None and (cap is None or len(corpus) < cap):
         lslug = normalize_league_slug(league)
         rows = build_store.load_builds(league_slug=lslug, mode=mode)
         asc_low = ascendancy.strip().lower() if ascendancy else None
@@ -878,16 +917,13 @@ def load_pob2_xml_corpus(
             key=lambda r: (int(r.get("level") or 0), float(r.get("effective_dps") or 0.0)),
             reverse=True,
         )
-        if limit is not None and limit > 0:
-            filtered = filtered[:limit]
         for rec in filtered:
-            try:
-                corpus.append(decode_pob2_code_to_xml(str(rec["pob_code"])))
-            except ValueError:
-                continue
+            if cap is not None and len(corpus) >= cap:
+                break
+            xml_text = _try_decode_valid_pob2_xml(str(rec["pob_code"]))
+            if xml_text is not None:
+                corpus.append(xml_text)
 
-    if limit is not None and limit > 0 and len(corpus) > limit:
-        corpus = corpus[:limit]
     return corpus
 
 
@@ -1235,23 +1271,23 @@ def build_skill_population(
 
     for b in parsed_builds:
         kept_groups, _ = _filter_effective_skill_groups(b.skill_groups)
-        # If a build has duplicate groups for the same skill, take the highest-link copy
-        best_by_skill: dict[str, _ParsedXmlSkillGroup] = {}
+        # Deduplicate copies by eligible support count (excluding 1.0-removed supports first).
+        best_by_skill: dict[str, tuple[_ParsedXmlSkillGroup, list[str]]] = {}
         for g in kept_groups:
-            prev = best_by_skill.get(g.active_skill)
-            if prev is None or len(g.supports) > len(prev.supports):
-                best_by_skill[g.active_skill] = g
-
-        for sk_name, g in best_by_skill.items():
-            skill_build_counts[sk_name] += 1
-            skill_kind_map.setdefault(sk_name, g.gem_kind)
-            filtered_supports: list[str] = []
+            eligible_supports: list[str] = []
             for sup in g.supports:
                 is_rem = _is_removed_1_0_support(sup, gd)
                 if exclude_removed_1_0 and is_rem:
                     excluded_removed.add(sup)
                     continue
-                filtered_supports.append(sup)
+                eligible_supports.append(sup)
+            prev = best_by_skill.get(g.active_skill)
+            if prev is None or len(eligible_supports) > len(prev[1]):
+                best_by_skill[g.active_skill] = (g, eligible_supports)
+
+        for sk_name, (g, filtered_supports) in best_by_skill.items():
+            skill_build_counts[sk_name] += 1
+            skill_kind_map.setdefault(sk_name, g.gem_kind)
             skill_links_sum[sk_name] += 1 + len(filtered_supports)
             for sup in set(filtered_supports):
                 skill_support_counts[sk_name][sup] += 1
@@ -1463,6 +1499,81 @@ def _extract_pct_delta(before: float, after: float) -> float:
     return round((after - before) * 100.0 / before, 2)
 
 
+def _extract_effective_dps(stats_map: Mapping[str, Any], fallback: float = 0.0) -> float:
+    """Prefer PoB2's EffectiveDPS (including Minion fallback), preserving 0.0 as valid."""
+    eff = stats_map.get("EffectiveDPS")
+    if eff is not None:
+        return float(eff)
+    full = stats_map.get("FullDPS")
+    if full is not None and float(full) > 0.0:
+        return float(full)
+    comb = stats_map.get("CombinedDPS")
+    if comb is not None and float(comb) > 0.0:
+        return float(comb)
+    tot = stats_map.get("TotalDPS")
+    if tot is not None and float(tot) > 0.0:
+        return float(tot)
+    for key in ("FullDPS", "CombinedDPS", "TotalDPS"):
+        if stats_map.get(key) is not None:
+            return float(stats_map[key])
+    return fallback
+
+
+def _select_canonical_xml_groups(
+    groups: Sequence[_ParsedXmlSkillGroup],
+) -> dict[str, _ParsedXmlSkillGroup]:
+    """Select one canonical enabled XML skill group per active skill."""
+    selected: dict[str, _ParsedXmlSkillGroup] = {}
+    for g in groups:
+        prev = selected.get(g.active_skill)
+        if prev is None:
+            selected[g.active_skill] = g
+            continue
+        cur_rank = (g.is_main_group, len(g.supports), -g.group_index)
+        prev_rank = (prev.is_main_group, len(prev.supports), -prev.group_index)
+        if cur_rank > prev_rank:
+            selected[g.active_skill] = g
+    return selected
+
+
+def _select_canonical_pob_groups(
+    socket_groups: Sequence[Mapping[str, Any]],
+) -> tuple[dict[str, tuple[int, set[str]]], str | None]:
+    """Select one canonical enabled PoB2 skill group per active skill (case-insensitive key)."""
+    best: dict[str, tuple[tuple[bool, int, int], int, set[str], str]] = {}
+    main_skill: str | None = None
+    for grp in socket_groups:
+        if grp.get("enabled") is False:
+            continue
+        g_idx = int(grp.get("index") or 0)
+        if g_idx <= 0:
+            continue
+        gems = [gm for gm in (grp.get("gems") or []) if isinstance(gm, Mapping)]
+        active_name = str(grp.get("mainActiveSkillName") or "").strip()
+        if not active_name:
+            for gm in gems:
+                if not gm.get("isSupport") and gm.get("enabled", True) is not False:
+                    active_name = str(gm.get("name") or "").strip()
+                    if active_name:
+                        break
+        if not active_name:
+            continue
+        supports = {
+            str(gm.get("name") or "").strip()
+            for gm in gems
+            if gm.get("isSupport") and gm.get("enabled", True) is not False and gm.get("name")
+        }
+        is_main = bool(grp.get("isMainSkill"))
+        if is_main:
+            main_skill = active_name
+        rank = (is_main, len(supports), -g_idx)
+        key = active_name.lower()
+        prev = best.get(key)
+        if prev is None or rank > prev[0]:
+            best[key] = (rank, g_idx, supports, active_name)
+    return {k: (v[1], v[2]) for k, v in best.items()}, main_skill
+
+
 def audit_heatmap_traps(
     compare_xml: str | Path,
     passive_heatmap: PassiveHeatmapReport,
@@ -1477,6 +1588,11 @@ def audit_heatmap_traps(
     db_path: Path | None = None,
 ) -> HeatmapTrapAuditReport:
     """Evaluate top consensus passives & supports via PoB2 A/B to detect ladder traps."""
+    if max_passives < 0:
+        raise ValueError(f"max_passives must be >= 0, got {max_passives}")
+    if max_supports < 0:
+        raise ValueError(f"max_supports must be >= 0, got {max_supports}")
+
     xml_str = _resolve_compare_xml(compare_xml)
     if not xml_str:
         raise ValueError("compare_xml is required for trap detection")
@@ -1494,140 +1610,190 @@ def audit_heatmap_traps(
         if node.pct >= min_adoption_pct and node.node_id not in cur_parsed.all_nodes
     ][:max_passives]
 
-    # Candidate supports: high-adoption supports for matched skills not currently linked
-    support_candidates: list[tuple[str, SupportGemAdoption]] = []
-    if skill_population is not None and max_supports > 0:
-        cur_kept, _ = _filter_effective_skill_groups(cur_parsed.skill_groups)
-        cur_by_skill = {g.active_skill: set(g.supports) for g in cur_kept}
-        main_skill = next((g.active_skill for g in cur_kept if g.is_main_group), None)
-        ordered_skills = sorted(
-            [e for e in skill_population.skills if e.skill_name in cur_by_skill],
-            key=lambda e: (e.skill_name != main_skill, -e.pct),
-        )
-        for sk_entry in ordered_skills:
-            cur_sups = cur_by_skill[sk_entry.skill_name]
-            for sup in sk_entry.supports:
-                if sup.pct >= min_adoption_pct and sup.name not in cur_sups:
-                    support_candidates.append((sk_entry.skill_name, sup))
-                    if len(support_candidates) >= max_supports:
-                        break
-            if len(support_candidates) >= max_supports:
-                break
-
     baseline_dps: float | None = None
     baseline_ehp: float | None = None
     notes: list[str] = []
     owns_service = False
     eff_service = service
-    scratch_slot = "_heatmap_trap_audit"
-
-    if passive_evaluator is None and support_evaluator is None:
-        if eff_service is None:
-            from poe2brain.pob.service import BuildService as _BuildService
-
-            eff_service = _BuildService()
-            owns_service = True
-        base_stats = eff_service.load_build(xml_str, slot=scratch_slot)
-        baseline_dps = round(float(base_stats.effective_dps or 0.0), 2)
-        baseline_ehp = round(float(base_stats.total_ehp or 0.0), 2)
-
-        def _pob_passive_eval(node_id: int) -> Mapping[str, Any]:
-            assert eff_service is not None
-            diff = eff_service.diff_passive_nodes(
-                add_node_ids=[node_id],
-                slot=scratch_slot,
-                include_path=False,
-            )
-            before = diff.get("before") if isinstance(diff.get("before"), Mapping) else {}
-            after = diff.get("after") if isinstance(diff.get("after"), Mapping) else {}
-            b_dps = float(
-                before.get("FullDPS")
-                or before.get("CombinedDPS")
-                or before.get("TotalDPS")
-                or baseline_dps
-                or 0.0
-            )
-            a_dps = float(
-                after.get("FullDPS")
-                or after.get("CombinedDPS")
-                or after.get("TotalDPS")
-                or b_dps
-            )
-            b_ehp = float(before.get("TotalEHP") or baseline_ehp or 0.0)
-            a_ehp = float(after.get("TotalEHP") or b_ehp)
-            util: dict[str, float] = {}
-            b_ev = float(before.get("Evasion") or 0.0)
-            a_ev = float(after.get("Evasion") or b_ev)
-            if b_ev > 0 and abs(a_ev - b_ev) > 1e-6:
-                util["evasion_delta_pct"] = _extract_pct_delta(b_ev, a_ev)
-            b_ms = float(before.get("EffectiveMovementSpeedMod") or 0.0)
-            a_ms = float(after.get("EffectiveMovementSpeedMod") or b_ms)
-            if b_ms > 0 and abs(a_ms - b_ms) > 1e-6:
-                util["movement_speed_delta_pct"] = _extract_pct_delta(b_ms, a_ms)
-            b_aoe = float(before.get("AreaOfEffectMod") or 0.0)
-            a_aoe = float(after.get("AreaOfEffectMod") or b_aoe)
-            if b_aoe > 0 and abs(a_aoe - b_aoe) > 1e-6:
-                util["aoe_delta_pct"] = _extract_pct_delta(b_aoe, a_aoe)
-            return {
-                "dps_delta": round(a_dps - b_dps, 2),
-                "dps_delta_pct": _extract_pct_delta(b_dps, a_dps),
-                "ehp_delta": round(a_ehp - b_ehp, 2),
-                "ehp_delta_pct": _extract_pct_delta(b_ehp, a_ehp),
-                "utility_deltas": util,
-            }
-
-        def _pob_support_eval(skill_name: str, support_name: str) -> Mapping[str, Any]:
-            assert eff_service is not None
-            insp = eff_service.inspect_build(scratch_slot)
-            groups = insp.get("skills", {}).get("socketGroups") or []
-            target_group = next(
-                (
-                    g
-                    for g in groups
-                    if any(
-                        (not gm.get("isSupport"))
-                        and str(gm.get("name") or "").lower() == skill_name.lower()
-                        for gm in (g.get("gems") or [])
-                    )
-                ),
-                None,
-            )
-            if target_group is None:
-                return {
-                    "dps_delta": 0.0,
-                    "dps_delta_pct": 0.0,
-                    "ehp_delta": 0.0,
-                    "ehp_delta_pct": 0.0,
-                }
-            g_idx = int(target_group["index"])
-            # Evaluate adding the candidate support to the skill group via non-destructive what_if
-            from poe2brain.models.builds import GemEdit
-
-            report = eff_service.what_if(
-                slot=scratch_slot,
-                gem_edits=[
-                    GemEdit(
-                        action="add",
-                        skill_group=g_idx,
-                        gem_name=support_name,
-                        level=1,
-                        quality=0,
-                    )
-                ],
-            )
-            return {
-                "dps_delta": round(float(report.dps_delta), 2),
-                "dps_delta_pct": round(float(report.dps_delta_pct), 2),
-                "ehp_delta": round(float(report.ehp_delta), 2),
-                "ehp_delta_pct": round(float(report.ehp_delta_pct), 2),
-                "utility_deltas": {},
-            }
-
-        passive_evaluator = _pob_passive_eval
-        support_evaluator = _pob_support_eval
-
+    scratch_slot = f"__heatmap_trap_{uuid.uuid4().hex[:8]}"
+    prior_active_slot: str | None = None
+    created_scratch_slot = False
     items: list[TrapAuditCandidate] = []
+
+    use_pob_evaluators = passive_evaluator is None and support_evaluator is None
+    selected_pob_groups: dict[str, tuple[int, set[str]]] = {}
+    pob_main_skill: str | None = None
+
     try:
+        if use_pob_evaluators:
+            if eff_service is None:
+                from poe2brain.pob.service import BuildService as _BuildService
+
+                eff_service = _BuildService()
+                owns_service = True
+            else:
+                try:
+                    slot_info = eff_service.list_slots()
+                    raw_active = slot_info.get("activeSlot")
+                    if isinstance(raw_active, str) and raw_active:
+                        prior_active_slot = raw_active
+                except Exception:
+                    prior_active_slot = None
+
+            base_stats = eff_service.load_build(xml_str, slot=scratch_slot)
+            created_scratch_slot = True
+            baseline_dps = round(float(base_stats.effective_dps or 0.0), 2)
+            baseline_ehp = round(float(base_stats.total_ehp or 0.0), 2)
+
+            if skill_population is not None and max_supports > 0:
+                insp = eff_service.inspect_build(scratch_slot)
+                raw_groups = insp.get("skills", {}).get("socketGroups") or []
+                selected_pob_groups, pob_main_skill = _select_canonical_pob_groups(raw_groups)
+
+            def _pob_passive_eval(node_id: int) -> Mapping[str, Any]:
+                assert eff_service is not None
+                diff = eff_service.diff_passive_nodes(
+                    add_node_ids=[node_id],
+                    slot=scratch_slot,
+                    include_path=False,
+                )
+                before = diff.get("before") if isinstance(diff.get("before"), Mapping) else {}
+                after = diff.get("after") if isinstance(diff.get("after"), Mapping) else {}
+                b_dps = _extract_effective_dps(
+                    before, fallback=float(baseline_dps if baseline_dps is not None else 0.0)
+                )
+                a_dps = _extract_effective_dps(after, fallback=b_dps)
+                b_ehp = (
+                    float(before["TotalEHP"])
+                    if before.get("TotalEHP") is not None
+                    else float(baseline_ehp if baseline_ehp is not None else 0.0)
+                )
+                a_ehp = (
+                    float(after["TotalEHP"])
+                    if after.get("TotalEHP") is not None
+                    else b_ehp
+                )
+                util: dict[str, float] = {}
+                b_ev = float(before.get("Evasion") or 0.0)
+                a_ev = float(after.get("Evasion") or b_ev)
+                if b_ev > 0 and abs(a_ev - b_ev) > 1e-6:
+                    util["evasion_delta_pct"] = _extract_pct_delta(b_ev, a_ev)
+                b_ms = float(before.get("EffectiveMovementSpeedMod") or 0.0)
+                a_ms = float(after.get("EffectiveMovementSpeedMod") or b_ms)
+                if b_ms > 0 and abs(a_ms - b_ms) > 1e-6:
+                    util["movement_speed_delta_pct"] = _extract_pct_delta(b_ms, a_ms)
+                b_aoe = float(before.get("AreaOfEffectMod") or 0.0)
+                a_aoe = float(after.get("AreaOfEffectMod") or b_aoe)
+                if b_aoe > 0 and abs(a_aoe - b_aoe) > 1e-6:
+                    util["aoe_delta_pct"] = _extract_pct_delta(b_aoe, a_aoe)
+                return {
+                    "dps_delta": round(a_dps - b_dps, 2),
+                    "dps_delta_pct": _extract_pct_delta(b_dps, a_dps),
+                    "ehp_delta": round(a_ehp - b_ehp, 2),
+                    "ehp_delta_pct": _extract_pct_delta(b_ehp, a_ehp),
+                    "utility_deltas": util,
+                }
+
+            def _pob_support_eval(
+                skill_name: str,
+                support_name: str,
+                *,
+                group_index: int | None = None,
+            ) -> Mapping[str, Any]:
+                assert eff_service is not None
+                g_idx = group_index
+                if g_idx is None:
+                    matched = selected_pob_groups.get(skill_name.lower())
+                    g_idx = matched[0] if matched is not None else None
+                if g_idx is None:
+                    return {
+                        "dps_delta": 0.0,
+                        "dps_delta_pct": 0.0,
+                        "ehp_delta": 0.0,
+                        "ehp_delta_pct": 0.0,
+                    }
+                from poe2brain.models.builds import GemEdit
+
+                report = eff_service.what_if(
+                    slot=scratch_slot,
+                    gem_edits=[
+                        GemEdit(
+                            skill_group=g_idx,
+                            gem=support_name,
+                            op="add_support",
+                        )
+                    ],
+                )
+                return {
+                    "dps_delta": round(float(report.effective_dps_delta), 2),
+                    "dps_delta_pct": round(float(report.effective_dps_pct), 2),
+                    "ehp_delta": round(float(report.total_ehp_delta), 2),
+                    "ehp_delta_pct": round(float(report.total_ehp_pct), 2),
+                    "utility_deltas": {},
+                }
+
+            passive_evaluator = _pob_passive_eval
+
+            def _bound_pob_support_eval(
+                sk: str, sup: str, gidx: int | None
+            ) -> Mapping[str, Any]:
+                return _pob_support_eval(sk, sup, group_index=gidx)
+
+            pob_support_eval_bound: Callable[[str, str, int | None], Mapping[str, Any]] | None = (
+                _bound_pob_support_eval
+            )
+        else:
+            pob_support_eval_bound = None
+
+        # Candidate supports: select from ONE canonical group per skill so candidate detection
+        # and PoB2 simulation always target the exact same skill group.
+        support_candidates: list[tuple[str, SupportGemAdoption, int | None]] = []
+        if skill_population is not None and max_supports > 0:
+            if use_pob_evaluators and selected_pob_groups:
+                ordered_skills = sorted(
+                    [
+                        e
+                        for e in skill_population.skills
+                        if e.skill_name.lower() in selected_pob_groups
+                    ],
+                    key=lambda e: (
+                        (pob_main_skill is None)
+                        or (e.skill_name.lower() != pob_main_skill.lower()),
+                        -e.pct,
+                    ),
+                )
+                for sk_entry in ordered_skills:
+                    g_idx, cur_sups = selected_pob_groups[sk_entry.skill_name.lower()]
+                    cur_sups_low = {s.lower() for s in cur_sups}
+                    for sup in sk_entry.supports:
+                        if sup.pct >= min_adoption_pct and sup.name.lower() not in cur_sups_low:
+                            support_candidates.append((sk_entry.skill_name, sup, g_idx))
+                            if len(support_candidates) >= max_supports:
+                                break
+                    if len(support_candidates) >= max_supports:
+                        break
+            else:
+                cur_kept, _ = _filter_effective_skill_groups(cur_parsed.skill_groups)
+                canonical_xml = _select_canonical_xml_groups(cur_kept)
+                main_skill = next(
+                    (g.active_skill for g in canonical_xml.values() if g.is_main_group),
+                    None,
+                )
+                ordered_skills = sorted(
+                    [e for e in skill_population.skills if e.skill_name in canonical_xml],
+                    key=lambda e: (e.skill_name != main_skill, -e.pct),
+                )
+                for sk_entry in ordered_skills:
+                    grp = canonical_xml[sk_entry.skill_name]
+                    cur_sups_low = {s.lower() for s in grp.supports}
+                    for sup in sk_entry.supports:
+                        if sup.pct >= min_adoption_pct and sup.name.lower() not in cur_sups_low:
+                            support_candidates.append((sk_entry.skill_name, sup, grp.group_index))
+                            if len(support_candidates) >= max_supports:
+                                break
+                    if len(support_candidates) >= max_supports:
+                        break
+
         if passive_evaluator is not None:
             for node in passive_candidates:
                 try:
@@ -1661,10 +1827,14 @@ def audit_heatmap_traps(
                     )
                 )
 
-        if support_evaluator is not None:
-            for skill_name, sup in support_candidates:
+        if pob_support_eval_bound is not None or support_evaluator is not None:
+            for skill_name, sup, g_idx in support_candidates:
                 try:
-                    ev = support_evaluator(skill_name, sup.name)
+                    if pob_support_eval_bound is not None:
+                        ev = pob_support_eval_bound(skill_name, sup.name, g_idx)
+                    else:
+                        assert support_evaluator is not None
+                        ev = support_evaluator(skill_name, sup.name)
                 except Exception as exc:
                     notes.append(f"Skipped support {sup.name} on {skill_name}: {exc}")
                     continue
@@ -1694,8 +1864,22 @@ def audit_heatmap_traps(
                     )
                 )
     finally:
-        if owns_service and eff_service is not None:
-            eff_service.close()
+        if eff_service is not None:
+            if owns_service:
+                eff_service.close()
+            elif created_scratch_slot:
+                try:
+                    if prior_active_slot and prior_active_slot != scratch_slot:
+                        eff_service.bridge.call(
+                            "switch_slot",
+                            {"slot": prior_active_slot, "createIfMissing": False},
+                        )
+                except Exception:
+                    pass
+                try:
+                    eff_service.delete_slot(scratch_slot)
+                except Exception:
+                    pass
 
     return HeatmapTrapAuditReport(
         min_adoption_pct=min_adoption_pct,
@@ -1849,22 +2033,28 @@ def render_heatmap_markdown(
             )
             lines.append("")
 
-    if trap_audit is not None and trap_audit.items:
-        lines.extend(
-            [
-                "## PoB2 A/B Consensus Trap Audit",
-                "| Kind | Candidate | Adoption | DPS Delta | EHP Delta | Verdict | Reason |",
-                "|---|---|---:|---:|---:|---|---|",
-            ]
-        )
-        for item in trap_audit.items:
-            dps_s = f"{item.dps_delta_pct:+.1f}%" if item.dps_delta_pct is not None else "-"
-            ehp_s = f"{item.ehp_delta_pct:+.1f}%" if item.ehp_delta_pct is not None else "-"
-            label = f"{item.name} ({item.skill_name})" if item.skill_name else item.name
-            lines.append(
-                f"| `{item.kind}` | {label} | {item.adoption_pct:.1f}% | {dps_s} | {ehp_s} | "
-                f"**{item.verdict}** | {item.reason} |"
+    if trap_audit is not None and (trap_audit.items or trap_audit.notes):
+        lines.append("## PoB2 A/B Consensus Trap Audit")
+        if trap_audit.items:
+            lines.extend(
+                [
+                    "| Kind | Candidate | Adoption | DPS Delta | EHP Delta | Verdict | Reason |",
+                    "|---|---|---:|---:|---:|---|---|",
+                ]
             )
-        lines.append("")
+            for item in trap_audit.items:
+                dps_s = f"{item.dps_delta_pct:+.1f}%" if item.dps_delta_pct is not None else "-"
+                ehp_s = f"{item.ehp_delta_pct:+.1f}%" if item.ehp_delta_pct is not None else "-"
+                label = f"{item.name} ({item.skill_name})" if item.skill_name else item.name
+                lines.append(
+                    f"| `{item.kind}` | {label} | {item.adoption_pct:.1f}% | {dps_s} | {ehp_s} | "
+                    f"**{item.verdict}** | {item.reason} |"
+                )
+            lines.append("")
+        if trap_audit.notes:
+            lines.append("### Verification Notes")
+            for note in trap_audit.notes:
+                lines.append(f"- {note}")
+            lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"

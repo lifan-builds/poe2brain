@@ -639,6 +639,10 @@ return function(ctx)
 			end
 		end
 		if itemSet then
+			if tonumber(itemSet.weaponSet) == 3 then
+				hasDual = true
+				hasSet3 = true
+			end
 			for _, ws2Slot in ipairs({ "Weapon 1 Set 2", "Weapon 2 Set 2", "Weapon 1 Swap", "Weapon 2 Swap" }) do
 				local sl = itemSet[ws2Slot]
 				if type(sl) == "table" and sl.selItemId and sl.selItemId ~= 0 then
@@ -665,6 +669,27 @@ return function(ctx)
 			end
 		end
 		return hasDual, hasSet3
+	end
+
+	local function stripWeaponSetAnnotation(text)
+		if type(text) ~= "string" or text == "" then
+			return ""
+		end
+		local trimmed = text:match("^%s*(.-)%s*$")
+		local low = trimmed:lower()
+		-- Standalone weapon-set annotation (e.g., stale author note "Weapon Set I" or "Both")
+		if low == "both" or low:match("^weapon%s+sets?%s+[123i/%s,&]+$") then
+			return ""
+		end
+		-- Trailing `| Weapon Set ...` or `| Both` annotation
+		local prefix, tail = trimmed:match("^(.-)%s*|%s*([^|]+)%s*$")
+		if prefix and tail then
+			local tailLow = tail:lower():match("^%s*(.-)%s*$")
+			if tailLow == "both" or tailLow:match("^weapon%s+sets?%s+[123i/%s,&]+$") then
+				return prefix:match("^%s*(.-)%s*$")
+			end
+		end
+		return trimmed
 	end
 
 	local function formatWeaponSetLabel(group, hasDualWeaponSets, hasSet3)
@@ -843,16 +868,11 @@ return function(ctx)
 				local wsLabel = formatWeaponSetLabel(grp, hasDualWeaponSets, hasSet3)
 				if wsLabel then
 					local curText = type(skillEntry.additional_text) == "string" and skillEntry.additional_text or ""
-					local low = curText:lower()
-					local alreadyLabeled = low:find("weapon set", 1, true) ~= nil
-						or low:match("|%s*both%s*$") ~= nil
-						or low:match("^%s*both%s*$") ~= nil
-					if not alreadyLabeled then
-						if curText ~= "" then
-							skillEntry.additional_text = curText .. " | " .. wsLabel
-						else
-							skillEntry.additional_text = wsLabel
-						end
+					local baseText = stripWeaponSetAnnotation(curText)
+					if baseText ~= "" then
+						skillEntry.additional_text = baseText .. " | " .. wsLabel
+					else
+						skillEntry.additional_text = wsLabel
 					end
 				end
 			end

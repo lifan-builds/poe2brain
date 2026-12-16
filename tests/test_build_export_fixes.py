@@ -340,3 +340,101 @@ def test_weapon_set_labels_in_additional_text_and_roundtrip(build_service: Build
     assert (tor.get("set1"), tor.get("set2")) == ("true", "true")
     tor_gem = tor.find("Gem")
     assert tor_gem is not None and (tor_gem.get("level"), tor_gem.get("quality")) == ("19", "15")
+
+
+def test_stale_weapon_set_author_note_replaced_by_group_flags(
+    build_service: BuildService,
+) -> None:
+    """Stale 'Weapon Set I' author notes on Set-2-only skills must not override Set II flags."""
+    service = build_service
+    xml = f"""<PathOfBuilding2>
+<Build level="94" targetVersion="0_1" className="Ranger"
+       ascendClassName="Pathfinder" mainSocketGroup="1"/>
+<Skills activeSkillSet="1">
+  <SkillSet id="1">
+    <Skill enabled="true" set1="false" set2="true" label="Oil Grenade">
+      <Gem nameSpec="Oil Grenade" level="20" quality="20" note="Weapon Set I"/>
+    </Skill>
+    <Skill enabled="true" set1="false" set2="true" label="Incendiary Shot">
+      <Gem nameSpec="Incendiary Shot" level="20" quality="20" note="Bossing | Weapon Set I"/>
+    </Skill>
+    <Skill enabled="true" set1="true" set2="false" label="Tornado">
+      <Gem nameSpec="Tornado" level="19" quality="0" note="Swap weapon set on boss"/>
+    </Skill>
+  </SkillSet>
+</Skills>
+{_make_crossbow_items_xml()}
+</PathOfBuilding2>"""
+
+    service.load_build(xml, slot="stale_ws")
+    ggg = service.export_build("stale_ws", fmt="ggg_json")
+    doc = json.loads(ggg)
+    by_id = {s["id"]: s for s in doc["skills"]}
+    assert by_id["Metadata/Items/Gem/SkillGemOilGrenade"]["additional_text"] == "Weapon Set II"
+    assert (
+        by_id["Metadata/Items/Gem/SkillGemIncendiaryShot"]["additional_text"]
+        == "Bossing | Weapon Set II"
+    )
+    assert (
+        by_id["Metadata/Items/Gems/SkillGemTornado"]["additional_text"]
+        == "Swap weapon set on boss | Weapon Set I"
+    )
+
+    # Round-trip must restore the authoritative Set II / Set I bindings, not stale Set I!
+    service.bridge.call("load_ggg_build", {"slot": "stale_ws_rt", "json": ggg, "level": 94})
+    rt_root = ET.fromstring(service.export_build("stale_ws_rt", fmt="xml"))
+    by_label = {
+        sk.get("label"): sk for sk in rt_root.findall(".//SkillSet/Skill") if sk.get("label")
+    }
+    assert (by_label["Oil Grenade"].get("set1"), by_label["Oil Grenade"].get("set2")) == (
+        "false",
+        "true",
+    )
+    assert (
+        by_label["Incendiary Shot"].get("set1"),
+        by_label["Incendiary Shot"].get("set2"),
+    ) == ("false", "true")
+    assert (by_label["Tornado"].get("set1"), by_label["Tornado"].get("set2")) == (
+        "true",
+        "false",
+    )
+
+
+def test_selected_third_weapon_set_preserves_set3_exclusion(
+    build_service: BuildService,
+) -> None:
+    """When itemSet.weaponSet == 3 without WS3 items/nodes, set3=false exports as Set I / II."""
+    service = build_service
+    xml = """<PathOfBuilding2>
+<Build level="85" targetVersion="0_1" className="Duelist"
+       ascendClassName="Master at Arms" mainSocketGroup="1"/>
+<Tree activeSpec="1">
+  <Spec treeVersion="1_0" classId="3" ascendClassId="1" nodes="34463,50042"/>
+</Tree>
+<Skills activeSkillSet="1">
+  <SkillSet id="1">
+    <Skill enabled="true" set1="true" set2="true" set3="false" label="Spark">
+      <Gem nameSpec="Spark" level="20" quality="0"/>
+    </Skill>
+  </SkillSet>
+</Skills>
+<Items activeItemSet="1">
+  <ItemSet id="1" weaponSet="3"/>
+</Items>
+</PathOfBuilding2>"""
+
+    service.load_build(xml, slot="ws3_sel")
+    ggg = service.export_build("ws3_sel", fmt="ggg_json")
+    doc = json.loads(ggg)
+    assert doc["skills"][0]["additional_text"] == "Level 20 | Weapon Set I / II"
+
+    service.bridge.call("load_ggg_build", {"slot": "ws3_sel_rt", "json": ggg, "level": 85})
+    rt_root = ET.fromstring(service.export_build("ws3_sel_rt", fmt="xml"))
+    spark = next(
+        sk for sk in rt_root.findall(".//SkillSet/Skill") if sk.get("label") == "Spark"
+    )
+    assert (spark.get("set1"), spark.get("set2"), spark.get("set3")) == (
+        "true",
+        "true",
+        "false",
+    )

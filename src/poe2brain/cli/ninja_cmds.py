@@ -474,7 +474,11 @@ def ninja_heatmap_cmd(
     ] = False,
     verify_limit: Annotated[
         int,
-        typer.Option("--verify-limit", help="Max consensus passives to A/B test with PoB2."),
+        typer.Option(
+            "--verify-limit",
+            min=0,
+            help="Max consensus passives to A/B test with PoB2 (0 skips passive checks).",
+        ),
     ] = 12,
     markdown: Annotated[
         bool,
@@ -631,33 +635,42 @@ def ninja_heatmap_cmd(
             console.print(f"  [red]Slot Warning:[/red] {sp['skill_slot_check']['warning']}")
 
         trap = data.get("trap_audit")
-        if trap and trap.get("items"):
-            ttbl = _rich_table(title="PoB2 A/B Consensus Trap Audit")
-            ttbl.add_column("Kind")
-            ttbl.add_column("Candidate", style="bold")
-            ttbl.add_column("Adoption", justify="right")
-            ttbl.add_column("DPS Δ", justify="right")
-            ttbl.add_column("EHP Δ", justify="right")
-            ttbl.add_column("Verdict")
-            for it in trap["items"]:
-                dps_s = (
-                    f"{it['dps_delta_pct']:+.1f}%"
-                    if it.get("dps_delta_pct") is not None
-                    else "-"
+        if trap:
+            trap_items = trap.get("items") or []
+            trap_notes = trap.get("notes") or []
+            if trap_items:
+                ttbl = _rich_table(title="PoB2 A/B Consensus Trap Audit")
+                ttbl.add_column("Kind")
+                ttbl.add_column("Candidate", style="bold")
+                ttbl.add_column("Adoption", justify="right")
+                ttbl.add_column("DPS Δ", justify="right")
+                ttbl.add_column("EHP Δ", justify="right")
+                ttbl.add_column("Verdict")
+                for it in trap_items:
+                    dps_s = (
+                        f"{it['dps_delta_pct']:+.1f}%"
+                        if it.get("dps_delta_pct") is not None
+                        else "-"
+                    )
+                    ehp_s = (
+                        f"{it['ehp_delta_pct']:+.1f}%"
+                        if it.get("ehp_delta_pct") is not None
+                        else "-"
+                    )
+                    ttbl.add_row(
+                        str(it["kind"]),
+                        str(it["name"]),
+                        f"{it['adoption_pct']:.1f}%",
+                        dps_s,
+                        ehp_s,
+                        str(it["verdict"]),
+                    )
+                console.print(ttbl)
+            elif trap_notes:
+                console.print(
+                    "[yellow]PoB2 A/B Consensus Trap Audit: 0 candidates succeeded.[/yellow]"
                 )
-                ehp_s = (
-                    f"{it['ehp_delta_pct']:+.1f}%"
-                    if it.get("ehp_delta_pct") is not None
-                    else "-"
-                )
-                ttbl.add_row(
-                    str(it["kind"]),
-                    str(it["name"]),
-                    f"{it['adoption_pct']:.1f}%",
-                    dps_s,
-                    ehp_s,
-                    str(it["verdict"]),
-                )
-            console.print(ttbl)
+            for note in trap_notes:
+                console.print(f"  [yellow]Verification Note:[/yellow] {note}")
 
-    _run_cli(json_output, _compute, _render)
+    _run_cli(json_output, _compute, _render, suppress_update_notice=(xml_dir is not None))

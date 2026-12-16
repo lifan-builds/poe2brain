@@ -602,23 +602,15 @@ return function(ctx)
 		return lvl, qual
 	end
 
-	local function parseAdditionalTextWeaponSets(text, explicitWeaponSet)
-		if explicitWeaponSet ~= nil then
-			local wsNum = tonumber(explicitWeaponSet)
-			if wsNum == 1 then
-				return true, false, false
-			elseif wsNum == 2 then
-				return false, true, false
-			elseif wsNum == 3 then
-				return false, false, true
-			end
-		end
-		if type(text) ~= "string" or text == "" then
+	local function parseWeaponSetSegment(seg)
+		local trimmed = type(seg) == "string" and seg:match("^%s*(.-)%s*$") or ""
+		if trimmed == "" then
 			return nil, nil, nil
 		end
-		local low = text:lower()
-		-- Check compound labels before single-set labels (e.g. "Weapon Set I / II")
-		local multi = low:match("weapon%s+sets?%s+([123i/%s,&]+)")
+		if trimmed == "both" then
+			return true, true, nil
+		end
+		local multi = trimmed:match("^weapon%s+sets?%s+([123i/%s,&]+)$")
 		if multi then
 			local s1, s2, s3 = false, false, false
 			local tokens = multi:gsub("[/,&]+", " ")
@@ -635,8 +627,36 @@ return function(ctx)
 				return s1, s2, s3
 			end
 		end
-		if low:match("|%s*both%s*$") or low:match("^%s*both%s*$") then
-			return true, true, nil
+		return nil, nil, nil
+	end
+
+	local function parseAdditionalTextWeaponSets(text, explicitWeaponSet)
+		if explicitWeaponSet ~= nil then
+			local wsNum = tonumber(explicitWeaponSet)
+			if wsNum == 1 then
+				return true, false, false
+			elseif wsNum == 2 then
+				return false, true, false
+			elseif wsNum == 3 then
+				return false, false, true
+			end
+		end
+		if type(text) ~= "string" or text == "" then
+			return nil, nil, nil
+		end
+		local low = text:lower()
+		-- Prefer the trailing `| ...` metadata segment over earlier author-note prose.
+		local tail = low:match("|%s*([^|]+)%s*$")
+		if tail then
+			local s1, s2, s3 = parseWeaponSetSegment(tail)
+			if s1 ~= nil or s2 ~= nil or s3 ~= nil then
+				return s1, s2, s3
+			end
+		end
+		-- Next check if the entire string is a standalone weapon-set annotation.
+		local s1, s2, s3 = parseWeaponSetSegment(low)
+		if s1 ~= nil or s2 ~= nil or s3 ~= nil then
+			return s1, s2, s3
 		end
 		return nil, nil, nil
 	end
