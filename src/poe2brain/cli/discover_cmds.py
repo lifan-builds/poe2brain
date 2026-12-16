@@ -26,7 +26,9 @@ discover_app = typer.Typer(
 @discover_app.command("run")
 def run_cmd(
     snapshot: Annotated[Path, typer.Argument(help="discovery-snapshot/1 JSON file.")],
-    top_k: Annotated[int | None, typer.Option("--top-k", help="Hypotheses to return.")] = None,
+    top_k: Annotated[
+        int | None, typer.Option("--top-k", min=1, help="Hypotheses to return.")
+    ] = None,
     no_pob2: Annotated[
         bool, typer.Option("--no-pob2", help="Skip PoB2 ModCache/statMap blind-spot edges.")
     ] = False,

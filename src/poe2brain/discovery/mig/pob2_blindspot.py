@@ -175,7 +175,12 @@ def load_parse_coverage(path: Path | None = None, fingerprint: str | None = None
     path = Path(path) if path is not None else default_coverage_path()
     if not path.is_file():
         return {}
-    doc = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return {}  # unreadable or half-written cache: fall back to ModCache
+    if not isinstance(doc, dict) or not isinstance(doc.get("lines", {}), dict):
+        return {}
     if fingerprint is not None and doc.get("pob2_fingerprint") != fingerprint:
         return {}
     raw = doc.get("lines", {})
@@ -235,7 +240,7 @@ def _luajit_parse(lines: list[str], src: Path) -> list[str]:
     env["LUA_CPATH"] = f"{paths.bin_dir}/?.so;;"
     with tempfile.TemporaryDirectory() as td:
         inp, out = Path(td) / "in.txt", Path(td) / "out.tsv"
-        inp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        inp.write_text("".join(f"{ln}\n" for ln in lines), encoding="utf-8")
         subprocess.run(
             [str(paths.luajit_bin), str(PARSE_LUA), str(inp), str(out)],
             cwd=src,
@@ -261,7 +266,7 @@ def run_parse_coverage(
     if src is None:
         return {"available": False, "reason": "pob2_checkout_not_found", "path": None}
     todo = sorted({ln for ln in lines if ln.strip()})
-    statuses = (parser or _luajit_parse)(todo, src)
+    statuses = (parser or _luajit_parse)(todo, src) if todo else []
     if len(statuses) != len(todo):
         raise RuntimeError(f"parseMod returned {len(statuses)} rows for {len(todo)} lines")
     doc = {
@@ -272,7 +277,15 @@ def run_parse_coverage(
     }
     path = Path(out_path) if out_path is not None else default_coverage_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(doc, ensure_ascii=False, indent=0), encoding="utf-8")
+    # publish atomically: readers see either the previous cache or the complete new one
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, ensure_ascii=False, indent=0)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
     counts = {s: statuses.count(s) for s in sorted(set(statuses))}
     return {"available": True, "path": str(path), "lines": len(todo), "counts": counts}
 

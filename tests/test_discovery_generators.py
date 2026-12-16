@@ -680,3 +680,166 @@ def test_support_trigger_signal_needs_a_trigger_granting_clause() -> None:
         lineage=True,
     )
     assert "support_trigger_enabler" not in signals and score == 5.5
+
+
+# --- PR #31 review round 2 regressions ------------------------------------------------------
+
+
+def test_discover_run_rejects_non_positive_top_k(bench: tuple[Path, dict]) -> None:
+    from poe2brain.cli import app
+
+    out, _ = bench
+    f = sorted((out / "fixtures").glob("SNAP-*.json"))[0]
+    for bad in ("0", "-3"):
+        res = CliRunner().invoke(app, ["discover", "run", str(f), "--top-k", bad, "--json"])
+        assert res.exit_code != 0, res.output
+
+
+def test_parallel_reduction_edges_merge_their_evidence() -> None:
+    doc = discover(
+        _snap(
+            [
+                {
+                    "eid": "E0",
+                    "name": "Pact",
+                    "text": [
+                        "Maximum Ember is equal to your Maximum Mana",
+                        "When you reach maximum Ember, take Fire Damage equal to 100% of your "
+                        "maximum Life",
+                    ],
+                },
+                {
+                    "eid": "E1",
+                    "name": "Ring",
+                    "text": ["60% reduced maximum Mana", "40% reduced maximum Mana"],
+                },
+            ]
+        ),
+        use_pob2=False,
+    )
+    top = next(h for h in doc["hypotheses"] if h["core_eids"] == ["E0"])
+    (edge,) = [e for e in top["causal_chain"] if e["src"] == "E1"]
+    assert set(edge["evidence_lines"]) == {"60% reduced maximum Mana", "40% reduced maximum Mana"}
+
+
+def test_engine_output_is_stable_across_hash_seeds(tmp_path: Path) -> None:
+    import os
+    import subprocess
+
+    snap = _snap(
+        [
+            {
+                "eid": "E1",
+                "name": "Alpha",
+                "text": ["10% more Magnitude of Damaging Ailments per Stage"],
+            },
+            {
+                "eid": "E2",
+                "name": "Beta",
+                "text": [
+                    "Deals 50% of Ignite Magnitude as unscalable Fire damage",
+                    "Deals 50% of Poison Magnitude as unscalable Chaos damage",
+                ],
+            },
+            *(
+                {"eid": f"EZ{i}", "name": f"Z{i}", "text": [f"{i}% increased Armour"]}
+                for i in range(4)
+            ),
+        ]
+    )
+    path = tmp_path / "snap.json"
+    path.write_text(json.dumps(snap), encoding="utf-8")
+    code = (
+        "import json,sys;from poe2brain.discovery.generators import discover;"
+        "print(json.dumps(discover(json.load(open(sys.argv[1])),use_pob2=False),sort_keys=True))"
+    )
+    outs = {
+        subprocess.run(
+            [sys.executable, "-c", code, str(path)],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for seed in ("1", "2", "3")
+    }
+    assert len(outs) == 1
+
+
+def test_chance_sums_group_by_the_chance_bearing_quantity() -> None:
+    from poe2brain.discovery.generators.m5_rule_override import generate as m5_generate
+
+    def chance_cands(texts: list[list[str]]) -> list:
+        _, ctx = _ctx(
+            [
+                {"eid": f"E{i}", "name": f"N{i}", "text": t}
+                for i, t in enumerate([*texts, ["Consumes Mana to cast"]], start=1)
+            ]
+        )
+        return [c for c in m5_generate(ctx, Signals(ctx)) if c.generator == "m5_chance_sum"]
+
+    mixed = chance_cands(
+        [["10% chance to gain Rage", "Gain 1 Mana"], ["20% chance to gain Energy", "Gain 1 Mana"]]
+    )
+    assert mixed == []
+    same = chance_cands([["10% chance to gain Rage"], ["20% chance to gain Rage"]])
+    assert same and all(set(c.support) == {"E1", "E2"} for c in same)
+
+
+def test_quality_projectiles_add_to_the_base_count(tmp_path: Path) -> None:
+    import sqlite3
+
+    assert (
+        unmodeled_spread_projectiles(
+            ["Projectile"], ["Fires 5 Projectiles in a spread"], quality_added=2
+        )["projectiles"]
+        == 7.0
+    )
+    db = _tiny_db(tmp_path / "tiny.sqlite")
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO skill_mechanics VALUES ('Fanner', '[\"Projectile\"]')")
+    con.execute(
+        "INSERT INTO gems VALUES ('Fanner', 'Fires 5 Projectiles in a spread.', '[]', "
+        "'[\"base_number_of_projectiles: 0.1 per 1% quality\"]', 1)"
+    )
+    con.commit()
+    con.close()
+    spread = {x["name"]: x for x in scan_sqlite(db)["unmodeled_spread_projectiles"]}
+    assert spread["Fanner"]["projectiles"] == 7.0
+
+
+def test_prefix_while_condition_keeps_restriction_conditional() -> None:
+    (cap,) = [
+        e
+        for e in extract_line("E1", "While you have Rage you cannot Freeze", "stat_template")
+        if e.type == "caps_or_clamps"
+    ]
+    assert cap.condition == "conditional:while_you_have_rage_you"
+    _, ctx = _ctx(
+        [
+            {
+                "eid": "E1",
+                "name": "Alpha",
+                "text": ["Always Freeze enemies", "While you have Rage you cannot Freeze"],
+            }
+        ]
+    )
+    assert "E1" not in ctx.blocked
+    assert any(p.node == "res:freeze" for p in ctx.writes["E1"])
+
+
+def test_empty_coverage_and_corrupt_cache_fall_back(tmp_path: Path) -> None:
+    src = _checkout(tmp_path)
+    cov = tmp_path / "cov.json"
+
+    def never(lines: list[str], _src: Path) -> list[str]:
+        raise AssertionError("parser must not run for zero lines")
+
+    summary = run_parse_coverage([], src_dir=src, out_path=cov, parser=never)
+    assert summary["lines"] == 0 and summary["counts"] == {}
+    assert json.loads(cov.read_text("utf-8"))["lines"] == {}
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".cov.json.")] == []
+    cov.write_text('{"lines": {"truncat', encoding="utf-8")
+    assert load_parse_coverage(cov) == {}
+    spots = load_blindspots(src, coverage_path=cov)
+    assert spots.coverage == {} and spots.mod_status("Hits inflict Mystery for 3 seconds") == "nil"

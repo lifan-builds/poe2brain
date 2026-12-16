@@ -16,6 +16,8 @@ from collections import defaultdict
 
 from poe2brain.discovery.generators.base import Candidate, Signals, feeders, link_edges
 from poe2brain.discovery.generators.context import Context
+from poe2brain.discovery.generators.signals import CHANCE_EDGE_TYPES, CHANCE_RE
+from poe2brain.discovery.mig.graph import MigEdge
 
 
 def _reductions(ctx: Context, node: str) -> list[tuple[str, float]]:
@@ -118,13 +120,18 @@ def generate(ctx: Context, sig: Signals) -> list[Candidate]:
                         support=feeders(ctx, (eid,)),
                     )
                 )
-    by_node: dict[str, list[str]] = defaultdict(list)
+    by_node: dict[str, dict[str, MigEdge]] = defaultdict(dict)
     for eid in ctx.eids:
-        if "chance" in sig(eid):
-            for p in ctx.writes[eid]:
-                by_node[p.node].append(eid)
-    for node, holders in by_node.items():
-        holders = sorted(set(holders))
+        if "chance" not in sig(eid):
+            continue
+        # group by the quantity of each chance-bearing edge, not every write of the entity
+        for p in ctx.writes[eid]:
+            if p.edge.type in CHANCE_EDGE_TYPES and any(
+                CHANCE_RE.search(ln) for ln in p.edge.evidence
+            ):
+                by_node[p.node].setdefault(eid, p.edge)
+    for node, chance_edges in by_node.items():
+        holders = sorted(chance_edges)
         if len(holders) < 2:
             continue
         partners = [
@@ -142,7 +149,7 @@ def generate(ctx: Context, sig: Signals) -> list[Candidate]:
                     + sum(sig.lev(h) for h in holders) / len(holders)
                     + (sig.lev(r) if r else 0),
                     tags=sig.tags(core) | {"M5.chance_sum_to_certainty"},
-                    edges=[sig(h)["chance"] for h in holders],
+                    edges=[chance_edges[h] for h in holders],
                     support=holders,
                 )
             )

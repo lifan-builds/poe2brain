@@ -243,8 +243,8 @@ def build_context(snapshot: dict, graph: MechanicGraph) -> Context:
                 continue
             nodes = reads_of_per(node) if node.startswith("q:per_") and role == "read" else {node}
             expand = _write_matches if role == "write" else _equivalents
-            for n in nodes:
-                for key in expand(n):
+            for n in sorted(nodes):
+                for key in sorted(expand(n)):
                     (ctx.writes if role == "write" else ctx.reads)[eid].append(Port(key, e, role))
     for eid in ctx.eids:
         neg = negated_concepts(ctx.props[eid] + [p.edge for p in ctx.writes[eid]])

@@ -908,7 +908,7 @@ def test_cli_verify_limit_notes_and_offline_update_suppression(
         "poe2brain.ninja.heatmap.audit_heatmap_traps",
         lambda *a, **kw: failed_audit,
     )
-    monkeypatch.setattr(ninja_cmds_mod._mcp(), "get_build_service", lambda: object())
+    monkeypatch.setattr("poe2brain.mcp.common.get_build_service", lambda: object())
     res_term = runner.invoke(
         app,
         [

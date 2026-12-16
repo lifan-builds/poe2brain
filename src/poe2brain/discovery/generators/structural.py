@@ -116,13 +116,22 @@ def curse_count_scaler(lines: list[str]) -> dict | None:
 
 
 def unmodeled_spread_projectiles(
-    skill_types: list[str], lines: list[str], projectile_count: float | None = None
+    skill_types: list[str],
+    lines: list[str],
+    projectile_count: float | None = None,
+    *,
+    quality_added: float = 0.0,
 ) -> dict | None:
-    """Multi-projectile skills without `Barrageable`: PoB2 sheet DPS counts one projectile."""
+    """Multi-projectile skills without `Barrageable`: PoB2 sheet DPS counts one projectile.
+
+    The base count is the largest `Fires N Projectiles` / `projectile_count` (default 1);
+    `quality_added` projectiles from quality are added on top of it.
+    """
     if "Barrageable" in skill_types or "Projectile" not in skill_types:
         return None
     counts = [float(m.group(1)) for ln in lines for m in _FIRES_N_RE.finditer(ln)]
-    n = max([*counts, projectile_count or 0.0], default=0.0)
+    n = max([*counts, projectile_count or 0.0], default=0.0) or 1.0
+    n += quality_added
     spread = any(_SPREAD_RE.search(ln) for ln in lines)
     if n <= 1 and not spread:
         return None
@@ -162,7 +171,7 @@ def scan_sqlite(db_path: Path) -> dict[str, list[dict]]:
             spread = unmodeled_spread_projectiles(
                 types.get(str(g["name"]), []),
                 [str(g["description"] or ""), *map(str, q_lines)],
-                1.0 + max(b["breakpoints"][0]["added"] for b in proj) if proj else None,
+                quality_added=max((b["breakpoints"][0]["added"] for b in proj), default=0),
             )
             if spread:
                 out["unmodeled_spread_projectiles"].append({"name": g["name"], **spread})

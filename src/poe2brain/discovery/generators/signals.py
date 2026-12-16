@@ -56,7 +56,8 @@ _REWRITE_RE = re.compile(
     r"attributed to",
     re.I,
 )
-_CHANCE_RE = re.compile(r"\d+% chance", re.I)
+CHANCE_RE = re.compile(r"\d+% chance", re.I)
+CHANCE_EDGE_TYPES = ("copies_entity", "produces_resource")
 _HARD_BOUNDS = ("cooldown", "limit", "limit_n", "maximum_of_n", "n_maximum", "up_to_n", "only_one")
 
 
@@ -134,9 +135,7 @@ def entity_signals(ctx: Context, eid: str) -> dict[str, MigEdge]:
         sig = edge_signal(e, eid)
         if sig and sig not in out:
             out[sig] = e
-        if e.type in ("copies_entity", "produces_resource") and any(
-            _CHANCE_RE.search(ln) for ln in e.evidence
-        ):
+        if e.type in CHANCE_EDGE_TYPES and any(CHANCE_RE.search(ln) for ln in e.evidence):
             out.setdefault("chance", e)
     for e in edges:
         lines = [ln for ln in e.evidence if line_key(ln) in ctx.corpus.get(eid, set())]

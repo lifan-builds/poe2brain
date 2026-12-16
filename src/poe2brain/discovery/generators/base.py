@@ -73,18 +73,19 @@ def link_edges(ctx: Context, a: str, b: str) -> list[MigEdge]:
 
 
 def render_chain(ctx: Context, cand: Candidate, limit: int = 10) -> list[dict]:
-    out: list[dict] = []
-    seen: set[tuple[str, str, str]] = set()
+    """Chain edges keyed by `(type, src, dst)`; parallel graph edges merge their evidence."""
+    by_key: dict[tuple[str, str, str], dict] = {}
     for e in cand.edges:
         owner = next((x for x in (e.src, e.dst) if x in cand.core), None)
         ce = chain_edge(e, ctx, owner)
         if ce is None:
             continue
         key = (ce["type"], ce["src"], ce["dst"])
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(ce)
-        if len(out) >= limit:
-            break
-    return out
+        prev = by_key.get(key)
+        if prev is not None:
+            prev["evidence_lines"] = list(
+                dict.fromkeys([*prev["evidence_lines"], *ce["evidence_lines"]])
+            )
+        elif len(by_key) < limit:
+            by_key[key] = ce
+    return list(by_key.values())

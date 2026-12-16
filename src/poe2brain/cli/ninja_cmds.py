@@ -529,6 +529,8 @@ def ninja_heatmap_cmd(
             max_bloat_pct=max_bloat_pct,
             exclude_removed_1_0=not include_removed_1_0,
         )
+        from poe2brain.mcp.common import get_build_service
+
         trap_report = None
         if verify_pob and compare is not None and passive_report.sample_size > 0:
             trap_report = audit_heatmap_traps(
@@ -536,7 +538,7 @@ def ninja_heatmap_cmd(
                 passive_report,
                 skill_population=skill_report,
                 max_passives=verify_limit,
-                service=_mcp().get_build_service(),
+                service=get_build_service(),
             )
         payload: dict[str, Any] = {
             "sample_size": passive_report.sample_size,
