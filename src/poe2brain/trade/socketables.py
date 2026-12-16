@@ -7,7 +7,9 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -125,16 +127,21 @@ def augment_effect_for(
 _EMPTY_RUNE = "Rune: None"
 
 
-def open_socket_count(item_text: str) -> int:
-    """Count empty augment sockets: `Sockets:` minus installed `Rune:` lines (`None` is empty)."""
-    sockets = runes = 0
+def _socket_state(item_text: str) -> tuple[int, Counter[str]]:
+    sockets = 0
+    installed: Counter[str] = Counter()
     for line in item_text.splitlines():
         stripped = line.strip()
         if stripped.startswith("Sockets:"):
             sockets = len(stripped.split(":", 1)[1].split())
         elif stripped.startswith("Rune:") and stripped != _EMPTY_RUNE:
-            runes += 1
-    return max(0, sockets - runes)
+            installed[stripped.removeprefix("Rune:").strip()] += 1
+    return max(0, sockets - installed.total()), installed
+
+
+def open_socket_count(item_text: str) -> int:
+    """Count empty augment sockets: `Sockets:` minus installed `Rune:` lines (`None` is empty)."""
+    return _socket_state(item_text)[0]
 
 
 def _with_runes(item_text: str, runes: Sequence[str]) -> str:
@@ -155,15 +162,15 @@ def _with_runes(item_text: str, runes: Sequence[str]) -> str:
     return "\n".join(out)
 
 
-def economy_price_fn(league: str = DEFAULT_LEAGUE) -> Callable[[str], float | None]:
-    """Cached live/snapshot economy quote in Exalted.
+@contextmanager
+def economy_price_fn(league: str = DEFAULT_LEAGUE) -> Iterator[Callable[[str], float | None]]:
+    """Yield a cached economy quote lookup in Exalted and close its client on exit.
 
     A quote counts only when it is for exactly the requested augment (fuzzy matches such as
     Greater Iron Rune for Iron Rune are rejected); otherwise the price is None, never 0.0.
     """
     from poe2brain.trade.economy import EconomyService, normalize_market_slug
 
-    econ = EconomyService()
     cache: dict[str, float | None] = {}
 
     def _price(name: str) -> float | None:
@@ -179,7 +186,8 @@ def economy_price_fn(league: str = DEFAULT_LEAGUE) -> Callable[[str], float | No
             cache[name] = float(quote.exalted) if exact else None
         return cache[name]
 
-    return _price
+    with EconomyService() as econ:
+        yield _price
 
 
 def recommend_socketables(
@@ -205,7 +213,7 @@ def recommend_socketables(
     recs: list[SocketableRecommendation] = []
     for item in items:
         text = str(item["item_text"])
-        open_n = open_socket_count(text)
+        open_n, installed = _socket_state(text)
         if open_n <= 0:
             continue
         tokens = augment_slot_tokens(item.get("trade_category"))
@@ -213,6 +221,11 @@ def recommend_socketables(
         over = unpriced = 0
         for aug in catalog:
             if character_level is not None and aug.required_level > character_level:
+                continue
+            fill = open_n
+            if aug.limit_count is not None:
+                fill = min(fill, aug.limit_count - installed[aug.name])
+            if fill <= 0:
                 continue
             effect = augment_effect_for(aug.slot_effects, tokens)
             if not effect:
@@ -223,7 +236,7 @@ def recommend_socketables(
             elif unit > max_unit_price_ex:
                 over += 1
             else:
-                cands.append((aug, effect, unit, min(open_n, aug.limit_count or open_n)))
+                cands.append((aug, effect, unit, fill))
 
         eq = str(item["equip_slot"])
         rows = (

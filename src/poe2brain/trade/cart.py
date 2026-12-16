@@ -111,9 +111,8 @@ def pob_cart_session(
     """Yield a PoB2 cart evaluator bound to an isolated scratch slot that is always released.
 
     On a shared service the previously active slot is re-selected afterwards when it still
-    exists (another session's scratch is never recorded). An unconfirmed scratch deletion is
-    reported via the session's `cleanup_warning` (or as a note on an in-flight error) instead
-    of discarding a completed evaluation.
+    exists (another session's scratch is never recorded). Cleanup failures are reported via
+    the session's `cleanup_warning` or as a note on an in-flight error.
     """
     if build_service is None:
         from poe2brain.pob.bridge import Pob2Bridge
@@ -149,25 +148,30 @@ def _slot_names(service: BuildService) -> set[str]:
 
 
 def _release_scratch(service: BuildService, scratch: str, restore: str | None) -> str | None:
-    """Restore the prior active slot (if it still exists) and delete the scratch slot.
-
-    Returns None once the scratch is confirmed absent, else a warning describing the
-    unconfirmed cleanup.
-    """
+    """Report restoration and scratch deletion failures independently."""
+    warnings: list[str] = []
+    names = None
     try:
         names = _slot_names(service)
         if restore and restore in names:
             service.bridge.call("switch_slot", {"slot": restore, "createIfMissing": False})
-        if scratch in names:
+    except (OSError, RuntimeError, ValueError) as exc:
+        if restore:
+            warnings.append(f"Could not restore PoB2 slot {restore!r}: {exc}.")
+
+    try:
+        if names is None or scratch in names:
             service.delete_slot(scratch)
-        return None
     except (OSError, RuntimeError, ValueError) as exc:
         try:
-            if scratch not in _slot_names(service):
-                return None
+            deleted = scratch not in _slot_names(service)
         except (OSError, RuntimeError, ValueError):
-            pass
-        return f"Joint-cart scratch slot {scratch} may remain in PoB2 (cleanup unconfirmed: {exc})."
+            deleted = False
+        if not deleted:
+            warnings.append(
+                f"Scratch slot {scratch} may remain in PoB2 (cleanup unconfirmed: {exc})."
+            )
+    return " ".join(warnings) or None
 
 
 def _num(mapping: Mapping[str, Any], key: str) -> float | None:
@@ -248,40 +252,33 @@ def solve_joint_cart(
 
     Small carts are searched exhaustively (so `infeasible` is proven); larger carts use a
     bounded single- then pair-swap local search and report `not_found` when it stalls or the
-    evaluation budget runs out. Unknown constraint stats rank after measured results and never
-    count as met. `reserved_ids` are listings already committed elsewhere (never reused).
+    evaluation budget runs out. The baseline, singletons, full carts and equip-order prefixes
+    share that budget. Unknown constraint stats never count as met. `reserved_ids` are listings
+    already committed elsewhere (never reused).
     Returns the report, equip-order warnings, and the chosen pick per input slot (`None` for
     slots PoB2 cannot place).
     """
     memo: dict[tuple[str, ...], Mapping[str, Any]] = {}
 
+    class EvaluationLimit(Exception):
+        """No budget remains for an uncached PoB2 measurement."""
+
+    def cache_key(entries: Sequence[tuple[str, CuratedValuePick]]) -> tuple[str, ...]:
+        return tuple(sorted(f"{eq}={p.listing_id}" for eq, p in entries))
+
     def evaluate(entries: Sequence[tuple[str, CuratedValuePick]]) -> Mapping[str, Any]:
-        key = tuple(sorted(f"{eq}={p.listing_id}" for eq, p in entries))
+        key = cache_key(entries)
         if key not in memo:
+            if len(memo) >= max_evaluations:
+                raise EvaluationLimit
             memo[key] = evaluator.measure(
                 [{"slot": eq, "itemText": p.pob_item_text} for eq, p in entries]
             )
         return memo[key]
 
-    baseline = evaluate([])
-    base_stats = baseline.get("stats") or {}
-
     alts: list[list[CuratedValuePick]] = []
     active: list[int] = []
     skipped: list[str] = []
-    for idx, cs in enumerate(slots):
-        viable = [
-            p
-            for p in cs.picks
-            if p.pob_item_text
-            and p.listing_id not in reserved_ids
-            and not evaluate([(cs.equip_slot, p)]).get("rejection")
-        ]
-        if viable:
-            alts.append(viable)
-            active.append(idx)
-        else:
-            skipped.append(f"{cs.slot} ({cs.equip_slot}: no PoB2-equippable pick)")
 
     def entries(choice: Sequence[int]) -> list[tuple[str, CuratedValuePick]]:
         return [(slots[active[i]].equip_slot, alts[i][c]) for i, c in enumerate(choice)]
@@ -304,32 +301,64 @@ def solve_joint_cart(
     def solved(key: tuple[float, int, float, float]) -> bool:
         return key[0] <= 0 and key[1] == 0
 
-    choice = _first_distinct(alts)
-    exhaustive = False
-    if choice is None:
+    def no_cart(
+        status: CartStatus, reason: str
+    ) -> tuple[JointCartReport, list[str], list[CuratedValuePick | None]]:
         return (
             JointCartReport(
                 feasible=False,
-                status="no_distinct_cart",
+                status=status,
                 evaluations=len(memo),
                 total_price_ex=0.0,
-                violations=["No purchasable cart: slots share the same only listing(s)."],
+                violations=[reason],
                 skipped_slots=skipped,
             ),
             [],
             [None] * len(slots),
         )
-    cur_key = rank_key(choice)
+
+    try:
+        baseline = evaluate([])
+        base_stats = baseline.get("stats") or {}
+        for idx, cs in enumerate(slots):
+            viable = [
+                p
+                for p in cs.picks
+                if p.pob_item_text
+                and p.listing_id not in reserved_ids
+                and not evaluate([(cs.equip_slot, p)]).get("rejection")
+            ]
+            if viable:
+                alts.append(viable)
+                active.append(idx)
+            else:
+                skipped.append(f"{cs.slot} ({cs.equip_slot}: no PoB2-equippable pick)")
+
+        choice = _first_distinct(alts)
+        if choice is None:
+            return no_cart(
+                "no_distinct_cart", "No purchasable cart: slots share the same only listing(s)."
+            )
+        cur_key = rank_key(choice)
+    except EvaluationLimit:
+        return no_cart(
+            "not_found", "PoB2 evaluation budget exhausted before measuring a full cart."
+        )
+
+    exhaustive = False
     any_unmeasured = False
     if not solved(cur_key) and math.prod(len(a) for a in alts) <= max_evaluations:
-        exhaustive = True
         combos = [
             c for c in itertools.product(*(range(len(a)) for a in alts)) if distinct(c)
         ]
-        keys = {c: rank_key(c) for c in combos}
-        any_unmeasured = any(k[1] > 0 for k in keys.values())
-        choice = min(combos, key=keys.__getitem__)
-    else:
+        remaining = max_evaluations - len(memo)
+        uncached = {cache_key(entries(c)) for c in combos} - memo.keys()
+        if len(uncached) <= remaining:
+            keys = {c: rank_key(c) for c in combos}
+            any_unmeasured = any(k[1] > 0 for k in keys.values())
+            choice = min(combos, key=keys.__getitem__)
+            exhaustive = True
+    if not exhaustive:
         while not solved(cur_key) and len(memo) < max_evaluations:
             moved = False
             for moves in (_single_moves, _pair_moves):
@@ -364,14 +393,18 @@ def solve_joint_cart(
     else:
         status = "unmeasured" if not deficits else "not_found"
     base_deficits = cart_deficits(baseline)
-    order, equip_warnings = _plan_equip_order(
-        [(slots[active[i]].slot, eq, p) for i, (eq, p) in enumerate(chosen)],
-        evaluate,
-        allowed={
-            k: max(base_deficits.get(k, 0.0), deficits.get(k, 0.0))
-            for k in {*base_deficits, *deficits}
-        },
-    )
+    try:
+        order, equip_warnings = _plan_equip_order(
+            [(slots[active[i]].slot, eq, p) for i, (eq, p) in enumerate(chosen)],
+            evaluate,
+            allowed={
+                k: max(base_deficits.get(k, 0.0), deficits.get(k, 0.0))
+                for k in {*base_deficits, *deficits}
+            },
+        )
+    except EvaluationLimit:
+        order = []
+        equip_warnings = ["PoB2 evaluation budget exhausted before verifying equip order."]
     dps, ehp = cart_gain(final_stats, base_stats)
     report = JointCartReport(
         feasible=status == "feasible",
@@ -470,6 +503,8 @@ def _plan_equip_order(
 
     def check(idxs: Sequence[int]) -> tuple[dict[str, float], list[str]]:
         res = evaluate([(chosen[i][1], chosen[i][2]) for i in sorted(idxs)])
+        if res.get("rejection"):
+            return {_REJECTION: math.inf}, []
         issues = {
             k: v for k, v in cart_deficits(res).items() if v > allowed.get(k, 0.0) + 1e-6
         }
@@ -541,7 +576,7 @@ def _plan_equip_order(
         ]
     return [], [
         f"No safe equip order exists: after {prefix}, every next pick fails a check "
-        f"({'; '.join(blocked)}); equip the remaining picks back-to-back."
+        f"({'; '.join(blocked)})."
     ]
 
 

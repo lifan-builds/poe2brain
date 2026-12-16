@@ -138,6 +138,7 @@ def _cn_build_slot_weights(
     from poe2brain.config import get_pob_slot_snapshot_path
     from poe2brain.trade.value_picks import resolve_pob_objective
 
+    metric = resolve_pob_objective(objective, slot=equip_slot)
     workbench = common.workbench_slot.get()
     if not (
         build_source
@@ -153,12 +154,12 @@ def _cn_build_slot_weights(
             svc.load_build(build_source, slot=slot)
             common.save_pob_slot_snapshot(svc, slot, new_build=True)
         else:
-            common.ensure_pob_slot_loaded(svc, slot=slot)
-        sw = svc.compute_slot_trade_weights(
-            equip_slot,
-            build_slot=slot,
-            metric=resolve_pob_objective(objective, slot=equip_slot),
-        )
+            try:
+                if not common.ensure_pob_slot_loaded(svc, slot=slot, require_existing=False):
+                    return None
+            except FileNotFoundError:
+                return None
+        sw = svc.compute_slot_trade_weights(equip_slot, build_slot=slot, metric=metric)
     except (Pob2BridgeError, ConnectionError, TimeoutError):
         return None
     return {w.stat_id: w.weight for w in sw.weights if w.weight > 0} or None

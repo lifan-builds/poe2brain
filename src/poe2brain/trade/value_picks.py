@@ -3477,8 +3477,8 @@ def curate_value_picks(
     )
     resolved_target_slot = (
         _normalize_pob_equip_slot(equip_slot)
-        or _normalize_pob_equip_slot(slot)
         or equip_slot
+        or _normalize_pob_equip_slot(slot)
         or slot
     )
     pob_active = _evaluate_pob_deltas(
@@ -3494,6 +3494,14 @@ def curate_value_picks(
         scoring_basis = (
             f"pob2_and_{scoring_basis}" if scoring_basis != "cohort_utility" else "pob2_delta"
         )
+
+    # One seller can offer both a safe solo pick and a stronger item needing another swap.
+    cart_records = []
+    if include_cart_candidates:
+        cart_records = sorted(
+            (r for r in records if r.is_pob_brick and (r.pob_gain_pct or 0) > 0),
+            key=lambda r: (-(r.pob_gain_pct or 0.0), _effective_cost_ex(r), r.listing.listing_id),
+        )[:top_k]
 
     # Deduplicate seller stash-walls & dominated identical twins BEFORE median/value scoring
     # so a single seller's 10 overpriced clones cannot skew the market median or monopolize Top-K.
@@ -3803,20 +3811,10 @@ def curate_value_picks(
     top_picks = [
         _make_pick(idx, role, rec) for idx, (role, rec) in enumerate(selected[:top_k], start=1)
     ]
-    cart_candidates = (
-        [
-            _make_pick(idx, "top_value_pick", rec, standalone=False)
-            for idx, rec in enumerate(
-                sorted(
-                    (r for r in deduped_records if r.is_pob_brick and (r.pob_gain_pct or 0) > 0),
-                    key=lambda r: (-(r.pob_gain_pct or 0.0), _effective_cost_ex(r)),
-                )[:top_k],
-                start=1,
-            )
-        ]
-        if include_cart_candidates
-        else []
-    )
+    cart_candidates = [
+        _make_pick(idx, "top_value_pick", rec, standalone=False)
+        for idx, rec in enumerate(cart_records, start=1)
+    ]
     pin_retry_after: int | None = None
     if verify_pins and trade2_client is not None:
         top_picks, pin_warnings, pin_retry_after = verify_pinned_buy_links(
@@ -3964,6 +3962,7 @@ def search_and_curate_picks(
     *,
     league: str = DEFAULT_LEAGUE,
     slot: str | None = None,
+    equip_slot: str | None = None,
     category: str | None = None,
     base_type: str | None = None,
     unique_name: str | None = None,
@@ -4015,7 +4014,10 @@ def search_and_curate_picks(
     verify_pins: bool = False,
     include_cart_candidates: bool = False,
 ) -> CuratedValuePicksReport:
-    """Dual-pass Trade2 search (`price: asc` + stat/weight/sockets-desc within cap) & Top-K."""
+    """Dual-pass Trade2 search (`price: asc` + stat/weight/sockets-desc within cap) & Top-K.
+
+    `equip_slot` overrides the solo PoB2 target. `slot` sets the display label and Trade2 link.
+    """
     from poe2brain.trade.link_builder import build_trade_link
     from poe2brain.trade.ranking import can_score_publicly, public_budget_body
 
@@ -4327,8 +4329,10 @@ def search_and_curate_picks(
             else None
         )
 
-        equip_slot = (
-            _normalize_pob_equip_slot(eff_slot)
+        target_slot = (
+            _normalize_pob_equip_slot(equip_slot)
+            or equip_slot
+            or _normalize_pob_equip_slot(eff_slot)
             or (link_res.build_context.get("slot") if link_res.build_context else None)
             or eff_slot
         )
@@ -4355,7 +4359,7 @@ def search_and_curate_picks(
             build_xml=from_build,
             build_service=build_service,
             build_slot=build_slot,
-            equip_slot=equip_slot,
+            equip_slot=target_slot,
             pob_objective=pob_objective,
             build_archetype=build_archetype,
             exclude_listing_ids=exclude_listing_ids,
@@ -4369,11 +4373,13 @@ def search_and_curate_picks(
             exclude_bases=exclude_bases,
             require_any_stat=require_any_stat,
             zero_dead_mods=zero_dead_mods,
-            verify_pins=verify_pins,
+            verify_pins=verify_pins and retry_after is None,
             include_cart_candidates=include_cart_candidates,
         )
         if retry_after is not None:
-            report.retry_after_seconds = max(report.retry_after_seconds or 0, retry_after)
+            report.retry_after_seconds = retry_after
+            if verify_pins:
+                warnings.append(f"Buy-link pin verification skipped: wait {retry_after}s.")
         for w in warnings:
             if w not in report.warnings:
                 report.warnings.append(w)
@@ -4671,8 +4677,8 @@ def curate_shopping_list(
         slot_max_level = spec.get("max_level", spec.get("max_req_level"))
         slot_equip = (
             _normalize_pob_equip_slot(spec.get("equip_slot"))
-            or _normalize_pob_equip_slot(explicit_slot)
             or spec.get("equip_slot")
+            or _normalize_pob_equip_slot(explicit_slot)
             or _pob_slot_for_category(
                 _resolve_known_trade_category(explicit_slot) or _resolve_known_trade_category(cat)
             )
@@ -4800,6 +4806,7 @@ def curate_shopping_list(
             sub = search_and_curate_picks(
                 league=norm_league,
                 slot=explicit_slot,
+                equip_slot=slot_equip,
                 category=cat,
                 base_type=b_type,
                 unique_name=u_name,
@@ -4961,6 +4968,8 @@ def curate_shopping_list(
                     lead = cart_picks[i]
                     if pick is None or (lead is not None and pick.listing_id == lead.listing_id):
                         continue
+                    if not pick.standalone_compatible and not joint_report.feasible:
+                        continue
                     pool = [
                         pick,
                         *(p for p in slot_candidate_pools[i] if p.listing_id != pick.listing_id),
@@ -4971,13 +4980,17 @@ def curate_shopping_list(
                     ]
                     cart_picks[i] = slot_results[i].top_picks[0]
                     promoted = True
-                cart_ids = [p.listing_id for p in cart_picks if p is not None]
-                if len(cart_ids) == len(cart_picks) and len(set(cart_ids)) == len(cart_ids):
-                    best_ex = round(sum(p.price_ex for p in cart_picks if p is not None), 4)
-                elif promoted:
-                    best_ex = None
+                if promoted:
+                    leads = [p for p in cart_picks if p is not None]
+                    best_ex = (
+                        round(sum(p.price_ex for p in leads), 4)
+                        if len({p.listing_id for p in leads}) == len(cart_picks)
+                        else None
+                    )
             if socket_budget_ex is not None:
                 char_level = (evaluator.measure([]).get("character") or {}).get("level")
+                if socket_price_fn is None:
+                    socket_price_fn = stack.enter_context(economy_price_fn(norm_league))
                 socket_recs = recommend_socketables(
                     [
                         {
@@ -4992,7 +5005,7 @@ def curate_shopping_list(
                     ],
                     evaluator=evaluator,
                     max_unit_price_ex=float(socket_budget_ex),
-                    price_fn=socket_price_fn or economy_price_fn(norm_league),
+                    price_fn=socket_price_fn,
                     character_level=char_level if isinstance(char_level, int) else None,
                 )
         if cleanup_warning := getattr(evaluator, "cleanup_warning", None):
