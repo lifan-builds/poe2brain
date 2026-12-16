@@ -137,7 +137,10 @@ def test_execute_iii_without_self_low_life_source_gets_specific_note(gamedata_db
 @pytest.mark.parametrize(
     ("items", "stats"),
     [
-        ([_unique("Coward's Legacy", slot="Belt")], BuildStats(life=1000, life_unreserved=1000)),
+        (
+            [_unique("Coward's Legacy", "You count as on Low Life", slot="Belt")],
+            BuildStats(life=1000, life_unreserved=1000),
+        ),
         (
             [_unique("Atziri's Communion", slot="Body Armour")],
             BuildStats(life=1000, life_unreserved=1000),
@@ -170,6 +173,43 @@ def test_execute_iii_false_positive_suppressed_when_player_sits_on_low_life(
         )
         == []
     )
+
+
+@pytest.mark.parametrize(
+    ("unreserved", "warn"), [(1000, True), (751, True), (750, False), (700, False)]
+)
+def test_legacy_cowards_legacy_uses_active_threshold_for_execute_iii(
+    gamedata_db: Path, unreserved: int, warn: bool
+) -> None:
+    belt = _unique("Coward's Legacy", "You count as on Low Life", slot="Belt")
+    belt["activeModLines"] = [
+        "You are considered on Low Life while at 75% of maximum Life or below instead"
+    ]
+    flags = _detect_conditional_support_padding(
+        _skills(_gem("Spark"), _gem("Execute III", support=True)),
+        BuildStats(life=1000, life_unreserved=unreserved),
+        items=[belt],
+        db_path=gamedata_db,
+    )
+    assert bool(flags) is warn
+
+
+@pytest.mark.parametrize(
+    "mod",
+    [
+        "",
+        "You count as on Low Life while at 75% of maximum Life or below",
+        "You count as on Low Life if you reached Low Life in the past 20 seconds",
+    ],
+)
+def test_cowards_legacy_name_alone_cannot_suppress_execute_iii(gamedata_db: Path, mod: str) -> None:
+    flags = _detect_conditional_support_padding(
+        _skills(_gem("Spark"), _gem("Execute III", support=True)),
+        BuildStats(life=1000, life_unreserved=1000),
+        items=[_unique("Coward's Legacy", mod, slot="Belt")],
+        db_path=gamedata_db,
+    )
+    assert len(flags) == 1
 
 
 @pytest.mark.parametrize(
@@ -358,6 +398,27 @@ def test_grenade_combo_requires_linked_enabled_support(gamedata_db: Path) -> Non
     assert unreliable
     skills["spiritReservations"][0]["enabled"] = False
     assert detect_1_0_blindspots(BuildStats(), skills, [], {}, db_path=gamedata_db) == ([], False)
+
+
+@pytest.mark.parametrize(
+    ("reservation", "expected"),
+    [
+        ({"enabled": True, "activeInWeaponSet": False}, False),
+        ({"enabled": False, "activeInWeaponSet": True}, False),
+        ({"enabled": True, "activeInWeaponSet": True}, True),
+        ({}, True),
+    ],
+)
+def test_scrap_collector_requires_active_reservation(
+    gamedata_db: Path, reservation: dict[str, bool], expected: bool
+) -> None:
+    skills = _skills(_gem("Cluster Grenade"), _gem("Second Wind III", support=True))
+    skills["spiritReservations"] = [{"skillName": "Scrap Collector", **reservation}]
+    warnings, unreliable = detect_1_0_blindspots(
+        BuildStats(), skills, [], {}, db_path=gamedata_db
+    )
+    assert _codes(warnings) == (["unmodeled_scrap_ordnance_cd_bypass"] if expected else [])
+    assert unreliable is expected
 
 
 def test_live_gem_catalog_retries_after_query_error_and_caches_misses(gamedata_db: Path) -> None:

@@ -62,14 +62,14 @@ _CONDITIONAL_PADDING_SUPPORTS: tuple[tuple[str, str], ...] = (
 )
 
 
-_SELF_LOW_LIFE_UNIQUES = ("atziri's communion", "coward's legacy")
 _LOW_LIFE_THRESHOLD_RE = re.compile(
     r"(?:considered|count(?:s|ed)?\s+as)\s+(?:being\s+)?on\s+low\s+life\s+while\s+at\s+"
     r"(\d+)%\s+of\s+maximum\s+life",
     re.IGNORECASE,
 )
 _PERMANENT_LOW_LIFE_RE = re.compile(
-    r"\b(?:always|permanently)\s+(?:considered\s+)?on\s+low\s+life\b",
+    r"\b(?:always|permanently)\s+(?:considered\s+)?on\s+low\s+life\b"
+    r"|^\s*you\s+count\s+as\s+on\s+low\s+life\.?\s*$",
     re.IGNORECASE,
 )
 
@@ -106,8 +106,9 @@ def _player_low_life_source(
     texts = _tree_node_texts(tree_info)
     for item in items:
         label = _item_label(item)
-        if label.lower().startswith(_SELF_LOW_LIFE_UNIQUES):
+        if label.lower().startswith("atziri's communion"):
             return label
+        # Legacy and reworked Coward's Legacy share a name but have different Low Life mods.
         texts.extend(_item_mod_lines(item))
     for text in texts:
         if _PERMANENT_LOW_LIFE_RE.search(text):
@@ -1467,7 +1468,7 @@ def detect_1_0_blindspots(
     reservations = [
         str(r.get("skillName") or "")
         for r in skills.get("spiritReservations") or ()
-        if isinstance(r, Mapping) and r.get("enabled", True)
+        if isinstance(r, Mapping) and r.get("enabled", True) and r.get("activeInWeaponSet", True)
     ]
     # Items and reservations apply globally. Active and support gems must share a socket group.
     sockets: list[dict[str, list[str]]] = []
