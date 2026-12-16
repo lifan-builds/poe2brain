@@ -612,6 +612,193 @@ def wiki_gem_cmd(
     _run_cli(json_output, _compute, _render)
 
 
+@wiki_app.command("supports")
+def wiki_supports_cmd(
+    skill: Annotated[
+        str | None,
+        typer.Argument(
+            help="Active/Spirit/Meta skill name (EN or ZH alias) to match supports offline.",
+        ),
+    ] = None,
+    by_support: Annotated[
+        str | None,
+        typer.Option(
+            "--by",
+            "-b",
+            help="Reverse lookup: list all PoE2 skills & sub-skills compatible with this support.",
+        ),
+    ] = None,
+    part: Annotated[
+        int | None,
+        typer.Option("--part", help="1-based skill/sub-skill part index that must be supported."),
+    ] = None,
+    only_part: Annotated[
+        int | None,
+        typer.Option(
+            "--only-part",
+            help="1-based part index that must be the ONLY matched part on multi-part skills.",
+        ),
+    ] = None,
+    exclude_part: Annotated[
+        int | None,
+        typer.Option("--exclude-part", help="1-based part index that must NOT be matched."),
+    ] = None,
+    with_support: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--with-support",
+            help="Already-linked support(s) whose addSkillTypes expand effective skill types.",
+        ),
+    ] = None,
+    tier: Annotated[
+        int | None,
+        typer.Option("--tier", help="Exact Uncut Support Gem Tier (1-5)."),
+    ] = None,
+    max_tier: Annotated[
+        int | None,
+        typer.Option("--max-tier", help="Maximum Uncut Support Gem Tier (1-5)."),
+    ] = None,
+    include_lineage: Annotated[
+        bool,
+        typer.Option("--lineage/--no-lineage", help="Include PoE2 Lineage Support Gems."),
+    ] = True,
+    include_unobtainable: Annotated[
+        bool,
+        typer.Option(
+            "--include-unobtainable",
+            help="Include 1.0-removed / unobtainable historical gems.",
+        ),
+    ] = False,
+    limit: Annotated[
+        int | None,
+        typer.Option("--limit", "-n", help="Optional max matching rows to return."),
+    ] = None,
+    json_output: JsonOpt = False,
+) -> None:
+    """Offline PoE2 RPN sub-skill exact support compatibility matcher and --by reverse lookup."""
+    has_skill = bool(skill and skill.strip())
+    has_by = bool(by_support and by_support.strip())
+    if has_skill and has_by:
+        raise typer.BadParameter("Pass either a SKILL argument or --by SUPPORT, not both.")
+    if not has_skill and not has_by:
+        raise typer.BadParameter("Provide a SKILL name or --by <support> for reverse lookup.")
+
+    def _compute() -> dict[str, Any]:
+        svc = get_knowledge_service()
+        if has_by:
+            return (
+                svc.match_skills_for_support(
+                    by_support or "",
+                    include_unobtainable=include_unobtainable,
+                    limit=limit,
+                ).model_dump(mode="json")
+            )
+        parsed_with: list[str] = []
+        for item in with_support or ():
+            for tok in item.split(","):
+                if tok.strip():
+                    parsed_with.append(tok.strip())
+        return (
+            svc.match_supports_for_skill(
+                skill or "",
+                part=part,
+                only_part=only_part,
+                exclude_part=exclude_part,
+                with_supports=parsed_with or None,
+                tier=tier,
+                max_tier=max_tier,
+                include_lineage=include_lineage,
+                include_unobtainable=include_unobtainable,
+                limit=limit,
+            ).model_dump(mode="json")
+        )
+
+    def _render(data: dict[str, Any]) -> None:
+        if has_by:
+            tier_lbl = (
+                "Lineage"
+                if data.get("is_lineage")
+                else (
+                    "Kalguuran"
+                    if data.get("is_kalguuran")
+                    else (
+                        f"Tier {data['support_tier']}"
+                        if data.get("support_tier")
+                        else "Support"
+                    )
+                )
+            )
+            console.print(
+                f"[bold cyan]{data['support_name']}[/bold cyan] [{tier_lbl}] — "
+                f"{data.get('count', 0)}/{data.get('total_compatible', 0)} compatible skills "
+                f"(PoE2 {data.get('patch')} offline RPN)"
+            )
+            if data.get("require_expression"):
+                console.print(f"  Requires : {data['require_expression']}")
+            if data.get("exclude_expression"):
+                console.print(f"  Excludes : {data['exclude_expression']}")
+            if data.get("add_skill_types"):
+                console.print(f"  Adds     : {', '.join(data['add_skill_types'])}")
+            if data.get("warning"):
+                console.print(f"  [yellow]Warning:[/yellow] {data['warning']}")
+            skills = data.get("skills") or []
+            if not skills:
+                console.print("  No compatible skills found.")
+                return
+            tbl = Table(title=f"Skills compatible with {data['support_name']}")
+            tbl.add_column("Skill", style="bold cyan")
+            tbl.add_column("Matched Parts")
+            tbl.add_column("Status")
+            for row in skills:
+                p_lbl = ", ".join(
+                    f"#{idx} {nm}"
+                    for idx, nm in zip(
+                        row.get("matched_parts") or [],
+                        row.get("matched_part_names") or [],
+                        strict=False,
+                    )
+                )
+                tbl.add_row(
+                    str(row["name"]),
+                    p_lbl or "—",
+                    "live" if row.get("obtainable", True) else "unobtainable",
+                )
+            console.print(tbl)
+            return
+
+        console.print(
+            f"[bold cyan]{data['skill_name']}[/bold cyan] — "
+            f"{data.get('count', 0)}/{data.get('total_compatible', 0)} compatible supports "
+            f"(PoE2 {data.get('patch')} offline RPN)"
+        )
+        for p in data.get("parts") or []:
+            types_str = ", ".join(p.get("skill_types") or []) or "none"
+            console.print(f"  Part #{p['part_index']} [bold]{p['name']}[/bold]: {types_str}")
+        if data.get("warning"):
+            console.print(f"  [yellow]Warning:[/yellow] {data['warning']}")
+        tbl = Table(title=f"Compatible Supports for {data['skill_name']}")
+        tbl.add_column("Support Gem", style="bold cyan")
+        tbl.add_column("Tier", justify="right")
+        tbl.add_column("Parts")
+        tbl.add_column("Family")
+        for row in data.get("supports") or []:
+            t_lbl = (
+                "Lineage"
+                if row.get("is_lineage")
+                else (
+                    "Kalguur"
+                    if row.get("is_kalguuran")
+                    else (f"T{row['support_tier']}" if row.get("support_tier") else "—")
+                )
+            )
+            p_lbl = ", ".join(f"#{i}" for i in (row.get("matched_parts") or []))
+            fam_lbl = ", ".join(row.get("gem_families") or []) or "—"
+            tbl.add_row(str(row["name"]), t_lbl, p_lbl, fam_lbl)
+        console.print(tbl)
+
+    _run_cli(json_output, _compute, _render)
+
+
 @wiki_app.command("base")
 def wiki_base_cmd(
     name: Annotated[str, typer.Argument(help="PoE2 base item name or class slug.")],

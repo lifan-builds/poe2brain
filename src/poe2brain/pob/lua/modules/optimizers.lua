@@ -615,7 +615,7 @@ return function(ctx)
 					baseEnv.enemy.modDB = cEDB
 					baseEnv.enemyDB = cEDB
 					baseEnv.player.output = tmpOut
-					baseEnv.enemy.output = (cEDB == origEMDB) and origEOut or shallowCopyTable(origEOutCopy)
+					baseEnv.enemy.output = shallowCopyTable(origEOutCopy)
 					ms.baseSkillModList.parent = cDB
 					ms.skillModList = new("ModList"):ModList(ms.baseSkillModList)
 					origOffence(baseEnv, baseEnv.player, ms)
@@ -1217,16 +1217,53 @@ return function(ctx)
 
 			local query = params.checkSupport and params.checkSupport:lower():match("^%s*(.-)%s*$")
 			local checkedGem, checkedUnavailable
+			local rawPartIndex = params and params.partIndex ~= nil and tonumber(params.partIndex) or nil
+			local filterPartIndex = (rawPartIndex and rawPartIndex >= 1) and math.floor(rawPartIndex) or nil
+			local rawOnlyPart = params and params.onlyPart ~= nil and tonumber(params.onlyPart) or nil
+			local filterOnlyPart = (rawOnlyPart and rawOnlyPart >= 1) and math.floor(rawOnlyPart) or nil
+			local rawExcludePart = params and params.excludePart ~= nil and tonumber(params.excludePart) or nil
+			local filterExcludePart = (rawExcludePart and rawExcludePart >= 1) and math.floor(rawExcludePart) or nil
+
+			local selectedParts = {}
+			for _, skill in ipairs(group.displaySkillList) do
+				if skill.activeEffect.srcInstance == activeSkill.activeEffect.srcInstance then
+					selectedParts[#selectedParts + 1] = skill
+				end
+			end
+
 			-- A trap throw and its triggered hit share one gem. A cooldown
 			-- support can apply to the throw even when the hit is selected.
 			local function supportsSelectedGem(effect)
-				for _, skill in ipairs(group.displaySkillList) do
-					if skill.activeEffect.srcInstance == activeSkill.activeEffect.srcInstance
-						and calcLib.canGrantedEffectSupportActiveSkill(effect, skill) then
-						return true
+				local anyMatched = false
+				local onlyMatched = (filterOnlyPart ~= nil)
+				local partMatched = (filterPartIndex == nil)
+				for partIdx, skill in ipairs(selectedParts) do
+					local okPart = calcLib.canGrantedEffectSupportActiveSkill(effect, skill)
+					if okPart then
+						anyMatched = true
+						if filterExcludePart and partIdx == filterExcludePart then
+							return false
+						end
+						if filterPartIndex and partIdx == filterPartIndex then
+							partMatched = true
+						end
+						if filterOnlyPart and partIdx ~= filterOnlyPart then
+							onlyMatched = false
+						end
+					elseif filterOnlyPart and partIdx == filterOnlyPart then
+						onlyMatched = false
 					end
 				end
-				return false
+				if not anyMatched then
+					return false
+				end
+				if filterPartIndex and not partMatched then
+					return false
+				end
+				if filterOnlyPart and not onlyMatched then
+					return false
+				end
+				return true
 			end
 
 			local function diagnoseSupport()
@@ -1344,6 +1381,8 @@ return function(ctx)
 			local baseManaCost = 0
 			local baseSpiritUnres = 0
 			local currentSupportImpacts = {}
+			local baselineVerified = true
+			local baselineDrift = {}
 
 			if rankByDps and #supports > 0 then
 				local calcs = build.calcsTab.calcs
@@ -1469,6 +1508,12 @@ return function(ctx)
 					local gemList = group.gemList
 					local savedDisplayGemList = group.displayGemList
 					local appendIdx = #gemList + 1
+					local preGemCount = #gemList
+					local preGemSnap = {}
+					for i = 1, preGemCount do
+						local gItem = gemList[i]
+						preGemSnap[i] = { gem = gItem, enabled = gItem and gItem.enabled }
+					end
 
 					-- Evaluate per-slot DPS contribution for currently socketed supports (also identifies weakest for --best-swap).
 					if supportOrdinal > 0 then
@@ -1821,9 +1866,52 @@ return function(ctx)
 							populateNeutralCandidate(entry)
 						end
 					end
+
+					-- Post-ranking baseline drift verification: ensure gemList, CoW references,
+					-- and baseline calc output match pre-ranking state with zero leaked mutations.
+					if #gemList ~= preGemCount then
+						baselineVerified = false
+						baselineDrift[#baselineDrift + 1] = "gemList_length_drift:" .. tostring(#gemList) .. "!=" .. tostring(preGemCount)
+						for i = preGemCount + 1, #gemList do
+							gemList[i] = nil
+						end
+					end
+					for i = 1, preGemCount do
+						local snap = preGemSnap[i]
+						if gemList[i] ~= snap.gem then
+							baselineVerified = false
+							baselineDrift[#baselineDrift + 1] = "gemList_slot_drift:" .. tostring(i)
+							gemList[i] = snap.gem
+						end
+						if gemList[i] and gemList[i].enabled ~= snap.enabled then
+							baselineVerified = false
+							baselineDrift[#baselineDrift + 1] = "gemList_enabled_drift:" .. tostring(i)
+							gemList[i].enabled = snap.enabled
+						end
+					end
+					if group.displayGemList ~= savedDisplayGemList then
+						baselineVerified = false
+						baselineDrift[#baselineDrift + 1] = "displayGemList_drift"
+						group.displayGemList = savedDisplayGemList
+					end
+					local okPostBase, postBaseOut = pcall(calcFunc, optOverride, useFull, fastOpts)
+					if not (okPostBase and matchesBaseSnapshot(postBaseOut)) then
+						baselineVerified = false
+						baselineDrift[#baselineDrift + 1] = "baseline_stats_drift"
+					end
 				end)
 
 				restoreCalcHooks()
+				if calcs.offence ~= origOffence or calcs.buildModListForNodeList ~= origBuildNodes then
+					baselineVerified = false
+					baselineDrift[#baselineDrift + 1] = "calc_hook_not_restored"
+					calcs.offence = origOffence
+					calcs.buildModListForNodeList = origBuildNodes
+				end
+				if not baselineVerified then
+					warnings[#warnings + 1] = "Optimizer baseline drift detected and restored: "
+						.. table.concat(baselineDrift, ", ")
+				end
 				for _, entry in ipairs(supports) do
 					entry._gemData = nil
 					entry._targetIdx = nil
@@ -1888,6 +1976,8 @@ return function(ctx)
 				count = #supports,
 				patchOverlay = (ctx.getEffectivePatchOverlay and ctx.getEffectivePatchOverlay(build)) or "off",
 				excludedRemoved10Count = excludedRemoved10Count,
+				baselineVerified = baselineVerified,
+				baselineDrift = baselineDrift,
 				supports = supports,
 				warnings = warnings,
 			}

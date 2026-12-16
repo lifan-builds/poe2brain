@@ -107,6 +107,9 @@ from gamedata.filter_1_0_parsers import (  # noqa: E402
     load_filter_1_0_manifest,
 )
 from gamedata.pob_parsers import (  # noqa: E402
+    build_gem_granted_effect_rows as build_gem_granted_effect_rows,
+)
+from gamedata.pob_parsers import (  # noqa: E402
     merge_gem_pob_quality_stats as merge_gem_pob_quality_stats,
 )
 from gamedata.pob_parsers import (  # noqa: E402
@@ -126,6 +129,9 @@ from gamedata.pob_parsers import (  # noqa: E402
 )
 from gamedata.pob_parsers import (  # noqa: E402
     parse_pob_quest_rewards as parse_pob_quest_rewards,
+)
+from gamedata.pob_parsers import (  # noqa: E402
+    parse_pob_skill_effect_types as parse_pob_skill_effect_types,
 )
 from gamedata.pob_parsers import (  # noqa: E402
     parse_pob_skill_mechanics as parse_pob_skill_mechanics,
@@ -753,6 +759,7 @@ def build_database(
             cjk_fts_rows.append((dt, did, title, " ".join(sorted(zh_terms)), cat))
         cur.executemany("INSERT INTO knowledge_cjk_fts VALUES (?, ?, ?, ?, ?)", cjk_fts_rows)
         _enforce_removed_gems_inactive(cur)
+        eff_cnt, ge_cnt = _refresh_skill_support_rpn_tables(cur, pob_data_dir)
 
         zh_build_names_cnt = int(cur.execute("SELECT COUNT(*) FROM zh_build_names").fetchone()[0])
         entity_names_cnt = int(cur.execute("SELECT COUNT(*) FROM entity_names").fetchone()[0])
@@ -778,6 +785,8 @@ def build_database(
             "crafting_levers_count": str(len(lever_rows)),
             "runeforge_recipes_count": str(len(rf_rows)),
             "skill_mechanics_count": str(len(skill_mech_rows)),
+            "skill_effect_types_count": str(eff_cnt),
+            "gem_granted_effects_count": str(ge_cnt),
             "passive_tree_classes_count": str(len(passive_class_rows)),
             "passive_nodes_count": str(len(passive_node_rows)),
             "anoints_count": str(len(anoint_rows)),
@@ -1019,6 +1028,104 @@ def _enforce_removed_gems_inactive(cur: sqlite3.Cursor) -> int:
     return deactivated
 
 
+def _refresh_skill_support_rpn_tables(
+    cur: sqlite3.Cursor, pob_data_dir: Path | None
+) -> tuple[int, int]:
+    """Populate `skill_effect_types` and `gem_granted_effects` from PoB2 Lua data."""
+    cur.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS skill_effect_types (
+            skill_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            is_support INTEGER NOT NULL DEFAULT 0,
+            skill_types_json TEXT NOT NULL DEFAULT '[]',
+            minion_skill_types_json TEXT NOT NULL DEFAULT '[]',
+            require_skill_types_json TEXT NOT NULL DEFAULT '[]',
+            exclude_skill_types_json TEXT NOT NULL DEFAULT '[]',
+            add_skill_types_json TEXT NOT NULL DEFAULT '[]',
+            cannot_be_supported INTEGER NOT NULL DEFAULT 0,
+            ignore_minion_types INTEGER NOT NULL DEFAULT 0,
+            support_gems_only INTEGER NOT NULL DEFAULT 0,
+            is_trigger INTEGER NOT NULL DEFAULT 0,
+            hide_from_sidebar INTEGER NOT NULL DEFAULT 0,
+            has_stat_sets INTEGER NOT NULL DEFAULT 1,
+            is_lineage INTEGER NOT NULL DEFAULT 0,
+            is_legacy INTEGER NOT NULL DEFAULT 0,
+            is_hidden INTEGER NOT NULL DEFAULT 0,
+            from_item INTEGER NOT NULL DEFAULT 0,
+            from_tree INTEGER NOT NULL DEFAULT 0,
+            color INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_skill_effect_types_support
+            ON skill_effect_types(is_support);
+        CREATE INDEX IF NOT EXISTS idx_skill_effect_types_name
+            ON skill_effect_types(lower(name));
+
+        CREATE TABLE IF NOT EXISTS gem_granted_effects (
+            gem_id TEXT NOT NULL,
+            pob_gem_id TEXT NOT NULL,
+            gem_name TEXT NOT NULL,
+            effect_order INTEGER NOT NULL,
+            skill_id TEXT NOT NULL,
+            is_support_gem INTEGER NOT NULL DEFAULT 0,
+            support_tier INTEGER,
+            gem_families_json TEXT NOT NULL DEFAULT '[]',
+            is_lineage INTEGER NOT NULL DEFAULT 0,
+            is_kalguuran INTEGER NOT NULL DEFAULT 0,
+            is_live_poe2 INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (gem_id, effect_order, skill_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_gem_granted_effects_name
+            ON gem_granted_effects(lower(gem_name));
+        CREATE INDEX IF NOT EXISTS idx_gem_granted_effects_skill
+            ON gem_granted_effects(skill_id);
+        CREATE INDEX IF NOT EXISTS idx_gem_granted_effects_support
+            ON gem_granted_effects(is_support_gem, is_live_poe2);
+        """
+    )
+    if pob_data_dir is None or not (pob_data_dir / "Gems.lua").is_file():
+        return (0, 0)
+    skills_dir = pob_data_dir / "Skills"
+    if not skills_dir.is_dir():
+        return (0, 0)
+
+    effect_rows = parse_pob_skill_effect_types(skills_dir)
+    pob_gems = parse_pob_gems(pob_data_dir / "Gems.lua")
+    sqlite_gems = cur.execute(
+        "SELECT id, name, gem_kind, support_tier, is_live_poe2, alias_ids_json FROM gems"
+    ).fetchall()
+    ge_rows = build_gem_granted_effect_rows(pob_gems, effect_rows, sqlite_gems)
+
+    from poe2brain.pob.audit_patch_rules import _POB2_1_0_REMOVED_SUPPORTS
+
+    removed_low = {name.strip().lower() for name in _POB2_1_0_REMOVED_SUPPORTS}
+    for (rem_name,) in cur.execute(
+        "SELECT name FROM patch_1_0_deltas "
+        "WHERE change_type = 'removed' AND entity_type IN ('gem', 'skill_gem', 'support_gem')"
+    ).fetchall():
+        if rem_name:
+            removed_low.add(str(rem_name).strip().lower())
+    filtered_ge_rows: list[tuple] = []
+    for row in ge_rows:
+        gem_name_low = str(row[2]).strip().lower()
+        if gem_name_low in removed_low and row[10] == 1:
+            row = (*row[:10], 0)
+        filtered_ge_rows.append(row)
+
+    cur.execute("DELETE FROM skill_effect_types")
+    cur.executemany(
+        "INSERT INTO skill_effect_types VALUES "
+        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        effect_rows,
+    )
+    cur.execute("DELETE FROM gem_granted_effects")
+    cur.executemany(
+        "INSERT INTO gem_granted_effects VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        filtered_ge_rows,
+    )
+    return (len(effect_rows), len(filtered_ge_rows))
+
+
 def _quest_fts(rows: list[tuple]) -> list[tuple]:
     return [
         (
@@ -1236,6 +1343,7 @@ def refresh_direct_datc64_bundled_tables(
             cjk_fts_rows.append((dt, did, title, " ".join(sorted(zh_terms)), cat))
         cur.executemany("INSERT INTO knowledge_cjk_fts VALUES (?, ?, ?, ?, ?)", cjk_fts_rows)
         _enforce_removed_gems_inactive(cur)
+        eff_cnt, ge_cnt = _refresh_skill_support_rpn_tables(cur, pob_data_dir)
 
         fts_total = int(cur.execute("SELECT COUNT(*) FROM knowledge_fts").fetchone()[0])
         for meta_key, meta_val in (
@@ -1243,6 +1351,8 @@ def refresh_direct_datc64_bundled_tables(
             ("patch_1_0_deltas_count", str(len(delta_rows))),
             ("fts_docs_count", str(fts_total)),
             ("quest_rewards_count", str(len(quests))),
+            ("skill_effect_types_count", str(eff_cnt)),
+            ("gem_granted_effects_count", str(ge_cnt)),
         ):
             cur.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (meta_key, meta_val))
 

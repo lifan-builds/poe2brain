@@ -1550,6 +1550,52 @@ class KnowledgeService:
             limit=limit,
         )
 
+    def match_supports_for_skill(
+        self,
+        skill_query: str,
+        *,
+        part: int | None = None,
+        only_part: int | None = None,
+        exclude_part: int | None = None,
+        with_supports: Sequence[str] | None = None,
+        tier: int | None = None,
+        max_tier: int | None = None,
+        include_lineage: bool = True,
+        include_unobtainable: bool = False,
+        limit: int | None = None,
+    ) -> Any:
+        from poe2brain.knowledge.support_matcher import match_supports_for_skill
+
+        return match_supports_for_skill(
+            self.db,
+            skill_query,
+            part=part,
+            only_part=only_part,
+            exclude_part=exclude_part,
+            with_supports=with_supports,
+            tier=tier,
+            max_tier=max_tier,
+            include_lineage=include_lineage,
+            include_unobtainable=include_unobtainable,
+            limit=limit,
+        )
+
+    def match_skills_for_support(
+        self,
+        support_query: str,
+        *,
+        include_unobtainable: bool = False,
+        limit: int | None = None,
+    ) -> Any:
+        from poe2brain.knowledge.support_matcher import match_skills_for_support
+
+        return match_skills_for_support(
+            self.db,
+            support_query,
+            include_unobtainable=include_unobtainable,
+            limit=limit,
+        )
+
     def scan_sleepers(
         self,
         *,

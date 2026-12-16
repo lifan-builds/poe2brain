@@ -7,7 +7,8 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Mapping
+import unicodedata
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -433,6 +434,12 @@ def parse_pob_skills(skills_dir: Path) -> dict[str, dict]:
     return out
 
 
+def _fold_gem_name(text: str) -> str:
+    return "".join(
+        ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
+    ).casefold().strip()
+
+
 def parse_pob_gems(gems_lua: Path) -> dict[str, dict]:
     out: dict[str, dict] = {}
     if not gems_lua.exists():
@@ -444,6 +451,7 @@ def parse_pob_gems(gems_lua: Path) -> dict[str, dict]:
         body = chunks[i + 1]
         name_m = re.search(r'name\s*=\s*"([^"]+)"', body)
         base_name = re.search(r'baseTypeName\s*=\s*"([^"]+)"', body)
+        game_id_m = re.search(r'\bgameId\s*=\s*"([^"]+)"', body)
         gtype_m = re.search(r'gemType\s*=\s*"([^"]+)"', body)
         ge_m = re.search(r'\bgrantedEffectId\s*=\s*"([^"]+)"', body)
         add_ge_ids = list(
@@ -454,6 +462,16 @@ def parse_pob_gems(gems_lua: Path) -> dict[str, dict]:
                 )
             )
         )
+        disp_order_m = re.search(r"\bgrantedEffectDisplayOrder\s*=\s*\{([^}]*)\}", body)
+        disp_order = (
+            [int(x) for x in re.findall(r"\d+", disp_order_m.group(1))]
+            if disp_order_m
+            else []
+        )
+        fam_m = re.search(r'\bgemFamily\s*=\s*(\{[^}]*\}|"[^"]+")', body)
+        gem_families = (
+            list(dict.fromkeys(re.findall(r'"([^"]+)"', fam_m.group(1)))) if fam_m else []
+        )
         tier_m = re.search(r"\btier\s*=\s*(\d+)", body, re.IGNORECASE)
         tags_m = re.search(r"tags\s*=\s*\{([^}]*)\}", body)
         tag_list = re.findall(r"([a-zA-Z0-9_]+)\s*=\s*true", tags_m.group(1)) if tags_m else []
@@ -463,14 +481,257 @@ def parse_pob_gems(gems_lua: Path) -> dict[str, dict]:
         out[meta_id] = {
             "name": name_m.group(1) if name_m else meta_id.split("/")[-1],
             "base_type_name": base_name[1] if base_name else None,
+            "game_id": game_id_m.group(1) if game_id_m else None,
             "gem_type": gtype_m.group(1) if gtype_m else "Unknown",
             "granted_effect_id": ge_m.group(1) if ge_m else None,
             "additional_granted_effect_ids": add_ge_ids,
+            "granted_effect_display_order": disp_order,
+            "gem_families": gem_families,
             "tier": int(tier_m.group(1)) if tier_m else None,
             "tags": tag_list,
+            "is_lineage_tag": "lineage" in tag_list,
             "req_weights": {"str": req_str, "dex": req_dex, "int": req_int},
         }
     return out
+
+
+def parse_pob_skill_effect_types(skills_dir: Path) -> list[tuple]:
+    """Parse PoB2 `Data/Skills/*.lua` RPN support expressions and active/sub-skill types."""
+    rows: list[tuple] = []
+    if not skills_dir.is_dir():
+        return rows
+    st_re = re.compile(r"SkillType\.([A-Za-z0-9_]+)")
+    seen_ids: dict[str, tuple] = {}
+    for lua_file in sorted(skills_dir.glob("*.lua")):
+        text = lua_file.read_text(encoding="utf-8", errors="replace")
+        chunks = re.split(r'\n[ \t]*skills\["([^"]+)"\]\s*=\s*\{', "\n" + text)
+        for i in range(1, len(chunks), 2):
+            sid = chunks[i]
+            body = chunks[i + 1]
+            nm_m = re.search(r'\n\t+name\s*=\s*"([^"]*)"', body)
+            raw_name = nm_m.group(1) if nm_m else sid
+            name = "Command" if raw_name == "Command: {0} " else (raw_name.strip() or sid)
+
+            def _types(field: str, src: str = body) -> list[str]:
+                m = re.search(rf"\n\t+{field}\s*=\s*\{{([^}}]*)\}}", src)
+                return st_re.findall(m.group(1)) if m else []
+
+            def _flag(field: str, src: str = body) -> int:
+                return 1 if re.search(rf"\n\t+{field}\s*=\s*true\b", src) else 0
+
+            color_m = re.search(r"\n\t+color\s*=\s*(\d+)\b", body)
+            color = int(color_m.group(1)) if color_m else None
+            has_stat_sets = 1 if re.search(r"\bstatSets\s*=\s*\{\s*\n\t+\[1\]\s*=", body) else 0
+            skill_types = list(dict.fromkeys(_types("skillTypes")))
+            minion_skill_types = list(dict.fromkeys(_types("minionSkillTypes")))
+            require_skill_types = _types("requireSkillTypes")
+            exclude_skill_types = _types("excludeSkillTypes")
+            add_skill_types = list(dict.fromkeys(_types("addSkillTypes")))
+
+            seen_ids[sid] = (
+                sid,
+                name,
+                _flag("support"),
+                json.dumps(skill_types, ensure_ascii=False),
+                json.dumps(minion_skill_types, ensure_ascii=False),
+                json.dumps(require_skill_types, ensure_ascii=False),
+                json.dumps(exclude_skill_types, ensure_ascii=False),
+                json.dumps(add_skill_types, ensure_ascii=False),
+                _flag("cannotBeSupported"),
+                _flag("ignoreMinionTypes"),
+                _flag("supportGemsOnly"),
+                _flag("isTrigger"),
+                _flag("hideFromSideBar"),
+                has_stat_sets,
+                _flag("isLineage"),
+                _flag("legacy"),
+                _flag("hidden"),
+                _flag("fromItem"),
+                _flag("fromTree"),
+                color,
+            )
+    rows.extend(seen_ids[sid] for sid in sorted(seen_ids))
+    return rows
+
+
+def _reorder_granted_effects(
+    effect_ids: list[str], display_order: Sequence[int]
+) -> list[str]:
+    if not display_order or len(effect_ids) <= 1:
+        return effect_ids
+    reordered: list[str] = []
+    used: set[int] = set()
+    for pos, raw_idx in enumerate(display_order):
+        if 0 <= raw_idx < len(effect_ids) and raw_idx not in used:
+            reordered.append(effect_ids[raw_idx])
+            used.add(raw_idx)
+        elif pos < len(effect_ids) and pos not in used:
+            reordered.append(effect_ids[pos])
+            used.add(pos)
+    for idx, eff in enumerate(effect_ids):
+        if idx not in used:
+            reordered.append(eff)
+    return reordered
+
+
+def build_gem_granted_effect_rows(
+    pob_gems: Mapping[str, dict[str, Any]],
+    skill_effect_rows: Sequence[tuple],
+    sqlite_gems: Sequence[tuple],
+) -> list[tuple]:
+    """Map PoB2 gem entries to canonical SQLite `gems` rows with ordered primary + sub-effects.
+
+    `sqlite_gems` rows are tuples of:
+    `(id, name, gem_kind, support_tier, is_live_poe2, alias_ids_json)`.
+    """
+    effect_by_id: dict[str, tuple] = {str(r[0]): r for r in skill_effect_rows}
+
+    def _id_variants(raw_id: str) -> tuple[str, ...]:
+        low = raw_id.casefold()
+        if "/gems/" in low:
+            return (low, low.replace("/gems/", "/gem/"))
+        if "/gem/" in low:
+            return (low, low.replace("/gem/", "/gems/"))
+        return (low,)
+
+    sql_by_id: dict[str, tuple] = {}
+    sql_by_name_kind: dict[tuple[str, bool], list[tuple]] = {}
+    for row in sqlite_gems:
+        gid, gname, gkind, _tier, is_live, aliases_raw = row
+        is_sup = str(gkind) in ("support", "lineage_support")
+        sql_by_name_kind.setdefault((_fold_gem_name(str(gname)), is_sup), []).append(row)
+        identifiers = [str(gid)]
+        try:
+            identifiers.extend(str(a) for a in json.loads(aliases_raw or "[]"))
+        except (TypeError, ValueError):
+            pass
+        for ident in identifiers:
+            for key in _id_variants(ident):
+                prev = sql_by_id.get(key)
+                if prev is None or (int(is_live) > int(prev[4])):
+                    sql_by_id[key] = row
+
+    chosen_by_gem_id: dict[str, tuple[tuple[int, int, int, str], list[tuple]]] = {}
+    for pob_gem_id, pg in sorted(pob_gems.items()):
+        ge_id = str(pg.get("granted_effect_id") or "").strip()
+        if not ge_id or ge_id not in effect_by_id:
+            continue
+        primary_eff = effect_by_id[ge_id]
+        eff_is_support = bool(primary_eff[2])
+        is_support_gem = eff_is_support or ("support" in str(pg.get("gem_type") or "").lower())
+
+        # Match canonical SQLite gem row (by id, gameId, or folded name + kind)
+        matched_sql: tuple | None = None
+        for probe in (pob_gem_id, pg.get("game_id")):
+            if not probe:
+                continue
+            for key in _id_variants(str(probe)):
+                if key in sql_by_id:
+                    cand = sql_by_id[key]
+                    cand_is_sup = str(cand[2]) in ("support", "lineage_support")
+                    if cand_is_sup == is_support_gem:
+                        matched_sql = cand
+                        break
+            if matched_sql is not None:
+                break
+        if matched_sql is None:
+            name_key = (_fold_gem_name(str(pg.get("name") or "")), is_support_gem)
+            name_hits = sql_by_name_kind.get(name_key)
+            if name_hits:
+                matched_sql = max(
+                    name_hits,
+                    key=lambda r: (
+                        int(r[4]),
+                        0 if "Unique" in str(r[0]) else 1,
+                        1 if "/Gems/" in str(r[0]) else 0,
+                    ),
+                )
+
+        gem_id = str(matched_sql[0]) if matched_sql is not None else pob_gem_id
+        gem_name = (
+            str(matched_sql[1]) if matched_sql is not None else str(pg.get("name") or pob_gem_id)
+        )
+
+        ordered_ids: list[str] = [ge_id]
+        for raw_sub in pg.get("additional_granted_effect_ids") or ():
+            sub_id = str(raw_sub or "").strip()
+            if sub_id and sub_id in effect_by_id and sub_id not in ordered_ids:
+                ordered_ids.append(sub_id)
+        # Replicate PoB2 Data.lua Barbs sub-effect attachment
+        pob_name = str(pg.get("name") or "")
+        if pob_name.startswith("Barbs I"):
+            barbs_id = "TriggeredBarbsPlayer"
+            if pob_name == "Barbs II":
+                barbs_id += "Two"
+            elif pob_name == "Barbs III":
+                barbs_id += "Three"
+            if barbs_id in effect_by_id and barbs_id not in ordered_ids:
+                ordered_ids.append(barbs_id)
+        ordered_ids = _reorder_granted_effects(
+            ordered_ids, pg.get("granted_effect_display_order") or ()
+        )
+
+        raw_tier = pg.get("tier")
+        if raw_tier is None and matched_sql is not None and matched_sql[3] is not None:
+            raw_tier = int(matched_sql[3])
+        support_tier = int(raw_tier) if (is_support_gem and raw_tier is not None) else None
+
+        is_lineage = int(
+            bool(pg.get("is_lineage_tag"))
+            or bool(primary_eff[14])
+            or (matched_sql is not None and str(matched_sql[2]) == "lineage_support")
+        )
+        eff_color = primary_eff[19]
+        is_kalguuran = int(
+            is_support_gem
+            and (support_tier or 0) == 0
+            and eff_color == 4
+            and not is_lineage
+        )
+
+        # Availability aligns strictly with PoB2 optimizers.lua + PR #24 SQLite is_live_poe2.
+        # Live Kalguuran Runesmithing supports (color=4, Tier=0) are active in 1.0 even when
+        # absent from the uncut support gem drop table.
+        eff_unavailable = bool(
+            primary_eff[15] or primary_eff[16] or primary_eff[17] or primary_eff[18]
+        )
+        if is_support_gem and (support_tier or 0) <= 0 and not is_lineage and not is_kalguuran:
+            eff_unavailable = True
+        sql_live = bool(matched_sql[4]) if matched_sql is not None else True
+        is_live = 0 if (eff_unavailable or (not sql_live and not is_kalguuran)) else 1
+
+        gem_families_json = json.dumps(list(pg.get("gem_families") or ()), ensure_ascii=False)
+        eff_rows = [
+            (
+                gem_id,
+                pob_gem_id,
+                gem_name,
+                order_idx,
+                sid,
+                1 if is_support_gem else 0,
+                support_tier,
+                gem_families_json,
+                is_lineage,
+                is_kalguuran,
+                is_live,
+            )
+            for order_idx, sid in enumerate(ordered_ids)
+        ]
+
+        rank_key = (
+            is_live,
+            1 if pob_gem_id.casefold() == gem_id.casefold() else 0,
+            0 if "Unique" in pob_gem_id else 1,
+            pob_gem_id,
+        )
+        prev_choice = chosen_by_gem_id.get(gem_id)
+        if prev_choice is None or rank_key > prev_choice[0]:
+            chosen_by_gem_id[gem_id] = (rank_key, eff_rows)
+
+    out_rows: list[tuple] = []
+    for gem_id in sorted(chosen_by_gem_id):
+        out_rows.extend(chosen_by_gem_id[gem_id][1])
+    return out_rows
 
 
 def merge_gem_pob_quality_stats(

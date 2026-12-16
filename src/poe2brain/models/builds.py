@@ -898,6 +898,7 @@ class SupportGemRankingReport(Poe2Model):
     dewatered: bool = False
     max_tier: int | None = None
     include_lineage: bool = True
+    baseline_verified: bool | None = None
     total_valid: int = 0
     candidates: list[SupportGemCandidate] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)

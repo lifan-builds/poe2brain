@@ -206,6 +206,49 @@ CREATE TABLE skill_mechanics (
 );
 CREATE INDEX idx_skill_mechanics_name ON skill_mechanics(lower(name));
 
+CREATE TABLE skill_effect_types (
+    skill_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    is_support INTEGER NOT NULL DEFAULT 0,
+    skill_types_json TEXT NOT NULL DEFAULT '[]',
+    minion_skill_types_json TEXT NOT NULL DEFAULT '[]',
+    require_skill_types_json TEXT NOT NULL DEFAULT '[]',
+    exclude_skill_types_json TEXT NOT NULL DEFAULT '[]',
+    add_skill_types_json TEXT NOT NULL DEFAULT '[]',
+    cannot_be_supported INTEGER NOT NULL DEFAULT 0,
+    ignore_minion_types INTEGER NOT NULL DEFAULT 0,
+    support_gems_only INTEGER NOT NULL DEFAULT 0,
+    is_trigger INTEGER NOT NULL DEFAULT 0,
+    hide_from_sidebar INTEGER NOT NULL DEFAULT 0,
+    has_stat_sets INTEGER NOT NULL DEFAULT 1,
+    is_lineage INTEGER NOT NULL DEFAULT 0,
+    is_legacy INTEGER NOT NULL DEFAULT 0,
+    is_hidden INTEGER NOT NULL DEFAULT 0,
+    from_item INTEGER NOT NULL DEFAULT 0,
+    from_tree INTEGER NOT NULL DEFAULT 0,
+    color INTEGER
+);
+CREATE INDEX idx_skill_effect_types_support ON skill_effect_types(is_support);
+CREATE INDEX idx_skill_effect_types_name ON skill_effect_types(lower(name));
+
+CREATE TABLE gem_granted_effects (
+    gem_id TEXT NOT NULL,
+    pob_gem_id TEXT NOT NULL,
+    gem_name TEXT NOT NULL,
+    effect_order INTEGER NOT NULL,
+    skill_id TEXT NOT NULL,
+    is_support_gem INTEGER NOT NULL DEFAULT 0,
+    support_tier INTEGER,
+    gem_families_json TEXT NOT NULL DEFAULT '[]',
+    is_lineage INTEGER NOT NULL DEFAULT 0,
+    is_kalguuran INTEGER NOT NULL DEFAULT 0,
+    is_live_poe2 INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (gem_id, effect_order, skill_id)
+);
+CREATE INDEX idx_gem_granted_effects_name ON gem_granted_effects(lower(gem_name));
+CREATE INDEX idx_gem_granted_effects_skill ON gem_granted_effects(skill_id);
+CREATE INDEX idx_gem_granted_effects_support ON gem_granted_effects(is_support_gem, is_live_poe2);
+
 CREATE TABLE anoints (
     node_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,

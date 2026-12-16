@@ -1195,6 +1195,9 @@ def rank_support_gems(
         dewatered=dewater,
         max_tier=norm_max_tier,
         include_lineage=include_lineage,
+        baseline_verified=(
+            bool(res["baselineVerified"]) if res.get("baselineVerified") is not None else None
+        ),
         total_valid=int(res.get("totalValid") or res.get("count") or len(cands)),
         candidates=cands,
         warnings=warnings,

@@ -276,25 +276,63 @@ def merge_gem_rows(
 
     gameplay_tags = [t for t in tags if t not in GEM_GENERIC_TAGS]
     compatible_gems: list[str] = []
-    if is_support_gem:
-        for r in candidates[:2]:
-            tail = r["id"].rsplit("/", 1)[-1]
-            for gname in sorted(recommended_by.get(tail, ()))[:10]:
-                if gname not in compatible_gems:
-                    compatible_gems.append(gname)
+    used_exact_rpn = False
+    try:
+        from poe2brain.knowledge.support_matcher import (
+            has_offline_rpn_tables,
+            match_skills_for_support,
+            match_supports_for_skill,
+        )
 
-    if gameplay_tags and (not is_support_gem or len(compatible_gems) < 8):
-        hits = set().union(*(tagged.get((not is_support_gem, t), ()) for t in gameplay_tags[:4]))
-        scored = []
-        for i in sorted(hits)[: 30 if is_support_gem else 40]:
-            hit = live_rows[i]
-            overlap = len(set(json.loads(hit["tags_json"])).intersection(gameplay_tags))
-            scored.append((-overlap, -(hit["support_tier"] or 1), hit["name"]))
-        for _, _, gname in sorted(scored):
-            if gname not in recommended_names and gname not in compatible_gems:
-                compatible_gems.append(gname)
-            if len(compatible_gems) >= 10:
-                break
+        if has_offline_rpn_tables(db):
+            if is_support_gem:
+                rev = match_skills_for_support(
+                    db,
+                    name,
+                    include_unobtainable=not obtainable,
+                    limit=10,
+                )
+                if rev.skills:
+                    compatible_gems = [m.name for m in rev.skills[:10]]
+                    used_exact_rpn = True
+            else:
+                fwd = match_supports_for_skill(
+                    db,
+                    name,
+                    include_unobtainable=not obtainable,
+                )
+                if fwd.supports:
+                    for sm in fwd.supports:
+                        if sm.name not in recommended_names and sm.name not in compatible_gems:
+                            compatible_gems.append(sm.name)
+                        if len(compatible_gems) >= 10:
+                            break
+                    used_exact_rpn = True
+    except (LookupError, RuntimeError, ValueError):
+        pass
+
+    if not used_exact_rpn:
+        if is_support_gem:
+            for r in candidates[:2]:
+                tail = r["id"].rsplit("/", 1)[-1]
+                for gname in sorted(recommended_by.get(tail, ()))[:10]:
+                    if gname not in compatible_gems:
+                        compatible_gems.append(gname)
+
+        if gameplay_tags and (not is_support_gem or len(compatible_gems) < 8):
+            hits = set().union(
+                *(tagged.get((not is_support_gem, t), ()) for t in gameplay_tags[:4])
+            )
+            scored = []
+            for i in sorted(hits)[: 30 if is_support_gem else 40]:
+                hit = live_rows[i]
+                overlap = len(set(json.loads(hit["tags_json"])).intersection(gameplay_tags))
+                scored.append((-overlap, -(hit["support_tier"] or 1), hit["name"]))
+            for _, _, gname in sorted(scored):
+                if gname not in recommended_names and gname not in compatible_gems:
+                    compatible_gems.append(gname)
+                if len(compatible_gems) >= 10:
+                    break
 
     spirit_energy_rule: str | None = None
     warning: str | None = None

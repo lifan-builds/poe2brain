@@ -46,6 +46,7 @@ _COLD_IMPORT_LEAF_FIRST = (
     "poe2brain.filters",
     # Knowledge & i18n
     "poe2brain.knowledge.mechanics",
+    "poe2brain.knowledge.support_matcher",
     "poe2brain.knowledge.inspectors",
     "poe2brain.knowledge.service",
     "poe2brain.knowledge.meta_catalog",

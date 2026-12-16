@@ -1184,6 +1184,20 @@ def pob_supports_cmd(
     check_only: Annotated[
         bool, typer.Option("--check-only", help="Diagnose --check-support without ranking gems.")
     ] = False,
+    by_support: Annotated[
+        str | None,
+        typer.Option(
+            "--by",
+            help="Offline reverse lookup: list live PoE2 skills compatible with this support gem.",
+        ),
+    ] = None,
+    include_unobtainable: Annotated[
+        bool,
+        typer.Option(
+            "--include-unobtainable",
+            help="Include 1.0-removed / unobtainable historical gems (used with --by).",
+        ),
+    ] = False,
     exclude_lineage_conflicts: Annotated[
         bool,
         typer.Option(
@@ -1200,6 +1214,17 @@ def pob_supports_cmd(
     """Rank compatible PoE2 Support Gems (Tier I-III + Lineage) with Mana/Spirit checks."""
 
     def _compute() -> dict[str, Any]:
+        if by_support and by_support.strip():
+            from poe2brain.knowledge.service import KnowledgeService
+
+            return (
+                KnowledgeService()
+                .match_skills_for_support(
+                    by_support.strip(),
+                    include_unobtainable=include_unobtainable,
+                )
+                .model_dump(mode="json")
+            )
         options = dict(
             slot=slot,
             group_index=group_index,
@@ -1223,6 +1248,38 @@ def pob_supports_cmd(
         return execute_pob_supports(**options)
 
     def _render(data: dict[str, Any]) -> None:
+        if by_support and by_support.strip():
+            console.print(
+                f"[bold cyan]{data['support_name']}[/bold cyan] — "
+                f"{data.get('count', 0)}/{data.get('total_compatible', 0)} compatible skills "
+                f"(PoE2 {data.get('patch')} offline RPN)"
+            )
+            if data.get("require_expression"):
+                console.print(f"  Requires : {data['require_expression']}")
+            if data.get("exclude_expression"):
+                console.print(f"  Excludes : {data['exclude_expression']}")
+            if data.get("warning"):
+                console.print(f"  [yellow]Warning:[/yellow] {data['warning']}")
+            tbl = Table(title=f"Skills compatible with {data['support_name']}")
+            tbl.add_column("Skill", style="bold cyan")
+            tbl.add_column("Matched Parts")
+            tbl.add_column("Status")
+            for row in data.get("skills") or []:
+                p_lbl = ", ".join(
+                    f"#{idx} {nm}"
+                    for idx, nm in zip(
+                        row.get("matched_parts") or [],
+                        row.get("matched_part_names") or [],
+                        strict=False,
+                    )
+                )
+                tbl.add_row(
+                    str(row["name"]),
+                    p_lbl or "—",
+                    "live" if row.get("obtainable", True) else "unobtainable",
+                )
+            console.print(tbl)
+            return
         if swaps:
             for label in ("clear", "pinnacle"):
                 table = Table(
