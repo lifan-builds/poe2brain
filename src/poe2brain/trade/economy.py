@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -217,6 +218,7 @@ class EconomyService:
         *,
         params: Mapping[str, Any] | None = None,
         force_refresh: bool = False,
+        on_cache_hit: Callable[[float], None] | None = None,
     ) -> Any:
         return get_cached_json(
             url,
@@ -225,6 +227,7 @@ class EconomyService:
             cache_dir=self.cache_dir,
             client=self.http_client,
             force_refresh=force_refresh,
+            on_cache_hit=on_cache_hit,
             allow_stale_on_error=not force_refresh,
             now_fn=self._now_fn,
         )
@@ -239,6 +242,7 @@ class EconomyService:
         league: str = DEFAULT_LEAGUE,
         *,
         force_refresh: bool = False,
+        on_cache_hit: Callable[[float], None] | None = None,
     ) -> dict[str, Any]:
         if exchange_type not in POENINJA_EXCHANGE_TYPES:
             raise ValueError(
@@ -251,6 +255,7 @@ class EconomyService:
             url,
             params={"league": league, "type": exchange_type},
             force_refresh=force_refresh,
+            on_cache_hit=on_cache_hit,
         )
         return dict(data) if isinstance(data, Mapping) else {}
 
@@ -260,6 +265,7 @@ class EconomyService:
         league: str = DEFAULT_LEAGUE,
         *,
         force_refresh: bool = False,
+        on_cache_hit: Callable[[float], None] | None = None,
     ) -> dict[str, Any]:
         if item_type not in POENINJA_STASH_ITEM_TYPES:
             raise ValueError(
@@ -272,6 +278,7 @@ class EconomyService:
             url,
             params={"league": league, "type": item_type},
             force_refresh=force_refresh,
+            on_cache_hit=on_cache_hit,
         )
         return dict(data) if isinstance(data, Mapping) else {}
 
@@ -1221,7 +1228,7 @@ class EconomyService:
             "inflation_guard": snapshot_guard(snap, snap.daily_divine_change_pct).active,
             "data_age_seconds": max(0, round(age)) if age is not None else None,
             "ttl_seconds": int(self.ttl_seconds),
-            "stale": age > self.ttl_seconds if age is not None else None,
+            "stale": age >= self.ttl_seconds if age is not None else None,
         }
 
     def _ensure_snapshot(self, league: str, *, force_refresh: bool = False) -> _LeagueSnapshot:
@@ -1288,15 +1295,21 @@ class EconomyService:
             ):
                 return remote_snap
 
+        # A merged market is only as fresh as its oldest reused source.
+        cached_at: list[float] = []
         try:
             scout_refs, scout_items, ninja_payloads, ninja_item_payloads = (
                 fetch_live_source_payloads(
                     league=league,
                     http_client=self.http_client,
-                    cached_get_fn=self._cached_get,
+                    cached_get_fn=partial(self._cached_get, on_cache_hit=cached_at.append),
                     scout_url_fn=self._scout_url,
-                    get_exchange_overview_fn=self.get_exchange_overview,
-                    get_item_overview_fn=self.get_item_overview,
+                    get_exchange_overview_fn=partial(
+                        self.get_exchange_overview, on_cache_hit=cached_at.append
+                    ),
+                    get_item_overview_fn=partial(
+                        self.get_item_overview, on_cache_hit=cached_at.append
+                    ),
                     ninja_exchange_types=self.ninja_exchange_types,
                     ninja_item_types=self.ninja_item_types,
                     force_refresh=force_refresh,
@@ -1309,7 +1322,7 @@ class EconomyService:
             return replace(remote_snap, partial=True)
         snap = _build_league_snapshot(
             league=league,
-            fetched_at=self._now_fn(),
+            fetched_at=min(cached_at, default=self._now_fn()),
             scout_refs=scout_refs,
             scout_items=scout_items,
             ninja_payloads=ninja_payloads,
@@ -1318,7 +1331,8 @@ class EconomyService:
         # A partial refresh is still useful to this caller. Keep it out of
         # the shared cache so it cannot displace a complete market snapshot.
         snap.partial = (
-            not scout_refs
+            not fresh(snap.fetched_at, self._now_fn(), self.ttl_seconds)
+            or not scout_refs
             or not scout_items
             or not set(self.ninja_exchange_types).issubset(ninja_payloads)
             or not set(self.ninja_item_types).issubset(ninja_item_payloads)

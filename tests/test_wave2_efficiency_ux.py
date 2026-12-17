@@ -682,3 +682,71 @@ def test_custom_evaluator_resolves_build_semantics(tmp_path, source_type):
         "off_element_damage": 1
     }
     assert [r["id"] for r in evaluate.call_args.args[0]] == ["good"]
+
+
+@pytest.mark.parametrize("keep_shared", [True, False])
+def test_market_outage_preserves_observation_age_and_recovers(tmp_path, keep_shared):
+    now = 1_800_000_000
+    rate = 400
+    requests = []
+
+    def fetch(request):
+        requests.append(request.url.path.rsplit("/", 1)[-1])
+        if rate is None:
+            raise httpx.ConnectError("offline", request=request)
+        if requests[-1] == "ReferenceCurrencies":
+            return httpx.Response(200, json=[{"ApiId": "divine", "RelativePrice": rate}])
+        return httpx.Response(
+            200, json=[{"ApiId": "divine", "Name": "Divine Orb", "CurrentPrice": rate}]
+        )
+
+    def reader():
+        return EconomyService(
+            cache_dir=tmp_path,
+            http_client=http,
+            now_fn=lambda: now,
+            ninja_exchange_types=(),
+            ninja_item_types=(),
+            remote_snapshot_manifest_url="",
+        )
+
+    with closing(Poe2HttpClient(sync_transport=httpx.MockTransport(fetch))) as http:
+        with reader() as first:
+            assert first.get_reference_rates().divine_exalted == 400
+            observed = first.get_snapshot_freshness()["fetched_at"]
+        assert requests == ["ReferenceCurrencies", "Items"]
+        (shared,) = (tmp_path / "snapshots").glob("*.json")
+        original = shared.read_bytes()
+        if not keep_shared:
+            shared.unlink()
+        now += 30
+        requests.clear()
+        with reader() as warm:
+            assert warm.get_snapshot_freshness()["data_age_seconds"] == 30
+        assert requests == []
+        if not keep_shared:
+            shared.unlink()
+        now += 1771
+        rate = None
+        with reader() as offline:
+            info = offline.get_snapshot_freshness()
+            assert info["fetched_at"] == observed
+            assert info["data_age_seconds"] == 1801 and info["stale"]
+            assert offline._snapshots[DEFAULT_LEAGUE].rates.divine_exalted == 400
+        assert requests == ["ReferenceCurrencies", "Items"]
+        if keep_shared:
+            assert shared.read_bytes() == original
+        else:
+            assert not shared.exists()
+
+        now += 1
+        rate = 444
+        requests.clear()
+        with reader() as restored:
+            assert restored.get_reference_rates().divine_exalted == 444
+            assert not restored.get_snapshot_freshness()["stale"]
+        assert requests == ["ReferenceCurrencies", "Items"]
+        requests.clear()
+        with reader() as fresh_reader:
+            assert fresh_reader.get_reference_rates().divine_exalted == 444
+        assert requests == []
