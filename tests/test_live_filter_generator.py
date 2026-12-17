@@ -604,3 +604,157 @@ def test_cli_mcp_offline_replay(snapshot, tmp_path, monkeypatch):
     assert mcp["price_summary"] == data["price_summary"]
     bad = cli.invoke(app, [*args, "--preset", "cn-very-strict", "--league", "Standard", "--json"])
     assert bad.exit_code != 0 and "league" in bad.stdout
+
+
+@pytest.mark.parametrize(
+    ("options", "strictness", "waystone"),
+    [
+        ({}, "semi_strict", "Show"),
+        ({"theme": "colorblind_safe", "strictness": "soft"}, "soft", "Show"),
+        ({"preset": "cn-very-strict"}, "very_strict", "Hide"),
+    ],
+)
+def test_market_source_does_not_choose_rules(snapshot, monkeypatch, options, strictness, waystone):
+    from types import SimpleNamespace
+
+    payload = json.loads(snapshot.read_text())
+    snap = SimpleNamespace(updated_at=payload["updated_at"])
+    calls = []
+
+    def fetch(self, league):
+        calls.append(league)
+        return snap
+
+    monkeypatch.setattr(EconomyService, "_ensure_snapshot", fetch)
+    monkeypatch.setattr(EconomyService, "export_market_slice", lambda self, value: payload)
+    live = poe2_filter_generate(**options)
+    replay = poe2_filter_generate(**options, offline_snapshot=str(snapshot))
+    assert calls == [DEFAULT_LEAGUE]
+    assert replay["strictness"] == live["strictness"] == strictness
+    assert replay.get("preset") == options.get("preset")
+    assert replay["theme_id"] == live["theme_id"]
+    rules = []
+    for result in (live, replay):
+        text = result["filter_text"]
+        rules.append([line for line in text.splitlines() if line and not line.startswith("#")])
+        sim = FilterSimulator.from_text(text)
+        hit = sim.evaluate(SimulatedDropItem(base_type="Waystone (Tier 14)", area_level=82))
+        assert hit.action == waystone
+    assert rules[0] == rules[1]
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+def test_prices_and_build_priorities_compose_with_visual_choices(snapshot, preset):
+    for archetype, weapon in [
+        ("poison_pathfinder", "Bows"),
+        ("duelist_leveling", "One Hand Swords"),
+    ]:
+        result = poe2_filter_generate(
+            preset=preset,
+            theme="colorblind_safe",
+            offline_snapshot=str(snapshot),
+            min_currency_ex=2,
+            min_unique_ex=4,
+            highlight_bases=["Crude Bow"],
+            pob=f"archetype:{archetype}",
+        )
+        assert result["theme_id"] == "colorblind_safe"
+        assert weapon in result["build_context"]["weapon_filter_classes"]
+        sim = FilterSimulator.from_text(result["filter_text"])
+        for base, rarity, action in [
+            ("Crude Bow", "Normal", "Show"),
+            ("Orb of Alchemy", "Normal", "Hide"),
+            ("Antler Focus", "Unique", "Hide"),
+            ("Gold Ring", "Unique", "Show"),
+        ]:
+            drop = SimulatedDropItem(base_type=base, rarity=rarity, area_level=82, item_level=82)
+            assert sim.evaluate(drop).action == action
+        bow = sim.evaluate(SimulatedDropItem(base_type="Gemini Bow", item_level=82, area_level=82))
+        assert (bow.meta_type == "build_upgrade") == (weapon == "Bows")
+
+
+def test_snapshot_cli_with_explicit_policy_and_conflicting_preset(snapshot):
+    args = [
+        "filter",
+        "generate",
+        "--offline-snapshot",
+        str(snapshot),
+        "--strictness",
+        "soft",
+        "--json",
+    ]
+    run = CliRunner().invoke(app, args)
+    assert run.exit_code == 0, run.output
+    assert json.loads(run.stdout)["strictness"] == "soft"
+    conflict = CliRunner().invoke(app, [*args, "--preset", "cn-very-strict"])
+    assert conflict.exit_code != 0 and "requires very-strict" in conflict.stdout
+
+
+def test_preset_preview_respects_visual_choice(snapshot, tmp_path):
+    preview = tmp_path / "sample.html"
+    args = {"preset": "cn-very-strict", "offline_snapshot": str(snapshot)}
+    unthemed = poe2_filter_generate(**args, preview_html=str(preview))
+    assert "visual theme" in unthemed["error"] and not preview.exists()
+    themed = poe2_filter_generate(**args, theme="colorblind_safe", preview_html=str(preview))
+    assert themed["theme_id"] == "colorblind_safe" and preview.is_file()
+    assert (
+        themed["filter_text"]
+        == poe2_filter_generate(**args, theme="colorblind_safe")["filter_text"]
+    )
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+def test_custom_audio_does_not_change_policy_or_overwrite_on_missing_clips(
+    snapshot, tmp_path, preset
+):
+    path = tmp_path / "local.filter"
+    path.write_text("prior contents")
+    options = {
+        "offline_snapshot": str(snapshot),
+        "out_path": str(path),
+        "include_text": True,
+        "highlight_bases": ["Crude Bow"],
+        "sound_mode": "neversink-custom",
+        "preset": preset,
+    }
+    if preset is None:
+        options.update(strictness="soft", theme="colorblind_safe")
+    missing = poe2_filter_generate(**options)
+    assert "missing_custom_sound_file" in missing["error"]
+    assert path.read_text() == "prior contents"
+    for name in CUSTOM_SOUNDS.values():
+        (tmp_path / name).touch()
+    conflict = poe2_filter_generate(**options, sound_style="zen_minimal")
+    assert "either" in conflict["error"] and path.read_text() == "prior contents"
+    result = poe2_filter_generate(**options)
+    assert result["theme_id"] == (preset or "colorblind_safe")
+    assert result["strictness"] == ("very_strict" if preset else "soft")
+    assert "CustomAlertSound" in result["filter_text"] and "PlayAlertSound" not in path.read_text()
+
+
+@pytest.mark.parametrize(
+    "name,stat,weapons,uncapped",
+    [
+        ("", "", [], []),
+        ("Ranger", '<PlayerStat stat="FireResist" value="35"/>', ["Bows"], ["fire"]),
+        (
+            "Sorceress",
+            '<PlayerStat stat="FireResist" value="80"/>',
+            ["Wands", "Sceptres", "Staves"],
+            [],
+        ),
+    ],
+)
+def test_filter_inference_only_uses_observed_resists(
+    name, stat, weapons, uncapped, tmp_path, monkeypatch
+):
+    from poe2brain.mcp import common
+
+    monkeypatch.setattr(common, "get_pob_slot_snapshot_path", lambda slot: tmp_path / "test.xml")
+    xml = (
+        f'<PathOfBuilding2><Build level="80" className="{name}" targetVersion="0_1">'
+        f'<PlayerStat stat="Life" value="1000"/>{stat}</Build><Skills/><Items/></PathOfBuilding2>'
+    )
+    context = poe2_filter_generate(offline=True, pob=xml, slot="test-filter")["build_context"]
+    assert context["weapon_filter_classes"] == weapons
+    assert context["uncapped_resists"] == uncapped

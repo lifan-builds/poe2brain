@@ -341,16 +341,10 @@ def _open_affix_queries(
                         variants.append(
                             ("rare", [affix_filter(opposite, "1..1"), affix_filter(side)])
                         )
-                        if category == "weapon.crossbow" and side == "suffix":
-                            variants.append(
-                                (
-                                    "rare",
-                                    [
-                                        affix_filter("prefix", "3..3"),
-                                        affix_filter("suffix", "1..3"),
-                                    ],
-                                )
-                            )
+                        # A full opposite side also allows replacing a mod on the target side.
+                        variants.append(
+                            ("rare", [affix_filter(opposite, "3..3"), affix_filter(side, "1..3")])
+                        )
                     if "desecrated" in sources:
                         variants.append(
                             ("rare", [affix_filter(side), affix_filter(opposite, "3..3")])

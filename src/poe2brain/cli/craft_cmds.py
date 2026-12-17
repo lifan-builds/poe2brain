@@ -1029,7 +1029,9 @@ def craft_semi_recipes_cmd(
 
     def render(data: dict[str, Any]) -> None:
         for row in data["recipes"]:
-            console.print(row["rarity"], row["lever"], row["grant"] or row["kind"])
+            console.print(
+                row["base_group"], row["rarity"], row["lever"], row["grant"] or row["kind"]
+            )
             for omen in (*row["side_omens"].values(), *row["boss_omens"].values()):
                 console.print(f"  {omen}")
 

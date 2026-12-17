@@ -324,11 +324,11 @@ uv run poe2 filter generate --preset cn-very-strict --output poe2brain_CN_VerySt
 ```sh
 poe2 craft semi-recipes --slot belt --ilvl 80 --json
 poe2 trade link -c ring --prefix-count 1..1 --undesecrated --unsanctified --max-price 50ex --offline
-poe2 trade picks --slot crossbow --include-semi-finished --budget 2d --json
+poe2 trade picks --slot boots --stat 'fire resistance >= 30' --include-semi-finished --budget 2d --json
 poe2 trade upgrades --equip-slot Boots --stat 'fire resistance >= 30' --include-semi-finished --json
 ```
 
-只有 `trade picks` 会在省略 `--stat` 时使用默认目标，弩看 +3 攻击技能，护甲和首饰看 100 生命。没有载入构筑时，`trade upgrades --include-semi-finished` 必须传 `--stat`，`poe2_find_upgrades` 必须传 `stat_filters`。
+用 `--stat` 指定要补的词缀。没有可制作的目标时，`trade picks` 仍会列出符合条件的成品，做装比价结论留空。没有载入构筑时，`trade upgrades --include-semi-finished` 必须传 `--stat`，`poe2_find_upgrades` 必须传 `stat_filters`。
 
 `craft_vs_buy` 把样本里的成品底价和做装期望总价放在一起。假设每次失败都得重新买底子，期望总价为（底价 + 材料费）÷ 成功率。缺报价时保留空值。载入构筑后，`upgrades` 会按成功时的中位数合成装备，和成品一起用 PoB2 算每神圣石的收益。
 

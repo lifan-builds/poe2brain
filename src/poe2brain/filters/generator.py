@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -100,7 +101,7 @@ from poe2brain.models.filters import (
     StrictnessTier,
     VisualThemeSpec,
 )
-from poe2brain.trade.economy_sources import market_prices
+from poe2brain.trade.economy_sources import MarketPrices, market_prices
 from poe2brain.trade.price_snapshot import _read_json, load_offline_market_payload
 
 if TYPE_CHECKING:
@@ -130,6 +131,7 @@ class FilterGenerator:
         *,
         use_live_economy: bool = True,
         bypass_cache: bool = False,
+        offline_snapshot: Path | None = None,
         price_overrides_exalted: Mapping[str, float] | None = None,
     ) -> tuple[dict[str, float], dict[str, tuple[float, float]], str]:
         """Returns `(stackable_prices_ex, unique_base_min_max_ex, price_source_label)`.
@@ -138,24 +140,36 @@ class FilterGenerator:
         with neither, prices stay empty and the filter uses class-default tiers.
         """
         payload, source = self.market_slice(
-            league, use_live_economy=use_live_economy, bypass_cache=bypass_cache
+            league,
+            use_live_economy=use_live_economy,
+            bypass_cache=bypass_cache,
+            offline_snapshot=offline_snapshot,
         )
+        market, unique_min_max = self._market_quotes(payload, price_overrides_exalted)
+        return market.currency, unique_min_max, source
+
+    def _market_quotes(
+        self,
+        payload: Mapping[str, Any],
+        price_overrides_exalted: Mapping[str, float] | None,
+    ) -> tuple[MarketPrices, dict[str, tuple[float, float]]]:
         market = market_prices(payload)
-        prices = market.currency if payload else {}
+        if not payload:
+            market.currency.clear()
         unique_base_prices = {}
         for _, base, value in market.uniques:
             if value:
                 unique_base_prices.setdefault(base, []).append(value)
         if price_overrides_exalted:
             for k, v in price_overrides_exalted.items():
-                prices[k] = float(v)
+                market.currency[k] = float(v)
 
         unique_min_max = {
             bt: (min(vals), max(vals))
             for bt, vals in unique_base_prices.items()
             if vals and bt in self.index.live_poe2_basetypes
         }
-        return prices, unique_min_max, source
+        return market, unique_min_max
 
     def market_slice(
         self,
@@ -216,6 +230,10 @@ class FilterGenerator:
         output_path: Path | None = None,
         filter_name: str | None = None,
         install_dir: Path | None = None,
+        build_context: BuildFilterContext | None = None,
+        custom_rules: FilterCustomRules | None = None,
+        theme: VisualThemeSpec | None = None,
+        sound_pack: SoundPackManifest | None = None,
     ) -> LiveFilterResult:
         from poe2brain.filters.cn_very_strict import DEFAULT_NAME, PRESET, LiveFilterResult, render
         from poe2brain.filters.live_pricing import tier_prices
@@ -229,7 +247,31 @@ class FilterGenerator:
         prices = tier_prices(
             self.index, payload, min_currency_ex=min_currency_ex, min_unique_ex=min_unique_ex
         )
-        text = render(self.index, prices, sound_mode=sound_mode)
+        override_theme = theme or get_visual_theme("forbidden_abyss")
+        if sound_mode == "neversink-custom":
+            from poe2brain.filters.themes import with_neversink_sounds
+
+            override_theme = with_neversink_sounds(override_theme)
+        overrides = self.build_custom_rule_blocks(
+            override_theme, custom_rules=custom_rules, sound_pack=sound_pack
+        )
+        overrides.extend(
+            self.build_poe2_override_blocks(
+                override_theme,
+                strictness=StrictnessTier.VERY_STRICT,
+                build_context=build_context,
+                sound_pack=sound_pack,
+                include_economy=False,
+            )
+        )
+        text = render(
+            self.index,
+            prices,
+            sound_mode=sound_mode,
+            overrides=overrides,
+            theme=theme,
+            sound_pack=sound_pack,
+        )
         directory = output_path.parent if output_path else None
         report = self.validator.validate_text(text, filter_dir=directory)
         if install_dir and report.valid and install_dir != directory:
@@ -244,9 +286,16 @@ class FilterGenerator:
             filter_name=filter_name or (output_path.stem if output_path else DEFAULT_NAME),
             league=league,
             strictness=StrictnessTier.VERY_STRICT,
-            theme_id=PRESET,
+            theme_id=theme.id if theme else PRESET,
+            build_context=build_context,
+            custom_rules=custom_rules if custom_rules and not custom_rules.is_empty else None,
+            injected_override_blocks=len(overrides),
             sound_mode=sound_mode,
-            sound_pack_id=sound_mode if sound_mode != "native" else None,
+            sound_pack_id=sound_pack.pack_id
+            if sound_pack
+            else sound_mode
+            if sound_mode != "native"
+            else None,
             filter_text=text,
             filter_path=str(output_path) if output_path else None,
             validation=report,
@@ -288,6 +337,7 @@ class FilterGenerator:
         require_custom_sounds: bool = False,
         prices_ex: Mapping[str, float] | None = None,
         include_economy: bool = True,
+        hide_bases: Sequence[str] = (),
     ) -> list[str]:
         """Generates PoE2 economy + PoB2 override blocks for native or NeverSink filters."""
         return emit_override_blocks(
@@ -299,6 +349,7 @@ class FilterGenerator:
             require_custom_sounds=require_custom_sounds,
             prices_ex=prices_ex,
             include_economy=include_economy,
+            hide_bases=hide_bases,
         )
 
     def _resolve_combined_build_context(
@@ -335,7 +386,10 @@ class FilterGenerator:
         league: str = DEFAULT_LEAGUE,
         use_live_economy: bool = True,
         bypass_cache: bool = False,
+        offline_snapshot: Path | None = None,
         price_overrides_exalted: Mapping[str, float] | None = None,
+        min_currency_ex: float | None = None,
+        min_unique_ex: float | None = None,
         pob_code: str | None = None,
         pob_codes: Sequence[str] | None = None,
         pob_slot: str | None = None,
@@ -371,18 +425,38 @@ class FilterGenerator:
             pob_slots=pob_slots,
         )
 
-        prices_ex, unique_min_max, price_source = self.collect_market_prices(
-            league=league,
+        payload, price_source = self.market_slice(
+            league,
             use_live_economy=use_live_economy,
             bypass_cache=bypass_cache,
-            price_overrides_exalted=price_overrides_exalted,
+            offline_snapshot=offline_snapshot,
         )
+        market, unique_min_max = self._market_quotes(payload, price_overrides_exalted)
+        prices_ex = market.currency
+        hidden_uniques = ()
+        hidden_currency = set()
+        if min_unique_ex is not None or min_currency_ex is not None:
+            from poe2brain.filters.live_pricing import tier_prices
+
+            cuts = tier_prices(
+                self.index,
+                payload,
+                min_currency_ex=min_currency_ex or 0,
+                min_unique_ex=min_unique_ex or 0,
+                market=market,
+            )
+            hidden_uniques = cuts.unique.get("hide", ())
+            if min_currency_ex is not None:
+                # User cutoffs are absolute Ex amounts, independent of the league scale.
+                policy = replace(policy, min_currency_ex=0)
+                hidden_currency.update(cuts.currency.get("hide", ()))
 
         tier_buckets, economy_count = bucket_fungible_economy_items(
             self.index,
             prices_ex,
             policy,
             league=league,
+            hide_bases=hidden_currency,
         )
 
         custom_blocks = self.build_custom_rule_blocks(
@@ -399,6 +473,7 @@ class FilterGenerator:
             sound_pack=sound_pack,
             require_custom_sounds=require_custom_sounds,
             prices_ex=prices_ex,
+            hide_bases=tier_buckets["hide"],
         )
 
         sections: list[str] = [
@@ -422,6 +497,7 @@ class FilterGenerator:
                 policy,
                 resolved_theme,
                 exalted_scale=exalted_scale(prices_ex),
+                hide_bases=hidden_uniques,
                 sound_pack=sound_pack,
                 require_custom_sounds=require_custom_sounds,
             ),
@@ -460,8 +536,6 @@ class FilterGenerator:
         out_dir: Path | None = None
         written_path_str: str | None = None
         if output_path is not None:
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text(filter_text, encoding="utf-8", newline="\n")
             out_dir = output_path.parent
             if sound_pack is not None and not (out_dir / sound_pack.pack_id).is_dir():
                 out_dir = Path(sound_pack.pack_dir).parent
@@ -476,6 +550,10 @@ class FilterGenerator:
                 f"Compiler invariant violated at L{first_err.line} "
                 f"({first_err.code}): {first_err.message}"
             )
+
+        if output_path is not None:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(filter_text, encoding="utf-8", newline="\n")
 
         return FilterCompileResult(
             filter_name=filter_name,

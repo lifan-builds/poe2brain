@@ -602,8 +602,8 @@ def _has_excluded_stat(
 def _dead_affix(
     text: str, profile: Mapping[str, Any], semantic: BuildSemanticProfile | None
 ) -> bool:
-    if semantic and semantic.dead_damage_types:
-        return semantic.dead_affix(text)
+    if semantic and semantic.dead_affix(text):
+        return True
     element = str(profile.get("damage_type") or "").lower()
     if element in {"ignite", "fire/ignite"}:
         element = "fire"
@@ -630,7 +630,7 @@ def _equipment_rejection(
     base = game_semantics().base(item.base_type) if profile or mode or comparisons else None
     base_class = base.item_class if base else _pob_slot_for_category(category)
     required = comparisons.get(base_class)
-    if required:
+    if required and not defence:
         # Compare the item's own defences before any character-wide conversions.
         def defence_value(key: str) -> int:
             value = getattr(item, key)
@@ -652,12 +652,15 @@ def _equipment_rejection(
             actual = (actual - {"evasion"}) | {"armour"}
         if wanted[0] not in actual or not actual.issubset(wanted):
             return "incompatible_defence_base"
-    if (category == "weapon.crossbow" or base_class == "Crossbow") and (mode or profile):
-        if mode not in ("grenade", "grenades") and excludes_bolts(
-            base, item, raw, prefer_bolts=True
-        ):
+    if (category == "weapon.crossbow" or base_class == "Crossbow") and mode in (
+        "bolt",
+        "bolts",
+        "ammunition",
+    ):
+        explicit = bool(profile.get("weapon_mode"))
+        if excludes_bolts(base, item, raw, prefer_bolts=explicit, blocking_only=not explicit):
             return "grenade_only_base"
-    if (profile.get("physical_thorns") or (semantic and semantic.forbid_global_extra_fire)) and any(
+    if profile.get("physical_thorns", semantic and semantic.forbid_global_extra_fire) and any(
         global_fire_gain(m.raw_text) for m in item.mods
     ):
         return "global_fire_gain"
@@ -3640,6 +3643,13 @@ def curate_value_picks(
 
     from poe2brain.trade.link_builder import calibrate_filter_band
 
+    resolved_target_slot = (
+        _normalize_pob_equip_slot(equip_slot)
+        or equip_slot
+        or _normalize_pob_equip_slot(slot)
+        or slot
+    )
+
     variants = {}
     if build_xml:
         try:
@@ -3649,7 +3659,9 @@ def curate_value_picks(
                 raise
             build_xml = None
     if build_xml and build_xml.startswith("<"):
-        build_profile, variants = combat_variants(build_xml, build_profile)
+        build_profile, variants = combat_variants(
+            build_xml, build_profile, target_slot=resolved_target_slot
+        )
     profile = build_archetype or {}
     transform, quote = _weapon_conversion(profile)
     snapshot = None
@@ -4078,12 +4090,6 @@ def curate_value_picks(
 
     effective_pob_objective = resolve_pob_objective(
         pob_objective, category=trade_cat, slot=equip_slot or slot
-    )
-    resolved_target_slot = (
-        _normalize_pob_equip_slot(equip_slot)
-        or equip_slot
-        or _normalize_pob_equip_slot(slot)
-        or slot
     )
 
     def evaluate(candidates: list[_CandidateRecord], xml: str | None) -> bool:
@@ -4709,15 +4715,6 @@ def search_and_curate_picks(
         eff_category = _infer_category_from_item(
             base_type=base_type, unique_name=None, bundle=get_default_bundle()
         )
-    if include_semi_finished and not (stats or any_stats or unique_name or preset):
-        # A finished floor needs a concrete roll. Never benchmark a crafted item
-        # against the cheapest unrestricted base in the category.
-        if _resolve_known_trade_category(eff_category) == "weapon.crossbow":
-            stats = ["to Level of all Attack Skills:3"]
-        elif (_resolve_known_trade_category(eff_category) or "").startswith(
-            ("armour.", "accessory.")
-        ):
-            stats = ["explicit.stat_3299347043:100"]
     exclude_mods, exclude_stats = _split_exclusions(exclude_mods, exclude_stats)
     link_res = build_trade_link(
         preset=preset,
@@ -5003,6 +5000,9 @@ def search_and_curate_picks(
             else None
         )
 
+        # The largest hit channel describes a build, not an exclusive damage requirement.
+        if inferred_profile and link_res.category != "jewel":
+            inferred_profile = {k: v for k, v in inferred_profile.items() if k != "damage_type"}
         build_archetype = {**(inferred_profile or {}), **(build_archetype or {})} or None
         clean_prices: dict[_GemKey, float] = {}
         gem_targets: set[_GemKey] = set()

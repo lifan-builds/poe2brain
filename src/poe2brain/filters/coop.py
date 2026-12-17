@@ -506,10 +506,10 @@ def _build_filter_context_from_parts(
     armour: float,
     evasion: float,
     energy_shield: float,
-    fire_resist: float,
-    cold_resist: float,
-    lightning_resist: float,
-    chaos_resist: float,
+    fire_resist: float | None,
+    cold_resist: float | None,
+    lightning_resist: float | None,
+    chaos_resist: float | None,
     idx: FilterGamedataIndex,
 ) -> BuildFilterContext:
     equipped_bases: list[str] = []
@@ -537,7 +537,7 @@ def _build_filter_context_from_parts(
 
     hint = f"{class_name or ''} {ascendancy_name or ''} {main_skill or ''}"
 
-    if not weapon_classes:
+    if not weapon_classes and hint.strip():
         def_w, def_o = _infer_class_weapon_and_offhand_defaults(hint)
         for wc in def_w:
             if wc not in weapon_classes:
@@ -578,17 +578,17 @@ def _build_filter_context_from_parts(
         preferred_tags.append("dex_armour")
     elif ar_v >= 150.0:
         preferred_tags.append("str_armour")
-    else:
+    elif hint.strip():
         preferred_tags.extend(_infer_class_armour_tags(hint))
 
     uncapped: list[str] = []
-    if float(fire_resist) < 75.0:
+    if fire_resist is not None and fire_resist < 75.0:
         uncapped.append("fire")
-    if float(cold_resist) < 75.0:
+    if cold_resist is not None and cold_resist < 75.0:
         uncapped.append("cold")
-    if float(lightning_resist) < 75.0:
+    if lightning_resist is not None and lightning_resist < 75.0:
         uncapped.append("lightning")
-    if float(chaos_resist) < 40.0:
+    if chaos_resist is not None and chaos_resist < 40.0:
         uncapped.append("chaos")
 
     ident = ascendancy_name or class_name
@@ -634,10 +634,10 @@ def extract_build_filter_context_from_xml(
         armour=float(xs.get("Armour", 0.0)),
         evasion=float(xs.get("Evasion", 0.0)),
         energy_shield=float(xs.get("EnergyShield", ins.energy_shield)),
-        fire_resist=float(xs.get("FireResist", 0.0)),
-        cold_resist=float(xs.get("ColdResist", 0.0)),
-        lightning_resist=float(xs.get("LightningResist", 0.0)),
-        chaos_resist=float(xs.get("ChaosResist", 0.0)),
+        fire_resist=xs.get("FireResist"),
+        cold_resist=xs.get("ColdResist"),
+        lightning_resist=xs.get("LightningResist"),
+        chaos_resist=xs.get("ChaosResist"),
         idx=idx,
     )
 
@@ -702,10 +702,10 @@ def extract_build_filter_context(
         armour=float(stats.armour or 0.0),
         evasion=float(stats.evasion or 0.0),
         energy_shield=float(stats.energy_shield or 0.0),
-        fire_resist=float(stats.fire_resist),
-        cold_resist=float(stats.cold_resist),
-        lightning_resist=float(stats.lightning_resist),
-        chaos_resist=float(stats.chaos_resist),
+        fire_resist=stats.fire_resist,
+        cold_resist=stats.cold_resist,
+        lightning_resist=stats.lightning_resist,
+        chaos_resist=stats.chaos_resist,
         idx=idx,
     )
 
@@ -726,9 +726,8 @@ def _query_top_bases_for_context(
     armours_by_slot_tag: dict[tuple[str, str], dict[str, int]] = {}
 
     for name, ic_id, dl, tags_tuple in _load_live_base_rows(str(get_gamedata_db_path())):
-        if (
-            name in index.dormant_or_removed_basetypes
-            or name.startswith(("Runeforged ", "Runemastered "))
+        if name in index.dormant_or_removed_basetypes or name.startswith(
+            ("Runeforged ", "Runemastered ")
         ):
             continue
         fc = to_filter_class(ic_id, index)

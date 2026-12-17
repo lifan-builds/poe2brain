@@ -22,17 +22,20 @@ from poe2brain.pob.audit_synergies import (
     _lookup_combo_skill_metadata,
     detect_unmodeled_combo_factors,
 )
-from poe2brain.pob.profile import HELMET, THORNS, BuildSemanticProfile, global_fire_gain
-from poe2brain.pob.slots import WEAPON_SETS, weapon_set_for_slot
+from poe2brain.pob.profile import (
+    HELMET,
+    THORNS,
+    BuildSemanticProfile,
+    creates_oil_ground,
+    global_fire_gain,
+)
+from poe2brain.pob.slots import FLASK_SLOTS, WEAPON_SETS, normalize_slot_name, weapon_set_for_slot
 
 _Record = Mapping[str, Any]
 _CURSE_CAP = "skill_curses_cannot_apply_to_targets_above_level"
 _HEAT = re.compile(r"\bconsumes? \d+ Heat\b", re.I)
 _HEAT_PASSIVE = re.compile(r"^Skills consuming Heat\b", re.I)
 _GRENADE = re.compile(r"\bGrenades?\b", re.I)
-_FLASK_FIX = (
-    'For a Life Flask uptime test, set Flask 1 active="true" and conditionUsingLifeFlask="true".'
-)
 
 
 @dataclass
@@ -43,8 +46,14 @@ class SessionFindings:
 
 
 def _flask_warnings(
-    config: _Record, items: Sequence[_Record], sources: set[str]
+    config: _Record, items: Sequence[_Record], profile: BuildSemanticProfile
 ) -> Iterator[UnmodeledMechanicWarning]:
+    state = profile.combat_states[0] if profile.combat_states else None
+    slots = state.active_slots if state else ()
+    conditions = [k for k in state.inputs if k.startswith("conditionUsing")] if state else []
+    settings = [f'{slot} active="true"' for slot in slots]
+    settings.extend(f'{key}="true"' for key in conditions or ["conditionUsingFlask"])
+    advice = "For a flask uptime test, set " + " and ".join(settings) + "."
     invalid = config.get("invalidFlaskInputs") or []
     ignored = [s for s in config.get("unparsedCustomMods") or () if "flask" in s.lower()]
     for code, lines, reason in (
@@ -56,20 +65,25 @@ def _flask_warnings(
                 code=code,
                 severity="high",
                 skill_or_item=", ".join(lines),
-                reason=f"{reason}: {', '.join(lines)}. {_FLASK_FIX}",
+                reason=f"{reason}: {', '.join(lines)}. {advice}",
             )
     inputs = config.get("input") or {}
-    if any(inputs.get(k) is True for k in ("conditionUsingFlask", "conditionUsingLifeFlask")):
+    active = {i["slot"] for i in items if i.get("slot") in FLASK_SLOTS and i.get("active")}
+    if profile.required_flasks:
+        if all(
+            inputs.get(f"conditionUsing{kind}Flask") is True
+            or normalize_slot_name(kind + " Flask") in active
+            for kind in profile.required_flasks
+        ):
+            return
+    elif active or any(inputs.get(f"conditionUsing{kind}Flask") for kind in ("", "Life", "Mana")):
         return
-    if any(i.get("slot") == "Flask 1" and i.get("active") for i in items):
-        return
-    if sources:
+    if profile.flask_sources:
         yield UnmodeledMechanicWarning(
             code="inactive_flask_condition",
             severity="high",
-            skill_or_item=", ".join(sorted(sources)),
-            reason="Flask 1 is inactive and no Life Flask condition is enabled. "
-            f"Flask-dependent effects can measure zero. {_FLASK_FIX}",
+            skill_or_item=", ".join(profile.flask_sources),
+            reason=f"Flask-dependent effects can measure zero. {advice}",
         )
 
 
@@ -111,6 +125,7 @@ def _oil_warning(
     tree: _Record,
     passives: Mapping[int, tuple[str, tuple[str, ...]]],
     sets: Mapping[int, int],
+    oil: Mapping[str, set[int]],
 ) -> UnmodeledMechanicWarning | None:
     sources = [(name, stats, sets.get(nid)) for nid, (name, stats) in passives.items()]
     for item in items:
@@ -132,22 +147,32 @@ def _oil_warning(
             if global_fire_gain(line):
                 fire.append((name, ws))
             if "gain its modifiers" in line.lower() and "rare monster" in line.lower():
-                theft.append(name)
-    risks = sorted(
-        {f"{src} + {mod}" for src, a in thorns for mod, b in fire if not a or not b or a == b}
-    )
-    if thorns and theft:
-        risks.extend(
-            f"{name} (only if a stolen modifier grants global Fire gain)" for name in theft
-        )
+                theft.append((name, ws))
+    risks = set()
+    affected = set()
+    for skill, bound in oil.items():
+        compatible = [(name, ws) for name, ws in thorns if not ws or ws in bound]
+        if not compatible:
+            continue
+        for name, ws in fire + theft:
+            if ws and ws not in bound:
+                continue
+            for src, source_set in compatible:
+                if ws and source_set and ws != source_set:
+                    continue
+                affected.add(skill)
+                if (name, ws) in theft:
+                    risks.add(f"{name} (only if a stolen modifier grants global Fire gain)")
+                else:
+                    risks.add(f"{src} + {name}")
     if risks:
         return UnmodeledMechanicWarning(
             code="oil_ground_thorns_fire",
             severity="critical",
-            skill_or_item="Oil Grenade",
-            reason=f"{', '.join(risks)}: global Fire gain or conversion can make Physical Thorns "
-            "ignite an enemy and light Oil Ground before the intended hit. Remove the global "
-            "source or use skill-specific Fire gain.",
+            skill_or_item=", ".join(sorted(affected)),
+            reason=f"{', '.join(sorted(risks))}: global Fire gain or conversion can make "
+            "Physical Thorns ignite an enemy and light Oil Ground before the intended hit. "
+            "Remove the global source or use skill-specific Fire gain.",
         )
     return None
 
@@ -203,7 +228,7 @@ def session_findings(
         else {}
     )
     matches = {"Heat-consuming": defaultdict(set), "Grenade": defaultdict(set)}
-    oil = False
+    oil = defaultdict(set)
     for name, gem, bound in gems:
         if gem.get("isSupport"):
             continue
@@ -215,7 +240,8 @@ def session_findings(
             matches["Heat-consuming"][name].update(bound)
         if "Grenade" in meta["types"]:
             matches["Grenade"][name].update(bound)
-            oil |= any("oil ground adds" in s.lower() for s in lines)
+        if creates_oil_ground(meta):
+            oil[name].update(bound)
         if level >= 65 and _CURSE_CAP in meta["stat_ids"] and gem.get("level"):
             if warning := _curse_warning(name, int(gem["level"]), level):
                 found.warnings.append(warning)
@@ -275,8 +301,8 @@ def session_findings(
                 f"Bind {target} to Weapon Set {ws} or move the passives.",
             )
         )
-    found.warnings.extend(_flask_warnings(config, items, set(profile.flask_sources)))
-    if oil and (warning := _oil_warning(items, tree, passives, sets)):
+    found.warnings.extend(_flask_warnings(config, items, profile))
+    if oil and (warning := _oil_warning(items, tree, passives, sets, oil)):
         found.warnings.append(warning)
     if include_combo:
         found.warnings.extend(detect_unmodeled_combo_factors(active)[2])

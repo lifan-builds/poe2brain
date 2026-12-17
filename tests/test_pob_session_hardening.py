@@ -160,7 +160,11 @@ def test_valid_flask_state_and_unconditional_recovery(flag):
     items = [{"slot": "Flask 1", "active": flag is None}]
     config = {"input": {flag: True}} if flag else {}
     assert not _warnings(items=items, config=config, tree={"allocatedNodeIds": [38895]})
-    assert not _warnings(tree={"allocatedNodeIds": [24339, 8607]})
+    assert not _warnings(tree={"allocatedNodeIds": [24339]})
+    mana = {"allocatedNodeIds": [8607]}
+    warning = _warnings(tree=mana, items=items, config=config)["inactive_flask_condition"]
+    assert "conditionUsingManaFlask" in warning.reason
+    assert not _warnings(tree=mana, items=[{"slot": "Flask 2", "active": True}])
 
 
 @pytest.mark.parametrize(
@@ -293,3 +297,12 @@ def test_grenade_small_passives_and_distinct_weapon_sets():
         _skill("Oil Grenade", weaponSet="Both"), tree=tree
     )
     assert not _warnings(_skill("Explosive Grenade", weaponSet="Set 3"), tree=tree)
+
+
+def test_oil_ground_requires_a_source_on_the_same_weapon_set():
+    oil = _skill("Oil Barrage", weaponSet="Set 2")
+    source = {"slot": "Weapon 1", "activeModLines": [_GAIN]}
+    assert "oil_ground_thorns_fire" not in _warnings(oil, items=[_THORNS, source])
+    source["slot"] = "Weapon 1 Swap"
+    warning = _warnings(oil, items=[_THORNS, source])["oil_ground_thorns_fire"]
+    assert warning.skill_or_item == "Oil Barrage"

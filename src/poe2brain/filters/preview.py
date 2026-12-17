@@ -247,6 +247,8 @@ def render_filter_preview_html(
             clip_desc = f"🔊 {c.filename_wav}" + (
                 f' ("{c.callout_text}")' if c.callout_text else ""
             )
+        elif style.custom_sound:
+            clip_desc = f"🔊 {style.custom_sound}"
         elif style.builtin_sound_id is not None:
             clip_desc = f"🔔 Builtin #{style.builtin_sound_id}"
         else:

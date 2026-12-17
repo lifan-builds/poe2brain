@@ -22,7 +22,7 @@ def _render_filter_compile_summary(data: dict[str, Any], label: str) -> None:
         prices = data["price_summary"]
         limits = prices["thresholds_ex"]
         shared = prices["multi_unique_ambiguous"]
-        sound = "内置音效" if data["sound_mode"] == "native" else "NeverSink 自定义音效"
+        sound = data["sound_pack_id"] or "内置音效"
         console.print(f"中文极严过滤器 · {data['filter_name']} · {sound}", markup=False)
         if data["prices_as_of"]:
             console.print(
@@ -34,7 +34,7 @@ def _render_filter_compile_summary(data: dict[str, Any], label: str) -> None:
             f"通货低于 {limits['min_currency']:g} Ex 隐藏 {prices['currency'].get('hide', 0)} 种，"
             f"单一暗金低于 {limits['min_unique']:g} Ex 隐藏 {prices['unique'].get('hide', 0)} 种。"
         )
-        console.print(f"保留 {sum(shared.values())} 种共享暗金底材，粉色提示拾取鉴定。")
+        console.print(f"保留 {sum(shared.values())} 种共享暗金底材，拾取鉴定后再估价。")
         console.print(
             f"校验完成，共 {val['total_blocks']} 条规则，"
             f"{val['error_count']} 个错误，{val['warning_count']} 个警告。"
@@ -122,16 +122,18 @@ def filter_generate_cmd(
         typer.Option("--preset", help="cn-very-strict (alias --strictness very-strict)."),
     ] = None,
     min_currency_ex: Annotated[
-        float, typer.Option("--min-currency-ex", min=0, help="中文极严 · 单件通货最低崇高价。")
-    ] = 1.0,
+        float | None, typer.Option("--min-currency-ex", min=0, help="Minimum Ex per currency unit.")
+    ] = None,
     min_unique_ex: Annotated[
-        float, typer.Option("--min-unique-ex", min=0, help="中文极严 · 单一暗金底材最低崇高价。")
-    ] = 3.0,
+        float | None,
+        typer.Option("--min-unique-ex", min=0, help="Minimum Ex for single-unique bases."),
+    ] = None,
     sound_mode: Annotated[
-        str, typer.Option("--sound-mode", help="中文极严 · native | neversink-custom")
+        str, typer.Option("--sound-mode", help="native | neversink-custom")
     ] = "native",
     offline_snapshot: Annotated[
-        Path | None, typer.Option("--offline-snapshot", help="中文极严 · 离线市场快照 JSON。")
+        Path | None,
+        typer.Option("--offline-snapshot", help="Read a league market snapshot from JSON."),
     ] = None,
     theme: Annotated[
         str | None,

@@ -350,11 +350,11 @@ Queries accept exact names in all six languages. When Japanese and Chinese share
 ```sh
 poe2 craft semi-recipes --slot belt --ilvl 80 --json
 poe2 trade link -c ring --prefix-count 1..1 --undesecrated --unsanctified --max-price 50ex --offline
-poe2 trade picks --slot crossbow --include-semi-finished --budget 2d --json
+poe2 trade picks --slot boots --stat 'fire resistance >= 30' --include-semi-finished --budget 2d --json
 poe2 trade upgrades --equip-slot Boots --stat 'fire resistance >= 30' --include-semi-finished --json
 ```
 
-Use `--stat` to set a target. Only `trade picks` defaults to +3 attack skills on crossbows or 100 life on armour and accessories. Without a loaded build, `trade upgrades --include-semi-finished` requires `--stat` and `poe2_find_upgrades` requires `stat_filters`.
+Use `--stat` to choose the affix to finish. Without a craftable target, `trade picks` returns matching offers and leaves the crafting verdict empty. Without a loaded build, `trade upgrades --include-semi-finished` requires `--stat` and `poe2_find_upgrades` requires `stat_filters`.
 
 `craft_vs_buy` compares the sampled finished floor with (base + materials) / hit probability, assuming each miss costs a new base. Missing quotes stay null. With a loaded build, upgrades ranks successful median rolls and finished offers by PoB2 gain per expected spend.
 

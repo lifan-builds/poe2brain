@@ -238,6 +238,7 @@ def _style_lines(
         f"\tSetBackgroundColor {style.background_color.to_filter_tokens()}",
     ]
     clip = sound_pack.clips.get(style.tier.value) if sound_pack else None
+    custom_sound = custom_sound or style.custom_sound
     if custom_sound:
         lines.append(f'\tCustomAlertSound "{custom_sound}" {style.sound_volume}')
     elif style.builtin_sound_id is not None and not (clip and require_custom_sounds):
@@ -532,6 +533,7 @@ def emit_override_blocks(
     require_custom_sounds: bool = False,
     prices_ex: Mapping[str, float] | None = None,
     include_economy: bool = True,
+    hide_bases: Sequence[str] = (),
 ) -> list[str]:
     """Generates PoE2 economy + PoB2 override blocks for native or NeverSink filters."""
     blocks: list[str] = []
@@ -541,7 +543,11 @@ def emit_override_blocks(
 
     key_tiers: dict[str, list[str]] = {"s_plus": [], "s": [], "a": [], "b": []}
     for nm in HIGHLIGHT_055_CANDIDATES if include_economy else ():
-        if nm not in index.basetype_to_classes or nm in index.dormant_or_removed_basetypes:
+        if (
+            nm in hide_bases
+            or nm not in index.basetype_to_classes
+            or nm in index.dormant_or_removed_basetypes
+        ):
             continue
         val = float(price_map.get(nm, 35.0 * k))
         if val >= 400.0 * k:
@@ -719,6 +725,7 @@ def bucket_fungible_economy_items(
     policy: StrictnessPolicy,
     *,
     league: str,
+    hide_bases: set[str] | None = None,
 ) -> tuple[dict[str, list[str]], int]:
     tier_buckets: dict[str, list[str]] = {
         "s_plus": [],
@@ -754,7 +761,13 @@ def bucket_fungible_economy_items(
                 tier_buckets["c"].append(bt_name)
                 continue
 
-        if ex_val >= 350.0 * k:
+        if (
+            hide_bases
+            and bt_name in hide_bases
+            and not (is_ssf_league and bt_name in SSF_CORE_CURRENCIES)
+        ):
+            tier_buckets["hide"].append(bt_name)
+        elif ex_val >= 350.0 * k:
             tier_buckets["s_plus"].append(bt_name)
         elif ex_val >= 60.0 * k:
             tier_buckets["s"].append(bt_name)
@@ -821,6 +834,7 @@ def emit_unique_sections(
     sound_pack: SoundPackManifest | None = None,
     require_custom_sounds: bool = False,
     chase_only: bool = False,
+    hide_bases: Sequence[str] = (),
 ) -> list[str]:
     sections: list[str] = []
     chase_ex, cheap_ex = 200.0 * exalted_scale, 50.0 * exalted_scale
@@ -842,6 +856,11 @@ def emit_unique_sections(
             section_comment="Uniques — Twice-Corrupted & Chase Tiering",
         )
     )
+    if hide_bases:
+        sections.append(
+            "Hide # $type->uniques $tier->hide\n\tRarity Unique\n\tBaseType == "
+            + _quote_list(hide_bases)
+        )
     if pure_chase_uniques:
         sections.append(
             _render_show_block(

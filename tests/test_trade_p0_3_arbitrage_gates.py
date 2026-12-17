@@ -75,7 +75,7 @@ def exchange(scanner, **kwargs):
     )
 
 
-def test_e5511_two_sided_floor_and_raw_depth(scanner):
+def test_two_sided_floor_and_raw_depth(scanner):
     snap = scanner.economy._ensure_snapshot.return_value
     add(snap, "perfect-iron-rune", 800, 20)
     report = exchange(scanner)
@@ -386,7 +386,7 @@ def craft(scanner, kind, base, finished, **extra):
         ("reload_crossbow", "Siege Crossbow", BOW, [*BOW, RELOAD], 15),
     ],
 )
-def test_e5573_chaos_cheaper_than_exalted_and_divine(scanner, kind, base, mods, exit_mods, amount):
+def test_chaos_cheaper_than_exalted_and_divine(scanner, kind, base, mods, exit_mods, amount):
     implicit = [CHAOS] if kind == "void_flux" else []
     source = row("input", base, mods=mods, implicit=implicit)
     finished = [
@@ -421,7 +421,7 @@ def test_e5573_chaos_cheaper_than_exalted_and_divine(scanner, kind, base, mods, 
         },
     ],
 )
-def test_e5573_no_grenade_on_either_side(scanner, bad):
+def test_no_grenade_on_either_side(scanner, bad):
     def bow(key, attrs):
         return row(
             key, "Siege Crossbow", 200, mods=BOW if key == "input" else [*BOW, RELOAD], **attrs
@@ -622,7 +622,7 @@ def gem(key, level, price, quality=20, sockets=5):
 
 
 @pytest.mark.parametrize("level", [18, 19])
-def test_e5480_level_20_uncut_only_on_vaal_hit(scanner, level):
+def test_level_20_uncut_only_on_vaal_hit(scanner, level):
     report, receipt = craft(
         scanner,
         "gem_vaal",
@@ -737,7 +737,7 @@ def test_flux_rejects_subfloor_finished_ring_and_mixed_sources(scanner):
     assert craft(scanner, "void_flux", base, [comp])[1]["rejection"] == "flux_tier"
 
 
-def test_e5486_e5487_click_ranking_and_per_lane_caps(scanner, monkeypatch):
+def test_click_ranking_and_per_lane_caps(scanner, monkeypatch):
     snap = scanner.economy._ensure_snapshot.return_value
     for i in range(4):
         add(snap, f"token-{i}", 800 + i * 50, 300)

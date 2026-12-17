@@ -414,8 +414,8 @@ def execute_filter_generate(
     *,
     strictness: str | None = None,
     preset: str | None = None,
-    min_currency_ex: float = 1.0,
-    min_unique_ex: float = 3.0,
+    min_currency_ex: float | None = None,
+    min_unique_ex: float | None = None,
     sound_mode: str = "native",
     offline_snapshot: str | Path | None = None,
     theme: str | None = None,
@@ -456,67 +456,26 @@ def execute_filter_generate(
     resolved_out = Path(out_path).expanduser() if out_path is not None else None
     if preset is not None and preset != PRESET:
         raise ValueError(f"Unknown generator preset {preset!r}. Expected {PRESET}.")
-    live_options = (
-        offline_snapshot is not None
-        or min_currency_ex != 1.0
-        or min_unique_ex != 3.0
-        or sound_mode != "native"
-    )
-    if preset or strictness == "very-strict" or live_options:
-        if strictness and strict_tier != StrictnessTier.VERY_STRICT:
-            raise ValueError(f"{PRESET} requires very-strict")
-        if any(
-            (
-                theme,
-                look,
-                cvd_safe,
-                sound_style,
-                warm_night_mode,
-                lowpass_hz,
-                custom_callouts,
-                pob,
-                slot,
-                slots,
-                highlight_bases,
-                hide_classes,
-                min_gem_level,
-                chancing_bases,
-                sound_dir,
-                preview_html,
-            )
-        ):
-            raise ValueError(f"{PRESET} has fixed visuals and rules. Use sound_mode for audio.")
-        live = common.get_filter_generator().generate_cn_very_strict(
-            league=league,
-            min_currency_ex=min_currency_ex,
-            min_unique_ex=min_unique_ex,
-            sound_mode=sound_mode,
-            use_live_economy=not offline,
-            bypass_cache=bypass_cache,
-            offline_snapshot=Path(offline_snapshot).expanduser() if offline_snapshot else None,
-            output_path=resolved_out,
-            filter_name=filter_name,
-            install_dir=target_dir,
-        )
-        if install:
-            install_filter_bundle(live, target_dir=target_dir)
-        out = live.model_dump(mode="json")
-        if cn:
-            out.update(game_realm="cn", league=None, price_region=INTERNATIONAL_PROXY)
-        return _shape_filter_output_payload(
-            out,
-            text=live.filter_text,
-            text_key="filter_text",
-            resolved_out=resolved_out,
-            include_text=include_text,
-        )
+    use_preset = preset == PRESET or strictness == "very-strict"
+    if use_preset and strictness and strict_tier != StrictnessTier.VERY_STRICT:
+        raise ValueError(f"{PRESET} requires very-strict")
+    if sound_mode not in {"native", "neversink-custom"}:
+        raise ValueError("sound_mode must be native or neversink-custom")
     look_intent = parse_look_intent(look)
     eff_cvd = _normalize_cvd_flag(cvd_safe if cvd_safe is not None else look_intent["cvd_safe"])
     eff_warm_night = bool(warm_night_mode or look_intent["warm_night_mode"])
     eff_sound_style = sound_style if sound_style is not None else look_intent["sound_style"]
-    resolved_theme = _resolve_visual_theme(theme, look, cvd_safe=eff_cvd) or get_visual_theme(
-        "forbidden_abyss"
-    )
+    requested_theme = _resolve_visual_theme(theme, look, cvd_safe=eff_cvd, default_preset=None)
+    if use_preset and preview_html is not None and requested_theme is None:
+        raise ValueError("Choose a visual theme for the HTML preview of cn-very-strict.")
+    resolved_theme = requested_theme or get_visual_theme("forbidden_abyss")
+    if sound_mode == "neversink-custom":
+        if eff_sound_style or custom_callouts or eff_warm_night or lowpass_hz or sound_dir:
+            raise ValueError("Choose either neversink-custom clips or a generated sound pack.")
+        if not use_preset or preview_html is not None:
+            from poe2brain.filters.themes import with_neversink_sounds
+
+            resolved_theme = with_neversink_sounds(resolved_theme)
     build_ctx = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
     custom_rules = parse_custom_rules(
         highlight_bases=highlight_bases,
@@ -524,6 +483,10 @@ def execute_filter_generate(
         min_gem_level=min_gem_level,
         chancing_bases=chancing_bases,
     )
+    if (use_preset or sound_mode == "neversink-custom") and not (
+        eff_sound_style or custom_callouts or eff_warm_night or lowpass_hz or sound_dir
+    ):
+        eff_sound_style = "none"
     sound_pack = _maybe_synthesize_sound_pack(
         sound_style=eff_sound_style,
         musical_key=musical_key,
@@ -539,25 +502,41 @@ def execute_filter_generate(
         install_dir=target_dir,
     )
 
-    eff_name = (
-        filter_name
-        or (resolved_out.stem if resolved_out is not None else None)
-        or f"poe2brain_{strict_tier.value}"
-    )
-
     gen = common.get_filter_generator()
-    result = gen.generate(
-        filter_name=eff_name,
-        strictness=strict_tier,
-        theme=resolved_theme,
-        sound_pack=sound_pack,
-        league=league,
-        use_live_economy=not offline,
-        bypass_cache=bypass_cache,
-        build_context=build_ctx,
-        custom_rules=custom_rules,
-        output_path=resolved_out,
-    )
+    snapshot = Path(offline_snapshot).expanduser() if offline_snapshot else None
+    if use_preset:
+        result = gen.generate_cn_very_strict(
+            league=league,
+            min_currency_ex=1.0 if min_currency_ex is None else min_currency_ex,
+            min_unique_ex=3.0 if min_unique_ex is None else min_unique_ex,
+            sound_mode=sound_mode,
+            use_live_economy=not offline,
+            bypass_cache=bypass_cache,
+            offline_snapshot=snapshot,
+            output_path=resolved_out,
+            filter_name=filter_name,
+            install_dir=target_dir,
+            build_context=build_ctx,
+            custom_rules=custom_rules,
+            theme=resolved_theme if requested_theme else None,
+            sound_pack=sound_pack,
+        )
+    else:
+        result = gen.generate(
+            filter_name=filter_name or (resolved_out.stem if resolved_out else None),
+            strictness=strict_tier,
+            theme=resolved_theme,
+            sound_pack=sound_pack,
+            league=league,
+            use_live_economy=not offline,
+            bypass_cache=bypass_cache,
+            offline_snapshot=snapshot,
+            min_currency_ex=min_currency_ex,
+            min_unique_ex=min_unique_ex,
+            build_context=build_ctx,
+            custom_rules=custom_rules,
+            output_path=resolved_out,
+        )
 
     if cn:
         result.league = None
@@ -581,19 +560,20 @@ def execute_filter_generate(
     out = result.model_dump(mode="json")
     if cn:
         out.update(game_realm="cn", price_region=INTERNATIONAL_PROXY)
-    out["theme"] = {
-        "id": resolved_theme.id,
-        "name": resolved_theme.name,
-        "style_prompt": resolved_theme.style_prompt,
-        "min_contrast_ratio": resolved_theme.min_contrast_ratio,
-    }
-    if (
-        eff_cvd is not None
-        or resolved_theme.id == "colorblind_safe"
-        or resolved_theme.base_preset == "colorblind_safe"
-    ):
-        out["cvd_audit"] = audit_theme_cvd(resolved_theme).model_dump(mode="json")
-    out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
+    if result.theme_id != PRESET:
+        out["theme"] = {
+            "id": resolved_theme.id,
+            "name": resolved_theme.name,
+            "style_prompt": resolved_theme.style_prompt,
+            "min_contrast_ratio": resolved_theme.min_contrast_ratio,
+        }
+        if (
+            eff_cvd is not None
+            or resolved_theme.id == "colorblind_safe"
+            or resolved_theme.base_preset == "colorblind_safe"
+        ):
+            out["cvd_audit"] = audit_theme_cvd(resolved_theme).model_dump(mode="json")
+        out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
     return _shape_filter_output_payload(
         out,
         text=result.filter_text,
@@ -1032,13 +1012,13 @@ def poe2_filter_generate(
     offline: bool = False,
     include_text: bool = False,
     preset: str | None = None,
-    min_currency_ex: float = 1.0,
-    min_unique_ex: float = 3.0,
+    min_currency_ex: float | None = None,
+    min_unique_ex: float | None = None,
     sound_mode: str = "native",
     offline_snapshot: str | None = None,
     bypass_cache: bool = False,
 ) -> dict[str, Any]:
-    """Generate a filter. Use preset cn-very-strict for Chinese live tiers or offline_snapshot."""
+    """Generate from live prices or offline_snapshot. Choose cn-very-strict for Chinese rules."""
     return common._safe_tool_call(
         lambda: execute_filter_generate(
             strictness=strictness,
