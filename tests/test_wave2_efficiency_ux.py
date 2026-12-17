@@ -750,3 +750,36 @@ def test_market_outage_preserves_observation_age_and_recovers(tmp_path, keep_sha
         with reader() as fresh_reader:
             assert fresh_reader.get_reference_rates().divine_exalted == 444
         assert requests == []
+
+
+@pytest.mark.parametrize("build", [XML, AMAZON], ids=["spark", "ice-shot"])
+def test_batch_config_level_matches_standalone_and_restores_baseline(private_pob_service, build):
+    svc = private_pob_service
+    baseline = svc.load_build(build)
+    before = svc.export_build(fmt="xml")
+    candidates = [
+        {"level": 60},
+        {"set_config": {"level": 60}},
+        {"level": 60, "set_config": {"level": 70}},
+        {"set_config": {"level": "70", "conditionSurrounded": False}},
+    ]
+    original = json.dumps(candidates)
+    direct = [svc.what_if(**candidate) for candidate in candidates]
+    batch = compare_variants(svc, candidates)
+    reverse = compare_variants(svc, candidates[::-1])["results"][::-1]
+    assert batch["baseline"]["life"] == baseline.life
+    for i, row in enumerate(batch["results"]):
+        assert row["stats"]["life"] == direct[i].after_stats.life < baseline.life
+        assert row["warnings"] == direct[i].warnings
+        assert row["stats"] == reverse[i]["stats"] and row["warnings"] == reverse[i]["warnings"]
+        assert not any("Unrecognized PoB2 config" in w for w in row["warnings"])
+        if i < 3:
+            assert row["stats"] == batch["results"][0]["stats"]
+    assert json.dumps(candidates) == original
+    assert svc.get_stats() == baseline and svc.export_build(fmt="xml") == before
+
+
+@pytest.mark.parametrize("invalid", [0, 101, True, "unknown"])
+def test_invalid_nested_level_rejected_before_simulation(invalid):
+    with pytest.raises(ValueError, match="level"):
+        compare_variants(Mock(), [{"set_config": {"level": invalid}}])

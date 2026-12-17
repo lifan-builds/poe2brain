@@ -496,6 +496,32 @@ def _validate_gem_edits(edits: Sequence[GemEdit]) -> list[GemEdit]:
     return validated
 
 
+def _split_character_level(
+    set_config: Mapping[str, Any] | None, level: int | None
+) -> tuple[dict[str, Any], int | None]:
+    """Level is a character edit. An explicit top-level level takes precedence."""
+    eff_config: dict[str, Any] = dict(set_config) if set_config else {}
+    eff_level: int | None = level
+    if eff_level is not None:
+        eff_config.pop("level", None)
+    elif "level" in eff_config:
+        raw_lvl = eff_config.pop("level")
+        if isinstance(raw_lvl, bool) or not isinstance(raw_lvl, (int, float)):
+            try:
+                eff_level = int(str(raw_lvl).strip())
+            except ValueError as exc:
+                raise ValueError(
+                    f"Invalid level value {raw_lvl!r} (expected integer 1..100)."
+                ) from exc
+        else:
+            eff_level = int(raw_lvl)
+    if eff_level is not None:
+        if isinstance(eff_level, bool) or not (1 <= int(eff_level) <= 100):
+            raise ValueError(f"Invalid character level {eff_level!r}; must be an integer 1..100.")
+        eff_level = int(eff_level)
+    return eff_config, eff_level
+
+
 def what_if(
     service: BuildService,
     *,
@@ -529,24 +555,7 @@ def what_if(
     - Structured S10 `no_op` guard when requested mutations produce zero state change
     Never mutates `slot` unless `apply=True` (and pushes a 30-step undo snapshot before applying).
     """
-    eff_config: dict[str, Any] = dict(set_config) if set_config else {}
-    eff_level: int | None = level
-    if eff_level is None and "level" in eff_config:
-        raw_lvl = eff_config.pop("level")
-        if isinstance(raw_lvl, bool) or not isinstance(raw_lvl, (int, float)):
-            try:
-                eff_level = int(str(raw_lvl).strip())
-            except ValueError as exc:
-                raise ValueError(
-                    f"Invalid level value {raw_lvl!r} (expected integer 1..100)."
-                ) from exc
-        else:
-            eff_level = int(raw_lvl)
-    if eff_level is not None:
-        if isinstance(eff_level, bool) or not (1 <= int(eff_level) <= 100):
-            raise ValueError(f"Invalid character level {eff_level!r}; must be an integer 1..100.")
-        eff_level = int(eff_level)
-
+    eff_config, eff_level = _split_character_level(set_config, level)
     edits = _validate_gem_edits(gem_edits) if gem_edits else []
     switch_skill = main_skill_group is not None or main_active_skill is not None
     if not (edits or switch_skill or apply or borrow_from_slot or include_scenario_matrix):
@@ -1741,6 +1750,8 @@ def compare_variants(
     variants = [_Variant.model_validate(c) for c in candidates]
     requests = []
     for variant in variants:
+        config, variant.level = _split_character_level(variant.set_config, variant.level)
+        variant.set_config = config or None
         req = variant.model_dump(by_alias=True, exclude_none=True, exclude={"label"})
         if variant.equip_items:
             req["equipItems"] = {

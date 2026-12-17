@@ -7,6 +7,7 @@
 - Finishing comparisons use the requested affixes. Without a craftable target, matching offers remain available and the verdict stays empty. `poe2 craft semi-recipes` lists the crafting pools for a slot and accepts an exact base.
 - Market snapshots retain the age of cached source prices during an outage. A new reader retries expired feeds when service returns.
 - Exchange scans and ladders use one rate for budget conversion and opportunity sizing, including forced refreshes.
+- Batched PoB2 comparisons accept `set_config.level` just like `what_if`. An explicit top-level `level` takes precedence.
 
 ## [0.10.0](https://github.com/lifan-builds/poe2brain/compare/v0.9.0...v0.10.0) - 2026-12-17
 
