@@ -19,6 +19,15 @@ from poe2brain.trade.item_parser import resolve_slot_or_category
 if TYPE_CHECKING:
     from poe2brain.trade.trade2_client import Trade2Client, TradeSearchResponse
 
+_AFFIX_SLOT_IDS = frozenset(
+    {
+        "pseudo.pseudo_number_of_prefix_mods",
+        "pseudo.pseudo_number_of_suffix_mods",
+        "pseudo.pseudo_number_of_empty_prefix_mods",
+        "pseudo.pseudo_number_of_empty_suffix_mods",
+    }
+)
+
 _LIFE = "pseudo.pseudo_total_life"
 _RES = "pseudo.pseudo_total_resistance"
 _MOVE = "explicit.stat_2250533757"
@@ -87,6 +96,8 @@ def default_slot_stat_weights(category: str | None) -> dict[str, float]:
     if cat and cat.startswith(("armour.", "accessory.")):
         return dict(_DEFENCE)
     return {}
+
+
 _RANGE = re.compile(r"\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)")
 _UNIQUE_PRIORITY = (
     "increased Magnitude of Poison",
@@ -133,6 +144,11 @@ def price_filter(query: Mapping[str, Any]) -> dict[str, Any]:
     return query.get("filters", {}).get("trade_filters", {}).get("filters", {}).get("price", {})
 
 
+def has_affix_slots(groups: Sequence[Mapping[str, Any]]) -> bool:
+    """Only ordinary slot counts need the anonymous Trade2 complexity limits."""
+    return any(f["id"] in _AFFIX_SLOT_IDS for group in groups for f in group["filters"])
+
+
 def budget_sort(
     query: dict[str, Any], *, category: str | None = None, bundle: EE2Bundle | None = None
 ) -> dict[str, str]:
@@ -140,10 +156,7 @@ def budget_sort(
     if price_filter(query).get("max") is None:
         return {"price": "asc"}
     groups = query.setdefault("stats", [])
-    if any(
-        f["id"].startswith("pseudo.pseudo_number_of_") and f["id"].endswith("_mods")
-        for group in groups for f in group["filters"]
-    ):
+    if has_affix_slots(groups):
         return {"price": "asc"}
     for index, group in enumerate(groups):
         if group["type"] == "weight" and group["filters"]:

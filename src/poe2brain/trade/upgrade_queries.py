@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from copy import deepcopy
 from typing import Any
 
 from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
+from poe2brain.models.items import ModDomain, ParsedItem
 from poe2brain.models.trade import CraftVsBuyVerdict, TradeListing
 from poe2brain.trade.link_builder import SORT_PRESETS, build_weighted_sum_trade_query
 from poe2brain.trade.ranking import budget_sort, price_filter, search_budget
@@ -277,10 +278,15 @@ def _open_affix_queries(
             if not tid.startswith(("explicit.", "desecrated.")) or tid not in labels:
                 continue
             label = labels[tid]
+            desecrated = tid.startswith("desecrated.")
             matches = pools.get(_normalize_pattern(label), {})
             if not include_semi_finished and len(matches) != 1:
                 continue
             for side, sources in matches.items():
+                if desecrated:
+                    if not include_semi_finished or "desecrated" not in sources:
+                        continue
+                    sources = {"desecrated"}
                 opposite = "suffix" if side == "prefix" else "prefix"
                 body = deepcopy(payload)
                 relaxed = body["query"]
@@ -332,7 +338,11 @@ def _open_affix_queries(
                         variants.append(
                             ("rare", [affix_filter(side), affix_filter(opposite, "3..3")])
                         )
-                    if side == "suffix" and label.lower().endswith(" resistance"):
+                    if (
+                        not desecrated
+                        and side == "suffix"
+                        and label.lower().endswith(" resistance")
+                    ):
                         variants.append(("rare", [affix_filter("suffix", "1..3")]))
                 for rarity, slots in variants:
                     variant = deepcopy(body)
@@ -340,7 +350,7 @@ def _open_affix_queries(
                     if rarity:
                         q["filters"]["type_filters"]["filters"]["rarity"] = {"option": rarity}
                     q["stats"][index]["filters"].extend(slots)
-                    yield variant, label, target.get("value", {}), side, retained
+                    yield variant, tid, target.get("value", {}), side, retained
 
 
 def _verdict(floor: float | None, rows: list[dict[str, Any]]) -> CraftVsBuyVerdict:
@@ -378,6 +388,8 @@ def compare_unfinished_upgrades(
     level: int | None,
     include_semi_finished: bool = False,
     currency_rates: dict[str, float] | None = None,
+    exclude_listing_ids: set[str] | None = None,
+    reject_listing: Callable[[TradeListing, ParsedItem], bool] | None = None,
 ) -> dict[str, Any]:
     from poe2brain.crafting.mdp_solver import PriceBook
     from poe2brain.crafting.pool import ModPoolEngine
@@ -389,6 +401,8 @@ def compare_unfinished_upgrades(
 
     strategy, payload = target_query
     ids = {row.listing_id for row in complete_listings}
+    ids.update(exclude_listing_ids or ())
+    equipment = payload["query"]["filters"].get("equipment_filters", {}).get("filters", {})
     complete = sorted(complete_listings, key=lambda row: row.price_exalted)
     benchmark = complete[0].price_exalted if complete else None
     labels = {tid: text for _, tid, text in get_default_bundle().official_stats_flat}
@@ -420,7 +434,8 @@ def compare_unfinished_upgrades(
             searches.append(
                 {
                     "targets": [
-                        {"stat": label, "bounds": bounds} for _, label, bounds, _, _ in alternatives
+                        {"stat": labels[tid], "stat_id": tid, "bounds": bounds}
+                        for _, tid, bounds, _, _ in alternatives
                     ],
                     "open_side": alternatives[0][3],
                     "trade_url": page.trade_url,
@@ -445,6 +460,7 @@ def compare_unfinished_upgrades(
                 listing, item = fetched[lid]
                 if (
                     listing.price_exalted <= 0
+                    or (reject_listing and reject_listing(listing, item))
                     or (securable_only and not listing.is_instant_buyout)
                     or (max_price is not None and listing.price_exalted > max_price)
                     or (
@@ -454,8 +470,9 @@ def compare_unfinished_upgrades(
                     )
                 ):
                     continue
-                for _, label, bounds, side, retained in alternatives:
-                    key = (lid, label, side, tuple(sorted(bounds.items())), frozenset(retained))
+                for _, tid, bounds, side, retained in alternatives:
+                    label = labels[tid]
+                    key = (lid, tid, side, tuple(sorted(bounds.items())), frozenset(retained))
                     if key in seen:
                         continue
                     seen.add(key)
@@ -469,6 +486,8 @@ def compare_unfinished_upgrades(
                         retained,
                         base_price=listing.price_exalted,
                         semi_finished=include_semi_finished,
+                        target_domain=ModDomain(tid.partition(".")[0]),
+                        equipment_filters=equipment.keys(),
                     )
                     cost = options[0]["expected_finish_exalted"] if options else None
                     total = options[0]["expected_total_ex"] if options else None
@@ -484,6 +503,7 @@ def compare_unfinished_upgrades(
                             "base_type": listing.base_type,
                             "trade_url": page.trade_url,
                             "missing_stat": label,
+                            "missing_stat_id": tid,
                             "bounds": bounds,
                             "open_side": side,
                             "listing_exalted": listing.price_exalted,

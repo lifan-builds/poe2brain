@@ -349,7 +349,9 @@ poe2 trade picks --slot crossbow --include-semi-finished --budget 2d --json
 poe2 trade upgrades --equip-slot Boots --stat 'fire resistance >= 30' --include-semi-finished --json
 ```
 
-Use `--stat` to set a target. Without one, picks compares +3 attack skills on crossbows or 100 life on armour and accessories. `craft_vs_buy` compares the sampled finished floor with (base + materials) / hit probability, assuming each miss costs a new base. Missing quotes stay null. With a loaded build, upgrades ranks successful median rolls and finished offers by PoB2 gain per expected spend.
+Use `--stat` to set a target. Only `trade picks` defaults to +3 attack skills on crossbows or 100 life on armour and accessories. Without a loaded build, `trade upgrades --include-semi-finished` requires `--stat` and `poe2_find_upgrades` requires `stat_filters`.
+
+`craft_vs_buy` compares the sampled finished floor with (base + materials) / hit probability, assuming each miss costs a new base. Missing quotes stay null. With a loaded build, upgrades ranks successful median rolls and finished offers by PoB2 gain per expected spend.
 
 For base searches use `--empty-prefix`, `--empty-suffix`, `--prefix-count`, `--suffix-count` or `--semi-finished-preset` with `magic_essence`, `exact1_alloy`, `open_desecrate` or `3pref_battle`. Affix counts omit weighted scoring and seller filters. Budgets include equivalent currencies. Use `include_semi_finished=true` on `poe2_trade_link` or `poe2_find_upgrades` for the same comparison.
 

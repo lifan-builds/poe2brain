@@ -477,25 +477,29 @@ def _strict_cap_price_ex(
     return max(lst.price_exalted, round(lst.price_amount * unit, 4))
 
 
-def _listing_filter_rejects(
-    lst: TradeListing,
-    parsed: ParsedItem,
-    *,
+def _listing_exclusions(
     max_level: int | None,
-    exclude_bases_re: re.Pattern[str] | None,
-    exclude_mods_re: re.Pattern[str] | None,
-    require_any_re: re.Pattern[str] | None,
-) -> bool:
-    """Apply required-level, excluded base/mod, and mandatory any-stat filters to a listing."""
-    req_lvl = lst.required_level or parsed.requirements.level
-    if max_level is not None and req_lvl and req_lvl > max_level:
-        return True
-    if exclude_bases_re is not None and exclude_bases_re.search(lst.base_type or parsed.base_type):
-        return True
-    lines = [*(m.raw_text for m in parsed.mods), *lst.mod_lines]
-    if exclude_mods_re is not None and any(exclude_mods_re.search(ln) for ln in lines):
-        return True
-    return require_any_re is not None and not any(require_any_re.search(ln) for ln in lines)
+    exclude_bases: Sequence[str] | str | None,
+    exclude_mods: Sequence[str] | str | None,
+    require_any_stat: Sequence[str] | str | None,
+) -> Callable[[TradeListing, ParsedItem], bool]:
+    """Compile the same restrictions for finished listings and crafting bases."""
+    bases = _term_pattern(exclude_bases)
+    mods = _term_pattern(exclude_mods)
+    required = _term_pattern(require_any_stat)
+
+    def rejects(lst: TradeListing, parsed: ParsedItem) -> bool:
+        level = lst.required_level or parsed.requirements.level
+        if max_level is not None and level and level > max_level:
+            return True
+        if bases and bases.search(lst.base_type or parsed.base_type):
+            return True
+        lines = [*(m.raw_text for m in parsed.mods), *lst.mod_lines]
+        if mods and any(mods.search(line) for line in lines):
+            return True
+        return required is not None and not any(required.search(line) for line in lines)
+
+    return rejects
 
 
 def _matches_extra_query_bounds(
@@ -555,9 +559,7 @@ def _extract_weight_group_bounds(
     """Extract `(stat_id_weights, min_bound, max_bound)` for bounded `weight` stat groups."""
     if not isinstance(base_query, Mapping):
         return []
-    inner = (
-        base_query.get("query") if isinstance(base_query.get("query"), Mapping) else base_query
-    )
+    inner = base_query.get("query") if isinstance(base_query.get("query"), Mapping) else base_query
     if not isinstance(inner, Mapping):
         return []
     out: list[tuple[dict[str, float], float | None, float | None]] = []
@@ -1046,9 +1048,7 @@ def _resolve_stat_weights_map(
             if hasattr(item, "stat_id") and hasattr(item, "weight"):
                 w = float(item.weight)
                 if math.isfinite(w) and w != 0:
-                    raw_pairs.append(
-                        (str(item.stat_id), w, getattr(item, "stat_label", None))
-                    )
+                    raw_pairs.append((str(item.stat_id), w, getattr(item, "stat_label", None)))
             elif isinstance(item, Mapping):
                 key = str(item.get("stat_id") or item.get("id") or item.get("stat") or "").strip()
                 w = float(item.get("weight", 0.0))
@@ -1087,18 +1087,23 @@ def _resolve_stat_weights_map(
             prop_weights[pkey] = weight
             labels[pkey] = explicit_lbl or raw_key
             continue
-        if raw_key in official_labels or "." in raw_key and raw_key.split(".", 1)[0] in {
-            "explicit",
-            "implicit",
-            "pseudo",
-            "fractured",
-            "desecrated",
-            "rune",
-            "enchant",
-            "crafted",
-            "sanctum",
-            "skill",
-        }:
+        if (
+            raw_key in official_labels
+            or "." in raw_key
+            and raw_key.split(".", 1)[0]
+            in {
+                "explicit",
+                "implicit",
+                "pseudo",
+                "fractured",
+                "desecrated",
+                "rune",
+                "enchant",
+                "crafted",
+                "sanctum",
+                "skill",
+            }
+        ):
             id_weights[raw_key] = weight
             labels[raw_key] = explicit_lbl or official_labels.get(raw_key, raw_key)
             continue
@@ -1354,9 +1359,7 @@ def _rare_jewel_weighted_multiplier(
     return round(mult, 4), live_count, dead
 
 
-_COMPATIBLE_WEAPON_PAIRS: frozenset[frozenset[str]] = frozenset(
-    {frozenset({"bow", "quiver"})}
-)
+_COMPATIBLE_WEAPON_PAIRS: frozenset[frozenset[str]] = frozenset({frozenset({"bow", "quiver"})})
 
 
 def _coherent_jewel_targets(
@@ -1498,9 +1501,7 @@ def _evaluate_weighted_item(
         lookup_txt = re.sub(r"^bonded:\s*", "", mod.raw_text.strip(), flags=re.I)
         stat = match_mod_line(lookup_txt, mod.domain, bundle=bundle)
         val = (
-            stat.value
-            if (stat is not None and stat.value is not None)
-            else _mod_numeric_mean(mod)
+            stat.value if (stat is not None and stat.value is not None) else _mod_numeric_mean(mod)
         )
         if val is None and stat is not None and stat.option_value is not None:
             val = 1.0
@@ -1516,9 +1517,7 @@ def _evaluate_weighted_item(
                 if sm and sm.group(1) in suffix_to_keys:
                     # Allow rune/enchant/fractured/implicit/desecrated/crafted equivalents
                     candidates = [
-                        k
-                        for k in suffix_to_keys[sm.group(1)]
-                        if k.startswith("explicit.")
+                        k for k in suffix_to_keys[sm.group(1)] if k.startswith("explicit.")
                     ] or list(suffix_to_keys[sm.group(1)])
                     if candidates:
                         matched_wkey = candidates[0]
@@ -1531,11 +1530,7 @@ def _evaluate_weighted_item(
             if mod_contribs_out is not None:
                 mod_contribs_out[id(mod)] = mod_contribs_out.get(id(mod), 0.0) + w_contrib
             contrib_lines.append((w_contrib, format_mod_line_display(mod)))
-            if (
-                candidate_ids
-                and float(val) > 0
-                and (stat is None or stat.option_value is None)
-            ):
+            if candidate_ids and float(val) > 0 and (stat is None or stat.option_value is None):
                 lead_id = candidate_ids[0]
                 if "|" not in lead_id and not lead_id.startswith("rune."):
                     pinpoints.append((w_contrib, {"id": lead_id, "value": {"min": val}}))
@@ -1543,9 +1538,7 @@ def _evaluate_weighted_item(
         if stat is None:
             continue
         affix_pin = (
-            _affix_pin_id(candidate_ids)
-            if float(val) > 0 and stat.option_value is None
-            else None
+            _affix_pin_id(candidate_ids) if float(val) > 0 and stat.option_value is None else None
         )
         if pool := pools.get(stat.ref):
             totals[pool] += float(val)
@@ -1625,9 +1618,7 @@ def _evaluate_weighted_item(
                     )
                 contrib_lines.append((res_pseudo_contrib, format_mod_line_display(mod)))
                 if affix_pin:
-                    pinpoints.append(
-                        (res_pseudo_contrib, {"id": affix_pin, "value": {"min": val}})
-                    )
+                    pinpoints.append((res_pseudo_contrib, {"id": affix_pin, "value": {"min": val}}))
 
     if resistances:
         totals["pseudo.pseudo_count_resistances"] = float(len(resistances))
@@ -1708,9 +1699,7 @@ def _score_extra_item_layers(
             _, socketed_names = extract_socketed_rune_names(raw_item)
         if socketed_names:
             counts = Counter(socketed_names)
-            summary_bits = [
-                f"{name} x{cnt}" if cnt > 1 else name for name, cnt in counts.items()
-            ]
+            summary_bits = [f"{name} x{cnt}" if cnt > 1 else name for name, cnt in counts.items()]
             sock_lbl = f"{parsed.rune_sockets} Sockets ({', '.join(summary_bits)})"
             extra_highlights.append((85.0, sock_lbl))
         else:
@@ -2146,9 +2135,7 @@ _PIN_AFFIX_PREFIXES = ("explicit.", "implicit.", "fractured.", "desecrated.", "c
 
 
 def _affix_pin_id(trade_ids: Sequence[str]) -> str | None:
-    return next(
-        (t for t in trade_ids if t.startswith(_PIN_AFFIX_PREFIXES) and "|" not in t), None
-    )
+    return next((t for t in trade_ids if t.startswith(_PIN_AFFIX_PREFIXES) and "|" not in t), None)
 
 
 def _fallback_affix_pins(
@@ -2415,9 +2402,7 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
             elif low.startswith("armour:") and armour_v is None:
                 if m := _PLAIN_NUM_RE.search(line):
                     armour_v = int(float(m.group(0)))
-            elif (
-                low.startswith(("evasion:", "evasion rating:")) and evasion_v is None
-            ):
+            elif low.startswith(("evasion:", "evasion rating:")) and evasion_v is None:
                 if m := _PLAIN_NUM_RE.search(line):
                     evasion_v = int(float(m.group(0)))
             elif low.startswith("energy shield:") and es_v is None:
@@ -2496,9 +2481,7 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
                     if raw_mod == "Sanctified":
                         sanctified = True
                     continue
-                default_dom = (
-                    ModDomain.IMPLICIT if offset < implicits_count else ModDomain.EXPLICIT
-                )
+                default_dom = ModDomain.IMPLICIT if offset < implicits_count else ModDomain.EXPLICIT
                 clean_mod = raw_mod
                 tm = _POB_PREFIX_TAG_RE.match(raw_mod)
                 if tm:
@@ -2833,9 +2816,7 @@ def _format_why_best_value(
 
     price_str = f"{rec.listing.price_exalted:g} Ex"
     if rec.listing.price_currency != "exalted":
-        price_str = (
-            f"{rec.listing.price_amount:g} {rec.listing.price_currency} ({price_str})"
-        )
+        price_str = f"{rec.listing.price_amount:g} {rec.listing.price_currency} ({price_str})"
     if rec.top_off_applied and rec.effective_cost_ex is not None:
         price_str = (
             f"{rec.effective_cost_ex:g} Ex all-in ({price_str} ask + "
@@ -2849,19 +2830,13 @@ def _format_why_best_value(
             if rec.ehp_gain_pct is not None and abs(rec.ehp_gain_pct) >= 0.1
             else ""
         )
-        parts.append(
-            f"PoB2 {rec.pob_gain_pct:+.1f}% ({rec.gain_per_ex:+.2f}%/Ex{ehp_bit})"
-        )
+        parts.append(f"PoB2 {rec.pob_gain_pct:+.1f}% ({rec.gain_per_ex:+.2f}%/Ex{ehp_bit})")
     if scoring_basis == "unique_roll_range":
         parts.append(f"{_ordinal(rec.roll_percentile)}-pct unique rolls")
     elif rec.raw_weighted_sum is not None:
-        parts.append(
-            f"weighted sum {rec.raw_weighted_sum:g} ({_ordinal(rec.roll_percentile)}-pct)"
-        )
+        parts.append(f"weighted sum {rec.raw_weighted_sum:g} ({_ordinal(rec.roll_percentile)}-pct)")
     else:
-        parts.append(
-            f"stat score {rec.stat_score:.0f}/100 ({_ordinal(rec.roll_percentile)}-pct)"
-        )
+        parts.append(f"stat score {rec.stat_score:.0f}/100 ({_ordinal(rec.roll_percentile)}-pct)")
 
     standout = "; ".join(rec.standout_stats[:3])
     if standout:
@@ -2979,9 +2954,7 @@ def curate_value_picks(
     )
     eff_rate_source = currency_rate_source or resolved_rate_source
     eff_fallback_slugs = (
-        fallback_currency_slugs
-        if fallback_currency_slugs is not None
-        else resolved_fallback_slugs
+        fallback_currency_slugs if fallback_currency_slugs is not None else resolved_fallback_slugs
     )
     currency_rate_warning = (
         _format_fallback_currency_warning(norm_league, rates_map)
@@ -3021,12 +2994,7 @@ def curate_value_picks(
         ):
             inner_elig_query = cand_inner
     weight_group_bounds = _extract_weight_group_bounds(base_query)
-    filter_kwargs: dict[str, Any] = {
-        "max_level": max_level,
-        "exclude_bases_re": _term_pattern(exclude_bases),
-        "exclude_mods_re": _term_pattern(exclude_mods),
-        "require_any_re": _term_pattern(require_any_stat),
-    }
+    rejects = _listing_exclusions(max_level, exclude_bases, exclude_mods, require_any_stat)
     over_cap_examples: list[str] = []
 
     def _over_cap(lst: TradeListing) -> bool:
@@ -3081,7 +3049,7 @@ def curate_value_picks(
                 parsed = parse_fetch_item(raw_item)
             else:
                 parsed = _parsed_item_from_listing(lst, bundle)
-            if _listing_filter_rejects(lst, parsed, **filter_kwargs):
+            if rejects(lst, parsed):
                 skipped_unpriced += 1
                 continue
             if inner_elig_query is not None and not _matches_extra_query_bounds(
@@ -3125,10 +3093,7 @@ def curate_value_picks(
                 if _over_cap(parsed_lst):
                     skipped_unpriced += 1
                     continue
-                if (
-                    min_price_exalted is not None
-                    and parsed_lst.price_exalted < min_price_exalted
-                ):
+                if min_price_exalted is not None and parsed_lst.price_exalted < min_price_exalted:
                     skipped_unpriced += 1
                     continue
                 if corrupt_filter is not None and parsed_lst.corrupted != corrupt_filter:
@@ -3139,7 +3104,7 @@ def curate_value_picks(
                     continue
                 item_obj = entry.get("item") if isinstance(entry.get("item"), Mapping) else {}
                 parsed_item = parse_fetch_item(item_obj)
-                if _listing_filter_rejects(parsed_lst, parsed_item, **filter_kwargs):
+                if rejects(parsed_lst, parsed_item):
                     skipped_unpriced += 1
                     continue
                 if inner_elig_query is not None and not _matches_extra_query_bounds(
@@ -3164,9 +3129,7 @@ def curate_value_picks(
     inferred_unique = unique_name
     if not inferred_unique and eligible_pairs:
         uniq_names = {
-            p.name
-            for _, p, _ in eligible_pairs
-            if p.rarity == ItemRarity.UNIQUE and p.name
+            p.name for _, p, _ in eligible_pairs if p.rarity == ItemRarity.UNIQUE and p.name
         }
         if len(uniq_names) == 1:
             inferred_unique = next(iter(uniq_names))
@@ -3315,9 +3278,7 @@ def curate_value_picks(
                 cohort_maxima["__panel_ev__"], float(p_item.evasion)
             )
         if p_item.armour:
-            cohort_maxima["__panel_ar__"] = max(
-                cohort_maxima["__panel_ar__"], float(p_item.armour)
-            )
+            cohort_maxima["__panel_ar__"] = max(cohort_maxima["__panel_ar__"], float(p_item.armour))
         if p_item.ward:
             cohort_maxima["__panel_ward__"] = max(
                 cohort_maxima["__panel_ward__"], float(p_item.ward)
@@ -3576,9 +3537,7 @@ def curate_value_picks(
     fixer_warnings: list[str] = []
     for seller, extra in sorted(seller_dup_counts.items(), key=lambda kv: kv[1], reverse=True):
         if extra >= 2:
-            fixer_warnings.append(
-                f"Collapsed {extra} duplicate listings from seller '{seller}'."
-            )
+            fixer_warnings.append(f"Collapsed {extra} duplicate listings from seller '{seller}'.")
 
     dedup_prices = [r.listing.price_exalted for r in deduped_records]
     batch_min_ex = _quantile(dedup_prices, 0.0)
@@ -3792,9 +3751,7 @@ def curate_value_picks(
             value_score=rec.value_score,
             pareto_optimal=rec.pareto_optimal,
             standout_stats=rec.standout_stats,
-            why_best_value=_format_why_best_value(
-                rec, role=role, scoring_basis=scoring_basis
-            ),
+            why_best_value=_format_why_best_value(rec, role=role, scoring_basis=scoring_basis),
             buy_url=buy_url,
             top_off_applied=list(rec.top_off_applied),
             top_off_cost_ex=rec.top_off_cost_ex,
@@ -3898,12 +3855,7 @@ def _build_stat_desc_pass(
                 ModDomain.IMPLICIT if sp.domain == "implicit" else ModDomain.EXPLICIT,
                 bundle=bundle,
             )
-            if (
-                st
-                and st.trade_ids
-                and "|" not in st.trade_ids[0]
-                and st.option_value is None
-            ):
+            if st and st.trade_ids and "|" not in st.trade_ids[0] and st.option_value is None:
                 lead_tid = st.trade_ids[0]
                 alt = deepcopy(base)
                 groups = [
@@ -4022,8 +3974,8 @@ def search_and_curate_picks(
 
     `equip_slot` overrides the solo PoB2 target. `slot` sets the display label and Trade2 link.
     """
-    from poe2brain.trade.link_builder import build_trade_link
-    from poe2brain.trade.ranking import can_score_publicly, public_budget_body
+    from poe2brain.trade.link_builder import _infer_category_from_item, build_trade_link
+    from poe2brain.trade.ranking import can_score_publicly, has_affix_slots, public_budget_body
 
     if top_k < 1:
         raise ValueError("top_k must be at least 1.")
@@ -4044,6 +3996,10 @@ def search_and_curate_picks(
         resolved_status = "securable" if securable_only else "available"
         eff_securable_only = bool(securable_only)
 
+    if include_semi_finished and base_type and not (eff_category or unique_name or preset):
+        eff_category = _infer_category_from_item(
+            base_type=base_type, unique_name=None, bundle=get_default_bundle()
+        )
     if include_semi_finished and not (stats or any_stats or unique_name or preset):
         # A finished floor needs a concrete roll. Never benchmark a crafted item
         # against the cheapest unrestricted base in the category.
@@ -4091,6 +4047,7 @@ def search_and_curate_picks(
         from_build=from_build,
         league=resolved_league,
         live=False,
+        defer_price_conversion=get_game_realm() != GameRealm.CN,
         **(dict(extra_link_kwargs) if extra_link_kwargs else {}),
     )
 
@@ -4139,7 +4096,7 @@ def search_and_curate_picks(
             .get("filters", {})
             .get("price", {})
         )
-        if include_semi_finished:
+        if include_semi_finished or has_affix_slots(payload["query"]["stats"]):
             from poe2brain.trade.link_builder import build_prefilled_trade_url, exalted_price_bounds
 
             exalted_price_bounds(price_f, effective_rates)
@@ -4228,9 +4185,8 @@ def search_and_curate_picks(
                     unit_rate = effective_rates.get(str(existing_opt).lower())
                     if unit_rate and unit_rate > 0:
                         converted_max = round(derived_max_ex / unit_rate, 4)
-                        if (
-                            isinstance(existing_min, (int, float))
-                            and converted_max < float(existing_min)
+                        if isinstance(existing_min, (int, float)) and converted_max < float(
+                            existing_min
                         ):
                             converted_max = round(float(existing_min) * 4.0, 4)
                         existing_price["max"] = converted_max
@@ -4417,6 +4373,10 @@ def search_and_curate_picks(
                     level=max_level,
                     include_semi_finished=True,
                     currency_rates=effective_rates,
+                    exclude_listing_ids=exclude_listing_ids,
+                    reject_listing=_listing_exclusions(
+                        max_level, exclude_bases, exclude_mods, require_any_stat
+                    ),
                 )
                 report.craft_vs_buy = CraftVsBuyVerdict.model_validate(comparison["craft_vs_buy"])
                 if comparison["reason"]:

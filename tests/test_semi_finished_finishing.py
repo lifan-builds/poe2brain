@@ -16,7 +16,7 @@ from poe2brain.crafting.synthesize import synthesize_expected_item
 from poe2brain.mcp import common
 from poe2brain.mcp.core_tools import poe2_trade_link
 from poe2brain.mcp.crafting_tools import poe2_craft_semi_plan
-from poe2brain.mcp.trade_tools import poe2_find_upgrades
+from poe2brain.mcp.trade_tools import execute_trade_link, poe2_find_upgrades
 from poe2brain.models.builds import SlotStatWeights
 from poe2brain.pob import BuildService, Pob2Bridge
 from poe2brain.trade.ee2_bundle import get_default_bundle
@@ -24,7 +24,8 @@ from poe2brain.trade.finishing import evaluate_finishing_plan, semi_recipes
 from poe2brain.trade.link_builder import build_trade_link
 from poe2brain.trade.stat_matcher import build_natural_trade_query
 from poe2brain.trade.trade2_client import Trade2Client, TradeSearchResponse, parse_fetch_item
-from poe2brain.trade.upgrade_queries import _open_affix_queries
+from poe2brain.trade.upgrade_queries import _open_affix_queries, compare_unfinished_upgrades
+from poe2brain.trade.value_picks import search_and_curate_picks
 
 PREFIXES = [
     "100% increased Physical Damage",
@@ -566,3 +567,243 @@ def test_two_step_plan_limits_and_expected_consumption(engine):
     assert plan["expected_total_ex"] == pytest.approx((5 + 2 + 0.4 * 14) / 0.4)
     text = synthesize_expected_item(boots, plan)
     assert "to Spirit" in text and "to Fire Resistance" in text and "Movement Speed" not in text
+
+
+def test_upgrades_without_build_requires_target_for_cli_and_mcp():
+    result = CliRunner().invoke(
+        app,
+        [
+            "trade",
+            "upgrades",
+            "--equip-slot",
+            "Boots",
+            "--no-pob",
+            "--include-semi-finished",
+            "--json",
+        ],
+    )
+    tool = poe2_find_upgrades("Boots", no_pob=True, include_semi_finished=True)
+    assert result.exit_code == 1 and not tool["ok"]
+    assert "Supply target stats" in tool["error"] == json.loads(result.stdout)["error"]
+
+
+@pytest.mark.parametrize("quote", [{LEFT: 2}, {}])
+def test_single_removable_does_not_require_omen_or_its_quote(engine, quote):
+    ring = item("Gold Ring", "+30 to maximum Life", fracturedMods=["+35% to Cold Resistance"])
+    book = PriceBook.build({"Sovereign Alloy": 7, **quote}, use_fallback_prices=False)
+    plan = evaluate_finishing_plan(
+        engine, book, ring, {"lever": "Sovereign Alloy", "base_price": 4}
+    )
+    assert plan["omens"] == [] and plan["success_prob"] == 1
+    assert plan["expected_total_ex"] == 11
+    assert "{fractured}+43% to Cold Resistance" in synthesize_expected_item(ring, plan)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_flux_follow_up_weights_only_branches_that_can_continue(engine, reverse):
+    mods = ["+42% to Fire Resistance", "+35% to Cold Resistance"]
+    ring = item("Gold Ring", *(mods[::-1] if reverse else mods))
+    book = PriceBook.build(
+        {"Void Flux": 2, "Blazing Flux": 4, "Crackling Flux": 5}, use_fallback_prices=False
+    )
+    target = {"lever": "Void Flux", "base_price": 4, "then": {"lever": "Blazing Flux"}}
+    plan = evaluate_finishing_plan(engine, book, ring, target)
+    assert plan["success_prob"] == 0.5
+    assert plan["craft_material_ex"] == 2 + 0.5 * 4
+    assert plan["expected_total_ex"] == 16
+    text = synthesize_expected_item(ring, plan)
+    assert (
+        "Chaos Resistance" in text and "Fire Resistance" in text and "Cold Resistance" not in text
+    )
+
+    target["then"] = {"lever": "Crackling Flux"}
+    either = evaluate_finishing_plan(engine, book, ring, target)
+    assert either["success_prob"] == 1
+    assert either["craft_material_ex"] == 7 and either["expected_total_ex"] == 11
+
+
+@pytest.mark.parametrize("side", ["prefix", "suffix"])
+def test_desecrated_counts_keep_desecration_and_budget_ranking(side):
+    tid = f"pseudo.pseudo_number_of_desecrated_{side}_mods"
+    link = build_trade_link(
+        category="ring",
+        stats=[f"{tid}:1"],
+        desecrated=True,
+        max_price="30ex",
+        live=False,
+    )
+    query = link.trade2_query["query"]
+    assert query["filters"]["misc_filters"]["filters"]["desecrated"] == {"option": "true"}
+    assert any(f["id"] == tid for g in query["stats"] for f in g["filters"])
+    assert query["stats"][0]["type"] == "weight"
+    assert link.trade2_query["sort"] == {"statgroup.0": "desc"}
+
+
+@pytest.mark.parametrize("rate", [80, 120])
+def test_curated_affix_budget_uses_live_divine_rate_for_both_passes(offers, rate):
+    trade, queries = offers
+    trade._resolve_currency_rates.return_value = ({"exalted": 1, "divine": rate, "chaos": 2}, rate)
+    execute_trade_link(
+        category="ring", empty_prefix=True, min_price="1d", max_price="2d", curate=True
+    )
+    assert len(queries) == 2
+    for body in queries:
+        assert_anonymous(body)
+        assert body["query"]["filters"]["trade_filters"]["filters"]["price"] == {
+            "min": rate,
+            "max": 2 * rate,
+        }
+
+
+def test_desecrated_target_cannot_be_satisfied_by_ordinary_resistance(engine):
+    query = build_trade_link(category="ring", stats=["desecrated.stat_3372524247:30"], live=False)
+    labels = {tid: text for _, tid, text in get_default_bundle().official_stats_flat}
+    variants = list(_open_affix_queries(query.trade2_query, labels))
+    # No desecrated Fire Resistance tier exists in the synced ring pool.
+    assert not variants
+    ring = item("Gold Ring", "+35% to Cold Resistance")
+    target = {"label": "#% to Fire Resistance", "bounds": {"min": 30}}
+    assert evaluate_finishing_plan(engine, BOOK, ring, target) is not None
+    assert (
+        evaluate_finishing_plan(engine, BOOK, ring, {**target, "target_domain": "desecrated"})
+        is None
+    )
+
+
+def _crossbow_comparison(offers, stat, mods, **bounds):
+    trade, _ = offers
+    fetch = trade.fetch
+
+    def fetch_bow(ids, **kwargs):
+        rows = fetch(ids, **kwargs)
+        for row in rows:
+            row["item"]["explicitMods"] = mods
+        return rows
+
+    trade.fetch = fetch_bow
+    query = build_trade_link(
+        category="crossbow", stats=[stat], max_price="50ex", live=False, **bounds
+    )
+    return compare_unfinished_upgrades(
+        trade,
+        ("target", query.trade2_query),
+        None,
+        [],
+        league="Standard",
+        securable_only=True,
+        max_price=50,
+        level=None,
+        include_semi_finished=True,
+    )
+
+
+def test_desecrated_search_prices_only_desecrated_outcomes(offers):
+    report = _crossbow_comparison(offers, "desecrated.stat_538981065", PREFIXES)
+    (row,) = report["comparisons"]
+    assert row["missing_stat_id"] == "desecrated.stat_538981065"
+    assert row["options"] and all(
+        opt["steps"][0]["domain"] == "desecrated" for opt in row["options"]
+    )
+    assert "{desecrated}Grenades" in row["expected_item_text"]
+
+
+@pytest.mark.parametrize(
+    "contributor", ["100% increased Physical Damage", "Adds 12 to 22 Physical Damage"]
+)
+def test_pdps_floor_protects_damage_prefix_from_every_replacement(offers, contributor):
+    report = _crossbow_comparison(
+        offers, "explicit.stat_3035140377:3", [contributor, "+20 to Dexterity"], min_pdps=95
+    )
+    (row,) = report["comparisons"]
+    assert row["options"][0]["omens"] == [RIGHT]
+    assert contributor in row["expected_item_text"]
+    assert all(o["steps"][0]["remove_indices"] == [1] for o in row["options"])
+    unomened = next(o for o in row["options"] if not o["omens"])
+    assert unomened["success_prob"] == 0.5
+
+
+def test_equipment_floor_blocks_attack_speed_suffix_and_allows_junk_prefix(offers):
+    report = _crossbow_comparison(
+        offers,
+        "explicit.stat_3035140377:3",
+        ["Adds 12 to 20 Fire Damage", "10% increased Attack Speed"],
+        min_pdps=45,
+    )
+    (row,) = report["comparisons"]
+    assert row["options"][0]["omens"] == [LEFT]
+    assert "10% increased Attack Speed" in row["expected_item_text"]
+    assert all(o["steps"][0]["remove_indices"] == [0] for o in row["options"])
+
+
+@pytest.mark.parametrize("minimum", [None, 2])
+def test_base_type_only_resolves_crossbow_before_choosing_target(offers, minimum):
+    _, queries = offers
+    data = poe2_trade_link(
+        base_type="Siege Crossbow",
+        include_semi_finished=True,
+        max_price="50ex",
+        stats=[f"explicit.stat_3035140377:{minimum}"] if minimum else None,
+    )
+    assert data["craft_vs_buy"]["verdict"] == "CRAFT"
+    q = queries[0]["query"]
+    assert q["filters"]["type_filters"]["filters"]["category"]["option"] == "weapon.crossbow"
+    assert q["type"] == "Siege Crossbow"
+    assert {"id": "explicit.stat_3035140377", "value": {"min": minimum or 3}} in q["stats"][-1][
+        "filters"
+    ]
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"exclude_bases": ["Straw Sandals"]},
+        {"exclude_mods": ["Cold Resistance"]},
+        {"require_any_stat": ["Lightning Resistance"]},
+        {"exclude_listing_ids": {"base"}},
+    ],
+)
+def test_craft_verdict_skips_excluded_base_and_keeps_next_eligible_listing(offers, filters):
+    trade, _ = offers
+    search, fetch = trade.search, trade.fetch
+
+    def search_pair(body, **kwargs):
+        response = search(body, **kwargs)
+        if response.result == ["base"]:
+            response.result.append("other")
+        return response
+
+    def fetch_pair(ids, **kwargs):
+        rows = fetch([lid for lid in ids if lid != "other"], **kwargs)
+        if "other" in ids:
+            rows.append(
+                {
+                    "id": "other",
+                    "item": {
+                        "baseType": "Drakeskin Boots",
+                        "rarity": "Magic",
+                        "ilvl": 82,
+                        "explicitMods": [
+                            "30% increased Movement Speed",
+                            "+35% to Lightning Resistance",
+                        ],
+                    },
+                    "listing": {
+                        "price": {"amount": 8, "currency": "exalted"},
+                        "fee": 100,
+                        "account": {"name": "other", "online": {}},
+                    },
+                }
+            )
+        return rows
+
+    trade.search, trade.fetch = search_pair, fetch_pair
+    report = search_and_curate_picks(
+        category="armour.boots",
+        stats=["fire resistance:30"],
+        max_price="50ex",
+        trade2_client=trade,
+        include_semi_finished=True,
+        **filters,
+    )
+    assert report.craft_vs_buy.listing_id == "other"
+    assert report.craft_vs_buy.expected_total_ex == 10

@@ -37,6 +37,7 @@ from poe2brain.trade.ranking import (
     budget_sort,
     can_score_publicly,
     eligible,
+    has_affix_slots,
     rank_listings,
     search_budget,
 )
@@ -1682,6 +1683,7 @@ def build_trade_link(
     # Dependency injection
     bundle: EE2Bundle | None = None,
     trade2_client: Trade2Client | None = None,
+    defer_price_conversion: bool = False,
 ) -> TradeLinkResult:
     """Build a verified PoE2 Trade2 search or bulk exchange URL for any trade scenario."""
     if bundle is None:
@@ -2436,11 +2438,7 @@ def build_trade_link(
             and_filters.append(affix_filter(side))
         if count is not None:
             and_filters.append(affix_filter(side, count))
-    has_slots = any(
-        f["id"].startswith("pseudo.pseudo_number_of_") and f["id"].endswith("_mods")
-        for group in [*explicit_groups, *auto_count_groups, {"filters": and_filters}]
-        for f in group["filters"]
-    )
+    has_slots = has_affix_slots([*explicit_groups, *auto_count_groups, {"filters": and_filters}])
     if has_slots:
         semi_finished_filters(filters_block)
         if seller_account:
@@ -2452,7 +2450,7 @@ def build_trade_link(
             if sort == "weight_desc" or (isinstance(sort, Mapping) and "statgroup.0" in sort):
                 sort = "price_asc"
         price = filters_block.get("trade_filters", {}).get("filters", {}).get("price", {})
-        if price.get("option"):
+        if price.get("option") and not defer_price_conversion:
             from poe2brain.trade.value_picks import _resolve_currency_rates_with_provenance
 
             rates, _, _, fallback = _resolve_currency_rates_with_provenance(

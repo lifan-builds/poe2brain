@@ -320,7 +320,9 @@ poe2 trade picks --slot crossbow --include-semi-finished --budget 2d --json
 poe2 trade upgrades --equip-slot Boots --stat 'fire resistance >= 30' --include-semi-finished --json
 ```
 
-用 `--stat` 指定目标。省略时，弩默认对比 +3 攻击技能，护甲和首饰默认对比 100 生命。`craft_vs_buy` 把样本里的成品底价和做装期望总价放在一起。假设每次失败都得重新买底子，期望总价为（底价 + 材料费）÷ 成功率。缺报价时保留空值。载入构筑后，`upgrades` 会按成功时的中位数合成装备，和成品一起用 PoB2 算每神圣石的收益。
+只有 `trade picks` 会在省略 `--stat` 时使用默认目标，弩看 +3 攻击技能，护甲和首饰看 100 生命。没有载入构筑时，`trade upgrades --include-semi-finished` 必须传 `--stat`，`poe2_find_upgrades` 必须传 `stat_filters`。
+
+`craft_vs_buy` 把样本里的成品底价和做装期望总价放在一起。假设每次失败都得重新买底子，期望总价为（底价 + 材料费）÷ 成功率。缺报价时保留空值。载入构筑后，`upgrades` 会按成功时的中位数合成装备，和成品一起用 PoB2 算每神圣石的收益。
 
 找底子可用 `--empty-prefix`、`--empty-suffix`、`--prefix-count`、`--suffix-count`，也可用 `--semi-finished-preset` 选择 `magic_essence`、`exact1_alloy`、`open_desecrate` 或 `3pref_battle`。匿名查词缀数量时会去掉加权组和卖家限制，按崇高石等价预算查各币种。MCP 的 `poe2_trade_link` 和 `poe2_find_upgrades` 传 `include_semi_finished=true` 即可比价。
 

@@ -5,9 +5,9 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from itertools import product
-from typing import Any
+from typing import Any, NamedTuple
 
 from poe2brain.crafting.auto_target import _DEFAULT_SLOT_CRAFT_BASES, _normalize_pattern
 from poe2brain.crafting.mdp_solver import PriceBook
@@ -144,6 +144,45 @@ def semi_recipes(engine: ModPoolEngine, slot: str, ilvl: int) -> dict[str, Any]:
     return {"slot": slot, "base": base.name, "ilvl": ilvl, "recipes": rows}
 
 
+class _Outcome(NamedTuple):
+    mod: ModEntry
+    probability: float
+    removed: int | None = None
+
+
+def _equipment_properties(text: str) -> set[str]:
+    """Panel filters depend on local affixes, including both halves of a hybrid."""
+    properties = set()
+    for clause in _split_stat_clauses(text):
+        line = clause.lower()
+        if line.endswith("attack speed"):
+            properties.update(("aps", "dps", "pdps", "edps"))
+        if line.startswith("adds ") or "increased " in line:
+            if line.endswith("physical damage"):
+                properties.update(("pdps", "dps"))
+            if line.endswith(
+                ("fire damage", "cold damage", "lightning damage", "elemental damage")
+            ):
+                properties.update(("edps", "dps"))
+            if line.endswith("chaos damage"):
+                properties.add("dps")
+        for word, key in (
+            ("armour", "ar"),
+            ("evasion", "ev"),
+            ("energy shield", "es"),
+            ("ward", "ward"),
+            ("block", "block"),
+            ("spirit", "spirit"),
+            ("critical hit chance", "crit"),
+            ("reload", "reload_time"),
+            ("socket", "total_augment_sockets"),
+            ("socket", "rune_sockets"),
+        ):
+            if word in line:
+                properties.add(key)
+    return properties
+
+
 def finishing_options(
     engine: ModPoolEngine,
     prices: PriceBook,
@@ -159,6 +198,10 @@ def finishing_options(
     protected_mod_ids: set[str] | None = None,
     target_ids: frozenset[str] | None = None,
     semi_finished: bool = True,
+    target_domain: ModDomain | None = None,
+    equipment_filters: Collection[str] = (),
+    then: dict[str, Any] | None = None,
+    max_steps: int = 2,
 ) -> tuple[list[dict[str, Any]], str | None]:
     if item.item_level is None:
         return [], "Missing item level"
@@ -185,6 +228,12 @@ def finishing_options(
         return [], "Target family already present"
     retained = {_normalize_pattern(m) for m in retained}
     protected = set(protected_mod_ids or ())
+    if equipment_filters:
+        protected.update(
+            m.mod_id
+            for m in state.mods
+            if not _equipment_properties(m.stat_text).isdisjoint(equipment_filters)
+        )
     # Aggregate floors refer to contributions from several affixes, including
     # implicits. Keep the contributing explicits without protecting unrelated junk.
     for requirement in tuple(retained):
@@ -201,6 +250,8 @@ def finishing_options(
         protected.update(m.mod_id for m in state.mods)
 
     def matches(mod: ModEntry) -> bool:
+        if target_domain == ModDomain.DESECRATED and mod.source_pool != "desecrated":
+            return False
         if side and mod.affix_side != side:
             return False
         if target_ids is not None:
@@ -213,43 +264,82 @@ def finishing_options(
 
     def add(
         spec: OperatorSpec,
-        mod: ModEntry,
-        probability: float,
+        outcomes: list[_Outcome],
         *,
         omens: tuple[str, ...] = (),
         collateral: float = 0,
-        removed: int | None = None,
         n: int = 0,
     ) -> None:
-        if probability <= 0:
-            return
         unit = prices.action_cost(spec.lever, [engine.resolve_lever(o) for o in omens])
-        domain = ModDomain.EXPLICIT
-        if spec.kind == OperatorKind.DESECRATION_BONE:
-            domain = ModDomain.DESECRATED
-        elif forced_mod_is_fractured(spec.rule, mod.stat_text):
-            domain = ModDomain.FRACTURED
-        step = {
-            "lever": spec.lever.name,
-            "omens": list(omens),
-            "remove_indices": _removal_lines(item, state, removed) if removed is not None else [],
-            "removed_mod_id": state.mods[removed].mod_id if removed is not None else None,
-            "added_mod_id": mod.mod_id,
-            "rolled_mod": median_roll(mod.stat_text, bounds),
-            "domain": domain.value,
-            "rarity": (spec.next_rarity or state.rarity).value,
-        }
+        material = unit
+        successes = []
+        for mod, p, removed in sorted(outcomes, key=lambda o: o.mod.display_tier):
+            if p <= 0:
+                continue
+            domain = ModDomain.EXPLICIT
+            if spec.kind == OperatorKind.DESECRATION_BONE:
+                domain = ModDomain.DESECRATED
+            elif forced_mod_is_fractured(spec.rule, mod.stat_text):
+                domain = ModDomain.FRACTURED
+            step = {
+                "lever": spec.lever.name,
+                "omens": list(omens),
+                "remove_indices": _removal_lines(item, state, removed)
+                if removed is not None
+                else [],
+                "removed_mod_id": state.mods[removed].mod_id if removed is not None else None,
+                "added_mod_id": mod.mod_id,
+                "rolled_mod": median_roll(mod.stat_text, bounds),
+                "domain": domain.value,
+                "rarity": (spec.next_rarity or state.rarity).value,
+            }
+            steps = [step]
+            if then:
+                rest = evaluate_finishing_plan(
+                    engine,
+                    prices,
+                    apply_finishing_step(item, step),
+                    {
+                        **then,
+                        "protected_mod_ids": protected.union(
+                            [mod.mod_id], then.get("protected_mod_ids", ())
+                        ),
+                        "base_price": base_price,
+                        "retained": retained.union([step["rolled_mod"]], then.get("retained", ())),
+                    },
+                    max_steps=max_steps - 1,
+                )
+                if rest is None:
+                    continue
+                # Pay for the next action only when this branch can attempt it.
+                if material is not None and rest["craft_material_ex"] is not None:
+                    material += p * rest["craft_material_ex"]
+                else:
+                    material = None
+                p *= rest["success_prob"]
+                steps.extend(rest["steps"])
+            successes.append((p, steps))
+        if not successes:
+            return
+        probability = sum(p for p, _ in successes)
+        # Use a representative path only for rendering, after pricing all outcomes.
+        cumulative = 0.0
+        for p, path in successes:
+            cumulative += p
+            if cumulative >= probability / 2:
+                steps = path
+                break
         plan = {
             "lever": spec.lever.name,
             "omens": list(omens),
-            "steps": [step],
+            "steps": steps,
             "hit_probability": probability,
             "collateral_remove_probability": collateral,
             "unit_price_exalted": unit,
             "n_removable": n,
             "removal_probability": 1 / n if n else None,
         }
-        _cost(plan, base_price, unit)
+        _cost(plan, base_price, material)
         options.append(plan)
 
     tiers = [m for m in engine.get_mod_tiers(state.base.poe2db_slug) if matches(m)]
@@ -262,15 +352,9 @@ def finishing_options(
             odds = engine.evaluate_action(state, {mod.mod_id}, exalt.lever.name)
             fraction = _roll_fraction(mod.stat_text, bounds)
             if odds.hit_probability and fraction:
-                hits.append((mod, odds.hit_probability * fraction))
+                hits.append(_Outcome(mod, odds.hit_probability * fraction))
         if hits:
-            total = sum(p for _, p in hits)
-            cumulative = 0.0
-            for mod, p in sorted(hits, key=lambda h: h[0].display_tier):
-                cumulative += p
-                if cumulative >= total / 2:
-                    add(exalt, mod, total)
-                    break
+            add(exalt, hits)
 
     for spec in _operators(engine, state):
         lv = spec.lever
@@ -285,25 +369,15 @@ def finishing_options(
                 if dest and matches(dest) and state.mods[i].mod_id not in protected:
                     fraction = _roll_fraction(dest.stat_text, bounds)
                     if fraction:
-                        conversions.append((dest, i, fraction))
-            # Any expendable source meeting the bound succeeds. Render the median
-            # successful tier when several sources can supply it.
+                        conversions.append(_Outcome(dest, fraction / len(choices), i))
             if conversions:
-                total = sum(f for _, _, f in conversions)
-                cumulative = 0.0
-                for dest, i, fraction in sorted(conversions, key=lambda c: c[0].display_tier):
-                    cumulative += fraction
-                    if cumulative >= total / 2:
-                        add(
-                            spec,
-                            dest,
-                            total / len(choices),
-                            removed=i,
-                            n=len(choices),
-                            collateral=sum(state.mods[j].mod_id in protected for j in choices)
-                            / len(choices),
-                        )
-                        break
+                add(
+                    spec,
+                    conversions,
+                    n=len(choices),
+                    collateral=sum(state.mods[j].mod_id in protected for j in choices)
+                    / len(choices),
+                )
             continue
         if spec.kind == OperatorKind.DESECRATION_BONE:
             if not (label or target_ids):
@@ -319,7 +393,7 @@ def finishing_options(
                 odds = engine.evaluate_action(state, {mod.mod_id}, lv.name, omens)
                 fraction = _roll_fraction(mod.stat_text, bounds)
                 if fraction:
-                    add(spec, mod, odds.hit_probability * fraction, omens=tuple(omens))
+                    add(spec, [_Outcome(mod, odds.hit_probability * fraction)], omens=tuple(omens))
             continue
         mod = engine._lookup_forced_mod_entry(state.base, lv)
         if not mod or not matches(mod):
@@ -329,7 +403,7 @@ def finishing_options(
             continue
         if spec.kind == OperatorKind.REGULAR_ESSENCE:
             odds = engine.evaluate_action(state, {mod.mod_id}, lv.name)
-            add(spec, mod, odds.hit_probability * fraction)
+            add(spec, [_Outcome(mod, odds.hit_probability * fraction)])
             continue
         # Removal and grant can be on different sides. Price a specific disposable
         # affix, keeping fractures out of the denominator and protected rolls in it.
@@ -338,10 +412,12 @@ def finishing_options(
             for r in spec.omen_rules
             if OmenEffect.SIDE_ONLY in r.effects and (not removal_side or r.side == removal_side)
         ]
-        for rule in sides if semi_finished else [None]:
+        for rule in [None, *sides] if semi_finished else [None]:
             indices = engine._removable_indices(state, side_constraint=rule.side if rule else None)
             names = (rule.name,) if rule else ()
             for i in indices:
+                if removal_side and state.mods[i].affix_side != removal_side:
+                    continue
                 if state.mods[i].mod_id in protected:
                     continue
                 keep = {state.mods[j].mod_id for j in indices if j != i}
@@ -350,10 +426,8 @@ def finishing_options(
                 )
                 add(
                     spec,
-                    mod,
-                    odds.hit_probability * fraction,
+                    [_Outcome(mod, odds.hit_probability * fraction, i)],
                     omens=names,
-                    removed=i,
                     n=len(indices),
                     collateral=odds.collateral_remove_probability,
                 )
@@ -378,8 +452,6 @@ def evaluate_finishing_plan(
         if isinstance(target_spec, TargetSpec)
         else dict(target_spec)
     )
-    follow = target.pop("then", None)
-    base = target.get("base_price", 0)
     retained = set(target.pop("retained", ()))
     plans, _ = finishing_options(
         engine,
@@ -389,35 +461,7 @@ def evaluate_finishing_plan(
         target.pop("bounds", {}),
         target.pop("side", None),
         retained,
+        max_steps=max_steps,
         **target,
     )
-    if not follow or not plans:
-        return plans[0] if plans else None
-    combined = []
-    for plan in plans:
-        step = plan["steps"][0]
-        keep = set(target.get("protected_mod_ids", ())) | {step["added_mod_id"]}
-        keep.update(follow.get("protected_mod_ids", ()))
-        rest = evaluate_finishing_plan(
-            engine,
-            prices,
-            apply_finishing_step(item, step),
-            {
-                **follow,
-                "protected_mod_ids": keep,
-                "base_price": base,
-                "retained": retained.union([step["rolled_mod"]], follow.get("retained", ())),
-            },
-            max_steps=max_steps - 1,
-        )
-        if rest is None:
-            continue
-        p = plan["hit_probability"]
-        material = None
-        if plan["craft_material_ex"] is not None and rest["craft_material_ex"] is not None:
-            material = plan["craft_material_ex"] + p * rest["craft_material_ex"]
-        plan["steps"].extend(rest["steps"])
-        plan["hit_probability"] *= rest["hit_probability"]
-        _cost(plan, base, material)
-        combined.append(plan)
-    return min(combined, key=lambda o: o["expected_total_ex"] or math.inf, default=None)
+    return plans[0] if plans else None
