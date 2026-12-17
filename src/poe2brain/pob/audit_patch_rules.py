@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Support and unique changes checked against pre-1.0 PoB2 data."""
+"""Support and unique changes checked against PoB2 data."""
+
 from __future__ import annotations
 
 from typing import Literal
+
+from poe2brain.knowledge.patch_deltas import PATCH_1_0C_HOTFIX_2_SOURCE_URL
 
 _OFFICIAL_1_0_SOURCE_NOTE_EN = (
     "Official GGG 1.0.0 Patch Notes (https://pathofexile2.com/community/post/683)."
@@ -113,8 +116,7 @@ _POB2_1_0_CHANGED_SUPPORTS: tuple[
         "high",
         "Muster (and Archon of Undeath) is restricted to Undead Minions only in 1.0 — "
         "non-Undead Companions/Minions lose Muster scaling modeled by PoB2 0.5.5.",
-        "集结（及亡灵执政官）在 1.0 仅对不死召唤物生效，"
-        "非不死召唤物将失去 PoB2 0.5.5 中的增伤。",
+        "集结（及亡灵执政官）在 1.0 仅对不死召唤物生效，非不死召唤物将失去 PoB2 0.5.5 中的增伤。",
     ),
     (
         "hollow form",
@@ -354,17 +356,23 @@ _POB2_1_0_CHANGED_SUPPORTS: tuple[
     ),
 )
 
+_MELTING_MAELSTROM_RULE: tuple[str, str, Literal["high"], str, str] = (
+    "melting maelstrom",
+    "pob2_1_0_drift_melting_maelstrom",
+    "high",
+    "Melting Maelstrom is limited to 1 active Flask Effect in 1.0. "
+    "Since 1.0.0c Hotfix 2, its Chaos self-damage can no longer be blocked when the effect ends. "
+    "Plan for Chaos Resistance and recovery between uses, or take Chaos Inoculation (CI). "
+    f"({PATCH_1_0C_HOTFIX_2_SOURCE_URL})",
+    "1.0 起，融解漩涡同时只能有 1 层药剂效果。自 1.0.0c Hotfix 2 起，"
+    "药效结束时对自身造成的混沌伤害无法格挡。请提高混沌抗性并补足回复，"
+    f"或点出异灵之体（CI）免疫混沌伤害。（{PATCH_1_0C_HOTFIX_2_SOURCE_URL}）",
+)
+
 _POB2_1_0_CHANGED_UNIQUES: tuple[
     tuple[str, str, Literal["high", "medium", "info"], str, str], ...
 ] = (
-    (
-        "melting maelstrom",
-        "pob2_1_0_drift_melting_maelstrom",
-        "high",
-        "Melting Maelstrom is capped at 1 active Flask Effect instance at a time in 1.0 "
-        "(infinite flask stacking removed).",
-        "融解漩涡在 1.0 限制同时仅能生效 1 层药剂效果（无限叠瓶失效）。",
-    ),
+    _MELTING_MAELSTROM_RULE,
     (
         "the taming",
         "pob2_1_0_drift_the_taming",

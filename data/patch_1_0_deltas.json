@@ -13435,12 +13435,15 @@
       ],
       "change_type": "nerfed",
       "renamed_from": null,
-      "summary": "Can now only have one instance of the Flask Effect active at a time (previously unlimited).",
+      "summary": "1.0.0c: Hotfix 2 made the Chaos self-damage unblockable. Only one Flask Effect can be active at a time since 1.0.",
       "details": [
+        "1.0.0c Hotfix 2: Melting Maelstrom’s self-damage can no longer be blocked when the Flask Effect ends.",
         "Can now only have one instance of the Flask Effect active at a time (previously unlimited)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Unique Items"
+      "source_section": "1.0.0c Hotfix 2 | 1.0.0 (post/683) > Unique Items",
+      "source_url": "https://pathofexile2.com/community/post/13417",
+      "patch": "1.0.0c"
     },
     {
       "id": "unique:midnight_braid",

@@ -37,6 +37,7 @@ from poe2brain.pob.audit import (  # noqa: E402
     is_pob2_1_0_calc_drift_active,
 )
 from poe2brain.pob.hc_audit import _evaluate_hc_rip_risks  # noqa: E402
+from poe2brain.pob.service import BuildService  # noqa: E402
 
 OFFICIAL_1_0_PN_URL = "https://pathofexile2.com/community/post/683"
 
@@ -160,6 +161,12 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     raw_facts = json.loads(facts_path.read_text(encoding="utf-8"))
     by_slug = {f["slug"]: f for f in raw_facts}
     assert len(by_slug) == len(raw_facts), "Duplicate slugs in mechanics_facts.json"
+
+    for slug in ("charms_replace_utility_flasks", "uniques_1_0_major_reworks_and_spirit_nerfs"):
+        rule = by_slug[slug]["poe2_live_rule"]
+        assert "Melting Maelstrom" in rule and "1 active Flask Effect" in rule
+        assert "1.0.0c Hotfix 2" in rule and "self-damage can no longer be blocked" in rule
+        assert "https://pathofexile2.com/community/post/13417" in by_slug[slug]["source_ref"]
 
     unpacked = {
         "stealth_ambushing_high_alert_1_0": ("High Alert", "1250 ms", "0.5s", "30%", "Presence"),
@@ -978,6 +985,10 @@ def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
     assert "0.667x" in wither_reason and "-33.3%" in wither_reason
     assert "Withering Disintegration" in wither_reason
 
+    maelstrom = by_code["pob2_1_0_drift_melting_maelstrom"].reason
+    assert "1 active Flask Effect" in maelstrom
+    assert "1.0.0c Hotfix 2" in maelstrom and "self-damage can no longer be blocked" in maelstrom
+
     # Verify official EN names on Targes, Rune of Liberation, Aldur's Legacy
     assert "Targes" in by_code["pob2_1_0_drift_round_shield_parry"].reason
     assert "Rune of Liberation" in by_code["pob2_1_0_drift_charm_slots_liberation"].reason
@@ -1009,6 +1020,42 @@ def test_layer2_all_1_0_calc_drift_warnings_fire_and_auto_disable() -> None:
     assert ov_by_code["pob2_1_0_drift_withered_chaos_hit"].severity == "info"
     assert "patch_1_0_overlay" in ov_by_code["pob2_1_0_drift_withered_chaos_hit"].reason
     assert ov_by_code["pob2_1_0_drift_critical_weakness"].severity == "info"
+
+
+def test_melting_maelstrom_hotfix_warning_on_equipped_flask(
+    shared_pob_service: BuildService,
+) -> None:
+    slot = "maelstrom_hotfix"
+    code = "pob2_1_0_drift_melting_maelstrom"
+    shared_pob_service.create_character("Sorceress", level=90, slot=slot)
+    assert code not in shared_pob_service.audit_build(slot=slot).warning_codes
+    shared_pob_service.equip_item(
+        "Rarity: UNIQUE\nMelting Maelstrom\nUltimate Mana Flask\nImplicits: 0\n"
+        "Deals 25% of current Mana as Chaos Damage to you when Effect ends",
+        target_slot="Flask 2",
+        slot=slot,
+        active=True,
+    )
+    for lang, terms in (
+        (
+            "en",
+            (
+                "1 active Flask Effect",
+                "can no longer be blocked",
+                "Chaos Resistance",
+                "CI",
+                "recovery",
+            ),
+        ),
+        ("zh-CN", ("1 层药剂效果", "无法格挡", "混沌抗性", "异灵之体", "回复")),
+    ):
+        audit = shared_pob_service.audit_build(slot=slot, lang=lang)
+        (warning,) = [w for w in audit.unmodeled_mechanics if w.code == code]
+        assert warning.severity == "high" and "Melting Maelstrom" in warning.skill_or_item
+        assert "1.0.0c Hotfix 2" in warning.reason
+        assert "https://pathofexile2.com/community/post/13417" in warning.reason
+        for term in terms:
+            assert term in warning.reason
 
 
 def test_layer2_1_0_hotfix_precision_warnings() -> None:

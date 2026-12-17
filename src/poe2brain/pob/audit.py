@@ -65,6 +65,7 @@ from poe2brain.pob.audit_items import (  # noqa: F401
     _strip_vaal_limbs_from_xml,
 )
 from poe2brain.pob.audit_patch_rules import (
+    _MELTING_MAELSTROM_RULE,
     _OFFICIAL_1_0_SOURCE_NOTE_EN,
     _OFFICIAL_1_0_SOURCE_NOTE_ZH,
 )
@@ -271,6 +272,7 @@ def audit_build(
     herbalism_gem = _find_equipped_herbalism(skills_info)
 
     sovereign = None
+    maelstrom = None
     non_unique_life_flask_slots: set[str] = set()
     any_life_flask_slots: set[str] = set()
     for it in summary_items:
@@ -281,6 +283,9 @@ def audit_build(
             sovereign = it
         if not slot_nm.startswith("Flask"):
             continue
+        title = str(it.get("title") or it.get("name") or "").split(",", 1)[0].strip()
+        if title.lower() == _MELTING_MAELSTROM_RULE[0]:
+            maelstrom = title
         comb = f"{it.get('name') or ''} {it.get('baseName') or ''}".lower()
         if "life flask" in comb or "生命药剂" in comb:
             any_life_flask_slots.add(slot_nm)
@@ -991,6 +996,14 @@ def audit_build(
                 loaded_tree_version=loaded_tree_version,
                 patch_overlay=str(res.get("patchOverlay") or "1.0"),
                 lang=lang,
+            )
+        )
+    elif maelstrom:
+        # Native 1.0 data still leaves the flask's end-of-effect self-hit unmodeled.
+        _, code, severity, en, zh_msg = _MELTING_MAELSTROM_RULE
+        unmodeled_mechanics.append(
+            UnmodeledMechanicWarning(
+                code=code, skill_or_item=maelstrom, severity=severity, reason=_loc(en, zh_msg)
             )
         )
     unmodeled_1_0_elements = list(

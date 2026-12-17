@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 PATCH_1_0_VERSION: str = "1.0.0"
 PATCH_1_0_SOURCE_URL: str = "https://pathofexile2.com/community/post/683"
 PATCH_1_0C_SOURCE_URL: str = "https://pathofexile2.com/community/post/12865"
+PATCH_1_0C_HOTFIX_2_SOURCE_URL: str = "https://pathofexile2.com/community/post/13417"
 
 PatchDeltaEntityType = Literal[
     "skill_gem",
@@ -211,7 +212,9 @@ def _row_to_delta(row: sqlite3.Row) -> Patch10Delta:
         pob2_0_5_status=str(row["pob2_0_5_status"]),  # type: ignore[arg-type]
         source_section=str(row["source_section"]),
         source_url=source_url,
-        patch="1.0.0c" if source_url == PATCH_1_0C_SOURCE_URL else PATCH_1_0_VERSION,
+        patch="1.0.0c"
+        if source_url in (PATCH_1_0C_SOURCE_URL, PATCH_1_0C_HOTFIX_2_SOURCE_URL)
+        else PATCH_1_0_VERSION,
     )
 
 

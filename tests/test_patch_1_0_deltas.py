@@ -16,6 +16,7 @@ from poe2brain.filters.neversink import heal_filter_text
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.patch_deltas import (
     PATCH_1_0_SOURCE_URL,
+    PATCH_1_0C_HOTFIX_2_SOURCE_URL,
     PATCH_1_0C_SOURCE_URL,
     VALID_ENTITY_TYPES,
     Patch10Delta,
@@ -60,9 +61,9 @@ def test_patch_1_0_deltas_json_schema_and_boundary_invariants() -> None:
         assert delta.source_section.strip()
         assert (
             delta.source_url
-            == {
-                "1.0.0": PATCH_1_0_SOURCE_URL,
-                "1.0.0c": PATCH_1_0C_SOURCE_URL,
+            in {
+                "1.0.0": {PATCH_1_0_SOURCE_URL},
+                "1.0.0c": {PATCH_1_0C_SOURCE_URL, PATCH_1_0C_HOTFIX_2_SOURCE_URL},
             }[delta.patch]
         )
         by_type[delta.entity_type] = by_type.get(delta.entity_type, 0) + 1
@@ -664,9 +665,14 @@ def test_patch_1_0_crafting_deltas_forgemarks_fluxes_traps_and_hotfix7() -> None
 
 def test_1_0_0c_entity_lookups_and_sources(ks: KnowledgeService) -> None:
     entries = [d for d in load_1_0_deltas() if d.patch == "1.0.0c"]
-    assert len(entries) == 64
+    assert len(entries) == 65
     for entry in entries:
-        assert entry.source_url == "https://pathofexile2.com/community/post/12865"
+        if entry.id == "unique:melting_maelstrom":
+            assert entry.source_url == "https://pathofexile2.com/community/post/13417"
+            assert "Hotfix 2" in entry.summary and "unblockable" in entry.summary
+            assert "one Flask Effect" in entry.summary
+        else:
+            assert entry.source_url == "https://pathofexile2.com/community/post/12865"
         assert lookup_1_0_delta(entry.name, entry.entity_type, db=ks.db) == entry
         hits = ks.search(entry.name, category="patch_delta", limit=5)
         hit = next(hit for hit in hits if hit.id == entry.id)
@@ -725,6 +731,22 @@ def test_1_0_0c_mechanic_rules(ks: KnowledgeService, topic: str, rule: str) -> N
     if topic == "stability":
         assert "https://pathofexile2.com/community/post/13080" in fact.source_ref
         assert "Fixed an instance crash introduced in 1.0.0c." in fact.poe2_live_rule
+        assert "1.0.0c Hotfix 2 fixed two instance crashes" in fact.poe2_live_rule
+        assert "https://pathofexile2.com/community/post/13854" in fact.source_ref
+        assert "1.0.0c Hotfix 3" in fact.poe2_live_rule
+        assert (
+            "texture unloading" in fact.poe2_live_rule
+            and "Restart the client" in fact.poe2_live_rule
+        )
+    if topic in {"bosses", "uniques", "stability"}:
+        assert PATCH_1_0C_HOTFIX_2_SOURCE_URL in fact.source_ref
+    if topic == "bosses":
+        assert "damage The Vermin Lord too early" in fact.poe2_live_rule
+    if topic == "uniques":
+        assert (
+            "Melting Maelstrom" in fact.poe2_live_rule
+            and "can no longer be blocked" in fact.poe2_live_rule
+        )
 
 
 @pytest.mark.parametrize(
