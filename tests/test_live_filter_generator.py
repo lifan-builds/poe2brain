@@ -850,3 +850,103 @@ def test_skill_only_filter_uses_granted_effects(
     for base in ("Searing Wand", "Gemini Bow", "Siege Crossbow"):
         hit = sim.evaluate(SimulatedDropItem(base_type=base, item_level=83, area_level=82))
         assert (hit.meta_type == "build_upgrade") == (base == upgrade)
+
+
+def _partial_skill_filter(tmp_path, monkeypatch, preset, character, skill, gear="", **options):
+    from poe2brain.mcp import common
+
+    monkeypatch.setattr(common, "get_pob_slot_snapshot_path", lambda slot: tmp_path / "test.xml")
+    xml = (
+        f'<PathOfBuilding2><Build className="{character}" level="82" targetVersion="0_1" '
+        'mainSocketGroup="2"><PlayerStat stat="Life" value="1750"/></Build><Skills>'
+        '<Skill><Gem nameSpec="Gas Arrow" enabled="true"/></Skill>'
+        f'<Skill><Gem nameSpec="{skill}" level="15" enabled="true"/></Skill>'
+        f'</Skills><Items activeItemSet="1">{gear}</Items></PathOfBuilding2>'
+    )
+    result = poe2_filter_generate(offline=True, preset=preset, pob=xml, slot="test", **options)
+    context = result["build_context"]
+    assert context["main_skill"] == skill
+    sim = FilterSimulator.from_text(result["filter_text"])
+
+    def match(base):
+        return sim.evaluate(SimulatedDropItem(base_type=base, item_level=83, area_level=82))
+
+    return context, match
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+@pytest.mark.parametrize(
+    "character,skill,weapons,offhands,base",
+    [
+        ("Ranger", "Armour Piercing Rounds", ["Crossbows"], [], "Siege Crossbow"),
+        ("Mercenary", "Ice Shot", ["Bows"], ["Quivers"], "Gemini Bow"),
+        ("Ranger", "Explosive Grenade", ["Crossbows"], [], "Siege Crossbow"),
+        ("Mercenary", "Spark", ["Wands", "Sceptres", "Staves"], ["Foci"], "Searing Wand"),
+        ("Ranger", "Fire Trap", ["Traps"], [], None),
+        ("Ranger", "Siege Ballista", [], [], None),
+        ("", "Siege Ballista", [], [], None),
+        ("Ranger", "Dark Effigy", [], [], None),
+    ],
+)
+def test_player_skill_without_native_data(
+    tmp_path, monkeypatch, preset, character, skill, weapons, offhands, base
+):
+    monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(tmp_path / "absent"))
+    context, match = _partial_skill_filter(tmp_path, monkeypatch, preset, character, skill)
+    assert context["weapon_filter_classes"] == weapons
+    assert context["offhand_filter_classes"] == offhands
+    for drop in ("Siege Crossbow", "Gemini Bow", "Searing Wand"):
+        hit = match(drop)
+        assert (hit.meta_type == "build_upgrade") == (drop == base)
+        if drop == base:
+            assert hit.action == "Show"
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+@pytest.mark.parametrize(
+    "skill,weapons",
+    [
+        ("Siege Ballista", ["Crossbows"]),
+        ("Armour Piercing Rounds", ["Crossbows"]),
+        ("Shockwave Totem", []),
+        ("Dark Effigy", []),
+        ("Ice Strike", ["Quarterstaves"]),
+    ],
+)
+def test_native_weapon_requirements_apply_to_player_action(
+    tmp_path, monkeypatch, preset, skill, weapons
+):
+    from poe2brain.discovery.mig.pob2_blindspot import find_pob2_src
+    from poe2brain.pob.bootstrap import is_pob2_commit_current
+
+    if not find_pob2_src() or not is_pob2_commit_current():
+        pytest.skip("Pinned PoB2 skill data not installed")
+    context, match = _partial_skill_filter(tmp_path, monkeypatch, preset, "Ranger", skill)
+    assert context["weapon_filter_classes"] == weapons
+    assert context["offhand_filter_classes"] == []
+    assert match("Gemini Bow").meta_type != "build_upgrade"
+    if weapons == ["Crossbows"]:
+        hit = match("Siege Crossbow")
+        assert (hit.action, hit.meta_type) == ("Show", "build_upgrade")
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+def test_equipped_weapon_and_explicit_filter_rule_take_priority(tmp_path, monkeypatch, preset):
+    gear = (
+        '<Item id="1">Rarity: NORMAL\nGemini Bow</Item>'
+        '<ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet>'
+    )
+    context, match = _partial_skill_filter(
+        tmp_path,
+        monkeypatch,
+        preset,
+        "Mercenary",
+        "Armour Piercing Rounds",
+        gear,
+        highlight_bases=["Siege Crossbow"],
+    )
+    assert context["weapon_filter_classes"] == ["Bows"]
+    assert context["offhand_filter_classes"] == ["Quivers"]
+    assert match("Gemini Bow").meta_type == "build_upgrade"
+    explicit = match("Siege Crossbow")
+    assert (explicit.action, explicit.meta_type) == ("Show", "custom_override")

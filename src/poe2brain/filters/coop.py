@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from poe2brain.config import get_gamedata_db_path, get_pob_slot_snapshot_path
-from poe2brain.discovery.snapshot import requirements
+from poe2brain.discovery.mig.pob2_blindspot import find_pob2_src
+from poe2brain.discovery.snapshot import _weapon_types, requirements
 from poe2brain.filters.grammar import (
     FilterGamedataIndex,
     get_filter_gamedata_index,
@@ -22,6 +23,7 @@ from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.tree import load_passive_tree_from_sqlite
 from poe2brain.models.filters import BuildFilterContext, SoundPackManifest, VisualThemeSpec
 from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml, inspect_pob2_xml_or_code
+from poe2brain.pob.bootstrap import is_pob2_commit_current
 from poe2brain.pob.local_sync import build_input_file
 
 if TYPE_CHECKING:
@@ -123,22 +125,49 @@ def merge_build_filter_contexts(contexts: Sequence[BuildFilterContext]) -> Build
     )
 
 
+@lru_cache(maxsize=2)
+def _native_weapon_requirements(src: Path) -> dict[str, str | None]:
+    """Only a single allowed weapon identifies a priority for a gearless character."""
+    result = {}
+    for skill_id, choices in _weapon_types(src).items():
+        # PoB2 uses Staff for the martial quarterstaff on attack skills.
+        weapon = choices[0] if len(choices) == 1 else None
+        result[skill_id] = "Quarterstaff" if weapon == "Staff" else weapon
+    return result
+
+
 def _skill_weapon_classes(skill: str, idx: FilterGamedataIndex) -> list[str]:
-    """Use the active gem's granted effects when class and weapon evidence are absent."""
+    """Resolve the player's action, excluding hidden projectiles and proxy attacks."""
+    # Loading ammunition and throwing traps can be the second granted effect.
     with GamedataDB(get_gamedata_db_path(), auto_sync=False) as db:
-        rows = db.query_all(
-            "SELECT g.tags_json, s.skill_types_json FROM gems g "
-            "JOIN gem_granted_effects e ON e.gem_id = g.id JOIN skill_mechanics s USING(skill_id) "
-            "WHERE g.is_live_poe2 = 1 AND g.gem_kind = 'active' AND g.name = ? COLLATE NOCASE",
+        row = db.query_one(
+            "SELECT g.tags_json, s.skill_id, s.skill_types_json FROM gems g "
+            "JOIN gem_granted_effects e ON e.gem_id = g.id "
+            "JOIN skill_effect_types s USING(skill_id) "
+            "WHERE g.is_live_poe2 = 1 AND g.gem_kind = 'active' AND g.name = ? COLLATE NOCASE "
+            "AND s.is_hidden = 0 ORDER BY e.effect_order LIMIT 1",
             (skill,),
         )
-    types = {t for row in rows for t in json.loads(row["skill_types_json"])}
-    tags = {t for row in rows for t in json.loads(row["tags_json"])}
-    needs = requirements(list(types), list(tags))
+    if not row:
+        return []
+    types = json.loads(row["skill_types_json"])
+    tags = json.loads(row["tags_json"])
+    if "UsedByProxy" in types or "UsedByTotem" in types:
+        return []
+    src = find_pob2_src()
+    if src and is_pob2_commit_current():
+        native = _native_weapon_requirements(src)
+        if row["skill_id"] in native:
+            weapon = native[row["skill_id"]]
+            fc = to_filter_class(weapon, idx) if weapon else None
+            return [fc] if fc in WEAPON_FILTER_CLASSES else []
+    if "SummonsTotem" in types:
+        return []
+    needs = requirements(types, tags)
     if needs:
         classes = [to_filter_class(req.removeprefix("weapon:").title(), idx) for req in needs]
         return [name for name in classes if name in WEAPON_FILTER_CLASSES]
-    if "spell" in tags and "attack" not in tags and types & {"Hit", "DamageOverTime"}:
+    if "spell" in tags and "attack" not in tags and set(types) & {"Hit", "DamageOverTime"}:
         return ["Wands", "Sceptres", "Staves"]
     return []
 
@@ -559,10 +588,10 @@ def _build_filter_context_from_parts(
 
     class_hint = f"{class_name or ''} {ascendancy_name or ''}".strip()
 
-    if not weapon_classes and main_skill and not class_hint:
+    if not weapon_classes and main_skill:
         weapon_classes = _skill_weapon_classes(main_skill, idx)
-    if not weapon_classes and class_hint:
-        def_w, def_o = _infer_class_weapon_and_offhand_defaults(f"{class_hint} {main_skill or ''}")
+    if not weapon_classes and not main_skill and class_hint:
+        def_w, def_o = _infer_class_weapon_and_offhand_defaults(class_hint)
         for wc in def_w:
             if wc not in weapon_classes:
                 weapon_classes.append(wc)
