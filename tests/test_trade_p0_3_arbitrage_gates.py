@@ -821,3 +821,27 @@ def test_cli_mcp_default_lane_and_receipts(scanner, monkeypatch, tmp_path):
     )
     assert mcp["rejection_counts"] == {"thin_market": 1}
     assert not mcp["opportunities"]
+
+
+@pytest.mark.parametrize("previous,current", [(100, 200), (200, 200), (200, 100)])
+def test_forced_budget_and_ladder_use_the_scanned_quote(scanner, monkeypatch, previous, current):
+    monkeypatch.setattr(common, "get_arbitrage_scanner", lambda: scanner)
+    economy = scanner.economy
+    economy.get_reference_rates.return_value = ReferenceRates(divine_exalted=previous)
+    snap = economy._ensure_snapshot.return_value
+    snap.rates = ReferenceRates(divine_exalted=current, chaos_exalted=8)
+    add(snap, "divine", current, 450, "chaos", current)
+    add(snap, "token", current * 0.75, 450, "chaos")
+    options = dict(league="Standard", lane="pure_exchange", force_refresh=True, live_books=False)
+    scan = trade_tools.poe2_scan_arbitrage(budget="100ex", **options)
+    assert scan["max_investment_divine"] == 100 / current
+    assert all(p["input_cost_exalted"] <= 100 for p in scan["opportunities"])
+    assert bool(scan["opportunities"]) == (current == 100)
+    economy._ensure_snapshot.assert_called_once_with("Standard", force_refresh=True)
+    economy._ensure_snapshot.reset_mock()
+    ladder = trade_tools.poe2_scan_arbitrage(
+        budget="2d", target_divine=10, gold_budget=1000, **options
+    )
+    assert ladder["starting_exalted"] == 2 * current
+    economy._ensure_snapshot.assert_called_once_with("Standard", force_refresh=True)
+    economy.get_reference_rates.assert_not_called()

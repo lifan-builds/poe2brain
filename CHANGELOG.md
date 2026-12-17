@@ -6,6 +6,7 @@
 - Trade2 checks the target weapon set and distinguishes a build’s main damage type from an explicit restriction. Grenade bonuses, Thorns and conditional helmet immunities only affect recommendations when the relevant requirements or preferences apply. PoB2 audits distinguish Life, Mana and general flask conditions.
 - Finishing comparisons use the requested affixes. Without a craftable target, matching offers remain available and the verdict stays empty. `poe2 craft semi-recipes` lists the crafting pools for a slot and accepts an exact base.
 - Market snapshots retain the age of cached source prices during an outage. A new reader retries expired feeds when service returns.
+- Exchange scans and ladders use one rate for budget conversion and opportunity sizing, including forced refreshes.
 
 ## [0.10.0](https://github.com/lifan-builds/poe2brain/compare/v0.9.0...v0.10.0) - 2026-12-17
 
