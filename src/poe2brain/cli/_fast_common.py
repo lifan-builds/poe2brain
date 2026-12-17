@@ -214,7 +214,7 @@ def _read_json_commit_fast_str(path: str) -> str | None:
         return None
     if not isinstance(data, dict):
         return None
-    raw = str(data.get("pob2_commit") or data.get("commit") or data.get("pob2_ref") or "").strip()
+    raw = str(data.get("pob2_commit", data.get("commit") or data.get("pob2_ref")) or "").strip()
     return raw or None
 
 
@@ -237,7 +237,7 @@ def _read_commit_marker_fast_str(marker_path: str) -> str | None:
             return None
         if isinstance(data, dict):
             val = str(
-                data.get("pob2_commit") or data.get("commit") or data.get("pob2_ref") or ""
+                data.get("pob2_commit", data.get("commit") or data.get("pob2_ref")) or ""
             ).strip()
             return val or None
         return None
@@ -707,9 +707,7 @@ def _fast_build_update_status_dict() -> dict[str, Any] | None:
     latest_ver = cached_latest or None
     latest_patch = _fast_clean_patch(cached.get("latest_poe2_patch"))
     override_patch = _fast_clean_patch(os.environ.get("POE2BRAIN_LIVE_PATCH"))
-    live_patch = (
-        override_patch or _fast_clean_patch(cached.get("live_poe2_patch")) or latest_patch
-    )
+    live_patch = override_patch or _fast_clean_patch(cached.get("live_poe2_patch")) or latest_patch
     checked_at = str(cached.get("checked_at") or "").strip() or None
 
     update_available = bool(
@@ -864,4 +862,3 @@ def _fast_version_json(
     ):
         return None
     return 0
-
