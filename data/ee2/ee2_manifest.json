@@ -1,16 +1,16 @@
 {
   "source_repo": "https://github.com/Kvan7/Exiled-Exchange-2",
   "license": "MIT",
-  "commit": "dc2a099b925dd3812540d1cf4188a3da0a8f68ea",
-  "stat_count": 3100,
-  "item_count": 4535,
+  "commit": "e5996c8160222fc7282bfc6db3e5d8902c522744",
+  "stat_count": 3127,
+  "item_count": 4574,
   "item_namespaces": {
-    "GEM": 1013,
-    "ITEM": 2614,
-    "UNIQUE": 908
+    "GEM": 1025,
+    "ITEM": 2635,
+    "UNIQUE": 914
   },
   "remnant_recipe_count": 164,
   "remnant_reward_count": 322,
   "item_drop_group_count": 115,
-  "official_trade2_stat_count": 9281
+  "official_trade2_stat_count": 9447
 }
