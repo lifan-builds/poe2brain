@@ -33,7 +33,7 @@ def test_gamedata_db_readonly_and_health(service: KnowledgeService) -> None:
     assert health.is_healthy is True
     assert health.patch == POE2_PATCH
     assert health.patch != "unknown"
-    assert health.client_version == "1.0.0.2"
+    assert health.client_version == "1.0.0.5"
     for table in GAMEDATA_TABLES:
         assert health.table_counts[table] > 0
 

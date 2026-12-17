@@ -738,6 +738,7 @@ def test_1_0_0c_mechanic_rules(ks: KnowledgeService, topic: str, rule: str) -> N
 def test_1_0_0c_renames_preserve_crafts_and_heal_filters(
     ks: KnowledgeService, old: str, new: str, zh: str
 ) -> None:
+    assert ks.db.query_one("SELECT id FROM base_items WHERE name = ?", (old,)) is None
     with ModPoolEngine() as engine:
         lever = engine.resolve_lever(new)
         assert lever == engine.resolve_lever(old) == engine.resolve_lever(zh)
@@ -753,6 +754,7 @@ def test_1_0_0c_renames_preserve_crafts_and_heal_filters(
 
 
 def test_1_0_0c_gem_quality_unique_mods_and_desert_adept(ks: KnowledgeService) -> None:
+    assert ks.inspect_gem("Blazing Glare", include_unobtainable=True).crit_chance == 7
     for name, expected in [
         ("Explosive Shot", "more Reload Speed (%): +20"),
         ("Perfect Draw", "increased Cooldown Recovery Rate (%): +20"),

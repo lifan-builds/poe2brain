@@ -192,7 +192,7 @@ def test_sqlite_meta_and_conquerors_inspectors(ks: KnowledgeService) -> None:
         conn.close()
 
     if meta.get("source_pipeline") == "direct-datc64":
-        assert meta["client_version"] == "1.0.0.2"
+        assert meta["client_version"] == "1.0.0.5"
         assert int(meta["gems_count"]) >= 1300
         assert int(meta["uniques_count"]) >= 525
         assert int(meta["crafting_levers_count"]) >= 310

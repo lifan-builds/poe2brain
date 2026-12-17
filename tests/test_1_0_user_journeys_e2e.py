@@ -47,7 +47,7 @@ DB = Path(__file__).resolve().parents[1] / "data" / "poe2.sqlite"
 @pytest.fixture(scope="module")
 def wiki() -> Iterator[KnowledgeService]:
     with GamedataDB(DB, auto_sync=False) as db:
-        assert db.get_meta()["client_version"] == "1.0.0.2"
+        assert db.get_meta()["client_version"] == "1.0.0.5"
         yield KnowledgeService(db)
 
 

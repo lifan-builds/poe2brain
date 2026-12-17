@@ -39,7 +39,7 @@
 
 | 玩家 / AI 常见痛点 | 直接问普通 AI / 手工查表 | 用 `poe2brain` (PoE2) |
 | :--- | :--- | :--- |
-| **拿流放 1 规则套流放 2** | 瞎编 75% 格挡、工艺台、已删除通货 | **离线 SQLite + FTS5 真值库（PoE2 `1.0.0.2` 瓦尔克拉斯征服者）**：918 条官方弹窗、118 张机制卡片、1,352 宝石 / 528 暗金 / 4,071 实装底材 / 16,443 词缀阶梯 / 5,073 天赋点、10 职业 / 27 升华、单次批量查证（`queries`/`topics`），**支持中文直接搜** |
+| **拿流放 1 规则套流放 2** | 瞎编 75% 格挡、工艺台、已删除通货 | **离线 SQLite + FTS5 真值库（PoE2 `1.0.0.5` 瓦尔克拉斯征服者）**：921 条官方弹窗、158 张机制卡片、1,352 宝石 / 528 暗金 / 3,822 实装底材 / 16,454 词缀阶梯 / 5,073 天赋点、10 职业 / 27 升华、单次批量查证（`queries`/`topics`），**支持中文直接搜** |
 | **抄到「PoB 战神」水货 BD** | 只看勾满药剂/满感电的虚假面板 | **本地后台真跑 PoB2（原生 `1_0` 天赋树，含决斗者/暗影刺客/深渊巫妖）**：一键**真实攻坚面板体检 (`pob audit`)**（抗性反转/无视抗性反协同审计、神谕必爆 50% 惩罚、1.0 新升华红字提示）+ 前 5 项配装瓶颈 |
 | **想找冷门 BD** | 翻来覆去都是那几套热门玩法 | **`poe2 discover run --live`** 扫描本地数据库，找出值得一试的机制组合，检查装备能否共存，标出 PoB2 可能漏算的效果。用 `poe2 ninja anomalies` 还能从已保存的 BD 里找出少见的搭配。 |
 | **市集换装怕翻车** | 两件装备单看都有提升，一起穿却不够精魂 | **`poe2 trade picks`** 按性价比挑装备。加 `--verify-pins` 核对链接是否只命中目标挂单，配合 `--from-build` 和 `--joint-cart` 在 PoB2 里整套试穿，检查换装顺序。 |
@@ -331,7 +331,7 @@ poe2 trade upgrades --equip-slot Boots --stat 'fire resistance >= 30' --include-
 三种优化均在已载入存档的临时副本上预览，保留原存档。`max_evals`（`--max-evals`）包含基线、候选方案和复核次数。天赋点数预算按退点和加点之和计算，始终检查属性需求。
 
 - PoB2 固定在 v0.26.0（`732031fad4`），支持陷阱制作、暗金盾牌技能和 Nightguard。本地补丁避免重复计算六个护符槽的效果，并更新了 Umbral Well 的 1.0 效果。
-- 1.0.0.2 的 118 张机制卡片涵盖全部基石天赋、Warband 选项和征服者的阵营、城堡与兵种，校验结果为 0 冲突。导入天赋树链接时会保留 `Lessons in War` 的 Warband 选择。
+- 1.0.0.5 的 158 张机制卡片涵盖全部基石天赋、Warband 选项和征服者的阵营、城堡与兵种，校验结果为 0 冲突。导入天赋树链接时会保留 `Lessons in War` 的 Warband 选择。
 - 用 `poe2_pob_export(fmt="learning_html")` 或 `poe2 pob export --format learning_html --out guide.html` 导出单文件交互式 BD 学习指南，离线查看技能、装备、防御和练级路线。
 - 用 `poe2_pob_audit(full=True)` 或 `poe2 pob audit --full --json` 查看 `defense_layers` 的三层防御分析，包括规避（Avoidance）、减伤（Mitigation）和恢复（Recovery）。
 - `poe2 pob hc-audit --client-log PATH --character NAME --death-recap TEXT` 以只读方式分析 `Client.txt` 中的游戏时长、区域和死亡记录。PoE2 1.0 记录自己死亡的格式是 `<角色名> has been slain.`，和队友死亡相同，所以需用 `--character`（MCP 为 `character_name`）指定角色名才会计入。用 MCP 时，将日志和可选的死亡回顾文本传给 `poe2_pob_hc_audit(client_log=..., character_name=..., death_recap=...)`，补充最近一次死亡的细节。
@@ -408,7 +408,7 @@ poe2 trade upgrades --equip-slot Boots --stat 'fire resistance >= 30' --include-
 | **精确做装词池概率 & 防砸词规划 (`craft odds/plan`)** | ✅ | ✅ | 离线计算概率与步骤。国服成本显示版本参考价，实际价格由玩家在国服市集核对 |
 | **实时市集按 PoB2 搜提升 & `poe.ninja` 榜单** | ✅ | ⏳ 评估中 | 目前接入国际服公开只读接口；国服实时物价后续视零 Cookie 合规接口可行性持续跟进 |
 
-- **PoE2 1.0.0（瓦尔克拉斯征服者）原生支持：** 已完整集成官方 1.0 天赋树（10 职业 / 27 升华，含决斗者、暗影刺客与深渊巫妖）、118 张 1.0 机制卡片、Lua 1.0 叠加层、一键多客户端技能安装（`poe2 setup-skill`）与 Claude Desktop `.mcpb` 打包（`scripts/build_mcpb.py`），并兼容旧 `0_5` PoB2 分享码只读迁移审计。
+- **PoE2 1.0.0（瓦尔克拉斯征服者）原生支持：** 已完整集成官方 1.0 天赋树（10 职业 / 27 升华，含决斗者、暗影刺客与深渊巫妖）、158 张 1.0 机制卡片、Lua 1.0 叠加层、一键多客户端技能安装（`poe2 setup-skill`）与 Claude Desktop `.mcpb` 打包（`scripts/build_mcpb.py`），并兼容旧 `0_5` PoB2 分享码只读迁移审计。
 - **近期路线图：** 按赛季实时物价自动刷新过滤器分级、持续深化国服只读数据生态适配。
 
 ---

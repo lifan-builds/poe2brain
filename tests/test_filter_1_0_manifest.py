@@ -133,7 +133,7 @@ def test_sqlite_gamedata_and_metadata_id_integration(ks: KnowledgeService) -> No
         conn.close()
 
     if meta.get("source_pipeline") == "direct-datc64":
-        assert meta["client_version"] == "1.0.0.2"
+        assert meta["client_version"] == "1.0.0.5"
         assert int(meta["base_items_count"]) >= 5000
         assert int(meta["augments_count"]) >= 315
         assert int(meta["crafting_levers_count"]) >= 315
