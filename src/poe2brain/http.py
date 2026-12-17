@@ -9,7 +9,6 @@ import logging
 import math
 import os
 import re
-import tempfile
 import threading
 import time
 import webbrowser
@@ -23,7 +22,7 @@ from urllib.parse import quote, urlencode, urlparse
 
 import httpx
 
-from poe2brain import impersonate
+from poe2brain import impersonate, snapshot_cache
 from poe2brain.config import GGG_TRADE2_WEB_BASE_URL, USER_AGENT, get_http_cache_dir
 
 RATE_LIMIT_SAFETY_BUFFER_SECONDS: float = 1.0
@@ -89,18 +88,14 @@ def is_cloudflare_challenge(response: httpx.Response) -> bool:
     if any(marker in body_low for marker in _CF_HTML_CHALLENGE_MARKERS):
         return True
     cf_header = bool(
-        response.headers.get("cf-ray")
-        or "cloudflare" in response.headers.get("server", "").lower()
+        response.headers.get("cf-ray") or "cloudflare" in response.headers.get("server", "").lower()
     )
     return (cf_header or "cloudflare" in body_low) and (
-        "<title>just a moment" in body_low
-        or "attention required! | cloudflare" in body_low
+        "<title>just a moment" in body_low or "attention required! | cloudflare" in body_low
     )
 
 
-def check_browser_challenge(
-    response: httpx.Response, *, browser_url: str | None = None
-) -> None:
+def check_browser_challenge(response: httpx.Response, *, browser_url: str | None = None) -> None:
     if not is_cloudflare_challenge(response):
         return
 
@@ -376,8 +371,12 @@ class GGGRateLimiter:
 
     def observe_response(self, response: httpx.Response, *, url: str, bucket: str) -> None:
         delay = self.update_from_headers(response.headers, url=url, bucket=bucket)
-        if (response.status_code == 429 and bucket.startswith("trade-")
-                and not delay and not is_cloudflare_challenge(response)):
+        if (
+            response.status_code == 429
+            and bucket.startswith("trade-")
+            and not delay
+            and not is_cloudflare_challenge(response)
+        ):
             self.update_from_headers(
                 {"Retry-After": str(TRADE_SEARCH_INTERVAL)}, url=url, bucket=bucket
             )
@@ -951,17 +950,8 @@ def _read_cache_envelope(path: Path) -> tuple[float, Any] | None:
 
 
 def _write_cache_envelope(path: Path, key: str, data: Any, now_epoch: float) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps({"cached_at": now_epoch, "key": key, "data": data}, ensure_ascii=False)
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".tmp_", suffix=".json")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(payload)
-        os.replace(tmp_name, path)
-    except Exception:
-        if os.path.exists(tmp_name):
-            os.unlink(tmp_name)
-        raise
+    snapshot_cache.write_atomic(path, payload.encode())
 
 
 def _stale_cache_entry(
@@ -1005,14 +995,10 @@ def get_cached_json(
     cache_path = _cache_file_path(cache_key, cache_dir=cache_dir) if use_disk_cache else None
     now_epoch = now_fn()
 
-    existing = (
-        None
-        if (force_refresh or cache_path is None)
-        else _read_cache_envelope(cache_path)
-    )
+    existing = None if (force_refresh or cache_path is None) else _read_cache_envelope(cache_path)
     if existing is not None:
         cached_at, data = existing
-        if now_epoch - cached_at <= ttl_seconds:
+        if snapshot_cache.fresh(cached_at, now_epoch, ttl_seconds):
             return data
 
     try:
@@ -1060,14 +1046,10 @@ async def aget_cached_json(
     cache_path = _cache_file_path(cache_key, cache_dir=cache_dir) if use_disk_cache else None
     now_epoch = now_fn()
 
-    existing = (
-        None
-        if (force_refresh or cache_path is None)
-        else _read_cache_envelope(cache_path)
-    )
+    existing = None if (force_refresh or cache_path is None) else _read_cache_envelope(cache_path)
     if existing is not None:
         cached_at, data = existing
-        if now_epoch - cached_at <= ttl_seconds:
+        if snapshot_cache.fresh(cached_at, now_epoch, ttl_seconds):
             return data
 
     try:

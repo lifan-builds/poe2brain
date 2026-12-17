@@ -123,12 +123,13 @@ return function(ctx)
 	end
 
 	-- Keep one successful calculation per operation on the active build only.
-	-- A slot switch, mutation, batch, or failed calculation drops all three.
+	-- A slot switch, mutation, batch, or failed calculation drops previous results.
 	local results = {}
 	local function dispatch(method, params)
 		local slot = ctx.activeSlot
 		local entry = ctx.slots[slot]
 		local cacheable = method == "list_valid_supports" or method == "rank_passive_notables"
+			or method == "rank_radius_jewel_sockets"
 			or (method == "audit_build" and not params.apply)
 		local key
 		if cacheable and entry and params.slot == slot then

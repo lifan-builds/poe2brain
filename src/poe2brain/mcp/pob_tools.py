@@ -311,9 +311,7 @@ def execute_pob_compare(
         guide = parse_guide_text(guide_text)
         current = slot_a or slot_b
         common.ensure_pob_slot_loaded(svc, slot=current, require_existing=True)
-        return {
-            "target_checklist": svc.compare_target_checklist(current, guide, dewater=dewater)
-        }
+        return {"target_checklist": svc.compare_target_checklist(current, guide, dewater=dewater)}
 
     slot_a = slot_a or "early"
     common.ensure_pob_slot_loaded(svc, slot=slot_a, require_existing=True)
@@ -410,8 +408,19 @@ def poe2_pob_compare(
     peers: list[str] | None = None,
     peer_filter: dict[str, Any] | None = None,
     guide_text: str | None = None,
+    build_a: str | None = None,
+    build_b: str | None = None,
 ) -> dict[str, Any]:
     """Compare slots (swap_safety.refund_now), a guide or Ninja peers."""
+    if build_a is not None or build_b is not None:
+        from poe2brain.pob.diff import diff_builds
+
+        def compare_inputs() -> dict:
+            if not build_a or not build_b:
+                raise ValueError("Supply both build_a and build_b")
+            return diff_builds(common.get_build_service(), build_a, build_b)
+
+        return common._safe_tool_call(compare_inputs, lang=lang)
     return common._safe_tool_call(
         lambda: execute_pob_compare(
             slot_a=slot_a,
@@ -596,6 +605,7 @@ def execute_pob_what_if(
     preset_save: str | None = None,
     preset_apply: str | None = None,
     preset_list: bool = False,
+    candidates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     from poe2brain.pob.what_if import combat_preset_diff, combat_presets, save_combat_preset
 
@@ -611,7 +621,12 @@ def execute_pob_what_if(
         set_config = combat_preset_diff(svc, slot, preset_apply) | common.parse_config_kv_pairs(
             set_config
         )
-    if optimize_goal is not None or solve_for is not None or target is not None:
+    if (
+        candidates is not None
+        or optimize_goal is not None
+        or solve_for is not None
+        or target is not None
+    ):
         from poe2brain.pob.what_if import execute_solve_for
 
         if (
@@ -634,6 +649,12 @@ def execute_pob_what_if(
             or apply
         ):
             raise ValueError("Use solve_for or optimize_goal separately from edits or scenarios")
+        if candidates is not None:
+            if any(v is not None for v in (solve_for, target, optimize_goal)):
+                raise ValueError("Use candidates separately from solve_for or optimize_goal")
+            from poe2brain.pob.what_if import compare_variants
+
+            return compare_variants(svc, candidates, slot=slot)
         if optimize_goal is not None:
             from poe2brain.pob.optimization import execute_optimization
 
@@ -659,9 +680,7 @@ def execute_pob_what_if(
             cand_p = Path(rhs_str).expanduser()
             if "\n" not in rhs_str and cand_p.is_file():
                 rhs_str = cand_p.read_text(encoding="utf-8")
-            resolved_equips[eq_s.strip()] = _normalize_pob2_item_text(
-                rhs_str.replace("\\n", "\n")
-            )
+            resolved_equips[eq_s.strip()] = _normalize_pob2_item_text(rhs_str.replace("\\n", "\n"))
 
     report = svc.what_if(
         slot=slot,
@@ -798,10 +817,12 @@ def poe2_pob_what_if(
     preset_save: str | None = None,
     preset_apply: str | None = None,
     preset_list: bool = False,
+    candidates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Preview edits. apply persists. Set solve_for with target or optimize_goal."""
     return common._safe_tool_call(
         lambda: execute_pob_what_if(
+            candidates=candidates,
             optimize_goal=optimize_goal,
             points=points,
             max_evals=max_evals,
@@ -1385,9 +1406,7 @@ def execute_pob_verify(
             cand_p = Path(rhs_str).expanduser()
             if "\n" not in rhs_str and cand_p.is_file():
                 rhs_str = cand_p.read_text(encoding="utf-8")
-            resolved_equips[eq_s.strip()] = _normalize_pob2_item_text(
-                rhs_str.replace("\\n", "\n")
-            )
+            resolved_equips[eq_s.strip()] = _normalize_pob2_item_text(rhs_str.replace("\\n", "\n"))
 
     if equip_slot:
         raw_single: str | None = None

@@ -71,6 +71,7 @@ _READ_ONLY_RPC_METHODS: frozenset[str] = frozenset(
         "snapshot_all_slots",
         "switch_slot",
         "simulate_what_if_fast",
+        "simulate_variants",
         "solve_for",
         "eval_uniques",
         "ablate_slots_batch",
@@ -1071,9 +1072,7 @@ class Pob2SocketDaemon:
                 main_active_skill=args.get("main_active_skill"),
                 gem_edits=[json.loads(edit) for edit in args.get("gem_edit", [])],
                 alloc_node_ids=list(args["alloc_node"]) if args.get("alloc_node") else None,
-                dealloc_node_ids=(
-                    list(args["dealloc_node"]) if args.get("dealloc_node") else None
-                ),
+                dealloc_node_ids=(list(args["dealloc_node"]) if args.get("dealloc_node") else None),
                 set_config=parse_config_kv_pairs(args.get("config_kv")) or None,
                 level=args.get("level"),
                 borrow_from_slot=borrow_from,
@@ -1108,9 +1107,7 @@ class Pob2SocketDaemon:
                 remove_mod_substrings=coerce_str_list(args.get("remove_mod")) or None,
                 set_quality=args.get("set_quality"),
                 alloc_node_ids=list(args["alloc_node"]) if args.get("alloc_node") else None,
-                dealloc_node_ids=(
-                    list(args["dealloc_node"]) if args.get("dealloc_node") else None
-                ),
+                dealloc_node_ids=(list(args["dealloc_node"]) if args.get("dealloc_node") else None),
                 set_config=parse_config_kv_pairs(args.get("config_kv")) or None,
                 level=args.get("level"),
             )
@@ -1454,9 +1451,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="poe2brain headless PoB2 warm socket daemon")
     parser.add_argument("--socket", type=Path, default=default_daemon_socket_path())
     parser.add_argument("--pid-file", type=Path, default=None)
-    parser.add_argument(
-        "--idle-timeout", type=float, default=DEFAULT_DAEMON_IDLE_SHUTDOWN_SECONDS
-    )
+    parser.add_argument("--idle-timeout", type=float, default=DEFAULT_DAEMON_IDLE_SHUTDOWN_SECONDS)
     parser.add_argument("--lazy", action="store_true")
     args = parser.parse_args()
 

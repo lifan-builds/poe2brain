@@ -10,7 +10,8 @@ import re
 import sqlite3
 from collections import defaultdict
 from collections.abc import Sequence
-from functools import lru_cache
+from dataclasses import dataclass
+from functools import cached_property, lru_cache
 from pathlib import Path
 
 from poe2brain.config import POE2_PATCH
@@ -81,9 +82,28 @@ def inspect_ascendancy(
     )
 
 
+@dataclass
+class _GemCatalog:
+    rows: list[sqlite3.Row]
+
+    @cached_property
+    def live(self):
+        return _index_gem_rows([row for row in self.rows if row["is_live_poe2"]])
+
+    @cached_property
+    def removed(self):
+        return _index_gem_rows([row for row in self.rows if not row["is_live_poe2"]])
+
+
 @lru_cache(maxsize=4)
-def _gem_index(
-    path: Path, mtime_ns: int
+def _gem_index(path: Path, mtime_ns: int) -> _GemCatalog:
+    """Share the synced rows with support matching, even on the first lookup."""
+    with GamedataDB(path, auto_sync=False) as db:
+        return _GemCatalog(db.query_all("SELECT * FROM gems"))
+
+
+def _index_gem_rows(
+    rows: list[sqlite3.Row],
 ) -> tuple[
     dict[str, list[sqlite3.Row]],
     dict[str, str],
@@ -93,10 +113,6 @@ def _gem_index(
     dict[tuple[bool, str], set[int]],
     list[sqlite3.Row],
 ]:
-    """Index each synced database once, including the joins used by gem inspection."""
-    with GamedataDB(path, auto_sync=False) as db:
-        rows = db.query_all("SELECT * FROM gems WHERE is_live_poe2 = 1")
-
     by_name: dict[str, list[sqlite3.Row]] = defaultdict(list)
     by_id: dict[str, str] = {}
     by_stem: dict[str, str] = {}
@@ -129,40 +145,6 @@ def _gem_index(
                 if tail.startswith("skillgem") and stem.endswith("support"):
                     by_stem.setdefault(stem.removesuffix("support"), name)
     return by_name, by_id, by_stem, tiers, recommended_by, tagged, rows
-
-
-@lru_cache(maxsize=4)
-def _unobtainable_gem_index(
-    path: Path, mtime_ns: int
-) -> tuple[
-    dict[str, list[sqlite3.Row]],
-    dict[str, str],
-    dict[str, str],
-]:
-    """Index non-live / 1.0-removed gems on demand (only queried after a live lookup miss)."""
-    with GamedataDB(path, auto_sync=False) as db:
-        rows = db.query_all("SELECT * FROM gems WHERE is_live_poe2 = 0")
-
-    by_name: dict[str, list[sqlite3.Row]] = defaultdict(list)
-    by_id: dict[str, str] = {}
-    by_stem: dict[str, str] = {}
-    for row in rows:
-        name = row["name"]
-        by_name[name.casefold()].append(row)
-        by_id[row["id"].casefold()] = name
-
-    for row in sorted(rows, key=lambda r: (r["support_tier"] or 99, len(r["id"]))):
-        name = row["name"]
-        for identifier in (row["id"], *json.loads(row["alias_ids_json"])):
-            key = identifier.casefold()
-            by_id.setdefault(key, name)
-            tail = key.rsplit("/", 1)[-1]
-            if tail.startswith(("supportgem", "skillgem")):
-                stem = tail.removeprefix("supportgem").removeprefix("skillgem")
-                by_stem.setdefault(stem, name)
-                if tail.startswith("skillgem") and stem.endswith("support"):
-                    by_stem.setdefault(stem.removesuffix("support"), name)
-    return by_name, by_id, by_stem
 
 
 def merge_gem_rows(
@@ -264,7 +246,7 @@ def merge_gem_rows(
 
     _, by_id, _, tiers, recommended_by, tagged, live_rows = _gem_index(
         db.db_path, db.db_path.stat().st_mtime_ns
-    )
+    ).live
     tier_variants = tiers.get(ROMAN_SUFFIX_RE.sub("", name), [])
     recommended_names: list[str] = []
     for sid in rec_support_ids:
@@ -558,7 +540,8 @@ def inspect_gem(
     q_norm = q.replace("\u2019", "'")
     path = db.ensure_db()
     mtime_ns = path.stat().st_mtime_ns
-    by_name, by_id, by_stem, *_ = _gem_index(path, mtime_ns)
+    catalog = _gem_index(path, mtime_ns)
+    by_name, by_id, by_stem, *_ = catalog.live
     stripped_sup = re.sub(r"\s+support$", "", q_norm, flags=re.IGNORECASE).strip()
     target = by_id.get(q_norm.casefold(), q_norm)
     tiered = tuple(f"{stripped_sup} {n}" for n in ("I", "II", "III"))
@@ -576,7 +559,7 @@ def inspect_gem(
     # Check non-live / 1.0-removed gems before raising LookupError so callers get a clear
     # [1.0已移除/不可获取] filtered summary by default or the full historical record with
     # include_unobtainable=True.
-    u_by_name, u_by_id, u_by_stem = _unobtainable_gem_index(path, mtime_ns)
+    u_by_name, u_by_id, u_by_stem, *_ = catalog.removed
     u_target = u_by_id.get(q_norm.casefold(), q_norm)
     u_rows: list[sqlite3.Row] | None = None
     for candidate in (u_target, stripped_sup, *tiered):

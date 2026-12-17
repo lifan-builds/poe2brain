@@ -64,7 +64,7 @@ def ninja_sync_cmd(
 def ninja_snapshots_cmd(
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     refresh: Annotated[
-        bool, typer.Option("--refresh", help="Bypass snapshot telemetry cache.")
+        bool, typer.Option("--refresh", "--no-cache", help="Bypass snapshot telemetry cache.")
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
@@ -308,7 +308,7 @@ def ninja_character_cmd(
         typer.Option("--audit", help="Run headless PoB2 dewatering audit on the character."),
     ] = False,
     refresh: Annotated[
-        bool, typer.Option("--refresh", help="Bypass 30-minute character PoB cache.")
+        bool, typer.Option("--refresh", "--no-cache", help="Bypass character PoB cache.")
     ] = False,
     full: FullOpt = False,
     json_output: JsonOpt = False,
@@ -372,7 +372,8 @@ def ninja_character_cmd(
                 cls = " / ".join(filter(None, (data["class_name"], data["ascendancy_name"])))
                 typer.echo(f"{data['level']} 级 {cls}，存档技能 {data['main_skill'] or '未知'}")
                 for key, label in (
-                    ("active_skills", "主动技能"), ("keystones", "核心天赋"),
+                    ("active_skills", "主动技能"),
+                    ("keystones", "核心天赋"),
                     ("ascendancy_notables", "升华天赋"),
                 ):
                     if data[key]:
@@ -560,9 +561,7 @@ def ninja_heatmap_cmd(
                 skill_report,
                 trap_report,
                 top_k=top_k,
-            ) + "".join(
-                f"\n> **{d['code']}**: {d['message']}\n" for d in payload["diagnostics"]
-            )
+            ) + "".join(f"\n> **{d['code']}**: {d['message']}\n" for d in payload["diagnostics"])
         return payload
 
     def _render(data: dict[str, Any]) -> None:
@@ -701,9 +700,7 @@ def ninja_heatmap_cmd(
                     "[yellow]PoB2 A/B Consensus Trap Audit: 0 candidates succeeded.[/yellow]"
                 )
             else:
-                console.print(
-                    "[dim]PoB2 A/B Consensus Trap Audit: No eligible candidates.[/dim]"
-                )
+                console.print("[dim]PoB2 A/B Consensus Trap Audit: No eligible candidates.[/dim]")
             for note in trap_notes:
                 console.print(f"  [yellow]Verification Note:[/yellow] {note}")
 

@@ -136,10 +136,11 @@ def execute_ninja_character(
 def poe2_ninja_snapshots(
     league: str = DEFAULT_LEAGUE,
     force_refresh: bool = False,
+    bypass_cache: bool = False,
 ) -> dict[str, Any]:
     """Live ladder snapshots."""
     return common._safe_tool_call(
-        lambda: execute_ninja_snapshots(league=league, force_refresh=force_refresh)
+        lambda: execute_ninja_snapshots(league=league, force_refresh=force_refresh or bypass_cache)
     )
 
 
@@ -156,6 +157,7 @@ def poe2_ninja_character(
     full: bool = False,
     lang: BuildLanguage | None = None,
     open_browser: bool = False,
+    bypass_cache: bool = False,
 ) -> dict[str, Any]:
     """Import character or build URL. Optionally probe timeline."""
     return common._safe_tool_call(
@@ -168,7 +170,7 @@ def poe2_ninja_character(
             load_into_pob=load_into_pob,
             slot=slot,
             audit=audit,
-            force_refresh=force_refresh,
+            force_refresh=force_refresh or bypass_cache,
             full=full,
         ),
         lang=lang,

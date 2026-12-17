@@ -412,6 +412,7 @@ def poe2_currency_price(
     category: str | None = None,
     history: bool = False,
     days: int = 7,
+    bypass_cache: bool = False,
 ) -> dict[str, Any]:
     """Prices in Ex. category=base samples normal ilvl 80+."""
 
@@ -421,15 +422,17 @@ def poe2_currency_price(
         require_text_for_socket_query(query)
         require_live_market(league, query=query, category=category)
         econ = common.get_economy_service()
-        rates = econ.get_reference_rates(league)
+        rates = (
+            econ.get_reference_rates(league, force_refresh=True)
+            if bypass_cache
+            else econ.get_reference_rates(league)
+        )
         freshness = (
             econ.get_snapshot_freshness(league) if hasattr(econ, "get_snapshot_freshness") else {}
         )
         if query.strip().lower() in ("rates", "reference", "all"):
             out_rates = rates.model_dump(mode="json")
-            if freshness:
-                out_rates["fetched_at"] = freshness["fetched_at"]
-                out_rates["data_age_seconds"] = freshness["data_age_seconds"]
+            out_rates.update(freshness)
             return out_rates
         quote = econ.get_price(query, league=league, category=category)
         if quote is None:
@@ -440,9 +443,7 @@ def poe2_currency_price(
             "chaos_exalted": rates.chaos_exalted,
             "divine_exalted": rates.divine_exalted,
         }
-        if freshness:
-            out["fetched_at"] = freshness["fetched_at"]
-            out["data_age_seconds"] = freshness["data_age_seconds"]
+        out.update(freshness)
         return out
 
     return common._safe_tool_call(_run)
@@ -482,6 +483,7 @@ def poe2_market_scan(
     since: str | None = None,
     date: str | None = None,
     item: str | None = None,
+    bypass_cache: bool = False,
 ) -> dict[str, Any]:
     """Movers, spreads and daily price replay."""
 
@@ -496,7 +498,11 @@ def poe2_market_scan(
                 limit=limit,
             )
         econ = common.get_economy_service()
-        rates = econ.get_reference_rates(league)
+        rates = (
+            econ.get_reference_rates(league, force_refresh=True)
+            if bypass_cache
+            else econ.get_reference_rates(league)
+        )
         freshness = (
             econ.get_snapshot_freshness(league) if hasattr(econ, "get_snapshot_freshness") else {}
         )
@@ -515,9 +521,7 @@ def poe2_market_scan(
             "count": len(opps),
             "opportunities": [o.model_dump(mode="json") for o in opps],
         }
-        if freshness:
-            out_scan["fetched_at"] = freshness["fetched_at"]
-            out_scan["data_age_seconds"] = freshness["data_age_seconds"]
+        out_scan.update(freshness)
         return out_scan
 
     return common._safe_tool_call(_run)
@@ -1101,6 +1105,7 @@ def execute_trade_link(
     sort: str | dict[str, str] | None = None,
     live: bool | None = None,
     open_browser: bool = False,
+    adaptive: bool = False,
     fetch_sample: int = 0,
     category: str | list[str] | None = None,
     base_type: str | None = None,
@@ -1229,6 +1234,8 @@ def execute_trade_link(
         search_trade_stats,
     )
 
+    if adaptive and (curate or include_semi_finished or shopping_list):
+        raise ValueError("Use adaptive with a single weighted link")
     if include_semi_finished:
         curate = True
     phase2_kwargs: dict[str, Any] = {
@@ -1559,6 +1566,7 @@ def execute_trade_link(
             sort=sort,
             live=live,
             fetch_sample=fetch_sample,
+            adaptive=adaptive,
             category=item_category,
             slot=slot,
             base_type=base_type,

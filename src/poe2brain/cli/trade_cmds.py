@@ -246,6 +246,7 @@ def econ_price_cmd(
         typer.Option("--category", help="Use base for clean ilvl 80+, unique for named gear."),
     ] = None,
     json_output: JsonOpt = False,
+    bypass_cache: Annotated[bool, typer.Option("--no-cache")] = False,
 ) -> None:
     """Look up live PoE2 CurrencyQuote normalized to {exalted, chaos, divine} (Exalted = 1.0)."""
 
@@ -255,7 +256,11 @@ def econ_price_cmd(
         require_text_for_socket_query(query)
         require_live_market(league, query=query, category=category)
         econ = get_economy_service()
-        rates = econ.get_reference_rates(league)
+        rates = (
+            econ.get_reference_rates(league, force_refresh=True)
+            if bypass_cache
+            else econ.get_reference_rates(league)
+        )
         quote = econ.get_price(query, league=league, category=category)
         if quote is None:
             raise KeyError(f"No market quote found for {query!r} in {league!r}.")
@@ -329,6 +334,7 @@ def econ_rate_limits_cmd(json_output: JsonOpt = False) -> None:
 def econ_rates_cmd(
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     json_output: JsonOpt = False,
+    bypass_cache: Annotated[bool, typer.Option("--no-cache")] = False,
 ) -> None:
     """Show live Exalted / Chaos / Divine reference ratios and active PoE2 leagues."""
 
@@ -337,8 +343,12 @@ def econ_rates_cmd(
 
         require_live_market(league, query="rates")
         econ = get_economy_service()
-        rates = econ.get_reference_rates(league)
-        leagues = econ.list_leagues()
+        rates = (
+            econ.get_reference_rates(league, force_refresh=True)
+            if bypass_cache
+            else econ.get_reference_rates(league)
+        )
+        leagues = econ.list_leagues(force_refresh=True) if bypass_cache else econ.list_leagues()
         return {
             "rates": rates.model_dump(mode="json"),
             "leagues": [lg.model_dump(mode="json") for lg in leagues],
@@ -373,12 +383,17 @@ def econ_scan_cmd(
     limit: Annotated[int, typer.Option("--limit", "-n", help="Max opportunities to return.")] = 20,
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     json_output: JsonOpt = False,
+    bypass_cache: Annotated[bool, typer.Option("--no-cache")] = False,
 ) -> None:
     """Scan high-liquidity PoE2 exchange movers, cross-source spreads, and chanceable Uniques."""
 
     def _compute() -> dict[str, Any]:
         econ = get_economy_service()
-        rates = econ.get_reference_rates(league)
+        rates = (
+            econ.get_reference_rates(league, force_refresh=True)
+            if bypass_cache
+            else econ.get_reference_rates(league)
+        )
         opps = econ.scan_market_opportunities(
             league=league,
             category=category,
@@ -458,7 +473,7 @@ def econ_bosses_cmd(
     ] = None,
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     force_refresh: Annotated[
-        bool, typer.Option("--refresh", help="Force live economy refresh.")
+        bool, typer.Option("--refresh", "--no-cache", help="Force live economy refresh.")
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
@@ -544,7 +559,7 @@ def econ_farming_cmd(
     ] = None,
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     force_refresh: Annotated[
-        bool, typer.Option("--refresh", help="Force live economy refresh.")
+        bool, typer.Option("--refresh", "--no-cache", help="Force live economy refresh.")
     ] = False,
     atlas_points: Annotated[
         int | None, typer.Option(min=0, help="Plan Atlas passives for each farming loop.")
@@ -1776,6 +1791,9 @@ def trade_link_cmd(
             ),
         ),
     ] = None,
+    adaptive: Annotated[
+        bool, typer.Option("--adaptive", help="Aim for 10–35 buyouts with a weighted search.")
+    ] = False,
     fetch_sample: Annotated[
         int,
         typer.Option(
@@ -1852,6 +1870,7 @@ def trade_link_cmd(
             live=live,
             open_browser=open_browser,
             fetch_sample=fetch_sample,
+            adaptive=adaptive,
             category=category,
             base_type=base_type,
             unique_name=unique_name,
@@ -1984,6 +2003,16 @@ def trade_link_cmd(
             f"[bold cyan]PoE2 Trade2 Link[/bold cyan] ({verified_tag}) — {data['summary']}",
             markup=True,
         )
+        if trace := data.get("convergence"):
+            for step in trace["steps"]:
+                console.print(
+                    f"  Sum ≥ {step['min_weight']:g} · {step['floor_ex']:g} Ex floor"
+                    f" · {step['count']} candidates"
+                )
+            if trace["inspected"] is not None:
+                console.print(
+                    f"  {trace['eligible_count']} of {trace['inspected']} inspected listings passed"
+                )
         console.print(f"  URL: {data['trade_url']}", markup=False, soft_wrap=True)
         if (
             data.get("query_id")

@@ -888,10 +888,7 @@ return function(ctx)
 		return lines
 	end
 
-	local function evalCalculatorBuildStats()
-		checkParentAlive()
-		local build = ctx.build
-		local env = build.calcsTab.calcs.buildOutput(build, "CALCULATOR")
+	local function calculatorStats(env)
 		local out = (env and env.player and env.player.output) or {}
 		out.EnergyShieldProtectsMana = (env and env.modDB and type(env.modDB.Flag) == "function")
 			and env.modDB:Flag(nil, "EnergyShieldProtectsMana")
@@ -904,6 +901,12 @@ return function(ctx)
 			end
 		end
 		return extractStatsTable(out, nil, env)
+	end
+
+	local function evalCalculatorBuildStats()
+		checkParentAlive()
+		local build = ctx.build
+		return calculatorStats(build.calcsTab.calcs.buildOutput(build, "CALCULATOR"))
 	end
 
 	local function computeWeaponSwapInfo(curStats)
@@ -1385,14 +1388,35 @@ return function(ctx)
 				build, origInput, rawStats, keepSet, enforcePinnacle
 			)
 
-			-- Evaluate marginal impact of each active culprit via single CALCULATOR pass (no OnFrame!)
+			-- buildOutput constructs a second environment for Full DPS. Config and
+			-- flask toggles cannot add a skill group to an empty Full DPS selection.
+			local hasFullDps = false
+			for _, group in ipairs(build.skillsTab.socketGroupList) do
+				if group.includeInFullDPS then hasFullDps = true; break end
+			end
+			local function dewaterStats()
+				local calcs = build.calcsTab.calcs
+				local env
+				if hasFullDps then
+					env = calcs.buildOutput(build, "CALCULATOR")
+				else
+					env = calcs.initEnv(build, "CALCULATOR")
+					calcs.perform(env)
+				end
+				return calculatorStats(env), env
+			end
+
 			local culprits = {}
+			local sustainableStats, sustainableEnv
 			for _, act in ipairs(actions) do
 				checkParentAlive()
 				resetStateTablesOnly()
 				act.apply()
 				ctx.build.configTab:BuildModList()
-				local stepStats = evalCalculatorBuildStats()
+				local stepStats, stepEnv = dewaterStats()
+				if #actions == 1 then
+					sustainableStats, sustainableEnv = stepStats, stepEnv
+				end
 				local stepDps = stepStats.EffectiveDPS
 				local stepEhp = stepStats.TotalEHP
 				local dpsDropPct = rawEffDps > 0 and ((rawEffDps - stepDps) / rawEffDps * 100.0) or 0.0
@@ -1430,12 +1454,12 @@ return function(ctx)
 				act.apply()
 			end
 			ctx.build.configTab:BuildModList()
-			local sustainableStats
 			if applyDewater then
 				ctx.refreshBuild()
 				sustainableStats = extractStatsTable()
-			else
-				sustainableStats = evalCalculatorBuildStats()
+				sustainableEnv = nil
+			elseif not sustainableStats then
+				sustainableStats, sustainableEnv = dewaterStats()
 			end
 
 			-- Evaluate alternate Weapon Set (Weapon Swap safety check) when swap weapons or passives exist
@@ -1530,7 +1554,7 @@ return function(ctx)
 			local activeSkillTelemetry = nil
 			local buffProvenance = {}
 			pcall(function()
-				local env = curBuild.calcsTab.calcs.buildOutput(curBuild, "CALCULATOR")
+				local env = sustainableEnv or curBuild.calcsTab.calcs.buildOutput(curBuild, "CALCULATOR")
 				local out = env and env.player and env.player.output or {}
 				local ms = env and env.player and env.player.mainSkill or nil
 				local ge = ms and ms.activeEffect and ms.activeEffect.grantedEffect or nil

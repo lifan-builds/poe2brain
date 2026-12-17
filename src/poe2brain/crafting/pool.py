@@ -6,6 +6,7 @@ import math
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -540,10 +541,13 @@ class ActionTransitionKernel:
                 (mod, 1 if lever.forced_mods else mod.weight)
                 for mod in entries
                 if self.can_apply_forced_mod(sub, mod, ItemRarity.RARE)
-                and (lever.forced_mods or (
-                    mod.required_level <= sub.ilvl
-                    and self._engine._is_tag_eligible(mod, sub.effective_tags())
-                ))
+                and (
+                    lever.forced_mods
+                    or (
+                        mod.required_level <= sub.ilvl
+                        and self._engine._is_tag_eligible(mod, sub.effective_tags())
+                    )
+                )
             ]
         return pools
 
@@ -564,8 +568,10 @@ class ActionTransitionKernel:
         cap = spec.max_item_level if spec else lever.max_item_level
         if cap is not None and state.ilvl > cap:
             raise ValueError(f"{lever.name} has max item level {cap}, got ilvl={state.ilvl}")
-        if spec and spec.rule.item_classes and not self._engine.lever_matches_base_class(
-            state.base, lever
+        if (
+            spec
+            and spec.rule.item_classes
+            and not self._engine.lever_matches_base_class(state.base, lever)
         ):
             if spec.kind != OperatorKind.DESECRATION_BONE:
                 raise ValueError(
@@ -741,10 +747,9 @@ class ActionTransitionKernel:
             note_parts = [f"floor={floor}"]
             if flags.side_con is not None:
                 note_parts.append(f"side={flags.side_con.value}")
-            has_both_sides = (
-                any(m.affix_side == AffixSide.PREFIX for m, w in elig if w > 0)
-                and any(m.affix_side == AffixSide.SUFFIX for m, w in elig if w > 0)
-            )
+            has_both_sides = any(
+                m.affix_side == AffixSide.PREFIX for m, w in elig if w > 0
+            ) and any(m.affix_side == AffixSide.SUFFIX for m, w in elig if w > 0)
             if side_split and has_both_sides:
                 note_parts.append("side_split=50/50")
 
@@ -1796,8 +1801,7 @@ class ActionTransitionKernel:
             return False
         if rule.guaranteed:
             if not any(
-                m.mod_id != MARK_OF_ABYSS_MOD_ID
-                and (target_ids is None or m.mod_id in target_ids)
+                m.mod_id != MARK_OF_ABYSS_MOD_ID and (target_ids is None or m.mod_id in target_ids)
                 for m in self._catalog.forced_mod_entries(state.base, sp.lever)
             ):
                 return False
@@ -2066,7 +2070,7 @@ class ModPoolEngine:
     def _lookup_forced_mod_entry(self, base: BaseItemEntry, lever: LeverEntry) -> ModEntry | None:
         return self._catalog.lookup_forced_mod_entry(base, lever)
 
-    def _is_tag_eligible(self, mod: ModEntry, effective_tags: set[str]) -> bool:
+    def _is_tag_eligible(self, mod: ModEntry, effective_tags: set[str] | frozenset[str]) -> bool:
         if not mod.spawn_weights:
             if (
                 "fire" in mod.mod_tags
@@ -2108,6 +2112,23 @@ class ModPoolEngine:
                 return w > 0
         return True
 
+    @cached_property
+    def spawn_pool(self):
+        return lru_cache(maxsize=128)(self._spawn_pool)
+
+    def _spawn_pool(
+        self, slug: str, pool: str, ilvl: int, tags: frozenset[str], boss_tag: str | None
+    ) -> tuple[ModEntry, ...]:
+        """Resolve static spawn rules once per base for both graph expansion and rolls."""
+        return tuple(
+            mod
+            for mod in self.get_mod_tiers(slug, pool)
+            if mod.affix_side in (AffixSide.PREFIX, AffixSide.SUFFIX)
+            and mod.required_level <= ilvl
+            and (boss_tag is None or mod.boss_tag == boss_tag)
+            and self._is_tag_eligible(mod, tags)
+        )
+
     def eligible_pool(
         self,
         state: CraftingState,
@@ -2138,22 +2159,15 @@ class ModPoolEngine:
         candidates: list[tuple[ModEntry, int]] = []
 
         for pname in pools_to_scan:
-            for mod in self.get_mod_tiers(state.base.poe2db_slug, pname):
+            for mod in self.spawn_pool(
+                state.base.poe2db_slug, pname, state.ilvl, frozenset(eff_tags), boss_tag
+            ):
                 if mod.affix_side == AffixSide.PREFIX and not open_p:
                     continue
                 if mod.affix_side == AffixSide.SUFFIX and not open_s:
                     continue
-                if mod.affix_side not in (AffixSide.PREFIX, AffixSide.SUFFIX):
+                if not blocked_fams.isdisjoint(mod.families):
                     continue
-                if mod.required_level > state.ilvl:
-                    continue
-                if boss_tag is not None and mod.boss_tag != boss_tag:
-                    continue
-                if any(f in blocked_fams for f in mod.families):
-                    continue
-                if not self._is_tag_eligible(mod, eff_tags):
-                    continue
-
                 w = mod.weight
                 if boss_tag is not None and pname == "desecrated":
                     w = 1000
@@ -2363,9 +2377,7 @@ class ModPoolEngine:
                             "min_ilvl": e.required_level,
                             "weight": e.weight,
                             "side_share_pct": (
-                                round((e.weight / side_total) * 100.0, 4)
-                                if side_total > 0
-                                else 0.0
+                                round((e.weight / side_total) * 100.0, 4) if side_total > 0 else 0.0
                             ),
                             "pool_share_pct": (
                                 round((e.weight / total_weight) * 100.0, 4)

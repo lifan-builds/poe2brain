@@ -450,7 +450,7 @@ class NinjaBuildsService:
             cache_dir=self.cache_dir,
             client=self.http_client,
             force_refresh=force_refresh,
-            allow_stale_on_error=True,
+            allow_stale_on_error=not force_refresh,
             now_fn=self._now_fn,
         )
 
@@ -489,7 +489,7 @@ class NinjaBuildsService:
             cache_dir=self.cache_dir,
             client=self.http_client,
             force_refresh=force_refresh,
-            allow_stale_on_error=True,
+            allow_stale_on_error=not force_refresh,
             now_fn=self._now_fn,
         )
         if isinstance(envelope, Mapping) and isinstance(envelope.get("code"), str):
@@ -608,7 +608,7 @@ class NinjaBuildsService:
         if refresh_live_top > 0 and ranked.top_records:
             # A fresh export can invalidate a cached damage group or change its DPS.
             ranked = _filter_and_rank_builds(
-                [*ranked.top_records, *ranked.matched[len(ranked.top_records):]],
+                [*ranked.top_records, *ranked.matched[len(ranked.top_records) :]],
                 query,
                 primary_snap=primary_snap,
                 limit=limit,

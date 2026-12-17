@@ -7,7 +7,7 @@
 [![CI (Windows + macOS)](https://img.shields.io/github/actions/workflow/status/lifan-builds/poe2brain/ci.yml?branch=main&style=flat-square&label=CI%20Windows%20%2B%20macOS)](https://github.com/lifan-builds/poe2brain/actions/workflows/ci.yml)
 [![准确率基准](https://img.shields.io/badge/PoE2Bench-27.3%25%20%E2%86%92%20100%25-22c55e?style=flat-square)](#准确率实测接入-poe2brain-前后对比)
 [![游戏支持](https://img.shields.io/badge/游戏-流放之路2%20(PoE2)-d4a24c?style=flat-square)](https://github.com/lifan-builds/poe2brain)
-[![64 个 MCP 工具和 146 个 CLI 命令](https://img.shields.io/badge/64%20个%20MCP%20工具-146%20个%20CLI%20命令-38bdf8?style=flat-square)](#完整工具与命令速查)
+[![64 个 MCP 工具和 148 个 CLI 命令](https://img.shields.io/badge/64%20个%20MCP%20工具-148%20个%20CLI%20命令-38bdf8?style=flat-square)](#完整工具与命令速查)
 [![平台](https://img.shields.io/badge/支持系统-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square)](#windows--macos-3-分钟上手)
 [![免费开源](https://img.shields.io/badge/协议-GPL--3.0--only%20完全免费开源-e11d48?style=flat-square)](LICENSE)
 
@@ -35,7 +35,7 @@
 
 直接拿通用大模型问《流放之路 2》配装、做装或市集捡漏，90% 会翻车：AI 会用流放 1 的老黄历告诉你「75% 格挡上限」「改造石洗词缀」「用工艺台」「用已删除的同质化预兆」，甚至把 PoB 战神勾选的虚高面板当成真实伤害。
 
-**`poe2brain`** 是一套 **完全免费开源、跨平台（Windows 零编译）** 的 PoE2 专属智能引擎：同一套核心同时提供 **146 个 CLI 命令**（`poe2`）与 **64 个 MCP 工具**（`poe2brain-mcp`），把本地后台真跑的 **Path of Building 2**、离线同步的 PoE2 真值数据库、实时市集按 PoB2 权重找提升、做装期望求解器和防崩过滤器工坊直接交给你的 AI 助手。
+**`poe2brain`** 是一套 **完全免费开源、跨平台（Windows 零编译）** 的 PoE2 专属智能引擎：同一套核心同时提供 **148 个 CLI 命令**（`poe2`）与 **64 个 MCP 工具**（`poe2brain-mcp`），把本地后台真跑的 **Path of Building 2**、离线同步的 PoE2 真值数据库、实时市集按 PoB2 权重找提升、做装期望求解器和防崩过滤器工坊直接交给你的 AI 助手。
 
 | 玩家 / AI 常见痛点 | 直接问普通 AI / 手工查表 | 用 `poe2brain` (PoE2) |
 | :--- | :--- | :--- |
@@ -118,7 +118,7 @@ uv run poe2 ninja search --preset sleeper --limit 5
 ```mermaid
 flowchart TB
     A["玩家 & AI 助手<br/>Claude Code · Cursor · Antigravity · Codex · Cherry Studio"]
-    A -->|JSON 命令行| CLI["poe2 (146 个命令)"]
+    A -->|JSON 命令行| CLI["poe2 (148 个命令)"]
     A -->|MCP 协议| MCP["poe2brain-mcp (默认 6 个 / 全量 64 个)"]
     CLI --> CORE["Python 3.12+ 强类型核心引擎"]
     MCP --> CORE
@@ -334,7 +334,11 @@ poe2 trade upgrades --equip-slot Boots --stat 'fire resistance >= 30' --include-
 
 找底子可用 `--empty-prefix`、`--empty-suffix`、`--prefix-count`、`--suffix-count`，也可用 `--semi-finished-preset` 选择 `magic_essence`、`exact1_alloy`、`open_desecrate` 或 `3pref_battle`。匿名查词缀数量时会去掉加权组和卖家限制，按崇高石等价预算查各币种。MCP 的 `poe2_trade_link` 和 `poe2_find_upgrades` 传 `include_semi_finished=true` 即可比价。
 
-64 个 MCP 工具与 146 个 CLI 命令共用同一套引擎。CLI 还提供 `trade picks`、`ninja heatmap`、`filter simulate`、`craft mods`、`pob equip`、`pob slots`、`ninja anomalies` 和 `translate` 等本地工具。
+用 `poe2 pob diff early.xml latest.xml` 并排看两套构筑，或用 `poe2 pob sync-verify latest --dir Builds` 核对桌面版文件和 SHA-256。`pob what-if` 可重复传入 `--candidate`，在同一套构筑上分别试算装备、天赋和战斗条件。
+
+`poe2 trade link --category ring --weight life:1 --max-price 1d --adaptive --json` 最多搜三次，目标是 10–35 条可立即购买的候选。实际通过本地筛选的数量见 `convergence.eligible_count`。物价、过滤器和角色快照默认缓存两分钟，用 `--no-cache` 刷新。
+
+64 个 MCP 工具与 148 个 CLI 命令共用同一套引擎。CLI 还提供 `trade picks`、`ninja heatmap`、`filter simulate`、`craft mods`、`pob equip`、`pob slots`、`ninja anomalies` 和 `translate` 等本地工具。
 
 三种优化均在已载入存档的临时副本上预览，保留原存档。`max_evals`（`--max-evals`）包含基线、候选方案和复核次数。天赋点数预算按退点和加点之和计算，始终检查属性需求。
 

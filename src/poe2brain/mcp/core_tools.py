@@ -253,6 +253,7 @@ def poe2_trade_link(
     slot: str | None = None,
     pob_objective: str | None = None,
     shopping_list: list[dict[str, Any]] | None = None,
+    adaptive: bool = False,
 ) -> dict[str, Any]:
     """Curate Top-K value picks or build Trade2 links."""
     from poe2brain.mcp.trade_tools import execute_trade_link
@@ -270,6 +271,7 @@ def poe2_trade_link(
             live=live,
             open_browser=open_browser,
             fetch_sample=fetch_sample,
+            adaptive=adaptive,
             category=category,
             base_type=base_type,
             unique_name=unique_name,

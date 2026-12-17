@@ -468,7 +468,8 @@ class KnowledgeService:
                 (
                     "gem",
                     "SELECT id, name AS title, gem_kind AS category FROM gems "
-                    "WHERE " + ("" if include_unobtainable else "is_live_poe2 = 1 AND ")
+                    "WHERE "
+                    + ("" if include_unobtainable else "is_live_poe2 = 1 AND ")
                     + "name LIKE ? LIMIT 12",
                     (like_prefix,),
                 ),
@@ -1071,7 +1072,7 @@ class KnowledgeService:
                 return None
             # merge_gem_rows uses this same index for tags and recommendations.
             path = self.db.db_path
-            by_name, *_ = _gem_index(path, path.stat().st_mtime_ns)
+            by_name, *_ = _gem_index(path, path.stat().st_mtime_ns).live
             name = row["name"]
             siblings = [r for r in by_name.get(name.casefold(), ()) if r["name"] == name]
             merged = self._merge_gem_rows(siblings or [row], obtainable=is_live)

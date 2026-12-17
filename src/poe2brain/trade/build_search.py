@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from poe2brain.pob.bridge import Pob2Bridge
+from poe2brain.pob.profile import BuildSemanticProfile
 from poe2brain.pob.service import BuildService
 from poe2brain.pob.slots import (
     ARMOUR_SLOTS,
@@ -282,7 +283,7 @@ def build_preferences(
     measured = None
     with BuildService(bridge=Pob2Bridge(use_daemon=False), owns_bridge=True) as service:
         character = service.load_build(source)
-        summary = service.inspect_build()
+        summary = service.inspect_build(include_item_raw=True)
         raw = summary.get("raw_pob_stats") or {}
         if is_jewel and not resolved_slot:
             resolved_slot = _find_allocated_jewel_slot(summary)
@@ -405,6 +406,7 @@ def build_preferences(
         "skill": character.main_skill,
         "damage_type": dmg_type,
         "archetype": archetype,
+        "semantic_profile": BuildSemanticProfile.from_summary(summary).model_dump(mode="json"),
         "missing_resistance": gaps,
         "spirit_deficit": deficit,
         "max_level": None if is_jewel else character.level,

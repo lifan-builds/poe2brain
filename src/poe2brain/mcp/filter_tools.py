@@ -443,6 +443,7 @@ def execute_filter_generate(
     league: str = DEFAULT_LEAGUE,
     offline: bool = False,
     include_text: bool = False,
+    bypass_cache: bool = False,
 ) -> dict[str, Any]:
     from poe2brain.filters.cn_very_strict import PRESET
     from poe2brain.filters.preview import install_filter_bundle, render_filter_preview_html
@@ -491,6 +492,7 @@ def execute_filter_generate(
             min_unique_ex=min_unique_ex,
             sound_mode=sound_mode,
             use_live_economy=not offline,
+            bypass_cache=bypass_cache,
             offline_snapshot=Path(offline_snapshot).expanduser() if offline_snapshot else None,
             output_path=resolved_out,
             filter_name=filter_name,
@@ -551,6 +553,7 @@ def execute_filter_generate(
         sound_pack=sound_pack,
         league=league,
         use_live_economy=not offline,
+        bypass_cache=bypass_cache,
         build_context=build_ctx,
         custom_rules=custom_rules,
         output_path=resolved_out,
@@ -1033,6 +1036,7 @@ def poe2_filter_generate(
     min_unique_ex: float = 3.0,
     sound_mode: str = "native",
     offline_snapshot: str | None = None,
+    bypass_cache: bool = False,
 ) -> dict[str, Any]:
     """Generate a filter. Use preset cn-very-strict for Chinese live tiers or offline_snapshot."""
     return common._safe_tool_call(
@@ -1067,6 +1071,7 @@ def poe2_filter_generate(
             filter_name=filter_name,
             league=league,
             offline=offline,
+            bypass_cache=bypass_cache,
             include_text=include_text,
         )
     )

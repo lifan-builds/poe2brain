@@ -129,6 +129,7 @@ class FilterGenerator:
         league: str = DEFAULT_LEAGUE,
         *,
         use_live_economy: bool = True,
+        bypass_cache: bool = False,
         price_overrides_exalted: Mapping[str, float] | None = None,
     ) -> tuple[dict[str, float], dict[str, tuple[float, float]], str]:
         """Returns `(stackable_prices_ex, unique_base_min_max_ex, price_source_label)`.
@@ -136,7 +137,9 @@ class FilterGenerator:
         Merged prices first, else the pinned or last downloaded market snapshot;
         with neither, prices stay empty and the filter uses class-default tiers.
         """
-        payload, source = self.market_slice(league, use_live_economy=use_live_economy)
+        payload, source = self.market_slice(
+            league, use_live_economy=use_live_economy, bypass_cache=bypass_cache
+        )
         market = market_prices(payload)
         prices = market.currency if payload else {}
         unique_base_prices = {}
@@ -155,7 +158,12 @@ class FilterGenerator:
         return prices, unique_min_max, source
 
     def market_slice(
-        self, league: str, *, use_live_economy: bool, offline_snapshot: Path | None = None
+        self,
+        league: str,
+        *,
+        use_live_economy: bool,
+        bypass_cache: bool = False,
+        offline_snapshot: Path | None = None,
     ) -> tuple[Mapping[str, Any], str]:
         """Keep unique names and base types together until the preset decides how to group them."""
         league = normalize_league_name(league)
@@ -173,13 +181,18 @@ class FilterGenerator:
 
             economy = self.economy_service or EconomyService()
             try:
-                snap = economy._ensure_snapshot(league)
+                snap = (
+                    economy._ensure_snapshot(league, force_refresh=True)
+                    if bypass_cache
+                    else economy._ensure_snapshot(league)
+                )
                 return (
                     economy.export_market_slice(snap),
                     f"{league} market as of {snap.updated_at}",
                 )
             except (httpx.HTTPError, OSError):
-                pass
+                if bypass_cache:
+                    raise
             finally:
                 if self.economy_service is None:
                     economy.close()
@@ -198,6 +211,7 @@ class FilterGenerator:
         min_unique_ex: float = 3.0,
         sound_mode: str = "native",
         use_live_economy: bool = True,
+        bypass_cache: bool = False,
         offline_snapshot: Path | None = None,
         output_path: Path | None = None,
         filter_name: str | None = None,
@@ -207,7 +221,10 @@ class FilterGenerator:
         from poe2brain.filters.live_pricing import tier_prices
 
         payload, source = self.market_slice(
-            league, use_live_economy=use_live_economy, offline_snapshot=offline_snapshot
+            league,
+            use_live_economy=use_live_economy,
+            bypass_cache=bypass_cache,
+            offline_snapshot=offline_snapshot,
         )
         prices = tier_prices(
             self.index, payload, min_currency_ex=min_currency_ex, min_unique_ex=min_unique_ex
@@ -317,6 +334,7 @@ class FilterGenerator:
         require_custom_sounds: bool = False,
         league: str = DEFAULT_LEAGUE,
         use_live_economy: bool = True,
+        bypass_cache: bool = False,
         price_overrides_exalted: Mapping[str, float] | None = None,
         pob_code: str | None = None,
         pob_codes: Sequence[str] | None = None,
@@ -356,6 +374,7 @@ class FilterGenerator:
         prices_ex, unique_min_max, price_source = self.collect_market_prices(
             league=league,
             use_live_economy=use_live_economy,
+            bypass_cache=bypass_cache,
             price_overrides_exalted=price_overrides_exalted,
         )
 

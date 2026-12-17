@@ -1669,6 +1669,13 @@ def pob_what_if_cmd(
             help="Also transplant mainSkill gem links from --borrow-from.",
         ),
     ] = False,
+    candidate: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--candidate",
+            help="Repeat JSON with equip_items, alloc_node_ids, dealloc_node_ids or set_config.",
+        ),
+    ] = None,
     scenario_matrix: Annotated[
         bool,
         typer.Option(
@@ -1705,17 +1712,34 @@ def pob_what_if_cmd(
             include_scenario_matrix=scenario_matrix,
             apply=apply,
         )
-        if solve_for is not None or target is not None:
+        if candidate or solve_for is not None or target is not None:
             from poe2brain.mcp.pob_tools import execute_pob_what_if as execute_what_if
 
             if equip_slot or item_text or item_file:
                 raise ValueError("Use --solve-for separately from an item swap")
-            return execute_what_if(**changes, solve_for=solve_for, target=target)
+            return execute_what_if(
+                **changes,
+                candidates=[json.loads(change) for change in candidate] if candidate else None,
+                solve_for=solve_for,
+                target=target,
+            )
         return execute_pob_what_if(
             **changes, equip_slot=equip_slot, item_text=item_text, item_file=item_file
         )
 
     def _render(data: dict[str, Any]) -> None:
+        if candidate:
+            table = Table("Variant", "DPS", "EHP", "Life", "ES")
+            for row in [{"label": "Baseline", "stats": data["baseline"]}, *data["results"]]:
+                table.add_row(
+                    row["label"],
+                    *[
+                        f"{row['stats'][key]:,.1f}"
+                        for key in ("effective_dps", "total_ehp", "life", "energy_shield")
+                    ],
+                )
+            console.print(table)
+            return
         if solve_for is not None:
             stat = data["stat"]
             before, after = data["before_stats"][stat], data["after_stats"][stat]
@@ -2878,3 +2902,83 @@ def pob_verify_cmd(
     _run_cli(json_output, _compute, _render, lang=lang)
     if mismatch_exit:
         raise typer.Exit(code=1)
+
+
+@pob_app.command("sync-verify")
+def pob_sync_verify_cmd(
+    target: str,
+    builds_dir: Annotated[Path | None, typer.Option("--dir")] = None,
+    sha256: Annotated[str | None, typer.Option("--sha256", help="Expected file digest.")] = None,
+    json_output: JsonOpt = False,
+) -> None:
+    """Verify an exact desktop build name or XML path under Builds."""
+    from poe2brain.pob.local_sync import verify_desktop_build
+
+    def render(row: dict) -> None:
+        console.print(f"{row['path']}  ({row['size_bytes']} bytes, valid XML)", markup=False)
+        console.print(
+            f"{row['character_name'] or row['name']} · level {row['level']} {row['class_name']}",
+            markup=False,
+        )
+        console.print(f"SHA-256  {row['sha256']}", soft_wrap=True)
+
+    _run_cli(
+        json_output,
+        lambda: verify_desktop_build(target, builds_dir=builds_dir, sha256=sha256),
+        render,
+    )
+
+
+@pob_app.command("diff")
+def pob_diff_cmd(
+    build_a: str,
+    build_b: str,
+    builds_dir: Annotated[Path | None, typer.Option("--dir", help="Desktop Builds folder.")] = None,
+    json_output: JsonOpt = False,
+) -> None:
+    """Compare XML files, saved builds or PoB2 share codes."""
+    from rich.text import Text
+
+    from poe2brain.pob.diff import diff_builds
+    from poe2brain.pob.service import get_default_build_service
+
+    def render(data: dict) -> None:
+        table = Table("Metric", "A", "B", "B − A")
+        for metric, row in data["stats"].items():
+            table.add_row(metric, f"{row['a']:,.2f}", f"{row['b']:,.2f}", f"{row['delta']:+,.2f}")
+        console.print(table)
+
+        def display(value: Any) -> str:
+            if isinstance(value, list):
+                return "\n".join(map(display, value)) or "—"
+            if isinstance(value, dict):
+                return "\n".join(f"{k}  {display(v)}" for k, v in value.items()) or "—"
+            if isinstance(value, bool):
+                return "on" if value else "off"
+            return "—" if value is None else str(value)
+
+        changes = Table("Changes", "A", "B", show_lines=True)
+        for key in ("passives", "keystones"):
+            row = data[key]
+            if row["removed"] or row["added"]:
+                changes.add_row(
+                    key,
+                    Text(", ".join(map(str, row["removed"])) or "—"),
+                    Text(", ".join(map(str, row["added"])) or "—"),
+                )
+        for key in ("gear", "skills", "profile"):
+            for name, pair in data[key].items():
+                changes.add_row(
+                    Text(f"{key} · {name}"),
+                    *(Text(display(pair[side])) for side in ("a", "b")),
+                )
+        changes.add_row(
+            "Conditions", *(Text(display(data["conditions"][side])) for side in ("a", "b"))
+        )
+        console.print(changes)
+
+    _run_cli(
+        json_output,
+        lambda: diff_builds(get_default_build_service(), build_a, build_b, builds_dir=builds_dir),
+        render,
+    )

@@ -266,6 +266,7 @@ def filter_generate_cmd(
         ),
     ] = False,
     json_output: JsonOpt = False,
+    bypass_cache: Annotated[bool, typer.Option("--no-cache")] = False,
 ) -> None:
     """Generate a native filter. Use --preset cn-very-strict for Chinese live-price tiers."""
 
@@ -303,6 +304,7 @@ def filter_generate_cmd(
             filter_name=filter_name,
             league=league,
             offline=offline,
+            bypass_cache=bypass_cache,
             include_text=include_text,
         )
 

@@ -788,6 +788,7 @@ def _equipped_metric(
     semantic: BuildSemanticProfile | None = None,
 ) -> tuple[float | None, Callable[[ParsedItem], float | None]]:
     """Use the same units for both sides, even if only one weapon has panel DPS."""
+    exclude_physical = semantic and "physical" in semantic.dead_damage_types
     dead = [m for m in equipped.mods if _dead_affix(m.raw_text, profile, semantic)]
     if dead:
         kept = [m for m in equipped.mods if m not in dead]
@@ -810,8 +811,14 @@ def _equipped_metric(
         equipped = equipped.model_copy(update=updates)
 
     def metric(item: ParsedItem) -> float | None:
+        if exclude_physical:
+            item = item.model_copy(update={"physical_dps": None, "total_dps": item.elemental_dps})
         if id_weights or prop_weights:
             return _evaluate_weighted_item(item, id_weights, prop_weights, bundle)[0]
+        if exclude_physical and (
+            equipped.physical_dps is not None or equipped.elemental_dps is not None
+        ):
+            return item.elemental_dps
         if equipped.total_dps is not None:
             return item.total_dps
         if equipped.physical_dps is not None:
@@ -1263,6 +1270,7 @@ def _resolve_currency_rates_with_provenance(
     divine_exalted: float | None = None,
     trade2_client: Trade2Client | None = None,
     allow_live: bool = False,
+    probe_exchange: bool = True,
 ) -> tuple[dict[str, float], float | None, str, frozenset[str]]:
     """Resolve `{slug: ex}` rates, `divine_exalted`, primary source, and fallback-filled slugs."""
     rates: dict[str, float] = {"exalted": 1.0}
@@ -1290,7 +1298,7 @@ def _resolve_currency_rates_with_provenance(
                     rates[slug] = float(snap_val)
                     slug_source[slug] = snap.source
 
-    if allow_live and trade2_client is not None and currency_rates is None:
+    if probe_exchange and allow_live and trade2_client is not None and currency_rates is None:
         if "divine" not in rates:
             div_ex = _probe_exchange_rate_ex(trade2_client, "divine", league=league)
             if div_ex is not None and div_ex > 0:
@@ -3018,7 +3026,11 @@ def _evaluate_pob_deltas(
     results_by_id: dict[str, Mapping[str, Any]] = {}
     if pob_eval_fn is not None:
         results_by_id = dict(pob_eval_fn(items_payload))
-    elif build_service is not None:
+    else:
+        if build_service is None:
+            from poe2brain.pob.service import get_default_build_service
+
+            build_service = get_default_build_service()
         slot_to_use = build_slot or "main"
         temp_slot: str | None = None
         if build_xml:
@@ -3040,20 +3052,6 @@ def _evaluate_pob_deltas(
                     build_service.delete_slot(temp_slot)
                 except (OSError, RuntimeError, ValueError):
                     pass
-    elif build_xml:
-        from poe2brain.pob.bridge import Pob2Bridge
-        from poe2brain.pob.service import BuildService as _BuildService
-
-        with _BuildService(bridge=Pob2Bridge(use_daemon=False), owns_bridge=True) as temp_svc:
-            temp_svc.load_build(build_xml, slot="main")
-            _bind_jewel_slot_if_needed(temp_svc, "main")
-            raw_batch = temp_svc.bridge.call(
-                "diff_items_batch", {"slot": "main", "items": items_payload}
-            )
-            for row in raw_batch.get("results") or []:
-                if isinstance(row, Mapping) and row.get("ok") and row.get("id"):
-                    results_by_id[str(row["id"])] = row
-
     if not results_by_id:
         return False
 
@@ -3634,7 +3632,7 @@ def curate_value_picks(
     from poe2brain.trade.link_builder import calibrate_filter_band
 
     variants = {}
-    if build_xml:
+    if build_xml and pob_eval_fn is None:
         build_xml, _ = resolve_build_input(build_xml)
     if build_xml and build_xml.startswith("<"):
         build_profile, variants = combat_variants(build_xml, build_profile)
@@ -5407,6 +5405,10 @@ def curate_shopping_list(
         default_status = "securable" if securable_only else "available"
         default_securable = bool(securable_only)
 
+    # An injected cart backend owns the build. Slots can still opt into a
+    # separate build or supply their own per-listing evaluator.
+    if cart_evaluator is not None and (joint_cart or socket_budget_ex is not None):
+        from_build = None
     norm_league = normalize_league_name(league)
     rates_map, div_rate, rate_source, fallback_slugs = _resolve_currency_rates_with_provenance(
         norm_league,

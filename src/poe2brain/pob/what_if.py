@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field, TypeAdapter
+from pydantic.alias_generators import to_camel
 
 from poe2brain.config import get_cache_dir
 from poe2brain.models.builds import (
@@ -45,9 +46,7 @@ def save_combat_preset(service: BuildService, slot: str, name: str) -> dict[str,
     presets = combat_presets()
     config = service.bridge.call("get_combat_config", {"slot": slot})
     presets[name] = config
-    _atomic_write_text(
-        get_cache_dir() / "combat_presets.json", json.dumps(presets, sort_keys=True)
-    )
+    _atomic_write_text(get_cache_dir() / "combat_presets.json", json.dumps(presets, sort_keys=True))
     return {"slot": slot, "preset": name, "config": config}
 
 
@@ -376,24 +375,16 @@ def _try_simulate_what_if_fast(
 
     stats_unchanged = _stats_signature(baseline_stats) == _stats_signature(after_stats)
     state_changed = bool(res.get("stateChanged"))
-    is_no_op = (
-        bool(res.get("noOp"))
-        or (not piece_rows)
-        or (not state_changed and stats_unchanged)
-    )
+    is_no_op = bool(res.get("noOp")) or (not piece_rows) or (not state_changed and stats_unchanged)
     if is_no_op:
         if not no_op_reasons:
             no_op_reasons.append("Requested mutation produced zero state or stat change.")
         warnings.append("NO-OP: " + " ".join(no_op_reasons))
 
-    after_alloc = {
-        int(n) for n in ((after_tree or {}).get("allocatedNodeIds") or ())
-    }
+    after_alloc = {int(n) for n in ((after_tree or {}).get("allocatedNodeIds") or ())}
     jewel_nodes = {int(n) for n in (res.get("jewelNodeIds") or ())}
     for node in sorted(jewel_nodes.difference(after_alloc)):
-        warnings.append(
-            f"Jewel {node} is unallocated on the target tree. Its jewel is inactive."
-        )
+        warnings.append(f"Jewel {node} is unallocated on the target tree. Its jewel is inactive.")
 
     base_dps = baseline_stats.effective_dps
     base_ehp = baseline_stats.total_ehp
@@ -476,9 +467,7 @@ def _try_simulate_what_if_fast(
         edited_item_text=edited_item_text,
         borrowed_from_slot=None,
         piece_attributions=attributions,
-        interaction_effective_dps_delta=round(interaction_dps, 2)
-        if len(piece_rows) > 1
-        else None,
+        interaction_effective_dps_delta=round(interaction_dps, 2) if len(piece_rows) > 1 else None,
         interaction_total_ehp_delta=round(interaction_ehp, 2) if len(piece_rows) > 1 else None,
         scenario_matrix=[],
         warnings=warnings,
@@ -637,9 +626,7 @@ def what_if(
                         )
                     )
                 else:
-                    warnings.append(
-                        f"Reference slot {borrow_from_slot!r} has no item in {name!r}."
-                    )
+                    warnings.append(f"Reference slot {borrow_from_slot!r} has no item in {name!r}.")
 
         if edit_slot:
             orig_edit_item = next(
@@ -665,9 +652,7 @@ def what_if(
                 summary = service.bridge.call(
                     "get_build_summary", {"slot": target, "includeItemRaw": True}
                 )
-                item = next(
-                    (item for item in summary["items"] if item["slot"] == edit_slot), None
-                )
+                item = next((item for item in summary["items"] if item["slot"] == edit_slot), None)
                 if item is None:
                     if target == work_slot:
                         raise Pob2BridgeError(
@@ -731,9 +716,7 @@ def what_if(
                 unknown_cfg_keys = []
 
             if unknown_cfg_keys:
-                warnings.append(
-                    f"Unrecognized PoB2 config key(s): {', '.join(unknown_cfg_keys)}."
-                )
+                warnings.append(f"Unrecognized PoB2 config key(s): {', '.join(unknown_cfg_keys)}.")
 
             cfg_changed_any = False
             unchanged_cfg_keys: list[str] = []
@@ -821,9 +804,7 @@ def what_if(
         after_xml = _normalize_xml_for_diff(_try_export_xml(service, work_slot))
 
         stats_unchanged = _stats_signature(baseline_stats) == _stats_signature(after_stats)
-        xml_unchanged = (
-            before_xml is not None and after_xml is not None and before_xml == after_xml
-        )
+        xml_unchanged = before_xml is not None and after_xml is not None and before_xml == after_xml
         is_no_op = (
             (not pieces)
             or (xml_unchanged and stats_unchanged)
@@ -904,9 +885,7 @@ def what_if(
             b_sust = base_dewater.sustainable_pinnacle_stats
             a_sust = after_dewater.sustainable_pinnacle_stats
             sust_d = a_sust.effective_dps - b_sust.effective_dps
-            sust_p = (
-                (sust_d / b_sust.effective_dps * 100.0) if b_sust.effective_dps > 0 else 0.0
-            )
+            sust_p = (sust_d / b_sust.effective_dps * 100.0) if b_sust.effective_dps > 0 else 0.0
             scenario_matrix.append(
                 WhatIfScenarioPoint(
                     scenario="sustainable_pinnacle",
@@ -976,9 +955,7 @@ def what_if(
             edited_item_text=edited_item_text,
             borrowed_from_slot=borrow_from_slot,
             piece_attributions=attributions,
-            interaction_effective_dps_delta=round(interaction_dps, 2)
-            if len(pieces) > 1
-            else None,
+            interaction_effective_dps_delta=round(interaction_dps, 2) if len(pieces) > 1 else None,
             interaction_total_ehp_delta=round(interaction_ehp, 2) if len(pieces) > 1 else None,
             scenario_matrix=scenario_matrix,
             warnings=warnings,
@@ -1227,9 +1204,7 @@ def _build_domain_swapped_xml(
         spec_b = root_b.find("Tree/Spec")
         if spec_a is not None and spec_b is not None:
             alloc_a = {
-                int(tok)
-                for tok in (spec_a.get("nodes") or "").split(",")
-                if tok.strip().isdigit()
+                int(tok) for tok in (spec_a.get("nodes") or "").split(",") if tok.strip().isdigit()
             }
             socks_a = spec_a.find("Sockets")
             socks_b = spec_b.find("Sockets")
@@ -1735,3 +1710,48 @@ def attribute_compare_slots(
         interaction_ehp_delta=round(total_ehp_delta - sum_ehp, 2),
         warnings=warnings,
     )
+
+
+class _Variant(Poe2Model, extra="forbid", alias_generator=to_camel):
+    label: str | None = None
+    equip_items: dict[str, str] | None = None
+    alloc_node_ids: list[int] | None = None
+    dealloc_node_ids: list[int] | None = None
+    set_config: dict[str, Any] | None = None
+    level: int | None = Field(None, ge=1, le=100)
+
+
+def compare_variants(
+    service: BuildService, candidates: Sequence[Mapping[str, Any]], *, slot: str = "main"
+) -> dict[str, Any]:
+    """Batch independent changes. Items and keystones needing MAIN use the full sandbox."""
+    from poe2brain.pob.diff import build_metrics
+
+    if not candidates:
+        raise ValueError("Provide at least one candidate")
+    variants = [_Variant.model_validate(c) for c in candidates]
+    requests = []
+    for variant in variants:
+        req = variant.model_dump(by_alias=True, exclude_none=True, exclude={"label"})
+        if variant.equip_items:
+            req["equipItems"] = {
+                k: _normalize_equip_item_text(v) for k, v in variant.equip_items.items()
+            }
+        requests.append(req)
+    response = service.bridge.call("simulate_variants", {"slot": slot, "candidates": requests})
+    results = []
+    for i, (variant, row) in enumerate(zip(variants, response["results"], strict=True), 1):
+        label = variant.label or str(i)
+        if row.get("fallback"):
+            changes = variant.model_dump(exclude_none=True, exclude={"label"})
+            report = service.what_if(slot=slot, **changes)
+            stats, warnings = report.after_stats, report.warnings
+        else:
+            stats = _to_build_stats(row["stats"])
+            warnings = [*(row.get("warnings") or ()), *(row.get("noOpReasons") or ())]
+        results.append({"label": label, "stats": build_metrics(stats), "warnings": warnings})
+    return {
+        "slot": slot,
+        "baseline": build_metrics(_to_build_stats(response["baseline"])),
+        "results": results,
+    }

@@ -63,6 +63,7 @@ class CraftingPlanner:
 
     def __init__(self, pool_engine: ModPoolEngine | None = None) -> None:
         self.engine = pool_engine or ModPoolEngine()
+        self._last_policy: tuple[tuple, MdpSolution] | None = None
 
     def _coerce_state(
         self,
@@ -285,8 +286,7 @@ class CraftingPlanner:
             if res.collateral_remove_probability > max_collateral_prob:
                 continue
 
-            step_cost = price_book.action_cost(
-                res.lever, res.omens)
+            step_cost = price_book.action_cost(res.lever, res.omens)
             if step_cost is None:
                 if lever is not None:
                     raise ValueError(
@@ -680,10 +680,7 @@ class CraftingPlanner:
             raise ValueError("plan_craft requires at least 1 target modifier.")
 
         init_state = self._coerce_state(base, ilvl, starting_state)
-        specs = [
-            self.engine.resolve_item_target(init_state, t)
-            for t in target_mods
-        ]
+        specs = [self.engine.resolve_item_target(init_state, t) for t in target_mods]
 
         blocked_groups: list[str] = []
         blocked_weight = 0
@@ -714,9 +711,7 @@ class CraftingPlanner:
                 w_before = sum(w for _, w in self.engine.eligible_pool(probe_unblocked))
                 w_after = sum(w for _, w in self.engine.eligible_pool(probe_blocked))
                 blocked_weight = max(0, w_before - w_after)
-                init_state.extra_blocked_families = (
-                    init_state.extra_blocked_families | blocked_fams
-                )
+                init_state.extra_blocked_families = init_state.extra_blocked_families | blocked_fams
 
         req_p = sum(1 for s in specs if s.affix_side == AffixSide.PREFIX)
         req_s = sum(1 for s in specs if s.affix_side == AffixSide.SUFFIX)
@@ -763,18 +758,36 @@ class CraftingPlanner:
             max_collateral_prob=0.0 if starting_state is None else 1.0,
         )[:8]
 
-        sol = self.solve_mdp(
-            init_state.base,
-            init_state.ilvl,
+        # Keep one policy per planner. A different rollout seed, sample count or
+        # market comparison needs new estimates, but the Bellman graph is identical.
+        key = (
+            init_state,
+            starting_state is not None,
             specs,
-            price_book,
-            starting_state=(init_state if (starting_state is not None or blocked_groups) else None),
-            base_cost_ex=base_cost_ex,
-            can_restart=(starting_state is None or init_state.rarity == ItemRarity.NORMAL),
-            use_fallback_prices=use_fallback_prices,
-            protect_existing=True,
-            exploit_mode=exploit_mode,
+            price_book.prices_by_key,
+            base_cost_ex,
+            use_fallback_prices,
+            exploit_mode,
         )
+        previous = self._last_policy
+        if previous is not None and key == previous[0]:
+            sol = previous[1]
+        else:
+            sol = self.solve_mdp(
+                init_state.base,
+                init_state.ilvl,
+                specs,
+                price_book,
+                starting_state=(
+                    init_state if (starting_state is not None or blocked_groups) else None
+                ),
+                base_cost_ex=base_cost_ex,
+                can_restart=(starting_state is None or init_state.rarity == ItemRarity.NORMAL),
+                use_fallback_prices=use_fallback_prices,
+                protect_existing=True,
+                exploit_mode=exploit_mode,
+            )
+            self._last_policy = (key, sol)
 
         policy_steps = self._extract_policy_steps(sol, init_state.base.name, len(specs))
 

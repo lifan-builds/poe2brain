@@ -72,7 +72,7 @@ from poe2brain.trade.arbitrage_recipes import (
     scan_fragment_and_splinter_sets as _scan_fragment_and_splinter_sets,
 )
 from poe2brain.trade.economy import EconomyService, _LeagueSnapshot, divine_drift
-from poe2brain.trade.economy_sources import inflation_guard as _inflation_guard
+from poe2brain.trade.economy_sources import snapshot_guard
 from poe2brain.trade.trade2_client import Trade2Client
 
 __all__ = [
@@ -260,7 +260,7 @@ class ArbitrageScanner:
             drift = snap.daily_divine_change_pct
         if lane != "light_craft" and drift is None and verify_pair_history_top_n:
             drift = divine_drift(self.economy, league, snap)
-        guard = _inflation_guard(scout_div_ex, ninja_div_ex, drift)
+        guard = snapshot_guard(snap, drift)
         if lane != "light_craft":
             if include_live_exchange and exchange_pairs:
                 order_books, live, warnings = self.scan_live_order_books_and_triangles(
@@ -487,7 +487,7 @@ class ArbitrageScanner:
 
         if divine_exalted_drift_24h_pct is None:
             divine_exalted_drift_24h_pct = snap.daily_divine_change_pct
-        guard = _inflation_guard(*_divine_indexes(snap), divine_exalted_drift_24h_pct)
+        guard = snapshot_guard(snap, divine_exalted_drift_24h_pct)
         _cross_book_evidence(opportunities, traps, pair_volumes_24h_div or {}, guard.active)
         return opportunities, traps
 

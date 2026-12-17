@@ -21,11 +21,12 @@ from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH
 from poe2brain.knowledge.patch_deltas import item_renames
 from poe2brain.models.common import Poe2Model
 from poe2brain.models.trade import CurrencyQuote
+from poe2brain.snapshot_cache import SNAPSHOT_TTL_SECONDS, write_atomic
 
 if TYPE_CHECKING:
     from poe2brain.http import Poe2HttpClient
 
-DEFAULT_ECONOMY_TTL_SECONDS: float = 900.0
+DEFAULT_ECONOMY_TTL_SECONDS = SNAPSHOT_TTL_SECONDS
 MIN_TRUSTED_EXCHANGE_VOLUME_DIV: float = 0.08
 
 POENINJA_EXCHANGE_TYPES: tuple[str, ...] = (
@@ -837,9 +838,9 @@ def fetch_remote_market_snapshot(
                 if isinstance(parsed, dict) and isinstance(parsed.get("slices"), list):
                     manifest = parsed
                     try:
-                        manifest_cache.write_text(
-                            json.dumps({"_fetched_at": now, "manifest": manifest}),
-                            encoding="utf-8",
+                        write_atomic(
+                            manifest_cache,
+                            json.dumps({"_fetched_at": now, "manifest": manifest}).encode(),
                         )
                     except OSError:
                         pass
@@ -895,7 +896,7 @@ def fetch_remote_market_snapshot(
                     continue
                 raw_gz = body
                 try:
-                    slice_cache.write_bytes(body)
+                    write_atomic(slice_cache, body)
                     current = {
                         f"slice_{str(sl.get('sha256') or '').lower()[:24]}.json.gz"
                         for sl in manifest.get("slices") or []
@@ -1818,6 +1819,48 @@ def inflation_guard(
     return InflationGuard(active, daily_drift_available=drift is not None)
 
 
+def market_inflation_guard(
+    rates: Mapping[str, Any], entries: Iterable[Mapping[str, Any]], drift: float | None
+) -> InflationGuard:
+    """Compare both reference currencies in Ex, preferring direct source quotes."""
+    divine = _positive_float(rates.get("ninja_divine_exalted"))
+    ratio = _positive_float(rates.get("ninja_chaos_per_divine"))
+    indexes = {
+        "divine": (_positive_float(rates.get("divine_exalted")), divine),
+        "chaos": (
+            _positive_float(rates.get("chaos_exalted")),
+            divine / ratio if divine and ratio else None,
+        ),
+    }
+    for row in entries:
+        key = {"Divine Orb": "divine", "Chaos Orb": "chaos"}.get(row.get("name"), row.get("id"))
+        if key in indexes:
+            scout, ninja = indexes[key]
+            indexes[key] = (
+                _positive_float(row.get("scout_exalted")) or scout,
+                _positive_float(row.get("ninja_exalted")) or ninja,
+            )
+    return InflationGuard(
+        any(inflation_guard(*pair, drift).active for pair in indexes.values()), drift is not None
+    )
+
+
+def snapshot_guard(snap: _LeagueSnapshot, drift: float | None) -> InflationGuard:
+    return market_inflation_guard(
+        snap.rates.model_dump(),
+        (
+            {
+                "id": entry.id,
+                "scout_exalted": entry.scout_exalted,
+                "ninja_exalted": entry.ninja_exalted,
+            }
+            for key in ("divine", "chaos")
+            if (entry := snap.entries_by_id.get(key))
+        ),
+        drift,
+    )
+
+
 @dataclass(frozen=True)
 class MarketPrices:
     currency: dict[str, float]
@@ -1830,8 +1873,6 @@ class MarketPrices:
 def market_prices(payload: Mapping[str, Any]) -> MarketPrices:
     """Use publisher-sanitized crafting quotes and preserve unpriced unique identities."""
     rates = payload.get("rates") or {}
-    scout = _positive_float(rates.get("divine_exalted"))
-    ninja = _positive_float(rates.get("ninja_divine_exalted"))
     currency = {}
     uniques = []
     renames = item_renames()
@@ -1846,9 +1887,6 @@ def market_prices(payload: Mapping[str, Any]) -> MarketPrices:
             base = row.get("base_type") or ""
             uniques.append((name, renames.get(base.lower(), base), ex))
             continue
-        if row.get("id") == "divine" or name == "Divine Orb":
-            scout = _positive_float(row.get("scout_exalted")) or scout
-            ninja = _positive_float(row.get("ninja_exalted")) or ninja
         if category in {"precursortablets", "uncutgems", "lineagesupportgems", "waystones"}:
             continue
         if sanitized and category in CRAFTING_CATEGORIES:
@@ -1856,13 +1894,16 @@ def market_prices(payload: Mapping[str, Any]) -> MarketPrices:
         if ex:
             key = renames.get(name.lower(), name)
             currency[key] = max(ex, currency.get(key, ex))
+    canonical = {}
     for key, raw in sanitized.items():
         if ex := _positive_float(raw):
-            currency[renames.get(key.lower(), key)] = ex
+            name = renames.get(key.lower(), key)
+            canonical[name] = max(ex, canonical.get(name, ex))
+    currency.update(canonical)
     for name, key in (("Divine Orb", "divine_exalted"), ("Chaos Orb", "chaos_exalted")):
         if ex := _positive_float(rates.get(key)):
             currency[name] = ex
     currency["Exalted Orb"] = 1.0
     drift = _snapshot_drift(payload)
-    guard = inflation_guard(scout, ninja, drift)
+    guard = market_inflation_guard(rates, payload.get("entries") or (), drift)
     return MarketPrices(currency, uniques, guard.active, guard.daily_drift_available, drift)

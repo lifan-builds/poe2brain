@@ -25,9 +25,11 @@ _NON_ALNUM_RE = re.compile(r"[^a-z0-9]")
 
 
 def _fold_text(text: str) -> str:
-    return "".join(
-        ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
-    ).casefold().strip()
+    return (
+        "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+        .casefold()
+        .strip()
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,7 +361,8 @@ class _SupportMatcherIndex:
 
 @lru_cache(maxsize=4)
 def _load_index(path: Path, mtime_ns: int) -> _SupportMatcherIndex:
-    del mtime_ns
+    from poe2brain.knowledge.inspectors.gems import _gem_index
+
     with GamedataDB(path, auto_sync=False) as db:
         tables = {
             str(r["name"])
@@ -372,11 +375,7 @@ def _load_index(path: Path, mtime_ns: int) -> _SupportMatcherIndex:
         ge_rows = db.query_all(
             "SELECT * FROM gem_granted_effects ORDER BY gem_id ASC, effect_order ASC"
         )
-        gem_catalog_rows = (
-            db.query_all("SELECT id, name, gem_kind, alias_ids_json, is_live_poe2 FROM gems")
-            if "gems" in tables
-            else []
-        )
+        gem_catalog_rows = _gem_index(path, mtime_ns).rows if "gems" in tables else []
 
     aliases_by_gem_id: dict[str, list[str]] = {}
     known_active_by_key: dict[str, tuple[str, str]] = {}
@@ -462,9 +461,7 @@ def _load_index(path: Path, mtime_ns: int) -> _SupportMatcherIndex:
     for gem_id, rows in grouped.items():
         first = rows[0]
         eff_specs = tuple(
-            effects_by_id[str(r["skill_id"])]
-            for r in rows
-            if str(r["skill_id"]) in effects_by_id
+            effects_by_id[str(r["skill_id"])] for r in rows if str(r["skill_id"]) in effects_by_id
         )
         if not eff_specs:
             continue
@@ -576,9 +573,7 @@ def _resolve_gem_record(
     for key in candidates:
         hit = lookup.get(key)
         if hit is not None:
-            resolved_from = (
-                orig_raw if orig_raw.casefold() != hit.gem_name.casefold() else None
-            )
+            resolved_from = orig_raw if orig_raw.casefold() != hit.gem_name.casefold() else None
             return hit, resolved_from
 
     if known_lookup is not None:
@@ -713,9 +708,7 @@ def match_supports_for_skill(
         matched_indices: list[int] = []
         matched_names: list[str] = []
         for i, eff in enumerate(parts):
-            if can_support_effect(
-                sup_eff, eff, extra_skill_types=effective_types_by_part[i]
-            ):
+            if can_support_effect(sup_eff, eff, extra_skill_types=effective_types_by_part[i]):
                 matched_indices.append(i + 1)
                 matched_names.append(eff.name)
 
@@ -874,9 +867,7 @@ def match_skills_for_support(
                 )
             )
 
-    skill_matches.sort(
-        key=lambda m: (0 if m.obtainable else 1, m.name.casefold(), m.gem_id)
-    )
+    skill_matches.sort(key=lambda m: (0 if m.obtainable else 1, m.name.casefold(), m.gem_id))
     total_compatible = len(skill_matches)
     if limit is not None:
         skill_matches = skill_matches[:limit]

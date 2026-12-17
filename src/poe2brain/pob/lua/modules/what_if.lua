@@ -551,10 +551,12 @@ return function(ctx)
 		if snap.touchLevel then
 			snap.origLevel = build.characterLevel
 			snap.origAutoMode = build.characterLevelAutoMode
+		end
+		-- PoB auto-levels attribute-limited gems when equipment or passives change.
+		if snap.touchLevel or snap.touchItems or snap.touchTree then
 			snap.origSourceGems = {}
 			for _, grp in ipairs((build.skillsTab and build.skillsTab.socketGroupList) or {}) do
-				local g = grp.gemList and grp.gemList[1]
-				if g and g.fromItem then
+				for _, g in ipairs(grp.gemList or {}) do
 					snap.origSourceGems[#snap.origSourceGems + 1] = {
 						gem = g,
 						level = g.level,
@@ -694,11 +696,13 @@ return function(ctx)
 				end
 			end
 		end
-		-- 4. Restore character level & item-granted sourceGem levels
+		-- 4. Restore character level and gem requirements
 		if snap.touchLevel then
 			build.characterLevel = snap.origLevel
 			build.characterLevelAutoMode = snap.origAutoMode
-			for _, gs in ipairs(snap.origSourceGems or {}) do
+		end
+		if snap.origSourceGems then
+			for _, gs in ipairs(snap.origSourceGems) do
 				gs.gem.level = gs.level
 				gs.gem.reqLevel = gs.reqLevel
 				gs.gem.reqStr = gs.reqStr
@@ -1030,7 +1034,7 @@ return function(ctx)
 		return result
 	end
 
-	methods.simulate_what_if_fast = function(params)
+	local function simulate(params, baseline)
 		params = params or {}
 		local slotName = ctx.normalizeSlotName(params, "slot")
 		ctx.ensureSlot(slotName, false)
@@ -1140,13 +1144,16 @@ return function(ctx)
 			end
 		end
 
-		-- Capture clean baseline (from untouched build.calcsTab.mainEnv)
-		local beforeChar = ctx.extractCharacterInfo()
-		local beforeStats = ctx.extractStatsTable()
-		local beforeSkills = ctx.extractSkillsInfo()
-		local beforeTree = ctx.extractTreeInfo()
-		local beforeConfig = ctx.extractConfigInfo()
-		local beforeItems = ctx.extractItemsInfo(false)
+		-- The batch only needs measured stats. Skip repeated inventory/tree exports.
+		local beforeStats = baseline or ctx.extractStatsTable()
+		local beforeChar, beforeSkills, beforeTree, beforeConfig, beforeItems
+		if not baseline then
+			beforeChar = ctx.extractCharacterInfo()
+			beforeSkills = ctx.extractSkillsInfo()
+			beforeTree = ctx.extractTreeInfo()
+			beforeConfig = ctx.extractConfigInfo()
+			beforeItems = ctx.extractItemsInfo(false)
+		end
 
 		local warnings = {}
 		local noOpReasons = {}
@@ -1365,6 +1372,7 @@ return function(ctx)
 				pc.applyFn(snap)
 			end
 			afterStats = evalFastCalculatorStats()
+			if baseline then return end
 			afterChar = ctx.extractCharacterInfo()
 			afterTree = hasTree and ctx.extractTreeInfo() or beforeTree
 			afterConfig = hasConfig and ctx.extractConfigInfo() or beforeConfig
@@ -1422,6 +1430,22 @@ return function(ctx)
 			afterItems = afterItems,
 			pieceResults = pieceResults,
 		}
+	end
+
+	methods.simulate_what_if_fast = simulate
+
+	methods.simulate_variants = function(params)
+		local slot = ctx.normalizeSlotName(params, "slot")
+		ctx.ensureSlot(slot, false)
+		local baseline = ctx.extractStatsTable()
+		local results = {}
+		for i, candidate in ipairs(params.candidates) do
+			candidate.slot = slot
+			local row = simulate(candidate, baseline)
+			results[i] = { stats = row.afterStats, fallback = row.reason,
+				noOpReasons = row.noOpReasons, warnings = row.warnings }
+		end
+		return { baseline = baseline, results = results }
 	end
 
 	methods.ablate_slots_batch = function(params)

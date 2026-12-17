@@ -29,7 +29,7 @@ from poe2brain.config import (
 )
 from poe2brain.http import TRADE_SEARCH_INTERVAL, TradeRateLimited
 from poe2brain.models.common import Poe2Model
-from poe2brain.models.trade import ListingRanking, PriceDistribution
+from poe2brain.models.trade import ListingRanking, PriceDistribution, TradeListing
 from poe2brain.trade.clipboard import ITEM_CLASS_TO_CATEGORY
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import SLOT_ALIASES_TO_TRADE, resolve_slot_or_category
@@ -299,7 +299,27 @@ class TradeLinkSampleListing(ListingRanking):
     mods: list[str] = Field(default_factory=list)
 
 
+def _sample_listing(lst: TradeListing) -> TradeLinkSampleListing:
+    return TradeLinkSampleListing(
+        listing_id=lst.listing_id,
+        attribute_score=lst.attribute_score,
+        score_per_exalted=lst.score_per_exalted,
+        pareto_optimal=lst.pareto_optimal,
+        best_value=lst.best_value,
+        label=f"{lst.item_name or ''} {lst.base_type}".strip(),
+        price_amount=lst.price_amount,
+        price_currency=lst.price_currency,
+        price_exalted=lst.price_exalted,
+        sale_type=lst.sale_type.value,
+        gold_fee=lst.fee,
+        item_level=lst.item_level,
+        corrupted=lst.corrupted,
+        mods=list(lst.mod_lines),
+    )
+
+
 class TradeLinkResult(Poe2Model):
+    convergence: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     filter_band: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     mode: Literal["search", "exchange"] = "search"
     league: str = DEFAULT_LEAGUE
@@ -1727,6 +1747,7 @@ def build_trade_link(
     bundle: EE2Bundle | None = None,
     trade2_client: Trade2Client | None = None,
     defer_price_conversion: bool = False,
+    adaptive: bool = False,
 ) -> TradeLinkResult:
     """Build a verified PoE2 Trade2 search or bulk exchange URL for any trade scenario."""
     if bundle is None:
@@ -1748,6 +1769,11 @@ def build_trade_link(
     status_norm = resolve_trade_status(
         status, buyout_only=buyout_only, securable=securable, online=online
     )
+
+    if adaptive:
+        if is_cn or exchange_want or exchange_have:
+            raise ValueError("Adaptive search requires an international weighted item search")
+        status_norm = "securable"
 
     # Bulk Currency Exchange Mode
     if exchange_want is not None or exchange_have is not None:
@@ -2095,6 +2121,28 @@ def build_trade_link(
     # Trade filters (price, gold fee, indexed, collapse, sale_type, seller)
     min_p_amt, min_p_cur = _parse_price_bound(min_price)
     max_p_amt, max_p_cur = _parse_price_bound(max_price)
+    if adaptive:
+        from poe2brain.trade.value_picks import _resolve_currency_rates_with_provenance
+
+        rate_client = (trade2_client or Trade2Client()) if live else None
+        try:
+            rates, _, rate_source, fallback = _resolve_currency_rates_with_provenance(
+                resolved_league, trade2_client=rate_client, allow_live=live, probe_exchange=False
+            )
+        finally:
+            if rate_client is not None and trade2_client is None:
+                rate_client.close()
+        for cur in {min_p_cur, max_p_cur} & fallback:
+            warnings.append(f"Using fallback rate of {rates[cur]:g} Ex per {cur}.")
+        if not price_currency:
+            for unit in (min_p_cur, max_p_cur):
+                if unit and unit not in rates:
+                    raise ValueError(f"Missing {unit} exchange rate")
+            if min_p_cur:
+                min_p_amt = round(min_p_amt * rates[min_p_cur], 4)
+            if max_p_cur:
+                max_p_amt = round(max_p_amt * rates[max_p_cur], 4)
+            min_p_cur = max_p_cur = None
     if max_p_cur and min_p_cur and max_p_cur != min_p_cur:
         raise ValueError(
             f"Conflicting min_price currency ({min_p_cur}) and max_price currency ({max_p_cur})."
@@ -2568,7 +2616,38 @@ def build_trade_link(
     distribution = None
     sample_listings: list[TradeLinkSampleListing] = []
 
-    if live and not is_cn:
+    convergence = None
+    if adaptive:
+        from poe2brain.pob.profile import BuildSemanticProfile
+        from poe2brain.trade.upgrade_queries import converge_weighted_trade_query
+
+        profile = None
+        if build_context and build_context.get("semantic_profile"):
+            profile = BuildSemanticProfile.model_validate(build_context["semantic_profile"])
+        client = (trade2_client or Trade2Client()) if live else None
+        try:
+            payload, convergence, matches = converge_weighted_trade_query(
+                payload,
+                league=resolved_league,
+                client=client,
+                rates=rates,
+                category=stat_cat,
+                profile=profile,
+            )
+        finally:
+            if client is not None and trade2_client is None:
+                client.close()
+        convergence["rate_source"] = rate_source
+        prefilled_url = trade_url = convergence["url"]
+        retry_after = convergence["retry_after_seconds"]
+        total_matches = convergence["final_count"]
+        if total_matches is not None:
+            inexact = convergence["steps"][convergence["selected_step"]]["inexact"]
+            warnings.append("Counts cover public candidates. Fetched listings are scored locally.")
+        if convergence["failure"]:
+            warnings.append(f"Adaptive search stopped ({convergence['failure']}).")
+        sample_listings = [_sample_listing(row) for row in matches[: fetch_sample or 35]]
+    elif live and not is_cn:
         owns_client = trade2_client is None
         client = trade2_client or Trade2Client()
         try:
@@ -2620,25 +2699,7 @@ def build_trade_link(
                 distribution = sample.distribution
                 warnings.extend(sample.fixer_warnings)
                 for lst in parsed_rows[:cap]:
-                    lbl = f"{lst.item_name or ''} {lst.base_type}".strip()
-                    sample_listings.append(
-                        TradeLinkSampleListing(
-                            listing_id=lst.listing_id,
-                            attribute_score=lst.attribute_score,
-                            score_per_exalted=lst.score_per_exalted,
-                            pareto_optimal=lst.pareto_optimal,
-                            best_value=lst.best_value,
-                            label=lbl,
-                            price_amount=lst.price_amount,
-                            price_currency=lst.price_currency,
-                            price_exalted=lst.price_exalted,
-                            sale_type=lst.sale_type.value,
-                            gold_fee=lst.fee,
-                            item_level=lst.item_level,
-                            corrupted=lst.corrupted,
-                            mods=list(lst.mod_lines),
-                        )
-                    )
+                    sample_listings.append(_sample_listing(lst))
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 400:
                 err_body = exc.response.text
@@ -2715,6 +2776,7 @@ def build_trade_link(
 
     return TradeLinkResult(
         mode="search",
+        convergence=convergence,
         filter_band=calibrate_filter_band(
             total_matches, inexact=inexact, prices_ex=[row.price_exalted for row in sample_listings]
         ),

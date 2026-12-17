@@ -8,8 +8,11 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from copy import deepcopy
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+import httpx
+
+from poe2brain.http import TradeRateLimited
 from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
 from poe2brain.models.items import ModDomain, ParsedItem
 from poe2brain.models.trade import CraftVsBuyVerdict, TradeListing
@@ -23,9 +26,13 @@ from poe2brain.trade.trade2_client import (
     with_trade_status,
 )
 
+if TYPE_CHECKING:
+    from poe2brain.pob.profile import BuildSemanticProfile
+
 __all__ = [
     "build_weighted_sum_trade_query",
     "compare_unfinished_upgrades",
+    "converge_weighted_trade_query",
     "search_upgrade_listings",
     "targeted_upgrade_queries",
 ]
@@ -690,3 +697,154 @@ def compare_unfinished_upgrades(
         "cost_basis": "Expected cost = (base ask + materials) / success probability. "
         "Each miss consumes a replacement base.",
     }
+
+
+def converge_weighted_trade_query(
+    payload: dict[str, Any],
+    *,
+    league: str,
+    rates: dict[str, float],
+    client: Trade2Client | None = None,
+    search_budget: int = 3,
+    category: str | None = None,
+    profile: BuildSemanticProfile | None = None,
+) -> tuple[dict[str, Any], dict[str, Any], list[TradeListing]]:
+    """Bracket public candidate counts, then check the actual weighted sum and build fit.
+
+    The anonymous endpoint only supports count groups. Never report its total as
+    the number of verified weighted matches. Keep explicit price bounds hard.
+    """
+    from poe2brain.trade.link_builder import build_prefilled_trade_url, exalted_price_bounds
+    from poe2brain.trade.ranking import (
+        can_score_publicly,
+        eligible,
+        public_budget_body,
+        rank_listings,
+    )
+    from poe2brain.trade.trade2_client import parse_fetch_item
+    from poe2brain.trade.value_picks import _equipment_rejection
+
+    if not can_score_publicly(payload):
+        raise ValueError("Adaptive search requires a weighted stat group")
+    if not 1 <= search_budget <= 4:
+        raise ValueError("Search budget must be between 1 and 4")
+    body = deepcopy(payload)
+    query = body["query"]
+    query["status"] = {"option": "securable"}
+    body["sort"] = {"statgroup.0": "desc"}
+    trade = query.setdefault("filters", {}).setdefault("trade_filters", {"filters": {}})["filters"]
+    trade.pop("account", None)
+    price = trade.setdefault("price", {})
+    exalted_price_bounds(price, rates)
+    cap = price.get("max", math.inf)
+    hard_floor = price.get("min", min(0.1, cap))
+    start_floor = price.get("min", min(1.0, cap))
+    group = query["stats"][0]
+    bounds = group.setdefault("value", {})
+    weights = [term["value"]["weight"] for term in group["filters"] if term["value"]["weight"] > 0]
+    if not weights:
+        raise ValueError("Adaptive search requires a positive weight")
+    ceiling = bounds.get("max", math.inf)
+    start = min(ceiling, bounds.get("min", 20 * max(weights)))
+    if start <= 0:
+        raise ValueError("Use a positive weight threshold for adaptive search")
+    # Check at most two pages, even if repeated probes encounter many junk listings.
+    # Reuse overlapping IDs when widening a sparse page.
+    fetched = {}
+    pages = 0
+
+    def check_page(result: TradeSearchResponse, criteria: dict) -> tuple[list[TradeListing], int]:
+        ids = result.result[:35]
+        missing = [key for key in ids if key not in fetched]
+        if missing:
+            for entry in client.fetch(missing, query_id=result.id, max_items=35):
+                fetched[entry["id"]] = entry
+        raw = [fetched[key] for key in ids if key in fetched]
+        listings = []
+        for entry in raw:
+            row = client.parse_listing(
+                entry, league=league, currency_rates=rates, allow_economy_lookup=False
+            )
+            if not row or not eligible(row, criteria["query"]):
+                continue
+            item = entry["item"]
+            if profile and _equipment_rejection(
+                parse_fetch_item(item), category, {}, profile, item
+            ):
+                continue
+            listings.append(row)
+        return rank_listings(listings, raw, criteria), len(raw)
+
+    low, high, scale = 0.0, None, 1.0
+    steps = []
+    selected = None
+    best_distance = math.inf
+    rows = []
+    previous = None
+    retry_after = failure = inspected = chosen = None
+    try:
+        for attempt in range(search_budget):
+            bounds["min"] = min(ceiling, round(start * scale, 5))
+            price["min"] = min(cap, max(hard_floor, round(start_floor * scale, 4)))
+            public = public_budget_body(body)
+            if public == previous or client is None:
+                break
+            previous = public
+            result = client.search(public, league=league, securable_only=True)
+            count = result.total
+            step = {
+                "min_weight": bounds["min"],
+                "floor_ex": price["min"],
+                "count": count,
+                "inexact": result.inexact,
+            }
+            steps.append(step)
+            distance = max(10 - count, count - 35, 0)
+            if distance < best_distance:
+                best_distance = distance
+                selected = (deepcopy(body), result, attempt)
+            if distance == 0 or (pages and attempt == search_budget - 1):
+                if not result.result:
+                    break
+                verified, checked = check_page(result, body)
+                pages += 1
+                step["eligible_count"] = len(verified)
+                if inspected is None or len(verified) > len(rows):
+                    rows, inspected, chosen = verified, checked, attempt
+                    selected = (deepcopy(body), result, attempt)
+                if len(verified) >= 10 or pages == 2:
+                    break
+                count = len(verified)
+            if count > 35:
+                low = scale
+            else:
+                high = scale
+            scale = (low + high) / 2 if high is not None else scale * 2
+        if selected is not None and inspected is None:
+            criteria, result, chosen = selected
+            if result.result:
+                rows, inspected = check_page(result, criteria)
+                steps[chosen]["eligible_count"] = len(rows)
+    except TradeRateLimited as exc:
+        retry_after = exc.retry_after
+        failure = str(exc)
+    except (httpx.HTTPError, OSError) as exc:
+        failure = type(exc).__name__
+    if selected is not None:
+        body, _, chosen = selected
+    else:
+        bounds["min"] = start
+        price["min"] = start_floor
+    trace = {
+        "steps": steps,
+        "initial_count": steps[0]["count"] if steps else None,
+        "selected_step": chosen,
+        "final_count": steps[chosen]["count"] if chosen is not None else None,
+        "inspected": inspected,
+        "eligible_count": len(rows) if inspected is not None else None,
+        "converged": 10 <= len(rows) <= 35 if inspected is not None else None,
+        "url": build_prefilled_trade_url(league, body),
+        "retry_after_seconds": retry_after,
+        "failure": failure,
+    }
+    return body, trace, rows

@@ -87,7 +87,8 @@ def _whittle_minimum(
 
 @lru_cache(maxsize=4096)
 def _minimum_shares(
-    distributions: tuple[tuple[tuple[int, int], ...], ...], threshold: int,
+    distributions: tuple[tuple[tuple[int, int], ...], ...],
+    threshold: int,
 ) -> tuple[float, ...]:
     """Integrate tied minima for pooled rolls, conditional on a level below threshold."""
     weights = [dict(d) for d in distributions]
@@ -115,7 +116,11 @@ def _minimum_shares(
 
 
 def _pooled_whittle(
-    bucket: Any, blocks: Sequence[int], prefixes: int, suffixes: int, threshold: int,
+    bucket: Any,
+    blocks: Sequence[int],
+    prefixes: int,
+    suffixes: int,
+    threshold: int,
 ) -> tuple[dict[int, float], float, float]:
     levels = (
         tuple(bucket.blk_lvls[i] for i in blocks)
@@ -124,7 +129,11 @@ def _pooled_whittle(
     )
     shares = _minimum_shares(levels, threshold)
     end = len(blocks) + prefixes
-    return dict(zip(blocks, shares, strict=False)), sum(shares[len(blocks):end]), sum(shares[end:])
+    return (
+        dict(zip(blocks, shares, strict=False)),
+        sum(shares[len(blocks) : end]),
+        sum(shares[end:]),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1070,8 +1079,7 @@ class CraftingMdpSolver(_HitMaskTagsMixin):
         # A target only rollable from the Desecrated pool makes Desecration mandatory, so
         # restarting is never a cheaper substitute for it.
         self.needs_desecration = any(
-            sp.matching_entries
-            and all(e.source_pool == "desecrated" for e in sp.matching_entries)
+            sp.matching_entries and all(e.source_pool == "desecrated" for e in sp.matching_entries)
             for sp in specs
         )
         self.spec_fams: tuple[str, ...] = tuple(sp.family_id for sp in specs)
@@ -1331,16 +1339,10 @@ class CraftingMdpSolver(_HitMaskTagsMixin):
         )
         raw_cands: list[tuple[ModEntry, int]] = []
         for pname in pools_to_scan:
-            for mod in self.engine.get_mod_tiers(self.base.poe2db_slug, pname):
-                if mod.affix_side not in (AffixSide.PREFIX, AffixSide.SUFFIX):
-                    continue
-                if mod.required_level > self.ilvl:
-                    continue
-                if boss_tag is not None and mod.boss_tag != boss_tag:
-                    continue
-                if any(f in blocked_fams for f in mod.families):
-                    continue
-                if not self.engine._is_tag_eligible(mod, eff_tags):
+            for mod in self.engine.spawn_pool(
+                self.base.poe2db_slug, pname, self.ilvl, frozenset(eff_tags), boss_tag
+            ):
+                if not blocked_fams.isdisjoint(mod.families):
                     continue
                 w = 1000 if (boss_tag is not None and pname == "desecrated") else mod.weight
                 if w <= 0:
@@ -2562,9 +2564,7 @@ class CraftingMdpSolver(_HitMaskTagsMixin):
         r_val = _INF
         vals: list[float] = [0.0] + [_INF] * (n_st - 1)
         for _ in range(12):
-            active_outs = [
-                trs[s][pol[s]][1] if pol[s] >= 0 else None for s in range(n_st)
-            ]
+            active_outs = [trs[s][pol[s]][1] if pol[s] >= 0 else None for s in range(n_st)]
             active_outs[0] = None
             sccs = tarjan_sccs_active(n_st, range(1, n_st), active_outs, [-1] * n_st)
             al = [0.0] * n_st
@@ -3111,4 +3111,3 @@ class CraftingMdpSolver(_HitMaskTagsMixin):
             full_hit_mask=self.full_hit_mask,
             solver=self,
         )
-
