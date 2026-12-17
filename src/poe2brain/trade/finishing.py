@@ -949,7 +949,7 @@ def evaluate_light_craft(
             uncut = unit_exalted("uncut-skill-gem-20", snap)
         if not _positive_rate(uncut):
             return reject("missing_uncut_20_price")
-        uncut_gold = estimate_leg_gold("uncut-skill-gem", 1, uncut)
+        uncut_gold = estimate_leg_gold("uncut-skill-gem-level-20", 1, uncut)
         receipt["completion_gold"] = (listing.fee or 0) + material_gold + uncut_gold
         receipt["material_gold"] += math.ceil(hit_probability * uncut_gold)
         receipt.update(

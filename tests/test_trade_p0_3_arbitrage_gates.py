@@ -502,11 +502,13 @@ def test_gem_completion_caps_include_full_uncut_and_listing_fee(scanner):
     def scan(**kwargs):
         return scanner.scan(lane="light_craft", light_crafts=[play], **kwargs)
 
-    gold = 73 + estimate_leg_gold("vaal", 1, 2) + estimate_leg_gold("uncut-skill-gem", 1, 657)
+    upfront_gold = 73 + estimate_leg_gold("vaal", 1, 2)
+    gold = upfront_gold + 16_107
     report = scan(max_investment_divine=853 / 200, max_gold_per_cycle=gold)
     opp = next(o for o in report.opportunities if o.id == "gem_vaal:base")
     assert opp.verification_receipt["completion_cost_ex"] == 853
     assert opp.verification_receipt["completion_gold"] == gold
+    assert opp.gold_fee_total == upfront_gold + 2_014  # One hit in eight, rounded up.
     assert opp.input_cost_exalted == 278.125
     assert opp.roi_pct == pytest.approx(100 * (300 - 278.125) / 278.125)
     assert scan(max_investment_divine=300 / 200).rejection_counts == {"capital": 1}
