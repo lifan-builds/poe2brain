@@ -805,8 +805,7 @@ def detect_unmodeled_combo_factors(
     factors: list[str] = []
     warnings: list[UnmodeledMechanicWarning] = []
     has_ele_ground_creator = any(
-        "CreatesGroundEffect" in m["types"]
-        and bool(m["types"] & {"Fire", "Cold", "Lightning"})
+        "CreatesGroundEffect" in m["types"] and bool(m["types"] & {"Fire", "Cold", "Lightning"})
         for m in dedup_skills
     )
 
@@ -900,9 +899,14 @@ def detect_unmodeled_combo_factors(
         ground_stats = [s for s in stat_ids if _GROUND_INHERIT_STAT_RE.search(s)]
         if ("CreatesGroundEffect" in types and (ground_lines or ground_stats)) or ground_lines:
             detail_str = "; ".join(ground_lines or ground_stats)
-            factors.append(
-                f"ground_damage_inheritance:{sk_name}: {detail_str} (unmodeled in PoB2)"
-            )
+            factors.append(f"ground_damage_inheritance:{sk_name}: {detail_str} (unmodeled in PoB2)")
+            partners = [
+                other["name"]
+                for other in dedup_skills
+                if other is not meta
+                and any("ignite" in line.lower() for line in other["const_lines"])
+            ]
+            target = ", ".join(partners) or "the igniting/triggering skill"
             warnings.append(
                 UnmodeledMechanicWarning(
                     code="unmodeled_ground_damage_inheritance",
@@ -910,7 +914,7 @@ def detect_unmodeled_combo_factors(
                     severity="high",
                     reason=(
                         f"PoB2 evaluates {sk_name} in isolation and does not add its ground "
-                        f"damage inheritance ({detail_str}) into igniting/triggering skill DPS."
+                        f"damage inheritance ({detail_str}) into DPS for {target}."
                     ),
                 )
             )
@@ -997,10 +1001,7 @@ def _detect_unmodeled_poe2_mechanics(
     for code, needles, severity, reason in _UNMODELED_SKILL_RULES:
         for label in observed:
             low = label.lower()
-            if any(
-                (low == nd[1:]) if nd.startswith("=") else (nd in low)
-                for nd in needles
-            ):
+            if any((low == nd[1:]) if nd.startswith("=") else (nd in low) for nd in needles):
                 if code not in seen_codes:
                     seen_codes.add(code)
                     out.append(
@@ -1333,24 +1334,43 @@ def _uniques_without_explicits(names: Iterable[str], db_path: Path | str | None)
     return {str(r["name"]).lower() for r in rows if not json.loads(r["explicits_json"] or "[]")}
 
 
-def _allocated_passive_texts(
-    tree_info: Mapping[str, Any] | None, db_path: Path | str | None
-) -> list[str]:
-    """Allocated notable/keystone text plus small passives (exported only as node IDs)."""
-    texts = _tree_node_texts(tree_info)
-    ids = sorted({int(n) for n in (tree_info or {}).get("allocatedNodeIds") or ()})
-    resolved_path = Path(db_path) if db_path is not None else get_gamedata_db_path()
-    if ids and resolved_path.is_file():
-        version = str((tree_info or {}).get("treeVersion") or "1_0")
-        ph = ",".join("?" for _ in ids)
-        with GamedataDB(db_path=resolved_path, auto_sync=False) as db:
+@lru_cache(maxsize=16)
+def _passive_rows(
+    path: Path, mtime_ns: int, version: str, ids: tuple[int, ...]
+) -> dict[int, tuple[str, tuple[str, ...]]]:
+    ph = ",".join("?" for _ in ids)
+    with GamedataDB(db_path=path, auto_sync=False) as db:
+        return {
+            int(row["node_id"]): (row["name"], tuple(json.loads(row["stats_json"] or "[]")))
             for row in db.query_all(
-                f"SELECT stats_json FROM passive_nodes WHERE tree_version = ? "
+                f"SELECT node_id, name, stats_json FROM passive_nodes WHERE tree_version = ? "
                 f"AND node_id IN ({ph})",
                 (version, *ids),
-            ):
-                texts.extend(str(s) for s in json.loads(row["stats_json"] or "[]"))
-    return texts
+            )
+        }
+
+
+def _allocated_passives(
+    tree: Mapping[str, Any], db_path: Path | str | None = None
+) -> dict[int, tuple[str, tuple[str, ...]]]:
+    """Use the loaded tree's variant text and fill ID-only allocations from SQLite."""
+    nodes = {
+        int(n["id"]): n
+        for bucket in ("notables", "keystones", "ascendancyNodes")
+        for n in tree.get(bucket) or ()
+        if n.get("id") is not None
+    }
+    ids = {int(n) for n in tree.get("allocatedNodeIds") or ()} or set(nodes)
+    path = Path(db_path) if db_path is not None else get_gamedata_db_path()
+    rows = {}
+    if ids and path.is_file():
+        version = str(tree.get("treeVersion") or "1_0")
+        rows = _passive_rows(path, path.stat().st_mtime_ns, version, tuple(sorted(ids))).copy()
+    for nid in ids & nodes.keys():
+        node = nodes[nid]
+        name, stats = rows.get(nid, ("", ()))
+        rows[nid] = (node.get("name") or name, tuple(node.get("stats") or stats))
+    return rows
 
 
 def _gem_studded_imbalance(
@@ -1428,7 +1448,9 @@ def detect_1_0_blindspots(
     out: list[UnmodeledMechanicWarning] = []
 
     item_lines = [line.lower() for item in items for line in _item_mod_lines(item)]
-    passive_texts = _allocated_passive_texts(tree_info, db_path)
+    passive_texts = _tree_node_texts(tree_info)
+    for _, stats in _allocated_passives(tree_info or {}, db_path).values():
+        passive_texts.extend(stats)
     blind_reversed = any(_SELF_BLIND_REVERSED in line for line in item_lines) or _first_label(
         item_labels, "decree of acuity"
     )

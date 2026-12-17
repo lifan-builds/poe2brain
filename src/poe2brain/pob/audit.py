@@ -69,6 +69,7 @@ from poe2brain.pob.audit_patch_rules import (
     _OFFICIAL_1_0_SOURCE_NOTE_ZH,
 )
 from poe2brain.pob.audit_patch_rules import _POB2_1_0_REMOVED_SUPPORTS as _POB2_1_0_REMOVED_SUPPORTS
+from poe2brain.pob.audit_session import session_findings
 from poe2brain.pob.audit_spirit import (  # noqa: F401
     _alternate_build_stats,
     _audit_spirit_reservations,
@@ -320,9 +321,7 @@ def audit_build(
                 )
             )
         elif (
-            zh
-            and unresolved_eq
-            and raw_warn.startswith("Planner slots without full PoB item text")
+            zh and unresolved_eq and raw_warn.startswith("Planner slots without full PoB item text")
         ):
             warnings.append(
                 _to_zh_locale(
@@ -332,9 +331,7 @@ def audit_build(
                 )
             )
         elif (
-            zh
-            and unplaced_chakra
-            and raw_warn.startswith("Chakra runes without slot coordinates")
+            zh and unplaced_chakra and raw_warn.startswith("Chakra runes without slot coordinates")
         ):
             warnings.append(
                 _to_zh_locale(
@@ -516,8 +513,16 @@ def audit_build(
         sust_stats_raw, ws_raw, summary_items, skills_info
     )
     is_dual_ws_spirit_overlap, shared_sets = _audit_spirit_reservations(
-        sust_stats, alternates, ws_raw, spirit_reservations, spirit_breakdown_raw,
-        ws2_populated, ws2_tree_configured, warning_codes, warnings, _loc,
+        sust_stats,
+        alternates,
+        ws_raw,
+        spirit_reservations,
+        spirit_breakdown_raw,
+        ws2_populated,
+        ws2_tree_configured,
+        warning_codes,
+        warnings,
+        _loc,
     )
     if not apply_dewater and not res.get("restoredVerified", True):
         warning_codes.append("snapshot_drift")
@@ -615,9 +620,7 @@ def audit_build(
     )
     equipped_vaal_limbs = _detect_vaal_limbs(summary_items)
     vaal_limb_audit: VaalLimbAudit | None = (
-        _simulate_vaal_limb_death_loss(
-            service, slot, raw_stats, equipped_vaal_limbs, lang=lang
-        )
+        _simulate_vaal_limb_death_loss(service, slot, raw_stats, equipped_vaal_limbs, lang=lang)
         if equipped_vaal_limbs
         else None
     )
@@ -692,8 +695,14 @@ def audit_build(
             attr_margins[attr_label] = int(have_v - req_v)
 
     weapon_swap_audit = _audit_weapon_swaps(
-        sust_stats, alternates, ws_raw, ws2_populated, shared_sets,
-        unknown_resists, warning_codes, warnings,
+        sust_stats,
+        alternates,
+        ws_raw,
+        ws2_populated,
+        shared_sets,
+        unknown_resists,
+        warning_codes,
+        warnings,
     )
 
     bottlenecks: list[str] = []
@@ -870,9 +879,7 @@ def audit_build(
         active_skill_telemetry = ActiveSkillTelemetry(
             skill_name=str(telem_raw.get("skillName") or ""),
             totem_limit=int(telem_raw.get("totemLimit") or 0),
-            triggered_by=(
-                str(telem_raw["triggeredBy"]) if telem_raw.get("triggeredBy") else None
-            ),
+            triggered_by=(str(telem_raw["triggeredBy"]) if telem_raw.get("triggeredBy") else None),
             trigger_rate_cap=round(float(telem_raw.get("triggerRateCap") or 0.0), 3),
             skill_trigger_rate=round(float(telem_raw.get("skillTriggerRate") or 0.0), 3),
             parts=[
@@ -903,9 +910,7 @@ def audit_build(
             )
         active_parts = [p for p in active_skill_telemetry.parts if p.combined_dps > 0]
         if len(active_parts) >= 2:
-            part_summary = ", ".join(
-                f"{p.label}: {p.combined_dps:,.0f}" for p in active_parts[:4]
-            )
+            part_summary = ", ".join(f"{p.label}: {p.combined_dps:,.0f}" for p in active_parts[:4])
             warning_codes.append("multi_part_skill_dps")
             warnings.append(
                 _loc(
@@ -1051,17 +1056,13 @@ def audit_build(
             else ""
         )
         herb_note_zh = (
-            f" {herbalism_gem} 已豁免虚假药剂覆盖/虚高有效生命告警。"
-            if herbalism_gem
-            else ""
+            f" {herbalism_gem} 已豁免虚假药剂覆盖/虚高有效生命告警。" if herbalism_gem else ""
         )
         reverie_1_0_en = (
             " 1.0 nerf: Reverie now has 60–70% less Life Flask Recovery (was 40–60%, divinable; "
             "https://pathofexile2.com/community/post/683)."
         )
-        reverie_1_0_zh = (
-            " 1.0 削弱：Reverie 生命药剂回复总降由 40–60% 恶化至 60–70%（可神圣洗）。"
-        )
+        reverie_1_0_zh = " 1.0 削弱：Reverie 生命药剂回复总降由 40–60% 恶化至 60–70%（可神圣洗）。"
         unmodeled_mechanics.append(
             UnmodeledMechanicWarning(
                 code="reverie_constant_life_flask_synergy",
@@ -1088,6 +1089,17 @@ def audit_build(
                     f"{tag}PoB2 未建模机制（{um.skill_or_item}）：{um.reason}",
                 )
             )
+
+    session = session_findings(
+        {**res, "items": drift_items, "config": drift_config}, level=raw_stats.level
+    )
+    unmodeled_mechanics.extend(session.warnings)
+    for finding in session.warnings:
+        warning_codes.append(finding.code)
+        warnings.append(f"[{finding.severity.upper()}] {finding.skill_or_item}: {finding.reason}")
+        if finding.code == "unparsed_heat_passive":
+            sheet_dps_unreliable = True
+            warning_codes.append("sheet_dps_unreliable")
 
     affinities = audit_affinities(sovereign, summary_items, sust_stats, skills_info, tree_info)
     for progress in affinities:

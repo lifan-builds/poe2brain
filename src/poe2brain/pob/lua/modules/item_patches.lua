@@ -420,6 +420,25 @@ return function(ctx)
 		return importedPassives, importedSkills, unresolvedSkills
 	end
 
+	-- ConfigTab rejects valueless inputs before we can report the unknown key.
+	-- Keep the name with an empty value only for unsupported flask options.
+	local function preserveUnknownFlaskInputs(section)
+		local changed = false
+		for _, child in ipairs(section) do
+			if child.elem == "Config" or child.elem == "ConfigSet" then
+				changed = preserveUnknownFlaskInputs(child) or changed
+			elseif child.elem == "Input" then
+				local a = child.attrib
+				if a.name and a.name:lower():find("flask", 1, true) and not ctx.configMetaByVar[a.name]
+					and not (a.boolean or a.number or a.string) then
+					a.string = ""
+					changed = true
+				end
+			end
+		end
+		return changed
+	end
+
 	methods.load_build_xml = function(params)
 		if not params or type(params.xml) ~= "string" or params.xml == "" then
 			error("params.xml (non-empty XML string) is required", 0)
@@ -434,7 +453,9 @@ return function(ctx)
 		local slotName = ctx.normalizeSlotName(params, "slot")
 		local xml = params.xml
 		local didNormalize, unplacedChakra = normalizeCharacterRunes(document)
-		if didNormalize then xml = assert(common.xml.ComposeXML(document[1])) end
+		if preserveUnknownFlaskInputs(document[1]) or didNormalize then
+			xml = assert(common.xml.ComposeXML(document[1]))
+		end
 		return ctx.replaceSlotBuild(slotName, function()
 			ctx.loadEngineFromXML(xml, params.name or slotName)
 			if unplacedChakra then

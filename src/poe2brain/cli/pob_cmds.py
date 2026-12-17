@@ -288,6 +288,8 @@ def pob_eval_xml_cmd(
             markup=False,
         )
         aud = data.get("audit")
+        for finding in data.get("pob_blindspots", ()):
+            console.print(f"  {finding['skill_or_item']}: {finding['reason']}", markup=False)
         if aud:
             console.print(
                 f"  Sustainable DPS {aud['sustainable_effective_dps']:,.1f} "
@@ -1940,7 +1942,12 @@ def pob_export_cmd(
         fmt_aliases = {"build": "ggg_json", ".build": "ggg_json", "ggg_build": "ggg_json"}
         norm_fmt = fmt_aliases.get(fmt.strip().lower(), fmt)
         if norm_fmt not in (
-            "code", "xml", "ggg_json", "ggg_build_pack", "leveling_order", "learning_html"
+            "code",
+            "xml",
+            "ggg_json",
+            "ggg_build_pack",
+            "leveling_order",
+            "learning_html",
         ):
             raise ValueError(
                 f"Unsupported --format {fmt!r}; "
@@ -2515,9 +2522,7 @@ def pob_tree_cmd(
     valid_modes = {"rank-wheels", "prune", "weapon-set", "steiner", "search"}
     clean_mode = mode.strip().lower()
     if clean_mode not in valid_modes:
-        raise typer.BadParameter(
-            f"Unsupported --mode {mode!r}. Choose from {sorted(valid_modes)}."
-        )
+        raise typer.BadParameter(f"Unsupported --mode {mode!r}. Choose from {sorted(valid_modes)}.")
 
     def _compute() -> dict[str, Any]:
         if clean_mode == "search" or any(
@@ -2675,6 +2680,8 @@ def pob_ablate_cmd(
         table.add_column("Notes")
         for row in data.get("entries") or []:
             notes = list(row.get("notes") or [])
+            if row.get("blindspot_note"):
+                notes.append(row["blindspot_note"])
             if row.get("path_contribution"):
                 notes.insert(0, f"path (+{row.get('orphaned_nodes', 0)} orphaned)")
             table.add_row(
@@ -2702,6 +2709,8 @@ def pob_ablate_cmd(
                     f"{prow['synergy_ehp_pct']:+.2f}%",
                 )
             console.print(ptable)
+        for finding in data.get("pob_blindspots", ()):
+            console.print(f"  {finding['skill_or_item']}: {finding['reason']}", markup=False)
         for note in data.get("summary_notes") or []:
             console.print(f"  [yellow]Note:[/yellow] {note}")
 

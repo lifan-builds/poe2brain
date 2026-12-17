@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import Field
 
 from poe2brain.knowledge.tree import PassiveTree, load_passive_tree
-from poe2brain.models.builds import BuildStats
+from poe2brain.models.builds import BuildStats, UnmodeledMechanicWarning
 from poe2brain.models.common import Poe2Model
+from poe2brain.pob.audit_session import session_findings
 from poe2brain.pob.bridge import Pob2BridgeError
 from poe2brain.pob.slots import WEAPON_SLOTS, weapon_set_for_slot
 from poe2brain.pob.stats import _to_build_stats
@@ -167,6 +168,7 @@ class AblationItem(Poe2Model):
     spirit_delta: float | None = None
     orphaned_nodes: int = 0
     path_contribution: bool = False
+    blindspot_note: str | None = None
     notes: list[str] = Field(default_factory=list)
 
 
@@ -206,6 +208,7 @@ class BuildAblationReport(Poe2Model):
     evaluated_candidates: int = 0
     skipped_candidates: list[str] = Field(default_factory=list)
     summary_notes: list[str] = Field(default_factory=list)
+    pob_blindspots: list[UnmodeledMechanicWarning] = Field(default_factory=list)
 
 
 def _pct_delta(before: float, after: float) -> float:
@@ -664,9 +667,7 @@ def _ablate_items(
         ehp_pct = _pct_delta(base_ehp, after.total_ehp)
         total_sp_delta = float(after.spirit_total - base_stats.spirit_total)
         unres_sp_delta = float(after.spirit_unreserved - base_stats.spirit_unreserved)
-        spirit_delta = round(
-            total_sp_delta if abs(total_sp_delta) > 1e-9 else unres_sp_delta, 2
-        )
+        spirit_delta = round(total_sp_delta if abs(total_sp_delta) > 1e-9 else unres_sp_delta, 2)
 
         item_notes: list[str] = []
         if abs(total_sp_delta) > 1e-9:
@@ -741,9 +742,7 @@ def _ablate_nodes(
     max_candidates: int,
 ) -> tuple[list[AblationItem], int, list[str], list[str]]:
     tree_block = inspected.get("tree") or {}
-    alloc_set = {
-        int(nid) for nid in (tree_block.get("allocatedNodeIds") or ()) if int(nid) < 65536
-    }
+    alloc_set = {int(nid) for nid in (tree_block.get("allocatedNodeIds") or ()) if int(nid) < 65536}
     alloc_set.update(tree_block.get("alternateClassStartNodeIds", ()))
 
     tree_graph: PassiveTree | None = None
@@ -985,9 +984,7 @@ def _ablate_configs(
 
         item_notes = [f"Original config value: {val!r}."]
         if dps_pct <= -10.0 or ehp_pct <= -10.0:
-            item_notes.append(
-                "High config leverage — verify sustainable uptime in real fights."
-            )
+            item_notes.append("High config leverage — verify sustainable uptime in real fights.")
 
         items.append(
             AblationItem(
@@ -1388,9 +1385,7 @@ def _evaluate_pairwise_ablations(
     if len(top_entries) < 2:
         return [], []
 
-    pair_indices = [
-        (i, j) for i in range(len(top_entries)) for j in range(i + 1, len(top_entries))
-    ]
+    pair_indices = [(i, j) for i in range(len(top_entries)) for j in range(i + 1, len(top_entries))]
     base_dps = base_stats.effective_dps
     base_ehp = base_stats.total_ehp
     out: list[PairwiseAblationItem] = []
@@ -1437,9 +1432,7 @@ def _evaluate_pairwise_ablations(
         if valid_pairs:
             used_batch = False
             try:
-                diffs = service.diff_items_batch(
-                    batch_items, target_slot=canonical_slot, slot=slot
-                )
+                diffs = service.diff_items_batch(batch_items, target_slot=canonical_slot, slot=slot)
                 if len(diffs) == len(valid_pairs):
                     for (e1, e2, _txt), diff_obj in zip(valid_pairs, diffs, strict=True):
                         out.append(
@@ -1618,9 +1611,7 @@ def _evaluate_pairwise_ablations(
                     if cfg_key == "customMods":
                         disable_configs.append({"key": "customMods", "isCustomMods": True})
                     elif isinstance(cfg_input.get(cfg_key), bool):
-                        disable_configs.append(
-                            {"key": cfg_key, "value": False, "resetKey": False}
-                        )
+                        disable_configs.append({"key": cfg_key, "value": False, "resetKey": False})
                     else:
                         disable_configs.append({"key": cfg_key, "value": 0, "resetKey": True})
                 elif entry.kind == "node":
@@ -1804,15 +1795,15 @@ def ablate_build(
         )
     if kind == "affix" and not (equip_slot and equip_slot.strip()):
         raise ValueError(
-            "Pass --equip-slot <Slot> (e.g. 'Weapon 1', 'Body Armour', 'Ring 1') "
-            "when kind='affix'."
+            "Pass --equip-slot <Slot> (e.g. 'Weapon 1', 'Body Armour', 'Ring 1') when kind='affix'."
         )
     eff_top_k = max(1, int(top_k))
     eff_max = max(1, int(max_candidates_per_kind))
     eff_pairs = max(0, int(pairs))
 
-    inspected = service.inspect_build(slot, include_item_raw=(kind == "affix"))
+    inspected = service.inspect_build(slot, include_item_raw=True)
     base_stats: BuildStats = inspected["stats"]
+    session = session_findings(inspected, level=base_stats.level, include_combo=True)
     baseline_dps = round(base_stats.effective_dps, 2)
     baseline_ehp = round(base_stats.total_ehp, 2)
 
@@ -1864,6 +1855,12 @@ def ablate_build(
             total_candidates += k_total
             skipped_candidates.extend(k_skipped)
             summary_notes.extend(k_notes)
+
+    for entry in all_items:
+        if entry.kind == "node" and entry.dps_delta_pct == 0:
+            entry.blindspot_note = session.node_notes.get(
+                int(entry.target_id.removeprefix("node:"))
+            )
 
     all_items.sort(
         key=lambda e: (
@@ -1926,6 +1923,7 @@ def ablate_build(
         evaluated_candidates=evaluated_candidates,
         skipped_candidates=skipped_candidates,
         summary_notes=summary_notes,
+        pob_blindspots=session.warnings,
     )
 
 

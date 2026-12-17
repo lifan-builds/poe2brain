@@ -160,6 +160,8 @@ return function(ctx)
 				res.CalculatedSkillName = env.player.mainSkill.activeEffect.grantedEffect.name
 			end
 			res.CalculatedWeaponSet = env.weaponSet
+			res.BleedImmune = env.modDB:Flag(nil, "BleedImmune")
+			res.PoisonImmune = env.modDB:Flag(nil, "PoisonImmune")
 			res.SpiritCalculated = env.weaponSet ~= nil and type(out.Spirit) == "number"
 				and type(out.SpiritReserved) == "number" and type(out.SpiritUnreserved) == "number"
 		end
@@ -435,6 +437,10 @@ return function(ctx)
 					runeSockets = item.itemSocketCount or 0,
 					runes = runesList,
 				}
+				if slotName == "Helmet" and item.armourData then
+					entry.armour = item:GetArmourDataValue("Armour", build.characterLevel)
+					entry.evasion = item:GetArmourDataValue("Evasion", build.characterLevel)
+				end
 				if includeRaw then
 					entry.raw = item:BuildRaw()
 					-- Follow Item:BuildRaw order. Multi-line mods cannot be ablated one line at a time.
@@ -522,16 +528,32 @@ return function(ctx)
 
 	local function extractConfigInfo()
 		local build = ctx.build
-		local input = {}
+		local input, invalidFlaskInputs = {}, {}
 		for k, v in pairs(build.configTab.input or {}) do
 			if k ~= "customMods" and v ~= nil then
 				input[k] = v
+				if k:lower():find("flask", 1, true) and not ctx.configMetaByVar[k] then
+					invalidFlaskInputs[#invalidFlaskInputs + 1] = k
+				end
+			end
+		end
+		table.sort(invalidFlaskInputs)
+		local customMods, unparsed = ctx.getActiveCustomModsText(), {}
+		for line in customMods:gmatch("[^\r\n]+") do
+			local trimmed = StripEscapes(line):match("^%s*(.-)%s*$")
+			if trimmed ~= "" then
+				local mods, extra = modLib.parseMod(trimmed)
+				if not mods or extra then
+					unparsed[#unparsed + 1] = trimmed
+				end
 			end
 		end
 		local quests, unselected = extractQuestRewardsInfo()
 		return {
 			input = ctx.jsonObj(input),
-			customMods = ctx.getActiveCustomModsText(),
+			customMods = customMods,
+			invalidFlaskInputs = invalidFlaskInputs,
+			unparsedCustomMods = unparsed,
 			questRewards = quests,
 			unselectedQuestRewards = unselected,
 			campaignRewardWarning = build.configTab.campaignRewardWarning,
@@ -829,7 +851,7 @@ return function(ctx)
 		return true
 	end
 
-	local function unparsedBuildModifiers()
+	local function unparsedBuildModifiers(unparsedCustomMods)
 		local build = ctx.build
 		local lines = {}
 		for _, slot in ipairs(build.itemsTab.orderedSlots) do
@@ -860,14 +882,8 @@ return function(ctx)
 				lines[#lines + 1] = {source = "Runic Meridian Tattoo (1.0 Socket-Bound)", line = warnTxt}
 			end
 		end
-		for line in ctx.getActiveCustomModsText():gmatch("[^\r\n]+") do
-			local trimmed = StripEscapes(line):match("^%s*(.-)%s*$")
-			if trimmed ~= "" then
-				local mods, extra = modLib.parseMod(trimmed)
-				if not mods or extra then
-					lines[#lines + 1] = {source = "Custom modifiers", line = trimmed}
-				end
-			end
+		for _, line in ipairs(unparsedCustomMods) do
+			lines[#lines + 1] = {source = "Custom modifiers", line = line}
 		end
 		return lines
 	end
@@ -1359,7 +1375,8 @@ return function(ctx)
 		local restoreOriginalState = dewaterState.restore
 
 		local rawStats = extractStatsTable()
-		local unparsed = unparsedBuildModifiers()
+		local configInfo = extractConfigInfo()
+		local unparsed = unparsedBuildModifiers(configInfo.unparsedCustomMods)
 		local rawEffDps = rawStats.EffectiveDPS
 		local rawEhp = rawStats.TotalEHP
 
@@ -1666,7 +1683,6 @@ return function(ctx)
 		local totalDpsInflationPct = sustDps > 0 and ((rawEffDps - sustDps) / sustDps * 100.0) or 0.0
 		local totalEhpInflationPct = sustEhp > 0 and ((rawEhp - sustEhp) / sustEhp * 100.0) or 0.0
 
-		local configInfo = extractConfigInfo()
 		local unselectedQuestRewards = configInfo.unselectedQuestRewards
 
 		return {

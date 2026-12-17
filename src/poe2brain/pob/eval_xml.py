@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from poe2brain.models.builds import BuildStats, DewateredAudit
+from poe2brain.pob.audit_session import session_findings
 from poe2brain.pob.local_sync import build_input_file
 
 
@@ -97,6 +98,13 @@ def evaluate_build_xml(
     with service.ephemeral_slot("eval_xml") as scratch:
         stats = service.load_build(build_text, slot=scratch)
         report = service.audit_build(slot=scratch, lang=lang) if audit else None
-    out = _stats_payload(stats)
+        out = _stats_payload(stats)
+        if report is None:
+            session = session_findings(
+                service.inspect_build(scratch, include_item_raw=True),
+                level=stats.level,
+                include_combo=True,
+            )
+            out["pob_blindspots"] = [m.model_dump(mode="json") for m in session.warnings]
     out["audit"] = _audit_payload(report) if report is not None else None
     return out
