@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from copy import deepcopy
-from functools import partial
 from typing import Any
 
 from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
@@ -398,6 +397,7 @@ def compare_unfinished_upgrades(
     currency_rates: dict[str, float] | None = None,
     exclude_listing_ids: set[str] | None = None,
     reject_listing: Callable[[TradeListing, ParsedItem], bool] | None = None,
+    accept_mods: Callable[[Sequence[str]], bool] | None = None,
 ) -> dict[str, Any]:
     from poe2brain.crafting.mdp_solver import PriceBook
     from poe2brain.crafting.pool import ModPoolEngine
@@ -425,13 +425,14 @@ def compare_unfinished_upgrades(
     benchmark = complete[0].price_exalted if complete else None
     bundle = get_default_bundle()
     labels = {tid: text for _, tid, text in bundle.official_stats_flat}
-    # Anonymous base queries omit weights. Enforce bounded sums after each craft.
     weights = _extract_weight_group_bounds(query)
-    accept_item = (
-        partial(_matches_weight_bounds, raw_item=None, weight_bounds=weights, bundle=bundle)
-        if weights
-        else None
-    )
+
+    def accept_item(item: ParsedItem) -> bool:
+        # Listing lines can still contain a removed affix and lack the new grant.
+        if accept_mods and not accept_mods([m.raw_text for m in item.mods]):
+            return False
+        return _matches_weight_bounds(item, None, weights, bundle)
+
     variants = list(
         _open_affix_queries(
             payload,
@@ -514,7 +515,7 @@ def compare_unfinished_upgrades(
                         semi_finished=include_semi_finished,
                         target_domain=ModDomain(tid.partition(".")[0]),
                         excluded_rolls=excluded.get(tid, ()),
-                        accept_item=accept_item,
+                        accept_item=accept_item if accept_mods or weights else None,
                         equipment_filters=equipment.keys(),
                     )
                     cost = options[0]["expected_finish_exalted"] if options else None

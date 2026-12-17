@@ -51,20 +51,27 @@ def _successful_roll(
     maximum = sum(b for _, b in rolls) / len(rolls)
     if minimum > high or maximum < low:
         return None
+    integral = all(a.is_integer() and b.is_integer() for a, b in rolls)
     if low <= minimum and maximum <= high and all(b < minimum or a > maximum for a, b in forbidden):
-        # A weighted sum is linear in the grant. If both endpoints qualify,
-        # the entire range qualifies, including tiers with fractional rolls.
-        if accept_roll is None or all(
-            accept_roll(median_roll(text, {"min": v, "max": v})) for v in {minimum, maximum}
-        ):
-            return 1.0, median_roll(text, bounds)
+        rolled = median_roll(text, bounds)
+        if accept_roll is None:
+            return 1.0, rolled
         if minimum == maximum:
-            return None
-    if not all(a.is_integer() and b.is_integer() for a, b in rolls):
+            return (1.0, rolled) if accept_roll(rolled) else None
+        # Fractional tiers lack a known step. Check the representative roll too.
+        if (
+            not integral
+            and accept_roll(rolled)
+            and all(
+                accept_roll(median_roll(text, {"min": v, "max": v})) for v in (minimum, maximum)
+            )
+        ):
+            return 1.0, rolled
+    if not integral:
         return None
 
-    # Trade2 compares the average of paired damage rolls. A bounded exclusion
-    # can leave two disjoint intervals, so a midpoint can itself be forbidden.
+    # Trade2 compares the average of paired damage rolls. A numeric constraint
+    # or a literal mod exclusion can forbid a roll between two valid endpoints.
     ranges = [range(int(a), int(b) + 1) for a, b in rolls]
     allowed = Counter()
     for values in product(*ranges):

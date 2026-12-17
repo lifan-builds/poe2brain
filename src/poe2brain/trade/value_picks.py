@@ -477,16 +477,30 @@ def _strict_cap_price_ex(
     return max(lst.price_exalted, round(lst.price_amount * unit, 4))
 
 
+def _mod_filter(
+    exclude_mods: Sequence[str] | str | None,
+    require_any_stat: Sequence[str] | str | None,
+) -> Callable[[Sequence[str]], bool] | None:
+    mods = _term_pattern(exclude_mods)
+    required = _term_pattern(require_any_stat)
+    if not mods and not required:
+        return None
+
+    def accepts(lines: Sequence[str]) -> bool:
+        if mods and any(mods.search(line) for line in lines):
+            return False
+        return required is None or any(required.search(line) for line in lines)
+
+    return accepts
+
+
 def _listing_exclusions(
     max_level: int | None,
     exclude_bases: Sequence[str] | str | None,
-    exclude_mods: Sequence[str] | str | None,
-    require_any_stat: Sequence[str] | str | None,
+    accept_mods: Callable[[Sequence[str]], bool] | None,
 ) -> Callable[[TradeListing, ParsedItem], bool]:
     """Compile the same restrictions for finished listings and crafting bases."""
     bases = _term_pattern(exclude_bases)
-    mods = _term_pattern(exclude_mods)
-    required = _term_pattern(require_any_stat)
 
     def rejects(lst: TradeListing, parsed: ParsedItem) -> bool:
         level = lst.required_level or parsed.requirements.level
@@ -494,10 +508,9 @@ def _listing_exclusions(
             return True
         if bases and bases.search(lst.base_type or parsed.base_type):
             return True
-        lines = [*(m.raw_text for m in parsed.mods), *lst.mod_lines]
-        if mods and any(mods.search(line) for line in lines):
-            return True
-        return required is not None and not any(required.search(line) for line in lines)
+        return accept_mods is not None and not accept_mods(
+            [*(m.raw_text for m in parsed.mods), *lst.mod_lines]
+        )
 
     return rejects
 
@@ -2995,7 +3008,9 @@ def curate_value_picks(
         ):
             inner_elig_query = cand_inner
     weight_group_bounds = _extract_weight_group_bounds(base_query)
-    rejects = _listing_exclusions(max_level, exclude_bases, exclude_mods, require_any_stat)
+    rejects = _listing_exclusions(
+        max_level, exclude_bases, _mod_filter(exclude_mods, require_any_stat)
+    )
     over_cap_examples: list[str] = []
 
     def _over_cap(lst: TradeListing) -> bool:
@@ -4355,6 +4370,7 @@ def search_and_curate_picks(
             from poe2brain.trade.upgrade_queries import compare_unfinished_upgrades
 
             try:
+                accept_mods = _mod_filter(exclude_mods, require_any_stat)
                 comparison = compare_unfinished_upgrades(
                     client,
                     ("requested_affixes", payload),
@@ -4367,9 +4383,8 @@ def search_and_curate_picks(
                     include_semi_finished=True,
                     currency_rates=effective_rates,
                     exclude_listing_ids=exclude_listing_ids,
-                    reject_listing=_listing_exclusions(
-                        max_level, exclude_bases, exclude_mods, require_any_stat
-                    ),
+                    reject_listing=_listing_exclusions(max_level, exclude_bases, accept_mods),
+                    accept_mods=accept_mods,
                 )
                 report.craft_vs_buy = CraftVsBuyVerdict.model_validate(comparison["craft_vs_buy"])
                 if comparison["reason"]:

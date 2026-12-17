@@ -1037,6 +1037,50 @@ def test_weight_bound_is_checked_after_each_possible_removal(offers):
     assert all(o["steps"][0]["remove_indices"] == [0] for o in row["options"])
 
 
+@pytest.mark.parametrize("required, selected", [("Dexterity", None), ("Physical Damage", "base")])
+def test_battle_replacement_must_retain_required_stat_without_weights(offers, required, selected):
+    trade, _ = offers
+    result = search_and_curate_picks(
+        category="weapon.crossbow",
+        stats=["explicit.stat_3035140377:3"],
+        min_dps=150,  # Protect the three prefixes so Battle must replace Dexterity.
+        max_price="50ex",
+        require_any_stat=[required],
+        trade2_client=trade,
+        include_semi_finished=True,
+    )
+    assert result.craft_vs_buy.listing_id == selected
+
+
+@pytest.mark.parametrize(
+    "excluded, minimum, probability",
+    [
+        ("Fire Resistance", None, None),
+        ("Lightning Resistance", 68, 2 / 5),
+        ("34% to Fire Resistance", 68, 1 / 5),
+        ("33% to Fire Resistance", None, 4 / 5),
+    ],
+)
+def test_essence_grant_must_pass_mod_filters_and_weight_bounds(
+    offers, excluded, minimum, probability
+):
+    trade, _ = offers
+    result = search_and_curate_picks(
+        category="armour.boots",
+        stats=["fire resistance:30"],
+        weighted_stats={"fire resistance": 2} if minimum else None,
+        min_weight=minimum,
+        max_price="50ex",
+        require_any_stat=["Cold Resistance"] if minimum else None,
+        exclude_mods=[excluded],
+        trade2_client=trade,
+        include_semi_finished=True,
+    )
+    verdict = result.craft_vs_buy
+    assert verdict.listing_id == ("base" if probability else None)
+    assert verdict.success_prob == probability
+
+
 @pytest.mark.parametrize("cap", [10, 12, None])
 def test_budget_only_selects_affordable_crafts_and_keeps_comparison(offers, cap):
     trade, _ = offers
