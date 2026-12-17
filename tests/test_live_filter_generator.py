@@ -13,7 +13,7 @@ import pytest
 from typer.testing import CliRunner
 
 from poe2brain.cli import app
-from poe2brain.config import DEFAULT_LEAGUE, get_gamedata_db_path
+from poe2brain.config import BUNDLED_DATA_DIR, DEFAULT_LEAGUE, get_gamedata_db_path
 from poe2brain.filters.cn_very_strict import CUSTOM_SOUNDS
 from poe2brain.filters.generator import FilterGenerator
 from poe2brain.filters.grammar import get_filter_gamedata_index
@@ -61,6 +61,9 @@ def snapshot(tmp_path: Path) -> Path:
         ("Cursecarver", "Acrid Wand", 2),
         ("Cursecarver (Corrupted)", "Acrid Wand", 1),
         ("Effigy of Cruelty", "Antler Focus", 3),
+        ("Dusk Vigil", "Ashen Staff", 5),
+        ("Winter's Bite", "Glass Shank", 25),
+        ("The Unborn Lich", "Ravenous Staff", 100),
         ("Headhunter", "Heavy Belt", 10000),
         ("Waistgate", "Heavy Belt", 1),
         ("Perandus Seal", "Gold Ring", 1),
@@ -119,7 +122,7 @@ def test_unit_cutoff_and_native_escalation(drop):
             "2",
             300,
             1,
-            42,
+            45,
             [
                 "Soul Core of Azcapa",
                 "Flesh Catalyst",
@@ -129,7 +132,7 @@ def test_unit_cutoff_and_native_escalation(drop):
                 "Essence of the Body",
             ],
         ),
-        ("T3", "2", 220, 2, 39, ["Exalted Orb", "Orb of Alchemy", "Iron Rune", "Sanguar Resin"]),
+        ("T3", "2", 220, 1, 43, ["Exalted Orb", "Orb of Alchemy", "Iron Rune", "Sanguar Resin"]),
     ):
         for item in items:
             hit = drop(item)
@@ -161,7 +164,15 @@ def test_single_unique_cutoff_and_ambiguous_max(result, drop):
     for base in ("Acrid Wand", "Attuned Wand"):
         assert drop(base, "Unique").action == "Hide"
     assert drop("Attuned Wand", "Magic", item_level=82).action == "Show"
-    assert drop("Antler Focus", "Unique").sound.sound == "3"
+    for base, tier, size, icon in [
+        ("Antler Focus", "T3", 43, 1),
+        ("Ashen Staff", "T2", 45, 1),
+        ("Glass Shank", "T1", 45, 0),
+        ("Ravenous Staff", "T0", 45, 0),
+    ]:
+        hit = drop(base, "Unique")
+        assert (hit.meta_tier, hit.font_size, hit.minimap_icon.size) == (tier, size, icon)
+        assert hit.sound.sound == "3"
     assert drop("Golden Hoop", "Unique").action == "Show"
     assert drop("Aged Cuffs", "Unique").action == "Show"
     for base, ex in (("Heavy Belt", 10000), ("Gold Ring", 1), ("Sapphire", 2), ("Emerald", 120)):
@@ -169,7 +180,7 @@ def test_single_unique_cutoff_and_ambiguous_max(result, drop):
         hit = drop(base, "Unique")
         assert (hit.action, hit.meta_tier) == ("Show", "multi_unique_ambiguous")
         assert (hit.sound.sound, hit.sound.volume) == ("3", 300)
-        assert hit.font_size == (45 if ex >= 100 else 42)
+        assert hit.font_size == 45
     assert result.price_summary["shared_max_ex"]["Iron Ring"] is None
     assert "Headhunter" not in result.filter_text
 
@@ -211,37 +222,236 @@ def test_crafting_bases_and_exceptional_drops(drop):
             ("Magic", "Blue", "Diamond", "#337bff"),
             ("Rare", "Yellow", "Hexagon", "#ffa91f"),
         ]:
-            hit = drop(base, rarity, item_level=81)
+            hit = drop(base, rarity, item_level=82)
             assert hit.action == "Show", (base, rarity)
             assert (hit.beam.color, hit.minimap_icon.shape) == (beam, shape)
-            assert (hit.border_color.to_hex(), hit.font_size) == (border, 42)
+            assert (hit.border_color.to_hex(), hit.font_size, hit.minimap_icon.size) == (
+                border,
+                45,
+                1,
+            )
             assert (hit.sound.sound, hit.sound.volume) == ("4", 250)
     for rarity in ("Normal", "Magic", "Rare"):
         assert drop("Gold Ring", rarity, item_level=80).action == "Hide"
         assert drop("Crude Bow", rarity, item_level=82).action == "Hide"
         for prop in ({"quality": 21}, {"sockets": 3}, {"fractured_item": True}):
-            assert drop("Crude Bow", rarity, **prop).meta_tier == rarity.lower()
+            hit = drop("Crude Bow", rarity, **prop)
+            assert (hit.meta_tier, hit.font_size) == (rarity.lower(), 45)
     for n in (4, 5):
         assert drop("Crude Bow", "Rare", unidentified_item_tier=n).font_size == 45
 
 
+def test_all_crafting_rules_match_each_rarity_at_its_t1_breakpoint(result, drop):
+    # Audit what will actually match in the client, independently of the preset's selectors.
+    palettes = {
+        "Normal": ("#ffffff", "#92f6ff", "#112936", "Cyan", "Square"),
+        "Magic": ("#85cdff", "#337bff", "#06143a", "Blue", "Diamond"),
+        "Rare": ("#ffe477", "#ffa91f", "#371c08", "Yellow", "Hexagon"),
+    }
+    rules = {rarity: {} for rarity in palettes}
+    for block in FilterSimulator.from_text(result.filter_text).parsed.blocks:
+        st = {s.keyword: s.values for s in block.statements}
+        if block.meta_type != "craft" or "BaseType" not in st:
+            continue
+        (rarity,) = st["Rarity"]
+        level = int(st["ItemLevel"][0])
+        for base in st["BaseType"]:
+            assert base not in rules[rarity]
+            rules[rarity][base] = level
+            hit = drop(base, rarity, item_level=level)
+            assert (hit.block_index, hit.font_size, hit.minimap_icon.size) == (
+                block.block_index,
+                45,
+                1,
+            )
+            assert (
+                hit.text_color.to_hex(),
+                hit.border_color.to_hex(),
+                hit.background_color.to_hex(),
+                hit.beam.color,
+                hit.minimap_icon.shape,
+            ) == palettes[rarity]
+            assert drop(base, rarity, item_level=level - 1).action == "Hide", (base, rarity)
+    assert rules["Normal"] == rules["Magic"] == rules["Rare"]
+    levels = rules["Normal"]
+    craftable = {
+        entry["name"]
+        for entry in map(
+            json.loads, (BUNDLED_DATA_DIR / "ee2/ee2_items.ndjson").read_text().splitlines()
+        )
+        if entry["namespace"] == "ITEM" and entry.get("craftable")
+    }
+    assert levels.keys() <= craftable
+    assert not levels.keys() & {
+        "Trarthan Cannon",
+        "Runic Fork",
+        "Offering Wand",
+        "Icicle Staff",
+        "Lupine Sceptre",
+        "Golden Hoop",
+        "Ring",
+        "Grand Regalia",
+        "Primordial Blade",
+        "Keyblade",
+        "Ancient Gauntlets",
+        "Shrouded Mail",
+        "Runeforged Vile Robe",
+        "Crude Bow",
+        "Dull Hatchet",
+        "Crude Claw",
+    }
+    with closing(sqlite3.connect(f"file:{get_gamedata_db_path()}?mode=ro", uri=True)) as db:
+        candidates = {
+            name: slug
+            for name, slug in db.execute(
+                "SELECT name, poe2db_slug FROM base_items WHERE is_live_poe2=1 AND drop_level>0 "
+                "AND id NOT LIKE '%Unique%' AND id NOT LIKE '%Verisium%' "
+                "AND max_prefixes>0 AND max_suffixes>0"
+            )
+        }
+        for base, level in levels.items():
+            slug = candidates[base]
+            expected = (
+                82
+                if slug.startswith("Boots_")
+                else (80 if slug in {"Quivers", "Staves", "Wands", "Sceptres", "Amulets"} else 81)
+            )
+            assert level == expected, base
+            assert db.execute(
+                "SELECT 1 FROM mod_tiers WHERE base_group_slug=? AND source_pool='normal' "
+                "AND weight>0 AND display_tier=1 AND required_level=? LIMIT 1",
+                (slug, level),
+            ).fetchone(), base
+
+
+def test_armour_defence_maxima_all_offhands_weapons_and_accessories(result, drop):
+    names = {
+        name
+        for block in FilterSimulator.from_text(result.filter_text).parsed.blocks
+        if block.meta_type == "craft"
+        for s in block.statements
+        if s.keyword == "BaseType"
+        for name in s.values
+    }
+    families = ("str", "dex", "int", "str_dex", "str_int", "dex_int")
+    pools = [
+        f"{slot}_{family}"
+        for slot in ("Body_Armours", "Helmets", "Gloves", "Boots")
+        for family in families
+    ]
+    pools.extend(["Shields_str", "Shields_str_dex", "Shields_str_int", "Foci", "Bucklers"])
+    with closing(sqlite3.connect(f"file:{get_gamedata_db_path()}?mode=ro", uri=True)) as db:
+        for pool in pools:
+            rows = db.execute(
+                "SELECT name, properties_json FROM base_items WHERE poe2db_slug=? "
+                "AND is_live_poe2=1 AND id NOT LIKE '%Unique%' AND id NOT LIKE '%Verisium%' "
+                "AND drop_level>=65",
+                (pool,),
+            )
+            stats = {base: json.loads(data) for base, data in rows}
+            for stat in ("armour", "evasion", "energy_shield"):
+                peak = max(data.get(stat, 0) for data in stats.values())
+                if peak:
+                    assert {
+                        base for base, data in stats.items() if data.get(stat) == peak
+                    } <= names, pool
+        quivers = {
+            b
+            for (b,) in db.execute(
+                "SELECT name FROM base_items WHERE item_class='Quiver' AND is_live_poe2=1"
+            )
+        }
+        assert len(quivers) == 11 and quivers <= names
+    assert {
+        "Vile Robe",
+        "Conjurer Mantle",
+        "Sacrificial Regalia",
+        "Corsair Coat",
+        "Thane Mail",
+        "Siege Crossbow",
+        "Elegant Crossbow",
+        "Engraved Crossbow",
+        "Extravagant Crossbow",
+        "Gemini Bow",
+        "Warmonger Bow",
+        "Dueling Wand",
+        "Chiming Staff",
+        "Omen Sceptre",
+        "Aegis Quarterstaff",
+        "Temple Spear",
+        "Fortified Hammer",
+        "Ruination Maul",
+        "Imperial Sword",
+        "Greatsword",
+        "Crescent Dagger",
+        "Masterwork Trap",
+        "Maji Talisman",
+        "Amethyst Ring",
+        "Prismatic Ring",
+        "Breach Ring",
+        "Unset Ring",
+        "Gold Ring",
+        "Topaz Ring",
+        "Sapphire Ring",
+        "Ruby Ring",
+        "Solar Amulet",
+        "Stellar Amulet",
+        "Gold Amulet",
+        "Amber Amulet",
+        "Jade Amulet",
+        "Lapis Amulet",
+        "Crimson Amulet",
+        "Heavy Belt",
+        "Fine Belt",
+        "Utility Belt",
+        "Ornate Belt",
+        "Rawhide Belt",
+    } <= names
+    assert drop("Aegis Quarterstaff", item_class="Quarterstaff", item_level=80).action == "Hide"
+    for label in ("胸甲", "头盔", "手套", "鞋子", "箭袋", "法器", "弩", "魔杖", "腰带"):
+        for rarity in ("白底", "蓝底", "黄底"):
+            assert f"# {rarity} · {label} · " in result.filter_text
+    for base in ("Ruby", "Sapphire", "Emerald", "Diamond"):
+        for prefix in ("", "Time-Lost "):
+            for rarity in ("Normal", "Magic", "Rare"):
+                hit = drop(prefix + base, rarity, item_level=20)
+                assert (hit.meta_type, hit.font_size, hit.minimap_icon.size) == ("jewel", 45, 1)
+
+
+def test_priced_entry_tier_trial_key_keeps_full_size_and_currency_sound(snapshot):
+    data = json.loads(snapshot.read_text())
+    next(r for r in data["entries"] if r["name"] == "Djinn Barya")["quote"]["exalted"] = 2
+    snapshot.write_text(json.dumps(data))
+    result = FilterGenerator().generate_cn_very_strict(offline_snapshot=snapshot)
+    sim = FilterSimulator.from_text(result.filter_text)
+    hit = sim.evaluate(SimulatedDropItem(base_type="Djinn Barya"))
+    assert (hit.meta_tier, hit.font_size, hit.minimap_icon.size, hit.sound.volume) == (
+        "T3",
+        45,
+        1,
+        220,
+    )
+
+
 def test_endgame_exceptions_and_clutter(drop):
     assert drop("Waystone (Tier 14)").action == "Hide"
-    for base, corrupted, size in [
-        ("Waystone (Tier 15)", False, 42),
-        ("Waystone (Tier 15)", True, 45),
-        ("Waystone (Tier 16)", False, 45),
-        ("Breach Tablet", False, 42),
+    for base, corrupted, icon in [
+        ("Waystone (Tier 15)", False, 1),
+        ("Waystone (Tier 15)", True, 1),
+        ("Waystone (Tier 16)", False, 0),
+        ("Breach Tablet", False, 1),
     ]:
         hit = drop(base, corrupted=corrupted)
-        assert (hit.font_size, hit.sound.sound, hit.sound.volume) == (size, "5", 300)
+        assert (hit.font_size, hit.sound.sound, hit.sound.volume) == (45, "5", 300)
+        assert hit.minimap_icon.size == icon
     for gem in ("Skill", "Spirit"):
         assert drop(f"Uncut {gem} Gem (Level 18)").action == "Hide"
         for level in (19, 20):
             assert drop(f"Uncut {gem} Gem (Level {level})").meta_tier == f"level_{level}"
-            assert drop(f"Uncut {gem} Gem", item_level=level).action == "Show"
+            hit = drop(f"Uncut {gem} Gem", item_level=level)
+            assert (hit.action, hit.font_size, hit.minimap_icon.size) == ("Show", 45, 20 - level)
     for base in ("Ultimate Life Flask", "Ultimate Mana Flask", "Golden Charm"):
-        assert drop(base, item_level=82).action == "Show"
+        assert drop(base, item_level=82).font_size == 43
     for base in ("Lesser Life Flask", "Lesser Mana Flask", "Thawing Charm"):
         assert drop(base, item_level=82).action == "Hide", base
 
@@ -263,7 +473,17 @@ def test_native_grammar_readability_and_tokens(result):
         for keyword in ("BaseType", "Class"):
             assert all(v.isascii() for v in values.get(keyword, []))
         if block.visibility == "Show":
-            assert int(values["SetFontSize"][0]) >= 38
+            assert int(values["SetFontSize"][0]) in (43, 45)
+            if "MinimapIcon" in values:
+                assert int(values["MinimapIcon"][0]) in (0, 1)
+            if block.meta_type in {
+                "maps",
+                "gems",
+                "trials",
+                "craft",
+                "jewel",
+            } or block.meta_tier in {"T0", "T1", "T2", "multi_unique_ambiguous", "chase_unpriced"}:
+                assert values["SetFontSize"][0] == "45"
             text, bg = [
                 RgbaColor.from_any(list(map(int, values[k])))
                 for k in ("SetTextColor", "SetBackgroundColor")

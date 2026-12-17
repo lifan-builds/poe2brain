@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from itertools import batched
 from typing import Any
 
@@ -12,11 +13,10 @@ from poe2brain.filters.coop import (
     OFFHAND_FILTER_CLASSES,
     WEAPON_FILTER_CLASSES,
 )
+from poe2brain.filters.crafting_bases import crafting_groups
 from poe2brain.filters.grammar import FilterGamedataIndex
 from poe2brain.filters.live_pricing import TIERS, PriceTiers
 from poe2brain.filters.sections import (
-    ENDGAME_JEWELLERY_BASES_055,
-    META_CRAFTING_BASES_055,
     ULTIMATE_FLASKS_055,
     _quote_list,
     _render_show_block,
@@ -72,7 +72,7 @@ CURRENCY = {
     ),
     "T2": _mk_tier(
         Tier.A,
-        42,
+        45,
         "#ffdc82",
         "#36ebcc",
         "#072c34",
@@ -82,11 +82,11 @@ CURRENCY = {
     ),
     "T3": _mk_tier(
         Tier.B,
-        39,
+        43,
         "#fff4ce",
         "#b69760",
         "#231f20",
-        icon=(2, "Brown", "Circle"),
+        icon=(1, "Brown", "Circle"),
         sound_id=2,
         vol=220,
     ),
@@ -94,7 +94,7 @@ CURRENCY = {
 CRAFT = {
     "Normal": _mk_tier(
         Tier.BUILD_UPGRADE,
-        42,
+        45,
         "#ffffff",
         "#92f6ff",
         "#112936",
@@ -105,7 +105,7 @@ CRAFT = {
     ),
     "Magic": _mk_tier(
         Tier.BUILD_UPGRADE,
-        42,
+        45,
         "#85cdff",
         "#337bff",
         "#06143a",
@@ -116,7 +116,7 @@ CRAFT = {
     ),
     "Rare": _mk_tier(
         Tier.BUILD_UPGRADE,
-        42,
+        45,
         "#ffe477",
         "#ffa91f",
         "#371c08",
@@ -128,7 +128,7 @@ CRAFT = {
 }
 WAYSTONE = _mk_tier(
     Tier.WAYSTONE_HIGH,
-    42,
+    45,
     "#f0ffe4",
     "#89ff67",
     "#103728",
@@ -138,7 +138,7 @@ WAYSTONE = _mk_tier(
 )
 SPECIAL = _mk_tier(
     Tier.A,
-    42,
+    45,
     "#fff1fb",
     "#eb8aff",
     "#31144e",
@@ -147,7 +147,7 @@ SPECIAL = _mk_tier(
     sound_id=10,
     vol=250,
 )
-QUIET = _mk_tier(Tier.C, 38, "#ebe9db", "#88979c", "#1c272a")
+QUIET = _mk_tier(Tier.C, 43, "#ebe9db", "#88979c", "#1c272a")
 
 
 class LiveFilterResult(FilterCompileResult):
@@ -163,7 +163,7 @@ def _unique_style(tier: str, shared: bool) -> TierVisualStyle:
     color = "Pink" if shared else "Orange"
     return _mk_tier(
         Tier.S_PLUS if big else Tier.A,
-        45 if big else 42,
+        45 if shared or tier in {"T0", "T1", "T2"} else 43,
         "#ffcff1" if shared else "#ffcf92",
         "#ff59d6" if shared else "#f18742",
         "#361433" if shared else "#39190e",
@@ -173,17 +173,10 @@ def _unique_style(tier: str, shared: bool) -> TierVisualStyle:
     )
 
 
-def _craft_bases(index: FilterGamedataIndex) -> list[str]:
-    top_classes = {*ARMOUR_FILTER_CLASSES, "Crossbows"}
-    jewellery = {*ENDGAME_JEWELLERY_BASES_055, "Gold Ring", "Gold Amulet", "Refined Breach Ring"}
-    chosen = jewellery | set(META_CRAFTING_BASES_055)
-    for name in index.live_poe2_basetypes:
-        if (
-            index.basetype_to_classes[name] & top_classes
-            and index.basetype_drop_levels.get(name, 0) >= 78
-        ):
-            chosen.add(name)
-    return sorted(chosen & index.live_poe2_basetypes - index.dormant_or_removed_basetypes)
+def _large_icon(style: TierVisualStyle) -> TierVisualStyle:
+    icon = style.minimap_icon
+    assert icon is not None
+    return style.model_copy(update={"minimap_icon": icon.model_copy(update={"size": 0})})
 
 
 def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -> str:
@@ -219,7 +212,7 @@ def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -
         kind: str,
         tier: str,
         label: str,
-        bases: list[str],
+        bases: Sequence[str],
         style: TierVisualStyle | None,
         *conditions: str,
     ) -> None:
@@ -259,15 +252,32 @@ def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -
     )
     show("unique", "unknown", "其余暗金保留鉴定", _unique_style("unpriced", False), "Rarity Unique")
 
+    key_classes = ("Trial Coins", "Inscribed Ultimatum", "Vault Keys", "Pinnacle Keys")
     for tier, label in zip(
         TIERS, ("神圣与镜子级", "高价值通货", "中价值通货", "基础拾取"), strict=True
     ):
         floor = cuts.get(tier, cuts["min_currency"])
+        bases = prices.currency.get(tier, [])
+        if tier == "T3":
+            # Price still controls visibility and sound. Even entry-tier keys get full size.
+            keys = [
+                base
+                for base in bases
+                if not index.basetype_to_classes[base].isdisjoint(key_classes)
+            ]
+            by_base(
+                "currency",
+                tier,
+                "T3 试炼与首领钥匙",
+                keys,
+                CURRENCY[tier].model_copy(update={"font_size": 45}),
+            )
+            bases = [base for base in bases if base not in keys]
         by_base(
             "currency",
             tier,
             f"{tier} {label} · {floor:g} Ex 起",
-            prices.currency.get(tier, []),
+            bases,
             CURRENCY[tier],
         )
     by_base(
@@ -286,13 +296,12 @@ def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -
     )
 
     waystones = 'Class == "Waystones"'
-    large_map = WAYSTONE.model_copy(update={"font_size": 45})
-    show("maps", "T16", "十六阶引路石", large_map, waystones, "WaystoneTier >= 16")
+    show("maps", "T16", "十六阶引路石", _large_icon(WAYSTONE), waystones, "WaystoneTier >= 16")
     show(
         "maps",
         "corrupted",
         "腐化高阶引路石",
-        large_map,
+        WAYSTONE,
         waystones,
         "WaystoneTier >= 15",
         "Corrupted True",
@@ -306,7 +315,7 @@ def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -
                 "gems",
                 f"level_{level}",
                 f"{level} 级未切割技能与精魂宝石",
-                SPECIAL.model_copy(update={"font_size": 45 if level == 20 else 42}),
+                _large_icon(SPECIAL) if level == 20 else SPECIAL,
                 uncut,
                 f"{field} == {level}",
             )
@@ -322,7 +331,7 @@ def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -
         "keys",
         "未报价的试炼、首领与宝库钥匙",
         SPECIAL,
-        'Class == "Trial Coins" "Inscribed Ultimatum" "Vault Keys" "Pinnacle Keys"',
+        f"Class == {_quote_list(key_classes)}",
     )
     show(
         "supplies", "ultimate", "终极药剂", QUIET, f"BaseType == {_quote_list(ULTIMATE_FLASKS_055)}"
@@ -352,12 +361,12 @@ def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -
         "craft",
         "rare_top",
         "四至五阶未鉴定黄装",
-        CRAFT["Rare"].model_copy(update={"font_size": 45}),
+        CRAFT["Rare"],
         gear,
         "Rarity Rare",
         "UnidentifiedItemTier >= 4",
     )
-    craft_bases = _craft_bases(index)
+    groups = crafting_groups(index)
     for rarity, label in (("Normal", "白底"), ("Magic", "蓝底"), ("Rare", "黄底")):
         style = CRAFT[rarity]
         condition = f"Rarity {rarity}"
@@ -367,15 +376,16 @@ def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -
             show(
                 "craft", tier, f"{label} · 超品质、多孔或破裂底材", style, condition, gear, special
             )
-        by_base(
-            "craft",
-            tier,
-            f"{label} · 物等 81 以上精选底材",
-            craft_bases,
-            style,
-            condition,
-            "ItemLevel >= 81",
-        )
+        for group in groups:
+            by_base(
+                "craft",
+                tier,
+                f"{label} · {group.label} · 物等 {group.item_level} 起",
+                group.bases,
+                style,
+                condition,
+                f"ItemLevel >= {group.item_level}",
+            )
     hide("gear", "隐藏其余普通、魔法与稀有装备", gear, "Rarity Normal Magic Rare")
     show("safety", "unpriced", "未报价通货与其他未分类掉落", QUIET)
     return "\n\n".join(blocks) + "\n"

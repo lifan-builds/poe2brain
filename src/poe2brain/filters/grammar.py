@@ -435,6 +435,10 @@ def get_filter_gamedata_index(db_path: Path | None = None) -> FilterGamedataInde
             if ic_id != clean_name:
                 internal_only[ic_id] = clean_name
 
+    # The direct SQLite import uses Quarterstaff for the client's Warstaff class.
+    if "Warstaff" in sqlite_to_filter:
+        sqlite_to_filter["Quarterstaff"] = sqlite_to_filter["Warstaff"]
+
     basetype_classes: dict[str, set[str]] = {}
     basetype_drop: dict[str, int] = {}
     live_bases: set[str] = set()
