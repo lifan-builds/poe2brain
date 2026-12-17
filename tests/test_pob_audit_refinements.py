@@ -4,9 +4,7 @@
 
 from __future__ import annotations
 
-import gzip
-import json
-from pathlib import Path
+from collections.abc import Mapping
 from typing import Any
 
 from poe2brain.models.builds import BuildStats
@@ -64,13 +62,6 @@ class _FakeAuditBridge:
 
 def _fake_service(bridge: _FakeAuditBridge) -> BuildService:
     return BuildService(bridge=bridge, owns_bridge=False)  # type: ignore[arg-type]
-
-
-def _load_fixture_code(fixture_id: str) -> str:
-    fixture_path = Path(__file__).parent / "fixtures" / "sample_builds.json.gz"
-    with gzip.open(fixture_path, "rt", encoding="utf-8") as fh:
-        rows = json.load(fh)["builds"]
-    return next(row["pob_code"] for row in rows if row["fixture_id"] == fixture_id)
 
 
 def test_spirit_optimizer_prefers_engine_breakdown_percent_and_duplicate_item_grants() -> None:
@@ -565,6 +556,7 @@ def test_reverie_constant_life_flask_detection_requires_non_unique_flask_unit() 
 
 
 def test_real_pob2_spirit_breakdown_duplicates_and_ws2_flags(
+    sample_build_codes: Mapping[str, str],
     shared_pob_service: BuildService,
 ) -> None:
     """Verify real LuaJIT stats output exposes spiritBreakdown + ws2Populated/ws2TreeConfigured,
@@ -689,7 +681,7 @@ Grants Skill: Level 20 Blink
     assert ws2_sum["stats"]["ws2Populated"] is True
     assert ws2_sum["stats"]["ws2TreeConfigured"] is False
 
-    shared_pob_service.load_build(_load_fixture_code("oracle-05"), slot="p1_oracle05")
+    shared_pob_service.load_build(sample_build_codes["oracle-05"], slot="p1_oracle05")
     o5_sum = shared_pob_service.bridge.call("get_build_summary", {"slot": "p1_oracle05"})
     assert o5_sum["stats"]["ws2Populated"] is False
     assert o5_sum["stats"]["ws2TreeConfigured"] is True
@@ -698,7 +690,7 @@ Grants Skill: Level 20 Blink
     assert "spirit_dual_weapon_set_overlap" not in o5_audit.warning_codes
 
     shared_pob_service.load_build(
-        _load_fixture_code("ninja-2026-10-13-mercenary-witchhunter-crossbow-shot-084d3b2ad49a"),
+        sample_build_codes["ninja-2026-10-13-mercenary-witchhunter-crossbow-shot-084d3b2ad49a"],
         slot="p1_wh",
     )
     wh_audit = shared_pob_service.audit_build(slot="p1_wh")
@@ -708,6 +700,7 @@ Grants Skill: Level 20 Blink
 
 
 def test_real_pob2_bonded_charm_and_reverie_herbalism_refinements(
+    sample_build_codes: Mapping[str, str],
     shared_pob_service: BuildService,
 ) -> None:
     """End-to-end real headless PoB2 checks for Bonded silencing, Charm 1..3 filtering,
@@ -785,7 +778,7 @@ def test_real_pob2_bonded_charm_and_reverie_herbalism_refinements(
     audit_fox = shared_pob_service.audit_build(slot=slot)
     assert any(m.line.startswith("Bonded:") for m in audit_fox.unparsed_modifiers)
 
-    shared_pob_service.load_build(_load_fixture_code("shaman-01"), slot="p1_shaman01")
+    shared_pob_service.load_build(sample_build_codes["shaman-01"], slot="p1_shaman01")
     shaman_audit = shared_pob_service.audit_build(slot="p1_shaman01")
     assert any(m.line.startswith("Bonded:") for m in shaman_audit.unparsed_modifiers)
 

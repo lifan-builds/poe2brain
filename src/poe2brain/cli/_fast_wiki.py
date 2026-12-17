@@ -12,120 +12,23 @@ from poe2brain.cli._fast_common import (
     _fast_patch,
     _fast_preferred_lang,
 )
-
-_FTS_STOPWORDS: frozenset[str] = frozenset(
-    {
-        "a",
-        "an",
-        "the",
-        "is",
-        "are",
-        "was",
-        "were",
-        "be",
-        "to",
-        "of",
-        "in",
-        "on",
-        "for",
-        "with",
-        "how",
-        "does",
-        "do",
-        "what",
-        "why",
-        "can",
-        "poe",
-        "poe1",
-        "poe2",
-        "work",
-        "works",
-    }
+from poe2brain.knowledge.fts import (
+    FTS_STOPWORDS,
+    SPELLING_SYNONYMS,
+    TOPIC_ABBREVIATIONS,
+    extract_query_tokens,
+    fts_clauses,
 )
 
-_SPELLING_SYNONYMS: dict[str, str] = {
-    "armor": "armour",
-    "armour": "armor",
-    "defense": "defence",
-    "defence": "defense",
-    "defenses": "defences",
-    "defences": "defenses",
-    "homogenizing": "homogenising",
-    "homogenising": "homogenizing",
-    "homogenize": "homogenise",
-    "homogenise": "homogenize",
-    "crystallization": "crystallisation",
-    "crystallisation": "crystallization",
-    "catalyzing": "catalysing",
-    "catalysing": "catalyzing",
-    "scepter": "sceptre",
-    "sceptre": "scepter",
-    "scepters": "sceptres",
-    "sceptres": "sceptres",
-    "jeweler": "jeweller",
-    "jeweller": "jeweler",
-    "jewelers": "jewellers",
-    "jewellers": "jewelers",
-    "color": "colour",
-    "colour": "color",
-}
-
-_TOPIC_ABBREVIATIONS: dict[str, str] = {
-    "ci": "Chaos Inoculation",
-    "eb": "Eldritch Battery",
-    "mom": "Mind Over Matter",
-    "aof": "Avatar of Fire",
-    "es": "Energy Shield",
-    "coc": "Cast on Critical meta energy",
-    "6l": "uncut gems jewellers sockets",
-    "6-link": "uncut gems jewellers sockets",
-    "six-link": "uncut gems jewellers sockets",
-}
+# Preserve the CLI's narrower stop list and one-way plural spelling expansion.
+_FTS_STOPWORDS = FTS_STOPWORDS - {"and", "as", "at", "but", "by", "from", "not", "or"}
+_SPELLING_SYNONYMS = {**SPELLING_SYNONYMS, "sceptres": "sceptres"}
 
 _DEFAULT_TAME_BEAST_RULE: str = (
     "Tame Beast captures Rare Beast-category monsters as a Reviving Companion "
     "(reserves % Spirit; default limit 1 Companion). Bind Spectre binds any "
     "non-unique Spectre-eligible monster for flat Spirit."
 )
-
-
-def _fast_extract_query_tokens(query: str) -> list[str]:
-    import re
-
-    normalized = query.replace("\u2019", "'").replace("\u2018", "'")
-    depossessed = re.sub(r"['\u2019]s\b", "", normalized, flags=re.IGNORECASE)
-    raw_tokens = re.findall(r"[A-Za-z0-9]+", depossessed)
-    expanded: list[str] = []
-    for tok in raw_tokens:
-        low = tok.lower()
-        if low in _TOPIC_ABBREVIATIONS and len(raw_tokens) <= 3:
-            expanded.extend(re.findall(r"[A-Za-z0-9]+", _TOPIC_ABBREVIATIONS[low]))
-        else:
-            expanded.append(tok)
-    return expanded
-
-
-def _fast_sanitize_fts5_query(query: str, *, operator: str = "AND") -> str:
-    op = "OR" if operator.upper() == "OR" else "AND"
-    tokens = _fast_extract_query_tokens(query)
-    if not tokens:
-        return ""
-    filtered = [t for t in tokens if t.lower() not in _FTS_STOPWORDS]
-    active_tokens = filtered if filtered else tokens
-    clauses: list[str] = []
-    seen: set[str] = set()
-    for tok in active_tokens:
-        low = tok.lower()
-        if low in seen:
-            continue
-        seen.add(low)
-        alt = _SPELLING_SYNONYMS.get(low)
-        if alt and alt != low:
-            seen.add(alt)
-            clauses.append(f'("{low}" OR "{alt}")')
-        else:
-            clauses.append(f'"{low}"')
-    return f" {op} ".join(clauses)
 
 
 def _fast_truncate_text(text: str, max_chars: int = 360) -> str:
@@ -195,9 +98,11 @@ def _fast_wiki_mechanic(
 
     compact_mode = compact
     low_raw = q_raw.lower()
-    expanded_topic = _TOPIC_ABBREVIATIONS.get(low_raw, q_raw)
-    and_expr = _fast_sanitize_fts5_query(expanded_topic, operator="AND")
-    or_expr = _fast_sanitize_fts5_query(expanded_topic, operator="OR")
+    expanded_topic = TOPIC_ABBREVIATIONS.get(low_raw, q_raw)
+    raw_tokens = extract_query_tokens(expanded_topic)
+    clauses = fts_clauses(raw_tokens, _FTS_STOPWORDS, _SPELLING_SYNONYMS)
+    and_expr = " AND ".join(clauses)
+    or_expr = " OR ".join(clauses)
 
     try:
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
@@ -220,13 +125,9 @@ def _fast_wiki_mechanic(
         from poe2brain.knowledge.mechanics_overlay import overlay_fact_rows
 
         all_facts = [*all_facts, *overlay_fact_rows(str(r["slug"]) for r in all_facts)]
-        tokens = [
-            t.lower()
-            for t in _fast_extract_query_tokens(expanded_topic)
-            if t.lower() not in _FTS_STOPWORDS
-        ]
+        tokens = [t.lower() for t in raw_tokens if t.lower() not in _FTS_STOPWORDS]
         if not tokens:
-            tokens = [t.lower() for t in _fast_extract_query_tokens(expanded_topic)]
+            tokens = [t.lower() for t in raw_tokens]
 
         expanded_tokens: list[set[str]] = []
         for tok in tokens:
@@ -599,7 +500,7 @@ def _fast_wiki_companion(
             q_low = clean_q.lower()
             q_tokens = [
                 t.lower()
-                for t in _fast_extract_query_tokens(clean_q)
+                for t in extract_query_tokens(clean_q)
                 if t.lower() not in _FTS_STOPWORDS
             ]
             if not q_tokens:

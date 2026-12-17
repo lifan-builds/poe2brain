@@ -445,8 +445,7 @@ def _fast_local_pob2_tree_version() -> str | None:
     return best_name
 
 
-def _fast_upgrade_command(realm: str | None) -> str:
-    root = _fast_repo_root()
+def _fast_install_info(root: str, realm: str | None) -> tuple[str, str]:
     if os.path.exists(os.path.join(root, ".git")):
         kind = "git"
     elif os.path.isfile(os.path.join(root, "pyproject.toml")):
@@ -454,12 +453,25 @@ def _fast_upgrade_command(realm: str | None) -> str:
     else:
         kind = "package"
     if kind == "package":
-        if realm == "cn":
-            return f"uvx --index-url {_CN_PYPI_INDEX_URL} --refresh poe2brain@latest status"
-        return "uvx --refresh poe2brain@latest status"
+        index = f" --index-url {_CN_PYPI_INDEX_URL}" if realm == "cn" else ""
+        return kind, f"uvx{index} --refresh poe2brain@latest status"
     root_str = root.replace("\\", "/")
     cn_flag = " --cn" if realm == "cn" else ""
-    return f'uv --directory "{root_str}" run poe2 update{cn_flag}'
+    return kind, f'uv --directory "{root_str}" run poe2 update{cn_flag}'
+
+
+def _fast_update_cache() -> dict[str, Any]:
+    import json
+
+    cache_path = os.path.join(_fast_cache_dir(), "update_check.json")
+    if not os.path.isfile(cache_path):
+        return {}
+    try:
+        with open(cache_path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
 
 
 def _fast_attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any] | None:
@@ -468,26 +480,13 @@ def _fast_attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any] | No
 
     local_patch = _fast_patch()
     override = _fast_clean_patch(os.environ.get("POE2BRAIN_LIVE_PATCH"))
-    cached_live: str | None = None
-
-    cache_path = os.path.join(_fast_cache_dir(), "update_check.json")
-    if os.path.isfile(cache_path):
-        import json
-
-        try:
-            with open(cache_path, encoding="utf-8") as fh:
-                cached = json.load(fh)
-        except (OSError, ValueError):
-            cached = {}
-        if isinstance(cached, dict):
-            cached_live = _fast_clean_patch(cached.get("live_poe2_patch")) or _fast_clean_patch(
-                cached.get("latest_poe2_patch")
-            )
-            auto_to = str(cached.get("auto_updated_to") or "").strip()
-            if auto_to and _parse_version_tuple_fast(auto_to) > _parse_version_tuple_fast(
-                __version__
-            ):
-                return None
+    cached = _fast_update_cache()
+    cached_live = _fast_clean_patch(cached.get("live_poe2_patch")) or _fast_clean_patch(
+        cached.get("latest_poe2_patch")
+    )
+    auto_to = str(cached.get("auto_updated_to") or "").strip()
+    if auto_to and _parse_version_tuple_fast(auto_to) > _parse_version_tuple_fast(__version__):
+        return None
 
     live = override or cached_live
     if live and _parse_version_tuple_fast(live) > _parse_version_tuple_fast(local_patch):
@@ -515,7 +514,7 @@ def _fast_attach_runtime_notices(payload: dict[str, Any]) -> dict[str, Any] | No
         and _parse_version_tuple_fast(effective_patch)[:2]
         > _parse_version_tuple_fast(loaded_tree.replace("_", "."))[:2]
     ):
-        upgrade_cmd = _fast_upgrade_command(realm)
+        _, upgrade_cmd = _fast_install_info(_fast_repo_root(), realm)
         notices.append(
             {
                 "code": "pob2_tree_lag",
@@ -672,24 +671,12 @@ def _emit_fast_error_raw(
 
 
 def _fast_build_update_status_dict() -> dict[str, Any] | None:
-    import json
     import time
 
     from poe2brain import __version__
 
-    realm = _fast_game_realm()
-    patch = _fast_patch()
     now_ts = time.time()
-    cache_path = os.path.join(_fast_cache_dir(), "update_check.json")
-    cached: dict[str, Any] = {}
-    if os.path.isfile(cache_path):
-        try:
-            with open(cache_path, encoding="utf-8") as fh:
-                raw = json.load(fh)
-            if isinstance(raw, dict):
-                cached = raw
-        except (OSError, ValueError):
-            cached = {}
+    cached = _fast_update_cache()
 
     checked_ts = float(cached.get("checked_ts") or 0.0)
     failed_ts = float(cached.get("failed_ts") or 0.0)
@@ -716,24 +703,8 @@ def _fast_build_update_status_dict() -> dict[str, Any] | None:
         return None
 
     root = _fast_repo_root()
-    if os.path.exists(os.path.join(root, ".git")):
-        kind = "git"
-    elif os.path.isfile(os.path.join(root, "pyproject.toml")):
-        kind = "archive"
-    else:
-        kind = "package"
-
-    if kind == "package":
-        if realm == "cn":
-            upgrade_cmd = f"uvx --index-url {_CN_PYPI_INDEX_URL} --refresh poe2brain@latest status"
-        else:
-            upgrade_cmd = "uvx --refresh poe2brain@latest status"
-    else:
-        root_str = root.replace("\\", "/")
-        cn_flag = " --cn" if realm == "cn" else ""
-        upgrade_cmd = f'uv --directory "{root_str}" run poe2 update{cn_flag}'
-
-    latest_ver = str(cached.get("latest_version") or "").strip() or None
+    kind, upgrade_cmd = _fast_install_info(root, _fast_game_realm())
+    latest_ver = cached_latest or None
     latest_patch = _fast_clean_patch(cached.get("latest_poe2_patch"))
     override_patch = _fast_clean_patch(os.environ.get("POE2BRAIN_LIVE_PATCH"))
     live_patch = (
@@ -748,7 +719,7 @@ def _fast_build_update_status_dict() -> dict[str, Any] | None:
     remote_patch = live_patch or latest_patch
     patch_outdated = bool(
         remote_patch
-        and _parse_version_tuple_fast(remote_patch) > _parse_version_tuple_fast(patch)
+        and _parse_version_tuple_fast(remote_patch) > _parse_version_tuple_fast(_fast_patch())
     )
 
     last_notified_ver = str(cached.get("last_notified_version") or "").strip()

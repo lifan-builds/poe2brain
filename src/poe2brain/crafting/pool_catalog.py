@@ -11,8 +11,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poe2brain.cli._fast_craft import _CLASS_ALIAS_TO_EXACT_SLUG
 from poe2brain.config import get_gamedata_db_path
+from poe2brain.crafting.catalog_data import (
+    _CLASS_ALIAS_TO_EXACT_SLUG,
+    _norm_key,
+    spawn_weights,
+    string_tuple,
+)
 from poe2brain.crafting.mechanics import (
     LEVER_ALIASES,
     OFFICIAL_1_0_PATCH_NOTES_URL,
@@ -487,6 +492,36 @@ class LeverEntry:
     description: str
 
 
+def _forced_mod_entry(
+    row: sqlite3.Row, slug: str, lever: LeverEntry, *, source_pool: str
+) -> ModEntry:
+    side_str = row["affix_side"]
+    side = AffixSide(side_str) if side_str in ("prefix", "suffix") else AffixSide.PREFIX
+    return ModEntry(
+        mod_id=row["mod_id"],
+        mod_type=row["mod_type"],
+        family_id=row["family_id"],
+        families=string_tuple(row["families_json"]),
+        base_group_slug=slug,
+        source_pool=source_pool,
+        affix_side=side,
+        affix_name=row["affix_name"],
+        internal_rank_asc=int(row["internal_rank_asc"]),
+        display_tier=int(row["display_tier"]),
+        required_level=int(row["required_level"]),
+        weight=0,
+        weight_confidence="deterministic",
+        boss_tag=None,
+        currency_name=lever.name,
+        is_alloy=lever.category == "alloy",
+        removes_mod=lever.category in ("perfect_or_corrupted_essence", "alloy"),
+        adds_tags=string_tuple(row["adds_tags_json"]),
+        spawn_weights=(),
+        mod_tags=string_tuple(row["mod_tags_json"]),
+        stat_text=row["stat_text"],
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class CraftingMod:
     mod_id: str
@@ -638,10 +673,6 @@ class PoolEvalResult:
     warnings: tuple[str, ...] = ()
 
 
-def _norm_key(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", text.strip().lower()).strip("_")
-
-
 def _split_stat_clauses(stat_text: str) -> list[str]:
     if not stat_text:
         return []
@@ -709,7 +740,7 @@ class PoolCatalog:
         self._conn.close()
 
     def _load_levers(self) -> None:
-        rows = self._conn.execute("SELECT * FROM crafting_levers ORDER BY name").fetchall()
+        rows = self._conn.execute("SELECT * FROM crafting_levers ORDER BY name")
         for r in rows:
             side_raw = r["omen_side_constraint"]
             side = AffixSide(side_raw) if side_raw in ("prefix", "suffix") else None
@@ -719,7 +750,7 @@ class PoolCatalog:
                 category=r["category"],
                 is_active_drop_in_patch=bool(r["is_active_drop_in_patch"]),
                 applies_to_rarities=r["applies_to_rarities"],
-                target_classes=tuple(json.loads(r["target_classes_json"])),
+                target_classes=string_tuple(r["target_classes_json"]),
                 max_item_level=r["max_item_level"],
                 min_mod_level_floor=r["min_mod_level_floor"],
                 omen_side_constraint=side,
@@ -1037,7 +1068,7 @@ class PoolCatalog:
                 "SELECT * FROM mod_tiers WHERE base_group_slug = ? "
                 "ORDER BY affix_side, mod_type, display_tier",
                 (base_slug,),
-            ).fetchall()
+            )
             parsed: list[ModEntry] = []
             for r in rows:
                 side_str = r["affix_side"]
@@ -1046,16 +1077,12 @@ class PoolCatalog:
                     if side_str in AffixSide._value2member_map_
                     else AffixSide.NONE
                 )
-                sw_raw = json.loads(r["spawn_weights_json"])
-                sw_tuples = tuple(
-                    (str(x["tag"]), int(x["weight"])) for x in sw_raw if isinstance(x, dict)
-                )
                 parsed.append(
                     ModEntry(
                         mod_id=r["mod_id"],
                         mod_type=r["mod_type"],
                         family_id=r["family_id"],
-                        families=tuple(json.loads(r["families_json"])),
+                        families=string_tuple(r["families_json"]),
                         base_group_slug=r["base_group_slug"],
                         source_pool=r["source_pool"],
                         affix_side=side,
@@ -1069,9 +1096,9 @@ class PoolCatalog:
                         currency_name=r["currency_name"],
                         is_alloy=bool(r["is_alloy"]),
                         removes_mod=bool(r["removes_mod"]),
-                        adds_tags=tuple(json.loads(r["adds_tags_json"])),
-                        spawn_weights=sw_tuples,
-                        mod_tags=tuple(json.loads(r["mod_tags_json"])),
+                        adds_tags=string_tuple(r["adds_tags_json"]),
+                        spawn_weights=spawn_weights(r["spawn_weights_json"]),
+                        mod_tags=string_tuple(r["mod_tags_json"]),
                         stat_text=r["stat_text"],
                     )
                 )
@@ -1093,31 +1120,14 @@ class PoolCatalog:
                     if frow is not None and frow["affix_side"] in ("prefix", "suffix"):
                         seen_ids.add(forced_mid)
                         parsed.append(
-                            ModEntry(
-                                mod_id=frow["mod_id"],
-                                mod_type=frow["mod_type"],
-                                family_id=frow["family_id"],
-                                families=tuple(json.loads(frow["families_json"])),
-                                base_group_slug=base_slug,
-                                source_pool=frow["source_pool"]
-                                if frow["source_pool"] != "normal"
-                                else "essence",
-                                affix_side=AffixSide(frow["affix_side"]),
-                                affix_name=frow["affix_name"],
-                                internal_rank_asc=int(frow["internal_rank_asc"]),
-                                display_tier=int(frow["display_tier"]),
-                                required_level=int(frow["required_level"]),
-                                weight=0,
-                                weight_confidence="deterministic",
-                                boss_tag=None,
-                                currency_name=lv.name,
-                                is_alloy=lv.category == "alloy",
-                                removes_mod=lv.category
-                                in ("perfect_or_corrupted_essence", "alloy"),
-                                adds_tags=tuple(json.loads(frow["adds_tags_json"])),
-                                spawn_weights=(),
-                                mod_tags=tuple(json.loads(frow["mod_tags_json"])),
-                                stat_text=frow["stat_text"],
+                            _forced_mod_entry(
+                                frow,
+                                base_slug,
+                                lv,
+                                source_pool=(
+                                    "essence" if frow["source_pool"] == "normal"
+                                    else frow["source_pool"]
+                                ),
                             )
                         )
             self._mods_by_slug[base_slug] = parsed
@@ -1180,33 +1190,9 @@ class PoolCatalog:
         row = self._conn.execute(
             "SELECT * FROM mod_tiers WHERE mod_id = ? LIMIT 1", (mod_id,)
         ).fetchone()
-        if row is not None:
-            side_str = row["affix_side"]
-            side = AffixSide(side_str) if side_str in ("prefix", "suffix") else AffixSide.PREFIX
-            return ModEntry(
-                mod_id=row["mod_id"],
-                mod_type=row["mod_type"],
-                family_id=row["family_id"],
-                families=tuple(json.loads(row["families_json"])),
-                base_group_slug=base.poe2db_slug,
-                source_pool=row["source_pool"],
-                affix_side=side,
-                affix_name=row["affix_name"],
-                internal_rank_asc=int(row["internal_rank_asc"]),
-                display_tier=int(row["display_tier"]),
-                required_level=int(row["required_level"]),
-                weight=0,
-                weight_confidence="deterministic",
-                boss_tag=None,
-                currency_name=lever.name,
-                is_alloy=lever.category == "alloy",
-                removes_mod=lever.category in ("perfect_or_corrupted_essence", "alloy"),
-                adds_tags=tuple(json.loads(row["adds_tags_json"])),
-                spawn_weights=(),
-                mod_tags=tuple(json.loads(row["mod_tags_json"])),
-                stat_text=row["stat_text"],
-            )
-        return None
+        if row is None:
+            return None
+        return _forced_mod_entry(row, base.poe2db_slug, lever, source_pool=row["source_pool"])
 
     def resolve_target(
         self,

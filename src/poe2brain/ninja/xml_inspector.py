@@ -4,12 +4,10 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import re
 import sqlite3
 import xml.etree.ElementTree as ET
-import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,6 +19,7 @@ from poe2brain.knowledge.tree import (
     try_load_passive_tree_from_sqlite,
 )
 from poe2brain.models.ninja import NinjaEquippedItemSummary, NinjaSkillGroupSummary
+from poe2brain.pob.arguments import decode_pob2_code_to_xml
 
 _ANOINT_RE = re.compile(r"^(?:\{enchant\})?Allocates\s+(.+)$", re.IGNORECASE)
 _JEWEL_SOCKET_ALLOC_RE = re.compile(r"^\d+\s+.*sockets?$", re.IGNORECASE)
@@ -242,38 +241,12 @@ def _load_catalog(
     return cat
 
 
-def decode_pob2_code_to_xml(code_or_xml: str) -> str:
-    """Decode a PathOfBuilding2 URL-safe base64 zlib/gzip share code (or pass raw XML through)."""
-    trimmed = code_or_xml.strip()
-    if not trimmed:
-        raise ValueError("Empty PoB2 build input")
-    if trimmed.startswith("<") or "<PathOfBuilding" in trimmed[:500]:
-        return trimmed
-
-    compact = re.sub(r"\s+", "", trimmed)
-    padded = compact + "=" * ((4 - len(compact) % 4) % 4)
-    try:
-        compressed = base64.urlsafe_b64decode(padded)
-    except Exception as exc:
-        raise ValueError(f"Invalid base64 PoB2 share code: {exc}") from exc
-
-    try:
-        xml_bytes = zlib.decompress(compressed, zlib.MAX_WBITS | 32)
-    except zlib.error:
-        try:
-            xml_bytes = zlib.decompress(compressed, -zlib.MAX_WBITS)
-        except zlib.error as exc:
-            raise ValueError(f"Invalid zlib/gzip stream in PoB2 share code: {exc}") from exc
-
-    return xml_bytes.decode("utf-8")
-
-
 def _parse_single_item_element(
     raw_text: str,
     cat: _InspectorCatalog,
 ) -> tuple[str, str, str | None, str, int | None, list[str], str | None]:
     """Return `(display_name, base_type, item_class, rarity, ilvl, runes, anoint)`."""
-    lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+    lines = [line for line in map(str.strip, raw_text.splitlines()) if line]
     if not lines:
         return ("Unknown", "Unknown", None, "NORMAL", None, [], None)
 
@@ -286,7 +259,7 @@ def _parse_single_item_element(
     header_lines: list[str] = []
     while idx < len(lines):
         cur = lines[idx]
-        if any(cur.startswith(p) for p in _ITEM_META_PREFIXES):
+        if cur.startswith(_ITEM_META_PREFIXES):
             break
         header_lines.append(cur)
         idx += 1
@@ -318,11 +291,12 @@ def _parse_single_item_element(
     elif len(header_lines) == 1:
         only = header_lines[0]
         base_type = only
-        if only.lower() not in cat.base_lower_to_canon:
+        only_lower = only.lower()
+        if only_lower not in cat.base_lower_to_canon:
             # Magic items: e.g. "Brimming Ultimate Mana Flask of the Abundant"
             best_base = ""
             for b_low, b_canon in cat.base_lower_to_canon.items():
-                if b_low in only.lower() and len(b_canon) > len(best_base):
+                if len(b_canon) > len(best_base) and b_low in only_lower:
                     best_base = b_canon
             if best_base:
                 base_type = best_base

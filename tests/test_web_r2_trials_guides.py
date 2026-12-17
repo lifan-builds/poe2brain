@@ -4,8 +4,8 @@
 
 from __future__ import annotations
 
-import gzip
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import httpx
@@ -26,13 +26,6 @@ from poe2brain.pob.service import BuildService
 FIXTURE_AMAZON = (
     Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures" / "amazon_ice_shot.xml"
 )
-
-
-def _load_fixture_code(fixture_id: str) -> str:
-    fixture_path = Path(__file__).parent / "fixtures" / "sample_builds.json.gz"
-    with gzip.open(fixture_path, "rt", encoding="utf-8") as fh:
-        rows = json.load(fh)["builds"]
-    return next(row["pob_code"] for row in rows if row["fixture_id"] == fixture_id)
 
 
 def test_w12b_ci_es_build_flags_no_es_instant_brick_and_ci_chaos_immunity() -> None:
@@ -227,6 +220,7 @@ def test_w12b_ready_tank_with_brass_dome_and_zh_localization() -> None:
 
 
 def test_w12b_live_pob2_hc_audit_populates_trial_readiness_on_builds_a_and_b(
+    sample_build_codes: Mapping[str, str],
     shared_pob_service: BuildService,
 ) -> None:
     """Real headless PoB2 verification on Build A (Amazon) & Build B (Abyssal Lich)."""
@@ -248,7 +242,7 @@ def test_w12b_live_pob2_hc_audit_populates_trial_readiness_on_builds_a_and_b(
         assert any(r.risk_id == "chaos_trial_negative_recovery" for r in chaos_a.risk_flags)
 
         # Build B: Abyssal Lich (high ES, low unreserved Life -> Sekhema no-ES instant brick)
-        shared_pob_service.load_build(_load_fixture_code("abyssal-lich-01"), slot="r2_w12b_b")
+        shared_pob_service.load_build(sample_build_codes["abyssal-lich-01"], slot="r2_w12b_b")
         rep_b = shared_pob_service.audit_hc_rip_risks(
             slot="r2_w12b_b", top_defensive_nodes=0, lang="zh-CN"
         )

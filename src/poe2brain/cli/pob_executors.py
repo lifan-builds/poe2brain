@@ -66,10 +66,10 @@ class _LightPobService(PobOperations):
             return self._full().load_build(
                 source, slot=slot, name=name, level=level, skill_group=skill_group
             )
-        from poe2brain.pob.daemon import _daemon_decode_pob2_xml
+        from poe2brain.pob.arguments import decode_pob2_code_to_xml
         from poe2brain.pob.poe2db_export import normalize_export_item_modifiers
 
-        xml = normalize_export_item_modifiers(_daemon_decode_pob2_xml(stripped))
+        xml = normalize_export_item_modifiers(decode_pob2_code_to_xml(stripped))
         params: dict[str, Any] = {"slot": slot, "xml": xml, "name": inferred_name}
         if skill_group is not None:
             params["skillGroup"] = skill_group

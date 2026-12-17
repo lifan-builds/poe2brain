@@ -7,9 +7,7 @@ whole-build attrs), P0-4 (zh-CN item normalization), and P1-1 (5 S04 audit check
 from __future__ import annotations
 
 import copy
-import gzip
-import json
-from pathlib import Path
+from collections.abc import Mapping
 from typing import Any
 
 from poe2brain.models.builds import BuildStats
@@ -24,13 +22,6 @@ from poe2brain.pob.fix_gaps.stages import fix_build_gaps
 from poe2brain.pob.hc_audit import _evaluate_hc_rip_risks
 from poe2brain.pob.service import BuildService
 from poe2brain.pob.upgrades import _to_item_upgrade_diff
-
-
-def _load_fixture_code(fixture_id: str) -> str:
-    fixture_path = Path(__file__).parent / "fixtures" / "sample_builds.json.gz"
-    with gzip.open(fixture_path, "rt", encoding="utf-8") as fh:
-        rows = json.load(fh)["builds"]
-    return next(row["pob_code"] for row in rows if row["fixture_id"] == fixture_id)
 
 
 class _FakeFixGapsBridge:
@@ -404,12 +395,13 @@ def test_p1_audit_checks_and_zh_localization_unit() -> None:
 
 
 def test_real_pob2_builds_a_b_c_d_eval_fix_gaps_and_audit(
+    sample_build_codes: Mapping[str, str],
     shared_pob_service: BuildService,
 ) -> None:
     """End-to-end real headless PoB2 verification across Builds A, B, C, D and trap/CN items."""
     # Build A (Amazon): P0-3 Ring trap + safe gloves, P0-4 zh-CN bow, P1-1 Bonded(5) + LifeRegen
     shared_pob_service.load_build(
-        _load_fixture_code("ninja-2026-10-11-huntress-amazon-ice-shot-182e794cb5d9"),
+        sample_build_codes["ninja-2026-10-11-huntress-amazon-ice-shot-182e794cb5d9"],
         slot="t2_build_a",
     )
     ring_trap = (
@@ -449,7 +441,7 @@ def test_real_pob2_builds_a_b_c_d_eval_fix_gaps_and_audit(
     assert any("羁绊" in w for w in aud_a_zh.warnings)
 
     # Build B (Abyssal Lich): 4 Vaal limbs + thin overcaps (+1% Light, +4% Fire)
-    shared_pob_service.load_build(_load_fixture_code("abyssal-lich-01"), slot="t2_build_b")
+    shared_pob_service.load_build(sample_build_codes["abyssal-lich-01"], slot="t2_build_b")
     aud_b = audit_build(shared_pob_service, slot="t2_build_b")
     assert "vaal_limbs_lost_on_death" in aud_b.warning_codes
     assert aud_b.vaal_limb_audit is not None
@@ -462,7 +454,7 @@ def test_real_pob2_builds_a_b_c_d_eval_fix_gaps_and_audit(
 
     # Build C (Witchhunter WS2): P0-2 fix-gaps resolves -19 Int honestly on WS2 + Brass Dome note
     shared_pob_service.load_build(
-        _load_fixture_code("ninja-2026-10-13-mercenary-witchhunter-crossbow-shot-084d3b2ad49a"),
+        sample_build_codes["ninja-2026-10-13-mercenary-witchhunter-crossbow-shot-084d3b2ad49a"],
         slot="t2_build_c",
     )
     aud_c = audit_build(shared_pob_service, slot="t2_build_c")
@@ -479,7 +471,7 @@ def test_real_pob2_builds_a_b_c_d_eval_fix_gaps_and_audit(
 
     # Build D (Oracle): 3 inactive Bonded items (Body Armour Fox Idol excluded!) + 2 Vaal limbs
     shared_pob_service.load_build(
-        _load_fixture_code("ninja-2026-10-27-druid-oracle-lightning-bolt-9d9e08107068"),
+        sample_build_codes["ninja-2026-10-27-druid-oracle-lightning-bolt-9d9e08107068"],
         slot="t2_build_d",
     )
     aud_d = audit_build(shared_pob_service, slot="t2_build_d")

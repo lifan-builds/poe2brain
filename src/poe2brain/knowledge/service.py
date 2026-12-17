@@ -13,6 +13,7 @@ from poe2brain.config import DEFAULT_LEAGUE
 from poe2brain.i18n import resolve_community_alias
 from poe2brain.i18n.resolver import translate_query
 from poe2brain.knowledge.db import GamedataDB, GamedataHealth
+from poe2brain.knowledge.fts import fts_clauses
 from poe2brain.knowledge.inspectors import (
     AnointLookupResult as AnointLookupResult,
 )
@@ -320,9 +321,10 @@ class KnowledgeService:
             re.search(r"[\u3400-\u9fff]", q_raw) or re.search(r"[\u3400-\u9fff]", orig_query)
         )
         tokens = extract_query_tokens(q_raw)
-        and_expr = sanitize_fts5_query(q_raw, operator="AND")
-        or_expr = sanitize_fts5_query(q_raw, operator="OR")
-        if not and_expr and not or_expr and not has_cjk:
+        clauses = fts_clauses(tokens, FTS_STOPWORDS, SPELLING_SYNONYMS)
+        and_expr = " AND ".join(clauses)
+        or_expr = " OR ".join(clauses)
+        if not clauses and not has_cjk:
             return []
 
         mech_query = self._touches_mechanics(q_raw, tokens)
@@ -353,23 +355,20 @@ class KnowledgeService:
             if subcat_filter:
                 where_parts.append("lower(category) = ?")
                 base_params.append(subcat_filter)
-            where_sql = " AND ".join(where_parts)
+            sql = f"""
+                SELECT doc_type, doc_id, title, category,
+                       bm25(knowledge_fts, 0.0, 0.0, 10.0, 2.5, 1.0) AS rank_score
+                FROM knowledge_fts
+                WHERE {" AND ".join(where_parts)}
+                ORDER BY rank_score ASC
+                LIMIT ?
+            """
             fetch_cap = max(limit * 4, 32)
 
-            if and_expr:
-                rows_and = self.db.query_all(
-                    f"""
-                    SELECT doc_type, doc_id, title, category,
-                           bm25(knowledge_fts, 0.0, 0.0, 10.0, 2.5, 1.0) AS rank_score
-                    FROM knowledge_fts
-                    WHERE {where_sql}
-                    ORDER BY rank_score ASC
-                    LIMIT ?
-                    """,
-                    [and_expr, *base_params, fetch_cap],
-                )
-                for row in rows_and:
-                    pts = max(0.5, -float(row["rank_score"])) + 12.0
+            def _fts_hits(expr: str, *, exact: bool) -> None:
+                for row in self.db.query_all(sql, [expr, *base_params, fetch_cap]):
+                    rank = -float(row["rank_score"])
+                    pts = max(0.5, rank) + 12.0 if exact else max(0.2, rank * 0.65)
                     _record_hit(
                         str(row["doc_type"]),
                         str(row["doc_id"]),
@@ -378,32 +377,15 @@ class KnowledgeService:
                         pts,
                     )
 
+            if and_expr:
+                _fts_hits(and_expr, exact=True)
             if (
                 or_expr
                 and or_expr != and_expr
                 and doc_type_filter not in ("passive_node", "passive")
                 and (len(scored) < limit or len(tokens) >= 2)
             ):
-                rows_or = self.db.query_all(
-                    f"""
-                    SELECT doc_type, doc_id, title, category,
-                           bm25(knowledge_fts, 0.0, 0.0, 10.0, 2.5, 1.0) AS rank_score
-                    FROM knowledge_fts
-                    WHERE {where_sql}
-                    ORDER BY rank_score ASC
-                    LIMIT ?
-                    """,
-                    [or_expr, *base_params, fetch_cap],
-                )
-                for row in rows_or:
-                    pts = max(0.2, -float(row["rank_score"]) * 0.65)
-                    _record_hit(
-                        str(row["doc_type"]),
-                        str(row["doc_id"]),
-                        str(row["title"]),
-                        str(row["category"]),
-                        pts,
-                    )
+                _fts_hits(or_expr, exact=False)
 
         if contains_cjk(orig_query):
             from poe2brain.i18n.resolver import _convert_chinese_script
@@ -486,8 +468,7 @@ class KnowledgeService:
                 (
                     "gem",
                     "SELECT id, name AS title, gem_kind AS category FROM gems "
-                    + ("" if include_unobtainable else "WHERE is_live_poe2 = 1 AND ")
-                    + ("WHERE " if include_unobtainable else "")
+                    "WHERE " + ("" if include_unobtainable else "is_live_poe2 = 1 AND ")
                     + "name LIKE ? LIMIT 12",
                     (like_prefix,),
                 ),

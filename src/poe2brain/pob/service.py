@@ -486,7 +486,7 @@ class BuildService:
         import tempfile
 
         from poe2brain.ninja.service import NinjaBuildsService
-        from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml
+        from poe2brain.pob.arguments import decode_pob2_code_to_xml
 
         is_mocked = self.http_client._sync_transport is not None
         if is_mocked:
@@ -630,7 +630,7 @@ class BuildService:
                 params["level"] = level
             self.bridge.call("load_ggg_build", params)
         else:
-            from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml
+            from poe2brain.pob.arguments import decode_pob2_code_to_xml
             from poe2brain.pob.poe2db_export import normalize_export_item_modifiers
 
             xml = normalize_export_item_modifiers(decode_pob2_code_to_xml(stripped))

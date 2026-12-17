@@ -620,12 +620,14 @@ def to_filter_class(sqlite_item_class: str, index: FilterGamedataIndex | None = 
     return mapped if mapped else None
 
 
-_TOKEN_RE = re.compile(r'"([^"]*)"|(==|!=|<=|>=|<|>|=|!)|([^\s"#]+)')
+_TOKEN_RE = re.compile(r'"(?P<quoted>[^"]*)"|(?P<op>==|!=|<=|>=|<|>|=|!)|(?P<word>[^\s"#]+)')
 _META_TYPE_RE = re.compile(r"\$type->([A-Za-z0-9_.-]+)")
 _META_TIER_RE = re.compile(r"\$tier->([A-Za-z0-9_.-]+)")
 
 
 def split_code_and_comment(line: str) -> tuple[str, str | None]:
+    if "#" not in line:
+        return line.rstrip(), None
     in_quotes = False
     for idx, ch in enumerate(line):
         if ch == '"':
@@ -636,15 +638,7 @@ def split_code_and_comment(line: str) -> tuple[str, str | None]:
 
 
 def tokenize_statement(code: str) -> list[tuple[Literal["quoted", "op", "word"], str, int]]:
-    out: list[tuple[Literal["quoted", "op", "word"], str, int]] = []
-    for m in _TOKEN_RE.finditer(code):
-        if m.group(1) is not None:
-            out.append(("quoted", m.group(1), m.start()))
-        elif m.group(2) is not None:
-            out.append(("op", m.group(2), m.start()))
-        elif m.group(3) is not None:
-            out.append(("word", m.group(3), m.start()))
-    return out
+    return [(m.lastgroup, m[m.lastgroup], m.start()) for m in _TOKEN_RE.finditer(code)]
 
 
 @dataclass(slots=True)

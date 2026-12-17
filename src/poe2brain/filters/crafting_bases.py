@@ -160,12 +160,17 @@ def crafting_groups(index: FilterGamedataIndex) -> list[CraftGroup]:
     names: dict[str, set[str]] = defaultdict(set)
     live = index.live_poe2_basetypes - index.dormant_or_removed_basetypes
     with closing(sqlite3.connect(f"file:{get_gamedata_db_path()}?mode=ro", uri=True)) as db:
+        # Probe the (base_group_slug, mod_type) index for the target affixes only.
+        targets = [(slug, mod) for slug, (_, mod) in _POOLS.items()]
+        values = ",".join("(?, ?)" for _ in targets)
         levels = {
             (slug, mod): level
             for slug, mod, level in db.execute(
-                "SELECT base_group_slug, mod_type, max(required_level) FROM mod_tiers "
-                "WHERE source_pool='normal' AND display_tier=1 AND weight>0 "
-                "GROUP BY base_group_slug, mod_type"
+                f"WITH targets(slug, mod) AS (VALUES {values}) "
+                "SELECT slug, mod, max(required_level) FROM targets JOIN mod_tiers "
+                "ON base_group_slug=slug AND mod_type=mod "
+                "WHERE source_pool='normal' AND display_tier=1 AND weight>0 GROUP BY slug, mod",
+                [value for pair in targets for value in pair],
             )
         }
         for slug, name, path, level, implicit in db.execute(

@@ -7,9 +7,8 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from poe2brain.models.builds import SlotStatWeights
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import (
@@ -18,6 +17,9 @@ from poe2brain.trade.item_parser import (
     resolve_trade_category,
 )
 from poe2brain.trade.ranking import budget_sort
+
+if TYPE_CHECKING:
+    from poe2brain.models.builds import SlotStatWeights
 
 PLACEHOLDER_MAP: tuple[tuple[tuple[int, ...], ...], ...] = (
     ((),),
@@ -733,6 +735,16 @@ def _tokenize_query(text: str) -> frozenset[str]:
     return frozenset(out)
 
 
+@lru_cache(maxsize=4)
+def _stat_positions(labels: tuple[str | None, ...]) -> dict[str | None, set[int]]:
+    """Index the original order, including option stats that match by substring."""
+    positions: dict[str | None, set[int]] = {}
+    for i, text in enumerate(labels):
+        for token in _tokenize_query(text) if text is not None else (None,):
+            positions.setdefault(token, set()).add(i)
+    return positions
+
+
 def _lookup_ref_trade_ids(
     bundle: EE2Bundle,
     ref_str: str,
@@ -1024,7 +1036,18 @@ def resolve_natural_stat(
         or "open" in q_set
     )
 
-    for st_obj in bundle.stats:
+    # Keep all options and every reference with at least one token in common.
+    # Stable bundle order decides tied scores and the first occurrence of an ID.
+    refs = tuple(
+        None if (st.get("trade") or {}).get("option") or st["ref"] == "Allocates #" else st["ref"]
+        for st in bundle.stats
+    )
+    positions = _stat_positions(refs)
+    candidates = set(positions.get(None, ()))
+    for word in q_set:
+        candidates.update(positions.get(word, ()))
+    for i in sorted(candidates):
+        st_obj = bundle.stats[i]
         ids_map = (st_obj.get("trade") or {}).get("ids") or {}
         if not ids_map:
             continue
@@ -1050,8 +1073,7 @@ def resolve_natural_stat(
             continue
 
         ref_text = st_obj["ref"]
-        is_opt_stat = bool((st_obj.get("trade") or {}).get("option")) or ref_text == "Allocates #"
-        if is_opt_stat:
+        if refs[i] is None:
             for m in st_obj.get("matchers", []):
                 m_str = m.get("string", "")
                 if not m_str:
@@ -1062,11 +1084,10 @@ def resolve_natural_stat(
                     opt_score = 109.5
                 elif q_norm in m_low and len(q_norm) >= 4:
                     opt_score = 92.0 + 6.0 * (len(q_norm) / len(m_low))
-                else:
+                elif len(q_set) >= 2:
                     m_tokens = _tokenize_query(m_str)
-                    ov = len(q_set & m_tokens)
-                    if ov >= len(q_set) and len(q_set) >= 2:
-                        opt_score = 62.0 + 18.0 * (ov / max(1, len(m_tokens)))
+                    if q_set <= m_tokens:
+                        opt_score = 62.0 + 18.0 * (len(q_set) / len(m_tokens))
                 if opt_score <= 0.0:
                     continue
                 opt_v = m.get("value")
@@ -1125,7 +1146,12 @@ def resolve_natural_stat(
             )
 
     if len(scored) < limit or explicit_domain_req:
-        for o_dom, o_id, o_text in bundle.official_stats_flat:
+        official = bundle.official_stats_flat
+        positions = _stat_positions(tuple(text for _, _, text in official))
+        # Official labels require every query word.
+        hits = set.intersection(*(positions.get(word, set()) for word in q_set))
+        for i in sorted(hits):
+            o_dom, o_id, o_text = official[i]
             if explicit_domain_req:
                 if o_dom != domain:
                     continue
@@ -1138,25 +1164,22 @@ def resolve_natural_stat(
                 "enchant",
             ):
                 continue
-            cand_set = _tokenize_query(o_text)
-            overlap = len(q_set & cand_set)
-            if overlap == len(q_set):
-                precision = overlap / len(cand_set)
-                score = 60.0 + precision * 28.0 + (3.0 if o_dom == domain else 0.0)
-                all_ids = bundle.official_stats_by_domain[o_dom].get(o_text, [o_id])
-                k = (o_dom, tuple(all_ids))
-                if k not in seen_key:
-                    seen_key.add(k)
-                    scored.append(
-                        NaturalStatCandidate(
-                            query=query,
-                            ref=o_text,
-                            domain=o_dom,
-                            trade_ids=list(all_ids),
-                            score=round(score, 2),
-                            ambiguous_local_global=len(all_ids) > 1,
-                        )
+            precision = len(q_set) / len(_tokenize_query(o_text))
+            score = 60.0 + precision * 28.0 + (3.0 if o_dom == domain else 0.0)
+            all_ids = bundle.official_stats_by_domain[o_dom].get(o_text, [o_id])
+            k = (o_dom, tuple(all_ids))
+            if k not in seen_key:
+                seen_key.add(k)
+                scored.append(
+                    NaturalStatCandidate(
+                        query=query,
+                        ref=o_text,
+                        domain=o_dom,
+                        trade_ids=list(all_ids),
+                        score=round(score, 2),
+                        ambiguous_local_global=len(all_ids) > 1,
                     )
+                )
 
     combined = results + scored
     combined.sort(key=lambda c: c.score, reverse=True)
@@ -1199,6 +1222,14 @@ def _build_item_query_skeleton(
         "stats": [{"type": "and", "filters": and_filters}],
     }
 
+    def _set_corruption() -> None:
+        if item.twice_corrupted:
+            _set_filter("misc_filters", "twice_corrupted", {"option": "true"})
+        else:
+            _set_filter(
+                "misc_filters", "corrupted", {"option": "true" if item.corrupted else "false"}
+            )
+
     explicit_like_count = sum(
         1
         for m in item.mods
@@ -1212,12 +1243,7 @@ def _build_item_query_skeleton(
             query["type"] = item.base_type
         is_foil = "Foil Unique" in item.raw_text
         _set_filter("type_filters", "rarity", {"option": "uniquefoil" if is_foil else "unique"})
-        if item.twice_corrupted:
-            _set_filter("misc_filters", "twice_corrupted", {"option": "true"})
-        elif item.corrupted:
-            _set_filter("misc_filters", "corrupted", {"option": "true"})
-        else:
-            _set_filter("misc_filters", "corrupted", {"option": "false"})
+        _set_corruption()
     elif item.rarity == ItemRarity.GEM:
         if item.name or item.base_type:
             query["type"] = item.name or item.base_type
@@ -1229,12 +1255,7 @@ def _build_item_query_skeleton(
             _set_filter("type_filters", "quality", {"min": item.quality})
         if item.gem_sockets is not None and item.gem_sockets >= 2:
             _set_filter("misc_filters", "gem_sockets", {"min": item.gem_sockets})
-        if item.twice_corrupted:
-            _set_filter("misc_filters", "twice_corrupted", {"option": "true"})
-        else:
-            _set_filter(
-                "misc_filters", "corrupted", {"option": "true" if item.corrupted else "false"}
-            )
+        _set_corruption()
     elif item.rarity == ItemRarity.CURRENCY:
         if item.base_type:
             query["type"] = item.base_type
@@ -1288,12 +1309,7 @@ def _build_item_query_skeleton(
         if item.unidentified_tier:
             _set_filter("misc_filters", "unidentified_tier", {"min": item.unidentified_tier})
     if item.rarity in (ItemRarity.NORMAL, ItemRarity.MAGIC, ItemRarity.RARE):
-        if item.twice_corrupted:
-            _set_filter("misc_filters", "twice_corrupted", {"option": "true"})
-        elif item.corrupted:
-            _set_filter("misc_filters", "corrupted", {"option": "true"})
-        else:
-            _set_filter("misc_filters", "corrupted", {"option": "false"})
+        _set_corruption()
         if not item.mirrored:
             _set_filter("misc_filters", "mirrored", {"option": "false"})
     if item.sanctified:
@@ -1596,18 +1612,16 @@ def build_natural_trade_query(
                 _set_filter("equipment_filters", "spirit", {"min": min_spirit_prop})
     elif min_spirit_prop == 0 and trade_cat in (None, "weapon.sceptre"):
         _set_filter("equipment_filters", "spirit", {"min": 0})
-    if min_rune_sockets is not None:
-        _set_filter("equipment_filters", "rune_sockets", {"min": min_rune_sockets})
-    if min_pdps is not None:
-        _set_filter("equipment_filters", "pdps", {"min": min_pdps})
-    if min_dps is not None:
-        _set_filter("equipment_filters", "dps", {"min": min_dps})
-    if min_es is not None:
-        _set_filter("equipment_filters", "es", {"min": min_es})
-    if min_ev is not None:
-        _set_filter("equipment_filters", "ev", {"min": min_ev})
-    if min_ar is not None:
-        _set_filter("equipment_filters", "ar", {"min": min_ar})
+    for key, minimum in (
+        ("rune_sockets", min_rune_sockets),
+        ("pdps", min_pdps),
+        ("dps", min_dps),
+        ("es", min_es),
+        ("ev", min_ev),
+        ("ar", min_ar),
+    ):
+        if minimum is not None:
+            _set_filter("equipment_filters", key, {"min": minimum})
     if corrupted is not None:
         _set_filter("misc_filters", "corrupted", {"option": "true" if corrupted else "false"})
     if max_price_exalted is not None:
@@ -1641,6 +1655,8 @@ def build_natural_trade_query(
             extra_groups.append(built["group"])
 
     if weighted_stats is not None:
+        from poe2brain.models.builds import SlotStatWeights
+
         raw_weights: list[tuple[str, float]] = []
         if isinstance(weighted_stats, SlotStatWeights):
             for w_ent in weighted_stats.weights:

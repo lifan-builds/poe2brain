@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import base64
+import gzip
+import json
 import os
 import shutil
 import tempfile
 import zlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 
@@ -125,6 +128,14 @@ def _isolate_telemetry_log_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     log_dir = tmp_path / "_poe2_telemetry_logs"
     monkeypatch.setenv("POE2BRAIN_LOG_DIR", str(log_dir))
     return log_dir
+
+
+@pytest.fixture(scope="session")
+def sample_build_codes() -> Mapping[str, str]:
+    path = Path(__file__).parent / "fixtures" / "sample_builds.json.gz"
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        rows = json.load(fh)["builds"]
+    return MappingProxyType({row["fixture_id"]: row["pob_code"] for row in rows})
 
 
 @pytest.fixture(scope="session")

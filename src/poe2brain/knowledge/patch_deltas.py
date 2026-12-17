@@ -483,6 +483,28 @@ def list_1_0_deltas_for_names(
     return out
 
 
+@lru_cache(maxsize=2048)
+def _search_text(
+    name: str,
+    renamed_from: str | None,
+    aliases: tuple[str, ...],
+    change_type: str,
+    entity_type: str,
+    section: str,
+    summary: str,
+    details: tuple[str, ...],
+) -> tuple[str, str, tuple[str, ...], str, str]:
+    name = _norm_key(name)
+    old = _norm_key(renamed_from) if renamed_from else ""
+    aliases = tuple(map(_norm_key, aliases))
+    summary = summary.lower()
+    text = (
+        f"{name} {old} {' '.join(aliases)} {change_type} {entity_type} {section.lower()} "
+        f"{summary} {' '.join(details).lower()}"
+    )
+    return name, old, aliases, summary, text
+
+
 def search_1_0_deltas(
     query: str,
     *,
@@ -510,16 +532,20 @@ def search_1_0_deltas(
     for delta in deltas:
         if allowed is not None and delta.entity_type not in allowed:
             continue
-        name_low = _norm_key(delta.name)
-        old_low = _norm_key(delta.renamed_from) if delta.renamed_from else ""
-        alias_lows = [_norm_key(a) for a in delta.aliases]
-        summary_low = delta.summary.lower()
-        details_low = " ".join(delta.details).lower()
-        hay = (
-            f"{name_low} {old_low} {' '.join(alias_lows)} "
-            f"{delta.change_type} {delta.entity_type} {delta.source_section.lower()} "
-            f"{summary_low} {details_low}"
+        name_low, old_low, alias_lows, summary_low, hay = _search_text(
+            delta.name,
+            delta.renamed_from,
+            tuple(delta.aliases),
+            delta.change_type,
+            delta.entity_type,
+            delta.source_section,
+            delta.summary,
+            tuple(delta.details),
         )
+        # Names and aliases are included in hay. Even partial matches need all
+        # but one token and at least two hits for multi-word queries.
+        if len(tokens) <= 2 and tokens[0] not in hay:
+            continue
 
         pts = 0.0
         if name_low == q_norm:
@@ -540,7 +566,7 @@ def search_1_0_deltas(
             pts += 22.0 + name_hits * 12.0 + alias_hits * 9.0
             if q_norm in summary_low:
                 pts += 14.0
-        elif len(tokens) >= 2:
+        elif len(tokens) > 2:
             matched = sum(1 for tok in tokens if tok in hay)
             if matched >= max(2, len(tokens) - 1):
                 pts += 8.0 * (matched / len(tokens))
@@ -588,6 +614,7 @@ def get_1_0_reverse_rename_map(
 
 def clear_patch_1_0_deltas_cache() -> None:
     """Clear in-memory caches (intended for tests)."""
+    _search_text.cache_clear()
     _load_json_deltas_cached.cache_clear()
     _load_sqlite_deltas_cached.cache_clear()
     _load_unique_rolls_cached.cache_clear()

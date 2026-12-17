@@ -6,6 +6,32 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 
+def decode_pob2_code_to_xml(code_or_xml: str) -> str:
+    """Decode a URL-safe PoB2 share code or pass through raw build XML."""
+    import base64
+    import zlib
+
+    trimmed = code_or_xml.strip()
+    if not trimmed:
+        raise ValueError("Empty PoB2 build input")
+    if trimmed.startswith("<") or "<PathOfBuilding" in trimmed[:500]:
+        return trimmed
+    compact = "".join(trimmed.split())
+    padded = compact + "=" * ((4 - len(compact) % 4) % 4)
+    try:
+        compressed = base64.urlsafe_b64decode(padded)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f"Invalid base64 PoB2 share code: {exc}") from exc
+    try:
+        xml_bytes = zlib.decompress(compressed, zlib.MAX_WBITS | 32)
+    except zlib.error:
+        try:
+            xml_bytes = zlib.decompress(compressed, -zlib.MAX_WBITS)
+        except zlib.error as exc:
+            raise ValueError(f"Invalid zlib/gzip stream in PoB2 share code: {exc}") from exc
+    return xml_bytes.decode("utf-8")
+
+
 def normalize_pob_objective(objective: str) -> Literal["FullDPS", "TotalEHP", "balanced"]:
     norm = objective.strip().lower()
     if norm in ("dps", "fulldps", "full_dps", "totaldps", "offence", "offense"):

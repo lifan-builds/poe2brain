@@ -11,12 +11,9 @@ Covers:
 
 from __future__ import annotations
 
-import gzip
-import json
 import os
 import time
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -28,13 +25,6 @@ from poe2brain.pob.optimizer import (
 )
 from poe2brain.pob.service import BuildService
 from poe2brain.pob.spirit import optimize_spirit_reservations
-
-
-def _load_fixture_code(fixture_id: str) -> str:
-    fixture_path = Path(__file__).parent / "fixtures" / "sample_builds.json.gz"
-    with gzip.open(fixture_path, "rt", encoding="utf-8") as fh:
-        rows = json.load(fh)["builds"]
-    return next(row["pob_code"] for row in rows if row["fixture_id"] == fixture_id)
 
 
 def test_spirit_single_rpc_probe_skips_calc_breakdown_and_duplicate_manual_group() -> None:
@@ -384,6 +374,7 @@ def test_single_slot_runes_short_circuits_noop_equipped_candidate() -> None:
 
 
 def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
+    sample_build_codes: Mapping[str, str],
     shared_pob_service: BuildService,
 ) -> None:
     """Live headless PoB2 end-to-end verification of all 4 fast solvers on Build A and Build B:
@@ -394,8 +385,8 @@ def test_real_pob2_r3_all_four_fast_solvers_parity_speed_and_zero_cow_drift(
     slot_a_apply = "r3_fast_a_apply"
     slot_b = "r3_fast_b"
     try:
-        code_a = _load_fixture_code("ninja-2026-10-11-huntress-amazon-ice-shot-182e794cb5d9")
-        code_b = _load_fixture_code("abyssal-lich-01")
+        code_a = sample_build_codes["ninja-2026-10-11-huntress-amazon-ice-shot-182e794cb5d9"]
+        code_b = sample_build_codes["abyssal-lich-01"]
         stats_a0 = shared_pob_service.load_build(code_a, slot=slot_a)
 
         # 1. Fast `pob spirit` on Build A (-96 -> +4)

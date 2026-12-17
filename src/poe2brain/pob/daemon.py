@@ -21,7 +21,12 @@ from typing import Any
 
 from poe2brain._subprocess import pid_is_alive, windows_no_window_kwargs
 from poe2brain.config import get_cache_dir
-from poe2brain.pob.arguments import coerce_str_list, normalize_pob_objective, parse_config_kv_pairs
+from poe2brain.pob.arguments import (
+    coerce_str_list,
+    decode_pob2_code_to_xml,
+    normalize_pob_objective,
+    parse_config_kv_pairs,
+)
 from poe2brain.pob.bridge import (
     DEFAULT_REQUEST_TIMEOUT_SECONDS,
     MAX_SUMMARY_CACHE_ENTRIES,
@@ -255,32 +260,6 @@ def _daemon_resolve_equip_items(
     elif item_file is not None or (item_text is not None and item_text.strip()):
         raise ValueError("Pass --equip-slot <Slot> alongside --item-file / --item-text.")
     return resolved
-
-
-def _daemon_decode_pob2_xml(code_or_xml: str) -> str:
-    """Zero-dep PoB2 XML / URL-safe base64 zlib share-code decoder (avoids importing `ninja`)."""
-    import base64
-    import zlib
-
-    trimmed = code_or_xml.strip()
-    if not trimmed:
-        raise ValueError("Empty PoB2 build input")
-    if trimmed.startswith("<") or "<PathOfBuilding" in trimmed[:500]:
-        return trimmed
-    compact = "".join(trimmed.split())
-    padded = compact + "=" * ((4 - len(compact) % 4) % 4)
-    try:
-        compressed = base64.urlsafe_b64decode(padded)
-    except (ValueError, TypeError) as exc:
-        raise ValueError(f"Invalid base64 PoB2 share code: {exc}") from exc
-    try:
-        xml_bytes = zlib.decompress(compressed, zlib.MAX_WBITS | 32)
-    except zlib.error:
-        try:
-            xml_bytes = zlib.decompress(compressed, -zlib.MAX_WBITS)
-        except zlib.error as exc:
-            raise ValueError(f"Invalid zlib/gzip stream in PoB2 share code: {exc}") from exc
-    return xml_bytes.decode("utf-8")
 
 
 def _daemon_format_error(exc: Exception) -> dict[str, Any]:
@@ -1371,7 +1350,7 @@ class Pob2SocketDaemon:
                 if looks_like_build_file_path(source):
                     raise FileNotFoundError(f"Build file not found: {source}")
                 raw_text = source
-            xml = normalize_export_item_modifiers(_daemon_decode_pob2_xml(raw_text))
+            xml = normalize_export_item_modifiers(decode_pob2_code_to_xml(raw_text))
             load_params: dict[str, Any] = {
                 "slot": slot,
                 "xml": xml,

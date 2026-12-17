@@ -86,7 +86,6 @@ class _IndexedPassiveNode:
     norm_stats: tuple[str, ...]
     name_words: frozenset[str]
     stat_word_sets: tuple[frozenset[str], ...]
-    all_words: frozenset[str]
 
 
 def _normalize_passive_text(text: str) -> str:
@@ -170,7 +169,9 @@ def _derive_unlock_constraint(
 
 
 @lru_cache(maxsize=4)
-def _load_passive_node_index(path: Path, mtime_ns: int) -> tuple[_IndexedPassiveNode, ...]:
+def _load_passive_node_index(
+    path: Path, mtime_ns: int
+) -> tuple[list[_IndexedPassiveNode], dict[str, set[int]]]:
     with GamedataDB(path, auto_sync=False) as db:
         cols = {str(r["name"]) for r in db.query_all("PRAGMA table_info(passive_nodes)")}
         has_uc = "unlock_constraint_json" in cols
@@ -188,6 +189,7 @@ def _load_passive_node_index(path: Path, mtime_ns: int) -> tuple[_IndexedPassive
     name_by_id = {str(r["node_id"]): str(r["name"] or "") for r in rows}
 
     indexed: list[_IndexedPassiveNode] = []
+    by_word: dict[str, set[int]] = {}
     for row in rows:
         nid = str(row["node_id"])
         try:
@@ -238,6 +240,8 @@ def _load_passive_node_index(path: Path, mtime_ns: int) -> tuple[_IndexedPassive
         if unlock:
             all_words_set.update(_WORD_RE.findall(unlock.lower()))
 
+        for word in all_words_set:
+            by_word.setdefault(word, set()).add(len(indexed))
         indexed.append(
             _IndexedPassiveNode(
                 node_id=nid,
@@ -259,10 +263,9 @@ def _load_passive_node_index(path: Path, mtime_ns: int) -> tuple[_IndexedPassive
                 norm_stats=norm_stats,
                 name_words=name_words,
                 stat_word_sets=stat_word_sets,
-                all_words=frozenset(all_words_set),
             )
         )
-    return tuple(indexed)
+    return indexed, by_word
 
 
 def _node_matches_type_filter(node: _IndexedPassiveNode, node_type_filter: str | None) -> bool:
@@ -296,7 +299,7 @@ def search_passive_tree_offline(
     """Search all 5,073 offline 1.0 passive_nodes with strict AND matching and zero OR noise."""
     raw_q = query.strip()
     path = db.ensure_db()
-    nodes = _load_passive_node_index(path, path.stat().st_mtime_ns)
+    nodes, by_word = _load_passive_node_index(path, path.stat().st_mtime_ns)
     if not raw_q or limit <= 0:
         return PassiveTreeSearchReport(
             query=raw_q,
@@ -333,7 +336,16 @@ def search_passive_tree_offline(
     token_groups = [_token_variants(tok) for tok in tokens]
     scored: list[tuple[float, int, str, int, _IndexedPassiveNode]] = []
 
-    for node in nodes:
+    # OR within spelling/inflection variants, AND across query words.
+    if target_node_id is None:
+        matches = [
+            set().union(*(by_word.get(alt, ()) for alt in group)) for group in token_groups
+        ]
+        candidates = (nodes[i] for i in sorted(set.intersection(*matches)))
+    else:
+        candidates = (node for node in nodes if node.node_id == target_node_id)
+
+    for node in candidates:
         if not include_small and node.node_type == "small":
             continue
         if not _node_matches_type_filter(node, node_type):
@@ -345,15 +357,9 @@ def search_passive_tree_offline(
                 continue
 
         if target_node_id is not None:
-            if node.node_id == target_node_id:
-                scored.append(
-                    (200.0, _BADGE_PRIORITY.get(node.badge, 9), node.name, node.node_id_int, node)
-                )
-            continue
-
-        # Strict AND semantics: every non-stopword query token MUST match in the node's
-        # name, stats, ascendancy, or unlock metadata. Zero unconditional OR fallback.
-        if not all(any(alt in node.all_words for alt in grp) for grp in token_groups):
+            scored.append(
+                (200.0, _BADGE_PRIORITY.get(node.badge, 9), node.name, node.node_id_int, node)
+            )
             continue
 
         score = 30.0
@@ -363,10 +369,10 @@ def search_passive_tree_offline(
             score = 115.0
         elif norm_phrase and any(norm_phrase in st for st in node.norm_stats):
             score = 95.0
-        elif all(any(alt in node.name_words for alt in grp) for grp in token_groups):
+        elif all(not grp.isdisjoint(node.name_words) for grp in token_groups):
             score = 72.0
         elif any(
-            all(any(alt in sw for alt in grp) for grp in token_groups) for sw in node.stat_word_sets
+            all(not grp.isdisjoint(sw) for grp in token_groups) for sw in node.stat_word_sets
         ):
             score = 55.0
 

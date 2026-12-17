@@ -17,6 +17,19 @@ from pydantic import Field
 from poe2brain.config import POE2_PATCH, get_pob2_dir
 from poe2brain.i18n.resolver import translate_query
 from poe2brain.knowledge.db import GamedataDB
+from poe2brain.knowledge.fts import (
+    FTS_STOPWORDS,
+    SPELLING_SYNONYMS,
+    TOPIC_ABBREVIATIONS,
+    extract_query_tokens,
+    fts_clauses,
+)
+from poe2brain.knowledge.fts import (
+    POSSESSIVE_RE as POSSESSIVE_RE,
+)
+from poe2brain.knowledge.fts import (
+    TOKEN_RE as TOKEN_RE,
+)
 from poe2brain.knowledge.mechanics_overlay import overlay_fact_rows
 from poe2brain.models.common import Poe2Model
 from poe2brain.models.knowledge import (
@@ -26,8 +39,6 @@ from poe2brain.models.knowledge import (
     MechanicVerifyStatus,
 )
 
-POSSESSIVE_RE = re.compile(r"['\u2019]s\b", re.IGNORECASE)
-TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
 PLUS_LEVEL_RE = re.compile(r"\+\s*(\d+)")
 STALE_BASE_PREFIX_RE = re.compile(r"^(expert|advanced)\s+(.+)$", re.IGNORECASE)
 ROMAN_SUFFIX_RE = re.compile(r"\s+(I|II|III|IV|V)$")
@@ -42,83 +53,6 @@ POB_UNIQUE_META_PREFIXES: tuple[str, ...] = (
     "LevelReq:",
     "Implicits:",
 )
-
-FTS_STOPWORDS: frozenset[str] = frozenset(
-    {
-        "a",
-        "an",
-        "and",
-        "as",
-        "at",
-        "but",
-        "by",
-        "from",
-        "not",
-        "or",
-        "the",
-        "is",
-        "are",
-        "was",
-        "were",
-        "be",
-        "to",
-        "of",
-        "in",
-        "on",
-        "for",
-        "with",
-        "how",
-        "does",
-        "do",
-        "what",
-        "why",
-        "can",
-        "poe",
-        "poe1",
-        "poe2",
-        "work",
-        "works",
-    }
-)
-
-SPELLING_SYNONYMS: dict[str, str] = {
-    "armor": "armour",
-    "armour": "armor",
-    "defense": "defence",
-    "defence": "defense",
-    "defenses": "defences",
-    "defences": "defenses",
-    "homogenizing": "homogenising",
-    "homogenising": "homogenizing",
-    "homogenize": "homogenise",
-    "homogenise": "homogenize",
-    "crystallization": "crystallisation",
-    "crystallisation": "crystallization",
-    "catalyzing": "catalysing",
-    "catalysing": "catalyzing",
-    "scepter": "sceptre",
-    "sceptre": "scepter",
-    "scepters": "sceptres",
-    "sceptres": "scepters",
-    "jeweler": "jeweller",
-    "jeweller": "jeweler",
-    "jewelers": "jewellers",
-    "jewellers": "jewelers",
-    "color": "colour",
-    "colour": "color",
-}
-
-TOPIC_ABBREVIATIONS: dict[str, str] = {
-    "ci": "Chaos Inoculation",
-    "eb": "Eldritch Battery",
-    "mom": "Mind Over Matter",
-    "aof": "Avatar of Fire",
-    "es": "Energy Shield",
-    "coc": "Cast on Critical meta energy",
-    "6l": "uncut gems jewellers sockets",
-    "6-link": "uncut gems jewellers sockets",
-    "six-link": "uncut gems jewellers sockets",
-}
 
 MECHANIC_HINT_TERMS: frozenset[str] = frozenset(
     {
@@ -638,44 +572,10 @@ def _entity_keyword_rows(db: GamedataDB, entity: MechanicEntity) -> list[sqlite3
     return out
 
 
-def extract_query_tokens(query: str) -> list[str]:
-    normalized = query.replace("\u2019", "'").replace("\u2018", "'")
-    depossessed = POSSESSIVE_RE.sub("", normalized)
-    raw_tokens = TOKEN_RE.findall(depossessed)
-    expanded: list[str] = []
-    for tok in raw_tokens:
-        low = tok.lower()
-        if low in TOPIC_ABBREVIATIONS and len(raw_tokens) <= 3:
-            expanded.extend(TOKEN_RE.findall(TOPIC_ABBREVIATIONS[low]))
-        else:
-            expanded.append(tok)
-    return expanded
-
-
 def sanitize_fts5_query(query: str, *, operator: str = "AND") -> str:
     """Convert arbitrary natural-language text into a safe SQLite FTS5 MATCH expression."""
     op = "OR" if operator.upper() == "OR" else "AND"
-    tokens = extract_query_tokens(query)
-    if not tokens:
-        return ""
-
-    filtered = [t for t in tokens if t.lower() not in FTS_STOPWORDS]
-    active_tokens = filtered if filtered else tokens
-
-    clauses: list[str] = []
-    seen: set[str] = set()
-    for tok in active_tokens:
-        low = tok.lower()
-        if low in seen:
-            continue
-        seen.add(low)
-        alt = SPELLING_SYNONYMS.get(low)
-        if alt and alt != low:
-            seen.add(alt)
-            clauses.append(f'("{low}" OR "{alt}")')
-        else:
-            clauses.append(f'"{low}"')
-
+    clauses = fts_clauses(extract_query_tokens(query), FTS_STOPWORDS, SPELLING_SYNONYMS)
     return f" {op} ".join(clauses)
 
 
@@ -796,8 +696,9 @@ def explain_mechanic(
     if not tokens:
         return MechanicExplanation(topic=q_raw)
 
-    and_expr = sanitize_fts5_query(expanded_topic, operator="AND")
-    or_expr = sanitize_fts5_query(expanded_topic, operator="OR")
+    clauses = fts_clauses(tokens, FTS_STOPWORDS, SPELLING_SYNONYMS)
+    and_expr = " AND ".join(clauses)
+    or_expr = " OR ".join(clauses)
 
     fact_scores: dict[str, float] = {}
     exact_tag_slugs: set[str] = set()

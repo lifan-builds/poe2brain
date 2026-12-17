@@ -32,68 +32,12 @@ from poe2brain.cli._fast_common import (
 from poe2brain.cli._fast_common import (
     _fast_patch as _fast_patch,
 )
-
-_CLASS_ALIAS_TO_EXACT_SLUG: dict[str, str] = {
-    "tower shield": "Shields_str",
-    "tower shields": "Shields_str",
-    "crest shield": "Shields_str_int",
-    "crest shields": "Shields_str_int",
-    "targe": "Shields_str_dex",
-    "targes": "Shields_str_dex",
-    "round shield": "Shields_str_dex",
-    "round shields": "Shields_str_dex",
-    "buckler": "Bucklers",
-    "bucklers": "Bucklers",
-    "focus": "Foci",
-    "foci": "Foci",
-    "belt": "Belts",
-    "belts": "Belts",
-    "ring": "Rings",
-    "rings": "Rings",
-    "amulet": "Amulets",
-    "amulets": "Amulets",
-    "wand": "Wands",
-    "wands": "Wands",
-    "sceptre": "Sceptres",
-    "sceptres": "Sceptres",
-    "staff": "Staves",
-    "staves": "Staves",
-    "quarterstaff": "Quarterstaves",
-    "quarterstaves": "Quarterstaves",
-    "warstaff": "Quarterstaves",
-    "warstaves": "Quarterstaves",
-    "bow": "Bows",
-    "bows": "Bows",
-    "crossbow": "Crossbows",
-    "crossbows": "Crossbows",
-    "quiver": "Quivers",
-    "quivers": "Quivers",
-    "one hand mace": "One_Hand_Maces",
-    "one hand maces": "One_Hand_Maces",
-    "two hand mace": "Two_Hand_Maces",
-    "two hand maces": "Two_Hand_Maces",
-    "one hand sword": "One_Hand_Swords",
-    "one hand swords": "One_Hand_Swords",
-    "two hand sword": "Two_Hand_Swords",
-    "two hand swords": "Two_Hand_Swords",
-    "one hand axe": "One_Hand_Axes",
-    "one hand axes": "One_Hand_Axes",
-    "two hand axe": "Two_Hand_Axes",
-    "two hand axes": "Two_Hand_Axes",
-    "spear": "Spears",
-    "spears": "Spears",
-    "flail": "Flails",
-    "flails": "Flails",
-    "dagger": "Daggers",
-    "daggers": "Daggers",
-    "claw": "Claws",
-    "claws": "Claws",
-    "talisman": "Talismans",
-    "talismans": "Talismans",
-    "trap": "Traps",
-    "traps": "Traps",
-    "traptool": "Traps",
-}
+from poe2brain.crafting.catalog_data import (
+    _CLASS_ALIAS_TO_EXACT_SLUG,
+    _norm_key,
+    spawn_weights,
+    string_tuple,
+)
 
 _REMOVED_LEVER_HINT = (
     "Use active PoE2 crafting levers: Greater/Perfect Basic Orbs, "
@@ -176,12 +120,6 @@ def _emit_domain_error(
         include_runtime_notices=False,
     )
     return 1
-
-
-def _norm_key(text: str) -> str:
-    import re
-
-    return re.sub(r"[^a-z0-9]+", "_", text.strip().lower()).strip("_")
 
 
 def _strip_numbers_to_pattern(text: str) -> str:
@@ -342,7 +280,7 @@ def _sql_load_levers(conn: Any) -> list[dict[str, Any]]:
                 "min_mod_level_floor": int(r[3]) if r[3] is not None else None,
                 "max_item_level": int(r[4]) if r[4] is not None else None,
                 "is_active": bool(r[5]),
-                "target_item_classes": tuple(json.loads(r[6])) if r[6] else (),
+                "target_item_classes": string_tuple(r[6]) if r[6] else (),
                 "forced_mods": json.loads(r[7]) if r[7] else {},
             }
         )
@@ -379,8 +317,6 @@ def _sql_resolve_lever(levers: list[dict[str, Any]], query: str) -> dict[str, An
 
 
 def _sql_load_mod_tiers(conn: Any, base_slug: str) -> list[dict[str, Any]]:
-    import json
-
     rows = conn.execute(
         """
         SELECT mod_id, mod_type, family_id, families_json, source_pool,
@@ -391,17 +327,15 @@ def _sql_load_mod_tiers(conn: Any, base_slug: str) -> list[dict[str, Any]]:
         ORDER BY affix_side, mod_type, display_tier
         """,
         (base_slug,),
-    ).fetchall()
+    )
     parsed: list[dict[str, Any]] = []
     for r in rows:
-        sw_raw = json.loads(r[12])
-        sw_tuples = tuple((str(x["tag"]), int(x["weight"])) for x in sw_raw if isinstance(x, dict))
         parsed.append(
             {
                 "mod_id": str(r[0]),
                 "mod_type": str(r[1]),
                 "family_id": str(r[2]),
-                "families": tuple(json.loads(r[3])),
+                "families": string_tuple(r[3]),
                 "source_pool": str(r[4]),
                 "affix_side": str(r[5]),
                 "affix_name": str(r[6] or ""),
@@ -409,9 +343,9 @@ def _sql_load_mod_tiers(conn: Any, base_slug: str) -> list[dict[str, Any]]:
                 "required_level": int(r[8]),
                 "weight": int(r[9]),
                 "boss_tag": str(r[10]) if r[10] is not None else None,
-                "adds_tags": tuple(json.loads(r[11])),
-                "spawn_weights": sw_tuples,
-                "mod_tags": tuple(json.loads(r[13])),
+                "adds_tags": string_tuple(r[11]),
+                "spawn_weights": spawn_weights(r[12]),
+                "mod_tags": string_tuple(r[13]),
                 "stat_text": str(r[14]),
             }
         )

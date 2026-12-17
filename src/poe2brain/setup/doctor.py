@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import platform
 import shutil
+import stat
 import sys
 from pathlib import Path
 from typing import Any
@@ -54,15 +55,15 @@ def _probe_url(url: str, timeout: float = 5.0) -> dict[str, Any]:
 
 
 def _dir_size_bytes(path: Path) -> int:
-    if not path.exists():
-        return 0
     total = 0
-    for item in path.rglob("*"):
-        if item.is_file():
+    for root, _, files in os.walk(path):
+        for name in files:
             try:
-                total += item.stat().st_size
+                info = os.stat(os.path.join(root, name))
             except OSError:
-                pass
+                continue
+            if stat.S_ISREG(info.st_mode):
+                total += info.st_size
     return total
 
 

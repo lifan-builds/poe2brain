@@ -6,11 +6,11 @@ audit warnings, S05 single-slot rune optimization, and S15 optional --slim PoB2 
 
 from __future__ import annotations
 
-import gzip
 import json
 import os
 import re
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -30,13 +30,6 @@ from poe2brain.pob.stats import _to_build_stats
 from poe2brain.pob.upgrades import _to_item_upgrade_diff
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
-
-
-def _load_fixture_code(fixture_id: str) -> str:
-    fixture_path = Path(__file__).parent / "fixtures" / "sample_builds.json.gz"
-    with gzip.open(fixture_path, "rt", encoding="utf-8") as fh:
-        rows = json.load(fh)["builds"]
-    return next(row["pob_code"] for row in rows if row["fixture_id"] == fixture_id)
 
 
 def test_s02_resist_overcap_fields_and_slim_full_projection() -> None:
@@ -314,6 +307,7 @@ def test_s15_slim_pob2_tree_and_bootstrap_cli_on_tmp_path(
 
 
 def test_real_pob2_r2_overcaps_zh_label_zh_audit_and_single_slot_runes(
+    sample_build_codes: Mapping[str, str],
     shared_pob_service: BuildService,
 ) -> None:
     """Live headless PoB2 verification for S02, S07, S04 zh-CN/zh-TW, and S05 single-slot runes."""
@@ -322,7 +316,7 @@ def test_real_pob2_r2_overcaps_zh_label_zh_audit_and_single_slot_runes(
     try:
         # 1. S02 Overcaps on Build A (+13/+5/+18) and Build B (+4/+11/+1)
         # The legacy Cold Penetration support merged into Elemental Penetration in 1.0.
-        code = _load_fixture_code("ninja-2026-10-11-huntress-amazon-ice-shot-182e794cb5d9")
+        code = sample_build_codes["ninja-2026-10-11-huntress-amazon-ice-shot-182e794cb5d9"]
         amazon = ET.fromstring(decode_pob2_code_to_xml(code))
         support = amazon.find(".//Gem[@nameSpec='Cold Penetration']")
         assert support is not None
@@ -344,7 +338,7 @@ def test_real_pob2_r2_overcaps_zh_label_zh_audit_and_single_slot_runes(
         assert full_a["cold_resist_overcap"] == stats_a.cold_resist_overcap
         assert full_a["lightning_resist_overcap"] == stats_a.lightning_resist_overcap
 
-        stats_b = shared_pob_service.load_build(_load_fixture_code("abyssal-lich-01"), slot=slot_b)
+        stats_b = shared_pob_service.load_build(sample_build_codes["abyssal-lich-01"], slot=slot_b)
         assert stats_b.fire_resist_overcap == pytest.approx(4.0, abs=0.5)
         assert stats_b.cold_resist_overcap == pytest.approx(11.0, abs=0.5)
         assert stats_b.lightning_resist_overcap == pytest.approx(1.0, abs=0.5)
