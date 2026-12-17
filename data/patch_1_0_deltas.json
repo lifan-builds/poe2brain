@@ -69,15 +69,18 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Added Dominion of Blood (Dominate skill); reworked Blood Barbs (grants Exsanguinate + Corrupted Blood) and Sanguine Tides (requires Vitality Siphon, grants Blood Reservoir); removed Gore Spike.",
+      "summary": "1.0.0c: Fixed a bug where Blood Mage's Exsanguinate Skill had an Intelligence requirement. Added Dominion of Blood (Dominate skill); reworked Blood Barbs (grants Exsanguinate + Corrupted Blood) and Sanguine Tides (requires Vitality Siphon, grants Blood Reservoir); removed Gore Spike.",
       "details": [
+        "Fixed a bug where Blood Mage's Exsanguinate Skill had an Intelligence requirement.",
         "Added a new Ascendancy Passive Skill, Dominion of Blood, which grants the Dominate Skill. This Curses all targets in an area after a short delay, summoning any slain monsters under your control for a short duration.",
         "The Blood Barbs Ascendancy Passive Skill has been reworked, now granting the Exsanguinate Skill. This Skill expels your own blood as Chaining blood tendrils in a cone in front of you. Enemies Hit by the tendrils take Physical damage and are inflicted with Corrupted Blood.",
         "The Sanguine Tides Ascendancy Passive Skill has been reworked. It now requires the Vitality Siphon Passive Skill, and grants the Blood Reservoir Skill. While active, this skill stores blood equal to a percentage of the life you recover from Leech. Using this Skill violently expels the stored blood, damaging enemies around you for a short duration.",
         "The Gore Spike Ascendancy Passive Skill has been removed."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Ascendancy Changes > Blood Mage"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > Ascendancy Changes > Blood Mage",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "ascendancy:deadeye",
@@ -108,14 +111,17 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Kelari's Malediction scales with Cooldown Recovery Speed; Ruzhan's Trap renamed to Ruzhan's Gambit; bugfix causes Instruments of Power (50% reduced bonuses from Equipped Focus) to also halve bonuses from socketed Augments.",
+      "summary": "1.0.0c: Ruzhan's Brand can use Spell Cascade. Kelari's Malediction scales with Cooldown Recovery Speed; Ruzhan's Trap renamed to Ruzhan's Gambit; bugfix causes Instruments of Power (50% reduced bonuses from Equipped Focus) to also halve bonuses from socketed Augments.",
       "details": [
+        "Living Bomb, The Master's Reach Untether Skill, and Disciple of Varashta's Ruzhan's Brand Command Skill can all now be supported by Spell Cascade.",
         "The Kelari's Malediction Skill granted by the Kelari's Malediction Ascendancy Passive Skill no longer scales its beetle spawning frequency negatively with increased Skill Effect Duration. It instead now scales with Cooldown Recovery Speed.",
         "The Ruzhan's Trap Ascendancy Passive Skill and the Skill it grants have been renamed to \"Ruzhan's Gambit\".",
         "Fixed a bug where modifiers to the bonuses gained from specific items (such as the Disciple of Varashta's Instruments of Power) did not apply to bonuses from augments socketed into those items."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Ascendancy Changes > Disciple of Varashta"
+      "source_section": "1.0.0c > General Changes and Improvements | 1.0.0 (post/683) > Ascendancy Changes > Disciple of Varashta",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "ascendancy:gemling_legionnaire",
@@ -200,12 +206,15 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Price of Power description clarified (cannot add extra Power Charge consumption/damage to Spells that already consume Power Charges; 40% more Damage unchanged).",
+      "summary": "1.0.0c: Fixed a bug where you were able to use Skills with Life costs when Lich's Eternal Life was preventing you being able to actually pay the cost. Price of Power description clarified (cannot add extra Power Charge consumption/damage to Spells that already consume Power Charges; 40% more Damage unchanged).",
       "details": [
+        "Fixed a bug where you were able to use Skills with Life costs when Lich's Eternal Life was preventing you being able to actually pay the cost.",
         "The Price of Power Ascendancy Passive Skill now specifies that it cannot add additional Power Charge consumption or add damage to Spells that already consume Power Charges, now stating Spells which do not already consume Power Charges consume a Power Charge if able to deal 40% more Damage. This is not a functional change."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Ascendancy Changes > Lich"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > Ascendancy Changes > Lich",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "ascendancy:martial_artist",
@@ -260,8 +269,9 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "Running Assault 40% less MS penalty (was 30%), Sustainable Practices 60% Evasion to Ele DR (was 50%), and major buffs to Shattering/Fulminating/Explosive/Bleeding Concoctions. Acidic Concoction converts regular Poisons and refreshes only those newly converted stacks. Existing Necrotic Poisons expire on their original timers. Hitting a poisoned enemy creates a scaling Gas Cloud.",
+      "summary": "1.0.0c: Path Seeker works again. Reselect the starting point if already allocated. Running Assault 40% less MS penalty (was 30%), Sustainable Practices 60% Evasion to Ele DR (was 50%), and major buffs to Shattering/Fulminating/Explosive/Bleeding Concoctions. Acidic Concoction converts regular Poisons and refreshes only those newly converted stacks. Existing Necrotic Poisons expire on their original timers. Hitting a poisoned enemy creates a scaling Gas Cloud.",
       "details": [
+        "Fixed a bug where the Pathfinder's Path Seeker Passive Skill was not functioning. Players who currently have this Passive allocated will have their choice of starting point cleared and will have to select it again.",
         "The Running Assault Ascendancy Passive Skill now grants 40% less Movement Speed Penalty from using Skills while moving (previously 30%).",
         "The Sustainable Practices Ascendancy Passive Skill now grants 60% of Evasion Rating also grants Elemental Damage reduction (previously 50%).",
         "Shattering Concoction: Now has 90-281% Added Attack Damage effectiveness (previously 70-185%).",
@@ -281,7 +291,9 @@
         "Acidic Concoction: Now creates a Gas Cloud if at least one poisoned enemy is hit. The gas cloud deals 20% more damage and has 30% more area of effect per poison removed from the target with the most poisons."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Ascendancy Changes > Pathfinder"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > Ascendancy Changes > Pathfinder",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "ascendancy:ritualist",
@@ -332,8 +344,9 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Added 2 new Unique Tamed Beasts (The Vermin Lord, Siro); updated 5 existing Unique Tamed Beasts; Primal Bounty adds 5–8% Extra Cold (proj speed 20–25%, was 30–68%); renamed 2 nodes to The Catha's Guidance & The Mórrigan's Balance.",
+      "summary": "1.0.0c: Fixed a bug where Siro, the Tortured Beast could not be tamed by Spirit Walkers with the Natural Order Ascendancy Passive Skill. Added 2 new Unique Tamed Beasts (The Vermin Lord, Siro); updated 5 existing Unique Tamed Beasts; Primal Bounty adds 5–8% Extra Cold (proj speed 20–25%, was 30–68%); renamed 2 nodes to The Catha's Guidance & The Mórrigan's Balance.",
       "details": [
+        "Fixed a bug where Siro, the Tortured Beast could not be tamed by Spirit Walkers with the Natural Order Ascendancy Passive Skill.",
         "A number of Unique Beasts that can be Tamed after allocating The Natural Order Ascendancy Passive Skill have been updated:",
         "The Tamed Ashar, the Sand Mother now deals added Chaos Damage instead of inflicting Impale.",
         "The Tamed Akthi, the Final Sting now deals added Chaos Damage instead of inflicting Impale.",
@@ -346,7 +359,9 @@
         "The Spirit Walker had mixed up two aspects of the Goddess, but the Spirit set her straight. Updated the names on two Spirit Walker Ascendancy Passive Skills to The Catha's Guidance and The Mórrigan's Balance, to reflect this new wisdom."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Ascendancy Changes > Spirit Walker"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > Ascendancy Changes > Spirit Walker",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "ascendancy:stormweaver",
@@ -395,13 +410,19 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Shadow (Dex/Int) Ascendancy in 1.0.0: Lethal Venom (30% faster Poison, max 1 non-Necrotic Poison, 50% chance on expiry -> unscalable 16s Necrotic Poison), Prospero's Blade (2 boss-dropped Coins), First Blood (Bloodstalker: recover 15% Life when Prey is slain), Into the Shadows (mutually exclusive Veil of Night OR Elusive Shade), Dark Fortune, Marked for Death. 1.0.0 Hotfix 7 fixed a bug where some higher-tier modifiers failed to generate on Prospero's Coins.",
+      "summary": "1.0.0c: Bloodstalker prefers closer prey. Fixed Intricate Sigils and several Prospero's Coin labels. New Shadow (Dex/Int) Ascendancy in 1.0.0: Lethal Venom (30% faster Poison, max 1 non-Necrotic Poison, 50% chance on expiry -> unscalable 16s Necrotic Poison), Prospero's Blade (2 boss-dropped Coins), First Blood (Bloodstalker: recover 15% Life when Prey is slain), Into the Shadows (mutually exclusive Veil of Night OR Elusive Shade), Dark Fortune, Marked for Death. 1.0.0 Hotfix 7 fixed a bug where some higher-tier modifiers failed to generate on Prospero's Coins.",
       "details": [
+        "The Assassin's Bloodstalker Skill will no longer choose very distant enemies as prey, unless there are no closer enemies.",
+        "Fixed a bug where the following Prospero's Coin Modifiers were not showing descriptions: Price of Power, Varashta's Intuition, Force of Will, The Lesser Harm.",
+        "Fixed a bug where the Intricate Sigils Modifier on Prospero's Coins did not function correctly.",
+        "Fixed a bug where the Far Shot and Point Blank Prospero Coins were named incorrectly.",
         "New Shadow Ascendancy: The Assassin (introduced alongside 20+ Daggers, 20+ Traps, and 29 Shadow skills).",
         "1.0.0 Hotfix 7 (https://pathofexile2.com/community/post/4505): Fixed a bug where some higher tier modifiers on Prospero's Coins were unable to generate."
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "New Class: The Shadow"
+      "source_section": "1.0.0c > General Changes and Improvements / Bug Fixes | 1.0.0 (post/683) > New Class: The Shadow",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "ascendancy:the_infiltrator",
@@ -463,8 +484,11 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Duelist (Str/Dex) Ascendancy in 1.0.0: Manifold Master (+1 Weapon Set = 3rd set, 1 free Weapon Mastery/set from 7 options, -20% weapon attr req, 6 passives become weapon-set pts), Lessons in War (throw melee weapon as Fire/Cold/Lightning hazard + 30% thrown Ele dmg for all Attacks), Formative Years (gates BOTH Traditions of Combat & Defensive Styles -> Manifold+Lessons+Formative+EITHER Traditions OR Defensive = 8/8 pts; taking BOTH Traditions+Defensive leaves 0 for Lessons), Traditions of Combat (Vaal -30% weapon attr req halving Giant's Blood 3.0x->1.5x; Maraketh; Karui +15% Life Cost as Phys + Mana Flask Guard), and Defensive Styles (0.5%/Rage hit stagger bypasses -30% Rage effect but needs 100 Rage for 50%, base 30 = 15% / Leech Overflow / periodic Deflect+Frenzy).",
+      "summary": "1.0.0c: Fixed Area support for Blades of the Blackguard, Sand Disk supports for Sand of the Dunes and missing melee classifications for Lessons in War. New Duelist (Str/Dex) Ascendancy in 1.0.0: Manifold Master (+1 Weapon Set = 3rd set, 1 free Weapon Mastery/set from 7 options, -20% weapon attr req, 6 passives become weapon-set pts), Lessons in War (throw melee weapon as Fire/Cold/Lightning hazard + 30% thrown Ele dmg for all Attacks), Formative Years (gates BOTH Traditions of Combat & Defensive Styles -> Manifold+Lessons+Formative+EITHER Traditions OR Defensive = 8/8 pts; taking BOTH Traditions+Defensive leaves 0 for Lessons), Traditions of Combat (Vaal -30% weapon attr req halving Giant's Blood 3.0x->1.5x; Maraketh; Karui +15% Life Cost as Phys + Mana Flask Guard), and Defensive Styles (0.5%/Rage hit stagger bypasses -30% Rage effect but needs 100 Rage for 50%, base 30 = 15% / Leech Overflow / periodic Deflect+Frenzy).",
       "details": [
+        "Fixed a bug where Blades of the Blackguard could not be supported by Area of Effect Gems.",
+        "Fixed a bug where Sand Disk-specific support gems could not support the Master at Arms' Sand of the Dunes Skill.",
+        "Fixed a bug where some components of the skills granted by the Master at Arms' Lessons in War Ascendancy Passive Skill were not considered melee skills.",
         "New Duelist Ascendancy: The Master at Arms (revealed 10 Dec 2026).",
         "Manifold Master: Gain an additional Weapon Set (3rd set), select 1 free Weapon Mastery per Weapon Set (from 7 free masteries: Pinpoint [20% more Ignite dur, 20% CDR, 20% less MS penalty], Ruin [Strike Splash, 1 Glory on kill, Warcries empower +1 Attack], Conviction [20% Blood Loss leech on kill, Lucky Physical Hit Dmg, Final Strikes twice], Malice [Empowered Attacks Impale, Ambushing Hits 30% Corrupted Blood, +5 Max Darkness], Consideration [+15% Block, 10% inc Spirit, Fissures branch +1], Bombardment [20% extra Repeat, 50% extra Chain, +1 Max Poison], Determination [Intimidate on kill, +1s Parried, Vampiric Strike/6s]), 20% reduced Weapon Attribute Requirements, and 6 Passive Skill Points become Weapon Set Skill Points.",
         "Lessons in War (pick 1 thrown non-Talisman melee martial weapon hazard + 4 dynamic notables): Forge of the Molten One (Fire: Redblade-Forged Mirage Echo, Ignite spread, Molten Offering +30% thrown Fire dmg for all Attacks), Tempest of the Snowy Peaks (Cold: copy Projectiles/3 Tempests/Icy Slam, One with Winter +1 Freeze Consume, Mountain's Favour +30% thrown Cold dmg), or Conduit of the Stormy Seas (Lightning: Brinerot Arc, The Storm Lord Electrocution=Shock, Tsoatha's Blessing +30% thrown Lightning dmg).",
@@ -473,7 +497,9 @@
         "Defensive Styles (pick 1; requires Formative Years): Prevent 0.5% Life Loss from Hits per Rage up to 50% over 4s with 30% less effects of Rage (the 0.5%/Rage stagger bypasses RageEffect per ModParser.lua, but hitting 50% requires 100 Rage while baseline 30 Rage = 15%); Life Leech can Overflow Max Life (80% less Leech on Full Life); or auto-Deflect next Hit + gain Frenzy Charge if not Deflected Recently."
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "New Class: The Duelist"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > New Class: The Duelist",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "ascendancy:titan",
@@ -647,13 +673,16 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Conquerors 1.0.0 suffix-only Bloodvials (Komaki Weapon, Eldra Armour, Rithva Amulet/Ring, Sevira Amulet/Belt; min mod level 65, max 1 Bloodmark per unfractured Rare) that reforge at Forgemaster's Bench into exclusive Bloodforged Fractured suffixes.",
+      "summary": "1.0.0c: Opening Blow Physical Attack Damage leeched as Life rises from 1% to 30% (Divine Orb for existing rolls). New Conquerors 1.0.0 suffix-only Bloodvials (Komaki Weapon, Eldra Armour, Rithva Amulet/Ring, Sevira Amulet/Belt; min mod level 65, max 1 Bloodmark per unfractured Rare) that reforge at Forgemaster's Bench into exclusive Bloodforged Fractured suffixes.",
       "details": [
+        "The Blood Marked Modifier that granted Physical Attack Damage Leeched as Life on Opening Blow now has a value of 30%, instead of 1%. Existing items can be updated to the new values with a Divine Orb.",
         "Added 4 Conquerors of Wraeclast Bloodvial crafting currencies (min modifier level 65, Suffix only, max 1 Bloodmark per item; cannot be applied to an item that already has a Fractured modifier): Bloodvial of Komaki (Weapon), Bloodvial of Eldra (Armour), Bloodvial of Rithva (Amulet/Ring), and Bloodvial of Sevira (Amulet/Belt).",
         "Reforging a Bloodmarked item at the Forgemaster's Bench transforms the Bloodmark into an exclusive Bloodforged Fractured Suffix modifier."
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "Conquerors of Wraeclast > Forgemarks & Bloodmarks"
+      "source_section": "1.0.0c > Conquerors of Wraeclast Changes | 1.0.0 (post/683) > Conquerors of Wraeclast > Forgemarks & Bloodmarks",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "augment:body_rune",
@@ -759,15 +788,12 @@
         "Crimson Iron",
         "Sanguine Iron",
         "Sovereign Iron",
-        "Crimson Copper",
         "Scarlet Hide",
         "Incurable Hide",
         "Undying Hide",
-        "Crimson Leather",
         "Vermilion Gold",
         "Auric Gold",
         "Eternal Gold",
-        "Crimson Silver",
         "Raw Bloodstone",
         "锻印",
         "腥红铁锭",
@@ -777,14 +803,19 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Conquerors 1.0.0 targeted modifier-replacement currencies (13 Forgemarks: Normal ilvl<=64, Greater floor 35, Perfect floor 50, Act 1-2 Upgrading ilvl<=35 tier+1, and Raw Bloodstone for Jewels) revealed as Fractured modifiers at Forgemaster's Bench.",
+      "summary": "1.0.0c: Upgrading Forgemarks are now Sanguar Resin, Sanguar Thread and Sanguar Oil. New Conquerors 1.0.0 targeted modifier-replacement currencies (13 Forgemarks: Normal ilvl<=64, Greater floor 35, Perfect floor 50, Act 1-2 Upgrading ilvl<=35 tier+1, and Raw Bloodstone for Jewels) revealed as Fractured modifiers at Forgemaster's Bench.",
       "details": [
-        "Added 13 Forgemark currencies across Weapon/Quiver (Crimson/Sanguine/Sovereign Iron, Crimson Copper), Armour/Belt (Scarlet/Incurable/Undying Hide, Crimson Leather), Amulet/Ring (Vermilion/Auric/Eternal Gold, Crimson Silver), and Jewels (Raw Bloodstone).",
+        "Crimson Copper has been renamed to Sanguar Resin.",
+        "Crimson Leather has been renamed to Sanguar Thread.",
+        "Crimson Silver has been renamed to Sanguar Oil.",
+        "Added 13 Forgemark currencies across Weapon/Quiver (Crimson/Sanguine/Sovereign Iron, Sanguar Resin), Armour/Belt (Scarlet/Incurable/Undying Hide, Sanguar Thread), Amulet/Ring (Vermilion/Auric/Eternal Gold, Sanguar Oil), and Jewels (Raw Bloodstone).",
         "Unlimited Forgemarks may be placed on an unfractured Rare before Reforging, but an item that already has a Fractured modifier cannot be Forgemarked.",
         "Greater Forgemarks enforce minimum modifier level 35; Perfect Forgemarks enforce minimum modifier level 50; Upgrading Forgemarks (Acts 1-2, ilvl <= 35) upgrade the marked modifier tier by +1 without rolling a new modifier."
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "Conquerors of Wraeclast > Forgemarks & Bloodmarks"
+      "source_section": "1.0.0c > Conquerors of Wraeclast Changes | 1.0.0 (post/683) > Conquerors of Wraeclast > Forgemarks & Bloodmarks",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "augment:fox_idol",
@@ -1193,6 +1224,26 @@
       "source_section": "Item Changes"
     },
     {
+      "id": "augment:prosperos_coin",
+      "entity_type": "augment",
+      "name": "Prospero's Coin",
+      "aliases": [
+        "Prospero's Coins"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Fixed Intricate Sigils, four missing descriptions and the names of Far Shot and Point Blank.",
+      "details": [
+        "Fixed a bug where the following Prospero's Coin Modifiers were not showing descriptions: Price of Power, Varashta's Intuition, Force of Will, The Lesser Harm.",
+        "Fixed a bug where the Intricate Sigils Modifier on Prospero's Coins did not function correctly.",
+        "Fixed a bug where the Far Shot and Point Blank Prospero Coins were named incorrectly."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
       "id": "augment:resistance_fluxes",
       "entity_type": "augment",
       "name": "Resistance Fluxes",
@@ -1254,6 +1305,69 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Item Changes"
+    },
+    {
+      "id": "augment:sanguar_oil",
+      "entity_type": "augment",
+      "name": "Sanguar Oil",
+      "aliases": [
+        "Crimson Silver",
+        "腥紅銀錠",
+        "腥红银锭",
+        "赤红之银"
+      ],
+      "change_type": "renamed",
+      "renamed_from": "Crimson Silver",
+      "summary": "1.0.0c: Crimson Silver has been renamed to Sanguar Oil.",
+      "details": [
+        "Crimson Silver has been renamed to Sanguar Oil."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Conquerors of Wraeclast Changes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
+      "id": "augment:sanguar_resin",
+      "entity_type": "augment",
+      "name": "Sanguar Resin",
+      "aliases": [
+        "Crimson Copper",
+        "腥紅銅錠",
+        "腥红铜锭",
+        "赤红之铜"
+      ],
+      "change_type": "renamed",
+      "renamed_from": "Crimson Copper",
+      "summary": "1.0.0c: Crimson Copper has been renamed to Sanguar Resin.",
+      "details": [
+        "Crimson Copper has been renamed to Sanguar Resin."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Conquerors of Wraeclast Changes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
+      "id": "augment:sanguar_thread",
+      "entity_type": "augment",
+      "name": "Sanguar Thread",
+      "aliases": [
+        "Crimson Leather",
+        "腥紅皮革",
+        "腥红皮革",
+        "赤红之革"
+      ],
+      "change_type": "renamed",
+      "renamed_from": "Crimson Leather",
+      "summary": "1.0.0c: Crimson Leather has been renamed to Sanguar Thread.",
+      "details": [
+        "Crimson Leather has been renamed to Sanguar Thread."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Conquerors of Wraeclast Changes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "augment:saqawals_rune_of_the_sky",
@@ -2045,13 +2159,16 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New 1.0.0 2H Ranged Dex/Int Trap weapon class (20+ bases including Masterwork Trap +1 Trap Limit, Mechanised Trap +1 Cooldown Use); accepts Weapon Forgemarks, Bloodvial of Komaki, and 2H Perfect Essences (+3 Attack Skills / 25-33% Extra), NOT Verisium Alloys or Essence of the Abyss.",
+      "summary": "1.0.0c: Fixed a bug where some Essence types that stated they were usable on Martial Weapons could not be used on Traps. New 1.0.0 2H Ranged Dex/Int Trap weapon class (20+ bases including Masterwork Trap +1 Trap Limit, Mechanised Trap +1 Cooldown Use); accepts Weapon Forgemarks, Bloodvial of Komaki, and 2H Perfect Essences (+3 Attack Skills / 25-33% Extra), NOT Verisium Alloys or Essence of the Abyss.",
       "details": [
+        "Fixed a bug where some Essence types that stated they were usable on Martial Weapons could not be used on Traps.",
         "Added 20+ two-handed ranged Dex/Int Trap weapon bases alongside the Shadow class (0.4s base arming time, 1.6m trigger radius, base Trap Limit 5).",
         "Trap crafting pool highlights: Suffixes +2 Trap Limit (ilvl 70), local 57-66% inc Crit & +23-25% Crit Damage Bonus (ilvl 73), 32-38% Trap Throwing CDR (ilvl 80), +5 Level of all Trap Skills (ilvl 81); accepts 2H-tier Perfect Essences of Battle/Abrasion/Flames/Ice/Electricity, Weapon Forgemarks, and Bloodvial of Komaki; does NOT accept Verisium Alloys, Essence of the Abyss, or Perfect Essence of Haste."
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "New Class: The Shadow"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > New Class: The Shadow",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "base_item:trarthan_cannon_crossbow",
@@ -2499,15 +2616,19 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New 1.0.0 active gem (Attack, Tier 5, Lv 13 preview, 27.9 Mana per second, 155% Attack Damage): Plunge your blade into the ground, damaging nearby targets and sending out multiple fissures that Trigger Buried Blade when they end. All Buried Blades explode after you finish...",
+      "summary": "1.0.0c: Fixed performance degradation and a client crash. New 1.0.0 active gem (Attack, Tier 5, Lv 13 preview, 27.9 Mana per second, 155% Attack Damage): Plunge your blade into the ground, damaging nearby targets and sending out multiple fissures that Trigger Buried Blade when they end. All Buried Blades explode after you finish...",
       "details": [
+        "Fixed a bug that could cause game performance to degrade over time when using Blade Plunge.",
+        "Fixed a client crash that could occur when using Blade Plunge.",
         "Tags: attack, aoe, melee, trigger, sustained, physical, duration, channelling, sword",
         "Requires: Level 52, 51 Str, 51 Dex",
         "Plunge your blade into the ground, damaging nearby targets and sending out multiple fissures that Trigger Buried Blade when they end. All Buried Blades explode after you finish Channelling. Channelling for an additional attack time primes the Buried Blades, causing their explosions to deal more damage in a larger area. Using this Skill from Blood Stance or Sand Stance creates Blood Pools or sand disks around the Buried Blades, damaging nearby enemies for as long as you hold the Skill.",
         "Requires: Single Two Hand Sword"
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "New Class: The Duelist"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > New Class: The Duelist",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:blade_vortex",
@@ -2516,15 +2637,77 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New 1.0.0 active gem (Attack, Tier 11, Lv 13 preview, 15.3 Mana per second, 25% Attack Damage): Channel to periodically Extract Impales from targets in a large radius around you, creating blades that are pulled into orbit around you. These blades disintegrate after Hitting...",
+      "summary": "1.0.0c: Fixed a client crash that could occur with Blade Vortex while playing in a party. New 1.0.0 active gem (Attack, Tier 11, Lv 13 preview, 15.3 Mana per second, 25% Attack Damage): Channel to periodically Extract Impales from targets in a large radius around you, creating blades that are pulled into orbit around you. These blades disintegrate after Hitting...",
       "details": [
+        "Fixed a client crash that could occur with Blade Vortex while playing in a party.",
         "Tags: attack, aoe, sustained, physical, duration, channelling, dagger",
         "Requires: Level 52, 51 Dex, 51 Int",
         "Channel to periodically Extract Impales from targets in a large radius around you, creating blades that are pulled into orbit around you. These blades disintegrate after Hitting enemies a fixed number of times, but continue orbiting if you stop Channelling. Your weapon also orbits you as a blade while Channelling, but returns to your hand when you stop.",
         "Requires: Dagger"
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "New Class: The Shadow"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > New Class: The Shadow",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
+      "id": "skill_gem:blades_of_the_blackguard",
+      "entity_type": "skill_gem",
+      "name": "Blades of the Blackguard",
+      "aliases": [
+        "乌旗守卫之刃",
+        "烏旗守衛之刃"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Fixed a bug where Blades of the Blackguard could not be supported by Area of Effect Gems.",
+      "details": [
+        "Fixed a bug where Blades of the Blackguard could not be supported by Area of Effect Gems."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
+      "id": "skill_gem:blazing_glare",
+      "entity_type": "skill_gem",
+      "name": "Blazing Glare",
+      "aliases": [
+        "怒炎之視",
+        "怒炎之视",
+        "炽燃怒视"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Fixed a bug where the Solerai's Radiance Unique Belt's Blazing Glare skill dealt the same amount of damage at all levels.",
+      "details": [
+        "Fixed a bug where the Solerai's Radiance Unique Belt's Blazing Glare skill dealt the same amount of damage at all levels."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
+      "id": "skill_gem:blazing_vortex",
+      "entity_type": "skill_gem",
+      "name": "Blazing Vortex",
+      "aliases": [
+        "炽焰漩涡",
+        "燃焰漩涡",
+        "燃焰漩渦"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Returning Projectiles cannot be copied.",
+      "details": [
+        "Blazing Vortex, Tornado Shot and Tempest of the Snowy Peaks Tornados now have Returning Projectiles cannot be copied, following the change made in 1.0.0b."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > General Changes and Improvements",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:blood_hunt",
@@ -2579,6 +2762,26 @@
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Duelist"
+    },
+    {
+      "id": "skill_gem:bloodstalker",
+      "entity_type": "skill_gem",
+      "name": "Bloodstalker",
+      "aliases": [
+        "嗜血潛獵",
+        "嗜血潜猎",
+        "猎血潜行"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: The Assassin's Bloodstalker Skill will no longer choose very distant enemies as prey, unless there are no closer enemies.",
+      "details": [
+        "The Assassin's Bloodstalker Skill will no longer choose very distant enemies as prey, unless there are no closer enemies."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > General Changes and Improvements",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:bone_offering",
@@ -2882,15 +3085,18 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New 1.0.0 active gem (Attack, Tier 7, Lv 20 preview, 49.3 Mana per second, 78% Attack Damage): Channel to spin rapidly, damaging targets around you and moving forward. Overlapping an Elemental Ground Surface takes on that Element, applying the Elemental Ground Surface 's...",
+      "summary": "1.0.0c: Fixed an issue where your Cyclone could become visually desynced in party play. New 1.0.0 active gem (Attack, Tier 7, Lv 20 preview, 49.3 Mana per second, 78% Attack Damage): Channel to spin rapidly, damaging targets around you and moving forward. Overlapping an Elemental Ground Surface takes on that Element, applying the Elemental Ground Surface 's...",
       "details": [
+        "Fixed an issue where your Cyclone could become visually desynced in party play.",
         "Tags: attack, aoe, melee, strike, sustained, channelling, wind, sword",
         "Requires: Level 90, 86 Str, 86 Dex",
         "Channel to spin rapidly, damaging targets around you and moving forward. Overlapping an Elemental Ground Surface takes on that Element, applying the Elemental Ground Surface 's Debuff to enemies Hit. Using this Skill from Blood or Sand Stances causes blood waves or sand disks to fly out for the first few seconds of Channelling.",
         "Requires: Dual Swords, Two Hand Sword"
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "New Class: The Duelist"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > New Class: The Duelist",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:dark_effigy",
@@ -2907,6 +3113,26 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Occult Skill Changes"
+    },
+    {
+      "id": "skill_gem:demon_magus",
+      "entity_type": "skill_gem",
+      "name": "Demon Magus",
+      "aliases": [
+        "恶魔术士",
+        "恶魔玛格思",
+        "惡魔瑪格思"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Fire spells cast by your Demon Magus can now create spirits from Raging Spirits and Spirits of Solerai.",
+      "details": [
+        "Fire spells cast by your Demon Magus can now create spirits from Raging Spirits and Spirits of Solerai."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > General Changes and Improvements",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:detonate",
@@ -3256,12 +3482,15 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "1.0.0c: Fixed a bug where Eviscerate did not describe its dual wielding behaviour. This is purely a descriptive change. New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
       "details": [
+        "Fixed a bug where Eviscerate did not describe its dual wielding behaviour. This is purely a descriptive change.",
         "New Skill: Eviscerate (Duelist)."
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "New Class: The Duelist"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > New Class: The Duelist",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:explosive_grenade",
@@ -3284,17 +3513,21 @@
       "entity_type": "skill_gem",
       "name": "Explosive Shot",
       "aliases": [
-        "爆炸射击"
+        "爆炸射击",
+        "Explosive Shots"
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Now causes an explosion when hitting Ignited Enemies, dealing a portion of that Ignites Damage per second in an area around the enemy. Explosive Shot can no longer Ignite.",
+      "summary": "1.0.0c: Quality grants 0–20% more Reload Speed instead of 0–30% more Ignite Magnitude. Now causes an explosion when hitting Ignited Enemies, dealing a portion of that Ignite’s Damage per second in an area around the enemy. Explosive Shot can no longer Ignite.",
       "details": [
+        "Quality on Explosive Shots is now 0-20% more Reload Speed, previously 0-30% more Ignite Magnitude.",
         "Now causes an explosion when hitting Ignited Enemies, dealing a portion of that Ignites Damage per second in an area around the enemy.",
         "Explosive Shot can no longer Ignite."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Skill Changes > Crossbow Skill Changes"
+      "source_section": "1.0.0c > General Changes and Improvements | 1.0.0 (post/683) > Skill Changes > Crossbow Skill Changes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:explosive_spear",
@@ -3311,6 +3544,25 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Spear Skill Changes"
+    },
+    {
+      "id": "skill_gem:exsanguinate",
+      "entity_type": "skill_gem",
+      "name": "Exsanguinate",
+      "aliases": [
+        "抽血",
+        "赤炼魔光"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Fixed a bug where Blood Mage's Exsanguinate Skill had an Intelligence requirement.",
+      "details": [
+        "Fixed a bug where Blood Mage's Exsanguinate Skill had an Intelligence requirement."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:eye_of_winter",
@@ -3346,6 +3598,26 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Quarterstaff Skill Changes"
+    },
+    {
+      "id": "skill_gem:fangs_of_agnar",
+      "entity_type": "skill_gem",
+      "name": "Fangs of Agnar",
+      "aliases": [
+        "艾格納之牙",
+        "艾格纳之牙",
+        "阿格纳之牙"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Fixed a bug where the aftershocks from the Fangs of Agnar Skill (found on the Agnar Unique Sword) would use the player's current rotation to determine their own.",
+      "details": [
+        "Fixed a bug where the aftershocks from the Fangs of Agnar Skill (found on the Agnar Unique Sword) would use the player's current rotation to determine their own."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:ferocious_roar",
@@ -3514,6 +3786,27 @@
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "New Class: The Shadow"
+    },
+    {
+      "id": "skill_gem:frost_bomb",
+      "entity_type": "skill_gem",
+      "name": "Frost Bomb",
+      "aliases": [
+        "寒霜爆"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Long-range Infusion Remnants now expire and disappear at large distances.",
+      "details": [
+        "Infusion Remnants that can be collected from any distance (such as those generated by Living Bomb, Orb of Storms, and Frost Bomb) now disappear if you move very far away from them.",
+        "Fixed a bug where Infusion Remnants that can be collected from any distance never expired.",
+        "Fixed a bug where trying to pick up an Infusion Remnant while at maximum Infusions reset the corresponding Infusion buff's timer. The Remnant still remains available to be picked up once you are no longer at maximum Infusions.",
+        "Fixed a bug where an Infusion buff's timer never decreased while the area contained a corresponding Infusion Remnant that could be collected from any distance."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > General Changes and Improvements / Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:frost_wall",
@@ -3865,6 +4158,25 @@
       "source_section": "Skill Changes > Spirit Skill Changes"
     },
     {
+      "id": "skill_gem:herald_of_chayula",
+      "entity_type": "skill_gem",
+      "name": "Herald of Chayula",
+      "aliases": [
+        "夏乌拉之捷",
+        "夏烏拉之捷"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Fixed a bug where Herald of Chayula's attack time was not calculated consistently.",
+      "details": [
+        "Fixed a bug where Herald of Chayula's attack time was not calculated consistently."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
       "id": "skill_gem:herald_of_plague",
       "entity_type": "skill_gem",
       "name": "Herald of Plague",
@@ -4036,12 +4348,34 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "1.0.0c: Fixed a stack display issue. Damage is unchanged. New PoE2 1.0.0 Shadow Skill Gem added in Conquerors of Wraeclast.",
       "details": [
+        "Fixed a visual bug where Jagged Edge appeared to be able to exceed its maximum stack count if you were able to extract multiple impales in a single hit (although you did not actually gain any additional damage).",
         "New Skill: Jagged Edge (Shadow)."
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "New Class: The Shadow"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > New Class: The Shadow",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
+      "id": "skill_gem:keeper_of_the_flame",
+      "entity_type": "skill_gem",
+      "name": "Keeper of the Flame",
+      "aliases": [
+        "守焰者",
+        "黯焰看守者"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Fixed an issue where Keeper of the Flame had approximately half the attack speed it should have.",
+      "details": [
+        "Fixed an issue where Keeper of the Flame had approximately half the attack speed it should have."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:killing_palm",
@@ -4153,12 +4487,20 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "The Limit of 1 Active Seed is now per Enemy (previously global).",
+      "summary": "1.0.0c: Spell Cascade works. Triggering on target death no longer prevents the explosion. Infusion Remnants can expire. The Limit of 1 Active Seed is now per Enemy (previously global).",
       "details": [
+        "Living Bomb, The Master's Reach Untether Skill, and Disciple of Varashta's Ruzhan's Brand Command Skill can all now be supported by Spell Cascade.",
+        "Infusion Remnants that can be collected from any distance (such as those generated by Living Bomb, Orb of Storms, and Frost Bomb) now disappear if you move very far away from them.",
+        "Fixed a bug where Infusion Remnants that can be collected from any distance never expired.",
+        "Fixed a bug where trying to pick up an Infusion Remnant while at maximum Infusions reset the corresponding Infusion buff's timer. The Remnant still remains available to be picked up once you are no longer at maximum Infusions.",
+        "Fixed a bug where an Infusion buff's timer never decreased while the area contained a corresponding Infusion Remnant that could be collected from any distance.",
+        "Fixed a bug where triggering Living Bomb as the targeted enemy died caused it to never explode.",
         "The Limit of 1 Active Seed is now per Enemy (previously global)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Skill Changes > Elemental Skill Changes"
+      "source_section": "1.0.0c > General Changes and Improvements / Bug Fixes | 1.0.0 (post/683) > Skill Changes > Elemental Skill Changes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:lunar_assault",
@@ -4324,12 +4666,18 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Now offered as a Tier 5 Skill Gem (previously Tier 3).",
+      "summary": "1.0.0c: Long-range Infusion Remnants now expire and disappear at large distances. Now offered as a Tier 5 Skill Gem (previously Tier 3).",
       "details": [
+        "Infusion Remnants that can be collected from any distance (such as those generated by Living Bomb, Orb of Storms, and Frost Bomb) now disappear if you move very far away from them.",
+        "Fixed a bug where Infusion Remnants that can be collected from any distance never expired.",
+        "Fixed a bug where trying to pick up an Infusion Remnant while at maximum Infusions reset the corresponding Infusion buff's timer. The Remnant still remains available to be picked up once you are no longer at maximum Infusions.",
+        "Fixed a bug where an Infusion buff's timer never decreased while the area contained a corresponding Infusion Remnant that could be collected from any distance.",
         "Now offered as a Tier 5 Skill Gem (previously Tier 3)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Skill Changes > Elemental Skill Changes"
+      "source_section": "1.0.0c > General Changes and Improvements / Bug Fixes | 1.0.0 (post/683) > Skill Changes > Elemental Skill Changes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:overwhelming_presence",
@@ -4363,6 +4711,27 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Item Skill Changes"
+    },
+    {
+      "id": "skill_gem:perfect_draw",
+      "entity_type": "skill_gem",
+      "name": "Perfect Draw",
+      "aliases": [
+        "完美拔刀",
+        "居合斩"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Quality grants 0–20% increased Cooldown Recovery Rate. Fixed Perfect Dash hits and dimensions.",
+      "details": [
+        "Quality on the Perfect Draw Skill, granted by the Makoto Unique Sword, is now 0-20% Increased Cooldown Recovery Rate (previously had nothing).",
+        "Fixed a bug where the Perfect Dash radius and Dash width of Perfect Draw has incorrect values, causing the Perfect Dash area and visual effects to be mismatched.",
+        "Fixed a bug where the Perfect Dash from Perfect Draw could not hit anything."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > General Changes and Improvements / Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:perfect_strike",
@@ -4548,13 +4917,16 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Moved to the Witch Spirit gemcutting page and added to the 13-skill Undead Minion category (eligible for Archon of Undeath, Muster, Umbilicus Immortalis, and Covenant of Beidat).",
+      "summary": "1.0.0c: Fire spells cast by your Demon Magus can now create spirits from Raging Spirits and Spirits of Solerai. Moved to the Witch Spirit gemcutting page and added to the 13-skill Undead Minion category (eligible for Archon of Undeath, Muster, Umbilicus Immortalis, and Covenant of Beidat).",
       "details": [
+        "Fire spells cast by your Demon Magus can now create spirits from Raging Spirits and Spirits of Solerai.",
         "Now available on the Witch page of the Spirit gemcutting menu instead of the Sorceress page.",
         "Added to the Undead Minion skill category (13 Undead Minion skills total in PoE2 1.0.0)."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Skill Changes > Spirit Skill Changes"
+      "source_section": "1.0.0c > General Changes and Improvements | 1.0.0 (post/683) > Skill Changes > Spirit Skill Changes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:rain_of_arrows",
@@ -4651,14 +5023,17 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "Swarms attack 40% faster, no longer have a duration, summon 3-5 Swarms at gem levels 4-20, and break 3-127 Armour per hit (11 Dec update; Hotfix 3 fixed disabling when moving away).",
+      "summary": "1.0.0c: Fixed a bug where Ravenous Swarms could stack on top of each other. Swarms attack 40% faster, no longer have a duration, summon 3-5 Swarms at gem levels 4-20, and break 3-127 Armour per hit (11 Dec update; Hotfix 3 fixed disabling when moving away).",
       "details": [
+        "Fixed a bug where Ravenous Swarms could stack on top of each other.",
         "Ravenous Swarm: Swarms now attack 40% faster, and no longer have a duration.",
         "Ravenous Swarm: Now simply summons up to (3-5) Swarms at gem levels 4-20, and breaks 3-127 Armour on hit.",
         "1.0.0 Hotfix 3 (https://pathofexile2.com/community/post/2591): Fixed a bug where Ravenous Swarm disabled when moving away from spawned swarms."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Skill Changes > Occult Skill Changes"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > Skill Changes > Occult Skill Changes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:refutation",
@@ -4749,6 +5124,25 @@
       "source_section": "Skill Changes > Primal Skill Changes"
     },
     {
+      "id": "skill_gem:sand_of_the_dunes",
+      "entity_type": "skill_gem",
+      "name": "Sand of the Dunes",
+      "aliases": [
+        "大漠之沙",
+        "沙丘之沙"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Fixed a bug where Sand Disk-specific support gems could not support the Master at Arms' Sand of the Dunes Skill.",
+      "details": [
+        "Fixed a bug where Sand Disk-specific support gems could not support the Master at Arms' Sand of the Dunes Skill."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
       "id": "skill_gem:sand_scour",
       "entity_type": "skill_gem",
       "name": "Sand Scour",
@@ -4811,12 +5205,15 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "1.0.0c: Fixed a bug where Seething Metal's explosion effect was much larger than intended. New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
       "details": [
+        "Fixed a bug where Seething Metal's explosion effect was much larger than intended.",
         "New Skill: Seething Metal (Duelist)."
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "New Class: The Duelist"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > New Class: The Duelist",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:shadow_assault",
@@ -4944,16 +5341,18 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New 1.0.0 Dagger Stealth/Shade travel Attack (Lv 20: 81 Mana, 94% Attack Damage, 7.0s CD); 1.0.0 Hotfix 4 temporarily prevents Shroud from killing with Hits or inflicting Damaging Ailments.",
+      "summary": "1.0.0c: Hits can kill and damaging ailments are allowed again. Kills no longer reset Shroud’s own cooldown. New 1.0.0 Dagger Stealth/Shade travel Attack (Lv 20: 81 Mana, 94% Attack Damage, 7.0s CD).",
       "details": [
+        "Fixed a bug where Shroud's damage was able to reset its own cooldown if it killed an enemy. The temporary change preventing it from killing enemies or applying damaging ailments has been removed.",
         "Tags: attack, aoe, melee, trigger, duration, travel, dagger",
         "Requires: Level 90, 86 Dex, 86 Int",
         "Cloak yourself in shadow, dash in the target direction and enter Stealth, Triggering a Shade to appear at your previous location. Targets near the Shade take minor damage and are Blinded, and Unique monsters are Blinded in a much larger radius. This Skill can be used while using other Skills to interrupt them.",
-        "Requires: Dagger",
-        "1.0.0 Hotfix 4 (https://pathofexile2.com/community/post/2895): Shroud temporarily cannot kill enemies with Hits and cannot inflict Damaging Ailments."
+        "Requires: Dagger"
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "New Class: The Shadow"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > New Class: The Shadow",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:siege_ballista",
@@ -5079,12 +5478,15 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "1.0.0c: Fixed a bug where Skewer could dash a long distance without a target. New PoE2 1.0.0 Duelist Skill Gem added in Conquerors of Wraeclast.",
       "details": [
+        "Fixed a bug where Skewer could dash a long distance without a target.",
         "New Skill: Skewer (Duelist)."
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "New Class: The Duelist"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > New Class: The Duelist",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:skyfall",
@@ -5284,12 +5686,15 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New PoE2 1.0.0 Sorceress Persistent Skill Gem added in Conquerors of Wraeclast.",
+      "summary": "1.0.0c: Fire spells cast by your Demon Magus can now create spirits from Raging Spirits and Spirits of Solerai. New PoE2 1.0.0 Sorceress Persistent Skill Gem added in Conquerors of Wraeclast.",
       "details": [
+        "Fire spells cast by your Demon Magus can now create spirits from Raging Spirits and Spirits of Solerai.",
         "New Sorceress Persistent Skill: Spirits of Solerai."
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "Other New Skills"
+      "source_section": "1.0.0c > General Changes and Improvements | 1.0.0 (post/683) > Other New Skills",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:stampede",
@@ -5410,6 +5815,26 @@
       "source_section": "Skill Changes > Quarterstaff Skill Changes"
     },
     {
+      "id": "skill_gem:tempest_of_the_snowy_peaks",
+      "entity_type": "skill_gem",
+      "name": "Tempest of the Snowy Peaks",
+      "aliases": [
+        "雪峰狂岚",
+        "雪峰狂嵐",
+        "雪峰风暴"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Returning Projectiles cannot be copied.",
+      "details": [
+        "Blazing Vortex, Tornado Shot and Tempest of the Snowy Peaks Tornados now have Returning Projectiles cannot be copied, following the change made in 1.0.0b."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > General Changes and Improvements",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
       "id": "skill_gem:temporal_chains",
       "entity_type": "skill_gem",
       "name": "Temporal Chains",
@@ -5493,6 +5918,25 @@
       "source_section": "Skill Changes > Primal Skill Changes"
     },
     {
+      "id": "skill_gem:tornado_shot",
+      "entity_type": "skill_gem",
+      "name": "Tornado Shot",
+      "aliases": [
+        "龍捲射擊",
+        "龙卷射击"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Returning Projectiles cannot be copied.",
+      "details": [
+        "Blazing Vortex, Tornado Shot and Tempest of the Snowy Peaks Tornados now have Returning Projectiles cannot be copied, following the change made in 1.0.0b."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > General Changes and Improvements",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
       "id": "skill_gem:toxic_domain",
       "entity_type": "skill_gem",
       "name": "Toxic Domain",
@@ -5551,6 +5995,25 @@
       "source_section": "Skill Changes > Spirit Skill Changes"
     },
     {
+      "id": "skill_gem:trinity",
+      "entity_type": "skill_gem",
+      "name": "Trinity",
+      "aliases": [
+        "三位一体",
+        "三相"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Fixed a bug where Trinity was missing a description for its Quality bonus.",
+      "details": [
+        "Fixed a bug where Trinity was missing a description for its Quality bonus."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
       "id": "skill_gem:twister",
       "entity_type": "skill_gem",
       "name": "Twister",
@@ -5566,6 +6029,25 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Spear Skill Changes"
+    },
+    {
+      "id": "skill_gem:untether",
+      "entity_type": "skill_gem",
+      "name": "Untether",
+      "aliases": [
+        "深渊心爆",
+        "解脫"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Can be supported by Spell Cascade.",
+      "details": [
+        "Living Bomb, The Master's Reach Untether Skill, and Disciple of Varashta's Ruzhan's Brand Command Skill can all now be supported by Spell Cascade."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > General Changes and Improvements",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:vaulting_impact",
@@ -5657,15 +6139,18 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "Eruption now deals 2-6 Fire Damage at level 1 up to 129-194 Fire Damage at level 20 (previously 121-181 at level 20). Projectiles now deal 3-5 Fire Damage at level 1 up to 99-149 Fire Damage at level 20 (previously 92-138 at level 20).",
+      "summary": "1.0.0c: Fixed a bug where Volcano would channel slower than intended. Eruption now deals 2-6 Fire Damage at level 1 up to 129-194 Fire Damage at level 20 (previously 121-181 at level 20). Projectiles now deal 3-5 Fire Damage at level 1 up to 99-149 Fire Damage at level 20 (previously 92-138 at level 20).",
       "details": [
+        "Fixed a bug where Volcano would channel slower than intended.",
         "Eruption now deals 2-6 Fire Damage at level 1 up to 129-194 Fire Damage at level 20 (previously 121-181 at level 20).",
         "Projectiles now deal 3-5 Fire Damage at level 1 up to 99-149 Fire Damage at level 20 (previously 92-138 at level 20).",
         "Now gains +1 to limit at gem level 10 and +2 to limit at gem level 20.",
         "Can now be retargeted more quickly while channelling."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Skill Changes > Primal Skill Changes"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > Skill Changes > Primal Skill Changes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:vulnerability",
@@ -5682,6 +6167,25 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Occult Skill Changes"
+    },
+    {
+      "id": "skill_gem:warmth",
+      "entity_type": "skill_gem",
+      "name": "Warmth",
+      "aliases": [
+        "温暖",
+        "溫暖"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Quality grants 0–10% increased speed of Recoup Effects.",
+      "details": [
+        "Quality on the Warmth Skill granted by the Igniferis Unique Amulet now grants Aura grants 0-10% increased speed of Recoup Effects (previously +0-0.03 Life Regeneration)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > General Changes and Improvements",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:wave_of_frost",
@@ -5777,8 +6281,10 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New 1.0.0 active gem (Warcry, Tier 5, Lv 13 preview, 56 Mana, 6.0s CD): Whisper a malediction that condemns all who hear it to a shared fate. Chaos damage dealt to one linked target causes every other linked targets to Lose Life equal to the Chaos d...",
+      "summary": "1.0.0c: Can empower triggered attacks. Warcries skip attacks that deal no damage. New 1.0.0 active gem (Warcry, Tier 5, Lv 13 preview, 56 Mana, 6.0s CD): Whisper a malediction that condemns all who hear it to a shared fate. Chaos damage dealt to one linked target causes every other linked targets to Lose Life equal to the Chaos d...",
       "details": [
+        "Whispers of the Damned can now empower all attacks, including triggered attacks.",
+        "Attacks that do not deal damage will no longer be empowered by Warcries.",
         "Tags: warcry, aoe, chaos, duration, spread, dagger",
         "Requires: Level 52, 51 Dex, 51 Int",
         "Whisper a malediction that condemns all who hear it to a shared fate. Chaos damage dealt to one linked target causes every other linked targets to Lose Life equal to the Chaos damage dealt. Also Empowers your subsequent Attacks to deal extra Chaos damage. Does not break Stealth",
@@ -5789,7 +6295,9 @@
         "Empowered Attacks gain 42% of their damage as extra Chaos damage"
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "New Class: The Shadow"
+      "source_section": "1.0.0c > General Changes and Improvements | 1.0.0 (post/683) > New Class: The Shadow",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "skill_gem:wind_blast",
@@ -7008,6 +7516,46 @@
       "source_section": "Support Gem Changes"
     },
     {
+      "id": "support_gem:close_combat_i",
+      "entity_type": "support_gem",
+      "name": "Close Combat I",
+      "aliases": [
+        "近战 I",
+        "近身战 I",
+        "近身戰 I"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Damage bonuses now apply to attacks that are neither melee nor projectile.",
+      "details": [
+        "Fixed a bug where attacks that are neither melee nor projectile would not benefit from the damage bonuses of Close Combat, Longshot, and Elemental Confluence Supports."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
+      "id": "support_gem:close_combat_ii",
+      "entity_type": "support_gem",
+      "name": "Close Combat II",
+      "aliases": [
+        "近战 II",
+        "近身战 II",
+        "近身戰 II"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Damage bonuses now apply to attacks that are neither melee nor projectile.",
+      "details": [
+        "Fixed a bug where attacks that are neither melee nor projectile would not benefit from the damage bonuses of Close Combat, Longshot, and Elemental Confluence Supports."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
       "id": "support_gem:cold_exposure",
       "entity_type": "support_gem",
       "name": "Cold Exposure",
@@ -7588,6 +8136,25 @@
       "source_section": "Support Gem Changes"
     },
     {
+      "id": "support_gem:elemental_confluence",
+      "entity_type": "support_gem",
+      "name": "Elemental Confluence",
+      "aliases": [
+        "元素匯流",
+        "元素汇流"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Damage bonuses now apply to attacks that are neither melee nor projectile.",
+      "details": [
+        "Fixed a bug where attacks that are neither melee nor projectile would not benefit from the damage bonuses of Close Combat, Longshot, and Elemental Confluence Supports."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
       "id": "support_gem:elemental_conflux",
       "entity_type": "support_gem",
       "name": "Elemental Conflux",
@@ -7726,8 +8293,9 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New 1.0.0 support gem (Support, Lv 13 preview): Supports Skills which create Sand Disks, causing those Sand Disks to Break Armour on Hit.",
+      "summary": "1.0.0c: Can support Sand of the Dunes. New 1.0.0 support gem (Support, Lv 13 preview): Supports Skills which create Sand Disks, causing those Sand Disks to Break Armour on Hit.",
       "details": [
+        "Fixed a bug where Sand Disk-specific support gems could not support the Master at Arms' Sand of the Dunes Skill.",
         "Tags: support, physical",
         "Requires: 5 Str",
         "Supports Skills which create Sand Disks, causing those Sand Disks to Break Armour on Hit.",
@@ -7735,7 +8303,9 @@
         "Hits from Sand Disks Created by Supported Skills Break 88 Armour"
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "Support Gem Changes"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > Support Gem Changes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "support_gem:escalating_totems",
@@ -8812,6 +9382,46 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Support Gem Changes"
+    },
+    {
+      "id": "support_gem:longshot_i",
+      "entity_type": "support_gem",
+      "name": "Longshot I",
+      "aliases": [
+        "远射 I",
+        "远程射击 I",
+        "遠程射擊 I"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Damage bonuses now apply to attacks that are neither melee nor projectile.",
+      "details": [
+        "Fixed a bug where attacks that are neither melee nor projectile would not benefit from the damage bonuses of Close Combat, Longshot, and Elemental Confluence Supports."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
+      "id": "support_gem:longshot_ii",
+      "entity_type": "support_gem",
+      "name": "Longshot II",
+      "aliases": [
+        "远射 II",
+        "远程射击 II",
+        "遠程射擊 II"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Damage bonuses now apply to attacks that are neither melee nor projectile.",
+      "details": [
+        "Fixed a bug where attacks that are neither melee nor projectile would not benefit from the damage bonuses of Close Combat, Longshot, and Elemental Confluence Supports."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "support_gem:lunar_bombardment",
@@ -10108,8 +10718,9 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New 1.0.0 support gem (Support): Supports Skills which create Sand Disks, causing those Sand Disks to deal extra Lightning damage but less Physical damage.",
+      "summary": "1.0.0c: Can support Sand of the Dunes. New 1.0.0 support gem (Support): Supports Skills which create Sand Disks, causing those Sand Disks to deal extra Lightning damage but less Physical damage.",
       "details": [
+        "Fixed a bug where Sand Disk-specific support gems could not support the Master at Arms' Sand of the Dunes Skill.",
         "Tags: support, lightning",
         "Requires: 5 Dex",
         "Supports Skills which create Sand Disks, causing those Sand Disks to deal extra Lightning damage but less Physical damage.",
@@ -10117,7 +10728,9 @@
         "Sand Disks created by Supported Skills Gain 40% of damage as extra Lightning Damage"
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "Support Gem Changes"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > Support Gem Changes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "support_gem:searing_flame_i",
@@ -10460,6 +11073,26 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Support Gem Changes"
+    },
+    {
+      "id": "support_gem:spell_cascade",
+      "entity_type": "support_gem",
+      "name": "Spell Cascade",
+      "aliases": [
+        "多重范围施法",
+        "秘能爆发",
+        "秘能爆發"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Can support Living Bomb, Untether and Ruzhan's Brand.",
+      "details": [
+        "Living Bomb, The Master's Reach Untether Skill, and Disciple of Varashta's Ruzhan's Brand Command Skill can all now be supported by Spell Cascade."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > General Changes and Improvements",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "support_gem:splinter_totem_i",
@@ -11250,8 +11883,9 @@
       ],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New 1.0.0 Unique Vampiric Longsword (Two Hand Sword, Req Lv 9): Hits with this Weapon have 3 to 5 Added Cold Damage per Player Level; +5.01% to Critical Hit Chance; +10% to Critical Damage Bonus",
+      "summary": "1.0.0c: Fangs of Agnar aftershocks no longer follow the player’s current rotation. New 1.0.0 Unique Vampiric Longsword (Two Hand Sword, Req Lv 9): Hits with this Weapon have 3 to 5 Added Cold Damage per Player Level; +5.01% to Critical Hit Chance; +10% to Critical Damage Bonus",
       "details": [
+        "Fixed a bug where the aftershocks from the Fangs of Agnar Skill (found on the Agnar Unique Sword) would use the player's current rotation to determine their own.",
         "Base: Vampiric Longsword (Two Hand Sword, Req Lv 9)",
         "Properties: Physical Damage: 15-25, Critical Hit Chance: 10.01%, Attacks per Second: 1.25",
         "Implicit: Grants Skill: Level 19 Fangs of Agnar",
@@ -11264,7 +11898,9 @@
         "Life Leech recovers based on your Cold damage as well as Physical damage"
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "Unique Items"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > Unique Items",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "unique:akos_answer",
@@ -11391,6 +12027,25 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Unique Items"
+    },
+    {
+      "id": "unique:atsaks_sight",
+      "entity_type": "unique",
+      "name": "Atsak's Sight",
+      "aliases": [
+        "阿札克之瞳",
+        "阿萨克的凝视"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Ambushing Hits inflict Poison, replacing the Critical Hit condition.",
+      "details": [
+        "The Atsak's Sight Unique Helmet now grants \"Ambushing Hits inflict Poison\" instead of \"Critical Hits Poison the enemy\"."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > General Changes and Improvements",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "unique:atziris_acuity",
@@ -12294,6 +12949,26 @@
       "source_section": "Unique Items"
     },
     {
+      "id": "unique:grip_of_kulemak",
+      "entity_type": "unique",
+      "name": "Grip of Kulemak",
+      "aliases": [
+        "库勒马克之握",
+        "骷髅马克的掌握",
+        "骷髏馬克的掌握"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Volatility modifiers no longer roll.",
+      "details": [
+        "Fixed a bug where the Grip of Kulemak Unique Ring could still randomly gain a Volatility-related modifier."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
       "id": "unique:guiding_palm_of_the_eye",
       "entity_type": "unique",
       "name": "Guiding Palm of the Eye",
@@ -12510,13 +13185,16 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Grants free Persistent Aura Warmth; 1.0.0 Hotfix 5 temporarily reverted burst recovery to Every 4 seconds, Recover 1 Life per 0.2 Life Regen/s (after launch erroneously shipped 4 per 0.2 instead of 4 per 0.5).",
+      "summary": "1.0.0c: Every 4 seconds, recover 4 Life per 0.5 Life Regen/s, including on existing items. Warmth quality grants 0–10% increased speed of Recoup Effects. Grants free Persistent Aura Warmth.",
       "details": [
-        "1.0.0 Hotfix 5 (https://pathofexile2.com/community/post/2941): Temporarily reverted Igniferis to Every 4 seconds, Recover 1 Life for every 0.2 Life Recovery per second from Regeneration (launch erroneously shipped 4 Life per 0.2 instead of the intended 4 Life per 0.5).",
+        "The Igniferis Unique Amulet now has Recover 4 Life for every 0.5 Life Recovery per second from Regeneration every 4 seconds, after it was temporarily set to 1 Life for every 0.2 Life Recovery per second from Regeneration every 4 seconds in 1.0.0 Hotfix 5. This change affects existing items.",
+        "Quality on the Warmth Skill granted by the Igniferis Unique Amulet now grants Aura grants 0-10% increased speed of Recoup Effects (previously +0-0.03 Life Regeneration).",
         "Now grants the Warmth Skill which is a free Persistent Aura that grants Life Regeneration, Life Recoup, Mana Recoup and Recoup Speed to you and nearby allies."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Unique Items"
+      "source_section": "1.0.0c > General Changes and Improvements | 1.0.0 (post/683) > Unique Items",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "unique:immaculate_adherence",
@@ -12701,12 +13379,17 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "1.0.0c: Perfect Draw quality grants 0–20% increased Cooldown Recovery Rate. Perfect Dash can hit and its dimensions match the effect. New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
       "details": [
+        "Quality on the Perfect Draw Skill, granted by the Makoto Unique Sword, is now 0-20% Increased Cooldown Recovery Rate (previously had nothing).",
+        "Fixed a bug where the Perfect Dash radius and Dash width of Perfect Draw has incorrect values, causing the Perfect Dash area and visual effects to be mismatched.",
+        "Fixed a bug where the Perfect Dash from Perfect Draw could not hit anything.",
         "New Unique item added in PoE2 1.0.0: Makoto."
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "Unique Items"
+      "source_section": "1.0.0c > General Changes and Improvements / Bug Fixes | 1.0.0 (post/683) > Unique Items",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "unique:marohi_erqi",
@@ -12975,6 +13658,28 @@
       ],
       "pob2_0_5_status": "missing_in_0_5",
       "source_section": "Unique Items"
+    },
+    {
+      "id": "unique:pale_sovereigns_demand",
+      "entity_type": "unique",
+      "name": "Pale Sovereign's Demand",
+      "aliases": [
+        "苍白君主的号令",
+        "苍白王谕",
+        "蒼白君主的號令"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Rage on Hit works. Slow potency and Bleed Duration on You are negative. Other sign and description errors were corrected.",
+      "details": [
+        "Fixed a bug where the Rage on Hit modifier on Pale Sovereign's Demand Jewel was not functional.",
+        "Fixed a bug where the Slow potency of Debuffs on You and Bleed Duration on You modifiers on the Pale Sovereign's Demand Unique Jewel were positive values instead of negative.",
+        "Fixed various descriptions and values that should have been positive values instead of negative values on the Pale Sovereign's Demand Unique Jewel."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > Bug Fixes",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "unique:palm_of_the_dreamer",
@@ -13543,12 +14248,15 @@
       "aliases": [],
       "change_type": "added",
       "renamed_from": null,
-      "summary": "New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
+      "summary": "1.0.0c: Blazing Glare damage now scales with level. New Unique item added in PoE2 1.0.0 (Conquerors of Wraeclast).",
       "details": [
+        "Fixed a bug where the Solerai's Radiance Unique Belt's Blazing Glare skill dealt the same amount of damage at all levels.",
         "New Unique item added in PoE2 1.0.0: Solerai's Radiance."
       ],
       "pob2_0_5_status": "missing_in_0_5",
-      "source_section": "Unique Items"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > Unique Items",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "unique:solus_ipse",
@@ -13975,6 +14683,26 @@
       "source_section": "Unique Items"
     },
     {
+      "id": "unique:the_masters_reach",
+      "entity_type": "unique",
+      "name": "The Master's Reach",
+      "aliases": [
+        "主宰之握",
+        "主宰之触",
+        "主宰之觸"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "1.0.0c: Untether can use Spell Cascade.",
+      "details": [
+        "Living Bomb, The Master's Reach Untether Skill, and Disciple of Varashta's Ruzhan's Brand Command Skill can all now be supported by Spell Cascade."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "1.0.0c > General Changes and Improvements",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
+    },
+    {
       "id": "unique:the_ordained",
       "entity_type": "unique",
       "name": "The Ordained",
@@ -14177,14 +14905,17 @@
       ],
       "change_type": "reworked",
       "renamed_from": null,
-      "summary": "Can once again be obtained. They now have 80-100% increased Evasion Rating, 15-25% increased Movement Speed, +10-15 to Dexterity, and +30-50% Lightning Resistance.",
+      "summary": "1.0.0c: Fixed the drop blocker. Can once again be obtained. They now have 80-100% increased Evasion Rating, 15-25% increased Movement Speed, +10-15 to Dexterity, and +30-50% Lightning Resistance.",
       "details": [
+        "Fixed a bug preventing the Thunderstep Unique Boots from dropping.",
         "Can once again be obtained.",
         "They now have 80-100% increased Evasion Rating, 15-25% increased Movement Speed, +10-15 to Dexterity, and +30-50% Lightning Resistance.",
         "Now grants the Thunderous Impact Skill, and Skills which Leap into the air Trigger Thunderous Impact when you land. Thunderous Impact slams the ground with thunderous force, dealing attack damage which isn't based on your equipped weapon, and leaving Shocked Ground in the area. Existing items are not affected by these changes."
       ],
       "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "Unique Items"
+      "source_section": "1.0.0c > Bug Fixes | 1.0.0 (post/683) > Unique Items",
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "patch": "1.0.0c"
     },
     {
       "id": "unique:tidebreaker",
@@ -14518,6 +15249,71 @@
         "Enemies in your Presence have double Power",
         "Gain Redblade Ferocity for 8 seconds when your Warcry counts at least 20 Power"
       ]
+    },
+    "Atsak's Sight": {
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "explicits": [
+        "(100-150)% increased Evasion and Energy Shield",
+        "(30-40)% increased Critical Hit Chance",
+        "+(10-20) to Dexterity",
+        "+(10-20) to Intelligence",
+        "Ambushing Hits inflict Poison"
+      ]
+    },
+    "Igniferis": {
+      "source_url": "https://pathofexile2.com/community/post/12865",
+      "explicits": [
+        "+(10-20)% to Fire Resistance",
+        "(20-30)% increased Mana Regeneration Rate",
+        "25% increased Light Radius",
+        "Life Recovery from Regeneration is not applied",
+        "Every 4 seconds, Recover 4 Life for every 0.5 Life Recovery per second from Regeneration",
+        "Grants Skill: Warmth"
+      ]
+    }
+  },
+  "gem_quality": {
+    "Explosive Shot": [
+      "more Reload Speed (%): 1 per 1% quality"
+    ],
+    "Warmth": [
+      "Aura grants increased speed of Recoup Effects (%): 0.5 per 1% quality"
+    ],
+    "Perfect Draw": [
+      "increased Cooldown Recovery Rate (%): 1 per 1% quality"
+    ]
+  },
+  "gem_requirement_weights": {
+    "Exsanguinate": {
+      "str": 0,
+      "dex": 0,
+      "int": 0
+    }
+  },
+  "item_granted_skills": [
+    "Untether"
+  ],
+  "skill_type_additions": {
+    "Living Bomb": [
+      "Cascadable"
+    ],
+    "Ruzhan's Brand": [
+      "Cascadable"
+    ],
+    "Untether": [
+      "Cascadable"
+    ],
+    "Blades of the Blackguard": [
+      "Area"
+    ],
+    "Sand of the Dunes": [
+      "CreatesSandDisk"
+    ]
+  },
+  "atlas_stat_replacements": {
+    "Desert Adept": {
+      "Rare Monsters in Desert Areas have doubled Effectiveness": "Rare Monster Packs in Desert Areas have a 15% increased chance to have an Additional Rare Monster",
+      "20% increased Toughness of Monsters in Desert Areas": "Rare Monsters in Desert Areas have a 20% increased chance of Monster Modifiers"
     }
   }
 }

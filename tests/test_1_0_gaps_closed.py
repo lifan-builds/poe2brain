@@ -418,8 +418,7 @@ def test_native_1_0_keystones_exposure_ward_varashta_quality_and_uniques(
     assert ign_1 > ign_0 * 1.8
 
 
-def test_top_meta_ascendancies_and_shroud_hotfix4_unmodeled_warnings() -> None:
-    """Top poe.ninja 1.0 meta notables and Shroud Hotfix 4 emit clear unmodeled warnings."""
+def test_ascendancy_warnings_after_shroud_hotfix4_reversal() -> None:
     warns = _detect_unmodeled_poe2_mechanics(
         BuildStats(
             main_skill="Shroud",
@@ -439,18 +438,12 @@ def test_top_meta_ascendancies_and_shroud_hotfix4_unmodeled_warnings() -> None:
         "unmodeled_master_at_arms_weapon_mastery",
         "unmodeled_infiltrator_heist_trap_notables",
         "unmodeled_assassin_necrotic_poison",
-        "unmodeled_shroud_hotfix4_nonlethal",
         "unmodeled_knight_squire_banners",
         "unmodeled_order_of_the_keepers_ring_mirror",
     ):
         assert expected in codes, f"Missing unmodeled warning: {expected}"
 
-    # Exact-match guard: Ghost Shroud / Shroud of the Lightless must NOT trigger Shroud Hotfix 4
-    safe_warns = _detect_unmodeled_poe2_mechanics(
-        BuildStats(main_skill="Arc", active_skills=["Ghost Shroud"]),
-        None,
-    )
-    assert "unmodeled_shroud_hotfix4_nonlethal" not in {w.code for w in safe_warns}
+    assert "unmodeled_shroud_hotfix4_nonlethal" not in codes
 
 
 def test_11_dec_and_hotfixes_1_6_mechanics_deltas_and_fts_search() -> None:
@@ -485,7 +478,8 @@ def test_11_dec_and_hotfixes_1_6_mechanics_deltas_and_fts_search() -> None:
         )
         assert recovery in hf.poe2_live_rule
         igniferis = db.query_one("SELECT explicits_json FROM uniques WHERE name = 'Igniferis'")
-        assert recovery in igniferis["explicits_json"]
+        assert recovery not in igniferis["explicits_json"]
+        assert "Recover 4 Life for every 0.5" in igniferis["explicits_json"]
         restriction = "CANNOT kill enemies with Hits and CANNOT inflict Damaging Ailments"
         assert restriction in hf.poe2_live_rule
         assert "Gemling Mage's Lightning Slam skill now deals 75% less Damage" in hf.poe2_live_rule
@@ -512,12 +506,12 @@ def test_11_dec_and_hotfixes_1_6_mechanics_deltas_and_fts_search() -> None:
     assert ae is not None and "40-145%" in ae.summary
 
     ign = lookup_1_0_delta("Igniferis", "unique")
-    assert ign is not None and "Hotfix 5" in ign.summary
-    assert "1 Life per 0.2 Life Regen/s" in ign.summary
+    assert ign is not None and ign.patch == "1.0.0c"
+    assert "4 Life per 0.5 Life Regen/s" in ign.summary
 
     shroud = lookup_1_0_delta("Shroud", "skill_gem")
-    assert shroud is not None and "Hotfix 4" in shroud.summary
-    assert "killing with Hits or inflicting Damaging Ailments" in shroud.summary
+    assert shroud is not None and shroud.patch == "1.0.0c"
+    assert "Hits can kill and damaging ailments are allowed again" in shroud.summary
 
     titan = lookup_1_0_delta("Titan", "ascendancy")
     assert titan is not None and "Hulking Form" in titan.summary

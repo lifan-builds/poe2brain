@@ -325,13 +325,6 @@ _UNMODELED_SKILL_RULES: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
         "Resistance under Assassin's Lethal Venom.",
     ),
     (
-        "unmodeled_shroud_hotfix4_nonlethal",
-        ("=shroud",),
-        "high",
-        "In PoE2 1.0.0 Hotfix 4 (https://pathofexile2.com/community/post/2895), Shroud "
-        "temporarily cannot kill enemies with Hits and cannot inflict Damaging Ailments.",
-    ),
-    (
         "unmodeled_knight_squire_banners",
         ("esteemed mentor", "summon squire", "bannerlord", "lead from the front"),
         "medium",

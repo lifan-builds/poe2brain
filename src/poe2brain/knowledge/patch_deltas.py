@@ -2,8 +2,7 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 """PoE2 1.0.0 ("Conquerors of Wraeclast") structured patch-note delta index & lookup helpers.
 
-Grounded exclusively in the official PoE2 1.0.0 patch notes:
-https://pathofexile2.com/community/post/683
+Each entry identifies the official release or subsequent patch that last changed it.
 """
 
 from __future__ import annotations
@@ -26,6 +25,7 @@ if TYPE_CHECKING:
 
 PATCH_1_0_VERSION: str = "1.0.0"
 PATCH_1_0_SOURCE_URL: str = "https://pathofexile2.com/community/post/683"
+PATCH_1_0C_SOURCE_URL: str = "https://pathofexile2.com/community/post/12865"
 
 PatchDeltaEntityType = Literal[
     "skill_gem",
@@ -140,7 +140,7 @@ _BASE_CLASS_TO_DELTA_NAME: dict[str, str] = {
 
 
 class Patch10Delta(Poe2Model):
-    """Single verbatim-grounded PoE2 1.0.0 entity delta from official patch notes (post/683)."""
+    """One PoE2 1.0 entity delta from official patch notes."""
 
     id: str
     entity_type: PatchDeltaEntityType
@@ -211,7 +211,7 @@ def _row_to_delta(row: sqlite3.Row) -> Patch10Delta:
         pob2_0_5_status=str(row["pob2_0_5_status"]),  # type: ignore[arg-type]
         source_section=str(row["source_section"]),
         source_url=source_url,
-        patch=PATCH_1_0_VERSION,
+        patch="1.0.0c" if source_url == PATCH_1_0C_SOURCE_URL else PATCH_1_0_VERSION,
     )
 
 
@@ -303,9 +303,7 @@ def _load_deltas_and_index(
         try:
             if db.db_path.is_file():
                 st = db.db_path.stat()
-                from_db = _load_sqlite_deltas_cached(
-                    str(db.db_path), st.st_mtime_ns, st.st_size
-                )
+                from_db = _load_sqlite_deltas_cached(str(db.db_path), st.st_mtime_ns, st.st_size)
                 if from_db is not None:
                     return from_db
         except OSError:
@@ -559,7 +557,7 @@ def get_1_0_rename_map(
     *,
     db: GamedataDB | None = None,
 ) -> dict[str, str]:
-    """Return `{old_0_5_name_lower: new_1_0_name}` for all renamed entities."""
+    """Map previous names in lowercase to their current names."""
     allowed = _resolve_entity_types(entity_type)
     mapping: dict[str, str] = {}
     for delta in load_1_0_deltas(db):
@@ -633,9 +631,7 @@ _MOD_NORM_RE = re.compile(r"[^a-z0-9+%+-]+")
 
 
 @lru_cache(maxsize=4)
-def _load_unique_rolls_cached(
-    path_str: str, mtime_ns: int
-) -> dict[str, dict[str, list[str]]]:
+def _load_unique_rolls_cached(path_str: str, mtime_ns: int) -> dict[str, dict[str, list[str]]]:
     _ = mtime_ns
     payload = json.loads(Path(path_str).read_text(encoding="utf-8"))
     raw = payload.get("unique_rolls") or {}
@@ -645,9 +641,7 @@ def _load_unique_rolls_cached(
     for k, v in raw.items():
         if isinstance(v, dict):
             out[_norm_key(str(k))] = {
-                side: [str(x) for x in vals]
-                for side, vals in v.items()
-                if isinstance(vals, list)
+                side: [str(x) for x in vals] for side, vals in v.items() if isinstance(vals, list)
             }
     return out
 
@@ -871,9 +865,7 @@ _REROLL_PREV_RE = re.compile(
 )
 _REROLL_CLAUSE_CUT_RE = re.compile(r"(?:\.\s+|;\s*|,\s*|\)\s*)")
 _REROLL_AND_SPLIT_RE = re.compile(r"\s+and\s+(?=[+-]?\(?\d)")
-_REROLL_BOUNDARY_RE = re.compile(
-    r"(?:\.\s+|;\s*|,\s*|\)\s*|\s+and\s+(?=[+-]?\(?\d))"
-)
+_REROLL_BOUNDARY_RE = re.compile(r"(?:\.\s+|;\s*|,\s*|\)\s*|\s+and\s+(?=[+-]?\(?\d))")
 _REROLL_LEAD_RE = re.compile(
     r"^(?:and\s+)?(?:(?:it|they|this\s+\w+|these\s+\w+|in\s+addition\s+it)\s+)?(?:also\s+)?"
     r"(?:now\s+)?(?:also\s+)?(?:grants?|has|have|provides?)?\s*",
@@ -887,8 +879,24 @@ _NOTE_VALUE_RE = re.compile(
     r"(?:\s*(?:-|\bto\b)\s*(?P<hisign>[+-])?(?P<hi>\d+(?:\.\d+)?))?"
 )
 _REROLL_STOPWORDS = frozenset(
-    {"now", "has", "have", "grant", "grants", "provide", "provides", "also", "the", "and", "with",
-     "its", "are", "for", "you", "your"}
+    {
+        "now",
+        "has",
+        "have",
+        "grant",
+        "grants",
+        "provide",
+        "provides",
+        "also",
+        "the",
+        "and",
+        "with",
+        "its",
+        "are",
+        "for",
+        "you",
+        "your",
+    }
 )
 _REROLL_MIN_COVERAGE = 0.8
 
@@ -1095,10 +1103,7 @@ def merge_unique_1_0_delta_mods(
     merged: list[str] = []
     for existing_mod in explicits:
         esig = _norm_mod_signature(existing_mod)
-        if any(
-            (esig == rsig) or (len(rsig) >= 8 and rsig in esig)
-            for rsig in removed_sigs
-        ):
+        if any((esig == rsig) or (len(rsig) >= 8 and rsig in esig) for rsig in removed_sigs):
             continue
         merged.append(existing_mod)
 

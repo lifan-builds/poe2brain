@@ -272,6 +272,101 @@ def _refresh_unique_rolls(cur: sqlite3.Cursor, bundled_dir: Path) -> None:
                 )
 
 
+def _apply_patch_overrides(cur: sqlite3.Cursor, bundled_dir: Path, *, direct: bool) -> None:
+    """Apply published changes after importing the client and PoB2 tables they supersede."""
+    path = bundled_dir / "patch_1_0_deltas.json"
+    if not path.is_file():
+        return
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for name, quality in data.get("gem_quality", {}).items():
+        cur.execute(
+            "UPDATE gems SET quality_stats_json = ? WHERE name = ?",
+            (json.dumps(quality, ensure_ascii=False), name),
+        )
+    for name, weights in data.get("gem_requirement_weights", {}).items():
+        cur.execute(
+            "UPDATE gems SET req_weights_json = ? WHERE name = ?", (json.dumps(weights), name)
+        )
+    for name, additions in data.get("skill_type_additions", {}).items():
+        for table in ("skill_mechanics", "skill_effect_types"):
+            rows = cur.execute(
+                f"SELECT skill_id, skill_types_json FROM {table} WHERE name = ?", (name,)
+            ).fetchall()
+            for skill_id, raw in rows:
+                types = list(dict.fromkeys([*json.loads(raw), *additions]))
+                cur.execute(
+                    f"UPDATE {table} SET skill_types_json = ? WHERE skill_id = ?",
+                    (json.dumps(types), skill_id),
+                )
+
+    if direct:
+        # Item skills can predate their PoB2 entry. Match the client's exact effect ID
+        # and use the client gem ID for both lookup keys until PoB2 supplies an alias.
+        for name in data.get("item_granted_skills", []):
+            cur.execute(
+                "INSERT OR IGNORE INTO skill_effect_types "
+                "(skill_id, name, skill_types_json, from_item) "
+                "SELECT skill_id, name, skill_types_json, 1 FROM skill_mechanics WHERE name = ?",
+                (name,),
+            )
+            cur.execute(
+                "INSERT INTO gem_granted_effects "
+                "(gem_id, pob_gem_id, gem_name, effect_order, skill_id, is_live_poe2) "
+                "SELECT g.id, g.id, g.name, 0, s.skill_id, g.is_live_poe2 "
+                "FROM gems g JOIN skill_effect_types s ON s.name = g.name "
+                "JOIN json_each(g.alias_ids_json) a ON a.value = s.skill_id "
+                "WHERE g.name = ? AND NOT EXISTS "
+                "(SELECT 1 FROM gem_granted_effects e WHERE e.gem_id = g.id)",
+                (name,),
+            )
+        for name, replacements in data.get("atlas_stat_replacements", {}).items():
+            rows = cur.execute(
+                "SELECT node_id, stats_json FROM atlas_nodes WHERE name = ?", (name,)
+            ).fetchall()
+            for node_id, raw in rows:
+                stats = [replacements.get(line, line) for line in json.loads(raw)]
+                cur.execute(
+                    "UPDATE atlas_nodes SET stats_json = ? WHERE node_id = ?",
+                    (json.dumps(stats, ensure_ascii=False), node_id),
+                )
+
+    # Keep stable lever IDs for saved crafts and previous-name lookups.
+    renames = cur.execute(
+        "SELECT renamed_from, name FROM patch_1_0_deltas "
+        "WHERE entity_type = 'augment' AND renamed_from IS NOT NULL "
+        "AND (renamed_from IN (SELECT name FROM crafting_levers) "
+        "OR name IN (SELECT name FROM crafting_levers))"
+    ).fetchall()
+    for old, new in renames:
+        cur.execute("UPDATE crafting_levers SET name = ? WHERE name = ?", (new, old))
+        cur.execute(
+            "UPDATE base_items SET name = ? WHERE name = ? AND item_class = 'Stackable Currency'",
+            (new, old),
+        )
+        cur.execute(
+            "UPDATE knowledge_fts SET title = ?, body = replace(body, ?, ?) "
+            "WHERE title = ? AND doc_type IN ('base_item', 'crafting_lever')",
+            (new, old, new, old),
+        )
+        cur.execute(
+            "UPDATE knowledge_cjk_fts SET title = ? WHERE title = ? "
+            "AND doc_type IN ('base_item', 'crafting_lever')",
+            (new, old),
+        )
+        for table in ("entity_names", "zh_build_names"):
+            cur.execute(
+                f"UPDATE OR REPLACE {table} SET en_name = ? WHERE en_name = ? "
+                "AND category IN ('base_item', 'currency')",
+                (new, old),
+            )
+        if direct:
+            cur.execute(
+                "UPDATE entity_names_i18n SET en = ? WHERE en = ? "
+                "AND id IN (SELECT id FROM base_items WHERE name = ?)",
+                (new, old, new),
+            )
+
+
 def _quality_stat_key(entry: str) -> str:
     clean = str(entry).strip().lower()
     for sep in (":", "@"):
@@ -824,6 +919,8 @@ def build_database(
         eff_cnt, ge_cnt = _refresh_skill_support_rpn_tables(
             cur, pob_data_dir, target_patch=target_patch
         )
+        if target_patch.startswith("1.0"):
+            _apply_patch_overrides(cur, bundled_dir, direct=False)
 
         zh_build_names_cnt = int(cur.execute("SELECT COUNT(*) FROM zh_build_names").fetchone()[0])
         entity_names_cnt = int(cur.execute("SELECT COUNT(*) FROM entity_names").fetchone()[0])
@@ -1241,9 +1338,6 @@ def _refresh_localizations(cur: sqlite3.Cursor, bundled_dir: Path) -> None:
         "INSERT OR IGNORE INTO entity_names VALUES ('quest', ?, ?, ?)",
         [(en, locale, name) for locale, terms in labels.items() for en, name in terms.items()],
     )
-    for table in ("zh_build_names", "entity_names", "zh_item_modifiers"):
-        count = cur.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-        cur.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (f"{table}_count", str(count)))
 
 
 def refresh_direct_datc64_bundled_tables(
@@ -1378,22 +1472,27 @@ def refresh_direct_datc64_bundled_tables(
         _enforce_removed_gems_inactive(cur)
         meta_patch_row = cur.execute("SELECT value FROM meta WHERE key = 'patch'").fetchone()
         direct_patch = (
-            str(meta_patch_row[0]).strip()
-            if meta_patch_row and meta_patch_row[0]
-            else SYNC_PATCH
+            str(meta_patch_row[0]).strip() if meta_patch_row and meta_patch_row[0] else SYNC_PATCH
         )
-        eff_cnt, ge_cnt = _refresh_skill_support_rpn_tables(
-            cur, pob_data_dir, target_patch=direct_patch
-        )
+        _refresh_skill_support_rpn_tables(cur, pob_data_dir, target_patch=direct_patch)
+        if direct_patch.startswith("1.0"):
+            _apply_patch_overrides(cur, bundled_dir, direct=True)
 
+        for table in (
+            "zh_build_names",
+            "entity_names",
+            "zh_item_modifiers",
+            "skill_effect_types",
+            "gem_granted_effects",
+        ):
+            count = cur.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            cur.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (f"{table}_count", str(count)))
         fts_total = int(cur.execute("SELECT COUNT(*) FROM knowledge_fts").fetchone()[0])
         for meta_key, meta_val in (
             ("mechanics_facts_count", str(len(mf_rows))),
             ("patch_1_0_deltas_count", str(len(delta_rows))),
             ("fts_docs_count", str(fts_total)),
             ("quest_rewards_count", str(len(quests))),
-            ("skill_effect_types_count", str(eff_cnt)),
-            ("gem_granted_effects_count", str(ge_cnt)),
             *overlay_meta.items(),
         ):
             cur.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (meta_key, meta_val))

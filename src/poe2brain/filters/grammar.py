@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 from poe2brain.config import BUNDLED_DATA_DIR, POE2_PATCH, get_gamedata_db_path
+from poe2brain.knowledge.patch_deltas import get_1_0_rename_map
 
 VALID_BLOCK_TYPES: frozenset[str] = frozenset({"Show", "Hide", "Minimal"})
 
@@ -207,7 +208,21 @@ def _load_filter_1_0_manifest_json() -> dict:
     if not path.is_file():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    currencies = data.get("new_items_by_class", {}).get("Stackable Currency", [])
+    renames = get_1_0_rename_map("augment")
+    for old in currencies:
+        if new := renames.get(old.lower()):
+            data["renamed_items"].append(
+                {
+                    "old": old,
+                    "new": new,
+                    "kind": "base_or_augment",
+                    "filter_class": "Stackable Currency",
+                }
+            )
+    return data
 
 
 _FILTER_1_0_MANIFEST: dict = _load_filter_1_0_manifest_json()
@@ -490,9 +505,7 @@ def get_filter_gamedata_index(db_path: Path | None = None) -> FilterGamedataInde
                 live_bases.add(name)
 
         for new_gem in set(RENAMED_1_0_SUPPORT_GEMS.values()):
-            gem_cls = (
-                "Skill Gems" if new_gem in _RENAMED_1_0_SKILL_GEM_TARGETS else "Support Gems"
-            )
+            gem_cls = "Skill Gems" if new_gem in _RENAMED_1_0_SKILL_GEM_TARGETS else "Support Gems"
             basetype_classes.setdefault(new_gem, set()).add(gem_cls)
             basetype_drop.setdefault(new_gem, 1)
             live_bases.add(new_gem)

@@ -10,9 +10,13 @@ from pathlib import Path
 
 import pytest
 
+from poe2brain.crafting import ModPoolEngine
+from poe2brain.filters.grammar import get_filter_gamedata_index
+from poe2brain.filters.neversink import heal_filter_text
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.patch_deltas import (
     PATCH_1_0_SOURCE_URL,
+    PATCH_1_0C_SOURCE_URL,
     VALID_ENTITY_TYPES,
     Patch10Delta,
     clear_patch_1_0_deltas_cache,
@@ -54,7 +58,13 @@ def test_patch_1_0_deltas_json_schema_and_boundary_invariants() -> None:
         assert delta.summary.strip()
         assert delta.details and all(d.strip() for d in delta.details)
         assert delta.source_section.strip()
-        assert delta.source_url == PATCH_1_0_SOURCE_URL
+        assert (
+            delta.source_url
+            == {
+                "1.0.0": PATCH_1_0_SOURCE_URL,
+                "1.0.0c": PATCH_1_0C_SOURCE_URL,
+            }[delta.patch]
+        )
         by_type[delta.entity_type] = by_type.get(delta.entity_type, 0) + 1
 
     # All 7 required entity types must be richly populated
@@ -161,7 +171,7 @@ def test_patch_1_0_removed_and_renamed_supports_coverage() -> None:
 
     all_renames = get_1_0_rename_map()
     reverse_renames = get_1_0_reverse_rename_map()
-    assert len(all_renames) == len(reverse_renames) == 41
+    assert len(all_renames) == len(reverse_renames) == 44
     assert all_renames["mirage archer"] == "Projected Mirage"
     assert all_renames["galvanic shards"] == "Shockburst Shards"
     assert all_renames["shockburst rounds"] == "Galvanic Rounds"
@@ -178,10 +188,9 @@ def test_patch_1_0_removed_and_renamed_supports_coverage() -> None:
     assert reverse_renames["pledge of absolution"] == "Aerisvane's Wings"
     assert reverse_renames["runemastered lace hood"] == "Runeforged Lace Hood"
 
-    # Regression: every single one of the 41 official renames must resolve cleanly from BOTH
-    # its old 0.5.5 `renamed_from` name AND its canonical 1.0.0 `name` (exact priority first!).
+    # Each rename resolves to the same entry under both names, including mid-league changes.
     renamed_entries = [d for d in deltas if d.renamed_from]
-    assert len(renamed_entries) == 41
+    assert len(renamed_entries) == 44
     for entry in renamed_entries:
         assert entry.renamed_from is not None
         by_old = lookup_1_0_delta(entry.renamed_from, entity_type=entry.entity_type)
@@ -541,12 +550,8 @@ def test_inspector_and_search_1_0_delta_wiring(ks: KnowledgeService) -> None:
     )
 
     sa_hits = ks.search("Surprise Attack", limit=5)
-    assert sa_hits and any(
-        r.kind == "gem" and r.title == "Surprise Attack" for r in sa_hits
-    )
-    assert any(
-        r.kind == "patch_delta" and r.title == "Surprise Attack" for r in sa_hits
-    )
+    assert sa_hits and any(r.kind == "gem" and r.title == "Surprise Attack" for r in sa_hits)
+    assert any(r.kind == "patch_delta" and r.title == "Surprise Attack" for r in sa_hits)
 
     cjk_hits = ks.search("凋零瓦解", limit=5)
     assert cjk_hits and any(r.title == "Withering Disintegration" for r in cjk_hits)
@@ -655,3 +660,130 @@ def test_patch_1_0_crafting_deltas_forgemarks_fluxes_traps_and_hotfix7() -> None
     assassin = lookup_1_0_delta("The Assassin", "ascendancy")
     assert assassin is not None and "Hotfix 7" in assassin.summary
     assert any("Prospero's Coins" in d for d in assassin.details)
+
+
+def test_1_0_0c_entity_lookups_and_sources(ks: KnowledgeService) -> None:
+    entries = [d for d in load_1_0_deltas() if d.patch == "1.0.0c"]
+    assert len(entries) == 64
+    for entry in entries:
+        assert entry.source_url == "https://pathofexile2.com/community/post/12865"
+        assert lookup_1_0_delta(entry.name, entry.entity_type, db=ks.db) == entry
+        hits = ks.search(entry.name, category="patch_delta", limit=5)
+        hit = next(hit for hit in hits if hit.id == entry.id)
+        assert hit.patch == entry.patch and hit.summary.startswith("1.0.0c:")
+
+
+@pytest.mark.parametrize(
+    ("topic", "rule"),
+    [
+        ("army", "50% more Army Power"),
+        ("reforging", "Crimson Silver has been renamed to Sanguar Oil"),
+        ("supplies", "Verisium Alloys from completing Maps while using Expedition Tablets"),
+        ("missions", "Outlaw Convoy"),
+        ("bloodmark", "30%, instead of 1%"),
+        ("sevira", "/recheck_achievements"),
+        ("maps", "Cabaret, Cloister, Colony, Domicile, Ghetto, Mausoleum"),
+        ("campaign_bosses", "Lumerius' triple pulse slam"),
+        ("atlas", "Unstable Breaches can now spawn alongside Breach Hives"),
+        ("atlas_master", "Dam the River Atlas Master Option"),
+        ("vulnerability", "-9,300 Total Armour"),
+        ("minions", "Natural Order"),
+        ("cascade", "Ruzhan's Brand"),
+        ("poison", "Ambushing Hits inflict Poison"),
+        ("igniferis", "This change affects existing items"),
+        ("explosive_shot", "0-20% more Reload Speed"),
+        ("perfect_draw", "Perfect Dash from Perfect Draw could not hit"),
+        ("returning", "Returning Projectiles cannot be copied"),
+        ("infusions", "at maximum Infusions"),
+        ("warcries", "including triggered attacks"),
+        ("ascendancy", "starting point cleared"),
+        ("passives", "Passive Skill Tree reset"),
+        ("reshaping", "Socket count will be reduced to 2"),
+        ("skill_timing", "half the attack speed"),
+        ("shroud", "damaging ailments has been removed"),
+        ("supports", "neither melee nor projectile"),
+        ("attacks", "Blazing Glare"),
+        ("skill_display", "purely a descriptive change"),
+        ("bosses", "quest version"),
+        ("areas", "Raucous Menagerie"),
+        ("uniques", "Thunderstep Unique Boots from dropping"),
+        ("coins", "Intricate Sigils"),
+        ("jewel", "Bleed Duration on You"),
+        ("crafting", "Martial Weapons could not be used on Traps"),
+        ("quests", "Medallion, Goddess of Justice"),
+        ("coop", "async trades by Player 2"),
+        ("interface", "Y/TRIANGLE"),
+        ("stability", "4 instance crashes"),
+    ],
+)
+def test_1_0_0c_mechanic_rules(ks: KnowledgeService, topic: str, rule: str) -> None:
+    slug = f"patch_1_0_0c_{topic}"
+    fact = ks.explain_mechanic(slug).facts[0]
+    assert fact.slug == slug and fact.changed_in_patch == "1.0.0c"
+    assert PATCH_1_0C_SOURCE_URL in fact.source_ref
+    assert rule in fact.poe2_live_rule
+    if topic == "stability":
+        assert "https://pathofexile2.com/community/post/13080" in fact.source_ref
+        assert "Fixed an instance crash introduced in 1.0.0c." in fact.poe2_live_rule
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "zh"),
+    [
+        ("Crimson Copper", "Sanguar Resin", "腥红铜锭"),
+        ("Crimson Leather", "Sanguar Thread", "腥紅皮革"),
+        ("Crimson Silver", "Sanguar Oil", "赤红之银"),
+    ],
+)
+def test_1_0_0c_renames_preserve_crafts_and_heal_filters(
+    ks: KnowledgeService, old: str, new: str, zh: str
+) -> None:
+    with ModPoolEngine() as engine:
+        lever = engine.resolve_lever(new)
+        assert lever == engine.resolve_lever(old) == engine.resolve_lever(zh)
+        assert lever.name == new and lever.max_item_level == 35
+    assert lookup_1_0_delta(zh, "augment", db=ks.db) == lookup_1_0_delta(new, "augment")
+    row = ks.db.query_one(
+        "SELECT zh_names FROM knowledge_cjk_fts WHERE title=? AND doc_type='patch_delta'", (new,)
+    )
+    assert zh in row[0]
+    index = get_filter_gamedata_index()
+    result = heal_filter_text(f'Show\n    BaseType == "{old}"\n', index=index)
+    assert f'"{new}"' in result.healed_text and old not in result.healed_text
+
+
+def test_1_0_0c_gem_quality_unique_mods_and_desert_adept(ks: KnowledgeService) -> None:
+    for name, expected in [
+        ("Explosive Shot", "more Reload Speed (%): +20"),
+        ("Perfect Draw", "increased Cooldown Recovery Rate (%): +20"),
+        ("Warmth", "increased speed of Recoup Effects (%): +10"),
+    ]:
+        gem = ks.inspect_gem(name, include_unobtainable=True)
+        [effect] = gem.quality_20_effects
+        assert expected in effect
+    assert ks.inspect_gem("Exsanguinate").req_weights["int"] == 0
+    mods = ks.inspect_unique("Atsak's Sight").explicits
+    assert "Ambushing Hits inflict Poison" in mods and "Critical Hits Poison the enemy" not in mods
+    stats = ks.db.query_one("SELECT stats_json FROM atlas_nodes WHERE name = 'Desert Adept'")[0]
+    assert "15% increased chance to have an Additional Rare Monster" in stats
+    assert "20% increased chance of Monster Modifiers" in stats
+    assert "doubled Effectiveness" not in stats and "Toughness" not in stats
+    assert "30% increased chance to be Perfect Essences" in stats
+
+
+@pytest.mark.parametrize(
+    ("skill", "support"),
+    [
+        ("Living Bomb", "Spell Cascade"),
+        ("Untether", "Spell Cascade"),
+        ("Ruzhan, the Blazing Sword", "Spell Cascade"),
+        ("Blades of the Blackguard", "Magnified Area I"),
+        ("Sand of the Dunes", "Sandstorm"),
+        ("Sand of the Dunes", "Eroding Sands"),
+    ],
+)
+def test_1_0_0c_support_pairs(ks: KnowledgeService, skill: str, support: str) -> None:
+    forward = ks.match_supports_for_skill(skill, include_unobtainable=True)
+    assert support in {row.name for row in forward.supports}
+    reverse = ks.match_skills_for_support(support, include_unobtainable=True)
+    assert skill in {row.name for row in reverse.skills}

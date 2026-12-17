@@ -307,7 +307,7 @@ def test_forgemark_final_roll_locks_new_hit_or_restarts(engine):
     "ilvl,old,want,lever",
     [
         (82, "T4 Cold Resistance", "T4 Fire Resistance", "Blazing Flux"),
-        (35, "T7 Cold Resistance", "T6 Cold Resistance", "Crimson Silver"),
+        (35, "T7 Cold Resistance", "T6 Cold Resistance", "Sanguar Oil"),
     ],
 )
 def test_concrete_tier_finish_in_both_planners(engine, ilvl, old, want, lever):

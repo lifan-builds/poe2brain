@@ -188,7 +188,7 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
             "4s",
         ),
     }
-    assert len(raw_facts) == 120
+    assert len(raw_facts) == 158
     assert all(c.get("pob2_calc_status") != "stale_until_pob2_1_0" for c in raw_facts)
     trap_flux = by_slug["crafting_trap_weapons_and_fluxes_1_0"]
     assert trap_flux["changed_in_patch"] == "1.0.0"
@@ -387,8 +387,9 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
 
     # A1: Local Sceptre Spirit (-100/-50) vs ONLY Embrace the Night = 0 global Spirit
     spirit_card = by_slug["spirit_reservation_and_weapon_sets"]
-    assert "ONLY the Embrace the Night keystone sets total global Spirit to 0" in (
-        spirit_card["poe2_live_rule"]
+    assert (
+        "ONLY the Embrace the Night keystone sets total global Spirit to 0"
+        in (spirit_card["poe2_live_rule"])
     )
     assert "100% reduced local Sceptre Spirit" in spirit_card["poe2_live_rule"]
     assert "50% reduced local Sceptre Spirit" in spirit_card["poe2_live_rule"]
@@ -503,8 +504,9 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
         assert needle in league_card["poe2_live_rule"], f"Missing A10 league detail: {needle}"
 
     qual_card = by_slug["quality_multiplicative_more"]
-    assert "explicitly exempt Gemling Legionnaire external Quality grants" in (
-        qual_card["poe2_live_rule"]
+    assert (
+        "explicitly exempt Gemling Legionnaire external Quality grants"
+        in (qual_card["poe2_live_rule"])
     )
 
     # Verify explain_mechanic over a SQLite DB built from the updated mechanics_facts.json
@@ -566,10 +568,7 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
 
 def test_day_one_combos_in_bundled_mechanics() -> None:
     facts_path = REPO_ROOT / "data/mechanics_facts.json"
-    cards = {
-        card["slug"]: card
-        for card in json.loads(facts_path.read_text(encoding="utf-8"))
-    }
+    cards = {card["slug"]: card for card in json.loads(facts_path.read_text(encoding="utf-8"))}
     cases = {
         "freeze consumption": (
             "freeze_consumption_and_fragmentation_rounds_1_0",
@@ -808,12 +807,10 @@ def test_charm_slot_regex_and_unparsed_filter_support_charms_1_to_6() -> None:
 def test_layer2_drift_gate_active_on_pre_1_0_tree_and_auto_disables_on_1_0() -> None:
     assert is_pob2_1_0_calc_drift_active(loaded_tree_version="0_5") is True
     assert (
-        is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0", has_native_1_0_data=False)
-        is True
+        is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0", has_native_1_0_data=False) is True
     )
     assert (
-        is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0", has_native_1_0_data=True)
-        is False
+        is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0", has_native_1_0_data=True) is False
     )
     assert (
         is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0_0", has_native_1_0_data=True)
@@ -1138,9 +1135,7 @@ def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path
                 assert by_slug["poison_impale_armour_break_freeze_pin_1_0"].pending_1_0_probes
                 assert any(
                     "BasePoisonDuration == 4" in p
-                    for p in by_slug[
-                        "poison_impale_armour_break_freeze_pin_1_0"
-                    ].pending_1_0_probes
+                    for p in by_slug["poison_impale_armour_break_freeze_pin_1_0"].pending_1_0_probes
                 )
                 assert by_slug["ignite_flammability_system"].pending_1_0_probes
                 assert by_slug["charms_replace_utility_flasks"].pending_1_0_probes

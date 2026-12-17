@@ -949,6 +949,7 @@ class KnowledgeService:
         if delta is not None:
             rec.metadata["patch_1_0_delta"] = {
                 "id": delta.id,
+                "patch": delta.patch,
                 "change_type": delta.change_type,
                 "renamed_from": delta.renamed_from,
                 "summary": delta.summary,
@@ -1382,16 +1383,17 @@ class KnowledgeService:
             delta = lookup_1_0_delta_by_id(doc_id, db=self.db)
             if delta is None:
                 return None
-            rename_part = f" (renamed from {delta.renamed_from})" if delta.renamed_from else ""
-            summary = _truncate_text(
-                f"[1.0.0 {delta.change_type.upper()}{rename_part}] {delta.summary}",
-                320,
-            )
+            summary = delta.summary
+            # Mid-league summaries already identify the revision. The original change
+            # type (e.g. added at launch) does not describe the subsequent fix.
+            if not summary.startswith(f"{delta.patch}:"):
+                rename_part = f" (renamed from {delta.renamed_from})" if delta.renamed_from else ""
+                summary = f"[{delta.patch} {delta.change_type.upper()}{rename_part}] {summary}"
             return KnowledgeRecord(
                 id=delta.id,
                 kind="patch_delta",
                 title=delta.name,
-                summary=summary,
+                summary=_truncate_text(summary, 320),
                 category=delta.entity_type,
                 patch=delta.patch,
                 score=score,
