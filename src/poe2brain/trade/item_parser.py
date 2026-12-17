@@ -38,6 +38,7 @@ EE2_CATEGORY_TO_TRADE: dict[str, str] = {
     "Shield": "armour.shield",
     "Tower Shield": "armour.shield",
     "Crest Shield": "armour.shield",
+    "CrestShield": "armour.shield",
     "Targe": "armour.shield",
     "Round Shield": "armour.shield",  # soft alias for official 1.0 Targes
     "Buckler": "armour.buckler",

@@ -15,11 +15,13 @@ from poe2brain.cli import app
 from poe2brain.config import GameRealm
 from poe2brain.mcp import core_tools, knowledge_tools
 from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
+from poe2brain.models.items import ParsedItem
 from poe2brain.trade import build_search
 from poe2brain.trade.ee2_bundle import get_default_bundle
+from poe2brain.trade.item_parser import resolve_trade_category
 from poe2brain.trade.link_builder import build_trade_link
 from poe2brain.trade.ranking import public_budget_body
-from poe2brain.trade.stat_matcher import STAT_ID_RE
+from poe2brain.trade.stat_matcher import STAT_ID_RE, build_natural_trade_query
 
 
 @pytest.fixture(autouse=True)
@@ -351,6 +353,19 @@ def test_local_defensive_mod_resolution(category, expected):
     assert link.resolved_filters[0].trade_ids == [expected]
 
 
+def test_crest_shield_base_uses_shield_defence_weights():
+    base = "Blacksteel Crest Shield"
+    assert resolve_trade_category(ParsedItem(base_type=base)) == "armour.shield"
+    body = build_trade_link(base_type=base, max_price=10, live=False).trade2_query
+    assert body["sort"] == {"statgroup.0": "desc"}
+    group = body["query"]["stats"][0]
+    assert group["type"] == "weight"
+    assert {f["id"]: f["value"]["weight"] for f in group["filters"]} == {
+        "pseudo.pseudo_total_life": 1,
+        "pseudo.pseudo_total_resistance": 2,
+    }
+
+
 @pytest.mark.parametrize("alias", ["body", "body_armour", "body-armour", "chest"])
 def test_body_trade_category(alias):
     query = cli("link", "--category", alias)["trade2_query"]["query"]
@@ -383,6 +398,21 @@ def test_timeless_conqueror_trade_options(conqueror, option, jewel):
         "query"
     ]
     assert by_id["stats"][0]["filters"][0]["value"] == {"option": option}
+
+
+def test_natural_trade_query_stat_options():
+    body = build_natural_trade_query(
+        stat_constraints=[
+            "fractured.forgemarked|1",
+            "explicit.forgemarked|1",
+            ("explicit.stat_3418580811|24", 1200, 1500),
+        ]
+    )
+    assert body["query"]["stats"][0]["filters"] == [
+        {"id": "fractured.forgemarked", "value": {"option": 1}},
+        {"id": "explicit.forgemarked", "value": {"option": 1}},
+        {"id": "explicit.stat_3418580811", "value": {"option": 24, "min": 1200, "max": 1500}},
+    ]
 
 
 def test_trade_stat_schema_covers_official_metadata():

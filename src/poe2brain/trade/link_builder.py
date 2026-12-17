@@ -47,6 +47,7 @@ from poe2brain.trade.stat_matcher import (
     NaturalStatCandidate,
     match_mod_line,
     resolve_natural_stat,
+    split_trade_stat_id,
     validate_trade_budget,
 )
 from poe2brain.trade.trade2_client import (
@@ -1308,12 +1309,8 @@ def _format_trade2_stat_entry(
     option_val: int | str | None = None,
 ) -> dict[str, Any]:
     """Emit canonical Trade2 stat filter object (`value.option` for option-based stats)."""
-    base_id = tid
-    resolved_opt = option_val
-    if "|" in tid:
-        base_id, _, opt_part = tid.partition("|")
-        if resolved_opt is None and opt_part:
-            resolved_opt = int(opt_part) if opt_part.isdigit() else opt_part
+    base_id, encoded_option = split_trade_stat_id(tid)
+    resolved_opt = option_val if option_val is not None else encoded_option
 
     val_obj: dict[str, Any] = {}
     if resolved_opt is not None:

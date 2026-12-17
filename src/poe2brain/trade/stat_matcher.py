@@ -402,6 +402,11 @@ _DOMAIN_PREFIX_RE = re.compile(
 )
 
 
+def split_trade_stat_id(tid: str) -> tuple[str, int | str | None]:
+    base_id, _, option = tid.partition("|")
+    return base_id, int(option) if option.isdigit() else option or None
+
+
 @dataclass(slots=True)
 class MatchedStat:
     ref: str
@@ -836,11 +841,8 @@ def resolve_natural_stat(
             q_clean = canonical_item_modifier(q_clean)
 
     if STAT_ID_RE.fullmatch(q_clean):
-        base_id, _, opt_part = q_clean.partition("|")
+        base_id, opt_val = split_trade_stat_id(q_clean)
         dom = base_id.split(".", 1)[0]
-        opt_val: int | str | None = None
-        if opt_part:
-            opt_val = int(opt_part) if opt_part.isdigit() else opt_part
         return [
             NaturalStatCandidate(
                 query=query,
@@ -1644,6 +1646,7 @@ def build_natural_trade_query(
             ref=best.ref,
             domain=best.domain,
             trade_ids=best.trade_ids,
+            option_value=best.option_value,
             ambiguous_local_global=best.ambiguous_local_global,
         )
         built = ms.to_trade_stat_group(min_override=min_v, max_override=max_v)
@@ -1687,6 +1690,14 @@ def build_natural_trade_query(
     )
     stats_list.append({"type": "and", "filters": and_filters})
     stats_list.extend(extra_groups)
+
+    # Keep options distinct during grouping, then emit Trade2's separate value.option.
+    for group in stats_list:
+        for entry in group["filters"]:
+            base_id, option = split_trade_stat_id(entry["id"])
+            if option is not None:
+                entry["id"] = base_id
+                entry.setdefault("value", {})["option"] = option
 
     query: dict[str, Any] = {
         "status": {"option": status},
