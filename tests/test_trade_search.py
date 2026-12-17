@@ -379,9 +379,9 @@ def test_timeless_conqueror_trade_options(conqueror, option, jewel):
     assert query["stats"][0]["filters"] == [
         {"id": "explicit.stat_3418580811", "value": {"option": option, "min": 1234, "max": 1234}}
     ]
-    by_id = build_trade_link(
-        stats=[f"explicit.stat_3418580811|{option}"], live=False
-    ).trade2_query["query"]
+    by_id = build_trade_link(stats=[f"explicit.stat_3418580811|{option}"], live=False).trade2_query[
+        "query"
+    ]
     assert by_id["stats"][0]["filters"][0]["value"] == {"option": option}
 
 
@@ -395,10 +395,21 @@ def test_trade_stat_schema_covers_official_metadata():
         assert tid in ids
         query = build_trade_link(stats=[tid], live=False).trade2_query["query"]
         assert query["stats"][0]["filters"][0]["id"] == tid.partition("|")[0]
+    for tid, option, label in (
+        ("fractured.forgemarked|1", 1, "Forgemark (Weapons)"),
+        ("fractured.forgemarked|11", 11, "Bloodmarked by Komaki"),
+    ):
+        assert tid in ids
+        link = build_trade_link(stats=[tid], live=False)
+        assert link.resolved_filters[0].label == label
+        assert link.trade2_query["query"]["stats"][0]["filters"] == [
+            {"id": "fractured.forgemarked", "value": {"option": option}}
+        ]
     for bad in (
         "explicit.stat_",
         "crafted.stat_x",
         "explicit.forgemarked|",
+        "fractured.forgemarked|",
         "explicit.stat_3418580811|24|1",
         "skill.stat_no",
         "skill.fake_spell",

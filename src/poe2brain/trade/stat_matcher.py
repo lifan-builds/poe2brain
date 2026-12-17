@@ -50,7 +50,7 @@ STAT_ID_RE = re.compile(
     r"\A(?:"
     r"(?:explicit|implicit|fractured|desecrated|rune|enchant|crafted|sanctum|skill)"
     r"\.stat_[0-9]{1,10}(?:\|[0-9]{1,10})?"
-    r"|explicit\.forgemarked\|[0-9]{1,10}"
+    r"|(?:explicit|fractured)\.forgemarked\|[0-9]{1,10}"
     r"|sanctum\.sanctum_effect_[0-9]{1,10}"
     r"|pseudo\.pseudo_[a-z][a-z0-9_]{0,63}"
     r"|skill\.(?!stat_|synthetic|placeholder|fake|dummy)[a-z][a-z0-9_]{3,63}"
