@@ -7,8 +7,9 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from poe2brain import models
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import (
@@ -17,9 +18,6 @@ from poe2brain.trade.item_parser import (
     resolve_trade_category,
 )
 from poe2brain.trade.ranking import budget_sort
-
-if TYPE_CHECKING:
-    from poe2brain.models.builds import SlotStatWeights
 
 PLACEHOLDER_MAP: tuple[tuple[tuple[int, ...], ...], ...] = (
     ((),),
@@ -1551,7 +1549,7 @@ def build_natural_trade_query(
     base_type: str | None = None,
     unique_name: str | None = None,
     stat_constraints: Sequence[Any] | Mapping[str, Any] | None = None,
-    weighted_stats: SlotStatWeights
+    weighted_stats: models.SlotStatWeights
     | Mapping[str, float]
     | Sequence[tuple[str, float]]
     | None = None,
@@ -1655,10 +1653,8 @@ def build_natural_trade_query(
             extra_groups.append(built["group"])
 
     if weighted_stats is not None:
-        from poe2brain.models.builds import SlotStatWeights
-
         raw_weights: list[tuple[str, float]] = []
-        if isinstance(weighted_stats, SlotStatWeights):
+        if isinstance(weighted_stats, models.SlotStatWeights):
             for w_ent in weighted_stats.weights:
                 raw_weights.append((w_ent.stat_id or w_ent.stat_label, w_ent.weight))
         elif isinstance(weighted_stats, Mapping):
