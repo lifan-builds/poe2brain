@@ -91,6 +91,7 @@ from poe2brain.filters.sections import (
     emit_waystone_sections,
     exalted_scale,
 )
+from poe2brain.filters.soundpacks import prepare_filter_audio
 from poe2brain.filters.themes import BUILTIN_THEME_PRESETS, compose_theme, get_visual_theme
 from poe2brain.filters.validator import FilterValidator
 from poe2brain.models.filters import (
@@ -272,9 +273,9 @@ class FilterGenerator:
             theme=theme,
             sound_pack=sound_pack,
         )
-        directory = output_path.parent if output_path else None
+        directory = prepare_filter_audio(output_path.parent if output_path else None, sound_pack)
         report = self.validator.validate_text(text, filter_dir=directory)
-        if install_dir and report.valid and install_dir != directory:
+        if install_dir and sound_pack is None and report.valid and install_dir != directory:
             report = self.validator.validate_text(text, filter_dir=install_dir)
         if report.diagnostics:
             first = report.diagnostics[0]
@@ -533,16 +534,7 @@ class FilterGenerator:
 
         filter_text = "\n\n".join(sections) + "\n"
 
-        out_dir: Path | None = None
-        written_path_str: str | None = None
-        if output_path is not None:
-            out_dir = output_path.parent
-            if sound_pack is not None and not (out_dir / sound_pack.pack_id).is_dir():
-                out_dir = Path(sound_pack.pack_dir).parent
-            written_path_str = str(output_path)
-        elif sound_pack is not None:
-            out_dir = Path(sound_pack.pack_dir).parent
-
+        out_dir = prepare_filter_audio(output_path.parent if output_path else None, sound_pack)
         report = self.validator.validate_text(filter_text, filter_dir=out_dir)
         if not report.valid:
             first_err = report.diagnostics[0]
@@ -563,7 +555,7 @@ class FilterGenerator:
             theme_id=resolved_theme.id,
             sound_pack_id=sound_pack.pack_id if sound_pack else None,
             filter_text=filter_text,
-            filter_path=written_path_str,
+            filter_path=str(output_path) if output_path else None,
             validation=report,
             build_context=resolved_build_ctx,
             economy_tiered_items=economy_count,

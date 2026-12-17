@@ -540,11 +540,6 @@ def execute_filter_generate(
 
     if cn:
         result.league = None
-    if sound_pack is not None:
-        result.validation = gen.validator.validate_text(
-            result.filter_text,
-            filter_dir=Path(sound_pack.pack_dir).parent,
-        )
 
     if install:
         install_filter_bundle(result, target_dir=target_dir, sound_pack=sound_pack)
@@ -573,6 +568,7 @@ def execute_filter_generate(
             or resolved_theme.base_preset == "colorblind_safe"
         ):
             out["cvd_audit"] = audit_theme_cvd(resolved_theme).model_dump(mode="json")
+    if result.theme_id != PRESET or sound_pack is not None:
         out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
     return _shape_filter_output_payload(
         out,

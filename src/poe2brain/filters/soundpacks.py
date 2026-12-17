@@ -824,6 +824,27 @@ def _synth_prosodic_callout_fallback(phrase: str, out_wav: Path) -> str:
     return "pure_python_prosodic_tts"
 
 
+def prepare_filter_audio(directory: Path | None, pack: SoundPackManifest | None) -> Path | None:
+    """Resolve inline clips at their source and stage generated files beside saved filters."""
+    if pack is None:
+        return directory
+    source = Path(pack.pack_dir)
+    if directory is None:
+        return source.parent
+    target = directory / pack.pack_id
+    if source.resolve() != target.resolve():
+        target.mkdir(parents=True, exist_ok=True)
+        files = {"manifest.json"}
+        for clip in pack.clips.values():
+            files.add(clip.filename_wav)
+            if clip.filename_mp3:
+                files.add(clip.filename_mp3)
+        for item in source.iterdir():
+            if item.name in files and item.is_file():
+                shutil.copy2(item, target / item.name)
+    return directory
+
+
 class SoundPackGenerator:
     """Generates 44.1kHz 16-bit stereo `.wav` synth packs and hybrid voice+chime callouts."""
 

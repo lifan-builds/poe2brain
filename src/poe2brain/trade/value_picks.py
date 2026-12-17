@@ -4991,14 +4991,11 @@ def search_and_curate_picks(
                     )
             raw_rows = [fetched_by_id[cid] for cid in merged_ids if cid in fetched_by_id]
 
+        context = link_res.build_context or {}
         eff_weights: Any = weighted_stats
-        if eff_weights is None and link_res.build_context and link_res.build_context.get("weights"):
-            eff_weights = link_res.build_context["weights"]
-        inferred_profile = (
-            link_res.build_context.get("archetype")
-            if isinstance(link_res.build_context, Mapping)
-            else None
-        )
+        if eff_weights is None and context.get("weights"):
+            eff_weights = context["weights"]
+        inferred_profile = context.get("archetype")
 
         # The largest hit channel describes a build, not an exclusive damage requirement.
         if inferred_profile and link_res.category != "jewel":
@@ -5076,9 +5073,19 @@ def search_and_curate_picks(
             _normalize_pob_equip_slot(equip_slot)
             or equip_slot
             or _normalize_pob_equip_slot(eff_slot)
-            or (link_res.build_context.get("slot") if link_res.build_context else None)
+            or context.get("slot")
             or eff_slot
         )
+        # Native inspection measures hybrid item defences that the XML omits.
+        # A link for a different slot can also describe a different weapon set.
+        if (
+            build_profile is None
+            and from_build
+            and target_slot
+            and target_slot == _normalize_pob_equip_slot(context.get("slot"))
+            and context.get("semantic_profile")
+        ):
+            build_profile = BuildSemanticProfile.model_validate(context["semantic_profile"])
         complete: list[TradeListing] = []
         report = curate_value_picks(
             raw_entries=raw_rows,

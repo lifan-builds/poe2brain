@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import base64
 import html
-import shutil
 import sys
 from pathlib import Path
 
 from poe2brain.config import CN_FILTER_DIR_HELP, DEFAULT_LEAGUE, GameRealm, get_game_realm
+from poe2brain.filters.soundpacks import prepare_filter_audio
 from poe2brain.filters.validator import FilterValidator
 from poe2brain.models.filters import (
     FilterCompileResult,
@@ -114,30 +114,21 @@ def install_filter_bundle(
     dest_dir = resolve_filter_install_dir(target_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    if sound_pack is not None:
-        src_pack = Path(sound_pack.pack_dir).resolve()
-        dst_pack = (dest_dir / sound_pack.pack_id).resolve()
-        if src_pack != dst_pack:
-            dst_pack.mkdir(parents=True, exist_ok=True)
-            for item in src_pack.iterdir():
-                if item.is_file():
-                    shutil.copy2(item, dst_pack / item.name)
-
     fname = (
         result.filter_name
         if result.filter_name.endswith(".filter")
         else f"{result.filter_name}.filter"
     )
     filter_file = dest_dir / fname
-    filter_file.write_text(result.filter_text, encoding="utf-8", newline="\n")
-
-    check = FilterValidator().validate_file(filter_file)
+    prepare_filter_audio(filter_file.parent, sound_pack)
+    check = FilterValidator().validate_text(result.filter_text, filter_dir=filter_file.parent)
     if not check.valid:
-        first_err = check.diagnostics[0]
+        first_err = next(d for d in check.diagnostics if d.severity == "error")
         raise RuntimeError(
             f"Installed filter failed verification ({first_err.code}): {first_err.message}"
         )
 
+    filter_file.write_text(result.filter_text, encoding="utf-8", newline="\n")
     result.installed_dir = str(dest_dir)
     result.filter_path = str(filter_file)
     result.validation = check

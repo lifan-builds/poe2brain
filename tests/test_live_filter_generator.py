@@ -758,3 +758,95 @@ def test_filter_inference_only_uses_observed_resists(
     context = poe2_filter_generate(offline=True, pob=xml, slot="test-filter")["build_context"]
     assert context["weapon_filter_classes"] == weapons
     assert context["uncapped_resists"] == uncapped
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+@pytest.mark.parametrize("separate_output", [False, True])
+def test_install_checks_required_clips_at_destination(tmp_path, preset, separate_output):
+    dest = tmp_path / "install"
+    dest.mkdir()
+    installed = dest / "chosen.filter"
+    previous = b"# saved filter\nShow\n"
+    installed.write_bytes(previous)
+    options = dict(
+        offline=True,
+        preset=preset,
+        sound_mode="neversink-custom",
+        install=True,
+        install_dir=str(dest),
+        filter_name="chosen",
+    )
+    if separate_output:
+        output = tmp_path / "output"
+        output.mkdir()
+        for name in CUSTOM_SOUNDS.values():
+            (output / name).write_bytes(b"output clip")
+        options["out_path"] = str(output / "export.filter")
+    failure = poe2_filter_generate(**options)
+    assert "missing_custom_sound_file" in failure["error"]
+    assert installed.read_bytes() == previous
+    for name in CUSTOM_SOUNDS.values():
+        (dest / name).write_bytes(b"user audio")
+    result = poe2_filter_generate(**options)
+    assert result["validation"]["valid"] and installed.read_bytes() != previous
+    assert FilterValidator().validate_file(installed).diagnostics == []
+    assert all((dest / name).read_bytes() == b"user audio" for name in CUSTOM_SOUNDS.values())
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+@pytest.mark.parametrize("layout", ["inline", "separate", "staged"])
+def test_generated_audio_references_resolve_beside_each_filter(tmp_path, preset, layout):
+    options = dict(offline=True, preset=preset, sound_style="zen_minimal", include_text=True)
+    paths = []
+    if layout != "inline":
+        paths = [tmp_path / folder / "chosen.filter" for folder in ("output", "install")]
+        options.update(out_path=str(paths[0]), install=True, install_dir=str(paths[1].parent))
+    if layout == "staged":
+        options["sound_dir"] = str(tmp_path / "audio")
+    result = poe2_filter_generate(**options)
+    assert result["validation"]["diagnostics"] == []
+    text = result["filter_text"]
+    refs = {line.split('"')[1] for line in text.splitlines() if "CustomAlertSound" in line}
+    assert refs
+    roots = {Path(result["sound_pack"]["pack_dir"]).parent}
+    for path in paths:
+        assert path.read_text() == text
+        assert FilterValidator().validate_file(path).diagnostics == []
+        roots.add(path.parent)
+    for root in roots:
+        assert all((root / name).stat().st_size > 0 for name in refs)
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+@pytest.mark.parametrize(
+    "skill,weapons,offhands,upgrade",
+    [
+        ("Incendiary Shot", ["Crossbows"], [], "Siege Crossbow"),
+        ("Ice Shot", ["Bows"], ["Quivers"], "Gemini Bow"),
+        ("Gas Arrow", ["Bows"], ["Quivers"], "Gemini Bow"),
+        ("Spark", ["Wands", "Sceptres", "Staves"], ["Foci"], "Searing Wand"),
+        ("Barrage", [], [], None),
+        ("Unknown Skill", [], [], None),
+        ("", [], [], None),
+    ],
+)
+def test_skill_only_filter_uses_granted_effects(
+    tmp_path, monkeypatch, preset, skill, weapons, offhands, upgrade
+):
+    from poe2brain.mcp import common
+
+    monkeypatch.setattr(common, "get_pob_slot_snapshot_path", lambda slot: tmp_path / "test.xml")
+    xml = (
+        '<PathOfBuilding2><Build level="82" targetVersion="0_1" mainSocketGroup="1">'
+        '<PlayerStat stat="Life" value="1750"/></Build><Skills><Skill>'
+        f'<Gem nameSpec="{skill}" level="15" enabled="true"/>'
+        "</Skill></Skills><Items/></PathOfBuilding2>"
+    )
+    result = poe2_filter_generate(offline=True, preset=preset, pob=xml, slot="test-filter")
+    context = result["build_context"]
+    assert context["weapon_filter_classes"] == weapons
+    assert context["offhand_filter_classes"] == offhands
+    sim = FilterSimulator.from_text(result["filter_text"])
+    for base in ("Searing Wand", "Gemini Bow", "Siege Crossbow"):
+        hit = sim.evaluate(SimulatedDropItem(base_type=base, item_level=83, area_level=82))
+        assert (hit.meta_type == "build_upgrade") == (base == upgrade)

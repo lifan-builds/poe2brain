@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from poe2brain.config import get_gamedata_db_path, get_pob_slot_snapshot_path
+from poe2brain.discovery.snapshot import requirements
 from poe2brain.filters.grammar import (
     FilterGamedataIndex,
     get_filter_gamedata_index,
@@ -17,6 +18,7 @@ from poe2brain.filters.grammar import (
 )
 from poe2brain.i18n import translate_zh_query
 from poe2brain.i18n.slang import ASCENDANCY_ZH_ALIASES
+from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.tree import load_passive_tree_from_sqlite
 from poe2brain.models.filters import BuildFilterContext, SoundPackManifest, VisualThemeSpec
 from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml, inspect_pob2_xml_or_code
@@ -119,6 +121,26 @@ def merge_build_filter_contexts(contexts: Sequence[BuildFilterContext]) -> Build
         equipped_bases=equipped,
         party_members=members,
     )
+
+
+def _skill_weapon_classes(skill: str, idx: FilterGamedataIndex) -> list[str]:
+    """Use the active gem's granted effects when class and weapon evidence are absent."""
+    with GamedataDB(get_gamedata_db_path(), auto_sync=False) as db:
+        rows = db.query_all(
+            "SELECT g.tags_json, s.skill_types_json FROM gems g "
+            "JOIN gem_granted_effects e ON e.gem_id = g.id JOIN skill_mechanics s USING(skill_id) "
+            "WHERE g.is_live_poe2 = 1 AND g.gem_kind = 'active' AND g.name = ? COLLATE NOCASE",
+            (skill,),
+        )
+    types = {t for row in rows for t in json.loads(row["skill_types_json"])}
+    tags = {t for row in rows for t in json.loads(row["tags_json"])}
+    needs = requirements(list(types), list(tags))
+    if needs:
+        classes = [to_filter_class(req.removeprefix("weapon:").title(), idx) for req in needs]
+        return [name for name in classes if name in WEAPON_FILTER_CLASSES]
+    if "spell" in tags and "attack" not in tags and types & {"Hit", "DamageOverTime"}:
+        return ["Wands", "Sceptres", "Staves"]
+    return []
 
 
 def _infer_class_weapon_and_offhand_defaults(hint: str) -> tuple[list[str], list[str]]:
@@ -535,10 +557,12 @@ def _build_filter_context_from_parts(
         elif fc in _ALL_OFFHAND_FILTER_CLASSES and fc not in offhand_classes:
             offhand_classes.append(fc)
 
-    hint = f"{class_name or ''} {ascendancy_name or ''} {main_skill or ''}"
+    class_hint = f"{class_name or ''} {ascendancy_name or ''}".strip()
 
-    if not weapon_classes and hint.strip():
-        def_w, def_o = _infer_class_weapon_and_offhand_defaults(hint)
+    if not weapon_classes and main_skill and not class_hint:
+        weapon_classes = _skill_weapon_classes(main_skill, idx)
+    if not weapon_classes and class_hint:
+        def_w, def_o = _infer_class_weapon_and_offhand_defaults(f"{class_hint} {main_skill or ''}")
         for wc in def_w:
             if wc not in weapon_classes:
                 weapon_classes.append(wc)
@@ -578,8 +602,8 @@ def _build_filter_context_from_parts(
         preferred_tags.append("dex_armour")
     elif ar_v >= 150.0:
         preferred_tags.append("str_armour")
-    elif hint.strip():
-        preferred_tags.extend(_infer_class_armour_tags(hint))
+    elif class_hint:
+        preferred_tags.extend(_infer_class_armour_tags(class_hint))
 
     uncapped: list[str] = []
     if fire_resist is not None and fire_resist < 75.0:

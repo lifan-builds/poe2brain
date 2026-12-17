@@ -866,3 +866,104 @@ def test_main_element_is_not_a_weapon_constraint(trade_service, tmp_path, monkey
                 dual_pass=False,
             )
             assert {p.listing_id for p in result.top_picks} == expected
+
+
+@pytest.fixture
+def assisted_search(tmp_path, monkeypatch, trade_service):
+    """Exercise the public search with measured link evidence and controlled listings."""
+    trade_service.bridge.call.return_value = {"results": []}
+    with Trade2Client(cache_dir=tmp_path) as trade:
+        trade._resolve_currency_rates = lambda _: ({"divine": 200, "exalted": 1}, 200)
+
+        def search(rows, link_slot, native, **options):
+            monkeypatch.setattr(
+                "poe2brain.trade.build_search.build_preferences",
+                lambda *a, **kw: dict(
+                    weights={},
+                    max_level=None,
+                    max_str=None,
+                    max_dex=None,
+                    max_int=None,
+                    min_spirit=None,
+                    slot=link_slot,
+                    semantic_profile=native.model_dump(mode="json"),
+                ),
+            )
+            trade.search = lambda *a, **kw: TradeSearchResponse(
+                id="q", trade_url="trade/q", total=len(rows), result=[r["id"] for r in rows]
+            )
+            trade.fetch = lambda *a, **kw: rows
+            return search_and_curate_picks(
+                trade2_client=trade, build_service=trade_service, dual_pass=False, **options
+            )
+
+        yield search
+
+
+@pytest.mark.parametrize(
+    "armour,evasion,link_slot,options,expected",
+    [
+        (116, 20, "Helmet", {}, {"ar"}),
+        (26, 110, "Helmet", {}, {"ev"}),
+        (20, 20, "Helmet", {}, {"ar", "ev"}),
+        (None, 110, "Helmet", {}, {"ar", "ev"}),
+        (116, None, "Helmet", {}, {"ar", "ev"}),
+        (116, 20, "Gloves", {}, {"ar", "ev"}),
+        (116, 20, None, {}, {"ar", "ev"}),
+        (116, 20, "Helmet", {"build_archetype": {"defence": "evasion"}}, {"ev"}),
+        (26, 110, "Helmet", {"build_profile": BuildSemanticProfile()}, {"ar", "ev"}),
+    ],
+)
+def test_build_search_uses_measured_defences_for_matching_slot(
+    assisted_search, armour, evasion, link_slot, options, expected
+):
+    native = BuildSemanticProfile.from_summary(
+        {
+            "tree": {"allocatedNodeIds": [2843]},
+            "items": [
+                {"slot": "Helmet", "baseName": "Brimmed Helm", "armour": armour, "evasion": evasion}
+            ],
+        }
+    )
+    xml = XML.replace("Viper Cap", "Brimmed Helm")
+    assert not BuildSemanticProfile.from_xml(xml).slot_defences
+    result = assisted_search(
+        [
+            listing("ar", "Rusted Greathelm", "+127 to maximum Life"),
+            listing("ev", "Shabby Hood", "+127 to maximum Life"),
+        ],
+        link_slot,
+        native,
+        slot="Helmet",
+        category="armour.helmet",
+        from_build=xml,
+        **options,
+    )
+    assert {p.listing_id for p in result.top_picks} == expected
+    rejected = result.market_summary.verification_receipt["rejected_by_reason"]
+    assert rejected.get("incompatible_defence_base", 0) == 2 - len(expected)
+
+
+@pytest.mark.parametrize(
+    "source,target,expected",
+    [("Weapon 1", "Weapon 1 Swap", "grenades"), ("Weapon 1 Swap", "Weapon 1", "bolts")],
+)
+def test_build_search_ignores_other_weapon_set_when_equip_slot_overrides(
+    assisted_search, source, target, expected
+):
+    xml = """<PathOfBuilding2><Skills>
+    <Skill set2="false"><Gem nameSpec="Incendiary Shot"/></Skill>
+    <Skill set1="false"><Gem nameSpec="Explosive Grenade"/></Skill></Skills></PathOfBuilding2>"""
+    native = BuildSemanticProfile(weapon_mode="bolts" if source == "Weapon 1" else "grenades")
+    result = assisted_search(
+        [listing("cannon", "Trarthan Cannon"), listing("regular", "Siege Crossbow")],
+        source,
+        native,
+        slot=source,
+        equip_slot=target,
+        category="weapon.crossbow",
+        from_build=xml,
+    )
+    receipt = result.market_summary.verification_receipt
+    assert receipt["build_profile"]["weapon_mode"] == expected
+    assert ("cannon" in {p.listing_id for p in result.top_picks}) == (expected == "grenades")

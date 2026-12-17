@@ -2,18 +2,18 @@
 
 ## Unreleased
 
-- Filter generation keeps your strictness and theme when you supply a market snapshot or price cutoffs. The Chinese Very Strict preset accepts build priorities, custom rules and visual themes. Crafting highlights use live base records and defence values.
-- Trade2 checks the target weapon set and distinguishes a build’s main damage type from an explicit restriction. Grenade bonuses, Thorns and conditional helmet immunities only affect recommendations when the relevant requirements or preferences apply. PoB2 audits distinguish Life, Mana and general flask conditions.
-- Finishing comparisons use the requested affixes. Without a craftable target, matching offers remain available and the verdict stays empty. `poe2 craft semi-recipes` lists the crafting pools for a slot and accepts an exact base.
-- Market snapshots retain the age of cached source prices during an outage. A new reader retries expired feeds when service returns.
-- Exchange scans and ladders use one rate for budget conversion and opportunity sizing, including forced refreshes.
-- Batched PoB2 comparisons accept `set_config.level` just like `what_if`. An explicit top-level `level` takes precedence.
+- Switching price sources or setting price cutoffs preserves filter strictness and theme. Crafting highlights use game data. Build priorities and custom rules can override the preset.
+- Trade2 checks the target weapon set. A build’s main damage type can guide the search without automatically excluding weapons that deal other damage types. Equipment checks respect skill requirements and explicit preferences. PoB2 audits flag missing flask conditions in the build configuration.
+- Trade picks estimate finishing costs for the affixes you request. When no craftable target is specified, matching offers remain visible without a cost comparison. You can list crafting options by slot or base.
+- Cached prices retain their original age during outages. Readers retry expired feeds when service returns.
+- Exchange scans and ladders use the same rates for budget conversion and trade sizing, including after a forced refresh.
+- Batch and individual PoB2 comparisons handle character level changes consistently. A top-level level setting takes precedence over the nested setting.
 
 ## [0.10.0](https://github.com/lifan-builds/poe2brain/compare/v0.9.0...v0.10.0) - 2026-12-17
 
 - **Build analysis** — Compare builds with `poe2 pob diff`, verify saved equipment with `poe2 pob sync-verify` and test independent changes or passive removals in one PoB2 session. Audits flag ignored settings, explain zero deltas and check Affinities.
 - **Trade and crafting** — Trade2 defaults to Instant Buyout. Adaptive searches aim for 10–35 locally checked offers. Curated results can account for equipment requirements, gem quality costs and damage restrictions. Compare finished gear with the expected cost of a base, materials and retries. Exchange scans check liquidity and rank estimated profit per click.
-- **Loot filters** — Generate price tiers from league prices or a saved market snapshot. The optional Chinese Very Strict preset highlights crafting bases, keeps shared unique bases visible and suspends price-based hiding when the inflation guard triggers.
+- **Loot filters** — Group drops by league prices and item base. Price-aware rules can keep ambiguous drops visible when a base has multiple possible uniques.
 - **Search and caching** — Offline passive and Trade2 stat searches use indexes. Local CLI and MCP processes can reuse market and character snapshots for two minutes by default.
 - **Game data** — Updated to PoE2 1.0.0c and Hotfixes 1–3, refreshed the bundled client data and Trade2 definitions, and pinned PathOfBuilding-PoE2 to `01b8050f86`. Windows refreshes verify the installed desktop revision.
 
