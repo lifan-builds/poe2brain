@@ -659,6 +659,19 @@ def execute_scan_arbitrage(
 
         if is_ladder:
             raise ValueError("Use chain separately from ladder parameters. Size it with budget.")
+        if (
+            lane is not None
+            or max_picks is not None
+            or light_crafts is not None
+            or limit is not None
+            or max_investment_divine is not None
+            or max_gold_per_cycle is not None
+            or min_roi_pct != 5.0
+            or not include_encounter_gated
+        ):
+            raise ValueError(
+                "A chain quotes a single route. Use budget and gold instead of scan filters."
+            )
         return evaluate_chain(
             scanner.economy,
             scanner.trade2,
@@ -667,10 +680,14 @@ def execute_scan_arbitrage(
             budget=parsed_budget,
             gold=gold,
             live_books=live_books,
+            pair_volumes_24h_div=pair_volumes_24h_div,
+            min_leg_volume_div=max(min_leg_volume_div, min_volume_divine),
             force_refresh=force_refresh,
         )
 
     if is_ladder:
+        if light_crafts is not None:
+            raise ValueError("Listing-based light_crafts have no repeatable volume for a ladder.")
         eff_start_ex = starting_exalted
         if eff_start_ex is None and parsed_budget is not None:
             amt, unit = parsed_budget
@@ -694,6 +711,13 @@ def execute_scan_arbitrage(
             league=league,
             min_volume_divine=min_volume_divine,
             min_leg_volume_div=min_leg_volume_div,
+            pair_volumes_24h_div=pair_volumes_24h_div,
+            lane=lane,
+            max_picks=max_picks,
+            min_roi_pct=min_roi_pct,
+            max_investment_divine=max_investment_divine,
+            max_gold_per_cycle=max_gold_per_cycle,
+            limit=limit,
             include_live_exchange=live_books,
             force_refresh=force_refresh,
         )

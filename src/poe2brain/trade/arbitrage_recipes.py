@@ -241,9 +241,8 @@ def scan_cross_denomination_spreads(
 
     genuine_candidates.sort(key=lambda row: (row[0], row[2]), reverse=True)
 
-    for idx, (vol, entry, true_spread_pct, scout_div, ninja_div) in enumerate(
-        genuine_candidates[:8]
-    ):
+    # Aggregate turnover prioritizes history requests only. The shortlist needs both books.
+    for idx, (vol, entry, true_spread_pct, scout_div, ninja_div) in enumerate(genuine_candidates):
         # Optional pair-history confirmation on top N candidates
         history_note: str | None = None
         if idx < verify_pair_history_top_n:
@@ -269,7 +268,11 @@ def scan_cross_denomination_spreads(
             continue
 
         line = ninja_line_by_id.get(entry.id, {})
-        mvc = str(line.get("maxVolumeCurrency") or entry.max_volume_currency or "divine")
+        mvc = str(line.get("maxVolumeCurrency") or entry.max_volume_currency or "divine").lower()
+        if mvc not in ("exalted", "chaos", "divine") or (
+            mvc == "chaos" and not _positive_rate(chaos_ex)
+        ):
+            continue
         mvr = line.get("maxVolumeRate")
 
         # Buy in the cheaper denomination book (`Exalted`/`Chaos` vs `Divine`) and sell richer
@@ -282,34 +285,23 @@ def scan_cross_denomination_spreads(
         if prof_ex <= 5.0:
             continue
 
-        cheaper_leg = "Exalted/Chaos book" if scout_div < ninja_div else f"{mvc.title()} book"
-        richer_leg = f"{mvc.title()} book" if scout_div < ninja_div else "Exalted/Chaos book"
-
-        # Alva charges Gold strictly on the RECEIVED item on each leg:
-        # Leg 1 (buy 1x item): receive 1x entry.id -> gold_per_unit(entry.id)
-        # Leg 2 (sell 1x item on richer book): receive sell proceeds in Divine / Chaos / Exalted
-        alt_denom = (
-            "chaos" if _positive_rate(chaos_ex) and executable_low_ex >= chaos_ex * 2 else "exalted"
-        )
-        alt_unit_ex = chaos_ex if alt_denom == "chaos" else 1.0
+        # Use the same two books for the instructions, Gold fee and liquidity evidence.
+        alternative = "divine" if mvc == "exalted" else "exalted"
         if scout_div < ninja_div:
-            sell_denom = mvc if mvc in ("divine", "chaos", "exalted") else "divine"
-            sell_unit_ex = (
-                div_ex
-                if sell_denom == "divine"
-                else (chaos_ex if sell_denom == "chaos" and _positive_rate(chaos_ex) else 1.0)
-            )
-            sell_qty = executable_high_ex / sell_unit_ex
-            gold_est = estimate_leg_gold(entry.id, 1.0, executable_low_ex) + estimate_leg_gold(
-                sell_denom, sell_qty, sell_unit_ex
-            )
-            units = 1 + max(1, int(math.ceil(sell_qty)))
+            buy_denom, sell_denom = alternative, mvc
         else:
-            sell_qty = executable_high_ex / alt_unit_ex
-            gold_est = estimate_leg_gold(entry.id, 1.0, executable_low_ex) + estimate_leg_gold(
-                alt_denom, sell_qty, alt_unit_ex
+            use_chaos = (
+                mvc != "chaos" and _positive_rate(chaos_ex) and executable_low_ex >= chaos_ex * 2
             )
-            units = 1 + max(1, int(math.ceil(sell_qty)))
+            buy_denom, sell_denom = mvc, "chaos" if use_chaos else alternative
+        cheaper_leg = f"{buy_denom.title()} book"
+        richer_leg = f"{sell_denom.title()} book"
+        sell_unit_ex = {"divine": div_ex, "chaos": chaos_ex, "exalted": 1.0}[sell_denom]
+        sell_qty = executable_high_ex / sell_unit_ex
+        gold_est = estimate_leg_gold(entry.id, 1.0, executable_low_ex) + estimate_leg_gold(
+            sell_denom, sell_qty, sell_unit_ex
+        )
+        units = 1 + math.ceil(sell_qty)
 
         notes = [
             (
@@ -331,7 +323,9 @@ def scan_cross_denomination_spreads(
                 title=f"Cross-Denomination Spread: {entry.name} ({cheaper_leg} -> {richer_leg})",
                 mechanism=ArbitrageMechanism.CROSS_DENOMINATION,
                 executable_in_hideout=True,
-                is_deterministic=True,
+                is_deterministic=False,
+                buy_denomination=buy_denom,
+                sell_denomination=sell_denom,
                 inputs=[f"1x {entry.name} via {cheaper_leg} (~{low_div:.3f} Div eq)"],
                 outputs=[
                     f"Sell 1x {entry.name} via {richer_leg} (~{high_div:.3f} Div eq{rate_hint})"
@@ -353,8 +347,8 @@ def scan_cross_denomination_spreads(
                         f"(~{executable_low_ex:.1f} Ex eq)."
                     ),
                     (
-                        f"List/sell 1x {entry.name} on the liquid {richer_leg} "
-                        f"({vol:.1f} Div volume)."
+                        f"List/sell 1x {entry.name} on the {richer_leg} "
+                        f"(~{sell_qty:.2f} {sell_denom} after slippage)."
                     ),
                 ],
                 risk_notes=notes,
@@ -1115,7 +1109,6 @@ def scan_fragment_and_splinter_sets(
         ]
 
     for src_name, stack_size, dst_name in stack_entries:
-
         src_slug = resolve_entry_slug(src_name, resolved_snap)
         dst_slug = resolve_entry_slug(dst_name, resolved_snap)
         src_e = resolved_snap.entries_by_id.get(src_slug) if src_slug else None

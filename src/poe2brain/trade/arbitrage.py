@@ -143,12 +143,10 @@ def _cross_book_evidence(
     # An aggregate item volume is not evidence of activity on two different books.
     for opp in opportunities:
         slug = opp.id.partition(":")[2]
-        other = "divine" if opp.primary_denomination == "exalted" else opp.primary_denomination
-        books = (f"{slug}/exalted", f"{slug}/{other}")
+        books = (f"{slug}/{opp.buy_denomination}", f"{slug}/{opp.sell_denomination}")
         volumes = {book: pair_volumes.get(book) for book in books}
         opp.leg_volumes_24h_div = volumes
         opp.min_leg_volume_divine = min(volumes.values()) if None not in volumes.values() else None
-        opp.is_deterministic = False
         opp.inflation_guard = inflation_guard
         if inflation_guard:
             note = "Div/Ex moved across VWAP windows. This spread may be inflation lag."
@@ -349,7 +347,7 @@ class ArbitrageScanner:
                 from poe2brain.trade.finishing import evaluate_light_craft
 
                 market_prices = crafting_prices_ex(snap)
-                with ModPoolEngine() as engine:
+                with ModPoolEngine(db_path=self.db.db_path) as engine:
                     for play in light_crafts:
                         result = evaluate_light_craft(
                             engine, self.trade2, market_prices, snap, league=league, **play
@@ -382,13 +380,15 @@ class ArbitrageScanner:
                     "min_leg_volume_div": floor,
                     "depth": opp.execution_depth_status,
                 }
+            capital = opp.verification_receipt.get("completion_cost_ex", opp.input_cost_exalted)
+            gold = opp.verification_receipt.get("completion_gold", opp.gold_fee_total)
             if opp.execution_depth_status == "insufficient_stock":
                 rejected["insufficient_stock"] += 1
             elif opp.gross_profit_exalted <= 0 or opp.roi_pct < min_roi_pct:
                 rejected["profit_or_roi"] += 1
-            elif max_cost_ex is not None and opp.input_cost_exalted > max_cost_ex + 1e-6:
+            elif max_cost_ex is not None and capital > max_cost_ex + 1e-6:
                 rejected["capital"] += 1
-            elif max_gold_per_cycle is not None and opp.gold_fee_total > max_gold_per_cycle:
+            elif max_gold_per_cycle is not None and gold > max_gold_per_cycle:
                 rejected["gold"] += 1
             else:
                 eligible.append(opp)
@@ -404,11 +404,18 @@ class ArbitrageScanner:
             reverse=True,
         )
         counts: Counter[str] = Counter()
+        cross_picks = 0
         picks = []
         for opp in eligible:
-            if counts[opp.lane] >= per_lane or (limit is not None and len(picks) >= limit):
+            cross_book = opp.mechanism == ArbitrageMechanism.CROSS_DENOMINATION
+            if (
+                counts[opp.lane] >= per_lane
+                or (limit is not None and len(picks) >= limit)
+                or (cross_book and cross_picks >= 8)
+            ):
                 rejected["pick_limit"] += 1
                 continue
+            cross_picks += int(cross_book)
             counts[opp.lane] += 1
             picks.append(opp)
 
@@ -560,6 +567,13 @@ class ArbitrageScanner:
         league: str = DEFAULT_LEAGUE,
         min_volume_divine: float = 0.8,
         min_leg_volume_div: float = 150.0,
+        pair_volumes_24h_div: dict[str, float] | None = None,
+        lane: Lane | None = None,
+        max_picks: int | None = None,
+        min_roi_pct: float = 4.0,
+        max_investment_divine: float | None = None,
+        max_gold_per_cycle: int | None = None,
+        limit: int | None = None,
         deterministic_only: bool = False,
         include_live_exchange: bool = False,
         max_rungs: int = 10,
@@ -582,11 +596,16 @@ class ArbitrageScanner:
         full_scan = self.scan_all(
             league=league,
             min_volume_divine=min_volume_divine,
-            min_roi_pct=4.0,
+            min_roi_pct=min_roi_pct,
+            max_investment_divine=max_investment_divine,
+            max_gold_per_cycle=max_gold_per_cycle,
             min_leg_volume_div=min_leg_volume_div,
+            pair_volumes_24h_div=pair_volumes_24h_div,
+            lane=lane,
+            max_picks=max_picks,
             include_live_exchange=include_live_exchange,
             include_encounter_gated=False,
-            limit=200,
+            limit=200 if limit is None else limit,
             force_refresh=False,
         )
         return _build_compounding_ladder(

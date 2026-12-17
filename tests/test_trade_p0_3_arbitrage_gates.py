@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from poe2brain.cli import app
+from poe2brain.config import get_update_check_cache_path
 from poe2brain.mcp import common, trade_tools
 from poe2brain.models.trade import CurrencyQuote
 from poe2brain.trade.arbitrage import (
@@ -16,6 +17,7 @@ from poe2brain.trade.arbitrage import (
     ArbitrageOpportunity,
     ArbitrageScanner,
     compute_profit_per_10k_gold,
+    estimate_leg_gold,
 )
 from poe2brain.trade.economy import (
     EconomyService,
@@ -124,6 +126,41 @@ def test_cross_book_requires_independent_volume_and_downgrades_inflation(
         assert any(t.kind == "inflation_guard" for t in report.trap_warnings)
 
 
+def test_cross_book_checks_the_selected_chaos_exit(scanner):
+    add(scanner.economy._ensure_snapshot.return_value, "token", 250, 900, scout=400)
+    volumes = {"token/divine": 160, "token/exalted": 150}
+    for reason in ("missing_leg_volume", "thin_market"):
+        report = exchange(scanner, pair_volumes_24h_div=volumes)
+        assert report.rejection_counts[reason] == 1
+        assert all(o.id != "cross_denom:token" for o in report.opportunities)
+        volumes["token/chaos"] = 20
+    report = exchange(scanner, pair_volumes_24h_div={"token/divine": 160, "token/chaos": 155})
+    opp = next(o for o in report.opportunities if o.id == "cross_denom:token")
+    assert (opp.buy_denomination, opp.sell_denomination) == ("divine", "chaos")
+    assert opp.leg_volumes_24h_div == {"token/divine": 160, "token/chaos": 155}
+    assert opp.min_leg_volume_divine == 155
+
+
+def test_pair_eligibility_precedes_shortlist_and_history_is_bounded(scanner):
+    snap = scanner.economy._ensure_snapshot.return_value
+    volumes = {}
+    for i in range(9):
+        add(snap, f"token-{i}", 400, 900 - i, scout=250)
+        volumes[f"token-{i}/divine"] = 200
+        volumes[f"token-{i}/exalted"] = 150 if i == 8 else 20
+    scanner.economy.get_pair_history.return_value = []
+    report = scanner.scan(
+        lane="pure_exchange",
+        include_live_exchange=False,
+        verify_pair_history_top_n=2,
+        pair_volumes_24h_div=volumes,
+        min_roi_pct=15,
+    )
+    assert [o.id for o in report.opportunities] == ["cross_denom:token-8"]
+    assert report.rejection_counts["thin_market"] == 8
+    assert scanner.economy.get_pair_history.call_count == 2
+
+
 def test_drift_requires_one_day_of_history(scanner):
     snap = scanner.economy._ensure_snapshot.return_value
     snap.entries_by_id["divine"].item_id = 1
@@ -141,9 +178,14 @@ def test_drift_requires_one_day_of_history(scanner):
     )
 
 
-def test_live_stock_is_not_day_volume(scanner, monkeypatch):
+@pytest.fixture
+def books(scanner, monkeypatch):
+    quotes = {}
+
     def order(*, have, want, **kwargs):
-        a, b = (1, 27) if have == "divine" else (25, 1)
+        if (have, want) not in quotes:
+            return TradeExchangeResponse(id=have)
+        a, b, stock = quotes[have, want]
         offer = ExchangeOffer(
             listing_id=have,
             account_name=have,
@@ -153,11 +195,17 @@ def test_live_stock_is_not_day_volume(scanner, monkeypatch):
             have_amount=a,
             want_amount=b,
             have_per_want=a / b,
-            stock=50,
+            stock=stock,
         )
         return TradeExchangeResponse(id=have, offers=[offer])
 
     monkeypatch.setattr(scanner.trade2, "exchange", order)
+    return quotes
+
+
+def test_live_stock_is_not_day_volume(scanner, books):
+    books["divine", "chaos"] = (1, 27, 50)
+    books["chaos", "divine"] = (25, 1, 50)
 
     def scan():
         return scanner.scan(lane="pure_exchange", exchange_pairs=[("divine", "chaos")])
@@ -168,6 +216,53 @@ def test_live_stock_is_not_day_volume(scanner, monkeypatch):
     assert crossed.execution_effort.whispers == 2
     scanner.economy._ensure_snapshot.return_value.entries_by_id["chaos"].volume_divine = 20
     assert not scan().opportunities
+
+
+def test_crossed_book_requires_a_whole_bundle_on_both_sides(scanner, books):
+    def scan(**kwargs):
+        return scanner.scan(
+            lane="pure_exchange", exchange_pairs=[("divine", "chaos")], min_roi_pct=2, **kwargs
+        )
+
+    books["chaos", "divine"] = (76, 3, 10)
+    books["divine", "chaos"] = (2, 52, 52)
+    report = scan()
+    assert report.rejection_counts["insufficient_stock"] == 1
+    assert all(o.id != "book_cross:divine_chaos" for o in report.opportunities)
+    books["divine", "chaos"] = (2, 52, 78)
+    books["chaos", "divine"] = (76, 3, 2)
+    assert scan().rejection_counts["insufficient_stock"] == 1
+    books["chaos", "divine"] = (76, 3, 3)
+    opp = next(o for o in scan().opportunities if o.id == "book_cross:divine_chaos")
+    assert opp.execution_depth_status == "public_stash_quotes"
+    assert (opp.inputs, opp.outputs) == (["76x chaos"], ["78x chaos"])
+    assert opp.input_cost_exalted == 76 * 8 and opp.gross_profit_exalted == 2 * 8
+    assert opp.gold_fee_total == estimate_leg_gold("divine", 3) + estimate_leg_gold("chaos", 78)
+    assert scan(max_investment_divine=3).rejection_counts["capital"] == 1
+    assert scan(max_gold_per_cycle=opp.gold_fee_total - 1).rejection_counts["gold"] == 1
+
+
+def test_triangle_whole_bundle_checks_intermediate_and_final_stock(scanner, books):
+    add(scanner.economy._ensure_snapshot.return_value, "exalted", 1, 150)
+    books["divine", "chaos"] = (2, 51, 51)
+    books["chaos", "exalted"] = (1, 8, 408)
+    books["exalted", "divine"] = (136, 1, 3)
+
+    def scan():
+        return scanner.scan(lane="pure_exchange", exchange_pairs=list(books), limit=20)
+
+    opp = next(o for o in scan().opportunities if o.id.startswith("triangle:"))
+    assert opp.execution_depth_status == "public_stash_quotes"
+    assert (opp.input_cost_exalted, opp.output_value_exalted) == (400, 600)
+    assert opp.gold_fee_total == sum(
+        estimate_leg_gold(c, q) for c, q in [("chaos", 51), ("exalted", 408), ("divine", 3)]
+    )
+    for pair, (a, b, stock) in books.items():
+        books[pair] = (a, b, stock - 1)
+        report = scan()
+        assert report.rejection_counts["insufficient_stock"] >= 1
+        assert all(not o.id.startswith("triangle:") for o in report.opportunities)
+        books[pair] = (a, b, stock)
 
 
 def row(key, base, amount=5, currency="exalted", mods=(), implicit=(), **attrs):
@@ -269,7 +364,8 @@ def test_e5573_no_grenade_on_either_side(scanner, bad):
     assert receipt["rejection"] == "no_matching_comp"
 
 
-def test_live_finished_query_drops_currency_and_mismatched_bases(scanner, monkeypatch):
+@pytest.mark.parametrize("flat", [False, True])
+def test_live_finished_query_drops_currency_and_mismatched_bases(scanner, monkeypatch, flat):
     payload = {
         "query": {
             "filters": {
@@ -284,6 +380,7 @@ def test_live_finished_query_drops_currency_and_mismatched_bases(scanner, monkey
     }
 
     def search(body, **kwargs):
+        assert body["sort"] == {"price": "asc"}
         assert body["query"]["filters"]["trade_filters"]["filters"] == {}
         assert body["query"]["type"] == "Siege Crossbow"
         return TradeSearchResponse(id="test", trade_url="test", result=["1", "2"], total=2)
@@ -302,8 +399,9 @@ def test_live_finished_query_drops_currency_and_mismatched_bases(scanner, monkey
         "reload_crossbow",
         row("in", "Siege Crossbow", mods=BOW),
         None,
-        finished_query=payload,
+        finished_query=payload["query"] if flat else payload,
     )
+    assert "price" in payload["query"]["filters"]["trade_filters"]["filters"]
     assert receipt["finished_floor_ex"] == 120 and receipt["matching_comps"] == 1
 
 
@@ -391,6 +489,43 @@ def test_e5480_level_20_uncut_only_on_vaal_hit(scanner, level):
     assert resale["sensitivity"][1]["zero_residual_profit_ex"] < 0
 
 
+def test_gem_completion_caps_include_full_uncut_and_listing_fee(scanner):
+    base = gem("base", 18, 194)
+    base["listing"]["fee"] = 73
+    play = dict(
+        kind="gem_vaal",
+        base=base,
+        finished=[gem("exit", 21, 2400)],
+        prices_ex={"Vaal Orb": 2, "Uncut Skill Gem Lv20": 657},
+    )
+
+    def scan(**kwargs):
+        return scanner.scan(lane="light_craft", light_crafts=[play], **kwargs)
+
+    gold = 73 + estimate_leg_gold("vaal", 1, 2) + estimate_leg_gold("uncut-skill-gem", 1, 657)
+    report = scan(max_investment_divine=853 / 200, max_gold_per_cycle=gold)
+    opp = next(o for o in report.opportunities if o.id == "gem_vaal:base")
+    assert opp.verification_receipt["completion_cost_ex"] == 853
+    assert opp.verification_receipt["completion_gold"] == gold
+    assert opp.input_cost_exalted == 278.125
+    assert opp.roi_pct == pytest.approx(100 * (300 - 278.125) / 278.125)
+    assert scan(max_investment_divine=300 / 200).rejection_counts == {"capital": 1}
+    assert scan(max_gold_per_cycle=gold - 1).rejection_counts == {"gold": 1}
+
+
+def test_light_craft_uses_scanner_catalog_when_default_is_missing(scanner, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "poe2brain.crafting.pool_catalog.get_gamedata_db_path", lambda: tmp_path / "missing.sqlite"
+    )
+    _, receipt = craft(
+        scanner,
+        "reload_crossbow",
+        row("base", "Siege Crossbow", mods=BOW),
+        [row("exit", "Siege Crossbow", 15, "chaos", [*BOW, RELOAD])],
+    )
+    assert receipt["finished_floor_ex"] == 120
+
+
 @pytest.mark.parametrize("bad", [gem("g", 20, 10), gem("g", 18, 10, 19), gem("g", 19, 10, 20, 4)])
 def test_gem_requires_prepared_base(scanner, bad):
     assert craft(scanner, "gem_vaal", bad, [])[1]["rejection"] == "gem_base"
@@ -475,7 +610,39 @@ def test_e5486_e5487_click_ranking_and_per_lane_caps(scanner, monkeypatch):
     assert len(scanner.scan(lane="light_craft", max_picks=1).opportunities) == 1
 
 
-def test_cli_mcp_default_lane_and_receipts(scanner, monkeypatch):
+def test_ladder_and_chain_receive_pair_evidence(scanner, monkeypatch):
+    monkeypatch.setattr(common, "get_arbitrage_scanner", lambda: scanner)
+    add(scanner.economy._ensure_snapshot.return_value, "token", 250, 900, scout=400)
+    scanner.economy.get_pair_history.return_value = []
+    options = dict(
+        starting_exalted=500,
+        target_divine=3,
+        live_books=False,
+        lane="pure_exchange",
+        max_picks=1,
+        min_roi_pct=15,
+    )
+    assert not trade_tools.execute_scan_arbitrage(**options)["rungs"]
+    report = trade_tools.execute_scan_arbitrage(
+        **options, pair_volumes_24h_div={"token/divine": 170, "token/chaos": 150}
+    )
+    assert report["rungs"][0]["opportunity_id"] == "cross_denom:token"
+    chain = trade_tools.execute_scan_arbitrage(
+        chain=["div", "c", "div"],
+        live_books=False,
+        min_leg_volume_div=170,
+        pair_volumes_24h_div={"divine/chaos": 160},
+    )
+    assert [leg["flags"] for leg in chain["legs"]] == [["thin_market"], ["missing_leg_volume"]]
+    with pytest.raises(ValueError, match="light_crafts"):
+        trade_tools.execute_scan_arbitrage(**options, light_crafts=[{}])
+    with pytest.raises(ValueError, match="chain"):
+        trade_tools.execute_scan_arbitrage(chain=["div", "c"], max_picks=2)
+
+
+def test_cli_mcp_default_lane_and_receipts(scanner, monkeypatch, tmp_path):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+    assert get_update_check_cache_path() == tmp_path.resolve() / "update_check.json"
     monkeypatch.setattr(common, "get_arbitrage_scanner", lambda: scanner)
     args = ["econ", "arbitrage", "--no-live-books", "--lane", "pure_exchange", "--json"]
     result = CliRunner().invoke(app, args)

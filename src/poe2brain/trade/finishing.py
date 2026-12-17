@@ -709,6 +709,7 @@ def gem_vaal_ev(
 
     return {
         "expected_cost_ex": base_ex + vaal_ex + hit_probability * uncut_20_ex,
+        "completion_cost_ex": base_ex + vaal_ex + uncut_20_ex,
         "profit_ex": profit(hit_probability, residual_value),
         "uncut_20_ex": uncut_20_ex,
         "hit_probability": hit_probability,
@@ -893,13 +894,12 @@ def evaluate_light_craft(
     if any(not _positive_rate(prices.get(key)) for key in materials):
         return reject("missing_material_price")
     if finished_query is not None:
-        payload = deepcopy(finished_query)
-        query = payload["query"]
+        query = deepcopy(finished_query.get("query", finished_query))
         trade_filters = query.get("filters", {}).get("trade_filters", {}).get("filters", {})
         trade_filters.pop("price", None)
         trade_filters.pop("account", None)
         query["type"] = item.base_type
-        payload["sort"] = {"price": "asc"}
+        payload = {"query": query, "sort": {"price": "asc"}}
         result = trade2.search(payload, league=league, status_option="available")
         receipt["search_total"] = result.total
         finished = trade2.fetch(result.result, query_id=result.id, max_items=10)
@@ -949,7 +949,9 @@ def evaluate_light_craft(
             uncut = unit_exalted("uncut-skill-gem-20", snap)
         if not _positive_rate(uncut):
             return reject("missing_uncut_20_price")
-        receipt["material_gold"] += estimate_leg_gold("uncut-skill-gem", hit_probability, uncut)
+        uncut_gold = estimate_leg_gold("uncut-skill-gem", 1, uncut)
+        receipt["completion_gold"] = (listing.fee or 0) + material_gold + uncut_gold
+        receipt["material_gold"] += math.ceil(hit_probability * uncut_gold)
         receipt.update(
             gem_vaal_ev(
                 listing.price_exalted,
