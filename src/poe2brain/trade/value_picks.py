@@ -719,6 +719,23 @@ def _validate_curation_inputs(
     """Validate global and per-slot filters before resolving prices or searching."""
     if build_archetype is not None and not isinstance(build_archetype, Mapping):
         raise ValueError("build_archetype (--build-archetype) must be a JSON object.")
+    if build_archetype and "fire_conversion" in build_archetype:
+        quote = build_archetype["fire_conversion"]
+        if not isinstance(quote, Mapping):
+            raise ValueError("build_archetype.fire_conversion must be a JSON object.")
+        for field in ("price_ex", "socket_opportunity_cost_ex"):
+            if field not in quote:
+                continue
+            value = quote[field]
+            if (
+                type(value) not in (int, float)
+                or not 0 <= value < math.inf
+                or (field == "price_ex" and value == 0)
+            ):
+                sign = "positive" if field == "price_ex" else "non-negative"
+                raise ValueError(
+                    f"build_archetype.fire_conversion.{field} must be finite and {sign}."
+                )
     if equipped_item is None or isinstance(equipped_item, ParsedItem):
         return equipped_item
     try:
@@ -3078,8 +3095,9 @@ def _evaluate_pob_deltas(
         rec.top_off_cost_ex = _pick_first_float(row, ("top_off_cost_exalted",)) or None
         # PoB's total includes the ask, but excludes any conversion or self-quality plan.
         total = _pick_first_float(row, ("effective_total_cost_exalted",))
-        extra = (total - rec.listing.price_exalted) if total else rec.top_off_cost_ex
-        if extra and extra > 0:
+        # A previously evaluated total may include a stale currency conversion.
+        extra = max(rec.top_off_cost_ex or 0, (total or 0) - rec.listing.price_exalted)
+        if extra > 0:
             rec.effective_cost_ex = round(_effective_cost_ex(rec) + extra, 4)
 
         eff_cost = _effective_cost_ex(rec)
@@ -3312,6 +3330,8 @@ def curate_value_picks(
     status: str | None = None,
     max_price_exalted: float | None = None,
     min_price_exalted: float | None = None,
+    min_quality: int | None = None,
+    max_quality: int | None = None,
     corrupted: bool | Literal["yes", "no", "any"] | None = None,
     max_level: int | None = None,
     top_k: int = 3,
@@ -3437,17 +3457,12 @@ def curate_value_picks(
     listing_rejection = _listing_exclusions(max_level, exclude_bases, accept_mods)
     over_cap_examples: list[str] = []
 
-    def _over_cap(lst: TradeListing) -> bool:
-        if max_price_exalted is None:
-            return False
-        cap_ex = _strict_cap_price_ex(lst, rates_map, eff_fallback_slugs)
-        if cap_ex <= max_price_exalted:
-            return False
-        if lst.price_currency.strip().lower() != "exalted":
-            over_cap_examples.append(f"{lst.price_amount:g} {lst.price_currency} = {cap_ex:g} Ex")
-        return True
-
     query = (base_query or {}).get("query", base_query or {})
+    quality = query.get("filters", {}).get("type_filters", {}).get("filters", {}).get("quality", {})
+    if min_quality is None:
+        min_quality = quality.get("min")
+    if max_quality is None:
+        max_quality = quality.get("max")
     excluded = _stat_exclusions(query)
     if exclude_stats:
         from poe2brain.trade.link_builder import build_trade_link
@@ -3476,11 +3491,18 @@ def curate_value_picks(
         if require_online and not lst.online:
             rejected["offline"] += 1
             return
-        if _over_cap(lst) or (
-            min_price_exalted is not None and lst.price_exalted < min_price_exalted
-        ):
+        # Carry the same converted ask through quotes, socket plans, PoB and ranking.
+        ask = _strict_cap_price_ex(lst, rates_map, eff_fallback_slugs)
+        if max_price_exalted is not None and ask > max_price_exalted:
+            if lst.price_currency.strip().lower() != "exalted":
+                over_cap_examples.append(f"{lst.price_amount:g} {lst.price_currency} = {ask:g} Ex")
             rejected["price_bounds"] += 1
             return
+        if min_price_exalted is not None and ask < min_price_exalted:
+            rejected["price_bounds"] += 1
+            return
+        if ask != lst.price_exalted:
+            lst = lst.model_copy(update={"price_exalted": ask})
         if lst.gem_level and not lst.corrupted and not lst.quality and lst.gem_sockets is not None:
             key = (lst.base_type, lst.gem_level, lst.gem_sockets)
             clean_prices[key] = min(lst.price_exalted, clean_prices.get(key, math.inf))
@@ -3609,6 +3631,12 @@ def curate_value_picks(
         )
 
     def reject_baseline(item: ParsedItem) -> str | None:
+        # The clean quote is a 0Q input. Apply the requested bounds to the finished gem.
+        if item.rarity == ItemRarity.GEM and (
+            (min_quality is not None and item.quality < min_quality)
+            or (max_quality is not None and item.quality > max_quality)
+        ):
+            return "quality_bounds"
         if equipped_item is None:
             return None
         metric = measure(item)
@@ -3711,6 +3739,8 @@ def curate_value_picks(
             "equipped_metric": baseline,
             "max_level": max_level,
             "max_price_ex": max_price_exalted,
+            "min_quality": min_quality,
+            "max_quality": max_quality,
             "status": resolved_status,
             "corrupted": corrupt_filter,
         },
@@ -5424,6 +5454,8 @@ def curate_shopping_list(
                 status=slot_status,
                 max_price_exalted=budget_ex,
                 min_price_exalted=min_budget_ex,
+                min_quality=spec.get("min_quality"),
+                max_quality=slot_extra_kwargs.get("max_quality"),
                 corrupted=spec.get("corrupted"),
                 max_level=slot_max_level,
                 top_k=pool_top_k,

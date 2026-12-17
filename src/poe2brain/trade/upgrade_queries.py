@@ -393,7 +393,15 @@ def _verdict(floor: float | None, rows: list[dict[str, Any]]) -> CraftVsBuyVerdi
     )
 
 
-def _local_weapon_rolls(item: ParsedItem) -> Counter[str]:
+_DEFENCE_FIELDS = {
+    "armour": "armour",
+    "evasion": "evasion",
+    "evasion rating": "evasion",
+    "energy shield": "energy_shield",
+}
+
+
+def _local_panel_rolls(item: ParsedItem) -> Counter[str]:
     """Local panel contributions only. Global gains and conditional damage do not count."""
     from poe2brain.crafting.pool_catalog import _split_stat_clauses
 
@@ -409,14 +417,36 @@ def _local_weapon_rolls(item: ParsedItem) -> Counter[str]:
             ):
                 # Keep paired rolls in integer units until averaging the hit.
                 values[match[3].lower()] += int(match[1]) + int(match[2])
+            elif match := re.fullmatch(
+                r"\+?(\d+) to (?:maximum )?(Armour|Evasion Rating|Energy Shield)", line, re.I
+            ):
+                values[_DEFENCE_FIELDS[match[2].lower()]] += int(match[1])
+            elif match := re.fullmatch(r"(\d+)% increased (.+)", line, re.I):
+                names = re.split(r", | and ", match[2].lower())
+                if all(name in _DEFENCE_FIELDS for name in names):
+                    for name in names:
+                        values[_DEFENCE_FIELDS[name] + "%"] += int(match[1])
     return values
 
 
-def _rolled_weapon_panel(base: ParsedItem, rolled: ParsedItem) -> ParsedItem:
+def _rolled_equipment_panel(base: ParsedItem, rolled: ParsedItem) -> ParsedItem:
     """Apply changed local rolls to the listing panel, including removed affixes."""
-    before, after = _local_weapon_rolls(base), _local_weapon_rolls(rolled)
+    before, after = _local_panel_rolls(base), _local_panel_rolls(rolled)
     if before == after:
         return rolled
+    defences = {}
+    for field in ("armour", "evasion", "energy_shield"):
+        measured = getattr(base, field)
+        flat = after[field] - before[field]
+        old_scale = 100 + before[field + "%"]
+        new_scale = 100 + after[field + "%"]
+        if measured is None or (not flat and old_scale == new_scale):
+            continue
+        # The measured panel already includes quality and the original local increases.
+        unscaled = measured * 100 / old_scale + flat * (1 + base.quality / 100)
+        defences[field] = max(0, math.floor(unscaled * new_scale / 100 + 0.5))
+    if defences:
+        return rolled.model_copy(update=defences)
     _, props, _ = base_equipment_profile(base.base_type)
     speed = 1 + before["attack speed"] / 100
     aps = base.attacks_per_second or props.get("attacks_per_second", 0) * speed
@@ -504,7 +534,7 @@ def compare_unfinished_upgrades(
         # Listing lines can still contain a removed affix and lack the new grant.
         if accept_mods and not accept_mods([m.raw_text for m in candidate.mods]):
             return False
-        if accept_equipment and not accept_equipment(_rolled_weapon_panel(item, candidate)):
+        if accept_equipment and not accept_equipment(_rolled_equipment_panel(item, candidate)):
             return False
         if _has_excluded_stat(candidate, excluded, bundle):
             return False

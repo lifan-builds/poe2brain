@@ -11,8 +11,10 @@ from typer.testing import CliRunner
 
 from poe2brain.cli import app
 from poe2brain.cli._fast_trade import try_fast_trade
+from poe2brain.crafting.synthesize import apply_finishing_step
 from poe2brain.mcp.core_tools import poe2_trade_link
 from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
+from poe2brain.models.items import ModDomain, ParsedItem, ParsedMod
 from poe2brain.pob.upgrades import compute_slot_trade_weights
 from poe2brain.trade.ee2_bundle import get_default_bundle
 from poe2brain.trade.item_parser import parse_clipboard_item
@@ -25,12 +27,22 @@ from poe2brain.trade.link_builder import (
 )
 from poe2brain.trade.socketables import open_socket_count, recommend_socketables
 from poe2brain.trade.trade2_client import Trade2Client, TradeSearchResponse
-from poe2brain.trade.upgrade_queries import compare_unfinished_upgrades, targeted_upgrade_queries
+from poe2brain.trade.upgrade_queries import (
+    _rolled_equipment_panel,
+    compare_unfinished_upgrades,
+    targeted_upgrade_queries,
+)
 from poe2brain.trade.value_picks import (
     curate_shopping_list,
     curate_value_picks,
     search_and_curate_picks,
 )
+
+
+@pytest.fixture(autouse=True)
+def isolated_trade_cache(monkeypatch, tmp_path):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("POE2BRAIN_LANG", "en")
 
 
 def offer(lid, base, mods=(), price=5, **fields):
@@ -260,10 +272,11 @@ Corrupted"""
     ) == (18, 20, 5, 84, True)
 
 
-def test_e5447_clean_quote_from_separate_search(tmp_path):
+@pytest.mark.parametrize("min_quality", [20, 21])
+def test_e5447_clean_quote_from_separate_search(tmp_path, min_quality):
     rows = {
         "clean": gem("clean", 19, 84, 4, 0, corrupted=False),
-        "expensive": gem("expensive", 19, 84, 19),
+        "corrupted": gem("corrupted", 19, 84, 13, quality=23),
     }
     with Trade2Client(cache_dir=tmp_path) as trade:
         trade._resolve_currency_rates = lambda league: ({"divine": 100, "chaos": 10, "gcp": 2}, 100)
@@ -278,7 +291,8 @@ def test_e5447_clean_quote_from_separate_search(tmp_path):
                 assert "twice_corrupted" not in misc
             else:
                 assert misc["twice_corrupted"] == {"option": "true"}
-            lid = "clean" if clean else "expensive"
+                assert filters["type_filters"]["filters"]["quality"] == {"min": min_quality}
+            lid = "clean" if clean else "corrupted"
             return TradeSearchResponse(id="q", trade_url="trade/q", result=[lid], total=1)
 
         trade.search = search
@@ -287,16 +301,23 @@ def test_e5447_clean_quote_from_separate_search(tmp_path):
             trade2_client=trade,
             category="gem.activegem",
             corrupted=True,
-            min_quality=20,
+            min_quality=min_quality,
             dual_pass=False,
             extra_link_kwargs={"twice_corrupted": True},
         )
     query = decode(report.fallback_search_url)["query"]
     assert query["filters"]["misc_filters"]["filters"]["twice_corrupted"] == {"option": "true"}
-    assert not report.top_picks
     (comparison,) = report.market_summary.verification_receipt["gem_comparisons"]
-    assert comparison["verdict"] == "buy_clean_plus_4gcp"
-    assert decode(comparison["clean_url"])["query"]["status"] == {"option": "securable"}
+    assert comparison["clean_plus_4gcp_ex"] == 12
+    if min_quality == 20:
+        assert not report.top_picks
+        assert comparison["verdict"] == "buy_clean_plus_4gcp"
+        assert decode(comparison["clean_url"])["query"]["status"] == {"option": "securable"}
+    else:
+        (pick,) = report.top_picks
+        assert (pick.quality, pick.price_ex) == (23, 13)
+        assert comparison["verdict"] == "buy_corrupted_non_degraded"
+        assert "clean_url" not in comparison
 
 
 def test_e5552_curated_delivery():
@@ -499,6 +520,73 @@ def test_finishing_compares_each_rolled_damage_value(monkeypatch, tmp_path, metr
     assert plan["success_prob"] == pytest.approx(wins / (12 * 19))
 
 
+@pytest.mark.parametrize("roll,expected", [(10, 110), (20, 120)])
+def test_finishing_checks_rolled_energy_shield(monkeypatch, tmp_path, roll, expected):
+    row = offer(
+        "robe",
+        "Tattered Robe",
+        ["+20 to Dexterity"],
+        properties=[{"name": "Energy Shield", "values": [["100", 0]]}],
+    )
+    link = build_trade_link(
+        category="armour.chest", stats=[("explicit.stat_4052037485", roll, roll)], live=False
+    )
+    monkeypatch.setattr(
+        "poe2brain.trade.price_snapshot.resolve_crafting_prices", lambda _: ({}, {})
+    )
+    panels = []
+
+    def beats_equipped(item):
+        panels.append(item.energy_shield)
+        return item.energy_shield > 110
+
+    with Trade2Client(cache_dir=tmp_path) as trade:
+        trade.search = lambda *a, **kw: TradeSearchResponse(
+            id="q", trade_url="trade/q", total=1, result=["robe"]
+        )
+        trade.fetch = lambda *a, **kw: [row]
+        result = compare_unfinished_upgrades(
+            trade,
+            ("es", link.trade2_query),
+            None,
+            [],
+            league="Standard",
+            securable_only=True,
+            max_price=None,
+            level=None,
+            include_semi_finished=True,
+            currency_rates={"exalted": 1.0},
+            accept_equipment=beats_equipped,
+        )
+    assert set(panels) == {expected}
+    assert bool(result["comparisons"][0]["options"]) == (expected > 110)
+
+
+def test_hybrid_defences_replace_local_rolls_and_preserve_unrelated_panels():
+    base = ParsedItem(
+        base_type="Brimmed Helm",
+        armour=180,
+        evasion=120,
+        quality=20,
+        mods=[ParsedMod(raw_text="50% increased Armour")],
+    )
+    step = {"rarity": base.rarity, "domain": ModDomain.EXPLICIT}
+    unrelated = apply_finishing_step(
+        base, {**step, "rolled_mod": "+20 to Dexterity", "remove_indices": []}
+    )
+    assert _rolled_equipment_panel(base, unrelated) == unrelated
+    rolled = apply_finishing_step(
+        base,
+        {
+            **step,
+            "rolled_mod": "25% increased Armour and Evasion; +20 to Evasion Rating",
+            "remove_indices": [0],
+        },
+    )
+    panel = _rolled_equipment_panel(base, rolled)
+    assert (panel.armour, panel.evasion, panel.energy_shield) == (150, 180, None)
+
+
 def test_option_exclusions_discriminate_same_stat_id():
     report = curate(
         offer("forbidden", "Solar Amulet", ["Allocates Barbaric Strength"]),
@@ -542,6 +630,54 @@ def test_non_upgrade_cannot_anchor_corrupted_quote():
 
 
 CONVERSION = {**FIRE, "fire_conversion": {"price_ex": 4, "socket_opportunity_cost_ex": 3}}
+
+
+@pytest.mark.parametrize("convert", [True, False])
+def test_stricter_chaos_rate_carries_through_all_in_cost(tmp_path, convert):
+    row = bow("ask", "Cold" if convert else "Fire")
+    row["listing"]["price"] = {"amount": 2, "currency": "chaos"}
+    with Trade2Client(cache_dir=tmp_path) as trade:
+        listings = trade.parse_listings([row], league="Standard", currency_rates={"chaos": 3})
+    profile = {**FIRE, "fire_conversion": {"price_ex": 1, "socket_opportunity_cost_ex": 1}}
+    kwargs = dict(
+        listings=listings,
+        category="weapon.crossbow",
+        build_archetype=profile,
+        currency_rates={"chaos": 6.35},
+        pob_eval_fn=None
+        if convert
+        else lambda _: {
+            "ask": {
+                "pctChange": {"EffectiveDPS": 10},
+                "top_off_cost_exalted": 2,
+                "effective_total_cost_exalted": 8,
+            }
+        },
+    )
+    rejected = curate_value_picks(**kwargs, max_price_exalted=14)
+    assert not rejected.top_picks
+    assert rejected.market_summary.verification_receipt["rejected_by_reason"] == {
+        "all_in_over_budget": 1
+    }
+    (pick,) = curate_value_picks(**kwargs, max_price_exalted=14.7).top_picks
+    assert (pick.price_ex, pick.effective_total_cost_ex) == (12.7, 14.7)
+    if convert:
+        assert pick.socket_plan["base_price_ex"] == 12.7
+        assert pick.socket_plan["total_ex"] == 14.7
+    assert listings[0].price_exalted == 6
+
+
+def test_conversion_omitted_price_uses_snapshot(monkeypatch):
+    quote = Mock(prices_ex={"Passion of Aldur": 2}, source="snapshot", as_of=None)
+    monkeypatch.setattr("poe2brain.trade.value_picks.load_offline_price_snapshot", lambda *_: quote)
+    report = curate(
+        bow("cold", "Cold"),
+        category="weapon.crossbow",
+        build_archetype={**FIRE, "fire_conversion": {"socket_opportunity_cost_ex": 0}},
+    )
+    (pick,) = report.top_picks
+    assert pick.socket_plan["price_source"] == "snapshot"
+    assert pick.effective_total_cost_ex == 12
 
 
 @pytest.mark.parametrize("listing_only", [False, True])
@@ -636,6 +772,13 @@ def test_original_fallback_preserves_exclusions_and_price_cap(size):
         ("equipped_item", {"invalid": True}),
         ("equipped_item", "123"),
         ("build_archetype", ["fire"]),
+        ("build_archetype", {"fire_conversion": True}),
+        ("build_archetype", {"fire_conversion": {"price_ex": 0}}),
+        ("build_archetype", {"fire_conversion": {"price_ex": True}}),
+        ("build_archetype", {"fire_conversion": {"price_ex": "2"}}),
+        ("build_archetype", {"fire_conversion": {"price_ex": float("nan")}}),
+        ("build_archetype", {"fire_conversion": {"socket_opportunity_cost_ex": -1}}),
+        ("build_archetype", {"fire_conversion": {"socket_opportunity_cost_ex": float("inf")}}),
     ],
 )
 def test_invalid_filters_fail_before_any_search(monkeypatch, field, value):
