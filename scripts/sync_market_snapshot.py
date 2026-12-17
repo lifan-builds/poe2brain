@@ -46,7 +46,6 @@ from poe2brain.trade.economy import (
     POENINJA_EXCHANGE_TYPES,
     POENINJA_STASH_ITEM_TYPES,
     EconomyService,
-    export_snapshot_dict,
 )
 
 
@@ -316,7 +315,7 @@ def sync_market_snapshot(
                         continue
 
                     asset_name = f"economy_{primary_slug}_{mode_tag}.json.gz"
-                    exported = export_snapshot_dict(snap, patch=POE2_PATCH, updated_at=updated_at)
+                    exported = econ.export_market_slice(snap, updated_at=updated_at)
                     days = archive["leagues"].setdefault(lg_name, {})
                     days[updated_at[:10]] = _daily_summary(exported)
                     sha = write_gzip_json(out_dir / asset_name, exported)

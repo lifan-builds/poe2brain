@@ -214,6 +214,7 @@ class ArbitrageScanReport(Poe2Model):
     verification_receipt: dict[str, Any] = Field(default_factory=dict)
     inflation_guard: bool = False
     divine_exalted_drift_24h_pct: float | None = None
+    daily_drift_available: bool = False
 
 
 class CompoundingRung(Poe2Model):

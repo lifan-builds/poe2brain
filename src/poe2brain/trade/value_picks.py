@@ -48,6 +48,7 @@ from poe2brain.models.items import (
     ParsedMod,
 )
 from poe2brain.models.trade import CraftVsBuyVerdict, TradeListing
+from poe2brain.pob.arguments import resolve_build_input
 from poe2brain.pob.profile import (
     BuildSemanticProfile,
     added_damage_type,
@@ -626,11 +627,20 @@ def _equipment_rejection(
         return None
     defence = str(profile.get("defence") or profile.get("defense") or "").lower()
     mode = str(profile.get("weapon_mode") or (semantic and semantic.weapon_mode) or "").lower()
-    base = game_semantics().base(item.base_type)
+    comparisons = semantic.slot_defences if semantic else {}
+    base = game_semantics().base(item.base_type) if profile or mode or comparisons else None
     base_class = base.item_class if base else _pob_slot_for_category(category)
-    required = semantic.slot_defences.get(base_class) if semantic else None
-    if required and (not base or base.family != required):
-        return "incompatible_defence_base"
+    required = comparisons.get(base_class)
+    if required:
+        # Compare the item's own defences before any character-wide conversions.
+        def defence_value(key: str) -> int:
+            value = getattr(item, key)
+            if value is not None:
+                return value
+            return base.properties.get(key, 0) if base else 0
+
+        if defence_value(required.higher) <= defence_value(required.lower):
+            return "incompatible_defence_base"
     if defence and base_class in {"Helmet", "Gloves", "Boots", "Body Armour"}:
         wanted = re.findall(
             r"armour|evasion|energy_shield",
@@ -3624,7 +3634,9 @@ def curate_value_picks(
     from poe2brain.trade.link_builder import calibrate_filter_band
 
     variants = {}
-    if build_xml and build_xml.lstrip().startswith("<"):
+    if build_xml:
+        build_xml, _ = resolve_build_input(build_xml)
+    if build_xml and build_xml.startswith("<"):
         build_profile, variants = combat_variants(build_xml, build_profile)
     profile = build_archetype or {}
     transform, quote = _weapon_conversion(profile)
@@ -4663,6 +4675,8 @@ def search_and_curate_picks(
     if top_k < 1:
         raise ValueError("top_k must be at least 1.")
 
+    if from_build:
+        from_build, _ = resolve_build_input(from_build)
     resolved_league = trade_league(league)
     eff_slot = slot or (_normalize_pob_equip_slot(category) if category else None)
     eff_category = category or _resolve_known_trade_category(eff_slot)

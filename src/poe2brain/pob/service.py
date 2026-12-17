@@ -31,6 +31,7 @@ from poe2brain.models.builds import (
     SlotStatWeights,
     SupportGemRankingReport,
 )
+from poe2brain.pob.arguments import normalize_build_text, resolve_build_input
 from poe2brain.pob.audit import (
     _CONDITIONAL_PADDING_SUPPORTS as _CONDITIONAL_PADDING_SUPPORTS,
 )
@@ -55,7 +56,6 @@ from poe2brain.pob.hc_audit import (
 from poe2brain.pob.hc_audit import (
     audit_hc_rip_risks as _audit_hc_rip_risks,
 )
-from poe2brain.pob.local_sync import build_input_file, looks_like_build_file_path
 from poe2brain.pob.optimizer import (
     LIQUID_EMOTION_BY_RECIPE_TOKEN as LIQUID_EMOTION_BY_RECIPE_TOKEN,
 )
@@ -588,53 +588,34 @@ class BuildService:
         level: int | None = None,
         skill_group: int | None = None,
     ) -> BuildStats:
-        text: str
-        inferred_name = name
-        if isinstance(source, Path):
-            if not source.is_file():
-                raise FileNotFoundError(f"Build file does not exist: {source}")
-            text = source.read_text(encoding="utf-8")
-            inferred_name = inferred_name or source.stem
-        else:
-            raw_str = str(source).strip()
-            if not raw_str:
-                raise ValueError("Build source cannot be empty")
+        text, inferred_name = resolve_build_input(source)
+        if text.lower().startswith(("https://", "http://")):
+            raw_str = text
             if _POBBIN_URL_RE.match(raw_str):
                 text = self._fetch_pobbin_code(raw_str)
-            elif raw_str.lower().startswith(("https://", "http://")):
+            else:
                 from poe2brain.pob.guide_importers import import_guide_url, is_supported_guide_url
 
                 if is_supported_guide_url(raw_str):
                     guide_res = import_guide_url(raw_str, http_client=self.http_client)
-                    text = guide_res.pob_xml
-                    inferred_name = inferred_name or guide_res.build_name
+                    text, inferred_name = guide_res.pob_xml, guide_res.build_name
                 else:
-                    text, char_name = self._fetch_remote_poe2_build_xml(raw_str)
-                    inferred_name = inferred_name or char_name
-            elif (p := build_input_file(raw_str)) is not None:
-                text = p.read_text(encoding="utf-8")
-                inferred_name = inferred_name or p.stem
-            elif looks_like_build_file_path(raw_str):
-                raise FileNotFoundError(f"Build file not found: {raw_str}")
-            else:
-                text = raw_str
+                    text, inferred_name = self._fetch_remote_poe2_build_xml(raw_str)
+            text = normalize_build_text(text)
 
         self._sync_bridge_patch_overlay(slot=slot)
-        stripped = text.strip()
         params: dict[str, Any] = {"slot": slot}
         if skill_group is not None:
             params["skillGroup"] = skill_group
-        if stripped.startswith("{"):
-            params["json"] = self._normalize_ggg_build_json(stripped)
+        if text.startswith("{"):
+            params["json"] = self._normalize_ggg_build_json(text)
             if level is not None:
                 params["level"] = level
             self.bridge.call("load_ggg_build", params)
         else:
-            from poe2brain.pob.arguments import decode_pob2_code_to_xml
-            from poe2brain.pob.poe2db_export import normalize_export_item_modifiers
-
-            xml = normalize_export_item_modifiers(decode_pob2_code_to_xml(stripped))
-            self.bridge.call("load_build_xml", {**params, "xml": xml, "name": inferred_name})
+            self.bridge.call(
+                "load_build_xml", {**params, "xml": text, "name": name or inferred_name}
+            )
         return self.get_stats(slot=slot)
 
     def import_ggg_character_json(
@@ -679,9 +660,7 @@ class BuildService:
             if author is not None:
                 params["author"] = author
             res = self.bridge.call("export_ggg_build", params)
-            self.last_export_warnings = [
-                str(w) for w in (res.get("warnings") or []) if w
-            ]
+            self.last_export_warnings = [str(w) for w in (res.get("warnings") or []) if w]
             diag = res.get("diagnostics")
             self.last_export_diagnostics = dict(diag) if isinstance(diag, Mapping) else None
             return str(res["json"])
@@ -705,9 +684,7 @@ class BuildService:
             if author is not None:
                 params_pack["author"] = author
             res = self.bridge.call("export_ggg_build", params_pack)
-            self.last_export_warnings = [
-                str(w) for w in (res.get("warnings") or []) if w
-            ]
+            self.last_export_warnings = [str(w) for w in (res.get("warnings") or []) if w]
             diag = res.get("diagnostics")
             self.last_export_diagnostics = dict(diag) if isinstance(diag, Mapping) else None
             base_doc = json.loads(str(res["json"]))

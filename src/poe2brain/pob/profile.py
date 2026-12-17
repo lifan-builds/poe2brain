@@ -8,6 +8,7 @@ import json
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
+from copy import deepcopy
 from typing import Any
 
 from pydantic import computed_field
@@ -51,7 +52,12 @@ def global_fire_gain(line: str) -> bool:
     return bool(_GLOBAL_FIRE.search(line)) or line.lower() == "avatar of fire"
 
 
-_DAMAGE = {"physical", "cold", "lightning", "fire", "chaos"}
+_ELEMENTAL = {"cold", "lightning", "fire"}
+_DAMAGE = _ELEMENTAL | {"physical", "chaos"}
+_NO_DAMAGE = re.compile(
+    r"^(?:you )?deal no (non-)?(physical|cold|lightning|fire|chaos|elemental) damage$",
+    re.I | re.M,
+)
 _ADDED = re.compile(r"\b(?:adds? .+?|as extra) (physical|cold|lightning|fire|chaos) damage\b", re.I)
 _CONVERT = re.compile(
     r"(?:converts? [\d.]+% of )?(physical|cold|lightning|fire|chaos) damage "
@@ -88,6 +94,11 @@ class CombatState(Poe2Model):
     inputs: dict[str, bool]
 
 
+class DefenceComparison(Poe2Model):
+    higher: str
+    lower: str
+
+
 class BuildSemanticProfile(Poe2Model):
     main_skills: tuple[str, ...] = ()
     damage_channels: tuple[str, ...] = ()
@@ -95,7 +106,7 @@ class BuildSemanticProfile(Poe2Model):
     weapon_mode: str | None = None
     physical_thorns: bool = False
     global_fire_sources: tuple[str, ...] = ()
-    slot_defences: dict[str, str] = {}
+    slot_defences: dict[str, DefenceComparison] = {}
     evasion_to_armour: bool = False
     flask_sources: tuple[str, ...] = ()
     surrounded_sources: tuple[str, ...] = ()
@@ -165,9 +176,12 @@ class BuildSemanticProfile(Poe2Model):
         )
         channels = set()
         conversions = []
-        untyped_attack = False
+        # Tags describe inherent damage. A hit can also scale untagged flat or extra
+        # damage unless every selected group has a restriction against that type.
+        dead = _DAMAGE.copy() if selected else set()
         for group in selected:
-            group_tags = {tag for gem in group if _damage_skill(gem) for tag in gem.tags}
+            skills_in_group = [gem for gem in group if _damage_skill(gem)]
+            group_tags = {tag for gem in skills_in_group for tag in gem.tags}
             local = group_tags & _DAMAGE
             supports = [gem for gem in group if gem.category == "Support Gem"]
             # A damage restriction only applies to the linked skill.
@@ -181,24 +195,32 @@ class BuildSemanticProfile(Poe2Model):
             )
             if exclusive:
                 channels.update(exclusive.tags & _DAMAGE)
+                dead.difference_update(exclusive.tags)
                 continue
             if "attack" in group_tags:
-                # An attack with no intrinsic damage type can use arbitrary added rolls.
-                untyped_attack |= not local
                 local.add("physical")
             for gem in supports:
                 desc = gem.description.lower()
                 if "gain " in desc or "extra " in desc or "add " in desc:
                     local.update(gem.tags & _DAMAGE)
             channels.update(local)
-            for gem in group:
-                for line in metadata.get(gem.name.lower(), {}).get("const_lines", ()):
+            mechanics = [metadata.get(gem.name.lower(), {}) for gem in skills_in_group]
+            if local and all(
+                "DamageOverTime" in m.get("types", ()) and "Hit" not in m["types"]
+                for m in mechanics
+            ):
+                dead.difference_update(local)
+            else:
+                dead.clear()
+            for info in mechanics:
+                for line in info.get("const_lines", ()):
                     conversions.extend(_CONVERT.findall(line))
 
         ignite_sources = set()
         thorns = iron = False
         for name, text in modifiers:
-            line = " ".join(re.sub(r"\{[^}]*\}", "", text).split())
+            clean = re.sub(r"\{[^}]*\}", "", text).strip()
+            line = " ".join(clean.split())
             if (
                 FLASK_CONDITION.search(line)
                 or "life recovery from flasks is instant" in line.lower()
@@ -213,7 +235,9 @@ class BuildSemanticProfile(Poe2Model):
             if "converts all evasion rating to armour" in line.lower():
                 iron = True
             if (match := HELMET.fullmatch(line)) and match[1].lower() == "bleeding":
-                slots["Helmet"] = match[2].split()[0].lower()
+                slots["Helmet"] = DefenceComparison(
+                    higher=match[2].split()[0].lower(), lower=match[3].split()[0].lower()
+                )
             conversions.extend(_CONVERT.findall(line))
             if match := _IGNITE_SOURCE.search(line):
                 source = match[1].lower()
@@ -223,15 +247,20 @@ class BuildSemanticProfile(Poe2Model):
                     ignite_sources.update(("cold", "fire", "lightning"))
                 else:
                     ignite_sources.add(source)
-            if "deal no non-fire damage" in line.lower():
-                untyped_attack = False
-                channels = {"fire"}
+            for inverse, kind in _NO_DAMAGE.findall(clean):
+                types = _ELEMENTAL if kind.lower() == "elemental" else {kind.lower()}
+                dead.update(_DAMAGE - types if inverse else types)
             if "of damage converted to fire damage" in line.lower():
                 conversions.extend((source, "fire") for source in _DAMAGE)
         if "fire" in channels:
             channels.update(ignite_sources)
-        # A source contributes when it can be converted into a scaling channel.
-        channels.update({src.lower() for src, dst in conversions if dst.lower() in channels})
+        # Conversion happens before a restriction on the final damage type.
+        # A Lightning hit can still feed Fire even when non-Fire damage is forbidden.
+        conversions = {(src.lower(), dst.lower()) for src, dst in conversions}
+        channels.update({dst for src, dst in conversions if src in channels})
+        channels.difference_update(dead)
+        channels.update({src for src, dst in conversions if dst in channels})
+        dead.difference_update({src for src, dst in conversions if dst not in dead})
 
         states = []
         if flask or surrounded:
@@ -249,9 +278,7 @@ class BuildSemanticProfile(Poe2Model):
         return cls(
             main_skills=names,
             damage_channels=tuple(sorted(channels)),
-            dead_damage_types=tuple(sorted(_DAMAGE - channels))
-            if channels and not untyped_attack
-            else (),
+            dead_damage_types=tuple(sorted(dead)),
             weapon_mode="bolts"
             if "ammunition" in tags
             else "grenades"
@@ -357,10 +384,11 @@ def combat_variants(
         return profile, {}
     if root.find("Config") is None:
         ET.SubElement(root, "Config")
-    config = _active(root, "Config", "ConfigSet")
-    slots = _active(root, "Items", "ItemSet").findall("Slot")
     variants = {}
     for state in profile.combat_states:
+        variant = deepcopy(root)
+        config = _active(variant, "Config", "ConfigSet")
+        slots = _active(variant, "Items", "ItemSet").findall("Slot")
         for slot in slots:
             if slot.get("name") in state.active_slots:
                 slot.set("active", "true")
@@ -369,5 +397,5 @@ def combat_variants(
             if entry is None:
                 entry = ET.SubElement(config, "Input", name=name)
             entry.set("boolean", str(value).lower())
-        variants[state.label] = ET.tostring(root, encoding="unicode")
+        variants[state.label] = ET.tostring(variant, encoding="unicode")
     return profile, variants

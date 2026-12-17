@@ -169,13 +169,13 @@ class FilterGenerator:
                 raise ValueError(f"Snapshot league does not match {league!r}")
             return payload, f"offline snapshot as of {payload.get('updated_at') or 'unknown date'}"
         if use_live_economy:
-            from poe2brain.trade.economy import EconomyService, export_snapshot_dict
+            from poe2brain.trade.economy import EconomyService
 
             economy = self.economy_service or EconomyService()
             try:
                 snap = economy._ensure_snapshot(league)
                 return (
-                    export_snapshot_dict(snap, updated_at=snap.updated_at),
+                    economy.export_market_slice(snap),
                     f"{league} market as of {snap.updated_at}",
                 )
             except (httpx.HTTPError, OSError):

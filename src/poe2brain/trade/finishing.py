@@ -1024,7 +1024,7 @@ def evaluate_light_craft(
             # Uncut gems have their own exchange category, outside the crafting price book.
             uncut = unit_exalted(f"{slug}-20", snap)
         if not _positive_rate(uncut):
-            return reject("gem_base" if name == "Uncut Spirit Gem" else "missing_uncut_20_price")
+            return reject("missing_uncut_20_price")
         uncut_gold = estimate_leg_gold(f"{slug}-level-20", 1, uncut)
         receipt["completion_gold"] = (listing.fee or 0) + material_gold + uncut_gold
         receipt["material_gold"] += math.ceil(hit_probability * uncut_gold)

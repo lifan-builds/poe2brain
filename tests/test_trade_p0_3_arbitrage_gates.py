@@ -181,12 +181,11 @@ def test_drift_requires_one_day_of_history(scanner):
     ]
     scanner.economy.get_price_history.return_value = {"history": history}
     report = scanner.scan(lane="pure_exchange", include_live_exchange=False)
+    assert report.daily_drift_available
     assert report.divine_exalted_drift_24h_pct == 10 and report.inflation_guard
     history.pop()
-    assert (
-        scanner.scan(lane="pure_exchange", include_live_exchange=False).divine_exalted_drift_24h_pct
-        is None
-    )
+    missing = scanner.scan(lane="pure_exchange", include_live_exchange=False)
+    assert missing.divine_exalted_drift_24h_pct is None and not missing.daily_drift_available
 
 
 @pytest.fixture
@@ -650,7 +649,7 @@ def test_spirit_gem_cannot_spend_skill_uncut_price_or_gold(scanner):
     report, receipt = craft(
         scanner, "gem_vaal", base, [comp], prices_ex={"Vaal Orb": 2, "Uncut Skill Gem Lv20": 657}
     )
-    assert receipt["rejection"] == "gem_base" and not report.opportunities
+    assert receipt["rejection"] == "missing_uncut_20_price" and not report.opportunities
     assert "completion_gold" not in receipt and "uncut_20_ex" not in receipt
 
 

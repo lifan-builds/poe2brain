@@ -286,6 +286,8 @@ def _catalog(path: Path, mtime: int) -> GameSemantics:
 
 def game_semantics(path: Path | None = None) -> GameSemantics:
     db = path or get_gamedata_db_path()
+    if not db.is_file():
+        GamedataDB(db).ensure_db()
     return _catalog(db, db.stat().st_mtime_ns)
 
 

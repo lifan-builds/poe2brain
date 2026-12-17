@@ -36,11 +36,15 @@ class PriceTiers:
     thresholds: dict[str, float]
     skipped: list[str]
     inflation_guard: bool = False
+    daily_drift_available: bool = False
+    daily_divine_change_pct: float | None = None
 
     def summary(self) -> dict[str, Any]:
         return {
             "thresholds_ex": self.thresholds,
             "inflation_guard": self.inflation_guard,
+            "daily_drift_available": self.daily_drift_available,
+            "daily_divine_change_pct": self.daily_divine_change_pct,
             "currency": {k: len(v) for k, v in self.currency.items()},
             "unique": {k: len(v) for k, v in self.unique.items()},
             "multi_unique_ambiguous": {k: len(v) for k, v in self.shared.items()},
@@ -135,5 +139,13 @@ def tier_prices(
             unique[tier(ex)].append(base)
 
     return PriceTiers(
-        currencies, unique, shared, shared_max, thresholds, sorted(skipped), market.inflation_guard
+        currencies,
+        unique,
+        shared,
+        shared_max,
+        thresholds,
+        sorted(skipped),
+        inflation_guard=market.inflation_guard,
+        daily_drift_available=market.daily_drift_available,
+        daily_divine_change_pct=market.daily_divine_change_pct,
     )

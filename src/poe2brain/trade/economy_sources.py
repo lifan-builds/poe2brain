@@ -500,6 +500,7 @@ class _LeagueSnapshot:
     entries_by_id: dict[str, _MergedMarketEntry]
     alias_to_id: dict[str, str]
     updated_at: str | None = None
+    daily_divine_change_pct: float | None = None
 
 
 def _positive_float(val: Any) -> float | None:
@@ -547,6 +548,31 @@ def _matches_category(entry_cat: str, cat_filter: str | None) -> bool:
     if cat_filter in ("ultimatum", "soulcores"):
         return entry_cat in ("ultimatum", "soulcores")
     return entry_cat == cat_filter
+
+
+def daily_divine_change(rows: Iterable[Mapping[str, Any]], as_of: float) -> float | None:
+    """Compare fresh Divine/Exalted observations in hourly buckets exactly 24h apart."""
+    points = {}
+    hour = int(as_of // 3600)
+    for row in rows:
+        price = _positive_float(row.get("price_exalted", row.get("Price")))
+        stamp = row.get("timestamp", row.get("Time"))
+        if price is None or stamp is None:
+            continue
+        if isinstance(stamp, str):
+            try:
+                dt = datetime.fromisoformat(stamp)
+            except ValueError:
+                continue
+            stamp = (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).timestamp()
+        bucket = int(stamp // 3600)
+        if bucket <= hour:
+            points[bucket] = price
+    latest = max(points, default=None)
+    if latest is None or latest < hour - 1 or latest - 24 not in points:
+        return None
+    previous = points[latest - 24]
+    return round(100 * (points[latest] - previous) / previous, 2)
 
 
 def _compute_7d_change_from_logs(logs: Any) -> float | None:
@@ -1348,6 +1374,7 @@ def _build_league_snapshot(
         if raw_low and raw_low not in alias_to_id:
             alias_to_id[raw_low] = target_id
 
+    daily_change = None
     for row in scout_items:
         api_id_raw = row.get("ApiId")
         category = str(row.get("CategoryApiId") or "currency").strip().lower()
@@ -1390,6 +1417,8 @@ def _build_league_snapshot(
 
         if cid == "exalted":
             raw_price = 1.0
+        elif cid == "divine":
+            daily_change = daily_divine_change(row.get("PriceLogs") or (), fetched_at)
 
         entries_by_id[cid] = _MergedMarketEntry(
             id=cid,
@@ -1665,6 +1694,7 @@ def _build_league_snapshot(
         entries_by_id=entries_by_id,
         alias_to_id=alias_to_id,
         updated_at=datetime.fromtimestamp(fetched_at, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        daily_divine_change_pct=daily_change,
     )
 
 
@@ -1710,6 +1740,8 @@ def export_snapshot_dict(
         "league": snap.rates.league,
         "updated_at": updated_at,
         "rates": snap.rates.model_dump(mode="json"),
+        "daily_divine_change_pct": snap.daily_divine_change_pct,
+        "daily_drift_available": snap.daily_divine_change_pct is not None,
         "crafting_prices_ex": crafting_prices_ex(snap),
         "entries": entries_out,
         "aliases": dict(sorted(snap.alias_to_id.items())),
@@ -1761,14 +1793,29 @@ def load_snapshot_from_dict(
         entries_by_id=entries_by_id,
         alias_to_id=alias_to_id,
         updated_at=str(payload["updated_at"]) if payload.get("updated_at") else None,
+        daily_divine_change_pct=_snapshot_drift(payload),
     )
 
 
-def inflation_guard(scout: float | None, ninja: float | None, drift: float | None) -> bool:
+def _snapshot_drift(payload: Mapping[str, Any]) -> float | None:
+    drift = payload.get("daily_divine_change_pct", payload.get("divine_exalted_drift_24h_pct"))
+    return drift if isinstance(drift, (float, int)) and math.isfinite(drift) else None
+
+
+@dataclass(frozen=True)
+class InflationGuard:
+    active: bool
+    daily_drift_available: bool
+
+
+def inflation_guard(
+    scout: float | None, ninja: float | None, drift: float | None
+) -> InflationGuard:
     """Flag a daily Divine move of 10% or a 5% disagreement between indexes."""
-    return (drift is not None and abs(drift) >= 10) or (
+    active = (drift is not None and abs(drift) >= 10) or (
         scout is not None and ninja is not None and abs(scout - ninja) >= 0.05 * min(scout, ninja)
     )
+    return InflationGuard(active, daily_drift_available=drift is not None)
 
 
 @dataclass(frozen=True)
@@ -1776,6 +1823,8 @@ class MarketPrices:
     currency: dict[str, float]
     uniques: list[tuple[str, str, float | None]]
     inflation_guard: bool
+    daily_drift_available: bool
+    daily_divine_change_pct: float | None
 
 
 def market_prices(payload: Mapping[str, Any]) -> MarketPrices:
@@ -1814,5 +1863,6 @@ def market_prices(payload: Mapping[str, Any]) -> MarketPrices:
         if ex := _positive_float(rates.get(key)):
             currency[name] = ex
     currency["Exalted Orb"] = 1.0
-    guarded = inflation_guard(scout, ninja, payload.get("divine_exalted_drift_24h_pct"))
-    return MarketPrices(currency, uniques, guarded)
+    drift = _snapshot_drift(payload)
+    guard = inflation_guard(scout, ninja, drift)
+    return MarketPrices(currency, uniques, guard.active, guard.daily_drift_available, drift)

@@ -7,6 +7,7 @@ import os
 import statistics
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -66,6 +67,7 @@ from poe2brain.trade.economy_sources import (
     build_ninja_url,
     build_scout_url,
     crafting_prices_ex,
+    daily_divine_change,
     export_snapshot_dict,
     fetch_live_source_payloads,
     fetch_remote_market_snapshot,
@@ -109,6 +111,20 @@ __all__ = [
     "query_wants_reliquary",
     "sanitize_bulk_crafting_prices",
 ]
+
+
+def divine_drift(economy: EconomyService, league: str, snap: _LeagueSnapshot) -> float | None:
+    """Prefer the published reading. Only fetch history for a resolvable Divine pair."""
+    if snap.daily_divine_change_pct is not None:
+        return snap.daily_divine_change_pct
+    entry = snap.entries_by_id.get("divine")
+    if not entry or not entry.item_id:
+        return None
+    try:
+        rows = economy.get_price_history("divine", league, days=2)["history"]
+        return daily_divine_change(rows, snap.fetched_at)
+    except (httpx.HTTPError, OSError, KeyError, ValueError, RuntimeError):
+        return None
 
 
 class TradeMarketQuote(CurrencyQuote):
@@ -1061,9 +1077,7 @@ class EconomyService:
                 w = max(0.1, float(e.volume_divine or 0.1))
                 weighted_chg_num += float(e.change_7d_pct) * w
                 weighted_chg_den += w
-        avg_chg_7d = (
-            round(weighted_chg_num / weighted_chg_den, 2) if weighted_chg_den > 0 else None
-        )
+        avg_chg_7d = round(weighted_chg_num / weighted_chg_den, 2) if weighted_chg_den > 0 else None
 
         # Cap extreme non-exchange unique outliers (e.g. The Last Flame / 1-listing relics)
         # when computing median/p90 payout percentiles by sorting raw divine prices.
@@ -1170,6 +1184,16 @@ class EconomyService:
             now_fn=self._now_fn,
             prefer_cn=prefer_cn,
             load_snapshot_fn=load_snapshot_from_dict,
+        )
+
+    def export_market_slice(
+        self, snap: _LeagueSnapshot, *, updated_at: str | None = None
+    ) -> dict[str, Any]:
+        """Include the same daily rate evidence in live filters and published snapshots."""
+        drift = divine_drift(self, snap.rates.league, snap)
+        return export_snapshot_dict(
+            replace(snap, daily_divine_change_pct=drift),
+            updated_at=updated_at or snap.updated_at,
         )
 
     def get_snapshot_freshness(

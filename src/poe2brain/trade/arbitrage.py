@@ -9,8 +9,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 from poe2brain.config import BUNDLED_DATA_DIR, DEFAULT_LEAGUE, get_gamedata_db_path
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.trade.arbitrage_orderbook import (
@@ -73,7 +71,7 @@ from poe2brain.trade.arbitrage_recipes import (
 from poe2brain.trade.arbitrage_recipes import (
     scan_fragment_and_splinter_sets as _scan_fragment_and_splinter_sets,
 )
-from poe2brain.trade.economy import EconomyService, _LeagueSnapshot
+from poe2brain.trade.economy import EconomyService, _LeagueSnapshot, divine_drift
 from poe2brain.trade.economy_sources import inflation_guard as _inflation_guard
 from poe2brain.trade.trade2_client import Trade2Client
 
@@ -94,27 +92,6 @@ __all__ = [
     "estimate_alva_gold_per_unit",
     "estimate_leg_gold",
 ]
-
-
-def _daily_drift(economy: EconomyService, league: str, as_of: float) -> float | None:
-    """Compare hourly observations one day apart. Never substitute a seven-day change."""
-    try:
-        rows = economy.get_price_history("divine", league, days=2)["history"]
-    except (httpx.HTTPError, OSError, KeyError, ValueError, RuntimeError):
-        return None
-    points = {}
-    for row in rows:
-        price, stamp = row["price_exalted"], row["timestamp"]
-        if stamp is None or not _positive_rate(price):
-            continue
-        if isinstance(stamp, str):
-            dt = datetime.fromisoformat(stamp)
-            stamp = (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).timestamp()
-        points[int(stamp // 3600)] = price
-    latest = max(points, default=None)
-    if latest is None or latest < int(as_of // 3600) - 1 or latest - 24 not in points:
-        return None
-    return _spread_pct(points[latest], points[latest - 24])
 
 
 def _divine_indexes(snap: _LeagueSnapshot) -> tuple[float, float | None]:
@@ -261,7 +238,6 @@ class ArbitrageScanner:
         div_ex = _divine_exalted(snap)
         max_cost_ex = max_investment_divine * div_ex if max_investment_divine is not None else None
 
-        div_entry = snap.entries_by_id.get("divine")
         scout_div_ex, ninja_div_ex = _divine_indexes(snap)
         lag_pct = _spread_pct(scout_div_ex, ninja_div_ex) if ninja_div_ex is not None else None
 
@@ -280,15 +256,11 @@ class ArbitrageScanner:
         rejected: Counter[str] = Counter()
         craft_receipts = []
         drift = divine_exalted_drift_24h_pct
-        if (
-            lane != "light_craft"
-            and drift is None
-            and div_entry
-            and div_entry.item_id
-            and verify_pair_history_top_n
-        ):
-            drift = _daily_drift(self.economy, league, snap.fetched_at)
-        inflation_guard = _inflation_guard(scout_div_ex, ninja_div_ex, drift)
+        if drift is None:
+            drift = snap.daily_divine_change_pct
+        if lane != "light_craft" and drift is None and verify_pair_history_top_n:
+            drift = divine_drift(self.economy, league, snap)
+        guard = _inflation_guard(scout_div_ex, ninja_div_ex, drift)
         if lane != "light_craft":
             if include_live_exchange and exchange_pairs:
                 order_books, live, warnings = self.scan_live_order_books_and_triangles(
@@ -434,7 +406,8 @@ class ArbitrageScanner:
             max_gold_per_cycle=max_gold_per_cycle,
             opportunities=picks,
             rejection_counts=dict(rejected),
-            inflation_guard=inflation_guard,
+            inflation_guard=guard.active,
+            daily_drift_available=guard.daily_drift_available,
             divine_exalted_drift_24h_pct=drift,
             verification_receipt={
                 "fetched_at": datetime.fromtimestamp(snap.fetched_at, UTC).isoformat(),
@@ -512,8 +485,10 @@ class ArbitrageScanner:
             snap=snap,
         )
 
+        if divine_exalted_drift_24h_pct is None:
+            divine_exalted_drift_24h_pct = snap.daily_divine_change_pct
         guard = _inflation_guard(*_divine_indexes(snap), divine_exalted_drift_24h_pct)
-        _cross_book_evidence(opportunities, traps, pair_volumes_24h_div or {}, guard)
+        _cross_book_evidence(opportunities, traps, pair_volumes_24h_div or {}, guard.active)
         return opportunities, traps
 
     def scan_deterministic_conversions(
