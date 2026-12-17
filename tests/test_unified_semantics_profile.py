@@ -261,8 +261,19 @@ def test_tolerant_helmet_precedes_iron_reflexes_and_gear_quality():
     assert result.top_picks
 
 
-def test_trade_measures_two_states_with_separate_costs():
-    service = Mock()
+@pytest.fixture
+def trade_service():
+    from poe2brain.pob.service import BuildService
+
+    with BuildService(bridge=Mock()) as service:
+        service.list_slots = Mock(return_value={"slots": []})
+        service.load_build = Mock()
+        service.delete_slot = Mock()
+        yield service
+
+
+def test_trade_measures_two_states_with_separate_costs(trade_service):
+    service = trade_service
 
     def diff(command, params):
         assert command == "diff_items_batch"
@@ -513,7 +524,7 @@ def test_only_explicit_damage_restrictions_exclude_types():
 
 @pytest.mark.parametrize("source_kind", ["xml", "path", "share_code"])
 def test_search_build_sources_share_constraints_and_combat_states(
-    tmp_path, monkeypatch, source_kind
+    tmp_path, monkeypatch, source_kind, trade_service
 ):
     path = tmp_path / "build.xml"
     path.write_text(XML)
@@ -530,7 +541,7 @@ def test_search_build_sources_share_constraints_and_combat_states(
         )
 
     monkeypatch.setattr("poe2brain.trade.build_search.build_preferences", preferences)
-    service = Mock()
+    service = trade_service
     service.bridge.call.return_value = {
         "results": [{"id": "local", "ok": True, "pctChange": {"TotalDPS": 4}}]
     }

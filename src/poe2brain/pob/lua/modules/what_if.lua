@@ -131,6 +131,11 @@ return function(ctx)
 			error("params.slot is required", 0)
 		end
 		local slotName = ctx.normalizeSlotName(params, "slot")
+		-- Check and restore in a single RPC: another client can select or
+		-- delete a build between a Python list_slots and switch_slot call.
+		if params.ifActive and (ctx.activeSlot ~= params.ifActive or not ctx.slots[slotName]) then
+			return { slot = ctx.activeSlot }
+		end
 		local entry = ctx.ensureSlot(slotName, params.createIfMissing ~= false)
 		return {
 			slot = slotName,
@@ -1344,7 +1349,7 @@ return function(ctx)
 				afterStats = beforeStats,
 				skills = beforeSkills,
 				beforeTree = beforeTree,
-				afterTree = beforeTree,
+				afterTree = beforeTree or (#jewelNodeIds > 0 and ctx.extractTreeInfo() or nil),
 				beforeConfig = beforeConfig,
 				afterConfig = beforeConfig,
 				beforeItems = beforeItems,
@@ -1372,7 +1377,10 @@ return function(ctx)
 				pc.applyFn(snap)
 			end
 			afterStats = evalFastCalculatorStats()
-			if baseline then return end
+			if baseline then
+				if #jewelNodeIds > 0 then afterTree = ctx.extractTreeInfo() end
+				return
+			end
 			afterChar = ctx.extractCharacterInfo()
 			afterTree = hasTree and ctx.extractTreeInfo() or beforeTree
 			afterConfig = hasConfig and ctx.extractConfigInfo() or beforeConfig
@@ -1443,7 +1451,9 @@ return function(ctx)
 			candidate.slot = slot
 			local row = simulate(candidate, baseline)
 			results[i] = { stats = row.afterStats, fallback = row.reason,
-				noOpReasons = row.noOpReasons, warnings = row.warnings }
+				noOp = row.noOp, noOpReasons = row.noOpReasons, warnings = row.warnings,
+				jewelNodeIds = row.jewelNodeIds,
+				allocatedNodeIds = row.afterTree and row.afterTree.allocatedNodeIds }
 		end
 		return { baseline = baseline, results = results }
 	end

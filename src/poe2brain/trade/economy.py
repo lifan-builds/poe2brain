@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import logging
 import os
 import statistics
 import time
@@ -137,6 +138,7 @@ class TradeMarketQuote(CurrencyQuote):
     warnings: list[str]
 
 
+_LOG = logging.getLogger(__name__)
 _SNAPSHOT = TypeAdapter(_LeagueSnapshot)
 
 
@@ -1263,9 +1265,12 @@ class EconomyService:
                         self._snapshots[league] = cached
                         return cached
         snap = self._fetch_snapshot(league, force_refresh=force_refresh)
-        if path is not None:
-            write_atomic(path, _SNAPSHOT.dump_json(snap))
         self._snapshots[league] = snap
+        if path is not None and not snap.partial:
+            try:
+                write_atomic(path, _SNAPSHOT.dump_json(snap))
+            except OSError as exc:
+                _LOG.warning("Could not cache market snapshot for %s: %s", league, exc)
         return snap
 
     def _fetch_snapshot(self, league: str, *, force_refresh: bool) -> _LeagueSnapshot:
@@ -1301,8 +1306,8 @@ class EconomyService:
         except (httpx.HTTPError, OSError):
             if remote_snap is None:
                 raise
-            return remote_snap
-        return _build_league_snapshot(
+            return replace(remote_snap, partial=True)
+        snap = _build_league_snapshot(
             league=league,
             fetched_at=self._now_fn(),
             scout_refs=scout_refs,
@@ -1310,3 +1315,12 @@ class EconomyService:
             ninja_payloads=ninja_payloads,
             ninja_item_payloads=ninja_item_payloads,
         )
+        # A partial refresh is still useful to this caller. Keep it out of
+        # the shared cache so it cannot displace a complete market snapshot.
+        snap.partial = (
+            not scout_refs
+            or not scout_items
+            or not set(self.ninja_exchange_types).issubset(ninja_payloads)
+            or not set(self.ninja_item_types).issubset(ninja_item_payloads)
+        )
+        return snap

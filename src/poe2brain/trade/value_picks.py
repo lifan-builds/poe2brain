@@ -8,10 +8,9 @@ import json
 import math
 import re
 import sqlite3
-import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -789,11 +788,16 @@ def _equipped_metric(
 ) -> tuple[float | None, Callable[[ParsedItem], float | None]]:
     """Use the same units for both sides, even if only one weapon has panel DPS."""
     exclude_physical = semantic and "physical" in semantic.dead_damage_types
+    exclude_chaos = semantic and "chaos" in semantic.dead_damage_types
     dead = [m for m in equipped.mods if _dead_affix(m.raw_text, profile, semantic)]
     if dead:
         kept = [m for m in equipped.mods if m not in dead]
         updates = {"mods": kept}
-        if any(m.raw_text.lower().startswith("add") for m in dead):
+        if any(
+            m.raw_text.lower().startswith("add")
+            and added_damage_type(m.raw_text) in {"cold", "fire", "lightning"}
+            for m in dead
+        ):
             elemental = 0.0
             for mod in kept:
                 if not mod.raw_text.lower().startswith("add") or added_damage_type(
@@ -805,21 +809,32 @@ def _equipped_metric(
                     return None, lambda _: None
                 elemental += stat.value * equipped.attacks_per_second
             updates["elemental_dps"] = elemental
-            updates["total_dps"] = (
-                equipped.physical_dps + elemental if equipped.physical_dps is not None else None
-            )
+            if equipped.total_dps is not None and equipped.elemental_dps is not None:
+                updates["total_dps"] = equipped.total_dps - equipped.elemental_dps + elemental
+            elif equipped.physical_dps is not None:
+                updates["total_dps"] = equipped.physical_dps + elemental
+            else:
+                updates["total_dps"] = None
         equipped = equipped.model_copy(update=updates)
 
     def metric(item: ParsedItem) -> float | None:
         if exclude_physical:
-            item = item.model_copy(update={"physical_dps": None, "total_dps": item.elemental_dps})
+            nonphysical = (
+                max(0.0, item.total_dps - item.physical_dps)
+                if not exclude_chaos
+                and item.total_dps is not None
+                and item.physical_dps is not None
+                else item.elemental_dps
+            )
+            item = item.model_copy(update={"physical_dps": None, "total_dps": nonphysical})
+        elif exclude_chaos and item.physical_dps is not None and item.elemental_dps is not None:
+            item = item.model_copy(update={"total_dps": item.physical_dps + item.elemental_dps})
         if id_weights or prop_weights:
             return _evaluate_weighted_item(item, id_weights, prop_weights, bundle)[0]
-        if exclude_physical and (
-            equipped.physical_dps is not None or equipped.elemental_dps is not None
+        if equipped.total_dps is not None or (
+            exclude_physical
+            and (equipped.physical_dps is not None or equipped.elemental_dps is not None)
         ):
-            return item.elemental_dps
-        if equipped.total_dps is not None:
             return item.total_dps
         if equipped.physical_dps is not None:
             return item.physical_dps
@@ -3031,12 +3046,12 @@ def _evaluate_pob_deltas(
             from poe2brain.pob.service import get_default_build_service
 
             build_service = get_default_build_service()
-        slot_to_use = build_slot or "main"
-        temp_slot: str | None = None
-        if build_xml:
-            temp_slot = f"__value_picks_eval_{uuid.uuid4().hex[:12]}__"
-            slot_to_use = temp_slot
-        try:
+        slots = (
+            build_service.ephemeral_slot("value_picks_eval")
+            if build_xml
+            else nullcontext(build_slot or "main")
+        )
+        with slots as slot_to_use:
             if build_xml:
                 build_service.load_build(build_xml, slot=slot_to_use)
             _bind_jewel_slot_if_needed(build_service, slot_to_use)
@@ -3046,12 +3061,6 @@ def _evaluate_pob_deltas(
             for row in raw_batch.get("results") or []:
                 if isinstance(row, Mapping) and row.get("ok") and row.get("id"):
                     results_by_id[str(row["id"])] = row
-        finally:
-            if temp_slot is not None:
-                try:
-                    build_service.delete_slot(temp_slot)
-                except (OSError, RuntimeError, ValueError):
-                    pass
     if not results_by_id:
         return False
 
@@ -3632,8 +3641,13 @@ def curate_value_picks(
     from poe2brain.trade.link_builder import calibrate_filter_band
 
     variants = {}
-    if build_xml and pob_eval_fn is None:
-        build_xml, _ = resolve_build_input(build_xml)
+    if build_xml:
+        try:
+            build_xml, _ = resolve_build_input(build_xml)
+        except OSError:
+            if pob_eval_fn is None:
+                raise
+            build_xml = None
     if build_xml and build_xml.startswith("<"):
         build_profile, variants = combat_variants(build_xml, build_profile)
     profile = build_archetype or {}

@@ -502,6 +502,7 @@ class _LeagueSnapshot:
     alias_to_id: dict[str, str]
     updated_at: str | None = None
     daily_divine_change_pct: float | None = None
+    partial: bool = False
 
 
 def _positive_float(val: Any) -> float | None:

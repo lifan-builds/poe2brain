@@ -1729,16 +1729,21 @@ def pob_what_if_cmd(
 
     def _render(data: dict[str, Any]) -> None:
         if candidate:
+            from rich.text import Text
+
             table = Table("Variant", "DPS", "EHP", "Life", "ES")
             for row in [{"label": "Baseline", "stats": data["baseline"]}, *data["results"]]:
                 table.add_row(
-                    row["label"],
+                    Text(row["label"]),
                     *[
                         f"{row['stats'][key]:,.1f}"
                         for key in ("effective_dps", "total_ehp", "life", "energy_shield")
                     ],
                 )
             console.print(table)
+            for row in data["results"]:
+                for warning in row["warnings"]:
+                    console.print(f"{row['label']} · {warning}", markup=False)
             return
         if solve_for is not None:
             stat = data["stat"]

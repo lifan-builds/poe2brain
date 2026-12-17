@@ -940,8 +940,6 @@ def _canonical_cache_key(key_or_url: str, params: Mapping[str, Any] | None) -> s
 
 
 def _read_cache_envelope(path: Path) -> tuple[float, Any] | None:
-    if not path.is_file():
-        return None
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         return float(raw["cached_at"]), raw["data"]
@@ -951,7 +949,10 @@ def _read_cache_envelope(path: Path) -> tuple[float, Any] | None:
 
 def _write_cache_envelope(path: Path, key: str, data: Any, now_epoch: float) -> None:
     payload = json.dumps({"cached_at": now_epoch, "key": key, "data": data}, ensure_ascii=False)
-    snapshot_cache.write_atomic(path, payload.encode())
+    try:
+        snapshot_cache.write_atomic(path, payload.encode())
+    except OSError as exc:
+        _LOG.warning("Could not persist HTTP cache entry: %s", exc)
 
 
 def _stale_cache_entry(

@@ -124,9 +124,7 @@ def _mock_trade2_client(
             result=[r["id"] for r in rows],
         )
     )
-    client.fetch = Mock(
-        side_effect=lambda ids, **kw: [by_id[i] for i in ids if i in by_id]
-    )
+    client.fetch = Mock(side_effect=lambda ids, **kw: [by_id[i] for i in ids if i in by_id])
     return client
 
 
@@ -606,6 +604,8 @@ def test_pob2_real_build_xml_evaluation(shared_pob_service: Any) -> None:
         ),
     ]
 
+    before = shared_pob_service.list_slots()
+    assert before["activeSlot"] == "vp_xml"
     rep = curate_value_picks(
         raw_entries=rings,
         slot="Ring 1",
@@ -615,6 +615,7 @@ def test_pob2_real_build_xml_evaluation(shared_pob_service: Any) -> None:
         currency_rates={"exalted": 1.0, "divine": 100.0},
         top_k=2,
     )
+    assert shared_pob_service.list_slots()["activeSlot"] == before["activeSlot"]
     assert len(rep.top_picks) == 2
     assert rep.top_picks[0].listing_id == "sweet_ring_12e"
     assert rep.top_picks[0].pob_gain_pct is not None and rep.top_picks[0].pob_gain_pct > 0.0
@@ -1057,9 +1058,7 @@ def test_exact_one_item_account_pinned_buy_url_and_seller_discriminator() -> Non
     assert rare_pick.item_name == "Viper Finger"
     assert rare_pick.seller_account == "RingCrafter#9911"
     assert "name" not in rare_q
-    assert rare_q["filters"]["trade_filters"]["filters"]["account"] == {
-        "input": "RingCrafter#9911"
-    }
+    assert rare_q["filters"]["trade_filters"]["filters"]["account"] == {"input": "RingCrafter#9911"}
 
     gem_pick = curate_value_picks(
         raw_entries=[gem_row], category="gem.activegem", currency_rates=fixed_rates
@@ -1287,9 +1286,7 @@ def test_dual_pass_price_asc_and_stat_desc_within_cap_union_and_dedup(
         ],
     )
 
-    all_by_id = {
-        r["id"]: r for r in [*floor_rows, shared_row, god_3c_row, high_4c_row]
-    }
+    all_by_id = {r["id"]: r for r in [*floor_rows, shared_row, god_3c_row, high_4c_row]}
     recorded_searches: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
     fetched_batches: list[list[str]] = []
 
@@ -1343,9 +1340,7 @@ def test_dual_pass_price_asc_and_stat_desc_within_cap_union_and_dedup(
     assert sort_2 is not None and any(
         k.startswith("stat.") and v == "desc" for k, v in sort_2.items()
     )
-    pass2_price = (
-        body_2["query"]["filters"]["trade_filters"]["filters"]["price"]
-    )
+    pass2_price = body_2["query"]["filters"]["trade_filters"]["filters"]["price"]
     assert pass2_price == {"option": "chaos", "max": 5}
 
     # Overlapping ID `shared_2c_mid` must be fetched at most once across all fetch calls
@@ -1369,9 +1364,7 @@ def test_dual_pass_price_asc_and_stat_desc_within_cap_union_and_dedup(
     )
     assert uncapped_rep.market_summary.dual_pass is True
     uncapped_pass2_body, _ = recorded_searches[1]
-    derived_price = (
-        uncapped_pass2_body["query"]["filters"]["trade_filters"]["filters"]["price"]
-    )
+    derived_price = uncapped_pass2_body["query"]["filters"]["trade_filters"]["filters"]["price"]
     assert isinstance(derived_price.get("max"), (int, float)) and derived_price["max"] >= 10
     flat_uncapped_fetched = [cid for batch in fetched_batches for cid in batch]
     assert len(flat_uncapped_fetched) == len(set(flat_uncapped_fetched))
@@ -1746,7 +1739,9 @@ def test_sqlite_missing_uniques_table_fallback_and_unique_temp_slot_cleanup(
     loaded_slots: list[str] = []
     deleted_slots: list[str] = []
 
-    class _FakeBuildService:
+    from poe2brain.pob.service import BuildService
+
+    class _FakeBuildService(BuildService):
         def load_build(self, _xml: str, *, slot: str) -> None:
             loaded_slots.append(slot)
             raise RuntimeError("get_stats failed after slot registration")
@@ -1761,7 +1756,7 @@ def test_sqlite_missing_uniques_table_fallback_and_unique_temp_slot_cleanup(
         curate_value_picks(
             raw_entries=[row],
             build_xml="<PathOfBuilding2/>",
-            build_service=_FakeBuildService(),  # type: ignore[arg-type]
+            build_service=_FakeBuildService(bridge=Mock(call=Mock(return_value={"slots": []}))),
             currency_rates={"exalted": 1.0, "divine": 100.0},
         )
     assert len(loaded_slots) == 1
@@ -1841,9 +1836,7 @@ def test_pass2_preserves_min_price_currency_and_surfaces_http_and_rate_limit_war
         nonlocal call_n
         call_n += 1
         if call_n == 2 and query:
-            seen_pass2_prices.append(
-                query["query"]["filters"]["trade_filters"]["filters"]["price"]
-            )
+            seen_pass2_prices.append(query["query"]["filters"]["trade_filters"]["filters"]["price"])
         return TradeSearchResponse(
             id=f"q_{call_n}",
             result=["div_ring_1"],
@@ -2030,9 +2023,7 @@ def test_shopping_list_unique_category_offline_caps_and_distinct_bundle(
     client = Trade2Client(cache_dir=tmp_path / "client")
     monkeypatch.setattr(client, "_resolve_currency_rates", lambda _lg: ({"exalted": 1.0}, 100.0))
 
-    def _capture_search(
-        query: dict[str, Any] | None = None, **_kw: Any
-    ) -> TradeSearchResponse:
+    def _capture_search(query: dict[str, Any] | None = None, **_kw: Any) -> TradeSearchResponse:
         q_filters = (query or {}).get("query", {}).get("filters", {})
         tf = q_filters.get("type_filters", {}).get("filters", {})
         recorded_cat_filters.append(tf.get("category"))
@@ -2047,9 +2038,7 @@ def test_shopping_list_unique_category_offline_caps_and_distinct_bundle(
     monkeypatch.setattr(client, "search", _capture_search)
     curate_shopping_list([{"unique_name": "Fireflower"}], trade2_client=client)
     assert recorded_cat_filters
-    assert all(
-        c is None or c.get("option") != "Fireflower" for c in recorded_cat_filters
-    )
+    assert all(c is None or c.get("option") != "Fireflower" for c in recorded_cat_filters)
 
     # 2. Offline shopping list with `max_price="5c"` (chaos=10 Ex -> 50 Ex cap) excludes 60 Ex item
     fixed_rates = {"exalted": 1.0, "chaos": 10.0, "divine": 100.0}
@@ -2263,9 +2252,7 @@ def test_gem_empty_socket_list_fails_min_gem_sockets_and_five_socket_passes(
     assert parse_fetch_item(zero_sock_raw["item"]).gem_sockets == 0
     assert parse_fetch_item(five_sock_raw["item"]).gem_sockets == 5
 
-    link_q = build_trade_link(
-        category="gem.activegem", min_gem_sockets=5, live=False
-    ).trade2_query
+    link_q = build_trade_link(category="gem.activegem", min_gem_sockets=5, live=False).trade2_query
 
     # Raw-entry path
     rep_raw = curate_value_picks(
@@ -2334,9 +2321,7 @@ def test_weighted_sum_bounds_enforced_post_fetch_raw_and_listing(
             trade_url="https://www.pathofexile.com/trade2/search/poe2/Standard/q_wb",
         ),
     )
-    monkeypatch.setattr(
-        client, "fetch", lambda ids, **_kw: [over_life, ok_life] if ids else []
-    )
+    monkeypatch.setattr(client, "fetch", lambda ids, **_kw: [over_life, ok_life] if ids else [])
 
     rep_live = search_and_curate_picks(
         category="ring",
@@ -2377,12 +2362,8 @@ def test_pass1_fetched_rows_retained_when_tail_fetch_fails(
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
     set_game_realm(GameRealm.INTERNATIONAL)
 
-    row_1 = _raw_listing(
-        "p1_a", price=10.0, seller="S1", explicit_mods=["+90 to maximum Life"]
-    )
-    row_2 = _raw_listing(
-        "p1_b", price=15.0, seller="S2", explicit_mods=["+95 to maximum Life"]
-    )
+    row_1 = _raw_listing("p1_a", price=10.0, seller="S1", explicit_mods=["+90 to maximum Life"])
+    row_2 = _raw_listing("p1_b", price=15.0, seller="S2", explicit_mods=["+95 to maximum Life"])
 
     client = Trade2Client(cache_dir=tmp_path / "client")
     monkeypatch.setattr(client, "_resolve_currency_rates", lambda _lg: ({"exalted": 1.0}, 100.0))
@@ -2752,9 +2733,21 @@ def test_weapon_set_ii_swap_slot_wiring_across_build_search_and_shopping_list(
     svc = mock_svc_cls.return_value.__enter__.return_value
     svc.load_build.return_value = SimpleNamespace(level=86, main_skill="Galvanic Shards")
     svc.inspect_build.return_value = {
-        "raw_pob_stats": {"Str": 100, "Dex": 180, "Int": 80, "MainHitDamageType": "Lightning"},
+        "raw_pob_stats": {
+            "Str": 100,
+            "Dex": 180,
+            "Int": 80,
+            "MainHitDamageType": "Lightning",
+            "CalculatedWeaponSet": 1,
+        },
         "items": [],
         "tree": {},
+        "skills": {
+            "socketGroups": [
+                {"weaponSet2": False, "gems": [{"name": "Spark"}]},
+                {"weaponSet1": False, "gems": [{"name": "Contagion"}]},
+            ]
+        },
     }
     svc.compute_slot_trade_weights.return_value = SlotStatWeights(
         equipment_slot="Weapon 1 Swap",
@@ -2775,6 +2768,7 @@ def test_weapon_set_ii_swap_slot_wiring_across_build_search_and_shopping_list(
     )
     svc.compute_slot_trade_weights.assert_called_with("Weapon 1 Swap", metric="balanced")
     assert prefs["slot"] == "Weapon 1 Swap"
+    assert prefs["semantic_profile"]["main_skills"] == ["Contagion"]
     assert prefs["min_dps"] == pytest.approx(550.0)
 
     # 2. curate_shopping_list preserves Weapon 1 Swap / Weapon 2 Swap targetSlot for PoB2 eval

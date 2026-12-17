@@ -279,6 +279,32 @@ def _edit_pob_item_text(
     return "\n".join(lines)
 
 
+def _feasibility_warnings(after_stats: BuildStats, inactive_jewels: set[int]) -> list[str]:
+    warnings = [
+        f"Jewel {node} is unallocated on the target tree. Its jewel is inactive."
+        for node in sorted(inactive_jewels)
+    ]
+    if not after_stats.attributes_met:
+        warnings.append(
+            f"Unmet Attribute requirements after mutation "
+            f"(Str {after_stats.str_total}/{after_stats.req_str}, "
+            f"Dex {after_stats.dex_total}/{after_stats.req_dex}, "
+            f"Int {after_stats.int_total}/{after_stats.req_int})."
+        )
+    if after_stats.spirit_unreserved < 0:
+        warnings.append(
+            f"Spirit overflow after mutation ({after_stats.spirit_reserved}/"
+            f"{after_stats.spirit_total} reserved)."
+        )
+    if not after_stats.mana_payable:
+        warnings.append(
+            f"Main skill Mana cost ({after_stats.mana_cost:.0f}) exceeds "
+            f"unreserved Mana ({after_stats.mana_unreserved:.0f})."
+        )
+
+    return warnings
+
+
 def _try_simulate_what_if_fast(
     service: BuildService,
     *,
@@ -383,8 +409,7 @@ def _try_simulate_what_if_fast(
 
     after_alloc = {int(n) for n in ((after_tree or {}).get("allocatedNodeIds") or ())}
     jewel_nodes = {int(n) for n in (res.get("jewelNodeIds") or ())}
-    for node in sorted(jewel_nodes.difference(after_alloc)):
-        warnings.append(f"Jewel {node} is unallocated on the target tree. Its jewel is inactive.")
+    warnings.extend(_feasibility_warnings(after_stats, jewel_nodes - after_alloc))
 
     base_dps = baseline_stats.effective_dps
     base_ehp = baseline_stats.total_ehp
@@ -422,24 +447,6 @@ def _try_simulate_what_if_fast(
                 spirit_unreserved_after=p_stats.spirit_unreserved,
                 mana_sustainable_after=p_stats.mana_sustainable,
             )
-        )
-
-    if not after_stats.attributes_met:
-        warnings.append(
-            f"Unmet Attribute requirements after mutation "
-            f"(Str {after_stats.str_total}/{after_stats.req_str}, "
-            f"Dex {after_stats.dex_total}/{after_stats.req_dex}, "
-            f"Int {after_stats.int_total}/{after_stats.req_int})."
-        )
-    if after_stats.spirit_unreserved < 0:
-        warnings.append(
-            f"Spirit overflow after mutation ({after_stats.spirit_reserved}/"
-            f"{after_stats.spirit_total} reserved)."
-        )
-    if not after_stats.mana_payable:
-        warnings.append(
-            f"Main skill Mana cost ({after_stats.mana_cost:.0f}) exceeds "
-            f"unreserved Mana ({after_stats.mana_unreserved:.0f})."
         )
 
     attributions.sort(key=lambda a: a.effective_dps_pct, reverse=True)
@@ -815,10 +822,11 @@ def what_if(
                 no_op_reasons.append("Requested mutation produced zero state or stat change.")
             warnings.append("NO-OP: " + " ".join(no_op_reasons))
 
-        for node in sorted(jewel_nodes.difference(after_build["tree"]["allocatedNodeIds"])):
-            warnings.append(
-                f"Jewel {node} is unallocated on the target tree. Its jewel is inactive."
+        warnings.extend(
+            _feasibility_warnings(
+                after_stats, jewel_nodes.difference(after_build["tree"]["allocatedNodeIds"])
             )
+        )
         attributions: list[WhatIfPieceAttribution] = []
         interaction_dps = after_stats.effective_dps - base_dps
         interaction_ehp = after_stats.total_ehp - base_ehp
@@ -844,24 +852,6 @@ def what_if(
                     mana_sustainable_after=piece_stats.mana_sustainable,
                 )
             )
-        if not after_stats.attributes_met:
-            warnings.append(
-                f"Unmet Attribute requirements after mutation "
-                f"(Str {after_stats.str_total}/{after_stats.req_str}, "
-                f"Dex {after_stats.dex_total}/{after_stats.req_dex}, "
-                f"Int {after_stats.int_total}/{after_stats.req_int})."
-            )
-        if after_stats.spirit_unreserved < 0:
-            warnings.append(
-                f"Spirit overflow after mutation ({after_stats.spirit_reserved}/"
-                f"{after_stats.spirit_total} reserved)."
-            )
-        if not after_stats.mana_payable:
-            warnings.append(
-                f"Main skill Mana cost ({after_stats.mana_cost:.0f}) exceeds "
-                f"unreserved Mana ({after_stats.mana_unreserved:.0f})."
-            )
-
         attributions.sort(key=lambda a: a.effective_dps_pct, reverse=True)
 
         scenario_matrix: list[WhatIfScenarioPoint] = []
@@ -1727,6 +1717,25 @@ def compare_variants(
     """Batch independent changes. Items and keystones needing MAIN use the full sandbox."""
     from poe2brain.pob.diff import build_metrics
 
+    def metrics(stats: BuildStats) -> dict[str, Any]:
+        return build_metrics(stats) | stats.model_dump(
+            include={
+                "attributes_met",
+                "str_total",
+                "dex_total",
+                "int_total",
+                "req_str",
+                "req_dex",
+                "req_int",
+                "spirit_total",
+                "spirit_reserved",
+                "spirit_unreserved",
+                "mana_payable",
+                "mana_unreserved",
+                "mana_cost",
+            }
+        )
+
     if not candidates:
         raise ValueError("Provide at least one candidate")
     variants = [_Variant.model_validate(c) for c in candidates]
@@ -1748,10 +1757,17 @@ def compare_variants(
             stats, warnings = report.after_stats, report.warnings
         else:
             stats = _to_build_stats(row["stats"])
-            warnings = [*(row.get("warnings") or ()), *(row.get("noOpReasons") or ())]
-        results.append({"label": label, "stats": build_metrics(stats), "warnings": warnings})
+            warnings = list(row.get("warnings") or ())
+            reasons = row.get("noOpReasons") or []
+            if row.get("noOp"):
+                warnings.append("NO-OP: " + " ".join(reasons))
+            else:
+                warnings.extend(reasons)
+            inactive = set(row.get("jewelNodeIds") or ()) - set(row.get("allocatedNodeIds") or ())
+            warnings.extend(_feasibility_warnings(stats, inactive))
+        results.append({"label": label, "stats": metrics(stats), "warnings": warnings})
     return {
         "slot": slot,
-        "baseline": build_metrics(_to_build_stats(response["baseline"])),
+        "baseline": metrics(_to_build_stats(response["baseline"])),
         "results": results,
     }

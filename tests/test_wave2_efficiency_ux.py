@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import json
 import subprocess
@@ -18,12 +19,14 @@ import pytest
 from typer.testing import CliRunner
 
 from poe2brain.cli import app
-from poe2brain.config import DEFAULT_LEAGUE
+from poe2brain.config import DEFAULT_LEAGUE, get_pob2_dir
 from poe2brain.filters.generator import FilterGenerator
-from poe2brain.http import Poe2HttpClient, TradeRateLimited
-from poe2brain.mcp import core_tools
+from poe2brain.http import Poe2HttpClient, TradeRateLimited, get_cached_json
+from poe2brain.mcp import core_tools, ninja_tools
 from poe2brain.models.items import ParsedItem
 from poe2brain.ninja.service import NinjaBuildsService
+from poe2brain.pob.arguments import resolve_build_input
+from poe2brain.pob.diff import _source
 from poe2brain.pob.local_sync import verify_desktop_build
 from poe2brain.pob.profile import BuildSemanticProfile
 from poe2brain.pob.what_if import compare_variants
@@ -41,6 +44,7 @@ RATES = {"exalted": 1.0, "chaos": 8.0, "divine": 200.0}
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(get_pob2_dir().resolve()))
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
     monkeypatch.setenv("POE2_REALM", "international")
 
@@ -321,7 +325,11 @@ def test_batch_gear_tree_conditions_one_rpc(private_pob_service):
         assert [call.args[0] for call in calls.call_args_list] == ["simulate_variants"]
     assert svc.bridge._proc is worker
     for candidate, result in zip(candidates, batch["results"], strict=True):
-        expected = svc.what_if(**candidate).after_stats
+        report = svc.what_if(**candidate)
+        expected = report.after_stats
+        assert result["stats"]["attributes_met"] == expected.attributes_met
+        assert result["stats"]["req_dex"] == expected.req_dex
+        assert result["warnings"] == report.warnings
         assert result["stats"]["effective_dps"] == pytest.approx(expected.effective_dps)
         assert result["stats"]["total_ehp"] == pytest.approx(expected.total_ehp)
     assert svc.get_stats() == baseline and svc.export_build(fmt="xml") == before
@@ -383,6 +391,9 @@ def test_diff_cli_saved_name_file_code_and_mcp(tmp_path, private_pob_service, mo
         .replace(",55536", "")
         .replace("+80", "+100")
         .replace('boolean="true"', 'boolean="false"')
+        .replace(
+            "</ConfigSet>", '<Input name="customMods" string="+22 to maximum Mana"/></ConfigSet>'
+        )
     )
     code = base64.urlsafe_b64encode(zlib.compress(other.encode())).decode()
     runner = CliRunner()
@@ -393,6 +404,7 @@ def test_diff_cli_saved_name_file_code_and_mcp(tmp_path, private_pob_service, mo
     assert "Ring 1" in data["gear"] and data["stats"]["life"]["delta"] > 0
     assert data["passives"]["removed"] and data["skills"] and data["profile"]
     assert data["conditions"]["a"]["conditionSurrounded"]
+    assert data["conditions"]["b"]["customMods"] == "+22 to maximum Mana"
     text = runner.invoke(app, cmd)
     assert text.exit_code == 0 and "effective_dps" in text.output and "Ring 1" in text.output
     assert pob_tools.poe2_pob_compare(build_a=str(first), build_b=code)["gear"] == data["gear"]
@@ -468,3 +480,205 @@ def test_planner_reuses_policy_across_seeds_and_reprices():
             assert solve.call_count == 2
     finally:
         planner.engine.close()
+
+
+def test_forced_character_refresh_rejects_archived_404(tmp_path, monkeypatch):
+    with NinjaBuildsService(cache_dir=tmp_path) as svc:
+        monkeypatch.setattr("poe2brain.mcp.common.get_ninja_service", lambda: svc)
+        svc._cached_get_json = Mock(return_value={})
+        svc._try_fetch_char_pob = Mock(return_value=(None, 404))
+        svc._find_corpus_fallback = Mock(return_value={"pob_code": "archived"})
+        result = ninja_tools.poe2_ninja_character("Testing", "Hero", bypass_cache=True)
+        assert not result["ok"] and "404" in result["error"]
+        assert svc._try_fetch_char_pob.call_args.kwargs["force_refresh"]
+        svc._find_corpus_fallback.assert_not_called()
+
+
+@pytest.mark.parametrize("endpoint", ["build_index_url", "snapshot_versions_url"])
+def test_forced_snapshots_propagate_network_errors(tmp_path, endpoint):
+    with NinjaBuildsService(cache_dir=tmp_path) as svc:
+
+        def fetch(url, **kwargs):
+            if url == getattr(svc, endpoint):
+                raise httpx.ConnectError("offline")
+            return {}
+
+        svc._cached_get_json = fetch
+        assert svc.get_snapshot_state().notes
+        with pytest.raises(httpx.ConnectError, match="offline"):
+            svc.get_snapshot_state(force_refresh=True)
+
+
+def test_http_cache_unwritable_returns_successful_response(tmp_path, caplog):
+    blocked = tmp_path / "blocked"
+    blocked.touch()
+    data = get_cached_json("market", cache_dir=blocked, fetcher=lambda: {"lines": [1]})
+    assert data == {"lines": [1]} and "Could not persist HTTP cache entry" in caplog.text
+
+
+def test_market_write_error_keeps_fresh_memory_result(tmp_path, monkeypatch, caplog):
+    def full_disk(*args):
+        raise OSError(errno.ENOSPC, "disk full")
+
+    monkeypatch.setattr("poe2brain.trade.economy.write_atomic", full_disk)
+    with EconomyService(cache_dir=tmp_path, now_fn=lambda: 100) as service:
+        rates = ReferenceRates(divine_exalted=123)
+        service._fetch_snapshot = Mock(return_value=_LeagueSnapshot(100, rates, {}, {}))
+        assert service.get_reference_rates(force_refresh=True) == rates
+        assert service.get_reference_rates() == rates
+        service._fetch_snapshot.assert_called_once()
+        assert "disk full" in caplog.text
+
+
+@pytest.mark.parametrize("failed", ["scout", "exchange", "items"])
+def test_partial_refresh_preserves_complete_disk_snapshot(tmp_path, failed):
+    def service():
+        return EconomyService(
+            cache_dir=tmp_path,
+            now_fn=lambda: 100,
+            ninja_exchange_types=("Currency",),
+            ninja_item_types=("UniqueWeapon",),
+            remote_snapshot_manifest_url="",
+        )
+
+    rates = ReferenceRates(divine_exalted=123)
+    with service() as writer:
+        writer._fetch_snapshot = Mock(return_value=_LeagueSnapshot(100, rates, {}, {}))
+        assert writer.get_reference_rates() == rates
+
+    with service() as partial:
+        partial._cached_get = Mock(return_value=[{}])
+        partial.get_exchange_overview = Mock(return_value={"lines": []})
+        partial.get_item_overview = Mock(return_value={"lines": []})
+        {
+            "scout": partial._cached_get,
+            "exchange": partial.get_exchange_overview,
+            "items": partial.get_item_overview,
+        }[failed].side_effect = httpx.ConnectError("offline")
+        assert partial.get_reference_rates(force_refresh=True) != rates
+
+    with service() as reader:
+        reader._fetch_snapshot = Mock(side_effect=AssertionError("expected disk hit"))
+        assert reader.get_reference_rates() == rates
+
+
+def test_diff_unpadded_code_overflows_slot_filename(monkeypatch):
+    xml = b"<PathOfBuilding2><Build level='80'/></PathOfBuilding2>".ljust(178)
+    code = base64.urlsafe_b64encode(zlib.compress(xml, level=0)).decode()
+    assert len(code) == 252 and "=" not in code
+    is_file = Path.is_file
+
+    def probe(path):
+        if path.name == f"{code}.xml":
+            raise OSError(errno.ENAMETOOLONG, "component too long")
+        return is_file(path)
+
+    monkeypatch.setattr(Path, "is_file", probe)
+    decoded, _ = resolve_build_input(_source(code, None))
+    assert decoded.strip() == xml.decode().strip()
+
+
+def test_batch_retains_feasibility_and_cli_warnings(monkeypatch):
+    service = Mock()
+    service.bridge.call.return_value = {
+        "baseline": {},
+        "results": [
+            {
+                "stats": {
+                    "Str": 60,
+                    "ReqStr": 97,
+                    "Spirit": 50,
+                    "SpiritReserved": 60,
+                    "SpiritUnreserved": -10,
+                    "ManaCost": 25,
+                    "ManaUnreserved": 20,
+                },
+                "jewelNodeIds": [23, 42],
+                "allocatedNodeIds": [23],
+                "warnings": ["Unknown key [conditionSurounded]"],
+                "noOp": True,
+                "noOpReasons": ["No config change."],
+            }
+        ],
+    }
+    candidates = [{"label": "[bold]test[/bold]", "set_config": {"conditionSurounded": True}}]
+    row = compare_variants(service, candidates)["results"][0]
+    assert not row["stats"]["attributes_met"] and row["stats"]["req_str"] == 97
+    assert not row["stats"]["mana_payable"] and row["stats"]["spirit_unreserved"] == -10
+    warnings = " ".join(row["warnings"])
+    assert "Str 60/97" in warnings and "Spirit overflow" in warnings and "Mana cost" in warnings
+    assert "Jewel 42" in warnings and "Jewel 23" not in warnings
+    monkeypatch.setattr("poe2brain.mcp.common.get_build_service", lambda: service)
+    monkeypatch.setattr("poe2brain.mcp.common.ensure_pob_slot_loaded", Mock())
+    result = CliRunner().invoke(app, ["pob", "what-if", "--candidate", json.dumps(candidates[0])])
+    assert result.exit_code == 0, result.output
+    assert "[bold]test[/bold] · Unknown key [conditionSurounded]" in result.output
+    assert "[bold]test[/bold] · NO-OP" in result.output
+
+
+def test_ephemeral_slot_respects_concurrent_selection_and_deleted_prior(private_pob_service):
+    svc = private_pob_service
+    svc.load_build(XML, slot="original")
+    with svc.ephemeral_slot("diff") as scratch:
+        svc.load_build(XML, slot=scratch)
+        svc.switch_slot("main")
+    assert svc.list_slots()["activeSlot"] == "main"
+    svc.switch_slot("original")
+    with svc.ephemeral_slot("diff") as scratch:
+        svc.load_build(XML, slot=scratch)
+        svc.delete_slot("original")
+    state = svc.list_slots()
+    assert state["activeSlot"] == "main"
+    assert {row["slot"] for row in state["slots"]} == {"main"}
+
+
+def test_equipped_metric_keeps_chaos_when_physical_is_dead():
+    weapon = ParsedItem(
+        base_type="Makeshift Crossbow",
+        physical_dps=100,
+        elemental_dps=10,
+        total_dps=160,
+        mods=[{"raw_text": "Adds 10 to 20 Physical Damage"}],
+    )
+    score, evaluate = _equipped_metric(
+        weapon,
+        {},
+        {},
+        {},
+        get_default_bundle(),
+        BuildSemanticProfile(dead_damage_types=("physical",)),
+    )
+    assert score == 60
+    assert evaluate(weapon.model_copy(update={"total_dps": 210})) == 110
+    assert evaluate(weapon.model_copy(update={"total_dps": 95})) == 0
+    elemental_only, _ = _equipped_metric(
+        weapon,
+        {},
+        {},
+        {},
+        get_default_bundle(),
+        BuildSemanticProfile(dead_damage_types=("physical", "chaos")),
+    )
+    assert elemental_only == 10
+
+
+@pytest.mark.parametrize("source_type", ["file", "code"])
+def test_custom_evaluator_resolves_build_semantics(tmp_path, source_type):
+    path = tmp_path / "build.xml"
+    path.write_text(XML.replace("Spark", "Contagion"))
+    code = base64.urlsafe_b64encode(zlib.compress(path.read_bytes())).decode()
+    evaluate = Mock(return_value={"good": {"ok": True, "pctChange": {"TotalDPS": 8}}})
+    result = curate_value_picks(
+        raw_entries=[
+            listing("bad", "Gold Ring", "Adds 1 to 5 Cold Damage to Spells"),
+            listing("good", "Gold Ring"),
+        ],
+        category="accessory.ring",
+        build_xml=str(path) if source_type == "file" else code,
+        currency_rates=RATES,
+        pob_eval_fn=evaluate,
+    )
+    assert result.market_summary.verification_receipt["rejected_by_reason"] == {
+        "off_element_damage": 1
+    }
+    assert [r["id"] for r in evaluate.call_args.args[0]] == ["good"]

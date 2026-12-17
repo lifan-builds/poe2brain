@@ -33,7 +33,7 @@ def _source(value: str, builds_dir: Path | None) -> Path | str:
         except ValueError:
             pass
         else:
-            if slot.is_file():
+            if build_input_file(str(slot)):
                 return slot
     try:
         return exact_desktop_build(value, builds_dir)
@@ -85,6 +85,8 @@ def _snapshot(summary: dict) -> dict:
         for k, v in (summary["config"].get("input") or {}).items()
         if k.startswith("condition") or k in {"enemyIsBoss", "enemyLevel"}
     }
+    if custom_mods := summary["config"].get("customMods"):
+        flags["customMods"] = custom_mods
     for item in summary["items"]:
         slot = item["slot"]
         if slot.startswith("Flask "):

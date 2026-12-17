@@ -347,6 +347,8 @@ def get_snapshot_state(
                     if lurl:
                         index_by_url[lurl.lower()] = row
     except httpx.HTTPError as exc:
+        if force_refresh:
+            raise
         notes.append(f"poe.ninja build-index-state unreachable ({type(exc).__name__}).")
 
     modes_out: dict[str, NinjaSnapshotInfo] = {}
@@ -410,6 +412,8 @@ def get_snapshot_state(
                             str(lbl) for lbl in sv0["timeMachineLabels"] if lbl
                         )
         except httpx.HTTPError as exc:
+            if force_refresh:
+                raise
             notes.append(
                 f"snapshot-versions ({league_url}) unreachable ({type(exc).__name__}); "
                 f"using default overview slug {default_snap!r}."
@@ -1128,8 +1132,12 @@ def fetch_character(
                         "(HTTP 404)." + (f" {profile_hint}" if profile_hint else "")
                     )
         else:
-            fallback = svc._find_corpus_fallback(
-                resolved_acct, resolved_char, league=disp_league, mode=p_snap.mode
+            fallback = (
+                None
+                if force_refresh
+                else svc._find_corpus_fallback(
+                    resolved_acct, resolved_char, league=disp_league, mode=p_snap.mode
+                )
             )
             if fallback is not None and fallback.get("pob_code"):
                 pob_code = str(fallback["pob_code"])

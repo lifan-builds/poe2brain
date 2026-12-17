@@ -316,28 +316,31 @@ class BuildService:
 
     @contextmanager
     def ephemeral_slot(self, prefix: str = "ephemeral") -> Iterator[str]:
-        """Reserve a unique empty scratch slot; on exit delete it and re-activate the prior slot."""
+        """Remove the temporary build and restore the prior selection if we still own it."""
         info = self.list_slots()
         existing = {str(entry.get("slot")) for entry in info.get("slots") or ()}
         scratch = f"__{prefix}_{uuid.uuid4().hex[:8]}"
         while scratch in existing:
             scratch = f"__{prefix}_{uuid.uuid4().hex[:8]}"
-        with self._reserved_slot(scratch, restore_slot=info.get("activeSlot")):
+        with self._reserved_slot(scratch, restore_slot=info.get("activeSlot"), only_if_active=True):
             yield scratch
 
     @contextmanager
-    def _reserved_slot(self, scratch: str, *, restore_slot: str | None) -> Iterator[None]:
+    def _reserved_slot(
+        self, scratch: str, *, restore_slot: str | None, only_if_active: bool = False
+    ) -> Iterator[None]:
         try:
             yield
         finally:
             try:
                 if restore_slot and restore_slot != scratch:
-                    self.bridge.call(
-                        "switch_slot", {"slot": restore_slot, "createIfMissing": False}
-                    )
+                    params = {"slot": restore_slot, "createIfMissing": False}
+                    if only_if_active:
+                        params["ifActive"] = scratch
+                    self.bridge.call("switch_slot", params)
             finally:
                 try:
-                    self.bridge.call("delete_slot", {"slot": scratch})
+                    self.delete_slot(scratch)
                 except (Pob2BridgeError, OSError, RuntimeError, ValueError):
                     pass
 

@@ -406,7 +406,9 @@ def build_preferences(
         "skill": character.main_skill,
         "damage_type": dmg_type,
         "archetype": archetype,
-        "semantic_profile": BuildSemanticProfile.from_summary(summary).model_dump(mode="json"),
+        "semantic_profile": BuildSemanticProfile.from_summary(
+            {**summary, "weaponSet": target_ws} if target_ws is not None else summary
+        ).model_dump(mode="json"),
         "missing_resistance": gaps,
         "spirit_deficit": deficit,
         "max_level": None if is_jewel else character.level,
