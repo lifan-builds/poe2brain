@@ -242,7 +242,7 @@ def _open_affix_queries(
         exalted_price_bounds(price, currency_rates)
     query["stats"] = [g for g in query["stats"] if g["type"] != "weight"]
     category = (
-        query["filters"]
+        query.get("filters", {})
         .get("type_filters", {})
         .get("filters", {})
         .get("category", {})
@@ -402,7 +402,16 @@ def compare_unfinished_upgrades(
     strategy, payload = target_query
     ids = {row.listing_id for row in complete_listings}
     ids.update(exclude_listing_ids or ())
-    equipment = payload["query"]["filters"].get("equipment_filters", {}).get("filters", {})
+    query = payload["query"]
+    equipment = query.get("filters", {}).get("equipment_filters", {}).get("filters", {})
+    # Only the caller's exclusions apply to the result. The relaxed base search
+    # can also add a temporary "not" for the very stat we plan to craft.
+    excluded = {}
+    for group in query["stats"]:
+        if group["type"] == "not" and not group.get("disabled"):
+            for f in group["filters"]:
+                if not f.get("disabled"):
+                    excluded.setdefault(f["id"], []).append(f.get("value", {}))
     complete = sorted(complete_listings, key=lambda row: row.price_exalted)
     benchmark = complete[0].price_exalted if complete else None
     labels = {tid: text for _, tid, text in get_default_bundle().official_stats_flat}
@@ -487,6 +496,7 @@ def compare_unfinished_upgrades(
                         base_price=listing.price_exalted,
                         semi_finished=include_semi_finished,
                         target_domain=ModDomain(tid.partition(".")[0]),
+                        excluded_rolls=excluded.get(tid, ()),
                         equipment_filters=equipment.keys(),
                     )
                     cost = options[0]["expected_finish_exalted"] if options else None

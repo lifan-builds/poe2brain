@@ -20,7 +20,7 @@ from poe2brain.mcp.trade_tools import execute_trade_link, poe2_find_upgrades
 from poe2brain.models.builds import SlotStatWeights
 from poe2brain.pob import BuildService, Pob2Bridge
 from poe2brain.trade.ee2_bundle import get_default_bundle
-from poe2brain.trade.finishing import evaluate_finishing_plan, semi_recipes
+from poe2brain.trade.finishing import evaluate_finishing_plan, finishing_options, semi_recipes
 from poe2brain.trade.link_builder import build_trade_link
 from poe2brain.trade.stat_matcher import build_natural_trade_query
 from poe2brain.trade.trade2_client import Trade2Client, TradeSearchResponse, parse_fetch_item
@@ -64,7 +64,12 @@ def item(base, *mods, **extra):
 
 def test_full_prefix_crossbow_dextral_perfect_battle(engine):
     bow = item("Siege Crossbow", *PREFIXES, "+20 to Dexterity")
-    target = {"label": "# to Level of all Attack Skills", "bounds": {"min": 3}, "base_price": 4}
+    target = {
+        "label": "# to Level of all Attack Skills",
+        "bounds": {"min": 3},
+        "base_price": 4,
+        "retained": PREFIXES,
+    }
     plan = evaluate_finishing_plan(engine, BOOK, bow, target)
     assert plan["lever"] == BATTLE and plan["omens"] == [RIGHT]
     assert plan["success_prob"] == 1 and plan["base_replacement_cost"] == 0
@@ -173,6 +178,12 @@ def test_swift_needs_room_for_grant_after_removing_prefix(engine):
         )
         is None
     )
+    # All three suffixes can make room, but removing the prefix still spends the alloy.
+    plans, _ = finishing_options(engine, BOOK, ring, lever="Swift Alloy")
+    assert {tuple(plan["omens"]): plan["success_prob"] for plan in plans} == {
+        (): 3 / 4,
+        (RIGHT,): 1,
+    }
 
 
 @pytest.mark.parametrize("full", [True, False])
@@ -291,7 +302,7 @@ def test_removed_omens_never_recommended_or_priced(engine):
 
 def assert_anonymous(body):
     query = body["query"]
-    assert all(g["type"] in ("and", "count") for g in query["stats"])
+    assert all(g["type"] in ("and", "count", "not") for g in query["stats"])
     assert len(query["stats"]) <= 3
     misc = query["filters"]["misc_filters"]["filters"]
     assert all(misc[k] == {"option": "false"} for k in ("corrupted", "desecrated", "sanctified"))
@@ -484,6 +495,8 @@ def test_picks_budget_floor_cli_and_mcp(offers):
             "picks",
             "--slot",
             "crossbow",
+            "--min-dps",
+            "150",
             "--include-semi-finished",
             "--budget",
             "2d",
@@ -499,7 +512,7 @@ def test_picks_budget_floor_cli_and_mcp(offers):
     assert all(
         q["query"]["filters"]["trade_filters"]["filters"]["price"] == {"max": 200} for q in queries
     )
-    data = poe2_trade_link(slot="crossbow", max_price="2d", include_semi_finished=True)
+    data = poe2_trade_link(slot="crossbow", min_dps=150, max_price="2d", include_semi_finished=True)
     assert data["craft_vs_buy"] == deal
 
 
@@ -510,7 +523,8 @@ def test_more_expensive_craft_loses_to_finished_floor(offers, monkeypatch):
     )
     data = poe2_trade_link(slot="crossbow", max_price="2d", include_semi_finished=True)
     deal = data["craft_vs_buy"]
-    assert deal["verdict"] == "BUY_FINISHED" and deal["savings_ex"] == -17
+    assert deal["verdict"] == "BUY_FINISHED" and deal["savings_ex"] == -14
+    assert deal["omens"] == [] and deal["expected_total_ex"] == 44
 
 
 def test_native_upgrades_rank_expected_magic_item_alongside_finished(offers, monkeypatch):
@@ -807,3 +821,132 @@ def test_craft_verdict_skips_excluded_base_and_keeps_next_eligible_listing(offer
     )
     assert report.craft_vs_buy.listing_id == "other"
     assert report.craft_vs_buy.expected_total_ex == 10
+
+
+@pytest.mark.parametrize("omen,expected_cost", [(30, 52.5), (70, 67.5)])
+def test_follow_up_compares_cost_of_repeating_both_steps(engine, omen, expected_cost):
+    boots = item(
+        "Drakeskin Boots", "30% increased Movement Speed", "+35% to Cold Resistance", rarity="Magic"
+    )
+    book = PriceBook.build({GREATER: 2, "Mystic Alloy": 5, LEFT: omen}, use_fallback_prices=False)
+    plan = evaluate_finishing_plan(
+        engine,
+        book,
+        boots,
+        {
+            "lever": GREATER,
+            "bounds": {"min": 34},
+            "base_price": 5,
+            "then": {"lever": "Mystic Alloy", "removal_side": "prefix"},
+        },
+    )
+    assert plan["steps"][1]["omens"] == ([LEFT] if omen == 30 else [])
+    assert plan["success_prob"] == pytest.approx(0.4 if omen == 30 else 0.4 / 3)
+    assert plan["expected_total_ex"] == pytest.approx(expected_cost)
+
+
+def test_follow_up_prices_the_shared_base_once_across_flux_outcomes(engine):
+    ring = item(
+        "Gold Ring", "+30 to maximum Life", "+35% to Cold Resistance", "+42% to Fire Resistance"
+    )
+    book = PriceBook.build(
+        {"Void Flux": 2, "Sovereign Alloy": 5, LEFT: 30}, use_fallback_prices=False
+    )
+    plan = evaluate_finishing_plan(
+        engine,
+        book,
+        ring,
+        {
+            "base_price": 5,
+            "lever": "Void Flux",
+            "then": {"lever": "Sovereign Alloy", "removal_side": "prefix"},
+        },
+    )
+    # Both sources can continue. Paying 30 for the omen costs 42 instead of 36.
+    assert plan["steps"][1]["omens"] == []
+    assert plan["success_prob"] == pytest.approx(1 / 3)
+    assert plan["expected_total_ex"] == pytest.approx(36)
+
+
+@pytest.mark.parametrize("keep_cold", [False, True])
+def test_uniform_replacement_counts_all_eligible_removals_once_per_rule(engine, keep_cold):
+    ring = item(
+        "Gold Ring", "+30 to maximum Life", "+35% to Cold Resistance", "+42% to Fire Resistance"
+    )
+    plans, _ = finishing_options(
+        engine,
+        BOOK,
+        ring,
+        "",
+        {},
+        None,
+        {"#% to Cold Resistance"} if keep_cold else set(),
+        base_price=4,
+        lever="Sovereign Alloy",
+    )
+    assert len(plans) == 3
+    plain = next(p for p in plans if not p["omens"])
+    right = next(p for p in plans if p["omens"] == [RIGHT])
+    assert plain["success_prob"] == pytest.approx(2 / 3 if keep_cold else 1)
+    assert plain["collateral_remove_probability"] == pytest.approx(1 / 3 if keep_cold else 0)
+    assert right["success_prob"] == (0.5 if keep_cold else 1)
+    assert right["collateral_remove_probability"] == (0.5 if keep_cold else 0)
+    assert plain["expected_total_ex"] == pytest.approx(16.5 if keep_cold else 11)
+    assert plans[0]["omens"] == ([LEFT] if keep_cold else [])
+    if keep_cold:
+        assert all("Cold Resistance" in synthesize_expected_item(ring, p) for p in plans)
+
+
+@pytest.mark.parametrize(
+    "lo,hi,allowed",
+    [(33, None, {31, 32}), (32, 34, {31, 35}), (None, 34, {35}), (None, None, set())],
+)
+def test_excluded_rolls_are_removed_before_pricing_and_synthesis(offers, lo, hi, allowed):
+    trade, queries = offers
+    link = build_trade_link(
+        category="boots",
+        stats=["fire resistance:30"],
+        exclude_stats=[("fire resistance", lo, hi)],
+        max_price="50ex",
+        live=False,
+    )
+    report = compare_unfinished_upgrades(
+        trade,
+        ("target", link.trade2_query),
+        None,
+        [],
+        league="Standard",
+        securable_only=True,
+        max_price=None,
+        level=None,
+        include_semi_finished=True,
+    )
+    assert all(any(g["type"] == "not" for g in q["query"]["stats"]) for q in queries)
+    (base,) = report["comparisons"]
+    if allowed:
+        best = base["options"][0]
+        assert best["success_prob"] == pytest.approx(len(allowed) / 5)
+        assert base["expected_total_exalted"] == pytest.approx(6 * 5 / len(allowed))
+        assert any(f"+{n}% to Fire Resistance" in base["expected_item_text"] for n in allowed)
+    else:
+        assert not base["options"] and base["expected_total_exalted"] is None
+        assert "expected_item_text" not in base
+
+
+@pytest.mark.parametrize("seller", [None, "example"])
+def test_semi_finished_without_category_allows_optional_filters(offers, seller):
+    trade, queries = offers
+
+    def search(body, **kwargs):
+        queries.append(body)
+        return TradeSearchResponse(id="none", trade_url="trade/none", total=0, result=[])
+
+    trade.search = search
+    result = execute_trade_link(include_semi_finished=True, seller_account=seller)
+    assert result["craft_vs_buy"]["verdict"] is None
+    assert queries and all(
+        "account" not in q["query"].get("filters", {}).get("trade_filters", {}).get("filters", {})
+        for q in queries
+    )
+    if seller is None:
+        assert "filters" not in queries[0]["query"]

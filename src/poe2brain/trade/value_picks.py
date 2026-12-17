@@ -4089,20 +4089,15 @@ def search_and_curate_picks(
         if rate_source == "fallback":
             warnings.append(_format_fallback_currency_warning(resolved_league, effective_rates))
 
-        price_f = (
-            payload.get("query", {})
-            .get("filters", {})
-            .get("trade_filters", {})
-            .get("filters", {})
-            .get("price", {})
+        trade_filters = (
+            payload["query"].get("filters", {}).get("trade_filters", {}).get("filters", {})
         )
+        price_f = trade_filters.get("price", {})
         if include_semi_finished or has_affix_slots(payload["query"]["stats"]):
             from poe2brain.trade.link_builder import build_prefilled_trade_url, exalted_price_bounds
 
             exalted_price_bounds(price_f, effective_rates)
-            payload["query"]["filters"].get("trade_filters", {}).get("filters", {}).pop(
-                "account", None
-            )
+            trade_filters.pop("account", None)
             fallback_url = build_prefilled_trade_url(resolved_league, payload)
         has_caller_cap = isinstance(price_f.get("max"), (int, float))
         max_ex_cap: float | None = None
