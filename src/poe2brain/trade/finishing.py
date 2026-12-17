@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import math
-import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator
 from copy import deepcopy
@@ -26,7 +25,8 @@ from poe2brain.crafting.pool import (
     _extract_all_roll_bounds,
 )
 from poe2brain.crafting.pool_catalog import _split_stat_clauses
-from poe2brain.crafting.synthesize import apply_finishing_step, median_roll
+from poe2brain.crafting.synthesize import apply_finishing_step, apply_minimum_roll, median_roll
+from poe2brain.knowledge.semantics import excludes_bolts, game_semantics, resistance_elements
 from poe2brain.models.common import AffixSide
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
 from poe2brain.trade.arbitrage_orderbook import _positive_rate, estimate_leg_gold, unit_exalted
@@ -332,7 +332,9 @@ def _finishing_actions(
     then: dict[str, Any] | None = None,
     max_steps: int = 2,
 ) -> tuple[list[_Action], str | None]:
-    if ("reload" in label.casefold() or "bolt" in label.casefold()) and _grenade_only(item, {}):
+    if ("reload" in label.casefold() or "bolt" in label.casefold()) and excludes_bolts(
+        game_semantics(engine.db_path).base(item.base_type), item
+    ):
         return [], "Grenade-only crossbow cannot use ammunition"
     if max_steps < 1:
         return [], "Step limit exceeded"
@@ -602,45 +604,23 @@ def evaluate_finishing_plan(
     return plans[0] if plans else None
 
 
-_GRENADE_IMPLICITS = {"1980802737", "1544773869", "2250681686", "3663551379"}
-
-
-def _grenade_only(item: ParsedItem, raw: dict[str, Any]) -> bool:
-    hashes = (raw.get("extended") or {}).get("hashes") or {}
-    ids = [row[0] for row in hashes.get("implicit") or () if row]
-    for mod in item.mods:
-        if "cannot load or fire ammunition" in mod.raw_text.casefold():
-            return True
-        if mod.domain == ModDomain.IMPLICIT:
-            ids.extend(mod.trade_stat_ids)
-    return item.base_type.casefold() == "trarthan cannon" or any(
-        str(stat).split("_")[-1] in _GRENADE_IMPLICITS for stat in ids
-    )
-
-
-def _resistances(item: ParsedItem, magnitude: int = 0) -> tuple[int, int]:
-    """Total and Chaos. Scale each explicit before counting its elements."""
+def _resistances(item: ParsedItem) -> tuple[int, int]:
     total = chaos = 0
     for mod in item.mods:
-        match = re.fullmatch(
-            r"\+(\d+)% to (all Elemental|(?:Fire|Cold|Lightning|Chaos)"
-            r"(?: and (?:Fire|Cold|Lightning|Chaos))?) Resistances?",
-            mod.raw_text,
-            re.I,
-        )
-        if match:
-            roll = int(match[1])
-            if mod.domain in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED):
-                roll = roll * (100 + magnitude) // 100
-            elements = match[2].lower()
-            total += roll * (3 if elements == "all elemental" else len(elements.split(" and ")))
-            if "chaos" in elements:
-                chaos += roll
+        stat = match_mod_line(mod.raw_text, mod.domain)
+        if stat is None or stat.value is None:
+            continue
+        elements = resistance_elements(stat.ref)
+        roll = int(stat.value)
+        total += roll * len(elements)
+        if "Chaos" in elements:
+            chaos += roll
     return total, chaos
 
 
 def _flux_floor(engine: ModPoolEngine, item: ParsedItem, state: CraftingState) -> int | None:
-    if state.ilvl < 82 or item.quality or item.base_type != "Amethyst Ring":
+    # The strategy buys a high innate Chaos roll and converts one ordinary T1 suffix.
+    if item.quality or not any("to Chaos Resistance" in line for line in state.base.implicits):
         return None
     implicit = _resistances(
         item.model_copy(update={"mods": [m for m in item.mods if m.domain == ModDomain.IMPLICIT]})
@@ -650,21 +630,23 @@ def _flux_floor(engine: ModPoolEngine, item: ParsedItem, state: CraftingState) -
     if implicit < 10 or len(choices) != 1:
         return None
     index, target = next(iter(choices.items()))
-    source = item.mods[_removal_lines(item, state, index)[0]]
+    removed = _removal_lines(item, state, index)
+    source = item.mods[removed[0]]
     tier = state.mods[index]
-    roll = re.fullmatch(r"\+(\d+)% to (Fire|Cold|Lightning) Resistance", source.raw_text)
     if (
         target is None
         or target.display_tier != 1
         or source.domain != ModDomain.EXPLICIT
         or tier.display_tier != 1
+        or tier.required_level > state.ilvl
         or (source.tier_code and source.tier_code.upper() != "S1")
-        or roll is None
-        or int(roll[1]) < 41
-        or int(roll[1]) > _extract_all_roll_bounds(tier.stat_text)[0][1]
     ):
         return None
-    return implicit + int(_extract_all_roll_bounds(target.stat_text)[0][0])
+    roll = match_mod_line(source.raw_text, source.domain)
+    low, high = _extract_all_roll_bounds(tier.stat_text)[0]
+    if not roll or roll.value is None or not low <= roll.value <= high:
+        return None
+    return _resistances(apply_minimum_roll(item, target, removed))[1]
 
 
 def _sovereign_floor(
@@ -678,8 +660,17 @@ def _sovereign_floor(
         or any(m.fractured and m.affix_side == AffixSide.PREFIX for m in state.mods)
     ):
         return None
-    alloy = engine._lookup_forced_mod_entry(state.base, engine.resolve_lever("Sovereign Alloy"))
-    if alloy is None:
+    lever = engine.resolve_lever("Sovereign Alloy")
+    if not engine.lever_matches_base_class(state.base, lever):
+        return None
+    replacements = engine.kernel._forced_pools_after_removal(state, lever, AffixSide.PREFIX)
+    if len(replacements) != 1:
+        return None
+    index, grants = next(iter(replacements.items()))
+    if len(grants) != 1:
+        return None
+    alloy, _ = grants[0]
+    if alloy.required_level > state.ilvl:
         return None
     # The Alloy replaces P1. After the two prefix-only slams only S3 is open.
     reveal_state = state.clone()
@@ -688,14 +679,13 @@ def _sovereign_floor(
     pool = engine.eligible_pool(
         reveal_state, source_pool="desecrated", side_constraint=AffixSide.SUFFIX, boss_tag="ulaman"
     )
-    hybrid = next((m for m, _ in pool if "Lightning and Chaos Resistances" in m.stat_text), None)
+    hybrid = next((m for m, _ in pool if m.mod_type == "LightningAndChaosDamageResistance"), None)
     if hybrid is None:
         return None
-    magnitude = int(_extract_all_roll_bounds(alloy.stat_text)[0][0])
-    reveal = int(_extract_all_roll_bounds(hybrid.stat_text)[0][0])
-    scaled = reveal * (100 + magnitude) // 100
-    total, chaos = _resistances(item, magnitude)
-    return total + 2 * scaled, chaos + scaled
+    # Add the reveal before applying the magnitude so synthesis scales each
+    # retained and revealed resistance once, rounding down separately.
+    revealed = apply_minimum_roll(item, hybrid, [])
+    return _resistances(apply_minimum_roll(revealed, alloy, _removal_lines(item, state, index)))
 
 
 def gem_vaal_ev(
@@ -738,7 +728,7 @@ _MAX_ES = "#% increased maximum Energy Shield"
 _BODY_ES = "#% increased Energy Shield from Equipped Body Armour"
 
 
-def _es_roll(item: ParsedItem, label: str) -> float | None:
+def _explicit_roll(item: ParsedItem, label: str) -> float | None:
     for mod in item.mods:
         if mod.domain in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED):
             stat = match_mod_line(mod.raw_text, mod.domain)
@@ -759,27 +749,19 @@ def _matches_exit(kind: str, item: ParsedItem, recipe: dict[str, Any]) -> bool:
     if item.rarity != ItemRarity.RARE:
         return False
     if kind == "reload_crossbow":
-        return any("increased reload speed" in m.raw_text.casefold() for m in item.mods)
+        return _explicit_roll(item, "#% increased Reload speed") is not None
     if kind == "es_amulet":
-        body = _es_roll(item, _BODY_ES)
+        body = _explicit_roll(item, _BODY_ES)
         low, high = recipe["body_es_range"]
         return (
-            _es_roll(item, _MAX_ES) == recipe["retained_es"]
+            _explicit_roll(item, _MAX_ES) == recipe["retained_es"]
             and body is not None
             and low <= body <= high
         )
     total, chaos = _resistances(item)
     if kind == "void_flux":
-        return chaos >= 33 and _life_floor(item)
+        return chaos >= 33 and (_explicit_roll(item, "# to maximum Life") or 0) >= 70
     return total >= 135 and chaos >= 20
-
-
-def _life_floor(item: ParsedItem) -> bool:
-    return any(
-        int(m[1]) >= 70
-        for mod in item.mods
-        if (m := re.fullmatch(r"\+(\d+) to maximum Life", mod.raw_text))
-    )
 
 
 def _craft_recipe(
@@ -790,20 +772,20 @@ def _craft_recipe(
     prices: dict[str, float],
     hit_probability: float | None,
 ) -> dict[str, Any]:
+    catalog = game_semantics(engine.db_path)
     if kind == "gem_vaal":
+        gem = catalog.gem(item.base_type)
         if (
             item.rarity != ItemRarity.GEM
             or item.gem_level not in (18, 19)
             or item.quality != 20
             or item.gem_sockets != 5
-            or not engine._conn.execute(
-                "SELECT 1 FROM gems WHERE name = ? COLLATE NOCASE "
-                "AND gem_kind = 'active' AND is_live_poe2 = 1",
-                (item.base_type,),
-            ).fetchone()
+            or gem is None
+            or gem.category == "Support Gem"
         ):
             return {"rejection": "gem_base"}
         return {
+            "uncut": f"Uncut {gem.category}",
             "materials": {"Vaal Orb": 1},
             "hit_probability": 1 / 8 if hit_probability is None else hit_probability,
         }
@@ -818,20 +800,21 @@ def _craft_recipe(
         raise ValueError(f"Unknown light craft {kind!r}")
     if item.rarity != ItemRarity.RARE or item.item_level is None:
         return {"rejection": "ineligible_base"}
-    if kind == "reload_crossbow" and _grenade_only(item, raw):
+    base = catalog.base(item.base_type)
+    if not base or not base.live or base.item_class != classes[kind]:
+        return {"rejection": "base_class_or_affixes"}
+    if kind == "reload_crossbow" and excludes_bolts(base, item, raw):
         return {"rejection": "grenade_only"}
     try:
         state = engine.parse_state_from_item(item)
     except ValueError:
         return {"rejection": "base_class_or_affixes"}
-    if state.base.item_class != classes[kind] or any(
-        m.mod_id.startswith("Unknown_") for m in state.mods
-    ):
+    if any(m.mod_id.startswith("Unknown_") for m in state.mods):
         return {"rejection": "base_class_or_affixes"}
 
     if kind == "void_flux":
         floor = _flux_floor(engine, item, state)
-        if floor is None or floor < 33 or not _life_floor(item):
+        if floor is None or floor < 33 or (_explicit_roll(item, "# to maximum Life") or 0) < 70:
             return {"rejection": "flux_tier"}
         return {"chaos_floor": floor, "materials": {"Void Flux": 1}, "hit_probability": 1.0}
 
@@ -857,7 +840,7 @@ def _craft_recipe(
         }
 
     if kind == "es_amulet":
-        retained = _es_roll(item, _MAX_ES)
+        retained = _explicit_roll(item, _MAX_ES)
         if retained is None:
             return {"rejection": "missing_energy_shield"}
         pool = engine.eligible_pool(
@@ -982,7 +965,9 @@ def evaluate_light_craft(
             or (item.item_class and other.item_class and item.item_class != other.item_class)
         ):
             continue
-        if kind == "reload_crossbow" and _grenade_only(other, row["item"]):
+        if kind == "reload_crossbow" and excludes_bolts(
+            game_semantics(engine.db_path).base(other.base_type), other, row["item"]
+        ):
             continue
         if not _matches_exit(kind, other, receipt) or (meets_weights and not meets_weights(other)):
             continue
@@ -996,7 +981,7 @@ def evaluate_light_craft(
         return reject("no_matching_comp")
     cheapest, floor_item = min(comps, key=lambda pair: pair[0].price_exalted)
     if kind == "es_amulet":
-        receipt["body_es_min"] = _es_roll(floor_item, _BODY_ES)
+        receipt["body_es_min"] = _explicit_roll(floor_item, _BODY_ES)
         record_recipe(
             _desecration_recipe(
                 engine,
@@ -1032,13 +1017,15 @@ def evaluate_light_craft(
         residual_value=residual_value,
     )
     if kind == "gem_vaal":
-        uncut = prices.get("Uncut Skill Gem Lv20", prices.get("Uncut Skill Gem (Level 20)"))
+        name = receipt["uncut"]
+        slug = normalize_market_slug(name)
+        uncut = prices.get(f"{name} Lv20", prices.get(f"{name} (Level 20)"))
         if uncut is None:
             # Uncut gems have their own exchange category, outside the crafting price book.
-            uncut = unit_exalted("uncut-skill-gem-20", snap)
+            uncut = unit_exalted(f"{slug}-20", snap)
         if not _positive_rate(uncut):
-            return reject("missing_uncut_20_price")
-        uncut_gold = estimate_leg_gold("uncut-skill-gem-level-20", 1, uncut)
+            return reject("gem_base" if name == "Uncut Spirit Gem" else "missing_uncut_20_price")
+        uncut_gold = estimate_leg_gold(f"{slug}-level-20", 1, uncut)
         receipt["completion_gold"] = (listing.fee or 0) + material_gold + uncut_gold
         receipt["material_gold"] += math.ceil(hit_probability * uncut_gold)
         receipt.update(

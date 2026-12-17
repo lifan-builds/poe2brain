@@ -1141,3 +1141,13 @@ def merge_unique_1_0_delta_mods(
             existing_sigs.add(sig)
             merged.append(cand)
     return merged
+
+
+@lru_cache(maxsize=1)
+def item_renames() -> dict[str, str]:
+    """Legacy market and filter tokens mapped to current client item names."""
+    return {
+        "ancient greatblade": "Chieftain Sword",
+        **get_1_0_rename_map("base_item"),
+        **get_1_0_rename_map("augment"),
+    }

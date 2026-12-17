@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections import Counter
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -110,6 +110,7 @@ class QuoteStock(Poe2Model):
 
     available: int
     units_per_cycle: int
+    listing_id: str = Field(default="", exclude=True)
 
 
 class ArbitrageOpportunity(Poe2Model):
@@ -433,11 +434,17 @@ def _whole_trade(*offers: ExchangeOffer) -> tuple[int, ...]:
     return tuple(int(q * size) for q in quantities)
 
 
+def _stock_key(book: str, listing_id: str) -> str:
+    if not listing_id:
+        return book
+    return "/".join(sorted(book.split("/"))) + ":" + listing_id
+
+
 def _quoted_stock(*legs: tuple[ExchangeOffer, int]) -> dict[str, QuoteStock]:
     """Each directed book uses the same top offer throughout a scan."""
     return {
         f"{offer.have_currency}/{offer.want_currency}": QuoteStock(
-            available=offer.stock, units_per_cycle=received
+            available=offer.stock, units_per_cycle=received, listing_id=offer.listing_id
         )
         for offer, received in legs
     }
@@ -481,7 +488,7 @@ def evaluate_chain(
         else None
     )
     books = {}
-    used = {}
+    used: dict[str, Fraction] = defaultdict(Fraction)
     legs = []
     for a, b in pairs:
         src, dst = units[a], units[b]
@@ -519,8 +526,9 @@ def evaluate_chain(
         if received is not None:
             fee = estimate_leg_gold(b, received, dst)
             if stock is not None:
-                used[a, b] = used.get((a, b), 0) + received
-                if used[a, b] > stock:
+                key = _stock_key(f"{a}/{b}", offer.listing_id)
+                used[key] += received / stock
+                if used[key] > 1:
                     flags.append("insufficient_stock")
         legs.append(
             {
@@ -1077,6 +1085,7 @@ def build_compounding_ladder(
         if (
             not opp.executable_in_hideout
             or opp.execution_depth_status == "insufficient_stock"
+            or any(q.available < q.units_per_cycle for q in opp.quoted_stock.values())
             or opp.gross_profit_exalted <= 0
             or opp.min_leg_volume_divine is None
             or opp.inflation_guard
@@ -1110,14 +1119,25 @@ def build_compounding_ladder(
         )
 
     # A triangle, a crossed book and a stash-to-Alva flip can draw on the same quote.
-    consumed: Counter[str] = Counter()
+    # Reversed books express stock in different currencies. Charge the fraction
+    # of the listing consumed, including repeated legs within one cycle.
+    consumed: dict[str, Fraction] = defaultdict(Fraction)
+    usage = {}
+    for opp in all_opps:
+        shares: dict[str, Fraction] = defaultdict(Fraction)
+        for book, leg in opp.quoted_stock.items():
+            key = _stock_key(book, leg.listing_id)
+            shares[key] += Fraction(leg.units_per_cycle, leg.available)
+        usage[opp.id] = shares
 
     def _max_sustainable_cycles(opp: ArbitrageOpportunity) -> int:
         vol_ex = max(opp.min_leg_volume_divine * div_ex, opp.input_cost_exalted * 4.0)
         cap = max(3, min(40, math.ceil((vol_ex * 0.45) / max(1.0, opp.input_cost_exalted))))
-        for book, leg in opp.quoted_stock.items():
-            cap = min(cap, (leg.available - consumed[book]) // leg.units_per_cycle)
+        for key, share in usage[opp.id].items():
+            cap = min(cap, (1 - consumed[key]) // share)
         return cap
+
+    all_opps = [o for o in all_opps if _max_sustainable_cycles(o) > 0]
 
     def _min_bankroll_multiple(opp: ArbitrageOpportunity) -> float:
         if opp.is_deterministic:
@@ -1209,8 +1229,8 @@ def build_compounding_ladder(
         max_gold_cycles = max(1, gold_cap_for_rung // max(1, chosen.gold_per_cycle_est))
         liq_cap = _max_sustainable_cycles(chosen)
         cycles = min(cycles_to_goal, max_gold_cycles, liq_cap)
-        for book, leg in chosen.quoted_stock.items():
-            consumed[book] += cycles * leg.units_per_cycle
+        for key, share in usage[chosen.id].items():
+            consumed[key] += cycles * share
         if chosen.quoted_stock:
             # The rotation fallback may revisit an earlier rung, but never an empty book.
             all_opps = [o for o in all_opps if _max_sustainable_cycles(o) > 0]

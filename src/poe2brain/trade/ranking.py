@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
+from poe2brain.knowledge.semantics import resistance_elements
 from poe2brain.models.trade import TradeListing
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import resolve_slot_or_category
@@ -423,17 +424,9 @@ def _weighted_score(item: Mapping[str, Any], weights: dict[str, float]) -> float
         for attribute in attributes:
             totals["pseudo.pseudo_total_attributes"] += stat.value
             totals[f"pseudo.pseudo_total_{attribute.lower()}"] += stat.value
-        if stat.ref == "#% to all Elemental Resistances":
-            elements = ["Fire", "Cold", "Lightning"]
+        elements = resistance_elements(stat.ref)
+        if len(elements) == 3:
             totals["pseudo.pseudo_total_all_elemental_resistances"] += stat.value
-        elif re.fullmatch(
-            r"#% to (?:Fire|Cold|Lightning|Chaos)"
-            r"(?: and (?:Fire|Cold|Lightning|Chaos))? Resistances?",
-            stat.ref,
-        ):
-            elements = stat.ref.removeprefix("#% to ").rsplit(" ", 1)[0].split(" and ")
-        else:
-            continue
         for element in elements:
             resistances.add(element)
             totals[_RES] += stat.value

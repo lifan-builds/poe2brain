@@ -13,8 +13,8 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from copy import deepcopy
-from dataclasses import dataclass, field
-from functools import cache, partial
+from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
@@ -31,6 +31,13 @@ from poe2brain.config import (
     trade_league,
 )
 from poe2brain.http import TradeRateLimited
+from poe2brain.knowledge.semantics import (
+    DEFENCES,
+    AugmentEffect,
+    excludes_bolts,
+    game_semantics,
+    resistance_elements,
+)
 from poe2brain.models.builds import SlotStatWeights
 from poe2brain.models.common import Poe2Model
 from poe2brain.models.items import (
@@ -41,6 +48,12 @@ from poe2brain.models.items import (
     ParsedMod,
 )
 from poe2brain.models.trade import CraftVsBuyVerdict, TradeListing
+from poe2brain.pob.profile import (
+    BuildSemanticProfile,
+    added_damage_type,
+    combat_variants,
+    global_fire_gain,
+)
 from poe2brain.trade.cart import (
     CartEvaluator,
     CartSlot,
@@ -50,7 +63,6 @@ from poe2brain.trade.cart import (
 )
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import (
-    base_equipment_profile,
     extract_socketed_rune_names,
     natural_gem_level,
     parse_clipboard_item,
@@ -72,7 +84,6 @@ from poe2brain.trade.socketables import (
     SocketableRecommendation,
     _with_runes,
     economy_price_fn,
-    load_augment_catalog,
     recommend_socketables,
 )
 from poe2brain.trade.stat_matcher import (
@@ -588,74 +599,70 @@ def _has_excluded_stat(
     return False
 
 
-_OFF_FIRE = re.compile(r"\bAdds?\b.*?\b(?:Cold|Lightning) Damage\b", re.I)
-_FIRE_GAIN = re.compile(
-    r"\b(?:gain\b.*\bas (?:extra )?fire|converted to fire|avatar of fire)\b", re.I
-)
-_GRENADE_ONLY = re.compile(r"cannot load or fire ammunition|\bgrenade(?:s| skills?)?\b", re.I)
+def _dead_affix(
+    text: str, profile: Mapping[str, Any], semantic: BuildSemanticProfile | None
+) -> bool:
+    if semantic and semantic.dead_damage_types:
+        return semantic.dead_affix(text)
+    element = str(profile.get("damage_type") or "").lower()
+    if element in {"ignite", "fire/ignite"}:
+        element = "fire"
+    # A legacy single-element preference selects flat rolls on the weapon.
+    return (
+        element in {"cold", "fire", "lightning"}
+        and text.lower().startswith("add")
+        and added_damage_type(text) in {"cold", "fire", "lightning"} - {element}
+    )
 
 
 def _equipment_rejection(
-    item: ParsedItem, category: str | None, profile: Mapping[str, Any]
+    item: ParsedItem,
+    category: str | None,
+    profile: Mapping[str, Any],
+    semantic: BuildSemanticProfile | None = None,
+    raw: Mapping[str, Any] | None = None,
 ) -> str | None:
-    if not profile:
+    if not profile and not semantic:
         return None
     defence = str(profile.get("defence") or profile.get("defense") or "").lower()
-    mode = str(profile.get("weapon_mode") or "").lower()
-    if defence or mode or category == "weapon.crossbow":
-        base_class, innate, implicits = base_equipment_profile(item.base_type)
-        if defence and (
-            category in {"armour.helmet", "armour.boots", "armour.gloves", "armour.chest"}
-            or base_class in {"Helmet", "Gloves", "Boots", "Body Armour"}
+    mode = str(profile.get("weapon_mode") or (semantic and semantic.weapon_mode) or "").lower()
+    base = game_semantics().base(item.base_type)
+    base_class = base.item_class if base else _pob_slot_for_category(category)
+    required = semantic.slot_defences.get(base_class) if semantic else None
+    if required and (not base or base.family != required):
+        return "incompatible_defence_base"
+    if defence and base_class in {"Helmet", "Gloves", "Boots", "Body Armour"}:
+        wanted = re.findall(
+            r"armour|evasion|energy_shield",
+            defence.replace("armor", "armour").replace("energy shield", "energy_shield"),
+        )
+        actual = (base.defences if base else set()) or {k for k in DEFENCES if getattr(item, k)}
+        if not wanted:
+            raise ValueError("Use armour, evasion or energy shield for defence.")
+        if semantic and semantic.evasion_to_armour and "armour" in wanted and "evasion" in actual:
+            actual = (actual - {"evasion"}) | {"armour"}
+        if wanted[0] not in actual or not actual.issubset(wanted):
+            return "incompatible_defence_base"
+    if (category == "weapon.crossbow" or base_class == "Crossbow") and (mode or profile):
+        if mode not in ("grenade", "grenades") and excludes_bolts(
+            base, item, raw, prefer_bolts=True
         ):
-            wanted = re.findall(
-                r"armour|evasion|energy_shield",
-                defence.replace("armor", "armour").replace("energy shield", "energy_shield"),
-            )
-            defences = ("armour", "evasion", "energy_shield")
-            actual = {k for k in defences if innate.get(k)} or {
-                k for k in defences if getattr(item, k)
-            }
-            if not wanted:
-                raise ValueError("Use armour, evasion or energy shield for defence.")
-            if wanted[0] not in actual or not actual.issubset(wanted):
-                return "incompatible_defence_base"
-        if (category == "weapon.crossbow" or base_class == "Crossbow") and mode not in (
-            "grenade",
-            "grenades",
-        ):
-            if any(_GRENADE_ONLY.search(line) for line in implicits) or any(
-                "cannot load or fire ammunition" in m.raw_text.lower()
-                or _GRENADE_ONLY.search(m.raw_text)
-                and m.domain == ModDomain.IMPLICIT
-                for m in item.mods
-            ):
-                return "grenade_only_base"
-    if profile.get("physical_thorns") and any(_FIRE_GAIN.search(m.raw_text) for m in item.mods):
-        return "global_fire_gain"
-    if str(profile.get("damage_type")).lower() in {"fire", "ignite", "fire/ignite"} and any(
-        _OFF_FIRE.search(m.raw_text) for m in item.mods
+            return "grenade_only_base"
+    if (profile.get("physical_thorns") or (semantic and semantic.forbid_global_extra_fire)) and any(
+        global_fire_gain(m.raw_text) for m in item.mods
     ):
+        return "global_fire_gain"
+    if any(_dead_affix(m.raw_text, profile, semantic) for m in item.mods):
         return "off_element_damage"
     return None
 
 
-@cache
-def _fire_augment() -> str | None:
-    for augment in load_augment_catalog():
-        for line in augment.slot_effects.get("Weapon", ()):
-            if re.fullmatch(
-                r"Transforms all Cold and Lightning modifiers on the item "
-                r"into equivalent Fire modifiers",
-                line,
-                re.I,
-            ):
-                return augment.name
-    return None
-
-
-def _fire_weapon(
-    item: ParsedItem, raw: Mapping[str, Any] | None, quote: Mapping[str, Any], listing: TradeListing
+def _transform_weapon(
+    transform: tuple[str, AugmentEffect],
+    item: ParsedItem,
+    raw: Mapping[str, Any] | None,
+    quote: Mapping[str, Any],
+    listing: TradeListing,
 ) -> tuple[ParsedItem, dict[str, Any], str] | None:
     """Model a local weapon transformation. Keep the listing and all its trade pins native."""
     _, runes = extract_socketed_rune_names(raw or {}, item.rune_sockets)
@@ -668,9 +675,9 @@ def _fire_weapon(
         or sum(m.domain == ModDomain.RUNE for m in item.mods)
     )
     remaining = item.rune_sockets - occupied - 1
-    augment = _fire_augment()
-    if remaining < 0 or not augment:
+    if remaining < 0:
         return None
+    augment, effect = transform
     unit = quote.get("price_ex")
     opportunity = quote.get("socket_opportunity_cost_ex")
     if not (
@@ -682,7 +689,7 @@ def _fire_weapon(
         if mod.domain == ModDomain.SKILL:
             mods.append(mod)
             continue
-        text = re.sub(r"\b(?:Cold|Lightning)\b", "Fire", mod.raw_text, flags=re.I)
+        text = effect.transform(mod.raw_text)
         mods.append(
             mod.model_copy(update={"raw_text": text, "trade_stat_ids": []})
             if text != mod.raw_text
@@ -699,7 +706,7 @@ def _fire_weapon(
     plan = {
         "socketable": augment,
         "scope": "weapon_only",
-        "global_fire_conversion_pct": 0,
+        f"global_{effect.target.lower()}_conversion_pct": 0,
         "sockets_used": 1,
         "remaining_sockets": remaining,
         "price_ex": unit,
@@ -712,6 +719,31 @@ def _fire_weapon(
     return converted, plan, text
 
 
+def _weapon_conversion(
+    build_archetype: Mapping[str, Any],
+) -> tuple[tuple[str, AugmentEffect] | None, Mapping[str, Any] | None]:
+    for key in build_archetype:
+        element, _, suffix = key.partition("_")
+        if suffix != "conversion" or element not in game_semantics().weapon_transforms:
+            continue
+        quote = build_archetype[key]
+        if not isinstance(quote, Mapping):
+            raise ValueError(f"build_archetype.{key} must be a JSON object.")
+        for price_key in ("price_ex", "socket_opportunity_cost_ex"):
+            if price_key not in quote:
+                continue
+            value = quote[price_key]
+            if (
+                type(value) not in (int, float)
+                or not 0 <= value < math.inf
+                or (price_key == "price_ex" and value == 0)
+            ):
+                sign = "positive" if price_key == "price_ex" else "non-negative"
+                raise ValueError(f"build_archetype.{key}.{price_key} must be finite and {sign}.")
+        return game_semantics().weapon_transforms[element], quote
+    return None, None
+
+
 def _validate_curation_inputs(
     build_archetype: Mapping[str, Any] | None,
     equipped_item: ParsedItem | Mapping[str, Any] | str | None,
@@ -719,23 +751,7 @@ def _validate_curation_inputs(
     """Validate global and per-slot filters before resolving prices or searching."""
     if build_archetype is not None and not isinstance(build_archetype, Mapping):
         raise ValueError("build_archetype (--build-archetype) must be a JSON object.")
-    if build_archetype and "fire_conversion" in build_archetype:
-        quote = build_archetype["fire_conversion"]
-        if not isinstance(quote, Mapping):
-            raise ValueError("build_archetype.fire_conversion must be a JSON object.")
-        for field in ("price_ex", "socket_opportunity_cost_ex"):
-            if field not in quote:
-                continue
-            value = quote[field]
-            if (
-                type(value) not in (int, float)
-                or not 0 <= value < math.inf
-                or (field == "price_ex" and value == 0)
-            ):
-                sign = "positive" if field == "price_ex" else "non-negative"
-                raise ValueError(
-                    f"build_archetype.fire_conversion.{field} must be finite and {sign}."
-                )
+    _weapon_conversion(build_archetype or {})
     if equipped_item is None or isinstance(equipped_item, ParsedItem):
         return equipped_item
     try:
@@ -759,33 +775,29 @@ def _equipped_metric(
     id_weights: Mapping[str, float],
     prop_weights: Mapping[str, float],
     bundle: EE2Bundle,
+    semantic: BuildSemanticProfile | None = None,
 ) -> tuple[float | None, Callable[[ParsedItem], float | None]]:
     """Use the same units for both sides, even if only one weapon has panel DPS."""
-    if str(profile.get("damage_type")).lower() in {"fire", "ignite", "fire/ignite"}:
-        dead = [m for m in equipped.mods if _OFF_FIRE.search(m.raw_text)]
-        if dead:
-            # The current weapon may still have off-element damage in its panel.
-            fire = [
-                m for m in equipped.mods if re.search(r"Adds? .* Fire Damage", m.raw_text, re.I)
-            ]
-            fire_dps = 0.0
-            if fire:
-                if not equipped.attacks_per_second:
+    dead = [m for m in equipped.mods if _dead_affix(m.raw_text, profile, semantic)]
+    if dead:
+        kept = [m for m in equipped.mods if m not in dead]
+        updates = {"mods": kept}
+        if any(m.raw_text.lower().startswith("add") for m in dead):
+            elemental = 0.0
+            for mod in kept:
+                if not mod.raw_text.lower().startswith("add") or added_damage_type(
+                    mod.raw_text
+                ) not in {"cold", "fire", "lightning"}:
+                    continue
+                stat = match_mod_line(mod.raw_text, mod.domain, bundle=bundle)
+                if stat is None or stat.value is None or not equipped.attacks_per_second:
                     return None, lambda _: None
-                for m in fire:
-                    stat = match_mod_line(m.raw_text, m.domain, bundle=bundle)
-                    if stat is None or stat.value is None:
-                        return None, lambda _: None
-                    fire_dps += stat.value * equipped.attacks_per_second
-            equipped = equipped.model_copy(
-                update={
-                    "mods": [m for m in equipped.mods if m not in dead],
-                    "total_dps": equipped.physical_dps + fire_dps
-                    if equipped.physical_dps is not None
-                    else None,
-                    "elemental_dps": fire_dps,
-                }
+                elemental += stat.value * equipped.attacks_per_second
+            updates["elemental_dps"] = elemental
+            updates["total_dps"] = (
+                equipped.physical_dps + elemental if equipped.physical_dps is not None else None
             )
+        equipped = equipped.model_copy(update=updates)
 
     def metric(item: ParsedItem) -> float | None:
         if id_weights or prop_weights:
@@ -794,7 +806,14 @@ def _equipped_metric(
             return item.total_dps
         if equipped.physical_dps is not None:
             return item.physical_dps
-        panels = [key for key in ("armour", "evasion", "energy_shield") if getattr(equipped, key)]
+        if (
+            semantic
+            and semantic.evasion_to_armour
+            and not equipped.energy_shield
+            and (equipped.armour or equipped.evasion)
+        ):
+            return (item.armour or 0) + (item.evasion or 0) if item.armour or item.evasion else None
+        panels = [key for key in DEFENCES if getattr(equipped, key)]
         if len(panels) == 1:
             return getattr(item, panels[0])
         return None
@@ -1888,17 +1907,9 @@ def _evaluate_weighted_item(
             if affix_pin:
                 pinpoints.append((attr_contrib, {"id": affix_pin, "value": {"min": val}}))
 
-        if stat.ref == "#% to all Elemental Resistances":
-            elems = ["Fire", "Cold", "Lightning"]
+        elems = resistance_elements(stat.ref)
+        if len(elems) == 3:
             totals["pseudo.pseudo_total_all_elemental_resistances"] += float(val)
-        elif re.fullmatch(
-            r"#% to (?:Fire|Cold|Lightning|Chaos)"
-            r"(?: and (?:Fire|Cold|Lightning|Chaos))? Resistances?",
-            stat.ref,
-        ):
-            elems = stat.ref.removeprefix("#% to ").rsplit(" ", 1)[0].split(" and ")
-        else:
-            elems = []
         if elems:
             res_pseudo_contrib = 0.0
             for elem in elems:
@@ -3223,7 +3234,9 @@ def _compare_gems(
             continue
         key = _gem_key(item)
         if item.corrupted:
-            natural = natural_gem_level(item.requirements.level or listing.required_level)
+            natural = natural_gem_level(
+                item.requirements.level or listing.required_level, item.base_type
+            )
             if natural and item.gem_level is not None and item.gem_level < natural:
                 if not allow_degraded:
                     reasons[listing.listing_id] = "degraded_gem"
@@ -3348,6 +3361,7 @@ def curate_value_picks(
     pob_objective: str | None = None,
     pob_eval_fn: Callable[[Sequence[dict[str, Any]]], Mapping[str, Mapping[str, Any]]]
     | None = None,
+    build_profile: BuildSemanticProfile | None = None,
     build_archetype: Mapping[str, Any] | None = None,
     equipped_item: ParsedItem | Mapping[str, Any] | str | None = None,
     allow_degraded_gems: bool = False,
@@ -3609,12 +3623,16 @@ def curate_value_picks(
 
     from poe2brain.trade.link_builder import calibrate_filter_band
 
+    variants = {}
+    if build_xml and build_xml.lstrip().startswith("<"):
+        build_profile, variants = combat_variants(build_xml, build_profile)
     profile = build_archetype or {}
-    quote = profile.get("fire_conversion")
+    transform, quote = _weapon_conversion(profile)
     snapshot = None
     if "snapshot" in eff_rate_source or (quote is not None and "price_ex" not in quote):
         snapshot = load_offline_price_snapshot(norm_league, get_cache_dir())
-    if quote is not None and "price_ex" not in quote and (augment := _fire_augment()):
+    if quote is not None and "price_ex" not in quote and transform:
+        augment, _ = transform
         if snapshot and augment in snapshot.prices_ex:
             quote = {
                 **quote,
@@ -3627,14 +3645,13 @@ def curate_value_picks(
     baseline = None
     if equipped_item is not None:
         baseline, measure = _equipped_metric(
-            equipped_item, profile, id_weights, prop_weights, bundle
+            equipped_item, profile, id_weights, prop_weights, bundle, build_profile
         )
 
     def reject_baseline(item: ParsedItem) -> str | None:
         # The clean quote is a 0Q input. Apply the requested bounds to the finished gem.
-        if item.rarity == ItemRarity.GEM and (
-            (min_quality is not None and item.quality < min_quality)
-            or (max_quality is not None and item.quality > max_quality)
+        if (min_quality is not None and item.quality < min_quality) or (
+            max_quality is not None and item.quality > max_quality
         ):
             return "quality_bounds"
         if equipped_item is None:
@@ -3665,14 +3682,17 @@ def curate_value_picks(
     checked = []
     for listing, item, raw in eligible_pairs:
         lid = listing.listing_id
-        reason = gem_reasons.get(lid) or _equipment_rejection(item, trade_cat, profile)
+        reason = gem_reasons.get(lid) or _equipment_rejection(
+            item, trade_cat, profile, build_profile, raw
+        )
         cost = listing.price_exalted
         if (
             reason == "off_element_damage"
             and quote is not None
+            and transform
             and (trade_cat or "").startswith("weapon.")
         ):
-            converted = _fire_weapon(item, raw, quote, listing)
+            converted = _transform_weapon(transform, item, raw, quote, listing)
             if converted is None:
                 reason = "conversion_unavailable"
             else:
@@ -3680,7 +3700,7 @@ def curate_value_picks(
                 item, plan, item_text = converted
                 socket_plans[lid] = plan
                 cost = plan["total_ex"]
-                reason = _equipment_rejection(item, trade_cat, profile)
+                reason = _equipment_rejection(item, trade_cat, profile, build_profile, raw)
                 if not reason and (
                     _has_excluded_stat(item, excluded, bundle)
                     or (accept_mods and not accept_mods([m.raw_text for m in item.mods]))
@@ -3765,6 +3785,8 @@ def curate_value_picks(
         "unverified_steps": unverified,
     }
 
+    if build_profile:
+        receipt["build_profile"] = build_profile.model_dump(mode="json")
     dead_by_id: dict[str, list[str]] = {}
     if trade_cat == "jewel":
         dead_weights = id_weights if not is_auto_default_jewel_weights else {}
@@ -4039,15 +4061,38 @@ def curate_value_picks(
         or _normalize_pob_equip_slot(slot)
         or slot
     )
-    pob_active = _evaluate_pob_deltas(
-        records,
-        build_xml=build_xml,
-        build_service=build_service,
-        build_slot=build_slot,
-        equip_slot=resolved_target_slot,
-        pob_objective=effective_pob_objective,
-        pob_eval_fn=pob_eval_fn,
-    )
+
+    def evaluate(candidates: list[_CandidateRecord], xml: str | None) -> bool:
+        return _evaluate_pob_deltas(
+            candidates,
+            build_xml=xml,
+            build_service=build_service,
+            build_slot=build_slot,
+            equip_slot=resolved_target_slot,
+            pob_objective=effective_pob_objective,
+            pob_eval_fn=pob_eval_fn,
+        )
+
+    if variants and records and pob_eval_fn is None:
+        # Rank by the state that does not assume nearby enemies. Measure both
+        # from the original asks, including independent top-off costs.
+        results = {}
+        for i, (label, xml) in reversed(list(enumerate(variants.items()))):
+            candidates = [replace(r) for r in records] if i else records
+            measured = evaluate(candidates, xml)
+            if not i:
+                pob_active = measured
+            results[label] = {
+                r.listing.listing_id: {
+                    "gain_pct": r.pob_gain_pct,
+                    "ehp_gain_pct": r.ehp_gain_pct,
+                    "is_brick": r.is_pob_brick,
+                }
+                for r in candidates
+            }
+        receipt["combat_evaluations"] = results
+    else:
+        pob_active = evaluate(records, build_xml)
     if max_price_exalted is not None:
         affordable = [r for r in records if _effective_cost_ex(r) <= max_price_exalted]
         if removed := len(records) - len(affordable):
@@ -4335,7 +4380,7 @@ def curate_value_picks(
             quality=p_item.quality,
             rune_sockets=p_item.rune_sockets,
             gem_level=p_item.gem_level,
-            natural_gem_level=natural_gem_level(p_item.requirements.level)
+            natural_gem_level=natural_gem_level(p_item.requirements.level, p_item.base_type)
             if p_item.gem_level
             else None,
             gem_sockets=p_item.gem_sockets,
@@ -4547,6 +4592,7 @@ def _build_stat_desc_pass(
 def search_and_curate_picks(
     *,
     include_semi_finished: bool = False,
+    build_profile: BuildSemanticProfile | None = None,
     build_archetype: Mapping[str, Any] | None = None,
     equipped_item: ParsedItem | Mapping[str, Any] | str | None = None,
     allow_degraded_gems: bool = False,
@@ -4941,7 +4987,7 @@ def search_and_curate_picks(
             ):
                 gem = parse_fetch_item(raw)
                 if gem.quality >= 20 and (key := _gem_key(gem)):
-                    natural = natural_gem_level(gem.requirements.level)
+                    natural = natural_gem_level(gem.requirements.level, gem.base_type)
                     gem_targets.add((key[0], max(key[1], natural or key[1]), key[2]))
         if gem_targets and retry_after is None:
             if gcp_price_ex is None and "gcp" in fallback_slugs:
@@ -5032,6 +5078,7 @@ def search_and_curate_picks(
             inexact=pass1_resp.inexact,
             base_query=payload,
             build_xml=from_build,
+            build_profile=build_profile,
             build_service=build_service,
             build_slot=build_slot,
             equip_slot=target_slot,
@@ -5061,17 +5108,22 @@ def search_and_curate_picks(
 
             try:
                 accept_mods = _mod_filter(exclude_mods, require_any_stat)
+                inferred = report.market_summary.verification_receipt.get("build_profile")
+                semantic = (
+                    BuildSemanticProfile.model_validate(inferred) if inferred else build_profile
+                )
+
                 if equipped_item is not None:
                     bundle = get_default_bundle()
                     ids, props, _ = _resolve_stat_weights_map(
                         eff_weights, category=report.category, base_query=payload, bundle=bundle
                     )
                     baseline, measure = _equipped_metric(
-                        equipped_item, build_archetype or {}, ids, props, bundle
+                        equipped_item, build_archetype or {}, ids, props, bundle, semantic
                     )
 
                 def accept_equipment(item: ParsedItem) -> bool:
-                    if _equipment_rejection(item, report.category, build_archetype or {}):
+                    if _equipment_rejection(item, report.category, build_archetype or {}, semantic):
                         return False
                     if equipped_item is None:
                         return True
@@ -5093,7 +5145,7 @@ def search_and_curate_picks(
                     reject_listing=_listing_exclusions(max_level, exclude_bases, accept_mods),
                     accept_mods=accept_mods,
                     accept_equipment=accept_equipment
-                    if build_archetype or equipped_item is not None
+                    if build_archetype or semantic or equipped_item is not None
                     else None,
                 )
                 report.craft_vs_buy = CraftVsBuyVerdict.model_validate(comparison["craft_vs_buy"])
@@ -5274,6 +5326,7 @@ def curate_shopping_list(
     shopping_list: Sequence[Mapping[str, Any]],
     *,
     include_semi_finished: bool = False,
+    build_profile: BuildSemanticProfile | None = None,
     build_archetype: Mapping[str, Any] | None = None,
     equipped_item: ParsedItem | Mapping[str, Any] | str | None = None,
     allow_degraded_gems: bool = False,
@@ -5406,6 +5459,7 @@ def curate_shopping_list(
         min_p = spec.get("min_price")
 
         slot_filters: dict[str, Any] = {
+            "build_profile": build_profile,
             "build_archetype": spec.get("build_archetype", build_archetype),
             "equipped_item": spec.get("equipped_item", equipped_item),
             "allow_degraded_gems": spec.get("allow_degraded_gems", allow_degraded_gems),

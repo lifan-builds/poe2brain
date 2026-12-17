@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from poe2brain.crafting.pool_catalog import _RANGE_OR_NUM_TOKEN_RE, _split_stat_clauses
+from poe2brain.crafting.pool_catalog import _RANGE_OR_NUM_TOKEN_RE, ModEntry, _split_stat_clauses
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem, ParsedMod
 from poe2brain.trade.item_parser import parsed_item_to_pob2_text
 
@@ -72,3 +72,18 @@ def synthesize_expected_item(parsed_item: ParsedItem, finishing_plan: dict[str, 
     for step in finishing_plan["steps"]:
         item = apply_finishing_step(item, step)
     return parsed_item_to_pob2_text(item)
+
+
+def apply_minimum_roll(item: ParsedItem, entry: ModEntry, remove_indices: list[int]) -> ParsedItem:
+    """Synthesize a guaranteed floor with each variable on its lowest roll."""
+    return apply_finishing_step(
+        item,
+        {
+            "remove_indices": remove_indices,
+            "rolled_mod": _RANGE_OR_NUM_TOKEN_RE.sub(lambda m: m["lo"] or m[0], entry.stat_text),
+            "domain": ModDomain.DESECRATED
+            if entry.source_pool == "desecrated"
+            else ModDomain.EXPLICIT,
+            "rarity": item.rarity,
+        },
+    )

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH, get_cache_dir
+from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH, get_cache_dir, normalize_league_name
 from poe2brain.filters.coop import (
     _SKILL_IMPLICIT_WEAPON_CLASSES as _SKILL_IMPLICIT_WEAPON_CLASSES,
 )
@@ -100,49 +100,13 @@ from poe2brain.models.filters import (
     StrictnessTier,
     VisualThemeSpec,
 )
+from poe2brain.trade.economy_sources import market_prices
 from poe2brain.trade.price_snapshot import _read_json, load_offline_market_payload
 
 if TYPE_CHECKING:
     from poe2brain.filters.cn_very_strict import LiveFilterResult
     from poe2brain.pob.service import BuildService
     from poe2brain.trade.economy import EconomyService
-
-
-_UNIQUE_PRICE_CATEGORIES: tuple[str, ...] = (
-    "accessory",
-    "armour",
-    "flask",
-    "jewel",
-    "weapon",
-    "sanctum",
-)
-
-
-def _prices_from_market_slice(
-    payload: Mapping[str, Any],
-) -> tuple[dict[str, float], dict[str, list[float]]]:
-    """Stackable `{name: ex}` and unique `{base_type: [ex, ...]}` from a market-data slice."""
-    prices: dict[str, float] = {}
-    unique_base_prices: dict[str, list[float]] = {}
-    for row in payload.get("entries") or []:
-        quote = row.get("quote") if isinstance(row, Mapping) else None
-        ex = quote.get("exalted") if isinstance(quote, Mapping) else None
-        if not isinstance(ex, (int, float)) or ex <= 0:
-            continue
-        if row.get("category") in _UNIQUE_PRICE_CATEGORIES and row.get("base_type"):
-            unique_base_prices.setdefault(str(row["base_type"]), []).append(float(ex))
-        elif row.get("name"):
-            prices[str(row["name"])] = float(ex)
-    crafting = payload.get("crafting_prices_ex")
-    if isinstance(crafting, Mapping):
-        for k, v in crafting.items():
-            if isinstance(v, (int, float)) and v > 0:
-                prices.setdefault(str(k), float(v))
-    rates = payload.get("rates") if isinstance(payload.get("rates"), Mapping) else {}
-    if isinstance(rates.get("divine_exalted"), (int, float)) and rates["divine_exalted"] > 0:
-        prices["Divine Orb"] = float(rates["divine_exalted"])
-    prices["Exalted Orb"] = 1.0
-    return prices, unique_base_prices
 
 
 class FilterGenerator:
@@ -173,7 +137,12 @@ class FilterGenerator:
         with neither, prices stay empty and the filter uses class-default tiers.
         """
         payload, source = self.market_slice(league, use_live_economy=use_live_economy)
-        prices, unique_base_prices = _prices_from_market_slice(payload) if payload else ({}, {})
+        market = market_prices(payload)
+        prices = market.currency if payload else {}
+        unique_base_prices = {}
+        for _, base, value in market.uniques:
+            if value:
+                unique_base_prices.setdefault(base, []).append(value)
         if price_overrides_exalted:
             for k, v in price_overrides_exalted.items():
                 prices[k] = float(v)
@@ -189,13 +158,14 @@ class FilterGenerator:
         self, league: str, *, use_live_economy: bool, offline_snapshot: Path | None = None
     ) -> tuple[Mapping[str, Any], str]:
         """Keep unique names and base types together until the preset decides how to group them."""
+        league = normalize_league_name(league)
         if offline_snapshot is not None:
             payload = _read_json(offline_snapshot)
             if not isinstance(payload, dict) or not (
                 "entries" in payload or "crafting_prices_ex" in payload
             ):
                 raise ValueError("Expected a market slice with entries or crafting_prices_ex")
-            if payload.get("league", league) != league:
+            if normalize_league_name(payload.get("league", league)) != league:
                 raise ValueError(f"Snapshot league does not match {league!r}")
             return payload, f"offline snapshot as of {payload.get('updated_at') or 'unknown date'}"
         if use_live_economy:

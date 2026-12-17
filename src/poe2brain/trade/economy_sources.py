@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import math
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +18,7 @@ from urllib.parse import quote, urljoin
 import httpx
 
 from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH
+from poe2brain.knowledge.patch_deltas import item_renames
 from poe2brain.models.common import Poe2Model
 from poe2brain.models.trade import CurrencyQuote
 
@@ -276,6 +278,11 @@ def _candidate_alias_slugs(query: str) -> list[str]:
     raw_lower = query.strip().lower()
     slug = normalize_market_slug(query)
     candidates: list[str] = []
+    for old, current in item_renames().items():
+        if slug == normalize_market_slug(old):
+            candidates.append(normalize_market_slug(current))
+        elif slug == normalize_market_slug(current):
+            candidates.extend([slug, normalize_market_slug(old)])
 
     for token in (raw_lower, slug, raw_lower.replace("-", "_")):
         mapped = DIRECT_SLUG_ALIASES.get(token)
@@ -498,7 +505,7 @@ class _LeagueSnapshot:
 def _positive_float(val: Any) -> float | None:
     if isinstance(val, (int, float)):
         fval = float(val)
-        if fval > 0:
+        if math.isfinite(fval) and fval > 0:
             return fval
     return None
 
@@ -820,10 +827,7 @@ def fetch_remote_market_snapshot(
     target_low = league.strip().lower()
     slice_info: Mapping[str, Any] | None = None
     for sl in manifest.get("slices") or []:
-        if (
-            isinstance(sl, Mapping)
-            and str(sl.get("league") or "").strip().lower() == target_low
-        ):
+        if isinstance(sl, Mapping) and str(sl.get("league") or "").strip().lower() == target_low:
             slice_info = sl
             break
     if slice_info is None:
@@ -946,9 +950,7 @@ def fetch_live_source_payloads(
 
     def _load_ninja(extype: str) -> tuple[str, dict[str, Any] | None, Exception | None]:
         try:
-            payload = get_exchange_overview_fn(
-                extype, league=league, force_refresh=force_refresh
-            )
+            payload = get_exchange_overview_fn(extype, league=league, force_refresh=force_refresh)
             return extype, payload, None
         except (httpx.HTTPError, OSError) as exc:
             return extype, None, exc
@@ -1239,9 +1241,7 @@ def sanitize_crafting_quotes(
         for required_slug in REQUIRED_CRAFTING_SLUGS:
             if required_slug not in bulk:
                 q_req = by_id.get(required_slug)
-                bulk[required_slug] = (
-                    q_req if (q_req is not None and q_req.exalted > 0) else None
-                )
+                bulk[required_slug] = q_req if (q_req is not None and q_req.exalted > 0) else None
 
     # Register clean crafting lever / full-name aliases without clobbering priced entries
     for alias_key, target_slug in DIRECT_SLUG_ALIASES.items():
@@ -1598,8 +1598,10 @@ def _build_league_snapshot(
                 _register_alias(display_name, target_id)
                 if base_type:
                     _register_alias(f"{display_name} {base_type}", target_id)
-            if details_id and details_id not in entries_by_id and (
-                not suffix or details_id not in (base_slug, identity)
+            if (
+                details_id
+                and details_id not in entries_by_id
+                and (not suffix or details_id not in (base_slug, identity))
             ):
                 _register_alias(details_id, target_id)
 
@@ -1760,3 +1762,57 @@ def load_snapshot_from_dict(
         alias_to_id=alias_to_id,
         updated_at=str(payload["updated_at"]) if payload.get("updated_at") else None,
     )
+
+
+def inflation_guard(scout: float | None, ninja: float | None, drift: float | None) -> bool:
+    """Flag a daily Divine move of 10% or a 5% disagreement between indexes."""
+    return (drift is not None and abs(drift) >= 10) or (
+        scout is not None and ninja is not None and abs(scout - ninja) >= 0.05 * min(scout, ninja)
+    )
+
+
+@dataclass(frozen=True)
+class MarketPrices:
+    currency: dict[str, float]
+    uniques: list[tuple[str, str, float | None]]
+    inflation_guard: bool
+
+
+def market_prices(payload: Mapping[str, Any]) -> MarketPrices:
+    """Use publisher-sanitized crafting quotes and preserve unpriced unique identities."""
+    rates = payload.get("rates") or {}
+    scout = _positive_float(rates.get("divine_exalted"))
+    ninja = _positive_float(rates.get("ninja_divine_exalted"))
+    currency = {}
+    uniques = []
+    renames = item_renames()
+    sanitized = payload.get("crafting_prices_ex") or {}
+    for row in payload.get("entries") or ():
+        name = row.get("name")
+        if not name:
+            continue
+        category = row.get("category")
+        ex = _positive_float((row.get("quote") or {}).get("exalted"))
+        if category in POE2SCOUT_UNIQUE_CATEGORIES or category == "unique":
+            base = row.get("base_type") or ""
+            uniques.append((name, renames.get(base.lower(), base), ex))
+            continue
+        if row.get("id") == "divine" or name == "Divine Orb":
+            scout = _positive_float(row.get("scout_exalted")) or scout
+            ninja = _positive_float(row.get("ninja_exalted")) or ninja
+        if category in {"precursortablets", "uncutgems", "lineagesupportgems", "waystones"}:
+            continue
+        if sanitized and category in CRAFTING_CATEGORIES:
+            ex = _positive_float(sanitized.get(name, sanitized.get(row.get("id"), ex)))
+        if ex:
+            key = renames.get(name.lower(), name)
+            currency[key] = max(ex, currency.get(key, ex))
+    for key, raw in sanitized.items():
+        if ex := _positive_float(raw):
+            currency[renames.get(key.lower(), key)] = ex
+    for name, key in (("Divine Orb", "divine_exalted"), ("Chaos Orb", "chaos_exalted")):
+        if ex := _positive_float(rates.get(key)):
+            currency[name] = ex
+    currency["Exalted Orb"] = 1.0
+    guarded = inflation_guard(scout, ninja, payload.get("divine_exalted_drift_24h_pct"))
+    return MarketPrices(currency, uniques, guarded)

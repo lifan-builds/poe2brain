@@ -2,13 +2,14 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from typing import Any
 
 from poe2brain.config import POE2_PATCH
+from poe2brain.knowledge.semantics import game_semantics
+from poe2brain.knowledge.semantics import natural_gem_level as natural_gem_level
 from poe2brain.models.common import AffixSide, StatRollRange
 from poe2brain.models.items import (
     ItemRarity,
@@ -368,35 +369,9 @@ _UNRECOGNIZED_CHECK_DOMAINS = frozenset(
 )
 
 
-@lru_cache(maxsize=512)
 def base_equipment_profile(base_type: str) -> tuple[str, Mapping[str, Any], tuple[str, ...]]:
-    """Use innate properties and implicits, before any local or socketed modifiers."""
-    from poe2brain.knowledge.db import GamedataDB
-
-    with GamedataDB() as db:
-        row = db.query_one(
-            "SELECT item_class,properties_json,implicits_json FROM base_items "
-            "WHERE name = ? COLLATE NOCASE ORDER BY is_live_poe2 DESC LIMIT 1",
-            (base_type,),
-        )
-    if not row:
-        return "", {}, ()
-    return (
-        row["item_class"],
-        json.loads(row["properties_json"]),
-        tuple(json.loads(row["implicits_json"])),
-    )
-
-
-# Skill gem levelRequirement progression in PoB2 Data/Skills/act_*.lua.
-# Corruption changes the displayed gem level but retains the original requirement.
-_GEM_REQUIREMENTS = (0, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90)
-
-
-def natural_gem_level(required_level: int | None) -> int | None:
-    if not required_level or required_level not in _GEM_REQUIREMENTS:
-        return None
-    return _GEM_REQUIREMENTS.index(required_level) + 1
+    base = game_semantics().base(base_type)
+    return (base.item_class, base.properties, base.implicits) if base else ("", {}, ())
 
 
 @lru_cache(maxsize=512)

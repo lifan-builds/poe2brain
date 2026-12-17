@@ -74,6 +74,7 @@ from poe2brain.trade.arbitrage_recipes import (
     scan_fragment_and_splinter_sets as _scan_fragment_and_splinter_sets,
 )
 from poe2brain.trade.economy import EconomyService, _LeagueSnapshot
+from poe2brain.trade.economy_sources import inflation_guard as _inflation_guard
 from poe2brain.trade.trade2_client import Trade2Client
 
 __all__ = [
@@ -128,12 +129,6 @@ def _divine_indexes(snap: _LeagueSnapshot) -> tuple[float, float | None]:
     )
 
 
-def _inflation_guard(scout: float, ninja: float | None, drift: float | None) -> bool:
-    return (drift is not None and abs(drift) >= 10) or (
-        ninja is not None and abs(scout - ninja) >= 0.05 * min(scout, ninja)
-    )
-
-
 def _cross_book_evidence(
     opportunities: list[ArbitrageOpportunity],
     traps: list[ArbitrageTrapWarning],
@@ -169,7 +164,7 @@ def _craft_opportunity(result: dict[str, Any], div_ex: float) -> ArbitrageOpport
     gold = (result["base_fee"] or 0) + result["material_gold"]
     steps = [f"Buy {result['base_type']}.", *[f"{n}x {key}" for key, n in materials.items()]]
     if gem:
-        steps.append("Only on a corruption +1, apply Uncut Skill Gem Lv20 for Lv21 6L 20Q.")
+        steps.append(f"Only on a corruption +1, apply {result['uncut']} Lv20 for Lv21 6L 20Q.")
     return ArbitrageOpportunity(
         id=f"{result['kind']}:{result['base_id']}",
         title=f"{result['base_type']} · {result['kind'].replace('_', ' ')}",

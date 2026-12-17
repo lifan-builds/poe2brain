@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 from poe2brain.config import BUNDLED_DATA_DIR, POE2_PATCH, get_gamedata_db_path
-from poe2brain.knowledge.patch_deltas import get_1_0_rename_map
+from poe2brain.knowledge.patch_deltas import get_1_0_rename_map, item_renames
 
 VALID_BLOCK_TYPES: frozenset[str] = frozenset({"Show", "Hide", "Minimal"})
 
@@ -264,12 +264,7 @@ REMOVED_1_0_VISION_RUNES: frozenset[str] = frozenset(
     }
 )
 
-RENAMED_1_0_BASETYPES: dict[str, str] = {
-    "ancient greatblade": "Chieftain Sword",
-    "legacy of a worthy foe": "Legacy of Eyes of the Runefather",
-    "rune of acrobatics": "Rune of Liberation",
-    "sword spear": "Bladed Spear",
-}
+RENAMED_1_0_BASETYPES = item_renames().copy()
 
 RENAMED_1_0_SUPPORT_GEMS: dict[str, str] = {
     "accelerated growth ii": "Malignant Growth",

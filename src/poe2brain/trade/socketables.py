@@ -4,19 +4,18 @@
 
 from __future__ import annotations
 
-import json
 import math
 import re
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
 from typing import Any
 
 import httpx
 from pydantic import Field
 
 from poe2brain.config import DEFAULT_LEAGUE
+from poe2brain.knowledge.semantics import AugmentEntry, game_semantics
 from poe2brain.models.common import Poe2Model
 from poe2brain.trade.cart import EHP_WEIGHT, CartEvaluator, cart_gain
 
@@ -50,44 +49,12 @@ class SocketableRecommendation(Poe2Model):
     simulation_error: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
-@dataclass(frozen=True, slots=True)
-class AugmentEntry:
-    name: str
-    augment_type: str
-    required_level: int
-    limit_count: int | None
-    slot_effects: Mapping[str, Sequence[str]]
-
-
 def _norm(token: str) -> str:
     return token.strip().lower().removesuffix("s")
 
 
 def load_augment_catalog() -> list[AugmentEntry]:
-    """Live Runes and Soul Cores with per-slot effects from the bundled gamedata SQLite."""
-    from poe2brain.knowledge.db import GamedataDB
-
-    with GamedataDB() as db:
-        rows = db.query_all(
-            """
-            SELECT name, augment_type, required_level, limit_count, slot_effects_json
-            FROM augments
-            WHERE is_live_poe2 = 1
-              AND augment_type IN ('Rune', 'Soul Core')
-              AND name NOT LIKE '[DNT%'
-            ORDER BY name
-            """
-        )
-    return [
-        AugmentEntry(
-            name=str(r["name"]),
-            augment_type=str(r["augment_type"]),
-            required_level=int(r["required_level"] or 0),
-            limit_count=r["limit_count"],
-            slot_effects=json.loads(r["slot_effects_json"] or "{}"),
-        )
-        for r in rows
-    ]
+    return list(game_semantics().augments.values())
 
 
 def augment_slot_tokens(trade_category: str | None) -> frozenset[str]:
@@ -101,9 +68,7 @@ def augment_slot_tokens(trade_category: str | None) -> frozenset[str]:
     tokens.add("all equipment")
     if trade_category.startswith("weapon."):
         tokens.add("weapon")
-        tokens.add(
-            "caster weapon" if trade_category in _CASTER_CATEGORIES else "martial weapon"
-        )
+        tokens.add("caster weapon" if trade_category in _CASTER_CATEGORIES else "martial weapon")
     elif trade_category.startswith("armour.") and trade_category != "armour.quiver":
         tokens.add("armour")
     return frozenset(tokens)

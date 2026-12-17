@@ -12,11 +12,10 @@ from typing import Any
 
 from poe2brain.filters.grammar import (
     REMOVED_1_0_VISION_RUNES,
-    RENAMED_1_0_BASETYPES,
     FilterGamedataIndex,
 )
 from poe2brain.filters.sections import FUNGIBLE_FILTER_CLASSES
-from poe2brain.trade.economy_sources import POE2SCOUT_UNIQUE_CATEGORIES
+from poe2brain.trade.economy_sources import market_prices
 
 CURRENCY_CLASSES = (FUNGIBLE_FILTER_CLASSES - {"Tablet"}) | {
     "Currency",
@@ -36,22 +35,18 @@ class PriceTiers:
     shared_max_ex: dict[str, float | None]
     thresholds: dict[str, float]
     skipped: list[str]
+    inflation_guard: bool = False
 
     def summary(self) -> dict[str, Any]:
         return {
             "thresholds_ex": self.thresholds,
+            "inflation_guard": self.inflation_guard,
             "currency": {k: len(v) for k, v in self.currency.items()},
             "unique": {k: len(v) for k, v in self.unique.items()},
             "multi_unique_ambiguous": {k: len(v) for k, v in self.shared.items()},
             "shared_max_ex": self.shared_max_ex,
             "skipped_market_names": self.skipped,
         }
-
-
-def _price(value: Any) -> float | None:
-    if isinstance(value, (int, float)) and math.isfinite(value) and value > 0:
-        return float(value)
-    return None
 
 
 def tier_prices(
@@ -71,8 +66,8 @@ def tier_prices(
     names = {b: set(ns) for b, ns in index.uniques_by_basetype.items() if b in valid}
     maxima: dict[str, float] = {}
 
-    def currency(name: str, value: float, *, fallback: bool = False) -> None:
-        base = RENAMED_1_0_BASETYPES.get(name.lower(), name)
+    market = market_prices(payload)
+    for base, value in market.currency.items():
         classes = index.basetype_to_classes.get(base, frozenset())
         # Map fragments and vault keys have client records but no live flag.
         if (
@@ -84,43 +79,20 @@ def tier_prices(
                 and not classes & {"Map Fragments", "Vault Keys", "Breachstones", "Incubators"}
             )
         ):
-            if not fallback:
-                skipped.add(name)
-            return
-        if not fallback or base not in prices:
-            prices[base] = max(value, prices.get(base, value))
+            if base not in (payload.get("crafting_prices_ex") or {}):
+                skipped.add(base)
+            continue
+        prices[base] = value
 
-    for row in payload.get("entries") or []:
-        name = row["name"]
-        value = _price((row.get("quote") or {}).get("exalted"))
-        category = row.get("category")
-        if category in POE2SCOUT_UNIQUE_CATEGORIES or category == "unique":
-            base = row.get("base_type")
-            if base not in valid:
-                if value:
-                    skipped.add(f"{name} ({base})")
-                continue
-            # A corrupted quote for the same unique is not another possible identity.
-            names.setdefault(base, set()).add(name.removesuffix(" (Corrupted)"))
+    for name, base, value in market.uniques:
+        if base not in valid:
             if value:
-                maxima[base] = max(value, maxima.get(base, value))
-        elif value and category not in {
-            "precursortablets",
-            "uncutgems",
-            "lineagesupportgems",
-            "waystones",
-        }:
-            currency(name, value)
+                skipped.add(f"{name} ({base})")
+            continue
+        names.setdefault(base, set()).add(name.removesuffix(" (Corrupted)"))
+        if value:
+            maxima[base] = max(value, maxima.get(base, value))
 
-    for name, raw in (payload.get("crafting_prices_ex") or {}).items():
-        if value := _price(raw):
-            currency(name, value, fallback=True)
-
-    rates = payload.get("rates") or {}
-    for name, key in (("Divine Orb", "divine_exalted"), ("Chaos Orb", "chaos_exalted")):
-        if value := _price(rates.get(key)):
-            prices[name] = value
-    prices["Exalted Orb"] = 1.0
     thresholds = {
         "T0": min(100, prices["Divine Orb"] / 2) if "Divine Orb" in prices else 100,
         "T1": min(25, prices.get("Chaos Orb", 25)),
@@ -139,7 +111,11 @@ def tier_prices(
         if base in CHASE:
             bucket = "T0" if base in prices else "chase_unpriced"
         else:
-            bucket = "hide" if prices[base] < min_currency_ex else tier(prices[base])
+            bucket = (
+                "hide"
+                if not market.inflation_guard and prices[base] < min_currency_ex
+                else tier(prices[base])
+            )
         currencies[bucket].append(base)
 
     unique: dict[str, list[str]] = defaultdict(list)
@@ -152,10 +128,12 @@ def tier_prices(
             shared_max[base] = ex
         elif ex is None:
             unique["unpriced"].append(base)
-        elif ex < min_unique_ex:
+        elif not market.inflation_guard and ex < min_unique_ex:
             # A market-only base cannot prove that this is the sole possible drop.
             unique["hide" if base in index.uniques_by_basetype else "unconfirmed"].append(base)
         else:
             unique[tier(ex)].append(base)
 
-    return PriceTiers(currencies, unique, shared, shared_max, thresholds, sorted(skipped))
+    return PriceTiers(
+        currencies, unique, shared, shared_max, thresholds, sorted(skipped), market.inflation_guard
+    )

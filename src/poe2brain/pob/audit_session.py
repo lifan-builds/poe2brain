@@ -19,10 +19,10 @@ from poe2brain.pob.audit_synergies import (
     _group_on_weapon_set,
     _item_label,
     _item_mod_lines,
-    _live_gem_catalog,
     _lookup_combo_skill_metadata,
     detect_unmodeled_combo_factors,
 )
+from poe2brain.pob.profile import HELMET, THORNS, BuildSemanticProfile, global_fire_gain
 from poe2brain.pob.slots import WEAPON_SETS, weapon_set_for_slot
 
 _Record = Mapping[str, Any]
@@ -30,34 +30,14 @@ _CURSE_CAP = "skill_curses_cannot_apply_to_targets_above_level"
 _HEAT = re.compile(r"\bconsumes? \d+ Heat\b", re.I)
 _HEAT_PASSIVE = re.compile(r"^Skills consuming Heat\b", re.I)
 _GRENADE = re.compile(r"\bGrenades?\b", re.I)
-_FLASK = re.compile(
-    r"\b(?:used (?:a )?|while using (?:a )?|during (?:the )?effect of (?:your |any )?)"
-    r"(?:Life )?Flask\b|\bduring (?:any )?(?:Life )?Flask effect\b"
-    r"|\brecovery from your Flasks to also apply\b",
-    re.I,
-)
 _FLASK_FIX = (
     'For a Life Flask uptime test, set Flask 1 active="true" and conditionUsingLifeFlask="true".'
-)
-_HELMET = re.compile(
-    r"Immune to (Bleeding|Poison) if Equipped Helmet has higher (Armour|Evasion Rating) than "
-    r"(Evasion Rating|Armour)",
-    re.I,
-)
-_ROLL = r"(?:\d+(?:\.\d+)?|\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\))"
-_THORNS = re.compile(rf"^(?:(?:Adds? )?{_ROLL} to {_ROLL}|Gain) Physical Thorns damage\b", re.I)
-# Thorns is a hit, but isn't an attack, spell or skill. Match the subject as well
-# as the damage type so "Skills consuming Heat Gain ..." never becomes global.
-_GLOBAL_FIRE = re.compile(
-    rf"^(?:(?:You )?Gain {_ROLL}% of (?:Physical )?Damage as Extra Fire Damage"
-    rf"|{_ROLL}% of (?:Physical )?Damage Converted to Fire Damage)"
-    r"(?:$| (?:if|while|against|for every|during|per|Deal no Non-Fire Damage)\b)",
-    re.I,
 )
 
 
 @dataclass
 class SessionFindings:
+    profile: BuildSemanticProfile | None = None
     warnings: list[UnmodeledMechanicWarning] = field(default_factory=list)
     node_notes: dict[int, str] = field(default_factory=dict)
 
@@ -147,9 +127,9 @@ def _oil_warning(
     for name, lines, ws in sources:
         for text in lines:
             line = " ".join(re.sub(r"\{[^}]*\}", "", text).split())
-            if _THORNS.search(line):
+            if THORNS.search(line):
                 thorns.append((name, ws))
-            if _GLOBAL_FIRE.search(line) or line.lower() == "avatar of fire":
+            if global_fire_gain(line):
                 fire.append((name, ws))
             if "gain its modifiers" in line.lower() and "rare monster" in line.lower():
                 theft.append(name)
@@ -175,7 +155,7 @@ def _oil_warning(
 def _helmet_warning(
     name: str, stat: str, helmet: _Record | None, raw: _Record
 ) -> UnmodeledMechanicWarning | None:
-    match = _HELMET.fullmatch(stat)
+    match = HELMET.fullmatch(stat)
     if not match or not helmet:
         return None
     ailment, higher, lower = match.groups()
@@ -201,7 +181,8 @@ def session_findings(
     config = summary.get("config") or {}
     raw = summary.get("rawStats") or summary.get("raw_pob_stats") or {}
     groups = (summary.get("skills") or {}).get("socketGroups") or ()
-    found = SessionFindings()
+    profile = BuildSemanticProfile.from_summary(summary)
+    found = SessionFindings(profile=profile)
     gems = []
     for group in groups:
         if not group.get("enabled", True):
@@ -221,15 +202,9 @@ def session_findings(
         if path.is_file()
         else {}
     )
-    descriptions = _live_gem_catalog(name for name, _, _ in gems)
-    flask_sources = set()
     matches = {"Heat-consuming": defaultdict(set), "Grenade": defaultdict(set)}
     oil = False
     for name, gem, bound in gems:
-        if any(
-            _FLASK.search(g["description"]) for g in descriptions.get(name.lower(), {}).values()
-        ):
-            flask_sources.add(name)
         if gem.get("isSupport"):
             continue
         meta = metadata.get(name.lower())
@@ -260,8 +235,6 @@ def session_findings(
         ws = sets.get(nid)
         for text in stats:
             stat = " ".join(text.split())
-            if _FLASK.search(stat):
-                flask_sources.add(name)
             if warning := _helmet_warning(name, stat, helmet, raw):
                 found.warnings.append(warning)
                 found.node_notes[nid] = warning.reason
@@ -302,7 +275,7 @@ def session_findings(
                 f"Bind {target} to Weapon Set {ws} or move the passives.",
             )
         )
-    found.warnings.extend(_flask_warnings(config, items, flask_sources))
+    found.warnings.extend(_flask_warnings(config, items, set(profile.flask_sources)))
     if oil and (warning := _oil_warning(items, tree, passives, sets)):
         found.warnings.append(warning)
     if include_combo:
