@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import math
+import re
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from copy import deepcopy
 from typing import Any
@@ -11,9 +13,15 @@ from typing import Any
 from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
 from poe2brain.models.items import ModDomain, ParsedItem
 from poe2brain.models.trade import CraftVsBuyVerdict, TradeListing
+from poe2brain.trade.item_parser import base_equipment_profile
 from poe2brain.trade.link_builder import SORT_PRESETS, build_weighted_sum_trade_query
 from poe2brain.trade.ranking import budget_sort, price_filter, search_budget
-from poe2brain.trade.trade2_client import TRADE2_MAX_FETCH_BATCH, Trade2Client, TradeSearchResponse
+from poe2brain.trade.trade2_client import (
+    TRADE2_MAX_FETCH_BATCH,
+    Trade2Client,
+    TradeSearchResponse,
+    with_trade_status,
+)
 
 __all__ = [
     "build_weighted_sum_trade_query",
@@ -91,6 +99,8 @@ def targeted_upgrade_queries(
     ]
     if not stats:
         return []
+    template = dict(weights.trade2_weighted_filter)
+    template["query"] = with_trade_status(template["query"])
     anchor = stats[0]
     resistance_filters = [
         {"id": f"pseudo.pseudo_total_{element}_resistance", "value": {"min": amount}}
@@ -105,7 +115,7 @@ def targeted_upgrade_queries(
         and weights.objective != "TotalEHP"
         and anchor.stat_id in {"explicit.stat_1509134228", "explicit.stat_1940865751"}
     ):
-        payload = deepcopy(weights.trade2_weighted_filter)
+        payload = deepcopy(template)
         equipment = payload["query"]["filters"].setdefault("equipment_filters", {"filters": {}})
         pdps = equipment["filters"].setdefault("pdps", {})
         pdps["min"] = max(round(weights.equipped_physical_dps, 1), pdps.get("min", 0))
@@ -148,7 +158,7 @@ def targeted_upgrade_queries(
             required_filters.extend(resistance_filters)
         if required_filters:
             groups.append({"type": "and", "filters": required_filters})
-        payload = deepcopy(weights.trade2_weighted_filter)
+        payload = deepcopy(template)
         payload["query"]["stats"] = groups
         payload["sort"] = (
             {"stat." + anchor.stat_id: "desc"}
@@ -232,7 +242,7 @@ def _open_affix_queries(
 
     # A complete item's scoring group must not require the affix we intend to craft.
     payload = deepcopy(payload)
-    query = payload["query"]
+    query = payload["query"] = with_trade_status(payload["query"])
     price = price_filter(query)
     if "option" in price:
         if currency_rates is None:
@@ -383,6 +393,68 @@ def _verdict(floor: float | None, rows: list[dict[str, Any]]) -> CraftVsBuyVerdi
     )
 
 
+def _local_weapon_rolls(item: ParsedItem) -> Counter[str]:
+    """Local panel contributions only. Global gains and conditional damage do not count."""
+    from poe2brain.crafting.pool_catalog import _split_stat_clauses
+
+    values: Counter[str] = Counter()
+    for mod in item.mods:
+        for line in _split_stat_clauses(mod.raw_text):
+            if match := re.fullmatch(
+                r"(\d+)% increased (Physical Damage|Attack Speed)", line, re.I
+            ):
+                values[match[2].lower()] += int(match[1])
+            elif match := re.fullmatch(
+                r"Adds (\d+) to (\d+) (Physical|Cold|Fire|Lightning|Chaos) Damage", line, re.I
+            ):
+                # Keep paired rolls in integer units until averaging the hit.
+                values[match[3].lower()] += int(match[1]) + int(match[2])
+    return values
+
+
+def _rolled_weapon_panel(base: ParsedItem, rolled: ParsedItem) -> ParsedItem:
+    """Apply changed local rolls to the listing panel, including removed affixes."""
+    before, after = _local_weapon_rolls(base), _local_weapon_rolls(rolled)
+    if before == after:
+        return rolled
+    _, props, _ = base_equipment_profile(base.base_type)
+    speed = 1 + before["attack speed"] / 100
+    aps = base.attacks_per_second or props.get("attacks_per_second", 0) * speed
+    if not aps:
+        return rolled
+    speed_ratio = (1 + after["attack speed"] / 100) / speed
+    phys_scale = (1 + before["physical damage"] / 100) * (1 + base.quality / 100)
+    old_phys = base.physical_dps
+    if old_phys is None:
+        if "physical_damage_min" not in props or "physical_damage_max" not in props:
+            return rolled
+        old_phys = (
+            (props["physical_damage_min"] + props["physical_damage_max"] + before["physical"])
+            / 2
+            * phys_scale
+            * aps
+        )
+    delta = after.copy()
+    delta.subtract(before)
+    phys = (old_phys + delta["physical"] / 2 * phys_scale * aps) * (
+        (100 + after["physical damage"]) / (100 + before["physical damage"])
+    )
+    elemental_delta = sum(delta[k] for k in ("fire", "cold", "lightning")) / 2 * aps
+    total = base.total_dps
+    if total is not None:
+        total += phys - old_phys + elemental_delta + delta["chaos"] / 2 * aps
+    return rolled.model_copy(
+        update={
+            "physical_dps": round(phys * speed_ratio, 2),
+            "total_dps": round(total * speed_ratio, 2) if total is not None else None,
+            "attacks_per_second": round(aps * speed_ratio, 2),
+            "elemental_dps": round((base.elemental_dps + elemental_delta) * speed_ratio, 2)
+            if base.elemental_dps is not None
+            else None,
+        }
+    )
+
+
 def compare_unfinished_upgrades(
     trade: Trade2Client,
     target_query: tuple[str, dict[str, Any]],
@@ -428,15 +500,15 @@ def compare_unfinished_upgrades(
     labels = {tid: text for _, tid, text in bundle.official_stats_flat}
     weights = _extract_weight_group_bounds(query)
 
-    def accept_item(item: ParsedItem) -> bool:
+    def accept_item(candidate: ParsedItem) -> bool:
         # Listing lines can still contain a removed affix and lack the new grant.
-        if accept_mods and not accept_mods([m.raw_text for m in item.mods]):
+        if accept_mods and not accept_mods([m.raw_text for m in candidate.mods]):
             return False
-        if accept_equipment and not accept_equipment(item):
+        if accept_equipment and not accept_equipment(_rolled_weapon_panel(item, candidate)):
             return False
-        if _has_excluded_stat(item, excluded, bundle):
+        if _has_excluded_stat(candidate, excluded, bundle):
             return False
-        return _matches_weight_bounds(item, None, weights, bundle)
+        return _matches_weight_bounds(candidate, None, weights, bundle)
 
     variants = list(
         _open_affix_queries(

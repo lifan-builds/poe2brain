@@ -111,7 +111,7 @@ def _get_regexes() -> dict[str, Any]:
     _COMPILED_RE = {
         "quality_header": re.compile(r"^Quality(?:\s*\((?P<qtype>[^)]+)\))?:\s*[+-]?(?P<val>\d+)%"),
         "requires": re.compile(
-            r"^Requires:\s*(?:Level[^\d,]*(?P<level>\d+))?"
+            r"^(?:Requires:?|Requirements:)\s*(?:Level[^\d,]*(?P<level>\d+))?"
             r"(?:.*?\b(?P<str>\d+)\s*(?:\([^)]+\)\s*)?(?:Strength|Str)\b)?"
             r"(?:.*?\b(?P<dex>\d+)\s*(?:\([^)]+\)\s*)?(?:Dexterity|Dex)\b)?"
             r"(?:.*?\b(?P<int>\d+)\s*(?:\([^)]+\)\s*)?(?:Intelligence|Int)\b)?"
@@ -1731,6 +1731,11 @@ def _parse_rarity_fast(r_str: str) -> str:
     return "normal"
 
 
+def _gem_socket_count(spec: str) -> int:
+    spec = spec.strip()
+    return int(spec) if spec.isdigit() else len(spec.replace("-", " ").split())
+
+
 def fast_parse_clipboard_item_dict(
     raw_text: str,
     *,
@@ -1982,13 +1987,13 @@ def fast_parse_clipboard_item_dict(
             if first.startswith("Sockets:"):
                 sock_spec = first.split(":", 1)[1].strip()
                 if is_gem_like:
-                    gem_sockets = len([tok for tok in sock_spec.split() if tok])
+                    gem_sockets = _gem_socket_count(sock_spec)
                 else:
                     rune_sockets = sock_spec.count("S")
                 continue
 
-        if first.startswith("Requires:"):
-            if rm := requires_re.match(first):
+        if first.startswith(("Requires:", "Requires Level", "Requirements:")):
+            if rm := requires_re.match(" ".join(sec)):
                 requirements = {
                     "level": int(rm.group("level") or 0),
                     "strength": int(rm.group("str") or 0),
@@ -2008,7 +2013,7 @@ def fast_parse_clipboard_item_dict(
                     if m_sp := spirit_res_re.search(line):
                         spirit_reservation = int(m_sp.group(1))
                 elif line.startswith("Sockets:"):
-                    gem_sockets = len([tok for tok in line.split(":", 1)[1].split() if tok])
+                    gem_sockets = _gem_socket_count(line.split(":", 1)[1])
                 elif line == "Corrupted":
                     corrupted = True
                 elif line == "Twice Corrupted":

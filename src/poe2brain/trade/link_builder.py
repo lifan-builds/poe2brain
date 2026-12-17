@@ -54,6 +54,7 @@ from poe2brain.trade.trade2_client import (
     Trade2Client,
     build_trade_url,
     summarize_price_check,
+    with_trade_status,
 )
 
 GGG_TRADE2_EXCHANGE_WEB_BASE_URL: str = "https://www.pathofexile.com/trade2/exchange/poe2"
@@ -889,6 +890,7 @@ def _cn_search_query(query: Mapping[str, Any]) -> dict[str, Any]:
 def calibrate_filter_band(
     listing_count: int | None,
     *,
+    inexact: bool = False,
     target_min: int = 10,
     target_max: int = 35,
     prices_ex: Sequence[float] = (),
@@ -896,7 +898,7 @@ def calibrate_filter_band(
     """Guide the next search without presenting a projected count as a measured one."""
     if not 0 < target_min <= target_max:
         raise ValueError("Expected a positive listing count window.")
-    if listing_count is None:
+    if listing_count is None or (inexact and listing_count <= target_max):
         action = "verify_count"
     elif listing_count > target_max:
         action = "tighten"
@@ -906,6 +908,7 @@ def calibrate_filter_band(
         action = "keep"
     result = {
         "listing_count": listing_count,
+        "inexact": inexact,
         "target_min": target_min,
         "target_max": target_max,
         "action": action,
@@ -938,6 +941,7 @@ def _search_url(
     league: str, payload: Mapping[str, Any], cn: bool, web_base_url: str | None = None
 ) -> str:
     base = web_base_url or (f"{CN_MARKET_URL}/search/poe2" if cn else GGG_TRADE2_WEB_BASE_URL)
+    payload = dict(payload, query=with_trade_status(payload["query"]))
     compact = json.dumps(payload, separators=(",", ":"), ensure_ascii=not cn)
     return f"{base.rstrip('/')}/{quote(league, safe='')}?q={quote(compact, safe='')}"
 
@@ -959,6 +963,9 @@ def build_exchange_trade_url(
     if query_id:
         return f"{base}/{query_id}"
     if exchange_payload is not None:
+        exchange_payload = dict(
+            exchange_payload, exchange=with_trade_status(exchange_payload["exchange"])
+        )
         compact = json.dumps(exchange_payload, separators=(",", ":"), ensure_ascii=True)
         return f"{base}?q={quote(compact, safe='')}"
     return base
@@ -1757,9 +1764,8 @@ def build_trade_link(
             for slug in want_slugs + have_slugs:
                 if slug not in tags:
                     raise ValueError(f"国服兑换表未收录 {slug!r}，请核对通货名称。")
-        ex_status = "online" if is_cn or status_norm == "securable" else status_norm
         ex_inner: dict[str, Any] = {
-            "status": {"option": ex_status},
+            "status": {"option": status_norm},
             "have": have_slugs,
             "want": want_slugs,
         }
@@ -1776,7 +1782,7 @@ def build_trade_link(
         cn_guide = (
             [
                 CN_LOGIN_GUIDE,
-                "兑换沿用 online 查询，登录前无法验证报价和状态。",
+                f"兑换状态为 {status_norm}，登录前无法验证报价和状态。",
                 f"想买 (want): {', '.join(want_raw)} ({', '.join(want_slugs)})",
                 f"支付 (have): {', '.join(have_raw)} ({', '.join(have_slugs)})",
             ]
@@ -1792,7 +1798,7 @@ def build_trade_link(
                     have=have_slugs,
                     want=want_slugs,
                     league=resolved_league,
-                    status_option=ex_status,
+                    status_option=status_norm,
                     minimum=min_stock,
                 )
                 verified = True
@@ -1839,7 +1845,7 @@ def build_trade_link(
             verified=verified,
             query_id=qid,
             total_matches=total_matches,
-            status=ex_status,
+            status=status_norm,
             trade2_query=ex_web_payload,
             summary=(
                 f"Bulk Exchange: want {', '.join(want_slugs)} for {', '.join(have_slugs)} "
@@ -2710,7 +2716,7 @@ def build_trade_link(
     return TradeLinkResult(
         mode="search",
         filter_band=calibrate_filter_band(
-            total_matches, prices_ex=[row.price_exalted for row in sample_listings]
+            total_matches, inexact=inexact, prices_ex=[row.price_exalted for row in sample_listings]
         ),
         retry_after_seconds=retry_after,
         league=resolved_league,

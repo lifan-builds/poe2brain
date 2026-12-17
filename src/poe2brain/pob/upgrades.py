@@ -1426,10 +1426,7 @@ def compute_slot_trade_weights(
     unauth_trade2_payload: dict[str, Any] = (
         {
             "query": {
-                "status": raw_query.get(
-                    "status",
-                    {"option": "securable" if securable_only else "available"},
-                ),
+                "status": {"option": params["statusOption"]},
                 "filters": clean_filters,
                 "stats": (
                     [

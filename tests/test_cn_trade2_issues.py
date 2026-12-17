@@ -217,7 +217,7 @@ def test_exchange_static_tags_and_chinese_names():
                 "want": ["divine", "artificers", "waystone-15"],
                 "have": ["exalted", "gcp", "scrap", "bauble", "whetstone", "etcher"],
                 "minimum": 5,
-                "status": {"option": "online"},
+                "status": {"option": "securable"},
             }
         }
     )

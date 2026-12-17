@@ -206,7 +206,7 @@ def test_full_filter_coverage_and_weighted_and_exchange() -> None:
     assert "/trade2/exchange/poe2/" in ex.trade_url
     assert ex.trade2_query == {
         "exchange": {
-            "status": {"option": "online"},
+            "status": {"option": "securable"},
             "have": ["exalted"],
             "want": ["divine"],
             "minimum": 5,

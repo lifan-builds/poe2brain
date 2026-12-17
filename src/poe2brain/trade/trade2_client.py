@@ -62,6 +62,32 @@ _NUMBER_RE = re.compile(r"[+-]?\d+(?:\.\d+)?")
 _JEWELRY_KEYWORDS = ("amulet", "ring", "belt")
 
 
+def with_trade_status(
+    query: Mapping[str, Any],
+    *,
+    status_option: str | None = None,
+    securable_only: bool | None = None,
+) -> dict[str, Any]:
+    """Use the same Instant Buyout default for HTTP requests and browser links."""
+    embedded = query.get("status")
+    if isinstance(embedded, Mapping):
+        embedded = embedded.get("option")
+    if securable_only is True:
+        status = "securable"
+    elif status_option is not None:
+        status = status_option
+    elif securable_only is False and embedded in (None, "securable"):
+        status = "available"
+    else:
+        status = embedded or "securable"
+    if status not in VALID_STATUS_OPTIONS:
+        raise ValueError(
+            f"Invalid trade2 status.option {status!r}; "
+            f"expected one of {sorted(VALID_STATUS_OPTIONS)}"
+        )
+    return {**query, "status": {"option": status}}
+
+
 def build_trade_url(
     league: str,
     query_id: str,
@@ -308,9 +334,7 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
     ele_avg = props.get("ele_avg")
     chaos_avg = props.get("chaos_avg")
     has_dmg_props = (
-        aps is not None
-        and aps > 0
-        and any(v is not None for v in (phys_avg, ele_avg, chaos_avg))
+        aps is not None and aps > 0 and any(v is not None for v in (phys_avg, ele_avg, chaos_avg))
     )
     chaos_dps: float | None = None
     if has_dmg_props:
@@ -690,21 +714,6 @@ class Trade2Client:
         securable_only: bool | None,
         sort: Mapping[str, str] | None,
     ) -> dict[str, Any]:
-        if securable_only is True:
-            resolved_status = "securable"
-        elif status_option is not None:
-            resolved_status = status_option
-        elif securable_only is False:
-            resolved_status = "available"
-        else:
-            resolved_status = "securable"
-
-        if resolved_status not in VALID_STATUS_OPTIONS:
-            raise ValueError(
-                f"Invalid trade2 status.option {resolved_status!r}; "
-                f"expected one of {sorted(VALID_STATUS_OPTIONS)}"
-            )
-
         raw = dict(query) if query is not None else {}
         if "query" in raw and isinstance(raw["query"], Mapping):
             inner_query = deepcopy(raw["query"])
@@ -714,15 +723,9 @@ class Trade2Client:
             inner_query = deepcopy(raw)
         resolved_sort = dict(sort) if sort is not None else budget_sort(inner_query)
 
-        if securable_only is True or status_option is not None or "status" not in inner_query:
-            inner_query["status"] = {"option": resolved_status}
-        elif securable_only is False and inner_query.get("status") in (
-            "securable",
-            {"option": "securable"},
-        ):
-            inner_query["status"] = {"option": "available"}
-        elif isinstance(inner_query.get("status"), str):
-            inner_query["status"] = {"option": inner_query["status"]}
+        inner_query = with_trade_status(
+            inner_query, status_option=status_option, securable_only=securable_only
+        )
 
         if "stats" not in inner_query:
             inner_query["stats"] = [{"type": "and", "filters": []}]
@@ -870,7 +873,7 @@ class Trade2Client:
         want: Sequence[str] | str,
         *,
         league: str = DEFAULT_LEAGUE,
-        status_option: str = "online",
+        status_option: str = "securable",
         minimum: int | None = None,
     ) -> TradeExchangeResponse:
         body = self._prepare_exchange_body(have, want, status_option=status_option, minimum=minimum)
@@ -884,7 +887,7 @@ class Trade2Client:
         want: Sequence[str] | str,
         *,
         league: str = DEFAULT_LEAGUE,
-        status_option: str = "online",
+        status_option: str = "securable",
         minimum: int | None = None,
     ) -> TradeExchangeResponse:
         body = self._prepare_exchange_body(have, want, status_option=status_option, minimum=minimum)

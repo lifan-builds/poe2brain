@@ -307,7 +307,7 @@ _ITEM_CLASS_TO_CATEGORY_CI: dict[str, str] = {
 WIKI_MARKUP_RE = re.compile(r"\[([^\]|]+)\|?([^\]]*)\]")
 QUALITY_HEADER_RE = re.compile(r"^Quality(?:\s*\((?P<qtype>[^)]+)\))?:\s*[+-]?(?P<val>\d+)%")
 REQUIRES_RE = re.compile(
-    r"^Requires:?\s*(?:Level[^\d,]*(?P<level>\d+))?"
+    r"^(?:Requires:?|Requirements:)\s*(?:Level[^\d,]*(?P<level>\d+))?"
     r"(?:.*?\b(?P<str>\d+)\s*(?:\([^)]+\)\s*)?(?:Strength|Str)\b)?"
     r"(?:.*?\b(?P<dex>\d+)\s*(?:\([^)]+\)\s*)?(?:Dexterity|Dex)\b)?"
     r"(?:.*?\b(?P<int>\d+)\s*(?:\([^)]+\)\s*)?(?:Intelligence|Int)\b)?",
@@ -369,8 +369,8 @@ _UNRECOGNIZED_CHECK_DOMAINS = frozenset(
 
 
 @lru_cache(maxsize=512)
-def base_equipment_profile(base_type: str) -> tuple[str, frozenset[str], tuple[str, ...]]:
-    """Use innate defences and implicits, before any local or socketed modifiers."""
+def base_equipment_profile(base_type: str) -> tuple[str, Mapping[str, Any], tuple[str, ...]]:
+    """Use innate properties and implicits, before any local or socketed modifiers."""
     from poe2brain.knowledge.db import GamedataDB
 
     with GamedataDB() as db:
@@ -380,10 +380,12 @@ def base_equipment_profile(base_type: str) -> tuple[str, frozenset[str], tuple[s
             (base_type,),
         )
     if not row:
-        return "", frozenset(), ()
-    props = json.loads(row["properties_json"])
-    defence = frozenset(k for k in ("armour", "evasion", "energy_shield") if props.get(k))
-    return row["item_class"], defence, tuple(json.loads(row["implicits_json"]))
+        return "", {}, ()
+    return (
+        row["item_class"],
+        json.loads(row["properties_json"]),
+        tuple(json.loads(row["implicits_json"])),
+    )
 
 
 # Skill gem levelRequirement progression in PoB2 Data/Skills/act_*.lua.
@@ -395,11 +397,6 @@ def natural_gem_level(required_level: int | None) -> int | None:
     if not required_level or required_level not in _GEM_REQUIREMENTS:
         return None
     return _GEM_REQUIREMENTS.index(required_level) + 1
-
-
-def _gem_socket_count(spec: str) -> int:
-    spec = spec.strip()
-    return int(spec) if spec.isdigit() else len(re.findall(r"[^-\s]+", spec))
 
 
 @lru_cache(maxsize=512)
@@ -695,13 +692,9 @@ def _parse_rarity(r_str: str) -> ItemRarity:
 
 def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> ParsedItem:
     """Parse PoE2 Ctrl+C or Ctrl+Alt+C clipboard text into a Pydantic `ParsedItem`."""
-    if bundle is None and re.search(r"(?m)^Rarity: Gem\s*$", raw_text):
-        from poe2brain.trade.ee2_bundle import get_default_bundle
+    from poe2brain.cli._fast_trade import _gem_socket_count, fast_parse_clipboard_item_dict
 
-        bundle = get_default_bundle()
     if bundle is None:
-        from poe2brain.cli._fast_trade import fast_parse_clipboard_item_dict
-
         return ParsedItem.model_validate(fast_parse_clipboard_item_dict(raw_text))
 
     # Local import avoids circular module import at load time
@@ -940,9 +933,7 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
                 continue
 
         if first.startswith(("Requires:", "Requires Level", "Requirements:")):
-            if first.startswith("Requirements:"):
-                first = "Requires: " + " ".join(sec[1:])
-            if rm := REQUIRES_RE.match(first):
+            if rm := REQUIRES_RE.match(" ".join(sec)):
                 requirements = ItemRequirements(
                     level=int(rm.group("level") or 0),
                     strength=int(rm.group("str") or 0),

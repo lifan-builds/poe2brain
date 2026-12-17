@@ -27,9 +27,7 @@ from poe2brain.trade.trade2_client import (
 
 def test_strip_poe2_wiki_markup() -> None:
     assert strip_wiki_markup("+142 to [MaximumLife|maximum Life]") == "+142 to maximum Life"
-    assert (
-        strip_wiki_markup("27% increased [Physical] Damage") == "27% increased Physical Damage"
-    )
+    assert strip_wiki_markup("27% increased [Physical] Damage") == "27% increased Physical Damage"
     assert (
         strip_wiki_markup("[ManaLeech|Leeches] 5.62% of [Physical|Physical] Damage as Mana")
         == "Leeches 5.62% of Physical Damage as Mana"
@@ -705,7 +703,7 @@ def test_economy_service_normalization_bulk_zero_guard_and_no_stash_url(tmp_path
         http_client.close()
 
 
-def test_trade2_exchange_defaults_status_to_online(tmp_path: Path) -> None:
+def test_trade2_exchange_defaults_status_to_securable(tmp_path: Path) -> None:
     import asyncio
     import json as _json
 
@@ -739,7 +737,7 @@ def test_trade2_exchange_defaults_status_to_online(tmp_path: Path) -> None:
         assert res_any.id == "exch_123"
         res_async = asyncio.run(tclient.aexchange("divine", "chaos", league="Forbidden Rites"))
         assert res_async.id == "exch_123"
-        assert seen_exchange_statuses == ["online", "any", "online"]
+        assert seen_exchange_statuses == ["securable", "any", "securable"]
     finally:
         http_client.close()
 
@@ -1272,7 +1270,10 @@ def test_price_check_challenge_opens_existing_trade_results() -> None:
     try:
         with pytest.raises(BrowserVerificationRequired) as error:
             Trade2Client(http_client=client).price_check({"type": "Amulet"}, league="Standard")
-        assert error.value.browser_url == "https://www.pathofexile.com/trade2/search/poe2/Standard/result42"
+        assert (
+            error.value.browser_url
+            == "https://www.pathofexile.com/trade2/search/poe2/Standard/result42"
+        )
     finally:
         client.close()
 
