@@ -19,6 +19,7 @@ from poe2brain.trade.arbitrage import (
     compute_profit_per_10k_gold,
     estimate_leg_gold,
 )
+from poe2brain.trade.arbitrage_orderbook import build_compounding_ladder
 from poe2brain.trade.economy import (
     EconomyService,
     ReferenceRates,
@@ -141,7 +142,7 @@ def test_cross_book_checks_the_selected_chaos_exit(scanner):
     assert opp.min_leg_volume_divine == 155
 
 
-def test_pair_eligibility_precedes_shortlist_and_history_is_bounded(scanner):
+def test_pair_eligibility_precedes_shortlist_and_history_is_bounded(scanner, monkeypatch):
     snap = scanner.economy._ensure_snapshot.return_value
     volumes = {}
     for i in range(9):
@@ -159,6 +160,16 @@ def test_pair_eligibility_precedes_shortlist_and_history_is_bounded(scanner):
     assert [o.id for o in report.opportunities] == ["cross_denom:token-8"]
     assert report.rejection_counts["thin_market"] == 8
     assert scanner.economy.get_pair_history.call_count == 2
+    monkeypatch.setattr(common, "get_arbitrage_scanner", lambda: scanner)
+    ladder = trade_tools.execute_scan_arbitrage(
+        starting_exalted=500,
+        target_divine=3,
+        live_books=False,
+        lane="pure_exchange",
+        min_roi_pct=15,
+        pair_volumes_24h_div=volumes,
+    )
+    assert [r["opportunity_id"] for r in ladder["rungs"]] == ["cross_denom:token-8"]
 
 
 def test_drift_requires_one_day_of_history(scanner):
@@ -265,6 +276,60 @@ def test_triangle_whole_bundle_checks_intermediate_and_final_stock(scanner, book
         books[pair] = (a, b, stock)
 
 
+def _quote_ladder(opportunities):
+    return build_compounding_ladder(
+        opportunities,
+        starting_exalted=1_000,
+        gold_budget=2_000_000,
+        target_divine=100,
+        divine_exalted=200,
+        chaos_exalted=8,
+        league="Standard",
+    )
+
+
+@pytest.mark.parametrize(("ask_stock", "bid_stock", "fills"), [(10, 78, 1), (6, 300, 2)])
+def test_ladder_caps_whole_fills_across_all_rungs(scanner, books, ask_stock, bid_stock, fills):
+    books["chaos", "divine"] = (76, 3, ask_stock)
+    books["divine", "chaos"] = (2, 52, bid_stock)
+    report = scanner.scan(lane="pure_exchange", exchange_pairs=[("divine", "chaos")], min_roi_pct=2)
+    opp = next(o for o in report.opportunities if o.id.startswith("book_cross:"))
+    ladder = _quote_ladder([opp])
+    assert sum(r.cycles_executed for r in ladder.rungs) == fills
+    assert ladder.total_gold_spent == fills * opp.gold_fee_total
+    assert ladder.total_profit_exalted == fills * 16
+    assert not ladder.target_reached
+
+
+def test_ladder_consumes_shared_quotes_across_triangle_and_cross(scanner, books):
+    add(scanner.economy._ensure_snapshot.return_value, "exalted", 1, 150)
+    books["divine", "chaos"] = (2, 51, 51)
+    books["chaos", "divine"] = (24, 1, 20)
+    books["chaos", "exalted"] = (1, 8, 4080)
+    books["exalted", "divine"] = (136, 1, 30)
+    report = scanner.scan(lane="pure_exchange", limit=20)
+    quoted = [o for o in report.opportunities if o.execution_depth_status == "public_stash_quotes"]
+    assert {o.id for o in quoted} == {"triangle:divine_chaos_exalted", "book_cross:divine_chaos"}
+    ladder = _quote_ladder(quoted)
+    assert sum(r.cycles_executed for r in ladder.rungs) == 1
+
+
+def test_ladder_caps_a_stash_purchase_even_with_a_modeled_exit(scanner, books):
+    books["chaos", "divine"] = (68, 3, 4)
+    ladder = scanner.build_compounding_ladder(
+        starting_exalted=1_000,
+        gold_budget=2_000_000,
+        target_divine=100,
+        include_live_exchange=True,
+        min_roi_pct=8,
+        lane="pure_exchange",
+    )
+    assert [(r.opportunity_id, r.cycles_executed) for r in ladder.rungs] == [
+        ("stash_to_alva:divine_chaos", 1)
+    ]
+    assert ladder.total_profit_exalted == 3 * 200 - 68 * 8
+
+
 def row(key, base, amount=5, currency="exalted", mods=(), implicit=(), **attrs):
     return {
         "id": key,
@@ -344,12 +409,17 @@ def test_e5573_chaos_cheaper_than_exalted_and_divine(scanner, kind, base, mods, 
     "bad",
     [
         {"baseType": "Trarthan Cannon"},
-        {"implicitMods": ["Cannot load or fire Ammunition"]},
+        {"implicitMods": ["Cannot load or fire Ammunition"], "extended": None},
         *[
             {"extended": {"hashes": {"implicit": [[f"implicit.stat_{stat}", [0]]]}}}
             for stat in (1980802737, 1544773869, 2250681686, 3663551379)
         ],
-        {"implicitMods": [{"description": "Grenade modifier", "hash": "implicit.stat_1980802737"}]},
+        {
+            "implicitMods": [
+                {"description": "Grenade modifier", "hash": "implicit.stat_1980802737"}
+            ],
+            "extended": {"hashes": None},
+        },
     ],
 )
 def test_e5573_no_grenade_on_either_side(scanner, bad):
@@ -362,6 +432,62 @@ def test_e5573_no_grenade_on_either_side(scanner, bad):
     assert receipt["rejection"] == "grenade_only"
     _, receipt = craft(scanner, "reload_crossbow", bow("input", {}), [bow("out", bad)])
     assert receipt["rejection"] == "no_matching_comp"
+
+
+@pytest.mark.parametrize("extended", [None, {"hashes": None}, {"hashes": {"implicit": None}}])
+def test_reload_allows_null_metadata_on_both_sides(scanner, extended):
+    base = row("base", "Siege Crossbow", mods=BOW, extended=extended)
+    exit_row = row("exit", "Siege Crossbow", 15, "chaos", [*BOW, RELOAD], extended=extended)
+    _, receipt = craft(scanner, "reload_crossbow", base, [exit_row])
+    assert receipt["floor_id"] == "exit"
+
+
+def test_es_amulet_retains_the_base_roll_and_prices_only_qualifying_hits(scanner):
+    base = row("base", "Solar Amulet", mods=[ES])
+    better = row(
+        "better", "Solar Amulet", 900, mods=[ES.replace("30", "50"), BODY.replace("40", "50")]
+    )
+    assert craft(scanner, "es_amulet", base, [better])[1]["rejection"] == "no_matching_comp"
+    too_low = row("low", "Solar Amulet", 1, mods=[ES, BODY.replace("40", "34")])
+    comp = row("match", "Solar Amulet", 200, mods=[ES, BODY])
+    _, receipt = craft(scanner, "es_amulet", base, [better, too_low, comp])
+    assert receipt["matching_comps"] == 1 and receipt["floor_id"] == "match"
+    assert receipt["body_es_min"] == 40
+    assert receipt["hit_probability"] == pytest.approx(11 / 16)
+
+
+def test_weighted_finish_rechecks_the_original_sum_and_hit_odds(scanner, monkeypatch):
+    query = {
+        "stats": [
+            {
+                "type": "weight",
+                "value": {"min": 80},
+                "filters": [
+                    {"id": "explicit.stat_2482852589", "value": {"weight": 1}},
+                    {"id": "explicit.stat_1195319608", "value": {"weight": 1}},
+                ],
+            }
+        ]
+    }
+    rows = [
+        row("70", "Solar Amulet", 4, "chaos", [ES, BODY]),
+        row("80", "Solar Amulet", 3, "divine", [ES, BODY.replace("40", "50")]),
+    ]
+
+    def search(url, *, json_body):
+        public = json_body["query"]["stats"][0]
+        assert public["type"] == "count" and public["value"] == {"min": 1}
+        assert [term["value"] for term in public["filters"]] == [{"min": 40}, {"min": 40}]
+        return {"id": "query", "result": ["70", "80"], "total": 2}
+
+    monkeypatch.setattr(scanner.trade2.http_client, "post_json", search)
+    monkeypatch.setattr(scanner.trade2, "fetch", lambda *a, **kw: rows)
+    _, receipt = craft(
+        scanner, "es_amulet", row("base", "Solar Amulet", mods=[ES]), None, finished_query=query
+    )
+    assert receipt["matching_comps"] == 1 and receipt["floor_id"] == "80"
+    assert receipt["hit_probability"] == pytest.approx(1 / 16)
+    assert query["stats"][0]["value"] == {"min": 80}
 
 
 @pytest.mark.parametrize("flat", [False, True])
@@ -453,6 +579,34 @@ def test_sovereign_floors_each_explicit_and_locks_both_slams(scanner, first, sec
     assert report.opportunities[0].input_cost_exalted == 148
 
 
+@pytest.mark.parametrize("level", [64, 65])
+def test_sovereign_reveal_requires_eligible_ring_level(scanner, level):
+    base = row(
+        "base",
+        "Prismatic Ring",
+        mods=[LIFE, "+16% to all Elemental Resistances", "+22% to Chaos Resistance"],
+        implicit=["+12% to all Elemental Resistances"],
+        ilvl=level,
+    )
+    comp = row(
+        "comp",
+        "Prismatic Ring",
+        500,
+        mods=[
+            "+19% to all Elemental Resistances",
+            "+26% to Chaos Resistance",
+            "+15% to Lightning and Chaos Resistances",
+        ],
+        implicit=["+12% to all Elemental Resistances"],
+    )
+    report, receipt = craft(scanner, "sovereign_alloy", base, [comp], hit_probability=0.75)
+    if level == 64:
+        assert receipt["rejection"] == "sovereign_affixes" and not report.opportunities
+    else:
+        assert (receipt["total_floor"], receipt["chaos_floor"]) == (149, 41)
+        assert receipt["floor_id"] == "comp"
+
+
 def gem(key, level, price, quality=20, sockets=5):
     return row(
         key,
@@ -487,6 +641,17 @@ def test_e5480_level_20_uncut_only_on_vaal_hit(scanner, level):
     resale = gem_vaal_ev(194, 2, 657, 2400, hit_probability=0.08, residual_value=70)
     assert resale["profit_ex"] == pytest.approx(0.08 * (2400 - 657) + 0.92 * 70 - 196)
     assert resale["sensitivity"][1]["zero_residual_profit_ex"] < 0
+
+
+def test_spirit_gem_cannot_spend_skill_uncut_price_or_gold(scanner):
+    base, comp = gem("base", 18, 194), gem("exit", 21, 2400)
+    for listing in (base, comp):
+        listing["item"]["baseType"] = "Raging Spirits"
+    report, receipt = craft(
+        scanner, "gem_vaal", base, [comp], prices_ex={"Vaal Orb": 2, "Uncut Skill Gem Lv20": 657}
+    )
+    assert receipt["rejection"] == "gem_base" and not report.opportunities
+    assert "completion_gold" not in receipt and "uncut_20_ex" not in receipt
 
 
 def test_gem_completion_caps_include_full_uncut_and_listing_fee(scanner):

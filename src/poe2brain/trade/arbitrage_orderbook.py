@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -104,6 +105,13 @@ class OrderBookQuote(Poe2Model):
     flags: list[str] = Field(default_factory=list)
 
 
+class QuoteStock(Poe2Model):
+    """Stock and whole-fill size in the currency received on this book."""
+
+    available: int
+    units_per_cycle: int
+
+
 class ArbitrageOpportunity(Poe2Model):
     id: str
     title: str
@@ -122,6 +130,7 @@ class ArbitrageOpportunity(Poe2Model):
     profit_ex_per_10k_gold: float
     min_leg_volume_divine: float | None
     leg_volumes_24h_div: dict[str, float | None] = Field(default_factory=dict)
+    quoted_stock: dict[str, QuoteStock] = Field(default_factory=dict)
     min_leg_units_traded: float = 0.0
     primary_denomination: str = "divine"
     buy_denomination: str | None = None
@@ -424,6 +433,16 @@ def _whole_trade(*offers: ExchangeOffer) -> tuple[int, ...]:
     return tuple(int(q * size) for q in quantities)
 
 
+def _quoted_stock(*legs: tuple[ExchangeOffer, int]) -> dict[str, QuoteStock]:
+    """Each directed book uses the same top offer throughout a scan."""
+    return {
+        f"{offer.have_currency}/{offer.want_currency}": QuoteStock(
+            available=offer.stock, units_per_cycle=received
+        )
+        for offer, received in legs
+    }
+
+
 def evaluate_chain(
     economy: EconomyService,
     trade2: Trade2Client,
@@ -683,6 +702,7 @@ def scan_live_order_books_and_triangles(
                         ArbitrageOpportunity(
                             id=f"book_cross:{base_c}_{quote_c}",
                             leg_volumes_24h_div=volumes,
+                            quoted_stock=_quoted_stock((ask_offer, bought), (bid_offer, received)),
                             effort=ExecutionEffort(whispers=2),
                             execution_depth_status=(
                                 "public_stash_quotes"
@@ -742,6 +762,7 @@ def scan_live_order_books_and_triangles(
                     ArbitrageOpportunity(
                         id=f"stash_to_alva:{base_c}_{quote_c}",
                         leg_volumes_24h_div=volumes,
+                        quoted_stock=_quoted_stock((ask_offer, bought)),
                         execution_depth_status=(
                             "raw_vwap_unverified_depth"
                             if ask_stock >= bought
@@ -852,6 +873,7 @@ def scan_live_order_books_and_triangles(
                     ArbitrageOpportunity(
                         id=f"triangle:{a}_{b}_{c}",
                         leg_volumes_24h_div=volumes,
+                        quoted_stock=_quoted_stock((leg1, fill_b), (leg2, fill_c), (leg3, end)),
                         effort=ExecutionEffort(whispers=3),
                         execution_depth_status=(
                             "public_stash_quotes" if stocked else "insufficient_stock"
@@ -1054,6 +1076,7 @@ def build_compounding_ladder(
     for opp in opportunities:
         if (
             not opp.executable_in_hideout
+            or opp.execution_depth_status == "insufficient_stock"
             or opp.gross_profit_exalted <= 0
             or opp.min_leg_volume_divine is None
             or opp.inflation_guard
@@ -1086,9 +1109,15 @@ def build_compounding_ladder(
             f"starting {starting_exalted:.0f} Ex."
         )
 
+    # A triangle, a crossed book and a stash-to-Alva flip can draw on the same quote.
+    consumed: Counter[str] = Counter()
+
     def _max_sustainable_cycles(opp: ArbitrageOpportunity) -> int:
         vol_ex = max(opp.min_leg_volume_divine * div_ex, opp.input_cost_exalted * 4.0)
-        return max(3, min(40, int(math.ceil((vol_ex * 0.45) / max(1.0, opp.input_cost_exalted)))))
+        cap = max(3, min(40, math.ceil((vol_ex * 0.45) / max(1.0, opp.input_cost_exalted))))
+        for book, leg in opp.quoted_stock.items():
+            cap = min(cap, (leg.available - consumed[book]) // leg.units_per_cycle)
+        return cap
 
     def _min_bankroll_multiple(opp: ArbitrageOpportunity) -> float:
         if opp.is_deterministic:
@@ -1179,7 +1208,12 @@ def build_compounding_ladder(
         )
         max_gold_cycles = max(1, gold_cap_for_rung // max(1, chosen.gold_per_cycle_est))
         liq_cap = _max_sustainable_cycles(chosen)
-        cycles = max(1, min(cycles_to_goal, max_gold_cycles, liq_cap))
+        cycles = min(cycles_to_goal, max_gold_cycles, liq_cap)
+        for book, leg in chosen.quoted_stock.items():
+            consumed[book] += cycles * leg.units_per_cycle
+        if chosen.quoted_stock:
+            # The rotation fallback may revisit an earlier rung, but never an empty book.
+            all_opps = [o for o in all_opps if _max_sustainable_cycles(o) > 0]
 
         start_ex = cur_ex
         gold_used = cycles * chosen.gold_per_cycle_est
@@ -1188,11 +1222,12 @@ def build_compounding_ladder(
         rem_gold -= gold_used
         exhausted_ids.add(chosen.id)
 
-        unlocked_note = (
-            f"reaches {target_divine:.1f} Div goal!"
-            if cur_ex >= target_ex
-            else f"unlocks next capital tier (~{cur_ex / div_ex:.2f} Div bankroll)."
-        )
+        if cur_ex >= target_ex:
+            unlocked_note = f"reaches {target_divine:.1f} Div goal!"
+        elif chosen.quoted_stock and _max_sustainable_cycles(chosen) == 0:
+            unlocked_note = "uses all available whole fills. Refresh quotes before repeating."
+        else:
+            unlocked_note = f"unlocks next capital tier (~{cur_ex / div_ex:.2f} Div bankroll)."
         rungs.append(
             CompoundingRung(
                 rung_index=len(rungs) + 1,

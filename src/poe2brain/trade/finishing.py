@@ -9,6 +9,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator
 from copy import deepcopy
+from functools import partial
 from itertools import product
 from typing import Any, NamedTuple
 
@@ -16,6 +17,7 @@ from poe2brain.crafting.auto_target import _DEFAULT_SLOT_CRAFT_BASES, _normalize
 from poe2brain.crafting.mdp_solver import PriceBook
 from poe2brain.crafting.mechanics import OmenEffect, OperatorKind, forced_mod_is_fractured
 from poe2brain.crafting.pool import (
+    CraftingMod,
     CraftingState,
     ModEntry,
     ModPoolEngine,
@@ -604,8 +606,8 @@ _GRENADE_IMPLICITS = {"1980802737", "1544773869", "2250681686", "3663551379"}
 
 
 def _grenade_only(item: ParsedItem, raw: dict[str, Any]) -> bool:
-    hashes = raw.get("extended", {}).get("hashes", {}).get("implicit", [])
-    ids = [row[0] for row in hashes if row]
+    hashes = (raw.get("extended") or {}).get("hashes") or {}
+    ids = [row[0] for row in hashes.get("implicit") or () if row]
     for mod in item.mods:
         if "cannot load or fire ammunition" in mod.raw_text.casefold():
             return True
@@ -677,11 +679,18 @@ def _sovereign_floor(
     ):
         return None
     alloy = engine._lookup_forced_mod_entry(state.base, engine.resolve_lever("Sovereign Alloy"))
-    hybrid = next(
-        m
-        for m in engine.get_mod_tiers(state.base.poe2db_slug, "desecrated")
-        if m.boss_tag == "ulaman" and "Lightning and Chaos Resistances" in m.stat_text
+    if alloy is None:
+        return None
+    # The Alloy replaces P1. After the two prefix-only slams only S3 is open.
+    reveal_state = state.clone()
+    reveal_state.mods = [m for m in state.mods if m.affix_side == AffixSide.SUFFIX]
+    reveal_state.mods.append(CraftingMod.from_entry(alloy))
+    pool = engine.eligible_pool(
+        reveal_state, source_pool="desecrated", side_constraint=AffixSide.SUFFIX, boss_tag="ulaman"
     )
+    hybrid = next((m for m, _ in pool if "Lightning and Chaos Resistances" in m.stat_text), None)
+    if hybrid is None:
+        return None
     magnitude = int(_extract_all_roll_bounds(alloy.stat_text)[0][0])
     reveal = int(_extract_all_roll_bounds(hybrid.stat_text)[0][0])
     scaled = reveal * (100 + magnitude) // 100
@@ -725,7 +734,20 @@ def gem_vaal_ev(
     }
 
 
-def _matches_exit(kind: str, item: ParsedItem) -> bool:
+_MAX_ES = "#% increased maximum Energy Shield"
+_BODY_ES = "#% increased Energy Shield from Equipped Body Armour"
+
+
+def _es_roll(item: ParsedItem, label: str) -> float | None:
+    for mod in item.mods:
+        if mod.domain in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED):
+            stat = match_mod_line(mod.raw_text, mod.domain)
+            if stat and stat.ref == label:
+                return stat.value
+    return None
+
+
+def _matches_exit(kind: str, item: ParsedItem, recipe: dict[str, Any]) -> bool:
     if kind == "gem_vaal":
         return (
             item.rarity == ItemRarity.GEM
@@ -736,12 +758,15 @@ def _matches_exit(kind: str, item: ParsedItem) -> bool:
         )
     if item.rarity != ItemRarity.RARE:
         return False
-    lines = [m.raw_text.casefold() for m in item.mods]
     if kind == "reload_crossbow":
-        return any("increased reload speed" in line for line in lines)
+        return any("increased reload speed" in m.raw_text.casefold() for m in item.mods)
     if kind == "es_amulet":
-        return any("energy shield from equipped body armour" in line for line in lines) and any(
-            line.endswith("increased maximum energy shield") for line in lines
+        body = _es_roll(item, _BODY_ES)
+        low, high = recipe["body_es_range"]
+        return (
+            _es_roll(item, _MAX_ES) == recipe["retained_es"]
+            and body is not None
+            and low <= body <= high
         )
     total, chaos = _resistances(item)
     if kind == "void_flux":
@@ -771,6 +796,11 @@ def _craft_recipe(
             or item.gem_level not in (18, 19)
             or item.quality != 20
             or item.gem_sockets != 5
+            or not engine._conn.execute(
+                "SELECT 1 FROM gems WHERE name = ? COLLATE NOCASE "
+                "AND gem_kind = 'active' AND is_live_poe2 = 1",
+                (item.base_type,),
+            ).fetchone()
         ):
             return {"rejection": "gem_base"}
         return {
@@ -826,23 +856,45 @@ def _craft_recipe(
             },
         }
 
-    reload = kind == "reload_crossbow"
-    if not reload and not any(
-        m.raw_text.lower().endswith("increased maximum energy shield") for m in item.mods
-    ):
-        return {"rejection": "missing_energy_shield"}
+    if kind == "es_amulet":
+        retained = _es_roll(item, _MAX_ES)
+        if retained is None:
+            return {"rejection": "missing_energy_shield"}
+        pool = engine.eligible_pool(
+            state, source_pool="desecrated", side_constraint=AffixSide.PREFIX
+        )
+        pattern = _normalize_pattern(_BODY_ES)
+        body = next((m for m, _ in pool if _normalize_pattern(m.stat_text) == pattern), None)
+        if body is None:
+            return {"rejection": "no_desecration"}
+        # The competitive exit determines the minimum roll worth crediting as a hit.
+        return {
+            "retained_es": retained,
+            "body_es_range": _extract_all_roll_bounds(body.stat_text)[0],
+        }
+
+    return _desecration_recipe(
+        engine,
+        item,
+        prices,
+        hit_probability,
+        label="#% increased Reload speed",
+        lever="Preserved Jawbone",
+    )
+
+
+def _desecration_recipe(
+    engine: ModPoolEngine,
+    item: ParsedItem,
+    prices: dict[str, float],
+    hit_probability: float | None,
+    **target: Any,
+) -> dict[str, Any]:
     plan = evaluate_finishing_plan(
         engine,
         PriceBook.build(prices, use_fallback_prices=False),
         item,
-        {
-            "label": (
-                "#% increased Reload speed"
-                if reload
-                else "#% increased Energy Shield from Equipped Body Armour"
-            ),
-            "lever": "Preserved Jawbone" if reload else "Preserved Collarbone",
-        },
+        target,
     )
     if plan is None:
         return {"rejection": "no_desecration"}
@@ -884,17 +936,34 @@ def evaluate_light_craft(
     if listing is None or item.corrupted or item.sanctified or item.mirrored or not item.identified:
         return reject("ineligible_base")
     prices = {**market_prices, **(prices_ex or {}), "Exalted Orb": 1.0}
-    receipt.update(_craft_recipe(engine, kind, item, raw, prices, hit_probability))
+
+    def record_recipe(recipe: dict[str, Any]) -> None:
+        receipt.update(recipe)
+        if "materials" in recipe:
+            chance = recipe["hit_probability"]
+            if chance is None or not 0 < chance <= 1:
+                receipt["rejection"] = "missing_hit_probability"
+            elif any(not _positive_rate(prices.get(key)) for key in recipe["materials"]):
+                receipt["rejection"] = "missing_material_price"
+
+    record_recipe(_craft_recipe(engine, kind, item, raw, prices, hit_probability))
     if "rejection" in receipt:
         return receipt
-    hit_probability = receipt["hit_probability"]
-    materials = receipt["materials"]
-    if hit_probability is None or not 0 < hit_probability <= 1:
-        return reject("missing_hit_probability")
-    if any(not _positive_rate(prices.get(key)) for key in materials):
-        return reject("missing_material_price")
+    meets_weights = None
     if finished_query is not None:
+        from poe2brain.trade.ee2_bundle import get_default_bundle
+        from poe2brain.trade.value_picks import _extract_weight_group_bounds, _matches_weight_bounds
+
         query = deepcopy(finished_query.get("query", finished_query))
+        # Public search approximates a sum with a count. Score the original query on
+        # both fetched listings and simulated rolls, before choosing the price floor.
+        if weights := _extract_weight_group_bounds(query):
+            meets_weights = partial(
+                _matches_weight_bounds,
+                raw_item=None,
+                weight_bounds=weights,
+                bundle=get_default_bundle(),
+            )
         trade_filters = query.get("filters", {}).get("trade_filters", {}).get("filters", {})
         trade_filters.pop("price", None)
         trade_filters.pop("account", None)
@@ -903,6 +972,7 @@ def evaluate_light_craft(
         result = trade2.search(payload, league=league, status_option="available")
         receipt["search_total"] = result.total
         finished = trade2.fetch(result.result, query_id=result.id, max_items=10)
+
     comps = []
     for row in finished or ():
         other = parse_fetch_item(row["item"])
@@ -914,17 +984,36 @@ def evaluate_light_craft(
             continue
         if kind == "reload_crossbow" and _grenade_only(other, row["item"]):
             continue
-        if not _matches_exit(kind, other):
+        if not _matches_exit(kind, other, receipt) or (meets_weights and not meets_weights(other)):
             continue
         comp = trade2.parse_listing(
             row, league=league, currency_rates=rates, allow_economy_lookup=False
         )
         if comp is not None:
-            comps.append(comp)
+            comps.append((comp, other))
     receipt.update(sample_size=len(finished or ()), matching_comps=len(comps))
     if not comps:
         return reject("no_matching_comp")
-    cheapest = min(comps, key=lambda c: c.price_exalted)
+    cheapest, floor_item = min(comps, key=lambda pair: pair[0].price_exalted)
+    if kind == "es_amulet":
+        receipt["body_es_min"] = _es_roll(floor_item, _BODY_ES)
+        record_recipe(
+            _desecration_recipe(
+                engine,
+                item,
+                prices,
+                hit_probability,
+                label=_BODY_ES,
+                lever="Preserved Collarbone",
+                retained=[_MAX_ES],
+                bounds={"min": receipt["body_es_min"]},
+                accept_item=meets_weights,
+            )
+        )
+        if "rejection" in receipt:
+            return receipt
+    hit_probability = receipt["hit_probability"]
+    materials = receipt["materials"]
     cost = sum(prices[key] * quantity for key, quantity in materials.items())
     material_gold = sum(
         estimate_leg_gold(normalize_market_slug(key).removesuffix("-orb"), n, prices[key])
