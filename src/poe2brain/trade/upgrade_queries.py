@@ -396,8 +396,9 @@ def compare_unfinished_upgrades(
     include_semi_finished: bool = False,
     currency_rates: dict[str, float] | None = None,
     exclude_listing_ids: set[str] | None = None,
-    reject_listing: Callable[[TradeListing, ParsedItem], bool] | None = None,
+    reject_listing: Callable[[TradeListing, ParsedItem], bool | str | None] | None = None,
     accept_mods: Callable[[Sequence[str]], bool] | None = None,
+    accept_equipment: Callable[[ParsedItem], bool] | None = None,
 ) -> dict[str, Any]:
     from poe2brain.crafting.mdp_solver import PriceBook
     from poe2brain.crafting.pool import ModPoolEngine
@@ -406,7 +407,12 @@ def compare_unfinished_upgrades(
     from poe2brain.trade.finishing import finishing_options
     from poe2brain.trade.price_snapshot import resolve_crafting_prices
     from poe2brain.trade.trade2_client import parse_fetch_item
-    from poe2brain.trade.value_picks import _extract_weight_group_bounds, _matches_weight_bounds
+    from poe2brain.trade.value_picks import (
+        _extract_weight_group_bounds,
+        _has_excluded_stat,
+        _matches_weight_bounds,
+        _stat_exclusions,
+    )
 
     strategy, payload = target_query
     ids = {row.listing_id for row in complete_listings}
@@ -415,12 +421,7 @@ def compare_unfinished_upgrades(
     equipment = query.get("filters", {}).get("equipment_filters", {}).get("filters", {})
     # Only the caller's exclusions apply to the result. The relaxed base search
     # can also add a temporary "not" for the very stat we plan to craft.
-    excluded = {}
-    for group in query["stats"]:
-        if group["type"] == "not" and not group.get("disabled"):
-            for f in group["filters"]:
-                if not f.get("disabled"):
-                    excluded.setdefault(f["id"], []).append(f.get("value", {}))
+    excluded = _stat_exclusions(query)
     complete = sorted(complete_listings, key=lambda row: row.price_exalted)
     benchmark = complete[0].price_exalted if complete else None
     bundle = get_default_bundle()
@@ -430,6 +431,10 @@ def compare_unfinished_upgrades(
     def accept_item(item: ParsedItem) -> bool:
         # Listing lines can still contain a removed affix and lack the new grant.
         if accept_mods and not accept_mods([m.raw_text for m in item.mods]):
+            return False
+        if accept_equipment and not accept_equipment(item):
+            return False
+        if _has_excluded_stat(item, excluded, bundle):
             return False
         return _matches_weight_bounds(item, None, weights, bundle)
 
@@ -515,7 +520,9 @@ def compare_unfinished_upgrades(
                         semi_finished=include_semi_finished,
                         target_domain=ModDomain(tid.partition(".")[0]),
                         excluded_rolls=excluded.get(tid, ()),
-                        accept_item=accept_item if accept_mods or weights else None,
+                        accept_item=accept_item
+                        if accept_mods or weights or excluded or accept_equipment
+                        else None,
                         equipment_filters=equipment.keys(),
                     )
                     cost = options[0]["expected_finish_exalted"] if options else None

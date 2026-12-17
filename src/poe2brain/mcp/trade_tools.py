@@ -423,9 +423,7 @@ def poe2_currency_price(
         econ = common.get_economy_service()
         rates = econ.get_reference_rates(league)
         freshness = (
-            econ.get_snapshot_freshness(league)
-            if hasattr(econ, "get_snapshot_freshness")
-            else {}
+            econ.get_snapshot_freshness(league) if hasattr(econ, "get_snapshot_freshness") else {}
         )
         if query.strip().lower() in ("rates", "reference", "all"):
             out_rates = rates.model_dump(mode="json")
@@ -500,9 +498,7 @@ def poe2_market_scan(
         econ = common.get_economy_service()
         rates = econ.get_reference_rates(league)
         freshness = (
-            econ.get_snapshot_freshness(league)
-            if hasattr(econ, "get_snapshot_freshness")
-            else {}
+            econ.get_snapshot_freshness(league) if hasattr(econ, "get_snapshot_freshness") else {}
         )
         opps = econ.scan_market_opportunities(
             league=league,
@@ -1161,6 +1157,11 @@ def execute_trade_link(
     slot: str | None = None,
     pob_objective: str | None = None,
     shopping_list: list[dict[str, Any]] | None = None,
+    build_archetype: dict[str, Any] | None = None,
+    equipped_item: dict[str, Any] | None = None,
+    allow_degraded_gems: bool = False,
+    clean_gem_price_ex: float | None = None,
+    gcp_price_ex: float | None = None,
     exclude_mods: list[str] | None = None,
     exclude_bases: list[str] | None = None,
     require_any_stat: list[str] | None = None,
@@ -1180,6 +1181,11 @@ def execute_trade_link(
     if include_semi_finished:
         curate = True
     phase2_kwargs: dict[str, Any] = {
+        "build_archetype": build_archetype,
+        "equipped_item": equipped_item,
+        "allow_degraded_gems": allow_degraded_gems,
+        "clean_gem_price_ex": clean_gem_price_ex,
+        "gcp_price_ex": gcp_price_ex,
         "include_semi_finished": include_semi_finished,
         "exclude_mods": exclude_mods,
         "exclude_bases": exclude_bases,
@@ -1241,9 +1247,7 @@ def execute_trade_link(
             ]
             safe_urls = [u for u in candidate_urls if u and is_valid_trade2_url(u)]
             if any(u and not is_valid_trade2_url(u) for u in candidate_urls):
-                shop_rep.warnings.append(
-                    "Skipped opening one or more non-Trade2 fallback URLs."
-                )
+                shop_rep.warnings.append("Skipped opening one or more non-Trade2 fallback URLs.")
             if safe_urls:
                 open_trade_links(safe_urls)
         return shop_rep.model_dump(mode="json")

@@ -299,6 +299,7 @@ class TradeLinkSampleListing(ListingRanking):
 
 
 class TradeLinkResult(Poe2Model):
+    filter_band: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     mode: Literal["search", "exchange"] = "search"
     league: str = DEFAULT_LEAGUE
     realm: str = "international"
@@ -882,6 +883,41 @@ def _cn_search_query(query: Mapping[str, Any]) -> dict[str, Any]:
                 key = f"{key}|{option}"
             if key not in labels:
                 raise ValueError(f"国服词缀表未收录 {key}，请用 --search-stats 核对。")
+    return result
+
+
+def calibrate_filter_band(
+    listing_count: int | None,
+    *,
+    target_min: int = 10,
+    target_max: int = 35,
+    prices_ex: Sequence[float] = (),
+) -> dict[str, Any]:
+    """Guide the next search without presenting a projected count as a measured one."""
+    if not 0 < target_min <= target_max:
+        raise ValueError("Expected a positive listing count window.")
+    if listing_count is None:
+        action = "verify_count"
+    elif listing_count > target_max:
+        action = "tighten"
+    elif listing_count < target_min:
+        action = "relax_optional_filters"
+    else:
+        action = "keep"
+    result = {
+        "listing_count": listing_count,
+        "target_min": target_min,
+        "target_max": target_max,
+        "action": action,
+    }
+    if action == "tighten":
+        prices = sorted(prices_ex)
+        # Anchor a cap to observed eligible asks. A wall of ties cannot be split by price.
+        for rank in range(min(len(prices), target_max), target_min - 1, -1):
+            if rank < len(prices) and prices[rank - 1] < prices[rank]:
+                result["max_price_ex"] = prices[rank - 1]
+                break
+        result["tighten_by"] = "price" if "max_price_ex" in result else "base_and_rolls"
     return result
 
 
@@ -2594,7 +2630,7 @@ def build_trade_link(
                             gold_fee=lst.fee,
                             item_level=lst.item_level,
                             corrupted=lst.corrupted,
-                            mods=list(lst.mod_lines[:8]),
+                            mods=list(lst.mod_lines),
                         )
                     )
         except httpx.HTTPStatusError as exc:
@@ -2673,6 +2709,9 @@ def build_trade_link(
 
     return TradeLinkResult(
         mode="search",
+        filter_band=calibrate_filter_band(
+            total_matches, prices_ex=[row.price_exalted for row in sample_listings]
+        ),
         retry_after_seconds=retry_after,
         league=resolved_league,
         realm=realm_str,
@@ -2921,6 +2960,7 @@ __all__ = [
     "build_prefilled_trade_url",
     "build_trade_link",
     "build_weighted_sum_trade_query",
+    "calibrate_filter_band",
     "list_trade_presets",
     "search_trade_stats",
 ]

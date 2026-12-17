@@ -127,7 +127,31 @@ def _render_curated_picks(data: dict[str, Any], *, title_prefix: str = "Curated 
             )
         if pick.get("dead_mods"):
             console.print(f"     Dead mods: {'; '.join(pick['dead_mods'])}", markup=False)
+        for line in pick.get("mods", ()):
+            console.print(f"     {line}", markup=False)
+        if plan := pick.get("socket_plan"):
+            console.print(
+                f"     {plan['socketable']} uses one socket, {plan['remaining_sockets']} left"
+                f" | {plan['total_ex']:g} Ex including socket opportunity cost"
+            )
         console.print(f"     Seller Search (Buy): {pick['buy_url']}", markup=False, soft_wrap=True)
+        if url := pick.get("permanent_url"):
+            console.print(f"     Anonymous search {url}", markup=False, soft_wrap=True)
+    receipt = ms.get("verification_receipt", {})
+    for comparison in receipt.get("gem_comparisons", ()):
+        price = comparison["corrupted_ex"]
+        corrupted = f"{price:g} Ex" if price is not None else "no eligible quote"
+        console.print(
+            f"  {comparison['gem']} Lv{comparison['gem_level']} {comparison['verdict']}"
+            f" | clean + 4 GCP {comparison['clean_plus_4gcp_ex']:g} Ex"
+            f" | corrupted {corrupted}"
+        )
+    if receipt:
+        console.print(
+            f"  {receipt['currency_basis']['source']} | rejected {receipt['rejected_by_reason']}"
+            f" | unverified {', '.join(receipt['unverified_steps']) or 'none'}",
+            markup=False,
+        )
     fb_url = data.get("fallback_search_url") or data.get("trade_url")
     if fb_url:
         console.print(f"  Fallback search: {fb_url}", markup=False, soft_wrap=True)
@@ -199,6 +223,7 @@ def get_trade_advisor() -> Any:
     from poe2brain.mcp import common
 
     return common.get_trade_advisor()
+
 
 econ_app = typer.Typer(
     help="Pillar 3a: Live PoE2 currency & unique economy (Exalted = 1.0).",
@@ -2096,6 +2121,24 @@ def trade_picks_cmd(
             help="Instant Buyout listings only by default.",
         ),
     ] = True,
+    build_archetype: Annotated[
+        str | None,
+        typer.Option(
+            "--build-archetype",
+            help="JSON with defence, weapon_mode, damage_type, physical_thorns and optional "
+            "fire_conversion (price_ex and socket_opportunity_cost_ex).",
+        ),
+    ] = None,
+    equipped_item: Annotated[
+        str | None,
+        typer.Option(
+            "--equipped-item",
+            help="Equipped item as JSON with panel stats or mods for weighted comparison.",
+        ),
+    ] = None,
+    allow_degraded_gems: Annotated[bool, typer.Option("--allow-degraded-gems")] = False,
+    clean_gem_price_ex: Annotated[float | None, typer.Option("--clean-gem-price-ex", min=0)] = None,
+    gcp_price_ex: Annotated[float | None, typer.Option("--gcp-price-ex", min=0)] = None,
     exclude_mods: Annotated[
         list[str] | None,
         typer.Option(
@@ -2138,7 +2181,9 @@ def trade_picks_cmd(
     ] = None,
     top_k: Annotated[
         int,
-        typer.Option("--top-k", "-k", min=1, max=10, help="Curated Top-K picks to return."),
+        typer.Option(
+            "--top-k", "--max-picks", "-k", min=1, max=10, help="Curated Top-K picks to return."
+        ),
     ] = 3,
     open_browser: Annotated[
         bool, typer.Option("--open", help="Open the #1 curated buy URL in your browser.")
@@ -2203,6 +2248,11 @@ def trade_picks_cmd(
                 open_browser=open_browser,
                 league=league,
                 exclude_mods=list(exclude_mods) if exclude_mods else None,
+                build_archetype=_json.loads(build_archetype) if build_archetype else None,
+                equipped_item=_json.loads(equipped_item) if equipped_item else None,
+                allow_degraded_gems=allow_degraded_gems,
+                clean_gem_price_ex=clean_gem_price_ex,
+                gcp_price_ex=gcp_price_ex,
                 exclude_bases=list(exclude_bases) if exclude_bases else None,
                 require_any_stat=list(require_any_stat) if require_any_stat else None,
                 zero_dead_mods=zero_dead_mods,

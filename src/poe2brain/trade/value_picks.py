@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass, field
-from functools import partial
+from functools import cache, partial
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -50,8 +50,11 @@ from poe2brain.trade.cart import (
 )
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import (
+    base_equipment_profile,
     extract_socketed_rune_names,
+    natural_gem_level,
     parse_clipboard_item,
+    parsed_item_to_pob2_text,
     resolve_slot_or_category,
     resolve_trade_category,
 )
@@ -67,6 +70,7 @@ from poe2brain.trade.ranking import eligible, frontier
 from poe2brain.trade.socketables import (
     SocketableRecommendation,
     economy_price_fn,
+    load_augment_catalog,
     recommend_socketables,
 )
 from poe2brain.trade.stat_matcher import (
@@ -169,6 +173,9 @@ _VALID_TRADE_PRICE_OPTIONS: frozenset[str] = frozenset(
 
 
 class CuratedValuePick(Poe2Model):
+    permanent_url: str | None = None
+    socket_plan: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
+    gem_comparison: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     finishing_plan: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     rank: int
     pick_role: CuratedPickRole = "top_value_pick"
@@ -183,6 +190,7 @@ class CuratedValuePick(Poe2Model):
     quality: int = 0
     rune_sockets: int = 0
     gem_level: int | None = None
+    natural_gem_level: int | None = Field(default=None, exclude_if=lambda v: v is None)
     gem_sockets: int | None = None
     sale_type: str = "securable"
     seller_account: str = "unknown"
@@ -225,6 +233,8 @@ class CuratedValuePick(Poe2Model):
 
 
 class CuratedMarketSummary(Poe2Model):
+    verification_receipt: dict[str, Any] = Field(default_factory=dict)
+    filter_band: dict[str, Any] = Field(default_factory=dict)
     league: str = DEFAULT_LEAGUE
     total_market_matches: int | None = None
     fetched_count: int = 0
@@ -477,6 +487,15 @@ def _strict_cap_price_ex(
     return max(lst.price_exalted, round(lst.price_amount * unit, 4))
 
 
+def _split_exclusions(
+    mods: Sequence[Any] | str | None, stats: list[Any] | str | None
+) -> tuple[list[str], list[Any]]:
+    terms = [mods] if isinstance(mods, str) else mods or ()
+    structured = [stats] if isinstance(stats, str) else list(stats or ())
+    structured.extend(term for term in terms if not isinstance(term, str))
+    return [term for term in terms if isinstance(term, str)], structured
+
+
 def _mod_filter(
     exclude_mods: Sequence[str] | str | None,
     require_any_stat: Sequence[str] | str | None,
@@ -498,21 +517,234 @@ def _listing_exclusions(
     max_level: int | None,
     exclude_bases: Sequence[str] | str | None,
     accept_mods: Callable[[Sequence[str]], bool] | None,
-) -> Callable[[TradeListing, ParsedItem], bool]:
+) -> Callable[[TradeListing, ParsedItem], str | None]:
     """Compile the same restrictions for finished listings and crafting bases."""
     bases = _term_pattern(exclude_bases)
 
-    def rejects(lst: TradeListing, parsed: ParsedItem) -> bool:
+    def reason(lst: TradeListing, parsed: ParsedItem) -> str | None:
         level = lst.required_level or parsed.requirements.level
         if max_level is not None and level and level > max_level:
-            return True
+            return "required_level"
         if bases and bases.search(lst.base_type or parsed.base_type):
-            return True
-        return accept_mods is not None and not accept_mods(
-            [*(m.raw_text for m in parsed.mods), *lst.mod_lines]
-        )
+            return "excluded_base"
+        if accept_mods and not accept_mods([*(m.raw_text for m in parsed.mods), *lst.mod_lines]):
+            return "mod_filter"
+        return None
 
-    return rejects
+    return reason
+
+
+def _stat_exclusions(query: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    excluded: dict[str, list[dict[str, Any]]] = {}
+    for group in query.get("stats", ()):
+        if group["type"] == "not" and not group.get("disabled"):
+            for f in group["filters"]:
+                if not f.get("disabled"):
+                    excluded.setdefault(f["id"], []).append(f.get("value", {}))
+    return excluded
+
+
+def _has_excluded_stat(
+    item: ParsedItem, excluded: Mapping[str, list[dict[str, Any]]], bundle: EE2Bundle
+) -> bool:
+    """Reparse actual lines. Magnitude changes can leave the old listing rolls in mod.values."""
+
+    def forbidden(tid: str, value: float | None, option: Any = None) -> bool:
+        for bounds in excluded.get(tid, ()):
+            if "option" in bounds and str(bounds["option"]) != str(option):
+                continue
+            if "min" not in bounds and "max" not in bounds:
+                return True
+            if value is not None and bounds.get("min", -math.inf) <= value <= bounds.get(
+                "max", math.inf
+            ):
+                return True
+        return False
+
+    if not excluded:
+        return False
+    for mod in item.mods:
+        stat = match_mod_line(mod.raw_text, mod.domain, bundle=bundle)
+        ids = set(mod.trade_stat_ids)
+        if stat:
+            ids.update(stat.trade_ids)
+        for tid in ids.intersection(excluded):
+            if forbidden(
+                tid,
+                stat.value if stat else _mod_numeric_mean(mod),
+                stat.option_value if stat else None,
+            ):
+                return True
+    if any(tid.startswith("pseudo.") for tid in excluded):
+        totals: dict[str, float] = {}
+        _evaluate_weighted_item(item, {}, {}, bundle, totals_out=totals)
+        return any(forbidden(tid, value) for tid, value in totals.items())
+    return False
+
+
+_OFF_FIRE = re.compile(r"\bAdds?\b.*?\b(?:Cold|Lightning) Damage\b", re.I)
+_FIRE_GAIN = re.compile(
+    r"\b(?:gain\b.*\bas (?:extra )?fire|converted to fire|avatar of fire)\b", re.I
+)
+_GRENADE_ONLY = re.compile(r"cannot load or fire ammunition|\bgrenade(?:s| skills?)?\b", re.I)
+
+
+def _equipment_rejection(
+    item: ParsedItem, category: str | None, profile: Mapping[str, Any]
+) -> str | None:
+    if not profile:
+        return None
+    defence = str(profile.get("defence") or profile.get("defense") or "").lower()
+    mode = str(profile.get("weapon_mode") or "").lower()
+    if defence or mode or category == "weapon.crossbow":
+        base_class, innate, implicits = base_equipment_profile(item.base_type)
+        if defence and (
+            category in {"armour.helmet", "armour.boots", "armour.gloves", "armour.chest"}
+            or base_class in {"Helmet", "Gloves", "Boots", "Body Armour"}
+        ):
+            wanted = re.findall(
+                r"armour|evasion|energy_shield",
+                defence.replace("armor", "armour").replace("energy shield", "energy_shield"),
+            )
+            actual = innate or {
+                key for key in ("armour", "evasion", "energy_shield") if getattr(item, key)
+            }
+            if not wanted:
+                raise ValueError("Use armour, evasion or energy shield for defence.")
+            if wanted[0] not in actual or not actual.issubset(wanted):
+                return "incompatible_defence_base"
+        if (category == "weapon.crossbow" or base_class == "Crossbow") and mode not in (
+            "grenade",
+            "grenades",
+        ):
+            if any(_GRENADE_ONLY.search(line) for line in implicits) or any(
+                "cannot load or fire ammunition" in m.raw_text.lower()
+                or _GRENADE_ONLY.search(m.raw_text)
+                and m.domain == ModDomain.IMPLICIT
+                for m in item.mods
+            ):
+                return "grenade_only_base"
+    if profile.get("physical_thorns") and any(_FIRE_GAIN.search(m.raw_text) for m in item.mods):
+        return "global_fire_gain"
+    if str(profile.get("damage_type")).lower() in {"fire", "ignite", "fire/ignite"} and any(
+        _OFF_FIRE.search(m.raw_text) for m in item.mods
+    ):
+        return "off_element_damage"
+    return None
+
+
+@cache
+def _fire_augment() -> str | None:
+    for augment in load_augment_catalog():
+        for line in augment.slot_effects.get("Weapon", ()):
+            if re.fullmatch(
+                r"Transforms all Cold and Lightning modifiers on the item "
+                r"into equivalent Fire modifiers",
+                line,
+                re.I,
+            ):
+                return augment.name
+    return None
+
+
+def _fire_weapon(
+    item: ParsedItem, raw: Mapping[str, Any] | None, quote: Mapping[str, Any], price: float
+) -> tuple[ParsedItem, dict[str, Any]] | None:
+    """Model a local weapon transformation. Keep the listing and all its trade pins native."""
+    _, runes = extract_socketed_rune_names(raw or {}, item.rune_sockets)
+    occupied = (
+        sum(name != "None" for name in runes)
+        or len(item.socketed_runes)
+        or sum(m.domain == ModDomain.RUNE for m in item.mods)
+    )
+    remaining = item.rune_sockets - occupied - 1
+    augment = _fire_augment()
+    if remaining < 0 or not augment:
+        return None
+    unit = quote.get("price_ex")
+    opportunity = quote.get("socket_opportunity_cost_ex")
+    if not (
+        unit and 0 < unit < math.inf and opportunity is not None and 0 <= opportunity < math.inf
+    ):
+        return None
+    mods = []
+    for mod in item.mods:
+        if mod.domain == ModDomain.SKILL:
+            mods.append(mod)
+            continue
+        text = re.sub(r"\b(?:Cold|Lightning)\b", "Fire", mod.raw_text, flags=re.I)
+        mods.append(
+            mod.model_copy(update={"raw_text": text, "trade_stat_ids": []})
+            if text != mod.raw_text
+            else mod
+        )
+    converted = item.model_copy(update={"mods": mods, "rune_sockets": item.rune_sockets - 1})
+    return converted, {
+        "socketable": augment,
+        "scope": "weapon_only",
+        "global_fire_conversion_pct": 0,
+        "sockets_used": 1,
+        "remaining_sockets": remaining,
+        "price_ex": unit,
+        "price_source": quote.get("price_source", "supplied"),
+        "socket_opportunity_cost_ex": opportunity,
+        "base_price_ex": price,
+        "total_ex": round(price + unit + opportunity, 4),
+        "effective_mods": [format_mod_line_display(m) for m in mods],
+    }
+
+
+def _equipped_metric(
+    equipped: ParsedItem | Mapping[str, Any] | str,
+    profile: Mapping[str, Any],
+    id_weights: Mapping[str, float],
+    prop_weights: Mapping[str, float],
+    bundle: EE2Bundle,
+) -> tuple[float | None, Callable[[ParsedItem], float | None]]:
+    """Use the same units for both sides, even if only one weapon has panel DPS."""
+    if isinstance(equipped, str):
+        equipped = parse_clipboard_item(equipped, bundle=bundle)
+    elif isinstance(equipped, Mapping):
+        equipped = ParsedItem.model_validate({"base_type": "Equipped", **equipped})
+    if str(profile.get("damage_type")).lower() in {"fire", "ignite", "fire/ignite"}:
+        dead = [m for m in equipped.mods if _OFF_FIRE.search(m.raw_text)]
+        if dead:
+            # The current weapon may still have off-element damage in its panel.
+            fire = [
+                m for m in equipped.mods if re.search(r"Adds? .* Fire Damage", m.raw_text, re.I)
+            ]
+            fire_dps = 0.0
+            if fire:
+                if not equipped.attacks_per_second:
+                    return None, lambda _: None
+                for m in fire:
+                    stat = match_mod_line(m.raw_text, m.domain, bundle=bundle)
+                    if stat is None or stat.value is None:
+                        return None, lambda _: None
+                    fire_dps += stat.value * equipped.attacks_per_second
+            equipped = equipped.model_copy(
+                update={
+                    "mods": [m for m in equipped.mods if m not in dead],
+                    "total_dps": equipped.physical_dps + fire_dps
+                    if equipped.physical_dps is not None
+                    else None,
+                    "elemental_dps": fire_dps,
+                }
+            )
+
+    def metric(item: ParsedItem) -> float | None:
+        if id_weights or prop_weights:
+            return _evaluate_weighted_item(item, id_weights, prop_weights, bundle)[0]
+        if equipped.total_dps is not None:
+            return item.total_dps
+        if equipped.physical_dps is not None:
+            return item.physical_dps
+        panels = [key for key in ("armour", "evasion", "energy_shield") if getattr(equipped, key)]
+        if len(panels) == 1:
+            return getattr(item, panels[0])
+        return None
+
+    return metric(equipped), metric
 
 
 def _matches_extra_query_bounds(
@@ -747,18 +979,24 @@ def _joint_alternatives(
         if p.listing_id not in {q.listing_id for q in out}:
             out.append(p)
     extra = [p for p in cart_candidates if p.listing_id not in {q.listing_id for q in out}]
-    return [*out, *extra[:max_cart_only]]
+    # The cart optimizes on price_ex. Keep the listing's ask on the public pick.
+    return [
+        p.model_copy(update={"price_ex": p.effective_total_cost_ex})
+        if p.effective_total_cost_ex is not None
+        else p
+        for p in [*out, *extra[:max_cart_only]]
+    ]
 
 
 def _min_distinct_bundle_cost(slot_results: Sequence[ShoppingListSlotResult]) -> float | None:
     """Compute minimum total Exalted cost assigning each slot a distinct listing_id."""
     assigned = _solve_distinct_assignment(
         [s.top_picks for s in slot_results],
-        cost_fn=lambda p: float(p.price_ex),
+        cost_fn=lambda p: float(p.effective_total_cost_ex or p.price_ex),
     )
     if assigned is None:
         return None
-    return round(sum(p.price_ex for p in assigned), 4)
+    return round(sum(p.effective_total_cost_ex or p.price_ex for p in assigned), 4)
 
 
 def _quantile(vals: Sequence[float], q: float) -> float | None:
@@ -1492,6 +1730,7 @@ def _evaluate_weighted_item(
     *,
     matched_mod_ids_out: set[int] | None = None,
     mod_contribs_out: dict[int, float] | None = None,
+    totals_out: dict[str, float] | None = None,
 ) -> tuple[float, list[tuple[float, str]], list[dict[str, Any]]]:
     """Compute exact weighted sum across all mod domains, pseudo totals, and item properties."""
     totals: dict[str, float] = defaultdict(float)
@@ -1666,6 +1905,8 @@ def _evaluate_weighted_item(
         ),
     }
 
+    if totals_out is not None:
+        totals_out.update(totals)
     weighted_sum = sum(totals[k] * w for k, w in id_weights.items() if k in totals)
     for pkey, pw in prop_weights.items():
         pval, plabel = prop_values.get(pkey, (None, ""))
@@ -2134,7 +2375,9 @@ def _build_narrowed_buy_url(
         if parsed.gem_sockets:
             misc_f["gem_sockets"] = {"min": parsed.gem_sockets}
         if parsed.quality > 0:
-            misc_f["quality"] = {"min": parsed.quality}
+            filters.setdefault("type_filters", {"filters": {}})["filters"]["quality"] = {
+                "min": parsed.quality
+            }
     filters["misc_filters"] = {"filters": misc_f}
 
     pins = list(pinpoint_filters[:2]) or _fallback_affix_pins(parsed, bundle)
@@ -2360,6 +2603,9 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
     txt = (lst.pob_item_text or "").strip()
     if txt and "--------" in txt:
         parsed_clip = parse_clipboard_item(txt, bundle=bundle)
+        parsed_clip.corrupted |= lst.corrupted
+        if lst.required_level:
+            parsed_clip.requirements.level = lst.required_level
         if parsed_clip.gem_level is None and lst.gem_level is not None:
             parsed_clip.gem_level = lst.gem_level
         if parsed_clip.gem_sockets is None and lst.gem_sockets is not None:
@@ -2549,6 +2795,8 @@ def _parsed_item_from_listing(lst: TradeListing, bundle: EE2Bundle) -> ParsedIte
                 )
 
     resolved_gem_sockets: int | None = None
+    if lst.gem_level is not None:
+        rarity = ItemRarity.GEM
     if rarity == ItemRarity.GEM:
         if lst.gem_sockets is not None:
             resolved_gem_sockets = int(lst.gem_sockets)
@@ -2764,6 +3012,7 @@ def _evaluate_pob_deltas(
         top_steps = [str(s) for s in (row.get("top_off_applied") or ()) if s]
         raw_top_cost = row.get("top_off_cost_exalted")
         raw_eff_cost = row.get("effective_total_cost_exalted")
+        planned_extra = _effective_cost_ex(rec) - rec.listing.price_exalted
         if top_steps:
             rec.top_off_applied = top_steps
             if isinstance(raw_top_cost, (int, float)) and math.isfinite(float(raw_top_cost)):
@@ -2773,17 +3022,17 @@ def _evaluate_pob_deltas(
                 and math.isfinite(float(raw_eff_cost))
                 and float(raw_eff_cost) > 0
             ):
-                rec.effective_cost_ex = round(float(raw_eff_cost), 4)
+                rec.effective_cost_ex = round(float(raw_eff_cost) + planned_extra, 4)
             elif rec.top_off_cost_ex is not None:
                 rec.effective_cost_ex = round(
-                    rec.listing.price_exalted + max(0.0, rec.top_off_cost_ex), 4
+                    _effective_cost_ex(rec) + max(0.0, rec.top_off_cost_ex), 4
                 )
         elif (
             isinstance(raw_eff_cost, (int, float))
             and math.isfinite(float(raw_eff_cost))
             and float(raw_eff_cost) > rec.listing.price_exalted
         ):
-            rec.effective_cost_ex = round(float(raw_eff_cost), 4)
+            rec.effective_cost_ex = round(float(raw_eff_cost) + planned_extra, 4)
 
         eff_cost = _effective_cost_ex(rec)
         if gain_pct is not None:
@@ -2835,6 +3084,8 @@ def _format_why_best_value(
             f"{rec.effective_cost_ex:g} Ex all-in ({price_str} ask + "
             f"{', '.join(rec.top_off_applied)})"
         )
+    elif rec.effective_cost_ex is not None:
+        price_str = f"{rec.effective_cost_ex:g} Ex all-in ({price_str} ask)"
 
     parts: list[str] = []
     if rec.pob_gain_pct is not None and rec.gain_per_ex is not None:
@@ -2874,6 +3125,103 @@ def _format_why_best_value(
     return f"{role_prefix}: {', '.join(parts)} at {price_str}{med_clause}."
 
 
+_GemKey = tuple[str, int, int]
+
+
+def _gem_key(item: ParsedItem) -> _GemKey | None:
+    if item.gem_level is None or item.gem_sockets is None:
+        return None
+    return item.base_type, item.gem_level, item.gem_sockets
+
+
+def _compare_gems(
+    pairs: Sequence[tuple[TradeListing, ParsedItem, Mapping[str, Any] | None]],
+    clean_prices: Mapping[_GemKey, float],
+    clean_price: float | None,
+    gcp: float | None,
+    allow_degraded: bool,
+    league: str,
+    status: str,
+) -> tuple[dict[str, str], dict[str, dict[str, Any]]]:
+    """Only compare like-for-like gems. A missing quote cannot certify a bargain."""
+    clean = dict(clean_prices)
+    corrupted: dict[_GemKey, float] = {}
+    degraded: dict[str, _GemKey] = {}
+    reasons: dict[str, str] = {}
+    comparisons: dict[str, dict[str, Any]] = {}
+    for listing, item, _ in pairs:
+        if item.rarity != ItemRarity.GEM:
+            continue
+        key = _gem_key(item)
+        if item.corrupted:
+            natural = natural_gem_level(item.requirements.level or listing.required_level)
+            if natural and item.gem_level is not None and item.gem_level < natural:
+                if not allow_degraded:
+                    reasons[listing.listing_id] = "degraded_gem"
+                    if key and item.quality >= 20:
+                        degraded[listing.listing_id] = (key[0], natural, key[2])
+                continue
+            if item.quality < 20:
+                continue
+            if key is None or natural is None:
+                reasons[listing.listing_id] = "unverified_gem_level_or_sockets"
+                continue
+            corrupted[key] = min(listing.price_exalted, corrupted.get(key, math.inf))
+        elif item.quality == 0 and key:
+            clean[key] = min(listing.price_exalted, clean.get(key, math.inf))
+    by_key = {}
+    targets = set(corrupted).union(degraded.values())
+    for key in targets:
+        base = clean.get(key, clean_price)
+        if not base or not 0 < base < math.inf or not gcp or not 0 < gcp < math.inf:
+            continue
+        total = round(base + 4 * gcp, 4)
+        buy_clean = total <= corrupted.get(key, math.inf)
+        by_key[key] = {
+            "gem": key[0],
+            "gem_level": key[1],
+            "sockets": key[2],
+            "clean_base_ex": base,
+            "gcp_price_ex": gcp,
+            "gcp_count": 4,
+            "clean_plus_4gcp_ex": total,
+            "corrupted_ex": corrupted.get(key),
+            "verdict": "buy_clean_plus_4gcp" if buy_clean else "buy_corrupted_non_degraded",
+        }
+        if buy_clean:
+            from poe2brain.trade.link_builder import build_trade_link
+
+            by_key[key]["clean_url"] = build_trade_link(
+                category="gem.activegem",
+                base_type=key[0],
+                gem_level=key[1],
+                gem_sockets=key[2],
+                max_quality=0,
+                corrupted=False,
+                status=status,
+                league=league,
+                live=False,
+            ).prefilled_url
+    for listing, item, _ in pairs:
+        lid = listing.listing_id
+        key = degraded.get(lid) or _gem_key(item)
+        if key not in targets or (item.quality < 20 if item.corrupted else item.quality != 0):
+            continue
+        if key not in by_key:
+            if item.corrupted:
+                reasons.setdefault(lid, "unverified_self_quality")
+            continue
+        detail = by_key[key]
+        comparisons[lid] = detail
+        if item.corrupted and listing.price_exalted >= detail["clean_plus_4gcp_ex"]:
+            reasons.setdefault(lid, "self_quality_cheaper")
+        elif not item.corrupted and (
+            "clean_url" not in detail or listing.price_exalted > detail["clean_base_ex"]
+        ):
+            reasons[lid] = "more_expensive_gem"
+    return reasons, comparisons
+
+
 def curate_value_picks(
     *,
     raw_entries: Sequence[Mapping[str, Any]] | None = None,
@@ -2904,6 +3252,11 @@ def curate_value_picks(
     pob_eval_fn: Callable[[Sequence[dict[str, Any]]], Mapping[str, Mapping[str, Any]]]
     | None = None,
     build_archetype: Mapping[str, Any] | None = None,
+    equipped_item: ParsedItem | Mapping[str, Any] | str | None = None,
+    allow_degraded_gems: bool = False,
+    clean_gem_price_ex: float | None = None,
+    gcp_price_ex: float | None = None,
+    clean_gem_prices: Mapping[_GemKey, float] | None = None,
     exclude_listing_ids: set[str] | None = None,
     dual_pass: bool = False,
     passes_executed: int = 1,
@@ -2912,7 +3265,8 @@ def curate_value_picks(
     fallback_currency_slugs: frozenset[str] | None = None,
     trade2_client: Trade2Client | None = None,
     bundle: EE2Bundle | None = None,
-    exclude_mods: Sequence[str] | str | None = None,
+    exclude_mods: Sequence[Any] | str | None = None,
+    exclude_stats: list[Any] | str | None = None,
     exclude_bases: Sequence[str] | str | None = None,
     require_any_stat: Sequence[str] | str | None = None,
     zero_dead_mods: bool = False,
@@ -3008,9 +3362,9 @@ def curate_value_picks(
         ):
             inner_elig_query = cand_inner
     weight_group_bounds = _extract_weight_group_bounds(base_query)
-    rejects = _listing_exclusions(
-        max_level, exclude_bases, _mod_filter(exclude_mods, require_any_stat)
-    )
+    exclude_mods, exclude_stats = _split_exclusions(exclude_mods, exclude_stats)
+    accept_mods = _mod_filter(exclude_mods, require_any_stat)
+    listing_rejection = _listing_exclusions(max_level, exclude_bases, accept_mods)
     over_cap_examples: list[str] = []
 
     def _over_cap(lst: TradeListing) -> bool:
@@ -3023,124 +3377,89 @@ def curate_value_picks(
             over_cap_examples.append(f"{lst.price_amount:g} {lst.price_currency} = {cap_ex:g} Ex")
         return True
 
-    fetched_count = 0
-    skipped_unpriced = 0
-    skipped_non_securable = 0
+    query = (base_query or {}).get("query", base_query or {})
+    excluded = _stat_exclusions(query)
+    if exclude_stats:
+        from poe2brain.trade.link_builder import build_trade_link
+
+        link = build_trade_link(
+            category=category, slot=slot, exclude_stats=exclude_stats, live=False
+        )
+        for tid, bounds in _stat_exclusions(link.trade2_query["query"]).items():
+            excluded.setdefault(tid, []).extend(bounds)
+    rejected: Counter[str] = Counter()
+    unverified: list[str] = []
+    fetched_count = len(listings if listings is not None else raw_entries or ())
     eligible_pairs: list[tuple[TradeListing, ParsedItem, Mapping[str, Any] | None]] = []
+    clean_prices = dict(clean_gem_prices or {})
+
+    def collect(lst: TradeListing | None, raw: Mapping[str, Any] | None) -> None:
+        if lst is None or lst.price_exalted <= 0 or lst.price_amount <= 0:
+            rejected["unpriced"] += 1
+            return
+        if exclude_listing_ids and lst.listing_id in exclude_listing_ids:
+            rejected["excluded_listing"] += 1
+            return
+        if securable_only and not lst.is_instant_buyout:
+            rejected["non_securable"] += 1
+            return
+        if require_online and not lst.online:
+            rejected["offline"] += 1
+            return
+        if _over_cap(lst) or (
+            min_price_exalted is not None and lst.price_exalted < min_price_exalted
+        ):
+            rejected["price_bounds"] += 1
+            return
+        if lst.gem_level and not lst.corrupted and not lst.quality and lst.gem_sockets is not None:
+            key = (lst.base_type, lst.gem_level, lst.gem_sockets)
+            clean_prices[key] = min(lst.price_exalted, clean_prices.get(key, math.inf))
+        if corrupt_filter is not None and lst.corrupted != corrupt_filter:
+            rejected["corruption_filter"] += 1
+            return
+        if inner_elig_query is not None and not eligible(lst, inner_elig_query):
+            rejected["query_bounds"] += 1
+            return
+        parsed = (
+            parse_fetch_item(raw) if raw is not None else _parsed_item_from_listing(lst, bundle)
+        )
+        if parsed.rarity == ItemRarity.GEM and not parsed.requirements.level:
+            parsed.requirements.level = lst.required_level or int((raw or {}).get("req_lvl") or 0)
+        if reason := listing_rejection(lst, parsed):
+            rejected[reason] += 1
+            return
+        if _has_excluded_stat(parsed, excluded, bundle):
+            rejected["excluded_stat"] += 1
+            return
+        if inner_elig_query is not None and not _matches_extra_query_bounds(
+            lst, parsed, inner_elig_query
+        ):
+            rejected["query_bounds"] += 1
+            return
+        if raw is not None and not lst.pob_item_text:
+            lst = lst.model_copy(
+                update={"pob_item_text": format_parsed_item_for_pob2(parsed, item_obj=raw)}
+            )
+        eligible_pairs.append((lst, parsed, raw))
 
     if listings is not None:
-        fetched_count = len(listings)
         for lst in listings:
-            if exclude_listing_ids and lst.listing_id in exclude_listing_ids:
-                continue
-            if lst.price_exalted <= 0 or lst.price_amount <= 0:
-                skipped_unpriced += 1
-                continue
-            if securable_only and not lst.is_instant_buyout:
-                skipped_non_securable += 1
-                continue
-            if require_online and not lst.online:
-                skipped_unpriced += 1
-                continue
-            if _over_cap(lst):
-                skipped_unpriced += 1
-                continue
-            if min_price_exalted is not None and lst.price_exalted < min_price_exalted:
-                skipped_unpriced += 1
-                continue
-            if corrupt_filter is not None and lst.corrupted != corrupt_filter:
-                skipped_unpriced += 1
-                continue
-            if inner_elig_query is not None and not eligible(lst, inner_elig_query):
-                skipped_unpriced += 1
-                continue
-
-            raw_entry = raw_by_id.get(lst.listing_id)
-            raw_item = (
-                raw_entry.get("item")
-                if (raw_entry and isinstance(raw_entry.get("item"), Mapping))
-                else None
-            )
-            if raw_item is not None:
-                parsed = parse_fetch_item(raw_item)
-            else:
-                parsed = _parsed_item_from_listing(lst, bundle)
-            if rejects(lst, parsed):
-                skipped_unpriced += 1
-                continue
-            if inner_elig_query is not None and not _matches_extra_query_bounds(
-                lst, parsed, inner_elig_query
-            ):
-                skipped_unpriced += 1
-                continue
-            if weight_group_bounds and not _matches_weight_bounds(
-                parsed, raw_item, weight_group_bounds, bundle
-            ):
-                skipped_unpriced += 1
-                continue
-            eligible_pairs.append((lst, parsed, raw_item))
+            entry = raw_by_id.get(lst.listing_id, {})
+            collect(lst, entry["item"] if isinstance(entry.get("item"), Mapping) else None)
     elif raw_entries is not None:
-        fetched_count = len(raw_entries)
-        parser_client = trade2_client or Trade2Client()
-        owns_parser = trade2_client is None
-        eff_allow_econ = bool(allow_live_rate_lookup and trade2_client is not None)
-        try:
+        with ExitStack() as stack:
+            client = trade2_client or stack.enter_context(Trade2Client())
             for entry in raw_entries:
                 if not isinstance(entry, Mapping):
-                    skipped_unpriced += 1
+                    rejected["invalid_entry"] += 1
                     continue
-                parsed_lst = parser_client.parse_listing(
+                listing = client.parse_listing(
                     entry,
                     league=norm_league,
                     currency_rates=rates_map,
-                    allow_economy_lookup=eff_allow_econ,
+                    allow_economy_lookup=allow_live_rate_lookup and trade2_client is not None,
                 )
-                if parsed_lst is None or parsed_lst.price_exalted <= 0:
-                    skipped_unpriced += 1
-                    continue
-                if exclude_listing_ids and parsed_lst.listing_id in exclude_listing_ids:
-                    continue
-                if securable_only and not parsed_lst.is_instant_buyout:
-                    skipped_non_securable += 1
-                    continue
-                if require_online and not parsed_lst.online:
-                    skipped_unpriced += 1
-                    continue
-                if _over_cap(parsed_lst):
-                    skipped_unpriced += 1
-                    continue
-                if min_price_exalted is not None and parsed_lst.price_exalted < min_price_exalted:
-                    skipped_unpriced += 1
-                    continue
-                if corrupt_filter is not None and parsed_lst.corrupted != corrupt_filter:
-                    skipped_unpriced += 1
-                    continue
-                if inner_elig_query is not None and not eligible(parsed_lst, inner_elig_query):
-                    skipped_unpriced += 1
-                    continue
-                item_obj = entry.get("item") if isinstance(entry.get("item"), Mapping) else {}
-                parsed_item = parse_fetch_item(item_obj)
-                if rejects(parsed_lst, parsed_item):
-                    skipped_unpriced += 1
-                    continue
-                if inner_elig_query is not None and not _matches_extra_query_bounds(
-                    parsed_lst, parsed_item, inner_elig_query
-                ):
-                    skipped_unpriced += 1
-                    continue
-                if weight_group_bounds and not _matches_weight_bounds(
-                    parsed_item, item_obj, weight_group_bounds, bundle
-                ):
-                    skipped_unpriced += 1
-                    continue
-                if not parsed_lst.pob_item_text:
-                    parsed_lst.pob_item_text = format_parsed_item_for_pob2(
-                        parsed_item, item_obj=item_obj
-                    )
-                eligible_pairs.append((parsed_lst, parsed_item, item_obj))
-        finally:
-            if owns_parser:
-                parser_client.close()
+                collect(listing, entry["item"] if isinstance(entry.get("item"), Mapping) else None)
 
     inferred_unique = unique_name
     if not inferred_unique and eligible_pairs:
@@ -3196,6 +3515,137 @@ def curate_value_picks(
             f"after live currency conversion (e.g. {over_cap_examples[0]})."
         )
 
+    from poe2brain.trade.link_builder import calibrate_filter_band
+
+    profile = build_archetype or {}
+    quote = profile.get("fire_conversion")
+    snapshot = None
+    if "snapshot" in eff_rate_source or (quote is not None and "price_ex" not in quote):
+        snapshot = load_offline_price_snapshot(norm_league, get_cache_dir())
+    if quote is not None and "price_ex" not in quote and (augment := _fire_augment()):
+        if snapshot and augment in snapshot.prices_ex:
+            quote = {
+                **quote,
+                "price_ex": snapshot.prices_ex[augment],
+                "price_source": snapshot.source,
+            }
+        elif allow_live_rate_lookup and trade2_client:
+            with economy_price_fn(norm_league) as price_fn:
+                quote = {**quote, "price_ex": price_fn(augment), "price_source": "live_economy"}
+    baseline = None
+    if equipped_item is not None:
+        baseline, measure = _equipped_metric(
+            equipped_item, profile, id_weights, prop_weights, bundle
+        )
+    gcp = (
+        gcp_price_ex
+        if gcp_price_ex is not None
+        else (rates_map.get("gcp") if "gcp" not in eff_fallback_slugs else None)
+    )
+    gem_reasons, gem_comparisons = _compare_gems(
+        eligible_pairs,
+        clean_prices,
+        clean_gem_price_ex,
+        gcp,
+        allow_degraded_gems,
+        norm_league,
+        "securable" if securable_only else "online" if require_online else "available",
+    )
+    native_items: dict[str, ParsedItem] = {}
+    socket_plans: dict[str, dict[str, Any]] = {}
+    adjusted_costs: dict[str, float] = {}
+    checked = []
+    for listing, item, raw in eligible_pairs:
+        lid = listing.listing_id
+        reason = gem_reasons.get(lid) or _equipment_rejection(item, trade_cat, profile)
+        cost = listing.price_exalted
+        if (
+            reason == "off_element_damage"
+            and quote is not None
+            and (trade_cat or "").startswith("weapon.")
+        ):
+            converted = _fire_weapon(item, raw, quote, cost)
+            if converted is None:
+                reason = "conversion_unavailable"
+            else:
+                native_items[lid] = item
+                item, plan = converted
+                socket_plans[lid] = plan
+                cost = plan["total_ex"]
+                reason = _equipment_rejection(item, trade_cat, profile)
+                if not reason and (
+                    _has_excluded_stat(item, excluded, bundle)
+                    or (accept_mods and not accept_mods([m.raw_text for m in item.mods]))
+                ):
+                    reason = "excluded_converted_mod"
+                listing = listing.model_copy(
+                    update={"pob_item_text": parsed_item_to_pob2_text(item)}
+                )
+        if not reason and not _matches_weight_bounds(
+            item, None if lid in native_items else raw, weight_group_bounds, bundle
+        ):
+            reason = "weight_bounds"
+        if not reason and lid in gem_comparisons and not item.corrupted:
+            cost = gem_comparisons[lid]["clean_plus_4gcp_ex"]
+        if not reason and max_price_exalted is not None and cost > max_price_exalted:
+            reason = "all_in_over_budget"
+        if not reason and equipped_item is not None:
+            metric = measure(item)
+            if baseline is None or metric is None:
+                reason = "unverified_baseline"
+            elif metric <= baseline:
+                reason = "no_equipped_improvement"
+        if reason:
+            rejected[reason] += 1
+            if reason.startswith("unverified") and reason not in unverified:
+                unverified.append(reason)
+            continue
+        if cost != listing.price_exalted:
+            adjusted_costs[lid] = cost
+        checked.append((listing, item, raw))
+    eligible_pairs = checked
+    band = calibrate_filter_band(
+        total_market_matches, prices_ex=[lst.price_exalted for lst, _, _ in checked]
+    )
+    if band["action"] == "tighten":
+        fallback_search_url = None
+        unverified.append("tightened_listing_count")
+    if total_market_matches is None:
+        unverified.append("market_count")
+    receipt = {
+        "applied_exclusions": {
+            "exclude_mods": exclude_mods,
+            "exclude_bases": exclude_bases,
+            "exclude_stats": excluded,
+            "require_any_stat": require_any_stat,
+            "build_archetype": profile,
+            "zero_dead_mods": zero_dead_mods,
+            "allow_degraded_gems": allow_degraded_gems,
+            "equipped_metric": baseline,
+            "max_level": max_level,
+            "max_price_ex": max_price_exalted,
+            "corrupted": corrupt_filter,
+        },
+        "rejected_by_reason": rejected,
+        "currency_basis": {
+            "currency": "exalted",
+            "source": eff_rate_source,
+            "divine_ex": div_rate,
+            "gcp_ex": gcp,
+        },
+        "snapshot_basis": {
+            "league": norm_league,
+            "fetched": fetched_count,
+            "market_matches": total_market_matches,
+            "prices_as_of": snapshot.as_of if snapshot else None,
+            "source": snapshot.source if snapshot else eff_rate_source,
+        },
+        "gem_comparisons": list(
+            {(v["gem"], v["gem_level"], v["sockets"]): v for v in gem_comparisons.values()}.values()
+        ),
+        "unverified_steps": unverified,
+    }
+
     dead_by_id: dict[str, list[str]] = {}
     if trade_cat == "jewel":
         dead_weights = id_weights if not is_auto_default_jewel_weights else {}
@@ -3224,14 +3674,25 @@ def curate_value_picks(
                 f"Excluded {len(eligible_pairs) - len(kept_pairs)} rare jewel(s) carrying "
                 "dead/off-archetype mods (zero_dead_mods)."
             )
-            skipped_unpriced += len(eligible_pairs) - len(kept_pairs)
+            rejected["dead_jewel_mod"] += len(eligible_pairs) - len(kept_pairs)
             eligible_pairs = kept_pairs
 
+    skipped_non_securable = rejected["non_securable"]
+    skipped_unpriced = sum(rejected.values()) - skipped_non_securable - rejected["excluded_listing"]
     if eligible_listings_out is not None:
         # Ranking may prefer a stronger, more expensive offer from the same seller.
-        eligible_listings_out.extend(listing for listing, _, _ in eligible_pairs)
+        eligible_listings_out.extend(
+            listing.model_copy(update={"price_exalted": adjusted_costs[listing.listing_id]})
+            if listing.listing_id in adjusted_costs
+            else listing
+            for listing, _, _ in eligible_pairs
+        )
 
     if not eligible_pairs:
+        for comparison in receipt["gem_comparisons"]:
+            if "clean_url" in comparison:
+                fallback_search_url = comparison["clean_url"]
+                break
         if fetched_count > 0 and skipped_non_securable > 0:
             warnings.append(
                 f"Skipped {skipped_non_securable} whisper-only listing(s); "
@@ -3250,6 +3711,8 @@ def curate_value_picks(
                 league=norm_league,
                 total_market_matches=total_market_matches,
                 fetched_count=fetched_count,
+                verification_receipt=receipt,
+                filter_band=band,
                 eligible_count=0,
                 deduplicated_count=0,
                 skipped_unpriced_or_ineligible=skipped_unpriced,
@@ -3424,6 +3887,7 @@ def curate_value_picks(
                 standout_stats=standouts or list(lst.mod_lines[:3]),
                 pinpoint_filters=pinpoints,
                 twin_signature=_twin_signature(lst, p_item),
+                effective_cost_ex=adjusted_costs.get(lst.listing_id),
             )
         )
 
@@ -3648,7 +4112,7 @@ def curate_value_picks(
             "checks (unmet attribute/Spirit requirements or broken elemental resistances); "
             "no build-compatible picks returned."
         )
-    if pob_active and any((r.pob_gain_pct or 0.0) > 0 for r in viable_pool):
+    if pob_active and (equipped_item or any((r.pob_gain_pct or 0.0) > 0 for r in viable_pool)):
         viable_pool = [r for r in viable_pool if (r.pob_gain_pct or 0.0) > 0]
 
     selected: list[tuple[CuratedPickRole, _CandidateRecord]] = []
@@ -3719,23 +4183,19 @@ def curate_value_picks(
         idx: int, role: CuratedPickRole, rec: _CandidateRecord, *, standalone: bool = True
     ) -> CuratedValuePick:
         lst = rec.listing
-        p_item = rec.parsed
+        p_item = native_items.get(lst.listing_id, rec.parsed)
         lbl = f"{lst.item_name or ''} {lst.base_type}".strip() or lst.base_type
         buy_url = _build_narrowed_buy_url(
             lst,
             p_item,
             league=norm_league,
             trade_category=trade_cat,
-            pinpoint_filters=rec.pinpoint_filters,
+            pinpoint_filters=[] if lst.listing_id in native_items else rec.pinpoint_filters,
             base_query=base_query,
             bundle=bundle,
         )
         resolved_item_name = (lst.item_name or "").strip() or lst.base_type
-        mods_out = (
-            list(lst.mod_lines[:12])
-            if lst.mod_lines
-            else [format_mod_line_display(m) for m in p_item.mods[:12]]
-        )
+        mods_out = [format_mod_line_display(m) for m in p_item.mods] or list(lst.mod_lines)
         return CuratedValuePick(
             rank=idx,
             pick_role=role,
@@ -3750,6 +4210,9 @@ def curate_value_picks(
             quality=p_item.quality,
             rune_sockets=p_item.rune_sockets,
             gem_level=p_item.gem_level,
+            natural_gem_level=natural_gem_level(p_item.requirements.level)
+            if p_item.gem_level
+            else None,
             gem_sockets=p_item.gem_sockets,
             sale_type=lst.sale_type.value,
             seller_account=lst.account_name,
@@ -3773,6 +4236,16 @@ def curate_value_picks(
             standout_stats=rec.standout_stats,
             why_best_value=_format_why_best_value(rec, role=role, scoring_basis=scoring_basis),
             buy_url=buy_url,
+            permanent_url=_build_narrowed_buy_url(
+                lst.model_copy(update={"account_name": ""}),
+                p_item,
+                league=norm_league,
+                trade_category=trade_cat,
+                bundle=bundle,
+                pinpoint_filters=[] if lst.listing_id in native_items else rec.pinpoint_filters,
+            ),
+            socket_plan=socket_plans.get(lst.listing_id),
+            gem_comparison=gem_comparisons.get(lst.listing_id),
             top_off_applied=list(rec.top_off_applied),
             top_off_cost_ex=rec.top_off_cost_ex,
             effective_total_cost_ex=rec.effective_cost_ex,
@@ -3802,10 +4275,34 @@ def curate_value_picks(
         )
         warnings.extend(pin_warnings)
 
+    if band["action"] == "tighten" and top_picks:
+        fallback_search_url = top_picks[0].permanent_url
+        if "max_price_ex" in band and inner_elig_query is not None:
+            narrowed = deepcopy(inner_elig_query)
+            filters = narrowed.setdefault("filters", {})
+            trade = filters.setdefault("trade_filters", {"filters": {}})["filters"]
+            trade.pop("account", None)
+            price = trade.setdefault("price", {})
+            unit = rates_map.get(price.get("option", "exalted"))
+            if unit and band["max_price_ex"] / unit < price.get("max", math.inf):
+                price["max"] = round(band["max_price_ex"] / unit, 4)
+                fallback_search_url = _trade2_query_url(
+                    {"query": narrowed, "sort": {"price": "asc"}}, league=norm_league
+                )
+    if skipped_dups:
+        rejected["duplicate_seller_or_twin"] = skipped_dups
+    if len(deduped_records) > len(viable_pool):
+        rejected["pob_incompatible_or_no_gain"] = len(deduped_records) - len(viable_pool)
+    if any(p.pin_verified is not True for p in top_picks):
+        unverified.append("listing_availability")
+    if any(p.pob_gain_pct is None for p in top_picks):
+        unverified.append("pob_delta")
     summary = CuratedMarketSummary(
         league=norm_league,
         total_market_matches=total_market_matches,
         fetched_count=fetched_count,
+        verification_receipt=receipt,
+        filter_band=band,
         eligible_count=len(eligible_pairs),
         deduplicated_count=len(deduped_records),
         skipped_unpriced_or_ineligible=skipped_unpriced,
@@ -3936,6 +4433,11 @@ def _build_stat_desc_pass(
 def search_and_curate_picks(
     *,
     include_semi_finished: bool = False,
+    build_archetype: Mapping[str, Any] | None = None,
+    equipped_item: ParsedItem | Mapping[str, Any] | str | None = None,
+    allow_degraded_gems: bool = False,
+    clean_gem_price_ex: float | None = None,
+    gcp_price_ex: float | None = None,
     league: str = DEFAULT_LEAGUE,
     slot: str | None = None,
     equip_slot: str | None = None,
@@ -3983,7 +4485,7 @@ def search_and_curate_picks(
     exclude_listing_ids: set[str] | None = None,
     trade2_client: Trade2Client | None = None,
     extra_link_kwargs: Mapping[str, Any] | None = None,
-    exclude_mods: Sequence[str] | str | None = None,
+    exclude_mods: Sequence[Any] | str | None = None,
     exclude_bases: Sequence[str] | str | None = None,
     require_any_stat: Sequence[str] | str | None = None,
     zero_dead_mods: bool = False,
@@ -4029,6 +4531,7 @@ def search_and_curate_picks(
             ("armour.", "accessory.")
         ):
             stats = ["explicit.stat_3299347043:100"]
+    exclude_mods, exclude_stats = _split_exclusions(exclude_mods, exclude_stats)
     link_res = build_trade_link(
         preset=preset,
         category=eff_category,
@@ -4042,7 +4545,7 @@ def search_and_curate_picks(
         weighted_stats=weighted_stats,
         min_weight=min_weight,
         max_weight=max_weight,
-        exclude_stats=[exclude_stats] if isinstance(exclude_stats, str) else exclude_stats,
+        exclude_stats=exclude_stats or None,
         min_price=min_price,
         max_price=max_price,
         price_currency=price_currency,
@@ -4146,10 +4649,6 @@ def search_and_curate_picks(
         )
         passes_executed = 1
         dual_pass_active = False
-
-        if pass1_resp.trade_url:
-            if not can_score_publicly(payload):
-                fallback_url = pass1_resp.trade_url
 
         fetched_by_id: dict[str, Mapping[str, Any]] = {}
         pass2_ids: list[str] = []
@@ -4311,12 +4810,80 @@ def search_and_curate_picks(
         eff_weights: Any = weighted_stats
         if eff_weights is None and link_res.build_context and link_res.build_context.get("weights"):
             eff_weights = link_res.build_context["weights"]
-        build_archetype = (
+        inferred_profile = (
             link_res.build_context.get("archetype")
             if isinstance(link_res.build_context, Mapping)
             else None
         )
 
+        build_archetype = {**(inferred_profile or {}), **(build_archetype or {})} or None
+        clean_prices: dict[_GemKey, float] = {}
+        gem_targets: set[_GemKey] = set()
+        for row in raw_rows:
+            raw = row.get("item") or {}
+            if raw.get("corrupted") and (
+                raw.get("frameType") == 4 or str(raw.get("rarity")).lower() == "gem"
+            ):
+                gem = parse_fetch_item(raw)
+                if gem.quality >= 20 and (key := _gem_key(gem)):
+                    natural = natural_gem_level(gem.requirements.level)
+                    gem_targets.add((key[0], max(key[1], natural or key[1]), key[2]))
+        if gem_targets and retry_after is None:
+            if gcp_price_ex is None and "gcp" in fallback_slugs:
+                gcp_price_ex = _probe_exchange_rate_ex(client, "gcp", league=resolved_league)
+            if clean_gem_price_ex is None:
+                clean_body = deepcopy(pass1_body)
+                misc = (
+                    clean_body["query"]
+                    .setdefault("filters", {})
+                    .setdefault("misc_filters", {"filters": {}})["filters"]
+                )
+                misc["corrupted"] = {"option": "false"}
+                clean_body["query"]["filters"].setdefault("type_filters", {"filters": {}})[
+                    "filters"
+                ]["quality"] = {"max": 0}
+                if len(gem_targets) == 1:
+                    gem_name, level, sockets = next(iter(gem_targets))
+                    clean_body["query"]["type"] = gem_name
+                    misc["gem_level"] = {"min": level, "max": level}
+                    misc["gem_sockets"] = {"min": sockets, "max": sockets}
+                try:
+                    page = client.search(
+                        clean_body,
+                        league=resolved_league,
+                        status_option=resolved_status,
+                        securable_only=eff_securable_only,
+                        sort={"price": "asc"},
+                    )
+                    rows = (
+                        client.fetch(
+                            page.result[:TRADE2_MAX_FETCH_BATCH],
+                            query_id=page.id,
+                            browser_url=page.trade_url,
+                        )
+                        if page.result
+                        else []
+                    )
+                    for row in rows:
+                        item = parse_fetch_item(row["item"])
+                        key = _gem_key(item)
+                        if item.corrupted or item.quality or key not in gem_targets:
+                            continue
+                        listing = client.parse_listing(
+                            row,
+                            league=resolved_league,
+                            currency_rates=effective_rates,
+                            allow_economy_lookup=False,
+                        )
+                        if listing and eligible(listing, clean_body["query"]):
+                            clean_prices[key] = min(
+                                listing.price_exalted, clean_prices.get(key, math.inf)
+                            )
+                except TradeRateLimited as exc:
+                    retry_after = exc.retry_after
+                    warnings.append("Clean gem price check rate limited.")
+                except httpx.HTTPError:
+                    warnings.append("Clean gem price check unavailable.")
         target_slot = (
             _normalize_pob_equip_slot(equip_slot)
             or equip_slot
@@ -4352,6 +4919,11 @@ def search_and_curate_picks(
             equip_slot=target_slot,
             pob_objective=pob_objective,
             build_archetype=build_archetype,
+            equipped_item=equipped_item,
+            allow_degraded_gems=allow_degraded_gems,
+            clean_gem_price_ex=clean_gem_price_ex,
+            clean_gem_prices=clean_prices,
+            gcp_price_ex=gcp_price_ex,
             exclude_listing_ids=exclude_listing_ids,
             dual_pass=dual_pass_active,
             passes_executed=passes_executed,
@@ -4371,6 +4943,23 @@ def search_and_curate_picks(
 
             try:
                 accept_mods = _mod_filter(exclude_mods, require_any_stat)
+                if equipped_item is not None:
+                    bundle = get_default_bundle()
+                    ids, props, _ = _resolve_stat_weights_map(
+                        eff_weights, category=report.category, base_query=payload, bundle=bundle
+                    )
+                    baseline, measure = _equipped_metric(
+                        equipped_item, build_archetype or {}, ids, props, bundle
+                    )
+
+                def accept_equipment(item: ParsedItem) -> bool:
+                    if _equipment_rejection(item, report.category, build_archetype or {}):
+                        return False
+                    if equipped_item is None:
+                        return True
+                    metric = measure(item)
+                    return metric is not None and baseline is not None and metric > baseline
+
                 comparison = compare_unfinished_upgrades(
                     client,
                     ("requested_affixes", payload),
@@ -4385,6 +4974,9 @@ def search_and_curate_picks(
                     exclude_listing_ids=exclude_listing_ids,
                     reject_listing=_listing_exclusions(max_level, exclude_bases, accept_mods),
                     accept_mods=accept_mods,
+                    accept_equipment=accept_equipment
+                    if build_archetype or equipped_item is not None
+                    else None,
                 )
                 report.craft_vs_buy = CraftVsBuyVerdict.model_validate(comparison["craft_vs_buy"])
                 if comparison["reason"]:
@@ -4564,6 +5156,11 @@ def curate_shopping_list(
     shopping_list: Sequence[Mapping[str, Any]],
     *,
     include_semi_finished: bool = False,
+    build_archetype: Mapping[str, Any] | None = None,
+    equipped_item: ParsedItem | Mapping[str, Any] | str | None = None,
+    allow_degraded_gems: bool = False,
+    clean_gem_price_ex: float | None = None,
+    gcp_price_ex: float | None = None,
     league: str = DEFAULT_LEAGUE,
     top_k: int = 3,
     securable_only: bool = True,
@@ -4575,7 +5172,7 @@ def curate_shopping_list(
     currency_rates: Mapping[str, float] | None = None,
     divine_exalted: float | None = None,
     trade2_client: Trade2Client | None = None,
-    exclude_mods: Sequence[str] | str | None = None,
+    exclude_mods: Sequence[Any] | str | None = None,
     exclude_bases: Sequence[str] | str | None = None,
     require_any_stat: Sequence[str] | str | None = None,
     zero_dead_mods: bool = False,
@@ -4656,7 +5253,7 @@ def curate_shopping_list(
             or spec.get("category")
             or f"Slot {idx}"
         ).strip()
-        slot_top_k = int(spec.get("top_k", top_k))
+        slot_top_k = int(spec.get("max_picks", spec.get("top_k", top_k)))
         if slot_top_k < 1:
             raise ValueError(f"shopping_list entry #{idx} top_k must be at least 1.")
         # Collect enough distinct candidates per slot so global distinct-listing assignment
@@ -4688,6 +5285,11 @@ def curate_shopping_list(
         min_p = spec.get("min_price")
 
         slot_filters: dict[str, Any] = {
+            "build_archetype": spec.get("build_archetype", build_archetype),
+            "equipped_item": spec.get("equipped_item", equipped_item),
+            "allow_degraded_gems": spec.get("allow_degraded_gems", allow_degraded_gems),
+            "clean_gem_price_ex": spec.get("clean_gem_price_ex", clean_gem_price_ex),
+            "gcp_price_ex": spec.get("gcp_price_ex", gcp_price_ex),
             "exclude_mods": spec.get("exclude_mods", exclude_mods),
             "exclude_bases": spec.get("exclude_bases", exclude_bases),
             "require_any_stat": spec.get("require_any_stat", require_any_stat),
@@ -4737,6 +5339,8 @@ def curate_shopping_list(
                 currency_rates=rates_map,
                 divine_exalted=div_rate,
                 fallback_search_url=spec.get("fallback_search_url"),
+                total_market_matches=spec.get("total_market_matches"),
+                exclude_stats=spec.get("exclude_stats"),
                 base_query=spec.get("base_query"),
                 build_xml=spec.get("build_xml") or from_build,
                 build_service=build_service,
@@ -4903,7 +5507,9 @@ def curate_shopping_list(
     # and bundle totals, so a shared top listing never starves a single-option sibling slot.
     assigned_best = _solve_distinct_assignment(
         slot_candidate_pools,
-        cost_fn=lambda p: (100.0 - float(p.value_score)) + 1e-6 * float(p.price_ex),
+        cost_fn=lambda p: (
+            (100.0 - float(p.value_score)) + 1e-6 * float(p.effective_total_cost_ex or p.price_ex)
+        ),
     )
     best_ex: float | None = None
     bud_ex: float | None = None
@@ -4916,7 +5522,7 @@ def curate_shopping_list(
                 p.model_copy(update={"rank": rank_idx})
                 for rank_idx, p in enumerate(reordered, start=1)
             ]
-        best_ex = round(sum(p.price_ex for p in assigned_best), 4)
+        best_ex = round(sum(p.effective_total_cost_ex or p.price_ex for p in assigned_best), 4)
         bud_ex = _min_distinct_bundle_cost(slot_results)
     elif slot_results and all(slot_candidate_pools):
         report_warnings.append(
@@ -4991,6 +5597,11 @@ def curate_shopping_list(
                         continue
                     if not pick.standalone_compatible and not joint_report.feasible:
                         continue
+                    pick = next(
+                        p
+                        for p in [*slot_candidate_pools[i], *slot_cart_candidates[i]]
+                        if p.listing_id == pick.listing_id
+                    )
                     pool = [
                         pick,
                         *(p for p in slot_candidate_pools[i] if p.listing_id != pick.listing_id),
@@ -5004,7 +5615,7 @@ def curate_shopping_list(
                 if promoted:
                     leads = [p for p in cart_picks if p is not None]
                     best_ex = (
-                        round(sum(p.price_ex for p in leads), 4)
+                        round(sum(p.effective_total_cost_ex or p.price_ex for p in leads), 4)
                         if len({p.listing_id for p in leads}) == len(cart_picks)
                         else None
                     )

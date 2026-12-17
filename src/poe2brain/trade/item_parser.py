@@ -2,6 +2,7 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from functools import lru_cache
@@ -306,7 +307,7 @@ _ITEM_CLASS_TO_CATEGORY_CI: dict[str, str] = {
 WIKI_MARKUP_RE = re.compile(r"\[([^\]|]+)\|?([^\]]*)\]")
 QUALITY_HEADER_RE = re.compile(r"^Quality(?:\s*\((?P<qtype>[^)]+)\))?:\s*[+-]?(?P<val>\d+)%")
 REQUIRES_RE = re.compile(
-    r"^Requires:\s*(?:Level[^\d,]*(?P<level>\d+))?"
+    r"^Requires:?\s*(?:Level[^\d,]*(?P<level>\d+))?"
     r"(?:.*?\b(?P<str>\d+)\s*(?:\([^)]+\)\s*)?(?:Strength|Str)\b)?"
     r"(?:.*?\b(?P<dex>\d+)\s*(?:\([^)]+\)\s*)?(?:Dexterity|Dex)\b)?"
     r"(?:.*?\b(?P<int>\d+)\s*(?:\([^)]+\)\s*)?(?:Intelligence|Int)\b)?",
@@ -365,6 +366,40 @@ _UNRECOGNIZED_CHECK_DOMAINS = frozenset(
         ModDomain.CORRUPTED,
     }
 )
+
+
+@lru_cache(maxsize=512)
+def base_equipment_profile(base_type: str) -> tuple[str, frozenset[str], tuple[str, ...]]:
+    """Use innate defences and implicits, before any local or socketed modifiers."""
+    from poe2brain.knowledge.db import GamedataDB
+
+    with GamedataDB() as db:
+        row = db.query_one(
+            "SELECT item_class,properties_json,implicits_json FROM base_items "
+            "WHERE name = ? COLLATE NOCASE ORDER BY is_live_poe2 DESC LIMIT 1",
+            (base_type,),
+        )
+    if not row:
+        return "", frozenset(), ()
+    props = json.loads(row["properties_json"])
+    defence = frozenset(k for k in ("armour", "evasion", "energy_shield") if props.get(k))
+    return row["item_class"], defence, tuple(json.loads(row["implicits_json"]))
+
+
+# Skill gem levelRequirement progression in PoB2 Data/Skills/act_*.lua.
+# Corruption changes the displayed gem level but retains the original requirement.
+_GEM_REQUIREMENTS = (0, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90)
+
+
+def natural_gem_level(required_level: int | None) -> int | None:
+    if not required_level or required_level not in _GEM_REQUIREMENTS:
+        return None
+    return _GEM_REQUIREMENTS.index(required_level) + 1
+
+
+def _gem_socket_count(spec: str) -> int:
+    spec = spec.strip()
+    return int(spec) if spec.isdigit() else len(re.findall(r"[^-\s]+", spec))
 
 
 @lru_cache(maxsize=512)
@@ -660,6 +695,10 @@ def _parse_rarity(r_str: str) -> ItemRarity:
 
 def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> ParsedItem:
     """Parse PoE2 Ctrl+C or Ctrl+Alt+C clipboard text into a Pydantic `ParsedItem`."""
+    if bundle is None and re.search(r"(?m)^Rarity: Gem\s*$", raw_text):
+        from poe2brain.trade.ee2_bundle import get_default_bundle
+
+        bundle = get_default_bundle()
     if bundle is None:
         from poe2brain.cli._fast_trade import fast_parse_clipboard_item_dict
 
@@ -895,12 +934,14 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
             if first.startswith("Sockets:"):
                 sock_spec = first.split(":", 1)[1].strip()
                 if is_gem_like:
-                    gem_sockets = len([tok for tok in sock_spec.split() if tok])
+                    gem_sockets = _gem_socket_count(sock_spec)
                 else:
                     rune_sockets = sock_spec.count("S")
                 continue
 
-        if first.startswith("Requires:"):
+        if first.startswith(("Requires:", "Requires Level", "Requirements:")):
+            if first.startswith("Requirements:"):
+                first = "Requires: " + " ".join(sec[1:])
             if rm := REQUIRES_RE.match(first):
                 requirements = ItemRequirements(
                     level=int(rm.group("level") or 0),
@@ -921,7 +962,7 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
                     if m_sp := re.search(r"(\d+)\s+Spirit", line):
                         spirit_reservation = int(m_sp.group(1))
                 elif line.startswith("Sockets:"):
-                    gem_sockets = len([tok for tok in line.split(":", 1)[1].split() if tok])
+                    gem_sockets = _gem_socket_count(line.split(":", 1)[1])
                 elif line == "Corrupted":
                     corrupted = True
                 elif line == "Twice Corrupted":
