@@ -333,6 +333,7 @@ def _maybe_synthesize_sound_pack(
 
 
 def execute_filter_presets() -> dict[str, Any]:
+    from poe2brain.filters.cn_very_strict import PRESET
     from poe2brain.filters.generator import STRICTNESS_POLICIES
     from poe2brain.filters.soundpacks import SCALE_INTERVALS
     from poe2brain.filters.themes import list_visual_themes
@@ -347,6 +348,7 @@ def execute_filter_presets() -> dict[str, Any]:
         "detected_poe2_filter_dir_exists": bool(filter_dir and filter_dir.is_dir()),
         **({"game_realm": "cn", "install_hint": CN_FILTER_DIR_HELP} if cn else {}),
         "theme_count": len(themes),
+        "generator_presets": [PRESET],
         "visual_themes": [
             {
                 "id": t.id,
@@ -410,7 +412,12 @@ def _shape_filter_output_payload(
 
 def execute_filter_generate(
     *,
-    strictness: str = "semi_strict",
+    strictness: str | None = None,
+    preset: str | None = None,
+    min_currency_ex: float = 1.0,
+    min_unique_ex: float = 3.0,
+    sound_mode: str = "native",
+    offline_snapshot: str | Path | None = None,
     theme: str | None = None,
     look: str | None = None,
     cvd_safe: str | bool | None = None,
@@ -437,13 +444,70 @@ def execute_filter_generate(
     offline: bool = False,
     include_text: bool = False,
 ) -> dict[str, Any]:
+    from poe2brain.filters.cn_very_strict import PRESET
     from poe2brain.filters.preview import install_filter_bundle, render_filter_preview_html
     from poe2brain.filters.sections import parse_custom_rules
     from poe2brain.filters.themes import audit_theme_cvd, get_visual_theme, parse_look_intent
 
     cn = get_game_realm() == GameRealm.CN
     target_dir = resolve_filter_install_dir(install_dir) if install else None
-    strict_tier = _resolve_strictness_tier(strictness)
+    strict_tier = _resolve_strictness_tier(strictness or "semi_strict")
+    resolved_out = Path(out_path).expanduser() if out_path is not None else None
+    if preset is not None and preset != PRESET:
+        raise ValueError(f"Unknown generator preset {preset!r}. Expected {PRESET}.")
+    live_options = (
+        offline_snapshot is not None
+        or min_currency_ex != 1.0
+        or min_unique_ex != 3.0
+        or sound_mode != "native"
+    )
+    if preset or strictness == "very-strict" or live_options:
+        if strictness and strict_tier != StrictnessTier.VERY_STRICT:
+            raise ValueError(f"{PRESET} requires very-strict")
+        if any(
+            (
+                theme,
+                look,
+                cvd_safe,
+                sound_style,
+                warm_night_mode,
+                lowpass_hz,
+                custom_callouts,
+                pob,
+                slot,
+                slots,
+                highlight_bases,
+                hide_classes,
+                min_gem_level,
+                chancing_bases,
+                sound_dir,
+                preview_html,
+            )
+        ):
+            raise ValueError(f"{PRESET} has fixed visuals and rules. Use sound_mode for audio.")
+        live = common.get_filter_generator().generate_cn_very_strict(
+            league=league,
+            min_currency_ex=min_currency_ex,
+            min_unique_ex=min_unique_ex,
+            sound_mode=sound_mode,
+            use_live_economy=not offline,
+            offline_snapshot=Path(offline_snapshot).expanduser() if offline_snapshot else None,
+            output_path=resolved_out,
+            filter_name=filter_name,
+            install_dir=target_dir,
+        )
+        if install:
+            install_filter_bundle(live, target_dir=target_dir)
+        out = live.model_dump(mode="json")
+        if cn:
+            out.update(game_realm="cn", league=None, price_region=INTERNATIONAL_PROXY)
+        return _shape_filter_output_payload(
+            out,
+            text=live.filter_text,
+            text_key="filter_text",
+            resolved_out=resolved_out,
+            include_text=include_text,
+        )
     look_intent = parse_look_intent(look)
     eff_cvd = _normalize_cvd_flag(cvd_safe if cvd_safe is not None else look_intent["cvd_safe"])
     eff_warm_night = bool(warm_night_mode or look_intent["warm_night_mode"])
@@ -473,7 +537,6 @@ def execute_filter_generate(
         install_dir=target_dir,
     )
 
-    resolved_out = Path(out_path).expanduser() if out_path is not None else None
     eff_name = (
         filter_name
         or (resolved_out.stem if resolved_out is not None else None)
@@ -939,7 +1002,7 @@ def poe2_filter_presets() -> dict[str, Any]:
 
 
 def poe2_filter_generate(
-    strictness: str = "semi_strict",
+    strictness: str | None = None,
     theme: str | None = None,
     look: str | None = None,
     cvd_safe: str | bool | None = None,
@@ -965,11 +1028,21 @@ def poe2_filter_generate(
     league: str = DEFAULT_LEAGUE,
     offline: bool = False,
     include_text: bool = False,
+    preset: str | None = None,
+    min_currency_ex: float = 1.0,
+    min_unique_ex: float = 3.0,
+    sound_mode: str = "native",
+    offline_snapshot: str | None = None,
 ) -> dict[str, Any]:
-    """Create a filter. Prefer restyle for edits."""
+    """Generate a filter. Use preset cn-very-strict for Chinese live tiers or offline_snapshot."""
     return common._safe_tool_call(
         lambda: execute_filter_generate(
             strictness=strictness,
+            preset=preset,
+            min_currency_ex=min_currency_ex,
+            min_unique_ex=min_unique_ex,
+            sound_mode=sound_mode,
+            offline_snapshot=offline_snapshot,
             theme=theme,
             look=look,
             cvd_safe=cvd_safe,

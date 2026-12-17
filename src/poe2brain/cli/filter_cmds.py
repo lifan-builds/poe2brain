@@ -18,6 +18,30 @@ filter_app = typer.Typer(
 
 def _render_filter_compile_summary(data: dict[str, Any], label: str) -> None:
     val = data["validation"]
+    if "price_summary" in data:
+        prices = data["price_summary"]
+        limits = prices["thresholds_ex"]
+        shared = prices["multi_unique_ambiguous"]
+        sound = "内置音效" if data["sound_mode"] == "native" else "NeverSink 自定义音效"
+        console.print(f"中文极严过滤器 · {data['filter_name']} · {sound}", markup=False)
+        if data["prices_as_of"]:
+            console.print(
+                f"国际服参考价 · {data['price_league']} · {data['prices_as_of']}", markup=False
+            )
+        else:
+            console.print("缺少行情时间，未报价的通货与暗金会保留。")
+        console.print(
+            f"通货低于 {limits['min_currency']:g} Ex 隐藏 {prices['currency'].get('hide', 0)} 种，"
+            f"单一暗金低于 {limits['min_unique']:g} Ex 隐藏 {prices['unique'].get('hide', 0)} 种。"
+        )
+        console.print(f"保留 {sum(shared.values())} 种共享暗金底材，粉色提示拾取鉴定。")
+        console.print(
+            f"校验完成，共 {val['total_blocks']} 条规则，"
+            f"{val['error_count']} 个错误，{val['warning_count']} 个警告。"
+        )
+        if data.get("filter_path"):
+            console.print(f"已写入 {data['filter_path']}", markup=False)
+        return
     console.print(
         f"[bold cyan]{label}[/bold cyan] — [bold]{data['filter_name']}[/bold] "
         f"(strictness={data['strictness']} | theme={data['theme_id']} | "
@@ -79,6 +103,7 @@ def filter_presets_cmd(json_output: JsonOpt = False) -> None:
         for s in data["sound_styles"]:
             s_table.add_row(s["id"], s["description"])
         console.print(s_table)
+        console.print("Generator presets", ", ".join(data["generator_presets"]))
 
     _run_cli(json_output, _compute, _render)
 
@@ -86,12 +111,28 @@ def filter_presets_cmd(json_output: JsonOpt = False) -> None:
 @filter_app.command("generate")
 def filter_generate_cmd(
     strictness: Annotated[
-        str,
+        str | None,
         typer.Option(
             "--strictness",
             help="Strictness: soft, regular, semi_strict, strict, very_strict, uber_strict.",
         ),
-    ] = "semi_strict",
+    ] = None,
+    preset: Annotated[
+        str | None,
+        typer.Option("--preset", help="cn-very-strict (alias --strictness very-strict)."),
+    ] = None,
+    min_currency_ex: Annotated[
+        float, typer.Option("--min-currency-ex", min=0, help="中文极严 · 单件通货最低崇高价。")
+    ] = 1.0,
+    min_unique_ex: Annotated[
+        float, typer.Option("--min-unique-ex", min=0, help="中文极严 · 单一暗金底材最低崇高价。")
+    ] = 3.0,
+    sound_mode: Annotated[
+        str, typer.Option("--sound-mode", help="中文极严 · native | neversink-custom")
+    ] = "native",
+    offline_snapshot: Annotated[
+        Path | None, typer.Option("--offline-snapshot", help="中文极严 · 离线市场快照 JSON。")
+    ] = None,
     theme: Annotated[
         str | None,
         typer.Option(
@@ -194,7 +235,7 @@ def filter_generate_cmd(
         ),
     ] = None,
     out_path: Annotated[
-        Path | None, typer.Option("--out", "-o", help="Output .filter file path.")
+        Path | None, typer.Option("--out", "--output", "-o", help="Output .filter file path.")
     ] = None,
     sound_dir: Annotated[
         Path | None, typer.Option("--sound-dir", help="Output root directory for custom soundpack.")
@@ -226,13 +267,18 @@ def filter_generate_cmd(
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
-    """Generate a native filter from scratch. For a new filter, start with restyle."""
+    """Generate a native filter. Use --preset cn-very-strict for Chinese live-price tiers."""
 
     def _compute() -> dict[str, Any]:
         from poe2brain.mcp.filter_tools import execute_filter_generate
 
         return execute_filter_generate(
             strictness=strictness,
+            preset=preset,
+            min_currency_ex=min_currency_ex,
+            min_unique_ex=min_unique_ex,
+            sound_mode=sound_mode,
+            offline_snapshot=offline_snapshot,
             theme=theme,
             look=look,
             cvd_safe=cvd_safe,
@@ -264,6 +310,7 @@ def filter_generate_cmd(
         json_output,
         _compute,
         lambda d: _render_filter_compile_summary(d, "Compiled PoE2 Filter"),
+        suppress_update_notice=offline_snapshot is not None,
     )
 
 
@@ -604,9 +651,7 @@ def filter_simulate_cmd(
     quality: Annotated[
         int, typer.Option("--quality", help="Item quality percentage (0..100).")
     ] = 0,
-    stack: Annotated[
-        int, typer.Option("--stack", help="Currency/item StackSize (default 1).")
-    ] = 1,
+    stack: Annotated[int, typer.Option("--stack", help="Currency/item StackSize (default 1).")] = 1,
     waystone_tier: Annotated[
         int | None,
         typer.Option("--waystone-tier", help="WaystoneTier (1..16)."),

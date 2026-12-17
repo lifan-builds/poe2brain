@@ -33,6 +33,35 @@ uv run poe2 pob audit "https://www.d2core.com/poe2/planner?bd=<编号>" --lang z
 
 每次只读取一个链接对应的公开构筑与第一页评论，不批量抓取。
 
+## 中文极严刷图版
+
+适合已经在刷 15 阶引路石的角色。用下面的命令按国际服赛季物价生成独立文件。简繁体客户端都保留英文 `BaseType` 和 `Class`，分区、拾取提示和命令行摘要用中文。
+
+```sh
+poe2 filter generate --preset cn-very-strict --league "Conquerors of Wraeclast" \
+  --min-currency-ex 1 --min-unique-ex 3 --output poe2brain_CN_VeryStrict_Live.filter
+poe2 filter validate poe2brain_CN_VeryStrict_Live.filter --json
+```
+
+从游戏设置打开过滤器目录，把文件放进去，选中后点「重载」。更新行情时重新生成并重载。`--strictness very-strict` 也可以选中这套预设。想用原有的自由配色、PoB2 或自定义规则，沿用 `--strictness very_strict`。
+
+- 通货看单件报价。T0 取半颗神圣石和 100 崇高中的较低值，T1 取一颗混沌石和 25 崇高中的较低值，T2 从 5 崇高起，其余达标通货归 T3。镜子、神圣石和悉妮蔻拉的发丝始终高亮。缺报价时保留掉落。
+- 暗金按底材匹配。粉色框代表多件暗金共用底材，按最高报价提示。即使只有一件有报价，也保留整个共享底材。想多捡便宜暗金，可把 `--min-unique-ex` 调低到 `1`。
+- 物等 81 以上的精选底材、超品质、多孔、破裂装备和珠宝按稀有度分色。白底是冰青方块，蓝底是宝蓝菱形，黄底是琥珀六边形。四至五阶未鉴定黄装放大显示。
+- 默认用游戏内置音效。选用 `--sound-mode neversink-custom` 时，请先将自备的 NeverSink 音包放在输出目录。沿用其文件名约定，需有 `1maybevaluable.mp3`、`2currency.mp3`、`3uniques.mp3`、`4maps.mp3`、`5highmaps.mp3`、`6veryvaluable.mp3` 和 `7chancing.mp3`。程序只引用文件名。
+
+加 `--json` 可查看 `prices_as_of`、`price_source`、`price_summary` 和 `validation`。加 `--offline-snapshot market.json` 可在本地复现相同分级，支持经济服务导出的单赛季 JSON 或 gzip 快照。下例只提供两条示范报价，其他底材走缺价规则。
+
+```json
+{
+  "league": "Conquerors of Wraeclast",
+  "entries": [
+    {"name": "Breach Splinter", "category": "fragments", "quote": {"exalted": 0.5}},
+    {"name": "Headhunter", "category": "accessory", "base_type": "Heavy Belt", "quote": {"exalted": 500}}
+  ]
+}
+```
+
 ## 从现有过滤器开始
 
 优先沿用你当前满意的 `.filter` 和配套音效。第一次使用可从 **NeverSink 的 PoE2 半严格版**开始。另存为自己的文件，再针对要保留的底材、想听的音效或隐藏规则逐项修改。国服中文名可用于解释规则；文件中的 `BaseType`、`Class` 保留底稿使用的内部名称。[NeverSink PoE2](https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2) · [国服过滤器作者的格式说明](https://github.com/panyanyu/Poe2FilterEditor)

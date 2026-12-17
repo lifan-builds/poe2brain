@@ -1,0 +1,381 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
+"""Original Chinese endgame preset. NeverSink conventions apply to sound IDs and filenames."""
+
+from __future__ import annotations
+
+from itertools import batched
+from typing import Any
+
+from poe2brain.filters.coop import (
+    ARMOUR_FILTER_CLASSES,
+    OFFHAND_FILTER_CLASSES,
+    WEAPON_FILTER_CLASSES,
+)
+from poe2brain.filters.grammar import FilterGamedataIndex
+from poe2brain.filters.live_pricing import TIERS, PriceTiers
+from poe2brain.filters.sections import (
+    ENDGAME_JEWELLERY_BASES_055,
+    META_CRAFTING_BASES_055,
+    ULTIMATE_FLASKS_055,
+    _quote_list,
+    _render_show_block,
+)
+from poe2brain.filters.themes import _mk_tier
+from poe2brain.models.filters import (
+    FilterCompileResult,
+    TierVisualStyle,
+)
+from poe2brain.models.filters import (
+    SemanticDropTier as Tier,
+)
+
+PRESET = "cn-very-strict"
+DEFAULT_NAME = "poe2brain_CN_VeryStrict_Live"
+# NeverSink's optional custom sound pack. All clips are supplied by the player.
+# Custom clip numbers do not always match native sound IDs (e.g. 4 is maps).
+CUSTOM_SOUNDS = {
+    "T0": "6veryvaluable.mp3",
+    "chase_unpriced": "6veryvaluable.mp3",
+    "T1": "1maybevaluable.mp3",
+    "T2": "2currency.mp3",
+    "T3": "2currency.mp3",
+    "unique": "3uniques.mp3",
+    "maps": "5highmaps.mp3",
+    "tablet": "4maps.mp3",
+    "craft": "7chancing.mp3",
+    "jewel": "7chancing.mp3",
+    "trials": "1maybevaluable.mp3",
+    "gems": "1maybevaluable.mp3",
+}
+
+CURRENCY = {
+    "T0": _mk_tier(
+        Tier.S_PLUS,
+        45,
+        "#b0001d",
+        "#ff163d",
+        "#ffffff",
+        beam=("White", False),
+        icon=(0, "Red", "Star"),
+        sound_id=6,
+    ),
+    "T1": _mk_tier(
+        Tier.S,
+        45,
+        "#ffeb8b",
+        "#ffb32c",
+        "#620421",
+        beam=("Orange", False),
+        icon=(0, "Yellow", "Star"),
+        sound_id=1,
+    ),
+    "T2": _mk_tier(
+        Tier.A,
+        42,
+        "#ffdc82",
+        "#36ebcc",
+        "#072c34",
+        beam=("Cyan", True),
+        icon=(1, "Cyan", "Circle"),
+        sound_id=2,
+    ),
+    "T3": _mk_tier(
+        Tier.B,
+        39,
+        "#fff4ce",
+        "#b69760",
+        "#231f20",
+        icon=(2, "Brown", "Circle"),
+        sound_id=2,
+        vol=220,
+    ),
+}
+CRAFT = {
+    "Normal": _mk_tier(
+        Tier.BUILD_UPGRADE,
+        42,
+        "#ffffff",
+        "#92f6ff",
+        "#112936",
+        beam=("Cyan", True),
+        icon=(1, "Cyan", "Square"),
+        sound_id=4,
+        vol=250,
+    ),
+    "Magic": _mk_tier(
+        Tier.BUILD_UPGRADE,
+        42,
+        "#85cdff",
+        "#337bff",
+        "#06143a",
+        beam=("Blue", True),
+        icon=(1, "Blue", "Diamond"),
+        sound_id=4,
+        vol=250,
+    ),
+    "Rare": _mk_tier(
+        Tier.BUILD_UPGRADE,
+        42,
+        "#ffe477",
+        "#ffa91f",
+        "#371c08",
+        beam=("Yellow", True),
+        icon=(1, "Yellow", "Hexagon"),
+        sound_id=4,
+        vol=250,
+    ),
+}
+WAYSTONE = _mk_tier(
+    Tier.WAYSTONE_HIGH,
+    42,
+    "#f0ffe4",
+    "#89ff67",
+    "#103728",
+    beam=("Green", True),
+    icon=(1, "Green", "Triangle"),
+    sound_id=5,
+)
+SPECIAL = _mk_tier(
+    Tier.A,
+    42,
+    "#fff1fb",
+    "#eb8aff",
+    "#31144e",
+    beam=("Purple", True),
+    icon=(1, "Purple", "Kite"),
+    sound_id=10,
+    vol=250,
+)
+QUIET = _mk_tier(Tier.C, 38, "#ebe9db", "#88979c", "#1c272a")
+
+
+class LiveFilterResult(FilterCompileResult):
+    preset: str = PRESET
+    sound_mode: str
+    price_league: str
+    prices_as_of: str | None
+    price_summary: dict[str, Any]
+
+
+def _unique_style(tier: str, shared: bool) -> TierVisualStyle:
+    big = tier in {"T0", "T1"}
+    color = "Pink" if shared else "Orange"
+    return _mk_tier(
+        Tier.S_PLUS if big else Tier.A,
+        45 if big else 42,
+        "#ffcff1" if shared else "#ffcf92",
+        "#ff59d6" if shared else "#f18742",
+        "#361433" if shared else "#39190e",
+        beam=None if tier == "T3" else (color, not big),
+        icon=(0 if big else 1, color, "Star" if tier == "T0" else "Diamond"),
+        sound_id=3,
+    )
+
+
+def _craft_bases(index: FilterGamedataIndex) -> list[str]:
+    top_classes = {*ARMOUR_FILTER_CLASSES, "Crossbows"}
+    jewellery = {*ENDGAME_JEWELLERY_BASES_055, "Gold Ring", "Gold Amulet", "Refined Breach Ring"}
+    chosen = jewellery | set(META_CRAFTING_BASES_055)
+    for name in index.live_poe2_basetypes:
+        if (
+            index.basetype_to_classes[name] & top_classes
+            and index.basetype_drop_levels.get(name, 0) >= 78
+        ):
+            chosen.add(name)
+    return sorted(chosen & index.live_poe2_basetypes - index.dormant_or_removed_basetypes)
+
+
+def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -> str:
+    """Terminal rules in first-match order. Only explicitly priced bases can hit a price hide."""
+    if sound_mode not in {"native", "neversink-custom"}:
+        raise ValueError("sound_mode must be native or neversink-custom")
+    cuts = prices.thresholds
+    blocks = [
+        "# poe2brain · 中文极严 · 异界刷图\n"
+        "# 通货按单件崇高石计价。粉色暗金按同底材最高价提示，拾取鉴定后再估价。\n"
+        "# 白底冰青方块 · 蓝底宝蓝菱形 · 黄底琥珀六边形\n"
+        "# 提示音沿用 NeverSink 分级和自定义音包命名约定"
+    ]
+
+    def show(kind: str, tier: str, label: str, style: TierVisualStyle, *conditions: str) -> None:
+        cue = tier if kind == "currency" or tier == "tablet" else kind
+        sound = CUSTOM_SOUNDS.get(cue) if sound_mode == "neversink-custom" else None
+        blocks.append(
+            _render_show_block(
+                kind,
+                tier,
+                conditions,
+                style,
+                section_comment=label,
+                custom_sound=sound,
+            )
+        )
+
+    def hide(kind: str, label: str, *conditions: str) -> None:
+        blocks.append(f"# {label}\nHide # $type->{kind} $tier->hide\n\t" + "\n\t".join(conditions))
+
+    def by_base(
+        kind: str,
+        tier: str,
+        label: str,
+        bases: list[str],
+        style: TierVisualStyle | None,
+        *conditions: str,
+    ) -> None:
+        for group in batched(bases, 24):
+            base_match = f"BaseType == {_quote_list(group)}"
+            if style is None:
+                hide(kind, label, *conditions, base_match)
+            else:
+                show(kind, tier, label, style, *conditions, base_match)
+
+    show("quest", "quest", "任务物品", QUIET, 'Class == "Quest Items"')
+    for tier in (*TIERS, "unpriced"):
+        by_base(
+            "unique",
+            "multi_unique_ambiguous",
+            f"多暗金共享底材 / 需拾取鉴定 · {tier}",
+            prices.shared.get(tier, []),
+            _unique_style(tier, True),
+            "Rarity Unique",
+        )
+        if tier != "unpriced":
+            by_base(
+                "unique",
+                tier,
+                f"暗金底材 · {tier}",
+                prices.unique.get(tier, []),
+                _unique_style(tier, False),
+                "Rarity Unique",
+            )
+    by_base(
+        "unique",
+        "hide",
+        f"仅隐藏单一暗金底材 · 低于 {cuts['min_unique']:g} Ex",
+        prices.unique.get("hide", []),
+        None,
+        "Rarity Unique",
+    )
+    show("unique", "unknown", "其余暗金保留鉴定", _unique_style("unpriced", False), "Rarity Unique")
+
+    for tier, label in zip(
+        TIERS, ("神圣与镜子级", "高价值通货", "中价值通货", "基础拾取"), strict=True
+    ):
+        floor = cuts.get(tier, cuts["min_currency"])
+        by_base(
+            "currency",
+            tier,
+            f"{tier} {label} · {floor:g} Ex 起",
+            prices.currency.get(tier, []),
+            CURRENCY[tier],
+        )
+    by_base(
+        "currency",
+        "chase_unpriced",
+        "无报价的大货仍然高亮",
+        prices.currency.get("chase_unpriced", []),
+        CURRENCY["T0"],
+    )
+    by_base(
+        "currency",
+        "hide",
+        f"隐藏单价低于 {cuts['min_currency']:g} Ex 的通货",
+        prices.currency.get("hide", []),
+        None,
+    )
+
+    waystones = 'Class == "Waystones"'
+    large_map = WAYSTONE.model_copy(update={"font_size": 45})
+    show("maps", "T16", "十六阶引路石", large_map, waystones, "WaystoneTier >= 16")
+    show(
+        "maps",
+        "corrupted",
+        "腐化高阶引路石",
+        large_map,
+        waystones,
+        "WaystoneTier >= 15",
+        "Corrupted True",
+    )
+    show("maps", "T15", "十五阶引路石", WAYSTONE, waystones, "WaystoneTier >= 15")
+    show("maps", "tablet", "先驱碑牌", WAYSTONE, 'Class == "Tablet"')
+    uncut = 'Class == "Uncut Skill Gems" "Uncut Spirit Gems"'
+    for level in (20, 19):
+        for field in ("GemLevel", "ItemLevel"):
+            show(
+                "gems",
+                f"level_{level}",
+                f"{level} 级未切割技能与精魂宝石",
+                SPECIAL.model_copy(update={"font_size": 45 if level == 20 else 42}),
+                uncut,
+                f"{field} == {level}",
+            )
+    show("gems", "support", "辅助与技能宝石", SPECIAL, 'Class == "Support Gems" "Skill Gems"')
+    hide(
+        "progression",
+        "略过低阶引路石和低级未切割宝石",
+        'Class == "Waystones" "Uncut Skill Gems" "Uncut Spirit Gems" "Uncut Support Gems"',
+    )
+
+    show(
+        "trials",
+        "keys",
+        "未报价的试炼、首领与宝库钥匙",
+        SPECIAL,
+        'Class == "Trial Coins" "Inscribed Ultimatum" "Vault Keys" "Pinnacle Keys"',
+    )
+    show(
+        "supplies", "ultimate", "终极药剂", QUIET, f"BaseType == {_quote_list(ULTIMATE_FLASKS_055)}"
+    )
+    show(
+        "supplies",
+        "charm",
+        "高物等黄金护符",
+        QUIET,
+        'BaseType == "Golden Charm"',
+        "ItemLevel >= 81",
+    )
+    hide("supplies", "略过普通药剂与护符", 'Class == "Life Flasks" "Mana Flasks" "Charms"')
+    hide("gold", "略过小堆金币", 'BaseType == "Gold"', "StackSize < 1000")
+
+    gear = "Class == " + _quote_list(
+        [
+            *WEAPON_FILTER_CLASSES,
+            *OFFHAND_FILTER_CLASSES,
+            *ARMOUR_FILTER_CLASSES,
+            "Belts",
+            "Rings",
+            "Amulets",
+        ]
+    )
+    show(
+        "craft",
+        "rare_top",
+        "四至五阶未鉴定黄装",
+        CRAFT["Rare"].model_copy(update={"font_size": 45}),
+        gear,
+        "Rarity Rare",
+        "UnidentifiedItemTier >= 4",
+    )
+    craft_bases = _craft_bases(index)
+    for rarity, label in (("Normal", "白底"), ("Magic", "蓝底"), ("Rare", "黄底")):
+        style = CRAFT[rarity]
+        condition = f"Rarity {rarity}"
+        tier = rarity.lower()
+        show("jewel", tier, f"{label} · 珠宝与时迭珠宝", style, condition, 'Class == "Jewels"')
+        for special in ("Quality >= 21", "Sockets >= 3", "FracturedItem True"):
+            show(
+                "craft", tier, f"{label} · 超品质、多孔或破裂底材", style, condition, gear, special
+            )
+        by_base(
+            "craft",
+            tier,
+            f"{label} · 物等 81 以上精选底材",
+            craft_bases,
+            style,
+            condition,
+            "ItemLevel >= 81",
+        )
+    hide("gear", "隐藏其余普通、魔法与稀有装备", gear, "Rarity Normal Magic Rare")
+    show("safety", "unpriced", "未报价通货与其他未分类掉落", QUIET)
+    return "\n\n".join(blocks) + "\n"

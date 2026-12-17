@@ -172,6 +172,9 @@ uv run poe2 wiki regex --slot main --domain waystone
 # Start with NeverSink's semi-strict PoE2 filter. Use a local .filter path to branch from your own.
 uv run poe2 filter restyle semi_strict --base-only --out my_build.filter
 
+# Chinese endgame preset. Regenerate and reload to refresh international market tiers.
+uv run poe2 filter generate --preset cn-very-strict --output poe2brain_CN_VeryStrict_Live.filter --json
+
 # Highlight your build's bases and valuable drops using live prices
 uv run poe2 filter restyle strict --pob build.xml --no-base-only --out upgrades.filter
 

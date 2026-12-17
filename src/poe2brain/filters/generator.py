@@ -100,9 +100,10 @@ from poe2brain.models.filters import (
     StrictnessTier,
     VisualThemeSpec,
 )
-from poe2brain.trade.price_snapshot import load_offline_market_payload
+from poe2brain.trade.price_snapshot import _read_json, load_offline_market_payload
 
 if TYPE_CHECKING:
+    from poe2brain.filters.cn_very_strict import LiveFilterResult
     from poe2brain.pob.service import BuildService
     from poe2brain.trade.economy import EconomyService
 
@@ -171,30 +172,8 @@ class FilterGenerator:
         Merged prices first, else the pinned or last downloaded market snapshot;
         with neither, prices stay empty and the filter uses class-default tiers.
         """
-        prices: dict[str, float] = {}
-        unique_base_prices: dict[str, list[float]] = {}
-        source = "no market data (class-default tiers)"
-        if use_live_economy:
-            from poe2brain.trade.economy import EconomyService, export_snapshot_dict
-
-            economy = self.economy_service or EconomyService()
-            try:
-                snap = economy._ensure_snapshot(league)
-                prices, unique_base_prices = _prices_from_market_slice(export_snapshot_dict(snap))
-                source = f"{league} market as of {snap.updated_at}"
-            except (httpx.HTTPError, OSError):
-                pass
-            finally:
-                if self.economy_service is None:
-                    economy.close()
-
-        if not prices:
-            loaded = load_offline_market_payload(league, get_cache_dir())
-            if loaded is not None:
-                payload, label = loaded
-                prices, unique_base_prices = _prices_from_market_slice(payload)
-                source = f"{label} as of {payload.get('updated_at') or 'unknown date'}"
-
+        payload, source = self.market_slice(league, use_live_economy=use_live_economy)
+        prices, unique_base_prices = _prices_from_market_slice(payload) if payload else ({}, {})
         if price_overrides_exalted:
             for k, v in price_overrides_exalted.items():
                 prices[k] = float(v)
@@ -205,6 +184,93 @@ class FilterGenerator:
             if vals and bt in self.index.live_poe2_basetypes
         }
         return prices, unique_min_max, source
+
+    def market_slice(
+        self, league: str, *, use_live_economy: bool, offline_snapshot: Path | None = None
+    ) -> tuple[Mapping[str, Any], str]:
+        """Keep unique names and base types together until the preset decides how to group them."""
+        if offline_snapshot is not None:
+            payload = _read_json(offline_snapshot)
+            if not isinstance(payload, dict) or not (
+                "entries" in payload or "crafting_prices_ex" in payload
+            ):
+                raise ValueError("Expected a market slice with entries or crafting_prices_ex")
+            if payload.get("league", league) != league:
+                raise ValueError(f"Snapshot league does not match {league!r}")
+            return payload, f"offline snapshot as of {payload.get('updated_at') or 'unknown date'}"
+        if use_live_economy:
+            from poe2brain.trade.economy import EconomyService, export_snapshot_dict
+
+            economy = self.economy_service or EconomyService()
+            try:
+                snap = economy._ensure_snapshot(league)
+                return (
+                    export_snapshot_dict(snap, updated_at=snap.updated_at),
+                    f"{league} market as of {snap.updated_at}",
+                )
+            except (httpx.HTTPError, OSError):
+                pass
+            finally:
+                if self.economy_service is None:
+                    economy.close()
+
+        loaded = load_offline_market_payload(league, get_cache_dir())
+        if loaded is not None:
+            payload, label = loaded
+            return payload, f"{label} as of {payload.get('updated_at') or 'unknown date'}"
+        return {}, "no market data (class-default tiers)"
+
+    def generate_cn_very_strict(
+        self,
+        *,
+        league: str = DEFAULT_LEAGUE,
+        min_currency_ex: float = 1.0,
+        min_unique_ex: float = 3.0,
+        sound_mode: str = "native",
+        use_live_economy: bool = True,
+        offline_snapshot: Path | None = None,
+        output_path: Path | None = None,
+        filter_name: str | None = None,
+        install_dir: Path | None = None,
+    ) -> LiveFilterResult:
+        from poe2brain.filters.cn_very_strict import DEFAULT_NAME, PRESET, LiveFilterResult, render
+        from poe2brain.filters.live_pricing import tier_prices
+
+        payload, source = self.market_slice(
+            league, use_live_economy=use_live_economy, offline_snapshot=offline_snapshot
+        )
+        prices = tier_prices(
+            self.index, payload, min_currency_ex=min_currency_ex, min_unique_ex=min_unique_ex
+        )
+        text = render(self.index, prices, sound_mode=sound_mode)
+        directory = output_path.parent if output_path else None
+        report = self.validator.validate_text(text, filter_dir=directory)
+        if install_dir and report.valid and install_dir != directory:
+            report = self.validator.validate_text(text, filter_dir=install_dir)
+        if report.diagnostics:
+            first = report.diagnostics[0]
+            raise ValueError(f"Filter L{first.line} ({first.code}): {first.message}")
+        if output_path:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(text, encoding="utf-8", newline="\n")
+        return LiveFilterResult(
+            filter_name=filter_name or (output_path.stem if output_path else DEFAULT_NAME),
+            league=league,
+            strictness=StrictnessTier.VERY_STRICT,
+            theme_id=PRESET,
+            sound_mode=sound_mode,
+            sound_pack_id=sound_mode if sound_mode != "native" else None,
+            filter_text=text,
+            filter_path=str(output_path) if output_path else None,
+            validation=report,
+            economy_tiered_items=sum(
+                len(bases) for tier, bases in prices.currency.items() if tier != "chase_unpriced"
+            ),
+            price_league=payload.get("league") or league,
+            price_source=source,
+            prices_as_of=payload.get("updated_at"),
+            price_summary=prices.summary(),
+        )
 
     def build_custom_rule_blocks(
         self,

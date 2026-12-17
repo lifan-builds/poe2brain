@@ -229,6 +229,7 @@ def _style_lines(
     *,
     sound_pack: SoundPackManifest | None = None,
     require_custom_sounds: bool = False,
+    custom_sound: str | None = None,
 ) -> list[str]:
     lines = [
         f"\tSetFontSize {style.font_size}",
@@ -237,7 +238,9 @@ def _style_lines(
         f"\tSetBackgroundColor {style.background_color.to_filter_tokens()}",
     ]
     clip = sound_pack.clips.get(style.tier.value) if sound_pack else None
-    if style.builtin_sound_id is not None and not (clip and require_custom_sounds):
+    if custom_sound:
+        lines.append(f'\tCustomAlertSound "{custom_sound}" {style.sound_volume}')
+    elif style.builtin_sound_id is not None and not (clip and require_custom_sounds):
         lines.append(f"\tPlayAlertSound {style.builtin_sound_id} {style.sound_volume}")
     if clip is not None:
         kw = "CustomAlertSound" if require_custom_sounds else "CustomAlertSoundOptional"
@@ -258,6 +261,7 @@ def _render_show_block(
     sound_pack: SoundPackManifest | None = None,
     require_custom_sounds: bool = False,
     section_comment: str | None = None,
+    custom_sound: str | None = None,
 ) -> str:
     out: list[str] = []
     if section_comment:
@@ -266,7 +270,12 @@ def _render_show_block(
     for cond in conditions:
         out.append(f"\t{cond}")
     out.extend(
-        _style_lines(style, sound_pack=sound_pack, require_custom_sounds=require_custom_sounds)
+        _style_lines(
+            style,
+            sound_pack=sound_pack,
+            require_custom_sounds=require_custom_sounds,
+            custom_sound=custom_sound,
+        )
     )
     return "\n".join(out)
 
@@ -293,21 +302,18 @@ def emit_header_banner(
     )
 
 
-_NON_GEAR_RARITY_CLASSES: frozenset[str] = (
-    FUNGIBLE_FILTER_CLASSES
-    | frozenset(
-        {
-            "Currency",
-            "Uncut Skill Gems",
-            "Uncut Spirit Gems",
-            "Uncut Support Gems",
-            "Skill Gems",
-            "Support Gems",
-            "Waystones",
-            "Quest Items",
-            "Instance Local Items",
-        }
-    )
+_NON_GEAR_RARITY_CLASSES: frozenset[str] = FUNGIBLE_FILTER_CLASSES | frozenset(
+    {
+        "Currency",
+        "Uncut Skill Gems",
+        "Uncut Spirit Gems",
+        "Uncut Support Gems",
+        "Skill Gems",
+        "Support Gems",
+        "Waystones",
+        "Quest Items",
+        "Instance Local Items",
+    }
 )
 
 
@@ -453,9 +459,7 @@ def emit_custom_rule_blocks(
 
     # 2. Chancing Bases (Normal rarity white bases, above hide_class)
     if custom_rules.chancing_bases:
-        canon_chancing = [
-            _resolve_valid_basetype(b, index) for b in custom_rules.chancing_bases
-        ]
+        canon_chancing = [_resolve_valid_basetype(b, index) for b in custom_rules.chancing_bases]
         blocks.append(
             _render_show_block(
                 "custom_override",
@@ -501,9 +505,7 @@ def emit_custom_rule_blocks(
 
     # 4. Hide Classes (non-unique items of excluded classes; never hides Uniques)
     if custom_rules.hide_classes:
-        canon_classes = [
-            _resolve_valid_filter_class(c, index) for c in custom_rules.hide_classes
-        ]
+        canon_classes = [_resolve_valid_filter_class(c, index) for c in custom_rules.hide_classes]
         blocks.append(
             "\n".join(
                 [
@@ -760,9 +762,7 @@ def bucket_fungible_economy_items(
             tier_buckets["a"].append(bt_name)
         elif ex_val >= 2.0 * k:
             tier_buckets["b"].append(bt_name)
-        elif ex_val >= max(0.35 * k, min_ex) or (
-            is_ssf_league and bt_name in SSF_CORE_CURRENCIES
-        ):
+        elif ex_val >= max(0.35 * k, min_ex) or (is_ssf_league and bt_name in SSF_CORE_CURRENCIES):
             tier_buckets["c"].append(bt_name)
         elif ex_val >= min_ex or bt_name not in prices_ex:
             tier_buckets["d"].append(bt_name)

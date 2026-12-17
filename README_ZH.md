@@ -293,6 +293,14 @@ uv run poe2 filter restyle semi_strict --base-only --out my_build.filter
 uv run poe2 filter restyle my_build.filter --base-only --look "暗黑金色" --out my_gold.filter
 ```
 
+**中文极严刷图版**按生成时的国际服物价分级。默认隐藏单价低于 1 崇高的通货，以及低于 3 崇高、底材只对应一件暗金的掉落。粉色框表示多个暗金共用底材，按最高报价提示，捡起来鉴定再估价。白底看冰青方块，蓝底看宝蓝菱形，黄底看琥珀六边形。
+
+```sh
+uv run poe2 filter generate --preset cn-very-strict --output poe2brain_CN_VeryStrict_Live.filter
+```
+
+把文件放进游戏设置里打开的过滤器目录，选中后点「重载」。要更新物价，重新生成并重载。[调整门槛、使用音包和离线快照](docs/zh/CN_REALM.md#中文极严刷图版)
+
 ---
 
 ## 可选的构筑助手
