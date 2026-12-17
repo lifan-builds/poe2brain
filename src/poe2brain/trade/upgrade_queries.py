@@ -6,6 +6,7 @@ import json
 import math
 from collections.abc import Callable, Iterator
 from copy import deepcopy
+from functools import partial
 from typing import Any
 
 from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
@@ -354,7 +355,14 @@ def _open_affix_queries(
 
 
 def _verdict(floor: float | None, rows: list[dict[str, Any]]) -> CraftVsBuyVerdict:
-    best = next((r for r in rows if r["expected_total_exalted"] is not None), None)
+    best = next(
+        (
+            r
+            for r in rows
+            if r["expected_total_exalted"] is not None and r["within_budget"] is not False
+        ),
+        None,
+    )
     if not best:
         return CraftVsBuyVerdict(finished_floor_ex=floor)
     plan = best["options"][0]
@@ -398,6 +406,7 @@ def compare_unfinished_upgrades(
     from poe2brain.trade.finishing import finishing_options
     from poe2brain.trade.price_snapshot import resolve_crafting_prices
     from poe2brain.trade.trade2_client import parse_fetch_item
+    from poe2brain.trade.value_picks import _extract_weight_group_bounds, _matches_weight_bounds
 
     strategy, payload = target_query
     ids = {row.listing_id for row in complete_listings}
@@ -414,7 +423,15 @@ def compare_unfinished_upgrades(
                     excluded.setdefault(f["id"], []).append(f.get("value", {}))
     complete = sorted(complete_listings, key=lambda row: row.price_exalted)
     benchmark = complete[0].price_exalted if complete else None
-    labels = {tid: text for _, tid, text in get_default_bundle().official_stats_flat}
+    bundle = get_default_bundle()
+    labels = {tid: text for _, tid, text in bundle.official_stats_flat}
+    # Anonymous base queries omit weights. Enforce bounded sums after each craft.
+    weights = _extract_weight_group_bounds(query)
+    accept_item = (
+        partial(_matches_weight_bounds, raw_item=None, weight_bounds=weights, bundle=bundle)
+        if weights
+        else None
+    )
     variants = list(
         _open_affix_queries(
             payload,
@@ -497,6 +514,7 @@ def compare_unfinished_upgrades(
                         semi_finished=include_semi_finished,
                         target_domain=ModDomain(tid.partition(".")[0]),
                         excluded_rolls=excluded.get(tid, ()),
+                        accept_item=accept_item,
                         equipment_filters=equipment.keys(),
                     )
                     cost = options[0]["expected_finish_exalted"] if options else None

@@ -2905,6 +2905,7 @@ def curate_value_picks(
     zero_dead_mods: bool = False,
     verify_pins: bool = False,
     include_cart_candidates: bool = False,
+    eligible_listings_out: list[TradeListing] | None = None,
 ) -> CuratedValuePicksReport:
     """Normalize, score, deduplicate, and curate Top-K stat-per-price value picks.
 
@@ -3210,6 +3211,10 @@ def curate_value_picks(
             )
             skipped_unpriced += len(eligible_pairs) - len(kept_pairs)
             eligible_pairs = kept_pairs
+
+    if eligible_listings_out is not None:
+        # Ranking may prefer a stronger, more expensive offer from the same seller.
+        eligible_listings_out.extend(listing for listing, _, _ in eligible_pairs)
 
     if not eligible_pairs:
         if fetched_count > 0 and skipped_non_securable > 0:
@@ -4097,7 +4102,6 @@ def search_and_curate_picks(
             from poe2brain.trade.link_builder import build_prefilled_trade_url, exalted_price_bounds
 
             exalted_price_bounds(price_f, effective_rates)
-            trade_filters.pop("account", None)
             fallback_url = build_prefilled_trade_url(resolved_league, payload)
         has_caller_cap = isinstance(price_f.get("max"), (int, float))
         max_ex_cap: float | None = None
@@ -4305,8 +4309,10 @@ def search_and_curate_picks(
             or (link_res.build_context.get("slot") if link_res.build_context else None)
             or eff_slot
         )
+        complete: list[TradeListing] = []
         report = curate_value_picks(
             raw_entries=raw_rows,
+            eligible_listings_out=complete if include_semi_finished else None,
             league=resolved_league,
             stat_weights=eff_weights,
             unique_name=unique_name or link_res.unique_name,
@@ -4348,14 +4354,6 @@ def search_and_curate_picks(
         if include_semi_finished and retry_after is None and report.retry_after_seconds is None:
             from poe2brain.trade.upgrade_queries import compare_unfinished_upgrades
 
-            floor = report.market_summary.min_price_ex
-            complete = [
-                row
-                for row in client.parse_listings(
-                    raw_rows, league=resolved_league, currency_rates=effective_rates
-                )
-                if floor is not None and row.price_exalted >= floor
-            ]
             try:
                 comparison = compare_unfinished_upgrades(
                     client,

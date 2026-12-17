@@ -3,6 +3,7 @@
 """Offline Trade2 fixtures, synced 1.0 pools and native PoB2 swaps."""
 
 import json
+from copy import deepcopy
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlparse
 
@@ -18,7 +19,6 @@ from poe2brain.mcp.core_tools import poe2_trade_link
 from poe2brain.mcp.crafting_tools import poe2_craft_semi_plan
 from poe2brain.mcp.trade_tools import execute_trade_link, poe2_find_upgrades
 from poe2brain.models.builds import SlotStatWeights
-from poe2brain.pob import BuildService, Pob2Bridge
 from poe2brain.trade.ee2_bundle import get_default_bundle
 from poe2brain.trade.finishing import evaluate_finishing_plan, finishing_options, semi_recipes
 from poe2brain.trade.link_builder import build_trade_link
@@ -403,8 +403,8 @@ def test_derived_bases_preserve_floors_and_public_constraints(category, stat, re
         assert body["query"]["filters"]["trade_filters"]["filters"]["price"] == {"max": 244}
 
 
-def test_multiplier_effects_in_native_pob(engine, shared_pob_service):
-    svc = shared_pob_service
+def test_multiplier_effects_in_native_pob(engine, private_pob_service):
+    svc = private_pob_service
     svc.create_character("Sorceress", "Stormweaver", level=85, slot="semi")
     svc.set_gem_links(["Spark 1/0"], slot="semi")
     swaps = []
@@ -527,43 +527,44 @@ def test_more_expensive_craft_loses_to_finished_floor(offers, monkeypatch):
     assert deal["omens"] == [] and deal["expected_total_ex"] == 44
 
 
-def test_native_upgrades_rank_expected_magic_item_alongside_finished(offers, monkeypatch):
+def test_native_upgrades_rank_expected_magic_item_alongside_finished(
+    offers, monkeypatch, private_pob_service
+):
     trade, _ = offers
-    with BuildService(
-        bridge=Pob2Bridge(use_daemon=False), owns_bridge=True, trade_client=trade
-    ) as svc:
-        monkeypatch.setattr(common, "get_build_service", lambda: svc)
-        monkeypatch.setattr(common, "ensure_pob_slot_loaded", lambda *a, **kw: True)
-        svc.create_character("Sorceress", "Stormweaver", level=85)
-        svc.set_gem_links(["Spark 1/0"])
-        monkeypatch.setattr(
-            svc,
-            "compute_slot_trade_weights",
-            lambda *a, **kw: SlotStatWeights(
-                equipment_slot="Boots",
-                trade2_weighted_filter=build_natural_trade_query(
-                    category="armour.boots", max_price_exalted=50
-                ),
+    svc = private_pob_service
+    monkeypatch.setattr(svc, "_trade_client", trade)
+    monkeypatch.setattr(common, "get_build_service", lambda: svc)
+    monkeypatch.setattr(common, "ensure_pob_slot_loaded", lambda *a, **kw: True)
+    svc.create_character("Sorceress", "Stormweaver", level=85)
+    svc.set_gem_links(["Spark 1/0"])
+    monkeypatch.setattr(
+        svc,
+        "compute_slot_trade_weights",
+        lambda *a, **kw: SlotStatWeights(
+            equipment_slot="Boots",
+            trade2_weighted_filter=build_natural_trade_query(
+                category="armour.boots", max_price_exalted=50
             ),
-        )
-        result = poe2_find_upgrades(
-            "Boots",
-            stat_filters=["fire resistance >= 30"],
-            normalize_craft_topoff=False,
-            include_semi_finished=True,
-            objective="TotalEHP",
-        )
-        assert result["craft_vs_buy"]["expected_total_ex"] == 6
-        crafted, finished = result["candidates"]
-        assert crafted["finishing_plan"]["lever"] == GREATER
-        assert result["top_picks"][0]["finishing_plan"] == crafted["finishing_plan"]
-        assert crafted["listing"]["price_exalted"] == 4
-        assert crafted["effective_total_cost_exalted"] == 6
-        assert "+33% to Fire Resistance" in crafted["upgrade_diff"]["candidate_item_text"]
-        assert crafted["ehp_gain_per_divine"] > finished["ehp_gain_per_divine"]
-        assert crafted["dps_gain_per_divine"] == pytest.approx(
-            crafted["upgrade_diff"]["full_dps_delta"] * 100 / 6
-        )
+        ),
+    )
+    result = poe2_find_upgrades(
+        "Boots",
+        stat_filters=["fire resistance >= 30"],
+        normalize_craft_topoff=False,
+        include_semi_finished=True,
+        objective="TotalEHP",
+    )
+    assert result["craft_vs_buy"]["expected_total_ex"] == 6
+    crafted, finished = result["candidates"]
+    assert crafted["finishing_plan"]["lever"] == GREATER
+    assert result["top_picks"][0]["finishing_plan"] == crafted["finishing_plan"]
+    assert crafted["listing"]["price_exalted"] == 4
+    assert crafted["effective_total_cost_exalted"] == 6
+    assert "+33% to Fire Resistance" in crafted["upgrade_diff"]["candidate_item_text"]
+    assert crafted["ehp_gain_per_divine"] > finished["ehp_gain_per_divine"]
+    assert crafted["dps_gain_per_divine"] == pytest.approx(
+        crafted["upgrade_diff"]["full_dps_delta"] * 100 / 6
+    )
 
 
 def test_two_step_plan_limits_and_expected_consumption(engine):
@@ -684,6 +685,20 @@ def test_desecrated_target_cannot_be_satisfied_by_ordinary_resistance(engine):
     )
 
 
+def _compare_offers(trade, link, cap=50):
+    return compare_unfinished_upgrades(
+        trade,
+        ("target", link.trade2_query),
+        None,
+        [],
+        league="Standard",
+        securable_only=True,
+        max_price=cap,
+        level=None,
+        include_semi_finished=True,
+    )
+
+
 def _crossbow_comparison(offers, stat, mods, **bounds):
     trade, _ = offers
     fetch = trade.fetch
@@ -698,17 +713,7 @@ def _crossbow_comparison(offers, stat, mods, **bounds):
     query = build_trade_link(
         category="crossbow", stats=[stat], max_price="50ex", live=False, **bounds
     )
-    return compare_unfinished_upgrades(
-        trade,
-        ("target", query.trade2_query),
-        None,
-        [],
-        league="Standard",
-        securable_only=True,
-        max_price=50,
-        level=None,
-        include_semi_finished=True,
-    )
+    return _compare_offers(trade, query)
 
 
 def test_desecrated_search_prices_only_desecrated_outcomes(offers):
@@ -910,17 +915,7 @@ def test_excluded_rolls_are_removed_before_pricing_and_synthesis(offers, lo, hi,
         max_price="50ex",
         live=False,
     )
-    report = compare_unfinished_upgrades(
-        trade,
-        ("target", link.trade2_query),
-        None,
-        [],
-        league="Standard",
-        securable_only=True,
-        max_price=None,
-        level=None,
-        include_semi_finished=True,
-    )
+    report = _compare_offers(trade, link, cap=None)
     assert all(any(g["type"] == "not" for g in q["query"]["stats"]) for q in queries)
     (base,) = report["comparisons"]
     if allowed:
@@ -933,8 +928,7 @@ def test_excluded_rolls_are_removed_before_pricing_and_synthesis(offers, lo, hi,
         assert "expected_item_text" not in base
 
 
-@pytest.mark.parametrize("seller", [None, "example"])
-def test_semi_finished_without_category_allows_optional_filters(offers, seller):
+def test_semi_finished_without_category_allows_optional_filters(offers):
     trade, queries = offers
 
     def search(body, **kwargs):
@@ -942,11 +936,187 @@ def test_semi_finished_without_category_allows_optional_filters(offers, seller):
         return TradeSearchResponse(id="none", trade_url="trade/none", total=0, result=[])
 
     trade.search = search
-    result = execute_trade_link(include_semi_finished=True, seller_account=seller)
+    result = execute_trade_link(include_semi_finished=True)
     assert result["craft_vs_buy"]["verdict"] is None
-    assert queries and all(
-        "account" not in q["query"].get("filters", {}).get("trade_filters", {}).get("filters", {})
-        for q in queries
+    assert "filters" not in queries[0]["query"]
+
+
+def test_chain_fixed_value_obeys_bounds_and_exclusions(engine):
+    bow = item("Siege Crossbow", *PREFIXES)
+    label = "Attacks Chain an additional time"
+    for bounds, excluded, valid in [
+        ({}, [], True),
+        ({"min": 1}, [], True),
+        ({"min": 2}, [], False),
+        ({"max": 0}, [], False),
+        ({}, [{"min": 1}], False),
+        ({}, [{"min": 2}], True),
+    ]:
+        plans, _ = finishing_options(engine, BOOK, bow, label, bounds, excluded_rolls=excluded)
+        assert bool(plans) == valid
+
+
+def test_existing_roll_must_meet_bounds_before_skipping_replacement(engine):
+    label = "# to Level of all Attack Skills"
+    lower = "+2 to Level of all Attack Skills"
+    higher = "+3 to Level of all Attack Skills"
+    bow = item("Siege Crossbow", *PREFIXES, lower)
+    plans, _ = finishing_options(engine, BOOK, bow, label, {"min": 3})
+    assert plans[0]["lever"] == BATTLE and plans[0]["omens"] == [RIGHT]
+    text = synthesize_expected_item(bow, plans[0])
+    assert higher in text and lower not in text
+    assert finishing_options(engine, BOOK, bow, label, {"min": 2}) == (
+        [],
+        "Target family already present",
     )
-    if seller is None:
-        assert "filters" not in queries[0]["query"]
+    assert finishing_options(engine, BOOK, item("Siege Crossbow", higher), label, {"min": 3}) == (
+        [],
+        "Target family already present",
+    )
+    fractured = item("Siege Crossbow", *PREFIXES, fracturedMods=[lower])
+    assert not finishing_options(engine, BOOK, fractured, label, {"min": 3})[0]
+
+
+def test_finished_seller_filter_is_not_applied_to_anonymous_bases(offers):
+    _, queries = offers
+    result = execute_trade_link(
+        category="boots",
+        stats=["fire resistance:30"],
+        max_price="50ex",
+        weighted_stats={"fire resistance": 1},
+        include_semi_finished=True,
+        seller_account="example",
+    )
+    fallback = json.loads(parse_qs(urlparse(result["fallback_search_url"]).query)["q"][0])
+    finished = [q for q in queries if "pseudo_number_of_" not in str(q["query"]["stats"])]
+    assert finished and len(finished) < len(queries)
+    for q in [*finished, fallback]:
+        assert q["query"]["filters"]["trade_filters"]["filters"]["account"] == {"input": "example"}
+    assert not result["top_picks"]
+    assert result["craft_vs_buy"]["finished_floor_ex"] is None
+    assert result["craft_vs_buy"]["listing_id"] == "base"
+
+
+@pytest.mark.parametrize("minimum", [None, 1])
+def test_crafted_item_requires_bounded_weight_only(offers, minimum):
+    report = _crossbow_comparison(
+        offers,
+        "explicit.stat_3035140377:3",
+        [*PREFIXES, "+20 to Dexterity"],
+        weighted_stats={"life": 1},
+        min_weight=minimum,
+    )
+    (row,) = report["comparisons"]
+    assert bool(row["options"]) == (minimum is None)
+    assert (report["craft_vs_buy"]["listing_id"] == "base") == (minimum is None)
+
+
+def test_same_family_replacement_can_reach_a_higher_weight_bound(offers):
+    skill = "explicit.stat_3035140377"
+    report = _crossbow_comparison(
+        offers,
+        f"{skill}:2",
+        [*PREFIXES, "+2 to Level of all Attack Skills"],
+        weighted_stats={skill: 1},
+        min_weight=3,
+    )
+    (row,) = report["comparisons"]
+    assert "+3 to Level of all Attack Skills" in row["expected_item_text"]
+
+
+def test_weight_bound_is_checked_after_each_possible_removal(offers):
+    (row,) = _crossbow_comparison(
+        offers,
+        "explicit.stat_3035140377:3",
+        ["100% increased Physical Damage", "+20 to Dexterity"],
+        weighted_stats={"dexterity": 1},
+        min_weight=20,
+    )["comparisons"]
+    assert row["options"][0]["omens"] == [LEFT]
+    assert next(o for o in row["options"] if not o["omens"])["success_prob"] == 0.5
+    assert all(o["steps"][0]["remove_indices"] == [0] for o in row["options"])
+
+
+@pytest.mark.parametrize("cap", [10, 12, None])
+def test_budget_only_selects_affordable_crafts_and_keeps_comparison(offers, cap):
+    trade, _ = offers
+    link = build_trade_link(
+        category="crossbow",
+        stats=["explicit.stat_3035140377:3"],
+        min_dps=150,
+        max_price="10ex" if cap == 10 else "12ex",
+        live=False,
+    )
+    report = _compare_offers(trade, link, cap)
+    (row,) = report["comparisons"]
+    assert row["expected_total_exalted"] == 12
+    assert row["within_budget"] == (None if cap is None else cap >= 12)
+    verdict = report["craft_vs_buy"]
+    assert verdict["listing_id"] == (None if cap == 10 else "base")
+    assert verdict["expected_total_ex"] == (None if cap == 10 else 12)
+
+
+def test_hard_weight_range_counts_only_eligible_crafted_rolls(offers):
+    trade, _ = offers
+    link = build_trade_link(
+        category="boots",
+        stats=["fire resistance:30"],
+        weighted_stats={"fire resistance": 2},
+        min_weight=68,
+        max_weight=70,
+        max_price="50ex",
+        live=False,
+    )
+    report = _compare_offers(trade, link)
+    (row,) = report["comparisons"]
+    assert row["options"][0]["success_prob"] == pytest.approx(2 / 5)
+    assert row["expected_total_exalted"] == pytest.approx(15)
+    assert "+34% to Fire Resistance" in row["expected_item_text"]
+
+
+def test_finished_floor_uses_eligible_offers_before_seller_deduplication(offers, monkeypatch):
+    trade, _ = offers
+    monkeypatch.setattr(
+        "poe2brain.trade.price_snapshot.resolve_crafting_prices", lambda league: ({GREATER: 31}, {})
+    )
+    search, fetch = trade.search, trade.fetch
+
+    def search_offers(body, **kw):
+        page = search(body, **kw)
+        if page.result == ["finished"]:
+            page.result.extend(["stronger", "excluded"])
+        return page
+
+    def fetch_offers(ids, **kw):
+        rows = []
+        for lid in ids:
+            row = deepcopy(fetch(["base" if lid == "base" else "finished"], **kw)[0])
+            row["id"] = lid
+            if lid != "base":
+                row["item"]["explicitMods"].append(
+                    "+150 to maximum Life" if lid == "stronger" else "+30 to maximum Life"
+                )
+                row["listing"]["price"]["amount"] = {"finished": 30, "stronger": 40, "excluded": 2}[
+                    lid
+                ]
+                if lid == "excluded":
+                    row["item"]["explicitMods"].append("+20 to Dexterity")
+            rows.append(row)
+        return rows
+
+    trade.search, trade.fetch = search_offers, fetch_offers
+    result = search_and_curate_picks(
+        category="armour.boots",
+        stats=["fire resistance:30"],
+        weighted_stats={"life": 1},
+        max_price="50ex",
+        exclude_mods=["Dexterity"],
+        trade2_client=trade,
+        include_semi_finished=True,
+        dual_pass=False,
+    )
+    assert result.market_summary.eligible_count == 2
+    assert [p.listing_id for p in result.top_picks] == ["stronger"]
+    deal = result.craft_vs_buy
+    assert deal.finished_floor_ex == 30 and deal.expected_total_ex == 35
+    assert deal.savings_ex == -5 and deal.verdict == "BUY_FINISHED"

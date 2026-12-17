@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from itertools import product
 from typing import Any, NamedTuple
 
@@ -25,10 +25,14 @@ from poe2brain.crafting.pool_catalog import _split_stat_clauses
 from poe2brain.crafting.synthesize import apply_finishing_step, median_roll
 from poe2brain.models.common import AffixSide
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
+from poe2brain.trade.stat_matcher import match_mod_line
 
 
 def _successful_roll(
-    text: str, bounds: dict[str, float], excluded: Collection[dict[str, float]]
+    text: str,
+    bounds: dict[str, float],
+    excluded: Collection[dict[str, float]],
+    accept_roll: Callable[[str], bool] | None = None,
 ) -> tuple[float, str] | None:
     """Count permitted rolls and render a median from the same distribution."""
     rolls = _extract_all_roll_bounds(text)
@@ -36,13 +40,26 @@ def _successful_roll(
     high = bounds.get("max", math.inf)
     forbidden = [(f.get("min", -math.inf), f.get("max", math.inf)) for f in excluded]
     if not rolls:
-        return None if forbidden else (1.0, text)
+        # EE2 encodes fixed values for descriptions such as "an additional time".
+        stat = match_mod_line(text)
+        if stat is None or stat.value is None:
+            if bounds or forbidden or (accept_roll and not accept_roll(text)):
+                return None
+            return 1.0, text
+        rolls = [(stat.value, stat.value)]
     minimum = sum(a for a, _ in rolls) / len(rolls)
     maximum = sum(b for _, b in rolls) / len(rolls)
     if minimum > high or maximum < low:
         return None
     if low <= minimum and maximum <= high and all(b < minimum or a > maximum for a, b in forbidden):
-        return 1.0, median_roll(text, bounds)
+        # A weighted sum is linear in the grant. If both endpoints qualify,
+        # the entire range qualifies, including tiers with fractional rolls.
+        if accept_roll is None or all(
+            accept_roll(median_roll(text, {"min": v, "max": v})) for v in {minimum, maximum}
+        ):
+            return 1.0, median_roll(text, bounds)
+        if minimum == maximum:
+            return None
     if not all(a.is_integer() and b.is_integer() for a, b in rolls):
         return None
 
@@ -54,6 +71,10 @@ def _successful_roll(
         value = sum(values) / len(values)
         if low <= value <= high and not any(a <= value <= b for a, b in forbidden):
             allowed[value] += 1
+    if accept_roll:
+        for value in list(allowed):
+            if not accept_roll(median_roll(text, {"min": value, "max": value})):
+                del allowed[value]
     count = allowed.total()
     if not count:
         return None
@@ -283,6 +304,7 @@ def _finishing_actions(
     side: str | None = None,
     retained: Collection[str] = (),
     excluded_rolls: Collection[dict[str, float]] = (),
+    accept_item: Callable[[ParsedItem], bool] | None = None,
     lever: str | None = None,
     removal_side: str | None = None,
     protected_mod_ids: set[str] | None = None,
@@ -315,9 +337,20 @@ def _finishing_actions(
     ):
         return [], "Unresolved existing affix"
     pattern = _normalize_pattern(label)
-    existing = {_normalize_pattern(m.stat_text) for m in state.mods}
-    if pattern in existing or (target_ids and any(m.mod_id in target_ids for m in state.mods)):
-        return [], "Target family already present"
+    existing = set()
+    for index, mod in enumerate(state.mods):
+        family = _normalize_pattern(mod.stat_text)
+        existing.add(family)
+        if target_domain == ModDomain.DESECRATED and not mod.is_desecrated:
+            continue
+        if pattern != family and not (target_ids and mod.mod_id in target_ids):
+            continue
+        # The catalog entry describes a tier. Only the listing has the actual roll.
+        actual = "; ".join(item.mods[i].raw_text for i in _removal_lines(item, state, index))
+        if _successful_roll(actual, bounds or {}, excluded_rolls) and (
+            accept_item is None or accept_item(item)
+        ):
+            return [], "Target family already present"
     retained = {_normalize_pattern(m) for m in retained}
     protected = set(protected_mod_ids or ())
     if equipment_filters:
@@ -367,10 +400,6 @@ def _finishing_actions(
         for mod, p, removed in sorted(outcomes, key=lambda o: o.mod.display_tier):
             if p <= 0:
                 continue
-            roll = _successful_roll(mod.stat_text, bounds or {}, excluded_rolls)
-            if roll is None:
-                continue
-            fraction, rolled = roll
             domain = ModDomain.EXPLICIT
             if spec.kind == OperatorKind.DESECRATION_BONE:
                 domain = ModDomain.DESECRATED
@@ -384,10 +413,22 @@ def _finishing_actions(
                 else [],
                 "removed_mod_id": state.mods[removed].mod_id if removed is not None else None,
                 "added_mod_id": mod.mod_id,
-                "rolled_mod": rolled,
                 "domain": domain.value,
                 "rarity": (spec.next_rarity or state.rarity).value,
             }
+
+            def accept_roll(text: str, step=step) -> bool:
+                return accept_item is None or accept_item(
+                    apply_finishing_step(item, {**step, "rolled_mod": text})
+                )
+
+            roll = _successful_roll(
+                mod.stat_text, bounds or {}, excluded_rolls, accept_roll if accept_item else None
+            )
+            if roll is None:
+                continue
+            fraction, rolled = roll
+            step["rolled_mod"] = rolled
             follow_ups = []
             if then:
                 next_target = dict(then)
