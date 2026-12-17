@@ -868,8 +868,14 @@ def _partial_skill_filter(tmp_path, monkeypatch, preset, character, skill, gear=
     assert context["main_skill"] == skill
     sim = FilterSimulator.from_text(result["filter_text"])
 
-    def match(base):
-        return sim.evaluate(SimulatedDropItem(base_type=base, item_level=83, area_level=82))
+    assert not result["validation"]["diagnostics"]
+
+    def match(base, rarity="Normal", item_level=83, **properties):
+        return sim.evaluate(
+            SimulatedDropItem(
+                base_type=base, rarity=rarity, item_level=item_level, area_level=82, **properties
+            )
+        )
 
     return context, match
 
@@ -950,3 +956,190 @@ def test_equipped_weapon_and_explicit_filter_rule_take_priority(tmp_path, monkey
     assert match("Gemini Bow").meta_type == "build_upgrade"
     explicit = match("Siege Crossbow")
     assert (explicit.action, explicit.meta_type) == ("Show", "custom_override")
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+def test_excluded_weapon_keeps_unique_and_other_build_priorities(tmp_path, monkeypatch, preset):
+    context, match = _partial_skill_filter(
+        tmp_path,
+        monkeypatch,
+        preset,
+        "Ranger",
+        "Armour Piercing Rounds",
+        hide_classes=["Crossbow", "crossbows", "Jewels"],
+    )
+    assert context["weapon_filter_classes"] == ["Crossbows"]
+    for base in ("Siege Crossbow", "Ruby"):
+        for rarity in ("Normal", "Magic", "Rare"):
+            hit = match(base, rarity, unidentified_item_tier=5 if rarity == "Rare" else None)
+            assert (hit.action, hit.meta_type, hit.meta_tier) == (
+                "Hide",
+                "custom_override",
+                "hide_class",
+            )
+        unique = match(base, "Unique")
+        assert unique.action == "Show" and unique.meta_type != "custom_override"
+    assert match("Cavalry Boots").meta_tier == "pob_top_armours_ilvl82"
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+@pytest.mark.parametrize(
+    "hide,excluded,retained",
+    [("Bows", "Gemini Bow", "Visceral Quiver"), ("Quivers", "Visceral Quiver", "Gemini Bow")],
+)
+def test_partial_exclusion_retains_other_weapon_priorities(
+    tmp_path, monkeypatch, preset, hide, excluded, retained
+):
+    _, match = _partial_skill_filter(
+        tmp_path, monkeypatch, preset, "Mercenary", "Ice Shot", hide_classes=[hide]
+    )
+    for base in (excluded, retained):
+        high = match(base)
+        tiered = match(base, "Rare", item_level=72, unidentified_item_tier=5)
+        if base == retained:
+            assert high.meta_tier == "pob_top_weapons_ilvl81"
+            assert tiered.meta_tier == "pob_unid_tiered_weapons"
+        else:
+            assert high.meta_tier == tiered.meta_tier == "hide_class"
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+def test_explicit_priorities_precede_class_exclusions_within_their_limits(
+    tmp_path, monkeypatch, preset
+):
+    _, match = _partial_skill_filter(
+        tmp_path,
+        monkeypatch,
+        preset,
+        "Mercenary",
+        "Ice Shot",
+        hide_classes=["Bows", "Quivers"],
+        highlight_bases=["Gemini Bow:82"],
+        chancing_bases=["Gemini Bow"],
+    )
+    assert match("Gemini Bow", "Rare", 82).meta_tier == "highlight_base_ilvl82"
+    assert match("Gemini Bow", "Normal", 81).meta_tier == "chancing_base"
+    assert match("Gemini Bow", "Magic", 81).meta_tier == "hide_class"
+    assert match("Visceral Quiver").meta_tier == "hide_class"
+    assert match("Gemini Bow", "Unique").action == "Show"
+
+
+@pytest.mark.parametrize("options", [{"preset": "cn-very-strict"}, {"strictness": "very_strict"}])
+def test_excluding_all_gear_omits_empty_priorities(options):
+    from poe2brain.filters.coop import (
+        ARMOUR_FILTER_CLASSES,
+        OFFHAND_FILTER_CLASSES,
+        WEAPON_FILTER_CLASSES,
+    )
+
+    hidden = [
+        *WEAPON_FILTER_CLASSES,
+        *OFFHAND_FILTER_CLASSES,
+        *ARMOUR_FILTER_CLASSES,
+        "Rings",
+        "Amulets",
+        "Belts",
+    ]
+    result = poe2_filter_generate(offline=True, hide_classes=hidden, **options)
+    assert not result["validation"]["diagnostics"]
+    sim = FilterSimulator.from_text(result["filter_text"])
+    assert sim.evaluate(SimulatedDropItem(base_type="Gold Ring")).meta_tier == "hide_class"
+    assert sim.evaluate(SimulatedDropItem(base_type="Ruby")).action == "Show"
+    assert sim.evaluate(SimulatedDropItem(base_type="Gold Ring", rarity="Unique")).action == "Show"
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+def test_excluded_class_does_not_mask_invalid_class_or_missing_audio(tmp_path, preset):
+    out = tmp_path / "installed.filter"
+    out.write_text("existing")
+    options = dict(offline=True, out_path=str(out), preset=preset, pob="archetype:ice_shot_deadeye")
+    invalid = poe2_filter_generate(**options, hide_classes=["Bows", "NotAClass"])
+    assert "NotAClass" in invalid["error"]
+    missing = poe2_filter_generate(
+        **options, hide_classes=["Bows", "Quivers"], sound_mode="neversink-custom"
+    )
+    assert "missing_custom_sound_file" in missing["error"]
+    assert out.read_text() == "existing"
+
+
+@pytest.mark.parametrize("hide_boots", [False, True])
+def test_campaign_restyle_exclusions_apply_to_each_priority(hide_boots):
+    from poe2brain.filters.neversink import NeverSinkAdapter
+    from poe2brain.models.filters import BuildFilterContext, FilterCustomRules
+
+    result = NeverSinkAdapter().restyle_and_heal(
+        source_filter_text="Show\n\tSetFontSize 30\n",
+        build_context=BuildFilterContext(level=20, weapon_filter_classes=["Bows"]),
+        custom_rules=FilterCustomRules(hide_classes=["Bows", "Boots"] if hide_boots else ["Bows"]),
+    )
+    assert not result.validation.diagnostics
+    sim = FilterSimulator.from_text(result.filter_text)
+    boots = sim.evaluate(
+        SimulatedDropItem(base_type="Cavalry Boots", rarity="Magic", area_level=35)
+    )
+    assert boots.meta_tier == ("hide_class" if hide_boots else "day0_campaign_boots_ms")
+    assert sim.evaluate(SimulatedDropItem(base_type="Gemini Bow", area_level=35)).action == "Hide"
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+def test_remaining_crafting_base_keeps_magic_and_rare_after_chancing(preset):
+    result = poe2_filter_generate(
+        offline=True,
+        preset=preset,
+        hide_classes=["Rings", "Amulets"],
+        chancing_bases=["Heavy Belt"],
+    )
+    assert not result["validation"]["diagnostics"]
+    sim = FilterSimulator.from_text(result["filter_text"])
+    for rarity in ("Normal", "Magic", "Rare", "Unique"):
+        hit = sim.evaluate(SimulatedDropItem(base_type="Heavy Belt", rarity=rarity, item_level=84))
+        assert hit.action == "Show"
+        if rarity == "Normal":
+            assert hit.meta_tier == "chancing_base"
+        elif rarity == "Unique":
+            assert hit.meta_type in {"unique", "uniques"}
+        else:
+            assert hit.meta_type in {"craft", "crafting_bases"}
+
+
+def test_explicit_rule_conflict_is_still_reported():
+    result = poe2_filter_generate(
+        offline=True,
+        preset="cn-very-strict",
+        hide_classes=["Bows"],
+        highlight_bases=["Gemini Bow"],
+        chancing_bases=["Gemini Bow"],
+    )
+    assert "shadowed_rule" in result["error"]
+
+
+def test_cli_exclusion_with_strictness_alias(tmp_path, monkeypatch):
+    from poe2brain.mcp import common
+
+    monkeypatch.setattr(common, "get_pob_slot_snapshot_path", lambda slot: tmp_path / "test.xml")
+    result = CliRunner().invoke(
+        app,
+        [
+            "filter",
+            "generate",
+            "--offline",
+            "--json",
+            "--strictness",
+            "very-strict",
+            "--pob",
+            "archetype:ice_shot_deadeye",
+            "--hide-class",
+            "Bows,Quivers",
+            "--highlight-base",
+            "Gemini Bow:82",
+        ],
+    )
+    assert result.exit_code == 0, result.stdout
+    payload = json.loads(result.stdout)
+    assert not payload["validation"]["diagnostics"]
+    sim = FilterSimulator.from_text(payload["filter_text"])
+    assert sim.evaluate(SimulatedDropItem(base_type="Gemini Bow", item_level=82)).action == "Show"
+    assert sim.evaluate(SimulatedDropItem(base_type="Gemini Bow", item_level=81)).action == "Hide"
+    assert (
+        sim.evaluate(SimulatedDropItem(base_type="Visceral Quiver", item_level=82)).action == "Hide"
+    )

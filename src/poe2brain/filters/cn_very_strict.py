@@ -17,7 +17,9 @@ from poe2brain.filters.crafting_bases import crafting_groups
 from poe2brain.filters.grammar import FilterGamedataIndex
 from poe2brain.filters.live_pricing import TIERS, PriceTiers
 from poe2brain.filters.sections import (
+    NO_GEAR_OVERRIDES,
     ULTIMATE_FLASKS_055,
+    GearOverrides,
     _quote_list,
     _render_show_block,
 )
@@ -171,6 +173,7 @@ def render(
     *,
     sound_mode: str,
     overrides: Sequence[str] = (),
+    gear_overrides: GearOverrides = NO_GEAR_OVERRIDES,
     theme: VisualThemeSpec | None = None,
     sound_pack: SoundPackManifest | None = None,
 ) -> str:
@@ -343,31 +346,34 @@ def render(
     hide("supplies", "略过普通药剂与护符", 'Class == "Life Flasks" "Mana Flasks" "Charms"')
     hide("gold", "略过小堆金币", 'BaseType == "Gold"', "StackSize < 1000")
 
-    gear = "Class == " + _quote_list(
-        [
-            *WEAPON_FILTER_CLASSES,
-            *OFFHAND_FILTER_CLASSES,
-            *ARMOUR_FILTER_CLASSES,
-            "Belts",
-            "Rings",
-            "Amulets",
-        ]
-    )
-    show(
-        "craft",
-        "rare_top",
-        "四至五阶未鉴定黄装",
-        CRAFT["Rare"],
-        gear,
-        "Rarity Rare",
-        "UnidentifiedItemTier >= 4",
-    )
+    gear_classes = {
+        *WEAPON_FILTER_CLASSES,
+        *OFFHAND_FILTER_CLASSES,
+        *ARMOUR_FILTER_CLASSES,
+        "Belts",
+        "Rings",
+        "Amulets",
+    } - gear_overrides.hidden_classes
+    gear = "Class == " + _quote_list(gear_classes) if gear_classes else None
+    if gear:
+        show(
+            "craft",
+            "rare_top",
+            "四至五阶未鉴定黄装",
+            CRAFT["Rare"],
+            gear,
+            "Rarity Rare",
+            "UnidentifiedItemTier >= 4",
+        )
     groups = crafting_groups(index, include=("Guardian Greathelm", "Grim Gloves", "Ornate Greaves"))
     for rarity, label in (("Normal", "白底"), ("Magic", "蓝底"), ("Rare", "黄底")):
         style = CRAFT[rarity]
         condition = f"Rarity {rarity}"
         tier = rarity.lower()
-        show("jewel", tier, f"{label} · 珠宝与时迭珠宝", style, condition, 'Class == "Jewels"')
+        if "Jewels" not in gear_overrides.hidden_classes:
+            show("jewel", tier, f"{label} · 珠宝与时迭珠宝", style, condition, 'Class == "Jewels"')
+        if not gear:
+            continue
         for special in ("Quality >= 21", "Sockets >= 3", "FracturedItem True"):
             show(
                 "craft", tier, f"{label} · 超品质、多孔或破裂底材", style, condition, gear, special
@@ -377,11 +383,14 @@ def render(
                 "craft",
                 tier,
                 f"{label} · {group.label} · 物等 {group.item_level} 起",
-                group.bases,
+                gear_overrides.crafting_candidates(
+                    index, group.bases, group.item_level, normal_only=rarity == "Normal"
+                ),
                 style,
                 condition,
                 f"ItemLevel >= {group.item_level}",
             )
-    hide("gear", "隐藏其余普通、魔法与稀有装备", gear, "Rarity Normal Magic Rare")
+    if gear:
+        hide("gear", "隐藏其余普通、魔法与稀有装备", gear, "Rarity Normal Magic Rare")
     show("safety", "unpriced", "未报价通货与其他未分类掉落", QUIET)
     return "\n\n".join(blocks) + "\n"

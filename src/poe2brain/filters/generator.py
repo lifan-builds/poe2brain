@@ -60,6 +60,22 @@ from poe2brain.filters.sections import (
     META_CRAFTING_BASES_055 as META_CRAFTING_BASES_055,
 )
 from poe2brain.filters.sections import (
+    NO_GEAR_OVERRIDES,
+    GearOverrides,
+    bucket_fungible_economy_items,
+    emit_currency_sections,
+    emit_custom_rule_blocks,
+    emit_gem_sections,
+    emit_gold_sections,
+    emit_header_banner,
+    emit_jewels_and_crafting_sections,
+    emit_override_blocks,
+    emit_safety_and_hide_sections,
+    emit_unique_sections,
+    emit_waystone_sections,
+    exalted_scale,
+)
+from poe2brain.filters.sections import (
     STRICTNESS_POLICIES as STRICTNESS_POLICIES,
 )
 from poe2brain.filters.sections import (
@@ -76,20 +92,6 @@ from poe2brain.filters.sections import (
 )
 from poe2brain.filters.sections import (
     _style_lines as _style_lines,
-)
-from poe2brain.filters.sections import (
-    bucket_fungible_economy_items,
-    emit_currency_sections,
-    emit_custom_rule_blocks,
-    emit_gem_sections,
-    emit_gold_sections,
-    emit_header_banner,
-    emit_jewels_and_crafting_sections,
-    emit_override_blocks,
-    emit_safety_and_hide_sections,
-    emit_unique_sections,
-    emit_waystone_sections,
-    exalted_scale,
 )
 from poe2brain.filters.soundpacks import prepare_filter_audio
 from poe2brain.filters.themes import BUILTIN_THEME_PRESETS, compose_theme, get_visual_theme
@@ -253,6 +255,7 @@ class FilterGenerator:
             from poe2brain.filters.themes import with_neversink_sounds
 
             override_theme = with_neversink_sounds(override_theme)
+        gear_overrides = GearOverrides.resolve(self.index, custom_rules)
         overrides = self.build_custom_rule_blocks(
             override_theme, custom_rules=custom_rules, sound_pack=sound_pack
         )
@@ -263,6 +266,7 @@ class FilterGenerator:
                 build_context=build_context,
                 sound_pack=sound_pack,
                 include_economy=False,
+                gear_overrides=gear_overrides,
             )
         )
         text = render(
@@ -270,6 +274,7 @@ class FilterGenerator:
             prices,
             sound_mode=sound_mode,
             overrides=overrides,
+            gear_overrides=gear_overrides,
             theme=theme,
             sound_pack=sound_pack,
         )
@@ -339,6 +344,7 @@ class FilterGenerator:
         prices_ex: Mapping[str, float] | None = None,
         include_economy: bool = True,
         hide_bases: Sequence[str] = (),
+        gear_overrides: GearOverrides = NO_GEAR_OVERRIDES,
     ) -> list[str]:
         """Generates PoE2 economy + PoB2 override blocks for native or NeverSink filters."""
         return emit_override_blocks(
@@ -351,6 +357,7 @@ class FilterGenerator:
             prices_ex=prices_ex,
             include_economy=include_economy,
             hide_bases=hide_bases,
+            gear_overrides=gear_overrides,
         )
 
     def _resolve_combined_build_context(
@@ -460,6 +467,7 @@ class FilterGenerator:
             hide_bases=hidden_currency,
         )
 
+        gear_overrides = GearOverrides.resolve(self.index, custom_rules)
         custom_blocks = self.build_custom_rule_blocks(
             resolved_theme,
             custom_rules=custom_rules,
@@ -475,6 +483,7 @@ class FilterGenerator:
             require_custom_sounds=require_custom_sounds,
             prices_ex=prices_ex,
             hide_bases=tier_buckets["hide"],
+            gear_overrides=gear_overrides,
         )
 
         sections: list[str] = [
@@ -520,6 +529,7 @@ class FilterGenerator:
                 strict_tier,
                 policy,
                 resolved_theme,
+                gear_overrides=gear_overrides,
                 sound_pack=sound_pack,
                 require_custom_sounds=require_custom_sounds,
             ),
@@ -529,7 +539,9 @@ class FilterGenerator:
                 sound_pack=sound_pack,
                 require_custom_sounds=require_custom_sounds,
             ),
-            *emit_safety_and_hide_sections(policy, resolved_theme),
+            *emit_safety_and_hide_sections(
+                policy, resolved_theme, hidden_classes=gear_overrides.hidden_classes
+            ),
         ]
 
         filter_text = "\n\n".join(sections) + "\n"

@@ -491,6 +491,7 @@ def build_day0_leveling_blocks(
     index: FilterGamedataIndex,
     theme: VisualThemeSpec,
     *,
+    hidden_classes: frozenset[str] = frozenset(),
     sound_pack: SoundPackManifest | None = None,
     require_custom_sounds: bool = False,
 ) -> list[str]:
@@ -504,46 +505,28 @@ def build_day0_leveling_blocks(
     ]
     if not w_classes:
         return []
+    w_classes = [c for c in w_classes if c not in hidden_classes]
     label = ctx.ascendancy_name or ctx.class_name or "Day-0 Archetype"
-    blocks: list[str] = [
-        _render_show_block(
-            "build_upgrade",
-            "day0_campaign_weapons_rare",
-            [
-                "AreaLevel < 68",
-                "Rarity Rare",
-                f"Class == {_quote_list(w_classes)}",
-            ],
-            theme.tiers["build_upgrade"],
-            sound_pack=sound_pack,
-            require_custom_sounds=require_custom_sounds,
-            section_comment=f"PoE2 1.0.0 Acts 1–6 Campaign Priority ({label})",
-        ),
-        _render_show_block(
-            "build_upgrade",
-            "day0_campaign_weapons_magic_normal",
-            [
-                "AreaLevel < 68",
-                "Rarity Normal Magic",
-                f"Class == {_quote_list(w_classes)}",
-            ],
-            theme.tiers["b"],
-            sound_pack=sound_pack,
-            require_custom_sounds=require_custom_sounds,
-        ),
-        _render_show_block(
-            "build_upgrade",
-            "day0_campaign_boots_ms",
-            [
-                "AreaLevel < 68",
-                "Rarity Magic Rare",
-                'Class == "Boots"',
-            ],
-            theme.tiers["a"],
-            sound_pack=sound_pack,
-            require_custom_sounds=require_custom_sounds,
-        ),
-    ]
+    blocks: list[str] = []
+    for tier, rarity, classes, style in (
+        ("weapons_rare", "Rare", w_classes, "build_upgrade"),
+        ("weapons_magic_normal", "Normal Magic", w_classes, "b"),
+        ("boots_ms", "Magic Rare", [] if "Boots" in hidden_classes else ["Boots"], "a"),
+    ):
+        if classes:
+            blocks.append(
+                _render_show_block(
+                    "build_upgrade",
+                    f"day0_campaign_{tier}",
+                    ["AreaLevel < 68", f"Rarity {rarity}", f"Class == {_quote_list(classes)}"],
+                    theme.tiers[style],
+                    sound_pack=sound_pack,
+                    require_custom_sounds=require_custom_sounds,
+                    section_comment=(
+                        f"PoE2 1.0.0 Acts 1–6 Campaign Priority ({label})" if not blocks else None
+                    ),
+                )
+            )
     return blocks
 
 
@@ -766,12 +749,16 @@ def extract_build_filter_context(
 def _query_top_bases_for_context(
     ctx: BuildFilterContext,
     index: FilterGamedataIndex,
+    *,
+    hidden_classes: frozenset[str] = frozenset(),
+    covered_bases: frozenset[str] = frozenset(),
 ) -> tuple[list[str], list[str]]:
     """Returns balanced `(top_weapon_offhand_bases, top_armour_bases)` from `poe2.sqlite`."""
     ordered_weapon_fcs = _dedup_preserve_order(
         [*ctx.weapon_filter_classes, *ctx.offhand_filter_classes]
     )
-    target_weapon_fcs = set(ordered_weapon_fcs)
+    target_weapon_fcs = set(ordered_weapon_fcs) - hidden_classes
+    target_armour_fcs = set(ARMOUR_FILTER_CLASSES) - hidden_classes
     ordered_tags = _dedup_preserve_order(ctx.preferred_armour_tags)
     want_tags = set(ordered_tags)
 
@@ -779,8 +766,10 @@ def _query_top_bases_for_context(
     armours_by_slot_tag: dict[tuple[str, str], dict[str, int]] = {}
 
     for name, ic_id, dl, tags_tuple in _load_live_base_rows(str(get_gamedata_db_path())):
-        if name in index.dormant_or_removed_basetypes or name.startswith(
-            ("Runeforged ", "Runemastered ")
+        if (
+            name in covered_bases
+            or name in index.dormant_or_removed_basetypes
+            or name.startswith(("Runeforged ", "Runemastered "))
         ):
             continue
         fc = to_filter_class(ic_id, index)
@@ -792,7 +781,7 @@ def _query_top_bases_for_context(
             prev_dl = weapons_by_fc[fc].get(name, -1)
             if dl > prev_dl:
                 weapons_by_fc[fc][name] = dl
-        elif fc in ARMOUR_FILTER_CLASSES and dl >= 60:
+        elif fc in target_armour_fcs and dl >= 60:
             tags = set(tags_tuple)
             matched_t = [t for t in ordered_tags if t in tags]
             for mt in matched_t:
@@ -817,8 +806,10 @@ def _query_top_bases_for_context(
 
     top_weapons: list[str] = []
     for eq_b in ctx.equipped_bases:
-        if eq_b in index.live_poe2_basetypes and not eq_b.startswith(
-            ("Runeforged ", "Runemastered ")
+        if (
+            eq_b not in covered_bases
+            and eq_b in index.live_poe2_basetypes
+            and not eq_b.startswith(("Runeforged ", "Runemastered "))
         ):
             eq_fcs = index.basetype_to_classes.get(eq_b, frozenset())
             if (eq_fcs & target_weapon_fcs) and eq_b not in top_weapons:
@@ -845,11 +836,13 @@ def _query_top_bases_for_context(
 
     top_armours: list[str] = []
     for eq_b in ctx.equipped_bases:
-        if eq_b in index.live_poe2_basetypes and not eq_b.startswith(
-            ("Runeforged ", "Runemastered ")
+        if (
+            eq_b not in covered_bases
+            and eq_b in index.live_poe2_basetypes
+            and not eq_b.startswith(("Runeforged ", "Runemastered "))
         ):
             eq_fcs = index.basetype_to_classes.get(eq_b, frozenset())
-            if (eq_fcs & set(ARMOUR_FILTER_CLASSES)) and eq_b not in top_armours and want_tags:
+            if (eq_fcs & target_armour_fcs) and eq_b not in top_armours and want_tags:
                 top_armours.append(eq_b)
 
     max_a_len = max((len(lst) for lst in armour_lists), default=0)
