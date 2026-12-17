@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
+
+import httpx
 
 from poe2brain.config import BUNDLED_DATA_DIR, DEFAULT_LEAGUE, get_gamedata_db_path
 from poe2brain.knowledge.db import GamedataDB
@@ -17,6 +22,8 @@ from poe2brain.trade.arbitrage_orderbook import (
     ArbitrageTrapWarning,
     CompoundingLadderReport,
     CompoundingRung,
+    ExecutionEffort,
+    Lane,
     OrderBookQuote,
     compute_profit_per_10k_gold,
     estimate_alva_gold_per_unit,
@@ -88,6 +95,110 @@ __all__ = [
 ]
 
 
+def _daily_drift(economy: EconomyService, league: str, as_of: float) -> float | None:
+    """Compare hourly observations one day apart. Never substitute a seven-day change."""
+    try:
+        rows = economy.get_price_history("divine", league, days=2)["history"]
+    except (httpx.HTTPError, OSError, KeyError, ValueError, RuntimeError):
+        return None
+    points = {}
+    for row in rows:
+        price, stamp = row["price_exalted"], row["timestamp"]
+        if stamp is None or not _positive_rate(price):
+            continue
+        if isinstance(stamp, str):
+            dt = datetime.fromisoformat(stamp)
+            stamp = (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).timestamp()
+        points[int(stamp // 3600)] = price
+    latest = max(points, default=None)
+    if latest is None or latest < int(as_of // 3600) - 1 or latest - 24 not in points:
+        return None
+    return _spread_pct(points[latest], points[latest - 24])
+
+
+def _divine_indexes(snap: _LeagueSnapshot) -> tuple[float, float | None]:
+    entry = snap.entries_by_id.get("divine")
+    scout = entry.scout_exalted if entry else None
+    ninja = entry.ninja_exalted if entry else None
+    if not _positive_rate(ninja):
+        ninja = snap.rates.ninja_divine_exalted
+    return (
+        scout if _positive_rate(scout) else _divine_exalted(snap),
+        ninja if _positive_rate(ninja) else None,
+    )
+
+
+def _inflation_guard(scout: float, ninja: float | None, drift: float | None) -> bool:
+    return (drift is not None and abs(drift) >= 10) or (
+        ninja is not None and abs(scout - ninja) >= 0.05 * min(scout, ninja)
+    )
+
+
+def _cross_book_evidence(
+    opportunities: list[ArbitrageOpportunity],
+    traps: list[ArbitrageTrapWarning],
+    pair_volumes: dict[str, float],
+    inflation_guard: bool,
+) -> None:
+    # An aggregate item volume is not evidence of activity on two different books.
+    for opp in opportunities:
+        slug = opp.id.partition(":")[2]
+        other = "divine" if opp.primary_denomination == "exalted" else opp.primary_denomination
+        books = (f"{slug}/exalted", f"{slug}/{other}")
+        volumes = {book: pair_volumes.get(book) for book in books}
+        opp.leg_volumes_24h_div = volumes
+        opp.min_leg_volume_divine = min(volumes.values()) if None not in volumes.values() else None
+        opp.is_deterministic = False
+        opp.inflation_guard = inflation_guard
+        if inflation_guard:
+            note = "Div/Ex moved across VWAP windows. This spread may be inflation lag."
+            opp.risk_notes.append(note)
+            traps.append(
+                ArbitrageTrapWarning(
+                    kind="inflation_guard",
+                    item_or_pair=slug,
+                    explanation=note,
+                    naive_apparent_spread_pct=opp.roi_pct,
+                )
+            )
+
+
+def _craft_opportunity(result: dict[str, Any], div_ex: float) -> ArbitrageOpportunity:
+    gem = result["kind"] == "gem_vaal"
+    cost, profit = result["expected_cost_ex"], result["profit_ex"]
+    materials = result["materials"]
+    chance = result["hit_probability"]
+    gold = (result["base_fee"] or 0) + result["material_gold"]
+    steps = [f"Buy {result['base_type']}.", *[f"{n}x {key}" for key, n in materials.items()]]
+    if gem:
+        steps.append("Only on a corruption +1, apply Uncut Skill Gem Lv20 for Lv21 6L 20Q.")
+    return ArbitrageOpportunity(
+        id=f"{result['kind']}:{result['base_id']}",
+        title=f"{result['base_type']} · {result['kind'].replace('_', ' ')}",
+        mechanism=ArbitrageMechanism.GEM_VAAL if gem else ArbitrageMechanism.FINISHING,
+        is_deterministic=chance == 1,
+        inputs=[result["base_type"], *materials],
+        outputs=["Lv21 6L 20Q" if gem else result["base_type"]],
+        input_cost_exalted=cost,
+        output_value_exalted=cost + profit,
+        gross_profit_exalted=profit,
+        gross_profit_divine=profit / div_ex,
+        roi_pct=100 * profit / cost,
+        units_traded_per_cycle=1 + sum(materials.values()),
+        gold_per_cycle_est=gold,
+        profit_ex_per_10k_gold=compute_profit_per_10k_gold(profit, gold),
+        min_leg_volume_divine=None,
+        execution_depth_status="listing_floor_unverified_sale",
+        effort=ExecutionEffort(
+            exchange_orders=len(materials) + (chance if gem else 0),
+            whispers=int(result["base_fee"] is None),
+            craft_clicks=2 + 2 * (sum(materials.values()) + (chance if gem else 0)),
+        ),
+        verification_receipt=result,
+        steps=steps,
+    )
+
+
 class ArbitrageScanner:
     """Executable PoE2 Currency Exchange & Conversion Arbitrage Scanner.
 
@@ -131,38 +242,6 @@ class ArbitrageScanner:
     def __exit__(self, *_: object) -> None:
         self.close()
 
-    def scan(
-        self,
-        league: str = DEFAULT_LEAGUE,
-        *,
-        min_volume_divine: float = 2.0,
-        min_roi_pct: float = 5.0,
-        max_investment_divine: float | None = None,
-        max_gold_per_cycle: int | None = None,
-        include_live_exchange: bool = True,
-        exchange_pairs: Sequence[tuple[str, str]] = DEFAULT_EXCHANGE_TRIANGLE_PAIRS,
-        verify_pair_history_top_n: int = 3,
-        include_encounter_gated: bool = True,
-        limit: int = 25,
-        force_refresh: bool = False,
-    ) -> ArbitrageScanReport:
-        """Primary entrypoint for scanning executable PoE2 arbitrage opportunities with optional
-        `max_investment_divine` capital ceiling and `max_gold_per_cycle` Gold tax cap.
-        """
-        return self.scan_all(
-            league=league,
-            min_volume_divine=min_volume_divine,
-            min_roi_pct=min_roi_pct,
-            max_investment_divine=max_investment_divine,
-            max_gold_per_cycle=max_gold_per_cycle,
-            include_live_exchange=include_live_exchange,
-            exchange_pairs=exchange_pairs,
-            verify_pair_history_top_n=verify_pair_history_top_n,
-            include_encounter_gated=include_encounter_gated,
-            limit=limit,
-            force_refresh=force_refresh,
-        )
-
     def scan_all(
         self,
         league: str = DEFAULT_LEAGUE,
@@ -175,7 +254,13 @@ class ArbitrageScanner:
         exchange_pairs: Sequence[tuple[str, str]] = DEFAULT_EXCHANGE_TRIANGLE_PAIRS,
         verify_pair_history_top_n: int = 3,
         include_encounter_gated: bool = True,
-        limit: int = 25,
+        min_leg_volume_div: float = 150.0,
+        lane: Lane | None = None,
+        max_picks: int | None = None,
+        pair_volumes_24h_div: dict[str, float] | None = None,
+        divine_exalted_drift_24h_pct: float | None = None,
+        light_crafts: Sequence[dict[str, Any]] = (),
+        limit: int | None = None,
         force_refresh: bool = False,
     ) -> ArbitrageScanReport:
         snap = self.economy._ensure_snapshot(league, force_refresh=force_refresh)
@@ -184,158 +269,187 @@ class ArbitrageScanner:
         max_cost_ex = max_investment_divine * div_ex if max_investment_divine is not None else None
 
         div_entry = snap.entries_by_id.get("divine")
-        scout_div_ex = (
-            div_entry.scout_exalted
-            if (div_entry is not None and _positive_rate(div_entry.scout_exalted))
-            else rates.divine_exalted
-        )
-        ninja_div_ex = (
-            div_entry.ninja_exalted
-            if (div_entry is not None and _positive_rate(div_entry.ninja_exalted))
-            else (
-                rates.ninja_divine_exalted if _positive_rate(rates.ninja_divine_exalted) else div_ex
-            )
-        )
-        lag_pct = _spread_pct(scout_div_ex, ninja_div_ex)
+        scout_div_ex, ninja_div_ex = _divine_indexes(snap)
+        lag_pct = _spread_pct(scout_div_ex, ninja_div_ex) if ninja_div_ex is not None else None
+
+        if lane not in (None, "light_craft", "pure_exchange"):
+            raise ValueError("lane must be light_craft or pure_exchange")
+        if min_leg_volume_div < 0 or not math.isfinite(min_leg_volume_div):
+            raise ValueError("min_leg_volume_div must be finite and nonnegative")
+        # Explicit legacy limits request the wider research list, including ladder inputs.
+        per_lane = max_picks if max_picks is not None else (limit if limit is not None else 3)
+        if per_lane < 1:
+            raise ValueError("max_picks must be positive")
 
         opportunities: list[ArbitrageOpportunity] = []
         order_books: list[OrderBookQuote] = []
         traps: list[ArbitrageTrapWarning] = []
+        rejected: Counter[str] = Counter()
+        craft_receipts = []
+        drift = divine_exalted_drift_24h_pct
+        if (
+            lane != "light_craft"
+            and drift is None
+            and div_entry
+            and div_entry.item_id
+            and verify_pair_history_top_n
+        ):
+            drift = _daily_drift(self.economy, league, snap.fetched_at)
+        inflation_guard = _inflation_guard(scout_div_ex, ninja_div_ex, drift)
+        if lane != "light_craft":
+            if include_live_exchange and exchange_pairs:
+                order_books, live, warnings = self.scan_live_order_books_and_triangles(
+                    league=league,
+                    pairs=exchange_pairs,
+                    snap=snap,
+                )
+                opportunities.extend(live)
+                traps.extend(warnings)
 
-        if include_live_exchange and exchange_pairs:
-            ob_quotes, ob_opps, ob_traps = self.scan_live_order_books_and_triangles(
+            makers, warnings = self.scan_alva_spread_making(
                 league=league,
-                pairs=exchange_pairs,
-                min_volume_divine=min_volume_divine,
+                min_volume_divine=0,
+                include_low_capital=max_investment_divine is None or max_investment_divine < 3,
                 snap=snap,
             )
-            order_books.extend(ob_quotes)
-            opportunities.extend(ob_opps)
-            traps.extend(ob_traps)
-
-        alva_vol_floor = (
-            max(8.0, min_volume_divine)
-            if (max_investment_divine is not None and max_investment_divine < 3.0)
-            else max(25.0, min_volume_divine)
-        )
-        mm_opps, mm_traps = self.scan_alva_spread_making(
-            league=league,
-            min_volume_divine=alva_vol_floor,
-            include_low_capital=(max_investment_divine is not None and max_investment_divine < 3.0),
-            snap=snap,
-        )
-        opportunities.extend(mm_opps)
-        traps.extend(mm_traps)
-
-        cd_vol_floor = (
-            max(2.0, min_volume_divine)
-            if (max_investment_divine is not None and max_investment_divine < 3.0)
-            else max(10.0, min_volume_divine)
-        )
-        cd_opps, cd_traps = self.scan_cross_denomination_spreads(
-            league=league,
-            min_volume_divine=cd_vol_floor,
-            min_spread_pct=max(12.0, min_roi_pct),
-            verify_pair_history_top_n=verify_pair_history_top_n,
-            snap=snap,
-        )
-        opportunities.extend(cd_opps)
-        traps.extend(cd_traps)
-
-        conv_opps, conv_traps = self.scan_deterministic_conversions(
-            league=league,
-            min_volume_divine=min_volume_divine,
-            min_roi_pct=min_roi_pct,
-            include_encounter_gated=include_encounter_gated,
-            snap=snap,
-        )
-        opportunities.extend(conv_opps)
-        traps.extend(conv_traps)
-
-        frag_opps, frag_traps = self.scan_fragment_and_splinter_sets(
-            league=league,
-            min_volume_divine=min_volume_divine,
-            min_roi_pct=min_roi_pct,
-            snap=snap,
-        )
-        opportunities.extend(frag_opps)
-        traps.extend(frag_traps)
-
-        filtered = [
-            opp
-            for opp in opportunities
-            if opp.roi_pct >= min_roi_pct
-            and opp.gross_profit_exalted > 0
-            and (min_volume_divine <= 0 or opp.min_leg_volume_divine >= min_volume_divine)
-            and (include_encounter_gated or opp.executable_in_hideout)
-            and (max_cost_ex is None or opp.input_cost_exalted <= max_cost_ex + 1e-6)
-            and (max_gold_per_cycle is None or opp.gold_per_cycle_est <= max_gold_per_cycle)
-        ]
-
-        # Rank by hideout executability -> determinism -> liquidity-weighted Gold & Exalted profit
-        def _rank_key(opp: ArbitrageOpportunity) -> tuple[int, float]:
-            tier = (
-                2
-                if (opp.executable_in_hideout and opp.is_deterministic)
-                else (1 if opp.executable_in_hideout else 0)
+            opportunities.extend(makers)
+            traps.extend(warnings)
+            cross, warnings = self.scan_cross_denomination_spreads(
+                league=league,
+                pair_volumes_24h_div=pair_volumes_24h_div,
+                divine_exalted_drift_24h_pct=drift,
+                min_volume_divine=0,
+                min_spread_pct=max(12.0, min_roi_pct),
+                verify_pair_history_top_n=verify_pair_history_top_n,
+                snap=snap,
             )
-            eff_vol = max(opp.min_leg_volume_divine, opp.min_leg_units_traded * 0.25)
-            liq_factor = min(1.0, math.log10(max(1.2, eff_vol + 1.0)) / 1.3)
-            gold_eff_bonus = min(opp.gross_profit_exalted, opp.profit_ex_per_10k_gold * 0.5)
-            score = (opp.gross_profit_exalted * 0.7 + gold_eff_bonus * 0.3) * max(0.25, liq_factor)
-            return (tier, round(score, 4))
+            opportunities.extend(cross)
+            traps.extend(warnings)
+        if lane != "pure_exchange":
+            conversions, warnings = self.scan_deterministic_conversions(
+                league=league,
+                min_volume_divine=min_volume_divine,
+                min_roi_pct=min_roi_pct,
+                include_encounter_gated=include_encounter_gated,
+                snap=snap,
+            )
+            opportunities.extend(conversions)
+            traps.extend(warnings)
+            sets, warnings = self.scan_fragment_and_splinter_sets(
+                league=league,
+                min_volume_divine=min_volume_divine,
+                min_roi_pct=min_roi_pct,
+                snap=snap,
+            )
+            opportunities.extend(sets)
+            traps.extend(warnings)
+            if light_crafts:
+                from poe2brain.crafting.pool import ModPoolEngine
+                from poe2brain.trade.economy_sources import crafting_prices_ex
+                from poe2brain.trade.finishing import evaluate_light_craft
 
-        filtered.sort(key=_rank_key, reverse=True)
-        deduped_traps = _deduplicate_traps(traps)
+                market_prices = crafting_prices_ex(snap)
+                with ModPoolEngine() as engine:
+                    for play in light_crafts:
+                        result = evaluate_light_craft(
+                            engine, self.trade2, market_prices, snap, league=league, **play
+                        )
+                        craft_receipts.append(result)
+                        if result.get("rejection"):
+                            rejected[result["rejection"]] += 1
+                        else:
+                            opportunities.append(_craft_opportunity(result, div_ex))
+
+        eligible = []
+        floor = max(min_leg_volume_div, min_volume_divine)
+        for opp in opportunities:
+            if opp.lane == "pure_exchange":
+                volumes = opp.leg_volumes_24h_div
+                if pair_volumes_24h_div and opp.mechanism != ArbitrageMechanism.CROSS_DENOMINATION:
+                    assets = list(volumes)
+                    for index, asset in enumerate(assets):
+                        pair = f"{assets[index - 1]}/{asset}"
+                        if pair in pair_volumes_24h_div:
+                            volumes[pair] = pair_volumes_24h_div[pair]
+                if len(volumes) < 2 or not _meets_volume_floor(floor, *volumes.values()):
+                    rejected[
+                        "missing_leg_volume" if None in volumes.values() else "thin_market"
+                    ] += 1
+                    continue
+                opp.min_leg_volume_divine = min(volumes.values())
+                opp.verification_receipt = {
+                    "volume_window_hours": 24,
+                    "min_leg_volume_div": floor,
+                    "depth": opp.execution_depth_status,
+                }
+            if opp.execution_depth_status == "insufficient_stock":
+                rejected["insufficient_stock"] += 1
+            elif opp.gross_profit_exalted <= 0 or opp.roi_pct < min_roi_pct:
+                rejected["profit_or_roi"] += 1
+            elif max_cost_ex is not None and opp.input_cost_exalted > max_cost_ex + 1e-6:
+                rejected["capital"] += 1
+            elif max_gold_per_cycle is not None and opp.gold_fee_total > max_gold_per_cycle:
+                rejected["gold"] += 1
+            else:
+                eligible.append(opp)
+
+        eligible.sort(
+            key=lambda o: (
+                not o.inflation_guard,
+                o.executable_in_hideout,
+                o.profit_per_click_ex,
+                o.estimated_div_per_hour,
+                o.profit_ex_per_10k_gold,
+            ),
+            reverse=True,
+        )
+        counts: Counter[str] = Counter()
+        picks = []
+        for opp in eligible:
+            if counts[opp.lane] >= per_lane or (limit is not None and len(picks) >= limit):
+                rejected["pick_limit"] += 1
+                continue
+            counts[opp.lane] += 1
+            picks.append(opp)
 
         rules = [
-            (
-                f"Never trade raw poe2scout vs poe.ninja Exalted spreads: poe2scout's Divine "
-                f"index ({scout_div_ex:.1f} Ex) and poe.ninja's ({ninja_div_ex:.1f} Ex) currently "
-                f"differ by {lag_pct or 0.0:+.1f}% due to VWAP window lag, creating fake spreads "
-                f"on Divine-quoted items."
-            ),
-            (
-                f"Price and execute high-value flips in Divine or Chaos (1 Div = {div_ex:.1f} Ex = "
-                f"{rates.chaos_per_divine:.2f} Chaos), NOT Exalted stacks: flipping 1 Div <-> "
-                f"{int(round(div_ex))} Ex burns "
-                f"~{estimate_leg_gold('exalted', div_ex, 1.0) + estimate_leg_gold('divine', 1.0, div_ex):,} "  # noqa: E501
-                "Gold per round-trip, "
-                f"whereas 1-to-3 unit Omen/Key/Perfect-Rune trades cost ~2,000–5,000 Gold total."
-            ),
-            (
-                "Avoid public /api/trade2/exchange taker orders without comparing against Alva's "
-                "in-game Currency Exchange: 99%+ of PoE2 currency volume sits on Alva, while "
-                "public stash-tab exchange offers are thin and dominated by shark spreads (e.g. "
-                "100 Ex bid / 480 Ex ask per Divine) and misclick tags."
-            ),
-            (
-                "Amortize Orb of Extraction across 2-socket (or 3-socket) trash bases when "
-                "upgrading Greater Runes with Masterwork Runes: Orb of Extraction retrieves ALL "
-                "socketed Perfect Runes simultaneously while destroying the disposable host item."
-            ),
-            (
-                "Require real poe.ninja exchange volume (volumePrimaryValue >= 2–5 Div) on BOTH "
-                "input and output legs before committing capital; zero-volume items fall back to "
-                "single-listing poe2scout outliers (e.g. 414 Ex Transmutation Shards)."
-            ),
+            f"Require at least {floor:g} Div/day on both pure exchange legs.",
+            "Cross-book candidates need independent 24h Div volumes for each item/quote book.",
+            "VWAP and assumed maker margins are estimates. Check both live quotes and stock.",
+            "Active time assumes 8s per order, 45s per whisper, 6s per reforge and 1s per "
+            "craft click. Sale and order wait times are unknown.",
         ]
 
         return ArbitrageScanReport(
             league=league,
             divine_exalted=round(rates.divine_exalted, 4),
-            chaos_exalted=round(rates.chaos_exalted, 4),
-            chaos_per_divine=round(rates.chaos_per_divine, 4),
+            chaos_exalted=rates.chaos_exalted,
+            chaos_per_divine=rates.chaos_per_divine,
             scout_divine_exalted=round(scout_div_ex, 4),
-            ninja_divine_exalted=round(ninja_div_ex, 4),
+            ninja_divine_exalted=round(ninja_div_ex, 4) if ninja_div_ex is not None else None,
             numeraire_lag_pct=lag_pct,
             max_investment_divine=max_investment_divine,
             max_gold_per_cycle=max_gold_per_cycle,
-            opportunities=filtered[: max(1, limit)],
+            opportunities=picks,
+            rejection_counts=dict(rejected),
+            inflation_guard=inflation_guard,
+            divine_exalted_drift_24h_pct=drift,
+            verification_receipt={
+                "fetched_at": datetime.fromtimestamp(snap.fetched_at, UTC).isoformat(),
+                "updated_at": snap.updated_at,
+                "min_leg_volume_div": floor,
+                "max_picks": per_lane,
+                "candidates_evaluated": len(picks) + rejected.total(),
+                "picks_by_lane": dict(counts),
+                "books_checked": len(order_books),
+                "light_crafts": craft_receipts,
+            },
             order_books=order_books,
-            trap_warnings=deduped_traps,
+            trap_warnings=_deduplicate_traps(traps),
             execution_rules=rules,
         )
+
+    scan = scan_all
 
     def scan_live_order_books_and_triangles(
         self,
@@ -380,10 +494,14 @@ class ArbitrageScanner:
         *,
         min_volume_divine: float = 15.0,
         min_spread_pct: float = 15.0,
+        pair_volumes_24h_div: dict[str, float] | None = None,
+        divine_exalted_drift_24h_pct: float | None = None,
         verify_pair_history_top_n: int = 3,
         snap: _LeagueSnapshot | None = None,
     ) -> tuple[list[ArbitrageOpportunity], list[ArbitrageTrapWarning]]:
-        return _scan_cross_denomination_spreads(
+        """Raw spread diagnostics before the scan's independent two-book liquidity gate."""
+        snap = snap or self.economy._ensure_snapshot(league)
+        opportunities, traps = _scan_cross_denomination_spreads(
             self.economy,
             league=league,
             min_volume_divine=min_volume_divine,
@@ -391,6 +509,10 @@ class ArbitrageScanner:
             verify_pair_history_top_n=verify_pair_history_top_n,
             snap=snap,
         )
+
+        guard = _inflation_guard(*_divine_indexes(snap), divine_exalted_drift_24h_pct)
+        _cross_book_evidence(opportunities, traps, pair_volumes_24h_div or {}, guard)
+        return opportunities, traps
 
     def scan_deterministic_conversions(
         self,
@@ -437,6 +559,7 @@ class ArbitrageScanner:
         *,
         league: str = DEFAULT_LEAGUE,
         min_volume_divine: float = 0.8,
+        min_leg_volume_div: float = 150.0,
         deterministic_only: bool = False,
         include_live_exchange: bool = False,
         max_rungs: int = 10,
@@ -460,19 +583,14 @@ class ArbitrageScanner:
             league=league,
             min_volume_divine=min_volume_divine,
             min_roi_pct=4.0,
+            min_leg_volume_div=min_leg_volume_div,
             include_live_exchange=include_live_exchange,
             include_encounter_gated=False,
             limit=200,
             force_refresh=False,
         )
-        micro_mm, _ = self.scan_alva_spread_making(
-            league=league,
-            min_volume_divine=max(5.0, min_volume_divine),
-            include_low_capital=True,
-            snap=snap,
-        )
         return _build_compounding_ladder(
-            (*full_scan.opportunities, *micro_mm),
+            full_scan.opportunities,
             starting_exalted=starting_exalted,
             gold_budget=gold_budget,
             target_divine=target_divine,

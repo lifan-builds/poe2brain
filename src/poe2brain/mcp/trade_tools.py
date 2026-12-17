@@ -640,10 +640,15 @@ def execute_scan_arbitrage(
     target_divine: float | None = None,
     live_books: bool = True,
     include_encounter_gated: bool = True,
-    limit: int = 25,
+    limit: int | None = None,
     force_refresh: bool = False,
     league: str = DEFAULT_LEAGUE,
     chain: list[str] | None = None,
+    min_leg_volume_div: float = 150.0,
+    lane: Literal["light_craft", "pure_exchange"] | None = None,
+    max_picks: int | None = None,
+    light_crafts: list[dict[str, Any]] | None = None,
+    pair_volumes_24h_div: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     scanner = common.get_arbitrage_scanner()
     parsed_budget = common.parse_unified_budget(budget)
@@ -688,6 +693,7 @@ def execute_scan_arbitrage(
             target_divine=eff_target_div,
             league=league,
             min_volume_divine=min_volume_divine,
+            min_leg_volume_div=min_leg_volume_div,
             include_live_exchange=live_books,
             force_refresh=force_refresh,
         )
@@ -707,6 +713,11 @@ def execute_scan_arbitrage(
     eff_max_gold = max_gold_per_cycle if max_gold_per_cycle is not None else gold
 
     report = scanner.scan_all(
+        min_leg_volume_div=min_leg_volume_div,
+        lane=lane,
+        max_picks=max_picks,
+        light_crafts=light_crafts or (),
+        pair_volumes_24h_div=pair_volumes_24h_div,
         league=league,
         min_volume_divine=min_volume_divine,
         min_roi_pct=min_roi_pct,
@@ -732,17 +743,33 @@ def poe2_scan_arbitrage(
     target_divine: float | None = None,
     live_books: bool = True,
     include_encounter_gated: bool = True,
-    limit: int = 25,
+    limit: int | None = None,
     league: str = DEFAULT_LEAGUE,
     force_refresh: bool = False,
     open_browser: bool = False,
     chain: list[str] | None = None,
+    min_leg_volume_div: float = 150.0,
+    lane: Literal["light_craft", "pure_exchange"] | None = None,
+    max_picks: int | None = None,
+    light_crafts: list[dict[str, Any]] | None = None,
+    pair_volumes_24h_div: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Arbitrage, currency chains or Gold ladders."""
+    """Scan up to three picks per lane, a currency chain or a Gold ladder.
+
+    light_crafts accepts kind (reload_crossbow, es_amulet, void_flux, sovereign_alloy,
+    gem_vaal), a Trade2 fetch row as base and finished rows or a finished_query.
+    Supply prices_ex by name, hit_probability and residual_value (Ex per miss).
+    For cross-book volume supply pair_volumes_24h_div keyed by item-slug/currency.
+    """
     return common._safe_tool_call(
         lambda: execute_scan_arbitrage(
             chain=chain,
             budget=budget,
+            min_leg_volume_div=min_leg_volume_div,
+            lane=lane,
+            max_picks=max_picks,
+            light_crafts=light_crafts,
+            pair_volumes_24h_div=pair_volumes_24h_div,
             gold=gold,
             min_volume_divine=min_volume_divine,
             min_roi_pct=min_roi_pct,

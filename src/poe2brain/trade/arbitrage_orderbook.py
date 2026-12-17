@@ -10,9 +10,9 @@ from enum import StrEnum
 from fractions import Fraction
 from functools import lru_cache
 from itertools import pairwise
-from typing import Any, TypeGuard
+from typing import Any, Literal, TypeGuard
 
-from pydantic import Field
+from pydantic import Field, computed_field
 
 from poe2brain.config import BUNDLED_DATA_DIR, DEFAULT_LEAGUE
 from poe2brain.models.common import Poe2Model
@@ -53,6 +53,31 @@ class ArbitrageMechanism(StrEnum):
     CROSS_DENOMINATION = "cross_denomination"
     DETERMINISTIC_CONVERSION = "deterministic_conversion"
     FRAGMENT_SET_ASSEMBLY = "fragment_set_assembly"
+    FINISHING = "finishing"
+    GEM_VAAL = "gem_vaal"
+
+
+Lane = Literal["light_craft", "pure_exchange"]
+
+
+class ExecutionEffort(Poe2Model):
+    """Active time assumptions per cycle, excluding passive time waiting for a sale."""
+
+    exchange_orders: float = 0
+    whispers: int = 0
+    reforges: int = 0
+    craft_clicks: float = 0
+
+    @computed_field
+    @property
+    def clicks(self) -> float:
+        # Three inputs, combine and collect, once for each bench output.
+        return 2 * self.exchange_orders + 3 * self.whispers + 5 * self.reforges + self.craft_clicks
+
+    @computed_field
+    @property
+    def seconds(self) -> float:
+        return 8 * self.exchange_orders + 45 * self.whispers + 6 * self.reforges + self.craft_clicks
 
 
 class ArbitrageTrapWarning(Poe2Model):
@@ -95,18 +120,75 @@ class ArbitrageOpportunity(Poe2Model):
     units_traded_per_cycle: int
     gold_per_cycle_est: int
     profit_ex_per_10k_gold: float
-    min_leg_volume_divine: float
+    min_leg_volume_divine: float | None
+    leg_volumes_24h_div: dict[str, float | None] = Field(default_factory=dict)
     min_leg_units_traded: float = 0.0
     primary_denomination: str = "divine"
     steps: list[str] = Field(default_factory=list)
     risk_notes: list[str] = Field(default_factory=list)
+    execution_depth_status: Literal[
+        "raw_vwap_unverified_depth",
+        "public_stash_quotes",
+        "insufficient_stock",
+        "listing_floor_unverified_sale",
+    ] = "raw_vwap_unverified_depth"
+    inflation_guard: bool = False
+    verification_receipt: dict[str, Any] = Field(default_factory=dict)
+    effort: ExecutionEffort | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def lane(self) -> Lane:
+        if self.mechanism in (
+            ArbitrageMechanism.ORDER_BOOK_SPREAD,
+            ArbitrageMechanism.TRIANGULAR_CYCLE,
+            ArbitrageMechanism.CROSS_DENOMINATION,
+        ):
+            return "pure_exchange"
+        return "light_craft"
+
+    @computed_field
+    @property
+    def execution_effort(self) -> ExecutionEffort:
+        if self.effort is not None:
+            return self.effort
+        if self.lane == "pure_exchange":
+            return ExecutionEffort(exchange_orders=2)
+        # The 9:1 chain requires three intermediate crafts and a final craft.
+        if self.id.startswith(("reforge_", "weighted_catalyst_ev:")):
+            return ExecutionEffort(
+                exchange_orders=2, reforges=4 if self.id.startswith("reforge_emotion_chain:") else 1
+            )
+        return ExecutionEffort(
+            exchange_orders=len(self.inputs) + 1, craft_clicks=max(1, len(self.steps) - 2)
+        )
+
+    @computed_field
+    @property
+    def profit_per_click_ex(self) -> float:
+        return round(self.gross_profit_exalted / self.execution_effort.clicks, 6)
+
+    @computed_field
+    @property
+    def profit_per_click_div(self) -> float:
+        return round(self.gross_profit_divine / self.execution_effort.clicks, 8)
+
+    @computed_field
+    @property
+    def estimated_div_per_hour(self) -> float:
+        return round(3600 * self.gross_profit_divine / self.execution_effort.seconds, 4)
+
+    @computed_field
+    @property
+    def gold_fee_total(self) -> int:
+        return self.gold_per_cycle_est
 
 
 class ArbitrageScanReport(Poe2Model):
     league: str = DEFAULT_LEAGUE
     divine_exalted: float
-    chaos_exalted: float
-    chaos_per_divine: float
+    chaos_exalted: float | None
+    chaos_per_divine: float | None
     scout_divine_exalted: float | None = None
     ninja_divine_exalted: float | None = None
     numeraire_lag_pct: float | None = None
@@ -116,6 +198,10 @@ class ArbitrageScanReport(Poe2Model):
     order_books: list[OrderBookQuote] = Field(default_factory=list)
     trap_warnings: list[ArbitrageTrapWarning] = Field(default_factory=list)
     execution_rules: list[str] = Field(default_factory=list)
+    rejection_counts: dict[str, int] = Field(default_factory=dict)
+    verification_receipt: dict[str, Any] = Field(default_factory=dict)
+    inflation_guard: bool = False
+    divine_exalted_drift_24h_pct: float | None = None
 
 
 class CompoundingRung(Poe2Model):
@@ -138,6 +224,7 @@ class CompoundingRung(Poe2Model):
     primary_denomination: str = "divine"
     steps: list[str] = Field(default_factory=list)
     rationale: str = ""
+    execution_depth_status: str = "raw_vwap_unverified_depth"
 
 
 class CompoundingLadderReport(Poe2Model):
@@ -181,6 +268,15 @@ def _divine_exalted(snap: _LeagueSnapshot) -> float:
 
 def _meets_volume_floor(floor: float, *volumes: float | None) -> bool:
     return all(v is not None and math.isfinite(v) and v >= floor for v in volumes)
+
+
+def leg_volumes(snap: _LeagueSnapshot, *currencies: str) -> dict[str, float | None]:
+    """Daily turnover of the assets on the route, separate from available stash stock."""
+    volumes = {}
+    for slug in currencies:
+        entry = snap.entries_by_id.get(snap.alias_to_id.get(slug, slug))
+        volumes[slug] = entry.volume_divine if entry else None
+    return volumes
 
 
 @lru_cache(maxsize=1)
@@ -450,6 +546,8 @@ def scan_live_order_books_and_triangles(
             currency_unit_exalted[currency] = unit
 
     for base_c, quote_c in pairs:
+        volumes = leg_volumes(resolved_snap, base_c, quote_c)
+        daily_min = min(volumes.values()) if None not in volumes.values() else None
         base_unit_ex = currency_unit_exalted.get(base_c)
         quote_unit_ex = currency_unit_exalted.get(quote_c)
         alva_ref = base_unit_ex / quote_unit_ex if base_unit_ex and quote_unit_ex else None
@@ -563,6 +661,13 @@ def scan_live_order_books_and_triangles(
                     opportunities.append(
                         ArbitrageOpportunity(
                             id=f"book_cross:{base_c}_{quote_c}",
+                            leg_volumes_24h_div=volumes,
+                            effort=ExecutionEffort(whispers=2),
+                            execution_depth_status=(
+                                "public_stash_quotes"
+                                if bid_stock >= best_bid and ask_stock >= 1
+                                else "insufficient_stock"
+                            ),
                             title=(
                                 f"Crossed Live Exchange Book: {quote_c} -> {base_c} -> {quote_c}"
                             ),
@@ -579,7 +684,7 @@ def scan_live_order_books_and_triangles(
                             units_traded_per_cycle=units,
                             gold_per_cycle_est=gold_est,
                             profit_ex_per_10k_gold=compute_profit_per_10k_gold(prof_ex, gold_est),
-                            min_leg_volume_divine=round(min_liq_div, 2),
+                            min_leg_volume_divine=daily_min,
                             primary_denomination=base_c,
                             steps=[
                                 (
@@ -613,12 +718,14 @@ def scan_live_order_books_and_triangles(
                 opportunities.append(
                     ArbitrageOpportunity(
                         id=f"stash_to_alva:{base_c}_{quote_c}",
+                        leg_volumes_24h_div=volumes,
+                        effort=ExecutionEffort(whispers=1, exchange_orders=1),
                         title=(
                             f"Stash-to-Alva Discount: Buy {base_c} in {quote_c} -> Sell on Alva"
                         ),
                         mechanism=ArbitrageMechanism.ORDER_BOOK_SPREAD,
                         executable_in_hideout=True,
-                        is_deterministic=True,
+                        is_deterministic=False,
                         inputs=[f"{best_ask:g}x {quote_c}"],
                         outputs=[f"{alva_ref:.2f}x {quote_c} (via Alva)"],
                         input_cost_exalted=round(cost_ex, 2),
@@ -629,7 +736,7 @@ def scan_live_order_books_and_triangles(
                         units_traded_per_cycle=int(math.ceil(best_ask)) + 1,
                         gold_per_cycle_est=gold_est,
                         profit_ex_per_10k_gold=compute_profit_per_10k_gold(prof_ex, gold_est),
-                        min_leg_volume_divine=round(min_liq_div, 2),
+                        min_leg_volume_divine=daily_min,
                         primary_denomination=quote_c,
                         steps=[
                             (
@@ -675,6 +782,8 @@ def scan_live_order_books_and_triangles(
         c0, c1, c2 = currencies[0], currencies[1], currencies[2]
         for cycle in ((c0, c1, c2), (c0, c2, c1)):
             a, b, c = cycle
+            volumes = leg_volumes(resolved_snap, a, b, c)
+            daily_min = min(volumes.values()) if None not in volumes.values() else None
             leg1 = directed_rates.get((a, b))
             leg2 = directed_rates.get((b, c))
             leg3 = directed_rates.get((c, a))
@@ -710,6 +819,13 @@ def scan_live_order_books_and_triangles(
                 opportunities.append(
                     ArbitrageOpportunity(
                         id=f"triangle:{a}_{b}_{c}",
+                        leg_volumes_24h_div=volumes,
+                        effort=ExecutionEffort(whispers=3),
+                        execution_depth_status=(
+                            "public_stash_quotes"
+                            if leg1[1] >= amt_b and leg2[1] >= amt_c and leg3[1] >= amt_a_out
+                            else "insufficient_stock"
+                        ),
                         title=f"Triangular Exchange Cycle: {a} -> {b} -> {c} -> {a}",
                         mechanism=ArbitrageMechanism.TRIANGULAR_CYCLE,
                         executable_in_hideout=True,
@@ -724,7 +840,7 @@ def scan_live_order_books_and_triangles(
                         units_traded_per_cycle=units,
                         gold_per_cycle_est=gold_est,
                         profit_ex_per_10k_gold=compute_profit_per_10k_gold(prof_ex, gold_est),
-                        min_leg_volume_divine=round(min_liq_div, 2),
+                        min_leg_volume_divine=daily_min,
                         primary_denomination=a,
                         steps=[
                             f"Leg 1: Trade 1 {a} -> {amt_b:.3f} {b} ({leg1[2]}).",
@@ -756,7 +872,6 @@ def scan_alva_spread_making(
     """
     resolved_snap = snap or economy._ensure_snapshot(league)
     div_ex = _divine_exalted(resolved_snap)
-    chaos_per_div = resolved_snap.rates.chaos_per_divine
 
     opportunities: list[ArbitrageOpportunity] = []
     traps: list[ArbitrageTrapWarning] = []
@@ -772,12 +887,11 @@ def scan_alva_spread_making(
             kind="gold_burn_trap",
             item_or_pair="divine/exalted",
             naive_apparent_spread_pct=2.0,
-            true_executable_spread_pct=round((ex_spread_profit / div_ex) * 100.0, 2),
             explanation=(
                 f"Flipping 1 Divine <-> {div_ex:.0f} Exalted moves ~{int(round(div_ex)) + 1} "
                 f"currency units and burns ~{ex_roundtrip_gold:,} Gold per round-trip "
                 f"(only ~{ex_per_10k:.1f} Ex per 10k Gold at a 2% spread). Flip Divine <-> "
-                f"Chaos ({chaos_per_div:.1f} units) or 5–30 Div Ritual Omens / Abyssal Bones "
+                "Chaos or 5–30 Div Ritual Omens / Abyssal Bones "
                 f"/ Refined Catalysts instead."
             ),
         )
@@ -802,17 +916,23 @@ def scan_alva_spread_making(
 
     candidates.sort(key=lambda e: e.volume_divine or 0.0, reverse=True)
     micro_candidates.sort(key=lambda e: e.volume_divine or 0.0, reverse=True)
-    selected_entries = [*candidates[:4], *micro_candidates[:4]]
+    selected_entries = [*candidates, *micro_candidates]
+    divine = resolved_snap.entries_by_id.get("divine")
+    if divine and divine.quote and _meets_volume_floor(min_volume_divine, divine.volume_divine):
+        selected_entries.append(divine)
     for entry in selected_entries:
         assert entry.quote is not None
         val_ex = entry.quote.exalted
         val_div = entry.quote.divine or (val_ex / div_ex)
-        raw_mvc = entry.max_volume_currency or "divine"
+        raw_mvc = "chaos" if entry.id == "divine" else entry.max_volume_currency or "divine"
         denom = (
             "chaos"
             if (val_div < 1.0 and raw_mvc in ("divine", "exalted"))
             else (raw_mvc if raw_mvc in ("divine", "chaos") else "chaos")
         )
+        volumes = leg_volumes(resolved_snap, entry.id, denom)
+        if min_volume_divine > 0 and not _meets_volume_floor(min_volume_divine, *volumes.values()):
+            continue
         denom_unit_ex = div_ex if denom == "divine" else resolved_snap.rates.chaos_exalted
         if not _positive_rate(denom_unit_ex):
             continue
@@ -831,10 +951,11 @@ def scan_alva_spread_making(
         opportunities.append(
             ArbitrageOpportunity(
                 id=f"alva_mm:{entry.id}",
-                title=f"Alva Limit-Order Spread Capture: {entry.name} <-> {denom.title()}",
+                leg_volumes_24h_div=volumes,
+                title=f"Modeled Alva limit orders: {entry.name} <-> {denom.title()}",
                 mechanism=ArbitrageMechanism.ORDER_BOOK_SPREAD,
                 executable_in_hideout=True,
-                is_deterministic=True,
+                is_deterministic=False,
                 inputs=[f"~{buy_ex / denom_unit_ex:.2f}x {denom} (limit bid)"],
                 outputs=[f"~{sell_ex / denom_unit_ex:.2f}x {denom} (limit ask)"],
                 input_cost_exalted=round(buy_ex, 2),
@@ -845,7 +966,9 @@ def scan_alva_spread_making(
                 units_traded_per_cycle=units,
                 gold_per_cycle_est=gold_est,
                 profit_ex_per_10k_gold=compute_profit_per_10k_gold(prof_ex, gold_est),
-                min_leg_volume_divine=round(entry.volume_divine or 0.0, 2),
+                min_leg_volume_divine=min(volumes.values())
+                if None not in volumes.values()
+                else None,
                 primary_denomination=denom,
                 steps=[
                     (
@@ -859,8 +982,8 @@ def scan_alva_spread_making(
                     ),
                 ],
                 risk_notes=[
-                    f"7d trend is {entry.change_7d_pct or 0.0:+.1f}%; size inventory <= 2–3 "
-                    f"units on cooling items so mid-price drift does not eat maker spread."
+                    f"The {assumed_maker_capture_pct:g}% maker margin is assumed. "
+                    "Check available stock and integer ratios on both sides before placing orders."
                 ],
             )
         )
@@ -899,7 +1022,12 @@ def build_compounding_ladder(
 
     by_id: dict[str, ArbitrageOpportunity] = {}
     for opp in opportunities:
-        if not opp.executable_in_hideout or opp.gross_profit_exalted <= 0:
+        if (
+            not opp.executable_in_hideout
+            or opp.gross_profit_exalted <= 0
+            or opp.min_leg_volume_divine is None
+            or opp.inflation_guard
+        ):
             continue
         if deterministic_only and not opp.is_deterministic:
             continue
@@ -951,6 +1079,7 @@ def build_compounding_ladder(
         gold_factor = min(2.5, gold_eff_ratio**1.35)
         return (
             (opp.gross_profit_exalted * 0.55 + opp.profit_ex_per_10k_gold * 0.45)
+            / opp.execution_effort.clicks
             * max(0.30, liq_weight)
             * det_mult
             * max(0.01, gold_factor)
@@ -1038,6 +1167,7 @@ def build_compounding_ladder(
             CompoundingRung(
                 rung_index=len(rungs) + 1,
                 opportunity_id=chosen.id,
+                execution_depth_status=chosen.execution_depth_status,
                 title=chosen.title,
                 mechanism=chosen.mechanism,
                 is_deterministic=chosen.is_deterministic,

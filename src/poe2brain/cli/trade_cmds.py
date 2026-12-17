@@ -719,15 +719,38 @@ def econ_arbitrage_cmd(
         ),
     ] = True,
     limit: Annotated[
-        int, typer.Option("--limit", "-n", help="Maximum arbitrage opportunities to return.")
-    ] = 25,
+        int | None, typer.Option("--limit", "-n", help="Maximum total opportunities.")
+    ] = None,
+    lane: Annotated[str | None, typer.Option(help="light_craft or pure_exchange.")] = None,
+    min_leg_volume_div: Annotated[
+        float, typer.Option(help="Daily Div floor on each pure exchange leg.")
+    ] = 150,
+    max_picks: Annotated[
+        int | None, typer.Option(help="Picks per lane (default 3, or --limit).")
+    ] = None,
+    light_crafts: Annotated[
+        Path | None,
+        typer.Option(
+            help="JSON array of kind, base, finished rows or finished_query and prices_ex."
+        ),
+    ] = None,
+    pair_volumes: Annotated[
+        Path | None, typer.Option(help="JSON of item-slug/currency to daily Div volume.")
+    ] = None,
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     json_output: JsonOpt = False,
 ) -> None:
     """Scan PoE2 conversions/spreads or build a Gold-disciplined compounding ladder."""
 
     def _compute() -> dict[str, Any]:
+        import json
+
         return execute_scan_arbitrage(
+            lane=lane,
+            min_leg_volume_div=min_leg_volume_div,
+            max_picks=max_picks,
+            light_crafts=json.loads(light_crafts.read_text()) if light_crafts else None,
+            pair_volumes_24h_div=json.loads(pair_volumes.read_text()) if pair_volumes else None,
             budget=budget,
             gold=gold,
             min_volume_divine=min_volume_divine,
@@ -761,7 +784,7 @@ def econ_arbitrage_cmd(
             for rg in data.get("rungs", []):
                 table.add_row(
                     str(rg["rung_index"]),
-                    str(rg["title"])[:60],
+                    f"{rg['title'][:60]}\n{rg['execution_depth_status']}",
                     f"{rg['cycles_executed']}x",
                     f"{rg['ending_bankroll_divine']:.2f}",
                     f"{rg['gold_spent_on_rung']:,}",
@@ -769,23 +792,28 @@ def econ_arbitrage_cmd(
             console.print(table)
             return
 
+        chaos = data["chaos_exalted"]
+        chaos_text = f"{chaos:.2f} Ex" if chaos is not None else "unknown"
         table = Table(
             title=(
                 f"PoE2 Arbitrage Scanner — {data['league']} "
                 f"(1 Div = {data['divine_exalted']:.1f} Ex, "
-                f"1 Chaos = {data['chaos_exalted']:.2f} Ex)"
+                f"1 Chaos = {chaos_text})"
             )
         )
-        table.add_column("Mechanism", style="cyan")
+        table.add_column("Lane / depth", style="cyan")
         table.add_column("Title", style="bold")
-        table.add_column("Profit (Div)", justify="right", style="green")
+        table.add_column("Est. Div", justify="right", style="green")
+        table.add_column("Ex / click", justify="right")
         table.add_column("ROI %", justify="right")
         table.add_column("Ex / 10k Gold", justify="right")
-        for opp in data.get("opportunities", [])[:15]:
+        for opp in data.get("opportunities", []):
             table.add_row(
-                str(opp["mechanism"]),
+                f"{opp['lane']}\n{opp['execution_depth_status']}"
+                + ("\nInflation lag" if opp["inflation_guard"] else ""),
                 str(opp["title"])[:64],
                 f"{opp['gross_profit_divine']:+.2f}",
+                f"{opp['profit_per_click_ex']:.2f}",
                 f"{opp['roi_pct']:+.1f}%",
                 f"{opp['profit_ex_per_10k_gold']:,.1f}",
             )
