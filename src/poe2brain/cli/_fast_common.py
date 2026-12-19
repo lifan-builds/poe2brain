@@ -295,16 +295,13 @@ def _read_git_head_fast_str(repo_dir: str) -> str | None:
 def _read_pob2_manifest_commit_fast(root_dir: Path | str) -> str | None:
     root_s = os.fspath(root_dir)
     repo_s = os.path.join(root_s, "PathOfBuilding-PoE2")
-    for candidate in (
-        _read_json_commit_fast_str(os.path.join(root_s, "manifest.json")),
-        _read_commit_marker_fast_str(os.path.join(repo_s, ".pob2_commit")),
-        _read_commit_marker_fast_str(os.path.join(root_s, ".pob2_commit")),
-        _read_json_commit_fast_str(os.path.join(repo_s, "poe2brain_engine_manifest.json")),
-        _read_git_head_fast_str(repo_s),
-    ):
-        if candidate:
-            return candidate
-    return None
+    return (
+        _read_commit_marker_fast_str(os.path.join(repo_s, ".pob2_commit"))
+        or _read_json_commit_fast_str(os.path.join(repo_s, "poe2brain_engine_manifest.json"))
+        or _read_git_head_fast_str(repo_s)
+        or _read_json_commit_fast_str(os.path.join(root_s, "manifest.json"))
+        or _read_commit_marker_fast_str(os.path.join(root_s, ".pob2_commit"))
+    )
 
 
 def _fast_impersonation_enabled() -> bool:

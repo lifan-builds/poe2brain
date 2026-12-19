@@ -199,16 +199,12 @@ def _read_tree_commit(root: Path) -> str | None:
 
 def read_pob2_manifest_commit(paths: Pob2RuntimePaths | None = None) -> str | None:
     target = paths if paths is not None else get_pob2_paths()
-    for candidate in (
-        _read_json_commit(target.root_dir / "manifest.json"),
-        _read_commit_marker(target.repo_dir / POB2_COMMIT_MARKER_FILENAME),
-        _read_commit_marker(target.root_dir / POB2_COMMIT_MARKER_FILENAME),
-        _read_json_commit(target.repo_dir / "poe2brain_engine_manifest.json"),
-        _read_git_head_commit(target.repo_dir),
-    ):
-        if candidate:
-            return candidate
-    return None
+    # The tree is swapped before the outer manifest is written.
+    return (
+        _read_tree_commit(target.repo_dir)
+        or _read_json_commit(target.root_dir / "manifest.json")
+        or _read_commit_marker(target.root_dir / POB2_COMMIT_MARKER_FILENAME)
+    )
 
 
 def is_pob2_slim(paths: Pob2RuntimePaths | None = None) -> bool:
@@ -216,8 +212,13 @@ def is_pob2_slim(paths: Pob2RuntimePaths | None = None) -> bool:
     target = paths if paths is not None else get_pob2_paths()
     if (target.repo_dir / ".git").exists():
         return False
-    if (target.repo_dir / POB2_COMMIT_MARKER_FILENAME).is_file():
-        return True
+    marker = target.repo_dir / POB2_COMMIT_MARKER_FILENAME
+    if marker.is_file():
+        try:
+            data = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True  # Legacy plain-text slim marker.
+        return not isinstance(data, dict) or data.get("slim") is not False
     manifest_path = target.root_dir / "manifest.json"
     if manifest_path.is_file():
         try:
@@ -881,6 +882,8 @@ def _download_pob2_archive(
 
         extract_root = td_path / "extracted"
         src_root = _extract_and_validate_pob2_zip(zip_path, extract_root, used_url)
+        # GitHub source archives lack both Git metadata and an engine manifest.
+        _write_commit_marker(src_root, ref, slim=False)
         _swap_dir_atomically(src_root, dest_repo_dir)
     return used_url
 
@@ -938,7 +941,8 @@ def _bootstrap_windows(
     override = bool(os.environ.get("POE2BRAIN_POB2_REF", "").strip())
     match = _commit_matches_ref(installed_commit, ref)
     drift = match is False or (override and match is None)
-    if not force and not drift and paths.is_ready:
+    manifest_commit = _read_json_commit(paths.root_dir / "manifest.json")
+    if not force and not drift and paths.is_ready and manifest_commit == installed_commit:
         return paths
 
     paths.bin_dir.mkdir(parents=True, exist_ok=True)
@@ -1150,8 +1154,8 @@ def slim_pob2_tree(repo_dir: Path, *, commit: str | None = None) -> dict[str, in
         (commit.strip() if isinstance(commit, str) and commit.strip() else None)
         or _read_git_head_commit(repo_dir)
         or _read_commit_marker(repo_dir / POB2_COMMIT_MARKER_FILENAME)
-        or _read_json_commit(repo_dir.parent / "manifest.json")
         or _read_json_commit(repo_dir / "poe2brain_engine_manifest.json")
+        or _read_json_commit(repo_dir.parent / "manifest.json")
     )
 
     dirs_removed = 0
