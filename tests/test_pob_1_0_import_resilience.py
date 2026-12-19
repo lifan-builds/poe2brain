@@ -688,7 +688,9 @@ def test_build_header_only_reconciles_active_spec(live_bridge: Pob2Bridge, activ
     ] == specs
 
 
-@pytest.mark.parametrize(("effect", "name"), [(19993, "Mutewind"), (20051, "Brinerot")])
+@pytest.mark.parametrize(
+    ("effect", "name"), [(19007, "Redblade"), (19993, "Mutewind"), (20051, "Brinerot")]
+)
 def test_ggg_variant_choice_round_trip(live_bridge: Pob2Bridge, effect: int, name: str) -> None:
     service = BuildService(bridge=live_bridge)
     spec = GuideBuildSpec(
@@ -706,6 +708,20 @@ def test_ggg_variant_choice_round_trip(live_bridge: Pob2Bridge, effect: int, nam
     service.load_build(exported, slot="warband_copy")
     nodes = service.inspect_build("warband_copy")["tree"]["ascendancyNodes"]
     assert next(n["name"] for n in nodes if n["id"] == 635) == name
+    xml = service.export_build("warband_copy", fmt="xml")
+    assert ET.fromstring(xml).find("Tree/Spec/Overrides/VariantOverride").attrib == {
+        "nodeId": "635",
+        "effectId": str(effect),
+    }
+    service.load_build(xml, slot="warband_reload")
+    assert service.inspect_build("warband_reload")["tree"]["variantOverrides"] == [
+        {
+            "nodeId": 635,
+            "effectId": effect,
+            "name": name,
+            "stringId": "AscendancyDuelist1StyleSelection2",
+        }
+    ]
 
 
 def test_unused_third_set_without_swap_equipment(live_bridge: Pob2Bridge) -> None:

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from poe2brain.pob.bridge import Pob2BridgeError
 from poe2brain.pob.build_state import execute_pob_export
 from poe2brain.pob.service import BuildService
 from poe2brain.pob.slot_state import save_pob_slot_snapshot
@@ -39,10 +40,7 @@ Implicits: 0
 </Items>"""
 
 
-def test_variant_override_pathfinder_path_seeker_roundtrip(build_service: BuildService) -> None:
-    """Pathfinder Path Seeker (16433 -> 57253 Path of the Warrior) round-trips cleanly."""
-    service = build_service
-    xml = """<PathOfBuilding2>
+_LEGACY_PATHFINDER = """<PathOfBuilding2>
 <Build level="94" targetVersion="0_1" className="Ranger"
        ascendClassName="Pathfinder" mainSocketGroup="1"/>
 <Tree activeSpec="1">
@@ -62,29 +60,46 @@ def test_variant_override_pathfinder_path_seeker_roundtrip(build_service: BuildS
 </Skills>
 </PathOfBuilding2>"""
 
+# Native 1.0 PoB2 #2833 export: both the selector and the chosen child are allocated.
+_NATIVE_PATHFINDER = """<PathOfBuilding2>
+<Build level="94" targetVersion="0_1" className="Ranger" ascendClassName="Pathfinder"/>
+<Tree activeSpec="1">
+  <Spec treeVersion="1_0" classId="2" ascendClassId="2" classInternalId="2"
+        ascendancyInternalId="Ranger3" nodes="16,1583,12183,16433,36676,41619,50459,57253"/>
+</Tree>
+</PathOfBuilding2>"""
+
+
+def _assert_warrior(service: BuildService, slot: str) -> None:
+    tree = service.inspect_build(slot)["tree"]
+    nodes = {n["id"]: n for n in tree["ascendancyNodes"]}
+    assert nodes[16433]["stringId"] == "AscendancyRanger3Notable8_Choice_"
+    assert nodes[16433]["name"] == "Path Seeker"
+    assert nodes[57253]["name"] == "Path of the Warrior"
+    assert nodes[57253]["stringId"] == "AscendancyRanger3Notable8_3"
+    assert nodes[57253]["isMultipleChoiceOption"]
+    assert "Can Allocate Passive Skills from the Warrior's starting point" in nodes[57253]["stats"]
+    assert 12795 not in nodes
+    assert tree["variantOverrides"] == []
+
+
+@pytest.mark.parametrize("xml", [_LEGACY_PATHFINDER, _NATIVE_PATHFINDER], ids=["old", "native"])
+def test_variant_override_pathfinder_path_seeker_roundtrip(
+    build_service: BuildService, xml: str
+) -> None:
+    service = build_service
     service.load_build(xml, slot="pf_var")
-    insp = service.inspect_build("pf_var")
-    overrides = insp["tree"]["variantOverrides"]
-    assert overrides == [
-        {
-            "nodeId": 16433,
-            "effectId": 57253,
-            "name": "Path of the Warrior",
-            "stringId": "AscendancyRanger3Notable8_Choice_",
-        }
-    ]
-    asc_node = next(n for n in insp["tree"]["ascendancyNodes"] if n["id"] == 16433)
-    assert asc_node["name"] == "Path of the Warrior"
-    assert asc_node["variantEffectId"] == 57253
+    _assert_warrior(service, "pf_var")
 
     exported = service.export_build("pf_var", fmt="ggg_json")
     doc = json.loads(exported)
     assert service.last_export_diagnostics is not None
-    assert service.last_export_diagnostics["variantOverridesExported"] == 1
-    choice = next(p for p in doc["passives"] if p["id"] == "AscendancyRanger3Notable8_Choice_")
-    assert choice["variant_effect_id"] == 57253
+    assert service.last_export_diagnostics["variantOverridesExported"] == 0
+    ids = [p["id"] for p in doc["passives"]]
+    assert ids.count("AscendancyRanger3Notable8_Choice_") == 1
+    assert ids.count("AscendancyRanger3Notable8_3") == 1
 
-    # Round-trip WITH explicit className="Ranger" — must NOT wipe Pathfinder or VariantOverride!
+    # Explicit className="Ranger" must preserve Pathfinder and its selected path.
     service.bridge.call(
         "load_ggg_build",
         {"slot": "pf_var_rt", "json": exported, "className": "Ranger", "level": 94},
@@ -92,15 +107,19 @@ def test_variant_override_pathfinder_path_seeker_roundtrip(build_service: BuildS
     rt_stats = service.get_stats("pf_var_rt")
     assert rt_stats.class_name == "Ranger"
     assert rt_stats.ascendancy_name == "Pathfinder"
+    _assert_warrior(service, "pf_var_rt")
 
     rt_xml = service.export_build("pf_var_rt", fmt="xml")
     rt_root = ET.fromstring(rt_xml)
-    vo_list = [el.attrib for el in rt_root.findall(".//Overrides/VariantOverride")]
-    assert {"nodeId": "16433", "effectId": "57253"} in vo_list
+    assert {"16433", "57253"} <= set(rt_root.find("Tree/Spec").attrib["nodes"].split(","))
+    assert not rt_root.findall(".//Overrides/VariantOverride")
+    service.load_build(rt_xml, slot="pf_reload")
+    _assert_warrior(service, "pf_reload")
 
 
-def test_variant_override_top_level_map_import(build_service: BuildService) -> None:
-    """External .build docs supplying top-level variant_overrides restore exact VariantOverride."""
+@pytest.mark.parametrize("source", ["map", "inline", "list"])
+def test_variant_override_top_level_map_import(build_service: BuildService, source: str) -> None:
+    """Restore the same selection from old .build overrides in each supported shape."""
     service = build_service
     doc = {
         "name": "Top-level override",
@@ -114,10 +133,34 @@ def test_variant_override_top_level_map_import(build_service: BuildService) -> N
         "variant_overrides": {"16433": 57253},
         "skills": [{"id": "Incendiary Shot", "additional_text": "Level 20"}],
     }
+    if source == "inline":
+        del doc["variant_overrides"]
+        doc["passives"][-1]["variant_effect_id"] = 57253
+    elif source == "list":
+        del doc["variant_overrides"]
+        doc["variantOverrides"] = [{"nodeId": 16433, "effectId": 57253}]
     service.load_build(json.dumps(doc), slot="pf_top_vo", level=90)
+    _assert_warrior(service, "pf_top_vo")
     rt_xml = service.export_build("pf_top_vo", fmt="xml")
-    vo_list = [el.attrib for el in ET.fromstring(rt_xml).findall(".//Overrides/VariantOverride")]
-    assert {"nodeId": "16433", "effectId": "57253"} in vo_list
+    spec = ET.fromstring(rt_xml).find("Tree/Spec")
+    assert {"16433", "57253"} <= set(spec.attrib["nodes"].split(","))
+    service.load_build(rt_xml, slot="pf_top_reload")
+    _assert_warrior(service, "pf_top_reload")
+
+
+def test_path_seeker_only_selects_a_linked_option(build_service: BuildService) -> None:
+    xml = _LEGACY_PATHFINDER.replace("57253", "12795")
+    build_service.load_build(xml, slot="sorceress_path")
+    nodes = build_service.inspect_build("sorceress_path")["tree"]["ascendancyNodes"]
+    assert {n["id"]: n["name"] for n in nodes if n.get("isMultipleChoiceOption")} == {
+        12795: "Path of the Sorceress"
+    }
+    # A real Warband effect and a connected non-option are both invalid here.
+    for effect in (19007, 36676):
+        with pytest.raises(Pob2BridgeError, match=f"Invalid choice {effect} for Path Seeker"):
+            build_service.load_build(xml.replace("12795", str(effect)), slot="bad_choice")
+    with pytest.raises(Pob2BridgeError, match="Conflicting choices"):
+        build_service.load_build(xml.replace('36676"', '36676,57253"'), slot="mixed")
 
 
 def test_default_weapon_attack_dedup_and_supported_preservation(

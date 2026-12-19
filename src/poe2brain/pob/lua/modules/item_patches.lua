@@ -257,6 +257,25 @@ return function(ctx)
 		return gear, unresolved
 	end
 
+	-- PoB2 #2833 moved some effects (e.g. Path Seeker) to allocatable children.
+	-- An old effect ID is valid only on a choice linked to its saved parent.
+	function ctx.choiceFromOverride(parent, effectId, allocated)
+		local selected
+		for _, option in ipairs(parent.linked) do
+			if option.isMultipleChoiceOption then
+				if option.id == effectId then
+					selected = option
+				elseif allocated[option.id] then
+					error("Conflicting choices for " .. parent.dn, 0)
+				end
+			end
+		end
+		if not selected then
+			error("Invalid choice " .. tostring(effectId) .. " for " .. parent.dn, 0)
+		end
+		return selected
+	end
+
 	local function loadPlannerBuild(doc, params, slotName, gear)
 		ctx.resetEngineToNewBuild(doc.name or slotName)
 		local build = ctx.build
@@ -302,6 +321,7 @@ return function(ctx)
 					end
 				end
 			end
+			local choices = {}
 			for _, p in ipairs(doc.passives) do
 				local sid = type(p) == "string" and p or (type(p) == "table" and (p.id or p.node_id or p.nodeId))
 				local wset = type(p) == "table" and tonumber(p.weapon_set) or nil
@@ -325,7 +345,9 @@ return function(ctx)
 							or docVariantByKey[tostring(nodeId)]
 							or (sid and (docVariantByKey[sid] or docVariantByKey[tostring(sid):lower()]))
 					end
-					if node.isMultipleChoiceVariant and type(build.spec.SwitchVariantNode) == "function" then
+					if node.isMultipleChoice and variantEffectId then
+						choices[node] = variantEffectId
+					elseif node.isMultipleChoiceVariant and type(build.spec.SwitchVariantNode) == "function" then
 						local effId = variantEffectId or (node.options and node.options[1] and node.options[1].effectId)
 						if effId then
 							build.spec:SwitchVariantNode(nodeId, effId)
@@ -339,6 +361,11 @@ return function(ctx)
 					build.spec.allocNodes[nodeId] = node
 					importedPassives = importedPassives + 1
 				end
+			end
+			for parent, effectId in pairs(choices) do
+				local option = ctx.choiceFromOverride(parent, effectId, build.spec.allocNodes)
+				option.alloc = true
+				build.spec.allocNodes[option.id] = option
 			end
 			build.spec:BuildAllDependsAndPaths()
 		end
