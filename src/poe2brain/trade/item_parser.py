@@ -24,6 +24,7 @@ from poe2brain.trade.clipboard import (
     HELP_TEXT_PREFIXES,
     ITEM_CLASS_TO_CATEGORY,
     _split_sections,
+    stat_lookup_text,
 )
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 
@@ -1072,7 +1073,7 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
             probe_hash = re.sub(r"[+-]?\d+(?:\.\d+)?", "#", probe_clean)
             if (
                 probe_hash not in bundle.stat_by_match_str
-                and sec[0] not in bundle.stat_by_match_str
+                and stat_lookup_text(sec[0]) not in bundle.stat_by_match_str
                 and not sec[0].startswith("Grants Skill:")
                 and granted_affinity(first) is None
             ):

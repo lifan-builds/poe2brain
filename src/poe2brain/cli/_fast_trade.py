@@ -18,6 +18,7 @@ from poe2brain.trade.clipboard import (
     HELP_TEXT_PREFIXES,
     ITEM_CLASS_TO_CATEGORY,
     _split_sections,
+    stat_lookup_text,
 )
 
 if TYPE_CHECKING:
@@ -461,7 +462,9 @@ class EE2ParseIndex:
             pass
 
     def has_exact_stat(self, key: str) -> bool:
-        row = self._conn.execute("SELECT 1 FROM ee2_exact WHERE key = ?", (key,)).fetchone()
+        row = self._conn.execute(
+            "SELECT 1 FROM ee2_exact WHERE key = ?", (stat_lookup_text(key),)
+        ).fetchone()
         return row is not None
 
     def has_item(self, name: str, namespace: str | None = None) -> bool:
@@ -496,7 +499,7 @@ class EE2ParseIndex:
         if clean in BASE_SKILL_LINES:
             return []
 
-        candidates = _generate_candidate_templates(clean)
+        candidates = _generate_candidate_templates(stat_lookup_text(clean))
         if not candidates:
             return []
 
