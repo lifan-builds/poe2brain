@@ -84,8 +84,6 @@ jobs:
       - name: Run ruff & full offline + headless PoB2 test suite
         id: verify
         if: steps.check.outputs.rebuild == 'true'
-        # Only the sync path needs to proceed to a draft PR after a failed check.
-        continue-on-error: ${{ env.SYNC == 'true' }}
         run: |
           uv run ruff check .
           ./scripts/build_craft_core.sh
@@ -97,6 +95,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERIFY_OUTCOME: ${{ steps.verify.outcome }}
         run: |
+          if [[ "$VERIFY_OUTCOME" != success ]]; then
+            echo "::error::Cannot publish a rebuild with verification outcome '$VERIFY_OUTCOME'."
+            exit 1
+          fi
           if git diff --quiet -- src/ data/; then
             echo "No tracked gamedata or pin files changed after rebuild."
             exit 0
@@ -109,13 +111,8 @@ jobs:
               commit -m "Sync upstream PoE2 gamedata & PathOfBuilding-PoE2 pin"
           git push --force origin "HEAD:refs/heads/${BRANCH}"
 
-          STATUS_NOTE="All offline & headless PoB2 tests passed."
-          DRAFT_ARGS=()
-          if [ "${VERIFY_OUTCOME}" != "success" ]; then
-            STATUS_NOTE="WARNING: Verification failed in ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} — opened as draft for manual inspection."
-            DRAFT_ARGS+=(--draft)
-          fi
-          printf "\n### Verification\n- %s\n" "${STATUS_NOTE}" >> dist/upstream_pr.md
+          printf "\n### Verification\n- [Offline and headless PoB2 tests passed](%s).\n" \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" >> dist/upstream_pr.md
 
           TITLE="Sync upstream PoE2 gamedata & PathOfBuilding-PoE2"
           EXISTING_PR="$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')"
@@ -126,6 +123,5 @@ jobs:
               --base main \
               --head "${BRANCH}" \
               --title "${TITLE}" \
-              --body-file dist/upstream_pr.md \
-              "${DRAFT_ARGS[@]}"
+              --body-file dist/upstream_pr.md
           fi
