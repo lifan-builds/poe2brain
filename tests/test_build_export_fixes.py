@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from poe2brain.knowledge.tree import load_passive_tree
 from poe2brain.pob.bridge import Pob2BridgeError
 from poe2brain.pob.build_state import execute_pob_export
 from poe2brain.pob.service import BuildService
@@ -60,12 +61,24 @@ _LEGACY_PATHFINDER = """<PathOfBuilding2>
 </Skills>
 </PathOfBuilding2>"""
 
-# Native 1.0 PoB2 #2833 export: both the selector and the chosen child are allocated.
-_NATIVE_PATHFINDER = """<PathOfBuilding2>
+
+def _path_uses_child() -> bool:
+    # Select expectations from the installed 1.0 tree, independently of the importer.
+    return 57253 in load_passive_tree(version="1_0").nodes
+
+
+def _native_pathfinder() -> str:
+    # Native 1.0 exports before and after PoB2 #2833.
+    nodes = "16,1583,12183,16433,36676,41619,50459"
+    override = '<Overrides><VariantOverride nodeId="16433" effectId="57253"/></Overrides>'
+    if _path_uses_child():
+        nodes += ",57253"
+        override = ""
+    return f"""<PathOfBuilding2>
 <Build level="94" targetVersion="0_1" className="Ranger" ascendClassName="Pathfinder"/>
 <Tree activeSpec="1">
   <Spec treeVersion="1_0" classId="2" ascendClassId="2" classInternalId="2"
-        ascendancyInternalId="Ranger3" nodes="16,1583,12183,16433,36676,41619,50459,57253"/>
+        ascendancyInternalId="Ranger3" nodes="{nodes}">{override}</Spec>
 </Tree>
 </PathOfBuilding2>"""
 
@@ -74,30 +87,57 @@ def _assert_warrior(service: BuildService, slot: str) -> None:
     tree = service.inspect_build(slot)["tree"]
     nodes = {n["id"]: n for n in tree["ascendancyNodes"]}
     assert nodes[16433]["stringId"] == "AscendancyRanger3Notable8_Choice_"
+    if not _path_uses_child():
+        assert nodes[16433]["name"] == "Path of the Warrior"
+        assert nodes[16433]["variantEffectId"] == 57253
+        assert tree["variantOverrides"] == [
+            {
+                "nodeId": 16433,
+                "effectId": 57253,
+                "name": "Path of the Warrior",
+                "stringId": "AscendancyRanger3Notable8_Choice_",
+            }
+        ]
+        return
     assert nodes[16433]["name"] == "Path Seeker"
     assert nodes[57253]["name"] == "Path of the Warrior"
     assert nodes[57253]["stringId"] == "AscendancyRanger3Notable8_3"
     assert nodes[57253]["isMultipleChoiceOption"]
     assert "Can Allocate Passive Skills from the Warrior's starting point" in nodes[57253]["stats"]
+    assert "Grants 4 Passive Skill Point" in nodes[57253]["stats"]
     assert 12795 not in nodes
     assert tree["variantOverrides"] == []
 
 
-@pytest.mark.parametrize("xml", [_LEGACY_PATHFINDER, _NATIVE_PATHFINDER], ids=["old", "native"])
+def _assert_warrior_xml(xml: str) -> None:
+    spec = ET.fromstring(xml).find("Tree/Spec")
+    allocated = set(spec.attrib["nodes"].split(","))
+    assert "16433" in allocated
+    assert ("57253" in allocated) == _path_uses_child()
+    assert [v.attrib for v in spec.findall("Overrides/VariantOverride")] == (
+        [] if _path_uses_child() else [{"nodeId": "16433", "effectId": "57253"}]
+    )
+
+
+@pytest.mark.parametrize("source", ["old", "native"])
 def test_variant_override_pathfinder_path_seeker_roundtrip(
-    build_service: BuildService, xml: str
+    build_service: BuildService, source: str
 ) -> None:
     service = build_service
+    xml = _LEGACY_PATHFINDER if source == "old" else _native_pathfinder()
     service.load_build(xml, slot="pf_var")
     _assert_warrior(service, "pf_var")
 
     exported = service.export_build("pf_var", fmt="ggg_json")
     doc = json.loads(exported)
     assert service.last_export_diagnostics is not None
-    assert service.last_export_diagnostics["variantOverridesExported"] == 0
+    child = _path_uses_child()
+    assert service.last_export_diagnostics["variantOverridesExported"] == int(not child)
     ids = [p["id"] for p in doc["passives"]]
     assert ids.count("AscendancyRanger3Notable8_Choice_") == 1
-    assert ids.count("AscendancyRanger3Notable8_3") == 1
+    assert ids.count("AscendancyRanger3Notable8_3") == int(child)
+    choice = doc["passives"][ids.index("AscendancyRanger3Notable8_Choice_")]
+    assert choice.get("variant_effect_id") == (None if child else 57253)
 
     # Explicit className="Ranger" must preserve Pathfinder and its selected path.
     service.bridge.call(
@@ -110,9 +150,7 @@ def test_variant_override_pathfinder_path_seeker_roundtrip(
     _assert_warrior(service, "pf_var_rt")
 
     rt_xml = service.export_build("pf_var_rt", fmt="xml")
-    rt_root = ET.fromstring(rt_xml)
-    assert {"16433", "57253"} <= set(rt_root.find("Tree/Spec").attrib["nodes"].split(","))
-    assert not rt_root.findall(".//Overrides/VariantOverride")
+    _assert_warrior_xml(rt_xml)
     service.load_build(rt_xml, slot="pf_reload")
     _assert_warrior(service, "pf_reload")
 
@@ -142,8 +180,7 @@ def test_variant_override_top_level_map_import(build_service: BuildService, sour
     service.load_build(json.dumps(doc), slot="pf_top_vo", level=90)
     _assert_warrior(service, "pf_top_vo")
     rt_xml = service.export_build("pf_top_vo", fmt="xml")
-    spec = ET.fromstring(rt_xml).find("Tree/Spec")
-    assert {"16433", "57253"} <= set(spec.attrib["nodes"].split(","))
+    _assert_warrior_xml(rt_xml)
     service.load_build(rt_xml, slot="pf_top_reload")
     _assert_warrior(service, "pf_top_reload")
 
@@ -152,6 +189,13 @@ def test_path_seeker_only_selects_a_linked_option(build_service: BuildService) -
     xml = _LEGACY_PATHFINDER.replace("57253", "12795")
     build_service.load_build(xml, slot="sorceress_path")
     nodes = build_service.inspect_build("sorceress_path")["tree"]["ascendancyNodes"]
+    if not _path_uses_child():
+        path = next(n for n in nodes if n["id"] == 16433)
+        assert path["variantEffectId"] == 12795
+        assert path["name"] == "Path of the Sorceress"
+        build_service.load_build(xml.replace("12795", "19007"), slot="bad_choice")
+        assert not build_service.inspect_build("bad_choice")["tree"]["variantOverrides"]
+        return
     assert {n["id"]: n["name"] for n in nodes if n.get("isMultipleChoiceOption")} == {
         12795: "Path of the Sorceress"
     }
@@ -473,9 +517,7 @@ def test_selected_third_weapon_set_preserves_set3_exclusion(
 
     service.bridge.call("load_ggg_build", {"slot": "ws3_sel_rt", "json": ggg, "level": 85})
     rt_root = ET.fromstring(service.export_build("ws3_sel_rt", fmt="xml"))
-    spark = next(
-        sk for sk in rt_root.findall(".//SkillSet/Skill") if sk.get("label") == "Spark"
-    )
+    spark = next(sk for sk in rt_root.findall(".//SkillSet/Skill") if sk.get("label") == "Spark")
     assert (spark.get("set1"), spark.get("set2"), spark.get("set3")) == (
         "true",
         "true",
