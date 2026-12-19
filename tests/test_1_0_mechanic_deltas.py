@@ -1153,6 +1153,27 @@ def test_layer2_hc_audit_corrupted_blood_2x_and_6_charm_slots() -> None:
     assert "charm_slots_1_0_capacity" in by_id_10
 
 
+def test_warband_choices_belong_to_lessons_in_war(tmp_path: Path) -> None:
+    from poe2brain.knowledge.mechanics import _load_probe_context, _probe_warband_1_0
+
+    root = tmp_path / "src" / "TreeData" / "1_0"
+    root.mkdir(parents=True)
+    lesson = {
+        "name": "Lessons in War",
+        "isMultipleChoiceVariant": True,
+        "options": [
+            {"effectId": 19007, "name": "Mutewind"},
+            {"effectId": 19993, "name": "Redblade"},
+            {"effectId": 20051, "name": "Brinerot"},
+        ],
+    }
+    unrelated = {"options": [{"effectId": 19007, "name": "Redblade"}]}
+    (root / "tree.json").write_text(json.dumps({"nodes": {"635": lesson, "1": unrelated}}))
+    with GamedataDB() as db:
+        checks = _probe_warband_1_0(_load_probe_context(db, tmp_path))
+    assert [ok for _, ok, _ in checks] == [False, False, True]
+
+
 def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path) -> None:
     raw_facts = json.loads(
         (REPO_ROOT / "data" / "mechanics_facts.json").read_text(encoding="utf-8")
