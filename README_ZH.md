@@ -216,7 +216,7 @@ uv run poe2 version --json
 
 ## 接入主流 AI 助手
 
-运行 `poe2 setup-mcp` 后重启客户端。默认 `core` 提供状态、资料搜索、PoB2 体检、构筑搜索、Trade2 链接和 `poe2_module`。其余 59 个工具按需调用。例如向 `poe2_module` 传入 `{"action":"describe","module":"knowledge"}` 查看参数，再传 `{"action":"call","module":"knowledge","tool":"poe2_inspect_gem","args":{"name":"Spark"}}` 查询宝石。用 `{"action":"list"}` 查看所有模块。
+运行 `poe2 setup-mcp` 后重启客户端。默认 `core` 提供状态、资料搜索、PoB2 体检、构筑搜索、Trade2 链接和 `poe2_module`。其余 59 个工具按需调用，core 的服务器说明列出各模块及其工具名（约 1.8 KB），模型无需先打开目录即可知道有哪些工具。例如向 `poe2_module` 传入 `{"action":"describe","module":"knowledge"}` 查看参数，再传 `{"action":"call","module":"knowledge","tool":"poe2_inspect_gem","args":{"name":"Spark"}}` 查询宝石。用 `{"action":"list"}` 查看所有模块。
 
 旧工作流需要直接调用全部 64 个工具时，运行 `poe2 setup-mcp --profile full`。手动启动时，`poe2brain-mcp --profile core|full` 优先于环境变量 `POE2BRAIN_MCP_PROFILE`。
 

@@ -228,7 +228,7 @@ def registered_tool(name: str) -> Tool:
 
 def get_mcp_server(profile: str | None = None) -> Any:
     """Lazily import FastMCP and register tools and prompts for the selected profile."""
-    from poe2brain.mcp.catalog import TOOL_MODULES
+    from poe2brain.mcp.catalog import MODULE_TOOLS, SUMMARIES, TOOL_MODULES
     from poe2brain.mcp.prompts import register_prompts
     from poe2brain.setup.mcp_clients import CORE_MCP_TOOL_NAMES, SUPPORTED_MCP_PROFILES
 
@@ -242,11 +242,18 @@ def get_mcp_server(profile: str | None = None) -> Any:
     from mcp.server.fastmcp import FastMCP
 
     names = list(TOOL_MODULES) if prof == "full" else sorted(CORE_MCP_TOOL_NAMES)
-    routing = (
-        "For unlisted tools use poe2_module(action='list'), then describe and call "
-        "with the module, exact tool name and args. poe2_init is in knowledge. "
-        if prof == "core" else ""
-    )
+    routing = ""
+    if prof == "core":
+        # Name every module tool so models know what exists before opening poe2_module.
+        overview = " | ".join(
+            f"{module}: {summary} Tools: {', '.join(MODULE_TOOLS[module])}."
+            for module, summary in SUMMARIES.items()
+        )
+        routing = (
+            "For unlisted tools use poe2_module(action='list'), then describe and call "
+            "with the module, exact tool name and args. poe2_init is in knowledge. "
+            f"Modules: {overview} "
+        )
     server = FastMCP(
         "poe2brain",
         tools=[registered_tool(name) for name in names],
