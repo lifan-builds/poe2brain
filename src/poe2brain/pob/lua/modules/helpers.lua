@@ -979,7 +979,34 @@ return function(ctx)
 	ctx.jsonObj = jsonObj
 	ctx.getWeaponSetCount = getWeaponSetCount
 	ctx.getActiveWeaponSet = getActiveWeaponSet
+	-- Index of a socket group to use as main skill while weapon set `weaponSet` is calculated,
+	-- or nil to keep the current one. Needed when the main skill is granted by (or socketed in)
+	-- a weapon of another set: that skill has no minion or stats in this set.
+	local function mainGroupForWeaponSet(build, weaponSet)
+		local groups = build.skillsTab and build.skillsTab.socketGroupList or {}
+		local idx = tonumber(build.mainSocketGroup)
+		local main = idx and groups[idx]
+		if not main then return nil end
+		local mainSet = main.slot and slotWeaponSetNumber(main.slot)
+		if not mainSet or mainSet == weaponSet then return nil end
+		local gem = main.gemList and main.gemList[1]
+		local skillId = gem and gem.skillId
+		local fallback
+		for i, g in ipairs(groups) do
+			local set = g.slot and slotWeaponSetNumber(g.slot)
+			if g.enabled ~= false and (not set or set == weaponSet) then
+				local first = g.gemList and g.gemList[1]
+				if skillId and first and first.skillId == skillId and set == weaponSet then
+					return i
+				end
+				fallback = fallback or i
+			end
+		end
+		return fallback
+	end
+
 	ctx.setActiveWeaponSet = setActiveWeaponSet
+	ctx.mainGroupForWeaponSet = mainGroupForWeaponSet
 	ctx.slotWeaponSetNumber = slotWeaponSetNumber
 	ctx.isInactiveWeaponSlot = isInactiveWeaponSlot
 	ctx.writeFrame = writeFrame

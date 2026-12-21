@@ -848,6 +848,11 @@ return function(ctx)
 		if alternate then
 			-- Full DPS resolves shared socket groups from the item tab, independently of the override.
 			ctx.setActiveWeaponSet(build, weaponSet)
+			-- A main skill granted by a weapon of another set does not exist in this set; measure
+			-- the same skill from this set's weapon instead (or the first group usable here).
+			local savedMainGroup = build.mainSocketGroup
+			local mainIdx = ctx.mainGroupForWeaponSet(build, weaponSet)
+			if mainIdx then build.mainSocketGroup = mainIdx end
 			local ok, err = pcall(function()
 				calcFunc = build.calcsTab:GetMiscCalculator()
 				baseOut = calcFunc({ weaponSet = weaponSet }, true)
@@ -855,6 +860,7 @@ return function(ctx)
 					newOut = calcFunc({ weaponSet = weaponSet, repSlotName = targetSlot, repItem = item }, true)
 				end
 			end)
+			build.mainSocketGroup = savedMainGroup
 			ctx.setActiveWeaponSet(build, activeSet)
 			ctx.refreshBuild()
 			if not ok then error(err, 0) end
