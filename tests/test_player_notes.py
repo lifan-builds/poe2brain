@@ -98,3 +98,9 @@ def test_default_folder_is_in_documents(monkeypatch: pytest.MonkeyPatch, tmp_pat
         assert notes.notes_dir(platform_override=plat, home_dir=tmp_path) == (
             tmp_path / "Documents" / "PoE2 Notes"
         )
+
+
+def test_write_with_character_instead_of_file(folder: Path) -> None:
+    written = poe2_notes(action="write", character="TestWitch", content="Likes minions.")
+    assert written["ok"] and written["file"] == "characters/TestWitch.md"
+    assert written["fields"] == {}

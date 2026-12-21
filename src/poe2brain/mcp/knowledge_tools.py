@@ -51,12 +51,13 @@ def poe2_notes(
     """Player notes (rules.md, notes.md, characters/<name>.md): read, or write a file."""
 
     def _run() -> dict[str, Any]:
-        from poe2brain.notes import read_notes, write_notes
+        from poe2brain.notes import CHARACTERS_DIR, read_notes, write_notes
 
         if action == "write":
-            if not file or content is None:
-                raise ValueError("write needs file and content.")
-            return write_notes(file, content, mode=mode)
+            target = file or (f"{CHARACTERS_DIR}/{character}.md" if character else None)
+            if not target or content is None:
+                raise ValueError("write needs content and file (or character).")
+            return write_notes(target, content, mode=mode)
         return read_notes(character)
 
     return common._safe_tool_call(_run, include_runtime_notices=False)
