@@ -887,7 +887,15 @@ def poe2_parse_item(item_text: str, slot: str | None = None) -> dict[str, Any]:
 
 
 def execute_price_check(
-    item_text: str, *, league: str, roll_tolerance: float, securable_only: bool, slot: str | None
+    item_text: str,
+    *,
+    league: str,
+    roll_tolerance: float,
+    securable_only: bool,
+    slot: str | None,
+    match_level: bool = True,
+    match_attributes: bool = True,
+    own_account: str | None = None,
 ) -> dict[str, Any]:
     require_text_for_socket_query(item_text)
     require_live_market(league, item_text=item_text, roll_tolerance=roll_tolerance)
@@ -896,6 +904,9 @@ def execute_price_check(
         league=league,
         roll_tolerance=roll_tolerance,
         securable_only=securable_only,
+        match_level=match_level,
+        match_attributes=match_attributes,
+        own_account=own_account,
     )
     out = res.model_dump(mode="json")
     if slot:
@@ -939,8 +950,15 @@ def poe2_price_check(
     roll_tolerance: float = 0.9,
     open_browser: bool = False,
     slot: str | None = None,
+    match_level: bool = True,
+    match_attributes: bool = True,
+    own_account: str | None = None,
 ) -> dict[str, Any]:
-    """Price a paste. Set slot for PoB2 delta and verdict."""
+    """Price a paste. Set slot for PoB2 delta and verdict.
+
+    Gear is compared with items its buyers can use (match_level, match_attributes);
+    own_account (default env POE2BRAIN_PLAYER_ACCOUNT) keeps the player's listings out.
+    """
     return common._safe_tool_call(
         lambda: execute_price_check(
             item_text,
@@ -948,6 +966,9 @@ def poe2_price_check(
             roll_tolerance=roll_tolerance,
             securable_only=securable_only,
             slot=slot,
+            match_level=match_level,
+            match_attributes=match_attributes,
+            own_account=own_account,
         ),
         open_browser=open_browser or None,
     )
@@ -1035,6 +1056,9 @@ def execute_triage_dump(
     league: str = DEFAULT_LEAGUE,
     track: bool = False,
     compare_to: str | None = None,
+    match_level: bool = True,
+    match_attributes: bool = True,
+    own_account: str | None = None,
 ) -> dict[str, Any]:
     from poe2brain.trade.advisor import TradeAdvisor
     from poe2brain.trade.item_parser import split_multi_item_clipboard_dump
@@ -1049,6 +1073,9 @@ def execute_triage_dump(
         roll_tolerance=roll_tolerance,
         securable_only=securable_only,
         live_trade=live_trade,
+        match_level=match_level,
+        match_attributes=match_attributes,
+        own_account=own_account,
     )
     result = report.model_dump(mode="json")
     if track or compare_to is not None:
@@ -1077,6 +1104,9 @@ def poe2_triage_dump(
     league: str = DEFAULT_LEAGUE,
     track: bool = False,
     compare_to: str | None = None,
+    match_level: bool = True,
+    match_attributes: bool = True,
+    own_account: str | None = None,
 ) -> dict[str, Any]:
     """Classify items or diff saved dumps."""
     return common._safe_tool_call(
@@ -1089,6 +1119,9 @@ def poe2_triage_dump(
             league=league,
             track=track,
             compare_to=compare_to,
+            match_level=match_level,
+            match_attributes=match_attributes,
+            own_account=own_account,
         )
     )
 

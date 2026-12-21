@@ -935,6 +935,28 @@ def trade_check_cmd(
     slot: Annotated[
         str | None, typer.Option("--slot", help="PoB2 slot to evaluate the swap.")
     ] = None,
+    match_level: Annotated[
+        bool,
+        typer.Option(
+            "--match-level/--any-level",
+            help="Compare leveling gear only with items needing at most its level + 5.",
+        ),
+    ] = True,
+    match_attributes: Annotated[
+        bool,
+        typer.Option(
+            "--match-attributes/--any-attributes",
+            help="Compare armour and weapons only with bases needing the same attributes.",
+        ),
+    ] = True,
+    own_account: Annotated[
+        str | None,
+        typer.Option(
+            "--own-account",
+            help="Your trade account(s), comma-separated; their listings are left out "
+            "(default: POE2BRAIN_PLAYER_ACCOUNT).",
+        ),
+    ] = None,
     json_output: JsonOpt = False,
 ) -> None:
     """Price an item and optionally compare it to a loaded build."""
@@ -950,6 +972,9 @@ def trade_check_cmd(
             roll_tolerance=roll_tolerance,
             securable_only=securable_only,
             slot=slot,
+            match_level=match_level,
+            match_attributes=match_attributes,
+            own_account=own_account,
         )
 
     def _render(data: dict[str, Any]) -> None:
@@ -1424,6 +1449,28 @@ def trade_triage_cmd(
         float, typer.Option("--roll-tolerance", help="Minimum affix roll fraction (0.0..1.0).")
     ] = 0.9,
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
+    match_level: Annotated[
+        bool,
+        typer.Option(
+            "--match-level/--any-level",
+            help="Compare leveling gear only with items needing at most its level + 5.",
+        ),
+    ] = True,
+    match_attributes: Annotated[
+        bool,
+        typer.Option(
+            "--match-attributes/--any-attributes",
+            help="Compare armour and weapons only with bases needing the same attributes.",
+        ),
+    ] = True,
+    own_account: Annotated[
+        str | None,
+        typer.Option(
+            "--own-account",
+            help="Your trade account(s), comma-separated; their listings are left out "
+            "(default: POE2BRAIN_PLAYER_ACCOUNT).",
+        ),
+    ] = None,
     json_output: JsonOpt = False,
 ) -> None:
     """Batch price-check & classify a dump tab of mixed PoE2 Ctrl+C items into 4 action buckets."""
@@ -1438,6 +1485,9 @@ def trade_triage_cmd(
             securable_only=securable_only,
             live_trade=live_trade,
             league=league,
+            match_level=match_level,
+            match_attributes=match_attributes,
+            own_account=own_account,
         )
 
     def _render(data: dict[str, Any]) -> None:

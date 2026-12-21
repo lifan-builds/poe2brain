@@ -151,3 +151,9 @@ class PriceCheckResult(Poe2Model):
     open_suffixes: int | None = None
     divine_reroll_upside: bool | None = None
     craft_verdict: str | None = None
+    # Buyer-market fit, own listings and a price range instead of one number.
+    price_range_low_exalted: float | None = None
+    price_range_high_exalted: float | None = None
+    confidence: str | None = None
+    market_fit: list[str] = Field(default_factory=list)
+    own_listings: list[TradeListing] = Field(default_factory=list)

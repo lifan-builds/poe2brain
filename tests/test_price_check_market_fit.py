@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
+"""Price checks compare an item with what its buyers can use, skip the player's own
+listings and give a range.
+
+Real case (2026-12-20): a level-38 Dex/Int helmet with +2 minion levels, life and fire
+resistance looked like 1-3 Exalted against all 5,110 such helmets (mostly level 56-80 Str
+bases). Among the 49 instant-buyout helmets up to level 45 the wearable ones started at
+1-2 Chaos; it sold at once for 1 Chaos. The player's own 7 Chaos listing was counted as
+market data.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from poe2brain.models.common import SaleType
+from poe2brain.models.trade import TradeListing
+from poe2brain.trade.item_parser import parse_clipboard_item, resolve_trade_category
+from poe2brain.trade.market_fit import (
+    apply_req_filters,
+    market_fit_filters,
+    resolve_own_accounts,
+    split_own_listings,
+)
+from poe2brain.trade.trade2_client import summarize_price_check
+
+HELMET = """Item Class: Helmets
+Rarity: Rare
+Pandemonium Brow
+Tribal Mask
+--------
+Evasion Rating: 133 (augmented)
+Energy Shield: 54 (augmented)
+--------
+Requires: Level 38, 27 Dex, 27 Int
+--------
+Sockets: S
+--------
+Item Level: 71
+--------
+Minions have 15% increased maximum Life (rune)
+--------
+{ Prefix Modifier "Ethereal" (Tier: 6) — Evasion, Energy Shield }
+41(27-42)% increased Evasion and Energy Shield
+{ Prefix Modifier "Stout" (Tier: 6) — Life }
++78(60-79) to maximum Life
+{ Prefix Modifier "Will-o-wisp's" (Tier: 5) — Evasion, Energy Shield }
++7(6-10) to Evasion Rating
++8(5-8) to maximum Energy Shield
+{ Suffix Modifier "of the Furnace" (Tier: 4) — Elemental, Fire, Resistance }
++29(26-30)% to Fire Resistance
+{ Suffix Modifier "of the Despot" (Tier: 1) — Minion, Gem }
++2 to Level of all Minion Skills
+{ Suffix Modifier "of the Cloud" (Tier: 8) — Elemental, Lightning, Resistance }
++8(6-10)% to Lightning Resistance
+"""
+
+AMULET = """Item Class: Amulets
+Rarity: Rare
+Blood Clasp
+Amber Amulet
+--------
+Requires: Level 59
+--------
+Item Level: 80
+--------
+{ Implicit Modifier — Attribute }
++12(10-15) to Strength
+--------
+{ Prefix Modifier "Robust" (Tier: 4) — Life }
++97(80-99) to maximum Life
+{ Suffix Modifier "of the Archer" (Tier: 3) }
++1 to Level of all Projectile Skills
+{ Suffix Modifier "of the Polar Bear" (Tier: 3) — Elemental, Cold, Resistance }
++31(31-35)% to Cold Resistance
+"""
+
+
+def _fit(text: str, **kw: Any) -> tuple[dict[str, dict[str, int]], list[str]]:
+    item = parse_clipboard_item(text)
+    return market_fit_filters(item, resolve_trade_category(item), **kw)
+
+
+def _listing(price: float, account: str, *, buyout: bool = True) -> TradeListing:
+    return TradeListing(
+        listing_id=f"{account}-{price}",
+        base_type="Tribal Mask",
+        price_amount=price,
+        price_currency="exalted",
+        price_exalted=price,
+        sale_type=SaleType.SECURABLE if buyout else SaleType.WHISPER,
+        fee=1000 if buyout else None,
+        whisper=None if buyout else "@x hi",
+        account_name=account,
+    )
+
+
+def test_leveling_helmet_compared_by_level_and_attributes() -> None:
+    filters, notes = _fit(HELMET)
+    assert filters["lvl"] == {"max": 43}
+    assert filters["dex"] == {"min": 1} and filters["int"] == {"min": 1}
+    assert "str" not in filters
+    assert any("level 38" in n for n in notes)
+    assert any("Dex/Int" in n for n in notes)
+
+
+def test_switches_turn_each_check_off() -> None:
+    assert "lvl" not in _fit(HELMET, match_level=False)[0]
+    assert "dex" not in _fit(HELMET, match_attributes=False)[0]
+    assert _fit(HELMET, match_level=False, match_attributes=False) == ({}, [])
+
+
+def test_jewellery_gets_level_band_but_no_attribute_filter() -> None:
+    filters, _ = _fit(AMULET)
+    assert filters == {"lvl": {"max": 64}}
+
+
+def test_endgame_item_has_no_level_band() -> None:
+    filters, _ = _fit(HELMET.replace("Requires: Level 38", "Requires: Level 70"))
+    assert "lvl" not in filters
+
+
+def test_req_filters_merge_keeps_tighter_bounds() -> None:
+    payload: dict[str, Any] = {
+        "query": {"filters": {"req_filters": {"filters": {"lvl": {"max": 40}}}}}
+    }
+    apply_req_filters(payload, {"lvl": {"max": 43}, "dex": {"min": 1}})
+    req = payload["query"]["filters"]["req_filters"]["filters"]
+    assert req == {"lvl": {"max": 40}, "dex": {"min": 1}}
+
+
+def test_own_listings_split_by_exact_or_untagged_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [_listing(13.2, "Someone#1111"), _listing(92.5, "PlayerOne#4242")]
+    market, own = split_own_listings(rows, ["PlayerOne#4242"])
+    assert [r.account_name for r in own] == ["PlayerOne#4242"] and len(market) == 1
+    market, own = split_own_listings(rows, ["playerone"])
+    assert len(own) == 1
+    market, own = split_own_listings(rows, ["PlayerOne#0000"])
+    assert own == []
+
+    monkeypatch.setenv("POE2BRAIN_PLAYER_ACCOUNT", "A#1, B")
+    assert resolve_own_accounts(None) == ["A#1", "B"]
+    assert resolve_own_accounts("C#2") == ["C#2"]
+
+
+def test_summary_gives_range_and_confidence() -> None:
+    few = summarize_price_check([_listing(13.0, "a"), _listing(26.0, "b")])
+    assert few.confidence == "low"
+    assert few.price_range_low_exalted == 13.0 and few.price_range_high_exalted == 19.5
+
+    many = summarize_price_check([_listing(float(p), f"s{p}") for p in (10, 12, 13, 14, 20, 26)])
+    assert many.confidence == "ok"
+    assert many.price_range_low_exalted <= many.price_range_high_exalted
+
+
+def test_price_check_item_applies_filters_and_leaves_own_listing_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from poe2brain.trade.advisor import TradeAdvisor
+    from poe2brain.trade.trade2_client import Trade2Client, TradeSearchResponse
+
+    sent: list[dict[str, Any]] = []
+    rows = [_listing(13.2, f"seller{i}#100{i}") for i in range(5)]
+    rows.append(_listing(92.5, "PlayerOne#4242"))
+
+    client = Trade2Client()
+
+    def _search(body: Any, **_: Any) -> TradeSearchResponse:
+        sent.append(body)
+        return TradeSearchResponse(
+            id="q", result=[r.listing_id for r in rows], total=49, trade_url="https://x/q"
+        )
+
+    monkeypatch.setattr(client, "search", _search)
+    monkeypatch.setattr(client, "fetch", lambda *a, **k: [{}])
+    monkeypatch.setattr(client, "parse_listings", lambda *a, **k: list(rows))
+    monkeypatch.setattr(client, "_resolve_currency_rates", lambda league: ({}, None))
+
+    advisor = TradeAdvisor()
+    monkeypatch.setattr(advisor, "_get_trade2", lambda: client)
+    res = advisor.price_check_item(HELMET, own_account="PlayerOne#4242")
+
+    req = sent[0]["query"]["filters"]["req_filters"]["filters"]
+    assert req["lvl"]["max"] == 43 and req["dex"]["min"] == 1 and req["int"]["min"] == 1
+    assert [r.account_name for r in res.own_listings] == ["PlayerOne#4242"]
+    assert all(r.account_name != "PlayerOne#4242" for r in res.listings)
+    assert res.price_range_high_exalted == pytest.approx(13.2)
+    assert res.confidence == "ok"
+    assert res.market_fit and any("left out" in w for w in res.fixer_warnings)

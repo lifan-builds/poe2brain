@@ -36,6 +36,7 @@ from poe2brain.trade.item_parser import (
     extract_socketed_rune_names,
     strip_wiki_markup,
 )
+from poe2brain.trade.market_fit import split_own_listings
 from poe2brain.trade.ranking import (
     budget_sort,
     can_score_publicly,
@@ -488,6 +489,10 @@ def deduplicate_listings_by_account(
     return kept, extra_by_account
 
 
+# Fewer instant-buyout comparables than this makes a price uncertain.
+MIN_CONFIDENT_COMPARABLES = 5
+
+
 def summarize_price_check(
     listings: Sequence[TradeListing],
     *,
@@ -586,6 +591,16 @@ def summarize_price_check(
             return None
         return round(val / divine_exalted, 4)
 
+    # A range from instant-buyout listings (what really sells), not one number.
+    range_low_ex: float | None = None
+    range_high_ex: float | None = None
+    if securable_prices:
+        range_low_ex = (
+            _quantile(securable_prices, 0.25) if len(securable_prices) >= 4 else sec_min_ex
+        )
+        range_high_ex = sec_med_ex
+    confidence = "ok" if len(securable_prices) >= MIN_CONFIDENT_COMPARABLES else "low"
+
     dist = PriceDistribution(
         count_total=count_total,
         count_deduplicated=count_deduped,
@@ -623,6 +638,9 @@ def summarize_price_check(
         iqr_mean_divine=_to_div(iqr_ex),
         securable_listings=securable,
         whisper_listings=whispers,
+        price_range_low_exalted=range_low_ex,
+        price_range_high_exalted=range_high_ex,
+        confidence=confidence,
     )
 
 
@@ -1025,6 +1043,7 @@ class Trade2Client:
         max_fetch: int = 20,
         limit: int | None = None,
         sort: Mapping[str, str] | None = None,
+        exclude_accounts: Sequence[str] | None = None,
     ) -> DetailedPriceCheckResult:
         body = self._prepare_search_body(
             query, status_option=status_option, securable_only=securable_only, sort=sort
@@ -1059,6 +1078,8 @@ class Trade2Client:
             for row in self.parse_listings(raw_fetched, league=league, currency_rates=rates_map)
             if eligible(row, body["query"])
         ]
+        # The player's own listings are shown apart and never count as market data.
+        listings, own_rows = split_own_listings(listings, exclude_accounts or ())
         report = summarize_price_check(
             listings,
             league=league,
@@ -1072,6 +1093,7 @@ class Trade2Client:
             report.listings = ranked[:limit]
             report.securable_listings = [row for row in ranked if row.is_instant_buyout]
             report.whisper_listings = [row for row in ranked if row.sale_type == SaleType.WHISPER]
+        report.own_listings = own_rows
         return report
 
 
