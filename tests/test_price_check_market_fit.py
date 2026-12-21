@@ -190,3 +190,12 @@ def test_price_check_item_applies_filters_and_leaves_own_listing_out(
     assert res.price_range_high_exalted == pytest.approx(13.2)
     assert res.confidence == "ok"
     assert res.market_fit and any("left out" in w for w in res.fixer_warnings)
+
+
+def test_level_60_items_are_not_leveling_items() -> None:
+    from poe2brain.trade.market_fit import LEVELING_LEVEL_CAP
+
+    item = parse_clipboard_item(HELMET.replace("Requires: Level 38", "Requires: Level 62"))
+    filters, notes = market_fit_filters(item, resolve_trade_category(item), match_attributes=False)
+    assert LEVELING_LEVEL_CAP == 60
+    assert "lvl" not in filters and not notes

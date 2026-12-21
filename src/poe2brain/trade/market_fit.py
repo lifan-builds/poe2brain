@@ -18,7 +18,7 @@ from poe2brain.models.items import ItemRarity, ParsedItem
 from poe2brain.models.trade import TradeListing
 
 # Items whose level requirement is below this are "leveling" items with their own market.
-LEVELING_LEVEL_CAP = 65
+LEVELING_LEVEL_CAP = 60
 # Buyers a few levels above the requirement still want the item.
 LEVEL_MARGIN = 5
 
@@ -45,7 +45,7 @@ def market_fit_filters(
 ) -> tuple[dict[str, dict[str, int]], list[str]]:
     """Return trade2 `req_filters` entries and plain-language notes for the item.
 
-    - match_level: a leveling item (required level 1..64) is compared only with items
+    - match_level: a leveling item (required level 1..59) is compared only with items
       needing at most its level + LEVEL_MARGIN.
     - match_attributes: armour and weapons are compared only with bases that need the same
       attributes (a Dex/Int base with Dex/Int bases). The trade site keeps an item for
