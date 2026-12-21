@@ -112,3 +112,12 @@ def test_live_pob2_campaign_character(svc: BuildService) -> None:
     assert stats.campaign.resistance_penalty == -60
     assert stats.campaign.quest_rewards_set or stats.campaign.quest_rewards_not_set
     assert any(w.startswith("campaign_resistance_penalty:") for w in stats.import_warnings)
+
+
+def test_import_without_notes_module_adds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    from poe2brain.mcp.pob_tools import _notes_for_build
+
+    monkeypatch.setitem(sys.modules, "poe2brain.notes", None)
+    assert _notes_for_build("TestWitch", None) == {}
