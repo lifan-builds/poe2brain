@@ -284,3 +284,51 @@ def write_notes(
     if target.parent.name == CHARACTERS_DIR:
         result["fields"] = character_fields(new)
     return result
+
+
+def _existing_characters(folder: Path | None = None) -> list[tuple[str, dict[str, str]]]:
+    """Name and fields of each character file, without creating anything."""
+    chars = (folder or notes_dir()) / CHARACTERS_DIR
+    if not chars.is_dir():
+        return []
+    out = []
+    for path in sorted(chars.glob("*.md"), key=lambda p: p.stem.lower()):
+        try:
+            out.append((path.stem, character_fields(_read(path))))
+        except OSError:
+            continue
+    return out
+
+
+def trade_accounts(folder: Path | None = None) -> list[str]:
+    """Trade accounts named in the character files (`- Trade account: Name#1234`)."""
+    seen: dict[str, None] = {}
+    for _name, fields in _existing_characters(folder):
+        for account in fields.get("trade_account", "").split(","):
+            if account.strip():
+                seen.setdefault(account.strip(), None)
+    return list(seen)
+
+
+def character_for_build(build_name: str, folder: Path | None = None) -> dict[str, Any] | None:
+    """The character file whose `PoB build` line or file name matches a PoB2 build name."""
+    wanted = build_name.strip().lower()
+    for name, fields in _existing_characters(folder):
+        if wanted in (fields.get("pob_build", "").strip().lower(), name.lower()):
+            return {"name": name, "fields": fields}
+    return None
+
+
+_CAMPAIGN_STAGE = re.compile(r"\b(act|interlude|campaign)\b", re.IGNORECASE)
+
+
+def stage_check(stage: str, resistance_penalty: int | None) -> str | None:
+    """Warn when the notes put the character in the campaign but PoB2 uses the Endgame
+    penalty. PoB2's act labels do not always match the game, so only this clear case warns."""
+    if resistance_penalty == -60 and _CAMPAIGN_STAGE.search(stage):
+        return (
+            f"Notes say stage '{stage}', but PoB2 uses the Endgame (-60%) resistance penalty: "
+            "resistances show lower than in game. Set the penalty that matches the in-game "
+            "character sheet in PoB2 Configuration."
+        )
+    return None

@@ -139,3 +139,37 @@ def test_set_character_fields_on_a_file_without_labels() -> None:
     out = notes.set_character_fields("# A\nfree text\n\n## Notes\nkeep", {"league": "L"}, "A")
     assert out.splitlines()[:4] == ["# A", "", "- League: L", "free text"]
     assert out.rstrip().endswith("keep")
+
+
+def test_trade_accounts_and_build_lookup(folder: Path) -> None:
+    (folder / "characters").mkdir(parents=True)
+    (folder / "characters" / "TestWitch.md").write_text(
+        "# TestWitch\n- Trade account: Example#1234\n- Stage: Act 3\n- PoB build: Witch Minions\n",
+        encoding="utf-8",
+    )
+    assert notes.trade_accounts() == ["Example#1234"]
+    found = notes.character_for_build("witch minions")
+    assert found and found["name"] == "TestWitch" and found["fields"]["stage"] == "Act 3"
+    assert notes.character_for_build("TestWitch") == found
+    assert notes.character_for_build("Other") is None
+
+
+def test_stage_check() -> None:
+    assert notes.stage_check("Act 3", -60)
+    assert notes.stage_check("Act 3", -20) is None
+    assert notes.stage_check("Maps", -60) is None
+    assert notes.stage_check("Act 3", None) is None
+
+
+def test_price_check_takes_the_trade_account_from_the_notes(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    market_fit = pytest.importorskip("poe2brain.trade.market_fit")
+    monkeypatch.delenv(market_fit.OWN_ACCOUNT_ENV, raising=False)
+    assert market_fit.resolve_own_accounts(None) == []
+    assert not folder.exists(), "a price check must not create the notes folder"
+    (folder / "characters").mkdir(parents=True)
+    (folder / "characters" / "A.md").write_text("# A\n- Trade account: Me#1\n", encoding="utf-8")
+    assert market_fit.resolve_own_accounts(None) == ["Me#1"]
+    monkeypatch.setenv(market_fit.OWN_ACCOUNT_ENV, "Env#2")
+    assert market_fit.resolve_own_accounts(None) == ["Env#2"]
