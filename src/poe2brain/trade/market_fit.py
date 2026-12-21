@@ -93,16 +93,25 @@ def apply_req_filters(payload: dict[str, Any], filters: dict[str, dict[str, int]
 
 
 def resolve_own_accounts(own_account: str | Sequence[str] | None) -> list[str]:
-    """The player's own trade accounts: the argument, else POE2BRAIN_PLAYER_ACCOUNT."""
+    """The player's own trade accounts: the argument, else POE2BRAIN_PLAYER_ACCOUNT, else the
+    `Trade account` lines of the player notes when that module is installed."""
     raw: Iterable[str]
     if own_account is None:
         env = os.environ.get(OWN_ACCOUNT_ENV, "")
-        raw = env.split(",")
+        raw = env.split(",") if env.strip() else _notes_trade_accounts()
     elif isinstance(own_account, str):
         raw = own_account.split(",")
     else:
         raw = own_account
     return [name.strip() for name in raw if name and name.strip()]
+
+
+def _notes_trade_accounts() -> list[str]:
+    try:
+        from poe2brain.notes import trade_accounts  # optional: player notes
+    except ImportError:
+        return []
+    return trade_accounts()
 
 
 def split_own_listings(

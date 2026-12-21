@@ -199,3 +199,13 @@ def test_level_60_items_are_not_leveling_items() -> None:
     filters, notes = market_fit_filters(item, resolve_trade_category(item), match_attributes=False)
     assert LEVELING_LEVEL_CAP == 60
     assert "lvl" not in filters and not notes
+
+
+def test_no_notes_module_means_no_accounts(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    from poe2brain.trade.market_fit import OWN_ACCOUNT_ENV, resolve_own_accounts
+
+    monkeypatch.delenv(OWN_ACCOUNT_ENV, raising=False)
+    monkeypatch.setitem(sys.modules, "poe2brain.notes", None)  # import fails like when absent
+    assert resolve_own_accounts(None) == []
