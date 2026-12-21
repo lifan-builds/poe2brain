@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from poe2brain.models.builds import BuildStats
+from poe2brain.models.builds import BuildStats, CampaignSettings
 from poe2brain.pob.slim import _has_passive_name, compute_empty_slots_summary
 
 
@@ -81,6 +81,68 @@ def _parse_resist_overcap(
     ):
         return round(max(0.0, float(total_raw) - float(cap_raw)), 1)
     return None
+
+
+# PoB2 ConfigOptions.lua "Elemental Resistance penalty" (default: Endgame).
+RESISTANCE_PENALTY_LABELS = {
+    0: "Act 1 (0%)",
+    -10: "Act 2 (-10%)",
+    -20: "Act 3 (-20%)",
+    -30: "Act 4 (-30%)",
+    -40: "Act 5 (-40%)",
+    -50: "Act 6 (-50%)",
+    -60: "Endgame (-60%)",
+}
+ENDGAME_RESISTANCE_PENALTY = -60
+# Matches CAMPAIGN_DONE_LEVEL in pob/lua/modules/helpers.lua: from here on the campaign is done.
+CAMPAIGN_DONE_LEVEL = 65
+
+
+def _campaign_settings(
+    config: Mapping[str, Any] | None, level: int
+) -> tuple[CampaignSettings | None, str | None]:
+    """Report the act penalty and quest rewards of a campaign character, with a warning when
+    it still carries the Endgame penalty (resistances then read 10-60 points too low)."""
+    if level >= CAMPAIGN_DONE_LEVEL or not isinstance(config, Mapping):
+        return None, None
+    cfg_input = config.get("input") if isinstance(config.get("input"), Mapping) else {}
+    try:
+        penalty = int(float(cfg_input.get("resistancePenalty")))
+    except (TypeError, ValueError):
+        penalty = ENDGAME_RESISTANCE_PENALTY
+    label = RESISTANCE_PENALTY_LABELS.get(penalty, f"{penalty}%")
+    taken: list[str] = []
+    not_taken: list[str] = []
+    for quest in config.get("questRewards") or []:
+        if not isinstance(quest, Mapping):
+            continue
+        place = f"{quest.get('act') or ''} {quest.get('area') or ''}".strip()
+        name = f"{place}: {quest.get('source') or ''}".strip(": ")
+        if "qimah" in name.lower():
+            continue  # Removed in 1.0 (same exclusion as pob/audit_campaign.py).
+        if quest.get("selected"):
+            taken.append(f"{name} ({' '.join(str(quest.get('reward') or '').split())})")
+        elif quest.get("kind") == "choice":
+            options = " / ".join(" ".join(str(o).split()) for o in quest.get("options") or [])
+            not_taken.append(f"{name} (one of: {options})" if options else name)
+        else:
+            not_taken.append(f"{name} ({' '.join(str(quest.get('reward') or '').split())})")
+    warning = None
+    if penalty == ENDGAME_RESISTANCE_PENALTY:
+        warning = (
+            f"campaign_resistance_penalty: Level {level} character with the {label} "
+            "resistance penalty. GGG's character data has no campaign progress, so a "
+            "character still in the campaign shows resistances lower than in game. In PoB2 "
+            "Configuration pick the Elemental Resistance penalty that matches the in-game "
+            "character sheet and tick only the quest rewards the character has finished."
+        )
+    settings = CampaignSettings(
+        resistance_penalty=penalty,
+        resistance_penalty_label=label,
+        quest_rewards_set=taken,
+        quest_rewards_not_set=not_taken,
+    )
+    return settings, warning
 
 
 def _to_build_stats(
@@ -437,6 +499,11 @@ def _to_build_stats(
         "import_warnings": import_warnings,
         "empty_slots_summary": empty_slots_summary,
     }
+    campaign, campaign_warning = _campaign_settings(config, int(payload["level"]))
+    if campaign is not None:
+        payload["campaign"] = campaign
+    if campaign_warning:
+        import_warnings.append(campaign_warning)
     return BuildStats.model_validate(payload)
 
 
