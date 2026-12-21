@@ -991,10 +991,16 @@ return function(ctx)
 		if not mainSet or mainSet == weaponSet then return nil end
 		local gem = main.gemList and main.gemList[1]
 		local skillId = gem and gem.skillId
+		local function enabledInSet(g)
+			if weaponSet == 1 then return g.set1 ~= false end
+			if weaponSet == 2 then return g.set2 ~= false end
+			-- Omitted set3 follows SkillsTab: off when set1 or set2 is off.
+			return g.set3 == true or (g.set3 == nil and g.set1 ~= false and g.set2 ~= false)
+		end
 		local fallback
 		for i, g in ipairs(groups) do
 			local set = g.slot and slotWeaponSetNumber(g.slot)
-			if g.enabled ~= false and (not set or set == weaponSet) then
+			if g.enabled ~= false and enabledInSet(g) and (not set or set == weaponSet) then
 				local first = g.gemList and g.gemList[1]
 				if skillId and first and first.skillId == skillId and set == weaponSet then
 					return i

@@ -986,10 +986,13 @@ return function(ctx)
 			local calcsIdx, calcsGroup, calcsReplaced = findSnapshotGroup(groups, snapshot.calcs)
 			if calcsIdx then
 				if calcsReplaced and calcsGroup ~= mainGroup then carryGroupSettings(snapshot.calcs, calcsGroup) end
-				if tonumber(build.calcsTab.input.skill_number) ~= calcsIdx then
-					build.calcsTab.input.skill_number = calcsIdx
-					changed = true
-				end
+			else
+				-- The Calcs skill is gone with the item: follow the main skill, like calcs.lua does.
+				calcsIdx = mainIdx or tonumber(build.mainSocketGroup)
+			end
+			if calcsIdx and tonumber(build.calcsTab.input.skill_number) ~= calcsIdx then
+				build.calcsTab.input.skill_number = calcsIdx
+				changed = true
 			end
 		end
 		if changed then ctx.refreshBuild() end

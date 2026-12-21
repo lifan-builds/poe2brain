@@ -883,11 +883,13 @@ return function(ctx)
 				batchCtx.setNodeCacheEnabled(false)
 			end
 			if mainIdx then build.mainSocketGroup = mainIdx end
-			newOut, skillReport = measureEquippedReplacement(targetSlot, item, weaponSet)
+			local okMeasure, measured, report = pcall(measureEquippedReplacement, targetSlot, item, weaponSet)
 			if mainIdx then
 				build.mainSocketGroup = savedMainGroup
 				ctx.refreshBuild()
 			end
+			if not okMeasure then error(measured, 0) end
+			newOut, skillReport = measured, report
 			if batchCtx then
 				batchCtx.invalidated = true
 			end
