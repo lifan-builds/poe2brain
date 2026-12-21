@@ -845,14 +845,20 @@ return function(ctx)
 		local activeSet = ctx.getActiveWeaponSet(build)
 		local alternate = weaponSet and (weaponSet ~= activeSet or weaponSet ~= build.calcsTab.mainEnv.weaponSet)
 		local calcFunc, baseOut, baseStats, newOut, skillReport
+		local savedMainGroup, mainIdx
 		if alternate then
 			-- Full DPS resolves shared socket groups from the item tab, independently of the override.
 			ctx.setActiveWeaponSet(build, weaponSet)
 			-- A main skill granted by a weapon of another set does not exist in this set; measure
 			-- the same skill from this set's weapon instead (or the first group usable here).
-			local savedMainGroup = build.mainSocketGroup
-			local mainIdx = ctx.mainGroupForWeaponSet(build, weaponSet)
+			savedMainGroup = build.mainSocketGroup
+			mainIdx = ctx.mainGroupForWeaponSet(build, weaponSet)
 			if mainIdx then build.mainSocketGroup = mainIdx end
+			-- The quick override re-creates the replaced weapon's granted skill in this set, which
+			-- moves the main skill; measure with a real equip that keeps the same skill instead.
+			if mainIdx and (ctx.itemGrantsSkills(curItem) or ctx.itemGrantsSkills(item)) then
+				equip = true
+			end
 			local ok, err = pcall(function()
 				calcFunc = build.calcsTab:GetMiscCalculator()
 				baseOut = calcFunc({ weaponSet = weaponSet }, true)
@@ -876,7 +882,12 @@ return function(ctx)
 			if batchCtx and batchCtx.setNodeCacheEnabled then
 				batchCtx.setNodeCacheEnabled(false)
 			end
+			if mainIdx then build.mainSocketGroup = mainIdx end
 			newOut, skillReport = measureEquippedReplacement(targetSlot, item, weaponSet)
+			if mainIdx then
+				build.mainSocketGroup = savedMainGroup
+				ctx.refreshBuild()
+			end
 			if batchCtx then
 				batchCtx.invalidated = true
 			end

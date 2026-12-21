@@ -61,3 +61,11 @@ def test_item_check_in_set_two_with_a_set_one_weapon_skill(svc: BuildService) ->
     after = svc.get_stats(slot="main")
     assert after.main_skill == stats.main_skill
     assert after.effective_dps == pytest.approx(stats.effective_dps)
+
+
+def test_copy_of_the_set_two_weapon_scores_zero(svc: BuildService) -> None:
+    diff = svc.diff_item(
+        SCEPTRE.format(name="B", damage=40), target_slot="Weapon 1 Swap", slot="main"
+    )
+    assert diff.full_dps_pct == pytest.approx(0.0, abs=0.01)
+    assert not diff.loses_main_skill
