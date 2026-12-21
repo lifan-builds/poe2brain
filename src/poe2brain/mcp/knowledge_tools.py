@@ -41,6 +41,27 @@ def poe2_init(
     return {"game_realm": resolved_realm.value, "language": resolved_lang}
 
 
+def poe2_notes(
+    action: Literal["read", "write"] = "read",
+    character: str | None = None,
+    file: str | None = None,
+    content: str | None = None,
+    mode: Literal["append", "replace"] = "append",
+) -> dict[str, Any]:
+    """Player notes (rules.md, notes.md, characters/<name>.md): read, or write a file."""
+
+    def _run() -> dict[str, Any]:
+        from poe2brain.notes import read_notes, write_notes
+
+        if action == "write":
+            if not file or content is None:
+                raise ValueError("write needs file and content.")
+            return write_notes(file, content, mode=mode)
+        return read_notes(character)
+
+    return common._safe_tool_call(_run, include_runtime_notices=False)
+
+
 _MAX_BATCH_KNOWLEDGE_QUERIES = 12
 
 

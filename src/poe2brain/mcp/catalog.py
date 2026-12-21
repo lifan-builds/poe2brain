@@ -23,6 +23,7 @@ SUMMARIES = {
 TOOL_MODULES = {
     "poe2_init": "knowledge",
     "poe2_status": "knowledge",
+    "poe2_notes": "knowledge",
     "poe2_search_knowledge": "knowledge",
     "poe2_explain_mechanic": "knowledge",
     "poe2_inspect_gem": "knowledge",
