@@ -193,6 +193,7 @@ class TradeAdvisor:
         securable_only: bool = True,
         limit: int = 20,
         exclude_accounts: Sequence[str] | None = None,
+        allowed_attributes: frozenset[str] | None = None,
     ) -> PriceCheckResult:
         status_opt = "securable" if securable_only else "available"
         return self._get_trade2().price_check(
@@ -203,6 +204,7 @@ class TradeAdvisor:
             max_fetch=max(limit, 15),
             limit=limit,
             exclude_accounts=exclude_accounts,
+            allowed_attributes=allowed_attributes,
         )
 
     def price_check_item(
@@ -228,7 +230,11 @@ class TradeAdvisor:
         need the same attributes), the player's own listings (`own_account`, default env
         POE2BRAIN_PLAYER_ACCOUNT) are left out of the price, and the result carries a range.
         """
-        from poe2brain.trade.market_fit import market_fit_filters, resolve_own_accounts
+        from poe2brain.trade.market_fit import (
+            fitting_attributes,
+            market_fit_filters,
+            resolve_own_accounts,
+        )
 
         item = parse_clipboard_item(raw_text, bundle=self._bundle)
         own_accounts = resolve_own_accounts(own_account)
@@ -279,6 +285,7 @@ class TradeAdvisor:
                 securable_only=securable_only,
                 limit=15,
                 exclude_accounts=own_accounts,
+                allowed_attributes=fitting_attributes(fit_filters),
             )
             usable = (
                 res.distribution.count_securable

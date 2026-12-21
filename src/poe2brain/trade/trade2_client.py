@@ -36,7 +36,7 @@ from poe2brain.trade.item_parser import (
     extract_socketed_rune_names,
     strip_wiki_markup,
 )
-from poe2brain.trade.market_fit import split_own_listings
+from poe2brain.trade.market_fit import needs_other_attributes, split_own_listings
 from poe2brain.trade.ranking import (
     budget_sort,
     can_score_publicly,
@@ -1044,6 +1044,7 @@ class Trade2Client:
         limit: int | None = None,
         sort: Mapping[str, str] | None = None,
         exclude_accounts: Sequence[str] | None = None,
+        allowed_attributes: frozenset[str] | None = None,
     ) -> DetailedPriceCheckResult:
         body = self._prepare_search_body(
             query, status_option=status_option, securable_only=securable_only, sort=sort
@@ -1073,6 +1074,13 @@ class Trade2Client:
             max_items=fetch_cap,
             browser_url=search_res.trade_url,
         )
+        if allowed_attributes:
+            # Bases needing an attribute the priced item does not need sell to other builds.
+            raw_fetched = [
+                entry
+                for entry in raw_fetched
+                if not needs_other_attributes(entry, allowed_attributes)
+            ]
         listings = [
             row
             for row in self.parse_listings(raw_fetched, league=league, currency_rates=rates_map)

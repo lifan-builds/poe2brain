@@ -12,6 +12,7 @@ market data.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -82,6 +83,12 @@ Item Level: 80
 def _fit(text: str, **kw: Any) -> tuple[dict[str, dict[str, int]], list[str]]:
     item = parse_clipboard_item(text)
     return market_fit_filters(item, resolve_trade_category(item), **kw)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item parsing may build a parser index; keep it out of the real user cache."""
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
 
 
 def _listing(price: float, account: str, *, buyout: bool = True) -> TradeListing:
@@ -209,3 +216,26 @@ def test_no_notes_module_means_no_accounts(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.delenv(OWN_ACCOUNT_ENV, raising=False)
     monkeypatch.setitem(sys.modules, "poe2brain.notes", None)  # import fails like when absent
     assert resolve_own_accounts(None) == []
+
+
+def _entry(**reqs: int) -> dict[str, Any]:
+    names = {"str": "[Strength|Str]", "dex": "[Dexterity|Dex]", "int": "[Intelligence|Int]"}
+    return {
+        "item": {
+            "requirements": [
+                {"name": names[key], "values": [[str(value), 0]]} for key, value in reqs.items()
+            ]
+        }
+    }
+
+
+def test_comparables_needing_other_attributes_are_dropped() -> None:
+    from poe2brain.trade.market_fit import fitting_attributes, needs_other_attributes
+
+    int_only = fitting_attributes({"lvl": {"max": 43}, "int": {"min": 1}})
+    assert int_only == frozenset({"int"})
+    assert not needs_other_attributes(_entry(int=40), int_only)
+    assert needs_other_attributes(_entry(dex=27, int=27), int_only)
+    assert needs_other_attributes(_entry(str=30, int=30), int_only)
+    assert not needs_other_attributes({}, int_only)
+    assert fitting_attributes({"lvl": {"max": 43}}) is None

@@ -106,6 +106,25 @@ def resolve_own_accounts(own_account: str | Sequence[str] | None) -> list[str]:
     return [name.strip() for name in raw if name and name.strip()]
 
 
+def fitting_attributes(filters: dict[str, dict[str, int]]) -> frozenset[str] | None:
+    """The attributes a comparable may require, when attribute matching is on (else None)."""
+    attrs = frozenset(key for key in ("str", "dex", "int") if key in filters)
+    return attrs or None
+
+
+def needs_other_attributes(raw_entry: Any, allowed: frozenset[str]) -> bool:
+    """True when a fetched listing's item requires an attribute outside `allowed`.
+
+    The trade site cannot express "does not require Dex" (a `max` on an attribute drops every
+    item without that requirement), so this runs on the fetched listings.
+    """
+    from poe2brain.trade.trade2_client import _parse_requirements
+
+    item = raw_entry.get("item") if isinstance(raw_entry, dict) else None
+    reqs = _parse_requirements((item or {}).get("requirements"))
+    return any(getattr(reqs, field, 0) > 0 and key not in allowed for field, key in _ATTR_KEYS)
+
+
 def _notes_trade_accounts() -> list[str]:
     try:
         from poe2brain.notes import trade_accounts  # optional: player notes
