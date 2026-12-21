@@ -127,6 +127,43 @@ def character_fields(text: str) -> dict[str, str]:
     return fields
 
 
+def set_character_fields(text: str, fields: dict[str, str], name: str) -> str:
+    """Set labelled lines (`- Stage: Maps`) in a character file's header, adding missing ones.
+
+    Keys are those of CHARACTER_FIELDS; an empty value clears the line's value. Text below the
+    first `## ` heading is never touched.
+    """
+    unknown = sorted(set(fields) - set(CHARACTER_FIELDS))
+    if unknown:
+        raise ValueError(f"Unknown character fields {unknown}; use {sorted(CHARACTER_FIELDS)}.")
+    if not text.strip():
+        text = CHARACTER_TEMPLATE.format(name=name)
+    lines = text.splitlines()
+    end = next((i for i, line in enumerate(lines) if line.startswith("## ")), len(lines))
+    by_label = {label.lower(): key for key, label in CHARACTER_FIELDS.items()}
+    seen: set[str] = set()
+    last_field = None
+    for i in range(end):
+        match = _FIELD_LINE.match(lines[i])
+        key = by_label.get(match.group(1).lower()) if match else None
+        if key:
+            last_field = i
+            if key in fields:
+                lines[i] = f"- {CHARACTER_FIELDS[key]}: {fields[key].strip()}".rstrip()
+                seen.add(key)
+    missing = [
+        f"- {CHARACTER_FIELDS[k]}: {fields[k].strip()}".rstrip()
+        for k in CHARACTER_FIELDS
+        if k in fields and k not in seen
+    ]
+    if missing:
+        at = (last_field + 1) if last_field is not None else min(1, end)
+        if last_field is None:
+            missing = ["", *missing]
+        lines[at:at] = missing
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")[:MAX_FILE_BYTES]
 
@@ -189,12 +226,16 @@ def _prune_backups(backups: Path, stem: str) -> None:
 
 def write_notes(
     file: str,
-    content: str,
+    content: str | None,
     *,
     mode: Literal["append", "replace"] = "append",
+    fields: dict[str, str] | None = None,
     folder: Path | None = None,
 ) -> dict[str, Any]:
-    """Append to or replace one notes file, keeping a backup of the previous text."""
+    """Append to or replace one notes file, keeping a backup of the previous text.
+
+    For character files, `fields` sets the labelled lines; a replace that drops all labelled
+    lines keeps the previous ones, so tools can still read them."""
     if mode not in ("append", "replace"):
         raise ValueError("mode must be 'append' or 'replace'.")
     root = ensure_notes(folder)
@@ -202,8 +243,24 @@ def write_notes(
     old = target.read_text(encoding="utf-8") if target.is_file() else ""
     if not old and target.parent.name == CHARACTERS_DIR:
         old = CHARACTER_TEMPLATE.format(name=target.stem)
-    body = content.strip()
-    new = f"{old.rstrip()}\n\n{body}\n" if mode == "append" and old.strip() else f"{body}\n"
+    is_character = target.parent.name == CHARACTERS_DIR
+    if fields and not is_character:
+        raise ValueError("fields only apply to characters/<name>.md.")
+    body = (content or "").strip()
+    if not body:
+        new = old if old.strip() else ""
+    elif mode == "append" and old.strip():
+        new = f"{old.rstrip()}\n\n{body}\n"
+    else:
+        new = f"{body}\n"
+    if is_character:
+        kept = character_fields(old)
+        if not character_fields(new) and kept and mode == "replace":
+            new = set_character_fields(new, kept, target.stem)
+        if fields:
+            new = set_character_fields(new, fields, target.stem)
+    if not new.strip():
+        raise ValueError("Nothing to write: give content or fields.")
     if len(new.encode("utf-8")) > MAX_FILE_BYTES:
         raise ValueError(
             f"{target.name} would exceed {MAX_FILE_BYTES // 1000} KB; "

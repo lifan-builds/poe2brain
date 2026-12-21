@@ -47,17 +47,20 @@ def poe2_notes(
     file: str | None = None,
     content: str | None = None,
     mode: Literal["append", "replace"] = "append",
+    fields: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Player notes (rules.md, notes.md, characters/<name>.md): read, or write a file."""
+    """Player notes: rules.md, notes.md, characters/<name>.md. Read, or write one file.
+    Character fields tools read (trade_account, league, stage, pob_build, budget, guide):
+    set them with character + fields, never as free text."""
 
     def _run() -> dict[str, Any]:
         from poe2brain.notes import CHARACTERS_DIR, read_notes, write_notes
 
         if action == "write":
             target = file or (f"{CHARACTERS_DIR}/{character}.md" if character else None)
-            if not target or content is None:
-                raise ValueError("write needs content and file (or character).")
-            return write_notes(target, content, mode=mode)
+            if not target or (content is None and not fields):
+                raise ValueError("write needs file or character, and content or fields.")
+            return write_notes(target, content, mode=mode, fields=fields)
         return read_notes(character)
 
     return common._safe_tool_call(_run, include_runtime_notices=False)

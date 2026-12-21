@@ -104,3 +104,38 @@ def test_write_with_character_instead_of_file(folder: Path) -> None:
     written = poe2_notes(action="write", character="TestWitch", content="Likes minions.")
     assert written["ok"] and written["file"] == "characters/TestWitch.md"
     assert written["fields"] == {}
+
+
+def test_fields_set_labelled_lines_and_survive_a_replace(folder: Path) -> None:
+    res = poe2_notes(
+        action="write", character="TestWitch", fields={"trade_account": "Example#1234"}
+    )
+    assert res["ok"] and res["fields"] == {"trade_account": "Example#1234"}
+    # Rewriting the file as free text keeps the labelled lines tools read.
+    poe2_notes(
+        action="write",
+        character="TestWitch",
+        content="# TestWitch\nLevel 88 Infernalist, spectres.",
+        mode="replace",
+    )
+    text = (folder / "characters" / "TestWitch.md").read_text(encoding="utf-8")
+    assert "- Trade account: Example#1234" in text and "Level 88 Infernalist" in text
+    both = poe2_notes(
+        action="write", character="TestWitch", fields={"stage": "Maps", "budget": "5 Divine"}
+    )
+    assert both["fields"] == {
+        "trade_account": "Example#1234",
+        "stage": "Maps",
+        "budget": "5 Divine",
+    }
+
+
+def test_unknown_field_and_fields_outside_characters_are_refused(folder: Path) -> None:
+    assert "error" in poe2_notes(action="write", character="A", fields={"account": "x"})
+    assert "error" in poe2_notes(action="write", file="notes.md", fields={"stage": "x"})
+
+
+def test_set_character_fields_on_a_file_without_labels() -> None:
+    out = notes.set_character_fields("# A\nfree text\n\n## Notes\nkeep", {"league": "L"}, "A")
+    assert out.splitlines()[:4] == ["# A", "", "- League: L", "free text"]
+    assert out.rstrip().endswith("keep")
