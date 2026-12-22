@@ -16,6 +16,7 @@ from poe2brain.models.filters import (
     TierVisualStyle,
     VisualThemeSpec,
 )
+from poe2brain.snapshot_cache import write_atomic
 
 POE_COLOR_HEX: dict[str, str] = {
     "Red": "#ef4444",
@@ -118,6 +119,9 @@ def resolve_preview_path(preview: str | Path | None, *filters: Path | None) -> P
         return None
     path = Path(preview).expanduser()
     resolved = path.resolve()
+    for target in (path, resolved):
+        if target.suffix.lower() in {".wav", ".mp3"} or target.name.lower() == "manifest.json":
+            raise ValueError("Choose a separate HTML preview path from sound pack files.")
     for other in filters:
         if other is not None and (
             resolved == other.resolve()
@@ -383,8 +387,7 @@ function playFallbackTone(freq) {{
 </html>
 """
     if output_path is not None:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(doc, encoding="utf-8")
+        write_atomic(output_path, doc.encode("utf-8"))
         if result is not None:
             result.preview_html_path = str(output_path)
     return doc

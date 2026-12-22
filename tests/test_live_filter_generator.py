@@ -746,6 +746,26 @@ def test_install_name_cannot_redirect_filter_or_audio(tmp_path, monkeypatch, nam
     assert not list(tmp_path.rglob("*.wav"))
 
 
+@pytest.mark.parametrize("filename", ["s_plus.wav", "s_plus.mp3", "manifest.json"])
+def test_preview_cannot_replace_an_installed_sound(tmp_path, filename):
+    pack = tmp_path / "poe2brain_zen_minimal"
+    pack.mkdir()
+    asset = pack / filename
+    asset.write_bytes(b"shared asset")
+    result = poe2_filter_generate(
+        offline=True,
+        preset="cn-very-strict",
+        theme="colorblind_safe",
+        install=True,
+        install_dir=str(tmp_path),
+        sound_style="zen_minimal",
+        sound_dir=str(pack),
+        preview_html=str(asset),
+    )
+    assert "separate HTML preview" in result["error"]
+    assert asset.read_bytes() == b"shared asset"
+
+
 def test_preset_preview_respects_visual_choice(snapshot, tmp_path):
     preview = tmp_path / "sample.html"
     args = {"preset": "cn-very-strict", "offline_snapshot": str(snapshot)}
@@ -888,6 +908,27 @@ def test_cached_alerts_keep_distinct_synthesis_settings(tmp_path, monkeypatch):
     assert json.loads((first.parent / "manifest.json").read_text())["params"]["musical_key"] == "D"
 
 
+def test_cached_alerts_survive_encoder_change(tmp_path, monkeypatch):
+    from poe2brain.filters import soundpacks
+    from poe2brain.mcp.filter_tools import _maybe_synthesize_sound_pack
+
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(soundpacks.shutil, "which", lambda name: None)
+    first = _maybe_synthesize_sound_pack(sound_style="zen_minimal")
+    assert first and not first.clips["s_plus"].filename_mp3
+    original = (Path(first.pack_dir) / "s_plus.wav").read_bytes()
+
+    def encode(args, **kwargs):
+        Path(args[-1]).write_bytes(b"encoded clip")
+
+    monkeypatch.setattr(soundpacks.shutil, "which", lambda name: "ffmpeg")
+    monkeypatch.setattr(soundpacks.subprocess, "run", encode)
+    second = _maybe_synthesize_sound_pack(sound_style="zen_minimal")
+    assert second and (Path(second.pack_dir) / "s_plus.mp3").read_bytes() == b"encoded clip"
+    assert not (Path(first.pack_dir) / "s_plus.mp3").exists()
+    assert (Path(first.pack_dir) / "s_plus.wav").read_bytes() == original
+
+
 def test_new_slot_only_publishes_complete_xml(tmp_path):
     from poe2brain.pob.slot_state import write_atomic
 
@@ -900,6 +941,32 @@ def test_new_slot_only_publishes_complete_xml(tmp_path):
         write_atomic(snapshot, "<different/>", overwrite=False)
     assert snapshot.read_text() == "<saved/>"
     assert list(tmp_path.iterdir()) == [snapshot]
+
+
+def test_filter_reports_new_slot_only_after_success(tmp_path, monkeypatch):
+    from poe2brain.mcp import common
+
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    path = common.get_pob_slot_snapshot_path("new")
+    xml = (
+        '<PathOfBuilding2><Build level="80" className="Ranger" targetVersion="0_1">'
+        '<PlayerStat stat="Life" value="1000"/></Build><Skills/><Items/></PathOfBuilding2>'
+    )
+    opts = dict(offline=True, preset="cn-very-strict", theme="colorblind_safe", slot="new", pob=xml)
+    failed = poe2_filter_generate(**opts, preview_html=str(tmp_path))
+    assert "error" in failed and not path.exists()
+
+    def unsupported(*args, **kwargs):
+        raise OSError("hard links unavailable")
+
+    with monkeypatch.context() as m:
+        m.setattr("poe2brain.pob.slot_state.os.link", unsupported)
+        result = poe2_filter_generate(**opts)
+    assert result["validation"]["valid"] and not path.exists()
+    assert result["pob_slot"]["status"] == "not_saved"
+    assert "hard links unavailable" in result["pob_slot"]["reason"]
+    assert poe2_filter_generate(**opts)["pob_slot"] == {"name": "new", "status": "saved"}
+    assert path.read_text() == xml
 
 
 @pytest.mark.parametrize("preset", [None, "cn-very-strict"])
@@ -919,6 +986,8 @@ def test_filter_input_preserves_saved_build_and_source(tmp_path, monkeypatch, pr
     )
     result = poe2_filter_generate(offline=True, preset=preset, pob=xml, slot=slot)
     assert result["build_context"]["class_name"] == "Ranger"
+    if slot:
+        assert result["pob_slot"] == {"name": slot, "status": "kept_existing"}
     assert path.read_text() == "saved build"
     assert source.read_text() == "saved source"
 

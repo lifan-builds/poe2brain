@@ -18,6 +18,13 @@ filter_app = typer.Typer(
 
 def _render_filter_compile_summary(data: dict[str, Any], label: str) -> None:
     val = data["validation"]
+    if slot := data.get("pob_slot"):
+        status = {
+            "saved": "saved",
+            "kept_existing": "kept the existing build",
+            "not_saved": f"could not save the build ({slot.get('reason')})",
+        }[slot["status"]]
+        console.print(f"PoB2 slot {slot['name']} · {status}", markup=False)
     if "price_summary" in data:
         prices = data["price_summary"]
         limits = prices["thresholds_ex"]

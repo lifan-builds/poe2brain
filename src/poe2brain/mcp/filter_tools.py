@@ -205,7 +205,7 @@ def _resolve_build_filter_context(
     pob: str | None,
     slot: str | None,
     slots: Sequence[str] | str | None = None,
-) -> BuildFilterContext | None:
+) -> tuple[BuildFilterContext | None, tuple[Path, str] | None]:
     from poe2brain.filters.coop import (
         extract_build_filter_context,
         extract_build_filter_context_from_xml,
@@ -213,6 +213,7 @@ def _resolve_build_filter_context(
     )
 
     contexts: list[BuildFilterContext] = []
+    new_slot = None
     extra_slots = common._coerce_csv_or_list(slots)
 
     if pob is not None and pob.strip():
@@ -232,14 +233,8 @@ def _resolve_build_filter_context(
                 contexts.append(extract_build_filter_context(b_svc, slot=scratch))
                 if target_slot:
                     fast_xml = b_svc.export_build(slot=scratch, fmt="xml")
-        # An explicitly named new slot can be reused by a later --slot request.
-        # Tailoring must never replace a saved build or its source metadata.
         if target_slot and fast_xml:
-            snapshot = common.get_pob_slot_snapshot_path(target_slot)
-            try:
-                write_atomic(snapshot, fast_xml, overwrite=False)
-            except FileExistsError:
-                pass
+            new_slot = (common.get_pob_slot_snapshot_path(target_slot), fast_xml)
         for s_name in extra_slots:
             if s_name == target_slot:
                 continue
@@ -250,10 +245,9 @@ def _resolve_build_filter_context(
             contexts.append(_extract_slot_filter_context_fast(s_name))
 
     if not contexts:
-        return None
-    if len(contexts) == 1:
-        return contexts[0]
-    return merge_build_filter_contexts(contexts)
+        return None, None
+    context = contexts[0] if len(contexts) == 1 else merge_build_filter_contexts(contexts)
+    return context, new_slot
 
 
 def _maybe_synthesize_sound_pack(
@@ -319,6 +313,7 @@ def _maybe_synthesize_sound_pack(
     )
 
     pack_id: str | None = None
+    output_root = None
     if sound_dir is not None:
         sd = Path(sound_dir).expanduser()
         if sd.name.startswith("poe2brain_"):
@@ -328,15 +323,20 @@ def _maybe_synthesize_sound_pack(
             output_root = sd
     elif out_path is not None:
         output_root = Path(out_path).expanduser().parent
-    else:
-        variant = hashlib.sha256(params.model_dump_json().encode()).hexdigest()[:16]
-        output_root = get_cache_dir() / "soundpacks" / variant
 
     # Finish synthesis outside the destination before checking for shared clips.
     with tempfile.TemporaryDirectory() as staging:
         pack = SoundPackGenerator().generate_pack(
             Path(staging), style=style_enum, pack_id=pack_id, params=params
         )
+        if output_root is None:
+            # Optional encoders and speech engines can change the files for the same request.
+            variant = hashlib.sha256(params.model_dump_json().encode())
+            for clip in sorted(Path(pack.pack_dir).iterdir()):
+                if clip.suffix in {".wav", ".mp3"}:
+                    variant.update(clip.name.encode())
+                    variant.update(clip.read_bytes())
+            output_root = get_cache_dir() / "soundpacks" / variant.hexdigest()[:16]
         prepare_filter_audio(output_root, pack)
         pack.pack_dir = str(output_root / pack.pack_id)
         return pack
@@ -403,13 +403,14 @@ def execute_filter_presets() -> dict[str, Any]:
     }
 
 
-def _shape_filter_output_payload(
+def _finish_filter_output(
     out: dict[str, Any],
     *,
     text: str,
     text_key: str,
     resolved_out: Path | None,
     include_text: bool,
+    new_slot: tuple[Path, str] | None = None,
 ) -> dict[str, Any]:
     out["filter_bytes"] = len(text.encode("utf-8"))
     out["line_count"] = len(text.splitlines())
@@ -417,6 +418,17 @@ def _shape_filter_output_payload(
         out["out_path"] = str(resolved_out)
         if not include_text:
             out.pop(text_key, None)
+    # Publish only after generation, preview and installation have succeeded.
+    if new_slot and out["validation"]["valid"]:
+        snapshot, xml = new_slot
+        try:
+            write_atomic(snapshot, xml, overwrite=False)
+        except FileExistsError:
+            out["pob_slot"] = {"name": snapshot.stem, "status": "kept_existing"}
+        except OSError as exc:
+            out["pob_slot"] = {"name": snapshot.stem, "status": "not_saved", "reason": str(exc)}
+        else:
+            out["pob_slot"] = {"name": snapshot.stem, "status": "saved"}
     return out
 
 
@@ -493,7 +505,7 @@ def execute_filter_generate(
             from poe2brain.filters.themes import with_neversink_sounds
 
             resolved_theme = with_neversink_sounds(resolved_theme)
-    build_ctx = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
+    build_ctx, new_slot = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
     custom_rules = parse_custom_rules(
         highlight_bases=highlight_bases,
         hide_classes=hide_classes,
@@ -586,12 +598,13 @@ def execute_filter_generate(
             out["cvd_audit"] = audit_theme_cvd(resolved_theme).model_dump(mode="json")
     if result.theme_id != PRESET or sound_pack is not None:
         out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
-    return _shape_filter_output_payload(
+    return _finish_filter_output(
         out,
         text=result.filter_text,
         text_key="filter_text",
         resolved_out=resolved_out,
         include_text=include_text,
+        new_slot=new_slot,
     )
 
 
@@ -697,7 +710,7 @@ def execute_filter_restyle(
     resolved_theme = _resolve_visual_theme(theme, look, cvd_safe=eff_cvd, default_preset=None)
     if not (eff_sound_style or custom_callouts or eff_warm_night or lowpass_hz is not None):
         eff_sound_style = "none"
-    build_ctx = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
+    build_ctx, new_slot = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
     custom_rules = parse_custom_rules(
         highlight_bases=highlight_bases,
         hide_classes=hide_classes,
@@ -765,12 +778,13 @@ def execute_filter_restyle(
     ):
         out["cvd_audit"] = audit_theme_cvd(resolved_theme).model_dump(mode="json")
     out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
-    return _shape_filter_output_payload(
+    return _finish_filter_output(
         out,
         text=result.filter_text,
         text_key="filter_text",
         resolved_out=resolved_out,
         include_text=include_text,
+        new_slot=new_slot,
     )
 
 
@@ -821,7 +835,7 @@ def execute_filter_heal(
     out["source_path"] = str(source_path) if source_path is not None else None
     out["out_path"] = str(resolved_out) if resolved_out is not None else None
     out["filter_dir"] = str(resolved_dir) if resolved_dir is not None else None
-    return _shape_filter_output_payload(
+    return _finish_filter_output(
         out,
         text=report.healed_text,
         text_key="healed_text",
