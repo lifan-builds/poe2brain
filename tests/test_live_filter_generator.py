@@ -706,6 +706,32 @@ def test_preview_error_leaves_existing_install_intact(tmp_path):
     assert existing.read_text() == "# previous"
 
 
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+def test_export_and_install_same_file_wait_for_preview(tmp_path, monkeypatch, preset):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    existing = tmp_path / "chosen.filter"
+    existing.write_text("# previous")
+    options = dict(
+        offline=True,
+        preset=preset,
+        theme="colorblind_safe",
+        out_path=str(existing),
+        install=True,
+        install_dir=str(tmp_path),
+        sound_style="zen_minimal",
+        sound_dir=str(tmp_path / "poe2brain_alerts"),
+    )
+    failed = poe2_filter_generate(**options, preview_html=str(tmp_path))
+    assert "error" in failed
+    assert existing.read_text() == "# previous"
+    assert not (tmp_path / "poe2brain_alerts").exists()
+    result = poe2_filter_generate(**options, musical_key="G", preview_html=str(tmp_path / "p.html"))
+    assert result["validation"]["valid"]
+    assert Path(result["filter_path"]).samefile(existing)
+    assert FilterValidator().validate_file(existing).valid
+    assert (tmp_path / "poe2brain_alerts" / "s_plus.wav").is_file()
+
+
 @pytest.mark.parametrize("destination", ["install", "export", "alias"])
 def test_preview_cannot_replace_filter(tmp_path, destination):
     installed = tmp_path / "chosen.filter"
@@ -965,6 +991,11 @@ def test_filter_reports_new_slot_only_after_success(tmp_path, monkeypatch):
     assert result["validation"]["valid"] and not path.exists()
     assert result["pob_slot"]["status"] == "not_saved"
     assert "hard links unavailable" in result["pob_slot"]["reason"]
+    link = path.with_suffix(".source.json")
+    link.write_text("previous source")
+    assert poe2_filter_generate(**opts)["pob_slot"]["status"] == "kept_existing"
+    assert not path.exists() and link.read_text() == "previous source"
+    link.unlink()
     assert poe2_filter_generate(**opts)["pob_slot"] == {"name": "new", "status": "saved"}
     assert path.read_text() == xml
 

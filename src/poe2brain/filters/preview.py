@@ -139,21 +139,47 @@ def install_filter_bundle(
 ) -> Path:
     dest_dir = resolve_filter_install_dir(target_dir)
     filter_file = filter_install_path(dest_dir, result.filter_name)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-
-    prepare_filter_audio(dest_dir, sound_pack)
-    check = FilterValidator().validate_text(result.filter_text, filter_dir=filter_file.parent)
-    if not check.valid:
-        first_err = next(d for d in check.diagnostics if d.severity == "error")
-        raise RuntimeError(
-            f"Installed filter failed verification ({first_err.code}): {first_err.message}"
-        )
-
-    filter_file.write_text(result.filter_text, encoding="utf-8", newline="\n")
-    result.installed_dir = str(dest_dir)
-    result.filter_path = str(filter_file)
-    result.validation = check
+    save_filter_files(result, installed=filter_file, sound_pack=sound_pack)
     return filter_file
+
+
+def save_filter_files(
+    result: FilterCompileResult,
+    *,
+    installed: Path | None,
+    export: Path | None = None,
+    sound_pack: SoundPackManifest | None = None,
+    sound_dir: str | Path | None = None,
+) -> None:
+    """Check each destination before publishing the filter, once per distinct path."""
+    paths = {path.resolve(): path for path in (export, installed) if path is not None}
+    filter_dirs = dict.fromkeys(path.parent for path in paths.values())
+    if sound_pack:
+        roots = set(filter_dirs)
+        pack_root = export.parent if export else None
+        if sound_dir is not None:
+            folder = Path(sound_dir).expanduser()
+            pack_root = folder.parent if folder.name == sound_pack.pack_id else folder
+        if pack_root is not None:
+            roots.add(pack_root)
+        # Check shared packs first so a conflict leaves new destinations free for a retry.
+        for root in sorted(roots, key=lambda p: not (p / sound_pack.pack_id).exists()):
+            prepare_filter_audio(root, sound_pack)
+        if pack_root is not None:
+            sound_pack.pack_dir = str(pack_root / sound_pack.pack_id)
+    for root in filter_dirs:
+        check = FilterValidator().validate_text(result.filter_text, filter_dir=root)
+        if not check.valid:
+            first_err = next(d for d in check.diagnostics if d.severity == "error")
+            raise RuntimeError(
+                f"Filter failed verification ({first_err.code}): {first_err.message}"
+            )
+        result.validation = check
+    for path in paths.values():
+        write_atomic(path, result.filter_text.encode("utf-8"))
+        result.filter_path = str(path)
+    if installed:
+        result.installed_dir = str(installed.parent)
 
 
 def _encode_clip_data_uri(sound_pack: SoundPackManifest | None, tier_key: str) -> str | None:

@@ -260,7 +260,6 @@ def _maybe_synthesize_sound_pack(
     custom_callouts: Mapping[str, str] | Sequence[str] | str | None = None,
     voice_language: str = "en",
     sound_dir: str | Path | None = None,
-    out_path: str | Path | None = None,
     preview_html: str | Path | None = None,
     install: bool = False,
 ) -> SoundPackManifest | None:
@@ -312,31 +311,20 @@ def _maybe_synthesize_sound_pack(
         custom_callouts=callout_map,
     )
 
-    pack_id: str | None = None
-    output_root = None
-    if sound_dir is not None:
-        sd = Path(sound_dir).expanduser()
-        if sd.name.startswith("poe2brain_"):
-            output_root = sd.parent
-            pack_id = sd.name
-        else:
-            output_root = sd
-    elif out_path is not None:
-        output_root = Path(out_path).expanduser().parent
-
-    # Finish synthesis outside the destination before checking for shared clips.
+    folder = Path(sound_dir).expanduser() if sound_dir is not None else None
+    pack_id = folder.name if folder and folder.name.startswith("poe2brain_") else None
+    # Render previews from the cache. Only publish named packs after preview succeeds.
     with tempfile.TemporaryDirectory() as staging:
         pack = SoundPackGenerator().generate_pack(
             Path(staging), style=style_enum, pack_id=pack_id, params=params
         )
-        if output_root is None:
-            # Optional encoders and speech engines can change the files for the same request.
-            variant = hashlib.sha256(params.model_dump_json().encode())
-            for clip in sorted(Path(pack.pack_dir).iterdir()):
-                if clip.suffix in {".wav", ".mp3"}:
-                    variant.update(clip.name.encode())
-                    variant.update(clip.read_bytes())
-            output_root = get_cache_dir() / "soundpacks" / variant.hexdigest()[:16]
+        # Optional encoders and speech engines can change the files for the same request.
+        variant = hashlib.sha256(params.model_dump_json().encode())
+        for clip in sorted(Path(pack.pack_dir).iterdir()):
+            if clip.suffix in {".wav", ".mp3"}:
+                variant.update(clip.name.encode())
+                variant.update(clip.read_bytes())
+        output_root = get_cache_dir() / "soundpacks" / variant.hexdigest()[:16]
         prepare_filter_audio(output_root, pack)
         pack.pack_dir = str(output_root / pack.pack_id)
         return pack
@@ -422,6 +410,8 @@ def _finish_filter_output(
     if new_slot and out["validation"]["valid"]:
         snapshot, xml = new_slot
         try:
+            if snapshot.with_suffix(".source.json").exists():
+                raise FileExistsError(snapshot)
             write_atomic(snapshot, xml, overwrite=False)
         except FileExistsError:
             out["pob_slot"] = {"name": snapshot.stem, "status": "kept_existing"}
@@ -468,7 +458,7 @@ def execute_filter_generate(
     bypass_cache: bool = False,
 ) -> dict[str, Any]:
     from poe2brain.filters.cn_very_strict import DEFAULT_NAME, PRESET
-    from poe2brain.filters.preview import install_filter_bundle, render_filter_preview_html
+    from poe2brain.filters.preview import render_filter_preview_html, save_filter_files
     from poe2brain.filters.sections import parse_custom_rules
     from poe2brain.filters.themes import audit_theme_cvd, get_visual_theme, parse_look_intent
 
@@ -525,7 +515,6 @@ def execute_filter_generate(
         custom_callouts=custom_callouts,
         voice_language=look_intent.get("voice_language", "en"),
         sound_dir=sound_dir,
-        out_path=out_path,
         preview_html=preview_html,
         install=install,
     )
@@ -541,9 +530,8 @@ def execute_filter_generate(
             use_live_economy=not offline,
             bypass_cache=bypass_cache,
             offline_snapshot=snapshot,
-            output_path=resolved_out,
             filter_name=filter_name,
-            install_dir=target_dir,
+            install_dir=resolved_out.parent if resolved_out else target_dir,
             build_context=build_ctx,
             custom_rules=custom_rules,
             theme=resolved_theme if requested_theme else None,
@@ -563,7 +551,6 @@ def execute_filter_generate(
             min_unique_ex=min_unique_ex,
             build_context=build_ctx,
             custom_rules=custom_rules,
-            output_path=resolved_out,
         )
 
     if cn:
@@ -577,8 +564,9 @@ def execute_filter_generate(
             output_path=preview_path,
         )
 
-    if install:
-        install_filter_bundle(result, target_dir=target_dir, sound_pack=sound_pack)
+    save_filter_files(
+        result, installed=installed, export=resolved_out, sound_pack=sound_pack, sound_dir=sound_dir
+    )
 
     out = result.model_dump(mode="json")
     if cn:
@@ -639,7 +627,7 @@ def execute_filter_restyle(
     overwrite: bool = False,
     include_text: bool = False,
 ) -> dict[str, Any]:
-    from poe2brain.filters.preview import install_filter_bundle, render_filter_preview_html
+    from poe2brain.filters.preview import render_filter_preview_html, save_filter_files
     from poe2brain.filters.sections import parse_custom_rules
     from poe2brain.filters.themes import audit_theme_cvd, get_visual_theme, parse_look_intent
 
@@ -726,7 +714,6 @@ def execute_filter_restyle(
         custom_callouts=custom_callouts,
         voice_language=look_intent.get("voice_language", "en"),
         sound_dir=sound_dir,
-        out_path=out_path,
         preview_html=preview_html,
         install=install,
     )
@@ -744,7 +731,6 @@ def execute_filter_restyle(
         build_context=build_ctx,
         custom_rules=custom_rules,
         filter_name=eff_name,
-        output_path=resolved_out,
         overwrite=overwrite,
     )
 
@@ -765,8 +751,9 @@ def execute_filter_restyle(
             output_path=preview_path,
         )
 
-    if install:
-        install_filter_bundle(result, target_dir=target_dir, sound_pack=sound_pack)
+    save_filter_files(
+        result, installed=installed, export=resolved_out, sound_pack=sound_pack, sound_dir=sound_dir
+    )
 
     out = result.model_dump(mode="json")
     if cn:
