@@ -342,3 +342,22 @@ def test_gem_regressions(shared_pob_service, replay_xml):
         warnings = " ".join(result.warnings)
         assert "18" in warnings and "8" in warnings and "20" in warnings and "5" in warnings
         assert "only affects monsters" in warnings
+
+
+def test_what_if_apply_preserves_main_skill_with_empty_borrow_slots(shared_pob_service, replay_xml):
+    svc = shared_pob_service
+    with svc.ephemeral_slot("apply_main") as slot, svc.ephemeral_slot("donor") as donor:
+        svc.load_build(replay_xml, slot=slot)
+        svc.load_build(replay_xml, slot=donor)
+        before_skill = svc.get_stats(slot=slot).main_skill
+        report = svc.what_if(
+            slot=slot,
+            borrow_from_slot=donor,
+            borrow_slots=[],
+            main_skill_group=2,
+            apply=True,
+        )
+        assert before_skill != "Oil Grenade"
+        assert report.applied is True
+        assert report.no_op is False
+        assert svc.get_stats(slot=slot).main_skill == "Oil Grenade"

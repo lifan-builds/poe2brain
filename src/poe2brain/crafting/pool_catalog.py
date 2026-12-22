@@ -1636,6 +1636,11 @@ class PoolCatalog:
             idx_pm += 1
 
         cat_tag = item.catalyst_type.split()[0].lower() if item.catalyst_type else None
+        rune_effect_lines = {m.raw_text for m in item.mods if m.domain == ModDomain.RUNE}
+        effect_only_runes = bool(rune_effect_lines) and (
+            not item.socketed_runes
+            or all(entry in rune_effect_lines for entry in item.socketed_runes)
+        )
         return CraftingState(
             base=base,
             ilvl=ilvl,
@@ -1645,10 +1650,6 @@ class PoolCatalog:
             catalyst_tag=cat_tag,
             rune_sockets=item.rune_sockets,
             # A combined rune effect can come from several sockets. Keep an unknown
-            # count when Trade2 supplies only effects, without the socketed items.
-            socketed_runes=(
-                None
-                if not item.socketed_runes and any(m.domain == ModDomain.RUNE for m in item.mods)
-                else tuple(item.socketed_runes)
-            ),
+            # count when input supplies only rune effects, without socketed rune identities.
+            socketed_runes=None if effect_only_runes else tuple(item.socketed_runes),
         )

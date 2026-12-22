@@ -160,7 +160,10 @@ def compare_omen_costs(
     )
 
 
-def _retry_p90(c: float, a: float, p: float, q: float) -> float:
+_MAX_EXACT_P90_TERMS = 50_000
+
+
+def _retry_p90(c: float, a: float, p: float, q: float) -> float | None:
     """Cost through first success. Early failures pay c, other attempts pay c+a."""
     tries = compute_confidence_tries(p)["tries_90"]
     if round(a * 10**9) == 0 or q == 1:
@@ -177,13 +180,16 @@ def _retry_p90(c: float, a: float, p: float, q: float) -> float:
     late = early + round(a * unit)
     log_e, log_l = math.log1p(-q), math.log(q - p)
 
+    # The probability of surviving this many failures is below machine precision.
+    last = math.ceil(-40 / math.log1p(-p))
+    max_budget = (tries - 1) * late
+    if min(last, max_budget // early) > _MAX_EXACT_P90_TERMS:
+        return None
+
     def mass(i: int, j: int) -> float:
         return math.exp(
             math.lgamma(i + j + 1) - math.lgamma(i + 1) - math.lgamma(j + 1) + i * log_e + j * log_l
         )
-
-    # The probability of surviving this many failures is below machine precision.
-    last = math.ceil(-40 / math.log1p(-p))
 
     def exceeds(budget: int) -> float:
         # For fixed j, exactly one i lies within an early failure of the boundary.
@@ -195,7 +201,7 @@ def _retry_p90(c: float, a: float, p: float, q: float) -> float:
         )
         return (1 - q) * early_tail + (q - p) * late_tail
 
-    lo, hi = -1, (tries - 1) * late
+    lo, hi = -1, max_budget
     while hi - lo > 1:
         mid = (lo + hi) // 2
         if exceeds(mid) > 0.1 + 1e-12:
@@ -320,12 +326,13 @@ class RetryRoute(BaseModel, extra="forbid", allow_inf_nan=False):
             raise ValueError("Overall success cannot exceed the chance of continuing.")
         materials = self.attempt_ex + q * self.continue_ex
         c = self.base_ex + self.attempt_ex
+        p90 = _retry_p90(c, self.continue_ex, p, q)
         return {
             **self.model_dump(exclude_none=True),
             "success": p,
             "continue_chance": q,
             "ev_ex": (self.base_ex + materials) / p + self.finish_ex,
-            "p90_ex": _retry_p90(c, self.continue_ex, p, q) + self.finish_ex,
+            "p90_ex": p90 + self.finish_ex if p90 is not None else None,
             "base_breakeven_ex": (finished - self.finish_ex) * p - materials
             if finished is not None
             else None,

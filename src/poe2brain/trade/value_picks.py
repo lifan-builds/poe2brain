@@ -1430,14 +1430,17 @@ def _resolve_stat_weights_map(
     if not raw_pairs and base_query is not None:
         q_inner = base_query.get("query") if "query" in base_query else base_query
         if isinstance(q_inner, Mapping):
-            for grp in q_inner.get("stats") or []:
-                if isinstance(grp, Mapping) and grp.get("type") == "weight":
-                    for flt in grp.get("filters") or []:
-                        if isinstance(flt, Mapping) and flt.get("id"):
-                            w = float((flt.get("value") or {}).get("weight", 0.0))
-                            if w != 0:
-                                raw_pairs.append((str(flt["id"]), w, None))
-                    break
+            from poe2brain.trade.ranking import _primary_weight_group
+
+            q_stats = [g for g in (q_inner.get("stats") or []) if isinstance(g, Mapping)]
+            q_sort = base_query.get("sort") if isinstance(base_query.get("sort"), Mapping) else {}
+            grp = _primary_weight_group(q_stats, q_sort)
+            if grp is not None:
+                for flt in grp.get("filters") or []:
+                    if isinstance(flt, Mapping) and flt.get("id"):
+                        w = float((flt.get("value") or {}).get("weight", 0.0))
+                        if w != 0:
+                            raw_pairs.append((str(flt["id"]), w, None))
 
     official_labels = {tid: text for _, tid, text in bundle.official_stats_flat}
     trade_cat = resolve_slot_or_category(category) if category else None

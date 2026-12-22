@@ -422,3 +422,185 @@ Grants 999% increased Quantum Resonance on Tuesdays"""
             targets=["T4 maximum Life"],
             currencies=["Exalted Orb"],
         ).odds(engine)
+
+
+def test_rare_success_route_bounds_p90_and_preserves_ev():
+    from poe2brain.crafting.decision import compare_route_costs
+
+    report = compare_route_costs(
+        from_zero=dict(base_ex=1, attempt_ex=0, continue_ex=1, success=1e-6, continue_chance=0.5)
+    )
+    row = report["from_zero"]
+    assert row["ev_ex"] == pytest.approx(1_500_000.0)
+    assert row["p90_ex"] is None
+
+
+def test_planners_reject_unresolved_affix_sides():
+    from poe2brain.crafting.hypergraph import plan_craft_v2
+    from poe2brain.crafting.planner import CraftingPlanner
+    from poe2brain.trade.item_parser import parse_clipboard_item
+
+    text = """Item Class: Rings
+Rarity: Rare
+Mystery Band
+Gold Ring
+--------
+Item Level: 82
+--------
++60 to maximum Life
+Grants 999% increased Quantum Resonance on Tuesdays"""
+    parsed = parse_clipboard_item(text)
+    with ModPoolEngine() as engine:
+        planner = CraftingPlanner(engine)
+        with pytest.raises(ValueError, match="unknown affix sides"):
+            planner.plan_craft("Gold Ring", 82, ["T4 Fire Resistance"], starting_state=parsed)
+        with pytest.raises(ValueError, match="unknown affix sides"):
+            plan_craft_v2(
+                engine,
+                base="Gold Ring",
+                ilvl=82,
+                want_mods=["T4 Fire Resistance"],
+                starting_state=parsed,
+            )
+
+
+def test_clipboard_rune_effect_only_preserves_unknown_socket_occupancy():
+    from poe2brain.trade.item_parser import parse_clipboard_item
+
+    text = """Item Class: Bows
+Rarity: Rare
+Storm Song
+Zealot Bow
+--------
+Sockets: S S
+--------
+Item Level: 82
+--------
+36% increased Physical Damage (rune)
+--------
++100 to Accuracy Rating"""
+    parsed = parse_clipboard_item(text)
+    with ModPoolEngine() as engine:
+        state = engine.parse_state_from_item(parsed)
+        assert state.rune_sockets == 2
+        assert state.socketed_runes is None
+
+
+def test_weight_groups_reject_hardcore_canonical_default_league(monkeypatch):
+    from poe2brain import config
+    from poe2brain.trade import link_builder
+
+    monkeypatch.setattr(
+        link_builder,
+        "trade_league",
+        lambda lg: config.normalize_league_name(lg, base=f"HC {config.CURRENT_LEAGUE}"),
+    )
+    with pytest.raises(ValueError, match="Softcore Trade"):
+        build_trade_link(category="ring", league="sc", weight_groups=GROUPS, live=False)
+
+
+def test_secondary_weight_group_preserved_in_curation_and_adaptive():
+    from poe2brain.trade.value_picks import _resolve_stat_weights_map
+
+    link = build_trade_link(
+        category="ring",
+        weight_groups=GROUPS,
+        sort={"statgroup.1": "desc"},
+        live=False,
+    )
+    resolved_stat, _, _ = _resolve_stat_weights_map(
+        None,
+        category="ring",
+        base_query=link.trade2_query,
+        bundle=get_default_bundle(),
+    )
+    expected_ids = {f["id"] for f in link.trade2_query["query"]["stats"][1]["filters"]}
+    assert set(resolved_stat) == expected_ids
+
+    from unittest.mock import Mock
+
+    from poe2brain.trade.trade2_client import TradeSearchResponse
+    from poe2brain.trade.upgrade_queries import converge_weighted_trade_query
+
+    client = Mock()
+    client.search.return_value = TradeSearchResponse(id="q", total=12, result=[], trade_url="u")
+    client.fetch.return_value = []
+    conv_body, _, _ = converge_weighted_trade_query(
+        link.trade2_query,
+        league=CURRENT_LEAGUE,
+        client=client,
+        rates={"exalted": 1.0, "divine": 100.0},
+    )
+    assert conv_body["sort"] == {"statgroup.1": "desc"}
+
+
+def test_gem_swap_warnings_handles_disabled_groups_and_active_skill_switches():
+    from types import SimpleNamespace
+
+    from poe2brain.pob.audit_session import gem_swap_warnings
+
+    before = {
+        "stats": SimpleNamespace(level=90),
+        "skills": {
+            "socketGroups": [
+                {
+                    "index": 1,
+                    "enabled": True,
+                    "weaponSet": "Both",
+                    "mainActiveSkillName": "Spark",
+                    "gems": [{"name": "Spark", "level": 20, "quality": 20, "enabled": True}],
+                },
+                {
+                    "index": 2,
+                    "enabled": True,
+                    "weaponSet": "Both",
+                    "mainActiveSkillName": "Spark",
+                    "gems": [{"name": "Spark", "level": 1, "quality": 0, "enabled": True}],
+                },
+                {
+                    "index": 3,
+                    "enabled": True,
+                    "weaponSet": "Both",
+                    "mainActiveSkillName": "Spell Totem",
+                    "gems": [
+                        {"name": "Spell Totem", "level": 20, "quality": 0, "enabled": True},
+                        {"name": "Arc", "level": 20, "quality": 0, "enabled": True},
+                    ],
+                },
+            ]
+        },
+    }
+    after = {
+        "stats": SimpleNamespace(level=90),
+        "skills": {
+            "socketGroups": [
+                {
+                    "index": 1,
+                    "enabled": False,
+                    "weaponSet": "Both",
+                    "mainActiveSkillName": "Spark",
+                    "gems": [{"name": "Spark", "level": 20, "quality": 20, "enabled": True}],
+                },
+                {
+                    "index": 2,
+                    "enabled": True,
+                    "weaponSet": "Both",
+                    "mainActiveSkillName": "Spark",
+                    "gems": [{"name": "Spark", "level": 1, "quality": 0, "enabled": True}],
+                },
+                {
+                    "index": 3,
+                    "enabled": True,
+                    "weaponSet": "Both",
+                    "mainActiveSkillName": "Arc",
+                    "gems": [
+                        {"name": "Spell Totem", "level": 20, "quality": 0, "enabled": True},
+                        {"name": "Arc", "level": 19, "quality": 0, "enabled": True},
+                    ],
+                },
+            ]
+        },
+    }
+    warnings = gem_swap_warnings(before, after)
+    assert not any("Spark" in w for w in warnings)
+    assert any("Arc level decreased from 20 to 19" in w for w in warnings)

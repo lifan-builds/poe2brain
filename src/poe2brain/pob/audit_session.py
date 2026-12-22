@@ -121,38 +121,104 @@ def _curse_warning(name: str, level: int, character_level: int) -> UnmodeledMech
 
 
 def gem_swap_warnings(before: _Record, after: _Record) -> list[str]:
-    """Compare the same enabled gem within its skill, including support quality."""
+    """Compare retained enabled gems within matched skill groups."""
 
-    def gems(snapshot: _Record):
-        occurrences = {}
-        for group in (snapshot.get("skills") or {}).get("socketGroups") or ():
-            if not group.get("enabled", True):
+    def enabled_gems(group: _Record) -> dict[tuple[str, int], _Record]:
+        out: dict[tuple[str, int], _Record] = {}
+        seen: dict[str, int] = {}
+        for gem in group.get("gems") or ():
+            name = gem.get("name") or gem.get("nameSpec")
+            if name and gem.get("enabled", True):
+                seen[name] = seen.get(name, 0) + 1
+                out[(name, seen[name])] = gem
+        return out
+
+    before_all = list((before.get("skills") or {}).get("socketGroups") or ())
+    after_all = list((after.get("skills") or {}).get("socketGroups") or ())
+    before_enabled = [
+        (i, g, enabled_gems(g)) for i, g in enumerate(before_all) if g.get("enabled", True)
+    ]
+    after_enabled = [
+        (i, g, enabled_gems(g)) for i, g in enumerate(after_all) if g.get("enabled", True)
+    ]
+
+    matched_before: dict[int, dict[tuple[str, int], _Record]] = {}
+    used_before: set[int] = set()
+
+    # When the socketGroup table length is preserved (e.g. what_if edits or disabling a group),
+    # match groups directly by stable index before falling back to gem-set overlap.
+    same_table = len(before_all) == len(after_all)
+    before_by_idx = {
+        (g.get("index") if g.get("index") is not None else i): (i, g, gems_map)
+        for i, g, gems_map in before_enabled
+    }
+    if same_table:
+        for ai, ag, agems in after_enabled:
+            a_key = ag.get("index") if ag.get("index") is not None else ai
+            cand = before_by_idx.get(a_key)
+            if cand is not None:
+                bi, bg, bgems = cand
+                if ({k[0] for k in agems} & {k[0] for k in bgems}) or (
+                    ag.get("slot") is not None and ag.get("slot") == bg.get("slot")
+                ):
+                    matched_before[ai] = bgems
+                    used_before.add(bi)
+
+    # Match remaining groups (e.g. added/removed/reordered across compare_slots) by best overlap.
+    for ai, ag, agems in after_enabled:
+        if ai in matched_before:
+            continue
+        a_names = {k[0] for k in agems}
+        best_score: tuple[int, int, int, int] = (0, 0, 0, 0)
+        best_bi: int | None = None
+        best_bgems: dict[tuple[str, int], _Record] | None = None
+        for bi, bg, bgems in before_enabled:
+            if bi in used_before:
                 continue
-            for gem in group.get("gems") or ():
-                name = gem.get("name") or gem.get("nameSpec")
-                if name and gem.get("enabled", True):
-                    key = (group.get("mainActiveSkillName"), name)
-                    occurrences[key] = occurrences.get(key, 0) + 1
-                    yield (*key, occurrences[key]), gem
+            overlap = len(a_names & {k[0] for k in bgems})
+            if overlap == 0:
+                continue
+            exact = sum(
+                1
+                for gk, gm in agems.items()
+                if gk in bgems
+                and gm.get("level") == bgems[gk].get("level")
+                and gm.get("quality") == bgems[gk].get("quality")
+            )
+            same_slot = int(ag.get("slot") == bg.get("slot"))
+            same_ws = int(ag.get("weaponSet") == bg.get("weaponSet"))
+            score = (overlap, same_slot + same_ws, exact, -abs(ai - bi))
+            if best_bi is None or score > best_score:
+                best_score = score
+                best_bi = bi
+                best_bgems = bgems
+        if best_bi is not None and best_bgems is not None:
+            matched_before[ai] = best_bgems
+            used_before.add(best_bi)
 
-    previous = dict(gems(before))
-    current = dict(gems(after))
     path = get_gamedata_db_path()
-    active = [key[1] for key, g in current.items() if not g.get("isSupport")]
+    active = [
+        gk[0]
+        for _, _, agems in after_enabled
+        for gk, g in agems.items()
+        if not g.get("isSupport")
+    ]
     metadata = _lookup_combo_skill_metadata(str(path.resolve()), path.stat().st_mtime_ns, active)
     warnings = []
-    for key, gem in current.items():
-        name = key[1]
-        old = previous.get(key, {})
-        for attribute in ("level", "quality"):
-            value = gem.get(attribute)
-            prior = old.get(attribute)
-            if value is not None and prior is not None and value < prior:
-                warnings.append(f"{name} {attribute} decreased from {prior} to {value}.")
-        meta = metadata.get(name.lower())
-        if meta and _CURSE_CAP in meta["stat_ids"] and gem.get("level"):
-            if warning := _curse_warning(name, int(gem["level"]), after["stats"].level):
-                warnings.append(warning.reason)
+    for ai, _, agems in after_enabled:
+        old_group = matched_before.get(ai, {})
+        for gk, gem in agems.items():
+            name = gk[0]
+            old = old_group.get(gk, {})
+            for attribute in ("level", "quality"):
+                value = gem.get(attribute)
+                prior = old.get(attribute)
+                if value is not None and prior is not None and value < prior:
+                    warnings.append(f"{name} {attribute} decreased from {prior} to {value}.")
+            meta = metadata.get(name.lower())
+            if meta and _CURSE_CAP in meta["stat_ids"] and gem.get("level"):
+                if warning := _curse_warning(name, int(gem["level"]), after["stats"].level):
+                    warnings.append(warning.reason)
     return warnings
 
 

@@ -728,7 +728,18 @@ def converge_weighted_trade_query(
     body = deepcopy(payload)
     query = body["query"]
     query["status"] = {"option": "securable"}
-    body["sort"] = {"statgroup.0": "desc"}
+    selected_idx = next(
+        (
+            int(k[10:])
+            for k in (body.get("sort") or {})
+            if k.startswith("statgroup.")
+            and k[10:].isdigit()
+            and 0 <= int(k[10:]) < len(query["stats"])
+            and query["stats"][int(k[10:])]["type"] == "weight"
+        ),
+        next(i for i, g in enumerate(query["stats"]) if g["type"] == "weight"),
+    )
+    body["sort"] = {f"statgroup.{selected_idx}": "desc"}
     trade = query.setdefault("filters", {}).setdefault("trade_filters", {"filters": {}})["filters"]
     trade.pop("account", None)
     price = trade.setdefault("price", {})
@@ -736,7 +747,7 @@ def converge_weighted_trade_query(
     cap = price.get("max", math.inf)
     hard_floor = price.get("min", min(0.1, cap))
     start_floor = price.get("min", min(1.0, cap))
-    group = query["stats"][0]
+    group = query["stats"][selected_idx]
     bounds = group.setdefault("value", {})
     weights = [term["value"]["weight"] for term in group["filters"] if term["value"]["weight"] > 0]
     if not weights:

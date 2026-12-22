@@ -20,13 +20,13 @@ from pydantic import Field
 
 from poe2brain.config import (
     BUNDLED_DATA_DIR,
+    CN_LEAGUE,
     CN_MARKET_URL,
     CURRENT_LEAGUE,
     DEFAULT_LEAGUE,
     GGG_TRADE2_WEB_BASE_URL,
     GameRealm,
     get_game_realm,
-    normalize_league_name,
     trade_league,
 )
 from poe2brain.http import TRADE_SEARCH_INTERVAL, TradeRateLimited
@@ -1768,10 +1768,7 @@ def build_trade_link(
     realm = get_game_realm()
     is_cn = realm == GameRealm.CN
     resolved_league = trade_league(league)
-    if weight_groups and normalize_league_name(league, base=CURRENT_LEAGUE) not in (
-        CURRENT_LEAGUE,
-        "Standard",
-    ):
+    if weight_groups and resolved_league not in (CURRENT_LEAGUE, "Standard", CN_LEAGUE, "永久"):
         raise ValueError("Multiple weighted groups require Softcore Trade.")
     realm_str = realm.value if realm is not None else "international"
 

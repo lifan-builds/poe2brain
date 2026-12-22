@@ -75,11 +75,11 @@ def compare_craft_routes(
     semi_finished: dict[str, Any] | None = None,
     from_zero: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    from poe2brain.config import CURRENT_LEAGUE, normalize_league_name
+    from poe2brain.config import CN_LEAGUE, CURRENT_LEAGUE, trade_league
     from poe2brain.crafting.decision import compare_route_costs
     from poe2brain.trade.link_builder import build_trade_link
 
-    if normalize_league_name(league, base=CURRENT_LEAGUE) not in (CURRENT_LEAGUE, "Standard"):
+    if trade_league(league) not in (CURRENT_LEAGUE, "Standard", CN_LEAGUE, "永久"):
         raise ValueError("Route comparisons require Softcore Trade.")
     market = None
     if finished_search is not None:
