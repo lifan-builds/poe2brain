@@ -2,6 +2,7 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import hashlib
 import re
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -16,7 +17,12 @@ from poe2brain.config import (
     get_cache_dir,
     get_game_realm,
 )
-from poe2brain.filters.preview import detect_poe2_filter_dir, resolve_filter_install_dir
+from poe2brain.filters.preview import (
+    detect_poe2_filter_dir,
+    filter_install_path,
+    resolve_filter_install_dir,
+    resolve_preview_path,
+)
 from poe2brain.mcp import common
 from poe2brain.models.filters import (
     BuildFilterContext,
@@ -26,6 +32,7 @@ from poe2brain.models.filters import (
     StrictnessTier,
     VisualThemeSpec,
 )
+from poe2brain.pob.slot_state import write_atomic
 from poe2brain.trade.price_snapshot import INTERNATIONAL_PROXY
 
 _NEVERSINK_STRICTNESS_ALIASES: dict[str, StrictnessTier] = {
@@ -229,10 +236,8 @@ def _resolve_build_filter_context(
         # Tailoring must never replace a saved build or its source metadata.
         if target_slot and fast_xml:
             snapshot = common.get_pob_slot_snapshot_path(target_slot)
-            snapshot.parent.mkdir(parents=True, exist_ok=True)
             try:
-                with snapshot.open("x", encoding="utf-8") as handle:
-                    handle.write(fast_xml)
+                write_atomic(snapshot, fast_xml, overwrite=False)
             except FileExistsError:
                 pass
         for s_name in extra_slots:
@@ -324,9 +329,8 @@ def _maybe_synthesize_sound_pack(
     elif out_path is not None:
         output_root = Path(out_path).expanduser().parent
     else:
-        return SoundPackGenerator().generate_pack(
-            get_cache_dir() / "soundpacks", style=style_enum, params=params
-        )
+        variant = hashlib.sha256(params.model_dump_json().encode()).hexdigest()[:16]
+        output_root = get_cache_dir() / "soundpacks" / variant
 
     # Finish synthesis outside the destination before checking for shared clips.
     with tempfile.TemporaryDirectory() as staging:
@@ -451,7 +455,7 @@ def execute_filter_generate(
     include_text: bool = False,
     bypass_cache: bool = False,
 ) -> dict[str, Any]:
-    from poe2brain.filters.cn_very_strict import PRESET
+    from poe2brain.filters.cn_very_strict import DEFAULT_NAME, PRESET
     from poe2brain.filters.preview import install_filter_bundle, render_filter_preview_html
     from poe2brain.filters.sections import parse_custom_rules
     from poe2brain.filters.themes import audit_theme_cvd, get_visual_theme, parse_look_intent
@@ -465,6 +469,13 @@ def execute_filter_generate(
     use_preset = preset == PRESET or strictness == "very-strict"
     if use_preset and strictness and strict_tier != StrictnessTier.VERY_STRICT:
         raise ValueError(f"{PRESET} requires very-strict")
+    filter_name = (
+        filter_name
+        or (resolved_out.stem if resolved_out else None)
+        or (DEFAULT_NAME if use_preset else f"poe2brain_{strict_tier.value}")
+    )
+    installed = filter_install_path(target_dir, filter_name) if target_dir else None
+    preview_path = resolve_preview_path(preview_html, resolved_out, installed)
     if sound_mode not in {"native", "neversink-custom"}:
         raise ValueError("sound_mode must be native or neversink-custom")
     look_intent = parse_look_intent(look)
@@ -528,7 +539,7 @@ def execute_filter_generate(
         )
     else:
         result = gen.generate(
-            filter_name=filter_name or (resolved_out.stem if resolved_out else None),
+            filter_name=filter_name,
             strictness=strict_tier,
             theme=resolved_theme,
             sound_pack=sound_pack,
@@ -546,12 +557,12 @@ def execute_filter_generate(
     if cn:
         result.league = None
 
-    if preview_html is not None:
+    if preview_path is not None:
         render_filter_preview_html(
             resolved_theme,
             result=result,
             sound_pack=sound_pack,
-            output_path=Path(preview_html).expanduser(),
+            output_path=preview_path,
         )
 
     if install:
@@ -664,6 +675,8 @@ def execute_filter_restyle(
         or (resolved_out.stem if resolved_out is not None else None)
         or f"poe2brain_neversink_{inferred_strictness.value}"
     )
+    installed = filter_install_path(target_dir, eff_name) if target_dir else None
+    preview_path = resolve_preview_path(preview_html, resolved_out, installed, source_path)
     if source_path is not None and not overwrite:
         src_resolved = source_path.expanduser().resolve()
         if resolved_out is not None and src_resolved == resolved_out.expanduser().resolve():
@@ -671,13 +684,11 @@ def execute_filter_restyle(
                 f"Refusing to overwrite source filter in place ({resolved_out}). "
                 "Choose a separate output path or pass overwrite=True."
             )
-        if install and target_dir is not None:
-            inst_name = eff_name if eff_name.endswith(".filter") else f"{eff_name}.filter"
-            if src_resolved == (target_dir / inst_name).resolve():
-                raise ValueError(
-                    f"Refusing to overwrite source filter in place ({target_dir / inst_name}). "
-                    "Choose a separate --name / --install-dir or pass overwrite=True."
-                )
+        if installed is not None and src_resolved == installed.resolve():
+            raise ValueError(
+                f"Refusing to overwrite source filter in place ({installed}). "
+                "Choose a separate --name / --install-dir or pass overwrite=True."
+            )
 
     look_intent = parse_look_intent(look)
     eff_cvd = _normalize_cvd_flag(cvd_safe if cvd_safe is not None else look_intent["cvd_safe"])
@@ -732,13 +743,13 @@ def execute_filter_restyle(
             filter_dir=Path(sound_pack.pack_dir).parent,
         )
 
-    if preview_html is not None:
+    if preview_path is not None:
         preview_theme = resolved_theme or get_visual_theme("forbidden_abyss")
         render_filter_preview_html(
             preview_theme,
             result=result,
             sound_pack=sound_pack,
-            output_path=Path(preview_html).expanduser(),
+            output_path=preview_path,
         )
 
     if install:

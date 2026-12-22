@@ -706,6 +706,46 @@ def test_preview_error_leaves_existing_install_intact(tmp_path):
     assert existing.read_text() == "# previous"
 
 
+@pytest.mark.parametrize("destination", ["install", "export", "alias"])
+def test_preview_cannot_replace_filter(tmp_path, destination):
+    installed = tmp_path / "chosen.filter"
+    exported = tmp_path / "export.filter"
+    installed.write_text("# installed")
+    exported.write_text("# exported")
+    preview = exported if destination == "export" else installed
+    if destination == "alias":
+        preview = tmp_path / "preview.html"
+        preview.hardlink_to(installed)
+    response = poe2_filter_generate(
+        offline=True,
+        preset="cn-very-strict",
+        theme="colorblind_safe",
+        filter_name="chosen",
+        install=True,
+        install_dir=str(tmp_path),
+        out_path=str(exported),
+        preview_html=str(preview),
+    )
+    assert "separate HTML preview" in response["error"]
+    assert installed.read_text() == "# installed"
+    assert exported.read_text() == "# exported"
+
+
+@pytest.mark.parametrize("name", ["../outside", "onlinefilters/chosen", r"WeGameFilters\chosen"])
+def test_install_name_cannot_redirect_filter_or_audio(tmp_path, monkeypatch, name):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    result = poe2_filter_generate(
+        offline=True,
+        install=True,
+        install_dir=str(tmp_path / "client"),
+        filter_name=name,
+        sound_style="zen_minimal",
+    )
+    assert "filter name" in result["error"]
+    assert not list(tmp_path.rglob("*.filter"))
+    assert not list(tmp_path.rglob("*.wav"))
+
+
 def test_preset_preview_respects_visual_choice(snapshot, tmp_path):
     preview = tmp_path / "sample.html"
     args = {"preset": "cn-very-strict", "offline_snapshot": str(snapshot)}
@@ -831,6 +871,35 @@ def test_generated_alerts_leave_an_existing_pack_intact(
     assert clip.read_bytes() == b"existing alert"
     assert list(clip.parent.iterdir()) == [clip]
     assert not (dest / "chosen.filter").exists()
+
+
+def test_cached_alerts_keep_distinct_synthesis_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+
+    def generate(key):
+        result = poe2_filter_generate(offline=True, sound_style="zen_minimal", musical_key=key)
+        return Path(result["sound_pack"]["pack_dir"]) / "s_plus.wav"
+
+    first = generate("D")
+    original = first.read_bytes()
+    second = generate("G")
+    assert second.read_bytes() != original
+    assert first.read_bytes() == original
+    assert json.loads((first.parent / "manifest.json").read_text())["params"]["musical_key"] == "D"
+
+
+def test_new_slot_only_publishes_complete_xml(tmp_path):
+    from poe2brain.pob.slot_state import write_atomic
+
+    snapshot = tmp_path / "build.xml"
+    with pytest.raises(UnicodeEncodeError):
+        write_atomic(snapshot, "\ud800", overwrite=False)
+    assert not list(tmp_path.iterdir())
+    write_atomic(snapshot, "<saved/>", overwrite=False)
+    with pytest.raises(FileExistsError):
+        write_atomic(snapshot, "<different/>", overwrite=False)
+    assert snapshot.read_text() == "<saved/>"
+    assert list(tmp_path.iterdir()) == [snapshot]
 
 
 @pytest.mark.parametrize("preset", [None, "cn-very-strict"])

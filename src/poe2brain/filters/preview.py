@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import html
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from poe2brain.config import CN_FILTER_DIR_HELP, DEFAULT_LEAGUE, GameRealm, get_game_realm
 from poe2brain.filters.soundpacks import prepare_filter_audio
@@ -105,6 +105,28 @@ def resolve_filter_install_dir(target_dir: str | Path | None) -> Path:
     return dest_dir
 
 
+def filter_install_path(directory: Path, name: str) -> Path:
+    filename = name if name.endswith(".filter") else f"{name}.filter"
+    path = directory / filename
+    if PureWindowsPath(filename).name != filename or path.is_symlink():
+        raise ValueError("Choose a filter name inside the install directory, without a path.")
+    return path
+
+
+def resolve_preview_path(preview: str | Path | None, *filters: Path | None) -> Path | None:
+    if preview is None:
+        return None
+    path = Path(preview).expanduser()
+    resolved = path.resolve()
+    for other in filters:
+        if other is not None and (
+            resolved == other.resolve()
+            or (path.exists() and other.exists() and path.samefile(other))
+        ):
+            raise ValueError("Choose a separate HTML preview path from the filter.")
+    return path
+
+
 def install_filter_bundle(
     result: FilterCompileResult,
     *,
@@ -112,15 +134,10 @@ def install_filter_bundle(
     sound_pack: SoundPackManifest | None = None,
 ) -> Path:
     dest_dir = resolve_filter_install_dir(target_dir)
+    filter_file = filter_install_path(dest_dir, result.filter_name)
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    fname = (
-        result.filter_name
-        if result.filter_name.endswith(".filter")
-        else f"{result.filter_name}.filter"
-    )
-    filter_file = dest_dir / fname
-    prepare_filter_audio(filter_file.parent, sound_pack)
+    prepare_filter_audio(dest_dir, sound_pack)
     check = FilterValidator().validate_text(result.filter_text, filter_dir=filter_file.parent)
     if not check.valid:
         first_err = next(d for d in check.diagnostics if d.severity == "error")
