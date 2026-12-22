@@ -922,6 +922,7 @@ def pob_nodes_cmd(
             "slot": slot,
             "mode": mode,
             "stat": stat,
+            "dps_source": svc.get_stats(slot=slot).effective_dps_source,
             "count": len(nodes),
             "upgrades": [n.model_dump(mode="json") for n in nodes],
         }
@@ -957,7 +958,10 @@ def pob_nodes_cmd(
             if data.get("trade_url"):
                 console.print(f"[green]Trade2 URL[/green]: {data['trade_url']}")
             return
-        table = Table(title=f"Top Passive Upgrades ({data['mode']} | {data['stat']})")
+        measured = data["stat"]
+        if data.get("dps_source") == "minion" and measured in ("FullDPS", "EffectiveDPS"):
+            measured = "Minion DPS"
+        table = Table(title=f"Top Passive Upgrades ({data['mode']} | {measured})")
         table.add_column("Notable", style="bold cyan")
         table.add_column("Dist", justify="right")
         table.add_column("Full Δ", justify="right")
@@ -968,6 +972,9 @@ def pob_nodes_cmd(
                 n["name"], dist, f"{n['full_path_delta']:+,.1f}", f"{n['per_point_pct']:+.2f}%"
             )
         console.print(table)
+        for n in data.get("upgrades", []):
+            for note in n.get("condition_notes") or []:
+                console.print(f"{n['name']}: {note}", markup=False)
 
     _run_cli(json_output, _compute, _render, lang=lang)
 

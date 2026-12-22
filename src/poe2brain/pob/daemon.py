@@ -1181,6 +1181,7 @@ class Pob2SocketDaemon:
                 "slot": slot,
                 "mode": mode,
                 "stat": stat,
+                "dps_source": svc.get_stats(slot=slot).effective_dps_source,
                 "count": len(nodes),
                 "upgrades": [n.model_dump(mode="json") for n in nodes],
             }

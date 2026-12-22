@@ -17,6 +17,7 @@ from poe2brain.config import (
     require_international,
 )
 from poe2brain.models.builds import (
+    BuildStats,
     CalcBreakdownReport,
     CalcModProvenanceRow,
     CalcSourceTotal,
@@ -109,6 +110,7 @@ class PassiveNodeUpgrade(Poe2Model):
     anoint_emotions: list[str] = Field(default_factory=list)
     ssf_anoint_tier: AnointSsfTier | None = None
     respec_gold_if_swapped: int | None = None
+    condition_notes: list[str] = Field(default_factory=list)
 
 
 class PassiveTreeSearchReport(Poe2Model):
@@ -153,6 +155,12 @@ _NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
 _FAST_ANOINT_OFFENCE_STATS = frozenset({"FullDPS", "EffectiveDPS", "CombinedDPS", "TotalDPS"})
 _FAST_ANOINT_DEFENCE_STATS = frozenset({"TotalEHP", "Life", "EnergyShield", "Armour", "Evasion"})
 _FAST_ANOINT_SUPPORTED_STATS = _FAST_ANOINT_OFFENCE_STATS | _FAST_ANOINT_DEFENCE_STATS
+
+_HIT_RECENTLY_RE = re.compile(r"if you(?:'ve| have) hit recently", re.IGNORECASE)
+_MINION_HIT_RECENTLY_NOTE = (
+    "PoB2 counts 'Hit Recently' as active because the measured minion skill hits. "
+    "In game it needs your own hits."
+)
 
 _WEAPON_LINE_GATES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (
@@ -446,6 +454,26 @@ def _load_sqlite_anoint_recipes() -> tuple[dict[int, list[str]], dict[str, list[
     return by_id, by_name
 
 
+def _is_minion_led(stats: BuildStats) -> bool:
+    """True when the measured skill's damage comes from minions, not from the player."""
+    return (stats.minion_skill_dps or 0.0) > (stats.player_skill_dps or 0.0)
+
+
+def _note_minion_hit_conditions(
+    service: BuildService, slot: str, nodes: list[PassiveNodeUpgrade]
+) -> None:
+    """Mark bonuses PoB2 enables because the minion skill hits, not the player."""
+    affected = [n for n in nodes if any(_HIT_RECENTLY_RE.search(ln) for ln in n.stats)]
+    if not affected or not _is_minion_led(service.get_stats(slot=slot)):
+        return
+    summary = service.bridge.call("get_build_summary", {"slot": slot})
+    cfg_input = (summary.get("config") or {}).get("input") or {}
+    if isinstance(cfg_input, Mapping) and cfg_input.get("conditionHitRecently"):
+        return
+    for node in affected:
+        node.condition_notes.append(_MINION_HIT_RECENTLY_NOTE)
+
+
 def _rank_anoints_fast(
     service: BuildService,
     slot: str,
@@ -453,7 +481,11 @@ def _rank_anoints_fast(
     stat: str,
     top_n: int,
 ) -> list[PassiveNodeUpgrade] | None:
-    """Pre-filter unallocated anointable notables and batch-verify top candidates in PoB2."""
+    """Batch-verify unallocated anointable notables in PoB2.
+
+    Player damage and defence pre-filter the candidates by their text first. That estimate cannot
+    tell what reaches minions, so minion damage measures every candidate.
+    """
     summary = service.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": True})
     base_stats_raw = summary.get("stats") or {}
     stats = _to_build_stats(
@@ -563,6 +595,7 @@ def _rank_anoints_fast(
         k in skill_hay
         for k in ("spectre", "skeleton", "zombie", "minion", "companion", "raging spirit")
     )
+    measure_all = _is_minion_led(stats) and eff_stat in _FAST_ANOINT_OFFENCE_STATS
     has_spell_weapon = any(w in weapon_hay for w in ("wand", "staff", "sceptre", "focus"))
     has_attack_weapon = any(
         w in weapon_hay
@@ -629,6 +662,9 @@ def _rank_anoints_fast(
         if not st_lines:
             continue
         skey = tuple(st_lines)
+        if measure_all:
+            # Equal text can still differ in effect, e.g. inside a jewel's radius.
+            skey += (str(node["id"]),)
         if skey not in by_stat_key:
             sc = _score_anoint_node(
                 st_lines,
@@ -648,7 +684,7 @@ def _rank_anoints_fast(
                 is_es_heavy=is_es_heavy,
             )
             by_stat_key[skey] = [node]
-            if sc > 0.0:
+            if sc > 0.0 or measure_all:
                 scored_keys.append((sc, skey))
         else:
             by_stat_key[skey].append(node)
@@ -657,7 +693,9 @@ def _rank_anoints_fast(
         return None
 
     scored_keys.sort(key=lambda x: -x[0])
-    probe_limit = min(max(top_n * 6, 40), 45, len(scored_keys))
+    probe_limit = (
+        len(scored_keys) if measure_all else min(max(top_n * 6, 40), 45, len(scored_keys))
+    )
     selected_keys = [skey for _, skey in scored_keys[:probe_limit]]
     probe_node_ids = [int(by_stat_key[skey][0]["id"]) for skey in selected_keys]
 
@@ -766,7 +804,7 @@ def _rank_anoints_fast(
             )
 
     if not upgrades:
-        return None
+        return [] if measure_all else None
     upgrades.sort(key=lambda u: (-u.single_node_delta, u.node_id))
     return upgrades[:top_n]
 
@@ -789,7 +827,8 @@ def rank_passive_upgrades(
     ):
         try:
             fast_res = _rank_anoints_fast(service, slot=slot, stat=stat, top_n=top_n)
-            if fast_res:
+            if fast_res is not None:
+                _note_minion_hit_conditions(service, slot, fast_res)
                 return fast_res
         except (Pob2BridgeError, OSError, ValueError, KeyError):
             pass
@@ -839,6 +878,7 @@ def rank_passive_upgrades(
                 respec_gold_if_swapped=respec_swap_gold,
             )
         )
+    _note_minion_hit_conditions(service, slot, out)
     return out
 
 
