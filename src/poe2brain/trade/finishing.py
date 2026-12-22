@@ -164,16 +164,22 @@ def _operators(engine: ModPoolEngine, state: CraftingState) -> Iterator[Operator
 
 
 def semi_recipes(engine: ModPoolEngine, slot: str, ilvl: int) -> dict[str, Any]:
+    from poe2brain.crafting.catalog_data import _CLASS_ALIAS_TO_EXACT_SLUG
+    from poe2brain.knowledge.zh_aliases import translate_zh_query
     from poe2brain.pob.slots import normalize_slot_name
     from poe2brain.trade.item_parser import resolve_slot_or_category
     from poe2brain.trade.link_builder import _TRADE_CAT_TO_MOD_SLUGS
 
     # A slot can span several crafting pools. Resolve each once and label its recipes.
-    canonical = normalize_slot_name(slot)
-    category = resolve_slot_or_category(canonical)
-    if canonical.startswith("Weapon 2"):
+    name = translate_zh_query(slot.strip())
+    canonical = normalize_slot_name(name)
+    if name.lower() in _CLASS_ALIAS_TO_EXACT_SLUG:
+        # Let the crafting catalog resolve the exact class before Trade2 groups it.
+        prefixes = ()
+    elif canonical.startswith("Weapon 2"):
         prefixes = ("Shields_", "Quivers", "Bucklers", "Foci")
     else:
+        category = resolve_slot_or_category(canonical)
         prefixes = tuple(
             prefix
             for key, names in _TRADE_CAT_TO_MOD_SLUGS.items()
@@ -213,7 +219,12 @@ def semi_recipes(engine: ModPoolEngine, slot: str, ilvl: int) -> dict[str, Any]:
                     "boss_omens": {r.boss: r.name for r in spec.omen_rules if r.boss},
                 }
             )
-    return {"slot": slot, "base": None if pools else bases[0].name, "ilvl": ilvl, "recipes": rows}
+    return {
+        "slot": slot,
+        "base": bases[0].name if len(bases) == 1 else None,
+        "ilvl": ilvl,
+        "recipes": rows,
+    }
 
 
 class _Outcome(NamedTuple):

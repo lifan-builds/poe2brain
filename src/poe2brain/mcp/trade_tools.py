@@ -422,19 +422,14 @@ def poe2_currency_price(
         require_text_for_socket_query(query)
         require_live_market(league, query=query, category=category)
         econ = common.get_economy_service()
-        rates = (
-            econ.get_reference_rates(league, force_refresh=True)
-            if bypass_cache
-            else econ.get_reference_rates(league)
-        )
-        freshness = (
-            econ.get_snapshot_freshness(league) if hasattr(econ, "get_snapshot_freshness") else {}
-        )
+        snap = econ._ensure_snapshot(league, force_refresh=bypass_cache)
+        rates = snap.rates
+        freshness = econ.get_snapshot_freshness(league, snap=snap)
         if query.strip().lower() in ("rates", "reference", "all"):
             out_rates = rates.model_dump(mode="json")
             out_rates.update(freshness)
             return out_rates
-        quote = econ.get_price(query, league=league, category=category)
+        quote = econ.get_price(query, league=league, category=category, snap=snap)
         if quote is None:
             raise KeyError(f"No market quote found for {query!r} in {league!r}.")
         out = quote.model_dump(mode="json")
@@ -498,15 +493,11 @@ def poe2_market_scan(
                 limit=limit,
             )
         econ = common.get_economy_service()
-        rates = (
-            econ.get_reference_rates(league, force_refresh=True)
-            if bypass_cache
-            else econ.get_reference_rates(league)
-        )
-        freshness = (
-            econ.get_snapshot_freshness(league) if hasattr(econ, "get_snapshot_freshness") else {}
-        )
+        snap = econ._ensure_snapshot(league, force_refresh=bypass_cache)
+        rates = snap.rates
+        freshness = econ.get_snapshot_freshness(league, snap=snap)
         opps = econ.scan_market_opportunities(
+            snap=snap,
             league=league,
             category=category,
             min_volume_divine=min_volume_divine,

@@ -9,6 +9,7 @@ import re
 import shutil
 import struct
 import subprocess
+import tempfile
 import urllib.request
 import wave
 from collections.abc import Mapping
@@ -832,16 +833,35 @@ def prepare_filter_audio(directory: Path | None, pack: SoundPackManifest | None)
     if directory is None:
         return source.parent
     target = directory / pack.pack_id
-    if source.resolve() != target.resolve():
-        target.mkdir(parents=True, exist_ok=True)
-        files = {"manifest.json"}
-        for clip in pack.clips.values():
-            files.add(clip.filename_wav)
-            if clip.filename_mp3:
-                files.add(clip.filename_mp3)
-        for item in source.iterdir():
-            if item.name in files and item.is_file():
-                shutil.copy2(item, target / item.name)
+    if source.resolve() == target.resolve():
+        return directory
+    files = {clip.filename_wav for clip in pack.clips.values()}
+    files.update(clip.filename_mp3 for clip in pack.clips.values() if clip.filename_mp3)
+    clips = [item for item in source.iterdir() if item.name in files and item.is_file()]
+    if len(clips) != len(files):
+        raise FileNotFoundError(f"Missing generated sound clips in {source}")
+    if target.exists():
+        # Other filters can already depend on these paths.
+        for item in clips:
+            existing = target / item.name
+            if not existing.is_file() or existing.read_bytes() != item.read_bytes():
+                raise FileExistsError(
+                    f"Different sound pack already exists at {target}. "
+                    "Choose a separate poe2brain_ pack name with --sound-dir."
+                )
+        return directory
+
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=directory) as staging:
+        staged = Path(staging) / pack.pack_id
+        staged.mkdir()
+        for item in clips:
+            shutil.copy2(item, staged)
+        manifest = pack.model_copy(update={"pack_dir": str(target)})
+        (staged / "manifest.json").write_text(
+            manifest.model_dump_json(indent=2) + "\n", encoding="utf-8"
+        )
+        staged.rename(target)
     return directory
 
 

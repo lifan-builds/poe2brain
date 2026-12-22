@@ -541,9 +541,6 @@ def execute_filter_generate(
     if cn:
         result.league = None
 
-    if install:
-        install_filter_bundle(result, target_dir=target_dir, sound_pack=sound_pack)
-
     if preview_html is not None:
         render_filter_preview_html(
             resolved_theme,
@@ -551,6 +548,9 @@ def execute_filter_generate(
             sound_pack=sound_pack,
             output_path=Path(preview_html).expanduser(),
         )
+
+    if install:
+        install_filter_bundle(result, target_dir=target_dir, sound_pack=sound_pack)
 
     out = result.model_dump(mode="json")
     if cn:
@@ -728,9 +728,6 @@ def execute_filter_restyle(
             filter_dir=Path(sound_pack.pack_dir).parent,
         )
 
-    if install:
-        install_filter_bundle(result, target_dir=target_dir, sound_pack=sound_pack)
-
     if preview_html is not None:
         preview_theme = resolved_theme or get_visual_theme("forbidden_abyss")
         render_filter_preview_html(
@@ -739,6 +736,9 @@ def execute_filter_restyle(
             sound_pack=sound_pack,
             output_path=Path(preview_html).expanduser(),
         )
+
+    if install:
+        install_filter_bundle(result, target_dir=target_dir, sound_pack=sound_pack)
 
     out = result.model_dump(mode="json")
     if cn:

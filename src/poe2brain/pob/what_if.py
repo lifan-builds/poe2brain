@@ -501,25 +501,20 @@ def _split_character_level(
 ) -> tuple[dict[str, Any], int | None]:
     """Level is a character edit. An explicit top-level level takes precedence."""
     eff_config: dict[str, Any] = dict(set_config) if set_config else {}
-    eff_level: int | None = level
-    if eff_level is not None:
-        eff_config.pop("level", None)
-    elif "level" in eff_config:
-        raw_lvl = eff_config.pop("level")
-        if isinstance(raw_lvl, bool) or not isinstance(raw_lvl, (int, float)):
-            try:
-                eff_level = int(str(raw_lvl).strip())
-            except ValueError as exc:
-                raise ValueError(
-                    f"Invalid level value {raw_lvl!r} (expected integer 1..100)."
-                ) from exc
-        else:
-            eff_level = int(raw_lvl)
-    if eff_level is not None:
-        if isinstance(eff_level, bool) or not (1 <= int(eff_level) <= 100):
-            raise ValueError(f"Invalid character level {eff_level!r}; must be an integer 1..100.")
-        eff_level = int(eff_level)
-    return eff_config, eff_level
+    if level is None and "level" not in eff_config:
+        return eff_config, None
+    nested = eff_config.pop("level", None)
+    value = level if level is not None else nested
+    if isinstance(value, str) and value.strip().isdecimal():
+        value = int(value)
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not 1 <= value <= 100
+        or (isinstance(value, float) and not value.is_integer())
+    ):
+        raise ValueError(f"Invalid character level {value!r}, expected an integer 1..100.")
+    return eff_config, int(value)
 
 
 def what_if(

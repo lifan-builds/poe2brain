@@ -690,6 +690,22 @@ def test_snapshot_cli_with_explicit_policy_and_conflicting_preset(snapshot):
     assert conflict.exit_code != 0 and "requires very-strict" in conflict.stdout
 
 
+def test_preview_error_leaves_existing_install_intact(tmp_path):
+    existing = tmp_path / "chosen.filter"
+    existing.write_text("# previous")
+    response = poe2_filter_generate(
+        offline=True,
+        preset="cn-very-strict",
+        theme="colorblind_safe",
+        filter_name="chosen",
+        install=True,
+        install_dir=str(tmp_path),
+        preview_html=str(tmp_path),
+    )
+    assert "error" in response
+    assert existing.read_text() == "# previous"
+
+
 def test_preset_preview_respects_visual_choice(snapshot, tmp_path):
     preview = tmp_path / "sample.html"
     args = {"preset": "cn-very-strict", "offline_snapshot": str(snapshot)}
@@ -795,7 +811,10 @@ def test_install_checks_required_clips_at_destination(tmp_path, preset, separate
 
 @pytest.mark.parametrize("preset", [None, "cn-very-strict"])
 @pytest.mark.parametrize("layout", ["inline", "separate", "staged"])
-def test_generated_audio_references_resolve_beside_each_filter(tmp_path, preset, layout):
+def test_generated_audio_references_resolve_beside_each_filter(
+    tmp_path, monkeypatch, preset, layout
+):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
     options = dict(offline=True, preset=preset, sound_style="zen_minimal", include_text=True)
     paths = []
     if layout != "inline":
@@ -815,6 +834,14 @@ def test_generated_audio_references_resolve_beside_each_filter(tmp_path, preset,
         roots.add(path.parent)
     for root in roots:
         assert all((root / name).stat().st_size > 0 for name in refs)
+    if layout == "staged":
+        clip = paths[0].parent / next(iter(refs))
+        clip.write_bytes(b"another filter's alert")
+        paths[0].write_text("# previous")
+        error = poe2_filter_generate(**options)
+        assert "Different sound pack" in error["error"]
+        assert clip.read_bytes() == b"another filter's alert"
+        assert paths[0].read_text() == "# previous"
 
 
 @pytest.mark.parametrize("preset", [None, "cn-very-strict"])

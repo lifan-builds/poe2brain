@@ -685,7 +685,9 @@ def test_custom_evaluator_resolves_build_semantics(tmp_path, source_type):
 
 
 @pytest.mark.parametrize("keep_shared", [True, False])
-def test_market_outage_preserves_observation_age_and_recovers(tmp_path, keep_shared):
+def test_market_outage_preserves_observation_age_and_recovers(tmp_path, keep_shared, monkeypatch):
+    from poe2brain.mcp import trade_tools
+
     now = 1_800_000_000
     rate = 400
     requests = []
@@ -729,10 +731,16 @@ def test_market_outage_preserves_observation_age_and_recovers(tmp_path, keep_sha
         now += 1771
         rate = None
         with reader() as offline:
-            info = offline.get_snapshot_freshness()
+            monkeypatch.setattr("poe2brain.mcp.common.get_economy_service", lambda: offline)
+            cli = CliRunner().invoke(app, ["econ", "price", "divine", "--json"])
+            assert cli.exit_code == 0, cli.output
+            info = json.loads(cli.stdout)
             assert info["fetched_at"] == observed
             assert info["data_age_seconds"] == 1801 and info["stale"]
-            assert offline._snapshots[DEFAULT_LEAGUE].rates.divine_exalted == 400
+            assert info["exalted"] == info["reference_rates"]["divine_exalted"] == 400
+            assert requests == ["ReferenceCurrencies", "Items"]
+            requests.clear()
+            assert trade_tools.poe2_currency_price("divine")["stale"]
         assert requests == ["ReferenceCurrencies", "Items"]
         if keep_shared:
             assert shared.read_bytes() == original
@@ -752,6 +760,45 @@ def test_market_outage_preserves_observation_age_and_recovers(tmp_path, keep_sha
         assert requests == []
 
 
+def test_divine_history_uses_scout_items_clock_when_other_feeds_are_older(tmp_path):
+    now = 1_800_000_000 - 300
+
+    def fetch(request):
+        if request.url.path.endswith("/ReferenceCurrencies"):
+            return httpx.Response(200, json=[{"ApiId": "divine", "RelativePrice": 400}])
+        if request.url.path.endswith("/Items"):
+            logs = [{"Time": now - 86400, "Price": 320}, {"Time": now, "Price": 400}]
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "ApiId": "divine",
+                        "Text": "Divine Orb",
+                        "CurrentPrice": 400,
+                        "PriceLogs": logs,
+                    }
+                ],
+            )
+        return httpx.Response(200, json={"lines": []})
+
+    with (
+        closing(Poe2HttpClient(sync_transport=httpx.MockTransport(fetch))) as http,
+        EconomyService(
+            cache_dir=tmp_path,
+            http_client=http,
+            now_fn=lambda: now,
+            ttl_seconds=600,
+            ninja_exchange_types=("Currency",),
+            remote_snapshot_manifest_url="",
+        ) as econ,
+    ):
+        econ.get_exchange_overview("Currency")
+        now += 300
+        snap = econ._ensure_snapshot(DEFAULT_LEAGUE)
+        assert snap.fetched_at == now - 300
+        assert snap.daily_divine_change_pct == 25
+
+
 @pytest.mark.parametrize("build", [XML, AMAZON], ids=["spark", "ice-shot"])
 def test_batch_config_level_matches_standalone_and_restores_baseline(private_pob_service, build):
     svc = private_pob_service
@@ -760,7 +807,7 @@ def test_batch_config_level_matches_standalone_and_restores_baseline(private_pob
     candidates = [
         {"level": 60},
         {"set_config": {"level": 60}},
-        {"level": 60, "set_config": {"level": 70}},
+        {"level": 60, "set_config": {"level": 70.5}},
         {"set_config": {"level": "70", "conditionSurrounded": False}},
     ]
     original = json.dumps(candidates)
@@ -779,7 +826,7 @@ def test_batch_config_level_matches_standalone_and_restores_baseline(private_pob
     assert svc.get_stats() == baseline and svc.export_build(fmt="xml") == before
 
 
-@pytest.mark.parametrize("invalid", [0, 101, True, "unknown"])
+@pytest.mark.parametrize("invalid", [0, 101, 100.5, 45.5, True, "unknown"])
 def test_invalid_nested_level_rejected_before_simulation(invalid):
     with pytest.raises(ValueError, match="level"):
         compare_variants(Mock(), [{"set_config": {"level": invalid}}])
