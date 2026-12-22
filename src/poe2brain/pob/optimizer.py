@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
@@ -17,7 +19,6 @@ from poe2brain.config import (
     require_international,
 )
 from poe2brain.models.builds import (
-    BuildStats,
     CalcBreakdownReport,
     CalcModProvenanceRow,
     CalcSourceTotal,
@@ -156,11 +157,22 @@ _FAST_ANOINT_OFFENCE_STATS = frozenset({"FullDPS", "EffectiveDPS", "CombinedDPS"
 _FAST_ANOINT_DEFENCE_STATS = frozenset({"TotalEHP", "Life", "EnergyShield", "Armour", "Evasion"})
 _FAST_ANOINT_SUPPORTED_STATS = _FAST_ANOINT_OFFENCE_STATS | _FAST_ANOINT_DEFENCE_STATS
 
-_HIT_RECENTLY_RE = re.compile(r"if you(?:'ve| have) hit recently", re.IGNORECASE)
+_LOG = logging.getLogger(__name__)
+_HIT_RECENTLY_RE = re.compile(
+    r"if you(?:'ve| have) hit (?:an enemy |a cursed enemy )?recently", re.IGNORECASE
+)
 _MINION_HIT_RECENTLY_NOTE = (
     "PoB2 counts 'Hit Recently' as active because the measured minion skill hits. "
     "In game it needs your own hits."
 )
+# PoB2 config options that say the player hits: each one also sets "Hit Recently".
+_PLAYER_HIT_CONFIG = (
+    "conditionHitRecently",
+    "conditionHitSpellRecently",
+    "conditionHitMeleeRecently",
+    "conditionHitProjectileRecently",
+)
+_ANOINT_BATCH_SIZE = 50
 
 _WEAPON_LINE_GATES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (
@@ -454,24 +466,212 @@ def _load_sqlite_anoint_recipes() -> tuple[dict[int, list[str]], dict[str, list[
     return by_id, by_name
 
 
-def _is_minion_led(stats: BuildStats) -> bool:
-    """True when the measured skill's damage comes from minions, not from the player."""
-    return (stats.minion_skill_dps or 0.0) > (stats.player_skill_dps or 0.0)
+def _minions_lead_damage(raw_stats: Mapping[str, Any]) -> bool:
+    """True when minions deal most of the ranked damage.
+
+    With Full DPS that is their share of all included skills, otherwise the selected skill decides.
+    """
+    full_dps = float(raw_stats.get("FullDPS") or 0.0)
+    if full_dps > 0:
+        return float(raw_stats.get("MinionFullDPS") or 0.0) > full_dps / 2
+    minion_dps = float(raw_stats.get("MinionSkillDPS") or 0.0)
+    return minion_dps > float(raw_stats.get("PlayerSkillDPS") or 0.0)
+
+
+class _AnointMeasurementError(Pob2BridgeError):
+    """PoB2 left anoints unmeasured, so an empty ranking would not mean "no gain"."""
 
 
 def _note_minion_hit_conditions(
-    service: BuildService, slot: str, nodes: list[PassiveNodeUpgrade]
+    nodes: Sequence[PassiveNodeUpgrade], summary: Mapping[str, Any]
 ) -> None:
-    """Mark bonuses PoB2 enables because the minion skill hits, not the player."""
-    affected = [n for n in nodes if any(_HIT_RECENTLY_RE.search(ln) for ln in n.stats)]
-    if not affected or not _is_minion_led(service.get_stats(slot=slot)):
+    """Mark bonuses PoB2 enables because the minion skill hits, not the player.
+
+    `summary` is the `get_build_summary` response of the ranked build.
+    """
+    stats = summary.get("stats") or {}
+    if not _minions_lead_damage(stats) or stats.get("PlayerSkillDPS"):
         return
-    summary = service.bridge.call("get_build_summary", {"slot": slot})
     cfg_input = (summary.get("config") or {}).get("input") or {}
-    if isinstance(cfg_input, Mapping) and cfg_input.get("conditionHitRecently"):
+    if isinstance(cfg_input, Mapping) and any(cfg_input.get(k) for k in _PLAYER_HIT_CONFIG):
         return
-    for node in affected:
-        node.condition_notes.append(_MINION_HIT_RECENTLY_NOTE)
+    for node in nodes:
+        if any(_HIT_RECENTLY_RE.search(line) for line in node.stats):
+            node.condition_notes.append(_MINION_HIT_RECENTLY_NOTE)
+
+
+def _measure_anoint_candidates(
+    service: BuildService,
+    slot: str,
+    *,
+    eff_stat: str,
+    selected_keys: Sequence[tuple[str, ...]],
+    probe_node_ids: Sequence[int],
+    base_val: float,
+    top_n: int,
+) -> list[tuple[tuple[str, ...], float, float]]:
+    """Gain and percentage of each pre-filtered candidate that raises the stat."""
+    eval_pairs: list[tuple[tuple[str, ...], float, float]] = []
+    used_fast_rpc = False
+    try:
+        fast_wrapper = service.bridge.call(
+            "call_batch",
+            {
+                "calls": [
+                    {
+                        "method": "rank_anoint_candidates",
+                        "params": {
+                            "slot": slot,
+                            "stat": eff_stat,
+                            "nodeIds": probe_node_ids,
+                            "topN": top_n,
+                        },
+                    }
+                ]
+            },
+            timeout=max(service.bridge.request_timeout, 60.0),
+        )
+        wrapper_results = fast_wrapper.get("results") or []
+        first_item = wrapper_results[0] if wrapper_results else None
+        fast_batch = (
+            first_item.get("result")
+            if isinstance(first_item, Mapping) and first_item.get("ok")
+            else None
+        )
+        fast_rows = fast_batch.get("results") if isinstance(fast_batch, Mapping) else None
+        if isinstance(fast_rows, list) and len(fast_rows) == len(selected_keys):
+            used_fast_rpc = True
+            for skey, row in zip(selected_keys, fast_rows, strict=False):
+                if not isinstance(row, Mapping) or not row.get("ok"):
+                    continue
+                delta_val = float(row.get("delta") or 0.0)
+                if delta_val <= 0.001:
+                    continue
+                pct_val = (
+                    float(row["pct"])
+                    if row.get("pct") is not None
+                    else ((delta_val / base_val * 100.0) if base_val > 0 else 0.0)
+                )
+                eval_pairs.append((skey, delta_val, pct_val))
+    except Exception:
+        used_fast_rpc = False
+
+    if not used_fast_rpc:
+        calls = [
+            {
+                "method": "diff_passive_nodes",
+                "params": {"slot": slot, "addNodeIds": [nid]},
+            }
+            for nid in probe_node_ids
+        ]
+        batch_res = service.bridge.call(
+            "call_batch",
+            {"calls": calls},
+            timeout=max(service.bridge.request_timeout, 60.0),
+        )
+        results = batch_res.get("results") or []
+        for skey, item in zip(selected_keys, results, strict=False):
+            if not isinstance(item, Mapping) or not item.get("ok"):
+                continue
+            res = item.get("result") or {}
+            delta_map = res.get("delta") or {}
+            pct_map = res.get("pctChange") or {}
+            delta_val = float(delta_map.get(eff_stat, delta_map.get("EffectiveDPS", 0.0)) or 0.0)
+            if delta_val <= 0.001:
+                continue
+            pct_val = (
+                float(pct_map[eff_stat])
+                if eff_stat in pct_map and pct_map[eff_stat] is not None
+                else ((delta_val / base_val * 100.0) if base_val > 0 else 0.0)
+            )
+            eval_pairs.append((skey, delta_val, pct_val))
+    return eval_pairs
+
+
+def _measure_every_anoint(
+    service: BuildService,
+    slot: str,
+    *,
+    stat: str,
+    node_ids: Sequence[int],
+    base_val: float,
+    top_n: int,
+) -> dict[int, tuple[float, float]]:
+    """Gain and percentage of every anoint that raises `stat`, by node id.
+
+    Small batches keep each call far below the bridge and daemon time limits. A lost connection is
+    an error, not a retry: PoB2 restarts with an empty build, whose values would look like results.
+    """
+
+    def _call(calls: list[dict[str, Any]]) -> list[Any]:
+        try:
+            response = service.bridge.call(
+                "call_batch", {"calls": calls}, timeout=max(service.bridge.request_timeout, 60.0)
+            )
+        except (Pob2BridgeError, OSError) as exc:
+            raise _AnointMeasurementError(
+                f"PoB2 stopped after {done} of {len(node_ids)} anoints: {exc}",
+                code=getattr(exc, "code", None),
+                timed_out=getattr(exc, "timed_out", False),
+            ) from exc
+        results = response.get("results") or []
+        if len(results) != len(calls):
+            raise _AnointMeasurementError(f"PoB2 answered {len(results)} of {len(calls)} calls")
+        return results
+
+    def _check_build(measured_base: Any) -> None:
+        if not math.isclose(float(measured_base or 0.0), base_val, rel_tol=1e-6):
+            raise _AnointMeasurementError(
+                f"The build in slot {slot!r} changed while its anoints were measured; run it again"
+            )
+
+    done = 0
+    gains: dict[int, tuple[float, float]] = {}
+    failed: list[int] = []
+
+    def _record(nid: int, delta: Any, pct: Any) -> None:
+        gain = float(delta or 0.0)
+        if gain > 0.001:
+            gains[nid] = (gain, float(pct or 0.0))
+
+    for start in range(0, len(node_ids), _ANOINT_BATCH_SIZE):
+        batch = list(node_ids[start : start + _ANOINT_BATCH_SIZE])
+        params = {"slot": slot, "stat": stat, "nodeIds": batch, "topN": top_n, "exact": True}
+        reply = _call([{"method": "rank_anoint_candidates", "params": params}])[0]
+        if not reply.get("ok"):
+            raise _AnointMeasurementError(f"PoB2 could not rank anoints: {reply.get('error')}")
+        _check_build(reply["result"].get("baseValue"))
+        rows = {row.get("nodeId"): row for row in reply["result"].get("results") or []}
+        for nid in batch:
+            row = rows.get(nid) or {}
+            if row.get("ok"):
+                _record(nid, row.get("delta"), row.get("pct"))
+            else:
+                failed.append(nid)
+        done += len(batch)
+
+    unmeasured = 0
+    for start in range(0, len(failed), _ANOINT_BATCH_SIZE):
+        batch = failed[start : start + _ANOINT_BATCH_SIZE]
+        replies = _call(
+            [
+                {"method": "diff_passive_nodes", "params": {"slot": slot, "addNodeIds": [nid]}}
+                for nid in batch
+            ]
+        )
+        for nid, reply in zip(batch, replies, strict=True):
+            if not reply.get("ok"):
+                unmeasured += 1
+                continue
+            diff = reply["result"]
+            _check_build((diff.get("before") or {}).get(stat))
+            _record(nid, diff["delta"].get(stat), (diff.get("pctChange") or {}).get(stat))
+    if unmeasured:
+        message = f"PoB2 could not measure {unmeasured} of {len(node_ids)} anoints"
+        if not gains:
+            raise _AnointMeasurementError(message)
+        _LOG.warning("%s; the ranking leaves them out", message)
+    return gains
 
 
 def _rank_anoints_fast(
@@ -484,7 +684,7 @@ def _rank_anoints_fast(
     """Batch-verify unallocated anointable notables in PoB2.
 
     Player damage and defence pre-filter the candidates by their text first. That estimate cannot
-    tell what reaches minions, so minion damage measures every candidate.
+    tell what reaches minions, so when they lead the damage every candidate is measured.
     """
     summary = service.bridge.call("get_build_summary", {"slot": slot, "includeItemRaw": True})
     base_stats_raw = summary.get("stats") or {}
@@ -496,7 +696,12 @@ def _rank_anoints_fast(
         config=summary.get("config"),
     )
     eff_stat = stat
-    if eff_stat in ("FullDPS", "EffectiveDPS"):
+    if eff_stat in ("FullDPS", "EffectiveDPS") or (
+        # Minions leave the player's own CombinedDPS and TotalDPS at 0.
+        eff_stat in _FAST_ANOINT_OFFENCE_STATS
+        and not base_stats_raw.get(eff_stat)
+        and _minions_lead_damage(base_stats_raw)
+    ):
         full_val = float(base_stats_raw.get("FullDPS") or 0.0)
         eff_stat = "FullDPS" if full_val > 0 else "EffectiveDPS"
     base_val = float(base_stats_raw.get(eff_stat) or 0.0)
@@ -595,7 +800,9 @@ def _rank_anoints_fast(
         k in skill_hay
         for k in ("spectre", "skeleton", "zombie", "minion", "companion", "raging spirit")
     )
-    measure_all = _is_minion_led(stats) and eff_stat in _FAST_ANOINT_OFFENCE_STATS
+    measure_all = eff_stat in _FAST_ANOINT_OFFENCE_STATS and _minions_lead_damage(base_stats_raw)
+    if top_n > 30 and not measure_all:
+        return None
     has_spell_weapon = any(w in weapon_hay for w in ("wand", "staff", "sceptre", "focus"))
     has_attack_weapon = any(
         w in weapon_hay
@@ -699,80 +906,25 @@ def _rank_anoints_fast(
     selected_keys = [skey for _, skey in scored_keys[:probe_limit]]
     probe_node_ids = [int(by_stat_key[skey][0]["id"]) for skey in selected_keys]
 
-    eval_pairs: list[tuple[tuple[str, ...], float, float]] = []
-    used_fast_rpc = False
-    try:
-        fast_wrapper = service.bridge.call(
-            "call_batch",
-            {
-                "calls": [
-                    {
-                        "method": "rank_anoint_candidates",
-                        "params": {
-                            "slot": slot,
-                            "stat": eff_stat,
-                            "nodeIds": probe_node_ids,
-                            "topN": top_n,
-                        },
-                    }
-                ]
-            },
-            timeout=max(service.bridge.request_timeout, 60.0),
+    if measure_all:
+        gains = _measure_every_anoint(
+            service, slot, stat=eff_stat, node_ids=probe_node_ids, base_val=base_val, top_n=top_n
         )
-        wrapper_results = fast_wrapper.get("results") or []
-        first_item = wrapper_results[0] if wrapper_results else None
-        fast_batch = (
-            first_item.get("result")
-            if isinstance(first_item, Mapping) and first_item.get("ok")
-            else None
-        )
-        fast_rows = fast_batch.get("results") if isinstance(fast_batch, Mapping) else None
-        if isinstance(fast_rows, list) and len(fast_rows) == len(selected_keys):
-            used_fast_rpc = True
-            for skey, row in zip(selected_keys, fast_rows, strict=False):
-                if not isinstance(row, Mapping) or not row.get("ok"):
-                    continue
-                delta_val = float(row.get("delta") or 0.0)
-                if delta_val <= 0.001:
-                    continue
-                pct_val = (
-                    float(row["pct"])
-                    if row.get("pct") is not None
-                    else ((delta_val / base_val * 100.0) if base_val > 0 else 0.0)
-                )
-                eval_pairs.append((skey, delta_val, pct_val))
-    except Exception:
-        used_fast_rpc = False
-
-    if not used_fast_rpc:
-        calls = [
-            {
-                "method": "diff_passive_nodes",
-                "params": {"slot": slot, "addNodeIds": [nid]},
-            }
-            for nid in probe_node_ids
+        eval_pairs = [
+            (skey, *gains[nid])
+            for skey, nid in zip(selected_keys, probe_node_ids, strict=True)
+            if nid in gains
         ]
-        batch_res = service.bridge.call(
-            "call_batch",
-            {"calls": calls},
-            timeout=max(service.bridge.request_timeout, 60.0),
+    else:
+        eval_pairs = _measure_anoint_candidates(
+            service,
+            slot,
+            eff_stat=eff_stat,
+            selected_keys=selected_keys,
+            probe_node_ids=probe_node_ids,
+            base_val=base_val,
+            top_n=top_n,
         )
-        results = batch_res.get("results") or []
-        for skey, item in zip(selected_keys, results, strict=False):
-            if not isinstance(item, Mapping) or not item.get("ok"):
-                continue
-            res = item.get("result") or {}
-            delta_map = res.get("delta") or {}
-            pct_map = res.get("pctChange") or {}
-            delta_val = float(delta_map.get(eff_stat, delta_map.get("EffectiveDPS", 0.0)) or 0.0)
-            if delta_val <= 0.001:
-                continue
-            pct_val = (
-                float(pct_map[eff_stat])
-                if eff_stat in pct_map and pct_map[eff_stat] is not None
-                else ((delta_val / base_val * 100.0) if base_val > 0 else 0.0)
-            )
-            eval_pairs.append((skey, delta_val, pct_val))
 
     upgrades: list[PassiveNodeUpgrade] = []
     for skey, delta_val, pct_val in eval_pairs:
@@ -806,6 +958,7 @@ def _rank_anoints_fast(
     if not upgrades:
         return [] if measure_all else None
     upgrades.sort(key=lambda u: (-u.single_node_delta, u.node_id))
+    _note_minion_hit_conditions(upgrades[:top_n], summary)
     return upgrades[:top_n]
 
 
@@ -822,14 +975,14 @@ def rank_passive_upgrades(
     if (
         mode == "anoint"
         and not include_keystones
-        and top_n <= 30
         and stat in _FAST_ANOINT_SUPPORTED_STATS
     ):
         try:
             fast_res = _rank_anoints_fast(service, slot=slot, stat=stat, top_n=top_n)
             if fast_res is not None:
-                _note_minion_hit_conditions(service, slot, fast_res)
                 return fast_res
+        except _AnointMeasurementError:
+            raise
         except (Pob2BridgeError, OSError, ValueError, KeyError):
             pass
 
@@ -878,7 +1031,13 @@ def rank_passive_upgrades(
                 respec_gold_if_swapped=respec_swap_gold,
             )
         )
-    _note_minion_hit_conditions(service, slot, out)
+    if any(_HIT_RECENTLY_RE.search(line) for node in out for line in node.stats):
+        try:
+            summary = service.bridge.call("get_build_summary", {"slot": slot})
+            _note_minion_hit_conditions(out, summary)
+        except Pob2BridgeError as exc:
+            # The ranking is complete; only its explanation is missing.
+            _LOG.warning("Could not check which hits enable 'Hit Recently': %s", exc)
     return out
 
 
@@ -1372,6 +1531,7 @@ def find_megalomaniac_upgrades(
                 "single_node_pct": round(n.single_node_pct, 2),
                 "stats": n.stats[:3],
                 "trade2_stat_id": stat_id,
+                "condition_notes": n.condition_notes,
             }
         )
 

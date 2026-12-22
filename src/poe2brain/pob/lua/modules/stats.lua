@@ -256,6 +256,24 @@ return function(ctx)
 				TotalEHP = safeNum(out.Minion.TotalEHP, 0),
 			}
 		end
+		if env and fullDps > 0 and type(out.SkillDPS) == "table" then
+			-- PoB2 lists a minion's share of Full DPS as "<minion name>: <attack>".
+			local prefixes = {}
+			for _, skill in ipairs(env.player.activeSkillList or {}) do
+				local data = skill.minion and skill.minion.minionData
+				if data and data.name then prefixes[data.name .. ": "] = true end
+			end
+			local total = 0
+			for _, entry in ipairs(out.SkillDPS) do
+				for prefix in pairs(prefixes) do
+					if tostring(entry.skillPart):sub(1, #prefix) == prefix then
+						total = total + safeNum(entry.dps, 0) * safeNum(entry.count, 1)
+						break
+					end
+				end
+			end
+			res.MinionFullDPS = total
+		end
 		res.EffectiveDPS = (fullDps > 0 and fullDps) or math.max(playerEff, minionEff)
 		res.EffectiveDPSSource = fullDps > 0 and "full_dps"
 			or minionEff > playerEff and "minion"

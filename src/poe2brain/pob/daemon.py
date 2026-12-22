@@ -1169,6 +1169,7 @@ class Pob2SocketDaemon:
                 out = dict(rep.model_dump(mode="json"))
                 out["mode"] = "search"
                 return out
+            dps_source = svc.get_stats(slot=slot).effective_dps_source
             nodes = svc.rank_passive_upgrades(
                 slot=slot,
                 mode=mode,
@@ -1181,7 +1182,7 @@ class Pob2SocketDaemon:
                 "slot": slot,
                 "mode": mode,
                 "stat": stat,
-                "dps_source": svc.get_stats(slot=slot).effective_dps_source,
+                "dps_source": dps_source,
                 "count": len(nodes),
                 "upgrades": [n.model_dump(mode="json") for n in nodes],
             }

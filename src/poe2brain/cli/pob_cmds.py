@@ -910,6 +910,7 @@ def pob_nodes_cmd(
             out = rep.model_dump(mode="json")
             out["mode"] = "megalomaniac"
             return out
+        dps_source = svc.get_stats(slot=slot).effective_dps_source
         nodes = svc.rank_passive_upgrades(
             slot=slot,
             mode=mode,  # type: ignore[arg-type]
@@ -922,7 +923,7 @@ def pob_nodes_cmd(
             "slot": slot,
             "mode": mode,
             "stat": stat,
-            "dps_source": svc.get_stats(slot=slot).effective_dps_source,
+            "dps_source": dps_source,
             "count": len(nodes),
             "upgrades": [n.model_dump(mode="json") for n in nodes],
         }
