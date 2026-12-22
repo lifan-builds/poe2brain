@@ -606,7 +606,10 @@ def _measure_every_anoint(
     def _call(calls: list[dict[str, Any]]) -> list[Any]:
         try:
             response = service.bridge.call(
-                "call_batch", {"calls": calls}, timeout=max(service.bridge.request_timeout, 60.0)
+                "call_batch",
+                {"calls": calls},
+                timeout=max(service.bridge.request_timeout, 60.0),
+                retry_on_crash=False,
             )
         except (Pob2BridgeError, OSError) as exc:
             raise _AnointMeasurementError(
@@ -667,6 +670,9 @@ def _measure_every_anoint(
             _check_build((diff.get("before") or {}).get(stat))
             _record(nid, diff["delta"].get(stat), (diff.get("pctChange") or {}).get(stat))
     if unmeasured:
+        # A shared daemon restarts a crashed PoB2 by itself: then the build is gone, not the anoint.
+        reply = _call([{"method": "get_build_summary", "params": {"slot": slot}}])[0]
+        _check_build(reply["result"]["stats"].get(stat) if reply.get("ok") else None)
         message = f"PoB2 could not measure {unmeasured} of {len(node_ids)} anoints"
         if not gains:
             raise _AnointMeasurementError(message)

@@ -20,9 +20,10 @@ import pytest
 from typer.testing import CliRunner
 
 from poe2brain.cli import app, pob_cmds
+from poe2brain.config import get_pob2_paths
 from poe2brain.mcp import pob_tools
 from poe2brain.models.builds import BuildStats
-from poe2brain.pob.bridge import Pob2BridgeError
+from poe2brain.pob.bridge import Pob2Bridge, Pob2BridgeError
 from poe2brain.pob.daemon import Pob2SocketDaemon
 from poe2brain.pob.optimizer import (
     PassiveNodeUpgrade,
@@ -98,6 +99,7 @@ class _MinionBridge:
         self.base_after_first_batch: float | None = None
         self.base_in_recheck: float | None = None
         self.batch_error: str | None = None
+        self.build_lost_in_recheck = False
         self.batches: list[list[int]] = []
         self.rechecked: list[int] = []
         self.ranked_stat = "EffectiveDPS"
@@ -112,6 +114,7 @@ class _MinionBridge:
         method: str,
         params: Mapping[str, Any] | None = None,
         timeout: float | None = None,
+        retry_on_crash: bool = True,
     ) -> dict[str, Any]:
         calls = (params or {}).get("calls") or []
         name = calls[0]["method"] if calls else method
@@ -119,7 +122,9 @@ class _MinionBridge:
         if name in self.errors and len(self.batches) >= (self.fail_after_batches or 0):
             raise self.errors[name]
         if name == "get_build_summary":
-            return {
+            if calls and self.build_lost_in_recheck:
+                return {"results": [{"ok": False, "error": "Unknown slot"}]}
+            summary = {
                 "character": {"level": 88, "className": "Witch"},
                 "stats": self.stats,
                 "skills": {"mainSkillName": "Skeletal Warrior Minion", "socketGroups": []},
@@ -129,6 +134,7 @@ class _MinionBridge:
                 "tree": {"allocatedCount": 100},
                 "config": {"input": self.config},
             }
+            return {"results": [{"ok": True, "result": summary}]} if calls else summary
         if name == "search_nodes":
             return {"nodes": [*SPELL_NODES, *MINION_NODES]}
         if name == "rank_passive_notables":
@@ -302,6 +308,14 @@ def test_another_build_during_the_recheck_is_an_error() -> None:
         _rank(bridge)
 
 
+def test_build_lost_during_the_recheck_is_an_error() -> None:
+    """A daemon restarts PoB2 on its own; every call then fails with an unknown slot."""
+    bridge = _MinionBridge({1: 35.0}, fast_fails={2}, diff_fails={2})
+    bridge.build_lost_in_recheck = True
+    with pytest.raises(Pob2BridgeError, match="changed while its anoints were measured"):
+        _rank(bridge)
+
+
 def test_failed_batch_names_the_reason() -> None:
     bridge = _MinionBridge({1: 35.0})
     bridge.batch_error = "Unknown slot"
@@ -463,6 +477,34 @@ def _load_with_full_dps(
         skills[index[name] - 1].set("includeInFullDPS", "true")
     xml = ET.tostring(root, encoding="unicode")
     return svc.load_build(xml, slot=slot, skill_group=index[selected])
+
+
+@pytest.mark.parametrize("dies_in", ["rank_anoint_candidates", "diff_passive_nodes"])
+def test_real_pob2_crash_is_an_error(
+    dies_in: str, sample_build_codes: Mapping[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bridge normally restarts PoB2 and repeats the call, but the build is gone then."""
+    paths = get_pob2_paths()
+    if not paths.is_ready:
+        pytest.skip("Prepared local PoB2 runtime not present")
+    bridge = Pob2Bridge(use_daemon=False, auto_bootstrap=False)
+    with BuildService(bridge=bridge, owns_bridge=True) as svc:
+        svc.load_build(sample_build_codes["lich-05"], slot="crash")
+        real_call = bridge.call
+
+        def call(method: str, params: Mapping[str, Any] | None = None, **kwargs: Any) -> Any:
+            name = (((params or {}).get("calls")) or [{}])[0].get("method")
+            if name == dies_in:
+                assert bridge._proc is not None
+                bridge._proc.kill()
+            result = real_call(method, params, **kwargs)
+            if name == "rank_anoint_candidates":
+                result["results"][0]["result"]["results"][0]["ok"] = False
+            return result
+
+        monkeypatch.setattr(bridge, "call", call)
+        with pytest.raises(Pob2BridgeError, match="PoB2 stopped after"):
+            rank_passive_upgrades(svc, slot="crash", mode="anoint", top_n=3)
 
 
 def test_real_full_dps_of_minions_with_a_player_skill_selected(
