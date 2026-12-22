@@ -271,6 +271,7 @@ def test_candidates_the_batch_cannot_measure_are_checked_one_by_one() -> None:
         ("Ally Speed In Jewel Radius", 80.0),
         ("Ally Speed", 35.0),
     ]
+    assert [u.single_node_pct for u in ranked] == pytest.approx([8.0, 3.5])
 
 
 def test_unmeasured_anoints_are_an_error_instead_of_an_empty_ranking() -> None:
@@ -480,31 +481,52 @@ def _load_with_full_dps(
 
 
 @pytest.mark.parametrize("dies_in", ["rank_anoint_candidates", "diff_passive_nodes"])
+@pytest.mark.parametrize("in_daemon", [False, True])
 def test_real_pob2_crash_is_an_error(
-    dies_in: str, sample_build_codes: Mapping[str, str], monkeypatch: pytest.MonkeyPatch
+    in_daemon: bool,
+    dies_in: str,
+    sample_build_codes: Mapping[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     """The bridge normally restarts PoB2 and repeats the call, but the build is gone then."""
     paths = get_pob2_paths()
     if not paths.is_ready:
         pytest.skip("Prepared local PoB2 runtime not present")
-    bridge = Pob2Bridge(use_daemon=False, auto_bootstrap=False)
-    with BuildService(bridge=bridge, owns_bridge=True) as svc:
+    daemon = None
+    if in_daemon:
+        # High-level CLI commands run inside the daemon, through its own bridge proxy.
+        daemon = Pob2SocketDaemon(socket_path=tmp_path / "pob.sock", lazy=True)
+        bridge, svc = daemon._bridge, daemon._get_cli_service()
+    else:
+        bridge = Pob2Bridge(use_daemon=False, auto_bootstrap=False)
+        svc = BuildService(bridge=bridge, owns_bridge=True)
+    try:
         svc.load_build(sample_build_codes["lich-05"], slot="crash")
-        real_call = bridge.call
+        first_process = bridge._proc
+        assert first_process is not None
+        real_send = bridge._send_and_recv_locked
 
-        def call(method: str, params: Mapping[str, Any] | None = None, **kwargs: Any) -> Any:
+        def send(method: str, params: Mapping[str, Any] | None, **kwargs: Any) -> Any:
+            # PoB2 is up and this request is on its way when the process dies.
             name = (((params or {}).get("calls")) or [{}])[0].get("method")
             if name == dies_in:
-                assert bridge._proc is not None
-                bridge._proc.kill()
-            result = real_call(method, params, **kwargs)
+                first_process.kill()
+                first_process.wait(timeout=10)
+            result = real_send(method, params, **kwargs)
             if name == "rank_anoint_candidates":
                 result["results"][0]["result"]["results"][0]["ok"] = False
             return result
 
-        monkeypatch.setattr(bridge, "call", call)
+        monkeypatch.setattr(bridge, "_send_and_recv_locked", send)
         with pytest.raises(Pob2BridgeError, match="PoB2 stopped after"):
             rank_passive_upgrades(svc, slot="crash", mode="anoint", top_n=3)
+        assert bridge._proc is None, "the call must not be repeated on a new PoB2"
+    finally:
+        if daemon is not None:
+            daemon.close()
+        else:
+            svc.close()
 
 
 def test_real_full_dps_of_minions_with_a_player_skill_selected(

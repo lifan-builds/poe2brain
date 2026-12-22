@@ -632,10 +632,10 @@ def _measure_every_anoint(
     gains: dict[int, tuple[float, float]] = {}
     failed: list[int] = []
 
-    def _record(nid: int, delta: Any, pct: Any) -> None:
+    def _record(nid: int, delta: Any) -> None:
         gain = float(delta or 0.0)
         if gain > 0.001:
-            gains[nid] = (gain, float(pct or 0.0))
+            gains[nid] = (gain, gain / base_val * 100.0 if base_val > 0 else 0.0)
 
     for start in range(0, len(node_ids), _ANOINT_BATCH_SIZE):
         batch = list(node_ids[start : start + _ANOINT_BATCH_SIZE])
@@ -648,7 +648,7 @@ def _measure_every_anoint(
         for nid in batch:
             row = rows.get(nid) or {}
             if row.get("ok"):
-                _record(nid, row.get("delta"), row.get("pct"))
+                _record(nid, row.get("delta"))
             else:
                 failed.append(nid)
         done += len(batch)
@@ -668,7 +668,7 @@ def _measure_every_anoint(
                 continue
             diff = reply["result"]
             _check_build((diff.get("before") or {}).get(stat))
-            _record(nid, diff["delta"].get(stat), (diff.get("pctChange") or {}).get(stat))
+            _record(nid, diff["delta"].get(stat))
     if unmeasured:
         # A shared daemon restarts a crashed PoB2 by itself: then the build is gone, not the anoint.
         reply = _call([{"method": "get_build_summary", "params": {"slot": slot}}])[0]
