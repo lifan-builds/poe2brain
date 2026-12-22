@@ -410,7 +410,10 @@ def _finish_filter_output(
     if new_slot and out["validation"]["valid"]:
         snapshot, xml = new_slot
         try:
-            if snapshot.with_suffix(".source.json").exists():
+            if any(
+                snapshot.with_suffix(ext).exists()
+                for ext in (".source.json", ".checkpoints.json")
+            ):
                 raise FileExistsError(snapshot)
             write_atomic(snapshot, xml, overwrite=False)
         except FileExistsError:

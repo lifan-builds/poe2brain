@@ -728,8 +728,55 @@ def test_export_and_install_same_file_wait_for_preview(tmp_path, monkeypatch, pr
     result = poe2_filter_generate(**options, musical_key="G", preview_html=str(tmp_path / "p.html"))
     assert result["validation"]["valid"]
     assert Path(result["filter_path"]).samefile(existing)
+    assert existing.stat().st_size == result["filter_bytes"]
     assert FilterValidator().validate_file(existing).valid
     assert (tmp_path / "poe2brain_alerts" / "s_plus.wav").is_file()
+
+
+def test_export_preserves_symlink_and_rolls_back_on_install_failure(tmp_path):
+    target = tmp_path / "target.filter"
+    target.write_text("# previous")
+    link = tmp_path / "export.filter"
+    link.symlink_to(target)
+    result = poe2_filter_generate(
+        offline=True,
+        theme="colorblind_safe",
+        out_path=str(link),
+        sound_style="none",
+    )
+    assert result["validation"]["valid"]
+    assert link.is_symlink() and link.resolve() == target.resolve()
+    assert result["filter_path"] == str(link)
+    assert target.stat().st_size == result["filter_bytes"]
+
+    prior = target.read_bytes()
+    install_dir = tmp_path / "install"
+    (install_dir / "chosen.filter").mkdir(parents=True)
+    failed = poe2_filter_generate(
+        offline=True,
+        strictness="very_strict",
+        theme="colorblind_safe",
+        filter_name="chosen",
+        out_path=str(link),
+        install=True,
+        install_dir=str(install_dir),
+        sound_style="none",
+    )
+    assert "error" in failed
+    assert link.is_symlink() and target.read_bytes() == prior
+
+    fresh = tmp_path / "fresh.filter"
+    failed_fresh = poe2_filter_generate(
+        offline=True,
+        theme="colorblind_safe",
+        filter_name="chosen",
+        out_path=str(fresh),
+        install=True,
+        install_dir=str(install_dir),
+        sound_style="none",
+    )
+    assert "error" in failed_fresh
+    assert not fresh.exists()
 
 
 @pytest.mark.parametrize("destination", ["install", "export", "alias"])
@@ -991,11 +1038,11 @@ def test_filter_reports_new_slot_only_after_success(tmp_path, monkeypatch):
     assert result["validation"]["valid"] and not path.exists()
     assert result["pob_slot"]["status"] == "not_saved"
     assert "hard links unavailable" in result["pob_slot"]["reason"]
-    link = path.with_suffix(".source.json")
-    link.write_text("previous source")
-    assert poe2_filter_generate(**opts)["pob_slot"]["status"] == "kept_existing"
-    assert not path.exists() and link.read_text() == "previous source"
-    link.unlink()
+    for sidecar in (path.with_suffix(".source.json"), path.with_suffix(".checkpoints.json")):
+        sidecar.write_text("previous state")
+        assert poe2_filter_generate(**opts)["pob_slot"]["status"] == "kept_existing"
+        assert not path.exists() and sidecar.read_text() == "previous state"
+        sidecar.unlink()
     assert poe2_filter_generate(**opts)["pob_slot"] == {"name": "new", "status": "saved"}
     assert path.read_text() == xml
 

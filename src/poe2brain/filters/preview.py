@@ -175,9 +175,22 @@ def save_filter_files(
                 f"Filter failed verification ({first_err.code}): {first_err.message}"
             )
         result.validation = check
-    for path in paths.values():
-        write_atomic(path, result.filter_text.encode("utf-8"))
-        result.filter_path = str(path)
+    data = result.filter_text.encode("utf-8")
+    written: list[tuple[Path, bytes | None]] = []
+    try:
+        for target in paths:
+            prior = target.read_bytes() if target.exists() else None
+            write_atomic(target, data)
+            written.append((target, prior))
+    except OSError:
+        for target, prior in reversed(written):
+            if prior is None:
+                target.unlink(missing_ok=True)
+            else:
+                write_atomic(target, prior)
+        raise
+    if paths:
+        result.filter_path = str(list(paths.values())[-1])
     if installed:
         result.installed_dir = str(installed.parent)
 
