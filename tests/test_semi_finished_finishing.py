@@ -1215,6 +1215,7 @@ def test_generic_craft_slots_cover_multiple_pools_and_keep_exact_bases():
     for slot, expected in [
         ("Weapon 1", {"Wands", "Crossbows", "Bows"}),
         ("Weapon 2", {"Foci", "Quivers", "Shields_str"}),
+        ("armour.shield", {"Shields_str", "Shields_str_int", "Shields_str_dex"}),
         ("Helmet", {"Helmets_str", "Helmets_int", "Helmets_dex"}),
     ]:
         result = poe2_craft_semi_plan(slot)
@@ -1232,6 +1233,10 @@ def test_generic_craft_slots_cover_multiple_pools_and_keep_exact_bases():
         ("Tower Shield", "Shields_str"),
         ("Targe", "Shields_str_dex"),
         ("Round Shield", "Shields_str_dex"),
+        ("armour.towershield", "Shields_str"),
+        ("armour.crestshield", "Shields_str_int"),
+        ("armour.targe", "Shields_str_dex"),
+        ("armour.roundshield", "Shields_str_dex"),
     ],
 )
 def test_shield_recipes_use_only_the_requested_class(name, pool):

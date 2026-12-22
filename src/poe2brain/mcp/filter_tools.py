@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -208,7 +209,7 @@ def _resolve_build_filter_context(
     extra_slots = common._coerce_csv_or_list(slots)
 
     if pob is not None and pob.strip():
-        target_slot = slot.strip() if (slot and slot.strip() and "," not in slot) else "main"
+        target_slot = slot.strip() if slot and "," not in slot else None
         profile = pob.strip().startswith("archetype:")
         fast_xml = None if profile else _try_decode_pob_source_to_xml_fast(pob.strip())
         if profile:
@@ -216,19 +217,24 @@ def _resolve_build_filter_context(
 
             contexts.append(get_archetype_filter_context(pob.strip().removeprefix("archetype:")))
         elif fast_xml is not None and "<PlayerStat" in fast_xml:
-            from poe2brain.pob.slot_state import write_atomic
-
-            snapshot = common.get_pob_slot_snapshot_path(target_slot)
-            write_atomic(snapshot, fast_xml)
-            snapshot.with_suffix(".source.json").unlink(missing_ok=True)
-            for bucket in common._HYDRATED_SLOTS.values():
-                bucket.pop(target_slot, None)
             contexts.append(extract_build_filter_context_from_xml(fast_xml))
         else:
             b_svc = common.get_build_service()
-            b_svc.load_build(pob.strip(), slot=target_slot)
-            common.save_pob_slot_snapshot(b_svc, target_slot, new_build=True)
-            contexts.append(extract_build_filter_context(b_svc, slot=target_slot))
+            with b_svc.ephemeral_slot("filter") as scratch:
+                b_svc.load_build(pob.strip(), slot=scratch)
+                contexts.append(extract_build_filter_context(b_svc, slot=scratch))
+                if target_slot:
+                    fast_xml = b_svc.export_build(slot=scratch, fmt="xml")
+        # An explicitly named new slot can be reused by a later --slot request.
+        # Tailoring must never replace a saved build or its source metadata.
+        if target_slot and fast_xml:
+            snapshot = common.get_pob_slot_snapshot_path(target_slot)
+            snapshot.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                with snapshot.open("x", encoding="utf-8") as handle:
+                    handle.write(fast_xml)
+            except FileExistsError:
+                pass
         for s_name in extra_slots:
             if s_name == target_slot:
                 continue
@@ -258,7 +264,6 @@ def _maybe_synthesize_sound_pack(
     out_path: str | Path | None = None,
     preview_html: str | Path | None = None,
     install: bool = False,
-    install_dir: str | Path | None = None,
 ) -> SoundPackManifest | None:
     if sound_style is not None and sound_style.strip().lower() == "none":
         return None
@@ -288,7 +293,11 @@ def _maybe_synthesize_sound_pack(
                 f"Unsupported sound_style {sound_style!r} (expected one of: {valid})."
             ) from exc
 
-    from poe2brain.filters.soundpacks import SCALE_INTERVALS, SoundPackGenerator
+    from poe2brain.filters.soundpacks import (
+        SCALE_INTERVALS,
+        SoundPackGenerator,
+        prepare_filter_audio,
+    )
 
     norm_scale = scale.strip().lower()
     if norm_scale not in SCALE_INTERVALS:
@@ -314,22 +323,19 @@ def _maybe_synthesize_sound_pack(
             output_root = sd
     elif out_path is not None:
         output_root = Path(out_path).expanduser().parent
-    elif install:
-        output_root = (
-            Path(install_dir).expanduser() if install_dir is not None else detect_poe2_filter_dir()
-        )
     else:
-        output_root = get_cache_dir() / "soundpacks"
+        return SoundPackGenerator().generate_pack(
+            get_cache_dir() / "soundpacks", style=style_enum, params=params
+        )
 
-    return SoundPackGenerator().generate_pack(
-        output_root,
-        style=style_enum,
-        pack_id=pack_id,
-        params=params,
-        custom_callouts=callout_map or None,
-        warm_night_mode=bool(warm_night_mode),
-        lowpass_hz=lowpass_hz,
-    )
+    # Finish synthesis outside the destination before checking for shared clips.
+    with tempfile.TemporaryDirectory() as staging:
+        pack = SoundPackGenerator().generate_pack(
+            Path(staging), style=style_enum, pack_id=pack_id, params=params
+        )
+        prepare_filter_audio(output_root, pack)
+        pack.pack_dir = str(output_root / pack.pack_id)
+        return pack
 
 
 def execute_filter_presets() -> dict[str, Any]:
@@ -499,7 +505,6 @@ def execute_filter_generate(
         out_path=out_path,
         preview_html=preview_html,
         install=install,
-        install_dir=target_dir,
     )
 
     gen = common.get_filter_generator()
@@ -700,7 +705,6 @@ def execute_filter_restyle(
         out_path=out_path,
         preview_html=preview_html,
         install=install,
-        install_dir=target_dir,
     )
 
     adapter = common.get_neversink_adapter()

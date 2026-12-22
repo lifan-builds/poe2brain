@@ -168,7 +168,7 @@ def semi_recipes(engine: ModPoolEngine, slot: str, ilvl: int) -> dict[str, Any]:
     from poe2brain.knowledge.zh_aliases import translate_zh_query
     from poe2brain.pob.slots import normalize_slot_name
     from poe2brain.trade.item_parser import resolve_slot_or_category
-    from poe2brain.trade.link_builder import _TRADE_CAT_TO_MOD_SLUGS
+    from poe2brain.trade.link_builder import _TRADE_CAT_TO_MOD_SLUGS, matches_mod_pool
 
     # A slot can span several crafting pools. Resolve each once and label its recipes.
     name = translate_zh_query(slot.strip())
@@ -191,7 +191,7 @@ def semi_recipes(engine: ModPoolEngine, slot: str, ilvl: int) -> dict[str, Any]:
             {
                 b.slug
                 for b in game_semantics(engine.db_path).bases.values()
-                if b.live and b.craftable and b.slug and b.slug.startswith(prefixes)
+                if b.live and b.craftable and b.slug and matches_mod_pool(b.slug, prefixes)
             }
         )
         if prefixes

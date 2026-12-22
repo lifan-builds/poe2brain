@@ -256,6 +256,16 @@ _TRADE_CAT_TO_MOD_SLUGS: dict[str, tuple[str, ...]] = {
 }
 
 
+def matches_mod_pool(slug: str, patterns: tuple[str, ...]) -> bool:
+    """Only an open end of a pool pattern matches a family of slugs."""
+    return any(
+        slug == pattern
+        or (pattern.endswith("_") and slug.startswith(pattern))
+        or (pattern.startswith("_") and slug.endswith(pattern))
+        for pattern in patterns
+    )
+
+
 class ResolvedStatFilter(Poe2Model):
     raw: str
     label: str
@@ -1092,13 +1102,7 @@ def _resolve_mod_tier_floor(
     cat = get_mod_catalog()
     prefixes = _TRADE_CAT_TO_MOD_SLUGS.get(trade_cat or "", ())
     if prefixes:
-        slugs = [
-            s
-            for s in cat.all_slugs
-            if any(
-                s == p or s.startswith(p) or (p.startswith("_") and s.endswith(p)) for p in prefixes
-            )
-        ]
+        slugs = [s for s in cat.all_slugs if matches_mod_pool(s, prefixes)]
     else:
         slugs = list(cat.all_slugs)
 

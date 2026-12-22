@@ -810,6 +810,75 @@ def test_install_checks_required_clips_at_destination(tmp_path, preset, separate
 
 
 @pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+@pytest.mark.parametrize("destination", ["install", "out"])
+def test_generated_alerts_leave_an_existing_pack_intact(
+    tmp_path, monkeypatch, preset, destination
+):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    dest = tmp_path / "filters"
+    clip = dest / "poe2brain_zen_minimal" / "s_plus.wav"
+    clip.parent.mkdir(parents=True)
+    clip.write_bytes(b"existing alert")
+    options = (
+        {"install": True, "install_dir": str(dest)}
+        if destination == "install"
+        else {"out_path": str(dest / "chosen.filter")}
+    )
+    result = poe2_filter_generate(
+        offline=True, preset=preset, sound_style="zen_minimal", filter_name="chosen", **options
+    )
+    assert "Different sound pack" in result["error"]
+    assert clip.read_bytes() == b"existing alert"
+    assert list(clip.parent.iterdir()) == [clip]
+    assert not (dest / "chosen.filter").exists()
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
+@pytest.mark.parametrize("slot", [None, "saved"])
+def test_filter_input_preserves_saved_build_and_source(tmp_path, monkeypatch, preset, slot):
+    from poe2brain.mcp import common
+
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    path = common.get_pob_slot_snapshot_path(slot or "main")
+    path.parent.mkdir(parents=True)
+    path.write_text("saved build")
+    source = path.with_suffix(".source.json")
+    source.write_text("saved source")
+    xml = (
+        '<PathOfBuilding2><Build level="80" className="Ranger" targetVersion="0_1">'
+        '<PlayerStat stat="Life" value="1000"/></Build><Skills/><Items/></PathOfBuilding2>'
+    )
+    result = poe2_filter_generate(offline=True, preset=preset, pob=xml, slot=slot)
+    assert result["build_context"]["class_name"] == "Ranger"
+    assert path.read_text() == "saved build"
+    assert source.read_text() == "saved source"
+
+
+def test_filter_input_with_no_player_stats_uses_a_temporary_slot(monkeypatch, private_pob_service):
+    from poe2brain.mcp import common
+
+    svc = private_pob_service
+    monkeypatch.setattr(common, "get_build_service", lambda: svc)
+    svc.create_character("Warrior", level=50, slot="saved")
+    common.save_pob_slot_snapshot(svc, "saved")
+    saved = common.get_pob_slot_snapshot_path("saved")
+    original = saved.read_bytes()
+    before = svc.get_stats(slot="saved")
+    selection = svc.list_slots()["activeSlot"]
+    xml = (
+        '<PathOfBuilding2><Build level="80" className="Ranger" targetVersion="0_1"/>'
+        "<Skills/><Items/></PathOfBuilding2>"
+    )
+    result = poe2_filter_generate(offline=True, preset="cn-very-strict", pob=xml, slot="saved")
+    assert "build_context" in result, result
+    assert saved.read_bytes() == original
+    slots = svc.list_slots()
+    assert slots["activeSlot"] == selection
+    assert all(not item["slot"].startswith("__filter_") for item in slots["slots"])
+    assert svc.get_stats(slot="saved") == before
+
+
+@pytest.mark.parametrize("preset", [None, "cn-very-strict"])
 @pytest.mark.parametrize("layout", ["inline", "separate", "staged"])
 def test_generated_audio_references_resolve_beside_each_filter(
     tmp_path, monkeypatch, preset, layout
