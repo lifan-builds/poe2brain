@@ -303,6 +303,19 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
     mirrored = bool(item_obj.get("duplicated", False) or item_obj.get("mirrored", False))
     fractured_flag = bool(item_obj.get("fractured", False))
     veiled_flag = bool(item_obj.get("veiled", False))
+    veiled_sides: list[AffixSide] = []
+    raw_veiled_mods = item_obj.get("veiledMods")
+    if isinstance(raw_veiled_mods, Sequence) and not isinstance(raw_veiled_mods, (str, bytes)):
+        for entry in raw_veiled_mods:
+            text = str(entry).lower()
+            if "prefix" in text:
+                veiled_sides.append(AffixSide.PREFIX)
+            elif "suffix" in text:
+                veiled_sides.append(AffixSide.SUFFIX)
+            else:
+                veiled_sides.append(AffixSide.NONE)
+        if veiled_sides:
+            veiled_flag = True
 
     reqs = _parse_requirements(item_obj.get("requirements"))
     props = _parse_properties(item_obj.get("properties"))
@@ -315,6 +328,7 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
         for line in skill_lines
     )
     raw_socks = item_obj.get("sockets")
+    rune_names = []
     if rarity == ItemRarity.GEM:
         rune_sockets = 0
         gem_sockets = (
@@ -323,7 +337,9 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
             else None
         )
     else:
-        rune_sockets = extract_rune_sockets(item_obj)
+        rune_sockets, rune_names = extract_socketed_rune_names(
+            item_obj, extract_rune_sockets(item_obj)
+        )
         gem_sockets = None
 
     pdps = _safe_float(ext.get("pdps"))
@@ -374,6 +390,7 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
         critical_hit_chance=props.get("crit"),
         reload_time=props.get("reload_time"),
         rune_sockets=rune_sockets,
+        socketed_runes=[name for name in rune_names if name != "None"],
         gem_level=props.get("gem_level"),
         gem_sockets=gem_sockets,
         requirements=reqs,
@@ -382,6 +399,7 @@ def parse_fetch_item(item_obj: Mapping[str, Any]) -> ParsedItem:
         fractured=fractured_flag,
         mirrored=mirrored,
         veiled_desecrated=veiled_flag,
+        veiled_sides=veiled_sides,
         granted_skills=[line.partition(":")[2].strip() for line in skill_lines],
         mods=mods,
         note=str(item_obj.get("note")) if item_obj.get("note") else None,
@@ -596,6 +614,7 @@ def summarize_price_check(
         median_exalted=med_ex,
         p75_exalted=p75_ex,
         securable_min_exalted=sec_min_ex,
+        securable_p10_exalted=_quantile(securable_prices, 0.10),
         securable_median_exalted=sec_med_ex,
         securable_median_gold_fee=sec_med_gold_fee,
     )
@@ -1059,16 +1078,24 @@ class Trade2Client:
             for row in self.parse_listings(raw_fetched, league=league, currency_rates=rates_map)
             if eligible(row, body["query"])
         ]
+        ranked = None
+        priced = listings
+        if can_score_publicly(body) or (capped and "price" not in body["sort"]):
+            ranked = rank_listings(listings, raw_fetched, body)
+            # A budget search adds a single soft preference for ranking only.
+            # Independent sums constrain the actual pool of comparable offers.
+            if sum(g["type"] == "weight" for g in body["query"]["stats"]) > 1:
+                valid_ids = {row.listing_id for row in ranked}
+                priced = [row for row in listings if row.listing_id in valid_ids]
         report = summarize_price_check(
-            listings,
+            priced,
             league=league,
             query_id=search_res.id,
             trade_url=search_res.trade_url,
             total_matches=search_res.total,
             divine_exalted=div_ex,
         )
-        if can_score_publicly(body) or (capped and "price" not in body["sort"]):
-            ranked = rank_listings(listings, raw_fetched, body)
+        if ranked is not None:
             report.listings = ranked[:limit]
             report.securable_listings = [row for row in ranked if row.is_instant_buyout]
             report.whisper_listings = [row for row in ranked if row.sale_type == SaleType.WHISPER]

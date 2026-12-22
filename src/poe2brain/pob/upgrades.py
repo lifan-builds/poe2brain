@@ -959,6 +959,10 @@ def compare_slots(
         allocated_new=len(added_ids),
     )
 
+    from poe2brain.pob.audit_session import gem_swap_warnings
+
+    safety = _swap_safety(stats_a, stats_b, removed_ids, set(asc_map_a), added_ids)
+    safety.actions.extend(gem_swap_warnings(insp_a, insp_b))
     return BuildSlotComparison(
         slot_a=slot_a,
         slot_b=slot_b,
@@ -990,7 +994,7 @@ def compare_slots(
         passive_nodes_added_count=len(added_ids),
         passive_nodes_removed_count=len(removed_ids),
         respec_estimate=respec_est,
-        swap_safety=_swap_safety(stats_a, stats_b, removed_ids, set(asc_map_a), added_ids),
+        swap_safety=safety,
     )
 
 

@@ -21,10 +21,12 @@ from pydantic import Field
 from poe2brain.config import (
     BUNDLED_DATA_DIR,
     CN_MARKET_URL,
+    CURRENT_LEAGUE,
     DEFAULT_LEAGUE,
     GGG_TRADE2_WEB_BASE_URL,
     GameRealm,
     get_game_realm,
+    normalize_league_name,
     trade_league,
 )
 from poe2brain.http import TRADE_SEARCH_INTERVAL, TradeRateLimited
@@ -1655,6 +1657,7 @@ def build_trade_link(
     min_any_match: int | None = None,
     max_any_match: int | None = None,
     count_groups: Sequence[Mapping[str, Any]] | None = None,
+    weight_groups: Sequence[Mapping[str, Any]] | None = None,
     weighted_stats: Mapping[str, float] | Sequence[Any] | None = None,
     min_weight: float | None = None,
     max_weight: float | None = None,
@@ -1765,6 +1768,11 @@ def build_trade_link(
     realm = get_game_realm()
     is_cn = realm == GameRealm.CN
     resolved_league = trade_league(league)
+    if weight_groups and normalize_league_name(league, base=CURRENT_LEAGUE) not in (
+        CURRENT_LEAGUE,
+        "Standard",
+    ):
+        raise ValueError("Multiple weighted groups require Softcore Trade.")
     realm_str = realm.value if realm is not None else "international"
 
     status_norm = resolve_trade_status(
@@ -1960,7 +1968,7 @@ def build_trade_link(
             fractured = p_spec.fractured
         if (
             sort is None
-            and not (weighted_stats or from_build)
+            and not (weighted_stats or weight_groups or from_build)
             and (p_spec.sort != "price_asc" or max_price is None)
         ):
             sort = p_spec.sort
@@ -2004,6 +2012,7 @@ def build_trade_link(
         resolved_preset_name == "tri_res_life"
         and max_price is not None
         and not weighted_stats
+        and not weight_groups
         and sort is None
         and min_weight is None
         and max_weight is None
@@ -2212,22 +2221,35 @@ def build_trade_link(
         else:
             preset_stats.append(("spirit", min_spirit, max_spirit))
 
-    # 1. Weighted group (placed first at index 0 so {"statgroup.0": "desc"} works natively!)
-    weight_filters: list[dict[str, Any]] = []
+    # Each sum has its own bounds and ID namespace. The first sum is the default sort.
+    groups = list(weight_groups or [])
     if weighted_stats:
-        w_items: list[_ParsedStatSpec] = []
-        if isinstance(weighted_stats, Mapping):
-            for k, v in weighted_stats.items():
-                w_items.append(_ParsedStatSpec(raw=f"{k}*{v}", query=str(k), weight=float(v)))
-        else:
-            for item in weighted_stats:
-                w_items.append(_parse_stat_spec(item, expect_weight=True))
-
+        groups.insert(0, {"stats": weighted_stats, "min": min_weight, "max": max_weight})
+    elif min_weight is not None or max_weight is not None:
+        raise ValueError("Weight bounds require weighted stats.")
+    for index, group in enumerate(groups):
+        if not isinstance(group, Mapping) or group.keys() - {"stats", "min", "max"}:
+            raise ValueError("Use stats, min and max in a weight group.")
+        terms = group.get("stats")
+        if not terms or not isinstance(terms, (Mapping, list, tuple)):
+            raise ValueError("Each weight group requires nonempty stats.")
+        if isinstance(terms, Mapping) and any(type(v) not in (int, float) for v in terms.values()):
+            raise ValueError("Weights must be numbers.")
+        bounds = {k: v for k in ("min", "max") if (v := group.get(k)) is not None}
+        if any(type(v) not in (int, float) for v in bounds.values()):
+            raise ValueError("Weight bounds must be numbers.")
+        _validate_range(bounds.get("min"), bounds.get("max"), f"weight group {index}")
+        weight_filters: list[dict[str, Any]] = []
+        w_items = [
+            _parse_stat_spec(term, expect_weight=True)
+            for term in (terms.items() if isinstance(terms, Mapping) else terms)
+        ]
         seen_w_ids: set[str] = set()
         for spec in w_items:
             best, min_v, max_v, resolved_tier = _resolve_spec_to_candidate(
                 spec, trade_cat=stat_cat, bundle=bundle, warnings=warnings
             )
+            _validate_range(min_v, max_v, spec.raw)
             if best.equipment_filter_key or best.option_value is not None:
                 raise ValueError(f"Use a numeric stat for weighting {spec.raw!r}.")
             w_val = spec.weight if spec.weight is not None else 1.0
@@ -2258,18 +2280,9 @@ def build_trade_link(
                 )
             )
 
-    _validate_range(min_weight, max_weight, "weight")
-    if not weight_filters and (min_weight is not None or max_weight is not None):
-        raise ValueError("Weight bounds require weighted stats.")
-    if weight_filters:
         w_grp: dict[str, Any] = {"type": "weight", "filters": weight_filters}
-        w_val_bounds: dict[str, Any] = {}
-        if min_weight is not None:
-            w_val_bounds["min"] = min_weight
-        if max_weight is not None:
-            w_val_bounds["max"] = max_weight
-        if w_val_bounds:
-            w_grp["value"] = w_val_bounds
+        if bounds:
+            w_grp["value"] = bounds
         explicit_groups.append(w_grp)
 
     # 2. AND stats (preset + user stats)
@@ -2531,6 +2544,8 @@ def build_trade_link(
             and_filters.append(affix_filter(side, count))
     has_slots = has_affix_slots([*explicit_groups, *auto_count_groups, {"filters": and_filters}])
     if has_slots:
+        if weight_groups:
+            raise ValueError("Anonymous affix-count searches cannot enforce weight groups.")
         semi_finished_filters(filters_block)
         if seller_account:
             warnings.append("Semi-finished searches omit the seller account.")
@@ -2601,8 +2616,11 @@ def build_trade_link(
                 f"Unknown sort {sort!r}; expected one of {sorted(SORT_PRESETS)} or a dict."
             )
 
-    if "statgroup.0" in resolved_sort and (not stats_list or stats_list[0]["type"] != "weight"):
-        raise ValueError("weight_desc requires weighted stats.")
+    for key in resolved_sort:
+        if key.startswith("statgroup.") and key not in {
+            f"statgroup.{i}" for i, group in enumerate(stats_list) if group["type"] == "weight"
+        }:
+            raise ValueError("weight_desc requires weighted stats at the selected index.")
     payload: dict[str, Any] = {"query": inner_query, "sort": resolved_sort}
     if is_cn:
         payload["query"] = _cn_search_query(inner_query)
@@ -2734,7 +2752,10 @@ def build_trade_link(
             if owns_client:
                 client.close()
 
-    if not is_cn and resolved_sort == {"statgroup.0": "desc"}:
+    if not is_cn and any(
+        key.startswith("statgroup.") and direction == "desc"
+        for key, direction in resolved_sort.items()
+    ):
         warnings.append(
             "If Trade2 opens sorted by price, click Sum on a result to rank "
             "the highest weighted scores first."

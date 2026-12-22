@@ -984,9 +984,7 @@ class EconomyService:
             with Trade2Client(economy=self) as t2:
                 res = t2.price_check(payload, league=league, max_fetch=8, limit=8)
             floor_ex = (
-                res.distribution.securable_median_exalted
-                or res.distribution.securable_min_exalted
-                or res.estimated_exalted
+                res.distribution.securable_median_exalted or res.distribution.securable_min_exalted
             )
             if floor_ex is not None and floor_ex > 0:
                 quote_obj = CurrencyQuote(

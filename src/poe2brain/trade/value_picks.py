@@ -920,15 +920,13 @@ def _extract_weight_group_bounds(
     for grp in inner.get("stats") or ():
         if not isinstance(grp, Mapping) or grp.get("type") != "weight":
             continue
-        val_map = grp.get("value")
+        val_map = grp.get("value", {})
         if not isinstance(val_map, Mapping):
             continue
         lo_raw = val_map.get("min")
         hi_raw = val_map.get("max")
         lo = float(lo_raw) if isinstance(lo_raw, (int, float)) else None
         hi = float(hi_raw) if isinstance(hi_raw, (int, float)) else None
-        if lo is None and hi is None:
-            continue
         grp_weights: dict[str, float] = {}
         for flt in grp.get("filters") or ():
             if not isinstance(flt, Mapping):
@@ -939,7 +937,7 @@ def _extract_weight_group_bounds(
                 grp_weights[fid] = float(fval["weight"])
         if grp_weights:
             out.append((grp_weights, lo, hi))
-    return out
+    return out if any(lo is not None or hi is not None for _, lo, hi in out) else []
 
 
 def _matches_weight_bounds(
@@ -952,11 +950,13 @@ def _matches_weight_bounds(
     if not weight_bounds:
         return True
     for grp_weights, lo, hi in weight_bounds:
+        if lo is None and hi is None:
+            continue
         score: float | None = None
         if raw_item is not None:
             from poe2brain.trade.ranking import _weighted_score
 
-            score = _weighted_score(raw_item, grp_weights)
+            score = _weighted_score(raw_item, grp_weights, use_sum=len(weight_bounds) == 1)
         if score is None:
             w_sum, _, _ = _evaluate_weighted_item(parsed, grp_weights, {}, bundle)
             score = w_sum
@@ -1437,6 +1437,7 @@ def _resolve_stat_weights_map(
                             w = float((flt.get("value") or {}).get("weight", 0.0))
                             if w != 0:
                                 raw_pairs.append((str(flt["id"]), w, None))
+                    break
 
     official_labels = {tid: text for _, tid, text in bundle.official_stats_flat}
     trade_cat = resolve_slot_or_category(category) if category else None
@@ -4864,7 +4865,7 @@ def search_and_curate_picks(
                         plst = client.parse_listing(
                             row, league=resolved_league, currency_rates=effective_rates
                         )
-                        if plst is not None and plst.price_exalted > 0:
+                        if plst is not None and eligible(plst, pass1_body["query"]):
                             prelim_ex.append(plst.price_exalted)
                 med_p = _quantile(prelim_ex, 0.50) or 10.0
                 min_p = min(prelim_ex) if prelim_ex else 5.0
@@ -5242,6 +5243,7 @@ _SPEC_EXTRA_LINK_KEYS: frozenset[str] = frozenset(
         "max_quality",
         "max_any_match",
         "count_groups",
+        "weight_groups",
         "max_dps",
         "max_pdps",
         "max_edps",

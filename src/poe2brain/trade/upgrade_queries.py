@@ -525,7 +525,10 @@ def compare_unfinished_upgrades(
     # Only the caller's exclusions apply to the result. The relaxed base search
     # can also add a temporary "not" for the very stat we plan to craft.
     excluded = _stat_exclusions(query)
-    complete = sorted(complete_listings, key=lambda row: row.price_exalted)
+    complete = sorted(
+        (row for row in complete_listings if not securable_only or row.is_instant_buyout),
+        key=lambda row: row.price_exalted,
+    )
     benchmark = complete[0].price_exalted if complete else None
     bundle = get_default_bundle()
     labels = {tid: text for _, tid, text in bundle.official_stats_flat}

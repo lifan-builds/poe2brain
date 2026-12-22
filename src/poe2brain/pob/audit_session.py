@@ -120,6 +120,42 @@ def _curse_warning(name: str, level: int, character_level: int) -> UnmodeledMech
     )
 
 
+def gem_swap_warnings(before: _Record, after: _Record) -> list[str]:
+    """Compare the same enabled gem within its skill, including support quality."""
+
+    def gems(snapshot: _Record):
+        occurrences = {}
+        for group in (snapshot.get("skills") or {}).get("socketGroups") or ():
+            if not group.get("enabled", True):
+                continue
+            for gem in group.get("gems") or ():
+                name = gem.get("name") or gem.get("nameSpec")
+                if name and gem.get("enabled", True):
+                    key = (group.get("mainActiveSkillName"), name)
+                    occurrences[key] = occurrences.get(key, 0) + 1
+                    yield (*key, occurrences[key]), gem
+
+    previous = dict(gems(before))
+    current = dict(gems(after))
+    path = get_gamedata_db_path()
+    active = [key[1] for key, g in current.items() if not g.get("isSupport")]
+    metadata = _lookup_combo_skill_metadata(str(path.resolve()), path.stat().st_mtime_ns, active)
+    warnings = []
+    for key, gem in current.items():
+        name = key[1]
+        old = previous.get(key, {})
+        for attribute in ("level", "quality"):
+            value = gem.get(attribute)
+            prior = old.get(attribute)
+            if value is not None and prior is not None and value < prior:
+                warnings.append(f"{name} {attribute} decreased from {prior} to {value}.")
+        meta = metadata.get(name.lower())
+        if meta and _CURSE_CAP in meta["stat_ids"] and gem.get("level"):
+            if warning := _curse_warning(name, int(gem["level"]), after["stats"].level):
+                warnings.append(warning.reason)
+    return warnings
+
+
 def _oil_warning(
     items: Sequence[_Record],
     tree: _Record,

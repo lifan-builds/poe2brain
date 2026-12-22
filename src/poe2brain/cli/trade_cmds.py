@@ -1557,6 +1557,13 @@ def trade_link_cmd(
             ),
         ),
     ] = None,
+    weight_group: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--weight-group",
+            help='Repeat for independent sums, e.g. {"stats":{"life":1},"min":50}.',
+        ),
+    ] = None,
     weight: Annotated[
         list[str] | None,
         typer.Option(
@@ -1879,6 +1886,7 @@ def trade_link_cmd(
             min_any_match=min_any,
             max_any_match=max_any,
             count_groups=parsed_cg,
+            weight_groups=[_json.loads(raw) for raw in weight_group] if weight_group else None,
             weighted_stats=weight,
             min_weight=min_weight,
             max_weight=max_weight,
