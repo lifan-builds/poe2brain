@@ -222,7 +222,7 @@ flowchart TB
 
 **Requirements:** Python `3.12+` and [`uv`](https://docs.astral.sh/uv/getting-started/installation/).
 
-Try poe2brain 0.10.0 without cloning the repository.
+Try poe2brain 0.10.1 without cloning the repository.
 
 ```bash
 uvx --from poe2brain poe2 doctor

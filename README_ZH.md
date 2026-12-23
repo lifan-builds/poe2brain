@@ -162,7 +162,7 @@ flowchart TB
 
 ### 第 2 步：下载并初始化 `poe2brain`
 
-只想先试用，可以直接运行 poe2brain 0.10.0，无需克隆仓库。
+只想先试用，可以直接运行 poe2brain 0.10.1，无需克隆仓库。
 
 ```bash
 uvx --from poe2brain poe2 doctor
