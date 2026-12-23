@@ -286,7 +286,7 @@ A terminal prompts for the game realm on first use. Switch later with `poe2 init
 
 Run `poe2 setup-mcp` and restart your client. The default **6 core tools** are `poe2_status`, `poe2_search_knowledge`, `poe2_pob_audit`, `poe2_ninja_search`, `poe2_trade_link` and `poe2_module`. Pass a build code or URL as `source` to audit it directly.
 
-For the other 59 tools, send these arguments to `poe2_module`. Use the exact name from the directory and load only the schema you need.
+The core server instructions name each module and its tools (about 1.8 KB), so a model knows what exists before it opens the directory. For the other 59 tools, send these arguments to `poe2_module`. Use the exact name from the directory and load only the schema you need.
 
 ```jsonl
 {"action":"list"}
