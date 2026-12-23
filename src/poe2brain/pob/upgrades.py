@@ -1046,7 +1046,8 @@ def _mod_fit(mod: ParsedMod) -> dict[str, Any]:
 
 
 def _item_fit(diff: ItemUpgradeDiff, item: ParsedItem | None) -> dict[str, Any]:
-    """Mixed DPS/EHP changes are sidegrades. A broken requirement overrides gains."""
+    """Grade a swap. A gain on one side with a loss on the other is a trade-off, not a sidegrade:
+    whether it is worth it depends on what the build needs. A broken requirement overrides gains."""
     changes = {"DPS": diff.full_dps_pct, "EHP": diff.total_ehp_pct}
     driver = max(changes, key=lambda key: abs(changes[key]))
     low, high = min(changes.values()), max(changes.values())
@@ -1054,6 +1055,8 @@ def _item_fit(diff: ItemUpgradeDiff, item: ParsedItem | None) -> dict[str, Any]:
         verdict = "downgrade"
     elif low >= 0 and high > 0:
         verdict = "upgrade"
+    elif low < 0 < high:
+        verdict = "trade_off"
     else:
         verdict = "sidegrade"
 

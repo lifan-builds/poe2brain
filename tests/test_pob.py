@@ -1778,7 +1778,7 @@ def test_eval_item_fit_reports_sqlite_tiers_and_unknown_rolls() -> None:
     assert unknown["open_prefixes"] is None
     service.bridge.call.return_value["pctChange"]["TotalEHP"] = -12
     mixed = eval_item(service, item).item_fit
-    assert mixed["verdict"] == "sidegrade" and mixed["primary_driver"] == "EHP"
+    assert mixed["verdict"] == "trade_off" and mixed["primary_driver"] == "EHP"
     service.bridge.call.return_value["pctChange"]["EffectiveDPS"] = -5
     assert eval_item(service, item).item_fit["verdict"] == "downgrade"
 
