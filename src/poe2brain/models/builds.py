@@ -799,6 +799,10 @@ class ItemUpgradeDiff(Poe2Model):
     elemental_max_hit_delta: float = 0.0
     chaos_max_hit_delta: float = 0.0
     resist_deltas: dict[str, float] = Field(default_factory=dict)
+    granted_skill: str | None = None
+    granted_skill_level_before: int | None = None
+    granted_skill_level_after: int | None = None
+    loses_main_skill: bool = False
     dps_per_exalted: float | None = None
     ehp_per_exalted: float | None = None
     warnings: list[str] = Field(default_factory=list)

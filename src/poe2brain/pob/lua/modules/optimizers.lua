@@ -716,17 +716,20 @@ return function(ctx)
 
 	local function measureEquippedReplacement(slotName, item, weaponSet)
 		local saved, name = ctx.saveEngineToXML(), ctx.build.buildName
+		local skillReport
 		local ok, result = pcall(function()
 			local build = ctx.build
 			if weaponSet then ctx.setActiveWeaponSet(build, weaponSet) end
+			local mainSkill = ctx.captureMainSkill()
 			build.itemsTab:AddItem(item, true)
 			build.itemsTab.slots[slotName]:SetSelItemId(item.id)
 			ctx.refreshBuild()
+			skillReport = ctx.restoreMainSkill(mainSkill)
 			return ctx.build.calcsTab.mainOutput
 		end)
 		ctx.loadEngineFromXML(saved, name)
 		if not ok then error(result, 0) end
-		return result
+		return result, skillReport
 	end
 
 	local function selectedStats(out, fields)
@@ -835,14 +838,28 @@ return function(ctx)
 		-- The tooltip treats unlisted weapon types as two-handed, including one-handed sceptres.
 		local weaponType = data.weaponTypeInfo[item.type]
 		local losesOffhand = targetSlot:match("^Weapon 1") and item.base.tags.onehand and not (weaponType and weaponType.oneHand)
-		local equip = (slotCtrl.nodeId and curItem) or losesOffhand
+		-- A swap that changes the granted skills needs a real equip: the quick override
+		-- keeps the old item's granted skill (its level, or the skill itself).
+		local grantsSkills = ctx.grantedSkillsDiffer(curItem, item)
+		local equip = (slotCtrl.nodeId and curItem) or losesOffhand or grantsSkills
 		local weaponSet = ctx.slotWeaponSetNumber(targetSlot)
 		local activeSet = ctx.getActiveWeaponSet(build)
 		local alternate = weaponSet and (weaponSet ~= activeSet or weaponSet ~= build.calcsTab.mainEnv.weaponSet)
-		local calcFunc, baseOut, baseStats, newOut
+		local calcFunc, baseOut, baseStats, newOut, skillReport
+		local savedMainGroup, mainIdx
 		if alternate then
 			-- Full DPS resolves shared socket groups from the item tab, independently of the override.
 			ctx.setActiveWeaponSet(build, weaponSet)
+			-- A main skill granted by a weapon of another set does not exist in this set; measure
+			-- the same skill from this set's weapon instead (or the first group usable here).
+			savedMainGroup = build.mainSocketGroup
+			mainIdx = ctx.mainGroupForWeaponSet(build, weaponSet)
+			if mainIdx then build.mainSocketGroup = mainIdx end
+			-- The quick override re-creates the replaced weapon's granted skill in this set, which
+			-- moves the main skill; measure with a real equip that keeps the same skill instead.
+			if mainIdx and (ctx.itemGrantsSkills(curItem) or ctx.itemGrantsSkills(item)) then
+				equip = true
+			end
 			local ok, err = pcall(function()
 				calcFunc = build.calcsTab:GetMiscCalculator()
 				baseOut = calcFunc({ weaponSet = weaponSet }, true)
@@ -850,6 +867,7 @@ return function(ctx)
 					newOut = calcFunc({ weaponSet = weaponSet, repSlotName = targetSlot, repItem = item }, true)
 				end
 			end)
+			build.mainSocketGroup = savedMainGroup
 			ctx.setActiveWeaponSet(build, activeSet)
 			ctx.refreshBuild()
 			if not ok then error(err, 0) end
@@ -865,7 +883,14 @@ return function(ctx)
 			if batchCtx and batchCtx.setNodeCacheEnabled then
 				batchCtx.setNodeCacheEnabled(false)
 			end
-			newOut = measureEquippedReplacement(targetSlot, item, weaponSet)
+			if mainIdx then build.mainSocketGroup = mainIdx end
+			local okMeasure, measured, report = pcall(measureEquippedReplacement, targetSlot, item, weaponSet)
+			if mainIdx then
+				build.mainSocketGroup = savedMainGroup
+				ctx.refreshBuild()
+			end
+			if not okMeasure then error(measured, 0) end
+			newOut, skillReport = measured, report
 			if batchCtx then
 				batchCtx.invalidated = true
 			end
@@ -898,6 +923,19 @@ return function(ctx)
 			comp.after = selectedStats(newOut, fields)
 		end
 		local warnings = (batchCtx and batchCtx.skipWarnings) and {} or collectSwapWarnings(baseOut, newOut, item)
+		if skillReport and skillReport.mainSkillLost then
+			warnings[#warnings + 1] = string.format(
+				"Main skill %s comes from the replaced item and the new item does not grant it; DPS after the swap is another skill's",
+				skillReport.mainSkillLost
+			)
+		end
+		local grantedSkill = skillReport and skillReport.grantedSkill
+		if grantedSkill and grantedSkill.levelBefore and grantedSkill.levelAfter and grantedSkill.levelBefore ~= grantedSkill.levelAfter then
+			warnings[#warnings + 1] = string.format(
+				"Granted skill %s: level %d -> %d (the level this character can use)",
+				tostring(grantedSkill.name), grantedSkill.levelBefore, grantedSkill.levelAfter
+			)
+		end
 
 		return {
 			ok = true,
@@ -921,6 +959,8 @@ return function(ctx)
 			delta = comp.delta,
 			pctChange = comp.pctChange,
 			warnings = warnings,
+			grantedSkill = grantedSkill or dkjson.null,
+			mainSkillLost = (skillReport and skillReport.mainSkillLost) or dkjson.null,
 		}
 	end
 
@@ -2015,6 +2055,7 @@ return function(ctx)
 			for _, ctrl in ipairs(tabs.orderedSlots) do
 				if ctrl.selItemId ~= 0 then expected[ctrl.slotName] = ctrl.selItemId end
 			end
+			local mainSkill = ctx.captureMainSkill()
 			for _, offer in ipairs(params.items) do
 				local ctrl = tabs.slots[offer.slot]
 				if not ctrl then return { rejection = "incompatible_slot" } end
@@ -2028,6 +2069,7 @@ return function(ctx)
 				details[offer.slot] = { requiredLevel = level, label = item.name }
 			end
 			ctx.refreshBuild()
+			ctx.restoreMainSkill(mainSkill)
 			build = ctx.build
 			tabs = build.itemsTab
 			local env = build.calcsTab.mainEnv

@@ -413,7 +413,11 @@ def _to_item_upgrade_diff(
                     f"({a_req_i} required, {a_have_i} available)"
                 )
 
-    is_brick = breaks_spirit or uncaps_resists or breaks_attrs
+    granted = raw.get("grantedSkill") if isinstance(raw.get("grantedSkill"), dict) else {}
+    lost_skill = raw.get("mainSkillLost")
+    loses_main_skill = isinstance(lost_skill, str) and bool(lost_skill)
+
+    is_brick = breaks_spirit or uncaps_resists or breaks_attrs or loses_main_skill
 
     cand_info = raw.get("candidate") or {}
     raw_label = raw.get("label") or cand_info.get("name") or raw.get("id")
@@ -458,10 +462,21 @@ def _to_item_upgrade_diff(
             "lightning": float(delta.get("LightningResist") or 0.0),
             "chaos": float(delta.get("ChaosResist") or 0.0),
         },
+        granted_skill=granted.get("name") if granted else None,
+        granted_skill_level_before=_opt_int(granted.get("levelBefore")) if granted else None,
+        granted_skill_level_after=_opt_int(granted.get("levelAfter")) if granted else None,
+        loses_main_skill=loses_main_skill,
         dps_per_exalted=dps_per_ex,
         ehp_per_exalted=ehp_per_ex,
         warnings=warnings,
     )
+
+
+def _opt_int(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _classify_topoff_slot_profile(
@@ -1046,7 +1061,8 @@ def _mod_fit(mod: ParsedMod) -> dict[str, Any]:
 
 
 def _item_fit(diff: ItemUpgradeDiff, item: ParsedItem | None) -> dict[str, Any]:
-    """Mixed DPS/EHP changes are sidegrades. A broken requirement overrides gains."""
+    """Mixed DPS/EHP changes are sidegrades. A broken requirement or a lost main skill
+    overrides gains."""
     changes = {"DPS": diff.full_dps_pct, "EHP": diff.total_ehp_pct}
     driver = max(changes, key=lambda key: abs(changes[key]))
     low, high = min(changes.values()), max(changes.values())
