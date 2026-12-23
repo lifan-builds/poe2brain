@@ -488,3 +488,28 @@ def test_route_quote_requires_instant_buy_and_both_sums(monkeypatch):
     market.fetch.return_value = rows[:2]
     result = compare_craft_routes(league="Standard", finished_search=search)
     assert result["finished_ex"] is result["winner"] is None
+
+
+def test_own_listing_is_left_out_of_a_search_with_two_sums():
+    def ring(lid, price, life, res, account="seller#1"):
+        offer = _offer(lid, price, [f"+{life} to maximum Life", f"+{res}% to Fire Resistance"])
+        offer["listing"]["account"]["name"] = account
+        return offer
+
+    rows = [ring("own", 5, 95, 45, "PlayerOne#4242"), ring("low", 30, 90, 15)]
+    rows += [ring("good", 120, 70, 35)]
+    link = build_trade_link(
+        category="ring",
+        weight_groups=[
+            {"stats": {"total life": 1}, "min": 50},
+            {"stats": {"total res": 2}, "min": 60},
+        ],
+        live=False,
+    )
+    report = _market(rows).price_check(
+        link.trade2_query, league="Standard", exclude_accounts=["PlayerOne#4242"]
+    )
+    assert [row.listing_id for row in report.own_listings] == ["own"]
+    assert [row.listing_id for row in report.listings] == ["good"]
+    assert report.distribution.securable_min_exalted == 120
+    assert report.price_range_high_exalted == 120

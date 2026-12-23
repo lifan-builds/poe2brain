@@ -239,3 +239,49 @@ def test_comparables_needing_other_attributes_are_dropped() -> None:
     assert needs_other_attributes(_entry(str=30, int=30), int_only)
     assert not needs_other_attributes({}, int_only)
     assert fitting_attributes({"lvl": {"max": 43}}) is None
+
+
+@pytest.mark.parametrize(
+    ("buyouts", "securable_only", "price", "price_range"),
+    [
+        # Neither the whisper-only offers nor the player's own ask set the price.
+        ([12.0, 14.0, 16.0], True, 14.0, (12.0, 14.0)),
+        ([12.0], True, 12.0, (12.0, 12.0)),
+        ([], True, None, (None, None)),
+        # When whisper offers are wanted they may set the price; the own ask still may not.
+        ([], False, 3.0, (None, None)),
+    ],
+)
+def test_dump_price_uses_only_other_players_buyouts(
+    monkeypatch: pytest.MonkeyPatch,
+    buyouts: list[float],
+    securable_only: bool,
+    price: float | None,
+    price_range: tuple[float | None, float | None],
+) -> None:
+    from poe2brain.trade.advisor import TradeAdvisor
+    from poe2brain.trade.trade2_client import Trade2Client, TradeSearchResponse
+
+    rows = [_listing(value, f"seller{i}#100{i}") for i, value in enumerate(buyouts)]
+    rows += [_listing(3.0, f"whisper{i}#200{i}", buyout=False) for i in range(3)]
+    rows.append(_listing(1.0, "PlayerOne#4242"))
+    client = Trade2Client()
+    search = TradeSearchResponse(
+        id="q", result=[r.listing_id for r in rows], total=len(rows), trade_url="https://x/q"
+    )
+    monkeypatch.setattr(client, "search", lambda *a, **k: search)
+    monkeypatch.setattr(client, "fetch", lambda *a, **k: [{}])
+    monkeypatch.setattr(client, "parse_listings", lambda *a, **k: list(rows))
+    monkeypatch.setattr(client, "_resolve_currency_rates", lambda league: ({}, None))
+    advisor = TradeAdvisor()
+    monkeypatch.setattr(advisor, "_get_trade2", lambda: client)
+    monkeypatch.setattr(advisor, "_divine_rate_exalted", lambda league: None)
+
+    report = advisor.triage_clipboard_dump(
+        [HELMET], securable_only=securable_only, own_account="PlayerOne#4242"
+    )
+    entry = report.entries[0]
+    assert entry.unit_exalted == (None if price is None else pytest.approx(price))
+    low, high = entry.price_range_low_exalted, entry.price_range_high_exalted
+    assert (low, high) == price_range
+    assert entry.own_listing_prices_exalted == [1.0]
