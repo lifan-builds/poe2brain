@@ -1768,7 +1768,12 @@ def build_trade_link(
     realm = get_game_realm()
     is_cn = realm == GameRealm.CN
     resolved_league = trade_league(league)
-    if weight_groups and resolved_league not in (CURRENT_LEAGUE, "Standard", CN_LEAGUE, "永久"):
+    if weight_groups and resolved_league.lower() not in (
+        CURRENT_LEAGUE.lower(),
+        "standard",
+        CN_LEAGUE,
+        "永久",
+    ):
         raise ValueError("Multiple weighted groups require Softcore Trade.")
     realm_str = realm.value if realm is not None else "international"
 

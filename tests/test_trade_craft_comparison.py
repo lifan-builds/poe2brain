@@ -497,6 +497,9 @@ def test_weight_groups_reject_hardcore_canonical_default_league(monkeypatch):
     )
     with pytest.raises(ValueError, match="Softcore Trade"):
         build_trade_link(category="ring", league="sc", weight_groups=GROUPS, live=False)
+    monkeypatch.setattr(link_builder, "trade_league", lambda _lg: "standard")
+    res = build_trade_link(category="ring", league="Standard", weight_groups=GROUPS, live=False)
+    assert len(res.trade2_query["query"]["stats"]) == 2
 
 
 def test_secondary_weight_group_preserved_in_curation_and_adaptive():

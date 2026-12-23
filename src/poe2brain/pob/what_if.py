@@ -619,6 +619,14 @@ def what_if(
         pieces: list[tuple[str, WhatIfPieceKind, Callable[[str], object]]] = []
         jewel_nodes: set[int] = set()
 
+        targeted_slots = {*(equip_items or ()), *([edit_slot] if edit_slot else ())}
+
+        def _replace_shared(slot_name: str) -> bool:
+            return not borrow_from_slot and not any(
+                name != slot_name and name.split()[:2] == slot_name.split()[:2]
+                for name in targeted_slots
+            )
+
         def equip(equipment_slot: str, item_text: str) -> Callable[[str], object]:
             normalized_text = _normalize_equip_item_text(item_text)
             if match := re.fullmatch(r"Jewel (\d+)", equipment_slot):
@@ -629,11 +637,7 @@ def what_if(
                     "slot": target,
                     "targetSlot": equipment_slot,
                     "itemText": normalized_text,
-                    "replaceShared": not borrow_from_slot
-                    and not any(
-                        name != equipment_slot and name.split()[:2] == equipment_slot.split()[:2]
-                        for name in equip_items or ()
-                    ),
+                    "replaceShared": _replace_shared(equipment_slot),
                 },
             )
 
@@ -726,7 +730,7 @@ def what_if(
                         "slot": target,
                         "targetSlot": edit_slot,
                         "itemText": text,
-                        "replaceShared": True,
+                        "replaceShared": _replace_shared(edit_slot),
                     },
                 )
                 if target == work_slot:
