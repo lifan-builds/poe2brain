@@ -1120,7 +1120,9 @@ class Trade2Client:
             raw_fetched = fitting(raw_fetched)
             ids = _dedupe_ids(search_res.result, max_items=MAX_ATTRIBUTE_FETCH)
             for start in range(fetch_cap, len(ids), TRADE2_MAX_FETCH_BATCH):
-                if len(market_rows(raw_fetched)[0]) >= TRADE2_MAX_FETCH_BATCH:
+                # Pricing keeps one offer per seller, so count sellers, not offers.
+                sellers, _ = deduplicate_listings_by_account(market_rows(raw_fetched)[0])
+                if len(sellers) >= TRADE2_MAX_FETCH_BATCH:
                     break
                 try:
                     page = self.fetch(
@@ -1130,6 +1132,8 @@ class Trade2Client:
                     )
                 except (httpx.HTTPError, BrowserVerificationRequired) as exc:
                     # Rate limit, network trouble or a browser check: price the offers found.
+                    if isinstance(exc, BrowserVerificationRequired) and not sellers:
+                        raise  # nothing to price: let the caller hand over to the browser
                     paging_warning = f"Could not read further offers: {exc}"
                     break
                 raw_fetched += fitting(page)

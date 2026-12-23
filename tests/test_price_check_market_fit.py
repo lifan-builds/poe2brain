@@ -455,6 +455,52 @@ def test_own_offers_on_the_first_page_do_not_stop_the_reading(
     assert [row.price_exalted for row in report.listings] == [16.0 + i for i in range(10)]
 
 
+def test_many_offers_of_one_seller_do_not_stop_the_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    offers = [_raw_offer(i, 1.0 + i, int=40) for i in range(35)]
+    for offer in offers[:15]:
+        offer["listing"]["account"]["name"] = "bulk#1"
+    client, asked = _client_with_offers(monkeypatch, [offers])
+    report = client.price_check(
+        {"query": {"status": {"option": "securable"}}},
+        league="Standard",
+        limit=15,
+        allowed_attributes=frozenset({"int"}),
+    )
+    assert asked == [15, 10]
+    assert report.distribution.count_securable == 11
+
+
+@pytest.mark.parametrize("error", ["timeout", "browser"])
+def test_blocked_extra_page_without_any_price(monkeypatch: pytest.MonkeyPatch, error: str) -> None:
+    """Only a browser check has something to hand over; other errors leave the item unpriced."""
+    import httpx
+
+    from poe2brain.http import BrowserVerificationRequired
+
+    offers = [_raw_offer(i, 1.0 + i, dex=27, int=27) for i in range(40)]
+    client, asked = _client_with_offers(monkeypatch, [offers])
+    first_page = client.fetch
+    blocked: Exception = httpx.ReadTimeout("slow")
+    if error == "browser":
+        blocked = BrowserVerificationRequired("https://x/q", "Open the link.")
+
+    def _fetch(ids: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        if asked:
+            raise blocked
+        return first_page(ids, **kwargs)
+
+    monkeypatch.setattr(client, "fetch", _fetch)
+    query = {"query": {"status": {"option": "securable"}}}
+    options: dict[str, Any] = {"league": "Standard", "allowed_attributes": frozenset({"int"})}
+    if error == "browser":
+        with pytest.raises(BrowserVerificationRequired):
+            client.price_check(query, limit=15, **options)
+        return
+    report = client.price_check(query, limit=15, **options)
+    assert report.recommended_market_value_exalted is None
+    assert any(w.startswith("Could not read further offers") for w in report.fixer_warnings)
+
+
 @pytest.mark.parametrize("error", ["timeout", "rate_limit", "browser"])
 def test_failed_extra_page_keeps_the_offers_already_found(
     monkeypatch: pytest.MonkeyPatch, error: str
