@@ -9,6 +9,19 @@ from pydantic import AliasChoices, Field, with_config
 from poe2brain.models.common import Poe2Model
 
 
+class CampaignSettings(Poe2Model):
+    """Campaign state set in PoB2 for a character below level 65.
+
+    GGG's character data has no campaign progress, so an imported campaign character keeps
+    PoB2's Endgame resistance penalty and whatever quest reward boxes the export carries.
+    """
+
+    resistance_penalty: int
+    resistance_penalty_label: str
+    quest_rewards_set: list[str] = Field(default_factory=list)
+    quest_rewards_not_set: list[str] = Field(default_factory=list)
+
+
 class BuildStats(Poe2Model):
     class_name: str | None = None
     ascendancy_name: str | None = None
@@ -255,6 +268,7 @@ class BuildStats(Poe2Model):
     unmodeled_1_0_elements: list[str] = Field(default_factory=list)
     import_warnings: list[str] = Field(default_factory=list)
     empty_slots_summary: str | None = None
+    campaign: CampaignSettings | None = None
 
 
 class StrippedPobFlag(Poe2Model):
