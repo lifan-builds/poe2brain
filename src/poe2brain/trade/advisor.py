@@ -10,6 +10,7 @@ import httpx
 from pydantic import Field
 
 from poe2brain.config import DEFAULT_LEAGUE, normalize_league_name
+from poe2brain.http import BrowserVerificationRequired
 from poe2brain.models.builds import SlotStatWeights
 from poe2brain.models.common import Poe2Model
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
@@ -17,6 +18,7 @@ from poe2brain.models.trade import (
     CurrencyQuote,
     PriceCheckResult,
     PriceDistribution,
+    TradeListing,
 )
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import (
@@ -65,6 +67,12 @@ class DumpTriageEntry(Poe2Model):
     rationale: str
     trade_url: str | None = None
     fixer_warnings: list[str] = Field(default_factory=list)
+    # Range, confidence, buyer-market notes and the player's own asks.
+    price_range_low_exalted: float | None = None
+    price_range_high_exalted: float | None = None
+    confidence: str | None = None
+    market_fit: list[str] = Field(default_factory=list)
+    own_listing_prices_exalted: list[float] = Field(default_factory=list)
 
 
 class DumpTriageReport(Poe2Model):
@@ -186,6 +194,8 @@ class TradeAdvisor:
         league: str,
         securable_only: bool = True,
         limit: int = 20,
+        exclude_accounts: Sequence[str] | None = None,
+        allowed_attributes: frozenset[str] | None = None,
     ) -> PriceCheckResult:
         status_opt = "securable" if securable_only else "available"
         return self._get_trade2().price_check(
@@ -195,6 +205,8 @@ class TradeAdvisor:
             securable_only=securable_only,
             max_fetch=max(limit, 15),
             limit=limit,
+            exclude_accounts=exclude_accounts,
+            allowed_attributes=allowed_attributes,
         )
 
     def price_check_item(
@@ -203,6 +215,10 @@ class TradeAdvisor:
         league: str = DEFAULT_LEAGUE,
         roll_tolerance: float = 0.9,
         securable_only: bool = True,
+        *,
+        match_level: bool = True,
+        match_attributes: bool = True,
+        own_account: str | Sequence[str] | None = None,
     ) -> PriceCheckResult:
         """
         Price-check any PoE2 `Ctrl+C` or `Ctrl+Alt+C` clipboard item:
@@ -210,8 +226,20 @@ class TradeAdvisor:
           via `EconomyService`.
         - Routes Rares, Waystones, Precursor Tablets, Cut/Corrupted Gems, Sanctum Relics, and
           variable-roll Uniques via official `Trade2Client` (attaching PoB2 item text to listings).
+
+        Gear is compared within its buyer market (`match_level`: leveling items only
+        against items a similar-level character can wear; `match_attributes`: only bases that
+        need the same attributes), the player's own listings (`own_account`, default env
+        POE2BRAIN_PLAYER_ACCOUNT) are left out of the price, and the result carries a range.
         """
+        from poe2brain.trade.market_fit import (
+            fitting_attributes,
+            market_fit_filters,
+            resolve_own_accounts,
+        )
+
         item = parse_clipboard_item(raw_text, bundle=self._bundle)
+        own_accounts = resolve_own_accounts(own_account)
 
         if _should_route_to_economy(item, roll_tolerance=roll_tolerance):
             econ = self._get_economy()
@@ -235,29 +263,58 @@ class TradeAdvisor:
             roll_tolerance=roll_tolerance,
             bundle=self._bundle,
         )
+        fit_filters, fit_notes = market_fit_filters(
+            item,
+            resolve_trade_category(item, self._bundle),
+            match_level=match_level,
+            match_attributes=match_attributes,
+        )
+        if fit_filters:
+            from poe2brain.trade.market_fit import apply_req_filters
+
+            for step in plan.steps:
+                apply_req_filters(step.payload, fit_filters)
 
         best_res: PriceCheckResult | None = None
         best_step_idx = 0
         best_rank: tuple[int, int, int] = (-1, -1, 0)
         min_comparables = 3
+        own_rows: dict[str, TradeListing] = {}
 
         for idx, step in enumerate(plan.steps):
-            res = self._execute_trade2_query(
-                step.payload, league=league, securable_only=securable_only, limit=15
-            )
+            try:
+                res = self._execute_trade2_query(
+                    step.payload,
+                    league=league,
+                    securable_only=securable_only,
+                    limit=15,
+                    exclude_accounts=own_accounts,
+                    allowed_attributes=fitting_attributes(fit_filters),
+                )
+            except (httpx.HTTPError, BrowserVerificationRequired) as exc:
+                if best_res is None or best_rank[0] < 1:
+                    raise
+                # A stricter search already found offers: keep that price.
+                best_res.fixer_warnings.append(f"Could not search for more offers: {exc}")
+                break
             usable = (
                 res.distribution.count_securable
                 if securable_only
                 else max(res.distribution.count_deduplicated, res.distribution.count_securable)
             )
-            rank = (usable, res.total_matches, -idx)
+            own_rows.update((row.listing_id, row) for row in res.own_listings)
+            # Once offers had to be left out, the search total says nothing about how many of the
+            # unread ones are comparable: only the offers actually kept count.
+            left_out = bool(res.own_listings or res.other_attribute_offers)
+            comparable_matches = usable if left_out else res.total_matches
+            rank = (usable, comparable_matches, -idx)
             if best_res is None or rank > best_rank:
                 best_res = res
                 best_step_idx = idx
                 best_rank = rank
             if (
                 usable >= min_comparables
-                or (usable >= 1 and res.total_matches >= min_comparables)
+                or (usable >= 1 and comparable_matches >= min_comparables)
                 or (not securable_only and res.distribution.count_total >= min_comparables)
             ):
                 break
@@ -276,6 +333,18 @@ class TradeAdvisor:
             item.divine_reroll_upside if item.craft_verdict is not None else None
         )
         best_res.craft_verdict = item.craft_verdict
+        best_res.market_fit = list(fit_notes)
+        best_res.own_listings = list(own_rows.values())
+        if best_res.confidence == "low":
+            best_res.fixer_warnings.append(
+                f"Only {best_res.distribution.count_securable} instant-buyout comparable(s): "
+                "the price is uncertain, check the trade link yourself."
+            )
+        if best_res.own_listings:
+            asks = ", ".join(f"{row.price_exalted:g} Ex" for row in best_res.own_listings[:3])
+            best_res.fixer_warnings.append(
+                f"Your own listing(s) ({asks}) were left out of the price."
+            )
         for warn in plan.extra_warnings:
             if warn not in best_res.fixer_warnings:
                 best_res.fixer_warnings.append(warn)
@@ -386,6 +455,9 @@ class TradeAdvisor:
         roll_tolerance: float = 0.9,
         securable_only: bool = True,
         live_trade: bool = True,
+        match_level: bool = True,
+        match_attributes: bool = True,
+        own_account: str | Sequence[str] | None = None,
     ) -> DumpTriageReport:
         """Batch price-check and triage a dump tab of mixed PoE2 `Ctrl+C` / `Ctrl+Alt+C` items.
 
@@ -456,6 +528,11 @@ class TradeAdvisor:
             price_source = "heuristic_offline" if not live_trade else "unpriced_scarce"
             trade_url: str | None = None
             fixer_warnings: list[str] = []
+            range_low: float | None = None
+            range_high: float | None = None
+            confidence: str | None = None
+            fit_notes: list[str] = []
+            own_prices: list[float] = []
 
             if live_trade and _should_route_to_economy(item, roll_tolerance=roll_tolerance):
                 econ = self._get_economy()
@@ -475,9 +552,17 @@ class TradeAdvisor:
                     league=league,
                     roll_tolerance=roll_tolerance,
                     securable_only=securable_only,
+                    match_level=match_level,
+                    match_attributes=match_attributes,
+                    own_account=own_account,
                 )
                 trade_url = pc.trade_url
                 fixer_warnings = list(pc.fixer_warnings)
+                range_low = pc.price_range_low_exalted
+                range_high = pc.price_range_high_exalted
+                confidence = pc.confidence
+                fit_notes = list(pc.market_fit)
+                own_prices = [row.price_exalted for row in pc.own_listings]
                 sec_min_ex = pc.distribution.securable_min_exalted
                 unit_ex = pc.distribution.securable_median_exalted or sec_min_ex
                 if not securable_only or (pc.query_id or "").startswith("economy:"):
@@ -682,6 +767,11 @@ class TradeAdvisor:
                     rationale=rationale,
                     trade_url=trade_url,
                     fixer_warnings=fixer_warnings,
+                    price_range_low_exalted=range_low,
+                    price_range_high_exalted=range_high,
+                    confidence=confidence,
+                    market_fit=fit_notes,
+                    own_listing_prices_exalted=own_prices,
                 )
             )
 

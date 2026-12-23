@@ -22,6 +22,7 @@ from poe2brain.config import (
     normalize_league_name,
 )
 from poe2brain.http import (
+    BrowserVerificationRequired,
     GGGRateLimiter,
     Poe2HttpClient,
     get_cached_json,
@@ -36,6 +37,7 @@ from poe2brain.trade.item_parser import (
     extract_socketed_rune_names,
     strip_wiki_markup,
 )
+from poe2brain.trade.market_fit import needs_other_attributes, split_own_listings
 from poe2brain.trade.ranking import (
     budget_sort,
     can_score_publicly,
@@ -506,6 +508,12 @@ def deduplicate_listings_by_account(
     return kept, extra_by_account
 
 
+# Fewer instant-buyout comparables than this makes a price uncertain.
+MIN_CONFIDENT_COMPARABLES = 5
+# Listings to look through for enough comparables with the same attributes.
+MAX_ATTRIBUTE_FETCH = 40
+
+
 def summarize_price_check(
     listings: Sequence[TradeListing],
     *,
@@ -604,6 +612,16 @@ def summarize_price_check(
             return None
         return round(val / divine_exalted, 4)
 
+    # A range from instant-buyout listings (what really sells), not one number.
+    range_low_ex: float | None = None
+    range_high_ex: float | None = None
+    if securable_prices:
+        range_low_ex = (
+            _quantile(securable_prices, 0.25) if len(securable_prices) >= 4 else sec_min_ex
+        )
+        range_high_ex = sec_med_ex
+    confidence = "ok" if len(securable_prices) >= MIN_CONFIDENT_COMPARABLES else "low"
+
     dist = PriceDistribution(
         count_total=count_total,
         count_deduplicated=count_deduped,
@@ -642,6 +660,9 @@ def summarize_price_check(
         iqr_mean_divine=_to_div(iqr_ex),
         securable_listings=securable,
         whisper_listings=whispers,
+        price_range_low_exalted=range_low_ex,
+        price_range_high_exalted=range_high_ex,
+        confidence=confidence,
     )
 
 
@@ -1044,6 +1065,8 @@ class Trade2Client:
         max_fetch: int = 20,
         limit: int | None = None,
         sort: Mapping[str, str] | None = None,
+        exclude_accounts: Sequence[str] | None = None,
+        allowed_attributes: frozenset[str] | None = None,
     ) -> DetailedPriceCheckResult:
         body = self._prepare_search_body(
             query, status_option=status_option, securable_only=securable_only, sort=sort
@@ -1073,11 +1096,49 @@ class Trade2Client:
             max_items=fetch_cap,
             browser_url=search_res.trade_url,
         )
-        listings = [
-            row
-            for row in self.parse_listings(raw_fetched, league=league, currency_rates=rates_map)
-            if eligible(row, body["query"])
-        ]
+
+        def market_rows(
+            entries: list[dict[str, Any]],
+        ) -> tuple[list[TradeListing], list[TradeListing]]:
+            """Offers that can set the price, and the player's own listings beside them."""
+            rows = self.parse_listings(entries, league=league, currency_rates=rates_map)
+            return split_own_listings(
+                [row for row in rows if eligible(row, body["query"])], exclude_accounts or ()
+            )
+
+        other_attributes = 0
+        paging_warning: str | None = None
+        if allowed_attributes:
+            # Bases needing an attribute the priced item does not need sell to other builds. They
+            # can fill the cheapest results, so look further down the list when few are left.
+            def fitting(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                nonlocal other_attributes
+                kept = [e for e in entries if not needs_other_attributes(e, allowed_attributes)]
+                other_attributes += len(entries) - len(kept)
+                return kept
+
+            raw_fetched = fitting(raw_fetched)
+            ids = _dedupe_ids(search_res.result, max_items=MAX_ATTRIBUTE_FETCH)
+            for start in range(fetch_cap, len(ids), TRADE2_MAX_FETCH_BATCH):
+                # Pricing keeps one offer per seller, so count sellers, not offers.
+                sellers, _ = deduplicate_listings_by_account(market_rows(raw_fetched)[0])
+                if len(sellers) >= TRADE2_MAX_FETCH_BATCH:
+                    break
+                try:
+                    page = self.fetch(
+                        ids[start : start + TRADE2_MAX_FETCH_BATCH],
+                        query_id=search_res.id,
+                        browser_url=search_res.trade_url,
+                    )
+                except (httpx.HTTPError, BrowserVerificationRequired) as exc:
+                    # Rate limit, network trouble or a browser check: price the offers found.
+                    if isinstance(exc, BrowserVerificationRequired) and not sellers:
+                        raise  # nothing to price: let the caller hand over to the browser
+                    paging_warning = f"Could not read further offers: {exc}"
+                    break
+                raw_fetched += fitting(page)
+        # The player's own listings are shown apart and never count as market data.
+        listings, own_rows = market_rows(raw_fetched)
         ranked = None
         priced = listings
         if can_score_publicly(body) or (capped and "price" not in body["sort"]):
@@ -1099,6 +1160,10 @@ class Trade2Client:
             report.listings = ranked[:limit]
             report.securable_listings = [row for row in ranked if row.is_instant_buyout]
             report.whisper_listings = [row for row in ranked if row.sale_type == SaleType.WHISPER]
+        report.own_listings = own_rows
+        report.other_attribute_offers = other_attributes
+        if paging_warning:
+            report.fixer_warnings.append(paging_warning)
         return report
 
 
