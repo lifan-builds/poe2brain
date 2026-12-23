@@ -17,6 +17,7 @@ from poe2brain.models.trade import (
     CurrencyQuote,
     PriceCheckResult,
     PriceDistribution,
+    TradeListing,
 )
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import (
@@ -277,6 +278,7 @@ class TradeAdvisor:
         best_step_idx = 0
         best_rank: tuple[int, int, int] = (-1, -1, 0)
         min_comparables = 3
+        own_rows: dict[str, TradeListing] = {}
 
         for idx, step in enumerate(plan.steps):
             res = self._execute_trade2_query(
@@ -292,14 +294,18 @@ class TradeAdvisor:
                 if securable_only
                 else max(res.distribution.count_deduplicated, res.distribution.count_securable)
             )
-            rank = (usable, res.total_matches, -idx)
+            own_rows.update((row.listing_id, row) for row in res.own_listings)
+            comparable_matches = (
+                res.total_matches - len(res.own_listings) - res.other_attribute_offers
+            )
+            rank = (usable, comparable_matches, -idx)
             if best_res is None or rank > best_rank:
                 best_res = res
                 best_step_idx = idx
                 best_rank = rank
             if (
                 usable >= min_comparables
-                or (usable >= 1 and res.total_matches >= min_comparables)
+                or (usable >= 1 and comparable_matches >= min_comparables)
                 or (not securable_only and res.distribution.count_total >= min_comparables)
             ):
                 break
@@ -319,7 +325,8 @@ class TradeAdvisor:
         )
         best_res.craft_verdict = item.craft_verdict
         best_res.market_fit = list(fit_notes)
-        if best_res.confidence == "low" and best_res.query_strategy != "economy":
+        best_res.own_listings = list(own_rows.values())
+        if best_res.confidence == "low":
             best_res.fixer_warnings.append(
                 f"Only {best_res.distribution.count_securable} instant-buyout comparable(s): "
                 "the price is uncertain, check the trade link yourself."

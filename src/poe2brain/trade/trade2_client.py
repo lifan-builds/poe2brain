@@ -509,6 +509,8 @@ def deduplicate_listings_by_account(
 
 # Fewer instant-buyout comparables than this makes a price uncertain.
 MIN_CONFIDENT_COMPARABLES = 5
+# Listings to look through for enough comparables with the same attributes.
+MAX_ATTRIBUTE_FETCH = 40
 
 
 def summarize_price_check(
@@ -1093,13 +1095,31 @@ class Trade2Client:
             max_items=fetch_cap,
             browser_url=search_res.trade_url,
         )
+        other_attributes = 0
         if allowed_attributes:
-            # Bases needing an attribute the priced item does not need sell to other builds.
-            raw_fetched = [
-                entry
-                for entry in raw_fetched
-                if not needs_other_attributes(entry, allowed_attributes)
-            ]
+            # Bases needing an attribute the priced item does not need sell to other builds. They
+            # can fill the cheapest results, so look further down the list when few are left.
+            def fitting(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                nonlocal other_attributes
+                kept = [e for e in entries if not needs_other_attributes(e, allowed_attributes)]
+                other_attributes += len(entries) - len(kept)
+                return kept
+
+            raw_fetched = fitting(raw_fetched)
+            ids = _dedupe_ids(search_res.result, max_items=MAX_ATTRIBUTE_FETCH)
+            for start in range(fetch_cap, len(ids), TRADE2_MAX_FETCH_BATCH):
+                if len(raw_fetched) >= TRADE2_MAX_FETCH_BATCH:
+                    break
+                try:
+                    page = self.fetch(
+                        ids[start : start + TRADE2_MAX_FETCH_BATCH],
+                        query_id=search_res.id,
+                        browser_url=search_res.trade_url,
+                    )
+                except httpx.HTTPError:
+                    # Rate limit or network trouble: price the offers already found.
+                    break
+                raw_fetched += fitting(page)
         listings = [
             row
             for row in self.parse_listings(raw_fetched, league=league, currency_rates=rates_map)
@@ -1129,6 +1149,7 @@ class Trade2Client:
             report.securable_listings = [row for row in ranked if row.is_instant_buyout]
             report.whisper_listings = [row for row in ranked if row.sale_type == SaleType.WHISPER]
         report.own_listings = own_rows
+        report.other_attribute_offers = other_attributes
         return report
 
 

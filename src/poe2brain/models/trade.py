@@ -158,3 +158,5 @@ class PriceCheckResult(Poe2Model):
     confidence: str | None = None
     market_fit: list[str] = Field(default_factory=list)
     own_listings: list[TradeListing] = Field(default_factory=list)
+    # Fetched offers left out because their base needs an attribute the item does not need.
+    other_attribute_offers: int = 0

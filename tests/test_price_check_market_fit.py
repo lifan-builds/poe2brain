@@ -285,3 +285,179 @@ def test_dump_price_uses_only_other_players_buyouts(
     low, high = entry.price_range_low_exalted, entry.price_range_high_exalted
     assert (low, high) == price_range
     assert entry.own_listing_prices_exalted == [1.0]
+
+
+def _advisor_with_steps(
+    monkeypatch: pytest.MonkeyPatch, steps: list[tuple[list[TradeListing], int]]
+) -> tuple[Any, list[int]]:
+    """An advisor whose nth search returns the nth (listings, total); also counts searches."""
+    from poe2brain.trade.advisor import TradeAdvisor
+    from poe2brain.trade.trade2_client import Trade2Client, TradeSearchResponse
+
+    client = Trade2Client()
+    searches: list[int] = []
+
+    def _search(*_: Any, **__: Any) -> TradeSearchResponse:
+        rows, total = steps[min(len(searches), len(steps) - 1)]
+        searches.append(total)
+        ids = [r.listing_id for r in rows]
+        return TradeSearchResponse(id="q", result=ids, total=total, trade_url="https://x/q")
+
+    monkeypatch.setattr(client, "search", _search)
+    monkeypatch.setattr(client, "fetch", lambda *a, **k: [{}])
+    monkeypatch.setattr(
+        client, "parse_listings", lambda *a, **k: list(steps[min(len(searches), len(steps)) - 1][0])
+    )
+    monkeypatch.setattr(client, "_resolve_currency_rates", lambda league: ({}, None))
+    advisor = TradeAdvisor()
+    monkeypatch.setattr(advisor, "_get_trade2", lambda: client)
+    return advisor, searches
+
+
+def test_own_listings_do_not_count_as_enough_comparables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two own asks and one other offer are one comparable, so the search has to relax."""
+    own = [_listing(p, "PlayerOne#4242") for p in (7.0, 8.0)]
+    exact = ([*own, _listing(9.0, "seller#1")], 3)
+    relaxed = ([_listing(12.0, f"s{i}#2") for i in range(6)], 60)
+    advisor, searches = _advisor_with_steps(monkeypatch, [exact, relaxed])
+    res = advisor.price_check_item(HELMET, own_account="PlayerOne#4242")
+    assert searches == [3, 60]
+    assert res.recommended_market_value_exalted == 12.0
+
+
+def test_own_listing_from_an_earlier_search_is_still_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    exact = ([_listing(92.5, "PlayerOne#4242")], 1)
+    relaxed = ([_listing(12.0, f"s{i}#2") for i in range(6)], 60)
+    advisor, _ = _advisor_with_steps(monkeypatch, [exact, relaxed])
+    res = advisor.price_check_item(HELMET, own_account="PlayerOne#4242")
+    assert [row.price_exalted for row in res.own_listings] == [92.5]
+    assert res.relaxation_steps == 1
+    assert any("92.5 Ex" in w and "left out" in w for w in res.fixer_warnings)
+
+
+def _raw_offer(index: int, price: float, **reqs: int) -> dict[str, Any]:
+    offer = _entry(**reqs)
+    offer["id"] = f"o{index}"
+    offer["item"] |= {"rarity": "Rare", "baseType": "Tribal Mask"}
+    offer["listing"] = {
+        "price": {"amount": price, "currency": "exalted"},
+        "fee": 10,
+        "account": {"name": f"seller{index}"},
+    }
+    return offer
+
+
+@pytest.mark.parametrize(
+    ("hybrids", "pures", "fetched", "kept"),
+    [
+        (0, 60, [15], 15),  # nothing dropped, nothing more to fetch
+        (15, 60, [15, 10], 10),  # the cheapest page holds only other bases
+        (60, 60, [15, 10, 10, 5], 0),  # stops at the cap
+        (12, 3, [15], 3),  # the list ends
+    ],
+)
+def test_search_goes_on_when_other_bases_fill_the_cheapest_offers(
+    monkeypatch: pytest.MonkeyPatch, hybrids: int, pures: int, fetched: list[int], kept: int
+) -> None:
+    offers = [_raw_offer(i, 1.0 + i, dex=27, int=27) for i in range(hybrids)]
+    offers += [_raw_offer(hybrids + i, 100.0 + i, int=40) for i in range(pures)]
+    client, asked = _client_with_offers(monkeypatch, [offers])
+    report = client.price_check(
+        {"query": {"status": {"option": "securable"}}},
+        league="Standard",
+        limit=15,
+        allowed_attributes=frozenset({"int"}),
+    )
+    assert asked == fetched
+    assert len(report.listings) == kept
+    assert all(row.price_exalted >= 100 for row in report.listings)
+
+
+INT_HELMET = HELMET.replace("27 Dex, 27 Int", "40 Int")
+
+
+def _client_with_offers(
+    monkeypatch: pytest.MonkeyPatch, searches: list[list[dict[str, Any]]]
+) -> tuple[Any, list[int]]:
+    """A trade client whose nth search finds the nth list of raw offers; lists page sizes."""
+    from poe2brain.trade.trade2_client import Trade2Client, TradeSearchResponse
+
+    by_id = {offer["id"]: offer for offers in searches for offer in offers}
+    client = Trade2Client()
+    asked: list[int] = []
+    pending = iter(searches)
+
+    def _search(*_: Any, **__: Any) -> TradeSearchResponse:
+        ids = [offer["id"] for offer in next(pending)]
+        return TradeSearchResponse(id="q", result=ids, total=len(ids), trade_url="https://x/q")
+
+    def _fetch(ids: Any, *, max_items: int | None = None, **_: Any) -> list[dict[str, Any]]:
+        page = list(ids)[:max_items]
+        asked.append(len(page))
+        return [by_id[i] for i in page]
+
+    monkeypatch.setattr(client, "search", _search)
+    monkeypatch.setattr(client, "fetch", _fetch)
+    monkeypatch.setattr(client, "_resolve_currency_rates", lambda league: ({"exalted": 1.0}, None))
+    return client, asked
+
+
+def test_offers_with_other_attributes_do_not_count_as_enough_comparables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from poe2brain.trade.advisor import TradeAdvisor
+
+    exact = [_raw_offer(i, 1.0 + i, dex=27, int=27) for i in range(2)]
+    exact.append(_raw_offer(2, 10.0, int=40))
+    relaxed = [_raw_offer(10 + i, 22.0, int=40) for i in range(6)]
+    client, _ = _client_with_offers(monkeypatch, [exact, relaxed])
+    advisor = TradeAdvisor()
+    monkeypatch.setattr(advisor, "_get_trade2", lambda: client)
+    res = advisor.price_check_item(INT_HELMET)
+    assert res.market_fit[-1].startswith("Compared only with Int bases")
+    assert res.relaxation_steps == 1
+    assert res.recommended_market_value_exalted == 22.0
+
+
+def test_failed_extra_page_keeps_the_offers_already_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    offers = [_raw_offer(i, 1.0 + i, dex=27, int=27) for i in range(8)]
+    offers += [_raw_offer(8 + i, 100.0, int=40) for i in range(40)]
+    client, asked = _client_with_offers(monkeypatch, [offers])
+    first_page = client.fetch
+
+    def _fetch(ids: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        if asked:
+            raise httpx.ReadTimeout("slow")
+        return first_page(ids, **kwargs)
+
+    monkeypatch.setattr(client, "fetch", _fetch)
+    report = client.price_check(
+        {"query": {"status": {"option": "securable"}}},
+        league="Standard",
+        limit=15,
+        allowed_attributes=frozenset({"int"}),
+    )
+    assert len(report.listings) == 7
+    assert report.recommended_market_value_exalted == 100.0
+    assert report.other_attribute_offers == 8
+
+
+def test_cli_shows_range_confidence_and_market(monkeypatch: pytest.MonkeyPatch) -> None:
+    from typer.testing import CliRunner
+
+    from poe2brain.cli import app
+    from poe2brain.mcp import trade_tools
+
+    rows = [_listing(float(p), f"s{p}#1") for p in (10, 12, 13, 14, 20, 26)]
+    advisor, _ = _advisor_with_steps(monkeypatch, [(rows, 49)])
+    result = advisor.price_check_item(HELMET).model_dump(mode="json")
+    monkeypatch.setattr(trade_tools, "execute_price_check", lambda *a, **k: result)
+    shown = CliRunner().invoke(app, ["trade", "check", "--text", HELMET])
+    text = " ".join(shown.output.split())
+    assert shown.exit_code == 0, shown.output
+    assert "Price range: 12.25–13.5 Ex (confidence: ok)" in text
+    assert "Compared only with Dex/Int bases" in text

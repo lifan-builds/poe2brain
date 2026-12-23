@@ -991,6 +991,13 @@ def trade_check_cmd(
             console.print(
                 f"  Market range: min={min_ex} Ex | median={med_ex} Ex ({n_list} listings)"
             )
+        if data.get("price_range_low_exalted") is not None:
+            console.print(
+                f"  Price range: {data['price_range_low_exalted']:g}–"
+                f"{data['price_range_high_exalted']:g} Ex (confidence: {data['confidence']})"
+            )
+        for note in data.get("market_fit") or []:
+            console.print(f"  {note}", markup=False)
         if data.get("query_strategy"):
             relax = int(data.get("relaxation_steps") or 0)
             relax_note = f" (relaxed {relax}x)" if relax > 0 else ""
