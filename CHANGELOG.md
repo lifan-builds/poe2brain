@@ -1,13 +1,14 @@
 # Changelog
 
-## Unreleased
+## [0.10.1](https://github.com/lifan-builds/poe2brain/compare/v0.10.0...v0.10.1) - 2026-12-22
 
-- Switching price sources or setting price cutoffs preserves filter strictness and theme. Crafting highlights use game data. Build priorities and custom rules can override the preset.
-- Trade2 checks the target weapon set. A build’s main damage type can guide the search without automatically excluding weapons that deal other damage types. Equipment checks respect skill requirements and explicit preferences. PoB2 audits flag missing flask conditions in the build configuration.
-- Trade picks estimate finishing costs for the affixes you request. When no craftable target is specified, matching offers remain visible without a cost comparison. You can list crafting options by slot or base.
-- Cached prices retain their original age during outages. Readers retry expired feeds when service returns.
-- Exchange scans and ladders use the same rates for budget conversion and trade sizing, including after a forced refresh.
-- Batch and individual PoB2 comparisons handle character level changes consistently. A top-level level setting takes precedence over the nested setting.
+- **Loot filters (#65)** — Changing price sources or cutoffs preserves strictness and theme. Crafting highlights use game data, build priorities and custom rules. Filters and their alert sounds are saved together after the preview succeeds.
+- **Trade2 (#65, #67)** — Searches check the target weapon set and skill requirements. A build’s main damage type guides ranking without ruling out other damage types. In Softcore Trade, repeat `--weight-group` to set independent stat thresholds. Instant Buyout estimates exclude whisper-only offers.
+- **Crafting (#65, #67)** — Use `poe2 craft plan --compare-routes` to compare buying a finished item, finishing a partial craft and starting from a base. Estimates include expected cost, the 90th percentile and break-even prices. Trade picks estimate finishing costs only for requested affixes. Crafting checks account for unrevealed modifiers and occupied rune sockets.
+- **PoB2 (#65, #67)** — Swap comparisons respect shared weapons and the selected skill’s weapon set. They flag gem level or quality losses and curse level limits. Single and batch comparisons apply character levels consistently. Audits flag missing flask conditions.
+- **Market data (#65)** — Cached prices keep their original timestamps during outages. Exchange scans and ladders use the same rates for budgets and trade sizes, even after a forced refresh.
+
+**中文摘要** — 切换价格来源或调整价格门槛时，过滤器会保留原有的严格度和主题。Trade2 支持为多组词缀分别设定加权门槛，一口价估算只采纳可直接购买的挂单。做装时可以比较买成品、加工半成品和从底材起做的成本。PoB2 会按技能所用的武器组模拟换装，并提示宝石等级或品质下降。
 
 ## [0.10.0](https://github.com/lifan-builds/poe2brain/compare/v0.9.0...v0.10.0) - 2026-12-17
 
