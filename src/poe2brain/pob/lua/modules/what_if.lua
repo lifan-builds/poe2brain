@@ -1081,6 +1081,9 @@ return function(ctx)
 				error("Unrecognized PoE2 item base or malformed item text", 0)
 			end
 			local targetSlot = ctx.resolveCompatibleSlot(item, explicitSlot)
+			if #ctx.sharedWeaponSlots(targetSlot) > 1 then
+				return false, "shared_weapon"
+			end
 			local ctrl = build.itemsTab.slots[targetSlot]
 			if ctrl.nodeId and not build.itemsTab:IsItemValidForSlot(item, targetSlot) then
 				error("Item '" .. item.baseName .. "' does not fit passive socket '" .. targetSlot .. "'", 0)

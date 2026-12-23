@@ -449,3 +449,42 @@ def test_public_four_group_sample_enforces_min_weight_even_without_count_space()
     assert [g["type"] for g in public["query"]["stats"]] == ["and", "count", "not"]
     assert [r.listing_id for r in result.sample_listings] == ["above"]
     assert result.sample_listings[0].attribute_score == 90
+
+
+def test_route_quote_requires_instant_buy_and_both_sums(monkeypatch):
+    from poe2brain.mcp import common
+    from poe2brain.mcp.crafting_tools import compare_craft_routes
+
+    def ring(lid, price, life, res, fee=10):
+        return _offer(
+            lid, price, [f"+{life} to maximum Life", f"+{res}% to Fire Resistance"], fee=fee
+        )
+
+    rows = [ring("whisper", 10, 90, 40, None), ring("low", 30, 90, 15), ring("good", 120, 70, 35)]
+    market = _market(rows)
+    monkeypatch.setattr(common, "get_trade2_client", lambda: market)
+    search = dict(
+        category="ring",
+        weight_groups=[
+            {"stats": {"total life": 1}, "min": 50},
+            {"stats": {"total res": 2}, "min": 60},
+        ],
+        status="available",
+    )
+    with pytest.raises(ValueError, match="offline"):
+        compare_craft_routes(league="Standard", finished_search=search, offline_prices=True)
+    with pytest.raises(ValueError, match="Softcore"):
+        compare_craft_routes(league="HC", finished_search=search)
+    market.search.assert_not_called()
+    result = compare_craft_routes(league="Standard", finished_search=search)
+    assert result["finished_ex"] == 120
+    assert result["finished_sample"]["listing_id"] == "good"
+    assert market.search.call_args.args[0]["query"]["status"]["option"] == "securable"
+    weighted = build_trade_link(
+        category="ring", weight_groups=search["weight_groups"], live=False
+    )
+    report = market.price_check(weighted.trade2_query, league="Standard")
+    assert report.distribution.securable_min_exalted == 120
+    market.fetch.return_value = rows[:2]
+    result = compare_craft_routes(league="Standard", finished_search=search)
+    assert result["finished_ex"] is result["winner"] is None

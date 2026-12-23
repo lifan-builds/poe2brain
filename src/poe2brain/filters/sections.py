@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import difflib
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from poe2brain.config import POE2_PATCH
@@ -220,8 +220,8 @@ SSF_CORE_CURRENCIES: frozenset[str] = frozenset(
 )
 
 
-def _quote_list(items: Sequence[str]) -> str:
-    return " ".join(f'"{x}"' for x in sorted(dict.fromkeys(items)))
+def _quote_list(items: Iterable[str]) -> str:
+    return " ".join(f'"{x}"' for x in sorted(set(items)))
 
 
 def _style_lines(
@@ -238,6 +238,7 @@ def _style_lines(
         f"\tSetBackgroundColor {style.background_color.to_filter_tokens()}",
     ]
     clip = sound_pack.clips.get(style.tier.value) if sound_pack else None
+    custom_sound = custom_sound or style.custom_sound
     if custom_sound:
         lines.append(f'\tCustomAlertSound "{custom_sound}" {style.sound_volume}')
     elif style.builtin_sound_id is not None and not (clip and require_custom_sounds):
@@ -406,6 +407,55 @@ def _parse_highlight_base_spec(raw: str, index: FilterGamedataIndex) -> tuple[st
     return canon_base, min_ilvl
 
 
+@dataclass(frozen=True, slots=True)
+class GearOverrides:
+    """The non-unique drops already handled by the user's first-match rules."""
+
+    hidden_classes: frozenset[str] = frozenset()
+    highlights: tuple[tuple[str, int | None], ...] = ()
+    chancing: frozenset[str] = frozenset()
+
+    @classmethod
+    def resolve(cls, index: FilterGamedataIndex, rules: FilterCustomRules | None) -> GearOverrides:
+        if not rules:
+            return cls()
+        return cls(
+            hidden_classes=frozenset(
+                _resolve_valid_filter_class(c, index) for c in rules.hide_classes
+            ),
+            highlights=tuple(_parse_highlight_base_spec(b, index) for b in rules.highlight_bases),
+            chancing=frozenset(_resolve_valid_basetype(b, index) for b in rules.chancing_bases),
+        )
+
+    def covered_bases(self, min_level: int = 1, *, normal_only: bool = False) -> frozenset[str]:
+        covered = frozenset(
+            b for b, level in self.highlights if level is None or level <= min_level
+        )
+        return covered | self.chancing if normal_only else covered
+
+    def crafting_candidates(
+        self,
+        index: FilterGamedataIndex,
+        bases: Sequence[str],
+        min_level: int = 1,
+        *,
+        normal_only: bool = False,
+    ) -> list[str]:
+        covered = self.covered_bases(min_level, normal_only=normal_only)
+        candidates = []
+        for base in bases:
+            if base not in index.live_poe2_basetypes or base in covered:
+                continue
+            classes = index.basetype_to_classes.get(base)
+            if classes and classes <= self.hidden_classes:
+                continue
+            candidates.append(base)
+        return candidates
+
+
+NO_GEAR_OVERRIDES = GearOverrides()
+
+
 def emit_custom_rule_blocks(
     index: FilterGamedataIndex,
     theme: VisualThemeSpec,
@@ -420,11 +470,11 @@ def emit_custom_rule_blocks(
 
     blocks: list[str] = []
 
+    gear = GearOverrides.resolve(index, custom_rules)
     # 1. Highlight Bases (highest priority, grouped by (filter_non_unique, min_ilvl))
-    if custom_rules.highlight_bases:
+    if gear.highlights:
         grouped_highlights: dict[tuple[bool, int | None], list[str]] = {}
-        for raw_spec in custom_rules.highlight_bases:
-            canon_base, min_ilvl = _parse_highlight_base_spec(raw_spec, index)
+        for canon_base, min_ilvl in gear.highlights:
             fcs = index.basetype_to_classes.get(canon_base, frozenset())
             filter_non_unique = bool(fcs) and not (fcs <= _NON_GEAR_RARITY_CLASSES)
             key = (filter_non_unique, min_ilvl)
@@ -458,13 +508,12 @@ def emit_custom_rule_blocks(
             )
 
     # 2. Chancing Bases (Normal rarity white bases, above hide_class)
-    if custom_rules.chancing_bases:
-        canon_chancing = [_resolve_valid_basetype(b, index) for b in custom_rules.chancing_bases]
+    if gear.chancing:
         blocks.append(
             _render_show_block(
                 "custom_override",
                 "chancing_base",
-                ["Rarity Normal", f"BaseType == {_quote_list(canon_chancing)}"],
+                ["Rarity Normal", f"BaseType == {_quote_list(gear.chancing)}"],
                 theme.tiers["chancing"],
                 sound_pack=sound_pack,
                 require_custom_sounds=require_custom_sounds,
@@ -504,15 +553,14 @@ def emit_custom_rule_blocks(
             )
 
     # 4. Hide Classes (non-unique items of excluded classes; never hides Uniques)
-    if custom_rules.hide_classes:
-        canon_classes = [_resolve_valid_filter_class(c, index) for c in custom_rules.hide_classes]
+    if gear.hidden_classes:
         blocks.append(
             "\n".join(
                 [
                     "# Custom Build Overrides — Hidden Non-Unique Item Classes",
                     "Hide # $type->custom_override $tier->hide_class",
                     "\tRarity Normal Magic Rare",
-                    f"\tClass == {_quote_list(canon_classes)}",
+                    f"\tClass == {_quote_list(gear.hidden_classes)}",
                     "\tSetFontSize 18",
                     "\tDisableDropSound True",
                 ]
@@ -532,6 +580,8 @@ def emit_override_blocks(
     require_custom_sounds: bool = False,
     prices_ex: Mapping[str, float] | None = None,
     include_economy: bool = True,
+    hide_bases: Sequence[str] = (),
+    gear_overrides: GearOverrides = NO_GEAR_OVERRIDES,
 ) -> list[str]:
     """Generates PoE2 economy + PoB2 override blocks for native or NeverSink filters."""
     blocks: list[str] = []
@@ -541,7 +591,11 @@ def emit_override_blocks(
 
     key_tiers: dict[str, list[str]] = {"s_plus": [], "s": [], "a": [], "b": []}
     for nm in HIGHLIGHT_055_CANDIDATES if include_economy else ():
-        if nm not in index.basetype_to_classes or nm in index.dormant_or_removed_basetypes:
+        if (
+            nm in hide_bases
+            or nm not in index.basetype_to_classes
+            or nm in index.dormant_or_removed_basetypes
+        ):
             continue
         val = float(price_map.get(nm, 35.0 * k))
         if val >= 400.0 * k:
@@ -568,19 +622,24 @@ def emit_override_blocks(
             )
 
     if build_context is not None:
-        top_weapons, top_armours = _query_top_bases_for_context(build_context, index)
+        top_weapons, top_armours = _query_top_bases_for_context(
+            build_context,
+            index,
+            hidden_classes=gear_overrides.hidden_classes,
+            covered_bases=gear_overrides.covered_bases(),
+        )
         b_style = theme.tiers["build_upgrade"]
         w_classes = [
             c
             for c in (build_context.weapon_filter_classes + build_context.offhand_filter_classes)
-            if c in index.valid_filter_classes
+            if c in index.valid_filter_classes and c not in gear_overrides.hidden_classes
         ]
 
+        jewellery_classes = {"Rings", "Amulets", "Belts"} - gear_overrides.hidden_classes
         equipped = [
             bt
-            for bt in build_context.equipped_bases
-            if index.basetype_to_classes.get(bt, frozenset()) & {"Rings", "Amulets", "Belts"}
-            and bt in index.live_poe2_basetypes
+            for bt in gear_overrides.crafting_candidates(index, build_context.equipped_bases)
+            if index.basetype_to_classes.get(bt, frozenset()) & jewellery_classes
         ]
         candidates = list(dict.fromkeys([*top_weapons, *top_armours, *equipped]))
         for tier, condition, bases in (
@@ -719,6 +778,7 @@ def bucket_fungible_economy_items(
     policy: StrictnessPolicy,
     *,
     league: str,
+    hide_bases: set[str] | None = None,
 ) -> tuple[dict[str, list[str]], int]:
     tier_buckets: dict[str, list[str]] = {
         "s_plus": [],
@@ -754,7 +814,13 @@ def bucket_fungible_economy_items(
                 tier_buckets["c"].append(bt_name)
                 continue
 
-        if ex_val >= 350.0 * k:
+        if (
+            hide_bases
+            and bt_name in hide_bases
+            and not (is_ssf_league and bt_name in SSF_CORE_CURRENCIES)
+        ):
+            tier_buckets["hide"].append(bt_name)
+        elif ex_val >= 350.0 * k:
             tier_buckets["s_plus"].append(bt_name)
         elif ex_val >= 60.0 * k:
             tier_buckets["s"].append(bt_name)
@@ -821,6 +887,7 @@ def emit_unique_sections(
     sound_pack: SoundPackManifest | None = None,
     require_custom_sounds: bool = False,
     chase_only: bool = False,
+    hide_bases: Sequence[str] = (),
 ) -> list[str]:
     sections: list[str] = []
     chase_ex, cheap_ex = 200.0 * exalted_scale, 50.0 * exalted_scale
@@ -842,6 +909,11 @@ def emit_unique_sections(
             section_comment="Uniques — Twice-Corrupted & Chase Tiering",
         )
     )
+    if hide_bases:
+        sections.append(
+            "Hide # $type->uniques $tier->hide\n\tRarity Unique\n\tBaseType == "
+            + _quote_list(hide_bases)
+        )
     if pure_chase_uniques:
         sections.append(
             _render_show_block(
@@ -1033,6 +1105,7 @@ def emit_jewels_and_crafting_sections(
     policy: StrictnessPolicy,
     theme: VisualThemeSpec,
     *,
+    gear_overrides: GearOverrides = NO_GEAR_OVERRIDES,
     sound_pack: SoundPackManifest | None = None,
     require_custom_sounds: bool = False,
 ) -> list[str]:
@@ -1048,7 +1121,7 @@ def emit_jewels_and_crafting_sections(
         )
     ]
 
-    live_chancing = [b for b in CHANCING_BASES_055 if b in index.live_poe2_basetypes]
+    live_chancing = gear_overrides.crafting_candidates(index, CHANCING_BASES_055, normal_only=True)
     if live_chancing and strict_tier not in (
         StrictnessTier.UBER_STRICT,
         StrictnessTier.UBER_PLUS_STRICT,
@@ -1124,13 +1197,13 @@ def emit_jewels_and_crafting_sections(
             )
         )
 
-    live_jewellery = [b for b in ENDGAME_JEWELLERY_BASES_055 if b in index.live_poe2_basetypes]
+    jewel_ilvl = (
+        82 if strict_tier in (StrictnessTier.UBER_STRICT, StrictnessTier.UBER_PLUS_STRICT) else 81
+    )
+    live_jewellery = gear_overrides.crafting_candidates(
+        index, ENDGAME_JEWELLERY_BASES_055, jewel_ilvl
+    )
     if live_jewellery:
-        jewel_ilvl = (
-            82
-            if strict_tier in (StrictnessTier.UBER_STRICT, StrictnessTier.UBER_PLUS_STRICT)
-            else 81
-        )
         sections.append(
             _render_show_block(
                 "crafting_bases",
@@ -1149,7 +1222,7 @@ def emit_jewels_and_crafting_sections(
             )
         )
 
-    live_meta_weapons = [b for b in META_CRAFTING_BASES_055 if b in index.live_poe2_basetypes]
+    live_meta_weapons = gear_overrides.crafting_candidates(index, META_CRAFTING_BASES_055, 82)
     if live_meta_weapons and strict_tier not in (
         StrictnessTier.UBER_STRICT,
         StrictnessTier.UBER_PLUS_STRICT,
@@ -1264,6 +1337,8 @@ def emit_gold_sections(
 def emit_safety_and_hide_sections(
     policy: StrictnessPolicy,
     theme: VisualThemeSpec,
+    *,
+    hidden_classes: frozenset[str] = frozenset(),
 ) -> list[str]:
     sections: list[str] = [
         _render_show_block(
@@ -1275,10 +1350,10 @@ def emit_safety_and_hide_sections(
         )
     ]
 
-    gear_classes = sorted(
+    gear_classes = (
         WEAPON_FILTER_CLASSES | OFFHAND_FILTER_CLASSES | set(ARMOUR_FILTER_CLASSES)
-    )
-    if policy.hide_endgame_untiered_rares:
+    ) - hidden_classes
+    if gear_classes and policy.hide_endgame_untiered_rares:
         sections.append(
             "\n".join(
                 [
@@ -1292,7 +1367,7 @@ def emit_safety_and_hide_sections(
                 ]
             )
         )
-    if policy.hide_endgame_normal_magic_gear:
+    if gear_classes and policy.hide_endgame_normal_magic_gear:
         sections.append(
             "\n".join(
                 [
@@ -1318,13 +1393,15 @@ def emit_safety_and_hide_sections(
                 ]
             )
         )
+    jewellery = " ".join(f'"{c}"' for c in ("Rings", "Amulets", "Belts") if c not in hidden_classes)
+    if jewellery and policy.hide_endgame_trash_flasks_jewellery:
         sections.append(
             "\n".join(
                 [
                     "Hide # $type->hidelayer $tier->jewellery_normal_magic_endgame",
                     "\tAreaLevel >= 68",
                     "\tRarity Normal Magic",
-                    '\tClass == "Rings" "Amulets" "Belts"',
+                    f"\tClass == {jewellery}",
                     "\tSetFontSize 18",
                     "\tDisableDropSound True",
                 ]

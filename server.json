@@ -3,7 +3,7 @@
   "name": "io.github.lifan-builds/poe2brain",
   "title": "poe2brain",
   "description": "Path of Exile 2 1.0 game data, headless PoB2 calculations, crafting, Trade2 and loot filters.",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "websiteUrl": "https://poe2brain.clifan.com",
   "repository": {
     "url": "https://github.com/lifan-builds/poe2brain",
@@ -13,13 +13,13 @@
     {
       "registryType": "pypi",
       "identifier": "poe2brain",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         {
           "type": "named",
           "name": "--from",
-          "value": "poe2brain==0.10.0"
+          "value": "poe2brain==0.10.1"
         },
         {
           "type": "positional",

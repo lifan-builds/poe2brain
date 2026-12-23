@@ -67,7 +67,27 @@ def _view(engine: ModPoolEngine, state: CraftingState) -> dict[str, Any]:
         )
         group["weight"] += weight
         group["tiers"].append([mod.display_tier, weight, mod.stat_text])
+    max_p, max_s = state.max_slots_for_rarity()
+    known = not state.unresolved_sides
     return {
+        "occupancy": {
+            "explicit": len(state.mods),
+            "prefixes": state.prefix_count if known else None,
+            "suffixes": state.suffix_count if known else None,
+            "open_prefixes": max_p - state.prefix_count if known else None,
+            "open_suffixes": max_s - state.suffix_count if known else None,
+            "fractured": sum(m.fractured for m in state.mods),
+            "desecrated": sum(m.is_desecrated for m in state.mods),
+            "rune_sockets": state.rune_sockets,
+            "socketed_runes": list(state.socketed_runes)
+            if state.socketed_runes is not None
+            else None,
+            "open_sockets": (
+                max(0, state.rune_sockets - len(state.socketed_runes))
+                if state.socketed_runes is not None
+                else None
+            ),
+        },
         "base": state.base.name,
         "ilvl": state.ilvl,
         "rarity": state.rarity.value,
@@ -135,6 +155,8 @@ def execute_practice(
             records.pop()
         state = _STATE.validate_python(records[-1]["state"])
         if apply is not None:
+            if state.unresolved_sides:
+                raise ValueError("Cannot roll with unknown affix sides. Paste advanced item text.")
             rng = random.Random(f"{seed}:{len(records)}")
             if apply.lower() == "reforge":
                 if omens or mod_index is not None:

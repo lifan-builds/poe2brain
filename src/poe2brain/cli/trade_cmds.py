@@ -256,16 +256,13 @@ def econ_price_cmd(
         require_text_for_socket_query(query)
         require_live_market(league, query=query, category=category)
         econ = get_economy_service()
-        rates = (
-            econ.get_reference_rates(league, force_refresh=True)
-            if bypass_cache
-            else econ.get_reference_rates(league)
-        )
-        quote = econ.get_price(query, league=league, category=category)
+        snap = econ._ensure_snapshot(league, force_refresh=bypass_cache)
+        rates = snap.rates
+        quote = econ.get_price(query, league=league, category=category, snap=snap)
         if quote is None:
             raise KeyError(f"No market quote found for {query!r} in {league!r}.")
         out = quote.model_dump(mode="json")
-        out.update(econ.get_snapshot_freshness(league))
+        out.update(econ.get_snapshot_freshness(league, snap=snap))
         out["reference_rates"] = {
             "exalted": 1.0,
             "chaos_exalted": rates.chaos_exalted,
@@ -389,12 +386,10 @@ def econ_scan_cmd(
 
     def _compute() -> dict[str, Any]:
         econ = get_economy_service()
-        rates = (
-            econ.get_reference_rates(league, force_refresh=True)
-            if bypass_cache
-            else econ.get_reference_rates(league)
-        )
+        snap = econ._ensure_snapshot(league, force_refresh=bypass_cache)
+        rates = snap.rates
         opps = econ.scan_market_opportunities(
+            snap=snap,
             league=league,
             category=category,
             min_volume_divine=min_volume_divine,
@@ -1612,6 +1607,13 @@ def trade_link_cmd(
             ),
         ),
     ] = None,
+    weight_group: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--weight-group",
+            help='Repeat for independent sums, e.g. {"stats":{"life":1},"min":50}.',
+        ),
+    ] = None,
     weight: Annotated[
         list[str] | None,
         typer.Option(
@@ -1934,6 +1936,7 @@ def trade_link_cmd(
             min_any_match=min_any,
             max_any_match=max_any,
             count_groups=parsed_cg,
+            weight_groups=[_json.loads(raw) for raw in weight_group] if weight_group else None,
             weighted_stats=weight,
             min_weight=min_weight,
             max_weight=max_weight,

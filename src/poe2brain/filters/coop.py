@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from poe2brain.config import get_gamedata_db_path, get_pob_slot_snapshot_path
+from poe2brain.discovery.mig.pob2_blindspot import find_pob2_src
+from poe2brain.discovery.snapshot import _weapon_types, requirements
 from poe2brain.filters.grammar import (
     FilterGamedataIndex,
     get_filter_gamedata_index,
@@ -17,9 +19,11 @@ from poe2brain.filters.grammar import (
 )
 from poe2brain.i18n import translate_zh_query
 from poe2brain.i18n.slang import ASCENDANCY_ZH_ALIASES
+from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.tree import load_passive_tree_from_sqlite
 from poe2brain.models.filters import BuildFilterContext, SoundPackManifest, VisualThemeSpec
 from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml, inspect_pob2_xml_or_code
+from poe2brain.pob.bootstrap import is_pob2_commit_current
 from poe2brain.pob.local_sync import build_input_file
 
 if TYPE_CHECKING:
@@ -119,6 +123,53 @@ def merge_build_filter_contexts(contexts: Sequence[BuildFilterContext]) -> Build
         equipped_bases=equipped,
         party_members=members,
     )
+
+
+@lru_cache(maxsize=2)
+def _native_weapon_requirements(src: Path) -> dict[str, str | None]:
+    """Only a single allowed weapon identifies a priority for a gearless character."""
+    result = {}
+    for skill_id, choices in _weapon_types(src).items():
+        # PoB2 uses Staff for the martial quarterstaff on attack skills.
+        weapon = choices[0] if len(choices) == 1 else None
+        result[skill_id] = "Quarterstaff" if weapon == "Staff" else weapon
+    return result
+
+
+def _skill_weapon_classes(skill: str, idx: FilterGamedataIndex) -> list[str]:
+    """Resolve the player's action, excluding hidden projectiles and proxy attacks."""
+    # Loading ammunition and throwing traps can be the second granted effect.
+    with GamedataDB(get_gamedata_db_path(), auto_sync=False) as db:
+        row = db.query_one(
+            "SELECT g.tags_json, s.skill_id, s.skill_types_json FROM gems g "
+            "JOIN gem_granted_effects e ON e.gem_id = g.id "
+            "JOIN skill_effect_types s USING(skill_id) "
+            "WHERE g.is_live_poe2 = 1 AND g.gem_kind = 'active' AND g.name = ? COLLATE NOCASE "
+            "AND s.is_hidden = 0 ORDER BY e.effect_order LIMIT 1",
+            (skill,),
+        )
+    if not row:
+        return []
+    types = json.loads(row["skill_types_json"])
+    tags = json.loads(row["tags_json"])
+    if "UsedByProxy" in types or "UsedByTotem" in types:
+        return []
+    src = find_pob2_src()
+    if src and is_pob2_commit_current():
+        native = _native_weapon_requirements(src)
+        if row["skill_id"] in native:
+            weapon = native[row["skill_id"]]
+            fc = to_filter_class(weapon, idx) if weapon else None
+            return [fc] if fc in WEAPON_FILTER_CLASSES else []
+    if "SummonsTotem" in types:
+        return []
+    needs = requirements(types, tags)
+    if needs:
+        classes = [to_filter_class(req.removeprefix("weapon:").title(), idx) for req in needs]
+        return [name for name in classes if name in WEAPON_FILTER_CLASSES]
+    if "spell" in tags and "attack" not in tags and set(types) & {"Hit", "DamageOverTime"}:
+        return ["Wands", "Sceptres", "Staves"]
+    return []
 
 
 def _infer_class_weapon_and_offhand_defaults(hint: str) -> tuple[list[str], list[str]]:
@@ -440,6 +491,7 @@ def build_day0_leveling_blocks(
     index: FilterGamedataIndex,
     theme: VisualThemeSpec,
     *,
+    hidden_classes: frozenset[str] = frozenset(),
     sound_pack: SoundPackManifest | None = None,
     require_custom_sounds: bool = False,
 ) -> list[str]:
@@ -453,46 +505,28 @@ def build_day0_leveling_blocks(
     ]
     if not w_classes:
         return []
+    w_classes = [c for c in w_classes if c not in hidden_classes]
     label = ctx.ascendancy_name or ctx.class_name or "Day-0 Archetype"
-    blocks: list[str] = [
-        _render_show_block(
-            "build_upgrade",
-            "day0_campaign_weapons_rare",
-            [
-                "AreaLevel < 68",
-                "Rarity Rare",
-                f"Class == {_quote_list(w_classes)}",
-            ],
-            theme.tiers["build_upgrade"],
-            sound_pack=sound_pack,
-            require_custom_sounds=require_custom_sounds,
-            section_comment=f"PoE2 1.0.0 Acts 1–6 Campaign Priority ({label})",
-        ),
-        _render_show_block(
-            "build_upgrade",
-            "day0_campaign_weapons_magic_normal",
-            [
-                "AreaLevel < 68",
-                "Rarity Normal Magic",
-                f"Class == {_quote_list(w_classes)}",
-            ],
-            theme.tiers["b"],
-            sound_pack=sound_pack,
-            require_custom_sounds=require_custom_sounds,
-        ),
-        _render_show_block(
-            "build_upgrade",
-            "day0_campaign_boots_ms",
-            [
-                "AreaLevel < 68",
-                "Rarity Magic Rare",
-                'Class == "Boots"',
-            ],
-            theme.tiers["a"],
-            sound_pack=sound_pack,
-            require_custom_sounds=require_custom_sounds,
-        ),
-    ]
+    blocks: list[str] = []
+    for tier, rarity, classes, style in (
+        ("weapons_rare", "Rare", w_classes, "build_upgrade"),
+        ("weapons_magic_normal", "Normal Magic", w_classes, "b"),
+        ("boots_ms", "Magic Rare", [] if "Boots" in hidden_classes else ["Boots"], "a"),
+    ):
+        if classes:
+            blocks.append(
+                _render_show_block(
+                    "build_upgrade",
+                    f"day0_campaign_{tier}",
+                    ["AreaLevel < 68", f"Rarity {rarity}", f"Class == {_quote_list(classes)}"],
+                    theme.tiers[style],
+                    sound_pack=sound_pack,
+                    require_custom_sounds=require_custom_sounds,
+                    section_comment=(
+                        f"PoE2 1.0.0 Acts 1–6 Campaign Priority ({label})" if not blocks else None
+                    ),
+                )
+            )
     return blocks
 
 
@@ -506,10 +540,10 @@ def _build_filter_context_from_parts(
     armour: float,
     evasion: float,
     energy_shield: float,
-    fire_resist: float,
-    cold_resist: float,
-    lightning_resist: float,
-    chaos_resist: float,
+    fire_resist: float | None,
+    cold_resist: float | None,
+    lightning_resist: float | None,
+    chaos_resist: float | None,
     idx: FilterGamedataIndex,
 ) -> BuildFilterContext:
     equipped_bases: list[str] = []
@@ -535,10 +569,12 @@ def _build_filter_context_from_parts(
         elif fc in _ALL_OFFHAND_FILTER_CLASSES and fc not in offhand_classes:
             offhand_classes.append(fc)
 
-    hint = f"{class_name or ''} {ascendancy_name or ''} {main_skill or ''}"
+    class_hint = f"{class_name or ''} {ascendancy_name or ''}".strip()
 
-    if not weapon_classes:
-        def_w, def_o = _infer_class_weapon_and_offhand_defaults(hint)
+    if not weapon_classes and main_skill:
+        weapon_classes = _skill_weapon_classes(main_skill, idx)
+    if not weapon_classes and not main_skill and class_hint:
+        def_w, def_o = _infer_class_weapon_and_offhand_defaults(class_hint)
         for wc in def_w:
             if wc not in weapon_classes:
                 weapon_classes.append(wc)
@@ -578,17 +614,17 @@ def _build_filter_context_from_parts(
         preferred_tags.append("dex_armour")
     elif ar_v >= 150.0:
         preferred_tags.append("str_armour")
-    else:
-        preferred_tags.extend(_infer_class_armour_tags(hint))
+    elif class_hint:
+        preferred_tags.extend(_infer_class_armour_tags(class_hint))
 
     uncapped: list[str] = []
-    if float(fire_resist) < 75.0:
+    if fire_resist is not None and fire_resist < 75.0:
         uncapped.append("fire")
-    if float(cold_resist) < 75.0:
+    if cold_resist is not None and cold_resist < 75.0:
         uncapped.append("cold")
-    if float(lightning_resist) < 75.0:
+    if lightning_resist is not None and lightning_resist < 75.0:
         uncapped.append("lightning")
-    if float(chaos_resist) < 40.0:
+    if chaos_resist is not None and chaos_resist < 40.0:
         uncapped.append("chaos")
 
     ident = ascendancy_name or class_name
@@ -634,10 +670,10 @@ def extract_build_filter_context_from_xml(
         armour=float(xs.get("Armour", 0.0)),
         evasion=float(xs.get("Evasion", 0.0)),
         energy_shield=float(xs.get("EnergyShield", ins.energy_shield)),
-        fire_resist=float(xs.get("FireResist", 0.0)),
-        cold_resist=float(xs.get("ColdResist", 0.0)),
-        lightning_resist=float(xs.get("LightningResist", 0.0)),
-        chaos_resist=float(xs.get("ChaosResist", 0.0)),
+        fire_resist=xs.get("FireResist"),
+        cold_resist=xs.get("ColdResist"),
+        lightning_resist=xs.get("LightningResist"),
+        chaos_resist=xs.get("ChaosResist"),
         idx=idx,
     )
 
@@ -702,10 +738,10 @@ def extract_build_filter_context(
         armour=float(stats.armour or 0.0),
         evasion=float(stats.evasion or 0.0),
         energy_shield=float(stats.energy_shield or 0.0),
-        fire_resist=float(stats.fire_resist),
-        cold_resist=float(stats.cold_resist),
-        lightning_resist=float(stats.lightning_resist),
-        chaos_resist=float(stats.chaos_resist),
+        fire_resist=stats.fire_resist,
+        cold_resist=stats.cold_resist,
+        lightning_resist=stats.lightning_resist,
+        chaos_resist=stats.chaos_resist,
         idx=idx,
     )
 
@@ -713,12 +749,16 @@ def extract_build_filter_context(
 def _query_top_bases_for_context(
     ctx: BuildFilterContext,
     index: FilterGamedataIndex,
+    *,
+    hidden_classes: frozenset[str] = frozenset(),
+    covered_bases: frozenset[str] = frozenset(),
 ) -> tuple[list[str], list[str]]:
     """Returns balanced `(top_weapon_offhand_bases, top_armour_bases)` from `poe2.sqlite`."""
     ordered_weapon_fcs = _dedup_preserve_order(
         [*ctx.weapon_filter_classes, *ctx.offhand_filter_classes]
     )
-    target_weapon_fcs = set(ordered_weapon_fcs)
+    target_weapon_fcs = set(ordered_weapon_fcs) - hidden_classes
+    target_armour_fcs = set(ARMOUR_FILTER_CLASSES) - hidden_classes
     ordered_tags = _dedup_preserve_order(ctx.preferred_armour_tags)
     want_tags = set(ordered_tags)
 
@@ -727,7 +767,8 @@ def _query_top_bases_for_context(
 
     for name, ic_id, dl, tags_tuple in _load_live_base_rows(str(get_gamedata_db_path())):
         if (
-            name in index.dormant_or_removed_basetypes
+            name in covered_bases
+            or name in index.dormant_or_removed_basetypes
             or name.startswith(("Runeforged ", "Runemastered "))
         ):
             continue
@@ -740,7 +781,7 @@ def _query_top_bases_for_context(
             prev_dl = weapons_by_fc[fc].get(name, -1)
             if dl > prev_dl:
                 weapons_by_fc[fc][name] = dl
-        elif fc in ARMOUR_FILTER_CLASSES and dl >= 60:
+        elif fc in target_armour_fcs and dl >= 60:
             tags = set(tags_tuple)
             matched_t = [t for t in ordered_tags if t in tags]
             for mt in matched_t:
@@ -765,8 +806,10 @@ def _query_top_bases_for_context(
 
     top_weapons: list[str] = []
     for eq_b in ctx.equipped_bases:
-        if eq_b in index.live_poe2_basetypes and not eq_b.startswith(
-            ("Runeforged ", "Runemastered ")
+        if (
+            eq_b not in covered_bases
+            and eq_b in index.live_poe2_basetypes
+            and not eq_b.startswith(("Runeforged ", "Runemastered "))
         ):
             eq_fcs = index.basetype_to_classes.get(eq_b, frozenset())
             if (eq_fcs & target_weapon_fcs) and eq_b not in top_weapons:
@@ -793,11 +836,13 @@ def _query_top_bases_for_context(
 
     top_armours: list[str] = []
     for eq_b in ctx.equipped_bases:
-        if eq_b in index.live_poe2_basetypes and not eq_b.startswith(
-            ("Runeforged ", "Runemastered ")
+        if (
+            eq_b not in covered_bases
+            and eq_b in index.live_poe2_basetypes
+            and not eq_b.startswith(("Runeforged ", "Runemastered "))
         ):
             eq_fcs = index.basetype_to_classes.get(eq_b, frozenset())
-            if (eq_fcs & set(ARMOUR_FILTER_CLASSES)) and eq_b not in top_armours and want_tags:
+            if (eq_fcs & target_armour_fcs) and eq_b not in top_armours and want_tags:
                 top_armours.append(eq_b)
 
     max_a_len = max((len(lst) for lst in armour_lists), default=0)

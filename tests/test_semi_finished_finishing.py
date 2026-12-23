@@ -495,6 +495,8 @@ def test_picks_budget_floor_cli_and_mcp(offers):
             "picks",
             "--slot",
             "crossbow",
+            "--stat",
+            "attack skills:3",
             "--min-dps",
             "150",
             "--include-semi-finished",
@@ -512,7 +514,13 @@ def test_picks_budget_floor_cli_and_mcp(offers):
     assert all(
         q["query"]["filters"]["trade_filters"]["filters"]["price"] == {"max": 200} for q in queries
     )
-    data = poe2_trade_link(slot="crossbow", min_dps=150, max_price="2d", include_semi_finished=True)
+    data = poe2_trade_link(
+        slot="crossbow",
+        stats=["attack skills:3"],
+        min_dps=150,
+        max_price="2d",
+        include_semi_finished=True,
+    )
     assert data["craft_vs_buy"] == deal
 
 
@@ -521,7 +529,9 @@ def test_more_expensive_craft_loses_to_finished_floor(offers, monkeypatch):
         "poe2brain.trade.price_snapshot.resolve_crafting_prices",
         lambda league: ({**PRICES, BATTLE: 40}, {}),
     )
-    data = poe2_trade_link(slot="crossbow", max_price="2d", include_semi_finished=True)
+    data = poe2_trade_link(
+        slot="crossbow", stats=["attack skills:3"], max_price="2d", include_semi_finished=True
+    )
     deal = data["craft_vs_buy"]
     assert deal["verdict"] == "BUY_FINISHED" and deal["savings_ex"] == -14
     assert deal["omens"] == [] and deal["expected_total_ex"] == 44
@@ -763,11 +773,15 @@ def test_base_type_only_resolves_crossbow_before_choosing_target(offers, minimum
         max_price="50ex",
         stats=[f"explicit.stat_3035140377:{minimum}"] if minimum else None,
     )
-    assert data["craft_vs_buy"]["verdict"] == "CRAFT"
     q = queries[0]["query"]
     assert q["filters"]["type_filters"]["filters"]["category"]["option"] == "weapon.crossbow"
     assert q["type"] == "Siege Crossbow"
-    assert {"id": "explicit.stat_3035140377", "value": {"min": minimum or 3}} in q["stats"][-1][
+    if minimum is None:
+        assert data["craft_vs_buy"]["verdict"] is None
+        assert all(not group["filters"] for group in q["stats"])
+        return
+    assert data["craft_vs_buy"]["verdict"] == "CRAFT"
+    assert {"id": "explicit.stat_3035140377", "value": {"min": minimum}} in q["stats"][-1][
         "filters"
     ]
 
@@ -1164,3 +1178,67 @@ def test_finished_floor_uses_eligible_offers_before_seller_deduplication(offers,
     deal = result.craft_vs_buy
     assert deal.finished_floor_ex == 30 and deal.expected_total_ex == 35
     assert deal.savings_ex == -5 and deal.verdict == "BUY_FINISHED"
+
+
+@pytest.mark.parametrize(
+    "category,filters",
+    [
+        ("helmet", {"min_es": 180}),
+        ("ring", {"weighted_stats": {"fire res": 1}, "min_weight": 12}),
+        ("crossbow", {"min_dps": 200}),
+        ("bow", {"min_dps": 200}),
+    ],
+)
+def test_comparison_preserves_requested_goal(offers, category, filters):
+    trade, queries = offers
+
+    def search(body, **kwargs):
+        queries.append(body)
+        return TradeSearchResponse(id="empty", trade_url="trade/empty", total=0, result=[])
+
+    trade.search = search
+    requests = []
+    for compare in (False, True):
+        queries.clear()
+        result = poe2_trade_link(
+            category=category, curate=True, include_semi_finished=compare, **filters
+        )
+        requests.append(queries[0]["query"])
+    assert requests[0]["stats"] == requests[1]["stats"]
+    assert requests[0]["filters"].get("equipment_filters") == requests[1]["filters"].get(
+        "equipment_filters"
+    )
+    assert result["craft_vs_buy"]["verdict"] is None
+
+
+def test_generic_craft_slots_cover_multiple_pools_and_keep_exact_bases():
+    for slot, expected in [
+        ("Weapon 1", {"Wands", "Crossbows", "Bows"}),
+        ("Weapon 2", {"Foci", "Quivers", "Shields_str"}),
+        ("armour.shield", {"Shields_str", "Shields_str_int", "Shields_str_dex"}),
+        ("Helmet", {"Helmets_str", "Helmets_int", "Helmets_dex"}),
+    ]:
+        result = poe2_craft_semi_plan(slot)
+        assert result["base"] is None
+        assert expected <= {row["base_group"] for row in result["recipes"]}
+    exact = poe2_craft_semi_plan("Attuned Wand")
+    assert exact["base"] == "Attuned Wand"
+    assert {row["base_group"] for row in exact["recipes"]} == {"Wands"}
+
+
+@pytest.mark.parametrize(
+    "name,pool",
+    [
+        ("Crest Shield", "Shields_str_int"),
+        ("Tower Shield", "Shields_str"),
+        ("Targe", "Shields_str_dex"),
+        ("Round Shield", "Shields_str_dex"),
+        ("armour.towershield", "Shields_str"),
+        ("armour.crestshield", "Shields_str_int"),
+        ("armour.targe", "Shields_str_dex"),
+        ("armour.roundshield", "Shields_str_dex"),
+    ],
+)
+def test_shield_recipes_use_only_the_requested_class(name, pool):
+    result = poe2_craft_semi_plan(name)
+    assert {row["base_group"] for row in result["recipes"]} == {pool}

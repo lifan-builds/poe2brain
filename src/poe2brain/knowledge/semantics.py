@@ -300,8 +300,8 @@ def natural_gem_level(required_level: int | None, name: str | None = None) -> in
     return catalog.gem_levels.get(required_level)
 
 
-@lru_cache(maxsize=1)
-def _crossbow_stats() -> tuple[set[str], set[str], set[str]]:
+@lru_cache(maxsize=2)
+def _crossbow_stats(*, blocking_only: bool = False) -> tuple[set[str], set[str], set[str]]:
     """Bridge client implicit descriptions and Trade2 hashes via the stat definitions."""
     blocking, refs, hashes = set(), set(), set()
     for stat in get_default_bundle().stats:
@@ -311,6 +311,8 @@ def _crossbow_stats() -> tuple[set[str], set[str], set[str]]:
             continue
         if "no_ammo_skills" in stat_id:
             blocking.add(stat["ref"])
+        elif blocking_only:
+            continue
         refs.add(stat["ref"])
         hashes.update(i.rsplit("_", 1)[-1] for i in ids)
     return blocking, refs, hashes
@@ -322,6 +324,7 @@ def excludes_bolts(
     raw: Mapping[str, Any] | None = None,
     *,
     prefer_bolts: bool = False,
+    blocking_only: bool = False,
 ) -> bool:
     """A grenade bonus specialises a base but does not prevent it loading ammunition.
 
@@ -330,7 +333,7 @@ def excludes_bolts(
     """
     if base and base.family == "crossbow.grenade_only":
         return True
-    blocked, refs, hashes = _crossbow_stats()
+    blocked, refs, hashes = _crossbow_stats(blocking_only=blocking_only)
     if prefer_bolts and base and refs.intersection(base.implicits):
         return True
     reported = ((raw or {}).get("extended") or {}).get("hashes") or {}

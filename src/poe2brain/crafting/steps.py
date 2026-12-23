@@ -11,7 +11,7 @@ from dataclasses import replace
 from poe2brain.crafting.mechanics import OmenFlags
 from poe2brain.crafting.pool import CraftingState, ModPoolEngine, OperatorSpec
 from poe2brain.crafting.pool_catalog import _RANGE_OR_NUM_TOKEN_RE, _split_stat_clauses
-from poe2brain.models.items import ModDomain, ParsedItem
+from poe2brain.models.items import ParsedItem
 
 
 def rolled_state(engine: ModPoolEngine, item: ParsedItem) -> CraftingState:
@@ -22,10 +22,7 @@ def rolled_state(engine: ModPoolEngine, item: ParsedItem) -> CraftingState:
         raise ValueError("Use an identified, modifiable item.")
     state = engine.parse_state_from_item(item)
     explicit = iter(
-        line
-        for mod in item.mods
-        if mod.domain in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED)
-        for line in _split_stat_clauses(mod.raw_text)
+        line for mod in item.crafting_mods() for line in _split_stat_clauses(mod.raw_text)
     )
     for i, mod in enumerate(state.mods):
         lines = [next(explicit) for _ in _split_stat_clauses(mod.stat_text)]

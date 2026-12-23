@@ -988,7 +988,9 @@ def get_cached_json(
     force_refresh: bool = False,
     allow_stale_on_error: bool = True,
     now_fn: Callable[[], float] = time.time,
+    on_cache_hit: Callable[[float], None] | None = None,
 ) -> Any:
+    """Return JSON and optionally report the observation time of any reused response."""
     use_disk_cache = cache_dir is not None or (
         client is None or (client._sync_transport is None and client._async_transport is None)
     )
@@ -1000,6 +1002,8 @@ def get_cached_json(
     if existing is not None:
         cached_at, data = existing
         if snapshot_cache.fresh(cached_at, now_epoch, ttl_seconds):
+            if on_cache_hit:
+                on_cache_hit(cached_at)
             return data
 
     try:
@@ -1015,11 +1019,15 @@ def get_cached_json(
                     http_client.close()
     except BrowserVerificationRequired:
         if allow_stale_on_error and existing is not None:
+            if on_cache_hit:
+                on_cache_hit(existing[0])
             return existing[1]
         raise
     except httpx.HTTPError as exc:
         stale = _stale_cache_entry(cache_path, exc, allow_stale_on_error)
         if stale is not None:
+            if on_cache_hit:
+                on_cache_hit(stale[0])
             return stale[1]
         raise
 

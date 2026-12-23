@@ -232,8 +232,10 @@ class ArbitrageScanner:
         light_crafts: Sequence[dict[str, Any]] = (),
         limit: int | None = None,
         force_refresh: bool = False,
+        snap: _LeagueSnapshot | None = None,
     ) -> ArbitrageScanReport:
-        snap = self.economy._ensure_snapshot(league, force_refresh=force_refresh)
+        if snap is None:
+            snap = self.economy._ensure_snapshot(league, force_refresh=force_refresh)
         rates = snap.rates
         div_ex = _divine_exalted(snap)
         max_cost_ex = max_investment_divine * div_ex if max_investment_divine is not None else None
@@ -548,6 +550,7 @@ class ArbitrageScanner:
         include_live_exchange: bool = False,
         max_rungs: int = 10,
         force_refresh: bool = False,
+        snap: _LeagueSnapshot | None = None,
     ) -> CompoundingLadderReport:
         """Chain executable hideout arbitrage & conversion rungs from a small starting bankroll
         (e.g. `250 Ex` = `~0.55 Div` + `80,000 Gold`) up to `target_divine` (e.g. `50+ Div`)
@@ -560,7 +563,8 @@ class ArbitrageScanner:
         if target_divine <= 0:
             raise ValueError("target_divine must be > 0")
 
-        snap = self.economy._ensure_snapshot(league, force_refresh=force_refresh)
+        if snap is None:
+            snap = self.economy._ensure_snapshot(league, force_refresh=force_refresh)
         div_ex = _divine_exalted(snap)
 
         full_scan = self.scan_all(
@@ -576,7 +580,7 @@ class ArbitrageScanner:
             include_live_exchange=include_live_exchange,
             include_encounter_gated=False,
             limit=200 if limit is None else limit,
-            force_refresh=False,
+            snap=snap,
         )
         return _build_compounding_ladder(
             full_scan.opportunities,

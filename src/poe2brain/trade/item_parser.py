@@ -1236,6 +1236,7 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
         if not mod_obj.tags and mod_d.get("tags"):
             mod_obj.tags = list(mod_d["tags"])
 
+    parsed.veiled_sides = [AffixSide(side) for side in enrich_dict["veiled_sides"]]
     parsed.prefix_count = enrich_dict.get("prefix_count")
     parsed.suffix_count = enrich_dict.get("suffix_count")
     parsed.open_prefixes = enrich_dict.get("open_prefixes")

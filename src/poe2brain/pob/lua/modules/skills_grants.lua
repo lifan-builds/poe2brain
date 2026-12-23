@@ -609,6 +609,9 @@ return function(ctx)
 		local saved = build.savers.Poe2Brain
 		ctx.rememberSourceSkillGroup(saved and saved.sourceSocketGroup or build.mainSocketGroup, true)
 		build.mainSocketGroup = index
+		-- Full DPS also consults the item tab for skills shared between sets.
+		local weaponSet = build.skillsTab:GetSocketGroupWeaponSet(group)
+		ctx.setActiveWeaponSet(build, weaponSet)
 		ctx.refreshBuild()
 		if not active and (ctx.extractStatsTable().EffectiveDPS or 0) <= 0 and #group.displaySkillList > 1 then
 			local origMainActive = group.mainActiveSkill or 1
@@ -626,6 +629,9 @@ return function(ctx)
 			group.mainActiveSkill = bestSub
 			group.mainActiveSkillCalcs = bestSub
 			ctx.refreshBuild()
+		end
+		if ctx.build.calcsTab.mainEnv.weaponSet ~= weaponSet then
+			error("PoB2 could not calculate weapon set " .. weaponSet .. " for group " .. index, 0)
 		end
 		if ctx.build.calcsTab.mainEnv.mainSocketGroup ~= index then
 			error("PoB2 could not calculate the requested skill group " .. tostring(index), 0)

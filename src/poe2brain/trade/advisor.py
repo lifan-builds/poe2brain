@@ -547,12 +547,10 @@ class TradeAdvisor:
                 confidence = pc.confidence
                 fit_notes = list(pc.market_fit)
                 own_prices = [row.price_exalted for row in pc.own_listings]
-                unit_ex = (
-                    pc.recommended_market_value_exalted
-                    or pc.distribution.securable_median_exalted
-                    or pc.estimated_exalted
-                )
                 sec_min_ex = pc.distribution.securable_min_exalted
+                unit_ex = pc.distribution.securable_median_exalted or sec_min_ex
+                if not securable_only or (pc.query_id or "").startswith("economy:"):
+                    unit_ex = pc.recommended_market_value_exalted or unit_ex or pc.estimated_exalted
                 if unit_ex is not None:
                     price_source = (
                         "economy" if (pc.query_id or "").startswith("economy:") else "trade2"

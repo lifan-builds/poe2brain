@@ -1035,7 +1035,10 @@ return function(ctx)
 		end
 		ctx.pushUndoSnapshot(entry)
 		build.itemsTab:AddItem(item, true)
-		build.itemsTab.slots[targetSlot]:SetSelItemId(item.id)
+		local slots = params.replaceShared and ctx.sharedWeaponSlots(targetSlot) or { targetSlot }
+		for _, slot in ipairs(slots) do
+			build.itemsTab.slots[slot]:SetSelItemId(item.id)
+		end
 		if params.active ~= nil then
 			build.itemsTab.slots[targetSlot].active = (params.active == true)
 		end

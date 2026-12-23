@@ -128,6 +128,7 @@ class TierVisualStyle(Poe2Model):
     beam: BeamSpec | None = None
     minimap_icon: MinimapIconSpec | None = None
     builtin_sound_id: int | str | None = None
+    custom_sound: str | None = Field(default=None, exclude_if=lambda value: value is None)
     sound_volume: int = Field(default=300, ge=0, le=300)
     contrast_ratio: float = 0.0
 

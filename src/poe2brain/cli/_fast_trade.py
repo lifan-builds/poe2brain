@@ -1416,6 +1416,7 @@ def enrich_parsed_item_dict_with_mod_tiers(item_dict: dict[str, Any]) -> None:
         elif s_ln == "Desecrated Suffix":
             desec_s += 1
 
+    item_dict["veiled_sides"] = ["prefix"] * desec_p + ["suffix"] * desec_s
     prefix_count = desec_p
     suffix_count = desec_s
     seen_hg_final: set[int] = set()
@@ -2294,6 +2295,7 @@ def fast_parse_clipboard_item_dict(
         "fractured": fractured,
         "mirrored": mirrored,
         "veiled_desecrated": veiled_desecrated,
+        "veiled_sides": [],
         "granted_skills": granted_skills,
         "affinities": affinities,
         "mods": mods,

@@ -579,6 +579,9 @@ class CraftingState:
     catalyst_tag: str | None = None
     extra_blocked_families: frozenset[str] = field(default_factory=frozenset)
 
+    rune_sockets: int = 0
+    socketed_runes: tuple[str, ...] | None = ()
+
     def clone(self) -> CraftingState:
         return CraftingState(
             base=self.base,
@@ -588,6 +591,8 @@ class CraftingState:
             quality=self.quality,
             catalyst_tag=self.catalyst_tag,
             extra_blocked_families=self.extra_blocked_families,
+            rune_sockets=self.rune_sockets,
+            socketed_runes=self.socketed_runes,
         )
 
     @property
@@ -608,11 +613,15 @@ class CraftingState:
 
     def has_open_prefix(self, rarity: ItemRarity | None = None) -> bool:
         max_p, _ = self.max_slots_for_rarity(rarity)
-        return self.prefix_count < max_p
+        return self.prefix_count < max_p and not self.unresolved_sides
 
     def has_open_suffix(self, rarity: ItemRarity | None = None) -> bool:
         _, max_s = self.max_slots_for_rarity(rarity)
-        return self.suffix_count < max_s
+        return self.suffix_count < max_s and not self.unresolved_sides
+
+    @property
+    def unresolved_sides(self) -> bool:
+        return any(m.affix_side == AffixSide.NONE for m in self.mods)
 
     @property
     def has_fractured(self) -> bool:
@@ -650,6 +659,7 @@ class TargetSpec:
     matching_entries: tuple[ModEntry, ...]
     max_display_tier: int | None = 1
     defaulted_to_t1: bool = False
+    min_roll: float | None = None
 
     def is_satisfied_by(self, state: CraftingState) -> bool:
         return any(m.mod_id in self.matching_mod_ids for m in state.mods)
@@ -1399,6 +1409,7 @@ class PoolCatalog:
             matching_mod_ids=frozenset(m.mod_id for m in chosen),
             matching_entries=tuple(chosen),
             max_display_tier=effective_max_tier,
+            min_roll=requested_val,
             defaulted_to_t1=(
                 not explicit_tier_given and requested_val is None and effective_max_tier == 1
             ),
@@ -1529,11 +1540,7 @@ class PoolCatalog:
             return best_entry
 
         craft_mods: list[CraftingMod] = []
-        eff_pmods = [
-            pm
-            for pm in item.mods
-            if pm.domain in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED)
-        ]
+        eff_pmods = item.crafting_mods()
         idx_pm = 0
         while idx_pm < len(eff_pmods):
             pmod = eff_pmods[idx_pm]
@@ -1542,6 +1549,7 @@ class PoolCatalog:
                 if (
                     pmod.domain == nxt_pm.domain
                     and pmod.affix_name == nxt_pm.affix_name
+                    and pmod.affix_side == nxt_pm.affix_side
                 ):
                     combo_text = f"{pmod.raw_text}\n{nxt_pm.raw_text}"
                     combo_pat = _strip_numbers_to_pattern(combo_text)
@@ -1608,7 +1616,7 @@ class PoolCatalog:
                 side = (
                     pmod.affix_side
                     if pmod.affix_side in (AffixSide.PREFIX, AffixSide.SUFFIX)
-                    else AffixSide.PREFIX
+                    else AffixSide.NONE
                 )
                 syn_fam = f"Unknown_{len(craft_mods)}"
                 craft_mods.append(
@@ -1628,6 +1636,11 @@ class PoolCatalog:
             idx_pm += 1
 
         cat_tag = item.catalyst_type.split()[0].lower() if item.catalyst_type else None
+        rune_effect_lines = {m.raw_text for m in item.mods if m.domain == ModDomain.RUNE}
+        effect_only_runes = bool(rune_effect_lines) and (
+            not item.socketed_runes
+            or all(entry in rune_effect_lines for entry in item.socketed_runes)
+        )
         return CraftingState(
             base=base,
             ilvl=ilvl,
@@ -1635,4 +1648,8 @@ class PoolCatalog:
             mods=craft_mods,
             quality=item.quality,
             catalyst_tag=cat_tag,
+            rune_sockets=item.rune_sockets,
+            # A combined rune effect can come from several sockets. Keep an unknown
+            # count when input supplies only rune effects, without socketed rune identities.
+            socketed_runes=None if effect_only_runes else tuple(item.socketed_runes),
         )

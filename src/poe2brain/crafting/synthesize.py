@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 from poe2brain.crafting.pool_catalog import _RANGE_OR_NUM_TOKEN_RE, ModEntry, _split_stat_clauses
-from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem, ParsedMod
+from poe2brain.models.items import EXPLICIT_DOMAINS, ItemRarity, ModDomain, ParsedItem, ParsedMod
 from poe2brain.trade.item_parser import parsed_item_to_pob2_text
 
 
@@ -53,7 +53,7 @@ def apply_finishing_step(item: ParsedItem, step: dict[str, Any]) -> ParsedItem:
     if magnitude:
         factor = 100 + int(magnitude[1])
         for i, m in enumerate(mods):
-            if m.domain not in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED):
+            if m.domain not in EXPLICIT_DOMAINS:
                 continue
             if re.search(r" to .*Resistance[s]?$", m.raw_text, re.I):
                 scaled = re.sub(

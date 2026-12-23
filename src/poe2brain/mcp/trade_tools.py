@@ -422,19 +422,14 @@ def poe2_currency_price(
         require_text_for_socket_query(query)
         require_live_market(league, query=query, category=category)
         econ = common.get_economy_service()
-        rates = (
-            econ.get_reference_rates(league, force_refresh=True)
-            if bypass_cache
-            else econ.get_reference_rates(league)
-        )
-        freshness = (
-            econ.get_snapshot_freshness(league) if hasattr(econ, "get_snapshot_freshness") else {}
-        )
+        snap = econ._ensure_snapshot(league, force_refresh=bypass_cache)
+        rates = snap.rates
+        freshness = econ.get_snapshot_freshness(league, snap=snap)
         if query.strip().lower() in ("rates", "reference", "all"):
             out_rates = rates.model_dump(mode="json")
             out_rates.update(freshness)
             return out_rates
-        quote = econ.get_price(query, league=league, category=category)
+        quote = econ.get_price(query, league=league, category=category, snap=snap)
         if quote is None:
             raise KeyError(f"No market quote found for {query!r} in {league!r}.")
         out = quote.model_dump(mode="json")
@@ -498,15 +493,11 @@ def poe2_market_scan(
                 limit=limit,
             )
         econ = common.get_economy_service()
-        rates = (
-            econ.get_reference_rates(league, force_refresh=True)
-            if bypass_cache
-            else econ.get_reference_rates(league)
-        )
-        freshness = (
-            econ.get_snapshot_freshness(league) if hasattr(econ, "get_snapshot_freshness") else {}
-        )
+        snap = econ._ensure_snapshot(league, force_refresh=bypass_cache)
+        rates = snap.rates
+        freshness = econ.get_snapshot_freshness(league, snap=snap)
         opps = econ.scan_market_opportunities(
+            snap=snap,
             league=league,
             category=category,
             min_volume_divine=min_volume_divine,
@@ -689,27 +680,35 @@ def execute_scan_arbitrage(
             force_refresh=force_refresh,
         )
 
+    if is_ladder and light_crafts is not None:
+        raise ValueError("Listing-based light_crafts have no repeatable volume for a ladder.")
+
+    snap = None
+    if parsed_budget is not None and (
+        (is_ladder and starting_exalted is None)
+        or (not is_ladder and max_investment_divine is None)
+    ):
+        amt, unit = parsed_budget
+        if unit != ("ex" if is_ladder else "div"):
+            from poe2brain.trade.arbitrage_orderbook import _divine_exalted
+
+            # Pin the quote used to size the budget through the whole scan.
+            snap = scanner.economy._ensure_snapshot(league, force_refresh=force_refresh)
+            div_ex = _divine_exalted(snap)
+            amt = amt * div_ex if is_ladder else amt / div_ex
+        if is_ladder:
+            starting_exalted = amt
+        else:
+            max_investment_divine = amt
+
     if is_ladder:
-        if light_crafts is not None:
-            raise ValueError("Listing-based light_crafts have no repeatable volume for a ladder.")
-        eff_start_ex = starting_exalted
-        if eff_start_ex is None and parsed_budget is not None:
-            amt, unit = parsed_budget
-            if unit == "div":
-                div_ex = scanner.economy.get_reference_rates(league).divine_exalted
-                if div_ex is None or div_ex <= 0:
-                    raise ValueError(f"Divine Orb rate is unavailable for {league!r}.")
-                eff_start_ex = amt * div_ex
-            else:
-                eff_start_ex = amt
-        if eff_start_ex is None:
-            eff_start_ex = 250.0
         eff_gold = (
             gold_budget if gold_budget is not None else (gold if gold is not None else 80_000)
         )
         eff_target_div = target_divine if target_divine is not None else 50.0
         ladder = scanner.build_compounding_ladder(
-            starting_exalted=eff_start_ex,
+            starting_exalted=starting_exalted if starting_exalted is not None else 250.0,
+            snap=snap,
             gold_budget=eff_gold,
             target_divine=eff_target_div,
             league=league,
@@ -727,17 +726,6 @@ def execute_scan_arbitrage(
         )
         return ladder.model_dump(mode="json")
 
-    eff_max_inv_div = max_investment_divine
-    if eff_max_inv_div is None and parsed_budget is not None:
-        amt, unit = parsed_budget
-        if unit == "div":
-            eff_max_inv_div = amt
-        else:
-            div_ex = scanner.economy.get_reference_rates(league).divine_exalted
-            if div_ex is None or div_ex <= 0:
-                raise ValueError(f"Divine Orb rate is unavailable for {league!r}.")
-            eff_max_inv_div = round(amt / div_ex, 4)
-
     eff_max_gold = max_gold_per_cycle if max_gold_per_cycle is not None else gold
 
     report = scanner.scan_all(
@@ -749,7 +737,8 @@ def execute_scan_arbitrage(
         league=league,
         min_volume_divine=min_volume_divine,
         min_roi_pct=min_roi_pct,
-        max_investment_divine=eff_max_inv_div,
+        max_investment_divine=max_investment_divine,
+        snap=snap,
         max_gold_per_cycle=eff_max_gold,
         include_live_exchange=live_books,
         include_encounter_gated=include_encounter_gated,
@@ -1153,6 +1142,7 @@ def execute_trade_link(
     min_any_match: int | None = None,
     max_any_match: int | None = None,
     count_groups: list[dict[str, Any]] | None = None,
+    weight_groups: list[dict[str, Any]] | None = None,
     weighted_stats: dict[str, float] | list[Any] | None = None,
     min_weight: float | None = None,
     max_weight: float | None = None,
@@ -1369,6 +1359,7 @@ def execute_trade_link(
                 "max_quality": max_quality,
                 "max_any_match": max_any_match,
                 "count_groups": count_groups,
+                "weight_groups": weight_groups,
                 "max_dps": max_dps,
                 "max_pdps": max_pdps,
                 "max_edps": max_edps,
@@ -1614,6 +1605,7 @@ def execute_trade_link(
             min_any_match=min_any_match,
             max_any_match=max_any_match,
             count_groups=count_groups,
+            weight_groups=weight_groups,
             weighted_stats=weighted_stats,
             min_weight=min_weight,
             max_weight=max_weight,

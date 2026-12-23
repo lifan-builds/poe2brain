@@ -743,7 +743,7 @@ return function(ctx)
 
 	methods.eval_uniques = function(params)
 		ctx.ensureSlot(params.slot, false)
-		local target = params.targetSlot
+		local target = ctx.activeSharedWeaponSlot(params.targetSlot)
 		local weaponSet = ctx.slotWeaponSetNumber(target)
 		-- Each replacement gets a fresh CALCULATOR environment from PoB. Never
 		-- select an item or change the active weapon set on the source build.
@@ -828,6 +828,7 @@ return function(ctx)
 			}
 		end
 
+		targetSlot = ctx.activeSharedWeaponSlot(targetSlot)
 		local slotCtrl = build.itemsTab.slots[targetSlot]
 		local curItem = (slotCtrl and slotCtrl.selItemId and slotCtrl.selItemId ~= 0) and build.itemsTab.items[slotCtrl.selItemId] or nil
 
@@ -2973,7 +2974,7 @@ return function(ctx)
 		ctx.ensureSlot(slotName, false)
 		local build = ctx.build
 
-		local targetSlot = tostring(params.targetSlot)
+		local targetSlot = ctx.activeSharedWeaponSlot(tostring(params.targetSlot))
 		local slotCtrl = build.itemsTab.slots[targetSlot]
 		if not slotCtrl then
 			error("Unknown equipment slot '" .. targetSlot .. "'", 0)

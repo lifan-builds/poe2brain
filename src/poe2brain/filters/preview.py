@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import base64
 import html
-import shutil
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from poe2brain.config import CN_FILTER_DIR_HELP, DEFAULT_LEAGUE, GameRealm, get_game_realm
+from poe2brain.filters.soundpacks import prepare_filter_audio
 from poe2brain.filters.validator import FilterValidator
 from poe2brain.models.filters import (
     FilterCompileResult,
@@ -16,6 +16,7 @@ from poe2brain.models.filters import (
     TierVisualStyle,
     VisualThemeSpec,
 )
+from poe2brain.snapshot_cache import write_atomic
 
 POE_COLOR_HEX: dict[str, str] = {
     "Red": "#ef4444",
@@ -105,6 +106,31 @@ def resolve_filter_install_dir(target_dir: str | Path | None) -> Path:
     return dest_dir
 
 
+def filter_install_path(directory: Path, name: str) -> Path:
+    filename = name if name.endswith(".filter") else f"{name}.filter"
+    path = directory / filename
+    if PureWindowsPath(filename).name != filename or path.is_symlink():
+        raise ValueError("Choose a filter name inside the install directory, without a path.")
+    return path
+
+
+def resolve_preview_path(preview: str | Path | None, *filters: Path | None) -> Path | None:
+    if preview is None:
+        return None
+    path = Path(preview).expanduser()
+    resolved = path.resolve()
+    for target in (path, resolved):
+        if target.suffix.lower() in {".wav", ".mp3"} or target.name.lower() == "manifest.json":
+            raise ValueError("Choose a separate HTML preview path from sound pack files.")
+    for other in filters:
+        if other is not None and (
+            resolved == other.resolve()
+            or (path.exists() and other.exists() and path.samefile(other))
+        ):
+            raise ValueError("Choose a separate HTML preview path from the filter.")
+    return path
+
+
 def install_filter_bundle(
     result: FilterCompileResult,
     *,
@@ -112,36 +138,61 @@ def install_filter_bundle(
     sound_pack: SoundPackManifest | None = None,
 ) -> Path:
     dest_dir = resolve_filter_install_dir(target_dir)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-
-    if sound_pack is not None:
-        src_pack = Path(sound_pack.pack_dir).resolve()
-        dst_pack = (dest_dir / sound_pack.pack_id).resolve()
-        if src_pack != dst_pack:
-            dst_pack.mkdir(parents=True, exist_ok=True)
-            for item in src_pack.iterdir():
-                if item.is_file():
-                    shutil.copy2(item, dst_pack / item.name)
-
-    fname = (
-        result.filter_name
-        if result.filter_name.endswith(".filter")
-        else f"{result.filter_name}.filter"
-    )
-    filter_file = dest_dir / fname
-    filter_file.write_text(result.filter_text, encoding="utf-8", newline="\n")
-
-    check = FilterValidator().validate_file(filter_file)
-    if not check.valid:
-        first_err = check.diagnostics[0]
-        raise RuntimeError(
-            f"Installed filter failed verification ({first_err.code}): {first_err.message}"
-        )
-
-    result.installed_dir = str(dest_dir)
-    result.filter_path = str(filter_file)
-    result.validation = check
+    filter_file = filter_install_path(dest_dir, result.filter_name)
+    save_filter_files(result, installed=filter_file, sound_pack=sound_pack)
     return filter_file
+
+
+def save_filter_files(
+    result: FilterCompileResult,
+    *,
+    installed: Path | None,
+    export: Path | None = None,
+    sound_pack: SoundPackManifest | None = None,
+    sound_dir: str | Path | None = None,
+) -> None:
+    """Check each destination before publishing the filter, once per distinct path."""
+    paths = {path.resolve(): path for path in (export, installed) if path is not None}
+    filter_dirs = dict.fromkeys(path.parent for path in paths.values())
+    if sound_pack:
+        roots = set(filter_dirs)
+        pack_root = export.parent if export else None
+        if sound_dir is not None:
+            folder = Path(sound_dir).expanduser()
+            pack_root = folder.parent if folder.name == sound_pack.pack_id else folder
+        if pack_root is not None:
+            roots.add(pack_root)
+        # Check shared packs first so a conflict leaves new destinations free for a retry.
+        for root in sorted(roots, key=lambda p: not (p / sound_pack.pack_id).exists()):
+            prepare_filter_audio(root, sound_pack)
+        if pack_root is not None:
+            sound_pack.pack_dir = str(pack_root / sound_pack.pack_id)
+    for root in filter_dirs:
+        check = FilterValidator().validate_text(result.filter_text, filter_dir=root)
+        if not check.valid:
+            first_err = next(d for d in check.diagnostics if d.severity == "error")
+            raise RuntimeError(
+                f"Filter failed verification ({first_err.code}): {first_err.message}"
+            )
+        result.validation = check
+    data = result.filter_text.encode("utf-8")
+    written: list[tuple[Path, bytes | None]] = []
+    try:
+        for target in paths:
+            prior = target.read_bytes() if target.exists() else None
+            write_atomic(target, data)
+            written.append((target, prior))
+    except OSError:
+        for target, prior in reversed(written):
+            if prior is None:
+                target.unlink(missing_ok=True)
+            else:
+                write_atomic(target, prior)
+        raise
+    if paths:
+        result.filter_path = str(list(paths.values())[-1])
+    if installed:
+        result.installed_dir = str(installed.parent)
 
 
 def _encode_clip_data_uri(sound_pack: SoundPackManifest | None, tier_key: str) -> str | None:
@@ -247,6 +298,8 @@ def render_filter_preview_html(
             clip_desc = f"🔊 {c.filename_wav}" + (
                 f' ("{c.callout_text}")' if c.callout_text else ""
             )
+        elif style.custom_sound:
+            clip_desc = f"🔊 {style.custom_sound}"
         elif style.builtin_sound_id is not None:
             clip_desc = f"🔔 Builtin #{style.builtin_sound_id}"
         else:
@@ -373,8 +426,7 @@ function playFallbackTone(freq) {{
 </html>
 """
     if output_path is not None:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(doc, encoding="utf-8")
+        write_atomic(output_path, doc.encode("utf-8"))
         if result is not None:
             result.preview_html_path = str(output_path)
     return doc

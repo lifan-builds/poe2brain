@@ -24,6 +24,16 @@ class ModDomain(StrEnum):
     SKILL = "skill"
 
 
+EXPLICIT_DOMAINS = frozenset(
+    {
+        ModDomain.EXPLICIT,
+        ModDomain.FRACTURED,
+        ModDomain.DESECRATED,
+        ModDomain.CRAFTED,
+    }
+)
+
+
 class ItemRequirements(Poe2Model):
     level: int = Field(default=0, validation_alias=AliasChoices("level", "lvl", "Level"))
     strength: int = Field(
@@ -113,6 +123,7 @@ class ParsedItem(Poe2Model):
     fractured: bool = False
     mirrored: bool = False
     veiled_desecrated: bool = False
+    veiled_sides: list[AffixSide] = Field(default_factory=list)
 
     granted_skills: list[str] = Field(default_factory=list)
     affinities: list[Affinity] = Field(default_factory=list)
@@ -126,6 +137,22 @@ class ParsedItem(Poe2Model):
     stale_base_warnings: list[str] = Field(default_factory=list)
     unrecognized_mods: list[str] = Field(default_factory=list)
     note: str | None = None
+
+    def crafting_mods(self) -> list[ParsedMod]:
+        """Include occupied, unrevealed sides even though they have no displayed roll."""
+        mods = [mod for mod in self.mods if mod.domain in EXPLICIT_DOMAINS]
+        if self.veiled_desecrated:
+            for side in self.veiled_sides or [AffixSide.NONE]:
+                mods.append(
+                    ParsedMod(
+                        raw_text=f"Desecrated {side.value.title()}"
+                        if side != AffixSide.NONE
+                        else "Desecrated",
+                        domain=ModDomain.DESECRATED,
+                        affix_side=side,
+                    )
+                )
+        return mods
 
     @field_validator("rarity", mode="before")
     @classmethod
