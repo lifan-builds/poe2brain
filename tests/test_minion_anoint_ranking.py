@@ -582,3 +582,33 @@ def test_real_minion_share_of_full_dps(
         assert stats["MinionFullDPS"] / stats["FullDPS"] == pytest.approx(minion_part, abs=0.005)
     finally:
         svc.delete_slot(slot)
+
+
+def test_real_minion_poison_counts_as_minion_damage(
+    sample_build_codes: Mapping[str, str], shared_pob_service: BuildService
+) -> None:
+    """PoB2 lists poison apart from the minion's hits; here it is more than half of the damage."""
+    svc = shared_pob_service
+    slot = "minion_poison"
+    sniper = "Skeletal Sniper Minion"
+    mods = (
+        "Minions have 100% chance to Poison on Hit\nMinions have 40% increased Magnitude of Poison"
+    )
+    try:
+        _load_with_full_dps(
+            svc,
+            sample_build_codes["disciple-of-varashta-03"],
+            slot,
+            included=[sniper],
+            selected=sniper,
+        )
+        hits = svc.bridge.call("get_build_summary", {"slot": slot})["stats"]["FullDPS"]
+        svc.bridge.call("set_config", {"slot": slot, "values": {"customMods": mods}})
+        stats = svc.bridge.call("get_build_summary", {"slot": slot})["stats"]
+        assert stats["FullDPS"] > 2 * hits
+        assert stats["MinionFullDPS"] == pytest.approx(stats["FullDPS"], rel=1e-3)
+        names = [u.name for u in rank_passive_upgrades(svc, slot=slot, mode="anoint", top_n=10)]
+        assert len(names) == 10
+        assert {"Emboldening Lead", "Relentless Fallen"} <= set(names)
+    finally:
+        svc.delete_slot(slot)

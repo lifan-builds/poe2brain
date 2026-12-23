@@ -263,13 +263,20 @@ return function(ctx)
 				local data = skill.minion and skill.minion.minionData
 				if data and data.name then prefixes[data.name .. ": "] = true end
 			end
-			local total = 0
+			local total, minionSkills = 0, {}
 			for _, entry in ipairs(out.SkillDPS) do
 				for prefix in pairs(prefixes) do
 					if tostring(entry.skillPart):sub(1, #prefix) == prefix then
 						total = total + safeNum(entry.dps, 0) * safeNum(entry.count, 1)
+						minionSkills[entry.name] = true
 						break
 					end
+				end
+			end
+			-- Poison, ignite and bleed are listed on their own, with the skill they come from.
+			for _, entry in ipairs(out.SkillDPS) do
+				if entry.source and minionSkills[entry.source] then
+					total = total + safeNum(entry.dps, 0) * safeNum(entry.count, 1)
 				end
 			end
 			res.MinionFullDPS = total
