@@ -348,9 +348,11 @@ class _DaemonBridgeProxy(Pob2Bridge):
         timeout: float | None = None,
         retry_on_crash: bool = True,
     ) -> Any:
-        _ = retry_on_crash
         return self._daemon._call_bridge_with_cache(
-            method, dict(params) if params is not None else {}, timeout=timeout
+            method,
+            dict(params) if params is not None else {},
+            timeout=timeout,
+            retry_on_crash=retry_on_crash,
         )
 
     def ping(self) -> dict[str, Any]:
@@ -744,11 +746,14 @@ class Pob2SocketDaemon:
         call_params: dict[str, Any],
         *,
         timeout: float | None = None,
+        retry_on_crash: bool = True,
     ) -> Any:
+        options: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
+        if not retry_on_crash:
+            options["retry_on_crash"] = False
+
         def _bcall(m: str, p: dict[str, Any]) -> Any:
-            if timeout is None:
-                return self._bridge.call(m, p)
-            return self._bridge.call(m, p, timeout=timeout)
+            return self._bridge.call(m, p, **options)
 
         if method == "get_build_summary":
             slot_name = str(call_params.get("slot") or "main")
@@ -1169,6 +1174,7 @@ class Pob2SocketDaemon:
                 out = dict(rep.model_dump(mode="json"))
                 out["mode"] = "search"
                 return out
+            dps_source = svc.get_stats(slot=slot).effective_dps_source
             nodes = svc.rank_passive_upgrades(
                 slot=slot,
                 mode=mode,
@@ -1181,6 +1187,7 @@ class Pob2SocketDaemon:
                 "slot": slot,
                 "mode": mode,
                 "stat": stat,
+                "dps_source": dps_source,
                 "count": len(nodes),
                 "upgrades": [n.model_dump(mode="json") for n in nodes],
             }

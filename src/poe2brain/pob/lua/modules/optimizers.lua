@@ -2375,7 +2375,8 @@ return function(ctx)
 				return false, baseVal, 0, 0
 			end
 
-			if directOff and isOffenceOnly and #rawIds > 10 then
+			-- The screening follows the selected skill; `exact` skips it when other skills deal the damage.
+			if directOff and isOffenceOnly and #rawIds > 10 and params.exact ~= true then
 				-- Phase 1: Fast directOffence screening (~2ms/node) on pure-offence notables.
 				local fastPool = {}
 				local exactIndices = {}
