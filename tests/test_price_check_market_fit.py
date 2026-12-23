@@ -421,9 +421,53 @@ def test_offers_with_other_attributes_do_not_count_as_enough_comparables(
     assert res.recommended_market_value_exalted == 22.0
 
 
-def test_failed_extra_page_keeps_the_offers_already_found(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unread_offers_do_not_count_as_enough_comparables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """39 of the 40 offers read are on other bases: the 20 unread ones prove nothing."""
+    from poe2brain.trade.advisor import TradeAdvisor
+
+    exact = [_raw_offer(i, 1.0 + i, dex=27, int=27) for i in range(39)]
+    exact += [_raw_offer(39 + i, 50.0 + i, int=40) for i in range(21)]
+    relaxed = [_raw_offer(100 + i, 70.0, int=40) for i in range(12)]
+    client, _ = _client_with_offers(monkeypatch, [exact, relaxed])
+    advisor = TradeAdvisor()
+    monkeypatch.setattr(advisor, "_get_trade2", lambda: client)
+    res = advisor.price_check_item(INT_HELMET)
+    assert res.relaxation_steps == 1
+    assert res.recommended_market_value_exalted == 70.0
+
+
+def test_own_offers_on_the_first_page_do_not_stop_the_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    offers = [_raw_offer(i, 1.0 + i, int=40) for i in range(35)]
+    for offer in offers[:15]:
+        offer["listing"]["account"]["name"] = "PlayerOne#4242"
+    client, asked = _client_with_offers(monkeypatch, [offers])
+    report = client.price_check(
+        {"query": {"status": {"option": "securable"}}},
+        league="Standard",
+        limit=15,
+        exclude_accounts=["PlayerOne#4242"],
+        allowed_attributes=frozenset({"int"}),
+    )
+    assert asked == [15, 10]
+    assert len(report.own_listings) == 15
+    assert [row.price_exalted for row in report.listings] == [16.0 + i for i in range(10)]
+
+
+@pytest.mark.parametrize("error", ["timeout", "rate_limit", "browser"])
+def test_failed_extra_page_keeps_the_offers_already_found(
+    monkeypatch: pytest.MonkeyPatch, error: str
+) -> None:
     import httpx
 
+    from poe2brain.http import BrowserVerificationRequired
+
+    errors: dict[str, Exception] = {
+        "timeout": httpx.ReadTimeout("slow"),
+        "rate_limit": httpx.HTTPError("rate limited"),
+        "browser": BrowserVerificationRequired("https://x/q", "Open the link."),
+    }
     offers = [_raw_offer(i, 1.0 + i, dex=27, int=27) for i in range(8)]
     offers += [_raw_offer(8 + i, 100.0, int=40) for i in range(40)]
     client, asked = _client_with_offers(monkeypatch, [offers])
@@ -431,7 +475,7 @@ def test_failed_extra_page_keeps_the_offers_already_found(monkeypatch: pytest.Mo
 
     def _fetch(ids: Any, **kwargs: Any) -> list[dict[str, Any]]:
         if asked:
-            raise httpx.ReadTimeout("slow")
+            raise errors[error]
         return first_page(ids, **kwargs)
 
     monkeypatch.setattr(client, "fetch", _fetch)
@@ -444,6 +488,44 @@ def test_failed_extra_page_keeps_the_offers_already_found(monkeypatch: pytest.Mo
     assert len(report.listings) == 7
     assert report.recommended_market_value_exalted == 100.0
     assert report.other_attribute_offers == 8
+    assert any(w.startswith("Could not read further offers") for w in report.fixer_warnings)
+
+
+@pytest.mark.parametrize("error", ["rate_limit", "browser"])
+@pytest.mark.parametrize("found", [0, 1])
+def test_blocked_later_search_keeps_the_price_already_found(
+    monkeypatch: pytest.MonkeyPatch, error: str, found: int
+) -> None:
+    import httpx
+
+    from poe2brain.http import BrowserVerificationRequired
+    from poe2brain.trade.advisor import TradeAdvisor
+
+    blocked: Exception = httpx.HTTPError("rate limited")
+    if error == "browser":
+        blocked = BrowserVerificationRequired("https://x/q", "Open the link.")
+    offers = [_raw_offer(i, 1.0 + i, dex=27, int=27) for i in range(15 - found)]
+    offers += [_raw_offer(20 + i, 30.0, int=40) for i in range(found)]
+    offers += [_raw_offer(40 + i, 90.0, int=40) for i in range(20)]
+    client, asked = _client_with_offers(monkeypatch, [offers, offers, offers, offers])
+    first_page = client.fetch
+
+    def _fetch(ids: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        if asked:
+            raise blocked
+        return first_page(ids, **kwargs)
+
+    monkeypatch.setattr(client, "fetch", _fetch)
+    advisor = TradeAdvisor()
+    monkeypatch.setattr(advisor, "_get_trade2", lambda: client)
+    if not found:
+        with pytest.raises(type(blocked)):
+            advisor.price_check_item(INT_HELMET)
+        return
+    res = advisor.price_check_item(INT_HELMET)
+    assert res.recommended_market_value_exalted == 30.0
+    assert res.confidence == "low"
+    assert any(w.startswith("Could not search for more offers") for w in res.fixer_warnings)
 
 
 def test_cli_shows_range_confidence_and_market(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -461,3 +543,19 @@ def test_cli_shows_range_confidence_and_market(monkeypatch: pytest.MonkeyPatch) 
     assert shown.exit_code == 0, shown.output
     assert "Price range: 12.25–13.5 Ex (confidence: ok)" in text
     assert "Compared only with Dex/Int bases" in text
+
+
+def test_triage_table_marks_an_uncertain_price(monkeypatch: pytest.MonkeyPatch) -> None:
+    from typer.testing import CliRunner
+
+    from poe2brain.cli import app
+    from poe2brain.mcp import trade_tools
+
+    advisor, _ = _advisor_with_steps(monkeypatch, [([_listing(12.0, "s#1")], 1)])
+    monkeypatch.setattr(advisor, "_divine_rate_exalted", lambda league: None)
+    report = advisor.triage_clipboard_dump([HELMET]).model_dump(mode="json")
+    assert report["entries"][0]["confidence"] == "low"
+    monkeypatch.setattr(trade_tools, "execute_triage_dump", lambda *a, **k: report)
+    shown = CliRunner(env={"COLUMNS": "200"}).invoke(app, ["trade", "triage", "--text", HELMET])
+    assert shown.exit_code == 0, shown.output
+    assert "12.0 (uncertain)" in shown.output

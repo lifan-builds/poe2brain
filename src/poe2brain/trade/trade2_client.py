@@ -22,6 +22,7 @@ from poe2brain.config import (
     normalize_league_name,
 )
 from poe2brain.http import (
+    BrowserVerificationRequired,
     GGGRateLimiter,
     Poe2HttpClient,
     get_cached_json,
@@ -1095,7 +1096,18 @@ class Trade2Client:
             max_items=fetch_cap,
             browser_url=search_res.trade_url,
         )
+
+        def market_rows(
+            entries: list[dict[str, Any]],
+        ) -> tuple[list[TradeListing], list[TradeListing]]:
+            """Offers that can set the price, and the player's own listings beside them."""
+            rows = self.parse_listings(entries, league=league, currency_rates=rates_map)
+            return split_own_listings(
+                [row for row in rows if eligible(row, body["query"])], exclude_accounts or ()
+            )
+
         other_attributes = 0
+        paging_warning: str | None = None
         if allowed_attributes:
             # Bases needing an attribute the priced item does not need sell to other builds. They
             # can fill the cheapest results, so look further down the list when few are left.
@@ -1108,7 +1120,7 @@ class Trade2Client:
             raw_fetched = fitting(raw_fetched)
             ids = _dedupe_ids(search_res.result, max_items=MAX_ATTRIBUTE_FETCH)
             for start in range(fetch_cap, len(ids), TRADE2_MAX_FETCH_BATCH):
-                if len(raw_fetched) >= TRADE2_MAX_FETCH_BATCH:
+                if len(market_rows(raw_fetched)[0]) >= TRADE2_MAX_FETCH_BATCH:
                     break
                 try:
                     page = self.fetch(
@@ -1116,17 +1128,13 @@ class Trade2Client:
                         query_id=search_res.id,
                         browser_url=search_res.trade_url,
                     )
-                except httpx.HTTPError:
-                    # Rate limit or network trouble: price the offers already found.
+                except (httpx.HTTPError, BrowserVerificationRequired) as exc:
+                    # Rate limit, network trouble or a browser check: price the offers found.
+                    paging_warning = f"Could not read further offers: {exc}"
                     break
                 raw_fetched += fitting(page)
-        listings = [
-            row
-            for row in self.parse_listings(raw_fetched, league=league, currency_rates=rates_map)
-            if eligible(row, body["query"])
-        ]
         # The player's own listings are shown apart and never count as market data.
-        listings, own_rows = split_own_listings(listings, exclude_accounts or ())
+        listings, own_rows = market_rows(raw_fetched)
         ranked = None
         priced = listings
         if can_score_publicly(body) or (capped and "price" not in body["sort"]):
@@ -1150,6 +1158,8 @@ class Trade2Client:
             report.whisper_listings = [row for row in ranked if row.sale_type == SaleType.WHISPER]
         report.own_listings = own_rows
         report.other_attribute_offers = other_attributes
+        if paging_warning:
+            report.fixer_warnings.append(paging_warning)
         return report
 
 

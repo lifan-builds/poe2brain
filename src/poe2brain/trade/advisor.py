@@ -10,6 +10,7 @@ import httpx
 from pydantic import Field
 
 from poe2brain.config import DEFAULT_LEAGUE, normalize_league_name
+from poe2brain.http import BrowserVerificationRequired
 from poe2brain.models.builds import SlotStatWeights
 from poe2brain.models.common import Poe2Model
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
@@ -281,23 +282,31 @@ class TradeAdvisor:
         own_rows: dict[str, TradeListing] = {}
 
         for idx, step in enumerate(plan.steps):
-            res = self._execute_trade2_query(
-                step.payload,
-                league=league,
-                securable_only=securable_only,
-                limit=15,
-                exclude_accounts=own_accounts,
-                allowed_attributes=fitting_attributes(fit_filters),
-            )
+            try:
+                res = self._execute_trade2_query(
+                    step.payload,
+                    league=league,
+                    securable_only=securable_only,
+                    limit=15,
+                    exclude_accounts=own_accounts,
+                    allowed_attributes=fitting_attributes(fit_filters),
+                )
+            except (httpx.HTTPError, BrowserVerificationRequired) as exc:
+                if best_res is None or best_rank[0] < 1:
+                    raise
+                # A stricter search already found offers: keep that price.
+                best_res.fixer_warnings.append(f"Could not search for more offers: {exc}")
+                break
             usable = (
                 res.distribution.count_securable
                 if securable_only
                 else max(res.distribution.count_deduplicated, res.distribution.count_securable)
             )
             own_rows.update((row.listing_id, row) for row in res.own_listings)
-            comparable_matches = (
-                res.total_matches - len(res.own_listings) - res.other_attribute_offers
-            )
+            # Once offers had to be left out, the search total says nothing about how many of the
+            # unread ones are comparable: only the offers actually kept count.
+            left_out = bool(res.own_listings or res.other_attribute_offers)
+            comparable_matches = usable if left_out else res.total_matches
             rank = (usable, comparable_matches, -idx)
             if best_res is None or rank > best_rank:
                 best_res = res

@@ -1516,6 +1516,8 @@ def trade_triage_cmd(
                 if ent.get("estimated_total_exalted") is not None
                 else "-"
             )
+            if ent.get("confidence") == "low" and ent.get("estimated_total_exalted") is not None:
+                est_s += " (uncertain)"
             table.add_row(
                 str(ent["index"] + 1),
                 str(ent["bucket"]),
