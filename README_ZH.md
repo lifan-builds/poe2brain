@@ -7,7 +7,7 @@
 [![CI (Windows + macOS)](https://img.shields.io/github/actions/workflow/status/lifan-builds/poe2brain/ci.yml?branch=main&style=flat-square&label=CI%20Windows%20%2B%20macOS)](https://github.com/lifan-builds/poe2brain/actions/workflows/ci.yml)
 [![准确率基准](https://img.shields.io/badge/PoE2Bench-27.3%25%20%E2%86%92%20100%25-22c55e?style=flat-square)](#准确率实测接入-poe2brain-前后对比)
 [![游戏支持](https://img.shields.io/badge/游戏-流放之路2%20(PoE2)-d4a24c?style=flat-square)](https://github.com/lifan-builds/poe2brain)
-[![64 个 MCP 工具和 148 个 CLI 命令](https://img.shields.io/badge/64%20个%20MCP%20工具-148%20个%20CLI%20命令-38bdf8?style=flat-square)](#完整工具与命令速查)
+[![65 个 MCP 工具和 150 个 CLI 命令](https://img.shields.io/badge/65%20个%20MCP%20工具-150%20个%20CLI%20命令-38bdf8?style=flat-square)](#完整工具与命令速查)
 [![平台](https://img.shields.io/badge/支持系统-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square)](#windows--macos-3-分钟上手)
 [![免费开源](https://img.shields.io/badge/协议-GPL--3.0--only%20完全免费开源-e11d48?style=flat-square)](LICENSE)
 
@@ -35,7 +35,7 @@
 
 直接拿通用大模型问《流放之路 2》配装、做装或市集捡漏，90% 会翻车：AI 会用流放 1 的老黄历告诉你「75% 格挡上限」「改造石洗词缀」「用工艺台」「用已删除的同质化预兆」，甚至把 PoB 战神勾选的虚高面板当成真实伤害。
 
-**`poe2brain`** 是一套 **完全免费开源、跨平台（Windows 零编译）** 的 PoE2 专属智能引擎：同一套核心同时提供 **148 个 CLI 命令**（`poe2`）与 **64 个 MCP 工具**（`poe2brain-mcp`），把本地后台真跑的 **Path of Building 2**、离线同步的 PoE2 真值数据库、实时市集按 PoB2 权重找提升、做装期望求解器和防崩过滤器工坊直接交给你的 AI 助手。
+**`poe2brain`** 是一套 **完全免费开源、跨平台（Windows 零编译）** 的 PoE2 专属智能引擎：同一套核心同时提供 **150 个 CLI 命令**（`poe2`）与 **65 个 MCP 工具**（`poe2brain-mcp`），把本地后台真跑的 **Path of Building 2**、离线同步的 PoE2 真值数据库、实时市集按 PoB2 权重找提升、做装期望求解器和防崩过滤器工坊直接交给你的 AI 助手。
 
 | 玩家 / AI 常见痛点 | 直接问普通 AI / 手工查表 | 用 `poe2brain` (PoE2) |
 | :--- | :--- | :--- |
@@ -118,8 +118,8 @@ uv run poe2 ninja search --preset sleeper --limit 5
 ```mermaid
 flowchart TB
     A["玩家 & AI 助手<br/>Claude Code · Cursor · Antigravity · Codex · Cherry Studio"]
-    A -->|JSON 命令行| CLI["poe2 (148 个命令)"]
-    A -->|MCP 协议| MCP["poe2brain-mcp (默认 6 个 / 全量 64 个)"]
+    A -->|JSON 命令行| CLI["poe2 (150 个命令)"]
+    A -->|MCP 协议| MCP["poe2brain-mcp (默认 6 个 / 全量 65 个)"]
     CLI --> CORE["Python 3.12+ 强类型核心引擎"]
     MCP --> CORE
 
@@ -216,9 +216,13 @@ uv run poe2 version --json
 
 ## 接入主流 AI 助手
 
-运行 `poe2 setup-mcp` 后重启客户端。默认 `core` 提供状态、资料搜索、PoB2 体检、构筑搜索、Trade2 链接和 `poe2_module`。其余 59 个工具按需调用。例如向 `poe2_module` 传入 `{"action":"describe","module":"knowledge"}` 查看参数，再传 `{"action":"call","module":"knowledge","tool":"poe2_inspect_gem","args":{"name":"Spark"}}` 查询宝石。用 `{"action":"list"}` 查看所有模块。
+运行 `poe2 setup-mcp` 后重启客户端。默认 `core` 提供状态、资料搜索、PoB2 体检、构筑搜索、Trade2 链接和 `poe2_module`。其余 60 个工具按需调用。例如向 `poe2_module` 传入 `{"action":"describe","module":"knowledge"}` 查看参数，再传 `{"action":"call","module":"knowledge","tool":"poe2_inspect_gem","args":{"name":"Spark"}}` 查询宝石。用 `{"action":"list"}` 查看所有模块。
 
-旧工作流需要直接调用全部 64 个工具时，运行 `poe2 setup-mcp --profile full`。手动启动时，`poe2brain-mcp --profile core|full` 优先于环境变量 `POE2BRAIN_MCP_PROFILE`。
+旧工作流需要直接调用全部 65 个工具时，运行 `poe2 setup-mcp --profile full`。手动启动时，`poe2brain-mcp --profile core|full` 优先于环境变量 `POE2BRAIN_MCP_PROFILE`。
+
+### 玩家笔记
+
+`poe2_notes`（`knowledge` 模块，默认 core 配置下经 `poe2_module` 调用）在本机保存一个 Markdown 笔记文件夹，所有 AI 客户端读写同一份内容，切换 Claude、Codex、Antigravity 或 Cursor 不会丢失。默认位置为 `文档/PoE2 Notes`（设置 `POE2BRAIN_NOTES_DIR` 可更改），首次使用时自动创建空模板：`rules.md`（你希望 AI 如何为你工作）、`notes.md`（AI 记住的长期信息）、`characters/<角色名>.md`（每个角色一份，开头的 `Trade account`、`League`、`Stage`、`PoB build`、`Budget`、`Guide` 行供工具读取）。服务器指令要求 AI 在给出构筑、装备、交易或剧情建议前先读取笔记，自行保存长期信息并说明保存了什么，不确定时先询问。写入仅限该文件夹，旧内容备份到 `.backups/`，单个文件上限 64 KB，文件不会离开你的电脑。也可用 `poe2 notes show` 和 `poe2 notes path` 查看。
 
 仓库已自带主流 AI 客户端配置，详细图文步骤见 **[docs/zh/AGENT_SETUP.md](docs/zh/AGENT_SETUP.md)**：
 
@@ -338,7 +342,7 @@ poe2 trade upgrades --equip-slot Boots --stat 'fire resistance >= 30' --include-
 
 `poe2 trade link --category ring --weight life:1 --max-price 1d --adaptive --json` 默认最多搜三次，目标是找出 10–35 条符合条件的一口价挂单（`status=securable`）。看 `convergence.eligible_count` 就知道有多少条通过了本地筛选。CLI 和 MCP 共用两分钟内的物价和角色快照，加 `--no-cache` 可立即刷新。
 
-64 个 MCP 工具与 148 个 CLI 命令共用同一套引擎。CLI 还提供 `trade picks`、`ninja heatmap`、`filter simulate`、`craft mods`、`pob equip`、`pob slots`、`ninja anomalies` 和 `translate` 等本地工具。
+65 个 MCP 工具与 150 个 CLI 命令共用同一套引擎。CLI 还提供 `trade picks`、`ninja heatmap`、`filter simulate`、`craft mods`、`pob equip`、`pob slots`、`ninja anomalies` 和 `translate` 等本地工具。
 
 三种优化均在已载入存档的临时副本上预览，保留原存档。`max_evals`（`--max-evals`）包含基线、候选方案和复核次数。天赋点数预算按退点和加点之和计算，始终检查属性需求。
 
@@ -357,7 +361,7 @@ poe2 trade upgrades --equip-slot Boots --stat 'fire resistance >= 30' --include-
 一台电脑运行 `poe2 pob slots sync --to ~/Dropbox/Builds`，另一台运行 `poe2 pob slots sync --from ~/Dropbox/Builds`。也可指定本地 Git 仓库并自行推送。仅同步存档、检查点和指南到 `PATH/poe2brain/`，存档版本按 SHA-256 保存为 XML 检查点。上次同步的共同哈希保存在用户配置目录下的 `poe2brain/slots_sync.json`。仅目标端有改动时跳过，两端改动冲突时保留两份并报告路径。选好版本后让两端内容一致再同步。同步不会传播删除操作，也不处理凭据。
 
 <details>
-<summary><strong>点击展开：全部 64 个 MCP 工具与 CLI 命令一览</strong></summary>
+<summary><strong>点击展开：全部 65 个 MCP 工具与 CLI 命令一览</strong></summary>
 
 | 模块 | 代表 MCP 工具 | 对应 CLI 命令 | 核心用途 |
 | :--- | :--- | :--- | :--- |
@@ -365,6 +369,7 @@ poe2 trade upgrades --equip-slot Boots --stat 'fire resistance >= 30' --include-
 | **[构筑助手](#可选的构筑助手)** | `poe2_inspect_gem(name="Ice Shot")`、`poe2_pob_audit()` | `poe2 web --lang zh --open` | 查询宝石或分析临时构筑，可选工具并查看调用记录与回答模型。 |
 | **本地构筑工作台** | `poe2_pob_tree(path_to=...)`、`poe2_pob_what_if(gem_edits=...)` | `poe2 web --lang zh --open` | 仅限本机。用 PoB2 分享码、支持的网址或已保存的栏位加载临时副本。按天赋全名或 ID 查看点数、分配路径或移除节点，粘贴装备换装，替换主技能组辅助宝石或调整宝石等级与品质。PoB2 逐步重算主技能 DPS、有效生命、生命、能量护盾、抗性和精魂并显示变化。可在当前标签页逐步撤销，刷新或加载其他构筑前请导出分享码，原存档不变。 |
 | **状态** | `poe2_status` | `poe2 version --json`、`poe2 plan "怎么开荒" --json` | `plan_for="怎么开荒"` 按顺序列出工具、参数及缺失输入，不执行调用。检查已同步游戏补丁、数据库、无头 PoB2 就绪度与版本更新提醒（升级执行 `uv run poe2 update --cn`，完成后在客户端重开一次 MCP 开关） |
+| **玩家笔记** | `poe2_notes` | `poe2 notes show [--character <名>] --json`、`poe2 notes path` | 读取玩家的 `rules.md`、`notes.md` 和角色文件（标记行解析为 `fields`），或用 `action="write"`、`file`（或 `character`）、`content`、`mode`（默认 `append`，可选 `replace`）写入其中一个。首次使用时创建 `文档/PoE2 Notes` 与模板。 |
 | **知识库 (12)** | `poe2_search_knowledge`, `poe2_explain_mechanic`, `poe2_inspect_gem/base/unique/augment/ascendancy`, `poe2_meta_ladder`, `poe2_regex`, `poe2_tablet_plan`, `poe2_relic_plan`, `poe2_scan_sleepers` | `poe2 wiki search/community/mechanic/companion/gem/base/unique/augment/ascendancy/meta/regex/tablet/relic/sleepers` | `poe2 wiki sleepers`（`poe2_scan_sleepers`）离线扫描补丁差分 × 解包 `skill_mechanics` × 异品质 × 瞬回溢出暗金乘区黑马；`poe2 wiki community "Spirit"` 或 `source="wiki", query="Spirit"` 返回社区百科摘要、网址和修订时间，缓存一小时，与 GGG 数据分开引用。六种语言的实体名称与批量检索（`queries`/`topics`）、10 职业 / 27 升华、全服 Meta、通用 10 域搜索正则（≤250 字符）、`poe2 wiki regex --from-build --slot main --equip-slot Boots`（`from_build=True`）按 PoB2 需求及权重打包 50 字符内的商店正则，解释词缀取舍，装备部位可选、丝克玛圣物 2D 精确拼盘 |
 | **异界天赋** | `poe2_tablet_plan` | `poe2 wiki atlas [--subtree Breach] [--mechanic Breach] [--target "Breeding Program"] [--points 6] --json` | 浏览 7 棵子树的 281 个节点。可重复指定机制或地形关键词、目标名称或 ID。`poe2_tablet_plan(mode="atlas", mechanics=["Swamp","bosses"], points=8)` 按词条匹配排序。各目标从对应起点走最短路径，起点免费，共用节点只计一次。 |
 | **剧情路线** | `poe2_search_knowledge` | `poe2 campaign route [--act 1] --json` | `poe2_search_knowledge(campaign=True, act=1)` 按进度列出等级、传送点、首领和永久奖励。省略章节可查看全部 113 个区域。 |

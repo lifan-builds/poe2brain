@@ -7,7 +7,7 @@
 [![CI (Windows + macOS)](https://img.shields.io/github/actions/workflow/status/lifan-builds/poe2brain/ci.yml?branch=main&style=flat-square&label=CI%20Windows%20%2B%20macOS)](https://github.com/lifan-builds/poe2brain/actions/workflows/ci.yml)
 [![Benchmark](https://img.shields.io/badge/PoE2Bench-27.3%25%20%E2%86%92%20100%25-22c55e?style=flat-square)](#benchmark-how-accurate-is-poe2brain)
 [![Game](https://img.shields.io/badge/Game-Path%20of%20Exile%202-d4a24c?style=flat-square)](https://github.com/lifan-builds/poe2brain)
-[![64 MCP tools and 148 CLI commands](https://img.shields.io/badge/64%20MCP%20tools-148%20CLI%20commands-38bdf8?style=flat-square)](#11-mcp-tool--cli-command-reference)
+[![65 MCP tools and 150 CLI commands](https://img.shields.io/badge/65%20MCP%20tools-150%20CLI%20commands-38bdf8?style=flat-square)](#11-mcp-tool--cli-command-reference)
 [![Platforms](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square)](#60-second-quickstart)
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776ab?style=flat-square)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-e11d48?style=flat-square)](LICENSE)
@@ -39,7 +39,7 @@
 
 General-purpose LLMs constantly hallucinate **Path of Exile 1** mechanics onto **Path of Exile 2** — quoting `75%` Block caps, Scouring Orbs, Crafting Bench mods, removed Homogenising Omens, or fake PoB-warrior DPS inflated by unsustainable flasks and 100% Shock.
 
-**`poe2brain`** replaces guesswork with a single typed Python 3.12+ engine exposing **64 MCP tools** (`poe2brain-mcp`) and **148 CLI commands** (`poe2 ... --json`) backed by live headless **PathOfBuilding-PoE2**, a synced offline PoE2 SQLite + FTS5 database, official `trade2` pricing, exact crafting probability solvers, and a self-validating loot filter studio.
+**`poe2brain`** replaces guesswork with a single typed Python 3.12+ engine exposing **65 MCP tools** (`poe2brain-mcp`) and **150 CLI commands** (`poe2 ... --json`) backed by live headless **PathOfBuilding-PoE2**, a synced offline PoE2 SQLite + FTS5 database, official `trade2` pricing, exact crafting probability solvers, and a self-validating loot filter studio.
 
 | Problem Players & AI Agents Hit | Generic LLM / Ad-Hoc Scripts | `poe2brain` (PoE2) |
 | :--- | :--- | :--- |
@@ -191,8 +191,8 @@ uv run poe2 filter restyle my_build.filter --base-only --look "obsidian gold" --
 ```mermaid
 flowchart TB
     A["AI Agents & Players<br/>Claude Code · Cursor · Antigravity · Codex · Devin · Terminal"]
-    A -->|JSON-first CLI| CLI["poe2 (148 commands)"]
-    A -->|stdio MCP| MCP["poe2brain-mcp (6 core / 64 full)"]
+    A -->|JSON-first CLI| CLI["poe2 (150 commands)"]
+    A -->|stdio MCP| MCP["poe2brain-mcp (6 core / 65 full)"]
     CLI --> CORE["Typed Python 3.12+ Domain Core"]
     MCP --> CORE
 
@@ -286,7 +286,7 @@ A terminal prompts for the game realm on first use. Switch later with `poe2 init
 
 Run `poe2 setup-mcp` and restart your client. The default **6 core tools** are `poe2_status`, `poe2_search_knowledge`, `poe2_pob_audit`, `poe2_ninja_search`, `poe2_trade_link` and `poe2_module`. Pass a build code or URL as `source` to audit it directly.
 
-For the other 59 tools, send these arguments to `poe2_module`. Use the exact name from the directory and load only the schema you need.
+For the other 60 tools, send these arguments to `poe2_module`. Use the exact name from the directory and load only the schema you need.
 
 ```jsonl
 {"action":"list"}
@@ -294,7 +294,19 @@ For the other 59 tools, send these arguments to `poe2_module`. Use the exact nam
 {"action":"call","module":"knowledge","tool":"poe2_inspect_gem","args":{"name":"Spark"}}
 ```
 
-The [skill](.agents/skills/poe2brain/SKILL.md) links workflows for `knowledge`, `pob`, `trade`, `crafting`, `ninja` and `filter`. To keep all 64 names directly callable, use `poe2 setup-mcp --profile full`. For manual configuration, `poe2brain-mcp --profile core|full` overrides `POE2BRAIN_MCP_PROFILE`. An unconfigured server starts in `core`. Restart the server after switching.
+### Player notes
+
+`poe2_notes` (module `knowledge`; with the default core profile call it through `poe2_module`) keeps one folder of plain Markdown files that every AI client reads and writes, so switching between Claude, Codex, Antigravity or Cursor loses nothing. The folder is `Documents/PoE2 Notes` (set `POE2BRAIN_NOTES_DIR` to move it) and is created with empty templates on first use:
+
+| File | What goes in |
+|---|---|
+| `rules.md` | How you want the AI to work for you, in your own words |
+| `notes.md` | Lasting things the AI learned about you and your game |
+| `characters/<name>.md` | One file per character; it starts with `Trade account`, `League`, `Stage`, `PoB build`, `Budget` and `Guide` lines that tools read (`fields` in the result) |
+
+The server instructions ask the AI to read the notes before advice on your build, gear, trading or campaign, to save lasting facts itself and say what it saved, and to ask first when unsure. Writes stay inside the folder, keep a backup of the previous text in `.backups/` and are limited to 64 KB per file. The files never leave your computer. Edit them in any text editor, or run `poe2 notes show` and `poe2 notes path`.
+
+The [skill](.agents/skills/poe2brain/SKILL.md) links workflows for `knowledge`, `pob`, `trade`, `crafting`, `ninja` and `filter`. To keep all 65 names directly callable, use `poe2 setup-mcp --profile full`. For manual configuration, `poe2brain-mcp --profile core|full` overrides `POE2BRAIN_MCP_PROFILE`. An unconfigured server starts in `core`. Restart the server after switching.
 
 Use `poe2 setup-skill` to install the agent skill across Claude, Codex, Antigravity, OpenCode, and Cursor, or `uv run python scripts/build_mcpb.py` to build a reproducible Claude Desktop `.mcpb` bundle. Run `poe2 doctor` to check the installation, `poe2 update` (`poe2 update --cn` in mainland China) to pull the latest engine, gamedata DB, and pinned PoB2 runtime in one command, or `poe2 uninstall` to remove it. Connected AI agents and CLI runs check `/api/version` every 12h, apply updates in a detached background process for package (`uvx`/`uv tool`/`pipx`/writable `pip`) and archive installs (respecting Global and China mirrors, skipping `git` checkouts and Homebrew), refresh already-installed skill/plugin files on version change, and surface a warning immediately when a new PoE2 game patch goes live. Opt out of background auto-updates via `DISABLE_AUTOUPDATER=1` or `POE2BRAIN_NO_AUTO_UPDATE=1` (or disable checks entirely via `POE2BRAIN_NO_UPDATE_CHECK=1` / `NO_UPDATE_NOTIFIER=1`). After an update completes, restart or toggle the `poe2brain` MCP switch in your AI client so the new version loads.
 
@@ -362,7 +374,7 @@ For base searches use `--empty-prefix`, `--empty-suffix`, `--prefix-count`, `--s
 
 For a weighted search, add `--adaptive` to `poe2 trade link`. It aims for 10–35 Instant Buyout listings (`status=securable`). Check `convergence.eligible_count` for the number that passed local checks. Separate CLI and MCP processes share two-minute price and character snapshots. Use `--no-cache` or MCP `bypass_cache=true` to refresh.
 
-The **64 MCP tools** and **148 CLI commands** share the same engine. The CLI adds local utilities including `trade picks`, `ninja heatmap`, `filter simulate`, `craft mods`, `pob equip`, `pob slots`, `ninja anomalies` and `translate`. Use `--compact`, `--fields <dot.paths>`, `--json-out <file>`, `--max-bytes <N>` or `--full` with `--json`.
+The **65 MCP tools** and **150 CLI commands** share the same engine. The CLI adds local utilities including `trade picks`, `ninja heatmap`, `filter simulate`, `craft mods`, `pob equip`, `pob slots`, `ninja anomalies` and `translate`. Use `--compact`, `--fields <dot.paths>`, `--json-out <file>`, `--max-bytes <N>` or `--full` with `--json`.
 
 The three optimization previews use a scratch copy of the loaded slot. `max_evals` (`--max-evals`) counts the baseline, candidate builds and verification. A point budget counts refunds plus additions. Attribute requirements always apply. Use `cap_resists` for PoB's elemental caps and `min_life` for a Life floor.
 
@@ -373,13 +385,14 @@ Each `poe2 guide save Spark --slot main --notes "Mapping setup"` adds JSON and s
 Run `poe2 pob slots sync --to ~/Dropbox/Builds` on one machine and `poe2 pob slots sync --from ~/Dropbox/Builds` on another. The folder can also be a local Git checkout you push yourself. Only slots, checkpoints and guides go under `PATH/poe2brain/`. Each transfer saves slot versions as SHA-256-named XML checkpoints. Last common hashes stay in the user config directory under `poe2brain/slots_sync.json`. Destination-only edits are skipped. Divergent edits keep both versions and report their paths. To resolve a conflict, put the chosen version on both sides and sync again. Sync never propagates deletions or handles credentials.
 
 <details>
-<summary><strong>Expand / Collapse Full 64-Tool Reference Table</strong></summary>
+<summary><strong>Expand / Collapse Full 65-Tool Reference Table</strong></summary>
 
 | Pillar | MCP Tool (`poe2brain`) | CLI Command (`uv run ...`) | Purpose |
 | :--- | :--- | :--- | :--- |
 | **Setup** | `poe2_init` | `poe2 init <realm> [--lang <locale>] --json` | Save the realm and optional `lang` for CLI and MCP. |
 | **[Build assistant](#optional-workbench-assistant)** | `poe2_inspect_gem(name="Ice Shot")`, `poe2_pob_audit()` | `poe2 web --open` | Ask about a gem or audit the current temporary build. Choose tools and inspect calls and model routing. |
 | **Health** | `poe2_status` | `poe2 version --json` or `poe2 plan "Upgrade my boots for 30 ex" --json` | Use `plan_for="Upgrade my boots for 30 ex"` to list ordered calls, arguments and missing inputs without executing them. Verify synced PoE2 `1.0.0` gamedata patch, default league, SQLite DB, native `1_0` tree version, and headless PoB2 readiness. |
+| **Notes** | `poe2_notes` | `poe2 notes show [--character <name>] --json`<br>`poe2 notes path` | Read the player's `rules.md`, `notes.md` and character files (labelled lines parsed into `fields`), or write one of them with `action="write"`, `file` (or `character`), `content` and `mode` (`append` default, `replace`). Creates `Documents/PoE2 Notes` with templates on first use. |
 | **Health** | `poe2_status(rate_limits=True)` | `poe2 econ rate-limits --json` | Inspect remaining requests and next available UTC time by GGG host and policy, using the latest observed headers. |
 | **Knowledge** | `poe2_search_knowledge` | `poe2 wiki search "<query>" [--category <cat>] [--limit 12] --json` or `poe2 wiki community "Spirit" --json` | Use `source="wiki", query="Spirit"` for a community extract, URL and revision timestamp (1h cache). Keep it separate from GGG data. FTS5 + exact localized name search (or MCP batch `queries=[...]` up to 12/call) across 921 GGG `KeywordPopups`, 158 mechanics cards for 1.0.0.5, 1,352 gems (1,103 live), 528 uniques (528 live), 3,822 live bases, 318 augments, 318 levers, and 882 runeforge recipes. |
 | **Knowledge** | `poe2_search_knowledge(patch_feed=True, since="2026-12-10")` | `poe2 wiki patches [--since YYYY-MM-DD] [query] --json` | List official patches and hotfixes or search for an entity such as `Freezing Trap`. Matches include dates and GGG links. The start date is inclusive. |

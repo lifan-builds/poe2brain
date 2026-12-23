@@ -244,7 +244,7 @@ def get_mcp_server(profile: str | None = None) -> Any:
     names = list(TOOL_MODULES) if prof == "full" else sorted(CORE_MCP_TOOL_NAMES)
     routing = (
         "For unlisted tools use poe2_module(action='list'), then describe and call "
-        "with the module, exact tool name and args. poe2_init is in knowledge. "
+        "with the module, exact tool name and args. poe2_init and poe2_notes are in knowledge. "
         if prof == "core" else ""
     )
     server = FastMCP(
@@ -262,7 +262,11 @@ def get_mcp_server(profile: str | None = None) -> Any:
             "poe2_search_knowledge (`metadata.locales`). "
             "For ru, ko and ja use `names_i18n` for entity names. Prose stays English. "
             "On Lv60+ build audits/upgrades, verify 75% elemental resists, Spirit, and life/ES "
-            "before recommending pure damage."
+            "before recommending pure damage. "
+            "Call poe2_notes before advice on the player's build, gear, trading or campaign and "
+            "follow their rules.md. Save lasting facts (new character, stage, budget, build "
+            "guide, likes and dislikes) with poe2_notes(action='write') and say in one line "
+            "what you saved; ask first when unsure it is worth keeping."
         ),
         website_url=REPO_URL,
     )
