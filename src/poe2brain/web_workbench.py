@@ -279,6 +279,13 @@ def execute_workbench(
             if not report.applied:
                 raise ValueError(" ".join(report.no_op_reasons))
             build = svc.inspect_build(slot, diagnose=True)
+            if "swap" in result:
+                # Evaluate the final scratch loadout so a new offhand can depend on
+                # a new main hand. Nothing reaches the undo stack until all slots fit.
+                valid = {it["slot"] for it in build["items"] if it["validForSlot"]}
+                for target in result["swap"]["slots"]:
+                    if target not in valid:
+                        raise ValueError(f"Item cannot be equipped in {target}.")
             result["previous_diagnosis"] = diagnosis
             diagnosis = _diagnose(build, req.requirements)
             before = summary

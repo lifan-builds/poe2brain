@@ -16,6 +16,7 @@ from __future__ import annotations
 import binascii
 import html
 import json
+import sqlite3
 import threading
 import xml.etree.ElementTree as ET
 import zlib
@@ -1085,14 +1086,17 @@ class AuditWebEngine:
             status = local_engine_status()
             latest = None
             if status["gamedata_db_ready"]:
-                with GamedataDB(auto_sync=False) as db:
-                    if db.query_one(
-                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='patch_1_0_deltas'"
-                    ):
-                        patches = db.query_all("SELECT DISTINCT patch FROM patch_1_0_deltas")
-                        latest = max(
-                            (row["patch"] for row in patches), key=parse_version_tuple, default=None
-                        )
+                try:
+                    with GamedataDB(auto_sync=False) as db:
+                        if db.has_table("patch_1_0_deltas"):
+                            patches = db.query_all("SELECT DISTINCT patch FROM patch_1_0_deltas")
+                            latest = max(
+                                (row["patch"] for row in patches),
+                                key=parse_version_tuple,
+                                default=None,
+                            )
+                except (OSError, sqlite3.DatabaseError):
+                    status["gamedata_db_ready"] = False
             return _json_response(
                 200,
                 {

@@ -329,6 +329,11 @@ const setWorkbenchLanguage = (() => {
   let health;
   function showHealth() {
     const status = el("local-health");
+    if (health === null) {
+      status.classList.add("warn");
+      status.textContent = tr("Check server · poe2 doctor", "检查服务 · poe2 doctor");
+      return;
+    }
     if (!health) {
       status.textContent = tr("Checking local engine…", "正在检查本地引擎…");
       return;
@@ -349,7 +354,7 @@ const setWorkbenchLanguage = (() => {
     if (!data.ok) throw new Error(data.error);
     health = data;
     showHealth();
-  }).catch(() => { el("local-health").textContent = tr("Check server · poe2 doctor", "检查服务 · poe2 doctor"); });
+  }).catch(() => { health = null; showHealth(); });
   el("try-sample").onclick = () => {
     if (el("wb-controls").disabled) return;
     showMode(true);
@@ -501,7 +506,7 @@ const setWorkbenchLanguage = (() => {
   }
   async function send(action, payload) {
     if (action === "load") payload.requirements = {
-      affixes:el("wb-affixes").value.split("\\n").map(s => s.trim()).filter(Boolean),
+      affixes:el("wb-affixes").value.split(/\r?\n/).map(s => s.trim()).filter(Boolean),
       life_leech:el("wb-leech").checked, trigger:el("wb-trigger").checked, flask:el("wb-flask").checked
     };
     if (action === "edit") payload.requirements = current().requirements;
@@ -535,6 +540,7 @@ const setWorkbenchLanguage = (() => {
       message.hidden = false;
       message.className = "error-banner";
       message.textContent = error.message;
+      message.scrollIntoView({block:"nearest"});
     } finally {
       el("wb-controls").disabled = false;
     }

@@ -405,6 +405,10 @@ def test_combo_swap_is_atomic_and_baseline_reloads(engine, service):
                 result["summary"][key] - result["before"][key]
             )
         assert result["previous_diagnosis"]["sets"][0]["weapon_set"] == 1
+    misplaced = dict(rings[1], item_text="Item Class: Bows\nRarity: Normal\nCrude Bow")
+    for change in ({"op": "equip", **misplaced}, {"op": "swap", "items": [rings[0], misplaced]}):
+        error = post(engine, "edit", 422, pob_code=code, edit=change)
+        assert "Ring 2" in error["error"]
     for invalid in (rings[0], dict(rings[1], item_text="Invalid item")):
         post(engine, "edit", 422, pob_code=code, edit={"op": "swap", "items": [rings[0], invalid]})
     assert before == session()
@@ -453,3 +457,34 @@ Implicits: 0
     assert not any(f["kind"] == "affix" for f in wand["findings"])
     assert {f["kind"] for f in club["findings"]} >= {"affix", "leech"}
     assert any("SkillTriggerRate" in f["source"] for f in data["diagnosis"]["unmodeled"])
+
+
+def test_health_reports_unreadable_catalog(engine, monkeypatch):
+    import sqlite3
+
+    from poe2brain.knowledge.db import GamedataDB
+
+    def corrupt(self):
+        raise sqlite3.DatabaseError("malformed database")
+
+    monkeypatch.setattr(GamedataDB, "connect", corrupt)
+    response = engine.handle_request("GET", "/api/health", {})
+    body = response.json()
+    assert response.status == 200 and body["ok"] and body["version"]
+    assert not body["gamedata_db_ready"] and body["delta_patch"] is None
+
+
+def test_workbench_reports_older_daemon(service, monkeypatch):
+    from poe2brain.pob.bridge import Pob2BridgeError
+
+    call = service.bridge.call
+
+    def old(method, params=None, **kwargs):
+        data = call(method, params, **kwargs)
+        if method == "get_build_summary":
+            return {k: v for k, v in data.items() if k != "unparsedModifiers"}
+        return data
+
+    monkeypatch.setattr(service.bridge, "call", old)
+    with pytest.raises(Pob2BridgeError, match="poe2 pob daemon stop"):
+        service.inspect_build(diagnose=True)

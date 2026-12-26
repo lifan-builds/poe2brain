@@ -423,7 +423,7 @@ return function(ctx)
 		}
 	end
 
-	local function extractItemsInfo(includeRaw)
+	local function extractItemsInfo(includeRaw, diagnose)
 		local build = ctx.build
 		local equipped = {}
 		for _, slotCtrl in ipairs(build.itemsTab.orderedSlots or {}) do
@@ -456,6 +456,9 @@ return function(ctx)
 				if slotName == "Helmet" and item.armourData then
 					entry.armour = item:GetArmourDataValue("Armour", build.characterLevel)
 					entry.evasion = item:GetArmourDataValue("Evasion", build.characterLevel)
+				end
+				if diagnose then
+					entry.validForSlot = not not build.itemsTab:IsItemValidForSlot(item, slotName)
 				end
 				if includeRaw then
 					entry.raw = item:BuildRaw()
@@ -1174,7 +1177,7 @@ return function(ctx)
 			stats = statsOut,
 			skills = ctx.extractSkillsInfo(),
 			tree = extractTreeInfo(),
-			items = extractItemsInfo(params and params.includeItemRaw == true),
+			items = extractItemsInfo(params and params.includeItemRaw == true, params and params.diagnose),
 			config = extractConfigInfo(),
 		}
 		if params and params.includeLockedNodes then
