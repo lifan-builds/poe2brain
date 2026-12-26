@@ -19,11 +19,6 @@ end
 -- Reserve stdout strictly for newline-delimited JSON-RPC frames.
 _G.print = logStderr
 
--- Tune LuaJIT GC aggressively BEFORE loading PoB2 TreeData / ModCache so dead startup
--- parse tables are collected incrementally instead of inflating the OS heap watermark.
-collectgarbage("setpause", 110)
-collectgarbage("setstepmul", 300)
-
 local ffi = require("ffi")
 
 if ffi.os == "Windows" then
@@ -321,6 +316,10 @@ local bootOk, bootErr = pcall(function()
 
 	checkParentAlive()
 	dofile("Launch.lua")
+	-- Launch sets a 400% pause for the GUI. Collect temporary parse tables
+	-- earlier when retaining both native and legacy trees in a headless worker.
+	collectgarbage("setpause", 160)
+	collectgarbage("setstepmul", 300)
 	__mainObject__.continuousIntegrationMode = false
 	runCallback("OnInit")
 	if ctx.tree10OverlayActive and type(treeVersions) == "table" and not treeVersions["1_0"] then

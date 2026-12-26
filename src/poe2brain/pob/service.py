@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import json
 import re
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
@@ -630,7 +631,24 @@ class BuildService:
     ) -> BuildStats:
         """Import official GGG OAuth `/character/poe2/{name}` JSON via PoB2 ImportTab."""
         self._sync_bridge_patch_overlay(slot=slot)
+        from poe2brain.i18n.catalog import get_locale_catalog
+        from poe2brain.pob.wegame import _WEGAME_QUEST_PASSIVES_BY_HASH, _quest_config_inputs
+
         params: dict[str, Any] = {"slot": slot, "characterJson": character_json}
+        document = json.loads(character_json)
+        passives = document.get("character", document).get("passives", {})
+        if passives.get("quest_stats"):
+            confirmed = {
+                q.config_var
+                for node in passives.get("hashes", [])
+                if (q := _WEGAME_QUEST_PASSIVES_BY_HASH.get(node))
+            }
+            inputs, _ = _quest_config_inputs(
+                passives["quest_stats"], get_locale_catalog().quests, confirmed_vars=confirmed
+            )
+            params["questInputs"] = {
+                key: value == "true" if kind == "boolean" else value for key, kind, value in inputs
+            }
         if name is not None:
             params["name"] = name
         self.bridge.call("import_ggg_character_json", params)
@@ -1009,11 +1027,13 @@ class BuildService:
         *,
         slot: str = "main",
         connect_path: bool = True,
+        weapon_set: int | None = None,
     ) -> BuildStats:
         self._push_undo_snapshot(slot)
         self.bridge.call(
             "alloc_nodes",
-            {"slot": slot, "nodeIds": [int(n) for n in node_ids], "connectPath": connect_path},
+            {"slot": slot, "nodeIds": [int(n) for n in node_ids], "connectPath": connect_path,
+             **({"weaponSet": weapon_set} if weapon_set is not None else {})},
         )
         return self.get_stats(slot=slot)
 

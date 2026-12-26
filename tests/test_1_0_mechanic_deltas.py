@@ -175,7 +175,7 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
             "Detonation Time",
             "0.4s",
             "1.6 metres",
-            "Limit is 5",
+            "Limit is 7",
         ),
         "duelist_stances_valour_parry_1_0": ("Valour", "20%", "40 Valour", "Darkness", "Targes"),
         "runic_ward_influx_bindings_1_0": (
@@ -231,7 +231,8 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     ):
         assert term in classes
     for card in raw_facts:
-        assert card["patch_verified"] == "1.0.0", f"{card['slug']} not patch_verified=1.0.0"
+        expected_patch = "1.0.1" if "GGG 2026-12-" in card["source_ref"] else "1.0.0"
+        assert card["patch_verified"] == expected_patch, card["slug"]
         assert card.get("preliminary") is not True, f"{card['slug']} still marked preliminary"
 
     unmodeled = {
@@ -488,7 +489,7 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
         "50% Less Damage",
         "Molten Fissures",
         "0.5s (previously 0.2s)",
-        "70% less damage with Aftershocks",
+        "40% less damage with Aftershocks",
     ):
         assert needle in melee_card["poe2_live_rule"], f"Missing A9 melee detail: {needle}"
 

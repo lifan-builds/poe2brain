@@ -921,15 +921,17 @@ class KnowledgeService:
             "base_item": "base_item",
             "augment": "augment",
             "ascendancy": "ascendancy",
-            "passive": "keystone",
-            "passive_node": "keystone",
+            "passive": "passive",
+            "passive_node": "passive",
         }
         et = kind_to_entity.get(rec.kind)
         if et is None:
             return
         delta = lookup_1_0_delta(rec.title, entity_type=et, db=self.db)
         if delta is not None:
+            rec.patch = delta.patch
             rec.metadata["patch_1_0_delta"] = {
+                "source_section": delta.source_section,
                 "id": delta.id,
                 "patch": delta.patch,
                 "change_type": delta.change_type,

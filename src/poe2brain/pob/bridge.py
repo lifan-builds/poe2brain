@@ -681,7 +681,12 @@ class Pob2Bridge:
                 env["PYTHONUTF8"] = "1"
             else:
                 env["LUA_CPATH"] = f"{paths.bin_dir}/?.so;{existing_cpath};;"
+            from poe2brain.pob.wegame import _WEGAME_QUEST_PASSIVES
+
             env["POB2_SRC_DIR"] = str(paths.src_dir)
+            env["POE2BRAIN_QUEST_KEYS"] = json.dumps(
+                [[q.hash_id, q.config_var] for q in _WEGAME_QUEST_PASSIVES]
+            )
             tree_1_0_gz = BUNDLED_DATA_DIR / "tree_1_0.lua.gz"
             if tree_1_0_gz.is_file():
                 env["POE2BRAIN_TREE_1_0_LUA_GZ"] = str(tree_1_0_gz)

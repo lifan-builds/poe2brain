@@ -176,7 +176,9 @@ def test_rage_on_hit_kept_while_on_kill_rage_stripped(
 <Skills activeSkillSet="1"><SkillSet id="1">
   <Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1">
     <Gem gemId="Metadata/Items/Gems/SkillGemRollingSlam" nameSpec="Rolling Slam"
-         skillId="RollingSlamPlayer" variantId="RollingSlam" level="20" quality="0" enabled="true"/>
+         skillId="RollingSlamPlayer" variantId="RollingSlam" level="20" quality="0" enabled="true">
+      <StatSetIndex grantedEffect="RollingSlamPlayer" index="2"/>
+    </Gem>
   </Skill>
 </SkillSet></Skills>
 <Items activeItemSet="1">

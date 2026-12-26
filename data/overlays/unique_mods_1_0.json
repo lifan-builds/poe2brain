@@ -373,10 +373,41 @@
       "source_url": "https://poe2db.tw/us/Gatecrasher",
       "base_type": "Sturdy Crossbow",
       "req_level": 10,
-      "implicits": [],
-      "explicits": [],
-      "granted_skills": [],
-      "note": "PoE2DB's UniquePopup shows the Sturdy Crossbow base with zero explicit modifier lines; the page only documents its Runeforging result. Trade2 returned zero Conquerors of Wraeclast listings (any status) on 2026-12-16."
+      "implicits": [
+        "Grants Skill: Level 4 Kinetic Overload"
+      ],
+      "explicits": [
+        "Adds 1 to (41-52) Physical Damage",
+        "(7-14)% increased Reload speed",
+        "Loads an additional bolt",
+        "+25% to Block chance",
+        "Physical Damage from Hits also Contributes to Shock Chance"
+      ],
+      "granted_skills": [
+        {
+          "name": "Kinetic Overload",
+          "level": 4
+        }
+      ]
+    },
+    "Goldshaper": {
+      "source_url": "https://poe2db.tw/us/Goldshaper",
+      "base_type": "Construct Hammer",
+      "req_level": 36,
+      "implicits": [
+        "25% chance for Slam Skills to create Jagged Ground"
+      ],
+      "explicits": [
+        "(125-150)% increased Physical Damage",
+        "Attacks Gain (10-20)% of Damage as Extra Physical Damage",
+        "Attacks Gain (10-20)% of Damage as Extra Fire Damage",
+        "+300 to Armour",
+        "+(30-40)% to Fire Resistance",
+        "Causes (40-50)% increased Stun Buildup",
+        "Inflicts Molten Gold on Hit if you have Heavy Stunned a target in the past 10 seconds",
+        "You are Unaffected by Ignite"
+      ],
+      "granted_skills": []
     },
     "Grasp of Undeath": {
       "source_url": "https://poe2db.tw/us/Grasp_of_Undeath",
@@ -1194,12 +1225,26 @@
     },
     "Zalatl's Ire": {
       "source_url": "https://poe2db.tw/us/Zalatls_Ire",
-      "base_type": null,
-      "req_level": null,
-      "implicits": [],
-      "explicits": [],
-      "granted_skills": [],
-      "note": "New in 1.0 (Talisman art). PoE2DB publishes no base type or modifiers. Trade2 returned zero Conquerors of Wraeclast listings (any status) on 2026-12-16."
+      "base_type": "Condemned Talisman",
+      "req_level": 61,
+      "implicits": [
+        "Grants Skill: Level 14 Stormhunt",
+        "(10-20)% increased Effect of your Mark Skills"
+      ],
+      "explicits": [
+        "Adds (1-7) to (931-1117) Lightning Damage",
+        "(11-18)% increased Attack Speed",
+        "Lightning damage from Hits Contributes to Electrocution Buildup",
+        "Your Skills treat Electrocuted targets as though also Frozen",
+        "Can Consume Electrocution from targets as though it was Freeze",
+        "100% of Damage with Werewolf and Ice Fragment Skills Converted to Lightning Damage"
+      ],
+      "granted_skills": [
+        {
+          "name": "Stormhunt",
+          "level": 14
+        }
+      ]
     }
   }
 }

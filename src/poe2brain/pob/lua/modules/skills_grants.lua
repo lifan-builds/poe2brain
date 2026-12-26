@@ -547,6 +547,7 @@ return function(ctx)
 			groups[#groups + 1] = {
 				index = idx,
 				label = group.label or "",
+				groupCount = group.groupCount or dkjson.null,
 				slot = group.slot or dkjson.null,
 				sourceItemName = (group.sourceItem and group.sourceItem.name) or dkjson.null,
 				enabled = group.enabled ~= false,

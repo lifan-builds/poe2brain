@@ -719,6 +719,7 @@ def parse_passive_tree_bundle(
     anoint_rows: list[tuple] = []
     seen_ids: set[str] = set()
     class_start_by_name: dict[str, int] = {}
+    options_by_parent: dict[str, dict[str, dict[str, Any]]] = {}
     deferred_variant_options: list[tuple[str, str | None, str | None, int, Mapping[str, Any]]] = []
 
     for raw_key, node in node_items:
@@ -874,6 +875,34 @@ def parse_passive_tree_bundle(
             node.get("options"), ctx.node_options_by_id.get(node_id)
         )
 
+        if node.get("isMultipleChoice") and isinstance(raw_nodes, Mapping):
+            for child_id in connections:
+                child = raw_nodes.get(str(child_id), {})
+                if str(child.get("multipleChoiceParent")) == node_id:
+                    merged_options[str(child_id)] = {
+                        "id": int(child_id),
+                        "name": clean_ggg_markup(child["name"]),
+                        "stats": _normalize_text_list(child.get("stats"), split_newlines=True),
+                    }
+        if has_variants:
+            for ve in variant_effects:
+                if not isinstance(ve, Mapping) or ve.get("effect") is None:
+                    continue
+                opt_id = str(ve["effect"])
+                ov = _resolve_skill_override(so_map, opt_id)
+                opt_name = clean_ggg_markup(str((ov or {}).get("name") or "")).strip()
+                opt_stats = _normalize_text_list(
+                    (ov or {}).get("stats") or ve.get("stats"), split_newlines=True
+                )
+                gname = _granted_skill_name(ov or {}) or _granted_skill_name(ve)
+                if gname and not any(gname.lower() in s.lower() for s in opt_stats):
+                    opt_stats.append(f"Grants Skill: {gname}")
+                if not opt_name:
+                    opt_name = gname or f"Option {opt_id}"
+                merged_options[opt_id] = {"id": int(opt_id), "name": opt_name, "stats": opt_stats}
+                deferred_variant_options.append((node_id, class_name, asc_name, is_ascendancy, ve))
+            options_by_parent[node_id] = merged_options
+
         seen_ids.add(node_id)
         passive_rows.append(
             (
@@ -904,13 +933,6 @@ def parse_passive_tree_bundle(
             )
         )
 
-        if has_variants:
-            for ve in variant_effects:
-                if isinstance(ve, Mapping):
-                    deferred_variant_options.append(
-                        (node_id, class_name, asc_name, is_ascendancy, ve)
-                    )
-
         # Index Keystones, Notables, Ascendancy passives, and Multiple-Choice options in FTS5
         # (skipping small travel nodes and empty class/ascendancy start hubs).
         if (
@@ -938,15 +960,8 @@ def parse_passive_tree_bundle(
         if not opt_id or opt_id in seen_ids:
             continue
         ov = _resolve_skill_override(so_map, opt_id)
-        opt_name = clean_ggg_markup(str((ov or {}).get("name") or "")).strip()
-        opt_stats = _normalize_text_list(
-            (ov or {}).get("stats") or ve.get("stats"), split_newlines=True
-        )
-        gname = _granted_skill_name(ov or {}) or _granted_skill_name(ve)
-        if gname and not any(gname.lower() in s.lower() for s in opt_stats):
-            opt_stats.append(f"Grants Skill: {gname}")
-        if not opt_name:
-            opt_name = gname or f"Option {opt_id}"
+        option = options_by_parent[parent_id][opt_id]
+        opt_name, opt_stats = option["name"], option["stats"]
         opt_string_id = str((ov or {}).get("id") or "").strip() or None
         opt_icon = str((ov or {}).get("icon") or "").strip() or None
         opt_flavour_parts = _normalize_text_list((ov or {}).get("flavourText"))

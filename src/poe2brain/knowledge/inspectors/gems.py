@@ -256,6 +256,14 @@ def merge_gem_rows(
         if sname and sname not in recommended_names:
             recommended_names.append(sname)
 
+    delta = lookup_1_0_delta(name, entity_type="gem", db=db)
+    pending_support = (
+        is_support_gem
+        and delta is not None
+        and delta.change_type == "added"
+        and delta.patch == "1.0.1"
+        and not db.query_one("SELECT 1 FROM gem_granted_effects WHERE gem_id=?", (primary["id"],))
+    )
     gameplay_tags = [t for t in tags if t not in GEM_GENERIC_TAGS]
     compatible_gems: list[str] = []
     used_exact_rpn = False
@@ -293,7 +301,7 @@ def merge_gem_rows(
     except (LookupError, RuntimeError, ValueError):
         pass
 
-    if not used_exact_rpn:
+    if not used_exact_rpn and not pending_support:
         if is_support_gem:
             for r in candidates[:2]:
                 tail = r["id"].rsplit("/", 1)[-1]
@@ -352,8 +360,14 @@ def merge_gem_rows(
             "STALE 0.1 TRAP: Grim Feast is NO LONGER an Energy Shield doubling/overflow aura! "
             "In PoE2 it is a Spirit-reserving Minion Revival remnant skill."
         )
+    elif pending_support:
+        warning = (
+            f"{delta.patch} support confirmed by {delta.source_url}. "
+            "PoB2 has no calculation data for this support."
+        )
     elif resolved_from and resolved_from.lower() != name.lower():
-        warning = f"Resolved query '{resolved_from}' to live Patch {POE2_PATCH} gem '{name}'."
+        patch = delta.patch if delta else POE2_PATCH
+        warning = f"Resolved query '{resolved_from}' to live Patch {patch} gem '{name}'."
 
     quality_20_effects = _format_quality_effects(quality_stats, quality=quality)
 
@@ -452,7 +466,6 @@ def merge_gem_rows(
                 req_dex = _compute_gem_stat_req(required_level, w_dex, is_support=is_support_gem)
                 req_int = _compute_gem_stat_req(required_level, w_int, is_support=is_support_gem)
 
-    delta = lookup_1_0_delta(name, entity_type="gem", db=db)
     if not obtainable:
         unobt_warn = (
             f"[1.0已移除/不可获取] HISTORICAL/UNOBTAINABLE IN PATCH {POE2_PATCH}: '{name}' can no "
@@ -642,16 +655,20 @@ def inspect_gem(
             "Lineage Support (drop-only endgame): strict max 1 copy per character."
             if is_lineage_delta
             else (
-                "Standard Support Gem (Patch 1.0.0)."
+                f"Standard Support Gem (Patch {delta_hit.patch})."
                 if is_support_delta
-                else "Active Skill Gem (Patch 1.0.0)."
+                else f"Active Skill Gem (Patch {delta_hit.patch})."
             )
         )
         is_removed_delta = delta_hit.change_type == "removed"
         badge = (
-            "[1.0已移除/不可获取] REMOVED IN PATCH 1.0.0"
+            f"[1.0已移除/不可获取] REMOVED IN PATCH {delta_hit.patch}"
             if is_removed_delta
-            else ("NEW IN PATCH 1.0.0" if delta_hit.change_type == "added" else "PATCH 1.0.0 DELTA")
+            else (
+                f"NEW IN PATCH {delta_hit.patch}"
+                if delta_hit.change_type == "added"
+                else f"PATCH {delta_hit.patch} DELTA"
+            )
         )
         return GemInspection(
             id=delta_hit.id,
@@ -668,7 +685,7 @@ def inspect_gem(
             copy_limit_rule=copy_rule,
             resolved_from=orig_raw if orig_raw.lower() != delta_hit.name.lower() else None,
             warning=(
-                f"{badge}: '{delta_hit.name}' resolved from official PoE2 1.0.0 patch notes "
+                f"{badge}: '{delta_hit.name}' from official PoE2 {delta_hit.patch} patch notes "
                 f"({delta_hit.source_url}; upstream PoB2 data status: {delta_hit.pob2_0_5_status})."
             ),
             obtainable=not is_removed_delta,

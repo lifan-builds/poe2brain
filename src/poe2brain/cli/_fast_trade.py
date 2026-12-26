@@ -17,6 +17,7 @@ from poe2brain.trade.clipboard import (
     BASE_SKILL_LINES,
     HELP_TEXT_PREFIXES,
     ITEM_CLASS_TO_CATEGORY,
+    _extract_named_runes,
     _split_sections,
     stat_lookup_text,
 )
@@ -1314,6 +1315,13 @@ def enrich_parsed_item_dict_with_mod_tiers(item_dict: dict[str, Any]) -> None:
         item_dict.get("energy_shield"),
         item_dict.get("waystone_tier"),
     )
+    if rarity == "rare" and item_dict.get("socketed_runes"):
+        from poe2brain.crafting.mechanics import rune_affix_bonuses
+
+        extra, crafted = rune_affix_bonuses(db_path, item_dict["socketed_runes"])
+        max_suffixes += extra
+        item_dict["extra_suffixes"] = extra
+        item_dict["crafted_modifier_limit"] += crafted
     if rarity == "magic":
         max_prefixes = min(max_prefixes, 1)
         max_suffixes = min(max_suffixes, 1)
@@ -1753,6 +1761,7 @@ def fast_parse_clipboard_item_dict(
         raw_text = normalize_zh_item_clipboard(raw_text)
 
     sections = _split_sections(raw_text)
+    named_runes = _extract_named_runes(sections)
     if not sections:
         raise ValueError("Empty clipboard item text")
 
@@ -1854,7 +1863,7 @@ def fast_parse_clipboard_item_dict(
     crit_chance: float | None = None
     reload_time: float | None = None
     rune_sockets = 0
-    socketed_runes: list[str] = []
+    socketed_runes = named_runes.copy()
     gem_sockets: int | None = None
     spirit_reservation: int | None = None
     waystone_revives: int | None = None
@@ -1918,7 +1927,7 @@ def fast_parse_clipboard_item_dict(
                 side = "skill"
 
         is_bonded = clean_text.startswith("Bonded:")
-        if eff_domain == "rune" and not is_bonded:
+        if eff_domain == "rune" and not is_bonded and not named_runes:
             socketed_runes.append(clean_text)
 
         match_dom = "sanctum" if category == "Relic" and eff_domain == "explicit" else eff_domain
@@ -2285,6 +2294,8 @@ def fast_parse_clipboard_item_dict(
         "reload_time": reload_time,
         "rune_sockets": rune_sockets,
         "socketed_runes": socketed_runes,
+        "extra_suffixes": 0,
+        "crafted_modifier_limit": 1,
         "gem_level": gem_level,
         "gem_sockets": gem_sockets,
         "spirit_reservation": spirit_reservation,

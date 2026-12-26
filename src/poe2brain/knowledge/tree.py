@@ -58,6 +58,7 @@ def _normalize_tree_stats(raw: Any) -> tuple[str, ...]:
             out.append(cleaned)
     return tuple(out)
 
+
 _LUA_TOKEN_RE = re.compile(
     r"""
     \s*(?:
@@ -543,6 +544,20 @@ class TreeNode:
     flavour_text: tuple[str, ...]
     options: Mapping[str, Mapping[str, Any]]
     is_free_allocate: bool = False
+    is_quest_reward: bool = False
+    is_only_weapon_set: bool = False
+
+    def for_class(self, class_name: str, ascendancy: str | None = None) -> TreeNode:
+        """Apply partial class and ascendancy variants without changing the shared graph."""
+        node = self
+        for key in (class_name, ascendancy):
+            if key and (option := self.options.get(key)):
+                node = replace(
+                    node,
+                    name=option.get("name", node.name),
+                    stats=tuple(option.get("stats", node.stats)),
+                )
+        return node
 
 
 @dataclass(frozen=True, slots=True)
@@ -1016,10 +1031,9 @@ class PassiveTree:
                         base_raw = raw_nodes.get(str(base_k))
                         if isinstance(base_raw, Mapping):
                             b_aid = str(base_raw.get("ascendancyId") or "").strip()
-                            b_aname = (
-                                str(base_raw.get("ascendancyName") or "").strip()
-                                or asc_id_to_name.get(b_aid, "")
-                            )
+                            b_aname = str(
+                                base_raw.get("ascendancyName") or ""
+                            ).strip() or asc_id_to_name.get(b_aid, "")
                             if b_aname and b_aname != aname:
                                 target_ascs.add(b_aname)
                         ov = _get_override(ov_id)
@@ -1074,9 +1088,7 @@ class PassiveTree:
                 mapped_asc = asc_id_to_name.get(asc_id_raw)
                 if mapped_asc is None and asc_id_to_name and not asc_name_raw:
                     continue
-                asc_name = (
-                    str(asc_name_raw).strip() if asc_name_raw else (mapped_asc or None)
-                )
+                asc_name = str(asc_name_raw).strip() if asc_name_raw else (mapped_asc or None)
             else:
                 asc_name = str(asc_name_raw).strip() if asc_name_raw else None
 
@@ -1097,9 +1109,7 @@ class PassiveTree:
             classes_start = tuple(
                 c for c in classes_start_list if not released_classes or c in released_classes
             )
-            is_class_start = bool(
-                classes_start or csi is not None or raw_v.get("isClassStart")
-            )
+            is_class_start = bool(classes_start or csi is not None or raw_v.get("isClassStart"))
             is_asc_start = bool(raw_v.get("isAscendancyStart"))
             is_asc = bool(asc_name or is_asc_start)
             variant_effects = raw_v.get("variantEffects")
@@ -1169,6 +1179,13 @@ class PassiveTree:
                 flavour_text=flav_tuple,
                 options=opts_map,
                 is_free_allocate=is_free_alloc,
+                is_quest_reward=bool(
+                    raw_v.get("isQuestReward")
+                    or str(raw_v.get("stringId") or raw_v.get("id")).startswith(
+                        "QuestFlagRewardPassive"
+                    )
+                ),
+                is_only_weapon_set=bool(raw_v.get("isOnlyWeaponSet")),
             )
             nodes[nid] = tnode
             adj_mut.setdefault(nid, set())
@@ -1358,6 +1375,7 @@ class PassiveTree:
             for i, node in nodes.items()
             if not (
                 node.is_class_start
+                or node.is_quest_reward
                 or node.is_ascendancy
                 or node.is_only_image
                 or node.is_mastery
@@ -1397,8 +1415,7 @@ class PassiveTree:
                 if region not in self.class_regions.get(i, ()):
                     continue
                 # Shared starts can have different stats at the same graph vertex.
-                if variant := node.options.get(region):
-                    node = replace(node, name=variant["name"], stats=tuple(variant["stats"]))
+                node = node.for_class(region)
             if needle in node.name.casefold() or any(needle in s.casefold() for s in node.stats):
                 matches.append(node)
         return matches
@@ -1757,9 +1774,11 @@ class PassiveTree:
         class_start_ids: set[int] | None = None,
     ) -> tuple[list[tuple[int, bool, int]], int]:
         """Return `(safe_nodes[(nid, is_leaf, degree)], articulation_count)` on `G[main_alloc]`."""
-        protected = class_start_ids if class_start_ids is not None else {
-            nid for nid in main_alloc if nid in self.nodes and self.nodes[nid].is_class_start
-        }
+        protected = (
+            class_start_ids
+            if class_start_ids is not None
+            else {nid for nid in main_alloc if nid in self.nodes and self.nodes[nid].is_class_start}
+        )
         induced: dict[int, set[int]] = {
             u: {v for v in self.adjacency.get(u, ()) if v in main_alloc and v != u}
             for u in main_alloc
@@ -1927,9 +1946,9 @@ def load_passive_tree_from_sqlite(db_path: Path | str | None = None) -> PassiveT
             "is_multiple_choice",
             "options_json",
         }.issubset(node_cols)
-        select_extra = (
-            ", is_free_allocate, is_multiple_choice, options_json" if has_extra else ""
-        )
+        select_extra = ", is_free_allocate, is_multiple_choice, options_json" if has_extra else ""
+        if "string_id" in node_cols:
+            select_extra += ", string_id"
         node_rows = conn.execute(
             "SELECT node_id, name, node_type, is_keystone, is_notable, is_ascendancy, "
             "is_jewel_socket, is_class_start, class_name, ascendancy_name, group_id, "
@@ -1959,6 +1978,7 @@ def load_passive_tree_from_sqlite(db_path: Path | str | None = None) -> PassiveT
             )
             raw_nodes[nid_str] = {
                 "skill": nid_int,
+                "stringId": r["string_id"] if "string_id" in node_cols else None,
                 "name": str(r["name"]),
                 "group": r["group_id"],
                 "isKeystone": bool(r["is_keystone"]),

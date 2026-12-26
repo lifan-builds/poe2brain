@@ -87,7 +87,12 @@ def test_key_1_0_uniques_have_explicits_and_are_searchable(
     source = conn.execute(
         "SELECT mod_source, source_url FROM unique_mod_sources WHERE unique_id = ?", (uid,)
     ).fetchone()
-    assert source[0] == "poe2db_overlay" and source[1].startswith("https://poe2db.tw/us/")
+    if name in {"Greentusk", "Cradle of Blood", "Pale Sovereign's Demand"}:
+        from poe2brain.config import POB2_PINNED_COMMIT
+
+        assert source[0] == "pob2" and POB2_PINNED_COMMIT in source[1]
+    else:
+        assert source[0] == "poe2db_overlay" and source[1].startswith("https://poe2db.tw/us/")
     top = ks.search(name, limit=1)[0]
     assert (top.kind, top.title) == ("unique", name)
 

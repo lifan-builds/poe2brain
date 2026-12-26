@@ -10,11 +10,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from poe2brain.knowledge.db import GamedataDB
+from poe2brain.knowledge.patch_deltas import lookup_1_0_delta
 from poe2brain.knowledge.tree import _bfs_shortest_paths, _reconstruct_bfs_path
 
 
 def load_atlas_nodes(db: GamedataDB) -> dict[int, dict[str, Any]]:
-    return {
+    nodes = {
         row["node_id"]: {
             "node_id": row["node_id"],
             "name": row["name"],
@@ -26,6 +27,15 @@ def load_atlas_nodes(db: GamedataDB) -> dict[int, dict[str, Any]]:
         }
         for row in db.query_all("SELECT * FROM atlas_nodes ORDER BY subtree, node_id")
     }
+    for node in nodes.values():
+        if change := lookup_1_0_delta(node["name"], "passive_node", db=db):
+            node["patch_note"] = {
+                "patch": change.patch,
+                "source": change.source_url,
+                "section": change.source_section,
+                "summary": change.summary,
+            }
+    return nodes
 
 
 def execute_atlas(
@@ -52,7 +62,8 @@ def execute_atlas(
     occurrences = {}
     for i in active:
         node = nodes[i]
-        text = " ".join(" ".join(node["stats"]).casefold().split())
+        lines = [*node["stats"], node.get("patch_note", {}).get("summary", "")]
+        text = " ".join(" ".join(lines).casefold().split())
         hits[i] = [term for term in terms if term in text]
         occurrences[i] = sum(text.count(term) for term in hits[i])
 

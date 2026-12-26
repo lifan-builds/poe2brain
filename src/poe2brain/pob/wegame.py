@@ -774,7 +774,7 @@ class _WeGameQuestPassive:
 
 
 # PoE2 1.0 hidden campaign quest reward passive hashes emitted in WeGame `GetTalentTree.hashes`
-# (absent from `TreeData/1_0/tree.lua`; 9 fixed rewards were removed from `quest_stats[]`).
+# PoB2 0.27+ uses these same IDs in the native passive tree.
 _WEGAME_QUEST_PASSIVES: tuple[_WeGameQuestPassive, ...] = (
     _WeGameQuestPassive(
         34570,

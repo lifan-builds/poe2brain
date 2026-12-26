@@ -7,7 +7,7 @@ import math
 import re
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -1635,6 +1635,8 @@ class PoolCatalog:
                 )
             idx_pm += 1
 
+        if item.extra_suffixes:
+            base = replace(base, max_suffixes=base.max_suffixes + item.extra_suffixes)
         cat_tag = item.catalyst_type.split()[0].lower() if item.catalyst_type else None
         rune_effect_lines = {m.raw_text for m in item.mods if m.domain == ModDomain.RUNE}
         effect_only_runes = bool(rune_effect_lines) and (

@@ -474,15 +474,135 @@ return function(ctx)
 		return equipped
 	end
 
+	-- From 0.27 the tree stores campaign rewards. Keep the legacy keys on the
+	-- public API, but persist allocations and variant choices in the native spec.
+	local questKeys = dkjson.decode(os.getenv("POE2BRAIN_QUEST_KEYS"))
+	local function choiceText(lines)
+		local parts = {}
+		local separated = lines:lower():gsub("  +", ";"):gsub("(%a)%+", "%1;+")
+		for part in separated:gmatch("[^;\r\n]+") do
+			parts[#parts+1] = part:gsub("global ", ""):match("^%s*(.-)%s*$")
+		end
+		table.sort(parts)
+		return table.concat(parts, ";")
+	end
+
+	-- The pinned engine removed Config rewards for every tree, including 0.x.
+	-- Reapply its historical inputs only for specs without native quest nodes.
+	local legacyFile = assert(io.open(ctx.bridgeDir .. "/modules/legacy_quests.json", "rb"))
+	local legacyQuests = dkjson.decode(legacyFile:read("*a")).rewards
+	legacyFile:close()
+	local function legacySpec(spec)
+		return spec and spec.treeVersion:match("^0_") and not data.questRewards
+	end
+	local function questKey(q)
+		return "quest" .. q.Description .. q.Area .. q.Info
+	end
+	local questMetadata = {}
+	for _, q in ipairs(legacyQuests) do questMetadata[questKey(q)] = q end
+	local configClass = ctx.common.classes.ConfigTab
+	local buildMods = configClass.BuildModList
+	function configClass:BuildModList(...)
+		buildMods(self, ...)
+		if not legacySpec(self.build.spec) then return end
+		local input = self.configSets[self.activeConfigSetId].input
+		for _, q in ipairs(legacyQuests) do
+			local value = input[questKey(q)]
+			local text
+			if q.Stat and value ~= false then
+				text = q.Stat
+			elseif q.Options and value and value ~= "None" then
+				for _, option in ipairs(q.Options) do
+					if choiceText(option) == choiceText(value) then text = option break end
+				end
+			end
+			if text then
+				for line in text:gmatch("[^\r\n]+") do
+					local mods, extra = modLib.parseMod(line:match("^%s*(.-)%s*$"))
+					if not extra then
+						for _, mod in ipairs(mods or {}) do
+							self.modList:AddMod(modLib.setSource(mod, "Quest:" .. q.Description .. ": " .. q.Area))
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local function applyQuestInputs(inputs, preserve)
+		local spec = ctx.build.spec
+		if legacySpec(spec) then
+			ctx.build.configTab:BuildModList()
+			return true
+		end
+		local changed = false
+		for _, pair in ipairs(questKeys) do
+			local id, key = pair[1], pair[2]
+			local node, value = spec.nodes[id], inputs[key]
+			if node and node.isQuestReward and value ~= nil then
+				if not (preserve and node.alloc) then
+					if value == false or value == dkjson.null or value == "None" or value == "" then
+						spec:DeallocSingleNode(node)
+					else
+						if node.isMultipleChoiceVariant then
+							local chosen
+							for _, option in ipairs(spec.tree.nodes[id].options) do
+								-- XML attribute normalization can concatenate translated lines.
+								if table.concat(option.sd) == value or choiceText(table.concat(option.sd, ";")) == choiceText(value) then
+									chosen = option.effectId
+									break
+								end
+							end
+							if not chosen then error("Unknown reward for " .. key .. ": " .. tostring(value), 0) end
+							spec:SwitchVariantNode(id, chosen)
+						end
+						node.alloc, node.allocMode, spec.allocNodes[id] = true, 0, node
+					end
+					changed = true
+				end
+				ctx.build.configTab.input[key] = nil
+			end
+		end
+		if changed then spec:BuildAllDependsAndPaths() end
+		return changed
+	end
+	ctx.applyQuestInputs = applyQuestInputs
+
 	local function extractQuestRewardsInfo()
 		local build = ctx.build
 		local quests = {}
 		local unselected = {}
-		local questList = (build and build.data and build.data.questRewards) or (data and data.questRewards) or {}
+		local questList = legacySpec(build.spec) and legacyQuests or data.questRewards or {}
 		local cfgInput = (build and build.configTab and build.configTab.input) or {}
+		local spec = build.spec
+		for _, pair in ipairs(questKeys) do
+			local id, key = pair[1], pair[2]
+			local node = spec.tree.nodes[id]
+			if node and node.isQuestReward then
+				local metadata = questMetadata[key]
+				local options, reward = {}, nil
+				if node.isMultipleChoiceVariant then
+					local override = spec.hashOverrides[id]
+					for i, opt in ipairs(node.options) do
+						options[i] = table.concat(opt.sd, "; ")
+						if override and override.variantEffectId == opt.effectId then reward = options[i] end
+					end
+				else
+					reward = table.concat(node.sd, "; ")
+				end
+				local row = {
+					nodeId = id, key = key, act = metadata.Description, area = metadata.Area, source = metadata.Info,
+					kind = node.isMultipleChoiceVariant and "choice" or "fixed",
+					selected = spec.allocNodes[id] ~= nil, reward = reward or dkjson.null, options = options,
+				}
+				quests[#quests + 1] = row
+				if not row.selected then unselected[#unselected + 1] = row end
+			end
+		end
+		if #quests > 0 then return quests, unselected end
 		for _, q in ipairs(questList) do
 			if q.useConfig ~= false and (q.Stat or q.Options) then
-				local key = "quest" .. tostring(q.Description or "") .. tostring(q.Area or "") .. tostring(q.Info or "")
+				local key = questKey(q)
 				local curVal = cfgInput[key]
 				if q.Stat then
 					local active = (curVal ~= false)
@@ -549,7 +669,15 @@ return function(ctx)
 			end
 		end
 		local quests, unselected = extractQuestRewardsInfo()
+		local boons = {}
+		for id, node in pairs(build.spec.tree.nodes) do
+			if node.isQuestReward and node.stringId:find("LogbookQuestRune", 1, true) then
+				boons[#boons+1] = { nodeId = id, name = node.dn, stats = node.sd, selected = build.spec.allocNodes[id] ~= nil }
+			end
+		end
+		table.sort(boons, function(a,b) return a.nodeId < b.nodeId end)
 		return {
+			logbookBoons = boons,
 			input = ctx.jsonObj(input),
 			customMods = customMods,
 			invalidFlaskInputs = invalidFlaskInputs,
@@ -1145,6 +1273,7 @@ return function(ctx)
 			local txt = (params.customMods == dkjson.null) and "" or tostring(params.customMods)
 			ctx.setActiveCustomModsText(txt)
 		end
+		applyQuestInputs(build.configTab.input)
 		build.configTab:BuildModList()
 		ctx.finalizeSlotMutation(entry)
 		return {

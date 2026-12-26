@@ -202,6 +202,7 @@ return function(ctx)
 		ctx.resetEngineToNewBuild((params and params.name) or slotName)
 		ctx.activeSlot = slotName
 		ctx.applyCharacterOptions(params)
+		ctx.claimFixedCampaignQuests(true)
 		ctx.refreshBuild()
 		slots[slotName] = {
 			name = slotName,
@@ -793,6 +794,7 @@ return function(ctx)
 				build.configTab.input[k] = v
 			end
 		end
+		ctx.applyQuestInputs(build.configTab.input)
 		build.configTab:BuildModList()
 	end
 
@@ -873,7 +875,7 @@ return function(ctx)
 				local item = new("Item"):Item(raw)
 				if params.keep then
 					build.itemsTab:AddItem(item, true)
-					build.itemsTab.slots[name]:SetSelItemId(item.id)
+					ctx.equipWithGrants(build.itemsTab.slots[name], item)
 				else
 					applyTempEquipItem(build, snap, name, item)
 				end

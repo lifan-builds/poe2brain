@@ -190,12 +190,19 @@ def test_native_1_0_keystones_exposure_ward_varashta_quality_and_uniques(
                 class_name="Witch",
                 tree_version="1_0",
                 skills=[("Arc", [])],
-                config_inputs={"conditionLowLife": ("boolean", "true")},
+                config_inputs={
+                    "conditionLowLife": ("boolean", "true"),
+                    "conditionBeenHitRecently": ("boolean", "true"),
+                },
             ),
         },
     )
     pa_full = bridge_1_0.call("get_build_summary", {"slot": "gap_pa_full"})["stats"]
     pa_low = bridge_1_0.call("get_build_summary", {"slot": "gap_pa_low"})["stats"]
+    no_hit = bridge_1_0.call(
+        "set_config", {"slot": "gap_pa_low", "values": {"conditionBeenHitRecently": False}}
+    )["stats"]
+    assert no_hit["TotalDPS"] == pytest.approx(pa_full["TotalDPS"], rel=0.02)
     assert pa_low["TotalDPS"] == pytest.approx(pa_full["TotalDPS"] * 1.20, rel=0.02)
     assert not bridge_1_0.call("audit_build", {"slot": "gap_pa_low"}).get("unparsedModifiers")
 
@@ -348,7 +355,7 @@ def test_native_1_0_keystones_exposure_ward_varashta_quality_and_uniques(
     # 6. 50% Quality Cap + Palm of the Dreamer (no 2x deduct) + Original Sin + Radiant Grief
     palm_raw = (
         "Rarity: UNIQUE\nPalm of the Dreamer\nShrine Sceptre\nQuality: 70\n"
-        "Spirit: 100\nImplicits: 0\n+10 to all Attributes\n"
+        "Spirit: 100\nImplicits: 0\n100% reduced Spirit\n+10 to all Attributes\n"
     )
     orig_sin_raw = (
         "Rarity: UNIQUE\nOriginal Sin\nAmethyst Ring\nImplicits: 0\n"

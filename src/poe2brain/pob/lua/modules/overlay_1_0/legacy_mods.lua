@@ -150,7 +150,7 @@ return function(ctx, core)
 			return { makeMod("LightRadiusAppliesToIgniteMagnitude10", "FLAG", true, 0, 0) }
 		end
 		if low == "charms cannot be used" then
-			return { makeMod("CharmsCannotBeUsed10", "FLAG", true, 0, 0) }
+			return { makeMod("CannotUseCharms", "FLAG", true, 0, 0), makeMod("CharmsCannotBeUsed10", "FLAG", true, 0, 0) }
 		end
 		numStr = low:match("^%+(%d+) charm slots?$")
 		if numStr then

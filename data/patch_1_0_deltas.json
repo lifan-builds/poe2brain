@@ -1808,6 +1808,198 @@
       "source_section": "Item Changes"
     },
     {
+      "id": "base_item:ggg_24252_amulets",
+      "entity_type": "base_item",
+      "name": "Amulets",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The values on a number of underperforming offensive jewellery modifiers have been buffed. Existing items can be updated by using a Divine Orb:",
+      "details": [
+        "The Apprentice's Modifier on Amulets now grants 14-18% increased Spell Damage (from 9-14).",
+        "The Adept's Modifier on Amulets now grants 19-23% increased Spell Damage (from 15-20).",
+        "The Scholar's Modifier on Amulets now grants 24-28% increased Spell Damage (from 21-26).",
+        "The Professor's Modifier on Amulets now grants 29-34% increased Spell Damage (from 27-32).",
+        "The Occultist's Modifier on Amulets now grants 35-41% increased Spell Damage (from 33-38).",
+        "The Incanter's Modifier on Amulets now grants 42-48% increased Spell Damage (from 39-45).",
+        "The Cast Speed Modifiers on Rings and Amulets now appear 25% more often.",
+        "The Life Regeneration Modifiers on Rings and Amulets now appear 20% less often."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "base_item:ggg_24252_bat_idol",
+      "entity_type": "base_item",
+      "name": "Bat Idol",
+      "aliases": [
+        "蝙蝠魔偶",
+        "蝠影雕像"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "Added the Bat Idol, a new Hunting Grounds reward.",
+      "details": [
+        "Added the Bat Idol, a new Hunting Grounds reward."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "base_item:ggg_24252_bloodbound_essence",
+      "entity_type": "base_item",
+      "name": "Bloodbound Essence",
+      "aliases": [
+        "血縛精髓",
+        "血誓精华"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Essence: Bloodbound Essence.",
+      "details": [
+        "New Essence: Bloodbound Essence."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "base_item:ggg_24252_bloodvial_of_eldra",
+      "entity_type": "base_item",
+      "name": "Bloodvial of Eldra",
+      "aliases": [
+        "艾尔德拉的血瓶",
+        "艾德拉血瓶",
+        "艾爾德拉的血瓶"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added Shield, Foci and Buckler modifiers for the Bloodvial of Eldra.",
+      "details": [
+        "Added Shield, Foci and Buckler modifiers for the Bloodvial of Eldra."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "base_item:ggg_24252_enriched_bloodstone_amulet",
+      "entity_type": "base_item",
+      "name": "Enriched Bloodstone Amulet",
+      "aliases": [
+        "凝血血岩项链",
+        "濃郁血石護身符"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Amulet: Enriched Bloodstone Amulet.",
+      "details": [
+        "New Amulet: Enriched Bloodstone Amulet."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "base_item:ggg_24252_enriched_crimson_amulet",
+      "entity_type": "base_item",
+      "name": "Enriched Crimson Amulet",
+      "aliases": [
+        "凝血赤红项链",
+        "濃郁赤紅護身符"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Amulet: Enriched Crimson Amulet.",
+      "details": [
+        "New Amulet: Enriched Crimson Amulet."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "base_item:ggg_24252_essence_of_the_sanguar",
+      "entity_type": "base_item",
+      "name": "Essence of the Sanguar",
+      "aliases": [
+        "桑古爾精髓",
+        "血兽精华"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Essence: Essence of the Sanguar.",
+      "details": [
+        "New Essence: Essence of the Sanguar."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "base_item:ggg_24252_rings",
+      "entity_type": "base_item",
+      "name": "Rings",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The values on a number of underperforming offensive jewellery modifiers have been buffed. Existing items can be updated by using a Divine Orb:",
+      "details": [
+        "The Searing Modifier on Rings now grants 12-14% increased Fire Damage (from 8-12).",
+        "The Sizzling Modifier on Rings now grants 15-18% increased Fire Damage (from 13-17).",
+        "The Blistering Modifier on Rings now grants 19-23% increased Fire Damage (from 18-22).",
+        "The Cauterising Modifier on Rings now grants 24-28% increased Fire Damage (from 23-28).",
+        "The Bitter Modifier on Rings now grants 12-14% increased Cold Damage (from 8-12).",
+        "The Biting Modifier on Rings now grants 15-18% increased Cold Damage (from 13-17).",
+        "The Alpine Modifier on Rings now grants 19-23% increased Cold Damage (from 18-22).",
+        "The Snowy Modifier on Rings now grants 24-28% increased Cold Damage (from 23-28).",
+        "The Charged Modifier on Rings now grants 12-14% increased Lightning Damage (from 8-12).",
+        "The Hissing Modifier on Rings now grants 15-18% increased Lightning Damage (from 13-17).",
+        "The Bolting Modifier on Rings now grants 19-23% increased Lightning Damage (from 18-22).",
+        "The Coursing Modifier on Rings now grants 24-28% increased Lightning Damage (from 23-28).",
+        "The Impure Modifier on Rings now grants 12-14% increased Chaos Damage (from 8-12).",
+        "The Tainted Modifier on Rings now grants 15-18% increased Chaos Damage (from 13-17).",
+        "The Clouded Modifier on Rings now grants 19-23% increased Chaos Damage (from 18-22).",
+        "The Darkened Modifier on Rings now grants 24-28% increased Chaos Damage (from 23-28).",
+        "The Cast Speed Modifiers on Rings and Amulets now appear 25% more often.",
+        "The increased Fire, Cold, Lightning and Chaos Damage modifiers on Rings can now roll roughly 50% more often.",
+        "The Life Regeneration Modifiers on Rings and Amulets now appear 20% less often."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "base_item:ggg_24252_runeforged_exquisite_vest",
+      "entity_type": "base_item",
+      "name": "Runeforged Exquisite Vest",
+      "aliases": [
+        "符文浮华背心",
+        "符鍛精美背心",
+        "符锻精美背心"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Runeforged Exquisite Vest now grants 340 Evasion (from 187).",
+      "details": [
+        "Fixed a bug where Exquisite Vest was gaining Energy Shield when Runeforging."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
       "id": "base_item:gloves",
       "entity_type": "base_item",
       "name": "Gloves",
@@ -2385,6 +2577,1006 @@
       ],
       "pob2_0_5_status": "modeled_by_overlay",
       "source_section": "Passive Skill Tree Changes"
+    },
+    {
+      "id": "mechanic:ggg_15301_act_6",
+      "entity_type": "mechanic",
+      "name": "Act 6",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed a bug where The Vermin Lord could get stuck when emerging.",
+      "details": [
+        "Fixed a bug where the final Act 6 Boss fight was not granting Flask Charges between phases.",
+        "Fixed a bug where an ability would linger and still deal damage after visually disappearing in Phase 3 of the final Act 6 Boss fight.",
+        "Fixed 3 client crashes.",
+        "Fixed an instance crash."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-18 1.0.0c Hotfix 4",
+      "source_url": "https://pathofexile2.com/community/post/15301",
+      "patch": "1.0.0c"
+    },
+    {
+      "id": "mechanic:ggg_15409_civil_contentment",
+      "entity_type": "mechanic",
+      "name": "Civil Contentment",
+      "aliases": [
+        "民生安乐",
+        "民生安樂"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Invading Citadel Bosses from Civil Contentment are no longer respawned if you die when fighting the Map Boss.",
+      "details": [
+        "Players were unintentionally able to go below the expected minimum enemy army power for endgame. This has been changed so enemy army power can never go below 1800."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-18 1.0.0c Hotfix 5",
+      "source_url": "https://pathofexile2.com/community/post/15409",
+      "patch": "1.0.0c"
+    },
+    {
+      "id": "mechanic:ggg_24252_atlas",
+      "entity_type": "mechanic",
+      "name": "Atlas",
+      "aliases": [
+        "Decay",
+        "Mausoleum"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Invading Citadel Bosses from Civil Contentment are no longer respawned if you die when fighting the Map Boss.",
+      "details": [
+        "Other Changes",
+        "Decay on bosses is now treated as missing life for the purposes of determining their behaviours and what skills they can use.",
+        "Improved visual effects for the supporting fire skills used in the final Act 5 boss fight.",
+        "Added a new monster, Serrated Vermin, to the final area of the game.",
+        "Updated The Ziggurat Refuge quick travel button icon on the world map to be distinct from the act town quick travel button",
+        "The Mausoleum Map has been adjusted to remove the Blighted Core portion of the boss fight. The Ravaging Blightfiend can now be fought immediately.",
+        "x% reduced Effect of Tablet Explicit Modifiers stats now round up.",
+        "You can now hover Runes on monster health bars to see more information.",
+        "The Expedition detonator placement button is now removed when an encounter is completed.",
+        "Updated the Currency Stash Tab art.",
+        "Breach music no longer plays for the entire area in regular maps inside breach biomes.",
+        "Crawler Sentinels now visually shatter when dismembered.",
+        "Updated the description for Refraction I Support, Refraction II Support, and Subjugation Support Gems to indicate that the effects only occur if the Supported Banner is placed. This is not a functional change.",
+        "Updated the Skill descriptions for Tempest of the Snowy Peaks and Conduit of the Stormy Seas to better describe their behaviour with Projectiles. This is not a functional change."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_atlas_connections",
+      "entity_type": "mechanic",
+      "name": "Atlas connections",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed a bug where some atlas node connections were invalid or missing.",
+      "details": [
+        "Fixed a bug where Undamageable minions were able to die via the Last Gasp support gem and the Pale Sovereign's Demand jewel.",
+        "Fixed a bug where Feral players could have their weapon's damage ignored if wielding a non-martial weapon in their offhand.",
+        "Fixed a bug that prevented Spell Totems from using Flameblast.",
+        "Fixed a rare bug where the Flameblasts used by Doryani, Royal Thaumaturge could visually desync from their damage."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_commanders",
+      "entity_type": "mechanic",
+      "name": "Commanders",
+      "aliases": [
+        "Warlord"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added a minimap icon for thrones in capturable Castles on the endgame map.",
+      "details": [
+        "Reduced the amount of power required and consumed when running maps using the Commanders in Conquerors of Wraeclast.",
+        "Reduced the movement speed of the Goblin Drummer unit.",
+        "The Jade Spearwoman unit now attacks from range.",
+        "Commanders that stop running maps due to not being able to run the next map in the queue (for example, due to not having enough troops) will now automatically start running the next map if they become able to do so.",
+        "Warlords in Conquerors of Wraeclast may now only be Beckoned in T15+ maps.",
+        "A button to reattempt Conquerors Battles will now appear when your army is dead. This button will return you to the start of a Battle with all of your troops. Previously players could do this by respawning at checkpoint. The button is to make this behavior clearer.",
+        "Fixed a bug where the Forgemaster Challenge items were not updated with Sanguar Resin, Sanguar Thread, or Sanguar Oil.",
+        "Fixed a bug causing some leagues to have fewer than 100 capturable Castles on the endgame map.",
+        "Fixed a bug where Rathmire Castle was not scaling required army power or map tier correctly."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_conquerors_of_wraeclast",
+      "entity_type": "mechanic",
+      "name": "Conquerors of Wraeclast",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed a bug where the Conquerors of Wraeclast Army Manager window could remain open after closing the world map.",
+      "details": [
+        "Fixed several bugs with the Conquerors of Wraeclast castle upgrading UI showing the wrong faction and/or giving the wrong player control of the window in co-op mode.",
+        "Fixed a bug that could prevent players from seeing the area around Castles controlled by your faction.",
+        "Fixed a bug where using the respawn at checkpoint feature from the Foreboding Village boss arena would trap you in the instance.",
+        "Fixed a bug where the Supplies map objective would complete on opening the first supply chest even if there were multiple in the area."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_crossbow_reload",
+      "entity_type": "mechanic",
+      "name": "Crossbow Reload",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Skill Changes",
+      "details": [
+        "Added a visual indicator to crossbow ammo skill icons to indicate their passive reload progress."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_demon_magus",
+      "entity_type": "mechanic",
+      "name": "Demon Magus",
+      "aliases": [
+        "恶魔术士",
+        "恶魔玛格思",
+        "惡魔瑪格思"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Improved the behaviour of the Demon Magus summoned by the Vassal of K'Tash Ascendancy Passive Skill. It can now cast eligible spells while moving (and will follow the player while doing so), and should no longer get stuck unable to use certain skills against faraway enemies.",
+      "details": [
+        "Improved the behaviour of the Demon Magus summoned by the Vassal of K'Tash Ascendancy Passive Skill. It can now cast eligible spells while moving (and will follow the player while doing so), and should no longer get stuck unable to use certain skills against faraway enemies."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_entwined_realities",
+      "entity_type": "mechanic",
+      "name": "Entwined Realities",
+      "aliases": [
+        "纠缠实相",
+        "虚实交织",
+        "虛實交織"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The \"Entwined Realities\" Ascendancy Passive Skill now allows allocation of passives within a Very Large radius of allocated Keystones (previously Medium radius). This results in a similar radius to its pre-1.0 radius, though still slightly smaller.",
+      "details": [
+        "The \"Entwined Realities\" Ascendancy Passive Skill now allows allocation of passives within a Very Large radius of allocated Keystones (previously Medium radius). This results in a similar radius to its pre-1.0 radius, though still slightly smaller."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_expedition",
+      "entity_type": "mechanic",
+      "name": "Expedition",
+      "aliases": [
+        "死境探险",
+        "死境探險"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed a bug where the Prairie Grand Expedition Trapped Azmeri Spirits could only be a single variety.",
+      "details": [
+        "Fixed a bug where the Atlas Passive “Light of the Draíocht” did not enable the Sacred Fox."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_forgemark",
+      "entity_type": "mechanic",
+      "name": "Forgemark",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed a bug where Sceptres with the \"Bloodmarked by Komaki\" Forgemark could not be Reforged.",
+      "details": [
+        "Fixed a bug where the Accelerated Growth skill granted by modifiers was using the stats granted by the Malignant Growth skill instead.",
+        "Fixed a bug that was causing Ice Fragments triggered by some skills to be unable to travel a long distance, regardless of projectile speed. In cases where this bug had been affecting the base projectile spreading behaviour of a skill, compensatory changes have been made to preserve the previous base behaviour as closely as possible.",
+        "Fixed a bug where Omen of the Blackblooded, Sovereign and Liege did not work on Swords, Traps and Daggers.",
+        "Fixed a bug where The Last Lament's Requiem skill had infinite duration if the skill failed to swap to another ammunition skill at the end of its duration. The modifier on The Last Lament which causes you to sacrifice life to not consume the last bolt when firing no longer begins sacrificing life on the second to last bolt.",
+        "Fixed a bug that prevented players from inspecting debuffs on an enemy when using a controller.",
+        "Fixed a bug where the Expedition explosives tutorial showed a keyboard bind when using a controller."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_izaro_s_prototype",
+      "entity_type": "mechanic",
+      "name": "Izaro's Prototype",
+      "aliases": [
+        "伊泽洛的原型",
+        "伊澤洛的原型"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The Izaro's Prototype Skill no longer shares a detonation sequence with traps triggered in other ways.",
+      "details": [
+        "The Izaro's Prototype Skill no longer shares a detonation sequence with traps triggered in other ways."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_liberator_s_chariot",
+      "entity_type": "mechanic",
+      "name": "Liberator's Chariot",
+      "aliases": [
+        "解放者战车",
+        "解放者戰車"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Updated the Skill description for Liberator's Chariot to remove an erroneous mention of it pushing enemies while using the Skill.",
+      "details": [
+        "Updated the Skill description for Liberator's Chariot to remove an erroneous mention of it pushing enemies while using the Skill."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_passive_skill_tree",
+      "entity_type": "mechanic",
+      "name": "Passive Skill Tree",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Most passives granting Flammability Magnitude at the Witch/Sorceress area of the passive tree now also have increased Fire Damage or Ignite Magnitude.",
+      "details": [
+        "The Breath of Fire/Ice/Lightning passive clusters now also grant increased damage of their respective elements alongside penetration.",
+        "The small passive skills proceeding Explosives Expert now grant \"10% reduced Trap Detonation Time\" (Previously Trap Cooldown Recovery speed)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_puppet_master",
+      "entity_type": "mechanic",
+      "name": "Puppet Master",
+      "aliases": [
+        "傀儡大师",
+        "傀儡大師"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Enabled two Puppet Master mods in the core Sceptre mod pool.",
+      "details": [
+        "Lowered the attribute requirements of level 54 Body Armours by roughly 8%."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_queen_s_procession",
+      "entity_type": "mechanic",
+      "name": "Queen's Procession",
+      "aliases": [
+        "女王冲锋",
+        "女王进军",
+        "女王進軍"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The Queen's Procession skill granted by the Devotion to the King Ascendancy Passive Skill now deals damage based on your Weapon (previously unarmed damage), inflicts 2 Impales on hit with 200% more magnitude, self hits inflict 300% more Stun buildup on the player and has a 3.5 metre radius (previously 3).",
+      "details": [
+        "The Queen's Procession skill granted by the Devotion to the King Ascendancy Passive Skill now deals damage based on your Weapon (previously unarmed damage), inflicts 2 Impales on hit with 200% more magnitude, self hits inflict 300% more Stun buildup on the player and has a 3.5 metre radius (previously 3)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_reaper_s_touch",
+      "entity_type": "mechanic",
+      "name": "Reaper's Touch",
+      "aliases": [
+        "死神之触",
+        "死神之觸"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "All sources of Reaper's Touch stacks now have a 15 second duration (previously 10 seconds) and are refreshed on gaining more Reaper's Touch.",
+      "details": [
+        "All sources of Reaper's Touch stacks now have a 15 second duration (previously 10 seconds) and are refreshed on gaining more Reaper's Touch."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_runeforging",
+      "entity_type": "mechanic",
+      "name": "Runeforging",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed a bug where Runeforging an item that had a mod which caused it to grant a skill would remove that skill from the item.",
+      "details": [
+        "Fixed a bug where Diamond jewels socketed into equipment sockets would display the icon for a Ruby jewel.",
+        "Fixed a bug where the entrance to the Estate of the High Templar in Fallen Estates was not visible to party members in multiplayer.",
+        "Fixed a bug that could occur when toggling the Wolf Pack skill off while you had another Pack Companion skill active.",
+        "Fixed a bug that could cause triggering specific skills to remove the movement speed penalty of the skill you were currently performing.",
+        "Fixed a bug which caused Spell Totem to not consume Power Charges.",
+        "Fixed 7 client crashes."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_sanguar",
+      "entity_type": "mechanic",
+      "name": "Sanguar",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added two new Amulets:",
+      "details": [
+        "Added a number of Sanguar themed monster mods.",
+        "The Crimson Wildwood has had a visual overhaul and is now inhabited by Sanguar Monsters.",
+        "Sanguar Rogue Exiles are now visually distinct from regular Rogue Exiles.",
+        "Sanguar Rogue Exiles now spawn with a Sanguar Monster mod.",
+        "Sanguar Essences have had a number of improvements:",
+        "Visuals have been overhauled.",
+        "Monsters from these essences are now stronger but more rewarding.",
+        "2 Sanguar exclusive essences have been added:",
+        "Sanguar Summoning Circles have been visually improved.",
+        "Bosses spawned by a Sanguar Summoning Circle will now spawn with a Sanguar Monster Modifier."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_sevira",
+      "entity_type": "mechanic",
+      "name": "Sevira",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Made a number of adjustments to the Sevira, Sovereign of Silas fight:",
+      "details": [
+        "She now drops the correct quality and quantity of loot. (Matching the amount of other Pinnacle Boss Fights).",
+        "She now has 50% more Life. (Matching the amount of other Pinnacle Boss Fights).",
+        "A number of her skills now apply Corrupted Blood.",
+        "The damage of her spammable melee attacks have been reduced and the damage of her other abilities has been increased.",
+        "Players now have unlimited revives and you can no longer pause during the fight (Matches the behavior of other pinnacle fights).",
+        "The helmet modifier which grants \"Shrine Buffs you gain become Vampiric Shrine Buffs\" has had the Vampiric Shrine Buffs adjusted to better match the power of the mod it was replacing. For example the Seeking Shrine & Enlightning Shrine are now replaced with Romira's Soul Shrine (Souleater).",
+        "2 new Vampiric Shrines have been added:",
+        "Romira's Swarming Shrine",
+        "Romira's Reaping Shrine",
+        "Vampiric Shrines have also received general visual effects improvements."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_shaper_of_storms",
+      "entity_type": "mechanic",
+      "name": "Shaper of Storms",
+      "aliases": [
+        "風暴雕塑者",
+        "风暴塑形",
+        "风暴雕塑者"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The Shaper of Storms and Shaper of Winter Ascendancy Passive Skills have been combined into a single node named Shaper of Storms, and connected to Heavy Snows and Strike Twice. Stormweavers who had selected either of these Passive Skills will need to re-allocate one or more of their ascendancy points.",
+      "details": [
+        "The Shaper of Storms and Shaper of Winter Ascendancy Passive Skills have been combined into a single node named Shaper of Storms, and connected to Heavy Snows and Strike Twice. Stormweavers who had selected either of these Passive Skills will need to re-allocate one or more of their ascendancy points."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_skill_interactions",
+      "entity_type": "mechanic",
+      "name": "Skill interactions",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed a bug where Archon of Chayula tornadoes would break stealth even if you used the Archon skill before entering Stealth.",
+      "details": [
+        "Fixed a bug where Incinerate's movement speed penalty was higher than intended.",
+        "Fixed a bug where the Candlemaker's Incinerate skill, granted by the Candlemaker Unique gloves, was unable to gain stages.",
+        "Fixed a bug where the Maligaro's Extraction skill was described as being level 1 when viewed from the Passive Skill screen. This was only a display bug.",
+        "Fixed a bug where the Triggered Volatile Ice Skill from the Blueflame Bracers unique item would incorrectly show on the Skill bar.",
+        "Fixed a bug where Keelhaul's Triggered Geyser Skill would incorrectly show on the Skill bar.",
+        "Fixed a bug where Viper's Bite's quality bonus displayed in the Strike tab despite having no effect there. This is purely a description change.",
+        "Fixed a bug where the Heart of Ice Skill granted by the Unique staff The Whispering Ice and the Unique amulet Pandemonius could not be supported by damage modifying support gems.",
+        "Fixed a bug where Makoto's Cursed Blade chaos damage debuff could apply to allies."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_spirit_of_the_primate",
+      "entity_type": "mechanic",
+      "name": "Spirit of the Primate",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Temporarily disabled the Spirit of the Primate from randomly spawning, until an issue with the primates it summons never vanishing can be addressed.",
+      "details": [
+        "Fixed a bug where Vaal Remnant keywords could be clicked without holding the Highlight action bind.",
+        "Fixed a bug where Azmerian Swarm and Ravenous Swarm were not counted as undamageable minions by support gems."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_squire",
+      "entity_type": "mechanic",
+      "name": "Squire",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Many improvements have been made to the Squire's behaviour. It should now use skills more intelligently, and fall back on default attacks, parry and other inherent skills less often.",
+      "details": [
+        "Many improvements have been made to the Squire's behaviour. It should now use skills more intelligently, and fall back on default attacks, parry and other inherent skills less often."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_squire_and_minions",
+      "entity_type": "mechanic",
+      "name": "Squire and minions",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed a bug where the camera could get stuck in hideout editing mode if you swap stash items while dragging a doodad.",
+      "details": [
+        "Fixed a screen flickering bug when opening or closing specific UI elements.",
+        "Fixed a bug where Grand Mirrors in the Seepage and Mortuary maps could sometimes be inaccessible.",
+        "Fixed some missing effects in Arcane Isle Hideout.",
+        "Fixed a bug where the Cataclysm Notable Passive Skill could cause Molten Fissures to aftershock more frequently than once every 4 seconds.",
+        "Fixed a bug where the Squire would care about the Player's attributes when considering whether he could use a Skill Gem, not his own.",
+        "Fixed a bug where players could not allocate passive skills when they had a 3rd weapon set when playing with a controller.",
+        "Fixed a bug where Maximum Darkness could reset back to 30 when entering a new zone.",
+        "Fixed a bug where a Squire with an Alpha's Howl would disable his own skills.",
+        "Fixed a bug where Idle Hands could spawn puppets while the player was dead.",
+        "Fixed a bug where MTX versions of Whirling Assault, Wind Blast and Fangs of Frost skills were not displaying their visual effects correctly."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_target_cadigan_s_forge",
+      "entity_type": "mechanic",
+      "name": "Target: Cadigan's Forge",
+      "aliases": [
+        "Cadigan's Forge",
+        "目标：卡迪根的熔炉",
+        "目标：卡迪甘的锻炉",
+        "目標：卡迪根的熔爐"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Target: Cadigan's Forge now only removes the base reservation of the chosen skill, rather than causing all additional reservation from socketed support gems to also be ignored.",
+      "details": [
+        "Target: Cadigan's Forge now only removes the base reservation of the chosen skill, rather than causing all additional reservation from socketed support gems to also be ignored."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_trade",
+      "entity_type": "mechanic",
+      "name": "Trade",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed a bug where public stash names were getting force updated to strict currency listing formats.",
+      "details": [
+        "Fixed a bug where legacy trade stash item listings were getting reformatted to remove fractional values.",
+        "Fixed a bug where Remove-Only stash tabs could be made public."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24252_traps",
+      "entity_type": "mechanic",
+      "name": "Traps",
+      "aliases": [
+        "Heavy Trap",
+        "Masterwork Trap",
+        "Mechanised Trap",
+        "Trap",
+        "Trap Limit",
+        "TrapTool",
+        "Weaver's Trap",
+        "陷阱",
+        "陷阱上限"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The base limit for active traps is now 7 (previously 5).",
+      "details": [
+        "Throwing multiple traps at once now only uses a single cooldown, instead of one cooldown per trap thrown. The traps are now thrown in an arc similar to multiple projectiles rather than grouped together, with a large minimum distance between where they land. These changes are intended to allow trap builds to scale clear speed more effectively without making multiple traps an overwhelming single target damage boost. Weaver's Trap is not affected by these changes — it still uses a cooldown from each trap skill, and the traps are still thrown clustered together.",
+        "Traps that have rearmed now always explode immediately when triggered, rather than using trap sequencing behaviour if triggered at the same time as other traps. Rearming caused by the Infiltrator's Izaro's Prototype skill is an exception to this change."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24401_pale_sovereign",
+      "entity_type": "mechanic",
+      "name": "Pale Sovereign",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed a bug where Pale Sovereign's stats were not applying in all weapon sets.",
+      "details": [
+        "Fixed a bug where Pale Sovereign's stats were not applying in all weapon sets."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Hotfix",
+      "source_url": "https://pathofexile2.com/community/post/24401",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_24659_stability",
+      "entity_type": "mechanic",
+      "name": "Stability",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed a client crash.",
+      "details": [
+        "Fixed an instance crash."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Hotfix 2",
+      "source_url": "https://pathofexile2.com/community/post/24659",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_25208_mastered_domain",
+      "entity_type": "mechanic",
+      "name": "Mastered Domain",
+      "aliases": [
+        "Pale Sovereign's Demand",
+        "Squire",
+        "主宰領地",
+        "主宰领地",
+        "疆域主宰"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed Mastered Domain Tablets dropping identified.",
+      "details": [
+        "Fixed an issue where the squire's weapons would become unequipped on changing areas.",
+        "Fixed UI displaying incorrectly if when assigning maps to a commander that has a full queue.",
+        "Fixed a bug where Runeforging a Unique item that had a mod which caused it to grant a skill would duplicate the skill.",
+        "Fixed an instance crash.",
+        "Fixed an issue that could prevent players from attacking other player's castles despite having enough troops to do it.",
+        "Fixed a bug where Pale Sovereign's Demand was not counting weapon mod affinities.",
+        "Lythara, the Wayward Spear, Morwyn the Kinslayer, Queen in the Mists and Vasya, the Mistbound no longer spawn Primates that are Immortal during their Boss Fights."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-24 1.0.1 Hotfix 3",
+      "source_url": "https://pathofexile2.com/community/post/25208",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_25208_shadow_illusion",
+      "entity_type": "mechanic",
+      "name": "Shadow Illusion",
+      "aliases": [
+        "暗影幻象"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Removed misleading information from the tooltip of the Shadow Illusion skill, granted by the Gloomform unique body armour.",
+      "details": [
+        "Fixed a bug where infusion buffs would not show the counter.",
+        "Fixed a bug where the tornadoes created from the Maraketh Marksman's Snipe projectiles would shotgun.",
+        "Fixed an issue where impales could be extracted by enemies."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-24 1.0.1 Hotfix 3",
+      "source_url": "https://pathofexile2.com/community/post/25208",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "mechanic:ggg_25389_waystone",
+      "entity_type": "mechanic",
+      "name": "Waystone",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed an issue that could prevent players from removing the assigned Waystone from a map that a Commander wasn't able to run.",
+      "details": [
+        "Fixed 2 client crashes."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-24 1.0.1 Hotfix 4",
+      "source_url": "https://pathofexile2.com/community/post/25389",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_adaptive_skin",
+      "entity_type": "passive_node",
+      "name": "Adaptive Skin",
+      "aliases": [
+        "应变外观",
+        "适应皮肤",
+        "適應皮膚"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The \"Adaptive Skin\" notable passive skill now grants \"+2% to Maximum Resistances of each Elemental Damage Type you have been Hit with Recently\" (previously +1%).",
+      "details": [
+        "The \"Adaptive Skin\" notable passive skill now grants \"+2% to Maximum Resistances of each Elemental Damage Type you have been Hit with Recently\" (previously +1%)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_armaments_of_evil",
+      "entity_type": "passive_node",
+      "name": "Armaments of Evil",
+      "aliases": [
+        "邪恶军备",
+        "邪惡軍備"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Armaments of Evil is now a multichoice node, granting Tier 5 Rares dropped by Abyssal Monsters your choice of: 1 Desecrated Modifier, a 10% chance of 2 Desecrated Modifiers, or maximum sockets.",
+      "details": [
+        "Armaments of Evil is now a multichoice node, granting Tier 5 Rares dropped by Abyssal Monsters your choice of: 1 Desecrated Modifier, a 10% chance of 2 Desecrated Modifiers, or maximum sockets."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_burnout",
+      "entity_type": "passive_node",
+      "name": "Burnout",
+      "aliases": [
+        "焚尽",
+        "燃尽",
+        "燃盡"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The \"Burnout\" notable passive skill now additionally has \"+1 to Level of all Fire Skills\".",
+      "details": [
+        "The \"Burnout\" notable passive skill now additionally has \"+1 to Level of all Fire Skills\"."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_everlasting_infusions",
+      "entity_type": "passive_node",
+      "name": "Everlasting Infusions",
+      "aliases": [
+        "永恆灌注",
+        "永恒灌注"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The Jewel socket connecting to Everlasting Infusions now also connects to Empowering Infusions.",
+      "details": [
+        "The Jewel socket connecting to Everlasting Infusions now also connects to Empowering Infusions."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_explosives_expert",
+      "entity_type": "passive_node",
+      "name": "Explosives Expert",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added a new notable passive skill  \"Explosives Expert\" granting \"40% increased Critical Damage Bonus with Traps\" and \"15% reduced Trap Detonation Time\"",
+      "details": [
+        "Added a new notable passive skill  \"Explosives Expert\" granting \"40% increased Critical Damage Bonus with Traps\" and \"15% reduced Trap Detonation Time\""
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_firestarter",
+      "entity_type": "passive_node",
+      "name": "Firestarter",
+      "aliases": [
+        "引火",
+        "縱火者",
+        "纵火者"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The \"Firestarter\" notable passive skill now grants \"Enemies Ignited by you have -15% to Fire Resistance\" (previously -5%).",
+      "details": [
+        "The \"Firestarter\" notable passive skill now grants \"Enemies Ignited by you have -15% to Fire Resistance\" (previously -5%)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_flamewalker",
+      "entity_type": "passive_node",
+      "name": "Flamewalker",
+      "aliases": [
+        "火焰行者"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The \"Flamewalker\" notable passive skill now additionally has \"5% reduced Movement Speed Penalty from using Fire Skills while moving\".",
+      "details": [
+        "The \"Flamewalker\" notable passive skill now additionally has \"5% reduced Movement Speed Penalty from using Fire Skills while moving\"."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_frostwalker",
+      "entity_type": "passive_node",
+      "name": "Frostwalker",
+      "aliases": [
+        "冰霜行者",
+        "寒霜行者"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The \"Frostwalker\" notable passive skill now additionally has \"5% reduced Movement Speed Penalty from using Cold Skills while moving\".",
+      "details": [
+        "The \"Frostwalker\" notable passive skill now additionally has \"5% reduced Movement Speed Penalty from using Cold Skills while moving\"."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_harmony_of_elements",
+      "entity_type": "passive_node",
+      "name": "Harmony of Elements",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added a passive cluster to the outer edge of the Witch/Sorceress passive tree area with the notable \"Harmony of Elements\" granting: \"+1% to all Maximum Elemental Resistances\" and \"25% increased Exposure Effect\".",
+      "details": [
+        "Added a passive cluster to the outer edge of the Witch/Sorceress passive tree area with the notable \"Harmony of Elements\" granting: \"+1% to all Maximum Elemental Resistances\" and \"25% increased Exposure Effect\"."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_infinite_incantation",
+      "entity_type": "passive_node",
+      "name": "Infinite Incantation",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added a passive cluster near the start of the Witch/Sorceress area of the passive tree with the notable \"Infinite Incantation\" granting: \"6% increased Cast Speed per Spell Echoed recently, up to 30%\".",
+      "details": [
+        "Added a passive cluster near the start of the Witch/Sorceress area of the passive tree with the notable \"Infinite Incantation\" granting: \"6% increased Cast Speed per Spell Echoed recently, up to 30%\"."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_on_the_wind",
+      "entity_type": "passive_node",
+      "name": "On the Wind",
+      "aliases": [
+        "随风而行",
+        "隨風而行"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added an option to On the Wind to allow Azmeri Spirits to be trapped in brambles, causing them to not influence any monsters until released.",
+      "details": [
+        "Added an option to On the Wind to allow Azmeri Spirits to be trapped in brambles, causing them to not influence any monsters until released."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_potent_incantation",
+      "entity_type": "passive_node",
+      "name": "Potent Incantation",
+      "aliases": [
+        "強力咒語",
+        "强力咒语"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The Potent Incantation Notable Passive Skill no longer has 5% reduced Cast Speed and now has 25% increased Spell Damage (previously 30%). It now additionally has 25% increased Mana Cost Efficiency of Spells while you are on low mana.",
+      "details": [
+        "The Potent Incantation Notable Passive Skill no longer has 5% reduced Cast Speed and now has 25% increased Spell Damage (previously 30%). It now additionally has 25% increased Mana Cost Efficiency of Spells while you are on low mana."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_prospero_s_pact",
+      "entity_type": "passive_node",
+      "name": "Prospero's Pact",
+      "aliases": [
+        "普洛斯彼罗契约",
+        "普洛斯彼罗的协议",
+        "普洛斯彼羅的協議"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The \"Prospero's Pact\" notable passive skill has been moved off the main trap cluster and replaced with \"Explosives Expert\" to offer a non-stealth related path on the main trap passive cluster. \"Prospero's Pact\" is now located adjacent to \"Throatseeker\".",
+      "details": [
+        "The \"Prospero's Pact\" notable passive skill has been moved off the main trap cluster and replaced with \"Explosives Expert\" to offer a non-stealth related path on the main trap passive cluster. \"Prospero's Pact\" is now located adjacent to \"Throatseeker\"."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_secrets_of_the_ancients_temple",
+      "entity_type": "passive_node",
+      "name": "Secrets of the Ancients Temple",
+      "aliases": [
+        "Secrets of the Ancients",
+        "神庙",
+        "神廟"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Secrets of the Ancients Temple now also grants: Each Terraforming Research Room from defeating the Architect allows placement of an additional Restricted Room. This extra placement does not need to be used on the Terraforming Research Room if another room is more desired.",
+      "details": [
+        "Secrets of the Ancients Temple now also grants: Each Terraforming Research Room from defeating the Architect allows placement of an additional Restricted Room. This extra placement does not need to be used on the Terraforming Research Room if another room is more desired."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_soul_collector",
+      "entity_type": "passive_node",
+      "name": "Soul Collector",
+      "aliases": [
+        "收魂者",
+        "魂魄搜集者",
+        "魂魄蒐集者"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The unintended, hidden bonuses to Damage and Movement Speed granted by Killstreak progress from the Soul Collector Ascendancy Passive Skill have been removed. New Killstreak milestones have been added in order to partially compensate, and other milestones have been adjusted:",
+      "details": [
+        "New Milestone 150: Grants 30% increased Damage.",
+        "Milestone 200 now grants Enemies in your Presence are Haunted for 4 seconds (previously 150 Milestone and previously Enemies in your Presence are Haunted).",
+        "Milestone 350 now grants Intimidates enemies in your Presence on Kill (Previously Milestone 400).",
+        "New Milestone 450: Grants 10% increased Movement Speed.",
+        "Your Killstreak milestones are now saved per-instance. For example, if you reach a Killstreak milestone of 250 kills, leave the area, and then re-enter the same instance of the area, you will still have a 250 Killstreak."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_stormwalker",
+      "entity_type": "passive_node",
+      "name": "Stormwalker",
+      "aliases": [
+        "風暴行者",
+        "风暴行者"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The \"Stormwalker\" notable passive skill now additionally has \"5% reduced Movement Speed Penalty from using Lightning Skills while moving\".",
+      "details": [
+        "The \"Stormwalker\" notable passive skill now additionally has \"5% reduced Movement Speed Penalty from using Lightning Skills while moving\"."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_26966_secrets_of_the_ancients_temple",
+      "entity_type": "passive_node",
+      "name": "Secrets of the Ancients Temple",
+      "aliases": [
+        "Secrets of the Ancients",
+        "神庙",
+        "神廟"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Temporarily disabled the Secrets of the Ancients Temple Notable's new effect causing Terraforming Research Rooms from defeating the Architect allowing placement of an additional Restricted Room. This will be reenabled at a later date.",
+      "details": [
+        "Temporarily disabled the Secrets of the Ancients Temple Notable's new effect causing Terraforming Research Rooms from defeating the Architect allowing placement of an additional Restricted Room. This will be reenabled at a later date."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-25 1.0.1 Hotfix 5",
+      "source_url": "https://pathofexile2.com/community/post/26966",
+      "patch": "1.0.1"
     },
     {
       "id": "skill_gem:acidic_concoction",
@@ -3963,6 +5155,603 @@
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "Skill Changes > Quarterstaff Skill Changes"
+    },
+    {
+      "id": "skill_gem:ggg_15301_cyclone",
+      "entity_type": "skill_gem",
+      "name": "Cyclone",
+      "aliases": [
+        "旋風斬",
+        "旋风斩"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fixed a bug where Cyclone would ignore chilled ground.",
+      "details": [
+        "Fixed a bug where Cyclone would have some elements visually missing."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-18 1.0.0c Hotfix 4",
+      "source_url": "https://pathofexile2.com/community/post/15301",
+      "patch": "1.0.0c"
+    },
+    {
+      "id": "skill_gem:ggg_24252_ancestral_boost",
+      "entity_type": "skill_gem",
+      "name": "Ancestral Boost",
+      "aliases": [
+        "先祖強化",
+        "先祖强化"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Ancestrally Boosted skills now spawn spirits using the same behaviour as Echoing Strikes, reducing cases where a spirit spawns in a location where they cannot hit any targets.",
+      "details": [
+        "Fixed a bug where Echoing Strikes and Ancestral Boost could try to empower skills that could not be echoed, wasting the use."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_armour_piercing_rounds",
+      "entity_type": "skill_gem",
+      "name": "Armour Piercing Rounds",
+      "aliases": [
+        "穿甲弹药",
+        "穿甲彈藥",
+        "贯甲弹药"
+      ],
+      "change_type": "buffed",
+      "renamed_from": null,
+      "summary": "Armour Piercing Rounds reduced by approximately 59%.",
+      "details": [
+        "The mana costs of various Crossbow skills have been reduced:"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_blade_vortex",
+      "entity_type": "skill_gem",
+      "name": "Blade Vortex",
+      "aliases": [
+        "飛刃風暴",
+        "飞刃风暴"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Blade Vortex’s Movement Speed Penalty while channeling is now 35% (from 70%).",
+      "details": [
+        "Blade Vortex’s Blades now last an additional hit before disintegrating at all levels and disintegrate 85% slower against Normal and Magic Enemies (previously 65% slower), meaning they last more than twice as many hits against weaker enemies."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_bloodstalker",
+      "entity_type": "skill_gem",
+      "name": "Bloodstalker",
+      "aliases": [
+        "嗜血潛獵",
+        "嗜血潜猎",
+        "猎血潜行"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The Bloodstalker skill granted by the First Blood Ascendancy Passive Skill will now trigger Death's Dagger if your Deathtouched target was killed by someone other than you.",
+      "details": [
+        "Fixed a bug where Assassin's Bloodstalker skill could take a long time to trigger.",
+        "Fixed a bug where the heal from Assassin's Bloodstalker skill was not occurring twice if you had an effect causing on-kill effects to occur twice. Death's Dagger was correctly triggering twice in this case, but the triggers are now staggered in order to be more noticeable."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_buried_blades",
+      "entity_type": "skill_gem",
+      "name": "Buried Blades",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The default Limit of Buried Blades is now 12 (from 10).",
+      "details": [
+        "The default Limit of Buried Blades is now 12 (from 10)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_cluster_trap",
+      "entity_type": "skill_gem",
+      "name": "Cluster Trap",
+      "aliases": [
+        "集束陷阱"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Cluster Trap's bomb projectiles can now be detonated immediately, rather than waiting until a short time before it can be detonated.",
+      "details": [
+        "Cluster Trap's bomb projectiles can now be detonated immediately, rather than waiting until a short time before it can be detonated."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_cobra_lash",
+      "entity_type": "skill_gem",
+      "name": "Cobra Lash",
+      "aliases": [
+        "毒蛇鞭击",
+        "毒蛇鞭笞"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Cobra Lash no longer removes regular poison on hit, or inflicts necrotic poison. Instead, it spreads regular poison from the first poisoned target hit to subsequent targets hit. It now gains chains upon hitting a poisoned target instead of when used from stealth, and prioritises non-poisoned enemies when chaining if it has already hit a poisoned enemy.",
+      "details": [
+        "Cobra Lash no longer removes regular poison on hit, or inflicts necrotic poison. Instead, it spreads regular poison from the first poisoned target hit to subsequent targets hit. It now gains chains upon hitting a poisoned target instead of when used from stealth, and prioritises non-poisoned enemies when chaining if it has already hit a poisoned enemy."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_concussive_trap",
+      "entity_type": "skill_gem",
+      "name": "Concussive Trap",
+      "aliases": [
+        "震盪陷阱",
+        "震荡陷阱"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Concussive Trap now fires explosive projectiles on hitting an ignited target, rather than a cone of embers. Upon exploding, they cause the same damage and ignited ground as the previous behaviour. This explosion also occurs on the ignited target's location.",
+      "details": [
+        "Concussive Trap now fires explosive projectiles on hitting an ignited target, rather than a cone of embers. Upon exploding, they cause the same damage and ignited ground as the previous behaviour. This explosion also occurs on the ignited target's location."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_contagion",
+      "entity_type": "skill_gem",
+      "name": "Contagion",
+      "aliases": [
+        "瘟疫"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Contagion now Spreads Poison to 3-5 enemies at gem levels 1-20 (previously 1 enemy).",
+      "details": [
+        "Contagion now Spreads Poison to 3-5 enemies at gem levels 1-20 (previously 1 enemy)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_contingency_plan",
+      "entity_type": "skill_gem",
+      "name": "Contingency Plan",
+      "aliases": [
+        "应急方案",
+        "应急计划",
+        "應急計畫"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Contingency Plan now grants +2 traps thrown (previously +1).",
+      "details": [
+        "Contingency Plan now grants +2 traps thrown (previously +1)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_cyclone",
+      "entity_type": "skill_gem",
+      "name": "Cyclone",
+      "aliases": [
+        "旋風斬",
+        "旋风斩"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Significantly shortened the minimum Channel time and the time after the Skill ends before you are able to take other actions for Cyclone.",
+      "details": [
+        "Cyclone now deals ~28% more base Damage at all levels."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_detonate",
+      "entity_type": "skill_gem",
+      "name": "Detonate",
+      "aliases": [
+        "引爆"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Detonate now triggers traps within a large radius of a target location, instead of all of your traps. It is also now a spell.",
+      "details": [
+        "Detonate now triggers traps within a large radius of a target location, instead of all of your traps. It is also now a spell."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_fire_trap",
+      "entity_type": "skill_gem",
+      "name": "Fire Trap",
+      "aliases": [
+        "火焰陷阱"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Fire Trap now deals 160%-449% of attack damage at gem levels 5-20 (previously 158-398%).",
+      "details": [
+        "Fire Trap now deals 160%-449% of attack damage at gem levels 5-20 (previously 158-398%)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_fragmentation_rounds",
+      "entity_type": "skill_gem",
+      "name": "Fragmentation Rounds",
+      "aliases": [
+        "分裂弹药",
+        "分裂彈藥",
+        "碎裂弹药"
+      ],
+      "change_type": "buffed",
+      "renamed_from": null,
+      "summary": "Fragmentation Rounds reduced by approximately 10%.",
+      "details": [
+        "The mana costs of various Crossbow skills have been reduced:"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_freezing_trap",
+      "entity_type": "skill_gem",
+      "name": "Freezing Trap",
+      "aliases": [
+        "冻结陷阱",
+        "急冻陷阱",
+        "急凍陷阱"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Freezing Trap now creates an additional Ice Fragment per additional Impale extracted by the hit.",
+      "details": [
+        "Freezing Trap now creates an additional Ice Fragment per additional Impale extracted by the hit."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_galvanic_rounds",
+      "entity_type": "skill_gem",
+      "name": "Galvanic Rounds",
+      "aliases": [
+        "Shockburst Rounds",
+        "电能弹药",
+        "電能彈藥",
+        "震爆弹药"
+      ],
+      "change_type": "buffed",
+      "renamed_from": null,
+      "summary": "Galvanic Rounds reduced by approximately 62%.",
+      "details": [
+        "The mana costs of various Crossbow skills have been reduced:"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_herald_of_plague",
+      "entity_type": "skill_gem",
+      "name": "Herald of Plague",
+      "aliases": [
+        "瘟疫之捷",
+        "荒芜之捷"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Herald of Plague now Spreads Poison on enemies you kill to 3-5 enemies at gem levels 8-20 (previously 1 enemy).",
+      "details": [
+        "Herald of Plague now Spreads Poison on enemies you kill to 3-5 enemies at gem levels 8-20 (previously 1 enemy)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_ice_shards",
+      "entity_type": "skill_gem",
+      "name": "Ice Shards",
+      "aliases": [
+        "冰屑",
+        "寒冰碎片"
+      ],
+      "change_type": "buffed",
+      "renamed_from": null,
+      "summary": "Ice Shards reduced by approximately 33%.",
+      "details": [
+        "The mana costs of various Crossbow skills have been reduced:"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_intimidate",
+      "entity_type": "skill_gem",
+      "name": "Intimidate",
+      "aliases": [
+        "威吓",
+        "威嚇"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Intimidates Shockwaves now have 100% more Stun Buildup (from 70%) and the number of Shockwaves now scales up with Level, now 7 at level 20 (previously 5 at all levels).",
+      "details": [
+        "Intimidates Shockwaves now have 100% more Stun Buildup (from 70%) and the number of Shockwaves now scales up with Level, now 7 at level 20 (previously 5 at all levels)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_living_bomb",
+      "entity_type": "skill_gem",
+      "name": "Living Bomb",
+      "aliases": [
+        "活体炸弹",
+        "活动炸弹",
+        "活體炸彈"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Living Bomb's quality now grants 30% more Ignite Magnitude (from 20% more Flammability Magnitude).",
+      "details": [
+        "Living Bomb's quality now grants 30% more Ignite Magnitude (from 20% more Flammability Magnitude)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_molten_fissure",
+      "entity_type": "skill_gem",
+      "name": "Molten Fissure",
+      "aliases": [],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Skills that create Molten Fissures now have Aftershocks deal 40% Less Damage (previously 70% Less).",
+      "details": [
+        "Skills that create Molten Fissures now have Aftershocks deal 40% Less Damage (previously 70% Less)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_poison_trap",
+      "entity_type": "skill_gem",
+      "name": "Poison Trap",
+      "aliases": [
+        "剧毒陷阱",
+        "劇毒陷阱"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Poison Trap’s Gas Explosion now inflicts 100% more Flammability Magnitude.",
+      "details": [
+        "Poison Trap’s Gas Explosion now inflicts 100% more Flammability Magnitude."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_rapid_shot",
+      "entity_type": "skill_gem",
+      "name": "Rapid Shot",
+      "aliases": [
+        "快速射击",
+        "疾射"
+      ],
+      "change_type": "buffed",
+      "renamed_from": null,
+      "summary": "Rapid Shot reduced by approximately 50%.",
+      "details": [
+        "The mana costs of various Crossbow skills have been reduced:"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_shadow_extraction",
+      "entity_type": "skill_gem",
+      "name": "Shadow Extraction",
+      "aliases": [
+        "暗影萃取",
+        "潛影撤離",
+        "潜影撤离"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Shadow Extraction's Backstab now deals 197%-374% of attack damage at gem levels 7-20 (previously 147-281%).",
+      "details": [
+        "Shadow Extraction's Backstab now deals 197%-374% of attack damage at gem levels 7-20 (previously 147-281%)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_shockburst_shards",
+      "entity_type": "skill_gem",
+      "name": "Shockburst Shards",
+      "aliases": [
+        "Galvanic Shards",
+        "电光散射",
+        "震爆弹片",
+        "震爆碎片"
+      ],
+      "change_type": "buffed",
+      "renamed_from": null,
+      "summary": "Shockburst Shards reduced by approximately 20%.",
+      "details": [
+        "The mana costs of various Crossbow skills have been reduced:"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_sword_slash",
+      "entity_type": "skill_gem",
+      "name": "Sword Slash",
+      "aliases": [
+        "剑刃斩",
+        "剑挥砍",
+        "剑斩",
+        "劍刃斬",
+        "劍斬"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Increased the damage effectiveness scaling on Sand Disks created by Sword Slash, dealing the same damage at level 1, up to 91% damage effectiveness at level 20 (from 78%).",
+      "details": [
+        "Increased the damage effectiveness scaling on Sand Disks created by Sword Slash, dealing the same damage at level 1, up to 91% damage effectiveness at level 20 (from 78%)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_24252_worldcutter",
+      "entity_type": "skill_gem",
+      "name": "Worldcutter",
+      "aliases": [
+        "滅世天切",
+        "灭世天切",
+        "裂界斩"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Worldcutter now deals 15% more Damage at all levels and the Blood Pools created when Blood Enhanced now deal 40% more Damage at all levels.",
+      "details": [
+        "Worldcutter now deals 15% more Damage at all levels and the Blood Pools created when Blood Enhanced now deal 40% more Damage at all levels."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_25208_blazing_vortex",
+      "entity_type": "skill_gem",
+      "name": "Blazing Vortex",
+      "aliases": [
+        "炽焰漩涡",
+        "燃焰漩涡",
+        "燃焰漩渦"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Reverted a change that was accidentally included in patch 1.0.1 which prevented chaining projectiles from being copied by Tornado Shot, Blazing Vortex, or Tempest of the Snowy Peaks. These copied projectiles will be invisible until you restart your client.",
+      "details": [
+        "Reverted a change that was accidentally included in patch 1.0.1 which prevented chaining projectiles from being copied by Tornado Shot, Blazing Vortex, or Tempest of the Snowy Peaks. These copied projectiles will be invisible until you restart your client."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-24 1.0.1 Hotfix 3",
+      "source_url": "https://pathofexile2.com/community/post/25208",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_25208_tempest_of_the_snowy_peaks",
+      "entity_type": "skill_gem",
+      "name": "Tempest of the Snowy Peaks",
+      "aliases": [
+        "雪峰狂岚",
+        "雪峰狂嵐",
+        "雪峰风暴"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Reverted a change that was accidentally included in patch 1.0.1 which prevented chaining projectiles from being copied by Tornado Shot, Blazing Vortex, or Tempest of the Snowy Peaks. These copied projectiles will be invisible until you restart your client.",
+      "details": [
+        "Reverted a change that was accidentally included in patch 1.0.1 which prevented chaining projectiles from being copied by Tornado Shot, Blazing Vortex, or Tempest of the Snowy Peaks. These copied projectiles will be invisible until you restart your client."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-24 1.0.1 Hotfix 3",
+      "source_url": "https://pathofexile2.com/community/post/25208",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "skill_gem:ggg_25208_tornado_shot",
+      "entity_type": "skill_gem",
+      "name": "Tornado Shot",
+      "aliases": [
+        "龍捲射擊",
+        "龙卷射击"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Reverted a change that was accidentally included in patch 1.0.1 which prevented chaining projectiles from being copied by Tornado Shot, Blazing Vortex, or Tempest of the Snowy Peaks. These copied projectiles will be invisible until you restart your client.",
+      "details": [
+        "Reverted a change that was accidentally included in patch 1.0.1 which prevented chaining projectiles from being copied by Tornado Shot, Blazing Vortex, or Tempest of the Snowy Peaks. These copied projectiles will be invisible until you restart your client."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-24 1.0.1 Hotfix 3",
+      "source_url": "https://pathofexile2.com/community/post/25208",
+      "patch": "1.0.1"
     },
     {
       "id": "skill_gem:glacial_cascade",
@@ -8768,6 +10557,82 @@
       "source_section": "Support Gem Changes"
     },
     {
+      "id": "support_gem:ggg_24252_multitrap",
+      "entity_type": "support_gem",
+      "name": "Multitrap",
+      "aliases": [
+        "多重陷阱"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Multitrap Support now grants +2 traps thrown (previously +1), and 20% less damage (previously 30%). It now also grants -1 to cooldown count, which can cause supported skills to be unusable if they have no cooldowns available.",
+      "details": [
+        "Multitrap Support now grants +2 traps thrown (previously +1), and 20% less damage (previously 30%). It now also grants -1 to cooldown count, which can cause supported skills to be unusable if they have no cooldowns available."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "support_gem:ggg_24252_scattered_fragments",
+      "entity_type": "support_gem",
+      "name": "Scattered Fragments",
+      "aliases": [
+        "碎片横飞",
+        "零星碎片"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Support: Scattered Fragments.",
+      "details": [
+        "New Support: Scattered Fragments."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "support_gem:ggg_24252_streamlined_rounds",
+      "entity_type": "support_gem",
+      "name": "Streamlined Rounds",
+      "aliases": [
+        "子弹如流",
+        "子彈如流",
+        "流线弹药"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Streamlined Rounds Support no longer has a Mana Cost Multiplier (previously 120%).",
+      "details": [
+        "Streamlined Rounds Support no longer has a Mana Cost Multiplier (previously 120%)."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "support_gem:ggg_24252_toxic_residue",
+      "entity_type": "support_gem",
+      "name": "Toxic Residue",
+      "aliases": [
+        "余毒",
+        "毒性殘留"
+      ],
+      "change_type": "added",
+      "renamed_from": null,
+      "summary": "New Support: Toxic Residue.",
+      "details": [
+        "New Support: Toxic Residue."
+      ],
+      "pob2_0_5_status": "missing_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
       "id": "support_gem:glorious_carnage",
       "entity_type": "support_gem",
       "name": "Glorious Carnage",
@@ -12884,6 +14749,391 @@
       "source_section": "Unique Items"
     },
     {
+      "id": "unique:ggg_15301_cradle_of_blood",
+      "entity_type": "unique",
+      "name": "Cradle of Blood",
+      "aliases": [
+        "血色摇篮",
+        "鮮血搖籃",
+        "鲜血摇篮"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The Unique Flask Cradle of Blood now cannot be used more than once per second. This will not be described on the Flask itself, the description will be updated when the next Restart patch occurs.",
+      "details": [
+        "The Unique Flask Cradle of Blood now cannot be used more than once per second. This will not be described on the Flask itself, the description will be updated when the next Restart patch occurs."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-18 1.0.0c Hotfix 4",
+      "source_url": "https://pathofexile2.com/community/post/15301",
+      "patch": "1.0.0c"
+    },
+    {
+      "id": "unique:ggg_24252_ancestral_arbalest",
+      "entity_type": "unique",
+      "name": "Ancestral Arbalest",
+      "aliases": [
+        "先祖劲弩",
+        "先祖鋼弩",
+        "先祖钢弩"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added Verisium Upgrades to the following Unique Weapons:",
+      "details": [
+        "Ancestral Arbalest"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_bluetongue",
+      "entity_type": "unique",
+      "name": "Bluetongue",
+      "aliases": [
+        "幽蓝毒舌",
+        "蓝舌",
+        "藍舌"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added Verisium Upgrades to the following Unique Weapons:",
+      "details": [
+        "Bluetongue"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_caged_mammoth",
+      "entity_type": "unique",
+      "name": "Caged Mammoth",
+      "aliases": [
+        "囚笼猛兽",
+        "囚籠猛獸",
+        "笼中猛犸"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added Way of the Stonefist modifiers to the Unique gloves Caged Mammoth.",
+      "details": [
+        "Added Way of the Stonefist modifiers to the Unique gloves Caged Mammoth."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_edge_of_confluence",
+      "entity_type": "unique",
+      "name": "Edge of Confluence",
+      "aliases": [
+        "匯流之刃",
+        "汇流之刃",
+        "汇流之锋"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added Verisium Upgrades to the following Unique Weapons:",
+      "details": [
+        "Edge of Confluence"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_gatecrasher",
+      "entity_type": "unique",
+      "name": "Gatecrasher",
+      "aliases": [
+        "破門者",
+        "破门者"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Enabled the Unique Crossbow Gatecrasher to drop.",
+      "details": [
+        "Enabled the Unique Crossbow Gatecrasher to drop."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_goldshaper",
+      "entity_type": "unique",
+      "name": "Goldshaper",
+      "aliases": [
+        "塑金者"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Enabled the Unique Mace Goldshaper to drop.",
+      "details": [
+        "Enabled the Unique Mace Goldshaper to drop."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_greentusk",
+      "entity_type": "unique",
+      "name": "Greentusk",
+      "aliases": [
+        "綠獠牙",
+        "绿獠牙",
+        "翠绿獠牙"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added Verisium Upgrades to the following Unique Weapons:",
+      "details": [
+        "Greentusk"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_irongrasp",
+      "entity_type": "unique",
+      "name": "Irongrasp",
+      "aliases": [
+        "鐵握",
+        "铁握",
+        "铁腕"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Increased the amount of Ward on the Runemastered upgrade for the Unique body armour Irongrasp by 40%.",
+      "details": [
+        "Increased the amount of Ward on the Runemastered upgrade for the Unique body armour Irongrasp by 40%."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_pragmatism",
+      "entity_type": "unique",
+      "name": "Pragmatism",
+      "aliases": [
+        "务实主义",
+        "務實主義",
+        "独断专行"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The Runemastered upgrade for the Unique body armour Pragmatism now uses a level 65 base type.",
+      "details": [
+        "The Runemastered upgrade for the Unique body armour Pragmatism now uses a level 65 base type."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_prospero_s_coin",
+      "entity_type": "unique",
+      "name": "Prospero's Coin",
+      "aliases": [
+        "Prospero's Coins",
+        "普洛斯彼罗之币",
+        "普洛斯彼罗的硬币",
+        "普洛斯彼羅之幣"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Improved various mods found on Prospero's Coin. These changes will not affect existing items:",
+      "details": [
+        "Point Blank now grants 9-10% more Damage at close range (from 7-10%).",
+        "Far Shot now grants 9-10% more Damage at long distances (from 7-10%).",
+        "Weapon Mastery: Bombardment now grants 40-50% chance to chain (from 30-40%).",
+        "Weapon Mastery: Bombardment now grants 15-20% chance to repeat (from 10-15%).",
+        "Weapon Mastery: Malice now grants Ambushing Hits inflict Corrupted Blood equal to 20-30% of Damage Dealt (from 15-25).",
+        "Weapon Mastery: Consideration now grants 8-12% increased Spirit (from 8%).",
+        "Weapon Mastery: Pinpoint now grants 18-20% more Ignite Duration (from 15-20%).",
+        "Lead me Through Grace now grants 12-15% increased Spirit (from 10-15%).",
+        "Lurk in the Shadows now grants 5-7 Maximum Darkness (previously 4 to 5).",
+        "Grasp of the Void now grants 25-30% increased Cooldown Recovery Speed (from 20-30%).",
+        "Weapon Mastery: Consideration now grants 13-15% base block chance (from 8-10%).",
+        "Endless Munitions now grants 50% Surpassing Chance to fire an additional Projectile (from 40-50%).",
+        "Called Shots now grants 35-40% increased Mark Effect (from 25-30%).",
+        "Thrilling Chase now grants 20-25% chance to double the effect of Frenzy Charges (from 15-20%).",
+        "Sustainable Practices now grants 25-30% of Evasion Rating also grants Elemental Damage Reduction (from 15-20%).",
+        "Relentless Pursuit now grants 35-50% reduced effect of slows on you (from 25-40%).",
+        "Running Assault now grants 15-20% reduced Movement Speed Penalty while Moving (from 10 to 15%).",
+        "Altered Flesh now grants 8-10% of Physical Damage taken as Fire Damage (from 6-10%).",
+        "Sunder the Flesh now grants +2.5-3.5% base critical strike chance for spells (from 1.5-3).",
+        "Vitality Siphon now grants 7-8% of Spell Damage Leeched as Life (from 5-7.5%).",
+        "Sanguimancy now grants 50% of mana costs converted to life costs (from 30-50%).",
+        "Whispers of the Flesh now grants 100% reduced Life Regeneration to Cursed enemies (from 50-100%).",
+        "Grasping Wounds now grants 10-12% of Life Loss from Hits is prevented and then lost over 4 seconds (from 6-10%).",
+        "Crimson Power now grants Maximum Life equal to 30-40% of Energy Shield on equipped Body Armour (from 15-30%).",
+        "Sanguine Tides now grants 50-66% increased life leech (from 50%).",
+        "Rupture the Soul now grants 10% chance for cursed enemies to explode (from 6%).",
+        "Price of Power now grants 15-20% more Spell Damage if you consume a Power Charge (from 10-15%).",
+        "Soulless Form now grants Regenerate Mana equal to 0.5% of maximum Life per second (from 0.33%)",
+        "Harmony Within now grants 30-40% of Damage is removed from Mana before Life (from 15-30%).",
+        "Unnamed Heartwood now grants 80-100% Totem Mana Cost Efficiency (from 50-100%).",
+        "Furious Wellspring now grants 8-10 Maximum rage (from 6-10).",
+        "Sacred Flow now grants 15-20 Spirit per Empty Charm Slot (from 12-18).",
+        "Turning of the Seasons now grants Gain 15-18% of Damage as extra Damage of a random Element (from 10-15%).",
+        "Force of Will now grants 12-15% increased Effect of Arcane Surge per 10% missing Mana (from 8-10%).",
+        "Refracted Infusion now grants 50% chance for an extra Infusion (from 30-50%).",
+        "Strike Twice now grants 40%-50% increased Shock Magnitude (from 30-40%).",
+        "Heavy Snows now grants 40-50% increased Magnitude of Chill (from 30-40%).",
+        "Kelari's Malediction now grants 50-60% increased Blind Effect (from 30-50%).",
+        "Kelari's Judgement now grants 80-100% increased Stun buildup for minions (from 50-100%).",
+        "The Fourth Teaching now grants 18-20% more Energy Shield Recharge while on Low Energy Shield (from 14-20%).",
+        "Sacred Rituals now grants 20-25% of your current Energy Shield is added to your Armour (from 15-20%).",
+        "Varashta's Intuition now grants 50% of Elemental Damage is taken from Mana before Life (from 30-50%).",
+        "Precision now grants 10-12% of Accuracy Rating as Physical Damage (from 8-11%).",
+        "Threads of Chaos now grants 15-20% increased Damage per Elemental Ailment on the enemy (from 10-15%).",
+        "Into the Breach now grants 20-30% chance to gain an additional Remnant (from 15-25%).",
+        "Lucid Dreaming now grants 30-35% increased Remnant Effect (from 25-35%).",
+        "Chayula's Gift now grants 8-10% of Physical Damage taken as Chaos Damage (from 5-10%).",
+        "Herald of the Dreamer now grants 60-70% increased Damage with Herald Skills (from 40-60%).",
+        "Keeper of the Flame now grants 50-60% increased Companion Damage (from 40-60%).",
+        "Grasp of the Void now grants 50-60% increased Damage with Shades (from 40-60%).",
+        "Way of the Stonefist now grants 60-70% increased unarmed Damage (from 40-60%).",
+        "Hollow Form now grants 20-25% Chance to gain an additional Power Charge (from 15-25%).",
+        "I am the Thunder now grants Gain 12-15% of Damage as extra Lightning Damage (from 5-10%).",
+        "I am the Blizzard now grants Gain 12-15% of Damage as extra Cold Damage (from 5-10%).",
+        "Unbound Avatar now grants 40-45% increased Elemental Damage (from 20-30%).",
+        "Protect me from Harm now grants Gain 16-20% of Evasion as extra Armour (from 12-18%).",
+        "The Soul Springs Eternal now grants 30-40% Reservation Efficiency of Meta Skills (from 20-30%).",
+        "Elemental Expression now grants 10-12% increased Strength/Dexterity/Intelligence (from 7-10%).",
+        "Stone Skin now grants 20-24% more Armour from Equipped Body Armour (from 16-24%).",
+        "Mysterious Lineage now grants 10-12% increased Maximum Life (from 4-6%).",
+        "Crushing Impacts now grants 10-12% more Damage against Stunned enemies (from 8-10%).",
+        "Mountain Splitter now grants 20-25% Aftershock area of effect (from 15-25%).",
+        "Earthbreaker now grants 15-18% Surpassing Chance to Aftershock (from 10-15%).",
+        "Anvil's Weight now grants 50-60% increased Armour Broken (from 30-40%).",
+        "Wooden Wall now grants 10-14% damage taken from your Totem's Life before you (from 8-12%).",
+        "Jade Heritage now grants 5% Physical Damage Reduction (from 2-4%).",
+        "Warcaller's Bellow now deals 10-12% of Corpse Life as Physical Damage (from 5-8%).",
+        "Manifest Weapon now grants 40-50% increased Damage while a Companion is in your Presence (from 30-50%).",
+        "Hulking Form now grants \"Hulking Form\", which provides 7% increased Maximum Life, Gain 10% of Damage as Extra Physical Damage, and 10% increased Attack Area of Effect and does not stack. The previous version had technical issues and had to be replaced. Existing Items will automatically be updated.",
+        "Fixed a bug causing the Pyromantic Pact Prospero's Coin to not function."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_redbeak",
+      "entity_type": "unique",
+      "name": "Redbeak",
+      "aliases": [
+        "赤紅短刃",
+        "赤红短刃"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added Verisium Upgrades to the following Unique Weapons:",
+      "details": [
+        "Redbeak"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_seske_s_spoon",
+      "entity_type": "unique",
+      "name": "Seske's Spoon",
+      "aliases": [
+        "塞丝克的汤匙",
+        "瑟丝可的汤匙",
+        "瑟絲可的湯匙"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added Verisium Upgrades to the following Unique Weapons:",
+      "details": [
+        "Seske's Spoon"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_viper_s_pledge",
+      "entity_type": "unique",
+      "name": "Viper's Pledge",
+      "aliases": [
+        "毒蛇之誓"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added Verisium Upgrades to the following Unique Weapons:",
+      "details": [
+        "Viper's Pledge"
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_winter_s_bite",
+      "entity_type": "unique",
+      "name": "Winter's Bite",
+      "aliases": [
+        "寒冬啮蚀",
+        "寒冬噬咬",
+        "寒冬嚙蝕"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Added Verisium Upgrades to the following Unique Weapons:",
+      "details": [
+        "Winter's Bite",
+        "The Winter's Bite unique dagger can now only cause a guaranteed freeze on each enemy once."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "unique:ggg_24252_zalatl_s_ire",
+      "entity_type": "unique",
+      "name": "Zalatl's Ire",
+      "aliases": [
+        "扎拉迪之怒",
+        "札尔特之怒",
+        "札爾特之怒"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "Enabled the Unique Talisman Zalatl's Ire to drop.",
+      "details": [
+        "Enabled the Unique Talisman Zalatl's Ire to drop."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
       "id": "unique:gloomform",
       "entity_type": "unique",
       "name": "Gloomform",
@@ -13613,7 +15863,7 @@
       "renamed_from": null,
       "summary": "No longer regenerates 2.5-5% Runic Ward/s or converts 100% Ward to Guard; now loses 50% Current Runic Ward when effect ends to gain 200% of that amount as Guard for 10s.",
       "details": [
-        "No longer has Renegerate 2.5-5% of maximum Runic Ward per second during Effect, or Gain Guard equal to Current Runic Ward for 10 seconds when Effect ends.",
+        "No longer has Regenerate 2.5-5% of maximum Runic Ward per second during Effect, or Gain Guard equal to Current Runic Ward for 10 seconds when Effect ends.",
         "Now has Lose 50% of Current Runic Ward when effect ends to gain 200% of that amount as Guard for 10 seconds."
       ],
       "pob2_0_5_status": "stale_in_0_5",

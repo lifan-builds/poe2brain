@@ -419,6 +419,7 @@ def test_audit_restores_boss_resistance_and_lists_unparsed_mods(
     svc.equip_item(
         "Rarity: NORMAL\nGargantuan Life Flask", target_slot="Flask 1", slot=slot, active=True
     )
+    svc.set_config({}, custom_mods="+1 Charm Slot", slot=slot)
     svc.equip_item("Rarity: NORMAL\nStone Charm", target_slot="Charm 1", slot=slot, active=True)
     for keep, stripped in [("flasks", "Charm 1"), ("charms", "Flask 1")]:
         flags = {f.flag for f in svc.audit_build(slot, keep=[keep]).stripped_flags}

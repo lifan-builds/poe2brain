@@ -11,6 +11,23 @@ return function(ctx)
 	local dkjson = ctx.dkjson
 	local methods = ctx.methods
 
+	-- Headless planner files may list a future charm before the belt or
+	-- weapon set granting its slot. Preserve the item but never apply its buff.
+	function common.classes.ItemsTab:ReconcileCharmSlots(limit)
+		self.activeItemSet.charmLimit = limit
+		local changed = false
+		for i = limit + 1, 6 do
+			local slot = self.slots["Charm " .. i]
+			if slot and slot.active then
+				slot.active = false
+				self.activeItemSet[slot.slotName].active = false
+				slot.controls.activate.state = false
+				changed = true
+			end
+		end
+		return changed
+	end
+
 	-- Some character exporters count granted skill gems alongside socketed augments.
 	-- One unknown rune makes PoB infer rune effects from the already-scaled item text.
 	do
@@ -344,6 +361,9 @@ return function(ctx)
 						variantEffectId = docVariantByKey[nodeId]
 							or docVariantByKey[tostring(nodeId)]
 							or (sid and (docVariantByKey[sid] or docVariantByKey[tostring(sid):lower()]))
+					end
+					if node.isOnlyWeaponSet and not (wset and wset >= 1 and wset <= 3) then
+						error("Passive " .. nodeId .. " requires a weapon set", 0)
 					end
 					if node.isMultipleChoice and variantEffectId then
 						choices[node] = variantEffectId
@@ -1033,13 +1053,34 @@ return function(ctx)
 		local result = ctx.replaceSlotBuild(slotName, function()
 			ctx.resetEngineToNewBuild(params.name or charData.name or slotName)
 			ctx.build.importTab:ImportPassiveTreeAndJewels(charData)
-			-- ImportTab uses passives.quest_stats. An omitted list gives no evidence of campaign completion.
+			-- The API can include both passive hashes and aggregate legacy stats.
+			ctx.applyQuestInputs(params.questInputs or {}, true)
 			ctx.setPoe2BrainMeta({ preserveQuestRewards = true })
 			ctx.build.calcsTab:BuildOutput()
 			ctx.build.importTab:ImportItemsAndSkills(charData)
 			ctx.refreshBuild()
 		end, "Could not import GGG character")
 		return result.stats
+	end
+
+	-- PoB matches a granted group by source, slot and skill. A new item id
+	-- changes only the source when replacing like for like. Reuse the group
+	-- before recalculation so its linked supports, settings and position survive.
+	function ctx.equipWithGrants(ctrl, item)
+		local previous = ctx.build.itemsTab.items[ctrl.selItemId]
+		if previous and #item.grantedSkills > 0 then
+			for _, group in ipairs(ctx.build.skillsTab.socketGroupList) do
+				if group.slot == ctrl.slotName and group.source == previous.modSource then
+					for _, grant in ipairs(item.grantedSkills) do
+						if group.gemList[1].skillId == grant.skillId then
+							group.source, group.sourceItem = grant.source, item
+							break
+						end
+					end
+				end
+			end
+		end
+		ctrl:SetSelItemId(item.id)
 	end
 
 	methods.equip_item = function(params)
@@ -1064,7 +1105,7 @@ return function(ctx)
 		build.itemsTab:AddItem(item, true)
 		local slots = params.replaceShared and ctx.sharedWeaponSlots(targetSlot) or { targetSlot }
 		for _, slot in ipairs(slots) do
-			build.itemsTab.slots[slot]:SetSelItemId(item.id)
+			ctx.equipWithGrants(build.itemsTab.slots[slot], item)
 		end
 		if params.active ~= nil then
 			build.itemsTab.slots[targetSlot].active = (params.active == true)

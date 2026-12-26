@@ -36,6 +36,7 @@ def compute_gem_stat_requirement(
     req = _lua_round(raw) + 4
     return 0 if req < 8 else req
 
+
 GENERATED_UNIQUE_SPECS: list[tuple[str, str, str, list[str], list[str]]] = [
     (
         "Against the Darkness",
@@ -164,12 +165,15 @@ def parse_pob_uniques(
     if not uniques_dir.exists():
         return rows
     block_re = re.compile(r"\[\[(.*?)\]\]", re.S)
-    variant_tag_re = re.compile(r"^\{variant:([0-9,]+)\}")
+    version_tag_re = re.compile(r"\{version:([0-9,]+)\}")
+    variant_tag_re = re.compile(r"\{variant:([0-9,]+)\}")
     tags_prefix_re = re.compile(r"\{tags:[^}]+\}")
     icon_map = ee2_unique_icons or {}
 
     meta_header_prefixes = (
         "Variant:",
+        "Version:",
+        "Selected Version:",
         "Source:",
         "League:",
         "Has Alt Variant",
@@ -194,6 +198,10 @@ def parse_pob_uniques(
                 continue
             name = lines[0]
 
+            versions = [
+                line.split(":", 1)[1].strip() for line in lines if line.startswith("Version:")
+            ]
+            current = versions.index("Current") + 1 if "Current" in versions else len(versions)
             variants: list[str] = []
             selected_variants: set[int] = set()
             source_parts: list[str] = []
@@ -246,6 +254,15 @@ def parse_pob_uniques(
             for ln in lines[1:]:
                 if ln.startswith(meta_header_prefixes):
                     continue
+                version = version_tag_re.search(ln)
+                if version:
+                    if str(current) not in version[1].split(","):
+                        # PoB counts physical implicit lines before selecting a version.
+                        if in_implicits:
+                            implicit_count -= 1
+                            in_implicits = len(implicits) < implicit_count
+                        continue
+                    ln = version_tag_re.sub("", ln)
                 if ln.startswith("LevelReq:"):
                     try:
                         req_level = int(ln.split(":", 1)[1].strip())
@@ -264,7 +281,7 @@ def parse_pob_uniques(
                         implicit_count = 0
                     continue
 
-                vm = variant_tag_re.match(ln)
+                vm = variant_tag_re.search(ln)
                 if vm and allowed_variants is not None:
                     mod_variants = {int(x) for x in vm.group(1).split(",") if x.isdigit()}
                     if not (mod_variants & allowed_variants):
@@ -285,7 +302,11 @@ def parse_pob_uniques(
                     if len(implicits) >= implicit_count:
                         in_implicits = False
                 else:
-                    explicits.append(ln)
+                    # Some multi-line modifiers are split at a verb in PoB's display text.
+                    if explicits and explicits[-1].endswith(" to gain"):
+                        explicits[-1] += " " + ln
+                    else:
+                        explicits.append(ln)
 
             if not base_type:
                 continue

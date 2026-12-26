@@ -398,6 +398,7 @@ return function(ctx)
 		local build = mainObj.modes["BUILD"]
 		ctx.build = build
 		build.viewMode = "NOTES"
+		if ctx.applyQuestInputs(build.configTab.input, true) then refreshBuild() end
 		local remap = ctx.bindImportedGrantedSkills()
 		local unmodeled, renamed
 		local sourceGroup, confirmed, unresolvedEq, unresolvedSk, unplacedChakra, ambiguousGrants, preserveQuestRewards
@@ -819,9 +820,9 @@ return function(ctx)
 	end
 
 	local CAMPAIGN_DONE_LEVEL = 65
-	local function claimFixedCampaignQuests()
+	local function claimFixedCampaignQuests(planning)
 		local build = ctx.build
-		if build.characterLevel < CAMPAIGN_DONE_LEVEL then return end
+		if not planning and build.characterLevel < CAMPAIGN_DONE_LEVEL then return end
 
 		-- A partial selection records player progress. Only repair fully unchecked exports.
 		local quests = ctx.extractQuestRewardsInfo()
@@ -840,7 +841,9 @@ return function(ctx)
 			config.input[q.key] = true
 			rewards[i] = q.reward
 		end
+		ctx.applyQuestInputs(config.input)
 		config:BuildModList()
+		if planning then return end
 		refreshBuild()
 		config.campaignRewardWarning = string.format(
 			"Enabled %d fixed campaign quest rewards left unselected in the export "
@@ -1109,6 +1112,7 @@ return function(ctx)
 	ctx.parseAdditionalTextWeaponSets = parseAdditionalTextWeaponSets
 	ctx.reconstructItemRawFromBuildNote = reconstructItemRawFromBuildNote
 	ctx.applyCharacterOptions = applyCharacterOptions
+	ctx.claimFixedCampaignQuests = claimFixedCampaignQuests
 	ctx.replaceSlotBuild = replaceSlotBuild
 	ctx.resolveCompatibleSlot = resolveCompatibleSlot
 end

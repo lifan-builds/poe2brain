@@ -114,6 +114,9 @@ return function(ctx, core, parseOverlay10ModLine)
 	do
 		if type(modLib) == "table" and type(origParseMod) == "function" then
 			modLib.parseMod = function(line, isComb)
+				if core.upstreamHandlesIndomitableWill then
+					line = line:gsub("^Gain additional Stun Threshold equal to (%d+)%% of maximum Energy Shield$", "Add %1%% of maximum Energy Shield to your Stun Threshold")
+				end
 				if isPatch10OverlayActive(ctx.build) and parseOverlay10ModLine then
 					local customList = parseOverlay10ModLine(line)
 					if customList then

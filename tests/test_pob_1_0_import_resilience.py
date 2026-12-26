@@ -977,6 +977,7 @@ Implicits: 1
         xml.replace("Implicits: 1\n+1 to Trap Limit", "Implicits: 0"), slot="base"
     )
     actual = service.load_build(xml, slot="trap_limit")
+    assert base.active_trap_limit == 7
     assert actual.active_trap_limit == base.active_trap_limit + 1
     assert "+1 to Trap Limit" not in [
         item.line for item in service.audit_build("trap_limit").unparsed_modifiers

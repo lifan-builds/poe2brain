@@ -314,7 +314,8 @@ CREATE TABLE patch_1_0_deltas (
     details_json TEXT NOT NULL DEFAULT '[]',
     pob2_0_5_status TEXT NOT NULL,
     source_section TEXT NOT NULL,
-    source_url TEXT NOT NULL
+    source_url TEXT NOT NULL,
+    patch TEXT NOT NULL
 );
 CREATE INDEX idx_patch_1_0_deltas_type ON patch_1_0_deltas(entity_type);
 CREATE INDEX idx_patch_1_0_deltas_name ON patch_1_0_deltas(lower(name));

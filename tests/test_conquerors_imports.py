@@ -247,7 +247,7 @@ def test_grasping_wounds_spends_runic_ward_on_lethal_hits(build_service: BuildSe
     xml = """<PathOfBuilding2>
     <Build targetVersion="0_1" level="91" characterLevelAutoMode="false"/>
     <Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="2"
-        nodes="3165,8415,59822,56162"/></Tree>
+        nodes="3165,8415,59822,56162,17386,48343,9654,34570,49308,49123,14354,46213,55625"/></Tree>
     <Items activeItemSet="1"><Item id="1">
 Rarity: NORMAL
 Runeforged Bound Sandals

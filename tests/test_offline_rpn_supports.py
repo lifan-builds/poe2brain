@@ -381,7 +381,8 @@ def test_missing_rpn_rule_gap_limits_and_unobtainable_with_support() -> None:
 
     # Known gem in `gems` catalog without an RPN rule row reports explicit gap (not "Unknown")
     with pytest.raises(LookupError, match="no offline RPN rule row"):
-        svc.match_skills_for_support("Break Posture")
+        svc.match_skills_for_support("Unbreakable")
+    assert svc.match_skills_for_support("Break Posture").total_compatible > 0
     with pytest.raises(LookupError, match="Unknown support gem"):
         svc.match_skills_for_support("DefinitelyNotARealPoE2Gem999")
 

@@ -268,7 +268,11 @@ def apply_unique_mods_overlay(
     cur.execute(UNIQUE_MOD_SOURCES_DDL)
     if not overlay:
         return 0
-    owned = {r[0] for r in cur.execute("SELECT unique_id FROM unique_mod_sources")}
+    owned = {
+        r[0] for r in cur.execute(
+            "SELECT unique_id FROM unique_mod_sources WHERE mod_source=?", (UNIQUE_MOD_SOURCE,)
+        )
+    }
     applied = 0
     for name, entry in overlay["uniques"].items():
         rows = cur.execute(

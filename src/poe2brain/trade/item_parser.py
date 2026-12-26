@@ -23,6 +23,7 @@ from poe2brain.trade.clipboard import (
     BASE_SKILL_LINES,
     HELP_TEXT_PREFIXES,
     ITEM_CLASS_TO_CATEGORY,
+    _extract_named_runes,
     _split_sections,
     stat_lookup_text,
 )
@@ -682,6 +683,7 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
 
         raw_text = normalize_zh_item_clipboard(raw_text)
     sections = _split_sections(raw_text)
+    named_runes = _extract_named_runes(sections)
     if not sections:
         raise ValueError("Empty clipboard item text")
 
@@ -784,7 +786,7 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
     crit_chance: float | None = None
     reload_time: float | None = None
     rune_sockets = 0
-    socketed_runes: list[str] = []
+    socketed_runes = named_runes.copy()
     gem_sockets: int | None = None
     spirit_reservation: int | None = None
     waystone_revives: int | None = None
@@ -831,7 +833,7 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
                 side = AffixSide.SKILL
 
         is_bonded = clean_text.startswith("Bonded:")
-        if eff_domain == ModDomain.RUNE and not is_bonded:
+        if eff_domain == ModDomain.RUNE and not is_bonded and not named_runes:
             socketed_runes.append(clean_text)
 
         match_dom = (
@@ -1242,6 +1244,8 @@ def parse_clipboard_item(raw_text: str, bundle: EE2Bundle | None = None) -> Pars
     parsed.suffix_count = enrich_dict.get("suffix_count")
     parsed.open_prefixes = enrich_dict.get("open_prefixes")
     parsed.open_suffixes = enrich_dict.get("open_suffixes")
+    parsed.extra_suffixes = enrich_dict["extra_suffixes"]
+    parsed.crafted_modifier_limit = enrich_dict["crafted_modifier_limit"]
     parsed.divine_reroll_upside = bool(enrich_dict.get("divine_reroll_upside", False))
     parsed.craft_verdict = enrich_dict.get("craft_verdict")
     return parsed

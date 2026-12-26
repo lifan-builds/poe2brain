@@ -414,6 +414,18 @@ _CN_PROPERTIES = {
     "符文保護": "Runic Ward",
     "格挡几率": "Block chance",
     "区域等级": "Area Level",
+    "區域等級": "Area Level",
+    "引路石階級": "Waystone Tier",
+    "引路石等階": "Waystone Tier",
+    "可復活次數": "Revives Available",
+    "引路石掉落機率": "Waystone Drop Chance",
+    "物品稀有度": "Item Rarity",
+    "物品数量": "Item Quantity",
+    "物品數量": "Item Quantity",
+    "怪物群大小": "Pack Size",
+    "赋予技能": "Grants Skill",
+    "賦予技能": "Grants Skill",
+    "授予技能": "Grants Skill",
     "引路石阶级": "Waystone Tier",
     "引路石等阶": "Waystone Tier",
     "可复活次数": "Revives Available",
@@ -431,6 +443,8 @@ _CN_DOMAINS = {
     "固有": "implicit",
     "附魔": "enchant",
     "工艺": "crafted",
+    "工藝": "crafted",
+    "破裂的": "fractured",
 }
 _CN_REQ_KEYS = {
     "等级": "Level",
@@ -474,8 +488,18 @@ def normalize_zh_item_clipboard(raw_text: str) -> str:
             else:
                 out_lines.append(_zh_requirements(req))
             continue
-        if in_header and (tier := re.fullmatch(r"引路石[（(]\s*(?:阶级\s*)?(\d+)\s*阶?[）)]", s)):
+        if in_header and (tier := re.fullmatch(
+            r"引路石[（(]\s*(?:[阶階][级級]\s*)?(\d+)\s*[阶階]?[）)]", s)):
             out_lines.append(f"Waystone (Tier {tier[1]})")
+            continue
+        if s.startswith("{"):
+            s = s.translate(str.maketrans("（）：「」“”", '():""""'))
+            s = re.sub(r"(?:阶级|階級|等阶|等階|階層|層級)\s*:", "Tier:", s)
+            s = re.sub(r"前[缀綴](?:[词詞][缀綴])?", "Prefix Modifier", s)
+            s = re.sub(r"[后後][缀綴](?:[词詞][缀綴])?", "Suffix Modifier", s)
+            for key, domain in _CN_DOMAINS.items():
+                s = s.replace("{ " + key, "{ " + domain.title() + " ")
+            out_lines.append(s)
             continue
         suffix = ""
         s_body = s
@@ -509,6 +533,10 @@ def normalize_zh_item_clipboard(raw_text: str) -> str:
             compact_k = re.sub(r"\s+", "", raw_k)
             val = raw_v.strip()
 
+            if compact_k == "符文":
+                name = get_locale_catalog().zh_to_augment.get(val, val)
+                out_lines.append(f"Rune: {name}")
+                continue
             if compact_k in ("物品類別", "物品类别", "物品種類", "物品种类"):
                 out_lines.append(f"Item Class: {ZH_ITEM_CLASS_MAP.get(val, val)}")
                 continue
@@ -573,6 +601,12 @@ def normalize_zh_item_clipboard(raw_text: str) -> str:
         if in_header:
             out_lines.append(line)
             continue
+        fixed = re.search(
+            r"\s*[—-]\s*(?:不可调整的数值|不可調整的數值|不可变数值|不可變數值|"
+            r"数值无法改变|數值無法改變)$", s_body)
+        if fixed:
+            s_body = s_body[:fixed.start()]
+            suffix = " — Unscalable Value" + suffix
         out_lines.append(canonical_item_modifier(s_body) + suffix)
 
     return "\n".join(out_lines)

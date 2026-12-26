@@ -277,7 +277,7 @@ def test_bundled_tree_1_0_lua_gz_exists_and_inflates() -> None:
     ):
         assert marker in raw
     assert raw.count("sinister=true") == 6
-    assert raw.count("isMultipleChoiceVariant=true") == 15
+    assert raw.count("isMultipleChoiceVariant=true") == 21
 
 
 def test_live_pob2_tree_1_0_overlay_classes_keystones_and_self_retire(
