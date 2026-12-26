@@ -1210,7 +1210,8 @@ def _refresh_passive_unlock_constraints(
     for raw_id, nd in raw_nodes.items():
         if not isinstance(nd, dict):
             continue
-        if flags_only and nd.get("isOnlyWeaponSet"):
+        # Migrate legacy rows once. An existing paired export owns its flags.
+        if (flags_only or "is_only_weapon_set" not in cols) and nd.get("isOnlyWeaponSet"):
             cur.execute(
                 "UPDATE passive_nodes SET is_only_weapon_set=1 WHERE node_id=?",
                 (str(nd.get("skill") or raw_id),),
@@ -1841,7 +1842,7 @@ def refresh_direct_datc64_bundled_tables(
                 "ALTER TABLE passive_nodes ADD COLUMN "
                 "unlock_constraint_json TEXT NOT NULL DEFAULT '{}'"
             )
-        if "is_only_weapon_set" not in cols:
+        if tree_json is not None and "is_only_weapon_set" not in cols:
             cur.execute(
                 "ALTER TABLE passive_nodes ADD COLUMN is_only_weapon_set INTEGER NOT NULL DEFAULT 0"
             )
