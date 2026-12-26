@@ -474,7 +474,8 @@ def test_health_reports_unreadable_catalog(engine, monkeypatch):
     assert not body["gamedata_db_ready"] and body["delta_patch"] is None
 
 
-def test_workbench_reports_older_daemon(service, monkeypatch):
+@pytest.mark.parametrize("missing", ["unparsedModifiers", "validForSlot"])
+def test_workbench_reports_older_daemon(service, monkeypatch, missing):
     from poe2brain.pob.bridge import Pob2BridgeError
 
     call = service.bridge.call
@@ -482,9 +483,20 @@ def test_workbench_reports_older_daemon(service, monkeypatch):
     def old(method, params=None, **kwargs):
         data = call(method, params, **kwargs)
         if method == "get_build_summary":
-            return {k: v for k, v in data.items() if k != "unparsedModifiers"}
+            if missing == "validForSlot":
+                return {**data, "items": [{"slot": "Ring 1"}]}
+            return {k: v for k, v in data.items() if k != missing}
         return data
 
     monkeypatch.setattr(service.bridge, "call", old)
-    with pytest.raises(Pob2BridgeError, match="poe2 pob daemon stop"):
+    with pytest.raises(Pob2BridgeError, match="POE2BRAIN_POB_SOCKET"):
         service.inspect_build(diagnose=True)
+
+
+def test_health_survives_invalid_runtime_marker(engine, monkeypatch, tmp_path):
+    from poe2brain.pob.bootstrap import POB2_COMMIT_MARKER_FILENAME
+
+    monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(tmp_path))
+    (tmp_path / POB2_COMMIT_MARKER_FILENAME).write_bytes(b"\xff")
+    health = engine.handle_request("GET", "/api/health", {}).json()
+    assert health["ok"] and not health["pob2_runtime_ready"] and health["pob2_commit"] is None

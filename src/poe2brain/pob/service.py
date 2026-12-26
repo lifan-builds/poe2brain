@@ -780,10 +780,13 @@ class BuildService:
         if diagnose:
             params.update(includeWeaponSwap=True, includeItemRaw=True, diagnose=True)
         raw = self.bridge.call("get_build_summary", params)
-        if diagnose and "unparsedModifiers" not in raw:
+        if diagnose and (
+            "unparsedModifiers" not in raw
+            or any("validForSlot" not in item for item in raw["items"])
+        ):
             raise Pob2BridgeError(
-                "This PoB2 daemon predates build diagnosis. Save open builds, "
-                "run poe2 pob daemon stop, then restart the web studio."
+                "This PoB2 daemon needs an update. Save open builds and restart the daemon "
+                "connected to this studio (POE2BRAIN_POB_SOCKET if set), then reopen the studio."
             )
         typed_stats = _to_build_stats(
             raw.get("stats") or {},

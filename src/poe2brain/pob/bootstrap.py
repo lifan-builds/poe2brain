@@ -148,7 +148,7 @@ def _read_commit_marker(marker_path: Path) -> str | None:
         return None
     try:
         raw = marker_path.read_text(encoding="utf-8").strip()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     if not raw:
         return None
