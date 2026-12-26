@@ -67,6 +67,27 @@ def _dir_size_bytes(path: Path) -> int:
     return total
 
 
+def local_engine_status() -> dict[str, Any]:
+    """Share only local runtime metadata, without probing clients, network or cache size."""
+    from poe2brain.pob.bootstrap import is_pob2_commit_current, read_pob2_manifest_commit
+
+    paths = get_pob2_paths()
+    tree = detect_local_pob2_tree_version()
+    return {
+        "game_realm": get_game_realm(),
+        "gamedata_db_ready": get_gamedata_db_path().is_file() and POE2_PATCH != "unknown",
+        "pob2_runtime_ready": paths.is_ready,
+        "pob2_commit": read_pob2_manifest_commit(paths),
+        "pob2_commit_matches_pinned": is_pob2_commit_current(paths),
+        "pob2_tree_version": tree,
+        "pob2_tree_matches_patch": bool(
+            tree
+            and parse_version_tuple(tree.replace("_", "."))[:2]
+            == parse_version_tuple(POE2_PATCH)[:2]
+        ),
+    }
+
+
 def run_doctor(
     *,
     repo_dir: Path | None = None,
@@ -74,25 +95,22 @@ def run_doctor(
     home: Path | None = None,
 ) -> dict[str, Any]:
     """Diagnose local poe2brain paths, uv, PoB2 runtime, AI clients, and optional CN network."""
-    from poe2brain.pob.bootstrap import (
-        is_pob2_commit_current,
-        is_pob2_slim,
-        read_pob2_manifest_commit,
-    )
+    from poe2brain.pob.bootstrap import is_pob2_slim
 
     root = (repo_dir or REPO_ROOT).resolve()
     cwd = Path.cwd().resolve()
     cache_dir = get_cache_dir()
     db_path = get_gamedata_db_path()
     pob_paths = get_pob2_paths()
-    pob_commit = read_pob2_manifest_commit(pob_paths)
-    pob_commit_ok = is_pob2_commit_current(pob_paths)
+    local = local_engine_status()
+    pob_commit = local["pob2_commit"]
+    pob_commit_ok = local["pob2_commit_matches_pinned"]
     pob_slim = is_pob2_slim(pob_paths)
-    pob_tree_version = detect_local_pob2_tree_version()
+    pob_tree_version = local["pob2_tree_version"]
     pob_tree_native_1_0 = bool(
         pob_tree_version and parse_version_tuple(pob_tree_version.replace("_", "."))[:2] >= (1, 0)
     )
-    realm = get_game_realm()
+    realm = local["game_realm"]
     upgrade_cmd = format_upgrade_command(root, realm=realm)
     uv_exe = resolve_uv_executable()
     uv_found = uv_exe != "uv" or shutil.which("uv") is not None
@@ -107,7 +125,7 @@ def run_doctor(
         command = "uvx --from poe2brain poe2"
     cn = " --cn" if realm == GameRealm.CN else ""
     bootstrap = f"{command} bootstrap pob2{cn}"
-    db_ready = db_path.is_file() and POE2_PATCH != "unknown"
+    db_ready = local["gamedata_db_ready"]
     offline = os.getenv("UV_OFFLINE", "").lower() in ("true", "1")
     if offline:
         issues.append(
@@ -257,7 +275,7 @@ def run_doctor(
 
     return {
         "version": __version__,
-        "game_realm": realm,
+        **local,
         "ok": len(issues) == 0,
         "patch": POE2_PATCH,
         "default_league": None if realm == GameRealm.CN else DEFAULT_LEAGUE,
@@ -267,11 +285,6 @@ def run_doctor(
         "cwd": str(cwd),
         "pyproject_in_cwd": (cwd / "pyproject.toml").is_file(),
         "uv_path": uv_exe if uv_found else None,
-        "gamedata_db_ready": db_ready,
-        "pob2_runtime_ready": pob_paths.is_ready,
-        "pob2_commit": pob_commit,
-        "pob2_commit_matches_pinned": pob_commit_ok,
-        "pob2_tree_version": pob_tree_version,
         "pob2_tree_native_1_0": pob_tree_native_1_0,
         "pob2_slim": pob_slim,
         "cache_dir": str(cache_dir),
