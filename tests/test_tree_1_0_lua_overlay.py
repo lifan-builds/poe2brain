@@ -267,6 +267,16 @@ def test_sync_gamedata_refreshes_tree_1_0_lua_gz_from_ggg_json(tmp_path: Path) -
     assert "isMultipleChoiceVariant=true" in raw_lua
 
 
+def test_compressed_wrapped_tree_compiles_same_archive(tmp_path: Path) -> None:
+    payload = _synthetic_ggg_1_0_payload()
+    source = tmp_path / "tree.JSON.GZ"
+    source.write_bytes(gzip.compress(json.dumps({"passiveSkillTreeData": payload}).encode()))
+    stats = sync_gamedata._maybe_refresh_tree_1_0_lua_gz(source, "1_0", tmp_path)
+    assert stats is not None and stats["nodes"] == 8
+    expected = "return " + serialize_lua_value(compile_ggg_1_0_tree_table(payload)) + "\n"
+    assert gzip.decompress((tmp_path / TREE_1_0_LUA_GZ_FILENAME).read_bytes()).decode() == expected
+
+
 def test_bundled_tree_1_0_lua_gz_exists_and_inflates() -> None:
     gz_path = BUNDLED_DATA_DIR / TREE_1_0_LUA_GZ_FILENAME
     assert gz_path.is_file(), f"Missing bundled {gz_path}"

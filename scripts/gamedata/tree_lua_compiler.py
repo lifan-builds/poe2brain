@@ -13,7 +13,6 @@ detects it on disk and yields 100% to upstream with zero hooks.
 from __future__ import annotations
 
 import gzip
-import json
 import math
 import os
 import re
@@ -599,10 +598,9 @@ def is_ggg_1_0_tree_export_payload(raw_payload: Mapping[str, Any]) -> bool:
 
 
 def compile_ggg_1_0_tree_lua_gz(
-    tree_json_path: Path, out_lua_gz_path: Path, *, weapon_set_ids: set[int] | None = None
+    raw: Mapping[str, Any], out_lua_gz_path: Path, *, weapon_set_ids: set[int] | None = None
 ) -> dict[str, int]:
     """Compile GGG 1.0.0 `data.json` into gzipped `data/tree_1_0.lua.gz` atomically."""
-    raw = json.loads(tree_json_path.read_text(encoding="utf-8"))
     tree_tbl = compile_ggg_1_0_tree_table(raw)
     for nid in weapon_set_ids or ():
         tree_tbl["nodes"][nid]["isOnlyWeaponSet"] = True

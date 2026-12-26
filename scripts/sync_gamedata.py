@@ -182,6 +182,7 @@ from gamedata.tree_parsers import (  # noqa: E402
     load_passive_tree_rows as load_passive_tree_rows,
 )
 from gamedata.tree_parsers import (  # noqa: E402
+    load_tree_payload,
     parse_passive_tree_bundle,
 )
 from gamedata.tree_parsers import (  # noqa: E402
@@ -215,22 +216,46 @@ def _maybe_refresh_tree_1_0_lua_gz(
     bundled_dir: Path,
     *,
     output: Path | None = None,
-    weapon_set_ids: set[int] | None = None,
+    cur: sqlite3.Cursor | None = None,
+    pob_data_dir: Path | None = None,
 ) -> dict[str, int] | None:
     """Refresh `bundled_dir/tree_1_0.lua.gz` when syncing from an official GGG 1.0 tree JSON."""
-    if tree_json_path is None or tree_json_path.suffix.lower() != ".json":
+    if tree_json_path is None or not tree_json_path.name.lower().endswith((".json", ".json.gz")):
         return None
     if not tree_json_path.is_file():
         return None
     ver_nums = [int(n) for n in re.findall(r"\d+", str(tree_version or ""))]
     if len(ver_nums) < 2 or (ver_nums[0], ver_nums[1]) < (1, 0):
         return None
-    raw = json.loads(tree_json_path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict) or not is_ggg_1_0_tree_export_payload(raw):
-        return None
-    return compile_ggg_1_0_tree_lua_gz(
-        tree_json_path,
+    return _compile_passive_archive(
+        load_tree_payload(tree_json_path),
+        bundled_dir,
         output or bundled_dir / TREE_1_0_LUA_GZ_FILENAME,
+        cur,
+        pob_data_dir,
+    )
+
+
+def _compile_passive_archive(
+    raw: dict,
+    bundled_dir: Path,
+    output: Path,
+    cur: sqlite3.Cursor | None,
+    pob_data_dir: Path | None,
+) -> dict[str, int] | None:
+    if not is_ggg_1_0_tree_export_payload(raw):
+        return None
+    # Supplement native weapon flags only when the export omits the field entirely.
+    weapon_set_ids = set()
+    if cur is not None and not any("isOnlyWeaponSet" in node for node in raw["nodes"].values()):
+        _refresh_passive_unlock_constraints(cur, bundled_dir, pob_data_dir, flags_only=True)
+        weapon_set_ids = {
+            int(row[0])
+            for row in cur.execute("SELECT node_id FROM passive_nodes WHERE is_only_weapon_set")
+        }
+    return compile_ggg_1_0_tree_lua_gz(
+        raw,
+        output,
         weapon_set_ids=weapon_set_ids,
     )
 
@@ -868,13 +893,13 @@ def build_database(
                 "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 passive_node_rows,
             )
-        tree_1_0_lua_gz_stats = _stage_passive_tree(
-            cur,
-            bundled_dir,
-            pob_data_dir,
+        tree_1_0_lua_gz_stats = _maybe_refresh_tree_1_0_lua_gz(
             resolved_tree.path,
             resolved_tree.tree_version,
-            staged_tree,
+            bundled_dir,
+            output=staged_tree,
+            cur=cur,
+            pob_data_dir=pob_data_dir,
         )
         fts_rows.extend(passive_fts_rows)
 
@@ -1105,32 +1130,6 @@ def _is_direct_datc64_db(db_path: Path) -> bool:
         return False
 
 
-def _stage_passive_tree(
-    cur: sqlite3.Cursor,
-    bundled_dir: Path,
-    pob_data_dir: Path | None,
-    source: Path | None,
-    version: str,
-    output: Path,
-) -> dict[str, int] | None:
-    # The selected export owns unlock rules. The GGG 1.0 JSON omits weapon-set
-    # flags entirely, so supplement only that missing field from the native tree.
-    if source is None or source.suffix != ".json":
-        return None
-    raw = json.loads(source.read_text(encoding="utf-8"))
-    if is_ggg_1_0_tree_export_payload(raw) and not any(
-        "isOnlyWeaponSet" in node for node in raw["nodes"].values()
-    ):
-        _refresh_passive_unlock_constraints(cur, bundled_dir, pob_data_dir, flags_only=True)
-    ids = {
-        int(row[0])
-        for row in cur.execute("SELECT node_id FROM passive_nodes WHERE is_only_weapon_set")
-    }
-    return _maybe_refresh_tree_1_0_lua_gz(
-        source, version, bundled_dir, output=output, weapon_set_ids=ids
-    )
-
-
 def _refresh_passive_unlock_constraints(
     cur: sqlite3.Cursor,
     bundled_dir: Path,
@@ -1160,7 +1159,6 @@ def _refresh_passive_unlock_constraints(
     from gamedata.tree_parsers import (
         _extract_unlock_constraint,
         find_cached_standalone_tree_json,
-        load_tree_payload,
     )
 
     tree_path: Path | None = None
@@ -1823,7 +1821,7 @@ def refresh_direct_datc64_bundled_tables(
                 "ALTER TABLE passive_nodes ADD COLUMN is_only_weapon_set INTEGER NOT NULL DEFAULT 0"
             )
         if tree_json is not None:
-            tree = json.loads(tree_json.read_text(encoding="utf-8"))
+            tree = load_tree_payload(tree_json)
             nodes, fts, anoints, classes, grants = parse_passive_tree_bundle(
                 tree, tree_version="1_0", tree_source=tree_source
             )
@@ -1941,8 +1939,8 @@ def refresh_direct_datc64_bundled_tables(
         _refresh_unique_rolls(cur, bundled_dir)
         overlay_meta = _apply_poe2db_overlays(cur, bundled_dir, zh_by_en_lower)
         _refresh_direct_gem_quality_stats(cur, pob_data_dir)
-        if tree_json:
-            _stage_passive_tree(cur, bundled_dir, pob_data_dir, tree_json, "1_0", staged_tree)
+        if tree_json is not None:
+            _compile_passive_archive(tree, bundled_dir, staged_tree, cur, pob_data_dir)
         else:
             _refresh_passive_unlock_constraints(cur, bundled_dir, pob_data_dir)
 
