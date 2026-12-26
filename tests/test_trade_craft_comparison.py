@@ -194,10 +194,11 @@ def test_synced_draws_recompute_the_second_pool_for_both_orders():
     )
     route = dict(base_ex=1, attempt_ex=1, continue_ex=1, rolls=spec)
     result = compare_route_costs(from_zero=route)["from_zero"]
-    assert result["continue_chance"] == pytest.approx(0.05569306930693)
-    assert result["success"] == pytest.approx(0.00312453620165756)
-    assert result["p90_ex"] == 1512
-    assert result["ev_ex"] == pytest.approx(657.919427599)
+    # Patch 1.0.1 changed ring damage, cast speed and life regeneration weights.
+    assert result["continue_chance"] == pytest.approx(0.05374738727978501)
+    assert result["success"] == pytest.approx(0.002880920742269229)
+    assert result["p90_ex"] == 1639
+    assert result["ev_ex"] == pytest.approx(712.878822783)
     assert result["base_breakeven_ex"] is None
     spec["targets"].reverse()
     assert compare_route_costs(from_zero=route)["from_zero"]["success"] == result["success"]

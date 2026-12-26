@@ -89,6 +89,7 @@ class CurrencyRule:
     min_mods: int = 0
     excludes_desecrated: bool = False
     adds_fractured: bool = False
+    adds_crafted: bool = False
     unmodeled_outcomes: bool = False
     item_classes: tuple[str, ...] = ()
     item_bases: tuple[str, ...] = ()
@@ -256,7 +257,7 @@ def _currency_constraints(
     from poe2brain.config import get_gamedata_db_path
 
     path = db_path or get_gamedata_db_path()
-    with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
+    with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         rows = db.execute(
             "SELECT id, definition_clean FROM keywords "
@@ -324,6 +325,7 @@ def parse_currency_text(
             removes=removes,
             guaranteed=guaranteed,
             adds_fractured="fractured" in (m["traits"] or ""),
+            adds_crafted="crafted" in (m["traits"] or ""),
             item_classes=() if m["what"] == "item" else (m["what"].title(),),
             item_bases=bases,
         )
@@ -429,7 +431,7 @@ def parse_currency_rule(lever: LeverLike, *, db_path: Path | None = None) -> Cur
 @lru_cache(maxsize=2)
 def _augment_caps(db_path: str) -> dict[str, tuple[int, int]]:
     effects = {}
-    with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as db:
+    with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         for name, raw in db.execute(
             "SELECT name, slot_effects_json FROM augments WHERE is_live_poe2"
         ):
@@ -447,8 +449,9 @@ def _augment_caps(db_path: str) -> dict[str, tuple[int, int]]:
 def rune_affix_bonuses(db_path: str, runes: Sequence[str]) -> tuple[int, int]:
     """These socket-limited effects can appear both by name and as combined rune stats."""
     effects = _augment_caps(db_path)
-    bonuses = {effects[name.casefold()] for name in runes if name.casefold() in effects}
-    return sum(s for s,_ in bonuses),sum(c for _,c in bonuses)
+    keys = {name.replace("’", "'").casefold() for name in runes}
+    bonuses = {effects[key] for key in keys & effects.keys()}
+    return sum(s for s, _ in bonuses), sum(c for _, c in bonuses)
 
 
 OFFICIAL_1_0_PATCH_NOTES_URL = "https://pathofexile2.com/community/post/683"

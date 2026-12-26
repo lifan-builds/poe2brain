@@ -2749,26 +2749,6 @@
       "patch": "1.0.1"
     },
     {
-      "id": "mechanic:ggg_24252_entwined_realities",
-      "entity_type": "mechanic",
-      "name": "Entwined Realities",
-      "aliases": [
-        "纠缠实相",
-        "虚实交织",
-        "虛實交織"
-      ],
-      "change_type": "reworked",
-      "renamed_from": null,
-      "summary": "The \"Entwined Realities\" Ascendancy Passive Skill now allows allocation of passives within a Very Large radius of allocated Keystones (previously Medium radius). This results in a similar radius to its pre-1.0 radius, though still slightly smaller.",
-      "details": [
-        "The \"Entwined Realities\" Ascendancy Passive Skill now allows allocation of passives within a Very Large radius of allocated Keystones (previously Medium radius). This results in a similar radius to its pre-1.0 radius, though still slightly smaller."
-      ],
-      "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "2026-12-23 1.0.1 Patch Notes",
-      "source_url": "https://pathofexile2.com/community/post/24252",
-      "patch": "1.0.1"
-    },
-    {
       "id": "mechanic:ggg_24252_expedition",
       "entity_type": "mechanic",
       "name": "Expedition",
@@ -2986,26 +2966,6 @@
         "Romira's Swarming Shrine",
         "Romira's Reaping Shrine",
         "Vampiric Shrines have also received general visual effects improvements."
-      ],
-      "pob2_0_5_status": "stale_in_0_5",
-      "source_section": "2026-12-23 1.0.1 Patch Notes",
-      "source_url": "https://pathofexile2.com/community/post/24252",
-      "patch": "1.0.1"
-    },
-    {
-      "id": "mechanic:ggg_24252_shaper_of_storms",
-      "entity_type": "mechanic",
-      "name": "Shaper of Storms",
-      "aliases": [
-        "風暴雕塑者",
-        "风暴塑形",
-        "风暴雕塑者"
-      ],
-      "change_type": "reworked",
-      "renamed_from": null,
-      "summary": "The Shaper of Storms and Shaper of Winter Ascendancy Passive Skills have been combined into a single node named Shaper of Storms, and connected to Heavy Snows and Strike Twice. Stormweavers who had selected either of these Passive Skills will need to re-allocate one or more of their ascendancy points.",
-      "details": [
-        "The Shaper of Storms and Shaper of Winter Ascendancy Passive Skills have been combined into a single node named Shaper of Storms, and connected to Heavy Snows and Strike Twice. Stormweavers who had selected either of these Passive Skills will need to re-allocate one or more of their ascendancy points."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "2026-12-23 1.0.1 Patch Notes",
@@ -3314,6 +3274,26 @@
       "patch": "1.0.1"
     },
     {
+      "id": "passive_node:ggg_24252_entwined_realities",
+      "entity_type": "passive_node",
+      "name": "Entwined Realities",
+      "aliases": [
+        "纠缠实相",
+        "虚实交织",
+        "虛實交織"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The \"Entwined Realities\" Ascendancy Passive Skill now allows allocation of passives within a Very Large radius of allocated Keystones (previously Medium radius). This results in a similar radius to its pre-1.0 radius, though still slightly smaller.",
+      "details": [
+        "The \"Entwined Realities\" Ascendancy Passive Skill now allows allocation of passives within a Very Large radius of allocated Keystones (previously Medium radius). This results in a similar radius to its pre-1.0 radius, though still slightly smaller."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
       "id": "passive_node:ggg_24252_everlasting_infusions",
       "entity_type": "passive_node",
       "name": "Everlasting Infusions",
@@ -3509,6 +3489,26 @@
       "summary": "Secrets of the Ancients Temple now also grants: Each Terraforming Research Room from defeating the Architect allows placement of an additional Restricted Room. This extra placement does not need to be used on the Terraforming Research Room if another room is more desired.",
       "details": [
         "Secrets of the Ancients Temple now also grants: Each Terraforming Research Room from defeating the Architect allows placement of an additional Restricted Room. This extra placement does not need to be used on the Terraforming Research Room if another room is more desired."
+      ],
+      "pob2_0_5_status": "stale_in_0_5",
+      "source_section": "2026-12-23 1.0.1 Patch Notes",
+      "source_url": "https://pathofexile2.com/community/post/24252",
+      "patch": "1.0.1"
+    },
+    {
+      "id": "passive_node:ggg_24252_shaper_of_storms",
+      "entity_type": "passive_node",
+      "name": "Shaper of Storms",
+      "aliases": [
+        "風暴雕塑者",
+        "风暴塑形",
+        "风暴雕塑者"
+      ],
+      "change_type": "reworked",
+      "renamed_from": null,
+      "summary": "The Shaper of Storms and Shaper of Winter Ascendancy Passive Skills have been combined into a single node named Shaper of Storms, and connected to Heavy Snows and Strike Twice. Stormweavers who had selected either of these Passive Skills will need to re-allocate one or more of their ascendancy points.",
+      "details": [
+        "The Shaper of Storms and Shaper of Winter Ascendancy Passive Skills have been combined into a single node named Shaper of Storms, and connected to Heavy Snows and Strike Twice. Stormweavers who had selected either of these Passive Skills will need to re-allocate one or more of their ascendancy points."
       ],
       "pob2_0_5_status": "stale_in_0_5",
       "source_section": "2026-12-23 1.0.1 Patch Notes",
@@ -5205,7 +5205,7 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "Armour Piercing Rounds reduced by approximately 59%.",
+      "summary": "Armour Piercing Rounds mana cost reduced by approximately 59%.",
       "details": [
         "The mana costs of various Crossbow skills have been reduced:"
       ],
@@ -5430,7 +5430,7 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "Fragmentation Rounds reduced by approximately 10%.",
+      "summary": "Fragmentation Rounds mana cost reduced by approximately 10%.",
       "details": [
         "The mana costs of various Crossbow skills have been reduced:"
       ],
@@ -5471,7 +5471,7 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "Galvanic Rounds reduced by approximately 62%.",
+      "summary": "Galvanic Rounds mana cost reduced by approximately 62%.",
       "details": [
         "The mana costs of various Crossbow skills have been reduced:"
       ],
@@ -5509,7 +5509,7 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "Ice Shards reduced by approximately 33%.",
+      "summary": "Ice Shards mana cost reduced by approximately 33%.",
       "details": [
         "The mana costs of various Crossbow skills have been reduced:"
       ],
@@ -5602,7 +5602,7 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "Rapid Shot reduced by approximately 50%.",
+      "summary": "Rapid Shot mana cost reduced by approximately 50%.",
       "details": [
         "The mana costs of various Crossbow skills have been reduced:"
       ],
@@ -5643,7 +5643,7 @@
       ],
       "change_type": "buffed",
       "renamed_from": null,
-      "summary": "Shockburst Shards reduced by approximately 20%.",
+      "summary": "Shockburst Shards mana cost reduced by approximately 20%.",
       "details": [
         "The mana costs of various Crossbow skills have been reduced:"
       ],

@@ -1272,6 +1272,8 @@ class _TransitionsMixin:
             if not rem_out:
                 return None
             rule_p = parse_currency_rule(act.lever)
+            if rule_p.adds_crafted and not self._crafted_capacity(hit_mask,p_cnt+s_cnt):
+                return None
             lands_fractured = forced_mod_is_fractured(rule_p, act.forced_mod.stat_text)
             acc_p: dict[HyperState, float] = {}
             total_valid = 0.0

@@ -942,7 +942,8 @@ def _bootstrap_windows(
     match = _commit_matches_ref(installed_commit, ref)
     drift = match is False or (override and match is None)
     manifest_commit = _read_json_commit(paths.root_dir / "manifest.json")
-    if not force and not drift and paths.is_ready and manifest_commit == installed_commit:
+    # A checkout or a slim tree can identify its revision without an outer manifest.
+    if not force and not drift and paths.is_ready and manifest_commit in (None, installed_commit):
         return paths
 
     paths.bin_dir.mkdir(parents=True, exist_ok=True)

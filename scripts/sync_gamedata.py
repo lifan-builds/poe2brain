@@ -26,7 +26,6 @@ from pathlib import Path
 from poe2brain.config import (
     BUNDLED_DATA_DIR,
     DEFAULT_PATCH,
-    POB2_PINNED_COMMIT,
     get_cache_dir,
     get_pob2_paths,
     get_target_gamedata_db_path,
@@ -193,6 +192,8 @@ def _maybe_refresh_tree_1_0_lua_gz(
     tree_json_path: Path | None,
     tree_version: str,
     bundled_dir: Path,
+    *,
+    output: Path | None = None,
 ) -> dict[str, int] | None:
     """Refresh `bundled_dir/tree_1_0.lua.gz` when syncing from an official GGG 1.0 tree JSON."""
     if tree_json_path is None or tree_json_path.suffix.lower() != ".json":
@@ -205,7 +206,9 @@ def _maybe_refresh_tree_1_0_lua_gz(
     raw = json.loads(tree_json_path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or not is_ggg_1_0_tree_export_payload(raw):
         return None
-    return compile_ggg_1_0_tree_lua_gz(tree_json_path, bundled_dir / TREE_1_0_LUA_GZ_FILENAME)
+    return compile_ggg_1_0_tree_lua_gz(
+        tree_json_path, output or bundled_dir / TREE_1_0_LUA_GZ_FILENAME
+    )
 
 
 def _refresh_unique_rolls(cur: sqlite3.Cursor, bundled_dir: Path) -> None:
@@ -573,6 +576,7 @@ def build_database(
     out_sqlite: Path,
     *,
     tree_json: Path | None = None,
+    tree_source: str | None = None,
     cache_dir: Path | None = None,
 ) -> dict[str, str]:
     base_items_raw = json.loads((repoe_dir / "base_items.min.json").read_text(encoding="utf-8"))
@@ -607,6 +611,7 @@ def build_database(
     if tmp_sqlite.exists():
         tmp_sqlite.unlink()
 
+    staged_tree = bundled_dir / f".{TREE_1_0_LUA_GZ_FILENAME}.{os.getpid()}.stage"
     conn = sqlite3.connect(tmp_sqlite)
     try:
         cur = init_schema(conn)
@@ -825,12 +830,14 @@ def build_database(
             pob_data_dir,
             cache_dir=effective_cache_dir,
             tree_json=tree_json,
+            tree_source=tree_source,
             bundled_dir=bundled_dir,
         )
         tree_1_0_lua_gz_stats = _maybe_refresh_tree_1_0_lua_gz(
             resolved_tree.path,
             resolved_tree.tree_version,
             bundled_dir,
+            output=staged_tree,
         )
         if passive_class_rows:
             cur.executemany(
@@ -840,9 +847,10 @@ def build_database(
         if passive_node_rows:
             cur.executemany(
                 "INSERT OR REPLACE INTO passive_nodes VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 passive_node_rows,
             )
+        _refresh_passive_unlock_constraints(cur, bundled_dir, pob_data_dir)
         fts_rows.extend(passive_fts_rows)
 
         anoint_rows = tree_anoint_rows if tree_anoint_rows else parse_pob_anoints(pob_data_dir)
@@ -912,6 +920,11 @@ def build_database(
         fts_rows.extend(_quest_fts(quest_rows))
 
         cur.executemany("INSERT INTO knowledge_fts VALUES (?, ?, ?, ?, ?)", fts_rows)
+        backfills: list[tuple] = []
+        _refresh_patch_backfills(cur, bundled_dir, pob_data_dir, backfills)
+        cur.executemany("INSERT INTO knowledge_fts VALUES (?, ?, ?, ?, ?)", backfills)
+        replaced = {(doc[0], doc[1]) for doc in backfills}
+        fts_rows = [doc for doc in fts_rows if (doc[0], doc[1]) not in replaced] + backfills
         _refresh_unique_rolls(cur, bundled_dir)
         overlay_meta = _apply_poe2db_overlays(cur, bundled_dir, zh_by_en_lower)
         cjk_fts_rows: list[tuple[str, str, str, str, str]] = []
@@ -983,6 +996,10 @@ def build_database(
             "fts_docs_count": str(len(fts_rows)),
         }
         counts.update(overlay_meta)
+        for table in ("gems", "base_items", "uniques", "crafting_levers", "augments", "mod_tiers"):
+            counts[f"{table}_count"] = str(
+                cur.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            )
         counts["fts_docs_count"] = str(
             cur.execute("SELECT COUNT(*) FROM knowledge_fts").fetchone()[0]
         )
@@ -995,9 +1012,12 @@ def build_database(
         cur.execute("VACUUM")
         conn.close()
         os.replace(tmp_sqlite, out_sqlite)
+        if staged_tree.is_file():
+            os.replace(staged_tree, bundled_dir / TREE_1_0_LUA_GZ_FILENAME)
         return counts
     except BaseException:
         conn.close()
+        staged_tree.unlink(missing_ok=True)
         if tmp_sqlite.exists():
             tmp_sqlite.unlink()
         raise
@@ -1118,6 +1138,11 @@ def _refresh_passive_unlock_constraints(
     for raw_id, nd in raw_nodes.items():
         if not isinstance(nd, dict):
             continue
+        if nd.get("isOnlyWeaponSet"):
+            cur.execute(
+                "UPDATE passive_nodes SET is_only_weapon_set=1 WHERE node_id=?",
+                (str(nd.get("skill") or raw_id),),
+            )
         uc = _extract_unlock_constraint(nd)
         if uc:
             nid = str(nd.get("skill") or raw_id).strip()
@@ -1494,14 +1519,56 @@ def _refresh_patch_drops(
         )
 
 
+def _apply_frequency_changes(cur: sqlite3.Cursor, changes: list[tuple[str, str]]) -> None:
+    """Reweight older exports once. Spawn tags in Mods.datc64 are eligibility flags."""
+    if cur.execute("SELECT 1 FROM meta WHERE key='frequency_overlay_1_0_1'").fetchone():
+        return
+    if not changes:
+        return
+    updates = []
+    for base, raw in changes:
+        for line in json.loads(raw):
+            rate = re.search(r"(?:roughly )?(\d+)% (more|less) often", line)
+            if not rate:
+                continue
+            factor = 1 + int(rate[1]) * (1 if rate[2] == "more" else -1) / 100
+            names = re.match(r"The (.+?) Modifiers on ", line)
+            if names:
+                patterns = [
+                    "%" + names[1] + (" per second" if names[1] == "Life Regeneration" else "")
+                ]
+            else:
+                damage = re.match(r"The increased (.+?) Damage modifiers on ", line)
+                if not damage:
+                    continue
+                patterns = [
+                    "% increased " + kind + " Damage" for kind in re.split(r", | and ", damage[1])
+                ]
+            updates.extend((factor, base, pat) for pat in patterns)
+    cur.executemany(
+        """
+        UPDATE mod_tiers SET weight=round(weight*?), weight_confidence='patch_estimate'
+        WHERE base_group_slug=? AND source_pool='normal' AND stat_text LIKE ?
+    """,
+        updates,
+    )
+    if updates:
+        cur.execute("INSERT INTO meta VALUES ('frequency_overlay_1_0_1','GGG 24252')")
+
+
 def _refresh_patch_items(cur: sqlite3.Cursor, pob_data_dir: Path, overlay_fts: list[tuple]) -> None:
     """Use skill and base IDs to update the corresponding direct client records."""
     from gamedata.poe2db_overlays import UNIQUE_MOD_SOURCES_DDL
 
     cur.execute(UNIQUE_MOD_SOURCES_DDL)
+    from poe2brain.pob.bootstrap import _read_tree_commit
+
+    revision = _read_tree_commit(pob_data_dir.resolve().parents[1])
     source_url = (
         "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/"
-        f"{POB2_PINNED_COMMIT}/src/Data/Uniques"
+        f"{revision}/src/Data/Uniques"
+        if revision
+        else "PoB2:src/Data/Uniques"
     )
     for uid, name, base, category, _, imp, exp, *_ in parse_pob_uniques(
         pob_data_dir / "Uniques", set()
@@ -1530,6 +1597,7 @@ def _refresh_patch_items(cur: sqlite3.Cursor, pob_data_dir: Path, overlay_fts: l
         "SELECT name, details_json FROM patch_1_0_deltas WHERE patch='1.0.1' "
         "AND entity_type='base_item'"
     ).fetchall()
+    _apply_frequency_changes(cur, changes)
     changed_bases = {name for name, _ in changes}
     for _, raw in changes:
         for line in json.loads(raw):
@@ -1630,6 +1698,37 @@ def _refresh_patch_items(cur: sqlite3.Cursor, pob_data_dir: Path, overlay_fts: l
         )
 
 
+def _refresh_patch_backfills(
+    cur: sqlite3.Cursor, bundled_dir: Path, pob_data_dir: Path | None, overlay_fts: list[tuple]
+) -> None:
+    # The client and PoB may lag official skill releases. Publish sourced item data
+    # independently, without inventing granted effects or support predicates.
+    support_path = bundled_dir / "overlays/support_gems_1_0_1.json"
+    if support_path.is_file():
+        for name, gem in json.loads(support_path.read_text(encoding="utf-8")).items():
+            if cur.execute(
+                "SELECT 1 FROM gems WHERE name=? AND id<>?", (name, gem["id"])
+            ).fetchone():
+                continue
+            gid, tier, tags = gem["id"], gem["tier"], gem["tags"]
+            description = "\n".join([gem["description"], *gem["modifiers"]])
+            cur.execute(
+                """INSERT OR IGNORE INTO gems
+                (id,name,gem_kind,color,support_tier,uncut_gem_tier,req_dex,tags_json,
+                 req_weights_json,recommended_supports_json,description,quality_stats_json,
+                 alt_quality_stats_json,is_live_poe2)
+                VALUES (?,?,'support','g',?,?,?,?,'{"dex":100}','[]',?,'[]','[]',1)""",
+                (gid, name, tier, tier, gem["dexterity"], json.dumps(tags), description),
+            )
+            for table in ("knowledge_fts", "knowledge_cjk_fts"):
+                cur.execute(f"DELETE FROM {table} WHERE doc_type='gem' AND doc_id=?", (gid,))
+            body = _direct_gem_fts_body(name, "support", tags, description, [])
+            overlay_fts.append(("gem", gid, name, "support", body))
+    if pob_data_dir and (pob_data_dir / "Bases/amulet.lua").is_file():
+        _refresh_patch_items(cur, pob_data_dir, overlay_fts)
+        _refresh_patch_drops(cur, bundled_dir, pob_data_dir, overlay_fts)
+
+
 def refresh_direct_datc64_bundled_tables(
     bundled_dir: Path,
     out_sqlite: Path,
@@ -1652,9 +1751,20 @@ def refresh_direct_datc64_bundled_tables(
     import shutil
 
     shutil.copy2(out_sqlite, tmp_sqlite)
+    staged_tree = bundled_dir / f".{TREE_1_0_LUA_GZ_FILENAME}.{os.getpid()}.stage"
     conn = sqlite3.connect(tmp_sqlite)
     try:
         cur = conn.cursor()
+        cols = {r[1] for r in cur.execute("PRAGMA table_info(passive_nodes)")}
+        if "unlock_constraint_json" not in cols:
+            cur.execute(
+                "ALTER TABLE passive_nodes ADD COLUMN "
+                "unlock_constraint_json TEXT NOT NULL DEFAULT '{}'"
+            )
+        if "is_only_weapon_set" not in cols:
+            cur.execute(
+                "ALTER TABLE passive_nodes ADD COLUMN is_only_weapon_set INTEGER NOT NULL DEFAULT 0"
+            )
         if tree_json is not None:
             tree = json.loads(tree_json.read_text(encoding="utf-8"))
             nodes, fts, anoints, classes, grants = parse_passive_tree_bundle(
@@ -1663,7 +1773,7 @@ def refresh_direct_datc64_bundled_tables(
             if not nodes or not classes:
                 raise ValueError(f"No playable passive tree in {tree_json}")
             for table, records, width in (
-                ("passive_nodes", nodes, 24),
+                ("passive_nodes", nodes, 25),
                 ("passive_tree_classes", classes, 10),
                 ("anoints", anoints, 7),
             ):
@@ -1681,7 +1791,7 @@ def refresh_direct_datc64_bundled_tables(
             cur.execute("DELETE FROM knowledge_cjk_fts WHERE doc_type = 'passive_node'")
             overlay_fts.extend(fts)
             cur.execute("INSERT OR REPLACE INTO meta VALUES ('tree_source', ?)", (tree_source,))
-            _maybe_refresh_tree_1_0_lua_gz(tree_json, "1_0", bundled_dir)
+            _maybe_refresh_tree_1_0_lua_gz(tree_json, "1_0", bundled_dir, output=staged_tree)
         cur.execute("DELETE FROM quest_rewards WHERE act >= 5")
         cur.executemany(
             "INSERT INTO quest_rewards VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1769,32 +1879,7 @@ def refresh_direct_datc64_bundled_tables(
             "DELETE FROM knowledge_fts WHERE doc_type IN "
             "('mechanic_fact', 'mechanics_fact', 'patch_delta', 'quest_reward')"
         )
-        # The client and PoB may lag official skill releases. Publish sourced item data
-        # independently, without inventing granted effects or support predicates.
-        support_path = bundled_dir / "overlays/support_gems_1_0_1.json"
-        if support_path.is_file():
-            for name, gem in json.loads(support_path.read_text(encoding="utf-8")).items():
-                if cur.execute(
-                    "SELECT 1 FROM gems WHERE name=? AND id<>?", (name, gem["id"])
-                ).fetchone():
-                    continue
-                gid, tier, tags = gem["id"], gem["tier"], gem["tags"]
-                description = "\n".join([gem["description"], *gem["modifiers"]])
-                cur.execute(
-                    """INSERT OR IGNORE INTO gems
-                    (id,name,gem_kind,color,support_tier,uncut_gem_tier,req_dex,tags_json,
-                     req_weights_json,recommended_supports_json,description,quality_stats_json,
-                     alt_quality_stats_json,is_live_poe2)
-                    VALUES (?,?,'support','g',?,?,?,?,'{"dex":100}','[]',?,'[]','[]',1)""",
-                    (gid, name, tier, tier, gem["dexterity"], json.dumps(tags), description),
-                )
-                for table in ("knowledge_fts", "knowledge_cjk_fts"):
-                    cur.execute(f"DELETE FROM {table} WHERE doc_type='gem' AND doc_id=?", (gid,))
-                body = _direct_gem_fts_body(name, "support", tags, description, [])
-                overlay_fts.append(("gem", gid, name, "support", body))
-        if pob_data_dir and (pob_data_dir / "Bases/amulet.lua").is_file():
-            _refresh_patch_items(cur, pob_data_dir, overlay_fts)
-            _refresh_patch_drops(cur, bundled_dir, pob_data_dir, overlay_fts)
+        _refresh_patch_backfills(cur, bundled_dir, pob_data_dir, overlay_fts)
         cur.executemany("INSERT INTO knowledge_fts VALUES (?, ?, ?, ?, ?)", overlay_fts)
         _refresh_unique_rolls(cur, bundled_dir)
         overlay_meta = _apply_poe2db_overlays(cur, bundled_dir, zh_by_en_lower)
@@ -1862,9 +1947,12 @@ def refresh_direct_datc64_bundled_tables(
         cur.execute("VACUUM")
         conn.close()
         os.replace(tmp_sqlite, out_sqlite)
+        if staged_tree.is_file():
+            os.replace(staged_tree, bundled_dir / TREE_1_0_LUA_GZ_FILENAME)
         return counts
     except BaseException:
         conn.close()
+        staged_tree.unlink(missing_ok=True)
         if tmp_sqlite.exists():
             tmp_sqlite.unlink()
         raise
@@ -1922,6 +2010,7 @@ def main() -> None:
             args.bundled_dir,
             args.out,
             tree_json=args.tree_json,
+            tree_source=args.tree_source,
             cache_dir=args.cache_dir,
         )
     pruned = _prune_stale_gamedata_dbs(args.out)

@@ -1376,3 +1376,26 @@ def test_patch_1_0_post_sync_overrides_for_stale_0_5_upstreams(tmp_path: Path) -
                 cat.resolve_lever(omen_name)
     finally:
         cat.close()
+
+
+def test_fresh_build_uses_tree_revision_and_missing_support_backfills(tmp_path: Path):
+    repoe, ee2, pob, bundled = _write_synthetic_0_5_pob_and_1_0_upstreams(tmp_path)
+    overlay = Path("overlays/support_gems_1_0_1.json")
+    (bundled / overlay).parent.mkdir(exist_ok=True)
+    (bundled / overlay).write_bytes((BUNDLED_DATA_DIR / overlay).read_bytes())
+    tree = tmp_path / "tree.json"
+    tree.write_text(json.dumps(_make_standalone_1_0_tree_payload()), encoding="utf-8")
+    out = tmp_path / "fresh.sqlite"
+    counts = sync_gamedata.build_database(
+        repoe, ee2, pob, bundled, out, tree_json=tree, tree_source="test_revision"
+    )
+    assert counts["tree_source"] == "test_revision"
+    with sqlite3.connect(out) as db:
+        assert db.execute("SELECT DISTINCT tree_source FROM passive_nodes").fetchall() == [
+            ("test_revision",)
+        ]
+        for name in ("Toxic Residue", "Scattered Fragments"):
+            assert db.execute("SELECT count(*) FROM gems WHERE name=?", (name,)).fetchone()[0] == 1
+            assert db.execute(
+                "SELECT count(*) FROM knowledge_fts WHERE title=?", (name,)
+            ).fetchone()[0] == 1

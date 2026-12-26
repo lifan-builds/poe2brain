@@ -671,6 +671,11 @@ return function(ctx)
 				spec.allocNodes[nid] = node
 			end
 			if spec.hashOverrides then
+				for nid, override in pairs(spec.hashOverrides) do
+					if override.variantEffectId and override ~= snap.origHashOverrides[nid] then
+						spec:ReplaceNode(spec.nodes[nid], snap.origHashOverrides[nid] or spec.tree.nodes[nid])
+					end
+				end
 				wipeTable(spec.hashOverrides)
 				for nid, ov in pairs(snap.origHashOverrides or {}) do
 					spec.hashOverrides[nid] = ov
@@ -794,7 +799,7 @@ return function(ctx)
 				build.configTab.input[k] = v
 			end
 		end
-		ctx.applyQuestInputs(build.configTab.input)
+		ctx.applyQuestInputs(cfgValues)
 		build.configTab:BuildModList()
 	end
 
@@ -1246,7 +1251,10 @@ return function(ctx)
 		if hasConfig then
 			local meta = ctx.configMetaByVar or {}
 			local cfgKeys = {}
-			for k, _ in pairs(setConfig) do cfgKeys[#cfgKeys + 1] = tostring(k) end
+			for k, _ in pairs(setConfig) do
+				cfgKeys[#cfgKeys + 1] = tostring(k)
+				if k:sub(1, 5) == "quest" then hasTree = true end
+			end
 			table.sort(cfgKeys)
 			local unknownSet = {}
 			for _, k in ipairs(cfgKeys) do

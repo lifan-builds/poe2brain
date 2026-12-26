@@ -105,6 +105,9 @@ def test_class_variants_and_quest_nodes():
         assert tree.nodes[7753].is_quest_reward and 7753 not in tree.passive_ids
     native = load_passive_tree()
     assert native.nodes[59].for_class("Witch", "Abyssal Lich").stats == native.nodes[59].stats
+    assert {n.node_id for n in native.nodes.values() if n.is_only_weapon_set} == {
+        n.node_id for n in load_passive_tree_from_sqlite().nodes.values() if n.is_only_weapon_set
+    }
     assert sum(n.is_only_weapon_set for n in native.nodes.values()) == 7
 
 
@@ -141,7 +144,9 @@ Can have 1 additional Crafted Modifier (rune)
         assert item.open_suffixes == 4 and item.crafted_modifier_limit == 2
         assert item.mods[-1].display_tier == 2 and item.mods[-1].roll_max == 40
         with closing(PoolCatalog()) as cat:
-            assert cat.parse_state_from_item(item).max_slots_for_rarity() == (3, 4)
+            state = cat.parse_state_from_item(item)
+            assert state.max_slots_for_rarity() == (3, 4)
+            assert state.clone().crafted_modifier_limit == 2
         assert parse_clipboard_item(text.replace("Rare", "Magic"), bundle).extra_suffixes == 0
 
 
@@ -196,3 +201,63 @@ def test_patch_drops_and_omen_scopes():
             assert parse_currency_rule(essence).guaranteed
             assert stat in cat.forced_mod_entries(cat.resolve_base(good), essence)[0].stat_text
             assert not cat.forced_mod_entries(cat.resolve_base(bad), essence)
+
+
+def test_patch_frequencies_and_passive_deltas():
+    with GamedataDB() as db:
+        for mod_type, weight, n in (
+            ("IncreasedCastSpeed", 1250, 11),
+            ("LifeRegeneration", 800, 17),
+            ("FireDamagePercentage", 750, 6),
+        ):
+            assert (
+                db.query_one(
+                    "SELECT count(*) AS n FROM mod_tiers WHERE mod_type=? AND weight=? "
+                    "AND weight_confidence='patch_estimate'",
+                    (mod_type, weight),
+                )["n"]
+                == n
+            )
+    for name in ("Entwined Realities", "Shaper of Storms"):
+        assert lookup_1_0_delta(name, "passive_node").patch == "1.0.1"
+
+
+def test_native_quest_simulation_and_resets(shared_pob_service: BuildService):
+    svc = shared_pob_service
+    slot = "quest_sim"
+    svc.create_character("Witch", "Infernalist", level=65, slot=slot)
+    fixed = "questAct 1FreythornKing In The Mists"
+    choice = "questAct 3Venom CryptsVenom Draught"
+
+    def rewards():
+        return {row["key"]: row for row in svc.inspect_build(slot)["config"]["questRewards"]}
+
+    svc.set_config(reset_keys=[fixed, choice], slot=slot)
+    before = rewards()
+    assert not before[fixed]["selected"] and not before[choice]["selected"]
+    first, second = before[choice]["options"][:2]
+    svc.what_if(slot=slot, set_config={fixed: True, choice: first}, apply=False)
+    assert rewards() == before
+    svc.set_config({choice: first}, slot=slot)
+    selected = rewards()
+    assert selected[choice]["selected"]
+    svc.what_if(slot=slot, set_config={choice: second}, apply=False)
+    assert rewards() == selected
+    svc.set_config(reset_keys=[choice], slot=slot)
+    assert not rewards()[choice]["selected"]
+
+
+def test_rune_lookup_escaped_sqlite_and_curly_quotes(tmp_path):
+    import sqlite3
+
+    from poe2brain.crafting.mechanics import rune_affix_bonuses
+
+    path = tmp_path / "install#10%.sqlite"
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute("CREATE TABLE augments (name TEXT, slot_effects_json TEXT,is_live_poe2 INT)")
+        conn.execute(
+            "INSERT INTO augments VALUES (?,?,1)",
+            ("Serle's Triumph", json.dumps({"All Equipment": ["+1 Suffix Modifier allowed"]})),
+        )
+        conn.commit()
+    assert rune_affix_bonuses(str(path), ["Serle’s Triumph"]) == (1, 0)

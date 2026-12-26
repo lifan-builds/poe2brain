@@ -486,8 +486,10 @@ def resolve_tree_source(
         target = Path(tree_path).expanduser()
         if version is not None:
             ver_norm = version.strip().replace(".", "_")
-            search_root = target if target.is_dir() and not _VER_DIR_RE.match(target.name) else (
-                target.parent if target.is_dir() else target.parent.parent
+            search_root = (
+                target
+                if target.is_dir() and not _VER_DIR_RE.match(target.name)
+                else (target.parent if target.is_dir() else target.parent.parent)
             )
             target = search_root / ver_norm
             ver = ver_norm
@@ -1947,6 +1949,8 @@ def load_passive_tree_from_sqlite(db_path: Path | str | None = None) -> PassiveT
             "options_json",
         }.issubset(node_cols)
         select_extra = ", is_free_allocate, is_multiple_choice, options_json" if has_extra else ""
+        if "is_only_weapon_set" in node_cols:
+            select_extra += ", is_only_weapon_set"
         if "string_id" in node_cols:
             select_extra += ", string_id"
         node_rows = conn.execute(
@@ -1990,6 +1994,8 @@ def load_passive_tree_from_sqlite(db_path: Path | str | None = None) -> PassiveT
                 "isMultipleChoice": bool(r["is_multiple_choice"]) if has_extra else False,
                 "isMultipleChoiceOption": ntype == "multiple_choice_option",
                 "isFreeAllocate": bool(r["is_free_allocate"]) if has_extra else False,
+                "isOnlyWeaponSet": "is_only_weapon_set" in node_cols
+                and bool(r["is_only_weapon_set"]),
                 "ascendancyName": r["ascendancy_name"],
                 "stats": json.loads(str(r["stats_json"] or "[]")),
                 "flavourText": flavour_list,

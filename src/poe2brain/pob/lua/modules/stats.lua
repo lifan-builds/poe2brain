@@ -1252,8 +1252,10 @@ return function(ctx)
 		local entry = ctx.ensureSlot(slotName, true)
 		local build = ctx.build
 		ctx.pushUndoSnapshot(entry)
+		local questChanges = {}
 		if params and type(params.values) == "table" then
 			for k, v in pairs(params.values) do
+				if isQuestVar(k) then questChanges[k] = v end
 				if k == "customMods" then
 					local txt = (v == dkjson.null) and "" or tostring(v)
 					ctx.setActiveCustomModsText(txt)
@@ -1266,6 +1268,7 @@ return function(ctx)
 		end
 		if params and type(params.resetKeys) == "table" then
 			for _, k in ipairs(params.resetKeys) do
+				if isQuestVar(k) then questChanges[k] = false end
 				build.configTab.input[k] = nil
 			end
 		end
@@ -1273,7 +1276,7 @@ return function(ctx)
 			local txt = (params.customMods == dkjson.null) and "" or tostring(params.customMods)
 			ctx.setActiveCustomModsText(txt)
 		end
-		applyQuestInputs(build.configTab.input)
+		applyQuestInputs(questChanges)
 		build.configTab:BuildModList()
 		ctx.finalizeSlotMutation(entry)
 		return {

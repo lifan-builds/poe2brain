@@ -930,6 +930,7 @@ def parse_passive_tree_bundle(
                 is_multiple_choice,
                 json.dumps(merged_options, ensure_ascii=False),
                 json.dumps(_extract_unlock_constraint(node), ensure_ascii=False),
+                int(bool(node.get("isOnlyWeaponSet"))),
             )
         )
 
@@ -994,6 +995,7 @@ def parse_passive_tree_bundle(
                 0,
                 "{}",
                 "{}",
+                0,
             )
         )
         owner_bits = [x for x in (p_cls, p_asc) if x]
@@ -1047,6 +1049,7 @@ def parse_passive_tree_bundle(
                 0,
                 "{}",
                 "{}",
+                0,
             )
         )
         fts_body = f"{ov_name} (notable) [{ov_cls} / {ov_asc}]: {'; '.join(ov_stats)}".strip()
@@ -1080,6 +1083,7 @@ def parse_passive_tree_nodes(
 def load_passive_tree_bundle(
     pob_data_dir: Path,
     *,
+    tree_source: str | None = None,
     cache_dir: Path | None = None,
     tree_json: Path | None = None,
     bundled_dir: Path | None = None,
@@ -1107,7 +1111,7 @@ def load_passive_tree_bundle(
         path=resolved.path,
         tree_version=eff_ver,
         pob2_tree_version=resolved.pob2_tree_version,
-        tree_source=resolved.tree_source,
+        tree_source=tree_source if tree_json and tree_source else resolved.tree_source,
     )
     passive_rows, fts_rows, anoint_rows, class_rows, tree_granted_skills = (
         parse_passive_tree_bundle(

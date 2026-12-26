@@ -377,6 +377,10 @@ def test_slim_default_bootstrap_and_pob2_commit_marker_for_doctor(
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("POE2BRAIN_NO_UPDATE_CHECK", "1")
 
+    # Exercise the Windows cache decision on every host. A ready tree with a
+    # pinned .git/HEAD is sufficient even when the outer manifest is absent.
+    assert pob_bootstrap._bootstrap_windows(paths, force=False) == paths
+
     # 1. Default `poe2 bootstrap pob2 --json` (NO --slim flag) defaults to slim=True!
     runner = CliRunner()
     res_default = runner.invoke(app, ["bootstrap", "pob2", "--json"])
