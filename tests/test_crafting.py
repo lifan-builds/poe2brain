@@ -1028,7 +1028,9 @@ Corrupted"""
     assert [m.domain for m in parsed.mods] == [ModDomain.DESECRATED] * 6
 
 
-def test_imported_fractured_liquid_respects_crafted_capacity(engine):
+def test_imported_fractured_liquid_respects_crafted_capacity(engine, tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+
     from poe2brain.trade.item_parser import parse_clipboard_item
 
     item=parse_clipboard_item("""Item Class: Jewels

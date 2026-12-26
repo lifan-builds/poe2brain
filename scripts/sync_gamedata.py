@@ -22,7 +22,6 @@ import sqlite3
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from poe2brain.config import (
     BUNDLED_DATA_DIR,
@@ -190,24 +189,37 @@ from gamedata.tree_parsers import (  # noqa: E402
 )
 
 
-def _publish_catalog(staged_db: Path, database: Path, staged_tree: Path, bundled_dir: Path) -> None:
-    """Restore the prior catalog if the second replacement fails."""
-    if not staged_tree.is_file():
-        os.replace(staged_db, database)
-        return
-    with TemporaryDirectory(dir=database.parent) as work:
-        previous = Path(work) / database.name
+def _archive_path(database: Path) -> Path:
+    if database.resolve() == get_target_gamedata_db_path().resolve():
+        return database.with_name(TREE_1_0_LUA_GZ_FILENAME)
+    # An alternate --out must never overwrite the installed fallback tree.
+    return database.with_name(f"{database.name}.{TREE_1_0_LUA_GZ_FILENAME}")
+
+
+def _publish_catalog(staged_db: Path, database: Path, staged_tree: Path) -> None:
+    """Publish one pair at a time, leaving recovery data on a hard process kill."""
+    archive = _archive_path(database)
+    journal = database.with_name(f".{database.name}.publishing")
+    journal.mkdir()
+    previous = journal / database.name
+    try:
+        if not staged_tree.is_file():
+            os.replace(staged_db, database)
+            return
         if database.exists():
             os.link(database, previous)
         os.replace(staged_db, database)
-        try:
-            os.replace(staged_tree, bundled_dir / TREE_1_0_LUA_GZ_FILENAME)
-        except OSError:
+        os.replace(staged_tree, archive)
+    finally:
+        # Rename removes the source. Even Ctrl-C between the two renames must
+        # restore the original catalog. Leave the journal if restoration fails.
+        if not staged_db.exists() and staged_tree.exists():
             if previous.exists():
                 os.replace(previous, database)
             else:
                 database.unlink()
-            raise
+        previous.unlink(missing_ok=True)
+        journal.rmdir()
 
 
 def _maybe_refresh_tree_1_0_lua_gz(
@@ -660,7 +672,8 @@ def build_database(
     if tmp_sqlite.exists():
         tmp_sqlite.unlink()
 
-    staged_tree = bundled_dir / f".{TREE_1_0_LUA_GZ_FILENAME}.{os.getpid()}.stage"
+    staged_tree = tmp_sqlite.with_suffix(".tree.stage")
+    staged_tree.unlink(missing_ok=True)
     conn = sqlite3.connect(tmp_sqlite)
     try:
         cur = init_schema(conn)
@@ -1061,7 +1074,7 @@ def build_database(
         conn.commit()
         cur.execute("VACUUM")
         conn.close()
-        _publish_catalog(tmp_sqlite, out_sqlite, staged_tree, bundled_dir)
+        _publish_catalog(tmp_sqlite, out_sqlite, staged_tree)
         return counts
     except BaseException:
         conn.close()
@@ -1806,7 +1819,8 @@ def refresh_direct_datc64_bundled_tables(
     import shutil
 
     shutil.copy2(out_sqlite, tmp_sqlite)
-    staged_tree = bundled_dir / f".{TREE_1_0_LUA_GZ_FILENAME}.{os.getpid()}.stage"
+    staged_tree = tmp_sqlite.with_suffix(".tree.stage")
+    staged_tree.unlink(missing_ok=True)
     conn = sqlite3.connect(tmp_sqlite)
     try:
         cur = conn.cursor()
@@ -1940,7 +1954,8 @@ def refresh_direct_datc64_bundled_tables(
         overlay_meta = _apply_poe2db_overlays(cur, bundled_dir, zh_by_en_lower)
         _refresh_direct_gem_quality_stats(cur, pob_data_dir)
         if tree_json is not None:
-            _compile_passive_archive(tree, bundled_dir, staged_tree, cur, pob_data_dir)
+            if _compile_passive_archive(tree, bundled_dir, staged_tree, cur, pob_data_dir) is None:
+                raise ValueError("Direct refresh needs a full GGG export with node IDs and groups.")
         else:
             _refresh_passive_unlock_constraints(cur, bundled_dir, pob_data_dir)
 
@@ -2004,7 +2019,7 @@ def refresh_direct_datc64_bundled_tables(
         conn.commit()
         cur.execute("VACUUM")
         conn.close()
-        _publish_catalog(tmp_sqlite, out_sqlite, staged_tree, bundled_dir)
+        _publish_catalog(tmp_sqlite, out_sqlite, staged_tree)
         return counts
     except BaseException:
         conn.close()

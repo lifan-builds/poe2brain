@@ -1402,7 +1402,8 @@ def test_fresh_build_uses_tree_revision_and_missing_support_backfills(tmp_path: 
 
 
 @pytest.mark.parametrize("existing", [False, True])
-def test_failed_archive_publish_rolls_back_catalog(tmp_path, existing):
+@pytest.mark.parametrize("error", [OSError, KeyboardInterrupt])
+def test_failed_archive_publish_rolls_back_catalog(tmp_path, existing, monkeypatch, error):
     db = tmp_path / "db"
     if existing:
         db.write_bytes(b"old")
@@ -1410,8 +1411,17 @@ def test_failed_archive_publish_rolls_back_catalog(tmp_path, existing):
     incoming.write_bytes(b"new")
     archive = tmp_path / "archive"
     archive.write_bytes(b"pending")
-    with pytest.raises(OSError):
-        sync_gamedata._publish_catalog(incoming, db, archive, tmp_path / "missing")
+    replace = sync_gamedata.os.replace
+
+    def fail_tree(src, dest):
+        if src == archive:
+            raise error
+        replace(src, dest)
+
+    monkeypatch.setattr(sync_gamedata.os, "replace", fail_tree)
+    with pytest.raises(error):
+        sync_gamedata._publish_catalog(incoming, db, archive)
+    assert not (tmp_path / ".db.publishing").exists()
     if existing:
         assert db.read_bytes() == b"old"
     else:
@@ -1446,3 +1456,25 @@ Implicits: 0
         ["Kept"],
         True,
     )
+
+
+def test_alternate_output_isolated_from_installed_archive(tmp_path, monkeypatch):
+    installed = tmp_path / "poe2.sqlite"
+    monkeypatch.setattr(sync_gamedata, "get_target_gamedata_db_path", lambda: installed)
+    packaged = tmp_path / sync_gamedata.TREE_1_0_LUA_GZ_FILENAME
+    packaged.write_bytes(b"installed")
+    assert sync_gamedata._archive_path(installed) == packaged
+    db = tmp_path / "trial.sqlite"
+    incoming, archive = tmp_path / "incoming", tmp_path / "archive"
+    incoming.write_bytes(b"new")
+    archive.write_bytes(b"trial")
+    journal = tmp_path / ".trial.sqlite.publishing"
+    journal.mkdir()
+    with pytest.raises(FileExistsError):
+        sync_gamedata._publish_catalog(incoming, db, archive)
+    assert incoming.exists() and archive.exists() and not db.exists()
+    journal.rmdir()
+    sync_gamedata._publish_catalog(incoming, db, archive)
+    assert db.read_bytes() == b"new"
+    assert sync_gamedata._archive_path(db).read_bytes() == b"trial"
+    assert packaged.read_bytes() == b"installed"
