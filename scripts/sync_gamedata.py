@@ -20,6 +20,7 @@ import os
 import re
 import sqlite3
 import sys
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from poe2brain.config import (
     BUNDLED_DATA_DIR,
     DEFAULT_PATCH,
     get_cache_dir,
+    get_gamedata_tree_archive,
     get_pob2_paths,
     get_target_gamedata_db_path,
 )
@@ -189,37 +191,40 @@ from gamedata.tree_parsers import (  # noqa: E402
 )
 
 
-def _archive_path(database: Path) -> Path:
-    if database.resolve() == get_target_gamedata_db_path().resolve():
-        return database.with_name(TREE_1_0_LUA_GZ_FILENAME)
-    # An alternate --out must never overwrite the installed fallback tree.
-    return database.with_name(f"{database.name}.{TREE_1_0_LUA_GZ_FILENAME}")
-
-
-def _publish_catalog(staged_db: Path, database: Path, staged_tree: Path) -> None:
-    """Publish one pair at a time, leaving recovery data on a hard process kill."""
-    archive = _archive_path(database)
-    journal = database.with_name(f".{database.name}.publishing")
-    journal.mkdir()
-    previous = journal / database.name
-    try:
+def _publish_catalog(
+    staged_db: Path,
+    database: Path,
+    staged_tree: Path,
+    *,
+    source: os.stat_result | None = None,
+) -> None:
+    """Serialize publishers with an OS-released SQLite lock, even after process termination."""
+    cache = database.parent / ".cache"
+    cache.mkdir(exist_ok=True)
+    with closing(sqlite3.connect(cache / "gamedata-publish.lock")) as lock:
+        lock.execute("BEGIN EXCLUSIVE")
+        previous = cache / f"{database.name}.previous"
+        if previous.exists():
+            raise FileExistsError(f"Interrupted refresh. Inspect {previous} and its tree.")
+        if source is not None and not os.path.samestat(source, database.stat()):
+            raise RuntimeError("Catalog changed during refresh. Retry with the new catalog.")
         if not staged_tree.is_file():
             os.replace(staged_db, database)
             return
+        archive = get_gamedata_tree_archive(database)
         if database.exists():
             os.link(database, previous)
-        os.replace(staged_db, database)
-        os.replace(staged_tree, archive)
-    finally:
-        # Rename removes the source. Even Ctrl-C between the two renames must
-        # restore the original catalog. Leave the journal if restoration fails.
-        if not staged_db.exists() and staged_tree.exists():
-            if previous.exists():
-                os.replace(previous, database)
-            else:
-                database.unlink()
-        previous.unlink(missing_ok=True)
-        journal.rmdir()
+        try:
+            os.replace(staged_db, database)
+            os.replace(staged_tree, archive)
+        finally:
+            # A failed second rename leaves its source intact, even on Ctrl-C.
+            if not staged_db.exists() and staged_tree.exists():
+                if previous.exists():
+                    os.replace(previous, database)
+                else:
+                    database.unlink()
+            previous.unlink(missing_ok=True)
 
 
 def _maybe_refresh_tree_1_0_lua_gz(
@@ -668,6 +673,7 @@ def build_database(
     )
 
     out_sqlite.parent.mkdir(parents=True, exist_ok=True)
+    out_sqlite = out_sqlite.resolve()
     tmp_sqlite = out_sqlite.with_name(f".{out_sqlite.name}.{os.getpid()}.tmp")
     if tmp_sqlite.exists():
         tmp_sqlite.unlink()
@@ -1488,6 +1494,9 @@ def _refresh_patch_drops(
     augments = parse_pob_augment_meta(pob_data_dir / "ModRunes.lua")
     for name, item in items.items():
         mid, kind, art = item["id"], item["item_class"], item["art"]
+        if kind == "Augment" and name not in augments:
+            print(f"Skipping {name}: no entry in {pob_data_dir / 'ModRunes.lua'}", file=sys.stderr)
+            continue
         cur.execute(
             "INSERT OR REPLACE INTO base_items VALUES (?,?,?,'',?,3,3,?,'[]',?,1)",
             (
@@ -1813,11 +1822,13 @@ def refresh_direct_datc64_bundled_tables(
     )
     overlay_fts = [*mf_fts, *delta_fts_rows]
 
+    out_sqlite = out_sqlite.resolve()
     tmp_sqlite = out_sqlite.with_name(f".{out_sqlite.name}.{os.getpid()}.tmp")
     if tmp_sqlite.exists():
         tmp_sqlite.unlink()
     import shutil
 
+    original = out_sqlite.stat()
     shutil.copy2(out_sqlite, tmp_sqlite)
     staged_tree = tmp_sqlite.with_suffix(".tree.stage")
     staged_tree.unlink(missing_ok=True)
@@ -2019,7 +2030,7 @@ def refresh_direct_datc64_bundled_tables(
         conn.commit()
         cur.execute("VACUUM")
         conn.close()
-        _publish_catalog(tmp_sqlite, out_sqlite, staged_tree)
+        _publish_catalog(tmp_sqlite, out_sqlite, staged_tree, source=original)
         return counts
     except BaseException:
         conn.close()
@@ -2060,6 +2071,7 @@ def main() -> None:
     if args.refresh_poe2db_overlays:
         refresh_poe2db_overlays(args.bundled_dir)
 
+    args.out = args.out.resolve()
     if _is_direct_datc64_db(args.out):
         counts = refresh_direct_datc64_bundled_tables(
             args.bundled_dir,
@@ -2084,7 +2096,11 @@ def main() -> None:
             tree_source=args.tree_source,
             cache_dir=args.cache_dir,
         )
-    pruned = _prune_stale_gamedata_dbs(args.out)
+    pruned = (
+        _prune_stale_gamedata_dbs(args.out)
+        if args.out == get_target_gamedata_db_path().resolve()
+        else []
+    )
     if pruned:
         print(f"Pruned stale gamedata DBs: {', '.join(p.name for p in pruned)}", file=sys.stderr)
     print(f"Built {args.out} ({args.out.stat().st_size:,} bytes)", file=sys.stderr)

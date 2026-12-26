@@ -25,10 +25,10 @@ if TYPE_CHECKING:
 
 from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import (
-    BUNDLED_DATA_DIR,
     REPO_ROOT,
     Pob2RuntimePaths,
     get_cache_dir,
+    get_gamedata_tree_archive,
     get_pob2_dir,
     get_pob2_paths,
 )
@@ -687,7 +687,7 @@ class Pob2Bridge:
             env["POE2BRAIN_QUEST_KEYS"] = json.dumps(
                 [[q.hash_id, q.config_var] for q in _WEGAME_QUEST_PASSIVES]
             )
-            tree_1_0_gz = BUNDLED_DATA_DIR / "tree_1_0.lua.gz"
+            tree_1_0_gz = get_gamedata_tree_archive()
             if tree_1_0_gz.is_file():
                 env["POE2BRAIN_TREE_1_0_LUA_GZ"] = str(tree_1_0_gz)
             boot_overlay = (

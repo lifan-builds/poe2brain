@@ -11,11 +11,10 @@ import sqlite3
 from collections import defaultdict, deque
 from collections.abc import Iterable, Mapping, Set
 from dataclasses import dataclass, replace
-from functools import cache
 from pathlib import Path
 from typing import Any
 
-from poe2brain.config import BUNDLED_DATA_DIR, get_gamedata_db_path, get_pob2_paths
+from poe2brain.config import get_gamedata_db_path, get_gamedata_tree_archive, get_pob2_paths
 from poe2brain.i18n.slang import ASCENDANCY_ZH_ALIASES
 
 _GGG_TAG_BRACE_RE = re.compile(r"<[A-Za-z0-9_]+>\{([^}]*)\}")
@@ -850,10 +849,12 @@ def _reconstruct_bfs_path(target: int, parent: Mapping[int, int | None]) -> list
     return chain
 
 
-@cache
-def _bundled_groups() -> list[dict[str, Any]]:
+def _bundled_groups(database: Path) -> list[dict[str, Any]] | None:
     # SQLite preserves the 1_0 group IDs but omits their map coordinates.
-    with gzip.open(BUNDLED_DATA_DIR / "tree_1_0.lua.gz", "rt", encoding="utf-8") as src:
+    archive = get_gamedata_tree_archive(database)
+    if not archive.is_file():
+        return None
+    with gzip.open(archive, "rt", encoding="utf-8") as src:
         # The compact bundle stores groups before the much larger node table.
         # Parse just that field, preserving the Lua parser's numeric keys.
         text = src.read()
@@ -2009,7 +2010,7 @@ def load_passive_tree_from_sqlite(db_path: Path | str | None = None) -> PassiveT
         {
             "classes": raw_classes,
             "nodes": raw_nodes,
-            "groups": _bundled_groups() if tree_ver == "1_0" else None,
+            "groups": _bundled_groups(resolved) if tree_ver == "1_0" else None,
         },
         tree_version=tree_ver,
         source_path=resolved,

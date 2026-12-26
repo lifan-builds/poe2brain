@@ -12,7 +12,8 @@ from typing import Any
 
 import pytest
 
-from poe2brain.pob.bridge import BUNDLED_DATA_DIR, Pob2Bridge
+from poe2brain.config import BUNDLED_DATA_DIR
+from poe2brain.pob.bridge import Pob2Bridge
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
@@ -277,6 +278,34 @@ def test_compressed_wrapped_tree_compiles_same_archive(tmp_path: Path) -> None:
     assert gzip.decompress((tmp_path / TREE_1_0_LUA_GZ_FILENAME).read_bytes()).decode() == expected
 
 
+def test_versioned_tree_consumers_use_the_catalog_archive(tmp_path, monkeypatch):
+    from poe2brain import config
+    from poe2brain.knowledge.tree import _bundled_groups
+    from poe2brain.pob import bridge
+
+    monkeypatch.setattr(config, "BUNDLED_DATA_DIR", tmp_path)
+    db = tmp_path / "poe2_1.0.1.sqlite"
+    db.touch()
+    archive = tmp_path / "poe2_1.0.1.sqlite.tree_1_0.lua.gz"
+    source = tmp_path / "tree.json"
+    source.write_text(json.dumps(_synthetic_ggg_1_0_payload()), encoding="utf-8")
+    sync_gamedata._maybe_refresh_tree_1_0_lua_gz(source, "1_0", tmp_path, output=archive)
+    assert bridge.get_gamedata_tree_archive() == archive.resolve()
+    assert _bundled_groups(db)
+    assert _bundled_groups(tmp_path / "other.sqlite") is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Creating symlinks needs Windows privileges")
+def test_output_alias_resolves_both_paths(tmp_path):
+    from poe2brain.config import get_gamedata_tree_archive
+
+    db = tmp_path / "poe2.sqlite"
+    db.touch()
+    alias = tmp_path / "other.sqlite"
+    alias.symlink_to(db)
+    assert get_gamedata_tree_archive(alias) == get_gamedata_tree_archive(db)
+
+
 def test_bundled_tree_1_0_lua_gz_exists_and_inflates() -> None:
     gz_path = BUNDLED_DATA_DIR / TREE_1_0_LUA_GZ_FILENAME
     assert gz_path.is_file(), f"Missing bundled {gz_path}"
@@ -380,9 +409,9 @@ def test_live_pob2_tree_1_0_overlay_classes_keystones_and_self_retire(
 
     # Verify missing bundled overlay yields cleanly to 0_5 only (self-retirement path)
     if not ping.get("hasNativeTree10"):
-        import poe2brain.pob.bridge as bridge_mod
+        import poe2brain.config as config
 
-        monkeypatch.setattr(bridge_mod, "BUNDLED_DATA_DIR", tmp_path)
+        monkeypatch.setattr(config, "BUNDLED_DATA_DIR", tmp_path)
         monkeypatch.delenv("POE2BRAIN_TREE_1_0_LUA_GZ", raising=False)
         b2 = Pob2Bridge()
         try:

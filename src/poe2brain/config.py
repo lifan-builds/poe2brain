@@ -55,6 +55,13 @@ def get_gamedata_db_path() -> Path:
     return candidates[0] if candidates else unversioned
 
 
+def get_gamedata_tree_archive(db_path: Path | None = None) -> Path:
+    """Locate the fallback tree paired with the selected catalog."""
+    db = (db_path if db_path is not None else get_gamedata_db_path()).resolve()
+    prefix = "" if db.name == "poe2.sqlite" else f"{db.name}."
+    return db.with_name(f"{prefix}tree_1_0.lua.gz")
+
+
 def get_gamedata_patch(db_path: Path | None = None) -> str:
     """Read the active PoE2 gamedata patch from POE2BRAIN_PATCH or SQLite `meta`."""
     override = os.environ.get("POE2BRAIN_PATCH", "").strip()
