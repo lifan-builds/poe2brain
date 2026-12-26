@@ -28,9 +28,9 @@ from poe2brain.config import (
     BUNDLED_DATA_DIR,
     DEFAULT_PATCH,
     get_cache_dir,
-    get_gamedata_tree_archive,
     get_pob2_paths,
     get_target_gamedata_db_path,
+    get_target_gamedata_tree_archive,
 )
 
 SYNC_PATCH: str = os.environ.get("POE2BRAIN_PATCH", "").strip() or DEFAULT_PATCH
@@ -211,10 +211,10 @@ def _publish_catalog(
         if not staged_tree.is_file():
             os.replace(staged_db, database)
             return
-        archive = get_gamedata_tree_archive(database)
-        if database.exists():
-            os.link(database, previous)
+        archive = get_target_gamedata_tree_archive(database)
         try:
+            if database.exists():
+                os.link(database, previous)
             os.replace(staged_db, database)
             os.replace(staged_tree, archive)
         finally:
@@ -1210,7 +1210,7 @@ def _refresh_passive_unlock_constraints(
     for raw_id, nd in raw_nodes.items():
         if not isinstance(nd, dict):
             continue
-        if nd.get("isOnlyWeaponSet"):
+        if flags_only and nd.get("isOnlyWeaponSet"):
             cur.execute(
                 "UPDATE passive_nodes SET is_only_weapon_set=1 WHERE node_id=?",
                 (str(nd.get("skill") or raw_id),),

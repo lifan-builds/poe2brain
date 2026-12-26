@@ -292,18 +292,22 @@ def test_versioned_tree_consumers_use_the_catalog_archive(tmp_path, monkeypatch)
     sync_gamedata._maybe_refresh_tree_1_0_lua_gz(source, "1_0", tmp_path, output=archive)
     assert bridge.get_gamedata_tree_archive() == archive.resolve()
     assert _bundled_groups(db)
-    assert _bundled_groups(tmp_path / "other.sqlite") is None
+    legacy = tmp_path / "tree_1_0.lua.gz"
+    archive.rename(legacy)
+    assert bridge.get_gamedata_tree_archive() == legacy
+    assert _bundled_groups(db)
+    assert config.get_target_gamedata_tree_archive(db) == archive.resolve()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Creating symlinks needs Windows privileges")
 def test_output_alias_resolves_both_paths(tmp_path):
-    from poe2brain.config import get_gamedata_tree_archive
+    from poe2brain.config import get_target_gamedata_tree_archive
 
     db = tmp_path / "poe2.sqlite"
     db.touch()
     alias = tmp_path / "other.sqlite"
     alias.symlink_to(db)
-    assert get_gamedata_tree_archive(alias) == get_gamedata_tree_archive(db)
+    assert get_target_gamedata_tree_archive(alias) == get_target_gamedata_tree_archive(db)
 
 
 def test_bundled_tree_1_0_lua_gz_exists_and_inflates() -> None:

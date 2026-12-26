@@ -55,11 +55,18 @@ def get_gamedata_db_path() -> Path:
     return candidates[0] if candidates else unversioned
 
 
-def get_gamedata_tree_archive(db_path: Path | None = None) -> Path:
-    """Locate the fallback tree paired with the selected catalog."""
-    db = (db_path if db_path is not None else get_gamedata_db_path()).resolve()
+def get_target_gamedata_tree_archive(db_path: Path) -> Path:
+    """Publish alongside this catalog, never to a legacy fallback."""
+    db = db_path.resolve()
     prefix = "" if db.name == "poe2.sqlite" else f"{db.name}."
     return db.with_name(f"{prefix}tree_1_0.lua.gz")
+
+
+def get_gamedata_tree_archive(db_path: Path | None = None) -> Path:
+    """Prefer a paired tree. Older installations shipped only one bundled tree."""
+    db = db_path if db_path is not None else get_gamedata_db_path()
+    archive = get_target_gamedata_tree_archive(db)
+    return archive if archive.is_file() else BUNDLED_DATA_DIR / "tree_1_0.lua.gz"
 
 
 def get_gamedata_patch(db_path: Path | None = None) -> str:

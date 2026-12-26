@@ -1462,7 +1462,7 @@ def test_alternate_output_isolated_from_installed_archive(tmp_path):
     installed = tmp_path / "poe2.sqlite"
     packaged = tmp_path / sync_gamedata.TREE_1_0_LUA_GZ_FILENAME
     packaged.write_bytes(b"installed")
-    assert sync_gamedata.get_gamedata_tree_archive(installed) == packaged
+    assert sync_gamedata.get_target_gamedata_tree_archive(installed) == packaged
     db = tmp_path / "trial.sqlite"
     incoming, archive = tmp_path / "incoming", tmp_path / "archive"
     incoming.write_bytes(b"new")
@@ -1471,10 +1471,30 @@ def test_alternate_output_isolated_from_installed_archive(tmp_path):
     source = db.stat()
     sync_gamedata._publish_catalog(incoming, db, archive)
     assert db.read_bytes() == b"new"
-    assert sync_gamedata.get_gamedata_tree_archive(db).read_bytes() == b"trial"
+    assert sync_gamedata.get_target_gamedata_tree_archive(db).read_bytes() == b"trial"
     assert packaged.read_bytes() == b"installed"
 
     incoming.write_bytes(b"stale refresh")
     with pytest.raises(RuntimeError, match="Catalog changed"):
         sync_gamedata._publish_catalog(incoming, db, archive, source=source)
+    assert db.read_bytes() == b"new"
+
+
+def test_interrupted_link_keeps_original_catalog_and_allows_retry(tmp_path, monkeypatch):
+    db, incoming, tree = [tmp_path / name for name in ("db", "incoming", "archive")]
+    db.write_bytes(b"original")
+    incoming.write_bytes(b"new")
+    tree.write_bytes(b"archive")
+    link = sync_gamedata.os.link
+
+    def interrupt(source, target):
+        link(source, target)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sync_gamedata.os, "link", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            sync_gamedata._publish_catalog(incoming, db, tree)
+    assert db.read_bytes() == b"original"
+    sync_gamedata._publish_catalog(incoming, db, tree)
     assert db.read_bytes() == b"new"
