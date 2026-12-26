@@ -22,6 +22,7 @@ import sqlite3
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from poe2brain.config import (
     BUNDLED_DATA_DIR,
@@ -188,12 +189,33 @@ from gamedata.tree_parsers import (  # noqa: E402
 )
 
 
+def _publish_catalog(staged_db: Path, database: Path, staged_tree: Path, bundled_dir: Path) -> None:
+    """Restore the prior catalog if the second replacement fails."""
+    if not staged_tree.is_file():
+        os.replace(staged_db, database)
+        return
+    with TemporaryDirectory(dir=database.parent) as work:
+        previous = Path(work) / database.name
+        if database.exists():
+            os.link(database, previous)
+        os.replace(staged_db, database)
+        try:
+            os.replace(staged_tree, bundled_dir / TREE_1_0_LUA_GZ_FILENAME)
+        except OSError:
+            if previous.exists():
+                os.replace(previous, database)
+            else:
+                database.unlink()
+            raise
+
+
 def _maybe_refresh_tree_1_0_lua_gz(
     tree_json_path: Path | None,
     tree_version: str,
     bundled_dir: Path,
     *,
     output: Path | None = None,
+    weapon_set_ids: set[int] | None = None,
 ) -> dict[str, int] | None:
     """Refresh `bundled_dir/tree_1_0.lua.gz` when syncing from an official GGG 1.0 tree JSON."""
     if tree_json_path is None or tree_json_path.suffix.lower() != ".json":
@@ -207,7 +229,9 @@ def _maybe_refresh_tree_1_0_lua_gz(
     if not isinstance(raw, dict) or not is_ggg_1_0_tree_export_payload(raw):
         return None
     return compile_ggg_1_0_tree_lua_gz(
-        tree_json_path, output or bundled_dir / TREE_1_0_LUA_GZ_FILENAME
+        tree_json_path,
+        output or bundled_dir / TREE_1_0_LUA_GZ_FILENAME,
+        weapon_set_ids=weapon_set_ids,
     )
 
 
@@ -833,12 +857,6 @@ def build_database(
             tree_source=tree_source,
             bundled_dir=bundled_dir,
         )
-        tree_1_0_lua_gz_stats = _maybe_refresh_tree_1_0_lua_gz(
-            resolved_tree.path,
-            resolved_tree.tree_version,
-            bundled_dir,
-            output=staged_tree,
-        )
         if passive_class_rows:
             cur.executemany(
                 "INSERT OR REPLACE INTO passive_tree_classes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -850,7 +868,14 @@ def build_database(
                 "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 passive_node_rows,
             )
-        _refresh_passive_unlock_constraints(cur, bundled_dir, pob_data_dir)
+        tree_1_0_lua_gz_stats = _stage_passive_tree(
+            cur,
+            bundled_dir,
+            pob_data_dir,
+            resolved_tree.path,
+            resolved_tree.tree_version,
+            staged_tree,
+        )
         fts_rows.extend(passive_fts_rows)
 
         anoint_rows = tree_anoint_rows if tree_anoint_rows else parse_pob_anoints(pob_data_dir)
@@ -1011,9 +1036,7 @@ def build_database(
         conn.commit()
         cur.execute("VACUUM")
         conn.close()
-        os.replace(tmp_sqlite, out_sqlite)
-        if staged_tree.is_file():
-            os.replace(staged_tree, bundled_dir / TREE_1_0_LUA_GZ_FILENAME)
+        _publish_catalog(tmp_sqlite, out_sqlite, staged_tree, bundled_dir)
         return counts
     except BaseException:
         conn.close()
@@ -1082,10 +1105,38 @@ def _is_direct_datc64_db(db_path: Path) -> bool:
         return False
 
 
+def _stage_passive_tree(
+    cur: sqlite3.Cursor,
+    bundled_dir: Path,
+    pob_data_dir: Path | None,
+    source: Path | None,
+    version: str,
+    output: Path,
+) -> dict[str, int] | None:
+    # The selected export owns unlock rules. The GGG 1.0 JSON omits weapon-set
+    # flags entirely, so supplement only that missing field from the native tree.
+    if source is None or source.suffix != ".json":
+        return None
+    raw = json.loads(source.read_text(encoding="utf-8"))
+    if is_ggg_1_0_tree_export_payload(raw) and not any(
+        "isOnlyWeaponSet" in node for node in raw["nodes"].values()
+    ):
+        _refresh_passive_unlock_constraints(cur, bundled_dir, pob_data_dir, flags_only=True)
+    ids = {
+        int(row[0])
+        for row in cur.execute("SELECT node_id FROM passive_nodes WHERE is_only_weapon_set")
+    }
+    return _maybe_refresh_tree_1_0_lua_gz(
+        source, version, bundled_dir, output=output, weapon_set_ids=ids
+    )
+
+
 def _refresh_passive_unlock_constraints(
     cur: sqlite3.Cursor,
     bundled_dir: Path,
     pob_data_dir: Path | None,
+    *,
+    flags_only: bool = False,
 ) -> int:
     """Ensure passive_nodes.unlock_constraint_json exists and is populated from 1.0 tree data.
 
@@ -1101,6 +1152,10 @@ def _refresh_passive_unlock_constraints(
     if "unlock_constraint_json" not in cols:
         cur.execute(
             "ALTER TABLE passive_nodes ADD COLUMN unlock_constraint_json TEXT NOT NULL DEFAULT '{}'"
+        )
+    if "is_only_weapon_set" not in cols:
+        cur.execute(
+            "ALTER TABLE passive_nodes ADD COLUMN is_only_weapon_set INTEGER NOT NULL DEFAULT 0"
         )
     from gamedata.tree_parsers import (
         _extract_unlock_constraint,
@@ -1143,6 +1198,8 @@ def _refresh_passive_unlock_constraints(
                 "UPDATE passive_nodes SET is_only_weapon_set=1 WHERE node_id=?",
                 (str(nd.get("skill") or raw_id),),
             )
+        if flags_only:
+            continue
         uc = _extract_unlock_constraint(nd)
         if uc:
             nid = str(nd.get("skill") or raw_id).strip()
@@ -1791,7 +1848,7 @@ def refresh_direct_datc64_bundled_tables(
             cur.execute("DELETE FROM knowledge_cjk_fts WHERE doc_type = 'passive_node'")
             overlay_fts.extend(fts)
             cur.execute("INSERT OR REPLACE INTO meta VALUES ('tree_source', ?)", (tree_source,))
-            _maybe_refresh_tree_1_0_lua_gz(tree_json, "1_0", bundled_dir, output=staged_tree)
+
         cur.execute("DELETE FROM quest_rewards WHERE act >= 5")
         cur.executemany(
             "INSERT INTO quest_rewards VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1884,7 +1941,10 @@ def refresh_direct_datc64_bundled_tables(
         _refresh_unique_rolls(cur, bundled_dir)
         overlay_meta = _apply_poe2db_overlays(cur, bundled_dir, zh_by_en_lower)
         _refresh_direct_gem_quality_stats(cur, pob_data_dir)
-        _refresh_passive_unlock_constraints(cur, bundled_dir, pob_data_dir)
+        if tree_json:
+            _stage_passive_tree(cur, bundled_dir, pob_data_dir, tree_json, "1_0", staged_tree)
+        else:
+            _refresh_passive_unlock_constraints(cur, bundled_dir, pob_data_dir)
 
         cur.execute(
             "DELETE FROM knowledge_cjk_fts WHERE doc_type IN "
@@ -1946,9 +2006,7 @@ def refresh_direct_datc64_bundled_tables(
         conn.commit()
         cur.execute("VACUUM")
         conn.close()
-        os.replace(tmp_sqlite, out_sqlite)
-        if staged_tree.is_file():
-            os.replace(staged_tree, bundled_dir / TREE_1_0_LUA_GZ_FILENAME)
+        _publish_catalog(tmp_sqlite, out_sqlite, staged_tree, bundled_dir)
         return counts
     except BaseException:
         conn.close()

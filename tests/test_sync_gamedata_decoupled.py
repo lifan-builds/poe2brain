@@ -1399,3 +1399,50 @@ def test_fresh_build_uses_tree_revision_and_missing_support_backfills(tmp_path: 
             assert db.execute(
                 "SELECT count(*) FROM knowledge_fts WHERE title=?", (name,)
             ).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_failed_archive_publish_rolls_back_catalog(tmp_path, existing):
+    db = tmp_path / "db"
+    if existing:
+        db.write_bytes(b"old")
+    incoming = tmp_path / "new"
+    incoming.write_bytes(b"new")
+    archive = tmp_path / "archive"
+    archive.write_bytes(b"pending")
+    with pytest.raises(OSError):
+        sync_gamedata._publish_catalog(incoming, db, archive, tmp_path / "missing")
+    if existing:
+        assert db.read_bytes() == b"old"
+    else:
+        assert not db.exists()
+
+
+def test_versioned_unique_headers_and_combined_tags(tmp_path):
+    from gamedata.pob_parsers import parse_pob_uniques
+
+    from poe2brain.knowledge.mechanics import _clean_unique_lines
+
+    source = tmp_path / "ring.lua"
+    for selected in ("", "Selected Version: 2"):
+        source.write_text(
+            f"""[[
+Test
+Gold Ring
+Version: Legacy
+Version: Current
+Version: Old
+{selected}
+Implicits: 0
+{{version:1}}{{tags:chaos}}Old
+{{version:2}}{{tags:chaos}}Kept
+{{version:3}}Old
+]]""",
+            encoding="utf-8",
+        )
+        row = parse_pob_uniques(tmp_path, {"Test"})[0]
+        assert json.loads(row[6]) == ["Kept"]
+    assert _clean_unique_lines(["Version: Current", "Selected Version: 2", "Kept"]) == (
+        ["Kept"],
+        True,
+    )

@@ -21,6 +21,7 @@ from poe2brain.crafting.catalog_data import (
 from poe2brain.crafting.mechanics import (
     LEVER_ALIASES,
     OFFICIAL_1_0_PATCH_NOTES_URL,
+    parse_currency_rule,
 )
 from poe2brain.models.common import AffixSide
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
@@ -1547,6 +1548,17 @@ class PoolCatalog:
 
             return best_entry
 
+        # Fractured crafted modifiers have only the fractured domain on the
+        # clipboard. Resolve their second property from the granting currency.
+        def is_crafted(domain: ModDomain, entry: ModEntry | None) -> bool:
+            if domain == ModDomain.CRAFTED:
+                return True
+            if domain != ModDomain.FRACTURED or not entry or not entry.currency_name:
+                return False
+            lever = self._levers_by_key.get(_norm_key(entry.currency_name))
+            rule = parse_currency_rule(lever, db_path=self.db_path) if lever else None
+            return bool(rule and rule.adds_crafted)
+
         craft_mods: list[CraftingMod] = []
         eff_pmods = item.crafting_mods()
         idx_pm = 0
@@ -1592,7 +1604,7 @@ class PoolCatalog:
                                     CraftingMod.from_entry(
                                         chosen_combo,
                                         fractured=(pmod.domain == ModDomain.FRACTURED),
-                                        crafted=pmod.domain == ModDomain.CRAFTED,
+                                        crafted=is_crafted(pmod.domain, chosen_combo),
                                         is_desecrated=(pmod.domain == ModDomain.DESECRATED),
                                     )
                                 )
@@ -1618,7 +1630,7 @@ class PoolCatalog:
                     CraftingMod.from_entry(
                         chosen,
                         fractured=(pmod.domain == ModDomain.FRACTURED),
-                        crafted=pmod.domain == ModDomain.CRAFTED,
+                        crafted=is_crafted(pmod.domain, chosen),
                         is_desecrated=(pmod.domain == ModDomain.DESECRATED),
                     )
                 )

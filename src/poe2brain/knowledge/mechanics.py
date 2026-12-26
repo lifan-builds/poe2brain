@@ -46,6 +46,8 @@ ROMAN_SUFFIX_RE = re.compile(r"\s+(I|II|III|IV|V)$")
 POB_UNIQUE_META_PREFIXES: tuple[str, ...] = (
     "Has Alt Variant",
     "Selected Variant",
+    "Version:",
+    "Selected Version",
     "Selected Alt Variant",
     "Allow Duplicate Variants",
     "League:",

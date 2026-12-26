@@ -173,7 +173,7 @@ def parse_pob_uniques(
     meta_header_prefixes = (
         "Variant:",
         "Version:",
-        "Selected Version:",
+        "Selected Version",
         "Source:",
         "League:",
         "Has Alt Variant",
@@ -201,7 +201,17 @@ def parse_pob_uniques(
             versions = [
                 line.split(":", 1)[1].strip() for line in lines if line.startswith("Version:")
             ]
-            current = versions.index("Current") + 1 if "Current" in versions else len(versions)
+            selected_version = next(
+                (
+                    int(m[1])
+                    for line in lines
+                    if (m := re.fullmatch(r"Selected Version:\s*(\d+)", line))
+                ),
+                None,
+            )
+            current = selected_version or (
+                versions.index("Current") + 1 if "Current" in versions else len(versions)
+            )
             variants: list[str] = []
             selected_variants: set[int] = set()
             source_parts: list[str] = []

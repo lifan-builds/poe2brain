@@ -871,6 +871,9 @@ def parse_passive_tree_bundle(
         group_id = int(grp_raw) if isinstance(grp_raw, int) else None
         icon = str(node.get("icon") or "").strip() or None
         string_id = str(node.get("stringId") or node.get("id") or "").strip() or None
+        constraint = _extract_unlock_constraint(node)
+        if constraint.get("ascendancy") in ctx.asc_id_to_name:
+            constraint["ascendancy"] = ctx.asc_id_to_name[constraint["ascendancy"]]
         merged_options = _merge_node_options(
             node.get("options"), ctx.node_options_by_id.get(node_id)
         )
@@ -929,7 +932,7 @@ def parse_passive_tree_bundle(
                 is_free_alloc,
                 is_multiple_choice,
                 json.dumps(merged_options, ensure_ascii=False),
-                json.dumps(_extract_unlock_constraint(node), ensure_ascii=False),
+                json.dumps(constraint, ensure_ascii=False),
                 int(bool(node.get("isOnlyWeaponSet"))),
             )
         )

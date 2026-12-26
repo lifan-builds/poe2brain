@@ -1803,6 +1803,8 @@ class ActionTransitionKernel:
         rule = sp.rule
         if state.rarity not in rule.from_rarities:
             return False
+        if rule.adds_crafted and state.crafted_count >= state.crafted_modifier_limit:
+            return False
         if rule.guaranteed:
             if not any(
                 m.mod_id != MARK_OF_ABYSS_MOD_ID and (target_ids is None or m.mod_id in target_ids)

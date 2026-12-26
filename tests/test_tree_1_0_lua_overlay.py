@@ -253,6 +253,12 @@ def test_sync_gamedata_refreshes_tree_1_0_lua_gz_from_ggg_json(tmp_path: Path) -
     stats = sync_gamedata._maybe_refresh_tree_1_0_lua_gz(ggg_json, "1_0", bundled)
     assert stats is not None
     assert stats["nodes"] == 8
+    payload = _synthetic_ggg_1_0_payload()
+    node = next(v for v in payload["nodes"].values() if v.get("id") is not None)
+    node["isOnlyWeaponSet"] = True
+    ggg_json.write_text(json.dumps(payload), encoding="utf-8")
+    sync_gamedata._maybe_refresh_tree_1_0_lua_gz(ggg_json, "1_0", bundled)
+    assert b"isOnlyWeaponSet" in gzip.decompress((bundled / TREE_1_0_LUA_GZ_FILENAME).read_bytes())
     out_gz = bundled / TREE_1_0_LUA_GZ_FILENAME
     assert out_gz.is_file()
     raw_lua = gzip.decompress(out_gz.read_bytes()).decode("utf-8")
