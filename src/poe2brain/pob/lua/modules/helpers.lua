@@ -1046,12 +1046,30 @@ return function(ctx)
 		return fallback or false, gemName(mainGem), fallback and gemName(fallbackGem)
 	end
 
+	-- Whether PoB2 takes the off-hand item away when `item` goes into the main hand slot.
+	local function displacesOffhand(tab, slotName, item, offhand, offhandSlot)
+		local key = "poe2brainCandidate"
+		tab.items[key] = item
+		local set = setmetatable({ [slotName] = { selItemId = key } }, { __index = tab.activeItemSet })
+		local ok, fits = pcall(tab.IsItemValidForSlot, tab, offhand, offhandSlot, set)
+		tab.items[key] = nil
+		return ok and not fits
+	end
+
 	-- Name of the group's skill if it goes away with the replaced item, and whether the character
 	-- has no other source of it. A granted group does not survive without its grant.
 	function ctx.skillLostWithItem(build, groupIndex, slotName, previous, item)
 		local groups = build.skillsTab.socketGroupList
 		local group = groups[groupIndex]
-		if not (previous and group and group.slot == slotName and group.source == previous.modSource) then return nil end
+		if not (group and group.slot) then return nil end
+		if group.slot == slotName:gsub("^Weapon 1", "Weapon 2") and group.slot ~= slotName then
+			local tab = build.itemsTab
+			previous = tab.items[tab.slots[group.slot].selItemId]
+			if previous and not displacesOffhand(tab, slotName, item, previous, group.slot) then return nil end
+		elseif group.slot ~= slotName then
+			return nil
+		end
+		if not previous or group.source ~= previous.modSource then return nil end
 		for _, grant in ipairs(item.grantedSkills) do
 			if grant.skillId == group.gemList[1].skillId then return nil end
 		end

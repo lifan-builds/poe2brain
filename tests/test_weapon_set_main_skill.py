@@ -39,6 +39,13 @@ Implicits: 0
 +60 to maximum Life
 +30% to Fire Resistance"""
 
+FOCUS = """Rarity: RARE
+Test Focus
+Twig Focus
+Implicits: 1
+Grants Skill: Level 5 Chaos Bolt
++10 to Intelligence"""
+
 STAFF = """Rarity: RARE
 Test Staff
 Ashen Staff
@@ -135,7 +142,7 @@ def test_weapon_without_the_main_skill_is_a_downgrade(svc: BuildService) -> None
     diff = svc.diff_item(WAND, target_slot="Weapon 1", slot="one")
     assert diff.loses_main_skill and diff.is_brick
     assert diff.item_fit and diff.item_fit["verdict"] == "downgrade"
-    assert any("Skeletal Warrior is granted by the replaced item" in w for w in diff.warnings)
+    assert any("Skeletal Warrior goes away with the replaced item" in w for w in diff.warnings)
     assert diff.full_dps_after == 0 and diff.full_dps_pct == -100
     kept = svc.diff_item(SCEPTRE.format(name="D", damage=80), target_slot="Weapon 1", slot="one")
     assert not kept.loses_main_skill
@@ -167,7 +174,23 @@ def test_no_ranking_recommends_losing_the_main_skill(
 def test_a_second_weapon_still_grants_the_main_skill(svc: BuildService, weapon_slot: str) -> None:
     diff = svc.diff_item(WAND, target_slot=weapon_slot, slot="both")
     assert not diff.loses_main_skill
-    assert any("ignore the DPS after the swap" in w for w in diff.warnings)
+    assert any("goes away with the replaced item" in w for w in diff.warnings)
+    assert diff.full_dps_after == 0
+    assert diff.item_fit and diff.item_fit["verdict"] == "downgrade"
+
+
+def test_two_hander_takes_the_off_hand_skill_away(svc: BuildService) -> None:
+    svc.create_character("Witch", level=88, slot="focus", name="Off-hand")
+    svc.set_gem_links(["Spark"], slot="focus", set_main=False, include_in_full_dps=False)
+    svc.equip_item(WAND, target_slot="Weapon 1", slot="focus")
+    svc.equip_item(FOCUS, target_slot="Weapon 2", slot="focus")
+    xml = svc.export_build("focus", fmt="xml")
+    svc.load_build(xml, slot="focus", skill_group=_group(svc, "focus", "Chaos Bolt", "Weapon 2"))
+    before = svc.export_build("focus", fmt="xml")
+    assert svc.diff_item(STAFF, target_slot="Weapon 1", slot="focus").loses_main_skill
+    other_wand = svc.diff_item(WAND, target_slot="Weapon 1", slot="focus")
+    assert not other_wand.loses_main_skill
+    assert svc.export_build("focus", fmt="xml") == before
 
 
 def test_gem_main_skill_is_never_lost_and_two_handers_drop_the_shield(svc: BuildService) -> None:
