@@ -883,12 +883,16 @@ def execute_pob_import_local(
 
 
 def _notes_for_build(build_name: str) -> dict[str, Any]:
-    """The player-notes character matching the build, when that module is installed."""
+    """The player-notes character matching the build, when that module is installed. The import
+    is already done here, so a failing lookup is reported beside it and never replaces it."""
     try:
         from poe2brain.notes import character_for_build  # optional: player notes
-    except ModuleNotFoundError:
-        return {}
-    character = character_for_build(build_name)
+
+        character = character_for_build(build_name)
+    except Exception as exc:
+        if isinstance(exc, ModuleNotFoundError) and exc.name == "poe2brain.notes":
+            return {}
+        return {"notes_error": f"Player notes could not be read: {exc}"}
     return {"notes_character": character} if character else {}
 
 

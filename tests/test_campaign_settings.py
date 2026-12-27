@@ -175,10 +175,9 @@ def test_live_pob2_campaign_character(svc: BuildService) -> None:
 def test_the_audit_reports_it_too(svc: BuildService) -> None:
     svc.create_character("Witch", level=29, slot="audited", name="Campaign Audit")
     audit = audit_build(service=svc, slot="audited")
-    assert (
-        audit.raw_stats.campaign is not None
-        and audit.sustainable_pinnacle_stats.campaign is not None
-    )
+    campaign = audit.raw_stats.campaign
+    assert campaign is not None and campaign.resistance_penalty == -60
+    assert audit.sustainable_pinnacle_stats.campaign == campaign
     assert any(w.startswith("campaign_resistance_penalty:") for w in audit.warnings)
     chinese = audit_build(service=svc, slot="audited", lang="zh-CN")
     assert any("终局抗性惩罚" in w for w in chinese.warnings)
@@ -194,6 +193,7 @@ def test_a_local_import_names_the_notes_character(
     module = SimpleNamespace(character_for_build={"TestWitch": known}.get)
     monkeypatch.setitem(sys.modules, "poe2brain.notes", module)
     monkeypatch.setattr(common, "get_build_service", lambda: svc)
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
     result = execute_pob_import_local(name_or_path=str(save), slot="local2")
     assert result["notes_character"] == known
     assert result["stats"]["campaign"]["resistance_penalty"] == -60
@@ -207,3 +207,18 @@ def test_player_notes_are_optional(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "poe2brain.notes", module)
     assert _notes_for_build("TestWitch") == {"notes_character": known}
     assert _notes_for_build("Other") == {}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [OSError("disk gone"), ModuleNotFoundError("No module named 'yaml'", name="yaml")],
+)
+def test_failing_notes_do_not_fail_the_import(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def broken(_name: str) -> None:
+        raise error
+
+    module = SimpleNamespace(character_for_build=broken)
+    monkeypatch.setitem(sys.modules, "poe2brain.notes", module)
+    assert str(error) in _notes_for_build("TestWitch")["notes_error"]

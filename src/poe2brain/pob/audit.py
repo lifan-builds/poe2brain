@@ -12,6 +12,7 @@ from poe2brain.knowledge.db import GamedataDB as GamedataDB
 from poe2brain.models.builds import (  # noqa: F401
     ActiveSkillTelemetry,
     BuildStats,
+    CampaignSettings,
     DefenseAvoidance,
     DefenseLayersBreakdown,
     DefenseMitigation,
@@ -317,7 +318,8 @@ def audit_build(
     empty_chakra = int(skills_info.get("emptyChakraSlots") or 0)
     warnings: list[str] = []
     campaign, campaign_warning = campaign_settings(res.get("config"), raw_stats.level)
-    raw_stats.campaign = sust_stats.campaign = campaign
+    if campaign:
+        raw_stats.campaign = sust_stats.campaign = CampaignSettings.model_validate(campaign)
     if campaign_warning:
         warnings.append(
             _loc(
