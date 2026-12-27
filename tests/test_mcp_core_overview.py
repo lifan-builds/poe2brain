@@ -5,7 +5,7 @@
 With only the six core tools visible, small models often did not open poe2_module and
 answered from memory instead (a hand-written stash regex instead of poe2_regex, "no data for
 craft odds" instead of poe2_craft_odds). Listing the modules and their tools fixes that for
-about 1.7 KB of instructions, far less than listing every tool schema.
+about 1.6 KB of instructions, far less than listing every tool schema.
 """
 
 from __future__ import annotations
