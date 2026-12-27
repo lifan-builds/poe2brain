@@ -10,10 +10,10 @@ from poe2brain.models.common import Poe2Model
 
 
 class CampaignSettings(Poe2Model):
-    """Campaign state set in PoB2 for a character below level 65.
+    """Campaign state PoB2 uses for a character below level 65, not the character's real progress.
 
-    GGG's character data has no campaign progress, so an imported campaign character keeps
-    PoB2's Endgame resistance penalty and whatever quest reward boxes the export carries.
+    PoB2 estimates the act of an account import from the passive points spent. Other builds keep
+    the Endgame penalty until the player changes it. Compare both with the in-game sheet.
     """
 
     resistance_penalty: int

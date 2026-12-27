@@ -2,9 +2,8 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 """Campaign characters: report the act penalty and quest rewards set in PoB2.
 
-GGG's character data has no campaign progress. A level 29 Act 2 character imported into PoB2
-kept the Endgame penalty: PoB2 showed fire -6 % / cold -39 % / lightning -49 % while the game
-showed 44 / 21 / 1, and quest Spirit and life were missing.
+A level 29 Act 2 character kept PoB2's Endgame penalty after an import: PoB2 showed fire -6 %,
+cold -39 % and lightning -49 % while the game showed 44 / 21 / 1, and quest Spirit was missing.
 """
 
 from __future__ import annotations
@@ -13,8 +12,10 @@ from collections.abc import Iterator
 
 import pytest
 
+from poe2brain.cli._fast_pob import _summary_to_build_stats_dict
 from poe2brain.pob import BuildService, Pob2Bridge
-from poe2brain.pob.stats import _campaign_settings, _to_build_stats
+from poe2brain.pob.slim import campaign_settings
+from poe2brain.pob.stats import _to_build_stats
 
 QUESTS = [
     {
@@ -48,6 +49,16 @@ QUESTS = [
         "options": ["30% increased Charm Charges Gained", "+1 Charm Slot"],
     },
     {
+        "key": "questInterlude 3Kriar VillageLythara",
+        "act": "Interlude 3",
+        "area": "Kriar Village",
+        "source": "Lythara",
+        "kind": "fixed",
+        "selected": False,
+        "reward": "+40 to Spirit",
+        "options": [],
+    },
+    {
         "key": "questInterlude 3QimahSeven Pillars",
         "act": "Interlude 3",
         "area": "Qimah",
@@ -61,26 +72,27 @@ QUESTS = [
 
 
 def test_campaign_character_on_endgame_penalty_warns() -> None:
-    settings, warning = _campaign_settings({"input": {}, "questRewards": QUESTS}, 29)
+    settings, warning = campaign_settings({"input": {}, "questRewards": QUESTS}, 29)
     assert settings is not None
-    assert settings.resistance_penalty == -60
-    assert settings.resistance_penalty_label == "Endgame (-60%)"
+    assert settings["resistance_penalty"] == -60
+    assert settings["resistance_penalty_label"] == "Endgame (-60%)"
     assert warning and warning.startswith("campaign_resistance_penalty:")
-    assert settings.quest_rewards_set == ["Act 1 Clearfell: Beira (+10% to Cold Resistance)"]
-    assert "Act 1 Freythorn: King In The Mists (+30 to Spirit)" in settings.quest_rewards_not_set
-    assert any("one of: 30% increased" in q for q in settings.quest_rewards_not_set)
-    assert not any("Qimah" in q for q in settings.quest_rewards_not_set)
+    assert settings["quest_rewards_set"] == ["Act 1 Clearfell: Beira (+10% to Cold Resistance)"]
+    assert "Act 1 Freythorn: King In The Mists (+30 to Spirit)" in settings["quest_rewards_not_set"]
+    assert any("one of: 30% increased" in q for q in settings["quest_rewards_not_set"])
+    assert not any("Qimah" in q for q in settings["quest_rewards_not_set"])
+    assert "Acts 5-6 Kriar Village: Lythara (+40 to Spirit)" in settings["quest_rewards_not_set"]
 
 
 def test_act_set_by_player_has_no_warning() -> None:
     config = {"input": {"resistancePenalty": -10}, "questRewards": QUESTS}
-    settings, warning = _campaign_settings(config, 29)
-    assert settings is not None and settings.resistance_penalty_label == "Act 2 (-10%)"
+    settings, warning = campaign_settings(config, 29)
+    assert settings is not None and settings["resistance_penalty_label"] == "Act 2 (-10%)"
     assert warning is None
 
 
 def test_endgame_level_is_left_to_the_audit() -> None:
-    assert _campaign_settings({"input": {}, "questRewards": QUESTS}, 80) == (None, None)
+    assert campaign_settings({"input": {}, "questRewards": QUESTS}, 80) == (None, None)
 
 
 def test_build_stats_carry_the_campaign_block() -> None:
@@ -94,6 +106,17 @@ def test_build_stats_carry_the_campaign_block() -> None:
     endgame = _to_build_stats({}, character={"level": 90}, config={"input": {}})
     assert endgame.campaign is None
     assert not any("campaign_resistance_penalty" in w for w in endgame.import_warnings)
+
+
+@pytest.mark.parametrize("level", [29, 90])
+def test_the_fast_cli_path_reports_the_same(level: int) -> None:
+    config = {"input": {"resistancePenalty": -60}, "questRewards": QUESTS}
+    summary = {"stats": {}, "character": {"level": level}, "config": config}
+    fast = _summary_to_build_stats_dict(summary, "main")
+    full = _to_build_stats({}, character={"level": level}, config=config).model_dump(mode="json")
+    assert fast["campaign"] == full["campaign"]
+    assert (fast["campaign"] is not None) == (level < 65)
+    assert fast["import_warnings"] == full["import_warnings"]
 
 
 @pytest.fixture(scope="module")
@@ -114,10 +137,16 @@ def test_live_pob2_campaign_character(svc: BuildService) -> None:
     assert any(w.startswith("campaign_resistance_penalty:") for w in stats.import_warnings)
 
 
-def test_import_without_notes_module_adds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_player_notes_are_optional(monkeypatch: pytest.MonkeyPatch) -> None:
     import sys
+    from types import SimpleNamespace
 
     from poe2brain.mcp.pob_tools import _notes_for_build
 
     monkeypatch.setitem(sys.modules, "poe2brain.notes", None)
-    assert _notes_for_build("TestWitch", None) == {}
+    assert _notes_for_build("TestWitch") == {}
+    known = {"name": "TestWitch", "fields": {"stage": "Act 3"}}
+    module = SimpleNamespace(character_for_build={"TestWitch": known}.get)
+    monkeypatch.setitem(sys.modules, "poe2brain.notes", module)
+    assert _notes_for_build("TestWitch") == {"notes_character": known}
+    assert _notes_for_build("Other") == {}
