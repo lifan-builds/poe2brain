@@ -58,6 +58,9 @@ poe2 = "poe2brain.cli:main"
 poe2brain = "poe2brain.cli:main"
 poe2brain-mcp = "poe2brain.mcp:main"
 
+[tool.hatch.build.targets.sdist.force-include]
+"data" = "data"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/poe2brain"]
 

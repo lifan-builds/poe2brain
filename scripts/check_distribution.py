@@ -49,6 +49,24 @@ def main() -> None:
         entry = setup["entry"]
         assert "--directory" not in entry["args"]
         assert "poe2brain-mcp" in (entry["command"] + " ".join(entry["args"]))
+        for args, profile in ((["poe2brain-mcp"], "core"), (["poe2", "mcp"], "full")):
+            raw = subprocess.check_output(
+                ["uvx", "--isolated", "--from", str(wheel), *args, "--profile", profile],
+                input=(
+                    b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":'
+                    b'{"protocolVersion":"2025-06-18","capabilities":{},'
+                    b'"clientInfo":{"name":"check","version":"1"}}}\n'
+                    b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n'
+                    b'{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n'
+                ),
+                cwd=scratch,
+                env=env,
+                timeout=180,
+            )
+            hello, listing = map(json.loads, raw.splitlines())
+            assert hello["result"]["serverInfo"]["version"] == version
+            names = {tool["name"] for tool in listing["result"]["tools"]}
+            assert "poe2_status" in names and ("poe2_module" in names) == (profile == "core")
         print(f"Isolated wheel {version} ready for patch {doctor['patch']}")
 
 
