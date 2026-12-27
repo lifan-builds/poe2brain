@@ -630,6 +630,12 @@ def _build_typer_app() -> Any:
             "Save, compare and share local PoB2 build and crafting guides.",
         ),
         (
+            "notes",
+            "poe2brain.cli.notes_cmds",
+            "notes_app",
+            "Player notes shared with every AI client: rules, learned facts, characters.",
+        ),
+        (
             "econ",
             "poe2brain.cli.trade_cmds",
             "econ_app",

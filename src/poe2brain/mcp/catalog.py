@@ -11,7 +11,10 @@ from typing import Any
 from poe2brain.setup.mcp_clients import CORE_MCP_TOOL_NAMES
 
 SUMMARIES = {
-    "knowledge": "Realm, mechanics, items, gems, ascendancies, ladder, regex, tablets and relics.",
+    "knowledge": (
+        "Realm, player notes, mechanics, items, gems, ascendancies, ladder, regex, "
+        "tablets and relics."
+    ),
     "pob": "Build imports, slots, stats, comparisons, optimizers, trees and exports.",
     "trade": "Prices, farming, arbitrage, item checks and upgrade planning.",
     "crafting": "Craft odds, steps, item levels, omens and profit.",
@@ -23,6 +26,7 @@ SUMMARIES = {
 TOOL_MODULES = {
     "poe2_init": "knowledge",
     "poe2_status": "knowledge",
+    "poe2_notes": "knowledge",
     "poe2_search_knowledge": "knowledge",
     "poe2_explain_mechanic": "knowledge",
     "poe2_inspect_gem": "knowledge",

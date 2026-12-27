@@ -231,6 +231,7 @@ def _run_cli(
     include_runtime_notices: bool = True,
     full_output: bool = False,
     prompt_realm: bool = True,
+    localize: bool = True,
 ) -> None:
     from poe2brain.i18n.resolver import localize_report
     from poe2brain.models.common import Poe2Model
@@ -273,7 +274,7 @@ def _run_cli(
                         typer.echo(
                             f"Reloaded {event['slot']} from {event['source_path']}", err=True
                         )
-            if isinstance(result, dict):
+            if localize and isinstance(result, dict):
                 result = localize_report(result, eff_lang, display=not json_output)
         except typer.Exit:
             raise
@@ -316,7 +317,7 @@ def _run_cli(
             _emit_json(out_payload, full=full_output)
         else:
             render_fn(result)
-            if eff_lang in NAME_LANGUAGES and isinstance(result, dict):
+            if localize and eff_lang in NAME_LANGUAGES and isinstance(result, dict):
                 typer.echo(NAME_LANGUAGE_NOTICE)
             if not suppress_update_notice and sys.stderr.isatty():
                 if bg_update_thread is not None:

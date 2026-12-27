@@ -228,6 +228,18 @@ def registered_tool(name: str) -> Tool:
     return tool
 
 
+def notes_guide(profile: str) -> str:
+    """The part of the server instructions about the player notes."""
+    through = " (through poe2_module)" if profile == "core" else ""
+    return (
+        f" Call poe2_notes{through} before advice on the player's build, gear, trading or "
+        "campaign and follow their rules.md. Save lasting facts (new character, stage, budget, "
+        "build guide, likes and dislikes) with poe2_notes(action='write') and say in one line "
+        "what you saved; ask first when unsure it is worth keeping. "
+        "Change rules.md only when the player asks."
+    )
+
+
 def get_mcp_server(profile: str | None = None) -> Any:
     """Lazily import FastMCP and register tools and prompts for the selected profile."""
     from poe2brain.mcp.catalog import TOOL_MODULES
@@ -242,7 +254,8 @@ def get_mcp_server(profile: str | None = None) -> Any:
     names = list(TOOL_MODULES) if prof == "full" else sorted(CORE_MCP_TOOL_NAMES)
     routing = (
         "For unlisted tools use poe2_module(action='list'), then describe and call "
-        "with the module, exact tool name and args. poe2_init is in knowledge. "
+        "with the module, exact tool name and args. poe2_init and poe2_notes are in knowledge "
+        "and only work through poe2_module. "
         if prof == "core" else ""
     )
     server = FastMCP(
@@ -261,6 +274,7 @@ def get_mcp_server(profile: str | None = None) -> Any:
             "For ru, ko and ja use `names_i18n` for entity names. Prose stays English. "
             "On Lv60+ build audits/upgrades, verify 75% elemental resists, Spirit, and life/ES "
             "before recommending pure damage."
+            f"{notes_guide(prof)}"
         ),
         website_url=REPO_URL,
     )
@@ -805,9 +819,8 @@ def _safe_tool_call(
     lang: BuildLanguage | None = None,
     open_browser: bool | None = None,
     include_runtime_notices: bool = True,
+    localize: bool = True,
 ) -> dict[str, Any]:
-    from poe2brain.i18n.resolver import localize_report
-
     eff_lang: BuildLanguage = lang if lang is not None else get_preferred_language()
     events: list[dict[str, str]] = []
     token = slot_events.set(events)
@@ -815,7 +828,10 @@ def _safe_tool_call(
         result = fn()
         if events:
             result["local_sync"] = events
-        result = localize_report(result, eff_lang)
+        if localize:
+            from poe2brain.i18n.resolver import localize_report
+
+            result = localize_report(result, eff_lang)
         if include_runtime_notices and isinstance(result, dict):
             result = attach_runtime_notices(result)
         return result

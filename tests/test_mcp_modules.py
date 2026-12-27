@@ -49,7 +49,7 @@ assert domains & sys.modules.keys() == {
 
 @pytest.mark.parametrize(
     ("env", "flags", "count"),
-    [("", [], 6), ("full", [], 64), ("full", ["--profile", "core"], 6)],
+    [("", [], 6), ("full", [], 65), ("full", ["--profile", "core"], 6)],
 )
 async def test_stdio_profile_precedence(tmp_path, env, flags, count):
     params = StdioServerParameters(

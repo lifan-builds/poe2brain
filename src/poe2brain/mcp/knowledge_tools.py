@@ -41,6 +41,35 @@ def poe2_init(
     return {"game_realm": resolved_realm.value, "language": resolved_lang}
 
 
+def poe2_notes(
+    action: Literal["read", "write"] = "read",
+    character: str | None = None,
+    file: str | None = None,
+    content: str | None = None,
+    mode: Literal["append", "replace"] = "append",
+    fields: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Player notes: rules.md, notes.md, characters/<name>.md. Read all (character: its full
+    text), or write one file; replace with content="" resets it.
+    Character fields tools read (trade_account, league, stage, pob_build, budget, guide):
+    set them with character + fields, never as free text."""
+
+    def _run() -> dict[str, Any]:
+        from poe2brain.notes import CHARACTERS_DIR, read_notes, write_notes
+
+        if action == "write":
+            if bool(file) == bool(character) or (content is None and not fields):
+                raise ValueError("write needs file or character (not both), and content or fields.")
+            target = file or f"{CHARACTERS_DIR}/{character}.md"
+            return write_notes(target, content, mode=mode, fields=fields)
+        if file is not None or content is not None or fields:
+            raise ValueError("Nothing was saved: writing needs action='write'.")
+        return read_notes(character)
+
+    # The player's own words stay as they are, and a finished save needs no game database.
+    return common._safe_tool_call(_run, include_runtime_notices=False, localize=False)
+
+
 _MAX_BATCH_KNOWLEDGE_QUERIES = 12
 
 
