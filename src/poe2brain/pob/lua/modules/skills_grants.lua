@@ -877,11 +877,10 @@ return function(ctx)
 		}
 	end
 
-	-- Item swaps and item-granted skills. When an item that grants a skill (a sceptre's Skeletal
-	-- Warrior, a spear's Spear Throw, a unique's own skill) is replaced, PoB2 drops that skill's
-	-- socket group and adds a new one at the end of the list. Every later group moves up one place,
-	-- so a main skill remembered by its position silently becomes another skill. These helpers
-	-- remember the main skill by what it is and point back to it after the swap.
+	-- A swap that drops an item-granted skill's socket group moves every later group up one
+	-- place, so a main skill remembered by its position silently becomes another skill.
+	-- ctx.equipWithGrants keeps the group when the new item grants the same skill. These helpers
+	-- remember the main skill's group, point back to it after the swap and report a lost skill.
 	local function itemGrantsSkills(item)
 		return type(item) == "table" and type(item.grantedSkills) == "table" and #item.grantedSkills > 0
 	end
@@ -903,33 +902,16 @@ return function(ctx)
 		return grantedSkillSignature(a) ~= grantedSkillSignature(b)
 	end
 
-	local gemPickFields = {
-		"skillPart", "skillPartCalcs", "skillStageCount", "skillMineCount",
-		"skillMinion", "skillMinionCalcs", "skillMinionItemSet", "skillMinionItemSetCalcs",
-		"skillMinionSkill", "skillMinionSkillCalcs",
-	}
-	local groupStateFields = {
-		"label", "enabled", "includeInFullDPS", "groupCount", "set1", "set2", "set3",
-		"mainActiveSkill", "mainActiveSkillCalcs",
-	}
-
 	local function snapshotGroup(groups, idx)
 		local group = idx and groups[idx]
 		local gem = group and group.gemList and group.gemList[1]
 		if not gem then return nil end
-		local snap = {
+		return {
 			group = group,
-			skillId = gem.skillId,
-			slot = group.slot,
 			fromItem = group.sourceItem ~= nil,
 			level = tonumber(gem.level),
 			name = (gem.gemData and gem.gemData.name) or gem.nameSpec or gem.skillId,
-			state = {}, gem = {}, supports = {},
 		}
-		for _, f in ipairs(groupStateFields) do snap.state[f] = group[f] end
-		for _, f in ipairs(gemPickFields) do snap.gem[f] = gem[f] end
-		for i = 2, #group.gemList do snap.supports[#snap.supports + 1] = group.gemList[i] end
-		return snap
 	end
 
 	local function captureMainSkill()
@@ -942,61 +924,31 @@ return function(ctx)
 		}
 	end
 
-	-- Returns the index of the group that now holds the remembered skill, and the group.
-	local function findSnapshotGroup(groups, snap)
+	local function groupIndex(groups, snap)
 		for i, g in ipairs(groups) do
-			if g == snap.group then return i, g, false end
-		end
-		if not snap.fromItem then return nil end
-		for i, g in ipairs(groups) do
-			local gem = g.gemList and g.gemList[1]
-			if g.sourceItem and g.slot == snap.slot and gem and gem.skillId == snap.skillId then
-				return i, g, true
-			end
+			if g == snap.group then return i end
 		end
 		return nil
 	end
 
-	local function carryGroupSettings(snap, group)
-		for f, v in pairs(snap.state) do group[f] = v end
-		local gem = group.gemList[1]
-		for f, v in pairs(snap.gem) do
-			if gem[f] == nil then gem[f] = v end
-		end
-		if #group.gemList == 1 then
-			for _, support in ipairs(snap.supports) do
-				group.gemList[#group.gemList + 1] = support
-			end
-		end
-		ctx.build.skillsTab:ProcessSocketGroup(group)
-	end
-
-	-- Call after the swap and a refresh. Points the main and Calcs skill back at the same skill,
-	-- refreshes again if it had to, and reports what happened to it.
+	-- Call after the swap and a refresh. Points the main and Calcs skill back at the same group,
+	-- refreshes again if it had to, and reports what happened to the main skill.
 	local function restoreMainSkill(snapshot)
 		local build = ctx.build
 		local groups = build.skillsTab.socketGroupList
 		local report = {}
 		if not snapshot or not snapshot.main then return report end
 		local changed = false
-		local mainIdx, mainGroup, replaced = findSnapshotGroup(groups, snapshot.main)
-		if mainIdx then
-			if replaced then carryGroupSettings(snapshot.main, mainGroup); changed = true end
-			if tonumber(build.mainSocketGroup) ~= mainIdx then
-				build.mainSocketGroup = mainIdx
-				changed = true
-			end
-		else
+		local mainIdx = groupIndex(groups, snapshot.main)
+		if not mainIdx then
 			report.mainSkillLost = snapshot.main.name
+		elseif tonumber(build.mainSocketGroup) ~= mainIdx then
+			build.mainSocketGroup = mainIdx
+			changed = true
 		end
 		if snapshot.calcs and build.calcsTab and build.calcsTab.input then
-			local calcsIdx, calcsGroup, calcsReplaced = findSnapshotGroup(groups, snapshot.calcs)
-			if calcsIdx then
-				if calcsReplaced and calcsGroup ~= mainGroup then carryGroupSettings(snapshot.calcs, calcsGroup) end
-			else
-				-- The Calcs skill is gone with the item: follow the main skill, like calcs.lua does.
-				calcsIdx = mainIdx or tonumber(build.mainSocketGroup)
-			end
+			-- A Calcs skill that is gone with the item follows the main skill, like calcs.lua does.
+			local calcsIdx = groupIndex(groups, snapshot.calcs) or mainIdx or tonumber(build.mainSocketGroup)
 			if calcsIdx and tonumber(build.calcsTab.input.skill_number) ~= calcsIdx then
 				build.calcsTab.input.skill_number = calcsIdx
 				changed = true
