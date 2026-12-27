@@ -100,6 +100,7 @@ class _MinionBridge:
         self.base_in_recheck: float | None = None
         self.batch_error: str | None = None
         self.build_lost_in_recheck = False
+        self.items = [{"slot": "Weapon 1", "type": "Sceptre", "baseName": "Sceptre", "raw": ""}]
         self.batches: list[list[int]] = []
         self.rechecked: list[int] = []
         self.ranked_stat = "EffectiveDPS"
@@ -128,9 +129,7 @@ class _MinionBridge:
                 "character": {"level": 88, "className": "Witch"},
                 "stats": self.stats,
                 "skills": {"mainSkillName": "Skeletal Warrior Minion", "socketGroups": []},
-                "items": [
-                    {"slot": "Weapon 1", "type": "Sceptre", "baseName": "Sceptre", "raw": ""}
-                ],
+                "items": self.items,
                 "tree": {"allocatedCount": 100},
                 "config": {"input": self.config},
             }
@@ -317,6 +316,27 @@ def test_build_lost_during_the_recheck_is_an_error() -> None:
         _rank(bridge)
 
 
+def test_measurement_errors_are_reported_as_bridge_errors() -> None:
+    """The JSON error code is chosen by the exact class name."""
+    with pytest.raises(Pob2BridgeError) as caught:
+        _rank(_MinionBridge({}, fast_fails=ALL_IDS, diff_fails=ALL_IDS))
+    assert type(caught.value) is Pob2BridgeError
+
+
+def test_keystone_flag_does_not_skip_the_measurement() -> None:
+    bridge = _MinionBridge({1: 35.0})
+    assert [u.name for u in _rank(bridge, include_keystones=True)] == ["Ally Speed"]
+    assert sorted(bridge.measured) == sorted(ALL_IDS)
+
+
+def test_the_notable_already_on_the_amulet_is_left_out() -> None:
+    bridge = _MinionBridge({1: 35.0, 2: 80.0})
+    amulet = {"slot": "Amulet", "type": "Amulet", "raw": "Allocates Ally Speed In Jewel Radius"}
+    bridge.items.append(amulet)
+    assert [u.name for u in _rank(bridge)] == ["Ally Speed"]
+    assert 2 not in bridge.measured
+
+
 def test_failed_batch_names_the_reason() -> None:
     bridge = _MinionBridge({1: 35.0})
     bridge.batch_error = "Unknown slot"
@@ -464,6 +484,47 @@ def test_real_minion_builds_rank_the_best_anoints(
         assert lead is not None and lead.condition_notes
     finally:
         svc.delete_slot(slot)
+
+
+@pytest.mark.parametrize("dies_in", ["get_build_summary", "search_nodes"])
+@pytest.mark.parametrize("in_daemon", [False, True])
+def test_real_crash_before_the_first_batch_does_not_rank_the_empty_build(
+    in_daemon: bool,
+    dies_in: str,
+    sample_build_codes: Mapping[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A restarted PoB2 always has an empty `main`, the default slot."""
+    if not get_pob2_paths().is_ready:
+        pytest.skip("Prepared local PoB2 runtime not present")
+    daemon = None
+    if in_daemon:
+        daemon = Pob2SocketDaemon(socket_path=tmp_path / "pob.sock", lazy=True)
+        bridge, svc = daemon._bridge, daemon._get_cli_service()
+    else:
+        bridge = Pob2Bridge(use_daemon=False, auto_bootstrap=False)
+        svc = BuildService(bridge=bridge, owns_bridge=True)
+    try:
+        svc.load_build(sample_build_codes["lich-05"], slot="main")
+        first_process = bridge._proc
+        assert first_process is not None
+        real_send = bridge._send_and_recv_locked
+
+        def send(method: str, params: Mapping[str, Any] | None, **kwargs: Any) -> Any:
+            if method == dies_in:
+                first_process.kill()
+                first_process.wait(timeout=10)
+            return real_send(method, params, **kwargs)
+
+        monkeypatch.setattr(bridge, "_send_and_recv_locked", send)
+        with pytest.raises(Pob2BridgeError):
+            rank_passive_upgrades(svc, slot="main", mode="anoint", top_n=3)
+    finally:
+        if daemon is not None:
+            daemon.close()
+        else:
+            svc.close()
 
 
 def _load_with_full_dps(

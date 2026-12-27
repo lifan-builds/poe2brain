@@ -979,19 +979,24 @@ def rank_passive_upgrades(
     top_n: int = 15,
     include_keystones: bool = False,
 ) -> list[PassiveNodeUpgrade]:
-    if (
-        mode == "anoint"
-        and not include_keystones
-        and stat in _FAST_ANOINT_SUPPORTED_STATS
-    ):
+    epoch = getattr(service.bridge, "state_epoch", None)
+
+    def check_same_pob2() -> None:
+        # After a crash PoB2 restarts with an empty `main` build, which would be ranked instead.
+        if mode == "anoint" and getattr(service.bridge, "state_epoch", None) != epoch:
+            raise Pob2BridgeError("PoB2 restarted during the anoint ranking; load the build again")
+
+    # No keystone has an anoint recipe, so include_keystones changes nothing for anoints.
+    if mode == "anoint" and stat in _FAST_ANOINT_SUPPORTED_STATS:
         try:
             fast_res = _rank_anoints_fast(service, slot=slot, stat=stat, top_n=top_n)
             if fast_res is not None:
+                check_same_pob2()
                 return fast_res
-        except _AnointMeasurementError:
-            raise
+        except _AnointMeasurementError as exc:
+            raise Pob2BridgeError(str(exc), code=exc.code, timed_out=exc.timed_out) from exc
         except (Pob2BridgeError, OSError, ValueError, KeyError):
-            pass
+            check_same_pob2()
 
     res = service.bridge.call(
         "rank_passive_notables",
@@ -1005,6 +1010,7 @@ def rank_passive_upgrades(
         },
         timeout=max(service.bridge.request_timeout, 120.0),
     )
+    check_same_pob2()
     from poe2brain.pob.upgrades import estimate_poe2_gold_respec
 
     cur_level = service.get_stats(slot=slot).level
