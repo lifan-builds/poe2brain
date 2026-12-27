@@ -1046,11 +1046,14 @@ def _mod_fit(mod: ParsedMod) -> dict[str, Any]:
 
 
 def _item_fit(diff: ItemUpgradeDiff, item: ParsedItem | None) -> dict[str, Any]:
-    """Grade a swap. A gain on one side with a loss on the other is a trade-off, not a sidegrade:
-    whether it is worth it depends on what the build needs. A broken requirement overrides gains."""
+    """Grade a swap. A gain on one side with a loss on the other is a trade-off: whether it is
+    worth it depends on what the build needs. A side under 1% does not count against the other.
+    A broken requirement overrides gains."""
     changes = {"DPS": diff.full_dps_pct, "EHP": diff.total_ehp_pct}
     driver = max(changes, key=lambda key: abs(changes[key]))
     low, high = min(changes.values()), max(changes.values())
+    if low < 0 < high:
+        low, high = (value if abs(value) >= 1 else 0.0 for value in (low, high))
     if diff.is_brick or (high <= 0 and low < 0):
         verdict = "downgrade"
     elif low >= 0 and high > 0:

@@ -188,15 +188,22 @@ def test_craft_market_uses_actual_tier_and_base():
     ]
 
 
-@pytest.mark.parametrize("brick,verdict", [(True, "sell"), (False, "craft")])
-def test_evaluator_preserves_build_requirements(monkeypatch, brick, verdict):
+@pytest.mark.parametrize(
+    "brick,fit,verdict",
+    [
+        (True, "downgrade", "sell"),
+        (False, "downgrade", "craft"),
+        (False, "trade_off", "trade_off"),
+    ],
+)
+def test_evaluator_preserves_build_requirements(monkeypatch, brick, fit, verdict):
     advisor = Mock()
     advisor.price_check_item.return_value = PriceCheckResult(
         recommended_market_value_exalted=25, craft_verdict="slam_or_craft"
     )
     service = Mock()
     service.diff_item.return_value = ItemUpgradeDiff(
-        equipment_slot="Ring 1", is_brick=brick, item_fit={"verdict": "downgrade"}
+        equipment_slot="Ring 1", is_brick=brick, item_fit={"verdict": fit}
     )
     monkeypatch.setattr(common, "get_build_service", lambda: service)
     monkeypatch.setattr(common, "ensure_pob_slot_loaded", Mock())
