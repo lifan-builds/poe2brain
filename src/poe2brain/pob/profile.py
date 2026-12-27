@@ -23,11 +23,11 @@ from poe2brain.pob.audit_synergies import (
     _item_mod_lines,
     _lookup_combo_skill_metadata,
 )
-from poe2brain.pob.slots import WEAPON_SETS, weapon_set_for_slot
+from poe2brain.pob.slots import FLASK_SLOTS, WEAPON_SETS, normalize_slot_name, weapon_set_for_slot
 
 FLASK_CONDITION = re.compile(
     r"\b(?:used (?:a )?|while using (?:a )?|during (?:the )?effect of (?:your |any )?)"
-    r"(?:Life )?Flask\b|\bduring (?:any )?(?:Life )?Flask effect\b"
+    r"(?:(?:Life|Mana) )?Flask\b|\bduring (?:any )?(?:(?:Life|Mana) )?Flask effect\b"
     r"|\brecovery from your Flasks to also apply\b",
     re.I,
 )
@@ -46,6 +46,10 @@ _GLOBAL_FIRE = re.compile(
     r"(?:$| (?:if|while|against|for every|during|per|Deal no Non-Fire Damage)\b)",
     re.I,
 )
+
+
+def creates_oil_ground(metadata: Mapping[str, Any]) -> bool:
+    return any("oil ground adds" in line.lower() for line in metadata.get("const_lines", ()))
 
 
 def global_fire_gain(line: str) -> bool:
@@ -105,17 +109,19 @@ class BuildSemanticProfile(Poe2Model):
     dead_damage_types: tuple[str, ...] = ()
     weapon_mode: str | None = None
     physical_thorns: bool = False
+    oil_ground_skills: tuple[str, ...] = ()
     global_fire_sources: tuple[str, ...] = ()
     slot_defences: dict[str, DefenceComparison] = {}
     evasion_to_armour: bool = False
     flask_sources: tuple[str, ...] = ()
+    required_flasks: tuple[str, ...] = ()
     surrounded_sources: tuple[str, ...] = ()
     combat_states: tuple[CombatState, ...] = ()
 
     @computed_field
     @property
     def forbid_global_extra_fire(self) -> bool:
-        return self.physical_thorns
+        return self.physical_thorns and bool(self.oil_ground_skills)
 
     def dead_affix(self, text: str) -> bool:
         return added_damage_type(text) in self.dead_damage_types
@@ -133,8 +139,21 @@ class BuildSemanticProfile(Poe2Model):
         ws = int(summary.get("weaponSet") or raw.get("CalculatedWeaponSet") or 1)
         main = skills.get("mainSocketGroup") or 1
         flask, surrounded, global_fire = set(), set(), set()
+        flask_types = set()
+        flask_slots = {item.get("slot") for item in summary.get("items") or ()} & set(FLASK_SLOTS)
+
+        def record_flask(name: str, text: str) -> None:
+            for match in FLASK_CONDITION.finditer(text):
+                flask.add(name)
+                if specific := re.search(r"(Life|Mana) Flask", match[0], re.I):
+                    flask_types.add(specific[1].title())
+            if "life recovery from flasks is instant" in text.lower():
+                flask.add(name)
+                flask_types.add("Life")
+
         modifiers = []
         slots = {}
+        helmet = {}
         for nid, (name, lines) in _allocated_passives(tree).items():
             if any(nid in (tree.get(f"weaponSet{i}NodeIds") or ()) for i in WEAPON_SETS if i != ws):
                 continue
@@ -146,6 +165,13 @@ class BuildSemanticProfile(Poe2Model):
             if slot.startswith("Jewel ") and "allocatedJewelSocketIds" in tree:
                 if int(slot.split()[-1]) not in tree["allocatedJewelSocketIds"]:
                     continue
+            if slot == "Helmet":
+                base = catalog.base(item.get("baseName") or "")
+                for key in ("armour", "evasion"):
+                    if item.get(key) is not None:
+                        helmet[key] = item[key]
+                    elif base and len(base.defences) == 1:
+                        helmet[key] = base.properties.get(key, 0)
             modifiers.extend((_item_label(item) or slot, line) for line in _item_mod_lines(item))
         groups = []
         for i, group in enumerate(skills.get("socketGroups") or (), 1):
@@ -158,8 +184,7 @@ class BuildSemanticProfile(Poe2Model):
                 gem = catalog.gem(row.get("name") or row.get("nameSpec") or row.get("gemId") or "")
                 if not gem:
                     continue
-                if FLASK_CONDITION.search(gem.description):
-                    flask.add(gem.name)
+                record_flask(gem.name, gem.description)
                 gems.append(gem)
             if gems:
                 groups.append((i == main or group.get("includeInFullDPS"), gems))
@@ -171,8 +196,9 @@ class BuildSemanticProfile(Poe2Model):
         active = [gem for group in selected for gem in group if _damage_skill(gem)]
         tags = {tag for gem in active for tag in gem.tags}
         names = tuple(g.name for g in active)
+        enabled = [gem.name for _, group in groups for gem in group if _damage_skill(gem)]
         metadata = _lookup_combo_skill_metadata(
-            str(catalog.path.resolve()), catalog.path.stat().st_mtime_ns, names
+            str(catalog.path.resolve()), catalog.path.stat().st_mtime_ns, enabled
         )
         channels = set()
         conversions = []
@@ -221,11 +247,7 @@ class BuildSemanticProfile(Poe2Model):
         for name, text in modifiers:
             clean = re.sub(r"\{[^}]*\}", "", text).strip()
             line = " ".join(clean.split())
-            if (
-                FLASK_CONDITION.search(line)
-                or "life recovery from flasks is instant" in line.lower()
-            ):
-                flask.add(name)
+            record_flask(name, line)
             if "surrounded" in line.lower():
                 surrounded.add(name)
             if THORNS.search(line):
@@ -234,10 +256,10 @@ class BuildSemanticProfile(Poe2Model):
                 global_fire.add(name)
             if "converts all evasion rating to armour" in line.lower():
                 iron = True
-            if (match := HELMET.fullmatch(line)) and match[1].lower() == "bleeding":
-                slots["Helmet"] = DefenceComparison(
-                    higher=match[2].split()[0].lower(), lower=match[3].split()[0].lower()
-                )
+            if (match := HELMET.fullmatch(line)) and len(helmet) == 2:
+                higher, lower = (stat.split()[0].lower() for stat in match.groups()[1:])
+                if helmet[higher] > helmet[lower]:
+                    slots["Helmet"] = DefenceComparison(higher=higher, lower=lower)
             conversions.extend(_CONVERT.findall(line))
             if match := _IGNITE_SOURCE.search(line):
                 source = match[1].lower()
@@ -262,19 +284,27 @@ class BuildSemanticProfile(Poe2Model):
         channels.update({src for src, dst in conversions if dst in channels})
         dead.difference_update({src for src, dst in conversions if dst not in dead})
 
+        required_flasks = tuple(sorted(flask_types))
         states = []
         if flask or surrounded:
+            if flask and not flask_types and len(flask_slots) == 1:
+                flask_types.update(
+                    kind
+                    for kind in ("Life", "Mana")
+                    if normalize_slot_name(kind + " Flask") in flask_slots
+                )
+            active_slots = tuple(
+                sorted(normalize_slot_name(kind + " Flask") for kind in flask_types)
+            )
             for nearby in (False, True) if surrounded else (None,):
-                inputs = {"conditionUsingLifeFlask": True} if flask else {}
-                label = "Life Flask active"
+                inputs = {f"conditionUsing{kind}Flask": True for kind in flask_types}
+                if flask and not inputs:
+                    inputs["conditionUsingFlask"] = True
+                label = (" and ".join(sorted(flask_types)) + " Flask active").strip()
                 if nearby is not None:
                     inputs["conditionSurrounded"] = nearby
-                    label = "Surrounded ON (<=3m)" if nearby else "Surrounded OFF (>3m)"
-                states.append(
-                    CombatState(
-                        label=label, active_slots=("Flask 1",) if flask else (), inputs=inputs
-                    )
-                )
+                    label = "Surrounded ON" if nearby else "Surrounded OFF"
+                states.append(CombatState(label=label, active_slots=active_slots, inputs=inputs))
         return cls(
             main_skills=names,
             damage_channels=tuple(sorted(channels)),
@@ -285,10 +315,14 @@ class BuildSemanticProfile(Poe2Model):
             if "grenade" in tags
             else None,
             physical_thorns=thorns,
+            oil_ground_skills=tuple(
+                name for name in enabled if creates_oil_ground(metadata.get(name.lower(), {}))
+            ),
             global_fire_sources=tuple(sorted(global_fire)),
             slot_defences=slots,
             evasion_to_armour=iron,
             flask_sources=tuple(sorted(flask)),
+            required_flasks=required_flasks,
             surrounded_sources=tuple(sorted(surrounded)),
             combat_states=tuple(states),
         )
@@ -305,13 +339,15 @@ def _active(root: ET.Element, section: str, child: str) -> ET.Element:
     return next((s for i, s in enumerate(sets, 1) if s.get("id", str(i)) == selected), sets[0])
 
 
-def _xml_summary(root: ET.Element) -> dict[str, Any]:
+def _xml_summary(root: ET.Element, target_slot: str | None = None) -> dict[str, Any]:
     """Project the selected sets into the same shape as the session inspector."""
     gear = _active(root, "Items", "ItemSet")
     items = {item.get("id"): item for item in root.findall("Items/Item")}
     parent = root.find("Items")
     attrs = (parent.attrib if parent is not None else {}) | gear.attrib
-    ws = int(attrs.get("weaponSet") or (2 if attrs.get("useSecondWeaponSet") == "true" else 1))
+    ws = weapon_set_for_slot(target_slot or "") or int(
+        attrs.get("weaponSet") or (2 if attrs.get("useSecondWeaponSet") == "true" else 1)
+    )
     equipped = []
     for slot in gear.findall("Slot"):
         item = items.get(slot.get("itemId"))
@@ -340,7 +376,12 @@ def _xml_summary(root: ET.Element) -> dict[str, Any]:
                 )
             if row:
                 mods = json.loads(row["explicits_json"])
-        equipped.append({"slot": slot.get("name"), "title": name, "activeModLines": mods})
+        base_name = (
+            lines[2] if len(lines) > 2 and (unique or lines[0].upper() == "RARITY: RARE") else name
+        )
+        equipped.append(
+            {"slot": slot.get("name"), "title": name, "baseName": base_name, "activeModLines": mods}
+        )
     groups = []
     for skill in _active(root, "Skills", "SkillSet").findall("Skill"):
         groups.append(
@@ -375,11 +416,11 @@ def _xml_summary(root: ET.Element) -> dict[str, Any]:
 
 
 def combat_variants(
-    xml: str, profile: BuildSemanticProfile | None = None
+    xml: str, profile: BuildSemanticProfile | None = None, *, target_slot: str | None = None
 ) -> tuple[BuildSemanticProfile, dict[str, str]]:
     """Parse once, then render independent PoB inputs without touching the user's session."""
     root = ET.fromstring(xml)
-    profile = profile or BuildSemanticProfile.from_summary(_xml_summary(root))
+    profile = profile or BuildSemanticProfile.from_summary(_xml_summary(root, target_slot))
     if not profile.combat_states:
         return profile, {}
     if root.find("Config") is None:

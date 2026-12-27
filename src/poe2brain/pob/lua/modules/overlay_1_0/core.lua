@@ -478,12 +478,12 @@ return function(ctx, catalog)
 
 	local upstreamHandlesArcaneArcheryWand = origParsesCleanly("50% less bonuses gained from Equipped Wand")
 	local upstreamHandlesWitheringDisintegration = origParsesCleanly("Withered you inflict also increases Chaos Hit Damage Taken")
-	local upstreamHandlesPainAttunement = origParsesCleanly("Deal 20% more Damage for 8 seconds when you are Hit by an Enemy when on Low Life")
+	local upstreamHandlesPainAttunement = hasNative10Data and origParsesCleanly("Deal 20% more Damage for 8 seconds when you are Hit by an Enemy when on Low Life")
 	local upstreamHandlesUnwaveringStance = origParsesCleanly("Movement Speed bonus from Sprinting is halved")
 	-- A modern parser can load a legacy tree where the keystone only
 	-- exists as a custom overlay modifier, without native Spirit removal.
 	local upstreamHandlesEmbraceTheNight = hasNative10Data and origParsesCleanly("+10 to Maximum Nightguard per Level")
-	local upstreamHandlesIndomitableWill = origParsesCleanly(
+	local upstreamHandlesIndomitableWill = hasNative10Data and origParsesCleanly(
 		"Modifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold add a percentage of maximum Mana to your Stun or Ailment Threshold instead"
 	)
 

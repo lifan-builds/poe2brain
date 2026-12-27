@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import json
 import re
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
@@ -630,7 +631,24 @@ class BuildService:
     ) -> BuildStats:
         """Import official GGG OAuth `/character/poe2/{name}` JSON via PoB2 ImportTab."""
         self._sync_bridge_patch_overlay(slot=slot)
+        from poe2brain.i18n.catalog import get_locale_catalog
+        from poe2brain.pob.wegame import _WEGAME_QUEST_PASSIVES_BY_HASH, _quest_config_inputs
+
         params: dict[str, Any] = {"slot": slot, "characterJson": character_json}
+        document = json.loads(character_json)
+        passives = document.get("character", document).get("passives", {})
+        if passives.get("quest_stats"):
+            confirmed = {
+                q.config_var
+                for node in passives.get("hashes", [])
+                if (q := _WEGAME_QUEST_PASSIVES_BY_HASH.get(node))
+            }
+            inputs, _ = _quest_config_inputs(
+                passives["quest_stats"], get_locale_catalog().quests, confirmed_vars=confirmed
+            )
+            params["questInputs"] = {
+                key: value == "true" if kind == "boolean" else value for key, kind, value in inputs
+            }
         if name is not None:
             params["name"] = name
         self.bridge.call("import_ggg_character_json", params)
@@ -755,12 +773,21 @@ class BuildService:
         slot: str = "main",
         *,
         include_item_raw: bool = False,
+        diagnose: bool = False,
     ) -> dict[str, Any]:
         self._sync_bridge_patch_overlay(slot=slot)
-        raw = self.bridge.call(
-            "get_build_summary",
-            {"slot": slot, "includeItemRaw": include_item_raw},
-        )
+        params = {"slot": slot, "includeItemRaw": include_item_raw}
+        if diagnose:
+            params.update(includeWeaponSwap=True, includeItemRaw=True, diagnose=True)
+        raw = self.bridge.call("get_build_summary", params)
+        if diagnose and (
+            "unparsedModifiers" not in raw
+            or any("validForSlot" not in item for item in raw["items"])
+        ):
+            raise Pob2BridgeError(
+                "This PoB2 daemon needs an update. Save open builds and restart the daemon "
+                "connected to this studio (POE2BRAIN_POB_SOCKET if set), then reopen the studio."
+            )
         typed_stats = _to_build_stats(
             raw.get("stats") or {},
             character=raw.get("character"),
@@ -779,6 +806,11 @@ class BuildService:
             "character": raw.get("character") or {},
             "stats": typed_stats,
             "raw_pob_stats": raw.get("stats") or {},
+            **(
+                {"weapon_swap": raw.get("weaponSwap") or {}, "unparsed": raw["unparsedModifiers"]}
+                if diagnose
+                else {}
+            ),
             "skills": raw.get("skills") or {},
             "tree": raw.get("tree") or {},
             "items": raw.get("items") or [],
@@ -1009,11 +1041,13 @@ class BuildService:
         *,
         slot: str = "main",
         connect_path: bool = True,
+        weapon_set: int | None = None,
     ) -> BuildStats:
         self._push_undo_snapshot(slot)
         self.bridge.call(
             "alloc_nodes",
-            {"slot": slot, "nodeIds": [int(n) for n in node_ids], "connectPath": connect_path},
+            {"slot": slot, "nodeIds": [int(n) for n in node_ids], "connectPath": connect_path,
+             **({"weaponSet": weapon_set} if weapon_set is not None else {})},
         )
         return self.get_stats(slot=slot)
 

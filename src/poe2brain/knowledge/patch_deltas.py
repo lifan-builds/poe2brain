@@ -36,6 +36,8 @@ PatchDeltaEntityType = Literal[
     "keystone",
     "augment",
     "base_item",
+    "mechanic",
+    "passive_node",
 ]
 PatchDeltaChangeType = Literal[
     "removed",
@@ -60,6 +62,8 @@ VALID_ENTITY_TYPES: frozenset[str] = frozenset(
         "keystone",
         "augment",
         "base_item",
+        "mechanic",
+        "passive_node",
     }
 )
 
@@ -76,7 +80,9 @@ _ENTITY_TYPE_FILTER_ALIASES: dict[str, frozenset[str]] = {
     "ascendancies": frozenset({"ascendancy"}),
     "keystone": frozenset({"keystone"}),
     "keystones": frozenset({"keystone"}),
-    "passive": frozenset({"keystone"}),
+    "passive": frozenset({"keystone", "passive_node"}),
+    "passive_node": frozenset({"passive_node"}),
+    "mechanic": frozenset({"mechanic"}),
     "augment": frozenset({"augment"}),
     "augments": frozenset({"augment"}),
     "rune": frozenset({"augment"}),
@@ -190,6 +196,12 @@ def _resolve_entity_types(entity_type: str | None) -> frozenset[str] | None:
     return frozenset({key})
 
 
+@lru_cache(maxsize=1)
+def _legacy_patch_by_source() -> dict[str, str]:
+    """Older SQLite exports stored the announcement URL but omitted its patch."""
+    return {delta.source_url: delta.patch for delta in load_1_0_deltas()}
+
+
 def _row_to_delta(row: sqlite3.Row) -> Patch10Delta:
     cols = set(row.keys())
     aliases_raw = row["aliases_json"] if "aliases_json" in cols else "[]"
@@ -212,9 +224,9 @@ def _row_to_delta(row: sqlite3.Row) -> Patch10Delta:
         pob2_0_5_status=str(row["pob2_0_5_status"]),  # type: ignore[arg-type]
         source_section=str(row["source_section"]),
         source_url=source_url,
-        patch="1.0.0c"
-        if source_url in (PATCH_1_0C_SOURCE_URL, PATCH_1_0C_HOTFIX_2_SOURCE_URL)
-        else PATCH_1_0_VERSION,
+        patch=str(row["patch"])
+        if "patch" in cols
+        else _legacy_patch_by_source().get(source_url, PATCH_1_0_VERSION),
     )
 
 
@@ -233,7 +245,7 @@ def _build_lookup_index(deltas: tuple[Patch10Delta, ...]) -> _DeltaIndex:
     by_alias: dict[str, list[Patch10Delta]] = {}
     by_id: dict[str, Patch10Delta] = {}
 
-    for delta in deltas:
+    for delta in sorted(deltas, key=lambda d: (d.patch, d.source_section), reverse=True):
         by_id[delta.id] = delta
         nk = _norm_key(delta.name)
         by_name.setdefault(nk, []).append(delta)
@@ -577,6 +589,7 @@ def search_1_0_deltas(
         if pts > 0.0:
             scored.append((pts, delta))
 
+    scored.sort(key=lambda item: (item[1].patch, item[1].source_section), reverse=True)
     scored.sort(key=lambda item: (-item[0], item[1].entity_type, item[1].name))
     return [delta for _pts, delta in scored[:limit]]
 

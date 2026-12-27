@@ -149,6 +149,25 @@ BASE_SKILL_LINES = {
 }
 
 
+def stat_lookup_text(text: str) -> str:
+    """Older and current advanced Mageblood copies append a range to the option."""
+    if text.endswith(")") and text.casefold().startswith("legacy of "):
+        name, _, suffix = text.rpartition("(")
+        if suffix.casefold() in ("amethyst-topaz)", "...)"):
+            return name.rstrip()
+    return text
+
+
+def _extract_named_runes(sections: list[list[str]]) -> list[str]:
+    """Separate socket identities from combined effect lines in extended clipboard data."""
+    names = []
+    for section in sections:
+        names.extend(line[5:].strip() for line in section if line.startswith("Rune:"))
+        section[:] = [line for line in section if not line.startswith("Rune:")]
+    sections[:] = [section for section in sections if section]
+    return names
+
+
 def _split_sections(clipboard: str) -> list[list[str]]:
     sections: list[list[str]] = [[]]
     for raw_line in clipboard.strip().splitlines():

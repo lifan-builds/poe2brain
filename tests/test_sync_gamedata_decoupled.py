@@ -1376,3 +1376,125 @@ def test_patch_1_0_post_sync_overrides_for_stale_0_5_upstreams(tmp_path: Path) -
                 cat.resolve_lever(omen_name)
     finally:
         cat.close()
+
+
+def test_fresh_build_uses_tree_revision_and_missing_support_backfills(tmp_path: Path):
+    repoe, ee2, pob, bundled = _write_synthetic_0_5_pob_and_1_0_upstreams(tmp_path)
+    overlay = Path("overlays/support_gems_1_0_1.json")
+    (bundled / overlay).parent.mkdir(exist_ok=True)
+    (bundled / overlay).write_bytes((BUNDLED_DATA_DIR / overlay).read_bytes())
+    tree = tmp_path / "tree.json"
+    tree.write_text(json.dumps(_make_standalone_1_0_tree_payload()), encoding="utf-8")
+    out = tmp_path / "fresh.sqlite"
+    counts = sync_gamedata.build_database(
+        repoe, ee2, pob, bundled, out, tree_json=tree, tree_source="test_revision"
+    )
+    assert counts["tree_source"] == "test_revision"
+    with sqlite3.connect(out) as db:
+        assert db.execute("SELECT DISTINCT tree_source FROM passive_nodes").fetchall() == [
+            ("test_revision",)
+        ]
+        for name in ("Toxic Residue", "Scattered Fragments"):
+            assert db.execute("SELECT count(*) FROM gems WHERE name=?", (name,)).fetchone()[0] == 1
+            assert db.execute(
+                "SELECT count(*) FROM knowledge_fts WHERE title=?", (name,)
+            ).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("error", [OSError, KeyboardInterrupt])
+def test_failed_archive_publish_rolls_back_catalog(tmp_path, existing, monkeypatch, error):
+    db = tmp_path / "db"
+    if existing:
+        db.write_bytes(b"old")
+    incoming = tmp_path / "new"
+    incoming.write_bytes(b"new")
+    archive = tmp_path / "archive"
+    archive.write_bytes(b"pending")
+    replace = sync_gamedata.os.replace
+
+    def fail_tree(src, dest):
+        if src == archive:
+            raise error
+        replace(src, dest)
+
+    monkeypatch.setattr(sync_gamedata.os, "replace", fail_tree)
+    with pytest.raises(error):
+        sync_gamedata._publish_catalog(incoming, db, archive)
+    assert not (tmp_path / ".cache/db.previous").exists()
+    if existing:
+        assert db.read_bytes() == b"old"
+    else:
+        assert not db.exists()
+
+
+def test_versioned_unique_headers_and_combined_tags(tmp_path):
+    from gamedata.pob_parsers import parse_pob_uniques
+
+    from poe2brain.knowledge.mechanics import _clean_unique_lines
+
+    source = tmp_path / "ring.lua"
+    for selected in ("", "Selected Version: 2"):
+        source.write_text(
+            f"""[[
+Test
+Gold Ring
+Version: Legacy
+Version: Current
+Version: Old
+{selected}
+Implicits: 0
+{{version:1}}{{tags:chaos}}Old
+{{version:2}}{{tags:chaos}}Kept
+{{version:3}}Old
+]]""",
+            encoding="utf-8",
+        )
+        row = parse_pob_uniques(tmp_path, {"Test"})[0]
+        assert json.loads(row[6]) == ["Kept"]
+    assert _clean_unique_lines(["Version: Current", "Selected Version: 2", "Kept"]) == (
+        ["Kept"],
+        True,
+    )
+
+
+def test_alternate_output_isolated_from_installed_archive(tmp_path):
+    installed = tmp_path / "poe2.sqlite"
+    packaged = tmp_path / sync_gamedata.TREE_1_0_LUA_GZ_FILENAME
+    packaged.write_bytes(b"installed")
+    assert sync_gamedata.get_target_gamedata_tree_archive(installed) == packaged
+    db = tmp_path / "trial.sqlite"
+    incoming, archive = tmp_path / "incoming", tmp_path / "archive"
+    incoming.write_bytes(b"new")
+    archive.write_bytes(b"trial")
+    db.write_bytes(b"old")
+    source = db.stat()
+    sync_gamedata._publish_catalog(incoming, db, archive)
+    assert db.read_bytes() == b"new"
+    assert sync_gamedata.get_target_gamedata_tree_archive(db).read_bytes() == b"trial"
+    assert packaged.read_bytes() == b"installed"
+
+    incoming.write_bytes(b"stale refresh")
+    with pytest.raises(RuntimeError, match="Catalog changed"):
+        sync_gamedata._publish_catalog(incoming, db, archive, source=source)
+    assert db.read_bytes() == b"new"
+
+
+def test_interrupted_link_keeps_original_catalog_and_allows_retry(tmp_path, monkeypatch):
+    db, incoming, tree = [tmp_path / name for name in ("db", "incoming", "archive")]
+    db.write_bytes(b"original")
+    incoming.write_bytes(b"new")
+    tree.write_bytes(b"archive")
+    link = sync_gamedata.os.link
+
+    def interrupt(source, target):
+        link(source, target)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sync_gamedata.os, "link", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            sync_gamedata._publish_catalog(incoming, db, tree)
+    assert db.read_bytes() == b"original"
+    sync_gamedata._publish_catalog(incoming, db, tree)
+    assert db.read_bytes() == b"new"

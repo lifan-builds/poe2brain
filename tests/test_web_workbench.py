@@ -231,3 +231,272 @@ def test_workbench_preserves_gaps_and_selected_skill_dps():
     assert summary["main_skill_dps"] == 200
     assert summary["fire_resist"] == 0
     assert summary["life"] is summary["total_ehp"] is summary["spirit_total"] is None
+
+
+def test_quick_start_without_chat(engine, monkeypatch, tmp_path):
+    from poe2brain.setup.doctor import run_doctor
+
+    monkeypatch.setenv("POE2_REALM", "cn")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    page = engine.handle_request("GET", "/?lang=zh", {}).text()
+    assert page.index('id="try-sample"') < page.index('id="audit-view"')
+    assert "试自带样例" in page and "贴自己的 PoB / WeGame" in page and "待验证" in page
+    assert "poe2 bootstrap pob2" in page
+    health = engine.handle_request("GET", "/api/health", {}).json()
+    assert health["delta_patch"] == "1.0.1" and health["game_realm"] == "cn"
+    doctor = run_doctor()
+    for field in (
+        "game_realm",
+        "patch",
+        "gamedata_db_ready",
+        "pob2_runtime_ready",
+        "pob2_commit",
+        "pob2_commit_matches_pinned",
+        "pob2_tree_version",
+    ):
+        assert health[field] == doctor[field]
+    assert not health.keys() & {"cache_dir", "repo_dir", "clients", "cwd"}
+    sample = post(engine, "load", pob_code="example:amazon")
+    direct = post(engine, "load", pob_code=get_example_build("amazon").pob_code)
+    assert sample["summary"] == direct["summary"]
+    first = sample["diagnosis"]["sets"][0]
+    assert first["main_skill_dps"] == sample["summary"]["main_skill_dps"] > 0
+    assert first["total_ehp"] == sample["summary"]["total_ehp"]
+    dex = next(f for f in first["findings"] if f["kind"] == "Dex")
+    assert (dex["value"], dex["target"], dex["source"]) == (73, 163, "Dex / ReqDex")
+    assert sample["diagnosis"]["unmodeled"]
+    monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(tmp_path / "missing"))
+    assert not engine.handle_request("GET", "/api/health", {}).json()["pob2_runtime_ready"]
+
+
+def test_wegame_link_with_unparsed_mod(engine, monkeypatch):
+    from poe2brain.pob import cn
+
+    def fetch(code, **kw):
+        assert code == "a" * 20
+        return {
+            "roleInfo": {"role": {"name": "测试角色", "level": 91, "class_name": "亚马逊"}},
+            "talentTree": {"talent_tree": {"hashes": []}},
+            "equipments": {
+                "equipments": [
+                    {
+                        "inventoryId": "Weapon",
+                        "name": "测试弓",
+                        "baseType": "Crude Bow",
+                        "typeLine": "Crude Bow",
+                        "frameType": 2,
+                        "explicitMods": ["+20 to Strength", "未识别的测试词缀"],
+                    }
+                ]
+            },
+            "skills": {"skills": []},
+        }
+
+    monkeypatch.setattr(cn, "fetch_wegame_bundle", fetch)
+    data = post(
+        engine, "load", pob_code="https://www.wegame.com.cn/helper/poe2/#/share/" + "a" * 20
+    )
+    assert "Weapon 1" in data["items"]
+    assert any("未识别的测试词缀" in row["detail"] for row in data["diagnosis"]["unmodeled"])
+
+
+def test_requirements_use_calculated_weapon_set_and_keep_unknowns():
+    from poe2brain.models.builds import BuildStats
+    from poe2brain.web_workbench import Requirements, _diagnose
+
+    base = {
+        "CalculatedWeaponSet": 1,
+        "CalculatedSkillName": "Spark",
+        "ReqInt": 100,
+        "Int": 70,
+        "SpiritCalculated": True,
+        "SpiritUnreserved": -15,
+        "LifeLeechRateTotal": 0,
+        "TriggeredBy": "Cast on Critical Hit",
+        "SkillTriggerRate": 0,
+        "ColdResist": 50,
+        "MissingColdResist": 25,
+        "EnergyShieldProtectsMana": True,
+        "ManaUnreserved": 12,
+        "EnergyShield": 8,
+        "ManaCost": 25,
+    }
+    other = {
+        "CalculatedWeaponSet": 2,
+        "LifeLeechRateTotal": 2,
+        "SkillTriggerRate": 3,
+        "CalculatedSkillName": "Fireball",
+        "PlayerSkillDPS": 0,
+        "TotalEHP": 500,
+    }
+    result = _diagnose(
+        {
+            "stats": BuildStats(),
+            "raw_pob_stats": base,
+            "weapon_swap": {"alternateSets": [{"set": 2, "stats": other}], "unavailableSets": [3]},
+            "unparsed": [{"source": "Helmet", "line": "未知词缀"}],
+            "unmodeled_1_0_elements": [],
+            "items": [
+                {"slot": "Weapon 1 Swap", "active": False, "activeModLines": ["+10 to Strength"]},
+                {"slot": "Flask 1", "active": False, "activeModLines": ["+10 to Strength"]},
+            ],
+        },
+        Requirements(affixes=["+10 to Strength"], life_leech=True, flask=True),
+    )
+    first, second = result["sets"]
+    assert first["main_skill_dps"] is first["total_ehp"] is None
+    assert second["main_skill_dps"] == 0
+    assert {f["kind"] for f in first["findings"]} == {
+        "Int",
+        "spirit",
+        "trigger",
+        "ColdResist",
+        "leech",
+        "flask",
+        "affix",
+        "mana",
+    }
+    assert next(f for f in first["findings"] if f["kind"] == "mana")["value"] == 20
+    assert [f["kind"] for f in second["findings"]] == ["flask"]
+    assert result["unmodeled"][0] == {"source": "Helmet", "detail": "未知词缀"}
+    assert any(v["detail"] == "Weapon set 3" for v in result["unmodeled"])
+
+
+def test_combo_swap_is_atomic_and_baseline_reloads(engine, service):
+    state = post(engine, "load", pob_code="example:amazon")
+
+    def session():
+        slots = service.list_slots()
+        # Compression sizes can vary when PoB serializes unordered XML attributes.
+        for info in slots["slots"]:
+            del info["xmlBytes"]
+        return slots, service.get_stats(slots["activeSlot"])
+
+    before = session()
+    rings = [
+        {
+            "equip_slot": f"Ring {i}",
+            "item_text": (
+                f"Item Class: Rings\nRarity: Rare\nTest Loop {i}\nIron Ring\n--------\n"
+                f"Item Level: 80\n--------\n+{i * 50} to maximum Life\n+30% to Cold Resistance"
+            ),
+        }
+        for i in (1, 2)
+    ]
+    code = state["pob_code"]
+    for count in (1, 2):
+        result = post(
+            engine,
+            "edit",
+            pob_code=code,
+            edit={"op": "swap", "items": rings[:count], "cost_divine": 2.5},
+        )
+        assert result["swap"] == {
+            "slots": [r["equip_slot"] for r in rings[:count]],
+            "source": "clipboard",
+            "cost_divine": 2.5,
+        }
+        for i in range(1, count + 1):
+            assert f"Test Loop {i}" in result["items"][f"Ring {i}"]
+        for key in ("main_skill_dps", "total_ehp"):
+            assert result["before"][key] == pytest.approx(state["summary"][key])
+            assert result["delta"][key] == pytest.approx(
+                result["summary"][key] - result["before"][key]
+            )
+        assert result["previous_diagnosis"]["sets"][0]["weapon_set"] == 1
+    misplaced = dict(rings[1], item_text="Item Class: Bows\nRarity: Normal\nCrude Bow")
+    for change in ({"op": "equip", **misplaced}, {"op": "swap", "items": [rings[0], misplaced]}):
+        error = post(engine, "edit", 422, pob_code=code, edit=change)
+        assert "Ring 2" in error["error"]
+    for invalid in (rings[0], dict(rings[1], item_text="Invalid item")):
+        post(engine, "edit", 422, pob_code=code, edit={"op": "swap", "items": [rings[0], invalid]})
+    assert before == session()
+    restored = post(engine, "load", pob_code=code)
+    assert restored["summary"] == pytest.approx(state["summary"])
+    assert restored["items"] == state["items"]
+
+
+def test_native_weapon_set_diagnosis(engine):
+    xml = """<PathOfBuilding2>
+    <Build level="80" targetVersion="0_1" className="Witch" mainSocketGroup="1"/>
+    <Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" classInternalId="1"
+       ascendClassId="0" nodes=""/></Tree>
+    <Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1">
+      <Gem nameSpec="Arc" level="20" quality="0" enabled="true"/>
+    </Skill></SkillSet></Skills>
+    <Items activeItemSet="1">
+    <Item id="1">
+Rarity: NORMAL
+Wooden Club
+Implicits: 0
+    </Item>
+    <Item id="2">
+Rarity: RARE
+Arcane Test Wand
+Withered Wand
+Implicits: 0
+100% increased Spell Damage
+    </Item>
+    <ItemSet id="1" weaponSet="2">
+       <Slot name="Weapon 1" itemId="1"/><Slot name="Weapon 1 Swap" itemId="2"/>
+    </ItemSet></Items></PathOfBuilding2>"""
+    data = post(
+        engine,
+        "load",
+        pob_code=xml,
+        requirements={
+            "affixes": ["100% increased Spell Damage"],
+            "trigger": True,
+            "life_leech": True,
+        },
+    )
+    wand, club = data["diagnosis"]["sets"]
+    assert (wand["weapon_set"], club["weapon_set"]) == (2, 1)
+    assert wand["main_skill_dps"] > 1.8 * club["main_skill_dps"]
+    assert not any(f["kind"] == "affix" for f in wand["findings"])
+    assert {f["kind"] for f in club["findings"]} >= {"affix", "leech"}
+    assert any("SkillTriggerRate" in f["source"] for f in data["diagnosis"]["unmodeled"])
+
+
+def test_health_reports_unreadable_catalog(engine, monkeypatch):
+    import sqlite3
+
+    from poe2brain.knowledge.db import GamedataDB
+
+    def corrupt(self):
+        raise sqlite3.DatabaseError("malformed database")
+
+    monkeypatch.setattr(GamedataDB, "connect", corrupt)
+    response = engine.handle_request("GET", "/api/health", {})
+    body = response.json()
+    assert response.status == 200 and body["ok"] and body["version"]
+    assert not body["gamedata_db_ready"] and body["delta_patch"] is None
+
+
+@pytest.mark.parametrize("missing", ["unparsedModifiers", "validForSlot"])
+def test_workbench_reports_older_daemon(service, monkeypatch, missing):
+    from poe2brain.pob.bridge import Pob2BridgeError
+
+    call = service.bridge.call
+
+    def old(method, params=None, **kwargs):
+        data = call(method, params, **kwargs)
+        if method == "get_build_summary":
+            if missing == "validForSlot":
+                return {**data, "items": [{"slot": "Ring 1"}]}
+            return {k: v for k, v in data.items() if k != missing}
+        return data
+
+    monkeypatch.setattr(service.bridge, "call", old)
+    with pytest.raises(Pob2BridgeError, match="POE2BRAIN_POB_SOCKET"):
+        service.inspect_build(diagnose=True)
+
+
+def test_health_survives_invalid_runtime_marker(engine, monkeypatch, tmp_path):
+    from poe2brain.pob.bootstrap import POB2_COMMIT_MARKER_FILENAME
+
+    monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(tmp_path))
+    (tmp_path / POB2_COMMIT_MARKER_FILENAME).write_bytes(b"\xff")
+    health = engine.handle_request("GET", "/api/health", {}).json()
+    assert health["ok"] and not health["pob2_runtime_ready"] and health["pob2_commit"] is None

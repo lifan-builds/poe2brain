@@ -9,10 +9,16 @@ from poe2brain.knowledge.crafting_bases import CraftGroup
 from poe2brain.knowledge.semantics import game_semantics
 
 
-def crafting_groups(index: FilterGamedataIndex) -> list[CraftGroup]:
+def crafting_groups(
+    index: FilterGamedataIndex, *, include: tuple[str, ...] = ()
+) -> list[CraftGroup]:
     live = index.live_poe2_basetypes - index.dormant_or_removed_basetypes
-    return [
-        replace(group, bases=bases)
-        for group in game_semantics().crafting_groups
-        if (bases := tuple(name for name in group.bases if name in live))
-    ]
+    catalog = game_semantics()
+    extra = [base for name in include if (base := catalog.base(name)) and base.craftable]
+    groups = []
+    for group in catalog.crafting_groups:
+        names = set(group.bases)
+        names.update(base.name for base in extra if base.slug == group.slug)
+        if bases := sorted(live & names):
+            groups.append(replace(group, bases=tuple(bases)))
+    return groups

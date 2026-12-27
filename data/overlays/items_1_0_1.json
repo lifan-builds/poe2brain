@@ -1,0 +1,90 @@
+{
+  "Bat Idol": {
+    "id": "Metadata/Items/SoulCores/IdolBat",
+    "item_class": "Augment",
+    "drop_level": 65,
+    "tags": [
+      "idol",
+      "vivid_idol",
+      "default"
+    ],
+    "art": "Art/2DItems/Currency/TormentedSpiritSocketables/IdolofBat",
+    "source": "https://poe2db.tw/us/Bat_Idol",
+    "limit": 1,
+    "required_level": 50,
+    "effects": {
+      "Boots": [
+        "Drop Blood Ground while moving, dealing 25% of your maximum Life per second as Physical Damage"
+      ],
+      "Sceptre": [
+        "Minions Leech 8% of Physical Attack Damage as Life"
+      ]
+    },
+    "bonded": {
+      "Boots": [
+        "Regenerate 2% of maximum Life per second while Sprinting"
+      ],
+      "Sceptre": [
+        "Minions Leeching Life from their Hits also causes you to Leech 25% of that much Life"
+      ]
+    }
+  },
+  "Bloodbound Essence": {
+    "id": "Metadata/Items/Currency/CurrencyConquerorsBloodboundEssence",
+    "item_class": "Stackable Currency",
+    "drop_level": 1,
+    "tags": [
+      "essence",
+      "currency",
+      "default"
+    ],
+    "art": "Art/2DItems/Currency/Essence/BloodboundEssence",
+    "source": "https://poe2db.tw/us/Bloodbound_Essence",
+    "description": "Removes a random modifier and augments a Rare Martial Weapon with a new guaranteed modifier",
+    "stat": "Critical Hits with this weapon inflicts Corrupted Blood on Hit equal to (21-27)% of Damage Dealt",
+    "mod_id": "EssenceVampireCorruptedBloodWithCriticalHits1",
+    "family": "LocalCorruptedBloodOnCrit",
+    "side": "suffix",
+    "affix": "of the Sanguar",
+    "required_level": 63,
+    "classes": [
+      "One_Hand_Swords",
+      "One_Hand_Axes",
+      "One_Hand_Maces",
+      "Two_Hand_Swords",
+      "Two_Hand_Axes",
+      "Two_Hand_Maces",
+      "Spears",
+      "Bows",
+      "Quarterstaves",
+      "Daggers",
+      "Crossbows",
+      "Flails",
+      "Talismans",
+      "Traps"
+    ]
+  },
+  "Essence of the Sanguar": {
+    "id": "Metadata/Items/Currency/CurrencyConquerorsSanguarEssence",
+    "item_class": "Stackable Currency",
+    "drop_level": 1,
+    "tags": [
+      "essence",
+      "currency",
+      "default"
+    ],
+    "art": "Art/2DItems/Currency/Essence/SanguarEssence",
+    "source": "https://poe2db.tw/us/Essence_of_the_Sanguar",
+    "description": "Removes a random modifier and augments a Rare Caster Weapon with a new guaranteed modifier",
+    "stat": "Empowered Spells inflict Corrupted Blood on Hit equal to (20-30)% of Damage Dealt",
+    "mod_id": "EssenceVampireCorruptedBloodWithEmpoweredSpells1",
+    "family": "CorruptedBloodOnEmpoweredSpellHit",
+    "side": "suffix",
+    "affix": "of the Sanguar",
+    "required_level": 63,
+    "classes": [
+      "Staves",
+      "Wands"
+    ]
+  }
+}

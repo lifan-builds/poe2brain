@@ -5,6 +5,9 @@
 return function(ctx, catalog, core, items)
 	local common = ctx.common
 	local data = ctx.data
+	-- Misc.lua exports the base trap limit under gameConstants, while
+	-- CalcSetup looks it up in characterConstants before applying bonuses.
+	data.characterConstants.TrapBaseLimit = data.gameConstants.TrapBaseLimit
 	-- CalcOffence inherits a bolt's cost from its ammo effect. In native 1.0
 	-- some gems store it only on the bolt, so the first calculation erases it.
 	if core.hasNative10Data then
@@ -444,7 +447,7 @@ return function(ctx, catalog, core, items)
 				end
 				return false
 			end)
-			playerDB:NewMod("Damage", "MORE", 20, "Pain Attunement (1.0)", { type = "Condition", var = "LowLife" })
+			playerDB:NewMod("Damage", "MORE", 20, "Pain Attunement (1.0)", { type = "Condition", var = "LowLife" }, { type = "Condition", var = "BeenHitRecently" })
 			if enemyDB then
 				local alreadyEnemyCrit = false
 				local bucket = enemyDB.mods and enemyDB.mods["CritMultiplier"]

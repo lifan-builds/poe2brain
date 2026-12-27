@@ -476,9 +476,9 @@ def test_budget_discovery_preserves_only_needed_resistances_on_one_query(
             assert targeted == [
                 {
                     "explicit.stat_124131830": 2,
-                    # 1.0 amulets roll 9–45% spell damage. Its midpoint now
+                    # 1.0.1 amulets roll 14–48% spell damage. Its midpoint now
                     # outranks cast speed, and the paired search uses 25%.
-                    "explicit.stat_2974417149": 18,
+                    "explicit.stat_2974417149": 23,
                     "pseudo.pseudo_total_lightning_resistance": 14,
                     "pseudo.pseudo_total_chaos_resistance": 13,
                 }

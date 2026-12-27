@@ -15,7 +15,7 @@ from poe2brain.filters.grammar import (
     FilterGamedataIndex,
 )
 from poe2brain.filters.sections import FUNGIBLE_FILTER_CLASSES
-from poe2brain.trade.economy_sources import market_prices
+from poe2brain.trade.economy_sources import MarketPrices, market_prices
 
 CURRENCY_CLASSES = (FUNGIBLE_FILTER_CLASSES - {"Tablet"}) | {
     "Currency",
@@ -59,6 +59,7 @@ def tier_prices(
     *,
     min_currency_ex: float = 1,
     min_unique_ex: float = 3,
+    market: MarketPrices | None = None,
 ) -> PriceTiers:
     if any(not math.isfinite(x) or x < 0 for x in (min_currency_ex, min_unique_ex)):
         raise ValueError("Exalted cutoffs must be finite and non-negative")
@@ -70,7 +71,7 @@ def tier_prices(
     names = {b: set(ns) for b, ns in index.uniques_by_basetype.items() if b in valid}
     maxima: dict[str, float] = {}
 
-    market = market_prices(payload)
+    market = market or market_prices(payload)
     for base, value in market.currency.items():
         classes = index.basetype_to_classes.get(base, frozenset())
         # Map fragments and vault keys have client records but no live flag.

@@ -160,7 +160,11 @@ def test_valid_flask_state_and_unconditional_recovery(flag):
     items = [{"slot": "Flask 1", "active": flag is None}]
     config = {"input": {flag: True}} if flag else {}
     assert not _warnings(items=items, config=config, tree={"allocatedNodeIds": [38895]})
-    assert not _warnings(tree={"allocatedNodeIds": [24339, 8607]})
+    assert not _warnings(tree={"allocatedNodeIds": [24339]})
+    mana = {"allocatedNodeIds": [8607]}
+    warning = _warnings(tree=mana, items=items, config=config)["inactive_flask_condition"]
+    assert "conditionUsingManaFlask" in warning.reason
+    assert not _warnings(tree=mana, items=[{"slot": "Flask 2", "active": True}])
 
 
 @pytest.mark.parametrize(
@@ -293,3 +297,67 @@ def test_grenade_small_passives_and_distinct_weapon_sets():
         _skill("Oil Grenade", weaponSet="Both"), tree=tree
     )
     assert not _warnings(_skill("Explosive Grenade", weaponSet="Set 3"), tree=tree)
+
+
+def test_oil_ground_requires_a_source_on_the_same_weapon_set():
+    oil = _skill("Oil Barrage", weaponSet="Set 2")
+    source = {"slot": "Weapon 1", "activeModLines": [_GAIN]}
+    assert "oil_ground_thorns_fire" not in _warnings(oil, items=[_THORNS, source])
+    source["slot"] = "Weapon 1 Swap"
+    warning = _warnings(oil, items=[_THORNS, source])["oil_ground_thorns_fire"]
+    assert warning.skill_or_item == "Oil Barrage"
+
+
+def test_shared_weapon_comparison(shared_pob_service, replay_xml):
+    svc = shared_pob_service
+    xml = replay_xml.replace('set1="true" set2="false">', 'set1="false" set2="true">').replace(
+        '<Slot name="Helmet"', '<Slot name="Weapon 1 Swap" itemId="1"/><Slot name="Helmet"'
+    )
+    with svc.ephemeral_slot("shared") as slot:
+        svc.load_build(xml, slot=slot)
+        report = svc.what_if(
+            slot=slot,
+            main_skill_group=2,
+            equip_items={
+                "Weapon 1": "Rarity: RARE\nTest Bow\nMakeshift Crossbow\n"
+                "Implicits: 0\nAdds 100 to 200 Physical Damage"
+            },
+        )
+        assert report.baseline_stats.weapon_set == report.after_stats.weapon_set == 2
+        assert report.after_stats.item_tab_weapon_set == 2
+        assert report.after_stats.player_skill_dps > report.baseline_stats.player_skill_dps
+        assert svc.get_stats(slot=slot).weapon_set == 1
+
+
+def test_gem_regressions(shared_pob_service, replay_xml):
+    svc = shared_pob_service
+    with svc.ephemeral_slot("gems") as slot:
+        svc.load_build(
+            replay_xml.replace('level="8" quality="0"', 'level="18" quality="20"'), slot=slot
+        )
+        result = svc.what_if(
+            slot=slot,
+            gem_edits=[dict(skill_group=3, gem="Elemental Weakness", op="set", level=8, quality=5)],
+        )
+        warnings = " ".join(result.warnings)
+        assert "18" in warnings and "8" in warnings and "20" in warnings and "5" in warnings
+        assert "only affects monsters" in warnings
+
+
+def test_what_if_apply_preserves_main_skill_with_empty_borrow_slots(shared_pob_service, replay_xml):
+    svc = shared_pob_service
+    with svc.ephemeral_slot("apply_main") as slot, svc.ephemeral_slot("donor") as donor:
+        svc.load_build(replay_xml, slot=slot)
+        svc.load_build(replay_xml, slot=donor)
+        before_skill = svc.get_stats(slot=slot).main_skill
+        report = svc.what_if(
+            slot=slot,
+            borrow_from_slot=donor,
+            borrow_slots=[],
+            main_skill_group=2,
+            apply=True,
+        )
+        assert before_skill != "Oil Grenade"
+        assert report.applied is True
+        assert report.no_op is False
+        assert svc.get_stats(slot=slot).main_skill == "Oil Grenade"

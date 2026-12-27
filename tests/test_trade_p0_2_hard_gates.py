@@ -64,7 +64,7 @@ def offer(lid, base, mods=(), price=5, **fields):
 
 
 @pytest.mark.parametrize("threshold,success", [(40, False), (44, True)])
-def test_e5660_alloy_rechecks_surviving_cold_roll(monkeypatch, tmp_path, threshold, success):
+def test_alloy_rechecks_surviving_cold_roll(monkeypatch, tmp_path, threshold, success):
     ring = offer(
         "base",
         "Gold Ring",
@@ -119,7 +119,7 @@ def curate(*rows, **kw):
         ("Body Armour", "Tattered Robe"),
     ],
 )
-def test_e5325_incompatible_bases(slot, base):
+def test_incompatible_bases(slot, base):
     row = offer(
         "bad",
         base,
@@ -133,7 +133,7 @@ def test_e5325_incompatible_bases(slot, base):
     }
 
 
-def test_e5325_base_uses_native_defence_and_mcp_shopping():
+def test_base_uses_native_defence_and_mcp_shopping():
     rows = [
         offer(
             "ev",
@@ -172,7 +172,7 @@ def bow(lid, element="Fire", price=10, dps=300, sockets=1, **extra):
     )
 
 
-def test_e5366_bolts_dead_damage_and_equipped_baseline():
+def test_bolts_dead_damage_and_equipped_baseline():
     rows = [
         offer("cannon", "Trarthan Cannon"),
         offer("implicit", "Makeshift Crossbow", implicitMods=["Cannot load or fire Ammunition"]),
@@ -223,7 +223,7 @@ def gem(lid, level, required, price, quality=20, sockets=5, corrupted=True):
     "price,winner,verdict",
     [(13, "clean", "buy_clean_plus_4gcp"), (10, "good", "buy_corrupted_non_degraded")],
 )
-def test_e5447_corruption_retains_requirement_and_quality_cost(price, winner, verdict):
+def test_corruption_retains_requirement_and_quality_cost(price, winner, verdict):
     rows = [
         gem("19to18", 18, 84, 1),
         gem("20to19", 19, 90, 1),
@@ -245,7 +245,7 @@ def test_e5447_corruption_retains_requirement_and_quality_cost(price, winner, ve
 
 @pytest.mark.parametrize("requirements", ["Requirements:\nLevel: 84", "Requirements: Level: 84"])
 @pytest.mark.parametrize("separator", ["", "--------\n"])
-def test_e5447_clipboard_and_fast_trade_json(capsys, requirements, separator):
+def test_clipboard_and_fast_trade_json(capsys, requirements, separator):
     text = f"""Item Class: Skill Gems
 Rarity: Gem
 Spark
@@ -273,7 +273,7 @@ Corrupted"""
 
 
 @pytest.mark.parametrize("min_quality", [20, 21])
-def test_e5447_clean_quote_from_separate_search(tmp_path, min_quality):
+def test_clean_quote_from_separate_search(tmp_path, min_quality):
     rows = {
         "clean": gem("clean", 19, 84, 4, 0, corrupted=False),
         "corrupted": gem("corrupted", 19, 84, 13, quality=23),
@@ -320,7 +320,7 @@ def test_e5447_clean_quote_from_separate_search(tmp_path, min_quality):
         assert "clean_url" not in comparison
 
 
-def test_e5552_curated_delivery():
+def test_curated_delivery():
     rows = [
         offer(f"r{i}", "Gold Ring", [f"+{n + i} to maximum Life" for n in range(1, 16)], price=i)
         for i in range(1, 7)
@@ -351,7 +351,7 @@ def test_e5552_curated_delivery():
     assert "tightened_listing_count" in receipt["unverified_steps"]
 
 
-def test_e5660_socket_cost_and_native_price():
+def test_socket_cost_and_native_price():
     profile = {**FIRE, "fire_conversion": {"price_ex": 4, "socket_opportunity_cost_ex": 3}}
     rows = [
         bow("native", price=10),
@@ -382,7 +382,7 @@ def test_e5660_socket_cost_and_native_price():
     assert cheaper.top_picks[0].listing_id == "converted"
 
 
-def test_e5366_baseline_ignores_wasted_equipped_damage():
+def test_baseline_ignores_wasted_equipped_damage():
     current = {
         "physical_dps": 225,
         "total_dps": 425,
@@ -398,7 +398,7 @@ def test_e5366_baseline_ignores_wasted_equipped_damage():
     assert [p.listing_id for p in result.top_picks] == ["improved"]
 
 
-def test_e5447_listing_only_and_missing_price(tmp_path):
+def test_listing_only_and_missing_price(tmp_path):
     rows = [
         gem("degraded", 19, 90, 1),
         gem("good", 19, 84, 9),
@@ -417,7 +417,7 @@ def test_e5447_listing_only_and_missing_price(tmp_path):
     )
 
 
-def test_e5552_band_preserves_original_hard_filters():
+def test_band_preserves_original_hard_filters():
     query = build_trade_link(
         category="ring",
         stats=["life:60"],
@@ -437,7 +437,7 @@ def test_e5552_band_preserves_original_hard_filters():
 
 
 @pytest.mark.parametrize("stat", ["cold resistance", "pseudo.pseudo_total_cold_resistance"])
-def test_e5660_structured_exclusions_also_apply_to_finished_items(stat):
+def test_structured_exclusions_also_apply_to_finished_items(stat):
     result = curate(
         offer("fail", "Gold Ring", ["+43% to Cold Resistance"]),
         offer("pass", "Gold Ring", ["+39% to Cold Resistance"]),
@@ -447,7 +447,7 @@ def test_e5660_structured_exclusions_also_apply_to_finished_items(stat):
     assert [p.listing_id for p in result.top_picks] == ["pass"]
 
 
-def test_e5660_conversion_preserves_native_trade_pins_and_one_free_socket():
+def test_conversion_preserves_native_trade_pins_and_one_free_socket():
     row = bow("bow", "Cold", sockets=2)
     result = curate(
         row,
@@ -813,7 +813,7 @@ def test_live_count_uncertainty_reaches_both_bands_and_receipt(tmp_path, inexact
     assert ("market_count" in receipt["unverified_steps"]) is inexact
 
 
-def test_e6397_default_cli_mcp_search_and_exchange_links():
+def test_default_cli_mcp_search_and_exchange_links():
     cli = CliRunner().invoke(app, ["trade", "link", "--category", "ring", "--offline", "--json"])
     assert cli.exit_code == 0, cli.output
     weighted = build_weighted_sum_trade_query("Ring", {"life": 1})
@@ -834,7 +834,7 @@ def test_e6397_default_cli_mcp_search_and_exchange_links():
 
 
 @pytest.mark.parametrize("status", [None, "available", "online", "any"])
-def test_e6397_status_default_and_explicit_opt_outs(tmp_path, status):
+def test_status_default_and_explicit_opt_outs(tmp_path, status):
     expected = {"option": status or "securable"}
     filters = {"status": expected} if status else {}
     with Trade2Client(cache_dir=tmp_path) as trade:
@@ -859,7 +859,7 @@ def test_e6397_status_default_and_explicit_opt_outs(tmp_path, status):
         assert decode(link)["query"]["status"] == expected
 
 
-def test_e6397_never_widen_empty_search_or_fallback(tmp_path):
+def test_never_widen_empty_search_or_fallback(tmp_path):
     requests = []
     with Trade2Client(cache_dir=tmp_path) as trade:
         trade._resolve_currency_rates = lambda _: ({"exalted": 1, "chaos": 2, "divine": 100}, 100)
@@ -880,7 +880,7 @@ def test_e6397_never_widen_empty_search_or_fallback(tmp_path):
 
 
 @pytest.mark.parametrize("securable", [True, False])
-def test_e6397_slot_search_uses_requested_status_over_bridge_data(securable):
+def test_slot_search_uses_requested_status_over_bridge_data(securable):
     service = Mock()
     service.bridge.call.return_value = {
         "trade2Payload": {"query": {"status": {"option": "online"}, "filters": {}}}
@@ -891,7 +891,7 @@ def test_e6397_slot_search_uses_requested_status_over_bridge_data(securable):
     }
 
 
-def test_e6397_targeted_upgrade_queries_default_missing_status():
+def test_targeted_upgrade_queries_default_missing_status():
     weights = SlotStatWeights(
         equipment_slot="Weapon 1",
         equipped_physical_dps=125,

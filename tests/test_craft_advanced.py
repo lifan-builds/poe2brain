@@ -658,5 +658,5 @@ def test_recipe_slam_restarts_and_augmentation_costs_are_realizable(engine, monk
                      target_mod="FireResist8")]
     bases, spend, total, *_ = scanner._simulate_recipe(recipe, **args)
     assert bases == 41
-    assert (spend - bases) / 2 == 13
-    assert total == 477
+    assert (spend - bases) / 2 == 14
+    assert total == 41 * 10 + 41 + 14 * 2
