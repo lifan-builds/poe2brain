@@ -30,6 +30,8 @@ def show(
             typer.echo(char.get("text", f"{char['file']}: {fields or 'no fields'}").rstrip() + "\n")
         if len(data["characters"]) > 1:
             typer.echo("Use --character NAME for a character's full text.")
+        if data.get("truncated"):
+            typer.echo(f"Too long, only the first 64 KB are shown: {', '.join(data['truncated'])}")
         if "missing_character" in data:
             typer.echo(f"No notes for {data['missing_character']} yet.")
 

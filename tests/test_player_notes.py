@@ -9,16 +9,21 @@ import sys
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from poe2brain import notes
+from poe2brain.cli import app
 from poe2brain.mcp import common
 from poe2brain.mcp.knowledge_tools import poe2_notes
+from poe2brain.web_assistant import assistant_catalog
 
 
 @pytest.fixture
 def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     target = tmp_path / "PoE2 Notes"
     monkeypatch.setenv(notes.NOTES_DIR_ENV, str(target))
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("POE2BRAIN_LANG", "en")
     return target
 
 
@@ -157,7 +162,7 @@ def test_a_file_held_by_another_program(
 ) -> None:
     """Windows refuses both while an editor or a scanner holds the file."""
     poe2_notes(action="write", file="notes.md", content="Important.")
-    real = Path.read_bytes if step == "read" else notes.os.replace
+    real = notes._read_bytes if step == "read" else notes.os.replace
     refusals = iter([True, True, False])
 
     def held(*args: object) -> object:
@@ -165,7 +170,7 @@ def test_a_file_held_by_another_program(
             raise PermissionError("[WinError 32]")
         return real(*args)
 
-    where, name = (Path, "read_bytes") if step == "read" else (notes.os, "replace")
+    where, name = (notes, "_read_bytes") if step == "read" else (notes.os, "replace")
     monkeypatch.setattr(notes.time, "sleep", lambda _seconds: None)
     monkeypatch.setattr(where, name, held)
     assert poe2_notes(action="write", file="notes.md", content="Saved.")["ok"]
@@ -344,3 +349,110 @@ def test_the_core_profile_says_how_to_reach_the_notes() -> None:
     core = common.get_mcp_server("core").instructions or ""
     assert "Call poe2_notes (through poe2_module)" in core
     assert "poe2_module" not in (common.get_mcp_server("full").instructions or "")
+
+
+def _link(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except OSError:
+        pytest.skip("this user may not create links")
+
+
+@pytest.mark.parametrize("name", ["notes.md", "characters", ".backups"])
+def test_links_out_of_the_folder_are_refused(folder: Path, name: str) -> None:
+    outside = folder.parent / "outside"
+    outside.mkdir()
+    (outside / "private.md").write_text("private", encoding="utf-8")
+    folder.mkdir()
+    _link(folder / name, outside / "private.md" if name == "notes.md" else outside)
+    for result in (poe2_notes(), poe2_notes(action="write", file="notes.md", content="x")):
+        assert "outside the notes folder" in str(result["error"])
+    assert [p.name for p in outside.iterdir()] == ["private.md"]
+    assert (outside / "private.md").read_text(encoding="utf-8") == "private"
+
+
+def test_a_linked_character_is_neither_read_nor_written(folder: Path) -> None:
+    poe2_notes()
+    private = folder.parent / "private.md"
+    private.write_text("- Trade account: Private#1", encoding="utf-8")
+    _link(folder / "characters" / "Linked.md", private)
+    assert poe2_notes()["characters"] == [] and notes.trade_accounts() == []
+    assert "error" in poe2_notes(action="write", character="Linked", content="x", mode="replace")
+    assert private.read_text(encoding="utf-8") == "- Trade account: Private#1"
+
+
+def test_the_whole_folder_may_be_a_link(folder: Path) -> None:
+    synced = folder.parent / "synced"
+    synced.mkdir()
+    _link(folder, synced)
+    assert poe2_notes(action="write", file="notes.md", content="hello")["ok"]
+    assert "hello" in (synced / "notes.md").read_text(encoding="utf-8")
+
+
+def test_an_edit_saved_meanwhile_is_not_overwritten(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    poe2_notes()
+    path = folder / "notes.md"
+    make = notes.tempfile.mkstemp
+
+    def editor_saves_now(**kwargs: object) -> tuple[int, str]:
+        path.write_text("typed by hand", encoding="utf-8")
+        return make(**kwargs)
+
+    monkeypatch.setattr(notes.tempfile, "mkstemp", editor_saves_now)
+    result = poe2_notes(action="write", file="notes.md", content="x", mode="replace")
+    assert "changed in another program" in str(result["error"])
+    assert path.read_text(encoding="utf-8") == "typed by hand"
+    assert _backups(folder, "notes") == []
+
+
+def test_failed_writes_do_not_use_up_the_backups(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for i in range(notes.MAX_BACKUPS_PER_FILE + 1):
+        poe2_notes(action="write", file="notes.md", content=f"text {i}", mode="replace")
+    before = _backups(folder, "notes")
+
+    def full_disk(*_args: object) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(notes.os, "replace", full_disk)
+    assert "error" in poe2_notes(action="write", file="notes.md", content="x", mode="replace")
+    assert _backups(folder, "notes") == before
+
+
+def test_a_folder_called_characters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(notes.NOTES_DIR_ENV, str(tmp_path / "characters"))
+    poe2_notes(action="write", file="notes.md", content="x")
+    assert poe2_notes(action="write", file="notes.md", content="", mode="replace")["ok"]
+    text = (tmp_path / "characters" / "notes.md").read_text(encoding="utf-8")
+    assert text == notes.NOTES_TEMPLATE
+    assert "error" in poe2_notes(action="write", file="notes.md", fields={"stage": "Maps"})
+
+
+def test_a_save_does_not_need_the_game_database(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from poe2brain.i18n import resolver
+
+    def broken(*_args: object) -> None:
+        raise OSError("no database")
+
+    monkeypatch.setenv("POE2BRAIN_LANG", "ko")
+    monkeypatch.setattr(resolver, "localize_report", broken)
+    assert poe2_notes(action="write", file="notes.md", content="hello")["ok"]
+
+
+def test_the_command_line_says_when_a_file_is_cut(folder: Path) -> None:
+    poe2_notes()
+    (folder / "notes.md").write_text("x" * (notes.MAX_FILE_BYTES + 1), encoding="utf-8")
+    shown = CliRunner().invoke(app, ["notes", "show"])
+    assert shown.exit_code == 0 and "only the first 64 KB are shown: notes.md" in shown.output
+
+
+def test_the_web_page_assistant_cannot_reach_the_notes(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("POE2BRAIN_MCP_PROFILE", "full")
+    assert "poe2_notes" not in str(assistant_catalog())

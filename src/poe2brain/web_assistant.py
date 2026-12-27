@@ -28,6 +28,7 @@ from poe2brain.web_workbench import Code, Text
 
 # The provider has no authority to import files, modify slots/settings or install filters.
 _EXCLUDED = {
+    "poe2_notes",  # the player's own files; a chat on this page is no consent to share or edit them
     "poe2_module",
     "poe2_init",
     "poe2_status",

@@ -107,9 +107,20 @@ def notes_dir() -> Path:
     return _documents_dir() / NOTES_DIR_NAME
 
 
+def _is_inside(root: Path, path: Path) -> bool:
+    return path.resolve().is_relative_to(root.resolve())
+
+
+def _check_inside(root: Path, path: Path) -> None:
+    if not _is_inside(root, path):
+        raise ValueError(f"{path.name} is a link to a place outside the notes folder; refused.")
+
+
 def ensure_notes(folder: Path | None = None) -> Path:
     """Create the folder and any missing template file. Existing files are never touched."""
     root = folder or notes_dir()
+    for name in (*_TEMPLATES, CHARACTERS_DIR, BACKUP_DIR):
+        _check_inside(root, root / name)
     (root / CHARACTERS_DIR).mkdir(parents=True, exist_ok=True)
     for name, template in _TEMPLATES.items():
         path = root / name
@@ -152,11 +163,19 @@ def _patiently[T](action: Callable[[], T], name: str) -> T:
         ) from exc
 
 
-def _replace_file(path: Path, data: bytes) -> None:
+def _replace_file(path: Path, data: bytes, read_before: bytes) -> None:
     """Swap in the whole new file at once, so a failed write leaves the old one intact."""
     path = path.resolve()
-    if path.exists() and not os.access(path, os.W_OK):
-        raise PermissionError(f"{path.name} is write-protected; nothing was changed.")
+
+    def swap() -> None:
+        # An editor does not take our lock. Text saved there since we read the file must survive.
+        if (path.read_bytes() if path.exists() else b"") != read_before:
+            raise ValueError(
+                f"{path.name} was changed in another program at the same moment; nothing was "
+                "saved. Read it again and repeat the change."
+            )
+        os.replace(tmp, path)
+
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as file:
@@ -165,7 +184,7 @@ def _replace_file(path: Path, data: bytes) -> None:
             os.chmod(tmp, path.stat().st_mode & 0o777)
         else:
             os.chmod(tmp, 0o644)
-        _patiently(lambda: os.replace(tmp, path), path.name)
+        _patiently(swap, path.name)
     except BaseException:
         with suppress(OSError):
             os.unlink(tmp)
@@ -231,13 +250,18 @@ def _decode(data: bytes, *, errors: str = "replace") -> str:
     return data.decode("utf-8-sig", errors=errors).replace("\r\n", "\n")
 
 
-def _read(path: Path) -> str:
+def _read_bytes(path: Path) -> bytes:
+    """The file, but never more than one byte over the limit."""
     with path.open("rb") as file:
-        return _decode(file.read(MAX_FILE_BYTES))
+        return file.read(MAX_FILE_BYTES + 1)
+
+
+def _read(path: Path) -> str:
+    return _decode(_read_bytes(path)[:MAX_FILE_BYTES])
 
 
 def _character_files(root: Path) -> list[Path]:
-    files = (p for p in (root / CHARACTERS_DIR).glob("*.md") if p.is_file())
+    files = (p for p in (root / CHARACTERS_DIR).glob("*.md") if p.is_file() and _is_inside(root, p))
     return sorted(files, key=lambda p: p.stem.lower())
 
 
@@ -312,17 +336,23 @@ def read_notes(character: str | None = None, *, folder: Path | None = None) -> d
     return result
 
 
-def _back_up(root: Path, target: Path, data: bytes) -> str:
+def _back_up(root: Path, target: Path, data: bytes) -> Path:
     in_root = target.parent == root
     stem = target.stem if in_root else f"{target.parent.name}-{target.stem}"
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     backup = root / BACKUP_DIR / f"{stem}-{stamp}.md"
     backup.write_bytes(data)
+    return backup
+
+
+def _prune_backups(newest: Path) -> None:
+    """Keep the last versions of the file `newest` belongs to."""
+    stem = newest.name[: -len("-20260101-000000-000000.md")]
     own = re.compile(re.escape(stem) + r"-\d{8}-\d{6}-\d{6}\.md")
-    old = sorted(p for p in backup.parent.iterdir() if own.fullmatch(p.name))
+    old = sorted(p for p in newest.parent.iterdir() if own.fullmatch(p.name))
     for path in old[:-MAX_BACKUPS_PER_FILE]:
-        path.unlink(missing_ok=True)
-    return f"{BACKUP_DIR}/{backup.name}"
+        with suppress(OSError):
+            path.unlink(missing_ok=True)
 
 
 def write_notes(
@@ -342,13 +372,14 @@ def write_notes(
     root = ensure_notes(folder)
     with _write_lock(root):
         target = _target(root, file)
-        is_character = target.parent.name == CHARACTERS_DIR
+        _check_inside(root, target)
+        is_character = target.parent == root / CHARACTERS_DIR
         if fields and not is_character:
             raise ValueError("fields only apply to characters/<name>.md.")
         template = (
             CHARACTER_TEMPLATE.format(name=target.stem) if is_character else _TEMPLATES[target.name]
         )
-        raw = _patiently(target.read_bytes, target.name) if target.is_file() else b""
+        raw = _patiently(partial(_read_bytes, target), target.name) if target.is_file() else b""
         if len(raw) > MAX_FILE_BYTES:
             raise ValueError(
                 f"{target.name} is over {MAX_FILE_BYTES // 1000} KB, more than this tool reads. "
@@ -396,9 +427,19 @@ def write_notes(
             "mode": mode,
             "bytes": size,
         }
-        if raw and not new.startswith(old.rstrip()):
-            result["backup"] = _back_up(root, target, raw)
-        _replace_file(target, data)
+        if target.exists() and not os.access(target, os.W_OK):
+            raise PermissionError(f"{target.name} is write-protected; nothing was changed.")
+        backup = _back_up(root, target, raw) if raw and not new.startswith(old.rstrip()) else None
+        try:
+            _replace_file(target, data, raw)
+        except BaseException:
+            if backup:
+                with suppress(OSError):
+                    backup.unlink()
+            raise
+        if backup:
+            _prune_backups(backup)
+            result["backup"] = f"{BACKUP_DIR}/{backup.name}"
     if is_character:
         result["fields"] = character_fields(new)
     return result
@@ -407,9 +448,8 @@ def write_notes(
 def _existing_characters(folder: Path | None = None) -> list[tuple[str, dict[str, str]]]:
     """Name and fields of each character file, without creating anything."""
     out = []
-    with suppress(
-        OSError, RuntimeError
-    ):  # an unreadable folder must not break a price check or an import
+    # An unreadable folder must not break a price check or an import.
+    with suppress(OSError, RuntimeError):
         for path in _character_files(folder or notes_dir()):
             with suppress(OSError):
                 out.append((path.stem, character_fields(_read(path))))

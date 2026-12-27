@@ -66,7 +66,8 @@ def poe2_notes(
             raise ValueError("Nothing was saved: writing needs action='write'.")
         return read_notes(character)
 
-    return common._safe_tool_call(_run, include_runtime_notices=False)
+    # The player's own words stay as they are, and a finished save needs no game database.
+    return common._safe_tool_call(_run, include_runtime_notices=False, localize=False)
 
 
 _MAX_BATCH_KNOWLEDGE_QUERIES = 12

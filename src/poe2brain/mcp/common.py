@@ -812,9 +812,8 @@ def _safe_tool_call(
     lang: BuildLanguage | None = None,
     open_browser: bool | None = None,
     include_runtime_notices: bool = True,
+    localize: bool = True,
 ) -> dict[str, Any]:
-    from poe2brain.i18n.resolver import localize_report
-
     eff_lang: BuildLanguage = lang if lang is not None else get_preferred_language()
     events: list[dict[str, str]] = []
     token = slot_events.set(events)
@@ -822,7 +821,10 @@ def _safe_tool_call(
         result = fn()
         if events:
             result["local_sync"] = events
-        result = localize_report(result, eff_lang)
+        if localize:
+            from poe2brain.i18n.resolver import localize_report
+
+            result = localize_report(result, eff_lang)
         if include_runtime_notices and isinstance(result, dict):
             result = attach_runtime_notices(result)
         return result
