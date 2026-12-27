@@ -314,9 +314,12 @@ def _read(path: Path) -> str:
 
 
 def _character_files(root: Path) -> list[Path]:
-    found = [p for p in (root / CHARACTERS_DIR).glob("*.md") if not p.is_dir()]
+    folder = root / CHARACTERS_DIR
+    # Windows: a listing can leave out a file that is being swapped at that very moment.
+    listed = {*folder.glob("*.md"), *folder.glob("*.md")}
+    found = [p for p in listed if not p.is_dir()]
     files = (p for p in found if _briefly(p.is_file) and _is_inside(root, p))
-    return sorted(files, key=lambda p: p.stem.lower())
+    return sorted(files, key=lambda p: (p.stem.lower(), p.stem))
 
 
 def _same_name(a: str, b: str) -> bool:

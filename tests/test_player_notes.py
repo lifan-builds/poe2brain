@@ -182,6 +182,36 @@ def test_a_failed_write_keeps_the_old_file(folder: Path, monkeypatch: pytest.Mon
     assert not list(folder.glob("*.tmp")) and not list(folder.glob(".*.tmp"))
 
 
+@pytest.mark.parametrize("left_out_of", [1, 2])
+def test_a_character_left_out_of_one_listing_is_still_found(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, left_out_of: int
+) -> None:
+    for name in ("Anna", "Witch"):
+        poe2_notes(action="write", character=name, content="x")
+    real, calls = Path.glob, []
+
+    def glob(self: Path, pattern: str) -> list[Path]:
+        calls.append(pattern)
+        return [p for p in real(self, pattern) if len(calls) != left_out_of or p.stem != "Witch"]
+
+    monkeypatch.setattr(Path, "glob", glob)
+    assert [c["name"] for c in poe2_notes()["characters"]] == ["Anna", "Witch"]
+
+
+def test_names_that_differ_only_in_case_keep_their_order(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder.mkdir()
+    names = ["WITCH", "WITch", "Witch", "witch"]
+    paths = [folder / "characters" / f"{name}.md" for name in names]
+    for order in (paths, paths[::-1]):
+        monkeypatch.setattr(Path, "glob", lambda _self, _pattern, order=order: order)
+        monkeypatch.setattr(Path, "is_file", lambda _self: True)
+        found = [p.stem for p in notes._character_files(folder)]
+        # Windows takes all four for the same file.
+        assert found == names if sys.platform != "win32" else len(found) == 1
+
+
 def test_a_file_being_swapped_is_not_taken_for_missing(
     folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
