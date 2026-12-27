@@ -12,7 +12,10 @@ from collections.abc import Iterator
 import pytest
 
 from poe2brain.config import get_pob2_paths
+from poe2brain.mcp import common
+from poe2brain.mcp.trade_tools import execute_import_text
 from poe2brain.pob import BuildService, Pob2Bridge
+from poe2brain.upgrade_auditor import _is_safe_upgrade
 
 SCEPTRE = """Rarity: RARE
 Test Sceptre {name}
@@ -122,7 +125,10 @@ def test_minion_gem_limited_to_set_one(svc: BuildService) -> None:
         svc.diff_item(WAND, target_slot="Weapon 1 Swap", slot="gem")
     svc.set_gem_links(["Spark"], slot="gem", set_main=False, include_in_full_dps=False)
     diff = svc.diff_item(WAND, target_slot="Weapon 1 Swap", slot="gem")
-    assert any("Raging Spirits is not usable in weapon set 2" in w for w in diff.warnings)
+    assert "DPS before and after is for Spark" in str(diff.warnings)
+    svc.set_gem_links(["Contagion"], slot="gem", set_main=False, include_in_full_dps=True)
+    diff = svc.diff_item(WAND, target_slot="Weapon 1 Swap", slot="gem")
+    assert "DPS is the build's Full DPS, other skill values are for Spark" in str(diff.warnings)
 
 
 def test_weapon_without_the_main_skill_is_a_downgrade(svc: BuildService) -> None:
@@ -130,8 +136,31 @@ def test_weapon_without_the_main_skill_is_a_downgrade(svc: BuildService) -> None
     assert diff.loses_main_skill and diff.is_brick
     assert diff.item_fit and diff.item_fit["verdict"] == "downgrade"
     assert any("Skeletal Warrior is granted by the replaced item" in w for w in diff.warnings)
+    assert diff.full_dps_after == 0 and diff.full_dps_pct == -100
     kept = svc.diff_item(SCEPTRE.format(name="D", damage=80), target_slot="Weapon 1", slot="one")
     assert not kept.loses_main_skill
+
+
+def test_no_ranking_recommends_losing_the_main_skill(
+    svc: BuildService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Better than the sceptre in every other way, so only the lost skill speaks against it.
+    tanky = WAND.replace("+10 to Intelligence", "+200 to maximum Life\n+40% to Fire Resistance")
+    weaker = SCEPTRE.format(name="E", damage=10)
+    items = [{"id": "tanky", "itemText": tanky}, {"id": "weaker", "itemText": weaker}]
+    for item in items:
+        item["targetSlot"] = "Weapon 1"
+    batch = svc.bridge.call("diff_items_batch", {"slot": "one", "items": items})
+    assert [row["id"] for row in batch["ranking"]] == ["weaker", "tanky"]
+
+    diff = svc.diff_item(tanky, target_slot="Weapon 1", slot="one")
+    assert diff.total_ehp_pct > 0
+    assert not _is_safe_upgrade(diff, svc.get_stats(slot="one"), diff.warnings, "ehp")
+
+    monkeypatch.setattr(common, "get_build_service", lambda: svc)
+    monkeypatch.setattr(common, "ensure_pob_slot_loaded", lambda *_a, **_k: None)
+    report = execute_import_text("Item Class: Wands\n" + WAND.replace("Implicits: 0\n", ""), "one")
+    assert "Loses the main skill" in str(report)
 
 
 @pytest.mark.parametrize("weapon_slot", ["Weapon 1", "Weapon 1 Swap"])

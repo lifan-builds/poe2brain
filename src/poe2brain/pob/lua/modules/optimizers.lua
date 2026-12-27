@@ -915,15 +915,28 @@ return function(ctx)
 			comp.before = selectedStats(baseOut, fields)
 			comp.after = selectedStats(newOut, fields)
 		end
+		local mainSkillLost = not mainGroup and lastSource and lostSkill or nil
+		if mainSkillLost then
+			-- PoB2 still calculates the lost skill. Count it as 0, so no ranking prefers the swap.
+			for _, key in ipairs({ "EffectiveDPS", "FullDPS", "TotalDPS", "CombinedDPS" }) do
+				local before = safeNum(baseStats[key], 0)
+				if comp.after[key] then comp.after[key] = 0 end
+				comp.delta[key] = -before
+				if comp.pctChange[key] then comp.pctChange[key] = before > 0 and -100 or 0 end
+			end
+		end
 		local warnings = (batchCtx and batchCtx.skipWarnings) and {} or collectSwapWarnings(baseOut, newOut, item)
-		if measuredSkill and safeNum(baseOut.FullDPS, 0) == 0 then
+		if measuredSkill then
+			local scope = safeNum(baseOut.FullDPS, 0) > 0 and "DPS is the build's Full DPS, other skill values are for %s"
+				or "DPS before and after is for %s"
 			warnings[#warnings + 1] = string.format(
-				"Main skill %s is not usable in weapon set %d; DPS before and after is for %s", mainSkill, weaponSet, measuredSkill
+				"Main skill %s is not usable in weapon set %d; " .. scope, mainSkill, weaponSet, measuredSkill
 			)
 		end
 		if lostSkill then
 			warnings[#warnings + 1] = string.format(
-				"%s is granted by the replaced item and not by the new one; ignore the DPS after the swap", lostSkill
+				"%s is granted by the replaced item and not by the new one; %s", lostSkill,
+				mainSkillLost and "DPS after the swap counts as 0" or "ignore the DPS after the swap"
 			)
 		end
 
@@ -949,7 +962,7 @@ return function(ctx)
 			delta = comp.delta,
 			pctChange = comp.pctChange,
 			warnings = warnings,
-			mainSkillLost = not mainGroup and lastSource and lostSkill or dkjson.null,
+			mainSkillLost = mainSkillLost or dkjson.null,
 		}
 	end
 

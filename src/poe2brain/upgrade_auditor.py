@@ -900,6 +900,8 @@ def _is_safe_upgrade(
     warnings: Sequence[str],
     priority: UpgradePriority,
 ) -> bool:
+    if diff.loses_main_skill:
+        return False
     after_spirit = baseline.spirit_unreserved + diff.spirit_unreserved_delta
     if after_spirit < min(0, baseline.spirit_unreserved):
         return False

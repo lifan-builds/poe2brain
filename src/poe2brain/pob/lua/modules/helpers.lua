@@ -1017,6 +1017,11 @@ return function(ctx)
 		return skill and skill.activeEffect.srcInstance or group.gemList[1]
 	end
 
+	local function isSupport(gem)
+		local effect = gem.gemData and gem.gemData.grantedEffect or gem.grantedEffect
+		return effect and effect.support
+	end
+
 	local function gemName(gem)
 		return gem.gemData and gem.gemData.name or gem.nameSpec or gem.skillId
 	end
@@ -1033,7 +1038,7 @@ return function(ctx)
 		local fallback, fallbackGem
 		for i, group in ipairs(groups) do
 			local gem = group.gemList[1] and selectedGem(group)
-			if gem and gem.enabled and group.enabled and group[flag] ~= false then
+			if gem and gem.enabled and not isSupport(gem) and group.enabled and group[flag] ~= false then
 				if gem.skillId == mainGem.skillId then return i end
 				if not fallback then fallback, fallbackGem = i, gem end
 			end
