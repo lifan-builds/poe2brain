@@ -886,7 +886,7 @@ def _notes_for_build(build_name: str) -> dict[str, Any]:
     """The player-notes character matching the build, when that module is installed."""
     try:
         from poe2brain.notes import character_for_build  # optional: player notes
-    except ImportError:
+    except ModuleNotFoundError:
         return {}
     character = character_for_build(build_name)
     return {"notes_character": character} if character else {}

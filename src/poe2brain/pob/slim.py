@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -1162,6 +1161,11 @@ _RESISTANCE_PENALTY_LABELS = {
     -60: "Endgame (-60%)",
 }
 _ENDGAME_RESISTANCE_PENALTY = -60
+# PoB2 kept the old Interlude names of two rewards that are in Act 5 since 1.0.
+_ACT_5_REWARDS = {
+    "Khari Crossing": "Act 5 The Cisterns: Mysterious Vial",
+    "Kriar Village": "Act 5 Blighted Crypt: Source of the Blight",
+}
 # Matches CAMPAIGN_DONE_LEVEL in pob/lua/modules/helpers.lua: from here on the campaign is done.
 _CAMPAIGN_DONE_LEVEL = 65
 
@@ -1176,7 +1180,7 @@ def campaign_settings(
     cfg_input = config.get("input") if isinstance(config.get("input"), Mapping) else {}
     try:
         penalty = int(float(cfg_input.get("resistancePenalty")))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         penalty = _ENDGAME_RESISTANCE_PENALTY
     label = _RESISTANCE_PENALTY_LABELS.get(penalty, f"{penalty}%")
     taken: list[str] = []
@@ -1187,9 +1191,9 @@ def campaign_settings(
         area = str(quest.get("area") or "")
         if area == "Qimah":
             continue  # Removed in 1.0 (same exclusion as pob/audit_campaign.py).
-        # PoB2 still says "Interlude" for the areas that moved to Acts 5-6 in 1.0.
-        act = re.sub(r"^Interlude \d+", "Acts 5-6", str(quest.get("act") or ""))
-        name = f"{act} {area}: {quest.get('source') or ''}".strip(": ")
+        name = _ACT_5_REWARDS.get(area) or (
+            f"{quest.get('act') or ''} {area}: {quest.get('source') or ''}".strip(": ")
+        )
         if quest.get("selected"):
             taken.append(f"{name} ({' '.join(str(quest.get('reward') or '').split())})")
         elif quest.get("kind") == "choice":

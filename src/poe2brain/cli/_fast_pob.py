@@ -1961,7 +1961,6 @@ def _fast_pob_load_guard(
             message="Decoded share code does not contain a <PathOfBuilding2> root element.",
             hint="Export a valid PoB2 share code from Path of Building Community (PoE2).",
             **err_kw,
-
         )
     if json_output:
         return _fast_daemon_cli_pob_exec(
@@ -1971,3 +1970,4 @@ def _fast_pob_load_guard(
             **ctrl_kw,
         )
     return None
+

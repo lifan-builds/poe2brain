@@ -8,12 +8,18 @@ cold -39 % and lightning -49 % while the game showed 44 / 21 / 1, and quest Spir
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from poe2brain.cli._fast_pob import _summary_to_build_stats_dict
+from poe2brain.mcp import common
+from poe2brain.mcp.pob_tools import _notes_for_build, execute_pob_import_local
 from poe2brain.pob import BuildService, Pob2Bridge
+from poe2brain.pob.audit import audit_build
 from poe2brain.pob.slim import campaign_settings
 from poe2brain.pob.stats import _to_build_stats
 
@@ -81,7 +87,10 @@ def test_campaign_character_on_endgame_penalty_warns() -> None:
     assert "Act 1 Freythorn: King In The Mists (+30 to Spirit)" in settings["quest_rewards_not_set"]
     assert any("one of: 30% increased" in q for q in settings["quest_rewards_not_set"])
     assert not any("Qimah" in q for q in settings["quest_rewards_not_set"])
-    assert "Acts 5-6 Kriar Village: Lythara (+40 to Spirit)" in settings["quest_rewards_not_set"]
+    assert (
+        "Act 5 Blighted Crypt: Source of the Blight (+40 to Spirit)"
+        in settings["quest_rewards_not_set"]
+    )
 
 
 def test_act_set_by_player_has_no_warning() -> None:
@@ -91,8 +100,34 @@ def test_act_set_by_player_has_no_warning() -> None:
     assert warning is None
 
 
-def test_endgame_level_is_left_to_the_audit() -> None:
-    assert campaign_settings({"input": {}, "questRewards": QUESTS}, 80) == (None, None)
+def test_only_below_level_65() -> None:
+    config = {"input": {}, "questRewards": QUESTS}
+    assert campaign_settings(config, 64)[0] is not None
+    assert campaign_settings(config, 65) == (None, None)
+    assert campaign_settings(None, 29) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "value,label",
+    [
+        (0, "Act 1 (0%)"),
+        ("-10", "Act 2 (-10%)"),
+        (-20.0, "Act 3 (-20%)"),
+        (-30, "Act 4 (-30%)"),
+        (-40, "Act 5 (-40%)"),
+        (-50, "Act 6 (-50%)"),
+        (-60, "Endgame (-60%)"),
+        (-15, "-15%"),
+        (None, "Endgame (-60%)"),
+        ("abc", "Endgame (-60%)"),
+        (float("nan"), "Endgame (-60%)"),
+        (float("-inf"), "Endgame (-60%)"),
+    ],
+)
+def test_penalty_labels(value: object, label: str) -> None:
+    settings, warning = campaign_settings({"input": {"resistancePenalty": value}}, 29)
+    assert settings is not None and settings["resistance_penalty_label"] == label
+    assert (warning is not None) == (label == "Endgame (-60%)")
 
 
 def test_build_stats_carry_the_campaign_block() -> None:
@@ -137,12 +172,34 @@ def test_live_pob2_campaign_character(svc: BuildService) -> None:
     assert any(w.startswith("campaign_resistance_penalty:") for w in stats.import_warnings)
 
 
+def test_the_audit_reports_it_too(svc: BuildService) -> None:
+    svc.create_character("Witch", level=29, slot="audited", name="Campaign Audit")
+    audit = audit_build(service=svc, slot="audited")
+    assert (
+        audit.raw_stats.campaign is not None
+        and audit.sustainable_pinnacle_stats.campaign is not None
+    )
+    assert any(w.startswith("campaign_resistance_penalty:") for w in audit.warnings)
+    chinese = audit_build(service=svc, slot="audited", lang="zh-CN")
+    assert any("终局抗性惩罚" in w for w in chinese.warnings)
+
+
+def test_a_local_import_names_the_notes_character(
+    svc: BuildService, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc.create_character("Witch", level=29, slot="local", name="Local")
+    save = tmp_path / "TestWitch.xml"
+    save.write_text(svc.export_build("local", fmt="xml"), encoding="utf-8")
+    known = {"name": "TestWitch", "fields": {"stage": "Act 3"}}
+    module = SimpleNamespace(character_for_build={"TestWitch": known}.get)
+    monkeypatch.setitem(sys.modules, "poe2brain.notes", module)
+    monkeypatch.setattr(common, "get_build_service", lambda: svc)
+    result = execute_pob_import_local(name_or_path=str(save), slot="local2")
+    assert result["notes_character"] == known
+    assert result["stats"]["campaign"]["resistance_penalty"] == -60
+
+
 def test_player_notes_are_optional(monkeypatch: pytest.MonkeyPatch) -> None:
-    import sys
-    from types import SimpleNamespace
-
-    from poe2brain.mcp.pob_tools import _notes_for_build
-
     monkeypatch.setitem(sys.modules, "poe2brain.notes", None)
     assert _notes_for_build("TestWitch") == {}
     known = {"name": "TestWitch", "fields": {"stage": "Act 3"}}
