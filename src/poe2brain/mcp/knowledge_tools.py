@@ -58,7 +58,7 @@ def poe2_notes(
         from poe2brain.notes import CHARACTERS_DIR, read_notes, write_notes
 
         if action == "write":
-            if (file is None) == (character is None) or (content is None and not fields):
+            if bool(file) == bool(character) or (content is None and not fields):
                 raise ValueError("write needs file or character (not both), and content or fields.")
             target = file or f"{CHARACTERS_DIR}/{character}.md"
             return write_notes(target, content, mode=mode, fields=fields)

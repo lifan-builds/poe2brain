@@ -337,7 +337,7 @@ uv run poe2brain-mcp
 | `notes.md` | Lasting things the AI learned about you and your game |
 | `characters/<name>.md` | One file per character. It starts with `Trade account`, `League`, `Stage`, `PoB build`, `Budget` and `Guide` lines, returned as `fields` |
 
-The server instructions ask the AI to read the notes before advice on your build, gear, trading or campaign, to save lasting facts itself and say what it saved, and to ask first when unsure. Writes stay inside the folder and are limited to 64 KB per file; text that is changed or removed is kept in `.backups/` (the last 20 versions per file). poe2brain does not upload the files, but your AI client sees what it reads. You can edit them in any text editor, as can agents that use the CLI. `poe2 notes show` prints them and `poe2 notes path` prints the folder.
+The server instructions ask the AI to read the notes before advice on your build, gear, trading or campaign, to save lasting facts itself and say what it saved, and to ask first when unsure. Writes stay inside the folder and are limited to 64 KB per file; text that is changed or removed is kept in `.backups/` (the last 20 versions per file). poe2brain does not upload the files, but your AI client sees what it reads. You can edit them in any text editor, as can agents that use the CLI. `poe2 notes show` prints them (`--character <name>` for one character's full text) and `poe2 notes path` prints the folder.
 
 ---
 

@@ -98,7 +98,7 @@ def test_writing_without_the_write_action_is_an_error(folder: Path) -> None:
     result = poe2_notes(file="notes.md", content="remember me")
     assert "action='write'" in str(result["error"])
     both = poe2_notes(action="write", file="notes.md", character="A", content="x")
-    assert "error" in both
+    assert "error" in both and "error" in poe2_notes(action="write", file="", content="x")
 
 
 @pytest.mark.parametrize("name", ["女巫", "Jürgen", "Ведьма", "_Under"])
@@ -112,6 +112,29 @@ def test_names_ignore_case_and_refuse_windows_devices(folder: Path) -> None:
     written = poe2_notes(action="write", character="witchy", content="two")
     assert written["file"] == "characters/Witchy.md"
     assert "error" in poe2_notes(action="write", character="NUL", content="x")
+
+
+def test_hand_made_files_are_found_whatever_their_name(folder: Path) -> None:
+    poe2_notes()
+    for name in ("Witch (HC)", "Spark v2.1"):
+        (folder / "characters" / f"{name}.md").write_text(f"text of {name}", encoding="utf-8")
+        assert poe2_notes(character=name)["characters"][0]["text"] == f"text of {name}"
+        assert poe2_notes(action="write", file=f"characters/{name}.md", content="more")["ok"]
+
+
+def test_write_protected_and_non_utf8_files(folder: Path) -> None:
+    poe2_notes()
+    path = folder / "notes.md"
+    path.write_bytes("Für später".encode("cp1252"))
+    assert "UTF-8" in str(poe2_notes(action="write", file="notes.md", content="x")["error"])
+    written = poe2_notes(action="write", file="notes.md", content="new", mode="replace")
+    assert (folder / written["backup"]).read_bytes() == "Für später".encode("cp1252")
+    path.chmod(0o444)
+    try:
+        assert "error" in poe2_notes(action="write", file="notes.md", content="x")
+        assert path.read_text(encoding="utf-8") == "new\n"
+    finally:
+        path.chmod(0o644)
 
 
 def test_a_failed_write_keeps_the_old_file(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -151,9 +174,13 @@ def test_windows_line_endings_and_bom(folder: Path) -> None:
     poe2_notes()
     path = folder / "characters" / "A.md"
     path.write_bytes(b"\xef\xbb\xbf- **Stage:** Maps\r\n- League\xef\xbc\x9aHC\r\n")
-    written = poe2_notes(action="write", character="A", content="more")
+    written = poe2_notes(action="write", character="A", content="more\r\nlines")
     assert written["fields"] == {"stage": "Maps", "league": "HC"}
-    assert path.read_bytes().count(b"\r\n") == path.read_bytes().count(b"\n")
+    data = path.read_bytes()
+    assert data.count(b"\r\n") == data.count(b"\n") == data.count(b"\r")
+    assert written["bytes"] == len(data)
+    poe2_notes(action="write", file="notes.md", content="two\r\nlines")
+    assert b"\r" not in (folder / "notes.md").read_bytes()
 
 
 def test_several_characters_are_listed_without_their_text(folder: Path) -> None:

@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -110,7 +111,8 @@ def ensure_notes(folder: Path | None = None) -> Path:
     root = folder or notes_dir()
     (root / CHARACTERS_DIR).mkdir(parents=True, exist_ok=True)
     for name, template in _TEMPLATES.items():
-        with suppress(FileExistsError), (root / name).open("x", encoding="utf-8") as file:
+        path = root / name
+        with suppress(FileExistsError), path.open("x", encoding="utf-8", newline="\n") as file:
             file.write(template)
     return root
 
@@ -136,6 +138,8 @@ def _write_lock(root: Path) -> Iterator[None]:
 def _replace_file(path: Path, data: bytes) -> None:
     """Swap in the whole new file at once, so a failed write leaves the old one intact."""
     path = path.resolve()
+    if path.exists() and not os.access(path, os.W_OK):
+        raise PermissionError(f"{path.name} is write-protected; nothing was changed.")
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as file:
@@ -144,6 +148,12 @@ def _replace_file(path: Path, data: bytes) -> None:
             os.chmod(tmp, path.stat().st_mode & 0o777)
         else:
             os.chmod(tmp, 0o644)
+        for wait in (0.1, 0.3, 0.6):  # Windows: a virus scanner or sync may hold the file briefly
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                time.sleep(wait)
         os.replace(tmp, path)
     except BaseException:
         with suppress(OSError):
@@ -225,10 +235,14 @@ def _same_name(a: str, b: str) -> bool:
 
 
 def _character_path(root: Path, name: str) -> Path:
-    """The character's file; an existing one is found whatever its upper and lower case."""
+    """The character's file. An existing one is found by its exact name, else in any case; the
+    naming rules only apply to new files."""
     clean = unicodedata.normalize("NFC", name.strip())
     if clean.lower().endswith(".md"):
         clean = clean[:-3].rstrip()
+    same = [path for path in _character_files(root) if _same_name(path.stem, clean)]
+    if same:
+        return next((path for path in same if path.stem == clean), same[0])
     valid = all(c.isalnum() or c in " _-" or unicodedata.category(c)[0] == "M" for c in clean)
     if not valid or not 1 <= len(clean) <= 48 or clean[0] == "-":
         raise ValueError(
@@ -236,9 +250,6 @@ def _character_path(root: Path, name: str) -> Path:
         )
     if _WINDOWS_RESERVED.fullmatch(clean):
         raise ValueError(f"{name!r} is a reserved file name on Windows; add a letter to it.")
-    for path in _character_files(root):
-        if _same_name(path.stem, clean):
-            return path
     return root / CHARACTERS_DIR / f"{clean}.md"
 
 
@@ -332,11 +343,19 @@ def write_notes(
                 f"{target.name} is over {MAX_FILE_BYTES // 1000} KB, more than this tool reads. "
                 "Ask the player to shorten it in a text editor; nothing was changed."
             )
-        old = _decode(raw, errors="strict") or template
-        body = (content or "").strip()
+        body = (content or "").replace("\r\n", "\n").strip()
         reset = mode == "replace" and content is not None and not body
         if not body and not fields and not reset:
             raise ValueError("Nothing to write: give content or fields.")
+        try:
+            old = _decode(raw, errors="strict") or template
+        except UnicodeDecodeError:
+            if mode != "replace" or content is None:
+                raise ValueError(
+                    f"{target.name} is not saved as UTF-8. Ask the player to save it as UTF-8 "
+                    "in a text editor; nothing was changed."
+                ) from None
+            old = _decode(raw)
         if reset:
             new = template
         elif not body:
@@ -352,7 +371,9 @@ def write_notes(
                     new = set_character_fields(new, kept, target.stem)
         if fields:
             new = set_character_fields(new, fields, target.stem)
-        size = len(new.encode("utf-8"))
+        newline = "\r\n" if b"\r\n" in raw else "\n"
+        data = new.replace("\n", newline).encode("utf-8")
+        size = len(data)
         if size > MAX_FILE_BYTES:
             raise ValueError(
                 f"{target.name} would exceed {MAX_FILE_BYTES // 1000} KB; "
@@ -366,8 +387,7 @@ def write_notes(
         }
         if raw and not new.startswith(old.rstrip()):
             result["backup"] = _back_up(root, target, raw)
-        newline = "\r\n" if b"\r\n" in raw else "\n"
-        _replace_file(target, new.replace("\n", newline).encode("utf-8"))
+        _replace_file(target, data)
     if is_character:
         result["fields"] = character_fields(new)
     return result
@@ -376,7 +396,9 @@ def write_notes(
 def _existing_characters(folder: Path | None = None) -> list[tuple[str, dict[str, str]]]:
     """Name and fields of each character file, without creating anything."""
     out = []
-    with suppress(OSError):  # an unreadable folder must not break a price check or an import
+    with suppress(
+        OSError, RuntimeError
+    ):  # an unreadable folder must not break a price check or an import
         for path in _character_files(folder or notes_dir()):
             with suppress(OSError):
                 out.append((path.stem, character_fields(_read(path))))

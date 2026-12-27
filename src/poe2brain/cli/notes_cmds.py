@@ -28,6 +28,8 @@ def show(
         for char in data["characters"]:
             fields = ", ".join(f"{k}: {v}" for k, v in char["fields"].items())
             typer.echo(char.get("text", f"{char['file']}: {fields or 'no fields'}").rstrip() + "\n")
+        if len(data["characters"]) > 1:
+            typer.echo("Use --character NAME for a character's full text.")
         if "missing_character" in data:
             typer.echo(f"No notes for {data['missing_character']} yet.")
 
