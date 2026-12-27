@@ -944,6 +944,7 @@ return function(ctx)
 			id = entry.id or tostring(index),
 			label = entry.label or item.name or tostring(index),
 			targetSlot = targetSlot,
+			weaponSet = weaponSet or build.calcsTab.mainEnv.weaponSet,
 			candidate = {
 				name = item.name or "",
 				baseName = item.baseName or "",

@@ -426,6 +426,7 @@ def _to_item_upgrade_diff(
 
     return ItemUpgradeDiff(
         equipment_slot=str(raw.get("targetSlot") or "Unknown"),
+        weapon_set=raw.get("weaponSet"),
         candidate_label=label,
         candidate_item_text=item_text,
         price_exalted=price_exalted,

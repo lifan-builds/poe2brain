@@ -47,6 +47,12 @@ Implicits: 1
 Grants Skill: Level 5 Chaos Bolt
 +10 to Intelligence"""
 
+RING = """Rarity: RARE
+Test Ring
+Gold Ring
+Implicits: 0
++60 to maximum Life"""
+
 STAFF = """Rarity: RARE
 Test Staff
 Ashen Staff
@@ -108,6 +114,10 @@ def test_set_two_measures_the_same_skill_and_leaves_the_build_alone(svc: BuildSe
         SCEPTRE.format(name="C", damage=60), target_slot="Weapon 1 Swap", slot="both"
     )
     assert better.full_dps_pct > 1
+    assert better.weapon_set == 2
+    first = svc.diff_item(SHIELD, target_slot="Weapon 2", slot="both")
+    ring = svc.diff_item(RING, target_slot="Ring 1", slot="both")
+    assert first.weapon_set == ring.weapon_set == 1
     assert not any("is not usable in weapon set" in w for w in better.warnings)
     assert svc.export_build("both", fmt="xml") == before
     assert svc.get_stats(slot="both").effective_dps == pytest.approx(stats.effective_dps)
