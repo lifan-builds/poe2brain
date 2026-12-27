@@ -13,6 +13,7 @@ poe2brain does not upload these files; the AI client that calls the tool sees wh
 from __future__ import annotations
 
 import os
+import random
 import re
 import sys
 import tempfile
@@ -31,6 +32,7 @@ CHARACTERS_DIR = "characters"
 BACKUP_DIR = ".backups"
 MAX_FILE_BYTES = 64_000
 MAX_BACKUPS_PER_FILE = 20
+LOCK_SECONDS = 10
 _STAMP = "%Y%m%d-%H%M%S-%f"  # the end of a backup's name
 _STAMP_EXAMPLE = "20260101-000000-000000"
 
@@ -163,12 +165,19 @@ def _write_lock(root: Path) -> Iterator[None]:
             import msvcrt
 
             lock.seek(0)
-            try:
-                msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)  # gives up after ten seconds
-            except OSError as exc:
-                raise BlockingIOError(
-                    "Another AI client is saving notes right now; nothing was changed. Try again."
-                ) from exc
+            # LK_LOCK asks only once a second, so a busy client could keep the others out.
+            deadline = time.monotonic() + LOCK_SECONDS
+            while True:
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as exc:
+                    if time.monotonic() > deadline:
+                        raise BlockingIOError(
+                            "Another AI client is saving notes right now; nothing was changed. "
+                            "Try again."
+                        ) from exc
+                time.sleep(random.uniform(0.001, 0.02))
         else:
             fcntl.flock(lock, fcntl.LOCK_EX)
         yield

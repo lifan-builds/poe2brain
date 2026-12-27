@@ -219,18 +219,36 @@ def test_a_file_being_swapped_is_not_taken_for_missing(
     assert "missing_character" not in poe2_notes(character="Witch")
 
 
-def test_a_lock_held_for_long_is_explained(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_busy_lock_is_asked_often_and_explained_in_the_end(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows' own waiting asks once a second and loses against a client that saves a lot."""
     poe2_notes()
+    clock = [0.0]
+    free_after = [1.0]
+    asked: list[float] = []
 
-    def busy(*_args: object) -> None:
-        raise OSError(36, "Resource deadlock avoided")
+    def locking(_fd: int, mode: int, _bytes: int) -> None:
+        assert mode == 2  # the kind that does not wait
+        asked.append(clock[0])
+        if clock[0] < free_after[0]:
+            raise OSError(13, "Permission denied")
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
 
     monkeypatch.setitem(sys.modules, "fcntl", None)
-    fake = SimpleNamespace(LK_LOCK=1, locking=busy)
+    fake = SimpleNamespace(LK_LOCK=1, LK_NBLCK=2, locking=locking)
     monkeypatch.setitem(sys.modules, "msvcrt", fake)
-    failed = poe2_notes(action="write", file="notes.md", content="x")
+    monkeypatch.setattr(notes, "time", SimpleNamespace(sleep=sleep, monotonic=lambda: clock[0]))
+    assert poe2_notes(action="write", file="notes.md", content="waited")["ok"]
+    assert 50 <= len(asked) and 1.0 <= asked[-1] < 1.1
+    free_after[0] = float("inf")
+    failed = poe2_notes(action="write", file="notes.md", content="lost")
     assert "Another AI client is saving" in str(failed["error"])
     assert "HTTP" not in failed["error_code"]
+    assert clock[0] - 1.1 < notes.LOCK_SECONDS + 1
+    assert "lost" not in (folder / "notes.md").read_text(encoding="utf-8")
 
 
 def test_text_is_on_the_disk_before_a_file_gets_its_name(
