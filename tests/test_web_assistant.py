@@ -222,6 +222,7 @@ def test_anthropic_profile_and_tool_use(engine, monkeypatch):
     assert first.headers["x-api-key"] == key
     body = json.loads(first.content)
     assert body["model"] == "planner" and "zh-CN" in body["system"]
+    assert "Call poe2_notes" not in body["system"]
     assert [t["name"] for t in body["tools"]] == ["poe2_search_knowledge"]
     assert "query" in body["tools"][0]["input_schema"]["properties"]
     outputs = json.loads(second.content)["messages"][-1]["content"]

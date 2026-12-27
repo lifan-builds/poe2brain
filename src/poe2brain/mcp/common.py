@@ -228,6 +228,18 @@ def registered_tool(name: str) -> Tool:
     return tool
 
 
+def notes_guide(profile: str) -> str:
+    """The part of the server instructions about the player notes."""
+    through = " (through poe2_module)" if profile == "core" else ""
+    return (
+        f" Call poe2_notes{through} before advice on the player's build, gear, trading or "
+        "campaign and follow their rules.md. Save lasting facts (new character, stage, budget, "
+        "build guide, likes and dislikes) with poe2_notes(action='write') and say in one line "
+        "what you saved; ask first when unsure it is worth keeping. "
+        "Change rules.md only when the player asks."
+    )
+
+
 def get_mcp_server(profile: str | None = None) -> Any:
     """Lazily import FastMCP and register tools and prompts for the selected profile."""
     from poe2brain.mcp.catalog import TOOL_MODULES
@@ -246,7 +258,6 @@ def get_mcp_server(profile: str | None = None) -> Any:
         "and only work through poe2_module. "
         if prof == "core" else ""
     )
-    through = " (through poe2_module)" if prof == "core" else ""
     server = FastMCP(
         "poe2brain",
         tools=[registered_tool(name) for name in names],
@@ -262,12 +273,8 @@ def get_mcp_server(profile: str | None = None) -> Any:
             "poe2_search_knowledge (`metadata.locales`). "
             "For ru, ko and ja use `names_i18n` for entity names. Prose stays English. "
             "On Lv60+ build audits/upgrades, verify 75% elemental resists, Spirit, and life/ES "
-            "before recommending pure damage. "
-            f"Call poe2_notes{through} before advice on the player's build, gear, trading or "
-            "campaign and follow their rules.md. Save lasting facts (new character, stage, budget, "
-            "build guide, likes and dislikes) with poe2_notes(action='write') and say in one line "
-            "what you saved; ask first when unsure it is worth keeping. "
-            "Change rules.md only when the player asks."
+            "before recommending pure damage."
+            f"{notes_guide(prof)}"
         ),
         website_url=REPO_URL,
     )
