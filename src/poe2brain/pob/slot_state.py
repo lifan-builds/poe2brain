@@ -41,16 +41,19 @@ def _slot_hydration_bucket(svc: BuildService) -> dict[str, str]:
     return _HYDRATED_SLOTS.setdefault(key, {})
 
 
-def write_atomic(path: Path, text: str) -> None:
+def write_atomic(path: Path, text: str, *, overwrite: bool = True) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".tmp_slot_")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
-        os.replace(tmp_name, path)
-    except Exception:
+        if overwrite:
+            os.replace(tmp_name, path)
+        else:
+            # Publish the finished file only if the name is still free.
+            os.link(tmp_name, path)
+    finally:
         Path(tmp_name).unlink(missing_ok=True)
-        raise
 
 
 def _tag(text: str) -> str:

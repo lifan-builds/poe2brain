@@ -682,3 +682,151 @@ def test_custom_evaluator_resolves_build_semantics(tmp_path, source_type):
         "off_element_damage": 1
     }
     assert [r["id"] for r in evaluate.call_args.args[0]] == ["good"]
+
+
+@pytest.mark.parametrize("keep_shared", [True, False])
+def test_market_outage_preserves_observation_age_and_recovers(tmp_path, keep_shared, monkeypatch):
+    from poe2brain.mcp import trade_tools
+
+    now = 1_800_000_000
+    rate = 400
+    requests = []
+
+    def fetch(request):
+        requests.append(request.url.path.rsplit("/", 1)[-1])
+        if rate is None:
+            raise httpx.ConnectError("offline", request=request)
+        if requests[-1] == "ReferenceCurrencies":
+            return httpx.Response(200, json=[{"ApiId": "divine", "RelativePrice": rate}])
+        return httpx.Response(
+            200, json=[{"ApiId": "divine", "Name": "Divine Orb", "CurrentPrice": rate}]
+        )
+
+    def reader():
+        return EconomyService(
+            cache_dir=tmp_path,
+            http_client=http,
+            now_fn=lambda: now,
+            ninja_exchange_types=(),
+            ninja_item_types=(),
+            remote_snapshot_manifest_url="",
+        )
+
+    with closing(Poe2HttpClient(sync_transport=httpx.MockTransport(fetch))) as http:
+        with reader() as first:
+            assert first.get_reference_rates().divine_exalted == 400
+            observed = first.get_snapshot_freshness()["fetched_at"]
+        assert requests == ["ReferenceCurrencies", "Items"]
+        (shared,) = (tmp_path / "snapshots").glob("*.json")
+        original = shared.read_bytes()
+        if not keep_shared:
+            shared.unlink()
+        now += 30
+        requests.clear()
+        with reader() as warm:
+            assert warm.get_snapshot_freshness()["data_age_seconds"] == 30
+        assert requests == []
+        if not keep_shared:
+            shared.unlink()
+        now += 1771
+        rate = None
+        with reader() as offline:
+            monkeypatch.setattr("poe2brain.mcp.common.get_economy_service", lambda: offline)
+            cli = CliRunner().invoke(app, ["econ", "price", "divine", "--json"])
+            assert cli.exit_code == 0, cli.output
+            info = json.loads(cli.stdout)
+            assert info["fetched_at"] == observed
+            assert info["data_age_seconds"] == 1801 and info["stale"]
+            assert info["exalted"] == info["reference_rates"]["divine_exalted"] == 400
+            assert requests == ["ReferenceCurrencies", "Items"]
+            requests.clear()
+            assert trade_tools.poe2_currency_price("divine")["stale"]
+        assert requests == ["ReferenceCurrencies", "Items"]
+        if keep_shared:
+            assert shared.read_bytes() == original
+        else:
+            assert not shared.exists()
+
+        now += 1
+        rate = 444
+        requests.clear()
+        with reader() as restored:
+            assert restored.get_reference_rates().divine_exalted == 444
+            assert not restored.get_snapshot_freshness()["stale"]
+        assert requests == ["ReferenceCurrencies", "Items"]
+        requests.clear()
+        with reader() as fresh_reader:
+            assert fresh_reader.get_reference_rates().divine_exalted == 444
+        assert requests == []
+
+
+def test_divine_history_uses_scout_items_clock_when_other_feeds_are_older(tmp_path):
+    now = 1_800_000_000 - 300
+
+    def fetch(request):
+        if request.url.path.endswith("/ReferenceCurrencies"):
+            return httpx.Response(200, json=[{"ApiId": "divine", "RelativePrice": 400}])
+        if request.url.path.endswith("/Items"):
+            logs = [{"Time": now - 86400, "Price": 320}, {"Time": now, "Price": 400}]
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "ApiId": "divine",
+                        "Text": "Divine Orb",
+                        "CurrentPrice": 400,
+                        "PriceLogs": logs,
+                    }
+                ],
+            )
+        return httpx.Response(200, json={"lines": []})
+
+    with (
+        closing(Poe2HttpClient(sync_transport=httpx.MockTransport(fetch))) as http,
+        EconomyService(
+            cache_dir=tmp_path,
+            http_client=http,
+            now_fn=lambda: now,
+            ttl_seconds=600,
+            ninja_exchange_types=("Currency",),
+            remote_snapshot_manifest_url="",
+        ) as econ,
+    ):
+        econ.get_exchange_overview("Currency")
+        now += 300
+        snap = econ._ensure_snapshot(DEFAULT_LEAGUE)
+        assert snap.fetched_at == now - 300
+        assert snap.daily_divine_change_pct == 25
+
+
+@pytest.mark.parametrize("build", [XML, AMAZON], ids=["spark", "ice-shot"])
+def test_batch_config_level_matches_standalone_and_restores_baseline(private_pob_service, build):
+    svc = private_pob_service
+    baseline = svc.load_build(build)
+    before = svc.export_build(fmt="xml")
+    candidates = [
+        {"level": 60},
+        {"set_config": {"level": 60}},
+        {"level": 60, "set_config": {"level": 70.5}},
+        {"set_config": {"level": "70", "conditionSurrounded": False}},
+    ]
+    original = json.dumps(candidates)
+    direct = [svc.what_if(**candidate) for candidate in candidates]
+    batch = compare_variants(svc, candidates)
+    reverse = compare_variants(svc, candidates[::-1])["results"][::-1]
+    assert batch["baseline"]["life"] == baseline.life
+    for i, row in enumerate(batch["results"]):
+        assert row["stats"]["life"] == direct[i].after_stats.life < baseline.life
+        assert row["warnings"] == direct[i].warnings
+        assert row["stats"] == reverse[i]["stats"] and row["warnings"] == reverse[i]["warnings"]
+        assert not any("Unrecognized PoB2 config" in w for w in row["warnings"])
+        if i < 3:
+            assert row["stats"] == batch["results"][0]["stats"]
+    assert json.dumps(candidates) == original
+    assert svc.get_stats() == baseline and svc.export_build(fmt="xml") == before
+
+
+@pytest.mark.parametrize("invalid", [0, 101, 100.5, 45.5, True, "unknown"])
+def test_invalid_nested_level_rejected_before_simulation(invalid):
+    with pytest.raises(ValueError, match="level"):
+        compare_variants(Mock(), [{"set_config": {"level": invalid}}])

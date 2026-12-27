@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 _LARGE_PAYLOAD_THRESHOLD_BYTES = 16_384
 _DEFAULT_LEAGUE_FALLBACK = "Conquerors of Wraeclast"
-_POB2_PINNED_COMMIT_FALLBACK = "01b8050f86f9bb5ec4680b0e27106b343ed95b48"
+_POB2_PINNED_COMMIT_FALLBACK = "cce19dded62c037ef570ebbcb7080dc18adb83cb"
 _UPDATE_CHECK_TTL_SECONDS: float = 43200.0
 _UPDATE_FAILURE_BACKOFF_SECONDS: float = 1800.0
 _UPDATE_NOTIFY_SNOOZE_SECONDS: float = 86400.0
@@ -295,16 +295,13 @@ def _read_git_head_fast_str(repo_dir: str) -> str | None:
 def _read_pob2_manifest_commit_fast(root_dir: Path | str) -> str | None:
     root_s = os.fspath(root_dir)
     repo_s = os.path.join(root_s, "PathOfBuilding-PoE2")
-    for candidate in (
-        _read_json_commit_fast_str(os.path.join(root_s, "manifest.json")),
-        _read_commit_marker_fast_str(os.path.join(repo_s, ".pob2_commit")),
-        _read_commit_marker_fast_str(os.path.join(root_s, ".pob2_commit")),
-        _read_json_commit_fast_str(os.path.join(repo_s, "poe2brain_engine_manifest.json")),
-        _read_git_head_fast_str(repo_s),
-    ):
-        if candidate:
-            return candidate
-    return None
+    return (
+        _read_commit_marker_fast_str(os.path.join(repo_s, ".pob2_commit"))
+        or _read_json_commit_fast_str(os.path.join(repo_s, "poe2brain_engine_manifest.json"))
+        or _read_git_head_fast_str(repo_s)
+        or _read_json_commit_fast_str(os.path.join(root_s, "manifest.json"))
+        or _read_commit_marker_fast_str(os.path.join(root_s, ".pob2_commit"))
+    )
 
 
 def _fast_impersonation_enabled() -> bool:

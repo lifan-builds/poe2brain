@@ -398,6 +398,7 @@ return function(ctx)
 		local build = mainObj.modes["BUILD"]
 		ctx.build = build
 		build.viewMode = "NOTES"
+		if ctx.applyQuestInputs(build.configTab.input, true) then refreshBuild() end
 		local remap = ctx.bindImportedGrantedSkills()
 		local unmodeled, renamed
 		local sourceGroup, confirmed, unresolvedEq, unresolvedSk, unplacedChakra, ambiguousGrants, preserveQuestRewards
@@ -819,9 +820,9 @@ return function(ctx)
 	end
 
 	local CAMPAIGN_DONE_LEVEL = 65
-	local function claimFixedCampaignQuests()
+	local function claimFixedCampaignQuests(planning)
 		local build = ctx.build
-		if build.characterLevel < CAMPAIGN_DONE_LEVEL then return end
+		if not planning and build.characterLevel < CAMPAIGN_DONE_LEVEL then return end
 
 		-- A partial selection records player progress. Only repair fully unchecked exports.
 		local quests = ctx.extractQuestRewardsInfo()
@@ -840,7 +841,9 @@ return function(ctx)
 			config.input[q.key] = true
 			rewards[i] = q.reward
 		end
+		ctx.applyQuestInputs(config.input)
 		config:BuildModList()
+		if planning then return end
 		refreshBuild()
 		config.campaignRewardWarning = string.format(
 			"Enabled %d fixed campaign quest rewards left unselected in the export "
@@ -902,6 +905,39 @@ return function(ctx)
 		}
 	end
 
+	local function weaponSlotForSet(slot, number)
+		local hand = slot:match("^Weapon [12]")
+		if not hand then return slot end
+		return hand .. (number == 2 and " Swap" or number == 3 and " Set 3" or "")
+	end
+
+	-- An item ID shared across sets represents one physical weapon, even when
+	-- the selected skill uses a different set from the one shown in Items.
+	function ctx.sharedWeaponSlots(slot)
+		local slots = ctx.build.itemsTab.slots
+		local result = { slot }
+		local id = slots[slot].selItemId
+		if id and id ~= 0 and slot:match("^Weapon [12]") then
+			for set = 1, ctx.getWeaponSetCount(ctx.build) do
+				local other = weaponSlotForSet(slot, set)
+				if other ~= slot and slots[other] and slots[other].selItemId == id then
+					result[#result + 1] = other
+				end
+			end
+		end
+		return result
+	end
+
+	function ctx.activeSharedWeaponSlot(slot)
+		if not ctx.slotWeaponSetNumber(slot) or not ctx.build.itemsTab.slots[slot] then return slot end
+		for _, other in ipairs(ctx.sharedWeaponSlots(slot)) do
+			if ctx.slotWeaponSetNumber(other) == ctx.build.calcsTab.mainEnv.weaponSet then
+				return other
+			end
+		end
+		return slot
+	end
+
 	local function resolveCompatibleSlot(item, explicitSlot)
 		local build = ctx.build
 		if explicitSlot and explicitSlot ~= "" then
@@ -912,7 +948,7 @@ return function(ctx)
 		end
 		local okP, primary = pcall(function() return item:GetPrimarySlot() end)
 		if okP and primary and build.itemsTab.slots[primary] then
-			return primary
+			return weaponSlotForSet(primary, build.calcsTab.mainEnv.weaponSet)
 		end
 		for _, slotCtrl in ipairs(build.itemsTab.orderedSlots or {}) do
 			if build.itemsTab:IsItemValidForSlot(item, slotCtrl.slotName) then
@@ -1109,6 +1145,7 @@ return function(ctx)
 	ctx.parseAdditionalTextWeaponSets = parseAdditionalTextWeaponSets
 	ctx.reconstructItemRawFromBuildNote = reconstructItemRawFromBuildNote
 	ctx.applyCharacterOptions = applyCharacterOptions
+	ctx.claimFixedCampaignQuests = claimFixedCampaignQuests
 	ctx.replaceSlotBuild = replaceSlotBuild
 	ctx.resolveCompatibleSlot = resolveCompatibleSlot
 end

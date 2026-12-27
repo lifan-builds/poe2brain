@@ -602,8 +602,8 @@ def _has_excluded_stat(
 def _dead_affix(
     text: str, profile: Mapping[str, Any], semantic: BuildSemanticProfile | None
 ) -> bool:
-    if semantic and semantic.dead_damage_types:
-        return semantic.dead_affix(text)
+    if semantic and semantic.dead_affix(text):
+        return True
     element = str(profile.get("damage_type") or "").lower()
     if element in {"ignite", "fire/ignite"}:
         element = "fire"
@@ -630,7 +630,7 @@ def _equipment_rejection(
     base = game_semantics().base(item.base_type) if profile or mode or comparisons else None
     base_class = base.item_class if base else _pob_slot_for_category(category)
     required = comparisons.get(base_class)
-    if required:
+    if required and not defence:
         # Compare the item's own defences before any character-wide conversions.
         def defence_value(key: str) -> int:
             value = getattr(item, key)
@@ -652,12 +652,15 @@ def _equipment_rejection(
             actual = (actual - {"evasion"}) | {"armour"}
         if wanted[0] not in actual or not actual.issubset(wanted):
             return "incompatible_defence_base"
-    if (category == "weapon.crossbow" or base_class == "Crossbow") and (mode or profile):
-        if mode not in ("grenade", "grenades") and excludes_bolts(
-            base, item, raw, prefer_bolts=True
-        ):
+    if (category == "weapon.crossbow" or base_class == "Crossbow") and mode in (
+        "bolt",
+        "bolts",
+        "ammunition",
+    ):
+        explicit = bool(profile.get("weapon_mode"))
+        if excludes_bolts(base, item, raw, prefer_bolts=explicit, blocking_only=not explicit):
             return "grenade_only_base"
-    if (profile.get("physical_thorns") or (semantic and semantic.forbid_global_extra_fire)) and any(
+    if profile.get("physical_thorns", semantic and semantic.forbid_global_extra_fire) and any(
         global_fire_gain(m.raw_text) for m in item.mods
     ):
         return "global_fire_gain"
@@ -917,15 +920,13 @@ def _extract_weight_group_bounds(
     for grp in inner.get("stats") or ():
         if not isinstance(grp, Mapping) or grp.get("type") != "weight":
             continue
-        val_map = grp.get("value")
+        val_map = grp.get("value", {})
         if not isinstance(val_map, Mapping):
             continue
         lo_raw = val_map.get("min")
         hi_raw = val_map.get("max")
         lo = float(lo_raw) if isinstance(lo_raw, (int, float)) else None
         hi = float(hi_raw) if isinstance(hi_raw, (int, float)) else None
-        if lo is None and hi is None:
-            continue
         grp_weights: dict[str, float] = {}
         for flt in grp.get("filters") or ():
             if not isinstance(flt, Mapping):
@@ -936,7 +937,7 @@ def _extract_weight_group_bounds(
                 grp_weights[fid] = float(fval["weight"])
         if grp_weights:
             out.append((grp_weights, lo, hi))
-    return out
+    return out if any(lo is not None or hi is not None for _, lo, hi in out) else []
 
 
 def _matches_weight_bounds(
@@ -949,11 +950,13 @@ def _matches_weight_bounds(
     if not weight_bounds:
         return True
     for grp_weights, lo, hi in weight_bounds:
+        if lo is None and hi is None:
+            continue
         score: float | None = None
         if raw_item is not None:
             from poe2brain.trade.ranking import _weighted_score
 
-            score = _weighted_score(raw_item, grp_weights)
+            score = _weighted_score(raw_item, grp_weights, use_sum=len(weight_bounds) == 1)
         if score is None:
             w_sum, _, _ = _evaluate_weighted_item(parsed, grp_weights, {}, bundle)
             score = w_sum
@@ -1427,13 +1430,17 @@ def _resolve_stat_weights_map(
     if not raw_pairs and base_query is not None:
         q_inner = base_query.get("query") if "query" in base_query else base_query
         if isinstance(q_inner, Mapping):
-            for grp in q_inner.get("stats") or []:
-                if isinstance(grp, Mapping) and grp.get("type") == "weight":
-                    for flt in grp.get("filters") or []:
-                        if isinstance(flt, Mapping) and flt.get("id"):
-                            w = float((flt.get("value") or {}).get("weight", 0.0))
-                            if w != 0:
-                                raw_pairs.append((str(flt["id"]), w, None))
+            from poe2brain.trade.ranking import _primary_weight_group
+
+            q_stats = [g for g in (q_inner.get("stats") or []) if isinstance(g, Mapping)]
+            q_sort = base_query.get("sort") if isinstance(base_query.get("sort"), Mapping) else {}
+            grp = _primary_weight_group(q_stats, q_sort)
+            if grp is not None:
+                for flt in grp.get("filters") or []:
+                    if isinstance(flt, Mapping) and flt.get("id"):
+                        w = float((flt.get("value") or {}).get("weight", 0.0))
+                        if w != 0:
+                            raw_pairs.append((str(flt["id"]), w, None))
 
     official_labels = {tid: text for _, tid, text in bundle.official_stats_flat}
     trade_cat = resolve_slot_or_category(category) if category else None
@@ -3640,6 +3647,13 @@ def curate_value_picks(
 
     from poe2brain.trade.link_builder import calibrate_filter_band
 
+    resolved_target_slot = (
+        _normalize_pob_equip_slot(equip_slot)
+        or equip_slot
+        or _normalize_pob_equip_slot(slot)
+        or slot
+    )
+
     variants = {}
     if build_xml:
         try:
@@ -3649,7 +3663,9 @@ def curate_value_picks(
                 raise
             build_xml = None
     if build_xml and build_xml.startswith("<"):
-        build_profile, variants = combat_variants(build_xml, build_profile)
+        build_profile, variants = combat_variants(
+            build_xml, build_profile, target_slot=resolved_target_slot
+        )
     profile = build_archetype or {}
     transform, quote = _weapon_conversion(profile)
     snapshot = None
@@ -4078,12 +4094,6 @@ def curate_value_picks(
 
     effective_pob_objective = resolve_pob_objective(
         pob_objective, category=trade_cat, slot=equip_slot or slot
-    )
-    resolved_target_slot = (
-        _normalize_pob_equip_slot(equip_slot)
-        or equip_slot
-        or _normalize_pob_equip_slot(slot)
-        or slot
     )
 
     def evaluate(candidates: list[_CandidateRecord], xml: str | None) -> bool:
@@ -4709,15 +4719,6 @@ def search_and_curate_picks(
         eff_category = _infer_category_from_item(
             base_type=base_type, unique_name=None, bundle=get_default_bundle()
         )
-    if include_semi_finished and not (stats or any_stats or unique_name or preset):
-        # A finished floor needs a concrete roll. Never benchmark a crafted item
-        # against the cheapest unrestricted base in the category.
-        if _resolve_known_trade_category(eff_category) == "weapon.crossbow":
-            stats = ["to Level of all Attack Skills:3"]
-        elif (_resolve_known_trade_category(eff_category) or "").startswith(
-            ("armour.", "accessory.")
-        ):
-            stats = ["explicit.stat_3299347043:100"]
     exclude_mods, exclude_stats = _split_exclusions(exclude_mods, exclude_stats)
     link_res = build_trade_link(
         preset=preset,
@@ -4867,7 +4868,7 @@ def search_and_curate_picks(
                         plst = client.parse_listing(
                             row, league=resolved_league, currency_rates=effective_rates
                         )
-                        if plst is not None and plst.price_exalted > 0:
+                        if plst is not None and eligible(plst, pass1_body["query"]):
                             prelim_ex.append(plst.price_exalted)
                 med_p = _quantile(prelim_ex, 0.50) or 10.0
                 min_p = min(prelim_ex) if prelim_ex else 5.0
@@ -4994,15 +4995,15 @@ def search_and_curate_picks(
                     )
             raw_rows = [fetched_by_id[cid] for cid in merged_ids if cid in fetched_by_id]
 
+        context = link_res.build_context or {}
         eff_weights: Any = weighted_stats
-        if eff_weights is None and link_res.build_context and link_res.build_context.get("weights"):
-            eff_weights = link_res.build_context["weights"]
-        inferred_profile = (
-            link_res.build_context.get("archetype")
-            if isinstance(link_res.build_context, Mapping)
-            else None
-        )
+        if eff_weights is None and context.get("weights"):
+            eff_weights = context["weights"]
+        inferred_profile = context.get("archetype")
 
+        # The largest hit channel describes a build, not an exclusive damage requirement.
+        if inferred_profile and link_res.category != "jewel":
+            inferred_profile = {k: v for k, v in inferred_profile.items() if k != "damage_type"}
         build_archetype = {**(inferred_profile or {}), **(build_archetype or {})} or None
         clean_prices: dict[_GemKey, float] = {}
         gem_targets: set[_GemKey] = set()
@@ -5076,9 +5077,19 @@ def search_and_curate_picks(
             _normalize_pob_equip_slot(equip_slot)
             or equip_slot
             or _normalize_pob_equip_slot(eff_slot)
-            or (link_res.build_context.get("slot") if link_res.build_context else None)
+            or context.get("slot")
             or eff_slot
         )
+        # Native inspection measures hybrid item defences that the XML omits.
+        # A link for a different slot can also describe a different weapon set.
+        if (
+            build_profile is None
+            and from_build
+            and target_slot
+            and target_slot == _normalize_pob_equip_slot(context.get("slot"))
+            and context.get("semantic_profile")
+        ):
+            build_profile = BuildSemanticProfile.model_validate(context["semantic_profile"])
         complete: list[TradeListing] = []
         report = curate_value_picks(
             raw_entries=raw_rows,
@@ -5235,6 +5246,7 @@ _SPEC_EXTRA_LINK_KEYS: frozenset[str] = frozenset(
         "max_quality",
         "max_any_match",
         "count_groups",
+        "weight_groups",
         "max_dps",
         "max_pdps",
         "max_edps",

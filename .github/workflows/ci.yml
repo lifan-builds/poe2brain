@@ -92,6 +92,7 @@ jobs:
             tests/test_sync_gamedata_decoupled.py \
             tests/test_tablet.py \
             tests/test_telemetry.py \
+            tests/test_trade_craft_comparison.py \
             tests/test_trade_history.py \
             tests/test_trade_link_builder.py \
             tests/test_trade_ranking.py \

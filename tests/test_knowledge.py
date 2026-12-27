@@ -526,7 +526,8 @@ def test_knowledge_service_surfaces_patch_1_0_deltas(service: KnowledgeService) 
     cyclone = service.inspect_gem("Cyclone")
     assert cyclone.name == "Cyclone"
     assert cyclone.patch_1_0_delta is not None
-    assert cyclone.patch_1_0_delta.change_type == "added"
+    assert cyclone.patch_1_0_delta.patch == "1.0.1"
+    assert "~28%" in cyclone.patch_1_0_delta.details[0]
 
     # A4: Beetlebite no longer drops from The King in the Mists (moved to Act 2 in 1.0.0)
     king_report = service.inspect_boss("The King in the Mists")

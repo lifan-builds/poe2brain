@@ -617,6 +617,19 @@ def test_mdp_fracture_excludes_desecrated_target_from_threshold_and_draw(engine)
     assert solver._expand_action(solver.abstract_state(state), fracture) is None
 
 
+def test_crafted_limit_applies_to_both_planners(engine):
+    from dataclasses import replace
+
+    state, mdp, hyper = _ring_solvers(engine, ["EssenceBreach"], ["IncreasedLife1"])
+    state.mods[0] = replace(state.mods[0], crafted=True)
+    for solver in (mdp, hyper):
+        action = next(a for a in solver._actions_rare_perf if not a.omens)
+        state.crafted_modifier_limit = 1
+        assert solver._expand_action(solver.abstract_state(state), action) is None
+        state.crafted_modifier_limit = 2
+        assert solver._expand_action(solver.abstract_state(state), action)
+
+
 def test_breach_first_hit_is_forced_and_locked(engine):
     state, solver, _ = _ring_solvers(engine, ["EssenceBreach"], ["IncreasedLife1"])
     action = next(a for a in solver._actions_rare_perf if not a.omens)

@@ -104,7 +104,7 @@ def _check_cli_slot(slot: str, equip_slot: str, base: str) -> None:
 
 def _rule(wiki: KnowledgeService, slug: str) -> str:
     card = wiki.explain_mechanic(slug).facts[0]
-    assert card.slug == slug and card.patch_verified == "1.0.0"
+    assert card.slug == slug and card.patch_verified in ("1.0.0", "1.0.1")
     return card.poe2_live_rule
 
 
@@ -120,7 +120,7 @@ def test_journey_1_0_shadow_assassin_stealth_necrotic_poison_and_voronoi(
     stealth = _rule(wiki, "stealth_ambushing_high_alert_1_0")
     assert "no Presence" in stealth and "High Alert" in stealth and "Ambushing Hit" in stealth
     traps = _rule(wiki, "traps_detonation_limit_1_0")
-    assert "default Trap Limit is 5" in traps and "cannot trigger in Stealth" in traps
+    assert "default Trap Limit is 7" in traps and "cannot trigger in Stealth" in traps
 
     slot = "journey_shadow"
     spec = GuideBuildSpec(

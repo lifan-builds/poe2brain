@@ -8,6 +8,7 @@ import math
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field, TypeAdapter
@@ -496,6 +497,27 @@ def _validate_gem_edits(edits: Sequence[GemEdit]) -> list[GemEdit]:
     return validated
 
 
+def _split_character_level(
+    set_config: Mapping[str, Any] | None, level: int | None
+) -> tuple[dict[str, Any], int | None]:
+    """Level is a character edit. An explicit top-level level takes precedence."""
+    eff_config: dict[str, Any] = dict(set_config) if set_config else {}
+    if level is None and "level" not in eff_config:
+        return eff_config, None
+    nested = eff_config.pop("level", None)
+    value = level if level is not None else nested
+    if isinstance(value, str) and value.strip().isdecimal():
+        value = int(value)
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not 1 <= value <= 100
+        or (isinstance(value, float) and not value.is_integer())
+    ):
+        raise ValueError(f"Invalid character level {value!r}, expected an integer 1..100.")
+    return eff_config, int(value)
+
+
 def what_if(
     service: BuildService,
     *,
@@ -529,24 +551,7 @@ def what_if(
     - Structured S10 `no_op` guard when requested mutations produce zero state change
     Never mutates `slot` unless `apply=True` (and pushes a 30-step undo snapshot before applying).
     """
-    eff_config: dict[str, Any] = dict(set_config) if set_config else {}
-    eff_level: int | None = level
-    if eff_level is None and "level" in eff_config:
-        raw_lvl = eff_config.pop("level")
-        if isinstance(raw_lvl, bool) or not isinstance(raw_lvl, (int, float)):
-            try:
-                eff_level = int(str(raw_lvl).strip())
-            except ValueError as exc:
-                raise ValueError(
-                    f"Invalid level value {raw_lvl!r} (expected integer 1..100)."
-                ) from exc
-        else:
-            eff_level = int(raw_lvl)
-    if eff_level is not None:
-        if isinstance(eff_level, bool) or not (1 <= int(eff_level) <= 100):
-            raise ValueError(f"Invalid character level {eff_level!r}; must be an integer 1..100.")
-        eff_level = int(eff_level)
-
+    eff_config, eff_level = _split_character_level(set_config, level)
     edits = _validate_gem_edits(gem_edits) if gem_edits else []
     switch_skill = main_skill_group is not None or main_active_skill is not None
     if not (edits or switch_skill or apply or borrow_from_slot or include_scenario_matrix):
@@ -566,7 +571,38 @@ def what_if(
         if fast_report is not None:
             return fast_report
 
-    with service._scratch_slot(slot, prefix="whatif", restore_slot=slot) as work_slot:
+    def select_skill(target: str) -> None:
+        params: dict[str, Any] = {"slot": target}
+        if main_skill_group is not None:
+            params["group"] = main_skill_group
+        if main_active_skill is not None:
+            params["active"] = main_active_skill
+        service.bridge.call("select_main_skill", params)
+
+    with ExitStack() as stack:
+        baseline_slot = slot
+        baseline_skill_selected = False
+        orig_xml = None
+        if (
+            switch_skill
+            and (
+                equip_items
+                or edit_slot
+                or (borrow_from_slot and (borrow_slots is None or bool(borrow_slots)))
+            )
+            and not borrow_main_skill
+        ):
+            # Select once before cloning so individual probes and scenarios use the same skill.
+            orig_xml = _normalize_xml_for_diff(_try_export_xml(service, slot))
+            baseline_slot = stack.enter_context(
+                service._scratch_slot(slot, prefix="whatif_base", restore_slot=slot)
+            )
+            select_skill(baseline_slot)
+            switch_skill = False
+            baseline_skill_selected = True
+        work_slot = stack.enter_context(
+            service._scratch_slot(baseline_slot, prefix="whatif", restore_slot=slot)
+        )
         before_build = service.inspect_build(work_slot, include_item_raw=bool(edit_slot))
         baseline_stats: BuildStats = before_build["stats"]
         before_xml = _normalize_xml_for_diff(_try_export_xml(service, work_slot))
@@ -583,13 +619,26 @@ def what_if(
         pieces: list[tuple[str, WhatIfPieceKind, Callable[[str], object]]] = []
         jewel_nodes: set[int] = set()
 
+        targeted_slots = {*(equip_items or ()), *([edit_slot] if edit_slot else ())}
+
+        def _replace_shared(slot_name: str) -> bool:
+            return not borrow_from_slot and not any(
+                name != slot_name and name.split()[:2] == slot_name.split()[:2]
+                for name in targeted_slots
+            )
+
         def equip(equipment_slot: str, item_text: str) -> Callable[[str], object]:
             normalized_text = _normalize_equip_item_text(item_text)
             if match := re.fullmatch(r"Jewel (\d+)", equipment_slot):
                 jewel_nodes.add(int(match[1]))
             return lambda target: service.bridge.call(
                 "equip_item",
-                {"slot": target, "targetSlot": equipment_slot, "itemText": normalized_text},
+                {
+                    "slot": target,
+                    "targetSlot": equipment_slot,
+                    "itemText": normalized_text,
+                    "replaceShared": _replace_shared(equipment_slot),
+                },
             )
 
         if eff_level is not None:
@@ -676,7 +725,13 @@ def what_if(
                     set_quality=set_quality,
                 )
                 service.bridge.call(
-                    "equip_item", {"slot": target, "targetSlot": edit_slot, "itemText": text}
+                    "equip_item",
+                    {
+                        "slot": target,
+                        "targetSlot": edit_slot,
+                        "itemText": text,
+                        "replaceShared": _replace_shared(edit_slot),
+                    },
                 )
                 if target == work_slot:
                     edited_item_text = text
@@ -786,12 +841,7 @@ def what_if(
                 if edits:
                     service.bridge.call("edit_gems", {"slot": target, "edits": edits})
                 if switch_skill:
-                    params: dict[str, Any] = {"slot": target}
-                    if main_skill_group is not None:
-                        params["group"] = main_skill_group
-                    if main_active_skill is not None:
-                        params["active"] = main_active_skill
-                    service.bridge.call("select_main_skill", params)
+                    select_skill(target)
 
             pieces.append(
                 (
@@ -808,11 +858,20 @@ def what_if(
             mutate(work_slot)
         after_build = service.inspect_build(work_slot)
         after_stats: BuildStats = after_build["stats"]
+        from poe2brain.pob.audit_session import gem_swap_warnings
+
+        warnings.extend(gem_swap_warnings(before_build, after_build))
         after_xml = _normalize_xml_for_diff(_try_export_xml(service, work_slot))
 
         stats_unchanged = _stats_signature(baseline_stats) == _stats_signature(after_stats)
         xml_unchanged = before_xml is not None and after_xml is not None and before_xml == after_xml
-        is_no_op = (
+        baseline_changed_xml = (
+            baseline_skill_selected
+            and orig_xml is not None
+            and after_xml is not None
+            and orig_xml != after_xml
+        )
+        is_no_op = not baseline_changed_xml and (
             (not pieces)
             or (xml_unchanged and stats_unchanged)
             or (stats_unchanged and all_pieces_noop and bool(no_op_reasons))
@@ -833,7 +892,7 @@ def what_if(
         for label, kind, mutate in pieces:
             piece_stats = after_stats
             if len(pieces) > 1:
-                with service._scratch_slot(slot, prefix="whatif_probe") as probe:
+                with service._scratch_slot(baseline_slot, prefix="whatif_probe") as probe:
                     mutate(probe)
                     piece_stats = service.get_stats(slot=probe)
             dps = piece_stats.effective_dps - base_dps
@@ -870,7 +929,7 @@ def what_if(
                     spirit_unreserved=after_stats.spirit_unreserved,
                 )
             )
-            base_dewater = service.audit_build(slot=slot, apply_dewater=False)
+            base_dewater = service.audit_build(slot=baseline_slot, apply_dewater=False)
             after_dewater = service.audit_build(slot=work_slot, apply_dewater=False)
             b_sust = base_dewater.sustainable_pinnacle_stats
             a_sust = after_dewater.sustainable_pinnacle_stats
@@ -893,7 +952,7 @@ def what_if(
                 "conditionKilledRecently": True,
                 "conditionCritRecently": True,
             }
-            with service._scratch_slot(slot, prefix="whatif_map") as probe_slot:
+            with service._scratch_slot(baseline_slot, prefix="whatif_map") as probe_slot:
                 service.bridge.call("set_config", {"slot": probe_slot, "values": map_cfg})
                 b_map = service.get_stats(slot=probe_slot)
 
@@ -1741,6 +1800,8 @@ def compare_variants(
     variants = [_Variant.model_validate(c) for c in candidates]
     requests = []
     for variant in variants:
+        config, variant.level = _split_character_level(variant.set_config, variant.level)
+        variant.set_config = config or None
         req = variant.model_dump(by_alias=True, exclude_none=True, exclude={"label"})
         if variant.equip_items:
             req["equipItems"] = {

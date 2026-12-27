@@ -296,7 +296,8 @@ CREATE TABLE passive_nodes (
     is_free_allocate INTEGER NOT NULL DEFAULT 0,
     is_multiple_choice INTEGER NOT NULL DEFAULT 0,
     options_json TEXT NOT NULL DEFAULT '{}',
-    unlock_constraint_json TEXT NOT NULL DEFAULT '{}'
+    unlock_constraint_json TEXT NOT NULL DEFAULT '{}',
+    is_only_weapon_set INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_passive_nodes_name ON passive_nodes(lower(name));
 CREATE INDEX idx_passive_nodes_type ON passive_nodes(node_type);
@@ -314,7 +315,8 @@ CREATE TABLE patch_1_0_deltas (
     details_json TEXT NOT NULL DEFAULT '[]',
     pob2_0_5_status TEXT NOT NULL,
     source_section TEXT NOT NULL,
-    source_url TEXT NOT NULL
+    source_url TEXT NOT NULL,
+    patch TEXT NOT NULL DEFAULT '1.0.0'
 );
 CREATE INDEX idx_patch_1_0_deltas_type ON patch_1_0_deltas(entity_type);
 CREATE INDEX idx_patch_1_0_deltas_name ON patch_1_0_deltas(lower(name));

@@ -722,7 +722,7 @@ return function(ctx)
 			if weaponSet then ctx.setActiveWeaponSet(build, weaponSet) end
 			local mainSkill = ctx.captureMainSkill()
 			build.itemsTab:AddItem(item, true)
-			build.itemsTab.slots[slotName]:SetSelItemId(item.id)
+			ctx.equipWithGrants(build.itemsTab.slots[slotName], item)
 			ctx.refreshBuild()
 			skillReport = ctx.restoreMainSkill(mainSkill)
 			return ctx.build.calcsTab.mainOutput
@@ -746,7 +746,7 @@ return function(ctx)
 
 	methods.eval_uniques = function(params)
 		ctx.ensureSlot(params.slot, false)
-		local target = params.targetSlot
+		local target = ctx.activeSharedWeaponSlot(params.targetSlot)
 		local weaponSet = ctx.slotWeaponSetNumber(target)
 		-- Each replacement gets a fresh CALCULATOR environment from PoB. Never
 		-- select an item or change the active weapon set on the source build.
@@ -831,6 +831,7 @@ return function(ctx)
 			}
 		end
 
+		targetSlot = ctx.activeSharedWeaponSlot(targetSlot)
 		local slotCtrl = build.itemsTab.slots[targetSlot]
 		local curItem = (slotCtrl and slotCtrl.selItemId and slotCtrl.selItemId ~= 0) and build.itemsTab.items[slotCtrl.selItemId] or nil
 
@@ -2063,7 +2064,7 @@ return function(ctx)
 				local level = math.max(item.requirements.level or 0, offer.requiredLevel or 0)
 				if level > build.characterLevel then return { rejection = "level_requirement" } end
 				tabs:AddItem(item, true)
-				ctrl:SetSelItemId(item.id)
+				ctx.equipWithGrants(ctrl, item)
 				expected[offer.slot], purchased[offer.slot] = item.id, item
 				details[offer.slot] = { requiredLevel = level, label = item.name }
 			end
@@ -2525,21 +2526,24 @@ return function(ctx)
 		spec:BuildAllDependsAndPaths()
 		local nodes = {}
 		for id, node in pairs(spec.allocNodes) do
-			local links, grants = {}, {}
-			for _, other in ipairs(node.linked) do
-				if other.alloc and spec:CanPathThroughAllocMode(other.allocMode or 0, node) then
-					links[#links + 1] = other.id
+			-- Campaign rewards remain active but never spend a passive point.
+			if not node.isQuestReward then
+				local links, grants = {}, {}
+				for _, other in ipairs(node.linked) do
+					if other.alloc and spec:CanPathThroughAllocMode(other.allocMode or 0, node) then
+						links[#links + 1] = other.id
+					end
 				end
+				for _, source in ipairs(node.intuitiveLeapLikesAffecting) do
+					grants[#grants + 1] = source.id
+				end
+				nodes[#nodes + 1] = {
+					id = id, name = node.dn, type = node.type, links = links, grants = grants,
+					ascendancy = node.ascendancyName ~= nil, weaponSet = node.allocMode or 0,
+					freeEntry = node.isFreeAllocate or false,
+					free = node.isFreeAllocate or node.isMultipleChoiceOption or false,
+				}
 			end
-			for _, source in ipairs(node.intuitiveLeapLikesAffecting) do
-				grants[#grants + 1] = source.id
-			end
-			nodes[#nodes + 1] = {
-				id = id, name = node.dn, type = node.type, links = links, grants = grants,
-				ascendancy = node.ascendancyName ~= nil, weaponSet = node.allocMode or 0,
-				freeEntry = node.isFreeAllocate or false,
-				free = node.isFreeAllocate or node.isMultipleChoiceOption or false,
-			}
 		end
 		return { nodes = nodes }
 	end
@@ -2891,14 +2895,27 @@ return function(ctx)
 		local entry = ctx.ensureSlot(slotName, true)
 		local build = ctx.build
 		local allocated = ctx.orderPassives(build.spec, params.nodeIds)
+		local mode = tonumber(params.weaponSet) or 0
+		if mode ~= 0 and mode ~= 1 and mode ~= 2 and mode ~= 3 then
+			error("weaponSet must be 1, 2 or 3", 0)
+		end
+		for _, nid in ipairs(allocated) do
+			if build.spec.nodes[nid].isOnlyWeaponSet and mode == 0 then
+				error("Passive " .. nid .. " requires a weapon set", 0)
+			end
+		end
 		ctx.pushUndoSnapshot(entry)
 		build.spec:BuildAllDependsAndPaths()
 		for _, nid in ipairs(allocated) do
 			local node = build.spec.nodes[nid]
 			if params.connectPath ~= false and node.path and #node.path > 0 then
+				local previous = build.spec.allocMode
+				build.spec.allocMode = mode
 				build.spec:AllocNode(node)
+				build.spec.allocMode = previous
 			else
 				node.alloc = true
+				node.allocMode = node.isQuestReward and 0 or mode
 				build.spec.allocNodes[nid] = node
 				build.spec:BuildAllDependsAndPaths()
 			end
@@ -2953,7 +2970,7 @@ return function(ctx)
 		local matches = {}
 		for nodeId, node in pairs(build.spec.nodes or {}) do
 			if type(nodeId) == "number" and node.dn and node.dn ~= "" then
-				if not lockedReason(build.spec, node) and (not onlyType or node.type == onlyType)
+				if (not node.isQuestReward or onlyType == "QuestReward") and not lockedReason(build.spec, node) and (not onlyType or node.type == onlyType or (onlyType == "QuestReward" and node.isQuestReward))
 					and (not anointableOnly or (not node.alloc and not node.ascendancyName and type(node.recipe) == "table" and #node.recipe > 0)) then
 					local hit = (q == "") or (node.dn:lower():find(q, 1, true) ~= nil)
 					if not hit and node.sd then
@@ -2972,6 +2989,7 @@ return function(ctx)
 							type = node.type or "Normal",
 							ascendancyName = node.ascendancyName or dkjson.null,
 							allocated = node.alloc == true,
+							weaponSetOnly = node.isOnlyWeaponSet or nil,
 							pathDist = node.pathDist or dkjson.null,
 							stats = node.sd or {},
 							recipe = node.recipe or {},
@@ -3015,7 +3033,7 @@ return function(ctx)
 		ctx.ensureSlot(slotName, false)
 		local build = ctx.build
 
-		local targetSlot = tostring(params.targetSlot)
+		local targetSlot = ctx.activeSharedWeaponSlot(tostring(params.targetSlot))
 		local slotCtrl = build.itemsTab.slots[targetSlot]
 		if not slotCtrl then
 			error("Unknown equipment slot '" .. targetSlot .. "'", 0)

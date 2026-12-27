@@ -943,6 +943,26 @@ class _HitMaskTagsMixin:
     spec_adds_no_tags: tuple[tuple[str, ...], ...]
     _no_tags_cache: dict[int, tuple[str, ...]]
 
+    def _crafted_capacity(self, hit_mask: int, mod_count: int) -> bool:
+        # Tracked crafted targets leave the mask when removed. For anonymous rolls
+        # reserve capacity until the remaining junk slots prove they were removed.
+        crafted = {m.mod_id for m in self.init_state.mods if m.crafted}
+        target_bits = 0
+        for i, ids in enumerate(self.spec_ids):
+            if crafted & ids:
+                target_bits |= 1 << i
+        junk = max(0, self.init_state.crafted_count - target_bits.bit_count())
+        for action in self.actions:
+            if (
+                action.forced_target_idx is not None
+                and self.engine.kernel.operator_for(action.lever).rule.adds_crafted
+            ):
+                target_bits |= 1 << action.forced_target_idx
+        occupied = (hit_mask & target_bits).bit_count() + min(
+            junk, max(0, mod_count - hit_mask.bit_count())
+        )
+        return occupied < self.init_state.crafted_modifier_limit
+
     def _initial_recipes(self, initial, intern, transition):
         """Only the original item has known tiers and exact Essence family conflicts."""
         recipes = []
@@ -2264,6 +2284,8 @@ class CraftingMdpSolver(_HitMaskTagsMixin):
                 return None
             is_p = act.forced_mod.affix_side == AffixSide.PREFIX
             rule = self.engine.kernel.operator_for(act.lever).rule
+            if rule.adds_crafted and not self._crafted_capacity(hit_mask, p_cnt + s_cnt):
+                return None
             lands_fractured = forced_mod_is_fractured(rule, act.forced_mod.stat_text)
             out_pe: dict[MdpState, float] = {}
             any_added = False

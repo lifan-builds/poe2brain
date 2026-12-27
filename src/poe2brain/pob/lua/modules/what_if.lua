@@ -202,6 +202,7 @@ return function(ctx)
 		ctx.resetEngineToNewBuild((params and params.name) or slotName)
 		ctx.activeSlot = slotName
 		ctx.applyCharacterOptions(params)
+		ctx.claimFixedCampaignQuests(true)
 		ctx.refreshBuild()
 		slots[slotName] = {
 			name = slotName,
@@ -670,6 +671,11 @@ return function(ctx)
 				spec.allocNodes[nid] = node
 			end
 			if spec.hashOverrides then
+				for nid, override in pairs(spec.hashOverrides) do
+					if override.variantEffectId and override ~= snap.origHashOverrides[nid] then
+						spec:ReplaceNode(spec.nodes[nid], snap.origHashOverrides[nid] or spec.tree.nodes[nid])
+					end
+				end
 				wipeTable(spec.hashOverrides)
 				for nid, ov in pairs(snap.origHashOverrides or {}) do
 					spec.hashOverrides[nid] = ov
@@ -793,6 +799,7 @@ return function(ctx)
 				build.configTab.input[k] = v
 			end
 		end
+		ctx.applyQuestInputs(cfgValues)
 		build.configTab:BuildModList()
 	end
 
@@ -873,7 +880,7 @@ return function(ctx)
 				local item = new("Item"):Item(raw)
 				if params.keep then
 					build.itemsTab:AddItem(item, true)
-					build.itemsTab.slots[name]:SetSelItemId(item.id)
+					ctx.equipWithGrants(build.itemsTab.slots[name], item)
 				else
 					applyTempEquipItem(build, snap, name, item)
 				end
@@ -1081,6 +1088,9 @@ return function(ctx)
 				error("Unrecognized PoE2 item base or malformed item text", 0)
 			end
 			local targetSlot = ctx.resolveCompatibleSlot(item, explicitSlot)
+			if #ctx.sharedWeaponSlots(targetSlot) > 1 then
+				return false, "shared_weapon"
+			end
 			local ctrl = build.itemsTab.slots[targetSlot]
 			if ctrl.nodeId and not build.itemsTab:IsItemValidForSlot(item, targetSlot) then
 				error("Item '" .. item.baseName .. "' does not fit passive socket '" .. targetSlot .. "'", 0)
@@ -1241,7 +1251,10 @@ return function(ctx)
 		if hasConfig then
 			local meta = ctx.configMetaByVar or {}
 			local cfgKeys = {}
-			for k, _ in pairs(setConfig) do cfgKeys[#cfgKeys + 1] = tostring(k) end
+			for k, _ in pairs(setConfig) do
+				cfgKeys[#cfgKeys + 1] = tostring(k)
+				if k:sub(1, 5) == "quest" then hasTree = true end
+			end
 			table.sort(cfgKeys)
 			local unknownSet = {}
 			for _, k in ipairs(cfgKeys) do

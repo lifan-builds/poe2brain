@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from poe2brain.knowledge.db import GamedataDB
+from poe2brain.trade.ee2_bundle import get_default_bundle
 
 if TYPE_CHECKING:
     from poe2brain.knowledge.semantics import BaseSemantics
@@ -44,45 +45,6 @@ _MARTIAL = {
     "Traps": "陷阱",
     "Talismans": "变形护符",
 }
-# Skill-granting bases retain their skill at high ilvl even with a low drop level.
-# The game tables also contain unused skill variants and unique-only items.
-_SKILL_BASES = {
-    "Wands": {
-        "Withered Wand",
-        "Bone Wand",
-        "Attuned Wand",
-        "Siphoning Wand",
-        "Volatile Wand",
-        "Galvanic Wand",
-        "Acrid Wand",
-        "Frigid Wand",
-        "Searing Wand",
-        "Dueling Wand",
-    },
-    "Staves": {
-        "Ashen Staff",
-        "Gelid Staff",
-        "Voltaic Staff",
-        "Druidic Staff",
-        "Pyrophyte Staff",
-        "Chiming Staff",
-        "Rending Staff",
-        "Reaping Staff",
-        "Roaring Staff",
-        "Paralysing Staff",
-        "Sanctified Staff",
-    },
-    "Sceptres": {
-        "Rattling Sceptre",
-        "Stoic Sceptre",
-        "Omen Sceptre",
-        "Shrine Sceptre",
-        "Clasped Sceptre",
-        "Wrath Sceptre",
-        "Chronal Sceptre",
-    },
-}
-
 # Choose a useful T1 target per pool. Other T1 affixes can unlock at different levels.
 _POOLS = {
     **{
@@ -96,10 +58,7 @@ _POOLS = {
     "Body_Armours_str_dex_int": ("胸甲 · 三防特殊底材", "ChaosResistance"),
     **{slug: (label, "ChaosResistance") for slug, label in _OFFHANDS.items()},
     "Quivers": ("箭袋 · 全部固定词缀", "AdditionalArrowChanceCanExceed100%"),
-    **{
-        slug: (label, "GrenadeProjectiles" if slug == "Crossbows" else "LocalColdDamage")
-        for slug, label in _MARTIAL.items()
-    },
+    **{slug: (label, "LocalColdDamage") for slug, label in _MARTIAL.items()},
     "Wands": ("魔杖", "IncreasedCastSpeed"),
     "Staves": ("法杖", "IncreasedCastSpeed"),
     "Sceptres": ("权杖", "MinionLife"),
@@ -118,44 +77,24 @@ class CraftGroup:
     bases: tuple[str, ...]
 
 
-def _selected(slug: str, name: str, item_id: str, drop_level: int, implicit: bool) -> bool:
+def _selected(base: BaseSemantics, peaks: dict[str, int]) -> bool:
+    slug = base.slug
     if slug in _MARTIAL:
-        # Greatsword is a level 73 reach base outside the Endgame ID series.
-        return (item_id.endswith("Endgame") and drop_level >= 67) or name == "Greatsword"
-    if slug in _SKILL_BASES:
-        return name in _SKILL_BASES[slug]
-    if slug == "Quivers":
-        return implicit
+        return base.drop_level >= 67
+    if slug in {"Wands", "Staves", "Sceptres", "Quivers"}:
+        return bool(base.implicits)
     if slug in {"Rings", "Amulets", "Belts"}:
-        # Regular implicits and Breach rings. Skip generic, event and legacy variants.
-        if name in {"Breach Ring", "Refined Breach Ring", "Two-Stone Ring"}:
-            return True
-        return item_id.removeprefix("Four" + slug[:-1]).isdigit() and name != "Abyssal Signet"
-    if slug == "Body_Armours_str_dex_int":
-        return name in {"Sacrificial Regalia", "Grasping Mail"}
-    if slug.startswith("Body_Armours_"):
-        # A low drop level can mean the highest raw defence (e.g. Vile Robe).
-        return drop_level >= 65 and (
-            implicit
-            or name
-            in {
-                "Abyssal Cuirass",
-                "Slipstrike Vest",
-                "Vile Robe",
-                "Death Mail",
-                "Zenith Vestments",
-                "Assassin Garb",
-            }
+        # The standard series includes lettered variants. Breach bases roll extra quality.
+        suffix = base.id.rsplit("/", 1)[-1].removeprefix("Four" + slug[:-1])
+        return (
+            (suffix[:1].isdigit() and bool(base.implicits))
+            or any("to Maximum Quality" in line for line in base.implicits)
         )
-    # Top two defence steps, tied maxima and high-ilvl alternatives seen on the ladder.
-    return (item_id.endswith("Endgame") and drop_level >= 75) or name in {
-        "War Wraps",
-        "Faithful Leggings",
-        "Apostle Leggings",
-        "Guardian Greathelm",
-        "Grim Gloves",
-        "Ornate Greaves",
-    }
+    if any(base.properties[k] == peaks[k] for k in base.defences):
+        return True
+    if slug.startswith("Body_Armours_"):
+        return base.drop_level >= 65 and bool(base.implicits)
+    return base.drop_level >= 75
 
 
 def crafting_groups(path: Path, bases: Iterable[BaseSemantics]) -> tuple[CraftGroup, ...]:
@@ -175,18 +114,26 @@ def crafting_groups(path: Path, bases: Iterable[BaseSemantics]) -> tuple[CraftGr
                 [value for pair in targets for value in pair],
             )
         }
+    craftable = {
+        row["name"]
+        for row in get_default_bundle().items
+        if row["namespace"] == "ITEM" and row.get("craftable")
+    }
+    candidates = defaultdict(list)
     for base in bases:
-        slug = base.slug
-        if not base.live or not base.craftable or not base.drop_level or slug not in _POOLS:
+        if not base.live or not base.craftable or not base.drop_level or base.slug not in _POOLS:
             continue
-        if "Unique" in base.id or "Verisium" in base.id:
+        if base.name not in craftable or "Unique" in base.id or "Verisium" in base.id:
             continue
-        if _selected(
-            slug, base.name, base.id.rsplit("/", 1)[-1], base.drop_level, bool(base.implicits)
-        ):
-            names[slug].add(base.name)
+        candidates[base.slug].append(base)
+    for slug, pool in candidates.items():
+        peaks = defaultdict(int)
+        for base in pool:
+            for key in base.defences:
+                peaks[key] = max(peaks[key], base.properties[key])
+        names[slug].update(base.name for base in pool if _selected(base, peaks))
     return tuple(
         CraftGroup(slug, label, mod, levels[slug, mod], tuple(sorted(names[slug])))
         for slug, (label, mod) in _POOLS.items()
-        if names[slug]
+        if names[slug] and (slug, mod) in levels
     )
