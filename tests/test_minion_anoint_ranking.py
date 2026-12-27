@@ -432,6 +432,42 @@ def test_cli_names_minion_dps_and_prints_the_note(monkeypatch: pytest.MonkeyPatc
     assert data["upgrades"][0]["condition_notes"]
 
 
+def test_a_finished_ranking_survives_an_unknown_dps_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failing_service(*_args: Any, **_kwargs: Any) -> BuildService:
+        svc = _nodes_service()
+
+        def gone(**_kwargs: Any) -> BuildStats:
+            raise Pob2BridgeError("gone")
+
+        rank = svc.rank_passive_upgrades
+
+        def rank_then_lose_pob2(**kwargs: Any) -> list[PassiveNodeUpgrade]:
+            ranked = rank(**kwargs)
+            monkeypatch.setattr(svc, "get_stats", gone)
+            return ranked
+
+        monkeypatch.setattr(svc, "rank_passive_upgrades", rank_then_lose_pob2)
+        return svc
+
+    monkeypatch.setattr(pob_cmds, "get_build_service", failing_service)
+    monkeypatch.setattr(pob_cmds, "ensure_pob_slot_loaded", lambda *a, **k: None)
+    shown = CliRunner().invoke(app, ["pob", "nodes", "--mode", "anoint", "--json"])
+    daemon = SimpleNamespace(
+        _get_cli_service=failing_service, _ensure_slot_loaded=lambda *a, **k: True
+    )
+    from_daemon = Pob2SocketDaemon._exec_cli_pob_command(
+        daemon,  # type: ignore[arg-type]
+        "nodes",
+        {"mode": "anoint"},
+        Path(),
+    )
+    for data in (json.loads(shown.stdout), from_daemon):
+        assert data["dps_source"] is None
+        assert data["upgrades"]
+
+
 def test_mcp_and_daemon_report_the_dps_source(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pob_tools.common, "get_build_service", _nodes_service)
     monkeypatch.setattr(pob_tools.common, "ensure_pob_slot_loaded", lambda *a, **k: None)
@@ -487,9 +523,9 @@ def test_real_minion_builds_rank_the_best_anoints(
 
 
 @pytest.mark.parametrize("dies_in", ["get_build_summary", "search_nodes"])
-@pytest.mark.parametrize("in_daemon", [False, True])
+@pytest.mark.parametrize("client", ["direct", "in_daemon", "socket"])
 def test_real_crash_before_the_first_batch_does_not_rank_the_empty_build(
-    in_daemon: bool,
+    client: str,
     dies_in: str,
     sample_build_codes: Mapping[str, str],
     monkeypatch: pytest.MonkeyPatch,
@@ -499,9 +535,13 @@ def test_real_crash_before_the_first_batch_does_not_rank_the_empty_build(
     if not get_pob2_paths().is_ready:
         pytest.skip("Prepared local PoB2 runtime not present")
     daemon = None
-    if in_daemon:
+    if client != "direct":
         daemon = Pob2SocketDaemon(socket_path=tmp_path / "pob.sock", lazy=True)
         bridge, svc = daemon._bridge, daemon._get_cli_service()
+        if client == "socket":
+            # The daemon restarts PoB2 and answers as if nothing had happened.
+            path = daemon.start()
+            svc = BuildService(bridge=Pob2Bridge(socket_path=path), owns_bridge=True)
     else:
         bridge = Pob2Bridge(use_daemon=False, auto_bootstrap=False)
         svc = BuildService(bridge=bridge, owns_bridge=True)
@@ -521,10 +561,10 @@ def test_real_crash_before_the_first_batch_does_not_rank_the_empty_build(
         with pytest.raises(Pob2BridgeError):
             rank_passive_upgrades(svc, slot="main", mode="anoint", top_n=3)
     finally:
+        if client != "in_daemon":
+            svc.close()
         if daemon is not None:
             daemon.close()
-        else:
-            svc.close()
 
 
 def _load_with_full_dps(

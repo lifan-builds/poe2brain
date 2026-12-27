@@ -910,6 +910,8 @@ def pob_nodes_cmd(
             out = rep.model_dump(mode="json")
             out["mode"] = "megalomaniac"
             return out
+        from poe2brain.pob.optimizer import ranked_dps_source
+
         nodes = svc.rank_passive_upgrades(
             slot=slot,
             mode=mode,  # type: ignore[arg-type]
@@ -918,7 +920,7 @@ def pob_nodes_cmd(
             top_n=top,
             include_keystones=include_keystones,
         )
-        dps_source = svc.get_stats(slot=slot).effective_dps_source
+        dps_source = ranked_dps_source(svc, slot)
         return {
             "slot": slot,
             "mode": mode,

@@ -969,6 +969,27 @@ def _rank_anoints_fast(
     return upgrades[:top_n]
 
 
+def _pob2_epoch(service: BuildService) -> Any:
+    """Changes when the PoB2 process that holds the builds restarts, also inside the daemon."""
+    bridge = service.bridge
+    epoch = getattr(bridge, "state_epoch", None)
+    if getattr(bridge, "socket_path", None) is None:
+        return epoch
+    try:
+        return epoch, bridge.call("summary_cache_stats").get("stateEpoch")
+    except Pob2BridgeError:  # connected without a daemon, or the daemon is gone
+        return epoch, None
+
+
+def ranked_dps_source(service: BuildService, slot: str) -> str | None:
+    """Whose damage a finished ranking used; None when PoB2 cannot say it any more."""
+    try:
+        return service.get_stats(slot=slot).effective_dps_source
+    except Pob2BridgeError as exc:
+        _LOG.warning("Could not read the DPS source of the ranking: %s", exc)
+        return None
+
+
 def rank_passive_upgrades(
     service: BuildService,
     slot: str = "main",
@@ -979,11 +1000,11 @@ def rank_passive_upgrades(
     top_n: int = 15,
     include_keystones: bool = False,
 ) -> list[PassiveNodeUpgrade]:
-    epoch = getattr(service.bridge, "state_epoch", None)
+    epoch = _pob2_epoch(service) if mode == "anoint" else None
 
     def check_same_pob2() -> None:
         # After a crash PoB2 restarts with an empty `main` build, which would be ranked instead.
-        if mode == "anoint" and getattr(service.bridge, "state_epoch", None) != epoch:
+        if mode == "anoint" and _pob2_epoch(service) != epoch:
             raise Pob2BridgeError("PoB2 restarted during the anoint ranking; load the build again")
 
     # No keystone has an anoint recipe, so include_keystones changes nothing for anoints.

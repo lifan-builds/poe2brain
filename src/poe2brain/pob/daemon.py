@@ -722,7 +722,7 @@ class Pob2SocketDaemon:
                 slot_name = str(call_params.get("slot") or "main")
                 result = {"slot": slot_name, **self._history.status(slot_name)}
             elif method == "summary_cache_stats":
-                result = self._summary_cache.stats()
+                result = {**self._summary_cache.stats(), "stateEpoch": self._bridge.state_epoch}
             elif method == "cli_pob_exec":
                 result = self._handle_cli_pob_exec(call_params)
             else:
@@ -1174,6 +1174,8 @@ class Pob2SocketDaemon:
                 out = dict(rep.model_dump(mode="json"))
                 out["mode"] = "search"
                 return out
+            from poe2brain.pob.optimizer import ranked_dps_source
+
             nodes = svc.rank_passive_upgrades(
                 slot=slot,
                 mode=mode,
@@ -1182,7 +1184,7 @@ class Pob2SocketDaemon:
                 top_n=top,
                 include_keystones=include_keystones,
             )
-            dps_source = svc.get_stats(slot=slot).effective_dps_source
+            dps_source = ranked_dps_source(svc, slot)
             return {
                 "slot": slot,
                 "mode": mode,
