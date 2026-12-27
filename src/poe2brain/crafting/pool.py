@@ -565,6 +565,8 @@ class ActionTransitionKernel:
     def validate_preconditions(self, state: CraftingState, lever: LeverEntry) -> None:
         """Enforce ilvl caps and SQLite `target_classes` base-class guardrails identically."""
         spec = self.operator_for(lever)
+        if spec and spec.rule.adds_crafted and state.crafted_count >= state.crafted_modifier_limit:
+            raise ValueError(f"Maximum {state.crafted_modifier_limit} crafted modifiers per item")
         cap = spec.max_item_level if spec else lever.max_item_level
         if cap is not None and state.ilvl > cap:
             raise ValueError(f"{lever.name} has max item level {cap}, got ilvl={state.ilvl}")
@@ -798,6 +800,7 @@ class ActionTransitionKernel:
                 ilvl=state.ilvl,
                 rarity=ItemRarity.RARE,
                 mods=[m for m in state.mods if m.fractured],
+                crafted_modifier_limit=state.crafted_modifier_limit,
                 quality=state.quality,
                 catalyst_tag=state.catalyst_tag,
                 extra_blocked_families=state.extra_blocked_families,
@@ -1641,6 +1644,7 @@ class ActionTransitionKernel:
                     CraftingMod.from_entry(
                         forced,
                         fractured=forced_mod_is_fractured(spec.rule, forced.stat_text),
+                        crafted=spec.rule.adds_crafted,
                     )
                 )
             return nxt
@@ -1798,6 +1802,8 @@ class ActionTransitionKernel:
         """Generic precondition check derived from what the operator adds/removes."""
         rule = sp.rule
         if state.rarity not in rule.from_rarities:
+            return False
+        if rule.adds_crafted and state.crafted_count >= state.crafted_modifier_limit:
             return False
         if rule.guaranteed:
             if not any(

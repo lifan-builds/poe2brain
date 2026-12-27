@@ -46,6 +46,8 @@ ROMAN_SUFFIX_RE = re.compile(r"\s+(I|II|III|IV|V)$")
 POB_UNIQUE_META_PREFIXES: tuple[str, ...] = (
     "Has Alt Variant",
     "Selected Variant",
+    "Version:",
+    "Selected Version",
     "Selected Alt Variant",
     "Allow Duplicate Variants",
     "League:",
@@ -2215,10 +2217,22 @@ def _probe_elemental_infusions(ctx: _ProbeContext) -> list[_ProbeCheck]:
 def _probe_warband_1_0(ctx: _ProbeContext) -> list[_ProbeCheck]:
     if not ctx.is_tree_1_0_or_newer:
         return []
+    from poe2brain.knowledge.tree import parse_lua_table
+
+    # resolve_tree_source prefers JSON, older PoB2 exports only supplied Lua.
+    text = ctx.tree_lua.lstrip()
+    tree = json.loads(text) if text.startswith("{") else parse_lua_table(text)
+    nodes = tree.get("nodes")
+    lesson = nodes.get("635", {}) if isinstance(nodes, dict) else {}
+    choices = {
+        (option.get("effectId"), option.get("name"))
+        for option in lesson.get("options", [])
+        if lesson.get("name") == "Lessons in War" and lesson.get("isMultipleChoiceVariant")
+    }
     return [
         (
             f"PoB2 Lessons in War: {name} ({effect})",
-            f"effectId={effect}," in ctx.tree_lua and f'name="{name}"' in ctx.tree_lua,
+            (effect, name) in choices,
             f"Missing {name} Warband choice {effect}",
         )
         for effect, name in ((19007, "Redblade"), (19993, "Mutewind"), (20051, "Brinerot"))

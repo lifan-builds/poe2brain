@@ -28,14 +28,14 @@ from poe2brain.crafting.pool_catalog import _split_stat_clauses
 from poe2brain.crafting.synthesize import apply_finishing_step, apply_minimum_roll, median_roll
 from poe2brain.knowledge.semantics import excludes_bolts, game_semantics, resistance_elements
 from poe2brain.models.common import AffixSide
-from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
+from poe2brain.models.items import EXPLICIT_DOMAINS, ItemRarity, ModDomain, ParsedItem
 from poe2brain.trade.arbitrage_orderbook import _positive_rate, estimate_leg_gold, unit_exalted
 from poe2brain.trade.economy_sources import (
     _LeagueSnapshot,
     normalize_market_slug,
 )
 from poe2brain.trade.stat_matcher import match_mod_line
-from poe2brain.trade.trade2_client import Trade2Client, parse_fetch_item
+from poe2brain.trade.trade2_client import Trade2Client, parse_fetch_item, with_trade_status
 
 
 def _successful_roll(
@@ -116,11 +116,7 @@ def _opposite(side: AffixSide) -> AffixSide:
 
 def _removal_lines(item: ParsedItem, state: CraftingState, index: int) -> list[int]:
     # The state parser can join adjacent Trade2 lines into a single hybrid affix.
-    explicit = [
-        i
-        for i, m in enumerate(item.mods)
-        if m.domain in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED)
-    ]
+    explicit = [i for i, m in enumerate(item.mods) if m.domain in EXPLICIT_DOMAINS]
     cursor = 0
     for mod in state.mods[: index + 1]:
         size = 1
@@ -769,7 +765,7 @@ _BODY_ES = "#% increased Energy Shield from Equipped Body Armour"
 
 def _explicit_roll(item: ParsedItem, label: str) -> float | None:
     for mod in item.mods:
-        if mod.domain in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED):
+        if mod.domain in EXPLICIT_DOMAINS:
             stat = match_mod_line(mod.raw_text, mod.domain)
             if stat and stat.ref == label:
                 return stat.value
@@ -942,6 +938,8 @@ def evaluate_light_craft(
     residual_value: float = 0,
 ) -> dict[str, Any]:
     """Price Trade2 fetch records or a fresh, currency-unrestricted finished sample."""
+    query = with_trade_status((finished_query or {}).get("query", finished_query or {}))
+    instant = query["status"]["option"] == "securable"
     raw = base["item"]
     item = parse_fetch_item(raw)
     rates = {"exalted": 1.0, "divine": snap.rates.divine_exalted, "chaos": snap.rates.chaos_exalted}
@@ -955,7 +953,14 @@ def evaluate_light_craft(
     listing = trade2.parse_listing(
         base, league=league, currency_rates=rates, allow_economy_lookup=False
     )
-    if listing is None or item.corrupted or item.sanctified or item.mirrored or not item.identified:
+    if (
+        listing is None
+        or (instant and not listing.is_instant_buyout)
+        or item.corrupted
+        or item.sanctified
+        or item.mirrored
+        or not item.identified
+    ):
         return reject("ineligible_base")
     prices = {**market_prices, **(prices_ex or {}), "Exalted Orb": 1.0}
 
@@ -976,7 +981,7 @@ def evaluate_light_craft(
         from poe2brain.trade.ee2_bundle import get_default_bundle
         from poe2brain.trade.value_picks import _extract_weight_group_bounds, _matches_weight_bounds
 
-        query = deepcopy(finished_query.get("query", finished_query))
+        query = deepcopy(query)
         # Public search approximates a sum with a count. Score the original query on
         # both fetched listings and simulated rolls, before choosing the price floor.
         if weights := _extract_weight_group_bounds(query):
@@ -991,7 +996,7 @@ def evaluate_light_craft(
         trade_filters.pop("account", None)
         query["type"] = item.base_type
         payload = {"query": query, "sort": {"price": "asc"}}
-        result = trade2.search(payload, league=league, status_option="available")
+        result = trade2.search(payload, league=league)
         receipt["search_total"] = result.total
         finished = trade2.fetch(result.result, query_id=result.id, max_items=10)
 
@@ -1013,7 +1018,7 @@ def evaluate_light_craft(
         comp = trade2.parse_listing(
             row, league=league, currency_rates=rates, allow_economy_lookup=False
         )
-        if comp is not None:
+        if comp is not None and (not instant or comp.is_instant_buyout):
             comps.append((comp, other))
     receipt.update(sample_size=len(finished or ()), matching_comps=len(comps))
     if not comps:

@@ -175,6 +175,7 @@ return function(ctx, core)
 							end
 						end
 
+						local allocated = {}
 						-- Filter unknown 1.0 passive node IDs cleanly and record count
 						if type(xml.attrib.nodes) == "string" and xml.attrib.nodes ~= "" and type(self.tree.nodes) == "table" then
 							local kept = {}
@@ -182,6 +183,7 @@ return function(ctx, core)
 							for nidStr in xml.attrib.nodes:gmatch("%d+") do
 								local nid = tonumber(nidStr)
 								if nid and self.tree.nodes[nid] then
+									allocated[nid] = true
 									kept[#kept + 1] = nidStr
 								else
 									dropped = dropped + 1
@@ -219,8 +221,20 @@ return function(ctx, core)
 										end
 										child.attrib.nodes = table.concat(wsKept, ",")
 									elseif child.elem == "Overrides" then
-										for _, ov in ipairs(child) do
-											if type(ov) == "table" and ov.elem == "AttributeOverride" and ov.attrib then
+										for i = #child, 1, -1 do
+											local ov = child[i]
+											if ov.elem == "VariantOverride" then
+												local id = tonumber(ov.attrib.nodeId)
+												local parent = self.nodes[id]
+												if allocated[id] and parent and parent.isMultipleChoice then
+													local option = ctx.choiceFromOverride(parent, tonumber(ov.attrib.effectId), allocated)
+													if not allocated[option.id] then
+														xml.attrib.nodes = xml.attrib.nodes .. "," .. option.id
+														allocated[option.id] = true
+													end
+													table.remove(child, i)
+												end
+											elseif ov.elem == "AttributeOverride" and ov.attrib then
 												for _, attrKey in ipairs({ "strNodes", "dexNodes", "intNodes" }) do
 													if type(ov.attrib[attrKey]) == "string" then
 														local aKept = {}

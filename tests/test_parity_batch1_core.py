@@ -483,6 +483,7 @@ def test_refresh_passive_unlock_constraints_preserves_1_0_nodes_against_0_5_tree
     nodes = {
         [13228] = {
             skill = 13228,
+            isOnlyWeaponSet = true,
             name = "Gain Maximum Power Charges on Gaining Power Charge",
             unlockConstraint = { ascendancy = "Oracle", nodes = { [1] = 5571 } },
         },
@@ -517,6 +518,11 @@ def test_refresh_passive_unlock_constraints_preserves_1_0_nodes_against_0_5_tree
         empty_bundled.mkdir()
         updated = _refresh_passive_unlock_constraints(con.cursor(), empty_bundled, pob_data_dir)
         assert updated == 1
+        flag = "SELECT is_only_weapon_set FROM passive_nodes WHERE node_id='13228'"
+        assert con.execute(flag).fetchone() == (1,)
+        con.execute("UPDATE passive_nodes SET is_only_weapon_set=0 WHERE node_id='13228'")
+        _refresh_passive_unlock_constraints(con.cursor(), empty_bundled, pob_data_dir)
+        assert con.execute(flag).fetchone() == (0,)
         row_2024 = con.execute(
             "SELECT unlock_constraint_json FROM passive_nodes WHERE node_id = '2024'"
         ).fetchone()

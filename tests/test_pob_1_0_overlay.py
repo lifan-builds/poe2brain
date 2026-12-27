@@ -199,13 +199,14 @@ def test_patch_overlay_defaults_follow_data_independently_of_tree(
     assert has_native_pob2_1_0_data() is True
     probes = _load_probe_context(GamedataDB(auto_sync=False))
     assert probes.has_native_1_0_data is True
-    assert probes.charm_limit_cap == 3
+    assert probes.charm_limit_cap == 6
     assert is_pob2_1_0_calc_drift_active(loaded_tree_version="1_0") is False
     for version in ("0_5", "1_0"):
         assert resolve_default_patch_overlay(loaded_tree_version=version) == "off"
-        assert resolve_default_patch_overlay(
-            loaded_tree_version=version, has_native_1_0_data=False
-        ) == "1.0"
+        assert (
+            resolve_default_patch_overlay(loaded_tree_version=version, has_native_1_0_data=False)
+            == "1.0"
+        )
 
     fake_src = tmp_path / "src"
     (fake_src / "Data").mkdir(parents=True)
@@ -281,10 +282,10 @@ def test_native_trap_and_mine_limits(live_bridge: Pob2Bridge) -> None:
     )
     live_bridge.call("load_build_xml", {"slot": "limits", "xml": xml})
     stats = BuildService(bridge=live_bridge).get_stats(slot="limits")
-    assert stats.active_trap_limit == 2
+    assert stats.active_trap_limit == 7 + 2
     assert stats.active_mine_limit == 3
     raw = BuildService(bridge=live_bridge).audit_build(slot="limits").raw_stats
-    assert (raw.active_trap_limit, raw.active_mine_limit) == (2, 3)
+    assert (raw.active_trap_limit, raw.active_mine_limit) == (9, 3)
 
 
 def test_audit_restores_skill_selections_after_calculation_errors(tmp_path: Path) -> None:
@@ -529,7 +530,6 @@ def test_lua_1_0_overlay_6_charm_slots_and_pragmatism(
     runtime: str,
 ) -> None:
     live_bridge = request.getfixturevalue(runtime)
-    native = runtime == "live_bridge"
     belt_raw = (
         "Rarity: RARE\nSix Charm Belt\nPlate Belt\nImplicits: 1\n"
         "Has 3 Charm Slots\n+40 to maximum Life\n"
@@ -555,8 +555,8 @@ def test_lua_1_0_overlay_6_charm_slots_and_pragmatism(
     live_bridge.set_patch_overlay("off")
     live_bridge.call("load_build_xml", {"slot": "ov_ch", "xml": charm_xml})
     s_off = live_bridge.call("get_build_summary", {"slot": "ov_ch"})["stats"]
-    assert int(s_off["CharmLimit"]) == (6 if native else 3)
-    assert float(s_off["ChaosResist"]) == pytest.approx(18 if native else 0, abs=0.5)
+    assert int(s_off["CharmLimit"]) == 6
+    assert float(s_off["ChaosResist"]) == pytest.approx(18, abs=0.5)
 
     live_bridge.set_patch_overlay("1.0")
     live_bridge.call("load_build_xml", {"slot": "ov_ch", "xml": charm_xml})
@@ -798,7 +798,7 @@ def test_fox_idol_bonded_quality_in_charge_audit(live_bridge: Pob2Bridge) -> Non
 def test_lua_1_0_overlay_tier2_ailments_and_exposure_and_what_if_scope(
     legacy_bridge: Pob2Bridge,
 ) -> None:
-    # A. Exposure (-20% -> -30% = exact 1.30 / 1.20 ratio + exact round-trip restore!)
+    # A. PoB2 now applies 30% Exposure natively, even with legacy gem data.
     exp_xml = _minimal_pob_xml(
         skills=[("Arc", ["Lightning Exposure"])],
         config_inputs={"conditionEnemyLightningExposure": ("boolean", "true")},
@@ -812,8 +812,8 @@ def test_lua_1_0_overlay_tier2_ailments_and_exposure_and_what_if_scope(
     legacy_bridge.call("load_build_xml", {"slot": "ov_exp", "xml": exp_xml})
     e_on_st = legacy_bridge.call("get_build_summary", {"slot": "ov_exp"})["stats"]
     e_on = e_on_st["TotalDPS"]
-    assert pytest.approx(e_on / e_off1, rel=1e-3) == 1.30 / 1.20
-    assert pytest.approx(e_on_st["FullDPS"] / e_off1_st["FullDPS"], rel=1e-3) == 1.30 / 1.20
+    assert pytest.approx(e_on / e_off1, rel=1e-3) == 1.0
+    assert pytest.approx(e_on_st["FullDPS"] / e_off1_st["FullDPS"], rel=1e-3) == 1.0
 
     legacy_bridge.set_patch_overlay("off")
     legacy_bridge.call("load_build_xml", {"slot": "ov_exp", "xml": exp_xml})
@@ -829,7 +829,7 @@ def test_lua_1_0_overlay_tier2_ailments_and_exposure_and_what_if_scope(
     )
     assert pytest.approx(
         wi["beforeStats"]["TotalDPS"] / wi["afterStats"]["TotalDPS"], rel=1e-3
-    ) == (1.30 / 1.20)
+    ) == (1.0)
     assert legacy_bridge.call("ping")["patchOverlay"] == "1.0"
 
     # C. Poison duration 2s -> 4s
@@ -1939,12 +1939,18 @@ def test_overlay_reworked_and_new_keystones_ab(legacy_bridge: Pob2Bridge) -> Non
     xml_no_pa_low = _minimal_pob_xml_with_nodes(
         nodes=pa_path[:-1],
         skills=[("Arc", [])],
-        config_inputs={"conditionLowLife": ("boolean", "true")},
+        config_inputs={
+            "conditionLowLife": ("boolean", "true"),
+            "conditionBeenHitRecently": ("boolean", "true"),
+        },
     )
     xml_pa_low = _minimal_pob_xml_with_nodes(
         nodes=pa_path,
         skills=[("Arc", [])],
-        config_inputs={"conditionLowLife": ("boolean", "true")},
+        config_inputs={
+            "conditionLowLife": ("boolean", "true"),
+            "conditionBeenHitRecently": ("boolean", "true"),
+        },
     )
     legacy_bridge.set_patch_overlay("1.0")
     legacy_bridge.call("load_build_xml", {"slot": "no_pa_low", "xml": xml_no_pa_low})
@@ -1980,11 +1986,7 @@ def test_overlay_reworked_and_new_keystones_ab(legacy_bridge: Pob2Bridge) -> Non
 
     # 4. New Keystone: Arcane Archery -> 50% reduced bonuses gained from Equipped Wand
     wand_txt = (
-        "Rarity: RARE\n"
-        "Arcane Wand\n"
-        "Attuned Wand\n"
-        "Implicits: 0\n"
-        "100% increased Spell Damage\n"
+        "Rarity: RARE\nArcane Wand\nAttuned Wand\nImplicits: 0\n100% increased Spell Damage\n"
     )
     xml_aa_off = _minimal_pob_xml(skills=[("Arc", [])], items=[(1, "Weapon 1", wand_txt)])
     legacy_bridge.call("load_build_xml", {"slot": "aa_off", "xml": xml_aa_off})
@@ -3188,10 +3190,6 @@ def test_rank_passive_notables_fast_env_and_defence_only_parity(
     )
     assert ranked_dps["baseValue"] > 0
     assert len(ranked_dps["notables"]) > 0
-
-
-
-
 
 
 def test_charm_duplicates_across_upstream_limit(live_bridge: Pob2Bridge) -> None:

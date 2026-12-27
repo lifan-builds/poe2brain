@@ -146,7 +146,7 @@ return function(ctx)
 		return ws2Populated, ws2TreeConfigured
 	end
 
-	local function extractStatsTable(out, extraFields, env)
+	local function extractStatsTable(out, extraFields, env, diagnose)
 		local build = ctx.build
 		if not out then
 			env = build and build.calcsTab and build.calcsTab.mainEnv
@@ -297,6 +297,22 @@ return function(ctx)
 				end
 			end
 		end
+		if diagnose then
+			-- The regular bridge includes zero placeholders. Only compare actual outputs.
+			local trigger = env.player.mainSkill and env.player.mainSkill.triggeredBy
+			res.TriggeredBy = trigger and trigger.grantedEffect and trigger.grantedEffect.name or nil
+			res.SkillTriggerRate = safeNum(out.SkillTriggerRate, dkjson.null)
+			res.LifeLeechRateTotal = safeNum(out.LifeLeechRateTotal, dkjson.null)
+			res.MissingChaosResist = out.MissingChaosResist
+			for _, k in ipairs({"TotalEHP", "Life", "EnergyShield", "FireResist", "ColdResist",
+				"LightningResist", "ChaosResist", "Str", "Dex", "Int", "ManaUnreserved", "ManaCost"}) do
+				res[k] = safeNum(out[k], dkjson.null)
+			end
+			res.PlayerSkillDPS = safeNum(out[actorDpsStat(out)], dkjson.null)
+			if out.Minion and safeNum(out.Minion.FullDPS, 0) <= 0 then
+				res.MinionSkillDPS = safeNum(out.Minion[actorDpsStat(out.Minion)], dkjson.null)
+			end
+		end
 		return res
 	end
 
@@ -432,7 +448,7 @@ return function(ctx)
 		}
 	end
 
-	local function extractItemsInfo(includeRaw)
+	local function extractItemsInfo(includeRaw, diagnose)
 		local build = ctx.build
 		local equipped = {}
 		for _, slotCtrl in ipairs(build.itemsTab.orderedSlots or {}) do
@@ -465,6 +481,9 @@ return function(ctx)
 				if slotName == "Helmet" and item.armourData then
 					entry.armour = item:GetArmourDataValue("Armour", build.characterLevel)
 					entry.evasion = item:GetArmourDataValue("Evasion", build.characterLevel)
+				end
+				if diagnose then
+					entry.validForSlot = not not build.itemsTab:IsItemValidForSlot(item, slotName)
 				end
 				if includeRaw then
 					entry.raw = item:BuildRaw()
@@ -499,15 +518,135 @@ return function(ctx)
 		return equipped
 	end
 
+	-- From 0.27 the tree stores campaign rewards. Keep the legacy keys on the
+	-- public API, but persist allocations and variant choices in the native spec.
+	local questKeys = dkjson.decode(os.getenv("POE2BRAIN_QUEST_KEYS"))
+	local function choiceText(lines)
+		local parts = {}
+		local separated = lines:lower():gsub("  +", ";"):gsub("(%a)%+", "%1;+")
+		for part in separated:gmatch("[^;\r\n]+") do
+			parts[#parts+1] = part:gsub("global ", ""):match("^%s*(.-)%s*$")
+		end
+		table.sort(parts)
+		return table.concat(parts, ";")
+	end
+
+	-- The pinned engine removed Config rewards for every tree, including 0.x.
+	-- Reapply its historical inputs only for specs without native quest nodes.
+	local legacyFile = assert(io.open(ctx.bridgeDir .. "/modules/legacy_quests.json", "rb"))
+	local legacyQuests = dkjson.decode(legacyFile:read("*a")).rewards
+	legacyFile:close()
+	local function legacySpec(spec)
+		return spec and spec.treeVersion:match("^0_") and not data.questRewards
+	end
+	local function questKey(q)
+		return "quest" .. q.Description .. q.Area .. q.Info
+	end
+	local questMetadata = {}
+	for _, q in ipairs(legacyQuests) do questMetadata[questKey(q)] = q end
+	local configClass = ctx.common.classes.ConfigTab
+	local buildMods = configClass.BuildModList
+	function configClass:BuildModList(...)
+		buildMods(self, ...)
+		if not legacySpec(self.build.spec) then return end
+		local input = self.configSets[self.activeConfigSetId].input
+		for _, q in ipairs(legacyQuests) do
+			local value = input[questKey(q)]
+			local text
+			if q.Stat and value ~= false then
+				text = q.Stat
+			elseif q.Options and value and value ~= "None" then
+				for _, option in ipairs(q.Options) do
+					if choiceText(option) == choiceText(value) then text = option break end
+				end
+			end
+			if text then
+				for line in text:gmatch("[^\r\n]+") do
+					local mods, extra = modLib.parseMod(line:match("^%s*(.-)%s*$"))
+					if not extra then
+						for _, mod in ipairs(mods or {}) do
+							self.modList:AddMod(modLib.setSource(mod, "Quest:" .. q.Description .. ": " .. q.Area))
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local function applyQuestInputs(inputs, preserve)
+		local spec = ctx.build.spec
+		if legacySpec(spec) then
+			ctx.build.configTab:BuildModList()
+			return true
+		end
+		local changed = false
+		for _, pair in ipairs(questKeys) do
+			local id, key = pair[1], pair[2]
+			local node, value = spec.nodes[id], inputs[key]
+			if node and node.isQuestReward and value ~= nil then
+				if not (preserve and node.alloc) then
+					if value == false or value == dkjson.null or value == "None" or value == "" then
+						spec:DeallocSingleNode(node)
+					else
+						if node.isMultipleChoiceVariant then
+							local chosen
+							for _, option in ipairs(spec.tree.nodes[id].options) do
+								-- XML attribute normalization can concatenate translated lines.
+								if table.concat(option.sd) == value or choiceText(table.concat(option.sd, ";")) == choiceText(value) then
+									chosen = option.effectId
+									break
+								end
+							end
+							if not chosen then error("Unknown reward for " .. key .. ": " .. tostring(value), 0) end
+							spec:SwitchVariantNode(id, chosen)
+						end
+						node.alloc, node.allocMode, spec.allocNodes[id] = true, 0, node
+					end
+					changed = true
+				end
+				ctx.build.configTab.input[key] = nil
+			end
+		end
+		if changed then spec:BuildAllDependsAndPaths() end
+		return changed
+	end
+	ctx.applyQuestInputs = applyQuestInputs
+
 	local function extractQuestRewardsInfo()
 		local build = ctx.build
 		local quests = {}
 		local unselected = {}
-		local questList = (build and build.data and build.data.questRewards) or (data and data.questRewards) or {}
+		local questList = legacySpec(build.spec) and legacyQuests or data.questRewards or {}
 		local cfgInput = (build and build.configTab and build.configTab.input) or {}
+		local spec = build.spec
+		for _, pair in ipairs(questKeys) do
+			local id, key = pair[1], pair[2]
+			local node = spec.tree.nodes[id]
+			if node and node.isQuestReward then
+				local metadata = questMetadata[key]
+				local options, reward = {}, nil
+				if node.isMultipleChoiceVariant then
+					local override = spec.hashOverrides[id]
+					for i, opt in ipairs(node.options) do
+						options[i] = table.concat(opt.sd, "; ")
+						if override and override.variantEffectId == opt.effectId then reward = options[i] end
+					end
+				else
+					reward = table.concat(node.sd, "; ")
+				end
+				local row = {
+					nodeId = id, key = key, act = metadata.Description, area = metadata.Area, source = metadata.Info,
+					kind = node.isMultipleChoiceVariant and "choice" or "fixed",
+					selected = spec.allocNodes[id] ~= nil, reward = reward or dkjson.null, options = options,
+				}
+				quests[#quests + 1] = row
+				if not row.selected then unselected[#unselected + 1] = row end
+			end
+		end
+		if #quests > 0 then return quests, unselected end
 		for _, q in ipairs(questList) do
 			if q.useConfig ~= false and (q.Stat or q.Options) then
-				local key = "quest" .. tostring(q.Description or "") .. tostring(q.Area or "") .. tostring(q.Info or "")
+				local key = questKey(q)
 				local curVal = cfgInput[key]
 				if q.Stat then
 					local active = (curVal ~= false)
@@ -574,7 +713,15 @@ return function(ctx)
 			end
 		end
 		local quests, unselected = extractQuestRewardsInfo()
+		local boons = {}
+		for id, node in pairs(build.spec.tree.nodes) do
+			if node.isQuestReward and node.stringId:find("LogbookQuestRune", 1, true) then
+				boons[#boons+1] = { nodeId = id, name = node.dn, stats = node.sd, selected = build.spec.allocNodes[id] ~= nil }
+			end
+		end
+		table.sort(boons, function(a,b) return a.nodeId < b.nodeId end)
 		return {
+			logbookBoons = boons,
 			input = ctx.jsonObj(input),
 			customMods = customMods,
 			invalidFlaskInputs = invalidFlaskInputs,
@@ -913,7 +1060,7 @@ return function(ctx)
 		return lines
 	end
 
-	local function calculatorStats(env)
+	local function calculatorStats(env, diagnose)
 		local out = (env and env.player and env.player.output) or {}
 		out.EnergyShieldProtectsMana = (env and env.modDB and type(env.modDB.Flag) == "function")
 			and env.modDB:Flag(nil, "EnergyShieldProtectsMana")
@@ -925,16 +1072,16 @@ return function(ctx)
 				out.ManaCostWarning = true
 			end
 		end
-		return extractStatsTable(out, nil, env)
+		return extractStatsTable(out, nil, env, diagnose)
 	end
 
-	local function evalCalculatorBuildStats()
+	local function evalCalculatorBuildStats(diagnose)
 		checkParentAlive()
 		local build = ctx.build
-		return calculatorStats(build.calcsTab.calcs.buildOutput(build, "CALCULATOR"))
+		return calculatorStats(build.calcsTab.calcs.buildOutput(build, "CALCULATOR"), diagnose)
 	end
 
-	local function computeWeaponSwapInfo(curStats)
+	local function computeWeaponSwapInfo(curStats, diagnose)
 		local curBuild = ctx.build
 		local activeItemSet = curBuild and curBuild.itemsTab and curBuild.itemsTab.activeItemSet
 		if not activeItemSet or not curStats or not curStats.CalculatedWeaponSet then
@@ -975,6 +1122,7 @@ return function(ctx)
 		local origWeaponSet = ctx.getActiveWeaponSet(curBuild)
 		local altBySet = {}
 		local alternateSets = {}
+		local unavailableSets = {}
 		for candSet = 1, wsCount do
 			if candSet ~= activeWs then
 				local okSwap, candStats = pcall(function()
@@ -982,9 +1130,11 @@ return function(ctx)
 					if curBuild.itemsTab.BuildModList then
 						curBuild.itemsTab:BuildModList()
 					end
-					return evalCalculatorBuildStats()
+					return evalCalculatorBuildStats(diagnose)
 				end)
-				if okSwap and type(candStats) == "table" then
+				if diagnose and (not okSwap or not candStats or candStats.CalculatedWeaponSet ~= candSet) then
+					unavailableSets[#unavailableSets + 1] = candSet
+				elseif okSwap and type(candStats) == "table" then
 					altBySet[candSet] = candStats
 					if candStats.CalculatedWeaponSet ~= activeWs then
 						alternateSets[#alternateSets + 1] = {
@@ -1021,15 +1171,17 @@ return function(ctx)
 				ws2TreeConfigured = ws2Tree,
 				alternateStats = primaryAltStats.CalculatedWeaponSet ~= activeWs and primaryAltStats or nil,
 				alternateSets = alternateSets,
+				unavailableSets = diagnose and unavailableSets or nil,
 			}
 		end
+		if #unavailableSets > 0 then return {unavailableSets = unavailableSets} end
 		return nil
 	end
 
 	methods.get_build_summary = function(params)
 		local slotName = ctx.normalizeSlotName(params, "slot")
 		local entry = ctx.ensureSlot(slotName, false)
-		local statsOut = extractStatsTable(nil, params and params.fields)
+		local statsOut = extractStatsTable(nil, params and params.fields, nil, params and params.diagnose)
 		local output = ctx.build.calcsTab.mainEnv.player.output
 		statsOut.MissingChaosResist = output.MissingChaosResist
 		local actor = statsOut.EffectiveDPSSource == "minion" and output.Minion or output
@@ -1050,7 +1202,7 @@ return function(ctx)
 			stats = statsOut,
 			skills = ctx.extractSkillsInfo(),
 			tree = extractTreeInfo(),
-			items = extractItemsInfo(params and params.includeItemRaw == true),
+			items = extractItemsInfo(params and params.includeItemRaw == true, params and params.diagnose),
 			config = extractConfigInfo(),
 		}
 		if params and params.includeLockedNodes then
@@ -1060,8 +1212,11 @@ return function(ctx)
 			end
 			out.tree.lockedNodeIds = locked
 		end
+		if params and params.diagnose then
+			out.unparsedModifiers = unparsedBuildModifiers(out.config.unparsedCustomMods)
+		end
 		if params and params.includeWeaponSwap == true then
-			out.weaponSwap = computeWeaponSwapInfo(statsOut)
+			out.weaponSwap = computeWeaponSwapInfo(statsOut, params.diagnose)
 		end
 		return out
 	end
@@ -1149,8 +1304,10 @@ return function(ctx)
 		local entry = ctx.ensureSlot(slotName, true)
 		local build = ctx.build
 		ctx.pushUndoSnapshot(entry)
+		local questChanges = {}
 		if params and type(params.values) == "table" then
 			for k, v in pairs(params.values) do
+				if isQuestVar(k) then questChanges[k] = v end
 				if k == "customMods" then
 					local txt = (v == dkjson.null) and "" or tostring(v)
 					ctx.setActiveCustomModsText(txt)
@@ -1163,6 +1320,7 @@ return function(ctx)
 		end
 		if params and type(params.resetKeys) == "table" then
 			for _, k in ipairs(params.resetKeys) do
+				if isQuestVar(k) then questChanges[k] = false end
 				build.configTab.input[k] = nil
 			end
 		end
@@ -1170,6 +1328,7 @@ return function(ctx)
 			local txt = (params.customMods == dkjson.null) and "" or tostring(params.customMods)
 			ctx.setActiveCustomModsText(txt)
 		end
+		applyQuestInputs(questChanges)
 		build.configTab:BuildModList()
 		ctx.finalizeSlotMutation(entry)
 		return {

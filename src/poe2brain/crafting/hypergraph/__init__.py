@@ -110,6 +110,8 @@ def plan_craft_v2(
     else:
         b_entry = base if isinstance(base, BaseItemEntry) else engine.resolve_base(base)
         init_state = CraftingState(base=b_entry, ilvl=ilvl, rarity=ItemRarity.NORMAL)
+    if init_state.unresolved_sides:
+        raise ValueError("Cannot plan with unknown affix sides. Paste advanced item text.")
 
     slug = init_state.base.poe2db_slug
     eff_ilvl = init_state.ilvl

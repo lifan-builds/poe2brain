@@ -20,7 +20,7 @@ from poe2brain.crafting.pool import (
 )
 from poe2brain.crafting.steps import resolve_step, roll_text, rolled_state
 from poe2brain.models.enums import ItemRarity
-from poe2brain.models.items import ModDomain
+from poe2brain.models.items import EXPLICIT_DOMAINS
 from poe2brain.pob.gear_score import _FIELDS, requirement_losses
 from poe2brain.pob.slots import normalize_slot_name
 from poe2brain.trade.item_parser import parse_clipboard_item, parsed_item_to_pob2_text
@@ -185,11 +185,7 @@ def execute_orb_value(
     header = item.model_copy(
         update={
             "rarity": spec.next_rarity or item.rarity,
-            "mods": [
-                m
-                for m in item.mods
-                if m.domain not in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED)
-            ],
+            "mods": [m for m in item.mods if m.domain not in EXPLICIT_DOMAINS],
         }
     )
     prefix = parsed_item_to_pob2_text(header)

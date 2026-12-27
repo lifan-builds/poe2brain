@@ -66,6 +66,70 @@ def execute_craft_odds(
     )
 
 
+def compare_craft_routes(
+    *,
+    league: str,
+    offline_prices: bool = False,
+    finished_search: dict[str, Any] | None = None,
+    finished_ex: float | None = None,
+    semi_finished: dict[str, Any] | None = None,
+    from_zero: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    from poe2brain.config import CN_LEAGUE, CURRENT_LEAGUE, trade_league
+    from poe2brain.crafting.decision import compare_route_costs
+    from poe2brain.trade.link_builder import build_trade_link
+
+    if trade_league(league).lower() not in (CURRENT_LEAGUE.lower(), "standard", CN_LEAGUE, "永久"):
+        raise ValueError("Route comparisons require Softcore Trade.")
+    market = None
+    if finished_search is not None:
+        if offline_prices:
+            raise ValueError("Use finished_ex for an offline comparison.")
+        if finished_ex is not None:
+            raise ValueError("Choose a finished_search or a finished_ex quote.")
+        if not (finished_search.get("weight_groups") or finished_search.get("weighted_stats")):
+            raise ValueError("Provide weighted_stats or weight_groups for a finished search.")
+        if any(finished_search.get(k) for k in ("exchange_have", "exchange_want", "adaptive")):
+            raise ValueError("Use a fixed, weighted finished item search.")
+        options = dict(finished_search)
+        if weights := options.pop("weighted_stats", None):
+            options["weight_groups"] = [
+                dict(
+                    stats=weights,
+                    min=options.pop("min_weight", None),
+                    max=options.pop("max_weight", None),
+                ),
+                *(options.get("weight_groups") or []),
+            ]
+        options.update(
+            league=league,
+            status="securable",
+            buyout_only=True,
+            securable=True,
+            online=False,
+            sort="price_asc",
+            live=True,
+            fetch_sample=10,
+            trade2_client=common.get_trade2_client(),
+        )
+        search = build_trade_link(**options)
+        asks = [row for row in search.sample_listings if row.sale_type == "securable"]
+        best = min(asks, key=lambda row: row.price_exalted, default=None)
+        finished_ex = best.price_exalted if best else None
+        market = {
+            "url": search.prefilled_url,
+            "sample_size": len(asks),
+            "listing_id": best.listing_id if best else None,
+            "warnings": search.warnings,
+        }
+    return {
+        **compare_route_costs(
+            finished_ex=finished_ex, semi_finished=semi_finished, from_zero=from_zero
+        ),
+        "finished_sample": market,
+    }
+
+
 def execute_craft_plan(
     *,
     base: str | None = None,
@@ -280,8 +344,20 @@ def poe2_craft_plan(
     pob_slot: str = "main",
     max_targets: int = 2,
     exploit_mode: bool = False,
+    compare_routes: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """buy_exalted=live uses Trade2."""
+    """buy_exalted=live uses Trade2. compare_routes takes finished_ex or weighted
+    finished_search, semi_finished and from_zero. Each route needs base_ex, attempt_ex,
+    success (joint probability), optional continue_chance, continue_ex and finish_ex.
+    Replace probabilities with rolls (base and ilvl or item_text, targets and currencies)
+    for one or two natural rolls. Include the second currency cost in continue_ex.
+    """
+    if compare_routes is not None:
+        return common._safe_tool_call(
+            lambda: compare_craft_routes(
+                league=league, offline_prices=offline_prices, **compare_routes
+            )
+        )
     return common._safe_tool_call(
         lambda: execute_craft_plan(
             exploit_mode=exploit_mode,

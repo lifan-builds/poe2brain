@@ -266,22 +266,37 @@ def budget_sort(
 def can_score_publicly(payload: Mapping[str, Any]) -> bool:
     """The public endpoint cannot submit a weighted-sum group, even with price sorting."""
     groups = payload["query"]["stats"]
-    return bool(groups and groups[0]["type"] == "weight" and groups[0]["filters"])
+    return any(g["type"] == "weight" and g["filters"] for g in groups)
+
+
+def _primary_weight_group(
+    groups: Sequence[dict[str, Any]], sort: Mapping[str, str]
+) -> dict[str, Any] | None:
+    for key in sort:
+        if key.startswith("statgroup.") and key[10:].isdigit():
+            idx = int(key[10:])
+            if 0 <= idx < len(groups) and groups[idx]["type"] == "weight":
+                return groups[idx]
+    return next((g for g in groups if g["type"] == "weight"), None)
 
 
 def public_budget_body(payload: dict[str, Any]) -> dict[str, Any]:
     """Keep every hard group. Use one public count group when space permits."""
     body = deepcopy(payload)
     groups = body["query"]["stats"]
-    group = groups[0]
-    if group["type"] == "weight":
+    # Public Trade2 rejects every weight group. Sample on the active weighted sum,
+    # leaving room for mandatory groups. Recheck all sums against the fetched rows.
+    group = _primary_weight_group(groups, body["sort"])
+    if group is not None:
+        groups[:] = [group, *(g for g in groups if g["type"] != "weight")]
+        by_weight = any(k.startswith("statgroup.") for k in body["sort"])
         terms = [term for term in group["filters"] if term["value"]["weight"] > 0]
         # Limit the public sample to ten preferences. Keep the complete sum on
         # the browser link and in the scorer, including negative preferences.
         terms = terms[:10]
         if len(groups) > 3 or not terms:
             groups.pop(0)
-            if "statgroup.0" in body["sort"]:
+            if by_weight:
                 # Trade2 can sort only by a stat present in the submitted groups.
                 # Sample strong required rolls when no count group fits.
                 numeric = [
@@ -304,7 +319,7 @@ def public_budget_body(payload: dict[str, Any]) -> dict[str, Any]:
             weight = bounds.pop("weight")
             if "max" not in bounds:
                 bounds["min"] = max(bounds.get("min", 1), math.floor(share / weight))
-        if "statgroup.0" in body["sort"]:
+        if by_weight:
             body["sort"] = {"stat." + terms[0]["id"]: "desc"}
     return body
 
@@ -315,12 +330,13 @@ def search_budget(
     """Run a generated scoring group within public complexity limits, widening it once."""
     body = public_budget_body(payload)
     wider = deepcopy(body)
-    group = payload["query"]["stats"][0]
+    groups = payload["query"]["stats"]
+    group = _primary_weight_group(groups, payload["sort"]) or groups[0]
     if group["type"] == "weight":
         # Try one strong roll first. On sparse markets include balanced rolls that
         # together meet the same sum, which is always enforced after fetching.
         if (
-            len(body["query"]["stats"]) == len(payload["query"]["stats"])
+            len(body["query"]["stats"]) == 1 + sum(g["type"] != "weight" for g in groups)
             and len(group["filters"]) > 1
             and group.get("value", {}).get("min", 0) > 0
             and all(set(t["value"]) == {"weight"} for t in group["filters"])
@@ -385,11 +401,13 @@ def frontier(points: Sequence[tuple[str, float, float]]) -> set[str]:
     return ids
 
 
-def _weighted_score(item: Mapping[str, Any], weights: dict[str, float]) -> float | None:
+def _weighted_score(
+    item: Mapping[str, Any], weights: dict[str, float], *, use_sum: bool = True
+) -> float | None:
     from poe2brain.trade.stat_matcher import match_mod_line
     from poe2brain.trade.trade2_client import parse_structured_mods
 
-    for entry in item.get("pseudoMods", []):
+    for entry in item.get("pseudoMods", []) if use_sum else ():
         text = entry if isinstance(entry, str) else entry.get("description", "")
         if match := re.search(r"Sum: ([+-]?[\d.]+)", text):
             return float(match[1])
@@ -449,18 +467,39 @@ def rank_listings(
     weighted = can_score_publicly(payload)
     if not weighted and (sort[metric] != "desc" or metric == "price"):
         return listings
-    weights = {}
-    if weighted:
-        group = payload["query"]["stats"][0]
-        weights = {f["id"]: f["value"]["weight"] for f in group["filters"]}
-    elif metric.startswith("stat."):
-        weights = {metric[5:]: 1}
+    sums = {
+        f"statgroup.{i}": (
+            {f["id"]: f["value"]["weight"] for f in group["filters"]},
+            group.get("value", {}),
+        )
+        for i, group in enumerate(payload["query"]["stats"])
+        if group["type"] == "weight"
+    }
+    primary = metric if metric in sums else next(iter(sums), None)
     items = {r.get("id") or r["item"].get("id"): r["item"] for r in raw if "item" in r}
     points = []
+    accepted = []
     for row in listings:
         item = items.get(row.listing_id, {})
-        if weights:
-            score = _weighted_score(item, weights)
+        if weighted:
+            scores = {
+                key: _weighted_score(item, weights, use_sum=len(sums) == 1)
+                for key, (weights, _) in sums.items()
+            }
+            if any(
+                bounds
+                and (
+                    scores[key] is None
+                    or not bounds.get("min", -math.inf)
+                    <= scores[key]
+                    <= bounds.get("max", math.inf)
+                )
+                for key, (_, bounds) in sums.items()
+            ):
+                continue
+            score = scores[primary]
+        elif metric.startswith("stat."):
+            score = _weighted_score(item, {metric[5:]: 1})
         else:
             score = item.get("extended", {}).get(metric)
             if score is None and metric in ("ar", "es", "ev"):
@@ -470,21 +509,12 @@ def rank_listings(
                 score = {"ar": parsed.armour, "ev": parsed.evasion, "es": parsed.energy_shield}[
                     metric
                 ]
+        accepted.append(row)
         if score is not None:
             row.attribute_score = float(score)
             row.score_per_exalted = round(float(score) / row.price_exalted, 6)
             points.append((row.listing_id, float(score), row.price_exalted))
-    if weighted:
-        # A public count search can admit asks outside the requested sum.
-        bounds = group.get("value", {})
-        if bounds:
-            lo, hi = bounds.get("min", -math.inf), bounds.get("max", math.inf)
-            points = [p for p in points if lo <= p[1] <= hi]
-            listings = [
-                r
-                for r in listings
-                if r.attribute_score is not None and lo <= r.attribute_score <= hi
-            ]
+    listings = accepted
     if not points:
         return listings
     efficient = frontier(points)
@@ -493,13 +523,13 @@ def rank_listings(
         if row.attribute_score is not None:
             row.pareto_optimal = row.listing_id in efficient
             row.best_value = row.listing_id == best_value[0] and best_value[1] > 0
-    if weighted and metric != "statgroup.0":
+    if weighted and metric not in sums:
         return listings  # Preserve an explicit price or panel sort.
     return sorted(
         listings,
         key=lambda r: (
             r.attribute_score is None,
-            -r.attribute_score if r.attribute_score is not None else 0,
+            (1 if sort[metric] == "asc" else -1) * (r.attribute_score or 0),
             r.price_exalted,
         ),
     )

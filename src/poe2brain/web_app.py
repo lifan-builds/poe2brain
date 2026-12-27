@@ -16,6 +16,7 @@ from __future__ import annotations
 import binascii
 import html
 import json
+import sqlite3
 import threading
 import xml.etree.ElementTree as ET
 import zlib
@@ -561,9 +562,9 @@ def render_web_studio_html(
         )
 
     title_txt = (
-        f"poe2brain · 10D 预算 Top 3 升级审计器（Patch {POE2_PATCH}）"
+        f"poe2brain · 10D 预算 Top 3 升级审计器（基础数据 {POE2_PATCH}）"
         if zh
-        else f"poe2brain · 10D Budget -> Top 3 Upgrades Auditor (Patch {POE2_PATCH})"
+        else f"poe2brain · 10D Budget -> Top 3 Upgrades Auditor (Base {POE2_PATCH})"
     )
     en_pressed = "false" if zh else "true"
     zh_pressed = "true" if zh else "false"
@@ -588,7 +589,7 @@ def render_web_studio_html(
     <div class="nav-inner">
       <div class="brand-mark">
         <span class="brand-title">poe2brain</span>
-        <span class="brand-badge">Patch {html.escape(POE2_PATCH)} · Upgrade Clinic</span>
+        <span class="brand-badge">Upgrade Clinic</span>
       </div>
       <div class="toolbar-group">
         <div class="lang-pill" role="group" aria-label="Language">
@@ -602,6 +603,18 @@ def render_web_studio_html(
   </header>
 
   <main class="studio-wrap">
+    <section id="local-entry">
+      <div>
+        <strong data-zh="先用本地 PoB2 检查构筑">Check your build locally in PoB2</strong>
+        <output id="local-health" role="status"></output>
+      </div>
+      <div class="toolbar-group">
+        <button type="button" class="btn btn-primary" id="try-sample"
+                data-zh="试自带样例">Try built-in sample</button>
+        <button type="button" class="btn" id="paste-build"
+                data-zh="贴自己的 PoB / WeGame">Paste PoB / WeGame</button>
+      </div>
+    </section>
     <nav class="seg-tabs" id="studio-modes" style="grid-template-columns:1fr 1fr">
       <button id="audit-tab" aria-pressed="true" data-zh="升级审计">Upgrade audit</button>
       <button id="workbench-tab" aria-pressed="false" data-zh="构筑工作台">Build workbench</button>
@@ -727,7 +740,7 @@ def render_web_studio_html(
 
   <footer class="site-footer">
     <span>poe2brain v{html.escape(__version__)} ·
-      Patch {html.escape(POE2_PATCH)} · Zero POESESSID</span>
+      Base {html.escape(POE2_PATCH)} · Zero POESESSID</span>
     <span>{html.escape(ATTRIBUTION)}</span>
   </footer>
 
@@ -1066,11 +1079,31 @@ class AuditWebEngine:
         if path == "/api/health":
             if verb != "GET":
                 return _error_response(405, "method_not_allowed", "Use GET on /api/health.")
+            from poe2brain.knowledge.db import GamedataDB
+            from poe2brain.setup.doctor import local_engine_status
+            from poe2brain.setup.updater import parse_version_tuple
+
+            status = local_engine_status()
+            latest = None
+            if status["gamedata_db_ready"]:
+                try:
+                    with GamedataDB(auto_sync=False) as db:
+                        if db.has_table("patch_1_0_deltas"):
+                            patches = db.query_all("SELECT DISTINCT patch FROM patch_1_0_deltas")
+                            latest = max(
+                                (row["patch"] for row in patches),
+                                key=parse_version_tuple,
+                                default=None,
+                            )
+                except (OSError, sqlite3.DatabaseError):
+                    status["gamedata_db_ready"] = False
             return _json_response(
                 200,
                 {
                     "ok": True,
                     "version": __version__,
+                    **status,
+                    "delta_patch": latest,
                     "patch": POE2_PATCH,
                     "default_league": self.default_league,
                 },
@@ -1123,6 +1156,12 @@ class AuditWebEngine:
                     "enabled": True,
                     "profile": profile,
                     "provider": settings["provider"],
+                    "models": list(
+                        dict.fromkeys(
+                            settings[k].replace(settings["key"], "[redacted]")
+                            for k in ("fast", "strong")
+                        )
+                    ),
                     "tools": [
                         {"name": t.name, "description": t.description} for t in catalog.values()
                     ],

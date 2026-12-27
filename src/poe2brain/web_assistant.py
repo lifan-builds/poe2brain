@@ -270,8 +270,22 @@ def execute_assistant(
                     follow_redirects=False,
                 )
                 response.raise_for_status()
-            except httpx.HTTPError:
-                return {"error": "Provider request failed.", "calls": trace}
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code
+                issue = {401: "auth", 403: "auth", 402: "quota", 429: "quota"}.get(
+                    status, "provider"
+                )
+                return {
+                    "error": "Provider request failed.",
+                    "provider_issue": issue,
+                    "calls": trace,
+                }
+            except httpx.RequestError:
+                return {
+                    "error": "Check the provider connection.",
+                    "provider_issue": "connection",
+                    "calls": trace,
+                }
             data = json.loads(redact_json(response.json()))
             if anthropic:
                 blocks = data["content"]

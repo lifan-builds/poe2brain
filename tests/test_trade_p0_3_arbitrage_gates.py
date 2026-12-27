@@ -332,7 +332,7 @@ def test_ladder_caps_a_stash_purchase_even_with_a_modeled_exit(scanner, books):
 def row(key, base, amount=5, currency="exalted", mods=(), implicit=(), **attrs):
     return {
         "id": key,
-        "listing": {"price": {"amount": amount, "currency": currency}},
+        "listing": {"price": {"amount": amount, "currency": currency}, "fee": 10},
         "item": {
             "baseType": base,
             "ilvl": 82,
@@ -845,3 +845,30 @@ def test_forced_budget_and_ladder_use_the_scanned_quote(scanner, monkeypatch, pr
     assert ladder["starting_exalted"] == 2 * current
     economy._ensure_snapshot.assert_called_once_with("Standard", force_refresh=True)
     economy.get_reference_rates.assert_not_called()
+
+
+@pytest.mark.parametrize("status,expected", [("securable", 120), ("available", 10), (None, 120)])
+def test_finished_price_respects_sale_channel(scanner, monkeypatch, status, expected):
+    query = {"status": {"option": status}} if status else {}
+
+    def search(payload, **kwargs):
+        assert payload["query"]["status"]["option"] == (status or "securable")
+        return TradeSearchResponse(id="test", trade_url="test", result=["1", "2"], total=2)
+
+    rows = [
+        row("1", "Siege Crossbow", 10, mods=[*BOW, RELOAD]),
+        row("2", "Siege Crossbow", 120, mods=[*BOW, RELOAD]),
+    ]
+    rows[0]["listing"].pop("fee", None)
+    rows[0]["listing"]["whisper"] = "trade"
+    rows[1]["listing"]["fee"] = 100
+    monkeypatch.setattr(scanner.trade2, "search", search)
+    monkeypatch.setattr(scanner.trade2, "fetch", lambda *a, **kw: rows)
+    base = row("in", "Siege Crossbow", mods=BOW)
+    base["listing"]["fee"] = 10
+    _, receipt = craft(scanner, "reload_crossbow", base, None, finished_query=query)
+    assert receipt["finished_floor_ex"] == expected
+    rows.pop()
+    _, receipt = craft(scanner, "reload_crossbow", base, None, finished_query=query)
+    if status != "available":
+        assert receipt["rejection"] == "no_matching_comp"

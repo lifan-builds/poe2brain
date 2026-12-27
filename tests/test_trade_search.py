@@ -18,10 +18,10 @@ from poe2brain.models.builds import SlotStatWeights, StatWeightEntry
 from poe2brain.models.items import ParsedItem
 from poe2brain.trade import build_search
 from poe2brain.trade.ee2_bundle import get_default_bundle
-from poe2brain.trade.item_parser import resolve_trade_category
+from poe2brain.trade.item_parser import parse_clipboard_item, resolve_trade_category
 from poe2brain.trade.link_builder import build_trade_link
 from poe2brain.trade.ranking import public_budget_body
-from poe2brain.trade.stat_matcher import STAT_ID_RE, build_natural_trade_query
+from poe2brain.trade.stat_matcher import STAT_ID_RE, build_natural_trade_query, match_mod_line
 
 
 @pytest.fixture(autouse=True)
@@ -398,6 +398,30 @@ def test_timeless_conqueror_trade_options(conqueror, option, jewel):
         "query"
     ]
     assert by_id["stats"][0]["filters"][0]["value"] == {"option": option}
+
+
+@pytest.mark.parametrize("suffix", ["(Amethyst-Topaz)", "(...)", ""])
+def test_mageblood_legacy_clipboard_and_trade_option(suffix):
+    label = "Legacy of Gold" + suffix
+    raw = (
+        "Item Class: Belts\nRarity: Unique\nMageblood\nUtility Belt\n--------\nItem Level: 81\n"
+        f"--------\n{{ Unique Modifier }}\n{label} — Unscalable Value"
+    )
+    for bundle in (None, get_default_bundle()):
+        (mod,) = parse_clipboard_item(raw, bundle).mods
+        assert mod.raw_text == label
+        assert mod.trade_stat_ids == ["explicit.stat_264262054|5"]
+    for body in (
+        build_trade_link(stats=[label], live=False).trade2_query,
+        build_natural_trade_query(stat_constraints=[label]),
+    ):
+        assert body["query"]["stats"][0]["filters"] == [
+            {"id": "explicit.stat_264262054", "value": {"option": 5}}
+        ]
+
+
+def test_mageblood_legacy_does_not_remove_unknown_suffix():
+    assert match_mod_line("Legacy of Gold(unknown)") is None
 
 
 def test_natural_trade_query_stat_options():
