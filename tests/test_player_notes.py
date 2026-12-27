@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from poe2brain import notes
+from poe2brain.mcp import common
 from poe2brain.mcp.knowledge_tools import poe2_notes
 
 
@@ -311,3 +312,10 @@ def test_price_check_takes_the_trade_account_from_the_notes(
     assert market_fit.resolve_own_accounts(None) == ["Me#1"]
     monkeypatch.setenv(market_fit.OWN_ACCOUNT_ENV, "Env#2")
     assert market_fit.resolve_own_accounts(None) == ["Env#2"]
+
+
+def test_the_core_profile_says_how_to_reach_the_notes() -> None:
+    """Called directly, the tool does not exist there; small models then gave up on it."""
+    core = common.get_mcp_server("core").instructions or ""
+    assert "Call poe2_notes (through poe2_module)" in core
+    assert "poe2_module" not in (common.get_mcp_server("full").instructions or "")
