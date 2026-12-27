@@ -89,10 +89,12 @@ def _discovery_request(line: str, initialized: bool) -> dict | None:
     return None
 
 
-async def _serve_session(profile: str, handshake: list[str], first: str) -> None:
+async def _serve_session(
+    profile: str, handshake: list[str], first: str, protocol_version: str | None = None
+) -> None:
     import anyio
     from mcp.server.stdio import stdio_server
-    from mcp.types import JSONRPCError
+    from mcp.types import JSONRPCError, JSONRPCResponse
 
     from poe2brain.mcp.common import get_mcp_server
 
@@ -119,17 +121,32 @@ async def _serve_session(profile: str, handshake: list[str], first: str) -> None
             replay = await replies.receive()
             if isinstance(replay.message.root, JSONRPCError):
                 raise RuntimeError(f"FastMCP rejected initialization: {replay.message.root.error}")
+            if protocol_version is not None:
+                negotiated = (
+                    replay.message.root.result.get("protocolVersion")
+                    if isinstance(replay.message.root, JSONRPCResponse)
+                    else None
+                )
+                if negotiated != protocol_version:
+                    raise RuntimeError(
+                        f"FastMCP negotiated protocolVersion {negotiated!r}, "
+                        f"expected {protocol_version!r}"
+                    )
             async for reply in replies:
                 await writer.send(reply)
 
 
-def _handoff(profile: str, handshake: list[str], first: str) -> None:
+def _handoff(
+    profile: str, handshake: list[str], first: str, protocol_version: str | None = None
+) -> None:
     import anyio
 
     from poe2brain.mcp.common import _start_mcp_background_updater, run_with_service_cleanup
 
     _start_mcp_background_updater()
-    run_with_service_cleanup(lambda: anyio.run(_serve_session, profile, handshake, first))
+    run_with_service_cleanup(
+        lambda: anyio.run(_serve_session, profile, handshake, first, protocol_version)
+    )
 
 
 def _parse_profile(argv: list[str], profiles: dict) -> str | None:
@@ -169,6 +186,7 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     handshake: list[str] = []
+    negotiated_protocol: str | None = None
     for line in sys.stdin:
         request = _discovery_request(line, bool(handshake))
         if request is not None and request["method"] == "notifications/initialized":
@@ -176,7 +194,7 @@ def main(argv: list[str] | None = None) -> None:
                 handshake.append(line)
             continue
         if request is None or request["method"] not in results:
-            _handoff(profile, handshake, line)
+            _handoff(profile, handshake, line, negotiated_protocol)
             return
         method = request["method"]
         if method == "initialize":
@@ -184,5 +202,6 @@ def main(argv: list[str] | None = None) -> None:
             version = request["params"]["protocolVersion"]
             if version in manifest["protocols"]:
                 hello["protocolVersion"] = version
+            negotiated_protocol = hello["protocolVersion"]
         response = {"jsonrpc": "2.0", "id": request["id"], "result": results[method]}
         print(json.dumps(response, ensure_ascii=False, separators=(",", ":")), flush=True)

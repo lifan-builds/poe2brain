@@ -49,7 +49,24 @@ def main() -> None:
         entry = setup["entry"]
         assert "--directory" not in entry["args"]
         assert "poe2brain-mcp" in (entry["command"] + " ".join(entry["args"]))
-        for args, profile in ((["poe2brain-mcp"], "core"), (["poe2", "mcp"], "full")):
+        for args, profile, call_params, expected_key in (
+            (
+                ["poe2brain-mcp"],
+                "core",
+                {"name": "poe2_module", "arguments": {"action": "list"}},
+                "modules",
+            ),
+            (
+                ["poe2", "mcp"],
+                "full",
+                {"name": "poe2_regex", "arguments": {"preset": "t15_safe_xp"}},
+                "regex",
+            ),
+        ):
+            call_req = json.dumps(
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": call_params},
+                separators=(",", ":"),
+            ).encode("utf-8")
             raw = subprocess.check_output(
                 ["uvx", "--isolated", "--from", str(wheel), *args, "--profile", profile],
                 input=(
@@ -58,15 +75,20 @@ def main() -> None:
                     b'"clientInfo":{"name":"check","version":"1"}}}\n'
                     b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n'
                     b'{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n'
+                    + call_req
+                    + b"\n"
                 ),
                 cwd=scratch,
                 env=env,
                 timeout=180,
             )
-            hello, listing = map(json.loads, raw.splitlines())
+            hello, listing, called = map(json.loads, raw.splitlines())
             assert hello["result"]["serverInfo"]["version"] == version
             names = {tool["name"] for tool in listing["result"]["tools"]}
             assert "poe2_status" in names and ("poe2_module" in names) == (profile == "core")
+            assert not called["result"].get("isError"), called
+            payload = json.loads(called["result"]["content"][0]["text"])
+            assert expected_key in payload, payload
         print(f"Isolated wheel {version} ready for patch {doctor['patch']}")
 
 
